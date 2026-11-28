@@ -425,7 +425,11 @@ test.describe("at 375 px", () => {
       // Rows of the focused element a person can see: on screen, and not
       // under the sticky header or the consent banner.
       let rows = 0;
-      for (let y = Math.max(0, r.top); y < Math.min(r.bottom, innerHeight); y += 4) {
+      for (
+        let y = Math.max(0, r.top);
+        y < Math.min(r.bottom, innerHeight);
+        y += 4
+      ) {
         const hit = document.elementFromPoint(x, y);
         if (hit && el.contains(hit)) rows++;
       }
