@@ -594,7 +594,8 @@ describe("scanner", () => {
     // box (the endsToken test moved above the J filter), catching it only
     // on a slow runner. Now (CI-flake audit lane 2) each cost is read
     // against the same machine at the same moment, best of 3, interleaved,
-    // in measure mode until CI harvests set the bounds:
+    // in measure mode at first (what the 2026-11-29 calibration flipped is
+    // below):
     //  - per byte: the sparse scan against a reference loop typed here over
     //    the SAME buffer (dev ratio 2.75-3.94; the endsToken mutant 22.5);
     //  - per hit: the hostile scan against the sparse one, same size (dev
@@ -605,10 +606,12 @@ describe("scanner", () => {
     // bounds (review 2026-11-22): no cost regression changes them. A 9x
     // per-byte mutant read xref-scan-per-byte 9.78-10.66 and a string per
     // hit read xref-scan-per-hit 14.37, both green in measure mode. So the
-    // three ratios are listed in src/tests/wall-clock-pending.ts, where the
-    // guard counts them as having no speed-independent witness, until CI
-    // harvests flip them to assert. The bounds below are proposals from
-    // Windows (P11: never the bound source); the flip sets them from CI.
+    // three ratios were listed in src/tests/wall-clock-pending.ts.
+    // The 2026-11-29 calibration (10 CI runs, 4 on slow runners) flipped per
+    // byte to assert: CI max 2.78 against 10. Per hit (CI max 3.63 against
+    // 6) and shape (5.65 against 10) stay measure mode and pending: each
+    // bound is under 2x its CI max, and raising one needs its mutant re-read
+    // first, so the raised bound still sees it.
     const MiB = 1024 * 1024;
     const sparse = new Uint8Array(32 * MiB);
     let x = 0x9e3779b9;
@@ -682,7 +685,6 @@ describe("scanner", () => {
     const said = `ref ${best.ref.toFixed(1)} ms, sparse ${best.sparse.toFixed(1)} ms, hostile ${best.hostile.toFixed(1)} ms over 32 MiB`;
     expectRatioBelow("xref-scan-per-byte", best.sparse, best.ref, 10, {
       detail: said,
-      mode: "measure",
     });
     expectRatioBelow("xref-scan-per-hit", best.hostile, best.sparse, 6, {
       detail: said,
