@@ -157,4 +157,10 @@ export const WALL_CLOCK_PENDING: readonly PendingEntry[] = [
     reason:
       "Checkbox grids' row text, column heads and group heads must stay linear in their rows and columns, and only this ratio sees a whole-page read per row (per column, the test outlasts its timeout): every label on the page is the same with or without one. Back to assert once 5 CI runs calibrate the id (readings in the test file).",
   },
+  {
+    id: "continuation lines",
+    file: "src/lib/pdf/form-detect-continuation-cost.test.ts",
+    reason:
+      "A multi-line field's continuation searches (text between it and the labelled line, a label of its own) must stay linear in the page's fields, and only this ratio sees a whole-page read per line: every label on the page is the same with or without it. Back to assert once 5 CI runs calibrate the id (readings in the test file).",
+  },
 ];
