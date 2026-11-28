@@ -240,9 +240,13 @@ export interface SupportCorpus {
  * Product code imported by a test is not: scanning it would widen the set
  * with production deadlines that no runner speed can fail a test on.
  */
-export function callsTestFramework(file: string, source: string): boolean {
+export function callsTestFramework(
+  file: string,
+  source: string,
+  specifiers: readonly string[] = runtimeSpecifiers(file, source),
+): boolean {
   if (
-    runtimeSpecifiers(file, source).some((s) =>
+    specifiers.some((s) =>
       /^(vitest|@playwright\/test|@testing-library\/[\w-]+)$/.test(s),
     )
   )
@@ -346,13 +350,35 @@ export function supportCorpus(
   const pending = new Set<string>();
   const testOnly = new Set<string>();
   const importers = productImporters(root);
+  // Both answers are pure functions of a file's text, so one call of this
+  // walk needs each at most once per file. Unmemoized, a product module
+  // imported by N tests was transpiled N times: on 2026-11-29 the walk
+  // made 7,367 runtimeSpecifiers calls for 2,741 files and 5,684
+  // callsTestFramework calls for 1,088, and took 37 of the guard's 58 s
+  // locally (its beforeAll read 180 s on CI, 60% of its timeout).
+  const specifiersOf = new Map<string, string[]>();
+  const specifiers = (abs: string, source: string): string[] => {
+    let got = specifiersOf.get(abs);
+    if (!got) specifiersOf.set(abs, (got = runtimeSpecifiers(abs, source)));
+    return got;
+  };
+  const frameworkOf = new Map<string, boolean>();
+  const callsFramework = (abs: string): boolean => {
+    let got = frameworkOf.get(abs);
+    if (got === undefined) {
+      const source = readFileSync(abs, "utf8");
+      got = callsTestFramework(abs, source, specifiers(abs, source));
+      frameworkOf.set(abs, got);
+    }
+    return got;
+  };
   for (;;) {
     while (queue.length > 0) {
       const file = queue.shift()!;
       if (!SCRIPT_FILE.test(file)) continue;
       const abs = path.join(root, file);
       const source = readFileSync(abs, "utf8");
-      for (const spec of runtimeSpecifiers(abs, source)) {
+      for (const spec of specifiers(abs, source)) {
         if (!spec.startsWith(".") && !spec.startsWith("@/")) continue;
         const resolved = resolveSpecifier(abs, spec, root);
         if (!resolved) {
@@ -362,10 +388,7 @@ export function supportCorpus(
         const r = relR(resolved);
         if (!SCRIPT_FILE.test(r)) continue;
         if (TEST_SIDE.test(r)) reach(r, "import");
-        else if (
-          !seen.has(r) &&
-          callsTestFramework(resolved, readFileSync(resolved, "utf8"))
-        ) {
+        else if (!seen.has(r) && callsFramework(resolved)) {
           outside.add(r);
           reach(r, "import");
         } else if (!seen.has(r)) pending.add(r);
@@ -420,7 +443,7 @@ export function supportCorpus(
       const by = others.find((o) => {
         const text = readFileSync(o, "utf8");
         if (!text.includes(stem)) return false;
-        return runtimeSpecifiers(o, text).some(
+        return specifiers(o, text).some(
           (spec) =>
             (spec.startsWith(".") || spec.startsWith("@/")) &&
             resolveSpecifier(o, spec, root) === path.join(root, f),
