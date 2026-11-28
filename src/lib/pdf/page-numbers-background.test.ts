@@ -140,7 +140,9 @@ describe("page-numbers background box (audit page-numbers#2)", () => {
     const plainMean = regionMean(p!, ...area);
     // Positive control: without the box the area stays dark.
     expect(Math.max(...plainMean)).toBeLessThan(90);
-    expect(Math.min(...boxedMean)).toBeGreaterThan(150);
+    expect(Math.min(...boxedMean)).toBeGreaterThan(
+      Math.max(...plainMean) + LIGHTER_BY,
+    );
   });
 
   it("draws no box unless asked (the default stays as it was)", async () => {
@@ -158,9 +160,28 @@ describe("page-numbers background box (audit page-numbers#2)", () => {
       background: { color: { r: 1, g: 1, b: 1 }, opacity: 1 },
     });
     const [r] = await renderPdfPages(out, 600);
+    const [p] = await renderPdfPages(await addPageNumbers(rotated), 600);
     // Viewer frame is landscape now; the number is at the bottom-centre of
-    // what the reader sees, and the box must light that area up.
-    const mean = regionMean(r!, 0.44, 0.92, 0.56, 0.94);
-    expect(Math.min(...mean)).toBeGreaterThan(150);
+    // what the reader sees, and the box must light that area up. A box that
+    // did not turn with the page lands elsewhere and leaves it dark.
+    const area = [0.44, 0.92, 0.56, 0.94] as const;
+    const mean = regionMean(r!, ...area);
+    const plainMean = regionMean(p!, ...area);
+    // Positive control: the same rotated page without the box stays dark.
+    expect(Math.max(...plainMean)).toBeLessThan(90);
+    expect(Math.min(...mean)).toBeGreaterThan(
+      Math.max(...plainMean) + LIGHTER_BY,
+    );
   });
 });
+
+/**
+ * How much lighter the boxed area must read than the same area without the
+ * box. The area holds the box AND the number's dark digits, so its mean
+ * moves with how the digits are drawn: measured 154.6 (upright) and 152.5
+ * (rotated) on Windows against 3.7-5.0 without the box, and 148.3 for the
+ * rotated case on Linux CI, which failed the old fixed `> 150`
+ * (run 46186426540, on #411). A missing or unturned box reads like the
+ * unboxed page (about 4). 75 is half the measured gap: robust both ways.
+ */
+const LIGHTER_BY = 75;
