@@ -13,11 +13,16 @@ import { SPLIT_TITLE_MAX_CHARS } from "./split-parts";
  *  - `{pages}` the pages it holds (`pages-3-5`, `page-7`, `odd-pages`);
  *  - `{title}` its bookmark title (By bookmarks) or matched text (By text),
  *              or the pages where it has none.
+ * Placeholders are read whatever their case (`{Name}` is `{name}`).
  * Anything else in the pattern is kept as typed, less the characters no file
  * system takes. Every name ends in `.pdf`, is at most
- * {@link SPLIT_NAME_MAX_CHARS} long before it, and a name already used (as
- * Windows and macOS compare names, ignoring case) gets `-2`, `-3` and so on,
- * so no file in the ZIP overwrites another.
+ * {@link SPLIT_NAME_MAX_CHARS} characters long before it (cut on whole
+ * characters, never through an emoji), and a name already used (as Windows
+ * and macOS compare names, ignoring case) gets `-2`, `-3` and so on, so no
+ * file in the ZIP overwrites another. A name never starts with a dot (a
+ * hidden file on macOS and Linux), and a Windows device name (CON, PRN, AUX,
+ * NUL, COM1-9, LPT1-9, which Windows will not create, even before an
+ * extension) gets `-file` (review of lane w1, 2026-11-29, finding 6).
  */
 
 /** The longest a split file's name may be, before `.pdf`. */
@@ -34,14 +39,25 @@ export interface NamablePart {
 
 /**
  * Text as part of a file name: control characters and the characters no file
- * system takes removed, white space collapsed, trailing dots and spaces cut.
+ * system takes removed, white space collapsed, leading and trailing dots and
+ * spaces cut.
  */
 function fileSafe(text: string): string {
   return text
     .replace(/[\u0000-\u001f\u007f/\\?%*:|"<>]/g, "")
     .replace(/\s+/g, " ")
     .trim()
+    .replace(/^[.\s]+/, "")
     .replace(/[.\s]+$/, "");
+}
+
+/** Windows' device names, refused as a file name even before an extension. */
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?=\.|$)/i;
+
+/** The first `max` characters (code points) of `text`. */
+function cutChars(text: string, max: number): string {
+  const chars = [...text];
+  return chars.length <= max ? text : chars.slice(0, max).join("");
 }
 
 /** The pages a part holds, as a file-name segment. */
@@ -72,27 +88,32 @@ export function splitFileNames(
     const seq = String(i + 1).padStart(pad, "0");
     const span = splitSpan(part.indices);
     const title = part.title
-      ? fileSafe(part.title).slice(0, SPLIT_TITLE_MAX_CHARS).trim()
+      ? cutChars(fileSafe(part.title), SPLIT_TITLE_MAX_CHARS).trim()
       : "";
+    const fill = (key: string) =>
+      key === "name"
+        ? safeBase
+        : key === "n"
+          ? seq
+          : key === "pages"
+            ? span
+            : title || span;
     let stem = pattern.trim()
       ? fileSafe(
-          pattern.replace(/\{(name|n|pages|title)\}/g, (_, key: string) =>
-            key === "name"
-              ? safeBase
-              : key === "n"
-                ? seq
-                : key === "pages"
-                  ? span
-                  : title || span,
+          pattern.replace(/\{(name|n|pages|title)\}/gi, (_, key: string) =>
+            fill(key.toLowerCase()),
           ),
         )
       : `${safeBase}-${seq}-${title || span}`;
     if (!stem) stem = `${safeBase}-${seq}`;
-    stem = stem.slice(0, SPLIT_NAME_MAX_CHARS).trim();
+    stem = cutChars(
+      stem.replace(WINDOWS_RESERVED, "$1-file"),
+      SPLIT_NAME_MAX_CHARS,
+    ).trim();
     let name = stem;
     for (let k = 2; used.has(name.toLowerCase()); k++) {
       const suffix = `-${k}`;
-      name = `${stem.slice(0, SPLIT_NAME_MAX_CHARS - suffix.length)}${suffix}`;
+      name = `${cutChars(stem, SPLIT_NAME_MAX_CHARS - suffix.length)}${suffix}`;
     }
     used.add(name.toLowerCase());
     return `${name}.pdf`;

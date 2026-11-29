@@ -84,6 +84,91 @@ describe("splitFileNames", () => {
     expect(name!.length).toBeLessThanOrEqual(SPLIT_NAME_MAX_CHARS + 4);
   });
 
+  /*
+   * Review of lane w1 (2026-11-29), finding 12: the test above could not
+   * fail. Titles are cut to SPLIT_TITLE_MAX_CHARS (60) before the pattern is
+   * filled, so "{title}-{n}" never passed 62 characters, and removing the cap
+   * stayed green. A long file name, or a pattern that repeats it, does pass
+   * the cap — these hold it, and at the cap a repeat still gets its number.
+   */
+  it("caps a name built from a long file name, and numbers repeats at the cap", () => {
+    const base = "b".repeat(300);
+    const names = splitFileNames(
+      base,
+      [{ indices: [0] }, { indices: [1] }],
+      "{name}-{name}",
+    );
+    expect(names.map((n) => n.length)).toEqual([
+      SPLIT_NAME_MAX_CHARS + 4,
+      SPLIT_NAME_MAX_CHARS + 4,
+    ]);
+    expect(names[0]).toBe(`${"b".repeat(SPLIT_NAME_MAX_CHARS)}.pdf`);
+    expect(names[1]).toBe(`${"b".repeat(SPLIT_NAME_MAX_CHARS - 2)}-2.pdf`);
+  });
+
+  it("caps a long typed pattern", () => {
+    const [name] = splitFileNames("r", [{ indices: [0] }], "x".repeat(400));
+    expect(name).toBe(`${"x".repeat(SPLIT_NAME_MAX_CHARS)}.pdf`);
+  });
+
+  /*
+   * Finding 6: the help says the builder "removes characters file systems
+   * refuse", but it let through names a file system will not make or will
+   * hide: Windows' reserved device names, a leading dot (hidden on macOS and
+   * Linux), braces from a placeholder typed in capitals, and half an emoji
+   * where the cap cut a surrogate pair.
+   */
+  it("gives a Windows reserved device name a suffix, in any case", () => {
+    expect(
+      splitFileNames("r", [{ indices: [0] }, { indices: [1] }], "CON"),
+    ).toEqual(["CON-file.pdf", "CON-file-2.pdf"]);
+    // Windows refuses the device name before ANY extension too.
+    const RESERVED = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+    // Positive control: the check sees the name that shipped.
+    expect(RESERVED.test("CON.pdf")).toBe(true);
+    for (const reserved of ["prn", "Aux", "NUL", "com1", "LPT9", "CON.backup"])
+      expect(
+        splitFileNames("r", [{ indices: [0] }], reserved)[0],
+        reserved,
+      ).not.toMatch(RESERVED);
+    // Not reserved: a name that only starts with one.
+    expect(splitFileNames("r", [{ indices: [0] }], "CONTRACT")).toEqual([
+      "CONTRACT.pdf",
+    ]);
+  });
+
+  it("strips leading dots, so no file comes out hidden", () => {
+    expect(
+      splitFileNames("r", [{ indices: [0] }, { indices: [1] }], "..{n}"),
+    ).toEqual(["1.pdf", "2.pdf"]);
+  });
+
+  it("reads placeholders whatever their case", () => {
+    expect(
+      splitFileNames(
+        "bills",
+        [{ indices: [0] }, { indices: [2, 3] }],
+        "{Name}-{N}-{PAGES}",
+      ),
+    ).toEqual(["bills-1-page-1.pdf", "bills-2-pages-3-4.pdf"]);
+  });
+
+  it("cuts on whole characters, never through an emoji", () => {
+    const [name] = splitFileNames(
+      "r",
+      [{ indices: [0] }],
+      `${"a".repeat(SPLIT_NAME_MAX_CHARS - 1)}😀😀`,
+    );
+    const stem = name!.slice(0, -".pdf".length);
+    expect(stem).toBe(`${"a".repeat(SPLIT_NAME_MAX_CHARS - 1)}😀`);
+    // No lone surrogate anywhere in the name.
+    expect(
+      /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(
+        name!,
+      ),
+    ).toBe(false);
+  });
+
   it("falls back to the part's default name when the pattern leaves nothing", () => {
     expect(splitFileNames("r", parts.slice(0, 1), " ?*: ")).toEqual([
       "r-1.pdf",
