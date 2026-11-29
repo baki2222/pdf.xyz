@@ -159,6 +159,69 @@ describe("Resize PDF · margins, read from the downloaded file", () => {
  * words and numbers from the plan the engine writes. Switching the mode
  * changes what it shows.
  */
+/**
+ * Verify of lane w2 (2026-11-29): the runner's Change canvas only hint said
+ * content larger than the room "still runs past them to the edge", and
+ * deleting that sentence left every test green: resize-margins.test.ts read
+ * the intro and use cases only. Here the hint is read where a reader sees it,
+ * and held to the downloaded file in the same run.
+ */
+describe("Resize PDF · the canvas hint says what the file does", () => {
+  it("content wider than the room runs past the margins, in the hint and in the download", async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage([612, 792]);
+    const bytes = await doc.save();
+    render(
+      <ResizeEditor
+        pdf={{
+          file: new File([new Uint8Array(bytes)], "letter.pdf", {
+            type: "application/pdf",
+          }),
+          bytes,
+          pageCount: 1,
+          rotations: [0],
+          digitalSignatures: countDigitalSignatures(bytes),
+        }}
+        onReset={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: A4.label }));
+    fireEvent.click(screen.getByRole("radio", { name: "Change canvas only" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Same on all sides" }));
+    fireEvent.click(screen.getByRole("radio", { name: "pt" }));
+    fireEvent.change(screen.getByLabelText("Margin (pt)"), {
+      target: { value: "72" },
+    });
+    // The hint, as rendered.
+    expect(
+      screen.getByText(/larger than the room left still runs past them/),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^resize pdf$/i }));
+    fireEvent.click(
+      await screen.findByRole(
+        "button",
+        { name: /download resized pdf/i },
+        { timeout: WAIT_MS },
+      ),
+    );
+    await waitFor(() => expect(downloads).toHaveLength(1), {
+      timeout: WAIT_MS,
+    });
+    // Canvas keeps the content where it is and moves the page box, so the
+    // content's left edge on the new page is -MediaBox.x.
+    const saved = await PDFDocument.load(
+      new Uint8Array(await downloads[0]!.arrayBuffer()),
+    );
+    const box = saved.getPage(0).getMediaBox();
+    expect(box.width).toBeCloseTo(A4.size.width, 1);
+    const contentLeft = -box.x;
+    // Kept at its size, centred in A4's room across (595 - 144 = 451 pt):
+    // 72 + (451 - 612) / 2 = -8.4, so it runs past the margin and the edge.
+    expect(contentLeft).toBeCloseTo(72 + (A4.size.width - 144 - 612) / 2, 1);
+    expect(contentLeft).toBeLessThan(0);
+  }, 30_000);
+});
+
 describe("Resize PDF · the preview follows the settings", () => {
   it("shows the blank bands of fit, then what canvas cuts off", async () => {
     const doc = await PDFDocument.create();
