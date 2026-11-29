@@ -37,7 +37,12 @@ import {
   type EpubTocEntry,
   fragmentOf,
 } from "./package";
-import { anchorTargets, namedDestinations, withAnchorLinks } from "./anchors";
+import {
+  anchorTargets,
+  destinationLookup,
+  namedDestinations,
+  withAnchorLinks,
+} from "./anchors";
 
 export { EPUB_TO_PDF_TOOL, EPUB_TOOLS } from "./tools";
 
@@ -289,7 +294,9 @@ async function joinChapters(
     pages[firstPage[chapter] ?? -1]?.ref ?? null;
   // Audit wave 2 epub-to-pdf#2: each chapter's named destinations (the
   // targets `./anchors` gave a hidden link), moved onto the joined pages.
-  const named = docs.map((doc) => namedDestinations(lib, doc));
+  const named = docs.map((doc) =>
+    destinationLookup(namedDestinations(lib, doc)),
+  );
   const chapterPages = docs.map((doc) => doc.getPages().map((p) => p.ref));
   const fitChapter = (chapter: number) => {
     const ref = pageRef(chapter);
@@ -297,14 +304,7 @@ async function joinChapters(
   };
   const destination = (chapter: number, fragment: string | undefined) => {
     if (fragment) {
-      let decoded = fragment;
-      try {
-        decoded = decodeURIComponent(fragment);
-      } catch {
-        /* keep it as written */
-      }
-      const dest =
-        named[chapter]?.get(fragment) ?? named[chapter]?.get(decoded);
+      const dest = named[chapter]?.(fragment);
       const index = dest
         ? chapterPages[chapter]!.indexOf(dest.get(0) as never)
         : -1;

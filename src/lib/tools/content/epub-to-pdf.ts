@@ -13,6 +13,7 @@ import {
   EPUB_MAX_SPINE_ITEMS,
   EPUB_MAX_UNPACKED_BYTES,
 } from "@/lib/workers/epub/native-config";
+import { MAX_ANCHOR_TARGETS } from "@/lib/workers/epub/anchor-limit";
 import { resolveNativeHtmlRenderConfig } from "@/lib/workers/html-render/native-config";
 import { workerBatchPageSentence } from "@/lib/batch/worker-copy";
 
@@ -138,7 +139,7 @@ const content: ToolContent = {
     },
     {
       q: "Are the chapters in the right order, and is there a table of contents?",
-      a: `The chapters follow the book's reading order, the order an e-reader pages through, and each starts on a new page. The book's table of contents (the EPUB 3 navigation document, or the older NCX file) becomes the PDF's bookmarks; a bookmark that points at a heading inside a chapter opens the page that heading is printed on, and one that points at a whole chapter opens its first page. Links work the same way: a footnote or endnote link opens the page where the note is printed, and a link to a chapter opens that chapter's first page. If the book keeps sections outside its reading order, such as endnotes or answer keys, the note beside the download says how many were printed after the last chapter, and how many were left out if the book reached its limit of ${EPUB_MAX_SPINE_ITEMS} chapter files.`,
+      a: `The chapters follow the book's reading order, the order an e-reader pages through, and each starts on a new page. The book's table of contents (the EPUB 3 navigation document, or the older NCX file) becomes the PDF's bookmarks; a bookmark that points at a heading inside a chapter opens the page that heading is printed on, and one that points at a whole chapter opens its first page. Links work the same way: a footnote or endnote link opens the page where the note is printed, and a link to a chapter opens that chapter's first page. This works for up to ${MAX_ANCHOR_TARGETS.toLocaleString("en-US")} notes and headings in one book; past that, a link or bookmark opens the start of the chapter it points into. If the book keeps sections outside its reading order, such as endnotes or answer keys, the note beside the download says how many were printed after the last chapter, and how many were left out if the book reached its limit of ${EPUB_MAX_SPINE_ITEMS} chapter files.`,
     },
     {
       q: "What page size is the PDF?",

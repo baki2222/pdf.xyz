@@ -26,9 +26,10 @@ import {
   resolveInBook,
   type EpubBook,
 } from "./package";
+import { MAX_ANCHOR_TARGETS } from "./anchor-limit";
 
 /** At most this many fragments are given a hidden link, book-wide. */
-export const MAX_ANCHOR_TARGETS = 5_000;
+export { MAX_ANCHOR_TARGETS };
 
 const HREF = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
 
@@ -107,6 +108,34 @@ export function withAnchorLinks(
 
 type PdfLib = typeof import("pdf-lib");
 type PdfArray = import("pdf-lib").PDFArray;
+
+const safeDecode = (s: string) => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+};
+
+/**
+ * Looks a `#fragment` up in a chapter's named destinations whichever way
+ * either side spells it. Chromium names a destination by the
+ * PERCENT-ENCODED fragment (`fn-%E0%A7%A7`), a link's URL arrives encoded
+ * the same way, but a contents entry keeps the id as the nav writes it,
+ * raw (`fn-` and a Bengali digit). Until the 2026-11-29 review a raw
+ * non-ASCII contents entry missed and opened the chapter's first page; so
+ * both sides are compared decoded, after an exact match is tried first.
+ */
+export function destinationLookup(
+  named: ReadonlyMap<string, PdfArray>,
+): (fragment: string) => PdfArray | undefined {
+  const decoded = new Map<string, PdfArray>();
+  for (const [name, dest] of named) {
+    const key = safeDecode(name);
+    if (!decoded.has(key)) decoded.set(key, dest);
+  }
+  return (fragment) => named.get(fragment) ?? decoded.get(safeDecode(fragment));
+}
 
 /**
  * A chapter PDF's named destinations, name → explicit destination array as

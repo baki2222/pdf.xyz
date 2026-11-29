@@ -27,6 +27,24 @@ export const EPUB_ANCHOR_MARKS = {
   deepStart: "Deep chapter Saffronvale",
   heading: "Deep heading Wrenmarsh",
   tocEntry: "The deep heading",
+  encodedLink: "Encoded note link Marrowfen",
+  encodedNote: "Encoded note Quillhaven",
+  rawNote: "Raw note Tansywold",
+  rawTocEntry: "The raw note",
+} as const;
+
+/**
+ * Two non-ASCII note ids (review of epub-to-pdf#2, 2026-11-29). Chromium
+ * names a destination by the PERCENT-ENCODED fragment, while a contents
+ * entry keeps the id as the nav writes it, raw; pandoc keeps accented and
+ * non-Latin letters in heading ids, so French, Bengali and Japanese books
+ * hit this. Built from char codes so no tool on the way can change them.
+ */
+export const EPUB_ANCHOR_NON_ASCII_IDS = {
+  /** "fn-" + BENGALI DIGIT ONE, linked as `#fn-%E0%A7%A7` from the deep chapter. */
+  encoded: "fn-" + String.fromCharCode(0x09e7),
+  /** "note-" + e-acute + BENGALI LETTER TA, written raw in the nav. */
+  raw: "note-" + String.fromCharCode(0x00e9, 0x099f),
 } as const;
 
 /** Filler lines before each target: enough to push it past its first page. */
@@ -46,6 +64,7 @@ const xhtml = (title: string, body: string) =>
 /** The anchors book: three linear chapters and a nav document. */
 export async function epubAnchorBook(): Promise<Uint8Array> {
   const m = EPUB_ANCHOR_MARKS;
+  const ids = EPUB_ANCHOR_NON_ASCII_IDS;
   const zip = new JSZip();
   zip.file("mimetype", "application/epub+zip", { compression: "STORE" });
   zip.file(
@@ -61,7 +80,7 @@ export async function epubAnchorBook(): Promise<Uint8Array> {
     "OEBPS/nav.xhtml",
     xhtml(
       "Contents",
-      `<nav xmlns:epub="http://www.idpf.org/2007/ops" epub:type="toc"><ol><li><a href="one.xhtml">Opening</a></li><li><a href="deep.xhtml#deep">${m.tocEntry}</a></li><li><a href="notes.xhtml">Notes</a></li></ol></nav>`,
+      `<nav xmlns:epub="http://www.idpf.org/2007/ops" epub:type="toc"><ol><li><a href="one.xhtml">Opening</a></li><li><a href="deep.xhtml#deep">${m.tocEntry}</a></li><li><a href="notes.xhtml">Notes</a><ol><li><a href="notes.xhtml#${ids.raw}">${m.rawTocEntry}</a></li></ol></li></ol></nav>`,
     ),
   );
   zip.file(
@@ -75,14 +94,14 @@ export async function epubAnchorBook(): Promise<Uint8Array> {
     "OEBPS/deep.xhtml",
     xhtml(
       "Deep",
-      `<h1>${m.deepStart}</h1>${filler("Deep")}<h2 id="deep">${m.heading}</h2><p>After the heading.</p>`,
+      `<h1>${m.deepStart}</h1>${filler("Deep")}<h2 id="deep">${m.heading}</h2><p>After the heading.</p><p><a href="notes.xhtml#${encodeURIComponent(ids.encoded)}">${m.encodedLink}</a></p>`,
     ),
   );
   zip.file(
     "OEBPS/notes.xhtml",
     xhtml(
       "Notes",
-      `<h1>${m.notesStart}</h1>${filler("Notes")}<p id="n9">${m.note}</p><p>After the note.</p>`,
+      `<h1>${m.notesStart}</h1>${filler("Notes")}<p id="n9">${m.note}</p><p>After the note.</p><p id="${ids.encoded}">${m.encodedNote}</p><p id="${ids.raw}">${m.rawNote}</p>`,
     ),
   );
   return zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
@@ -115,8 +134,10 @@ export async function pdfPageLinks(
  * What is wrong with the anchors book's PDF, or [] when nothing is:
  *  - health: every mark is printed, and each target is NOT on its chapter's
  *    first page (else the check could not tell the two apart);
- *  - the link on the opening page opens the note's page;
- *  - the "deep heading" bookmark opens the heading's page.
+ *  - the link on the opening page opens the note's page, and the
+ *    percent-encoded non-ASCII link in the deep chapter opens its note's;
+ *  - the "deep heading" bookmark opens the heading's page, and the bookmark
+ *    whose id the nav writes raw and non-ASCII opens its note's page.
  */
 export function epubAnchorVerdict(
   reading: EpubPdfReading,
@@ -126,7 +147,7 @@ export function epubAnchorVerdict(
   const at = (mark: string) => pageOfMark(reading, mark);
   const problems: string[] = [];
   for (const mark of Object.values(m)) {
-    if (mark === m.tocEntry) continue;
+    if (mark === m.tocEntry || mark === m.rawTocEntry) continue;
     if (at(mark) < 0) problems.push(`"${mark}" is not printed`);
   }
   if (problems.length > 0) return problems;
@@ -134,18 +155,28 @@ export function epubAnchorVerdict(
     problems.push("health: the note is on its chapter's first page");
   if (at(m.heading) === at(m.deepStart))
     problems.push("health: the heading is on its chapter's first page");
-  const fromOpening = links.filter((l) => l.from === at(m.link));
-  if (!fromOpening.some((l) => l.to === at(m.note)))
-    problems.push(
-      `the note link opens page ${fromOpening.map((l) => l.to + 1).join(", ") || "none"}, not the note's page ${at(m.note) + 1}`,
-    );
+  if (at(m.encodedNote) === at(m.notesStart))
+    problems.push("health: the encoded note is on its chapter's first page");
+  const linkCheck = (link: string, target: string, label: string) => {
+    const from = links.filter((l) => l.from === at(link));
+    if (!from.some((l) => l.to === at(target)))
+      problems.push(
+        `the ${label} opens page ${from.map((l) => l.to + 1).join(", ") || "none"}, not the note's page ${at(target) + 1}`,
+      );
+  };
+  linkCheck(m.link, m.note, "note link");
+  linkCheck(m.encodedLink, m.encodedNote, "encoded note link");
   const flat = (nodes: EpubPdfReading["outline"]): EpubPdfReading["outline"] =>
     nodes.flatMap((n) => [n, ...flat(n.children)]);
-  const bookmark = flat(reading.outline).find((n) => n.title === m.tocEntry);
-  if (!bookmark || bookmark.page !== at(m.heading))
-    problems.push(
-      `the "${m.tocEntry}" bookmark opens page ${bookmark?.page === null || bookmark === undefined ? "none" : bookmark.page + 1}, not the heading's page ${at(m.heading) + 1}`,
-    );
+  const bookmarkCheck = (title: string, target: string, what: string) => {
+    const bookmark = flat(reading.outline).find((n) => n.title === title);
+    if (!bookmark || bookmark.page !== at(target))
+      problems.push(
+        `the "${title}" bookmark opens page ${bookmark?.page === null || bookmark === undefined ? "none" : bookmark.page + 1}, not the ${what}'s page ${at(target) + 1}`,
+      );
+  };
+  bookmarkCheck(m.tocEntry, m.heading, "heading");
+  bookmarkCheck(m.rawTocEntry, m.rawNote, "raw note");
   return problems;
 }
 
