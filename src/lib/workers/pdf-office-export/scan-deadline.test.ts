@@ -6,43 +6,97 @@
  * it" message (engine.ts, `PageScanTimeoutError`). What the page did not do
  * is tell anyone BEFORE they wait: it named no time limit and no way round
  * it. The page now states the limit, and that figure is read from
- * `PAGE_SCAN_DEADLINE_MS`, never typed.
+ * `PDF_READING_LIMIT_MS`, never typed.
  *
  * A constant has no relationships to constrain (house rule 3), so the
- * figure is held to the deadline the worker actually applies, through the
- * same composition the daemon uses: `pdfOfficeExportDeps(env)` → `limits.
- * scanTimeoutMs` → `scanOptions` deadline. If someone changes the default in
- * `pdf-text/native-config.ts`, or the factory stops passing it, this goes red
- * rather than the page quietly naming a time the worker does not keep.
+ * figure is held to the deadlines the worker actually applies, through the
+ * same composition the daemon uses: `pdfOfficeExportDeps(env)` → the
+ * extractor's pdftotext timeout and `limits.scanTimeoutMs`.
+ *
+ * HISTORY (review of 2026-11-29, finding 4). The first version stated the
+ * scan's 2 minutes alone and held it to `resolveNativePdfTextConfig({})`,
+ * the EMPTY env, with "production sets no override" as a comment. Two
+ * defects: pdftotext runs first under its own 2 minutes, so the worst case
+ * was 4; and an override set in a deployment the repo cannot see would
+ * have made the page wrong with every test here green. The page now states
+ * the sum, and the factory CLAMPS both deadlines to the stated figures, so
+ * the tests below drive a raised override and require the bound to hold.
  */
 import { describe, expect, it } from "vitest";
 import { pdfOfficeExportDeps } from "./native";
 import { resolveNativePdfTextConfig } from "@/lib/workers/pdf-text/native-config";
-import { PAGE_SCAN_DEADLINE_MS } from "./scan-deadline";
+import type { PdfTextExec, PdfTextSeams } from "@/lib/workers/pdf-text/native";
+import {
+  PAGE_SCAN_DEADLINE_MS,
+  PDF_READING_LIMIT_MS,
+  PDF_TEXT_DEADLINE_MS,
+} from "./scan-deadline";
 import content from "@/lib/tools/content/pdf-to-powerpoint";
 
+const PDF = new TextEncoder().encode(
+  "%PDF-1.7\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n",
+);
+
+/** The factory's deps with a recording pdftotext: the timeout it is given. */
+async function deadlinesFor(env: Record<string, string | undefined>) {
+  const timeouts: number[] = [];
+  const exec: PdfTextExec = async (_command, _args, options) => {
+    timeouts.push(options.timeout);
+    return "x";
+  };
+  const seams: PdfTextSeams = {
+    resolveOnPath: () => true,
+    fileExists: () => true,
+    exec,
+    fs: {
+      mkdtemp: async (prefix) => `${prefix}x`,
+      writeFile: async () => {},
+      rm: async () => {},
+    },
+  };
+  const deps = pdfOfficeExportDeps(env, {
+    ...seams,
+    pdfjsAvailable: () => true,
+  });
+  // Health: the stand-in binary was found, so the extractor exists.
+  expect(deps.extract).toBeDefined();
+  await deps.extract!(PDF);
+  expect(timeouts).toHaveLength(1);
+  return { text: timeouts[0]!, scan: deps.limits?.scanTimeoutMs };
+}
+
 describe("PDF to PowerPoint states the real time limit, and what to do past it", () => {
-  it("the stated deadline is the one the worker's factory applies", () => {
-    // No PDFXYZ_PDF_TEXT_TIMEOUT_MS: the production env sets none (a grep of
-    // the repo outside tests finds only native-config.ts reading it).
-    expect(resolveNativePdfTextConfig({}).timeoutMs).toBe(
-      PAGE_SCAN_DEADLINE_MS,
+  it("by default the worker's two deadlines are the stated ones", async () => {
+    expect(resolveNativePdfTextConfig({}).timeoutMs).toBe(PDF_TEXT_DEADLINE_MS);
+    expect(await deadlinesFor({})).toEqual({
+      text: PDF_TEXT_DEADLINE_MS,
+      scan: PAGE_SCAN_DEADLINE_MS,
+    });
+    expect(PDF_READING_LIMIT_MS).toBe(
+      PDF_TEXT_DEADLINE_MS + PAGE_SCAN_DEADLINE_MS,
     );
-    const deps = pdfOfficeExportDeps({}, { pdfjsAvailable: () => true });
-    expect(deps.limits?.scanTimeoutMs).toBe(PAGE_SCAN_DEADLINE_MS);
-    // positive control: an override reaches the same field, so the equality
-    // above is a reading of that field and not a coincidence of defaults
-    const overridden = pdfOfficeExportDeps(
-      { PDFXYZ_PDF_TEXT_TIMEOUT_MS: "7000" },
-      { pdfjsAvailable: () => true },
-    );
-    expect(overridden.limits?.scanTimeoutMs).toBe(7000);
+  });
+
+  it("a raised override cannot make the page's 'at most' false: both are clamped", async () => {
+    const raised = String(10 * PDF_READING_LIMIT_MS);
+    const got = await deadlinesFor({ PDFXYZ_PDF_TEXT_TIMEOUT_MS: raised });
+    expect(got.text).toBeLessThanOrEqual(PDF_TEXT_DEADLINE_MS);
+    expect(got.scan).toBeLessThanOrEqual(PAGE_SCAN_DEADLINE_MS);
+  });
+
+  it("POSITIVE CONTROL: a lowered override reaches both, so the readings above are of those fields", async () => {
+    expect(await deadlinesFor({ PDFXYZ_PDF_TEXT_TIMEOUT_MS: "7000" })).toEqual({
+      text: 7000,
+      scan: 7000,
+    });
   });
 
   it("one FAQ answer names the limit in minutes, read from the constant, and says to split the PDF", () => {
-    const minutes = PAGE_SCAN_DEADLINE_MS / 60_000;
+    const minutes = PDF_READING_LIMIT_MS / 60_000;
     expect(Number.isInteger(minutes)).toBe(true);
-    const limit = `at most ${minutes} minute${minutes === 1 ? "" : "s"} reading a PDF's pages`;
+    // Health: the sum, not the scan alone (the 2026-11-29 defect).
+    expect(minutes).toBe(4);
+    const limit = `at most ${minutes} minute${minutes === 1 ? "" : "s"} reading a PDF`;
     const answers = content.faqs
       .map((f) => f.a)
       .filter((a) => a.includes(limit));

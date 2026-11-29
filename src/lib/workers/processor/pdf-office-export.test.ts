@@ -444,3 +444,66 @@ describe("pdf-office-export — a page scan past its deadline is final", () => {
     if (!result.ok) expect(result.error.retryable).toBe(true);
   });
 });
+
+/**
+ * Review of pdf-to-powerpoint#2 (2026-11-29), finding 4: PDF to PowerPoint
+ * runs pdftotext BEFORE the page scan, under its own deadline. A pdftotext
+ * run killed by that deadline fell through to the generic failure: retried,
+ * with no split guidance, the bug the page-scan fix removed, on a second
+ * path. The same bytes time out again, so it is final too.
+ */
+describe("pdf-office-export — PDF to PowerPoint's pdftotext past its deadline is final", () => {
+  const killed = new PdfTextExecError({
+    exitCode: null,
+    killed: true,
+    outputTooLarge: false,
+  });
+  // pdftotext runs first, so the scan is never reached.
+  const notReached: PdfPageScanner = async () => {
+    throw new Error("the page scan must not run");
+  };
+
+  it("pdf-to-powerpoint: not retried, and told to split the PDF", async () => {
+    const processor = createPdfOfficeExportProcessor({
+      extract: async () => {
+        throw killed;
+      },
+      extractFlow,
+      scanPages: notReached,
+      limits: {},
+    });
+    const result = await processor.process({
+      ...oneInput(),
+      tool: "pdf-to-powerpoint",
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toMatchObject({
+      code: "unprocessable_entity",
+      retryable: false,
+    });
+    expect(result.error.message).toMatch(/took too long/);
+    expect(result.error.message).toMatch(/Split PDF/);
+  });
+
+  it("POSITIVE CONTROL: a pdftotext run that failed some other way is still retried", async () => {
+    const processor = createPdfOfficeExportProcessor({
+      extract: async () => {
+        throw new PdfTextExecError({
+          exitCode: 99,
+          killed: false,
+          outputTooLarge: false,
+        });
+      },
+      extractFlow,
+      scanPages: notReached,
+      limits: {},
+    });
+    const result = await processor.process({
+      ...oneInput(),
+      tool: "pdf-to-powerpoint",
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.retryable).toBe(true);
+  });
+});

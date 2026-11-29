@@ -1,16 +1,30 @@
 /**
- * How long the worker spends reading a PDF's pages for PDF to PowerPoint
- * (and the other PDF to Office exports) before it gives up: the figure the
- * tool page states (audit wave 2 pdf-to-powerpoint#2).
+ * How long the worker spends reading a PDF for PDF to PowerPoint (and the
+ * other PDF to Office exports) before it gives up: the figure the tool page
+ * states (audit wave 2 pdf-to-powerpoint#2).
  *
- * The deadline the worker applies is `pdf-text/native-config.ts`'s
- * `timeoutMs`, passed by `./native` as `limits.scanTimeoutMs`. This module
- * is the figure the PAGE states; `./scan-deadline.test.ts` holds the two
- * equal through the daemon's own factory, so the page cannot name a time the
- * worker does not keep. Kept free of imports so the tool page can read it
- * without loading the page reader. The sentence itself lives in the page's
- * content file, inside the copy guards' walk.
+ * Reading is two runs in a row, each with its own deadline: pdftotext
+ * first (`PDF_TEXT_DEADLINE_MS`), then the page scan
+ * (`PAGE_SCAN_DEADLINE_MS`; a rebuilt copy's scan shares that deadline).
+ * The page states their SUM. Until the 2026-11-29 review it stated the
+ * scan's 2 minutes alone, while the worst case was 4.
+ *
+ * Both are `pdf-text/native-config.ts`'s `timeoutMs` by default, which an
+ * env var can override; `./native` CLAMPS both to these figures, so no
+ * override in a deployment the repo cannot see can make the page's "at
+ * most" false (a constant and an env var have no relationship to
+ * constrain, so the bound is enforced where it is applied).
+ * `./scan-deadline.test.ts` holds all of it through the daemon's own
+ * factory. Kept free of imports so the tool page can read it without
+ * loading the page reader.
  */
+
+/** pdftotext's deadline per attempt, in milliseconds. */
+export const PDF_TEXT_DEADLINE_MS = 120_000;
 
 /** The page scan's deadline per attempt, in milliseconds. */
 export const PAGE_SCAN_DEADLINE_MS = 120_000;
+
+/** The most a PDF to Office export spends reading one PDF: both runs. */
+export const PDF_READING_LIMIT_MS =
+  PDF_TEXT_DEADLINE_MS + PAGE_SCAN_DEADLINE_MS;

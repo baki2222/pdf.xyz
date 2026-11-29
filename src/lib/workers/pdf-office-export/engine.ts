@@ -30,6 +30,7 @@ import {
   inspectDocxStructure,
 } from "./docx-structure";
 import { classifyPdfTextFailure } from "./encryption";
+import { PdfTextExecError } from "../pdf-text/errors";
 import { rethrowIfAttemptAbort, type RunControl } from "../attempt-abort";
 import { layoutGrid } from "./layout-grid";
 import {
@@ -868,7 +869,21 @@ async function renderPowerPoint(
   scanPages: PdfPageScanner,
   deps: PdfOfficeExportDeps,
 ): Promise<Rendered | Failure> {
-  await extract(input);
+  try {
+    await extract(input);
+  } catch (error) {
+    // Review of pdf-to-powerpoint#2 (2026-11-29): pdftotext killed by its
+    // own deadline is the same verdict as the page scan past its deadline:
+    // the same bytes would time out again, so it is final and says to
+    // split the PDF, rather than a retried generic failure.
+    if (
+      error instanceof PdfTextExecError &&
+      error.killed &&
+      !error.outputTooLarge
+    )
+      throw new PageScanTimeoutError();
+    throw error;
+  }
   // A file the page reader cannot read ahead is rebuilt first, the way
   // Repair PDF does, and the rebuilt copy scanned — bounded, like any other.
   // With nothing to rebuild it, or a rebuild the reader still cannot read,

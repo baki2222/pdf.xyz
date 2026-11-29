@@ -7,7 +7,7 @@ import {
   MAX_LAYERS_PER_PAGE,
   MAX_PICTURE_SIDE,
 } from "@/lib/workers/pdf-office-export/picture-limits";
-import { PAGE_SCAN_DEADLINE_MS } from "@/lib/workers/pdf-office-export/scan-deadline";
+import { PDF_READING_LIMIT_MS } from "@/lib/workers/pdf-office-export/scan-deadline";
 import { workerBatchPageSentence } from "@/lib/batch/worker-copy";
 
 /*
@@ -199,8 +199,8 @@ const BILEVEL_PX = MAX_BILEVEL_PICTURE_SIDE.toLocaleString("en-US");
 /** Past this many drawing pictures a page is drawn as one. */
 const LAYERS = MAX_LAYERS_PER_PAGE.toLocaleString("en-US");
 /** The scan deadline in whole minutes, and what to do past it. */
-const DEADLINE_MINUTES = PAGE_SCAN_DEADLINE_MS / 60_000;
-const LONG_PDF = `Our server spends at most ${DEADLINE_MINUTES} minute${DEADLINE_MINUTES === 1 ? "" : "s"} reading a PDF's pages. A very long or picture-heavy PDF that needs longer is not converted, and trying again would take just as long, so split it into smaller PDFs with Split PDF and convert each part.`;
+const DEADLINE_MINUTES = PDF_READING_LIMIT_MS / 60_000;
+const LONG_PDF = `Our server spends at most ${DEADLINE_MINUTES} minute${DEADLINE_MINUTES === 1 ? "" : "s"} reading a PDF: first its text, then its pages. A very long or picture-heavy PDF that needs longer is not converted, and trying again would take just as long, so split it into smaller PDFs with Split PDF and convert each part.`;
 /** Where the note can miss a picture: a page the reader cannot read ahead. */
 const UNNOTED =
   "except on a page our server cannot read before it is drawn, as in a damaged PDF, where a picture can be left out with no note";
@@ -283,8 +283,9 @@ const content: ToolContent = {
     {
       // CHANGED 2026-11-29 (audit wave 2 pdf-to-powerpoint#2): the page named
       // no time limit; the last two sentences now do. The figure is
-      // PAGE_SCAN_DEADLINE_MS, held to the worker's own deadline by
-      // scan-deadline.test.ts.
+      // PDF_READING_LIMIT_MS (pdftotext plus the page scan; the scan alone
+      // until the 2026-11-29 review), held to the worker's own clamped
+      // deadlines by scan-deadline.test.ts.
       q: "Can I convert a password-protected, damaged or very long PDF?",
       a: `Not if the PDF asks for a password when you open it. Our server is given no password, so the job stops with a message saying the PDF is password-protected, and the page links you to Unlock PDF. If you know the password, remove it there (Unlock PDF cannot recover a password you lack), then convert the unlocked copy here. A damaged PDF is different. If its structure cannot be read, our server first rebuilds the file the way Repair PDF does and converts the rebuilt copy, and the note beside the download says so. If it cannot be rebuilt into a file our server can read, it is not converted, and the message suggests Repair PDF. A PDF whose structure reads but whose page content is damaged is converted, and on such a page a picture can be left out with no note. ${LONG_PDF}`,
     },
