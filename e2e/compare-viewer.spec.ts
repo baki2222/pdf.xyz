@@ -111,6 +111,38 @@ async function inside(inner: Locator, outer: Locator): Promise<boolean> {
   );
 }
 
+/**
+ * Once the window is still (three frames with scrollY unchanged), the
+ * focused element's name and how much of it a person can see: rows sampled
+ * every 4 px down its centre line that are on screen and not under the
+ * sticky header or the consent banner.
+ */
+async function seenFocus(
+  page: Page,
+): Promise<{ label: string | null; seenPx: number }> {
+  return page.evaluate(async () => {
+    let last = window.scrollY;
+    for (let n = 0, held = 0; held < 3 && n < 240; n++) {
+      await new Promise((r) => requestAnimationFrame(r));
+      held = window.scrollY === last ? held + 1 : 0;
+      last = window.scrollY;
+    }
+    const el = document.activeElement as HTMLElement;
+    const r = el.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    let rows = 0;
+    for (
+      let y = Math.max(0, r.top);
+      y < Math.min(r.bottom, innerHeight);
+      y += 4
+    ) {
+      const hit = document.elementFromPoint(x, y);
+      if (hit && el.contains(hit)) rows++;
+    }
+    return { label: el.getAttribute("aria-label"), seenPx: rows * 4 };
+  });
+}
+
 async function axeViolations(page: Page): Promise<string[]> {
   await page.waitForFunction(() =>
     document.getAnimations().every((a) => a.playState !== "running"),
@@ -411,32 +443,51 @@ test.describe("at 375 px", () => {
     await expect(
       page.getByRole("group", { name: "Changes on the pages" }),
     ).toBeFocused({ timeout: 30_000 });
-    const seen = await page.evaluate(async () => {
-      // Until the window is still: three frames with scrollY unchanged.
-      let last = window.scrollY;
-      for (let n = 0, held = 0; held < 3 && n < 240; n++) {
-        await new Promise((r) => requestAnimationFrame(r));
-        held = window.scrollY === last ? held + 1 : 0;
-        last = window.scrollY;
-      }
-      const el = document.activeElement as HTMLElement;
-      const r = el.getBoundingClientRect();
-      const x = r.left + r.width / 2;
-      // Rows of the focused element a person can see: on screen, and not
-      // under the sticky header or the consent banner.
-      let rows = 0;
-      for (
-        let y = Math.max(0, r.top);
-        y < Math.min(r.bottom, innerHeight);
-        y += 4
-      ) {
-        const hit = document.elementFromPoint(x, y);
-        if (hit && el.contains(hit)) rows++;
-      }
-      return { label: el.getAttribute("aria-label"), seenPx: rows * 4 };
-    });
+    const seen = await seenFocus(page);
     expect(seen.label).toBe("Changes on the pages");
     expect(seen.seenPx).toBeGreaterThanOrEqual(100);
+  });
+
+  test("Enter on Next change keeps the focused button in view and brings the pages up (keyboard)", async ({
+    page,
+  }) => {
+    // On a phone the bar is not pinned. Next scrolled the pages to the top
+    // of the window and the bar above them out of it: focus stayed on Next,
+    // 245 px above the screen, so a keyboard user lost the focus ring and a
+    // touch user scrolled back up after every step (review of #406).
+    const { left, right } = pair();
+    const changes = await compared(page, await pdf(left), await pdf(right));
+    await openPages(page, changes);
+    // Instant: a smooth scroll still running when Enter lands moves the
+    // window after the reveal, and the first draft of this test measured
+    // that race instead of the defect.
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await changes.getByRole("button", { name: "Next change" }).focus();
+    const viewer = page.locator("[data-compare-viewer]");
+    const scrollY = () => page.evaluate(() => window.scrollY);
+    for (const step of [1, 2]) {
+      const before = await scrollY();
+      await page.keyboard.press("Enter");
+      // The move happened, so the reveal it asks for has been asked.
+      await expect(changes.getByRole("status").first()).toHaveText(
+        new RegExp(`^Change ${step + 1} of 4`),
+      );
+      // Step 1 scrolls on main and on this fix alike (Next starts mid-screen
+      // and the pages below it). Wait until it has begun: three still frames
+      // before a smooth scroll starts would read the old position, and main
+      // would pass (review of #415).
+      if (step === 1) await expect.poll(scrollY).not.toBe(before);
+      const seen = await seenFocus(page);
+      expect(seen.label, `step ${step}`).toBe("Next change");
+      // The whole 44 px button, less the 4 px sampling step.
+      expect(seen.seenPx, `step ${step}`).toBeGreaterThanOrEqual(40);
+      // And the pages still come into the window, as far as that allows.
+      const box = (await viewer.boundingBox())!;
+      const h = await page.evaluate(() => window.innerHeight);
+      expect(h - box.y, `step ${step}: pages in view`).toBeGreaterThanOrEqual(
+        200,
+      );
+    }
   });
 
   test("44 px controls, no sideways scroll, Revised shows its marks, and Next brings the pages into view", async ({
