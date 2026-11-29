@@ -10,14 +10,8 @@
  * Saved without object streams, as damaged fixtures here are (see the
  * damaged-pdf-fixtures note).
  */
-import {
-  PDFArray,
-  PDFDict,
-  PDFDocument,
-  PDFName,
-  PDFNumber,
-  StandardFonts,
-} from "pdf-lib";
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber } from "pdf-lib";
+import { embedDrawingFont } from "@/lib/pdf/unicode-font";
 
 /** The words drawn on page `n` of {@link brokenPagePdf}. */
 export const brokenFixtureWords = (n: number) => `page ${n} words`;
@@ -25,7 +19,13 @@ export const brokenFixtureWords = (n: number) => `page ${n} words`;
 /** Four pages; page 2 cannot be opened. */
 export async function brokenPagePdf(): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  const font = await doc.embedFont(StandardFonts.Helvetica);
+  // Through the chooser, as every module that draws text must
+  // (text-drawing-call-sites.test.ts); the words are Western, so Helvetica.
+  const font = await embedDrawingFont(
+    doc,
+    [1, 2, 3, 4].map(brokenFixtureWords),
+    "sans",
+  );
   for (let i = 1; i <= 4; i += 1) {
     doc
       .addPage([300, 300])

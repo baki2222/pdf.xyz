@@ -205,8 +205,12 @@ export const WATERMARK_BATCH_PAGES_NOTE =
  */
 export const BATCH_HINT_LEAD = "One or more PDFs";
 
-/** Text to PDF's drop box opens the same way, for the files it takes. */
-export const BATCH_TEXT_HINT_LEAD = "One or more TXT files";
+/**
+ * Text to PDF's drop box opens the same way, for the files it takes. It
+ * read "One or more TXT files" until 2026-11-29, when the box began taking
+ * .log, .csv, .md and other text files (audit text-to-pdf#5).
+ */
+export const BATCH_TEXT_HINT_LEAD = "One or more text files";
 
 const MB = 1024 * 1024;
 
