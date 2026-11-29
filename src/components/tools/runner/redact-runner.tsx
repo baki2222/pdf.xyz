@@ -50,7 +50,12 @@ import { PagePreviewPlaceholder } from "./page-preview-placeholder";
 import { RunBar } from "./run-bar";
 import { useUnsavedGuard } from "./use-unsaved-guard";
 import { FileHeader, SinglePdfRunner } from "./single-pdf-runner";
-import { NumberField, PrivacyLine, SegmentedControl } from "./stamp-controls";
+import {
+  CheckboxField,
+  NumberField,
+  PrivacyLine,
+  SegmentedControl,
+} from "./stamp-controls";
 import type { LoadedPdf } from "./use-single-pdf";
 
 /** A redaction box plus a stable id for list rendering. */
@@ -68,6 +73,8 @@ interface RedactOutcome {
   method: RedactMethod;
   /** Flatten: images pdf.js could not decode (absent from the output). */
   undecodedImages: number;
+  /** Flatten: 1-based pages rebuilt as images (all, unless only marked). */
+  flattenedPages?: number[];
   /** Remove: chosen matches searched for again in the output, not found. */
   verified: number;
 }
@@ -114,6 +121,8 @@ export function RedactEditor({
   const [fill, setFill] = useState<RedactionFill>("black");
   const [presetId, setPresetId] = useState<string>(DEFAULT_REDACT_PRESET_ID);
   const [method, setMethod] = useState<RedactMethod>(DEFAULT_REDACT_METHOD);
+  // Audit redact-pdf#6: flatten only the pages that have a box.
+  const [onlyMarked, setOnlyMarked] = useState(false);
   // Find text / Detect personal data: the review list, and what is ticked.
   const [found, setFound] = useState<FoundText[]>([]);
   const [chosen, setChosen] = useState<Set<string>>(() => new Set());
@@ -266,6 +275,7 @@ export function RedactEditor({
         rects: [...manual, ...textRects],
         fill,
         dpi: preset.dpi,
+        onlyMarkedPages: onlyMarked,
         signal: controller.signal,
         onProgress: (done, total) => setProgress({ done, total }),
       });
@@ -279,7 +289,7 @@ export function RedactEditor({
     return (
       <ResultPanel
         title="Redacted PDF ready"
-        summary={`${result.redactionCount} area${result.redactionCount === 1 ? "" : "s"} redacted across ${result.pageCount} page${result.pageCount === 1 ? "" : "s"} · ${METHOD_LABEL[result.method]} · ${formatBytes(result.bytes.byteLength)}`}
+        summary={`${result.redactionCount} area${result.redactionCount === 1 ? "" : "s"} redacted across ${result.pageCount} page${result.pageCount === 1 ? "" : "s"} · ${METHOD_LABEL[result.method]}${result.flattenedPages && result.flattenedPages.length < result.pageCount ? ` (${result.flattenedPages.length} of ${result.pageCount} pages)` : ""} · ${formatBytes(result.bytes.byteLength)}`}
         onReset={onReset}
         output={outputFile(result.bytes, redactedOutputName(pdf.file.name))}
         onAdjust={reset}
@@ -481,7 +491,20 @@ export function RedactEditor({
         )}
       </div>
 
-      {method === "flatten" ? <RasterWarning /> : <RemoveNote />}
+      {method === "flatten" && (
+        <CheckboxField
+          label="Flatten only pages with boxes"
+          checked={onlyMarked}
+          onChange={setOnlyMarked}
+          hint="Pages without a box are copied as they are, with their text still selectable, but without their comments, form fields and links."
+        />
+      )}
+
+      {method === "flatten" ? (
+        <RasterWarning onlyMarked={onlyMarked} />
+      ) : (
+        <RemoveNote />
+      )}
 
       <div className="grid gap-3 sm:grid-cols-3">
         {method === "flatten" ? (
@@ -672,17 +695,30 @@ function PagePreview({
 }
 
 /** The load-bearing honesty of this tool: the output is a raster PDF. */
-function RasterWarning() {
+function RasterWarning({ onlyMarked }: { onlyMarked: boolean }) {
   return (
     <div className="border-warn/40 bg-warn/10 text-warn rounded-panel flex items-start gap-3 border px-4 py-3.5 text-sm">
       <TriangleAlert className="text-warn mt-0.5 size-4 shrink-0" aria-hidden />
-      <p className="leading-relaxed">
-        <span className="font-semibold">Output is rasterized.</span> Every page
-        — not only the ones with a box — is flattened into an image, so
-        selectable text, form fields, and vectors are converted to pixels on all
-        of them. That flattening is exactly what makes the redaction permanent —
-        nothing stays hidden underneath the boxes.
-      </p>
+      {onlyMarked ? (
+        <p className="leading-relaxed">
+          <span className="font-semibold">
+            Pages with a box are rasterized.
+          </span>{" "}
+          Each of them is flattened into an image, which is what makes the
+          redaction permanent there. The other pages are copied as they are,
+          their text still selectable, without their comments, form fields and
+          links; the document&apos;s properties, bookmarks and attached files
+          are left out.
+        </p>
+      ) : (
+        <p className="leading-relaxed">
+          <span className="font-semibold">Output is rasterized.</span> Every
+          page — not only the ones with a box — is flattened into an image, so
+          selectable text, form fields, and vectors are converted to pixels on
+          all of them. That flattening is exactly what makes the redaction
+          permanent — nothing stays hidden underneath the boxes.
+        </p>
+      )}
     </div>
   );
 }

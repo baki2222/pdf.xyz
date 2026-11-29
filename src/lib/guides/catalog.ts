@@ -2569,7 +2569,7 @@ export const guides: Guide[] = [
       "Pick the PDF you need to redact — it stays on your device the entire time.",
       "Under “Find text to redact”, type a name or number and press “Find”, or tick the kinds of personal data under “Detect personal data” and press “Detect”. Untick any match in the review list that should stay.",
       "For anything the text search cannot reach, such as a signature or a photo, enter its “Page” and its position and size in PDF points, measured from the bottom-left corner of the page, then press “Add area”.",
-      `Choose the “Method” — “Flatten every page” or “Remove text under boxes” — and the “Redaction fill”, “Black” or “White”. When flattening, choose the output quality too: ${REDACT_PRESET_CHOICES}.`,
+      `Choose the “Method” — “Flatten every page” or “Remove text under boxes” — and the “Redaction fill”, “Black” or “White”. When flattening, choose the output quality too: ${REDACT_PRESET_CHOICES}, and tick “Flatten only pages with boxes” to keep the text of the pages without a box.`,
       "Press “Redact PDF” and save the new file to your device. Your original file is not changed.",
     ],
     sections: [
@@ -2640,7 +2640,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-27",
-    updated: "2026-11-06",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-repair-a-damaged-pdf",

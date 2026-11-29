@@ -80,6 +80,11 @@ export interface RedactOptions {
   dpi?: number;
   /** JPEG quality in [0, 1] for the rebuilt page images; defaults to 0.85. */
   quality?: number;
+  /**
+   * Flatten only the pages that have a box; copy the others through with
+   * their own text (audit redact-pdf#6). See {@link assembleMarkedPdf}.
+   */
+  onlyMarkedPages?: boolean;
   signal?: AbortSignal;
   onProgress?: (done: number, total: number) => void;
 }
@@ -90,6 +95,8 @@ export interface RedactResult {
   /** Number of redaction boxes baked into the output. */
   redactionCount: number;
   totalImageBytes: number;
+  /** 1-based pages rebuilt as images; every page unless only marked ones. */
+  flattenedPages: number[];
   /**
    * Images the renderer could not decode, which are therefore ABSENT from the
    * output — not hidden under a box, gone. Reported so the tool can say so:
@@ -392,8 +399,12 @@ export async function redactPdf(
 
   const fillHex = redactionFillHex(options.fill);
   const byPage = groupByPage(rects);
+  const marked = options.onlyMarkedPages
+    ? [...byPage.keys()].sort((a, b) => a - b).map((n) => n - 1)
+    : undefined;
 
   const pages = await rasterize(bytes, {
+    ...(marked ? { pages: marked } : {}),
     format: REDACT_IMAGE_FORMAT,
     dpi: options.dpi ?? redactPresetById(DEFAULT_REDACT_PRESET_ID).dpi,
     quality: options.quality ?? 0.85,
@@ -411,8 +422,11 @@ export async function redactPdf(
   }
 
   return {
-    bytes: await assembleRedactedPdf(pages),
-    pageCount: pages.length,
+    bytes: marked
+      ? await assembleMarkedPdf(bytes, pages)
+      : await assembleRedactedPdf(pages),
+    pageCount: marked ? pageSizes.length : pages.length,
+    flattenedPages: pages.map((page) => page.index + 1),
     redactionCount: rects.length,
     totalImageBytes: pages.reduce(
       (sum, page) => sum + page.bytes.byteLength,
@@ -420,6 +434,90 @@ export async function redactPdf(
     ),
     undecodedImages: pages.reduce((sum, page) => sum + page.undecodedImages, 0),
   };
+}
+
+/**
+ * Page entries that hold something besides what the page draws: its
+ * comments, form widgets and links (/Annots), its own XMP and application
+ * data, its thumbnail, its open/close actions, and its tagged-structure key.
+ * Removed from every page "Only pages with boxes" copies through, BEFORE the
+ * copy, so pdf-lib never brings the objects they point at into the new file
+ * (it saves every object it copied, reachable or not).
+ */
+const COPIED_PAGE_DROPS = [
+  "Annots",
+  "Metadata",
+  "PieceInfo",
+  "Thumb",
+  "AA",
+  "B",
+  "StructParents",
+] as const;
+
+/**
+ * "Only pages with boxes" (audit redact-pdf#6, 2026-11-29): a fresh
+ * document in which each page that had a box is its image, and every other
+ * page is the original page copied through — its content, fonts and pictures,
+ * so its text can still be selected and searched — minus the entries in
+ * {@link COPIED_PAGE_DROPS}. Nothing of the original document's own is
+ * carried: not its properties, XMP, bookmarks, attachments, form or
+ * JavaScript, because the copy starts from an empty document and only pages
+ * are copied into it. Pinned in `redact-marked-pages.test.ts` by scanning
+ * every string and stream of the output.
+ */
+export async function assembleMarkedPdf(
+  source: Uint8Array,
+  images: readonly Pick<
+    RasterPage,
+    "index" | "bytes" | "pageWidth" | "pageHeight" | "width" | "height"
+  >[],
+): Promise<Uint8Array> {
+  const { PDFDocument, PDFName, rgb } = await loadPdfLib();
+  const src = await loadPdf(source);
+  const byIndex = new Map(images.map((image) => [image.index, image]));
+  const copied = src
+    .getPages()
+    .map((_, i) => i)
+    .filter((i) => !byIndex.has(i));
+  for (const i of copied) {
+    const node = src.getPage(i).node;
+    for (const key of COPIED_PAGE_DROPS) node.delete(PDFName.of(key));
+  }
+  const doc = await PDFDocument.create();
+  doc.setProducer(PRODUCER);
+  doc.setCreator(PRODUCER);
+  doc.setTitle(REDACTED_PDF_TITLE);
+  const copies = new Map(
+    (await doc.copyPages(src, copied)).map((page, k) => [copied[k]!, page]),
+  );
+  for (let i = 0; i < src.getPageCount(); i++) {
+    const image = byIndex.get(i);
+    if (!image) {
+      doc.addPage(copies.get(i)!);
+      continue;
+    }
+    const [pageWidth, pageHeight] = pageSizeForRaster(image);
+    const outPage = doc.addPage([pageWidth, pageHeight]);
+    outPage.drawRectangle({
+      x: 0,
+      y: 0,
+      width: pageWidth,
+      height: pageHeight,
+      color: rgb(1, 1, 1),
+    });
+    const embedded = await embedRasterImage(
+      doc,
+      image.bytes,
+      REDACT_IMAGE_FORMAT,
+    );
+    await drawRasterImage(outPage, embedded, {
+      x: 0,
+      y: 0,
+      width: pageWidth,
+      height: pageHeight,
+    });
+  }
+  return doc.save();
 }
 
 /**

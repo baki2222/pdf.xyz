@@ -20,20 +20,28 @@ import { resetAnnouncer } from "@/components/a11y/live-region";
 import type { RedactionRect } from "@/lib/pdf/redact";
 import { RedactEditor, redactRunnerDeps } from "./redact-runner";
 
-const engine = { rects: null as RedactionRect[] | null };
+const engine = {
+  rects: null as RedactionRect[] | null,
+  onlyMarked: undefined as boolean | undefined,
+};
 
 const realRedact = redactRunnerDeps.redact;
 
 beforeEach(() => {
   engine.rects = null;
+  engine.onlyMarked = undefined;
   // The redaction engine needs a canvas jsdom lacks; record what it is handed.
   redactRunnerDeps.redact = async (bytes, options) => {
     engine.rects = options.rects;
+    engine.onlyMarked = options.onlyMarkedPages;
     return {
       bytes,
       pageCount: 3,
       redactionCount: options.rects.length,
       totalImageBytes: 0,
+      flattenedPages: options.onlyMarkedPages
+        ? [...new Set(options.rects.map((r) => r.page))]
+        : [1, 2, 3],
       undecodedImages: 0,
     };
   };
@@ -154,5 +162,39 @@ describe("Redact PDF: whole pages", () => {
       expect.stringMatching(/5/),
     );
     expect(screen.queryByRole("list", { name: "Redaction areas" })).toBeNull();
+  });
+});
+
+describe("Redact PDF: flatten only pages with boxes (audit redact-pdf#6)", () => {
+  it("off by default; ticked, the engine is asked for marked pages only and the result says how many", async () => {
+    await renderEditor();
+    const box = screen.getByRole("checkbox", {
+      name: /Flatten only pages with boxes/,
+    }) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    expect(screen.getByText(/Output is rasterized\./)).toBeTruthy();
+    fireEvent.click(box);
+    expect(screen.getByText(/Pages with a box are rasterized\./)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Whole pages"), {
+      target: { value: "2" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add whole pages" }));
+    fireEvent.click(screen.getByRole("button", { name: /Redact PDF/ }));
+    await waitFor(() => expect(engine.onlyMarked).toBe(true), {
+      timeout: 5_000,
+    });
+    expect(
+      await screen.findByText(/\(1 of 3 pages\)/, {}, { timeout: 5_000 }),
+    ).toBeTruthy();
+  });
+
+  it("is offered only with Flatten every page", async () => {
+    await renderEditor();
+    fireEvent.click(
+      screen.getByRole("radio", { name: "Remove text under boxes" }),
+    );
+    expect(
+      screen.queryByRole("checkbox", { name: /Flatten only pages with boxes/ }),
+    ).toBeNull();
   });
 });
