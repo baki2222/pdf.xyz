@@ -513,7 +513,7 @@ export async function createFormFields(
     }),
   );
 
-  const edited = plan?.apply() ?? 0;
+  const edited = (await plan?.apply()) ?? 0;
   const before = (field: PDFField, spec: NewFormField) =>
     props?.beforeAddToPage(field, spec, lib);
   const after = (field: PDFField, spec: NewFormField) =>
@@ -600,7 +600,9 @@ export async function createFormFields(
   // lacking an appearance, the PDF's existing ones included — redrawing them in
   // Helvetica, and throwing a raw `WinAnsi cannot encode` on an existing value
   // in Bengali or CJK (common from generators that set NeedAppearances and omit
-  // /AP). Existing fields stay as they came. The NEW fields need nothing from
+  // /AP). Existing fields stay as they came, except one whose box an edit
+  // resized or turned: `planEdits`' apply redrew that one already, with the
+  // face that draws its answer. The NEW fields need nothing from
   // the save: each one's appearance is drawn by `addToPage`, AFTER its text or
   // selection is set, and a checkbox or radio only flips /AS between on/off
   // streams its widgets already have. Reorder a setter below `addToPage` and

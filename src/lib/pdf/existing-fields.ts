@@ -1,8 +1,15 @@
-import type { PDFDocument, PDFField, PDFPage, PDFRef } from "pdf-lib";
+import type { PDFDocument, PDFField, PDFFont, PDFPage, PDFRef } from "pdf-lib";
+import { PdfEngineError } from "./engine";
 import { repairFieldTree } from "./form-tree";
 import { pageFrame, toContentSpace, type PageFrame } from "./page-frame";
 import { loadPdfLib, type PdfLibModule } from "./pdf-lib";
 import { loadPdf } from "./stamp";
+import {
+  FontUnavailableError,
+  embedDrawingFont,
+  formTextsDrawnOnRegeneration,
+} from "./unicode-font";
+import { allWinAnsi } from "./winansi";
 
 /**
  * Create Fillable Forms' handling of the fields a PDF ALREADY has (audit
@@ -62,6 +69,8 @@ export interface FieldEditError {
 }
 
 const BOUND_EPS = 0.5;
+/** A box this much bigger or smaller (points) has changed size. */
+const SIZE_EPS = 0.5;
 
 /** The inverse of `toContentSpace`: content point to displayed point. */
 function toDisplayed(
@@ -284,14 +293,15 @@ const WIDGET_KEYS = [
 /**
  * Apply the edits to `doc`, in place: deletions, then renames, moves and
  * copies. Call {@link validateFieldEdits} first; this assumes they passed.
- * Returns how many fields were changed.
+ * Returns how many fields were changed, and the fields whose look must be
+ * redrawn for a box that changed size or turned (see {@link redrawFields}).
  */
 export function applyFieldEdits(
   doc: PDFDocument,
   lib: PdfLibModule,
   frames: readonly PageFrame[],
   edits: readonly ExistingFieldEdit[],
-): number {
+): { changed: number; redraw: PDFField[] } {
   const { PDFArray, PDFName, PDFNumber, PDFString } = lib;
   const form = doc.getForm();
   const pages = doc.getPages();
@@ -321,6 +331,10 @@ export function applyFieldEdits(
     if (at >= 0) annots.remove(at);
   };
   let changed = 0;
+  const redraw: PDFField[] = [];
+  const placesBefore = new Map(
+    readExistingFields(doc, lib, frames).map((f) => [f.name, f.places]),
+  );
   const byName = new Map(form.getFields().map((f) => [f.getName(), f]));
   for (const edit of edits) {
     const field = byName.get(edit.name);
@@ -388,12 +402,27 @@ export function applyFieldEdits(
           first.widget.dict.set(PDFName.of("P"), target.ref);
         }
         // The box's rotation follows its new page, as a new field's does.
+        const rotation = frames[edit.move.page - 1]!.rotation;
         const mk = first.widget.dict.lookup(PDFName.of("MK"));
         if (mk instanceof lib.PDFDict)
-          mk.set(
-            PDFName.of("R"),
-            PDFNumber.of(frames[edit.move.page - 1]!.rotation),
+          mk.set(PDFName.of("R"), PDFNumber.of(rotation));
+        else if (rotation !== 0)
+          first.widget.dict.set(
+            PDFName.of("MK"),
+            doc.context.obj({ R: rotation }),
           );
+        // A reader fits the stored appearance to the box, so a box that
+        // changed size or turned is redrawn (review findings 1 and 8,
+        // 2026-11-29: the kept look of a filled answer was drawn twice as
+        // wide). A box that only moved keeps the look it came with.
+        const was = placesBefore.get(edit.name)?.[0];
+        if (
+          !was ||
+          Math.abs(was.width - edit.move.width) > SIZE_EPS ||
+          Math.abs(was.height - edit.move.height) > SIZE_EPS ||
+          frames[was.page - 1]!.rotation !== rotation
+        )
+          redraw.push(field);
         touched = true;
       }
       const from = edit.move ?? null;
@@ -422,7 +451,49 @@ export function applyFieldEdits(
     }
     if (touched) changed++;
   }
-  return changed;
+  return { changed, redraw };
+}
+
+/**
+ * Redraw the look of each field whose box changed size or turned, for its new
+ * box (review findings 1 and 8, 2026-11-29). An answer inside the built-in
+ * alphabet is drawn in the form's Helvetica, any other in the embedded face
+ * that draws all of it, chosen as Flatten PDF chooses. A field whose answer no
+ * shipped face can draw is refused in words: kept, its old look would be
+ * stretched to the new box. A font that cannot be DOWNLOADED stops the run
+ * with the font module's own words. Signature fields are never redrawn.
+ * Pinned in `create-forms-existing-appearance.test.ts` by reading the saved
+ * appearance against the box and rendering it.
+ */
+async function redrawFields(
+  doc: PDFDocument,
+  lib: PdfLibModule,
+  fields: readonly PDFField[],
+): Promise<void> {
+  const form = doc.getForm();
+  for (const field of fields) {
+    if (field instanceof lib.PDFSignature) continue;
+    form.markFieldAsDirty(field.ref);
+    const texts = formTextsDrawnOnRegeneration([field], lib);
+    let font: PDFFont;
+    try {
+      font = allWinAnsi(texts)
+        ? form.getDefaultFont()
+        : await embedDrawingFont(doc, texts);
+    } catch (error) {
+      if (
+        !(error instanceof PdfEngineError) ||
+        error instanceof FontUnavailableError
+      )
+        throw error;
+      const why = error.message.replace(/\s*Rather than replace them.*$/s, "");
+      throw new PdfEngineError(
+        `“${field.getName()}” can't be redrawn for its new box: ${why} ` +
+          "Keep its old size, on a page turned the same way, or clear its answer first.",
+      );
+    }
+    field.defaultUpdateAppearances(font);
+  }
 }
 
 /** Read a PDF and list its fields, for the builder's own chunk. */
@@ -450,7 +521,7 @@ export function planEdits(
 ): {
   reserved: string[];
   problems: { index: number; name: string; message: string }[];
-  apply: () => number;
+  apply: () => Promise<number>;
 } {
   const fields = readExistingFields(doc, lib, frames);
   return {
@@ -458,6 +529,10 @@ export function planEdits(
     problems: validateFieldEdits(fields, edits, pageSizes, newNames).map(
       (e) => ({ index: -1, ...e }),
     ),
-    apply: () => applyFieldEdits(doc, lib, frames, edits),
+    apply: async () => {
+      const { changed, redraw } = applyFieldEdits(doc, lib, frames, edits);
+      await redrawFields(doc, lib, redraw);
+      return changed;
+    },
   };
 }
