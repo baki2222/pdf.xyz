@@ -21,19 +21,33 @@ export interface PagePlanOptions {
    * {total} is still the last number printed. Default 0.
    */
   skipLast?: number;
+  /**
+   * The first this-many pages of the file are front matter: a run of their
+   * own counting 1, 2, 3 from page 1 (Add Page Numbers prints them in their
+   * own style, i, ii, iii), and the main run starts after them, on Start on
+   * page or the page after the front matter, whichever is later. Absent or 0
+   * means one run, exactly as before (audit page-numbers#1, 2026-11-29).
+   */
+  frontMatter?: number;
 }
 
 export interface NumberingPlan {
-  /** Pages that get a stamp: 0-based index and the number it shows. */
-  stamps: { index: number; n: number }[];
+  /**
+   * Pages that get a stamp: 0-based index and the number it shows; `front`
+   * marks a front-matter page, whose number counts in the front run.
+   */
+  stamps: { index: number; n: number; front?: true }[];
   /** The last number printed — what {total} becomes. */
   total: number;
+  /** The front run's last number (its {total}); 0 without front matter. */
+  frontTotal: number;
 }
 
 /**
  * Counted pages run from Start on page to the last page before the skipped
  * tail; the cover (page 1 of the file) is counted but not stamped when
- * `skipCover` is set.
+ * `skipCover` is set. Front matter, when given, takes pages 1..F of the file
+ * (never the skipped tail) and the main run begins after it.
  */
 export function numberingPlan(
   pageCount: number,
@@ -46,12 +60,21 @@ export function numberingPlan(
     ? 0
     : Math.min(pageCount, Math.max(0, tail));
   const lastPage = pageCount - skipLast;
-  const counted = Math.max(0, lastPage - (startPage - 1));
+  const front = Math.min(
+    Math.max(0, Math.floor(options.frontMatter ?? 0) || 0),
+    lastPage,
+  );
+  const mainStart = Math.max(startPage - 1, front);
+  const counted = Math.max(0, lastPage - mainStart);
   const total = startAt + counted - 1;
-  const stamps: { index: number; n: number }[] = [];
-  for (let index = startPage - 1; index < lastPage; index += 1) {
+  const stamps: NumberingPlan["stamps"] = [];
+  for (let index = 0; index < front; index += 1) {
     if (options.skipCover && index === 0) continue;
-    stamps.push({ index, n: startAt + (index - (startPage - 1)) });
+    stamps.push({ index, n: index + 1, front: true });
   }
-  return { stamps, total };
+  for (let index = mainStart; index < lastPage; index += 1) {
+    if (options.skipCover && index === 0) continue;
+    stamps.push({ index, n: startAt + (index - mainStart) });
+  }
+  return { stamps, total, frontTotal: front };
 }

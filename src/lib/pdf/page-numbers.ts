@@ -4,6 +4,16 @@ import { PdfEngineError } from "./engine";
 import { outputName } from "./files";
 import { numberingPlan } from "./page-plan";
 import {
+  formatNumeral,
+  NUMERAL_MAX,
+  NUMERAL_NO_PADDING,
+  NUMERALS,
+  numeralRangeProblem,
+  type Numeral,
+} from "./numerals";
+
+export { formatNumeral, NUMERAL_MAX, NUMERALS, type Numeral };
+import {
   applyTokens,
   clamp,
   embedStampFont,
@@ -96,6 +106,14 @@ export interface PageNumberOptions {
    * full-bleed scan or a dark footer. Absent means no box, as before.
    */
   background?: PageNumberBackground;
+  /** How the numbers are written. Defaults to figures (1, 2, 3). */
+  numeral?: Numeral;
+  /**
+   * The first `pages` pages of the file numbered as their own run, from 1, in
+   * `numeral` (i, ii, iii for a thesis's front matter); the main run then
+   * starts at First number on the next page, or on Start on page if later.
+   */
+  frontMatter?: { pages: number; numeral: Numeral };
 }
 
 /** The box behind a number: its fill and how opaque it is (0–1). */
@@ -147,7 +165,23 @@ const WIDTH_TOKEN = /\{(n|page|total|pages):(\d+)\}/gi;
  * runner previews every keystroke, and `{n:99999999}` must not allocate a
  * hundred-megabyte string on the way to its error message.
  */
-function formatLabel(format: string, n: number, total: number): string {
+function formatLabel(
+  format: string,
+  n: number,
+  total: number,
+  numeral: Numeral = "arabic",
+): string {
+  if (numeral !== "arabic") {
+    // A numeral has no zero padding (validatePageNumberFormat refuses it);
+    // the width token is read as the plain one so a preview never pads.
+    const plain = format.replace(WIDTH_TOKEN, (_, key: string) => `{${key}}`);
+    // The same token list the format is validated against, so a token added
+    // there is filled here too.
+    const tokens = new RegExp(`\\{(${PAGE_NUMBER_TOKENS.join("|")})\\}`, "gi");
+    return plain.replace(tokens, (_, key: string) =>
+      formatNumeral(/^(n|page)$/i.test(key) ? n : total, numeral),
+    );
+  }
   const padded = format.replace(WIDTH_TOKEN, (_, key: string, width: string) =>
     String(/^(n|page)$/i.test(key) ? n : total).padStart(
       Math.min(Number(width), BATES_MAX_DIGITS),
@@ -175,7 +209,13 @@ export const PAGE_NUMBER_TOKENS = ["n", "total", "page", "pages"] as const;
  */
 const ANY_TOKEN = /\{([a-z][a-z0-9_]*)(?::\d+)?\}/gi;
 
-export function validatePageNumberFormat(format: string): void {
+export function validatePageNumberFormat(
+  format: string,
+  numeral: Numeral = "arabic",
+): void {
+  if (numeral !== "arabic" && /\{(n|page|total|pages):\d+\}/i.test(format)) {
+    throw new PdfEngineError(NUMERAL_NO_PADDING);
+  }
   if (format.trim().length === 0) {
     throw new PdfEngineError(
       'Add a page-number format, for example "Page {n} of {total}".',
@@ -213,8 +253,58 @@ export function previewPageNumber(
   format: string,
   n: number,
   total: number,
+  numeral: Numeral = "arabic",
 ): string {
-  return formatLabel(format, n, total);
+  return formatLabel(format, n, total, numeral);
+}
+
+/** The style each stamp of a plan is written in. */
+function numeralFor(
+  stamp: { front?: true },
+  options: Pick<PageNumberOptions, "numeral" | "frontMatter">,
+): Numeral {
+  return stamp.front
+    ? (options.frontMatter?.numeral ?? "roman")
+    : (options.numeral ?? "arabic");
+}
+
+/** The plan options a run's settings make, front matter included. */
+function planOptions(options: PageNumberOptions) {
+  return {
+    ...options,
+    frontMatter: options.frontMatter?.pages ?? 0,
+  };
+}
+
+/**
+ * Why a run with these settings cannot be drawn, in plain words, or null: the
+ * format's own problem, then any number a chosen style cannot write (Roman
+ * and letters have no zero, and stop at {@link NUMERAL_MAX}). The runner shows
+ * it before Run; the engine throws it.
+ */
+export function pageNumberPlanProblem(
+  pageCount: number,
+  options: PageNumberOptions,
+): string | null {
+  const format = options.format ?? DEFAULT_PAGE_NUMBER_FORMAT;
+  try {
+    validatePageNumberFormat(format, options.numeral ?? "arabic");
+    if (options.frontMatter)
+      validatePageNumberFormat(format, options.frontMatter.numeral);
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+  const plan = numberingPlan(pageCount, planOptions(options));
+  for (const stamp of plan.stamps) {
+    const numeral = numeralFor(stamp, options);
+    if (numeral === "arabic") continue;
+    const last = stamp.front ? plan.frontTotal : plan.total;
+    for (const n of [stamp.n, last]) {
+      const problem = numeralRangeProblem(n, numeral);
+      if (problem) return problem;
+    }
+  }
+  return null;
 }
 
 /**
@@ -248,7 +338,17 @@ export async function addPageNumbers(
   const pages = doc.getPages();
   // An empty plan draws nothing, as a Start on page past the end always did;
   // the runner disables its button when the plan is empty.
-  const plan = numberingPlan(pages.length, options);
+  const problem = pageNumberPlanProblem(pages.length, options);
+  if (problem) throw new PdfEngineError(problem);
+  const plan = numberingPlan(pages.length, planOptions(options));
+  /** The label a stamp shows: its run's own style and own {total}. */
+  const labelOf = (stamp: (typeof plan.stamps)[number]) =>
+    formatLabel(
+      format,
+      stamp.n,
+      stamp.front ? plan.frontTotal : plan.total,
+      numeralFor(stamp, options),
+    );
 
   // Every label this run will draw, substituted, BEFORE a font is chosen. The
   // template is not the text: "Page {n} of {total}" is pure ASCII while
@@ -256,13 +356,14 @@ export async function addPageNumbers(
   // from the wrong set. Choosing up front also means a refusal arrives before
   // page one is touched rather than part-way through the loop.
   const labels = plan.stamps
-    .map(({ n }) => formatLabel(format, n, plan.total))
+    .map(labelOf)
     .filter((text) => text.trim().length > 0);
   const font = await embedStampFont(doc, labels, "regular", options.font);
 
-  for (const { index, n } of plan.stamps) {
+  for (const stamp of plan.stamps) {
+    const { index } = stamp;
     const page = pages[index]!;
-    const text = formatLabel(format, n, plan.total);
+    const text = labelOf(stamp);
     if (text.trim().length === 0) continue;
     await isolatePageContent(page);
 

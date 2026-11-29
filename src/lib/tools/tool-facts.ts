@@ -43,6 +43,7 @@ import { getToolInputKind } from "@/lib/jobs/tool-capability";
 import { HYBRID_SUMMARY } from "./processing";
 import { OCR_LANGUAGES, MAX_OCR_LANGUAGES } from "@/lib/jobs/ocr";
 import { STAMP_POSITIONS } from "@/lib/pdf/stamp";
+import { NUMERALS } from "@/lib/pdf/numerals";
 import { MERGE_MODE_LABEL } from "@/lib/pdf/merge-order";
 import {
   XLSX_CELL_BREAK_PHRASE,
@@ -694,6 +695,14 @@ const FACTS: Record<string, readonly ToolFact[]> = {
       // options are numberingPlan's, read back by stamp-options.test.ts.
       value:
         "Start on page skips earlier pages, such as a cover; First number sets the number counting starts from; Skip last pages leaves the end unnumbered.",
+    },
+    {
+      label: "Number styles",
+      // NUMERALS in page-numbers.ts, the list the runner's Number style
+      // buttons are drawn from; the front-matter run is numberingPlan's
+      // `frontMatter`. page-numbers-numerals.test.ts reads i, ii, iii then
+      // 1, 2, 3 back from the saved file with pdf.js.
+      value: `Numbers as ${NUMERALS.map((s) => s.label).join(" or ")}, and front matter can count in its own style (i, ii, iii) before 1, 2, 3 starts.`,
     },
   ],
   "header-footer": [

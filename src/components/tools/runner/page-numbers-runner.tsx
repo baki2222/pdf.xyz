@@ -13,10 +13,12 @@ import {
   numberedOutputName,
   numberingPlan,
   NUMBER_STYLES,
+  NUMERALS,
   PAGE_NUMBER_BOX_COLOR,
   PAGE_NUMBER_MARGINS,
+  pageNumberPlanProblem,
   previewPageNumber,
-  validatePageNumberFormat,
+  type Numeral,
   type NumberStyle,
   type PageNumberMargin,
 } from "@/lib/pdf/page-numbers";
@@ -158,6 +160,10 @@ export function PageNumbersEditor({
   const [boxed, setBoxed] = useState(false);
   const [boxHex, setBoxHex] = useState(DEFAULT_BOX_HEX);
   const [boxOpacity, setBoxOpacity] = useState(100);
+  const [numeral, setNumeral] = useState<Numeral>("arabic");
+  const [frontOn, setFrontOn] = useState(false);
+  const [frontPages, setFrontPages] = useState(3);
+  const [frontNumeral, setFrontNumeral] = useState<Numeral>("roman");
   const { busy, error, result, run, reset } = useAsyncRun<Uint8Array>();
 
   // What came back from the last visit and is still in use — said on screen,
@@ -181,22 +187,56 @@ export function PageNumbersEditor({
   // style's prefix + padded number.
   const template =
     style === "bates" ? batesFormat(batesPrefix, batesDigits) : format;
-  // Said before the run, in the engine's own words, rather than after it.
+  // Number styles belong to the Page numbers style; a Bates number is always
+  // figures. Front matter is its own run before First number.
+  const mainNumeral: Numeral = style === "pages" ? numeral : "arabic";
+  const frontCount = style === "pages" && frontOn ? frontPages : 0;
+  const numbering = useMemo(
+    () => ({
+      ...(mainNumeral !== "arabic" ? { numeral: mainNumeral } : {}),
+      ...(frontCount > 0
+        ? { frontMatter: { pages: frontCount, numeral: frontNumeral } }
+        : {}),
+    }),
+    [mainNumeral, frontCount, frontNumeral],
+  );
+  // Said before the run, in the engine's own words, rather than after it:
+  // the format, then any number a chosen style cannot write.
   const formatProblem = useMemo(() => {
     try {
-      validatePageNumberFormat(template || DEFAULT_PAGE_NUMBER_FORMAT);
-      return null;
+      return pageNumberPlanProblem(pdf.pageCount, {
+        format: template || DEFAULT_PAGE_NUMBER_FORMAT,
+        startPage,
+        startAt,
+        skipCover,
+        skipLast,
+        ...numbering,
+      });
     } catch (err) {
       return errorMessage(err);
     }
-  }, [template]);
+  }, [
+    template,
+    pdf.pageCount,
+    startPage,
+    startAt,
+    skipCover,
+    skipLast,
+    numbering,
+  ]);
 
   // The engine's own arithmetic, so the preview and the summary cannot
   // disagree with what is drawn.
   const plan = useMemo(
     () =>
-      numberingPlan(pdf.pageCount, { startPage, startAt, skipCover, skipLast }),
-    [pdf.pageCount, startPage, startAt, skipCover, skipLast],
+      numberingPlan(pdf.pageCount, {
+        startPage,
+        startAt,
+        skipCover,
+        skipLast,
+        frontMatter: frontCount,
+      }),
+    [pdf.pageCount, startPage, startAt, skipCover, skipLast, frontCount],
   );
   const numberedCount = plan.stamps.length;
   const preview = useMemo(() => {
@@ -205,9 +245,10 @@ export function PageNumbersEditor({
     return previewPageNumber(
       template || DEFAULT_PAGE_NUMBER_FORMAT,
       first.n,
-      plan.total,
+      first.front ? plan.frontTotal : plan.total,
+      first.front ? frontNumeral : mainNumeral,
     );
-  }, [template, plan]);
+  }, [template, plan, frontNumeral, mainNumeral]);
 
   const onRun = () => {
     // A preset is kept; anything typed is not (a Bates prefix is typed).
@@ -233,6 +274,7 @@ export function PageNumbersEditor({
         skipLast,
         facing,
         font,
+        ...numbering,
         // The default ink is passed as nothing at all, so an untouched run
         // draws exactly the colour it always did.
         ...(inkHex !== DEFAULT_INK_HEX && hexToRgb(inkHex)
@@ -311,6 +353,12 @@ export function PageNumbersEditor({
           />
           {style === "pages" ? (
             <>
+              <SegmentedControl
+                label="Number style"
+                value={numeral}
+                options={[...NUMERALS]}
+                onChange={setNumeral}
+              />
               <SegmentedControl
                 label="Number format preset"
                 value={
@@ -444,6 +492,33 @@ export function PageNumbersEditor({
             onChange={setFacing}
             hint="Swaps left and right on even pages, for printing as a book."
           />
+          {style === "pages" && (
+            <CheckboxField
+              label="Number the front matter in its own style"
+              checked={frontOn}
+              onChange={setFrontOn}
+              hint="The first pages of the file count i, ii, iii (or the style you pick), and the main numbers start at First number on the page after them."
+            />
+          )}
+          {style === "pages" && frontOn && (
+            <div className="flex flex-col gap-3">
+              <div className="max-w-52">
+                <NumberField
+                  label="Front matter pages"
+                  value={frontPages}
+                  min={1}
+                  max={Math.max(1, pdf.pageCount)}
+                  onChange={setFrontPages}
+                />
+              </div>
+              <SegmentedControl
+                label="Front matter style"
+                value={frontNumeral}
+                options={[...NUMERALS]}
+                onChange={setFrontNumeral}
+              />
+            </div>
+          )}
           <div className="max-w-52">
             <NumberField
               label="Skip last pages"

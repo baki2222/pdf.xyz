@@ -167,6 +167,10 @@ export function copyFiles(): string[] {
     // sentence a "Find more from page N" step says, built in the module
     // Find already loads so the page's first load does not carry it.
     path.join(ROOT, "src", "lib", "pdf", "redact-find.ts"),
+    // Add Page Numbers' number styles (2026-11-29, audit page-numbers#1):
+    // the refusals for a number Roman numerals or letters cannot write,
+    // kept beside the formatter. Walked from its first file.
+    path.join(ROOT, "src", "lib", "pdf", "numerals.ts"),
     path.join(ROOT, "src", "lib", "jobs", "capabilities.ts"),
     path.join(ROOT, "src", "lib", "jobs", "ocr.ts"),
     // What the OCR language picker starts on (2026-11-07), one sentence the
