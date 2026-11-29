@@ -10,8 +10,10 @@
  * nothing.
  *
  * Since 2026-11-22 (ci-flake audit 2026-11-19, line 82) the read-back's
- * time is routed through `@/tests/time-bound` and RECORDS (measure mode)
- * until CI calibrates it, on the pending list (src/tests/wall-clock-pending.ts):
+ * time is routed through `@/tests/time-bound`. It ASSERTS since the
+ * 2026-11-29 calibration (10 CI runs, 4 on slow runners, CI max 699 ms
+ * against 3 s); until then it recorded (measure mode), on the pending list
+ * (src/tests/wall-clock-pending.ts):
  * no count here moves with the read-back's own cost. The engine parsing
  * twice, which that time never measured, fails speed-independently: the
  * engine's ONE structural parse of what it delivers (`structureParses`). The matcher rows' 10 s and the engine's 60 s still
@@ -130,14 +132,15 @@ describe("a 500-page document through PDF to Word", () => {
     // Witness audit 2026-11-22: both records named `structureParses` as
     // their witness, a count of the ENGINE's parses that a slow read-back
     // never moves (a quadratic docxPageTexts read 731 ms against 259 with
-    // the count still 1). The ceiling is on the pending list; the scale
+    // the count still 1). The ceiling was on the pending list until the
+    // 2026-11-29 calibration, and asserts now; the scale
     // record (`docx-run-style-read-back-scale`) is dropped, as on main,
     // and the child still prints `fullReadMs` and `smallReadMs`.
     expectFasterThan(
       "docx-run-style-read-back",
       got.readBackMs as number,
       3_000,
-      { mode: "measure" },
+      {},
     );
     // Health: every page went out, read back, formatted, and Word-clean.
     expect(got.pagesRead, said).toBe(500);

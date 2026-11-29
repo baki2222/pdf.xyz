@@ -179,7 +179,10 @@ describe("tableGrid", () => {
    * geometric mean, so either side has about 2.8x before it crosses, at any
    * runner speed. The count cannot see work that never reads a cell (the
    * scan mutant compares identities); the chainColumns test below and the
-   * chunked ratio here carry that, in measure mode until CI calibrates them.
+   * chunked ratio here carry that. The chunked ratio ASSERTS since the
+   * 2026-11-29 calibration (10 CI runs, 4 on slow runners, CI max 1.37
+   * against 3); chainColumns stays measure mode (pending: its bound 4 is
+   * under 2x its CI max 2.14).
    */
   it("a 10,000-cell table is gridded in bounded time", () => {
     const rowsOf = (n: number, read: () => void = () => {}) =>
@@ -221,9 +224,7 @@ describe("tableGrid", () => {
         for (const part of chunks) tableGrid(part, PAGE);
       },
     ]);
-    expectRatioBelow("table-grid-whole-vs-chunked", whole!, parts!, 3, {
-      mode: "measure",
-    });
+    expectRatioBelow("table-grid-whole-vs-chunked", whole!, parts!, 3, {});
   });
 
   /**

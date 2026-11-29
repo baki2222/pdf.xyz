@@ -487,9 +487,10 @@ describe("pdf.js consumers stay bounded on hostile streams", () => {
     // (test max 3,759 ms in 43636213581, child start-up included), and it
     // is now printed on every pass. The input's length was named as its
     // witness once; it cannot change, so a quarter-window walk-back passed
-    // it (witness audit, 2026-11-22). Pending (wall-clock-pending.ts): the
-    // raw bound below is what fails.
-    measureTime(
+    // it (witness audit, 2026-11-22). It was pending until the 2026-11-29
+    // calibration (10 CI runs, 4 on slow runners, CI max 106 ms against
+    // 3 s) and asserts now, beside the raw bound below.
+    expectFasterThan(
       "pdfjs-guard-scan-unmatched-dict",
       v.preflightMs as number,
       3_000,
@@ -513,9 +514,10 @@ describe("pdf.js consumers stay bounded on hostile streams", () => {
     // box (7.5 s x 2.5^2): past the 20 s kill on every runner seen. The
     // input's length was named as its witness once; it cannot change, so a
     // capped forward search passed it at 87% of 8 s (witness audit,
-    // 2026-11-22). Pending (wall-clock-pending.ts): the raw bound below is
-    // what fails.
-    measureTime(
+    // 2026-11-22). It was pending until the 2026-11-29 calibration (10 CI
+    // runs, 4 on slow runners, CI max 856 ms against 8 s) and asserts now,
+    // beside the raw bound below.
+    expectFasterThan(
       "pdfjs-guard-scan-no-endstream",
       v.preflightMs as number,
       8_000,

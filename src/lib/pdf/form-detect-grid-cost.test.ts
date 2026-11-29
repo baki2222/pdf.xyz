@@ -167,7 +167,6 @@ describe("cost of checkbox grids stays linear in their rows and columns", () => 
       expect(result.excluded).toEqual([]);
     }
     expectRatioBelow("checkbox grids", b!.ms, a!.ms, GRID_BOUND, {
-      mode: "measure",
       detail: `${b!.calls} / ${a!.calls} calls`,
     });
   }, 180_000);
@@ -197,9 +196,9 @@ describe("cost of checkbox grids stays linear in their rows and columns", () => 
  * squares, and every square here takes its grid label. Its band read rests
  * on review, and on the corpus reading the same with and without it.
  *
- * MEASURE MODE: #390 holds a new bound to a CI calibration that does not
- * exist yet, so this one records and does not fail. It is listed in
- * src/tests/wall-clock-pending.ts and names NO witness: the health checks
+ * ASSERTED since the 2026-11-29 calibration: 10 CI runs, 4 on slow
+ * runners, CI max 213 against 500. It was measure mode before that, on
+ * src/tests/wall-clock-pending.ts with NO witness: the health checks
  * above say what the page returns, and the labels are identical with the
  * whole-page reads or without them.
  */
