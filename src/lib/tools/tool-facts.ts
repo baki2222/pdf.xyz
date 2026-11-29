@@ -1737,14 +1737,17 @@ export const PDF_TO_WORD_TABLES_QUESTION =
 /**
  * Audit wave 2 pdf-to-word#2 (2026-11-28): the tables WITHOUT a column of
  * figures that PDF to Word writes as Word tables (`isTextTable` in
- * `workers/pdf-text/table-grid.ts`; heartbeat `docxTextTables`). Its two
- * numbers are held to `MIN_TEXT_TABLE_ROWS` and `MAX_TEXT_TABLE_CELL_WORDS`
- * by table-grid.test.ts ("the copy's numbers are the rule's"). Served by
+ * `workers/pdf-text/table-grid.ts`; heartbeat `docxTextTables`). Its
+ * numbers are held to `MIN_TEXT_TABLE_ROWS`, `MAX_TEXT_TABLE_CELL_WORDS`
+ * and `MAX_TEXT_TABLE_LONG_CELL_WORDS` by table-grid.test.ts ("the copy's
+ * numbers are the rule's"). CHANGED 2026-11-29 (second slice, heartbeat
+ * `docxTextTablesLoose`): three rows, not four, and a last column of short
+ * descriptions. Served by
  * `PDF_TO_WORD_KEEPS` and PDF to Word's intro and FAQ; the publish
  * workflow ships the worker image with the page, so it is stated plainly.
  */
 export const PDF_TO_WORD_TEXT_TABLE =
-  "at least four rows and three columns of short entries of up to three words each, such as a staff list of names, cities and roles";
+  "at least three rows and three columns of short entries of up to three words each, such as a staff list of names, cities and roles, whose last column may also hold a short description of up to twelve words";
 
 /**
  * The short wrapped-cell sentence, served by PDF to Word's intro and by

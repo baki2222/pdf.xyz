@@ -522,6 +522,15 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "EPUB to PDF opens a footnote, endnote or contents link on the page where its note or heading is printed, instead of the chapter's first page",
     proves: provenByFlag,
   },
+  docxTextTablesLoose: {
+    label: "PDF to Word's three-row tables and description columns",
+    promise:
+      // Audit wave 2 pdf-to-word#2, second slice. The catalogue says three
+      // rows and a last column of short descriptions are enough; an image
+      // that reads false here writes those tables as tabbed rows.
+      "PDF to Word writes a table of three rows of short entries, or one whose last column holds short descriptions, as a Word table, instead of tabbed rows",
+    proves: provenByFlag,
+  },
 };
 
 /** One capability the subsystem asks the running worker about. */

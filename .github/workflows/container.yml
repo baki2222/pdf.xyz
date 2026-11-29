@@ -194,7 +194,10 @@ jobs:
       # lines, each absorbed cell one paragraph in the .docx. Since
       # 2026-11-28 (audit wave 2 pdf-to-word#2) provesDocxTextTables (the
       # heartbeat's docxTextTables) must be true: a staff list with no
-      # column of figures is one Word table on the image's poppler. No user
+      # column of figures is one Word table on the image's poppler. Since
+      # 2026-11-29 (second slice) provesDocxTextTablesLoose (the heartbeat's
+      # docxTextTablesLoose) must be true too: a three-row staff list and a
+      # table with a last column of descriptions are Word tables. No user
       # document, secret, queue or store.
       - name: Worker image PDF to Word tables, wraps and typefaces proof (inside the built worker image)
         run: docker run --rm pdfxyz-worker:ci pnpm worker:docx-tables-proof

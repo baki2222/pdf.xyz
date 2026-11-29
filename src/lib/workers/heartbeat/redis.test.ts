@@ -48,6 +48,7 @@ const CAPS: HeartbeatCapabilities = {
   requestSignatureLabels: true,
   pdfaUnicodeDocInfo: true,
   docxTextTables: true,
+  docxTextTablesLoose: true,
   epubAnchorLinks: true,
   pptExportOptions: true,
   pptShowAndTemplateInputs: true,

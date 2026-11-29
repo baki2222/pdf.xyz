@@ -665,6 +665,21 @@ export interface HeartbeatCapabilities {
    * The absence parses as `false`.
    */
   readonly epubAnchorLinks: boolean;
+  /**
+   * This image's PDF to Word writes a table with no column of figures of
+   * only three rows, and one whose last column holds short descriptions of
+   * up to twelve words, as Word tables (audit wave 2 pdf-to-word#2, second
+   * slice, `pdf-text/table-grid.ts` `isTextTable`). An older image needs
+   * four rows and entries of three words or fewer, and writes these as
+   * tabbed rows.
+   *
+   * PROVEN AT START-UP (`pdf-office-export/capability.ts`,
+   * `provesDocxTextTablesLoose`): the loose probe PDF through the executor's
+   * order on `pdfOfficeExportDeps(env)`; true only when the .docx holds
+   * exactly the two tables with the page's cells and the heading between
+   * them outside both. The absence parses as `false`.
+   */
+  readonly docxTextTablesLoose: boolean;
 }
 
 /**

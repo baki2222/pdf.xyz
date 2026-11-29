@@ -363,15 +363,46 @@ const TEXT_CASES: Record<string, string> = {
     ),
     block([line(140, ws(50, "Thank you for your order, which we shipped."))]),
   ]),
-  "a staff list of three rows": page([
+  // "a staff list of three rows" was here until 2026-11-29 (audit wave 2
+  // pdf-to-word#2, second slice): INVERTED into the positive below, since a
+  // heading and two people in three columns is a table. These two are the
+  // pages nearest to the new rule.
+  "a three-line letterhead in three columns (a figure in its first row)": page([
+    block(
+      ["ACME Corporation", "12 Harbour Road", "Dhaka 1207"].map((t, k) =>
+        line(40 + 14 * k, ws(50, t)),
+      ),
+    ),
+    block(
+      ["Phone 01711", "Fax 0255", "acme.example"].map((t, k) =>
+        line(40 + 14 * k, ws(230, t)),
+      ),
+    ),
+    block(
+      ["Invoice 1042", "Date 2026-11-15", "Due 2026-12-15"].map((t, k) =>
+        line(40 + 14 * k, ws(430, t)),
+      ),
+    ),
+    block([line(140, ws(50, "Thank you for your order, which we shipped."))]),
+  ]),
+  "Bengali prose beside a sidebar of names and roles": page([
+    block(
+      ["Rahim", "Karim", "Salma", "Nasrin"].map((t, k) =>
+        line(100 + 14 * k, ws(50, t)),
+      ),
+    ),
+    block(
+      ["Editor", "Design", "Sales", "Support"].map((t, k) =>
+        line(100 + 14 * k, ws(130, t)),
+      ),
+    ),
     block(
       [
-        ["Name", "City", "Role"],
-        ["Ada", "London", "Engineer"],
-        ["Grace", "Arlington", "Admiral"],
-      ].map(([a, b, c], k) =>
-        line(100 + 14 * k, [...ws(50, a!), ...ws(200, b!), ...ws(350, c!)]),
-      ),
+        "আমাদের প্রতিষ্ঠান গত বছর অনেক নতুন",
+        "গ্রাহকের কাছে পৌঁছেছে এবং সেবার মান",
+        "আরও উন্নত করেছে যা সবার কাছে",
+        "প্রশংসিত হয়েছে এই বছরেও আমরা",
+      ].map((t, k) => line(100 + 14 * k, ws(240, t))),
     ),
   ]),
 };
@@ -410,8 +441,62 @@ describe("tables without figures (pdf-to-word#2)", () => {
     expect(out.conserved).toBe(true);
   });
 
-  it("health: six nearest non-tables", () => {
-    expect(Object.keys(TEXT_CASES)).toHaveLength(6);
+  it("health: seven nearest non-tables", () => {
+    expect(Object.keys(TEXT_CASES)).toHaveLength(7);
+  });
+
+  // INVERTED 2026-11-29 (audit wave 2 pdf-to-word#2, second slice): this
+  // page was the negative "a staff list of three rows: no Word table".
+  it("POSITIVE: a staff list of three rows IS one Word table with its cells", async () => {
+    const rows = [
+      ["Name", "City", "Role"],
+      ["Ada", "London", "Engineer"],
+      ["Grace", "Arlington", "Admiral"],
+    ];
+    const out = await chain(
+      page([
+        block(
+          rows.map(([a, b, c], k) =>
+            line(100 + 14 * k, [...ws(50, a!), ...ws(200, b!), ...ws(350, c!)]),
+          ),
+        ),
+      ]),
+    );
+    expect(out.tables).toHaveLength(1);
+    expect(
+      out.tables[0]!.rows.map((r) =>
+        r.cells.map((c) =>
+          c.blocks
+            .flatMap((b) => (b.kind === "p" ? b.runs : []))
+            .map((x) => x.text)
+            .join(""),
+        ),
+      ),
+    ).toEqual(rows);
+    expect(out.problems).toEqual([]);
+    expect(out.conserved).toBe(true);
+  });
+
+  it("POSITIVE: a last column of short descriptions IS one Word table with its cells", async () => {
+    const rows = [
+      ["Lead", "Team", "What it does"],
+      ["Rahim", "Accounts", "Pays suppliers and sends every invoice"],
+      ["Salma", "Design", "Draws the packaging and the shop signs"],
+      ["Jamal", "Support", "Answers customer calls on weekdays"],
+    ];
+    const out = await chain(
+      page([
+        block(
+          rows.map(([a, b, c], k) =>
+            line(100 + 14 * k, [...ws(50, a!), ...ws(140, b!), ...ws(260, c!)]),
+          ),
+        ),
+      ]),
+    );
+    expect(out.tables).toHaveLength(1);
+    expect(out.tables[0]!.gridCols).toHaveLength(3);
+    expect(out.problems).toEqual([]);
+    expect(out.conserved).toBe(true);
   });
 
   for (const [name, xhtml] of Object.entries(TEXT_CASES))

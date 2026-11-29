@@ -279,11 +279,30 @@ export const MIN_WORD_TABLE_ROWS = 3;
 /**
  * Audit wave 2 pdf-to-word#2 (2026-11-28): the fewest rows a table with NO
  * column of figures is written with as a Word table ({@link isTextTable}).
- * One more than {@link MIN_WORD_TABLE_ROWS}: a letterhead (a name and an
- * address beside an invoice number and two dates) is three short lines in
- * two columns, and stays the tabbed rows it was.
+ * CHANGED 2026-11-29 (second slice): it was 4, one more than
+ * {@link MIN_WORD_TABLE_ROWS}, because a letterhead (a name and an address
+ * beside an invoice number and two dates) is three short lines in two
+ * columns. {@link MIN_TEXT_TABLE_COLUMNS} refuses that letterhead on its
+ * own, and a three-line letterhead in three columns is refused by
+ * {@link isTextTable}'s first-row rule, so a staff list of a heading and
+ * two people is a Word table now.
  */
-export const MIN_TEXT_TABLE_ROWS = 4;
+export const MIN_TEXT_TABLE_ROWS = 3;
+
+/**
+ * Audit wave 2 pdf-to-word#2 (second slice, 2026-11-29): the most words a
+ * cell in the LAST column of a table with no column of figures may hold — a
+ * short description beside names and teams. Every other column keeps
+ * {@link MAX_TEXT_TABLE_CELL_WORDS}. Only in a script with capital letters:
+ * there flow.ts's rule 4 sees a sentence wrapped from one line to the next
+ * and reads it as text, while in a script without them (Bengali, Chinese)
+ * nothing tells a description from a line of prose set beside two short
+ * columns.
+ */
+export const MAX_TEXT_TABLE_LONG_CELL_WORDS = 12;
+
+/** A letter with case: the scripts {@link MAX_TEXT_TABLE_LONG_CELL_WORDS} is for. */
+const CASED_LETTER = /[\p{Lu}\p{Ll}]/u;
 
 /**
  * The fewest columns a table with NO column of figures is written with as a
@@ -347,7 +366,12 @@ function textCellWidth(text: string): number {
  *    {@link MIN_TEXT_TABLE_COLUMNS} columns;
  *  - every cell at most {@link MAX_TEXT_TABLE_CELL_WORDS} words and at most
  *    {@link MAX_TEXT_TABLE_CELL_WIDTH} characters (prose beside a sidebar,
- *    two columns of Chinese prose);
+ *    two columns of Chinese prose) — except in the LAST column, where a cell
+ *    written in a script with capital letters may hold up to
+ *    {@link MAX_TEXT_TABLE_LONG_CELL_WORDS} words (since 2026-11-29);
+ *  - with only {@link MIN_TEXT_TABLE_ROWS} rows, no figure in the first row
+ *    (since 2026-11-29): a heading row of words, not a letterhead's
+ *    "Invoice 1042" beside a phone number;
  *  - every row has an entry in the first column (the labels of a form, the
  *    names of a list);
  *  - no column whose every cell is a list's numbering or bullet
@@ -364,15 +388,25 @@ export function isTextTable(
   if (columns < MIN_TEXT_TABLE_COLUMNS) return false;
   const cells = Array.from({ length: columns }, () => 0);
   const markers = Array.from({ length: columns }, () => 0);
+  const last = columns - 1;
   for (let r = 0; r < rows.length; r++) {
     if (grid.col[r]![0] !== 0) return false;
     const row = rows[r]!;
     for (let c = 0; c < row.length; c++) {
       const text = row[c]!.text.trim();
-      const words = text.split(/\s+/u).filter(Boolean).length;
-      if (words > MAX_TEXT_TABLE_CELL_WORDS) return false;
-      if (textCellWidth(text) > MAX_TEXT_TABLE_CELL_WIDTH) return false;
       const k = grid.col[r]![c]!;
+      const words = text.split(/\s+/u).filter(Boolean).length;
+      const short =
+        words <= MAX_TEXT_TABLE_CELL_WORDS &&
+        textCellWidth(text) <= MAX_TEXT_TABLE_CELL_WIDTH;
+      const longAllowed =
+        k === last &&
+        words <= MAX_TEXT_TABLE_LONG_CELL_WORDS &&
+        CASED_LETTER.test(text) &&
+        !WIDE_SCRIPT.test(text);
+      if (!short && !longAllowed) return false;
+      if (r === 0 && rows.length === MIN_TEXT_TABLE_ROWS && /\p{N}/u.test(text))
+        return false;
       cells[k]! += 1;
       if (isListMarker(text)) markers[k]! += 1;
     }

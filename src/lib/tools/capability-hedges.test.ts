@@ -761,6 +761,15 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
       /\bpage (?:where the note is printed|that heading is printed on)\b/i,
     catalogueCopy: true,
   },
+  docxTextTablesLoose: {
+    // Added 2026-11-29 with the key (audit wave 2 pdf-to-word#2, second
+    // slice). The sentences about a last column of descriptions: "a short
+    // description of up to" (PDF_TO_WORD_TEXT_TABLE) and the refusal list's
+    // "in its last column". TRUE: stated with no hedge (the publish
+    // workflow ships the worker image with the page).
+    subject: /\bshort description of up to\b|\bin its last column\b/i,
+    catalogueCopy: true,
+  },
 };
 
 /* ------------------------------------------------------------------ *

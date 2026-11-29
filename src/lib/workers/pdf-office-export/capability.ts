@@ -1446,3 +1446,135 @@ export async function provesPptxCommonSlideSize(
     return false;
   }
 }
+
+/* ------------------------------------------------------------------ *
+ *  Word: three-row tables and a last column of descriptions (audit wave 2
+ *  pdf-to-word#2, second slice, `docxTextTablesLoose`).
+ * ------------------------------------------------------------------ */
+
+/**
+ * The loose text-tables probe: a staff list of a heading row and two people
+ * (three rows, no figures), a heading, then a table whose last column holds
+ * short descriptions. Both must come through as Word tables with their
+ * cells; the heading between them must not.
+ */
+export const DOCX_LOOSE_TEXT_TABLES_PROBE = {
+  short: [
+    ["Name", "City", "Role"],
+    ["Ada Byron", "London", "Engineer"],
+    ["Grace Hopper", "Arlington", "Admiral"],
+  ],
+  shortColumns: [72, 240, 400],
+  sentence: "Teams and what they do",
+  described: [
+    ["Lead", "Team", "What it does"],
+    ["Rahim", "Accounts", "Pays suppliers and sends every invoice"],
+    ["Salma", "Design", "Draws the packaging and the shop signs"],
+    ["Jamal", "Support", "Answers customer calls on weekdays"],
+  ],
+  describedColumns: [72, 180, 300],
+} as const;
+
+/** The loose text-tables probe's PDF, on a US Letter page. */
+export async function docxLooseTextTablesProbePdf(): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const p = DOCX_LOOSE_TEXT_TABLES_PROBE;
+  const texts = [...p.short.flat(), p.sentence, ...p.described.flat()];
+  const regular = await embedDrawingFont(doc, texts, "sans");
+  const bold = await embedDrawingFont(doc, texts, "sans-bold");
+  const page = doc.addPage([612, 792]);
+  const draw = (
+    rows: readonly (readonly string[])[],
+    columns: readonly number[],
+    top: number,
+  ) =>
+    rows.forEach((row, r) =>
+      row.forEach((cell, c) =>
+        page.drawText(cell, {
+          x: columns[c]!,
+          y: top - r * 16,
+          size: 11,
+          font: r === 0 ? bold : regular,
+        }),
+      ),
+    );
+  draw(p.short, p.shortColumns, 700);
+  page.drawText(p.sentence, { x: 72, y: 620, size: 11, font: regular });
+  draw(p.described, p.describedColumns, 590);
+  return doc.save();
+}
+
+/**
+ * Why `docx` is NOT what the loose probe expects, or null when it is:
+ * "structure" (Word could refuse it), "text" (the read-back text is not
+ * poppler's), "shape" (not exactly two top-level tables of 3 and 4 rows of 3
+ * cells), "cells" (a cell's text is not the page's).
+ */
+export async function docxLooseTextTablesProblem(
+  docx: Uint8Array,
+  flowText: string[],
+): Promise<string | null> {
+  if ((await docxStructureProblems(docx)).length > 0) return "structure";
+  const body = await readDocxStructure(docx);
+  const want = flowText.map(asXmlCarries);
+  const read = docxPageTexts(body).map(asXmlCarries);
+  if (read.length !== want.length || read.some((t, k) => t !== want[k]))
+    return "text";
+  const p = DOCX_LOOSE_TEXT_TABLES_PROBE;
+  const tables = body.blocks.filter((b): b is ReadTable => b.kind === "tbl");
+  const expected = [p.short, p.described];
+  if (
+    tables.length !== 2 ||
+    tables.some(
+      (t, i) =>
+        t.gridCols.length !== 3 ||
+        t.rows.length !== expected[i]!.length ||
+        t.rows.some((r) => r.cells.length !== 3),
+    )
+  )
+    return "shape";
+  const textOf = (
+    blocks: ReadTable["rows"][number]["cells"][number]["blocks"],
+  ) =>
+    blocks
+      .flatMap((b) => (b.kind === "p" ? b.runs : []))
+      .map((r) => r.text)
+      .join("");
+  const ok = expected.every((rows, i) =>
+    rows.every((row, r) =>
+      row.every(
+        (cell, c) => textOf(tables[i]!.rows[r]!.cells[c]!.blocks) === cell,
+      ),
+    ),
+  );
+  return ok ? null : "cells";
+}
+
+/**
+ * Does THIS worker image's PDF to Word write a three-row table of short
+ * entries, and a table whose last column holds short descriptions, as Word
+ * tables (audit wave 2 pdf-to-word#2, second slice, key
+ * `docxTextTablesLoose`)? The probe PDF runs as a real job would, in the
+ * executor's order, on the deps the image's jobs run on; a pass needs every
+ * check of {@link docxLooseTextTablesProblem}. An image before this key
+ * writes both as tabbed rows ("shape") and answers `false`.
+ */
+export async function provesDocxTextTablesLoose(
+  deps: PdfOfficeExportDeps,
+  run?: typeof runPdfOfficeExport,
+  gates: ProbeGates = {},
+): Promise<boolean> {
+  try {
+    if (!deps.extractFlow || !deps.scanPages) return false;
+    const pdf = await docxLooseTextTablesProbePdf();
+    const docx = await wordThroughExecutor(pdf, deps, run, gates);
+    if (!docx) return false;
+    const flow = await deps.extractFlow(pdf);
+    return (
+      (await docxLooseTextTablesProblem(docx, flow.pages.map(flowPageText))) ===
+      null
+    );
+  } catch {
+    return false;
+  }
+}

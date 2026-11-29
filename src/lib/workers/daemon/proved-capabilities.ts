@@ -75,6 +75,7 @@ import {
   provesDocxTables,
   provesDocxTableWraps,
   provesDocxTextTables,
+  provesDocxTextTablesLoose,
   provesDocxTypefaces,
   provesPptxCommonSlideSize,
   provesPptxPictures,
@@ -275,6 +276,13 @@ export const PROVED_CAPABILITIES = defineProvers({
   // target's page.
   epubAnchorLinks: {
     prove: (env) => provesEpubAnchorLinks(nativeEpubRenderDeps(env)),
+    parse: bool,
+  },
+  // Audit wave 2 pdf-to-word#2, second slice: a three-row staff list and a
+  // table with a last column of descriptions, through the executor on the
+  // image's own extractor and page reader.
+  docxTextTablesLoose: {
+    prove: (env) => provesDocxTextTablesLoose(pdfOfficeExportDeps(env)),
     parse: bool,
   },
 });
