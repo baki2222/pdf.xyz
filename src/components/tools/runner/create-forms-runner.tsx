@@ -419,7 +419,6 @@ function FormBuilder({
     "your form fields",
   );
 
-  const specs = useMemo(() => drafts.map(draftToSpec), [drafts]);
   const [parts, setParts] = useState<LazyParts | null>(null);
   useEffect(() => {
     loadParts().then(setParts, () => {});
@@ -435,13 +434,28 @@ function FormBuilder({
   // Per card: how many property problems its options show.
   const [held, setHeld] = useState<Record<string, number>>({});
   const edits = existing.edits;
+  // The cards a run sends. The untouched starter card is nobody's field when
+  // the run changes the fields the PDF already has: sent anyway, it added a
+  // blank "field_1" over the top of page 1 (review finding 2, 2026-11-29).
+  // Every card is still shown and checked against the edits' names; only the
+  // run (and what blocks it) leaves the starter out.
+  const specs = useMemo(() => drafts.map(draftToSpec), [drafts]);
+  const skipStarter = untouched && edits.length > 0;
+  const sentSpecs = useMemo(
+    () => (skipStarter ? [] : specs),
+    [skipStarter, specs],
+  );
   const errors = useMemo(
     () =>
-      validateFormFields(specs, context.pageSizes, existing.reserved).filter(
+      validateFormFields(
+        sentSpecs,
+        context.pageSizes,
+        existing.reserved,
+      ).filter(
         // Saving only edits to existing fields needs no new field.
-        (e) => !(e.index === -1 && specs.length === 0 && edits.length > 0),
+        (e) => !(e.index === -1 && sentSpecs.length === 0 && edits.length > 0),
       ),
-    [specs, context.pageSizes, existing.reserved, edits.length],
+    [sentSpecs, context.pageSizes, existing.reserved, edits.length],
   );
   const editErrors = {
     length: drafts.reduce((n, d) => n + (held[d.id] ?? 0), existing.problems),
@@ -507,9 +521,7 @@ function FormBuilder({
     );
 
   const onRun = () => {
-    void run(async () =>
-      createFormFields(pdf.bytes, drafts.map(draftToSpec), edits),
-    );
+    void run(async () => createFormFields(pdf.bytes, sentSpecs, edits));
   };
 
   if (result) {

@@ -395,6 +395,47 @@ describe(
       expect(isBlocked(createButton())).toBe(false);
     });
 
+    // Review finding 2 (2026-11-29): the run sent every card WITH the edits,
+    // the untouched starter card included, so changing only an existing
+    // field's width also added a blank "field_1" near the top of page 1 —
+    // drawn over the existing answer, with only "1 field added" to say so.
+    it("editing only an existing field adds no new field from the untouched starter card", async () => {
+      await openWith(await twoFieldForm());
+      const card = within(
+        document.querySelector('[data-existing-field="name"]') as HTMLElement,
+      );
+      fireEvent.change(card.getByLabelText("Width"), {
+        target: { value: "400" },
+      });
+      // Positive control: the starter card is still on screen, untouched.
+      expect(screen.getByRole("button", { name: "Remove field" })).toBeTruthy();
+      fireEvent.click(createButton());
+      await screen.findByText(
+        /0 fields added to your PDF · 1 existing field changed/,
+        {},
+        { timeout: 10_000 },
+      );
+    });
+
+    it("control: a starter card that was changed is still added with the edits", async () => {
+      await openWith(await twoFieldForm());
+      fireEvent.change(screen.getAllByLabelText("Field name")[0]!, {
+        target: { value: "email" },
+      });
+      const card = within(
+        document.querySelector('[data-existing-field="name"]') as HTMLElement,
+      );
+      fireEvent.change(card.getByLabelText("Width"), {
+        target: { value: "400" },
+      });
+      fireEvent.click(createButton());
+      await screen.findByText(
+        /1 field added to your PDF · 1 existing field changed/,
+        {},
+        { timeout: 10_000 },
+      );
+    });
+
     it("a rename to a name already taken is refused on the card", async () => {
       await openWith(await twoFieldForm());
       const card = within(
