@@ -29,9 +29,9 @@ async function openTool(page: Page) {
 
 async function createAndDownload(page: Page): Promise<Buffer> {
   await page.getByRole("button", { name: /create pdf/i }).click();
-  await expect(page.getByRole("heading", { name: "PDF created" })).toBeVisible(
-    { timeout: RESULT_TIMEOUT },
-  );
+  await expect(page.getByRole("heading", { name: "PDF created" })).toBeVisible({
+    timeout: RESULT_TIMEOUT,
+  });
   const download = page.waitForEvent("download", { timeout: RESULT_TIMEOUT });
   await page.getByRole("button", { name: /^download pdf$/i }).click();
   return readFile(await (await download).path());
@@ -43,7 +43,11 @@ const TEXT_FILES = [
     mimeType: "",
     body: "2026-11-29 12:00:01 GET /index 200\n2026-11-29 12:00:02 POST /api 201",
   },
-  { name: "people.csv", mimeType: "text/csv", body: "id,name,city\n1,Jo,Dhaka" },
+  {
+    name: "people.csv",
+    mimeType: "text/csv",
+    body: "id,name,city\n1,Jo,Dhaka",
+  },
   {
     name: "settings.json",
     mimeType: "application/json",
@@ -81,7 +85,7 @@ test("Text to PDF refuses a PNG renamed .log, in plain words, with no PDF", asyn
   await input.setInputFiles({ name: "photo.log", mimeType: "", buffer: png });
   await expect(
     page.getByText(
-      '"photo.log" doesn\'t look like plain text: it holds data that isn\'t text.',
+      "\"photo.log\" doesn't look like plain text: it holds data that isn't text.",
       { exact: false },
     ),
   ).toBeVisible({ timeout: UI_TIMEOUT });
@@ -140,9 +144,9 @@ test("Text to PDF combines two text files into one PDF, the second on a fresh pa
   const order = page.getByRole("listitem").filter({ hasText: /\.(txt|log)/ });
   await expect(order.first()).toContainText("alpha.txt");
   await page.getByRole("button", { name: "Combine into one PDF" }).click();
-  await expect(page.getByRole("heading", { name: "PDF created" })).toBeVisible(
-    { timeout: RESULT_TIMEOUT },
-  );
+  await expect(page.getByRole("heading", { name: "PDF created" })).toBeVisible({
+    timeout: RESULT_TIMEOUT,
+  });
   const download = page.waitForEvent("download", { timeout: RESULT_TIMEOUT });
   await page.getByRole("button", { name: /^download pdf$/i }).click();
   const saved = await download;
