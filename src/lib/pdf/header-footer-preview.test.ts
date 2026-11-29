@@ -234,15 +234,45 @@ describe("what the warning cannot see is said where the warning is promised", ()
 
     const { getToolContent } = await import("@/lib/tools/content");
     const { guides } = await import("@/lib/guides/catalog");
-    const answers = getToolContent("header-footer")!.faqs.map((f) => f.a);
-    const guideText = guides
-      .filter((g) => g.slug === "how-to-add-a-header-and-footer-to-a-pdf")
-      .flatMap((g) => JSON.stringify(g));
-    const promises = [...answers, ...guideText].filter((t) =>
-      /(warns|says so) when/i.test(t),
-    );
-    // Health check: both places promise the warning.
-    expect(promises.length).toBeGreaterThanOrEqual(2);
+    // Verify of lane w2 (2026-11-29): this guard first read only the FAQ
+    // answers and matched only "(warns|says so) when", so the intro's
+    // "warning you when text already on that page sits under a line" shipped
+    // the old over-claim past it. The set is now DISCOVERED: every string in
+    // the tool's content (intro, use cases, FAQ, anything added later) and
+    // every string of the guide, walked, not named.
+    const strings = (value: unknown): string[] =>
+      typeof value === "string"
+        ? [value]
+        : Array.isArray(value)
+          ? value.flatMap(strings)
+          : value && typeof value === "object"
+            ? Object.values(value).flatMap(strings)
+            : [];
+    const corpus = [
+      ...strings(getToolContent("header-footer")),
+      ...strings(
+        guides.filter(
+          (g) => g.slug === "how-to-add-a-header-and-footer-to-a-pdf",
+        ),
+      ),
+    ];
+    // Health check on the walk itself: a collapsed walk passes everything.
+    expect(corpus.length).toBeGreaterThan(20);
+
+    // A promise is any paragraph that speaks of the Preview warning (any
+    // spelling of warn, or "says so") about text that sits under a line.
+    const PROMISE = /\b(warn\w*|says so)\b[^.]*\bunder\b/i;
+    // Corpus in both directions: every spelling the product has shipped is
+    // caught, and the pattern catches something shipped.
+    for (const shipped of [
+      "warning you when text already on that page sits under a line",
+      "says so when text the PDF stores as text sits under the header",
+      "warns when text the PDF stores as text sits under one",
+    ])
+      expect(shipped).toMatch(PROMISE);
+    const promises = corpus.filter((t) => PROMISE.test(t));
+    // Health check: the intro, the FAQ and the guide all promise it.
+    expect(promises.length).toBeGreaterThanOrEqual(3);
     for (const text of promises) expect(text).toMatch(/picture/i);
   });
 });
