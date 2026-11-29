@@ -1,7 +1,6 @@
-import { BATCH_LIMITS } from "@/lib/batch/limits";
 import { formatBytes } from "@/lib/utils";
 import { PdfEngineError } from "./engine";
-import { baseName, outputName } from "./files";
+import { baseName, MAX_PDF_BYTES, outputName } from "./files";
 import {
   watermarkPdf,
   type WatermarkOptions,
@@ -26,11 +25,14 @@ export const WATERMARK_MAX_RECIPIENTS = 100;
  * copies them once more). Every copy stays in memory until then, exactly as
  * a batch's outputs do, so it is the batch's own total
  * (`BATCH_LIMITS.clientMaxTotalBytes`, two of the largest PDF a browser tool
- * opens), never a number of its own. WHY (review of lane w2, 2026-11-29): the
+ * opens), never a number of its own. Written as `2 * MAX_PDF_BYTES`, not
+ * imported: `@/lib/batch/` is one async chunk of its own (next.config.mjs),
+ * and importing it made ticking One copy per name fetch the whole batch
+ * (56 KB gz). watermark-tokens.test.ts holds the two equal. WHY (review of lane w2, 2026-11-29): the
  * only bound was 100 NAMES, and a 30 MB file with 100 names made 2.9 GB of
  * copies, then ran out of memory building the ZIP and gave the user nothing.
  */
-export const WATERMARK_COPIES_MAX_BYTES = BATCH_LIMITS.clientMaxTotalBytes;
+export const WATERMARK_COPIES_MAX_BYTES = 2 * MAX_PDF_BYTES;
 
 /** One name per line: blank lines and repeats are left out. */
 export function recipientNames(list: string): string[] {

@@ -31,6 +31,9 @@ export const RECIPIENTS_ZIP_FALLBACK =
  * never asks for it never downloads it.
  */
 
+/** This chunk's marker, held off every first load by lazy-chunks.test.ts. */
+export const WATERMARK_RECIPIENTS_CHUNK = "pdfxyz:lazy:watermark-recipients";
+
 /** The name list: one name per line, counted as the engine will read it. */
 export function WatermarkRecipientsField({
   value,
@@ -49,7 +52,10 @@ export function WatermarkRecipientsField({
   const count = recipientNames(value).length;
   const problem = recipientsProblem(count, inputBytes);
   return (
-    <div className="flex flex-col gap-1">
+    <div
+      className="flex flex-col gap-1"
+      data-chunk={WATERMARK_RECIPIENTS_CHUNK}
+    >
       <label className="text-muted flex flex-col gap-1 text-xs">
         Names, one per line
         <textarea

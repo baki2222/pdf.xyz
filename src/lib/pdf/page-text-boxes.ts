@@ -9,6 +9,13 @@ import { PDFJS_DOCUMENT_DEFAULTS } from "./wasm-assets";
  * existing text (audit header-footer#6). Its own module, fetched with the
  * preview, so no first load carries pdf.js.
  */
+/**
+ * This module's marker in the build: `src/deploy/lazy-chunks.test.ts` holds
+ * the chunk that carries it (with pdf.js's reading of a page's text) off
+ * every first load (review of lane w2, 2026-11-29).
+ */
+export const PAGE_TEXT_BOXES_CHUNK = "pdfxyz:lazy:page-text-boxes";
+
 export interface PageTextBox {
   x: number;
   y: number;
@@ -34,6 +41,9 @@ export async function pageTextBoxes(
   });
   const doc = await awaitPdfjsDocument(task);
   try {
+    // The caller reads a failure as "no text found". The message carries
+    // this module's marker, which lazy-chunks.test.ts finds in the build.
+    if (doc.numPages < 1) throw new Error(`${PAGE_TEXT_BOXES_CHUNK}: no pages`);
     const page = await doc.getPage(
       Math.min(Math.max(index, 0), doc.numPages - 1) + 1,
     );

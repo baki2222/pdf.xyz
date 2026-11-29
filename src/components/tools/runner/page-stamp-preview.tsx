@@ -63,6 +63,13 @@ export type StampPreviewMark =
       dashed: boolean;
     };
 
+/**
+ * This module's marker in the build: `src/deploy/lazy-chunks.test.ts` holds
+ * the chunk that carries it off every first load (review of lane w2,
+ * 2026-11-29: the previews were lazy only by comment).
+ */
+export const PAGE_STAMP_PREVIEW_CHUNK = "pdfxyz:lazy:page-stamp-preview";
+
 export interface PageStampPreviewProps {
   bytes: Uint8Array;
   /** 0-based page of `bytes` drawn as the page. */
@@ -77,6 +84,8 @@ export interface PageStampPreviewProps {
   testId: string;
   /** Lines under the picture: notes, a page stepper. */
   children?: ReactNode;
+  /** The calling preview's own chunk marker, drawn on the figure. */
+  chunk?: string;
 }
 
 const images = new Map<string, Promise<HTMLImageElement | null>>();
@@ -106,6 +115,7 @@ export function PageStampPreview({
   label,
   testId,
   children,
+  chunk,
 }: PageStampPreviewProps) {
   const picture = usePageImageState(bytes, index, STAMP_PREVIEW_WIDTH);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -207,7 +217,10 @@ export function PageStampPreview({
 
   const boxes = marks.map((m) => ({ kind: m.kind, ...m.box }));
   return (
-    <figure className="flex flex-col items-center gap-2">
+    <figure
+      className="flex flex-col items-center gap-2"
+      data-chunk={chunk ?? PAGE_STAMP_PREVIEW_CHUNK}
+    >
       <div
         className="rounded-sheet relative w-full overflow-hidden bg-white shadow-md ring-1 ring-black/10"
         style={{

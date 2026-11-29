@@ -25,6 +25,9 @@ const BLEND: Record<OverlayLayer, "over" | "under" | "multiply"> = {
   multiply: "multiply",
 };
 
+/** This chunk's marker, held off every first load by lazy-chunks.test.ts. */
+export const OVERLAY_PREVIEW_CHUNK = "pdfxyz:lazy:overlay-preview";
+
 export function OverlayPreview({
   baseBytes,
   basePageCount,
@@ -94,6 +97,7 @@ export function OverlayPreview({
   }
   return (
     <PageStampPreview
+      chunk={OVERLAY_PREVIEW_CHUNK}
       bytes={baseBytes}
       index={page - 1}
       sheet={plan?.sheet ?? null}

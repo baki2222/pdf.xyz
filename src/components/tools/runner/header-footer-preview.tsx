@@ -17,6 +17,9 @@ import { PageStampPreview, type StampPreviewMark } from "./page-stamp-preview";
  * the page's first load does not carry it.
  */
 
+/** This chunk's marker, held off every first load by lazy-chunks.test.ts. */
+export const HEADER_FOOTER_PREVIEW_CHUNK = "pdfxyz:lazy:header-footer-preview";
+
 /** The overlap warning, by band. Exported for the tests that read it. */
 export function overlapWarning(bands: readonly ("header" | "footer")[]) {
   if (bands.length === 0) return null;
@@ -79,7 +82,10 @@ export function HeaderFooterPreview({
   }));
   const warning = plan ? overlapWarning(plan.overlaps) : null;
   return (
-    <div className="flex flex-col gap-3">
+    <div
+      className="flex flex-col gap-3"
+      data-chunk={HEADER_FOOTER_PREVIEW_CHUNK}
+    >
       <PageStampPreview
         bytes={bytes}
         index={page - 1}

@@ -26,6 +26,9 @@ type PlanOptions = Pick<
 
 const round = (v: number) => Math.round(v * 10) / 10;
 
+/** This chunk's marker, held off every first load by lazy-chunks.test.ts. */
+export const RESIZE_PREVIEW_CHUNK = "pdfxyz:lazy:resize-preview";
+
 /** What the plan does to the page, in words, in the reader's unit. */
 export function resizePreviewNote(
   plan: ResizePagePlan,
@@ -113,6 +116,7 @@ export function ResizePreview({
   }
   return (
     <PageStampPreview
+      chunk={RESIZE_PREVIEW_CHUNK}
       bytes={bytes}
       index={page - 1}
       sheet={plan?.sheet ?? null}

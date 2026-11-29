@@ -39,6 +39,12 @@ import { TABLE_PREVIEW_CHUNK } from "@/components/tools/table-extract-preview";
 import { REQUEST_FIELD_EDITOR_CHUNK } from "@/components/tools/request-field-editor";
 import { CREATE_FORMS_PREVIEW_CHUNK } from "@/components/tools/runner/create-forms-preview";
 import { CREATE_FORMS_DETECT_CHUNK } from "@/components/tools/runner/create-forms-detect";
+import { PAGE_STAMP_PREVIEW_CHUNK } from "@/components/tools/runner/page-stamp-preview";
+import { HEADER_FOOTER_PREVIEW_CHUNK } from "@/components/tools/runner/header-footer-preview";
+import { OVERLAY_PREVIEW_CHUNK } from "@/components/tools/runner/overlay-preview";
+import { RESIZE_PREVIEW_CHUNK } from "@/components/tools/runner/resize-preview";
+import { WATERMARK_RECIPIENTS_CHUNK } from "@/components/tools/runner/watermark-recipients";
+import { PAGE_TEXT_BOXES_CHUNK } from "@/lib/pdf/page-text-boxes";
 import { RESULT_ENDING_CHUNK } from "@/components/intent/result-ending-chunk";
 import { AI_RESULT_CHUNK } from "@/components/tools/ai-result-chunk";
 import { AI_EXTRACT_SCHEMAS_CHUNK } from "@/components/tools/ai-extract-schemas-chunk";
@@ -436,6 +442,50 @@ const OUR_LAZY: LazyLibrary[] = [
     what: "Create Fillable Forms' Find fields",
     marker: CREATE_FORMS_DETECT_CHUNK,
     why: "fetched when Find fields is pressed on Create Fillable Forms; a visit that never presses it never downloads it",
+    allowedAtLoad: {},
+  },
+  // Lane w2's previews and one copy per name (audits header-footer#6,
+  // overlay-pdf#6, resize-pdf#6, watermark-pdf#3, 2026-11-29). Each was lazy
+  // only by its docblock until review; these entries make a static import
+  // fail here. The shared page drawing is one entry of its own, since the
+  // three previews that draw with it are all lazy (a static import into
+  // one of THEM would still pass this table: the fetch bounds below see
+  // that). Header & Footer's reading of the page's text is fetched by the
+  // engine's preview function, with pdf.js.
+  {
+    what: "the shared page preview drawing",
+    marker: PAGE_STAMP_PREVIEW_CHUNK,
+    why: "Header & Footer, Overlay PDF and Resize PDF fetch their previews when a file is open; no page draws a preview before that",
+    allowedAtLoad: {},
+  },
+  {
+    what: "Header & Footer's page preview",
+    marker: HEADER_FOOTER_PREVIEW_CHUNK,
+    why: "the editor fetches it once a file is open",
+    allowedAtLoad: {},
+  },
+  {
+    what: "Header & Footer's reading of the page's text",
+    marker: PAGE_TEXT_BOXES_CHUNK,
+    why: "the preview fetches it, with pdf.js, to warn about text under a line",
+    allowedAtLoad: {},
+  },
+  {
+    what: "Overlay PDF's placement preview",
+    marker: OVERLAY_PREVIEW_CHUNK,
+    why: "the editor fetches it once an overlay file is added",
+    allowedAtLoad: {},
+  },
+  {
+    what: "Resize PDF's output preview",
+    marker: RESIZE_PREVIEW_CHUNK,
+    why: "the editor fetches it once a file is open",
+    allowedAtLoad: {},
+  },
+  {
+    what: "Add Watermark's one copy per name",
+    marker: WATERMARK_RECIPIENTS_CHUNK,
+    why: "the editor fetches it when One copy per name is ticked; a visit that never ticks it never downloads it",
     allowedAtLoad: {},
   },
   // Sign PDF's handwriting faces (audit sign-pdf#1, 2026-11-09). As first
@@ -1729,4 +1779,66 @@ describe("pako stays inside the chunks of the libraries that use it", () => {
       "the stub shares a chunk with pako",
     ).toEqual([]);
   });
+});
+
+/**
+ * Lane w2's on-demand fetches (review, 2026-11-29: six new chunks had no row
+ * here, so nothing bounded their size). What each costs the page that
+ * fetches it, measured from the build the way {@link onDemandFetch} counts
+ * (the chunk with the marker and whatever it loads that the page did not),
+ * gzip -9. Bounds are the measurement plus 5%, so growth fails here and a
+ * figure moves only by a written re-measurement. MEASURED 2026-11-29 on
+ * fix/audit-w4-w2 merged with main a9825398, built on Windows from an empty
+ * .next (E:/pdf.xyz-worktrees/wa4b). The shared page drawing
+ * (`page-stamp-preview.tsx`) is copied into each of the three preview
+ * chunks, not split out, so it is inside each preview's figure.
+ */
+const LANE_W2_FETCH_GZ_KB = {
+  "Header & Footer's page preview": {
+    marker: HEADER_FOOTER_PREVIEW_CHUNK,
+    page: "tools/header-footer.html",
+    // 2,768 B (2.703 KB), one chunk (5085)
+    kb: 2.84,
+  },
+  "Header & Footer's reading of the page's text": {
+    marker: PAGE_TEXT_BOXES_CHUNK,
+    page: "tools/header-footer.html",
+    // 740 B (0.723 KB), one chunk (4783); pdf.js is the pdfjs entry's business
+    kb: 0.76,
+  },
+  "Overlay PDF's placement preview": {
+    marker: OVERLAY_PREVIEW_CHUNK,
+    page: "tools/overlay-pdf.html",
+    // 2,517 B (2.458 KB), one chunk (3140)
+    kb: 2.59,
+  },
+  "Resize PDF's output preview": {
+    marker: RESIZE_PREVIEW_CHUNK,
+    page: "tools/resize-pdf.html",
+    // 2,793 B (2.728 KB), one chunk (2754)
+    kb: 2.87,
+  },
+  "Add Watermark's one copy per name": {
+    marker: WATERMARK_RECIPIENTS_CHUNK,
+    page: "tools/watermark-pdf.html",
+    // 2,497 B (2.438 KB), one chunk (5078). POSITIVE CONTROL, seen: while watermark-recipients.ts imported @/lib/batch/limits, this read 57.816 KB (the whole batch chunk came with it)
+    kb: 2.57,
+  },
+} as const;
+
+describe("lane w2's on-demand fetches are bounded", () => {
+  const built = existsSync(path.join(NEXT_DIR, "server", "app"));
+
+  it.each(Object.entries(LANE_W2_FETCH_GZ_KB))(
+    "%s stays under its bound",
+    (what, { marker, page, kb }) => {
+      if (!built) return;
+      const fetch = onDemandFetch(marker, page);
+      expect(fetch.counted.length, what).toBeGreaterThanOrEqual(1);
+      expect(
+        fetch.gz,
+        `${what}: ${fetch.gz.toFixed(3)} KB gz over ${fetch.counted.map((f) => path.basename(f)).join(", ")}`,
+      ).toBeLessThanOrEqual(kb);
+    },
+  );
 });
