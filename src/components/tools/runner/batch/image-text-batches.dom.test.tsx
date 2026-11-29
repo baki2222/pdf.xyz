@@ -361,7 +361,9 @@ describe("Text to PDF's batch, through its own drop box", () => {
       const view = await batchViewOf(container);
       const alert = within(view).getByRole("alert");
       expect(alert).toHaveTextContent("photo.jpg");
-      expect(alert).toHaveTextContent("It isn't a plain text file");
+      expect(alert).toHaveTextContent(
+        "It isn't a plain text file. Choose a text file, such as .txt, .log, .csv or .md.",
+      );
       fireEvent.click(
         await within(view).findByRole("button", {
           name: "Convert 3 text files",

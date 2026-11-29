@@ -16,7 +16,9 @@ import { decodeTextFile, describeDecoding } from "@/lib/text/decode-text-file";
 import { MAX_SOURCE_BYTES, MAX_SOURCE_MB } from "@/lib/tools/limits";
 import { formatBytes } from "@/lib/utils";
 import type { Arrival } from "../handoff-notice";
-import { isLikelyTextFile } from "../text-to-pdf-runner";
+import { headLooksBinary, isLikelyTextFile } from "@/lib/text/plain-text-gate";
+import { binaryReason, notTextReason } from "../text-file-reasons";
+import { PdfEngineError } from "@/lib/pdf/engine";
 import { useBatchRunner, type BatchUnit } from "../use-batch-runner";
 import { BatchView } from "./batch-view";
 import { batchHalt } from "./halt";
@@ -55,7 +57,7 @@ export function partitionTextFiles(files: readonly File[]): {
     if (!isLikelyTextFile(file))
       rejected.push({
         file,
-        reason: "It isn't a plain text file — choose a .txt file.",
+        reason: notTextReason(),
       });
     else if (file.size > MAX_SOURCE_BYTES)
       rejected.push({
@@ -110,6 +112,9 @@ export function TextToPdfBatch({
 
   const run = useCallback(
     async (file: File): Promise<TextBatchRow | NotedResult<TextBatchRow>> => {
+      // The bytes half of the gate (audit text-to-pdf#5): a file named as
+      // text whose data is not is this row's error, in the editor's words.
+      if (await headLooksBinary(file)) throw new PdfEngineError(binaryReason());
       const decoded = await decodeTextFile(file, { keepFormFeeds: true });
       const name = file.name || "text.txt";
       const bytes = await textToPdf(decoded.text, {

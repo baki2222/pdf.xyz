@@ -183,7 +183,7 @@ export const TOOL_DIRECTORY: readonly ToolEntry[] = [
     slug: "text-to-pdf",
     name: "Text to PDF",
     processing: "client",
-    accept: ["TXT"],
+    accept: ["TXT", "MD", "CSV"],
     outputs: ["PDF", "ZIP"],
   },
   {

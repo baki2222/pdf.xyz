@@ -4,6 +4,7 @@ import { isLikelyTextFile } from "@/components/tools/runner/text-to-pdf-runner";
 import {
   EXTRA_MIMES,
   UNSUPPORTED_SIGNS,
+  converterToPdf,
   formatOf,
   toolAcceptsFormat,
 } from "@/lib/intent/formats";
@@ -20,6 +21,7 @@ import {
 } from "@/lib/pdf/registry";
 import { WORKER_BATCH_TOOLS } from "@/lib/batch/tools";
 import { getAllToolSlugs, getToolBySlug } from "@/lib/tools";
+import { tools } from "@/lib/tools/catalog";
 import { panelDispatchArms } from "@/tests/worker-panel-dispatch";
 import { eligibleFilesFor, handoffCapabilityFor } from "./capability";
 
@@ -513,11 +515,20 @@ describe("eligibility is derived from the catalogue's accept row", () => {
     expect(refusals).toEqual([]);
   });
 
-  it("sends a Markdown file typed text/plain to Markdown to PDF, not Text to PDF", () => {
-    // The per-slug regexes sent it to both: Text to PDF matched the declared
-    // type, Markdown to PDF the name. The name is the more specific claim.
+  it("a Markdown file typed text/plain goes to both text tools, and the PDF converter for it is still Markdown to PDF", () => {
+    // INVERTED 2026-11-29 (audit text-to-pdf#5). It read "sends a Markdown
+    // file typed text/plain to Markdown to PDF, not Text to PDF" and asserted
+    // `carried("text-to-pdf", draft)` was false: the per-slug regexes had
+    // sent it to both (Text to PDF matched the declared type, Markdown to PDF
+    // the name), and the name was the more specific claim. Text to PDF now
+    // lists MD in its accept row and prints a .md as the plain text it is,
+    // so carrying it there is right; what must not change is which tool a
+    // dropped .md is offered FIRST, the one whose own format it is.
     const draft = { name: "draft.md", type: "text/plain" };
     expect(carried("markdown-to-pdf", draft)).toBe(true);
-    expect(carried("text-to-pdf", draft)).toBe(false);
+    expect(carried("text-to-pdf", draft)).toBe(true);
+    expect(converterToPdf(formatOf(draft).format, tools)?.slug).toBe(
+      "markdown-to-pdf",
+    );
   });
 });
