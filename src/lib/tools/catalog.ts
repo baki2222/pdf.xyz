@@ -485,7 +485,10 @@ export const tools: Tool[] = [
     // The wording stays the old one but for ".txt": the catalogue is in the
     // /tools and /workspace first load, where this sentence measured +12 B
     // gz written out with extensions, and +5 B (the accept row alone) so.
-    description: `Turn plain text files into a clean, paginated PDF with sensible typography — sources up to ${MAX_SOURCE_MB} MB, typeset right in your browser. The file stays on your device.`,
+    // The review of lane w4 measured +5 B on /tools and +8 B on /workspace,
+    // and first load must not grow: "with sensible typography", a claim
+    // nothing checks, went to pay for the two formats.
+    description: `Turn plain text files into a clean, paginated PDF — sources up to ${MAX_SOURCE_MB} MB, typeset right in your browser. The file stays on your device.`,
     category: "convert-to",
     icon: "text",
     processing: "client",
