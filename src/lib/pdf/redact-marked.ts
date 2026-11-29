@@ -1,6 +1,13 @@
-import { drawRasterImage, embedRasterImage, loadPdfLib } from "./pdf-lib";
+import type { PDFDocument } from "pdf-lib";
+import {
+  drawRasterImage,
+  embedRasterImage,
+  loadPdfLib,
+  type PdfLibModule,
+} from "./pdf-lib";
 import { assemblePages } from "./page-copy";
-import { loadPdf } from "./engine";
+import { PdfEngineError, loadPdf } from "./engine";
+import { repairFieldTree } from "./form-tree";
 import { pageSizeForRaster } from "./redact";
 import { REDACTED_PDF_TITLE, REDACT_IMAGE_FORMAT } from "./redact-output";
 import type { RasterPage } from "./render";
@@ -13,8 +20,9 @@ import type { RasterPage } from "./render";
 const PRODUCER = "pdf.xyz";
 
 /**
- * Page entries that hold something besides what the page draws: its
- * comments, form widgets and links (/Annots), its own XMP and application
+ * Page entries that hold something besides what the page draws: what is left
+ * of its comments, form widgets and links once the answers and visible
+ * comments are drawn in (/Annots), its own XMP and application
  * data, its thumbnail, its open/close actions, and its tagged-structure key.
  * Removed from every page "Only pages with boxes" copies through, BEFORE the
  * copy, so pdf-lib never brings the objects they point at into the new file
@@ -34,7 +42,8 @@ const COPIED_PAGE_DROPS = [
  * "Only pages with boxes" (audit redact-pdf#6, 2026-11-29): a fresh
  * document in which each page that had a box is its image, and every other
  * page is the original page copied through — its content, fonts and pictures,
- * so its text can still be selected and searched — minus the entries in
+ * so its text can still be selected and searched, with its form answers and
+ * visible comments drawn in — minus the entries in
  * {@link COPIED_PAGE_DROPS}. Nothing of the original document's own is
  * carried: not its properties, XMP, bookmarks, attachments, form or
  * JavaScript, because the copy starts from an empty document and only pages
@@ -56,6 +65,14 @@ export async function assembleMarkedPdf(
     .getPages()
     .map((_, i) => i)
     .filter((i) => !byIndex.has(i));
+  // The answers typed into form fields and the comments a reader shows are
+  // drawn into their pages first, as Flatten PDF draws them (review finding
+  // 3, 2026-11-29: dropping /Annots and /AcroForm whole took the answers off
+  // every page "copied as they are"). Only the copied pages are kept, so
+  // what is drawn onto a boxed page goes with it. What cannot be drawn — a
+  // signature, a field with no look, an answer no shipped font draws, a link,
+  // an attached file — is still removed with /Annots below.
+  if (copied.length > 0) await drawAnswersAndComments(src, lib);
   for (const i of copied) {
     const node = src.getPage(i).node;
     for (const key of COPIED_PAGE_DROPS) node.delete(PDFName.of(key));
@@ -104,6 +121,30 @@ export async function assembleMarkedPdf(
     });
   }
   return doc.save();
+}
+
+/**
+ * Draw every form answer and every visible comment into its page, with Flatten
+ * PDF's own steps, so the result is what a reader showed. A font that cannot
+ * be downloaded stops the run in its own words; any other failure says what
+ * to do instead.
+ */
+async function drawAnswersAndComments(
+  doc: PDFDocument,
+  lib: PdfLibModule,
+): Promise<void> {
+  const { flattenAnnotations, flattenFormFields } = await import("./flatten");
+  repairFieldTree(lib, doc);
+  try {
+    if (doc.getForm().getFields().length > 0) await flattenFormFields(doc, lib);
+    await flattenAnnotations(doc, lib);
+  } catch (error) {
+    if (error instanceof PdfEngineError) throw error;
+    throw new PdfEngineError(
+      "The form answers and comments on the pages without a box couldn't be drawn into them. Untick “Flatten only pages with boxes” to rebuild every page as a picture instead.",
+      { cause: error },
+    );
+  }
 }
 
 /** Catalog entries that are the document's, not a page's. */

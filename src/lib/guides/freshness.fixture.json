@@ -124,8 +124,8 @@
     "updated": "2026-11-08"
   },
   "how-to-create-a-fillable-pdf-form": {
-    "contentHash": "41297c68e52c641075fd9a9dd530684c6e4003c503a02accd202fc5efda61b3b",
-    "updated": "2026-11-18"
+    "contentHash": "aa254eaf11c4930c754b2050153128013ac0acff18775887f322f89bf4a8a1ab",
+    "updated": "2026-11-29"
   },
   "how-to-crop-a-pdf": {
     "contentHash": "bc237074e614c0b1c60b1435b8b03a6c8f9a7534879fa707feb44b8cc5344108",
@@ -192,7 +192,7 @@
     "updated": "2026-11-22"
   },
   "how-to-redact-a-pdf": {
-    "contentHash": "b745f4fbae481e525099f59441aa9a23508c9fa1612aa05628bb46f6f76ad39b",
+    "contentHash": "adbe30adc0a3fb801e43fc6d66a53cdc08fb1b617a8ef572ecee3fa5d9f0e6fc",
     "updated": "2026-11-29"
   },
   "how-to-remove-a-password-from-a-pdf": {

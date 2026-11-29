@@ -179,6 +179,9 @@ export function copyFiles(): string[] {
     // Create Fillable Forms' per-field properties (2026-11-29, audit
     // create-forms#5): the checks' refusals. Walked from its first file.
     path.join(ROOT, "src", "lib", "pdf", "field-properties-apply.ts"),
+    // Redact PDF's "Flatten only pages with boxes" (2026-11-29, review
+    // finding 3): its refusal when answers can't be drawn into the pages.
+    path.join(ROOT, "src", "lib", "pdf", "redact-marked.ts"),
     path.join(ROOT, "src", "lib", "jobs", "capabilities.ts"),
     path.join(ROOT, "src", "lib", "jobs", "ocr.ts"),
     // What the OCR language picker starts on (2026-11-07), one sentence the

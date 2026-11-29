@@ -5,9 +5,22 @@
  * EVERY page into a picture, so a 200-page contract with one boxed line lost
  * its selectable text on all 200. With "Only pages with boxes" ticked, the
  * boxed pages are flattened and the others are copied through as they are,
- * text still selectable — without their comments, form fields, links or
- * page-level hidden data, and with none of the document's own (properties,
- * XMP, bookmarks, attachments).
+ * text still selectable — with their form answers and visible comments
+ * drawn into the page, without links or page-level hidden data, and with none
+ * of the document's own (properties, XMP, bookmarks, labels, attachments).
+ *
+ * CHANGED 2026-11-29 (review finding 3): the copied pages LOST their typed
+ * answers — /Annots and /AcroForm were dropped whole, so "Visible answer 2"
+ * was in no string or stream of the download, under copy that said "without
+ * their form fields". The test that pinned that ("The copied page lost its
+ * comment and its form field, as the copy says") is inverted below: the
+ * answer is now drawn into its page, and only the field around it goes.
+ *
+ * CHANGED 2026-11-29 (review finding 9): the fixture had no bookmarks, page
+ * labels, XMP or page-level data, so dropping the code that removes them left
+ * every test green while page-copy.test.ts exempted this tool from its carrier
+ * guard on the strength of this file. They are in the fixture now, with the
+ * input as their positive control.
  *
  * Every check reads the DOWNLOADED bytes: pdf.js's text layer per page, the
  * fonts and images each page's resources name, and a scan of every string
@@ -63,6 +76,15 @@ const COMMENT = "Reviewer note on page three";
 const FIELD_VALUE = "Field answer kept private";
 const AUTHOR = "Confidential Author";
 const ATTACHED = "attached-notes-body";
+const STAMP = "Visible stamp";
+/** Document- and page-level data a subset copy could carry, by where it is. */
+const HIDDEN = {
+  xmp: "XMP-SECRET-1",
+  outline: "OUTLINE-SECRET-2",
+  label: "LABEL-SECRET-3",
+  pieceInfo: "PIECE-SECRET-4",
+  pageXmp: "PAGEXMP-SECRET-5",
+} as const;
 
 /** Three pages; page 2 holds the secret line, page 3 a comment and a field. */
 async function contract(): Promise<Uint8Array> {
@@ -95,6 +117,64 @@ async function contract(): Promise<Uint8Array> {
         }),
       ),
     ]),
+  );
+  // A comment with a look of its own: drawn into the copied page.
+  const stampLook = doc.context.register(
+    doc.context.flateStream(`BT /F1 12 Tf 4 6 Td (${STAMP}) Tj ET`, {
+      Type: "XObject",
+      Subtype: "Form",
+      BBox: [0, 0, 160, 24],
+      Resources: { Font: { F1: font.ref } },
+    }),
+  );
+  three.node.lookup(PDFName.of("Annots"), PDFArray).push(
+    doc.context.register(
+      doc.context.obj({
+        Type: "Annot",
+        Subtype: "FreeText",
+        Rect: [56, 400, 216, 424],
+        Contents: PDFString.of(STAMP),
+        AP: { N: stampLook },
+      }),
+    ),
+  );
+  const ctx = doc.context;
+  doc.catalog.set(
+    PDFName.of("Metadata"),
+    ctx.register(
+      ctx.flateStream(`<x:xmpmeta>${HIDDEN.xmp}</x:xmpmeta>`, {
+        Type: "Metadata",
+        Subtype: "XML",
+      }),
+    ),
+  );
+  const outlines = ctx.register(ctx.obj({ Type: "Outlines" }));
+  const item = ctx.register(
+    ctx.obj({
+      Title: PDFString.of(HIDDEN.outline),
+      Parent: outlines,
+      Dest: [doc.getPage(0).ref, PDFName.of("Fit")],
+    }),
+  );
+  const outlineDict = ctx.lookup(outlines, PDFDict);
+  outlineDict.set(PDFName.of("First"), item);
+  outlineDict.set(PDFName.of("Last"), item);
+  outlineDict.set(PDFName.of("Count"), ctx.obj(1));
+  doc.catalog.set(PDFName.of("Outlines"), outlines);
+  doc.catalog.set(
+    PDFName.of("PageLabels"),
+    ctx.obj({ Nums: [0, ctx.obj({ P: PDFString.of(HIDDEN.label) })] }),
+  );
+  const first = doc.getPage(0).node;
+  first.set(
+    PDFName.of("PieceInfo"),
+    ctx.obj({ App: ctx.obj({ Private: PDFString.of(HIDDEN.pieceInfo) }) }),
+  );
+  first.set(
+    PDFName.of("Metadata"),
+    ctx.register(
+      ctx.flateStream(HIDDEN.pageXmp, { Type: "Metadata", Subtype: "XML" }),
+    ),
   );
   doc.setAuthor(AUTHOR);
   await doc.attach(
@@ -186,9 +266,19 @@ describe("Flatten only the pages with boxes (audit redact-pdf#6)", () => {
     const input = await contract();
     // Page text is drawn as glyph codes, which no string scan reads: the
     // secret line is checked through pdf.js below instead.
-    for (const needle of [COMMENT, FIELD_VALUE, AUTHOR, ATTACHED])
+    for (const needle of [
+      COMMENT,
+      FIELD_VALUE,
+      AUTHOR,
+      ATTACHED,
+      ...Object.values(HIDDEN),
+    ])
       expect(await occurrences(input, needle), needle).toBeGreaterThan(0);
-    expect((await pageTexts(input))[1]).toContain(SECRET);
+    const texts = await pageTexts(input);
+    expect(texts[1]).toContain(SECRET);
+    // The answer and the stamp are annotations: no page text holds them yet.
+    expect(texts[2]).not.toContain(FIELD_VALUE);
+    expect(texts[2]).not.toContain(STAMP);
   });
 
   it("the boxed page is one picture; the others keep their text and fonts", async () => {
@@ -206,10 +296,23 @@ describe("Flatten only the pages with boxes (audit redact-pdf#6)", () => {
     const doc = await PDFDocument.load(out.bytes);
     expect(parts(doc, 0)).toEqual({ fonts: 1, images: 0, annots: 0 });
     expect(parts(doc, 1)).toMatchObject({ fonts: 0, images: 1 });
-    // The copied page lost its comment and its form field, as the copy says.
-    expect(parts(doc, 2)).toEqual({ fonts: 1, images: 0, annots: 0 });
+    // The copied page keeps no live comment or field: they are drawn in.
+    expect(parts(doc, 2)).toMatchObject({ fonts: 1, images: 0, annots: 0 });
     expect(doc.catalog.get(PDFName.of("AcroForm"))).toBeUndefined();
     expect(doc.getTitle()).toBe(REDACTED_PDF_TITLE);
+  }, 60_000);
+
+  it("a copied page keeps its typed answer and visible comment, drawn into the page", async () => {
+    const out = await redactPdf(await contract(), {
+      rects: [BOX],
+      dpi: 72,
+      onlyMarkedPages: true,
+    });
+    const texts = await pageTexts(out.bytes);
+    expect(texts[2]).toContain(FIELD_VALUE);
+    expect(texts[2]).toContain(STAMP);
+    const doc = await PDFDocument.load(out.bytes);
+    expect(doc.getForm().getFields()).toEqual([]);
   }, 60_000);
 
   it("nothing hidden survives: the secret, the comment, the field value, the author, the attachment", async () => {
@@ -220,7 +323,15 @@ describe("Flatten only the pages with boxes (audit redact-pdf#6)", () => {
     });
     // Page text is drawn as glyph codes, which no string scan reads: the
     // secret line is checked through pdf.js below instead.
-    for (const needle of [COMMENT, FIELD_VALUE, AUTHOR, ATTACHED])
+    // FIELD_VALUE: the answer is drawn (above), but it is no longer a value
+    // in the file — no string holds it.
+    for (const needle of [
+      COMMENT,
+      FIELD_VALUE,
+      AUTHOR,
+      ATTACHED,
+      ...Object.values(HIDDEN),
+    ])
       expect(await occurrences(out.bytes, needle), needle).toBe(0);
     expect((await pageTexts(out.bytes)).join(" ")).not.toContain(SECRET);
   }, 60_000);

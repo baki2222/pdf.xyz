@@ -553,13 +553,13 @@ const REDACT_DEFAULT_METHOD = REDACT_METHODS.find(
   (m) => m.id === DEFAULT_REDACT_METHOD,
 )!.label;
 
-export const REDACT_OUTPUT_FACT = `With “${REDACT_FLATTEN}”, the method selected when the tool opens, every page — not only the ones with a box — is rebuilt as a flat ${REDACT_IMAGE_NAME} image, so the result has no selectable or searchable text, links, form fields, annotations or bookmarks on any page. Tick “Flatten only pages with boxes” to rebuild only the pages that have a box: the other pages are copied as they are, their text still selectable, without their comments, form fields and links, and the document's properties, bookmarks and attached files are left out.`;
+export const REDACT_OUTPUT_FACT = `With “${REDACT_FLATTEN}”, the method selected when the tool opens, every page — not only the ones with a box — is rebuilt as a flat ${REDACT_IMAGE_NAME} image, so the result has no selectable or searchable text, links, form fields, annotations or bookmarks on any page. Tick “Flatten only pages with boxes” to rebuild only the pages that have a box: the other pages are copied as they are, their text still selectable, with answers typed into form fields and comments drawn into the page where they can be; links, signatures and anything that can't be drawn are removed, and the document's properties, bookmarks and attached files are left out.`;
 
 /** What the removal method keeps and takes, as `redact-remove.ts` does it. */
 export const REDACT_REMOVE_FACT = `With “${REDACT_REMOVE}”, only what lies under each box is taken out of the file — its text, the covered pixels of any picture and any annotation there — and the rest of every page stays as it was, still selectable and searchable, along with the file's bookmarks and properties. Text chosen with Find text or Detect personal data is also taken out of the properties, the bookmark titles and the comments that carry it, and the saved file is searched for it again — its page text and every property, bookmark, comment and form field — and is not saved if it is still there. A form field whose value you chose with Find text or Detect personal data is removed whole. Vertical text, any other form field or certain images under a box cannot be removed this way, and the redaction then stops with a message instead of saving.`;
 
 /** Why a redaction cannot be undone, as the assembler makes it. */
-export const REDACT_MECHANISM = `The box is not laid over the text. With “${REDACT_FLATTEN}”, each page is rendered to a ${REDACT_IMAGE_NAME} image, the box is painted into that image's pixels, and a new PDF is built from the images alone. None of the original's text, drawings, form fields or annotations is copied into it, and neither is its document information — the new file's only title is “${REDACTED_PDF_TITLE}”. With “Flatten only pages with boxes”, only the pages with a box are rendered; the others are copied into the new file without their comments, form fields and links.`;
+export const REDACT_MECHANISM = `The box is not laid over the text. With “${REDACT_FLATTEN}”, each page is rendered to a ${REDACT_IMAGE_NAME} image, the box is painted into that image's pixels, and a new PDF is built from the images alone. None of the original's text, drawings, form fields or annotations is copied into it, and neither is its document information — the new file's only title is “${REDACTED_PDF_TITLE}”. With “Flatten only pages with boxes”, only the pages with a box are rendered; the others are copied into the new file with their form answers and comments drawn into the page where they can be, and without their links.`;
 
 /** Why the removal method's result cannot be undone either. */
 const REDACT_REMOVE_MECHANISM = `With “${REDACT_REMOVE}”, the text under each box is deleted from the page's own content and the old content is not kept in the file; then every match you ticked in the review list is searched for again in the redacted file, and nothing is saved if one is still there.`;
@@ -1029,14 +1029,19 @@ export const RUNNER_MID_RUN_FETCHES: Readonly<
   flatten: ["image-decoder", "character-map", "drawing-font"],
   overlay: [],
   grayscale: ["image-decoder", "character-map"],
-  redact: ["image-decoder", "character-map"],
+  // "Flatten only pages with boxes" draws form answers into the pages
+  // without a box, an answer outside the Western alphabet with a downloaded
+  // face (review finding 3, 2026-11-29).
+  redact: ["image-decoder", "character-map", "drawing-font"],
   // A value outside the Western alphabet is drawn with a downloaded face
   // (audit fill-forms#6, 2026-11-22).
   "fill-forms": ["drawing-font"],
   // The page preview draws the selected card's page through pdf.js
   // (backlog #17, 2026-11-17): an image decoder or a character map when a
-  // page needs one.
-  "create-forms": ["image-decoder", "character-map"],
+  // page needs one. A resized existing field whose answer is outside the
+  // Western alphabet is redrawn with a downloaded face (review finding 8,
+  // 2026-11-29).
+  "create-forms": ["image-decoder", "character-map", "drawing-font"],
   annotate: ["image-decoder", "character-map", "drawing-font"],
   edit: ["image-decoder", "character-map", "drawing-font"],
   "extract-images": [],

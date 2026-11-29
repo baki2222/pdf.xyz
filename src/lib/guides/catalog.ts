@@ -1897,7 +1897,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-17",
-    updated: "2026-11-18",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-fill-out-a-pdf-form",
