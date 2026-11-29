@@ -50,6 +50,17 @@ describe("Edit PDF points flat forms to Create Fillable Forms' Find fields (audi
     for (const id of Object.values(rule)) expect(ids).toContain(id);
   });
 
+  // Review finding 6 (2026-11-29): the use case said "suggested fields to
+  // check and add" and then "suggests fields for you to check and add" in
+  // the next sentence.
+  it("says what Find fields does once, not twice", () => {
+    const pointer = editPdf.useCases.find((u) =>
+      u.body.includes("“Find fields”"),
+    );
+    expect(pointer, "the pointer use case").toBeTruthy();
+    expect(pointer!.body.match(/check and add/g)).toHaveLength(1);
+  });
+
   it("says a scanned form is not searched", () => {
     expect(copy).toMatch(/scanned form[^.]*is not searched/);
   });
