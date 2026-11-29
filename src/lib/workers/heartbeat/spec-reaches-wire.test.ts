@@ -91,6 +91,7 @@ const SPEC = {
     requestSignatureLabels: true,
     pdfaUnicodeDocInfo: true,
     docxTextTables: true,
+    pptShowAndTemplateInputs: true,
     translateZipPageHeadings: true,
     pptxCommonSlideSize: true,
     sheetPageSetupAnyFormat: true,

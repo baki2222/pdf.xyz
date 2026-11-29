@@ -114,7 +114,15 @@ function zipFormat(head: Uint8Array, name: string): FileFormat {
   const stored = ZIP_MIMETYPES.find(([mime]) => mime === type);
   if (stored) return stored[1];
   const named = formatOfName(name);
-  if (named === "DOCX" || named === "XLSX" || named === "PPTX") return named;
+  if (
+    named === "DOCX" ||
+    named === "XLSX" ||
+    named === "PPTX" ||
+    // 2026-11-29: a PowerPoint Show or template is the same package.
+    named === "PPSX" ||
+    named === "POTX"
+  )
+    return named;
   return "ZIP";
 }
 
@@ -166,7 +174,13 @@ export function sniffFormat(head: Uint8Array, name = ""): FileFormat | null {
   if (startsWith(head, ZIP_SIGNATURE)) return zipFormat(head, name);
   if (startsWith(head, OLE_SIGNATURE)) {
     const named = formatOfName(name);
-    return named === "DOC" || named === "XLS" || named === "PPT" ? named : null;
+    return named === "DOC" ||
+      named === "XLS" ||
+      named === "PPT" ||
+      named === "PPS" ||
+      named === "POT"
+      ? named
+      : null;
   }
   const named = formatOfName(name);
   if (named && TEXT_FORMATS.has(named)) {

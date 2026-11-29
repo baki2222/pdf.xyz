@@ -102,7 +102,7 @@ const content: ToolContent = {
   metaDescription: `Turn a PPTX, PPT or ODP deck into a PDF with one slide per page, rendered by LibreOffice. Your upload is deleted after the job; the link expires in ${LINK_MINUTES} min.`,
 
   intro: [
-    `PowerPoint to PDF takes a modern .pptx, a legacy .ppt from PowerPoint 97–2003 or an OpenDocument .odp, and returns a PDF with one slide per page. Each page keeps the slide's shape, so a widescreen deck is not squeezed onto A4 or Letter. Text typed into text boxes stays searchable, copyable text; words inside a picture stay a picture.`,
+    `PowerPoint to PDF takes a modern .pptx, a legacy .ppt from PowerPoint 97–2003, an OpenDocument .odp, or a PowerPoint Show or template (.ppsx, .pps, .potx, .pot), and returns a PDF with one slide per page. Each page keeps the slide's shape, so a widescreen deck is not squeezed onto A4 or Letter. Text typed into text boxes stays searchable, copyable text; words inside a picture stay a picture.`,
     `Conversion does not happen in your browser. The deck is uploaded over TLS to pdf.xyz's secure server, and LibreOffice exports it there with its default PDF settings, because this page sends the converter no options of its own. The uploaded presentation is deleted when the job finishes, the download link expires after ${LINK_MINUTES} minutes, and the stored copy is erased by a daily storage rule after that. The converter takes decks of up to ${CEILING_MB} MB.`,
     `Animations do not carry over, so bullet points that appeared one click at a time all show together. LibreOffice's default export leaves speaker notes and hidden slides out. Because LibreOffice rather than Microsoft PowerPoint does the drawing, missing fonts are substituted and elaborate effects can shift slightly, so skim the result before you send it.`,
   ],
@@ -133,7 +133,7 @@ const content: ToolContent = {
   steps: [
     {
       title: "Add your presentation",
-      body: `Drop one .pptx, .ppt or .odp file on the box that reads "Add your ${PROTECT.noun}, or browse", or click browse to pick it. The box takes a file at once, and Convert to PDF works only when the status badge next to "Office conversion" says "Secure server"; any other badge comes with a short note under that button that says "Conversion is unavailable right now."`,
+      body: `Drop one .pptx, .ppt, .odp, .ppsx, .pps, .potx or .pot file on the box that reads "Add your ${PROTECT.noun}, or browse", or click browse to pick it. The box takes a file at once, and Convert to PDF works only when the status badge next to "Office conversion" says "Secure server"; any other badge comes with a short note under that button that says "Conversion is unavailable right now."`,
     },
     {
       title: "Check the file you picked",
@@ -160,7 +160,7 @@ const content: ToolContent = {
     },
     {
       q: "Can I convert Google Slides, Keynote or ODP presentations?",
-      a: "ODP, yes: an OpenDocument .odp is accepted alongside .pptx and .ppt, and one whose contents are not an OpenDocument presentation is refused before it is converted. Google Slides and Keynote files are not accepted, and any other type is refused before anything is uploaded. From Google Slides, download the deck as a Microsoft PowerPoint file first; from Keynote, export it to PowerPoint, then convert that file here.",
+      a: "ODP, yes: an OpenDocument .odp is accepted alongside .pptx and .ppt, and one whose contents are not an OpenDocument presentation is refused before it is converted. PowerPoint Show files (.ppsx, .pps) and templates (.potx, .pot) are accepted too, and convert like a normal deck. Google Slides and Keynote files are not accepted, and any other type is refused before anything is uploaded. From Google Slides, download the deck as a Microsoft PowerPoint file first; from Keynote, export it to PowerPoint, then convert that file here.",
     },
     {
       q: "What happens to my presentation after I convert it?",

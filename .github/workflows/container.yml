@@ -215,6 +215,11 @@ jobs:
       # Landscape and fit on a wide .csv and .ods (each saved as .xlsx by the
       # image's LibreOffice first): every page A4 landscape with the last
       # column on it, rows 1-400 present (sheetLayoutProofVerdict).
+      # Since 2026-11-29 (audit wave 2 powerpoint-to-pdf#2) a three-slide
+      # deck (slide 2 hidden), written as .pptx and .ppt by the image's
+      # LibreOffice and named .ppsx, .potx, .pps and .pot, must each convert
+      # through PowerPoint to PDF to two pages with the visible slides'
+      # words and not the hidden one's (slidePdfVerdict).
       - name: Worker image OpenDocument and RTF input proof (inside the built worker image)
         run: docker run --rm pdfxyz-worker:ci pnpm worker:office-input-proof
 

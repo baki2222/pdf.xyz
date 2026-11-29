@@ -15,7 +15,12 @@
  * must print the same values. And CSVs named with a Cyrillic, a Bengali and
  * a CJK stem must print that stem in the page header and never "input",
  * beside a control named input.csv that must print "input". And Landscape
- * with fit on a wide .csv, .ods and .xls, judged on each PDF. See
+ * with fit on a wide .csv, .ods and .xls, judged on each PDF. And (audit
+ * wave 2 powerpoint-to-pdf#2) a three-slide deck, written by this image's
+ * LibreOffice as .pptx and .ppt and then named .ppsx, .potx, .pps and .pot
+ * (the .ppsx and .potx retagged as a Show and a template), each through
+ * PowerPoint to PDF: two pages, the two visible slides' words, not the
+ * hidden one's. See
  * `src/lib/workers/office-conversion/input-proof.ts`.
  *
  * Exit codes: 0 = proven; 1 = a check failed; 2 = an engine is not available
@@ -39,14 +44,21 @@ import { resolveNativeOfficeConversionConfig } from "@/lib/workers/office-conver
 import { pdfOfficeExportDeps } from "@/lib/workers/pdf-office-export/native";
 import {
   OFFICE_INPUT_FIXTURES,
+  SLIDE_DECK_WORDS,
   odsWith,
+  slideDeckOdp,
   wideSheetCsv,
   wideSheetOds,
 } from "@/tests/office-input-fixtures";
 import {
   EXCEL_TO_PDF_TOOL,
+  POWERPOINT_TO_PDF_TOOL,
   runOfficeToPdf,
 } from "@/lib/workers/office-conversion/engine";
+import {
+  retagPptx,
+  slidePdfVerdict,
+} from "@/lib/workers/office-conversion/slide-inputs-proof";
 import { sheetLayoutProofVerdict } from "@/lib/workers/office-conversion/sheet-layout-proof";
 import { lockedOdfFixtures } from "@/tests/locked-odf";
 import {
@@ -82,6 +94,56 @@ async function wideSheetXls(ods: Uint8Array): Promise<Uint8Array> {
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+/**
+ * The deck as a .pptx or .ppt, written from the .odp by THIS image's
+ * LibreOffice (audit wave 2 powerpoint-to-pdf#2), so no binary fixture is
+ * checked in. A .pptx is a ZIP, a .ppt an OLE compound file.
+ */
+async function deckAs(
+  odp: Uint8Array,
+  ext: "pptx" | "ppt",
+): Promise<Uint8Array> {
+  const config = resolveNativeOfficeConversionConfig(process.env);
+  const binary = probeLibreOfficeFromConfig(config);
+  if (!binary) throw new Error(`no LibreOffice to write the .${ext} from`);
+  const dir = await mkdtemp(path.join(tmpdir(), "pdfxyz-deck-"));
+  try {
+    const input = path.join(dir, "deck.odp");
+    await writeFile(input, odp);
+    const target =
+      ext === "pptx"
+        ? "pptx:Impress MS PowerPoint 2007 XML"
+        : "ppt:MS PowerPoint 97";
+    await promisify(execFile)(
+      binary,
+      libreOfficeConvertArgs(input, dir, null, target),
+      { timeout: config.timeoutMs, env: libreOfficeEnv(process.env) },
+    );
+    const out = new Uint8Array(await readFile(path.join(dir, `deck.${ext}`)));
+    const zip = out[0] === 0x50 && out[1] === 0x4b;
+    const ole = out[0] === 0xd0 && out[1] === 0xcf;
+    if (ext === "pptx" ? !zip : !ole)
+      throw new Error(`the written .${ext} is not the right container`);
+    return out;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** The four Show and template files, from the deck (powerpoint-to-pdf#2). */
+async function showAndTemplateFiles(
+  odp: Uint8Array,
+): Promise<[string, Uint8Array][]> {
+  const pptx = await deckAs(odp, "pptx");
+  const ppt = await deckAs(odp, "ppt");
+  return [
+    ["deck.ppsx", await retagPptx(pptx, "slideshow")],
+    ["deck.potx", await retagPptx(pptx, "template")],
+    ["deck.pps", ppt],
+    ["deck.pot", ppt],
+  ];
 }
 
 async function main(): Promise<number> {
@@ -156,7 +218,45 @@ async function main(): Promise<number> {
     );
     layoutOk &&= verdict.ok;
   }
-  const ok = result.ok && layoutOk;
+  // Audit wave 2 powerpoint-to-pdf#2: Show and template files.
+  let slidesOk = true;
+  const deck = await slideDeckOdp();
+  const visible = SLIDE_DECK_WORDS.slides.filter(
+    (_, i) => i !== SLIDE_DECK_WORDS.hidden,
+  );
+  try {
+    for (const [name, bytes] of await showAndTemplateFiles(deck)) {
+      const run = await runOfficeToPdf(POWERPOINT_TO_PDF_TOOL, bytes, name, {
+        libreoffice,
+      });
+      if (!run.ok) {
+        console.log(
+          `show/template (${name}): FAIL — ${run.kind}: ${run.message}`,
+        );
+        slidesOk = false;
+        continue;
+      }
+      const text = await extract(run.output);
+      const verdict = slidePdfVerdict(
+        text.pages.map((p) => p.text),
+        {
+          pages: visible.length,
+          words: visible,
+          absent: [SLIDE_DECK_WORDS.slides[SLIDE_DECK_WORDS.hidden]],
+        },
+      );
+      console.log(
+        `show/template (${name}): ${verdict.ok ? "ok" : "FAIL"} — ${verdict.detail}`,
+      );
+      slidesOk &&= verdict.ok;
+    }
+  } catch (error) {
+    console.log(
+      `show/template: FAIL — ${(error as Error).message.split("\n")[0]}`,
+    );
+    slidesOk = false;
+  }
+  const ok = result.ok && layoutOk && slidesOk;
   console.log(ok ? "PROVEN" : "FAIL");
   return ok ? 0 : 1;
 }

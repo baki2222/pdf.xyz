@@ -3398,7 +3398,7 @@ export const guides: Guide[] = [
         heading: "What has been checked",
         body: [
           "Decks made by this tool's export code were opened read-only by PowerPoint for Windows and saved back to PDF, and every page matched its source closely. Opening a downloaded file with a double-click and editing the slides have not been tested, so keep the PDF beside you as the reference while you work on the deck.",
-          `Going the other way, ${nameOf("powerpoint-to-pdf")} turns a .pptx, .ppt or .odp into a PDF, one slide per page, on the same kind of secure server.`,
+          `Going the other way, ${nameOf("powerpoint-to-pdf")} turns a .pptx, .ppt, .odp, .ppsx, .pps, .potx or .pot into a PDF, one slide per page, on the same kind of secure server.`,
         ],
       },
     ],
@@ -3472,7 +3472,7 @@ export const guides: Guide[] = [
         heading: "Excel and PowerPoint files",
         body: [
           `${nameOf("excel-to-pdf")} takes an Excel workbook, a CSV file or an OpenDocument spreadsheet and has LibreOffice print it to PDF. There is no sheet picker. If columns split across pages, tick ${FIT_COLUMNS_TO_WIDTH_LABEL} for an .xlsx, or tick ${ONE_PAGE_PER_SHEET_LABEL} to make each sheet a single page sized to fit.`,
-          `${nameOf("powerpoint-to-pdf")} takes a .pptx, .ppt or .odp and writes one slide per page. Speaker notes and slides marked hidden are not exported, so unhide any slide you want in the PDF first.`,
+          `${nameOf("powerpoint-to-pdf")} takes a .pptx, .ppt, .odp, .ppsx, .pps, .potx or .pot and writes one slide per page. Speaker notes and slides marked hidden are not exported, so unhide any slide you want in the PDF first.`,
         ],
       },
       {
@@ -3496,7 +3496,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Which file types can I convert?",
-        answer: `${nameOf("word-to-pdf")} takes .docx, .doc, .odt and .rtf. ${nameOf("excel-to-pdf")} takes .xlsx, .xls, .csv and .ods, and ${nameOf("powerpoint-to-pdf")} takes .pptx, .ppt and .odp.`,
+        answer: `${nameOf("word-to-pdf")} takes .docx, .doc, .odt and .rtf. ${nameOf("excel-to-pdf")} takes .xlsx, .xls, .csv and .ods, and ${nameOf("powerpoint-to-pdf")} takes .pptx, .ppt, .odp, .ppsx, .pps, .potx and .pot.`,
       },
       {
         question: "How big can the document be?",
@@ -3509,7 +3509,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-29",
-    updated: "2026-11-08",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-ocr-a-pdf-in-other-languages",
@@ -4984,7 +4984,7 @@ export const guides: Guide[] = [
     slug: "how-to-convert-powerpoint-to-pdf",
     title: "How to convert PowerPoint to PDF",
     description:
-      "Turn a .pptx, .ppt or .odp deck into a PDF with one slide per page, made by LibreOffice on a secure server that deletes your file after the job.",
+      "Turn a PowerPoint deck, show or template, or an .odp, into a PDF with one slide per page, made by LibreOffice on a secure server that deletes your file.",
     tools: ["powerpoint-to-pdf", "merge-pdf", "word-to-pdf"],
     keywords: [
       "how to convert powerpoint to pdf",
@@ -4996,14 +4996,14 @@ export const guides: Guide[] = [
       "convert presentation to pdf",
     ],
     intro: [
-      `To convert a PowerPoint presentation to PDF, open ${nameOf("powerpoint-to-pdf")}, add your .pptx, .ppt or .odp file, press Convert to PDF, and download the result. You get one slide per page, and anyone can open it without PowerPoint.`,
+      `To convert a PowerPoint presentation to PDF, open ${nameOf("powerpoint-to-pdf")}, add your .pptx, .ppt, .odp, .ppsx, .pps, .potx or .pot file, press Convert to PDF, and download the result. You get one slide per page, and anyone can open it without PowerPoint.`,
       "Each page keeps the slide's shape, so a widescreen deck is not squeezed onto a paper size. Text typed into text boxes stays text you can search and copy; words inside a picture stay part of the picture.",
       `${nameOf("powerpoint-to-pdf")} runs on a secure server. Your deck, up to ${ceilingMb("powerpoint-to-pdf")} MB, travels over an encrypted connection and is deleted when the job ends; the download link stops working after ${DEFAULT_RETENTION.outputTtlMinutes} minutes. No account is needed.`,
     ],
     steps: [
       `Open the ${nameOf("powerpoint-to-pdf")} tool.`,
       "In PowerPoint, unhide any slide you want in the PDF and save. Hidden slides and speaker notes are left out.",
-      "Drag your .pptx, .ppt or .odp onto the box that says “Add your presentation, or browse”, or click it to choose the file. Remove swaps it for another.",
+      "Drag your .pptx, .ppt, .odp, .ppsx, .pps, .potx or .pot onto the box that says “Add your presentation, or browse”, or click it to choose the file. Remove swaps it for another.",
       "Press Convert to PDF. The deck uploads over an encrypted connection, and the button follows the job while LibreOffice converts it.",
       `When “Your PDF is ready.” appears, press Download. The link stops working after ${DEFAULT_RETENTION.outputTtlMinutes} minutes, so save the PDF before you close the tab.`,
       "Skim the pages before you send them: a missing font or an elaborate effect can come out slightly different.",
@@ -5022,7 +5022,7 @@ export const guides: Guide[] = [
         heading: "Several decks, and other presentation apps",
         body: [
           `The tool converts one presentation per job; add several decks at once and they convert in turn, as a batch. For a workshop handout, tick ${COMBINE_PDFS_LABEL} before you start and download them as one PDF in the order you added them; to pick pages or mix in other PDFs, use ${nameOf("merge-pdf")}. Word documents go through ${nameOf("word-to-pdf")} the same way.`,
-          "PowerPoint's .pptx and .ppt and OpenDocument's .odp are accepted; any other type is refused before anything is uploaded. From Google Slides, download the deck as a Microsoft PowerPoint file first. From Keynote, export it to PowerPoint, then convert that file here.",
+          "PowerPoint's .pptx and .ppt, its Show files .ppsx and .pps, its templates .potx and .pot, and OpenDocument's .odp are accepted; any other type is refused before anything is uploaded. From Google Slides, download the deck as a Microsoft PowerPoint file first. From Keynote, export it to PowerPoint, then convert that file here.",
         ],
       },
       {
@@ -5060,7 +5060,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-22",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-extract-pages-from-a-pdf",

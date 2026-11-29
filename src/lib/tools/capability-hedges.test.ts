@@ -732,6 +732,16 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     subject: /\btranslation\.txt\b[^.]{0,60}\bheadings?\b/i,
     catalogueCopy: true,
   },
+  pptShowAndTemplateInputs: {
+    // Added 2026-11-29 with the key (audit wave 2 powerpoint-to-pdf#2).
+    // The sentences that name a PowerPoint Show or template file as
+    // PowerPoint to PDF's input: ".ppsx" (always beside ".potx") in the
+    // page, the FAQ and the guides, or "show or template" in words.
+    // TRUE: stated with no hedge (the publish workflow ships the worker
+    // image with the page).
+    subject: /(?:^|[\s(])\.ppsx\b|\bshow or template\b/i,
+    catalogueCopy: true,
+  },
 };
 
 /* ------------------------------------------------------------------ *

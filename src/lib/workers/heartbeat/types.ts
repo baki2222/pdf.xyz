@@ -620,6 +620,20 @@ export interface HeartbeatCapabilities {
    * (markers dropped) by the range. The absence parses as `false`.
    */
   readonly translateZipPageHeadings: boolean;
+  /**
+   * This image's PowerPoint to PDF takes PowerPoint Show and template files
+   * (.ppsx, .pps, .potx, .pot) and hands each to LibreOffice under its own
+   * extension (audit wave 2 powerpoint-to-pdf#2). An older image refuses
+   * them as the wrong file type.
+   *
+   * PROVEN AT START-UP (`office-conversion/slide-inputs-capability.ts`,
+   * `provesPptShowAndTemplateInputs`): one job per extension through the
+   * executor's order on the daemon's registry and the image's own runner
+   * (soffice a recording stand-in): each delivered by one start to `pdf` on
+   * a file of its own extension; a .key refused with no start. The absence
+   * parses as `false`.
+   */
+  readonly pptShowAndTemplateInputs: boolean;
 }
 
 /**

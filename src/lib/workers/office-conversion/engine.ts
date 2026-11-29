@@ -129,7 +129,17 @@ export const OFFICE_INPUT_EXTENSIONS: Record<
 > = {
   [WORD_TO_PDF_TOOL]: ["docx", "doc", "odt", "rtf"],
   [EXCEL_TO_PDF_TOOL]: ["xlsx", "xls", "csv", "ods"],
-  [POWERPOINT_TO_PDF_TOOL]: ["pptx", "ppt", "odp"],
+  // PowerPoint Show and template files since 2026-11-29 (audit wave 2
+  // powerpoint-to-pdf#2): LibreOffice opens them with the same import.
+  [POWERPOINT_TO_PDF_TOOL]: [
+    "pptx",
+    "ppt",
+    "odp",
+    "ppsx",
+    "potx",
+    "pps",
+    "pot",
+  ],
 };
 
 /**

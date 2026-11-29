@@ -81,6 +81,7 @@ import {
   provesPptxPresentationChain,
 } from "@/lib/workers/pdf-office-export/capability";
 import { pdfOfficeExportDeps } from "@/lib/workers/pdf-office-export/native";
+import { provesPptShowAndTemplateInputs } from "@/lib/workers/office-conversion/slide-inputs-capability";
 import type { DaemonMode } from "./args";
 
 type Env = Record<string, string | undefined>;
@@ -251,6 +252,12 @@ export const PROVED_CAPABILITIES = defineProvers({
   // headed page by page (arm A) and by the range (arm B).
   translateZipPageHeadings: {
     prove: (env) => provesTranslateZipPageHeadings(env),
+    parse: bool,
+  },
+  // Audit wave 2 powerpoint-to-pdf#2: a .ppsx, .potx, .pps and .pot through
+  // the executor on the daemon's registry and the image's own runner.
+  pptShowAndTemplateInputs: {
+    prove: (env) => provesPptShowAndTemplateInputs({ env }),
     parse: bool,
   },
 });

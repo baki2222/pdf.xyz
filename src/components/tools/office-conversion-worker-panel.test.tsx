@@ -185,7 +185,16 @@ describe("the Office panel's words", () => {
   it("positive control: the derivation names what a reader expects", () => {
     expect(DOCUMENT_WORDS["excel-to-pdf"].noun).toBe("workbook");
     expect(DOCUMENT_WORDS["powerpoint-to-pdf"].noun).toBe("presentation");
-    expect(tool("powerpoint-to-pdf").accept).toEqual(["PPTX", "PPT", "ODP"]);
+    // PPSX, POTX, PPS and POT since 2026-11-29 (powerpoint-to-pdf#2).
+    expect(tool("powerpoint-to-pdf").accept).toEqual([
+      "PPTX",
+      "PPT",
+      "ODP",
+      "PPSX",
+      "POTX",
+      "PPS",
+      "POT",
+    ]);
   });
 
   it.each(SLUGS)(

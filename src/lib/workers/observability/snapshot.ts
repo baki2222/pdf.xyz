@@ -497,6 +497,14 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "Translate PDF heads each passage in translation.md and translation.txt with its source pages, as the PDF does, instead of one undivided stream",
     proves: provenByFlag,
   },
+  pptShowAndTemplateInputs: {
+    label: "PowerPoint to PDF's Show and template files",
+    promise:
+      // Audit wave 2 powerpoint-to-pdf#2. The catalogue accepts .ppsx, .pps,
+      // .potx and .pot; an image that reads false here refuses them.
+      "PowerPoint to PDF converts PowerPoint Show and template files (.ppsx, .pps, .potx, .pot) like a deck, instead of refusing them as the wrong file type",
+    proves: provenByFlag,
+  },
 };
 
 /** One capability the subsystem asks the running worker about. */

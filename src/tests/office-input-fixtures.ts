@@ -176,3 +176,40 @@ export async function wideSheetOds(cols = 40, rows = 400): Promise<Uint8Array> {
     ),
   });
 }
+
+/**
+ * The words of {@link slideDeckOdp}: three slides, the second marked hidden,
+ * the first carrying a speaker note (audit wave 2 powerpoint-to-pdf#2 and
+ * #3). Each word is on one slide or note and nowhere else.
+ */
+export const SLIDE_DECK_WORDS = {
+  slides: ["Alpha slide proof", "Hidden slide proof", "Gamma slide proof"],
+  hidden: 1,
+  note: "Speaker note proof",
+} as const;
+
+/**
+ * A three-slide OpenDocument deck: slide 2 is hidden (its drawing-page style
+ * says `presentation:visibility="hidden"`) and slide 1 has a speaker note.
+ * LibreOffice's default PDF export prints slides 1 and 3 only; with
+ * ExportHiddenSlides it prints all three, and with ExportNotesPages it adds
+ * a notes page per printed slide. The in-image proof converts it to .pptx
+ * and .ppt with the image's own LibreOffice, so no binary fixture is
+ * checked in.
+ */
+export async function slideDeckOdp(): Promise<Uint8Array> {
+  const w = SLIDE_DECK_WORDS;
+  const frame = (text: string) =>
+    `<draw:frame svg:x="2cm" svg:y="2cm" svg:width="24cm" svg:height="4cm"><draw:text-box><text:p>${text}</text:p></draw:text-box></draw:frame>`;
+  const notes = `<presentation:notes><draw:frame presentation:class="notes" svg:x="2cm" svg:y="14cm" svg:width="17cm" svg:height="8cm"><draw:text-box><text:p>${w.note}</text:p></draw:text-box></draw:frame></presentation:notes>`;
+  const pages = w.slides
+    .map(
+      (text, i) =>
+        `<draw:page draw:name="Slide${i + 1}" draw:master-page-name="Default"${i === w.hidden ? ' draw:style-name="dpHidden"' : ""}>${frame(text)}${i === 0 ? notes : ""}</draw:page>`,
+    )
+    .join("");
+  return odfPackage("odp", {
+    "styles.xml": `${DECL}<office:document-styles xmlns:office="${OFFICE}" xmlns:style="${STYLE}" xmlns:fo="${FO}" office:version="1.2"><office:automatic-styles><style:page-layout style:name="PM1"><style:page-layout-properties fo:page-width="28cm" fo:page-height="15.75cm" style:print-orientation="landscape"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Default" style:page-layout-name="PM1"/></office:master-styles></office:document-styles>`,
+    "content.xml": `${DECL}<office:document-content xmlns:office="${OFFICE}" xmlns:text="${TEXT}" xmlns:draw="${DRAW}" xmlns:svg="${SVG}" xmlns:style="${STYLE}" xmlns:presentation="${PRESENTATION}" office:version="1.2"><office:automatic-styles><style:style style:name="dpHidden" style:family="drawing-page"><style:drawing-page-properties presentation:visibility="hidden"/></style:style></office:automatic-styles><office:body><office:presentation>${pages}</office:presentation></office:body></office:document-content>`,
+  });
+}
