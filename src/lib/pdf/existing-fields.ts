@@ -1,4 +1,12 @@
-import type { PDFDocument, PDFField, PDFFont, PDFPage, PDFRef } from "pdf-lib";
+import type {
+  PDFDict,
+  PDFDocument,
+  PDFField,
+  PDFFont,
+  PDFObject,
+  PDFPage,
+  PDFRef,
+} from "pdf-lib";
 import { PdfEngineError } from "./engine";
 import { repairFieldTree } from "./form-tree";
 import { pageFrame, toContentSpace, type PageFrame } from "./page-frame";
@@ -331,6 +339,34 @@ export function applyFieldEdits(
     const at = annots.asArray().indexOf(ref);
     if (at >= 0) annots.remove(at);
   };
+  /**
+   * A copy of `value` that shares no dict or array with it; references stay
+   * shared. pdf-lib's `clone` is shallow, and a widget copied with it SHARED
+   * its /AP and /MK with the original, so redrawing the copy redrew the
+   * original too (verifier finding, lane w3, 2026-11-29: a resized field
+   * copied onto a turned page lost its answer from the page it was on).
+   */
+  const deepCopy = (value: PDFObject): PDFObject => {
+    if (value instanceof lib.PDFDict) {
+      const out = doc.context.obj({});
+      for (const [key, v] of value.entries()) out.set(key, deepCopy(v));
+      return out;
+    }
+    if (value instanceof PDFArray) {
+      const out = doc.context.obj([]);
+      for (const v of value.asArray()) out.push(deepCopy(v));
+      return out;
+    }
+    return value;
+  };
+  /** Turn a widget's box with its page, as a new field's is (/MK /R). */
+  const turnWith = (widget: PDFDict, rotation: number) => {
+    const mk = widget.lookup(PDFName.of("MK"));
+    if (mk instanceof lib.PDFDict)
+      mk.set(PDFName.of("R"), PDFNumber.of(rotation));
+    else if (rotation !== 0)
+      widget.set(PDFName.of("MK"), doc.context.obj({ R: rotation }));
+  };
   let changed = 0;
   const redraw: PDFField[] = [];
   const placesBefore = new Map(
@@ -404,14 +440,7 @@ export function applyFieldEdits(
         }
         // The box's rotation follows its new page, as a new field's does.
         const rotation = frames[edit.move.page - 1]!.rotation;
-        const mk = first.widget.dict.lookup(PDFName.of("MK"));
-        if (mk instanceof lib.PDFDict)
-          mk.set(PDFName.of("R"), PDFNumber.of(rotation));
-        else if (rotation !== 0)
-          first.widget.dict.set(
-            PDFName.of("MK"),
-            doc.context.obj({ R: rotation }),
-          );
+        turnWith(first.widget.dict, rotation);
         // A reader fits the stored appearance to the box, so a box that
         // changed size or turned is redrawn (review findings 1 and 8,
         // 2026-11-29: the kept look of a filled answer was drawn twice as
@@ -426,18 +455,33 @@ export function applyFieldEdits(
           redraw.push(field);
         touched = true;
       }
-      const from = edit.move ?? null;
+      const from =
+        edit.move ??
+        readExistingFields(doc, lib, frames).find(
+          (f) => f.name === field.getName(),
+        )?.places[0] ??
+        null;
       for (const page of edit.copyTo ?? []) {
-        const place = from
-          ? { ...from, page }
-          : (() => {
-              const r = readExistingFields(doc, lib, frames).find(
-                (f) => f.name === field.getName(),
-              )?.places[0];
-              return r ? { ...r, page } : null;
-            })();
-        if (!place) continue;
-        const copy = first.widget.dict.clone(doc.context);
+        if (!from) continue;
+        const place = { ...from, page };
+        const copy = deepCopy(first.widget.dict) as PDFDict;
+        // Kept by reference, a look or /MK would still be the original's.
+        for (const key of ["AP", "MK"]) {
+          const value = copy.get(PDFName.of(key));
+          if (value instanceof lib.PDFRef)
+            copy.set(PDFName.of(key), deepCopy(doc.context.lookup(value)!));
+        }
+        // The copy's box turns with ITS page, and a copy turned unlike its
+        // source is redrawn: the look it came with is the source's, drawn
+        // for a box turned the other way (verifier finding, 2026-11-29: the
+        // answer came out squeezed sideways). The same size and turn keep it.
+        const rotation = frames[page - 1]!.rotation;
+        turnWith(copy, rotation);
+        if (
+          frames[from.page - 1]!.rotation !== rotation &&
+          !redraw.includes(field)
+        )
+          redraw.push(field);
         copy.set(PDFName.of("Rect"), contentRect(place));
         copy.set(PDFName.of("P"), pages[page - 1]!.ref);
         copy.set(PDFName.of("Parent"), field.ref);

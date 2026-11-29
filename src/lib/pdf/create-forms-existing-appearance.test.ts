@@ -34,7 +34,7 @@ const BOX = { x: 72, y: 700, width: 200, height: 24 };
 /** A one-page form with a text field `name` already holding `value`. */
 async function filledForm(
   value: string,
-  options: { rotate?: number; secondPage?: number } = {},
+  options: { rotate?: number; secondPage?: number; y?: number } = {},
 ): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const page = doc.addPage([PAGE.width, PAGE.height]);
@@ -44,7 +44,7 @@ async function filledForm(
       .setRotation(degrees(options.secondPage));
   const form = doc.getForm();
   const field = form.createTextField("name");
-  field.addToPage(page, { ...BOX, borderWidth: 0 });
+  field.addToPage(page, { ...BOX, y: options.y ?? BOX.y, borderWidth: 0 });
   field.setText(value);
   // A fixed size, so the answer's ink is a property of the font, not of the
   // box (an auto-sized answer grows with a taller box, legitimately).
@@ -69,6 +69,30 @@ async function boxes(bytes: Uint8Array) {
     rect: { width: rect.width, height: rect.height },
     bbox: { width: bbox[2]! - bbox[0]!, height: bbox[3]! - bbox[1]! },
   };
+}
+
+/** Every widget's /Rect size, /AP /N /BBox size and /MK /R, in /Kids order. */
+async function widgetBoxes(bytes: Uint8Array) {
+  const doc = await PDFDocument.load(bytes);
+  const widgets = doc.getForm().getTextField("name").acroField.getWidgets();
+  expect(widgets.length).toBeGreaterThan(1);
+  return widgets.map((widget) => {
+    const rect = widget.getRectangle();
+    const normal = widget.dict
+      .lookup(PDFName.of("AP"), PDFDict)
+      .lookup(PDFName.of("N"), PDFStream);
+    const bbox = normal.dict
+      .lookup(PDFName.of("BBox"), PDFArray)
+      .asArray()
+      .map((n) => (n as PDFNumber).asNumber());
+    const mk = widget.dict.lookup(PDFName.of("MK"));
+    const r = mk instanceof PDFDict ? mk.lookup(PDFName.of("R")) : undefined;
+    return {
+      rect: { width: rect.width, height: rect.height },
+      bbox: { width: bbox[2]! - bbox[0]!, height: bbox[3]! - bbox[1]! },
+      turn: r instanceof PDFNumber ? r.asNumber() : 0,
+    };
+  });
 }
 
 /** Columns that hold dark ink anywhere on the page: the answer's width. */
@@ -178,6 +202,86 @@ describe("a moved or resized existing field is redrawn for its new box", () => {
     expect(Buffer.from(stream(await PDFDocument.load(out.bytes)))).toEqual(
       Buffer.from(stream(original)),
     );
+  });
+
+  it("copied onto a page turned 90°: the copy turns with its page", async () => {
+    // Verifier finding (lane w3, 2026-11-29): the copy took a new, turned
+    // /Rect but kept the original's look and its /MK /R 0, so on page 2 the
+    // answer was squeezed sideways (ink 47 px wide, against 72 in the input).
+    // Low on page 1, so the same place fits on the turned page 2 (800 x 600).
+    const input = await filledForm("Ada Lovelace", { secondPage: 90, y: 300 });
+    const out = await createFormFields(
+      input,
+      [],
+      [{ name: "name", copyTo: [2] }],
+    );
+    const [original, copy] = await widgetBoxes(out.bytes);
+    expect(copy!.rect.height).toBeGreaterThan(copy!.rect.width);
+    expect(copy!.bbox.width).toBeCloseTo(copy!.rect.width, 0);
+    expect(copy!.bbox.height).toBeCloseTo(copy!.rect.height, 0);
+    expect(copy!.turn).toBe(90);
+    expect(original!.bbox.width).toBeCloseTo(original!.rect.width, 0);
+    expect(original!.turn).toBe(0);
+    const [before] = await renderPdfPages(input, 800, RENDER);
+    const [first, second] = await renderPdfPages(out.bytes, 800, RENDER);
+    const was = inkWidth(before!);
+    expect(Math.abs(inkWidth(first!) - was)).toBeLessThan(was * 0.15);
+    expect(Math.abs(inkWidth(second!) - was)).toBeLessThan(was * 0.15);
+  });
+
+  it("resized and copied onto a turned page in one run: both widgets keep their answer", async () => {
+    // Verifier finding: the copy SHARED the original's /AP dict, so redrawing
+    // the turned copy overwrote the original's look too, and page 1 showed no
+    // answer at all.
+    const input = await filledForm("Ada Lovelace", { secondPage: 90 });
+    const out = await createFormFields(
+      input,
+      [],
+      [
+        {
+          name: "name",
+          move: { page: 1, x: 72, y: 76, width: 300, height: 24 },
+          copyTo: [2],
+        },
+      ],
+    );
+    const [original, copy] = await widgetBoxes(out.bytes);
+    expect(original!.rect.width).toBeCloseTo(300, 0);
+    expect(original!.bbox.width).toBeCloseTo(original!.rect.width, 0);
+    expect(original!.bbox.height).toBeCloseTo(original!.rect.height, 0);
+    expect(copy!.rect.height).toBeGreaterThan(copy!.rect.width);
+    expect(copy!.bbox.width).toBeCloseTo(copy!.rect.width, 0);
+    expect(copy!.bbox.height).toBeCloseTo(copy!.rect.height, 0);
+    const [before] = await renderPdfPages(input, 800, RENDER);
+    const [first, second] = await renderPdfPages(out.bytes, 800, RENDER);
+    const was = inkWidth(before!);
+    expect(Math.abs(inkWidth(first!) - was)).toBeLessThan(was * 0.15);
+    expect(Math.abs(inkWidth(second!) - was)).toBeLessThan(was * 0.15);
+  });
+
+  it("control: a copy onto a page turned the same way keeps the look it came with", async () => {
+    const input = await filledForm("ঢাকা শহর", { secondPage: 0 });
+    const out = await createFormFields(
+      input,
+      [],
+      [{ name: "name", copyTo: [2] }],
+    );
+    const doc = await PDFDocument.load(out.bytes);
+    const [a, b] = doc
+      .getForm()
+      .getTextField("name")
+      .acroField.getWidgets()
+      .map((w) =>
+        Buffer.from(
+          w.dict
+            .lookup(PDFName.of("AP"), PDFDict)
+            .lookup(PDFName.of("N"), PDFStream)
+            .getContents(),
+        ),
+      );
+    expect(b).toEqual(a);
+    const [, second] = await renderPdfPages(out.bytes, 800, RENDER);
+    expect(inkWidth(second!)).toBeGreaterThan(20);
   });
 
   it("an answer no shipped font can draw is refused in words, not stretched", async () => {
