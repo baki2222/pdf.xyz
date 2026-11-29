@@ -134,6 +134,95 @@ describe("category landing pages", () => {
     expect(shared).toEqual([]);
   });
 
+  // Review of audit search-demand#7 (2026-11-29): the test above finds the
+  // head term with split(":"), so it checks the colon, not the property. A
+  // reviewer retitled convert-to "PDF converter for Word, Excel, JPG and
+  // more to PDF" (no colon) and every category test stayed green while the
+  // two pages again both put "pdf converter" in a title. The PROPERTY: a
+  // search phrase a page claims (its own meta keywords) appears in no OTHER
+  // page's title or H1. Phrase search on word boundaries, read from the
+  // emitted metadata and the rendered H1.
+  describe("a page's search phrases are in no other page's title or H1", () => {
+    interface Read {
+      id: string;
+      title: string;
+      h1: string;
+      keywords: string[];
+    }
+    const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+    const contains = (text: string, phrase: string) =>
+      ` ${norm(text).replace(/[^\p{L}\p{N} ]+/gu, " ")} `
+        .replace(/\s+/g, " ")
+        .includes(` ${norm(phrase)} `);
+    const crossings = (pages: readonly Read[]) =>
+      pages.flatMap((a) =>
+        a.keywords.flatMap((k) =>
+          pages
+            .filter((b) => b.id !== a.id)
+            .flatMap((b) =>
+              [b.title, b.h1]
+                .filter((t) => contains(t, k))
+                .map((t) => `"${k}" (${a.id}) is in ${b.id}: "${t}"`),
+            ),
+        ),
+      );
+    async function readAll(): Promise<Read[]> {
+      const siteWide = new Set<string>(siteConfig.keywords);
+      const out: Read[] = [];
+      for (const id of ids) {
+        const meta = await generateMetadata({
+          params: Promise.resolve({ category: id }),
+        });
+        const page = await render(id);
+        out.push({
+          id,
+          title: String(meta.title),
+          h1: page.h1[0] ?? "",
+          keywords: ((meta.keywords ?? []) as string[]).filter(
+            (k) => !siteWide.has(k),
+          ),
+        });
+      }
+      return out;
+    }
+
+    it("health: every page is read with a title, an H1 and phrases of its own", async () => {
+      const pages = await readAll();
+      expect(pages).toHaveLength(ids.length);
+      for (const p of pages) {
+        expect(p.title.length, p.id).toBeGreaterThan(10);
+        expect(p.h1.length, p.id).toBeGreaterThan(5);
+        expect(p.keywords.length, p.id).toBeGreaterThanOrEqual(3);
+      }
+      // The matcher is on word boundaries and ignores punctuation.
+      expect(contains("PDF converter: PDF to Word", "pdf converter")).toBe(
+        true,
+      );
+      expect(contains("PDF converters", "pdf converter")).toBe(false);
+    });
+
+    it("no page's own phrase is in another page's title or H1", async () => {
+      expect(crossings(await readAll())).toEqual([]);
+    });
+
+    it("positive controls: the titles before the fix, and the colon-free retitle, are caught", async () => {
+      const pages = await readAll();
+      const swap = (id: string, title: string) =>
+        pages.map((p) => (p.id === id ? { ...p, title } : p));
+      for (const title of [
+        "PDF converter: Word, Excel, JPG and more to PDF",
+        "PDF converter for Word, Excel, JPG and more to PDF",
+      ]) {
+        expect(
+          crossings(swap("convert-to", title)).some((c) =>
+            c.startsWith('"pdf converter" (convert-from) is in convert-to'),
+          ),
+          title,
+        ).toBe(true);
+      }
+    });
+  });
+
   it("the converter pages say which way they convert, and only one owns 'pdf converter'", async () => {
     const to = await render("convert-to");
     const from = await render("convert-from");
