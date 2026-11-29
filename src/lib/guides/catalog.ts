@@ -5010,7 +5010,7 @@ export const guides: Guide[] = [
   {
     slug: "how-to-extract-text-from-a-bangla-pdf",
     title: "How to extract text from a Bangla PDF",
-    description: `Get the text out of a Bangla PDF as a .txt file: in your browser when the words are selectable, or with ${BANGLA_SCAN_PACK.label} OCR on our server for a scan.`,
+    description: `Get the text out of a Bangla PDF as a .txt file, and what to do when the letters come out jumbled or the pages are scans, with ${BANGLA_SCAN_PACK.label} OCR.`,
     tools: ["pdf-to-text", "ocr-pdf", "pdf-to-word"],
     keywords: [
       "pdf to text bangla",
@@ -5020,12 +5020,12 @@ export const guides: Guide[] = [
       "copy bangla text from pdf",
     ],
     intro: [
-      `To get the text out of a Bangla PDF, first check what kind of PDF it is: open it in a PDF viewer, select a few words and paste them somewhere. If they paste as Bangla letters, the text is stored in the file, and ${nameOf("pdf-to-text")} saves it as a .txt file in your browser. If nothing can be selected, the pages are scans, and ${nameOf("ocr-pdf")} reads the letters with ${BANGLA_SCAN_PACK.label} OCR. If they paste as Latin letters, the PDF uses an older Bangla font, and the last section of this guide is for you.`,
+      `To get the text out of a Bangla PDF, first check what kind of PDF it is: open it in a PDF viewer, select a few words and paste them somewhere. If they paste as Bangla letters, the text is stored in the file, and ${nameOf("pdf-to-text")} can save it as a .txt file in your browser, but read the result: with Bangla, vowel signs often come out in the wrong order and joined letters can go missing, and then making the pages pictures and reading them with OCR works better. If nothing can be selected, the pages are scans, and ${nameOf("ocr-pdf")} reads the letters with ${BANGLA_SCAN_PACK.label} OCR. If they paste as Latin letters, the PDF uses an older Bangla font, and the last section of this guide is for you.`,
       `${nameOf("pdf-to-text")} reads the PDF in your browser tab, so the file stays on your device. ${nameOf("ocr-pdf")} runs on our secure server rather than in your browser, because the recognition engine does: the file travels over an encrypted connection and is deleted when the job ends.`,
     ],
     steps: [
       `Open the ${nameOf("pdf-to-text")} tool and drop your PDF on the panel that says “Drop your PDF here, or browse”. Files up to ${ceilingMb("pdf-to-text")} MB are accepted.`,
-      "Press Extract text and read the preview under “Text extracted”. If it shows Bangla words, press Download TXT, or Copy text to put it all on your clipboard.",
+      "Press Extract text and read the preview under “Text extracted”. If the Bangla reads as it does on the page, press Download TXT, or Copy text to put it all on your clipboard. If vowel signs are in the wrong order or letters are missing, use the pictures route at the end of this guide instead.",
       `If the result reads “No selectable text found”, the pages are scans: open the ${nameOf("ocr-pdf")} tool, add the same PDF, and select ${BANGLA_SCAN_PACK.label} under Languages.`,
       `Under Output, choose ${BANGLA_OCR_TEXT_MODE}, then press Recognize text. The PDF is read on our secure server and deleted when the job ends.`,
       `Download the .txt file as soon as it is ready; the link stops working after ${DEFAULT_RETENTION.outputTtlMinutes} minutes. Read the text through against the page before you use it.`,
@@ -5035,7 +5035,8 @@ export const guides: Guide[] = [
         id: "typed-bangla",
         heading: "When the Bangla words can be selected",
         body: [
-          `${nameOf("pdf-to-text")} takes out the text the PDF stores, in your browser, and saves it as a UTF-8 .txt file, so Bangla comes through as Bangla. It has no settings. A line break is made where the text drops down the page, and pages are separated by a blank line; fonts, pictures and table lines are left behind.`,
+          `${nameOf("pdf-to-text")} takes out the text the PDF stores, in your browser, and saves it as a UTF-8 .txt file. It has no settings. A line break is made where the text drops down the page, and pages are separated by a blank line; fonts, pictures and table lines are left behind.`,
+          `With Bangla, read the preview before you download. Many Bangla PDFs, including ones saved from a web browser, store letters in the order they are drawn rather than the order they are read, so a vowel sign can come out in the wrong order, before or after the wrong letter, and a joined letter can come out missing. When the PDF has no letter stored for a mark, the result says some letters could not be read. If the text is jumbled, make the pages pictures and read them with OCR, as the last section describes; the OCR text is in reading order, though a small mark can still be dropped.`,
           `If a page or two give nothing, a note names them: those pages are scans inside an otherwise typed PDF, and ${nameOf("ocr-pdf")} can read them.`,
           "To see the Bangla in the .txt file, open it in an editor such as Notepad or TextEdit. If the letters show as empty boxes, no Bengali font is installed on that computer; the text in the file is still right.",
         ],

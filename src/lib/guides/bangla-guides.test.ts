@@ -1,4 +1,5 @@
 // @vitest-environment node
+// @native-canvas
 /**
  * The English-language Bangla guides (audit search-demand#10, 2026-11-29).
  *
@@ -13,8 +14,13 @@
  * facts and nothing that contradicts them, with positive controls that
  * recompute each fact with Bengali removed.
  */
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { OCR_OUTPUT_MODES } from "@/lib/jobs/ocr";
+import { extractPdfText } from "@/lib/pdf/text";
+import { withoutUnmappedGlyphs } from "@/lib/pdf/text-unmapped";
+import printedLines from "@/tests/fixtures/bangla-text/lines.json";
 import {
   TRANSLATE_OCR_SCOPE,
   TRANSLATE_SCAN_ROUTE,
@@ -141,6 +147,76 @@ describe("the extract-text guide states what each tool does with Bangla", () => 
     expect(text).toMatch(/SutonnyMJ/);
     expect(text).not.toMatch(/converts? (it|them|the text) (in)?to Unicode/i);
   });
+});
+
+/**
+ * Review of audit search-demand#10 (2026-11-29): the guide told anyone whose
+ * Bangla could be selected to use PDF to Text, which "saves it as a UTF-8
+ * .txt file, so Bangla comes through as Bangla". A reviewer printed three
+ * lines of Unicode Bangla with Chromium and ran them through the page: 0 of
+ * 3 lines came back right in either font (vowel signs in drawn order, a NUL
+ * for each joined letter). The constants the guide was checked against were
+ * all true; nobody had run a Bangla PDF through the tool it recommends.
+ *
+ * So this runs one, through the extractor PDF to Text ships, and holds the
+ * copy to the result in BOTH directions: while the printed lines do not come
+ * back, the guide must say so and point to the picture route, and must not
+ * promise Bangla comes through; the day they do come back, this goes red so
+ * the warning is not left standing on a tool that was fixed.
+ */
+describe("the extract-text guide says what PDF to Text really gives for Bangla", () => {
+  const FIXTURE = path.resolve(
+    "src/tests/fixtures/bangla-text/chromium-noto-bengali.pdf",
+  );
+  const PROMISE = /comes? through as Bangla|Bangla comes through/i;
+  const legacyReader = () => import("pdfjs-dist/legacy/build/pdf.mjs");
+  const g = guide(EXTRACT);
+  const typed = strings(
+    g?.sections.find((s) => s.id === "typed-bangla") ?? null,
+  ).join("\n");
+  const steps = strings(g?.steps ?? null).join("\n");
+
+  async function linesBack(): Promise<boolean[]> {
+    const got = await extractPdfText(
+      new Uint8Array(readFileSync(FIXTURE)),
+      legacyReader,
+    );
+    // Health: the fixture is a typed PDF, not a scan, so a miss below is
+    // the text coming back wrong and not "no text".
+    expect(got.hasText).toBe(true);
+    const flat = withoutUnmappedGlyphs(got).text.normalize("NFC");
+    return printedLines.map((l) => flat.includes(l.normalize("NFC")));
+  }
+
+  it("health: three printed lines, each with Bengali script, and the sections read", () => {
+    expect(printedLines).toHaveLength(3);
+    for (const l of printedLines) expect(BENGALI_SCRIPT.test(l)).toBe(true);
+    expect(typed.length).toBeGreaterThan(300);
+    expect(steps.length).toBeGreaterThan(300);
+  });
+
+  it("positive control: the sentence the guide carried until the review is caught", () => {
+    expect(
+      "PDF to Text takes out the text the PDF stores, in your browser, and saves it as a UTF-8 .txt file, so Bangla comes through as Bangla.",
+    ).toMatch(PROMISE);
+  });
+
+  it("while PDF to Text gets the printed Bangla wrong, the guide says so, points to the picture route, and promises nothing", async () => {
+    const back = await linesBack();
+    // The exit condition is the PROPERTY: every printed line comes back.
+    expect(
+      back.every(Boolean),
+      "PDF to Text now returns the printed Bangla: rewrite the guide's warning (typed-bangla section, step 2, intro) and this test",
+    ).toBe(false);
+    expect(textOf(EXTRACT)).not.toMatch(PROMISE);
+    for (const part of [typed, steps]) {
+      expect(part).toMatch(/wrong order/);
+      expect(part).toMatch(/missing/);
+      expect(part).toMatch(/pictures?/);
+    }
+    expect(g?.intro.join("\n")).toMatch(/wrong order/);
+    expect(g?.description).not.toMatch(/when the words are selectable/);
+  }, 30_000);
 });
 
 describe("bangla-facts: each fact throws or turns false when its source drops Bengali", () => {
