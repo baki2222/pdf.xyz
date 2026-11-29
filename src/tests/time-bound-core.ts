@@ -343,11 +343,16 @@ export type CallTimeout =
  * argument (a waitFor callback, a findBy matcher); for an expect chain, the
  * matcher's options first, then each call down the chain. An options
  * argument that is a variable is resolved to a same-file `const` object; a
- * value that is a numeric literal or a same-file numeric `const` is
- * "explicit"; anything else is "unresolved" and reported as such — never
- * silently held to the default (critic P6). The textual scan this replaces
- * took the first `timeout:` anywhere, including inside the callback and,
- * past an apostrophe in a regex literal, in a LATER call (finding C2,
+ * value that is a numeric literal, a same-file numeric `const`, or + - * /
+ * of those is "explicit"; anything else is "unresolved" and reported as
+ * such — never silently held to the default (critic P6). A placeholder
+ * argument (`undefined`, `void 0`, `null`) is passed over, and a type-only
+ * wrapper (`as const`, `satisfies`, `!`) is looked through: until
+ * 2026-11-29 the first made 68 waits "unresolved" and the second would
+ * have read as "default". wait-timeouts-readable.test.ts holds every
+ * timeout in src/ and e2e/ to this. The textual scan this replaces took
+ * the first `timeout:` anywhere, including inside the callback and, past
+ * an apostrophe in a regex literal, in a LATER call (finding C2,
  * 2026-11-21).
  */
 export function callTimeoutAt(
@@ -433,19 +438,65 @@ function optionsTimeout(
     return found;
   };
   const text = (n: TS.Node) => n.getText(sf).replace(/\s+/g, " ");
-  const value = (x: TS.Expression, label: string): CallTimeout => {
+  // Type-only wrappers say nothing about the value: `{ timeout } as const`,
+  // `x satisfies Opts`, `n!`, `(n)`.
+  const strip = (x: TS.Expression): TS.Expression => {
     let e = x;
-    while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e))
+    while (
+      ts.isParenthesizedExpression(e) ||
+      ts.isAsExpression(e) ||
+      ts.isSatisfiesExpression(e) ||
+      ts.isNonNullExpression(e) ||
+      ts.isTypeAssertionExpression(e)
+    )
       e = e.expression;
-    if (ts.isNumericLiteral(e))
-      return { kind: "explicit", ms: Number(e.text.replace(/_/g, "")) };
+    return e;
+  };
+  const ms = (n: TS.NumericLiteral): CallTimeout => ({
+    kind: "explicit",
+    ms: Number(n.text.replace(/_/g, "")),
+  });
+  // A number the file itself decides: a literal, a same-file const, and
+  // + - * / of those (`WAIT_MS * 2`). Depth-bounded against `const a = b`
+  // chains.
+  const fold = (x: TS.Expression, depth = 0): number | undefined => {
+    const e = strip(x);
+    if (depth > 8) return undefined;
+    if (ts.isNumericLiteral(e)) return Number(e.text.replace(/_/g, ""));
     if (ts.isIdentifier(e)) {
       const init = constInit(e.text);
-      if (init && ts.isNumericLiteral(init))
-        return { kind: "explicit", ms: Number(init.text.replace(/_/g, "")) };
+      return init ? fold(init, depth + 1) : undefined;
     }
-    return { kind: "unresolved", text: `${label}: ${text(e)}` };
+    if (ts.isBinaryExpression(e)) {
+      const l = fold(e.left, depth + 1);
+      const r = fold(e.right, depth + 1);
+      if (l === undefined || r === undefined) return undefined;
+      switch (e.operatorToken.kind) {
+        case ts.SyntaxKind.PlusToken:
+          return l + r;
+        case ts.SyntaxKind.MinusToken:
+          return l - r;
+        case ts.SyntaxKind.AsteriskToken:
+          return l * r;
+        case ts.SyntaxKind.SlashToken:
+          return l / r;
+      }
+    }
+    return undefined;
   };
+  const value = (x: TS.Expression, label: string): CallTimeout => {
+    const v = fold(x);
+    if (v !== undefined && Number.isFinite(v))
+      return { kind: "explicit", ms: v };
+    return { kind: "unresolved", text: `${label}: ${text(strip(x))}` };
+  };
+  // An argument that holds a place and passes nothing: the options are
+  // still to come (`findByRole("dialog", undefined, { timeout })`, 68 call
+  // sites on main 87680b71 that this report called unreadable).
+  const placeholder = (e: TS.Expression): boolean =>
+    (ts.isIdentifier(e) && e.text === "undefined") ||
+    ts.isVoidExpression(e) ||
+    e.kind === ts.SyntaxKind.NullKeyword;
   // A matcher (`toBeCloseTo(100, 0)`, `toHaveCount(n)`) takes its timeout
   // only in an options object: its positional numbers are expected values
   // and precisions (CI run 44917160721 read toBeCloseTo's 0 as "0 ms").
@@ -455,21 +506,24 @@ function optionsTimeout(
   // The first argument is a callback, a matcher text or a locator — an
   // options object only when it is written as one (`toBeVisible({ timeout })`).
   for (const [i, raw] of call.arguments.entries()) {
-    let arg: TS.Expression = raw;
+    let arg: TS.Expression = strip(raw);
     if (ts.isArrowFunction(arg) || ts.isFunctionExpression(arg)) continue;
+    if (placeholder(arg)) continue;
     if (i === 0 && !ts.isObjectLiteralExpression(arg)) continue;
-    // vi.waitFor(cb, 2000): a bare number is the timeout.
-    if (ts.isNumericLiteral(arg)) {
-      if (matcher) continue;
-      return { kind: "explicit", ms: Number(arg.text.replace(/_/g, "")) };
-    }
     if (ts.isIdentifier(arg)) {
       const init = constInit(arg.text);
-      if (!init || !ts.isObjectLiteralExpression(init)) {
-        if (matcher) continue;
-        return { kind: "unresolved", text: `options: ${arg.text}` };
-      }
-      arg = init;
+      const v = init && strip(init);
+      if (v && ts.isObjectLiteralExpression(v)) arg = v;
+      else if (matcher) continue;
+      // vi.waitFor(cb, WAIT_MS): a same-file numeric const.
+      else if (v && fold(v) !== undefined) return value(v, "timeout");
+      else return { kind: "unresolved", text: `options: ${arg.text}` };
+    }
+    // vi.waitFor(cb, 2000), or a same-file numeric const: a bare number is
+    // the timeout.
+    if (ts.isNumericLiteral(arg)) {
+      if (matcher) continue;
+      return ms(arg);
     }
     if (!ts.isObjectLiteralExpression(arg)) continue;
     for (const p of arg.properties) {
