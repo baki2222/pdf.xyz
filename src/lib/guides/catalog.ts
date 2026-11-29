@@ -1268,7 +1268,7 @@ export const guides: Guide[] = [
         heading: "When compression is not the job",
         body: [
           `${nameOf("optimize-web")} is often mistaken for compression, and it is not: it linearizes the file so a viewer that loads a PDF in pieces can show the first page while the rest downloads. It is not meant to reduce size: the whole file is rewritten, so its size can change in either direction. Use it when the goal is a faster first page on the web, and ${nameOf("compress-pdf")} when the goal is a lighter file.`,
-          `${nameOf("grayscale-pdf")} converts a PDF to black and white for printing, right in your browser. Every page becomes a grayscale image, so text is no longer selectable or searchable — a trade worth knowing before you reach for it to save space.`,
+          `${nameOf("grayscale-pdf")} converts a PDF to shades of gray, or to pure black and white, for printing, right in your browser. Every page becomes an image, so text is no longer selectable or searchable — a trade worth knowing before you reach for it to save space.`,
         ],
       },
       {
@@ -1313,7 +1313,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-17",
-    updated: "2026-11-01",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-convert-pdf-to-word",
@@ -5510,31 +5510,32 @@ export const guides: Guide[] = [
       "remove color from pdf",
     ],
     intro: [
-      `To make a PDF black and white, open ${nameOf("grayscale-pdf")}, add your PDF, choose an output quality, press Convert to grayscale, and download the copy. Every page comes back in shades of gray, ready for a monochrome printer or a portal that asks for grayscale files.`,
-      "Shades of gray, not pure black and white: each pixel becomes a brightness value that counts green most and blue least, so pure red and pure green end up as two different grays. Nothing is pushed to solid black or white, so photos and shaded charts keep their tones.",
+      `To make a PDF black and white, open ${nameOf("grayscale-pdf")}, add your PDF, choose shades of gray or pure black and white, choose an output quality, press Convert to grayscale, and download the copy. It is ready for a monochrome printer or a portal that asks for grayscale files.`,
+      "Shades of gray is the default: each pixel becomes a brightness value that counts green most and blue least, so pure red and pure green end up as two different grays, and photos and shaded charts keep their tones. Black and white goes one step further and turns every pixel pure black or pure white, which prints text crisper and makes a smaller file, but turns photos and shading into solid black and white.",
       `The conversion runs in your browser with pdf.js, so your PDF stays on your device and there is no account to create. It takes PDFs of up to ${ceilingMb("grayscale-pdf")} MB each, and two or more at once as a batch, with one output quality for them all.`,
     ],
     steps: [
       `Open the ${nameOf("grayscale-pdf")} tool.`,
       "Drop your PDF on the panel that says “Drop your PDF here, or browse”, or click it to choose the file.",
+      "Under Pages, keep Shades of gray, or choose Black and white for pages of pure black and white. A batch of two or more files always gets shades of gray.",
       `Under Output quality, choose ${GRAY_PRESET_CHOICES}. ${GRAY_PRINT.label} is selected to start; ${GRAY_SCREEN.label} draws fewer pixels per page and usually makes a smaller file.`,
       "Press Convert to grayscale. A progress count follows each page, and the new PDF is put together after the last one.",
-      `Press Download grayscale PDF. The copy is named after your file, so report.pdf becomes ${GRAY_EXAMPLE_OUT}.`,
+      `Press Download grayscale PDF, or Download black-and-white PDF. The copy is named after your file, so report.pdf becomes ${GRAY_EXAMPLE_OUT}, or ${grayscaleOutputName("report.pdf", "bw")} in black and white.`,
     ],
     sections: [
       {
         id: "pages-become-images",
         heading: "Every page becomes an image",
         body: [
-          "The tool draws each page to an image, turns it gray, and builds a new PDF from those images alone, each page at the size the original shows it. Each page image is stored as a single-channel gray image, either losslessly compressed or as a JPEG, whichever is smaller for that page.",
-          `So the copy is for printing or submitting, not for editing. Text can no longer be selected or searched, sharp vector lines become pixels, and links and bookmarks do not carry over. Form fields and comments are painted in from their saved appearance, so they can no longer be filled in or clicked. The new file's title is the original's with the word grayscale added in brackets, as in ${GRAY_EXAMPLE_TITLE}, or is made from the file name when the original has no title. Keep the original alongside it.`,
+          "The tool draws each page to an image, turns it gray, and builds a new PDF from those images alone, each page at the size the original shows it. Each page image is stored as a single-channel gray image, either losslessly compressed or as a JPEG, whichever is smaller for that page; in black and white it is a lossless one-bit image.",
+          `So the copy is for printing or submitting, not for editing. Text can no longer be selected or searched, sharp vector lines become pixels, and links and bookmarks do not carry over. Form fields and comments are painted in from their saved appearance, so they can no longer be filled in or clicked. The new file's title is the original's with the word grayscale added in brackets, as in ${GRAY_EXAMPLE_TITLE} (${grayscaleTitle("Annual report", "report.pdf", "bw")} in black and white), or is made from the file name when the original has no title. Keep the original alongside it.`,
         ],
       },
       {
         id: "file-size",
         heading: "Why the file can get bigger",
         body: [
-          `A page of text is a few drawing instructions in the original and a full picture in the copy, so a text-only PDF usually grows, often by a lot. A scanned or photo-heavy PDF can shrink instead. The result shows both sizes, and when the copy is larger it says so: “${GRAYSCALE_GREW_NOTE}”`,
+          `A page of text is a few drawing instructions in the original and a full picture in the copy, so a text-only PDF usually grows, often by a lot. A scanned or photo-heavy PDF can shrink instead. The result shows both sizes, and when the copy is larger it says so: “${GRAYSCALE_GREW_NOTE}” Black and white stores one bit a pixel instead of eight, so its copy of a text page is smaller than the shades-of-gray copy.`,
           `${GRAY_SCREEN.label} (${GRAY_SCREEN.dpi} DPI) draws fewer pixels per page than ${GRAY_PRINT.label} (${GRAY_PRINT.dpi} DPI), so it gives a lighter file that reads well on a monitor. ${GRAY_PRINT.label} keeps small type and fine lines crisper on paper, and ${GRAY_FINE.label} (${GRAY_FINE.dpi} DPI), the resolution usually asked for when images are printed, crisper still; it draws ${Math.round((GRAY_FINE.dpi / GRAY_PRINT.dpi) ** 2)} times the pixels of ${GRAY_PRINT.label}, so the file grows with it.`,
         ],
       },
@@ -5560,7 +5561,7 @@ export const guides: Guide[] = [
       {
         question: "Will the pages be pure black and white, with no gray?",
         answer:
-          "No. The tool converts to grayscale: every color becomes a shade of gray, and nothing is forced to solid black or white. Black text on a white page stays black on white; photos, colored areas and shading become gray tones.",
+          "Only if you choose Black and white under Pages. By default the tool converts to shades of gray: every color becomes a gray tone and nothing is forced to solid black or white. With Black and white every pixel becomes pure black or pure white, and pale colored text such as a light-blue link comes out black. That choice is for one file at a time; a batch always gets shades of gray.",
       },
       {
         question: "Is my PDF sent anywhere when I convert it?",
@@ -5580,7 +5581,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-08",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-highlight-text-in-a-pdf",

@@ -12,12 +12,17 @@ import {
 import {
   GRAYSCALE_DPI_PRESETS,
   GRAYSCALE_GREW_NOTE,
-  grayscaleOutputName,
   grayscalePdf,
   grayscalePresetById,
+  grayscaleOutputName,
   grayscalePresetTradeoff,
+  type GrayTone,
   type GrayscaleResult,
 } from "@/lib/pdf/grayscale";
+import {
+  GRAY_TONES,
+  grayToneResult,
+} from "@/components/tools/runner/grayscale-tone";
 import { downloadBytes } from "@/lib/pdf/browser";
 import { buttonVariants } from "@/components/ui/button";
 import { formatBytes } from "@/lib/utils";
@@ -122,6 +127,10 @@ export function GrayscaleEditor({
 }) {
   const { busy, error, result, run, reset } = useAsyncRun<GrayscaleResult>();
   const [presetId, setPresetId] = useState("print");
+  const [tone, setTone] = useState<GrayTone>("gray");
+  // The tone the shown result was made with: the control can change while
+  // the result screen is up (Adjust), and the name must follow the file.
+  const [madeTone, setMadeTone] = useState<GrayTone>("gray");
   const [progress, setProgress] = useState<{
     done: number;
     total: number;
@@ -138,9 +147,11 @@ export function GrayscaleEditor({
     abortRef.current = controller;
     const preset = grayscalePresetById(presetId);
     setProgress({ done: 0, total: pdf.pageCount });
+    setMadeTone(tone);
     void run(async () => {
       const converted = await grayscalePdf(pdf.bytes, {
         dpi: preset.dpi,
+        tone,
         sourceName: pdf.file.name,
         signal: controller.signal,
         onProgress: (done, total) => setProgress({ done, total }),
@@ -168,12 +179,14 @@ export function GrayscaleEditor({
   };
 
   if (result) {
+    const made = grayToneResult(madeTone);
+    const name = grayscaleOutputName(pdf.file.name, madeTone);
     return (
       <ResultPanel
-        title="Grayscale PDF ready"
+        title={made.title}
         summary={`${result.pageCount} page${result.pageCount === 1 ? "" : "s"} rasterized · ${formatBytes(pdf.file.size)} → ${formatBytes(result.bytes.byteLength)}`}
         onReset={onReset}
-        output={outputFile(result.bytes, grayscaleOutputName(pdf.file.name))}
+        output={outputFile(result.bytes, name)}
         onAdjust={reset}
         expectedPages={pdf.pageCount}
       >
@@ -187,13 +200,11 @@ export function GrayscaleEditor({
         <UndecodedImagesNotice count={result.undecodedImages} />
         <button
           type="button"
-          onClick={() =>
-            downloadBytes(result.bytes, grayscaleOutputName(pdf.file.name))
-          }
+          onClick={() => downloadBytes(result.bytes, name)}
           className={buttonVariants({ variant: "primary", size: "lg" })}
         >
           <Download className="size-4" aria-hidden />
-          Download grayscale PDF
+          {made.download}
         </button>
       </ResultPanel>
     );
@@ -202,6 +213,24 @@ export function GrayscaleEditor({
   return (
     <div className="flex flex-col gap-5">
       <FileHeader pdf={pdf} />
+
+      <RunnerSection title="Pages">
+        <SegmentedControl
+          label="Page colours"
+          value={tone}
+          onChange={setTone}
+          options={GRAY_TONES.map((option) => ({
+            value: option.id,
+            label: option.label,
+          }))}
+        />
+        <p
+          className="text-muted text-xs leading-relaxed"
+          data-gray-tone-note=""
+        >
+          {GRAY_TONES.find((option) => option.id === tone)?.note}
+        </p>
+      </RunnerSection>
 
       <RunnerSection title="Output quality">
         <SegmentedControl
