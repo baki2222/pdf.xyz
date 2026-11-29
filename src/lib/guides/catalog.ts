@@ -6374,7 +6374,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Can I put PNG and JPG images in one PDF?",
-        answer: `Yes. A JPG keeps its original JPEG data. ${DECODED_NAMES} images are decoded by your browser and saved again, as a PNG when they have transparency. A TIFF goes in without loss, one page of the PDF for each page of the TIFF. ${REFUSED_NAMES} images are turned away when you add them. To add the screenshots to a PDF you already have, convert them first, then join the two with ${nameOf("merge-pdf")}.`,
+        answer: `Yes. A JPG keeps its original JPEG data. ${DECODED_NAMES} images are decoded by your browser and saved again, as a PNG when they have transparency. A TIFF goes in without loss, one page of the PDF for each page of the TIFF. ${REFUSED_NAMES} images are turned away when you add them. To add the screenshots to a PDF you already have, put them in one list with that PDF in ${nameOf("merge-pdf")}: each screenshot becomes one page at its place in the list.`,
       },
       {
         question: "Are my images sent to a server?",
@@ -6383,7 +6383,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-08",
+    updated: "2026-11-29",
   },
   // HTML to PDF: an HTML FILE (or code saved as one), never a URL — that is
   // how-to-convert-a-webpage-to-pdf. Read off the worker: the upload is

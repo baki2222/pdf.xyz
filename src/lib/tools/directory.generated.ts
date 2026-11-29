@@ -8,7 +8,7 @@ export const TOOL_DIRECTORY: readonly ToolEntry[] = [
     slug: "merge-pdf",
     name: "Merge PDF",
     processing: "client",
-    accept: ["PDF"],
+    accept: ["PDF", "JPG", "JPEG", "PNG"],
     outputs: ["PDF"],
   },
   {

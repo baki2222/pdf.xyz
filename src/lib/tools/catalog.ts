@@ -24,7 +24,8 @@ export const tools: Tool[] = [
     processing: "client",
     badge: "popular",
     featured: true,
-    accept: ["PDF"],
+    // The list's gate (`merge-inputs.ts`): photos become one-page PDFs.
+    accept: ["PDF", "JPG", "JPEG", "PNG"],
     outputs: ["PDF"],
     keywords: ["merge pdf", "combine pdf", "join pdf", "concatenate pdf"],
     related: [
