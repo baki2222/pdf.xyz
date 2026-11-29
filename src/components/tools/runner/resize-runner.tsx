@@ -75,6 +75,22 @@ const ResizeBatch = dynamic(
 );
 const batch = (props: SinglePdfBatch) => <ResizeBatch {...props} />;
 
+/**
+ * The output preview (audit resize-pdf#6): its own chunk, fetched with the
+ * editor, so a visit that never brings a file never downloads it.
+ */
+const ResizePreview = dynamic(
+  () => import("./resize-preview").then((m) => m.ResizePreview),
+  {
+    loading: () => (
+      <div
+        aria-hidden
+        className="border-line bg-wash rounded-panel h-40 w-full border"
+      />
+    ),
+  },
+);
+
 export function ResizeRunner() {
   return (
     <SinglePdfRunner
@@ -371,6 +387,28 @@ export function ResizeEditor({
             </>
           )}
         </div>
+      </RunnerSection>
+
+      <RunnerSection title="Preview">
+        <ResizePreview
+          bytes={pdf.bytes}
+          pageCount={pdf.pageCount}
+          firstPage={
+            scope === "range"
+              ? ([...pagesInText(rangeInput, pdf.pageCount)].sort(
+                  (a, b) => a - b,
+                )[0] ?? 0) + 1
+              : 1
+          }
+          unit={unit}
+          options={{
+            width: target.width,
+            height: target.height,
+            orientation,
+            mode,
+            ...(margins && !marginProblem ? { margins } : {}),
+          }}
+        />
       </RunnerSection>
 
       <RunnerSection title="Pages">

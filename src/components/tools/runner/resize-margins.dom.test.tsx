@@ -153,3 +153,47 @@ describe("Resize PDF · margins, read from the downloaded file", () => {
     expect(screen.getByText(/leave less than 36 points/i)).toBeTruthy();
   });
 });
+
+/**
+ * The output preview (audit resize-pdf#6): page 1 as it will come out, its
+ * words and numbers from the plan the engine writes. Switching the mode
+ * changes what it shows.
+ */
+describe("Resize PDF · the preview follows the settings", () => {
+  it("shows the blank bands of fit, then what canvas cuts off", async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage([612, 792]);
+    const bytes = await doc.save();
+    render(
+      <ResizeEditor
+        pdf={{
+          file: new File([new Uint8Array(bytes)], "letter.pdf", {
+            type: "application/pdf",
+          }),
+          bytes,
+          pageCount: 1,
+          rotations: [0],
+          digitalSignatures: countDigitalSignatures(bytes),
+        }}
+        onReset={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: A4.label }));
+    expect(
+      await screen.findByRole(
+        "img",
+        { name: /scaled to fit, leaving blank space/ },
+        { timeout: WAIT_MS },
+      ),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Change canvas only" }));
+    // Letter is wider than A4: canvas mode hides a strip at each side.
+    expect(
+      await screen.findByRole(
+        "img",
+        { name: /falls outside the new edges and is hidden/ },
+        { timeout: WAIT_MS },
+      ),
+    ).toBeTruthy();
+  }, 30_000);
+});
