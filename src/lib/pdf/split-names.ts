@@ -142,11 +142,11 @@ export function matchedTextTitle(
   if (!found) return undefined;
   const end = found.index + found[0].length;
   const lineEnd = text.indexOf("\n", end);
-  const title = text
+  const line = text
     .slice(found.index, lineEnd === -1 ? undefined : lineEnd)
     .replace(/\s+/gu, " ")
-    .trim()
-    .slice(0, SPLIT_TITLE_MAX_CHARS)
     .trim();
+  // Whole characters, never half an emoji (a UTF-16 cut could split one).
+  const title = cutChars(line, SPLIT_TITLE_MAX_CHARS).trim();
   return title || undefined;
 }

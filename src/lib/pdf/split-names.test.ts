@@ -230,3 +230,37 @@ describe("matchedTextTitle", () => {
     expect(matchedTextTitle(page, "receipt", false)).toBeUndefined();
   });
 });
+
+/**
+ * Titles are cut on whole characters too (review of audit wave 4, lane w1):
+ * the title cuts once counted UTF-16 units, so an emoji across character 60
+ * left half of itself in the file name, which a UTF-8 ZIP name cannot hold.
+ * Checked through the whole chain (title, then the file name the user saves),
+ * for By text and for By bookmarks.
+ */
+describe("titles never hold half an emoji", () => {
+  const LONE_SURROGATE =
+    /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+  // "Invoice " is 8 characters; 51 more puts the first emoji's two halves at
+  // UTF-16 units 59 and 60, across the 60-character cut.
+  const line = `Invoice ${"x".repeat(51)}😀😀 tail`;
+
+  it("positive control: the detector sees a lone half", () => {
+    expect(LONE_SURROGATE.test(line.slice(0, 60))).toBe(true);
+    expect(LONE_SURROGATE.test(line)).toBe(false);
+  });
+
+  it("By text: the title and its file name keep the emoji whole", () => {
+    const title = matchedTextTitle(line, "Invoice", false);
+    expect(title).toBe(`Invoice ${"x".repeat(51)}😀`);
+    const [name] = splitFileNames("doc", [{ indices: [0], title }], "");
+    expect(LONE_SURROGATE.test(name!)).toBe(false);
+    expect(name).toContain("😀");
+  });
+
+  it("By bookmarks: the file name keeps the emoji whole", () => {
+    const [part] = buildSplitParts("doc", [{ start: 0, end: 0 }], [line]);
+    expect(LONE_SURROGATE.test(part!.name)).toBe(false);
+    expect(part!.name).toBe(`doc-1-Invoice ${"x".repeat(51)}😀.pdf`);
+  });
+});
