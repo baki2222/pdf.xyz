@@ -145,3 +145,104 @@ describe("existing text under a band is found before the run", () => {
     expect(preview.overlaps).toEqual(["footer"]);
   });
 });
+
+describe("the overlap check's own boundaries (review of lane w2, 2026-11-29)", () => {
+  // Two mutants survived the cases above: the line's top taken as its
+  // baseline (the letterhead overlapped by so much that the top was never
+  // tested), and the page's text read without its /Rotate. These pin both.
+  it("counts text that reaches only into the line's ascent, and not text just above it", async () => {
+    const { pageTextBoxes } = await import("./page-text-boxes");
+    const clean = await headerFooterPreview(await page(), 0, OPTIONS);
+    const slot = clean.slots.find((s) => s.text === "Acme Ltd")!;
+    const top = slot.baseline - slot.ascent;
+    // Find where a 12 pt line's box falls for a given baseline, then place
+    // one whose box ends halfway down the header's ascent.
+    const probe = await page({ text: [slot.x, 400] });
+    const [box] = await pageTextBoxes(probe, 0);
+    const belowBaseline = box!.y + box!.height - 400; // box bottom − baseline
+    const into = top + slot.ascent / 2 - belowBaseline;
+    const bytes = await page({ text: [slot.x, 800 - into] });
+    const [placed] = await pageTextBoxes(bytes, 0);
+    // Health check of the fixture: the box ends inside the ascent, above the
+    // baseline — the region only the ascent covers.
+    expect(placed!.y + placed!.height).toBeGreaterThan(top);
+    expect(placed!.y + placed!.height).toBeLessThan(slot.baseline);
+    expect((await headerFooterPreview(bytes, 0, OPTIONS)).overlaps).toEqual([
+      "header",
+    ]);
+    // Control: the same text moved up so its box ends 1 pt above the line.
+    const clear = top - 1 - belowBaseline;
+    expect(
+      (
+        await headerFooterPreview(
+          await page({ text: [slot.x, 800 - clear] }),
+          0,
+          OPTIONS,
+        )
+      ).overlaps,
+    ).toEqual([]);
+  });
+
+  async function rotatedWithText(at: number) {
+    // A /Rotate 90 page whose text is drawn turned, so it reads level as
+    // viewed: its baseline `at` points from the top edge a reader sees.
+    const doc = await PDFDocument.create();
+    const p = doc.addPage([600, 800]);
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    p.drawText("Existing letterhead line", {
+      x: at,
+      y: 40,
+      size: 12,
+      font,
+      rotate: degrees(90),
+    });
+    p.setRotation(degrees(90));
+    return doc.save();
+  }
+
+  it("finds text under the header on a /Rotate 90 page, read as viewed", async () => {
+    // Health check: pdf.js reads the line where we meant it, near the top
+    // left of the page as viewed (800 wide, 600 tall).
+    const { pageTextBoxes } = await import("./page-text-boxes");
+    const [box] = await pageTextBoxes(await rotatedWithText(40), 0);
+    expect(box!.y).toBeLessThan(40);
+    expect(box!.y + box!.height).toBeGreaterThan(30);
+    expect(box!.width).toBeGreaterThan(box!.height);
+    expect(
+      (await headerFooterPreview(await rotatedWithText(40), 0, OPTIONS))
+        .overlaps,
+    ).toEqual(["header"]);
+    // Control: the same line in the middle of the page warns about nothing.
+    expect(
+      (await headerFooterPreview(await rotatedWithText(300), 0, OPTIONS))
+        .overlaps,
+    ).toEqual([]);
+  });
+});
+
+describe("what the warning cannot see is said where the warning is promised", () => {
+  // Review of lane w2 (2026-11-29): a page that is one scanned picture had
+  // its letterhead overprinted with no warning, while the FAQ and the guide
+  // promised one "when text already on that page sits under" a line.
+  it("a picture of text warns about nothing, and every promise of the warning names that limit", async () => {
+    const doc = await PDFDocument.create();
+    const p = doc.addPage([600, 800]);
+    // Ink across the top edge, drawn as shapes: no text layer at all.
+    p.drawRectangle({ x: 20, y: 740, width: 560, height: 40 });
+    const preview = await headerFooterPreview(await doc.save(), 0, OPTIONS);
+    expect(preview.overlaps).toEqual([]);
+
+    const { getToolContent } = await import("@/lib/tools/content");
+    const { guides } = await import("@/lib/guides/catalog");
+    const answers = getToolContent("header-footer")!.faqs.map((f) => f.a);
+    const guideText = guides
+      .filter((g) => g.slug === "how-to-add-a-header-and-footer-to-a-pdf")
+      .flatMap((g) => JSON.stringify(g));
+    const promises = [...answers, ...guideText].filter((t) =>
+      /(warns|says so) when/i.test(t),
+    );
+    // Health check: both places promise the warning.
+    expect(promises.length).toBeGreaterThanOrEqual(2);
+    for (const text of promises) expect(text).toMatch(/picture/i);
+  });
+});

@@ -22,7 +22,7 @@ export function overlapWarning(bands: readonly ("header" | "footer")[]) {
   if (bands.length === 0) return null;
   const which =
     bands.length === 2 ? "the header and the footer" : `the ${bands[0]}`;
-  return `Text already on this page sits under ${which}, so the two will overlap. Pick a larger margin or a smaller font size to move the lines clear, or check that the overlap is what you want.`;
+  return `Text already on this page sits under ${which}, so the two will overlap. A smaller margin moves a line toward the edge and a larger one further in; either, or a smaller font size, can move it clear. Or check that the overlap is what you want.`;
 }
 
 export function HeaderFooterPreview({

@@ -259,7 +259,7 @@ const content: ToolContent = {
     },
     {
       q: "Will it cover or remove an existing header?",
-      a: "It never removes anything. The line is drawn over the page with no background, so text already in that spot would sit under it, and running the tool twice gives two headers. The Preview shows the page with the lines drawn where they will print, and says so when text already on that page sits under the header or the footer; pick a larger margin, a smaller font size or another box to move the line clear. It checks the page shown, so step through the pages with Preview page if they differ.",
+      a: "It never removes anything. The line is drawn over the page with no background, so text already in that spot would sit under it, and running the tool twice gives two headers. The Preview shows the page with the lines drawn where they will print, and says so when text the PDF stores as text sits under the header or the footer; a smaller or larger margin, a smaller font size or another box can move the line clear. It checks the page shown, so step through the pages with Preview page if they differ. It cannot see words that are part of a picture, such as a scanned page or a letterhead image, so look at the Preview for those.",
     },
     {
       q: "Why was my file or my header text refused?",
