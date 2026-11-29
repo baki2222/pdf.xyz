@@ -464,12 +464,19 @@ test.describe("at 375 px", () => {
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
     await changes.getByRole("button", { name: "Next change" }).focus();
     const viewer = page.locator("[data-compare-viewer]");
+    const scrollY = () => page.evaluate(() => window.scrollY);
     for (const step of [1, 2]) {
+      const before = await scrollY();
       await page.keyboard.press("Enter");
       // The move happened, so the reveal it asks for has been asked.
       await expect(changes.getByRole("status").first()).toHaveText(
         new RegExp(`^Change ${step + 1} of 4`),
       );
+      // Step 1 scrolls on main and on this fix alike (Next starts mid-screen
+      // and the pages below it). Wait until it has begun: three still frames
+      // before a smooth scroll starts would read the old position, and main
+      // would pass (review of #415).
+      if (step === 1) await expect.poll(scrollY).not.toBe(before);
       const seen = await seenFocus(page);
       expect(seen.label, `step ${step}`).toBe("Next change");
       // The whole 44 px button, less the 4 px sampling step.
