@@ -2,18 +2,19 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { fileInput, waitForHydration } from "./helpers";
-import {
-  brokenFixtureWords,
-  brokenPagePdf,
-} from "../src/tests/broken-page-pdf";
 
 /**
  * Audit wave 2, pdf-to-text#3 and #6, through the SERVED page and read from
  * the downloaded TXT:
- *  - #3: a PDF with one page pdf.js cannot open downloads with the other
- *    pages and a line naming the bad one, and the result names it too; a long
- *    document shows a page count while it reads, and Cancel stops it with no
- *    result and nothing downloaded;
+ *  - #3: a long document shows a page count while it reads, and Cancel stops
+ *    it with no result and nothing downloaded. The unreadable-page half is
+ *    NOT here, and cannot be: the page opens a file by walking every page
+ *    with pdf.js, so a page pdf.js cannot open is refused before extraction
+ *    (measured with src/tests/broken-page-pdf.ts: "This file couldn't be read
+ *    as a PDF"), and pdf.js 6 reads a broken content stream as an empty page.
+ *    It is proven through the runner with an injected getTextContent failure
+ *    (pdf-to-text-unreadable.test.tsx) and over real damaged bytes at the
+ *    reader (pdf-to-text-options.test.ts);
  *  - #6: a page range reads only those pages; the marker line appears only
  *    when ticked.
  */
@@ -60,18 +61,6 @@ async function pagesPdf(count: number, linesPerPage = 2): Promise<Uint8Array> {
   }
   return doc.save();
 }
-
-test("PDF to Text keeps every readable page and marks the one it cannot read", async ({
-  page,
-}) => {
-  await open(page, "damaged.pdf", await brokenPagePdf());
-  const txt = await extractAndDownload(page);
-  expect(txt).toContain(brokenFixtureWords(1));
-  expect(txt).toContain(brokenFixtureWords(3));
-  expect(txt).toContain(brokenFixtureWords(4));
-  expect(txt).toContain("--- Page 2 could not be read ---");
-  await expect(page.getByText("Page 2 could not be read")).toBeVisible();
-});
 
 test("PDF to Text reads only the chosen pages, with marker lines only when ticked", async ({
   page,

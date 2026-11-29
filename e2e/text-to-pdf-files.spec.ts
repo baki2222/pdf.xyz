@@ -153,7 +153,8 @@ test("Text to PDF combines two text files into one PDF, the second on a fresh pa
   expect(saved.suggestedFilename()).toBe("combined-text-pdf.pdf");
   const pdf = await readFile(await saved.path());
   expect(await pdfPageCount(pdf)).toBe(alphaPages + betaPages);
-  const pages = await pdfPageTexts(pdf);
+  // Normalized: pdf.js splits one drawn line into runs ("beta starts   here").
+  const pages = (await pdfPageTexts(pdf)).map(normalize);
   expect(pages[alphaPages]).toContain("beta starts here");
   expect(pages[alphaPages - 1]).not.toContain("beta starts here");
   expect(pages[0]).toContain("alpha line 1");
