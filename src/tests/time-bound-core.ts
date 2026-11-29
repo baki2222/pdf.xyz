@@ -413,12 +413,83 @@ export function callTimeoutAt(
   return { kind: "default" };
 }
 
+/**
+ * The matchers that take a `{ timeout }` option: Playwright's, as its own
+ * types declare them (playwright/types/test.d.ts, 1.61:
+ * LocatorAssertions, PageAssertions and FunctionAssertions' `toPass`). Every
+ * other `to*` is a value matcher, whose object argument is an expected
+ * value. wait-timeouts-readable.test.ts derives this set from the
+ * installed types and pins this list to it, so a Playwright upgrade that
+ * adds one fails there rather than here.
+ */
+export const TIMEOUT_MATCHERS: ReadonlySet<string> = new Set([
+  "toBeAttached",
+  "toBeChecked",
+  "toBeDisabled",
+  "toBeEditable",
+  "toBeEmpty",
+  "toBeEnabled",
+  "toBeFocused",
+  "toBeHidden",
+  "toBeInViewport",
+  "toBeVisible",
+  "toContainClass",
+  "toContainText",
+  "toHaveAccessibleDescription",
+  "toHaveAccessibleErrorMessage",
+  "toHaveAccessibleName",
+  "toHaveAttribute",
+  "toHaveCSS",
+  "toHaveClass",
+  "toHaveCount",
+  "toHaveId",
+  "toHaveJSProperty",
+  "toHaveRole",
+  "toHaveScreenshot",
+  "toHaveText",
+  "toHaveTitle",
+  "toHaveURL",
+  "toHaveValue",
+  "toHaveValues",
+  "toMatchAriaSnapshot",
+  "toPass",
+]);
+
 /** The timeout in a call's options arguments, or undefined when it passes none. */
 function optionsTimeout(
   call: TS.CallExpression,
   sf: TS.SourceFile,
   ts: typeof TS,
 ): CallTimeout | undefined {
+  // How many bindings of `name` the file declares, of any kind. A const is
+  // read only when it is the ONLY one: a parameter or an inner `let` of the
+  // same name may be what the call sees (review of #416: `function f(T) {
+  // waitFor(cb, { timeout: T * 2 }) }` beside `const T = 1_000` read 2000).
+  const bindings = (name: string): number => {
+    let count = 0;
+    const visit = (n: TS.Node): void => {
+      if (
+        (ts.isVariableDeclaration(n) ||
+          ts.isParameter(n) ||
+          ts.isBindingElement(n)) &&
+        ts.isIdentifier(n.name) &&
+        n.name.text === name
+      )
+        count++;
+      else if (
+        (ts.isFunctionDeclaration(n) ||
+          ts.isClassDeclaration(n) ||
+          ts.isImportSpecifier(n) ||
+          ts.isNamespaceImport(n) ||
+          ts.isImportClause(n)) &&
+        n.name?.text === name
+      )
+        count++;
+      ts.forEachChild(n, visit);
+    };
+    visit(sf);
+    return count;
+  };
   const constInit = (name: string): TS.Expression | undefined => {
     let found: TS.Expression | undefined;
     const visit = (n: TS.Node): void => {
@@ -435,7 +506,7 @@ function optionsTimeout(
       ts.forEachChild(n, visit);
     };
     visit(sf);
-    return found;
+    return found && bindings(name) === 1 ? found : undefined;
   };
   const text = (n: TS.Node) => n.getText(sf).replace(/\s+/g, " ");
   // Type-only wrappers say nothing about the value: `{ timeout } as const`,
@@ -503,6 +574,24 @@ function optionsTimeout(
   const matcher =
     ts.isPropertyAccessExpression(call.expression) &&
     /^to[A-Z]/.test(call.expression.name.text);
+  // And only a matcher that TAKES one: `toMatchObject({ timeout: 120_000 })`
+  // is an expected value (review of #416, three vitest sites read as 120 s).
+  if (
+    matcher &&
+    ts.isPropertyAccessExpression(call.expression) &&
+    !TIMEOUT_MATCHERS.has(call.expression.name.text)
+  )
+    return undefined;
+  // testing-library's waits and `expect.poll` take an options object only:
+  // a bare number there is ignored, and the wait runs under its default.
+  // `vi.waitFor(cb, 2000)` and a test's own `it(name, fn, 30_000)` do take
+  // one.
+  const calleeText = call.expression.getText(sf);
+  const objectOnly =
+    calleeText !== "vi.waitFor" &&
+    /(^|\.)(waitFor|waitForElementToBeRemoved|find(All)?By[A-Z]\w*)$|^expect\.poll$/.test(
+      calleeText,
+    );
   // The first argument is a callback, a matcher text or a locator — an
   // options object only when it is written as one (`toBeVisible({ timeout })`).
   for (const [i, raw] of call.arguments.entries()) {
@@ -514,15 +603,16 @@ function optionsTimeout(
       const init = constInit(arg.text);
       const v = init && strip(init);
       if (v && ts.isObjectLiteralExpression(v)) arg = v;
-      else if (matcher) continue;
-      // vi.waitFor(cb, WAIT_MS): a same-file numeric const.
-      else if (v && fold(v) !== undefined) return value(v, "timeout");
+      else if (v && fold(v) !== undefined) {
+        // vi.waitFor(cb, WAIT_MS): a same-file numeric const.
+        if (matcher || objectOnly) continue;
+        return value(v, "timeout");
+      } else if (matcher) continue;
       else return { kind: "unresolved", text: `options: ${arg.text}` };
     }
-    // vi.waitFor(cb, 2000), or a same-file numeric const: a bare number is
-    // the timeout.
+    // vi.waitFor(cb, 2000): a bare number is the timeout.
     if (ts.isNumericLiteral(arg)) {
-      if (matcher) continue;
+      if (matcher || objectOnly) continue;
       return ms(arg);
     }
     if (!ts.isObjectLiteralExpression(arg)) continue;
