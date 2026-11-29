@@ -79,7 +79,7 @@ test("PDF to Text reads only the chosen pages, with marker lines only when ticke
     name: /add a line before each page/i,
   });
   await tick.check();
-  await expect(tick).toBeChecked();
+  await expect(tick).toBeChecked({ timeout: UI_TIMEOUT });
   const chosen = await extractAndDownload(page);
   expect(chosen).toBe(
     [
@@ -104,9 +104,12 @@ test("PDF to Text counts pages while it reads, and Cancel stops with no download
   await expect(
     page.getByRole("button", { name: /^extract text$/i }),
   ).toBeVisible({ timeout: UI_TIMEOUT });
-  await expect(page.getByRole("button", { name: "Cancel" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Cancel" })).toHaveCount(0, {
+    timeout: UI_TIMEOUT,
+  });
   await expect(page.getByText("Text extracted", { exact: true })).toHaveCount(
     0,
+    { timeout: UI_TIMEOUT },
   );
   expect(downloads).toEqual([]);
 });

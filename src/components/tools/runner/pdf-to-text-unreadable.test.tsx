@@ -165,3 +165,91 @@ describe("PDF to Text: an unreadable page is marked, the rest downloads", () => 
     },
   );
 });
+
+/**
+ * Review of lane w4: with `signal` removed from the runner, every test and
+ * the served Cancel spec stayed green, because they checked only that no
+ * result and no download appeared, and `reset` hides a read that runs on.
+ * This counts the pages pdf.js is asked for: page 2 is held until Cancel
+ * is pressed, then released; a read that was really stopped asks for no
+ * page after it, and its promise rejects.
+ */
+describe("PDF to Text: Cancel stops the read itself", () => {
+  it(
+    "after Cancel, pages 3 and 4 are never read and the extraction rejects",
+    { timeout: 60_000 },
+    async () => {
+      const asked: number[] = [];
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const reader: PdfTextReader = async () => {
+        const pdfjs =
+          (await import("pdfjs-dist/legacy/build/pdf.mjs")) as unknown as Pick<
+            typeof import("pdfjs-dist"),
+            "getDocument"
+          >;
+        return {
+          getDocument: ((params: Parameters<typeof pdfjs.getDocument>[0]) => {
+            const task = pdfjs.getDocument(params);
+            const promise = task.promise.then((doc) => {
+              const getPage = doc.getPage.bind(doc);
+              doc.getPage = async (n: number) => {
+                const page = await getPage(n);
+                const read = page.getTextContent.bind(page);
+                page.getTextContent = async (...args) => {
+                  asked.push(n);
+                  if (n === 2) await held;
+                  return read(...args);
+                };
+                return page;
+              };
+              return doc;
+            });
+            return new Proxy(task, {
+              get(target, key) {
+                if (key === "promise") return promise;
+                const value: unknown = Reflect.get(target, key, target);
+                return typeof value === "function" ? value.bind(target) : value;
+              },
+            });
+          }) as typeof pdfjs.getDocument,
+        };
+      };
+      let running: Promise<unknown> | null = null;
+      const { container } = render(
+        <AppRouterContext.Provider value={router as never}>
+          <PdfToTextRunner
+            extract={(bytes, options) => {
+              const p = extractTextWithOptions(bytes, options, reader);
+              running = p;
+              return p;
+            }}
+          />
+        </AppRouterContext.Provider>,
+      );
+      const input =
+        container.querySelector<HTMLInputElement>('input[type="file"]');
+      if (!input) throw new Error("no file input rendered");
+      fireEvent.change(input, { target: { files: [await fourPagePdf()] } });
+      fireEvent.click(
+        await screen.findByRole(
+          "button",
+          { name: /^extract text$/i },
+          { timeout: UI_TIMEOUT },
+        ),
+      );
+      // Health: the read has reached page 2 and is waiting there.
+      await waitFor(() => expect(asked).toEqual([1, 2]), {
+        timeout: UI_TIMEOUT,
+      });
+      fireEvent.click(screen.getByRole("button", { name: /^cancel$/i }));
+      release();
+      expect(running).not.toBeNull();
+      await expect(running!).rejects.toThrow();
+      expect(asked).toEqual([1, 2]);
+      expect(screen.queryByText("Text extracted")).toBeNull();
+    },
+  );
+});
