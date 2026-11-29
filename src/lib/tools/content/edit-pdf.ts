@@ -1,4 +1,5 @@
 import type { ToolContent } from "./types";
+import { getToolBySlug } from "@/lib/tools";
 import { MAX_PDF_BYTES } from "@/lib/pdf/files";
 import { MAX_EDIT_IMAGE_BYTES } from "@/lib/pdf/edit";
 import { MAX_ZOOM, MIN_ZOOM } from "@/lib/pdf/editor/geometry";
@@ -119,6 +120,13 @@ const styleChoices = (() => {
   return `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
 })();
 
+/** Create Fillable Forms, named and linked from the flat-form use case. */
+const CREATE_FORMS = getToolBySlug("create-forms");
+if (!CREATE_FORMS)
+  throw new Error(
+    "edit-pdf content points to Create Fillable Forms, which is gone",
+  );
+
 const content: ToolContent = {
   slug: "edit-pdf",
 
@@ -142,6 +150,10 @@ const content: ToolContent = {
     {
       title: "Make a form others can fill in",
       body: "Under Forms, drag out a text field, checkbox, dropdown, radio group or signature field and name it in the panel. They are saved as real form fields, so anyone can fill them in in a PDF reader; only a radio group's option names are written beside its buttons as page text. Field names and choices use the standard PDF alphabet, so Latin letters only.",
+    },
+    {
+      title: "Turn a flat form into a fillable one",
+      body: `Edit PDF does not look for the blanks on a form; you drag each field out yourself. For suggested fields to check and add, open ${CREATE_FORMS.name} and press “Find fields”. It looks for blanks such as underscores, empty boxes and empty table cells, and suggests fields for you to check and add; nothing is added until you add it. A scanned form, where each page is only a picture, is not searched, so place those fields by hand.`,
     },
     {
       title: "Link to a website or another page",
