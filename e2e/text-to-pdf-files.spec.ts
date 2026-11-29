@@ -225,3 +225,41 @@ test("Text to PDF's combined PDF leaves a blank file out with a note", async ({
   expect(pages[0]).toContain("one");
   expect(pages[1]).toContain("three");
 });
+
+/**
+ * Verify of lane w4: a file named as text whose bytes are another kind of
+ * data (a PNG renamed .log) still stopped the whole combine with "Choose a
+ * text file", and the combine view has no remove control. It is now left
+ * out with a note, like a blank file.
+ */
+test("Text to PDF's combined PDF leaves a renamed picture out with a note", async ({
+  page,
+}) => {
+  const input = await openTool(page);
+  const png = Buffer.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48,
+    0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0,
+  ]);
+  await input.setInputFiles([
+    { name: "one.txt", mimeType: "text/plain", buffer: Buffer.from("one") },
+    { name: "shot.log", mimeType: "text/plain", buffer: png },
+    { name: "three.txt", mimeType: "text/plain", buffer: Buffer.from("three") },
+  ]);
+  const combined = page.getByRole("button", { name: "One combined PDF" });
+  await expect(combined).toBeVisible({ timeout: UI_TIMEOUT });
+  await combined.click();
+  await page.getByRole("button", { name: "Combine into one PDF" }).click();
+  await expect(page.getByRole("heading", { name: "PDF created" })).toBeVisible({
+    timeout: RESULT_TIMEOUT,
+  });
+  await expect(
+    page.getByText(`"shot.log" was left out: it holds data that isn't text.`),
+  ).toBeVisible({ timeout: UI_TIMEOUT });
+  const download = page.waitForEvent("download", { timeout: RESULT_TIMEOUT });
+  await page.getByRole("button", { name: /^download pdf$/i }).click();
+  const pdf = await readFile(await (await download).path());
+  expect(await pdfPageCount(pdf)).toBe(2);
+  const pages = (await pdfPageTexts(pdf)).map(normalize);
+  expect(pages[0]).toContain("one");
+  expect(pages[1]).toContain("three");
+});

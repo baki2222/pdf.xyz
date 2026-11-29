@@ -35,7 +35,6 @@ import {
   useAsyncRun,
 } from "../runner-kit";
 import { RunBar } from "../run-bar";
-import { binaryReason } from "../text-file-reasons";
 
 /** The combined file's name: "combined-text-pdf.pdf". */
 export const COMBINED_TEXT_NAME = textPdfOutputName("combined-text.txt");
@@ -73,14 +72,19 @@ export function TextCombine({
     run(async () => {
       const sections = [];
       const notes: string[] = [];
+      let binary = 0;
       for (const file of files) {
         const name = file.name || "text.txt";
-        if (await headLooksBinary(file))
-          throw new PdfEngineError(binaryReason(name));
+        // A blank file, or one named as text that holds other data, is left
+        // out with a note: this view has no remove control, so a refusal
+        // asking the reader to choose another file was a dead end (review
+        // and verify of lane w4).
+        if (await headLooksBinary(file)) {
+          binary += 1;
+          notes.push(`"${name}" was left out: it holds data that isn't text.`);
+          continue;
+        }
         const decoded = await decodeTextFile(file, { keepFormFeeds: true });
-        // A blank file is left out with a note: this view has no remove
-        // control, so a refusal asking the reader to remove it was a dead
-        // end (review of lane w4).
         if (isBlankText(decoded.text)) {
           notes.push(`"${name}" was left out because it is empty.`);
           continue;
@@ -94,7 +98,9 @@ export function TextCombine({
       }
       if (sections.length === 0)
         throw new PdfEngineError(
-          "Every file is empty, so there is nothing to put in the PDF. Choose files with some text.",
+          binary === 0
+            ? "Every file is empty, so there is nothing to put in the PDF. Choose files with some text."
+            : "None of these files holds text to put in the PDF. Choose text files, such as .txt, .log, .csv or .md.",
         );
       const bytes = await textsToPdf(sections, {
         ...page,
