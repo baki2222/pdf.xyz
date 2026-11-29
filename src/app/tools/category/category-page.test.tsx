@@ -98,6 +98,54 @@ describe("category landing pages", () => {
     expect(titles.size, "two categories share a <title>").toBe(ids.length);
   });
 
+  // Audit search-demand#7 (2026-11-29): "convert-to" and "convert-from" were
+  // titled "PDF converter: Word, Excel, JPG and more to PDF" and "PDF
+  // converter: PDF to Word, Excel, JPG and more", H1s "PDF converter: turn
+  // files into PDF" / "...turn PDFs into other formats", and both listed the
+  // keyword "pdf converter". Each <title> was unique, so the test above
+  // passed, while two pages competed for one search. Uniqueness of the whole
+  // string was the wrong property; the head term (the words before the
+  // colon) and each meta keyword must belong to ONE page. Read from the
+  // emitted metadata and the rendered H1, over every category.
+  it("no two pages share a title or H1 head term, or a meta keyword", async () => {
+    const head = (s: string) => s.split(":")[0]!.trim().toLowerCase();
+    const owners = new Map<string, string[]>();
+    const claim = (key: string, id: string) =>
+      owners.set(key, [...(owners.get(key) ?? []), id]);
+    for (const id of ids) {
+      const meta = await generateMetadata({
+        params: Promise.resolve({ category: id }),
+      });
+      const page = await render(id);
+      const heads = new Set([head(String(meta.title)), head(page.h1[0] ?? "")]);
+      for (const h of heads) claim(`head:${h}`, id);
+      // The page's own keywords: what it emits minus the site-wide list
+      // `buildMetadata` puts on every page.
+      const siteWide = new Set<string>(siteConfig.keywords);
+      const emitted = (meta.keywords ?? []) as string[];
+      expect(emitted.length, id).toBeGreaterThan(siteWide.size);
+      const keywords = emitted.filter((k) => !siteWide.has(k));
+      // Health: every page emits keywords of its own, or "disjoint" is vacuous.
+      expect(keywords.length, id).toBeGreaterThanOrEqual(3);
+      for (const k of keywords) claim(`keyword:${k.toLowerCase()}`, id);
+    }
+    expect(owners.size).toBeGreaterThanOrEqual(ids.length * 4);
+    const shared = [...owners].filter(([, who]) => who.length > 1);
+    expect(shared).toEqual([]);
+  });
+
+  it("the converter pages say which way they convert, and only one owns 'pdf converter'", async () => {
+    const to = await render("convert-to");
+    const from = await render("convert-from");
+    expect(to.h1[0]).toMatch(/\bto PDF\b/);
+    expect(from.h1[0]).toMatch(/\bPDFs? (into|to) /);
+    expect(categoryPageCopy["convert-to"].title).toMatch(/\bto PDF\b/);
+    const owning = ids.filter((id) =>
+      categoryPageCopy[id].keywords.some((k) => /pdf converter/i.test(k)),
+    );
+    expect(owning).toEqual(["convert-from"]);
+  });
+
   it("each page has one unique H1 and headings that do not skip a level", async () => {
     const h1s = new Set<string>();
     for (const id of ids) {
