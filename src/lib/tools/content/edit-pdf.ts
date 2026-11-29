@@ -153,7 +153,7 @@ const content: ToolContent = {
     },
     {
       title: "Turn a flat form into a fillable one",
-      body: `Edit PDF does not look for the blanks on a form; you drag each field out yourself. Instead, open ${CREATE_FORMS.name} and press “Find fields”. It looks for blanks such as underscores, empty boxes and empty table cells, and suggests fields for you to check and add; nothing is added until you add it. A scanned form, where each page is only a picture, is not searched, so place those fields by hand.`,
+      body: `Edit PDF does not look for the blanks on a form; you drag each field out yourself. Instead, open ${CREATE_FORMS.name} and press “Find fields” for fields to check and add; nothing is added until you add it. It looks for blanks such as underscores, empty boxes and empty table cells. A scanned form, where each page is only a picture, is not searched, so place those fields by hand.`,
     },
     {
       title: "Link to a website or another page",

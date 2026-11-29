@@ -37,7 +37,9 @@ describe("Edit PDF points flat forms to Create Fillable Forms' Find fields (audi
   });
 
   it("each example of a blank is one the detector really looks for", () => {
-    const examples = /such as ([^.]+?), and suggests/.exec(copy)?.[1];
+    // CHANGED 2026-11-29 (review finding 6): the list now ends its own
+    // sentence; it used to run on into ", and suggests".
+    const examples = /blanks such as ([^.]+?)[.]/.exec(copy)?.[1];
     expect(examples, "no example list in the pointer").toBeTruthy();
     const named = examples!.split(/,\s*|\s+and\s+/).map((s) => s.trim());
     const rule: Record<string, string> = {
