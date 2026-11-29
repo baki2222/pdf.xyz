@@ -1,0 +1,131 @@
+import { sanitizeSegment } from "./files";
+import { SPLIT_TITLE_MAX_CHARS } from "./split-parts";
+
+/**
+ * Split PDF's file names beyond the default (audit split-pdf#5, 2026-11-29):
+ * a name pattern the user types, in every mode, and By text files named after
+ * the text they matched. Read only by the split runner, so it rides that
+ * tool's chunk and no other page's.
+ *
+ * The pattern's placeholders:
+ *  - `{name}`  the uploaded file's name without `.pdf`;
+ *  - `{n}`     the file's number, padded so a folder sorts in page order;
+ *  - `{pages}` the pages it holds (`pages-3-5`, `page-7`, `odd-pages`);
+ *  - `{title}` its bookmark title (By bookmarks) or matched text (By text),
+ *              or the pages where it has none.
+ * Anything else in the pattern is kept as typed, less the characters no file
+ * system takes. Every name ends in `.pdf`, is at most
+ * {@link SPLIT_NAME_MAX_CHARS} long before it, and a name already used (as
+ * Windows and macOS compare names, ignoring case) gets `-2`, `-3` and so on,
+ * so no file in the ZIP overwrites another.
+ */
+
+/** The longest a split file's name may be, before `.pdf`. */
+export const SPLIT_NAME_MAX_CHARS = 120;
+
+/** The placeholders a pattern may use, as the runner lists them. */
+export const SPLIT_NAME_TOKENS = ["{name}", "{n}", "{pages}", "{title}"];
+
+/** A part to be named: the pages it holds, and its title if it has one. */
+export interface NamablePart {
+  indices: readonly number[];
+  title?: string;
+}
+
+/**
+ * Text as part of a file name: control characters and the characters no file
+ * system takes removed, white space collapsed, trailing dots and spaces cut.
+ */
+function fileSafe(text: string): string {
+  return text
+    .replace(/[\u0000-\u001f\u007f/\\?%*:|"<>]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[.\s]+$/, "");
+}
+
+/** The pages a part holds, as a file-name segment. */
+export function splitSpan(indices: readonly number[]): string {
+  if (indices.length === 1) return `page-${indices[0]! + 1}`;
+  const step = (by: number) =>
+    indices.every((page, i) => i === 0 || page === indices[i - 1]! + by);
+  if (indices.length > 1 && step(1))
+    return `pages-${indices[0]! + 1}-${indices.at(-1)! + 1}`;
+  if (indices.length > 1 && step(2) && indices[0]! < 2)
+    return indices[0] === 0 ? "odd-pages" : "even-pages";
+  return `${indices.length}-pages`;
+}
+
+/**
+ * The names of a split's files. An empty pattern keeps the default names
+ * (`<name>-<n>-<title or pages>.pdf`, as `buildSplitParts` makes them).
+ */
+export function splitFileNames(
+  base: string,
+  parts: readonly NamablePart[],
+  pattern: string,
+): string[] {
+  const safeBase = sanitizeSegment(base);
+  const pad = String(parts.length).length;
+  const used = new Set<string>();
+  return parts.map((part, i) => {
+    const seq = String(i + 1).padStart(pad, "0");
+    const span = splitSpan(part.indices);
+    const title = part.title
+      ? fileSafe(part.title).slice(0, SPLIT_TITLE_MAX_CHARS).trim()
+      : "";
+    let stem = pattern.trim()
+      ? fileSafe(
+          pattern.replace(/\{(name|n|pages|title)\}/g, (_, key: string) =>
+            key === "name"
+              ? safeBase
+              : key === "n"
+                ? seq
+                : key === "pages"
+                  ? span
+                  : title || span,
+          ),
+        )
+      : `${safeBase}-${seq}-${title || span}`;
+    if (!stem) stem = `${safeBase}-${seq}`;
+    stem = stem.slice(0, SPLIT_NAME_MAX_CHARS).trim();
+    let name = stem;
+    for (let k = 2; used.has(name.toLowerCase()); k++) {
+      const suffix = `-${k}`;
+      name = `${stem.slice(0, SPLIT_NAME_MAX_CHARS - suffix.length)}${suffix}`;
+    }
+    used.add(name.toLowerCase());
+    return `${name}.pdf`;
+  });
+}
+
+/**
+ * By text: the text a page matched, as a title for its file: the match as
+ * the page writes it, then the rest of the line it ends on (so "Invoice
+ * number" names a file "Invoice number INV-0042 …"), white space collapsed,
+ * at most {@link SPLIT_TITLE_MAX_CHARS} long. White space in the phrase
+ * matches any white space, as the split itself compares (`./split-text`).
+ * `undefined` when the page does not contain the phrase.
+ */
+export function matchedTextTitle(
+  text: string,
+  query: string,
+  matchCase: boolean,
+): string | undefined {
+  const words = query.trim().split(/\s+/u).filter(Boolean);
+  if (words.length === 0) return undefined;
+  const escaped = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const found = new RegExp(escaped.join("\\s+"), matchCase ? "u" : "iu").exec(
+    text,
+  );
+  if (!found) return undefined;
+  const end = found.index + found[0].length;
+  const lineEnd = text.indexOf("\n", end);
+  const title = text
+    .slice(found.index, lineEnd === -1 ? undefined : lineEnd)
+    .replace(/\s+/gu, " ")
+    .trim()
+    .slice(0, SPLIT_TITLE_MAX_CHARS)
+    .trim();
+  return title || undefined;
+}
