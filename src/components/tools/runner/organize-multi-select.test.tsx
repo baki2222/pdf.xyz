@@ -100,6 +100,38 @@ async function saved(): Promise<{ order: number[]; rotate: number[] }> {
   };
 }
 
+/*
+ * Finding 7: a page could be selected only through its 28 px select box; a
+ * press on the page picture did nothing to the selection, where other PDF
+ * tools select by pressing the page. The picture now selects as the box does
+ * (Shift for a run, Ctrl/Cmd adds one); the box stays the keyboard's way.
+ */
+describe("Organize Pages — a press on the page picture selects it", () => {
+  it(
+    "selects with a press, a Shift press and a Ctrl press on the pictures",
+    { timeout: 30_000 },
+    async () => {
+      await open();
+      const picture = (n: number) =>
+        screen
+          .getByRole("listitem", { name: new RegExp(`^Page ${n}, position`) })
+          .querySelector<HTMLElement>("[data-page-picture]")!;
+      fireEvent.click(picture(2));
+      fireEvent.click(picture(3), { shiftKey: true });
+      fireEvent.click(picture(5), { ctrlKey: true });
+      expect(within(group()).getByText("3 pages selected")).toBeTruthy();
+      expect(
+        screen
+          .getByRole("button", { name: "Select page 5" })
+          .getAttribute("aria-pressed"),
+      ).toBe("true");
+      // A second press on a picture unselects it, as the box does.
+      fireEvent.click(picture(5));
+      expect(within(group()).getByText("2 pages selected")).toBeTruthy();
+    },
+  );
+});
+
 describe("Organize Pages — select several pages and act on them together", () => {
   it(
     "rotates pages 2, 3 and 5 and moves them to the start, in one file",
@@ -154,8 +186,18 @@ describe("Organize Pages — select several pages and act on them together", () 
     async () => {
       await open();
       fireEvent.click(screen.getByRole("button", { name: /Select all/ }));
-      expect(within(group()).getByText("6 pages selected")).toBeTruthy();
+      expect(
+        within(group()).getByText((text) =>
+          text.startsWith("6 pages selected"),
+        ),
+      ).toBeTruthy();
       expect(bulk("Delete").getAttribute("aria-disabled")).toBe("true");
+      // Review of lane w1 (2026-11-29), finding 7: the reason was only a
+      // title= tooltip, which keyboard and touch users never see. It is now
+      // in the words the group shows (and its live region reads).
+      expect(group().textContent).toContain(
+        "Delete is off: the document must keep at least one page.",
+      );
       // Keyboard: Shift+Space on a select box takes the run from the anchor.
       fireEvent.click(screen.getByRole("button", { name: /Clear selection/ }));
       fireEvent.click(screen.getByRole("button", { name: "Select page 1" }));

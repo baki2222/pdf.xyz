@@ -71,7 +71,15 @@ import type { LoadedPdf } from "./use-single-pdf";
 
 /** Under the selection buttons while no page is picked (audit organize-pages#3). */
 export const SELECT_HINT =
-  "No pages selected. Press a page's select box, or hold Shift for a run of pages.";
+  "No pages selected. Press a page or its select box, or hold Shift for a run of pages.";
+
+/**
+ * Shown with the count when the selection holds every page of the document,
+ * so Delete is off. It was a title= tooltip only, which keyboard and touch
+ * users never see (review of lane w1, finding 7).
+ */
+const KEEP_A_PAGE_NOTE =
+  "Delete is off: the document must keep at least one page.";
 
 /** How a tile and its announcements name an entry: "Page 3", "Blank page". */
 function nameOf(item: OrganizeItem, capital = true): string {
@@ -538,7 +546,9 @@ function OrganizeEditor({
           <span className="text-muted text-xs" aria-live="polite">
             {selected.length === 0
               ? SELECT_HINT
-              : `${count(selected.length)} selected`}
+              : keepsAPage
+                ? `${count(selected.length)} selected`
+                : `${count(selected.length)} selected. ${KEEP_A_PAGE_NOTE}`}
           </span>
           <ChipButton
             onClick={() => rotateSelected(-90)}
@@ -564,11 +574,6 @@ function OrganizeEditor({
           <ChipButton
             onClick={deleteSelected}
             disabled={selected.length === 0 || !keepsAPage}
-            title={
-              selected.length > 0 && !keepsAPage
-                ? "Keep at least one page of the document"
-                : undefined
-            }
           >
             <Trash2 className="size-3.5" aria-hidden />
             Delete
@@ -664,6 +669,9 @@ function OrganizeEditor({
             }
             cornerBadge={i + 1}
             selected={selection.uids.has(item.uid)}
+            onPicturePress={(event) =>
+              pressSelect(item, event.shiftKey ? "range" : "toggle")
+            }
             draggable
             onDragStart={() => setDragIndex(i)}
             onDragOver={(e) => {

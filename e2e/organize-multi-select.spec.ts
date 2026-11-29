@@ -117,3 +117,26 @@ test("from the keyboard alone, and one Undo puts a bulk rotation back", async ({
     0, 0, 0, 0, 0, 0,
   ]);
 });
+
+// Review of lane w1 (2026-11-29), finding 7: a press on the page picture
+// selects it, as other PDF tools do; the select box stays for the keyboard.
+test("pressing the page pictures selects them, and the download follows", async ({
+  page,
+}) => {
+  await open(page);
+  const picture = (n: number) =>
+    page
+      .getByRole("listitem", { name: new RegExp(`^Page ${n}, position`) })
+      .locator("[data-page-picture]");
+  await picture(2).click();
+  await picture(4).click({ modifiers: ["Shift"] });
+  await picture(6).click({ modifiers: ["ControlOrMeta"] });
+  await expect(group(page).getByText("4 pages selected")).toBeVisible({
+    timeout: UI_TIMEOUT,
+  });
+  await group(page).getByRole("button", { name: "Move to end" }).click();
+  expect(await exported(page)).toEqual({
+    order: [1, 5, 2, 3, 4, 6],
+    rotate: [0, 0, 0, 0, 0, 0],
+  });
+});
