@@ -13,7 +13,8 @@
  *
  * Still open, and said on the page: one set of manual margins per run — a
  * page cannot have its own manual box (Auto's per-page boxes are the
- * exception).
+ * exception). CLOSED 2026-11-29, history kept: see "a page with its own
+ * margins" below.
  */
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -214,10 +215,89 @@ describe("Crop PDF · the page says what the preview does", () => {
     const steps = content.steps.map((s) => s.body).join(" ");
     expect(steps).toMatch(/Odd pages or Even pages/);
     expect(steps).toMatch(/Previous page and Next page step through them/);
-    expect(steps).toMatch(/One set of margins applies to every page/);
+    // INVERTED 2026-11-29 (audit crop-pdf#2), history kept: this pinned
+    // "One set of margins applies to every page", true while a page could
+    // not have its own manual margins. It now can, and the step says how.
+    expect(steps).not.toMatch(/One set of margins applies to every page/);
+    expect(steps).toMatch(/has its own margins/);
     expect(steps).not.toMatch(/page 1 itself/);
     const { OUT_OF_SCOPE_NOTE } = await import("./crop-runner");
     expect(OUT_OF_SCOPE_NOTE).toMatch(/stays uncropped/);
     expect(steps).toMatch(/says it stays uncropped/);
   });
+});
+
+/**
+ * Audit crop-pdf#2, the part left open above (2026-11-29): in Uniform and
+ * Per side a page can be given its own margins while the rest keep the shared
+ * ones. Judged on the CropBox of every page of the download, and on the box
+ * the preview draws for each page as the stepper moves.
+ */
+describe("Crop PDF · a page with its own margins", () => {
+  const boxLeft = () =>
+    waitFor(
+      () => {
+        const box = document.querySelector<HTMLElement>("[data-crop-box]");
+        expect(box).not.toBeNull();
+        return box!.style.left;
+      },
+      { timeout: WAIT_MS },
+    );
+
+  it("Uniform: page 2 crops 60 pt, pages 1 and 3 keep the shared 24", async () => {
+    await openRunner();
+    fireEvent.click(screen.getByRole("button", { name: /next page/i }));
+    await shownRatio();
+    fireEvent.click(screen.getByLabelText(/page 2 has its own margins/i));
+    fireEvent.change(screen.getByLabelText("All sides in pt"), {
+      target: { value: "60" },
+    });
+    // The preview draws page 2's own box (60 of 600 pt), then page 1's
+    // shared one (24 of 400 pt) when the stepper goes back.
+    expect(await boxLeft()).toBe("10%");
+    fireEvent.click(screen.getByRole("button", { name: /previous page/i }));
+    await waitFor(
+      () =>
+        expect(
+          document.querySelector<HTMLElement>("[data-crop-box]")?.style.left,
+        ).toBe("6%"),
+      { timeout: WAIT_MS },
+    );
+    // The shared slider still reads 24 on a page without its own margins.
+    expect(
+      (screen.getByLabelText("All sides in pt") as HTMLInputElement).value,
+    ).toBe("24");
+    expect(await cropAndReadLeft()).toEqual([START, 60, START]);
+  }, 20_000);
+
+  it("Per side: only the edited edge of the edited page changes", async () => {
+    await openRunner();
+    fireEvent.click(
+      within(screen.getByRole("radiogroup", { name: "Crop mode" })).getByRole(
+        "radio",
+        { name: "Per side" },
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /next page/i }));
+    fireEvent.click(screen.getByRole("button", { name: /next page/i }));
+    await shownRatio();
+    fireEvent.click(screen.getByLabelText(/page 3 has its own margins/i));
+    fireEvent.change(screen.getByLabelText("Left in pt"), {
+      target: { value: "40" },
+    });
+    expect(await cropAndReadLeft()).toEqual([START, START, 40]);
+  }, 20_000);
+
+  it("unticking puts the page back on the shared margins (positive control)", async () => {
+    await openRunner();
+    fireEvent.click(screen.getByRole("button", { name: /next page/i }));
+    await shownRatio();
+    const own = screen.getByLabelText(/page 2 has its own margins/i);
+    fireEvent.click(own);
+    fireEvent.change(screen.getByLabelText("All sides in pt"), {
+      target: { value: "60" },
+    });
+    fireEvent.click(own);
+    expect(await cropAndReadLeft()).toEqual([START, START, START]);
+  }, 20_000);
 });
