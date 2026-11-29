@@ -1685,11 +1685,11 @@ const TOOL_PAGES_TO_COME = {
   // branch merged with that main (E:/pdf.xyz-worktrees/wa4b), each built
   // on Windows from an empty .next, all 144 pages:
   //                        main      branch    delta
-  //   tools/resize-pdf   241,874 -> 243,338  +1,464  (runner chunk +1,418:
-  //                                                    the Margins section,
+  //   tools/resize-pdf   241,874 -> 243,468  +1,594  (runner chunk: the
+  //                                                    Margins section,
   //                                                    resizePagePlan and the
   //                                                    margin refusal)
-  //   tools/watermark-pdf 244,131 -> 245,546 +1,415  (runner chunk +1,388:
+  //   tools/watermark-pdf 244,131 -> 245,550 +1,419  (runner chunk:
   //                                                    the fields, Insert
   //                                                    buttons, the name-list
   //                                                    loaders. WAS +1,534
@@ -1697,19 +1697,24 @@ const TOOL_PAGES_TO_COME = {
   //                                                    name list, its bound
   //                                                    and run into the lazy
   //                                                    watermark-recipients)
-  //   tools/page-numbers 241,859 -> 243,098  +1,239  (chunk 2136 +1,118:
+  //   tools/page-numbers 241,859 -> 243,102  +1,243  (mostly chunk 2136:
   //                                                    numerals.ts, front
   //                                                    matter and their
-  //                                                    refusals; runner +75)
-  //   tools/overlay-pdf  243,753 -> 244,570    +817
-  //   tools/header-footer 242,119 -> 242,746   +627
-  //   tools/crop-pdf     245,380 -> 245,880    +500  (own margins, runner)
-  //   the G.1 four: ocr 235,568 -> 235,614, rotate 236,063 -> 236,109,
-  //     merge 231,529 -> 231,575, summarize 236,908 -> 236,954 (+46 each);
-  //     home 203,135 -> 203,185 (+50), /tools +45, /workspace +46.
-  //  - the other 131 pages: +42..+81 (+46 on 43, +49 on 70, +50 on 10, the
-  //    rest +72..+81 on the tool pages whose runner chunks were re-cut).
-  //    Where it is on every page: webpack's runtime 4,072 -> 4,113 (+41,
+  //                                                    refusals)
+  //   tools/overlay-pdf  243,753 -> 244,672    +919  (each with ~100-160 B
+  //   tools/header-footer 242,119 -> 242,905   +786   of the review's
+  //                                                    PreviewRoom, which
+  //                                                    keeps the lazy
+  //                                                    preview's room: the
+  //                                                    pick moved About,
+  //                                                    CLS up to 0.15)
+  //   tools/crop-pdf     245,380 -> 245,884    +504  (own margins, runner)
+  //   the G.1 four: ocr 235,568 -> 235,618, rotate 236,063 -> 236,113,
+  //     merge 231,529 -> 231,579, summarize 236,908 -> 236,958 (+50 each);
+  //     home 203,135 -> 203,189 (+54), /tools +49, /workspace +50.
+  //  - the other 131 pages: +46..+85 (+50 on 43, +53 on 70, +54 on 10, the
+  //    rest +76..+85 on the tool pages whose runner chunks were re-cut).
+  //    Where it is on every page: webpack's runtime 4,072 -> 4,117 (+45,
   //    the chunk map's entries for the five new on-demand chunks, bounded
   //    in lazy-chunks.test.ts, "lane w2's on-demand fetches") and the
   //    layout +8.

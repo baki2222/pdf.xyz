@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { RunReason } from "@/components/tools/runner/run-reason";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   Download,
   FileText,
@@ -59,12 +59,8 @@ import { pagesInText } from "./page-picker-text";
 const OverlayPreview = dynamic(
   () => import("./overlay-preview").then((m) => m.OverlayPreview),
   {
-    loading: () => (
-      <div
-        aria-hidden
-        className="border-line bg-wash rounded-panel h-40 w-full border"
-      />
-    ),
+    // Nothing while it loads: PreviewRoom below keeps its room.
+    loading: () => null,
   },
 );
 
@@ -73,6 +69,39 @@ interface OverlayFile {
   file: File;
   bytes: Uint8Array;
   pageCount: number;
+}
+
+/**
+ * The room the lazy page preview takes, kept from the moment the editor
+ * opens, so the preview's arrival moves nothing below it: the square its
+ * sheet is fitted into and its caption's room (`stamp-preview-frame.tsx`).
+ * Copied here, not imported: a module shared by the three editors re-cut
+ * their first-load chunks. `e2e/page-stamp-preview.spec.ts` ("the
+ * preview's arrival moves nothing below it") holds the copies equal.
+ */
+function PreviewRoom({
+  pages,
+  children,
+}: {
+  pages: number;
+  children: ReactNode;
+}) {
+  return (
+    <div className="grid">
+      <div
+        aria-hidden
+        className="flex flex-col items-center gap-2"
+        style={{ gridArea: "1 / 1", visibility: "hidden" }}
+      >
+        <div
+          className="w-full"
+          style={{ aspectRatio: "1 / 1", maxWidth: 320 }}
+        />
+        <div style={{ minHeight: pages > 1 ? 4 * 19.5 + 74 : 4 * 19.5 }} />
+      </div>
+      <div style={{ gridArea: "1 / 1", minWidth: 0 }}>{children}</div>
+    </div>
+  );
 }
 
 export function OverlayRunner() {
@@ -358,27 +387,29 @@ function OverlayEditor({
 
       {overlay && (
         <RunnerSection title="Preview">
-          <OverlayPreview
-            baseBytes={pdf.bytes}
-            basePageCount={pdf.pageCount}
-            overlayBytes={overlay.bytes}
-            firstPage={
-              scope === "some"
-                ? ([...pagesInText(pageInput, pdf.pageCount)].sort(
-                    (a, b) => a - b,
-                  )[0] ?? 0) + 1
-                : 1
-            }
-            opacity={opacity / 100}
-            layer={layer}
-            options={{
-              fit,
-              paging: effectivePaging,
-              ...(scope === "some"
-                ? { pages: [...pagesInText(pageInput, pdf.pageCount)] }
-                : {}),
-            }}
-          />
+          <PreviewRoom pages={pdf.pageCount}>
+            <OverlayPreview
+              baseBytes={pdf.bytes}
+              basePageCount={pdf.pageCount}
+              overlayBytes={overlay.bytes}
+              firstPage={
+                scope === "some"
+                  ? ([...pagesInText(pageInput, pdf.pageCount)].sort(
+                      (a, b) => a - b,
+                    )[0] ?? 0) + 1
+                  : 1
+              }
+              opacity={opacity / 100}
+              layer={layer}
+              options={{
+                fit,
+                paging: effectivePaging,
+                ...(scope === "some"
+                  ? { pages: [...pagesInText(pageInput, pdf.pageCount)] }
+                  : {}),
+              }}
+            />
+          </PreviewRoom>
         </RunnerSection>
       )}
 

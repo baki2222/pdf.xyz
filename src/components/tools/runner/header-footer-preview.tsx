@@ -1,5 +1,6 @@
 "use client";
 
+import { HEADER_FOOTER_STATUS_PX } from "./stamp-preview-frame";
 import { useEffect, useState } from "react";
 import {
   headerFooterPreview,
@@ -25,8 +26,15 @@ export function overlapWarning(bands: readonly ("header" | "footer")[]) {
   if (bands.length === 0) return null;
   const which =
     bands.length === 2 ? "the header and the footer" : `the ${bands[0]}`;
-  return `Text already on this page sits under ${which}, so the two will overlap. A smaller margin moves a line toward the edge and a larger one further in; either, or a smaller font size, can move it clear. Or check that the overlap is what you want.`;
+  return `Text already on this page sits under ${which}, so the two will overlap. A smaller or larger margin, or a smaller font size, can move the lines clear.`;
 }
+
+/** The status box when nothing the PDF stores as text sits under a line. */
+export const NO_OVERLAP =
+  "No text the PDF stores as text sits under the lines on this page. Words inside a picture, such as a scan, are not checked.";
+
+/** The status box while the page's text is read. */
+const CHECKING = "Looking for text under the lines on this page…";
 
 export function HeaderFooterPreview({
   bytes,
@@ -87,6 +95,7 @@ export function HeaderFooterPreview({
       data-chunk={HEADER_FOOTER_PREVIEW_CHUNK}
     >
       <PageStampPreview
+        pageCount={pageCount}
         bytes={bytes}
         index={page - 1}
         sheet={plan?.sheet ?? null}
@@ -118,15 +127,21 @@ export function HeaderFooterPreview({
           </span>
         )}
       </PageStampPreview>
-      {warning && (
-        <p
-          role="status"
-          data-testid="header-footer-overlap"
-          className="border-line bg-wash text-muted rounded-panel border px-4 py-3 text-sm"
-        >
-          {warning}
-        </p>
-      )}
+      {/* Always drawn, at least HEADER_FOOTER_STATUS_PX tall, so its answer
+          arriving late moves nothing below the preview. */}
+      <p
+        role="status"
+        data-testid={warning ? "header-footer-overlap" : "header-footer-clear"}
+        className="border-line bg-wash text-muted rounded-panel border px-4 py-3 text-sm"
+        style={{ minHeight: HEADER_FOOTER_STATUS_PX }}
+      >
+        {warning ??
+          (!plan
+            ? CHECKING
+            : marks.length > 0
+              ? NO_OVERLAP
+              : "No lines on this page, so nothing to check.")}
+      </p>
     </div>
   );
 }

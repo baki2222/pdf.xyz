@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { RunReason } from "@/components/tools/runner/run-reason";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { regionalChoice, useRegionalPaper } from "../use-regional-paper";
 import { Download, Scaling } from "lucide-react";
 import {
@@ -82,14 +82,43 @@ const batch = (props: SinglePdfBatch) => <ResizeBatch {...props} />;
 const ResizePreview = dynamic(
   () => import("./resize-preview").then((m) => m.ResizePreview),
   {
-    loading: () => (
-      <div
-        aria-hidden
-        className="border-line bg-wash rounded-panel h-40 w-full border"
-      />
-    ),
+    // Nothing while it loads: PreviewRoom below keeps its room.
+    loading: () => null,
   },
 );
+
+/**
+ * The room the lazy page preview takes, kept from the moment the editor
+ * opens, so the preview's arrival moves nothing below it: the square its
+ * sheet is fitted into and its caption's room (`stamp-preview-frame.tsx`).
+ * Copied here, not imported: a module shared by the three editors re-cut
+ * their first-load chunks. `e2e/page-stamp-preview.spec.ts` ("the
+ * preview's arrival moves nothing below it") holds the copies equal.
+ */
+function PreviewRoom({
+  pages,
+  children,
+}: {
+  pages: number;
+  children: ReactNode;
+}) {
+  return (
+    <div className="grid">
+      <div
+        aria-hidden
+        className="flex flex-col items-center gap-2"
+        style={{ gridArea: "1 / 1", visibility: "hidden" }}
+      >
+        <div
+          className="w-full"
+          style={{ aspectRatio: "1 / 1", maxWidth: 320 }}
+        />
+        <div style={{ minHeight: pages > 1 ? 4 * 19.5 + 74 : 4 * 19.5 }} />
+      </div>
+      <div style={{ gridArea: "1 / 1", minWidth: 0 }}>{children}</div>
+    </div>
+  );
+}
 
 export function ResizeRunner() {
   return (
@@ -390,25 +419,27 @@ export function ResizeEditor({
       </RunnerSection>
 
       <RunnerSection title="Preview">
-        <ResizePreview
-          bytes={pdf.bytes}
-          pageCount={pdf.pageCount}
-          firstPage={
-            scope === "range"
-              ? ([...pagesInText(rangeInput, pdf.pageCount)].sort(
-                  (a, b) => a - b,
-                )[0] ?? 0) + 1
-              : 1
-          }
-          unit={unit}
-          options={{
-            width: target.width,
-            height: target.height,
-            orientation,
-            mode,
-            ...(margins && !marginProblem ? { margins } : {}),
-          }}
-        />
+        <PreviewRoom pages={pdf.pageCount}>
+          <ResizePreview
+            bytes={pdf.bytes}
+            pageCount={pdf.pageCount}
+            firstPage={
+              scope === "range"
+                ? ([...pagesInText(rangeInput, pdf.pageCount)].sort(
+                    (a, b) => a - b,
+                  )[0] ?? 0) + 1
+                : 1
+            }
+            unit={unit}
+            options={{
+              width: target.width,
+              height: target.height,
+              orientation,
+              mode,
+              ...(margins && !marginProblem ? { margins } : {}),
+            }}
+          />
+        </PreviewRoom>
       </RunnerSection>
 
       <RunnerSection title="Pages">

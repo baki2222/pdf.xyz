@@ -2,6 +2,11 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePageImageState } from "./use-page-image";
+import {
+  STAMP_FRAME_STYLE,
+  STAMP_PREVIEW_WIDTH,
+  stampCaptionPx,
+} from "./stamp-preview-frame";
 
 /**
  * One page as a run will leave it, drawn before the run (audit
@@ -22,8 +27,6 @@ import { usePageImageState } from "./use-page-image";
  * `data-marks` lists the boxes in sheet points for that reading.
  */
 
-/** Width the sheet is drawn at, in CSS pixels. */
-export const STAMP_PREVIEW_WIDTH = 320;
 const PIXEL_RATIO = 2;
 
 /** A box in sheet points, from the sheet's TOP-left. */
@@ -86,6 +89,8 @@ export interface PageStampPreviewProps {
   children?: ReactNode;
   /** The calling preview's own chunk marker, drawn on the figure. */
   chunk?: string;
+  /** Pages in the file: the caption keeps room for a page stepper past 1. */
+  pageCount: number;
 }
 
 const images = new Map<string, Promise<HTMLImageElement | null>>();
@@ -116,6 +121,7 @@ export function PageStampPreview({
   testId,
   children,
   chunk,
+  pageCount,
 }: PageStampPreviewProps) {
   const picture = usePageImageState(bytes, index, STAMP_PREVIEW_WIDTH);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -221,28 +227,40 @@ export function PageStampPreview({
       className="flex flex-col items-center gap-2"
       data-chunk={chunk ?? PAGE_STAMP_PREVIEW_CHUNK}
     >
+      {/* A square frame with the sheet fitted inside it: the figure's
+          height never depends on the page's shape (stamp-preview-frame.tsx). */}
       <div
-        className="rounded-sheet relative w-full overflow-hidden bg-white shadow-md ring-1 ring-black/10"
-        style={{
-          aspectRatio: sheet ? `${sheet.width} / ${sheet.height}` : "3 / 4",
-          maxWidth: STAMP_PREVIEW_WIDTH,
-        }}
+        className="flex w-full items-center justify-center"
+        style={STAMP_FRAME_STYLE}
       >
-        <canvas
-          ref={canvasRef}
-          role="img"
-          aria-label={label}
-          data-testid={testId}
-          data-sheet={sheet ? `${sheet.width} ${sheet.height}` : ""}
-          data-page={JSON.stringify(page ?? null)}
-          data-marks={JSON.stringify(boxes)}
-          data-state={
-            drawn === key && pageState !== "loading" ? "drawn" : "drawing"
-          }
-          className="absolute inset-0 size-full"
-        />
+        <div
+          className="rounded-sheet relative overflow-hidden bg-white shadow-md ring-1 ring-black/10"
+          style={{
+            aspectRatio: sheet ? `${sheet.width} / ${sheet.height}` : "3 / 4",
+            ...(sheet && sheet.width >= sheet.height
+              ? { width: "100%" }
+              : { height: "100%" }),
+          }}
+        >
+          <canvas
+            ref={canvasRef}
+            role="img"
+            aria-label={label}
+            data-testid={testId}
+            data-sheet={sheet ? `${sheet.width} ${sheet.height}` : ""}
+            data-page={JSON.stringify(page ?? null)}
+            data-marks={JSON.stringify(boxes)}
+            data-state={
+              drawn === key && pageState !== "loading" ? "drawn" : "drawing"
+            }
+            className="absolute inset-0 size-full"
+          />
+        </div>
       </div>
-      <figcaption className="text-muted flex flex-col items-center gap-2 text-center text-xs leading-relaxed">
+      <figcaption
+        className="text-muted flex flex-col items-center gap-2 text-center text-xs leading-relaxed"
+        style={{ minHeight: stampCaptionPx(pageCount) }}
+      >
         {pageState === "failed" && (
           <span>
             The page itself could not be drawn, so the marks are shown on a

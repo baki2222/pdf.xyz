@@ -2,7 +2,14 @@
 
 import dynamic from "next/dynamic";
 import { RunReason } from "@/components/tools/runner/run-reason";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Download, PanelTop } from "lucide-react";
 import {
   addHeaderFooter,
@@ -100,14 +107,48 @@ const batch = (props: SinglePdfBatch) => <HeaderFooterBatch {...props} />;
 const HeaderFooterPreview = dynamic(
   () => import("./header-footer-preview").then((m) => m.HeaderFooterPreview),
   {
-    loading: () => (
-      <div
-        aria-hidden
-        className="border-line bg-wash rounded-panel h-40 w-full border"
-      />
-    ),
+    // Nothing while it loads: PreviewRoom below keeps its room.
+    loading: () => null,
   },
 );
+
+/**
+ * The room the lazy page preview takes, kept from the moment the editor
+ * opens, so the preview's arrival moves nothing below it: the square its
+ * sheet is fitted into, its caption's room, and the status box under it
+ * with its gap (`stamp-preview-frame.tsx`).
+ * Copied here, not imported: a module shared by the three editors re-cut
+ * their first-load chunks. `e2e/page-stamp-preview.spec.ts` ("the
+ * preview's arrival moves nothing below it") holds the copies equal.
+ */
+function PreviewRoom({
+  pages,
+  children,
+}: {
+  pages: number;
+  children: ReactNode;
+}) {
+  return (
+    <div className="grid">
+      <div
+        aria-hidden
+        className="flex flex-col items-center gap-2"
+        style={{ gridArea: "1 / 1", visibility: "hidden" }}
+      >
+        <div
+          className="w-full"
+          style={{ aspectRatio: "1 / 1", maxWidth: 320 }}
+        />
+        <div
+          style={{
+            minHeight: (pages > 1 ? 4 * 19.5 + 74 : 4 * 19.5) + 12 + 126,
+          }}
+        />
+      </div>
+      <div style={{ gridArea: "1 / 1", minWidth: 0 }}>{children}</div>
+    </div>
+  );
+}
 
 export function HeaderFooterRunner() {
   return (
@@ -379,24 +420,26 @@ export function HeaderFooterEditor({
       </RunnerSection>
 
       <RunnerSection title="Preview">
-        <HeaderFooterPreview
-          bytes={pdf.bytes}
-          pageCount={pdf.pageCount}
-          firstPage={(plan.stamps[0]?.index ?? 0) + 1}
-          colorHex={inkHex}
-          options={{
-            header: zoneOf(header),
-            footer: zoneOf(footer),
-            startPage,
-            startAt,
-            skipCover,
-            skipLast,
-            fontSize,
-            margin: HEADER_FOOTER_MARGINS[margin],
-            font,
-            date,
-          }}
-        />
+        <PreviewRoom pages={pdf.pageCount}>
+          <HeaderFooterPreview
+            bytes={pdf.bytes}
+            pageCount={pdf.pageCount}
+            firstPage={(plan.stamps[0]?.index ?? 0) + 1}
+            colorHex={inkHex}
+            options={{
+              header: zoneOf(header),
+              footer: zoneOf(footer),
+              startPage,
+              startAt,
+              skipCover,
+              skipLast,
+              fontSize,
+              margin: HEADER_FOOTER_MARGINS[margin],
+              font,
+              date,
+            }}
+          />
+        </PreviewRoom>
       </RunnerSection>
 
       <MoreOptions label="Pages" open={pagesOpen} onToggle={setPagesOpen}>

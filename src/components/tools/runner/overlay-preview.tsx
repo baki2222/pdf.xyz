@@ -97,6 +97,7 @@ export function OverlayPreview({
   }
   return (
     <PageStampPreview
+      pageCount={basePageCount}
       chunk={OVERLAY_PREVIEW_CHUNK}
       bytes={baseBytes}
       index={page - 1}

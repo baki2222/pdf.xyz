@@ -1797,8 +1797,9 @@ const LANE_W2_FETCH_GZ_KB = {
   "Header & Footer's page preview": {
     marker: HEADER_FOOTER_PREVIEW_CHUNK,
     page: "tools/header-footer.html",
-    // 2,768 B (2.703 KB), one chunk (5085)
-    kb: 2.84,
+    // 2,768 B (2.703 KB), one chunk (5085). RE-MEASURED after the review's
+    // fixed-size frame and always-drawn status box: 3,030 B (2.959 KB).
+    kb: 3.11,
   },
   "Header & Footer's reading of the page's text": {
     marker: PAGE_TEXT_BOXES_CHUNK,
@@ -1809,14 +1810,16 @@ const LANE_W2_FETCH_GZ_KB = {
   "Overlay PDF's placement preview": {
     marker: OVERLAY_PREVIEW_CHUNK,
     page: "tools/overlay-pdf.html",
-    // 2,517 B (2.458 KB), one chunk (3140)
-    kb: 2.59,
+    // 2,517 B (2.458 KB), one chunk (3140); after the fixed-size frame,
+    // 2,667 B (2.604 KB).
+    kb: 2.74,
   },
   "Resize PDF's output preview": {
     marker: RESIZE_PREVIEW_CHUNK,
     page: "tools/resize-pdf.html",
-    // 2,793 B (2.728 KB), one chunk (2754)
-    kb: 2.87,
+    // 2,793 B (2.728 KB), one chunk (2754); after the fixed-size frame,
+    // 2,932 B (2.863 KB).
+    kb: 3.01,
   },
   "Add Watermark's one copy per name": {
     marker: WATERMARK_RECIPIENTS_CHUNK,

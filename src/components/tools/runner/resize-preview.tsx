@@ -116,6 +116,7 @@ export function ResizePreview({
   }
   return (
     <PageStampPreview
+      pageCount={pageCount}
       chunk={RESIZE_PREVIEW_CHUNK}
       bytes={bytes}
       index={page - 1}

@@ -382,3 +382,174 @@ test.describe("Crop · a page with its own margins (audit crop-pdf#2)", () => {
     expect(shared).not.toBe(60);
   });
 });
+
+/**
+ * Review of lane w2 (2026-11-29), in the served page: the refusals and
+ * names the review asked for, as a person meets them.
+ */
+test.describe("lane w2 review fixes, served", () => {
+  test("one copy per name refuses more copies than the browser holds, before the run", async ({
+    page,
+  }) => {
+    // 3 MB: a real PDF padded after %%EOF, which readers ignore. 200 MB of
+    // copies is 66 of it.
+    const real = await pdfOf(1);
+    const padded = Buffer.alloc(3 * 1024 * 1024);
+    real.copy(padded);
+    await open(page, "watermark-pdf", padded);
+    await page.getByLabel("Text", { exact: true }).fill("For {name}");
+    await page.getByLabel("One copy per name").check();
+    const list = page.getByLabel("Names, one per line");
+    const names = (n: number) =>
+      Array.from({ length: n }, (_, i) => `Person ${i + 1}`).join("\n");
+    await list.fill(names(100), { timeout: WAIT_MS });
+    const run = page.getByRole("button", { name: "Add watermark" });
+    await expect(run).toHaveAttribute("aria-disabled", "true", {
+      timeout: WAIT_MS,
+    });
+    await expect(page.getByText(/up to 66 names/).first()).toBeVisible({
+      timeout: WAIT_MS,
+    });
+    // Control: within the bound, Run is offered.
+    await list.fill(names(60));
+    await expect(run).not.toHaveAttribute("aria-disabled", "true", {
+      timeout: WAIT_MS,
+    });
+  });
+
+  test("the batch refuses {name} before the run, and sends the user to one file", async ({
+    page,
+  }) => {
+    await page.goto("/tools/watermark-pdf");
+    const input = fileInput(page);
+    await waitForHydration(input);
+    await input.setInputFiles([
+      {
+        name: "alpha.pdf",
+        mimeType: "application/pdf",
+        buffer: await pdfOf(1),
+      },
+      { name: "beta.pdf", mimeType: "application/pdf", buffer: await pdfOf(1) },
+    ]);
+    const run = page.getByRole("button", { name: "Watermark 2 PDFs" });
+    await expect(run).toBeVisible({ timeout: WAIT_MS });
+    await page.getByLabel("Text", { exact: true }).fill("Copy for {name}");
+    await expect(run).toHaveAttribute("aria-disabled", "true", {
+      timeout: WAIT_MS,
+    });
+    await expect(
+      page.getByText(/One copy per name works on one file at a time/),
+    ).toBeVisible({ timeout: WAIT_MS });
+  });
+
+  test("each number style is found alone by its spoken name", async ({
+    page,
+  }) => {
+    await open(page, "page-numbers", await pdfOf(2));
+    const group = page.getByRole("radiogroup", { name: "Number style" });
+    // Strict: exactly one radio answers each name (two did before).
+    await expect(
+      group.getByRole("radio", { name: /uppercase roman/i }),
+    ).toHaveText(/I, II, III/, { timeout: WAIT_MS });
+    await expect(
+      group.getByRole("radio", { name: /lowercase roman/i }),
+    ).toHaveText(/i, ii, iii/, { timeout: WAIT_MS });
+    await expect(group.getByRole("radio", { name: /I, II, III/ })).toHaveCount(
+      1,
+      { timeout: WAIT_MS },
+    );
+  });
+
+  test("the served FAQ says the overlap warning cannot see a picture of text", async ({
+    page,
+  }) => {
+    await page.goto("/tools/header-footer");
+    await expect(
+      page.getByText(/cannot see words that are part of a picture/),
+    ).toBeAttached({ timeout: WAIT_MS });
+  });
+});
+
+/**
+ * The shared preview arrives in its own chunk, after the editor. Review of
+ * lane w2 (2026-11-29): its 160 px stand-in, the page's shape, the caption
+ * and Header & Footer's status box all changed the editor's height after
+ * the pick, moving the About section (continue-chain read CLS 0.08-0.15 in
+ * some runs). Held here directly: the chunk is held back, the About
+ * section's place is read with the stand-in, then again once the preview
+ * has drawn and its status has come in. A landscape page (the shape the
+ * stand-in does not guess) on one page and on two.
+ */
+test.describe("the preview's arrival moves nothing below it", () => {
+  const MARKERS = [
+    "pdfxyz:lazy:header-footer-preview",
+    "pdfxyz:lazy:resize-preview",
+    "pdfxyz:lazy:overlay-preview",
+  ];
+  const aboutTop = (page: Page) =>
+    page
+      .locator("main h2", { hasText: "About this tool" })
+      .evaluate((h2) =>
+        Math.round(
+          (h2.closest("div.grid") ?? h2).getBoundingClientRect().top +
+            window.scrollY,
+        ),
+      );
+
+  for (const [slug, pages, testId] of [
+    ["header-footer", 1, "header-footer-preview"],
+    ["header-footer", 2, "header-footer-preview"],
+    ["resize-pdf", 2, "resize-preview"],
+  ] as const) {
+    test(`${slug}, ${pages} landscape page${pages > 1 ? "s" : ""}`, async ({
+      page,
+    }) => {
+      test.setTimeout(90_000);
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let held = 0;
+      await page.route(/\/_next\/static\/chunks\/.*\.js$/, async (route) => {
+        const response = await route.fetch();
+        const body = await response.text();
+        if (MARKERS.some((m) => body.includes(m))) {
+          held += 1;
+          await gate;
+        }
+        await route.fulfill({ response, body });
+      });
+      // Text across the top edge, so Header & Footer's status is a warning.
+      await open(
+        page,
+        slug,
+        await pdfOf(
+          pages,
+          async (p) => {
+            const font = await p.doc.embedFont(StandardFonts.Helvetica);
+            p.drawText("Letterhead line at the very top", {
+              x: 40,
+              y: 400 - 40,
+              size: 12,
+              font,
+            });
+          },
+          [600, 400],
+        ),
+      );
+      // The editor, with the stand-in where the preview will be.
+      await expect(
+        page.getByRole("heading", { name: "Preview", exact: true }),
+      ).toBeVisible({ timeout: WAIT_MS });
+      if (slug === "header-footer")
+        await page.getByLabel("Header left").fill("Acme Ltd");
+      await expect.poll(() => held, { timeout: WAIT_MS }).toBeGreaterThan(0);
+      const before = await aboutTop(page);
+      release();
+      await drawn(page, testId);
+      if (slug === "header-footer")
+        await expect(page.getByTestId("header-footer-overlap")).toBeVisible({
+          timeout: WAIT_MS,
+        });
+      expect(await aboutTop(page)).toBe(before);
+    });
+  }
+});
