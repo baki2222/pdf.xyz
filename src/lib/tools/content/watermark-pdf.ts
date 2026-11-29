@@ -162,7 +162,7 @@ const content: ToolContent = {
     },
     {
       title: "Put the recipient's name on their copy",
-      body: 'Typing a line such as "Prepared for Northwind — do not forward" on every page tells the reader who the copy was meant for and makes a forwarded copy obvious at a glance.',
+      body: 'Typing a line such as "Prepared for {name}, do not forward" and ticking One copy per name, then pasting the names one per line, makes a separate copy for each person, every page carrying their name, with two or more copies handed over in one ZIP. A forwarded copy shows at a glance who it was meant for.',
     },
     {
       title: "Brand a report with your logo",
@@ -185,7 +185,7 @@ const content: ToolContent = {
     },
     {
       title: "Type the text or pick a picture",
-      body: "In the Watermark section, replace CONFIDENTIAL in the Text field with your own wording, or switch to Image and drop a PNG or JPEG. Add watermark cannot be pressed while the text is empty or holds only spaces, or while no picture is chosen.",
+      body: "In the Watermark section, replace CONFIDENTIAL in the Text field with your own wording, or switch to Image and drop a PNG or JPEG. The Insert buttons add fields that are filled on each page: {page} and {total} become the page's number and the page count, {date} today's date as year-month-day, and {file} the file's name, so the Preview shows the page you are looking at with its own number. Any other word in braces is refused with a note. Tick One copy per name and paste a list of names to get one copy per name, with {name} in the text filled for each; two or more copies come in one ZIP. Add watermark cannot be pressed while the text is empty or holds only spaces, or while no picture is chosen.",
     },
     {
       title: "Set the appearance",
@@ -204,7 +204,7 @@ const content: ToolContent = {
   faqs: [
     {
       q: "Can I watermark several PDFs at once?",
-      a: `Yes. Add two or more PDFs and they open as a batch list, with one watermark for them all: the same text or picture, Opacity, Rotation, position or tiling, and pages. ${WATERMARK_BATCH_PAGES_NOTE} Size, font, color and layer are the single-file defaults. Press Watermark with the number of files and each one is stamped in turn, in your browser, with nothing uploaded. Download a file from its row, or press Download all for ${SETTINGS_BATCH_TOOLS["watermark-pdf"].zipName}. ${batchLimitsSentence()}`,
+      a: `Yes. Add two or more PDFs and they open as a batch list, with one watermark for them all: the same text or picture, Opacity, Rotation, position or tiling, and pages. ${WATERMARK_BATCH_PAGES_NOTE} Size, font, color and layer are the single-file defaults, {file} is each file's own name, and One copy per name is in the single-file editor only. Press Watermark with the number of files and each one is stamped in turn, in your browser, with nothing uploaded. Download a file from its row, or press Download all for ${SETTINGS_BATCH_TOOLS["watermark-pdf"].zipName}. ${batchLimitsSentence()}`,
     },
     {
       q: "Can I watermark only some pages, or move the mark off-center?",

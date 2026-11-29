@@ -8,7 +8,7 @@ import {
   type RasterImageFormat,
 } from "./pdf-lib";
 import { PdfEngineError } from "./engine";
-import { outputName } from "./files";
+import { baseName, outputName } from "./files";
 import { PageRangeError, parsePageList } from "./ranges";
 import { MAX_IMAGE_BYTES, MAX_IMAGE_MB } from "@/lib/tools/limits";
 import {
@@ -179,16 +179,161 @@ export interface WatermarkOptions {
   layer?: WatermarkLayer;
   /** Stamp this image instead of the text. */
   image?: WatermarkImage;
+  /** What `{date}`, `{file}` and `{name}` in the text are filled with. */
+  fields?: WatermarkFields;
 }
 
-export function validateWatermarkText(text: string): void {
+/**
+ * The fields watermark text can hold (audit watermark-pdf#3, 2026-11-29):
+ * the page's number ({page}, or {n}), the page count ({total}, or {pages}),
+ * the date, the file's name and, for one copy per recipient, the name.
+ * Every other word in braces is refused before the run, as Add Page Numbers
+ * refuses its own unknown tokens.
+ */
+export const WATERMARK_TOKENS = [
+  "page",
+  "n",
+  "total",
+  "pages",
+  "date",
+  "file",
+  "name",
+] as const;
+
+/** What the fields are filled with, besides the page's own numbers. */
+export interface WatermarkFields {
+  /** The `{date}` value; the runner supplies the reader's local date. */
+  date?: string;
+  /** The `{file}` value: the source file's name without its extension. */
+  file?: string;
+  /** The `{name}` value: one recipient's name. */
+  name?: string;
+}
+
+/** A word in braces: a field, or an attempt at one. */
+const ANY_FIELD = /\{([a-z][a-z0-9_]*)\}/gi;
+
+/** Today as YYYY-MM-DD in local time: `{date}` when the caller gives none. */
+function localDate(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/**
+ * `text` with its fields filled for one page. Text without fields comes back
+ * exactly as typed. The page numbers count every page of the document, so
+ * page 3 of 5 reads 3 and 5 whichever pages are stamped.
+ */
+export function fillWatermarkText(
+  text: string,
+  values: { page: number; total: number } & WatermarkFields,
+): string {
+  if (!text.includes("{")) return text;
+  return text.replace(ANY_FIELD, (whole, word: string) => {
+    switch (word.toLowerCase()) {
+      case "page":
+      case "n":
+        return String(values.page);
+      case "total":
+      case "pages":
+        return String(values.total);
+      case "date":
+        return values.date ?? localDate();
+      case "file":
+        return values.file ?? "document";
+      case "name":
+        return values.name ?? whole;
+      default:
+        return whole;
+    }
+  });
+}
+
+export function validateWatermarkText(
+  text: string,
+  context: { names?: boolean } = {},
+): void {
   if (text.trim().length === 0) {
     throw new PdfEngineError("Enter the watermark text to stamp.");
+  }
+  for (const [token, word] of text.matchAll(ANY_FIELD)) {
+    const key = word!.toLowerCase();
+    if (!(WATERMARK_TOKENS as readonly string[]).includes(key)) {
+      const known = WATERMARK_TOKENS.filter((t) => t !== "name")
+        .map((t) => `{${t}}`)
+        .join(", ");
+      throw new PdfEngineError(
+        `A watermark cannot fill "${token}". Use ${known}, or {name} with a list of names.`,
+      );
+    }
+    if (key === "name" && !context.names) {
+      throw new PdfEngineError(
+        "{name} is filled from a list of names. Add the names under One copy per name, or take {name} out of the text.",
+      );
+    }
   }
 }
 
 export function watermarkedOutputName(sourceName: string): string {
   return outputName(sourceName || "document", "watermarked");
+}
+
+/** The most names one run makes copies for. */
+export const WATERMARK_MAX_RECIPIENTS = 100;
+
+/** One name per line: blank lines and repeats are left out. */
+export function recipientNames(list: string): string[] {
+  const out: string[] = [];
+  for (const line of list.split(/\r?\n/)) {
+    const name = line.trim();
+    if (name.length > 0 && !out.includes(name)) out.push(name);
+  }
+  return out;
+}
+
+/** The file one recipient's copy is saved as: report-Ann-watermarked.pdf. */
+export function recipientOutputName(sourceName: string, name: string): string {
+  return outputName(
+    `${baseName(sourceName || "document")}-${name}.pdf`,
+    "watermarked",
+  );
+}
+
+/**
+ * One watermarked copy per name, each with `{name}` filled with its own name
+ * and every other field as {@link watermarkPdf} fills it. The copies are made
+ * one after another, so memory holds one working document at a time.
+ */
+export async function watermarkForRecipients(
+  bytes: Uint8Array,
+  text: string,
+  names: readonly string[],
+  options: WatermarkOptions & { sourceName: string },
+): Promise<{ name: string; bytes: Uint8Array; report: WatermarkReport }[]> {
+  if (names.length === 0)
+    throw new PdfEngineError("Add at least one name, one per line.");
+  if (names.length > WATERMARK_MAX_RECIPIENTS)
+    throw new PdfEngineError(
+      `One run makes up to ${WATERMARK_MAX_RECIPIENTS} copies, and this list has ${names.length} names. Split the list and run it in parts.`,
+    );
+  if (!/\{name\}/i.test(text))
+    throw new PdfEngineError(
+      "Put {name} in the watermark text where each name should go, for example Prepared for {name}.",
+    );
+  const out = [];
+  for (const name of names) {
+    const report = await watermarkPdf(bytes, text, {
+      ...options,
+      fields: { ...options.fields, name },
+    });
+    out.push({
+      name: recipientOutputName(options.sourceName, name),
+      bytes: report.bytes,
+      report,
+    });
+  }
+  return out;
 }
 
 export interface WatermarkReport {
@@ -369,7 +514,8 @@ export async function watermarkPdf(
   options: WatermarkOptions = {},
 ): Promise<WatermarkReport> {
   const image = options.image;
-  if (!image) validateWatermarkText(text);
+  if (!image)
+    validateWatermarkText(text, { names: options.fields?.name !== undefined });
   const imageProblem = image ? watermarkImageProblem(image.bytes) : null;
   if (imageProblem) throw new PdfEngineError(imageProblem);
   const imageFormat = image ? watermarkImageFormat(image.bytes) : null;
@@ -404,12 +550,28 @@ export async function watermarkPdf(
     aspect = shown.height / shown.width;
   }
 
-  // One string, drawn on every stamped page — the whole corpus this document
-  // stamps. Not embedded at all for an image mark.
+  // Each stamped page's own string, its fields filled (`{page}` differs page
+  // to page) — the whole corpus this document stamps, so the face is chosen
+  // from what is DRAWN. One string for every page when the text has no
+  // fields. Not embedded at all for an image mark.
+  const textOf = new Map(
+    targets.map((index) => [
+      index,
+      fillWatermarkText(value, {
+        page: index + 1,
+        total: pages.length,
+        ...options.fields,
+      }).trim(),
+    ]),
+  );
   const font = embedded
     ? null
-    : await embedStampFont(doc, [value], "bold", options.font);
-  const textWidth = font ? font.widthOfTextAtSize(value, fontSize) : 0;
+    : await embedStampFont(
+        doc,
+        [...new Set(textOf.values())].filter((t) => t.length > 0),
+        "bold",
+        options.font,
+      );
   const textHeight = font ? font.heightAtSize(fontSize) : 0;
 
   let shrunkPages = 0;
@@ -418,6 +580,9 @@ export async function watermarkPdf(
 
   for (const index of targets) {
     const page = pages[index]!;
+    const pageText = textOf.get(index) ?? "";
+    if (!embedded && pageText.length === 0) continue;
+    const textWidth = font ? font.widthOfTextAtSize(pageText, fontSize) : 0;
     await isolatePageContent(page);
     const box = visibleBox(page);
     const pageRotation = page.getRotation().angle;
@@ -452,7 +617,7 @@ export async function watermarkPdf(
         });
       } else {
         // Font metrics are linear in size, so the scaled box is exact.
-        page.drawText(value, {
+        page.drawText(pageText, {
           x: spot.x,
           y: spot.y,
           size: fontSize * scale,

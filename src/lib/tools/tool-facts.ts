@@ -660,6 +660,13 @@ const FACTS: Record<string, readonly ToolFact[]> = {
       // watermarkPdf, both read back from the output by stamp-options.test.ts.
       value: `Diagonal across the middle by default; any of ${STAMP_POSITIONS.length} positions, or tiled in rows across the page, on every page or only the ones you list.`,
     },
+    {
+      label: "Fields and copies",
+      // fillWatermarkText's fields and watermarkForRecipients, both read back
+      // from saved pages (and the unpacked ZIP) by watermark-tokens.test.ts.
+      value:
+        "Text can hold {page}, {total}, {date} and {file}, filled on each page, and a list of names makes one copy per name, with {name} filled, handed over in a ZIP when there is more than one.",
+    },
   ],
   "page-numbers": [
     {

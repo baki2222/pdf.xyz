@@ -25,6 +25,11 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import { perImageZipName } from "@/lib/pdf/image-to-pdf";
 import { JPEG_30X20 } from "@/tests/jpeg-fixtures";
 import { SplitEditor } from "./split-runner";
+import { WatermarkRecipientsResult } from "./watermark-recipients";
+import {
+  recipientOutputName,
+  watermarkForRecipients,
+} from "@/lib/pdf/watermark";
 import {
   ZIP_OUT_OF_MEMORY_MESSAGE,
   zipFailureMessage,
@@ -310,6 +315,37 @@ const SCENARIOS: Record<string, () => Promise<Mounted>> = {
       filename: perImageZipName("jpg", "harbour.jpg"),
       check: async (entries) => {
         expect([...entries.keys()]).toEqual(["harbour.pdf", "hill.pdf"]);
+        for (const bytes of entries.values())
+          expect(await pageCountOf(bytes)).toBe(1);
+      },
+    };
+  },
+
+  // Add Watermark's one copy per name (audit watermark-pdf#3, 2026-11-29):
+  // two real copies from the engine, each carrying its own name.
+  "src/components/tools/runner/watermark-recipients.tsx": async () => {
+    const files = await watermarkForRecipients(
+      await pdfWithPages(1),
+      "For {name}",
+      ["Ann", "Bob"],
+      { sourceName: "deal.pdf" },
+    );
+    render(
+      <WatermarkRecipientsResult
+        files={files}
+        sourceName="deal.pdf"
+        onReset={() => {}}
+        onAdjust={() => {}}
+      />,
+    );
+    return {
+      button: () =>
+        screen.getByRole("button", { name: /download zip \(2 pdfs\)/i }),
+      filename: "deal-watermarked.zip",
+      check: async (entries) => {
+        expect([...entries.keys()].sort()).toEqual(
+          ["Ann", "Bob"].map((n) => recipientOutputName("deal.pdf", n)).sort(),
+        );
         for (const bytes of entries.values())
           expect(await pageCountOf(bytes)).toBe(1);
       },

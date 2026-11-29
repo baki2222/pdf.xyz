@@ -1,5 +1,6 @@
 "use client";
 
+import { baseName } from "@/lib/pdf/files";
 import { useCallback, useMemo, useState } from "react";
 import { ImageIcon, X } from "lucide-react";
 import {
@@ -53,6 +54,8 @@ export async function watermarkOneFile(
 ): Promise<BatchFileOutput> {
   const report = await watermarkPdf(bytes, mark.image ? "" : mark.text, {
     ...options,
+    // {file} is each file's own name; {page} and {total} count its own pages.
+    fields: { file: baseName(file.name) },
     ...(mark.image ? { image: mark.image } : {}),
   });
   const plural = (n: number) => (n === 1 ? "" : "s");
