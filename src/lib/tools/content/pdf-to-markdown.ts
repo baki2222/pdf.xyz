@@ -174,7 +174,7 @@ const content: ToolContent = {
     },
     {
       q: `How is this different from ${textName}?`,
-      a: `Both read the text with the same in-browser extraction. ${textName} writes a .txt file that keeps the PDF's line breaks and adds no page markers unless you ask for them; PDF to Markdown joins those lines into paragraphs, turns larger or bold lines into headings, splits out list lines and adds the title and page headings.`,
+      a: `Both read the text with the same in-browser extraction. ${textName} writes a .txt file that keeps the PDF's line breaks and adds no page markers unless you ask for them; PDF to Markdown joins those lines into paragraphs, turns larger lines into headings (a short bold line too, when a paragraph of ordinary text follows it), splits out list lines and adds the title and page headings.`,
     },
     {
       q: "Will it open a PDF that has a password or copy restrictions?",

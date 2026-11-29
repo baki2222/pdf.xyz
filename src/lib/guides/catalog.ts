@@ -5923,7 +5923,7 @@ export const guides: Guide[] = [
       },
       {
         question: `How is this different from ${nameOf("pdf-to-text")}?`,
-        answer: `Both read the same text in your browser. ${nameOf("pdf-to-text")} writes a plain .txt file with the PDF's line breaks and, unless you ask for them, no page markers; ${nameOf("pdf-to-markdown")} joins lines into paragraphs, turns larger or bold lines into headings, keeps list lines apart and adds the title and page headings.`,
+        answer: `Both read the same text in your browser. ${nameOf("pdf-to-text")} writes a plain .txt file with the PDF's line breaks and, unless you ask for them, no page markers; ${nameOf("pdf-to-markdown")} joins lines into paragraphs, turns larger lines into headings (a short bold line too, when a paragraph of ordinary text follows it), keeps list lines apart and adds the title and page headings.`,
       },
       {
         question: "Can it convert a password-protected PDF?",
