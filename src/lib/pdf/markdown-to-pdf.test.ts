@@ -452,9 +452,11 @@ describe("the inline tokenizer stays linear up to the source cap", () => {
   // until CI prints the ratio: depth 32 is O(32n), still linear, about 5-9x
   // the current time by the audit's cost model, so the mutant that proves
   // this ratio is depth 128 (`MAX_LABEL_DEPTH` 3 -> 128), roughly 15-60x.
-  // The test's timeout is the asserting time check while the records only
-  // record (on the pending list: `levels` stays k at depth 128, witness
-  // audit 2026-11-22): four samples took 5,904 ms (images) and 5,163 ms (links) on PR
+  // Both records ASSERT since the 2026-11-29 calibration (10 CI runs, 4
+  // on slow runners; CI max 3.03 against 10, 1,969 ms against 6 s). Until
+  // then the test's timeout was the asserting time check and the records
+  // only recorded (on the pending list: `levels` stays k at depth 128,
+  // witness audit 2026-11-22): four samples took 5,904 ms (images) and 5,163 ms (links) on PR
   // #393's run 44957052119, so 15 s (WAS 30 s) is 2.5x. The ceiling record:
   // 1,934 ms best there, 2,998 ms one sample in the audit, so 6 s is 2x.
   it.each(NESTED_OPENERS)(
@@ -474,11 +476,9 @@ describe("the inline tokenizer stays linear up to the source cap", () => {
       const levels = occurrences(first.text, "b");
       expect(levels).toBe(k);
       expectRatioBelow("md-nested-vs-brackets", nested, control, 10, {
-        mode: "measure",
         instance: label,
       });
       expectFasterThan("md-nested-ceiling", nested, 6_000, {
-        mode: "measure",
         instance: label,
       });
     },
@@ -686,13 +686,13 @@ describe("a table stays renderable up to the source cap", () => {
       // times sit inside the health check's test, whose CI maximum was
       // 10,955 ms (44346859633), so 2.74x is measured, not inferred; a
       // `flatMs * 6`-style ratio would swap that for an uncalibrated
-      // constant. Routed, so each shape's own CI time is printed; it records
-      // until the harvest calibrates it, on the pending list: `cells` (the
-      // table reached the page as the shape it was built as) cannot see a
-      // cost — a 35 s busy-wait in drawTable left it at n (witness audit
-      // 2026-11-22) — so meanwhile only the child's kill fails on time.
+      // constant. Routed, so each shape's own CI time is printed. It ASSERTS
+      // since the 2026-11-29 calibration (10 CI runs, 4 on slow runners, CI
+      // max 4,835 ms against 30 s). Until then it recorded, on the pending
+      // list: `cells` (the table reached the page as the shape it was built
+      // as) cannot see a cost — a 35 s busy-wait in drawTable left it at n
+      // (witness audit 2026-11-22) — so only the child's kill failed on time.
       expectFasterThan("md-table-render", result.ms, 30_000, {
-        mode: "measure",
         instance: name,
       });
 

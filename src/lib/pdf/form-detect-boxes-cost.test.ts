@@ -185,7 +185,6 @@ describe("cost of entry boxes and stacked lines stays linear in the page's size"
       expect(result.proposals).toEqual([]);
     }
     expectRatioBelow("S4 entry boxes", b!.ms, a!.ms, BOXES_BOUND, {
-      mode: "measure",
       detail: `${b!.calls} / ${a!.calls} calls`,
     });
   }, 120_000);
@@ -215,7 +214,6 @@ describe("cost of entry boxes and stacked lines stays linear in the page's size"
       }
     }
     expectRatioBelow("S4 stacks", b!.ms, a!.ms, STACKS_BOUND, {
-      mode: "measure",
       detail: `${b!.calls} / ${a!.calls} calls`,
     });
   }, 120_000);
@@ -260,21 +258,17 @@ describe("cost of entry boxes and stacked lines stays linear in the page's size"
  * [time-bound] lines are the check; a reading over half a bound there is
  * grounds to recalibrate.
  *
- * MEASURE MODE, AND WHY (2026-11-22). Until then these were assertions.
- * #390 (the time-bound instrument) holds every new wall-clock check to
- * src/tests/time-bound.ts, and an assert-mode bound to a CI calibration
- * (n >= 5 runs, one on a slow runner) that does not exist yet; its debt
- * list may not grow. So these two bounds RECORD and do not fail.
+ * ASSERTED again since the 2026-11-29 calibration
+ * (time-bounds.calibration.json): 10 CI runs, 4 on slow runners, CI max
+ * 20.8 (entry boxes) and 22.4 (stacks) against 45.
  *
- * They are listed in src/tests/wall-clock-pending.ts and name NO witness.
- * The health checks above (both pages read as expected, so the ratio
- * compares like with like) are not a witness: they check what the page
- * finds, not what it costs, and a quadratic step passes them every time.
- * Naming them as a witness would claim cost was still guarded when it was
- * not (CLAUDE.md rule 2). The pending list says so on every CI run.
- *
- * Owed: turn both back to assert once src/tests/time-bounds.calibration.json
- * holds these ids, and remove the two pending entries.
+ * From 2026-11-22 to that harvest they were measure mode: #390 (the
+ * time-bound instrument) holds an assert-mode bound to a CI calibration
+ * that did not exist yet. They were on src/tests/wall-clock-pending.ts and
+ * named NO witness. The health checks above (both pages read as expected,
+ * so the ratio compares like with like) are not a witness: they check what
+ * the page finds, not what it costs, and a quadratic step passes them
+ * every time (CLAUDE.md rule 2).
  */
 const BOXES_BOUND = 45;
 const STACKS_BOUND = 45;
