@@ -3365,7 +3365,7 @@ export const guides: Guide[] = [
       "turn a pdf into a presentation",
     ],
     intro: [
-      `To convert a PDF to PowerPoint, open ${nameOf("pdf-to-powerpoint")}, add your PDF, press Export PPTX, and download the .pptx file. Each page becomes one slide, in page order, and the slides take the size and shape of the first page.`,
+      `To convert a PDF to PowerPoint, open ${nameOf("pdf-to-powerpoint")}, add your PDF, press Export PPTX, and download the .pptx file. Each page becomes one slide, in page order, and the slides take the size and shape most of the pages share.`,
       "On each slide, a photo or screenshot from the page sits where the page shows it, as a picture of its own. Every line of selectable text becomes a text box at its place, in its size, weight and colour, set in a font matched to the PDF's. Lines, boxes, backgrounds and other drawing come across as pictures, stacked in the order the page paints them.",
       `${nameOf("pdf-to-powerpoint")} runs on a secure server rather than in your browser. Your PDF, up to ${ceilingMb("pdf-to-powerpoint")} MB, travels over an encrypted connection, and our server deletes it when the job finishes. The download link stops working after ${DEFAULT_RETENTION.outputTtlMinutes} minutes.`,
     ],
@@ -3427,7 +3427,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-29",
-    updated: "2026-11-08",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-convert-word-to-pdf",

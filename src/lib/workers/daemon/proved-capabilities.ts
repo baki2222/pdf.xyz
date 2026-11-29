@@ -73,6 +73,7 @@ import {
   provesDocxTableWraps,
   provesDocxTextTables,
   provesDocxTypefaces,
+  provesPptxCommonSlideSize,
   provesPptxPictures,
   provesPptxPresentationChain,
 } from "@/lib/workers/pdf-office-export/capability";
@@ -233,6 +234,13 @@ export const PROVED_CAPABILITIES = defineProvers({
   // the executor on the daemon's registry and the image's own runner.
   sheetPageSetupAnyFormat: {
     prove: (env) => provesSheetPageSetupAnyFormat(env),
+    parse: bool,
+  },
+  // Audit wave 2 pdf-to-powerpoint#3: a portrait cover and three wide pages
+  // through the executor on the image's own extractor and page reader; the
+  // deck must take the wide pages' size.
+  pptxCommonSlideSize: {
+    prove: (env) => provesPptxCommonSlideSize(pdfOfficeExportDeps(env)),
     parse: bool,
   },
 });

@@ -714,6 +714,15 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     subject: /\bsaved as an \.xlsx\b/i,
     catalogueCopy: true,
   },
+  pptxCommonSlideSize: {
+    // Added 2026-11-29 with the key (audit wave 2 pdf-to-powerpoint#3).
+    // The sentences about the deck's slide size: "the shape most of its
+    // pages share", the shape the page, tool facts and guide use.
+    // TRUE: stated with no hedge (the publish workflow ships the worker
+    // image with the page).
+    subject: /\bshape most of (?:its|the) pages share\b/i,
+    catalogueCopy: true,
+  },
 };
 
 /* ------------------------------------------------------------------ *

@@ -55,6 +55,7 @@ const BEAT: WorkerHeartbeat = {
     requestSignatureLabels: true,
     pdfaUnicodeDocInfo: true,
     docxTextTables: true,
+    pptxCommonSlideSize: true,
     sheetPageSetupAnyFormat: true,
     htmlAdBlock: true,
   },

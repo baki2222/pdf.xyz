@@ -155,7 +155,10 @@ jobs:
       # there. This runs each generated fixture through the REAL engine, turns
       # the deck back into a PDF with the LibreOffice runner PowerPoint to PDF
       # uses, and compares the pages; the text-only deck shipped until
-      # 2026-10-10 and a blank deck must both FAIL the same bound. No user
+      # 2026-10-10 and a blank deck must both FAIL the same bound. Since
+      # 2026-11-29 (audit wave 2 pdf-to-powerpoint#3) provesPptxCommonSlideSize
+      # (the heartbeat's pptxCommonSlideSize) must be true too: a portrait
+      # cover and three wide pages give a deck of the wide size. No user
       # document, cloud service, secret, queue or store; content-free output.
       - name: Worker image PDF to PowerPoint round-trip fidelity proof (inside the built worker image)
         run: docker run --rm pdfxyz-worker:ci pnpm worker:pptx-fidelity-proof

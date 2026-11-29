@@ -480,6 +480,15 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "Excel to PDF applies Orientation and Fit all columns on the page width to a .csv, .xls or .ods, instead of refusing them",
     proves: provenByFlag,
   },
+  pptxCommonSlideSize: {
+    label: "PDF to PowerPoint's slide size",
+    promise:
+      // Audit wave 2 pdf-to-powerpoint#3. The catalogue says the slides
+      // take the size most pages share; an image that reads false here
+      // sizes every slide from page 1.
+      "PDF to PowerPoint gives the slides the size most of the PDF's pages share, instead of always the first page's size",
+    proves: provenByFlag,
+  },
 };
 
 /** One capability the subsystem asks the running worker about. */

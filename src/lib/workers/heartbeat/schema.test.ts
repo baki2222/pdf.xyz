@@ -46,6 +46,7 @@ const CAPS: HeartbeatCapabilities = {
   requestSignatureLabels: true,
   pdfaUnicodeDocInfo: true,
   docxTextTables: true,
+  pptxCommonSlideSize: true,
   sheetPageSetupAnyFormat: true,
   htmlAdBlock: true,
 };
@@ -128,6 +129,7 @@ describe("buildHeartbeat / serialize / parse", () => {
       requestSignatureLabels: false,
       pdfaUnicodeDocInfo: false,
       docxTextTables: false,
+      pptxCommonSlideSize: false,
       sheetPageSetupAnyFormat: false,
       htmlAdBlock: false,
     });
@@ -294,6 +296,7 @@ describe("buildHeartbeat / serialize / parse", () => {
         requestSignatureLabels: false,
         pdfaUnicodeDocInfo: false,
         docxTextTables: false,
+        pptxCommonSlideSize: false,
         sheetPageSetupAnyFormat: false,
         htmlAdBlock: false,
       },

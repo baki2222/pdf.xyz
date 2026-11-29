@@ -591,6 +591,20 @@ export interface HeartbeatCapabilities {
    * carries this. The absence parses as `false`.
    */
   readonly sheetPageSetupAnyFormat: boolean;
+  /**
+   * This image's PDF to PowerPoint gives the deck the size MOST of the PDF's
+   * pages share, a tie going to the earliest page (audit wave 2
+   * pdf-to-powerpoint#3, `deck-from-scan.ts` `deckSlidePage`). An older
+   * image sizes every slide from page 1, so wide pages after a portrait
+   * cover shrink to a band.
+   *
+   * PROVEN AT START-UP (`pdf-office-export/capability.ts`,
+   * `provesPptxCommonSlideSize`): a portrait cover and three 960 × 540
+   * pages through the executor's order on `pdfOfficeExportDeps(env)`; true
+   * only when the delivered .pptx's `p:sldSz` is 960 × 540 points and slide
+   * 2's text starts where the page drew it. The absence parses as `false`.
+   */
+  readonly pptxCommonSlideSize: boolean;
 }
 
 /**

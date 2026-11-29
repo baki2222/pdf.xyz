@@ -6,8 +6,9 @@
  *
  * ── SLIDE SIZE ──────────────────────────────────────────────────────────────
  *
- * A .pptx has ONE slide size. It is the first page's, as displayed (its
- * /Rotate applied), clamped into `ST_SlideSizeCoordinate` (1 in – 56 in) by a
+ * A .pptx has ONE slide size. It is the size most pages share, as displayed
+ * (their /Rotate applied; a tie goes to the earliest page, see
+ * {@link deckSlidePage}; until 2026-11-29 it was always page 1's), clamped into `ST_SlideSizeCoordinate` (1 in – 56 in) by a
  * uniform scale, so a receipt strip or an A0 poster still opens. Every page is
  * then fitted inside the slide, centred, aspect kept — the same mapping the
  * fidelity instrument compares through (`./fidelity`, `fitCentred`).
@@ -81,7 +82,7 @@ function metricsFor(typeface: string) {
   return TYPEFACE_METRICS[typeface] ?? DEFAULT_METRICS;
 }
 
-/** The deck's slide size for a first page of `width` × `height` points. */
+/** The deck's slide size for a page of `width` × `height` points ({@link deckSlidePage}). */
 export function slideSizeFor(
   width: number,
   height: number,
@@ -196,11 +197,37 @@ function pictureShape(
   };
 }
 
+/**
+ * The page whose size the deck's slides take (audit wave 2
+ * pdf-to-powerpoint#3): the size MOST pages share, sizes counted to the
+ * nearest point; a tie goes to the earliest page among the tied sizes, so
+ * page 1 wins unless another size outnumbers it. Until 2026-11-29 it was
+ * always page 1, and a portrait cover shrank every landscape slide after it
+ * to a band about 64% wide.
+ */
+export function deckSlidePage<
+  P extends { pageNumber: number; width: number; height: number },
+>(pages: readonly P[]): P | undefined {
+  const groups = new Map<string, { first: P; count: number }>();
+  for (const page of pages) {
+    const key = `${Math.round(page.width)}x${Math.round(page.height)}`;
+    const group = groups.get(key);
+    if (group) group.count += 1;
+    else groups.set(key, { first: page, count: 1 });
+  }
+  let best: { first: P; count: number } | undefined;
+  // Map keeps insertion order, i.e. the order each size first appears, so a
+  // strict `>` leaves a tie with the earlier size.
+  for (const group of groups.values())
+    if (!best || group.count > best.count) best = group;
+  return best?.first;
+}
+
 /** The deck for a scan: one slide per page, shapes in paint order. */
 export function deckFromScan(scan: PdfPageScan): PptxDeck {
-  const first = scan.pages[0];
-  const size = first
-    ? slideSizeFor(first.width, first.height)
+  const sizing = deckSlidePage(scan.pages);
+  const size = sizing
+    ? slideSizeFor(sizing.width, sizing.height)
     : slideSizeFor(720, 540);
   const slides = scan.pages.map((page) => {
     const fit = fitCentred(
