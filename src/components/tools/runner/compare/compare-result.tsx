@@ -615,7 +615,7 @@ export function CompareChanges({
     | { heading: number }
     | { row: string }
     | { list: true }
-    | { pages: true }
+    | { pages: true; keepFocus?: true }
     | null
   >(null);
   const id = useId();
@@ -685,7 +685,18 @@ export function CompareChanges({
     }
     if ("pages" in want) {
       const slot = pagesSlot.current;
-      if (slot) revealInWindow(slot, bar.current);
+      // A move keeps focus where it was. If that is in the bar, it stays in
+      // the window too: on a phone the bar scrolls with the page, and
+      // revealing the pages alone put the focused Next 245 px above the
+      // screen (review of #406).
+      const active = document.activeElement;
+      const keep =
+        want.keepFocus &&
+        active instanceof HTMLElement &&
+        bar.current?.contains(active)
+          ? active
+          : null;
+      if (slot) revealInWindow(slot, bar.current, keep);
       return;
     }
     const heading = headings.current[want.heading];
@@ -713,8 +724,9 @@ export function CompareChanges({
       setDrawn(withMoreHunks(drawn, hunks, rowsShown, next + 1));
     if (showPages) {
       // The pages move instead of the list: no hidden heading takes focus,
-      // and on a phone (the bar is not pinned) the pages come into view.
-      focusNext.current = { pages: true };
+      // and on a phone (the bar is not pinned) the pages come into view as
+      // far as keeps the focused control in view too.
+      focusNext.current = { pages: true, keepFocus: true };
       setNavToken((t) => t + 1);
     } else {
       focusNext.current = { heading: next };
@@ -1239,8 +1251,17 @@ function ComparePagesHost({
  * scrolls inside itself, and at 375 px the list itself sat below the screen,
  * so focus and the change were both out of sight (second review of audit
  * compare-pdf#4).
+ *
+ * `keep`, an element above `el` that must stay in the window as well (the
+ * focused Next or Previous): when the bar is not pinned the window scrolls
+ * no further than puts it at the top, so `el` comes up as far as that
+ * allows. A pinned bar is always in view, and `keep` changes nothing.
  */
-function revealInWindow(el: HTMLElement, bar: HTMLElement | null): void {
+function revealInWindow(
+  el: HTMLElement,
+  bar: HTMLElement | null,
+  keep: HTMLElement | null = null,
+): void {
   // The site header's height, `--sf-header-h`, is in rem (3.5rem): read as
   // a bare number it was 3.5 px, and the heading landed under the header.
   const root = getComputedStyle(document.documentElement);
@@ -1256,6 +1277,10 @@ function revealInWindow(el: HTMLElement, bar: HTMLElement | null): void {
   const r = el.getBoundingClientRect();
   // Room for the heading and a few of its rows below it.
   const room = Math.min(160, window.innerHeight - top);
-  if (r.top < top || r.top + room > window.innerHeight)
-    window.scrollBy({ top: r.top - top - 8 });
+  if (r.top < top || r.top + room > window.innerHeight) {
+    let by = r.top - top - 8;
+    if (keep && !pinned)
+      by = Math.min(by, keep.getBoundingClientRect().top - top - 8);
+    window.scrollBy({ top: by });
+  }
 }
