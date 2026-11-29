@@ -25,11 +25,14 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import { perImageZipName } from "@/lib/pdf/image-to-pdf";
 import { JPEG_30X20 } from "@/tests/jpeg-fixtures";
 import { SplitEditor } from "./split-runner";
-import { WatermarkRecipientsResult } from "./watermark-recipients";
+import {
+  RECIPIENTS_ZIP_FALLBACK,
+  WatermarkRecipientsResult,
+} from "./watermark-recipients";
 import {
   recipientOutputName,
   watermarkForRecipients,
-} from "@/lib/pdf/watermark";
+} from "@/lib/pdf/watermark-recipients";
 import {
   ZIP_OUT_OF_MEMORY_MESSAGE,
   zipFailureMessage,
@@ -154,6 +157,8 @@ interface Mounted {
   button: () => HTMLElement;
   filename: string;
   check: (entries: Map<string, Uint8Array>) => Promise<void>;
+  /** The sentence this caller appends to the failure (its own way round). */
+  fallback?: string;
 }
 
 /**
@@ -342,6 +347,8 @@ const SCENARIOS: Record<string, () => Promise<Mounted>> = {
       button: () =>
         screen.getByRole("button", { name: /download zip \(2 pdfs\)/i }),
       filename: "deal-watermarked.zip",
+      // Fewer names, not the generic "fewer pages or files" (review, 11-29).
+      fallback: RECIPIENTS_ZIP_FALLBACK,
       check: async (entries) => {
         expect([...entries.keys()].sort()).toEqual(
           ["Ann", "Bob"].map((n) => recipientOutputName("deal.pdf", n)).sort(),
@@ -413,6 +420,10 @@ describe("Download ZIP — a failed archive is reported, a good one is delivered
       );
       const alert = await screen.findByRole("alert", {}, { timeout: WAIT_MS });
       expect(alert).toHaveTextContent(said);
+      if (mounted.fallback)
+        expect(alert).toHaveTextContent(
+          zipFailureMessage(failure, mounted.fallback),
+        );
       expect(generate).toHaveBeenCalledTimes(1);
       expect(downloads).toEqual([]);
       // The button is theirs again: not stuck in "Preparing ZIP…".

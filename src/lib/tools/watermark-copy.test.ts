@@ -64,9 +64,13 @@ const SLUGS = supportedToolSlugs.filter(
   (s) => getRunnerKind(s) === "watermark",
 );
 
-/** The runner: whichever component imports the watermark engine. */
+/**
+ * The runner: whichever component imports the watermark engine, or its one
+ * copy per name module (split out of it in review, 2026-11-29, so the
+ * editor's first load does not carry it).
+ */
 const RUNNERS = sourceFiles("src/components").filter((file) =>
-  /from\s+"@\/lib\/pdf\/watermark"/.test(
+  /from\s+"@\/lib\/pdf\/watermark(-recipients)?"/.test(
     withoutComments(readFileSync(path.join(ROOT, file), "utf8")),
   ),
 );

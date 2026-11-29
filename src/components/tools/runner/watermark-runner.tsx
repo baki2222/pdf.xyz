@@ -8,9 +8,7 @@ import {
   DEFAULT_IMAGE_ROTATION,
   DEFAULT_IMAGE_SCALE,
   DEFAULT_TEXT_ROTATION,
-  recipientNames,
   validateWatermarkText,
-  watermarkForRecipients,
   watermarkImageProblem,
   watermarkPdf,
   watermarkedOutputName,
@@ -116,6 +114,16 @@ const WatermarkRecipientsResult = dynamic(
 /** The field buttons beside the text; {name} only with a list of names. */
 const FIELDS = ["{page}", "{total}", "{date}", "{file}"];
 
+/**
+ * The name list as its field read it. Typed here, not imported from the
+ * field's chunk, so the editor's first load carries no code of that chunk.
+ */
+interface RecipientList {
+  names: string[];
+  problem: string | null;
+}
+const NO_RECIPIENTS: RecipientList = { names: [], problem: null };
+
 /** A run's outcome: one PDF, or one copy per name. */
 type WatermarkOutcome =
   | { kind: "one"; report: WatermarkReport }
@@ -173,6 +181,10 @@ export function WatermarkEditor({
   const [layer, setLayer] = useState<WatermarkLayer>("over");
   const [perName, setPerName] = useState(false);
   const [nameList, setNameList] = useState("");
+  // What the name list's field (a lazy chunk) read from the list: the names,
+  // and why a run of them on this file cannot go ahead (too many names, or
+  // more copies of a file this size than a browser holds).
+  const [recipients, setRecipients] = useState<RecipientList>(NO_RECIPIENTS);
   const {
     busy,
     error,
@@ -184,7 +196,7 @@ export function WatermarkEditor({
 
   const trimmed = text.trim();
   const copies = mode === "text" && perName;
-  const names = copies ? recipientNames(nameList) : [];
+  const names = copies ? recipients.names : [];
   // The fields the text holds, checked in the engine's own words before the
   // run: an unknown word in braces, or {name} without a list of names.
   let textProblem: string | null = null;
@@ -200,7 +212,9 @@ export function WatermarkEditor({
       ? "Type at least one name, one per line."
       : copies && !/\{name\}/i.test(text)
         ? "Put {name} in the text where each name should go."
-        : null;
+        : copies
+          ? recipients.problem
+          : null;
   const fields = { file: baseName(pdf.file.name) };
   const ready =
     (mode === "text" ? trimmed.length > 0 : image !== null) &&
@@ -251,7 +265,10 @@ export function WatermarkEditor({
       copies
         ? {
             kind: "copies",
-            files: await watermarkForRecipients(pdf.bytes, text, names, {
+            // The run lives in the name list's chunk, already loaded by now.
+            files: await (
+              await import("./watermark-recipients")
+            ).watermarkForRecipients(pdf.bytes, text, names, {
               ...options,
               sourceName: pdf.file.name,
             }),
@@ -355,7 +372,11 @@ export function WatermarkEditor({
               {perName && (
                 <WatermarkRecipientsField
                   value={nameList}
-                  onChange={setNameList}
+                  inputBytes={pdf.bytes.byteLength}
+                  onChange={(value, list) => {
+                    setNameList(value);
+                    setRecipients(list);
+                  }}
                 />
               )}
             </>

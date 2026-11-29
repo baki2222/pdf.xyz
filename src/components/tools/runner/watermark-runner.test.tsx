@@ -156,3 +156,55 @@ describe("Add Watermark runner — the placement and page options reach the engi
     expect(plain).not.toHaveTextContent(/marks in all/);
   });
 });
+
+describe("Add Watermark runner — one copy per name is refused before the run when the copies would not fit", () => {
+  // Review of lane w2 (2026-11-29): 100 names on a 30 MB file ran for 10 s,
+  // reported "100 watermarked copies made · 2.9 GB", and then could not
+  // build the ZIP. The refusal now comes before Run, and says fewer names.
+  const WAIT_MS = 10_000;
+
+  async function mount(bytes: Uint8Array) {
+    const file = new File([new Uint8Array(1)], "big.pdf", {
+      type: "application/pdf",
+    });
+    render(
+      <WatermarkEditor
+        pdf={{
+          file,
+          bytes,
+          pageCount: 1,
+          rotations: [0],
+          digitalSignatures: 0,
+        }}
+        onReset={() => {}}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(/^text$/i), {
+      target: { value: "For {name}" },
+    });
+    fireEvent.click(screen.getByLabelText(/^One copy per name/));
+    return screen.findByLabelText(/Names, one per line/, undefined, {
+      timeout: WAIT_MS,
+    });
+  }
+
+  const names = (n: number) =>
+    Array.from({ length: n }, (_, i) => `Person ${i + 1}`).join("\n");
+
+  it("holds Run on 100 names of a 3 MB file, and lets 60 through", async () => {
+    // 3 MB: real PDF bytes, padded after %%EOF (readers ignore the tail).
+    const real = await pdfOf([PageSizes.A4]);
+    const bytes = new Uint8Array(3 * 1024 * 1024);
+    bytes.set(real);
+    const list = await mount(bytes);
+    const run = screen.getByRole("button", { name: /add watermark/i });
+    fireEvent.change(list, { target: { value: names(100) } });
+    expect(run).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getAllByText(/Use fewer names/).length).toBeGreaterThan(0);
+    // 200 MB / 3 MB = 66 names at a time: the boundary, and the control.
+    expect(screen.getAllByText(/up to 66 names/).length).toBeGreaterThan(0);
+    fireEvent.change(list, { target: { value: names(60) } });
+    expect(run).not.toHaveAttribute("aria-disabled");
+    expect(screen.queryByText(/Use fewer names/)).toBeNull();
+  });
+});

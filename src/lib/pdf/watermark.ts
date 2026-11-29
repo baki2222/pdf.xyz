@@ -8,7 +8,7 @@ import {
   type RasterImageFormat,
 } from "./pdf-lib";
 import { PdfEngineError } from "./engine";
-import { baseName, outputName } from "./files";
+import { outputName } from "./files";
 import { PageRangeError, parsePageList } from "./ranges";
 import { MAX_IMAGE_BYTES, MAX_IMAGE_MB } from "@/lib/tools/limits";
 import {
@@ -281,63 +281,6 @@ export function validateWatermarkText(
 
 export function watermarkedOutputName(sourceName: string): string {
   return outputName(sourceName || "document", "watermarked");
-}
-
-/** The most names one run makes copies for. */
-export const WATERMARK_MAX_RECIPIENTS = 100;
-
-/** One name per line: blank lines and repeats are left out. */
-export function recipientNames(list: string): string[] {
-  const out: string[] = [];
-  for (const line of list.split(/\r?\n/)) {
-    const name = line.trim();
-    if (name.length > 0 && !out.includes(name)) out.push(name);
-  }
-  return out;
-}
-
-/** The file one recipient's copy is saved as: report-Ann-watermarked.pdf. */
-export function recipientOutputName(sourceName: string, name: string): string {
-  return outputName(
-    `${baseName(sourceName || "document")}-${name}.pdf`,
-    "watermarked",
-  );
-}
-
-/**
- * One watermarked copy per name, each with `{name}` filled with its own name
- * and every other field as {@link watermarkPdf} fills it. The copies are made
- * one after another, so memory holds one working document at a time.
- */
-export async function watermarkForRecipients(
-  bytes: Uint8Array,
-  text: string,
-  names: readonly string[],
-  options: WatermarkOptions & { sourceName: string },
-): Promise<{ name: string; bytes: Uint8Array; report: WatermarkReport }[]> {
-  if (names.length === 0)
-    throw new PdfEngineError("Add at least one name, one per line.");
-  if (names.length > WATERMARK_MAX_RECIPIENTS)
-    throw new PdfEngineError(
-      `One run makes up to ${WATERMARK_MAX_RECIPIENTS} copies, and this list has ${names.length} names. Split the list and run it in parts.`,
-    );
-  if (!/\{name\}/i.test(text))
-    throw new PdfEngineError(
-      "Put {name} in the watermark text where each name should go, for example Prepared for {name}.",
-    );
-  const out = [];
-  for (const name of names) {
-    const report = await watermarkPdf(bytes, text, {
-      ...options,
-      fields: { ...options.fields, name },
-    });
-    out.push({
-      name: recipientOutputName(options.sourceName, name),
-      bytes: report.bytes,
-      report,
-    });
-  }
-  return out;
 }
 
 export interface WatermarkReport {

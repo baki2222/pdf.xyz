@@ -4,10 +4,25 @@ import { useId } from "react";
 import { Download, FileArchive } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { baseName, downloadBytes } from "@/lib/pdf/browser";
-import { recipientNames, WATERMARK_MAX_RECIPIENTS } from "@/lib/pdf/watermark";
+import {
+  recipientNames,
+  recipientsProblem,
+  WATERMARK_MAX_RECIPIENTS,
+} from "@/lib/pdf/watermark-recipients";
 import { formatBytes } from "@/lib/utils";
 import { ErrorNote, ResultPanel, outputFile } from "./runner-kit";
 import { useZipDownload } from "./use-zip-download";
+
+/** The run, in this chunk: the editor imports it from here when Run is pressed. */
+export { watermarkForRecipients } from "@/lib/pdf/watermark-recipients";
+
+/**
+ * What a failed ZIP adds here: the way round it on this page is fewer names
+ * (each name is one more copy of the whole file), which the hook's generic
+ * "fewer pages or files" does not say (review of lane w2, 2026-11-29).
+ */
+export const RECIPIENTS_ZIP_FALLBACK =
+  "Here that means fewer names: each name is one more copy of the whole file.";
 
 /**
  * Add Watermark's one copy per name (audit watermark-pdf#3, 2026-11-29): the
@@ -19,13 +34,20 @@ import { useZipDownload } from "./use-zip-download";
 /** The name list: one name per line, counted as the engine will read it. */
 export function WatermarkRecipientsField({
   value,
+  inputBytes,
   onChange,
 }: {
   value: string;
-  onChange: (value: string) => void;
+  /** The file's size: names × it is what the run holds. */
+  inputBytes: number;
+  onChange: (
+    value: string,
+    list: { names: string[]; problem: string | null },
+  ) => void;
 }) {
   const id = useId();
   const count = recipientNames(value).length;
+  const problem = recipientsProblem(count, inputBytes);
   return (
     <div className="flex flex-col gap-1">
       <label className="text-muted flex flex-col gap-1 text-xs">
@@ -33,7 +55,14 @@ export function WatermarkRecipientsField({
         <textarea
           rows={4}
           value={value}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event) => {
+            const next = event.target.value;
+            const names = recipientNames(next);
+            onChange(next, {
+              names,
+              problem: recipientsProblem(names.length, inputBytes),
+            });
+          }}
           aria-describedby={id}
           placeholder={"Ann Lee\nBob Smith"}
           className="border-line bg-wash text-fg placeholder:text-muted focus:border-accent/40 rounded-ctl border px-3 py-1.5 text-sm outline-none"
@@ -44,6 +73,7 @@ export function WatermarkRecipientsField({
         that name; two or more copies come in one ZIP. {count} of up to{" "}
         {WATERMARK_MAX_RECIPIENTS} names.
       </p>
+      {problem && <ErrorNote message={problem} />}
     </div>
   );
 }
@@ -95,7 +125,10 @@ export function WatermarkRecipientsResult({
             type="button"
             onClick={() => {
               if (zipping) return;
-              void downloadZip(files, zipName, { compression: "STORE" });
+              void downloadZip(files, zipName, {
+                compression: "STORE",
+                fallback: RECIPIENTS_ZIP_FALLBACK,
+              });
             }}
             aria-disabled={zipping || undefined}
             aria-busy={zipping}
