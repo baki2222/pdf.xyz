@@ -2109,8 +2109,17 @@ function stripCaptions(
  * label just misses the 36 pt gap (P32's Date line) from inheriting the
  * label of the line above. A continuation counts as labelled from its
  * left, so a margin-to-margin one is no divider.
+ *
+ * Both text searches read a baseline band of `ix`, not the whole page:
+ * once per candidate line they were quadratic on a page of multi-line
+ * fields (the shape #401 removed from the checkbox grids). Each band is a
+ * superset of its filter, which still decides.
  */
-function continuationLines(p: CardPage, rows: Map<Line, RuleRow>): void {
+function continuationLines(
+  p: CardPage,
+  rows: Map<Line, RuleRow>,
+  ix: TextIndex,
+): void {
   const eps = DETECT.GRID_ROW_EPS;
   const sorted = [...rows.keys()].sort((a, b) => b.y - a.y);
   sorted.forEach((r, i) => {
@@ -2140,7 +2149,13 @@ function continuationLines(p: CardPage, rows: Map<Line, RuleRow>): void {
     // fixes, finding 6; corpus P39).
     if (Math.abs((above.w ?? 0) - (r.w ?? 0)) > DETECT.CONTINUATION_WEIGHT_EPS)
       return;
-    const textBetween = p.text.some(
+    // `some` does not care about order, so a band 1 pt wider each end is
+    // enough.
+    const textBetween = textBand(
+      ix,
+      r.y - 1,
+      above.y - DETECT.LABEL_BELOW_RULE + 1,
+    ).some(
       (t) =>
         t.str.trim() !== "" &&
         t.y > r.y &&
@@ -2149,9 +2164,13 @@ function continuationLines(p: CardPage, rows: Map<Line, RuleRow>): void {
     );
     if (textBetween) return;
     const band = labelBand(r);
-    const ownRow = leftOf(p.text, r.x0, p.width, band.lo, band.hi).some(
-      (h) => h.text.upright,
-    );
+    const ownRow = leftOf(
+      bandText(ix, r),
+      r.x0,
+      p.width,
+      band.lo,
+      band.hi,
+    ).some((h) => h.text.upright);
     if (ownRow) return;
     row.c.label = a.c.label;
     row.c.labelState = "found";
@@ -2740,7 +2759,7 @@ function ruleCandidates(
     rows.set(r, { c, captioned, size, under });
   }
   stripCaptions(lines, rows, rowTable);
-  continuationLines(p, rows);
+  continuationLines(p, rows, ix);
   // Slice S4, once every label is settled.
   entryBoxes(p, ix, rows, out);
   stackedLines(lines, rows, ix, out);
