@@ -197,9 +197,16 @@ function checkedCustom(
   const seen = new Set<string>();
   const out: CustomMetadataField[] = [];
   for (const field of fields) {
-    if (original.get(field.key) === field.value && !seen.has(field.key)) {
+    // A name the file already holds is never checked, whatever its value
+    // (verify of lane w4: changing /Rev(2)'s value was refused over its name).
+    if (original.has(field.key) && !seen.has(field.key)) {
       seen.add(field.key);
-      out.push({ key: field.key, value: field.value });
+      if (original.get(field.key) === field.value)
+        out.push({ key: field.key, value: field.value });
+      else {
+        const value = cleanText(field.value);
+        if (value) out.push({ key: field.key, value });
+      }
       continue;
     }
     const key = field.key.trim();

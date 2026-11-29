@@ -273,6 +273,41 @@ describe("edit-pdf-metadata#4 (review): fields read from the file are never re-c
     expect(saved.get("Fecha creación")).toBe("changed");
   });
 
+  // Verify of lane w4: the pass-through covered only a field whose name AND
+  // value were unchanged, so changing or clearing the value of /Rev(2) or
+  // "Client  Name" was refused over a name the user never typed. Every name
+  // the file already holds is now skipped by the name check, whatever its
+  // value.
+  it("changing or clearing the value of a field with an odd name read from the file saves", async () => {
+    const bytes = await oddNamesPdf();
+    const reading = await readPdfMetadata(bytes);
+    const changed = await writePdfMetadata(bytes, {
+      kind: "edit",
+      values: await valuesOf(bytes),
+      custom: reading.custom.map((f) =>
+        f.key === "Rev(2)"
+          ? { ...f, value: "c" }
+          : f.key === "Client  Name"
+            ? { ...f, value: "Jo Smith" }
+            : f,
+      ),
+    });
+    expect(await rawKeys(changed.bytes)).toEqual(await rawKeys(bytes));
+    const saved = new Map(changed.saved.custom.map((f) => [f.key, f.value]));
+    expect(saved.get("Rev(2)")).toBe("c");
+    expect(saved.get("Client  Name")).toBe("Jo Smith");
+
+    const cleared = await writePdfMetadata(bytes, {
+      kind: "edit",
+      values: await valuesOf(bytes),
+      custom: reading.custom.map((f) =>
+        f.key === "Rev(2)" ? { ...f, value: "" } : f,
+      ),
+    });
+    expect(cleared.saved.custom.map((f) => f.key)).not.toContain("Rev(2)");
+    expect(cleared.saved.custom.map((f) => f.key)).toContain("Client  Name");
+  });
+
   it("a NEW name may use any letters, and reads back as the same text", async () => {
     const bytes = await companyPdf();
     const result = await writePdfMetadata(bytes, {

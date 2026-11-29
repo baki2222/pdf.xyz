@@ -136,3 +136,39 @@ test("Edit PDF Metadata saves a Title change on a file whose own field names it 
   expect(info.get("Société")).toBe("Acme SA");
   expect(info.get("Rev(2)")).toBe("b");
 });
+
+/**
+ * Verify of lane w4: changing the VALUE of a field the file already held,
+ * when its name has a bracket (/Rev(2)), was refused with an error about a
+ * name the user never typed. Read from the downloaded PDF.
+ */
+test("Edit PDF Metadata saves a new value for a field whose own name it would not accept as a new one", async ({
+  page,
+}) => {
+  const doc = await PDFDocument.create({ updateMetadata: false });
+  doc.addPage([200, 200]);
+  doc.setTitle("Old title");
+  const docInfo = doc.context.lookup(doc.context.trailerInfo.Info) as PDFDict;
+  docInfo.set(PDFName.of("Rev(2)"), PDFString.of("b"));
+  await page.goto("/tools/edit-pdf-metadata");
+  const input = fileInput(page);
+  await waitForHydration(input);
+  await input.setInputFiles({
+    name: "rev.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(await doc.save()),
+  });
+  await expect(page.getByLabel("Field 1 name")).toHaveValue("Rev(2)", {
+    timeout: UI_TIMEOUT,
+  });
+  await page.getByLabel("Field 1 value").fill("c");
+  await page.getByRole("button", { name: "Save metadata" }).click();
+  await expect(page.getByText("Metadata saved", { exact: true })).toBeVisible({
+    timeout: RESULT_TIMEOUT,
+  });
+  const download = page.waitForEvent("download", { timeout: RESULT_TIMEOUT });
+  await page.getByRole("button", { name: /^download pdf$/i }).click();
+  const info = await infoOf(await readFile(await (await download).path()));
+  expect(info.get("Rev(2)")).toBe("c");
+  expect(info.get("Title")).toBe("Old title");
+});
