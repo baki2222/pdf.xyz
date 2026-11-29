@@ -143,8 +143,9 @@ describe("the guides catalogue is structurally sound", () => {
     // directions rather than two that differ only in direction. Each fact is
     // read through `bangla-facts.ts` and held by `bangla-guides.test.ts`.
     // The same audit's per-size pages (search-demand#2) were NOT added: the
-    // 2026-11-17 hub design and size-table.test.ts's gate refuse pages that
-    // differ only in the number.
+    // 2026-11-17 hub design and the per-size gate in
+    // size-guide-titles.test.ts ("THE GATE FOR ANY FUTURE PER-SIZE URL")
+    // refuse pages that differ only in the number.
     expect(slugs.length).toBeLessThanOrEqual(68);
     for (const guide of guides) {
       expect(

@@ -4909,8 +4909,8 @@ export const guides: Guide[] = [
   // bangla", the first completion for "translate pdf" in the locale the
   // audit observed, and "bangla to english". One guide for both directions:
   // the procedure is the same with the two menus swapped, and two pages
-  // differing only in direction would be the doorway shape size-table.test
-  // refuses for sizes. English only (owner decision 2026-11-01). Every
+  // differing only in direction would be the doorway shape the per-size
+  // gate in size-guide-titles.test.ts refuses for sizes. English only (owner decision 2026-11-01). Every
   // Bengali fact is read through `bangla-facts.ts`, which throws while this
   // catalogue is built if Translate PDF stops offering Bengali or English,
   // or no Bengali recognition pack is offered; `bangla-guides.test.ts`
