@@ -13,17 +13,24 @@
  *     persisted `results.ai.pageMap` and the PDF's heading lines, the
  *     verdict's `failed` list, and `pdftotext -v`.
  *  2. The control: the same probe with arm A's model ALSO dropping the
- *     markers. Must be false with `failed` EXACTLY [control, pdf_a, wire_a]
+ *     markers. Must be false with `failed` EXACTLY [control, pdf_a, wire_a,
+ *     zip_headings] (zip_headings since 2026-11-29, audit wave 2
+ *     translate-pdf#5: arm A's ZIP is range-headed too)
  *     — the real reader must see arm A's PDF lose its page headings, and the
  *     in-probe control must see the two arms become indistinguishable. A
  *     control that failed for any other set proves a different thing.
  *  3. The glued case: arm A's model glues each marker between the pages'
  *     words with its brand broken by a zero-width space. Must fail EXACTLY
- *     [control, pdf_a, wire_a, zip_identity] (`GLUED_FAILED`) — and so never
+ *     [control, pdf_a, wire_a, zip_headings] (`GLUED_FAILED`) — and so never
  *     zip_clean: the real reader must find no trace of the broken brand in
  *     either ZIP or in the PDF as poppler reads it.
  *  4. The heartbeat's own entry point, `provesTranslatePageMap(env)`, must
  *     be true.
+ *  5. Since 2026-11-29 (audit wave 2 translate-pdf#5) the heartbeat's
+ *     `translateZipPageHeadings` entry point,
+ *     `provesTranslateZipPageHeadings(env)`, must be true: the same two arms
+ *     with no renderer, translation.md and .txt headed page by page in arm A
+ *     and by the range in arm B, on the image's own extractor.
  *
  * Exit codes: 0 = proven; 1 = the probe false (including `pdf_unavailable`:
  * the CI image has Chromium and the CI-required PDF languages are proven
@@ -43,13 +50,14 @@ import {
   gluedBrokenBrandAnswer,
   probeTranslatePageMap,
   provesTranslatePageMap,
+  provesTranslateZipPageHeadings,
   stripSeparatorsAnswer,
   type PageMapVerdict,
 } from "@/lib/workers/translate/page-map-capability";
 import { translatePdfLanguages } from "@/lib/workers/translate/pdf-capability";
 
 /** The control's expected failure set, sorted. */
-const CONTROL_FAILED = ["control", "pdf_a", "wire_a"];
+const CONTROL_FAILED = ["control", "pdf_a", "wire_a", "zip_headings"];
 
 function printVerdict(label: string, verdict: PageMapVerdict, ms: number) {
   console.log(
@@ -148,6 +156,13 @@ async function main(): Promise<number> {
   const entry = await provesTranslatePageMap(process.env);
   console.log(`provesTranslatePageMap(env): ${entry}`);
   if (!entry) failures.push("the heartbeat's entry point is false");
+
+  const zipHeadings = await provesTranslateZipPageHeadings(process.env);
+  console.log(`provesTranslateZipPageHeadings(env): ${zipHeadings}`);
+  if (!zipHeadings)
+    failures.push(
+      "the ZIP-headings entry point (translateZipPageHeadings) is false",
+    );
 
   if (failures.length > 0) {
     console.log(`PAGE MAP PROOF: ${failures.length} FAILED`);

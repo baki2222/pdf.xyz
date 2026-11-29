@@ -42,7 +42,13 @@ describe("the assembly places each body by its own pages", () => {
     hasText: true,
   };
 
-  it("the ZIP keeps main's order for an empty first chunk: the second chunk's text, then the gap", async () => {
+  // INVERTED 2026-11-29 (audit wave 2 translate-pdf#5). This read "the ZIP
+  // keeps main's order for an empty first chunk: the second chunk's text,
+  // then the gap" — main's ZIP slid chunk 2's text ahead of the notice for
+  // the empty pages before it. The ZIP now carries each body under its page
+  // heading, from the same parts as the PDF, and a heading over the wrong
+  // place would be false; so it takes the corrected order the PDF prints.
+  it("the ZIP places an empty first chunk's gap first, then the second chunk's text under its own heading", async () => {
     let n = 0;
     const run = await runTranslate(
       new Uint8Array([1]),
@@ -74,7 +80,9 @@ describe("the assembly places each body by its own pages", () => {
     const second = txt.indexOf("Partie 2");
     expect(gap).toBeGreaterThanOrEqual(0);
     expect(second).toBeGreaterThanOrEqual(0);
-    expect(second, "main's ZIP order: chunk 2's text first").toBeLessThan(gap);
+    expect(gap, "the gap where its pages sat, before chunk 2").toBeLessThan(
+      second,
+    );
   });
 
   it("partsToMarkdown joins bodies and gap markers in reading order", () => {

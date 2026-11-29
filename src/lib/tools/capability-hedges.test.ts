@@ -723,6 +723,15 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     subject: /\bshape most of (?:its|the) pages share\b/i,
     catalogueCopy: true,
   },
+  translateZipPageHeadings: {
+    // Added 2026-11-29 with the key (audit wave 2 translate-pdf#5). The
+    // sentence about the ZIP's page headings: translation.md and
+    // translation.txt "carry the same headings" (TRANSLATE_PAGE_HEADINGS).
+    // TRUE: stated with no hedge (the publish workflow ships the worker
+    // image with the page).
+    subject: /\btranslation\.txt\b[^.]{0,60}\bheadings?\b/i,
+    catalogueCopy: true,
+  },
 };
 
 /* ------------------------------------------------------------------ *

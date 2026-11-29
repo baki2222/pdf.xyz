@@ -16,10 +16,12 @@
  *    pattern). The render input keeps one range body per chunk, and
  *    `fellBack.missing === marked`.
  *
- * For both, translation.md and translation.txt are byte-identical between
- * the arms (P3), translation.txt is main's shape — the delivered pages' sent
- * text joined by "\n\n" with the gaps written by main's `gapMarkdown` — and
- * neither file nor the typeset PDF text holds "pdfxyz" in its NFKC form (P5).
+ * For both, translation.txt is the render input's parts, each body under the
+ * heading the PDF gives it (P3, since 2026-11-29, audit wave 2
+ * translate-pdf#5; until then the two arms' files were byte-identical and
+ * translation.txt was main's shape — the delivered pages' sent
+ * text joined by "\n\n" with the gaps written by main's `gapMarkdown`), and with
+ * those headings taken out it is still main's text, and neither file nor the typeset PDF text holds "pdfxyz" in its NFKC form (P5).
  *
  * The documents: the S3 reading-order pairs as one document (one chunk at the
  * shipped ceiling, several under a small one), and a 12-page document,
@@ -48,7 +50,7 @@ import {
   translateMaxInputChars,
 } from "@/lib/jobs/translate-limits";
 import type { AiPageMapMeta } from "@/lib/jobs/ai-results";
-import { gapMarkdown } from "./assembly";
+import { gapMarkdown, partsToZipText } from "./assembly";
 import { capPagesToDelivery, type DeliveryLimit } from "./chunking";
 import {
   pageMarkerClause,
@@ -264,7 +266,7 @@ describe("page markers through runTranslate, the ZIP and the render input", () =
   });
 
   for (const doc of DOCS) {
-    it(`${doc.name}: echo heads page by page, stripping heads by range, and the ZIP is main's either way`, async () => {
+    it(`${doc.name}: echo heads page by page, stripping heads by range, and the ZIP is headed as the PDF is`, async () => {
       const plan = await planFor(doc);
       const chunks = plan.capped.plan.chunks;
       const marked = chunks.filter((c) => c.marked).length;
@@ -334,13 +336,52 @@ describe("page markers through runTranslate, the ZIP and the render input", () =
         echoPdf.inputs[0]!.parts.filter((p) => p.kind === "gap").length,
       ).toBe(plan.capped.withheldPages.length > 0 ? 1 : 0);
 
-      // P3: the ZIP is main's, and the same under both arms.
+      // P3 (INVERTED 2026-11-29, audit wave 2 translate-pdf#5): the ZIP is
+      // headed as the PDF is, from the same parts. Was: "the ZIP is main's,
+      // and the same under both arms" (sha(a.txt) === sha(b.txt), a.txt ===
+      // mainShape(plan)), which pinned the undivided ZIP.
       const a = await zipText(viaEcho);
       const b = await zipText(viaStrip);
-      expect(sha(a.txt)).toBe(sha(b.txt));
-      expect(sha(a.md)).toBe(sha(b.md));
-      expect(a.txt).toBe(mainShape(plan));
-      expect(a.md.includes(a.txt)).toBe(true);
+      expect(a.txt).toBe(partsToZipText(echoPdf.inputs[0]!.parts, "txt"));
+      expect(b.txt).toBe(partsToZipText(stripPdf.inputs[0]!.parts, "txt"));
+      expect(a.md).toContain(partsToZipText(echoPdf.inputs[0]!.parts, "md"));
+      expect(b.md).toContain(partsToZipText(stripPdf.inputs[0]!.parts, "md"));
+      // Every body's heading, found in the file as its own line directly
+      // above that body's text, in page order (the page text can itself
+      // hold a line that starts "Page", so lines alone are not counted).
+      const headedInOrder = (txt: string, parts: TypesetInput["parts"]) => {
+        let from = 0;
+        for (const part of parts) {
+          if (part.kind !== "body") continue;
+          const at = txt.indexOf(
+            `${pageRangeLabel(part.pages, null)}${NL}${NL}${part.text}`,
+            from,
+          );
+          if (at < from) return false;
+          from = at + 1;
+        }
+        return true;
+      };
+      const bodies = (parts: TypesetInput["parts"]) =>
+        parts.filter((p) => p.kind === "body").length;
+      expect(headedInOrder(a.txt, echoPdf.inputs[0]!.parts)).toBe(true);
+      expect(headedInOrder(b.txt, stripPdf.inputs[0]!.parts)).toBe(true);
+      // The arms differ as their PDFs do: one heading a page against one a run.
+      expect(bodies(echoPdf.inputs[0]!.parts)).toBeGreaterThan(
+        bodies(stripPdf.inputs[0]!.parts),
+      );
+      // Control: the echo arm's headings are not in the strip arm's file.
+      expect(headedInOrder(b.txt, echoPdf.inputs[0]!.parts)).toBe(false);
+      // With the headings taken out, the text is still main's.
+      const unheaded = (txt: string) =>
+        txt
+          .split(NL + NL)
+          .filter(
+            (block) => !(/^Pages? [0-9]/.test(block) && !block.includes(NL)),
+          )
+          .join(NL + NL);
+      expect(unheaded(a.txt)).toBe(mainShape(plan));
+      expect(unheaded(b.txt)).toBe(mainShape(plan));
 
       // P5 (this document holds no "pdfxyz"): no reader sees a marker.
       for (const text of [
@@ -457,7 +498,9 @@ describe("the marker instruction (D2): only on a marked segment, and main's lite
     // Its reply is untouched: the echo carries the document's own marker.
     if (!run.ok) throw new Error("run failed");
     expect(run.meta.pageMap.fellBack.collision).toBe(1);
-    expect((await zipText(run)).txt).toBe(`Alder one.${PAGE_JOIN}${quoted}`);
+    expect((await zipText(run)).txt).toBe(
+      `${pageRangeLabel([1, 2], null)}${NL}${NL}Alder one.${PAGE_JOIN}${quoted}`,
+    );
   });
 
   it("instructions that hold the brand: every multi-page chunk is main's literal (collision)", async () => {

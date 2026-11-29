@@ -489,6 +489,14 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "PDF to PowerPoint gives the slides the size most of the PDF's pages share, instead of always the first page's size",
     proves: provenByFlag,
   },
+  translateZipPageHeadings: {
+    label: "Translate PDF's page headings in the ZIP",
+    promise:
+      // Audit wave 2 translate-pdf#5 (`TRANSLATE_PAGE_HEADINGS`). An image
+      // that reads false here writes the ZIP as one undivided stream.
+      "Translate PDF heads each passage in translation.md and translation.txt with its source pages, as the PDF does, instead of one undivided stream",
+    proves: provenByFlag,
+  },
 };
 
 /** One capability the subsystem asks the running worker about. */

@@ -605,6 +605,21 @@ export interface HeartbeatCapabilities {
    * 2's text starts where the page drew it. The absence parses as `false`.
    */
   readonly pptxCommonSlideSize: boolean;
+  /**
+   * This image's Translate PDF writes translation.md and translation.txt
+   * with a heading above each passage naming its source pages ("Page 2",
+   * or "Pages 1–3" where the page markers did not verify), as the PDF does
+   * (audit wave 2 translate-pdf#5, `translate/assembly.ts`
+   * `partsToZipText`). An older image writes one undivided stream.
+   *
+   * PROVEN AT START-UP (`translate/page-map-capability.ts`,
+   * `provesTranslateZipPageHeadings`): a generated three-page PDF as two
+   * translate-pdf jobs through the executor's order on the image's own
+   * extractor, with no renderer; true only when arm A's (markers kept) .md
+   * and .txt are headed page by page over each page's tokens and arm B's
+   * (markers dropped) by the range. The absence parses as `false`.
+   */
+  readonly translateZipPageHeadings: boolean;
 }
 
 /**

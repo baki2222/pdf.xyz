@@ -2399,7 +2399,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-17",
-    updated: "2026-11-17",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-delete-pages-from-a-pdf",

@@ -53,7 +53,10 @@ import {
 } from "@/lib/workers/translate/capability";
 import { provesTranslateOcr } from "@/lib/workers/translate/ocr-capability";
 import { provesTranslateReadingOrder } from "@/lib/workers/translate/reading-order-capability";
-import { provesTranslatePageMap } from "@/lib/workers/translate/page-map-capability";
+import {
+  provesTranslatePageMap,
+  provesTranslateZipPageHeadings,
+} from "@/lib/workers/translate/page-map-capability";
 import { provesTranslatePageRange } from "@/lib/workers/translate/page-range-capability";
 import { provesCsvImportOptions } from "@/lib/workers/office-conversion/csv-capability";
 import { provesSheetPageSetupAnyFormat } from "@/lib/workers/office-conversion/sheet-setup-capability";
@@ -241,6 +244,13 @@ export const PROVED_CAPABILITIES = defineProvers({
   // deck must take the wide pages' size.
   pptxCommonSlideSize: {
     prove: (env) => provesPptxCommonSlideSize(pdfOfficeExportDeps(env)),
+    parse: bool,
+  },
+  // Audit wave 2 translate-pdf#5: the page-map probe's two arms with no
+  // renderer, on the image's own extractor; the ZIP's .md and .txt must be
+  // headed page by page (arm A) and by the range (arm B).
+  translateZipPageHeadings: {
+    prove: (env) => provesTranslateZipPageHeadings(env),
     parse: bool,
   },
 });
