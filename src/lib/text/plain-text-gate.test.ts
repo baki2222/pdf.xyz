@@ -97,6 +97,12 @@ describe("by name: the catalogue's accept row IS the gate, for every known forma
     );
     expect(isLikelyTextFile({ name: "notes.log", type: "" })).toBe(true);
     expect(isLikelyTextFile({ name: "x", type: "text/plain" })).toBe(true);
+    // An extension no table and no list knows is some other kind of file,
+    // even full of text: the sweeps' "a file nothing takes" is such a .xyz.
+    expect(textNameVerdict({ name: "notes.xyz", type: "" })).toBe("other");
+    expect(
+      textNameVerdict({ name: "notes.xyz", type: "application/octet-stream" }),
+    ).toBe("other");
   });
 
   it("the picker offers every text extension the gate opens by name", () => {

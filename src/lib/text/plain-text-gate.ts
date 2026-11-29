@@ -9,9 +9,10 @@
  *  - BY NAME ({@link textNameVerdict}): a name or type that names a catalogue
  *    format opens only when that format is in {@link TEXT_FORMATS}, which the
  *    test holds equal to Text to PDF's catalogue `accept` row over every
- *    format the tables know. A name no table knows is "unknown", and left to
- *    the bytes; the extensions in {@link OTHER_TEXT_EXTENSIONS} are offered in
- *    the picker as well.
+ *    format the tables know. The extensions in {@link OTHER_TEXT_EXTENSIONS}
+ *    open by name and are offered in the picker; a name with no extension at
+ *    all is "unknown", and left to the bytes; any other extension is not
+ *    opened.
  *  - BY BYTES ({@link looksBinary}): a PNG, a PDF or a ZIP renamed .log is
  *    refused whatever its name. Text in UTF-8, UTF-16 or Windows-1252 — every
  *    encoding `decodeTextFile` reads — is not.
@@ -95,7 +96,10 @@ export function textNameVerdict(file: {
   const type = normalizeContentType(file.type ?? "");
   if (type !== null && (type.startsWith("text/") || TEXT_TYPES.has(type)))
     return "text";
-  return "unknown";
+  // An extension nothing here knows names some other kind of file (the
+  // catalogue-derived sweeps' "a file nothing takes" is a text-filled .xyz);
+  // only a name with NO extension (README, Makefile) is left to its bytes.
+  return ext === null ? "unknown" : "other";
 }
 
 /**

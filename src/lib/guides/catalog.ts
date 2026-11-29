@@ -6059,7 +6059,7 @@ export const guides: Guide[] = [
         id: "how-the-file-is-read",
         heading: "How the file is read",
         body: [
-          "Any plain-text file is accepted, whatever its extension: .txt, .log, .csv, .md, .json, source code, or a file with no extension. Its first few kilobytes are checked, so a picture or a PDF renamed to .txt is refused with a message. A .csv or .md file is printed as written, commas and Markdown symbols included.",
+          "A plain-text file is accepted when its name ends in a text extension, such as .txt, .log, .csv, .md, .json or a source-code one, or has no extension at all. Its first few kilobytes are checked, so a picture or a PDF renamed to .txt is refused with a message. A .csv or .md file is printed as written, commas and Markdown symbols included.",
           "A file that starts with a byte-order mark is read in the UTF-8 or UTF-16 encoding it declares. Otherwise its bytes are inspected and it is read as UTF-16, UTF-8 or Windows-1252, the encoding older Windows programs save in, and a note under the box names the encoding whenever it had to be assumed. Other legacy encodings, such as Cyrillic Windows-1251 or Shift-JIS, are not detected and come out with the wrong letters, so save those as UTF-8 first.",
         ],
       },
