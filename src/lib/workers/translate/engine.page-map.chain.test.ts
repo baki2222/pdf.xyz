@@ -31,7 +31,6 @@
  * with and without a part clause; main's literal on every other), and the D7
  * strip-then-judge rule for a reply of nothing but markers.
  */
-import { createHash } from "node:crypto";
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import { PAGE_JOIN, type ExtractedPdfText } from "@/lib/pdf/text";
@@ -143,8 +142,6 @@ async function zipText(run: TranslateRun) {
     txt: await zip.file("translation.txt")!.async("string"),
   };
 }
-
-const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
 function invariants(map: AiPageMapMeta) {
   const f = map.fellBack;
