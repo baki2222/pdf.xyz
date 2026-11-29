@@ -133,8 +133,27 @@ export const TEXT_PICKER_ACCEPT = [
 /** How much of a file the byte check reads. */
 export const SNIFF_HEAD_BYTES = 8192;
 
-/** Signatures of common binary files, at offset 0. */
-const MAGIC: readonly (readonly number[])[] = [
+/** "RIFF", any 4-byte size, then the form type: a WAV, AVI or WebP. */
+const riff = (form: string): readonly (number | null)[] => [
+  0x52,
+  0x49,
+  0x46,
+  0x46,
+  null,
+  null,
+  null,
+  null,
+  ...[...form].map((c) => c.charCodeAt(0)),
+];
+
+/** Signatures of common binary files, at offset 0 (null: any byte). */
+const MAGIC: readonly (readonly (number | null)[])[] = [
+  riff("WAVE"),
+  riff("AVI "),
+  riff("WEBP"),
+  [0x00, 0x01, 0x00, 0x00, 0x00], // TrueType font: its tables read as UTF-16
+  [0x4f, 0x54, 0x54, 0x4f, 0x00], // OpenType font ("OTTO")
+  [0x74, 0x74, 0x63, 0x66, 0x00], // font collection ("ttcf")
   [0x89, 0x50, 0x4e, 0x47], // PNG
   [0xff, 0xd8, 0xff], // JPEG
   [0x47, 0x49, 0x46, 0x38], // GIF
@@ -155,10 +174,14 @@ const TEXT_CONTROLS = new Set([0x09, 0x0a, 0x0d, 0x0c, 0x1b]);
  * sprinkling of control bytes.
  */
 export function looksBinary(head: Uint8Array): boolean {
+  // Signatures first: a WAV's quiet samples (one byte, then a NUL) read as
+  // UTF-16, so the exemption below must not see a known binary (review of
+  // lane w4: 7 of Windows' own .wav files passed as text).
+  if (MAGIC.some((sig) => sig.every((b, i) => b === null || head[i] === b)))
+    return true;
   const even = head.subarray(0, head.length & ~1);
   const basis = decodeTextBytes(even.length >= 4 ? even : head).basis;
   if (basis === "bom" || basis === "nul-pattern") return false;
-  if (MAGIC.some((sig) => sig.every((b, i) => head[i] === b))) return true;
   let controls = 0;
   for (const b of head) {
     if (b === 0) return true;

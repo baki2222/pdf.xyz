@@ -91,7 +91,7 @@ test("Text to PDF refuses a PNG renamed .log, in plain words, with no PDF", asyn
   ).toBeVisible({ timeout: UI_TIMEOUT });
   await expect(
     page.getByPlaceholder("Paste or type plain text here…"),
-  ).toHaveValue("");
+  ).toHaveValue("", { timeout: UI_TIMEOUT });
 });
 
 test("Text to PDF combines two text files into one PDF, the second on a fresh page", async ({
@@ -140,9 +140,13 @@ test("Text to PDF combines two text files into one PDF, the second on a fresh pa
   const combined = page.getByRole("button", { name: "One combined PDF" });
   await expect(combined).toBeVisible({ timeout: UI_TIMEOUT });
   await combined.click();
-  await expect(combined).toHaveAttribute("aria-pressed", "true");
+  await expect(combined).toHaveAttribute("aria-pressed", "true", {
+    timeout: UI_TIMEOUT,
+  });
   const order = page.getByRole("listitem").filter({ hasText: /\.(txt|log)/ });
-  await expect(order.first()).toContainText("alpha.txt");
+  await expect(order.first()).toContainText("alpha.txt", {
+    timeout: UI_TIMEOUT,
+  });
   await page.getByRole("button", { name: "Combine into one PDF" }).click();
   await expect(page.getByRole("heading", { name: "PDF created" })).toBeVisible({
     timeout: RESULT_TIMEOUT,
@@ -158,4 +162,66 @@ test("Text to PDF combines two text files into one PDF, the second on a fresh pa
   expect(pages[alphaPages]).toContain("beta starts here");
   expect(pages[alphaPages - 1]).not.toContain("beta starts here");
   expect(pages[0]).toContain("alpha line 1");
+});
+
+/**
+ * Review of lane w4: plain text whose extension the gate does not list was
+ * told it "isn't a plain text file", which is false. The refusal now names
+ * the extension Text to PDF does not open.
+ */
+test("Text to PDF refuses an unlisted extension by naming it, not by calling the text not text", async ({
+  page,
+}) => {
+  const input = await openTool(page);
+  await input.setInputFiles({
+    name: "paper.tex",
+    mimeType: "",
+    buffer: Buffer.from("plain ASCII text in a TeX file"),
+  });
+  await expect(
+    page.getByText(
+      'Text to PDF doesn\'t open .tex files, so "paper.tex" was not opened.',
+      { exact: false },
+    ),
+  ).toBeVisible({ timeout: UI_TIMEOUT });
+  await expect(page.getByText("isn't a plain text file")).toHaveCount(0, {
+    timeout: UI_TIMEOUT,
+  });
+});
+
+/**
+ * Review of lane w4: a blank file among the inputs stopped the whole
+ * combine and asked the reader to remove it, and the combine view has no
+ * remove control. It is now left out with a note.
+ */
+test("Text to PDF's combined PDF leaves a blank file out with a note", async ({
+  page,
+}) => {
+  const input = await openTool(page);
+  await input.setInputFiles([
+    { name: "one.txt", mimeType: "text/plain", buffer: Buffer.from("one") },
+    {
+      name: "empty.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("   \n"),
+    },
+    { name: "three.txt", mimeType: "text/plain", buffer: Buffer.from("three") },
+  ]);
+  const combined = page.getByRole("button", { name: "One combined PDF" });
+  await expect(combined).toBeVisible({ timeout: UI_TIMEOUT });
+  await combined.click();
+  await page.getByRole("button", { name: "Combine into one PDF" }).click();
+  await expect(page.getByRole("heading", { name: "PDF created" })).toBeVisible({
+    timeout: RESULT_TIMEOUT,
+  });
+  await expect(
+    page.getByText('"empty.txt" was left out because it is empty.'),
+  ).toBeVisible({ timeout: UI_TIMEOUT });
+  const download = page.waitForEvent("download", { timeout: RESULT_TIMEOUT });
+  await page.getByRole("button", { name: /^download pdf$/i }).click();
+  const pdf = await readFile(await (await download).path());
+  expect(await pdfPageCount(pdf)).toBe(2);
+  const pages = (await pdfPageTexts(pdf)).map(normalize);
+  expect(pages[0]).toContain("one");
+  expect(pages[1]).toContain("three");
 });

@@ -362,7 +362,8 @@ describe("Text to PDF's batch, through its own drop box", () => {
       const alert = within(view).getByRole("alert");
       expect(alert).toHaveTextContent("photo.jpg");
       expect(alert).toHaveTextContent(
-        "It isn't a plain text file. Choose a text file, such as .txt, .log, .csv or .md.",
+        // Review of lane w4: named by its extension, not called "not text".
+        "Text to PDF doesn't open .jpg files. Choose a text file, such as .txt, .log, .csv or .md.",
       );
       fireEvent.click(
         await within(view).findByRole("button", {
@@ -479,6 +480,60 @@ describe("Text to PDF's batch, through its own drop box", () => {
       expect(page1).toContain("server started");
       expect(page1).not.toContain("id,name");
       expect(page2).toContain("id,name");
+      expect(fetches).toEqual([]);
+    },
+  );
+
+  it(
+    "review of lane w4: a blank file in One combined PDF is left out with a note, not a dead end",
+    { timeout: 90_000 },
+    async () => {
+      // Until this, a blank file stopped the whole combine with "Remove it
+      // from the list and try again", and the combine view has no remove
+      // control.
+      const { container, input } = await mount("text-to-pdf");
+      fireEvent.change(input, {
+        target: {
+          files: [
+            textFile("first file text", "one.txt"),
+            textFile("   \n\t\n", "empty.txt"),
+            textFile("third file text", "three.txt"),
+          ],
+        },
+      });
+      await batchViewOf(container);
+      fireEvent.click(
+        within(container).getByRole("button", { name: "One combined PDF" }),
+      );
+      fireEvent.click(
+        await within(container).findByRole("button", {
+          name: "Combine into one PDF",
+        }),
+      );
+      fireEvent.click(
+        await within(container).findByRole(
+          "button",
+          { name: "Download PDF" },
+          { timeout: 60_000 },
+        ),
+      );
+      expect(
+        within(container).getByText(
+          '"empty.txt" was left out because it is empty.',
+        ),
+      ).toBeInTheDocument();
+      expect(
+        within(container).getByText(/2 text files combined/),
+      ).toBeInTheDocument();
+      await waitFor(() => expect(downloads).toHaveLength(1), {
+        timeout: 10_000,
+      });
+      const combined = new Uint8Array(await downloads[0]!.blob.arrayBuffer());
+      expect((await PDFDocument.load(combined)).getPageCount()).toBe(2);
+      const page2 = (await readAsViewer(combined, 2)).texts
+        .map((t) => t.str)
+        .join(" ");
+      expect(page2).toContain("third file text");
       expect(fetches).toEqual([]);
     },
   );

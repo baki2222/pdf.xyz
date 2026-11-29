@@ -11,6 +11,7 @@ import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { drawnRuns } from "@/tests/pdf-drawn-runs";
 import { textToPdf, textsToPdf } from "./text-to-pdf";
+import { MAX_TEXT_PAGES, TOO_MANY_TEXT_PAGES } from "./text-page-ceiling";
 
 const pages = async (bytes: Uint8Array) =>
   (await PDFDocument.load(bytes)).getPageCount();
@@ -57,6 +58,26 @@ describe("textsToPdf: one PDF, each file on a fresh page", () => {
     expect(drawnRuns(doc, 0)[0]!.text).toBe("beta");
     expect(drawnRuns(doc, 1)[0]!.text).toBe("alpha");
   });
+
+  it(
+    "review of lane w4: the page ceiling holds for the WHOLE document, not each file",
+    { timeout: 60_000 },
+    async () => {
+      // Each file alone is under the ceiling; together they pass it. A
+      // per-file check (the mutant the review ran) makes this PDF.
+      const perFile = Math.floor(MAX_TEXT_PAGES / 2) + 100;
+      expect(perFile).toBeLessThan(MAX_TEXT_PAGES); // health
+      expect(perFile * 2).toBeGreaterThan(MAX_TEXT_PAGES); // health
+      // "x" then a form feed, once a page; a last form feed adds no page.
+      const text = `x${String.fromCharCode(12)}`.repeat(perFile);
+      await expect(
+        textsToPdf([
+          { title: "a", text },
+          { title: "b", text },
+        ]),
+      ).rejects.toThrow(TOO_MANY_TEXT_PAGES);
+    },
+  );
 
   it("refuses an empty file instead of making a PDF without it", async () => {
     await expect(

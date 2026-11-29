@@ -151,6 +151,44 @@ describe("by bytes: binary data is refused, text in any encoding we read is not"
     ).toBe(true);
   });
 
+  it("review of lane w4: a WAV whose samples look like UTF-16 is still binary; text starting RIFF is not", () => {
+    // 7 of Windows' own .wav files passed as text: the UTF-16 exemption ran
+    // BEFORE the signature check, and RIFF was not a signature at all.
+    const ascii = (s: string) => [...s].map((c) => c.charCodeAt(0));
+    const riff = (form: string) =>
+      Uint8Array.from([
+        ...ascii("RIFF"),
+        0x24,
+        0x08,
+        0x00,
+        0x00,
+        ...ascii(form),
+        ...ascii("fmt "),
+        // Quiet 16-bit samples: one ASCII byte and a NUL, over and over.
+        ...Array.from({ length: 400 }, (_, i) => [0x41 + (i % 26), 0]).flat(),
+      ]);
+    // Health: these samples alone read as UTF-16 text.
+    expect(looksBinary(riff("WAVE").subarray(16))).toBe(false);
+    for (const form of ["WAVE", "AVI ", "WEBP"])
+      expect(looksBinary(riff(form)), form).toBe(true);
+    // A TrueType head (Windows' own fonts passed too, in the fix's probe of
+    // 810 files under C:/Windows): version 1.0, then table records.
+    const ttf = Uint8Array.from([
+      0x00,
+      0x01,
+      0x00,
+      0x00,
+      0x00,
+      0x0f,
+      ...Array.from({ length: 200 }, (_, i) => [0, 0x61 + (i % 26)]).flat(),
+    ]);
+    expect(looksBinary(ttf.subarray(4))).toBe(false); // health
+    expect(looksBinary(ttf)).toBe(true);
+    expect(
+      looksBinary(enc("RIFF is the container format of WAV files.\n")),
+    ).toBe(false);
+  });
+
   it("the verdict: a PNG renamed .log is refused for its bytes, a real .log opens, a PDF for its name", async () => {
     const fake = new File([PNG_HEAD], "server.log", { type: "" });
     expect(await plainTextVerdict(fake)).toEqual({ ok: false, why: "binary" });

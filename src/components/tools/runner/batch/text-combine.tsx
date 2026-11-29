@@ -43,6 +43,8 @@ export const COMBINED_TEXT_NAME = textPdfOutputName("combined-text.txt");
 interface Combined {
   bytes: Uint8Array;
   notes: string[];
+  /** How many files went in: blank ones are left out. */
+  combined: number;
 }
 
 const files_ = (n: number) => `${n} text file${n === 1 ? "" : "s"}`;
@@ -76,10 +78,13 @@ export function TextCombine({
         if (await headLooksBinary(file))
           throw new PdfEngineError(binaryReason(name));
         const decoded = await decodeTextFile(file, { keepFormFeeds: true });
-        if (isBlankText(decoded.text))
-          throw new PdfEngineError(
-            `"${name}" is empty, so there is nothing of it to put in the PDF. Remove it from the list and try again.`,
-          );
+        // A blank file is left out with a note: this view has no remove
+        // control, so a refusal asking the reader to remove it was a dead
+        // end (review of lane w4).
+        if (isBlankText(decoded.text)) {
+          notes.push(`"${name}" was left out because it is empty.`);
+          continue;
+        }
         const note = describeDecoding(decoded);
         if (note) notes.push(`${name}: ${note}`);
         sections.push({
@@ -87,18 +92,22 @@ export function TextCombine({
           title: name.replace(/\.[^/.]+$/, ""),
         });
       }
+      if (sections.length === 0)
+        throw new PdfEngineError(
+          "Every file is empty, so there is nothing to put in the PDF. Choose files with some text.",
+        );
       const bytes = await textsToPdf(sections, {
         ...page,
         title: "Combined text",
       });
-      return { bytes, notes };
+      return { bytes, notes, combined: sections.length };
     });
 
   if (result) {
     return (
       <ResultPanel
         title="PDF created"
-        summary={`${formatBytes(result.bytes.byteLength)} · ${files_(files.length)} combined, each starting on a new page`}
+        summary={`${formatBytes(result.bytes.byteLength)} · ${files_(result.combined)} combined, each starting on a new page`}
         onReset={onReset}
         output={outputFile(result.bytes, COMBINED_TEXT_NAME)}
         onAdjust={reset}

@@ -59,7 +59,7 @@ export function partitionTextFiles(files: readonly File[]): {
     if (!isLikelyTextFile(file))
       rejected.push({
         file,
-        reason: notTextReason(),
+        reason: notTextReason(file.name, { row: true }),
       });
     else if (file.size > MAX_SOURCE_BYTES)
       rejected.push({
