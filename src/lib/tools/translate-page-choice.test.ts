@@ -377,9 +377,15 @@ describe("the split-first advice is gone from Translate's served pages (slice 7)
     expect(idle, "shapes no shipped sentence exercises").toEqual([]);
   });
 
-  it("health: the surfaces are Translate's page and guide, plausibly sized, and the advertisement is among them", () => {
+  it("health: the surfaces are Translate's page and guides, plausibly sized, and the advertisement is among them", () => {
+    // 2026-11-29 (audit search-demand#10): the English-Bangla translate
+    // guide joined; it gives no split-first advice either.
     expect(new Set(SURFACES.map((e) => e.slug))).toEqual(
-      new Set([TRANSLATE_TOOL, "guide:how-to-translate-a-pdf"]),
+      new Set([
+        TRANSLATE_TOOL,
+        "guide:how-to-translate-a-pdf",
+        "guide:how-to-translate-a-pdf-from-english-to-bangla",
+      ]),
     );
     // Measured 2026-11-17: 70 entries (tool 38, guide 32).
     expect(SURFACES.length).toBeGreaterThanOrEqual(60);

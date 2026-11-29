@@ -262,5 +262,13 @@
   "how-to-straighten-a-scanned-pdf": {
     "contentHash": "56b4765e17c64aa8e558dd98edcbc13ef288f20384302439fe62dcc0fef35f22",
     "updated": "2026-11-22"
+  },
+  "how-to-translate-a-pdf-from-english-to-bangla": {
+    "contentHash": "f4b9c9d1024e92ee70cdec6afe2e8e5058a0b36dd5ddb8d7dd541192254881fc",
+    "updated": "2026-11-29"
+  },
+  "how-to-extract-text-from-a-bangla-pdf": {
+    "contentHash": "e0b27139aee20d73818b9dab5cb7177462f7a453f32550ab612e5ab0eb6b627a",
+    "updated": "2026-11-29"
   }
 }

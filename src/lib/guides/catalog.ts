@@ -281,6 +281,11 @@ const ENLARGE_LABEL = SMALL_IMAGES_CHOICES.find(
   (c) => c.id === "enlarge",
 )!.label;
 import { RETENTION_WINDOWS } from "@/lib/retention-windows";
+import {
+  bengaliScanPack,
+  pairGetsReflowedPdf,
+  translatePairNames,
+} from "./bangla-facts";
 import { OCR_START_SENTENCE } from "@/lib/jobs/ocr-start-copy";
 import { PDF_A_STANDARD } from "@/lib/jobs/pdfa-results";
 import {
@@ -556,6 +561,21 @@ const OCR_EXAMPLES: readonly OcrLanguage[] = ["ben", "hin", "ara", "tam"];
 const OCR_EXAMPLE_NAMES = listAnd(OCR_EXAMPLES.map(describeOcrLanguage));
 /** The OCR menu's name for Bengali, as the Bangla guide writes it. */
 const BN = describeOcrLanguage("ben");
+/**
+ * The English-Bangla guides' facts (audit search-demand#10), each read
+ * through `bangla-facts.ts`, which throws here if one stops being true.
+ */
+const BANGLA_PAIR = translatePairNames();
+const BANGLA_SCAN_PACK = bengaliScanPack();
+const BANGLA_OCR_TEXT_MODE = ocrModeLabel("text");
+const BANGLA_OCR_PDF_MODE = ocrModeLabel("searchable-pdf");
+/**
+ * Which languages get a reflowed PDF is the CI-proven set; the panel's
+ * "You get" line is the runtime authority, so the sentence points at it.
+ */
+const BANGLA_PDF_SENTENCE = pairGetsReflowedPdf()
+  ? `For ${BANGLA_PAIR.english} and ${BANGLA_PAIR.bengali} alike, a reflowed PDF of the translated text is made too, set on new pages and not the original design; the tool's “You get” line shows whether your target is offered one before you start, and the result says so if it could not be drawn.`
+  : `A reflowed PDF of the translated text is not offered for ${BANGLA_PAIR.english} and ${BANGLA_PAIR.bengali} both, and never the original design; the tool's “You get” line shows what your target gets before you start.`;
 /** The right-to-left languages PDF to Word's OCR option withholds. */
 const RTL_OCR_NAMES = listAnd(RTL_OCR_LANGUAGES.map(describeOcrLanguage));
 
@@ -4884,6 +4904,181 @@ export const guides: Guide[] = [
     ],
     published: "2026-10-31",
     updated: "2026-11-15",
+  },
+  // Added 2026-11-29 (audit search-demand#10) for "translate pdf english to
+  // bangla", the first completion for "translate pdf" in the locale the
+  // audit observed, and "bangla to english". One guide for both directions:
+  // the procedure is the same with the two menus swapped, and two pages
+  // differing only in direction would be the doorway shape size-table.test
+  // refuses for sizes. English only (owner decision 2026-11-01). Every
+  // Bengali fact is read through `bangla-facts.ts`, which throws while this
+  // catalogue is built if Translate PDF stops offering Bengali or English,
+  // or no Bengali recognition pack is offered; `bangla-guides.test.ts`
+  // holds the text to those facts. No translation quality figure is
+  // printed: nothing measures one.
+  {
+    slug: "how-to-translate-a-pdf-from-english-to-bangla",
+    title: `How to translate a PDF from English to Bangla and back`,
+    description: `Translate a PDF from English into ${BANGLA_PAIR.bengali} (Bangla), or from Bangla into English, with AI. You get the text in the new language; scans can be read first.`,
+    tools: ["translate-pdf", "ocr-pdf", "jpg-to-pdf"],
+    keywords: [
+      "translate pdf english to bangla",
+      "translate pdf to bangla",
+      "translate pdf bangla to english",
+      "bengali to english pdf translation",
+      "english to bengali pdf translation",
+      "bangla pdf translator",
+    ],
+    intro: [
+      `To translate a PDF from English into Bangla, open ${nameOf("translate-pdf")}, add the PDF, choose ${BANGLA_PAIR.bengali} under “Translate into”, and press Translate PDF. To go the other way, from a Bangla PDF into English, choose ${BANGLA_PAIR.english} instead. “Source language” can stay on “Auto-detect”, or you can set it to the language the PDF is written in.`,
+      `What comes back is the document's words in the new language, not a copy of the original pages. ${BANGLA_PDF_SENTENCE}`,
+      `${nameOf("translate-pdf")} is one of the AI tools, so the work does not happen in your browser: your PDF uploads over an encrypted connection to our server, which takes out its text and sends that text, not the file, to a third-party AI provider to translate. The uploaded file is deleted when the job ends, and the result can be downloaded for ${RETENTION_WINDOWS.outputLink}. No account is needed.`,
+    ],
+    steps: [
+      `Open the ${nameOf("translate-pdf")} tool and add your PDF. Files up to ${ceilingMb("translate-pdf")} MB are accepted.`,
+      `Under “Translate into”, choose ${BANGLA_PAIR.bengali} to translate English into Bangla, or choose ${BANGLA_PAIR.english} to translate Bangla into English.`,
+      `Leave “Source language” on “Auto-detect”, or set it to ${BANGLA_PAIR.english} or ${BANGLA_PAIR.bengali}, whichever the PDF is written in.`,
+      "Press Translate PDF. Your PDF uploads over an encrypted connection, and the button follows the job while the text is translated.",
+      `Download the result as soon as it is ready; the link stops working after ${DEFAULT_RETENTION.outputTtlMinutes} minutes.`,
+      "Read the translation through before you rely on it, especially names, numbers, dates and legal or medical terms.",
+    ],
+    sections: [
+      {
+        id: "what-you-get-back",
+        heading: "What you get back",
+        body: [
+          `Every job returns a ZIP holding the translation as a Markdown file and a plain-text file, the one download every job gets whether or not a PDF comes with it. ${BANGLA_PDF_SENTENCE}`,
+          "The look of the original is not rebuilt in either direction: fonts, columns, pictures and page design are left behind, and the translated words are set on plain new pages. If you need the translation laid out like the original, paste the text into your own document.",
+          "Bangla text in the files is Unicode, so you can search it, copy it and edit it. If it shows as empty boxes on your computer, no Bengali font is installed there; the text in the file is still right, and it shows once a Bengali font is installed.",
+        ],
+      },
+      {
+        id: "scanned-bangla-pdfs",
+        heading: "Scanned PDFs, in Bangla or English",
+        body: [
+          `${TRANSLATE_SCAN_ROUTE} For a page printed in Bangla, the language to pick there is ${BANGLA_SCAN_PACK.label}; the wrong language does not fail, it gives wrong text that is then translated. ${TRANSLATE_OCR_SCOPE} ${TRANSLATE_OCR_CHARGE_SENTENCE}`,
+        ],
+      },
+      {
+        id: "old-bangla-fonts",
+        heading: "PDFs typed in an older Bangla font",
+        body: [
+          `Some Bangla PDFs were typed in an older, non-Unicode font, such as the SutonnyMJ fonts used with Bijoy. They store Bangla letters as Latin ones, so the text taken out of the file is Latin letters that mean nothing, and that is what would be translated. To check, copy a line from the PDF and paste it somewhere: if it pastes as Latin letters, this is your case.`,
+          `One way round it is to make the pages pictures first, with ${nameOf("pdf-to-jpg")} and then ${nameOf("jpg-to-pdf")}. That PDF has no text at all, so ${nameOf("translate-pdf")} treats it as a scan, as described above, and reads the letters from the page.`,
+        ],
+      },
+      {
+        id: "how-much-can-be-translated",
+        heading: "How much can be translated",
+        body: [
+          `A long document is not refused for its length: it is split at page boundaries, translated a few pages at a time, and put back in order. The amount translated in a day is bounded by the free allowance. ${aiAllowanceFactFor("translate-pdf")} A document that needs more than is left is refused before it runs, with nothing charged.`,
+        ],
+      },
+    ],
+    faq: [
+      {
+        question: "Can I translate a PDF from English to Bangla for free?",
+        answer: `Yes, with no account, within the free daily allowance. Open ${nameOf("translate-pdf")}, choose ${BANGLA_PAIR.bengali} under “Translate into”, and press Translate PDF.`,
+      },
+      {
+        question: "Can I translate a Bangla PDF into English?",
+        answer: `Yes. Choose ${BANGLA_PAIR.english} under “Translate into”. Leave “Source language” on “Auto-detect” or set it to ${BANGLA_PAIR.bengali}.`,
+      },
+      {
+        question: "Will the translated PDF look like the original?",
+        answer: `No. You get the words in the new language, not the original pages redrawn. ${BANGLA_PDF_SENTENCE}`,
+      },
+      {
+        question: "Why is my Bangla PDF translated into nonsense?",
+        answer:
+          "Usually because the PDF was typed in an older, non-Unicode Bangla font such as SutonnyMJ, which stores Bangla letters as Latin ones, so nonsense is what the translator was given. Make the pages pictures first and translate that copy as a scan, as this guide describes.",
+      },
+      {
+        question: "Is the translation checked by a person?",
+        answer:
+          "No. It is written by an AI model and nobody reviews it. Read it through before you use it for anything that matters.",
+      },
+    ],
+    published: "2026-11-29",
+    updated: "2026-11-29",
+  },
+  // Added 2026-11-29 (audit search-demand#10) for "pdf to text bangla".
+  // Three cases, three routes, each read from the tool that serves it: PDF
+  // to Text (in the browser) for typed Unicode Bangla, OCR PDF's Text
+  // output with the Bengali pack for scans, and the picture route for the
+  // old non-Unicode fonts the Bangla PDF to Word guide already describes.
+  {
+    slug: "how-to-extract-text-from-a-bangla-pdf",
+    title: "How to extract text from a Bangla PDF",
+    description: `Get the text out of a Bangla PDF as a .txt file: in your browser when the words are selectable, or with ${BANGLA_SCAN_PACK.label} OCR on our server for a scan.`,
+    tools: ["pdf-to-text", "ocr-pdf", "pdf-to-word"],
+    keywords: [
+      "pdf to text bangla",
+      "bangla pdf to text",
+      "bengali pdf to text",
+      "extract bangla text from pdf",
+      "copy bangla text from pdf",
+    ],
+    intro: [
+      `To get the text out of a Bangla PDF, first check what kind of PDF it is: open it in a PDF viewer, select a few words and paste them somewhere. If they paste as Bangla letters, the text is stored in the file, and ${nameOf("pdf-to-text")} saves it as a .txt file in your browser. If nothing can be selected, the pages are scans, and ${nameOf("ocr-pdf")} reads the letters with ${BANGLA_SCAN_PACK.label} OCR. If they paste as Latin letters, the PDF uses an older Bangla font, and the last section of this guide is for you.`,
+      `${nameOf("pdf-to-text")} reads the PDF in your browser tab, so the file stays on your device. ${nameOf("ocr-pdf")} runs on our secure server rather than in your browser, because the recognition engine does: the file travels over an encrypted connection and is deleted when the job ends.`,
+    ],
+    steps: [
+      `Open the ${nameOf("pdf-to-text")} tool and drop your PDF on the panel that says “Drop your PDF here, or browse”. Files up to ${ceilingMb("pdf-to-text")} MB are accepted.`,
+      "Press Extract text and read the preview under “Text extracted”. If it shows Bangla words, press Download TXT, or Copy text to put it all on your clipboard.",
+      `If the result reads “No selectable text found”, the pages are scans: open the ${nameOf("ocr-pdf")} tool, add the same PDF, and select ${BANGLA_SCAN_PACK.label} under Languages.`,
+      `Under Output, choose ${BANGLA_OCR_TEXT_MODE}, then press Recognize text. The PDF is read on our secure server and deleted when the job ends.`,
+      `Download the .txt file as soon as it is ready; the link stops working after ${DEFAULT_RETENTION.outputTtlMinutes} minutes. Read the text through against the page before you use it.`,
+    ],
+    sections: [
+      {
+        id: "typed-bangla",
+        heading: "When the Bangla words can be selected",
+        body: [
+          `${nameOf("pdf-to-text")} takes out the text the PDF stores, in your browser, and saves it as a UTF-8 .txt file, so Bangla comes through as Bangla. It has no settings. A line break is made where the text drops down the page, and pages are separated by a blank line; fonts, pictures and table lines are left behind.`,
+          `If a page or two give nothing, a note names them: those pages are scans inside an otherwise typed PDF, and ${nameOf("ocr-pdf")} can read them.`,
+          "To see the Bangla in the .txt file, open it in an editor such as Notepad or TextEdit. If the letters show as empty boxes, no Bengali font is installed on that computer; the text in the file is still right.",
+        ],
+      },
+      {
+        id: "scanned-bangla",
+        heading: "When the pages are scans",
+        body: [
+          `A scanned page is a picture of letters, so there is no text to take out until OCR (optical character recognition) has read them. In ${nameOf("ocr-pdf")}, select ${BANGLA_SCAN_PACK.label} under Languages; if the page also has English words, leave the ${describeOcrLanguage(DEFAULT_OCR_LANGUAGE)} chip on as well. ${OCR_START_SENTENCE}, and a Bangla page read as ${describeOcrLanguage(DEFAULT_OCR_LANGUAGE)} does not fail: it comes back as Latin letters that mean nothing, with no error.`,
+          `${BANGLA_OCR_TEXT_MODE} gives you a .txt file. ${BANGLA_OCR_PDF_MODE} instead keeps the page looking as it was and lays the recognised text under it, so you can search and copy it in any PDF viewer, or bring that PDF back to ${nameOf("pdf-to-text")}.`,
+          "OCR reads printed and typed Bangla; handwriting usually comes back as nonsense or not at all. A clear, straight scan gives fewer mistakes, and even then a vowel sign or a small mark can be dropped, so read the result through.",
+        ],
+      },
+      {
+        id: "old-bangla-fonts",
+        heading: "When the text pastes as Latin letters",
+        body: [
+          `Then the PDF was typed in an older, non-Unicode Bangla font, such as the SutonnyMJ fonts used with Bijoy, which stores Bangla letters as Latin ones. ${nameOf("pdf-to-text")} takes out exactly what is stored, so it gives those Latin letters, and it cannot turn them back into Bangla.`,
+          `One way round it is to make the pages pictures first, with ${nameOf("pdf-to-jpg")} and then ${nameOf("jpg-to-pdf")}, and then read that PDF with ${nameOf("ocr-pdf")} and ${BANGLA_SCAN_PACK.label} selected, as for a scan. ${nameOf("ocr-pdf")} skips pages that already have text, which is why the pictures come first.`,
+        ],
+      },
+    ],
+    faq: [
+      {
+        question: "Does my Bangla PDF leave my device when I extract the text?",
+        answer: `Not with ${nameOf("pdf-to-text")}: it reads the PDF in your browser tab and the file stays on your device. ${nameOf("ocr-pdf")}, for scans, runs on our secure server rather than in your browser, so the file travels over an encrypted connection and is deleted when the job ends.`,
+      },
+      {
+        question:
+          "Why does my Bangla text come out as English-looking letters?",
+        answer: `Either the PDF was typed in an older, non-Unicode font such as SutonnyMJ, or a scan was read with the wrong OCR language. For the first, make the pages pictures and run OCR on them; for the second, select ${BANGLA_SCAN_PACK.label} under Languages and run the job again.`,
+      },
+      {
+        question: "Can I get the Bangla text into Word instead?",
+        answer: `Yes. ${nameOf("pdf-to-word")} carries selectable text into a DOCX file, and for a scan its OCR option reads the page first; the Bangla PDF to Word guide walks through it.`,
+      },
+      {
+        question: "Is it free?",
+        answer: "Yes. There is no account and no payment for either tool.",
+      },
+    ],
+    published: "2026-11-29",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-convert-excel-to-pdf",
