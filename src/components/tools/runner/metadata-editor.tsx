@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
-import { Download, Eraser, Tags } from "lucide-react";
+import { Download, Eraser, Plus, Tags, X } from "lucide-react";
 import {
   METADATA_DATE_FIELDS,
   METADATA_TEXT_FIELDS,
@@ -10,6 +10,7 @@ import {
   readPdfMetadata,
   toLocalInputValue,
   writePdfMetadata,
+  type CustomMetadataField,
   type MetadataReading,
   type MetadataResult,
   type PdfMetadata,
@@ -54,6 +55,15 @@ export const METADATA_RUN_LABELS: Record<Action, string> = {
 
 type Draft = Record<keyof PdfMetadata, string>;
 
+/** A custom field's row: its name, its value, and a key for React. */
+interface CustomRow extends CustomMetadataField {
+  row: number;
+}
+
+let nextRow = 1;
+const customRows = (fields: readonly CustomMetadataField[]): CustomRow[] =>
+  fields.map((field) => ({ ...field, row: nextRow++ }));
+
 function toDraft(reading: MetadataReading): Draft {
   return {
     title: reading.title,
@@ -90,6 +100,8 @@ export function MetadataEditor({
   const [reading, setReading] = useState<MetadataReading | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  // The file's other fields (audit edit-pdf-metadata#4), and any added.
+  const [custom, setCustom] = useState<CustomRow[]>([]);
   const [action, setAction] = useState<Action>("edit");
   const { busy, error, result, run, reset } = useAsyncRun<MetadataResult>();
 
@@ -100,6 +112,7 @@ export function MetadataEditor({
         if (!alive) return;
         setReading(found);
         setDraft(toDraft(found));
+        setCustom(customRows(found.custom));
       })
       .catch((err) => {
         if (alive) setReadError(errorMessage(err));
@@ -119,7 +132,11 @@ export function MetadataEditor({
         pdf.bytes,
         action === "remove"
           ? { kind: "remove-all" }
-          : { kind: "edit", values: fromDraft(draft) },
+          : {
+              kind: "edit",
+              values: fromDraft(draft),
+              custom: custom.map(({ key, value }) => ({ key, value })),
+            },
       ),
     );
   };
@@ -152,6 +169,16 @@ export function MetadataEditor({
                   <dt className="text-muted">{field.label}</dt>
                   <dd className="text-fg min-w-0 wrap-anywhere">
                     {result.saved[field.id] || "—"}
+                  </dd>
+                </div>
+              ))}
+              {result.saved.custom.map((field) => (
+                <div key={field.key} className="contents">
+                  <dt className="text-muted min-w-0 wrap-anywhere">
+                    {field.key}
+                  </dt>
+                  <dd className="text-fg min-w-0 wrap-anywhere">
+                    {field.value}
                   </dd>
                 </div>
               ))}
@@ -210,6 +237,9 @@ export function MetadataEditor({
           <p className="text-muted max-w-2xl text-sm">
             The copy keeps every page but drops its document information —
             title, author, subject, keywords, creator, producer and both dates
+            {reading.custom.length > 0
+              ? `, its other fields (${reading.custom.map((f) => f.key).join(", ")})`
+              : ""}
             {reading.hasXmp ? ", and its XMP metadata" : ""}.
           </p>
         </RunnerSection>
@@ -247,6 +277,82 @@ export function MetadataEditor({
             Leave a field empty to remove it. Dates use your device&apos;s time
             zone.
           </p>
+        </RunnerSection>
+      )}
+
+      {draft && reading && !readError && action === "edit" && (
+        <RunnerSection
+          title="Other fields"
+          aside={
+            <span className="text-muted text-xs">
+              {custom.length === 0
+                ? "None in this PDF"
+                : `${custom.length} field${custom.length === 1 ? "" : "s"}`}
+            </span>
+          }
+        >
+          <p className="text-muted max-w-2xl text-xs">
+            Fields a program added beyond the ones above, such as Company.
+            Change a name or value, remove a field, or add your own.
+          </p>
+          {custom.map((field, index) => (
+            <div key={field.row} className="flex flex-col gap-2">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <TextField
+                  label={`Field ${index + 1} name`}
+                  value={field.key}
+                  onChange={(key) =>
+                    setCustom((rows) =>
+                      rows.map((r) =>
+                        r.row === field.row ? { ...r, key } : r,
+                      ),
+                    )
+                  }
+                  placeholder="e.g. Company"
+                />
+                <TextField
+                  label={`Field ${index + 1} value`}
+                  value={field.value}
+                  onChange={(value) =>
+                    setCustom((rows) =>
+                      rows.map((r) =>
+                        r.row === field.row ? { ...r, value } : r,
+                      ),
+                    )
+                  }
+                  placeholder="Not set"
+                />
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCustom((rows) => rows.filter((r) => r.row !== field.row))
+                  }
+                  aria-label={`Remove field ${field.key || index + 1}`}
+                  className={buttonVariants({ variant: "ghost", size: "sm" })}
+                >
+                  <X className="size-4" aria-hidden />
+                  Remove
+                </button>
+              </div>
+            </div>
+          ))}
+          <div>
+            <button
+              type="button"
+              onClick={() =>
+                setCustom((rows) => [
+                  ...rows,
+                  ...customRows([{ key: "", value: "" }]),
+                ])
+              }
+              className={buttonVariants({ variant: "secondary", size: "sm" })}
+            >
+              <Plus className="size-4" aria-hidden />
+              Add a field
+            </button>
+          </div>
         </RunnerSection>
       )}
 

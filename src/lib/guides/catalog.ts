@@ -3937,6 +3937,7 @@ export const guides: Guide[] = [
       `Open the ${nameOf("edit-pdf-metadata")} tool and drop your PDF where it says Drop your PDF here, or click browse. It stays on your device.`,
       "Wait for the Document properties fields to fill in with what the file holds now. A field that reads Not set has no value.",
       `Type over any field, or empty it to remove that entry. ${METADATA_DATE_NAMES} take a date and time in your device's time zone.`,
+      "Under Other fields, check the extra entries the file holds, such as Company. Change a name or a value, press Remove beside one to drop it, or press Add a field to add your own.",
       "To remove everything instead, switch What to do from Edit values to Remove all metadata.",
       "Press Save metadata, or Remove metadata when removing. Check the values read back from the saved copy, then press Download PDF; the copy's name ends in -metadata.",
     ],
@@ -3961,7 +3962,7 @@ export const guides: Guide[] = [
         id: "remove-all",
         heading: "What Remove all metadata takes out, and what it leaves",
         body: [
-          `Remove all metadata deletes the ${METADATA_TEXT_NAMES} entries, both dates, and the XMP packet, along with each page's own XMP packet, the private data apps such as Illustrator and Office keep on pages (PieceInfo), and any earlier copy of those entries an earlier save left in the file. Every page is kept as it was.`,
+          `Remove all metadata deletes the ${METADATA_TEXT_NAMES} entries, both dates, any other fields such as Company, and the XMP packet, along with each page's own XMP packet, the private data apps such as Illustrator and Office keep on pages (PieceInfo), and any earlier copy of those entries an earlier save left in the file. Every page is kept as it was.`,
           `It does not touch what is on the pages, or the comments, form fields, bookmarks, attached files and the metadata inside embedded images. If the private details are in the text or pictures on a page, use ${nameOf("redact-pdf")} to remove them from the page itself.`,
         ],
       },
@@ -4002,7 +4003,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-30",
-    updated: "2026-11-22",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-resize-pdf-pages",

@@ -105,9 +105,22 @@ export const METADATA_DATE_FIELDS: readonly {
   { id: "modificationDate", label: "Modified" },
 ];
 
+/** An Info entry beyond the standard eight, such as /Company. */
+export interface CustomMetadataField {
+  key: string;
+  value: string;
+}
+
 export interface MetadataReading extends PdfMetadata {
   /** Whether the catalog carries a document XMP packet (/Metadata). */
   hasXmp: boolean;
+  /**
+   * The Info dictionary's other TEXT entries, in the file's order (audit
+   * edit-pdf-metadata#4): /Company, /SourceModified, a document system's id.
+   * Entries that are not text (/Trapped is a name) are not listed, and a
+   * save never touches them.
+   */
+  custom: CustomMetadataField[];
 }
 
 const INFO_KEYS: Record<keyof PdfMetadata, string> = {
@@ -120,6 +133,70 @@ const INFO_KEYS: Record<keyof PdfMetadata, string> = {
   creationDate: "CreationDate",
   modificationDate: "ModDate",
 };
+
+/** Names the editor's own boxes or the PDF itself owns: never a custom field. */
+const RESERVED_KEYS = new Set([...Object.values(INFO_KEYS), "Trapped"]);
+
+/** The Info dictionary's text entries beyond the standard eight. */
+function readCustom(
+  lib: PdfLibModule,
+  doc: PDFDocument,
+): CustomMetadataField[] {
+  const info = infoDict(lib, doc);
+  if (!info) return [];
+  const out: CustomMetadataField[] = [];
+  for (const [name, raw] of info.entries()) {
+    const key = name.decodeText();
+    if (RESERVED_KEYS.has(key)) continue;
+    const value = doc.context.lookup(raw);
+    if (value instanceof lib.PDFString || value instanceof lib.PDFHexString) {
+      try {
+        out.push({ key, value: value.decodeText() });
+      } catch {
+        // A string that cannot be decoded is left as it is, unlisted.
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * The custom fields a save will write: names checked, values cleaned, empty
+ * values dropped (an empty value removes the field).
+ */
+function checkedCustom(
+  fields: readonly CustomMetadataField[],
+): CustomMetadataField[] {
+  const seen = new Set<string>();
+  const out: CustomMetadataField[] = [];
+  for (const field of fields) {
+    const key = field.key.trim();
+    const value = cleanText(field.value);
+    if (!key && !value) continue;
+    if (!key)
+      throw new PdfEngineError(
+        `Give the field holding "${value}" a field name, or clear its value.`,
+      );
+    if (RESERVED_KEYS.has(key))
+      throw new PdfEngineError(
+        `"${key}" can't be used as a field name here: it is one of the document's standard properties.`,
+      );
+    if (
+      !/^[\x21-\x7e]+( [\x21-\x7e]+)*$/.test(key) ||
+      /[()<>[\]{}/%#]/.test(key)
+    )
+      throw new PdfEngineError(
+        `"${key}" can't be used as a field name. Use letters, digits and single spaces, without any of ( ) < > [ ] { } / % #.`,
+      );
+    if (seen.has(key))
+      throw new PdfEngineError(
+        `The field name "${key}" is used twice. Give each field its own name.`,
+      );
+    seen.add(key);
+    if (value) out.push({ key, value });
+  }
+  return out;
+}
 
 async function loadUntouched(bytes: Uint8Array): Promise<PDFDocument> {
   // `./page-tree`, requested WITH the parse, not after it: chained awaits made each lazy chunk a round trip of its own (pre-hydration-upload e2e, 2026-11-08).
@@ -179,6 +256,7 @@ function readFrom(lib: PdfLibModule, doc: PDFDocument): MetadataReading {
     creationDate,
     modificationDate,
     hasXmp: hasXmpPacket(lib, doc),
+    custom: readCustom(lib, doc),
   };
 }
 
@@ -192,7 +270,18 @@ export async function readPdfMetadata(
 }
 
 export type MetadataChange =
-  { kind: "edit"; values: PdfMetadata } | { kind: "remove-all" };
+  | {
+      kind: "edit";
+      values: PdfMetadata;
+      /**
+       * The custom fields the save leaves, exactly (audit
+       * edit-pdf-metadata#4): text entries not listed are removed, an empty
+       * value removes its field. Absent — as the batch sends it — the file's
+       * custom fields are left as they are.
+       */
+      custom?: readonly CustomMetadataField[];
+    }
+  | { kind: "remove-all" };
 
 export interface MetadataResult {
   bytes: Uint8Array;
@@ -403,6 +492,31 @@ function applyEdit(
   }
 }
 
+/**
+ * Leave exactly `custom` as the Info dictionary's custom text entries:
+ * the source's text entries not in it are removed, the rest set. Entries
+ * that are not text are not touched.
+ */
+function applyCustom(
+  lib: PdfLibModule,
+  doc: PDFDocument,
+  before: readonly CustomMetadataField[],
+  custom: readonly CustomMetadataField[],
+): void {
+  const { PDFHexString, PDFName } = lib;
+  let info = infoDict(lib, doc);
+  if (!info) {
+    if (custom.length === 0) return;
+    info = doc.context.obj({});
+    doc.context.trailerInfo.Info = doc.context.register(info);
+  }
+  const keep = new Set(custom.map((field) => field.key));
+  for (const { key } of before)
+    if (!keep.has(key)) info.delete(PDFName.of(key));
+  for (const { key, value } of custom)
+    info.set(PDFName.of(key), PDFHexString.fromText(value));
+}
+
 /** The values as the save will store them — trimmed, invalid dates dropped. */
 function normalized(values: PdfMetadata): PdfMetadata {
   return {
@@ -500,10 +614,12 @@ export async function writePdfMetadata(
   } else {
     const source = readFrom(lib, doc);
     const values = keepUntouchedDates(normalized(change.values), source);
+    const custom = change.custom ? checkedCustom(change.custom) : null;
     const oldPacket = xmpText(lib, doc) ?? "";
     const identification = readXmpIdentification(oldPacket);
     const extension = readXmpExtensionSchemas(oldPacket);
     applyEdit(lib, doc, values, source);
+    if (custom) applyCustom(lib, doc, source.custom, custom);
     if (hadXmp) {
       const old = doc.catalog.get(metadataKey);
       if (old instanceof lib.PDFRef) doc.context.delete(old);
