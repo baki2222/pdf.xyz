@@ -323,12 +323,26 @@ describe("a file that is not a readable PDF, through every consumer", () => {
 describe("control: a failure that is not about opening the file", () => {
   it("a timeout (no exit code) keeps each engine's own generic failure", async () => {
     const rows = await runEvery(userPasswordEncryptedPdf(), null);
+    // Health: PDF to PowerPoint is among the consumers read here.
+    expect(rows.map((r) => r.tool)).toContain("pdf-to-powerpoint");
     for (const { tool, result } of rows) {
       expect(result.ok, tool).toBe(false);
       if (result.ok) continue;
-      // The engine's own generic sentence: a timeout is not a fact about the
-      // file, so it must not be reported as a password or a damaged PDF.
-      expect(result.error.message, tool).toMatch(/could not be/);
+      // INVERTED for pdf-to-powerpoint on 2026-11-29 (review of
+      // pdf-to-powerpoint#2, finding 4): its pdftotext runs before the page
+      // scan, and a run killed by its deadline was this generic, RETRIED
+      // failure. The same bytes time out again, so it is now final and
+      // says to split the PDF, as the page scan's timeout does. Still never
+      // a password or a damaged-PDF message, which is what this control
+      // is for. Every other consumer keeps its generic sentence.
+      if (tool === "pdf-to-powerpoint") {
+        expect(result.error.message, tool).toMatch(/took too long/);
+        expect(result.error.message, tool).toMatch(/Split PDF/);
+        expect(result.error.retryable, tool).toBe(false);
+      } else
+        // The engine's own generic sentence: a timeout is not a fact about
+        // the file, so it must not be reported as a password or a damaged PDF.
+        expect(result.error.message, tool).toMatch(/could not be/);
       expect(result.error.message, tool).not.toBe(PDF_NEEDS_PASSWORD_MESSAGE);
       expect(result.error.message, tool).not.toBe(UNREADABLE_PDF_MESSAGE);
     }

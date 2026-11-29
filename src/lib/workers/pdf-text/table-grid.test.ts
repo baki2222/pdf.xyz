@@ -810,7 +810,7 @@ describe("the copy's numbers are the rule's (pdf-to-word#2)", () => {
     );
     const { toolContent } = await import("@/lib/tools/content");
     const served = JSON.stringify(toolContent);
-    expect(served).toContain(`(${long} in its last column`);
+    expect(served).toContain(`(more than ${long} in its last column`);
     expect(served).toContain(
       `a figure in its first row when it has only ${spelled[MIN_TEXT_TABLE_ROWS]} rows`,
     );
