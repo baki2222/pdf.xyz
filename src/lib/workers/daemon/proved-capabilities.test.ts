@@ -563,3 +563,69 @@ describe("the requestSignatureLabels entry is a proof, not a constant", () => {
     );
   });
 });
+
+/**
+ * Which proof each row runs (review of wave 4 lane w5, 2026-11-29, finding
+ * 11). Replacing a row's `prove` with `async () => true` left the daemon,
+ * heartbeat, claims-vs-capability and engine tests green, for a new row
+ * and an old one: the in-image proof scripts call the `proves*` functions
+ * directly, not through this table, so a heartbeat could publish `true`
+ * with no proof behind it. Every row's `prove` must CALL the proof named
+ * after its key (`docxTables` → `provesDocxTables`), read from the
+ * function's own compiled code; the keys come from the table itself.
+ */
+describe("every row of PROVED_CAPABILITIES runs the proof named after its key", () => {
+  /** Rows whose proof has another name, each with the name it must call. */
+  const NAMED_OTHERWISE: Partial<Record<ProvedKey, string>> = {
+    translatePdfLanguages: "translatePdfLanguages",
+  };
+  const proofFor = (key: string) =>
+    NAMED_OTHERWISE[key as ProvedKey] ??
+    `proves${key[0]!.toUpperCase()}${key.slice(1)}`;
+  /** The rows whose `prove` does not call its proof, as `key: wanted`. */
+  const offenders = (rows: Record<string, { prove: unknown }>) =>
+    Object.entries(rows)
+      .filter(([key, row]) => {
+        const code = String(row.prove);
+        // A call, as written or as compiled (`(0, mod.provesX)(`): the name
+        // followed by its argument list, so a longer name cannot pass.
+        const name = proofFor(key);
+        return ![`${name}(`, `${name})(`].some((call) => code.includes(call));
+      })
+      .map(([key]) => `${key}: ${proofFor(key)}`);
+
+  it("health: the table holds every proved key, and none is missed", () => {
+    const keys = Object.keys(PROVED_CAPABILITIES);
+    // Floor: the row count when this guard was written.
+    expect(keys.length).toBeGreaterThanOrEqual(31);
+    expect(keys).toContain("epubAnchorLinks");
+    expect(keys).toContain("docxTextTables");
+  });
+
+  it("each row calls its proof", () => {
+    expect(
+      offenders(
+        PROVED_CAPABILITIES as unknown as Record<string, { prove: unknown }>,
+      ),
+    ).toEqual([]);
+  });
+
+  it("POSITIVE CONTROL: a row that proves nothing, or another key's proof, is named", () => {
+    expect(
+      offenders({
+        epubAnchorLinks: { prove: async () => true },
+        docxTextTables: {
+          prove: (
+            PROVED_CAPABILITIES as unknown as Record<string, { prove: unknown }>
+          ).docxTables!.prove,
+        },
+        docxTables: (
+          PROVED_CAPABILITIES as unknown as Record<string, { prove: unknown }>
+        ).docxTables!,
+      }),
+    ).toEqual([
+      "epubAnchorLinks: provesEpubAnchorLinks",
+      "docxTextTables: provesDocxTextTables",
+    ]);
+  });
+});
