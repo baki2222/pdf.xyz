@@ -82,6 +82,7 @@ export function emptyCapabilities(): HeartbeatCapabilities {
     requestSignatureLabels: false,
     pdfaUnicodeDocInfo: false,
     docxTextTables: false,
+    epubAnchorLinks: false,
     pptExportOptions: false,
     pptShowAndTemplateInputs: false,
     translateZipPageHeadings: false,

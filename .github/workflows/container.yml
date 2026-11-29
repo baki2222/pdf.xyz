@@ -236,7 +236,11 @@ jobs:
       # network is replaced by one that counts and throws: the book's remote
       # image must be asked for and never fetched. And DRM, a ZIP bomb, a
       # .docx named .epub and a spine escaping the root must each be refused
-      # before Chromium runs. No user document, secret, queue or store.
+      # before Chromium runs. Since 2026-11-29 (audit wave 2 epub-to-pdf#2)
+      # provesEpubAnchorLinks (the heartbeat's epubAnchorLinks) must be true:
+      # a note link and a contents entry pointing deep inside long chapters
+      # open the pages their targets print on. No user document, secret,
+      # queue or store.
       - name: Worker image EPUB to PDF proof (inside the built worker image)
         run: docker run --rm pdfxyz-worker:ci pnpm worker:epub-proof
 

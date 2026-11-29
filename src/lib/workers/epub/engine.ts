@@ -35,7 +35,9 @@ import {
   type EpubBook,
   type EpubRefusal,
   type EpubTocEntry,
+  fragmentOf,
 } from "./package";
+import { anchorTargets, namedDestinations, withAnchorLinks } from "./anchors";
 
 export { EPUB_TO_PDF_TOOL, EPUB_TOOLS } from "./tools";
 
@@ -185,10 +187,22 @@ export async function runEpubToPdf(
     };
   const book = opened.book;
   const documents = bookDocuments(book, options);
+  // Audit wave 2 epub-to-pdf#2: each chapter gets a hidden in-document link
+  // to every #fragment another file or the contents points at in it, so
+  // Chromium names a destination there (`./anchors`).
+  const targets = anchorTargets(book);
+  const serve = (url: string) => {
+    const served = book.serve(url);
+    const path = served ? entryPathOfUrl(url) : null;
+    const fragments = path === null ? undefined : targets.get(path);
+    return served && fragments
+      ? { ...served, body: withAnchorLinks(served.body, fragments) }
+      : served;
+  };
   let parts: Uint8Array[];
   try {
     parts = await deps.chromium.renderPackage(
-      { documents, serve: (url) => book.serve(url) },
+      { documents, serve },
       signalOption(signal),
     );
   } catch (error) {
@@ -273,6 +287,36 @@ async function joinChapters(
   }
   const pageRef = (chapter: number) =>
     pages[firstPage[chapter] ?? -1]?.ref ?? null;
+  // Audit wave 2 epub-to-pdf#2: each chapter's named destinations (the
+  // targets `./anchors` gave a hidden link), moved onto the joined pages.
+  const named = docs.map((doc) => namedDestinations(lib, doc));
+  const chapterPages = docs.map((doc) => doc.getPages().map((p) => p.ref));
+  const fitChapter = (chapter: number) => {
+    const ref = pageRef(chapter);
+    return ref ? out.context.obj([ref, lib.PDFName.of("Fit")]) : null;
+  };
+  const destination = (chapter: number, fragment: string | undefined) => {
+    if (fragment) {
+      let decoded = fragment;
+      try {
+        decoded = decodeURIComponent(fragment);
+      } catch {
+        /* keep it as written */
+      }
+      const dest =
+        named[chapter]?.get(fragment) ?? named[chapter]?.get(decoded);
+      const index = dest
+        ? chapterPages[chapter]!.indexOf(dest.get(0) as never)
+        : -1;
+      const page = index < 0 ? undefined : pages[firstPage[chapter]! + index];
+      if (dest && page)
+        return out.context.obj([
+          page.ref,
+          ...Array.from({ length: dest.size() - 1 }, (_, k) => dest.get(k + 1)),
+        ]);
+    }
+    return fitChapter(chapter);
+  };
 
   if (book.title) out.setTitle(book.title);
   if (book.language) out.setLanguage(book.language);
@@ -288,9 +332,13 @@ async function joinChapters(
   relinkBookLinks(lib, pages, (url) => {
     const path = entryPathOfUrl(url);
     const chapter = path === null ? undefined : chapterOfPath.get(path);
-    return chapter === undefined ? null : pageRef(chapter);
+    return chapter === undefined
+      ? null
+      : destination(chapter, fragmentOf(url) ?? undefined);
   });
-  const bookmarks = writeBookmarks(lib, out, book.toc, pageRef);
+  const bookmarks = writeBookmarks(lib, out, book.toc, (item) =>
+    destination(item.chapter, item.fragment),
+  );
   return {
     bytes: await out.save({ useObjectStreams: false }),
     pages: pages.length,
@@ -300,11 +348,12 @@ async function joinChapters(
 
 type PdfLib = typeof import("pdf-lib");
 type PdfRef = import("pdf-lib").PDFRef;
+type PdfObject = import("pdf-lib").PDFObject;
 
 function relinkBookLinks(
   lib: PdfLib,
   pages: import("pdf-lib").PDFPage[],
-  target: (url: string) => PdfRef | null,
+  target: (url: string) => PdfObject | null,
 ): void {
   const { PDFName, PDFDict, PDFArray, PDFString, PDFHexString } = lib;
   for (const page of pages) {
@@ -321,13 +370,10 @@ function relinkBookLinks(
           ? uri.decodeText()
           : "";
       if (!text.startsWith(HTML_DOCUMENT_URL)) continue;
-      const ref = target(text);
-      if (ref) {
+      const dest = target(text);
+      if (dest) {
         annot.delete(PDFName.of("A"));
-        annot.set(
-          PDFName.of("Dest"),
-          page.doc.context.obj([ref, PDFName.of("Fit")]),
-        );
+        annot.set(PDFName.of("Dest"), dest);
       } else annots.remove(i);
     }
   }
@@ -338,13 +384,13 @@ function writeBookmarks(
   lib: PdfLib,
   out: import("pdf-lib").PDFDocument,
   toc: EpubTocEntry[],
-  pageRef: (chapter: number) => PdfRef | null,
+  destination: (item: EpubTocEntry) => PdfObject | null,
 ): number {
   const { PDFName, PDFHexString } = lib;
   const ctx = out.context;
   let written = 0;
   const write = (items: EpubTocEntry[], parent: PdfRef): PdfRef[] => {
-    const usable = items.filter((item) => pageRef(item.chapter));
+    const usable = items.filter((item) => destination(item));
     const refs = usable.map(() => ctx.nextRef());
     usable.forEach((item, i) => {
       written += 1;
@@ -360,10 +406,7 @@ function writeBookmarks(
         // Closed: a long book's outline opens at its top level.
         dict.set(PDFName.of("Count"), ctx.obj(-kids.length));
       }
-      dict.set(
-        PDFName.of("Dest"),
-        ctx.obj([pageRef(item.chapter)!, PDFName.of("Fit")]),
-      );
+      dict.set(PDFName.of("Dest"), destination(item)!);
       ctx.assign(refs[i]!, dict);
     });
     return refs;

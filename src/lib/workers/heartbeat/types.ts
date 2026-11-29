@@ -650,6 +650,21 @@ export interface HeartbeatCapabilities {
    * `false`.
    */
   readonly pptExportOptions: boolean;
+  /**
+   * This image's EPUB to PDF points a link or bookmark that names a
+   * `#fragment` in another chapter file (a footnote, an endnote, a heading
+   * the contents lists) at the page where that element prints (audit wave 2
+   * epub-to-pdf#2, `epub/anchors.ts`). An older image opens the chapter's
+   * first page.
+   *
+   * PROVEN AT START-UP (`epub/anchor-proof.ts`, `provesEpubAnchorLinks`):
+   * a generated book with a note and a heading deep in long chapters as a
+   * real job through the executor's order on `nativeEpubRenderDeps(env)`
+   * (the image's Chromium), read back with pdf.js and pdf-lib; true only
+   * when the note link opens the note's page and the bookmark the heading's.
+   * The absence parses as `false`.
+   */
+  readonly epubAnchorLinks: boolean;
 }
 
 /**

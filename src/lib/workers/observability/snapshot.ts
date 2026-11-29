@@ -513,6 +513,15 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "PowerPoint to PDF adds notes pages when Include speaker notes is ticked and prints hidden slides when Include hidden slides is ticked, instead of ignoring both boxes",
     proves: provenByFlag,
   },
+  epubAnchorLinks: {
+    label: "EPUB to PDF's note and heading links",
+    promise:
+      // Audit wave 2 epub-to-pdf#2. The FAQ says a note link opens the
+      // note's page; an image that reads false here opens the chapter's
+      // first page.
+      "EPUB to PDF opens a footnote, endnote or contents link on the page where its note or heading is printed, instead of the chapter's first page",
+    proves: provenByFlag,
+  },
 };
 
 /** One capability the subsystem asks the running worker about. */

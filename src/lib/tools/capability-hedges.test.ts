@@ -751,6 +751,16 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     subject: /\bInclude (?:speaker notes|hidden slides)\b/,
     catalogueCopy: true,
   },
+  epubAnchorLinks: {
+    // Added 2026-11-29 with the key (audit wave 2 epub-to-pdf#2). The
+    // sentences about where an EPUB note or heading link lands: "the page
+    // where the note is printed", "the page that heading is printed on".
+    // TRUE: stated with no hedge (the publish workflow ships the worker
+    // image with the page).
+    subject:
+      /\bpage (?:where the note is printed|that heading is printed on)\b/i,
+    catalogueCopy: true,
+  },
 };
 
 /* ------------------------------------------------------------------ *

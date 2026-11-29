@@ -55,6 +55,7 @@ const BEAT: WorkerHeartbeat = {
     requestSignatureLabels: true,
     pdfaUnicodeDocInfo: true,
     docxTextTables: true,
+    epubAnchorLinks: true,
     pptExportOptions: true,
     pptShowAndTemplateInputs: true,
     translateZipPageHeadings: true,

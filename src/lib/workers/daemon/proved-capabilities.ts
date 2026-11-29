@@ -83,6 +83,8 @@ import {
 import { pdfOfficeExportDeps } from "@/lib/workers/pdf-office-export/native";
 import { provesPptShowAndTemplateInputs } from "@/lib/workers/office-conversion/slide-inputs-capability";
 import { provesPptExportOptions } from "@/lib/workers/office-conversion/slide-export-capability";
+import { provesEpubAnchorLinks } from "@/lib/workers/epub/anchor-proof";
+import { nativeEpubRenderDeps } from "@/lib/workers/epub/native";
 import type { DaemonMode } from "./args";
 
 type Env = Record<string, string | undefined>;
@@ -266,6 +268,13 @@ export const PROVED_CAPABILITIES = defineProvers({
   // and the image's own runner.
   pptExportOptions: {
     prove: (env) => provesPptExportOptions({ env }),
+    parse: bool,
+  },
+  // Audit wave 2 epub-to-pdf#2: the anchors book on the image's Chromium,
+  // through the executor; the note link and the bookmark must open their
+  // target's page.
+  epubAnchorLinks: {
+    prove: (env) => provesEpubAnchorLinks(nativeEpubRenderDeps(env)),
     parse: bool,
   },
 });
