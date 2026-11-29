@@ -251,7 +251,15 @@ describe("a page that says tick names a checkbox that exists", () => {
     // names its back-cover box in the intro, a step and an answer: 61 then,
     // each claim a real tick of a real box (the offenders test below reads
     // every one). The bound still catches a reader that multiplies the set.
-    expect(claims.length).toBeLessThan(75);
+    // Raised 75 → 100 on 2026-11-29 when the w2r lane (#408) met main: 77
+    // claims, members printed and read, each a real tick of a real box, none
+    // read twice from one field (the most repeated, "Recognise text in scans
+    // (OCR)", is 4 separate fields on PDF to PowerPoint). The lane added
+    // Excel to PDF's Fit all columns on the page width and Put each sheet on
+    // one page, PowerPoint to PDF's Combine into one PDF, and Webpage to PDF's
+    // Hide common ads and print-styles sentences; it was green on its own base
+    // and red only once merged. A reader that doubles the set reads 154.
+    expect(claims.length).toBeLessThan(100);
   });
 
   it("the predicate catches the sentences that shipped, and not the fixed ones", () => {
