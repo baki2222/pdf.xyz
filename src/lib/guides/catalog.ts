@@ -5859,7 +5859,7 @@ export const guides: Guide[] = [
     ],
     intro: [
       `To convert a PDF to Markdown, open ${nameOf("pdf-to-markdown")}, add your PDF, press Create Markdown, check the preview, and press Download MD. You get a UTF-8 .md file built from the text stored in the PDF.`,
-      "A PDF stores positioned lines, not headings, paragraphs or lists, so the structure is worked out from the size and position of each line. It is usually close, rarely perfect: read the result before you publish it or paste it into a wiki.",
+      "A PDF stores positioned lines, not headings, paragraphs or lists, so the structure is worked out from the size, weight and position of each line. It is usually close, rarely perfect: read the result before you publish it or paste it into a wiki.",
       `The Markdown is made in your browser with pdf.js, so your PDF stays on your device and there is no account to create. It takes one PDF at a time, up to ${ceilingMb("pdf-to-markdown")} MB, and its settings, “Leave out repeated headers and footers” and, for a PDF of more than one page, “Start each page with a Page heading”, both start ticked.`,
     ],
     steps: [
@@ -5876,7 +5876,7 @@ export const guides: Guide[] = [
         body: [
           `The file name, minus its extension, becomes the # title. In a PDF of more than one page, each page that has text gets its own ## Page heading with its page number, unless you untick “Start each page with a Page heading”. ${MD_PAGE_HEADINGS_HINT}`,
           `Within a page, lines that wrap are joined back into sentences, and a word hyphenated at a line end is rejoined. A new paragraph starts where the gap between two lines is more than ${PARAGRAPH_GAP_RATIO} times the spacing of a paragraph's wrapped lines, where a line is indented like a first line, or where the text moves back up the page to a new column without a sentence running on across it. A page with no wrapped line gives no spacing to measure and can arrive as one paragraph.`,
-          `A short line set at least ${MD_HEADING_PCT}% larger than the body text becomes a heading, larger sizes ranking higher; one longer than ${HEADING_MAX_CHARS} characters or ending in a full stop, comma or semicolon stays ordinary text. Lines that start with -, *, +, a number, or a bullet character such as • stay list items.`,
+          `A short line set at least ${MD_HEADING_PCT}% larger than the body text becomes a heading, larger sizes ranking higher; one longer than ${HEADING_MAX_CHARS} characters or ending in a full stop, comma or semicolon stays ordinary text. A short line set wholly in bold at the body size, with space above and below it, becomes a heading at the lowest level. Words in a bold or italic font come out as **bold** and *italic*. Lines that start with -, *, +, a number, or a bullet character such as • stay list items.`,
           `A link whose address starts with ${MD_LINK_SCHEMES} becomes a Markdown link over the words it covers, such as [setup guide](https://example.com/guide); a link to a page inside the PDF keeps its words only.`,
           `With “Leave out repeated headers and footers” ticked: ${MD_REPEATED_HINT}`,
         ],
@@ -5885,7 +5885,7 @@ export const guides: Guide[] = [
         id: "what-is-left-out",
         heading: "What is left out",
         body: [
-          "Font weight and style are not read, so nothing comes out bold or italic. Images are dropped.",
+          "Images are dropped. Bold and italic are read from the font the PDF names, so bold made by thickening a regular font's outline, underlining and colour are not kept.",
           `A table becomes a Markdown table when its cells line up in columns, found by the same detector ${nameOf("extract-tables")} uses. A table it does not find, or one that shares its rows with other text, comes through as lines of words. For the tables as CSV files and an Excel workbook, ${nameOf("extract-tables")} runs on our secure server rather than in your browser. For the text with its line breaks as they are and no Markdown added, ${nameOf("pdf-to-text")} reads the same text, also in your browser.`,
         ],
       },
@@ -5917,11 +5917,11 @@ export const guides: Guide[] = [
       },
       {
         question: "Why are my headings missing?",
-        answer: `A line becomes a heading only when it is short and set at least ${MD_HEADING_PCT}% larger than the body text. A heading in the body size, made bold instead of larger, stays ordinary text, because font weight is not read.`,
+        answer: `A line becomes a heading only when it is short and either set at least ${MD_HEADING_PCT}% larger than the body text, or set wholly in bold at the body size with space above and below it. A heading that is neither, such as one marked only by underlining or colour, stays ordinary text.`,
       },
       {
         question: `How is this different from ${nameOf("pdf-to-text")}?`,
-        answer: `Both read the same text in your browser. ${nameOf("pdf-to-text")} writes a plain .txt file with the PDF's line breaks and no markers; ${nameOf("pdf-to-markdown")} joins lines into paragraphs, turns larger type into headings, keeps list lines apart and adds the title and page headings.`,
+        answer: `Both read the same text in your browser. ${nameOf("pdf-to-text")} writes a plain .txt file with the PDF's line breaks and no markers; ${nameOf("pdf-to-markdown")} joins lines into paragraphs, turns larger or bold lines into headings, keeps list lines apart and adds the title and page headings.`,
       },
       {
         question: "Can it convert a password-protected PDF?",
@@ -5929,7 +5929,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-08",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-add-a-header-and-footer-to-a-pdf",

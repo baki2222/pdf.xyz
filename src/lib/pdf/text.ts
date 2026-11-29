@@ -54,6 +54,13 @@ export interface TextLine {
   y: number | null;
   size: number | null;
   fontName: string | null;
+  /**
+   * The line's text as the runs it was drawn in, each with its item's font
+   * id — present only when a caller asks (`extractPdfLines`'s `runs`
+   * option: PDF to Markdown's bold and italic, audit pdf-to-markdown#7).
+   * Their texts joined are `text`.
+   */
+  runs?: { text: string; fontName: string | null }[];
 }
 
 /** An extracted page that also keeps its visual lines (see `extractPdfLines`). */
@@ -233,16 +240,24 @@ function itemSize(item: TextItemLike): number | null {
  * `extractPdfLines` and the Markdown converter. Only the geometry is new.
  */
 export function textItemsToLines(items: TextItemLike[]): TextLine[] {
-  return readingRuns(items).flatMap(runLines);
+  return readingRuns(items).flatMap((run) => runLines(run));
 }
 
 /** {@link textItemsToLines} for one run, in the run's own order. */
-function runLines(items: TextItemLike[]): TextLine[] {
+function runLines(items: TextItemLike[], withRuns = false): TextLine[] {
   const lines: TextLine[] = [];
   let current: TextLine = emptyLine();
 
   function emptyLine(): TextLine {
-    return { text: "", x: null, y: null, size: null, fontName: null };
+    const line: TextLine = {
+      text: "",
+      x: null,
+      y: null,
+      size: null,
+      fontName: null,
+    };
+    if (withRuns) line.runs = [];
+    return line;
   }
   const push = () => {
     lines.push(current);
@@ -255,6 +270,11 @@ function runLines(items: TextItemLike[]): TextLine[] {
     segments.forEach((segment, index) => {
       if (index > 0) push();
       current.text += segment;
+      if (withRuns && segment)
+        current.runs!.push({
+          text: segment,
+          fontName: typeof item.fontName === "string" ? item.fontName : null,
+        });
       if (segment.trim().length === 0) return;
       const transform = Array.isArray(item.transform) ? item.transform : [];
       if (current.y === null) {
@@ -827,6 +847,8 @@ function textPage(
 export function linePageFromItems(
   items: TextItemLike[],
   pageNumber: number,
+  /** Keep each line's font runs ({@link TextLine.runs}). Off by default. */
+  options: { runs?: boolean } = {},
 ): ExtractedLinePage {
   // One order for both: the text and the lines come from the same runs.
   const runs = readingRuns(items);
@@ -835,7 +857,7 @@ export function linePageFromItems(
     pageNumber,
     text,
     characterCount: text.length,
-    lines: runs.flatMap(runLines),
+    lines: runs.flatMap((run) => runLines(run, options.runs === true)),
   };
 }
 
@@ -900,10 +922,12 @@ export async function extractPdfLines(
   alsoRead?: PageAlsoRead,
   /** See {@link PdfTextReader}; tests pass pdfjs's legacy build. */
   loadReader: PdfTextReader = loadPdfjs,
+  /** `runs`: keep each line's font runs ({@link TextLine.runs}). */
+  options: { runs?: boolean } = {},
 ): Promise<ExtractedPdfLines> {
   const { pageCount, pages } = await readPageTextItems(
     bytes,
-    linePageFromItems,
+    (items, pageNumber) => linePageFromItems(items, pageNumber, options),
     loadReader,
     alsoRead,
   );

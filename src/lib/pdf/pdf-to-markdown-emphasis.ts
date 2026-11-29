@@ -1,0 +1,144 @@
+/**
+ * Bold and italic for PDF to Markdown (audit wave 2, pdf-to-markdown#7).
+ *
+ * The reader (`./pdf-to-markdown-read`) learns each font's weight and slant
+ * from pdf.js's font objects; the converter carries a line's emphasis through
+ * line joining, link writing and escaping as private-use MARKS that no PDF
+ * text holds (any it did hold are dropped first), and turns them into `**`
+ * and `*` only when a block is rendered. Marks always hug non-space
+ * characters, so the Markdown never has `** word**`, which renderers do not
+ * read as emphasis. `pdf-to-markdown-emphasis.test.ts` reads the result back
+ * from real bytes, with a regular-type control that must get no markup.
+ */
+
+/** A font's weight and slant, as the converter uses them. */
+export interface FontStyle {
+  bold: boolean;
+  italic: boolean;
+}
+
+const OPEN_BOLD = String.fromCharCode(0xe000);
+const CLOSE_BOLD = String.fromCharCode(0xe001);
+const OPEN_ITALIC = String.fromCharCode(0xe002);
+const CLOSE_ITALIC = String.fromCharCode(0xe003);
+const MARK_CLASS = `[${OPEN_BOLD}-${CLOSE_ITALIC}]`;
+const MARKS = new RegExp(MARK_CLASS, "g");
+const IS_MARK = new RegExp(`^${MARK_CLASS}$`);
+const LEADING_SPACE = new RegExp(`^(${MARK_CLASS}*)\\s+`);
+
+/** What a font's name and pdf.js flags say about its weight and slant. */
+export function fontStyleOf(font: {
+  name?: unknown;
+  bold?: unknown;
+  black?: unknown;
+  italic?: unknown;
+}): FontStyle {
+  // A subset prefix ("ABCDEF+Helvetica-Bold") says nothing about the face.
+  const name =
+    typeof font.name === "string" ? font.name.replace(/^[A-Z]{6}\+/, "") : "";
+  return {
+    bold:
+      font.bold === true ||
+      font.black === true ||
+      /bold|black|heavy|semibold|demi/i.test(name),
+    italic: font.italic === true || /italic|oblique/i.test(name),
+  };
+}
+
+/** `text` without any mark. */
+export function stripMarks(text: string): string {
+  return text.replace(MARKS, "");
+}
+
+/** One run wrapped in the marks its style asks for, outside its spaces. */
+function markRun(text: string, style: FontStyle | undefined): string {
+  const clean = stripMarks(text);
+  if (!style || (!style.bold && !style.italic)) return clean;
+  const core = clean.trim();
+  if (!core) return clean;
+  const lead = clean.slice(0, clean.indexOf(core));
+  const trail = clean.slice(lead.length + core.length);
+  const open =
+    (style.bold ? OPEN_BOLD : "") + (style.italic ? OPEN_ITALIC : "");
+  const close =
+    (style.italic ? CLOSE_ITALIC : "") + (style.bold ? CLOSE_BOLD : "");
+  return `${lead}${open}${core}${close}${trail}`;
+}
+
+/** A line's runs as one marked string; their texts joined, plus marks. */
+export function markRuns(
+  runs: readonly { text: string; fontName: string | null }[],
+  styles: Readonly<Record<string, FontStyle>>,
+): string {
+  return runs
+    .map((run) =>
+      markRun(
+        run.text,
+        run.fontName === null ? undefined : styles[run.fontName],
+      ),
+    )
+    .join("");
+}
+
+/** Whether every visible character of the runs is set in bold. */
+export function wholeLineBold(
+  runs: readonly { text: string; fontName: string | null }[],
+  styles: Readonly<Record<string, FontStyle>>,
+): boolean {
+  const visible = runs.filter((run) => run.text.trim().length > 0);
+  return (
+    visible.length > 0 &&
+    visible.every(
+      (run) => run.fontName !== null && styles[run.fontName]?.bold === true,
+    )
+  );
+}
+
+/**
+ * `marked` without its first `plainLength` visible characters (a list
+ * marker), keeping any mark opened inside them so the rest stays balanced.
+ */
+export function dropMarkedPrefix(marked: string, plainLength: number): string {
+  let seen = 0;
+  let kept = "";
+  let i = 0;
+  for (; i < marked.length && seen < plainLength; i += 1) {
+    const ch = marked[i]!;
+    if (IS_MARK.test(ch)) kept += ch;
+    else seen += 1;
+  }
+  // Marks opened and closed inside the prefix cancel out.
+  const balanced = kept
+    .split(OPEN_BOLD + CLOSE_BOLD)
+    .join("")
+    .split(OPEN_ITALIC + CLOSE_ITALIC)
+    .join("");
+  return (balanced + marked.slice(i)).replace(
+    LEADING_SPACE,
+    (_, marks: string) => marks,
+  );
+}
+
+const REOPEN_BOLD = new RegExp(`${CLOSE_BOLD}(\\s*)${OPEN_BOLD}`, "g");
+const REOPEN_ITALIC = new RegExp(`${CLOSE_ITALIC}(\\s*)${OPEN_ITALIC}`, "g");
+
+/** The marks as Markdown: `**bold**`, `*italic*`; a close then reopen joins. */
+export function renderMarks(text: string): string {
+  let out = text;
+  for (let pass = 0; pass < 4; pass += 1) {
+    const next = out
+      .replace(REOPEN_BOLD, (_, space: string) => space)
+      .replace(REOPEN_ITALIC, (_, space: string) => space);
+    if (next === out) break;
+    out = next;
+  }
+  return out
+    .split(OPEN_BOLD)
+    .join("**")
+    .split(CLOSE_BOLD)
+    .join("**")
+    .split(OPEN_ITALIC)
+    .join("*")
+    .split(CLOSE_ITALIC)
+    .join("*");
+}

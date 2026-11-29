@@ -155,6 +155,13 @@ describe("pdf-to-markdown: the page describes the structure the converter builds
     // Until 2026-11-08 (audit pdf-to-markdown#5): the runner has an option.
     "There is nothing to set first.",
     "It takes one PDF at a time, up to 50 MB, and there are no settings to choose.",
+    // Until 2026-11-29 (audit pdf-to-markdown#7): the reader now learns each
+    // font's weight and slant, so bold and italic words are written and a
+    // short bold line standing alone becomes a heading.
+    "Font weight and style are not read, so nothing becomes bold or italic, and images are dropped.",
+    "Bold and italic and images are lost.",
+    "Font weight and style are not read, so nothing comes out bold or italic.",
+    "A heading in the body size, made bold instead of larger, stays ordinary text, because font weight is not read.",
   ];
   const BANNED: RegExp[] = [
     // Every line break, not only a wrap, said to become a space.
@@ -176,6 +183,8 @@ describe("pdf-to-markdown: the page describes the structure the converter builds
     /\bnot as Markdown tables\b/i,
     // A runner with an option said to have none.
     /\b(nothing to set|no settings)\b/i,
+    // Bold and italic said never to be read or written.
+    /\b(?:nothing (?:becomes|comes out) bold|bold and italic(?: and images)? are lost|font weight\b[^.]*\bnot read)/i,
     // A glyph bullet said to merge into the paragraph.
     new RegExp(`${GLYPHS}[^.]*\\bmerge`),
     // A list of markers that stops at the ASCII ones.
@@ -208,6 +217,45 @@ describe("pdf-to-markdown: the page describes the structure the converter builds
     expect(md([...BODY, { text: "• a bullet", y: 658 }])).toMatch(
       /^- a bullet$/m,
     );
+    // Bold and italic, from the lines' font runs and the fonts' styles
+    // (audit pdf-to-markdown#7); the same lines with no styles: no markup.
+    const styled = (
+      fontStyles?: Record<string, { bold: boolean; italic: boolean }>,
+    ) => {
+      const input = pdf([
+        ...BODY,
+        { text: "Late Payment", y: 672 - PITCH * 2.2 },
+        { text: "Pay within thirty days of the date.", y: 672 - PITCH * 4.4 },
+      ]);
+      const lines = input.pages[0]!.lines.map((line) => {
+        if (line.text === "Late Payment")
+          return { ...line, runs: [{ text: line.text, fontName: "b" }] };
+        if (line.text.startsWith("Pay within"))
+          return {
+            ...line,
+            runs: [
+              { text: "Pay ", fontName: "r" },
+              { text: "within thirty days", fontName: "i" },
+              { text: " of the date.", fontName: "r" },
+            ],
+          };
+        return { ...line, runs: [{ text: line.text, fontName: "r" }] };
+      });
+      return extractedTextToMarkdown(
+        { ...input, pages: [{ ...input.pages[0]!, lines, fontStyles }] },
+        { sourceName: "report.pdf" },
+      ).markdown;
+    };
+    const withStyles = styled({
+      r: { bold: false, italic: false },
+      b: { bold: true, italic: false },
+      i: { bold: false, italic: true },
+    });
+    expect(withStyles).toMatch(/^#{2,6} Late Payment$/m);
+    expect(withStyles).toContain("Pay *within thirty days* of the date.");
+    const plain = styled(undefined);
+    expect(plain).not.toMatch(/^#{2,6} Late Payment$/m);
+    expect(plain).not.toContain("*");
   });
 
   it("no served sentence matches a banned shape", () => {
