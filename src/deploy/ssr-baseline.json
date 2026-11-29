@@ -5385,7 +5385,7 @@
     },
     "guides/how-to-extract-text-from-a-bangla-pdf.html": {
       "title": "How to extract text from a Bangla PDF — pdf.xyz",
-      "description": "Get the text out of a Bangla PDF as a .txt file: in your browser when the words are selectable, or with Bengali OCR on our server for a scan.",
+      "description": "Get the text out of a Bangla PDF as a .txt file, and what to do when the letters come out jumbled or the pages are scans, with Bengali OCR.",
       "canonical": "https://pdf.xyz/guides/how-to-extract-text-from-a-bangla-pdf",
       "robots": "index, follow",
       "h1": ["How to extract text from a Bangla PDF"],
