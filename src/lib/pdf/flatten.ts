@@ -21,6 +21,7 @@ import { repairFieldTree } from "./form-tree";
 import { loadPdf, stampProducer } from "./stamp";
 import { loadPdfLib, type PdfLibModule } from "./pdf-lib";
 import {
+  FontUnavailableError,
   assertFormFieldTextDrawable,
   embedDrawingFont,
   formTextsDrawnOnRegeneration,
@@ -256,6 +257,27 @@ const SKIP = {
   noFont: "no font pdf.xyz ships can draw its value:",
 } as const;
 
+/**
+ * The font module's refusal, reworded for a field Flatten leaves live. Its
+ * closing sentence says the operation STOPS; here only this field is left, so
+ * that sentence would be false, and it is cut. Its advice is written for
+ * someone typing the text ("split them into separate runs", "delete them from
+ * the text"), which a Flatten user cannot do here (review finding 5,
+ * 2026-11-29), so it becomes what they can do: retype the answer.
+ */
+function fieldReason(message: string): string {
+  return message
+    .replace(/\s*Rather than replace them.*$/s, "")
+    .replace(
+      /Split them into separate runs\./,
+      "To flatten it, retype the answer in one script.",
+    )
+    .replace(
+      /Delete them from the text and try again\./,
+      "To flatten it, retype the answer without them.",
+    );
+}
+
 type Matrix = [number, number, number, number, number, number];
 
 /** A numeric array entry of `dict` with exactly `length` numbers, or undefined. */
@@ -477,11 +499,17 @@ export async function flattenFormFields(
       faces.set(field, await embedDrawingFont(doc, texts));
     } catch (error) {
       // A failed font download is not this field's fault: it stops the run
-      // in words, as every mid-run fetch does.
-      if (!(error instanceof PdfEngineError)) throw error;
-      // The font module's closing sentence says the operation STOPS; here
-      // only this field is left, so that sentence would be false. Cut it.
-      const why = error.message.replace(/\s*Rather than replace them.*$/s, "");
+      // in words, as every mid-run fetch does. Until review finding 7
+      // (2026-11-29) only non-engine errors were rethrown, and the font
+      // module had already turned a dropped connection INTO an engine error,
+      // so offline the field was quietly skipped. `flatten-font-download
+      // .test.ts` takes the connection away.
+      if (
+        !(error instanceof PdfEngineError) ||
+        error instanceof FontUnavailableError
+      )
+        throw error;
+      const why = fieldReason(error.message);
       faceProblems.set(field, `${SKIP.noFont} ${why}`);
     }
   }

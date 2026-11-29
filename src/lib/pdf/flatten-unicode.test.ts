@@ -190,4 +190,20 @@ describe("Flatten PDF draws non-Latin answers with an embedded font (audit flatt
     const [page] = await renderPdfPages(result.bytes, 800, RENDER);
     expect(inkIn(page!, rectOf(0))).toBeGreaterThan(40);
   });
+
+  // Review finding 5 (2026-11-29): the mixed-script reason was the font
+  // module's message passed through, ending "Split them into separate runs."
+  // A Flatten user cannot split anything, and "runs" is jargon. The reason
+  // now tells them what they CAN do, in words.
+  it("an answer mixing two scripts is listed with something its owner can do", async () => {
+    const result = await flattenPdf(
+      await flaggedForm({ mix: "Hello 你好 আমি", latin: ANSWERS.latin }),
+    );
+    expect(result.skipped.map((s) => s.name)).toEqual(["mix"]);
+    const reason = result.skipped[0]!.reason;
+    // Positive control: it is the mixed-script refusal, naming both scripts.
+    expect(reason).toMatch(/mixes Bengali and Chinese/);
+    expect(reason).not.toMatch(/\bruns?\b|this stops|\?”/);
+    expect(reason).toMatch(/retype the answer in one script/i);
+  });
 });
