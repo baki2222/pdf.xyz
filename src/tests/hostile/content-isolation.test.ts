@@ -1105,12 +1105,12 @@ describe("review-l06 round 2: isolation work is bounded per stream and per docum
     // What only time sees: one metered unit costing far more TIME than the
     // ordinary byte it is charged as, its bytes unchanged. Read against the
     // same child's scan of 4 MiB of ordinary operators (best of 3): the
-    // whole document budget is 64 of them. Both are measure mode until
-    // harvested (CI-flake audit lane 2). It WAS `ms < 10_000`; CI's test
-    // reached 8,929 ms (44007721339), 1.12x. 20 s is 2.24x over that; the
-    // ratio's CI spread is estimated at 1.5-2.2 from same-run durations,
-    // never measured. The ratio is the one check of that per-unit cost, so
-    // it is pending (wall-clock-pending.ts), not witnessed.
+    // whole document budget is 64 of them. The ratio ASSERTS since the
+    // 2026-11-29 calibration (10 CI runs, 4 on slow runners, CI max 2.18
+    // against 4.5); it is the one check of that per-unit cost, and no count
+    // witnesses it. The 20 s ceiling records, with its witness `overSteps`
+    // (CI-flake audit lane 2). It WAS `ms < 10_000`; CI's test reached
+    // 8,929 ms (44007721339), 1.12x. 20 s is 2.24x over that.
     const said = `${got.ms} ms; 4 MiB ordinary ${got.ctrlMs.toFixed(1)} ms; ${got.steps} steps`;
     measureTime("content-isolation-costly-document", got.ms, 20_000, {
       detail: said,
@@ -1121,7 +1121,7 @@ describe("review-l06 round 2: isolation work is bounded per stream and per docum
       got.ms,
       64 * got.ctrlMs,
       4.5,
-      { detail: said, mode: "measure" },
+      { detail: said },
     );
   }, 90_000);
 

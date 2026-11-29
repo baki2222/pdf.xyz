@@ -68,7 +68,7 @@ import {
 } from "./settings-batch-runner";
 import { SplitHalfBatch } from "./split-half-batch";
 import { WatermarkBatch } from "./watermark-batch";
-import { measureTime } from "@/tests/time-bound";
+import { expectFasterThan } from "@/tests/time-bound";
 
 /**
  * The timeout every wait in this file passes (CI-flake lane 3): its panels'
@@ -308,11 +308,16 @@ describe("Add Watermark's batch: an open-ended page range", () => {
       // pages throws "Set maximum size exceeded" (review 2026-11-08), which
       // blocks Run with that message.
       expect(openRangeBlocks).toEqual([null, null]);
-      // The time, recorded beside it, no longer asserted: 500 ms was 1.36x
-      // this whole test's CI maximum (367 ms, run 44331878323), and a
-      // Windows-era constant. Measure mode until CI harvests calibrate it;
-      // pending, with no witness (see wall-clock-pending.ts).
-      measureTime("watermark-open-range-checked-not-expanded", typingMs, 500);
+      // The time, asserted again since the 2026-11-29 calibration: the
+      // typing itself read at most 28 ms over 10 CI runs (4 on slow
+      // runners), so 500 ms is 18x over it. From 2026-11-22 it was measure
+      // only, pending: 500 ms had been compared with the whole test's
+      // 367 ms (run 44331878323), the wrong subject.
+      expectFasterThan(
+        "watermark-open-range-checked-not-expanded",
+        typingMs,
+        500,
+      );
       // Control: a token no file could meet still blocks Run, in the
       // parser's own words.
       fireEvent.change(field, { target: { value: "5-3" } });
