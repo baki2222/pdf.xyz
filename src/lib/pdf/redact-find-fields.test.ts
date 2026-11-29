@@ -173,6 +173,46 @@ describe("Find and Detect search form fields and comments (audit redact-pdf#3)",
     expect(index.notSearched).toEqual({ formFields: [], comments: [] });
   });
 
+  // Review finding 10 (2026-11-29): a comment whose words are only in /RC
+  // (rich text, no /Contents) is indexed, and the copy says so, but no test
+  // held one, so dropping the /RC read left everything green.
+  it("Find lists a number written only in a comment's rich text, without the markup", async () => {
+    const doc = await PDFDocument.load(await filledPdf());
+    const note = doc
+      .getPage(1)
+      .node.lookup(PDFName.of("Annots"), PDFArray)
+      .lookup(0, PDFDict);
+    note.delete(PDFName.of("Contents"));
+    note.set(
+      PDFName.of("RC"),
+      PDFString.of(
+        `<?xml version="1.0"?><body xmlns="http://www.w3.org/1999/xhtml"><p>Call about <b>${ID}</b> on Monday</p></body>`,
+      ),
+    );
+    const bytes = await doc.save();
+    // Positive control: the number is in the file only inside the markup.
+    const saved = await PDFDocument.load(bytes);
+    const kept = saved
+      .getPage(1)
+      .node.lookup(PDFName.of("Annots"), PDFArray)
+      .lookup(0, PDFDict);
+    expect(kept.get(PDFName.of("Contents"))).toBeUndefined();
+    expect((kept.lookup(PDFName.of("RC")) as PDFString).decodeText()).toContain(
+      ID,
+    );
+    const index = await readRedactText(bytes, legacy);
+    const { matches } = findTextMatches(index, ID, {
+      matchCase: false,
+      wholeWord: false,
+    });
+    expect(matches.map((m) => [m.page, m.text, m.source])).toEqual([
+      [1, ID, { kind: "field", name: "applicant.id" }],
+      [2, ID, { kind: "comment", subtype: "Text" }],
+    ]);
+    expect(matches[1]!.before).not.toMatch(/[<>]/);
+    expect(matches[1]!.rects[0]).toMatchObject({ x: 400, y: 500 });
+  });
+
   it("Detect finds an e-mail address typed into a field", async () => {
     const index = await readRedactText(await filledPdf(), legacy);
     const { matches } = detectPersonalData(index, ["email"]);
