@@ -62,3 +62,15 @@ export function pagesLabel(
   const one = pagesIn(clip) === 1;
   return one ? `Page ${clip[0]![0]}` : `Pages ${formatSpans(clip)}`;
 }
+
+/**
+ * Is `line` (trimmed) a page heading as {@link pagesLabel} writes one — the
+ * line the ZIP's translation.txt puts above each passage since 2026-11-29
+ * (audit wave 2 translate-pdf#5, `./assembly` `partsToZipText`), with or
+ * without the Markdown file's `## `? Readers of the ZIP that judge its
+ * LINES (the production AI proof) skip these, as they are not translated
+ * text. `page-labels.test.ts` holds every label shape to it.
+ */
+export function isPageHeadingLine(line: string): boolean {
+  return /^(?:## )?Pages? \d+(?:–\d+)?(?:, \d+(?:–\d+)?)*$/.test(line.trim());
+}
