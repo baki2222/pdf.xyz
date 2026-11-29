@@ -67,8 +67,12 @@ test("Edit PDF Metadata lists, edits, removes and adds custom fields in the save
   });
   const name1 = page.getByLabel("Field 1 name");
   await expect(name1).toHaveValue("Company", { timeout: UI_TIMEOUT });
-  await expect(page.getByLabel("Field 1 value")).toHaveValue("Acme Ltd");
-  await expect(page.getByLabel("Field 2 name")).toHaveValue("SourceModified");
+  await expect(page.getByLabel("Field 1 value")).toHaveValue("Acme Ltd", {
+    timeout: UI_TIMEOUT,
+  });
+  await expect(page.getByLabel("Field 2 name")).toHaveValue("SourceModified", {
+    timeout: UI_TIMEOUT,
+  });
 
   await page.getByLabel("Field 1 value").fill("Beta Inc");
   await page
@@ -92,4 +96,43 @@ test("Edit PDF Metadata lists, edits, removes and adds custom fields in the save
   expect(info.get("Company")).toBe("Beta Inc");
   expect(info.get("Department")).toBe("Legal");
   expect(info.get("Title")).toBe("Quarterly report");
+});
+
+/**
+ * Review of lane w4: a file that already held a field whose name the editor
+ * would refuse for a NEW field (/Société, as pdf-lib writes it) could not
+ * have even its Title changed, because the editor sends every field it read.
+ * Fields read from the file now pass through as they are.
+ */
+test("Edit PDF Metadata saves a Title change on a file whose own field names it would not accept as new ones", async ({
+  page,
+}) => {
+  const doc = await PDFDocument.create({ updateMetadata: false });
+  doc.addPage([200, 200]);
+  doc.setTitle("Old title");
+  const docInfo = doc.context.lookup(doc.context.trailerInfo.Info) as PDFDict;
+  docInfo.set(PDFName.of("Société"), PDFString.of("Acme SA"));
+  docInfo.set(PDFName.of("Rev(2)"), PDFString.of("b"));
+  await page.goto("/tools/edit-pdf-metadata");
+  const input = fileInput(page);
+  await waitForHydration(input);
+  await input.setInputFiles({
+    name: "societe.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(await doc.save()),
+  });
+  await expect(page.getByLabel("Field 1 name")).toHaveValue("Société", {
+    timeout: UI_TIMEOUT,
+  });
+  await page.getByLabel("Title", { exact: true }).fill("New title");
+  await page.getByRole("button", { name: "Save metadata" }).click();
+  await expect(page.getByText("Metadata saved", { exact: true })).toBeVisible({
+    timeout: RESULT_TIMEOUT,
+  });
+  const download = page.waitForEvent("download", { timeout: RESULT_TIMEOUT });
+  await page.getByRole("button", { name: /^download pdf$/i }).click();
+  const info = await infoOf(await readFile(await (await download).path()));
+  expect(info.get("Title")).toBe("New title");
+  expect(info.get("Société")).toBe("Acme SA");
+  expect(info.get("Rev(2)")).toBe("b");
 });

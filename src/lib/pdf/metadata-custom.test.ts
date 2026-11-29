@@ -192,3 +192,115 @@ describe("edit-pdf-metadata#4: custom Info fields are listed, edited, removed an
     expect(result.saved.custom).toEqual([]);
   });
 });
+
+/**
+ * Review of lane w4 (2026-11-29): the first version checked EVERY name the
+ * editor sent, including the ones it had only read from the file. The editor
+ * always sends the whole list, so a file that already held /Société, a name
+ * with two spaces, or /Rev(2) could not have even its Title changed. Names
+ * read from the file now pass through untouched; only names the user typed
+ * are checked, and those may use any letters, not only ASCII.
+ */
+async function oddNamesPdf(): Promise<Uint8Array> {
+  const doc = await PDFDocument.create({ updateMetadata: false });
+  doc.addPage([200, 200]);
+  doc.setTitle("Old title");
+  const info = doc.context.lookup(doc.context.trailerInfo.Info) as PDFDict;
+  // pdf-lib writes each char below 256 as one byte: /Soci#E9t#E9.
+  info.set(PDFName.of("Société"), PDFString.of("Acme SA"));
+  info.set(PDFName.of("Client  Name"), PDFString.of("Jo"));
+  info.set(PDFName.of("Rev(2)"), PDFString.of("b"));
+  info.set(PDFName.of("Empty"), PDFString.of(""));
+  // The UTF-8 bytes of "Fecha creación", as a PDF writer following the
+  // spec stores a name: /Fecha#20creaci#C3#B3n.
+  const utf8 = String.fromCharCode(
+    ...new TextEncoder().encode("Fecha creación"),
+  );
+  info.set(PDFName.of(utf8), PDFString.of("2024"));
+  return doc.save();
+}
+
+async function rawKeys(bytes: Uint8Array): Promise<string[]> {
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  const info = doc.context.lookup(doc.context.trailerInfo.Info) as PDFDict;
+  return info
+    .keys()
+    .map((k) => k.asString())
+    .filter((k) => !STANDARD.includes(k.slice(1)));
+}
+
+describe("edit-pdf-metadata#4 (review): fields read from the file are never re-checked", () => {
+  it("reads a UTF-8 name as its text", async () => {
+    const reading = await readPdfMetadata(await oddNamesPdf());
+    expect(reading.custom.map((f) => f.key)).toEqual([
+      "Société",
+      "Client  Name",
+      "Rev(2)",
+      "Empty",
+      "Fecha creación",
+    ]);
+  });
+
+  it("a Title change saves, and every field read from the file is kept byte for byte, an empty one included", async () => {
+    const bytes = await oddNamesPdf();
+    const reading = await readPdfMetadata(bytes);
+    const before = await rawKeys(bytes);
+    const result = await writePdfMetadata(bytes, {
+      kind: "edit",
+      values: { ...(await valuesOf(bytes)), title: "New title" },
+      custom: reading.custom,
+    });
+    expect(result.saved.title).toBe("New title");
+    expect(await rawKeys(result.bytes)).toEqual(before);
+    expect(result.saved.custom).toEqual(reading.custom);
+  });
+
+  it("changing the value of a field read from the file replaces it in place, with no second copy", async () => {
+    const bytes = await oddNamesPdf();
+    const reading = await readPdfMetadata(bytes);
+    const result = await writePdfMetadata(bytes, {
+      kind: "edit",
+      values: await valuesOf(bytes),
+      custom: reading.custom.map((f) =>
+        f.key === "Société" || f.key === "Fecha creación"
+          ? { ...f, value: "changed" }
+          : f,
+      ),
+    });
+    expect(await rawKeys(result.bytes)).toEqual(await rawKeys(bytes));
+    const saved = new Map(result.saved.custom.map((f) => [f.key, f.value]));
+    expect(saved.get("Société")).toBe("changed");
+    expect(saved.get("Fecha creación")).toBe("changed");
+  });
+
+  it("a NEW name may use any letters, and reads back as the same text", async () => {
+    const bytes = await companyPdf();
+    const result = await writePdfMetadata(bytes, {
+      kind: "edit",
+      values: await valuesOf(bytes),
+      custom: [
+        { key: "Prüfer", value: "A" },
+        { key: "作者 名前", value: "B" },
+      ],
+    });
+    expect(result.saved.custom).toEqual([
+      { key: "Prüfer", value: "A" },
+      { key: "作者 名前", value: "B" },
+    ]);
+  });
+
+  it("a name the user typed is still checked: two spaces, brackets, a slash", async () => {
+    const bytes = await oddNamesPdf();
+    const reading = await readPdfMetadata(bytes);
+    const values = await valuesOf(bytes);
+    for (const key of ["New  Name", "Rev(3)", "a/b", "Tab\there"])
+      await expect(
+        writePdfMetadata(bytes, {
+          kind: "edit",
+          values,
+          custom: [...reading.custom, { key, value: "x" }],
+        }),
+        key,
+      ).rejects.toThrow(/field name/i);
+  });
+});

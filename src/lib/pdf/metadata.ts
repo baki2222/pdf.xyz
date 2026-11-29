@@ -137,6 +137,28 @@ const INFO_KEYS: Record<keyof PdfMetadata, string> = {
 /** Names the editor's own boxes or the PDF itself owns: never a custom field. */
 const RESERVED_KEYS = new Set([...Object.values(INFO_KEYS), "Trapped"]);
 
+/**
+ * A name's text. pdf-lib decodes a name's #xx escapes one byte per char;
+ * the PDF spec reads those bytes as UTF-8, so /Fecha#20creaci#C3#B3n is
+ * "Fecha creación". Bytes that are not UTF-8 (pdf-lib's own /Soci#E9t#E9)
+ * stay one char per byte.
+ */
+function nameText(name: { decodeText(): string }): string {
+  const chars = name.decodeText();
+  if (!/[\x80-\xff]/.test(chars)) return chars;
+  const bytes = Uint8Array.from(chars, (c) => c.charCodeAt(0));
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return chars;
+  }
+}
+
+/** A new name, stored as its UTF-8 bytes (pdf-lib escapes each as #xx). */
+function nameFor(lib: PdfLibModule, key: string) {
+  return lib.PDFName.of(String.fromCharCode(...new TextEncoder().encode(key)));
+}
+
 /** The Info dictionary's text entries beyond the standard eight. */
 function readCustom(
   lib: PdfLibModule,
@@ -146,7 +168,7 @@ function readCustom(
   if (!info) return [];
   const out: CustomMetadataField[] = [];
   for (const [name, raw] of info.entries()) {
-    const key = name.decodeText();
+    const key = nameText(name);
     if (RESERVED_KEYS.has(key)) continue;
     const value = doc.context.lookup(raw);
     if (value instanceof lib.PDFString || value instanceof lib.PDFHexString) {
@@ -162,14 +184,24 @@ function readCustom(
 
 /**
  * The custom fields a save will write: names checked, values cleaned, empty
- * values dropped (an empty value removes the field).
+ * values dropped (an empty value removes the field). A field exactly as the
+ * file holds it (same name, same value) passes through unchecked: the editor
+ * sends every field it read, and a name the user never touched must not stop
+ * a Title change (review of lane w4: /Société, "Client  Name", /Rev(2)).
  */
 function checkedCustom(
   fields: readonly CustomMetadataField[],
+  before: readonly CustomMetadataField[],
 ): CustomMetadataField[] {
+  const original = new Map(before.map((field) => [field.key, field.value]));
   const seen = new Set<string>();
   const out: CustomMetadataField[] = [];
   for (const field of fields) {
+    if (original.get(field.key) === field.value && !seen.has(field.key)) {
+      seen.add(field.key);
+      out.push({ key: field.key, value: field.value });
+      continue;
+    }
     const key = field.key.trim();
     const value = cleanText(field.value);
     if (!key && !value) continue;
@@ -182,7 +214,7 @@ function checkedCustom(
         `"${key}" can't be used as a field name here: it is one of the document's standard properties.`,
       );
     if (
-      !/^[\x21-\x7e]+( [\x21-\x7e]+)*$/.test(key) ||
+      !/^[^\s\p{Cc}]+( [^\s\p{Cc}]+)*$/u.test(key) ||
       /[()<>[\]{}/%#]/.test(key)
     )
       throw new PdfEngineError(
@@ -503,18 +535,23 @@ function applyCustom(
   before: readonly CustomMetadataField[],
   custom: readonly CustomMetadataField[],
 ): void {
-  const { PDFHexString, PDFName } = lib;
+  const { PDFHexString } = lib;
   let info = infoDict(lib, doc);
   if (!info) {
     if (custom.length === 0) return;
     info = doc.context.obj({});
     doc.context.trailerInfo.Info = doc.context.register(info);
   }
+  // The file's own name objects, by their text: a field read from the file
+  // is deleted or rewritten under the bytes it already has.
+  const names = new Map(info.keys().map((name) => [nameText(name), name]));
+  const nameOf = (key: string) => names.get(key) ?? nameFor(lib, key);
+  const original = new Map(before.map((field) => [field.key, field.value]));
   const keep = new Set(custom.map((field) => field.key));
-  for (const { key } of before)
-    if (!keep.has(key)) info.delete(PDFName.of(key));
+  for (const { key } of before) if (!keep.has(key)) info.delete(nameOf(key));
   for (const { key, value } of custom)
-    info.set(PDFName.of(key), PDFHexString.fromText(value));
+    if (original.get(key) !== value)
+      info.set(nameOf(key), PDFHexString.fromText(value));
 }
 
 /** The values as the save will store them — trimmed, invalid dates dropped. */
@@ -614,7 +651,9 @@ export async function writePdfMetadata(
   } else {
     const source = readFrom(lib, doc);
     const values = keepUntouchedDates(normalized(change.values), source);
-    const custom = change.custom ? checkedCustom(change.custom) : null;
+    const custom = change.custom
+      ? checkedCustom(change.custom, source.custom)
+      : null;
     const oldPacket = xmpText(lib, doc) ?? "";
     const identification = readXmpIdentification(oldPacket);
     const extension = readXmpExtensionSchemas(oldPacket);
