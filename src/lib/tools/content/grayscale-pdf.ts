@@ -198,7 +198,7 @@ const content: ToolContent = {
   faqs: [
     {
       q: "Can I get pure black and white instead of gray?",
-      a: `Yes, for one file at a time. Under "Pages", choose ${BW}: every pixel then becomes pure black or pure white, and each page is stored as a one-bit image, which makes the file smaller than the gray copy and printed text crisper. Pale colored text, such as a light-blue link, comes out black, and a yellow highlighter mark drops to white. Photos and shaded charts lose their tones and turn into solid black and white, so keep ${GRAY} for those. The file is named with "-black-and-white" instead of "-grayscale". A batch of two or more files always makes shades of gray.`,
+      a: `Yes. Under "Pages", choose ${BW}: every pixel then becomes pure black or pure white, and each page is stored as a one-bit image, which makes the file smaller than the gray copy and printed text crisper. Pale colored text, such as a light-blue link, comes out black, and a yellow highlighter mark drops to white. Photos and shaded charts lose their tones and turn into solid black and white, so keep ${GRAY} for those. The file is named with "-black-and-white" instead of "-grayscale". A batch of two or more files always makes shades of gray; open a file on its own to choose black and white.`,
     },
     {
       q: "Does converting to grayscale send my PDF anywhere?",

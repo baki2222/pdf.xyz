@@ -606,7 +606,7 @@ function OrganizeEditor({
               step={1}
               value={bulkTo}
               placeholder="Position"
-              disabled={selected.length === 0}
+              readOnly={selected.length === 0}
               aria-invalid={bulkError ? true : undefined}
               aria-describedby={bulkError ? "organize-bulk-error" : undefined}
               onChange={(event) => {

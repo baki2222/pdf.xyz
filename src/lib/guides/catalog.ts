@@ -5561,7 +5561,7 @@ export const guides: Guide[] = [
       {
         question: "Will the pages be pure black and white, with no gray?",
         answer:
-          "Only if you choose Black and white under Pages. By default the tool converts to shades of gray: every color becomes a gray tone and nothing is forced to solid black or white. With Black and white every pixel becomes pure black or pure white, and pale colored text such as a light-blue link comes out black. That choice is for one file at a time; a batch always gets shades of gray.",
+          "Only if you choose Black and white under Pages. By default the tool converts to shades of gray: every color becomes a gray tone and nothing is forced to solid black or white. With Black and white every pixel becomes pure black or pure white, and pale colored text such as a light-blue link comes out black. A batch of two or more files always gets shades of gray; open a file on its own to choose Black and white.",
       },
       {
         question: "Is my PDF sent anywhere when I convert it?",
