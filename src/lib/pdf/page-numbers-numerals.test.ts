@@ -20,6 +20,11 @@ import {
   validatePageNumberFormat,
 } from "./page-numbers";
 import { numberingPlan } from "./page-plan";
+import {
+  NUMERAL_MAX,
+  NUMERAL_NO_PADDING,
+  numeralRangeProblem,
+} from "./numerals";
 import { PDFJS_DOCUMENT_DEFAULTS } from "./wasm-assets";
 
 async function blankPdf(pages: number): Promise<Uint8Array> {
@@ -178,5 +183,50 @@ describe("number styles", () => {
     expect(previewPageNumber("Page {n} of {total}", 4, 9, "roman")).toBe(
       "Page iv of ix",
     );
+  });
+});
+
+describe("the front matter's style is checked as the main run's is (review of lane w2, 2026-11-29)", () => {
+  // A mutant removing the front matter's format check survived: a padded
+  // {n:6} with 1, 2, 3 main numbers and Roman front matter then printed the
+  // front matter unpadded, with no refusal, while the FAQ says padding works
+  // only with 1, 2, 3 and that the tool tells you before the run.
+  it("refuses {n:6} when only the front matter is Roman, before the run and in the engine", async () => {
+    const options = {
+      format: "{n:6}",
+      numeral: "arabic" as const,
+      frontMatter: { pages: 2, numeral: "roman" as const },
+    };
+    expect(pageNumberPlanProblem(4, options)).toBe(NUMERAL_NO_PADDING);
+    await expect(addPageNumbers(await blankPdf(4), options)).rejects.toThrow(
+      NUMERAL_NO_PADDING,
+    );
+    // Control: the same front matter in 1, 2, 3 takes the padding.
+    expect(
+      pageNumberPlanProblem(4, {
+        ...options,
+        frontMatter: { pages: 2, numeral: "arabic" },
+      }),
+    ).toBeNull();
+  });
+
+  it("the FAQ's limits are the code's limits", async () => {
+    const { getToolContent } = await import("@/lib/tools/content");
+    const faq = getToolContent("page-numbers")!
+      .faqs.map((f) => f.a)
+      .join(" ");
+    const romanStop = NUMERAL_MAX.roman;
+    const letterStop = formatNumeral(NUMERAL_MAX.alpha, "alpha");
+    // Health check: the limits are the readable ones the copy names.
+    expect(letterStop).toBe("zzz");
+    expect(faq).toContain(`Roman numerals stop at ${romanStop}`);
+    expect(faq).toContain(`letters at ${letterStop}`);
+    // Each limit is the last number its style writes: one past it is refused.
+    for (const numeral of ["roman", "alpha"] as const) {
+      expect(numeralRangeProblem(NUMERAL_MAX[numeral], numeral)).toBeNull();
+      expect(
+        numeralRangeProblem(NUMERAL_MAX[numeral] + 1, numeral),
+      ).not.toBeNull();
+    }
   });
 });

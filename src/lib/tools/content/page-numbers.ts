@@ -24,6 +24,7 @@ import {
   STAMP_POSITIONS,
 } from "@/lib/pdf/stamp";
 import { SUPPORTED_SCRIPTS, UNSUPPORTED_SCRIPTS } from "@/lib/pdf/font-packs";
+import { formatNumeral, NUMERAL_MAX } from "@/lib/pdf/numerals";
 
 /**
  * Every figure and list on this page is read from the code that enforces it:
@@ -270,7 +271,7 @@ const content: ToolContent = {
     },
     {
       q: "How do I start page numbers on page 2 or 3, or number the front matter i, ii, iii?",
-      a: `Set Start on page to the page that should carry the first number. Pages before it get no number, and numbering counts from First number on that page, so a document with a cover and a contents page can start at 1 on its third physical page. Number style writes the numbers as ${numeralList}. To number the front matter as well, in its own style, tick Number the front matter in its own style under Pages, font and color, say how many pages it has and pick its style: with ${thesisFront} front pages, they read i to ${thesisLastFront} and the next page starts at First number. {total} counts within each part, so "Page {n} of {total}" reads "${thesisFrontLabel}" in the front matter. Roman numerals stop at 3999 and letters at zzz, and neither has a zero, so the tool tells you before the run if a number would fall outside that. Zero padding such as {n:6} works only with 1, 2, 3.`,
+      a: `Set Start on page to the page that should carry the first number. Pages before it get no number, and numbering counts from First number on that page, so a document with a cover and a contents page can start at 1 on its third physical page. Number style writes the numbers as ${numeralList}. To number the front matter as well, in its own style, tick Number the front matter in its own style under Pages, font and color, say how many pages it has and pick its style: with ${thesisFront} front pages, they read i to ${thesisLastFront} and the next page starts at First number. {total} counts within each part, so "Page {n} of {total}" reads "${thesisFrontLabel}" in the front matter. Roman numerals stop at ${NUMERAL_MAX.roman} and letters at ${formatNumeral(NUMERAL_MAX.alpha, "alpha")}, and neither has a zero, so the tool tells you before the run if a number would fall outside that. Zero padding such as {n:6} works only with 1, 2, 3.`,
     },
     {
       q: "Can I do Bates numbering with this?",

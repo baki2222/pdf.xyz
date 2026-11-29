@@ -87,6 +87,20 @@ export async function numberOneFile(
   };
 }
 
+/**
+ * The number styles as radios, each spoken with its name first ("Uppercase
+ * Roman, I, II, III"): read aloud, the labels alone differ only in case.
+ */
+const NUMERAL_OPTIONS = NUMERALS.map((s) => ({
+  value: s.value,
+  label: (
+    <>
+      <span className="sr-only">{s.spoken} </span>
+      {s.label}
+    </>
+  ),
+}));
+
 /** Add Page Numbers' batch: one format and position for every file. */
 export function PageNumbersBatch(props: SinglePdfBatch) {
   const [format, setFormat] = useState<string>(DEFAULT_PAGE_NUMBER_FORMAT);
@@ -130,7 +144,7 @@ export function PageNumbersBatch(props: SinglePdfBatch) {
             label="Number style"
             value={numeral}
             onChange={setNumeral}
-            options={[...NUMERALS]}
+            options={NUMERAL_OPTIONS}
           />
           <div className="flex flex-wrap items-start gap-6">
             <PositionPicker value={position} onChange={setPosition} />

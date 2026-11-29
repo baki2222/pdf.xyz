@@ -6,14 +6,16 @@
 /**
  * How a number is written (audit page-numbers#1, 2026-11-29): figures, Roman
  * numerals or letters, each in lower or upper case. The labels are the
- * runner's buttons, so the tool page can name them from this list.
+ * runner's buttons, so the tool page can name them from this list. `spoken`
+ * goes before each label for a screen reader, which says "i, ii, iii" and
+ * "I, II, III" the same (review of lane w2, 2026-11-29).
  */
 export const NUMERALS = [
-  { value: "arabic", label: "1, 2, 3" },
-  { value: "roman", label: "i, ii, iii" },
-  { value: "roman-upper", label: "I, II, III" },
-  { value: "alpha", label: "a, b, c" },
-  { value: "alpha-upper", label: "A, B, C" },
+  { value: "arabic", label: "1, 2, 3", spoken: "Numbers" },
+  { value: "roman", label: "i, ii, iii", spoken: "Lowercase Roman" },
+  { value: "roman-upper", label: "I, II, III", spoken: "Uppercase Roman" },
+  { value: "alpha", label: "a, b, c", spoken: "Lowercase letters" },
+  { value: "alpha-upper", label: "A, B, C", spoken: "Uppercase letters" },
 ] as const;
 export type Numeral = (typeof NUMERALS)[number]["value"];
 

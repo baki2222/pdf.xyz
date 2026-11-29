@@ -12,6 +12,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
   waitFor,
 } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -229,5 +230,66 @@ describe("page-number box, from the editor and the batch (audit page-numbers#2)"
     );
     const out = new Uint8Array(await downloads[0]!.blob.arrayBuffer());
     expect(await boxOf(out)).toBeNull();
+  });
+});
+
+describe("number styles are told apart by ear, not only by case (review of lane w2, 2026-11-29)", () => {
+  // The radios were named "i, ii, iii" / "I, II, III": a screen reader
+  // speaks each pair the same, and a role query matched both. Every radio in
+  // each style group, in the editor and the batch, must have a name no other
+  // radio in its group shares, ignoring case.
+  const names = (group: HTMLElement) =>
+    within(group)
+      .getAllByRole("radio")
+      .map((r) => (r.textContent ?? "").replace(/\s+/g, " ").trim());
+  const distinct = (list: string[]) =>
+    new Set(list.map((n) => n.toLowerCase())).size === list.length;
+
+  it("in the editor's Number style and Front matter style, and the batch's Number style", async () => {
+    const bytes = await pdfOfPages(2);
+    const pdf: LoadedPdf = {
+      file: pdfFile(bytes, "thesis.pdf"),
+      bytes,
+      pageCount: 2,
+      rotations: [0, 0],
+      digitalSignatures: 0,
+    };
+    const { unmount } = render(
+      <Router>
+        <PageNumbersEditor pdf={pdf} onReset={() => {}} />
+      </Router>,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /pages, font and color/i }),
+    );
+    fireEvent.click(
+      screen.getByLabelText(/^Number the front matter in its own style/),
+    );
+    const groups = ["Number style", "Front matter style"].map((name) =>
+      screen.getByRole("radiogroup", { name }),
+    );
+    for (const group of groups) {
+      // Health check: the five styles are all there.
+      expect(names(group)).toHaveLength(5);
+      expect(distinct(names(group)), names(group).join(" | ")).toBe(true);
+    }
+    // The upper-case Roman radio is found alone by its spoken name.
+    expect(
+      within(groups[0]!).getByRole("radio", { name: /uppercase roman/i }),
+    ).toHaveTextContent("I, II, III");
+    unmount();
+    render(
+      <Router>
+        <PageNumbersBatch
+          files={[pdfFile(bytes, "a.pdf"), pdfFile(bytes, "b.pdf")]}
+          onReset={() => {}}
+          onSingle={() => {}}
+          arrival={null}
+        />
+      </Router>,
+    );
+    const batch = screen.getByRole("radiogroup", { name: "Number style" });
+    expect(names(batch)).toHaveLength(5);
+    expect(distinct(names(batch)), names(batch).join(" | ")).toBe(true);
   });
 });

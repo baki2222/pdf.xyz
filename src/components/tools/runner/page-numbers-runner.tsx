@@ -114,6 +114,20 @@ const PageNumbersBatch = dynamic(
 );
 const batch = (props: SinglePdfBatch) => <PageNumbersBatch {...props} />;
 
+/**
+ * The number styles as radios, each spoken with its name first ("Uppercase
+ * Roman, I, II, III"): read aloud, the labels alone differ only in case.
+ */
+const NUMERAL_OPTIONS = NUMERALS.map((s) => ({
+  value: s.value,
+  label: (
+    <>
+      <span className="sr-only">{s.spoken} </span>
+      {s.label}
+    </>
+  ),
+}));
+
 export function PageNumbersRunner() {
   return (
     <SinglePdfRunner
@@ -356,7 +370,7 @@ export function PageNumbersEditor({
               <SegmentedControl
                 label="Number style"
                 value={numeral}
-                options={[...NUMERALS]}
+                options={NUMERAL_OPTIONS}
                 onChange={setNumeral}
               />
               <SegmentedControl
@@ -514,7 +528,7 @@ export function PageNumbersEditor({
               <SegmentedControl
                 label="Front matter style"
                 value={frontNumeral}
-                options={[...NUMERALS]}
+                options={NUMERAL_OPTIONS}
                 onChange={setFrontNumeral}
               />
             </div>
