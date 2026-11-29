@@ -1,7 +1,10 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { BLUE, RED, bmpOf } from "../src/tests/image-format-fixtures";
-import { SCAN_SESSION_DB_NAME } from "../src/lib/pdf/scan-session-key";
+import {
+  SCAN_SESSION_DB_NAME,
+  SCAN_SESSION_LIFETIME_MS,
+} from "../src/lib/pdf/scan-session-key";
 import { pdfPageImages } from "./client-proof/artifacts";
 import { fileInput, waitForHydration } from "./helpers";
 
@@ -114,6 +117,82 @@ test("with storage refused, as in a private window, the tool still works", async
   await addPhotos(page);
   const pdf = await createAndDownload(page);
   expect((await pdfPageImages(pdf)).length).toBe(2);
+  await expect(page.locator("[data-scan-restore]")).toHaveCount(0, {
+    timeout: UI_TIMEOUT,
+  });
+});
+
+/*
+ * Review of lane w1 (2026-11-29). Finding 2: only Download deleted the kept
+ * photos, so carrying the PDF on with "Continue with" left a finished scan
+ * offered back as unfinished. Finding 4: photos added while the offer was
+ * unanswered were never kept, so a second reload lost them. Finding 3: the
+ * kept scan never expired, so the next person on a shared computer was
+ * offered it a month later.
+ */
+test("carrying the PDF on with Continue with deletes the kept photos", async ({
+  page,
+}) => {
+  await page.goto("/tools/scan-to-pdf");
+  await addPhotos(page);
+  await expect.poll(() => storedPhotos(page), { timeout: UI_TIMEOUT }).toBe(2);
+  await page.locator("main [data-run-trigger]").first().click();
+  const row = page.getByRole("group", { name: "Continue with" });
+  await expect(row).toBeVisible({ timeout: UI_TIMEOUT });
+  // Made: deleted before anything is downloaded or carried.
+  await expect.poll(() => storedPhotos(page), { timeout: UI_TIMEOUT }).toBe(0);
+  await row.getByRole("link", { name: /compress pdf/i }).click();
+  await expect(page).toHaveURL(/\/tools\/compress-pdf$/, {
+    timeout: UI_TIMEOUT,
+  });
+  await page.goto("/tools/scan-to-pdf");
+  await waitForHydration(fileInput(page));
+  await expect(page.locator("[data-scan-restore]")).toHaveCount(0, {
+    timeout: UI_TIMEOUT,
+  });
+});
+
+test("photos added while the offer is unanswered are kept with the old ones", async ({
+  page,
+}) => {
+  await page.goto("/tools/scan-to-pdf");
+  await addPhotos(page);
+  await expect.poll(() => storedPhotos(page), { timeout: UI_TIMEOUT }).toBe(2);
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Restore 2 photos" }),
+  ).toBeVisible({ timeout: UI_TIMEOUT });
+  // Ignore the offer and keep scanning.
+  await fileInput(page).setInputFiles([
+    { name: "third.bmp", mimeType: "image/bmp", buffer: bmpOf(10, 10, RED) },
+  ]);
+  await expect(page.locator("[data-scan-page]")).toHaveCount(1, {
+    timeout: UI_TIMEOUT,
+  });
+  await expect.poll(() => storedPhotos(page), { timeout: UI_TIMEOUT }).toBe(3);
+  await page.reload();
+  await page.getByRole("button", { name: "Restore 3 photos" }).click({
+    timeout: UI_TIMEOUT,
+  });
+  await expect(page.locator("[data-scan-page]")).toHaveCount(3, {
+    timeout: UI_TIMEOUT,
+  });
+});
+
+test("a scan left for more than a day is not offered, and is deleted", async ({
+  page,
+}) => {
+  await page.goto("/tools/scan-to-pdf");
+  await addPhotos(page);
+  await expect.poll(() => storedPhotos(page), { timeout: UI_TIMEOUT }).toBe(2);
+  // The page's own clock, an hour past the lifetime.
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.setFixedTime(
+    now + SCAN_SESSION_LIFETIME_MS + 60 * 60 * 1000,
+  );
+  await page.reload();
+  await waitForHydration(fileInput(page));
+  await expect.poll(() => storedPhotos(page), { timeout: UI_TIMEOUT }).toBe(0);
   await expect(page.locator("[data-scan-restore]")).toHaveCount(0, {
     timeout: UI_TIMEOUT,
   });

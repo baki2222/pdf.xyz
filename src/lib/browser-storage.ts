@@ -18,7 +18,10 @@ import { CONSENT_STORAGE_KEY } from "@/lib/analytics/consent-key";
 import { HANDOFF_CARRY_KEY } from "@/lib/handoff/carry-key";
 import { HANDOFF_DB_NAME } from "@/lib/handoff/db-name";
 import { HANDOFF_LIFETIME } from "@/lib/handoff/lifetime";
-import { SCAN_SESSION_DB_NAME } from "@/lib/pdf/scan-session-key";
+import {
+  SCAN_SESSION_DB_NAME,
+  SCAN_SESSION_LIFETIME_HOURS,
+} from "@/lib/pdf/scan-session-key";
 import { OPTIONS_STORAGE_KEY } from "@/lib/intent/options-key";
 import { RECENTS_STORAGE_KEY } from "@/lib/intent/recents-key";
 import { DEFAULT_RETENTION } from "@/lib/jobs/types";
@@ -120,8 +123,7 @@ export const BROWSER_STORAGE: readonly BrowserStore[] = [
     area: "IndexedDB",
     holds:
       "The photos of a scan you are making in Scan to PDF, with their order and turns, so a reload or a closed tab does not lose them. They stay on this device and are never uploaded.",
-    lasts:
-      "Until you download the PDF, press Clear or Discard, or clear this site's data.",
+    lasts: `Until the PDF is made, or you press Clear or Discard. A scan left unfinished for more than ${SCAN_SESSION_LIFETIME_HOURS} hours is deleted the next time Scan to PDF opens, and clearing this site's data deletes it at once.`,
   },
   {
     key: HANDOFF_CARRY_KEY,

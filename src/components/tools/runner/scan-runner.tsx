@@ -59,11 +59,12 @@ import {
 } from "./handoff-notice";
 import { PrivacyLine } from "./stamp-controls";
 import {
-  CAMERA_FALLBACK_LABEL,
   ScanCamera,
+  cameraBlockedByPolicy,
   cameraProblem,
   wantsLiveCamera,
 } from "./scan-camera";
+import { CAMERA_FALLBACK_LABEL } from "./scan-camera-copy";
 import { useToolHandoff } from "./use-tool-handoff";
 import {
   clearScanSession,
@@ -135,8 +136,14 @@ export function ScanRunner() {
   );
 
   // The session kept in this browser (audit scan-to-pdf#4): a scan left
-  // unfinished by a reload or a closed tab is offered back; until the reader
-  // answers, nothing is written, so the old photos are not overwritten.
+  // unfinished by a reload or a closed tab is offered back. While the offer
+  // is unanswered, photos added meanwhile are kept AFTER the old ones, so a
+  // second reload loses neither (review of lane w1, findings 4 and 13: the
+  // new photos used to be dropped, and nothing tested that the old ones
+  // survived). Once a PDF is made the scan is finished and its photos are
+  // deleted, whether it is downloaded or carried to another tool (finding
+  // 2); Back to adjust keeps them again. All of it is held by
+  // `scan-runner.test.tsx`, "kept session and page ceiling".
   const [offer, setOffer] = useState<ScanSessionPhoto[] | null>(null);
   const [persist, setPersist] = useState(false);
   const savedRef = useRef(new Set<string>());
@@ -145,33 +152,62 @@ export function ScanRunner() {
     let live = true;
     void readScanSession().then((photos) => {
       if (!live) return;
-      if (photos.length > 0) setOffer(photos);
-      else setPersist(true);
+      if (photos.length > 0) {
+        for (const photo of photos) savedRef.current.add(photo.id);
+        setOffer(photos);
+      } else setPersist(true);
     });
     return () => {
       live = false;
     };
   }, []);
-  useEffect(() => {
-    if (!persist) return;
-    const snapshot = items.map(({ id, file, turns }) => ({ id, file, turns }));
-    writesRef.current = writesRef.current
-      .then(() => syncScanSession(snapshot, savedRef.current))
-      .catch(() => {});
-  }, [items, persist]);
-  /** Delete the kept photos (after a download, a Clear, or Discard). */
-  const forgetSession = () => {
+  /** Delete the kept photos (a Clear, Discard, or a made PDF). */
+  const forgetSession = useCallback(() => {
     writesRef.current = writesRef.current
       .then(() => clearScanSession())
       .then(() => savedRef.current.clear())
       .catch(() => {});
-  };
+  }, []);
+  useEffect(() => {
+    const strip = (list: readonly ScanSessionPhoto[]) =>
+      list.map(({ id, file, turns }) => ({ id, file, turns }));
+    // The old scan, while its offer is unanswered.
+    const pending = !persist && offer ? strip(offer) : [];
+    let snapshot: ScanSessionPhoto[] | null;
+    if (result) {
+      // Made: this scan is finished. An unanswered old scan stays.
+      snapshot = pending.length > 0 ? pending : null;
+    } else if (persist) {
+      snapshot = strip(items);
+    } else if (offer) {
+      const old = new Set(offer.map((p) => p.id));
+      // Write only when something changed: a mere visit must not refresh
+      // the old scan's time and so stretch its lifetime.
+      const changed =
+        items.length > 0 || [...savedRef.current].some((id) => !old.has(id));
+      if (!changed) return;
+      snapshot = [...pending, ...strip(items)];
+    } else return; // still reading what is kept
+    if (snapshot === null) {
+      forgetSession();
+      return;
+    }
+    const write = snapshot;
+    writesRef.current = writesRef.current
+      .then(() => syncScanSession(write, savedRef.current))
+      .catch(() => {});
+  }, [items, persist, offer, result, forgetSession]);
+
+  // Photos accepted but still being read: they hold their place under the
+  // ceiling, so two picks that overlap cannot both see the full room
+  // (review of lane w1, finding 10: 60 + 60 made 120 pages).
+  const reservedRef = useRef(0);
 
   const addFiles = useCallback(async (files: File[]) => {
     const accepted: File[] = [];
     const rejected: Rejection[] = [];
     // The ceiling (MAX_SCAN_PAGES): photos past it are turned away, by name.
-    let room = MAX_SCAN_PAGES - itemsRef.current.length;
+    let room = MAX_SCAN_PAGES - itemsRef.current.length - reservedRef.current;
     for (const file of files) {
       if (!isScanPhotoFile(file)) {
         rejected.push({ name: file.name, reason: SCAN_FORMAT_REFUSAL });
@@ -191,6 +227,7 @@ export function ScanRunner() {
     }
     setRejections(rejected);
     if (!accepted.length) return;
+    reservedRef.current += accepted.length;
     setLoading((n) => n + accepted.length);
     const added: ScanItem[] = [];
     const unreadable: Rejection[] = [];
@@ -218,6 +255,10 @@ export function ScanRunner() {
       }
     } finally {
       setLoading((n) => Math.max(0, n - accepted.length));
+      // The reservation becomes pages in the same step: a photo is always
+      // in exactly one of the two counts the next pick reads.
+      itemsRef.current = [...itemsRef.current, ...added];
+      reservedRef.current -= accepted.length;
     }
     if (unreadable.length) setRejections([...rejected, ...unreadable]);
     setItems((prev) => [...prev, ...added]);
@@ -253,14 +294,16 @@ export function ScanRunner() {
     setItems([]);
     setRejections([]);
     reset();
-    forgetSession();
+    // While an old scan's offer is unanswered, the session effect keeps it
+    // and drops only these photos.
+    if (persist) forgetSession();
   };
 
   const restore = async () => {
     const photos = offer ?? [];
     setOffer(null);
     const restored: ScanItem[] = [];
-    for (const photo of photos.slice(0, MAX_SCAN_PAGES)) {
+    for (const photo of photos) {
       let thumbnail: ImageBitmap | null = null;
       try {
         thumbnail = await photoThumbnail(photo.file);
@@ -277,7 +320,21 @@ export function ScanRunner() {
         turns: photo.turns,
       });
     }
-    setItems((prev) => [...restored, ...prev].slice(0, MAX_SCAN_PAGES));
+    // Photos added since the offer stay; old pages past the ceiling are
+    // turned away by name, never dropped unsaid (finding 10).
+    const room = Math.max(
+      0,
+      MAX_SCAN_PAGES - itemsRef.current.length - reservedRef.current,
+    );
+    const kept = restored.slice(0, room);
+    const dropped = restored.slice(room);
+    for (const item of dropped) item.thumbnail?.close();
+    if (dropped.length)
+      setRejections(
+        dropped.map((item) => ({ name: item.name, reason: SCAN_FULL_REASON })),
+      );
+    itemsRef.current = [...kept, ...itemsRef.current];
+    setItems((prev) => [...kept, ...prev]);
     setPersist(true);
   };
   const discard = () => {
@@ -368,11 +425,7 @@ export function ScanRunner() {
       >
         <button
           type="button"
-          onClick={() => {
-            downloadBytes(result.bytes, name);
-            // Downloaded: the photos kept for a reload are deleted.
-            forgetSession();
-          }}
+          onClick={() => downloadBytes(result.bytes, name)}
           className={buttonVariants({ variant: "primary", size: "lg" })}
         >
           <Download className="size-4" aria-hidden />
@@ -613,7 +666,7 @@ function CameraButton({
         }),
       );
     } catch (err) {
-      setProblem(cameraProblem(err));
+      setProblem(cameraProblem(err, cameraBlockedByPolicy()));
     } finally {
       setOpening(false);
     }
@@ -622,6 +675,7 @@ function CameraButton({
     return (
       <ScanCamera
         stream={stream}
+        disabled={disabled}
         onFiles={onFiles}
         onClose={() => setStream(null)}
       />

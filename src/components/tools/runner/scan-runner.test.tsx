@@ -376,6 +376,78 @@ describe("Scan to PDF · webcam", () => {
     expect(opened).toHaveBeenCalledTimes(1);
   });
 
+  /*
+   * Review of lane w1 (2026-11-29), finding 9: Permissions-Policy is fixed
+   * when a document loads, so a visit that reached the scan page by an
+   * in-site link kept camera=() from the first page, and the page told the
+   * reader to change their browser's site settings — which cannot help. A
+   * document whose policy turns the camera off now says something true.
+   */
+  it("says the page could not use the camera when the document's policy turns it off", async () => {
+    desktopWith(() =>
+      Promise.reject(new DOMException("policy", "NotAllowedError")),
+    );
+    Object.defineProperty(document, "featurePolicy", {
+      configurable: true,
+      value: { allowsFeature: (f: string) => f !== "camera" },
+    });
+    try {
+      render(withAppRouter(<ScanRunner />));
+      fireEvent.click(screen.getByRole("button", { name: "Take photo" }));
+      const alert = await screen.findByRole("alert", undefined, {
+        timeout: 4_000,
+      });
+      expect(alert.textContent).toContain(
+        "This page could not use the camera. Reload the page",
+      );
+      expect(alert.textContent).not.toContain("site settings");
+    } finally {
+      Reflect.deleteProperty(document, "featurePolicy");
+    }
+  });
+
+  /*
+   * Finding 11: the live view ignored the run's hold. Before the webcam, the
+   * camera button was held while Create PDF ran; "Capture page" was not, so
+   * a page captured mid-run joined the list but not the PDF the run had
+   * already read, and Download then deleted it from the kept session.
+   */
+  it("holds Capture page while Create PDF runs", async () => {
+    desktopWith(() => Promise.resolve({ getTracks: () => [{ stop() {} }] }));
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    vi.spyOn(HTMLVideoElement.prototype, "videoWidth", "get").mockReturnValue(
+      4,
+    );
+    vi.spyOn(HTMLVideoElement.prototype, "videoHeight", "get").mockReturnValue(
+      3,
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(
+      function (callback: BlobCallback) {
+        callback(new Blob([new Uint8Array(PNG_1X1)], { type: "image/jpeg" }));
+      },
+    );
+    await mountWithPhoto("receipt.png");
+    fireEvent.click(screen.getByRole("button", { name: /^Take photo/ }));
+    const camera = await screen.findByRole(
+      "group",
+      { name: "Camera" },
+      { timeout: 4_000 },
+    );
+    fireEvent.loadedData(camera.querySelector("video")!);
+    const capture = screen.getByRole("button", { name: "Capture page" });
+    expect(capture.getAttribute("aria-disabled")).toBeNull();
+    hold = true;
+    fireEvent.click(screen.getByRole("button", { name: SCAN_RUN_LABEL }));
+    await screen.findByText("Creating PDF…", undefined, { timeout: 4_000 });
+    expect(capture.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => {
+      fireEvent.click(capture);
+    });
+    // Nothing was captured: no photo is being read, and the list is one page.
+    expect(screen.queryByText(/^Reading \d+ photo/)).toBeNull();
+    expect(document.querySelectorAll("[data-scan-page]")).toHaveLength(1);
+  });
+
   it("control: on a touch phone the button opens the file input directly", async () => {
     vi.stubGlobal(
       "matchMedia",
@@ -467,6 +539,150 @@ describe("Scan to PDF · kept session and page ceiling", () => {
       { timeout: 4_000 },
     );
   });
+
+  /*
+   * Review of lane w1 (2026-11-29), finding 2: only the Download button
+   * deleted the kept photos, so a reader who pressed "Continue with" (OCR,
+   * Compress, ...) was offered the finished scan back as unfinished on the
+   * next visit. They are deleted once the PDF is made, whatever happens next;
+   * going Back to adjust keeps them again, since the scan is open once more.
+   */
+  it("deletes the kept photos once the PDF is made, and keeps them again on Back to adjust", async () => {
+    const factory = new IDBFactory();
+    vi.stubGlobal("indexedDB", factory);
+    await mountWithPhoto("receipt.png");
+    await waitFor(
+      async () => expect(await readScanSession(factory)).toHaveLength(1),
+      { timeout: 4_000 },
+    );
+    fireEvent.click(screen.getByRole("button", { name: SCAN_RUN_LABEL }));
+    await screen.findByText("Scan saved as PDF", undefined, { timeout: 4_000 });
+    // No Download pressed: a carry to the next tool leaves the same way.
+    await waitFor(
+      async () => expect(await readScanSession(factory)).toEqual([]),
+      { timeout: 4_000 },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Back to adjust" }));
+    await waitFor(
+      async () => expect(await readScanSession(factory)).toHaveLength(1),
+      { timeout: 4_000 },
+    );
+  });
+
+  /*
+   * Findings 4 and 13: while the Restore offer was unanswered nothing was
+   * written, so new photos were lost on the next reload (the crash the
+   * feature exists for) — and the comment that said the old photos were
+   * protected had no test: removing the hold stayed green, and then a new
+   * photo overwrote the old scan. Now the new photos are kept WITH the old
+   * ones, and the next offer counts both.
+   */
+  it("keeps photos added while the offer is unanswered, beside the old scan", async () => {
+    const factory = new IDBFactory();
+    vi.stubGlobal("indexedDB", factory);
+    await syncScanSession(
+      [
+        { id: "p1", file: png("first.png"), turns: 0 },
+        { id: "p2", file: png("second.png"), turns: 0 },
+      ],
+      new Set(),
+      factory,
+    );
+    const { container } = render(withAppRouter(<ScanRunner />));
+    await screen.findByRole(
+      "button",
+      { name: "Restore 2 photos" },
+      { timeout: 4_000 },
+    );
+    fireEvent.change(container.querySelector('input[type="file"]')!, {
+      target: { files: [png("new-a.png"), png("new-b.png")] },
+    });
+    await screen.findByText("new-b.png", undefined, { timeout: 4_000 });
+    await waitFor(
+      async () =>
+        expect(
+          (await readScanSession(factory)).map((p) => p.file.name),
+        ).toEqual(["first.png", "second.png", "new-a.png", "new-b.png"]),
+      { timeout: 4_000 },
+    );
+    cleanup();
+    // The reload: the offer counts all four, and Restore brings them back.
+    render(withAppRouter(<ScanRunner />));
+    fireEvent.click(
+      await screen.findByRole(
+        "button",
+        { name: "Restore 4 photos" },
+        { timeout: 4_000 },
+      ),
+    );
+    await screen.findByText("new-b.png", undefined, { timeout: 4_000 });
+    expect(document.querySelectorAll("[data-scan-page]")).toHaveLength(4);
+  });
+
+  it("control: Restore after adding photos puts the old scan first, each page once", async () => {
+    const factory = new IDBFactory();
+    vi.stubGlobal("indexedDB", factory);
+    await syncScanSession(
+      [{ id: "p1", file: png("first.png"), turns: 0 }],
+      new Set(),
+      factory,
+    );
+    const { container } = render(withAppRouter(<ScanRunner />));
+    const restore = await screen.findByRole(
+      "button",
+      { name: "Restore 1 photo" },
+      { timeout: 4_000 },
+    );
+    fireEvent.change(container.querySelector('input[type="file"]')!, {
+      target: { files: [png("new-a.png")] },
+    });
+    await screen.findByText("new-a.png", undefined, { timeout: 4_000 });
+    fireEvent.click(restore);
+    await screen.findByText("first.png", undefined, { timeout: 4_000 });
+    const names = [...document.querySelectorAll("[data-scan-page]")].map(
+      (li) => li.textContent ?? "",
+    );
+    expect(names).toHaveLength(2);
+    expect(names[0]).toContain("first.png");
+    expect(names[1]).toContain("new-a.png");
+    await waitFor(
+      async () =>
+        expect(
+          (await readScanSession(factory)).map((p) => p.file.name),
+        ).toEqual(["first.png", "new-a.png"]),
+      { timeout: 4_000 },
+    );
+  });
+
+  /*
+   * Finding 10: the room was worked out from committed pages only, so two
+   * picks that overlapped (a second drop while the first was still being
+   * read) both saw the full room: 60 + 60 gave 120 pages. Photos still being
+   * read now hold their place.
+   */
+  it("holds the ceiling across two picks that overlap", async () => {
+    const { container } = render(withAppRouter(<ScanRunner />));
+    const input = container.querySelector('input[type="file"]')!;
+    const batch = (tag: string) =>
+      Array.from({ length: 60 }, (_, i) => png(`${tag}${i + 1}.png`));
+    fireEvent.change(input, { target: { files: batch("a") } });
+    fireEvent.change(input, { target: { files: batch("b") } });
+    await screen.findByText("a60.png", undefined, { timeout: 10_000 });
+    await screen.findByText("b40.png", undefined, { timeout: 10_000 });
+    await waitFor(
+      () => expect(screen.queryByText(/^Reading \d+ photo/)).toBeNull(),
+      { timeout: 10_000 },
+    );
+    expect(document.querySelectorAll("[data-scan-page]")).toHaveLength(
+      MAX_SCAN_PAGES,
+    );
+    // The 20 turned away are named.
+    expect(
+      screen.getByText((text) =>
+        text.includes("b41.png: This scan already has"),
+      ),
+    ).toBeTruthy();
+  }, 30_000);
 
   it("warns near the ceiling and turns away photos past it", async () => {
     const { container } = render(withAppRouter(<ScanRunner />));

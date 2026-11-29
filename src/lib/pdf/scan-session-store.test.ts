@@ -4,6 +4,7 @@ import { IDBFactory } from "fake-indexeddb";
 import {
   MAX_SCAN_PAGES,
   SCAN_PAGES_WARN_AT,
+  SCAN_SESSION_LIFETIME_MS,
   clearScanSession,
   readScanSession,
   syncScanSession,
@@ -71,6 +72,55 @@ describe("the scan session store", () => {
       expect(await readScanSession(factory)).toEqual([]);
       expect(await clearScanSession(factory)).toBe(false);
     }
+  });
+
+  /*
+   * Review of lane w1 (2026-11-29): a kept scan never expired, and no time
+   * was even stored, so photos of an ID left on a shared computer were
+   * offered to the next person a month later. A session now lasts
+   * SCAN_SESSION_LIFETIME_MS from its last change, checked on read, and an
+   * expired one is deleted, not just hidden.
+   */
+  it("forgets a session older than its lifetime, and deletes it", async () => {
+    const factory = new IDBFactory();
+    const t0 = Date.UTC(2026, 10, 1);
+    await syncScanSession(
+      [{ id: "a", file: photo("passport.jpg"), turns: 0 }],
+      new Set(),
+      factory,
+      t0,
+    );
+    // Inside the lifetime: offered.
+    expect(
+      await readScanSession(factory, t0 + SCAN_SESSION_LIFETIME_MS - 1),
+    ).toHaveLength(1);
+    // Past it: gone, and gone for good (an earlier clock no longer sees it).
+    expect(
+      await readScanSession(factory, t0 + SCAN_SESSION_LIFETIME_MS + 1),
+    ).toEqual([]);
+    expect(await readScanSession(factory, t0)).toEqual([]);
+  });
+
+  it("counts the lifetime from the last change, not the first photo", async () => {
+    const factory = new IDBFactory();
+    const known = new Set<string>();
+    const t0 = Date.UTC(2026, 10, 1);
+    const a = { id: "a", file: photo("a.jpg"), turns: 0 as const };
+    await syncScanSession([a], known, factory, t0);
+    const later = t0 + SCAN_SESSION_LIFETIME_MS / 2;
+    await syncScanSession(
+      [a, { id: "b", file: photo("b.jpg"), turns: 0 }],
+      known,
+      factory,
+      later,
+    );
+    expect(
+      await readScanSession(factory, t0 + SCAN_SESSION_LIFETIME_MS + 1),
+    ).toHaveLength(2);
+  });
+
+  it("states a lifetime of one day", () => {
+    expect(SCAN_SESSION_LIFETIME_MS).toBe(24 * 60 * 60 * 1000);
   });
 
   it("states a page ceiling, with a warning before it", () => {

@@ -2,6 +2,7 @@ import type { ToolContent } from "./types";
 import { RUNNER_FILE_CEILINGS } from "@/lib/tools/file-ceilings";
 import { MAX_SCAN_SIDE_PX } from "@/lib/pdf/scan-to-pdf";
 import { SCAN_FORMAT_LIST } from "@/lib/pdf/scan-formats";
+import { SCAN_SESSION_LIFETIME_HOURS } from "@/lib/pdf/scan-session-key";
 import {
   MAX_SCAN_PAGES,
   SCAN_CEILING_REASON,
@@ -12,7 +13,7 @@ import {
 import {
   CAMERA_CAPTURE_LABEL,
   CAMERA_DONE_LABEL,
-} from "@/components/tools/runner/scan-camera";
+} from "@/components/tools/runner/scan-camera-copy";
 
 // The per-photo byte ceiling the scan runner's gate refuses above, read from
 // the map that runner uses.
@@ -74,7 +75,7 @@ const content: ToolContent = {
   faqs: [
     {
       q: "Are my photos uploaded anywhere?",
-      a: `No. The photos are decoded, cleaned up and saved into the PDF inside your browser tab, and the download is made on your device. The page has to load from pdf.xyz first, but the pictures you take or pick are not sent to us. While you work, the photos are also kept in this browser's own storage on your device, so if the page reloads or the tab closes, it offers to ${SCAN_RESTORE_LABEL.toLowerCase()} them next time; they are deleted when you download the PDF, press Clear, or choose ${SCAN_DISCARD_LABEL}.`,
+      a: `No. The photos are decoded, cleaned up and saved into the PDF inside your browser tab, and the download is made on your device. The page has to load from pdf.xyz first, but the pictures you take or pick are not sent to us. While you work, the photos are also kept in this browser's own storage on your device, so if the page reloads or the tab closes, it offers to ${SCAN_RESTORE_LABEL.toLowerCase()} them next time; they are deleted once the PDF is made, when you press Clear, or when you choose ${SCAN_DISCARD_LABEL}. A scan left unfinished for more than ${SCAN_SESSION_LIFETIME_HOURS} hours is deleted the next time this page opens, so it is not offered to the next person on a shared computer.`,
     },
     {
       q: "Does it find the edges of the page and straighten it?",

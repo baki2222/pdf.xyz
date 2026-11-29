@@ -126,6 +126,21 @@ export function snapshotBuild(nextDir: string): SsrSnapshot {
 }
 
 /**
+ * React's stub for a client export used as a VALUE on the server. A server
+ * module that imports from a "use client" module gets a client reference in
+ * place of each export; interpolated into copy, a string label renders as the
+ * source of a function that throws this message — into the visible page, the
+ * flight data and the JSON-LD alike (Scan to PDF, review of lane w1,
+ * 2026-11-29). Returns each leaked export's name, once per occurrence.
+ */
+const CLIENT_REFERENCE_STUB =
+  /Attempted to call (\S+?)\(\) from the server but \S+? is on the client/g;
+
+export function clientReferenceLeaks(html: string): string[] {
+  return [...html.matchAll(CLIENT_REFERENCE_STUB)].map((m) => m[1]!);
+}
+
+/**
  * What the current build LOST against the baseline. Additions are allowed
  * (the redesign only adds to server pages); removals and changed head fields
  * are returned, one line each, so a failure names every loss at once.

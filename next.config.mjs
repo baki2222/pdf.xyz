@@ -131,18 +131,22 @@ function contentSecurityPolicy() {
 }
 
 /**
- * The Permissions-Policy, one list for every page. `cameraAllow` is the
- * camera's allowlist: "()" (off) everywhere, "(self)" only on the page that
- * captures pages with a computer's webcam (Scan to PDF, audit scan-to-pdf#2;
- * `src/deploy/camera-permission.test.ts` holds that to the pages whose
- * runner is the scan runner, and every other directive to the site's).
+ * The Permissions-Policy, one list for every page. The camera is allowed on
+ * the site's own origin everywhere, because Scan to PDF captures pages with
+ * a computer's webcam (audit scan-to-pdf#2) and a policy is fixed when the
+ * DOCUMENT loads: a visit that reaches the scan page by an in-site link keeps
+ * the policy of the page it started on. Sending camera=(self) on the scan
+ * page alone blocked the webcam for every such visit (review of lane w1,
+ * 2026-11-29). Only the scan code asks for the camera, and the browser still
+ * asks the reader; `src/deploy/camera-permission.test.ts` holds both the
+ * header and that no other code calls getUserMedia.
  */
-function permissionsPolicy(cameraAllow = "()") {
+function permissionsPolicy() {
   return [
     "accelerometer=()",
     "autoplay=()",
     "browsing-topics=()",
-    `camera=${cameraAllow}`,
+    "camera=(self)",
     "display-capture=()",
     "geolocation=()",
     "gyroscope=()",
@@ -468,16 +472,6 @@ const nextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders() },
-      {
-        // Scan to PDF may ask for the camera (its webcam capture); a later
-        // rule overrides an earlier one for the same key, so this page alone
-        // gets camera=(self). The microphone stays off: the stream asks for
-        // video only.
-        source: "/tools/scan-to-pdf",
-        headers: [
-          { key: "Permissions-Policy", value: permissionsPolicy("(self)") },
-        ],
-      },
       {
         // The crawler files served from the app's metadata routes (plus the
         // sitemap index, whose Route Handler also sets this itself). This rule
