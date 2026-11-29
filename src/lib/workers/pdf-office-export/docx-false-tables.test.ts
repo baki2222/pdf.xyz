@@ -204,84 +204,90 @@ async function engineTables(pdf: Uint8Array): Promise<Tbl[]> {
   );
 }
 
-describe("the same false tables through the whole engine (review round 2)", () => {
-  it("POSITIVE CONTROL: the probe's invoice table is one Word table", async () => {
-    expect(await engineTables(await gappedTablePdf())).toHaveLength(1);
-  });
+// Review finding 6 (2026-11-29): the positive control timed out at the
+// default 5 s in a loaded run; whole-engine cases get table-grid's limit.
+describe(
+  "the same false tables through the whole engine (review round 2)",
+  { timeout: 30_000 },
+  () => {
+    it("POSITIVE CONTROL: the probe's invoice table is one Word table", async () => {
+      expect(await engineTables(await gappedTablePdf())).toHaveLength(1);
+    });
 
-  it("a two-line running header on each page of a three-page report: no Word table", async () => {
-    const doc = await PDFDocument.create();
-    const texts = [
-      "Annual Report 2026",
-      "Confidential",
-      "Section 3 Results",
-      "Page 1",
-      "Page 2",
-      "Page 3",
-      ...PROSE,
-    ];
-    const font = await embedDrawingFont(doc, texts);
-    for (let p = 1; p <= 3; p++) {
-      const pg = doc.addPage([612, 792]);
-      pg.drawText("Annual Report 2026", { x: 50, y: 750, size: 9, font });
-      pg.drawText("Confidential", { x: 500, y: 750, size: 9, font });
-      pg.drawText("Section 3 Results", { x: 50, y: 738, size: 9, font });
-      pg.drawText(`Page ${p}`, { x: 520, y: 738, size: 9, font });
-      PROSE.forEach((l, i) =>
-        pg.drawText(l, { x: 50, y: 680 - i * 14, size: 11, font }),
-      );
-    }
-    expect(await engineTables(await doc.save())).toEqual([]);
-  });
-
-  it("a letterhead above a sentence: no Word table", async () => {
-    const doc = await PDFDocument.create();
-    const left = ["ACME Corporation", "12 Harbour Road", "Dhaka 1207"];
-    const right = ["Invoice 1042", "Date 2026-11-15", "Due 2026-12-15"];
-    const font = await embedDrawingFont(doc, [...left, ...right, ...PROSE]);
-    const pg = doc.addPage([612, 792]);
-    left.forEach((l, i) =>
-      pg.drawText(l, { x: 50, y: 740 - i * 14, size: 11, font }),
-    );
-    right.forEach((l, i) =>
-      pg.drawText(l, { x: 430, y: 740 - i * 14, size: 11, font }),
-    );
-    PROSE.forEach((l, i) =>
-      pg.drawText(l, { x: 50, y: 640 - i * 14, size: 11, font }),
-    );
-    expect(await engineTables(await doc.save())).toEqual([]);
-  });
-
-  it("Bengali prose beside a sidebar of names: no Word table", async () => {
-    const restore = useNodeFontSource();
-    try {
-      const bn = [
-        "আমাদের প্রতিষ্ঠান গত বছর অনেক নতুন",
-        "গ্রাহকের কাছে পৌঁছেছে এবং সেবার মান",
-        "আরও উন্নত করেছে যা সবার কাছে",
-        "প্রশংসিত হয়েছে এই বছরেও আমরা",
-      ];
-      const side = ["Editor", "Jane Doe", "Design", "Sam Lee"];
+    it("a two-line running header on each page of a three-page report: no Word table", async () => {
       const doc = await PDFDocument.create();
-      const font = await embedDrawingFont(doc, bn);
-      const latin = await embedDrawingFont(doc, side);
+      const texts = [
+        "Annual Report 2026",
+        "Confidential",
+        "Section 3 Results",
+        "Page 1",
+        "Page 2",
+        "Page 3",
+        ...PROSE,
+      ];
+      const font = await embedDrawingFont(doc, texts);
+      for (let p = 1; p <= 3; p++) {
+        const pg = doc.addPage([612, 792]);
+        pg.drawText("Annual Report 2026", { x: 50, y: 750, size: 9, font });
+        pg.drawText("Confidential", { x: 500, y: 750, size: 9, font });
+        pg.drawText("Section 3 Results", { x: 50, y: 738, size: 9, font });
+        pg.drawText(`Page ${p}`, { x: 520, y: 738, size: 9, font });
+        PROSE.forEach((l, i) =>
+          pg.drawText(l, { x: 50, y: 680 - i * 14, size: 11, font }),
+        );
+      }
+      expect(await engineTables(await doc.save())).toEqual([]);
+    });
+
+    it("a letterhead above a sentence: no Word table", async () => {
+      const doc = await PDFDocument.create();
+      const left = ["ACME Corporation", "12 Harbour Road", "Dhaka 1207"];
+      const right = ["Invoice 1042", "Date 2026-11-15", "Due 2026-12-15"];
+      const font = await embedDrawingFont(doc, [...left, ...right, ...PROSE]);
       const pg = doc.addPage([612, 792]);
-      bn.forEach((l, i) =>
-        pg.drawText(l, { x: 50, y: 700 - i * 16, size: 11, font }),
+      left.forEach((l, i) =>
+        pg.drawText(l, { x: 50, y: 740 - i * 14, size: 11, font }),
       );
-      side.forEach((l, i) =>
-        pg.drawText(l, { x: 420, y: 700 - i * 16, size: 11, font: latin }),
+      right.forEach((l, i) =>
+        pg.drawText(l, { x: 430, y: 740 - i * 14, size: 11, font }),
+      );
+      PROSE.forEach((l, i) =>
+        pg.drawText(l, { x: 50, y: 640 - i * 14, size: 11, font }),
       );
       expect(await engineTables(await doc.save())).toEqual([]);
-    } finally {
-      restore();
-    }
-  });
+    });
 
-  it("the sidebar fixture (prose beside Editor / Jane Doe / ...): no Word table", async () => {
-    expect(await engineTables(await sidebarPdf())).toEqual([]);
-  });
-});
+    it("Bengali prose beside a sidebar of names: no Word table", async () => {
+      const restore = useNodeFontSource();
+      try {
+        const bn = [
+          "আমাদের প্রতিষ্ঠান গত বছর অনেক নতুন",
+          "গ্রাহকের কাছে পৌঁছেছে এবং সেবার মান",
+          "আরও উন্নত করেছে যা সবার কাছে",
+          "প্রশংসিত হয়েছে এই বছরেও আমরা",
+        ];
+        const side = ["Editor", "Jane Doe", "Design", "Sam Lee"];
+        const doc = await PDFDocument.create();
+        const font = await embedDrawingFont(doc, bn);
+        const latin = await embedDrawingFont(doc, side);
+        const pg = doc.addPage([612, 792]);
+        bn.forEach((l, i) =>
+          pg.drawText(l, { x: 50, y: 700 - i * 16, size: 11, font }),
+        );
+        side.forEach((l, i) =>
+          pg.drawText(l, { x: 420, y: 700 - i * 16, size: 11, font: latin }),
+        );
+        expect(await engineTables(await doc.save())).toEqual([]);
+      } finally {
+        restore();
+      }
+    });
+
+    it("the sidebar fixture (prose beside Editor / Jane Doe / ...): no Word table", async () => {
+      expect(await engineTables(await sidebarPdf())).toEqual([]);
+    });
+  },
+);
 
 /**
  * Audit wave 2 pdf-to-word#2 (2026-11-28): a table with no column of figures
@@ -385,6 +391,22 @@ const TEXT_CASES: Record<string, string> = {
     ),
     block([line(140, ws(50, "Thank you for your order, which we shipped."))]),
   ]),
+  // Review of pdf-to-word#2 (2026-11-29), finding 12: a long entry is
+  // allowed in the LAST column only, and nothing through the DOCX held
+  // that; the same rows as the positive "a last column of short
+  // descriptions", with the descriptions moved to the middle column.
+  "short descriptions in the MIDDLE column": page([
+    block(
+      [
+        ["Lead", "What it does", "Team"],
+        ["Rahim", "Pays suppliers and sends every invoice", "Accounts"],
+        ["Salma", "Draws the packaging and the shop signs", "Design"],
+        ["Jamal", "Answers customer calls on weekdays", "Support"],
+      ].map(([a, b, c], k) =>
+        line(100 + 14 * k, [...ws(50, a!), ...ws(140, b!), ...ws(420, c!)]),
+      ),
+    ),
+  ]),
   "Bengali prose beside a sidebar of names and roles": page([
     block(
       ["Rahim", "Karim", "Salma", "Nasrin"].map((t, k) =>
@@ -441,8 +463,8 @@ describe("tables without figures (pdf-to-word#2)", () => {
     expect(out.conserved).toBe(true);
   });
 
-  it("health: seven nearest non-tables", () => {
-    expect(Object.keys(TEXT_CASES)).toHaveLength(7);
+  it("health: eight nearest non-tables", () => {
+    expect(Object.keys(TEXT_CASES)).toHaveLength(8);
   });
 
   // INVERTED 2026-11-29 (audit wave 2 pdf-to-word#2, second slice): this
