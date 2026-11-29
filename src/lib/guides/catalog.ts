@@ -5432,7 +5432,7 @@ export const guides: Guide[] = [
       `Open the ${nameOf("pdf-to-text")} tool.`,
       "Drop your PDF on the panel that says “Drop your PDF here, or browse”, or click it to choose the file. Its name, page count and size appear.",
       "To read only some pages, type them under Options, such as 1-3, 5; leave the box empty for every page. Tick “Add a line before each page” to start each page with a line such as “--- Page 3 ---”.",
-      "Press Extract text. The button reads Extracting text… with a count of the pages read so far; Cancel stops it without saving anything. A page that cannot be read in a damaged file becomes a line saying so, and the other pages are kept.",
+      "Press Extract text. The button reads Extracting text… with a count of the pages read so far; Cancel stops it without saving anything.",
       `Under “Text extracted”, check the character and page counts and read the text in the scrollable box, which holds the first ${PAGE_TEXT_LIMIT.toLocaleString("en-US")} characters of a longer text. Press Copy text to put all of it on your clipboard, or select any part of the box to copy just that passage.`,
       `Press Download TXT, which shows the size of the file it will save. report.pdf is saved as ${TEXT_EXAMPLE_OUT}. Start over clears the page for another document.`,
     ],

@@ -10,7 +10,11 @@
  *  - always: a page pdf.js cannot open becomes {@link unreadablePageMarker}
  *    where it was, and the rest of the document is kept. Until this, one bad
  *    page threw away every page already read. A document where NO page can
- *    be read still fails, with the first page's error.
+ *    be read still fails, with the first page's error. A DEFENCE only: on
+ *    the served page no known file reaches it (the loader refuses a file
+ *    whose page cannot be opened, and pdf.js reads a damaged page as empty
+ *    text), so the page's copy does not promise it; pdf-to-text-copy.test.ts
+ *    bans the sentence that did.
  *
  * With no options the TXT is byte-identical to `extractPdfText`'s, because
  * it IS that text: the same reader, the same join (`pdf-to-text-options
