@@ -2,9 +2,10 @@
 /**
  * Every worker tool's content file names its panel's status badge, in the
  * docblock (the notes each claim was read from) and sometimes in a step a
- * reader follows, by quoting the badge's words. A comment is not a guard, so
- * this test reads the words each badge can actually show and holds every
- * quoted badge label to them.
+ * reader follows, quoting the badge's words or (in five steps on 2026-11-29)
+ * printing them bare after "badge reads". A comment is not a guard, so this
+ * test reads the words each badge can actually show and holds every badge
+ * label, quoted or not, to them.
  *
  * The subjects are DERIVED, not named: the worker panels come from the
  * registry the tool page indexes (`panelDispatchArms`, which reads the page
@@ -123,6 +124,28 @@ export function quotedBadgeLabels(text: string): string[] {
   return out;
 }
 
+/** A label as a step prints it without quotes: a capitalised word and at most one more. */
+const BARE_LABEL = String.raw`[A-Z][\w…-]*(?: [a-z][\w-]*)?`;
+const BARE = new RegExp(
+  String.raw`\bbadge (?:then )?(?:reads|says|shows) (${BARE_LABEL}(?:,? (?:or|and) ${BARE_LABEL})*)`,
+  "g",
+);
+
+/**
+ * The unquoted words a text attributes to "the badge": `the status badge
+ * reads Secure server`, `badge says Not enabled or Status unknown`. Review
+ * of this guard (2026-11-29) found the steps readers see name the badge this
+ * way in five files, none of which {@link quotedBadgeLabels} reads: a step
+ * changed to "reads Secure worker" stayed green. A quote after the verb is
+ * left to the quoted reader.
+ */
+export function unquotedBadgeLabels(text: string): string[] {
+  const flat = text.replace(/^\s*\*\s?/gm, " ").replace(/\s+/g, " ");
+  return [...flat.matchAll(BARE)].flatMap((m) =>
+    m[1]!.split(/,? (?:or|and) /).map((l) => l.trim()),
+  );
+}
+
 const shell = shellBadgeLabels(read(SHELL));
 const arms = panelDispatchArms();
 const subjects = arms.flatMap((arm) => {
@@ -210,6 +233,57 @@ describe("worker tools name the badge their panel really shows", () => {
     expect(
       [...per.values()].filter((n) => n > 0).length,
     ).toBeGreaterThanOrEqual(11);
+    expect(stale).toEqual([]);
+  });
+
+  it("positive controls: the unquoted shapes readers see are read, and quoted ones are left alone", () => {
+    const shapes: [string, string[]][] = [
+      [
+        "it is sent only when you press Export DOCX, which works once the status badge reads Secure worker. Press Remove",
+        ["Secure worker"],
+      ],
+      [
+        "works only while the panel's status badge reads Secure server; if it says Not enabled or Status unknown, nothing",
+        ["Secure server"],
+      ],
+      [
+        "Unlock PDF, which works once the badge reads Secure server; if no server is available",
+        ["Secure server"],
+      ],
+      [
+        "the badge says Not enabled or Status unknown, and",
+        ["Not enabled", "Status unknown"],
+      ],
+      [
+        "Extract tables works only while the status badge reads Secure server, and a Remove button",
+        ["Secure server"],
+      ],
+      ['once the badge reads "Secure server", the button works', []],
+    ];
+    for (const [text, want] of shapes)
+      expect(unquotedBadgeLabels(text)).toEqual(want);
+  });
+
+  it("every badge label a worker tool's steps name without quotes is one its panel draws", () => {
+    const stale: string[] = [];
+    const files = new Set<string>();
+    for (const s of subjects) {
+      const found = unquotedBadgeLabels(read(contentFile(s.slug)));
+      if (found.length > 0) files.add(s.slug);
+      for (const l of found)
+        if (!s.allowed.has(l)) stale.push(`${s.slug}: "${l}"`);
+    }
+    // The five files the review found on 2026-11-29: the corpus the reader
+    // was written from, so a reader that stops seeing them fails here.
+    expect([...files]).toEqual(
+      expect.arrayContaining([
+        "chat-with-pdf",
+        "extract-tables",
+        "pdf-to-powerpoint",
+        "pdf-to-word",
+        "unlock-pdf",
+      ]),
+    );
     expect(stale).toEqual([]);
   });
 
