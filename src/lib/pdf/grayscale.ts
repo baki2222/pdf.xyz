@@ -5,6 +5,7 @@ const loadRender = () => import("./render");
 import {
   createGrayscaleBuilder,
   grayscaleTitle,
+  mostlyBlackPages,
   pageSizeForRaster,
   type GrayPageEncoding,
   type GrayPageRecord,
@@ -55,6 +56,12 @@ export interface GrayscaleResult {
    * image converters, so it can lose content the same way and says so.
    */
   undecodedImages: number;
+  /**
+   * Black and white only: the pages (1-based) that came out more than half
+   * black — a photo or a dark page, which a 1-bit page cannot show. The
+   * result screen names them.
+   */
+  mostlyBlackPages: number[];
 }
 
 /**
@@ -150,5 +157,6 @@ export async function grayscalePdf(
       0,
     ),
     undecodedImages: pages.reduce((sum, page) => sum + page.undecodedImages, 0),
+    mostlyBlackPages: mostlyBlackPages(builder.pages),
   };
 }

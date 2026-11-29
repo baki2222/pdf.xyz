@@ -4,7 +4,10 @@ import { encodeGrayJpeg } from "./gray-jpeg";
 import { grayJpegCanBeat } from "./gray-jpeg-bound";
 import { deflateNatively } from "./gray-deflate";
 import { clampJpegQuality } from "./pdf-to-image";
-import { packBitonal } from "./grayscale-bitonal";
+import { bitonalThreshold, blackShare, packBitonal } from "./grayscale-bitonal";
+// The pages a Black and white run made mostly black, for the result screen;
+// re-exported so the engine entry keeps its one builder import.
+export { mostlyBlackPages } from "./grayscale-bitonal";
 import type { RasterCanvasInfo, RasterPage } from "./render";
 
 /**
@@ -81,6 +84,8 @@ export interface GrayPageRecord {
   encoding: GrayPageEncoding;
   /** Stored (compressed) size of the page image stream, in bytes. */
   imageBytes: number;
+  /** Black and white pages only: the share of the page that is black. */
+  black?: number;
 }
 
 /**
@@ -157,7 +162,9 @@ export async function createGrayscaleBuilder({
         // Pure black and white: one bit a pixel under FlateDecode, lossless
         // and an eighth of the 8-bit plane before compression. No JPEG is
         // tried: a 1-bit image has no shades for it to keep.
-        const bits = packBitonal(plane, page.width, page.height);
+        // The cut follows this page's paper (a dim scan stays readable).
+        const threshold = bitonalThreshold(plane);
+        const bits = packBitonal(plane, page.width, page.height, threshold);
         const bitDict = {
           Type: "XObject",
           Subtype: "Image",
@@ -187,6 +194,7 @@ export async function createGrayscaleBuilder({
         return record({
           encoding: "bitonal",
           imageBytes: stream.contents.length,
+          black: blackShare(plane, threshold),
         });
       }
       const imageDict = {

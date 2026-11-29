@@ -38,3 +38,18 @@ export function grayToneResult(tone: GrayTone): {
       }
     : { title: "Grayscale PDF ready", download: "Download grayscale PDF" };
 }
+
+/**
+ * The result screen's note when Black and white turned pages mostly black
+ * (more than half; `mostlyBlackPages` in `@/lib/pdf/grayscale-bitonal`):
+ * a photo or a dark page, which pure black and white cannot show.
+ */
+export function mostlyBlackNote(pages: readonly number[]): string {
+  const which =
+    pages.length === 1
+      ? `Page ${pages[0]} came`
+      : pages.length <= 5
+        ? `Pages ${pages.slice(0, -1).join(", ")} and ${pages.at(-1)} came`
+        : `${pages.length} pages came`;
+  return `${which} out mostly black. Black and white suits text on light paper; for a photo or a dark page, choose Shades of gray and convert again.`;
+}

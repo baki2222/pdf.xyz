@@ -22,6 +22,7 @@ import {
 import {
   GRAY_TONES,
   grayToneResult,
+  mostlyBlackNote,
 } from "@/components/tools/runner/grayscale-tone";
 import { downloadBytes } from "@/lib/pdf/browser";
 import { buttonVariants } from "@/components/ui/button";
@@ -195,6 +196,15 @@ export function GrayscaleEditor({
         {result.bytes.byteLength > pdf.file.size && (
           <p className="text-muted text-sm leading-relaxed">
             {GRAYSCALE_GREW_NOTE}
+          </p>
+        )}
+        {madeTone === "bw" && result.mostlyBlackPages.length > 0 && (
+          <p
+            className="text-warn text-sm"
+            role="status"
+            data-gray-mostly-black=""
+          >
+            {mostlyBlackNote(result.mostlyBlackPages)}
           </p>
         )}
         <UndecodedImagesNotice count={result.undecodedImages} />

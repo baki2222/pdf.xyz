@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { inflateSync } from "node:zlib";
 import { expect, test, type Page } from "@playwright/test";
 import {
+  PDFDict,
   PDFDocument,
   PDFName,
   PDFNumber,
@@ -127,4 +128,84 @@ test("Black and white makes 1-bit pages, smaller than shades of gray", async ({
   // Control: the default output is 8-bit, so the reader above can tell them apart.
   expect(grayRead.images.every((image) => image.bpc === 8)).toBe(true);
   expect(bw.bytes.byteLength).toBeLessThan(gray.bytes.byteLength);
+});
+
+/**
+ * Review of lane w1 (2026-11-29), finding 1, the witness: with a fixed cut,
+ * pages on paper darker than it came out solid black (black shares
+ * [1, 1, 0.038, 0.032] for paper at gray 0.62, 0.66, 0.75 and 1.0). The cut
+ * now follows each page's paper, and a page that is dark all over (a photo)
+ * is still black, and named on the result screen.
+ */
+async function dimScanPdf(): Promise<string> {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  for (const paper of [0.62, 0.66, 0.75, 1.0, 0.1]) {
+    const page = doc.addPage([612, 792]);
+    page.drawRectangle({
+      x: 0,
+      y: 0,
+      width: 612,
+      height: 792,
+      color: rgb(paper, paper, paper),
+    });
+    for (let line = 0; line < 30; line++)
+      page.drawText(`Line ${line + 1}: the tenant shall pay the rent.`, {
+        x: 48,
+        y: 740 - line * 22,
+        size: 12,
+        font,
+        color: paper < 0.5 ? rgb(1, 1, 1) : rgb(0, 0, 0),
+      });
+  }
+  const path = join(mkdtempSync(join(tmpdir(), "pdfxyz-e2e-")), "dim.pdf");
+  writeFileSync(path, await doc.save());
+  return path;
+}
+
+/** Each 1-bit page image's share of black pixels, padding bits left out. */
+async function blackShares(bytes: Uint8Array): Promise<number[]> {
+  const doc = await PDFDocument.load(bytes);
+  const shares: number[] = [];
+  for (const page of doc.getPages()) {
+    const xobjects = page.node
+      .Resources()!
+      .lookup(PDFName.of("XObject"), PDFDict);
+    for (const [, ref] of xobjects.entries()) {
+      const obj = doc.context.lookup(ref);
+      if (!(obj instanceof PDFRawStream)) continue;
+      const num = (key: string) =>
+        (obj.dict.get(PDFName.of(key)) as PDFNumber).asNumber();
+      const [w, h] = [num("Width"), num("Height")];
+      expect(num("BitsPerComponent")).toBe(1);
+      const bits = inflateSync(Buffer.from(obj.contents));
+      const rowBytes = (w + 7) >> 3;
+      let black = 0;
+      for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++)
+          if (!(bits[y * rowBytes + (x >> 3)]! & (0x80 >> (x & 7)))) black++;
+      shares.push(black / (w * h));
+    }
+  }
+  return shares;
+}
+
+test("Black and white keeps a dim scan's text, and names a page that comes out black", async ({
+  page,
+}) => {
+  test.setTimeout(RUN_TIMEOUT * 2);
+  const bw = await convert(page, await dimScanPdf(), "Black and white");
+  const shares = await blackShares(bw.bytes);
+  expect(shares).toHaveLength(5);
+  // Paper pages: text, not a black sheet (the fixed cut gave 1 and 1 here).
+  for (const share of shares.slice(0, 4)) {
+    expect(share).toBeGreaterThan(0.005);
+    expect(share).toBeLessThan(0.2);
+  }
+  // The dark page stays dark, and the result screen says which it is.
+  expect(shares[4]).toBeGreaterThan(0.5);
+  await expect(page.locator("[data-gray-mostly-black]")).toHaveText(
+    /^Page 5 came out mostly black\./,
+    { timeout: UI_TIMEOUT },
+  );
 });

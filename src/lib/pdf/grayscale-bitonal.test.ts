@@ -20,7 +20,12 @@ import {
   grayscaleOutputName,
   grayscaleTitle,
 } from "./grayscale";
-import { BW_THRESHOLD, packBitonal } from "./grayscale-bitonal";
+import {
+  BW_THRESHOLD,
+  bitonalThreshold,
+  mostlyBlackPages,
+  packBitonal,
+} from "./grayscale-bitonal";
 import { decodePageImages } from "@/tests/pdf-image-decode";
 
 const W = 600;
@@ -136,6 +141,67 @@ describe("black-and-white names", () => {
     expect(grayscaleTitle("Annual report", "report.pdf")).toBe(
       "Annual report (grayscale)",
     );
+  });
+});
+
+/*
+ * Review of lane w1 (2026-11-29), finding 1: the cut was a fixed brightness
+ * of 170, so a page whose paper is darker than that — a dim phone scan, a
+ * gray photocopy — came out 100% black, its text lost. Measured on the
+ * downloaded file: black shares [1, 1, 0.038, 0.032] for paper at gray 0.62,
+ * 0.66, 0.75 and 1.0. The cut now follows each page's own paper; a white
+ * page keeps the old cut, so pale link text still prints black.
+ */
+describe("the cut follows each page's paper", () => {
+  /** Black text lines on paper of luminance `paper`. */
+  function scanPlane(paper: number): Uint8Array {
+    const out = new Uint8Array(W * H).fill(paper);
+    for (let line = 40; line + 14 < H - 40; line += 30)
+      for (let y = line; y < line + 14; y++)
+        for (let x = 30; x < W - 30; x++)
+          if (((x * 7) ^ (y * 3)) % 5 < 2) out[y * W + x] = 20;
+    return out;
+  }
+  const blackShare = (plane: Uint8Array) => {
+    const t = bitonalThreshold(plane);
+    let black = 0;
+    for (const v of plane) if (v < t) black++;
+    return black / plane.length;
+  };
+
+  it("keeps a dim or gray page's paper white and its text black", async () => {
+    for (const gray of [0.62, 0.66, 0.75, 1.0]) {
+      const paper = Math.round(gray * 255);
+      const plane = scanPlane(paper);
+      const share = blackShare(plane);
+      // The text is about a fifth of the text band; paper must not be black.
+      expect(share, `paper ${gray}`).toBeGreaterThan(0.05);
+      expect(share, `paper ${gray}`).toBeLessThan(0.3);
+      // The decoded page agrees: the text is still black in the file.
+      const builder = await createGrayscaleBuilder({ tone: "bw" });
+      const record = await builder.addPage(plane, info);
+      expect(record.black, `paper ${gray}`).toBeCloseTo(share, 5);
+    }
+  });
+
+  it("keeps the old cut on white paper, so pale link text stays black", () => {
+    expect(bitonalThreshold(textPlane())).toBe(BW_THRESHOLD);
+  });
+
+  it("a page with no light paper keeps the old cut and reads as mostly black", async () => {
+    const dark = new Uint8Array(W * H).fill(40);
+    expect(bitonalThreshold(dark)).toBe(BW_THRESHOLD);
+    const builder = await createGrayscaleBuilder({ tone: "bw" });
+    await builder.addPage(textPlane(), info);
+    await builder.addPage(dark, { ...info, index: 1 });
+    expect(mostlyBlackPages(builder.pages)).toEqual([2]);
+  });
+
+  it("control: shades-of-gray pages carry no black share and are never flagged", async () => {
+    const builder = await createGrayscaleBuilder({ tone: "gray" });
+    const record = await builder.addPage(new Uint8Array(W * H).fill(40), info);
+    expect(record.black).toBeUndefined();
+    expect(mostlyBlackPages(builder.pages)).toEqual([]);
   });
 });
 
