@@ -79,7 +79,8 @@ export interface RemovalOptions {
    * way (a case-insensitive Find also takes "JANE" out of the Title; a
    * whole-word one leaves "Janeway" alone).
    */
-  verify?: readonly Pick<FoundText, "page" | "text" | "match">[];
+  verify?: readonly (Pick<FoundText, "page" | "text" | "match"> &
+    Partial<Pick<FoundText, "source">>)[];
   /** The pdf.js build the verification reads with (tests pass the legacy one). */
   loadReader?: PdfTextReader;
 }
@@ -515,6 +516,22 @@ export async function redactPdfByRemoval(
       height: r.height - 2 * dy,
     };
   });
+
+  // A match chosen from a form field's value (audit redact-pdf#3,
+  // 2026-11-29): the field is removed whole — every widget and its value —
+  // before the boxes are applied, so the box over it does not meet a live
+  // field (which the engine refuses) and the value is not left in the file.
+  // Only fields a CHOSEN match came from; any other field under a box still
+  // refuses, in the engine's words.
+  const doomedFields = new Set(
+    verify.flatMap((v) => (v.source?.kind === "field" ? [v.source.name] : [])),
+  );
+  if (doomedFields.size > 0) {
+    const form = doc.getForm();
+    for (const field of form.getFields()) {
+      if (doomedFields.has(field.getName())) form.removeField(field);
+    }
+  }
 
   try {
     for (let i = 0; i < pages.length; i++) {

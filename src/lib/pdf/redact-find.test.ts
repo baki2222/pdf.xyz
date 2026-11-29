@@ -21,6 +21,7 @@ import {
   ibanValid,
   luhnValid,
   readRedactText,
+  type FoundText,
   type PiiCategory,
 } from "./redact-find";
 import { SCRUBBED_TEXT, redactPdfByRemoval } from "./redact-remove";
@@ -400,14 +401,23 @@ describe("redactPdfByRemoval: the chosen text outside the page text", () => {
       : "";
   }
 
+  /**
+   * Find the name and remove every match, as a user who keeps the list
+   * ticked does. CHANGED 2026-11-29 (audit redact-pdf#3): Find now also
+   * lists a match in a form field or a comment, so the "exactly one match"
+   * this helper asserted is now about the PAGE text; `keep` drops matches the
+   * user unticked.
+   */
   async function removeName(
     bytes: Uint8Array,
     query = NAME,
     options = { matchCase: true, wholeWord: false },
+    keep: (m: FoundText) => boolean = () => true,
   ) {
     const index = await readRedactText(bytes, legacy);
-    const { matches } = findTextMatches(index, query, options);
-    expect(matches.length).toBe(1);
+    const found = findTextMatches(index, query, options).matches;
+    expect(found.filter((m) => !m.source).length).toBe(1);
+    const matches = found.filter(keep);
     return redactPdfByRemoval(
       bytes,
       {
@@ -463,7 +473,13 @@ describe("redactPdfByRemoval: the chosen text outside the page text", () => {
     expect(src.getTitle()).toContain(NAME);
   });
 
-  it("refuses when the name is still somewhere it cannot take it out (a form field's value)", async () => {
+  // INVERTED 2026-11-29 (audit redact-pdf#3), history kept. It was "refuses
+  // when the name is still somewhere it cannot take it out (a form field's
+  // value)": Find could not see the field, so the removal refused. Find
+  // lists that match now and, chosen, the field is removed whole. The
+  // refusal still stands when the user UNTICKS the field's match — the
+  // control at the end.
+  it("a form field's value, found and chosen, is removed with the field; unticked, it still refuses", async () => {
     const source = await withHiddenCopies((doc) => {
       const form = doc.getForm();
       const field = form.createTextField("guardian");
@@ -475,7 +491,17 @@ describe("redactPdfByRemoval: the chosen text outside the page text", () => {
         height: 20,
       });
     });
-    await expect(removeName(source)).rejects.toThrow(
+    const result = await removeName(source);
+    const out = await PDFDocument.load(result.bytes, { updateMetadata: false });
+    expect(
+      out
+        .getForm()
+        .getFields()
+        .map((f) => f.getName()),
+    ).not.toContain("guardian");
+    await expect(
+      removeName(source, NAME, undefined, (m) => m.source?.kind !== "field"),
+    ).rejects.toThrow(
       /still in the file outside the page text \(in a form field\)/,
     );
   });
@@ -527,6 +553,8 @@ describe("redactPdfByRemoval: the chosen text outside the page text", () => {
       wholeWord: true,
     });
     const out = await PDFDocument.load(result.bytes, { updateMetadata: false });
+    // The field holds "Janeway", which a whole-word "Jane" does not match,
+    // so it is not listed and stays.
     expect(out.getTitle()).toBe("Janeway notes");
     expect(bookmarkTitles(out)).toEqual(["Janeway chapter", "Kept bookmark"]);
     expect(out.getForm().getTextField("ship").getText()).toBe("Janeway");
@@ -623,7 +651,12 @@ describe("redactPdfByRemoval: the chosen text outside the page text", () => {
  * it, so a long document read as "500 items found" and nothing more.
  */
 describe("what Find and Detect cannot see is said, not silent", () => {
-  it("names the pages with filled form fields and with comments", async () => {
+  // INVERTED 2026-11-29 (audit redact-pdf#3), history kept. This test was
+  // "names the pages with filled form fields and with comments": it pinned
+  // that Find could NOT see a name in a field or a comment and only said so.
+  // Both are searched now; it asserts the name is FOUND in each, and that a
+  // comment with no rectangle to box is still named by page.
+  it("finds the name in the filled form field and in the comment", async () => {
     const doc = await PDFDocument.load(await fixture());
     const form = doc.getForm();
     const field = form.createTextField("guardian");
@@ -650,12 +683,30 @@ describe("what Find and Detect cannot see is said, not silent", () => {
       ]),
     );
     const index = await readRedactText(await doc.save(), legacy);
-    // Positive control: the name really is not in what Find searches.
-    expect(
-      findTextMatches(index, "John Roe", { matchCase: false, wholeWord: false })
-        .matches,
-    ).toEqual([]);
-    expect(index.notSearched).toEqual({ formFields: [2], comments: [1] });
+    const hits = findTextMatches(index, "John Roe", {
+      matchCase: false,
+      wholeWord: false,
+    }).matches;
+    expect(hits.map((h) => [h.page, h.source?.kind])).toEqual([
+      [1, "comment"],
+      [2, "field"],
+    ]);
+    expect(index.notSearched).toEqual({ formFields: [], comments: [] });
+    // A comment with no rectangle cannot be boxed: its page is still named.
+    doc.getPage(0).node.set(
+      PDFName.of("Annots"),
+      ctx.obj([
+        ctx.register(
+          ctx.obj({
+            Type: "Annot",
+            Subtype: "Text",
+            Contents: PDFString.of("Call John Roe back"),
+          }),
+        ),
+      ]),
+    );
+    const unboxed = await readRedactText(await doc.save(), legacy);
+    expect(unboxed.notSearched).toEqual({ formFields: [], comments: [1] });
     // And a plain page reports nothing.
     expect((await readRedactText(await fixture(), legacy)).notSearched).toEqual(
       { formFields: [], comments: [] },
