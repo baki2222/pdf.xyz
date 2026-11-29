@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { RunReason } from "@/components/tools/runner/run-reason";
 import { useState } from "react";
 import {
@@ -49,6 +50,23 @@ import {
   TextField,
 } from "./stamp-controls";
 import type { LoadedPdf } from "./use-single-pdf";
+import { pagesInText } from "./page-picker-text";
+
+/**
+ * The placement preview (audit overlay-pdf#6): its own chunk, fetched once
+ * an overlay is added, so a visit that never brings one never downloads it.
+ */
+const OverlayPreview = dynamic(
+  () => import("./overlay-preview").then((m) => m.OverlayPreview),
+  {
+    loading: () => (
+      <div
+        aria-hidden
+        className="border-line bg-wash rounded-panel h-40 w-full border"
+      />
+    ),
+  },
+);
 
 /** A loaded overlay/stamp document: its bytes plus page count. */
 interface OverlayFile {
@@ -337,6 +355,32 @@ function OverlayEditor({
           )}
         </div>
       </RunnerSection>
+
+      {overlay && (
+        <RunnerSection title="Preview">
+          <OverlayPreview
+            baseBytes={pdf.bytes}
+            basePageCount={pdf.pageCount}
+            overlayBytes={overlay.bytes}
+            firstPage={
+              scope === "some"
+                ? ([...pagesInText(pageInput, pdf.pageCount)].sort(
+                    (a, b) => a - b,
+                  )[0] ?? 0) + 1
+                : 1
+            }
+            opacity={opacity / 100}
+            layer={layer}
+            options={{
+              fit,
+              paging: effectivePaging,
+              ...(scope === "some"
+                ? { pages: [...pagesInText(pageInput, pdf.pageCount)] }
+                : {}),
+            }}
+          />
+        </RunnerSection>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-3">
         <InfoTile

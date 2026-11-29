@@ -1042,7 +1042,9 @@ export const RUNNER_MID_RUN_FETCHES: Readonly<
   crop: ["image-decoder", "character-map"],
   sign: ["image-decoder", "character-map", "drawing-font"],
   flatten: [],
-  overlay: [],
+  // The placement preview renders a base page and the overlay page
+  // (audit overlay-pdf#6, 2026-11-29).
+  overlay: ["image-decoder", "character-map"],
   grayscale: ["image-decoder", "character-map"],
   redact: ["image-decoder", "character-map"],
   // A value outside the Western alphabet is drawn with a downloaded face

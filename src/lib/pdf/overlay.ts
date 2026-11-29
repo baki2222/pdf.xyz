@@ -218,15 +218,8 @@ export function placeOverlay(input: PlaceOverlayInput): OverlayPlacement {
   const r = viewerRotation(input.pageRotation);
   const o = viewerRotation(input.overlayRotation);
   const { x: cx, y: cy, width: cw, height: ch } = input.pageBox;
-  const pageSwap = r === 90 || r === 270;
   const overlaySwap = o === 90 || o === 270;
-  const v = fitOverlayRect({
-    overlayWidth: overlaySwap ? input.formHeight : input.formWidth,
-    overlayHeight: overlaySwap ? input.formWidth : input.formHeight,
-    pageWidth: pageSwap ? ch : cw,
-    pageHeight: pageSwap ? cw : ch,
-    fit: input.fit,
-  });
+  const v = overlayViewerRect(input);
   // The corner of the viewer rect the form's own origin ends up on.
   const ux = v.x + (o === 180 || o === 270 ? v.width : 0);
   const uy = v.y + (o === 90 || o === 180 ? v.height : 0);
@@ -243,6 +236,120 @@ export function placeOverlay(input: PlaceOverlayInput): OverlayPlacement {
     default:
       return { x: cx + ux, y: cy + uy, width, height, rotate };
   }
+}
+
+/**
+ * Step 1 of {@link placeOverlay} on its own: the overlay's rectangle in the
+ * base page's VIEWER frame (points from the bottom-left of the page as read,
+ * y up). The preview draws this rectangle (audit overlay-pdf#6); placeOverlay
+ * maps the same one into content space, so the two cannot disagree.
+ */
+export function overlayViewerRect(input: PlaceOverlayInput): OverlayRect {
+  const r = viewerRotation(input.pageRotation);
+  const o = viewerRotation(input.overlayRotation);
+  const { width: cw, height: ch } = input.pageBox;
+  const pageSwap = r === 90 || r === 270;
+  const overlaySwap = o === 90 || o === 270;
+  return fitOverlayRect({
+    overlayWidth: overlaySwap ? input.formHeight : input.formWidth,
+    overlayHeight: overlaySwap ? input.formWidth : input.formHeight,
+    pageWidth: pageSwap ? ch : cw,
+    pageHeight: pageSwap ? cw : ch,
+    fit: input.fit,
+  });
+}
+
+/** What the placement preview draws for one base page. */
+export interface OverlayPreviewPlan {
+  /** The base page as a reader sees it, in points. */
+  sheet: { width: number; height: number };
+  /**
+   * The overlay's rectangle on it, in points from the TOP-left as read; null
+   * when this page gets no overlay (left out of the pages, or paging ran out).
+   */
+  rect: PdfBox | null;
+  /** Where the run draws it, in content space ({@link placeOverlay}). */
+  placement: OverlayPlacement | null;
+  /** 0-based overlay page this base page takes, or -1. */
+  overlayIndex: number;
+}
+
+const previewDocs = new WeakMap<Uint8Array, Promise<PDFDocument>>();
+function previewDoc(
+  bytes: Uint8Array,
+  load: (b: Uint8Array) => Promise<PDFDocument>,
+): Promise<PDFDocument> {
+  let found = previewDocs.get(bytes);
+  if (!found) {
+    found = load(bytes);
+    previewDocs.set(bytes, found);
+  }
+  return found;
+}
+
+/**
+ * Base page `baseIndex` as {@link overlayPdf} will draw on it: the overlay
+ * page its paging gives it, sized and placed by {@link placeOverlay} from the
+ * same boxes and rotations the run reads (audit overlay-pdf#6).
+ */
+export async function overlayPreviewPlan(
+  baseBytes: Uint8Array,
+  overlayBytes: Uint8Array,
+  baseIndex: number,
+  options: Pick<OverlayOptions, "fit" | "paging" | "pages"> = {},
+): Promise<OverlayPreviewPlan> {
+  const base = await previewDoc(baseBytes, loadPdf);
+  const overlay = await previewDoc(overlayBytes, loadOverlay);
+  const baseCount = base.getPageCount();
+  const at = Math.min(Math.max(0, baseIndex), baseCount - 1);
+  const page = base.getPage(at);
+  const pageBox = visibleBox(page);
+  const pageRotation = page.getRotation().angle;
+  const r = viewerRotation(pageRotation);
+  const sheet =
+    r === 90 || r === 270
+      ? { width: pageBox.height, height: pageBox.width }
+      : { width: pageBox.width, height: pageBox.height };
+  // The selected pages take the overlay pages in turn, as overlayPdf maps them.
+  const selected =
+    options.pages === undefined
+      ? null
+      : [...new Set(options.pages)]
+          .filter((i) => Number.isInteger(i) && i >= 0 && i < baseCount)
+          .sort((a, b) => a - b);
+  const k = selected ? selected.indexOf(at) : at;
+  const overlayIndex =
+    k < 0
+      ? -1
+      : overlayPageIndexFor(
+          k,
+          overlay.getPageCount(),
+          options.paging ?? "repeat",
+        );
+  if (overlayIndex < 0)
+    return { sheet, rect: null, placement: null, overlayIndex: -1 };
+  const source = overlay.getPage(overlayIndex);
+  const form = visibleBox(source);
+  const input = {
+    pageBox,
+    pageRotation,
+    formWidth: form.width,
+    formHeight: form.height,
+    overlayRotation: viewerRotation(source.getRotation().angle),
+    fit: options.fit ?? "fit",
+  };
+  const v = overlayViewerRect(input);
+  return {
+    sheet,
+    rect: {
+      x: v.x,
+      y: sheet.height - v.y - v.height,
+      width: v.width,
+      height: v.height,
+    },
+    placement: placeOverlay(input),
+    overlayIndex,
+  };
 }
 
 /**
