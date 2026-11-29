@@ -6,6 +6,7 @@ import { loadPdfLib, type PdfLibModule } from "./pdf-lib";
 import { loadPdf } from "./stamp";
 import {
   FontUnavailableError,
+  assertFormFieldTextDrawable,
   embedDrawingFont,
   formTextsDrawnOnRegeneration,
 } from "./unicode-font";
@@ -477,9 +478,12 @@ async function redrawFields(
     const texts = formTextsDrawnOnRegeneration([field], lib);
     let font: PDFFont;
     try {
-      font = allWinAnsi(texts)
-        ? form.getDefaultFont()
-        : await embedDrawingFont(doc, texts);
+      if (allWinAnsi(texts)) {
+        // Inside the built-in alphabet by the test above; asserted anyway, so
+        // a change to that test cannot leak `WinAnsi cannot encode`.
+        assertFormFieldTextDrawable(texts);
+        font = form.getDefaultFont();
+      } else font = await embedDrawingFont(doc, texts);
     } catch (error) {
       if (
         !(error instanceof PdfEngineError) ||

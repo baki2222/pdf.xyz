@@ -136,7 +136,11 @@ async function drawAnswersAndComments(
   const { flattenAnnotations, flattenFormFields } = await import("./flatten");
   repairFieldTree(lib, doc);
   try {
-    if (doc.getForm().getFields().length > 0) await flattenFormFields(doc, lib);
+    // Every field is drawn by Flatten PDF's own step, which checks the text
+    // it hands Helvetica (`assertFormFieldTextDrawable`); a PDF with no form
+    // passes through it untouched. The document saved below is a fresh one
+    // with no form, so its save draws no field.
+    await flattenFormFields(doc, lib);
     await flattenAnnotations(doc, lib);
   } catch (error) {
     if (error instanceof PdfEngineError) throw error;
