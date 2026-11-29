@@ -13,11 +13,7 @@ import { renderPdfPages, regionMean } from "@/tests/pdf-render";
 import { PDFJS_DOCUMENT_DEFAULTS } from "./wasm-assets";
 import { awaitPdfjsDocument } from "./pdfjs";
 import { exportEditedPdf } from "./editor-export";
-import {
-  GAP_LINES,
-  highlightQuads,
-  snapHighlightQuads,
-} from "./editor/comments";
+import { highlightQuads, snapHighlightQuads } from "./editor/comments";
 import { guides } from "@/lib/guides/catalog";
 import annotate from "@/lib/tools/content/annotate-pdf";
 import {
@@ -591,21 +587,23 @@ describe("snapHighlightQuads", () => {
     ]);
   });
 
-  it("keeps the part of the box over no text: a figure below, above or between lines", () => {
-    // Audit #30 (2026-11-06): only the text bands were kept.
+  // INVERTED 2026-11-29 (review of audit annotate-pdf#1). This test was
+  // "keeps the part of the box over no text: a figure below, above or
+  // between lines" (audit #30, 2026-11-06, written when highlights went
+  // through this function) and pinned a full-width quad for every blank
+  // band at least GAP_LINES (2) lines tall. Highlights now use
+  // highlightQuads; for the line markups left here every quad carries a
+  // stroke, so those bands drew a line under empty space while the FAQ
+  // said "one line per line of text". Same three boxes: the text lines
+  // only.
+  it("a line markup keeps only the text lines: no quad for a figure below, above or between them", () => {
     const line = run({ x: 72, y: 100, width: 300, height: 12 });
     expect(
       snapHighlightQuads({ x: 72, y: 100, width: 400, height: 300 }, [line]),
-    ).toEqual([
-      { x: 72, y: 100, width: 300, height: 12 },
-      { x: 72, y: 112, width: 400, height: 288 },
-    ]);
+    ).toEqual([{ x: 72, y: 100, width: 300, height: 12 }]);
     expect(
       snapHighlightQuads({ x: 72, y: 0, width: 400, height: 112 }, [line]),
-    ).toEqual([
-      { x: 72, y: 0, width: 400, height: 100 },
-      { x: 72, y: 100, width: 300, height: 12 },
-    ]);
+    ).toEqual([{ x: 72, y: 100, width: 300, height: 12 }]);
     const below = run({ x: 72, y: 300, width: 100, height: 12 });
     expect(
       snapHighlightQuads({ x: 72, y: 100, width: 400, height: 212 }, [
@@ -614,7 +612,6 @@ describe("snapHighlightQuads", () => {
       ]),
     ).toEqual([
       { x: 72, y: 100, width: 300, height: 12 },
-      { x: 72, y: 112, width: 400, height: 188 },
       { x: 72, y: 300, width: 100, height: 12 },
     ]);
   });
@@ -630,25 +627,20 @@ describe("snapHighlightQuads", () => {
     expect(quads.map((q) => q.y)).toEqual([10, 36.4, 62]);
   });
 
-  // Review of audit #30: GAP_LINES was pinned from below only (the spacing
-  // control); every figure band above was far past any threshold. Both
-  // sides, from the exported constant; the copy test below pins its value.
-  it("a band of the box's own starts at exactly GAP_LINES lines: at it kept, under it snapped", () => {
+  // INVERTED 2026-11-29 (review of audit annotate-pdf#1). This was "a band
+  // of the box's own starts at exactly GAP_LINES lines: at it kept, under
+  // it snapped" and pinned the 2-line threshold from both sides. The
+  // threshold is gone with GAP_LINES: at it, under it and far past it, a
+  // line markup keeps the text line alone.
+  it("no blank band is kept at any height: 2 lines less a hair, 2 lines, 20 lines", () => {
     const h = 12;
     const line = run({ x: 72, y: 100, width: 300, height: h });
-    const at = GAP_LINES * h;
-    expect(at).toBeGreaterThan(0);
-    expect(
-      snapHighlightQuads({ x: 72, y: 100, width: 400, height: h + at }, [line]),
-    ).toEqual([
-      { x: 72, y: 100, width: 300, height: h },
-      { x: 72, y: 100 + h, width: 400, height: at },
-    ]);
-    expect(
-      snapHighlightQuads({ x: 72, y: 100, width: 400, height: h + at - 0.5 }, [
-        line,
-      ]),
-    ).toEqual([{ x: 72, y: 100, width: 300, height: h }]);
+    for (const extra of [2 * h - 0.5, 2 * h, 20 * h])
+      expect(
+        snapHighlightQuads({ x: 72, y: 100, width: 400, height: h + extra }, [
+          line,
+        ]),
+      ).toEqual([{ x: 72, y: 100, width: 300, height: h }]);
   });
 
   // INVERTED 2026-11-29 (audit annotate-pdf#1). This test was "space beside
@@ -716,8 +708,10 @@ describe("snapHighlightQuads", () => {
       const old =
         "A strip of the box above, below or between the lines that has no text in it and is at least two lines tall, such as a chart below a line, stays highlighted at the full width of your box. Space beside the text on the same lines, such as a picture next to a short line, is not kept.";
       expect(old).toMatch(/at least (\w+) lines? tall/);
+      // 2 was GAP_LINES, the threshold the old sentence named; the
+      // constant went with the threshold on 2026-11-29.
       expect(WORDS.indexOf(/at least (\w+) lines? tall/.exec(old)![1]!)).toBe(
-        GAP_LINES,
+        2,
       );
       expect(old).toMatch(/is not kept/);
     });

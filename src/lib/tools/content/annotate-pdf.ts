@@ -44,8 +44,11 @@ function listOf(items: readonly string[], joiner = "and"): string {
  *    text line under it (`highlightQuads`, audit annotate-pdf#1,
  *    2026-11-29; before, a gap under two lines and the space beside short
  *    lines were dropped); Underline and Strikethrough boxes still snap to
- *    the lines (`snapHighlightQuads`). The FAQ is read back by
- *    `editor-export-comments.test.ts`.
+ *    the lines and keep nothing else (`snapHighlightQuads`; until the
+ *    review of 2026-11-29 a blank band two lines tall was kept and got a
+ *    line under it). The highlight sentences are read back by
+ *    `editor-export-comments.test.ts`, the line-markup one by
+ *    `editor-export-markup.test.ts`.
  *  - Text markup (2026-11-08, audit annotate-pdf#2): Underline and
  *    Strikethrough buttons beside Highlight, and a Style menu (Highlight,
  *    Underline, Strikethrough, Squiggly — TEXT_MARKUPS in `markup.ts`) on

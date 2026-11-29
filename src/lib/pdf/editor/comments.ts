@@ -74,16 +74,6 @@ export { isCommentObject, type CommentObject };
 const MIN_COVER = 0.5;
 const ANGLE_TOLERANCE = 1;
 /**
- * A band of the box with no line in it is the box's own — a figure, a
- * picture — once it is this many of the box's tallest lines tall. Shorter,
- * it is the text's own spacing (double-spaced lines leave 1.4 lines) or the
- * slack of a box dragged around the text, and stays snapped. Line markups
- * only since 2026-11-29: a highlight keeps its whole box
- * ({@link highlightQuads}), and the copy no longer states this number.
- */
-export const GAP_LINES = 2;
-
-/**
  * The text lines under a dragged box, in viewer points, top to bottom: one
  * rect per line — the line's own height, clipped to the box's left and
  * right edges — for every unturned run the box covers by at least
@@ -145,7 +135,7 @@ const EDGE = 0.001;
  *
  * Audit annotate-pdf#1 (2026-11-29): until then a highlight used
  * {@link snapHighlightQuads}, which kept a band with no text only when it
- * was {@link GAP_LINES} lines tall and never the space beside the text, so
+ * was two lines tall and never the space beside the text, so
  * a one-line gap and a margin beside short lines were highlighted in the
  * preview (which draws the box) and missing from the saved file.
  */
@@ -176,41 +166,25 @@ export function highlightQuads(box: Rect, runs: readonly TextRun[]): Rect[] {
 
 /**
  * The quads a dragged UNDERLINE, strike-out or squiggly box is saved as,
- * in viewer points: one per text line under it, as a viewer's own text
- * markup is, since a stroke under empty space marks nothing; elsewhere (no
- * run under it, or only turned text), the box itself. A band of the box
- * above, below or between its lines that holds no text is kept at the
- * box's full width once it is {@link GAP_LINES} lines tall (audit #30,
- * 2026-11-06). A highlight, which fills, uses {@link highlightQuads}.
+ * in viewer points: one per text line under it and nothing else, as a
+ * viewer's own text markup is; elsewhere (no run under it, or only turned
+ * text), the box itself. A highlight, which fills, uses
+ * {@link highlightQuads}.
+ *
+ * Review of audit annotate-pdf#1 (2026-11-29): until then a band of the
+ * box with no text, at least two lines tall, was kept here at the box's
+ * full width (audit #30's rule, written for highlights), and every quad
+ * carries a stroke, so the saved file drew a line under empty space as
+ * thick as the band was tall. `editor-export-markup.test.ts` holds the
+ * Annotate FAQ's "one line per line of text" to the saved QuadPoints and
+ * to pdf.js's render of the blank part of the box.
  */
 export function snapHighlightQuads(
   box: Rect,
   runs: readonly TextRun[],
 ): Rect[] {
   const lines = linesUnder(box, runs);
-  if (lines.length === 0) return [box];
-  const bottom = box.y + box.height;
-  // The box's own bands: what is left of its height between the lines.
-  const gap = GAP_LINES * Math.max(...lines.map((l) => l.height));
-  const quads: Rect[] = [];
-  let cursor = box.y;
-  const band = (to: number) => {
-    if (to - cursor >= gap) {
-      quads.push({
-        x: box.x,
-        y: cursor,
-        width: box.width,
-        height: to - cursor,
-      });
-    }
-  };
-  for (const line of lines) {
-    band(line.y);
-    quads.push(line);
-    cursor = Math.max(cursor, line.y + line.height);
-  }
-  band(bottom);
-  return quads;
+  return lines.length === 0 ? [box] : lines;
 }
 
 /** What writing a note's words needs from the export: its font, and how it lays out. */
