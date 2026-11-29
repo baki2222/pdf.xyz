@@ -17,6 +17,7 @@
 import { createRequire } from "node:module";
 import {
   PDFArray,
+  PDFBool,
   PDFDict,
   PDFDocument,
   PDFName,
@@ -25,6 +26,7 @@ import {
   StandardFonts,
 } from "pdf-lib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DYNAMIC_XFA_MESSAGE } from "./flatten";
 import { flattenToImages } from "./flatten-images";
 import { FLATTEN_IMAGE_DPIS } from "./flatten-images-options";
 import { rasterizePdf } from "./render";
@@ -234,6 +236,41 @@ describe("Flatten to images (audit flatten-pdf#4)", () => {
   it("the answer is still SEEN: the field's rectangle carries ink in the picture", async () => {
     const result = await flattenToImages(await formPdf(), { dpi: 100 });
     expect(await inkInField(result.bytes)).toBeGreaterThan(40);
+  }, 60_000);
+
+  // Review finding 11 (2026-11-29): the dynamic-XFA refusal had no test, so
+  // removing it left everything green — and the user would have been handed
+  // pictures of the "Please wait" placeholder page instead of the form.
+  it("refuses a dynamic XFA form before drawing its placeholder page", async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([600, 800]);
+    page.drawText("Please wait... your viewer may not display this document.", {
+      x: 50,
+      y: 700,
+      size: 12,
+    });
+    const ctx = doc.context;
+    const xfa = ctx.register(
+      ctx.stream('<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"></xdp:xdp>'),
+    );
+    doc.catalog.set(PDFName.of("AcroForm"), ctx.obj({ Fields: [], XFA: xfa }));
+    doc.catalog.set(PDFName.of("NeedsRendering"), PDFBool.True);
+    const input = await doc.save();
+    const drawn: number[] = [];
+    await expect(
+      flattenToImages(input, { dpi: 100 }, async (pdf, opts) => {
+        drawn.push(opts.dpi ?? 0);
+        return rasterizePdf(pdf, opts);
+      }),
+    ).rejects.toThrow(DYNAMIC_XFA_MESSAGE);
+    expect(drawn).toEqual([]);
+    // Control: the same seam draws a plain form, so "nothing drawn" above is
+    // the refusal, not a seam that is never called.
+    await flattenToImages(await formPdf(), { dpi: 72 }, async (pdf, opts) => {
+      drawn.push(opts.dpi ?? 0);
+      return rasterizePdf(pdf, opts);
+    });
+    expect(drawn).toEqual([72]);
   }, 60_000);
 
   it("refuses a resolution that is not a number", async () => {
