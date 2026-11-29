@@ -176,6 +176,27 @@ export interface PlaceStampInput {
  */
 export function placeStamp(input: PlaceStampInput): StampPlacement {
   const rot = normalizeRotation(input.pageRotation);
+  const { vx, vy } = stampViewAnchor(input);
+
+  // Map within the box's own width and height, THEN translate by its origin
+  // (`viewToContent` adds the origin after the rotation): the rotation is
+  // about the visible box, so adding the origin first would mirror it on the
+  // 90/180/270 branches.
+  const { x, y } = viewToContent(vx, vy, input.box, rot);
+  return { x, y, rotate: rot };
+}
+
+/**
+ * Where {@link placeStamp} anchors an aligned stamp in the READER's frame:
+ * the baseline-left point, in points from the bottom-left of the page as
+ * read. Shared by the engine and Header & Footer's page preview (audit
+ * header-footer#6), so the preview draws each line where the run prints it.
+ */
+export function stampViewAnchor(input: PlaceStampInput): {
+  vx: number;
+  vy: number;
+} {
+  const rot = normalizeRotation(input.pageRotation);
   const swap = rot === 90 || rot === 270;
   const { width: w, height: h } = input.box;
   const visualW = swap ? h : w;
@@ -193,13 +214,7 @@ export function placeStamp(input: PlaceStampInput): StampPlacement {
       : input.v === "top"
         ? visualH - input.margin - input.textHeight
         : (visualH - input.textHeight) / 2;
-
-  // Map within the box's own width and height, THEN translate by its origin
-  // (`viewToContent` adds the origin after the rotation): the rotation is
-  // about the visible box, so adding the origin first would mirror it on the
-  // 90/180/270 branches.
-  const { x, y } = viewToContent(vx, vy, input.box, rot);
-  return { x, y, rotate: rot };
+  return { vx, vy };
 }
 
 export interface PlaceCenteredInput {

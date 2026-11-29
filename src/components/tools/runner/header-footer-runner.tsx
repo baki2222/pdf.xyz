@@ -19,7 +19,6 @@ import {
   type HeaderFooterZone,
 } from "@/lib/pdf/header-footer";
 import {
-  applyTokens,
   hexToRgb,
   INK,
   rgbToHex,
@@ -93,6 +92,22 @@ const HeaderFooterBatch = dynamic(
   },
 );
 const batch = (props: SinglePdfBatch) => <HeaderFooterBatch {...props} />;
+
+/**
+ * The page preview (audit header-footer#6): its own chunk, fetched with the
+ * editor, so a visit that never brings a file never downloads it.
+ */
+const HeaderFooterPreview = dynamic(
+  () => import("./header-footer-preview").then((m) => m.HeaderFooterPreview),
+  {
+    loading: () => (
+      <div
+        aria-hidden
+        className="border-line bg-wash rounded-panel h-40 w-full border"
+      />
+    ),
+  },
+);
 
 export function HeaderFooterRunner() {
   return (
@@ -279,19 +294,6 @@ export function HeaderFooterEditor({
     };
   }, [templates]);
 
-  // The preview reads as the FIRST page that gets the bands.
-  const sampleTokens = useMemo(
-    () => ({ n: plan.stamps[0]?.n ?? startAt, total: plan.total, date }),
-    [plan, startAt, date],
-  );
-  // Each band's boxes as page 1 reads them, left to right.
-  const preview = (band: BandText) =>
-    ALIGN_OPTIONS.map(({ value }) => applyTokens(band[value], sampleTokens))
-      .filter((line) => line.trim())
-      .join("  ·  ");
-  const headerPreview = preview(header);
-  const footerPreview = preview(footer);
-
   const hasContent = templates.some((t) => t.trim().length > 0);
 
   const onRun = () => {
@@ -355,16 +357,7 @@ export function HeaderFooterEditor({
     <div className="flex flex-col gap-5">
       <FileHeader pdf={pdf} />
 
-      <RunnerSection
-        title="Header"
-        aside={
-          headerPreview.trim() && (
-            <span className="border-line bg-wash text-muted rounded-tag border px-2.5 py-1 text-xs">
-              {headerPreview}
-            </span>
-          )
-        }
-      >
+      <RunnerSection title="Header">
         <BandFields
           band="Header"
           text={header}
@@ -373,16 +366,7 @@ export function HeaderFooterEditor({
         />
       </RunnerSection>
 
-      <RunnerSection
-        title="Footer"
-        aside={
-          footerPreview.trim() && (
-            <span className="border-line bg-wash text-muted rounded-tag border px-2.5 py-1 text-xs">
-              {footerPreview}
-            </span>
-          )
-        }
-      >
+      <RunnerSection title="Footer">
         <BandFields
           band="Footer"
           text={footer}
@@ -390,6 +374,27 @@ export function HeaderFooterEditor({
           placeholders={{
             left: "e.g. Confidential",
             right: "e.g. {n} / {total}",
+          }}
+        />
+      </RunnerSection>
+
+      <RunnerSection title="Preview">
+        <HeaderFooterPreview
+          bytes={pdf.bytes}
+          pageCount={pdf.pageCount}
+          firstPage={(plan.stamps[0]?.index ?? 0) + 1}
+          colorHex={inkHex}
+          options={{
+            header: zoneOf(header),
+            footer: zoneOf(footer),
+            startPage,
+            startAt,
+            skipCover,
+            skipLast,
+            fontSize,
+            margin: HEADER_FOOTER_MARGINS[margin],
+            font,
+            date,
           }}
         />
       </RunnerSection>
