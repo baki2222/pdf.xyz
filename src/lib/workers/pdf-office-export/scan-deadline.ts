@@ -5,7 +5,8 @@
  *
  * Reading is two runs in a row, each with its own deadline: pdftotext
  * first (`PDF_TEXT_DEADLINE_MS`), then the page scan
- * (`PAGE_SCAN_DEADLINE_MS`; a rebuilt copy's scan shares that deadline).
+ * (`PAGE_SCAN_DEADLINE_MS`; a damaged file's rebuild and the rebuilt
+ * copy's scan share that deadline, `repairWithin` in `./engine`).
  * The page states their SUM. Until the 2026-11-29 review it stated the
  * scan's 2 minutes alone, while the worst case was 4.
  *

@@ -32,10 +32,32 @@ import {
   PDF_TEXT_DEADLINE_MS,
 } from "./scan-deadline";
 import content from "@/lib/tools/content/pdf-to-powerpoint";
+import {
+  PDF_TO_POWERPOINT_TOOL,
+  runPdfOfficeExport,
+  type PdfOfficeExportDeps,
+} from "./engine";
+import { PageScanUnreadableError } from "./page-scan";
 
 const PDF = new TextEncoder().encode(
   "%PDF-1.7\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n",
 );
+
+/** Deps for a file pdftotext reads but the page reader cannot read ahead. */
+function damagedDeps(): PdfOfficeExportDeps {
+  return {
+    extract: async () => ({
+      pageCount: 1,
+      pages: [],
+      text: "",
+      characterCount: 0,
+      hasText: false,
+    }),
+    scanPages: async () => {
+      throw new PageScanUnreadableError("pdf-lib cannot load the file");
+    },
+  };
+}
 
 /** The factory's deps with a recording pdftotext: the timeout it is given. */
 async function deadlinesFor(env: Record<string, string | undefined>) {
@@ -93,6 +115,80 @@ describe("PDF to PowerPoint states the real time limit, and what to do past it",
       text: 7000,
       scan: 7000,
     });
+  });
+
+  /*
+   * Verify of lane w5 (2026-11-29): the clamps above bound pdftotext and the
+   * scan, but a damaged file's REBUILD (qpdf, `repairPdf`) ran between the
+   * first scan and the rebuilt copy's scan under qpdf's own timeout, which
+   * nothing clamped. A first scan that failed late, plus the rebuild, could
+   * pass the stated "at most". The rebuild now runs inside the scan's
+   * deadline: it is handed a signal that aborts when the deadline passes,
+   * and a rebuild cut off that way is the timeout verdict, not "damaged".
+   */
+  // With and without the attempt's own signal: the daemon always passes
+  // one, and the deps are then re-bound (`boundToAttempt`), the seam where
+  // the deadline's signal could be dropped.
+  it.each([
+    ["without", undefined],
+    ["with", new AbortController().signal],
+  ])(
+    "a damaged file's rebuild is cut off at the scan's deadline, and that is the timeout verdict (%s an attempt signal)",
+    async (_label, attempt) => {
+      const signals: (AbortSignal | undefined)[] = [];
+      const run = await runPdfOfficeExport(
+        PDF_TO_POWERPOINT_TOOL,
+        PDF,
+        {
+          ...damagedDeps(),
+          repairPdf: (_bytes, control) => {
+            signals.push(control?.signal);
+            const signal = control?.signal;
+            // No signal means no bound: answer at once, so the defect is a
+            // legible assertion rather than a hung test.
+            // The attempt's signal alone is no bound either (it never aborts here).
+            if (!signal || signal === attempt) return Promise.resolve(null);
+            return new Promise((resolve) =>
+              signal.addEventListener("abort", () => resolve(null), {
+                once: true,
+              }),
+            );
+          },
+          limits: { scanTimeoutMs: 50 },
+        },
+        attempt,
+      );
+      expect(signals).toHaveLength(1);
+      expect(signals[0]?.aborted).toBe(true);
+      expect(run).toMatchObject({ ok: false, kind: "timeout" });
+    },
+  );
+
+  it("a deadline already spent never starts the rebuild", async () => {
+    let asked = 0;
+    const run = await runPdfOfficeExport(PDF_TO_POWERPOINT_TOOL, PDF, {
+      ...damagedDeps(),
+      repairPdf: async () => {
+        asked += 1;
+        return null;
+      },
+      limits: { scanTimeoutMs: -1 },
+    });
+    expect(asked).toBe(0);
+    expect(run).toMatchObject({ ok: false, kind: "timeout" });
+  });
+
+  it("POSITIVE CONTROL: with no deadline the same failed rebuild is the damaged refusal, so 'timeout' above comes from the deadline", async () => {
+    const signals: (AbortSignal | undefined)[] = [];
+    const run = await runPdfOfficeExport(PDF_TO_POWERPOINT_TOOL, PDF, {
+      ...damagedDeps(),
+      repairPdf: async (_bytes, control) => {
+        signals.push(control?.signal);
+        return null;
+      },
+    });
+    expect(signals).toEqual([undefined]);
+    expect(run).toMatchObject({ ok: false, kind: "unreadable" });
   });
 
   it("one FAQ answer names the limit in minutes, read from the constant, and says to split the PDF", () => {
