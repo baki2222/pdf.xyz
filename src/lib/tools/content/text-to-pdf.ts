@@ -74,7 +74,10 @@ import {
  * on 2026-09-27 and `runner-flows.test.tsx` drives it. Until batch plan P2
  * (2026-11-08) the FAQ on several files told the reader to reload the page
  * between them; two or more files now open the batch
- * (`runner/batch/text-to-pdf-batch.tsx`), one PDF per file.
+ * (`runner/batch/text-to-pdf-batch.tsx`), one PDF per file; since audit
+ * text-to-pdf#4 (2026-11-29) "One combined PDF" makes one PDF of them all
+ * (`runner/batch/text-combine.tsx`), and the FAQ no longer sends the reader
+ * to Merge PDF.
  *
  * relatedGuides is empty because no guide in `src/lib/guides/catalog.ts`
  * covers plain text.
@@ -133,7 +136,7 @@ const content: ToolContent = {
     },
     {
       title: "Convert a folder of text files at once",
-      body: `Add two or more .txt files and they open as a batch list. Press Convert with the number of files: each becomes its own PDF, laid out as above, in turn, in your browser, and nothing is uploaded. A file that is not plain text, or is over ${MAX_SOURCE_MB} MB, is listed with the reason. Download a PDF from its row, or press “Download all” for ${TEXT_BATCH_TOOLS["text-to-pdf"].zipName}. ${batchLimitsSentence("text-to-pdf")}`,
+      body: `Add two or more text files and they open as a batch list. Press Convert with the number of files: each becomes its own PDF, laid out as above, in turn, in your browser, and nothing is uploaded. A file that is not plain text, or is over ${MAX_SOURCE_MB} MB, is listed with the reason. Download a PDF from its row, or press “Download all” for ${TEXT_BATCH_TOOLS["text-to-pdf"].zipName}. To get one PDF of them all instead, choose One combined PDF. ${batchLimitsSentence("text-to-pdf")}`,
     },
     {
       title: "Typeset text beyond the Western European alphabet",
@@ -144,7 +147,7 @@ const content: ToolContent = {
   steps: [
     {
       title: "Add your text",
-      body: 'Drop a .txt file on the area marked "Drop TXT files here, or browse", click browse to pick one, or paste straight into the Text content box. Loading a file replaces whatever is in the box; two or more files open a batch list instead, one PDF per file.',
+      body: 'Drop a text file, such as a .txt, .log, .csv or .md file, on the area marked "Drop text files here, or browse", click browse to pick one, or paste straight into the Text content box. Loading a file replaces whatever is in the box; two or more files open a batch list instead, one PDF per file or one combined PDF.',
     },
     {
       title: "Check and edit it",
@@ -178,12 +181,12 @@ const content: ToolContent = {
       a: `Yes for the paper size, the orientation, the text size and the margins, but not the font. ${TEXT_PAGE_SETUP_SENTENCE} The font is fixed, and the page heading doubles as the document's Title property. For headings, lists or code blocks, write Markdown and use Markdown to PDF.`,
     },
     {
-      q: "My file is .log, .csv or saved in another encoding. What do I do?",
-      a: "A dropped file is accepted when its name ends in .txt or .text or your system labels it plain text, and the browse dialog is filtered to .txt and plain-text files; for anything else, paste the contents into the box or rename the file to .txt. Text in UTF-8 or UTF-16, with or without a byte-order mark, and older ANSI (Windows-1252) or Latin-1 text files are read with their accented letters intact, and a note under the box names the encoding when it was assumed rather than declared. Other legacy encodings, such as Cyrillic Windows-1251 or Shift-JIS, are not detected: they are read as Windows-1252 and come out with the wrong letters, so re-save those as UTF-8 first. Any character that still could not be read is counted in a warning under the box, because the PDF would print a replacement mark (�) in its place. Control characters, such as the colour codes in copied terminal output or a bell, are left out of the PDF whether the text was loaded or pasted, and a note under the box counts them; a form feed, the page break in RFCs and man pages, starts a new page.",
+      q: "Which files open, and what if mine is in another encoding?",
+      a: "Plain-text files open whatever their extension: .txt, .log, .csv, .md, .json, .xml, .yaml, .ini and source code such as .py or .js, and a file with no extension at all, such as a README. The first few kilobytes are checked first, so a picture, a PDF or a Word file is refused with a message even when it has been renamed to .txt or .log. A .csv or .md file is printed exactly as written, with its commas and Markdown symbols; for a table or formatted page, use Excel to PDF or Markdown to PDF. Text in UTF-8 or UTF-16, with or without a byte-order mark, and older ANSI (Windows-1252) or Latin-1 text files are read with their accented letters intact, and a note under the box names the encoding when it was assumed rather than declared. Other legacy encodings, such as Cyrillic Windows-1251 or Shift-JIS, are not detected: they are read as Windows-1252 and come out with the wrong letters, so re-save those as UTF-8 first. Any character that still could not be read is counted in a warning under the box, because the PDF would print a replacement mark (�) in its place. Control characters, such as the colour codes in copied terminal output or a bell, are left out of the PDF whether the text was loaded or pasted, and a note under the box counts them; a form feed, the page break in RFCs and man pages, starts a new page.",
     },
     {
       q: "Can I turn several text files into one PDF?",
-      a: "Not in one step. Drop several .txt files together and each becomes its own PDF, in a batch with a ZIP of them all; then combine those PDFs in order with Merge PDF. Or paste all the texts into the box one after another and convert once.",
+      a: "Yes. Drop two or more text files together, choose One combined PDF under Output, and press Combine into one PDF. The files go into one PDF in the order listed, each starting on a new page with its own name as the heading, and the page count in the footer runs through the whole document. Leave One PDF per file chosen to get a PDF for each file instead; two or more of them also come as one ZIP.",
     },
   ],
 

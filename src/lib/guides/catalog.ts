@@ -6045,7 +6045,7 @@ export const guides: Guide[] = [
     ],
     steps: [
       `Open the ${nameOf("text-to-pdf")} tool.`,
-      "Drop a .txt file on the box that says “Drop TXT files here, or browse”, or click browse to choose one. Loading a file replaces whatever is in the box; two or more files open a batch list instead, one PDF per file.",
+      "Drop a text file on the box that says “Drop text files here, or browse”, or click browse to choose one. Loading a file replaces whatever is in the box; two or more files open a batch list instead, one PDF per file or one combined PDF.",
       "Or paste or type straight into the Text content box. The figure beside its heading counts the characters and the size as you go, and you can edit the text before converting.",
       `To change the paper size, orientation, text size or margins, use ${TEXT_PAGE_SETUP_LABELS.pageSize}, ${TEXT_PAGE_SETUP_LABELS.orientation}, ${TEXT_PAGE_SETUP_LABELS.fontSize} and ${TEXT_PAGE_SETUP_LABELS.margin} below the box.`,
       "Press Create PDF. The button reads Creating PDF… while the pages are set.",
@@ -6057,7 +6057,7 @@ export const guides: Guide[] = [
         id: "how-the-file-is-read",
         heading: "How the file is read",
         body: [
-          "A file whose name ends in .txt or .text, or that your system labels plain text, is accepted. For a .log, .csv or other text file, paste its contents into the box or rename it to .txt first.",
+          "Any plain-text file is accepted, whatever its extension: .txt, .log, .csv, .md, .json, source code, or a file with no extension. Its first few kilobytes are checked, so a picture or a PDF renamed to .txt is refused with a message. A .csv or .md file is printed as written, commas and Markdown symbols included.",
           "A file that starts with a byte-order mark is read in the UTF-8 or UTF-16 encoding it declares. Otherwise its bytes are inspected and it is read as UTF-16, UTF-8 or Windows-1252, the encoding older Windows programs save in, and a note under the box names the encoding whenever it had to be assumed. Other legacy encodings, such as Cyrillic Windows-1251 or Shift-JIS, are not detected and come out with the wrong letters, so save those as UTF-8 first.",
         ],
       },
@@ -6074,7 +6074,7 @@ export const guides: Guide[] = [
         heading: "Plain text, Markdown, or several files",
         body: [
           `${nameOf("text-to-pdf")} prints the text as it is, which suits notes, logs and transcripts. For headings, bold, lists or code blocks, write the text as Markdown and use ${nameOf("markdown-to-pdf")}, which also runs in your browser.`,
-          `It converts one text at a time. To make one PDF from several files, paste them into the box one after another and convert once, or convert each file and then join the PDFs in order with ${nameOf("merge-pdf")}.`,
+          `To make one PDF from several text files, drop them together, choose One combined PDF under Output and press Combine into one PDF: each file starts on a new page, in the order listed. To join PDFs you already have, use ${nameOf("merge-pdf")}.`,
         ],
       },
     ],
@@ -6104,7 +6104,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-22",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-prepare-a-pdf-for-others-to-sign",

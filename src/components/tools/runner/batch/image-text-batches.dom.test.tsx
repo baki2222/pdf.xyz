@@ -404,6 +404,86 @@ describe("Text to PDF's batch, through its own drop box", () => {
   );
 
   it(
+    "audit text-to-pdf#4/#5: a .log and a .csv combine into ONE PDF, the second on a fresh page; a PNG renamed .log fails its row",
+    { timeout: 90_000 },
+    async () => {
+      const { container, input } = await mount("text-to-pdf");
+      const png = new File([JPEG_30X20.slice()], "fake.log", { type: "" });
+      fireEvent.change(input, {
+        target: {
+          files: [
+            new File(["server started\nGET / 200"], "server.log", {
+              type: "",
+            }),
+            new File(["id,name\n1,Jo"], "people.csv", { type: "text/csv" }),
+            png,
+          ],
+        },
+      });
+      const view = await batchViewOf(container);
+      // One PDF per file: the renamed picture fails on its row, by its bytes.
+      fireEvent.click(
+        await within(view).findByRole("button", {
+          name: "Convert 3 text files",
+        }),
+      );
+      await within(view).findByRole(
+        "heading",
+        { name: /^Batch complete\. 2 done, 1 failed\.$/ },
+        { timeout: 60_000 },
+      );
+      expect(
+        within(view).getByText("fake.log").closest("li") as HTMLElement,
+      ).toHaveTextContent("It doesn't look like plain text");
+      // One combined PDF, from a fresh drop of the two text files.
+      const second = await mount("text-to-pdf");
+      fireEvent.change(second.input, {
+        target: {
+          files: [
+            new File(["server started\nGET / 200"], "server.log", {
+              type: "",
+            }),
+            new File(["id,name\n1,Jo"], "people.csv", { type: "text/csv" }),
+          ],
+        },
+      });
+      await batchViewOf(second.container);
+      fireEvent.click(
+        within(second.container).getByRole("button", {
+          name: "One combined PDF",
+        }),
+      );
+      fireEvent.click(
+        await within(second.container).findByRole("button", {
+          name: "Combine into one PDF",
+        }),
+      );
+      fireEvent.click(
+        await within(second.container).findByRole(
+          "button",
+          { name: "Download PDF" },
+          { timeout: 60_000 },
+        ),
+      );
+      await waitFor(() => expect(downloads).toHaveLength(1), {
+        timeout: 10_000,
+      });
+      expect(downloads[0]!.name).toBe("combined-text-pdf.pdf");
+      const combined = new Uint8Array(await downloads[0]!.blob.arrayBuffer());
+      const page1 = (await readAsViewer(combined, 1)).texts
+        .map((t) => t.str)
+        .join(" ");
+      const page2 = (await readAsViewer(combined, 2)).texts
+        .map((t) => t.str)
+        .join(" ");
+      expect(page1).toContain("server started");
+      expect(page1).not.toContain("id,name");
+      expect(page2).toContain("id,name");
+      expect(fetches).toEqual([]);
+    },
+  );
+
+  it(
     "takes up to batchMaxFilesFor(text-to-pdf) files and lists the rest with the reason",
     { timeout: 60_000 },
     async () => {
