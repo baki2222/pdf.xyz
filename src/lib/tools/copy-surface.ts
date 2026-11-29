@@ -171,6 +171,11 @@ export function copyFiles(): string[] {
     // the refusals for a number Roman numerals or letters cannot write,
     // kept beside the formatter. Walked from its first file.
     path.join(ROOT, "src", "lib", "pdf", "numerals.ts"),
+    // Add Watermark's one copy per name (2026-11-29, review of lane w2):
+    // the refusals for too many names, or more copies than a browser holds,
+    // moved out of watermark.ts so the editor's first load does not carry
+    // them. Walked from its first file.
+    path.join(ROOT, "src", "lib", "pdf", "watermark-recipients.ts"),
     path.join(ROOT, "src", "lib", "jobs", "capabilities.ts"),
     path.join(ROOT, "src", "lib", "jobs", "ocr.ts"),
     // What the OCR language picker starts on (2026-11-07), one sentence the
