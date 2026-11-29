@@ -784,6 +784,20 @@ export type PageAlsoRead = (
 ) => Promise<void>;
 
 /**
+ * Optional control of a read (audit pdf-to-text#3 and #6): which pages, a
+ * count after each, a signal checked between pages, and a handler that turns
+ * a page that cannot be read into an empty one instead of failing the run.
+ * Every field is optional, and a read without them is the read it always was.
+ */
+interface PageReadControl {
+  /** 1-based page numbers to read, in order; others are skipped. */
+  pages?: readonly number[];
+  onPage?: (done: number, total: number) => void;
+  signal?: AbortSignal;
+  onPageError?: (pageNumber: number, error: unknown) => void;
+}
+
+/**
  * Open a PDF with pdfjs and hand each page's text items to `perPage`. The one
  * `getDocument` call both extractors share, so they cannot drift in options.
  */
@@ -792,6 +806,7 @@ async function readPageTextItems<T>(
   perPage: (items: TextItemLike[], pageNumber: number) => T,
   loadReader: PdfTextReader = loadPdfjs,
   alsoRead?: PageAlsoRead,
+  control: PageReadControl = {},
 ): Promise<{ pageCount: number; pages: T[] }> {
   // Bounds and translations pdf.js lacks (hostile matrix CO-03/06/11,
   // STAMP-14): see ./pdfjs-guard.
@@ -805,20 +820,34 @@ async function readPageTextItems<T>(
   try {
     const pages: T[] = [];
     const pageCount = guard.pdfjsPageCount(doc.numPages);
-    for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
-      const page = await doc
-        .getPage(pageNumber)
-        .catch((err: unknown) => Promise.reject(guard.pdfjsPageError(err)));
+    // Every page, unless the caller chose some (PDF to Text's range).
+    const numbers = control.pages
+      ? control.pages.filter((n) => n >= 1 && n <= pageCount)
+      : Array.from({ length: pageCount }, (_, i) => i + 1);
+    for (const [done, pageNumber] of numbers.entries()) {
+      if (control.signal?.aborted)
+        throw new DOMException("Aborted", "AbortError");
       try {
-        const content = await page
-          .getTextContent({ includeMarkedContent: false })
+        const page = await doc
+          .getPage(pageNumber)
           .catch((err: unknown) => Promise.reject(guard.pdfjsPageError(err)));
-        const items = content.items as TextItemLike[];
-        pages.push(perPage(items, pageNumber));
-        await alsoRead?.(page, items, pageNumber);
-      } finally {
-        page.cleanup();
+        try {
+          const content = await page
+            .getTextContent({ includeMarkedContent: false })
+            .catch((err: unknown) => Promise.reject(guard.pdfjsPageError(err)));
+          const items = content.items as TextItemLike[];
+          pages.push(perPage(items, pageNumber));
+          await alsoRead?.(page, items, pageNumber);
+        } finally {
+          page.cleanup();
+        }
+      } catch (err) {
+        // Without `onPageError` a page's failure is the run's, as always.
+        if (!control.onPageError) throw err;
+        control.onPageError(pageNumber, err);
+        pages.push(perPage([], pageNumber));
       }
+      control.onPage?.(done + 1, numbers.length);
     }
     return { pageCount, pages };
   } finally {
@@ -885,11 +914,15 @@ export async function extractPdfText(
   bytes: Uint8Array,
   /** See {@link PdfTextReader}; tests pass pdfjs's legacy build. */
   loadReader: PdfTextReader = loadPdfjs,
+  /** See {@link PageReadControl}: PDF to Text's range, progress and cancel. */
+  control?: PageReadControl,
 ): Promise<ExtractedPdfText> {
   const { pageCount, pages } = await readPageTextItems(
     bytes,
     textPage,
     loadReader,
+    undefined,
+    control,
   );
   return assembleExtraction(pageCount, pages);
 }

@@ -5425,12 +5425,13 @@ export const guides: Guide[] = [
     intro: [
       `To convert a PDF to text, open ${nameOf("pdf-to-text")}, add your PDF, press Extract text, check the preview, and press Download TXT. You get the words stored in the PDF as a plain UTF-8 .txt file, without fonts, pictures or layout.`,
       `It reads only the text a PDF stores as text, the kind you can select in a viewer. A scanned page is a picture of words, so it gives nothing until ${nameOf("ocr-pdf")} has recognised them.`,
-      `The text is read in your browser by pdf.js, so your PDF stays on your device and there is no account to create. It takes one PDF at a time, up to ${ceilingMb("pdf-to-text")} MB, and there are no settings to choose.`,
+      `The text is read in your browser by pdf.js, so your PDF stays on your device and there is no account to create. It takes one PDF at a time, up to ${ceilingMb("pdf-to-text")} MB. You can read only some pages, and add a line before each page so the page breaks can be found in the file.`,
     ],
     steps: [
       `Open the ${nameOf("pdf-to-text")} tool.`,
       "Drop your PDF on the panel that says “Drop your PDF here, or browse”, or click it to choose the file. Its name, page count and size appear.",
-      "Press Extract text. The button reads Extracting text… while the pages are read.",
+      "To read only some pages, type them under Options, such as 1-3, 5; leave the box empty for every page. Tick “Add a line before each page” to start each page with a line such as “--- Page 3 ---”.",
+      "Press Extract text. The button reads Extracting text… with a count of the pages read so far; Cancel stops it without saving anything. A page that cannot be read in a damaged file becomes a line saying so, and the other pages are kept.",
       `Under “Text extracted”, check the character and page counts and read the text in the scrollable box, which holds the first ${PAGE_TEXT_LIMIT.toLocaleString("en-US")} characters of a longer text. Press Copy text to put all of it on your clipboard, or select any part of the box to copy just that passage.`,
       `Press Download TXT, which shows the size of the file it will save. report.pdf is saved as ${TEXT_EXAMPLE_OUT}. Start over clears the page for another document.`,
     ],
@@ -5439,7 +5440,7 @@ export const guides: Guide[] = [
         id: "what-the-file-holds",
         heading: "What the text file holds",
         body: [
-          "A PDF records where each run of text sits on the page rather than where its lines end, so the extractor works the breaks out from positions: a new line where the text drops down the page, and a space where the gap between letters is wide enough to be one. Pages are separated by one blank line, and no page numbers or markers are added. Typefaces, bold, colour, pictures and ruled lines are left behind.",
+          "A PDF records where each run of text sits on the page rather than where its lines end, so the extractor works the breaks out from positions: a new line where the text drops down the page, and a space where the gap between letters is wide enough to be one. Pages are separated by one blank line, and no page numbers or markers are added unless you tick “Add a line before each page”. Typefaces, bold, colour, pictures and ruled lines are left behind.",
           "The file is UTF-8, so any script comes through as long as the PDF maps its letters back to characters. A font embedded without that map gives wrong characters or none, and this tool cannot repair them.",
         ],
       },
@@ -5494,7 +5495,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-17",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-convert-a-pdf-to-black-and-white",
@@ -5921,7 +5922,7 @@ export const guides: Guide[] = [
       },
       {
         question: `How is this different from ${nameOf("pdf-to-text")}?`,
-        answer: `Both read the same text in your browser. ${nameOf("pdf-to-text")} writes a plain .txt file with the PDF's line breaks and no markers; ${nameOf("pdf-to-markdown")} joins lines into paragraphs, turns larger or bold lines into headings, keeps list lines apart and adds the title and page headings.`,
+        answer: `Both read the same text in your browser. ${nameOf("pdf-to-text")} writes a plain .txt file with the PDF's line breaks and, unless you ask for them, no page markers; ${nameOf("pdf-to-markdown")} joins lines into paragraphs, turns larger or bold lines into headings, keeps list lines apart and adds the title and page headings.`,
       },
       {
         question: "Can it convert a password-protected PDF?",
