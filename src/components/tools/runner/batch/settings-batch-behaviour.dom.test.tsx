@@ -249,6 +249,59 @@ describe("Add Watermark's batch: one page list, never cut down", () => {
   );
 });
 
+describe("Add Watermark's batch: {name} is refused before the run", () => {
+  // Review of lane w2 (2026-11-29): with {name} in the text the batch let
+  // Run through and failed every file, each row pointing at "One copy per
+  // name", a control the batch does not have. Now it is refused before Run,
+  // in batch words; {file} (a field the batch DOES fill) is the control.
+  it(
+    "holds Run with a reason that sends the user to one file, and lets {file} through",
+    { timeout: 30_000 },
+    async () => {
+      render(
+        <Router>
+          <WatermarkBatch
+            {...batchProps([
+              pdfFile(await pdfOfPages(1), "alpha.pdf"),
+              pdfFile(await pdfOfPages(1), "beta.pdf"),
+            ])}
+          />
+        </Router>,
+      );
+      const run = screen.getByRole("button", { name: "Watermark 2 PDFs" });
+      fireEvent.change(screen.getByLabelText("Text"), {
+        target: { value: "Copy for {name}" },
+      });
+      expect(run).toHaveAttribute("aria-disabled", "true");
+      expect(
+        screen.getByText(/One copy per name works on one file at a time/),
+      ).toBeInTheDocument();
+      // The single-file wording, which names a control the batch lacks, is
+      // not what the batch says.
+      expect(screen.queryByText(/Add the names under One copy per name/)).toBe(
+        null,
+      );
+      fireEvent.click(run);
+      expect(
+        screen.queryByRole("heading", { name: /Batch complete/ }),
+      ).toBeNull();
+      // Positive control: a field the batch fills is let through.
+      fireEvent.change(screen.getByLabelText("Text"), {
+        target: { value: "Copy of {file}" },
+      });
+      expect(run).not.toHaveAttribute("aria-disabled");
+      // And a word no watermark fills is refused here as in the editor.
+      fireEvent.change(screen.getByLabelText("Text"), {
+        target: { value: "Copy {foo}" },
+      });
+      expect(run).toHaveAttribute("aria-disabled", "true");
+      expect(
+        screen.getByText(/A watermark cannot fill "\{foo\}"/),
+      ).toBeInTheDocument();
+    },
+  );
+});
+
 describe("Add Watermark's batch: an open-ended page range", () => {
   it(
     'takes "1-" and "3-" as typed, and stamps page 3 to the end of each file',

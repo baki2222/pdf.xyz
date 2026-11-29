@@ -13,6 +13,7 @@ import {
   DEFAULT_IMAGE_ROTATION,
   DEFAULT_IMAGE_SCALE,
   DEFAULT_TEXT_ROTATION,
+  validateWatermarkText,
   watermarkImageProblem,
   watermarkPdf,
   watermarkedOutputName,
@@ -132,14 +133,28 @@ export function WatermarkBatch(props: SinglePdfBatch) {
         : null,
     [pageMode, pageList],
   );
+  // The text's fields, checked in the engine's own words before the run (as
+  // the editor does): a word no watermark fills, or {name}, which needs the
+  // editor's name list (review of lane w2, 2026-11-29: every file failed).
+  const textProblem = useMemo(() => {
+    if (mode !== "text" || text.trim().length === 0) return null;
+    try {
+      validateWatermarkText(text, { batch: true });
+      return null;
+    } catch (err) {
+      return errorMessage(err);
+    }
+  }, [mode, text]);
   const runBlocked =
     mode === "text" && text.trim().length === 0
       ? "Type the watermark text first."
-      : mode === "image" && image === null
-        ? "Choose the watermark image first."
-        : pageMode === "some" && pageList.trim() === ""
-          ? "Type which pages get the watermark first."
-          : listProblem;
+      : textProblem
+        ? textProblem
+        : mode === "image" && image === null
+          ? "Choose the watermark image first."
+          : pageMode === "some" && pageList.trim() === ""
+            ? "Type which pages get the watermark first."
+            : listProblem;
 
   const process = useCallback(
     (opened: OpenedPdf) =>

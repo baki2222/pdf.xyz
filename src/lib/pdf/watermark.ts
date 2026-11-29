@@ -252,7 +252,7 @@ export function fillWatermarkText(
 
 export function validateWatermarkText(
   text: string,
-  context: { names?: boolean } = {},
+  context: { names?: boolean; batch?: boolean } = {},
 ): void {
   if (text.trim().length === 0) {
     throw new PdfEngineError("Enter the watermark text to stamp.");
@@ -268,8 +268,12 @@ export function validateWatermarkText(
       );
     }
     if (key === "name" && !context.names) {
+      // The batch has no name list (review of lane w2, 2026-11-29): its
+      // words send the user to one file, never to a control it lacks.
       throw new PdfEngineError(
-        "{name} is filled from a list of names. Add the names under One copy per name, or take {name} out of the text.",
+        context.batch
+          ? "One copy per name works on one file at a time. Open one file on its own to make a copy per name, or take {name} out of the text."
+          : "{name} is filled from a list of names. Add the names under One copy per name, or take {name} out of the text.",
       );
     }
   }
