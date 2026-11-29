@@ -2841,10 +2841,10 @@ export const guides: Guide[] = [
         ],
       },
       {
-        id: "when-flattening-is-refused",
-        heading: "When flattening is refused",
+        id: "answers-in-other-alphabets",
+        heading: "Answers in other alphabets",
         body: [
-          "A text field whose answer has to be redrawn — one with no saved look, or on a form that asks readers to redraw its fields — is redrawn with the form's own font, which covers only Western European letters. If that answer holds Bengali, Chinese or Greek, for example, the tool stops and says which characters it could not draw, instead of producing a page with them missing. An answer that is already drawn, as Fill Forms draws one, is flattened as it is.",
+          "A text field whose answer has to be redrawn — one with no saved look, or on a form that asks readers to redraw its fields — is redrawn with the form's own font when the answer uses only Western European letters. An answer in Bengali, Chinese or Greek, for example, is drawn with a matching Noto font that is saved inside the PDF. A field whose answer no shipped font can draw, such as Arabic or Hebrew, is left as it was, still fillable, and listed by name, while the rest of the form is flattened. An answer that is already drawn, as Fill Forms draws one, is flattened as it is.",
         ],
       },
       {
@@ -2881,7 +2881,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-27",
-    updated: "2026-11-22",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-compare-two-pdf-files",

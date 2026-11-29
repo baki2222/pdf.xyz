@@ -1023,7 +1023,9 @@ export const RUNNER_MID_RUN_FETCHES: Readonly<
   // Auto renders every page through pdf.js to find its margins (2026-10-24).
   crop: ["image-decoder", "character-map"],
   sign: ["image-decoder", "character-map", "drawing-font"],
-  flatten: [],
+  // A redrawn answer outside the Western alphabet is drawn with a
+  // downloaded face (audit flatten-pdf#5, 2026-11-29).
+  flatten: ["drawing-font"],
   overlay: [],
   grayscale: ["image-decoder", "character-map"],
   redact: ["image-decoder", "character-map"],
@@ -1566,7 +1568,7 @@ function runnerFaq(tool: Tool): ToolFaqEntry[] {
         {
           question: "Can every filled form be flattened?",
           answer:
-            "Not yet. An answer that has to be redrawn with the form's built-in font and holds characters outside the basic PDF alphabet — Bengali, Chinese or Greek, for example — is refused with a message saying so, rather than flattened with those characters missing. A dynamic XFA form is refused before anything is saved.",
+            "Not every one. An answer that has to be redrawn and holds characters outside the basic PDF alphabet — Bengali, Chinese or Greek, for example — is drawn with a matching Noto font saved inside the PDF. A field whose answer no font we ship can draw, such as Arabic or Hebrew, is left interactive and listed with the reason, and the rest of the form is flattened. A dynamic XFA form is refused before anything is saved.",
         },
         {
           question: "Can a flattened form be edited again?",

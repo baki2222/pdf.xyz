@@ -591,9 +591,13 @@ describe("an offline promise in a guide agrees with what its tool's run fetches"
     expect(falsePromises(fixture("edit-pdf", promise))).toEqual([promise]);
     // The negative control was merge-pdf until 2026-10-25, when its contents
     // page began drawing file names — a Bengali name downloads a font mid-run
-    // — so the detector rightly caught it there. Flatten is pdf-lib alone.
+    // — so the detector rightly caught it there. Flatten was the negative
+    // control until 2026-11-29, when a redrawn Bengali answer began
+    // downloading a face; the detector caught it too. Overlay is pdf-lib
+    // alone.
     expect(falsePromises(fixture("merge-pdf", promise))).toEqual([promise]);
-    expect(falsePromises(fixture("flatten-pdf", promise))).toEqual([]);
+    expect(falsePromises(fixture("flatten-pdf", promise))).toEqual([promise]);
+    expect(falsePromises(fixture("overlay-pdf", promise))).toEqual([]);
   }, 30_000);
 
   /*
