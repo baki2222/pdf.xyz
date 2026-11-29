@@ -39,7 +39,13 @@ function listOf(items: readonly string[], joiner = "and"): string {
  *    Note)" here and in the intro, How-to and first step until 2026-11-01:
  *    Redact joined the group on 2026-10-24 and only the derived fact said so.
  *  - Highlight: a filled rectangle drawn with the Multiply blend at the
- *    chosen opacity (40% by default) — `editor-export.ts`.
+ *    chosen opacity (40% by default) — `editor-export.ts`. Saved as a
+ *    comment, a dragged box keeps all of its area, split into one quad per
+ *    text line under it (`highlightQuads`, audit annotate-pdf#1,
+ *    2026-11-29; before, a gap under two lines and the space beside short
+ *    lines were dropped); Underline and Strikethrough boxes still snap to
+ *    the lines (`snapHighlightQuads`). The FAQ is read back by
+ *    `editor-export-comments.test.ts`.
  *  - Text markup (2026-11-08, audit annotate-pdf#2): Underline and
  *    Strikethrough buttons beside Highlight, and a Style menu (Highlight,
  *    Underline, Strikethrough, Squiggly — TEXT_MARKUPS in `markup.ts`) on
@@ -179,11 +185,11 @@ const content: ToolContent = {
   faqs: [
     {
       q: "Can I highlight text by selecting it?",
-      a: "Yes. With Highlight, Underline or Strikethrough chosen, press on a word and drag to the last word you want: the mark follows the selected text in reading order, one band per line, from the first whole word to the last, and a click on a single word marks just that word. The bands are what is saved, flattened or as a comment. Press where there is no selectable text, such as on a scanned page or a picture, and you draw a box instead. Flattened, a box covers exactly the area you draw. Saved as a comment, a box fits itself to the lines of text under it: one band per line, as tall as the line and as wide as the text inside your box, the way a viewer's own text highlight looks. A strip of the box above, below or between the lines that has no text in it and is at least two lines tall, such as a chart below a line, stays highlighted at the full width of your box. Space beside the text on the same lines, such as a picture next to a short line, is not kept. To hide text rather than mark it, use Redact PDF.",
+      a: "Yes. With Highlight, Underline or Strikethrough chosen, press on a word and drag to the last word you want: the mark follows the selected text in reading order, one band per line, from the first whole word to the last, and a click on a single word marks just that word. The bands are what is saved, flattened or as a comment. Press where there is no selectable text, such as on a scanned page or a picture, and you draw a box instead. Flattened, a box covers exactly the area you draw. Saved as a comment, a Highlight box still covers the whole area you drew, as the page showed it; where it lies over lines of text it is split into one piece per line, so other PDF apps can tell which words it marks. An Underline or Strikethrough box is fitted to the lines of text under it, one line per line of text, since a line under empty space would mark nothing. To hide text rather than mark it, use Redact PDF.",
     },
     {
       q: "Can I underline or strike through text?",
-      a: `Yes. Underline and Strikethrough sit beside Highlight in the Mark up group and are placed the same way. Select one and the panel's Style menu turns it into a ${styleChoices} mark. Flattened, the line is drawn into the page; saved as comments, each is a standard underline, strikeout or squiggly annotation, fitted to the lines of text under it as a highlight is, which other PDF apps list in their comment panel.`,
+      a: `Yes. Underline and Strikethrough sit beside Highlight in the Mark up group and are placed the same way. Select one and the panel's Style menu turns it into a ${styleChoices} mark. Flattened, the line is drawn into the page; saved as comments, each is a standard underline, strikeout or squiggly annotation, fitted to the lines of text under it, which other PDF apps list in their comment panel.`,
     },
     {
       q: "Can I add a sticky-note comment with my name on it?",
