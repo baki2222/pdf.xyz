@@ -387,7 +387,8 @@ export const tools: Tool[] = [
     icon: "scan",
     processing: "client",
     badge: "new",
-    accept: ["JPG", "JPEG", "PNG"],
+    // The scan gate's formats (`scan-formats.ts`; scan-formats.test.ts).
+    accept: ["JPG", "JPEG", "PNG", "WEBP", "GIF", "BMP"],
     outputs: ["PDF"],
     keywords: ["scan to pdf", "pdf scanner", "camera to pdf"],
     related: ["jpg-to-pdf", "ocr-pdf", "compress-pdf"],

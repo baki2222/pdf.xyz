@@ -12,7 +12,14 @@ import {
   X,
 } from "lucide-react";
 import { MAX_IMAGE_BYTES, MAX_IMAGE_MB } from "@/lib/tools/limits";
-import { isEmbeddableImage, sniffRasterFormat } from "@/lib/pdf/image-to-pdf";
+import {
+  SCAN_ACCEPT,
+  SCAN_CAMERA_ACCEPT,
+  SCAN_FORMAT_LIST,
+  SCAN_FORMAT_REFUSAL,
+  isScanPhotoFile,
+  sniffScanPhoto,
+} from "@/lib/pdf/scan-formats";
 import {
   SCAN_ENHANCEMENTS,
   type ScanEnhancement,
@@ -110,8 +117,8 @@ export function ScanRunner() {
     const accepted: File[] = [];
     const rejected: Rejection[] = [];
     for (const file of files) {
-      if (!isEmbeddableImage(file)) {
-        rejected.push({ name: file.name, reason: "Choose JPG or PNG photos." });
+      if (!isScanPhotoFile(file)) {
+        rejected.push({ name: file.name, reason: SCAN_FORMAT_REFUSAL });
       } else if (file.size <= 0) {
         rejected.push({ name: file.name, reason: "File is empty." });
       } else if (file.size > MAX_IMAGE_BYTES) {
@@ -133,7 +140,7 @@ export function ScanRunner() {
       for (const file of accepted) {
         try {
           const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
-          if (!sniffRasterFormat(head)) throw new Error("not an image");
+          if (!sniffScanPhoto(head)) throw new Error("not an image");
           const thumbnail = await photoThumbnail(file);
           added.push({
             id: `${Date.now()}-${idRef.current++}`,
@@ -296,11 +303,11 @@ export function ScanRunner() {
         pageTarget
         busy={busy}
         onFiles={(files) => void addFiles(files)}
-        accept="image/jpeg,image/png"
+        accept={SCAN_ACCEPT}
         multiple
         compact={items.length > 0}
         title="Drop photos here, or"
-        hint="JPG or PNG photos · one page each · made into a PDF in your browser"
+        hint={`${SCAN_FORMAT_LIST} photos · one page each · made into a PDF in your browser`}
       />
 
       <CameraButton
@@ -478,7 +485,7 @@ function CameraButton({
       <input
         ref={inputRef}
         type="file"
-        accept="image/*"
+        accept={SCAN_CAMERA_ACCEPT}
         capture="environment"
         multiple
         className="sr-only"

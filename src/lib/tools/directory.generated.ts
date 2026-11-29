@@ -148,7 +148,7 @@ export const TOOL_DIRECTORY: readonly ToolEntry[] = [
     slug: "scan-to-pdf",
     name: "Scan to PDF",
     processing: "client",
-    accept: ["JPG", "JPEG", "PNG"],
+    accept: ["JPG", "JPEG", "PNG", "WEBP", "GIF", "BMP"],
     outputs: ["PDF"],
   },
   {

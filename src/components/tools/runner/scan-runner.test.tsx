@@ -264,3 +264,38 @@ describe("Scan to PDF · Cancel while the PDF is being saved", () => {
     expect(currentActivity().state).toBe("done");
   });
 });
+
+/**
+ * Audit scan-to-pdf#3 (2026-11-29): only JPG and PNG were taken, although the
+ * scan path decodes every photo through the browser. A WebP, GIF or BMP is
+ * now a page like any other; a file that is not a photo is still refused.
+ */
+describe("Scan to PDF · photo formats", () => {
+  const WEBP_HEAD = new Uint8Array([
+    0x52, 0x49, 0x46, 0x46, 1, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50,
+    0x38, 0x20,
+  ]);
+
+  async function add(name: string, type: string, bytes: Uint8Array<ArrayBuffer>) {
+    const { container } = render(withAppRouter(<ScanRunner />));
+    const file = new File([bytes], name, { type });
+    fireEvent.change(container.querySelector('input[type="file"]')!, {
+      target: { files: [file] },
+    });
+  }
+
+  it("takes a WebP photo as a page", async () => {
+    await add("receipt.webp", "image/webp", WEBP_HEAD);
+    await screen.findByText("receipt.webp", undefined, { timeout: 4_000 });
+    expect(screen.getByText("1 page")).toBeTruthy();
+  });
+
+  it("control: a text file is still refused, naming the formats taken", async () => {
+    await add("notes.txt", "text/plain", new TextEncoder().encode("hello"));
+    await screen.findByText(
+      "notes.txt: Choose JPG, PNG, WebP, GIF or BMP photos.",
+      undefined,
+      { timeout: 4_000 },
+    );
+  });
+});

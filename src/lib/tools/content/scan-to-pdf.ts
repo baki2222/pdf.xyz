@@ -1,6 +1,7 @@
 import type { ToolContent } from "./types";
 import { RUNNER_FILE_CEILINGS } from "@/lib/tools/file-ceilings";
 import { MAX_SCAN_SIDE_PX } from "@/lib/pdf/scan-to-pdf";
+import { SCAN_FORMAT_LIST } from "@/lib/pdf/scan-formats";
 
 // The per-photo byte ceiling the scan runner's gate refuses above, read from
 // the map that runner uses.
@@ -17,7 +18,7 @@ const content: ToolContent = {
 
   intro: [
     "Scan to PDF turns photos of paper into a PDF, one page per photo. On a phone, the Take photo button opens the rear camera directly: snap a page, then press the button again for the next one. On a computer the same button opens the file picker, and you can also drop photos you already have. There is no app to install: the page asks the browser for a photo the same way it asks for any file, and the phone's own camera takes it.",
-    `Every step runs in your browser tab, so the photos are not uploaded to pdf.xyz. Each photo is turned upright using the orientation your camera recorded, then scaled so its long side is at most ${LONG_SIDE} pixels, which keeps an A4 page sharp enough to read and print while the file stays small. JPG and PNG photos are accepted, up to ${MAX_MB} MB each. The finished PDF holds the pictures; its text is not selectable or searchable until you run it through OCR.`,
+    `Every step runs in your browser tab, so the photos are not uploaded to pdf.xyz. Each photo is turned upright using the orientation your camera recorded, then scaled so its long side is at most ${LONG_SIDE} pixels, which keeps an A4 page sharp enough to read and print while the file stays small. ${SCAN_FORMAT_LIST} photos are accepted, up to ${MAX_MB} MB each. The finished PDF holds the pictures; its text is not selectable or searchable until you run it through OCR.`,
     "The photo is used as you framed it. There is no automatic edge detection, cropping or perspective straightening, so lay the page flat, fill the frame with it and shoot from straight above. What the tool does do is clean up the light: Document makes the page high-contrast grayscale, and Black & white reduces it to pure black and white pixels, judged against each part of the page's own brightness so a shadow across the paper does not turn grey or black.",
   ],
 
@@ -43,7 +44,7 @@ const content: ToolContent = {
   steps: [
     {
       title: "Photograph or add the pages",
-      body: `Press “Take photo” to open your phone's camera and take one page; press it again for each next page. On a computer, or for photos you already have, drop them on the box or browse for them. JPG and PNG photos up to ${MAX_MB} MB each are accepted.`,
+      body: `Press “Take photo” to open your phone's camera and take one page; press it again for each next page. On a computer, or for photos you already have, drop them on the box or browse for them. ${SCAN_FORMAT_LIST} photos up to ${MAX_MB} MB each are accepted.`,
     },
     {
       title: "Put the pages in order",

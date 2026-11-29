@@ -3847,7 +3847,7 @@ export const guides: Guide[] = [
     ],
     steps: [
       `Open the ${nameOf("scan-to-pdf")} tool on your phone and press Take photo. Lay the page flat in good light and fill the frame with it before you take the picture.`,
-      "Press Take photo of the next page for each page after the first. To use photos you already have, drop JPG or PNG files where it says Drop photos here, or click browse.",
+      "Press Take photo of the next page for each page after the first. To use photos you already have, drop JPG, PNG, WebP, GIF or BMP files where it says Drop photos here, or click browse.",
       "Check the Pages list. Each photo is a page with a preview; use its buttons to rotate it a quarter turn, move it up or down, or remove it.",
       `Under Clean-up choose ${SCAN_CLEANUPS}, and under Page size choose ${SCAN_SIZES}. The previews change to match.`,
       "Press Create PDF, then Download PDF. The file is named scan- followed by today's date.",
@@ -3908,11 +3908,11 @@ export const guides: Guide[] = [
       },
       {
         question: "Which photos can I add?",
-        answer: `JPG and PNG photos, up to ${ceilingMb("scan-to-pdf")} MB each. Another kind of image is turned away with a note to choose JPG or PNG photos.`,
+        answer: `JPG, PNG, WebP, GIF and BMP photos, up to ${ceilingMb("scan-to-pdf")} MB each. Another kind of image, such as HEIC or TIFF, is turned away with a note to choose JPG, PNG, WebP, GIF or BMP photos.`,
       },
     ],
     published: "2026-10-30",
-    updated: "2026-10-30",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-edit-pdf-metadata",
