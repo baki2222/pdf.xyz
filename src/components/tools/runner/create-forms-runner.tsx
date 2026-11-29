@@ -38,6 +38,17 @@ import {
   NEW_FIELD_TYPES,
 } from "@/lib/pdf/offered-kinds";
 import { fieldBoxes } from "@/lib/pdf/field-boxes";
+import {
+  AUTO_FONT_SIZE,
+  DATE_PATTERNS,
+  FIELD_ALIGNMENTS,
+  FIELD_FONT_SIZES as FONT_SIZES,
+  NUMBER_DECIMALS,
+  type DatePattern,
+  type FieldAlignment,
+  type FieldFormat,
+  type NumberDecimals,
+} from "@/lib/pdf/field-properties";
 import { downloadBytes } from "@/lib/pdf/browser";
 import Link from "next/link";
 import { EDITOR_FIELD_LABEL } from "@/lib/pdf/editor/model";
@@ -199,6 +210,17 @@ interface FieldDraft {
   optionsText: string;
   editable: boolean;
   multiselect: boolean;
+  // Per-field properties (audit create-forms#5).
+  required: boolean;
+  readOnly: boolean;
+  tooltip: string;
+  /** "auto", or a size from FONT_SIZES as text. */
+  fontSize: string;
+  alignment: FieldAlignment;
+  comb: boolean;
+  format: "none" | FieldFormat["kind"];
+  datePattern: DatePattern;
+  decimals: NumberDecimals;
 }
 
 const DRAFT_WIDTH = 200;
@@ -239,7 +261,30 @@ function makeDraft(
     optionsText: "",
     editable: false,
     multiselect: false,
+    required: false,
+    readOnly: false,
+    tooltip: "",
+    fontSize: "auto",
+    alignment: "left",
+    comb: false,
+    format: "none",
+    datePattern: DATE_PATTERNS[0],
+    decimals: 2,
   };
+}
+
+/** The properties every kind carries, as the engine takes them. */
+function draftProperties(d: FieldDraft) {
+  const out: { required?: true; readOnly?: true; tooltip?: string } = {};
+  if (d.required) out.required = true;
+  if (d.readOnly) out.readOnly = true;
+  if (d.tooltip.trim()) out.tooltip = d.tooltip.trim();
+  return out;
+}
+
+/** Font size as the engine takes it: Auto is 0. */
+function draftFontSize(d: FieldDraft): number {
+  return d.fontSize === "auto" ? AUTO_FONT_SIZE : Number(d.fontSize);
 }
 
 /**
@@ -280,6 +325,14 @@ function draftToSpec(d: FieldDraft): NewFormField {
       if (d.defaultValue) spec.defaultValue = d.defaultValue;
       if (d.multiline) spec.multiline = true;
       if (d.maxLength.trim() !== "") spec.maxLength = Number(d.maxLength);
+      Object.assign(spec, draftProperties(d));
+      spec.fontSize = draftFontSize(d);
+      if (d.alignment !== "left") spec.alignment = d.alignment;
+      if (d.comb) spec.comb = true;
+      if (d.format === "date")
+        spec.format = { kind: "date", pattern: d.datePattern };
+      if (d.format === "number")
+        spec.format = { kind: "number", decimals: d.decimals };
       return spec;
     }
     case "checkbox":
@@ -292,6 +345,7 @@ function draftToSpec(d: FieldDraft): NewFormField {
         width,
         height,
         checked: d.checked,
+        ...draftProperties(d),
       };
     case "dropdown": {
       const spec: NewDropdownField = {
@@ -306,6 +360,8 @@ function draftToSpec(d: FieldDraft): NewFormField {
       };
       if (d.editable) spec.editable = true;
       if (d.defaultValue) spec.defaultValue = d.defaultValue;
+      Object.assign(spec, draftProperties(d));
+      spec.fontSize = draftFontSize(d);
       return spec;
     }
     case "optionlist": {
@@ -321,6 +377,8 @@ function draftToSpec(d: FieldDraft): NewFormField {
       };
       if (d.multiselect) spec.multiselect = true;
       if (d.defaultValue) spec.defaultValue = d.defaultValue;
+      Object.assign(spec, draftProperties(d));
+      spec.fontSize = draftFontSize(d);
       return spec;
     }
     case "radio": {
@@ -333,6 +391,7 @@ function draftToSpec(d: FieldDraft): NewFormField {
         width,
         height,
         options: parseOptions(d.optionsText),
+        ...draftProperties(d),
       };
       if (d.defaultValue) spec.defaultValue = d.defaultValue;
       return spec;
@@ -823,6 +882,8 @@ function FieldCard({
 
       <TypeOptions draft={draft} onChange={onChange} />
 
+      <FieldProperties draft={draft} onChange={onChange} />
+
       {errors.length > 0 && (
         <ul className="flex flex-col gap-1">
           {errors.map((message) => (
@@ -953,6 +1014,161 @@ function TypeOptions({
         </div>
       );
   }
+}
+
+/**
+ * Required, read-only and a tooltip for every kind; font size for the kinds
+ * that draw text; alignment, comb boxes and a format for a text field
+ * (audit create-forms#5).
+ */
+function FieldProperties({
+  draft,
+  onChange,
+}: {
+  draft: FieldDraft;
+  onChange: (patch: Partial<FieldDraft>) => void;
+}) {
+  const drawsText =
+    draft.type === "text" ||
+    draft.type === "dropdown" ||
+    draft.type === "optionlist";
+  return (
+    <div className="flex flex-col gap-3">
+      <span className="text-muted text-xs font-medium">Field options</span>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Toggle
+          label="Required"
+          description="The reader asks for an answer before the form is sent."
+          checked={draft.required}
+          onChange={(required) => onChange({ required })}
+        />
+        <Toggle
+          label="Read-only"
+          description="Shown in the form, but it can't be changed."
+          checked={draft.readOnly}
+          onChange={(readOnly) => onChange({ readOnly })}
+        />
+      </div>
+      <TextField
+        label="Tooltip (optional)"
+        value={draft.tooltip}
+        onChange={(tooltip) => onChange({ tooltip })}
+        placeholder="Shown when the pointer rests on the field"
+      />
+      {drawsText && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <PlainSelect
+            label="Font size"
+            value={draft.fontSize}
+            onChange={(fontSize) => onChange({ fontSize })}
+            options={[
+              { value: "auto", label: "Auto (fit the box)" },
+              ...FONT_SIZES.map((n) => ({ value: `${n}`, label: `${n} pt` })),
+            ]}
+          />
+          {draft.type === "text" && (
+            <PlainSelect
+              label="Alignment"
+              value={draft.alignment}
+              onChange={(alignment) =>
+                onChange({ alignment: alignment as FieldAlignment })
+              }
+              options={FIELD_ALIGNMENTS.map((a) => ({
+                value: a.id,
+                label: a.label,
+              }))}
+            />
+          )}
+        </div>
+      )}
+      {draft.type === "text" && (
+        <>
+          <Toggle
+            label="Comb boxes"
+            description="Spread the characters into equal boxes, one per character. Needs a max length."
+            checked={draft.comb}
+            onChange={(comb) => onChange({ comb })}
+          />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <PlainSelect
+              label="Format"
+              value={draft.format}
+              onChange={(format) =>
+                onChange({ format: format as FieldDraft["format"] })
+              }
+              options={[
+                { value: "none", label: "None" },
+                { value: "date", label: "Date" },
+                { value: "number", label: "Number" },
+              ]}
+            />
+            {draft.format === "date" && (
+              <PlainSelect
+                label="Date layout"
+                value={draft.datePattern}
+                onChange={(datePattern) =>
+                  onChange({ datePattern: datePattern as DatePattern })
+                }
+                options={DATE_PATTERNS.map((p) => ({ value: p, label: p }))}
+              />
+            )}
+            {draft.format === "number" && (
+              <PlainSelect
+                label="Decimal places"
+                value={`${draft.decimals}`}
+                onChange={(decimals) =>
+                  onChange({ decimals: Number(decimals) as NumberDecimals })
+                }
+                options={NUMBER_DECIMALS.map((n) => ({
+                  value: `${n}`,
+                  label: `${n}`,
+                }))}
+              />
+            )}
+          </div>
+          {draft.format !== "none" && (
+            <span className="text-muted text-[11px] leading-relaxed">
+              Formats work only in PDF readers that run form scripts, such as
+              Adobe Acrobat Reader. Other readers accept any text in the field.
+            </span>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function PlainSelect({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-2">
+      <label htmlFor={id} className="text-muted text-xs font-medium">
+        {label}
+      </label>
+      <select
+        id={id}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className={INPUT_CLASS}
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
 }
 
 function OptionsEditor({

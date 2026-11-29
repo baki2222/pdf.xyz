@@ -7,6 +7,16 @@ import { loadPdfLib } from "./pdf-lib";
 import { loadPdf, stampProducer } from "./stamp";
 import { assertFormFieldTextDrawable } from "./unicode-font";
 import {
+  AUTO_FONT_SIZE,
+  MAX_FIELD_FONT_SIZE,
+  MIN_FIELD_FONT_SIZE,
+  formatScripts,
+  matchesDatePattern,
+  quaddingOf,
+  type FieldAlignment,
+  type FieldFormat,
+} from "./field-properties";
+import {
   FIELD_TYPE_LABELS,
   NEW_FIELD_TYPES,
   type NewFieldType,
@@ -73,7 +83,28 @@ export interface NewFieldPlacement {
   height: number;
 }
 
-export interface NewTextField extends NewFieldPlacement {
+/**
+ * What any new field can carry besides its kind (audit create-forms#5,
+ * 2026-11-29): the reader asks for it before saving, keeps it from being
+ * changed, or shows a tooltip over it.
+ */
+export interface NewFieldProperties {
+  /** The reader asks for an answer before the form is submitted. */
+  required?: boolean;
+  /** Shown, but not changeable in a reader. */
+  readOnly?: boolean;
+  /** Shown when the pointer rests on the field (/TU). */
+  tooltip?: string;
+}
+
+/** Text, dropdown and list fields draw text, so they take a size. */
+export interface NewTextStyle {
+  /** Points; 0 is Auto (fit to the box). Unset keeps pdf-lib's own fit. */
+  fontSize?: number;
+}
+
+export interface NewTextField
+  extends NewFieldPlacement, NewFieldProperties, NewTextStyle {
   type: "text";
   name: string;
   /** Pre-filled text value. */
@@ -82,16 +113,23 @@ export interface NewTextField extends NewFieldPlacement {
   multiline?: boolean;
   /** Cap the number of characters a user may enter. */
   maxLength?: number;
+  alignment?: FieldAlignment;
+  /** One box per character, spread across the field; needs `maxLength`. */
+  comb?: boolean;
+  /** A date or number format, run by readers that run form scripts. */
+  format?: FieldFormat;
 }
 
-export interface NewCheckBoxField extends NewFieldPlacement {
+export interface NewCheckBoxField
+  extends NewFieldPlacement, NewFieldProperties {
   type: "checkbox";
   name: string;
   /** Whether the box starts checked. */
   checked?: boolean;
 }
 
-export interface NewDropdownField extends NewFieldPlacement {
+export interface NewDropdownField
+  extends NewFieldPlacement, NewFieldProperties, NewTextStyle {
   type: "dropdown";
   name: string;
   /** Selectable options; at least one is required. */
@@ -105,7 +143,8 @@ export interface NewDropdownField extends NewFieldPlacement {
   // offers no such option). Several selections are a list box's job.
 }
 
-export interface NewOptionListField extends NewFieldPlacement {
+export interface NewOptionListField
+  extends NewFieldPlacement, NewFieldProperties, NewTextStyle {
   type: "optionlist";
   name: string;
   /** Selectable options; at least one is required. */
@@ -116,7 +155,7 @@ export interface NewOptionListField extends NewFieldPlacement {
   multiselect?: boolean;
 }
 
-export interface NewRadioField extends NewFieldPlacement {
+export interface NewRadioField extends NewFieldPlacement, NewFieldProperties {
   type: "radio";
   name: string;
   /** The mutually-exclusive choices; at least two are required. */
@@ -353,6 +392,49 @@ export function validateFormFields(
       }
     }
 
+    // Font size: Auto (0) or a size a reader can draw legibly.
+    if (
+      (spec.type === "text" ||
+        spec.type === "dropdown" ||
+        spec.type === "optionlist") &&
+      spec.fontSize !== undefined &&
+      spec.fontSize !== AUTO_FONT_SIZE &&
+      !(
+        spec.fontSize >= MIN_FIELD_FONT_SIZE &&
+        spec.fontSize <= MAX_FIELD_FONT_SIZE
+      )
+    ) {
+      push(
+        `Font size must be Auto, or from ${MIN_FIELD_FONT_SIZE} to ${MAX_FIELD_FONT_SIZE} pt.`,
+      );
+    }
+
+    // Comb boxes: one per character, so a reader needs the count, and they
+    // lay out one line.
+    if (spec.type === "text" && spec.comb) {
+      if (spec.maxLength === undefined) {
+        push("Comb boxes need a max length: one box for each character.");
+      } else if (spec.multiline) {
+        push("Comb boxes can't be used with multiple lines.");
+      }
+    }
+
+    // A pre-filled value must already read the way its format shows it.
+    if (spec.type === "text" && spec.format && spec.defaultValue?.trim()) {
+      const value = spec.defaultValue.trim();
+      if (spec.format.kind === "number" && !/^-?\d+(\.\d+)?$/.test(value)) {
+        push(`Default text "${value}" is not a number.`);
+      }
+      if (
+        spec.format.kind === "date" &&
+        !matchesDatePattern(value, spec.format.pattern)
+      ) {
+        push(
+          `Default text "${value}" is not a date in ${spec.format.pattern}.`,
+        );
+      }
+    }
+
     // Text-specific limits.
     if (spec.type === "text" && spec.maxLength !== undefined) {
       if (!Number.isInteger(spec.maxLength) || spec.maxLength <= 0) {
@@ -453,6 +535,60 @@ export async function createFormFields(
     }),
   );
 
+  const { PDFHexString, PDFName, TextAlignment } = lib;
+  /**
+   * Font size goes in the field's /DA BEFORE `addToPage`, which draws the
+   * appearance from it. pdf-lib writes its own fitted size back into /DA
+   * when it draws; Auto is put back to 0 afterwards, so a reader that redraws
+   * the field fits the text again instead of keeping pdf-lib's one size.
+   */
+  const presize = (
+    field: { acroField: { setDefaultAppearance(da: string): void } },
+    fontSize: number | undefined,
+  ) => {
+    if (fontSize !== undefined)
+      field.acroField.setDefaultAppearance(`/Helv ${fontSize} Tf 0 g`);
+  };
+  const keepAuto = (
+    field: {
+      acroField: {
+        getDefaultAppearance(): string | undefined;
+        setDefaultAppearance(da: string): void;
+      };
+    },
+    fontSize: number | undefined,
+  ) => {
+    if (fontSize !== AUTO_FONT_SIZE) return;
+    const da = field.acroField.getDefaultAppearance() ?? "";
+    field.acroField.setDefaultAppearance(
+      da.replace(/(\/\S+\s+)[\d.]+(\s+Tf)/, `$1${AUTO_FONT_SIZE}$2`),
+    );
+  };
+  /**
+   * Required, read-only and the tooltip: field-level, any kind. The tooltip
+   * is written on the field AND on each of its widgets: the spec puts /TU on
+   * the field, and pdf.js reads it from the widget only (measured: an empty
+   * `alternativeText` with /TU on the parent alone).
+   */
+  const properties = (
+    field: {
+      enableRequired(): void;
+      enableReadOnly(): void;
+      acroField: {
+        dict: { set(key: unknown, value: unknown): void };
+        getWidgets(): { dict: { set(key: unknown, value: unknown): void } }[];
+      };
+    },
+    spec: NewFieldProperties,
+  ) => {
+    if (spec.required) field.enableRequired();
+    if (spec.readOnly) field.enableReadOnly();
+    const tooltip = spec.tooltip?.trim();
+    if (!tooltip) return;
+    for (const holder of [field.acroField, ...field.acroField.getWidgets()])
+      holder.dict.set(PDFName.of("TU"), PDFHexString.fromText(tooltip));
+  };
+
   for (const spec of specs) {
     const page = pages[spec.page - 1];
     const frame = frames[spec.page - 1];
@@ -477,8 +613,30 @@ export async function createFormFields(
         const field = form.createTextField(name);
         if (spec.multiline) field.enableMultiline();
         if (spec.maxLength !== undefined) field.setMaxLength(spec.maxLength);
+        if (spec.comb) field.enableCombing();
+        if (spec.alignment) {
+          const q = quaddingOf(spec.alignment);
+          field.setAlignment(
+            [TextAlignment.Left, TextAlignment.Center, TextAlignment.Right][q]!,
+          );
+        }
+        presize(field, spec.fontSize);
         if (spec.defaultValue) field.setText(spec.defaultValue);
         field.addToPage(page, box);
+        keepAuto(field, spec.fontSize);
+        properties(field, spec);
+        if (spec.format) {
+          const { F, K } = formatScripts(spec.format);
+          const script = (js: string) =>
+            doc.context.obj({
+              S: "JavaScript",
+              JS: PDFHexString.fromText(js),
+            });
+          field.acroField.dict.set(
+            PDFName.of("AA"),
+            doc.context.obj({ F: script(F), K: script(K) }),
+          );
+        }
         break;
       }
       case "checkbox": {
@@ -489,6 +647,7 @@ export async function createFormFields(
         // first, the box carried /V /Yes with /AS /Off — "starts checked" in
         // the data, drawn unchecked by any viewer that paints /AS.
         if (spec.checked) field.check();
+        properties(field, spec);
         break;
       }
       case "dropdown": {
@@ -496,7 +655,10 @@ export async function createFormFields(
         field.addOptions(spec.options);
         if (spec.editable) field.enableEditing();
         if (spec.defaultValue) field.select(spec.defaultValue);
+        presize(field, spec.fontSize);
         field.addToPage(page, box);
+        keepAuto(field, spec.fontSize);
+        properties(field, spec);
         break;
       }
       case "optionlist": {
@@ -504,7 +666,10 @@ export async function createFormFields(
         field.addOptions(spec.options);
         if (spec.multiselect) field.enableMultiselect();
         if (spec.defaultValue) field.select(spec.defaultValue);
+        presize(field, spec.fontSize);
         field.addToPage(page, box);
+        keepAuto(field, spec.fontSize);
+        properties(field, spec);
         break;
       }
       case "radio": {
@@ -516,6 +681,7 @@ export async function createFormFields(
           if (at) field.addOptionToPage(option, page, place(at));
         });
         if (spec.defaultValue) field.select(spec.defaultValue);
+        properties(field, spec);
         break;
       }
     }

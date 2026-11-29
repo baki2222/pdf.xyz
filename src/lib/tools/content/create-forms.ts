@@ -7,6 +7,7 @@ import { toolFileCeilingMb } from "@/lib/tools/file-ceilings";
 import { RADIO_STACK_GAP } from "@/lib/pdf/create-forms";
 import { rasterScaleForDpi } from "@/lib/pdf/pdf-to-image";
 import { DETECTION_RULES } from "@/lib/pdf/form-detect";
+import { DATE_PATTERNS, FIELD_FONT_SIZES } from "@/lib/pdf/field-properties";
 
 /*
  * Every behavioral claim below was read from the code on 2026-09-27:
@@ -125,6 +126,13 @@ const SIGN_PDF = getToolBySlug("sign-pdf");
 if (!SIGN_PDF)
   throw new Error("create-forms content links Sign PDF, which is gone");
 
+/**
+ * The per-field options (audit create-forms#5), in the words the card uses,
+ * read from the leaf the builder and the engine share.
+ */
+const DATE_LAYOUTS = `${DATE_PATTERNS.slice(0, -1).join(", ")} or ${DATE_PATTERNS.at(-1)}`;
+const FIELD_OPTIONS = `Each field can also be made Required or Read-only and given a tooltip. Text, dropdown and list fields take a font size from ${FIELD_FONT_SIZES[0]} to ${FIELD_FONT_SIZES.at(-1)} pt, or Auto to fit the box. A text field can be aligned left, centre or right, spread into comb boxes (one box per character, which needs a max length), and given a Date format (${DATE_LAYOUTS}) or a Number format. Formats work only in PDF readers that run form scripts, such as Adobe Acrobat Reader; other readers accept any text in the field.`;
+
 /** What is not searched, said one way everywhere (bound to O1 and O9). */
 const PICTURE_PAGES =
   "A page that is only a picture, such as a scan with no text in it, is not searched";
@@ -140,8 +148,8 @@ const content: ToolContent = {
   intro: [
     "Create Fillable Forms turns a flat PDF, such as a printed-style application or checklist, into one people can type into. You describe each field in a card: its type, a unique name, the page it sits on, and its box in whole PDF points measured from the page's bottom-left corner. Each card shows the width and height of the page it points at, and the Page box only accepts pages the document has. A preview of the page shows every field's box where its numbers put it: click the page to move a field's bottom-left corner there, drag a box, or nudge it with the arrow keys, and its X and Y change to match. Width and height are typed on the card.",
     `Or let the builder suggest fields for you to check: press “Find fields”. ${FIND_FIELDS} Each suggestion is listed with its label and page and drawn dotted on the preview, and nothing is added until you add it. It can miss a field or suggest a wrong one, so check the page as well. ${PICTURE_PAGES}.`,
-    "The output is a classic AcroForm, the form type PDF readers with form support can fill. Text fields can carry pre-filled text, a character limit and multiple lines; checkboxes can start ticked; dropdowns can accept free typing, and lists can accept several selections; dropdowns, lists and radio groups take their choices one per line. Existing pages and AcroForm fields are kept, and new names are checked against the old ones first. Fill Forms here can fill the result and flatten it once it is filled; Flatten PDF does that step on its own, baking the values into the page so they stop being editable.",
-    `Your browser does the whole build: the PDF is read from your device, the fields are written into it in memory, and the result is saved to your device without a copy of it, or of what you type into the cards, going to pdf.xyz. PDFs up to ${maxMb} MB are accepted.${betaSentence} This builder has no ${SIGNATURE_FIELD.toLowerCase()} type: ${EDIT_PDF.name} adds one with the field tools in its ${EDITOR_FORMS_GROUP} group, also in your browser. There is no font, border or colour styling and no XFA output; if the source carries an XFA layer, for instance a hybrid AcroForm-and-XFA form, the saved copy drops that layer and keeps only its AcroForm fields. A password-protected PDF is refused until you unlock it.`,
+    `The output is a classic AcroForm, the form type PDF readers with form support can fill. Text fields can carry pre-filled text, a character limit and multiple lines; checkboxes can start ticked; dropdowns can accept free typing, and lists can accept several selections; dropdowns, lists and radio groups take their choices one per line. ${FIELD_OPTIONS} Existing pages and AcroForm fields are kept, and new names are checked against the old ones first. Fill Forms here can fill the result and flatten it once it is filled; Flatten PDF does that step on its own, baking the values into the page so they stop being editable.`,
+    `Your browser does the whole build: the PDF is read from your device, the fields are written into it in memory, and the result is saved to your device without a copy of it, or of what you type into the cards, going to pdf.xyz. PDFs up to ${maxMb} MB are accepted.${betaSentence} This builder has no ${SIGNATURE_FIELD.toLowerCase()} type: ${EDIT_PDF.name} adds one with the field tools in its ${EDITOR_FORMS_GROUP} group, also in your browser. There is no choice of typeface, border or colour and no XFA output; if the source carries an XFA layer, for instance a hybrid AcroForm-and-XFA form, the saved copy drops that layer and keeps only its AcroForm fields. A password-protected PDF is refused until you unlock it.`,
   ],
 
   useCases: [
@@ -197,7 +205,7 @@ const content: ToolContent = {
     },
     {
       q: "Can I drag fields into place or style them?",
-      a: `You can move a field on the page preview: drag its box, click where its bottom-left corner should go, or select it and use the arrow keys. Each move changes the X and Y on its card, and the form is built from those numbers, so the saved field sits where the preview showed it. Width and height are typed on the card, or come filled in on a field you add from a Find fields suggestion. Fields come in one plain default style, with no choice of font, colour or border. For a ${SIGNATURE_FIELD.toLowerCase()}, use ${EDIT_PDF.name}: the field tools in its ${EDITOR_FORMS_GROUP} group drag one onto the page, saved as a real form field, and it also runs in your browser.`,
+      a: `You can move a field on the page preview: drag its box, click where its bottom-left corner should go, or select it and use the arrow keys. Each move changes the X and Y on its card, and the form is built from those numbers, so the saved field sits where the preview showed it. Width and height are typed on the card, or come filled in on a field you add from a Find fields suggestion. Fields come in one plain style: you can set the font size, or Auto, and a text field's alignment, but not the typeface, colour or border. For a ${SIGNATURE_FIELD.toLowerCase()}, use ${EDIT_PDF.name}: the field tools in its ${EDITOR_FORMS_GROUP} group drag one onto the page, saved as a real form field, and it also runs in your browser.`,
     },
     {
       q: "Can it find the fields for me?",

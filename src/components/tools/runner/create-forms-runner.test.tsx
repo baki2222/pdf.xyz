@@ -247,3 +247,79 @@ describe(
     });
   },
 );
+
+describe(
+  "Create Forms: per-field options (audit create-forms#5)",
+  { timeout: 30_000 },
+  () => {
+    it("comb boxes ask for a max length on the card, and the card clears once one is given", async () => {
+      await openBuilder([612, 792]);
+      for (const label of ["Required", "Read-only", "Comb boxes"])
+        expect(
+          screen.getByRole("checkbox", { name: new RegExp(label) }),
+        ).toBeTruthy();
+      expect(screen.getByLabelText("Font size")).toBeTruthy();
+      expect(screen.getByLabelText("Alignment")).toBeTruthy();
+      expect(screen.getByLabelText("Format")).toBeTruthy();
+      fireEvent.click(screen.getByRole("checkbox", { name: /Comb boxes/ }));
+      expect(
+        screen.getByText(
+          "Comb boxes need a max length: one box for each character.",
+        ),
+      ).toBeTruthy();
+      expect(isBlocked(createButton())).toBe(true);
+      fireEvent.change(screen.getByLabelText("Max length (optional)"), {
+        target: { value: "6" },
+      });
+      expect(screen.queryByText(/Comb boxes need a max length/)).toBeNull();
+      expect(isBlocked(createButton())).toBe(false);
+    });
+
+    it("a date format offers its layouts and says where formats work", async () => {
+      await openBuilder([612, 792]);
+      expect(screen.queryByLabelText("Date layout")).toBeNull();
+      fireEvent.change(screen.getByLabelText("Format"), {
+        target: { value: "date" },
+      });
+      const layout = screen.getByLabelText("Date layout") as HTMLSelectElement;
+      expect([...layout.options].map((o) => o.value)).toEqual([
+        "dd/mm/yyyy",
+        "mm/dd/yyyy",
+        "yyyy-mm-dd",
+      ]);
+      expect(
+        screen.getByText(
+          /Formats work only in PDF readers that run form scripts/,
+        ),
+      ).toBeTruthy();
+    });
+
+    it("a checkbox keeps Required and the tooltip but offers no font size", async () => {
+      await openBuilder([612, 792]);
+      chooseType("Checkbox");
+      expect(screen.getByRole("checkbox", { name: /Required/ })).toBeTruthy();
+      expect(screen.getByLabelText("Tooltip (optional)")).toBeTruthy();
+      expect(screen.queryByLabelText("Font size")).toBeNull();
+    });
+  },
+);
+
+describe("Create Forms: the page names the options the card offers", () => {
+  it("each option the tool page names is on a card, and formats are hedged", async () => {
+    const page = getToolContent("create-forms")!.intro.join(" ");
+    expect(page).toMatch(/made Required or Read-only and given a tooltip/);
+    expect(page).toMatch(/comb boxes/);
+    expect(page).toMatch(
+      /Formats work only in PDF readers that run form scripts/,
+    );
+    await openBuilder([612, 792]);
+    const size = screen.getByLabelText("Font size") as HTMLSelectElement;
+    const sizes = [...size.options].map((o) => o.textContent);
+    // The page's "from A to B pt, or Auto" is the menu's first and last size.
+    const range = /font size from (\d+) to (\d+) pt, or Auto/.exec(page);
+    expect(range).not.toBeNull();
+    expect(sizes[0]).toMatch(/^Auto/);
+    expect(sizes[1]).toBe(`${range![1]} pt`);
+    expect(sizes.at(-1)).toBe(`${range![2]} pt`);
+  }, 30_000);
+});
