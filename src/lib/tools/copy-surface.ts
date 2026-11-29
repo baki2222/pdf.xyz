@@ -170,6 +170,9 @@ export function copyFiles(): string[] {
     // Flatten PDF's "Flatten to images" (2026-11-29, audit flatten-pdf#4):
     // its two refusals. New phrase code, walked from its first file.
     path.join(ROOT, "src", "lib", "pdf", "flatten-images.ts"),
+    // Create Fillable Forms' edits to existing fields (2026-11-29, audit
+    // create-forms#6): the card's refusals. Walked from its first file.
+    path.join(ROOT, "src", "lib", "pdf", "existing-fields.ts"),
     path.join(ROOT, "src", "lib", "jobs", "capabilities.ts"),
     path.join(ROOT, "src", "lib", "jobs", "ocr.ts"),
     // What the OCR language picker starts on (2026-11-07), one sentence the

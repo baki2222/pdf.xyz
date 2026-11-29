@@ -1,4 +1,12 @@
 import { PdfEngineError } from "./engine";
+import {
+  applyFieldEdits,
+  namesAfterEdits,
+  readExistingFields,
+  validateFieldEdits,
+  type ExistingField,
+  type ExistingFieldEdit,
+} from "./existing-fields";
 import { RADIO_STACK_GAP, fieldBoxes, type FieldBox } from "./field-boxes";
 import { outputName } from "./files";
 import { repairFieldTree } from "./form-tree";
@@ -201,6 +209,11 @@ export interface NewFormContext {
   pageSizes: PageDimensions[];
   /** Names already used by the PDF's existing form fields (reserved). */
   existingNames: string[];
+  /**
+   * The existing fields with where each is drawn, for the builder's list of
+   * them (audit create-forms#6).
+   */
+  existingFields: ExistingField[];
 }
 
 /** A validation problem with one field spec (or the form as a whole). */
@@ -219,6 +232,8 @@ export interface CreateFormResult {
   fieldCount: number;
   /** The names of the created fields, in order. */
   names: string[];
+  /** How many fields the PDF already had were changed or deleted. */
+  edited: number;
 }
 
 /** A sensible download name for the created form, derived from the source. */
@@ -474,7 +489,17 @@ export async function readFormContext(
     .getForm()
     .getFields()
     .map((field) => field.getName());
-  return { pageCount: pageSizes.length, pageSizes, existingNames };
+  const existingFields = readExistingFields(
+    doc,
+    await loadPdfLib(),
+    doc.getPages().map(pageFrame),
+  );
+  return {
+    pageCount: pageSizes.length,
+    pageSizes,
+    existingNames,
+    existingFields,
+  };
 }
 
 function summarizeErrors(errors: FieldSpecError[]): string {
@@ -496,6 +521,8 @@ function summarizeErrors(errors: FieldSpecError[]): string {
 export async function createFormFields(
   bytes: Uint8Array,
   specs: NewFormField[],
+  /** Changes to the fields the PDF already has (audit create-forms#6). */
+  edits: readonly ExistingFieldEdit[] = [],
 ): Promise<CreateFormResult> {
   const doc = await loadPdf(bytes);
   const lib = await loadPdfLib();
@@ -505,11 +532,28 @@ export async function createFormFields(
   const frames = pages.map(pageFrame);
   const pageSizes = frames.map(displayedSize);
   const form = doc.getForm();
-  const existingNames = form.getFields().map((field) => field.getName());
+  const existing = readExistingFields(doc, lib, frames);
+  // New names are checked against the names the PDF will have AFTER the
+  // edits: a deleted field frees its name, a renamed one takes its new one.
+  const existingNames = namesAfterEdits(existing, edits);
 
-  const errors = validateFormFields(specs, pageSizes, existingNames);
+  const errors =
+    specs.length === 0 && edits.length > 0
+      ? []
+      : validateFormFields(specs, pageSizes, existingNames);
   if (errors.length > 0) {
     throw new PdfEngineError(summarizeErrors(errors));
+  }
+  const editErrors = validateFieldEdits(
+    existing,
+    edits,
+    pageSizes,
+    specs.map((spec) => spec.name.trim()),
+  );
+  if (editErrors.length > 0) {
+    throw new PdfEngineError(
+      summarizeErrors(editErrors.map((e) => ({ index: -1, ...e }))),
+    );
   }
 
   // Every string that will end up inside a field's appearance stream: a text
@@ -588,6 +632,8 @@ export async function createFormFields(
     for (const holder of [field.acroField, ...field.acroField.getWidgets()])
       holder.dict.set(PDFName.of("TU"), PDFHexString.fromText(tooltip));
   };
+
+  const edited = applyFieldEdits(doc, lib, frames, edits);
 
   for (const spec of specs) {
     const page = pages[spec.page - 1];
@@ -703,5 +749,6 @@ export async function createFormFields(
     bytes: out,
     fieldCount: specs.length,
     names: specs.map((spec) => spec.name.trim()),
+    edited,
   };
 }

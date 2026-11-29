@@ -323,3 +323,94 @@ describe("Create Forms: the page names the options the card offers", () => {
     expect(sizes.at(-1)).toBe(`${range![2]} pt`);
   }, 30_000);
 });
+
+/** Drop `bytes` into the runner and wait for the builder. */
+async function openWith(bytes: Uint8Array): Promise<void> {
+  const { container } = render(withRouter(<CreateFormsRunner />));
+  await dropSheetsLive(container);
+  const picker = container.querySelector('input[type="file"]');
+  fireEvent.drop(picker!.closest("label")!, {
+    dataTransfer: {
+      files: [
+        new File([bytes.slice().buffer as ArrayBuffer], "form.pdf", {
+          type: "application/pdf",
+        }),
+      ],
+    },
+  });
+  await screen.findByRole(
+    "button",
+    { name: /create form/i },
+    { timeout: 10_000 },
+  );
+}
+
+async function twoFieldForm(): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  doc.addPage([612, 792]);
+  doc.addPage([612, 792]);
+  const form = doc.getForm();
+  form
+    .createTextField("name")
+    .addToPage(doc.getPage(0), { x: 72, y: 700, width: 200, height: 24 });
+  form
+    .createTextField("phone")
+    .addToPage(doc.getPage(0), { x: 72, y: 650, width: 200, height: 24 });
+  return doc.save();
+}
+
+describe(
+  "Create Forms: fields already in the PDF (audit create-forms#6)",
+  { timeout: 30_000 },
+  () => {
+    it("lists each field with its place, and a deletion alone can be saved", async () => {
+      await openWith(await twoFieldForm());
+      const cards = document.querySelectorAll("[data-existing-field]");
+      expect(
+        [...cards].map((c) => c.getAttribute("data-existing-field")),
+      ).toEqual(["name", "phone"]);
+      // Remove the starter card: with no new field, nothing can be created yet.
+      fireEvent.click(screen.getByRole("button", { name: "Remove field" }));
+      expect(isBlocked(createButton())).toBe(true);
+      const phone = within(cards[1] as HTMLElement);
+      fireEvent.click(
+        phone.getByRole("checkbox", { name: /Delete this field/ }),
+      );
+      expect(isBlocked(createButton())).toBe(false);
+    });
+
+    it("a rename to a name already taken is refused on the card", async () => {
+      await openWith(await twoFieldForm());
+      const card = within(
+        document.querySelector('[data-existing-field="name"]') as HTMLElement,
+      );
+      fireEvent.change(card.getByLabelText("Field name"), {
+        target: { value: "phone" },
+      });
+      expect(
+        card.getByText(
+          'A field named "phone" already exists — choose another name.',
+        ),
+      ).toBeTruthy();
+      expect(isBlocked(createButton())).toBe(true);
+    });
+
+    it("a copy to a page the PDF does not have is refused in words", async () => {
+      await openWith(await twoFieldForm());
+      const card = within(
+        document.querySelector('[data-existing-field="name"]') as HTMLElement,
+      );
+      fireEvent.change(card.getByLabelText("Also show on pages (optional)"), {
+        target: { value: "5" },
+      });
+      expect(
+        card.getByText('This PDF has 2 pages — "5" is out of range.'),
+      ).toBeTruthy();
+      expect(isBlocked(createButton())).toBe(true);
+      fireEvent.change(card.getByLabelText("Also show on pages (optional)"), {
+        target: { value: "2" },
+      });
+      expect(isBlocked(createButton())).toBe(false);
+    });
+  },
+);
