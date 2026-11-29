@@ -326,7 +326,26 @@ export function applyFieldEdits(
     const field = byName.get(edit.name);
     if (!field) continue;
     if (edit.delete) {
-      form.removeField(field);
+      // By hand, not `form.removeField`: pdf-lib's removes the widget's
+      // OBJECT but leaves its reference in the page's /Annots (it looks the
+      // widget up by its appearance), so the page pointed at nothing —
+      // caught by the e2e reading the download, 2026-11-29. Every widget
+      // reference leaves every page, the field leaves its parent's list,
+      // and the objects go.
+      const kids = field.acroField.Kids();
+      const refs = kids
+        ? kids.asArray().filter((k): k is PDFRef => k instanceof lib.PDFRef)
+        : [field.ref];
+      for (const page of pages) for (const ref of refs) removeFrom(page, ref);
+      const parent = field.acroField.getParent();
+      const list = parent
+        ? parent.dict.lookup(PDFName.of("Kids"))
+        : form.acroForm.dict.lookup(PDFName.of("Fields"));
+      if (list instanceof PDFArray) {
+        const at = list.asArray().indexOf(field.ref);
+        if (at >= 0) list.remove(at);
+      }
+      for (const ref of new Set([...refs, field.ref])) doc.context.delete(ref);
       changed++;
       continue;
     }

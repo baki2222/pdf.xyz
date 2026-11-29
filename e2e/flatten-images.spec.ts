@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { test, expect } from "@playwright/test";
 import {
+  PDFArray,
   PDFDict,
   PDFDocument,
   PDFName,
@@ -74,7 +75,9 @@ test("Flatten to images at 100 DPI: every page of the download is one picture", 
     [1, 300],
   ] as const) {
     const leaf = doc.getPage(index).node;
-    expect(leaf.get(PDFName.of("Annots"))).toBeUndefined();
+    // pdf-lib gives a loaded page an empty /Annots; it must stay empty.
+    const annots = leaf.lookup(PDFName.of("Annots"));
+    expect(annots instanceof PDFArray ? annots.size() : 0).toBe(0);
     const resources = leaf.Resources()!;
     const fonts = resources.lookup(PDFName.of("Font"));
     expect(fonts instanceof PDFDict ? fonts.keys() : []).toEqual([]);

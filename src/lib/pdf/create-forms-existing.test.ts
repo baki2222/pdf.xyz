@@ -39,14 +39,20 @@ async function threeFieldForm(): Promise<Uint8Array> {
   return doc.save();
 }
 
-/** Every widget annotation listed on each page, by its field's name. */
+/**
+ * Every widget annotation listed on each page, by its field's name — and
+ * "dangling" for an entry that points at nothing. CHANGED 2026-11-29: this
+ * skipped such entries, and so passed while pdf-lib's `removeField` left
+ * the deleted field's widget reference on its page; the e2e reading the
+ * download counted it. An orphan must be COUNTED to be caught.
+ */
 function widgetsByPage(doc: PDFDocument): string[][] {
   return doc.getPages().map((page) => {
     const annots = page.node.lookup(PDFName.of("Annots"));
     if (!(annots instanceof PDFArray)) return [];
     return annots.asArray().flatMap((ref) => {
       const dict = doc.context.lookup(ref);
-      if (!(dict instanceof PDFDict)) return [];
+      if (!(dict instanceof PDFDict)) return ["dangling"];
       if (dict.lookup(PDFName.of("Subtype")) !== PDFName.of("Widget"))
         return [];
       let node: PDFObject | undefined = dict;
