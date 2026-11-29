@@ -301,3 +301,68 @@ describe("Crop PDF · a page with its own margins", () => {
     expect(await cropAndReadLeft()).toEqual([START, START, START]);
   }, 20_000);
 });
+
+/**
+ * Review of lane w2 (2026-11-29): three behaviours of own margins survived
+ * their mutants — Uniform evening out a page's own margins, the drag handles
+ * sitting on the page's own box, and the run refusing own margins that leave
+ * the page too small. One path exercises all three, as a person reaches it:
+ * Per side on page 1, a deep top only, then Uniform.
+ */
+describe("Crop PDF · own margins through a switch to Uniform", () => {
+  const handle = (edge: string) =>
+    screen.getByRole("slider", { name: `${edge} edge` });
+
+  it("evens out the page's own margins, refuses ones the page cannot take, and draws the handles on its own box", async () => {
+    await openRunner();
+    fireEvent.click(
+      within(screen.getByRole("radiogroup", { name: "Crop mode" })).getByRole(
+        "radio",
+        { name: "Per side" },
+      ),
+    );
+    await shownRatio();
+    fireEvent.click(screen.getByLabelText(/page 1 has its own margins/i));
+    fireEvent.change(screen.getByLabelText("Top in pt"), {
+      target: { value: "250" },
+    });
+    // The handles are on page 1's own box, not the shared 24.
+    await waitFor(
+      () => expect(handle("Top")).toHaveAttribute("aria-valuenow", "250"),
+      { timeout: WAIT_MS },
+    );
+    expect(handle("Left")).toHaveAttribute("aria-valuenow", String(START));
+    const run = screen.getByRole("button", { name: /^crop pdf$/i });
+    expect(run).not.toHaveAttribute("aria-disabled", "true");
+
+    // Uniform takes each own box's top for every side: 250 left and right
+    // on a 400 pt wide page leaves nothing, so the run is refused.
+    fireEvent.click(
+      within(screen.getByRole("radiogroup", { name: "Crop mode" })).getByRole(
+        "radio",
+        { name: "Uniform" },
+      ),
+    );
+    expect(
+      (screen.getByLabelText("All sides in pt") as HTMLInputElement).value,
+    ).toBe("250");
+    expect(handle("Left")).toHaveAttribute("aria-valuenow", "250");
+    expect(run).toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.getByText(/would leave page 1 narrower or shorter/),
+    ).toBeInTheDocument();
+
+    // Positive control: a margin the page can take runs, and the download
+    // has page 1's own even box, the others the shared one.
+    fireEvent.change(screen.getByLabelText("All sides in pt"), {
+      target: { value: "30" },
+    });
+    expect(run).not.toHaveAttribute("aria-disabled", "true");
+    expect(await cropAndReadLeft()).toEqual([30, START, START]);
+    const out = await PDFDocument.load(
+      new Uint8Array(await blobs[blobs.length - 1]!.arrayBuffer()),
+    );
+    const box = out.getPage(0).getCropBox();
+    expect([box.x, box.y, box.width, box.height]).toEqual([30, 30, 340, 540]);
+  }, 20_000);
+});
