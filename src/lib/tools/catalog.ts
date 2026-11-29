@@ -482,7 +482,10 @@ export const tools: Tool[] = [
     // accepted TXT only; the gate (`plain-text-gate.ts`) now opens .md, .csv,
     // .log, .json and source files that are text, and `plain-text-gate.test.ts`
     // holds this row equal to the gate over every format the tables know.
-    description: `Turn .txt, .log, .csv, .md and other plain-text files into a paginated PDF — sources up to ${MAX_SOURCE_MB} MB, typeset in your browser. Files stay on your device.`,
+    // The wording stays the old one but for ".txt": the catalogue is in the
+    // /tools and /workspace first load, where this sentence measured +12 B
+    // gz written out with extensions, and +5 B (the accept row alone) so.
+    description: `Turn plain text files into a clean, paginated PDF with sensible typography — sources up to ${MAX_SOURCE_MB} MB, typeset right in your browser. The file stays on your device.`,
     category: "convert-to",
     icon: "text",
     processing: "client",
