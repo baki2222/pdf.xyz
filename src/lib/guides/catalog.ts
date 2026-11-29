@@ -4852,7 +4852,7 @@ export const guides: Guide[] = [
         body: [
           `Each scanned page comes through as its picture, followed by the ${BN} text read from it, as plain paragraphs you can edit; a table read from a scan may come through as a Word table or as lines of text. The words are real ${BN} text in Unicode, so you can search them, copy them into another document, or change them.`,
           "The look of the page is not rebuilt. Fonts, columns and spacing are not carried over, and a line of the scan can come through as a paragraph of its own, so expect to join some lines and to style the headings yourself. Delete the picture once you no longer need it to compare against.",
-          "Word picks its own Bengali font to display the text, such as Nirmala UI or Vrinda on Windows. If the letters show as empty boxes, the computer has no Bengali font installed; the text in the file is still correct, and it shows once a Bengali font is installed.",
+          "Word picks its own Bengali font to display the text, such as Nirmala UI or Vrinda on Windows. If the letters show as empty boxes, the computer has no Bengali font installed; they show once one is installed.",
         ],
       },
       {
@@ -4885,7 +4885,7 @@ export const guides: Guide[] = [
       },
       {
         question: "My PDF already has selectable Bangla text. Do I need OCR?",
-        answer: `No. If you can select the words in your PDF viewer and they paste as ${BN} letters, leave “${WORD_OCR_LABEL}” unticked and ${nameOf("pdf-to-word")} carries that text across as it is.`,
+        answer: `Not to get the text across: if you can select the words in your PDF viewer and they paste as ${BN} letters, leave “${WORD_OCR_LABEL}” unticked and ${nameOf("pdf-to-word")} uses the text stored in the file. Check the DOCX against the page, though. Many ${BN} PDFs store letters in the order they are drawn, so a vowel sign can come out in the wrong order. If it does, make the pages pictures first, with ${nameOf("pdf-to-jpg")} and then ${nameOf("jpg-to-pdf")}, and convert that PDF with “${WORD_OCR_LABEL}” ticked.`,
       },
       {
         question:
@@ -4903,7 +4903,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-15",
+    updated: "2026-11-29",
   },
   // Added 2026-11-29 (audit search-demand#10) for "translate pdf english to
   // bangla", the first completion for "translate pdf" in the locale the
@@ -5038,7 +5038,7 @@ export const guides: Guide[] = [
           `${nameOf("pdf-to-text")} takes out the text the PDF stores, in your browser, and saves it as a UTF-8 .txt file. It has no settings. A line break is made where the text drops down the page, and pages are separated by a blank line; fonts, pictures and table lines are left behind.`,
           `With Bangla, read the preview before you download. Many Bangla PDFs, including ones saved from a web browser, store letters in the order they are drawn rather than the order they are read, so a vowel sign can come out in the wrong order, before or after the wrong letter, and a joined letter can come out missing. When the PDF has no letter stored for a mark, the result says some letters could not be read. If the text is jumbled, make the pages pictures and read them with OCR, as the last section describes; the OCR text is in reading order, though a small mark can still be dropped.`,
           `If a page or two give nothing, a note names them: those pages are scans inside an otherwise typed PDF, and ${nameOf("ocr-pdf")} can read them.`,
-          "To see the Bangla in the .txt file, open it in an editor such as Notepad or TextEdit. If the letters show as empty boxes, no Bengali font is installed on that computer; the text in the file is still right.",
+          "To see the Bangla in the .txt file, open it in an editor such as Notepad or TextEdit. If the letters show as empty boxes, no Bengali font is installed on that computer. The boxes come from the missing font, and they say nothing about whether the letters came out in the right order.",
         ],
       },
       {
@@ -5071,7 +5071,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Can I get the Bangla text into Word instead?",
-        answer: `Yes. ${nameOf("pdf-to-word")} carries selectable text into a DOCX file, and for a scan its OCR option reads the page first; the Bangla PDF to Word guide walks through it.`,
+        answer: `For a scan, yes: in ${nameOf("pdf-to-word")}, tick “${WORD_OCR_LABEL}” and select ${BANGLA_SCAN_PACK.label}, and the page is read first; the Bangla PDF to Word guide walks through it. If the Bangla can be selected, ${nameOf("pdf-to-word")} also uses the text stored in the file, so vowel signs can come out in the wrong order there too. Check the DOCX against the page, and if it is jumbled, make the pages pictures first, as the last section describes, and tick the OCR option.`,
       },
       {
         question: "Is it free?",

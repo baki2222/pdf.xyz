@@ -168,7 +168,42 @@ describe("the extract-text guide says what PDF to Text really gives for Bangla",
   const FIXTURE = path.resolve(
     "src/tests/fixtures/bangla-text/chromium-noto-bengali.pdf",
   );
-  const PROMISE = /comes? through as Bangla|Bangla comes through/i;
+  /**
+   * The ban list, with the corpus it was written from (CLAUDE.md rule 1:
+   * every shipped sentence is caught, and every pattern catches a shipped
+   * sentence). The first entry alone was cleared by a second wording of the
+   * same promise in the same section (verifier, 2026-11-29): "the text in
+   * the file is still right", two sentences after the new warning, on the
+   * very fixture this test runs, where 0 of 3 lines come back right. The
+   * third is the FAQ that sent readers to PDF to Word with a bare "Yes":
+   * PDF to Word reads stored text with poppler, in drawn order too, and
+   * nobody has run a Bangla PDF through it. The Bangla PDF to Word guide
+   * carried two of the same shapes, so both guides are scanned.
+   */
+  const PROMISES: { pattern: RegExp; shipped: string[] }[] = [
+    {
+      pattern: /comes? through as Bangla|Bangla comes through/i,
+      shipped: [
+        "PDF to Text takes out the text the PDF stores, in your browser, and saves it as a UTF-8 .txt file, so Bangla comes through as Bangla.",
+      ],
+    },
+    {
+      pattern: /\b(?:is|are) still (?:right|correct)\b/i,
+      shipped: [
+        "To see the Bangla in the .txt file, open it in an editor such as Notepad or TextEdit. If the letters show as empty boxes, no Bengali font is installed on that computer; the text in the file is still right.",
+        "If the letters show as empty boxes, the computer has no Bengali font installed; the text in the file is still correct, and it shows once a Bengali font is installed.",
+      ],
+    },
+    {
+      pattern:
+        /carries selectable text into|carries that text across as it is/i,
+      shipped: [
+        "Yes. PDF to Word carries selectable text into a DOCX file, and for a scan its OCR option reads the page first; the Bangla PDF to Word guide walks through it.",
+        "No. If you can select the words in your PDF viewer and they paste as Bangla letters, leave “Recognise text in scans (OCR)” unticked and PDF to Word carries that text across as it is.",
+      ],
+    },
+  ];
+  const BANGLA_WORD = "how-to-convert-bangla-pdf-to-word";
   const legacyReader = () => import("pdfjs-dist/legacy/build/pdf.mjs");
   const g = guide(EXTRACT);
   const typed = strings(
@@ -195,10 +230,22 @@ describe("the extract-text guide says what PDF to Text really gives for Bangla",
     expect(steps.length).toBeGreaterThan(300);
   });
 
-  it("positive control: the sentence the guide carried until the review is caught", () => {
-    expect(
-      "PDF to Text takes out the text the PDF stores, in your browser, and saves it as a UTF-8 .txt file, so Bangla comes through as Bangla.",
-    ).toMatch(PROMISE);
+  it("positive controls: every shipped promise is caught, and every pattern catches one", () => {
+    expect(PROMISES.length).toBeGreaterThanOrEqual(3);
+    const corpus = PROMISES.flatMap((p) => p.shipped);
+    expect(corpus.length).toBeGreaterThanOrEqual(5);
+    for (const sentence of corpus)
+      expect(
+        PROMISES.some((p) => p.pattern.test(sentence)),
+        sentence,
+      ).toBe(true);
+    for (const p of PROMISES)
+      expect(
+        corpus.some((s) => p.pattern.test(s)),
+        String(p.pattern),
+      ).toBe(true);
+    // Health: the second guide is there to be scanned.
+    expect(textOf(BANGLA_WORD).length).toBeGreaterThan(2000);
   });
 
   it("while PDF to Text gets the printed Bangla wrong, the guide says so, points to the picture route, and promises nothing", async () => {
@@ -208,7 +255,24 @@ describe("the extract-text guide says what PDF to Text really gives for Bangla",
       back.every(Boolean),
       "PDF to Text now returns the printed Bangla: rewrite the guide's warning (typed-bangla section, step 2, intro) and this test",
     ).toBe(false);
-    expect(textOf(EXTRACT)).not.toMatch(PROMISE);
+    for (const slug of [EXTRACT, BANGLA_WORD])
+      for (const p of PROMISES) expect(textOf(slug)).not.toMatch(p.pattern);
+    // A route that reads the stored text in drawn order is offered only
+    // with the same warning: every FAQ answer in the extract guide that
+    // names PDF to Word, and the Word guide's answer for selectable Bangla.
+    const wordName = getToolBySlug("pdf-to-word")?.name ?? "";
+    expect(wordName.length).toBeGreaterThan(3);
+    const routed = [
+      ...(g?.faq ?? []).filter((f) => f.answer.includes(wordName)),
+      ...(guide(BANGLA_WORD)?.faq ?? []).filter((f) =>
+        /selectable/i.test(f.question),
+      ),
+    ];
+    expect(routed.length).toBeGreaterThanOrEqual(2);
+    for (const f of routed) {
+      expect(f.answer, f.question).toMatch(/wrong order/);
+      expect(f.answer, f.question).toMatch(/pictures?/);
+    }
     for (const part of [typed, steps]) {
       expect(part).toMatch(/wrong order/);
       expect(part).toMatch(/missing/);
