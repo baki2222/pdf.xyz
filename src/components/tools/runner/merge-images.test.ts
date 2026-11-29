@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { PDFDocument, PDFName, PDFNumber, PDFRawStream } from "pdf-lib";
 import { imageToMergePdf } from "./merge-images";
-import { MAX_IMAGE_BYTES } from "@/lib/tools/limits";
+import { MAX_IMAGE_BYTES, MAX_IMAGE_MB } from "@/lib/tools/limits";
 import {
   MERGE_ACCEPT,
   MERGE_FORMAT_LIST,
@@ -76,9 +76,14 @@ describe("imageToMergePdf", () => {
     expect((await images(pdf)).images.map(({ w }) => w)).toEqual([3]);
   });
 
-  it("refuses a photo over Image to PDF's per-image limit, by name", async () => {
+  it("refuses a photo over Image to PDF's per-image limit, by name, giving the limit", async () => {
+    // The merge page states one figure (the file ceiling) and says the
+    // refusal gives a photo's lower limit: this holds the message to that.
     const big = new Uint8Array(MAX_IMAGE_BYTES + 1);
     big.set(PNG_3X2.subarray(0, 8));
+    await expect(
+      imageToMergePdf({ name: "huge.png", type: "image/png", bytes: big }),
+    ).rejects.toThrow(`(max ${MAX_IMAGE_MB} MB per image)`);
     await expect(
       imageToMergePdf({ name: "huge.png", type: "image/png", bytes: big }),
     ).rejects.toThrow(/huge\.png.*too large/);

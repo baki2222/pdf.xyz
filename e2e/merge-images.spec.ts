@@ -100,7 +100,10 @@ test("photos join the merge list and become pages in the list's order", async ({
     page.getByRole("listitem", { name: /^certificate\.jpg, file 1 of 3/ }),
   ).toBeVisible({ timeout: UI_TIMEOUT });
 
-  const merge = page.getByRole("button", { name: /merge 3 pdfs/i });
+  // "Merge 3 files": two of the rows are photos (review of lane w1, finding
+  // 5: this pinned "Merge 3 PDFs", counting each photo as a PDF). A list of
+  // PDFs alone still reads "Merge 2 PDFs" (e2e/continue-chain.spec.ts).
+  const merge = page.getByRole("button", { name: /^merge 3 files$/i });
   await expect(merge).toBeEnabled({ timeout: UI_TIMEOUT });
   await merge.click();
   const button = page.getByRole("button", { name: /download merged pdf/i });

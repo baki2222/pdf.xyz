@@ -97,6 +97,8 @@ interface MergeItem {
   modified: number;
   /** The pages to take, as typed ("1-3, 5"); empty takes every page. */
   range: string;
+  /** Made from a JPG or PNG photo: the run button then counts "files". */
+  photo?: boolean;
   /** Alternate pages only: take this file's pages last first. */
   reverse: boolean;
 }
@@ -300,6 +302,7 @@ export function MergeRunner() {
               modified: file.lastModified,
               range: "",
               reverse: false,
+              ...(kindOf.get(file) === "image" ? { photo: true } : {}),
             },
           ]);
           attachCover(id, bytes);
@@ -1220,7 +1223,18 @@ export function MergeRunner() {
                 busyLabel="Merging…"
               >
                 <Plus className="size-4" aria-hidden />
-                Merge {items.length} PDF{items.length === 1 ? "" : "s"}
+                {/* "files" once a photo is in the list: a photo is not a PDF
+                    (review of lane w1, finding 5). Two literal labels, so
+                    the guides' label audit reads each. */}
+                {items.some((item) => item.photo) ? (
+                  <>
+                    Merge {items.length} file{items.length === 1 ? "" : "s"}
+                  </>
+                ) : (
+                  <>
+                    Merge {items.length} PDF{items.length === 1 ? "" : "s"}
+                  </>
+                )}
               </RunButton>
             )}
           </RunReason>

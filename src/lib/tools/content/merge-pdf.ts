@@ -132,8 +132,11 @@ const linkMinutes = DEFAULT_RETENTION.outputTtlMinutes;
  * from a JPEG), and the row then behaves like any PDF's. The list's one
  * ceiling stays MAX_PDF_BYTES for every file; turning a photo into a page
  * also meets Image to PDF's lower per-image limit (validateImagePdfInputs),
- * which refuses a larger photo by name. The page names that limit without a
- * second figure, since a page states one ceiling (file-ceilings.ts). Other
+ * which refuses a larger photo by name, stating the figure. The page says a
+ * photo has a lower limit, and that the refusal gives it, without a second
+ * figure, since a page states one ceiling (file-ceilings.ts). It used to
+ * point at "Image to PDF's lower per-image limit", another tool's limit
+ * the reader would have to look up (review of lane w1, finding 5). Other
  * image formats (WebP, GIF, BMP, TIFF, HEIC) are refused here, by name.
  */
 const content: ToolContent = {
@@ -147,7 +150,7 @@ const content: ToolContent = {
   intro: [
     `Merge PDF joins documents end to end: the pages of the first file in your list, then the pages of the next, down to the bottom. Set Page order to Alternate pages and it takes one page from each file in turn instead, for a double-sided scan saved as two files. Choose ${ARRANGE} to see every page of every file in one grid instead: drag a page anywhere, even between pages of another file, turn it, or leave it out. By default every page of every file goes in; type a range such as 1-3, 5 in a file's Pages box to take only those pages, which keep their own order. Each row gives the file's page count and size next to a thumbnail of its first page (a plain file icon stands in if that page can't be drawn), and a running total of files and pages heads the list, so you know how long the result will be before you merge. JPG and PNG photos can go in the list too, such as a photographed certificate after a CV: each becomes one page, the size of the photo, at its place in the order. It all happens online in your browser: the files you add are read on your device, not uploaded to pdf.xyz.`,
     "Pages are copied with their content, dimensions and rotation intact, so a landscape spreadsheet printout stays landscape next to portrait letters, and links to web addresses on a page still point where they did. Each file's bookmarks follow one another in the merged bookmarks panel (a bookmark to a page you left out is dropped), and ticking “Add a bookmark for each file” also writes one bookmark per file, named after it and opening its first page, with that file's own bookmarks beneath it. Form fields stay fillable with what was typed in them; when two files use the same field name, the later one is renamed so their answers stay separate. The title and author, page labels and language each describe one file, so none of them is copied into the merged PDF.",
-    `Each file can be up to ${maxMb} MB (a photo is held to Image to PDF's lower per-image limit), and the merge button stays disabled until at least two files are in the list. The tool sets no count limit of its own, but every file you add is held in your browser's memory until you remove its row, press “Start over” or leave the page, so the practical ceiling is your device's memory. If one file in a batch is password-protected, only that file is refused, by name, and the others remain in the list.`,
+    `Each file can be up to ${maxMb} MB. A photo has a lower limit: one that is too big is turned away by name, and the message gives that limit. The merge button stays disabled until at least two files are in the list. The tool sets no count limit of its own, but every file you add is held in your browser's memory until you remove its row, press “Start over” or leave the page, so the practical ceiling is your device's memory. If one file in a batch is password-protected, only that file is refused, by name, and the others remain in the list.`,
   ],
 
   useCases: [
