@@ -1225,7 +1225,7 @@ export function MergeRunner() {
                 <Plus className="size-4" aria-hidden />
                 {/* "files" once a photo is in the list: a photo is not a PDF
                     (review of lane w1, finding 5). Two literal labels, so
-                    the guides' label audit reads each. */}
+                    the label audit of the guides reads each. */}
                 {items.some((item) => item.photo) ? (
                   <>
                     Merge {items.length} file{items.length === 1 ? "" : "s"}
