@@ -80,8 +80,12 @@ describe("PDF to PowerPoint states the real time limit, and what to do past it",
   it("a raised override cannot make the page's 'at most' false: both are clamped", async () => {
     const raised = String(10 * PDF_READING_LIMIT_MS);
     const got = await deadlinesFor({ PDFXYZ_PDF_TEXT_TIMEOUT_MS: raised });
-    expect(got.text).toBeLessThanOrEqual(PDF_TEXT_DEADLINE_MS);
-    expect(got.scan).toBeLessThanOrEqual(PAGE_SCAN_DEADLINE_MS);
+    // Clamped to exactly the stated figures (these are configured
+    // deadlines, not a measured time).
+    expect(got).toEqual({
+      text: PDF_TEXT_DEADLINE_MS,
+      scan: PAGE_SCAN_DEADLINE_MS,
+    });
   });
 
   it("POSITIVE CONTROL: a lowered override reaches both, so the readings above are of those fields", async () => {
