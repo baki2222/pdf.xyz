@@ -118,4 +118,10 @@ export const RAW_COLOUR_ALLOWANCE: Record<string, Record<string, string>> = {
     "bg-white": PAPER,
     "ring-black/10": `${PAPER} (its edge)`,
   },
+  // The page preview Header & Footer, Overlay and Resize share (audit
+  // header-footer#6, 2026-11-29): the same sheet, drawn on a canvas.
+  "src/components/tools/runner/page-stamp-preview.tsx": {
+    "bg-white": PAPER,
+    "ring-black/10": `${PAPER} (its edge)`,
+  },
 };
