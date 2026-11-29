@@ -1,6 +1,8 @@
 import type { PDFDocument, PDFField, PDFPage, PDFRef } from "pdf-lib";
-import { toContentSpace, type PageFrame } from "./page-frame";
-import type { PdfLibModule } from "./pdf-lib";
+import { repairFieldTree } from "./form-tree";
+import { pageFrame, toContentSpace, type PageFrame } from "./page-frame";
+import { loadPdfLib, type PdfLibModule } from "./pdf-lib";
+import { loadPdf } from "./stamp";
 
 /**
  * Create Fillable Forms' handling of the fields a PDF ALREADY has (audit
@@ -402,4 +404,41 @@ export function applyFieldEdits(
     if (touched) changed++;
   }
   return changed;
+}
+
+/** Read a PDF and list its fields, for the builder's own chunk. */
+export async function listExistingFields(
+  bytes: Uint8Array,
+): Promise<ExistingField[]> {
+  const lib = await loadPdfLib();
+  const doc = await loadPdf(bytes);
+  repairFieldTree(lib, doc);
+  return readExistingFields(doc, lib, doc.getPages().map(pageFrame));
+}
+
+/**
+ * Everything `createFormFields` needs from the edits, in one call: the names
+ * the PDF will hold, the edits' problems (as a form-level error each), and
+ * the step that applies them.
+ */
+export function planEdits(
+  doc: PDFDocument,
+  lib: PdfLibModule,
+  frames: readonly PageFrame[],
+  edits: readonly ExistingFieldEdit[],
+  pageSizes: readonly { width: number; height: number }[],
+  newNames: readonly string[],
+): {
+  reserved: string[];
+  problems: { index: number; name: string; message: string }[];
+  apply: () => number;
+} {
+  const fields = readExistingFields(doc, lib, frames);
+  return {
+    reserved: namesAfterEdits(fields, edits),
+    problems: validateFieldEdits(fields, edits, pageSizes, newNames).map(
+      (e) => ({ index: -1, ...e }),
+    ),
+    apply: () => applyFieldEdits(doc, lib, frames, edits),
+  };
 }

@@ -60,7 +60,7 @@ const content: ToolContent = {
     },
     {
       title: "Flatten the fields",
-      body: 'Press "Flatten form fields", or "Flatten fields and markup" with the comments box ticked ("Flatten comments and markup" when there are no fields). The button reads "Flattening…" while pdf-lib draws them onto their pages and removes them. If there is nothing to draw, the button reads "Re-save PDF" instead. With “Flatten to images” chosen, the button reads "Flatten to images" and counts the pages as they are drawn.',
+      body: 'Press "Flatten form fields", or "Flatten fields and markup" with the comments box ticked ("Flatten comments and markup" when there are no fields). The button reads "Flattening…" while pdf-lib draws them onto their pages and removes them. If there is nothing to draw, the button reads "Re-save PDF" instead. With “Flatten to images” chosen, the button reads "Flatten to images".',
     },
     {
       title: "Download the locked copy",

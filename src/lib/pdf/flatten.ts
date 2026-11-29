@@ -16,7 +16,7 @@ import {
   readXfa,
 } from "./annot-flags";
 import { PdfEngineError } from "./engine";
-import { outputName } from "./files";
+import { DYNAMIC_XFA_MESSAGE } from "./flatten-copy";
 import { repairFieldTree } from "./form-tree";
 import { loadPdf, stampProducer } from "./stamp";
 import { loadPdfLib, type PdfLibModule } from "./pdf-lib";
@@ -114,28 +114,11 @@ export interface FormInspection {
   annotations: number;
 }
 
-/** The refusal for a dynamic XFA form — shown by the runner and the engine. */
-export const DYNAMIC_XFA_MESSAGE =
-  "This is a dynamic XFA form. Its content only exists in a format browsers can't render or flatten, so saving it here would leave just its placeholder page. Open it in Adobe Acrobat Reader and print it to PDF instead.";
-
-/** A sensible download name for a flattened document, derived from the source. */
-export function flattenedOutputName(sourceName: string): string {
-  return outputName(sourceName || "document", "flattened");
-}
-
-/**
- * The name the download actually gets. A file in which nothing was flattened
- * must not be called "-flattened": that name is a claim about its content.
- */
-export function flattenDownloadName(
-  sourceName: string,
-  result: Pick<FlattenResult, "flattenedFields"> &
-    Partial<Pick<FlattenResult, "flattenedAnnotations">>,
-): string {
-  return result.flattenedFields > 0 || (result.flattenedAnnotations ?? 0) > 0
-    ? flattenedOutputName(sourceName)
-    : outputName(sourceName || "document", "resaved");
-}
+export {
+  DYNAMIC_XFA_MESSAGE,
+  flattenDownloadName,
+  flattenedOutputName,
+} from "./flatten-copy";
 
 function signatureState(
   fields: readonly PDFField[],

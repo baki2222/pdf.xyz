@@ -1,12 +1,7 @@
+import type { PDFField } from "pdf-lib";
 import { PdfEngineError } from "./engine";
-import {
-  applyFieldEdits,
-  namesAfterEdits,
-  readExistingFields,
-  validateFieldEdits,
-  type ExistingField,
-  type ExistingFieldEdit,
-} from "./existing-fields";
+import type { ExistingFieldEdit } from "./existing-fields";
+import type { FieldAlignment, FieldFormat } from "./field-properties";
 import { RADIO_STACK_GAP, fieldBoxes, type FieldBox } from "./field-boxes";
 import { outputName } from "./files";
 import { repairFieldTree } from "./form-tree";
@@ -14,16 +9,6 @@ import { displayedSize, pageFrame, toContentSpace } from "./page-frame";
 import { loadPdfLib } from "./pdf-lib";
 import { loadPdf, stampProducer } from "./stamp";
 import { assertFormFieldTextDrawable } from "./unicode-font";
-import {
-  AUTO_FONT_SIZE,
-  MAX_FIELD_FONT_SIZE,
-  MIN_FIELD_FONT_SIZE,
-  formatScripts,
-  matchesDatePattern,
-  quaddingOf,
-  type FieldAlignment,
-  type FieldFormat,
-} from "./field-properties";
 import {
   FIELD_TYPE_LABELS,
   NEW_FIELD_TYPES,
@@ -209,11 +194,6 @@ export interface NewFormContext {
   pageSizes: PageDimensions[];
   /** Names already used by the PDF's existing form fields (reserved). */
   existingNames: string[];
-  /**
-   * The existing fields with where each is drawn, for the builder's list of
-   * them (audit create-forms#6).
-   */
-  existingFields: ExistingField[];
 }
 
 /** A validation problem with one field spec (or the form as a whole). */
@@ -407,49 +387,6 @@ export function validateFormFields(
       }
     }
 
-    // Font size: Auto (0) or a size a reader can draw legibly.
-    if (
-      (spec.type === "text" ||
-        spec.type === "dropdown" ||
-        spec.type === "optionlist") &&
-      spec.fontSize !== undefined &&
-      spec.fontSize !== AUTO_FONT_SIZE &&
-      !(
-        spec.fontSize >= MIN_FIELD_FONT_SIZE &&
-        spec.fontSize <= MAX_FIELD_FONT_SIZE
-      )
-    ) {
-      push(
-        `Font size must be Auto, or from ${MIN_FIELD_FONT_SIZE} to ${MAX_FIELD_FONT_SIZE} pt.`,
-      );
-    }
-
-    // Comb boxes: one per character, so a reader needs the count, and they
-    // lay out one line.
-    if (spec.type === "text" && spec.comb) {
-      if (spec.maxLength === undefined) {
-        push("Comb boxes need a max length: one box for each character.");
-      } else if (spec.multiline) {
-        push("Comb boxes can't be used with multiple lines.");
-      }
-    }
-
-    // A pre-filled value must already read the way its format shows it.
-    if (spec.type === "text" && spec.format && spec.defaultValue?.trim()) {
-      const value = spec.defaultValue.trim();
-      if (spec.format.kind === "number" && !/^-?\d+(\.\d+)?$/.test(value)) {
-        push(`Default text "${value}" is not a number.`);
-      }
-      if (
-        spec.format.kind === "date" &&
-        !matchesDatePattern(value, spec.format.pattern)
-      ) {
-        push(
-          `Default text "${value}" is not a date in ${spec.format.pattern}.`,
-        );
-      }
-    }
-
     // Text-specific limits.
     if (spec.type === "text" && spec.maxLength !== undefined) {
       if (!Number.isInteger(spec.maxLength) || spec.maxLength <= 0) {
@@ -489,17 +426,7 @@ export async function readFormContext(
     .getForm()
     .getFields()
     .map((field) => field.getName());
-  const existingFields = readExistingFields(
-    doc,
-    await loadPdfLib(),
-    doc.getPages().map(pageFrame),
-  );
-  return {
-    pageCount: pageSizes.length,
-    pageSizes,
-    existingNames,
-    existingFields,
-  };
+  return { pageCount: pageSizes.length, pageSizes, existingNames };
 }
 
 function summarizeErrors(errors: FieldSpecError[]): string {
@@ -532,28 +459,35 @@ export async function createFormFields(
   const frames = pages.map(pageFrame);
   const pageSizes = frames.map(displayedSize);
   const form = doc.getForm();
-  const existing = readExistingFields(doc, lib, frames);
+  // Edits to existing fields (audit create-forms#6) and per-field properties
+  // (audit create-forms#5) each live in their own chunk, fetched only when a
+  // run uses them, so the builder's first load does not carry them.
+  const ef = edits.length > 0 ? await import("./existing-fields") : null;
+  const props =
+    specs.length > 0 ? await import("./field-properties-apply") : null;
   // New names are checked against the names the PDF will have AFTER the
   // edits: a deleted field frees its name, a renamed one takes its new one.
-  const existingNames = namesAfterEdits(existing, edits);
-
-  const errors =
-    specs.length === 0 && edits.length > 0
-      ? []
-      : validateFormFields(specs, pageSizes, existingNames);
-  if (errors.length > 0) {
-    throw new PdfEngineError(summarizeErrors(errors));
-  }
-  const editErrors = validateFieldEdits(
-    existing,
+  const plan = ef?.planEdits(
+    doc,
+    lib,
+    frames,
     edits,
     pageSizes,
     specs.map((spec) => spec.name.trim()),
   );
-  if (editErrors.length > 0) {
-    throw new PdfEngineError(
-      summarizeErrors(editErrors.map((e) => ({ index: -1, ...e }))),
-    );
+  const errors = [
+    ...(specs.length === 0 && plan
+      ? []
+      : validateFormFields(
+          specs,
+          pageSizes,
+          plan?.reserved ?? form.getFields().map((field) => field.getName()),
+        )),
+    ...(props?.specProblems(specs) ?? []),
+    ...(plan?.problems ?? []),
+  ];
+  if (errors.length > 0) {
+    throw new PdfEngineError(summarizeErrors(errors));
   }
 
   // Every string that will end up inside a field's appearance stream: a text
@@ -579,61 +513,11 @@ export async function createFormFields(
     }),
   );
 
-  const { PDFHexString, PDFName, TextAlignment } = lib;
-  /**
-   * Font size goes in the field's /DA BEFORE `addToPage`, which draws the
-   * appearance from it. pdf-lib writes its own fitted size back into /DA
-   * when it draws; Auto is put back to 0 afterwards, so a reader that redraws
-   * the field fits the text again instead of keeping pdf-lib's one size.
-   */
-  const presize = (
-    field: { acroField: { setDefaultAppearance(da: string): void } },
-    fontSize: number | undefined,
-  ) => {
-    if (fontSize !== undefined)
-      field.acroField.setDefaultAppearance(`/Helv ${fontSize} Tf 0 g`);
-  };
-  const keepAuto = (
-    field: {
-      acroField: {
-        getDefaultAppearance(): string | undefined;
-        setDefaultAppearance(da: string): void;
-      };
-    },
-    fontSize: number | undefined,
-  ) => {
-    if (fontSize !== AUTO_FONT_SIZE) return;
-    const da = field.acroField.getDefaultAppearance() ?? "";
-    field.acroField.setDefaultAppearance(
-      da.replace(/(\/\S+\s+)[\d.]+(\s+Tf)/, `$1${AUTO_FONT_SIZE}$2`),
-    );
-  };
-  /**
-   * Required, read-only and the tooltip: field-level, any kind. The tooltip
-   * is written on the field AND on each of its widgets: the spec puts /TU on
-   * the field, and pdf.js reads it from the widget only (measured: an empty
-   * `alternativeText` with /TU on the parent alone).
-   */
-  const properties = (
-    field: {
-      enableRequired(): void;
-      enableReadOnly(): void;
-      acroField: {
-        dict: { set(key: unknown, value: unknown): void };
-        getWidgets(): { dict: { set(key: unknown, value: unknown): void } }[];
-      };
-    },
-    spec: NewFieldProperties,
-  ) => {
-    if (spec.required) field.enableRequired();
-    if (spec.readOnly) field.enableReadOnly();
-    const tooltip = spec.tooltip?.trim();
-    if (!tooltip) return;
-    for (const holder of [field.acroField, ...field.acroField.getWidgets()])
-      holder.dict.set(PDFName.of("TU"), PDFHexString.fromText(tooltip));
-  };
-
-  const edited = applyFieldEdits(doc, lib, frames, edits);
+  const edited = plan?.apply() ?? 0;
+  const before = (field: PDFField, spec: NewFormField) =>
+    props?.beforeAddToPage(field, spec, lib);
+  const after = (field: PDFField, spec: NewFormField) =>
+    props?.afterAddToPage(field, spec, lib, doc);
 
   for (const spec of specs) {
     const page = pages[spec.page - 1];
@@ -659,30 +543,10 @@ export async function createFormFields(
         const field = form.createTextField(name);
         if (spec.multiline) field.enableMultiline();
         if (spec.maxLength !== undefined) field.setMaxLength(spec.maxLength);
-        if (spec.comb) field.enableCombing();
-        if (spec.alignment) {
-          const q = quaddingOf(spec.alignment);
-          field.setAlignment(
-            [TextAlignment.Left, TextAlignment.Center, TextAlignment.Right][q]!,
-          );
-        }
-        presize(field, spec.fontSize);
+        before(field, spec);
         if (spec.defaultValue) field.setText(spec.defaultValue);
         field.addToPage(page, box);
-        keepAuto(field, spec.fontSize);
-        properties(field, spec);
-        if (spec.format) {
-          const { F, K } = formatScripts(spec.format);
-          const script = (js: string) =>
-            doc.context.obj({
-              S: "JavaScript",
-              JS: PDFHexString.fromText(js),
-            });
-          field.acroField.dict.set(
-            PDFName.of("AA"),
-            doc.context.obj({ F: script(F), K: script(K) }),
-          );
-        }
+        after(field, spec);
         break;
       }
       case "checkbox": {
@@ -693,7 +557,7 @@ export async function createFormFields(
         // first, the box carried /V /Yes with /AS /Off — "starts checked" in
         // the data, drawn unchecked by any viewer that paints /AS.
         if (spec.checked) field.check();
-        properties(field, spec);
+        after(field, spec);
         break;
       }
       case "dropdown": {
@@ -701,10 +565,9 @@ export async function createFormFields(
         field.addOptions(spec.options);
         if (spec.editable) field.enableEditing();
         if (spec.defaultValue) field.select(spec.defaultValue);
-        presize(field, spec.fontSize);
+        before(field, spec);
         field.addToPage(page, box);
-        keepAuto(field, spec.fontSize);
-        properties(field, spec);
+        after(field, spec);
         break;
       }
       case "optionlist": {
@@ -712,10 +575,9 @@ export async function createFormFields(
         field.addOptions(spec.options);
         if (spec.multiselect) field.enableMultiselect();
         if (spec.defaultValue) field.select(spec.defaultValue);
-        presize(field, spec.fontSize);
+        before(field, spec);
         field.addToPage(page, box);
-        keepAuto(field, spec.fontSize);
-        properties(field, spec);
+        after(field, spec);
         break;
       }
       case "radio": {
@@ -727,7 +589,7 @@ export async function createFormFields(
           if (at) field.addOptionToPage(option, page, place(at));
         });
         if (spec.defaultValue) field.select(spec.defaultValue);
-        properties(field, spec);
+        after(field, spec);
         break;
       }
     }

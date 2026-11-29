@@ -27,6 +27,7 @@ import {
 import type { PdfTextReader } from "./text";
 import { loadPdfjs } from "./pdfjs";
 import type {
+  PDFArray as PDFArrayT,
   PDFDict as PdfDict,
   PDFDocument,
   PDFObject,
@@ -527,10 +528,39 @@ export async function redactPdfByRemoval(
     verify.flatMap((v) => (v.source?.kind === "field" ? [v.source.name] : [])),
   );
   if (doomedFields.size > 0) {
-    const form = doc.getForm();
-    for (const field of form.getFields()) {
-      if (doomedFields.has(field.getName())) form.removeField(field);
-    }
+    // Taken apart by hand, walking the AcroForm's own tree — each chosen
+    // field out of its parent's list, its widgets off every page — rather
+    // than through pdf-lib's form API, which nothing here needs to redraw.
+    // The objects left behind are dropped by `pruneUnreachable`.
+    const { PDFArray, PDFDict, PDFHexString, PDFName, PDFRef, PDFString } = lib;
+    const walk = (list: PDFArrayT, prefix: string) => {
+      for (let i = list.size() - 1; i >= 0; i--) {
+        const ref = list.get(i);
+        const node = doc.context.lookup(ref);
+        if (!(node instanceof PDFDict)) continue;
+        const t = node.lookup(PDFName.of("T"));
+        const part =
+          t instanceof PDFString || t instanceof PDFHexString
+            ? t.decodeText()
+            : null;
+        const name =
+          part === null ? prefix : prefix ? `${prefix}.${part}` : part;
+        const kids = node.lookup(PDFName.of("Kids"));
+        if (part !== null && doomedFields.has(name)) {
+          const widgets = kids instanceof PDFArray ? kids.asArray() : [ref];
+          for (const page of pages)
+            for (const w of widgets)
+              if (w instanceof PDFRef) page.node.removeAnnot(w);
+          list.remove(i);
+        } else if (part !== null && kids instanceof PDFArray) {
+          walk(kids, name);
+        }
+      }
+    };
+    const fields = doc.catalog
+      .lookup(PDFName.of("AcroForm"), PDFDict)
+      ?.lookup(PDFName.of("Fields"));
+    if (fields instanceof PDFArray) walk(fields, "");
   }
 
   try {

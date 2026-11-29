@@ -7,7 +7,7 @@ import {
 } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { createFormFields, readFormContext } from "./create-forms";
-import { validateFieldEdits } from "./existing-fields";
+import { listExistingFields, validateFieldEdits } from "./existing-fields";
 import { applyFormValues, inspectFormFields } from "./forms";
 
 /**
@@ -62,7 +62,11 @@ function widgetsByPage(doc: PDFDocument): string[][] {
 
 describe("fields already in the PDF (audit create-forms#6)", () => {
   it("lists them with where each is drawn", async () => {
-    const context = await readFormContext(await threeFieldForm());
+    const bytes = await threeFieldForm();
+    const context = {
+      ...(await readFormContext(bytes)),
+      existingFields: await listExistingFields(bytes),
+    };
     expect(context.existingFields.map((f) => [f.name, f.kind])).toEqual([
       ["name", "text"],
       ["phone", "text"],
@@ -152,7 +156,11 @@ describe("fields already in the PDF (audit create-forms#6)", () => {
   });
 
   it("refuses edits a reader could not follow, in words", async () => {
-    const context = await readFormContext(await threeFieldForm());
+    const bytes = await threeFieldForm();
+    const context = {
+      ...(await readFormContext(bytes)),
+      existingFields: await listExistingFields(bytes),
+    };
     const problems = validateFieldEdits(
       context.existingFields,
       [

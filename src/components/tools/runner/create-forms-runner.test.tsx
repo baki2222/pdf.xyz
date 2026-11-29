@@ -17,7 +17,13 @@
  * dropped, read by the real engine, and the card is judged on what it shows.
  */
 import type { ReactNode } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PDFDocument } from "pdf-lib";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
@@ -94,6 +100,8 @@ async function openBuilder(size: [number, number]): Promise<void> {
       timeout: 10_000,
     },
   );
+  // A card's Field options are their own chunk (audit create-forms#5).
+  await screen.findByLabelText("Tooltip (optional)", {}, { timeout: 10_000 });
 }
 
 const createButton = () => screen.getByRole("button", { name: /create form/i });
@@ -341,6 +349,14 @@ async function openWith(bytes: Uint8Array): Promise<void> {
   await screen.findByRole(
     "button",
     { name: /create form/i },
+    { timeout: 10_000 },
+  );
+  // The list of existing fields is its own chunk, and reads the PDF itself.
+  await waitFor(
+    () =>
+      expect(
+        document.querySelectorAll("[data-existing-field]").length,
+      ).toBeGreaterThan(0),
     { timeout: 10_000 },
   );
 }

@@ -168,9 +168,12 @@ describe("Redact PDF: whole pages", () => {
 describe("Redact PDF: flatten only pages with boxes (audit redact-pdf#6)", () => {
   it("off by default; ticked, the engine is asked for marked pages only and the result says how many", async () => {
     await renderEditor();
-    const box = screen.getByRole("checkbox", {
-      name: /Flatten only pages with boxes/,
-    }) as HTMLInputElement;
+    // Its own chunk (see redact-marked-option.tsx): it arrives after the page.
+    const box = (await screen.findByRole(
+      "checkbox",
+      { name: /Flatten only pages with boxes/ },
+      { timeout: 10_000 },
+    )) as HTMLInputElement;
     expect(box.checked).toBe(false);
     expect(screen.getByText(/Output is rasterized\./)).toBeTruthy();
     fireEvent.click(box);
@@ -190,6 +193,12 @@ describe("Redact PDF: flatten only pages with boxes (audit redact-pdf#6)", () =>
 
   it("is offered only with Flatten every page", async () => {
     await renderEditor();
+    // Health: it IS offered first, so its absence below is the method's doing.
+    await screen.findByRole(
+      "checkbox",
+      { name: /Flatten only pages with boxes/ },
+      { timeout: 10_000 },
+    );
     fireEvent.click(
       screen.getByRole("radio", { name: "Remove text under boxes" }),
     );

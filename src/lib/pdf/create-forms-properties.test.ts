@@ -8,11 +8,8 @@ import {
   PDFString,
 } from "pdf-lib";
 import { describe, expect, it } from "vitest";
-import {
-  createFormFields,
-  validateFormFields,
-  type NewFormField,
-} from "./create-forms";
+import { createFormFields, type NewFormField } from "./create-forms";
+import { propertyProblems } from "./field-properties-apply";
 import {
   DATE_PATTERNS,
   FIELD_ALIGNMENTS,
@@ -236,9 +233,8 @@ describe("per-field properties (audit create-forms#5)", () => {
   });
 
   it("refuses combinations a reader cannot honour, in words", () => {
-    const size = [{ width: PAGE[0], height: PAGE[1] }];
-    const problems = (spec: NewFormField) =>
-      validateFormFields([spec], size).map((e) => e.message);
+    // The engine refuses these too (createFormFields runs the same check).
+    const problems = (spec: NewFormField) => propertyProblems(spec);
     expect(problems({ type: "text", name: "a", ...at(0), comb: true })).toEqual(
       ["Comb boxes need a max length: one box for each character."],
     );
@@ -273,6 +269,14 @@ describe("per-field properties (audit create-forms#5)", () => {
         defaultValue: "2026-02-30",
       }),
     ).toEqual(['Default text "2026-02-30" is not a date in yyyy-mm-dd.']);
+  });
+
+  it("the engine refuses them too, before writing anything (the composed chain)", async () => {
+    await expect(
+      createFormFields(await blank(), [
+        { type: "text", name: "a", ...at(0), comb: true },
+      ]),
+    ).rejects.toThrow(/Comb boxes need a max length/);
   });
 
   it("the leaf's lists and builders agree with each other", () => {

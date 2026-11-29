@@ -3,23 +3,13 @@
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { Download, Layers, ShieldCheck, TriangleAlert } from "lucide-react";
+// The engine loads when a file is inspected or flattened, not with the page.
+import type { FlattenResult, FormInspection } from "@/lib/pdf/flatten";
 import {
   DYNAMIC_XFA_MESSAGE,
   flattenDownloadName,
-  flattenPdf,
-  inspectForm,
-  type FlattenResult,
-  type FormInspection,
-} from "@/lib/pdf/flatten";
-import type { FlattenImagesResult } from "@/lib/pdf/flatten-images";
-import {
-  DEFAULT_FLATTEN_IMAGE_DPI,
-  FLATTEN_IMAGE_DPIS,
-  FLATTEN_METHODS,
-  type FlattenImageDpi,
-  type FlattenMethod,
-} from "@/lib/pdf/flatten-images-options";
-import { outputName } from "@/lib/pdf/files";
+} from "@/lib/pdf/flatten-copy";
+import type { ImagesOutcome } from "./flatten-images-panel";
 import { downloadBytes } from "@/lib/pdf/browser";
 import { buttonVariants } from "@/components/ui/button";
 import { formatBytes } from "@/lib/utils";
@@ -29,7 +19,6 @@ import {
   RunButton,
   RunnerSection,
   Spinner,
-  UndecodedImagesNotice,
   outputFile,
   useAsyncRun,
 } from "./runner-kit";
@@ -39,7 +28,7 @@ import {
   SinglePdfRunner,
   type SinglePdfBatch,
 } from "./single-pdf-runner";
-import { CheckboxField, PrivacyLine, SegmentedControl } from "./stamp-controls";
+import { CheckboxField, PrivacyLine } from "./stamp-controls";
 import {
   FLATTEN_MARKUP_HINT,
   FLATTEN_MARKUP_LABEL,
@@ -72,6 +61,9 @@ const FlattenBatch = dynamic(
 );
 const batch = (props: SinglePdfBatch) => <FlattenBatch {...props} />;
 
+/** "Flatten to images" (audit flatten-pdf#4): its own chunk, see there. */
+type ImagesPanel = typeof import("./flatten-images-panel");
+
 export function FlattenRunner() {
   return (
     <SinglePdfRunner
@@ -93,24 +85,25 @@ export function FlattenEditor({
   onReset: () => void;
 }) {
   const { busy, error, result, run, reset } = useAsyncRun<
-    FlattenResult | (FlattenImagesResult & { images: true })
+    FlattenResult | ImagesOutcome
   >();
   const [inspection, setInspection] = useState<FormInspection | null>(null);
   const [countError, setCountError] = useState<string | null>(null);
   // Off by default (audit flatten-pdf#3): fields only, as the page has
   // always said; ticked, comments and markup are drawn in too.
   const [markup, setMarkup] = useState(false);
-  // Audit flatten-pdf#4: every page as one picture, at a stated resolution.
-  const [method, setMethod] = useState<FlattenMethod>("fields");
-  const [dpi, setDpi] = useState<FlattenImageDpi>(DEFAULT_FLATTEN_IMAGE_DPI);
-  const [progress, setProgress] = useState<{
-    done: number;
-    total: number;
-  } | null>(null);
+  // Audit flatten-pdf#4: the resolution "Flatten to images" will use, or
+  // null for "Flatten form fields"; the choice and the run are its chunk's.
+  const [imagesDpi, setImagesDpi] = useState<number | null>(null);
+  const [panel, setPanel] = useState<ImagesPanel | null>(null);
+  useEffect(() => {
+    import("./flatten-images-panel").then(setPanel, () => {});
+  }, []);
 
   useEffect(() => {
     let alive = true;
-    inspectForm(pdf.bytes)
+    import("@/lib/pdf/flatten")
+      .then((engine) => engine.inspectForm(pdf.bytes))
       .then((found) => {
         if (alive) setInspection(found);
       })
@@ -126,70 +119,30 @@ export function FlattenEditor({
   }, [pdf.bytes]);
 
   const onRun = () => {
-    if (method === "images") {
-      setProgress({ done: 0, total: pdf.pageCount });
-      void run(async () => {
-        const { flattenToImages } = await import("@/lib/pdf/flatten-images");
-        const done = await flattenToImages(pdf.bytes, {
-          dpi,
-          onProgress: (d, total) => setProgress({ done: d, total }),
-        });
-        return { ...done, images: true as const };
-      });
+    if (imagesDpi !== null && panel) {
+      void run(() => panel.runImages(pdf.bytes, imagesDpi));
       return;
     }
-    void run(() => flattenPdf(pdf.bytes, { annotations: markup }));
+    void run(async () =>
+      (await import("@/lib/pdf/flatten")).flattenPdf(pdf.bytes, {
+        annotations: markup,
+      }),
+    );
   };
 
-  if (result && "images" in result) {
-    const name = outputName(pdf.file.name || "document", "flattened");
-    const plural = result.pageCount === 1 ? "" : "s";
+  if (result && "images" in result && panel) {
     return (
-      <ResultPanel
-        title="Pages flattened to images"
-        tone="ok"
-        summary={`${result.pageCount} page${plural} saved as pictures at ${result.dpi} DPI · ${formatBytes(result.bytes.byteLength)}`}
+      <panel.ImagesResult
+        result={result}
+        pdf={pdf}
+        signedWarning={SIGNED_PDF_WARNING}
         onReset={onReset}
-        output={outputFile(result.bytes, name)}
         onAdjust={reset}
-        expectedPages={pdf.pageCount}
-      >
-        <div className="flex flex-col gap-3">
-          <p className="text-muted max-w-2xl text-sm">
-            Each page is now one picture. Its text cannot be selected, copied or
-            searched, and nothing on it can be filled in or edited. Links,
-            bookmarks, attachments and the document details are not in the copy.
-          </p>
-          {result.cappedPages.length > 0 && (
-            <p className="text-warn max-w-2xl text-sm">
-              {result.cappedPages.length === 1 ? "Page" : "Pages"}{" "}
-              {result.cappedPages.join(", ")}{" "}
-              {result.cappedPages.length === 1 ? "is" : "are"} too large for{" "}
-              {result.dpi} DPI in a browser, so{" "}
-              {result.cappedPages.length === 1 ? "it was" : "they were"} saved
-              at a lower resolution.
-            </p>
-          )}
-          {result.undecodedImages > 0 && (
-            <UndecodedImagesNotice count={result.undecodedImages} />
-          )}
-          {result.signed && (
-            <p className="text-warn max-w-2xl text-sm">{SIGNED_PDF_WARNING}</p>
-          )}
-          <button
-            type="button"
-            onClick={() => downloadBytes(result.bytes, name)}
-            className={buttonVariants({ variant: "primary", size: "lg" })}
-          >
-            <Download className="size-4" aria-hidden />
-            Download flattened PDF
-          </button>
-        </div>
-      </ResultPanel>
+      />
     );
   }
 
-  if (result) {
+  if (result && !("images" in result)) {
     const flattened =
       result.flattenedFields > 0 || result.flattenedAnnotations > 0;
     const markupDone =
@@ -364,41 +317,9 @@ export function FlattenEditor({
         )}
       </RunnerSection>
 
-      <RunnerSection title="Method">
-        <div className="flex flex-col gap-3">
-          <SegmentedControl<FlattenMethod>
-            label="Flatten method"
-            value={method}
-            onChange={setMethod}
-            options={FLATTEN_METHODS.map((m) => ({
-              value: m.id,
-              label: m.label,
-            }))}
-          />
-          {method === "images" && (
-            <>
-              <SegmentedControl<`${FlattenImageDpi}`>
-                label="Picture resolution"
-                value={`${dpi}`}
-                onChange={(v) => setDpi(Number(v) as FlattenImageDpi)}
-                options={FLATTEN_IMAGE_DPIS.map((d) => ({
-                  value: `${d}` as const,
-                  label: `${d} DPI`,
-                }))}
-              />
-              <p className="text-muted max-w-2xl text-sm">
-                Every page becomes one picture, with form answers and comments
-                drawn as they show now. Nothing in the copy can be selected,
-                copied, searched or edited, and links, bookmarks, attachments
-                and document details are left out. A higher resolution keeps
-                small print sharper and makes a larger file.
-              </p>
-            </>
-          )}
-        </div>
-      </RunnerSection>
+      {panel && <panel.FlattenMethodChoice onChange={setImagesDpi} />}
 
-      {method === "fields" && (
+      {imagesDpi === null && (
         <CheckboxField
           label="Also flatten comments and markup"
           checked={markup}
@@ -420,17 +341,11 @@ export function FlattenEditor({
             busy={busy}
             disabled={blocked}
             busyLabel={
-              method === "images"
-                ? progress
-                  ? `Drawing page ${Math.min(progress.done + 1, progress.total)} of ${progress.total}…`
-                  : "Flattening…"
-                : resaveOnly
-                  ? "Saving…"
-                  : "Flattening…"
+              resaveOnly && imagesDpi === null ? "Saving…" : "Flattening…"
             }
           >
             <Layers className="size-4" aria-hidden />
-            {method === "images"
+            {imagesDpi !== null
               ? "Flatten to images"
               : resaveOnly
                 ? "Re-save PDF"
