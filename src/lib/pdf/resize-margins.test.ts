@@ -210,3 +210,73 @@ describe("the preview's plan is the engine's plan", () => {
     ).toEqual(resizePagePlan(frame, options));
   });
 });
+
+describe("each margin lands on its own side, exactly (review of lane w2, 2026-11-29)", () => {
+  // Every case above had equal top and bottom margins, and one-sided `>=`
+  // checks: a mutant that printed the Top margin at the bottom passed 10/10,
+  // and one adding 5 pt to the top on a /Rotate 90 page passed too. Here top
+  // and bottom differ, left and right differ, the positions are exact, and
+  // every quarter turn is read as the reader sees the page.
+  const margins: ResizeMargins = { top: 150, right: 30, bottom: 10, left: 20 };
+  for (const rotate of [0, 90, 180, 270]) {
+    it(`fit, /Rotate ${rotate}`, async () => {
+      // A square page: the same shape as viewed at every turn.
+      const out = await resizePdf(await cornerPdf(600, 600, rotate), {
+        ...A4,
+        orientation: "portrait",
+        mode: "fit",
+        margins,
+      });
+      const c = await corners(out.bytes);
+      // Room inside the margins: 545.28 wide, 681.89 tall. The square fills
+      // the width and is centred in the height.
+      const roomW = A4.width - 20 - 30;
+      const roomH = A4.height - 150 - 10;
+      expect(c.left).toBeCloseTo(20, 1);
+      expect(c.right).toBeCloseTo(20 + roomW, 1);
+      expect(c.top).toBeCloseTo(150 + (roomH - roomW) / 2, 1);
+      expect(c.bottom).toBeCloseTo(150 + (roomH + roomW) / 2, 1);
+    });
+
+    it(`canvas, /Rotate ${rotate}`, async () => {
+      const out = await resizePdf(await cornerPdf(300, 300, rotate), {
+        width: 500,
+        height: 500,
+        orientation: "portrait",
+        mode: "canvas",
+        margins,
+      });
+      const c = await corners(out.bytes);
+      // Room inside the margins: 450 wide (x 20..470), 340 tall (y 150..490).
+      expect(c.left).toBeCloseTo(20 + (450 - 300) / 2, 1);
+      expect(c.top).toBeCloseTo(150 + (340 - 300) / 2, 1);
+      expect(c.right - c.left).toBeCloseTo(300, 1);
+      expect(c.bottom - c.top).toBeCloseTo(300, 1);
+    });
+  }
+
+  it("canvas: content larger than the room runs past the margins to the edge, as the copy says", async () => {
+    // A 600 pt page on a 500 pt canvas with 50 pt margins: centred in the
+    // 400 pt room, it starts at 50 + (400 - 600) / 2 = -50, past the edge.
+    // pdf.js leaves out text drawn off the page, so the place is read from
+    // the plan, which "places the page where the saved file puts it" above
+    // holds to the saved file.
+    const plan = await resizePreviewPlan(await cornerPdf(600, 600), 0, {
+      width: 500,
+      height: 500,
+      orientation: "portrait",
+      mode: "canvas",
+      margins: { top: 50, right: 50, bottom: 50, left: 50 },
+    });
+    expect(plan.page.x).toBeCloseTo(-50, 1);
+    expect(plan.page.y).toBeCloseTo(-50, 1);
+    const { getToolContent } = await import("@/lib/tools/content");
+    const copy = getToolContent("resize-pdf")!;
+    const said = [...copy.intro, ...copy.useCases.map((u) => u.body)].filter(
+      (t) => /margin/i.test(t) && /Change canvas only/.test(t),
+    );
+    // Health check: the intro and the use case both speak of canvas margins.
+    expect(said.length).toBeGreaterThanOrEqual(2);
+    for (const text of said) expect(text).toMatch(/runs past/);
+  });
+});

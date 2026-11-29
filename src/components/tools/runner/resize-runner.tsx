@@ -381,7 +381,7 @@ export function ResizeEditor({
               <p className="text-muted text-xs">
                 {mode === "fit"
                   ? "The content is scaled to fit inside the margins, so it stays at least that far from each edge of the new page."
-                  : "The content keeps its size and is centred inside the margins, so a wider left margin moves it right."}
+                  : "The content keeps its size and is centred inside the margins, so a wider left margin moves it right. Content larger than the room left still runs past them to the edge."}
               </p>
               {marginProblem && <ErrorNote message={marginProblem} />}
             </>
