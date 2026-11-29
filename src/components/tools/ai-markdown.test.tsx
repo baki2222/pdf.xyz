@@ -703,10 +703,10 @@ describe("bounded", () => {
    * tick is noise), divided by the prose's best of three such samples.
    * K = 100 comes from the audit's dev-host figures (repaired stars and
    * underscores about 27x cold; `CLOSER_TRIES` 4096 puts open strong near
-   * 131x) and is NOT a CI figure — no CI run has printed one — so both
-   * bounds record (measure mode) until the harvest has five CI runs, one of
-   * them slow; then the bound is set at 2x the CI maximum or more. Both
-   * are on the pending list (src/tests/wall-clock-pending.ts), not
+   * 131x) and was NOT a CI figure. Both bounds recorded (measure mode)
+   * until the 2026-11-29 harvest: 10 CI runs, 4 on slow runners, CI max
+   * 24x against 100 and 316 ms against 1,500. Both now ASSERT. They were
+   * on the pending list (src/tests/wall-clock-pending.ts), not
    * witnessed: `reached` (every shape reaches the code it is named for,
    * asserted here so the timing is of the work its name promises) cannot
    * see a cost — `CLOSER_TRIES` 4096 left it true and this test green
@@ -737,11 +737,9 @@ describe("bounded", () => {
       const reached = reaches(name, reachOf(blocks));
       expect(reached, name).toBe(true);
       expectRatioBelow("ai-markdown-shape-vs-prose", perCall, prose, 100, {
-        mode: "measure",
         instance: name,
       });
       expectFasterThan("ai-markdown-shape-ceiling", perCall, 1_500, {
-        mode: "measure",
         instance: name,
       });
     }
