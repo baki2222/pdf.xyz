@@ -131,6 +131,29 @@ function contentSecurityPolicy() {
 }
 
 /**
+ * The Permissions-Policy, one list for every page. `cameraAllow` is the
+ * camera's allowlist: "()" (off) everywhere, "(self)" only on the page that
+ * captures pages with a computer's webcam (Scan to PDF, audit scan-to-pdf#2;
+ * `src/deploy/camera-permission.test.ts` holds that to the pages whose
+ * runner is the scan runner, and every other directive to the site's).
+ */
+function permissionsPolicy(cameraAllow = "()") {
+  return [
+    "accelerometer=()",
+    "autoplay=()",
+    "browsing-topics=()",
+    `camera=${cameraAllow}`,
+    "display-capture=()",
+    "geolocation=()",
+    "gyroscope=()",
+    "interest-cohort=()",
+    "microphone=()",
+    "payment=()",
+    "usb=()",
+  ].join(", ");
+}
+
+/**
  * Security headers applied to every response. These harden the app without
  * touching the client-side PDF pipeline.
  */
@@ -140,22 +163,7 @@ function securityHeaders() {
     { key: "X-Content-Type-Options", value: "nosniff" },
     { key: "X-Frame-Options", value: "DENY" },
     { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-    {
-      key: "Permissions-Policy",
-      value: [
-        "accelerometer=()",
-        "autoplay=()",
-        "browsing-topics=()",
-        "camera=()",
-        "display-capture=()",
-        "geolocation=()",
-        "gyroscope=()",
-        "interest-cohort=()",
-        "microphone=()",
-        "payment=()",
-        "usb=()",
-      ].join(", "),
-    },
+    { key: "Permissions-Policy", value: permissionsPolicy() },
     { key: "X-DNS-Prefetch-Control", value: "on" },
     { key: "X-Permitted-Cross-Domain-Policies", value: "none" },
     { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
@@ -460,6 +468,16 @@ const nextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders() },
+      {
+        // Scan to PDF may ask for the camera (its webcam capture); a later
+        // rule overrides an earlier one for the same key, so this page alone
+        // gets camera=(self). The microphone stays off: the stream asks for
+        // video only.
+        source: "/tools/scan-to-pdf",
+        headers: [
+          { key: "Permissions-Policy", value: permissionsPolicy("(self)") },
+        ],
+      },
       {
         // The crawler files served from the app's metadata routes (plus the
         // sitemap index, whose Route Handler also sets this itself). This rule

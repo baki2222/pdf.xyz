@@ -276,7 +276,11 @@ describe("Scan to PDF · photo formats", () => {
     0x38, 0x20,
   ]);
 
-  async function add(name: string, type: string, bytes: Uint8Array<ArrayBuffer>) {
+  async function add(
+    name: string,
+    type: string,
+    bytes: Uint8Array<ArrayBuffer>,
+  ) {
     const { container } = render(withAppRouter(<ScanRunner />));
     const file = new File([bytes], name, { type });
     fireEvent.change(container.querySelector('input[type="file"]')!, {
@@ -297,5 +301,87 @@ describe("Scan to PDF · photo formats", () => {
       undefined,
       { timeout: 4_000 },
     );
+  });
+});
+
+/**
+ * Audit scan-to-pdf#2 (2026-11-29): on a computer, Take photo opened only the
+ * file picker. With a mouse pointer and a camera API it now asks for the
+ * camera and opens a live view; when the camera is refused or missing it
+ * says so plainly and offers the file picker. jsdom has neither API, so both
+ * are stubbed per test (globals, never a module mock).
+ */
+describe("Scan to PDF · webcam", () => {
+  function desktopWith(getUserMedia: () => Promise<unknown>) {
+    vi.stubGlobal(
+      "matchMedia",
+      (query: string) =>
+        ({
+          matches: query === "(pointer: fine)",
+          media: query,
+          addEventListener() {},
+          removeEventListener() {},
+        }) as unknown as MediaQueryList,
+    );
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia: vi.fn(getUserMedia) },
+    });
+  }
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, "mediaDevices");
+  });
+
+  it("opens a live camera view when the camera is allowed", async () => {
+    const stop = vi.fn();
+    desktopWith(() => Promise.resolve({ getTracks: () => [{ stop }] }));
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    render(withAppRouter(<ScanRunner />));
+    fireEvent.click(screen.getByRole("button", { name: "Take photo" }));
+    await screen.findByRole("group", { name: "Camera" }, { timeout: 4_000 });
+    expect(screen.getByRole("button", { name: "Capture page" })).toBeTruthy();
+    expect(
+      (navigator.mediaDevices.getUserMedia as ReturnType<typeof vi.fn>).mock
+        .calls[0]![0],
+    ).toMatchObject({ audio: false });
+    // Done closes the view and turns the camera off.
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(stop).toHaveBeenCalled(), { timeout: 4_000 });
+    expect(screen.queryByRole("group", { name: "Camera" })).toBeNull();
+  });
+
+  it("falls back to the file picker, saying why, when the camera is refused", async () => {
+    desktopWith(() =>
+      Promise.reject(new DOMException("denied", "NotAllowedError")),
+    );
+    const { container } = render(withAppRouter(<ScanRunner />));
+    const picker = container.querySelector<HTMLInputElement>(
+      "input[data-scan-camera]",
+    )!;
+    const opened = vi.spyOn(picker, "click");
+    fireEvent.click(screen.getByRole("button", { name: "Take photo" }));
+    const alert = await screen.findByRole("alert", undefined, {
+      timeout: 4_000,
+    });
+    expect(alert.textContent).toContain("The camera was not allowed");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Choose photos instead" }),
+    );
+    expect(opened).toHaveBeenCalledTimes(1);
+  });
+
+  it("control: on a touch phone the button opens the file input directly", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      () => ({ matches: false }) as unknown as MediaQueryList,
+    );
+    const { container } = render(withAppRouter(<ScanRunner />));
+    const picker = container.querySelector<HTMLInputElement>(
+      "input[data-scan-camera]",
+    )!;
+    const opened = vi.spyOn(picker, "click");
+    fireEvent.click(screen.getByRole("button", { name: "Take photo" }));
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("group", { name: "Camera" })).toBeNull();
   });
 });

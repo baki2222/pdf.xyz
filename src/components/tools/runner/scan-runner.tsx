@@ -58,6 +58,12 @@ import {
   HandoffProblem,
 } from "./handoff-notice";
 import { PrivacyLine } from "./stamp-controls";
+import {
+  CAMERA_FALLBACK_LABEL,
+  ScanCamera,
+  cameraProblem,
+  wantsLiveCamera,
+} from "./scan-camera";
 import { useToolHandoff } from "./use-tool-handoff";
 
 /** Labels the page's steps and answers quote — one owner each. */
@@ -448,10 +454,15 @@ export function ScanRunner() {
 }
 
 /**
- * The camera: a file input with `capture="environment"`, which on a phone
- * opens the rear camera straight away (no permission prompt, no
- * getUserMedia) and on a desktop opens the ordinary file picker. One photo
- * per opening on most phones — so it stays on screen as "add the next page".
+ * The camera. On a phone: a file input with `capture="environment"`, which
+ * opens the rear camera straight away (no permission prompt). One photo per
+ * opening on most phones, so it stays on screen as "add the next page".
+ *
+ * On a computer (a mouse pointer, and a browser that can stream a camera):
+ * a live view (`./scan-camera`, audit scan-to-pdf#2), opened with
+ * `getUserMedia` on the press, capturing as many pages as the reader likes.
+ * With no camera or no permission it says so plainly and offers the file
+ * picker, the same input, instead.
  */
 function CameraButton({
   onFiles,
@@ -463,12 +474,43 @@ function CameraButton({
   again: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const [stream, setStream] = useState<MediaStream | null>(null);
+  const [opening, setOpening] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const open = async () => {
+    setProblem(null);
+    if (!wantsLiveCamera()) {
+      inputRef.current?.click();
+      return;
+    }
+    setOpening(true);
+    try {
+      setStream(
+        await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "environment", width: { ideal: 1920 } },
+          audio: false,
+        }),
+      );
+    } catch (err) {
+      setProblem(cameraProblem(err));
+    } finally {
+      setOpening(false);
+    }
+  };
+  if (stream)
+    return (
+      <ScanCamera
+        stream={stream}
+        onFiles={onFiles}
+        onClose={() => setStream(null)}
+      />
+    );
   return (
     <div className="flex flex-col gap-1.5">
       <button
         type="button"
         onClick={() => {
-          if (!disabled) inputRef.current?.click();
+          if (!disabled && !opening) void open();
         }}
         aria-disabled={disabled || undefined}
         className={cn(
@@ -498,9 +540,26 @@ function CameraButton({
           if (files.length) onFiles(files);
         }}
       />
+      {problem && (
+        <div role="alert" className="flex flex-col gap-1.5">
+          <p className="text-warn text-sm">{problem}</p>
+          <button
+            type="button"
+            onClick={() => inputRef.current?.click()}
+            className={cn(
+              buttonVariants({ variant: "secondary", size: "lg" }),
+              "w-full sm:w-auto sm:self-start",
+            )}
+          >
+            <FileImage className="size-4" aria-hidden />
+            {CAMERA_FALLBACK_LABEL}
+          </button>
+        </div>
+      )}
       <p className="text-muted text-xs">
-        On a phone this opens the camera. Lay the page flat in good light and
-        fill the frame with it — the photo is used as framed.
+        On a phone this opens the camera; on a computer, its webcam, if it has
+        one. Lay the page flat in good light and fill the frame with it — the
+        photo is used as framed.
       </p>
     </div>
   );
