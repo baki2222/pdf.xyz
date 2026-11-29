@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { pdfPageImages } from "./client-proof/artifacts";
 import { waitForHydration } from "./helpers";
 
@@ -9,14 +9,37 @@ import { waitForHydration } from "./helpers";
  * moving picture — no real camera is opened). Proven at the points of
  * consumption: the served Permissions-Policy lets this page alone ask for the
  * camera; two captured frames become a downloaded PDF of two image pages;
- * and with the camera refused the page says so and offers the file picker.
+ * and when the browser does not hand over the camera the page says so and
+ * offers the file picker (`e2e/scan-camera-refused.spec.ts`, its own file:
+ * the launch flags differ, and they are set per file).
+ *
+ * MEASURED 2026-11-29 (Playwright's headless Chromium, Windows): with the
+ * fake device but no prompt answer, `getUserMedia` rejects with
+ * NotSupportedError even after `grantPermissions(["camera"])`, and
+ * `--deny-permission-prompts` gives the same; `--use-fake-ui-for-media-stream`
+ * answers the prompt with "allow". So the capture runs with that flag, the
+ * browser's own refusal is the run without it, and a refusal BY THE READER
+ * (NotAllowedError, which this browser cannot be made to raise) is a stubbed
+ * rejection, to check the words the page gives for it.
  */
 
 test.use({
-  launchOptions: { args: ["--use-fake-device-for-media-stream"] },
+  launchOptions: {
+    args: [
+      "--use-fake-device-for-media-stream",
+      "--use-fake-ui-for-media-stream",
+    ],
+  },
 });
 
 const UI_TIMEOUT = 30_000;
+
+async function pressTakePhoto(page: Page) {
+  await page.goto("/tools/scan-to-pdf");
+  const take = page.getByRole("button", { name: "Take photo", exact: true });
+  await waitForHydration(take);
+  await take.click();
+}
 
 test("the scan page alone may ask for the camera (served header)", async ({
   request,
@@ -32,13 +55,8 @@ test("the scan page alone may ask for the camera (served header)", async ({
 
 test("two pages captured with the webcam become a two-page PDF", async ({
   page,
-  context,
 }) => {
-  await context.grantPermissions(["camera"]);
-  await page.goto("/tools/scan-to-pdf");
-  const take = page.getByRole("button", { name: "Take photo", exact: true });
-  await waitForHydration(take);
-  await take.click();
+  await pressTakePhoto(page);
   const camera = page.getByRole("group", { name: "Camera" });
   await expect(camera).toBeVisible({ timeout: UI_TIMEOUT });
   const capture = camera.getByRole("button", { name: "Capture page" });
@@ -55,6 +73,12 @@ test("two pages captured with the webcam become a two-page PDF", async ({
   });
   await camera.getByRole("button", { name: "Done" }).click();
   await expect(camera).toHaveCount(0, { timeout: UI_TIMEOUT });
+  // Done turned the camera off: no live track is left in the page.
+  expect(
+    await page.evaluate(() =>
+      [...document.querySelectorAll("video")].some((v) => v.srcObject !== null),
+    ),
+  ).toBe(false);
 
   await page.locator("main [data-run-trigger]").first().click();
   const button = page.getByRole("button", { name: "Download PDF" });
@@ -69,26 +93,4 @@ test("two pages captured with the webcam become a two-page PDF", async ({
     expect(image!.width).toBeGreaterThan(100);
     expect(image!.height).toBeGreaterThan(100);
   }
-});
-
-test("with the camera refused, the page says so and offers the picker", async ({
-  page,
-}) => {
-  // No permission granted: headless Chromium refuses the request.
-  await page.goto("/tools/scan-to-pdf");
-  const take = page.getByRole("button", { name: "Take photo", exact: true });
-  await waitForHydration(take);
-  await take.click();
-  await expect(page.getByRole("alert")).toContainText(
-    /camera was not allowed|could not open the camera/,
-    { timeout: UI_TIMEOUT },
-  );
-  const [chooser] = await Promise.all([
-    page.waitForEvent("filechooser", { timeout: UI_TIMEOUT }),
-    page.getByRole("button", { name: "Choose photos instead" }).click(),
-  ]);
-  expect(chooser.isMultiple()).toBe(true);
-  await expect(page.getByRole("group", { name: "Camera" })).toHaveCount(0, {
-    timeout: UI_TIMEOUT,
-  });
 });
