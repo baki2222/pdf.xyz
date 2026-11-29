@@ -23,6 +23,10 @@ export async function pageTextBoxes(
     Pick<typeof import("pdfjs-dist"), "getDocument">
   > = loadPdfjs,
 ): Promise<PageTextBox[]> {
+  // The same refusal every pdf.js open makes first: a file whose streams
+  // would decode past the budget is not handed to pdf.js at all.
+  const guard = await import("./pdfjs-guard");
+  await guard.preflightPdfjsOpen(bytes);
   const pdfjs = await loadReader();
   const task = pdfjs.getDocument({
     data: bytes.slice(),
