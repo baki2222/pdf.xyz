@@ -41,7 +41,7 @@ import { workerBatchPageSentence } from "@/lib/batch/worker-copy";
  *    the two page-setup controls were for an .xlsx only; a .csv, .xls or
  *    .ods is now saved as .xlsx by LibreOffice first and gets them too
  *    (heartbeat `sheetPageSetupAnyFormat`; the panel shows its .xlsx-only
- *    note only on a worker that does not prove it). No sheet picker, no password field. The uploader is mounted only when the badge reads "Secure worker".
+ *    note only on a worker that does not prove it). No sheet picker, no password field. The uploader is mounted only when the badge reads "Secure server".
  *  - download: runSecurityJob (pdf-security-client.ts) fetches the artifact
  *    BEFORE reporting success, and the Download button saves those in-memory
  *    bytes (`downloadBytes`). So the outputTtlMinutes expiry is the worker copy's
