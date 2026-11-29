@@ -814,7 +814,10 @@ describe("the copy's numbers are the rule's (pdf-to-word#2)", () => {
     expect(served).toContain(
       `a figure in its first row when it has only ${spelled[MIN_TEXT_TABLE_ROWS]} rows`,
     );
-  });
+    // Its own time limit, as the test below has: importing every tool
+    // page's content cold runs past vitest's 5 s default under a
+    // file-parallel run. A limit, not a timing check.
+  }, 30_000);
 
   /**
    * Review of pdf-to-word#2 (2026-11-28): the tables FAQ's refusal list and
