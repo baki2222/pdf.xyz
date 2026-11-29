@@ -191,6 +191,55 @@ describe("Redact PDF: flatten only pages with boxes (audit redact-pdf#6)", () =>
     ).toBeTruthy();
   });
 
+  it("names what couldn't be drawn into the pages without a box (verifier finding, 2026-11-29)", async () => {
+    const stub = redactRunnerDeps.redact;
+    redactRunnerDeps.redact = async (bytes, options) => ({
+      ...(await stub(bytes, options)),
+      notDrawn: ["the field “city” on page 1", "a sticky note on page 3"],
+    });
+    await renderEditor();
+    fireEvent.click(
+      await screen.findByRole(
+        "checkbox",
+        { name: /Flatten only pages with boxes/ },
+        { timeout: 10_000 },
+      ),
+    );
+    fireEvent.change(screen.getByLabelText("Whole pages"), {
+      target: { value: "2" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add whole pages" }));
+    fireEvent.click(screen.getByRole("button", { name: /Redact PDF/ }));
+    const notice = await screen.findByText(
+      /^Removed from the pages without a box/,
+      {},
+      { timeout: 5_000 },
+    );
+    expect(notice.textContent).toBe(
+      "Removed from the pages without a box, because they couldn't be drawn into the page: the field “city” on page 1; a sticky note on page 3.",
+    );
+  });
+
+  it("control: nothing listed, no notice", async () => {
+    await renderEditor();
+    fireEvent.click(
+      await screen.findByRole(
+        "checkbox",
+        { name: /Flatten only pages with boxes/ },
+        { timeout: 10_000 },
+      ),
+    );
+    fireEvent.change(screen.getByLabelText("Whole pages"), {
+      target: { value: "2" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add whole pages" }));
+    fireEvent.click(screen.getByRole("button", { name: /Redact PDF/ }));
+    await screen.findByText(/\(1 of 3 pages\)/, {}, { timeout: 5_000 });
+    expect(
+      screen.queryByText(/^Removed from the pages without a box/),
+    ).toBeNull();
+  });
+
   it("is offered only with Flatten every page", async () => {
     await renderEditor();
     // Health: it IS offered first, so its absence below is the method's doing.

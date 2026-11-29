@@ -48,7 +48,9 @@ const COPIED_PAGE_DROPS = [
  * carried: not its properties, XMP, bookmarks, attachments, form or
  * JavaScript, because the copy starts from an empty document and only pages
  * are copied into it. Pinned in `redact-marked-pages.test.ts` by scanning
- * every string and stream of the output.
+ * every string and stream of the output. Returns the file and, in the
+ * reader's words, what on the copied pages could not be drawn in and so was
+ * removed (see {@link notDrawnOn}).
  */
 export async function assembleMarkedPdf(
   source: Uint8Array,
@@ -56,7 +58,7 @@ export async function assembleMarkedPdf(
     RasterPage,
     "index" | "bytes" | "pageWidth" | "pageHeight" | "width" | "height"
   >[],
-): Promise<Uint8Array> {
+): Promise<{ bytes: Uint8Array; notDrawn: string[] }> {
   const lib = await loadPdfLib();
   const { PDFName, rgb } = lib;
   const src = await loadPdf(source);
@@ -73,6 +75,10 @@ export async function assembleMarkedPdf(
   // signature, a field with no look, an answer no shipped font draws, a link,
   // an attached file — is still removed with /Annots below.
   if (copied.length > 0) await drawAnswersAndComments(src, lib);
+  // What is still an annotation now was not drawn in, and goes with /Annots:
+  // named for the reader, as Flatten PDF names what it leaves (verifier
+  // finding, lane w3, 2026-11-29: it was removed without a word).
+  const notDrawn = copied.flatMap((i) => notDrawnOn(src, lib, i));
   for (const i of copied) {
     const node = src.getPage(i).node;
     for (const key of COPIED_PAGE_DROPS) node.delete(PDFName.of(key));
@@ -120,7 +126,66 @@ export async function assembleMarkedPdf(
       height: pageHeight,
     });
   }
-  return doc.save();
+  return { bytes: await doc.save(), notDrawn };
+}
+
+/** What a kind of annotation is called for the reader; the rest are comments. */
+const KIND_WORDS: Readonly<Record<string, string>> = {
+  Text: "a sticky note",
+  FreeText: "a text box",
+  Stamp: "a stamp",
+  Ink: "a drawing",
+  FileAttachment: "an attached file",
+  Redact: "a redaction mark not yet applied",
+  Sound: "a sound clip",
+  Movie: "a video",
+  Screen: "a media player",
+  RichMedia: "a media player",
+  "3D": "a 3D model",
+};
+
+/**
+ * What is still an annotation on page `index` once the answers and comments
+ * are drawn in — so what dropping /Annots removes — in the reader's words: a
+ * field by its name, anything else by its kind. Links and pop-ups are not
+ * listed: a link is not something a reader typed or drew, and a pop-up is
+ * part of the comment it belongs to.
+ */
+function notDrawnOn(
+  doc: PDFDocument,
+  lib: PdfLibModule,
+  index: number,
+): string[] {
+  const { PDFArray, PDFDict, PDFName, PDFString, PDFHexString } = lib;
+  const annots = doc.getPage(index).node.lookup(PDFName.of("Annots"));
+  if (!(annots instanceof PDFArray)) return [];
+  const out: string[] = [];
+  const page = `on page ${index + 1}`;
+  for (let i = 0; i < annots.size(); i++) {
+    const dict = annots.lookup(i);
+    if (!(dict instanceof PDFDict)) continue;
+    const subtype = dict.lookup(PDFName.of("Subtype"));
+    const kind = subtype instanceof PDFName ? subtype.decodeText() : "";
+    if (kind === "Link" || kind === "Popup") continue;
+    if (kind === "Widget") {
+      const parts: string[] = [];
+      let node: unknown = dict;
+      for (let depth = 0; node instanceof PDFDict && depth < 32; depth++) {
+        const t = node.lookup(PDFName.of("T"));
+        if (t instanceof PDFString || t instanceof PDFHexString)
+          parts.unshift(t.decodeText());
+        node = node.lookup(PDFName.of("Parent"));
+      }
+      out.push(
+        parts.length > 0
+          ? `the field “${parts.join(".")}” ${page}`
+          : `a form field ${page}`,
+      );
+      continue;
+    }
+    out.push(`${KIND_WORDS[kind] ?? "a comment"} ${page}`);
+  }
+  return out;
 }
 
 /**

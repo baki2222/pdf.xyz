@@ -30,6 +30,7 @@
 import { createRequire } from "node:module";
 import {
   PDFArray,
+  PDFBool,
   PDFDict,
   PDFDocument,
   PDFHexString,
@@ -340,5 +341,53 @@ describe("Flatten only the pages with boxes (audit redact-pdf#6)", () => {
     const out = await redactPdf(await contract(), { rects: [BOX], dpi: 72 });
     expect(out.flattenedPages).toEqual([1, 2, 3]);
     expect(await pageTexts(out.bytes)).toEqual(["", "", ""]);
+    expect(out.notDrawn ?? []).toEqual([]);
+  }, 60_000);
+
+  /*
+   * Verifier finding (lane w3, 2026-11-29): what could not be drawn into a
+   * page without a box (a field with no look, a sticky note with no look)
+   * was removed with /AcroForm and /Annots and the reader was told nothing,
+   * while Flatten PDF names each one. The result now lists them, read from
+   * what is actually left on the copied pages when they are dropped.
+   */
+  it("what can't be drawn into a page without a box is named, not silently removed", async () => {
+    const doc = await PDFDocument.load(await contract());
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const form = doc.getForm();
+    // On page 1 (copied) and page 2 (boxed): an Arabic answer that must be
+    // drawn afresh (/NeedAppearances), which no shipped face draws.
+    for (const [name, at] of [
+      ["unseen", 0],
+      ["boxed", 1],
+    ] as const) {
+      const field = form.createTextField(name);
+      field.addToPage(doc.getPage(at), {
+        x: 56,
+        y: 300,
+        width: 200,
+        height: 22,
+      });
+      field.updateAppearances(font);
+      field.acroField.dict.set(PDFName.of("V"), PDFHexString.fromText("مرحبا"));
+      form.markFieldAsClean(field.ref);
+    }
+    form.acroForm.dict.set(PDFName.of("NeedAppearances"), PDFBool.True);
+    const input = await doc.save({ updateFieldAppearances: false });
+    const out = await redactPdf(input, {
+      rects: [BOX],
+      dpi: 72,
+      onlyMarkedPages: true,
+    });
+    // The contract's sticky note on page 3 has no look either. Page 2 is a
+    // picture, so nothing on it is listed.
+    expect(out.notDrawn).toEqual([
+      "the field “unseen” on page 1",
+      "a sticky note on page 3",
+    ]);
+    // Positive control: the listed things are really gone from the download.
+    const saved = await PDFDocument.load(out.bytes);
+    expect(saved.getForm().getFields()).toEqual([]);
+    for (const i of [0, 2]) expect(parts(saved, i).annots).toBe(0);
   }, 60_000);
 });

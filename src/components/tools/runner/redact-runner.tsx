@@ -72,6 +72,8 @@ interface RedactOutcome {
   flattenedPages?: number[];
   /** Remove: chosen matches searched for again in the output, not found. */
   verified: number;
+  /** Flatten, only pages with boxes: what couldn't be drawn in, so went. */
+  notDrawn?: string[];
 }
 
 /**
@@ -298,6 +300,13 @@ export function RedactEditor({
       >
         {result.undecodedImages > 0 && (
           <UndecodedImagesNotice count={result.undecodedImages} redaction />
+        )}
+        {result.notDrawn && result.notDrawn.length > 0 && (
+          <p className="text-muted text-sm" role="status">
+            Removed from the pages without a box, because{" "}
+            {result.notDrawn.length === 1 ? "it" : "they"} couldn&apos;t be
+            drawn into the page: {result.notDrawn.join("; ")}.
+          </p>
         )}
         {result.verified > 0 && (
           <p className="text-muted text-sm" role="status">

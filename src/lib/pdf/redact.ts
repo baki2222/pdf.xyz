@@ -104,6 +104,12 @@ export interface RedactResult {
    * tool has, and pdfjs already knows it happened.
    */
   undecodedImages: number;
+  /**
+   * "Only pages with boxes": what on the pages copied through could not be
+   * drawn into them and was removed, in the reader's words ("the field
+   * “name” on page 3"). Empty when every page is a picture.
+   */
+  notDrawn?: string[];
 }
 
 /** A single problem with a proposed redaction rectangle. */
@@ -421,10 +427,12 @@ export async function redactPdf(
     throw new PdfEngineError("No pages could be rendered from this PDF.");
   }
 
+  const assembled = marked
+    ? await (await import("./redact-marked")).assembleMarkedPdf(bytes, pages)
+    : { bytes: await assembleRedactedPdf(pages), notDrawn: [] };
   return {
-    bytes: marked
-      ? await (await import("./redact-marked")).assembleMarkedPdf(bytes, pages)
-      : await assembleRedactedPdf(pages),
+    bytes: assembled.bytes,
+    notDrawn: assembled.notDrawn,
     pageCount: marked ? pageSizes.length : pages.length,
     flattenedPages: pages.map((page) => page.index + 1),
     redactionCount: rects.length,

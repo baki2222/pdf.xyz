@@ -1,6 +1,13 @@
 import { readFileSync } from "node:fs";
 import { test, expect } from "@playwright/test";
-import { PDFDocument, StandardFonts, degrees } from "pdf-lib";
+import {
+  PDFArray,
+  PDFDocument,
+  PDFName,
+  PDFString,
+  StandardFonts,
+  degrees,
+} from "pdf-lib";
 import { fileInput, waitForHydration } from "./helpers";
 import { pdfPageTexts } from "./client-proof/artifacts";
 
@@ -63,6 +70,7 @@ test("redact: only the boxed page is flattened; the others keep their text", asy
  * Review finding 3 (2026-11-29), through the page: on a filled form, the
  * answers typed on the pages WITHOUT a box were wiped (/Annots and /AcroForm
  * dropped whole). They are now drawn into those pages, a turned page too.
+ * What can't be drawn in (here a sticky note with no look) is named.
  */
 test("redact: answers typed on the pages without a box are still on them", async ({
   page,
@@ -89,6 +97,23 @@ test("redact: answers typed on the pages without a box are still on them", async
     });
     field.setText(`Visible answer ${n}`);
   }
+  // A sticky note with no look on page 2: it can't be drawn in, so it is
+  // removed, and the result names it (verifier finding, 2026-11-29).
+  const two = doc.getPage(1);
+  two.node.set(
+    PDFName.of("Annots"),
+    doc.context.obj([
+      ...(two.node.lookup(PDFName.of("Annots"), PDFArray)?.asArray() ?? []),
+      doc.context.register(
+        doc.context.obj({
+          Type: "Annot",
+          Subtype: "Text",
+          Rect: [400, 500, 420, 520],
+          Contents: PDFString.of("A note"),
+        }),
+      ),
+    ]),
+  );
   await page.goto("/tools/redact-pdf");
   const input = fileInput(page);
   await waitForHydration(input);
@@ -106,6 +131,11 @@ test("redact: answers typed on the pages without a box are still on them", async
   await expect(page.getByText(/\(1 of 3 pages\)/)).toBeVisible({
     timeout: WAIT_MS,
   });
+  await expect(
+    page.getByText(
+      "Removed from the pages without a box, because it couldn't be drawn into the page: a sticky note on page 2.",
+    ),
+  ).toBeVisible({ timeout: WAIT_MS });
   const saved = page.waitForEvent("download", { timeout: WAIT_MS });
   await page
     .getByRole("button", { name: /download redacted pdf/i })
