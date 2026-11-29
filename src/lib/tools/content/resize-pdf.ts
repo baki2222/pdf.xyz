@@ -26,7 +26,7 @@ const content: ToolContent = {
   useCases: [
     {
       title: "Several files at once",
-      body: `Add two or more PDFs and they open as a batch list, with one page size, Orientation and content choice for them all. Press Resize with the number of files and every page of each file is resized in turn, in your browser, with nothing uploaded; for a custom size or only some pages, open one file on its own. Download a file from its row, or press “Download all” for ${SETTINGS_BATCH_TOOLS["resize-pdf"].zipName}. ${batchLimitsSentence()}`,
+      body: `Add two or more PDFs and they open as a batch list, with one page size, Orientation and content choice for them all. Press Resize with the number of files and every page of each file is resized in turn, in your browser, with nothing uploaded; for a custom size, margins or only some pages, open one file on its own. Download a file from its row, or press “Download all” for ${SETTINGS_BATCH_TOOLS["resize-pdf"].zipName}. The batch adds no margin. ${batchLimitsSentence()}`,
     },
     {
       title: "Letter to A4, or A4 to Letter",
@@ -38,7 +38,7 @@ const content: ToolContent = {
     },
     {
       title: "Adding room for binding or notes",
-      body: "Change canvas only with a bigger size leaves the content at its size and adds a blank border around it, for hole punching, a stamp or handwritten notes.",
+      body: "Margins keep the content away from the new page's edges: set the same margin on all sides, or a wider left margin for a binding gutter or hole punching. With Scale content to fit the content shrinks to fit inside them; with Change canvas only it keeps its size and is centred inside them, so a wider left margin moves it right.",
     },
     {
       title: "A5 handouts from A4 pages",
@@ -57,7 +57,7 @@ const content: ToolContent = {
     },
     {
       title: "Choose how to resize",
-      body: "Under How to resize, pick Scale content to fit or Change canvas only. Under Pages, keep “All pages” or choose “Selected pages” and type a list such as 1-3, 5, or press the pages on the thumbnails below the box, each labelled with its size; a press updates the list, and Select all, Clear, Odd pages and Even pages pick in one go.",
+      body: "Under How to resize, pick Scale content to fit or Change canvas only. Under Margins, keep No margin, or choose Same on all sides or Per side and type how much room to leave at the edges, in mm, in or pt. Under Pages, keep “All pages” or choose “Selected pages” and type a list such as 1-3, 5, or press the pages on the thumbnails below the box, each labelled with its size; a press updates the list, and Select all, Clear, Odd pages and Even pages pick in one go.",
     },
     {
       title: "Resize and download",

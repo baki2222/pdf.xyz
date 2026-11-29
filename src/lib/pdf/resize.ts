@@ -2,7 +2,14 @@ import type { PDFDocument, PDFPage } from "pdf-lib";
 import { PdfEngineError, loadPdf } from "./engine";
 import { outputName } from "./files";
 import { IMAGE_PAGE_SIZES } from "./image-page-layout";
-import { visiblePageFrame, type Box, type PageRotation } from "./page-frame";
+import {
+  displayedPageSize,
+  viewToContent,
+  visiblePageFrame,
+  type Box,
+  type PageRotation,
+  type VisiblePageFrame,
+} from "./page-frame";
 import { loadPdfLib, type PdfLibModule } from "./pdf-lib";
 import { stampProducer } from "./stamp";
 
@@ -90,6 +97,206 @@ export interface ResizeOptions {
   mode: ResizeMode;
   /** 0-based pages to resize; omitted means every page. */
   pages?: number[];
+  /**
+   * Room kept clear at each edge of the new page, in points, on the page as
+   * a reader sees it (audit resize-pdf#4). Fit scales the content into the
+   * page minus these; canvas centres the content in that inner area, so a
+   * left margin moves it right. Absent means none, as before.
+   */
+  margins?: ResizeMargins;
+}
+
+/** Room at each edge of the new page, in points, as a reader sees it. */
+export interface ResizeMargins {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+/** The smallest room the margins may leave for the content, each way. */
+export const MIN_RESIZE_INNER_PT = 36;
+
+/**
+ * Why `margins` cannot be used on a `width × height` page (as read), or null:
+ * a negative or non-numeric margin, or margins that leave less than
+ * {@link MIN_RESIZE_INNER_PT} for the content either way.
+ */
+export function resizeMarginsProblem(
+  margins: ResizeMargins | undefined,
+  page: { width: number; height: number },
+): string | null {
+  if (!margins) return null;
+  const all = [margins.top, margins.right, margins.bottom, margins.left];
+  if (all.some((m) => !Number.isFinite(m) || m < 0))
+    return "Margins must be 0 or more points.";
+  if (
+    page.width - margins.left - margins.right < MIN_RESIZE_INNER_PT ||
+    page.height - margins.top - margins.bottom < MIN_RESIZE_INNER_PT
+  )
+    return `These margins leave less than ${MIN_RESIZE_INNER_PT} points (half an inch) for the content on a ${Math.round(page.width)} × ${Math.round(page.height)} pt page. Make them smaller.`;
+  return null;
+}
+
+/**
+ * One page's resize, planned once, for the engine and the preview alike
+ * (audit resize-pdf#6): `resizePdf` writes exactly this, and the preview
+ * draws exactly this.
+ */
+export interface ResizePagePlan {
+  mode: ResizeMode;
+  /** The new page as a reader sees it, in points. */
+  sheet: { width: number; height: number };
+  /**
+   * Where the old page, as a reader saw it, lands on the new one: points from
+   * the new page's TOP-left as read. Parts outside the sheet are cut off
+   * (canvas mode on a smaller page).
+   */
+  page: Box;
+  /** The new MediaBox and CropBox, in the page's content space. */
+  box: Box;
+  /** Fit only: the `cm` wrapped around the page's content. */
+  transform?: FitTransform;
+}
+
+/** A content-space point as read on a page whose box is `box`: top-left origin. */
+function contentToView(
+  x: number,
+  y: number,
+  box: Box,
+  rotation: PageRotation,
+): { x: number; y: number } {
+  const u = x - box.x;
+  const v = y - box.y;
+  const { width: w, height: h } = box;
+  switch (rotation) {
+    case 90:
+      return { x: v, y: u };
+    case 180:
+      return { x: w - u, y: v };
+    case 270:
+      return { x: h - v, y: w - u };
+    default:
+      return { x: u, y: h - v };
+  }
+}
+
+/** A content-space rectangle as read on a page whose box is `box`. */
+function rectToView(rect: Box, box: Box, rotation: PageRotation): Box {
+  const a = contentToView(rect.x, rect.y, box, rotation);
+  const b = contentToView(
+    rect.x + rect.width,
+    rect.y + rect.height,
+    box,
+    rotation,
+  );
+  return {
+    x: Math.min(a.x, b.x),
+    y: Math.min(a.y, b.y),
+    width: Math.abs(a.x - b.x),
+    height: Math.abs(a.y - b.y),
+  };
+}
+
+/**
+ * The margins, given on the page as read, in the content space of a
+ * `content.width × content.height` box turned by `rotation`.
+ */
+function contentMargins(
+  margins: ResizeMargins | undefined,
+  content: { width: number; height: number },
+  rotation: PageRotation,
+): { left: number; right: number; bottom: number; top: number } {
+  if (!margins) return { left: 0, right: 0, bottom: 0, top: 0 };
+  const box = { x: 0, y: 0, ...content };
+  const shown = displayedPageSize(content.width, content.height, rotation);
+  // The inner area as read (y up from the bottom, as viewToContent takes it)
+  // mapped to content space corner by corner.
+  const a = viewToContent(margins.left, margins.bottom, box, rotation);
+  const b = viewToContent(
+    shown.width - margins.right,
+    shown.height - margins.top,
+    box,
+    rotation,
+  );
+  return {
+    left: Math.min(a.x, b.x),
+    bottom: Math.min(a.y, b.y),
+    right: content.width - Math.max(a.x, b.x),
+    top: content.height - Math.max(a.y, b.y),
+  };
+}
+
+/** Plan one page's resize from its visible frame. Pure. */
+export function resizePagePlan(
+  frame: VisiblePageFrame,
+  options: Pick<
+    ResizeOptions,
+    "width" | "height" | "orientation" | "mode" | "margins"
+  >,
+): ResizePagePlan {
+  const displayed = orientedTarget(
+    { width: options.width, height: options.height },
+    options.orientation,
+    frame,
+  );
+  const content = contentSize(displayed, frame.rotation);
+  const m = contentMargins(options.margins, content, frame.rotation);
+  const innerW = content.width - m.left - m.right;
+  const innerH = content.height - m.bottom - m.top;
+  if (options.mode === "canvas") {
+    const inner = canvasBox(frame.box, innerW, innerH);
+    const box = {
+      x: inner.x - m.left,
+      y: inner.y - m.bottom,
+      width: content.width,
+      height: content.height,
+    };
+    return {
+      mode: "canvas",
+      sheet: displayed,
+      page: rectToView(frame.box, box, frame.rotation),
+      box,
+    };
+  }
+  const inner = fitTransform(frame.box, innerW, innerH);
+  const transform = {
+    scale: inner.scale,
+    tx: inner.tx + m.left,
+    ty: inner.ty + m.bottom,
+  };
+  const box = { x: 0, y: 0, width: content.width, height: content.height };
+  const placed = {
+    x: frame.box.x * transform.scale + transform.tx,
+    y: frame.box.y * transform.scale + transform.ty,
+    width: frame.box.width * transform.scale,
+    height: frame.box.height * transform.scale,
+  };
+  return {
+    mode: "fit",
+    sheet: displayed,
+    page: rectToView(placed, box, frame.rotation),
+    box,
+    transform,
+  };
+}
+
+/**
+ * {@link resizePagePlan} for page `index` of `bytes`: what the preview draws
+ * (audit resize-pdf#6). The frame is read the way the engine reads it.
+ */
+export async function resizePreviewPlan(
+  bytes: Uint8Array,
+  index: number,
+  options: Pick<
+    ResizeOptions,
+    "width" | "height" | "orientation" | "mode" | "margins"
+  >,
+): Promise<ResizePagePlan> {
+  const doc = await loadPdf(bytes);
+  const count = doc.getPageCount();
+  const page = doc.getPage(Math.min(Math.max(0, index), count - 1));
+  return resizePagePlan(visiblePageFrame(page), options);
 }
 
 export interface ResizeResult {
@@ -390,14 +597,15 @@ export async function resizePdf(
     const page = pages[index];
     if (!page) continue;
     const frame = visiblePageFrame(page);
-    const displayed = orientedTarget(
-      { width, height },
-      options.orientation,
-      frame,
+    const problem = resizeMarginsProblem(
+      options.margins,
+      orientedTarget({ width, height }, options.orientation, frame),
     );
-    const content = contentSize(displayed, frame.rotation);
-    if (options.mode === "canvas") {
-      const box = canvasBox(frame.box, content.width, content.height);
+    if (problem) throw new PdfEngineError(`Page ${index + 1}: ${problem}`);
+    // The one plan the preview draws, so what it shows is what is written.
+    const plan = resizePagePlan(frame, options);
+    if (plan.mode === "canvas") {
+      const box = plan.box;
       // A box centred on a page wider than any double can offset by a few
       // hundred points loses its width: on a 1e20-wide MediaBox
       // (5e19 + 612) - 5e19 is 0, and the page came out 0 wide while the
@@ -411,16 +619,11 @@ export async function resizePdf(
       setPageBox(lib, page, box);
       continue;
     }
-    const t = fitTransform(frame.box, content.width, content.height);
+    const t = plan.transform!;
     wrapContent(lib, doc, page, t);
     transformAnnotations(lib, doc, page, t, moved);
     fitted.set(page.ref, t);
-    setPageBox(lib, page, {
-      x: 0,
-      y: 0,
-      width: content.width,
-      height: content.height,
-    });
+    setPageBox(lib, page, plan.box);
   }
 
   if (fitted.size > 0) transformDestinations(lib, doc, fitted);
