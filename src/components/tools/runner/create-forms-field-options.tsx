@@ -5,7 +5,7 @@ import { TriangleAlert } from "lucide-react";
 import {
   DATE_PATTERNS,
   FIELD_ALIGNMENTS,
-  FIELD_FONT_SIZES as FONT_SIZES,
+  FIELD_FONT_SIZES,
   NUMBER_DECIMALS,
   type DatePattern,
   type FieldAlignment,
@@ -127,7 +127,10 @@ function FieldProperties({
             onChange={(v) => set({ fontSize: v === "auto" ? 0 : Number(v) })}
             options={[
               { value: "auto", label: "Auto (fit the box)" },
-              ...FONT_SIZES.map((n) => ({ value: `${n}`, label: `${n} pt` })),
+              ...FIELD_FONT_SIZES.map((n) => ({
+                value: `${n}`,
+                label: `${n} pt`,
+              })),
             ]}
           />
           {draft.type === "text" && (

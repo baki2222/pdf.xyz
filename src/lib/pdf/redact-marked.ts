@@ -1,4 +1,5 @@
 import { drawRasterImage, embedRasterImage, loadPdfLib } from "./pdf-lib";
+import { assemblePages } from "./page-copy";
 import { loadPdf } from "./engine";
 import { pageSizeForRaster } from "./redact";
 import { REDACTED_PDF_TITLE, REDACT_IMAGE_FORMAT } from "./redact-output";
@@ -47,7 +48,8 @@ export async function assembleMarkedPdf(
     "index" | "bytes" | "pageWidth" | "pageHeight" | "width" | "height"
   >[],
 ): Promise<Uint8Array> {
-  const { PDFDocument, PDFName, rgb } = await loadPdfLib();
+  const lib = await loadPdfLib();
+  const { PDFName, rgb } = lib;
   const src = await loadPdf(source);
   const byIndex = new Map(images.map((image) => [image.index, image]));
   const copied = src
@@ -58,21 +60,30 @@ export async function assembleMarkedPdf(
     const node = src.getPage(i).node;
     for (const key of COPIED_PAGE_DROPS) node.delete(PDFName.of(key));
   }
-  const doc = await PDFDocument.create();
+  // The source's own document-level state goes before the copy, so the
+  // shared assembler (which carries a subset's form, bookmarks, labels and
+  // metadata) finds none to carry. Optional-content layers stay: the copied
+  // pages' content uses them, and the assembler keeps each one's default
+  // visibility.
+  for (const key of COPIED_CATALOG_DROPS) src.catalog.delete(PDFName.of(key));
+  const { out: doc } = await assemblePages(
+    lib,
+    [{ doc: src, indices: copied }],
+    { documentState: "subset" },
+  );
+  // A fresh information dictionary: nothing of the source's author,
+  // subject or keywords, only ours.
+  const oldInfo = doc.context.trailerInfo.Info;
+  if (oldInfo instanceof lib.PDFRef) doc.context.delete(oldInfo);
+  doc.context.trailerInfo.Info = doc.context.register(doc.context.obj({}));
   doc.setProducer(PRODUCER);
   doc.setCreator(PRODUCER);
   doc.setTitle(REDACTED_PDF_TITLE);
-  const copies = new Map(
-    (await doc.copyPages(src, copied)).map((page, k) => [copied[k]!, page]),
-  );
   for (let i = 0; i < src.getPageCount(); i++) {
     const image = byIndex.get(i);
-    if (!image) {
-      doc.addPage(copies.get(i)!);
-      continue;
-    }
+    if (!image) continue;
     const [pageWidth, pageHeight] = pageSizeForRaster(image);
-    const outPage = doc.addPage([pageWidth, pageHeight]);
+    const outPage = doc.insertPage(i, [pageWidth, pageHeight]);
     outPage.drawRectangle({
       x: 0,
       y: 0,
@@ -94,3 +105,19 @@ export async function assembleMarkedPdf(
   }
   return doc.save();
 }
+
+/** Catalog entries that are the document's, not a page's. */
+const COPIED_CATALOG_DROPS = [
+  "AcroForm",
+  "Outlines",
+  "Names",
+  "Metadata",
+  "PageLabels",
+  "Lang",
+  "StructTreeRoot",
+  "MarkInfo",
+  "OpenAction",
+  "AA",
+  "Dests",
+  "Threads",
+] as const;
