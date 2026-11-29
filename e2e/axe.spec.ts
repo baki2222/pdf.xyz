@@ -12,9 +12,15 @@ import { CONSENT_STORAGE_KEY } from "../src/lib/analytics/consent";
 import { fileInput, waitForHydration } from "./helpers";
 import {
   FILE_TOOLS,
+  payloadFor,
   planStatus,
   takenPayloadFor,
 } from "./fixtures/tool-payloads";
+import { READY_WORKER_STATUS } from "../src/tests/ready-worker-status";
+import {
+  INCLUDE_HIDDEN_SLIDES_LABEL,
+  INCLUDE_NOTES_LABEL,
+} from "../src/lib/workers/office-conversion/slide-export";
 import { injectAxe } from "./axe-inject";
 
 /**
@@ -708,4 +714,50 @@ test.describe("accessibility: axe after a file is loaded, and on client results"
     expect(ran.map((r) => r.split(" ")[0])).toContain("pdf-to-markdown");
     expect(failures, failures.join("\n")).toEqual([]);
   });
+});
+
+/**
+ * Optional worker controls the sweeps above never draw: `planStatus`'s
+ * default is `READY_WORKER_STATUS`, which carries no optional capability
+ * key (review finding 7 of powerpoint-to-pdf#3, 2026-11-29). PowerPoint to
+ * PDF's two export boxes, drawn while the worker proves `pptExportOptions`,
+ * at a phone's and a desktop's width.
+ */
+test.describe("accessibility: axe with PowerPoint to PDF's export boxes drawn", () => {
+  for (const viewport of [
+    { width: 360, height: 740 },
+    { width: 1280, height: 900 },
+  ])
+    test(`powerpoint-to-pdf at ${viewport.width}px with pptExportOptions`, async ({
+      browser,
+    }) => {
+      const context = await browser.newContext({ viewport });
+      const page = await context.newPage();
+      await planStatus(page, ["ready"], {
+        ...READY_WORKER_STATUS,
+        pptExportOptions: true,
+      });
+      await page.addInitScript((key) => {
+        window.localStorage.setItem(key, "denied");
+      }, CONSENT_STORAGE_KEY);
+      await page.goto("/tools/powerpoint-to-pdf");
+      const input = fileInput(page);
+      await waitForHydration(input);
+      await input.setInputFiles((await payloadFor("PPTX"))!);
+      for (const label of [INCLUDE_NOTES_LABEL, INCLUDE_HIDDEN_SLIDES_LABEL])
+        // Health: the boxes are drawn, or axe reads the ordinary page.
+        await expect(page.getByLabel(label)).toBeVisible({
+          timeout: LAND_TIMEOUT,
+        });
+      await page.getByLabel(INCLUDE_NOTES_LABEL).check();
+      expect(
+        await record(
+          page,
+          "powerpoint-to-pdf",
+          "pptExportOptions",
+          `${viewport.width}px`,
+        ),
+      ).toEqual([]);
+      await context.close();
+    });
 });

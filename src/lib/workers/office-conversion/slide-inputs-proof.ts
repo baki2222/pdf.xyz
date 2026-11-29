@@ -42,28 +42,109 @@ export async function retagPptx(
   return zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
 }
 
+export interface SlidePdfExpectation {
+  pages: number;
+  words: readonly string[];
+  absent?: readonly string[];
+  /**
+   * Word → the 0-based page it must FIRST appear on (review of
+   * powerpoint-to-pdf#3, 2026-11-29): where the notes pages land, which a
+   * page count and a word list cannot tell apart.
+   */
+  firstPage?: Readonly<Record<string, number>>;
+}
+
 /**
  * Did a PDF print exactly `expected` pages, holding every word in `words`
- * and none of `absent`? The detail names what failed, never document text
- * beyond the fixture's own proof words.
+ * and none of `absent`, each `firstPage` word first on its page? The
+ * detail names what failed, never document text beyond the fixture's own
+ * proof words.
  */
 export function slidePdfVerdict(
   pages: readonly string[],
-  expected: {
-    pages: number;
-    words: readonly string[];
-    absent?: readonly string[];
-  },
+  expected: SlidePdfExpectation,
 ): { ok: boolean; detail: string } {
   const text = pages.join("\n");
   const missing = expected.words.filter((w) => !text.includes(w));
   const present = (expected.absent ?? []).filter((w) => text.includes(w));
+  const misplaced = Object.entries(expected.firstPage ?? {})
+    .map(([word, want]) => ({
+      word,
+      want,
+      got: pages.findIndex((p) => p.includes(word)),
+    }))
+    .filter(({ want, got }) => got !== want)
+    .map(
+      ({ word, want, got }) =>
+        `${JSON.stringify(word)} first on page ${got < 0 ? "none" : got + 1} (want ${want + 1})`,
+    );
   const ok =
     pages.length === expected.pages &&
     missing.length === 0 &&
-    present.length === 0;
+    present.length === 0 &&
+    misplaced.length === 0;
   return {
     ok,
-    detail: `${pages.length} page(s) (want ${expected.pages})${missing.length ? `; missing ${JSON.stringify(missing)}` : ""}${present.length ? `; should not print ${JSON.stringify(present)}` : ""}`,
+    detail: `${pages.length} page(s) (want ${expected.pages})${missing.length ? `; missing ${JSON.stringify(missing)}` : ""}${present.length ? `; should not print ${JSON.stringify(present)}` : ""}${misplaced.length ? `; ${misplaced.join("; ")}` : ""}`,
   };
+}
+
+/** One notes-and-hidden-slides run of the in-image proof. */
+export interface SlideExportProofCase {
+  label: string;
+  /** Which file the deck is sent as: the .odp itself, or the image's .pptx of it. */
+  container: "odp" | "pptx";
+  slides: { notes: boolean; hidden: boolean };
+  expected: SlidePdfExpectation;
+}
+
+/**
+ * The runs `pnpm worker:office-input-proof` makes for Include speaker
+ * notes and Include hidden slides (audit wave 2 powerpoint-to-pdf#3), here
+ * so their expectations are unit-tested where no LibreOffice runs. With
+ * notes, LibreOffice prints every slide first and then one notes page per
+ * printed slide (the page copy says "after all the slides"), so the note's
+ * words must FIRST appear on the page after the last slide. Each choice
+ * runs on the .odp; notes, and notes with hidden slides, run on the
+ * image's .pptx of the same deck as well (review finding 8: PowerPoint
+ * files are what most people upload).
+ */
+export function slideExportProofCases(words: {
+  slides: readonly string[];
+  hidden: number;
+  note: string;
+}): SlideExportProofCase[] {
+  const all = [...words.slides];
+  const hiddenWord = all[words.hidden]!;
+  const visible = all.filter((_, i) => i !== words.hidden);
+  const make = (
+    label: string,
+    container: "odp" | "pptx",
+    notes: boolean,
+    hidden: boolean,
+  ): SlideExportProofCase => {
+    const printed = hidden ? all : visible;
+    return {
+      label: `${label} (${container})`,
+      container,
+      slides: { notes, hidden },
+      expected: {
+        pages: printed.length * (notes ? 2 : 1),
+        words: notes ? [...printed, words.note] : printed,
+        absent: [
+          ...(hidden ? [] : [hiddenWord]),
+          ...(notes ? [] : [words.note]),
+        ],
+        ...(notes ? { firstPage: { [words.note]: printed.length } } : {}),
+      },
+    };
+  };
+  return [
+    make("neither", "odp", false, false),
+    make("hidden slides", "odp", false, true),
+    make("speaker notes", "odp", true, false),
+    make("both", "odp", true, true),
+    make("speaker notes", "pptx", true, false),
+    make("both", "pptx", true, true),
+  ];
 }

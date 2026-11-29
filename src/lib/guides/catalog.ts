@@ -3472,7 +3472,7 @@ export const guides: Guide[] = [
         heading: "Excel and PowerPoint files",
         body: [
           `${nameOf("excel-to-pdf")} takes an Excel workbook, a CSV file or an OpenDocument spreadsheet and has LibreOffice print it to PDF. There is no sheet picker. If columns split across pages, tick ${FIT_COLUMNS_TO_WIDTH_LABEL} for an .xlsx, or tick ${ONE_PAGE_PER_SHEET_LABEL} to make each sheet a single page sized to fit.`,
-          `${nameOf("powerpoint-to-pdf")} takes a .pptx, .ppt, .odp, .ppsx, .pps, .potx or .pot and writes one slide per page. Tick Include speaker notes to add a notes page for each slide, or Include hidden slides to print the slides marked hidden.`,
+          `${nameOf("powerpoint-to-pdf")} takes a .pptx, .ppt, .odp, .ppsx, .pps, .potx or .pot and writes one slide per page. Tick Include speaker notes to add a notes page for each slide after all the slides, or Include hidden slides to print the slides marked hidden.`,
         ],
       },
       {
@@ -5038,7 +5038,7 @@ export const guides: Guide[] = [
       {
         question: "Are speaker notes included?",
         answer:
-          "Only if you tick Include speaker notes: the PDF then also has a notes page for each slide, with the slide and its notes. Hidden slides are left out unless you tick Include hidden slides.",
+          "Only if you tick Include speaker notes: after all the slides, the PDF then has a notes page for each one, with the slide and its notes. Hidden slides are left out unless you tick Include hidden slides.",
       },
       {
         question: "Why do some slides look different in the PDF?",

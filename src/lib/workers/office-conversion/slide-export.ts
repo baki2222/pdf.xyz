@@ -4,9 +4,9 @@
  *
  * LibreOffice's default Impress PDF export leaves both out, and until this
  * date the page said there was no option for either. Both are filter
- * options of the same export, `impress_pdf_Export`: `ExportNotesPages` adds
- * a notes page for each printed slide (the slide with its speaker notes
- * under it), and `ExportHiddenSlides` prints the slides marked hidden. They
+ * options of the same export, `impress_pdf_Export`: `ExportNotesPages` adds,
+ * after all the slides, a notes page for each printed slide (the slide
+ * again, with its speaker notes under it), and `ExportHiddenSlides` prints the slides marked hidden. They
  * reach LibreOffice as JSON filter options on `--convert-to`, LibreOffice
  * 7.4's syntax, which the worker image's Debian bookworm ships (as
  * `CALC_SINGLE_PAGE_SHEETS_TARGET` already does for Excel to PDF).
@@ -21,7 +21,7 @@ export const INCLUDE_HIDDEN_SLIDES_OPTION = "includeHiddenSlides";
 
 export const INCLUDE_NOTES_LABEL = "Include speaker notes";
 export const INCLUDE_NOTES_HINT =
-  "Adds a notes page for each slide: the slide with its speaker notes under it.";
+  "After all the slides, adds a notes page for each one: the slide again, with its speaker notes under it.";
 export const INCLUDE_HIDDEN_SLIDES_LABEL = "Include hidden slides";
 export const INCLUDE_HIDDEN_SLIDES_HINT =
   "Prints the slides marked hidden in the deck as well, in their place.";

@@ -34,6 +34,7 @@ import {
 import {
   PPTX_MAIN_TYPES,
   retagPptx,
+  slideExportProofCases,
   slidePdfVerdict,
 } from "./slide-inputs-proof";
 import { SLIDE_DECK_WORDS, slideDeckOdp } from "@/tests/office-input-fixtures";
@@ -175,5 +176,51 @@ describe("the in-image proof's pieces (no LibreOffice here)", () => {
     expect(slidePdfVerdict(["A", "CB"], want).detail).toMatch(
       /should not print/,
     );
+  });
+});
+
+describe("the in-image proof of the notes and hidden-slide boxes (review of powerpoint-to-pdf#3, 2026-11-29)", () => {
+  // Findings 3 and 8: the proof counted pages and words only, so a PDF
+  // that put each notes page beside its slide and one that put them all
+  // after the slides passed alike, and it ran on the .odp only, never on a
+  // PowerPoint container. The cases now say WHERE the first notes page is
+  // and include a .pptx.
+  const cases = slideExportProofCases(SLIDE_DECK_WORDS);
+  const all = SLIDE_DECK_WORDS.slides;
+  const visible = all.filter((_, i) => i !== SLIDE_DECK_WORDS.hidden);
+
+  it("every case with notes expects the first notes page right after the last printed slide", () => {
+    const withNotes = cases.filter((c) => c.slides.notes);
+    // Health: the corpus holds notes cases at all, in both containers.
+    expect(withNotes.length).toBeGreaterThanOrEqual(3);
+    for (const c of withNotes) {
+      const printed = c.slides.hidden ? all.length : visible.length;
+      expect(c.expected.pages, c.label).toBe(printed * 2);
+      expect(c.expected.firstPage?.[SLIDE_DECK_WORDS.note], c.label).toBe(
+        printed,
+      );
+    }
+  });
+
+  it("the notes and hidden cases run on a PowerPoint .pptx too, not only the .odp", () => {
+    const pptx = cases.filter((c) => c.container === "pptx");
+    expect(pptx.some((c) => c.slides.notes && c.slides.hidden)).toBe(true);
+    expect(pptx.some((c) => c.slides.notes && !c.slides.hidden)).toBe(true);
+    expect(cases.filter((c) => c.container === "odp")).toHaveLength(4);
+  });
+
+  it("slidePdfVerdict tells notes pages after the slides from notes pages beside them", () => {
+    const want = {
+      pages: 4,
+      words: ["A", "C", "N"],
+      firstPage: { N: 2 },
+    };
+    // LibreOffice's order: both slides, then a notes page for each.
+    expect(slidePdfVerdict(["A", "C", "A N", "C"], want).ok).toBe(true);
+    // Each notes page beside its slide: the same pages and words.
+    const beside = slidePdfVerdict(["A", "A N", "C", "C"], want);
+    expect(beside.ok).toBe(false);
+    expect(beside.detail).toMatch(/"N" first on page 2 \(want 3\)/);
+    expect(slidePdfVerdict(["A", "C", "A", "C"], want).ok).toBe(false);
   });
 });

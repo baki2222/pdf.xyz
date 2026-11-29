@@ -19,6 +19,7 @@ import { resolveNativeOfficeConversionConfig } from "./native-config";
 import { sheetSetupProbeRecorder } from "./sheet-setup-capability";
 import {
   INCLUDE_HIDDEN_SLIDES_OPTION,
+  INCLUDE_NOTES_HINT,
   INCLUDE_NOTES_OPTION,
   impressPdfTarget,
   parseSlideExport,
@@ -186,4 +187,27 @@ describe("provesPptExportOptions (heartbeat pptExportOptions)", () => {
   it("is true for the processor and runner in this tree", async () => {
     await expect(provesPptExportOptions({})).resolves.toBe(true);
   });
+});
+
+describe("where the notes pages go, in every sentence that promises them (review of powerpoint-to-pdf#3, 2026-11-29)", () => {
+  // LibreOffice's ExportNotesPages prints every slide first and then a
+  // notes page for each; the in-image proof holds the first notes page to
+  // the page after the last slide (`slideExportProofCases`). Until this
+  // review the hint, the FAQ and two guides said "a notes page for each
+  // slide: the slide with its speaker notes under it", which reads as one
+  // beside the other.
+  it("the hint, the page and the guides say the notes pages come after all the slides", async () => {
+    const content = (await import("@/lib/tools/content/powerpoint-to-pdf"))
+      .default;
+    const { guides } = await import("@/lib/guides/catalog");
+    const sentences = [
+      INCLUDE_NOTES_HINT,
+      ...JSON.stringify([content, guides])
+        .split(/(?<=[.!?])\s+/)
+        .filter((s) => /\bnotes pages?\b/i.test(s) && /speaker notes/i.test(s)),
+    ];
+    // Health: the hint, the FAQ and the two guide sentences at least.
+    expect(sentences.length).toBeGreaterThanOrEqual(4);
+    for (const s of sentences) expect(s).toMatch(/\bafter all the slides\b/i);
+  }, 30_000);
 });

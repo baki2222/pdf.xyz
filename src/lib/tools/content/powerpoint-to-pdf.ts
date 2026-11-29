@@ -98,7 +98,7 @@ const EXAMPLE_OUT = officePdfOutputName(EXAMPLE_IN);
  * Claims that depend on LibreOffice's DEFAULT export behaviour (notes pages
  * and hidden slides not exported, page size = slide size, text kept as text)
  * are NOT proven by a real job on this worker yet. The two boxes' effect
- * (a notes page per slide; the hidden slide printed) is proven inside the
+ * (a notes page per slide, after all the slides; the hidden slide printed) is proven inside the
  * built image by `pnpm worker:office-input-proof` on a generated deck.
  */
 const content: ToolContent = {
@@ -110,7 +110,7 @@ const content: ToolContent = {
 
   intro: [
     `PowerPoint to PDF takes a modern .pptx, a legacy .ppt from PowerPoint 97–2003, an OpenDocument .odp, or a PowerPoint Show or template (.ppsx, .pps, .potx, .pot), and returns a PDF with one slide per page. Each page keeps the slide's shape, so a widescreen deck is not squeezed onto A4 or Letter. Text typed into text boxes stays searchable, copyable text; words inside a picture stay a picture.`,
-    `Conversion does not happen in your browser. The deck is uploaded over TLS to pdf.xyz's secure server, and LibreOffice exports it there with its default PDF settings, changed only by the two boxes below if you tick them. The uploaded presentation is deleted when the job finishes, the download link expires after ${LINK_MINUTES} minutes, and the stored copy is erased by a daily storage rule after that. The converter takes decks of up to ${CEILING_MB} MB.`,
+    `Conversion does not happen in your browser. The deck is uploaded over TLS to pdf.xyz's secure server, and LibreOffice exports it there with its default PDF settings, changed only by Include speaker notes and Include hidden slides, if you tick them. The uploaded presentation is deleted when the job finishes, the download link expires after ${LINK_MINUTES} minutes, and the stored copy is erased by a daily storage rule after that. The converter takes decks of up to ${CEILING_MB} MB.`,
     `Animations do not carry over, so bullet points that appeared one click at a time all show together. Speaker notes and hidden slides are left out unless you tick Include speaker notes or Include hidden slides. Because LibreOffice rather than Microsoft PowerPoint does the drawing, missing fonts are substituted and elaborate effects can shift slightly, so skim the result before you send it.`,
   ],
 
@@ -161,7 +161,7 @@ const content: ToolContent = {
       q: "Are my speaker notes included in the PDF?",
       // CHANGED 2026-11-29 (audit wave 2 powerpoint-to-pdf#3): was "No, and
       // this page has no option to add them."
-      a: "Only if you tick Include speaker notes. The PDF then also has a notes page for each slide: the slide with its speaker notes under it. Without it, LibreOffice writes the slides only, one per page. Slides you have marked as hidden in PowerPoint are left out too, unless you tick Include hidden slides.",
+      a: "Only if you tick Include speaker notes. After all the slides, the PDF then has a notes page for each one: the slide again, with its speaker notes under it, so it has twice as many pages. Without it, LibreOffice writes the slides only, one per page. Slides you have marked as hidden in PowerPoint are left out too, unless you tick Include hidden slides.",
     },
     {
       q: "Why do some slides look different in the PDF?",

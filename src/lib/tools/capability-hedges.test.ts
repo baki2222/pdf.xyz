@@ -746,8 +746,13 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     // Added 2026-11-29 with the key (audit wave 2 powerpoint-to-pdf#3). The
     // sentences that name the two boxes: "Include speaker notes" and
     // "Include hidden slides" on the page, the FAQ and the guides.
-    // TRUE: stated with no hedge (the panel shows the boxes only on a
-    // worker that proves the key).
+    // TRUE: stated with no hedge (the publish workflow ships the worker
+    // image with the page). Review 2026-11-29: this line used to argue
+    // "the panel shows the boxes only on a worker that proves the key",
+    // which is the MECHANISM: the gate keeps the feature safe while the key
+    // is false, and in exactly that state it would make the copy false.
+    // The property is that the image and the page ship together; the copy
+    // also stopped pointing at "the two boxes below" (they sit above it).
     subject: /\bInclude (?:speaker notes|hidden slides)\b/,
     catalogueCopy: true,
   },

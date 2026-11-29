@@ -23,7 +23,8 @@
  * hidden one's. And (powerpoint-to-pdf#3) the same deck with Include
  * speaker notes and Include hidden slides: hidden adds the hidden slide's
  * page and words, notes adds a page per printed slide and the note's
- * words. See
+ * words, all of them AFTER the slides; run on the .odp, and with notes on
+ * the image's .pptx of the deck too. See
  * `src/lib/workers/office-conversion/input-proof.ts`.
  *
  * Exit codes: 0 = proven; 1 = a check failed; 2 = an engine is not available
@@ -60,6 +61,7 @@ import {
 } from "@/lib/workers/office-conversion/engine";
 import {
   retagPptx,
+  slideExportProofCases,
   slidePdfVerdict,
 } from "@/lib/workers/office-conversion/slide-inputs-proof";
 import { sheetLayoutProofVerdict } from "@/lib/workers/office-conversion/sheet-layout-proof";
@@ -260,59 +262,34 @@ async function main(): Promise<number> {
     slidesOk = false;
   }
   // Audit wave 2 powerpoint-to-pdf#3: notes pages and hidden slides, each
-  // way, on the .odp itself.
-  const all = SLIDE_DECK_WORDS.slides;
-  const hiddenWord = all[SLIDE_DECK_WORDS.hidden]!;
-  const exportCases: [
-    string,
-    { notes: boolean; hidden: boolean },
-    number,
-    string[],
-    string[],
-  ][] = [
-    [
-      "neither",
-      { notes: false, hidden: false },
-      visible.length,
-      [...visible],
-      [hiddenWord, SLIDE_DECK_WORDS.note],
-    ],
-    [
-      "hidden slides",
-      { notes: false, hidden: true },
-      all.length,
-      [...all],
-      [SLIDE_DECK_WORDS.note],
-    ],
-    [
-      "speaker notes",
-      { notes: true, hidden: false },
-      visible.length * 2,
-      [...visible, SLIDE_DECK_WORDS.note],
-      [hiddenWord],
-    ],
-    [
-      "both",
-      { notes: true, hidden: true },
-      all.length * 2,
-      [...all, SLIDE_DECK_WORDS.note],
-      [],
-    ],
-  ];
-  for (const [label, slides, pages, words, absent] of exportCases) {
+  // way on the .odp, and notes (with and without hidden slides) on this
+  // image's .pptx of the same deck; with notes, the notes pages must come
+  // after all the slides (`slideExportProofCases`).
+  let deckPptx: Uint8Array | null = null;
+  try {
+    deckPptx = await deckAs(deck, "pptx");
+  } catch (error) {
+    console.log(
+      `notes/hidden (pptx): FAIL — ${(error as Error).message.split("\n")[0]}`,
+    );
+    slidesOk = false;
+  }
+  for (const c of slideExportProofCases(SLIDE_DECK_WORDS)) {
+    const bytes = c.container === "odp" ? deck : deckPptx;
+    if (!bytes) continue;
     const run = await runOfficeToPdf(
       POWERPOINT_TO_PDF_TOOL,
-      deck,
-      "deck.odp",
+      bytes,
+      `deck.${c.container}`,
       { libreoffice },
       undefined,
       undefined,
       undefined,
-      slides,
+      c.slides,
     );
     if (!run.ok) {
       console.log(
-        `notes/hidden (${label}): FAIL — ${run.kind}: ${run.message}`,
+        `notes/hidden (${c.label}): FAIL — ${run.kind}: ${run.message}`,
       );
       slidesOk = false;
       continue;
@@ -320,10 +297,10 @@ async function main(): Promise<number> {
     const text = await extract(run.output);
     const verdict = slidePdfVerdict(
       text.pages.map((p) => p.text),
-      { pages, words, absent },
+      c.expected,
     );
     console.log(
-      `notes/hidden (${label}): ${verdict.ok ? "ok" : "FAIL"} — ${verdict.detail}`,
+      `notes/hidden (${c.label}): ${verdict.ok ? "ok" : "FAIL"} — ${verdict.detail}`,
     );
     slidesOk &&= verdict.ok;
   }
