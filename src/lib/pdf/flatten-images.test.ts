@@ -30,6 +30,8 @@ import { DYNAMIC_XFA_MESSAGE } from "./flatten";
 import { flattenToImages } from "./flatten-images";
 import { FLATTEN_IMAGE_DPIS } from "./flatten-images-options";
 import { rasterizePdf } from "./render";
+import { fontPack } from "./font-packs";
+import { embedDrawingFont } from "./unicode-font";
 import { PDFJS_DOCUMENT_DEFAULTS } from "./wasm-assets";
 
 const requireHere = createRequire(import.meta.url);
@@ -74,6 +76,13 @@ async function formPdf(): Promise<Uint8Array> {
   const name = form.createTextField("applicant");
   name.setText("Ada Lovelace");
   name.addToPage(one, { ...FIELD, borderWidth: 0 });
+  // The answer's look in an EMBEDDED face: pdf.js in Node draws a
+  // non-embedded Helvetica only with a system font, which CI's Linux image
+  // lacks, so the ink checks below read 0 there and >40 on Windows (CI run
+  // 46281056168, 2026-11-29). Health-checked in the positive control.
+  name.updateAppearances(
+    (await embedDrawingFont(doc, ["Ada Lovelace"], "sans", fontPack("latin")))!,
+  );
   const box = form.createCheckBox("agree");
   box.check();
   box.addToPage(one, { x: 60, y: 540, width: 20, height: 20 });
@@ -130,6 +139,20 @@ function pageParts(doc: PDFDocument, index: number) {
     width: page.getWidth(),
     height: page.getHeight(),
   };
+}
+
+/** Font descriptors that carry an embedded font file. */
+function embeddedFontFiles(doc: PDFDocument): number {
+  return doc.context
+    .enumerateIndirectObjects()
+    .filter(
+      ([, obj]) =>
+        obj instanceof PDFDict &&
+        obj.lookup(PDFName.of("Type")) === PDFName.of("FontDescriptor") &&
+        ["FontFile", "FontFile2", "FontFile3"].some(
+          (key) => obj.get(PDFName.of(key)) !== undefined,
+        ),
+    ).length;
 }
 
 /** Every Font dictionary anywhere in the file. */
@@ -194,6 +217,9 @@ describe("Flatten to images (audit flatten-pdf#4)", () => {
     expect(pageParts(doc, 0).fonts).toBe(true);
     expect(pageParts(doc, 0).images).toEqual([]);
     expect((await pageTexts(input)).join(" ")).toContain("Application form");
+    // Health: the field's look draws with an embedded font file, so the ink
+    // below does not depend on what fonts the machine has.
+    expect(embeddedFontFiles(doc)).toBeGreaterThan(0);
     expect(await inkInField(input)).toBeGreaterThan(40);
   }, 60_000);
 
