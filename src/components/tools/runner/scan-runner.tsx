@@ -65,6 +65,21 @@ import {
   wantsLiveCamera,
 } from "./scan-camera";
 import { useToolHandoff } from "./use-tool-handoff";
+import {
+  clearScanSession,
+  readScanSession,
+  syncScanSession,
+  type ScanSessionPhoto,
+} from "@/lib/pdf/scan-session-store";
+import {
+  MAX_SCAN_PAGES,
+  SCAN_DISCARD_LABEL,
+  SCAN_FULL_REASON,
+  SCAN_PAGES_WARN_AT,
+  SCAN_RESTORE_LABEL,
+  scanCeilingNote,
+  scanRestoreOffer,
+} from "./scan-session-copy";
 
 /** Labels the page's steps and answers quote — one owner each. */
 export const SCAN_CAMERA_LABEL = "Take photo";
@@ -119,9 +134,44 @@ export function ScanRunner() {
     [],
   );
 
+  // The session kept in this browser (audit scan-to-pdf#4): a scan left
+  // unfinished by a reload or a closed tab is offered back; until the reader
+  // answers, nothing is written, so the old photos are not overwritten.
+  const [offer, setOffer] = useState<ScanSessionPhoto[] | null>(null);
+  const [persist, setPersist] = useState(false);
+  const savedRef = useRef(new Set<string>());
+  const writesRef = useRef<Promise<unknown>>(Promise.resolve());
+  useEffect(() => {
+    let live = true;
+    void readScanSession().then((photos) => {
+      if (!live) return;
+      if (photos.length > 0) setOffer(photos);
+      else setPersist(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!persist) return;
+    const snapshot = items.map(({ id, file, turns }) => ({ id, file, turns }));
+    writesRef.current = writesRef.current
+      .then(() => syncScanSession(snapshot, savedRef.current))
+      .catch(() => {});
+  }, [items, persist]);
+  /** Delete the kept photos (after a download, a Clear, or Discard). */
+  const forgetSession = () => {
+    writesRef.current = writesRef.current
+      .then(() => clearScanSession())
+      .then(() => savedRef.current.clear())
+      .catch(() => {});
+  };
+
   const addFiles = useCallback(async (files: File[]) => {
     const accepted: File[] = [];
     const rejected: Rejection[] = [];
+    // The ceiling (MAX_SCAN_PAGES): photos past it are turned away, by name.
+    let room = MAX_SCAN_PAGES - itemsRef.current.length;
     for (const file of files) {
       if (!isScanPhotoFile(file)) {
         rejected.push({ name: file.name, reason: SCAN_FORMAT_REFUSAL });
@@ -132,7 +182,10 @@ export function ScanRunner() {
           name: file.name,
           reason: `Max ${MAX_IMAGE_MB} MB per photo.`,
         });
+      } else if (room <= 0) {
+        rejected.push({ name: file.name, reason: SCAN_FULL_REASON });
       } else {
+        room -= 1;
         accepted.push(file);
       }
     }
@@ -200,6 +253,37 @@ export function ScanRunner() {
     setItems([]);
     setRejections([]);
     reset();
+    forgetSession();
+  };
+
+  const restore = async () => {
+    const photos = offer ?? [];
+    setOffer(null);
+    const restored: ScanItem[] = [];
+    for (const photo of photos.slice(0, MAX_SCAN_PAGES)) {
+      let thumbnail: ImageBitmap | null = null;
+      try {
+        thumbnail = await photoThumbnail(photo.file);
+      } catch {
+        thumbnail = null;
+      }
+      savedRef.current.add(photo.id);
+      restored.push({
+        id: photo.id,
+        file: photo.file,
+        name: photo.file.name,
+        size: photo.file.size,
+        thumbnail,
+        turns: photo.turns,
+      });
+    }
+    setItems((prev) => [...restored, ...prev].slice(0, MAX_SCAN_PAGES));
+    setPersist(true);
+  };
+  const discard = () => {
+    setOffer(null);
+    forgetSession();
+    setPersist(true);
   };
 
   // Cancel unmounts with the run; the keyboard that pressed it goes back to
@@ -284,7 +368,11 @@ export function ScanRunner() {
       >
         <button
           type="button"
-          onClick={() => downloadBytes(result.bytes, name)}
+          onClick={() => {
+            downloadBytes(result.bytes, name);
+            // Downloaded: the photos kept for a reload are deleted.
+            forgetSession();
+          }}
           className={buttonVariants({ variant: "primary", size: "lg" })}
         >
           <Download className="size-4" aria-hidden />
@@ -305,6 +393,33 @@ export function ScanRunner() {
         />
       )}
 
+      {offer && (
+        <div
+          role="region"
+          aria-label="Unfinished scan"
+          data-scan-restore=""
+          className="border-line bg-wash rounded-panel flex flex-col gap-3 border p-3"
+        >
+          <p className="text-fg text-sm">{scanRestoreOffer(offer.length)}</p>
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={() => void restore()}
+              className={buttonVariants({ variant: "primary", size: "lg" })}
+            >
+              {`${SCAN_RESTORE_LABEL} ${offer.length} photo${offer.length === 1 ? "" : "s"}`}
+            </button>
+            <button
+              type="button"
+              onClick={discard}
+              className={buttonVariants({ variant: "secondary", size: "lg" })}
+            >
+              {SCAN_DISCARD_LABEL}
+            </button>
+          </div>
+        </div>
+      )}
+
       <Dropzone
         pageTarget
         busy={busy}
@@ -321,6 +436,12 @@ export function ScanRunner() {
         onFiles={(files) => void addFiles(files)}
         again={items.length > 0}
       />
+
+      {items.length >= SCAN_PAGES_WARN_AT && (
+        <p className="text-warn text-sm" role="status" data-scan-ceiling="">
+          {scanCeilingNote(items.length)}
+        </p>
+      )}
 
       {loading > 0 && (
         <p className="text-muted text-sm" role="status">

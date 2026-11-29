@@ -3,6 +3,13 @@ import { RUNNER_FILE_CEILINGS } from "@/lib/tools/file-ceilings";
 import { MAX_SCAN_SIDE_PX } from "@/lib/pdf/scan-to-pdf";
 import { SCAN_FORMAT_LIST } from "@/lib/pdf/scan-formats";
 import {
+  MAX_SCAN_PAGES,
+  SCAN_CEILING_REASON,
+  SCAN_DISCARD_LABEL,
+  SCAN_PAGES_WARN_AT,
+  SCAN_RESTORE_LABEL,
+} from "@/components/tools/runner/scan-session-copy";
+import {
   CAMERA_CAPTURE_LABEL,
   CAMERA_DONE_LABEL,
 } from "@/components/tools/runner/scan-camera";
@@ -22,7 +29,7 @@ const content: ToolContent = {
 
   intro: [
     `Scan to PDF turns photos of paper into a PDF, one page per photo. On a phone, the Take photo button opens the rear camera directly: snap a page, then press the button again for the next one. On a computer with a webcam, the same button asks your browser for the camera and shows a live view: hold each page up to it and press ${CAMERA_CAPTURE_LABEL}, then ${CAMERA_DONE_LABEL}. If the computer has no camera, or the camera is not allowed, the page says so and offers the file picker instead, and you can always drop photos you already have. There is no app to install: on a phone the page asks the browser for a photo the same way it asks for any file, and the phone's own camera takes it.`,
-    `Every step runs in your browser tab, so the photos are not uploaded to pdf.xyz. Each photo is turned upright using the orientation your camera recorded, then scaled so its long side is at most ${LONG_SIDE} pixels, which keeps an A4 page sharp enough to read and print while the file stays small. ${SCAN_FORMAT_LIST} photos are accepted, up to ${MAX_MB} MB each. The finished PDF holds the pictures; its text is not selectable or searchable until you run it through OCR.`,
+    `Every step runs in your browser tab, so the photos are not uploaded to pdf.xyz. Each photo is turned upright using the orientation your camera recorded, then scaled so its long side is at most ${LONG_SIDE} pixels, which keeps an A4 page sharp enough to read and print while the file stays small. ${SCAN_FORMAT_LIST} photos are accepted, up to ${MAX_MB} MB each, and one scan holds up to ${MAX_SCAN_PAGES} pages: ${SCAN_CEILING_REASON} From ${SCAN_PAGES_WARN_AT} pages on, the page counts them against that limit. The finished PDF holds the pictures; its text is not selectable or searchable until you run it through OCR.`,
     "The photo is used as you framed it. There is no automatic edge detection, cropping or perspective straightening, so lay the page flat, fill the frame with it and shoot from straight above. What the tool does do is clean up the light: Document makes the page high-contrast grayscale, and Black & white reduces it to pure black and white pixels, judged against each part of the page's own brightness so a shadow across the paper does not turn grey or black.",
   ],
 
@@ -67,7 +74,7 @@ const content: ToolContent = {
   faqs: [
     {
       q: "Are my photos uploaded anywhere?",
-      a: "No. The photos are decoded, cleaned up and saved into the PDF inside your browser tab, and the download is made on your device. The page has to load from pdf.xyz first, but the pictures you take or pick are not sent to us.",
+      a: `No. The photos are decoded, cleaned up and saved into the PDF inside your browser tab, and the download is made on your device. The page has to load from pdf.xyz first, but the pictures you take or pick are not sent to us. While you work, the photos are also kept in this browser's own storage on your device, so if the page reloads or the tab closes, it offers to ${SCAN_RESTORE_LABEL.toLowerCase()} them next time; they are deleted when you download the PDF, press Clear, or choose ${SCAN_DISCARD_LABEL}.`,
     },
     {
       q: "Does it find the edges of the page and straighten it?",

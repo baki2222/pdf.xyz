@@ -17,6 +17,12 @@ import {
 } from "@/lib/activity/bus";
 import { withAppRouter } from "@/tests/app-router";
 import { SCAN_RUN_LABEL, ScanRunner } from "./scan-runner";
+import { IDBFactory } from "fake-indexeddb";
+import {
+  MAX_SCAN_PAGES,
+  readScanSession,
+  syncScanSession,
+} from "@/lib/pdf/scan-session-store";
 
 /*
  * jsdom has no ImageBitmap and no 2D canvas, so the browser surface Scan to
@@ -384,4 +390,105 @@ describe("Scan to PDF · webcam", () => {
     expect(opened).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("group", { name: "Camera" })).toBeNull();
   });
+});
+
+/**
+ * Audit scan-to-pdf#4 (2026-11-29): no page ceiling, and the photos lived
+ * only in React state, so a reload or a crashed tab lost the scan. A real
+ * (fake) IndexedDB is installed as this test's global; the jsdom default has
+ * none, which is the private-window case every other test here runs in.
+ */
+describe("Scan to PDF · kept session and page ceiling", () => {
+  const png = (name: string) =>
+    new File([new Uint8Array(PNG_1X1)], name, { type: "image/png" });
+
+  it("offers an unfinished scan back, in its order, and Discard deletes it", async () => {
+    const factory = new IDBFactory();
+    vi.stubGlobal("indexedDB", factory);
+    await syncScanSession(
+      [
+        { id: "p1", file: png("first.png"), turns: 0 },
+        { id: "p2", file: png("second.png"), turns: 1 },
+      ],
+      new Set(),
+      factory,
+    );
+    render(withAppRouter(<ScanRunner />));
+    const restore = await screen.findByRole(
+      "button",
+      { name: "Restore 2 photos" },
+      { timeout: 4_000 },
+    );
+    fireEvent.click(restore);
+    await screen.findByText("second.png", undefined, { timeout: 4_000 });
+    const names = [...document.querySelectorAll("[data-scan-page]")].map(
+      (li) => li.textContent,
+    );
+    expect(names[0]).toContain("first.png");
+    expect(names[1]).toContain("second.png");
+    cleanup();
+
+    // A second visit: offered again (nothing downloaded), then discarded.
+    render(withAppRouter(<ScanRunner />));
+    fireEvent.click(
+      await screen.findByRole(
+        "button",
+        { name: "Discard" },
+        { timeout: 4_000 },
+      ),
+    );
+    await waitFor(
+      async () => expect(await readScanSession(factory)).toEqual([]),
+      { timeout: 4_000 },
+    );
+  });
+
+  it("deletes the kept photos once the PDF is downloaded", async () => {
+    const factory = new IDBFactory();
+    vi.stubGlobal("indexedDB", factory);
+    // The download's object URL (jsdom has none): spied, restored after.
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:scan-download");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    await mountWithPhoto("receipt.png");
+    await waitFor(
+      async () => expect(await readScanSession(factory)).toHaveLength(1),
+      { timeout: 4_000 },
+    );
+    fireEvent.click(screen.getByRole("button", { name: SCAN_RUN_LABEL }));
+    fireEvent.click(
+      await screen.findByRole(
+        "button",
+        { name: "Download PDF" },
+        { timeout: 4_000 },
+      ),
+    );
+    await waitFor(
+      async () => expect(await readScanSession(factory)).toEqual([]),
+      { timeout: 4_000 },
+    );
+  });
+
+  it("warns near the ceiling and turns away photos past it", async () => {
+    const { container } = render(withAppRouter(<ScanRunner />));
+    const files = Array.from({ length: MAX_SCAN_PAGES + 1 }, (_, i) =>
+      png(`p${i + 1}.png`),
+    );
+    fireEvent.change(container.querySelector('input[type="file"]')!, {
+      target: { files },
+    });
+    await screen.findByText(`p${MAX_SCAN_PAGES}.png`, undefined, {
+      timeout: 10_000,
+    });
+    expect(document.querySelectorAll("[data-scan-page]")).toHaveLength(
+      MAX_SCAN_PAGES,
+    );
+    expect(
+      screen.getByText((text) =>
+        text.includes(`p${MAX_SCAN_PAGES + 1}.png: This scan already has`),
+      ),
+    ).toBeTruthy();
+    expect(
+      document.querySelector("[data-scan-ceiling]")?.textContent,
+    ).toContain(`the most one scan holds`);
+  }, 30_000);
 });
