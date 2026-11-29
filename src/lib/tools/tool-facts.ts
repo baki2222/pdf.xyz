@@ -1024,8 +1024,9 @@ export const RUNNER_MID_RUN_FETCHES: Readonly<
   crop: ["image-decoder", "character-map"],
   sign: ["image-decoder", "character-map", "drawing-font"],
   // A redrawn answer outside the Western alphabet is drawn with a
-  // downloaded face (audit flatten-pdf#5, 2026-11-29).
-  flatten: ["drawing-font"],
+  // downloaded face (audit flatten-pdf#5, 2026-11-29); "Flatten to images"
+  // draws every page through pdf.js (audit flatten-pdf#4, 2026-11-29).
+  flatten: ["image-decoder", "character-map", "drawing-font"],
   overlay: [],
   grayscale: ["image-decoder", "character-map"],
   redact: ["image-decoder", "character-map"],

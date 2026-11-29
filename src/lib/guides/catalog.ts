@@ -2838,6 +2838,7 @@ export const guides: Guide[] = [
         body: [
           "Every fillable form field — text boxes, checkboxes, radio buttons, dropdowns and list boxes — is drawn into the page with its current value and removed as a field. Comments and layers are not form fields, and they are re-saved unchanged.",
           "A PDF with no form fields is re-saved as it is, and the result says no fillable form fields were found — so a file that only looks like a form, such as a scanned paper form, is not changed.",
+          "To leave nothing selectable or editable at all, choose Flatten to images instead: every page is saved as one picture at the resolution you pick, with the answers drawn as they show. The text can then no longer be selected or searched, and the copy is larger.",
         ],
       },
       {
