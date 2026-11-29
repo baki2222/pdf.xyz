@@ -2,7 +2,6 @@ import {
   DECODED_IMAGE_LABELS,
   imagePickerAccept,
   isImageAllowedForKind,
-  isLikelyTiff,
   sniffImageFormat,
   type ImageFormat,
 } from "./image-to-pdf";
@@ -46,9 +45,22 @@ export const SCAN_FORMAT_LIST = (() => {
 /** The refusal for a file that is not one of those photos. */
 export const SCAN_FORMAT_REFUSAL = `Choose ${SCAN_FORMAT_LIST} photos.`;
 
-/** Is this file, by its name or type, a photo Scan to PDF takes? */
+const ACCEPTED = SCAN_ACCEPT.split(",");
+
+/**
+ * Is this file, by its name or type, a photo Scan to PDF takes? Either is
+ * enough, as in Image to PDF (a `.jpg` the system labels `image/tiff` is
+ * still read; its bytes decide, `sniffScanPhoto`). Narrower than
+ * `isImageAllowedForKind` by exactly TIFF: the picker's list is the gate.
+ */
 export function isScanPhotoFile(file: { name: string; type: string }): boolean {
-  return isImageAllowedForKind("jpg", file) && !isLikelyTiff(file);
+  const name = file.name.toLowerCase();
+  return (
+    isImageAllowedForKind("jpg", file) &&
+    ACCEPTED.some((entry) =>
+      entry.startsWith(".") ? name.endsWith(entry) : entry === file.type,
+    )
+  );
 }
 
 /** The photo format the bytes hold, or `null` when it is none the scan takes. */
