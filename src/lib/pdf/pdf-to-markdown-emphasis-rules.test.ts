@@ -133,6 +133,62 @@ describe("links survive bold and italic words inside them", () => {
       "Read [the **Terms page**](https://example.com/terms) **before** you sign.",
     );
   });
+
+  // Verify of lane w4: the MIRROR case. A bold run that starts BEFORE the
+  // link was closed after the space in front of it, `**read **[`, and
+  // CommonMark cannot close emphasis on a delimiter that follows a space,
+  // so readers saw literal asterisks.
+  it("a bold run that starts before the link closes before the space in front of it", () => {
+    const { markdown, linkCount } = convert(
+      [
+        line(700, [
+          ["Please ", "r"],
+          ["read the Terms", "b"],
+          [" page before you sign.", "r"],
+        ]),
+      ],
+      [link("the Terms page", 700)],
+    );
+    expect(linkCount).toBe(1);
+    expect(markdown).toContain(
+      "Please **read** [**the Terms** page](https://example.com/terms) before you sign.",
+    );
+  });
+
+  it("a wholly bold line with a link in the middle keeps every delimiter against a word", () => {
+    const { markdown, linkCount } = convert(
+      [
+        ...body(720),
+        line(720 - PITCH, [
+          ["Please read the Terms page before you sign.", "b"],
+        ]),
+      ],
+      [link("the Terms page", 720 - PITCH)],
+    );
+    expect(linkCount).toBe(1);
+    expect(markdown).toContain(
+      "**Please read** [**the Terms page**](https://example.com/terms) **before you sign.**",
+    );
+    // No closing delimiter after a space, no opening one before a space.
+    expect(markdown).not.toMatch(/\S \*\*(?=[[\s]|$)/m);
+    expect(markdown).not.toMatch(/(^|\s)\*\*\s/m);
+    // Two links side by side in a bold line: the space between them was
+    // already written after the first, so it is not taken again.
+    const pair = convert(
+      [line(700, [["Read Terms Privacy now.", "b"]])],
+      [
+        { ...link("Terms", 700), url: "https://example.com/t" },
+        { ...link("Privacy", 700), url: "https://example.com/p" },
+      ],
+    );
+    expect(pair.linkCount).toBe(2);
+    expect(pair.markdown).toContain(
+      "**Read** [**Terms**](https://example.com/t) [**Privacy**](https://example.com/p) **now.**",
+    );
+    // Positive control: both shapes do match the defect they name.
+    expect("Please **read **[x](y)").toMatch(/\S \*\*(?=[[\s]|$)/m);
+    expect("Please ** read**").toMatch(/(^|\s)\*\*\s/m);
+  });
 });
 
 describe("a bold line is a heading only when body text follows it", () => {

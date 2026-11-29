@@ -362,7 +362,7 @@ function pageLinker(links: readonly MarkdownLink[]) {
     let out = "";
     let at = 0;
     for (const t of taken) {
-      const cut = cutMarked(raw, rawAt, t.start, t.end);
+      const cut = cutMarked(raw, rawAt, t.start, t.end, at);
       out += escapeInline(raw.slice(at, cut.from)) + cut.before;
       out += linkMarkdown(cut.inside, t.url) + cut.after;
       at = cut.to;

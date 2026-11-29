@@ -122,11 +122,19 @@ export function dropMarkedPrefix(marked: string, plainLength: number): string {
 const REOPEN_BOLD = new RegExp(`${CLOSE_BOLD}(\\s*)${OPEN_BOLD}`, "g");
 const REOPEN_ITALIC = new RegExp(`${CLOSE_ITALIC}(\\s*)${OPEN_ITALIC}`, "g");
 
-/** The marks as Markdown: `**bold**`, `*italic*`; a close then reopen joins. */
+/**
+ * The marks as Markdown: `**bold**`, `*italic*`; a close then reopen joins,
+ * and a mark opened and closed around nothing is dropped (two links side by
+ * side in a bold line wrote `****` between them; verify of lane w4).
+ */
 export function renderMarks(text: string): string {
   let out = text;
   for (let pass = 0; pass < 4; pass += 1) {
     const next = out
+      .split(OPEN_BOLD + CLOSE_BOLD)
+      .join("")
+      .split(OPEN_ITALIC + CLOSE_ITALIC)
+      .join("")
       .replace(REOPEN_BOLD, (_, space: string) => space)
       .replace(REOPEN_ITALIC, (_, space: string) => space);
     if (next === out) break;
@@ -187,15 +195,19 @@ const closing = (s: FontStyle) =>
 /**
  * Cut `marked` around the visible characters `start`..`end` (plain indices)
  * so each part's marks are balanced: a mark open at the cut is closed before
- * it and reopened after, outside the spaces that follow, so a link's text
- * and the text around it each read as emphasis on their own. Returns the
- * raw offsets the cut covers and the marks to write at each side.
+ * it, BEFORE the spaces in front of it (verify of lane w4: `**read **[`
+ * cannot close), and reopened after, outside the spaces that follow, so a
+ * link's text and the text around it each read as emphasis on their own.
+ * `floor` is where the caller's previous cut ended; no space before it is
+ * taken. Returns the raw offsets the cut covers and the marks to write at
+ * each side.
  */
 export function cutMarked(
   marked: string,
   rawAt: readonly number[],
   start: number,
   end: number,
+  floor = 0,
 ): {
   from: number;
   to: number;
@@ -210,10 +222,14 @@ export function cutMarked(
   const atStart = openAt(marked, from);
   const atEnd = openAt(marked, to);
   const space = /^\s*/.exec(marked.slice(to))![0];
+  const close = closing(atStart);
+  const lead = close
+    ? /\s*$/.exec(marked.slice(Math.min(floor, from), from))![0]
+    : "";
   return {
-    from,
+    from: from - lead.length,
     to: to + space.length,
-    before: closing(atStart),
+    before: close + lead,
     inside: opening(atStart) + marked.slice(from, to) + closing(atEnd),
     after: space + opening(atEnd),
   };

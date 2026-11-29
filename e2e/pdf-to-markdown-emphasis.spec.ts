@@ -183,3 +183,58 @@ test("a bold label is not a heading, and a link over a bold word keeps its addre
     "Please read [the **Terms** page](https://example.com/terms) before you sign.",
   );
 });
+
+/**
+ * Verify of lane w4, the mirror case: a bold run that starts BEFORE a link
+ * was closed after the space in front of it (`**Please read **[`), which no
+ * Markdown reader treats as emphasis. One wholly bold line with a link over
+ * its middle words, read from the downloaded .md.
+ */
+async function boldLinePdf(): Promise<Buffer> {
+  const doc = await PDFDocument.create();
+  const regular = await doc.embedFont(StandardFonts.Helvetica);
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const page = doc.addPage([612, 792]);
+  let y = 720;
+  runs(page, y, [
+    [
+      "Thank you for your order. The goods listed below were sent today",
+      regular,
+    ],
+  ]);
+  y -= PITCH;
+  runs(page, y, [
+    ["by courier to the address given when you ordered.", regular],
+  ]);
+  y -= PITCH * 2.2;
+  const before = "Please read ";
+  const anchor = "the Terms page";
+  runs(page, y, [[`${before}${anchor} before you sign.`, bold]]);
+  const x1 = 72 + bold.widthOfTextAtSize(before, SIZE);
+  const x2 = x1 + bold.widthOfTextAtSize(anchor, SIZE);
+  const link = doc.context.register(
+    doc.context.obj({
+      Type: "Annot",
+      Subtype: "Link",
+      Rect: [x1, y - 3, x2, y + SIZE],
+      Border: [0, 0, 0],
+      A: {
+        Type: "Action",
+        S: "URI",
+        URI: PDFString.of("https://example.com/terms"),
+      },
+    }),
+  );
+  page.node.set(PDFName.of("Annots"), doc.context.obj([link]));
+  return Buffer.from(await doc.save({ useObjectStreams: false }));
+}
+
+test("a bold line with a link in it keeps every ** against a word", async ({
+  page,
+}) => {
+  const md = await downloadMarkdown(page, await boldLinePdf());
+  expect(md).toContain(
+    "**Please read** [**the Terms page**](https://example.com/terms) **before you sign.**",
+  );
+  expect(md).not.toContain("read **[");
+});
