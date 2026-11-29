@@ -5878,7 +5878,7 @@ export const guides: Guide[] = [
         body: [
           `The file name, minus its extension, becomes the # title. In a PDF of more than one page, each page that has text gets its own ## Page heading with its page number, unless you untick “Start each page with a Page heading”. ${MD_PAGE_HEADINGS_HINT}`,
           `Within a page, lines that wrap are joined back into sentences, and a word hyphenated at a line end is rejoined. A new paragraph starts where the gap between two lines is more than ${PARAGRAPH_GAP_RATIO} times the spacing of a paragraph's wrapped lines, where a line is indented like a first line, or where the text moves back up the page to a new column without a sentence running on across it. A page with no wrapped line gives no spacing to measure and can arrive as one paragraph.`,
-          `A short line set at least ${MD_HEADING_PCT}% larger than the body text becomes a heading, larger sizes ranking higher; one longer than ${HEADING_MAX_CHARS} characters or ending in a full stop, comma or semicolon stays ordinary text. A short line set wholly in bold at the body size, with space above and below it, becomes a heading at the lowest level. Words in a bold or italic font come out as **bold** and *italic*. Lines that start with -, *, +, a number, or a bullet character such as • stay list items.`,
+          `A short line set at least ${MD_HEADING_PCT}% larger than the body text becomes a heading, larger sizes ranking higher; one longer than ${HEADING_MAX_CHARS} characters or ending in a full stop, comma or semicolon stays ordinary text. A short line set wholly in bold at the body size, with space above and below it and a paragraph of ordinary text after it, becomes a heading at the lowest level; a bold label over a short value, such as “Total due” over an amount, stays bold text. Words in a bold or italic font come out as **bold** and *italic*. Lines that start with -, *, +, a number, or a bullet character such as • stay list items.`,
           `A link whose address starts with ${MD_LINK_SCHEMES} becomes a Markdown link over the words it covers, such as [setup guide](https://example.com/guide); a link to a page inside the PDF keeps its words only.`,
           `With “Leave out repeated headers and footers” ticked: ${MD_REPEATED_HINT}`,
         ],
@@ -5919,7 +5919,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Why are my headings missing?",
-        answer: `A line becomes a heading only when it is short and either set at least ${MD_HEADING_PCT}% larger than the body text, or set wholly in bold at the body size with space above and below it. A heading that is neither, such as one marked only by underlining or colour, stays ordinary text.`,
+        answer: `A line becomes a heading only when it is short and either set at least ${MD_HEADING_PCT}% larger than the body text, or set wholly in bold at the body size with space above and below it and a paragraph of ordinary text after it. A heading that is neither, such as one marked only by underlining or colour, stays ordinary text.`,
       },
       {
         question: `How is this different from ${nameOf("pdf-to-text")}?`,

@@ -142,3 +142,79 @@ export function renderMarks(text: string): string {
     .split(CLOSE_ITALIC)
     .join("*");
 }
+
+/**
+ * `marked` without its marks, and where each visible character sits in it
+ * (`rawAt[i]` for the i-th; one more entry, `marked.length`, at the end).
+ * The linker searches the plain text: a link over a bold word was never
+ * found in the marked one (review of lane w4).
+ */
+export function plainIndex(marked: string): { plain: string; rawAt: number[] } {
+  let plain = "";
+  const rawAt: number[] = [];
+  for (let i = 0; i < marked.length; i += 1) {
+    const ch = marked[i]!;
+    if (IS_MARK.test(ch)) continue;
+    rawAt.push(i);
+    plain += ch;
+  }
+  rawAt.push(marked.length);
+  return { plain, rawAt };
+}
+
+/** Which marks are open just before `upTo`. */
+function openAt(marked: string, upTo: number): FontStyle {
+  let bold = 0;
+  let italic = 0;
+  for (let i = 0; i < upTo; i += 1) {
+    const ch = marked[i];
+    if (ch === OPEN_BOLD) bold += 1;
+    else if (ch === CLOSE_BOLD) bold -= 1;
+    else if (ch === OPEN_ITALIC) italic += 1;
+    else if (ch === CLOSE_ITALIC) italic -= 1;
+  }
+  return { bold: bold > 0, italic: italic > 0 };
+}
+
+const isOpen = (ch: string) => ch === OPEN_BOLD || ch === OPEN_ITALIC;
+const isClose = (ch: string) => ch === CLOSE_BOLD || ch === CLOSE_ITALIC;
+
+const opening = (s: FontStyle) =>
+  (s.bold ? OPEN_BOLD : "") + (s.italic ? OPEN_ITALIC : "");
+const closing = (s: FontStyle) =>
+  (s.italic ? CLOSE_ITALIC : "") + (s.bold ? CLOSE_BOLD : "");
+
+/**
+ * Cut `marked` around the visible characters `start`..`end` (plain indices)
+ * so each part's marks are balanced: a mark open at the cut is closed before
+ * it and reopened after, outside the spaces that follow, so a link's text
+ * and the text around it each read as emphasis on their own. Returns the
+ * raw offsets the cut covers and the marks to write at each side.
+ */
+export function cutMarked(
+  marked: string,
+  rawAt: readonly number[],
+  start: number,
+  end: number,
+): {
+  from: number;
+  to: number;
+  before: string;
+  inside: string;
+  after: string;
+} {
+  let from = rawAt[start]!;
+  while (from > 0 && isOpen(marked[from - 1]!)) from -= 1;
+  let to = rawAt[end - 1]! + 1;
+  while (to < marked.length && isClose(marked[to]!)) to += 1;
+  const atStart = openAt(marked, from);
+  const atEnd = openAt(marked, to);
+  const space = /^\s*/.exec(marked.slice(to))![0];
+  return {
+    from,
+    to: to + space.length,
+    before: closing(atStart),
+    inside: opening(atStart) + marked.slice(from, to) + closing(atEnd),
+    after: space + opening(atEnd),
+  };
+}

@@ -3,6 +3,8 @@ import type { ExtractedPdfText, ExtractedTextPage, TextLine } from "./text";
 import {
   dropMarkedPrefix,
   markRuns,
+  cutMarked,
+  plainIndex,
   renderMarks,
   stripMarks,
   wholeLineBold,
@@ -333,18 +335,21 @@ function pageLinker(links: readonly MarkdownLink[]) {
   const used = links.map(() => false);
   let count = 0;
   const write = (raw: string, span: Span | undefined): string => {
+    // The words are searched WITHOUT the emphasis marks: a link over a bold
+    // word was never found in the marked text (review of lane w4).
+    const { plain, rawAt } = plainIndex(raw);
     const taken: { start: number; end: number; url: string }[] = [];
     links.forEach((link, i) => {
       if (used[i]) return;
       if (span && (link.bottom > span.top || link.top < span.bottom)) return;
       for (
-        let at = raw.indexOf(link.text);
+        let at = plain.indexOf(link.text);
         at !== -1;
-        at = raw.indexOf(link.text, at + 1)
+        at = plain.indexOf(link.text, at + 1)
       ) {
         const end = at + link.text.length;
         if (
-          onWordBoundaries(raw, at, end) &&
+          onWordBoundaries(plain, at, end) &&
           !taken.some((t) => at < t.end && end > t.start)
         ) {
           taken.push({ start: at, end, url: link.url });
@@ -357,9 +362,10 @@ function pageLinker(links: readonly MarkdownLink[]) {
     let out = "";
     let at = 0;
     for (const t of taken) {
-      out += escapeInline(raw.slice(at, t.start));
-      out += linkMarkdown(raw.slice(t.start, t.end), t.url);
-      at = t.end;
+      const cut = cutMarked(raw, rawAt, t.start, t.end);
+      out += escapeInline(raw.slice(at, cut.from)) + cut.before;
+      out += linkMarkdown(cut.inside, t.url) + cut.after;
+      at = cut.to;
     }
     count += taken.length;
     return out + escapeInline(raw.slice(at));
@@ -630,6 +636,13 @@ const nearly = (a: number, b: number, tolerance: number) =>
  * size, as Word's Heading 3 and 4 and LaTeX's paragraph command are (audit
  * pdf-to-markdown#7). It takes the lowest heading level, since its size is
  * the body's.
+ *
+ * And body text must follow: a line in regular type as long as a wrapped
+ * line, or a sentence of three words or more. A bold LABEL or NAME also
+ * stands alone between gaps (an invoice's "Total due" over "$1,250.00", a
+ * signature's "John Smith" over an address), and the first version made
+ * both headings (review of lane w4). For the same reason a bold line with
+ * nothing below it on the page is not one.
  */
 function isBoldHeading(
   line: GeoLine,
@@ -637,15 +650,20 @@ function isBoldHeading(
   gapAbove: boolean,
   next: GeoLine | undefined,
   pitch: number,
+  wrapChars: number,
 ): boolean {
-  if (!line.bold || !gapAbove) return false;
+  if (!line.bold || !gapAbove || next === undefined) return false;
   if (!nearly(line.size, bodySize, bodySize * 0.15)) return false;
   const gapBelow =
-    next === undefined ||
     line.y - next.y > pitch * PARAGRAPH_GAP_RATIO ||
     next.y > line.y + line.size * 0.5;
+  const bodyFollows =
+    !next.bold &&
+    (next.text.length >= wrapChars ||
+      (/[.!?]$/.test(next.text) && next.text.trim().split(/\s+/).length >= 3));
   return (
     gapBelow &&
+    bodyFollows &&
     line.text.length <= HEADING_MAX_CHARS &&
     /\p{L}/u.test(line.text) &&
     !/[.,;:]$/.test(line.text) &&
@@ -846,6 +864,7 @@ function blocksFromGeometry(
         prev === null || gapBreak,
         lines[index + 1],
         pitch,
+        wrapChars,
       );
     // Heading size is asked first, so a numbered heading stays a heading.
     if (item && !asHeading) {
