@@ -20,7 +20,10 @@
  * LibreOffice as .pptx and .ppt and then named .ppsx, .potx, .pps and .pot
  * (the .ppsx and .potx retagged as a Show and a template), each through
  * PowerPoint to PDF: two pages, the two visible slides' words, not the
- * hidden one's. See
+ * hidden one's. And (powerpoint-to-pdf#3) the same deck with Include
+ * speaker notes and Include hidden slides: hidden adds the hidden slide's
+ * page and words, notes adds a page per printed slide and the note's
+ * words. See
  * `src/lib/workers/office-conversion/input-proof.ts`.
  *
  * Exit codes: 0 = proven; 1 = a check failed; 2 = an engine is not available
@@ -255,6 +258,74 @@ async function main(): Promise<number> {
       `show/template: FAIL — ${(error as Error).message.split("\n")[0]}`,
     );
     slidesOk = false;
+  }
+  // Audit wave 2 powerpoint-to-pdf#3: notes pages and hidden slides, each
+  // way, on the .odp itself.
+  const all = SLIDE_DECK_WORDS.slides;
+  const hiddenWord = all[SLIDE_DECK_WORDS.hidden]!;
+  const exportCases: [
+    string,
+    { notes: boolean; hidden: boolean },
+    number,
+    string[],
+    string[],
+  ][] = [
+    [
+      "neither",
+      { notes: false, hidden: false },
+      visible.length,
+      [...visible],
+      [hiddenWord, SLIDE_DECK_WORDS.note],
+    ],
+    [
+      "hidden slides",
+      { notes: false, hidden: true },
+      all.length,
+      [...all],
+      [SLIDE_DECK_WORDS.note],
+    ],
+    [
+      "speaker notes",
+      { notes: true, hidden: false },
+      visible.length * 2,
+      [...visible, SLIDE_DECK_WORDS.note],
+      [hiddenWord],
+    ],
+    [
+      "both",
+      { notes: true, hidden: true },
+      all.length * 2,
+      [...all, SLIDE_DECK_WORDS.note],
+      [],
+    ],
+  ];
+  for (const [label, slides, pages, words, absent] of exportCases) {
+    const run = await runOfficeToPdf(
+      POWERPOINT_TO_PDF_TOOL,
+      deck,
+      "deck.odp",
+      { libreoffice },
+      undefined,
+      undefined,
+      undefined,
+      slides,
+    );
+    if (!run.ok) {
+      console.log(
+        `notes/hidden (${label}): FAIL — ${run.kind}: ${run.message}`,
+      );
+      slidesOk = false;
+      continue;
+    }
+    const text = await extract(run.output);
+    const verdict = slidePdfVerdict(
+      text.pages.map((p) => p.text),
+      { pages, words, absent },
+    );
+    console.log(
+      `notes/hidden (${label}): ${verdict.ok ? "ok" : "FAIL"} — ${verdict.detail}`,
+    );
+    slidesOk &&= verdict.ok;
   }
   const ok = result.ok && layoutOk && slidesOk;
   console.log(ok ? "PROVEN" : "FAIL");

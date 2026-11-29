@@ -505,6 +505,14 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "PowerPoint to PDF converts PowerPoint Show and template files (.ppsx, .pps, .potx, .pot) like a deck, instead of refusing them as the wrong file type",
     proves: provenByFlag,
   },
+  pptExportOptions: {
+    label: "PowerPoint to PDF's speaker notes and hidden slides",
+    promise:
+      // Audit wave 2 powerpoint-to-pdf#3. The panel offers the two boxes
+      // only while this reads true on a fresh heartbeat.
+      "PowerPoint to PDF adds notes pages when Include speaker notes is ticked and prints hidden slides when Include hidden slides is ticked, instead of ignoring both boxes",
+    proves: provenByFlag,
+  },
 };
 
 /** One capability the subsystem asks the running worker about. */

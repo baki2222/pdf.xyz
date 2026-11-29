@@ -742,6 +742,15 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     subject: /(?:^|[\s(])\.ppsx\b|\bshow or template\b/i,
     catalogueCopy: true,
   },
+  pptExportOptions: {
+    // Added 2026-11-29 with the key (audit wave 2 powerpoint-to-pdf#3). The
+    // sentences that name the two boxes: "Include speaker notes" and
+    // "Include hidden slides" on the page, the FAQ and the guides.
+    // TRUE: stated with no hedge (the panel shows the boxes only on a
+    // worker that proves the key).
+    subject: /\bInclude (?:speaker notes|hidden slides)\b/,
+    catalogueCopy: true,
+  },
 };
 
 /* ------------------------------------------------------------------ *

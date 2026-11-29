@@ -634,6 +634,22 @@ export interface HeartbeatCapabilities {
    * parses as `false`.
    */
   readonly pptShowAndTemplateInputs: boolean;
+  /**
+   * This image's PowerPoint to PDF passes Include speaker notes and Include
+   * hidden slides to LibreOffice's Impress PDF export as `ExportNotesPages`
+   * and `ExportHiddenSlides` (audit wave 2 powerpoint-to-pdf#3,
+   * `office-conversion/slide-export.ts`). An older image ignores the keys
+   * and prints the default: no notes, no hidden slides.
+   *
+   * PROVEN AT START-UP (`office-conversion/slide-export-capability.ts`,
+   * `provesPptExportOptions`): .pptx jobs through the executor's order on
+   * the daemon's registry and the image's own runner (soffice a recording
+   * stand-in): both options give one start with exactly the Impress target,
+   * no options plain `pdf`, a malformed value no start. The panel offers
+   * the boxes only while a fresh beat carries this. The absence parses as
+   * `false`.
+   */
+  readonly pptExportOptions: boolean;
 }
 
 /**

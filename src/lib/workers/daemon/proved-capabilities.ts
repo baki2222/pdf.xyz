@@ -82,6 +82,7 @@ import {
 } from "@/lib/workers/pdf-office-export/capability";
 import { pdfOfficeExportDeps } from "@/lib/workers/pdf-office-export/native";
 import { provesPptShowAndTemplateInputs } from "@/lib/workers/office-conversion/slide-inputs-capability";
+import { provesPptExportOptions } from "@/lib/workers/office-conversion/slide-export-capability";
 import type { DaemonMode } from "./args";
 
 type Env = Record<string, string | undefined>;
@@ -258,6 +259,13 @@ export const PROVED_CAPABILITIES = defineProvers({
   // the executor on the daemon's registry and the image's own runner.
   pptShowAndTemplateInputs: {
     prove: (env) => provesPptShowAndTemplateInputs({ env }),
+    parse: bool,
+  },
+  // Audit wave 2 powerpoint-to-pdf#3: .pptx jobs with and without the notes
+  // and hidden-slide options through the executor on the daemon's registry
+  // and the image's own runner.
+  pptExportOptions: {
+    prove: (env) => provesPptExportOptions({ env }),
     parse: bool,
   },
 });

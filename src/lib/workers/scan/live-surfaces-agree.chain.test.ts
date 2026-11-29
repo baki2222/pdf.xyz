@@ -255,6 +255,7 @@ function heartbeat(malwareScan: boolean): WorkerHeartbeat {
       requestSignatureLabels: true,
       pdfaUnicodeDocInfo: true,
       docxTextTables: true,
+      pptExportOptions: true,
       pptShowAndTemplateInputs: true,
       translateZipPageHeadings: true,
       pptxCommonSlideSize: true,

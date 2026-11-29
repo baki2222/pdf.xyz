@@ -382,6 +382,17 @@ export function copyFiles(): string[] {
       "office-conversion",
       "csv-import.ts",
     ),
+    // PowerPoint to PDF's Include speaker notes and Include hidden slides:
+    // the labels, their hints and the worker's refusals (2026-11-29, audit
+    // wave 2 powerpoint-to-pdf#3), drawn by the Office panel.
+    path.join(
+      ROOT,
+      "src",
+      "lib",
+      "workers",
+      "office-conversion",
+      "slide-export.ts",
+    ),
     // PDF to PDF/A's level picker: its label and each level's hint
     // (2026-11-08, audit pdf-to-pdfa#1), drawn by the panel and the page.
     path.join(ROOT, "src", "lib", "workers", "pdf-archive", "levels.ts"),

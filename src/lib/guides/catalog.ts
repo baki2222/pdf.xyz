@@ -3472,7 +3472,7 @@ export const guides: Guide[] = [
         heading: "Excel and PowerPoint files",
         body: [
           `${nameOf("excel-to-pdf")} takes an Excel workbook, a CSV file or an OpenDocument spreadsheet and has LibreOffice print it to PDF. There is no sheet picker. If columns split across pages, tick ${FIT_COLUMNS_TO_WIDTH_LABEL} for an .xlsx, or tick ${ONE_PAGE_PER_SHEET_LABEL} to make each sheet a single page sized to fit.`,
-          `${nameOf("powerpoint-to-pdf")} takes a .pptx, .ppt, .odp, .ppsx, .pps, .potx or .pot and writes one slide per page. Speaker notes and slides marked hidden are not exported, so unhide any slide you want in the PDF first.`,
+          `${nameOf("powerpoint-to-pdf")} takes a .pptx, .ppt, .odp, .ppsx, .pps, .potx or .pot and writes one slide per page. Tick Include speaker notes to add a notes page for each slide, or Include hidden slides to print the slides marked hidden.`,
         ],
       },
       {
@@ -5002,8 +5002,8 @@ export const guides: Guide[] = [
     ],
     steps: [
       `Open the ${nameOf("powerpoint-to-pdf")} tool.`,
-      "In PowerPoint, unhide any slide you want in the PDF and save. Hidden slides and speaker notes are left out.",
       "Drag your .pptx, .ppt, .odp, .ppsx, .pps, .potx or .pot onto the box that says “Add your presentation, or browse”, or click it to choose the file. Remove swaps it for another.",
+      "To have speaker notes or hidden slides in the PDF, tick Include speaker notes or Include hidden slides; otherwise both are left out.",
       "Press Convert to PDF. The deck uploads over an encrypted connection, and the button follows the job while LibreOffice converts it.",
       `When “Your PDF is ready.” appears, press Download. The link stops working after ${DEFAULT_RETENTION.outputTtlMinutes} minutes, so save the PDF before you close the tab.`,
       "Skim the pages before you send them: a missing font or an elaborate effect can come out slightly different.",
@@ -5014,7 +5014,7 @@ export const guides: Guide[] = [
         heading: "What the PDF looks like",
         body: [
           "The slides are drawn by LibreOffice, the open-source office suite, not by Microsoft PowerPoint, using its standard PDF settings. The result is usually close to what you see in PowerPoint, but not pixel for pixel: a font our server lacks is swapped for a stand-in, which can move a line break or overflow a text box, and complex effects or some SmartArt may be drawn differently.",
-          "Animations do not carry over, so bullet points that appeared one click at a time all show together. Speaker notes and slides marked hidden are not exported, and the page has no option to add them.",
+          "Animations do not carry over, so bullet points that appeared one click at a time all show together. Speaker notes and slides marked hidden are left out unless you tick Include speaker notes or Include hidden slides.",
         ],
       },
       {
@@ -5038,7 +5038,7 @@ export const guides: Guide[] = [
       {
         question: "Are speaker notes included?",
         answer:
-          "No. The PDF has the slides only, one per page, and the page has no option to add notes. Hidden slides are left out too, so unhide any you want before converting.",
+          "Only if you tick Include speaker notes: the PDF then also has a notes page for each slide, with the slide and its notes. Hidden slides are left out unless you tick Include hidden slides.",
       },
       {
         question: "Why do some slides look different in the PDF?",

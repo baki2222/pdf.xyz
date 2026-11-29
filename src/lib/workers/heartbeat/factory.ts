@@ -555,6 +555,8 @@ export const WORKER_PANEL_FLAGS = [
   "htmlAdBlock",
   "pdfaUnicodeDocInfo",
   "sheetPageSetupAnyFormat",
+  // Audit wave 2 powerpoint-to-pdf#3: the Office panel's two PowerPoint boxes.
+  "pptExportOptions",
 ] as const;
 export type WorkerPanelFlag = (typeof WORKER_PANEL_FLAGS)[number];
 

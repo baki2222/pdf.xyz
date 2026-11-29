@@ -39,6 +39,11 @@ import {
   CSV_IMPORT_HINT,
 } from "@/lib/workers/office-conversion/csv-import";
 import { getToolBySlug } from "@/lib/tools";
+import {
+  INCLUDE_HIDDEN_SLIDES_LABEL,
+  INCLUDE_NOTES_LABEL,
+  SLIDE_EXPORT_CHECKBOXES,
+} from "@/lib/workers/office-conversion/slide-export";
 import { WORKER_BATCH_TOOLS } from "@/lib/batch/tools";
 import type { Tool } from "@/lib/tools/types";
 import type { WorkerStatus } from "@/lib/workers/status";
@@ -528,5 +533,94 @@ describe("Excel to PDF: a CSV's delimiter and character set reach the job", () =
     await pick(PROVED, "word-to-pdf", "letter.docx");
     expect(delimiter()).toBeNull();
     expect(charset()).toBeNull();
+  });
+});
+
+/*
+ * Audit wave 2 powerpoint-to-pdf#3 (2026-11-29): Include speaker notes and
+ * Include hidden slides, offered only while the live worker proves
+ * `pptExportOptions`, and on the wire exactly when ticked.
+ */
+describe("PowerPoint to PDF's notes and hidden-slide boxes", () => {
+  afterEach(() => {
+    resetWorkerStatusForTests();
+  });
+
+  const WAIT_MS = 5000;
+
+  async function pickDeck(status: WorkerStatus, filename = "deck.pptx") {
+    resetWorkerStatusForTests({ sleep: () => Promise.resolve() });
+    const network = stubJobNetwork(status);
+    render(
+      <InToolPage tool={tool("powerpoint-to-pdf")}>
+        <OfficeConversionWorkerPanel tool={tool("powerpoint-to-pdf")} />
+      </InToolPage>,
+    );
+    const input = await waitFor(
+      () => {
+        const el =
+          document.querySelector<HTMLInputElement>('input[type="file"]');
+        expect(el).not.toBeNull();
+        return el!;
+      },
+      { timeout: WAIT_MS },
+    );
+    fireEvent.change(input, {
+      target: { files: [new File(["PK"], filename)] },
+    });
+    await screen.findByText(filename, undefined, { timeout: WAIT_MS });
+    return network;
+  }
+
+  async function convertDeck(network: JobNetwork) {
+    const run = await screen.findByRole(
+      "button",
+      { name: OFFICE_CONVERSION_RUN_LABEL },
+      { timeout: WAIT_MS },
+    );
+    await waitFor(() => expect(run).not.toBeDisabled(), { timeout: WAIT_MS });
+    fireEvent.click(run);
+    await waitFor(() => expect(network.jobBodies).toHaveLength(1), {
+      timeout: WAIT_MS,
+    });
+    return network.jobBodies[0]!.options;
+  }
+
+  it("a worker proving pptExportOptions shows both boxes, and the ticked ones reach the job", async () => {
+    const network = await pickDeck({ ...READY, pptExportOptions: true });
+    for (const choice of SLIDE_EXPORT_CHECKBOXES)
+      expect(
+        await screen.findByRole(
+          "checkbox",
+          { name: choice.label },
+          { timeout: WAIT_MS },
+        ),
+      ).not.toBeChecked();
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: INCLUDE_NOTES_LABEL }),
+    );
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: INCLUDE_HIDDEN_SLIDES_LABEL }),
+    );
+    expect(await convertDeck(network)).toEqual({
+      includeSpeakerNotes: true,
+      includeHiddenSlides: true,
+    });
+  });
+
+  it("unticked, the job carries no option (positive control: the request it always was)", async () => {
+    const network = await pickDeck({ ...READY, pptExportOptions: true });
+    await screen.findByRole(
+      "checkbox",
+      { name: INCLUDE_NOTES_LABEL },
+      { timeout: WAIT_MS },
+    );
+    expect(await convertDeck(network)).toEqual({});
+  });
+
+  it("a worker that does not prove it shows neither box", async () => {
+    await pickDeck(READY);
+    for (const choice of SLIDE_EXPORT_CHECKBOXES)
+      expect(screen.queryByRole("checkbox", { name: choice.label })).toBeNull();
   });
 });

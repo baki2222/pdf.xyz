@@ -219,7 +219,10 @@ jobs:
       # deck (slide 2 hidden), written as .pptx and .ppt by the image's
       # LibreOffice and named .ppsx, .potx, .pps and .pot, must each convert
       # through PowerPoint to PDF to two pages with the visible slides'
-      # words and not the hidden one's (slidePdfVerdict).
+      # words and not the hidden one's (slidePdfVerdict). And (audit wave 2
+      # powerpoint-to-pdf#3) the same deck with Include speaker notes and
+      # Include hidden slides, each way: hidden adds the hidden slide's page
+      # and words, notes adds a notes page per printed slide and the note.
       - name: Worker image OpenDocument and RTF input proof (inside the built worker image)
         run: docker run --rm pdfxyz-worker:ci pnpm worker:office-input-proof
 

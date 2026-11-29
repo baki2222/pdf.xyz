@@ -54,11 +54,16 @@ const EXAMPLE_OUT = officePdfOutputName(EXAMPLE_IN);
  *     type with no MIME entry at all, such as .key, is refused in the
  *     browser by `declaredContentTypeFor` before /api/uploads is called);
  *   - exactly one input per job (`requireSingleInput`), and the panel's
- *     Dropzone is `multiple={false}`; the job is created with `options: {}`,
- *     so the page offers no settings at all;
+ *     Dropzone is `multiple={false}`; the job is created with `options: {}`
+ *     unless Include speaker notes or Include hidden slides is ticked
+ *     (CHANGED 2026-11-29, audit wave 2 powerpoint-to-pdf#3: until then the
+ *     page offered no settings at all; the boxes show only while the live
+ *     worker proves `pptExportOptions`, `office-conversion/slide-export.ts`);
  *   - output name = `officePdfOutputName`, interpolated below;
  *   - the engine is `soffice --headless --convert-to pdf` with no export
- *     filter options, so LibreOffice's default PDF export settings apply;
+ *     filter options, so LibreOffice's default PDF export settings apply,
+ *     except that a ticked box adds `ExportNotesPages` or
+ *     `ExportHiddenSlides` to the Impress PDF export (`impressPdfTarget`);
  *   - failures, RE-READ 2026-10-07 (office-conversion/engine.ts and
  *     processor/office-conversion.ts `jobError`): a LibreOffice run that
  *     cannot load the deck or writes no usable PDF is `unreadable`, a timeout
@@ -92,7 +97,9 @@ const EXAMPLE_OUT = officePdfOutputName(EXAMPLE_IN);
  *     this job" note with Keep waiting and Cancel the job; no job id.
  * Claims that depend on LibreOffice's DEFAULT export behaviour (notes pages
  * and hidden slides not exported, page size = slide size, text kept as text)
- * are NOT proven by a real job on this worker yet.
+ * are NOT proven by a real job on this worker yet. The two boxes' effect
+ * (a notes page per slide; the hidden slide printed) is proven inside the
+ * built image by `pnpm worker:office-input-proof` on a generated deck.
  */
 const content: ToolContent = {
   slug: "powerpoint-to-pdf",
@@ -103,8 +110,8 @@ const content: ToolContent = {
 
   intro: [
     `PowerPoint to PDF takes a modern .pptx, a legacy .ppt from PowerPoint 97–2003, an OpenDocument .odp, or a PowerPoint Show or template (.ppsx, .pps, .potx, .pot), and returns a PDF with one slide per page. Each page keeps the slide's shape, so a widescreen deck is not squeezed onto A4 or Letter. Text typed into text boxes stays searchable, copyable text; words inside a picture stay a picture.`,
-    `Conversion does not happen in your browser. The deck is uploaded over TLS to pdf.xyz's secure server, and LibreOffice exports it there with its default PDF settings, because this page sends the converter no options of its own. The uploaded presentation is deleted when the job finishes, the download link expires after ${LINK_MINUTES} minutes, and the stored copy is erased by a daily storage rule after that. The converter takes decks of up to ${CEILING_MB} MB.`,
-    `Animations do not carry over, so bullet points that appeared one click at a time all show together. LibreOffice's default export leaves speaker notes and hidden slides out. Because LibreOffice rather than Microsoft PowerPoint does the drawing, missing fonts are substituted and elaborate effects can shift slightly, so skim the result before you send it.`,
+    `Conversion does not happen in your browser. The deck is uploaded over TLS to pdf.xyz's secure server, and LibreOffice exports it there with its default PDF settings, changed only by the two boxes below if you tick them. The uploaded presentation is deleted when the job finishes, the download link expires after ${LINK_MINUTES} minutes, and the stored copy is erased by a daily storage rule after that. The converter takes decks of up to ${CEILING_MB} MB.`,
+    `Animations do not carry over, so bullet points that appeared one click at a time all show together. Speaker notes and hidden slides are left out unless you tick Include speaker notes or Include hidden slides. Because LibreOffice rather than Microsoft PowerPoint does the drawing, missing fonts are substituted and elaborate effects can shift slightly, so skim the result before you send it.`,
   ],
 
   useCases: [
@@ -137,7 +144,7 @@ const content: ToolContent = {
     },
     {
       title: "Check the file you picked",
-      body: "The file name appears above the button. Choose Remove if you picked the wrong deck and add another; only one presentation goes into each conversion, and there are no settings to set.",
+      body: "The file name appears above the button. Choose Remove if you picked the wrong deck and add another; only one presentation goes into each conversion. Tick Include speaker notes or Include hidden slides if you want them in the PDF.",
     },
     {
       title: "Click Convert to PDF",
@@ -152,7 +159,9 @@ const content: ToolContent = {
   faqs: [
     {
       q: "Are my speaker notes included in the PDF?",
-      a: "No, and this page has no option to add them. LibreOffice's default export, which is what runs here, writes the slides only, one per page. Notes pages and slides you have marked as hidden in PowerPoint are not exported, so unhide any slide you want in the PDF before converting.",
+      // CHANGED 2026-11-29 (audit wave 2 powerpoint-to-pdf#3): was "No, and
+      // this page has no option to add them."
+      a: "Only if you tick Include speaker notes. The PDF then also has a notes page for each slide: the slide with its speaker notes under it. Without it, LibreOffice writes the slides only, one per page. Slides you have marked as hidden in PowerPoint are left out too, unless you tick Include hidden slides.",
     },
     {
       q: "Why do some slides look different in the PDF?",
