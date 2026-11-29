@@ -96,11 +96,21 @@ const batch = (props: SinglePdfBatch) => <WatermarkBatch {...props} />;
  * One copy per name: the name list and its ZIP result, a chunk of their own
  * fetched when the box is ticked (audit watermark-pdf#3).
  */
-const WatermarkRecipientsField = dynamic(() =>
-  import("./watermark-recipients").then((m) => m.WatermarkRecipientsField),
+const recipientsLoading = () => (
+  <div
+    aria-hidden
+    className="border-line bg-wash rounded-panel h-40 w-full border"
+  />
 );
-const WatermarkRecipientsResult = dynamic(() =>
-  import("./watermark-recipients").then((m) => m.WatermarkRecipientsResult),
+const WatermarkRecipientsField = dynamic(
+  () =>
+    import("./watermark-recipients").then((m) => m.WatermarkRecipientsField),
+  { loading: recipientsLoading },
+);
+const WatermarkRecipientsResult = dynamic(
+  () =>
+    import("./watermark-recipients").then((m) => m.WatermarkRecipientsResult),
+  { loading: recipientsLoading },
 );
 
 /** The field buttons beside the text; {name} only with a list of names. */
