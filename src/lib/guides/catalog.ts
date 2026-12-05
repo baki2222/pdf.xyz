@@ -6173,7 +6173,7 @@ export const guides: Guide[] = [
         body: [
           "You choose the wording, the fields and which box each line goes in: a band can carry text at the left, the center and the right at once, such as a company name at the left of the header and the date at its right. Two lines that would run into each other are refused, with a message naming both.",
           `Under Size, margin, font and color you also set the look of both bands: a font size from ${HF_SIZES} (it starts at ${DEFAULT_HEADER_FOOTER_SIZE}), a margin from the page edge of ${HF_MARGINS}, the font (${HF_FONTS}) and the ink colour.`,
-          "Every page gets the same lines unless you open Pages: Leave the cover page blank skips page 1 but still counts it, Start on page begins the lines on a later page, First number sets the {n} that page shows, and Skip last pages leaves an appendix bare. {total} is then the last number printed. The text is drawn on top of the page with no background, and nothing is moved to make room, so text already printed near the edge will overlap it, and running the tool twice gives two headers. A page stored sideways still gets its header at the top as you view it, reading level.",
+          "Every page gets the same lines unless you open Pages: Leave the cover page blank skips page 1 but still counts it, Start on page begins the lines on a later page, First number sets the {n} that page shows, and Skip last pages leaves an appendix bare. {total} is then the last number printed. The text is drawn on top of the page with no background, and nothing is moved to make room, so text already printed near the edge would sit under it; the Preview draws the page with the lines in place and warns when text the PDF stores as text sits under one, so you can change the margin first. Words inside a picture, such as a scan, are not checked, so look at the Preview for those. Running the tool twice gives two headers. A page stored sideways still gets its header at the top as you view it, reading level.",
         ],
       },
       {
@@ -6222,7 +6222,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-22",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-convert-a-text-file-to-pdf",

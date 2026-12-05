@@ -8,10 +8,12 @@ import {
   DEFAULT_IMAGE_ROTATION,
   DEFAULT_IMAGE_SCALE,
   DEFAULT_TEXT_ROTATION,
+  validateWatermarkText,
   watermarkImageProblem,
   watermarkPdf,
   watermarkedOutputName,
   type WatermarkLayer,
+  type WatermarkOptions,
   type WatermarkPoint,
   type WatermarkReport,
 } from "@/lib/pdf/watermark";
@@ -25,7 +27,7 @@ import {
   type StampFontFamily,
   type StampPosition,
 } from "@/lib/pdf/stamp";
-import { downloadBytes } from "@/lib/pdf/browser";
+import { baseName, downloadBytes } from "@/lib/pdf/browser";
 import { buttonVariants } from "@/components/ui/button";
 import { recallOptions, rememberOptions } from "@/lib/intent/option-memory";
 import { formatBytes } from "@/lib/utils";
@@ -53,6 +55,7 @@ import {
   RangeField,
   SegmentedControl,
   TextField,
+  TokenButtons,
 } from "./stamp-controls";
 import type { LoadedPdf } from "./use-single-pdf";
 import { WatermarkPreview } from "./watermark-preview";
@@ -86,6 +89,45 @@ const WatermarkBatch = dynamic(
   },
 );
 const batch = (props: SinglePdfBatch) => <WatermarkBatch {...props} />;
+
+/**
+ * One copy per name: the name list and its ZIP result, a chunk of their own
+ * fetched when the box is ticked (audit watermark-pdf#3).
+ */
+const recipientsLoading = () => (
+  <div
+    aria-hidden
+    className="border-line bg-wash rounded-panel h-40 w-full border"
+  />
+);
+const WatermarkRecipientsField = dynamic(
+  () =>
+    import("./watermark-recipients").then((m) => m.WatermarkRecipientsField),
+  { loading: recipientsLoading },
+);
+const WatermarkRecipientsResult = dynamic(
+  () =>
+    import("./watermark-recipients").then((m) => m.WatermarkRecipientsResult),
+  { loading: recipientsLoading },
+);
+
+/** The field buttons beside the text; {name} only with a list of names. */
+const FIELDS = ["{page}", "{total}", "{date}", "{file}"];
+
+/**
+ * The name list as its field read it. Typed here, not imported from the
+ * field's chunk, so the editor's first load carries no code of that chunk.
+ */
+interface RecipientList {
+  names: string[];
+  problem: string | null;
+}
+const NO_RECIPIENTS: RecipientList = { names: [], problem: null };
+
+/** A run's outcome: one PDF, or one copy per name. */
+type WatermarkOutcome =
+  | { kind: "one"; report: WatermarkReport }
+  | { kind: "copies"; files: { name: string; bytes: Uint8Array }[] };
 
 export function WatermarkRunner() {
   return (
@@ -137,12 +179,48 @@ export function WatermarkEditor({
   const [pageMode, setPageMode] = useState<"all" | "some">("all");
   const [pageList, setPageList] = useState("");
   const [layer, setLayer] = useState<WatermarkLayer>("over");
-  const { busy, error, result, run, reset } = useAsyncRun<WatermarkReport>();
+  const [perName, setPerName] = useState(false);
+  const [nameList, setNameList] = useState("");
+  // What the name list's field (a lazy chunk) read from the list: the names,
+  // and why a run of them on this file cannot go ahead (too many names, or
+  // more copies of a file this size than a browser holds).
+  const [recipients, setRecipients] = useState<RecipientList>(NO_RECIPIENTS);
+  const {
+    busy,
+    error,
+    result: outcome,
+    run,
+    reset,
+  } = useAsyncRun<WatermarkOutcome>();
+  const result = outcome?.kind === "one" ? outcome.report : null;
 
   const trimmed = text.trim();
+  const copies = mode === "text" && perName;
+  const names = copies ? recipients.names : [];
+  // The fields the text holds, checked in the engine's own words before the
+  // run: an unknown word in braces, or {name} without a list of names.
+  let textProblem: string | null = null;
+  if (mode === "text" && trimmed.length > 0) {
+    try {
+      validateWatermarkText(text, { names: copies });
+    } catch (err) {
+      textProblem = err instanceof Error ? err.message : String(err);
+    }
+  }
+  const namesProblem =
+    copies && names.length === 0
+      ? "Type at least one name, one per line."
+      : copies && !/\{name\}/i.test(text)
+        ? "Put {name} in the text where each name should go."
+        : copies
+          ? recipients.problem
+          : null;
+  const fields = { file: baseName(pdf.file.name) };
   const ready =
     (mode === "text" ? trimmed.length > 0 : image !== null) &&
-    (pageMode === "all" || pageList.trim().length > 0);
+    (pageMode === "all" || pageList.trim().length > 0) &&
+    textProblem === null &&
+    namesProblem === null;
 
   const onImage = async (files: File[]) => {
     const file = files[0];
@@ -167,22 +245,48 @@ export function WatermarkEditor({
       rotation: textRotation,
       imageRotation,
     });
-    return run(() =>
-      watermarkPdf(pdf.bytes, mode === "text" ? text : "", {
-        opacity: opacity / 100,
-        rotation,
-        fontSize,
-        color: inkColor,
-        font,
-        position: tile ? "tile" : (point ?? position),
-        pages: pageMode === "some" ? pageList : undefined,
-        layer,
-        ...(mode === "image" && image
-          ? { image: { bytes: image.bytes, scale: imageScale } }
-          : {}),
-      }),
+    const options: WatermarkOptions = {
+      opacity: opacity / 100,
+      rotation,
+      fontSize,
+      color: inkColor,
+      font,
+      position: tile ? "tile" : (point ?? position),
+      pages: pageMode === "some" ? pageList : undefined,
+      layer,
+      ...(mode === "image" && image
+        ? { image: { bytes: image.bytes, scale: imageScale } }
+        : {}),
+      fields,
+    };
+    const mark = mode === "text" ? text : "";
+    const one = () => watermarkPdf(pdf.bytes, mark, options);
+    return run(async (): Promise<WatermarkOutcome> =>
+      copies
+        ? {
+            kind: "copies",
+            // The run lives in the name list's chunk, already loaded by now.
+            files: await (
+              await import("./watermark-recipients")
+            ).watermarkForRecipients(pdf.bytes, text, names, {
+              ...options,
+              sourceName: pdf.file.name,
+            }),
+          }
+        : { kind: "one", report: await one() },
     );
   };
+
+  if (outcome?.kind === "copies") {
+    return (
+      <WatermarkRecipientsResult
+        files={outcome.files}
+        sourceName={pdf.file.name}
+        onReset={onReset}
+        onAdjust={reset}
+      />
+    );
+  }
 
   if (result) {
     const pages = result.pages;
@@ -239,12 +343,43 @@ export function WatermarkEditor({
             ]}
           />
           {mode === "text" ? (
-            <TextField
-              label="Text"
-              value={text}
-              onChange={setText}
-              placeholder="e.g. CONFIDENTIAL, DRAFT, SAMPLE"
-            />
+            <>
+              <TextField
+                label="Text"
+                value={text}
+                onChange={setText}
+                placeholder="e.g. CONFIDENTIAL, DRAFT, SAMPLE"
+              />
+              <TokenButtons
+                tokens={[...FIELDS, ...(copies ? ["{name}"] : [])].map(
+                  (token) => ({ token, label: token }),
+                )}
+                into="Text"
+                onInsert={(token) => setText(`${text}${token}`)}
+              />
+              <p className="text-muted text-xs">
+                {"{page}"} and {"{total}"} become each page&apos;s number and
+                the page count, {"{date}"} today&apos;s date (year-month-day)
+                and {"{file}"} this file&apos;s name.
+              </p>
+              {textProblem && <ErrorNote message={textProblem} />}
+              <CheckboxField
+                label="One copy per name"
+                checked={perName}
+                onChange={setPerName}
+                hint="Makes a separate watermarked PDF for each name in a list, such as Prepared for {name}, and hands them over in one ZIP."
+              />
+              {perName && (
+                <WatermarkRecipientsField
+                  value={nameList}
+                  inputBytes={pdf.bytes.byteLength}
+                  onChange={(value, list) => {
+                    setNameList(value);
+                    setRecipients(list);
+                  }}
+                />
+              )}
+            </>
           ) : image ? (
             <div className="border-line bg-wash rounded-ctl flex items-center gap-2 border px-3 py-2 text-sm">
               <ImageIcon className="text-muted size-4 shrink-0" aria-hidden />
@@ -283,6 +418,7 @@ export function WatermarkEditor({
           pageCount={pdf.pageCount}
           mode={mode}
           text={text}
+          fields={copies && names[0] ? { ...fields, name: names[0] } : fields}
           font={font}
           fontSize={fontSize}
           image={mode === "image" ? (image?.bytes ?? null) : null}
@@ -465,7 +601,11 @@ export function WatermarkEditor({
                   ? "Type the watermark text first."
                   : mode !== "text" && image === null
                     ? "Choose the watermark image first."
-                    : "Type which pages get the watermark first."
+                    : textProblem
+                      ? "Fix the watermark text first."
+                      : namesProblem
+                        ? namesProblem
+                        : "Type which pages get the watermark first."
                 : null
             }
           >

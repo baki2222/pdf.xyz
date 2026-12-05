@@ -64,9 +64,13 @@ const SLUGS = supportedToolSlugs.filter(
   (s) => getRunnerKind(s) === "watermark",
 );
 
-/** The runner: whichever component imports the watermark engine. */
+/**
+ * The runner: whichever component imports the watermark engine, or its one
+ * copy per name module (split out of it in review, 2026-11-29, so the
+ * editor's first load does not carry it).
+ */
 const RUNNERS = sourceFiles("src/components").filter((file) =>
-  /from\s+"@\/lib\/pdf\/watermark"/.test(
+  /from\s+"@\/lib\/pdf\/watermark(-recipients)?"/.test(
     withoutComments(readFileSync(path.join(ROOT, file), "utf8")),
   ),
 );
@@ -157,10 +161,13 @@ describe("Watermark PDF's page names its controls and its fit as shipped", () =>
     // draws a subset of the same sliders under the same labels; the page
     // names them all once either way. Three since 2026-11-22 (audit
     // watermark-pdf#1): the live preview imports the engine's layout, and
-    // draws no slider of its own.
+    // draws no slider of its own. Four since 2026-11-29 (audit
+    // watermark-pdf#3): one copy per name's list and ZIP result, imports
+    // the engine's name reader, no slider either.
     expect(RUNNERS.map((file) => path.basename(file)).sort()).toEqual([
       "watermark-batch.tsx",
       "watermark-preview.tsx",
+      "watermark-recipients.tsx",
       "watermark-runner.tsx",
     ]);
     expect(SLIDERS.length).toBeGreaterThanOrEqual(3);

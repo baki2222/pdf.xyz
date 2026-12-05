@@ -13,7 +13,10 @@ import {
   DEFAULT_PAGE_NUMBER_FORMAT,
   numberedOutputName,
   numberingPlan,
+  NUMERALS,
   PAGE_NUMBER_BOX_COLOR,
+  pageNumberPlanProblem,
+  type Numeral,
   type PageNumberOptions,
 } from "@/lib/pdf/page-numbers";
 import type { StampPosition } from "@/lib/pdf/stamp";
@@ -57,7 +60,7 @@ export type PageNumberBatchOptions = Required<
     "format" | "position" | "startAt" | "skipCover" | "facing"
   >
 > &
-  Pick<PageNumberOptions, "background">;
+  Pick<PageNumberOptions, "background" | "numeral">;
 
 /** The batch's box behind each number: white and solid, the editor's start. */
 export const PAGE_NUMBER_BATCH_BOX = {
@@ -73,12 +76,30 @@ export async function numberOneFile(
   const pageCount = (await getPageRotations(bytes)).length;
   const numbered = numberingPlan(pageCount, options).stamps.length;
   if (numbered === 0) throw new BatchSkip(PAGE_NUMBER_BATCH_NONE);
+  // A style that cannot write this file's numbers (Roman past 3999, or a
+  // First number of 0) is said on its row, in the engine's own words.
+  const problem = pageNumberPlanProblem(pageCount, options);
+  if (problem) throw new BatchSkip(problem);
   return {
     name: numberedOutputName(file.name),
     bytes: await addPageNumbers(bytes, options),
     detail: `${numbered} page${numbered === 1 ? "" : "s"} numbered`,
   };
 }
+
+/**
+ * The number styles as radios, each spoken with its name first ("Uppercase
+ * Roman, I, II, III"): read aloud, the labels alone differ only in case.
+ */
+const NUMERAL_OPTIONS = NUMERALS.map((s) => ({
+  value: s.value,
+  label: (
+    <>
+      <span className="sr-only">{s.spoken} </span>
+      {s.label}
+    </>
+  ),
+}));
 
 /** Add Page Numbers' batch: one format and position for every file. */
 export function PageNumbersBatch(props: SinglePdfBatch) {
@@ -88,6 +109,7 @@ export function PageNumbersBatch(props: SinglePdfBatch) {
   const [skipCover, setSkipCover] = useState(false);
   const [facing, setFacing] = useState(false);
   const [boxed, setBoxed] = useState(false);
+  const [numeral, setNumeral] = useState<Numeral>("arabic");
   const process = useCallback(
     (opened: OpenedPdf) =>
       numberOneFile(opened, {
@@ -96,9 +118,10 @@ export function PageNumbersBatch(props: SinglePdfBatch) {
         startAt,
         skipCover,
         facing,
+        ...(numeral !== "arabic" ? { numeral } : {}),
         ...(boxed ? { background: PAGE_NUMBER_BATCH_BOX } : {}),
       }),
-    [format, position, startAt, skipCover, facing, boxed],
+    [format, position, startAt, skipCover, facing, boxed, numeral],
   );
   return (
     <SettingsBatchRunner
@@ -116,6 +139,12 @@ export function PageNumbersBatch(props: SinglePdfBatch) {
             value={format}
             onChange={setFormat}
             options={PAGE_NUMBER_BATCH_FORMATS}
+          />
+          <BatchChoice
+            label="Number style"
+            value={numeral}
+            onChange={setNumeral}
+            options={NUMERAL_OPTIONS}
           />
           <div className="flex flex-wrap items-start gap-6">
             <PositionPicker value={position} onChange={setPosition} />

@@ -53,6 +53,7 @@ import {
   type SinglePdfBatch,
 } from "./single-pdf-runner";
 import {
+  CheckboxField,
   PrivacyLine,
   RangeField,
   SegmentedControl,
@@ -83,6 +84,10 @@ type CropScope = "all" | "odd" | "even" | "range";
 /** Said under the preview for a page the chosen pages leave out. */
 export const OUT_OF_SCOPE_NOTE =
   "This page is not one of the pages you chose, so it stays uncropped.";
+
+/** What a page's own margins do (audit crop-pdf#2), said under the box. */
+export const OWN_MARGINS_HINT =
+  "The margins above then apply to this page only, and the other pages keep the shared ones. Step to another page in the preview to give it its own too.";
 
 /**
  * The pages a scope crops, or null for every page. A Selected pages list that
@@ -241,6 +246,9 @@ function CropEditor({ pdf, onReset }: { pdf: LoadedPdf; onReset: () => void }) {
   const [auto, setAuto] = useState<AutoState>({ status: "idle" });
   const [autoApply, setAutoApply] = useState<AutoApply>("per-page");
   const [previewPage, setPreviewPage] = useState(0);
+  // Pages given their own margins in Uniform or Per side (audit crop-pdf#2):
+  // 0-based page -> its margins. Every other page keeps `margins`.
+  const [own, setOwn] = useState<Record<number, CropMargins>>({});
   const { busy, error, result, run, reset } = useAsyncRun<Uint8Array>();
   const detectAbort = useRef<AbortController | null>(null);
 
@@ -271,17 +279,30 @@ function CropEditor({ pdf, onReset }: { pdf: LoadedPdf; onReset: () => void }) {
   const shownPage = Math.min(previewPage, Math.max(0, pdf.pageCount - 1));
   const chosen = scopePages(scope, rangeInput, pdf.pageCount);
   const inScope = chosen === null || chosen.has(shownPage);
+  // The page being shown has its own margins: the fields and handles edit
+  // those, and every other page keeps the shared ones.
+  const editing = mode !== "auto" && inScope && own[shownPage] !== undefined;
+  const active: CropMargins = editing ? own[shownPage]! : margins;
+  const setActive = (next: (m: CropMargins) => CropMargins) =>
+    editing
+      ? setOwn((o) => ({ ...o, [shownPage]: next(o[shownPage]!) }))
+      : setMargins(next);
   const shownMargins: CropMargins | null = !inScope
     ? null
     : mode === "auto"
       ? (autoMargins?.[shownPage] ?? null)
-      : margins;
+      : active;
   // Each edge's most on every page it crops, from the pages themselves.
   const scoped =
     chosen === null
       ? Array.from({ length: pdf.pageCount }, (_, i) => i)
       : [...chosen].sort((a, b) => a - b);
-  const scopedSizes = scoped
+  // The pages the fields' limits are read from: the shown page alone while
+  // it has its own margins, else the chosen pages that share them.
+  const limitPages = editing
+    ? [shownPage]
+    : scoped.filter((i) => own[i] === undefined);
+  const scopedSizes = limitPages
     .map((i) => sizes[i])
     .filter((size): size is { width: number; height: number } => !!size);
   const limits: CropMargins =
@@ -293,7 +314,7 @@ function CropEditor({ pdf, onReset }: { pdf: LoadedPdf; onReset: () => void }) {
           left: UNREAD_MAX_MARGIN,
         }
       : scopedSizes
-          .map((size) => edgeLimits(size, margins))
+          .map((size) => edgeLimits(size, active))
           .reduce((a, b) => ({
             top: Math.min(a.top, b.top),
             right: Math.min(a.right, b.right),
@@ -314,13 +335,24 @@ function CropEditor({ pdf, onReset }: { pdf: LoadedPdf; onReset: () => void }) {
     const values = scopedSizes.map(limitOf);
     const least = Math.min(...values);
     if (values.every((v) => v === least)) return own;
-    const page = scoped.filter((i) => !!sizes[i])[values.indexOf(least)]!;
+    const page = limitPages.filter((i) => !!sizes[i])[values.indexOf(least)]!;
     return `Page ${page + 1} has the least room for it, so it sets the most. To cut deeper, choose pages that leave it out.`;
   };
   // Margins the chosen pages cannot all take (a scope widened to a smaller
   // page after they were set) stop the run before it starts, naming the page.
+  const ownPages = scoped.filter((i) => own[i] !== undefined);
   const misfit =
-    mode === "auto" ? null : firstPageMarginsDoNotFit(sizes, margins, scoped);
+    mode === "auto"
+      ? null
+      : (firstPageMarginsDoNotFit(
+          sizes,
+          margins,
+          scoped.filter((i) => own[i] === undefined),
+        ) ??
+        ownPages.find(
+          (i) => firstPageMarginsDoNotFit(sizes, own[i]!, [i]) !== null,
+        ) ??
+        null);
   const pageSize = sizes[shownPage] ?? null;
   const preview =
     pageSize && pageSize.width > 0 && pageSize.height > 0
@@ -340,7 +372,7 @@ function CropEditor({ pdf, onReset }: { pdf: LoadedPdf; onReset: () => void }) {
   const pageImage = usePageImage(pdf.bytes, shownPage);
   const sheetRef = useRef<HTMLDivElement>(null);
   const setEdge = (edge: Edge, points: number) =>
-    setMargins((m) =>
+    setActive((m) =>
       mode === "uniform"
         ? { top: points, right: points, bottom: points, left: points }
         : { ...m, [edge]: points },
@@ -398,6 +430,18 @@ function CropEditor({ pdf, onReset }: { pdf: LoadedPdf; onReset: () => void }) {
       );
       return;
     }
+    const inRun = pages ?? Array.from({ length: pdf.pageCount }, (_, i) => i);
+    if (inRun.some((i) => own[i] !== undefined)) {
+      // Each page its own margins, or the shared ones; a page whose margins
+      // are all zero is left as it is.
+      const perPage = Array.from(
+        { length: pdf.pageCount },
+        (_, i) => own[i] ?? margins,
+      );
+      setCount(inRun.filter((i) => !isEmptyMargins(perPage[i]!)).length);
+      void run(() => cropPdf(pdf.bytes, { margins: NO_CROP, pages, perPage }));
+      return;
+    }
     setCount(pages ? pages.length : pdf.pageCount);
     void run(() => cropPdf(pdf.bytes, { margins, pages }));
   };
@@ -435,7 +479,9 @@ function CropEditor({ pdf, onReset }: { pdf: LoadedPdf; onReset: () => void }) {
   const runDisabled =
     mode === "auto"
       ? !plan || autoCroppable(undefined) === 0
-      : isEmptyMargins(margins) || misfit !== null;
+      : (isEmptyMargins(margins) &&
+          !ownPages.some((i) => !isEmptyMargins(own[i]!))) ||
+        misfit !== null;
 
   return (
     <div className="flex flex-col gap-5">
@@ -461,6 +507,19 @@ function CropEditor({ pdf, onReset }: { pdf: LoadedPdf; onReset: () => void }) {
                 // values the person can no longer see. Pinned by
                 // crop-runner.test.tsx.
                 if (value === "uniform") {
+                  setOwn((o) =>
+                    Object.fromEntries(
+                      Object.entries(o).map(([page, m]) => [
+                        page,
+                        {
+                          top: m.top,
+                          right: m.top,
+                          bottom: m.top,
+                          left: m.top,
+                        },
+                      ]),
+                    ),
+                  );
                   setMargins((m) =>
                     m.right === m.top && m.bottom === m.top && m.left === m.top
                       ? m
@@ -491,17 +550,17 @@ function CropEditor({ pdf, onReset }: { pdf: LoadedPdf; onReset: () => void }) {
           {mode === "uniform" && (
             <MarginField
               label="All sides"
-              value={margins.top}
+              value={active.top}
               max={allSidesLimit}
               unit={unit}
               why={limitWhy(uniformLimit)}
               onChange={(value) =>
-                setMargins({
+                setActive(() => ({
                   top: value,
                   right: value,
                   bottom: value,
                   left: value,
-                })
+                }))
               }
             />
           )}
@@ -511,16 +570,36 @@ function CropEditor({ pdf, onReset }: { pdf: LoadedPdf; onReset: () => void }) {
                 <MarginField
                   key={edge}
                   label={edge.charAt(0).toUpperCase() + edge.slice(1)}
-                  value={margins[edge]}
+                  value={active[edge]}
                   max={limits[edge]}
                   unit={unit}
-                  why={limitWhy((size) => edgeLimits(size, margins)[edge])}
+                  why={limitWhy((size) => edgeLimits(size, active)[edge])}
                   onChange={(value) =>
-                    setMargins((m) => ({ ...m, [edge]: value }))
+                    setActive((m) => ({ ...m, [edge]: value }))
                   }
                 />
               ))}
             </div>
+          )}
+          {mode !== "auto" && pdf.pageCount > 1 && inScope && (
+            <CheckboxField
+              label={`Page ${shownPage + 1} has its own margins`}
+              checked={editing}
+              onChange={(on) =>
+                setOwn((o) => {
+                  const next = { ...o };
+                  if (on) next[shownPage] = { ...margins };
+                  else delete next[shownPage];
+                  return next;
+                })
+              }
+              hint={OWN_MARGINS_HINT}
+            />
+          )}
+          {mode !== "auto" && ownPages.length > 0 && (
+            <p className="text-muted text-xs" role="status">
+              {`Own margins on page${ownPages.length === 1 ? "" : "s"} ${ownPages.map((i) => i + 1).join(", ")}; every other page uses the shared ones.`}
+            </p>
           )}
           {mode === "auto" && (
             <AutoPanel
@@ -615,7 +694,7 @@ function CropEditor({ pdf, onReset }: { pdf: LoadedPdf; onReset: () => void }) {
                     key={edge}
                     edge={edge}
                     box={preview.box!}
-                    points={margins[edge]}
+                    points={active[edge]}
                     max={mode === "uniform" ? allSidesLimit : limits[edge]}
                     unit={unit}
                     page={preview}
