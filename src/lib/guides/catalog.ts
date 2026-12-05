@@ -1917,7 +1917,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-17",
-    updated: "2026-11-18",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-fill-out-a-pdf-form",
@@ -2589,7 +2589,7 @@ export const guides: Guide[] = [
       "Pick the PDF you need to redact — it stays on your device the entire time.",
       "Under “Find text to redact”, type a name or number and press “Find”, or tick the kinds of personal data under “Detect personal data” and press “Detect”. Untick any match in the review list that should stay.",
       "For anything the text search cannot reach, such as a signature or a photo, enter its “Page” and its position and size in PDF points, measured from the bottom-left corner of the page, then press “Add area”.",
-      `Choose the “Method” — “Flatten every page” or “Remove text under boxes” — and the “Redaction fill”, “Black” or “White”. When flattening, choose the output quality too: ${REDACT_PRESET_CHOICES}.`,
+      `Choose the “Method” — “Flatten every page” or “Remove text under boxes” — and the “Redaction fill”, “Black” or “White”. When flattening, choose the output quality too: ${REDACT_PRESET_CHOICES}, and tick “Flatten only pages with boxes” to keep the text of the pages without a box.`,
       "Press “Redact PDF” and save the new file to your device. Your original file is not changed.",
     ],
     sections: [
@@ -2660,7 +2660,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-27",
-    updated: "2026-11-06",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-repair-a-damaged-pdf",
@@ -2858,13 +2858,14 @@ export const guides: Guide[] = [
         body: [
           "Every fillable form field — text boxes, checkboxes, radio buttons, dropdowns and list boxes — is drawn into the page with its current value and removed as a field. Comments and layers are not form fields, and they are re-saved unchanged.",
           "A PDF with no form fields is re-saved as it is, and the result says no fillable form fields were found — so a file that only looks like a form, such as a scanned paper form, is not changed.",
+          "To leave nothing selectable or editable at all, choose Flatten to images instead: every page is saved as one picture at the resolution you pick, with the answers drawn as they show. The text can then no longer be selected or searched, and the copy is larger.",
         ],
       },
       {
-        id: "when-flattening-is-refused",
-        heading: "When flattening is refused",
+        id: "answers-in-other-alphabets",
+        heading: "Answers in other alphabets",
         body: [
-          "A text field whose answer has to be redrawn — one with no saved look, or on a form that asks readers to redraw its fields — is redrawn with the form's own font, which covers only Western European letters. If that answer holds Bengali, Chinese or Greek, for example, the tool stops and says which characters it could not draw, instead of producing a page with them missing. An answer that is already drawn, as Fill Forms draws one, is flattened as it is.",
+          "A text field whose answer has to be redrawn — one with no saved look, or on a form that asks readers to redraw its fields — is redrawn with the form's own font when the answer uses only Western European letters. An answer in Bengali, Chinese or Greek, for example, is drawn with a matching Noto font that is saved inside the PDF. A field whose answer no shipped font can draw, such as Arabic or Hebrew, is left as it was, still fillable, and listed by name, while the rest of the form is flattened. An answer that is already drawn, as Fill Forms draws one, is flattened as it is.",
         ],
       },
       {
@@ -2901,7 +2902,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-27",
-    updated: "2026-11-22",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-compare-two-pdf-files",

@@ -400,6 +400,13 @@ export function RedactFindPanel({
                           {KIND_LABEL[f.kind]}
                         </span>
                         Page {f.page}
+                        {f.source && (
+                          <span>
+                            {f.source.kind === "field"
+                              ? `in the form field “${f.source.name}”`
+                              : "in a comment"}
+                          </span>
+                        )}
                       </span>
                       <span className="text-muted block wrap-anywhere">
                         {f.before && <>…{f.before}</>}
@@ -421,8 +428,9 @@ export function RedactFindPanel({
 }
 
 /**
- * Form-field values and comments are drawn on the page but are not page
- * text, so Find and Detect cannot see them; say which pages hold them.
+ * Form-field values and comments ARE searched (audit redact-pdf#3,
+ * 2026-11-29), each boxed at its field or comment. One with no box to place
+ * (a missing or empty rectangle) is not, and its page is named here.
  */
 function NotSearchedNote({
   notSearched,
@@ -441,9 +449,9 @@ function NotSearchedNote({
           (p) =>
             `${p.pages.length === 1 ? "Page" : "Pages"} ${formatPageNumbers(p.pages)} ${p.pages.length === 1 ? "has" : "have"} ${p.what}`,
         )
-        .join("; ")}
-      . Find and Detect do not search inside them, so cover them with areas by
-      position.
+        .join("; ")}{" "}
+      that Find and Detect could not place on the page, so cover them with areas
+      by position.
     </p>
   );
 }

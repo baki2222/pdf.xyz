@@ -742,6 +742,9 @@ export const tools: Tool[] = [
       "insert image in pdf",
     ],
     related: [
+      // First, so the tool page links it: its Find fields finds a flat
+      // form's blanks, which Edit PDF does not (audit edit-pdf#5).
+      "create-forms",
       "pdf-to-word",
       "ocr-pdf",
       "redact-pdf",

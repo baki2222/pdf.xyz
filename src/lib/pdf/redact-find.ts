@@ -1,4 +1,4 @@
-import type { PDFObject, PDFPage } from "pdf-lib";
+import type { PDFDict as PdfDictT, PDFObject, PDFPage } from "pdf-lib";
 import { loadPdf } from "./engine";
 import { loadPdfLib } from "./pdf-lib";
 import { viewerFrame } from "./page-frame";
@@ -33,10 +33,15 @@ import { MAX_FOUND, type PiiCategory } from "./redact-categories";
  * "DOB" label. `redact-find.test.ts` holds every category to fixture strings
  * and to decoys it must not match.
  *
- * Neither reads a filled form field's value or a comment: those are not page
- * text. The index names the pages that hold them ({@link NotSearched}) so the
- * panel can say so, and both searches report when they stopped at
- * {@link MAX_FOUND}.
+ * Both also search a filled form field's value and a comment's text (audit
+ * redact-pdf#3, 2026-11-29): those are not page text, so until then a name
+ * typed into a field got "No matches" and the panel said to cover it by
+ * hand. Each such text is appended to its page's searchable text after a
+ * NUL, which no query and no detection pattern can cross, and a match in it
+ * is boxed at the field's widget or the comment's rectangle — the whole box,
+ * because where inside it the characters are drawn is the reader's choice.
+ * A value with no box to place ({@link NotSearched}) is still named by page,
+ * and both searches report when they stopped at {@link MAX_FOUND}.
  */
 
 export {
@@ -63,11 +68,28 @@ export interface FoundText {
   /** One box per text run the match covers (bottom-left origin, points). */
   rects: RedactionRect[];
   /**
+   * Where the text is when it is not page text: a form field's value (by the
+   * field's full name) or a comment's text (by its kind). Absent for page text.
+   */
+  source?: OffPageSource;
+  /**
    * How this match was found — the options Find ran with, or
    * {@link DETECT_MATCH} — so the same text is matched the same way where
    * the removal looks for it off the page (properties, XMP, bookmarks).
    */
   match: SearchOptions;
+}
+
+/** A text Find searches that is not page text, and where it came from. */
+export type OffPageSource =
+  { kind: "field"; name: string } | { kind: "comment"; subtype: string };
+
+/** One off-page text inside a page's searchable text, and its box. */
+interface OffPageRange {
+  start: number;
+  end: number;
+  rect: RedactionRect;
+  source: OffPageSource;
 }
 
 interface IndexedRun {
@@ -88,12 +110,14 @@ interface PageIndex {
   offset: Int32Array;
   runs: IndexedRun[];
   frame: ExportFrame;
+  /** Field values and comment texts appended after the page text. */
+  offPage: OffPageRange[];
 }
 
 /**
- * 1-based pages holding text that Find and Detect do not search: a filled
- * form field's value, and a comment's text. Each is drawn on the page (a
- * flattened page shows it), so the user must cover it by position.
+ * 1-based pages holding a filled form field's value, or a comment's text,
+ * that Find and Detect could not place: its box is missing or empty. Each
+ * may still be drawn on the page, so the user must cover it by position.
  */
 export interface NotSearched {
   formFields: number[];
@@ -194,19 +218,44 @@ function finiteTransform(t: unknown): Mat | null {
 /** Annotation subtypes that carry no text of their own. */
 const NOT_A_COMMENT = new Set(["Widget", "Link", "Popup"]);
 
-/** Which of Find's blind spots a page holds: field values, comments. */
-function pageNotSearched(
+/** A field value or comment text on a page, with its box in content space. */
+interface OffPageText {
+  text: string;
+  box: Box | null;
+  source: OffPageSource;
+}
+
+/** The texts on a page that are not page text: field values, comments. */
+function pageOffPageTexts(
   lib: Awaited<ReturnType<typeof loadPdfLib>>,
   page: PDFPage,
-): { formField: boolean; comment: boolean } {
-  const { PDFArray, PDFDict, PDFName, PDFString, PDFHexString } = lib;
-  const hasText = (o: PDFObject | undefined): boolean => {
+): OffPageText[] {
+  const { PDFArray, PDFDict, PDFName, PDFNumber, PDFString, PDFHexString } =
+    lib;
+  const texts = (o: PDFObject | undefined): string[] => {
     if (o instanceof PDFString || o instanceof PDFHexString) {
-      return o.decodeText().trim().length > 0;
+      const t = o.decodeText();
+      return t.trim().length > 0 ? [t] : [];
     }
-    return o instanceof PDFArray && o.asArray().some((v) => hasText(v));
+    return o instanceof PDFArray ? o.asArray().flatMap((v) => texts(v)) : [];
   };
-  const out = { formField: false, comment: false };
+  const boxOf = (annot: PdfDictT): Box | null => {
+    const rect = annot.lookup(PDFName.of("Rect"));
+    if (!(rect instanceof PDFArray) || rect.size() < 4) return null;
+    const n = [0, 1, 2, 3].map((i) => {
+      const v = rect.lookup(i);
+      return v instanceof PDFNumber ? v.asNumber() : NaN;
+    });
+    if (!n.every(Number.isFinite)) return null;
+    const box = {
+      x0: Math.min(n[0]!, n[2]!),
+      y0: Math.min(n[1]!, n[3]!),
+      x1: Math.max(n[0]!, n[2]!),
+      y1: Math.max(n[1]!, n[3]!),
+    };
+    return box.x1 - box.x0 > 0 && box.y1 - box.y0 > 0 ? box : null;
+  };
+  const out: OffPageText[] = [];
   const annots = page.node.lookup(PDFName.of("Annots"));
   if (!(annots instanceof PDFArray)) return out;
   for (const ref of annots.asArray()) {
@@ -215,29 +264,51 @@ function pageNotSearched(
     const subtype = annot.lookup(PDFName.of("Subtype"));
     const kind = subtype instanceof PDFName ? subtype.decodeText() : "";
     if (kind === "Widget") {
-      // The value is on the widget or on the field it belongs to.
+      // The value is on the widget or on the field it belongs to; the name
+      // is every /T up the chain, joined with periods.
       const seen = new Set<PDFObject>();
+      const names: string[] = [];
+      let value: string[] = [];
       for (
         let node: PDFObject | undefined = annot;
         node instanceof PDFDict && !seen.has(node);
         node = node.lookup(PDFName.of("Parent"))
       ) {
         seen.add(node);
-        if (hasText(node.lookup(PDFName.of("V")))) {
-          out.formField = true;
-          break;
-        }
+        const t = node.lookup(PDFName.of("T"));
+        if (t instanceof PDFString || t instanceof PDFHexString)
+          names.unshift(t.decodeText());
+        if (value.length === 0) value = texts(node.lookup(PDFName.of("V")));
       }
-    } else if (
-      !NOT_A_COMMENT.has(kind) &&
-      (hasText(annot.lookup(PDFName.of("Contents"))) ||
-        hasText(annot.lookup(PDFName.of("RC"))))
-    ) {
-      out.comment = true;
+      for (const text of value)
+        out.push({
+          text,
+          box: boxOf(annot),
+          source: { kind: "field", name: names.join(".") },
+        });
+    } else if (!NOT_A_COMMENT.has(kind)) {
+      let text = texts(annot.lookup(PDFName.of("Contents"))).join(" ");
+      if (!text) {
+        // Rich text only: its words without the markup.
+        text = texts(annot.lookup(PDFName.of("RC")))
+          .join(" ")
+          .replace(/<[^>]*>/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+      }
+      if (text)
+        out.push({
+          text,
+          box: boxOf(annot),
+          source: { kind: "comment", subtype: kind },
+        });
     }
   }
   return out;
 }
+
+/** Between page text and each off-page text: no query or pattern crosses it. */
+const OFF_PAGE_SEPARATOR = "\u0000";
 
 /**
  * Read every page's text and where each character sits. `loadReader` is the
@@ -257,11 +328,7 @@ export async function readRedactText(
   const pages: PageIndex[] = [];
   const pagesWithoutText: number[] = [];
   const notSearched: NotSearched = { formFields: [], comments: [] };
-  pdfPages.forEach((page, i) => {
-    const blind = pageNotSearched(lib, page);
-    if (blind.formField) notSearched.formFields.push(i + 1);
-    if (blind.comment) notSearched.comments.push(i + 1);
-  });
+  const offPageTexts = pdfPages.map((page) => pageOffPageTexts(lib, page));
   const placement = { glyphs: 0, estimated: 0 };
 
   items.forEach((pageItems, i) => {
@@ -307,6 +374,27 @@ export async function readRedactText(
       if (item.hasEOL === true) push("\n", -1);
     }
     if (text.trim().length === 0) pagesWithoutText.push(i + 1);
+    const offPage: OffPageRange[] = [];
+    for (const extra of offPageTexts[i] ?? []) {
+      const rect = extra.box ? contentBoxToRect(extra.box, frame, i + 1) : null;
+      if (!rect || rect.width <= 0 || rect.height <= 0) {
+        const list =
+          extra.source.kind === "field"
+            ? notSearched.formFields
+            : notSearched.comments;
+        if (!list.includes(i + 1)) list.push(i + 1);
+        continue;
+      }
+      push(OFF_PAGE_SEPARATOR, -1);
+      const begin = text.length;
+      push(extra.text.replace(/\u0000/g, " "), -1);
+      offPage.push({
+        start: begin,
+        end: text.length,
+        rect,
+        source: extra.source,
+      });
+    }
     pages.push({
       page: i + 1,
       text,
@@ -314,6 +402,7 @@ export async function readRedactText(
       offset: Int32Array.from(offset),
       runs,
       frame,
+      offPage,
     });
   });
   return { pageCount, pages, pagesWithoutText, notSearched, placement };
@@ -437,16 +526,26 @@ function found(
   end: number,
   match: SearchOptions,
 ): FoundText | null {
-  const rects = rectsFor(page, start, end);
+  const extra = page.offPage.find((o) => start >= o.start && end <= o.end);
+  // The context is cut at the NUL either side, so it shows only the text
+  // the match is in: the page's, or the one field's or comment's.
+  const lo = extra?.start ?? 0;
+  const firstExtra = page.offPage[0];
+  const hi =
+    extra?.end ?? (firstExtra ? firstExtra.start - 1 : page.text.length);
+  const rects = extra ? [extra.rect] : rectsFor(page, start, end);
   if (rects.length === 0) return null;
   return {
     key: `${page.page}:${start}:${end}`,
     kind,
     page: page.page,
     text: oneLine(page.text.slice(start, end)),
-    before: oneLine(page.text.slice(Math.max(0, start - CONTEXT), start)),
-    after: oneLine(page.text.slice(end, end + CONTEXT)),
+    before: oneLine(
+      page.text.slice(Math.max(lo, start - CONTEXT), start),
+    ).replace(/^\u0000+/, ""),
+    after: oneLine(page.text.slice(end, Math.min(hi, end + CONTEXT))),
     rects,
+    ...(extra ? { source: extra.source } : {}),
     match: { matchCase: match.matchCase, wholeWord: match.wholeWord },
   };
 }

@@ -3,6 +3,7 @@ import type {
   PDFDict,
   PDFDocument,
   PDFField,
+  PDFFont,
   PDFForm,
   PDFPage,
   PDFRef,
@@ -15,14 +16,17 @@ import {
   readXfa,
 } from "./annot-flags";
 import { PdfEngineError } from "./engine";
-import { outputName } from "./files";
+import { DYNAMIC_XFA_MESSAGE } from "./flatten-copy";
 import { repairFieldTree } from "./form-tree";
 import { loadPdf, stampProducer } from "./stamp";
 import { loadPdfLib, type PdfLibModule } from "./pdf-lib";
 import {
+  FontUnavailableError,
   assertFormFieldTextDrawable,
+  embedDrawingFont,
   formTextsDrawnOnRegeneration,
 } from "./unicode-font";
+import { allWinAnsi } from "./winansi";
 
 /**
  * Flatten a PDF's fillable AcroForm fields into static page content, entirely
@@ -111,28 +115,11 @@ export interface FormInspection {
   annotations: number;
 }
 
-/** The refusal for a dynamic XFA form — shown by the runner and the engine. */
-export const DYNAMIC_XFA_MESSAGE =
-  "This is a dynamic XFA form. Its content only exists in a format browsers can't render or flatten, so saving it here would leave just its placeholder page. Open it in Adobe Acrobat Reader and print it to PDF instead.";
-
-/** A sensible download name for a flattened document, derived from the source. */
-export function flattenedOutputName(sourceName: string): string {
-  return outputName(sourceName || "document", "flattened");
-}
-
-/**
- * The name the download actually gets. A file in which nothing was flattened
- * must not be called "-flattened": that name is a claim about its content.
- */
-export function flattenDownloadName(
-  sourceName: string,
-  result: Pick<FlattenResult, "flattenedFields"> &
-    Partial<Pick<FlattenResult, "flattenedAnnotations">>,
-): string {
-  return result.flattenedFields > 0 || (result.flattenedAnnotations ?? 0) > 0
-    ? flattenedOutputName(sourceName)
-    : outputName(sourceName || "document", "resaved");
-}
+export {
+  DYNAMIC_XFA_MESSAGE,
+  flattenDownloadName,
+  flattenedOutputName,
+} from "./flatten-copy";
 
 function signatureState(
   fields: readonly PDFField[],
@@ -267,7 +254,29 @@ const SKIP = {
   noAppearance: "it has no appearance to draw",
   undrawable: "its value couldn't be drawn",
   hidden: "hidden, so there is nothing to draw",
+  noFont: "no font pdf.xyz ships can draw its value:",
 } as const;
+
+/**
+ * The font module's refusal, reworded for a field Flatten leaves live. Its
+ * closing sentence says the operation STOPS; here only this field is left, so
+ * that sentence would be false, and it is cut. Its advice is written for
+ * someone typing the text ("split them into separate runs", "delete them from
+ * the text"), which a Flatten user cannot do here (review finding 5,
+ * 2026-11-29), so it becomes what they can do: retype the answer.
+ */
+function fieldReason(message: string): string {
+  return message
+    .replace(/\s*Rather than replace them.*$/s, "")
+    .replace(
+      /Split them into separate runs\./,
+      "To flatten it, retype the answer in one script.",
+    )
+    .replace(
+      /Delete them from the text and try again\./,
+      "To flatten it, retype the answer without them.",
+    );
+}
 
 type Matrix = [number, number, number, number, number, number];
 
@@ -442,10 +451,10 @@ export interface FlattenFieldsOutcome {
  * arm are pinned through `flattenPdf` by the "is skipped with its reason; the
  * rest of the form still flattens" tests in `flatten.test.ts`.
  */
-export function flattenFormFields(
+export async function flattenFormFields(
   doc: PDFDocument,
   lib: PdfLibModule,
-): FlattenFieldsOutcome {
+): Promise<FlattenFieldsOutcome> {
   const { PDFBool, PDFDropdown, PDFName, PDFOptionList, PDFSignature } = lib;
   const { PDFTextField } = lib;
   const form = doc.getForm();
@@ -465,18 +474,49 @@ export function flattenFormFields(
     }
   }
 
-  // Everything that will be drawn with the form's WinAnsi font, checked AFTER
-  // the dirty-marking above (which is what makes a flagged field "need" a
-  // redraw) and before anything is touched, so a Bengali value is refused with
-  // a message that names it rather than skipped with "couldn't be drawn". A
-  // field whose authored appearance will be drawn as-is is not checked: the
-  // font never sees its value. Pinned both ways in `flatten.test.ts`.
-  assertFormFieldTextDrawable(
-    formTextsDrawnOnRegeneration(
-      fields.filter((f) => !fieldIsUnseen(f)),
-      lib,
-    ),
-  );
+  // Which face redraws each field, decided AFTER the dirty-marking above
+  // (which is what makes a flagged field "need" a redraw) and before anything
+  // is touched. A value inside the built-in alphabet keeps the form's own
+  // Helvetica. A value outside it (audit flatten-pdf#5, 2026-11-29: Bengali,
+  // Chinese, Greek on a /NeedAppearances form) is redrawn with the embedded
+  // Noto face that can draw ALL the text that field shows. Until then one such
+  // answer refused the whole document. A value no shipped face can draw
+  // (right-to-left Arabic, a script with no face) leaves THAT field live and
+  // listed, with the font module's reason. A field whose authored appearance
+  // is drawn as-is is not checked: no font ever sees its value. Pinned in
+  // `flatten-unicode.test.ts` and `flatten.test.ts`.
+  const faces = new Map<PDFField, PDFFont>();
+  const faceProblems = new Map<PDFField, string>();
+  const helveticaTexts: string[] = [];
+  for (const field of fields) {
+    if (fieldIsUnseen(field)) continue;
+    const texts = formTextsDrawnOnRegeneration([field], lib);
+    if (allWinAnsi(texts)) {
+      helveticaTexts.push(...texts);
+      continue;
+    }
+    try {
+      faces.set(field, await embedDrawingFont(doc, texts));
+    } catch (error) {
+      // A failed font download is not this field's fault: it stops the run
+      // in words, as every mid-run fetch does. Until review finding 7
+      // (2026-11-29) only non-engine errors were rethrown, and the font
+      // module had already turned a dropped connection INTO an engine error,
+      // so offline the field was quietly skipped. `flatten-font-download
+      // .test.ts` takes the connection away.
+      if (
+        !(error instanceof PdfEngineError) ||
+        error instanceof FontUnavailableError
+      )
+        throw error;
+      const why = fieldReason(error.message);
+      faceProblems.set(field, `${SKIP.noFont} ${why}`);
+    }
+  }
+  // What the form's Helvetica is handed is inside its alphabet by the split
+  // above; asserted anyway, so a change to the split cannot quietly send it
+  // Bengali and leak `WinAnsi cannot encode` out of the redraw.
+  assertFormFieldTextDrawable(helveticaTexts);
 
   const font = form.getDefaultFont();
   const flattened: string[] = [];
@@ -493,9 +533,14 @@ export function flattenFormFields(
       });
       continue;
     }
+    const problem = faceProblems.get(field);
+    if (problem) {
+      skipped.push({ name, reason: problem });
+      continue;
+    }
     try {
       if (!fieldIsUnseen(field) && field.needsAppearancesUpdate())
-        field.defaultUpdateAppearances(font);
+        field.defaultUpdateAppearances(faces.get(field) ?? font);
     } catch {
       skipped.push({ name, reason: SKIP.undrawable });
       continue;
@@ -757,7 +802,7 @@ export async function flattenPdf(
   };
   if (totalFields > 0) {
     try {
-      outcome = flattenFormFields(doc, lib);
+      outcome = await flattenFormFields(doc, lib);
     } catch (error) {
       if (error instanceof PdfEngineError) throw error;
       throw new PdfEngineError(

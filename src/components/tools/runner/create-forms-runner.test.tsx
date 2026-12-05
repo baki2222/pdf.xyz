@@ -17,7 +17,13 @@
  * dropped, read by the real engine, and the card is judged on what it shows.
  */
 import type { ReactNode } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PDFDocument } from "pdf-lib";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
@@ -94,6 +100,8 @@ async function openBuilder(size: [number, number]): Promise<void> {
       timeout: 10_000,
     },
   );
+  // A card's Field options are their own chunk (audit create-forms#5).
+  await screen.findByLabelText("Tooltip (optional)", {}, { timeout: 10_000 });
 }
 
 const createButton = () => screen.getByRole("button", { name: /create form/i });
@@ -244,6 +252,222 @@ describe(
       expect(text).toContain(editPdf.name);
       expect(text).toContain(`its ${EDITOR_FORMS_GROUP} group`);
       expect(text.toLowerCase()).toContain(signature.toLowerCase());
+    });
+  },
+);
+
+describe(
+  "Create Forms: per-field options (audit create-forms#5)",
+  { timeout: 30_000 },
+  () => {
+    it("comb boxes ask for a max length on the card, and the card clears once one is given", async () => {
+      await openBuilder([612, 792]);
+      for (const label of ["Required", "Read-only", "Comb boxes"])
+        expect(
+          screen.getByRole("checkbox", { name: new RegExp(label) }),
+        ).toBeTruthy();
+      expect(screen.getByLabelText("Font size")).toBeTruthy();
+      expect(screen.getByLabelText("Alignment")).toBeTruthy();
+      expect(screen.getByLabelText("Format")).toBeTruthy();
+      fireEvent.click(screen.getByRole("checkbox", { name: /Comb boxes/ }));
+      expect(
+        screen.getByText(
+          "Comb boxes need a max length: one box for each character.",
+        ),
+      ).toBeTruthy();
+      expect(isBlocked(createButton())).toBe(true);
+      fireEvent.change(screen.getByLabelText("Max length (optional)"), {
+        target: { value: "6" },
+      });
+      expect(screen.queryByText(/Comb boxes need a max length/)).toBeNull();
+      expect(isBlocked(createButton())).toBe(false);
+    });
+
+    it("a date format offers its layouts and says where formats work", async () => {
+      await openBuilder([612, 792]);
+      expect(screen.queryByLabelText("Date layout")).toBeNull();
+      fireEvent.change(screen.getByLabelText("Format"), {
+        target: { value: "date" },
+      });
+      const layout = screen.getByLabelText("Date layout") as HTMLSelectElement;
+      expect([...layout.options].map((o) => o.value)).toEqual([
+        "dd/mm/yyyy",
+        "mm/dd/yyyy",
+        "yyyy-mm-dd",
+      ]);
+      expect(
+        screen.getByText(
+          /Formats work only in PDF readers that run form scripts/,
+        ),
+      ).toBeTruthy();
+    });
+
+    it("a checkbox keeps Required and the tooltip but offers no font size", async () => {
+      await openBuilder([612, 792]);
+      chooseType("Checkbox");
+      expect(screen.getByRole("checkbox", { name: /Required/ })).toBeTruthy();
+      expect(screen.getByLabelText("Tooltip (optional)")).toBeTruthy();
+      expect(screen.queryByLabelText("Font size")).toBeNull();
+    });
+  },
+);
+
+describe("Create Forms: the page names the options the card offers", () => {
+  it("each option the tool page names is on a card, and formats are hedged", async () => {
+    const page = getToolContent("create-forms")!.intro.join(" ");
+    expect(page).toMatch(/made Required or Read-only and given a tooltip/);
+    expect(page).toMatch(/comb boxes/);
+    expect(page).toMatch(
+      /Formats work only in PDF readers that run form scripts/,
+    );
+    await openBuilder([612, 792]);
+    const size = screen.getByLabelText("Font size") as HTMLSelectElement;
+    const sizes = [...size.options].map((o) => o.textContent);
+    // The page's "from A to B pt, or Auto" is the menu's first and last size.
+    const range = /font size from (\d+) to (\d+) pt, or Auto/.exec(page);
+    expect(range).not.toBeNull();
+    expect(sizes[0]).toMatch(/^Auto/);
+    expect(sizes[1]).toBe(`${range![1]} pt`);
+    expect(sizes.at(-1)).toBe(`${range![2]} pt`);
+  }, 30_000);
+});
+
+/** Drop `bytes` into the runner and wait for the builder. */
+async function openWith(bytes: Uint8Array): Promise<void> {
+  const { container } = render(withRouter(<CreateFormsRunner />));
+  await dropSheetsLive(container);
+  const picker = container.querySelector('input[type="file"]');
+  fireEvent.drop(picker!.closest("label")!, {
+    dataTransfer: {
+      files: [
+        new File([bytes.slice().buffer as ArrayBuffer], "form.pdf", {
+          type: "application/pdf",
+        }),
+      ],
+    },
+  });
+  await screen.findByRole(
+    "button",
+    { name: /create form/i },
+    { timeout: 10_000 },
+  );
+  // The list of existing fields is its own chunk, and reads the PDF itself.
+  await waitFor(
+    () =>
+      expect(
+        document.querySelectorAll("[data-existing-field]").length,
+      ).toBeGreaterThan(0),
+    { timeout: 10_000 },
+  );
+}
+
+async function twoFieldForm(): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  doc.addPage([612, 792]);
+  doc.addPage([612, 792]);
+  const form = doc.getForm();
+  form
+    .createTextField("name")
+    .addToPage(doc.getPage(0), { x: 72, y: 700, width: 200, height: 24 });
+  form
+    .createTextField("phone")
+    .addToPage(doc.getPage(0), { x: 72, y: 650, width: 200, height: 24 });
+  return doc.save();
+}
+
+describe(
+  "Create Forms: fields already in the PDF (audit create-forms#6)",
+  { timeout: 30_000 },
+  () => {
+    it("lists each field with its place, and a deletion alone can be saved", async () => {
+      await openWith(await twoFieldForm());
+      const cards = document.querySelectorAll("[data-existing-field]");
+      expect(
+        [...cards].map((c) => c.getAttribute("data-existing-field")),
+      ).toEqual(["name", "phone"]);
+      // Remove the starter card: with no new field, nothing can be created yet.
+      fireEvent.click(screen.getByRole("button", { name: "Remove field" }));
+      expect(isBlocked(createButton())).toBe(true);
+      const phone = within(cards[1] as HTMLElement);
+      fireEvent.click(
+        phone.getByRole("checkbox", { name: /Delete this field/ }),
+      );
+      expect(isBlocked(createButton())).toBe(false);
+    });
+
+    // Review finding 2 (2026-11-29): the run sent every card WITH the edits,
+    // the untouched starter card included, so changing only an existing
+    // field's width also added a blank "field_1" near the top of page 1 —
+    // drawn over the existing answer, with only "1 field added" to say so.
+    it("editing only an existing field adds no new field from the untouched starter card", async () => {
+      await openWith(await twoFieldForm());
+      const card = within(
+        document.querySelector('[data-existing-field="name"]') as HTMLElement,
+      );
+      fireEvent.change(card.getByLabelText("Width"), {
+        target: { value: "400" },
+      });
+      // Positive control: the starter card is still on screen, untouched.
+      expect(screen.getByRole("button", { name: "Remove field" })).toBeTruthy();
+      fireEvent.click(createButton());
+      await screen.findByText(
+        /0 fields added to your PDF · 1 existing field changed/,
+        {},
+        { timeout: 10_000 },
+      );
+    });
+
+    it("control: a starter card that was changed is still added with the edits", async () => {
+      await openWith(await twoFieldForm());
+      fireEvent.change(screen.getAllByLabelText("Field name")[0]!, {
+        target: { value: "email" },
+      });
+      const card = within(
+        document.querySelector('[data-existing-field="name"]') as HTMLElement,
+      );
+      fireEvent.change(card.getByLabelText("Width"), {
+        target: { value: "400" },
+      });
+      fireEvent.click(createButton());
+      await screen.findByText(
+        /1 field added to your PDF · 1 existing field changed/,
+        {},
+        { timeout: 10_000 },
+      );
+    });
+
+    it("a rename to a name already taken is refused on the card", async () => {
+      await openWith(await twoFieldForm());
+      const card = within(
+        document.querySelector('[data-existing-field="name"]') as HTMLElement,
+      );
+      fireEvent.change(card.getByLabelText("Field name"), {
+        target: { value: "phone" },
+      });
+      expect(
+        card.getByText(
+          'A field named "phone" already exists — choose another name.',
+        ),
+      ).toBeTruthy();
+      expect(isBlocked(createButton())).toBe(true);
+    });
+
+    it("a copy to a page the PDF does not have is refused in words", async () => {
+      await openWith(await twoFieldForm());
+      const card = within(
+        document.querySelector('[data-existing-field="name"]') as HTMLElement,
+      );
+      fireEvent.change(card.getByLabelText("Also show on pages (optional)"), {
+        target: { value: "5" },
+      });
+      expect(
+        card.getByText('This PDF has 2 pages — "5" is out of range.'),
+      ).toBeTruthy();
+      expect(isBlocked(createButton())).toBe(true);
+      fireEvent.change(card.getByLabelText("Also show on pages (optional)"), {
+        target: { value: "2" },
+      });
+      expect(isBlocked(createButton())).toBe(false);
     });
   },
 );

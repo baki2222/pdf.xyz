@@ -13,9 +13,16 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { PDFDocument, PDFName, PDFString, StandardFonts } from "pdf-lib";
 import { afterEach, describe, expect, it } from "vitest";
 import { MAX_FOUND } from "@/lib/pdf/redact-categories";
+import type { FoundText } from "@/lib/pdf/redact-find";
 import { RedactFindPanel } from "./redact-find-panel";
 
 afterEach(cleanup);
+
+/** What the panel handed up to the runner, per test. */
+let handed: FoundText[] = [];
+afterEach(() => {
+  handed = [];
+});
 
 function renderPanel(bytes: Uint8Array) {
   return render(
@@ -23,7 +30,7 @@ function renderPanel(bytes: Uint8Array) {
       bytes={bytes}
       found={[]}
       chosen={new Set()}
-      onFound={() => {}}
+      onFound={(matches) => handed.push(...matches)}
       onToggle={() => {}}
       onToggleAll={() => {}}
       onClear={() => {}}
@@ -32,7 +39,12 @@ function renderPanel(bytes: Uint8Array) {
 }
 
 describe("RedactFindPanel says what Find and Detect could not see", () => {
-  it("names the pages with filled form fields and with comments", async () => {
+  // INVERTED 2026-11-29 (audit redact-pdf#3), history kept. This test was
+  // "names the pages with filled form fields and with comments" and read
+  // "No matches for “John Roe”" plus the note telling the user to cover the
+  // field and the comment by hand. Both are searched now: the review list
+  // shows each match and where it is, and no such note is shown.
+  it("lists the name found in a filled form field and in a comment", async () => {
     const doc = await PDFDocument.create();
     const font = await doc.embedFont(StandardFonts.Helvetica);
     for (const line of ["First page text", "Second page text"]) {
@@ -59,17 +71,20 @@ describe("RedactFindPanel says what Find and Detect could not see", () => {
       target: { value: "John Roe" },
     });
     fireEvent.click(screen.getByRole("button", { name: /^Find$/ }));
+    // The panel hands its finds up; the list itself is the runner's, so the
+    // status line and what was handed up are read here.
     expect(
       await screen.findByText(
-        /No matches for “John Roe”/,
+        /2 matches for “John Roe” added/,
         {},
         { timeout: 15000 },
       ),
     ).toBeTruthy();
-    const note = screen.getByText(/Find and Detect do not search inside them/);
-    expect(note.textContent?.replace(/\s+/g, " ")).toBe(
-      "Page 2 has filled form fields; Page 1 has comments. Find and Detect do not search inside them, so cover them with areas by position.",
-    );
+    expect(handed.map((f) => [f.page, f.source])).toEqual([
+      [1, { kind: "comment", subtype: "Text" }],
+      [2, { kind: "field", name: "guardian" }],
+    ]);
+    expect(screen.queryByText(/could not place on the page/)).toBeNull();
   }, 30000);
 
   it("a plain PDF gets no such note (the note is not always there)", async () => {
@@ -86,7 +101,7 @@ describe("RedactFindPanel says what Find and Detect could not see", () => {
     expect(
       await screen.findByText(/1 match for “Plain”/, {}, { timeout: 15000 }),
     ).toBeTruthy();
-    expect(screen.queryByText(/do not search inside them/)).toBeNull();
+    expect(screen.queryByText(/could not place on the page/)).toBeNull();
   }, 30000);
 
   it("Detect says when it stopped at the cap, and on which page", async () => {
