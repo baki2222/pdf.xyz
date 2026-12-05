@@ -24,7 +24,8 @@ export const tools: Tool[] = [
     processing: "client",
     badge: "popular",
     featured: true,
-    accept: ["PDF"],
+    // The list's gate (`merge-inputs.ts`): photos become one-page PDFs.
+    accept: ["PDF", "JPG", "JPEG", "PNG"],
     outputs: ["PDF"],
     keywords: ["merge pdf", "combine pdf", "join pdf", "concatenate pdf"],
     related: [
@@ -387,7 +388,8 @@ export const tools: Tool[] = [
     icon: "scan",
     processing: "client",
     badge: "new",
-    accept: ["JPG", "JPEG", "PNG"],
+    // The scan gate's formats (`scan-formats.ts`; scan-formats.test.ts).
+    accept: ["JPG", "JPEG", "PNG", "WEBP", "GIF", "BMP"],
     outputs: ["PDF"],
     keywords: ["scan to pdf", "pdf scanner", "camera to pdf"],
     related: ["jpg-to-pdf", "ocr-pdf", "compress-pdf"],

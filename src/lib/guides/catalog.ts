@@ -1288,7 +1288,7 @@ export const guides: Guide[] = [
         heading: "When compression is not the job",
         body: [
           `${nameOf("optimize-web")} is often mistaken for compression, and it is not: it linearizes the file so a viewer that loads a PDF in pieces can show the first page while the rest downloads. It is not meant to reduce size: the whole file is rewritten, so its size can change in either direction. Use it when the goal is a faster first page on the web, and ${nameOf("compress-pdf")} when the goal is a lighter file.`,
-          `${nameOf("grayscale-pdf")} converts a PDF to black and white for printing, right in your browser. Every page becomes a grayscale image, so text is no longer selectable or searchable — a trade worth knowing before you reach for it to save space.`,
+          `${nameOf("grayscale-pdf")} converts a PDF to shades of gray, or to pure black and white, for printing, right in your browser. Every page becomes an image, so text is no longer selectable or searchable — a trade worth knowing before you reach for it to save space.`,
         ],
       },
       {
@@ -1333,7 +1333,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-17",
-    updated: "2026-11-01",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-convert-pdf-to-word",
@@ -3862,12 +3862,12 @@ export const guides: Guide[] = [
     ],
     intro: [
       `To scan paper to a PDF with your phone, open ${nameOf("scan-to-pdf")} in your phone's browser and press Take photo. Your phone's camera opens; photograph the first page, then press the button again for each page after it. Choose a clean-up, press Create PDF, and download one PDF with a page for every photo.`,
-      `There is no app to install. The button asks the browser for a photo the same way a page asks for any file, and your phone's own camera takes it. On a computer the same button opens the file picker, so you can also use photos you took earlier. Everything after that happens in your browser tab, so your photos stay on your device.`,
+      `There is no app to install. On a phone the button asks the browser for a photo the same way a page asks for any file, and your phone's own camera takes it. On a computer with a webcam it shows a live camera view instead, and each press of Capture page adds a page; without a camera it offers the file picker, so you can also use photos you took earlier. Everything after that happens in your browser tab, so your photos stay on your device.`,
       `The clean-up is what makes a photo look like a scan: ${SCAN_DOCUMENT} turns a dim, grey photo of paper into white paper with dark text, and ${SCAN_BW} reduces it to pure black and white for the smallest file.`,
     ],
     steps: [
       `Open the ${nameOf("scan-to-pdf")} tool on your phone and press Take photo. Lay the page flat in good light and fill the frame with it before you take the picture.`,
-      "Press Take photo of the next page for each page after the first. To use photos you already have, drop JPG or PNG files where it says Drop photos here, or click browse.",
+      "Press Take photo of the next page for each page after the first. To use photos you already have, drop JPG, PNG, WebP, GIF or BMP files where it says Drop photos here, or click browse.",
       "Check the Pages list. Each photo is a page with a preview; use its buttons to rotate it a quarter turn, move it up or down, or remove it.",
       `Under Clean-up choose ${SCAN_CLEANUPS}, and under Page size choose ${SCAN_SIZES}. The previews change to match.`,
       "Press Create PDF, then Download PDF. The file is named scan- followed by today's date.",
@@ -3928,11 +3928,11 @@ export const guides: Guide[] = [
       },
       {
         question: "Which photos can I add?",
-        answer: `JPG and PNG photos, up to ${ceilingMb("scan-to-pdf")} MB each. Another kind of image is turned away with a note to choose JPG or PNG photos.`,
+        answer: `JPG, PNG, WebP, GIF and BMP photos, up to ${ceilingMb("scan-to-pdf")} MB each. Another kind of image, such as HEIC or TIFF, is turned away with a note to choose JPG, PNG, WebP, GIF or BMP photos.`,
       },
     ],
     published: "2026-10-30",
-    updated: "2026-10-30",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-edit-pdf-metadata",
@@ -5708,31 +5708,32 @@ export const guides: Guide[] = [
       "remove color from pdf",
     ],
     intro: [
-      `To make a PDF black and white, open ${nameOf("grayscale-pdf")}, add your PDF, choose an output quality, press Convert to grayscale, and download the copy. Every page comes back in shades of gray, ready for a monochrome printer or a portal that asks for grayscale files.`,
-      "Shades of gray, not pure black and white: each pixel becomes a brightness value that counts green most and blue least, so pure red and pure green end up as two different grays. Nothing is pushed to solid black or white, so photos and shaded charts keep their tones.",
+      `To make a PDF black and white, open ${nameOf("grayscale-pdf")}, add your PDF, choose shades of gray or pure black and white, choose an output quality, press Convert to grayscale, and download the copy. It is ready for a monochrome printer or a portal that asks for grayscale files.`,
+      "Shades of gray is the default: each pixel becomes a brightness value that counts green most and blue least, so pure red and pure green end up as two different grays, and photos and shaded charts keep their tones. Black and white goes one step further and turns every pixel pure black or pure white, which prints text crisper and makes a smaller file, but turns photos and shading into solid black and white.",
       `The conversion runs in your browser with pdf.js, so your PDF stays on your device and there is no account to create. It takes PDFs of up to ${ceilingMb("grayscale-pdf")} MB each, and two or more at once as a batch, with one output quality for them all.`,
     ],
     steps: [
       `Open the ${nameOf("grayscale-pdf")} tool.`,
       "Drop your PDF on the panel that says “Drop your PDF here, or browse”, or click it to choose the file.",
+      "Under Pages, keep Shades of gray, or choose Black and white for pages of pure black and white. A batch of two or more files always gets shades of gray.",
       `Under Output quality, choose ${GRAY_PRESET_CHOICES}. ${GRAY_PRINT.label} is selected to start; ${GRAY_SCREEN.label} draws fewer pixels per page and usually makes a smaller file.`,
       "Press Convert to grayscale. A progress count follows each page, and the new PDF is put together after the last one.",
-      `Press Download grayscale PDF. The copy is named after your file, so report.pdf becomes ${GRAY_EXAMPLE_OUT}.`,
+      `Press Download grayscale PDF, or Download black-and-white PDF. The copy is named after your file, so report.pdf becomes ${GRAY_EXAMPLE_OUT}, or ${grayscaleOutputName("report.pdf", "bw")} in black and white.`,
     ],
     sections: [
       {
         id: "pages-become-images",
         heading: "Every page becomes an image",
         body: [
-          "The tool draws each page to an image, turns it gray, and builds a new PDF from those images alone, each page at the size the original shows it. Each page image is stored as a single-channel gray image, either losslessly compressed or as a JPEG, whichever is smaller for that page.",
-          `So the copy is for printing or submitting, not for editing. Text can no longer be selected or searched, sharp vector lines become pixels, and links and bookmarks do not carry over. Form fields and comments are painted in from their saved appearance, so they can no longer be filled in or clicked. The new file's title is the original's with the word grayscale added in brackets, as in ${GRAY_EXAMPLE_TITLE}, or is made from the file name when the original has no title. Keep the original alongside it.`,
+          "The tool draws each page to an image, turns it gray, and builds a new PDF from those images alone, each page at the size the original shows it. Each page image is stored as a single-channel gray image, either losslessly compressed or as a JPEG, whichever is smaller for that page; in black and white it is a lossless one-bit image.",
+          `So the copy is for printing or submitting, not for editing. Text can no longer be selected or searched, sharp vector lines become pixels, and links and bookmarks do not carry over. Form fields and comments are painted in from their saved appearance, so they can no longer be filled in or clicked. The new file's title is the original's with the word grayscale added in brackets, as in ${GRAY_EXAMPLE_TITLE} (${grayscaleTitle("Annual report", "report.pdf", "bw")} in black and white), or is made from the file name when the original has no title. Keep the original alongside it.`,
         ],
       },
       {
         id: "file-size",
         heading: "Why the file can get bigger",
         body: [
-          `A page of text is a few drawing instructions in the original and a full picture in the copy, so a text-only PDF usually grows, often by a lot. A scanned or photo-heavy PDF can shrink instead. The result shows both sizes, and when the copy is larger it says so: “${GRAYSCALE_GREW_NOTE}”`,
+          `A page of text is a few drawing instructions in the original and a full picture in the copy, so a text-only PDF usually grows, often by a lot. A scanned or photo-heavy PDF can shrink instead. The result shows both sizes, and when the copy is larger it says so: “${GRAYSCALE_GREW_NOTE}” Black and white stores one bit a pixel instead of eight, so its copy of a text page is smaller than the shades-of-gray copy.`,
           `${GRAY_SCREEN.label} (${GRAY_SCREEN.dpi} DPI) draws fewer pixels per page than ${GRAY_PRINT.label} (${GRAY_PRINT.dpi} DPI), so it gives a lighter file that reads well on a monitor. ${GRAY_PRINT.label} keeps small type and fine lines crisper on paper, and ${GRAY_FINE.label} (${GRAY_FINE.dpi} DPI), the resolution usually asked for when images are printed, crisper still; it draws ${Math.round((GRAY_FINE.dpi / GRAY_PRINT.dpi) ** 2)} times the pixels of ${GRAY_PRINT.label}, so the file grows with it.`,
         ],
       },
@@ -5758,7 +5759,7 @@ export const guides: Guide[] = [
       {
         question: "Will the pages be pure black and white, with no gray?",
         answer:
-          "No. The tool converts to grayscale: every color becomes a shade of gray, and nothing is forced to solid black or white. Black text on a white page stays black on white; photos, colored areas and shading become gray tones.",
+          "Only if you choose Black and white under Pages. By default the tool converts to shades of gray: every color becomes a gray tone and nothing is forced to solid black or white. With Black and white every pixel becomes pure black or pure white, and pale colored text such as a light-blue link comes out black. A batch of two or more files always gets shades of gray; open a file on its own to choose Black and white.",
       },
       {
         question: "Is my PDF sent anywhere when I convert it?",
@@ -5778,7 +5779,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-08",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-highlight-text-in-a-pdf",
@@ -6571,7 +6572,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Can I put PNG and JPG images in one PDF?",
-        answer: `Yes. A JPG keeps its original JPEG data. ${DECODED_NAMES} images are decoded by your browser and saved again, as a PNG when they have transparency. A TIFF goes in without loss, one page of the PDF for each page of the TIFF. ${REFUSED_NAMES} images are turned away when you add them. To add the screenshots to a PDF you already have, convert them first, then join the two with ${nameOf("merge-pdf")}.`,
+        answer: `Yes. A JPG keeps its original JPEG data. ${DECODED_NAMES} images are decoded by your browser and saved again, as a PNG when they have transparency. A TIFF goes in without loss, one page of the PDF for each page of the TIFF. ${REFUSED_NAMES} images are turned away when you add them. To add the screenshots to a PDF you already have, put them in one list with that PDF in ${nameOf("merge-pdf")}: each screenshot becomes one page at its place in the list.`,
       },
       {
         question: "Are my images sent to a server?",
@@ -6580,7 +6581,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-08",
+    updated: "2026-11-29",
   },
   // HTML to PDF: an HTML FILE (or code saved as one), never a URL — that is
   // how-to-convert-a-webpage-to-pdf. Read off the worker: the upload is

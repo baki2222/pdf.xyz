@@ -4,6 +4,10 @@ import { encodeGrayJpeg } from "./gray-jpeg";
 import { grayJpegCanBeat } from "./gray-jpeg-bound";
 import { deflateNatively } from "./gray-deflate";
 import { clampJpegQuality } from "./pdf-to-image";
+import { bitonalThreshold, blackShare, packBitonal } from "./grayscale-bitonal";
+// The pages a Black and white run made mostly black, for the result screen;
+// re-exported so the engine entry keeps its one builder import.
+export { mostlyBlackPages } from "./grayscale-bitonal";
 import type { RasterCanvasInfo, RasterPage } from "./render";
 
 /**
@@ -32,7 +36,13 @@ const DEFAULT_QUALITY = 0.88;
  * How one page image was stored. BOTH are single-channel DeviceGray images; the
  * encoding is chosen per page, whichever is smaller.
  */
-export type GrayPageEncoding = "jpeg" | "flate";
+export type GrayPageEncoding = "jpeg" | "flate" | "bitonal";
+
+/**
+ * What the pages are made of: shades of gray (8 bits a pixel, the default),
+ * or pure black and white (1 bit a pixel, `./grayscale-bitonal`).
+ */
+export type GrayTone = "gray" | "bw";
 
 /**
  * The output document's Title: the source's own title when it has one, else
@@ -43,12 +53,15 @@ export type GrayPageEncoding = "jpeg" | "flate";
 export function grayscaleTitle(
   sourceTitle: string | null | undefined,
   sourceName: string | undefined,
+  tone: GrayTone = "gray",
 ): string {
   const own = sourceTitle?.replace(/\s+/g, " ").trim();
   const stem = baseName(sourceName ?? "")
     .replace(/\s+/g, " ")
     .trim();
   const name = own || stem;
+  if (tone === "bw")
+    return name ? `${name} (black and white)` : "Black-and-white PDF";
   return name ? `${name} (grayscale)` : "Grayscale PDF";
 }
 
@@ -71,6 +84,8 @@ export interface GrayPageRecord {
   encoding: GrayPageEncoding;
   /** Stored (compressed) size of the page image stream, in bytes. */
   imageBytes: number;
+  /** Black and white pages only: the share of the page that is black. */
+  black?: number;
 }
 
 /**
@@ -115,7 +130,8 @@ export interface GrayscaleBuilder {
 
 export async function createGrayscaleBuilder({
   quality = DEFAULT_QUALITY,
-}: { quality?: number } = {}): Promise<GrayscaleBuilder> {
+  tone = "gray",
+}: { quality?: number; tone?: GrayTone } = {}): Promise<GrayscaleBuilder> {
   const {
     PDFDocument,
     concatTransformationMatrix,
@@ -142,6 +158,45 @@ export async function createGrayscaleBuilder({
         );
       }
       const [pageWidth, pageHeight] = pageSizeForRaster(page);
+      if (tone === "bw") {
+        // Pure black and white: one bit a pixel under FlateDecode, lossless
+        // and an eighth of the 8-bit plane before compression. No JPEG is
+        // tried: a 1-bit image has no shades for it to keep.
+        // The cut follows this page's paper (a dim scan stays readable).
+        const threshold = bitonalThreshold(plane);
+        const bits = packBitonal(plane, page.width, page.height, threshold);
+        const bitDict = {
+          Type: "XObject",
+          Subtype: "Image",
+          Width: page.width,
+          Height: page.height,
+          ColorSpace: "DeviceGray",
+          BitsPerComponent: 1,
+        };
+        const deflatedBits = await deflateNatively(bits);
+        const stream = deflatedBits
+          ? doc.context.stream(deflatedBits, {
+              ...bitDict,
+              Filter: "FlateDecode",
+            })
+          : doc.context.flateStream(bits, bitDict);
+        const outPage = doc.addPage([pageWidth, pageHeight]);
+        const name = outPage.node.newXObject(
+          "Im",
+          doc.context.register(stream),
+        );
+        outPage.pushOperators(
+          pushGraphicsState(),
+          concatTransformationMatrix(pageWidth, 0, 0, pageHeight, 0, 0),
+          drawObject(name),
+          popGraphicsState(),
+        );
+        return record({
+          encoding: "bitonal",
+          imageBytes: stream.contents.length,
+          black: blackShare(plane, threshold),
+        });
+      }
       const imageDict = {
         Type: "XObject",
         Subtype: "Image",

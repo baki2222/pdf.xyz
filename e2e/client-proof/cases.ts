@@ -4401,7 +4401,7 @@ export const UNPROVEN: Record<string, string> = {
  */
 export const PROOF_LIMITS: Record<string, string> = {
   "scan-to-pdf":
-    "Two photos picked through the page's drop sheet (a JPEG carrying EXIF Orientation 6 and a wide PNG) with Black & white on the default A4 pages. The camera input itself is driven only by e2e/scan-to-pdf.mobile.spec.ts, at 375 px, through setInputFiles: no real camera is opened in any test. Original and Document clean-up, Fit to photo and US Letter, rotating, reordering and removing a page are not exercised in a real browser; the clean-up filters' pixels and the page layout are proven in Node by src/lib/pdf/scan-to-pdf.test.ts.",
+    "Two photos picked through the page's drop sheet (a JPEG carrying EXIF Orientation 6 and a wide PNG) with Black & white on the default A4 pages. The phone's camera input is driven only by e2e/scan-to-pdf.mobile.spec.ts, at 375 px, through setInputFiles, and the computer's webcam view by e2e/scan-camera.spec.ts with Chromium's fake camera: no real camera is opened in any test. Original and Document clean-up, Fit to photo and US Letter, rotating, reordering and removing a page are not exercised in a real browser; the clean-up filters' pixels and the page layout are proven in Node by src/lib/pdf/scan-to-pdf.test.ts.",
   "edit-pdf-metadata":
     "Only Edit values, changing the title and the author of a file with no XMP packet. Remove all metadata, the date fields, and the XMP rewrite are proven in Node only, by src/lib/pdf/metadata.test.ts, which reads every output back with pdf-lib and pdf.js.",
   "edit-pdf-bookmarks":

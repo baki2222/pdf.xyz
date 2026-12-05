@@ -182,6 +182,12 @@ const CORPUS: readonly Row[] = [
     top: ["repair-pdf", "pdf-to-word", "protect-pdf"],
   },
   {
+    // Audit merge-pdf#4 (2026-11-29): Merge PDF takes photos beside PDFs.
+    mix: "a PDF and a JPG",
+    files: () => [pdf("cv.pdf"), file("certificate.jpg")],
+    top: ["merge-pdf", "jpg-to-pdf", "compress-pdf"],
+  },
+  {
     mix: "one JPG",
     files: () => [file("a.jpg")],
     top: ["jpg-to-pdf", "ocr-pdf", "png-to-pdf"],
