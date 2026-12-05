@@ -12,6 +12,10 @@
  * keep their size.
  *
  * Not done here, and said in the report: a preview of the resized page.
+ * SUPERSEDED 2026-11-29 (audit resize-pdf#6), history kept: the editor now
+ * draws one page as it will come out (resize-preview.tsx), proved in
+ * resize-margins.dom.test.tsx and against the saved file in
+ * src/lib/pdf/resize-margins.test.ts.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {

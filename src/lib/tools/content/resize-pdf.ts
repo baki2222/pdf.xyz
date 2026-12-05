@@ -19,14 +19,14 @@ const content: ToolContent = {
 
   intro: [
     "Resize PDF changes the size of a PDF's pages. The common case is paper: a document laid out on US Letter has to print on A4 in Europe, or the other way round, without its edges being cut off. Pick A4, US Letter, US Legal, A3 or A5, or type a custom width and height in millimetres, inches or points, then choose whether every page changes or only the pages you list.",
-    `There are two ways to resize. Scale content to fit gives the page the new size and scales what is on it, up or down, to fit inside it, centred and with its proportions kept, so nothing is cut off and nothing is stretched. Links, comments and form fields are moved and scaled along with the content, so they stay on the words they belong to. Change canvas only keeps the content at its size and grows or shrinks the page around it, centred: a bigger page gains blank margin, and on a smaller one whatever falls outside is hidden, though still in the file, much as Crop PDF hides it. Each side must be between ${MIN_IN} and ${MAX_IN} inches.`,
+    `There are two ways to resize. Scale content to fit gives the page the new size and scales what is on it, up or down, to fit inside it, centred and with its proportions kept, so nothing is cut off and nothing is stretched. Links, comments and form fields are moved and scaled along with the content, so they stay on the words they belong to. Change canvas only keeps the content at its size and grows or shrinks the page around it, centred: a bigger page gains blank margin, and on a smaller one whatever falls outside is hidden, though still in the file, much as Crop PDF hides it. With Scale content to fit, margins keep the content a set distance from the new edges; with Change canvas only, the content is centred inside them, and content larger than the room they leave still runs past them to the edge. A Preview draws a page as it will come out, with the new paper's outline, the blank bands of a fit and the strip a smaller canvas hides, before you download. Each side must be between ${MIN_IN} and ${MAX_IN} inches.`,
     `It runs in your browser with pdf-lib, with no upload: the PDF is not sent anywhere. The file gate refuses PDFs over ${MAX_MB} MB. Text stays text and images are not re-compressed: the page's own drawing is kept and only placed differently. A page that a reader shows turned (one with a rotation set, as Rotate PDF writes) gets the new size the way it is displayed, so a landscape page becomes a landscape A4 page.`,
   ],
 
   useCases: [
     {
       title: "Several files at once",
-      body: `Add two or more PDFs and they open as a batch list, with one page size, Orientation and content choice for them all. Press Resize with the number of files and every page of each file is resized in turn, in your browser, with nothing uploaded; for a custom size or only some pages, open one file on its own. Download a file from its row, or press “Download all” for ${SETTINGS_BATCH_TOOLS["resize-pdf"].zipName}. ${batchLimitsSentence()}`,
+      body: `Add two or more PDFs and they open as a batch list, with one page size, Orientation and content choice for them all. Press Resize with the number of files and every page of each file is resized in turn, in your browser, with nothing uploaded; for a custom size, margins or only some pages, open one file on its own. Download a file from its row, or press “Download all” for ${SETTINGS_BATCH_TOOLS["resize-pdf"].zipName}. The batch adds no margin. ${batchLimitsSentence()}`,
     },
     {
       title: "Letter to A4, or A4 to Letter",
@@ -38,7 +38,7 @@ const content: ToolContent = {
     },
     {
       title: "Adding room for binding or notes",
-      body: "Change canvas only with a bigger size leaves the content at its size and adds a blank border around it, for hole punching, a stamp or handwritten notes.",
+      body: "Margins keep the content away from the new page's edges: set the same margin on all sides, or a wider left margin for a binding gutter or hole punching. With Scale content to fit the content shrinks to fit inside them; with Change canvas only it keeps its size and is centred inside them, so a wider left margin moves it right, and content larger than the room left runs past the margins and is cut at the edge.",
     },
     {
       title: "A5 handouts from A4 pages",
@@ -57,7 +57,7 @@ const content: ToolContent = {
     },
     {
       title: "Choose how to resize",
-      body: "Under How to resize, pick Scale content to fit or Change canvas only. Under Pages, keep “All pages” or choose “Selected pages” and type a list such as 1-3, 5, or press the pages on the thumbnails below the box, each labelled with its size; a press updates the list, and Select all, Clear, Odd pages and Even pages pick in one go.",
+      body: "Under How to resize, pick Scale content to fit or Change canvas only. Under Margins, keep No margin, or choose Same on all sides or Per side and type how much room to leave at the edges, in mm, in or pt. Under Pages, keep “All pages” or choose “Selected pages” and type a list such as 1-3, 5, or press the pages on the thumbnails below the box, each labelled with its size; a press updates the list, and Select all, Clear, Odd pages and Even pages pick in one go. The Preview shows the first page you are resizing as it will come out, and Preview page steps to another.",
     },
     {
       title: "Resize and download",

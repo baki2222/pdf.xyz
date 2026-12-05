@@ -1,7 +1,8 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useId, useState } from "react";
+import { RunReason } from "@/components/tools/runner/run-reason";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { regionalChoice, useRegionalPaper } from "../use-regional-paper";
 import { Download, Scaling } from "lucide-react";
 import {
@@ -10,8 +11,10 @@ import {
   RESIZE_MODES,
   RESIZE_ORIENTATIONS,
   RESIZE_SIZES,
+  resizeMarginsProblem,
   resizeOutputName,
   resizePdf,
+  type ResizeMargins,
   type ResizeMode,
   type ResizeOrientation,
   type ResizeResult,
@@ -72,6 +75,51 @@ const ResizeBatch = dynamic(
 );
 const batch = (props: SinglePdfBatch) => <ResizeBatch {...props} />;
 
+/**
+ * The output preview (audit resize-pdf#6): its own chunk, fetched with the
+ * editor, so a visit that never brings a file never downloads it.
+ */
+const ResizePreview = dynamic(
+  () => import("./resize-preview").then((m) => m.ResizePreview),
+  {
+    // Nothing while it loads: PreviewRoom below keeps its room.
+    loading: () => null,
+  },
+);
+
+/**
+ * The room the lazy page preview takes, kept from the moment the editor
+ * opens, so the preview's arrival moves nothing below it: the square its
+ * sheet is fitted into and its caption's room (`stamp-preview-frame.tsx`).
+ * Copied here, not imported: a module shared by the three editors re-cut
+ * their first-load chunks. `e2e/page-stamp-preview.spec.ts` ("the
+ * preview's arrival moves nothing below it") holds the copies equal.
+ */
+function PreviewRoom({
+  pages,
+  children,
+}: {
+  pages: number;
+  children: ReactNode;
+}) {
+  return (
+    <div className="grid">
+      <div
+        aria-hidden
+        className="flex flex-col items-center gap-2"
+        style={{ gridArea: "1 / 1", visibility: "hidden" }}
+      >
+        <div
+          className="w-full"
+          style={{ aspectRatio: "1 / 1", maxWidth: 320 }}
+        />
+        <div style={{ minHeight: pages > 1 ? 4 * 19.5 + 74 : 4 * 19.5 }} />
+      </div>
+      <div style={{ gridArea: "1 / 1", minWidth: 0 }}>{children}</div>
+    </div>
+  );
+}
+
 export function ResizeRunner() {
   return (
     <SinglePdfRunner
@@ -86,6 +134,24 @@ export function ResizeRunner() {
 }
 
 const A4 = RESIZE_SIZES[0]!.size;
+
+/** Where a margin starts: half an inch, a common print-safe border. */
+const DEFAULT_MARGIN_PT = 36;
+
+/** The margin choices, as the buttons label them. */
+export const MARGIN_MODES = [
+  { value: "none", label: "No margin" },
+  { value: "all", label: "Same on all sides" },
+  { value: "sides", label: "Per side" },
+] as const;
+type MarginMode = (typeof MARGIN_MODES)[number]["value"];
+
+const SIDES = [
+  { key: "top", label: "Top" },
+  { key: "right", label: "Right" },
+  { key: "bottom", label: "Bottom" },
+  { key: "left", label: "Left" },
+] as const;
 
 export function ResizeEditor({
   pdf,
@@ -109,6 +175,15 @@ export function ResizeEditor({
   const [scope, setScope] = useState<"all" | "range">("all");
   const [rangeInput, setRangeInput] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+  // Room kept clear at the new page's edges (audit resize-pdf#4).
+  const [marginMode, setMarginMode] = useState<MarginMode>("none");
+  const [marginAll, setMarginAll] = useState(DEFAULT_MARGIN_PT);
+  const [sides, setSides] = useState<ResizeMargins>({
+    top: DEFAULT_MARGIN_PT,
+    right: DEFAULT_MARGIN_PT,
+    bottom: DEFAULT_MARGIN_PT,
+    left: DEFAULT_MARGIN_PT,
+  });
   const { busy, error, result, run, reset } = useAsyncRun<ResizeResult>();
   // Each page's displayed size, for the picker's labels (audit resize-pdf#6);
   // read once the list is first shown. Cosmetic: a failed read shows none.
@@ -132,7 +207,28 @@ export function ResizeEditor({
       ? custom
       : RESIZE_SIZES.find((s) => s.id === sizeId)!.size;
 
+  const margins: ResizeMargins | undefined =
+    marginMode === "none"
+      ? undefined
+      : marginMode === "all"
+        ? {
+            top: marginAll,
+            right: marginAll,
+            bottom: marginAll,
+            left: marginAll,
+          }
+        : sides;
+  // Checked on the target both ways round, since Orientation may turn it;
+  // the engine checks each page again as it is laid out.
+  const marginProblem =
+    resizeMarginsProblem(margins, target) ??
+    resizeMarginsProblem(margins, {
+      width: target.height,
+      height: target.width,
+    });
+
   const onRun = () => {
+    if (marginProblem) return;
     let pages: number[] | undefined;
     if (scope === "range") {
       try {
@@ -150,6 +246,7 @@ export function ResizeEditor({
         orientation,
         mode,
         pages,
+        ...(margins ? { margins } : {}),
       }),
     );
   };
@@ -270,6 +367,81 @@ export function ResizeEditor({
         </div>
       </RunnerSection>
 
+      <RunnerSection title="Margins">
+        <div className="flex flex-col gap-3">
+          <SegmentedControl
+            label="Margins"
+            value={marginMode}
+            onChange={setMarginMode}
+            options={[...MARGIN_MODES]}
+          />
+          {marginMode !== "none" && (
+            <>
+              <SegmentedControl
+                label="Margin unit"
+                value={unit}
+                onChange={setUnit}
+                options={LENGTH_UNITS.map((u) => ({ value: u, label: u }))}
+              />
+              {marginMode === "all" ? (
+                <div className="grid grid-cols-2 gap-3">
+                  <LengthInput
+                    label="Margin"
+                    points={marginAll}
+                    unit={unit}
+                    onChange={setMarginAll}
+                  />
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-3">
+                  {SIDES.map(({ key, label }) => (
+                    <LengthInput
+                      key={key}
+                      label={label}
+                      points={sides[key]}
+                      unit={unit}
+                      onChange={(value) =>
+                        setSides((s) => ({ ...s, [key]: value }))
+                      }
+                    />
+                  ))}
+                </div>
+              )}
+              <p className="text-muted text-xs">
+                {mode === "fit"
+                  ? "The content is scaled to fit inside the margins, so it stays at least that far from each edge of the new page."
+                  : "The content keeps its size and is centred inside the margins, so a wider left margin moves it right. Content larger than the room left still runs past them to the edge."}
+              </p>
+              {marginProblem && <ErrorNote message={marginProblem} />}
+            </>
+          )}
+        </div>
+      </RunnerSection>
+
+      <RunnerSection title="Preview">
+        <PreviewRoom pages={pdf.pageCount}>
+          <ResizePreview
+            bytes={pdf.bytes}
+            pageCount={pdf.pageCount}
+            firstPage={
+              scope === "range"
+                ? ([...pagesInText(rangeInput, pdf.pageCount)].sort(
+                    (a, b) => a - b,
+                  )[0] ?? 0) + 1
+                : 1
+            }
+            unit={unit}
+            options={{
+              width: target.width,
+              height: target.height,
+              orientation,
+              mode,
+              ...(margins && !marginProblem ? { margins } : {}),
+            }}
+          />
+        </PreviewRoom>
+      </RunnerSection>
+
       <RunnerSection title="Pages">
         <div className="flex flex-col gap-4">
           <SegmentedControl
@@ -325,10 +497,22 @@ export function ResizeEditor({
 
       <RunBar>
         <div className="flex justify-end">
-          <RunButton onClick={onRun} busy={busy} busyLabel="Resizing…">
-            <Scaling className="size-4" aria-hidden />
-            {RESIZE_RUN_LABEL}
-          </RunButton>
+          <RunReason
+            reason={marginProblem ? "Make the margins smaller first." : null}
+          >
+            {(describedBy) => (
+              <RunButton
+                onClick={onRun}
+                busy={busy}
+                busyLabel="Resizing…"
+                describedBy={describedBy}
+                disabled={marginProblem !== null}
+              >
+                <Scaling className="size-4" aria-hidden />
+                {RESIZE_RUN_LABEL}
+              </RunButton>
+            )}
+          </RunReason>
         </div>
       </RunBar>
     </div>

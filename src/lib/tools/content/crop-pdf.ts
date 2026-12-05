@@ -55,6 +55,11 @@ import { SETTINGS_BATCH_TOOLS, batchLimitsSentence } from "@/lib/batch/tools";
  * mode, and Odd pages / Even pages join the scopes. crop-pages.test.tsx reads
  * each page's CropBox off the download. Manual margins are still ONE set per
  * run; the Pages step says so.
+ * SUPERSEDED 2026-11-29 (audit crop-pdf#2), history kept: in Uniform and Per
+ * side a page can have its own margins ("Page N has its own margins", under
+ * the margin fields, while the preview shows that page); the rest keep the
+ * shared ones. crop-pages.test.tsx reads each page's CropBox off the
+ * download, and the inverted step assertion there holds the new sentence.
  */
 const ceilingMb = Math.round(RUNNER_FILE_CEILINGS.crop / (1024 * 1024));
 
@@ -112,7 +117,7 @@ const content: ToolContent = {
     },
     {
       title: "Choose the pages",
-      body: 'In the Pages section, keep All pages; choose Odd pages or Even pages to crop only pages 1, 3, 5 and so on or 2, 4, 6 and so on, the rectos or the versos of a book scan; or pick Selected pages and type a list in the Pages box using commas and ranges, for example 2-4, 7. An open range such as "8-" runs to the last page. One set of margins applies to every page you choose, so pages that need different margins take a run each.',
+      body: 'In the Pages section, keep All pages; choose Odd pages or Even pages to crop only pages 1, 3, 5 and so on or 2, 4, 6 and so on, the rectos or the versos of a book scan; or pick Selected pages and type a list in the Pages box using commas and ranges, for example 2-4, 7. An open range such as "8-" runs to the last page. The margins apply to every page you choose, unless you give a page its own: in Uniform or Per side, step to that page in Crop preview, tick the box under the margin fields that says the page shown has its own margins, and set them; the other pages keep the shared ones.',
     },
     {
       title: "Check the preview and crop",

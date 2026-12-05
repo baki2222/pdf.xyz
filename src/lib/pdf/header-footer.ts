@@ -1,4 +1,5 @@
 import type { isolatePageContent as IsolatePageContent } from "./content-isolation";
+import type { PDFDocument, PDFFont } from "pdf-lib";
 import { loadPdfLib } from "./pdf-lib";
 import { PdfEngineError } from "./engine";
 import { outputName } from "./files";
@@ -12,11 +13,14 @@ import {
   loadPdf,
   placeStamp,
   stampProducer,
+  stampViewAnchor,
   toRgb,
   viewerSize,
   visibleBox,
   type HAlign,
+  type PageBox,
   type RGB,
+  type StampPlacement,
   type StampFontFamily,
   type VAlign,
 } from "./stamp";
@@ -226,6 +230,160 @@ export async function resolveStampDate(
   return fallback;
 }
 
+/** One line as it will be printed on one page. */
+export interface PlannedSlot {
+  band: "header" | "footer";
+  h: HAlign;
+  /** The text with its fields filled. */
+  text: string;
+  /** Its width and full height (ascender to descender), in points. */
+  width: number;
+  height: number;
+  /** Height above the baseline, in points. */
+  ascent: number;
+  /** Where pdf-lib draws it, in the page's content space. */
+  placement: StampPlacement;
+  /** Its left edge, in points from the left of the page as read. */
+  x: number;
+  /** Its baseline, in points from the TOP of the page as read. */
+  baseline: number;
+}
+
+/**
+ * Every line one page carries, laid out once for the run and the preview
+ * alike (audit header-footer#6): `placeStamp` for where pdf-lib draws it, and
+ * the same anchor (`stampViewAnchor`) as read, for the preview.
+ */
+function planPageSlots(
+  frame: { box: PageBox; rotation: number },
+  slots: Slot[],
+  tokens: { n: number; total: number; date?: string },
+  font: PDFFont,
+  fontSize: number,
+  margin: number,
+): PlannedSlot[] {
+  const visualH = viewerSize(frame.box, frame.rotation).height;
+  const out: PlannedSlot[] = [];
+  for (const slot of slots) {
+    const text = applyTokens(slot.text, tokens);
+    if (text.trim().length === 0) continue;
+    const input = {
+      box: frame.box,
+      pageRotation: frame.rotation,
+      textWidth: font.widthOfTextAtSize(text, fontSize),
+      textHeight: font.heightAtSize(fontSize),
+      h: slot.h,
+      v: slot.v,
+      margin,
+    };
+    const anchor = stampViewAnchor(input);
+    out.push({
+      band: slot.v === "top" ? "header" : "footer",
+      h: slot.h,
+      text,
+      width: input.textWidth,
+      height: input.textHeight,
+      ascent: font.heightAtSize(fontSize, { descender: false }),
+      placement: placeStamp(input),
+      x: anchor.vx,
+      baseline: visualH - anchor.vy,
+    });
+  }
+  return out;
+}
+
+/** What the page preview draws, and what it warns about. */
+export interface HeaderFooterPreview {
+  /** The page as a reader sees it, in points. */
+  sheet: { width: number; height: number };
+  /** The lines this page carries; none when the page gets no bands. */
+  slots: PlannedSlot[];
+  /** The bands that would print over text already on the page. */
+  overlaps: ("header" | "footer")[];
+}
+
+/** One parsed copy per document, so the preview does not re-read it per keystroke. */
+const previewDocs = new WeakMap<Uint8Array, Promise<PDFDocument>>();
+const previewText = new WeakMap<
+  Uint8Array,
+  Map<number, Promise<import("./page-text-boxes").PageTextBox[]>>
+>();
+
+/**
+ * Page `index` as Header & Footer will print it (audit header-footer#6): the
+ * same plan, the same placement and the same face choice as
+ * {@link addHeaderFooter}, held to the saved file by
+ * `header-footer-preview.test.ts`. `overlaps` names each band whose lines
+ * would print over text already on the page, read by pdf.js.
+ */
+export async function headerFooterPreview(
+  bytes: Uint8Array,
+  index: number,
+  options: HeaderFooterOptions,
+): Promise<HeaderFooterPreview> {
+  let parsed = previewDocs.get(bytes);
+  if (!parsed) {
+    parsed = loadPdf(bytes);
+    previewDocs.set(bytes, parsed);
+  }
+  const doc = await parsed;
+  const count = doc.getPageCount();
+  const at = Math.min(Math.max(0, index), count - 1);
+  const page = doc.getPage(at);
+  const frame = { box: visibleBox(page), rotation: page.getRotation().angle };
+  const sheet = viewerSize(frame.box, frame.rotation);
+  const plan = headerFooterPlan(count, options);
+  const stamp = plan.stamps.find((s) => s.index === at);
+  const slots = [
+    ...zoneSlots(options.header, "top"),
+    ...zoneSlots(options.footer, "bottom"),
+  ];
+  if (!stamp || slots.length === 0) return { sheet, slots: [], overlaps: [] };
+  const fontSize = clamp(options.fontSize ?? DEFAULT_HEADER_FOOTER_SIZE, 6, 72);
+  const margin = clamp(options.margin ?? HEADER_FOOTER_MARGINS.medium, 0, 240);
+  const tokens = { n: stamp.n, total: plan.total, date: options.date };
+  const drawn = slots
+    .map((slot) => applyTokens(slot.text, tokens))
+    .filter((t) => t.trim().length > 0);
+  // Measured in a scratch document, with the face the run would pick.
+  const { PDFDocument } = await loadPdfLib();
+  const font = await embedStampFont(
+    await PDFDocument.create(),
+    drawn,
+    "regular",
+    options.font ?? "helvetica",
+  );
+  const planned = planPageSlots(frame, slots, tokens, font, fontSize, margin);
+  // The page's own text, read once per page: it does not change as the
+  // settings do. A page pdf.js cannot read warns about nothing.
+  let read = previewText.get(bytes);
+  if (!read) previewText.set(bytes, (read = new Map()));
+  let found = read.get(at);
+  if (!found) {
+    found = import("./page-text-boxes")
+      .then(({ pageTextBoxes }) => pageTextBoxes(bytes, at))
+      .catch(() => []);
+    read.set(at, found);
+  }
+  const boxes = await found;
+  const overlaps = (["header", "footer"] as const).filter((band) =>
+    planned
+      .filter((s) => s.band === band)
+      .some((s) => {
+        const top = s.baseline - s.ascent;
+        const bottom = top + s.height;
+        return boxes.some(
+          (b) =>
+            b.x < s.x + s.width &&
+            b.x + b.width > s.x &&
+            b.y < bottom &&
+            b.y + b.height > top,
+        );
+      }),
+  );
+  return { sheet, slots: planned, overlaps };
+}
+
 export function headerFooterOutputName(sourceName: string): string {
   return outputName(sourceName || "document", "header-footer");
 }
@@ -355,33 +513,22 @@ export async function addHeaderFooter(
 
   for (const { page } of pages) await isolatePageContent(page);
   pages.forEach(({ page, n }) => {
-    const tokens = { n, total, date: options.date };
-    const box = visibleBox(page);
-    const pageRotation = page.getRotation().angle;
-
-    for (const slot of slots) {
-      const text = applyTokens(slot.text, tokens);
-      if (text.trim().length === 0) continue;
-
-      const textWidth = font.widthOfTextAtSize(text, fontSize);
-      const textHeight = font.heightAtSize(fontSize);
-      const placement = placeStamp({
-        box,
-        pageRotation,
-        textWidth,
-        textHeight,
-        h: slot.h,
-        v: slot.v,
-        margin,
-      });
-
-      page.drawText(text, {
-        x: placement.x,
-        y: placement.y,
+    const planned = planPageSlots(
+      { box: visibleBox(page), rotation: page.getRotation().angle },
+      slots,
+      { n, total, date: options.date },
+      font,
+      fontSize,
+      margin,
+    );
+    for (const slot of planned) {
+      page.drawText(slot.text, {
+        x: slot.placement.x,
+        y: slot.placement.y,
         size: fontSize,
         font,
         color,
-        rotate: degrees(placement.rotate),
+        rotate: degrees(slot.placement.rotate),
       });
     }
   });

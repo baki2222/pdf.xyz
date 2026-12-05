@@ -41,6 +41,12 @@ import { SETTINGS_BATCH_TOOLS, batchLimitsSentence } from "@/lib/batch/tools";
  *    the engine resolves through numberingPlan (src/lib/pdf/page-plan.ts),
  *    the same arithmetic as Add Page Numbers; the chip previews the FIRST
  *    page that gets the bands.
+ *    SUPERSEDED 2026-11-29 (audit header-footer#6), history kept: the chips
+ *    are gone. A Preview section draws the first stamped page (or the one
+ *    picked under Preview page) with each line where `headerFooterPreview`
+ *    places it — the engine's own slot plan, held to the saved file by
+ *    header-footer-preview.test.ts — and warns when text already on that
+ *    page (pdf.js's text layer) sits under a line.
  *  - dropzone hint (SinglePdfRunner): "One or more PDFs · header & footer
  *    applied locally in your browser" (two or more open the batch, audit
  *    platform#1, 2026-11-22); FileHeader shows name, page count and size.
@@ -184,7 +190,7 @@ const content: ToolContent = {
 
   intro: [
     'Header & Footer writes one line of text at the top of every page, one at the bottom, or both: a company name and "Confidential" above, "Page 3 of 12" below, or a draft date worked into either line. Use it to make a stack of exported pages read as one finished document before it goes to a client, a clerk or a printer.',
-    `Each band has three boxes, Left, Center and Right, so a company name can sit at the left of the header with the date at its right. Fields fill themselves in page by page: {n} becomes the page number, {total} the file's page count, and {date} today's date in your browser's date format. The footer starts out as "Page {n} of {total}", and a preview beside each heading shows how the first stamped page will read. Open Pages to leave the cover page blank, start on a later page, count {n} from another first number, or leave the last pages bare. Pages stored sideways still get their header at the top as you see it, reading level.`,
+    `Each band has three boxes, Left, Center and Right, so a company name can sit at the left of the header with the date at its right. Fields fill themselves in page by page: {n} becomes the page number, {total} the file's page count, and {date} today's date in your browser's date format. The footer starts out as "Page {n} of {total}", and the Preview draws the first stamped page with its header and footer where they will print, warning you when text the PDF stores as text sits under a line; words inside a picture, such as a scan, are not checked. Open Pages to leave the cover page blank, start on a later page, count {n} from another first number, or leave the last pages bare. Pages stored sideways still get their header at the top as you see it, reading level.`,
     `The PDF, up to ${ceilingMb} MB, is read and rewritten in your browser and is not uploaded. Text is added on top of the existing pages rather than rebuilding them, so form fields and their values, the title and author, and page rotation came through intact in our test; the Producer and Creator entries are set to pdf.xyz. Nothing is shifted to make room, so check pages that already print close to the edge; the Margin setting moves the lines nearer to it or further in.`,
   ],
 
@@ -222,7 +228,7 @@ const content: ToolContent = {
     },
     {
       title: "Write the header and footer",
-      body: "Type into any of the boxes: Header left, Header center and Header right across the top, the same three for the footer. The {n}, {total} and {date} buttons add that field to the end of the box you last used in that band, and the chip by each heading previews the band. Leave a band's boxes empty to skip it.",
+      body: "Type into any of the boxes: Header left, Header center and Header right across the top, the same three for the footer. The {n}, {total} and {date} buttons add that field to the end of the box you last used in that band, and the Preview below draws them on the page. Leave a band's boxes empty to skip it.",
     },
     {
       title: "Put each line where it belongs",
@@ -253,11 +259,11 @@ const content: ToolContent = {
     },
     {
       q: "Will it cover or remove an existing header?",
-      a: "It never removes anything. The line is drawn over the page with no background, so text already in that spot will overlap it, and running the tool twice gives two headers. Try another box if one part of the edge is busy.",
+      a: "It never removes anything. The line is drawn over the page with no background, so text already in that spot would sit under it, and running the tool twice gives two headers. The Preview shows the page with the lines drawn where they will print, and says so when text the PDF stores as text sits under the header or the footer; a smaller or larger margin, a smaller font size or another box can move the line clear. It checks the page shown, so step through the pages with Preview page if they differ. It cannot see words that are part of a picture, such as a scanned page or a letterhead image, so look at the Preview for those.",
     },
     {
       q: "Why was my file or my header text refused?",
-      a: `Encryption is checked the moment the file is read, and an encrypted PDF gets a message naming its lock, with a link to Unlock PDF, instead of the editor: it is called password-protected only when it needs a password to open. Unlock PDF removes the lock with a password you know (for a file that opens freely, its owner password), but it runs on pdf.xyz's secure server: the file travels there over TLS and the unlocked copy's link lasts ${linkMinutes} minutes. Header or footer text is refused when it is ${rtlRefused.join(" or ")} (lines are laid out left to right and would come out reversed), when it needs a script no shipped font draws, such as ${noFaceExamples.join(", ")} or colour emoji, or when the two bands together need two different faces, like a Japanese header over a Bengali footer. {date} is switched, not refused: when your browser writes dates in digits no shipped font can draw beside your text, such as the Persian or Arabic-Indic digits of a Persian or Egyptian Arabic browser, the same day is stamped in Latin digits on the Gregorian calendar in your locale's order (a Persian browser writes 27 September 2026 as ${persianLatin}), or as YYYY-MM-DD if that still will not fit, and the preview by each heading shows exactly what will be printed. The message names the script, or lists the characters when it cannot.`,
+      a: `Encryption is checked the moment the file is read, and an encrypted PDF gets a message naming its lock, with a link to Unlock PDF, instead of the editor: it is called password-protected only when it needs a password to open. Unlock PDF removes the lock with a password you know (for a file that opens freely, its owner password), but it runs on pdf.xyz's secure server: the file travels there over TLS and the unlocked copy's link lasts ${linkMinutes} minutes. Header or footer text is refused when it is ${rtlRefused.join(" or ")} (lines are laid out left to right and would come out reversed), when it needs a script no shipped font draws, such as ${noFaceExamples.join(", ")} or colour emoji, or when the two bands together need two different faces, like a Japanese header over a Bengali footer. {date} is switched, not refused: when your browser writes dates in digits no shipped font can draw beside your text, such as the Persian or Arabic-Indic digits of a Persian or Egyptian Arabic browser, the same day is stamped in Latin digits on the Gregorian calendar in your locale's order (a Persian browser writes 27 September 2026 as ${persianLatin}), or as YYYY-MM-DD if that still will not fit, and the Preview shows exactly what will be printed. The message names the script, or lists the characters when it cannot.`,
     },
     {
       q: "Does my PDF leave my device when I add a header?",

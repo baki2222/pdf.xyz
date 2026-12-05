@@ -43,6 +43,7 @@ import { getToolInputKind } from "@/lib/jobs/tool-capability";
 import { HYBRID_SUMMARY } from "./processing";
 import { OCR_LANGUAGES, MAX_OCR_LANGUAGES } from "@/lib/jobs/ocr";
 import { STAMP_POSITIONS } from "@/lib/pdf/stamp";
+import { NUMERALS } from "@/lib/pdf/numerals";
 import { MERGE_MODE_LABEL } from "@/lib/pdf/merge-order";
 import {
   XLSX_CELL_BREAK_PHRASE,
@@ -659,6 +660,13 @@ const FACTS: Record<string, readonly ToolFact[]> = {
       // watermarkPdf, both read back from the output by stamp-options.test.ts.
       value: `Diagonal across the middle by default; any of ${STAMP_POSITIONS.length} positions, or tiled in rows across the page, on every page or only the ones you list.`,
     },
+    {
+      label: "Fields and copies",
+      // fillWatermarkText's fields and watermarkForRecipients, both read back
+      // from saved pages (and the unpacked ZIP) by watermark-tokens.test.ts.
+      value:
+        "Text can hold {page}, {total}, {date} and {file}, filled on each page, and a list of names makes one copy per name, with {name} filled, handed over in a ZIP when there is more than one.",
+    },
   ],
   "page-numbers": [
     {
@@ -694,6 +702,14 @@ const FACTS: Record<string, readonly ToolFact[]> = {
       // options are numberingPlan's, read back by stamp-options.test.ts.
       value:
         "Start on page skips earlier pages, such as a cover; First number sets the number counting starts from; Skip last pages leaves the end unnumbered.",
+    },
+    {
+      label: "Number styles",
+      // NUMERALS in page-numbers.ts, the list the runner's Number style
+      // buttons are drawn from; the front-matter run is numberingPlan's
+      // `frontMatter`. page-numbers-numerals.test.ts reads i, ii, iii then
+      // 1, 2, 3 back from the saved file with pdf.js.
+      value: `Numbers as ${NUMERALS.map((s) => s.label).join(" or ")}, and front matter can count in its own style (i, ii, iii) before 1, 2, 3 starts.`,
     },
   ],
   "header-footer": [
@@ -1019,12 +1035,16 @@ export const RUNNER_MID_RUN_FETCHES: Readonly<
   "page-numbers": ["drawing-font"],
   // The live preview renders the page (audit watermark-pdf#1, 2026-11-22).
   watermark: ["image-decoder", "character-map", "drawing-font"],
-  "header-footer": ["drawing-font"],
+  // The page preview renders the page and reads its text to find overlaps
+  // (audit header-footer#6, 2026-11-29).
+  "header-footer": ["image-decoder", "character-map", "drawing-font"],
   // Auto renders every page through pdf.js to find its margins (2026-10-24).
   crop: ["image-decoder", "character-map"],
   sign: ["image-decoder", "character-map", "drawing-font"],
   flatten: [],
-  overlay: [],
+  // The placement preview renders a base page and the overlay page
+  // (audit overlay-pdf#6, 2026-11-29).
+  overlay: ["image-decoder", "character-map"],
   grayscale: ["image-decoder", "character-map"],
   redact: ["image-decoder", "character-map"],
   // A value outside the Western alphabet is drawn with a downloaded face
