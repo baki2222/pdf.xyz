@@ -132,7 +132,11 @@ test.describe("production hardening", () => {
     expect(headers["x-content-type-options"]).toBe("nosniff");
     expect(headers["x-frame-options"]).toBe("DENY");
     expect(headers["referrer-policy"]).toBeTruthy();
-    expect(headers["permissions-policy"] ?? "").toContain("camera=()");
+    // camera=(self) on every page since 2026-11-29: Scan to PDF's webcam
+    // must open on a visit that arrived by an in-site link
+    // (src/deploy/camera-permission.test.ts); the microphone stays off.
+    expect(headers["permissions-policy"] ?? "").toContain("camera=(self)");
+    expect(headers["permissions-policy"] ?? "").toContain("microphone=()");
   });
 
   test("robots, sitemap, and manifest are served", async ({ request }) => {

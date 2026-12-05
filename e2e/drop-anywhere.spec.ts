@@ -48,6 +48,13 @@ const JPG: DropFile = {
   b64: b64(Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46])),
 };
 
+/** A GIF: an image Merge PDF does not take (it takes JPG and PNG photos). */
+const GIF: DropFile = {
+  name: "photo.gif",
+  type: "image/gif",
+  b64: b64(Uint8Array.from([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0])),
+};
+
 /**
  * The page is live: hydrated, and the drop layer listening (it marks
  * `<html data-drop-layer>` once it is). The mark is waited for briefly and
@@ -335,8 +342,10 @@ test("a guide: dropping the files on its desk opens Merge PDF with them — G.7,
   await layerLive(page);
   await deskLive(page);
   const desk = page.locator("[data-guide-desk]");
+  // CHANGED 2026-11-29 (audit merge-pdf#4): Merge PDF takes JPG and PNG
+  // photos too, so the desk names them. WAS: "Drop your PDFs to open …".
   await expect(desk).toContainText(
-    "Drop your PDFs to open Merge PDF with them, or browse",
+    "Drop your PDF, JPG or PNG files to open Merge PDF with them, or browse",
   );
   await dropOn(desk.locator("[data-drop-sheet]"), [
     await pdf("chapter-1.pdf"),
@@ -360,8 +369,28 @@ test("a guide: dropping the files on its desk opens Merge PDF with them — G.7,
  * WAS (WP-07 review): every guide desk took everything, so a JPG held over
  * the Merge PDF guide made the veil say "Release to open in Merge PDF" —
  * and the release opened the dialog saying "Merge PDF can't open it."
+ *
+ * INVERTED 2026-11-29 (audit merge-pdf#4): Merge PDF now takes JPG and PNG
+ * photos, so a JPG is a file it opens; the refused file is a GIF, which it
+ * still does not take. The JPG half is the next test.
  */
-test("a guide: a JPG held over the page is said to be one Merge PDF can't open, and the release says the same", async ({
+test("a guide: a GIF held over the page is said to be one Merge PDF can't open, and the release says the same", async ({
+  page,
+}) => {
+  await page.goto("/guides/how-to-merge-pdf-files");
+  await layerLive(page);
+  await deskLive(page);
+  const dataTransfer = await transfer(page, [GIF]);
+  await heading(page).dispatchEvent("dragenter", { dataTransfer });
+  const veil = page.locator("[data-drop-veil][data-open]");
+  await expect(veil).toContainText("Merge PDF can't open this file");
+  await expect(veil).not.toContainText("Release to open in Merge PDF");
+  await heading(page).dispatchEvent("drop", { dataTransfer });
+  await expect(ticketDialog(page)).toContainText("Merge PDF can't open it.");
+  await expect(page).toHaveURL(/\/guides\/how-to-merge-pdf-files$/);
+});
+
+test("a guide: a JPG held over the Merge PDF guide is one it opens", async ({
   page,
 }) => {
   await page.goto("/guides/how-to-merge-pdf-files");
@@ -370,11 +399,8 @@ test("a guide: a JPG held over the page is said to be one Merge PDF can't open, 
   const dataTransfer = await transfer(page, [JPG]);
   await heading(page).dispatchEvent("dragenter", { dataTransfer });
   const veil = page.locator("[data-drop-veil][data-open]");
-  await expect(veil).toContainText("Merge PDF can't open this file");
-  await expect(veil).not.toContainText("Release to open in Merge PDF");
-  await heading(page).dispatchEvent("drop", { dataTransfer });
-  await expect(ticketDialog(page)).toContainText("Merge PDF can't open it.");
-  await expect(page).toHaveURL(/\/guides\/how-to-merge-pdf-files$/);
+  await expect(veil).toContainText("Release to open in Merge PDF");
+  await expect(veil).not.toContainText("Merge PDF can't open this file");
 });
 
 test.describe("a guide's desk at 390", () => {

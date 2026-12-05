@@ -3,7 +3,9 @@
  * bounded undo/redo history, expressed as a reducer over plain data. No React,
  * no DOM, no pdf-lib — so the whole edit/undo/redo surface is unit-testable.
  *
- * Every edit (move, rotate, duplicate, delete, reverse, reset) pushes the prior
+ * Every edit (move, rotate, duplicate, delete, reverse, reset, and the bulk
+ * edits on a selection: rotateMany, deleteMany, duplicateMany, moveMany —
+ * audit organize-pages#3) pushes the prior
  * state onto `past` and clears `future`; `undo`/`redo` walk the two stacks. A
  * no-op edit (one that wouldn't change the list) is dropped so it never dirties
  * the history or disables Redo unexpectedly.
@@ -78,6 +80,19 @@ export type OrganizeAction =
       sizes: readonly PageSize[];
     }
   | { type: "reverse" }
+  // Bulk edits on the selected pages (audit organize-pages#3): ONE step each,
+  // so one Undo puts every page back. Addressed by uid, like the moves above.
+  | { type: "rotateMany"; uids: readonly string[]; delta: number }
+  | { type: "deleteMany"; uids: readonly string[] }
+  // `newUids`: the uid each duplicate takes, keyed by the page it copies.
+  | {
+      type: "duplicateMany";
+      uids: readonly string[];
+      newUids: Readonly<Record<string, string>>;
+    }
+  // The selected pages, in their current order, go to `index` among the
+  // pages left (0: the start; past the end: the end).
+  | { type: "moveMany"; uids: readonly string[]; index: number }
   | { type: "reset"; items: OrganizeItem[] }
   | { type: "undo" }
   | { type: "redo" };
@@ -163,6 +178,37 @@ function applyEdit(
     }
     case "reverse":
       return items.slice().reverse();
+    case "rotateMany": {
+      const picked = new Set(action.uids);
+      return items.map((item) =>
+        picked.has(item.uid)
+          ? { ...item, rotation: normalizeAngle(item.rotation + action.delta) }
+          : item,
+      );
+    }
+    case "deleteMany": {
+      const picked = new Set(action.uids);
+      const next = items.filter((item) => !picked.has(item.uid));
+      // As with one page: never every page of the document.
+      return sourcePageCount(next) < 1 ? items : next;
+    }
+    case "duplicateMany": {
+      const next: OrganizeItem[] = [];
+      for (const item of items) {
+        next.push(item);
+        const uid = action.newUids[item.uid];
+        if (uid && action.uids.includes(item.uid)) next.push({ ...item, uid });
+      }
+      return next;
+    }
+    case "moveMany": {
+      const picked = new Set(action.uids);
+      const moving = items.filter((item) => picked.has(item.uid));
+      if (moving.length === 0) return items;
+      const rest = items.filter((item) => !picked.has(item.uid));
+      const at = Math.max(0, Math.min(rest.length, action.index));
+      return [...rest.slice(0, at), ...moving, ...rest.slice(at)];
+    }
     case "reset":
       return action.items;
     default:

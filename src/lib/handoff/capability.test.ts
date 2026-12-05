@@ -14,6 +14,8 @@ import {
 } from "@/lib/jobs/mime-by-format";
 import { isLikelyPdf } from "@/lib/pdf/files";
 import { isImageAllowedForKind } from "@/lib/pdf/image-to-pdf";
+import { partitionMergeFiles } from "@/components/tools/runner/merge-inputs";
+import { isScanPhotoFile } from "@/lib/pdf/scan-formats";
 import {
   getRunnerKind,
   supportedToolSlugs,
@@ -223,9 +225,20 @@ describe("eligibleFilesFor", () => {
   const pdfByExt = { name: "b.PDF", type: "" };
   const png = { name: "c.png", type: "image/png" };
 
+  // INVERTED 2026-11-29 (audit merge-pdf#4): this held Merge PDF to PDFs
+  // only. Merge now takes JPG and PNG photos too (each a one-page PDF), so
+  // the PDF-only case is held on Compress PDF and Merge carries the photo.
   it("keeps only PDFs for a supported PDF tool", () => {
+    expect(eligibleFilesFor("compress-pdf", [pdf, png, pdfByExt])).toEqual([
+      pdf,
+      pdfByExt,
+    ]);
+  });
+
+  it("carries PDFs and photos to Merge PDF, which takes both", () => {
     expect(eligibleFilesFor("merge-pdf", [pdf, png, pdfByExt])).toEqual([
       pdf,
+      png,
       pdfByExt,
     ]);
   });
@@ -418,7 +431,9 @@ const RUNNER_OPENS: Record<
   RunnerKind,
   (file: { name: string; type: string }) => boolean
 > = {
-  merge: isLikelyPdf,
+  // The list's own gate (audit merge-pdf#4): PDFs, JPGs and PNGs.
+  merge: (file) =>
+    partitionMergeFiles([{ ...file, size: 1 }]).accepted.length === 1,
   split: isLikelyPdf,
   rotate: isLikelyPdf,
   "delete-pages": isLikelyPdf,
@@ -446,7 +461,8 @@ const RUNNER_OPENS: Record<
   edit: isLikelyPdf,
   "extract-images": isLikelyPdf,
   compare: isLikelyPdf,
-  scan: (file) => isImageAllowedForKind("jpg", file),
+  // The scan gate itself (audit scan-to-pdf#3), not Image to PDF's wider one.
+  scan: isScanPhotoFile,
   metadata: isLikelyPdf,
   resize: isLikelyPdf,
   "n-up": isLikelyPdf,

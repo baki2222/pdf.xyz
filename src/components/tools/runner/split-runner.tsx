@@ -19,6 +19,11 @@ import { buildSplitParts, oddEvenParts } from "@/lib/pdf/split-parts";
 import type { NamedBytes, SplitPart } from "@/lib/pdf/types";
 import { planTextSplit } from "@/lib/pdf/split-text";
 import {
+  SPLIT_NAME_TOKENS,
+  matchedTextTitle,
+  splitFileNames,
+} from "@/lib/pdf/split-names";
+import {
   SPLIT_MODE_LABEL,
   SPLIT_MODES,
   type SplitMode,
@@ -85,8 +90,14 @@ interface SplitOutcome {
   expectedPages: number;
 }
 
-/** A previewed part, with the bookmark that starts it in "By bookmarks". */
-type PreviewPart = SplitPart & { label?: string };
+/**
+ * A previewed part, with the bookmark that starts it in "By bookmarks", and
+ * the title its file may be named after (a bookmark's, or By text's match).
+ */
+type PreviewPart = SplitPart & { label?: string; title?: string };
+
+/** Under the name pattern field: what each placeholder becomes. */
+export const NAME_PATTERN_NOTE = `Leave it empty for the usual names. ${SPLIT_NAME_TOKENS[0]} is your file's name, ${SPLIT_NAME_TOKENS[1]} the file's number, ${SPLIT_NAME_TOKENS[2]} its pages and ${SPLIT_NAME_TOKENS[3]} its bookmark or matched text. A name used twice gets a number added.`;
 
 export function SplitRunner() {
   return (
@@ -135,6 +146,13 @@ export function SplitEditor({
   // By bookmarks: name each file after its bookmark (audit split-pdf#5).
   const [nameByBookmark, setNameByBookmark] = useState(true);
   const nameByBookmarkId = useId();
+  // By text: name each file after the text its first page matched.
+  const [nameByText, setNameByText] = useState(true);
+  const nameByTextId = useId();
+  // Every mode: a name pattern such as {name}-part-{n} (audit split-pdf#5).
+  const [namePattern, setNamePattern] = useState("");
+  const namePatternId = useId();
+  const namePatternNoteId = useId();
   const [textQuery, setTextQuery] = useState("");
   const [textCase, setTextCase] = useState(false);
   // Each page's selectable text, read the first time "By text" is chosen.
@@ -188,104 +206,132 @@ export function SplitEditor({
     previewError: string | null;
   } => {
     const base = baseName(pdf.file.name);
-    try {
-      if (mode === "ranges") {
-        if (mergeRanges) {
+    function planParts(base: string): {
+      parts: PreviewPart[];
+      previewError: string | null;
+    } {
+      try {
+        if (mode === "ranges") {
+          if (mergeRanges) {
+            return {
+              parts: [
+                {
+                  name: outputName(pdf.file.name, "split"),
+                  indices: parseRanges(rangeInput, pdf.pageCount).flatMap(
+                    rangeToIndices,
+                  ),
+                },
+              ],
+              previewError: null,
+            };
+          }
           return {
-            parts: [
-              {
-                name: outputName(pdf.file.name, "split"),
-                indices: parseRanges(rangeInput, pdf.pageCount).flatMap(
-                  rangeToIndices,
-                ),
-              },
-            ],
+            parts: buildSplitParts(
+              base,
+              parseRanges(rangeInput, pdf.pageCount),
+            ),
+            previewError: null,
+          };
+        }
+        if (mode === "everyN") {
+          if (!sizeValid) {
+            return {
+              parts: [],
+              previewError:
+                "Enter a whole number of pages per file, 1 or more.",
+            };
+          }
+          return {
+            parts: buildSplitParts(base, rangesEveryN(pdf.pageCount, size)),
+            previewError: null,
+          };
+        }
+        if (mode === "size") {
+          // The parts are only known once each is built and measured.
+          return {
+            parts: [],
+            previewError:
+              Number.isFinite(targetBytes) && targetBytes > 0
+                ? null
+                : "Enter a maximum size per file greater than zero.",
+          };
+        }
+        if (mode === "bookmarks") {
+          if (!marks || marks.length === 0) {
+            return { parts: [], previewError: null };
+          }
+          const ranges = rangesFromStarts(
+            marks.map((m) => m.pageIndex),
+            pdf.pageCount,
+          );
+          const titleAt = new Map<number, string>();
+          for (const m of marks) {
+            if (!titleAt.has(m.pageIndex)) titleAt.set(m.pageIndex, m.title);
+          }
+          const titles = ranges.map((r) => titleAt.get(r.start));
+          return {
+            parts: buildSplitParts(
+              base,
+              ranges,
+              nameByBookmark ? titles : undefined,
+            ).map((part, i) => ({
+              ...part,
+              label:
+                titleAt.get(ranges[i]!.start) ?? "Before the first bookmark",
+              title: nameByBookmark ? titles[i] : undefined,
+            })),
+            previewError: null,
+          };
+        }
+        if (mode === "oddEven") {
+          return {
+            parts: oddEvenParts(base, pdf.pageCount),
+            previewError: null,
+          };
+        }
+        if (mode === "text") {
+          if (!textPlan || textPlan.ranges.length === 0) {
+            return { parts: [], previewError: null };
+          }
+          const matched = new Set(textPlan.matched);
+          return {
+            parts: buildSplitParts(base, textPlan.ranges).map((part, i) => {
+              const start = textPlan.ranges[i]!.start;
+              const text = pageTexts?.find(
+                (page) => page.pageNumber === start + 1,
+              )?.text;
+              return {
+                ...part,
+                label: matched.has(start)
+                  ? `Starts at page ${start + 1}, which contains the text`
+                  : "Before the first page with the text",
+                title:
+                  nameByText && matched.has(start) && text !== undefined
+                    ? matchedTextTitle(text, textQuery, textCase)
+                    : undefined,
+              };
+            }),
             previewError: null,
           };
         }
         return {
-          parts: buildSplitParts(base, parseRanges(rangeInput, pdf.pageCount)),
+          parts: buildSplitParts(base, rangesPerPage(pdf.pageCount)),
           previewError: null,
         };
+      } catch (err) {
+        return { parts: [], previewError: errorMessage(err) };
       }
-      if (mode === "everyN") {
-        if (!sizeValid) {
-          return {
-            parts: [],
-            previewError: "Enter a whole number of pages per file, 1 or more.",
-          };
-        }
-        return {
-          parts: buildSplitParts(base, rangesEveryN(pdf.pageCount, size)),
-          previewError: null,
-        };
-      }
-      if (mode === "size") {
-        // The parts are only known once each is built and measured.
-        return {
-          parts: [],
-          previewError:
-            Number.isFinite(targetBytes) && targetBytes > 0
-              ? null
-              : "Enter a maximum size per file greater than zero.",
-        };
-      }
-      if (mode === "bookmarks") {
-        if (!marks || marks.length === 0) {
-          return { parts: [], previewError: null };
-        }
-        const ranges = rangesFromStarts(
-          marks.map((m) => m.pageIndex),
-          pdf.pageCount,
-        );
-        const titleAt = new Map<number, string>();
-        for (const m of marks) {
-          if (!titleAt.has(m.pageIndex)) titleAt.set(m.pageIndex, m.title);
-        }
-        const titles = ranges.map((r) => titleAt.get(r.start));
-        return {
-          parts: buildSplitParts(
-            base,
-            ranges,
-            nameByBookmark ? titles : undefined,
-          ).map((part, i) => ({
-            ...part,
-            label: titleAt.get(ranges[i]!.start) ?? "Before the first bookmark",
-          })),
-          previewError: null,
-        };
-      }
-      if (mode === "oddEven") {
-        return {
-          parts: oddEvenParts(base, pdf.pageCount),
-          previewError: null,
-        };
-      }
-      if (mode === "text") {
-        if (!textPlan || textPlan.ranges.length === 0) {
-          return { parts: [], previewError: null };
-        }
-        const matched = new Set(textPlan.matched);
-        return {
-          parts: buildSplitParts(base, textPlan.ranges).map((part, i) => {
-            const start = textPlan.ranges[i]!.start;
-            return {
-              ...part,
-              label: matched.has(start)
-                ? `Starts at page ${start + 1}, which contains the text`
-                : "Before the first page with the text",
-            };
-          }),
-          previewError: null,
-        };
-      }
-      return {
-        parts: buildSplitParts(base, rangesPerPage(pdf.pageCount)),
-        previewError: null,
-      };
-    } catch (err) {
-      return { parts: [], previewError: errorMessage(err) };
     }
+    const planned = planParts(base);
+    // A typed pattern renames every part; By text's matched-text names need
+    // no pattern. The default names are untouched otherwise.
+    const titled = planned.parts.some((part) => part.title !== undefined);
+    if (!namePattern.trim() && !(mode === "text" && titled)) return planned;
+    const names = splitFileNames(base, planned.parts, namePattern);
+    return {
+      ...planned,
+      parts: planned.parts.map((part, i) => ({ ...part, name: names[i]! })),
+    };
   }, [
     pdf,
     mode,
@@ -297,6 +343,11 @@ export function SplitEditor({
     nameByBookmark,
     targetBytes,
     textPlan,
+    nameByText,
+    pageTexts,
+    textQuery,
+    textCase,
+    namePattern,
   ]);
 
   const onSplit = () =>
@@ -308,8 +359,11 @@ export function SplitEditor({
           targetBytes,
           baseName(pdf.file.name),
         );
+        const names = namePattern.trim()
+          ? splitFileNames(baseName(pdf.file.name), files, namePattern)
+          : files.map((file) => file.name);
         return {
-          files: files.map(({ name, bytes }) => ({ name, bytes })),
+          files: files.map(({ bytes }, i) => ({ name: names[i]!, bytes })),
           oversized: oversized.map((i) => i + 1),
           expectedPages: pdf.pageCount,
         };
@@ -624,6 +678,18 @@ export function SplitEditor({
             />
             <span>Match case</span>
           </label>
+          <label
+            htmlFor={nameByTextId}
+            className="text-fg flex min-h-11 items-center gap-2 text-sm"
+          >
+            <input
+              id={nameByTextId}
+              type="checkbox"
+              checked={nameByText}
+              onChange={(e) => setNameByText(e.target.checked)}
+            />
+            <span>Name each file after the text it starts with</span>
+          </label>
           {pageTexts === null && textError === null && (
             <p className="text-muted inline-flex items-center gap-2 text-sm">
               <Spinner />
@@ -657,6 +723,23 @@ export function SplitEditor({
             )}
         </div>
       )}
+
+      <label htmlFor={namePatternId} className="flex flex-col gap-2">
+        <span className="text-muted text-sm">File names (optional)</span>
+        <input
+          id={namePatternId}
+          type="text"
+          value={namePattern}
+          onChange={(e) => setNamePattern(e.target.value)}
+          placeholder="e.g. {name}-part-{n}"
+          spellCheck={false}
+          aria-describedby={namePatternNoteId}
+          className="bg-canvas/60 border-line text-fg focus:border-accent/40 focus:ring-accent/50 rounded-ctl h-11 border px-3.5 py-2.5 text-sm transition outline-none focus:ring-2"
+        />
+        <span id={namePatternNoteId} className="text-muted text-xs">
+          {NAME_PATTERN_NOTE}
+        </span>
+      </label>
 
       {previewError ? (
         <ErrorNote message={previewError} />

@@ -22,9 +22,10 @@ function titleSegment(title: string): string {
   const cleaned = title
     .replace(/[\u0000-\u001f\u007f/\\?%*:|"<>]/g, "")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, SPLIT_TITLE_MAX_CHARS);
-  return cleaned.replace(/[.\s]+$/, "");
+    .trim();
+  // Whole characters (code points), never half an emoji.
+  const cut = [...cleaned].slice(0, SPLIT_TITLE_MAX_CHARS).join("");
+  return cut.replace(/[.\s]+$/, "");
 }
 
 /**
