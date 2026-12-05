@@ -167,6 +167,21 @@ export function copyFiles(): string[] {
     // sentence a "Find more from page N" step says, built in the module
     // Find already loads so the page's first load does not carry it.
     path.join(ROOT, "src", "lib", "pdf", "redact-find.ts"),
+    // Flatten PDF's "Flatten to images" (2026-11-29, audit flatten-pdf#4):
+    // its two refusals. New phrase code, walked from its first file.
+    path.join(ROOT, "src", "lib", "pdf", "flatten-images.ts"),
+    // Flatten PDF's refusal of a dynamic XFA form and its download names,
+    // moved out of the engine (2026-11-29) so the page loads without it.
+    path.join(ROOT, "src", "lib", "pdf", "flatten-copy.ts"),
+    // Create Fillable Forms' edits to existing fields (2026-11-29, audit
+    // create-forms#6): the card's refusals. Walked from its first file.
+    path.join(ROOT, "src", "lib", "pdf", "existing-fields.ts"),
+    // Create Fillable Forms' per-field properties (2026-11-29, audit
+    // create-forms#5): the checks' refusals. Walked from its first file.
+    path.join(ROOT, "src", "lib", "pdf", "field-properties-apply.ts"),
+    // Redact PDF's "Flatten only pages with boxes" (2026-11-29, review
+    // finding 3): its refusal when answers can't be drawn into the pages.
+    path.join(ROOT, "src", "lib", "pdf", "redact-marked.ts"),
     path.join(ROOT, "src", "lib", "jobs", "capabilities.ts"),
     path.join(ROOT, "src", "lib", "jobs", "ocr.ts"),
     // What the OCR language picker starts on (2026-11-07), one sentence the

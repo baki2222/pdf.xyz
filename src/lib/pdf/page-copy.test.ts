@@ -1423,11 +1423,18 @@ describe("page tools keep the document's bookmarks, page labels and metadata", (
       "mergeAlternating",
       "mergePdfs",
     ]);
+    // WIDENED 2026-11-29 (audit redact-pdf#6): Redact PDF's "Flatten only
+    // pages with boxes" assembles its copied pages as a subset, but strips
+    // the source's document state FIRST, on purpose — a redacted file must
+    // carry none of it. It is held to the opposite property, by scanning
+    // every string and stream of its output, in redact-marked-pages.test.ts.
+    const STRIPPING_SUBSET_TOOLS = ["assembleMarkedPdf"];
     expect(carriers("subset")).toEqual(
       [
         ...Object.keys(SUBSET_TOOLS),
         ...Object.keys(CONSECUTIVE_SUBSET_TOOLS),
         ...Object.keys(DUPLICATING_SUBSET_TOOLS),
+        ...STRIPPING_SUBSET_TOOLS,
       ].sort(),
     );
   });

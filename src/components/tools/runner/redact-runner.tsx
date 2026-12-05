@@ -68,8 +68,12 @@ interface RedactOutcome {
   method: RedactMethod;
   /** Flatten: images pdf.js could not decode (absent from the output). */
   undecodedImages: number;
+  /** Flatten: 1-based pages rebuilt as images (all, unless only marked). */
+  flattenedPages?: number[];
   /** Remove: chosen matches searched for again in the output, not found. */
   verified: number;
+  /** Flatten, only pages with boxes: what couldn't be drawn in, so went. */
+  notDrawn?: string[];
 }
 
 /**
@@ -114,6 +118,14 @@ export function RedactEditor({
   const [fill, setFill] = useState<RedactionFill>("black");
   const [presetId, setPresetId] = useState<string>(DEFAULT_REDACT_PRESET_ID);
   const [method, setMethod] = useState<RedactMethod>(DEFAULT_REDACT_METHOD);
+  // Audit redact-pdf#6: flatten only the pages that have a box.
+  const [onlyMarked, setOnlyMarked] = useState(false);
+  const [marked, setMarked] = useState<
+    typeof import("./redact-marked-option") | null
+  >(null);
+  useEffect(() => {
+    import("./redact-marked-option").then(setMarked, () => {});
+  }, []);
   // Find text / Detect personal data: the review list, and what is ticked.
   const [found, setFound] = useState<FoundText[]>([]);
   const [chosen, setChosen] = useState<Set<string>>(() => new Set());
@@ -266,6 +278,7 @@ export function RedactEditor({
         rects: [...manual, ...textRects],
         fill,
         dpi: preset.dpi,
+        onlyMarkedPages: onlyMarked,
         signal: controller.signal,
         onProgress: (done, total) => setProgress({ done, total }),
       });
@@ -279,7 +292,7 @@ export function RedactEditor({
     return (
       <ResultPanel
         title="Redacted PDF ready"
-        summary={`${result.redactionCount} area${result.redactionCount === 1 ? "" : "s"} redacted across ${result.pageCount} page${result.pageCount === 1 ? "" : "s"} · ${METHOD_LABEL[result.method]} · ${formatBytes(result.bytes.byteLength)}`}
+        summary={`${result.redactionCount} area${result.redactionCount === 1 ? "" : "s"} redacted across ${result.pageCount} page${result.pageCount === 1 ? "" : "s"} · ${METHOD_LABEL[result.method]}${result.flattenedPages && result.flattenedPages.length < result.pageCount ? ` (${result.flattenedPages.length} of ${result.pageCount} pages)` : ""} · ${formatBytes(result.bytes.byteLength)}`}
         onReset={onReset}
         output={outputFile(result.bytes, redactedOutputName(pdf.file.name))}
         onAdjust={reset}
@@ -287,6 +300,13 @@ export function RedactEditor({
       >
         {result.undecodedImages > 0 && (
           <UndecodedImagesNotice count={result.undecodedImages} redaction />
+        )}
+        {result.notDrawn && result.notDrawn.length > 0 && (
+          <p className="text-muted text-sm" role="status">
+            Removed from the pages without a box, because{" "}
+            {result.notDrawn.length === 1 ? "it" : "they"} couldn&apos;t be
+            drawn into the page: {result.notDrawn.join("; ")}.
+          </p>
         )}
         {result.verified > 0 && (
           <p className="text-muted text-sm" role="status">
@@ -481,7 +501,14 @@ export function RedactEditor({
         )}
       </div>
 
-      {method === "flatten" ? <RasterWarning /> : <RemoveNote />}
+      {method === "flatten" && marked && (
+        <marked.MarkedPagesOption
+          checked={onlyMarked}
+          onChange={setOnlyMarked}
+        />
+      )}
+
+      {method !== "flatten" ? <RemoveNote /> : !onlyMarked && <RasterWarning />}
 
       <div className="grid gap-3 sm:grid-cols-3">
         {method === "flatten" ? (

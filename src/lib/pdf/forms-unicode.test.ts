@@ -16,7 +16,7 @@ import { toolContent } from "@/lib/tools/content";
 import { renderPdfPages, type RenderedPage } from "@/tests/pdf-render";
 import { flattenPdf } from "./flatten";
 import { applyFormValues } from "./forms";
-import { embedDrawingFont } from "./unicode-font";
+import { assertFormFieldTextDrawable, embedDrawingFont } from "./unicode-font";
 
 /**
  * Audit fill-forms#6 (2026-11-06, re-measured 2026-11-22): a field value
@@ -415,20 +415,34 @@ describe("the shared refusal stops saying no field can carry these letters", () 
   ];
   const BAN = /\bfillable field\s+cannot\b/;
 
-  it("the ban catches what shipped; Flatten's refusal of a third-party flagged form now names Fill Forms", async () => {
+  // INVERTED 2026-11-29 (audit flatten-pdf#5). Until then this read the
+  // refusal Flatten gave a third-party flagged form and checked its words.
+  // Flatten now draws that answer with an embedded face, so there is no
+  // refusal to read: the test asserts the file flattens with the answer on
+  // the page. The ban still runs over what shipped (its corpus half), and
+  // over the shared refusal's current wording, which other steps still give.
+  it("the ban catches what shipped; Flatten now draws a third-party flagged form's Bengali answer", async () => {
     for (const s of SHIPPED) expect(BAN.test(s), s).toBe(true);
-    // A Bengali answer some other tool left only in /V, on a flagged form:
-    // Flatten must redraw it with the form's font, so it still refuses.
     const doc = await PDFDocument.load(await needAppearancesForm(true));
     doc
       .getForm()
       .getTextField("prior")
       .acroField.dict.set(PDFName.of("V"), PDFHexString.fromText("ঢাকা"));
     const input = await doc.save({ updateFieldAppearances: false });
-    const message = await flattenPdf(input).then(
-      () => "",
-      (e: unknown) => (e instanceof Error ? e.message : String(e)),
-    );
+    const flat = await flattenPdf(input);
+    expect(flat.skipped).toEqual([]);
+    const [page] = await renderPdfPages(flat.bytes, 800, RENDER);
+    expect(inkIn(page!, rectOf(1))).toBeGreaterThan(40);
+    // The shared refusal (still given by Create Forms, the editor and
+    // Overlay) keeps naming Fill Forms and never the shipped sentence.
+    const message = (() => {
+      try {
+        assertFormFieldTextDrawable(["ঢাকা"]);
+        return "";
+      } catch (e) {
+        return e instanceof Error ? e.message : String(e);
+      }
+    })();
     expect(message).toMatch(/outside it: .*ঢ/);
     expect(message).not.toMatch(BAN);
     expect(message).toMatch(/Fill Forms can type them into a field/);
