@@ -1671,6 +1671,61 @@ const TOOL_PAGES_TO_COME = {
   //  +9 (the runtime's map). Now EXECUTABLE: "Create Fillable Forms' first
   //  load" above holds the page against Fill Forms (growth 296 B of 307).
   // Nothing allocated: every row has the headroom (test:bundle green).
+  //
+  // NOT TAKEN from the (empty) unallocated pool, 2026-11-29, by audit wave
+  // 4 lane w2 (fix/audit-w4-w2: page-numbers#1 number styles and front
+  // matter, watermark-pdf#3 fields and one copy per name, header-footer#6,
+  // overlay-pdf#6 and resize-pdf#6 previews, resize-pdf#4 margins,
+  // crop-pdf#2 own margins) — FLAGGED FOR THE OWNER: the wave's house rule
+  // was that first-load JS grows on NO page, and these six tool pages
+  // grow. It rides each row's own headroom (none of the six is a G.1 row;
+  // the G.1 four pay only the runtime's chunk map). Measured gzip -9 over
+  // each page's first-load chunks (scripts/page-weight.ts's method), main
+  // a9825398 (E:/pdf.xyz-worktrees/wa4b-base, its own install) and the
+  // branch merged with that main (E:/pdf.xyz-worktrees/wa4b), each built
+  // on Windows from an empty .next, all 144 pages:
+  //                        main      branch    delta
+  //   tools/resize-pdf   241,874 -> 243,468  +1,594  (runner chunk: the
+  //                                                    Margins section,
+  //                                                    resizePagePlan and the
+  //                                                    margin refusal)
+  //   tools/watermark-pdf 244,131 -> 245,550 +1,419  (runner chunk:
+  //                                                    the fields, Insert
+  //                                                    buttons, the name-list
+  //                                                    loaders. WAS +1,534
+  //                                                    before review moved the
+  //                                                    name list, its bound
+  //                                                    and run into the lazy
+  //                                                    watermark-recipients)
+  //   tools/page-numbers 241,859 -> 243,102  +1,243  (mostly chunk 2136:
+  //                                                    numerals.ts, front
+  //                                                    matter and their
+  //                                                    refusals)
+  //   tools/overlay-pdf  243,753 -> 244,672    +919  (each with ~100-160 B
+  //   tools/header-footer 242,119 -> 242,905   +786   of the review's
+  //                                                    PreviewRoom, which
+  //                                                    keeps the lazy
+  //                                                    preview's room: the
+  //                                                    pick moved About,
+  //                                                    CLS up to 0.15)
+  //   tools/crop-pdf     245,380 -> 245,884    +504  (own margins, runner)
+  //   the G.1 four: ocr 235,568 -> 235,618, rotate 236,063 -> 236,113,
+  //     merge 231,529 -> 231,579, summarize 236,908 -> 236,958 (+50 each);
+  //     home 203,135 -> 203,189 (+54), /tools +49, /workspace +50.
+  //  - the other 131 pages: +46..+85 (+50 on 43, +53 on 70, +54 on 10, the
+  //    rest +76..+85 on the tool pages whose runner chunks were re-cut).
+  //    Where it is on every page: webpack's runtime 4,072 -> 4,117 (+45,
+  //    the chunk map's entries for the five new on-demand chunks, bounded
+  //    in lazy-chunks.test.ts, "lane w2's on-demand fetches") and the
+  //    layout +8.
+  // WHAT THE OWNER IS ASKED: accept this growth on the six tool pages, or
+  // have it recovered by loading the new engine code and option sections
+  // at call time (the reviewers' third option), which the lane did not do.
+  // RULED 2026-12-05 at landing (#422): ACCEPTED. The growth is the new
+  // option sections and engine refusals themselves (0.2-0.7% of each page);
+  // loading them at call time would add a chunk round trip when a file
+  // opens (lazy-chunk waterfalls, 2026-11-08) and more layout shift, for
+  // under 1.6 KB gz. The previews already load on demand.
   unallocated:
     UNALLOCATED -
     NEW_TOOLS_2026_10_30 -

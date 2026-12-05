@@ -251,7 +251,10 @@ describe("the copy surface reaches what the guards must read", () => {
     // Remove Annotations (2026-11-10) adds three phrase modules on top
     // (annotation-groups.ts, remove-annotations.ts, annotation-kinds.ts); its
     // own branch had raised 550 to 560, superseded by main's 700 at the merge.
-    expect(n).toBeLessThanOrEqual(700);
+    // 704 on 2026-12-05 when audit wave 4 lane w2 (#422) met w3's flatten,
+    // forms and redact modules: 700 -> 1,000. A second checkout (about 1,400)
+    // is still past it, and a doubled walk fails.
+    expect(n).toBeLessThanOrEqual(1000);
   });
 
   it("a pending root is one that does not exist YET — stale entries fail", () => {

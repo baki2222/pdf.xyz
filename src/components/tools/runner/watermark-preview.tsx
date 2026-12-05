@@ -4,11 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { announceOutcome } from "@/components/a11y/live-region";
 import type { StampFontFamily } from "@/lib/pdf/stamp";
 import {
+  fillWatermarkText,
   isWatermarkPoint,
   measureWatermarkImage,
   measureWatermarkText,
   watermarkPageView,
   watermarkPreviewLayout,
+  type WatermarkFields,
   type WatermarkPoint,
   type WatermarkPosition,
 } from "@/lib/pdf/watermark";
@@ -48,6 +50,11 @@ export interface WatermarkPreviewProps {
   pageCount: number;
   mode: "text" | "image";
   text: string;
+  /**
+   * What the text's fields are filled with; {page} and {total} come from the
+   * page previewed, with the engine's own filler (`fillWatermarkText`).
+   */
+  fields?: WatermarkFields;
   font: StampFontFamily;
   fontSize: number;
   /** The picked image's bytes, for an image mark. */
@@ -70,7 +77,8 @@ export function WatermarkPreview(props: WatermarkPreviewProps) {
     bytes,
     pageCount,
     mode,
-    text,
+    text: typed,
+    fields,
     font,
     fontSize,
     image,
@@ -84,6 +92,12 @@ export function WatermarkPreview(props: WatermarkPreviewProps) {
   const [page, setPage] = useState(1);
   const index = Math.min(Math.max(page, 1), Math.max(1, pageCount)) - 1;
   const picture = usePageImageState(bytes, index, PREVIEW_WIDTH);
+  // The text as THIS page will carry it: page 3 of 5 shows 3 and 5.
+  const text = fillWatermarkText(typed.trim(), {
+    page: index + 1,
+    total: Math.max(1, pageCount),
+    ...fields,
+  });
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const drag = useRef<number | null>(null);
 

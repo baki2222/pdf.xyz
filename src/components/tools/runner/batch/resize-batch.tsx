@@ -70,7 +70,7 @@ export function ResizeBatch(props: SinglePdfBatch) {
       verb="Resize"
       runningLabel="Resizing…"
       zipName={SETTINGS_BATCH_TOOLS["resize-pdf"].zipName}
-      appliesNote="Every page of every file takes the size you choose; for a custom size or only some pages, open one file on its own."
+      appliesNote="Every page of every file takes the size you choose, with no margin; for a custom size, margins or only some pages, open one file on its own."
       process={process}
       settings={
         <>

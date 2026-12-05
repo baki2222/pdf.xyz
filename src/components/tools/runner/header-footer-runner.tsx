@@ -2,7 +2,14 @@
 
 import dynamic from "next/dynamic";
 import { RunReason } from "@/components/tools/runner/run-reason";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Download, PanelTop } from "lucide-react";
 import {
   addHeaderFooter,
@@ -19,7 +26,6 @@ import {
   type HeaderFooterZone,
 } from "@/lib/pdf/header-footer";
 import {
-  applyTokens,
   hexToRgb,
   INK,
   rgbToHex,
@@ -93,6 +99,56 @@ const HeaderFooterBatch = dynamic(
   },
 );
 const batch = (props: SinglePdfBatch) => <HeaderFooterBatch {...props} />;
+
+/**
+ * The page preview (audit header-footer#6): its own chunk, fetched with the
+ * editor, so a visit that never brings a file never downloads it.
+ */
+const HeaderFooterPreview = dynamic(
+  () => import("./header-footer-preview").then((m) => m.HeaderFooterPreview),
+  {
+    // Nothing while it loads: PreviewRoom below keeps its room.
+    loading: () => null,
+  },
+);
+
+/**
+ * The room the lazy page preview takes, kept from the moment the editor
+ * opens, so the preview's arrival moves nothing below it: the square its
+ * sheet is fitted into, its caption's room, and the status box under it
+ * with its gap (`stamp-preview-frame.tsx`).
+ * Copied here, not imported: a module shared by the three editors re-cut
+ * their first-load chunks. `e2e/page-stamp-preview.spec.ts` ("the
+ * preview's arrival moves nothing below it") holds the copies equal.
+ */
+function PreviewRoom({
+  pages,
+  children,
+}: {
+  pages: number;
+  children: ReactNode;
+}) {
+  return (
+    <div className="grid">
+      <div
+        aria-hidden
+        className="flex flex-col items-center gap-2"
+        style={{ gridArea: "1 / 1", visibility: "hidden" }}
+      >
+        <div
+          className="w-full"
+          style={{ aspectRatio: "1 / 1", maxWidth: 320 }}
+        />
+        <div
+          style={{
+            minHeight: (pages > 1 ? 4 * 19.5 + 74 : 4 * 19.5) + 12 + 126,
+          }}
+        />
+      </div>
+      <div style={{ gridArea: "1 / 1", minWidth: 0 }}>{children}</div>
+    </div>
+  );
+}
 
 export function HeaderFooterRunner() {
   return (
@@ -279,19 +335,6 @@ export function HeaderFooterEditor({
     };
   }, [templates]);
 
-  // The preview reads as the FIRST page that gets the bands.
-  const sampleTokens = useMemo(
-    () => ({ n: plan.stamps[0]?.n ?? startAt, total: plan.total, date }),
-    [plan, startAt, date],
-  );
-  // Each band's boxes as page 1 reads them, left to right.
-  const preview = (band: BandText) =>
-    ALIGN_OPTIONS.map(({ value }) => applyTokens(band[value], sampleTokens))
-      .filter((line) => line.trim())
-      .join("  ·  ");
-  const headerPreview = preview(header);
-  const footerPreview = preview(footer);
-
   const hasContent = templates.some((t) => t.trim().length > 0);
 
   const onRun = () => {
@@ -355,16 +398,7 @@ export function HeaderFooterEditor({
     <div className="flex flex-col gap-5">
       <FileHeader pdf={pdf} />
 
-      <RunnerSection
-        title="Header"
-        aside={
-          headerPreview.trim() && (
-            <span className="border-line bg-wash text-muted rounded-tag border px-2.5 py-1 text-xs">
-              {headerPreview}
-            </span>
-          )
-        }
-      >
+      <RunnerSection title="Header">
         <BandFields
           band="Header"
           text={header}
@@ -373,16 +407,7 @@ export function HeaderFooterEditor({
         />
       </RunnerSection>
 
-      <RunnerSection
-        title="Footer"
-        aside={
-          footerPreview.trim() && (
-            <span className="border-line bg-wash text-muted rounded-tag border px-2.5 py-1 text-xs">
-              {footerPreview}
-            </span>
-          )
-        }
-      >
+      <RunnerSection title="Footer">
         <BandFields
           band="Footer"
           text={footer}
@@ -392,6 +417,29 @@ export function HeaderFooterEditor({
             right: "e.g. {n} / {total}",
           }}
         />
+      </RunnerSection>
+
+      <RunnerSection title="Preview">
+        <PreviewRoom pages={pdf.pageCount}>
+          <HeaderFooterPreview
+            bytes={pdf.bytes}
+            pageCount={pdf.pageCount}
+            firstPage={(plan.stamps[0]?.index ?? 0) + 1}
+            colorHex={inkHex}
+            options={{
+              header: zoneOf(header),
+              footer: zoneOf(footer),
+              startPage,
+              startAt,
+              skipCover,
+              skipLast,
+              fontSize,
+              margin: HEADER_FOOTER_MARGINS[margin],
+              font,
+              date,
+            }}
+          />
+        </PreviewRoom>
       </RunnerSection>
 
       <MoreOptions label="Pages" open={pagesOpen} onToggle={setPagesOpen}>

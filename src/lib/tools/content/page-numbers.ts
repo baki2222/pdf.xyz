@@ -14,6 +14,7 @@ import {
   numberedOutputName,
   numberingPlan,
   PAGE_NUMBER_MARGINS,
+  NUMERALS,
   PAGE_NUMBER_TOKENS,
   previewPageNumber,
 } from "@/lib/pdf/page-numbers";
@@ -23,6 +24,7 @@ import {
   STAMP_POSITIONS,
 } from "@/lib/pdf/stamp";
 import { SUPPORTED_SCRIPTS, UNSUPPORTED_SCRIPTS } from "@/lib/pdf/font-packs";
+import { formatNumeral, NUMERAL_MAX } from "@/lib/pdf/numerals";
 
 /**
  * Every figure and list on this page is read from the code that enforces it:
@@ -161,6 +163,33 @@ const batesExample = previewPageNumber(
   1,
 );
 
+/**
+ * The number styles as the buttons label them (NUMERALS), and the thesis
+ * example: ten pages with four of front matter, from `numberingPlan` and the
+ * engine's own label formatter (page-numbers-numerals.test.ts reads the same
+ * shape back from a saved file).
+ */
+const numeralList = listOf(NUMERALS.map((s) => s.label));
+const thesisFront = 4;
+const thesisPlan = numberingPlan(10, { frontMatter: thesisFront });
+const thesisLastFront = previewPageNumber(
+  "{n}",
+  thesisFront,
+  thesisFront,
+  "roman",
+);
+const thesisFirstMain = previewPageNumber(
+  "{n}",
+  thesisPlan.stamps[thesisFront]!.n,
+  thesisPlan.total,
+);
+const thesisFrontLabel = previewPageNumber(
+  "Page {n} of {total}",
+  2,
+  thesisFront,
+  "roman",
+);
+
 const sampleName = "report.pdf";
 const sampleOutput = numberedOutputName(sampleName);
 
@@ -188,7 +217,7 @@ const content: ToolContent = {
   metaDescription: `Number PDF pages as ${presets[0]}, ${presets[1]} or your own template, skip a cover page, and pick one of ${positionCount} spots. Numbering happens on your device.`,
 
   intro: [
-    `Add Page Numbers stamps a number onto every page of a PDF, or onto every page from a chosen page onward, and can leave a cover or the last pages without one. The format starts as "${DEFAULT_PAGE_NUMBER_FORMAT}", and a row of presets switches it with one click. You can also type your own template, where {n} becomes the page's number and {total} the last number printed, so "Exhibit A – {n}" works as well as a bare figure, and a Bates number style prints a prefix with a zero-padded number, such as ${batesExample}. A Preview pill beside the Format heading shows the label the first numbered page will carry. For a document printed as a book, Facing pages swaps left and right on even pages so the number stays on the outer edge.`,
+    `Add Page Numbers stamps a number onto every page of a PDF, or onto every page from a chosen page onward, and can leave a cover or the last pages without one. The format starts as "${DEFAULT_PAGE_NUMBER_FORMAT}", and a row of presets switches it with one click. You can also type your own template, where {n} becomes the page's number and {total} the last number printed, so "Exhibit A – {n}" works as well as a bare figure, and a Bates number style prints a prefix with a zero-padded number, such as ${batesExample}. A Preview pill beside the Format heading shows the label the first numbered page will carry. A Number style writes the numbers as ${numeralList}, and the front matter can count in its own style before 1, 2, 3 starts. For a document printed as a book, Facing pages swaps left and right on even pages so the number stays on the outer edge.`,
     `All of the numbering happens inside the open tab: your PDF is loaded from your device into memory, stamped with pdf-lib, and saved back to you, with no upload to pdf.xyz at any point. A file over ${ceilingMb} MB is refused as soon as you pick it, before any numbering starts. Plain Western labels use the font you pick, ${fontNames}, all built into the PDF format; a label in another script the tool can draw pulls a matching typeface down from the pdf.xyz site, and only the font travels, never your document.`,
     "Page content, bookmarks, links and filled-in form fields come through; each number is drawn into the page as text, in a dark slate ink unless you pick another Color, at a Small, Medium or Large margin from the edge. Document properties keep their title and author, but the producer and creator fields now read pdf.xyz. Because the pages gain new content and the whole file is written out again, a digital signature already in it will no longer validate. On a page with a rotation flag, the number still lands at the edge you see and reads horizontally. A password-protected PDF is refused when you pick it and has to be unlocked first.",
   ],
@@ -196,7 +225,7 @@ const content: ToolContent = {
   useCases: [
     {
       title: "Paginate a thesis or report after the front matter",
-      body: "Set Start on page to the first chapter so the title page, abstract and contents stay clean, and keep First number at 1 so chapter one opens on page 1.",
+      body: `Set Start on page to the first chapter so the title page, abstract and contents stay clean, and keep First number at 1 so chapter one opens on page 1. Or number the front matter too: tick Number the front matter in its own style, under Pages, font and color, and set Front matter pages to ${thesisFront}, so those pages read i to ${thesisLastFront} and chapter one opens on ${thesisFirstMain}.`,
     },
     {
       title: "Number a merged bundle before it goes out",
@@ -208,7 +237,7 @@ const content: ToolContent = {
     },
     {
       title: "Number a set of separate files",
-      body: `Add two or more PDFs and they open as a batch list, with one set of settings for them all: a format preset, the position, First number, Leave the cover unnumbered and Facing pages. ${PAGE_NUMBER_BATCH_RESTARTS} Font size and margin are the single-file defaults. Press Number with the number of files and each one is numbered in turn, in your browser, with nothing uploaded. Download a file from its row, or press “Download all” for ${SETTINGS_BATCH_TOOLS["page-numbers"].zipName}. ${batchLimitsSentence()} For numbers that run on from one file to the next, such as Bates numbers across a set, combine the files with Merge PDF first, or number them one at a time and set First number for each.`,
+      body: `Add two or more PDFs and they open as a batch list, with one set of settings for them all: a format preset, a Number style, the position, First number, Leave the cover unnumbered and Facing pages. ${PAGE_NUMBER_BATCH_RESTARTS} Font size and margin are the single-file defaults. Press Number with the number of files and each one is numbered in turn, in your browser, with nothing uploaded. Download a file from its row, or press “Download all” for ${SETTINGS_BATCH_TOOLS["page-numbers"].zipName}. ${batchLimitsSentence()} Front matter in its own style is in the single-file editor only. For numbers that run on from one file to the next, such as Bates numbers across a set, combine the files with Merge PDF first, or number them one at a time and set First number for each.`,
     },
   ],
 
@@ -219,11 +248,11 @@ const content: ToolContent = {
     },
     {
       title: "Pick a format",
-      body: `Click a preset (${presetList}) or type into the Custom format field using ${tokenList}, padded like {n:6} if you want leading zeros; any other word in braces, such as {date}, is refused with a note before you can run. For a Bates number, switch the Numbering style and fill in Prefix and Digits. The Preview pill follows each keystroke.`,
+      body: `Click a preset (${presetList}) or type into the Custom format field using ${tokenList}, padded like {n:6} if you want leading zeros; any other word in braces, such as {date}, is refused with a note before you can run. Number style switches between ${numeralList}. For a Bates number, switch the Numbering style and fill in Prefix and Digits. The Preview pill follows each keystroke.`,
     },
     {
       title: "Set placement",
-      body: `The number sits at Bottom center unless you click another of the ${positionCount} cells in the position grid. A position or preset you used last time comes back on your next visit with a note saying so, and Use defaults puts both back. Start on page skips leading pages and First number sets the opening value; both start at 1 for every file. A slider sets Font size, and Margin moves it Small, Medium or Large from the edge. Pages, font and color holds the rest: Leave the cover unnumbered, Facing pages, Skip last pages, a Font choice and a Color picker; left closed, the numbers come out as they always have.`,
+      body: `The number sits at Bottom center unless you click another of the ${positionCount} cells in the position grid. A position or preset you used last time comes back on your next visit with a note saying so, and Use defaults puts both back. Start on page skips leading pages and First number sets the opening value; both start at 1 for every file. A slider sets Font size, and Margin moves it Small, Medium or Large from the edge. Pages, font and color holds the rest: Leave the cover unnumbered, Number the front matter in its own style, Facing pages, Skip last pages, a Font choice and a Color picker; left closed, the numbers come out as they always have.`,
     },
     {
       title: "Add page numbers",
@@ -237,12 +266,12 @@ const content: ToolContent = {
 
   faqs: [
     {
-      q: "How do I start page numbers on page 2 or 3?",
-      a: "Set Start on page to the page that should carry the first number. Pages before it get no number, and numbering counts from First number on that page, so a document with a cover and a contents page can start at 1 on its third physical page.",
-    },
-    {
       q: "What does {total} count when I skip the first pages?",
       a: `It is the last number that will be printed, not the physical page count. With the default "${DEFAULT_PAGE_NUMBER_FORMAT}" template, a ${examplePages}-page file numbered from page ${exampleStartPage} with First number ${exampleFirst} reads "${exampleFirstLabel}" through "${exampleLastLabel}"; the Preview pill uses the same arithmetic.`,
+    },
+    {
+      q: "How do I start page numbers on page 2 or 3, or number the front matter i, ii, iii?",
+      a: `Set Start on page to the page that should carry the first number. Pages before it get no number, and numbering counts from First number on that page, so a document with a cover and a contents page can start at 1 on its third physical page. Number style writes the numbers as ${numeralList}. To number the front matter as well, in its own style, tick Number the front matter in its own style under Pages, font and color, say how many pages it has and pick its style: with ${thesisFront} front pages, they read i to ${thesisLastFront} and the next page starts at First number. {total} counts within each part, so "Page {n} of {total}" reads "${thesisFrontLabel}" in the front matter. Roman numerals stop at ${NUMERAL_MAX.roman} and letters at ${formatNumeral(NUMERAL_MAX.alpha, "alpha")}, and neither has a zero, so the tool tells you before the run if a number would fall outside that. Zero padding such as {n:6} works only with 1, 2, 3.`,
     },
     {
       q: "Can I do Bates numbering with this?",

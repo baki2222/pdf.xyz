@@ -129,16 +129,21 @@ describe("header-footer runner: {date} in a locale we cannot draw", () => {
         target: { value: "Printed {date}" },
       });
 
-      // The preview settles on a date written in Latin digits.
-      const pill = await waitFor(
+      // The preview settles on a date written in Latin digits. It was a text
+      // chip until audit header-footer#6 (2026-11-29); the page preview now
+      // names the lines it draws, and is read by that name.
+      const previewed = await waitFor(
         () => {
-          const found = screen.getByText(/^Printed /);
-          expect(found.textContent).toMatch(/^Printed [0-9]/);
-          return found;
+          const name =
+            screen
+              .getByRole("img", { name: /Printed / })
+              .getAttribute("aria-label") ?? "";
+          const line = /Printed [^,]+/.exec(name)?.[0] ?? "";
+          expect(line).toMatch(/^Printed [0-9]/);
+          return line;
         },
         { timeout: WAIT_MS },
       );
-      const previewed = pill.textContent!;
 
       fireEvent.click(screen.getByRole("button", { name: /add header/i }));
       // Either outcome settles within the wait; a refusal is reported by its
@@ -217,7 +222,13 @@ describe("header-footer runner: page settings", () => {
     fireEvent.click(screen.getByRole("button", { name: /^pages/i }));
     fireEvent.click(screen.getByLabelText(/leave the cover page blank/i));
     // The preview shows the first page that gets the footer.
-    expect(screen.getByText("Page 2 of 3")).toBeTruthy();
+    // The page preview names the lines it draws (was a text chip until
+    // audit header-footer#6).
+    await screen.findByRole(
+      "img",
+      { name: new RegExp("Page 2 of 3") },
+      { timeout: WAIT_MS },
+    );
     expect(await runAndRead()).toEqual(["", "Page 2 of 3", "Page 3 of 3"]);
     expect(screen.getByText(/applied to 2 of 3 pages/i)).toBeTruthy();
   });
@@ -232,7 +243,13 @@ describe("header-footer runner: page settings", () => {
     fireEvent.change(screen.getByLabelText("Start on page"), {
       target: { value: "2" },
     });
-    expect(screen.getByText("Page 1 of 2")).toBeTruthy();
+    // The page preview names the lines it draws (was a text chip until
+    // audit header-footer#6).
+    await screen.findByRole(
+      "img",
+      { name: new RegExp("Page 1 of 2") },
+      { timeout: WAIT_MS },
+    );
     expect(await runAndRead()).toEqual(["", "Page 1 of 2", "Page 2 of 2"]);
   });
 
@@ -242,7 +259,13 @@ describe("header-footer runner: page settings", () => {
     fireEvent.change(screen.getByLabelText("First number"), {
       target: { value: "5" },
     });
-    expect(screen.getByText("Page 5 of 7")).toBeTruthy();
+    // The page preview names the lines it draws (was a text chip until
+    // audit header-footer#6).
+    await screen.findByRole(
+      "img",
+      { name: new RegExp("Page 5 of 7") },
+      { timeout: WAIT_MS },
+    );
     expect(await runAndRead()).toEqual([
       "Page 5 of 7",
       "Page 6 of 7",
@@ -256,7 +279,13 @@ describe("header-footer runner: page settings", () => {
     fireEvent.change(screen.getByLabelText("Skip last pages"), {
       target: { value: "1" },
     });
-    expect(screen.getByText("Page 1 of 2")).toBeTruthy();
+    // The page preview names the lines it draws (was a text chip until
+    // audit header-footer#6).
+    await screen.findByRole(
+      "img",
+      { name: new RegExp("Page 1 of 2") },
+      { timeout: WAIT_MS },
+    );
     expect(await runAndRead()).toEqual(["Page 1 of 2", "Page 2 of 2", ""]);
     expect(screen.getByText(/applied to 2 of 3 pages/i)).toBeTruthy();
   });
