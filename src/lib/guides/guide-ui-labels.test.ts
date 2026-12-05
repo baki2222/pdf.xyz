@@ -243,8 +243,17 @@ describe("a leading icon is a boundary, not a word", () => {
     expect(missing).toEqual([]);
   });
   it("and a label the button does not carry still fails", () => {
-    const { missing } = audit([only("Press Merge 2 files.")]);
-    expect(missing.map((f) => f.label)).toEqual(["Merge 2 files"]);
+    // Was "Merge 2 files" until 2026-11-29, when the button began to carry
+    // it (a photo in the list; review of lane w1, finding 5). The control is
+    // a label it still does not carry.
+    const { missing } = audit([only("Press Merge 2 documents.")]);
+    expect(missing.map((f) => f.label)).toEqual(["Merge 2 documents"]);
+  });
+
+  it("the photo form of the same button is matched too", () => {
+    const { checked, missing } = audit([only("Press Merge 2 files.")]);
+    expect(checked.map((f) => f.label)).toEqual(["Merge 2 files"]);
+    expect(missing).toEqual([]);
   });
 });
 

@@ -38,6 +38,12 @@ import {
 import { useToolHandoff } from "./use-tool-handoff";
 import { TextSourceNotes } from "./text-source-notes";
 import { decodeTextFile, describeDecoding } from "@/lib/text/decode-text-file";
+import {
+  TEXT_PICKER_ACCEPT,
+  isLikelyTextFile,
+  plainTextVerdict,
+} from "@/lib/text/plain-text-gate";
+import { textRefusal } from "./text-file-reasons";
 import { monospaceClaimSentence } from "@/lib/pdf/font-packs";
 import {
   DEFAULT_TEXT_PAGE_OPTIONS,
@@ -134,16 +140,17 @@ export function TextToPdfRunner() {
   );
 
   const readTextFile = useCallback(async (file: File) => {
-    if (!isLikelyTextFile(file)) {
-      setLoadError(
-        `"${file.name}" isn't a plain text file — choose a .txt file.`,
-      );
-      return;
-    }
     if (file.size > MAX_SOURCE_BYTES) {
       setLoadError(
         `"${file.name}" is too large for in-browser conversion (max ${MAX_SOURCE_MB} MB).`,
       );
+      return;
+    }
+    // By name, then by its first bytes (audit text-to-pdf#5): a .log, .csv,
+    // .json or source file that is text opens; a PNG renamed .log does not.
+    const verdict = await plainTextVerdict(file);
+    if (!verdict.ok) {
+      setLoadError(textRefusal(verdict.why, file.name));
       return;
     }
     // Not `file.text()`: that is UTF-8 or nothing, and it turned a
@@ -303,10 +310,10 @@ function TextToPdfEditor({
         pageTarget
         busy={busy}
         onFiles={onFile}
-        accept="text/plain,.txt"
+        accept={TEXT_PICKER_ACCEPT}
         multiple
-        title="Drop TXT files here, or"
-        hint="One or more TXT files · plain text only, converted locally in your browser — several become one PDF each"
+        title="Drop text files here, or"
+        hint="One or more text files, such as .txt, .log, .csv or .md · converted locally in your browser"
       />
 
       <RunnerSection
@@ -340,7 +347,7 @@ function TextToPdfEditor({
           <InfoTile
             icon={Keyboard}
             title="Flexible"
-            body="Load a .txt file or paste text directly."
+            body="Load a text file or paste text directly."
           />
         </div>
       </RunnerSection>
@@ -363,13 +370,12 @@ function TextToPdfEditor({
 }
 
 /**
- * The file this runner opens: plain text by declared type or by name.
- * Exported so the hand-off gate can be held to it — a file carried here must
- * be one this check passes (`capability.test.ts`).
+ * The file this runner opens by name, from its own gate
+ * (`@/lib/text/plain-text-gate`, audit text-to-pdf#5). Re-exported so the
+ * hand-off gate can be held to it — a file carried here must be one this
+ * check passes (`capability.test.ts`). Its bytes are checked on load.
  */
-export function isLikelyTextFile(file: Pick<File, "name" | "type">): boolean {
-  return file.type === "text/plain" || /\.(txt|text)$/i.test(file.name);
-}
+export { isLikelyTextFile };
 
 function InfoTile({
   icon: Icon,

@@ -182,6 +182,12 @@ const CORPUS: readonly Row[] = [
     top: ["repair-pdf", "pdf-to-word", "protect-pdf"],
   },
   {
+    // Audit merge-pdf#4 (2026-11-29): Merge PDF takes photos beside PDFs.
+    mix: "a PDF and a JPG",
+    files: () => [pdf("cv.pdf"), file("certificate.jpg")],
+    top: ["merge-pdf", "jpg-to-pdf", "compress-pdf"],
+  },
+  {
     mix: "one JPG",
     files: () => [file("a.jpg")],
     top: ["jpg-to-pdf", "ocr-pdf", "png-to-pdf"],
@@ -199,7 +205,14 @@ const CORPUS: readonly Row[] = [
   { mix: "a DOCX", files: () => [file("letter.docx")], top: ["word-to-pdf"] },
   { mix: "a DOC", files: () => [file("letter.doc")], top: ["word-to-pdf"] },
   { mix: "an XLSX", files: () => [file("sheet.xlsx")], top: ["excel-to-pdf"] },
-  { mix: "a CSV", files: () => [file("data.csv")], top: ["excel-to-pdf"] },
+  // CHANGED 2026-11-29 (audit text-to-pdf#5): Text to PDF opens CSV and
+  // Markdown as the plain text they are, so it is the second choice for
+  // both; the tool whose own format it is still comes first.
+  {
+    mix: "a CSV",
+    files: () => [file("data.csv")],
+    top: ["excel-to-pdf", "text-to-pdf"],
+  },
   {
     mix: "a PPTX",
     files: () => [file("deck.pptx")],
@@ -208,7 +221,7 @@ const CORPUS: readonly Row[] = [
   {
     mix: "a Markdown file",
     files: () => [file("readme.md")],
-    top: ["markdown-to-pdf"],
+    top: ["markdown-to-pdf", "text-to-pdf"],
   },
   {
     mix: "a text file",

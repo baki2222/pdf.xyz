@@ -1001,8 +1001,19 @@ describe("no tool page loads a table of every tool", () => {
  * on this machine (fresh .next, E:/pdf.xyz-worktrees/wa3a), 24 B over the
  * old bound; main was not rebuilt here. The new bound leaves 59 B over this
  * reading, the precedents' 62 and 63. Not measured on CI.
+ *
+ * RAISED on 2026-11-29, 34.41 -> 34.47 KB (35,236 -> 35,297 B), FOR THE
+ * OWNER TO CONFIRM, by audit wave 4 lane w1: the catalogue rows the ticket
+ * loads read accept ["PDF", "JPG", "JPEG", "PNG"] for Merge PDF (photos join
+ * the list, merge-pdf#4) and ["JPG", "JPEG", "PNG", "WEBP", "GIF", "BMP"]
+ * for Scan to PDF (scan-to-pdf#3), and the ranking the ticket runs
+ * (intent/rank.ts) offers Merge for a PDF plus a photo but not for photos
+ * alone. The branch's eight counted chunks read 35,248 B on this machine
+ * (fresh .next, E:/pdf.xyz-worktrees/wa4a, merged with main ff632cf0), 12 B
+ * over the old bound; main was not rebuilt here. The new bound leaves 49 B
+ * over this reading, above the ~25 B CI reads higher. Not measured on CI.
  */
-const TICKET_FETCH_GZ_KB = 34.41;
+const TICKET_FETCH_GZ_KB = 34.47;
 
 describe("the ticket's on-demand fetch is bounded", () => {
   const built = existsSync(path.join(NEXT_DIR, "server", "app"));

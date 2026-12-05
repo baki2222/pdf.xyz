@@ -3,6 +3,7 @@ import { modeUploadsFiles } from "@/lib/tools/processing-split";
 import { getToolBySlug } from "@/lib/tools";
 import { toolFileCeiling, toolFileCeilingMb } from "@/lib/tools/file-ceilings";
 import { DEFAULT_RETENTION } from "@/lib/jobs/types";
+import { matchedTextTitle, splitFileNames } from "@/lib/pdf/split-names";
 import { buildSplitParts, oddEvenParts } from "@/lib/pdf/split-parts";
 
 /**
@@ -42,6 +43,33 @@ const TITLED_NAME = buildSplitParts(
   [undefined, "Chapter 2"],
 )[1]!.name;
 const [ODD_NAME, EVEN_NAME] = oddEvenParts("report", 2).map((p) => p.name);
+/*
+ * By text's matched-text names and the name pattern (audit split-pdf#5,
+ * 2026-11-29), built by the code the runner names files with
+ * (split-names.ts): split-names.test.ts pins the builder, and
+ * e2e/split-names.spec.ts reads these shapes out of a downloaded ZIP.
+ */
+const MATCH_TITLE = matchedTextTitle(
+  ["ACME Ltd", "Invoice number INV-0042", "Total"].join("\n"),
+  "Invoice number",
+  false,
+)!;
+const [TEXT_NAME] = splitFileNames(
+  "statement",
+  [{ indices: [0, 1], title: MATCH_TITLE }],
+  "",
+);
+const PATTERN = "{name}-part-{n}";
+const PATTERN_NAMES = splitFileNames(
+  "report",
+  [{ indices: [0] }, { indices: [1] }],
+  PATTERN,
+);
+const [, REPEAT_NAME] = splitFileNames(
+  "report",
+  [{ indices: [0] }, { indices: [1] }],
+  "invoice",
+);
 if (
   ceiling.tier !== "in-browser" ||
   ceiling.runner !== "split" ||
@@ -184,7 +212,7 @@ const content: ToolContent = {
     },
     {
       q: "What are the split files called?",
-      a: `Each piece takes the original name, a sequence number and its page span, for example ${SPAN_NAMES[0]} or ${SPAN_NAMES.at(-1)}. With ten or more pieces the number is zero-padded so they sort in order. By bookmarks puts each bookmark's title in place of the page span, such as ${TITLED_NAME}, with characters a file name cannot hold left out; untick “Name each file after its bookmark” to keep the page spans, and pages before the first bookmark always keep theirs. Odd and even pages makes ${ODD_NAME} and ${EVEN_NAME}. The ZIP that holds multiple pieces is named after the original with -split added. Ranges merged into one file download as that one PDF, named after the original with -split added.`,
+      a: `Each piece takes the original name, a sequence number and its page span, for example ${SPAN_NAMES[0]} or ${SPAN_NAMES.at(-1)}. With ten or more pieces the number is zero-padded so they sort in order. By bookmarks puts each bookmark's title in place of the page span, such as ${TITLED_NAME}, with characters a file name cannot hold left out; untick “Name each file after its bookmark” to keep the page spans, and pages before the first bookmark always keep theirs. By text does the same with the text each file starts with: the phrase as the page writes it and the rest of its line, so a file whose first page has the line ${MATCH_TITLE} becomes ${TEXT_NAME}; untick “Name each file after the text it starts with” to keep the page spans. Odd and even pages makes ${ODD_NAME} and ${EVEN_NAME}. To choose the names yourself in any mode, type a pattern in “File names”: {name} is your file's name, {n} the file's number, {pages} its pages and {title} its bookmark or matched text, so ${PATTERN} gives ${PATTERN_NAMES[0]}, ${PATTERN_NAMES[1]} and so on. If two files would get the same name, the later one gets a number added, such as ${REPEAT_NAME}. The ZIP that holds multiple pieces is named after the original with -split added. Ranges merged into one file download as that one PDF, named after the original with -split added.`,
     },
     {
       q: "Can I split a password-protected PDF?",

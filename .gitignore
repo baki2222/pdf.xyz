@@ -72,3 +72,9 @@ next-env.d.ts
 
 # chain tests' mutation-control scratch copies (src/tests/chain-scratch.ts)
 /.chain-mutants/
+
+# Per-tree run logs (lanes keep red/green evidence here). Ignored so that
+# Tailwind's automatic source detection, which skips ignored files, never
+# reads class names out of a saved HTML page and grows the stylesheet the
+# budget measures (review of audit lane w1, 2026-11-29).
+.logs/

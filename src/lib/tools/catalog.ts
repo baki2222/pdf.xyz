@@ -24,7 +24,8 @@ export const tools: Tool[] = [
     processing: "client",
     badge: "popular",
     featured: true,
-    accept: ["PDF"],
+    // The list's gate (`merge-inputs.ts`): photos become one-page PDFs.
+    accept: ["PDF", "JPG", "JPEG", "PNG"],
     outputs: ["PDF"],
     keywords: ["merge pdf", "combine pdf", "join pdf", "concatenate pdf"],
     related: [
@@ -387,7 +388,8 @@ export const tools: Tool[] = [
     icon: "scan",
     processing: "client",
     badge: "new",
-    accept: ["JPG", "JPEG", "PNG"],
+    // The scan gate's formats (`scan-formats.ts`; scan-formats.test.ts).
+    accept: ["JPG", "JPEG", "PNG", "WEBP", "GIF", "BMP"],
     outputs: ["PDF"],
     keywords: ["scan to pdf", "pdf scanner", "camera to pdf"],
     related: ["jpg-to-pdf", "ocr-pdf", "compress-pdf"],
@@ -478,11 +480,21 @@ export const tools: Tool[] = [
     slug: "text-to-pdf",
     name: "Text to PDF",
     tagline: "Plain text into a formatted PDF.",
-    description: `Turn plain .txt files into a clean, paginated PDF with sensible typography — sources up to ${MAX_SOURCE_MB} MB, typeset right in your browser. The file stays on your device.`,
+    // CHANGED 2026-11-29 (audit text-to-pdf#5): said "plain .txt files" and
+    // accepted TXT only; the gate (`plain-text-gate.ts`) now opens .md, .csv,
+    // .log, .json and source files that are text, and `plain-text-gate.test.ts`
+    // holds this row equal to the gate over every format the tables know.
+    // The wording stays the old one but for ".txt": the catalogue is in the
+    // /tools and /workspace first load, where this sentence measured +12 B
+    // gz written out with extensions, and +5 B (the accept row alone) so.
+    // The review of lane w4 measured +5 B on /tools and +8 B on /workspace,
+    // and first load must not grow: "with sensible typography", a claim
+    // nothing checks, went to pay for the two formats.
+    description: `Turn plain text files into a clean, paginated PDF — sources up to ${MAX_SOURCE_MB} MB, typeset right in your browser. The file stays on your device.`,
     category: "convert-to",
     icon: "text",
     processing: "client",
-    accept: ["TXT"],
+    accept: ["TXT", "MD", "CSV"],
     outputs: ["PDF", "ZIP"],
     keywords: ["text to pdf", "txt to pdf", "notes to pdf", "plain text pdf"],
     related: ["markdown-to-pdf", "word-to-pdf", "pdf-to-text"],

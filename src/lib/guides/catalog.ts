@@ -1288,7 +1288,7 @@ export const guides: Guide[] = [
         heading: "When compression is not the job",
         body: [
           `${nameOf("optimize-web")} is often mistaken for compression, and it is not: it linearizes the file so a viewer that loads a PDF in pieces can show the first page while the rest downloads. It is not meant to reduce size: the whole file is rewritten, so its size can change in either direction. Use it when the goal is a faster first page on the web, and ${nameOf("compress-pdf")} when the goal is a lighter file.`,
-          `${nameOf("grayscale-pdf")} converts a PDF to black and white for printing, right in your browser. Every page becomes a grayscale image, so text is no longer selectable or searchable — a trade worth knowing before you reach for it to save space.`,
+          `${nameOf("grayscale-pdf")} converts a PDF to shades of gray, or to pure black and white, for printing, right in your browser. Every page becomes an image, so text is no longer selectable or searchable — a trade worth knowing before you reach for it to save space.`,
         ],
       },
       {
@@ -1333,7 +1333,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-17",
-    updated: "2026-11-01",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-convert-pdf-to-word",
@@ -3863,12 +3863,12 @@ export const guides: Guide[] = [
     ],
     intro: [
       `To scan paper to a PDF with your phone, open ${nameOf("scan-to-pdf")} in your phone's browser and press Take photo. Your phone's camera opens; photograph the first page, then press the button again for each page after it. Choose a clean-up, press Create PDF, and download one PDF with a page for every photo.`,
-      `There is no app to install. The button asks the browser for a photo the same way a page asks for any file, and your phone's own camera takes it. On a computer the same button opens the file picker, so you can also use photos you took earlier. Everything after that happens in your browser tab, so your photos stay on your device.`,
+      `There is no app to install. On a phone the button asks the browser for a photo the same way a page asks for any file, and your phone's own camera takes it. On a computer with a webcam it shows a live camera view instead, and each press of Capture page adds a page; without a camera it offers the file picker, so you can also use photos you took earlier. Everything after that happens in your browser tab, so your photos stay on your device.`,
       `The clean-up is what makes a photo look like a scan: ${SCAN_DOCUMENT} turns a dim, grey photo of paper into white paper with dark text, and ${SCAN_BW} reduces it to pure black and white for the smallest file.`,
     ],
     steps: [
       `Open the ${nameOf("scan-to-pdf")} tool on your phone and press Take photo. Lay the page flat in good light and fill the frame with it before you take the picture.`,
-      "Press Take photo of the next page for each page after the first. To use photos you already have, drop JPG or PNG files where it says Drop photos here, or click browse.",
+      "Press Take photo of the next page for each page after the first. To use photos you already have, drop JPG, PNG, WebP, GIF or BMP files where it says Drop photos here, or click browse.",
       "Check the Pages list. Each photo is a page with a preview; use its buttons to rotate it a quarter turn, move it up or down, or remove it.",
       `Under Clean-up choose ${SCAN_CLEANUPS}, and under Page size choose ${SCAN_SIZES}. The previews change to match.`,
       "Press Create PDF, then Download PDF. The file is named scan- followed by today's date.",
@@ -3929,11 +3929,11 @@ export const guides: Guide[] = [
       },
       {
         question: "Which photos can I add?",
-        answer: `JPG and PNG photos, up to ${ceilingMb("scan-to-pdf")} MB each. Another kind of image is turned away with a note to choose JPG or PNG photos.`,
+        answer: `JPG, PNG, WebP, GIF and BMP photos, up to ${ceilingMb("scan-to-pdf")} MB each. Another kind of image, such as HEIC or TIFF, is turned away with a note to choose JPG, PNG, WebP, GIF or BMP photos.`,
       },
     ],
     published: "2026-10-30",
-    updated: "2026-10-30",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-edit-pdf-metadata",
@@ -3958,6 +3958,7 @@ export const guides: Guide[] = [
       `Open the ${nameOf("edit-pdf-metadata")} tool and drop your PDF where it says Drop your PDF here, or click browse. It stays on your device.`,
       "Wait for the Document properties fields to fill in with what the file holds now. A field that reads Not set has no value.",
       `Type over any field, or empty it to remove that entry. ${METADATA_DATE_NAMES} take a date and time in your device's time zone.`,
+      "Under Other fields, check the extra entries the file holds, such as Company. Change a name or a value, press Remove beside one to drop it, or press Add a field to add your own.",
       "To remove everything instead, switch What to do from Edit values to Remove all metadata.",
       "Press Save metadata, or Remove metadata when removing. Check the values read back from the saved copy, then press Download PDF; the copy's name ends in -metadata.",
     ],
@@ -3982,7 +3983,7 @@ export const guides: Guide[] = [
         id: "remove-all",
         heading: "What Remove all metadata takes out, and what it leaves",
         body: [
-          `Remove all metadata deletes the ${METADATA_TEXT_NAMES} entries, both dates, and the XMP packet, along with each page's own XMP packet, the private data apps such as Illustrator and Office keep on pages (PieceInfo), and any earlier copy of those entries an earlier save left in the file. Every page is kept as it was.`,
+          `Remove all metadata deletes the ${METADATA_TEXT_NAMES} entries, both dates, any other fields such as Company, and the XMP packet, along with each page's own XMP packet, the private data apps such as Illustrator and Office keep on pages (PieceInfo), and any earlier copy of those entries an earlier save left in the file. Every page is kept as it was.`,
           `It does not touch what is on the pages, or the comments, form fields, bookmarks, attached files and the metadata inside embedded images. If the private details are in the text or pictures on a page, use ${nameOf("redact-pdf")} to remove them from the page itself.`,
         ],
       },
@@ -4023,7 +4024,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-30",
-    updated: "2026-11-22",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-resize-pdf-pages",
@@ -5622,12 +5623,13 @@ export const guides: Guide[] = [
     intro: [
       `To convert a PDF to text, open ${nameOf("pdf-to-text")}, add your PDF, press Extract text, check the preview, and press Download TXT. You get the words stored in the PDF as a plain UTF-8 .txt file, without fonts, pictures or layout.`,
       `It reads only the text a PDF stores as text, the kind you can select in a viewer. A scanned page is a picture of words, so it gives nothing until ${nameOf("ocr-pdf")} has recognised them.`,
-      `The text is read in your browser by pdf.js, so your PDF stays on your device and there is no account to create. It takes one PDF at a time, up to ${ceilingMb("pdf-to-text")} MB, and there are no settings to choose.`,
+      `The text is read in your browser by pdf.js, so your PDF stays on your device and there is no account to create. It takes one PDF at a time, up to ${ceilingMb("pdf-to-text")} MB. You can read only some pages, and add a line before each page so the page breaks can be found in the file.`,
     ],
     steps: [
       `Open the ${nameOf("pdf-to-text")} tool.`,
       "Drop your PDF on the panel that says “Drop your PDF here, or browse”, or click it to choose the file. Its name, page count and size appear.",
-      "Press Extract text. The button reads Extracting text… while the pages are read.",
+      "To read only some pages, type them under Options, such as 1-3, 5; leave the box empty for every page. Tick “Add a line before each page” to start each page with a line such as “--- Page 3 ---”.",
+      "Press Extract text. The button reads Extracting text… with a count of the pages read so far; Cancel stops it without saving anything.",
       `Under “Text extracted”, check the character and page counts and read the text in the scrollable box, which holds the first ${PAGE_TEXT_LIMIT.toLocaleString("en-US")} characters of a longer text. Press Copy text to put all of it on your clipboard, or select any part of the box to copy just that passage.`,
       `Press Download TXT, which shows the size of the file it will save. report.pdf is saved as ${TEXT_EXAMPLE_OUT}. Start over clears the page for another document.`,
     ],
@@ -5636,7 +5638,7 @@ export const guides: Guide[] = [
         id: "what-the-file-holds",
         heading: "What the text file holds",
         body: [
-          "A PDF records where each run of text sits on the page rather than where its lines end, so the extractor works the breaks out from positions: a new line where the text drops down the page, and a space where the gap between letters is wide enough to be one. Pages are separated by one blank line, and no page numbers or markers are added. Typefaces, bold, colour, pictures and ruled lines are left behind.",
+          "A PDF records where each run of text sits on the page rather than where its lines end, so the extractor works the breaks out from positions: a new line where the text drops down the page, and a space where the gap between letters is wide enough to be one. Pages are separated by one blank line, and no page numbers or markers are added unless you tick “Add a line before each page”. Typefaces, bold, colour, pictures and ruled lines are left behind.",
           "The file is UTF-8, so any script comes through as long as the PDF maps its letters back to characters. A font embedded without that map gives wrong characters or none, and this tool cannot repair them.",
         ],
       },
@@ -5691,7 +5693,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-17",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-convert-a-pdf-to-black-and-white",
@@ -5707,31 +5709,32 @@ export const guides: Guide[] = [
       "remove color from pdf",
     ],
     intro: [
-      `To make a PDF black and white, open ${nameOf("grayscale-pdf")}, add your PDF, choose an output quality, press Convert to grayscale, and download the copy. Every page comes back in shades of gray, ready for a monochrome printer or a portal that asks for grayscale files.`,
-      "Shades of gray, not pure black and white: each pixel becomes a brightness value that counts green most and blue least, so pure red and pure green end up as two different grays. Nothing is pushed to solid black or white, so photos and shaded charts keep their tones.",
+      `To make a PDF black and white, open ${nameOf("grayscale-pdf")}, add your PDF, choose shades of gray or pure black and white, choose an output quality, press Convert to grayscale, and download the copy. It is ready for a monochrome printer or a portal that asks for grayscale files.`,
+      "Shades of gray is the default: each pixel becomes a brightness value that counts green most and blue least, so pure red and pure green end up as two different grays, and photos and shaded charts keep their tones. Black and white goes one step further and turns every pixel pure black or pure white, which prints text crisper and makes a smaller file, but turns photos and shading into solid black and white.",
       `The conversion runs in your browser with pdf.js, so your PDF stays on your device and there is no account to create. It takes PDFs of up to ${ceilingMb("grayscale-pdf")} MB each, and two or more at once as a batch, with one output quality for them all.`,
     ],
     steps: [
       `Open the ${nameOf("grayscale-pdf")} tool.`,
       "Drop your PDF on the panel that says “Drop your PDF here, or browse”, or click it to choose the file.",
+      "Under Pages, keep Shades of gray, or choose Black and white for pages of pure black and white. A batch of two or more files always gets shades of gray.",
       `Under Output quality, choose ${GRAY_PRESET_CHOICES}. ${GRAY_PRINT.label} is selected to start; ${GRAY_SCREEN.label} draws fewer pixels per page and usually makes a smaller file.`,
       "Press Convert to grayscale. A progress count follows each page, and the new PDF is put together after the last one.",
-      `Press Download grayscale PDF. The copy is named after your file, so report.pdf becomes ${GRAY_EXAMPLE_OUT}.`,
+      `Press Download grayscale PDF, or Download black-and-white PDF. The copy is named after your file, so report.pdf becomes ${GRAY_EXAMPLE_OUT}, or ${grayscaleOutputName("report.pdf", "bw")} in black and white.`,
     ],
     sections: [
       {
         id: "pages-become-images",
         heading: "Every page becomes an image",
         body: [
-          "The tool draws each page to an image, turns it gray, and builds a new PDF from those images alone, each page at the size the original shows it. Each page image is stored as a single-channel gray image, either losslessly compressed or as a JPEG, whichever is smaller for that page.",
-          `So the copy is for printing or submitting, not for editing. Text can no longer be selected or searched, sharp vector lines become pixels, and links and bookmarks do not carry over. Form fields and comments are painted in from their saved appearance, so they can no longer be filled in or clicked. The new file's title is the original's with the word grayscale added in brackets, as in ${GRAY_EXAMPLE_TITLE}, or is made from the file name when the original has no title. Keep the original alongside it.`,
+          "The tool draws each page to an image, turns it gray, and builds a new PDF from those images alone, each page at the size the original shows it. Each page image is stored as a single-channel gray image, either losslessly compressed or as a JPEG, whichever is smaller for that page; in black and white it is a lossless one-bit image.",
+          `So the copy is for printing or submitting, not for editing. Text can no longer be selected or searched, sharp vector lines become pixels, and links and bookmarks do not carry over. Form fields and comments are painted in from their saved appearance, so they can no longer be filled in or clicked. The new file's title is the original's with the word grayscale added in brackets, as in ${GRAY_EXAMPLE_TITLE} (${grayscaleTitle("Annual report", "report.pdf", "bw")} in black and white), or is made from the file name when the original has no title. Keep the original alongside it.`,
         ],
       },
       {
         id: "file-size",
         heading: "Why the file can get bigger",
         body: [
-          `A page of text is a few drawing instructions in the original and a full picture in the copy, so a text-only PDF usually grows, often by a lot. A scanned or photo-heavy PDF can shrink instead. The result shows both sizes, and when the copy is larger it says so: “${GRAYSCALE_GREW_NOTE}”`,
+          `A page of text is a few drawing instructions in the original and a full picture in the copy, so a text-only PDF usually grows, often by a lot. A scanned or photo-heavy PDF can shrink instead. The result shows both sizes, and when the copy is larger it says so: “${GRAYSCALE_GREW_NOTE}” Black and white stores one bit a pixel instead of eight, so its copy of a text page is smaller than the shades-of-gray copy.`,
           `${GRAY_SCREEN.label} (${GRAY_SCREEN.dpi} DPI) draws fewer pixels per page than ${GRAY_PRINT.label} (${GRAY_PRINT.dpi} DPI), so it gives a lighter file that reads well on a monitor. ${GRAY_PRINT.label} keeps small type and fine lines crisper on paper, and ${GRAY_FINE.label} (${GRAY_FINE.dpi} DPI), the resolution usually asked for when images are printed, crisper still; it draws ${Math.round((GRAY_FINE.dpi / GRAY_PRINT.dpi) ** 2)} times the pixels of ${GRAY_PRINT.label}, so the file grows with it.`,
         ],
       },
@@ -5757,7 +5760,7 @@ export const guides: Guide[] = [
       {
         question: "Will the pages be pure black and white, with no gray?",
         answer:
-          "No. The tool converts to grayscale: every color becomes a shade of gray, and nothing is forced to solid black or white. Black text on a white page stays black on white; photos, colored areas and shading become gray tones.",
+          "Only if you choose Black and white under Pages. By default the tool converts to shades of gray: every color becomes a gray tone and nothing is forced to solid black or white. With Black and white every pixel becomes pure black or pure white, and pale colored text such as a light-blue link comes out black. A batch of two or more files always gets shades of gray; open a file on its own to choose Black and white.",
       },
       {
         question: "Is my PDF sent anywhere when I convert it?",
@@ -5777,7 +5780,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-08",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-highlight-text-in-a-pdf",
@@ -6056,7 +6059,7 @@ export const guides: Guide[] = [
     ],
     intro: [
       `To convert a PDF to Markdown, open ${nameOf("pdf-to-markdown")}, add your PDF, press Create Markdown, check the preview, and press Download MD. You get a UTF-8 .md file built from the text stored in the PDF.`,
-      "A PDF stores positioned lines, not headings, paragraphs or lists, so the structure is worked out from the size and position of each line. It is usually close, rarely perfect: read the result before you publish it or paste it into a wiki.",
+      "A PDF stores positioned lines, not headings, paragraphs or lists, so the structure is worked out from the size, weight and position of each line. It is usually close, rarely perfect: read the result before you publish it or paste it into a wiki.",
       `The Markdown is made in your browser with pdf.js, so your PDF stays on your device and there is no account to create. It takes one PDF at a time, up to ${ceilingMb("pdf-to-markdown")} MB, and its settings, “Leave out repeated headers and footers” and, for a PDF of more than one page, “Start each page with a Page heading”, both start ticked.`,
     ],
     steps: [
@@ -6073,7 +6076,7 @@ export const guides: Guide[] = [
         body: [
           `The file name, minus its extension, becomes the # title. In a PDF of more than one page, each page that has text gets its own ## Page heading with its page number, unless you untick “Start each page with a Page heading”. ${MD_PAGE_HEADINGS_HINT}`,
           `Within a page, lines that wrap are joined back into sentences, and a word hyphenated at a line end is rejoined. A new paragraph starts where the gap between two lines is more than ${PARAGRAPH_GAP_RATIO} times the spacing of a paragraph's wrapped lines, where a line is indented like a first line, or where the text moves back up the page to a new column without a sentence running on across it. A page with no wrapped line gives no spacing to measure and can arrive as one paragraph.`,
-          `A short line set at least ${MD_HEADING_PCT}% larger than the body text becomes a heading, larger sizes ranking higher; one longer than ${HEADING_MAX_CHARS} characters or ending in a full stop, comma or semicolon stays ordinary text. Lines that start with -, *, +, a number, or a bullet character such as • stay list items.`,
+          `A short line set at least ${MD_HEADING_PCT}% larger than the body text becomes a heading, larger sizes ranking higher; one longer than ${HEADING_MAX_CHARS} characters or ending in a full stop, comma or semicolon stays ordinary text. A short line set wholly in bold at the body size, with space above and below it and a paragraph of ordinary text after it, becomes a heading at the lowest level; a bold label over a short value, such as “Total due” over an amount, stays bold text. Words in a bold or italic font come out as **bold** and *italic*. Lines that start with -, *, +, a number, or a bullet character such as • stay list items.`,
           `A link whose address starts with ${MD_LINK_SCHEMES} becomes a Markdown link over the words it covers, such as [setup guide](https://example.com/guide); a link to a page inside the PDF keeps its words only.`,
           `With “Leave out repeated headers and footers” ticked: ${MD_REPEATED_HINT}`,
         ],
@@ -6082,7 +6085,7 @@ export const guides: Guide[] = [
         id: "what-is-left-out",
         heading: "What is left out",
         body: [
-          "Font weight and style are not read, so nothing comes out bold or italic. Images are dropped.",
+          "Images are dropped. Bold and italic are read from the font the PDF names, so bold made by thickening a regular font's outline, underlining and colour are not kept.",
           `A table becomes a Markdown table when its cells line up in columns, found by the same detector ${nameOf("extract-tables")} uses. A table it does not find, or one that shares its rows with other text, comes through as lines of words. For the tables as CSV files and an Excel workbook, ${nameOf("extract-tables")} runs on our secure server rather than in your browser. For the text with its line breaks as they are and no Markdown added, ${nameOf("pdf-to-text")} reads the same text, also in your browser.`,
         ],
       },
@@ -6114,11 +6117,11 @@ export const guides: Guide[] = [
       },
       {
         question: "Why are my headings missing?",
-        answer: `A line becomes a heading only when it is short and set at least ${MD_HEADING_PCT}% larger than the body text. A heading in the body size, made bold instead of larger, stays ordinary text, because font weight is not read.`,
+        answer: `A line becomes a heading only when it is short and either set at least ${MD_HEADING_PCT}% larger than the body text, or set wholly in bold at the body size with space above and below it and a paragraph of ordinary text after it. A heading that is neither, such as one marked only by underlining or colour, stays ordinary text.`,
       },
       {
         question: `How is this different from ${nameOf("pdf-to-text")}?`,
-        answer: `Both read the same text in your browser. ${nameOf("pdf-to-text")} writes a plain .txt file with the PDF's line breaks and no markers; ${nameOf("pdf-to-markdown")} joins lines into paragraphs, turns larger type into headings, keeps list lines apart and adds the title and page headings.`,
+        answer: `Both read the same text in your browser. ${nameOf("pdf-to-text")} writes a plain .txt file with the PDF's line breaks and, unless you ask for them, no page markers; ${nameOf("pdf-to-markdown")} joins lines into paragraphs, turns larger lines into headings (a short bold line too, when a paragraph of ordinary text follows it), keeps list lines apart and adds the title and page headings.`,
       },
       {
         question: "Can it convert a password-protected PDF?",
@@ -6126,7 +6129,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-08",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-add-a-header-and-footer-to-a-pdf",
@@ -6242,7 +6245,7 @@ export const guides: Guide[] = [
     ],
     steps: [
       `Open the ${nameOf("text-to-pdf")} tool.`,
-      "Drop a .txt file on the box that says “Drop TXT files here, or browse”, or click browse to choose one. Loading a file replaces whatever is in the box; two or more files open a batch list instead, one PDF per file.",
+      "Drop a text file on the box that says “Drop text files here, or browse”, or click browse to choose one. Loading a file replaces whatever is in the box; two or more files open a batch list instead, one PDF per file or one combined PDF.",
       "Or paste or type straight into the Text content box. The figure beside its heading counts the characters and the size as you go, and you can edit the text before converting.",
       `To change the paper size, orientation, text size or margins, use ${TEXT_PAGE_SETUP_LABELS.pageSize}, ${TEXT_PAGE_SETUP_LABELS.orientation}, ${TEXT_PAGE_SETUP_LABELS.fontSize} and ${TEXT_PAGE_SETUP_LABELS.margin} below the box.`,
       "Press Create PDF. The button reads Creating PDF… while the pages are set.",
@@ -6254,7 +6257,7 @@ export const guides: Guide[] = [
         id: "how-the-file-is-read",
         heading: "How the file is read",
         body: [
-          "A file whose name ends in .txt or .text, or that your system labels plain text, is accepted. For a .log, .csv or other text file, paste its contents into the box or rename it to .txt first.",
+          "A plain-text file is accepted when its name ends in a text extension, such as .txt, .log, .csv, .md, .json or a source-code one, or has no extension at all. Its first few kilobytes are checked, so a picture or a PDF renamed to .txt is refused with a message. A .csv or .md file is printed as written, commas and Markdown symbols included.",
           "A file that starts with a byte-order mark is read in the UTF-8 or UTF-16 encoding it declares. Otherwise its bytes are inspected and it is read as UTF-16, UTF-8 or Windows-1252, the encoding older Windows programs save in, and a note under the box names the encoding whenever it had to be assumed. Other legacy encodings, such as Cyrillic Windows-1251 or Shift-JIS, are not detected and come out with the wrong letters, so save those as UTF-8 first.",
         ],
       },
@@ -6271,7 +6274,7 @@ export const guides: Guide[] = [
         heading: "Plain text, Markdown, or several files",
         body: [
           `${nameOf("text-to-pdf")} prints the text as it is, which suits notes, logs and transcripts. For headings, bold, lists or code blocks, write the text as Markdown and use ${nameOf("markdown-to-pdf")}, which also runs in your browser.`,
-          `It converts one text at a time. To make one PDF from several files, paste them into the box one after another and convert once, or convert each file and then join the PDFs in order with ${nameOf("merge-pdf")}.`,
+          `To make one PDF from several text files, drop them together, choose One combined PDF under Output and press Combine into one PDF: each file starts on a new page, in the order listed. To join PDFs you already have, use ${nameOf("merge-pdf")}.`,
         ],
       },
     ],
@@ -6301,7 +6304,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-22",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-prepare-a-pdf-for-others-to-sign",
@@ -6570,7 +6573,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Can I put PNG and JPG images in one PDF?",
-        answer: `Yes. A JPG keeps its original JPEG data. ${DECODED_NAMES} images are decoded by your browser and saved again, as a PNG when they have transparency. A TIFF goes in without loss, one page of the PDF for each page of the TIFF. ${REFUSED_NAMES} images are turned away when you add them. To add the screenshots to a PDF you already have, convert them first, then join the two with ${nameOf("merge-pdf")}.`,
+        answer: `Yes. A JPG keeps its original JPEG data. ${DECODED_NAMES} images are decoded by your browser and saved again, as a PNG when they have transparency. A TIFF goes in without loss, one page of the PDF for each page of the TIFF. ${REFUSED_NAMES} images are turned away when you add them. To add the screenshots to a PDF you already have, put them in one list with that PDF in ${nameOf("merge-pdf")}: each screenshot becomes one page at its place in the list.`,
       },
       {
         question: "Are my images sent to a server?",
@@ -6579,7 +6582,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-08",
+    updated: "2026-11-29",
   },
   // HTML to PDF: an HTML FILE (or code saved as one), never a URL — that is
   // how-to-convert-a-webpage-to-pdf. Read off the worker: the upload is

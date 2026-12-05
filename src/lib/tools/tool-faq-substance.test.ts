@@ -512,7 +512,8 @@ describe("merge, split and extract answer what their engines do", () => {
     // The runner: parseRanges(input) → buildSplitParts(baseName(file), …).
     const tool = mounting("split")[0]!;
     const src = runnerSource(tool.slug);
-    expect(src).toMatch(/buildSplitParts\(base, parseRanges\(/);
+    // White space allowed: prettier wraps the call where it is nested deeper.
+    expect(src).toMatch(/buildSplitParts\(\s*base,\s*parseRanges\(/);
     expect(src).toMatch(/const base = baseName\(pdf\.file\.name\)/);
     const chain = parseRanges("1-3, 4", 4);
     expect(SPLIT_NAME_EXAMPLES).toEqual(

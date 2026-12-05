@@ -12,7 +12,14 @@ import {
   X,
 } from "lucide-react";
 import { MAX_IMAGE_BYTES, MAX_IMAGE_MB } from "@/lib/tools/limits";
-import { isEmbeddableImage, sniffRasterFormat } from "@/lib/pdf/image-to-pdf";
+import {
+  SCAN_ACCEPT,
+  SCAN_CAMERA_ACCEPT,
+  SCAN_FORMAT_LIST,
+  SCAN_FORMAT_REFUSAL,
+  isScanPhotoFile,
+  sniffScanPhoto,
+} from "@/lib/pdf/scan-formats";
 import {
   SCAN_ENHANCEMENTS,
   type ScanEnhancement,
@@ -51,7 +58,29 @@ import {
   HandoffProblem,
 } from "./handoff-notice";
 import { PrivacyLine } from "./stamp-controls";
+import {
+  ScanCamera,
+  cameraBlockedByPolicy,
+  cameraProblem,
+  wantsLiveCamera,
+} from "./scan-camera";
+import { CAMERA_FALLBACK_LABEL } from "./scan-camera-copy";
 import { useToolHandoff } from "./use-tool-handoff";
+import {
+  clearScanSession,
+  readScanSession,
+  syncScanSession,
+  type ScanSessionPhoto,
+} from "@/lib/pdf/scan-session-store";
+import {
+  MAX_SCAN_PAGES,
+  SCAN_DISCARD_LABEL,
+  SCAN_FULL_REASON,
+  SCAN_PAGES_WARN_AT,
+  SCAN_RESTORE_LABEL,
+  scanCeilingNote,
+  scanRestoreOffer,
+} from "./scan-session-copy";
 
 /** Labels the page's steps and answers quote — one owner each. */
 export const SCAN_CAMERA_LABEL = "Take photo";
@@ -106,12 +135,82 @@ export function ScanRunner() {
     [],
   );
 
+  // The session kept in this browser (audit scan-to-pdf#4): a scan left
+  // unfinished by a reload or a closed tab is offered back. While the offer
+  // is unanswered, photos added meanwhile are kept AFTER the old ones, so a
+  // second reload loses neither (review of lane w1, findings 4 and 13: the
+  // new photos used to be dropped, and nothing tested that the old ones
+  // survived). Once a PDF is made the scan is finished and its photos are
+  // deleted, whether it is downloaded or carried to another tool (finding
+  // 2); Back to adjust keeps them again. All of it is held by
+  // `scan-runner.test.tsx`, "kept session and page ceiling".
+  const [offer, setOffer] = useState<ScanSessionPhoto[] | null>(null);
+  const [persist, setPersist] = useState(false);
+  const savedRef = useRef(new Set<string>());
+  const writesRef = useRef<Promise<unknown>>(Promise.resolve());
+  useEffect(() => {
+    let live = true;
+    void readScanSession().then((photos) => {
+      if (!live) return;
+      if (photos.length > 0) {
+        for (const photo of photos) savedRef.current.add(photo.id);
+        setOffer(photos);
+      } else setPersist(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  /** Delete the kept photos (a Clear, Discard, or a made PDF). */
+  const forgetSession = useCallback(() => {
+    writesRef.current = writesRef.current
+      .then(() => clearScanSession())
+      .then(() => savedRef.current.clear())
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    const strip = (list: readonly ScanSessionPhoto[]) =>
+      list.map(({ id, file, turns }) => ({ id, file, turns }));
+    // The old scan, while its offer is unanswered.
+    const pending = !persist && offer ? strip(offer) : [];
+    let snapshot: ScanSessionPhoto[] | null;
+    if (result) {
+      // Made: this scan is finished. An unanswered old scan stays.
+      snapshot = pending.length > 0 ? pending : null;
+    } else if (persist) {
+      snapshot = strip(items);
+    } else if (offer) {
+      const old = new Set(offer.map((p) => p.id));
+      // Write only when something changed: a mere visit must not refresh
+      // the old scan's time and so stretch its lifetime.
+      const changed =
+        items.length > 0 || [...savedRef.current].some((id) => !old.has(id));
+      if (!changed) return;
+      snapshot = [...pending, ...strip(items)];
+    } else return; // still reading what is kept
+    if (snapshot === null) {
+      forgetSession();
+      return;
+    }
+    const write = snapshot;
+    writesRef.current = writesRef.current
+      .then(() => syncScanSession(write, savedRef.current))
+      .catch(() => {});
+  }, [items, persist, offer, result, forgetSession]);
+
+  // Photos accepted but still being read: they hold their place under the
+  // ceiling, so two picks that overlap cannot both see the full room
+  // (review of lane w1, finding 10: 60 + 60 made 120 pages).
+  const reservedRef = useRef(0);
+
   const addFiles = useCallback(async (files: File[]) => {
     const accepted: File[] = [];
     const rejected: Rejection[] = [];
+    // The ceiling (MAX_SCAN_PAGES): photos past it are turned away, by name.
+    let room = MAX_SCAN_PAGES - itemsRef.current.length - reservedRef.current;
     for (const file of files) {
-      if (!isEmbeddableImage(file)) {
-        rejected.push({ name: file.name, reason: "Choose JPG or PNG photos." });
+      if (!isScanPhotoFile(file)) {
+        rejected.push({ name: file.name, reason: SCAN_FORMAT_REFUSAL });
       } else if (file.size <= 0) {
         rejected.push({ name: file.name, reason: "File is empty." });
       } else if (file.size > MAX_IMAGE_BYTES) {
@@ -119,12 +218,16 @@ export function ScanRunner() {
           name: file.name,
           reason: `Max ${MAX_IMAGE_MB} MB per photo.`,
         });
+      } else if (room <= 0) {
+        rejected.push({ name: file.name, reason: SCAN_FULL_REASON });
       } else {
+        room -= 1;
         accepted.push(file);
       }
     }
     setRejections(rejected);
     if (!accepted.length) return;
+    reservedRef.current += accepted.length;
     setLoading((n) => n + accepted.length);
     const added: ScanItem[] = [];
     const unreadable: Rejection[] = [];
@@ -133,7 +236,7 @@ export function ScanRunner() {
       for (const file of accepted) {
         try {
           const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
-          if (!sniffRasterFormat(head)) throw new Error("not an image");
+          if (!sniffScanPhoto(head)) throw new Error("not an image");
           const thumbnail = await photoThumbnail(file);
           added.push({
             id: `${Date.now()}-${idRef.current++}`,
@@ -152,6 +255,10 @@ export function ScanRunner() {
       }
     } finally {
       setLoading((n) => Math.max(0, n - accepted.length));
+      // The reservation becomes pages in the same step: a photo is always
+      // in exactly one of the two counts the next pick reads.
+      itemsRef.current = [...itemsRef.current, ...added];
+      reservedRef.current -= accepted.length;
     }
     if (unreadable.length) setRejections([...rejected, ...unreadable]);
     setItems((prev) => [...prev, ...added]);
@@ -187,6 +294,53 @@ export function ScanRunner() {
     setItems([]);
     setRejections([]);
     reset();
+    // While an old scan's offer is unanswered, the session effect keeps it
+    // and drops only these photos.
+    if (persist) forgetSession();
+  };
+
+  const restore = async () => {
+    const photos = offer ?? [];
+    setOffer(null);
+    const restored: ScanItem[] = [];
+    for (const photo of photos) {
+      let thumbnail: ImageBitmap | null = null;
+      try {
+        thumbnail = await photoThumbnail(photo.file);
+      } catch {
+        thumbnail = null;
+      }
+      savedRef.current.add(photo.id);
+      restored.push({
+        id: photo.id,
+        file: photo.file,
+        name: photo.file.name,
+        size: photo.file.size,
+        thumbnail,
+        turns: photo.turns,
+      });
+    }
+    // Photos added since the offer stay; old pages past the ceiling are
+    // turned away by name, never dropped unsaid (finding 10).
+    const room = Math.max(
+      0,
+      MAX_SCAN_PAGES - itemsRef.current.length - reservedRef.current,
+    );
+    const kept = restored.slice(0, room);
+    const dropped = restored.slice(room);
+    for (const item of dropped) item.thumbnail?.close();
+    if (dropped.length)
+      setRejections(
+        dropped.map((item) => ({ name: item.name, reason: SCAN_FULL_REASON })),
+      );
+    itemsRef.current = [...kept, ...itemsRef.current];
+    setItems((prev) => [...kept, ...prev]);
+    setPersist(true);
+  };
+  const discard = () => {
+    setOffer(null);
+    forgetSession();
+    setPersist(true);
   };
 
   // Cancel unmounts with the run; the keyboard that pressed it goes back to
@@ -292,15 +446,42 @@ export function ScanRunner() {
         />
       )}
 
+      {offer && (
+        <div
+          role="region"
+          aria-label="Unfinished scan"
+          data-scan-restore=""
+          className="border-line bg-wash rounded-panel flex flex-col gap-3 border p-3"
+        >
+          <p className="text-fg text-sm">{scanRestoreOffer(offer.length)}</p>
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={() => void restore()}
+              className={buttonVariants({ variant: "primary", size: "lg" })}
+            >
+              {`${SCAN_RESTORE_LABEL} ${offer.length} photo${offer.length === 1 ? "" : "s"}`}
+            </button>
+            <button
+              type="button"
+              onClick={discard}
+              className={buttonVariants({ variant: "secondary", size: "lg" })}
+            >
+              {SCAN_DISCARD_LABEL}
+            </button>
+          </div>
+        </div>
+      )}
+
       <Dropzone
         pageTarget
         busy={busy}
         onFiles={(files) => void addFiles(files)}
-        accept="image/jpeg,image/png"
+        accept={SCAN_ACCEPT}
         multiple
         compact={items.length > 0}
         title="Drop photos here, or"
-        hint="JPG or PNG photos · one page each · made into a PDF in your browser"
+        hint={`${SCAN_FORMAT_LIST} photos · one page each · made into a PDF in your browser`}
       />
 
       <CameraButton
@@ -308,6 +489,12 @@ export function ScanRunner() {
         onFiles={(files) => void addFiles(files)}
         again={items.length > 0}
       />
+
+      {items.length >= SCAN_PAGES_WARN_AT && (
+        <p className="text-warn text-sm" role="status" data-scan-ceiling="">
+          {scanCeilingNote(items.length)}
+        </p>
+      )}
 
       {loading > 0 && (
         <p className="text-muted text-sm" role="status">
@@ -441,10 +628,15 @@ export function ScanRunner() {
 }
 
 /**
- * The camera: a file input with `capture="environment"`, which on a phone
- * opens the rear camera straight away (no permission prompt, no
- * getUserMedia) and on a desktop opens the ordinary file picker. One photo
- * per opening on most phones — so it stays on screen as "add the next page".
+ * The camera. On a phone: a file input with `capture="environment"`, which
+ * opens the rear camera straight away (no permission prompt). One photo per
+ * opening on most phones, so it stays on screen as "add the next page".
+ *
+ * On a computer (a mouse pointer, and a browser that can stream a camera):
+ * a live view (`./scan-camera`, audit scan-to-pdf#2), opened with
+ * `getUserMedia` on the press, capturing as many pages as the reader likes.
+ * With no camera or no permission it says so plainly and offers the file
+ * picker, the same input, instead.
  */
 function CameraButton({
   onFiles,
@@ -456,12 +648,44 @@ function CameraButton({
   again: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const [stream, setStream] = useState<MediaStream | null>(null);
+  const [opening, setOpening] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const open = async () => {
+    setProblem(null);
+    if (!wantsLiveCamera()) {
+      inputRef.current?.click();
+      return;
+    }
+    setOpening(true);
+    try {
+      setStream(
+        await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "environment", width: { ideal: 1920 } },
+          audio: false,
+        }),
+      );
+    } catch (err) {
+      setProblem(cameraProblem(err, cameraBlockedByPolicy()));
+    } finally {
+      setOpening(false);
+    }
+  };
+  if (stream)
+    return (
+      <ScanCamera
+        stream={stream}
+        disabled={disabled}
+        onFiles={onFiles}
+        onClose={() => setStream(null)}
+      />
+    );
   return (
     <div className="flex flex-col gap-1.5">
       <button
         type="button"
         onClick={() => {
-          if (!disabled) inputRef.current?.click();
+          if (!disabled && !opening) void open();
         }}
         aria-disabled={disabled || undefined}
         className={cn(
@@ -478,7 +702,7 @@ function CameraButton({
       <input
         ref={inputRef}
         type="file"
-        accept="image/*"
+        accept={SCAN_CAMERA_ACCEPT}
         capture="environment"
         multiple
         className="sr-only"
@@ -491,9 +715,26 @@ function CameraButton({
           if (files.length) onFiles(files);
         }}
       />
+      {problem && (
+        <div role="alert" className="flex flex-col gap-1.5">
+          <p className="text-warn text-sm">{problem}</p>
+          <button
+            type="button"
+            onClick={() => inputRef.current?.click()}
+            className={cn(
+              buttonVariants({ variant: "secondary", size: "lg" }),
+              "w-full sm:w-auto sm:self-start",
+            )}
+          >
+            <FileImage className="size-4" aria-hidden />
+            {CAMERA_FALLBACK_LABEL}
+          </button>
+        </div>
+      )}
       <p className="text-muted text-xs">
-        On a phone this opens the camera. Lay the page flat in good light and
-        fill the frame with it — the photo is used as framed.
+        On a phone this opens the camera; on a computer, its webcam, if it has
+        one. Lay the page flat in good light and fill the frame with it — the
+        photo is used as framed.
       </p>
     </div>
   );
