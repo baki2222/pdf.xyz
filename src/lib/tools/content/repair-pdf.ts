@@ -14,9 +14,10 @@ import { REPAIR_TAKES, REPAIR_WARNINGS_ANSWER } from "@/lib/tools/tool-facts";
  * Behaviour claims below were read from the code on 2026-09-27:
  *  - panel: src/components/tools/pdf-structure-worker-panel.tsx — one PDF via a
  *    compact drop zone that reads "Add a PDF, or browse" (runner-kit Dropzone
- *    appends "browse"; only files[0] is kept), a "Repair on the worker" button
- *    whose busy label is jobBusyLabel(job.phase, "Repairing on the worker…")
- *    — "Uploading your file…", "Waiting for the worker…", the working label,
+ *    appends "browse"; only files[0] is kept), a "Repair on our secure server"
+ *    button whose busy label is jobBusyLabel(job.phase, "Repairing on our
+ *    secure server…") (labels re-read 2026-11-29)
+ *    — "Uploading your file…", "Waiting for our server…", the working label,
  *    "Downloading the result…" — then "Your repaired PDF is ready." and a
  *    "Download <name>" button. No options, no password field. (Until
  *    2026-10-07 the step said the button read the working label throughout.)

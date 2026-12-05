@@ -30,7 +30,7 @@ import {
  * and RE-READ on 2026-10-07 after the wave-1 L03 merge replaced the engine
  * this page described:
  *  - src/components/tools/pdf-office-export-worker-panel.tsx — the status badge
- *    ("Secure worker" when the runner is shown), the one-file "Add your PDF, or
+ *    ("Secure server" when the runner is shown), the one-file "Add your PDF, or
  *    browse" drop zone with a Remove button; the Dropzone's `refuse` runs
  *    `pickRefusal`, so a file over the tool's ceiling is refused WHEN PICKED.
  *    The "Export DOCX" button's busy label is `jobBusyLabel(phase, "Exporting

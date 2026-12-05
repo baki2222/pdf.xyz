@@ -39,7 +39,7 @@ tf`), or it is refused before
  *    "Convert to PDF", its busy label `jobBusyLabel(job.phase, "Converting to
  *    PDF…")` (Uploading your file…, Waiting for the worker…, Converting to
  *    PDF…, Downloading the result…), "Your PDF is ready.", the "Secure
- *    worker" / "Not enabled" / "Status unknown" badge, the "Limit" spec row,
+ *    server" / "Not enabled" / "Status unknown" badge, the "Limit" spec row,
  *    and NotifyMe's "Notify me when this ships" — shown ONLY with "Not
  *    enabled" (phase "ready", worker unable to convert). "Status unknown" is
  *    the failed check (phase "error"), which renders WorkerStatusPending's

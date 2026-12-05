@@ -15,7 +15,7 @@ import { workerBatchPageSentence } from "@/lib/batch/worker-copy";
  * (they were first read on 2026-09-27; what changed is marked):
  *  - src/components/tools/pdf-office-export-worker-panel.tsx — the run area
  *    renders at once and its Export works only while the status badge reads
- *    "Secure worker" (otherwise it reads "Not enabled" or "Status unknown"
+ *    "Secure server" (otherwise it reads "Not enabled" or "Status unknown"
  *    and Export stays off; WP-10); the
  *    drop zone titled "Add your PDF, or" + runner-kit's "browse" (the whole
  *    box is a <label>, so clicking anywhere opens the picker), single-file

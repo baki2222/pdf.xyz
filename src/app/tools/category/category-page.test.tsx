@@ -98,6 +98,143 @@ describe("category landing pages", () => {
     expect(titles.size, "two categories share a <title>").toBe(ids.length);
   });
 
+  // Audit search-demand#7 (2026-11-29): "convert-to" and "convert-from" were
+  // titled "PDF converter: Word, Excel, JPG and more to PDF" and "PDF
+  // converter: PDF to Word, Excel, JPG and more", H1s "PDF converter: turn
+  // files into PDF" / "...turn PDFs into other formats", and both listed the
+  // keyword "pdf converter". Each <title> was unique, so the test above
+  // passed, while two pages competed for one search. Uniqueness of the whole
+  // string was the wrong property; the head term (the words before the
+  // colon) and each meta keyword must belong to ONE page. Read from the
+  // emitted metadata and the rendered H1, over every category.
+  it("no two pages share a title or H1 head term, or a meta keyword", async () => {
+    const head = (s: string) => s.split(":")[0]!.trim().toLowerCase();
+    const owners = new Map<string, string[]>();
+    const claim = (key: string, id: string) =>
+      owners.set(key, [...(owners.get(key) ?? []), id]);
+    for (const id of ids) {
+      const meta = await generateMetadata({
+        params: Promise.resolve({ category: id }),
+      });
+      const page = await render(id);
+      const heads = new Set([head(String(meta.title)), head(page.h1[0] ?? "")]);
+      for (const h of heads) claim(`head:${h}`, id);
+      // The page's own keywords: what it emits minus the site-wide list
+      // `buildMetadata` puts on every page.
+      const siteWide = new Set<string>(siteConfig.keywords);
+      const emitted = (meta.keywords ?? []) as string[];
+      expect(emitted.length, id).toBeGreaterThan(siteWide.size);
+      const keywords = emitted.filter((k) => !siteWide.has(k));
+      // Health: every page emits keywords of its own, or "disjoint" is vacuous.
+      expect(keywords.length, id).toBeGreaterThanOrEqual(3);
+      for (const k of keywords) claim(`keyword:${k.toLowerCase()}`, id);
+    }
+    expect(owners.size).toBeGreaterThanOrEqual(ids.length * 4);
+    const shared = [...owners].filter(([, who]) => who.length > 1);
+    expect(shared).toEqual([]);
+  });
+
+  // Review of audit search-demand#7 (2026-11-29): the test above finds the
+  // head term with split(":"), so it checks the colon, not the property. A
+  // reviewer retitled convert-to "PDF converter for Word, Excel, JPG and
+  // more to PDF" (no colon) and every category test stayed green while the
+  // two pages again both put "pdf converter" in a title. The PROPERTY: a
+  // search phrase a page claims (its own meta keywords) appears in no OTHER
+  // page's title or H1. Phrase search on word boundaries, read from the
+  // emitted metadata and the rendered H1.
+  describe("a page's search phrases are in no other page's title or H1", () => {
+    interface Read {
+      id: string;
+      title: string;
+      h1: string;
+      keywords: string[];
+    }
+    const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+    const contains = (text: string, phrase: string) =>
+      ` ${norm(text).replace(/[^\p{L}\p{N} ]+/gu, " ")} `
+        .replace(/\s+/g, " ")
+        .includes(` ${norm(phrase)} `);
+    const crossings = (pages: readonly Read[]) =>
+      pages.flatMap((a) =>
+        a.keywords.flatMap((k) =>
+          pages
+            .filter((b) => b.id !== a.id)
+            .flatMap((b) =>
+              [b.title, b.h1]
+                .filter((t) => contains(t, k))
+                .map((t) => `"${k}" (${a.id}) is in ${b.id}: "${t}"`),
+            ),
+        ),
+      );
+    async function readAll(): Promise<Read[]> {
+      const siteWide = new Set<string>(siteConfig.keywords);
+      const out: Read[] = [];
+      for (const id of ids) {
+        const meta = await generateMetadata({
+          params: Promise.resolve({ category: id }),
+        });
+        const page = await render(id);
+        out.push({
+          id,
+          title: String(meta.title),
+          h1: page.h1[0] ?? "",
+          keywords: ((meta.keywords ?? []) as string[]).filter(
+            (k) => !siteWide.has(k),
+          ),
+        });
+      }
+      return out;
+    }
+
+    it("health: every page is read with a title, an H1 and phrases of its own", async () => {
+      const pages = await readAll();
+      expect(pages).toHaveLength(ids.length);
+      for (const p of pages) {
+        expect(p.title.length, p.id).toBeGreaterThan(10);
+        expect(p.h1.length, p.id).toBeGreaterThan(5);
+        expect(p.keywords.length, p.id).toBeGreaterThanOrEqual(3);
+      }
+      // The matcher is on word boundaries and ignores punctuation.
+      expect(contains("PDF converter: PDF to Word", "pdf converter")).toBe(
+        true,
+      );
+      expect(contains("PDF converters", "pdf converter")).toBe(false);
+    });
+
+    it("no page's own phrase is in another page's title or H1", async () => {
+      expect(crossings(await readAll())).toEqual([]);
+    });
+
+    it("positive controls: the titles before the fix, and the colon-free retitle, are caught", async () => {
+      const pages = await readAll();
+      const swap = (id: string, title: string) =>
+        pages.map((p) => (p.id === id ? { ...p, title } : p));
+      for (const title of [
+        "PDF converter: Word, Excel, JPG and more to PDF",
+        "PDF converter for Word, Excel, JPG and more to PDF",
+      ]) {
+        expect(
+          crossings(swap("convert-to", title)).some((c) =>
+            c.startsWith('"pdf converter" (convert-from) is in convert-to'),
+          ),
+          title,
+        ).toBe(true);
+      }
+    });
+  });
+
+  it("the converter pages say which way they convert, and only one owns 'pdf converter'", async () => {
+    const to = await render("convert-to");
+    const from = await render("convert-from");
+    expect(to.h1[0]).toMatch(/\bto PDF\b/);
+    expect(from.h1[0]).toMatch(/\bPDFs? (into|to) /);
+    expect(categoryPageCopy["convert-to"].title).toMatch(/\bto PDF\b/);
+    const owning = ids.filter((id) =>
+      categoryPageCopy[id].keywords.some((k) => /pdf converter/i.test(k)),
+    );
+    expect(owning).toEqual(["convert-from"]);
+  });
+
   it("each page has one unique H1 and headings that do not skip a level", async () => {
     const h1s = new Set<string>();
     for (const id of ids) {
