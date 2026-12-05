@@ -226,7 +226,11 @@ describe("a page that says tick names a checkbox that exists", () => {
     // sheet, One sheet per page, Excel's sheet layout pair, Webpage to PDF's
     // capture group, the OCR-first switches — and each stayed under 40 alone.
     // The bound still catches a discovery bug that multiplies the set.
-    expect(CHECKBOXES.length).toBeLessThan(60);
+    // Raised 60 -> 100 on 2026-12-05 when audit wave 4 lane w3 (#420) met
+    // main: 60 members, printed and read, every one a real checkbox (the new
+    // ones: Create Forms' edit-existing-fields panel, Flatten only pages with
+    // boxes). A doubled set (120) still fails.
+    expect(CHECKBOXES.length).toBeLessThan(100);
     // Every checkbox resolved to at least one name, so none is invisible.
     expect(CHECKBOXES.filter((c) => c.labels.length === 0)).toEqual([]);
     // Positive controls: a plain <label>, a nested <span> label, and one
