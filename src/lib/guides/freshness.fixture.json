@@ -56,8 +56,8 @@
     "updated": "2026-11-28"
   },
   "how-to-convert-bangla-pdf-to-word": {
-    "contentHash": "74d33d08227f1431feb885ca93399d6d2737b11f680706722936be9a4964de22",
-    "updated": "2026-11-15"
+    "contentHash": "2a67fe9061397bb5f74b8c40494fb3cb155a041dec1c894f1799dde9294d012c",
+    "updated": "2026-11-29"
   },
   "how-to-convert-excel-to-pdf": {
     "contentHash": "200bab6dbdeb1f770410baf95ade16641bdbf94574fde140c4d94d49d272748e",
@@ -164,8 +164,8 @@
     "updated": "2026-11-22"
   },
   "how-to-highlight-text-in-a-pdf": {
-    "contentHash": "95e4c42d040b3bc28cc695706ddf750ea50b63fa03ebaaa2fc2b9064b9595e59",
-    "updated": "2026-11-08"
+    "contentHash": "7ead879b28bfb0c6e107fe5c3597c04b05a234ef0fedc673cbcd1388eeb72212",
+    "updated": "2026-11-29"
   },
   "how-to-make-a-scanned-pdf-searchable": {
     "contentHash": "4da414c4cc486259454c1d74d0fde96581072f1b163ea71496fbaf655bb64c29",
@@ -262,5 +262,13 @@
   "how-to-straighten-a-scanned-pdf": {
     "contentHash": "56b4765e17c64aa8e558dd98edcbc13ef288f20384302439fe62dcc0fef35f22",
     "updated": "2026-11-22"
+  },
+  "how-to-translate-a-pdf-from-english-to-bangla": {
+    "contentHash": "f4b9c9d1024e92ee70cdec6afe2e8e5058a0b36dd5ddb8d7dd541192254881fc",
+    "updated": "2026-11-29"
+  },
+  "how-to-extract-text-from-a-bangla-pdf": {
+    "contentHash": "ab3830f75b2ff10067d98fc570b6534de60805867d88c9bcf061b4680ea7c6f7",
+    "updated": "2026-11-29"
   }
 }

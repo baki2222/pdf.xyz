@@ -43,7 +43,7 @@ import {
  *    aria-disabled (WorkerRunButton) and shows a spinner for the entire
  *    runSecurityJob call (upload, poll, download), its label following the
  *    phase. The badge reads "Secure
- *    worker" in production ("Local-dev worker" locally).
+ *    server" in production ("Local-dev server" locally).
  *  - options: src/lib/jobs/pdf-security.ts parseUnlockPdfOptions — password
  *    required, non-empty, no control characters, at most
  *    MAX_PDF_PASSWORD_BYTES UTF-8 bytes. Output name: unlockedOutputName →

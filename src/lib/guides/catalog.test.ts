@@ -135,7 +135,18 @@ describe("the guides catalogue is structurally sound", () => {
     // job since 2026-10-24, and "scanned pdf to word" / "ocr pdf to word" had
     // no page; the Bangla guide answers a language, not the general search.
     // Checked against WORD_OCR_LABEL, WORD_OCR_HINT and the Word panel.
-    expect(slugs.length).toBeLessThanOrEqual(66);
+    // Revisited 2026-11-29 (audit search-demand#10): "How to translate a PDF
+    // from English to Bangla and back" and "How to extract text from a Bangla
+    // PDF" (66 -> 68). "translate pdf english to bangla" and "pdf to text
+    // bangla" had no page; the translate guide names no Bengali term and the
+    // Bangla guide is PDF to Word. One translate guide covers both
+    // directions rather than two that differ only in direction. Each fact is
+    // read through `bangla-facts.ts` and held by `bangla-guides.test.ts`.
+    // The same audit's per-size pages (search-demand#2) were NOT added: the
+    // 2026-11-17 hub design and the per-size gate in
+    // size-guide-titles.test.ts ("THE GATE FOR ANY FUTURE PER-SIZE URL")
+    // refuse pages that differ only in the number.
+    expect(slugs.length).toBeLessThanOrEqual(68);
     for (const guide of guides) {
       expect(
         copyStrings(guide).length,
