@@ -58,6 +58,13 @@ interface PageTileBase {
   selected?: boolean;
   /** Called on click/Enter/Space; `shiftKey` powers range selection. */
   onSelect?: (shiftKey: boolean) => void;
+  /**
+   * A pointer press on the page picture, for a tile whose own buttons sit in
+   * its action row (Organize Pages selects the page with it, as other PDF
+   * tools do, review of lane w1 finding 7). Pointer only: the keyboard has
+   * the tile's own select button.
+   */
+  onPicturePress?: (event: React.MouseEvent) => void;
   /** Accessible name override (used by sortable tiles to announce position). */
   ariaLabel?: string;
   cornerBadge?: ReactNode;
@@ -130,6 +137,7 @@ export function PageTile({
   selectable = false,
   selected = false,
   onSelect,
+  onPicturePress,
   ariaLabel,
   cornerBadge,
   actions,
@@ -261,7 +269,14 @@ export function PageTile({
         </span>
       )}
 
-      <div className="grid aspect-square w-full place-items-center overflow-hidden">
+      <div
+        data-page-picture=""
+        onClick={onPicturePress}
+        className={cn(
+          "grid aspect-square w-full place-items-center overflow-hidden",
+          onPicturePress && !draggable && "cursor-pointer",
+        )}
+      >
         {blankSheet ? (
           <div
             data-blank-sheet=""

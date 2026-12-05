@@ -3,14 +3,13 @@
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { Download, Layers, ShieldCheck, TriangleAlert } from "lucide-react";
+// The engine loads when a file is inspected or flattened, not with the page.
+import type { FlattenResult, FormInspection } from "@/lib/pdf/flatten";
 import {
   DYNAMIC_XFA_MESSAGE,
   flattenDownloadName,
-  flattenPdf,
-  inspectForm,
-  type FlattenResult,
-  type FormInspection,
-} from "@/lib/pdf/flatten";
+} from "@/lib/pdf/flatten-copy";
+import type { ImagesOutcome } from "./flatten-images-panel";
 import { downloadBytes } from "@/lib/pdf/browser";
 import { buttonVariants } from "@/components/ui/button";
 import { formatBytes } from "@/lib/utils";
@@ -62,6 +61,9 @@ const FlattenBatch = dynamic(
 );
 const batch = (props: SinglePdfBatch) => <FlattenBatch {...props} />;
 
+/** "Flatten to images" (audit flatten-pdf#4): its own chunk, see there. */
+type ImagesPanel = typeof import("./flatten-images-panel");
+
 export function FlattenRunner() {
   return (
     <SinglePdfRunner
@@ -82,16 +84,26 @@ export function FlattenEditor({
   pdf: LoadedPdf;
   onReset: () => void;
 }) {
-  const { busy, error, result, run, reset } = useAsyncRun<FlattenResult>();
+  const { busy, error, result, run, reset } = useAsyncRun<
+    FlattenResult | ImagesOutcome
+  >();
   const [inspection, setInspection] = useState<FormInspection | null>(null);
   const [countError, setCountError] = useState<string | null>(null);
   // Off by default (audit flatten-pdf#3): fields only, as the page has
   // always said; ticked, comments and markup are drawn in too.
   const [markup, setMarkup] = useState(false);
+  // Audit flatten-pdf#4: the resolution "Flatten to images" will use, or
+  // null for "Flatten form fields"; the choice and the run are its chunk's.
+  const [imagesDpi, setImagesDpi] = useState<number | null>(null);
+  const [panel, setPanel] = useState<ImagesPanel | null>(null);
+  useEffect(() => {
+    import("./flatten-images-panel").then(setPanel, () => {});
+  }, []);
 
   useEffect(() => {
     let alive = true;
-    inspectForm(pdf.bytes)
+    import("@/lib/pdf/flatten")
+      .then((engine) => engine.inspectForm(pdf.bytes))
       .then((found) => {
         if (alive) setInspection(found);
       })
@@ -107,10 +119,30 @@ export function FlattenEditor({
   }, [pdf.bytes]);
 
   const onRun = () => {
-    void run(() => flattenPdf(pdf.bytes, { annotations: markup }));
+    if (imagesDpi !== null && panel) {
+      void run(() => panel.runImages(pdf.bytes, imagesDpi));
+      return;
+    }
+    void run(async () =>
+      (await import("@/lib/pdf/flatten")).flattenPdf(pdf.bytes, {
+        annotations: markup,
+      }),
+    );
   };
 
-  if (result) {
+  if (result && "images" in result && panel) {
+    return (
+      <panel.ImagesResult
+        result={result}
+        pdf={pdf}
+        signedWarning={SIGNED_PDF_WARNING}
+        onReset={onReset}
+        onAdjust={reset}
+      />
+    );
+  }
+
+  if (result && !("images" in result)) {
     const flattened =
       result.flattenedFields > 0 || result.flattenedAnnotations > 0;
     const markupDone =
@@ -285,12 +317,16 @@ export function FlattenEditor({
         )}
       </RunnerSection>
 
-      <CheckboxField
-        label="Also flatten comments and markup"
-        checked={markup}
-        onChange={setMarkup}
-        hint={FLATTEN_MARKUP_HINT}
-      />
+      {panel && <panel.FlattenMethodChoice onChange={setImagesDpi} />}
+
+      {imagesDpi === null && (
+        <CheckboxField
+          label="Also flatten comments and markup"
+          checked={markup}
+          onChange={setMarkup}
+          hint={FLATTEN_MARKUP_HINT}
+        />
+      )}
 
       <PrivacyLine>
         Flattening happens on your device — the PDF never leaves your browser.
@@ -304,16 +340,20 @@ export function FlattenEditor({
             onClick={onRun}
             busy={busy}
             disabled={blocked}
-            busyLabel={resaveOnly ? "Saving…" : "Flattening…"}
+            busyLabel={
+              resaveOnly && imagesDpi === null ? "Saving…" : "Flattening…"
+            }
           >
             <Layers className="size-4" aria-hidden />
-            {resaveOnly
-              ? "Re-save PDF"
-              : markup && (inspection?.annotations ?? 0) > 0
-                ? fillable === 0
-                  ? "Flatten comments and markup"
-                  : "Flatten fields and markup"
-                : "Flatten form fields"}
+            {imagesDpi !== null
+              ? "Flatten to images"
+              : resaveOnly
+                ? "Re-save PDF"
+                : markup && (inspection?.annotations ?? 0) > 0
+                  ? fillable === 0
+                    ? "Flatten comments and markup"
+                    : "Flatten fields and markup"
+                  : "Flatten form fields"}
           </RunButton>
         </div>
       </RunBar>

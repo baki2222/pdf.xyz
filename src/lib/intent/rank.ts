@@ -206,6 +206,12 @@ function priorFor(
   if (tool.slug === JPG_TO_PDF) return anyJpg ? IMAGES_TO_PDF : OTHER;
   if (tool.slug === PNG_TO_PDF) return anyJpg ? OTHER : IMAGES_TO_PDF;
   const pdfs = basis.filter(isPdf).length;
+  // Merge PDF takes photos beside PDFs (audit merge-pdf#4): a PDF and a
+  // photo are two files to join, as two PDFs are.
+  if (tool.handoffMode === "collect" && pdfs >= 1 && basis.length >= 2) {
+    const many = MANY_PDFS[tool.slug];
+    if (many !== undefined) return many;
+  }
   if (pdfs >= 2) {
     const many = MANY_PDFS[tool.slug];
     if (many !== undefined) return many;
@@ -403,6 +409,11 @@ export function rankForFiles<T extends ToolIndexEntry>(
       over.set(f.id, entry);
     }
     if (within.length === 0) continue;
+    // Merge PDF takes JPG and PNG photos beside PDFs (audit merge-pdf#4),
+    // but photos with no PDF are Image to PDF's job: one photo has nothing
+    // to join, and a photo over Image to PDF's own limit is refused when
+    // Merge turns it into a page, whatever Merge's file ceiling says.
+    if (tool.handoffMode === "collect" && !within.some(isPdf)) continue;
 
     const reasons = within.map((f) => blockFor(tool, f));
     const open = within.filter((_, i) => reasons[i] === null);

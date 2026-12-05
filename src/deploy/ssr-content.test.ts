@@ -27,6 +27,7 @@ import { describe, expect, it } from "vitest";
 import { categories, getAllToolSlugs, getToolsByCategory } from "@/lib/tools";
 import { prerenderedPages } from "../../scripts/page-weight";
 import {
+  clientReferenceLeaks,
   pageContent,
   removals,
   snapshotBuild,
@@ -154,6 +155,43 @@ describe("removals() fails a loss and allows a gain", () => {
       "gone.html: the page is no longer prerendered",
     ]);
   });
+});
+
+describe("no built page prints a client reference's error stub", () => {
+  // Review of lane w1, 2026-11-29: Scan to PDF's content imported two labels
+  // from a "use client" module, and the served page said "press
+  // function(){throw Error("Attempted to call CAMERA_CAPTURE_LABEL() from
+  // the server ..." in its steps, its FAQ and its JSON-LD. Every vitest guard
+  // read the content module in node, where the labels are plain strings; only
+  // the built page shows what a reader and a crawler receive.
+  const built = existsSync(path.join(NEXT_DIR, "server", "app"));
+
+  it("positive control: the detector names the export in React's stub", () => {
+    const stub =
+      'press function(){throw Error("Attempted to call CAMERA_CAPTURE_LABEL() from the server but CAMERA_CAPTURE_LABEL is on the client. It\'s not possible")}';
+    expect(clientReferenceLeaks(`<p>${stub}</p>`)).toEqual([
+      "CAMERA_CAPTURE_LABEL",
+    ]);
+    expect(
+      clientReferenceLeaks("<p>press Capture page, then Done</p>"),
+    ).toEqual([]);
+  });
+
+  it("every prerendered page is free of it", () => {
+    if (!built) return;
+    const pages = prerenderedPages(NEXT_DIR);
+    // Health: the whole site, not a truncated read (same floor as below).
+    expect(pages.length).toBeGreaterThanOrEqual(60);
+    const leaks = pages.flatMap((html) =>
+      clientReferenceLeaks(
+        readFileSync(path.join(NEXT_DIR, "server", "app", html), "utf8"),
+      ).map((name) => `${html}: ${name}`),
+    );
+    expect(
+      [...new Set(leaks)],
+      'a server module used a "use client" export as a value; move it to a module without "use client"',
+    ).toEqual([]);
+  }, 30_000);
 });
 
 describe("the build keeps every piece of server-rendered content the baseline recorded", () => {

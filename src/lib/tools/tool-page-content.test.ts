@@ -977,7 +977,11 @@ describe("flatten-pdf: the FAQ is what flattening does", () => {
     );
   });
 
-  it("refuses a text field in each script the answer names, when flattening has to draw it", async () => {
+  // INVERTED 2026-11-29 (audit flatten-pdf#5), history kept below. It was
+  // "refuses a text field in each script the answer names": every named
+  // script refused the whole document. Now each is DRAWN with an embedded
+  // face, and only a field no shipped face can draw (Arabic) is left live.
+  it("draws a text field in each script the answer names, when flattening has to redraw it", async () => {
     // CHANGED 2026-09-27 where this test (copy lane) met the flatten fix merged
     // beside it, history kept. The fixture here set a value without redrawing
     // its appearance and saved with `updateFieldAppearances: false`: a field
@@ -1015,12 +1019,17 @@ describe("flatten-pdf: the FAQ is what flattening does", () => {
       return doc.save({ updateFieldAppearances: false });
     };
     for (const [script, sample] of Object.entries(SAMPLES)) {
-      await expect(flattenPdf(await filled(sample)), script).rejects.toThrow(
-        /outside it/,
-      );
+      const drawn = await flattenPdf(await filled(sample));
+      expect(drawn.skipped, script).toEqual([]);
+      expect(drawn.flattenedFields, script).toBe(1);
     }
-    // CONTROL: the same field with a Latin value flattens, so the refusal
-    // above is the script's doing and not the fixture's.
+    // CONTROL: a right-to-left answer, which the same answer says is left
+    // interactive, IS left — so the passes above are the scripts' doing and
+    // not a flatten that never redraws anything.
+    const arabic = await flattenPdf(await filled("مرحبا"));
+    expect(arabic.flattenedFields).toBe(0);
+    expect(arabic.skipped.map((s) => s.name)).toEqual(["name"]);
+    expect(answers).toMatch(/such as Arabic or Hebrew, is left interactive/);
     const latin = await flattenPdf(await filled("Ada"));
     expect(latin.flattenedFields).toBe(1);
 

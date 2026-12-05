@@ -1002,6 +1002,17 @@ describe("no tool page loads a table of every tool", () => {
  * old bound; main was not rebuilt here. The new bound leaves 59 B over this
  * reading, the precedents' 62 and 63. Not measured on CI.
  *
+ * RAISED on 2026-11-29, 34.41 -> 34.47 KB (35,236 -> 35,297 B), FOR THE
+ * OWNER TO CONFIRM, by audit wave 4 lane w1: the catalogue rows the ticket
+ * loads read accept ["PDF", "JPG", "JPEG", "PNG"] for Merge PDF (photos join
+ * the list, merge-pdf#4) and ["JPG", "JPEG", "PNG", "WEBP", "GIF", "BMP"]
+ * for Scan to PDF (scan-to-pdf#3), and the ranking the ticket runs
+ * (intent/rank.ts) offers Merge for a PDF plus a photo but not for photos
+ * alone. The branch's eight counted chunks read 35,248 B on this machine
+ * (fresh .next, E:/pdf.xyz-worktrees/wa4a, merged with main ff632cf0), 12 B
+ * over the old bound; main was not rebuilt here. The new bound leaves 49 B
+ * over this reading, above the ~25 B CI reads higher. Not measured on CI.
+ *
  * RAISED on 2026-11-29, 34.41 -> 34.51 KB (35,236 -> 35,338 B), FOR THE
  * OWNER TO CONFIRM, by audit wave 2 powerpoint-to-pdf#2: PowerPoint Show and
  * template files are formats of their own (PPSX, POTX, PPS, POT), so the
@@ -1012,8 +1023,14 @@ describe("no tool page loads a table of every tool", () => {
  * .next, E:/pdf.xyz-worktrees/wa4e), 42 B over the old bound; main was not
  * rebuilt here. The new bound leaves 60 B over this reading, the
  * precedents' 59 to 63. Not measured on CI.
+ *
+ * MERGED on 2026-12-05 (#421 met #417): both raises started from 35,236 B.
+ * The merged tree's eight counted chunks read 35,351 B (fresh .next,
+ * E:/pdf.xyz-worktrees/wa4e merged with main 936a5bb7), more than the two
+ * raises' sum (gzip windows shift). 34.51 -> 34.58 KB (35,410 B) leaves
+ * 59 B over this reading, as the precedents do.
  */
-const TICKET_FETCH_GZ_KB = 34.51;
+const TICKET_FETCH_GZ_KB = 34.58;
 
 describe("the ticket's on-demand fetch is bounded", () => {
   const built = existsSync(path.join(NEXT_DIR, "server", "app"));

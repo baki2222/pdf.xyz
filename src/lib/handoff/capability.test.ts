@@ -4,6 +4,7 @@ import { isLikelyTextFile } from "@/components/tools/runner/text-to-pdf-runner";
 import {
   EXTRA_MIMES,
   UNSUPPORTED_SIGNS,
+  converterToPdf,
   formatOf,
   toolAcceptsFormat,
 } from "@/lib/intent/formats";
@@ -13,6 +14,8 @@ import {
 } from "@/lib/jobs/mime-by-format";
 import { isLikelyPdf } from "@/lib/pdf/files";
 import { isImageAllowedForKind } from "@/lib/pdf/image-to-pdf";
+import { partitionMergeFiles } from "@/components/tools/runner/merge-inputs";
+import { isScanPhotoFile } from "@/lib/pdf/scan-formats";
 import {
   getRunnerKind,
   supportedToolSlugs,
@@ -20,6 +23,7 @@ import {
 } from "@/lib/pdf/registry";
 import { WORKER_BATCH_TOOLS } from "@/lib/batch/tools";
 import { getAllToolSlugs, getToolBySlug } from "@/lib/tools";
+import { tools } from "@/lib/tools/catalog";
 import { panelDispatchArms } from "@/tests/worker-panel-dispatch";
 import { eligibleFilesFor, handoffCapabilityFor } from "./capability";
 
@@ -221,9 +225,20 @@ describe("eligibleFilesFor", () => {
   const pdfByExt = { name: "b.PDF", type: "" };
   const png = { name: "c.png", type: "image/png" };
 
+  // INVERTED 2026-11-29 (audit merge-pdf#4): this held Merge PDF to PDFs
+  // only. Merge now takes JPG and PNG photos too (each a one-page PDF), so
+  // the PDF-only case is held on Compress PDF and Merge carries the photo.
   it("keeps only PDFs for a supported PDF tool", () => {
+    expect(eligibleFilesFor("compress-pdf", [pdf, png, pdfByExt])).toEqual([
+      pdf,
+      pdfByExt,
+    ]);
+  });
+
+  it("carries PDFs and photos to Merge PDF, which takes both", () => {
     expect(eligibleFilesFor("merge-pdf", [pdf, png, pdfByExt])).toEqual([
       pdf,
+      png,
       pdfByExt,
     ]);
   });
@@ -416,7 +431,9 @@ const RUNNER_OPENS: Record<
   RunnerKind,
   (file: { name: string; type: string }) => boolean
 > = {
-  merge: isLikelyPdf,
+  // The list's own gate (audit merge-pdf#4): PDFs, JPGs and PNGs.
+  merge: (file) =>
+    partitionMergeFiles([{ ...file, size: 1 }]).accepted.length === 1,
   split: isLikelyPdf,
   rotate: isLikelyPdf,
   "delete-pages": isLikelyPdf,
@@ -444,7 +461,8 @@ const RUNNER_OPENS: Record<
   edit: isLikelyPdf,
   "extract-images": isLikelyPdf,
   compare: isLikelyPdf,
-  scan: (file) => isImageAllowedForKind("jpg", file),
+  // The scan gate itself (audit scan-to-pdf#3), not Image to PDF's wider one.
+  scan: isScanPhotoFile,
   metadata: isLikelyPdf,
   resize: isLikelyPdf,
   "n-up": isLikelyPdf,
@@ -513,11 +531,20 @@ describe("eligibility is derived from the catalogue's accept row", () => {
     expect(refusals).toEqual([]);
   });
 
-  it("sends a Markdown file typed text/plain to Markdown to PDF, not Text to PDF", () => {
-    // The per-slug regexes sent it to both: Text to PDF matched the declared
-    // type, Markdown to PDF the name. The name is the more specific claim.
+  it("a Markdown file typed text/plain goes to both text tools, and the PDF converter for it is still Markdown to PDF", () => {
+    // INVERTED 2026-11-29 (audit text-to-pdf#5). It read "sends a Markdown
+    // file typed text/plain to Markdown to PDF, not Text to PDF" and asserted
+    // `carried("text-to-pdf", draft)` was false: the per-slug regexes had
+    // sent it to both (Text to PDF matched the declared type, Markdown to PDF
+    // the name), and the name was the more specific claim. Text to PDF now
+    // lists MD in its accept row and prints a .md as the plain text it is,
+    // so carrying it there is right; what must not change is which tool a
+    // dropped .md is offered FIRST, the one whose own format it is.
     const draft = { name: "draft.md", type: "text/plain" };
     expect(carried("markdown-to-pdf", draft)).toBe(true);
-    expect(carried("text-to-pdf", draft)).toBe(false);
+    expect(carried("text-to-pdf", draft)).toBe(true);
+    expect(converterToPdf(formatOf(draft).format, tools)?.slug).toBe(
+      "markdown-to-pdf",
+    );
   });
 });

@@ -18,6 +18,7 @@ import {
   stepText,
 } from "@/lib/tools/page-copy";
 import { buildSplitParts, oddEvenParts } from "@/lib/pdf/split-parts";
+import { matchedTextTitle, splitFileNames } from "@/lib/pdf/split-names";
 import { guides } from "@/lib/guides/catalog";
 
 const WORDS = [
@@ -116,7 +117,41 @@ describe("Split PDF's file-name answer is what the code names the files", () => 
       ...Array.from({ length: 10 }, (_, i) => ({ start: 3 + i, end: 3 + i })),
       { start: 39, end: 39 },
     ]).map((p) => p.name);
-    const known = new Set([titled, ...sides, ...spans]);
+    // The name pattern's examples (audit split-pdf#5, 2026-11-29): each
+    // pattern the answer quotes, run through the runner's own namer.
+    const patterns = [...answer!.matchAll(/(\S*\{n\}\S*) gives\b/g)].map(
+      (m) => m[1]!,
+    );
+    expect(patterns, "the answer shows a pattern example").toHaveLength(1);
+    const patterned = splitFileNames(
+      "report",
+      [{ indices: [0] }, { indices: [1] }],
+      patterns[0]!,
+    );
+    const repeated = splitFileNames(
+      "report",
+      [{ indices: [0] }, { indices: [1] }],
+      "invoice",
+    );
+    const known = new Set([titled, ...sides, ...spans, ...patterned]);
+    for (const name of patterned) expect(answer).toContain(name);
+    expect(answer).toContain(repeated[1]);
+    // By text: the quoted name is the namer's for the quoted line.
+    const line = /has the line (.+?) becomes (\S+ \S+ \S+\.pdf)/.exec(answer!);
+    expect(line, "the answer shows a By text name").toBeTruthy();
+    const [, quotedLine, quotedName] = line!;
+    const [built] = splitFileNames(
+      "statement",
+      [
+        {
+          indices: [0, 1],
+          title: matchedTextTitle(`x\n${quotedLine}\ny`, quotedLine!, false),
+        },
+      ],
+      "",
+    );
+    expect(quotedName).toBe(built);
+    expect(answer).toContain("Name each file after the text it starts with");
     // Spaces allowed: a bookmark name usually has one ("report-2-Chapter
     // 2.pdf"), and a scan stopping at a space could not see it (review of
     // 4ba1773f).

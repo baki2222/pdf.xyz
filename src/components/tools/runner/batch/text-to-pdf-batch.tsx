@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Info } from "lucide-react";
 import { withNote, type NotedResult } from "@/lib/batch";
 import {
@@ -16,9 +16,13 @@ import { decodeTextFile, describeDecoding } from "@/lib/text/decode-text-file";
 import { MAX_SOURCE_BYTES, MAX_SOURCE_MB } from "@/lib/tools/limits";
 import { formatBytes } from "@/lib/utils";
 import type { Arrival } from "../handoff-notice";
-import { isLikelyTextFile } from "../text-to-pdf-runner";
+import { headLooksBinary, isLikelyTextFile } from "@/lib/text/plain-text-gate";
+import { binaryReason, notTextReason } from "../text-file-reasons";
+import { PdfEngineError } from "@/lib/pdf/engine";
 import { useBatchRunner, type BatchUnit } from "../use-batch-runner";
 import { BatchView } from "./batch-view";
+import { TextCombine } from "./text-combine";
+import { ChipButton, RunnerSection } from "../runner-kit";
 import { batchHalt } from "./halt";
 
 /** What Text to PDF's batch is handed when two or more text files arrive. */
@@ -55,7 +59,7 @@ export function partitionTextFiles(files: readonly File[]): {
     if (!isLikelyTextFile(file))
       rejected.push({
         file,
-        reason: "It isn't a plain text file — choose a .txt file.",
+        reason: notTextReason(file.name, { row: true }),
       });
     else if (file.size > MAX_SOURCE_BYTES)
       rejected.push({
@@ -77,7 +81,8 @@ const rowOutputs = (row: TextBatchRow) => [{ name: row.name, blob: row.blob }];
  * encoding was a guess) and laid out by the same `textToPdf`. Files that
  * are not plain text, or past the size the editor converts, are listed with
  * the editor's reason; past the batch's count or total, with the cap's.
- * To make ONE PDF of several texts, the result goes on to Merge PDF.
+ * To make ONE PDF of several texts, "One combined PDF" swaps the list for
+ * `TextCombine` (audit text-to-pdf#4), which makes it here.
  */
 export function TextToPdfBatch({
   files,
@@ -110,6 +115,9 @@ export function TextToPdfBatch({
 
   const run = useCallback(
     async (file: File): Promise<TextBatchRow | NotedResult<TextBatchRow>> => {
+      // The bytes half of the gate (audit text-to-pdf#5): a file named as
+      // text whose data is not is this row's error, in the editor's words.
+      if (await headLooksBinary(file)) throw new PdfEngineError(binaryReason());
       const decoded = await decodeTextFile(file, { keepFormFeeds: true });
       const name = file.name || "text.txt";
       const bytes = await textToPdf(decoded.text, {
@@ -131,6 +139,34 @@ export function TextToPdfBatch({
   const runner = useBatchRunner<TextBatchRow>(units, run, {
     haltOn: batchHalt,
   });
+  // One PDF per file, or one PDF of them all (audit text-to-pdf#4).
+  const [combine, setCombine] = useState(false);
+  const settings = (
+    <div className="flex flex-col gap-5">
+      <RunnerSection title="Output">
+        <div className="flex flex-wrap gap-2">
+          <ChipButton active={!combine} onClick={() => setCombine(false)}>
+            One PDF per file
+          </ChipButton>
+          <ChipButton active={combine} onClick={() => setCombine(true)}>
+            One combined PDF
+          </ChipButton>
+        </div>
+      </RunnerSection>
+      <TextPageSetup value={page} onChange={onPage} />
+    </div>
+  );
+
+  if (combine)
+    return (
+      <TextCombine
+        files={accepted}
+        rejected={rejected}
+        page={page}
+        settings={settings}
+        onReset={onReset}
+      />
+    );
 
   return (
     <BatchView<TextBatchRow>
@@ -138,14 +174,14 @@ export function TextToPdfBatch({
       arrivedCount={files.length}
       arrival={arrival}
       rejected={rejected}
-      settings={<TextPageSetup value={page} onChange={onPage} />}
+      settings={settings}
       banner={
         <div className="bg-panel border-line rounded-panel flex items-start gap-2.5 border p-4">
           <Info className="text-accent mt-0.5 size-4 shrink-0" aria-hidden />
           <p className="text-muted text-sm leading-relaxed">
             <span className="text-fg">Text to PDF</span> turns each text file
             into its own PDF, in turn, in your browser — nothing is uploaded. To
-            make one PDF of them, take the PDFs on to Merge PDF.
+            make one PDF of them, choose One combined PDF.
           </p>
         </div>
       }

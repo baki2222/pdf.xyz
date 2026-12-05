@@ -187,19 +187,43 @@ describe("the detectors can see what the answers say is gone (positive control)"
     expect(pageSubsetExists).toBe(true);
   });
 
-  it("redact asks the rasterizer for every page: it passes no page subset", () => {
+  // CHANGED 2026-11-29 (audit redact-pdf#6), history kept. This test was
+  // "redact asks the rasterizer for every page: it passes no page subset",
+  // read from redact.ts's source: the call carried no `pages` and no spread.
+  // "Flatten only pages with boxes" now passes a subset ON PURPOSE, so the
+  // source check would be red for the right reason and then deleted. The
+  // property it guarded — without that option, every page is asked for — is
+  // now asked of the ENGINE, through its rasterizer seam: what `redactPdf`
+  // hands the rasterizer, with and without the option. The predicate and its
+  // controls are kept, run over the new call site, so the spread is SEEN.
+  it("redact asks the rasterizer for every page unless only marked pages were chosen", async () => {
     const options = rasterizeCallOptions(
       readFileSync("src/lib/pdf/redact.ts", "utf8"),
     );
-    // Health: the call site was found, and it is the one with the paint hook.
     expect(options, "redact's rasterize(bytes, {…}) call").not.toBeNull();
     expect(options).toMatch(/onCanvas/);
-    expect(pagesOptionPassed(options!)).toBe(false);
-    // Positive controls: the predicate sees a subset, or a spread that could
-    // carry one.
-    expect(pagesOptionPassed(`${options}\n    pages: [0],`)).toBe(true);
-    expect(pagesOptionPassed(`${options}\n    pages,`)).toBe(true);
-    expect(pagesOptionPassed(`    ...opts,${options}`)).toBe(true);
+    // The call now carries a subset, conditionally: the predicate sees it.
+    expect(pagesOptionPassed(options!)).toBe(true);
+    expect(pagesOptionPassed(`    format: "jpg",\n    dpi: 72,`)).toBe(false);
+
+    const { redactPdf } = await import("@/lib/pdf/redact");
+    const doc = await PDFDocument.create();
+    for (let i = 0; i < SOURCE_PAGES; i++) doc.addPage([300, 400]);
+    const bytes = await doc.save();
+    const asked: (readonly number[] | undefined)[] = [];
+    const recorder = async (_: Uint8Array, opts: RasterizeOptions) => {
+      asked.push(opts.pages);
+      return [];
+    };
+    const box = { page: 2, x: 10, y: 10, width: 50, height: 20 };
+    await expect(
+      redactPdf(bytes, { rects: [box] }, recorder),
+    ).rejects.toThrow();
+    await expect(
+      redactPdf(bytes, { rects: [box], onlyMarkedPages: true }, recorder),
+    ).rejects.toThrow();
+    // Without the option: no subset, so every page. With it: page 2 only.
+    expect(asked).toEqual([undefined, [1]]);
   });
 });
 
