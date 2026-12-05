@@ -56,8 +56,11 @@ import { workerBatchPageSentence } from "@/lib/batch/worker-copy";
  *  - the upload's declared type comes from the file's extension
  *    (declaredContentTypeFor); a name not ending in .pdf never gets a slot.
  *  - the drop box shows whenever canRunPdfStructure is true; the badge then
- *    reads "Secure worker" in production and "Local-dev worker" locally, so
- *    the step names the check, not one badge label.
+ *    reads "Secure server" in production and "Local-dev server" locally
+ *    (badgeFor in worker-panel-shell.tsx), so the step names the live
+ *    site's label. Until 2026-11-29 this note named two labels the shell no
+ *    longer drew (audit optimize-web#7); optimize-web-badge-note.test.ts now
+ *    holds every quoted badge label here to the shell's own set.
  *  - the proof harness (scripts/worker-prove-tools.ts) checks only that the
  *    output is a PDF, not that it is linearized; the verification FAQ is
  *    written as a check for the reader to run, not as a result we observed.

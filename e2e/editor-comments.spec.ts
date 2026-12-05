@@ -9,7 +9,8 @@ import { CONSENT_STORAGE_KEY } from "../src/lib/analytics/consent";
  * "Save markups as comments", driven by hand through the live page and
  * proven on the bytes it downloads: a highlight dragged over a line of
  * text and a typed note, saved as comments, come back from pdf.js (in THIS
- * process) as a /Highlight snapped to the line and a /FreeText holding the
+ * process) as a /Highlight covering the whole box drawn, the line keeping a
+ * quad of its own (audit annotate-pdf#1), and a /FreeText holding the
  * words — not page text. On a /Rotate 90 page the comment sits where the
  * overlay showed it, ±1 pt. And the default, Flatten, writes no annotation.
  */
@@ -35,7 +36,7 @@ interface Annot {
   contents: string;
   /** Viewer frame, top-left origin, points. */
   box: { x: number; y: number; width: number; height: number };
-  quads: { y: number; height: number }[];
+  quads: { x: number; y: number; width: number; height: number }[];
 }
 
 async function readAnnotations(
@@ -77,7 +78,7 @@ async function readAnnotations(
           Math.max(...xs),
           Math.max(...ys),
         ]);
-        quads.push({ y: b.y, height: b.height });
+        quads.push(b);
       }
       return {
         subtype: String(a.subtype),
@@ -182,11 +183,36 @@ test("Annotate PDF: a highlight and a note saved as comments come back as /Highl
   const note = annots.find((a) => a.subtype === "FreeText")!;
   expect(note.contents).toBe(NOTE);
   expect(text).not.toContain(NOTE);
-  // Snapped to the line: one quad, the line's height, not the 50 pt box.
+  // INVERTED 2026-11-29 (audit annotate-pdf#1). This asserted "Snapped to
+  // the line: one quad, the line's height, not the 50 pt box": the slack
+  // the preview highlighted above and below the line, and left of it, was
+  // dropped from the saved file. Now the line keeps a quad of its own and
+  // the quads together are the box dragged (60,60 to 200,110), ±2 pt.
   const hl = annots.find((a) => a.subtype === "Highlight")!;
-  expect(hl.quads).toHaveLength(1);
-  expect(hl.quads[0]!.height).toBeLessThan(30);
-  expect(hl.quads[0]!.y).toBeGreaterThan(65);
+  const line = hl.quads.find((q) => q.height < 30 && q.y > 65);
+  expect(line).toBeDefined();
+  const TOL = 2;
+  expect(Math.abs(hl.box.x - 60)).toBeLessThanOrEqual(TOL);
+  expect(Math.abs(hl.box.y - 60)).toBeLessThanOrEqual(TOL);
+  expect(Math.abs(hl.box.width - 140)).toBeLessThanOrEqual(TOL);
+  expect(Math.abs(hl.box.height - 50)).toBeLessThanOrEqual(TOL);
+  const area = hl.quads.reduce((n, q) => n + q.width * q.height, 0);
+  expect(Math.abs(area - hl.box.width * hl.box.height)).toBeLessThan(
+    hl.box.width * hl.box.height * 0.01,
+  );
+  // Every point of a grid inside the box is in some quad.
+  for (let y = hl.box.y + 1; y < hl.box.y + hl.box.height - 1; y += 4)
+    for (let x = hl.box.x + 1; x < hl.box.x + hl.box.width - 1; x += 4)
+      expect(
+        hl.quads.some(
+          (q) =>
+            x >= q.x - 0.5 &&
+            x <= q.x + q.width + 0.5 &&
+            y >= q.y - 0.5 &&
+            y <= q.y + q.height + 0.5,
+        ),
+        `${x},${y}`,
+      ).toBe(true);
   expect(guard.pageErrors).toEqual([]);
   expect(guard.cspViolations()).toEqual([]);
 });

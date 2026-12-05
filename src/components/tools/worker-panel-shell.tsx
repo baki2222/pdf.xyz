@@ -117,7 +117,7 @@ export function WorkerPanelShell({
   description: ReactNode;
   /** Whether a status lets this panel run. Read once the status is known. */
   canRun: (status: WorkerStatus) => boolean;
-  /** The ready badge's words ("Secure worker"; OCR says "Available"). */
+  /** The ready badge's words ("Secure server"; OCR says "Available"). */
   readyLabel?: string;
   specRows: readonly SpecRowData[];
   /** A note under the spec rows (Protect's password lifetime, say). */

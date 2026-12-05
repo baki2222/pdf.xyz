@@ -572,6 +572,31 @@ export const GUIDE_META: readonly GuideMeta[] = [
     ],
   },
   {
+    slug: "how-to-translate-a-pdf-from-english-to-bangla",
+    title: "How to translate a PDF from English to Bangla and back",
+    primary: "translate-pdf",
+    keywords: [
+      "translate pdf english to bangla",
+      "translate pdf to bangla",
+      "translate pdf bangla to english",
+      "bengali to english pdf translation",
+      "english to bengali pdf translation",
+      "bangla pdf translator",
+    ],
+  },
+  {
+    slug: "how-to-extract-text-from-a-bangla-pdf",
+    title: "How to extract text from a Bangla PDF",
+    primary: "pdf-to-text",
+    keywords: [
+      "pdf to text bangla",
+      "bangla pdf to text",
+      "bengali pdf to text",
+      "extract bangla text from pdf",
+      "copy bangla text from pdf",
+    ],
+  },
+  {
     slug: "how-to-convert-excel-to-pdf",
     title: "How to convert Excel to PDF",
     primary: "excel-to-pdf",
