@@ -382,6 +382,16 @@ describe("Translate says how the PDF heads pages, with the per-job condition (sl
     expect(TRANSLATE_PAGE_HEADINGS).toMatch(/^In the PDF\b/);
   });
 
+  it("names the ZIP's two text files as carrying the same headings (translate-pdf#5)", () => {
+    // Added 2026-11-29 with `partsToZipText` and the heartbeat's
+    // `translateZipPageHeadings`. Until then the ZIP had no headings and
+    // the sentence named only the PDF. The file names are the ones the
+    // engine's README lists, so a renamed file reddens here.
+    expect(TRANSLATE_PAGE_HEADINGS).toMatch(
+      /\btranslation\.md and translation\.txt files in the ZIP carry the same headings\b/,
+    );
+  });
+
   it("the tool FAQ and the guide carry it verbatim", () => {
     const carriers = SURFACES.filter(
       (e) =>

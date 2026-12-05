@@ -1012,7 +1012,7 @@ export async function wrappedCellTablePdf(
  */
 export async function wordsOnlyTablePdf(
   figures: boolean,
-  rows: 3 | 4 = 4,
+  rows: 2 | 3 | 4 = 4,
 ): Promise<Uint8Array> {
   const table = [
     ["Name", "City", "Role", "Staff"],

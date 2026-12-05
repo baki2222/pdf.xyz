@@ -400,8 +400,13 @@ describe("pages of other sizes are fitted, centred, aspect kept", () => {
   it("places each page's picture through the fit, rotated pages included", async () => {
     const fixture = await mixedSizesPdf();
     const deck = await deckOf(fixture);
-    expect(deck.width).toBeCloseTo(720, 1);
-    expect(deck.height).toBeCloseTo(540, 1);
+    // INVERTED 2026-11-29 (audit wave 2 pdf-to-powerpoint#3): this read
+    // 720 × 540, page 1's size, which pinned the defect — every slide sized
+    // from page 1. The fixture's pages show 720 × 540, 595 × 842, 792 × 612
+    // and (a 612 × 792 page turned a quarter) 792 × 612, so the size most
+    // pages share is 792 × 612, and page 1 is the one fitted inside.
+    expect(deck.width).toBeCloseTo(792, 1);
+    expect(deck.height).toBeCloseTo(612, 1);
     fixture.pages.forEach((page, i) => {
       const want = onSlide(page.displayed, deck, page.images[0]!.shown);
       // A picture turned a quarter (a /Rotate 90 page turns its pictures)

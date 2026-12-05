@@ -15,6 +15,7 @@ import {
   type OfficeToPdfTool,
 } from "../office-conversion/engine";
 import { parseSheetLayout } from "../office-conversion/sheet-layout";
+import { parseSlideExport } from "../office-conversion/slide-export";
 import { parseCsvImportChoice } from "../office-conversion/csv-import";
 import {
   processorFail,
@@ -159,6 +160,18 @@ export function createOfficeConversionProcessor(
           message: csv.message,
           retryable: false,
         });
+      // PowerPoint's Include speaker notes and Include hidden slides (audit
+      // wave 2 powerpoint-to-pdf#3), refused the same way when malformed.
+      const slides =
+        input.tool === POWERPOINT_TO_PDF_TOOL
+          ? parseSlideExport(input.options)
+          : null;
+      if (slides && !slides.ok)
+        return processorFail({
+          code: "unprocessable_entity",
+          message: slides.message,
+          retryable: false,
+        });
       const run = await runOfficeToPdf(
         input.tool,
         file.bytes,
@@ -167,6 +180,7 @@ export function createOfficeConversionProcessor(
         input.signal,
         layout?.value,
         csv?.value,
+        slides?.value,
       );
       if (!run.ok) return processorFail(jobError(run));
       return processorOk(

@@ -52,6 +52,16 @@
  *      case reproduced history 1's hash, 49586f98…. The other four cases are
  *      unchanged.
  *        withheld     680153a9ee3dd3a8cc4edd5b4940773f869880832f309a88e5c7193a0a43c552
+ *   5. Re-recorded 2026-11-29 (audit wave 2 translate-pdf#5) after one
+ *      deliberate change: translation.md and translation.txt carry a heading
+ *      above each body naming its source pages ("## Pages 1–4" in the .md,
+ *      "Pages 1–4" in the .txt), as the PDF does. Proved to be the only moved
+ *      byte: with each heading line taken out again (`withoutHeadings`),
+ *      five cases reproduce history 4's hash exactly, and that is now
+ *      asserted below as `before`. The sixth, "empty early chunk", also
+ *      moved its ORDER on purpose: the gap notice now sits before chunk 2's
+ *      text, where its pages are, as the PDF already printed it (a heading
+ *      over main's order would name the wrong pages), so it has no `before`.
  *
  * Health: each case also asserts the shape it claims to be (call count, the
  * gap marker it should contain), so a fixture that silently stopped chunking
@@ -137,6 +147,26 @@ interface Case {
   calls: number;
   marker: RegExp | null;
   sha256: string;
+  /** History 4's hash, reproduced by this run with its page headings taken out. */
+  before?: string;
+}
+
+const NLc = String.fromCharCode(10);
+/** Every heading line partsToZipText writes ("## Page 2", "Pages 1–4"), with its blank line. */
+const HEADING = new RegExp(
+  "(^|" + NLc + ")(## )?Pages? [0-9][^" + NLc + "]*" + NLc + NLc,
+  "g",
+);
+
+/** The ZIP as history 4 wrote it: every page heading taken out of both files. */
+async function withoutHeadings(zipBytes: Uint8Array): Promise<Uint8Array> {
+  const zip = await JSZip.loadAsync(zipBytes);
+  const date = zip.file("translation.md")!.date;
+  for (const name of ["translation.md", "translation.txt"]) {
+    const text = await zip.file(name)!.async("string");
+    zip.file(name, text.replace(HEADING, "$1"), { date });
+  }
+  return new Uint8Array(await zip.generateAsync({ type: "uint8array" }));
 }
 
 const CASES: Case[] = [
@@ -152,6 +182,8 @@ const CASES: Case[] = [
     calls: 1,
     marker: null,
     sha256: "49819a24a2bb137fb19199432ff97610da6346698f4d90b40eebb4f89af1d8b9",
+    // No page plan (pages: []), so no heading: the one case that did not move.
+    before: "49819a24a2bb137fb19199432ff97610da6346698f4d90b40eebb4f89af1d8b9",
   },
   {
     name: "chunked",
@@ -160,7 +192,8 @@ const CASES: Case[] = [
     ),
     calls: 3,
     marker: null,
-    sha256: "5fae6d3be1d509ab5e7dbfe661942ab77355f7efef13e7c7445ef1164d5c58ea",
+    sha256: "680e265901c1d520a3f95fc4bf8d008c17170cfb47e233bb384f9e3161807746",
+    before: "5fae6d3be1d509ab5e7dbfe661942ab77355f7efef13e7c7445ef1164d5c58ea",
   },
   {
     name: "oversize gap",
@@ -171,7 +204,8 @@ const CASES: Case[] = [
     ]),
     calls: 2,
     marker: /Page 2 is not translated/,
-    sha256: "e05c3c7dc333ce6a7802904a85d424661db90f57d7cb64fb58ffe927fffb4974",
+    sha256: "543b1d5066312967ea730d3f2601ed1d2d9ed5ace2a08dddbfcebfdb13d0227d",
+    before: "e05c3c7dc333ce6a7802904a85d424661db90f57d7cb64fb58ffe927fffb4974",
   },
   {
     name: "withheld",
@@ -179,7 +213,8 @@ const CASES: Case[] = [
     limits: { delivery: { characters: 4_100 } },
     calls: 1,
     marker: /withheld|reserved|not translated/i,
-    sha256: "680153a9ee3dd3a8cc4edd5b4940773f869880832f309a88e5c7193a0a43c552",
+    sha256: "f4343e76786d309c27c15c90bf124f232bd256afde76cb10a8d7f4b07b07db22",
+    before: "680153a9ee3dd3a8cc4edd5b4940773f869880832f309a88e5c7193a0a43c552",
   },
   {
     name: "interrupted",
@@ -189,7 +224,8 @@ const CASES: Case[] = [
     failAt: 2,
     calls: 2,
     marker: /could not be translated/,
-    sha256: "fb0631be538e0b45065b629b6da02ac2c88ed1722df7c406c1f818d032dfe8d9",
+    sha256: "3e81155d426921b7bc57e59440bde5c3aed3f29e4ac0fcfcca5cdfdab26ef6a9",
+    before: "fb0631be538e0b45065b629b6da02ac2c88ed1722df7c406c1f818d032dfe8d9",
   },
   // Added 2026-11-15 (review r1): the one shape where the branch's assembly
   // placed bodies differently from main (an empty EARLY chunk). The hash was
@@ -203,11 +239,27 @@ const CASES: Case[] = [
     emptyAt: 1,
     calls: 3,
     marker: /could not be translated/,
-    sha256: "6a0c8cdac67f09721efd7197985be753f2894519454458e4a14008cd9a2a6916",
+    // History 4: 6a0c8cdac67f09721efd7197985be753f2894519454458e4a14008cd9a2a6916
+    sha256: "27d94b6b1fbf410f509463e4955a92b5554cf74482eae5aabc7591d749174e60",
   },
 ];
 
-describe("the translation ZIP's bytes do not move", () => {
+describe("the translation ZIP's bytes do not move, except by the page headings", () => {
+  it("withoutHeadings takes out the headings and nothing else (health)", () => {
+    const t = [
+      "Page 1",
+      "",
+      "Un.",
+      "",
+      "## Pages 2" + String.fromCharCode(0x2013) + "3",
+      "",
+      "Deux.",
+    ].join(NLc);
+    expect(t.replace(HEADING, "$1")).toBe(["Un.", "", "Deux."].join(NLc));
+    // a line that merely starts with a word is not a heading
+    expect("Pagesize 3".replace(HEADING, "$1")).toBe("Pagesize 3");
+  });
+
   it.each(CASES.map((c) => [c.name, c] as const))("%s", async (_, c) => {
     const provider = numbered(c.failAt, c.emptyAt);
     const run = await runTranslate(new Uint8Array([1]), OPTIONS, {
@@ -227,5 +279,11 @@ describe("the translation ZIP's bytes do not move", () => {
     if (c.marker) expect(md).toMatch(c.marker);
     const digest = createHash("sha256").update(run.output).digest("hex");
     expect(digest).toBe(c.sha256);
+    if (c.before) {
+      const old = createHash("sha256")
+        .update(await withoutHeadings(run.output))
+        .digest("hex");
+      expect(old, "only the page headings moved").toBe(c.before);
+    }
   });
 });

@@ -53,8 +53,10 @@
  *       "You chose pages 2 and 4 of 5."; the PDF's headings are exactly
  *       "Page 2", "Page 4";
  *   (2) ARM B, same pages, strip provider: delivered; headings exactly
- *       "Pages 2, 4"; no line names the range 2 to 4; translation.txt equals
- *       arm A's (the ZIP does not depend on the markers);
+ *       "Pages 2, 4"; no line names the range 2 to 4; arm A's translation.txt
+ *       is headed exactly "Page 2", "Page 4" and arm B's "Pages 2, 4", as
+ *       their PDFs are (audit wave 2 translate-pdf#5, 2026-11-29; until then
+ *       this step required arm B's .txt to EQUAL arm A's, the undivided ZIP);
  *   (3) POSITIVE CONTROL, no pages: delivered, the provider saw pages 2, 3, 4
  *       and 5, and the manifest has no `source.pagesSent`. This is what proves
  *       the recorder records: (1)'s "did not see page 3" is an absence;
@@ -157,7 +159,7 @@ export type PageRangeCheck =
   | "stage_b"
   | "headings_b"
   | "no_range_b"
-  | "zip_identity"
+  | "zip_headings"
   | "control_sent"
   | "control_manifest"
   | "beyond"
@@ -505,9 +507,12 @@ export async function probeTranslatePageRange(
     );
     check(
       "2",
-      "zip_identity",
-      a.zip.txt !== null && a.zip.txt === b.zip.txt,
-      "arm A's translation.txt equals arm B's",
+      "zip_headings",
+      a.zip.txt !== null &&
+        b.zip.txt !== null &&
+        headedPageByPage(a.zip.txt) &&
+        headedByChosenList(b.zip.txt),
+      `translation.txt is headed like the PDF: arm A ${JSON.stringify(a.zip.txt === null ? null : headingsOf(a.zip.txt))}, arm B ${JSON.stringify(b.zip.txt === null ? null : headingsOf(b.zip.txt))}`,
     );
 
     // (3) POSITIVE CONTROL

@@ -1737,14 +1737,17 @@ export const PDF_TO_WORD_TABLES_QUESTION =
 /**
  * Audit wave 2 pdf-to-word#2 (2026-11-28): the tables WITHOUT a column of
  * figures that PDF to Word writes as Word tables (`isTextTable` in
- * `workers/pdf-text/table-grid.ts`; heartbeat `docxTextTables`). Its two
- * numbers are held to `MIN_TEXT_TABLE_ROWS` and `MAX_TEXT_TABLE_CELL_WORDS`
- * by table-grid.test.ts ("the copy's numbers are the rule's"). Served by
+ * `workers/pdf-text/table-grid.ts`; heartbeat `docxTextTables`). Its
+ * numbers are held to `MIN_TEXT_TABLE_ROWS`, `MAX_TEXT_TABLE_CELL_WORDS`
+ * and `MAX_TEXT_TABLE_LONG_CELL_WORDS` by table-grid.test.ts ("the copy's
+ * numbers are the rule's"). CHANGED 2026-11-29 (second slice, heartbeat
+ * `docxTextTablesLoose`): three rows, not four, and a last column of short
+ * descriptions. Served by
  * `PDF_TO_WORD_KEEPS` and PDF to Word's intro and FAQ; the publish
  * workflow ships the worker image with the page, so it is stated plainly.
  */
 export const PDF_TO_WORD_TEXT_TABLE =
-  "at least four rows and three columns of short entries of up to three words each, such as a staff list of names, cities and roles";
+  "at least three rows and three columns of short entries of up to three words each, such as a staff list of names, cities and roles, whose last column may also hold a short description of up to twelve words";
 
 /**
  * The short wrapped-cell sentence, served by PDF to Word's intro and by
@@ -1969,7 +1972,7 @@ function workerFaq(tool: Tool): ToolFaqEntry[] {
       return [
         {
           question: "What goes on each slide?",
-          answer: `One slide per PDF page, in the same order, each the shape of the first page. A photo or screenshot on the page is a picture of its own on the slide, where the page shows it; every line of selectable text is a text box at its place, in its size, weight and colour, with its font matched rather than copied; and the page's other drawing, such as lines, boxes, backgrounds and stencilled images, comes as pictures. A page whose drawing would take more than ${MAX_LAYERS_PER_PAGE.toLocaleString("en-US")} such pictures to stack in order becomes one picture of the page instead, with its text in invisible text boxes over it, selectable but not shown. A picture too large for our server, or one it cannot decode, is left out, and the note beside the download names its page, except on a page our server cannot read before it is drawn, as in a damaged PDF, where a picture can be left out with no note. A page with nothing on it becomes an empty slide.`,
+          answer: `One slide per PDF page, in the same order, each the shape most of the pages share. A photo or screenshot on the page is a picture of its own on the slide, where the page shows it; every line of selectable text is a text box at its place, in its size, weight and colour, with its font matched rather than copied; and the page's other drawing, such as lines, boxes, backgrounds and stencilled images, comes as pictures. A page whose drawing would take more than ${MAX_LAYERS_PER_PAGE.toLocaleString("en-US")} such pictures to stack in order becomes one picture of the page instead, with its text in invisible text boxes over it, selectable but not shown. A picture too large for our server, or one it cannot decode, is left out, and the note beside the download names its page, except on a page our server cannot read before it is drawn, as in a damaged PDF, where a picture can be left out with no note. A page with nothing on it becomes an empty slide.`,
         },
         {
           question: `Can ${tool.name} convert a scanned PDF?`,

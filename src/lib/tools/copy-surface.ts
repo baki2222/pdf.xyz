@@ -294,6 +294,10 @@ export function copyFiles(): string[] {
     // reason options-proof.ts is. They moved out of
     // reading-order-capability.ts into ./probe-pdf in slice 4.
     path.join(ROOT, "src", "lib", "workers", "translate", "probe-pdf.ts"),
+    // EPUB to PDF's anchors probe book (2026-11-29, audit wave 2
+    // epub-to-pdf#2): its printed marks and filler lines, walked for the
+    // reason options-proof.ts is.
+    path.join(ROOT, "src", "lib", "workers", "epub", "anchor-proof.ts"),
     // Protect PDF's permission switch labels and their two "why it cannot
     // be turned off" sentences (2026-10-24), drawn by the panel and the page.
     path.join(ROOT, "src", "lib", "jobs", "pdf-permission-labels.ts"),
@@ -381,6 +385,17 @@ export function copyFiles(): string[] {
       "workers",
       "office-conversion",
       "csv-import.ts",
+    ),
+    // PowerPoint to PDF's Include speaker notes and Include hidden slides:
+    // the labels, their hints and the worker's refusals (2026-11-29, audit
+    // wave 2 powerpoint-to-pdf#3), drawn by the Office panel.
+    path.join(
+      ROOT,
+      "src",
+      "lib",
+      "workers",
+      "office-conversion",
+      "slide-export.ts",
     ),
     // PDF to PDF/A's level picker: its label and each level's hint
     // (2026-11-08, audit pdf-to-pdfa#1), drawn by the panel and the page.

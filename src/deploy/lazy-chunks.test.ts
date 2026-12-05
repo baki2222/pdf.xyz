@@ -1001,8 +1001,19 @@ describe("no tool page loads a table of every tool", () => {
  * on this machine (fresh .next, E:/pdf.xyz-worktrees/wa3a), 24 B over the
  * old bound; main was not rebuilt here. The new bound leaves 59 B over this
  * reading, the precedents' 62 and 63. Not measured on CI.
+ *
+ * RAISED on 2026-11-29, 34.41 -> 34.51 KB (35,236 -> 35,338 B), FOR THE
+ * OWNER TO CONFIRM, by audit wave 2 powerpoint-to-pdf#2: PowerPoint Show and
+ * template files are formats of their own (PPSX, POTX, PPS, POT), so the
+ * format tables the ticket loads to say what a file is (`intent/formats.ts`,
+ * `jobs/mime-by-format.ts`, the intake families and the sniffer's Office
+ * names) and the PowerPoint to PDF catalogue row carry four more entries.
+ * The branch's eight counted chunks read 35,278 B on this machine (fresh
+ * .next, E:/pdf.xyz-worktrees/wa4e), 42 B over the old bound; main was not
+ * rebuilt here. The new bound leaves 60 B over this reading, the
+ * precedents' 59 to 63. Not measured on CI.
  */
-const TICKET_FETCH_GZ_KB = 34.41;
+const TICKET_FETCH_GZ_KB = 34.51;
 
 describe("the ticket's on-demand fetch is bounded", () => {
   const built = existsSync(path.join(NEXT_DIR, "server", "app"));

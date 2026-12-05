@@ -18,7 +18,7 @@ import {
   type TranslateDeps,
 } from "./engine";
 import type { TranslatePdfResult } from "./pdf-render";
-import type { TypesetInput } from "./typeset";
+import { pageRangeLabel, type TypesetInput } from "./typeset";
 import {
   TRANSLATE_DEFAULT_MAX_OUTPUT_TOKENS,
   TRANSLATE_MAX_INPUT_CHARS,
@@ -916,11 +916,12 @@ describe("the reflowed PDF rides beside the ZIP, never instead of it", () => {
     expect(hashes.size).toBe(1);
   });
 
-  it("an empty early chunk: the PDF places bodies by their own pages, the ZIP keeps main's order", async () => {
+  it("an empty early chunk: the PDF and the ZIP both place bodies by their own pages", async () => {
     // Review r1, 2026-11-15. The one shape where the corrected assembly and
-    // main's disagree. The ZIP must stay main's byte for byte (pinned by hash
-    // in `package-bytes.characterisation.test.ts`, "empty early chunk"); the
-    // PDF prints page-range headings, which main's placement would make false.
+    // main's disagree. Until 2026-11-29 the ZIP stayed main's byte for byte,
+    // chunk 2's text ahead of the gap notice; since audit wave 2
+    // translate-pdf#5 the ZIP carries the PDF's page headings, which main's
+    // placement would make false, so it takes the corrected order too.
     const pages = Array.from({ length: 12 }, (_, i) => ({
       pageNumber: i + 1,
       text: "abcdefghijkl"[i]!.repeat(2000),
@@ -958,15 +959,21 @@ describe("the reflowed PDF rides beside the ZIP, never instead of it", () => {
     // Each body sits after the pages the empty chunk left as a gap.
     const gapEnd = pdfParts[0]!.pages[pdfParts[0]!.pages.length - 1]!;
     expect(pdfParts[1]!.pages[0]).toBe(gapEnd + 1);
-    // The ZIP: main's order, the second part ahead of the gap notice.
+    // The ZIP: the PDF's order, the gap notice first, then the second part
+    // under its own heading. (Was: "main's order, the second part ahead of
+    // the gap notice".)
     const md = await (
       await JSZip.loadAsync(run.output)
     )
       .file("translation.txt")!
       .async("string");
-    expect(md.indexOf("Partie 2")).toBeLessThan(
-      md.indexOf("could not be translated"),
+    expect(md.indexOf("could not be translated")).toBeGreaterThanOrEqual(0);
+    expect(md.indexOf("could not be translated")).toBeLessThan(
+      md.indexOf("Partie 2"),
     );
+    const heading = pageRangeLabel(pdfParts[1]!.pages as number[], null);
+    expect(md.split(String.fromCharCode(10))).toContain(heading);
+    expect(md.indexOf(heading)).toBeLessThan(md.indexOf("Partie 2"));
   });
 
   it("the provider receives byte-identical requests with and without the PDF dependency (zero model tokens)", async () => {

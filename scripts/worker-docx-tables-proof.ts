@@ -64,6 +64,10 @@
  *     `docxTextTables` (audit wave 2 pdf-to-word#2): a staff list with no
  *     column of figures is one Word table on the image's poppler, and the
  *     numbered list under it is in none — must be true.
+ * 11. `provesDocxTextTablesLoose` on the same deps — the heartbeat's
+ *     `docxTextTablesLoose` (pdf-to-word#2, second slice): a three-row
+ *     staff list and a table with a last column of descriptions are Word
+ *     tables — must be true.
  *
  * Exit codes: 0 = proven; 1 = a check failed; 2 = an engine is not
  * available in this image. Run by `.github/workflows/container.yml`; no
@@ -76,6 +80,7 @@ import {
   provesDocxTables,
   provesDocxTableWraps,
   provesDocxTextTables,
+  provesDocxTextTablesLoose,
   provesDocxTypefaces,
 } from "@/lib/workers/pdf-office-export/capability";
 import { readDocxStructure } from "@/lib/workers/pdf-office-export/docx-structure";
@@ -334,6 +339,11 @@ async function main(): Promise<number> {
   const textTables = await provesDocxTextTables(deps);
   console.log(`provesDocxTextTables: ${textTables}`);
   ok &&= textTables;
+  // 11. The heartbeat's docxTextTablesLoose (pdf-to-word#2, second slice):
+  // a three-row staff list and a last column of descriptions.
+  const looseTables = await provesDocxTextTablesLoose(deps);
+  console.log(`provesDocxTextTablesLoose: ${looseTables}`);
+  ok &&= looseTables;
   console.log(ok ? "PROVEN" : "FAIL");
   return ok ? 0 : 1;
 }

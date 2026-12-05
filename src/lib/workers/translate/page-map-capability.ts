@@ -60,11 +60,13 @@
  *  - `pdf_b`: exactly one "Pages 1–3" heading, no "Page N", and P1's, P2's
  *    and P3's tokens after it in order (a fallback that heads an empty body
  *    is not a fallback that works);
- *  - `zip_identity`: arm A's `translation.txt` equals arm B's (the ZIP keeps
- *    main's shape whatever the model did with the markers, seen at the
- *    consumer);
+ *  - `zip_headings`: arm A's `translation.txt` is headed page by page and
+ *    arm B's by the range, with the PDF's own predicates (audit wave 2
+ *    translate-pdf#5, 2026-11-29: the ZIP carries the PDF's headings). Until
+ *    that date this was `zip_identity`, arm A's file equal to arm B's, which
+ *    pinned the undivided ZIP the audit reported;
  *  - `zip_content`: arm A's `translation.txt` holds every page's tokens in
- *    order. Without it, `zip_identity` and `zip_clean` pass over two empty
+ *    order. Without it, `zip_clean` passes over two empty
  *    ZIPs;
  *  - `zip_clean`: neither ZIP's `translation.md`/`.txt` nor either PDF's text
  *    holds /pdfxyz/i after NFKC with whitespace and `\p{Cf}` removed (no
@@ -82,7 +84,7 @@
  *
  * A pass means: on this image, a multi-page chunk's PDF is headed page by
  * page when the model keeps the markers, and by range when it does not, and
- * the ZIP is the same either way. It does NOT mean a real model keeps the
+ * so is the ZIP's translation.txt. It does NOT mean a real model keeps the
  * markers (`results.ai.pageMap.verified / marked` on real jobs measures
  * that), that every target language keeps them, or that a page's words all
  * stay under its own heading when a model moves text across a marker.
@@ -132,7 +134,7 @@ export type PageMapCheck =
   | "wire_b"
   | "pdf_a"
   | "pdf_b"
-  | "zip_identity"
+  | "zip_headings"
   | "zip_content"
   | "zip_clean"
   | "control"
@@ -218,15 +220,15 @@ export const gluedBrokenBrandAnswer: PageMapAnswer = (segment) => {
 /**
  * What the probe must report with {@link gluedBrokenBrandAnswer} as arm A,
  * sorted: arm A falls back (wire_a), its PDF is headed by range (pdf_a), the
- * two arms read alike (control), and its ZIP joins the pages with a space
- * where arm B's has a blank line (zip_identity). Never zip_clean: no trace
+ * two arms read alike (control), and its ZIP is headed by range like arm
+ * B's (zip_headings). Never zip_clean: no trace
  * of the broken brand may reach a reader.
  */
 export const GLUED_FAILED: readonly PageMapCheck[] = [
   "control",
   "pdf_a",
   "wire_a",
-  "zip_identity",
+  "zip_headings",
 ];
 
 /**
@@ -425,8 +427,8 @@ async function runArm(
   answer: PageMapAnswer,
   deps: PageMapProbeDeps,
   extract: TranslateExtractor,
-  pdf: TranslatePdfDeps,
-  readPdfText: (bytes: Uint8Array) => Promise<string>,
+  pdf: TranslatePdfDeps | undefined,
+  readPdfText: ((bytes: Uint8Array) => Promise<string>) | undefined,
   input: Uint8Array,
   target: TranslateLanguage,
 ): Promise<ArmRun> {
@@ -448,7 +450,7 @@ async function runArm(
   const registry = build({
     extract,
     provider,
-    pdf,
+    ...(pdf ? { pdf } : {}),
     now: () => "1970-01-01T00:00:00.000Z",
   });
   const outcome = await runThroughExecutorOrder({
@@ -483,7 +485,8 @@ async function runArm(
     pageMap: sanitizeJobResults(outcome.result.results)?.ai?.pageMap ?? null,
     txt: await zipEntry(artifacts, "translation.txt"),
     md: await zipEntry(artifacts, "translation.md"),
-    pdfText: pdfArtifact ? await readPdfText(pdfArtifact.bytes) : null,
+    pdfText:
+      pdfArtifact && readPdfText ? await readPdfText(pdfArtifact.bytes) : null,
   };
 }
 
@@ -585,8 +588,13 @@ export async function probeTranslatePageMap(
     if (b.pdfText === null || !headedByRange(b.pdfText, pages))
       failed.push("pdf_b");
 
-    if (a.txt === null || b.txt === null || a.txt !== b.txt)
-      failed.push("zip_identity");
+    if (
+      a.txt === null ||
+      b.txt === null ||
+      !headedByPage(a.txt, pages) ||
+      !headedByRange(b.txt, pages)
+    )
+      failed.push("zip_headings");
     if (a.txt === null || !tokensInOrder(a.txt, pages))
       failed.push("zip_content");
     if (
@@ -634,6 +642,131 @@ export async function provesTranslatePageMap(
       extract: deps.extract,
       pdf: deps.pdf,
       readPdfText: resolveNativePdfTextReader(env),
+      env,
+    });
+    return verdict.ok;
+  } catch {
+    return false;
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ *  The ZIP's page headings (audit wave 2 translate-pdf#5), heartbeat
+ *  `translateZipPageHeadings`: the same two arms with NO PDF dep, so the
+ *  answer does not wait on Chromium, read from the ZIP alone.
+ * ------------------------------------------------------------------ */
+
+/** One check of the ZIP-headings probe. */
+export type ZipHeadingsCheck =
+  | "stage_a"
+  | "stage_b"
+  | "txt_a"
+  | "md_a"
+  | "txt_b"
+  | "md_b"
+  | "zip_clean"
+  | "control"
+  | "throw";
+
+/** Every check that failed (`ok` iff none did). */
+export interface ZipHeadingsVerdict {
+  readonly ok: boolean;
+  readonly failed: readonly ZipHeadingsCheck[];
+}
+
+/**
+ * translation.md's headings as plain lines: each line written as a
+ * Markdown heading (`## `) loses its marker; every other line is dropped
+ * if it LOOKS like a heading ("Page 2" with no `## `), so a bare heading in
+ * the .md fails the page predicates rather than passing them.
+ */
+function mdAsHeadedText(md: string): string {
+  return md
+    .split(NL)
+    .flatMap((l) =>
+      l.startsWith("## ")
+        ? [l.slice(3)]
+        : /^Pages? \d/.test(l.trim())
+          ? ["(bare heading)", l]
+          : [l],
+    )
+    .join(NL);
+}
+
+/**
+ * Do both ZIP files head a three-page chunk page by page when the model
+ * keeps the markers (arm A) and by its range when it does not (arm B)?
+ *
+ *  - `stage_a` / `stage_b`: each job was delivered;
+ *  - `txt_a` / `txt_b`: translation.txt passes the PDF's own predicates
+ *    ({@link headedByPage}, {@link headedByRange}) — each heading on its own
+ *    line, in order, every page's tokens once and under its own heading;
+ *  - `md_a` / `md_b`: translation.md, read through {@link mdAsHeadedText},
+ *    passes the same predicates, so its headings are `## Page N`;
+ *  - `zip_clean`: no file holds the marker brand (P5's form);
+ *  - `control`: arm A's predicate fails on arm B's .txt and arm B's on arm
+ *    A's (a reader that cannot tell them apart proved nothing).
+ */
+export async function probeTranslateZipPageHeadings(
+  deps: Omit<PageMapProbeDeps, "pdf" | "readPdfText">,
+): Promise<ZipHeadingsVerdict> {
+  const { extract } = deps;
+  if (!extract) return { ok: false, failed: ["throw"] };
+  try {
+    const target =
+      TRANSLATE_PDF_CI_REQUIRED.find((l) => l !== PAGE_MAP_PROBE_SOURCE) ??
+      null;
+    if (!target) return { ok: false, failed: ["throw"] };
+    const pages = deps.pages ?? PAGE_MAP_PROBE_PAGES;
+    const input = await pageMapProbePdf(pages);
+    const arm = (answer: PageMapAnswer) =>
+      runArm(
+        answer,
+        { ...deps, pdf: undefined, readPdfText: undefined },
+        extract,
+        undefined,
+        undefined,
+        input,
+        target,
+      );
+    const a = await arm(deps.answerA ?? echoAnswer);
+    const b = await arm(deps.answerB ?? stripSeparatorsAnswer);
+    const failed: ZipHeadingsCheck[] = [];
+    if (a.stage !== "delivered") failed.push("stage_a");
+    if (b.stage !== "delivered") failed.push("stage_b");
+    if (a.txt === null || !headedByPage(a.txt, pages)) failed.push("txt_a");
+    if (a.md === null || !headedByPage(mdAsHeadedText(a.md), pages))
+      failed.push("md_a");
+    if (b.txt === null || !headedByRange(b.txt, pages)) failed.push("txt_b");
+    if (b.md === null || !headedByRange(mdAsHeadedText(b.md), pages))
+      failed.push("md_b");
+    if ([a.txt, a.md, b.txt, b.md].some((t) => t !== null && hasBrand(t)))
+      failed.push("zip_clean");
+    if (
+      a.txt === null ||
+      b.txt === null ||
+      headedByPage(b.txt, pages) ||
+      headedByRange(a.txt, pages)
+    )
+      failed.push("control");
+    return { ok: failed.length === 0, failed };
+  } catch {
+    return { ok: false, failed: ["throw"] };
+  }
+}
+
+/**
+ * The heartbeat's `translateZipPageHeadings`: {@link
+ * probeTranslateZipPageHeadings} over THIS image's real Translate
+ * extractor. No extractor, any throw: `false`. An image built before this
+ * key publishes nothing, and the absence parses as `false`.
+ */
+export async function provesTranslateZipPageHeadings(
+  env: EnvSource = process.env,
+): Promise<boolean> {
+  try {
+    const verdict = await probeTranslateZipPageHeadings({
+      extract: translateDeps(env).extract,
       env,
     });
     return verdict.ok;

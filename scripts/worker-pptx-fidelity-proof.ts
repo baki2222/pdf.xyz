@@ -13,6 +13,7 @@
  * store, or user document is touched, and nothing it prints is document text.
  */
 import { runPptxFidelityProof } from "@/lib/workers/pdf-office-export/fidelity-proof";
+import { provesPptxCommonSlideSize } from "@/lib/workers/pdf-office-export/capability";
 import { pdfOfficeExportDeps } from "@/lib/workers/pdf-office-export/native";
 import { nativeOfficeConversionDeps } from "@/lib/workers/office-conversion/native";
 import {
@@ -57,8 +58,16 @@ async function main(): Promise<number> {
       ),
   });
   for (const line of result.lines) console.log(line);
-  console.log(result.ok ? "PROVEN" : "FAIL");
-  return result.ok ? 0 : 1;
+  // Audit wave 2 pdf-to-powerpoint#3: the heartbeat's pptxCommonSlideSize,
+  // on the image's own pdftotext and page reader (a portrait cover and
+  // three wide pages must give a deck of the wide pages' size).
+  const slideSize = await provesPptxCommonSlideSize(exportDeps);
+  console.log(
+    `slide size from the pages most of them share (pptxCommonSlideSize): ${slideSize ? "yes" : "NO"}`,
+  );
+  const ok = result.ok && slideSize;
+  console.log(ok ? "PROVEN" : "FAIL");
+  return ok ? 0 : 1;
 }
 
 main().then(

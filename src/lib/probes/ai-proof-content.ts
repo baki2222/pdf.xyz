@@ -59,6 +59,7 @@
  * per-line check.
  */
 import JSZip from "jszip";
+import { isPageHeadingLine } from "@/lib/workers/translate/page-labels";
 import { readAnswerFromPackage } from "@/lib/workers/chat-with-pdf-conversation";
 
 /** The memo's heading, drawn above its sentences. */
@@ -713,10 +714,14 @@ export const LINE_CHECK_WORDS_AT_LEAST = 4;
  * of every Spanish rendering here carries one; a model's may not.
  */
 export function linesNotInSpanish(text: string): number[] {
+  // The ZIP's page headings ("Page 1", "Pages 1–3": audit wave 2
+  // translate-pdf#5, 2026-11-29) are not translated text: left out before
+  // the lines are numbered, so the title is still the first line and every
+  // position names the same line it did before the headings existed.
   const lines = text
     .split(/\n+|(?<=[.!?])\s+/)
     .map((line) => line.trim())
-    .filter((line) => line.length > 0);
+    .filter((line) => line.length > 0 && !isPageHeadingLine(line));
   return lines.flatMap((line, i) => {
     if (i === 0 && !/[.!?]$/.test(line)) return [];
     const said = words(line).trim().split(" ");

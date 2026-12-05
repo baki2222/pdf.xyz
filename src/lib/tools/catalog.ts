@@ -318,7 +318,9 @@ export const tools: Tool[] = [
     category: "convert-to",
     icon: "powerpoint",
     processing: "server",
-    accept: ["PPTX", "PPT", "ODP"],
+    // PPSX, POTX, PPS and POT since 2026-11-29 (audit wave 2
+    // powerpoint-to-pdf#2): Show and template files, converted like a deck.
+    accept: ["PPTX", "PPT", "ODP", "PPSX", "POTX", "PPS", "POT"],
     outputs: ["PDF"],
     keywords: ["powerpoint to pdf", "pptx to pdf", "slides to pdf", "ppt pdf"],
     related: ["pdf-to-powerpoint", "word-to-pdf", "excel-to-pdf"],

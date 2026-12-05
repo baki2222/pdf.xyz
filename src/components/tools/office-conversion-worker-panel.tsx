@@ -33,6 +33,11 @@ import {
   type SheetOrientation,
 } from "@/lib/workers/office-conversion/sheet-layout";
 import {
+  INCLUDE_HIDDEN_SLIDES_OPTION,
+  INCLUDE_NOTES_OPTION,
+  SLIDE_EXPORT_CHECKBOXES,
+} from "@/lib/workers/office-conversion/slide-export";
+import {
   CSV_CHARSETS,
   CSV_CHARSET_LABEL,
   CSV_DELIMITERS,
@@ -236,6 +241,17 @@ function OfficeRunArea({
   const pageSetupFits =
     !file || acceptsPageSetup(file.name, pageSetupAnyFormat);
   const pageSetupSent = pageSetupShown && pageSetupFits;
+  // PowerPoint to PDF's two boxes (audit wave 2 powerpoint-to-pdf#3):
+  // offered only while the live worker proves `pptExportOptions`; an older
+  // image would ignore them and print the default.
+  const slidesOffered =
+    tool === "powerpoint-to-pdf" && status?.pptExportOptions === true;
+  const slides = slidesOffered
+    ? {
+        notes: checked[INCLUDE_NOTES_OPTION] === true,
+        hidden: checked[INCLUDE_HIDDEN_SLIDES_OPTION] === true,
+      }
+    : undefined;
   const job = useWorkerJob<OfficeConversionWorkerResult>({
     tool: tool,
     resume: (id, controls) =>
@@ -265,12 +281,19 @@ function OfficeRunArea({
           },
           csv: csvOffered ? { delimiter, charset } : undefined,
           pageSetupAnyFormat,
+          slides: slidesOffered
+            ? {
+                notes: checked[INCLUDE_NOTES_OPTION] === true,
+                hidden: checked[INCLUDE_HIDDEN_SLIDES_OPTION] === true,
+              }
+            : undefined,
         },
         controls,
       );
       return result;
     });
   }, [
+    slidesOffered,
     file,
     tool,
     run,
@@ -359,6 +382,38 @@ function OfficeRunArea({
             </p>
           </div>
         </Fragment>
+      );
+    });
+  const slideOptions =
+    slidesOffered &&
+    SLIDE_EXPORT_CHECKBOXES.map((choice) => {
+      const hintId = `${layoutId}-${choice.option}-hint`;
+      return (
+        <div key={choice.option} className="flex flex-col gap-1">
+          <label className="text-fg flex min-h-11 items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={checked[choice.option] === true}
+              aria-disabled={busy}
+              aria-describedby={hintId}
+              onChange={(e) => {
+                // Locked while a job runs, but kept in the focus order.
+                if (busy) return;
+                setOutcome(null);
+                const value = e.target.checked;
+                setChecked((prev) => ({
+                  ...prev,
+                  [choice.option]: value,
+                }));
+              }}
+              className="accent-accent size-4"
+            />
+            {choice.label}
+          </label>
+          <p id={hintId} className="text-muted text-xs leading-relaxed">
+            {choice.hint}
+          </p>
+        </div>
       );
     });
   // Shown only once a .csv is chosen (in a batch, once any is): no other
@@ -451,6 +506,7 @@ function OfficeRunArea({
                 // worker proves, as a single file is (office-conversion-
                 // client.ts `officeJobOptions`).
                 pageSetupAnyFormat,
+                slides,
               },
               controls,
             )
@@ -464,6 +520,8 @@ function OfficeRunArea({
                 {layoutOptions}
                 {csvSelects}
               </>
+            ) : slideOptions ? (
+              <>{slideOptions}</>
             ) : undefined
           }
         />
@@ -520,6 +578,7 @@ function OfficeRunArea({
       )}
       {layoutOptions}
       {csvSelects}
+      {slideOptions}
       <WorkerGate
         reserve={STATUS_SLOT}
         job={job}

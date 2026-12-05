@@ -53,7 +53,10 @@ import {
 } from "@/lib/workers/translate/capability";
 import { provesTranslateOcr } from "@/lib/workers/translate/ocr-capability";
 import { provesTranslateReadingOrder } from "@/lib/workers/translate/reading-order-capability";
-import { provesTranslatePageMap } from "@/lib/workers/translate/page-map-capability";
+import {
+  provesTranslatePageMap,
+  provesTranslateZipPageHeadings,
+} from "@/lib/workers/translate/page-map-capability";
 import { provesTranslatePageRange } from "@/lib/workers/translate/page-range-capability";
 import { provesCsvImportOptions } from "@/lib/workers/office-conversion/csv-capability";
 import { provesSheetPageSetupAnyFormat } from "@/lib/workers/office-conversion/sheet-setup-capability";
@@ -72,11 +75,17 @@ import {
   provesDocxTables,
   provesDocxTableWraps,
   provesDocxTextTables,
+  provesDocxTextTablesLoose,
   provesDocxTypefaces,
+  provesPptxCommonSlideSize,
   provesPptxPictures,
   provesPptxPresentationChain,
 } from "@/lib/workers/pdf-office-export/capability";
 import { pdfOfficeExportDeps } from "@/lib/workers/pdf-office-export/native";
+import { provesPptShowAndTemplateInputs } from "@/lib/workers/office-conversion/slide-inputs-capability";
+import { provesPptExportOptions } from "@/lib/workers/office-conversion/slide-export-capability";
+import { provesEpubAnchorLinks } from "@/lib/workers/epub/anchor-proof";
+import { nativeEpubRenderDeps } from "@/lib/workers/epub/native";
 import type { DaemonMode } from "./args";
 
 type Env = Record<string, string | undefined>;
@@ -233,6 +242,47 @@ export const PROVED_CAPABILITIES = defineProvers({
   // the executor on the daemon's registry and the image's own runner.
   sheetPageSetupAnyFormat: {
     prove: (env) => provesSheetPageSetupAnyFormat(env),
+    parse: bool,
+  },
+  // Audit wave 2 pdf-to-powerpoint#3: a portrait cover and three wide pages
+  // through the executor on the image's own extractor and page reader; the
+  // deck must take the wide pages' size.
+  pptxCommonSlideSize: {
+    prove: (env) => provesPptxCommonSlideSize(pdfOfficeExportDeps(env)),
+    parse: bool,
+  },
+  // Audit wave 2 translate-pdf#5: the page-map probe's two arms with no
+  // renderer, on the image's own extractor; the ZIP's .md and .txt must be
+  // headed page by page (arm A) and by the range (arm B).
+  translateZipPageHeadings: {
+    prove: (env) => provesTranslateZipPageHeadings(env),
+    parse: bool,
+  },
+  // Audit wave 2 powerpoint-to-pdf#2: a .ppsx, .potx, .pps and .pot through
+  // the executor on the daemon's registry and the image's own runner.
+  pptShowAndTemplateInputs: {
+    prove: (env) => provesPptShowAndTemplateInputs({ env }),
+    parse: bool,
+  },
+  // Audit wave 2 powerpoint-to-pdf#3: .pptx jobs with and without the notes
+  // and hidden-slide options through the executor on the daemon's registry
+  // and the image's own runner.
+  pptExportOptions: {
+    prove: (env) => provesPptExportOptions({ env }),
+    parse: bool,
+  },
+  // Audit wave 2 epub-to-pdf#2: the anchors book on the image's Chromium,
+  // through the executor; the note link and the bookmark must open their
+  // target's page.
+  epubAnchorLinks: {
+    prove: (env) => provesEpubAnchorLinks(nativeEpubRenderDeps(env)),
+    parse: bool,
+  },
+  // Audit wave 2 pdf-to-word#2, second slice: a three-row staff list and a
+  // table with a last column of descriptions, through the executor on the
+  // image's own extractor and page reader.
+  docxTextTablesLoose: {
+    prove: (env) => provesDocxTextTablesLoose(pdfOfficeExportDeps(env)),
     parse: bool,
   },
 });

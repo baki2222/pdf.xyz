@@ -87,8 +87,12 @@ export const UPLOAD_FAMILIES: Record<UploadFamily, FamilySpec> = {
       "application/vnd.ms-powerpoint",
       "application/vnd.openxmlformats-officedocument.presentationml.presentation",
       "application/vnd.oasis.opendocument.presentation",
+      // 2026-11-29: PowerPoint Show and template files (the legacy .pps and
+      // .pot declare .ppt's type above).
+      "application/vnd.openxmlformats-officedocument.presentationml.slideshow",
+      "application/vnd.openxmlformats-officedocument.presentationml.template",
     ],
-    extensions: ["ppt", "pptx", "odp"],
+    extensions: ["ppt", "pptx", "odp", "ppsx", "potx", "pps", "pot"],
   },
   web: {
     mimes: ["text/html"],

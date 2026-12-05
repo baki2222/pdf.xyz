@@ -127,7 +127,7 @@ export const TOOL_DIRECTORY: readonly ToolEntry[] = [
     slug: "powerpoint-to-pdf",
     name: "PowerPoint to PDF",
     processing: "server",
-    accept: ["PPTX", "PPT", "ODP"],
+    accept: ["PPTX", "PPT", "ODP", "PPSX", "POTX", "PPS", "POT"],
     outputs: ["PDF"],
   },
   {

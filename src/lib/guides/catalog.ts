@@ -1368,7 +1368,7 @@ export const guides: Guide[] = [
         heading: "What to expect from the converted document",
         body: [
           `The output is a DOCX file, the standard editable Word format. ${PDF_TO_WORD_KEEPS}`,
-          "Headings keep their bold and size but not a Word heading style, lists arrive as lines of text, and a table comes through as a Word table only when it has at least three rows and one of its columns holds figures, or at least four rows and three columns of short entries such as names, places and roles; in such a table a cell that wraps onto further lines may stay in its row as one paragraph or come through as a row or a line of its own, as it does in the table's first column, where the wrap ends the table, so expect to restyle the document: the conversion saves you the retyping, not all of the formatting.",
+          "Headings keep their bold and size but not a Word heading style, lists arrive as lines of text, and a table comes through as a Word table only when it has at least three rows and one of its columns holds figures, or at least three rows and three columns of short entries such as names, places and roles; in such a table a cell that wraps onto further lines may stay in its row as one paragraph or come through as a row or a line of its own, as it does in the table's first column, where the wrap ends the table, so expect to restyle the document: the conversion saves you the retyping, not all of the formatting.",
           "That makes PDF to Word the right tool when you need the words back to rework them — rewrite a paragraph, fix a date, reuse a section — and the wrong one when the look of the page is what matters. For that, keep the PDF itself.",
         ],
       },
@@ -1425,7 +1425,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-17",
-    updated: "2026-11-28",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-convert-jpg-to-pdf",
@@ -1787,7 +1787,7 @@ export const guides: Guide[] = [
         id: "changing-existing-text",
         heading: "Changing the text that is already there",
         body: [
-          `To rework the wording itself, convert the file with ${nameOf("pdf-to-word")}: it exports the PDF's selectable text as an editable Word document, in reading order, each word keeping its bold, italics, size and colour where our reader matches it, with each picture between the paragraphs. The page layout is not recreated, words are set in standard Office fonts, and only a table with at least three rows and a column of figures, or at least four rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look.`,
+          `To rework the wording itself, convert the file with ${nameOf("pdf-to-word")}: it exports the PDF's selectable text as an editable Word document, in reading order, each word keeping its bold, italics, size and colour where our reader matches it, with each picture between the paragraphs. The page layout is not recreated, words are set in standard Office fonts, and only a table with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look.`,
         ],
       },
       {
@@ -1834,7 +1834,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-27",
-    updated: "2026-11-28",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-create-a-fillable-pdf-form",
@@ -2419,7 +2419,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-17",
-    updated: "2026-11-17",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-delete-pages-from-a-pdf",
@@ -3385,7 +3385,7 @@ export const guides: Guide[] = [
       "turn a pdf into a presentation",
     ],
     intro: [
-      `To convert a PDF to PowerPoint, open ${nameOf("pdf-to-powerpoint")}, add your PDF, press Export PPTX, and download the .pptx file. Each page becomes one slide, in page order, and the slides take the size and shape of the first page.`,
+      `To convert a PDF to PowerPoint, open ${nameOf("pdf-to-powerpoint")}, add your PDF, press Export PPTX, and download the .pptx file. Each page becomes one slide, in page order, and the slides take the size and shape most of the pages share.`,
       "On each slide, a photo or screenshot from the page sits where the page shows it, as a picture of its own. Every line of selectable text becomes a text box at its place, in its size, weight and colour, set in a font matched to the PDF's. Lines, boxes, backgrounds and other drawing come across as pictures, stacked in the order the page paints them.",
       `${nameOf("pdf-to-powerpoint")} runs on a secure server rather than in your browser. Your PDF, up to ${ceilingMb("pdf-to-powerpoint")} MB, travels over an encrypted connection, and our server deletes it when the job finishes. The download link stops working after ${DEFAULT_RETENTION.outputTtlMinutes} minutes.`,
     ],
@@ -3418,7 +3418,7 @@ export const guides: Guide[] = [
         heading: "What has been checked",
         body: [
           "Decks made by this tool's export code were opened read-only by PowerPoint for Windows and saved back to PDF, and every page matched its source closely. Opening a downloaded file with a double-click and editing the slides have not been tested, so keep the PDF beside you as the reference while you work on the deck.",
-          `Going the other way, ${nameOf("powerpoint-to-pdf")} turns a .pptx, .ppt or .odp into a PDF, one slide per page, on the same kind of secure server.`,
+          `Going the other way, ${nameOf("powerpoint-to-pdf")} turns a .pptx, .ppt, .odp, .ppsx, .pps, .potx or .pot into a PDF, one slide per page, on the same kind of secure server.`,
         ],
       },
     ],
@@ -3447,7 +3447,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-29",
-    updated: "2026-11-08",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-convert-word-to-pdf",
@@ -3492,7 +3492,7 @@ export const guides: Guide[] = [
         heading: "Excel and PowerPoint files",
         body: [
           `${nameOf("excel-to-pdf")} takes an Excel workbook, a CSV file or an OpenDocument spreadsheet and has LibreOffice print it to PDF. There is no sheet picker. If columns split across pages, tick ${FIT_COLUMNS_TO_WIDTH_LABEL} for an .xlsx, or tick ${ONE_PAGE_PER_SHEET_LABEL} to make each sheet a single page sized to fit.`,
-          `${nameOf("powerpoint-to-pdf")} takes a .pptx, .ppt or .odp and writes one slide per page. Speaker notes and slides marked hidden are not exported, so unhide any slide you want in the PDF first.`,
+          `${nameOf("powerpoint-to-pdf")} takes a .pptx, .ppt, .odp, .ppsx, .pps, .potx or .pot and writes one slide per page. Tick Include speaker notes to add a notes page for each slide after all the slides, or Include hidden slides to print the slides marked hidden.`,
         ],
       },
       {
@@ -3516,7 +3516,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Which file types can I convert?",
-        answer: `${nameOf("word-to-pdf")} takes .docx, .doc, .odt and .rtf. ${nameOf("excel-to-pdf")} takes .xlsx, .xls, .csv and .ods, and ${nameOf("powerpoint-to-pdf")} takes .pptx, .ppt and .odp.`,
+        answer: `${nameOf("word-to-pdf")} takes .docx, .doc, .odt and .rtf. ${nameOf("excel-to-pdf")} takes .xlsx, .xls, .csv and .ods, and ${nameOf("powerpoint-to-pdf")} takes .pptx, .ppt, .odp, .ppsx, .pps, .potx and .pot.`,
       },
       {
         question: "How big can the document be?",
@@ -3529,7 +3529,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-29",
-    updated: "2026-11-08",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-ocr-a-pdf-in-other-languages",
@@ -5180,7 +5180,7 @@ export const guides: Guide[] = [
     slug: "how-to-convert-powerpoint-to-pdf",
     title: "How to convert PowerPoint to PDF",
     description:
-      "Turn a .pptx, .ppt or .odp deck into a PDF with one slide per page, made by LibreOffice on a secure server that deletes your file after the job.",
+      "Turn a PowerPoint deck, show or template, or an .odp, into a PDF with one slide per page, made by LibreOffice on a secure server that deletes your file.",
     tools: ["powerpoint-to-pdf", "merge-pdf", "word-to-pdf"],
     keywords: [
       "how to convert powerpoint to pdf",
@@ -5192,14 +5192,14 @@ export const guides: Guide[] = [
       "convert presentation to pdf",
     ],
     intro: [
-      `To convert a PowerPoint presentation to PDF, open ${nameOf("powerpoint-to-pdf")}, add your .pptx, .ppt or .odp file, press Convert to PDF, and download the result. You get one slide per page, and anyone can open it without PowerPoint.`,
+      `To convert a PowerPoint presentation to PDF, open ${nameOf("powerpoint-to-pdf")}, add your .pptx, .ppt, .odp, .ppsx, .pps, .potx or .pot file, press Convert to PDF, and download the result. You get one slide per page, and anyone can open it without PowerPoint.`,
       "Each page keeps the slide's shape, so a widescreen deck is not squeezed onto a paper size. Text typed into text boxes stays text you can search and copy; words inside a picture stay part of the picture.",
       `${nameOf("powerpoint-to-pdf")} runs on a secure server. Your deck, up to ${ceilingMb("powerpoint-to-pdf")} MB, travels over an encrypted connection and is deleted when the job ends; the download link stops working after ${DEFAULT_RETENTION.outputTtlMinutes} minutes. No account is needed.`,
     ],
     steps: [
       `Open the ${nameOf("powerpoint-to-pdf")} tool.`,
-      "In PowerPoint, unhide any slide you want in the PDF and save. Hidden slides and speaker notes are left out.",
-      "Drag your .pptx, .ppt or .odp onto the box that says “Add your presentation, or browse”, or click it to choose the file. Remove swaps it for another.",
+      "Drag your .pptx, .ppt, .odp, .ppsx, .pps, .potx or .pot onto the box that says “Add your presentation, or browse”, or click it to choose the file. Remove swaps it for another.",
+      "To have speaker notes or hidden slides in the PDF, tick Include speaker notes or Include hidden slides; otherwise both are left out.",
       "Press Convert to PDF. The deck uploads over an encrypted connection, and the button follows the job while LibreOffice converts it.",
       `When “Your PDF is ready.” appears, press Download. The link stops working after ${DEFAULT_RETENTION.outputTtlMinutes} minutes, so save the PDF before you close the tab.`,
       "Skim the pages before you send them: a missing font or an elaborate effect can come out slightly different.",
@@ -5210,7 +5210,7 @@ export const guides: Guide[] = [
         heading: "What the PDF looks like",
         body: [
           "The slides are drawn by LibreOffice, the open-source office suite, not by Microsoft PowerPoint, using its standard PDF settings. The result is usually close to what you see in PowerPoint, but not pixel for pixel: a font our server lacks is swapped for a stand-in, which can move a line break or overflow a text box, and complex effects or some SmartArt may be drawn differently.",
-          "Animations do not carry over, so bullet points that appeared one click at a time all show together. Speaker notes and slides marked hidden are not exported, and the page has no option to add them.",
+          "Animations do not carry over, so bullet points that appeared one click at a time all show together. Speaker notes and slides marked hidden are left out unless you tick Include speaker notes or Include hidden slides.",
         ],
       },
       {
@@ -5218,7 +5218,7 @@ export const guides: Guide[] = [
         heading: "Several decks, and other presentation apps",
         body: [
           `The tool converts one presentation per job; add several decks at once and they convert in turn, as a batch. For a workshop handout, tick ${COMBINE_PDFS_LABEL} before you start and download them as one PDF in the order you added them; to pick pages or mix in other PDFs, use ${nameOf("merge-pdf")}. Word documents go through ${nameOf("word-to-pdf")} the same way.`,
-          "PowerPoint's .pptx and .ppt and OpenDocument's .odp are accepted; any other type is refused before anything is uploaded. From Google Slides, download the deck as a Microsoft PowerPoint file first. From Keynote, export it to PowerPoint, then convert that file here.",
+          "PowerPoint's .pptx and .ppt, its Show files .ppsx and .pps, its templates .potx and .pot, and OpenDocument's .odp are accepted; any other type is refused before anything is uploaded. From Google Slides, download the deck as a Microsoft PowerPoint file first. From Keynote, export it to PowerPoint, then convert that file here.",
         ],
       },
       {
@@ -5234,7 +5234,7 @@ export const guides: Guide[] = [
       {
         question: "Are speaker notes included?",
         answer:
-          "No. The PDF has the slides only, one per page, and the page has no option to add notes. Hidden slides are left out too, so unhide any you want before converting.",
+          "Only if you tick Include speaker notes: after all the slides, the PDF then has a notes page for each one, with the slide and its notes. Hidden slides are left out unless you tick Include hidden slides.",
       },
       {
         question: "Why do some slides look different in the PDF?",
@@ -5256,7 +5256,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-22",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-extract-pages-from-a-pdf",
