@@ -27,6 +27,7 @@ import {
 import type { PdfTextReader } from "./text";
 import { loadPdfjs } from "./pdfjs";
 import type {
+  PDFArray as PDFArrayT,
   PDFDict as PdfDict,
   PDFDocument,
   PDFObject,
@@ -79,7 +80,8 @@ export interface RemovalOptions {
    * way (a case-insensitive Find also takes "JANE" out of the Title; a
    * whole-word one leaves "Janeway" alone).
    */
-  verify?: readonly Pick<FoundText, "page" | "text" | "match">[];
+  verify?: readonly (Pick<FoundText, "page" | "text" | "match"> &
+    Partial<Pick<FoundText, "source">>)[];
   /** The pdf.js build the verification reads with (tests pass the legacy one). */
   loadReader?: PdfTextReader;
 }
@@ -515,6 +517,51 @@ export async function redactPdfByRemoval(
       height: r.height - 2 * dy,
     };
   });
+
+  // A match chosen from a form field's value (audit redact-pdf#3,
+  // 2026-11-29): the field is removed whole — every widget and its value —
+  // before the boxes are applied, so the box over it does not meet a live
+  // field (which the engine refuses) and the value is not left in the file.
+  // Only fields a CHOSEN match came from; any other field under a box still
+  // refuses, in the engine's words.
+  const doomedFields = new Set(
+    verify.flatMap((v) => (v.source?.kind === "field" ? [v.source.name] : [])),
+  );
+  if (doomedFields.size > 0) {
+    // Taken apart by hand, walking the AcroForm's own tree — each chosen
+    // field out of its parent's list, its widgets off every page — rather
+    // than through pdf-lib's form API, which nothing here needs to redraw.
+    // The objects left behind are dropped by `pruneUnreachable`.
+    const { PDFArray, PDFDict, PDFHexString, PDFName, PDFRef, PDFString } = lib;
+    const walk = (list: PDFArrayT, prefix: string) => {
+      for (let i = list.size() - 1; i >= 0; i--) {
+        const ref = list.get(i);
+        const node = doc.context.lookup(ref);
+        if (!(node instanceof PDFDict)) continue;
+        const t = node.lookup(PDFName.of("T"));
+        const part =
+          t instanceof PDFString || t instanceof PDFHexString
+            ? t.decodeText()
+            : null;
+        const name =
+          part === null ? prefix : prefix ? `${prefix}.${part}` : part;
+        const kids = node.lookup(PDFName.of("Kids"));
+        if (part !== null && doomedFields.has(name)) {
+          const widgets = kids instanceof PDFArray ? kids.asArray() : [ref];
+          for (const page of pages)
+            for (const w of widgets)
+              if (w instanceof PDFRef) page.node.removeAnnot(w);
+          list.remove(i);
+        } else if (part !== null && kids instanceof PDFArray) {
+          walk(kids, name);
+        }
+      }
+    };
+    const fields = doc.catalog
+      .lookup(PDFName.of("AcroForm"), PDFDict)
+      ?.lookup(PDFName.of("Fields"));
+    if (fields instanceof PDFArray) walk(fields, "");
+  }
 
   try {
     for (let i = 0; i < pages.length; i++) {

@@ -5,10 +5,12 @@ const loadRender = () => import("./render");
 import {
   createGrayscaleBuilder,
   grayscaleTitle,
+  mostlyBlackPages,
   pageSizeForRaster,
   type GrayPageEncoding,
   type GrayPageRecord,
   type GrayscaleBuilder,
+  type GrayTone,
 } from "./grayscale-builder";
 import { GRAYSCALE_DPI_PRESETS } from "./offered-kinds";
 
@@ -21,6 +23,7 @@ export {
   type GrayPageEncoding,
   type GrayPageRecord,
   type GrayscaleBuilder,
+  type GrayTone,
 };
 
 // The presets live in the offered-kinds leaf, where the tool page's answer
@@ -32,6 +35,8 @@ export type GrayscaleDpiPreset = (typeof GRAYSCALE_DPI_PRESETS)[number]["id"];
 export interface GrayscaleOptions {
   dpi?: number;
   quality?: number;
+  /** Shades of gray (the default) or pure black and white. */
+  tone?: GrayTone;
   /**
    * The uploaded file's name. The output's Title falls back to its stem when
    * the source PDF carries no title of its own.
@@ -51,6 +56,12 @@ export interface GrayscaleResult {
    * image converters, so it can lose content the same way and says so.
    */
   undecodedImages: number;
+  /**
+   * Black and white only: the pages (1-based) that came out more than half
+   * black — a photo or a dark page, which a 1-bit page cannot show. The
+   * result screen names them.
+   */
+  mostlyBlackPages: number[];
 }
 
 /**
@@ -61,8 +72,15 @@ export interface GrayscaleResult {
 export const GRAYSCALE_GREW_NOTE =
   "Pages are now images, so text-based PDFs usually get larger.";
 
-export function grayscaleOutputName(sourceName: string): string {
-  return outputName(sourceName || "document", "grayscale");
+/** `<name>-grayscale.pdf`, or `<name>-black-and-white.pdf` for pure black and white. */
+export function grayscaleOutputName(
+  sourceName: string,
+  tone: GrayTone = "gray",
+): string {
+  return outputName(
+    sourceName || "document",
+    tone === "bw" ? "black-and-white" : "grayscale",
+  );
 }
 
 export function grayscalePresetById(
@@ -101,7 +119,10 @@ export async function grayscalePdf(
   bytes: Uint8Array,
   options: GrayscaleOptions = {},
 ): Promise<GrayscaleResult> {
-  const builder = await createGrayscaleBuilder({ quality: options.quality });
+  const builder = await createGrayscaleBuilder({
+    quality: options.quality,
+    tone: options.tone,
+  });
   let sourceTitle: string | null = null;
   const { capturePdfPages, luminancePlane } = await loadRender();
   const pages = await capturePdfPages(bytes, {
@@ -127,12 +148,15 @@ export async function grayscalePdf(
     throw new Error("No pages could be rendered from this PDF.");
 
   return {
-    bytes: await builder.save(grayscaleTitle(sourceTitle, options.sourceName)),
+    bytes: await builder.save(
+      grayscaleTitle(sourceTitle, options.sourceName, options.tone),
+    ),
     pageCount: builder.pages.length,
     totalImageBytes: builder.pages.reduce(
       (sum, page) => sum + page.imageBytes,
       0,
     ),
     undecodedImages: pages.reduce((sum, page) => sum + page.undecodedImages, 0),
+    mostlyBlackPages: mostlyBlackPages(builder.pages),
   };
 }

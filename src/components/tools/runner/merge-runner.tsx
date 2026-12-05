@@ -27,7 +27,11 @@ import {
 } from "lucide-react";
 import { getPageRotations, mergePdfs } from "@/lib/pdf/engine";
 import { downloadBytes, readFileBytes } from "@/lib/pdf/browser";
-import { baseName, mergedOutputName, partitionPdfFiles } from "@/lib/pdf/files";
+import { baseName, mergedOutputName } from "@/lib/pdf/files";
+import { MERGE_ACCEPT, partitionMergeFiles } from "./merge-inputs";
+// A JPG or PNG becomes a one-page PDF (audit merge-pdf#4): the step loads
+// when the first photo arrives, not with the page.
+const loadMergeImages = () => import("./merge-images");
 import {
   MERGE_MODE_LABEL,
   MERGE_MODES,
@@ -93,6 +97,8 @@ interface MergeItem {
   modified: number;
   /** The pages to take, as typed ("1-3, 5"); empty takes every page. */
   range: string;
+  /** Made from a JPG or PNG photo: the run button then counts "files". */
+  photo?: boolean;
   /** Alternate pages only: take this file's pages last first. */
   reverse: boolean;
 }
@@ -233,7 +239,12 @@ export function MergeRunner() {
 
   const addFiles = useCallback(
     async (files: File[]) => {
-      const { accepted, rejected } = partitionPdfFiles(files);
+      const partition = partitionMergeFiles(files);
+      const { rejected } = partition;
+      const accepted = partition.accepted.map((input) => input.file);
+      const kindOf = new Map(
+        partition.accepted.map((input) => [input.file, input.kind]),
+      );
       // Type/size rejections are known synchronously.
       if (rejected.length > 0) {
         setRejections((prev) => [
@@ -257,7 +268,18 @@ export function MergeRunner() {
       setLoading((n) => n + accepted.length);
       for (const file of queue) {
         try {
-          const bytes = await readFileBytes(file);
+          const read = await readFileBytes(file);
+          // A photo is made a one-page PDF first, then read like any PDF.
+          const bytes =
+            kindOf.get(file) === "image"
+              ? await (
+                  await loadMergeImages()
+                ).imageToMergePdf({
+                  name: file.name,
+                  type: file.type,
+                  bytes: read,
+                })
+              : read;
           // Parsing here validates the PDF *before* merge: an encrypted or
           // corrupt file throws a typed, user-facing reason we can attribute
           // to this specific file rather than failing the whole merge later.
@@ -280,6 +302,7 @@ export function MergeRunner() {
               modified: file.lastModified,
               range: "",
               reverse: false,
+              ...(kindOf.get(file) === "image" ? { photo: true } : {}),
             },
           ]);
           attachCover(id, bytes);
@@ -736,8 +759,9 @@ export function MergeRunner() {
         <Dropzone
           pageTarget
           onFiles={addFiles}
+          accept={MERGE_ACCEPT}
           multiple
-          hint="Add two or more PDFs · they stay on your device"
+          hint="Add two or more PDFs, or JPG and PNG photos · they stay on your device"
         />
         {rejectionsPanel}
         {error && <ErrorNote message={error} />}
@@ -1036,10 +1060,11 @@ export function MergeRunner() {
         pageTarget
         busy={busy}
         onFiles={addFiles}
+        accept={MERGE_ACCEPT}
         multiple
         compact
         browse={false}
-        title="Add more PDFs"
+        title="Add more PDFs or photos"
         hint="Drop files or click to browse"
       />
 
@@ -1198,7 +1223,18 @@ export function MergeRunner() {
                 busyLabel="Merging…"
               >
                 <Plus className="size-4" aria-hidden />
-                Merge {items.length} PDF{items.length === 1 ? "" : "s"}
+                {/* "files" once a photo is in the list: a photo is not a PDF
+                    (review of lane w1, finding 5). Two literal labels, so
+                    the label audit of the guides reads each. */}
+                {items.some((item) => item.photo) ? (
+                  <>
+                    Merge {items.length} file{items.length === 1 ? "" : "s"}
+                  </>
+                ) : (
+                  <>
+                    Merge {items.length} PDF{items.length === 1 ? "" : "s"}
+                  </>
+                )}
               </RunButton>
             )}
           </RunReason>

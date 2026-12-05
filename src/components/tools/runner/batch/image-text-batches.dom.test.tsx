@@ -361,7 +361,10 @@ describe("Text to PDF's batch, through its own drop box", () => {
       const view = await batchViewOf(container);
       const alert = within(view).getByRole("alert");
       expect(alert).toHaveTextContent("photo.jpg");
-      expect(alert).toHaveTextContent("It isn't a plain text file");
+      expect(alert).toHaveTextContent(
+        // Review of lane w4: named by its extension, not called "not text".
+        "Text to PDF doesn't open .jpg files. Choose a text file, such as .txt, .log, .csv or .md.",
+      );
       fireEvent.click(
         await within(view).findByRole("button", {
           name: "Convert 3 text files",
@@ -397,6 +400,228 @@ describe("Text to PDF's batch, through its own drop box", () => {
         .join(" ");
       expect(first).toContain("First note, plain.");
       expect(second).toContain("Second note, plain.");
+      expect(fetches).toEqual([]);
+    },
+  );
+
+  it(
+    "audit text-to-pdf#4/#5: a .log and a .csv combine into ONE PDF, the second on a fresh page; a PNG renamed .log fails its row",
+    { timeout: 90_000 },
+    async () => {
+      const { container, input } = await mount("text-to-pdf");
+      const png = new File([JPEG_30X20.slice()], "fake.log", { type: "" });
+      fireEvent.change(input, {
+        target: {
+          files: [
+            new File(["server started\nGET / 200"], "server.log", {
+              type: "",
+            }),
+            new File(["id,name\n1,Jo"], "people.csv", { type: "text/csv" }),
+            png,
+          ],
+        },
+      });
+      const view = await batchViewOf(container);
+      // One PDF per file: the renamed picture fails on its row, by its bytes.
+      fireEvent.click(
+        await within(view).findByRole("button", {
+          name: "Convert 3 text files",
+        }),
+      );
+      await within(view).findByRole(
+        "heading",
+        { name: /^Batch complete\. 2 done, 1 failed\.$/ },
+        { timeout: 60_000 },
+      );
+      expect(
+        within(view).getByText("fake.log").closest("li") as HTMLElement,
+      ).toHaveTextContent("It doesn't look like plain text");
+      // One combined PDF, from a fresh drop of the two text files.
+      const second = await mount("text-to-pdf");
+      fireEvent.change(second.input, {
+        target: {
+          files: [
+            new File(["server started\nGET / 200"], "server.log", {
+              type: "",
+            }),
+            new File(["id,name\n1,Jo"], "people.csv", { type: "text/csv" }),
+          ],
+        },
+      });
+      await batchViewOf(second.container);
+      fireEvent.click(
+        within(second.container).getByRole("button", {
+          name: "One combined PDF",
+        }),
+      );
+      fireEvent.click(
+        await within(second.container).findByRole("button", {
+          name: "Combine into one PDF",
+        }),
+      );
+      fireEvent.click(
+        await within(second.container).findByRole(
+          "button",
+          { name: "Download PDF" },
+          { timeout: 60_000 },
+        ),
+      );
+      await waitFor(() => expect(downloads).toHaveLength(1), {
+        timeout: 10_000,
+      });
+      expect(downloads[0]!.name).toBe("combined-text-pdf.pdf");
+      const combined = new Uint8Array(await downloads[0]!.blob.arrayBuffer());
+      const page1 = (await readAsViewer(combined, 1)).texts
+        .map((t) => t.str)
+        .join(" ");
+      const page2 = (await readAsViewer(combined, 2)).texts
+        .map((t) => t.str)
+        .join(" ");
+      expect(page1).toContain("server started");
+      expect(page1).not.toContain("id,name");
+      expect(page2).toContain("id,name");
+      expect(fetches).toEqual([]);
+    },
+  );
+
+  it(
+    "verify of lane w4: a file named as text that holds other data is left out of One combined PDF with a note",
+    { timeout: 90_000 },
+    async () => {
+      // Until this, a PNG renamed .log stopped the whole combine with
+      // "Choose a text file", and the combine view has no remove control.
+      const png = new File(
+        [
+          new Uint8Array([
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49,
+            0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0,
+          ]),
+        ],
+        "shot.log",
+        { type: "text/plain" },
+      );
+      const { container, input } = await mount("text-to-pdf");
+      fireEvent.change(input, {
+        target: {
+          files: [
+            textFile("first file text", "one.txt"),
+            png,
+            textFile("third file text", "three.txt"),
+          ],
+        },
+      });
+      await batchViewOf(container);
+      fireEvent.click(
+        within(container).getByRole("button", { name: "One combined PDF" }),
+      );
+      fireEvent.click(
+        await within(container).findByRole("button", {
+          name: "Combine into one PDF",
+        }),
+      );
+      fireEvent.click(
+        await within(container).findByRole(
+          "button",
+          { name: "Download PDF" },
+          { timeout: 60_000 },
+        ),
+      );
+      expect(
+        within(container).getByText(
+          `"shot.log" was left out: it holds data that isn't text.`,
+        ),
+      ).toBeInTheDocument();
+      expect(
+        within(container).getByText(/2 text files combined/),
+      ).toBeInTheDocument();
+      await waitFor(() => expect(downloads).toHaveLength(1), {
+        timeout: 10_000,
+      });
+      const combined = new Uint8Array(await downloads[0]!.blob.arrayBuffer());
+      expect((await PDFDocument.load(combined)).getPageCount()).toBe(2);
+      expect(fetches).toEqual([]);
+
+      // When every file holds other data, the refusal says so, and does not
+      // call the files empty.
+      cleanup();
+      downloads.length = 0;
+      const again = await mount("text-to-pdf");
+      fireEvent.change(again.input, {
+        target: { files: [png, new File([png], "two.log")] },
+      });
+      await batchViewOf(again.container);
+      fireEvent.click(
+        within(again.container).getByRole("button", {
+          name: "One combined PDF",
+        }),
+      );
+      fireEvent.click(
+        await within(again.container).findByRole("button", {
+          name: "Combine into one PDF",
+        }),
+      );
+      expect(
+        await within(again.container).findByText(
+          /None of these files holds text to put in the PDF/,
+          {},
+          { timeout: 30_000 },
+        ),
+      ).toBeInTheDocument();
+      expect(within(again.container).queryByText(/is empty/)).toBeNull();
+      expect(downloads).toEqual([]);
+    },
+  );
+
+  it(
+    "review of lane w4: a blank file in One combined PDF is left out with a note, not a dead end",
+    { timeout: 90_000 },
+    async () => {
+      // Until this, a blank file stopped the whole combine with "Remove it
+      // from the list and try again", and the combine view has no remove
+      // control.
+      const { container, input } = await mount("text-to-pdf");
+      fireEvent.change(input, {
+        target: {
+          files: [
+            textFile("first file text", "one.txt"),
+            textFile("   \n\t\n", "empty.txt"),
+            textFile("third file text", "three.txt"),
+          ],
+        },
+      });
+      await batchViewOf(container);
+      fireEvent.click(
+        within(container).getByRole("button", { name: "One combined PDF" }),
+      );
+      fireEvent.click(
+        await within(container).findByRole("button", {
+          name: "Combine into one PDF",
+        }),
+      );
+      fireEvent.click(
+        await within(container).findByRole(
+          "button",
+          { name: "Download PDF" },
+          { timeout: 60_000 },
+        ),
+      );
+      expect(
+        within(container).getByText(
+          '"empty.txt" was left out because it is empty.',
+        ),
+      ).toBeInTheDocument();
+      expect(
+        within(container).getByText(/2 text files combined/),
+      ).toBeInTheDocument();
+      await waitFor(() => expect(downloads).toHaveLength(1), {
+        timeout: 10_000,
+      });
+      const combined = new Uint8Array(await downloads[0]!.blob.arrayBuffer());
+      expect((await PDFDocument.load(combined)).getPageCount()).toBe(2);
+      const page2 = (await readAsViewer(combined, 2)).texts
+        .map((t) => t.str)
+        .join(" ");
+      expect(page2).toContain("third file text");
       expect(fetches).toEqual([]);
     },
   );

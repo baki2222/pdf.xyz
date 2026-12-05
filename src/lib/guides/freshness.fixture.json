@@ -32,24 +32,24 @@
     "updated": "2026-11-15"
   },
   "how-to-compress-a-pdf": {
-    "contentHash": "49dbfb4ed4aed94ccdb6102b4a559d3fa6163713b80590e1fc56d99739235b92",
-    "updated": "2026-11-01"
+    "contentHash": "78621473b950d192fdd8e13e4961b76275d14861ca2036f182ccd1e59f6e769d",
+    "updated": "2026-11-29"
   },
   "how-to-compress-a-pdf-to-100-kb": {
     "contentHash": "0d727bf85aa18b488c3ce18f26328bcd5947eed89ca6a1a92f6d9c6b7f40c654",
     "updated": "2026-11-17"
   },
   "how-to-convert-a-pdf-to-black-and-white": {
-    "contentHash": "445efe60c27a942f1e405c8c8b780dccc3e71467b298c3c298846655902628be",
-    "updated": "2026-11-08"
+    "contentHash": "0c28089769b75de53949119d927140e271fcd4e1b4b05006b254b977597da61e",
+    "updated": "2026-11-29"
   },
   "how-to-convert-a-scanned-pdf-to-word": {
     "contentHash": "fbbcc7949624c2aea2c60e4c53a1a45c9a61ae67502ee292e6af31ea82a7a75b",
     "updated": "2026-11-15"
   },
   "how-to-convert-a-text-file-to-pdf": {
-    "contentHash": "3b71a9471b8fdd30032b06269c2cd37e4b5ff443a50a10fbaa3f1d3b0a71fff4",
-    "updated": "2026-11-22"
+    "contentHash": "0bc3d2668e6d0b4d6f5cb846a136bc971db5c530800ca62d18a17e5451c230f2",
+    "updated": "2026-11-29"
   },
   "how-to-convert-a-webpage-to-pdf": {
     "contentHash": "ee3de9036a997e5a4bcc249aba917711af78d00243fbed2fa0f190dd28873a7a",
@@ -84,8 +84,8 @@
     "updated": "2026-11-08"
   },
   "how-to-convert-pdf-to-markdown": {
-    "contentHash": "3621e84fe0f00bbc3377a61f6e649dbffd938185616bb2d1b25ca6b42365d5c1",
-    "updated": "2026-11-08"
+    "contentHash": "7613cd6abe3cc2adb9ca9a77973db42c98f74e786e4b20beb3ecc328b4ca54cf",
+    "updated": "2026-11-29"
   },
   "how-to-convert-pdf-to-pdfa": {
     "contentHash": "16073719e1a5ca65cf0cdf50c3d286dfe75741637d5e30eba87bd933702a3eb6",
@@ -100,8 +100,8 @@
     "updated": "2026-11-08"
   },
   "how-to-convert-pdf-to-text": {
-    "contentHash": "2ca50c29de42eb7e5088e33e7a238f1ce64dbd158eebcacaea8be36b20f37a01",
-    "updated": "2026-11-17"
+    "contentHash": "549155fbf0a8327db6d160fa75682248b125025bb039b2ec21bd98ec8e078044",
+    "updated": "2026-11-29"
   },
   "how-to-convert-pdf-to-word": {
     "contentHash": "9c66801cfe39d29a3a1037ba5dd2bc8deb8980753525a0fac95e160cadfc2227",
@@ -124,8 +124,8 @@
     "updated": "2026-11-08"
   },
   "how-to-create-a-fillable-pdf-form": {
-    "contentHash": "41297c68e52c641075fd9a9dd530684c6e4003c503a02accd202fc5efda61b3b",
-    "updated": "2026-11-18"
+    "contentHash": "aa254eaf11c4930c754b2050153128013ac0acff18775887f322f89bf4a8a1ab",
+    "updated": "2026-11-29"
   },
   "how-to-crop-a-pdf": {
     "contentHash": "bc237074e614c0b1c60b1435b8b03a6c8f9a7534879fa707feb44b8cc5344108",
@@ -136,8 +136,8 @@
     "updated": "2026-11-08"
   },
   "how-to-edit-pdf-metadata": {
-    "contentHash": "a62f8fdc0397afd0da733bfb42cd1b6e903f5b6b0617d43e4489caf0b1bc5df3",
-    "updated": "2026-11-22"
+    "contentHash": "0d798e396a5bf3f12801a42d841cfe77ed2429fa545557fdb963485a73d0a688",
+    "updated": "2026-11-29"
   },
   "how-to-edit-text-in-a-pdf": {
     "contentHash": "7431eb1fe4ae350df2f03255c50161606a10927c672c04036659cc536b3c525b",
@@ -160,8 +160,8 @@
     "updated": "2026-11-28"
   },
   "how-to-flatten-a-pdf-form": {
-    "contentHash": "4af18b7f5a5ac08346708b78a6fa07cbfc0b2207fc12c8aaeee20540d773d34f",
-    "updated": "2026-11-22"
+    "contentHash": "626de8536e9660f606383e599aa150e43aa3b8584f705a10fee2ae0e36c70b04",
+    "updated": "2026-11-29"
   },
   "how-to-highlight-text-in-a-pdf": {
     "contentHash": "7ead879b28bfb0c6e107fe5c3597c04b05a234ef0fedc673cbcd1388eeb72212",
@@ -192,8 +192,8 @@
     "updated": "2026-11-22"
   },
   "how-to-redact-a-pdf": {
-    "contentHash": "87783d017ceac605fdf89572c58455fb3046665465e9efd929e41e0da21f22fc",
-    "updated": "2026-11-06"
+    "contentHash": "adbe30adc0a3fb801e43fc6d66a53cdc08fb1b617a8ef572ecee3fa5d9f0e6fc",
+    "updated": "2026-11-29"
   },
   "how-to-remove-a-password-from-a-pdf": {
     "contentHash": "3d874d5cc1585f15dff533fd39b75cfbafd8ff25fa809ff78464b998dc618bc3",
@@ -216,8 +216,8 @@
     "updated": "2026-11-01"
   },
   "how-to-scan-documents-to-pdf-with-your-phone": {
-    "contentHash": "af9119edaae536318bec6686af66b82e6f968bed3c14dd7ce2cd65be8490e232",
-    "updated": "2026-10-30"
+    "contentHash": "6311743e7a91a6f0347bdeced1da2f37039ee608ec217b200c6263365db7715e",
+    "updated": "2026-11-29"
   },
   "how-to-sign-a-pdf": {
     "contentHash": "4a6fe328a8addddbd24fddadc5c356195548a8b46da1aec75c80204a17156e0b",
@@ -240,8 +240,8 @@
     "updated": "2026-11-17"
   },
   "how-to-convert-png-to-pdf": {
-    "contentHash": "dbb9501ef5cd25e9558bddcc43461c0d509c4b9f9a3582405811f93e4f4431dd",
-    "updated": "2026-11-08"
+    "contentHash": "e6f1b51bcec51472b8aeb9c86e6ec5a83dcad23038e0bb7cf63d5f420f1d280b",
+    "updated": "2026-11-29"
   },
   "how-to-convert-an-html-file-to-pdf": {
     "contentHash": "062faf44050b6f6e4e5a76f79221be306eb0b5df99a457a108b8d168bff93c61",

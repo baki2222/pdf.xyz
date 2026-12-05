@@ -38,6 +38,13 @@ import {
   NEW_FIELD_TYPES,
 } from "@/lib/pdf/offered-kinds";
 import { fieldBoxes } from "@/lib/pdf/field-boxes";
+import type { FieldPropertySpec } from "@/lib/pdf/field-properties-apply";
+
+type FieldProps = Omit<
+  FieldPropertySpec,
+  "type" | "maxLength" | "multiline" | "defaultValue"
+>;
+import type { ExistingFieldsState } from "./create-forms-existing";
 import { downloadBytes } from "@/lib/pdf/browser";
 import Link from "next/link";
 import { EDITOR_FIELD_LABEL } from "@/lib/pdf/editor/model";
@@ -100,6 +107,24 @@ const loadPreview = () => import("./create-forms-preview");
  * Find fields' chunk (backlog #17, S2): fetched when the button is pressed,
  * never before, and never prefetched (most visits never press it).
  */
+/**
+ * The fields the PDF already has (audit create-forms#6) and a card's field
+ * options (audit create-forms#5): their own chunks, fetched when the builder
+ * opens, so this page's first load does not carry them.
+ */
+type LazyParts = {
+  FieldOptions: (typeof import("./create-forms-field-options"))["FieldOptions"];
+  ExistingFields: (typeof import("./create-forms-existing"))["ExistingFields"];
+};
+const loadParts = (): Promise<LazyParts> =>
+  Promise.all([
+    import("./create-forms-field-options"),
+    import("./create-forms-existing"),
+  ]).then(([o, e]) => ({
+    FieldOptions: o.FieldOptions,
+    ExistingFields: e.ExistingFields,
+  }));
+
 type DetectModule = typeof import("./create-forms-detect");
 const loadDetect = () => import("./create-forms-detect");
 
@@ -199,6 +224,8 @@ interface FieldDraft {
   optionsText: string;
   editable: boolean;
   multiselect: boolean;
+  /** Per-field properties as the engine takes them (audit create-forms#5). */
+  props: FieldProps;
 }
 
 const DRAFT_WIDTH = 200;
@@ -239,6 +266,7 @@ function makeDraft(
     optionsText: "",
     editable: false,
     multiselect: false,
+    props: {},
   };
 }
 
@@ -280,7 +308,7 @@ function draftToSpec(d: FieldDraft): NewFormField {
       if (d.defaultValue) spec.defaultValue = d.defaultValue;
       if (d.multiline) spec.multiline = true;
       if (d.maxLength.trim() !== "") spec.maxLength = Number(d.maxLength);
-      return spec;
+      return Object.assign(spec, d.props);
     }
     case "checkbox":
       return {
@@ -292,6 +320,7 @@ function draftToSpec(d: FieldDraft): NewFormField {
         width,
         height,
         checked: d.checked,
+        ...d.props,
       };
     case "dropdown": {
       const spec: NewDropdownField = {
@@ -306,7 +335,7 @@ function draftToSpec(d: FieldDraft): NewFormField {
       };
       if (d.editable) spec.editable = true;
       if (d.defaultValue) spec.defaultValue = d.defaultValue;
-      return spec;
+      return Object.assign(spec, d.props);
     }
     case "optionlist": {
       const spec: NewOptionListField = {
@@ -321,7 +350,7 @@ function draftToSpec(d: FieldDraft): NewFormField {
       };
       if (d.multiselect) spec.multiselect = true;
       if (d.defaultValue) spec.defaultValue = d.defaultValue;
-      return spec;
+      return Object.assign(spec, d.props);
     }
     case "radio": {
       const spec: NewRadioField = {
@@ -333,6 +362,7 @@ function draftToSpec(d: FieldDraft): NewFormField {
         width,
         height,
         options: parseOptions(d.optionsText),
+        ...d.props,
       };
       if (d.defaultValue) spec.defaultValue = d.defaultValue;
       return spec;
@@ -389,11 +419,47 @@ function FormBuilder({
     "your form fields",
   );
 
+  const [parts, setParts] = useState<LazyParts | null>(null);
+  useEffect(() => {
+    loadParts().then(setParts, () => {});
+  }, []);
+  // Changes to the fields the PDF already has (audit create-forms#6) and
+  // each card's property problems (audit create-forms#5), handed back by
+  // their own chunks.
+  const [existing, setExisting] = useState<ExistingFieldsState>({
+    edits: [],
+    problems: 0,
+    reserved: context.existingNames,
+  });
+  // Per card: how many property problems its options show.
+  const [held, setHeld] = useState<Record<string, number>>({});
+  const edits = existing.edits;
+  // The cards a run sends. The untouched starter card is nobody's field when
+  // the run changes the fields the PDF already has: sent anyway, it added a
+  // blank "field_1" over the top of page 1 (review finding 2, 2026-11-29).
+  // Every card is still shown and checked against the edits' names; only the
+  // run (and what blocks it) leaves the starter out.
   const specs = useMemo(() => drafts.map(draftToSpec), [drafts]);
-  const errors = useMemo(
-    () => validateFormFields(specs, context.pageSizes, context.existingNames),
-    [specs, context.pageSizes, context.existingNames],
+  const skipStarter = untouched && edits.length > 0;
+  const sentSpecs = useMemo(
+    () => (skipStarter ? [] : specs),
+    [skipStarter, specs],
   );
+  const errors = useMemo(
+    () =>
+      validateFormFields(
+        sentSpecs,
+        context.pageSizes,
+        existing.reserved,
+      ).filter(
+        // Saving only edits to existing fields needs no new field.
+        (e) => !(e.index === -1 && sentSpecs.length === 0 && edits.length > 0),
+      ),
+    [sentSpecs, context.pageSizes, existing.reserved, edits.length],
+  );
+  const editErrors = {
+    length: drafts.reduce((n, d) => n + (held[d.id] ?? 0), existing.problems),
+  };
   const errorsByIndex = useMemo(() => {
     const map = new Map<number, string[]>();
     for (const err of errors) {
@@ -455,7 +521,7 @@ function FormBuilder({
     );
 
   const onRun = () => {
-    void run(async () => createFormFields(pdf.bytes, drafts.map(draftToSpec)));
+    void run(async () => createFormFields(pdf.bytes, sentSpecs, edits));
   };
 
   if (result) {
@@ -466,6 +532,9 @@ function FormBuilder({
           <>
             {result.fieldCount} field{result.fieldCount === 1 ? "" : "s"} added
             to your PDF
+            {result.edited > 0
+              ? ` · ${result.edited} existing field${result.edited === 1 ? "" : "s"} changed`
+              : ""}
           </>
         }
         onReset={onReset}
@@ -590,6 +659,12 @@ function FormBuilder({
               errors={errorsByIndex.get(index) ?? []}
               onChange={(patch) => updateField(draft.id, patch)}
               onRemove={() => removeField(draft.id)}
+              Options={parts?.FieldOptions}
+              onProblems={(n) =>
+                setHeld((prev) =>
+                  prev[draft.id] === n ? prev : { ...prev, [draft.id]: n },
+                )
+              }
             />
           ))}
           {drafts.length === 0 && (
@@ -609,6 +684,15 @@ function FormBuilder({
         </div>
       </RunnerSection>
 
+      {context.existingNames.length > 0 && parts && (
+        <parts.ExistingFields
+          bytes={pdf.bytes}
+          context={context}
+          specs={specs}
+          onState={setExisting}
+        />
+      )}
+
       {formErrors.map((message) => (
         <ErrorNote key={message} message={message} />
       ))}
@@ -621,16 +705,22 @@ function FormBuilder({
       <RunBar>
         <div className="flex flex-wrap items-center justify-end gap-3">
           {detect && <detect.RunNote f={finder} />}
-          {errors.length > 0 && drafts.length > 0 && (
-            <span className="text-warn text-xs">
-              Fix {errors.length} issue{errors.length === 1 ? "" : "s"} above to
-              continue.
-            </span>
-          )}
+          {errors.length + editErrors.length > 0 &&
+            (drafts.length > 0 || edits.length > 0) && (
+              <span className="text-warn text-xs">
+                Fix {errors.length + editErrors.length} issue
+                {errors.length + editErrors.length === 1 ? "" : "s"} above to
+                continue.
+              </span>
+            )}
           <RunButton
             onClick={onRun}
             busy={busy}
-            disabled={errors.length > 0 || drafts.length === 0}
+            disabled={
+              errors.length > 0 ||
+              editErrors.length > 0 ||
+              (drafts.length === 0 && edits.length === 0)
+            }
             busyLabel="Creating…"
           >
             <FilePlus2 className="size-4" aria-hidden />
@@ -716,6 +806,8 @@ function FieldCard({
   errors,
   onChange,
   onRemove,
+  onProblems,
+  Options,
 }: {
   draft: FieldDraft;
   /** The card whose page the preview shows (outlined in the accent). */
@@ -725,6 +817,8 @@ function FieldCard({
   errors: string[];
   onChange: (patch: Partial<FieldDraft>) => void;
   onRemove: () => void;
+  onProblems: (count: number) => void;
+  Options?: LazyParts["FieldOptions"];
 }) {
   const size =
     Number.isInteger(draft.page) &&
@@ -822,6 +916,15 @@ function FieldCard({
       </div>
 
       <TypeOptions draft={draft} onChange={onChange} />
+
+      {Options && (
+        <Options
+          draft={draft}
+          spec={draftToSpec(draft)}
+          onChange={onChange}
+          onProblems={onProblems}
+        />
+      )}
 
       {errors.length > 0 && (
         <ul className="flex flex-col gap-1">

@@ -145,7 +145,11 @@ describe("the discovery of the files that drive pdf.js's browser build", () => {
       "src/components/tools/runner/grayscale-runner-size.test.tsx",
     );
     // Bound: this is a handful of slow, real-render files, not the suite.
-    expect(drivers.length).toBeLessThanOrEqual(10);
+    // RAISED 10 -> 12 on 2026-11-29: Flatten to images, Redact's form-field
+    // search and its flatten-only-marked-pages each prove their output with
+    // the real rasterizer (flatten-images, redact-find-fields and
+    // redact-marked-pages tests), and the order test below runs them all.
+    expect(drivers.length).toBeLessThanOrEqual(12);
     // Control: it imports the legacy worker too, but mocks "pdfjs-dist".
     const chain = "src/components/tools/runner/pdf-to-image-chain.test.tsx";
     expect(existsSync(join(ROOT, chain))).toBe(true);

@@ -358,7 +358,12 @@ describe("flattenPdf — a form whose reader regenerates its appearances", () =>
     expect((await pageTexts(result.bytes))[0]).not.toContain("Ada");
   });
 
-  it("refuses a choice value it would have to draw outside WinAnsi, naming the characters", async () => {
+  // INVERTED 2026-11-29 (audit flatten-pdf#5). These three tests pinned the
+  // whole-document refusal ("refuses ... naming the characters") while it was
+  // the only honest answer. Now the field is redrawn with an embedded Noto
+  // face, so each asserts the value is DRAWN onto the page instead; the
+  // rendered proof is in `flatten-unicode.test.ts`.
+  it("draws a choice value outside WinAnsi with an embedded face instead of refusing", async () => {
     const doc = await PDFDocument.create();
     const page = doc.addPage([600, 800]);
     const form = doc.getForm();
@@ -376,19 +381,22 @@ describe("flattenPdf — a form whose reader regenerates its appearances", () =>
     form.markFieldAsClean(choice.ref);
     const input = await doc.save({ updateFieldAppearances: false });
 
-    const run = flattenPdf(input);
-    await expect(run).rejects.toBeInstanceOf(PdfEngineError);
-    await expect(run).rejects.toThrow(/outside it: .*ঢ/);
+    const result = await flattenPdf(input);
+    expect(result.skipped).toEqual([]);
+    expect(result.flattenedFields).toBe(1);
+    expect((await pageTexts(result.bytes))[0]).toContain("ঢ");
   });
 
-  it("refuses a TEXT value it would have to regenerate outside WinAnsi, naming the characters", async () => {
-    // The text-field arm of the refusal. Without it the value is regenerated,
-    // pdf-lib throws `WinAnsi cannot encode`, and the field is quietly skipped
-    // as "couldn't be drawn" — a Bengali answer left behind with no reason
-    // anyone could act on.
-    const run = flattenPdf(await staleAppearanceFormPdf({ value: "ঢাকা" }));
-    await expect(run).rejects.toBeInstanceOf(PdfEngineError);
-    await expect(run).rejects.toThrow(/outside it: .*ঢ/);
+  it('draws a TEXT value it must regenerate outside WinAnsi, never skipping it as "couldn\'t be drawn"', async () => {
+    // The text-field arm. Handed to the form's Helvetica, pdf-lib throws
+    // `WinAnsi cannot encode` and the field would be quietly skipped as
+    // "couldn't be drawn" — a Bengali answer left behind with no reason.
+    const result = await flattenPdf(
+      await staleAppearanceFormPdf({ value: "ঢাকা" }),
+    );
+    expect(result.skipped).toEqual([]);
+    expect(result.flattenedFields).toBe(1);
+    expect((await pageTexts(result.bytes))[0]).toContain("ঢ");
   });
 
   it("control: a non-WinAnsi value whose AUTHORED appearance is what readers show is flattened, not refused", async () => {
@@ -402,7 +410,7 @@ describe("flattenPdf — a form whose reader regenerates its appearances", () =>
     expect(result.skipped).toEqual([]);
   });
 
-  it("refuses a list box whose regenerated appearance would draw a non-WinAnsi OPTION, even with a Latin selection", async () => {
+  it("draws a list box whose regenerated appearance shows a non-WinAnsi OPTION, even with a Latin selection", async () => {
     // A list box's appearance lists every option, not just the selected one,
     // so checking only the selection let `ঢাকা` reach the WinAnsi encoder.
     const doc = await PDFDocument.create();
@@ -424,9 +432,11 @@ describe("flattenPdf — a form whose reader regenerates its appearances", () =>
     form.markFieldAsClean(list.ref);
     const input = await doc.save({ updateFieldAppearances: false });
 
-    const run = flattenPdf(input);
-    await expect(run).rejects.toBeInstanceOf(PdfEngineError);
-    await expect(run).rejects.toThrow(/outside it: .*ঢ/);
+    // The face is chosen from EVERY option the box shows: choosing it from
+    // the selection alone would hand `ঢাকা` to Helvetica and skip the field.
+    const result = await flattenPdf(input);
+    expect(result.skipped).toEqual([]);
+    expect(result.flattenedFields).toBe(1);
   });
 });
 
@@ -850,8 +860,15 @@ async function hiddenHelperFormPdf(flags: number): Promise<Uint8Array> {
 }
 
 describe("flattenPdf — a hidden field's value is never drawn, so never checked (review of audit #14)", () => {
-  it("control: the same Bengali helper, VISIBLE, is refused by name", async () => {
-    await expect(flattenPdf(await hiddenHelperFormPdf(4))).rejects.toThrow(/ঢ/);
+  // INVERTED 2026-11-29 (audit flatten-pdf#5): this control said "is refused
+  // by name" while every visible Bengali value refused the document. It now
+  // says the visible helper is DRAWN, which is what separates it from the
+  // hidden ones below (removed, never drawn).
+  it("control: the same Bengali helper, VISIBLE, is drawn onto the page", async () => {
+    const result = await flattenPdf(await hiddenHelperFormPdf(4));
+    expect(result.skipped).toEqual([]);
+    const texts = (await textPositions(result.bytes)).map((t) => t.str);
+    expect(texts.join("")).toContain("ঢ");
   });
 
   it.each([

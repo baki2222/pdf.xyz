@@ -7,6 +7,11 @@ import {
   grayscalePresetTradeoff,
 } from "@/lib/pdf/grayscale";
 import { RUNNER_FILE_CEILINGS } from "@/lib/tools/file-ceilings";
+import {
+  GRAY_TONES,
+  grayToneResult,
+} from "@/components/tools/runner/grayscale-tone";
+import { BW_THRESHOLD } from "@/lib/pdf/grayscale-bitonal";
 import { DEEP_COMPRESSION_PRESETS } from "@/lib/pdf/offered-kinds";
 import { RASTER_MAX_DEVICE_PX } from "@/lib/pdf/pdf-to-image";
 import { getToolBySlug } from "@/lib/tools";
@@ -111,6 +116,25 @@ const PRESET_LABELS = listOr(
   GRAYSCALE_DPI_PRESETS.map((preset) => `${preset.label} (${preset.dpi} DPI)`),
 );
 const PRESET_DPIS = listOr(GRAYSCALE_DPI_PRESETS.map((p) => String(p.dpi)));
+/*
+ * Black and white (audit grayscale-pdf#3, 2026-11-29): the runner's "Pages"
+ * control (GRAY_TONES, runner/grayscale-tone.ts) picks shades of gray (default) or
+ * pure black and white; the builder then writes each page as a 1-bit
+ * DeviceGray Flate image cut at BW_THRESHOLD (grayscale-bitonal.ts).
+ * grayscale-bitonal.test.ts decodes that through pdf.js (only 0 and 255, pale
+ * blue text black, a yellow highlight white, smaller than the gray output of
+ * the same page) and e2e/grayscale-black-white.spec.ts reads the downloaded
+ * file. The batch (batch/grayscale-batch.tsx) has no such control: it makes
+ * shades of gray, and the copy says so.
+ */
+const GRAY = GRAY_TONES.find((t) => t.id === "gray")!.label;
+const BW = GRAY_TONES.find((t) => t.id === "bw")!.label;
+const BW_DOWNLOAD = grayToneResult("bw").download;
+if (BW_THRESHOLD < 128) {
+  // The FAQ says pale coloured text prints black: a cut below the middle
+  // would turn it white.
+  throw new Error("grayscale-pdf content: the black-and-white cut moved");
+}
 
 const content: ToolContent = {
   slug: "grayscale-pdf",
@@ -120,7 +144,7 @@ const content: ToolContent = {
   metaDescription: `Turn a color PDF into shades of gray in your browser, with no upload. Choose ${PRESET_DPIS} DPI. Text becomes part of a page image, so keep the original.`,
 
   intro: [
-    "Grayscale PDF returns a copy of your document in which every page is shades of gray. Each page is drawn to an image and every pixel becomes a weighted brightness value that counts green most and blue least, so pure red and pure green end up as two distinct grays rather than one. The gray images go into a new PDF, each page at the size the original displays at.",
+    `Grayscale PDF returns a copy of your document in which every page is shades of gray, or, if you choose ${BW}, pure black and white. Each page is drawn to an image and every pixel becomes a weighted brightness value that counts green most and blue least, so pure red and pure green end up as two distinct grays rather than one. The gray images go into a new PDF, each page at the size the original displays at.`,
     `The conversion runs in your browser using a bundled copy of pdf.js, and your PDF is not uploaded to pdf.xyz: the file you choose is read into memory on your device, and the result is saved as a download named after the original with "-grayscale" added. The picker takes PDFs of up to ${MAX_MB} MB each; two or more open as a batch.`,
     "Because every page becomes a picture (a lossless image for text-heavy pages, a JPEG for photographic ones, whichever is smaller), the result is a copy for printing or submitting, not for editing. Selectable text, sharp vector lines, links and bookmarks do not carry over, and the new file is titled after the original's own title, or its file name if it has none, with \"(grayscale)\" added. Form fields or comments are painted in from their saved appearance, so they can no longer be filled in or clicked. The new file's size follows the page count, the resolution you pick and how busy each page is, so a short text-only file can grow while a photo-heavy one can shrink. Keep the original alongside it.",
   ],
@@ -154,6 +178,10 @@ const content: ToolContent = {
       body: `Drag a PDF into the dashed box, or click "browse" and choose it; two or more open a batch list instead. Anything over ${MAX_MB} MB, empty, not a PDF, or encrypted is refused with a reason. An encrypted PDF can still be opened with its password, typed into the field under that reason.`,
     },
     {
+      title: "Choose shades of gray or black and white",
+      body: `Under "Pages", ${GRAY} is selected by default and keeps photos and shading as gray tones. ${BW} turns every pixel pure black or pure white: printed text comes out crisper and the file is smaller, but photos and shaded areas become solid black and white. A batch of files always gets shades of gray.`,
+    },
+    {
       title: "Pick the output quality",
       body: `Under "Output quality", choose ${PRESET_LABELS}. ${PRINT.label} is selected by default; ${SCREEN.label} renders fewer pixels per page and usually gives a smaller file, and ${FINE.label} is for small type and fine lines on paper. When ${FINE.label} is chosen, a line under the choice gives the cost: it draws ${FINE_TIMES} times the pixels of ${PRINT.label} on every page, so the file is larger and takes longer to make.`,
     },
@@ -163,11 +191,15 @@ const content: ToolContent = {
     },
     {
       title: "Download the result",
-      body: 'Press "Download grayscale PDF". The summary shows how many pages were rasterized and the new file size, with a warning if any source image could not be decoded.',
+      body: `Press "Download grayscale PDF" (or "${BW_DOWNLOAD}" if you chose ${BW}). The summary shows how many pages were rasterized and the new file size, with a warning if any embedded picture could not be decoded. Such a picture is left out of its page rather than guessed at, and the rest of the page converts normally, so check those pages in the download before you rely on it.`,
     },
   ],
 
   faqs: [
+    {
+      q: "Can I get pure black and white instead of gray?",
+      a: `Yes. Under "Pages", choose ${BW}: every pixel then becomes pure black or pure white, and each page is stored as a one-bit image, which makes the file smaller than the gray copy and printed text crisper. Pale colored text, such as a light-blue link, comes out black, and a yellow highlighter mark drops to white. Where black ends and white begins is set from each page's own paper, so a dim or gray scan keeps its text instead of turning solid black. Photos and shaded charts lose their tones and turn into solid black and white, so keep ${GRAY} for those; a page that comes out mostly black is named on the result screen. The file is named with "-black-and-white" instead of "-grayscale". A batch of two or more files always makes shades of gray; open a file on its own to choose black and white.`,
+    },
     {
       q: "Does converting to grayscale send my PDF anywhere?",
       a: "No. Rendering, the gray conversion and building the new PDF all happen in your browser tab, and the file is not sent to pdf.xyz. The PDF engines themselves are fetched from the site when you choose a file and when you press Convert to grayscale, so stay online until the conversion finishes; saving the finished file needs no connection.",
@@ -187,10 +219,6 @@ const content: ToolContent = {
     {
       q: "Does it work on password-protected PDFs?",
       a: `Yes, with its password, and the file stays in your browser. An encrypted PDF is turned away as you choose it, with a message saying which lock it has, and under that message a ${GRAYSCALE_PASSWORD_LABEL} field takes its password, checked in your browser against the file itself and never uploaded. The grayscale copy is a new file with no password or encryption, so the password that opens the file is enough only when its author restricts nothing else; if the author withholds changes, copying or anything else, the panel names what is withheld and the owner password is needed. A file that opens without a password but carries its author's restrictions takes its owner password the same way.`,
-    },
-    {
-      q: "Why does the result say some images could not be decoded?",
-      a: "The renderer reports embedded pictures it could not decode, and each one is left out of the gray page rather than guessed at. The result screen gives the count; the rest of those pages converted normally, so open them in the downloaded file and decide whether the gap matters before you rely on it.",
     },
   ],
 

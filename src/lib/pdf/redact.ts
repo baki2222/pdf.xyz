@@ -80,6 +80,11 @@ export interface RedactOptions {
   dpi?: number;
   /** JPEG quality in [0, 1] for the rebuilt page images; defaults to 0.85. */
   quality?: number;
+  /**
+   * Flatten only the pages that have a box; copy the others through with
+   * their own text (audit redact-pdf#6). See {@link assembleMarkedPdf}.
+   */
+  onlyMarkedPages?: boolean;
   signal?: AbortSignal;
   onProgress?: (done: number, total: number) => void;
 }
@@ -90,6 +95,8 @@ export interface RedactResult {
   /** Number of redaction boxes baked into the output. */
   redactionCount: number;
   totalImageBytes: number;
+  /** 1-based pages rebuilt as images; every page unless only marked ones. */
+  flattenedPages: number[];
   /**
    * Images the renderer could not decode, which are therefore ABSENT from the
    * output — not hidden under a box, gone. Reported so the tool can say so:
@@ -97,6 +104,12 @@ export interface RedactResult {
    * tool has, and pdfjs already knows it happened.
    */
   undecodedImages: number;
+  /**
+   * "Only pages with boxes": what on the pages copied through could not be
+   * drawn into them and was removed, in the reader's words ("the field
+   * “name” on page 3"). Empty when every page is a picture.
+   */
+  notDrawn?: string[];
 }
 
 /** A single problem with a proposed redaction rectangle. */
@@ -392,8 +405,12 @@ export async function redactPdf(
 
   const fillHex = redactionFillHex(options.fill);
   const byPage = groupByPage(rects);
+  const marked = options.onlyMarkedPages
+    ? [...byPage.keys()].sort((a, b) => a - b).map((n) => n - 1)
+    : undefined;
 
   const pages = await rasterize(bytes, {
+    ...(marked ? { pages: marked } : {}),
     format: REDACT_IMAGE_FORMAT,
     dpi: options.dpi ?? redactPresetById(DEFAULT_REDACT_PRESET_ID).dpi,
     quality: options.quality ?? 0.85,
@@ -410,9 +427,14 @@ export async function redactPdf(
     throw new PdfEngineError("No pages could be rendered from this PDF.");
   }
 
+  const assembled = marked
+    ? await (await import("./redact-marked")).assembleMarkedPdf(bytes, pages)
+    : { bytes: await assembleRedactedPdf(pages), notDrawn: [] };
   return {
-    bytes: await assembleRedactedPdf(pages),
-    pageCount: pages.length,
+    bytes: assembled.bytes,
+    notDrawn: assembled.notDrawn,
+    pageCount: marked ? pageSizes.length : pages.length,
+    flattenedPages: pages.map((page) => page.index + 1),
     redactionCount: rects.length,
     totalImageBytes: pages.reduce(
       (sum, page) => sum + page.bytes.byteLength,

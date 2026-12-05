@@ -109,7 +109,7 @@ export type FontByteSource = (pack: ShippedFace) => Promise<Uint8Array>;
 const fetchFromOrigin: FontByteSource = async (pack) => {
   const response = await fetchedOverNetwork(() => fetch(fontPackUrl(pack)));
   if (!response.ok) {
-    throw new PdfEngineError(
+    throw new FontUnavailableError(
       `The ${pack.label} font could not be loaded (${response.status}). ` +
         "Check your connection and try again.",
     );
@@ -131,6 +131,17 @@ let byteSource: FontByteSource = fetchFromOrigin;
  * shown "Failed to fetch" beside a FAQ that says this step needs a connection.
  * Exported for the test that takes the connection away.
  */
+/**
+ * A refusal because something the text needs did not ARRIVE in usable form —
+ * the connection dropped, a response came back !ok, or what came was broken —
+ * as opposed to the text itself being undrawable. A caller that leaves one
+ * field live when its text cannot be drawn (Flatten PDF) must still stop the
+ * run on this: it is not that field's fault. Every refusal from
+ * {@link downloaded} and from the browser's byte source is one, and
+ * `flatten-font-download.test.ts` takes the connection away to check it.
+ */
+export class FontUnavailableError extends PdfEngineError {}
+
 export function fontDownloadFailedMessage(what: string): string {
   return (
     `${what} could not be downloaded — this text needs it, and it is fetched ` +
@@ -175,11 +186,11 @@ async function downloaded<T>(step: Promise<T>, what: string): Promise<T> {
   } catch (error) {
     if (error instanceof PdfEngineError) throw error;
     if (error instanceof FontNetworkError) {
-      throw new PdfEngineError(fontDownloadFailedMessage(what), {
+      throw new FontUnavailableError(fontDownloadFailedMessage(what), {
         cause: error.cause,
       });
     }
-    throw new PdfEngineError(fontBrokenMessage(what), { cause: error });
+    throw new FontUnavailableError(fontBrokenMessage(what), { cause: error });
   }
 }
 

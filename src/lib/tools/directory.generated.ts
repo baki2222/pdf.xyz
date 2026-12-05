@@ -8,7 +8,7 @@ export const TOOL_DIRECTORY: readonly ToolEntry[] = [
     slug: "merge-pdf",
     name: "Merge PDF",
     processing: "client",
-    accept: ["PDF"],
+    accept: ["PDF", "JPG", "JPEG", "PNG"],
     outputs: ["PDF"],
   },
   {
@@ -148,7 +148,7 @@ export const TOOL_DIRECTORY: readonly ToolEntry[] = [
     slug: "scan-to-pdf",
     name: "Scan to PDF",
     processing: "client",
-    accept: ["JPG", "JPEG", "PNG"],
+    accept: ["JPG", "JPEG", "PNG", "WEBP", "GIF", "BMP"],
     outputs: ["PDF"],
   },
   {
@@ -183,7 +183,7 @@ export const TOOL_DIRECTORY: readonly ToolEntry[] = [
     slug: "text-to-pdf",
     name: "Text to PDF",
     processing: "client",
-    accept: ["TXT"],
+    accept: ["TXT", "MD", "CSV"],
     outputs: ["PDF", "ZIP"],
   },
   {

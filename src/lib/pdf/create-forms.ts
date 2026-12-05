@@ -1,4 +1,7 @@
+import type { PDFField } from "pdf-lib";
 import { PdfEngineError } from "./engine";
+import type { ExistingFieldEdit } from "./existing-fields";
+import type { FieldAlignment, FieldFormat } from "./field-properties";
 import { RADIO_STACK_GAP, fieldBoxes, type FieldBox } from "./field-boxes";
 import { outputName } from "./files";
 import { repairFieldTree } from "./form-tree";
@@ -73,7 +76,28 @@ export interface NewFieldPlacement {
   height: number;
 }
 
-export interface NewTextField extends NewFieldPlacement {
+/**
+ * What any new field can carry besides its kind (audit create-forms#5,
+ * 2026-11-29): the reader asks for it before saving, keeps it from being
+ * changed, or shows a tooltip over it.
+ */
+export interface NewFieldProperties {
+  /** The reader asks for an answer before the form is submitted. */
+  required?: boolean;
+  /** Shown, but not changeable in a reader. */
+  readOnly?: boolean;
+  /** Shown when the pointer rests on the field (/TU). */
+  tooltip?: string;
+}
+
+/** Text, dropdown and list fields draw text, so they take a size. */
+export interface NewTextStyle {
+  /** Points; 0 is Auto (fit to the box). Unset keeps pdf-lib's own fit. */
+  fontSize?: number;
+}
+
+export interface NewTextField
+  extends NewFieldPlacement, NewFieldProperties, NewTextStyle {
   type: "text";
   name: string;
   /** Pre-filled text value. */
@@ -82,16 +106,23 @@ export interface NewTextField extends NewFieldPlacement {
   multiline?: boolean;
   /** Cap the number of characters a user may enter. */
   maxLength?: number;
+  alignment?: FieldAlignment;
+  /** One box per character, spread across the field; needs `maxLength`. */
+  comb?: boolean;
+  /** A date or number format, run by readers that run form scripts. */
+  format?: FieldFormat;
 }
 
-export interface NewCheckBoxField extends NewFieldPlacement {
+export interface NewCheckBoxField
+  extends NewFieldPlacement, NewFieldProperties {
   type: "checkbox";
   name: string;
   /** Whether the box starts checked. */
   checked?: boolean;
 }
 
-export interface NewDropdownField extends NewFieldPlacement {
+export interface NewDropdownField
+  extends NewFieldPlacement, NewFieldProperties, NewTextStyle {
   type: "dropdown";
   name: string;
   /** Selectable options; at least one is required. */
@@ -105,7 +136,8 @@ export interface NewDropdownField extends NewFieldPlacement {
   // offers no such option). Several selections are a list box's job.
 }
 
-export interface NewOptionListField extends NewFieldPlacement {
+export interface NewOptionListField
+  extends NewFieldPlacement, NewFieldProperties, NewTextStyle {
   type: "optionlist";
   name: string;
   /** Selectable options; at least one is required. */
@@ -116,7 +148,7 @@ export interface NewOptionListField extends NewFieldPlacement {
   multiselect?: boolean;
 }
 
-export interface NewRadioField extends NewFieldPlacement {
+export interface NewRadioField extends NewFieldPlacement, NewFieldProperties {
   type: "radio";
   name: string;
   /** The mutually-exclusive choices; at least two are required. */
@@ -180,6 +212,8 @@ export interface CreateFormResult {
   fieldCount: number;
   /** The names of the created fields, in order. */
   names: string[];
+  /** How many fields the PDF already had were changed or deleted. */
+  edited: number;
 }
 
 /** A sensible download name for the created form, derived from the source. */
@@ -414,6 +448,8 @@ function summarizeErrors(errors: FieldSpecError[]): string {
 export async function createFormFields(
   bytes: Uint8Array,
   specs: NewFormField[],
+  /** Changes to the fields the PDF already has (audit create-forms#6). */
+  edits: readonly ExistingFieldEdit[] = [],
 ): Promise<CreateFormResult> {
   const doc = await loadPdf(bytes);
   const lib = await loadPdfLib();
@@ -423,9 +459,33 @@ export async function createFormFields(
   const frames = pages.map(pageFrame);
   const pageSizes = frames.map(displayedSize);
   const form = doc.getForm();
-  const existingNames = form.getFields().map((field) => field.getName());
-
-  const errors = validateFormFields(specs, pageSizes, existingNames);
+  // Edits to existing fields (audit create-forms#6) and per-field properties
+  // (audit create-forms#5) each live in their own chunk, fetched only when a
+  // run uses them, so the builder's first load does not carry them.
+  const ef = edits.length > 0 ? await import("./existing-fields") : null;
+  const props =
+    specs.length > 0 ? await import("./field-properties-apply") : null;
+  // New names are checked against the names the PDF will have AFTER the
+  // edits: a deleted field frees its name, a renamed one takes its new one.
+  const plan = ef?.planEdits(
+    doc,
+    lib,
+    frames,
+    edits,
+    pageSizes,
+    specs.map((spec) => spec.name.trim()),
+  );
+  const errors = [
+    ...(specs.length === 0 && plan
+      ? []
+      : validateFormFields(
+          specs,
+          pageSizes,
+          plan?.reserved ?? form.getFields().map((field) => field.getName()),
+        )),
+    ...(props?.specProblems(specs) ?? []),
+    ...(plan?.problems ?? []),
+  ];
   if (errors.length > 0) {
     throw new PdfEngineError(summarizeErrors(errors));
   }
@@ -453,6 +513,12 @@ export async function createFormFields(
     }),
   );
 
+  const edited = (await plan?.apply()) ?? 0;
+  const before = (field: PDFField, spec: NewFormField) =>
+    props?.beforeAddToPage(field, spec, lib);
+  const after = (field: PDFField, spec: NewFormField) =>
+    props?.afterAddToPage(field, spec, lib, doc);
+
   for (const spec of specs) {
     const page = pages[spec.page - 1];
     const frame = frames[spec.page - 1];
@@ -477,8 +543,10 @@ export async function createFormFields(
         const field = form.createTextField(name);
         if (spec.multiline) field.enableMultiline();
         if (spec.maxLength !== undefined) field.setMaxLength(spec.maxLength);
+        before(field, spec);
         if (spec.defaultValue) field.setText(spec.defaultValue);
         field.addToPage(page, box);
+        after(field, spec);
         break;
       }
       case "checkbox": {
@@ -489,6 +557,7 @@ export async function createFormFields(
         // first, the box carried /V /Yes with /AS /Off — "starts checked" in
         // the data, drawn unchecked by any viewer that paints /AS.
         if (spec.checked) field.check();
+        after(field, spec);
         break;
       }
       case "dropdown": {
@@ -496,7 +565,9 @@ export async function createFormFields(
         field.addOptions(spec.options);
         if (spec.editable) field.enableEditing();
         if (spec.defaultValue) field.select(spec.defaultValue);
+        before(field, spec);
         field.addToPage(page, box);
+        after(field, spec);
         break;
       }
       case "optionlist": {
@@ -504,7 +575,9 @@ export async function createFormFields(
         field.addOptions(spec.options);
         if (spec.multiselect) field.enableMultiselect();
         if (spec.defaultValue) field.select(spec.defaultValue);
+        before(field, spec);
         field.addToPage(page, box);
+        after(field, spec);
         break;
       }
       case "radio": {
@@ -516,6 +589,7 @@ export async function createFormFields(
           if (at) field.addOptionToPage(option, page, place(at));
         });
         if (spec.defaultValue) field.select(spec.defaultValue);
+        after(field, spec);
         break;
       }
     }
@@ -526,7 +600,9 @@ export async function createFormFields(
   // lacking an appearance, the PDF's existing ones included — redrawing them in
   // Helvetica, and throwing a raw `WinAnsi cannot encode` on an existing value
   // in Bengali or CJK (common from generators that set NeedAppearances and omit
-  // /AP). Existing fields stay as they came. The NEW fields need nothing from
+  // /AP). Existing fields stay as they came, except one whose box an edit
+  // resized or turned: `planEdits`' apply redrew that one already, with the
+  // face that draws its answer. The NEW fields need nothing from
   // the save: each one's appearance is drawn by `addToPage`, AFTER its text or
   // selection is set, and a checkbox or radio only flips /AS between on/off
   // streams its widgets already have. Reorder a setter below `addToPage` and
@@ -537,5 +613,6 @@ export async function createFormFields(
     bytes: out,
     fieldCount: specs.length,
     names: specs.map((spec) => spec.name.trim()),
+    edited,
   };
 }

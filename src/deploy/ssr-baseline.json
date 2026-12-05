@@ -5625,12 +5625,12 @@
       "h1": ["How to flatten a filled PDF form"],
       "h2": [
         "After flattening",
+        "Answers in other alphabets",
         "Common questions",
         "Related guides",
         "Step by step",
         "Tools used in this guide",
-        "What gets flattened",
-        "When flattening is refused"
+        "What gets flattened"
       ],
       "jsonLdTypes": [
         "Answer",

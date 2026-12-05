@@ -1,3 +1,4 @@
+import { SCAN_CAMERA_ACCEPT } from "../src/lib/pdf/scan-formats";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
@@ -92,7 +93,10 @@ test("scan two pages with the camera input at 375 px and download one PDF", asyn
   await page.goto("/tools/scan-to-pdf");
   const camera = page.locator("input[data-scan-camera]");
   await expect(camera).toHaveAttribute("capture", "environment");
-  await expect(camera).toHaveAttribute("accept", "image/*");
+  // CHANGED 2026-11-29 (audit scan-to-pdf#3): the camera input offers the
+  // photo formats the scan takes, the gate's own list. WAS: "image/*", which
+  // offered images the tool then refused.
+  await expect(camera).toHaveAttribute("accept", SCAN_CAMERA_ACCEPT);
   const take = page.getByRole("button", { name: "Take photo", exact: true });
   await waitForHydration(take);
   await shot(page, "scan-1-empty");

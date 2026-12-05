@@ -131,6 +131,33 @@ function contentSecurityPolicy() {
 }
 
 /**
+ * The Permissions-Policy, one list for every page. The camera is allowed on
+ * the site's own origin everywhere, because Scan to PDF captures pages with
+ * a computer's webcam (audit scan-to-pdf#2) and a policy is fixed when the
+ * DOCUMENT loads: a visit that reaches the scan page by an in-site link keeps
+ * the policy of the page it started on. Sending camera=(self) on the scan
+ * page alone blocked the webcam for every such visit (review of lane w1,
+ * 2026-11-29). Only the scan code asks for the camera, and the browser still
+ * asks the reader; `src/deploy/camera-permission.test.ts` holds both the
+ * header and that no other code calls getUserMedia.
+ */
+function permissionsPolicy() {
+  return [
+    "accelerometer=()",
+    "autoplay=()",
+    "browsing-topics=()",
+    "camera=(self)",
+    "display-capture=()",
+    "geolocation=()",
+    "gyroscope=()",
+    "interest-cohort=()",
+    "microphone=()",
+    "payment=()",
+    "usb=()",
+  ].join(", ");
+}
+
+/**
  * Security headers applied to every response. These harden the app without
  * touching the client-side PDF pipeline.
  */
@@ -140,22 +167,7 @@ function securityHeaders() {
     { key: "X-Content-Type-Options", value: "nosniff" },
     { key: "X-Frame-Options", value: "DENY" },
     { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-    {
-      key: "Permissions-Policy",
-      value: [
-        "accelerometer=()",
-        "autoplay=()",
-        "browsing-topics=()",
-        "camera=()",
-        "display-capture=()",
-        "geolocation=()",
-        "gyroscope=()",
-        "interest-cohort=()",
-        "microphone=()",
-        "payment=()",
-        "usb=()",
-      ].join(", "),
-    },
+    { key: "Permissions-Policy", value: permissionsPolicy() },
     { key: "X-DNS-Prefetch-Control", value: "on" },
     { key: "X-Permitted-Cross-Domain-Policies", value: "none" },
     { key: "Cross-Origin-Opener-Policy", value: "same-origin" },

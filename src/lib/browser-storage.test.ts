@@ -19,6 +19,7 @@
  * constant). Discovering call sites finds both.
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { SCAN_SESSION_LIFETIME_HOURS } from "@/lib/pdf/scan-session-key";
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
@@ -393,6 +394,8 @@ describe("what /privacy says about each store", () => {
     const owned = new Set([
       String(DEFAULT_HANDOFF_TTL_MS / 60_000),
       String(DEFAULT_RETENTION.outputTtlMinutes),
+      // Scan to PDF's kept-scan lifetime, the figure its store enforces.
+      String(SCAN_SESSION_LIFETIME_HOURS),
     ]);
     const offences: string[] = [];
     for (const text of texts) {

@@ -14,13 +14,16 @@ import {
   ArrowRight,
   BetweenVerticalEnd,
   BetweenVerticalStart,
+  CheckSquare,
   Copy,
   Download,
   FlipVertical2,
   Hash,
   RefreshCw,
   Redo2,
+  RotateCcw,
   RotateCw,
+  Square,
   Trash2,
   Undo2,
 } from "lucide-react";
@@ -57,7 +60,26 @@ import {
   type OrganizeItem,
   type PageSize,
 } from "./organize-history";
+import {
+  EMPTY_SELECTION,
+  pruneSelection,
+  selectAll,
+  selectPage,
+  selectedInOrder,
+} from "./organize-selection";
 import type { LoadedPdf } from "./use-single-pdf";
+
+/** Under the selection buttons while no page is picked (audit organize-pages#3). */
+export const SELECT_HINT =
+  "No pages selected. Press a page or its select box, or hold Shift for a run of pages.";
+
+/**
+ * Shown with the count when the selection holds every page of the document,
+ * so Delete is off. It was a title= tooltip only, which keyboard and touch
+ * users never see (review of lane w1, finding 7).
+ */
+const KEEP_A_PAGE_NOTE =
+  "Delete is off: the document must keep at least one page.";
 
 /** How a tile and its announcements name an entry: "Page 3", "Blank page". */
 function nameOf(item: OrganizeItem, capital = true): string {
@@ -104,6 +126,11 @@ function OrganizeEditor({
   const [movingUid, setMovingUid] = useState<string | null>(null);
   const [moveTo, setMoveTo] = useState("");
   const [moveError, setMoveError] = useState<string | null>(null);
+  // Multi-select (audit organize-pages#3): the picked pages, by uid. Read
+  // through `pruneSelection`, so a page an undo removed is not still picked.
+  const [rawSelection, setSelection] = useState(EMPTY_SELECTION);
+  const [bulkTo, setBulkTo] = useState("");
+  const [bulkError, setBulkError] = useState<string | null>(null);
   // The page whose Move to position button gets focus after the next render:
   // the moved page, or the one whose field was closed.
   const refocusUid = useRef<string | null>(null);
@@ -140,6 +167,8 @@ function OrganizeEditor({
     };
   }, [pdf.bytes]);
 
+  const selection = pruneSelection(rawSelection, items);
+  const selected = selectedInOrder(selection, items);
   const dirty = isDirty(items, initial);
   useUnsavedGuard(dirty && !result, "your new page order");
   const undoable = canUndo(history);
@@ -241,6 +270,54 @@ function OrganizeEditor({
       sizes,
     });
     announce(`Inserted a blank page ${side} ${nameOf(item, false)}.`);
+  };
+
+  const pressSelect = (item: OrganizeItem, mode: "toggle" | "range") => {
+    const next = selectPage(selection, items, item.uid, mode);
+    setSelection(next);
+    const n = next.uids.size;
+    announce(
+      `${next.uids.has(item.uid) ? "Selected" : "Unselected"} ${nameOf(item, false)}. ${n} page${n === 1 ? "" : "s"} selected.`,
+    );
+  };
+  const count = (n: number) => `${n} page${n === 1 ? "" : "s"}`;
+  // Deleting the selection would leave none of the document's own pages.
+  const keepsAPage =
+    sourcePageCount(items.filter((item) => !selection.uids.has(item.uid))) > 0;
+  const rotateSelected = (delta: number) => {
+    if (selected.length === 0) return;
+    dispatch({ type: "rotateMany", uids: selected, delta });
+    announce(
+      `Rotated ${count(selected.length)} ${delta > 0 ? "right" : "left"}.`,
+    );
+  };
+  const duplicateSelected = () => {
+    if (selected.length === 0) return;
+    const newUids: Record<string, string> = {};
+    for (const uid of selected) newUids[uid] = `d${uidRef.current++}`;
+    dispatch({ type: "duplicateMany", uids: selected, newUids });
+    announce(`Duplicated ${count(selected.length)}.`);
+  };
+  const deleteSelected = () => {
+    if (selected.length === 0 || !keepsAPage) return;
+    dispatch({ type: "deleteMany", uids: selected });
+    announce(`Deleted ${count(selected.length)}.`);
+  };
+  const moveSelected = (index: number, where: string) => {
+    if (selected.length === 0) return;
+    dispatch({ type: "moveMany", uids: selected, index });
+    announce(`Moved ${count(selected.length)} to ${where}.`);
+  };
+  const lastBulkPosition = items.length - selected.length + 1;
+  const submitBulkMove = () => {
+    const to = Number(bulkTo.trim());
+    if (!Number.isInteger(to) || to < 1 || to > lastBulkPosition) {
+      setBulkError(`Type a position from 1 to ${lastBulkPosition}.`);
+      return;
+    }
+    setBulkError(null);
+    setBulkTo("");
+    moveSelected(to - 1, `position ${to}`);
   };
 
   const onHandleKeyDown =
@@ -437,6 +514,128 @@ function OrganizeEditor({
             <RefreshCw className="size-3.5" aria-hidden />
             Reset
           </ChipButton>
+          <span className="bg-wash mx-1 h-4 w-px" aria-hidden />
+          <ChipButton
+            onClick={() => {
+              setSelection(selectAll(items));
+              announce(`All ${count(items.length)} selected.`);
+            }}
+            disabled={selected.length === items.length}
+          >
+            <CheckSquare className="size-3.5" aria-hidden />
+            Select all
+          </ChipButton>
+          <ChipButton
+            onClick={() => {
+              setSelection(EMPTY_SELECTION);
+              announce("Selection cleared.");
+            }}
+            disabled={selected.length === 0}
+          >
+            <Square className="size-3.5" aria-hidden />
+            Clear selection
+          </ChipButton>
+        </div>
+        {/* Always drawn, so its buttons do not jump in under the pointer and
+            focus is not lost when a delete empties the selection. */}
+        <div
+          role="group"
+          aria-label="Selected pages"
+          className="flex flex-wrap items-center gap-2"
+        >
+          <span className="text-muted text-xs" aria-live="polite">
+            {selected.length === 0
+              ? SELECT_HINT
+              : keepsAPage
+                ? `${count(selected.length)} selected`
+                : `${count(selected.length)} selected. ${KEEP_A_PAGE_NOTE}`}
+          </span>
+          <ChipButton
+            onClick={() => rotateSelected(-90)}
+            disabled={selected.length === 0}
+          >
+            <RotateCcw className="size-3.5" aria-hidden />
+            Rotate left
+          </ChipButton>
+          <ChipButton
+            onClick={() => rotateSelected(90)}
+            disabled={selected.length === 0}
+          >
+            <RotateCw className="size-3.5" aria-hidden />
+            Rotate right
+          </ChipButton>
+          <ChipButton
+            onClick={duplicateSelected}
+            disabled={selected.length === 0}
+          >
+            <Copy className="size-3.5" aria-hidden />
+            Duplicate
+          </ChipButton>
+          <ChipButton
+            onClick={deleteSelected}
+            disabled={selected.length === 0 || !keepsAPage}
+          >
+            <Trash2 className="size-3.5" aria-hidden />
+            Delete
+          </ChipButton>
+          <ChipButton
+            onClick={() => moveSelected(0, "the start")}
+            disabled={selected.length === 0}
+          >
+            <ArrowLeft className="size-3.5" aria-hidden />
+            Move to start
+          </ChipButton>
+          <ChipButton
+            onClick={() => moveSelected(Number.MAX_SAFE_INTEGER, "the end")}
+            disabled={selected.length === 0}
+          >
+            <ArrowRight className="size-3.5" aria-hidden />
+            Move to end
+          </ChipButton>
+          <form
+            className="flex flex-wrap items-center gap-1"
+            onSubmit={(event) => {
+              event.preventDefault();
+              submitBulkMove();
+            }}
+          >
+            <label htmlFor="organize-bulk-move" className="sr-only">
+              {`Move the selected pages to position, 1 to ${lastBulkPosition}`}
+            </label>
+            <input
+              id="organize-bulk-move"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={lastBulkPosition}
+              step={1}
+              value={bulkTo}
+              placeholder="Position"
+              readOnly={selected.length === 0}
+              aria-invalid={bulkError ? true : undefined}
+              aria-describedby={bulkError ? "organize-bulk-error" : undefined}
+              onChange={(event) => {
+                setBulkTo(event.target.value);
+                setBulkError(null);
+              }}
+              className="border-line text-fg focus:border-accent/40 focus:ring-accent/50 bg-canvas rounded-ctl tnum w-20 shrink-0 border px-2 py-1 text-right text-xs transition outline-none focus:ring-2"
+            />
+            <ChipButton
+              onClick={submitBulkMove}
+              disabled={selected.length === 0}
+            >
+              Move to position
+            </ChipButton>
+            {bulkError && (
+              <p
+                id="organize-bulk-error"
+                role="alert"
+                className="text-warn text-xs"
+              >
+                {bulkError}
+              </p>
+            )}
+          </form>
         </div>
       </RunnerSection>
 
@@ -469,6 +668,10 @@ function OrganizeEditor({
                 : undefined
             }
             cornerBadge={i + 1}
+            selected={selection.uids.has(item.uid)}
+            onPicturePress={(event) =>
+              pressSelect(item, event.shiftKey ? "range" : "toggle")
+            }
             draggable
             onDragStart={() => setDragIndex(i)}
             onDragOver={(e) => {
@@ -557,6 +760,40 @@ function OrganizeEditor({
                 </form>
               ) : (
                 <>
+                  {/* Multi-select (audit organize-pages#3): a press picks
+                    the page, Shift picks the run from the last one pressed;
+                    Ctrl/Cmd adds one, as a plain press does. */}
+                  <button
+                    type="button"
+                    data-action="select"
+                    aria-pressed={selection.uids.has(item.uid)}
+                    aria-label={`Select ${nameOf(item, false)}`}
+                    title={`Select ${nameOf(item, false)} (Shift for a run of pages)`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      pressSelect(item, event.shiftKey ? "range" : "toggle");
+                    }}
+                    onKeyDown={(event) => {
+                      if (
+                        event.shiftKey &&
+                        (event.key === "Enter" || event.key === " ")
+                      ) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        pressSelect(item, "range");
+                      }
+                    }}
+                    className="border-line bg-wash text-muted rounded-ctl tap hover:bg-wash hover:text-fg grid size-7 place-items-center border transition"
+                  >
+                    {selection.uids.has(item.uid) ? (
+                      <CheckSquare
+                        className="text-accent size-3.5"
+                        aria-hidden
+                      />
+                    ) : (
+                      <Square className="size-3.5" aria-hidden />
+                    )}
+                  </button>
                   {/* A blank sheet has nothing to enlarge. */}
                   {!item.blank && (
                     <ZoomButton
