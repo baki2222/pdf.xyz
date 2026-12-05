@@ -17,7 +17,7 @@ import type { ToolCategoryId } from "./types";
  *
  * `Record<ToolCategoryId, …>` makes a ninth category a compile error until it
  * has copy, and `src/app/tools/category/category-page.test.tsx` holds the H1s
- * and titles unique.
+ * and titles unique, and no title or H1 head term, or keyword, on two pages.
  */
 export interface CategoryPageCopy {
   /** `<title>` (the layout appends " — pdf.xyz"). */
@@ -48,13 +48,17 @@ export const categoryPageCopy: Record<ToolCategoryId, CategoryPageCopy> = {
     ],
   },
   "convert-to": {
-    title: "PDF converter: Word, Excel, JPG and more to PDF",
-    heading: "PDF converter: turn files into PDF",
+    // Until 2026-11-29 titled "PDF converter: Word, Excel, JPG and more to
+    // PDF" with the keyword "pdf converter", the same head term and keyword
+    // as "convert-from" (audit search-demand#7). That term now belongs to
+    // the from-PDF page alone; this one is named for the other direction.
+    title: "Convert to PDF: Word, Excel, JPG, web pages and more",
+    heading: "Convert files to PDF",
     description:
       "Convert Word, Excel, PowerPoint, JPG, PNG, HTML, web pages, Markdown and plain text to PDF. Each tool shows whether it runs in your browser or on a secure server.",
     intro:
       "Start from the file you have and finish with a PDF anyone can open. Office documents, images, web pages, Markdown and plain text each have their own converter, so the settings fit the source instead of one form trying to fit them all.",
-    keywords: ["pdf converter", "convert to pdf", "file to pdf", "create pdf"],
+    keywords: ["convert to pdf", "file to pdf", "create pdf", "make a pdf"],
   },
   "convert-from": {
     title: "PDF converter: PDF to Word, Excel, JPG and more",

@@ -36,8 +36,8 @@ const CSV_LEADS_PHRASE = `${CSV_FORMULA_LEADS.slice(0, -1).join(", ")} or ${CSV_
  *  - src/components/tools/table-extract-worker-panel.tsx — one PDF per run,
  *    the "Add your PDF, or browse" drop zone with the "Selectable PDF" hint,
  *    the "Extract tables" button, the "Download <file>" button; the badge
- *    reads "Checking…", "Status unknown", "Not enabled" or "Secure worker",
- *    and only "Secure worker" shows a runner. The Dropzone's `refuse` runs
+ *    reads "Checking…", "Status unknown", "Not enabled" or "Secure server",
+ *    and only "Secure server" shows a runner. The Dropzone's `refuse` runs
  *    `pickRefusal`, so a file over the tool's ceiling is refused WHEN PICKED
  *    and the button never enables; the busy label is `jobBusyLabel(phase,
  *    "Extracting tables…")` — "Uploading your file…", "Waiting for the
