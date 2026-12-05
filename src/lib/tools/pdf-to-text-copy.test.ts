@@ -75,5 +75,9 @@ describe("pdf-to-text: no promise about unreadable pages the served page cannot 
   });
 });
 
-/** Guides naming the tool; a changed count means re-read this guard's set. */
-const GUIDE_COUNT = 4;
+/**
+ * Guides naming the tool; a changed count means re-read this guard's set.
+ * 4 -> 5 on 2026-12-05: #419 added how-to-extract-text-from-a-bangla-pdf;
+ * read at the merge, it makes no promise about unreadable pages.
+ */
+const GUIDE_COUNT = 5;
