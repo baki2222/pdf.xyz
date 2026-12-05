@@ -1721,6 +1721,11 @@ const TOOL_PAGES_TO_COME = {
   // WHAT THE OWNER IS ASKED: accept this growth on the six tool pages, or
   // have it recovered by loading the new engine code and option sections
   // at call time (the reviewers' third option), which the lane did not do.
+  // RULED 2026-12-05 at landing (#422): ACCEPTED. The growth is the new
+  // option sections and engine refusals themselves (0.2-0.7% of each page);
+  // loading them at call time would add a chunk round trip when a file
+  // opens (lazy-chunk waterfalls, 2026-11-08) and more layout shift, for
+  // under 1.6 KB gz. The previews already load on demand.
   unallocated:
     UNALLOCATED -
     NEW_TOOLS_2026_10_30 -
