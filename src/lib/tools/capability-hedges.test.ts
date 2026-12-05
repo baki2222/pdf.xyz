@@ -1560,6 +1560,9 @@ describe("the translateOcr subject (audit translate-pdf#3, 2026-11-09)", () => {
         "guide:how-to-translate-a-pdf steps[1]",
         "guide:how-to-translate-a-pdf sections[3].body[0]",
         "guide:how-to-translate-a-pdf faq[5].answer",
+        // 2026-11-29 (audit search-demand#10): the English-Bangla guide's
+        // scan section, which states the same scan route whole.
+        "guide:how-to-translate-a-pdf-from-english-to-bangla sections[1].body[0]",
       ].sort(),
     );
   });
@@ -1603,6 +1606,12 @@ describe("the translatePdfLanguages subject (competitor audit #29, 2026-11-15)",
       "guide:how-to-translate-a-pdf intro[2]",
       "guide:how-to-translate-a-pdf sections[0].body[1]",
       "guide:how-to-translate-a-pdf steps[5]",
+      // 2026-11-29 (audit search-demand#10): the English-Bangla guide's PDF
+      // sentence (BANGLA_PDF_SENTENCE), in its intro, its "What you get
+      // back" section and its layout FAQ.
+      "guide:how-to-translate-a-pdf-from-english-to-bangla faq[2].answer",
+      "guide:how-to-translate-a-pdf-from-english-to-bangla intro[1]",
+      "guide:how-to-translate-a-pdf-from-english-to-bangla sections[0].body[0]",
       // Review r1, 2026-11-16: the catalogue description names the PDF now.
       "translate-pdf description",
       "translate-pdf faq[0].answer",

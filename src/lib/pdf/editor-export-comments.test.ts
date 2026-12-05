@@ -13,7 +13,7 @@ import { renderPdfPages, regionMean } from "@/tests/pdf-render";
 import { PDFJS_DOCUMENT_DEFAULTS } from "./wasm-assets";
 import { awaitPdfjsDocument } from "./pdfjs";
 import { exportEditedPdf } from "./editor-export";
-import { GAP_LINES, snapHighlightQuads } from "./editor/comments";
+import { highlightQuads, snapHighlightQuads } from "./editor/comments";
 import { guides } from "@/lib/guides/catalog";
 import annotate from "@/lib/tools/content/annotate-pdf";
 import {
@@ -140,6 +140,48 @@ const near = (a: Rect, b: Rect, tol = TOL) => {
   expect(Math.abs(a.width - b.width)).toBeLessThanOrEqual(tol);
   expect(Math.abs(a.height - b.height)).toBeLessThanOrEqual(tol);
 };
+
+/**
+ * The quads are the box: every point of a grid inside the box lies in some
+ * quad, no quad reaches outside the box, and no two quads overlap (a viewer
+ * that paints each quad by itself would darken an overlap). `tol` is how far
+ * an edge may sit from where it was drawn.
+ */
+function expectTiles(quads: readonly Rect[], box: Rect, tol = 0): void {
+  expect(quads.length).toBeGreaterThan(0);
+  for (const q of quads) {
+    expect(q.x).toBeGreaterThanOrEqual(box.x - tol);
+    expect(q.y).toBeGreaterThanOrEqual(box.y - tol);
+    expect(q.x + q.width).toBeLessThanOrEqual(box.x + box.width + tol);
+    expect(q.y + q.height).toBeLessThanOrEqual(box.y + box.height + tol);
+  }
+  const inset = tol + 0.25;
+  const missed: { x: number; y: number }[] = [];
+  const step = Math.max(1, Math.min(box.width, box.height) / 40);
+  for (let y = box.y + inset; y <= box.y + box.height - inset; y += step)
+    for (let x = box.x + inset; x <= box.x + box.width - inset; x += step)
+      if (
+        !quads.some(
+          (q) =>
+            x >= q.x - tol &&
+            x <= q.x + q.width + tol &&
+            y >= q.y - tol &&
+            y <= q.y + q.height + tol,
+        )
+      )
+        missed.push({ x, y });
+  expect(missed.slice(0, 5)).toEqual([]);
+  for (let i = 0; i < quads.length; i++)
+    for (let j = i + 1; j < quads.length; j++) {
+      const a = quads[i]!;
+      const b = quads[j]!;
+      const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+      const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+      expect(Math.min(w, h), `quads ${i} and ${j} overlap`).toBeLessThanOrEqual(
+        tol,
+      );
+    }
+}
 
 const NOTE_TEXT = "COMMENT-NOTE-TEXT";
 
@@ -370,7 +412,14 @@ describe("markups as comments: what stays page content, and what is written", ()
     expect(names.size).toBe(annots.size());
   });
 
-  it("a highlight over a line of text snaps its quad to the line, inside the box drawn", async () => {
+  // INVERTED 2026-11-29 (audit annotate-pdf#1). This test was "a highlight
+  // over a line of text snaps its quad to the line, inside the box drawn" and
+  // asserted ONE quad, the line's height, not the 50 pt box: the slack above
+  // and below the line and the 10 pt left of the run, all of which the
+  // preview highlights, were dropped from the saved file. Now the line keeps
+  // its own quad (so other apps can tell which words are marked) and the
+  // rest of the box is saved around it.
+  it("a highlight over a line of text keeps the line's own quad and the whole box around it", async () => {
     // "SNAP THIS LINE" at y = 600 from the bottom, size 20: on the displayed
     // page its run spans about y 172..197 (top-left origin).
     const bytes = await blankPage(0, "SNAP THIS LINE");
@@ -392,16 +441,75 @@ describe("markups as comments: what stays page content, and what is written", ()
     );
     const { annotations } = await readAnnotations(out.bytes);
     const [h] = annotations;
-    expect(h!.quads).toHaveLength(1);
-    const q = h!.quads[0]!;
-    // Horizontally: the run's start (x 100) to the box's right edge.
-    expect(Math.abs(q.x - 100)).toBeLessThanOrEqual(TOL);
-    expect(Math.abs(q.x + q.width - 210)).toBeLessThanOrEqual(TOL);
-    // Vertically: the line's height, not the 50 pt box.
-    expect(q.height).toBeLessThan(30);
-    expect(q.height).toBeGreaterThan(18);
-    expect(q.y).toBeGreaterThan(165);
-    expect(q.y + q.height).toBeLessThan(205);
+    // The line's quad: the run's start (x 100) to the box's right edge, the
+    // line's height.
+    const q = h!.quads.find((p) => Math.abs(p.x - 100) <= TOL);
+    expect(q).toBeDefined();
+    expect(Math.abs(q!.x + q!.width - 210)).toBeLessThanOrEqual(TOL);
+    expect(q!.height).toBeLessThan(30);
+    expect(q!.height).toBeGreaterThan(18);
+    expect(q!.y).toBeGreaterThan(165);
+    expect(q!.y + q!.height).toBeLessThan(205);
+    // And the quads, together, are the box drawn: nothing dropped.
+    expectTiles(h!.quads, box, TOL);
+  });
+
+  // Audit annotate-pdf#1 (2026-11-29): after audit #30 a band of the box
+  // with no text was kept only when it was at least GAP_LINES lines tall,
+  // and the space beside the text on its own lines never was. A one-line
+  // gap between two lines and the margin right of short lines were both in
+  // the preview and both missing from the saved file. Read the way a reader
+  // gets it: pdf.js's QuadPoints, and pdf.js's own render of the page.
+  it("a highlight over short lines with a one-line gap keeps the margin and the gap", async () => {
+    const doc = await PDFDocument.create();
+    const p = doc.addPage([612, 792]);
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    // Size 20 lines at baselines 600 and 560: runs about y 174..198 and
+    // 214..238 on the displayed page, a gap of about 16 pt (under 2 lines),
+    // each "SHORT" about 60 pt wide from x 100.
+    p.drawText("SHORT", { x: 100, y: 600, size: 20, font });
+    p.drawText("SHORT", { x: 100, y: 560, size: 20, font });
+    const box = { x: 90, y: 170, width: 300, height: 72 };
+    const out = await exportEditedPdf(
+      await doc.save(),
+      [
+        {
+          id: "h",
+          kind: "highlight",
+          page: 0,
+          ...box,
+          color: "#facc15",
+          opacity: 0.4,
+        },
+      ],
+      undefined,
+      { markups: "comments" },
+    );
+    const { annotations } = await readAnnotations(out.bytes);
+    expect(annotations).toHaveLength(1);
+    const quads = annotations[0]!.quads;
+    // Health: the two lines were found and kept as quads of their own.
+    const lineQuads = quads.filter(
+      (q) => Math.abs(q.x - 100) <= TOL && q.height > 18 && q.height < 30,
+    );
+    expect(lineQuads).toHaveLength(2);
+    expectTiles(quads, box, TOL);
+
+    // What pdf.js paints: the margin right of the words and the gap between
+    // the lines are tinted (blue well below white), the paper outside the
+    // box stays white.
+    const [page] = await renderPdfPages(out.bytes, 612);
+    const at = (x: number, y: number, w: number, h: number) =>
+      regionMean(page!, x / 612, y / 792, (x + w) / 612, (y + h) / 792);
+    const margin = at(250, 180, 100, 10);
+    const gap = at(100, 202, 200, 6);
+    const outside = at(420, 180, 60, 40);
+    for (const [r, g, b] of [margin, gap]) {
+      expect(r).toBeGreaterThan(230);
+      expect(g).toBeGreaterThan(200);
+      expect(b).toBeLessThan(200);
+    }
+    expect(Math.min(...outside)).toBeGreaterThan(250);
   });
 
   // Audit #30 (2026-11-06): a box over a line of text AND a figure below it
@@ -426,18 +534,20 @@ describe("markups as comments: what stays page content, and what is written", ()
       { markups: "comments" },
     );
     const { annotations } = await readAnnotations(out.bytes);
-    const [line, figure] = annotations[0]!.quads;
-    expect(annotations[0]!.quads).toHaveLength(2);
-    expect(line!.height).toBeLessThan(30);
+    const quads = annotations[0]!.quads;
+    const line = quads.find((q) => q.height < 30 && q.x > box.x + TOL);
+    expect(line).toBeDefined();
     // The rest of the box, its full width, from the line down to its edge.
+    const figure = quads.find(
+      (q) => Math.abs(q.y - (line!.y + line!.height)) <= TOL,
+    );
+    expect(figure).toBeDefined();
     expect(Math.abs(figure!.x - box.x)).toBeLessThanOrEqual(TOL);
     expect(Math.abs(figure!.width - box.width)).toBeLessThanOrEqual(TOL);
-    expect(Math.abs(figure!.y - (line!.y + line!.height))).toBeLessThanOrEqual(
-      TOL,
-    );
     expect(
       Math.abs(figure!.y + figure!.height - (box.y + box.height)),
     ).toBeLessThanOrEqual(TOL);
+    expectTiles(quads, box, TOL);
   });
 });
 
@@ -477,21 +587,23 @@ describe("snapHighlightQuads", () => {
     ]);
   });
 
-  it("keeps the part of the box over no text: a figure below, above or between lines", () => {
-    // Audit #30 (2026-11-06): only the text bands were kept.
+  // INVERTED 2026-11-29 (review of audit annotate-pdf#1). This test was
+  // "keeps the part of the box over no text: a figure below, above or
+  // between lines" (audit #30, 2026-11-06, written when highlights went
+  // through this function) and pinned a full-width quad for every blank
+  // band at least GAP_LINES (2) lines tall. Highlights now use
+  // highlightQuads; for the line markups left here every quad carries a
+  // stroke, so those bands drew a line under empty space while the FAQ
+  // said "one line per line of text". Same three boxes: the text lines
+  // only.
+  it("a line markup keeps only the text lines: no quad for a figure below, above or between them", () => {
     const line = run({ x: 72, y: 100, width: 300, height: 12 });
     expect(
       snapHighlightQuads({ x: 72, y: 100, width: 400, height: 300 }, [line]),
-    ).toEqual([
-      { x: 72, y: 100, width: 300, height: 12 },
-      { x: 72, y: 112, width: 400, height: 288 },
-    ]);
+    ).toEqual([{ x: 72, y: 100, width: 300, height: 12 }]);
     expect(
       snapHighlightQuads({ x: 72, y: 0, width: 400, height: 112 }, [line]),
-    ).toEqual([
-      { x: 72, y: 0, width: 400, height: 100 },
-      { x: 72, y: 100, width: 300, height: 12 },
-    ]);
+    ).toEqual([{ x: 72, y: 100, width: 300, height: 12 }]);
     const below = run({ x: 72, y: 300, width: 100, height: 12 });
     expect(
       snapHighlightQuads({ x: 72, y: 100, width: 400, height: 212 }, [
@@ -500,7 +612,6 @@ describe("snapHighlightQuads", () => {
       ]),
     ).toEqual([
       { x: 72, y: 100, width: 300, height: 12 },
-      { x: 72, y: 112, width: 400, height: 188 },
       { x: 72, y: 300, width: 100, height: 12 },
     ]);
   });
@@ -516,44 +627,53 @@ describe("snapHighlightQuads", () => {
     expect(quads.map((q) => q.y)).toEqual([10, 36.4, 62]);
   });
 
-  // Review of audit #30: GAP_LINES was pinned from below only (the spacing
-  // control); every figure band above was far past any threshold. Both
-  // sides, from the exported constant; the copy test below pins its value.
-  it("a band of the box's own starts at exactly GAP_LINES lines: at it kept, under it snapped", () => {
+  // INVERTED 2026-11-29 (review of audit annotate-pdf#1). This was "a band
+  // of the box's own starts at exactly GAP_LINES lines: at it kept, under
+  // it snapped" and pinned the 2-line threshold from both sides. The
+  // threshold is gone with GAP_LINES: at it, under it and far past it, a
+  // line markup keeps the text line alone.
+  it("no blank band is kept at any height: 2 lines less a hair, 2 lines, 20 lines", () => {
     const h = 12;
     const line = run({ x: 72, y: 100, width: 300, height: h });
-    const at = GAP_LINES * h;
-    expect(at).toBeGreaterThan(0);
-    expect(
-      snapHighlightQuads({ x: 72, y: 100, width: 400, height: h + at }, [line]),
-    ).toEqual([
-      { x: 72, y: 100, width: 300, height: h },
-      { x: 72, y: 100 + h, width: 400, height: at },
-    ]);
-    expect(
-      snapHighlightQuads({ x: 72, y: 100, width: 400, height: h + at - 0.5 }, [
-        line,
-      ]),
-    ).toEqual([{ x: 72, y: 100, width: 300, height: h }]);
+    for (const extra of [2 * h - 0.5, 2 * h, 20 * h])
+      expect(
+        snapHighlightQuads({ x: 72, y: 100, width: 400, height: h + extra }, [
+          line,
+        ]),
+      ).toEqual([{ x: 72, y: 100, width: 300, height: h }]);
   });
 
-  it("space beside the text on its own lines is not kept: a figure to the right of short lines", () => {
-    const quads = snapHighlightQuads(
-      { x: 72, y: 100, width: 400, height: 24 },
-      [
-        run({ x: 72, y: 100, width: 100, height: 12 }),
-        run({ x: 72, y: 112, width: 100, height: 12 }),
-      ],
-    );
-    expect(quads).toEqual([
+  // INVERTED 2026-11-29 (audit annotate-pdf#1). This test was "space beside
+  // the text on its own lines is not kept: a figure to the right of short
+  // lines" and pinned the highlight comment to the two 100 pt text bands of
+  // a 400 pt box the preview showed whole. A highlight now saves the box
+  // (highlightQuads); snapHighlightQuads is kept only for the LINE markups
+  // (underline, strike-out, squiggly), whose stroke under empty space would
+  // mark nothing, so for them the beside-the-text space still goes.
+  it("space beside the text on its own lines: a highlight keeps it, a line markup does not", () => {
+    const box = { x: 72, y: 100, width: 400, height: 24 };
+    const runs = [
+      run({ x: 72, y: 100, width: 100, height: 12 }),
+      run({ x: 72, y: 112, width: 100, height: 12 }),
+    ];
+    expect(highlightQuads(box, runs)).toEqual([
+      { x: 72, y: 100, width: 100, height: 12 },
+      { x: 172, y: 100, width: 300, height: 12 },
+      { x: 72, y: 112, width: 100, height: 12 },
+      { x: 172, y: 112, width: 300, height: 12 },
+    ]);
+    expect(snapHighlightQuads(box, runs)).toEqual([
       { x: 72, y: 100, width: 100, height: 12 },
       { x: 72, y: 112, width: 100, height: 12 },
     ]);
   });
 
-  // The guide and the FAQ describe this function; they once said a part of
-  // the box with no text under it "stays highlighted as you drew it", true
-  // only of a band above, below or between lines, GAP_LINES tall or more.
+  // The guide and the FAQ describe the highlight comment. After audit #30
+  // they said a strip with no text was kept only when "at least two lines
+  // tall" and that "space beside the text ... is not kept" (true of the code
+  // then, and the defect audit annotate-pdf#1 named). INVERTED 2026-11-29:
+  // they must now say the whole box is saved, and neither old sentence may
+  // survive.
   describe("the copy that describes it", () => {
     const WORDS = ["zero", "one", "two", "three", "four", "five"];
     const guide = guides.find(
@@ -574,15 +694,107 @@ describe("snapHighlightQuads", () => {
     });
 
     it.each(sources)(
-      "%s states GAP_LINES as the threshold, and that space beside the text goes",
+      "%s says a highlight box is saved whole, and no longer names a threshold or a dropped part",
       (_, text) => {
-        const m = /at least (\w+) lines? tall/.exec(text);
-        expect(m).not.toBeNull();
-        expect(WORDS.indexOf(m![1]!)).toBe(GAP_LINES);
-        expect(text).toMatch(/above, below or between the lines/);
-        expect(text).toMatch(
-          /beside the text on the same lines[^.]*is not kept/,
+        expect(text).toMatch(/the whole (area|box) you drew/);
+        expect(text).not.toMatch(/at least (\w+) lines? tall/);
+        expect(text).not.toMatch(/is not kept/);
+      },
+    );
+
+    // Positive control: the sentences the copy carried until 2026-11-29 are
+    // caught by the patterns above.
+    it("positive control: the old sentences fail the check", () => {
+      const old =
+        "A strip of the box above, below or between the lines that has no text in it and is at least two lines tall, such as a chart below a line, stays highlighted at the full width of your box. Space beside the text on the same lines, such as a picture next to a short line, is not kept.";
+      expect(old).toMatch(/at least (\w+) lines? tall/);
+      // 2 was GAP_LINES, the threshold the old sentence named; the
+      // constant went with the threshold on 2026-11-29.
+      expect(WORDS.indexOf(/at least (\w+) lines? tall/.exec(old)![1]!)).toBe(
+        2,
+      );
+      expect(old).toMatch(/is not kept/);
+    });
+  });
+
+  describe("highlightQuads", () => {
+    // The configurations the bands and sides come from: text under part of
+    // the box, a run starting left of the box, a line the box covers by
+    // half, overlapping lines, slack, a figure, nothing at all.
+    const cases: [string, Rect, TextRun[]][] = [
+      ["no text", { x: 10, y: 10, width: 50, height: 20 }, []],
+      [
+        "one line, slack all round",
+        { x: 90, y: 160, width: 120, height: 50 },
+        [run({ x: 100, y: 172, width: 150, height: 25 })],
+      ],
+      [
+        "a line, a one-line gap, a line; margin on the right",
+        { x: 90, y: 170, width: 300, height: 72 },
+        [
+          run({ x: 100, y: 174, width: 60, height: 24 }),
+          run({ x: 100, y: 214, width: 60, height: 24 }),
+        ],
+      ],
+      [
+        "a run starting left of the box, half covered at the top",
+        { x: 50, y: 106, width: 200, height: 100 },
+        [
+          run({ x: 0, y: 100, width: 120, height: 12 }),
+          run({ x: 60, y: 140, width: 30, height: 12 }),
+        ],
+      ],
+      [
+        "overlapping lines (tight leading) and two runs on one line",
+        { x: 0, y: 0, width: 100, height: 60 },
+        [
+          run({ x: 10, y: 5, width: 30, height: 14 }),
+          run({ x: 50, y: 5, width: 30, height: 14 }),
+          run({ x: 5, y: 16, width: 60, height: 14 }),
+        ],
+      ],
+      [
+        "a figure below a line",
+        { x: 72, y: 100, width: 400, height: 300 },
+        [run({ x: 72, y: 100, width: 300, height: 12 })],
+      ],
+    ];
+
+    it("positive control: the line-markup snap of a mixed box is not the box", () => {
+      const [, box, runs] = cases[2]!;
+      expect(() => expectTiles(snapHighlightQuads(box, runs), box)).toThrow();
+    });
+
+    it.each(cases)("%s: the quads are the box, exactly", (_, box, runs) => {
+      expectTiles(highlightQuads(box, runs), box);
+      const area = highlightQuads(box, runs).reduce(
+        (n, q) => n + q.width * q.height,
+        0,
+      );
+      expect(area).toBeCloseTo(box.width * box.height, 6);
+    });
+
+    it.each(cases.slice(1))(
+      "%s: each text line inside the box keeps a quad of its own",
+      (_, box, runs) => {
+        const quads = highlightQuads(box, runs);
+        const lines = snapHighlightQuads(box, runs).filter((q) =>
+          runs.some((r) => Math.abs(r.rect.height - q.height) < 1e-9),
         );
+        expect(lines.length).toBeGreaterThan(0);
+        for (const line of lines) {
+          const top = Math.max(line.y, box.y);
+          expect(
+            quads.some(
+              (q) =>
+                Math.abs(q.x - line.x) < 1e-9 &&
+                Math.abs(q.width - line.width) < 1e-9 &&
+                q.y >= top - 1e-9 &&
+                q.y + q.height <= line.y + line.height + 1e-9,
+            ),
+            JSON.stringify(line),
+          ).toBe(true);
+        }
       },
     );
   });

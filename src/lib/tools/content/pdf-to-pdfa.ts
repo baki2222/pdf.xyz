@@ -72,7 +72,7 @@ const EXAMPLE_OUT = pdfaOutputName(EXAMPLE_IN);
 /*
  * Behaviour claims below were read from the code on 2026-09-27:
  *  - panel: src/components/tools/pdf-archive-worker-panel.tsx — status badge
- *    ("Secure worker" when ready), no uploader at all when the worker is not
+ *    ("Secure server" when ready), no uploader at all when the worker is not
  *    ready, one PDF via a drop zone titled "Add a PDF, or" + browse, a
  *    "Remove" link, the "Convert to PDF/A" button (labelled through
  *    jobBusyLabel: "Uploading your file…", "Waiting for the worker…",
