@@ -14,7 +14,7 @@
  *      `IMAGE_BATCH_TOOLS` and `TEXT_BATCH_TOOLS`): the archive name the
  *      batch saves and the page quotes;
  *   3. the drop box's caption, typed in the runner: "One or more PDFs · …"
- *      (Text to PDF's: "One or more TXT files · …");
+ *      (Text to PDF's: "One or more text files · …");
  *   4. the tool page's served copy naming the batch's archive.
  *
  * "Backed" is a property of the runner the page mounts (`ownPanelModules`,

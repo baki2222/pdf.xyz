@@ -28,6 +28,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { getToolBySlug } from "@/lib/tools";
+import { guides } from "@/lib/guides/catalog";
 import { toolFacts } from "./tool-facts";
 import {
   pageDescription,
@@ -78,6 +79,15 @@ function served(slug: string): string[] {
     ...toolFacts(slug).map((f) => f.value),
     ...pageFaq(tool).flatMap((f) => [f.question, f.answer]),
   ];
+}
+
+/** Every string value inside `value`, however deep. */
+function stringsIn(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (Array.isArray(value)) return value.flatMap(stringsIn);
+  if (value && typeof value === "object")
+    return Object.values(value).flatMap(stringsIn);
+  return [];
 }
 
 const sentences = (texts: readonly string[]) =>
@@ -155,6 +165,19 @@ describe("pdf-to-markdown: the page describes the structure the converter builds
     // Until 2026-11-08 (audit pdf-to-markdown#5): the runner has an option.
     "There is nothing to set first.",
     "It takes one PDF at a time, up to 50 MB, and there are no settings to choose.",
+    // Until 2026-11-29 (audit pdf-to-markdown#7): the reader now learns each
+    // font's weight and slant, so bold and italic words are written and a
+    // short bold line standing alone becomes a heading.
+    "Font weight and style are not read, so nothing becomes bold or italic, and images are dropped.",
+    "Bold and italic and images are lost.",
+    "Font weight and style are not read, so nothing comes out bold or italic.",
+    "A heading in the body size, made bold instead of larger, stays ordinary text, because font weight is not read.",
+    // Until 2026-11-29 (verify of lane w4): a bold line is a heading only
+    // when a paragraph of ordinary text follows it; a bold label ("Total
+    // due") stays bold text. The page FAQ and a guide answer said every bold
+    // line becomes one.
+    "PDF to Markdown joins those lines into paragraphs, turns larger or bold lines into headings, splits out list lines and adds the title and page headings.",
+    "Both read the same text in your browser. PDF to Markdown joins lines into paragraphs, turns larger or bold lines into headings, keeps list lines apart and adds the title and page headings.",
   ];
   const BANNED: RegExp[] = [
     // Every line break, not only a wrap, said to become a space.
@@ -176,6 +199,10 @@ describe("pdf-to-markdown: the page describes the structure the converter builds
     /\bnot as Markdown tables\b/i,
     // A runner with an option said to have none.
     /\b(nothing to set|no settings)\b/i,
+    // Bold and italic said never to be read or written.
+    /\b(?:nothing (?:becomes|comes out) bold|bold and italic(?: and images)? are lost|font weight\b[^.]*\bnot read)/i,
+    // Every bold line said to become a heading, with no condition.
+    /\b(?:(?:larger|bigger) or bold|bold) (?:lines?|text|type) (?:into|becomes?) headings?\b/i,
     // A glyph bullet said to merge into the paragraph.
     new RegExp(`${GLYPHS}[^.]*\\bmerge`),
     // A list of markers that stops at the ASCII ones.
@@ -208,6 +235,45 @@ describe("pdf-to-markdown: the page describes the structure the converter builds
     expect(md([...BODY, { text: "• a bullet", y: 658 }])).toMatch(
       /^- a bullet$/m,
     );
+    // Bold and italic, from the lines' font runs and the fonts' styles
+    // (audit pdf-to-markdown#7); the same lines with no styles: no markup.
+    const styled = (
+      fontStyles?: Record<string, { bold: boolean; italic: boolean }>,
+    ) => {
+      const input = pdf([
+        ...BODY,
+        { text: "Late Payment", y: 672 - PITCH * 2.2 },
+        { text: "Pay within thirty days of the date.", y: 672 - PITCH * 4.4 },
+      ]);
+      const lines = input.pages[0]!.lines.map((line) => {
+        if (line.text === "Late Payment")
+          return { ...line, runs: [{ text: line.text, fontName: "b" }] };
+        if (line.text.startsWith("Pay within"))
+          return {
+            ...line,
+            runs: [
+              { text: "Pay ", fontName: "r" },
+              { text: "within thirty days", fontName: "i" },
+              { text: " of the date.", fontName: "r" },
+            ],
+          };
+        return { ...line, runs: [{ text: line.text, fontName: "r" }] };
+      });
+      return extractedTextToMarkdown(
+        { ...input, pages: [{ ...input.pages[0]!, lines, fontStyles }] },
+        { sourceName: "report.pdf" },
+      ).markdown;
+    };
+    const withStyles = styled({
+      r: { bold: false, italic: false },
+      b: { bold: true, italic: false },
+      i: { bold: false, italic: true },
+    });
+    expect(withStyles).toMatch(/^#{2,6} Late Payment$/m);
+    expect(withStyles).toContain("Pay *within thirty days* of the date.");
+    const plain = styled(undefined);
+    expect(plain).not.toMatch(/^#{2,6} Late Payment$/m);
+    expect(plain).not.toContain("*");
   });
 
   it("no served sentence matches a banned shape", () => {
@@ -215,6 +281,22 @@ describe("pdf-to-markdown: the page describes the structure the converter builds
       sentences(served(slug))
         .filter((s) => BANNED.some((p) => p.test(s)))
         .map((s) => `${slug}: "${s}"`),
+    );
+    expect(offenders, offenders.join("\n")).toEqual([]);
+  });
+
+  // Verify of lane w4: the guides that name the tool serve the same claims,
+  // and the stale heading sentence sat in one of them, unread by this file.
+  it("no sentence in a guide that names the tool matches a banned shape", () => {
+    const named = guides.filter((g) =>
+      SLUGS.some((slug) => g.tools.includes(slug)),
+    );
+    const text = named.flatMap((g) => stringsIn(g));
+    // Health: the guides are found and read down to their FAQ answers.
+    expect(named.length).toBeGreaterThan(0);
+    expect(text.join(" ")).toMatch(/Why are my headings missing\?/);
+    const offenders = sentences(text).filter((s) =>
+      BANNED.some((p) => p.test(s)),
     );
     expect(offenders, offenders.join("\n")).toEqual([]);
   });
