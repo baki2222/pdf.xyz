@@ -39,8 +39,12 @@
  *    one heading" — false wherever no marker was sent. Verified markers do
  *    not prove each piece holds only its own page's words (a sentence
  *    finished across the break), so the sentence says so instead of
- *    promising exact boundaries. The ZIP carries no markers and is not
- *    described here.
+ *    promising exact boundaries. Since 2026-11-29 (audit wave 2
+ *    translate-pdf#5) the ZIP's translation.md and translation.txt carry the
+ *    same headings, written from the same parts (`partsToZipText` in
+ *    `src/lib/workers/translate/assembly.ts`; heartbeat
+ *    `translateZipPageHeadings`). Until then "the ZIP carries no markers"
+ *    and the sentence named only the PDF.
  *
  * ── THE LIVE BOUND, STATED HONESTLY ─────────────────────────────────────────
  *
@@ -72,4 +76,4 @@ export const TRANSLATE_COLUMN_ORDER =
 
 /** How the translated PDF heads each page, as decided per job. */
 export const TRANSLATE_PAGE_HEADINGS =
-  "In the PDF, each page's translation usually comes under its own heading, such as Page 2. When our server cannot tell where each page's translation starts, several pages share one heading, such as Pages 1\u20133. A sentence that runs over a page break can land under either heading.";
+  "In the PDF, each page's translation usually comes under its own heading, such as Page 2, and the translation.md and translation.txt files in the ZIP carry the same headings. When our server cannot tell where each page's translation starts, several pages share one heading, such as Pages 1\u20133. A sentence that runs over a page break can land under either heading.";

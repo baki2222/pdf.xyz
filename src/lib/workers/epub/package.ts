@@ -80,6 +80,12 @@ export interface EpubTocEntry {
   title: string;
   /** Index into {@link EpubBook.chapters}. */
   chapter: number;
+  /**
+   * The `#fragment` the entry points at inside its chapter, as written
+   * (audit wave 2 epub-to-pdf#2), when it has one of its own; the bookmark
+   * then opens the page where that element is printed.
+   */
+  fragment?: string;
   children: EpubTocEntry[];
 }
 
@@ -117,6 +123,18 @@ export type OpenEpubResult =
 /* ------------------------------------------------------------------ *
  *  Paths
  * ------------------------------------------------------------------ */
+
+/**
+ * The `#fragment` of a reference, as written (not decoded), or null when it
+ * has none or an empty one (audit wave 2 epub-to-pdf#2). A query before it
+ * is not part of it.
+ */
+export function fragmentOf(href: string): string | null {
+  const at = href.indexOf("#");
+  if (at < 0) return null;
+  const fragment = href.slice(at + 1);
+  return fragment.length > 0 ? fragment : null;
+}
 
 /**
  * `href` resolved against the directory `baseDir` (a ZIP path ending in `/`,
@@ -569,7 +587,14 @@ function pointAtChapters(
     const own = path === null ? undefined : chapterIndex.get(path);
     const chapter = own ?? children[0]?.chapter;
     if (chapter === undefined) continue;
-    out.push({ title: entry.title || "Untitled", chapter, children });
+    const fragment =
+      own !== undefined && entry.href ? fragmentOf(entry.href) : null;
+    out.push({
+      title: entry.title || "Untitled",
+      chapter,
+      ...(fragment ? { fragment } : {}),
+      children,
+    });
   }
   return out;
 }

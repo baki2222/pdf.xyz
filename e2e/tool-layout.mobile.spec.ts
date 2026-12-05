@@ -14,6 +14,10 @@ import {
 } from "./fixtures/tool-payloads";
 import { panelDispatchArms } from "../src/tests/worker-panel-dispatch";
 import { READY_WORKER_STATUS } from "../src/tests/ready-worker-status";
+import {
+  INCLUDE_HIDDEN_SLIDES_LABEL,
+  INCLUDE_NOTES_LABEL,
+} from "../src/lib/workers/office-conversion/slide-export";
 import { CHAT_TOOL_SLUG } from "../src/lib/jobs/chat-with-pdf";
 import {
   CHAT_RETRIEVAL_ANCHOR_SHARE,
@@ -659,6 +663,52 @@ test.describe("360px, translatePageRange observed", () => {
     await expect(
       page.getByText("Leave empty for the whole document."),
     ).toBeVisible();
+    const { scrollWidth, phone } = await widest(page);
+    expect(scrollWidth).toBeLessThanOrEqual(phone);
+  });
+});
+
+/**
+ * PowerPoint to PDF's Include speaker notes and Include hidden slides
+ * (audit wave 2 powerpoint-to-pdf#3), drawn only while the observed worker
+ * proves `pptExportOptions`. `READY_WORKER_STATUS` carries no optional
+ * capability key, so the cases above never draw them (review finding 7,
+ * 2026-11-29). At 360px, with a long deck name, both boxes must be inside
+ * the phone and the page must not widen.
+ */
+const PPT_BOX_TIMEOUT_MS = 15_000;
+
+test.describe("360px, pptExportOptions observed", () => {
+  test.use({ viewport: { width: 360, height: 844 } });
+
+  test("/tools/powerpoint-to-pdf at 360px: the two export boxes fit the phone", async ({
+    page,
+  }) => {
+    await planStatus(page, ["ready"], {
+      ...READY_WORKER_STATUS,
+      pptExportOptions: true,
+    });
+    await page.addInitScript((key) => {
+      window.localStorage.setItem(key, "denied");
+    }, CONSENT_STORAGE_KEY);
+    await page.goto("/tools/powerpoint-to-pdf");
+    const input = fileInput(page);
+    await waitForHydration(input);
+    const payload = (await payloadFor("PPTX"))!;
+    const name =
+      "Quarterly-business-review-for-the-regional-sales-team-2026-final-v3.pptx";
+    await input.setInputFiles({ ...payload, name });
+    await expect(page.getByText(name)).toBeVisible({
+      timeout: PPT_BOX_TIMEOUT_MS,
+    });
+    for (const label of [INCLUDE_NOTES_LABEL, INCLUDE_HIDDEN_SLIDES_LABEL]) {
+      const box = page.getByLabel(label);
+      // Health: the box is drawn, or this reads the ordinary page.
+      await expect(box).toBeVisible({ timeout: PPT_BOX_TIMEOUT_MS });
+      const rect = (await box.boundingBox())!;
+      expect(rect.x, label).toBeGreaterThanOrEqual(0);
+      expect(rect.x + rect.width, label).toBeLessThanOrEqual(360);
+    }
     const { scrollWidth, phone } = await widest(page);
     expect(scrollWidth).toBeLessThanOrEqual(phone);
   });

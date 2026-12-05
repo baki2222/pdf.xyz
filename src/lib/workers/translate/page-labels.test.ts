@@ -11,7 +11,7 @@
 import { describe, expect, it } from "vitest";
 import { interruptedNotice } from "./assembly";
 import { withheldPagesMarker } from "./chunking";
-import { labelSpans, pagesLabel } from "./page-labels";
+import { isPageHeadingLine, labelSpans, pagesLabel } from "./page-labels";
 import { pageRangeLabel } from "./typeset";
 
 const EN = String.fromCharCode(0x2013);
@@ -200,5 +200,46 @@ describe("page labels: under a selection, only chosen pages are named", () => {
   it("an empty page list has no spans to name", () => {
     expect(labelSpans([], null)).toEqual([]);
     expect(labelSpans([], [[1, 3]])).toEqual([]);
+  });
+});
+
+describe("isPageHeadingLine: every label pagesLabel writes, and nothing else (translate-pdf#5)", () => {
+  it("recognises each label shape, with or without the Markdown marker", () => {
+    const labels = [
+      pagesLabel([4], null),
+      pagesLabel([4, 5, 6], null),
+      pagesLabel(
+        [2, 4],
+        [
+          [2, 2],
+          [4, 4],
+        ],
+      ),
+      pagesLabel(
+        [2, 3, 4, 6],
+        [
+          [2, 4],
+          [6, 6],
+        ],
+      ),
+      pagesLabel([120], null),
+    ];
+    // Health: the shapes really differ.
+    expect(new Set(labels).size).toBe(labels.length);
+    for (const label of labels) {
+      expect(isPageHeadingLine(label), label).toBe(true);
+      expect(isPageHeadingLine(`## ${label}`), label).toBe(true);
+    }
+  });
+
+  it("positive control: a sentence or a title that mentions pages is not a heading", () => {
+    for (const line of [
+      "Page 4 shows the bridge.",
+      "Pages and pages of notes",
+      "Informe de inspección: puente Kestrel",
+      "Page four",
+      "# Page 4",
+    ])
+      expect(isPageHeadingLine(line), line).toBe(false);
   });
 });

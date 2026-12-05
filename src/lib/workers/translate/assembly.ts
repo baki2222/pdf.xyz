@@ -206,3 +206,30 @@ export function partsToMarkdown(parts: readonly TranslationPart[]): string {
     .map((p) => (p.kind === "body" ? p.text : gapMarkdown(p)))
     .join("\n\n");
 }
+
+/**
+ * The translation as the ZIP's files carry it (audit wave 2 translate-pdf#5,
+ * 2026-11-29): every body under a heading naming the source pages it was
+ * made from, worded as the PDF's (`pagesLabel`, which `./typeset`'s
+ * `pageRangeLabel` also is) — "Page 4" for a page whose markers verified,
+ * "Pages 4–6" for a run the model did not mark, "Pages 2, 4" under a
+ * selection. `md` writes it as a Markdown heading (`## Page 4`), `txt` as a
+ * line of its own. A gap names its pages in its own notice and gets no
+ * heading; a body with no pages (a document with no page plan) gets none.
+ *
+ * Until this date the ZIP was {@link partsToMarkdown}'s one undivided
+ * stream, so a reader could not find which page a passage came from.
+ */
+export function partsToZipText(
+  parts: readonly TranslationPart[],
+  style: "md" | "txt",
+): string {
+  return parts
+    .map((p) => {
+      if (p.kind !== "body") return gapMarkdown(p);
+      if (p.pages.length === 0) return p.text;
+      const label = pagesLabel(p.pages, p.chosen);
+      return `${style === "md" ? "## " : ""}${label}\n\n${p.text}`;
+    })
+    .join("\n\n");
+}

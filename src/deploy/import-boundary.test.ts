@@ -123,6 +123,13 @@ const ALLOWED = new Set(
     // recording stand-in for soffice, as the CSV proof above. Reached only
     // by the daemon's proved-capability table and tests.
     "src/lib/workers/office-conversion/sheet-setup-capability.ts",
+    // PowerPoint to PDF's Show/template-file proof and its notes/hidden-slide
+    // options proof (2026-11-29, audit wave 2 powerpoint-to-pdf#2 and #3):
+    // the image's own LibreOffice runner around a recording stand-in for
+    // soffice, as the proofs above. Reached only by the daemon's
+    // proved-capability table and tests.
+    "src/lib/workers/office-conversion/slide-inputs-capability.ts",
+    "src/lib/workers/office-conversion/slide-export-capability.ts",
     // OCR PDF's owner-password proof (2026-11-17, competitor-audit backlog
     // #11): it builds the image's own OCR runner (`ocr-native`) and qpdf
     // runner (`pdf-security/native`) around recording stand-ins for the two

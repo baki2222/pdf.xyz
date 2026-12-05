@@ -103,7 +103,9 @@ describe.skipIf(!both)(
       expect(verdict.target).toBe("es");
     });
 
-    it("POSITIVE CONTROL on the real reader: arm A's model drops the markers too → exactly control, pdf_a, wire_a", async () => {
+    // zip_headings joined the set 2026-11-29 (audit wave 2 translate-pdf#5):
+    // arm A's ZIP is range-headed too; until then both ZIPs were identical.
+    it("POSITIVE CONTROL on the real reader: arm A's model drops the markers too → exactly control, pdf_a, wire_a, zip_headings", async () => {
       const verdict = await probeTranslatePageMap({
         extract,
         pdf,
@@ -114,6 +116,7 @@ describe.skipIf(!both)(
         "control",
         "pdf_a",
         "wire_a",
+        "zip_headings",
       ]);
     });
   },

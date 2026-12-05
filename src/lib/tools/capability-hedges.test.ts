@@ -714,6 +714,67 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     subject: /\bsaved as an \.xlsx\b/i,
     catalogueCopy: true,
   },
+  pptxCommonSlideSize: {
+    // Added 2026-11-29 with the key (audit wave 2 pdf-to-powerpoint#3).
+    // The sentences about the deck's slide size: "the shape most of its
+    // pages share", the shape the page, tool facts and guide use.
+    // TRUE: stated with no hedge (the publish workflow ships the worker
+    // image with the page).
+    subject: /\bshape most of (?:its|the) pages share\b/i,
+    catalogueCopy: true,
+  },
+  translateZipPageHeadings: {
+    // Added 2026-11-29 with the key (audit wave 2 translate-pdf#5). The
+    // sentence about the ZIP's page headings: translation.md and
+    // translation.txt "carry the same headings" (TRANSLATE_PAGE_HEADINGS).
+    // TRUE: stated with no hedge (the publish workflow ships the worker
+    // image with the page).
+    subject: /\btranslation\.txt\b[^.]{0,60}\bheadings?\b/i,
+    catalogueCopy: true,
+  },
+  pptShowAndTemplateInputs: {
+    // Added 2026-11-29 with the key (audit wave 2 powerpoint-to-pdf#2).
+    // The sentences that name a PowerPoint Show or template file as
+    // PowerPoint to PDF's input: ".ppsx" (always beside ".potx") in the
+    // page, the FAQ and the guides, or "show or template" in words.
+    // TRUE: stated with no hedge (the publish workflow ships the worker
+    // image with the page).
+    subject: /(?:^|[\s(])\.ppsx\b|\bshow or template\b/i,
+    catalogueCopy: true,
+  },
+  pptExportOptions: {
+    // Added 2026-11-29 with the key (audit wave 2 powerpoint-to-pdf#3). The
+    // sentences that name the two boxes: "Include speaker notes" and
+    // "Include hidden slides" on the page, the FAQ and the guides.
+    // TRUE: stated with no hedge (the publish workflow ships the worker
+    // image with the page). Review 2026-11-29: this line used to argue
+    // "the panel shows the boxes only on a worker that proves the key",
+    // which is the MECHANISM: the gate keeps the feature safe while the key
+    // is false, and in exactly that state it would make the copy false.
+    // The property is that the image and the page ship together; the copy
+    // also stopped pointing at "the two boxes below" (they sit above it).
+    subject: /\bInclude (?:speaker notes|hidden slides)\b/,
+    catalogueCopy: true,
+  },
+  epubAnchorLinks: {
+    // Added 2026-11-29 with the key (audit wave 2 epub-to-pdf#2). The
+    // sentences about where an EPUB note or heading link lands: "the page
+    // where the note is printed", "the page that heading is printed on".
+    // TRUE: stated with no hedge (the publish workflow ships the worker
+    // image with the page).
+    subject:
+      /\bpage (?:where the note is printed|that heading is printed on)\b/i,
+    catalogueCopy: true,
+  },
+  docxTextTablesLoose: {
+    // Added 2026-11-29 with the key (audit wave 2 pdf-to-word#2, second
+    // slice). The sentences about a last column of descriptions: "a short
+    // description of up to" (PDF_TO_WORD_TEXT_TABLE) and the refusal list's
+    // "in its last column". TRUE: stated with no hedge (the publish
+    // workflow ships the worker image with the page).
+    subject: /\bshort description of up to\b|\bin its last column\b/i,
+    catalogueCopy: true,
+  },
 };
 
 /* ------------------------------------------------------------------ *

@@ -20,6 +20,7 @@ import {
 import type { SheetLayout } from "./sheet-layout";
 import type { CsvImportChoice } from "./csv-import";
 import { csvInfilter, resolveCsvImport } from "./csv-filter";
+import { impressPdfTarget, needsSlideExport } from "./slide-export";
 import { officeInputName, officeOutputName } from "./input-name";
 
 const EXEC_MAX_BUFFER = 16 * 1024 * 1024;
@@ -343,13 +344,17 @@ export function createNativeLibreOfficePdfRunner(
     }
   }
   return {
-    convertToPdf: async (input, filename, run = {}, layout, csv) =>
+    convertToPdf: async (input, filename, run = {}, layout, csv, slides) =>
       convert(
         input,
         filename,
         run,
         importFilter(input, officeInputName(filename), csv),
-        pdfConvertTarget(layout),
+        // PowerPoint's notes and hidden slides (audit wave 2
+        // powerpoint-to-pdf#3) use the Impress export's filter options.
+        needsSlideExport(slides)
+          ? impressPdfTarget(slides!)
+          : pdfConvertTarget(layout),
         "pdf",
         looksLikePdf,
       ),

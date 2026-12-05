@@ -54,9 +54,15 @@ const GENUINE: Record<string, Uint8Array> = {
   docx: OOXML,
   xlsx: OOXML,
   pptx: OOXML,
+  // PowerPoint Show and template files (2026-11-29, powerpoint-to-pdf#2):
+  // the same package as a .pptx or a .ppt, so their bytes name no format.
+  ppsx: OOXML,
+  potx: OOXML,
   doc: OLE,
   xls: OLE,
   ppt: OLE,
+  pps: OLE,
+  pot: OLE,
   csv: Uint8Array.from(enc("name,total\nAda,3\n")),
   odt: odf("text"),
   ods: odf("spreadsheet"),

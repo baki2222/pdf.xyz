@@ -591,6 +591,95 @@ export interface HeartbeatCapabilities {
    * carries this. The absence parses as `false`.
    */
   readonly sheetPageSetupAnyFormat: boolean;
+  /**
+   * This image's PDF to PowerPoint gives the deck the size MOST of the PDF's
+   * pages share, a tie going to the earliest page (audit wave 2
+   * pdf-to-powerpoint#3, `deck-from-scan.ts` `deckSlidePage`). An older
+   * image sizes every slide from page 1, so wide pages after a portrait
+   * cover shrink to a band.
+   *
+   * PROVEN AT START-UP (`pdf-office-export/capability.ts`,
+   * `provesPptxCommonSlideSize`): a portrait cover and three 960 × 540
+   * pages through the executor's order on `pdfOfficeExportDeps(env)`; true
+   * only when the delivered .pptx's `p:sldSz` is 960 × 540 points and slide
+   * 2's text starts where the page drew it. The absence parses as `false`.
+   */
+  readonly pptxCommonSlideSize: boolean;
+  /**
+   * This image's Translate PDF writes translation.md and translation.txt
+   * with a heading above each passage naming its source pages ("Page 2",
+   * or "Pages 1–3" where the page markers did not verify), as the PDF does
+   * (audit wave 2 translate-pdf#5, `translate/assembly.ts`
+   * `partsToZipText`). An older image writes one undivided stream.
+   *
+   * PROVEN AT START-UP (`translate/page-map-capability.ts`,
+   * `provesTranslateZipPageHeadings`): a generated three-page PDF as two
+   * translate-pdf jobs through the executor's order on the image's own
+   * extractor, with no renderer; true only when arm A's (markers kept) .md
+   * and .txt are headed page by page over each page's tokens and arm B's
+   * (markers dropped) by the range. The absence parses as `false`.
+   */
+  readonly translateZipPageHeadings: boolean;
+  /**
+   * This image's PowerPoint to PDF takes PowerPoint Show and template files
+   * (.ppsx, .pps, .potx, .pot) and hands each to LibreOffice under its own
+   * extension (audit wave 2 powerpoint-to-pdf#2). An older image refuses
+   * them as the wrong file type.
+   *
+   * PROVEN AT START-UP (`office-conversion/slide-inputs-capability.ts`,
+   * `provesPptShowAndTemplateInputs`): one job per extension through the
+   * executor's order on the daemon's registry and the image's own runner
+   * (soffice a recording stand-in): each delivered by one start to `pdf` on
+   * a file of its own extension; a .key refused with no start. The absence
+   * parses as `false`.
+   */
+  readonly pptShowAndTemplateInputs: boolean;
+  /**
+   * This image's PowerPoint to PDF passes Include speaker notes and Include
+   * hidden slides to LibreOffice's Impress PDF export as `ExportNotesPages`
+   * and `ExportHiddenSlides` (audit wave 2 powerpoint-to-pdf#3,
+   * `office-conversion/slide-export.ts`). An older image ignores the keys
+   * and prints the default: no notes, no hidden slides.
+   *
+   * PROVEN AT START-UP (`office-conversion/slide-export-capability.ts`,
+   * `provesPptExportOptions`): .pptx jobs through the executor's order on
+   * the daemon's registry and the image's own runner (soffice a recording
+   * stand-in): both options give one start with exactly the Impress target,
+   * no options plain `pdf`, a malformed value no start. The panel offers
+   * the boxes only while a fresh beat carries this. The absence parses as
+   * `false`.
+   */
+  readonly pptExportOptions: boolean;
+  /**
+   * This image's EPUB to PDF points a link or bookmark that names a
+   * `#fragment` in another chapter file (a footnote, an endnote, a heading
+   * the contents lists) at the page where that element prints (audit wave 2
+   * epub-to-pdf#2, `epub/anchors.ts`). An older image opens the chapter's
+   * first page.
+   *
+   * PROVEN AT START-UP (`epub/anchor-proof.ts`, `provesEpubAnchorLinks`):
+   * a generated book with a note and a heading deep in long chapters as a
+   * real job through the executor's order on `nativeEpubRenderDeps(env)`
+   * (the image's Chromium), read back with pdf.js and pdf-lib; true only
+   * when the note link opens the note's page and the bookmark the heading's.
+   * The absence parses as `false`.
+   */
+  readonly epubAnchorLinks: boolean;
+  /**
+   * This image's PDF to Word writes a table with no column of figures of
+   * only three rows, and one whose last column holds short descriptions of
+   * up to twelve words, as Word tables (audit wave 2 pdf-to-word#2, second
+   * slice, `pdf-text/table-grid.ts` `isTextTable`). An older image needs
+   * four rows and entries of three words or fewer, and writes these as
+   * tabbed rows.
+   *
+   * PROVEN AT START-UP (`pdf-office-export/capability.ts`,
+   * `provesDocxTextTablesLoose`): the loose probe PDF through the executor's
+   * order on `pdfOfficeExportDeps(env)`; true only when the .docx holds
+   * exactly the two tables with the page's cells and the heading between
+   * them outside both. The absence parses as `false`.
+   */
+  readonly docxTextTablesLoose: boolean;
 }
 
 /**

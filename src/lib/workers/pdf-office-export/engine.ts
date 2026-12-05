@@ -30,7 +30,12 @@ import {
   inspectDocxStructure,
 } from "./docx-structure";
 import { classifyPdfTextFailure } from "./encryption";
-import { rethrowIfAttemptAbort, type RunControl } from "../attempt-abort";
+import { PdfTextExecError } from "../pdf-text/errors";
+import {
+  anySignal,
+  rethrowIfAttemptAbort,
+  type RunControl,
+} from "../attempt-abort";
 import { layoutGrid } from "./layout-grid";
 import {
   PageScanDecodeBudgetError,
@@ -364,11 +369,11 @@ async function scanOrRebuild(
   } catch (error) {
     if (!(error instanceof PageScanUnreadableError)) throw error;
     if (!deps.repairPdf) return DAMAGED;
-    const rebuilt = await deps.repairPdf(input).catch((failure: unknown) => {
-      // "Could not be rebuilt" is about the file; a lost attempt is not.
-      rethrowIfAttemptAbort(failure);
-      return null;
-    });
+    const rebuilt = await repairWithin(
+      deps.repairPdf,
+      input,
+      options?.deadline,
+    );
     if (!rebuilt) return DAMAGED_NOT_REBUILT;
     try {
       return { scan: await scanPages(rebuilt, options), rebuilt };
@@ -376,6 +381,46 @@ async function scanOrRebuild(
       if (again instanceof PageScanUnreadableError) return DAMAGED_NOT_REBUILT;
       throw again;
     }
+  }
+}
+
+/**
+ * The rebuild, inside the scan's deadline when there is one. Verify of
+ * lane w5 (2026-11-29): the rebuild ran under qpdf's own timeout, which
+ * nothing clamped, between a first scan that could fail late and the
+ * rebuilt copy's scan, so the page's stated "at most" could be passed.
+ * Now a deadline already spent never starts it, and one that passes while
+ * it runs aborts it (qpdf is killed) and is the timeout verdict, not
+ * "could not be rebuilt". Held by `./scan-deadline.test.ts`.
+ */
+async function repairWithin(
+  repairPdf: NonNullable<PdfOfficeExportDeps["repairPdf"]>,
+  input: Uint8Array,
+  deadline: number | undefined,
+): Promise<Uint8Array | null> {
+  const remaining = deadline === undefined ? undefined : deadline - Date.now();
+  if (remaining !== undefined && remaining <= 0)
+    throw new PageScanTimeoutError();
+  const budget = remaining === undefined ? undefined : new AbortController();
+  const timer =
+    budget === undefined
+      ? undefined
+      : setTimeout(() => budget.abort(), remaining);
+  try {
+    const rebuilt = await repairPdf(
+      input,
+      budget ? { signal: budget.signal } : undefined,
+    );
+    if (budget?.signal.aborted) throw new PageScanTimeoutError();
+    return rebuilt;
+  } catch (failure) {
+    if (failure instanceof PageScanTimeoutError) throw failure;
+    if (budget?.signal.aborted) throw new PageScanTimeoutError();
+    // "Could not be rebuilt" is about the file; a lost attempt is not.
+    rethrowIfAttemptAbort(failure);
+    return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -868,7 +913,21 @@ async function renderPowerPoint(
   scanPages: PdfPageScanner,
   deps: PdfOfficeExportDeps,
 ): Promise<Rendered | Failure> {
-  await extract(input);
+  try {
+    await extract(input);
+  } catch (error) {
+    // Review of pdf-to-powerpoint#2 (2026-11-29): pdftotext killed by its
+    // own deadline is the same verdict as the page scan past its deadline:
+    // the same bytes would time out again, so it is final and says to
+    // split the PDF, rather than a retried generic failure.
+    if (
+      error instanceof PdfTextExecError &&
+      error.killed &&
+      !error.outputTooLarge
+    )
+      throw new PageScanTimeoutError();
+    throw error;
+  }
   // A file the page reader cannot read ahead is rebuilt first, the way
   // Repair PDF does, and the rebuilt copy scanned — bounded, like any other.
   // With nothing to rebuild it, or a rebuild the reader still cannot read,
@@ -932,7 +991,14 @@ function boundToAttempt(
     ...deps,
     ...(extract ? { extract: (bytes) => extract(bytes, run) } : {}),
     ...(extractFlow ? { extractFlow: (bytes) => extractFlow(bytes, run) } : {}),
-    ...(repairPdf ? { repairPdf: (bytes) => repairPdf(bytes, run) } : {}),
+    ...(repairPdf
+      ? {
+          // The attempt's signal, and the scan deadline's when the engine
+          // passes one (`repairWithin`): either kills qpdf.
+          repairPdf: (bytes, control) =>
+            repairPdf(bytes, { signal: anySignal(signal, control?.signal) }),
+        }
+      : {}),
   };
 }
 

@@ -10,6 +10,7 @@ import {
   MAX_TABLE_SLOTS_PER_PAGE,
   MAX_TEXT_TABLE_CELL_WIDTH,
   MAX_TEXT_TABLE_CELL_WORDS,
+  MAX_TEXT_TABLE_LONG_CELL_WORDS,
   MIN_TEXT_TABLE_COLUMNS,
   MIN_TEXT_TABLE_ROWS,
   MIN_WORD_TABLE_ROWS,
@@ -504,7 +505,6 @@ describe("text-only tables (pdf-to-word#2)", () => {
   ];
 
   it("a staff list of names, cities and roles (four rows, no figures) is a Word table", () => {
-    expect(MIN_TEXT_TABLE_ROWS).toBe(4);
     expect(doubt(STAFF)).toBeNull();
   });
 
@@ -553,13 +553,122 @@ describe("text-only tables (pdf-to-word#2)", () => {
     ).toBe("numbers");
   });
 
-  it('"numbers": the same staff list with three rows stays tabbed', () => {
-    expect(doubt(STAFF.slice(0, 3))).toBe("numbers");
+  // INVERTED 2026-11-29 (audit wave 2 pdf-to-word#2, second slice): this
+  // read '"numbers": the same staff list with three rows stays tabbed' and
+  // pinned MIN_TEXT_TABLE_ROWS at 4, a floor kept for the three-line
+  // letterhead in two columns, which MIN_TEXT_TABLE_COLUMNS now refuses on
+  // its own. A three-row table needs a first row without figures instead
+  // (the three-column letterhead below).
+  it("the same staff list with three rows is a Word table", () => {
+    expect(MIN_TEXT_TABLE_ROWS).toBe(3);
+    expect(doubt(STAFF.slice(0, 3))).toBeNull();
   });
 
-  it('"numbers": a cell of four or more words is text, not a table entry', () => {
+  it('"numbers": a three-row table whose first row holds a figure stays tabbed (a three-column letterhead)', () => {
+    expect(
+      doubt(
+        [
+          ["ACME Corporation", "Phone 01711", "Invoice 1042"],
+          ["12 Harbour Road", "Fax 0255", "Date 2026-11-15"],
+          ["Dhaka 1207", "acme.example", "Due 2026-12-15"],
+        ].map(([a, b, c]) => [
+          [50, a!],
+          [230, b!],
+          [430, c!],
+        ]),
+      ),
+    ).toBe("numbers");
+    // The same first row is fine with a fourth row: the floor is for three.
+  });
+
+  it('"rows": two rows stay tabbed, however many columns (a running header)', () => {
+    expect(
+      doubt([
+        [
+          [50, "Acme Ltd"],
+          [250, "Internal"],
+          [450, "Confidential"],
+          [520, "Draft"],
+        ],
+        [
+          [50, "Section 3"],
+          [250, "Results"],
+          [450, "Page 4"],
+          [520, "Final"],
+        ],
+      ]),
+    ).toBe("rows");
+  });
+
+  const DESCRIBED: [number, string][][] = [
+    [
+      [50, "Lead"],
+      [140, "Team"],
+      [260, "What it does"],
+    ],
+    [
+      [50, "Rahim"],
+      [140, "Accounts"],
+      [260, "Pays suppliers and sends every invoice"],
+    ],
+    [
+      [50, "Salma"],
+      [140, "Design"],
+      [260, "Draws the packaging and the shop signs"],
+    ],
+    [
+      [50, "Jamal"],
+      [140, "Support"],
+      [260, "Answers customer calls on weekdays"],
+    ],
+  ];
+
+  it("a last column of longer descriptions (up to the long limit) is a Word table", () => {
+    expect(MAX_TEXT_TABLE_LONG_CELL_WORDS).toBe(12);
+    expect(doubt(DESCRIBED)).toBeNull();
+  });
+
+  it('"numbers": a long entry outside the last column stays tabbed', () => {
+    const middle = DESCRIBED.map((r) => [...r]);
+    middle[2]![1] = [140, "Design and print studio"];
+    expect(doubt(middle)).toBe("numbers");
+  });
+
+  it('"numbers": a last-column entry past the long limit stays tabbed', () => {
+    const over = DESCRIBED.map((r) => [...r]);
+    over[1]![2] = [
+      260,
+      "Pays every supplier and sends each invoice on the first working day of the month",
+    ];
+    expect(over[1]![2]![1].split(" ").length).toBeGreaterThan(
+      MAX_TEXT_TABLE_LONG_CELL_WORDS,
+    );
+    expect(doubt(over)).toBe("numbers");
+  });
+
+  it('"numbers": prose in a script without capitals beside names and roles stays tabbed', () => {
+    expect(
+      doubt(
+        [
+          ["Rahim", "Editor", "আমাদের প্রতিষ্ঠান গত বছর অনেক নতুন"],
+          ["Karim", "Design", "গ্রাহকের কাছে পৌঁছেছে এবং সেবার মান"],
+          ["Salma", "Sales", "আরও উন্নত করেছে যা সবার কাছে"],
+          ["Nasrin", "Support", "প্রশংসিত হয়েছে এই বছরেও আমরা"],
+        ].map(([a, b, c]) => [
+          [50, a!],
+          [140, b!],
+          [260, c!],
+        ]),
+      ),
+    ).toBe("numbers");
+  });
+
+  it('"numbers": a cell of four or more words outside the last column is text, not a table entry', () => {
+    // CHANGED 2026-11-29: the long cell was in the LAST column (Role), which
+    // may now hold a short description (MAX_TEXT_TABLE_LONG_CELL_WORDS); the
+    // rule this pins is the one every other column keeps.
     const long = STAFF.map((r) => [...r]);
-    long[2]![2] = [380, "Admiral of the fleet"];
+    long[2]![1] = [220, "Arlington in northern Virginia"];
     expect(MAX_TEXT_TABLE_CELL_WORDS).toBe(3);
     // One fewer than flow.ts's LONG_CELL_WORDS, as its docblock says.
     expect(MAX_TEXT_TABLE_CELL_WORDS).toBe(LONG_CELL_WORDS - 1);
@@ -678,7 +787,37 @@ describe("the copy's numbers are the rule's (pdf-to-word#2)", () => {
     expect(PDF_TO_WORD_TEXT_TABLE).toContain(
       `${spelled[MIN_TEXT_TABLE_ROWS]} rows and ${spelled[MIN_TEXT_TABLE_COLUMNS]} columns`,
     );
-  });
+    // 2026-11-29: the last column's long limit, and the refusal list's.
+    const long = [
+      "zero",
+      "one",
+      "two",
+      "three",
+      "four",
+      "five",
+      "six",
+      "seven",
+      "eight",
+      "nine",
+      "ten",
+      "eleven",
+      "twelve",
+      "thirteen",
+      "fourteen",
+    ][MAX_TEXT_TABLE_LONG_CELL_WORDS];
+    expect(PDF_TO_WORD_TEXT_TABLE).toContain(
+      `last column may also hold a short description of up to ${long} words`,
+    );
+    const { toolContent } = await import("@/lib/tools/content");
+    const served = JSON.stringify(toolContent);
+    expect(served).toContain(`(more than ${long} in its last column`);
+    expect(served).toContain(
+      `a figure in its first row when it has only ${spelled[MIN_TEXT_TABLE_ROWS]} rows`,
+    );
+    // Its own time limit, as the test below has: importing every tool
+    // page's content cold runs past vitest's 5 s default under a
+    // file-parallel run. A limit, not a timing check.
+  }, 30_000);
 
   /**
    * Review of pdf-to-word#2 (2026-11-28): the tables FAQ's refusal list and

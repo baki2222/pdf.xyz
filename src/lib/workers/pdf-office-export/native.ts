@@ -33,6 +33,7 @@ import {
 import type { PdfOfficeExportDeps } from "./engine";
 import type { RunControl } from "../attempt-abort";
 import { scanPdfPages } from "./page-scan";
+import { PAGE_SCAN_DEADLINE_MS, PDF_TEXT_DEADLINE_MS } from "./scan-deadline";
 import { nodePdfjsAvailable } from "./pdfjs-node";
 
 export function pdfOfficeExportDeps(
@@ -43,8 +44,21 @@ export function pdfOfficeExportDeps(
     structure?: QpdfStructureSeams;
   } = {},
 ): PdfOfficeExportDeps {
-  const base = nativePdfOfficeExportDeps(env, seams);
-  const config = resolveNativePdfTextConfig(env);
+  // Review of pdf-to-powerpoint#2 (2026-11-29): the page states the sum
+  // of both deadlines as an upper bound, so an override may lower them but
+  // never raise them past the stated figures (`./scan-deadline`).
+  const textTimeout = Math.min(
+    resolveNativePdfTextConfig(env).timeoutMs,
+    PDF_TEXT_DEADLINE_MS,
+  );
+  const base = nativePdfOfficeExportDeps(
+    { ...env, PDFXYZ_PDF_TEXT_TIMEOUT_MS: String(textTimeout) },
+    seams,
+  );
+  const scanTimeoutMs = Math.min(
+    resolveNativePdfTextConfig(env).timeoutMs,
+    PAGE_SCAN_DEADLINE_MS,
+  );
   const available = (seams.pdfjsAvailable ?? (() => nodePdfjsAvailable()))();
   const structure = nativePdfStructureDeps(env, seams.structure);
   return {
@@ -58,6 +72,6 @@ export function pdfOfficeExportDeps(
           },
         }
       : {}),
-    limits: { ...base.limits, scanTimeoutMs: config.timeoutMs },
+    limits: { ...base.limits, scanTimeoutMs },
   };
 }

@@ -10,11 +10,13 @@
  *   (`translateDeps(…).extract`, `.pdf`, and `resolveNativePdfTextReader`):
  *   once as shipped, once with arm A's model dropping the markers
  *   (`answerA: stripSeparatorsAnswer`), the control, whose `failed` list must
- *   be EXACTLY [control, pdf_a, wire_a]; once with arm A's model gluing each
+ *   be EXACTLY [control, pdf_a, wire_a, zip_headings] (zip_headings since
+ *   2026-11-29, audit wave 2 translate-pdf#5); once with arm A's model gluing each
  *   marker inline with its brand broken by a zero-width space
  *   (`answerA: gluedBrokenBrandAnswer`, review minor 5, 2026-11-16), whose
  *   `failed` list must be EXACTLY `GLUED_FAILED` (never zip_clean); then the
- *   heartbeat's entry point `provesTranslatePageMap`.
+ *   heartbeat's entry point `provesTranslatePageMap`, and (since 2026-11-29)
+ *   `provesTranslateZipPageHeadings`, the heartbeat's `translateZipPageHeadings`.
  *
  * An AST and not `toContain`, as in `worker-translate-reading-order-proof
  * .test.ts`: a guard that matches prose stays green while the step runs
@@ -132,6 +134,9 @@ describe("the in-image Translate page-map proof runs, from the workflow to the c
     expect(imports.get("gluedBrokenBrandAnswer")).toBe(
       "@/lib/workers/translate/page-map-capability",
     );
+    expect(imports.get("provesTranslateZipPageHeadings")).toBe(
+      "@/lib/workers/translate/page-map-capability",
+    );
     expect(imports.get("GLUED_FAILED")).toBe(
       "@/lib/workers/translate/page-map-capability",
     );
@@ -166,13 +171,17 @@ describe("the in-image Translate page-map proof runs, from the workflow to the c
 
     const text = file.getFullText();
     for (const needed of [
-      /const CONTROL_FAILED = \["control", "pdf_a", "wire_a"\];/,
+      // INVERTED 2026-11-29 (translate-pdf#5): was ["control", "pdf_a",
+      // "wire_a"], while both ZIPs had to be identical.
+      /const CONTROL_FAILED = \["control", "pdf_a", "wire_a", "zip_headings"\];/,
       /await translatePdfLanguages\(process\.env\)/,
       /if \(!probe\.ok\)/,
       /if \(control\.ok\)/,
       /gotGlued\.some\(\(c, i\) => c !== GLUED_FAILED\[i\]\)/,
       /probe\.failed\.includes\("pdf_unavailable"\)/,
       /await provesTranslatePageMap\(process\.env\)/,
+      /await provesTranslateZipPageHeadings\(process\.env\)/,
+      /if \(!zipHeadings\)/,
       /return 2;/,
       /return 1;/,
     ])

@@ -18,6 +18,11 @@ import {
   acceptsCsvImport,
   type CsvImportChoice,
 } from "./office-conversion/csv-import";
+import {
+  INCLUDE_HIDDEN_SLIDES_OPTION,
+  INCLUDE_NOTES_OPTION,
+  type SlideExport,
+} from "./office-conversion/slide-export";
 
 export type OfficeConversionWorkerResult = PdfSecurityWorkerResult;
 
@@ -38,6 +43,12 @@ export interface OfficeConversionWorkerInput {
    * .xls or .ods too. Absent or false: for an .xlsx only, as before.
    */
   pageSetupAnyFormat?: boolean;
+  /**
+   * PowerPoint to PDF's Include speaker notes and Include hidden slides
+   * (audit wave 2 powerpoint-to-pdf#3). The panel offers them only while the
+   * live worker proves `pptExportOptions`.
+   */
+  slides?: SlideExport;
 }
 
 /**
@@ -69,6 +80,13 @@ function csvJobOptions(input: OfficeConversionWorkerInput) {
 export function officeJobOptions(
   input: OfficeConversionWorkerInput,
 ): Record<string, unknown> {
+  // PowerPoint's two choices, only those ticked: a deck with neither is the
+  // request it always was.
+  if (input.tool === "powerpoint-to-pdf")
+    return {
+      ...(input.slides?.notes ? { [INCLUDE_NOTES_OPTION]: true } : {}),
+      ...(input.slides?.hidden ? { [INCLUDE_HIDDEN_SLIDES_OPTION]: true } : {}),
+    };
   const csv = csvJobOptions(input);
   const layout = input.layout;
   if (input.tool !== "excel-to-pdf" || !layout) return csv;

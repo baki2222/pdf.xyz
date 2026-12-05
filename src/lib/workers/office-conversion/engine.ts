@@ -25,6 +25,7 @@ import {
   choosesCsvImport,
   type CsvImportChoice,
 } from "./csv-import";
+import { needsSlideExport, type SlideExport } from "./slide-export";
 import {
   EXCEL_TO_PDF_TOOL,
   POWERPOINT_TO_PDF_TOOL,
@@ -50,6 +51,8 @@ export interface LibreOfficePdfRunner {
     layout?: SheetLayout,
     /** A .csv's delimiter and character set (`./csv-import`); absent is Auto. */
     csv?: CsvImportChoice,
+    /** PowerPoint's notes and hidden slides (`./slide-export`); absent is the default. */
+    slides?: SlideExport,
   ): Promise<Uint8Array>;
   /**
    * Save a .csv, .xls or .ods as .xlsx, so Excel to PDF can write its page
@@ -129,7 +132,17 @@ export const OFFICE_INPUT_EXTENSIONS: Record<
 > = {
   [WORD_TO_PDF_TOOL]: ["docx", "doc", "odt", "rtf"],
   [EXCEL_TO_PDF_TOOL]: ["xlsx", "xls", "csv", "ods"],
-  [POWERPOINT_TO_PDF_TOOL]: ["pptx", "ppt", "odp"],
+  // PowerPoint Show and template files since 2026-11-29 (audit wave 2
+  // powerpoint-to-pdf#2): LibreOffice opens them with the same import.
+  [POWERPOINT_TO_PDF_TOOL]: [
+    "pptx",
+    "ppt",
+    "odp",
+    "ppsx",
+    "potx",
+    "pps",
+    "pot",
+  ],
 };
 
 /**
@@ -181,6 +194,8 @@ export async function runOfficeToPdf(
   layout?: SheetLayout,
   /** Excel to PDF's CSV choices (`./csv-import`); ignored by the others. */
   csv?: CsvImportChoice,
+  /** PowerPoint to PDF's notes and hidden slides (`./slide-export`); ignored by the others. */
+  slides?: SlideExport,
 ): Promise<OfficeConversionRun> {
   if (!supportsOfficeInput(tool, filename)) {
     return {
@@ -308,17 +323,28 @@ export async function runOfficeToPdf(
     // spreadsheet that asked for more than the default, so every other run
     // is called exactly as before.
     const onePage = tool === EXCEL_TO_PDF_TOOL && layout?.onePagePerSheet;
-    output = csvForPdf
+    const slideExport =
+      tool === POWERPOINT_TO_PDF_TOOL && needsSlideExport(slides);
+    output = slideExport
       ? await libreoffice.convertToPdf(
           source,
           name,
           run,
-          onePage ? layout : undefined,
-          csv,
+          undefined,
+          undefined,
+          slides,
         )
-      : onePage
-        ? await libreoffice.convertToPdf(source, name, run, layout)
-        : await libreoffice.convertToPdf(source, name, run);
+      : csvForPdf
+        ? await libreoffice.convertToPdf(
+            source,
+            name,
+            run,
+            onePage ? layout : undefined,
+            csv,
+          )
+        : onePage
+          ? await libreoffice.convertToPdf(source, name, run, layout)
+          : await libreoffice.convertToPdf(source, name, run);
   } catch (error) {
     rethrowIfAttemptAbort(error);
     if (!(error instanceof LibreOfficeRunError))

@@ -46,6 +46,17 @@ export const MIME_BY_FORMAT: Record<string, readonly string[]> = {
   ODT: ["application/vnd.oasis.opendocument.text"],
   ODS: ["application/vnd.oasis.opendocument.spreadsheet"],
   ODP: ["application/vnd.oasis.opendocument.presentation"],
+  // 2026-11-29 (audit wave 2 powerpoint-to-pdf#2): PowerPoint Show and
+  // template files, which PowerPoint to PDF hands LibreOffice like a deck.
+  // The legacy two share .ppt's registered type.
+  PPSX: [
+    "application/vnd.openxmlformats-officedocument.presentationml.slideshow",
+  ],
+  POTX: [
+    "application/vnd.openxmlformats-officedocument.presentationml.template",
+  ],
+  PPS: ["application/vnd.ms-powerpoint"],
+  POT: ["application/vnd.ms-powerpoint"],
   RTF: ["application/rtf", "text/rtf"],
   JPG: ["image/jpeg", "image/jpg"],
   JPEG: ["image/jpeg", "image/jpg"],
@@ -88,6 +99,10 @@ export const EXTENSIONS_BY_FORMAT: Record<string, readonly string[]> = {
   ODT: ["odt"],
   ODS: ["ods"],
   ODP: ["odp"],
+  PPSX: ["ppsx"],
+  POTX: ["potx"],
+  PPS: ["pps"],
+  POT: ["pot"],
   RTF: ["rtf"],
   JPG: ["jpg"],
   JPEG: ["jpeg"],

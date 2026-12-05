@@ -288,6 +288,12 @@ describe("the advertised set and the wire contract agree", () => {
       requestSignatureLabels: true,
       pdfaUnicodeDocInfo: true,
       docxTextTables: true,
+      docxTextTablesLoose: true,
+      epubAnchorLinks: true,
+      pptExportOptions: true,
+      pptShowAndTemplateInputs: true,
+      translateZipPageHeadings: true,
+      pptxCommonSlideSize: true,
       sheetPageSetupAnyFormat: true,
       htmlAdBlock: true,
     };

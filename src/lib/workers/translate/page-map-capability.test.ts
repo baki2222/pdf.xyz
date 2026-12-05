@@ -22,8 +22,10 @@
  *  - `pdf_a`'s predicate always passes: 5 red, among them "a model that drops
  *    the markers in arm A too" (`[control, wire_a]`, not `[control, pdf_a,
  *    wire_a]`); the happy path stays green, as it must;
- *  - `zip_identity` compares arm A's file with itself: exactly 1 red, "arm A
- *    echoes and appends one extra word" (`[]`, not `[zip_identity]`);
+ *  - `zip_identity` (2026-11-29: `zip_headings`) compares arm A's file
+ *    with itself: exactly 1 red, "arm A echoes and appends one extra word"
+ *    (`[]`, not `[zip_identity]`). That control is now "a ZIP written
+ *    without page headings", which only `zip_headings` can see;
  *  - `zip_content` always passes: 3 red, among them "arm A returns nothing"
  *    and "both arms return the same marker-free filler".
  *
@@ -33,13 +35,18 @@
  *  - the probe's P5 predicate back to plain NFKC /pdfxyz/i: exactly the
  *    "broken brand counts as a brand line" test red.
  */
+import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import { PAGE_JOIN, type ExtractedPdfText } from "@/lib/pdf/text";
 import type { TranslateLanguage } from "@/lib/jobs/translate-pdf";
 import type { AiCompletionRequest } from "../ai/provider";
 import { ProcessorRegistry } from "../processor/registry";
 import { createTranslateProcessor } from "../processor/translate";
-import { pageMarkerClause, type TranslatePdfDeps } from "./engine";
+import {
+  pageMarkerClause,
+  type TranslateDeps,
+  type TranslatePdfDeps,
+} from "./engine";
 import { markerFor, separatorFor, separatorOverhead } from "./page-markers";
 import {
   echoAnswer,
@@ -51,6 +58,7 @@ import {
   pageMapInvariantsHold,
   pageMapProbeTarget,
   probeTranslatePageMap,
+  probeTranslateZipPageHeadings,
   stripSeparatorsAnswer,
   tokensInOrder,
   type PageMapProbeDeps,
@@ -108,6 +116,44 @@ function deps(over: Partial<PageMapProbeDeps> = {}): PageMapProbeDeps {
 }
 
 const sorted = (xs: readonly string[]) => [...xs].sort();
+
+/**
+ * A registry whose translate processor delivers the ZIP with every heading
+ * line ("Page 2", "## Pages 1–3") taken out of translation.md and .txt: the
+ * file an image before 2026-11-29 wrote.
+ */
+function zipWithoutHeadings(d: TranslateDeps): ProcessorRegistry {
+  const inner = createTranslateProcessor(d);
+  const strip = (text: string) =>
+    text
+      .split(NL)
+      .filter((l) => !/^(?:## )?Pages? \d/.test(l))
+      .join(NL);
+  return new ProcessorRegistry().register({
+    ...inner,
+    async process(input) {
+      const out = await inner.process(input);
+      if (!out.ok) return out;
+      const artifacts = await Promise.all(
+        out.artifacts.map(async (a) => {
+          if (a.contentType !== "application/zip") return a;
+          const zip = await JSZip.loadAsync(a.bytes);
+          for (const name of ["translation.md", "translation.txt"]) {
+            const file = zip.file(name);
+            if (file) zip.file(name, strip(await file.async("string")));
+          }
+          return {
+            ...a,
+            bytes: new Uint8Array(
+              await zip.generateAsync({ type: "uint8array" }),
+            ),
+          };
+        }),
+      );
+      return { ...out, artifacts };
+    },
+  });
+}
 
 describe("the page-map probe's pieces", () => {
   it("the probe PDF has three pages, and each token is on exactly one page", async () => {
@@ -194,20 +240,32 @@ describe("probeTranslatePageMap — both arms through the executor's order", () 
     expect(verdict.arms?.a.requests).toBe(1);
   });
 
-  it("POSITIVE CONTROL: a model that drops the markers in arm A too → exactly control, pdf_a, wire_a", async () => {
+  it("POSITIVE CONTROL: a model that drops the markers in arm A too → exactly control, pdf_a, wire_a, zip_headings", async () => {
     // wire_a: verified 0, missing 1. pdf_a: arm A's PDF is now range-headed.
     // control: arm B's predicate now PASSES on arm A's PDF. markers_sent and
-    // prompt_a still hold (the engine sent them), and the ZIPs still agree.
+    // prompt_a still hold (the engine sent them). zip_headings: arm A's
+    // translation.txt is range-headed too (since 2026-11-29 the ZIP carries
+    // the PDF's headings; until then "the ZIPs still agree").
     const verdict = await probeTranslatePageMap(
       deps({ answerA: stripSeparatorsAnswer }),
     );
-    expect(sorted(verdict.failed)).toEqual(["control", "pdf_a", "wire_a"]);
+    expect(sorted(verdict.failed)).toEqual([
+      "control",
+      "pdf_a",
+      "wire_a",
+      "zip_headings",
+    ]);
     expect(verdict.ok).toBe(false);
   });
 
-  it("POSITIVE CONTROL: arm B ALONE broken (its model keeps the markers) → exactly control, pdf_b, wire_b", async () => {
+  it("POSITIVE CONTROL: arm B ALONE broken (its model keeps the markers) → exactly control, pdf_b, wire_b, zip_headings", async () => {
     const verdict = await probeTranslatePageMap(deps({ answerB: echoAnswer }));
-    expect(sorted(verdict.failed)).toEqual(["control", "pdf_b", "wire_b"]);
+    expect(sorted(verdict.failed)).toEqual([
+      "control",
+      "pdf_b",
+      "wire_b",
+      "zip_headings",
+    ]);
     expect(verdict.ok).toBe(false);
   });
 
@@ -229,7 +287,7 @@ describe("probeTranslatePageMap — both arms through the executor's order", () 
       "wire_a",
       "wire_b",
       "zip_content",
-      "zip_identity",
+      "zip_headings",
     ]);
     expect(verdict.ok).toBe(false);
   });
@@ -262,14 +320,18 @@ describe("probeTranslatePageMap — both arms through the executor's order", () 
     expect(verdict.ok).toBe(false);
   });
 
-  it("POSITIVE CONTROL: arm A echoes and appends one extra word → exactly zip_identity", async () => {
-    // The only control under which zip_identity alone can fail: arm A still
-    // verifies (the last piece is non-empty), both PDFs still head as they
-    // should, and arm A's ZIP still holds every token in order.
+  it("POSITIVE CONTROL: a ZIP written without page headings (an image before 2026-11-29) → exactly zip_headings", async () => {
+    // INVERTED 2026-11-29 (audit wave 2 translate-pdf#5). Until then this
+    // control was "arm A echoes and appends one extra word → exactly
+    // zip_identity": the check required arm A's ZIP to EQUAL arm B's, which
+    // pinned the undivided ZIP. Now the processor's ZIP is rewritten with
+    // every heading line taken out — the older image's file — and only
+    // zip_headings may see it: both PDFs still head as they should, and the
+    // ZIP still holds every token in order.
     const verdict = await probeTranslatePageMap(
-      deps({ answerA: (segment) => `${segment} Extra` }),
+      deps({ registry: zipWithoutHeadings }),
     );
-    expect(verdict.failed).toEqual(["zip_identity"]);
+    expect(verdict.failed).toEqual(["zip_headings"]);
     expect(verdict.ok).toBe(false);
   });
 
@@ -283,19 +345,20 @@ describe("probeTranslatePageMap — both arms through the executor's order", () 
       "stage_a",
       "wire_a",
       "zip_content",
-      "zip_identity",
+      "zip_headings",
     ]);
     expect(verdict.ok).toBe(false);
   });
 
-  it("POSITIVE CONTROL: both arms return the same marker-free filler → zip_content, not a pass on two equal ZIPs", async () => {
-    // Two delivered, IDENTICAL, clean ZIPs: zip_identity and zip_clean both
-    // hold, and only zip_content says neither carries the document.
+  it("POSITIVE CONTROL: both arms return the same marker-free filler → zip_content, not a pass on two clean ZIPs", async () => {
+    // Two delivered, clean ZIPs: zip_clean holds, and zip_content says
+    // neither carries the document. zip_headings fails too since 2026-11-29:
+    // its predicates read the tokens under each heading (until then the
+    // check was zip_identity, which two equal filler ZIPs passed).
     const filler = () => "Lorem ipsum.";
     const verdict = await probeTranslatePageMap(
       deps({ answerA: filler, answerB: filler }),
     );
-    expect(verdict.failed).not.toContain("zip_identity");
     expect(verdict.failed).not.toContain("zip_clean");
     expect(sorted(verdict.failed)).toEqual([
       "control",
@@ -303,6 +366,7 @@ describe("probeTranslatePageMap — both arms through the executor's order", () 
       "pdf_b",
       "wire_a",
       "zip_content",
+      "zip_headings",
     ]);
   });
 
@@ -416,7 +480,7 @@ describe("probeTranslatePageMap — both arms through the executor's order", () 
     expect(verdict.failed).toEqual(["markers_sent"]);
   });
 
-  it("the glued, broken-brand model (the in-image proof's third run) → exactly control, pdf_a, wire_a, zip_identity; never zip_clean", async () => {
+  it("the glued, broken-brand model (the in-image proof's third run) → exactly control, pdf_a, wire_a, zip_headings; never zip_clean", async () => {
     // Health: the answer really glues a broken brand and drops every separator.
     const sample = `a${separatorFor(2)}b`;
     const glued = gluedBrokenBrandAnswer(sample);
@@ -456,5 +520,52 @@ describe("probeTranslatePageMap — both arms through the executor's order", () 
     expect(verdict.ok).toBe(false);
     // The engine turns an extractor throw into a failed job, not a throw.
     expect(verdict.failed).toContain("stage_a");
+  });
+});
+
+describe("probeTranslateZipPageHeadings (heartbeat translateZipPageHeadings, translate-pdf#5)", () => {
+  const zipDeps = (over: Partial<PageMapProbeDeps> = {}) => ({
+    extract: stubExtract,
+    ...over,
+  });
+
+  it("both arms hold with no PDF dep: page headings in arm A's .md and .txt, the range in arm B's", async () => {
+    const verdict = await probeTranslateZipPageHeadings(zipDeps());
+    expect(verdict.failed).toEqual([]);
+    expect(verdict.ok).toBe(true);
+  });
+
+  it("POSITIVE CONTROL: a ZIP written without page headings (an image before this key) → exactly the four file checks", async () => {
+    const verdict = await probeTranslateZipPageHeadings(
+      zipDeps({ registry: zipWithoutHeadings }),
+    );
+    expect(sorted(verdict.failed)).toEqual(["md_a", "md_b", "txt_a", "txt_b"]);
+  });
+
+  it("POSITIVE CONTROL: the arms swapped → every file check and the control", async () => {
+    const verdict = await probeTranslateZipPageHeadings(
+      zipDeps({ answerA: stripSeparatorsAnswer, answerB: echoAnswer }),
+    );
+    expect(sorted(verdict.failed)).toEqual([
+      "control",
+      "md_a",
+      "md_b",
+      "txt_a",
+      "txt_b",
+    ]);
+  });
+
+  it("no extractor, or no translate processor → false", async () => {
+    expect(
+      (await probeTranslateZipPageHeadings(zipDeps({ extract: undefined })))
+        .failed,
+    ).toEqual(["throw"]);
+    const none = await probeTranslateZipPageHeadings(
+      zipDeps({ registry: () => new ProcessorRegistry() }),
+    );
+    expect(none.ok).toBe(false);
+    expect(none.failed).toEqual(
+      expect.arrayContaining(["stage_a", "stage_b", "txt_a", "md_a"]),
+    );
   });
 });

@@ -480,6 +480,57 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "Excel to PDF applies Orientation and Fit all columns on the page width to a .csv, .xls or .ods, instead of refusing them",
     proves: provenByFlag,
   },
+  pptxCommonSlideSize: {
+    label: "PDF to PowerPoint's slide size",
+    promise:
+      // Audit wave 2 pdf-to-powerpoint#3. The catalogue says the slides
+      // take the size most pages share; an image that reads false here
+      // sizes every slide from page 1.
+      "PDF to PowerPoint gives the slides the size most of the PDF's pages share, instead of always the first page's size",
+    proves: provenByFlag,
+  },
+  translateZipPageHeadings: {
+    label: "Translate PDF's page headings in the ZIP",
+    promise:
+      // Audit wave 2 translate-pdf#5 (`TRANSLATE_PAGE_HEADINGS`). An image
+      // that reads false here writes the ZIP as one undivided stream.
+      "Translate PDF heads each passage in translation.md and translation.txt with its source pages, as the PDF does, instead of one undivided stream",
+    proves: provenByFlag,
+  },
+  pptShowAndTemplateInputs: {
+    label: "PowerPoint to PDF's Show and template files",
+    promise:
+      // Audit wave 2 powerpoint-to-pdf#2. The catalogue accepts .ppsx, .pps,
+      // .potx and .pot; an image that reads false here refuses them.
+      "PowerPoint to PDF converts PowerPoint Show and template files (.ppsx, .pps, .potx, .pot) like a deck, instead of refusing them as the wrong file type",
+    proves: provenByFlag,
+  },
+  pptExportOptions: {
+    label: "PowerPoint to PDF's speaker notes and hidden slides",
+    promise:
+      // Audit wave 2 powerpoint-to-pdf#3. The panel offers the two boxes
+      // only while this reads true on a fresh heartbeat.
+      "PowerPoint to PDF adds notes pages when Include speaker notes is ticked and prints hidden slides when Include hidden slides is ticked, instead of ignoring both boxes",
+    proves: provenByFlag,
+  },
+  epubAnchorLinks: {
+    label: "EPUB to PDF's note and heading links",
+    promise:
+      // Audit wave 2 epub-to-pdf#2. The FAQ says a note link opens the
+      // note's page; an image that reads false here opens the chapter's
+      // first page.
+      "EPUB to PDF opens a footnote, endnote or contents link on the page where its note or heading is printed, instead of the chapter's first page",
+    proves: provenByFlag,
+  },
+  docxTextTablesLoose: {
+    label: "PDF to Word's three-row tables and description columns",
+    promise:
+      // Audit wave 2 pdf-to-word#2, second slice. The catalogue says three
+      // rows and a last column of short descriptions are enough; an image
+      // that reads false here writes those tables as tabbed rows.
+      "PDF to Word writes a table of three rows of short entries, or one whose last column holds short descriptions, as a Word table, instead of tabbed rows",
+    proves: provenByFlag,
+  },
 };
 
 /** One capability the subsystem asks the running worker about. */

@@ -155,7 +155,10 @@ jobs:
       # there. This runs each generated fixture through the REAL engine, turns
       # the deck back into a PDF with the LibreOffice runner PowerPoint to PDF
       # uses, and compares the pages; the text-only deck shipped until
-      # 2026-10-10 and a blank deck must both FAIL the same bound. No user
+      # 2026-10-10 and a blank deck must both FAIL the same bound. Since
+      # 2026-11-29 (audit wave 2 pdf-to-powerpoint#3) provesPptxCommonSlideSize
+      # (the heartbeat's pptxCommonSlideSize) must be true too: a portrait
+      # cover and three wide pages give a deck of the wide size. No user
       # document, cloud service, secret, queue or store; content-free output.
       - name: Worker image PDF to PowerPoint round-trip fidelity proof (inside the built worker image)
         run: docker run --rm pdfxyz-worker:ci pnpm worker:pptx-fidelity-proof
@@ -191,7 +194,10 @@ jobs:
       # lines, each absorbed cell one paragraph in the .docx. Since
       # 2026-11-28 (audit wave 2 pdf-to-word#2) provesDocxTextTables (the
       # heartbeat's docxTextTables) must be true: a staff list with no
-      # column of figures is one Word table on the image's poppler. No user
+      # column of figures is one Word table on the image's poppler. Since
+      # 2026-11-29 (second slice) provesDocxTextTablesLoose (the heartbeat's
+      # docxTextTablesLoose) must be true too: a three-row staff list and a
+      # table with a last column of descriptions are Word tables. No user
       # document, secret, queue or store.
       - name: Worker image PDF to Word tables, wraps and typefaces proof (inside the built worker image)
         run: docker run --rm pdfxyz-worker:ci pnpm worker:docx-tables-proof
@@ -212,6 +218,14 @@ jobs:
       # Landscape and fit on a wide .csv and .ods (each saved as .xlsx by the
       # image's LibreOffice first): every page A4 landscape with the last
       # column on it, rows 1-400 present (sheetLayoutProofVerdict).
+      # Since 2026-11-29 (audit wave 2 powerpoint-to-pdf#2) a three-slide
+      # deck (slide 2 hidden), written as .pptx and .ppt by the image's
+      # LibreOffice and named .ppsx, .potx, .pps and .pot, must each convert
+      # through PowerPoint to PDF to two pages with the visible slides'
+      # words and not the hidden one's (slidePdfVerdict). And (audit wave 2
+      # powerpoint-to-pdf#3) the same deck with Include speaker notes and
+      # Include hidden slides, each way: hidden adds the hidden slide's page
+      # and words, notes adds a notes page per printed slide and the note.
       - name: Worker image OpenDocument and RTF input proof (inside the built worker image)
         run: docker run --rm pdfxyz-worker:ci pnpm worker:office-input-proof
 
@@ -225,7 +239,11 @@ jobs:
       # network is replaced by one that counts and throws: the book's remote
       # image must be asked for and never fetched. And DRM, a ZIP bomb, a
       # .docx named .epub and a spine escaping the root must each be refused
-      # before Chromium runs. No user document, secret, queue or store.
+      # before Chromium runs. Since 2026-11-29 (audit wave 2 epub-to-pdf#2)
+      # provesEpubAnchorLinks (the heartbeat's epubAnchorLinks) must be true:
+      # a note link and a contents entry pointing deep inside long chapters
+      # open the pages their targets print on. No user document, secret,
+      # queue or store.
       - name: Worker image EPUB to PDF proof (inside the built worker image)
         run: docker run --rm pdfxyz-worker:ci pnpm worker:epub-proof
 
@@ -277,10 +295,15 @@ jobs:
       # languages this image proves. A stub model that keeps the page markers
       # must get a PDF headed "Page 1".."Page 3", each over its own page's
       # tokens; one that drops them must get one "Pages 1–3" heading over all
-      # three; both ZIPs must be identical and carry every token in order; no
+      # three; each ZIP's translation.txt must be headed the same way (since
+      # 2026-11-29, audit wave 2 translate-pdf#5; until then both ZIPs had
+      # to be identical) and carry every token in order; no
       # text a reader gets may hold the marker's brand; each job record's
       # results.ai.pageMap must be exact. The control (arm A's model drops
-      # the markers too) must fail EXACTLY [control, pdf_a, wire_a], and
+      # the markers too) must fail EXACTLY [control, pdf_a, wire_a,
+      # zip_headings], provesTranslateZipPageHeadings (the heartbeat's
+      # translateZipPageHeadings: the ZIP's .md and .txt headed with no
+      # renderer) must be true, and
       # "pdf_unavailable" is itself a failure here. Prints the target, both
       # arms' headings and pageMap, both failed lists and `pdftotext -v`.
       # Stub model, generated text; no user document, secret, queue or store.

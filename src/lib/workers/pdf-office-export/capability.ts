@@ -207,8 +207,8 @@ function showsProofPicture(png: Uint8Array): boolean {
 /** The probe picture's placement on its slide, in EMU (12,700 a point). */
 const PROOF_PICTURE_EMU = {
   // Drawn at x 72 pt, from y 500 pt (bottom edge) up 120 pt, on a 792 pt
-  // page: its top is 792 - 500 - 120 = 172 pt from the top. The first page
-  // sets the slide size, so the page sits on its slide at scale 1.
+  // page: its top is 792 - 500 - 120 = 172 pt from the top. Every page is
+  // that size, so it sets the slide size and sits on its slide at scale 1.
   x: 72 * 12_700,
   y: 172 * 12_700,
   cx: 160 * 12_700,
@@ -1324,6 +1324,255 @@ export async function provesDocxTypefaces(
     const flow = await deps.extractFlow(pdf);
     return (
       (await docxTypefacesProblem(docx, flow.pages.map(flowPageText))) === null
+    );
+  } catch {
+    return false;
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ *  PowerPoint: does THIS image size the deck from the pages most of
+ *  them share (audit wave 2 pdf-to-powerpoint#3, `pptxCommonSlideSize`)?
+ * ------------------------------------------------------------------ */
+
+/**
+ * The slide-size probe: a US Letter portrait cover, then three 960 × 540
+ * point (16:9) pages, each with one line of text drawn at x = 50 points,
+ * 60 points below the top.
+ */
+export const PPTX_SLIDE_SIZE_PROBE = {
+  pages: [
+    [612, 792],
+    [960, 540],
+    [960, 540],
+    [960, 540],
+  ],
+  lines: [
+    "Slide size probe cover",
+    "Wide page one",
+    "Wide page two",
+    "Wide page three",
+  ],
+  x: 50,
+  fromTop: 60,
+} as const;
+
+/** The slide-size probe's PDF ({@link PPTX_SLIDE_SIZE_PROBE}). */
+export async function pptxSlideSizeProbePdf(): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const p = PPTX_SLIDE_SIZE_PROBE;
+  const font = await embedDrawingFont(doc, [...p.lines], "sans");
+  p.pages.forEach(([w, h], k) => {
+    const page = doc.addPage([w, h]);
+    page.drawText(p.lines[k]!, {
+      x: p.x,
+      y: h - p.fromTop,
+      size: 14,
+      font,
+    });
+  });
+  return doc.save();
+}
+
+/**
+ * Why `pptx` is NOT what the slide-size probe expects, or null when it is:
+ *   "structure": the delivery inspector finds a problem, or not one slide
+ *     per page;
+ *   "size": `p:sldSz` is not the wide pages' 960 × 540 points (a deck
+ *     sized from the portrait cover fails here);
+ *   "place": slide 2's text box does not start at x = 50 points (to a
+ *     twentieth of a point), i.e. the wide page was scaled or moved.
+ */
+export async function pptxSlideSizeProblem(
+  pptx: Uint8Array,
+): Promise<string | null> {
+  const p = PPTX_SLIDE_SIZE_PROBE;
+  const { problems, counts } = await inspectPptxPackage(pptx);
+  if (problems.length > 0 || counts.slides !== p.pages.length)
+    return "structure";
+  const JSZip = (await import("jszip")).default;
+  const zip = await JSZip.loadAsync(pptx);
+  const presentation = await zip.file("ppt/presentation.xml")?.async("string");
+  const size = presentation
+    ? /<p:sldSz cx="(\d+)" cy="(\d+)"\/>/.exec(presentation)
+    : null;
+  const [, [wide, tall]] = p.pages;
+  if (
+    !size ||
+    Number(size[1]) !== wide * 12_700 ||
+    Number(size[2]) !== tall * 12_700
+  )
+    return "size";
+  const slide = await zip.file("ppt/slides/slide2.xml")?.async("string");
+  const sp = slide ? /<p:sp>[\s\S]*?<\/p:sp>/.exec(slide)?.[0] : undefined;
+  const off = sp ? /<a:off x="(-?\d+)" y="(-?\d+)"\/>/.exec(sp) : null;
+  if (!off || Math.abs(Number(off[1]) - p.x * 12_700) > 635) return "place";
+  return null;
+}
+
+/**
+ * Does THIS worker image's PDF to PowerPoint give a deck the size most of
+ * its pages share, so the wide pages after a portrait cover fill their
+ * slides (audit wave 2 pdf-to-powerpoint#3, key `pptxCommonSlideSize`)?
+ *
+ * The probe PDF ({@link pptxSlideSizeProbePdf}) runs as a real job would,
+ * in the executor's order, on the deps the image's jobs run on; a pass
+ * needs every check of {@link pptxSlideSizeProblem}. An image before this
+ * key sizes the deck from the cover ("size") and answers `false`; so does
+ * one without the page reader. An image built before this key publishes
+ * nothing, and the reader parses the absence as `false`.
+ */
+export async function provesPptxCommonSlideSize(
+  deps: PdfOfficeExportDeps,
+  gates: ProbeGates = {},
+): Promise<boolean> {
+  try {
+    if (!deps.extract || !deps.scanPages) return false;
+    const artifact = await proveThroughExecutorOrder({
+      tool: "pdf-to-powerpoint",
+      input: {
+        bytes: await pptxSlideSizeProbePdf(),
+        filename: "probe.pdf",
+        contentType: "application/pdf",
+      },
+      registry:
+        gates.registry ?? createProcessorRegistry({ pdfOfficeExport: deps }),
+      ...(gates.soundness ? { soundness: gates.soundness } : {}),
+      ...(gates.manifest ? { manifest: gates.manifest } : {}),
+    });
+    if (!artifact) return false;
+    return (await pptxSlideSizeProblem(artifact.bytes)) === null;
+  } catch {
+    return false;
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ *  Word: three-row tables and a last column of descriptions (audit wave 2
+ *  pdf-to-word#2, second slice, `docxTextTablesLoose`).
+ * ------------------------------------------------------------------ */
+
+/**
+ * The loose text-tables probe: a staff list of a heading row and two people
+ * (three rows, no figures), a heading, then a table whose last column holds
+ * short descriptions. Both must come through as Word tables with their
+ * cells; the heading between them must not.
+ */
+export const DOCX_LOOSE_TEXT_TABLES_PROBE = {
+  short: [
+    ["Name", "City", "Role"],
+    ["Ada Byron", "London", "Engineer"],
+    ["Grace Hopper", "Arlington", "Admiral"],
+  ],
+  shortColumns: [72, 240, 400],
+  sentence: "Teams and what they do",
+  described: [
+    ["Lead", "Team", "What it does"],
+    ["Rahim", "Accounts", "Pays suppliers and sends every invoice"],
+    ["Salma", "Design", "Draws the packaging and the shop signs"],
+    ["Jamal", "Support", "Answers customer calls on weekdays"],
+  ],
+  describedColumns: [72, 180, 300],
+} as const;
+
+/** The loose text-tables probe's PDF, on a US Letter page. */
+export async function docxLooseTextTablesProbePdf(): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const p = DOCX_LOOSE_TEXT_TABLES_PROBE;
+  const texts = [...p.short.flat(), p.sentence, ...p.described.flat()];
+  const regular = await embedDrawingFont(doc, texts, "sans");
+  const bold = await embedDrawingFont(doc, texts, "sans-bold");
+  const page = doc.addPage([612, 792]);
+  const draw = (
+    rows: readonly (readonly string[])[],
+    columns: readonly number[],
+    top: number,
+  ) =>
+    rows.forEach((row, r) =>
+      row.forEach((cell, c) =>
+        page.drawText(cell, {
+          x: columns[c]!,
+          y: top - r * 16,
+          size: 11,
+          font: r === 0 ? bold : regular,
+        }),
+      ),
+    );
+  draw(p.short, p.shortColumns, 700);
+  page.drawText(p.sentence, { x: 72, y: 620, size: 11, font: regular });
+  draw(p.described, p.describedColumns, 590);
+  return doc.save();
+}
+
+/**
+ * Why `docx` is NOT what the loose probe expects, or null when it is:
+ * "structure" (Word could refuse it), "text" (the read-back text is not
+ * poppler's), "shape" (not exactly two top-level tables of 3 and 4 rows of 3
+ * cells), "cells" (a cell's text is not the page's).
+ */
+export async function docxLooseTextTablesProblem(
+  docx: Uint8Array,
+  flowText: string[],
+): Promise<string | null> {
+  if ((await docxStructureProblems(docx)).length > 0) return "structure";
+  const body = await readDocxStructure(docx);
+  const want = flowText.map(asXmlCarries);
+  const read = docxPageTexts(body).map(asXmlCarries);
+  if (read.length !== want.length || read.some((t, k) => t !== want[k]))
+    return "text";
+  const p = DOCX_LOOSE_TEXT_TABLES_PROBE;
+  const tables = body.blocks.filter((b): b is ReadTable => b.kind === "tbl");
+  const expected = [p.short, p.described];
+  if (
+    tables.length !== 2 ||
+    tables.some(
+      (t, i) =>
+        t.gridCols.length !== 3 ||
+        t.rows.length !== expected[i]!.length ||
+        t.rows.some((r) => r.cells.length !== 3),
+    )
+  )
+    return "shape";
+  const textOf = (
+    blocks: ReadTable["rows"][number]["cells"][number]["blocks"],
+  ) =>
+    blocks
+      .flatMap((b) => (b.kind === "p" ? b.runs : []))
+      .map((r) => r.text)
+      .join("");
+  const ok = expected.every((rows, i) =>
+    rows.every((row, r) =>
+      row.every(
+        (cell, c) => textOf(tables[i]!.rows[r]!.cells[c]!.blocks) === cell,
+      ),
+    ),
+  );
+  return ok ? null : "cells";
+}
+
+/**
+ * Does THIS worker image's PDF to Word write a three-row table of short
+ * entries, and a table whose last column holds short descriptions, as Word
+ * tables (audit wave 2 pdf-to-word#2, second slice, key
+ * `docxTextTablesLoose`)? The probe PDF runs as a real job would, in the
+ * executor's order, on the deps the image's jobs run on; a pass needs every
+ * check of {@link docxLooseTextTablesProblem}. An image before this key
+ * writes both as tabbed rows ("shape") and answers `false`.
+ */
+export async function provesDocxTextTablesLoose(
+  deps: PdfOfficeExportDeps,
+  run?: typeof runPdfOfficeExport,
+  gates: ProbeGates = {},
+): Promise<boolean> {
+  try {
+    if (!deps.extractFlow || !deps.scanPages) return false;
+    const pdf = await docxLooseTextTablesProbePdf();
+    const docx = await wordThroughExecutor(pdf, deps, run, gates);
+    if (!docx) return false;
+    const flow = await deps.extractFlow(pdf);
+    return (
+      (await docxLooseTextTablesProblem(docx, flow.pages.map(flowPageText))) ===
+      null
     );
   } catch {
     return false;

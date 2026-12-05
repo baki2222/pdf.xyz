@@ -3865,7 +3865,7 @@
     },
     "guides/how-to-convert-powerpoint-to-pdf.html": {
       "title": "How to convert PowerPoint to PDF — pdf.xyz",
-      "description": "Turn a .pptx, .ppt or .odp deck into a PDF with one slide per page, made by LibreOffice on a secure server that deletes your file after the job.",
+      "description": "Turn a PowerPoint deck, show or template, or an .odp, into a PDF with one slide per page, made by LibreOffice on a secure server that deletes your file.",
       "canonical": "https://pdf.xyz/guides/how-to-convert-powerpoint-to-pdf",
       "robots": "index, follow",
       "h1": ["How to convert PowerPoint to PDF"],

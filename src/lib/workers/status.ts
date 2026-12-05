@@ -220,6 +220,12 @@ export interface WorkerStatus {
    * when true.
    */
   sheetPageSetupAnyFormat?: boolean;
+  /**
+   * PowerPoint to PDF's Include speaker notes and Include hidden slides
+   * (audit wave 2 powerpoint-to-pdf#3): the panel offers the boxes only
+   * when true.
+   */
+  pptExportOptions?: boolean;
 }
 
 const NO_COMPRESS: CompressCapability = {
@@ -421,6 +427,8 @@ export function buildWorkerStatus(
   const sheetPageSetupAnyFormat =
     workerObserved === true &&
     workerPanelFlags.sheetPageSetupAnyFormat === true;
+  const pptExportOptions =
+    workerObserved === true && workerPanelFlags.pptExportOptions === true;
 
   if (mode === "local-dev") {
     const engines = DEEP_COMPRESSION_TOOLS.filter((tool) => tools?.[tool]);
@@ -452,6 +460,7 @@ export function buildWorkerStatus(
       htmlAdBlock,
       pdfaUnicodeDocInfo,
       sheetPageSetupAnyFormat,
+      pptExportOptions,
     };
   }
 
@@ -483,6 +492,7 @@ export function buildWorkerStatus(
       htmlAdBlock,
       pdfaUnicodeDocInfo,
       sheetPageSetupAnyFormat,
+      pptExportOptions,
     };
   }
 
@@ -516,5 +526,6 @@ export function buildWorkerStatus(
     htmlAdBlock,
     pdfaUnicodeDocInfo,
     sheetPageSetupAnyFormat,
+    pptExportOptions,
   };
 }
