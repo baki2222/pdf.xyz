@@ -18,6 +18,7 @@ import {
   extractedPagesLabel,
   extractedTextSummary,
 } from "@/lib/pdf/text-summary";
+import { withoutUnmappedGlyphs } from "@/lib/pdf/text-unmapped";
 import { formatPageNumbers } from "@/lib/pdf/ranges";
 import { downloadBlob } from "@/lib/pdf/browser";
 import { buttonVariants } from "@/components/ui/button";
@@ -81,7 +82,7 @@ function PdfToTextEditor({
   extract: (bytes: Uint8Array) => Promise<ExtractedPdfText>;
 }) {
   const { busy, error, result, run } = useAsyncRun<
-    ExtractedPdfText & { views: AiResultViews }
+    ExtractedPdfText & { unmapped: number; views: AiResultViews }
   >();
   // The text box comes from the AI result views chunk, fetched BESIDE the
   // extraction (never after it, and never with the page): the box draws at
@@ -93,7 +94,10 @@ function PdfToTextEditor({
         extract(pdf.bytes),
         import("../ai-result-views"),
       ]);
-      return { ...text, views };
+      // NULs pdf.js gives for glyphs with no letter never reach the TXT,
+      // the box or the clipboard; the count is shown instead
+      // (pdf-to-text-bangla.test.tsx).
+      return { ...withoutUnmappedGlyphs(text), views };
     });
 
   if (result) {
@@ -129,6 +133,7 @@ function PdfToTextEditor({
         {result.hasText ? (
           <div className="flex flex-col gap-4">
             {empty.length > 0 && <EmptyPagesNote pages={empty} />}
+            {result.unmapped > 0 && <UnmappedNote count={result.unmapped} />}
             {/* A named, focusable region: a keyboard can scroll it (axe
                 scrollable-region-focusable, found on the result 2026-11-17). */}
             <result.views.LongText
@@ -234,6 +239,33 @@ function EmptyPagesNote({ pages }: { pages: number[] }) {
         , so nothing from {one ? "it" : "them"} is in this TXT.{" "}
         {one ? "It may be" : "They may be"} blank, or a scanned image — to get
         text from scanned pages, use <OcrLink />.
+      </span>
+    </p>
+  );
+}
+
+/**
+ * Says letters are missing when the PDF gave no letter for some glyphs:
+ * their NULs are dropped from the TXT, so the file alone would look
+ * complete. Joined scripts such as Bangla are where it happens.
+ */
+function UnmappedNote({ count }: { count: number }) {
+  const one = count === 1;
+  return (
+    <p
+      role="status"
+      className="border-warn/40 bg-warn/10 text-warn rounded-panel flex items-start gap-2 border px-4 py-3 text-sm leading-relaxed"
+    >
+      <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+      <span>
+        <strong className="font-semibold">
+          Some letters could not be read
+        </strong>
+        : {count.toLocaleString("en-US")} {one ? "mark" : "marks"} in this PDF{" "}
+        {one ? "has" : "have"} no letter stored for {one ? "it" : "them"}, so{" "}
+        {one ? "it is" : "they are"} left out of this TXT. This happens most
+        with joined scripts such as Bangla, where vowel signs can also come out
+        in the wrong order. Check the text against the page before you use it.
       </span>
     </p>
   );

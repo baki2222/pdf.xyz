@@ -33,7 +33,7 @@ import {
  *    question box, the per-answer download button labelled with the ZIP name,
  *    the ContextNote rendered between the box and the button, and that the
  *    builder (drop zone included) renders at once while asking waits for the
- *    badge to read "Secure worker" (WP-10);
+ *    badge to read "Secure server" (WP-10);
  *  - src/lib/workers/chat-with-pdf/engine.ts — selectable text only (no OCR,
  *    `no_text` points at OCR PDF; that refusal is reached only by a file the
  *    browser could not parse, since the panel's measureChatDocument and

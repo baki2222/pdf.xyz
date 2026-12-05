@@ -158,6 +158,71 @@ describe("text markup saved as comments", () => {
     },
   );
 
+  // Review of audit annotate-pdf#1 (2026-11-29): the Annotate FAQ says an
+  // Underline or Strikethrough box "is fitted to the lines of text under
+  // it, one line per line of text, since a line under empty space would
+  // mark nothing". The code still kept a textless band of the box at least
+  // GAP_LINES lines tall as a full-width quad, and the saved file stroked a
+  // line under that blank band (a red bar at y ~376-388 in pdf.js's render
+  // of this exact box). Read the way a reader gets it: the QuadPoints, and
+  // pdf.js's render of the blank part of the box.
+  const TALL = { x: 90, y: 160, width: 120, height: 250 };
+  const faqSays = () =>
+    annotate.faqs.find((f) => f.q === "Can I highlight text by selecting it?")
+      ?.a ?? "";
+
+  it("health: the FAQ makes the one-line-per-line claim this block holds it to", () => {
+    expect(faqSays()).toMatch(/one line per line of text/);
+  });
+
+  it.each(TEXT_MARKUPS.filter((m) => m !== "highlight"))(
+    "%s over one line and a tall blank part of the box: one quad, the line's, and nothing drawn under the blank part",
+    async (markup) => {
+      const out = await exportEditedPdf(
+        await page(0, "SNAP THIS LINE"),
+        [mark("m", markup, TALL)],
+        undefined,
+        { markups: "comments" },
+      );
+      const [a] = await annotations(out.bytes);
+      expect(a!.subtype).toBe(TEXT_MARKUP_SUBTYPE[markup]);
+      expect(a!.quads).toHaveLength(1);
+      expect(a!.quads[0]!.height).toBeLessThan(30);
+      expect(a!.quads[0]!.y).toBeGreaterThan(165);
+      // pdf.js's render at 1 px per point: no red pixel in the blank part
+      // of the box (below the line, inside the box).
+      const [img] = await renderPdfPages(out.bytes, 792);
+      expect(img!.width).toBe(612);
+      let red = 0;
+      let seen = 0;
+      for (let y = 215; y < 405; y++)
+        for (let x = 92; x < 208; x++) {
+          const i = (y * img!.width + x) * 4;
+          seen++;
+          if (img!.data[i]! > img!.data[i + 2]! + 60) red++;
+        }
+      expect(seen).toBeGreaterThan(20000);
+      expect(red, `${markup}: red pixels under the blank part`).toBe(0);
+    },
+  );
+
+  it("positive control: the same scan sees the line drawn under the text itself", async () => {
+    const out = await exportEditedPdf(
+      await page(0, "SNAP THIS LINE"),
+      [mark("m", "underline", TALL)],
+      undefined,
+      { markups: "comments" },
+    );
+    const [img] = await renderPdfPages(out.bytes, 792);
+    let red = 0;
+    for (let y = 165; y < 215; y++)
+      for (let x = 92; x < 208; x++) {
+        const i = (y * img!.width + x) * 4;
+        if (img!.data[i]! > img!.data[i + 2]! + 60) red++;
+      }
+    expect(red).toBeGreaterThan(50);
+  });
+
   it("the four subtypes are four different annotations (a positive control on the mapping)", () => {
     expect(new Set(Object.values(TEXT_MARKUP_SUBTYPE)).size).toBe(4);
     expect(TEXT_MARKUP_SUBTYPE.strikeout).toBe("StrikeOut");

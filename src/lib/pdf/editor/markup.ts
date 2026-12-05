@@ -12,8 +12,10 @@ import type { TextRun } from "./runs";
  * per line of the text selected, read from pdf.js's text runs
  * ({@link selectTextQuads}) and drawn as stored by the overlay, the
  * flattened export and the comment — or, for a box dragged where there is
- * no text (a scan), the box: flattened as drawn, saved as a comment snapped
- * to any text lines under it (`snapHighlightQuads`).
+ * no text (a scan), the box: flattened as drawn; saved as a comment, a
+ * highlight keeps the whole box split at the text lines under it
+ * (`highlightQuads`, since 2026-11-29) and a line markup snaps to those
+ * lines (`snapHighlightQuads`).
  *
  * A feature-scoped module of its own (the bundle budget, 2026-11-07).
  * Importers today: the editor's lazy chunk (`editor-state`, `toolbar`,

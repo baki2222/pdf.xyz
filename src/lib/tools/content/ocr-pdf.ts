@@ -22,8 +22,8 @@ import { OWNER_PASSWORD_LABEL } from "@/lib/pdf/owner-password-copy";
 /*
  * Behaviour claims below were read from the implementation on 2026-09-27:
  *  - src/components/tools/ocr-worker-panel.tsx — control labels ("Languages",
- *    "Output", "Redo existing OCR", the "Add a scan to OCR" drop zone, "Run
- *    OCR on the worker"), English preselected (plus browser languages since; see ocr-start-copy.ts), the per-job language cap, the
+ *    "Output", "Redo existing OCR", the "Add a scan to OCR" drop zone, the
+ *    "Recognize text" run button, re-read 2026-11-29), English preselected (plus browser languages since; see ocr-start-copy.ts), the per-job language cap, the
  *    "Recognition summary", one file per job. Until 2026-09-27 the checkbox
  *    was "Skip pages that already have text"; this page told readers to tick
  *    it after it was gone (fixed 2026-10-07);
