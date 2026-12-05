@@ -1,4 +1,4 @@
-import type { PDFFont } from "pdf-lib";
+import type { PDFDocument, PDFFont, rgb as RgbFn } from "pdf-lib";
 import { loadPdfLib } from "./pdf-lib";
 import { outputName } from "./files";
 import { PdfEngineError } from "./engine";
@@ -154,45 +154,137 @@ function pageOf(options: TextToPdfOptions): Partial<TextPageOptions> {
   return page;
 }
 
+/** Whether a text has nothing to print once control characters are gone. */
+export function isBlankText(text: string): boolean {
+  return (
+    printablePlainText(text).text.split(FORM_FEED).join("").trim().length === 0
+  );
+}
+
 /** Convert plain text into a clean, paginated, in-browser PDF. */
 export async function textToPdf(
   text: string,
   options: TextToPdfOptions = {},
 ): Promise<Uint8Array> {
-  // Pasted and typed text is cleaned here, not only a loaded file: an ESC
-  // colour code or a bell reached the font check, which refused the document
-  // naming an invisible character (audit #34). Text that was nothing but
-  // control characters is empty, and refused as empty.
-  const printable = printablePlainText(text).text;
-  validatePlainTextInput(printable.split(FORM_FEED).join(""));
-  text = printable;
+  return textSectionsToPdf([{ text, title: options.title }], options);
+}
+
+/** One file of a combined document: its text and its page heading. */
+export interface TextSection {
+  text: string;
+  title: string;
+}
+
+/**
+ * Several texts into ONE PDF, in the order given, each starting on a new page
+ * and laid out exactly as {@link textToPdf} lays it out alone — its own font
+ * choice, its own heading — so the page count is the sum of each file's own
+ * (audit wave 2, text-to-pdf#4, `text-combine.test.ts`). The footer counts
+ * the whole document. An empty section is refused, as one text alone is;
+ * the combine panel names the file first (`isBlankText`).
+ */
+export async function textsToPdf(
+  sections: readonly TextSection[],
+  options: TextToPdfOptions = {},
+): Promise<Uint8Array> {
+  return textSectionsToPdf(sections, {
+    ...options,
+    title: options.title ?? "Combined text",
+  });
+}
+
+async function textSectionsToPdf(
+  sections: readonly { text: string; title?: string }[],
+  options: TextToPdfOptions,
+): Promise<Uint8Array> {
   const { PDFDocument, rgb } = await loadPdfLib();
   const doc = await PDFDocument.create();
-  const title = (options.title ?? "Text document").trim() || "Text document";
-  // The body font also draws the "1 / 3" footer, so its corpus is the document
-  // text plus the title; the title font's corpus is the title alone. Western
-  // input takes the same Courier/Helvetica-Bold pair this tool has always used
-  // and downloads nothing. A Bengali or Chinese .txt gets a real face instead
-  // of the refusal it used to get, and the layout below measures with THAT
-  // font — wrapping non-Latin text against Courier's metrics would have put
-  // every line break in the wrong place.
-  const font = await embedDrawingFont(
-    doc,
-    [text.split(FORM_FEED).join(" "), title],
-    "mono",
-  );
-  const bold = await embedDrawingFont(doc, [title], "sans-bold");
   const g = textPageGeometry({
     ...DEFAULT_TEXT_PAGE_OPTIONS,
     ...pageOf(options),
   });
-  const layout = layoutPlainText(text, font, g);
+  const laid: {
+    title: string;
+    font: PDFFont;
+    bold: PDFFont;
+    layout: TextLayout;
+  }[] = [];
+  let pageTotal = 0;
+  for (const section of sections) {
+    // Pasted and typed text is cleaned here, not only a loaded file: an ESC
+    // colour code or a bell reached the font check, which refused the
+    // document naming an invisible character (audit #34). Text that was
+    // nothing but control characters is empty, and refused as empty.
+    const text = printablePlainText(section.text).text;
+    validatePlainTextInput(text.split(FORM_FEED).join(""));
+    const title = (section.title ?? "Text document").trim() || "Text document";
+    // The body font also draws the "1 / 3" footer, so its corpus is the document
+    // text plus the title; the title font's corpus is the title alone. Western
+    // input takes the same Courier/Helvetica-Bold pair this tool has always used
+    // and downloads nothing. A Bengali or Chinese .txt gets a real face instead
+    // of the refusal it used to get, and the layout below measures with THAT
+    // font — wrapping non-Latin text against Courier's metrics would have put
+    // every line break in the wrong place.
+    const font = await embedDrawingFont(
+      doc,
+      [text.split(FORM_FEED).join(" "), title],
+      "mono",
+    );
+    const bold = await embedDrawingFont(doc, [title], "sans-bold");
+    const layout = layoutPlainText(text, font, g);
+    pageTotal += layout.pages.length;
+    // One document, one ceiling: joined files cannot pass it together.
+    if (pageTotal > MAX_TEXT_PAGES)
+      throw new PdfEngineError(TOO_MANY_TEXT_PAGES);
+    laid.push({ title, font, bold, layout });
+  }
 
-  doc.setTitle(title);
+  // A single text keeps its own name as the Title, as it always has.
+  const docTitle =
+    sections.length === 1
+      ? laid[0]!.title
+      : (options.title ?? "Text document").trim() || "Text document";
+  doc.setTitle(docTitle);
   doc.setProducer(PRODUCER);
   doc.setCreator(PRODUCER);
 
-  layout.pages.forEach((pageLayout, index) => {
+  let pageNumber = 0;
+  for (const { title, font, bold, layout } of laid) {
+    for (const pageLayout of layout.pages) {
+      pageNumber += 1;
+      drawTextPage(doc, g, rgb, {
+        title,
+        font,
+        bold,
+        lines: pageLayout.lines,
+        counter: `${pageNumber} / ${pageTotal}`,
+      });
+    }
+  }
+
+  return doc.save();
+}
+
+/** One page: the heading, the page counter and the body lines. */
+function drawTextPage(
+  doc: PDFDocument,
+  g: TextPageGeometry,
+  rgb: typeof RgbFn,
+  {
+    title,
+    font,
+    bold,
+    lines,
+    counter,
+  }: {
+    title: string;
+    font: PDFFont;
+    bold: PDFFont;
+    lines: readonly string[];
+    counter: string;
+  },
+): void {
+  {
     const page = doc.addPage([g.width, g.height]);
     page.drawText(title, {
       x: g.margin,
@@ -204,7 +296,7 @@ export async function textToPdf(
       color: rgb(0.35, 0.38, 0.45),
       maxWidth: g.maxWidth,
     });
-    page.drawText(`${index + 1} / ${layout.pages.length}`, {
+    page.drawText(counter, {
       x: g.width - g.margin - 32,
       y: Math.min(28, g.margin - 14),
       size: 8,
@@ -213,7 +305,7 @@ export async function textToPdf(
     });
 
     let y = g.height - g.margin;
-    for (const line of pageLayout.lines) {
+    for (const line of lines) {
       page.drawText(line || " ", {
         x: g.margin,
         y,
@@ -223,7 +315,5 @@ export async function textToPdf(
       });
       y -= g.lineHeight;
     }
-  });
-
-  return doc.save();
+  }
 }

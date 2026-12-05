@@ -9,6 +9,7 @@ import {
   type PdfToMarkdownResult,
 } from "./pdf-to-markdown";
 import { tablesOfPage } from "./pdf-to-markdown-tables";
+import { fontStyleOf, type FontStyle } from "./pdf-to-markdown-emphasis";
 import { extractPdfLines, type PdfTextReader, type TextItemLike } from "./text";
 
 /**
@@ -187,6 +188,55 @@ function wordsInside(item: TextItemLike, boxes: readonly Rect[]): string[] {
   return words;
 }
 
+/** What the reader needs of a pdf.js page to learn its fonts' styles. */
+interface FontPageLike {
+  getOperatorList?: () => Promise<unknown>;
+  commonObjs?: { has(id: string): boolean; get(id: string): unknown };
+}
+
+/**
+ * Each font id on a page with its weight and slant (audit
+ * pdf-to-markdown#7). pdf.js fills a page's font objects only while it builds
+ * the page's operator list, so that is built here — and only on a page whose
+ * text uses two or more fonts, since one font alone has nothing to set apart.
+ * A page that cannot be read this way gets no styles, never a failure.
+ */
+export async function fontStylesOfPage(
+  page: unknown,
+  items: readonly TextItemLike[],
+): Promise<Record<string, FontStyle>> {
+  const ids = [
+    ...new Set(
+      items.flatMap((item) =>
+        typeof item.fontName === "string" &&
+        typeof item.str === "string" &&
+        item.str.trim()
+          ? [item.fontName]
+          : [],
+      ),
+    ),
+  ];
+  const p = page as FontPageLike;
+  if (ids.length < 2 || !p.getOperatorList || !p.commonObjs) return {};
+  try {
+    await p.getOperatorList();
+  } catch {
+    return {};
+  }
+  const styles: Record<string, FontStyle> = {};
+  for (const id of ids) {
+    try {
+      if (p.commonObjs.has(id))
+        styles[id] = fontStyleOf(
+          p.commonObjs.get(id) as Parameters<typeof fontStyleOf>[0],
+        );
+    } catch {
+      // An unresolved font has no style to read.
+    }
+  }
+  return styles;
+}
+
 /** Read every page of `bytes` for the converter: its lines and its links. */
 export async function readPdfForMarkdown(
   bytes: Uint8Array,
@@ -195,6 +245,7 @@ export async function readPdfForMarkdown(
 ): Promise<PdfToMarkdownInput> {
   const links: MarkdownLink[][] = [];
   const tables: MarkdownTable[][] = [];
+  const fontStyles: Record<string, FontStyle>[] = [];
   const extracted = await extractPdfLines(
     bytes,
     async (page, items, pageNumber) => {
@@ -204,8 +255,10 @@ export async function readPdfForMarkdown(
         items,
         annotations as AnnotationLike[],
       );
+      fontStyles[pageNumber - 1] = await fontStylesOfPage(page, items);
     },
     loadReader,
+    { runs: true },
   );
   return {
     ...extracted,
@@ -213,6 +266,7 @@ export async function readPdfForMarkdown(
       ...page,
       links: links[i] ?? [],
       tables: tables[i] ?? [],
+      fontStyles: fontStyles[i] ?? {},
     })),
   };
 }

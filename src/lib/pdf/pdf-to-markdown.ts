@@ -1,5 +1,15 @@
 import { baseName, outputName } from "./files";
 import type { ExtractedPdfText, ExtractedTextPage, TextLine } from "./text";
+import {
+  dropMarkedPrefix,
+  markRuns,
+  cutMarked,
+  plainIndex,
+  renderMarks,
+  stripMarks,
+  wholeLineBold,
+  type FontStyle,
+} from "./pdf-to-markdown-emphasis";
 
 /**
  * A page to convert. `lines` is the visual-line geometry `extractPdfLines`
@@ -25,6 +35,12 @@ export type PdfToMarkdownPage = ExtractedTextPage & {
    * (`./pdf-to-markdown-tables`). Optional for the same reason as `links`.
    */
   tables?: readonly MarkdownTable[];
+  /**
+   * Each font id's weight and slant (`./pdf-to-markdown-read`), for the
+   * lines' `runs`: bold and italic words, and bold lines as headings
+   * (audit pdf-to-markdown#7). Optional: without it nothing is emphasised.
+   */
+  fontStyles?: Readonly<Record<string, FontStyle>>;
 };
 
 /**
@@ -319,18 +335,21 @@ function pageLinker(links: readonly MarkdownLink[]) {
   const used = links.map(() => false);
   let count = 0;
   const write = (raw: string, span: Span | undefined): string => {
+    // The words are searched WITHOUT the emphasis marks: a link over a bold
+    // word was never found in the marked text (review of lane w4).
+    const { plain, rawAt } = plainIndex(raw);
     const taken: { start: number; end: number; url: string }[] = [];
     links.forEach((link, i) => {
       if (used[i]) return;
       if (span && (link.bottom > span.top || link.top < span.bottom)) return;
       for (
-        let at = raw.indexOf(link.text);
+        let at = plain.indexOf(link.text);
         at !== -1;
-        at = raw.indexOf(link.text, at + 1)
+        at = plain.indexOf(link.text, at + 1)
       ) {
         const end = at + link.text.length;
         if (
-          onWordBoundaries(raw, at, end) &&
+          onWordBoundaries(plain, at, end) &&
           !taken.some((t) => at < t.end && end > t.start)
         ) {
           taken.push({ start: at, end, url: link.url });
@@ -343,9 +362,10 @@ function pageLinker(links: readonly MarkdownLink[]) {
     let out = "";
     let at = 0;
     for (const t of taken) {
-      out += escapeInline(raw.slice(at, t.start));
-      out += linkMarkdown(raw.slice(t.start, t.end), t.url);
-      at = t.end;
+      const cut = cutMarked(raw, rawAt, t.start, t.end, at);
+      out += escapeInline(raw.slice(at, cut.from)) + cut.before;
+      out += linkMarkdown(cut.inside, t.url) + cut.after;
+      at = cut.to;
     }
     count += taken.length;
     return out + escapeInline(raw.slice(at));
@@ -385,7 +405,9 @@ function renderBlock(
   if (block.kind === "table") {
     return renderTable(block.rows, linker, block.span);
   }
-  const text = linker.write(joinWrappedLines(block.lines), block.span);
+  const text = renderMarks(
+    linker.write(joinWrappedLines(block.lines), block.span),
+  );
   if (!text) return "";
   switch (block.kind) {
     case "paragraph":
@@ -517,6 +539,10 @@ export const TABLE_ROW_TOLERANCE = 0.6;
 
 interface GeoLine {
   text: string;
+  /** `text` with its bold and italic marks (`./pdf-to-markdown-emphasis`). */
+  marked: string;
+  /** Every visible character is bold: a heading candidate at body size. */
+  bold: boolean;
   x: number;
   y: number;
   size: number;
@@ -550,17 +576,30 @@ function linePitch(steps: number[]): number | null {
   return cluster[Math.floor((cluster.length - 1) / 2)]!;
 }
 
-function geoLines(lines: readonly TextLine[] | null): GeoLine[] | null {
+function geoLines(
+  lines: readonly TextLine[] | null,
+  styles?: Readonly<Record<string, FontStyle>>,
+): GeoLine[] | null {
   if (!lines) return null;
   const out: GeoLine[] = [];
   for (const line of lines) {
-    const text = collapseWhitespace(line.text);
+    const text = collapseWhitespace(stripMarks(line.text));
     if (!text) continue;
     // A line with visible text but no geometry means the input did not come
     // from `extractPdfLines`; the whole page then uses the text fallback
     // rather than a half-geometric guess.
     if (line.x === null || line.y === null || line.size === null) return null;
-    out.push({ text, x: line.x, y: line.y, size: line.size });
+    let marked = text;
+    let bold = false;
+    if (styles && line.runs) {
+      const candidate = collapseWhitespace(markRuns(line.runs, styles));
+      // The marks must add nothing but marks; otherwise the line stays plain.
+      if (stripMarks(candidate) === text) {
+        marked = candidate;
+        bold = wholeLineBold(line.runs, styles);
+      }
+    }
+    out.push({ text, marked, bold, x: line.x, y: line.y, size: line.size });
   }
   return out;
 }
@@ -590,6 +629,48 @@ function bodySizeOf(pages: GeoLine[][]): number | null {
 
 const nearly = (a: number, b: number, tolerance: number) =>
   Math.abs(a - b) <= tolerance;
+
+/**
+ * A short line set wholly in bold at the body size, with a paragraph gap above
+ * and below (or a page edge): a heading set in bold rather than in a larger
+ * size, as Word's Heading 3 and 4 and LaTeX's paragraph command are (audit
+ * pdf-to-markdown#7). It takes the lowest heading level, since its size is
+ * the body's.
+ *
+ * And body text must follow: a line in regular type as long as a wrapped
+ * line, or a sentence of three words or more. A bold LABEL or NAME also
+ * stands alone between gaps (an invoice's "Total due" over "$1,250.00", a
+ * signature's "John Smith" over an address), and the first version made
+ * both headings (review of lane w4). For the same reason a bold line with
+ * nothing below it on the page is not one.
+ */
+function isBoldHeading(
+  line: GeoLine,
+  bodySize: number,
+  gapAbove: boolean,
+  next: GeoLine | undefined,
+  pitch: number,
+  wrapChars: number,
+): boolean {
+  if (!line.bold || !gapAbove || next === undefined) return false;
+  if (!nearly(line.size, bodySize, bodySize * 0.15)) return false;
+  const gapBelow =
+    line.y - next.y > pitch * PARAGRAPH_GAP_RATIO ||
+    next.y > line.y + line.size * 0.5;
+  const bodyFollows =
+    !next.bold &&
+    (next.text.length >= wrapChars ||
+      (/[.!?]$/.test(next.text) && next.text.trim().split(/\s+/).length >= 3));
+  return (
+    gapBelow &&
+    bodyFollows &&
+    line.text.length <= HEADING_MAX_CHARS &&
+    /\p{L}/u.test(line.text) &&
+    !/[.,;:]$/.test(line.text) &&
+    !GLYPH_BULLET.test(line.text) &&
+    !ASCII_BULLET.test(line.text)
+  );
+}
 
 function isHeadingLine(line: GeoLine, bodySize: number): boolean {
   return (
@@ -775,10 +856,24 @@ function blocksFromGeometry(
       // Until the audit #8 review, that lead-in swallowed the first item.
       !startsSiblingItem(line, lines[index + 1], pitch);
     const item = wrapsOn ? null : listItem(line.text);
+    const asHeading =
+      isHeadingLine(line, bodySize) ||
+      isBoldHeading(
+        line,
+        bodySize,
+        prev === null || gapBreak,
+        lines[index + 1],
+        pitch,
+        wrapChars,
+      );
     // Heading size is asked first, so a numbered heading stays a heading.
-    if (item && !isHeadingLine(line, bodySize)) {
-      start({ kind: "item", marker: item.marker, lines: [item.content] }, line);
-    } else if (isHeadingLine(line, bodySize)) {
+    if (item && !asHeading) {
+      const content = dropMarkedPrefix(
+        line.marked,
+        line.text.length - item.content.length,
+      );
+      start({ kind: "item", marker: item.marker, lines: [content] }, line);
+    } else if (asHeading) {
       // A title wrapped over two lines is one heading: same size, and a step
       // no larger than that size's own line spacing.
       const heading = current?.block.kind === "heading" ? current.block : null;
@@ -816,9 +911,9 @@ function blocksFromGeometry(
         }
       }
       if (continues && current) {
-        current.block.lines.push(line.text);
+        current.block.lines.push(line.marked);
         extend(current.block, line);
-      } else start({ kind: "paragraph", lines: [line.text] }, line);
+      } else start({ kind: "paragraph", lines: [line.marked] }, line);
     }
     prev = line;
   }
@@ -990,7 +1085,9 @@ export function extractedTextToMarkdown(
     (options.includePageHeadings ?? DEFAULT_PAGE_HEADINGS) &&
     extracted.pageCount > 1;
 
-  const read = extracted.pages.map((page) => geoLines(page.lines));
+  const read = extracted.pages.map((page) =>
+    geoLines(page.lines, page.fontStyles),
+  );
   const repeated =
     (options.removeRepeatedLines ?? DEFAULT_REMOVE_REPEATED_LINES)
       ? repeatedEdgeLines(read)

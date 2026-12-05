@@ -3957,6 +3957,7 @@ export const guides: Guide[] = [
       `Open the ${nameOf("edit-pdf-metadata")} tool and drop your PDF where it says Drop your PDF here, or click browse. It stays on your device.`,
       "Wait for the Document properties fields to fill in with what the file holds now. A field that reads Not set has no value.",
       `Type over any field, or empty it to remove that entry. ${METADATA_DATE_NAMES} take a date and time in your device's time zone.`,
+      "Under Other fields, check the extra entries the file holds, such as Company. Change a name or a value, press Remove beside one to drop it, or press Add a field to add your own.",
       "To remove everything instead, switch What to do from Edit values to Remove all metadata.",
       "Press Save metadata, or Remove metadata when removing. Check the values read back from the saved copy, then press Download PDF; the copy's name ends in -metadata.",
     ],
@@ -3981,7 +3982,7 @@ export const guides: Guide[] = [
         id: "remove-all",
         heading: "What Remove all metadata takes out, and what it leaves",
         body: [
-          `Remove all metadata deletes the ${METADATA_TEXT_NAMES} entries, both dates, and the XMP packet, along with each page's own XMP packet, the private data apps such as Illustrator and Office keep on pages (PieceInfo), and any earlier copy of those entries an earlier save left in the file. Every page is kept as it was.`,
+          `Remove all metadata deletes the ${METADATA_TEXT_NAMES} entries, both dates, any other fields such as Company, and the XMP packet, along with each page's own XMP packet, the private data apps such as Illustrator and Office keep on pages (PieceInfo), and any earlier copy of those entries an earlier save left in the file. Every page is kept as it was.`,
           `It does not touch what is on the pages, or the comments, form fields, bookmarks, attached files and the metadata inside embedded images. If the private details are in the text or pictures on a page, use ${nameOf("redact-pdf")} to remove them from the page itself.`,
         ],
       },
@@ -4022,7 +4023,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-30",
-    updated: "2026-11-22",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-resize-pdf-pages",
@@ -5621,12 +5622,13 @@ export const guides: Guide[] = [
     intro: [
       `To convert a PDF to text, open ${nameOf("pdf-to-text")}, add your PDF, press Extract text, check the preview, and press Download TXT. You get the words stored in the PDF as a plain UTF-8 .txt file, without fonts, pictures or layout.`,
       `It reads only the text a PDF stores as text, the kind you can select in a viewer. A scanned page is a picture of words, so it gives nothing until ${nameOf("ocr-pdf")} has recognised them.`,
-      `The text is read in your browser by pdf.js, so your PDF stays on your device and there is no account to create. It takes one PDF at a time, up to ${ceilingMb("pdf-to-text")} MB, and there are no settings to choose.`,
+      `The text is read in your browser by pdf.js, so your PDF stays on your device and there is no account to create. It takes one PDF at a time, up to ${ceilingMb("pdf-to-text")} MB. You can read only some pages, and add a line before each page so the page breaks can be found in the file.`,
     ],
     steps: [
       `Open the ${nameOf("pdf-to-text")} tool.`,
       "Drop your PDF on the panel that says “Drop your PDF here, or browse”, or click it to choose the file. Its name, page count and size appear.",
-      "Press Extract text. The button reads Extracting text… while the pages are read.",
+      "To read only some pages, type them under Options, such as 1-3, 5; leave the box empty for every page. Tick “Add a line before each page” to start each page with a line such as “--- Page 3 ---”.",
+      "Press Extract text. The button reads Extracting text… with a count of the pages read so far; Cancel stops it without saving anything.",
       `Under “Text extracted”, check the character and page counts and read the text in the scrollable box, which holds the first ${PAGE_TEXT_LIMIT.toLocaleString("en-US")} characters of a longer text. Press Copy text to put all of it on your clipboard, or select any part of the box to copy just that passage.`,
       `Press Download TXT, which shows the size of the file it will save. report.pdf is saved as ${TEXT_EXAMPLE_OUT}. Start over clears the page for another document.`,
     ],
@@ -5635,7 +5637,7 @@ export const guides: Guide[] = [
         id: "what-the-file-holds",
         heading: "What the text file holds",
         body: [
-          "A PDF records where each run of text sits on the page rather than where its lines end, so the extractor works the breaks out from positions: a new line where the text drops down the page, and a space where the gap between letters is wide enough to be one. Pages are separated by one blank line, and no page numbers or markers are added. Typefaces, bold, colour, pictures and ruled lines are left behind.",
+          "A PDF records where each run of text sits on the page rather than where its lines end, so the extractor works the breaks out from positions: a new line where the text drops down the page, and a space where the gap between letters is wide enough to be one. Pages are separated by one blank line, and no page numbers or markers are added unless you tick “Add a line before each page”. Typefaces, bold, colour, pictures and ruled lines are left behind.",
           "The file is UTF-8, so any script comes through as long as the PDF maps its letters back to characters. A font embedded without that map gives wrong characters or none, and this tool cannot repair them.",
         ],
       },
@@ -5690,7 +5692,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-17",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-convert-a-pdf-to-black-and-white",
@@ -6055,7 +6057,7 @@ export const guides: Guide[] = [
     ],
     intro: [
       `To convert a PDF to Markdown, open ${nameOf("pdf-to-markdown")}, add your PDF, press Create Markdown, check the preview, and press Download MD. You get a UTF-8 .md file built from the text stored in the PDF.`,
-      "A PDF stores positioned lines, not headings, paragraphs or lists, so the structure is worked out from the size and position of each line. It is usually close, rarely perfect: read the result before you publish it or paste it into a wiki.",
+      "A PDF stores positioned lines, not headings, paragraphs or lists, so the structure is worked out from the size, weight and position of each line. It is usually close, rarely perfect: read the result before you publish it or paste it into a wiki.",
       `The Markdown is made in your browser with pdf.js, so your PDF stays on your device and there is no account to create. It takes one PDF at a time, up to ${ceilingMb("pdf-to-markdown")} MB, and its settings, “Leave out repeated headers and footers” and, for a PDF of more than one page, “Start each page with a Page heading”, both start ticked.`,
     ],
     steps: [
@@ -6072,7 +6074,7 @@ export const guides: Guide[] = [
         body: [
           `The file name, minus its extension, becomes the # title. In a PDF of more than one page, each page that has text gets its own ## Page heading with its page number, unless you untick “Start each page with a Page heading”. ${MD_PAGE_HEADINGS_HINT}`,
           `Within a page, lines that wrap are joined back into sentences, and a word hyphenated at a line end is rejoined. A new paragraph starts where the gap between two lines is more than ${PARAGRAPH_GAP_RATIO} times the spacing of a paragraph's wrapped lines, where a line is indented like a first line, or where the text moves back up the page to a new column without a sentence running on across it. A page with no wrapped line gives no spacing to measure and can arrive as one paragraph.`,
-          `A short line set at least ${MD_HEADING_PCT}% larger than the body text becomes a heading, larger sizes ranking higher; one longer than ${HEADING_MAX_CHARS} characters or ending in a full stop, comma or semicolon stays ordinary text. Lines that start with -, *, +, a number, or a bullet character such as • stay list items.`,
+          `A short line set at least ${MD_HEADING_PCT}% larger than the body text becomes a heading, larger sizes ranking higher; one longer than ${HEADING_MAX_CHARS} characters or ending in a full stop, comma or semicolon stays ordinary text. A short line set wholly in bold at the body size, with space above and below it and a paragraph of ordinary text after it, becomes a heading at the lowest level; a bold label over a short value, such as “Total due” over an amount, stays bold text. Words in a bold or italic font come out as **bold** and *italic*. Lines that start with -, *, +, a number, or a bullet character such as • stay list items.`,
           `A link whose address starts with ${MD_LINK_SCHEMES} becomes a Markdown link over the words it covers, such as [setup guide](https://example.com/guide); a link to a page inside the PDF keeps its words only.`,
           `With “Leave out repeated headers and footers” ticked: ${MD_REPEATED_HINT}`,
         ],
@@ -6081,7 +6083,7 @@ export const guides: Guide[] = [
         id: "what-is-left-out",
         heading: "What is left out",
         body: [
-          "Font weight and style are not read, so nothing comes out bold or italic. Images are dropped.",
+          "Images are dropped. Bold and italic are read from the font the PDF names, so bold made by thickening a regular font's outline, underlining and colour are not kept.",
           `A table becomes a Markdown table when its cells line up in columns, found by the same detector ${nameOf("extract-tables")} uses. A table it does not find, or one that shares its rows with other text, comes through as lines of words. For the tables as CSV files and an Excel workbook, ${nameOf("extract-tables")} runs on our secure server rather than in your browser. For the text with its line breaks as they are and no Markdown added, ${nameOf("pdf-to-text")} reads the same text, also in your browser.`,
         ],
       },
@@ -6113,11 +6115,11 @@ export const guides: Guide[] = [
       },
       {
         question: "Why are my headings missing?",
-        answer: `A line becomes a heading only when it is short and set at least ${MD_HEADING_PCT}% larger than the body text. A heading in the body size, made bold instead of larger, stays ordinary text, because font weight is not read.`,
+        answer: `A line becomes a heading only when it is short and either set at least ${MD_HEADING_PCT}% larger than the body text, or set wholly in bold at the body size with space above and below it and a paragraph of ordinary text after it. A heading that is neither, such as one marked only by underlining or colour, stays ordinary text.`,
       },
       {
         question: `How is this different from ${nameOf("pdf-to-text")}?`,
-        answer: `Both read the same text in your browser. ${nameOf("pdf-to-text")} writes a plain .txt file with the PDF's line breaks and no markers; ${nameOf("pdf-to-markdown")} joins lines into paragraphs, turns larger type into headings, keeps list lines apart and adds the title and page headings.`,
+        answer: `Both read the same text in your browser. ${nameOf("pdf-to-text")} writes a plain .txt file with the PDF's line breaks and, unless you ask for them, no page markers; ${nameOf("pdf-to-markdown")} joins lines into paragraphs, turns larger lines into headings (a short bold line too, when a paragraph of ordinary text follows it), keeps list lines apart and adds the title and page headings.`,
       },
       {
         question: "Can it convert a password-protected PDF?",
@@ -6125,7 +6127,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-08",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-add-a-header-and-footer-to-a-pdf",
@@ -6241,7 +6243,7 @@ export const guides: Guide[] = [
     ],
     steps: [
       `Open the ${nameOf("text-to-pdf")} tool.`,
-      "Drop a .txt file on the box that says “Drop TXT files here, or browse”, or click browse to choose one. Loading a file replaces whatever is in the box; two or more files open a batch list instead, one PDF per file.",
+      "Drop a text file on the box that says “Drop text files here, or browse”, or click browse to choose one. Loading a file replaces whatever is in the box; two or more files open a batch list instead, one PDF per file or one combined PDF.",
       "Or paste or type straight into the Text content box. The figure beside its heading counts the characters and the size as you go, and you can edit the text before converting.",
       `To change the paper size, orientation, text size or margins, use ${TEXT_PAGE_SETUP_LABELS.pageSize}, ${TEXT_PAGE_SETUP_LABELS.orientation}, ${TEXT_PAGE_SETUP_LABELS.fontSize} and ${TEXT_PAGE_SETUP_LABELS.margin} below the box.`,
       "Press Create PDF. The button reads Creating PDF… while the pages are set.",
@@ -6253,7 +6255,7 @@ export const guides: Guide[] = [
         id: "how-the-file-is-read",
         heading: "How the file is read",
         body: [
-          "A file whose name ends in .txt or .text, or that your system labels plain text, is accepted. For a .log, .csv or other text file, paste its contents into the box or rename it to .txt first.",
+          "A plain-text file is accepted when its name ends in a text extension, such as .txt, .log, .csv, .md, .json or a source-code one, or has no extension at all. Its first few kilobytes are checked, so a picture or a PDF renamed to .txt is refused with a message. A .csv or .md file is printed as written, commas and Markdown symbols included.",
           "A file that starts with a byte-order mark is read in the UTF-8 or UTF-16 encoding it declares. Otherwise its bytes are inspected and it is read as UTF-16, UTF-8 or Windows-1252, the encoding older Windows programs save in, and a note under the box names the encoding whenever it had to be assumed. Other legacy encodings, such as Cyrillic Windows-1251 or Shift-JIS, are not detected and come out with the wrong letters, so save those as UTF-8 first.",
         ],
       },
@@ -6270,7 +6272,7 @@ export const guides: Guide[] = [
         heading: "Plain text, Markdown, or several files",
         body: [
           `${nameOf("text-to-pdf")} prints the text as it is, which suits notes, logs and transcripts. For headings, bold, lists or code blocks, write the text as Markdown and use ${nameOf("markdown-to-pdf")}, which also runs in your browser.`,
-          `It converts one text at a time. To make one PDF from several files, paste them into the box one after another and convert once, or convert each file and then join the PDFs in order with ${nameOf("merge-pdf")}.`,
+          `To make one PDF from several text files, drop them together, choose One combined PDF under Output and press Combine into one PDF: each file starts on a new page, in the order listed. To join PDFs you already have, use ${nameOf("merge-pdf")}.`,
         ],
       },
     ],
@@ -6300,7 +6302,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-22",
+    updated: "2026-11-29",
   },
   {
     slug: "how-to-prepare-a-pdf-for-others-to-sign",
