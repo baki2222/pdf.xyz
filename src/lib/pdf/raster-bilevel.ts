@@ -14,9 +14,12 @@
  *    around hard edges, so a few pixels by each stroke come out grey; the
  *    page copy says so and points to PDF to PNG for true 1-bit output.
  *
- * Its own module, loaded only when Black & white is chosen. It drives the
- * shared page loop (`capturePdfPages`) with its own encode step, so
- * `render.ts` — shared with Grayscale, Compare and Scan — is untouched.
+ * Its own module, loaded only when Black & white is chosen or a grey JPEG
+ * page is drawn: render.ts reaches it through `./gray-output`
+ * (`rasterizePdfBilevel`), the chunk its grey JPEG encoder already had, so
+ * it adds no entry to the runtime every page loads. It drives the shared
+ * page loop (`capturePdfPages`) with its own encode step; render.ts,
+ * shared with Grayscale, Compare and Scan, gains only that three-line door.
  */
 import type { RasterFormat } from "./raster-format";
 import { bitonalThreshold, packBitonal } from "./grayscale-bitonal";

@@ -1873,3 +1873,60 @@ describe("lane w2's on-demand fetches are bounded", () => {
     },
   );
 });
+
+/**
+ * PDF to JPG's and PDF to PNG's Black & white (audit pdf-to-jpg#7 and
+ * pdf-to-png#3, lane w5c, 2026-12-06) adds no entry to the webpack runtime
+ * every page loads. The runtime carries one hash per async chunk, so a chunk
+ * of its own cost all 146 pages first-load bytes for one option of two tools
+ * (verifier, 2026-12-06: the runtime 4,207 -> 4,215 B gz on merge-pdf, its
+ * map 236 -> 237 entries, 144 pages grew). Its code rides the chunk render.ts
+ * already opens for its grey JPEG encoder (`./gray-output`), which existed
+ * before Black & white did.
+ *
+ * The property, read from the build: the one chunk carrying the 1-bit PNG
+ * encoder is loaded only by chunks that carry render.ts (its own chunk, and
+ * the copy Compare PDF's Overlay holds). A runner or batch that opened it
+ * directly is the chunk of its own this guards against.
+ */
+const RENDER_SOURCE_MARKER = " could not be encoded.";
+const BILEVEL_SOURCE_MARKER = "encodeBilevelPng: packed length mismatch";
+
+describe("Black & white rides render.ts's grey-output chunk", () => {
+  const built = existsSync(path.join(NEXT_DIR, "server", "app"));
+  const rel = (f: string) => path.relative(ROOT, f).split(path.sep).join("/");
+
+  it("each marker is in exactly one shipped source file, the module it stands for", () => {
+    const owners = (marker: string) =>
+      ourSources()
+        .filter((f) => read(f).includes(marker))
+        .map(rel);
+    expect(owners(RENDER_SOURCE_MARKER)).toEqual(["src/lib/pdf/render.ts"]);
+    expect(owners(BILEVEL_SOURCE_MARKER)).toEqual([
+      "src/lib/pdf/png-bilevel.ts",
+    ]);
+  });
+
+  it("only chunks carrying render.ts load the chunk with the 1-bit encoder", () => {
+    if (!built) return;
+    const all = walkJs(CHUNKS_DIR);
+    const idOf = (f: string) => /^(\d+)[-.]/.exec(path.basename(f))?.[1];
+    const render = all.filter((f) => read(f).includes(RENDER_SOURCE_MARKER));
+    const bw = all.filter((f) => read(f).includes(BILEVEL_SOURCE_MARKER));
+    // Health checks: both markers survive minification into the build.
+    expect(render.length, "no chunk carries render.ts").toBeGreaterThanOrEqual(
+      1,
+    );
+    expect(bw.map((f) => path.basename(f))).toHaveLength(1);
+    const id = idOf(bw[0]!);
+    expect(id, "the chunk has no numeric id").toBeTruthy();
+    const loaders = all.filter((f) =>
+      loadersOf([f]).some((ids) => ids.includes(id!)),
+    );
+    expect(loaders.length, "no chunk loads it").toBeGreaterThanOrEqual(1);
+    expect(
+      loaders.filter((f) => !render.includes(f)).map((f) => path.basename(f)),
+      "these chunks open Black & white's code without render.ts",
+    ).toEqual([]);
+  });
+});

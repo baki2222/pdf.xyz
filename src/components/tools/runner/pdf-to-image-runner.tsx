@@ -297,13 +297,12 @@ function PdfToImageEditor({
           firstFailure ||= message;
         },
       };
+      // Black & white through render.ts, which fetches it with its grey
+      // JPEG encoder (one chunk; `@/lib/pdf/gray-output` says why).
+      const render = await import("@/lib/pdf/render");
       const rendered = blackWhite
-        ? await (
-            await import("@/lib/pdf/raster-bilevel")
-          ).rasterizeBilevel(pdf.bytes, options)
-        : await (
-            await import("@/lib/pdf/render")
-          ).rasterizePdf(pdf.bytes, { ...options, grayscale });
+        ? await render.rasterizePdfBilevel(pdf.bytes, options)
+        : await render.rasterizePdf(pdf.bytes, { ...options, grayscale });
       const cancelled = cancelledRef.current === controller;
       if (controller.signal.aborted && !cancelled) {
         // Editor is unmounting, or a new run replaced this one; surface nothing.

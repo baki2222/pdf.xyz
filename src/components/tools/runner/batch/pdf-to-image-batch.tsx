@@ -96,13 +96,12 @@ export async function renderOneFile(
       firstFailure ||= message;
     },
   };
+  // Black & white through render.ts, which fetches it with its grey JPEG
+  // encoder (one chunk; `@/lib/pdf/gray-output` says why).
+  const render = await import("@/lib/pdf/render");
   const pages = blackWhite
-    ? await (
-        await import("@/lib/pdf/raster-bilevel")
-      ).rasterizeBilevel(bytes, drawn)
-    : await (
-        await import("@/lib/pdf/render")
-      ).rasterizePdf(bytes, { ...drawn, grayscale });
+    ? await render.rasterizePdfBilevel(bytes, drawn)
+    : await render.rasterizePdf(bytes, { ...drawn, grayscale });
   if (pages.length === 0 && !signal.aborted)
     throw new Error(
       `No pages could be rendered from this PDF.${firstFailure ? ` ${firstFailure}` : ""}`,
