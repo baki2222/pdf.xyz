@@ -25,9 +25,13 @@ import {
   type ScanEnhancement,
 } from "@/lib/pdf/scan-enhance";
 import {
+  SCAN_MARGINS,
+  SCAN_ORIENTATIONS,
   SCAN_PAGE_SIZES,
   scanOutputName,
   scansToPdf,
+  type ScanMarginId,
+  type ScanOrientationId,
   type ScanPageSizeId,
   type ScanResult,
 } from "@/lib/pdf/scan-to-pdf";
@@ -95,6 +99,19 @@ interface ScanItem {
   /** A small upright copy, previews are drawn from it. */
   thumbnail: ImageBitmap | null;
   turns: QuarterTurns;
+  /** This page's own clean-up; absent, it follows the Clean-up chips. */
+  enhancement?: ScanEnhancement;
+}
+
+/** The page's select, the same box the other tools' selects use. */
+const TILE_SELECT_CLASS =
+  "border-line bg-wash text-fg focus:border-accent/40 rounded-ctl border px-3 py-1.5 text-sm outline-none min-h-11";
+
+/** The summary's clean-up: one label, or "mixed" when pages differ. */
+function cleanupSummary(used: readonly ScanEnhancement[]): string {
+  const ids = [...new Set(used)];
+  if (ids.length !== 1) return "Mixed clean-up";
+  return SCAN_ENHANCEMENTS.find((e) => e.id === ids[0])!.label;
 }
 
 interface Rejection {
@@ -114,6 +131,8 @@ export function ScanRunner() {
   const [chosenSize, setPageSize] = useState<ScanPageSizeId | null>(null);
   const pageSize: ScanPageSizeId =
     chosenSize ?? regionalChoice(SCAN_PAGE_SIZES, regional);
+  const [orientation, setOrientation] = useState<ScanOrientationId>("auto");
+  const [margin, setMargin] = useState<ScanMarginId>("none");
   const [progress, setProgress] = useState<string | null>(null);
   const idRef = useRef(0);
   const seededRef = useRef(false);
@@ -284,6 +303,23 @@ export function ScanRunner() {
           : item,
       ),
     );
+  const setPageEnhancement = (id: string, value: ScanEnhancement) =>
+    setItems((prev) =>
+      prev.map((item) =>
+        item.id === id ? { ...item, enhancement: value } : item,
+      ),
+    );
+  /** The Clean-up chips: one choice for every page, hand-set ones included. */
+  const applyToAll = (value: ScanEnhancement) => {
+    setEnhancement(value);
+    setItems((prev) =>
+      prev.map((item) =>
+        item.enhancement === undefined
+          ? item
+          : { ...item, enhancement: undefined },
+      ),
+    );
+  };
   const remove = (id: string) =>
     setItems((prev) => {
       prev.find((item) => item.id === id)?.thumbnail?.close();
@@ -379,8 +415,13 @@ export function ScanRunner() {
       try {
         return await scansToPdf(photos, pageSize, {
           signal,
+          layout: { orientation, margin },
           prepare: (item) =>
-            preparePhotoPage(item.file, item.turns, enhancement),
+            preparePhotoPage(
+              item.file,
+              item.turns,
+              item.enhancement ?? enhancement,
+            ),
           onPrepare: (page, total) =>
             say(`Preparing page ${page} of ${total}…`),
           onSave: () => say("Saving the PDF…"),
@@ -417,7 +458,7 @@ export function ScanRunner() {
     return (
       <ResultPanel
         title="Scan saved as PDF"
-        summary={`${result.pages.length} page${result.pages.length === 1 ? "" : "s"} · ${SCAN_ENHANCEMENTS.find((e) => e.id === enhancement)!.label} · ${formatBytes(result.bytes.byteLength)}`}
+        summary={`${result.pages.length} page${result.pages.length === 1 ? "" : "s"} · ${cleanupSummary(result.pages.map((p) => p.enhancement))} · ${formatBytes(result.bytes.byteLength)}`}
         onReset={clearItems}
         output={outputFile(result.bytes, name)}
         onAdjust={reset}
@@ -523,7 +564,8 @@ export function ScanRunner() {
                 item={item}
                 index={index}
                 count={items.length}
-                enhancement={enhancement}
+                enhancement={item.enhancement ?? enhancement}
+                onEnhancement={(value) => setPageEnhancement(item.id, value)}
                 busy={busy}
                 onTurn={() => turn(item.id)}
                 onUp={() => move(index, index - 1)}
@@ -542,7 +584,7 @@ export function ScanRunner() {
               {SCAN_ENHANCEMENTS.map((e) => (
                 <ChipButton
                   key={e.id}
-                  onClick={() => setEnhancement(e.id)}
+                  onClick={() => applyToAll(e.id)}
                   disabled={busy}
                   active={e.id === enhancement}
                   title={e.hint}
@@ -552,7 +594,8 @@ export function ScanRunner() {
               ))}
             </div>
             <p className="text-muted text-xs">
-              {SCAN_ENHANCEMENTS.find((e) => e.id === enhancement)!.hint}
+              {SCAN_ENHANCEMENTS.find((e) => e.id === enhancement)!.hint} This
+              sets every page; change one page from its own list.
             </p>
           </RunnerSection>
           <RunnerSection title="Page size">
@@ -569,7 +612,43 @@ export function ScanRunner() {
               ))}
             </div>
             <p className="text-muted text-xs">
-              Each photo fills its page; pages turn landscape for a wide photo.
+              Each photo fills its page inside the margin.
+            </p>
+          </RunnerSection>
+          <RunnerSection title="Orientation">
+            <div className="flex flex-wrap gap-2">
+              {SCAN_ORIENTATIONS.map((o) => (
+                <ChipButton
+                  key={o.id}
+                  onClick={() => setOrientation(o.id)}
+                  disabled={busy || pageSize === "fit"}
+                  active={o.id === orientation}
+                >
+                  {o.label}
+                </ChipButton>
+              ))}
+            </div>
+            <p className="text-muted text-xs">
+              {pageSize === "fit"
+                ? "Fit to photo gives each page its photo's own shape."
+                : "Auto turns a page landscape for a wide photo."}
+            </p>
+          </RunnerSection>
+          <RunnerSection title="Margin">
+            <div className="flex flex-wrap gap-2">
+              {SCAN_MARGINS.map((m) => (
+                <ChipButton
+                  key={m.id}
+                  onClick={() => setMargin(m.id)}
+                  disabled={busy}
+                  active={m.id === margin}
+                >
+                  {m.label}
+                </ChipButton>
+              ))}
+            </div>
+            <p className="text-muted text-xs">
+              White space around each photo; None fills the page edge to edge.
             </p>
           </RunnerSection>
         </div>
@@ -745,6 +824,7 @@ function ScanTile({
   index,
   count,
   enhancement,
+  onEnhancement,
   busy,
   onTurn,
   onUp,
@@ -755,6 +835,7 @@ function ScanTile({
   index: number;
   count: number;
   enhancement: ScanEnhancement;
+  onEnhancement: (value: ScanEnhancement) => void;
   busy: boolean;
   onTurn: () => void;
   onUp: () => void;
@@ -804,6 +885,21 @@ function ScanTile({
         <p className="text-muted truncate text-xs" title={item.name}>
           {item.name}
         </p>
+        <select
+          aria-label={`Clean-up for ${label.toLowerCase()}`}
+          value={enhancement}
+          disabled={busy}
+          onChange={(event) =>
+            onEnhancement(event.target.value as ScanEnhancement)
+          }
+          className={TILE_SELECT_CLASS}
+        >
+          {SCAN_ENHANCEMENTS.map((e) => (
+            <option key={e.id} value={e.id}>
+              {e.label}
+            </option>
+          ))}
+        </select>
         <div className="flex flex-wrap gap-1">
           <TileButton
             label={`Rotate ${label.toLowerCase()}`}

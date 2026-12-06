@@ -180,7 +180,12 @@ import {
   HTML_ZIP_PAGE_CHOICE_SENTENCES,
   HTML_ZIP_MAX_UNPACKED_BYTES,
 } from "@/lib/workers/html-render/zip-config";
-import { MAX_SCAN_SIDE_PX, SCAN_PAGE_SIZES } from "@/lib/pdf/scan-to-pdf";
+import {
+  MAX_SCAN_SIDE_PX,
+  SCAN_MARGINS,
+  SCAN_ORIENTATIONS,
+  SCAN_PAGE_SIZES,
+} from "@/lib/pdf/scan-to-pdf";
 import { SCAN_ENHANCEMENTS } from "@/lib/pdf/scan-enhance";
 import { METADATA_DATE_FIELDS, METADATA_TEXT_FIELDS } from "@/lib/pdf/metadata";
 import {
@@ -606,6 +611,14 @@ const SCAN_FIXED_SIZES = listAnd(
   SCAN_PAGE_SIZES.filter((s) => s.id !== "fit").map((s) => s.label),
 );
 const SCAN_LONG_SIDE = MAX_SCAN_SIDE_PX.toLocaleString("en-US");
+const SCAN_NO_MARGIN = labelOf(SCAN_MARGINS, "none");
+const SCAN_SOME_MARGIN = listOr(
+  SCAN_MARGINS.filter((m) => m.id !== "none").map((m) => m.label),
+);
+const SCAN_AUTO = labelOf(SCAN_ORIENTATIONS, "auto");
+const SCAN_FIXED_TURNS = listOr(
+  SCAN_ORIENTATIONS.filter((o) => o.id !== "auto").map((o) => o.label),
+);
 
 /** Edit PDF Metadata's fields, as its Document properties section labels them. */
 const METADATA_TEXT_NAMES = listAnd(METADATA_TEXT_FIELDS.map((f) => f.label));
@@ -3889,13 +3902,14 @@ export const guides: Guide[] = [
         body: [
           `${SCAN_ORIGINAL} keeps the photo's colours, which suits a page with a coloured stamp, a photo or highlighter you need to see. ${SCAN_DOCUMENT} is the starting choice: it makes the page grayscale and stretches the contrast, so off-white paper becomes white and faint print becomes dark, while keeping the grey tones of a pencil note or a signature.`,
           `${SCAN_BW} turns every pixel pure black or pure white and gives the smallest file, which makes it the best choice for typed text. Each pixel is compared with the brightness of the area around it rather than with one fixed level, so a shadow across one corner of the paper still reads as paper instead of turning black.`,
+          `The Clean-up choice sets every page. Each page in the Pages list also has its own Clean-up list, so a page with a coloured stamp can stay ${SCAN_ORIGINAL} among pages of typed text; pressing a Clean-up choice again sets every page once more.`,
         ],
       },
       {
         id: "page-size",
         heading: "Page size and sharpness",
         body: [
-          `On ${SCAN_FIXED_SIZES} each photo is scaled to fit the page, centred, with its proportions kept and no margin added, and the page turns landscape for a wide photo. ${SCAN_FIT} gives each page the photo's own shape instead.`,
+          `On ${SCAN_FIXED_SIZES} each photo is scaled to fill the space inside the margin, centred, with its proportions kept. Margin starts at ${SCAN_NO_MARGIN}, so the photo reaches the edge of the page; ${SCAN_SOME_MARGIN} leaves white space around it. Orientation starts at ${SCAN_AUTO}, which turns the page landscape for a wide photo; ${SCAN_FIXED_TURNS} makes every page the same. ${SCAN_FIT} gives each page the photo's own shape instead, with the margin around it.`,
           `Each photo is scaled so its long side is at most ${SCAN_LONG_SIDE} pixels before it is saved. That is sharp enough to read and print a full page, and it keeps a many-page scan small enough to send by email. Photos up to ${ceilingMb("scan-to-pdf")} MB each are accepted.`,
         ],
       },
@@ -3904,7 +3918,7 @@ export const guides: Guide[] = [
         heading: "When another tool is the better fit",
         body: [
           `The pages of the PDF are pictures, so their text cannot be searched or copied. To add a searchable text layer, run the finished PDF through ${nameOf("ocr-pdf")}; unlike this tool, it runs on pdf.xyz's secure server.`,
-          `If you are turning ordinary photos into a PDF rather than scanning paper, such as holiday pictures or screenshots, ${nameOf("jpg-to-pdf")} keeps them as they are and lets you choose a margin around each one, where this tool fills the page and cleans up the light.`,
+          `If you are turning ordinary photos into a PDF rather than scanning paper, such as holiday pictures or screenshots, ${nameOf("jpg-to-pdf")} keeps them as they are, where this tool cleans up the light so each photo looks like a scanned page.`,
         ],
       },
     ],
@@ -3934,7 +3948,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-30",
-    updated: "2026-11-29",
+    updated: "2026-12-06",
   },
   {
     slug: "how-to-edit-pdf-metadata",
