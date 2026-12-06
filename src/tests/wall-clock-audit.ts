@@ -115,7 +115,8 @@ export interface SleepDebtEntry {
   snippet: string;
 }
 
-export type ExemptReason = "config-relation" | "injected-clock" | "floor";
+export type ExemptReason =
+  "config-relation" | "injected-clock" | "floor" | "calendar";
 
 export interface ExemptEntry {
   file: string;
