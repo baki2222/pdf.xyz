@@ -1834,7 +1834,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-27",
-    updated: "2026-11-29",
+    updated: "2026-12-06",
   },
   {
     slug: "how-to-create-a-fillable-pdf-form",

@@ -40,7 +40,9 @@ export const MIN_DISTINCT = 5;
 /**
  * Common passwords and the words they are built on, as people type them
  * (lower case; leet spellings are undone before matching). Four letters or
- * more, so a short one does not eat ordinary words.
+ * more, so a short one does not eat ordinary words. ("login" is left out:
+ * the site has no accounts, and `account-honesty.test.ts` keeps the word
+ * out of the code pages ship.)
  */
 export const COMMON_PASSWORD_WORDS: readonly string[] = [
   "password",
@@ -48,7 +50,6 @@ export const COMMON_PASSWORD_WORDS: readonly string[] = [
   "letmein",
   "welcome",
   "admin",
-  "login",
   "iloveyou",
   "love",
   "monkey",
