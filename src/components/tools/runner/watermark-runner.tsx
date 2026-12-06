@@ -558,24 +558,36 @@ export function WatermarkEditor({
             />
             {tile && (
               <>
-                <SegmentedControl
-                  label="Tile spacing"
-                  value={tileSpacing}
-                  onChange={setTileSpacing}
-                  options={WATERMARK_TILE_SPACINGS.map(({ value, label }) => ({
-                    value,
-                    label,
-                  }))}
-                />
-                <SegmentedControl
-                  label="Tile rows"
-                  value={tileRows}
-                  onChange={setTileRows}
-                  options={WATERMARK_TILE_ROWS.map(({ value, label }) => ({
-                    value,
-                    label,
-                  }))}
-                />
+                <div className="flex flex-col gap-2">
+                  <span className="text-muted text-xs font-medium">
+                    Tile spacing
+                  </span>
+                  <SegmentedControl
+                    label="Tile spacing"
+                    value={tileSpacing}
+                    onChange={setTileSpacing}
+                    options={WATERMARK_TILE_SPACINGS.map(
+                      ({ value, label }) => ({
+                        value,
+                        label,
+                      }),
+                    )}
+                  />
+                </div>
+                <div className="flex flex-col gap-2">
+                  <span className="text-muted text-xs font-medium">
+                    Tile rows
+                  </span>
+                  <SegmentedControl
+                    label="Tile rows"
+                    value={tileRows}
+                    onChange={setTileRows}
+                    options={WATERMARK_TILE_ROWS.map(({ value, label }) => ({
+                      value,
+                      label,
+                    }))}
+                  />
+                </div>
               </>
             )}
           </div>
