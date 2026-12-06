@@ -141,6 +141,10 @@ export function copyFiles(): string[] {
     // sat outside the walk; walked from its first file. Same rule: no
     // trailing unit comments in its files.
     path.join(ROOT, "src", "lib", "pdf", "compare"),
+    // Protect PDF's password hint (2026-12-06, audit protect-pdf#5): the
+    // weak / fair / strong sentences under a new password. A directory root,
+    // walked from its first file. Same rule: no trailing unit comments.
+    path.join(ROOT, "src", "lib", "security"),
     ...Object.keys(PENDING_COPY_ROOTS).map((root) => path.join(ROOT, root)),
   ];
   const out: string[] = [

@@ -37,6 +37,12 @@ import { toolFileCeilingMb } from "@/lib/tools/file-ceilings";
  *    new password and "Confirm owner password" under the owner password;
  *    Run stays off until each pair matches, and PASSWORDS_DIFFER shows under
  *    a confirmation that differs (pdf-security-permissions.dom.test.tsx).
+ *    ADDED 2026-12-06 (audit protect-pdf#5): a line under the new password
+ *    (single file and batch, Protect only, aria-live polite) says Weak, Fair
+ *    or Strong from its length and kinds of character
+ *    (src/lib/security/password-strength.ts). It never blocks Encrypt PDF;
+ *    the panel tests check a typed canary reaches no request, analytics
+ *    event, log or storage.
  *  - src/lib/jobs/pdf-security.ts — the owner password defaults to the open
  *    password; the byte bound; control characters refused; AES-256 default;
  *    ADDED 2026-11-06 (audit #12): at 128-bit a password with no
@@ -148,7 +154,7 @@ const content: ToolContent = {
     },
     {
       title: "Type the new password twice",
-      body: `Enter it in the New password field, then type it again in Confirm password. Encrypt PDF stays off until the two match, and a mismatch is pointed out under the second field. Both are masked; the eye button reveals either one so you can check for typos. It can be up to ${PW_BYTES} bytes long.`,
+      body: `Enter it in the New password field, then type it again in Confirm password. Encrypt PDF stays off until the two match, and a mismatch is pointed out under the second field. Both are masked; the eye button reveals either one so you can check for typos. It can be up to ${PW_BYTES} bytes long. While you type, a line under the field says whether the password looks weak, fair or strong. It is only a guide and never stops you encrypting; a longer password, such as a short sentence, is the easiest way to make it stronger.`,
     },
     {
       title: "Choose the encryption strength",
