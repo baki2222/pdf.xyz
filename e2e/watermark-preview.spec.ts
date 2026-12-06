@@ -129,3 +129,85 @@ test("drag the mark on the preview: the download has it where the preview showed
   expect(Math.abs(seen.x - moved.cx)).toBeLessThan(30);
   expect(Math.abs(seen.y - moved.cy)).toBeLessThan(30);
 });
+
+/** The copies of `text` drawn on page 1, counted from the content stream. */
+async function copiesOf(file: string, text: string): Promise<number> {
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const require = createRequire(join(process.cwd(), "package.json"));
+  const dir = dirname(require.resolve("pdfjs-dist/package.json"));
+  const task = pdfjs.getDocument({
+    data: new Uint8Array(readFileSync(file)),
+    useWorkerFetch: false,
+    disableFontFace: true,
+    ...PDFJS_DOCUMENT_DEFAULTS,
+    wasmUrl: `${pathToFileURL(join(dir, "wasm")).href}/`,
+  });
+  try {
+    const ops = await (await (await task.promise).getPage(1)).getOperatorList();
+    let n = 0;
+    ops.fnArray.forEach((fn, i) => {
+      if (fn !== pdfjs.OPS.showText) return;
+      const glyphs = (ops.argsArray[i] as unknown[])[0] as (
+        { unicode?: string } | number | null
+      )[];
+      const shown = glyphs
+        .map((g) => (g && typeof g === "object" ? (g.unicode ?? "") : ""))
+        .join("");
+      if (shown === text) n += 1;
+    });
+    return n;
+  } finally {
+    await task.destroy();
+  }
+}
+
+/**
+ * Tile spacing and Tile rows in the served page (audit watermark-pdf#4,
+ * review of fix/audit-w5-w5b 2026-12-06): Tight and Straight rows change
+ * the copies the preview draws, and the download carries exactly as many
+ * copies as the preview showed.
+ */
+test("Tight, Straight rows: the preview and the download draw the same copies", async ({
+  page,
+}) => {
+  await page.addInitScript((key) => {
+    window.localStorage.setItem(key, "denied");
+  }, CONSENT_STORAGE_KEY);
+  await page.goto("/tools/watermark-pdf");
+  const input = fileInput(page);
+  await waitForHydration(input);
+  await input.setInputFiles({
+    name: "plain.pdf",
+    mimeType: "application/pdf",
+    buffer: await onePagePdf(),
+  });
+  const sheet = page.getByTestId("watermark-preview");
+  await expect(sheet).toBeVisible({ timeout: 20_000 });
+  await page.getByLabel("Tile across the page").check();
+  // Both choices carry a label on screen.
+  await expect(page.getByText("Tile spacing", { exact: true })).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(page.getByText("Tile rows", { exact: true })).toBeVisible({
+    timeout: 20_000,
+  });
+  const copies = sheet.locator("[data-watermark-mark]");
+  await expect
+    .poll(() => copies.count(), { timeout: 20_000 })
+    .toBeGreaterThan(1);
+  const normal = await copies.count();
+  await page.getByRole("radio", { name: "Tight" }).click();
+  await page.getByRole("radio", { name: "Straight rows" }).click();
+  await expect
+    .poll(() => copies.count(), { timeout: 20_000 })
+    .toBeGreaterThan(normal);
+  const shown = await copies.count();
+
+  await page.getByRole("button", { name: "Add watermark" }).click();
+  const download = page.waitForEvent("download", { timeout: 30_000 });
+  await page
+    .getByRole("button", { name: "Download watermarked PDF" })
+    .click({ timeout: 30_000 });
+  const file = await (await download).path();
+  expect(await copiesOf(file!, "CONFIDENTIAL")).toBe(shown);
+});

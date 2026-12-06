@@ -115,12 +115,12 @@ async function pageTexts(bytes: Uint8Array): Promise<string[]> {
   }
 }
 
-/** Where pdf.js puts `text`'s baseline start on page 1, as read. */
-async function located(bytes: Uint8Array, text: string) {
+/** Where pdf.js puts `text`'s baseline start on a page (1 unless given), as read. */
+async function located(bytes: Uint8Array, text: string, pageNo = 1) {
   const task = await pdfjsDoc(bytes);
   try {
     const doc = await task.promise;
-    const page = await doc.getPage(1);
+    const page = await doc.getPage(pageNo);
     const vp = page.getViewport({ scale: 1 });
     const item = (await page.getTextContent()).items.find(
       (i) => "str" in i && i.str === text,
@@ -362,6 +362,59 @@ test.describe("Page numbers · front matter (audit page-numbers#1)", () => {
     await page.getByRole("button", { name: "Add page numbers" }).click();
     const out = await download(page, "Download numbered PDF");
     expect(await pageTexts(out)).toEqual(["i", "ii", "iii", "1", "2"]);
+  });
+});
+
+test.describe("Page numbers · page preview and Bold (audit page-numbers#7)", () => {
+  test("the first and an even page draw the label where the download prints it, bold, mirrored for facing pages", async ({
+    page,
+  }) => {
+    await open(page, "page-numbers", await pdfOf(4));
+    await page.getByRole("radio", { name: /bottom right/i }).click();
+    await page.getByRole("button", { name: /pages, font and color/i }).click();
+    await page.getByRole("checkbox", { name: /Facing pages/ }).check();
+    await page.getByRole("checkbox", { name: /^Bold/ }).check();
+    const first = await drawn(page, "page-numbers-preview-first");
+    const even = await drawn(page, "page-numbers-preview-even");
+    const textOf = async (canvas: Locator) =>
+      (await marks(canvas)).find((m) => m.kind === "text") as
+        | {
+            x: number;
+            y: number;
+            width: number;
+            height: number;
+            bold?: boolean;
+          }
+        | undefined;
+    await expect
+      .poll(async () => (await textOf(even))?.x ?? Infinity, {
+        timeout: WAIT_MS,
+      })
+      .toBeLessThan(100);
+    await expect
+      .poll(async () => (await textOf(first))?.bold ?? false, {
+        timeout: WAIT_MS,
+      })
+      .toBe(true);
+    const a = (await textOf(first))!;
+    const b = (await textOf(even))!;
+    expect(a.x).toBeGreaterThan(200);
+    expect(b.bold).toBe(true);
+    // The label is drawn: ink inside each box, none in a blank stretch.
+    await drawn(page, "page-numbers-preview-first");
+    await drawn(page, "page-numbers-preview-even");
+    expect(await inkIn(first, a)).toBeGreaterThan(10);
+    expect(await inkIn(even, b)).toBeGreaterThan(10);
+    expect(
+      await inkIn(first, { x: 100, y: 200, width: 200, height: 200 }),
+    ).toBe(0);
+
+    await page.getByRole("button", { name: "Add page numbers" }).click();
+    const out = await download(page, "Download numbered PDF");
+    const [x1] = await located(out, "Page 1 of 4", 1);
+    const [x2] = await located(out, "Page 2 of 4", 2);
+    expect(Math.abs(x1 - a.x)).toBeLessThan(1);
+    expect(Math.abs(x2 - b.x)).toBeLessThan(1);
   });
 });
 
