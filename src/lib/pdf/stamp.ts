@@ -366,31 +366,11 @@ export function tilePlacements(
   // fits, so the copies that are drawn still cover the whole page instead of
   // stopping part-way up it. A page with room to spare draws at the first
   // try, exactly as before (watermark-tiling.test.ts holds both).
-  let spacing = input.spacing ?? 1;
-  for (let attempt = 0; attempt < 80; attempt += 1) {
+  // Spacing grows by a fifth a try; the copies fall each time, so it ends.
+  for (let spacing = input.spacing ?? 1; ; spacing = spacing * 1.2 + 0.05) {
     const fitted = tileLattice(input, spacing);
     if (fitted) return fitted;
-    spacing = Math.max(
-      spacing * 1.08 + 0.02,
-      attempt === 0 ? cappedSpacing(input) : 0,
-    );
   }
-  return [];
-}
-
-/**
- * A first guess at the spacing that brings a too-full page near the cap:
- * the gap g with (w + g)(h + g) = page area / cap, as a multiple of the
- * usual gap, less 10% so the search climbs to it rather than past it.
- */
-function cappedSpacing(input: PlaceTiltedInput): number {
-  const { width: vw, height: vh } = viewerSize(input.box, input.pageRotation);
-  const w = input.width;
-  const h = input.height;
-  const cell = (vw * vh) / MAX_TILES_PER_PAGE;
-  const g = (-(w + h) + Math.sqrt((w - h) ** 2 + 4 * cell)) / 2;
-  const base = 0.5 * h + 0.15 * w;
-  return base > 0 ? (0.9 * g) / base : 0;
 }
 
 function tileLattice(
