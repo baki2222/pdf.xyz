@@ -142,6 +142,18 @@ export interface AssembleOptions {
    * page, and the source's own bookmarks are written beneath it.
    */
   fileBookmarks?: readonly string[];
+  /**
+   * Subset only, OPT-IN (audit remove-pages#5, 2026-12-06): also carry the
+   * source's attached files (`/Names /EmbeddedFiles` and the catalog's
+   * `/AF`) and its XMP packet, rebuilt fresh by `attachment-carry.ts`
+   * (loaded only then), ONCE PER PARSED SOURCE: Split PDF's later pieces,
+   * built from the same parse, take none (see `carryAttachments`).
+   * Set by Delete, Extract, Split and Organize, whose copy promises it.
+   * Never by redaction (`redact-marked.ts`): a redacted file must not keep
+   * an attachment nobody checked. A new subset caller decides, held by the
+   * derived check in `page-copy-attachments.test.ts`.
+   */
+  keepAttachments?: boolean;
 }
 
 const MAX_FIELD_DEPTH = 64;
@@ -171,6 +183,7 @@ export async function assemblePages(
   const outlines: OutlineSource[] = [];
   const layers: LayerSource[] = [];
   let structure: (() => void) | undefined;
+  let attachFrom: PDFDocument | undefined;
 
   for (const { doc: src, indices } of sources) {
     const srcPages = src.getPages();
@@ -234,6 +247,7 @@ export async function assemblePages(
     if (options.documentState === "subset") {
       structure = () =>
         carryDocumentStructure(lib, src, out, copiedIndices, resolve, map);
+      if (options.keepAttachments) attachFrom = src;
     } else {
       const title = options.fileBookmarks?.[outlines.length];
       const first = copiedRefs[0];
@@ -248,6 +262,9 @@ export async function assemblePages(
     }
   }
   structure?.();
+  if (attachFrom) {
+    (await import("./attachment-carry")).carryAttachments(lib, attachFrom, out);
+  }
   if (options.documentState === "merge") {
     carryOutlines(lib, out, outlines);
   }
