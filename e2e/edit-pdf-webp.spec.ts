@@ -85,13 +85,11 @@ for (const [kind, mime] of [
     // Health: the browser really wrote the format this case is about.
     expect(isWebp(bytes)).toBe(mime === "image/webp");
     // Before the pick: the source PDF has no image on its page.
-    await page
-      .getByLabel(/^Choose a PNG, JPG or WebP image/)
-      .setInputFiles({
-        name: `photo.${mime.split("/")[1]}`,
-        mimeType: mime,
-        buffer: bytes,
-      });
+    await page.getByLabel(/^Choose a PNG, JPG or WebP image/).setInputFiles({
+      name: `photo.${mime.split("/")[1]}`,
+      mimeType: mime,
+      buffer: bytes,
+    });
     await expect(status(page)).toContainText("Image ready", {
       timeout: STEP_MS,
     });
