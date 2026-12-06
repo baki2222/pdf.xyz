@@ -3279,7 +3279,7 @@
     },
     "guides/how-to-convert-pdf-to-png.html": {
       "title": "How to convert a PDF to PNG images — pdf.xyz",
-      "description": "Save PDF pages as lossless PNG images at 50 to 600 DPI, every page or only the ones you pick, in colour or grayscale. Your PDF stays on your device.",
+      "description": "Save PDF pages as lossless PNG images at a DPI you choose, all pages or only some, in colour, grayscale or black and white. Your PDF stays on your device.",
       "canonical": "https://pdf.xyz/guides/how-to-convert-pdf-to-png",
       "robots": "index, follow",
       "h1": ["How to convert a PDF to PNG images"],
