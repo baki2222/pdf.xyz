@@ -338,19 +338,35 @@ export function placeTiltedStamp(
 /** Upper bound on tiles drawn per page, so a tiny mark on a huge sheet stays cheap. */
 export const MAX_TILES_PER_PAGE = 400;
 
+/** How a tiled stamp repeats (audit watermark-pdf#4). */
+export interface TileLayout {
+  /**
+   * The gap between copies as a multiple of the usual one
+   * (half the stamp's height plus 15% of its width). Default 1.
+   */
+  spacing?: number;
+  /** Shift every other row by half a step. Default true. */
+  stagger?: boolean;
+}
+
 /**
  * Repeat a tilted stamp across the reader's page: rows run along the tilt,
- * every other row shifted half a step, laid from the page centre. Only copies
+ * every other row shifted half a step (unless `stagger` is false), laid from
+ * the page centre. With no layout given this is the layout it always drew:
+ * `watermark-tiling.test.ts` holds it to a hash recorded before the options. Only copies
  * whose WHOLE tilted box lies inside the visible page are kept, so no tile is
  * cut off at an edge; of the lattice through the centre and its three
  * half-step offsets, the one keeping the most copies wins. A stamp that fits
  * the page at all (the caller's fit) always yields at least the centre copy.
  */
-export function tilePlacements(input: PlaceTiltedInput): StampPlacement[] {
+export function tilePlacements(
+  input: PlaceTiltedInput & TileLayout,
+): StampPlacement[] {
   const { width: vw, height: vh } = viewerSize(input.box, input.pageRotation);
   const w = input.width;
   const h = input.height;
-  const gap = 0.5 * h + 0.15 * w;
+  const gap = (0.5 * h + 0.15 * w) * (input.spacing ?? 1);
+  const stagger = input.stagger ?? true;
   const stepU = w + gap;
   const stepN = h + gap;
   const rad = (input.tilt * Math.PI) / 180;
@@ -371,7 +387,7 @@ export function tilePlacements(input: PlaceTiltedInput): StampPlacement[] {
   const lattice = (phaseU: number, phaseN: number) => {
     const centres: { cx: number; cy: number }[] = [];
     for (let j = -rows; j <= rows; j += 1) {
-      const shift = Math.abs(j) % 2 === 1 ? stepU / 2 : 0;
+      const shift = stagger && Math.abs(j) % 2 === 1 ? stepU / 2 : 0;
       for (let i = -cols; i <= cols; i += 1) {
         const along = (i + phaseU) * stepU + shift;
         const across = (j + phaseN) * stepN;
@@ -401,7 +417,14 @@ export function tilePlacements(input: PlaceTiltedInput): StampPlacement[] {
     const next = lattice(pu, pn);
     if (next.length > best.length) best = next;
   }
-  return best.map(({ cx, cy }) => placeTiltedAt({ ...input, cx, cy }));
+  const place = {
+    box: input.box,
+    pageRotation: input.pageRotation,
+    width: w,
+    height: h,
+    tilt: input.tilt,
+  };
+  return best.map(({ cx, cy }) => placeTiltedAt({ ...place, cx, cy }));
 }
 
 /** Stamp our producer/creator so exported files identify their origin. */

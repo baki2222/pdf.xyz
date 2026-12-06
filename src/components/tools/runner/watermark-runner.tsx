@@ -9,6 +9,8 @@ import {
   DEFAULT_IMAGE_SCALE,
   DEFAULT_TEXT_ROTATION,
   validateWatermarkText,
+  WATERMARK_TILE_ROWS,
+  WATERMARK_TILE_SPACINGS,
   watermarkImageProblem,
   watermarkPdf,
   watermarkedOutputName,
@@ -16,6 +18,8 @@ import {
   type WatermarkOptions,
   type WatermarkPoint,
   type WatermarkReport,
+  type WatermarkTileRows,
+  type WatermarkTileSpacing,
 } from "@/lib/pdf/watermark";
 import {
   hexToRgb,
@@ -175,6 +179,12 @@ export function WatermarkEditor({
   // A spot picked on the preview, in place of a cell; a cell clears it.
   const [point, setPoint] = useState<WatermarkPoint | null>(null);
   const [tile, setTile] = useState(false);
+  // How tiled copies repeat (audit watermark-pdf#4); Normal and Offset rows
+  // are the layout Tile across the page always drew.
+  const [tileSpacing, setTileSpacing] =
+    useState<WatermarkTileSpacing>("normal");
+  const [tileRows, setTileRows] = useState<WatermarkTileRows>("offset");
+  const tiling = tile ? { spacing: tileSpacing, rows: tileRows } : undefined;
   const [moreOpen, setMoreOpen] = useState(false);
   const [pageMode, setPageMode] = useState<"all" | "some">("all");
   const [pageList, setPageList] = useState("");
@@ -252,6 +262,7 @@ export function WatermarkEditor({
       color: inkColor,
       font,
       position: tile ? "tile" : (point ?? position),
+      ...(tiling ? { tiling } : {}),
       pages: pageMode === "some" ? pageList : undefined,
       layer,
       ...(mode === "image" && image
@@ -427,6 +438,7 @@ export function WatermarkEditor({
           rotation={rotation}
           colorHex={rgbToHex(inkColor)}
           position={tile ? "tile" : (point ?? position)}
+          tiling={tiling}
           onPlace={setPoint}
         />
       </RunnerSection>
@@ -536,6 +548,28 @@ export function WatermarkEditor({
               onChange={setTile}
               hint="Repeats the mark in rows; only whole copies are drawn. A smaller size fits more."
             />
+            {tile && (
+              <>
+                <SegmentedControl
+                  label="Tile spacing"
+                  value={tileSpacing}
+                  onChange={setTileSpacing}
+                  options={WATERMARK_TILE_SPACINGS.map(({ value, label }) => ({
+                    value,
+                    label,
+                  }))}
+                />
+                <SegmentedControl
+                  label="Tile rows"
+                  value={tileRows}
+                  onChange={setTileRows}
+                  options={WATERMARK_TILE_ROWS.map(({ value, label }) => ({
+                    value,
+                    label,
+                  }))}
+                />
+              </>
+            )}
           </div>
         </div>
       </RunnerSection>

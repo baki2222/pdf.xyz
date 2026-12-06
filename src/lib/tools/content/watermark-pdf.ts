@@ -11,6 +11,8 @@ import {
   DEFAULT_TEXT_ROTATION,
   TILE_FIT,
   WATERMARK_FIT,
+  WATERMARK_TILE_ROWS,
+  WATERMARK_TILE_SPACINGS,
 } from "@/lib/pdf/watermark";
 import {
   STAMP_FONT_FAMILIES,
@@ -33,6 +35,15 @@ const WATERMARK_FIT_PERCENT = Math.round(WATERMARK_FIT * 100);
 const TILE_FIT_PERCENT = Math.round(TILE_FIT * 100);
 
 const listFormat = new Intl.ListFormat("en", { type: "conjunction" });
+const listOr = new Intl.ListFormat("en", { type: "disjunction" });
+
+/** Tile spacing's and Tile rows' choices, as the runner labels them. */
+const TILE_SPACING_NAMES = listOr.format(
+  WATERMARK_TILE_SPACINGS.map((s) => s.label),
+);
+const TILE_ROW_NAMES = listOr.format(
+  WATERMARK_TILE_ROWS.map((r) => r.label.toLowerCase()),
+);
 
 /**
  * Scripts that need a downloaded Noto face, read from the shipped font packs
@@ -193,7 +204,7 @@ const content: ToolContent = {
     },
     {
       title: "Place it",
-      body: `Drag the mark on the Preview to put it anywhere on the page, or move it with the arrow keys from the round handle on it; it is kept whole on the page. Under Placement, click one of the ${POSITION_COUNT} cells to snap it to a corner, an edge or the middle, or tick Tile across the page to repeat the mark in rows; only copies that fit whole on the page are drawn, so a smaller size gives more of them. Pages and layer opens two more choices: Selected pages takes a list such as 1-3, 5, and Behind content draws the mark under the page's content instead of over it.`,
+      body: `Drag the mark on the Preview to put it anywhere on the page, or move it with the arrow keys from the round handle on it; it is kept whole on the page. Under Placement, click one of the ${POSITION_COUNT} cells to snap it to a corner, an edge or the middle, or tick Tile across the page to repeat the mark in rows; only copies that fit whole on the page are drawn, so a smaller size gives more of them. Tiled, Tile spacing sets how close the copies sit (${TILE_SPACING_NAMES}) and Tile rows lines them up in ${TILE_ROW_NAMES}. Pages and layer opens two more choices: Selected pages takes a list such as 1-3, 5, and Behind content draws the mark under the page's content instead of over it.`,
     },
     {
       title: "Stamp and download",

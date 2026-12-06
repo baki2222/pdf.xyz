@@ -14,10 +14,14 @@ import {
   DEFAULT_IMAGE_SCALE,
   DEFAULT_TEXT_ROTATION,
   validateWatermarkText,
+  WATERMARK_TILE_ROWS,
+  WATERMARK_TILE_SPACINGS,
   watermarkImageProblem,
   watermarkPdf,
   watermarkedOutputName,
   type WatermarkOptions,
+  type WatermarkTileRows,
+  type WatermarkTileSpacing,
 } from "@/lib/pdf/watermark";
 import { formatBytes } from "@/lib/utils";
 import { Dropzone, ErrorNote, errorMessage } from "../runner-kit";
@@ -109,6 +113,10 @@ export function WatermarkBatch(props: SinglePdfBatch) {
   const setRotation = mode === "image" ? setImageRotation : setTextRotation;
   const [position, setPosition] = useState<StampPosition>("middle-center");
   const [tile, setTile] = useState(false);
+  // The editor's tile spacing and rows (audit watermark-pdf#4), kept in step.
+  const [tileSpacing, setTileSpacing] =
+    useState<WatermarkTileSpacing>("normal");
+  const [tileRows, setTileRows] = useState<WatermarkTileRows>("offset");
   const [pageMode, setPageMode] = useState<"all" | "some">("all");
   const [pageList, setPageList] = useState("");
 
@@ -170,10 +178,23 @@ export function WatermarkBatch(props: SinglePdfBatch) {
           opacity: opacity / 100,
           rotation,
           position: tile ? "tile" : position,
+          ...(tile ? { tiling: { spacing: tileSpacing, rows: tileRows } } : {}),
           ...(pageMode === "some" ? { pages: pageList } : {}),
         },
       ),
-    [mode, image, text, opacity, rotation, tile, position, pageMode, pageList],
+    [
+      mode,
+      image,
+      text,
+      opacity,
+      rotation,
+      tile,
+      tileSpacing,
+      tileRows,
+      position,
+      pageMode,
+      pageList,
+    ],
   );
 
   return (
@@ -264,6 +285,27 @@ export function WatermarkBatch(props: SinglePdfBatch) {
                 checked={tile}
                 onChange={setTile}
               />
+              {tile && (
+                <>
+                  <SegmentedControl
+                    label="Tile spacing"
+                    value={tileSpacing}
+                    onChange={setTileSpacing}
+                    options={WATERMARK_TILE_SPACINGS.map(
+                      ({ value, label }) => ({ value, label }),
+                    )}
+                  />
+                  <SegmentedControl
+                    label="Tile rows"
+                    value={tileRows}
+                    onChange={setTileRows}
+                    options={WATERMARK_TILE_ROWS.map(({ value, label }) => ({
+                      value,
+                      label,
+                    }))}
+                  />
+                </>
+              )}
               <SegmentedControl
                 label="Pages to watermark"
                 value={pageMode}
