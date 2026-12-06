@@ -388,6 +388,8 @@ describe("the translate guide says copying Bangla from its PDF may not be exact,
   const MEASURED_ON = "2026-12-06";
   /** Half a year: long enough not to churn, short enough to see a new image. */
   const MAX_FIXTURE_DAYS = 183;
+  const staleFixture = (days: number) =>
+    `translate-job-bn.* were taken from production on ${MEASURED_ON}, ${days} days ago: run one real Translate PDF job into Bengali, replace both files (fixture README) and move MEASURED_ON`;
   const bengaliRun = (s: string) =>
     [...s.normalize("NFC")].filter((c) => BENGALI_SCRIPT.test(c)).join("");
   const section = strings(
@@ -437,10 +439,8 @@ describe("the translate guide says copying Bangla from its PDF may not be exact,
       (Date.now() - Date.parse(MEASURED_ON)) / (24 * 60 * 60 * 1000),
     );
     expect(days).toBeGreaterThanOrEqual(0);
-    expect(
-      days,
-      `translate-job-bn.* were taken from production on ${MEASURED_ON}, ${days} days ago: run one real Translate PDF job into Bengali, replace both files (fixture README) and move MEASURED_ON`,
-    ).toBeLessThanOrEqual(MAX_FIXTURE_DAYS);
+    // A calendar age, not a timing bound: exempt in wall-clock-exempt.ts.
+    expect(days, staleFixture(days)).toBeLessThanOrEqual(MAX_FIXTURE_DAYS);
   }, 30_000);
 
   it("positive control: through the same chain, a Bangla PDF pdf.js reads exactly compares 'same'", async () => {
