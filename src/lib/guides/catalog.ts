@@ -579,6 +579,21 @@ const BANGLA_OCR_PDF_MODE = ocrModeLabel("searchable-pdf");
 const BANGLA_PDF_SENTENCE = pairGetsReflowedPdf()
   ? `For ${BANGLA_PAIR.english} and ${BANGLA_PAIR.bengali} alike, a reflowed PDF of the translated text is made too, set on new pages and not the original design; the tool's “You get” line shows whether your target is offered one before you start, and the result says so if it could not be drawn.`
   : `A reflowed PDF of the translated text is not offered for ${BANGLA_PAIR.english} and ${BANGLA_PAIR.bengali} both, and never the original design; the tool's “You get” line shows what your target gets before you start.`;
+/**
+ * Copying Bangla out of that PDF depends on the viewer (measured 2026-12-06
+ * on a real production job, `src/tests/fixtures/bangla-text/translate-job-bn.pdf`):
+ * Chromium stores the shaped glyphs in drawn order with the right text in
+ * `/ActualText`. Xpdf's pdftotext 4.00 reads all 131 Bengali characters back
+ * exactly; pdf.js, which Firefox's viewer and many web viewers copy from,
+ * reads 116: vowel signs in drawn order or lost, parts of joined letters
+ * lost, and stray spaces inside words (19 of 27 words wrong). Hence "may
+ * not be exact" and "some PDF viewers". `bangla-guides.test.ts` re-reads the
+ * fixture and turns red the day pdf.js gets it right, and holds the fixture
+ * to an age limit, so this caveat is not left standing.
+ */
+const BANGLA_PDF_COPY_SENTENCE = pairGetsReflowedPdf()
+  ? " The PDF made from it carries its own Bengali font, so it looks right on any computer, but copying from it may not be exact: in some PDF viewers, vowel signs come out in the wrong order or go missing, parts of joined letters go missing, and stray spaces split words. Copy text you want to reuse from the .txt or .md file instead."
+  : "";
 /** The right-to-left languages PDF to Word's OCR option withholds. */
 const RTL_OCR_NAMES = listAnd(RTL_OCR_LANGUAGES.map(describeOcrLanguage));
 
@@ -4960,7 +4975,7 @@ export const guides: Guide[] = [
         body: [
           `Every job returns a ZIP holding the translation as a Markdown file and a plain-text file, the one download every job gets whether or not a PDF comes with it. ${BANGLA_PDF_SENTENCE}`,
           "The look of the original is not rebuilt in either direction: fonts, columns, pictures and page design are left behind, and the translated words are set on plain new pages. If you need the translation laid out like the original, paste the text into your own document.",
-          "Bangla text in the files is Unicode, so you can search it, copy it and edit it. If it shows as empty boxes on your computer, no Bengali font is installed there; the text in the file is still right, and it shows once a Bengali font is installed.",
+          `When the translation is in Bangla, the Markdown and text files hold it as Unicode, exactly as it was translated, so you can search it, copy it and edit it there. If it shows as empty boxes, no Bengali font is installed on that computer; the letters in the file are unchanged, and they show once a Bengali font is installed.${BANGLA_PDF_COPY_SENTENCE}`,
         ],
       },
       {
@@ -5011,7 +5026,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-11-29",
-    updated: "2026-11-29",
+    updated: "2026-12-06",
   },
   // Added 2026-11-29 (audit search-demand#10) for "pdf to text bangla".
   // Three cases, three routes, each read from the tool that serves it: PDF
