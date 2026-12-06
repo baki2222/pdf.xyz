@@ -196,7 +196,7 @@ const content: ToolContent = {
     },
     {
       title: "Type your question",
-      body: `Write it in the Your question box in plain language, up to ${QUESTION_CHARS} characters, or pick one of the example questions under the box (such as Summarize this document) to fill it in, and press Ask the PDF. Picking an example sends nothing until you press Ask the PDF. While it runs, the button says where the job is (Uploading your file…, Waiting for our server…, Answering…, Downloading the result…) until the answer package is back in the page.`,
+      body: `Write it in the Your question box in plain language, up to ${QUESTION_CHARS} characters, or pick one of the example questions under the box (such as List the key dates and amounts) to fill it in, and press Ask the PDF. Picking an example sends nothing until you press Ask the PDF. While it runs, the button says where the job is (Uploading your file…, Waiting for our server…, Answering…, Downloading the result…) until the answer package is back in the page.`,
     },
     {
       title: "Read the answer and its citations",

@@ -1530,6 +1530,9 @@ describe("ChatWithPdfWorkerPanel: copy and save the conversation", () => {
   });
 });
 
+/** The window a starter click is watched for a send it must not make. */
+const STARTER_WINDOW_MS = 50;
+
 describe("starter questions (audit chat-with-pdf#6)", () => {
   /** Everything the driver was handed on `index`, as bytes on the wire would be. */
   const wire = (index: number) => {
@@ -1586,10 +1589,33 @@ describe("starter questions (audit chat-with-pdf#6)", () => {
     );
 
     expect(box.value).toBe(CHAT_STARTER_QUESTIONS[1]);
+    // Review 2026-12-06 (mutant C5, which stayed green): a send deferred by
+    // even one tick passed a check made straight after the click. Watch a
+    // declared window first. WITNESS: a fetch this test defers by one tick
+    // itself is seen inside the same window, so the window can see one.
+    setTimeout(() => void fetch("/__witness"), 0);
+    await observeFor(
+      "chat-starter-click-sends-nothing",
+      STARTER_WINDOW_MS,
+      "a click on a starter only fills the box; a deferred send would land here",
+    );
+    const after = vi
+      .mocked(fetch)
+      .mock.calls.map(([url]) => String(url))
+      .slice(fetches);
+    expect(after).toEqual(["/__witness"]);
     // Nothing was sent: no driver call, no fetch, no measurement.
     expect(runWorkerChatWithPdf).not.toHaveBeenCalled();
-    expect(vi.mocked(fetch).mock.calls.length).toBe(fetches);
     expect(measureChatDocument.mock.calls.length).toBe(measures);
+  });
+
+  it("no starter asks for a summary: the chat reads the matching pages, Summarize PDF reads the whole file", () => {
+    for (const starter of CHAT_STARTER_QUESTIONS)
+      expect(starter).not.toMatch(/summar|whole|entire|every page/i);
+    // POSITIVE CONTROL: the rule catches the starter that shipped first.
+    expect("Summarize this document").toMatch(
+      /summar|whole|entire|every page/i,
+    );
   });
 
   it("the request after Ask is the same one a typed question makes", async () => {
