@@ -128,6 +128,10 @@ import { MIN_CROP_DIMENSION } from "@/lib/pdf/page-geometry";
 import { AUTO_CROP_PAD_PT } from "@/lib/pdf/auto-crop";
 import { MAX_HISTORY } from "@/components/tools/runner/organize-history";
 import {
+  TEXT_HEADING_LABEL,
+  TEXT_SHOW_HEADING_LABEL,
+} from "@/components/tools/runner/text-heading-copy";
+import {
   DEFAULT_OCR_LANGUAGE,
   OCR_OUTPUT_MODES,
   PDF_TO_WORD_OCR_LANGUAGE_CODES,
@@ -6243,7 +6247,7 @@ export const guides: Guide[] = [
     slug: "how-to-convert-a-text-file-to-pdf",
     title: "How to convert a text file (TXT) to PDF",
     description:
-      "Turn a .txt file or pasted text into a paginated PDF with a heading and a page count on every page, made in your browser. No account needed.",
+      "Turn a .txt file or pasted text into a paginated PDF with a page count and an optional heading on every page, made in your browser. No account needed.",
     tools: ["text-to-pdf", "markdown-to-pdf", "merge-pdf"],
     keywords: [
       "how to convert txt to pdf",
@@ -6255,13 +6259,14 @@ export const guides: Guide[] = [
     ],
     intro: [
       `To convert a text file to PDF, open ${nameOf("text-to-pdf")}, drop your .txt file on the page or paste the text into the Text content box, press Create PDF, then press Download PDF. You get a paginated PDF. The paper starts on ${imageDefaultPaperCopy()}.`,
-      `Every page carries a small heading, the file's name without its extension, or “text” for pasted text, and a page-of-total count in the footer. Long lines wrap at spaces, a word too long for one line is broken, ${TEXT_TAB_PHRASE}, and blank lines and leading indentation are kept. ${TEXT_PAGE_SETUP_SENTENCE} The font is fixed.`,
+      `Every page carries a small heading, the file's name without its extension, or “text” for pasted text, unless you type another in the ${TEXT_HEADING_LABEL} box or turn off ${TEXT_SHOW_HEADING_LABEL}, and a page-of-total count in the footer. Long lines wrap at spaces, a word too long for one line is broken, ${TEXT_TAB_PHRASE}, and blank lines and leading indentation are kept. ${TEXT_PAGE_SETUP_SENTENCE} The font is fixed.`,
       `The PDF is made in your browser, so your text stays on your device and there is no account to create. The text can be up to ${MAX_SOURCE_MB} MB.`,
     ],
     steps: [
       `Open the ${nameOf("text-to-pdf")} tool.`,
       "Drop a text file on the box that says “Drop text files here, or browse”, or click browse to choose one. Loading a file replaces whatever is in the box; two or more files open a batch list instead, one PDF per file or one combined PDF.",
       "Or paste or type straight into the Text content box. The figure beside its heading counts the characters and the size as you go, and you can edit the text before converting.",
+      `To change the heading, type it in the ${TEXT_HEADING_LABEL} box below the text; turn off ${TEXT_SHOW_HEADING_LABEL} to leave it off the pages. Either way it is saved as the PDF's Title.`,
       `To change the paper size, orientation, text size or margins, use ${TEXT_PAGE_SETUP_LABELS.pageSize}, ${TEXT_PAGE_SETUP_LABELS.orientation}, ${TEXT_PAGE_SETUP_LABELS.fontSize} and ${TEXT_PAGE_SETUP_LABELS.margin} below the box.`,
       "Press Create PDF. The button reads Creating PDF… while the pages are set.",
       `Under “PDF created”, press Download PDF. notes.txt is saved as ${TXT_EXAMPLE_OUT}, and pasted text as ${TXT_PASTED_OUT}.`,
@@ -6281,7 +6286,7 @@ export const guides: Guide[] = [
         heading: "Fonts, columns and other scripts",
         body: [
           `Western European text is set in Courier, one of the fonts PDF readers supply themselves, so nothing is fetched or embedded. ${monospaceClaimSentence()} Where Courier cannot draw a character but that face can, as with Polish or Russian letters, the monospace face is fetched from pdf.xyz's own site and embedded, so columns lined up with spaces stay lined up as long as each line fits the page width.`,
-          `Any other character, in the text or in the file's name, moves the whole body to a proportional Noto face, and space-aligned columns then stop lining up. The scripts the bundled faces draw are ${DRAWN_SCRIPTS}. ${RTL_REFUSED} text and emoji stop the conversion with an explanation, and so does a mix of scripts that need different fonts, such as Chinese and Bengali in one file. Nothing is swapped for a placeholder.`,
+          `Any other character, in the text or in a shown heading, moves the whole body to a proportional Noto face, and space-aligned columns then stop lining up. The scripts the bundled faces draw are ${DRAWN_SCRIPTS}. ${RTL_REFUSED} text and emoji stop the conversion with an explanation, and so does a mix of scripts that need different fonts, such as Chinese and Bengali in one file. Nothing is swapped for a placeholder.`,
         ],
       },
       {
@@ -6297,7 +6302,7 @@ export const guides: Guide[] = [
       {
         question: "Is my text sent to a server?",
         answer:
-          "No. The PDF is made in your browser tab, and the text stays on your device. The only thing the page may fetch from pdf.xyz is a font file, when your text or file name needs characters beyond Western European, and that request carries none of your words.",
+          "No. The PDF is made in your browser tab, and the text stays on your device. The only thing the page may fetch from pdf.xyz is a font file, when your text or a shown heading needs characters beyond Western European, and that request carries none of your words.",
       },
       {
         question: "How large a text file can I convert?",
@@ -6306,7 +6311,7 @@ export const guides: Guide[] = [
       {
         question:
           "Can I make the PDF on A4 paper, in landscape or with bigger text?",
-        answer: `Yes. ${TEXT_PAGE_SETUP_SENTENCE} The font is fixed, and the page heading is also the document's Title property. For more control over the look, write Markdown and use ${nameOf("markdown-to-pdf")}.`,
+        answer: `Yes. ${TEXT_PAGE_SETUP_SENTENCE} The font is fixed, and the heading is also the document's Title property, even when ${TEXT_SHOW_HEADING_LABEL} is off. For more control over the look, write Markdown and use ${nameOf("markdown-to-pdf")}.`,
       },
       {
         question: "Which languages come out correctly?",
@@ -6319,7 +6324,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-29",
+    updated: "2026-12-06",
   },
   {
     slug: "how-to-prepare-a-pdf-for-others-to-sign",

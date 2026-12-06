@@ -1,4 +1,8 @@
 import type { ToolContent } from "./types";
+import {
+  TEXT_HEADING_LABEL,
+  TEXT_SHOW_HEADING_LABEL,
+} from "@/components/tools/runner/text-heading-copy";
 import { MAX_SOURCE_MB } from "@/lib/tools/limits";
 import { MAX_TEXT_PAGES } from "@/lib/pdf/text-page-ceiling";
 import {
@@ -42,8 +46,9 @@ import {
  *    `unicode-font.ts`: once per loaded tab (a client-side navigation away and
  *    back keeps it; a reload does not), and a failed fetch is not cached.
  *
- * Layout facts (Courier for WinAnsi text, file name as a running heading and
- * as the PDF Title, "page / total" footer, tabs to the next tab stop,
+ * Layout facts (Courier for WinAnsi text, the Heading box (the file name
+ * unless edited) as a running heading that can be switched off and as the
+ * PDF Title either way, audit text-to-pdf#6, "page / total" footer, tabs to the next tab stop,
  * over-long words broken, whitespace-led wrapping) are from
  * `src/lib/pdf/text-to-pdf.ts`. The page setup (sizes, orientation, text
  * size, and the regional paper it starts on) is TEXT_PAGE_SETUP_SENTENCE,
@@ -52,8 +57,9 @@ import {
  *
  * Behaviours checked by running `textToPdf` against the shipped Noto TTFs in
  * `public/fonts` (re-run 2026-09-27 by the reviewer, not only read):
- *  - the file name is part of the body font's corpus (`[text, title]`), so a
- *    Chinese file name moved an English body off Courier onto Noto Sans SC;
+ *  - a SHOWN heading is part of the body font's corpus (`[text, title]`), so
+ *    a Chinese file name moved an English body off Courier onto Noto Sans SC;
+ *    a hidden one is left out (`text-to-pdf-heading.test.ts`);
  *  - Chinese + Bengali is refused ("This text mixes Chinese and Bengali");
  *    English + Bengali and Polish + Bengali both convert (Bengali face);
  *  - Arabic, Hebrew, Thai and an emoji are each refused with the characters
@@ -118,7 +124,7 @@ const content: ToolContent = {
   intro: [
     `Paste text into the box or drop in a .txt file, press Create PDF, and you get a PDF with a page-of-total counter in the footer and a small heading on every page: the loaded file's name minus the extension, or "text" for pasted text. ${TEXT_PAGE_SETUP_SENTENCE} Long lines wrap at spaces, a word too long for one line is broken, ${TEXT_TAB_PHRASE}, Windows and old Mac line endings are normalised, and blank lines and leading indentation are kept.`,
     `Everything happens inside this browser tab, and your text is not uploaded anywhere. The cap is ${MAX_SOURCE_MB} MB: a file is checked by its size when you load it, and the text is checked again, in UTF-8 bytes, when you convert. A file that starts with a byte-order mark is read in the UTF-8 or UTF-16 encoding it declares; otherwise its bytes are inspected and it is read as UTF-16, UTF-8 or Windows-1252 (ANSI), and a note under the box names the encoding whenever it had to be assumed.`,
-    `Western European text is set in Courier, one of the standard fonts PDF readers supply themselves, so no font is downloaded or embedded. ${monospaceClaimSentence()} Where Courier cannot draw a character but that face can, as with Polish or Russian letters (even one in the file name), the monospace face (Geist Mono) is fetched from pdf.xyz's own server and embedded with only the characters you used, so columns aligned with spaces stay aligned as long as each line fits the page width. Any other character, such as Greek, Chinese or Bengali, in the text or its file name, switches the whole body to a proportional Noto face, and space-aligned columns then stop lining up.`,
+    `Western European text is set in Courier, one of the standard fonts PDF readers supply themselves, so no font is downloaded or embedded. ${monospaceClaimSentence()} Where Courier cannot draw a character but that face can, as with Polish or Russian letters (even one in a shown heading), the monospace face (Geist Mono) is fetched from pdf.xyz's own server and embedded with only the characters you used, so columns aligned with spaces stay aligned as long as each line fits the page width. Any other character, such as Greek, Chinese or Bengali, in the text or a shown heading, switches the whole body to a proportional Noto face, and space-aligned columns then stop lining up.`,
   ],
 
   useCases: [
@@ -128,11 +134,11 @@ const content: ToolContent = {
     },
     {
       title: "Print or share notes from a plain-text app",
-      body: "Notes exported from a phone app, a Notepad file or a text-only journal become numbered pages, each headed with the note's file name.",
+      body: "Notes exported from a phone app, a Notepad file or a text-only journal become numbered pages, each headed with the note's file name or a heading you type.",
     },
     {
       title: "Submit text where only PDF is accepted",
-      body: "When a form or portal takes PDF and nothing else, convert the text first. Every page is headed with the file name, so give the file a different name before you load it if reviewers should see another title.",
+      body: `When a form or portal takes PDF and nothing else, convert the text first. Every page is headed with the file's name unless you change it: type the title reviewers should see in the ${TEXT_HEADING_LABEL} box, or turn off ${TEXT_SHOW_HEADING_LABEL} for bare pages. Either way, the heading is saved as the PDF's Title.`,
     },
     {
       title: "Convert a folder of text files at once",
@@ -151,11 +157,11 @@ const content: ToolContent = {
     },
     {
       title: "Check and edit it",
-      body: 'Edit in the box if needed; the figure beside the Text content heading shows the character count and size as you type. The PDF heading is the loaded file\'s name even after you edit the text, or "text" if you only pasted. Below the box, set the Page size, Orientation, Text size and Margins if you want to change them.',
+      body: `Edit in the box if needed; the figure beside the Text content heading shows the character count and size as you type. Below it, the ${TEXT_HEADING_LABEL} box starts as the loaded file's name, or "text" if you only pasted: type over it to change the heading, or turn off ${TEXT_SHOW_HEADING_LABEL} to leave it off the pages. Either way it is saved as the PDF's Title. Below that, set the Page size, Orientation, Text size and Margins if you want to change them.`,
     },
     {
       title: "Convert the text",
-      body: 'Click Create PDF. Its label switches to "Creating PDF…" until the document is ready; when the text or file name needs a bundled font (the Geist Mono monospace face, a Noto face, or both), those font files are fetched first, and they are reused for later conversions until you reload or close the tab.',
+      body: 'Click Create PDF. Its label switches to "Creating PDF…" until the document is ready; when the text or a shown heading needs a bundled font (the Geist Mono monospace face, a Noto face, or both), those font files are fetched first, and they are reused for later conversions until you reload or close the tab.',
     },
     {
       title: "Download the paginated file",
@@ -166,7 +172,7 @@ const content: ToolContent = {
   faqs: [
     {
       q: "Is my text uploaded to a server?",
-      a: "It is not: this tab assembles the PDF and the text stays on your device. Apart from the page's own code, the only thing it may request from pdf.xyz is font files, the Geist Mono monospace face, a Noto face, or both, when your text or file name needs characters beyond Western European. Each request asks for a face by its file name, so it reveals which kind of face was needed, but none of your words.",
+      a: "It is not: this tab assembles the PDF and the text stays on your device. Apart from the page's own code, the only thing it may request from pdf.xyz is font files, the Geist Mono monospace face, a Noto face, or both, when your text or a shown heading needs characters beyond Western European. Each request asks for a face by its file name, so it reveals which kind of face was needed, but none of your words.",
     },
     {
       q: "How large a text file can I convert?",
@@ -174,11 +180,11 @@ const content: ToolContent = {
     },
     {
       q: "Which languages and scripts come out correctly?",
-      a: `Beyond Western European characters, text in ${scripts} gets a bundled face embedded in the file: the Geist Mono monospace face where it can draw every character, as for Polish or Russian, and otherwise a Noto face.${rtlSentence}${emojiSentence} Any other script without a bundled font is refused with the offending characters shown; the converter never swaps a character it cannot draw for a placeholder. One document cannot mix scripts that need different fonts, and the file name counts as part of the document here, so put, say, Chinese and Bengali passages in separate files.`,
+      a: `Beyond Western European characters, text in ${scripts} gets a bundled face embedded in the file: the Geist Mono monospace face where it can draw every character, as for Polish or Russian, and otherwise a Noto face.${rtlSentence}${emojiSentence} Any other script without a bundled font is refused with the offending characters shown; the converter never swaps a character it cannot draw for a placeholder. One document cannot mix scripts that need different fonts, and a shown heading counts as part of the document here, so put, say, Chinese and Bengali passages in separate files.`,
     },
     {
       q: "Can I choose A4, landscape, a bigger text size, narrower margins or another font?",
-      a: `Yes for the paper size, the orientation, the text size and the margins, but not the font. ${TEXT_PAGE_SETUP_SENTENCE} The font is fixed, and the page heading doubles as the document's Title property. For headings, lists or code blocks, write Markdown and use Markdown to PDF.`,
+      a: `Yes for the paper size, the orientation, the text size and the margins, but not the font. ${TEXT_PAGE_SETUP_SENTENCE} The font is fixed. The heading, which starts as the file's name, is drawn at the top of each page unless you turn off ${TEXT_SHOW_HEADING_LABEL}, and is saved as the document's Title property either way. For headings, lists or code blocks, write Markdown and use Markdown to PDF.`,
     },
     {
       q: "Which files open, and what if mine is in another encoding?",

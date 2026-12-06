@@ -51,6 +51,7 @@ import {
   type TextPageOptions,
 } from "@/lib/pdf/text-page-options";
 import { TextPageSetup } from "./text-page-setup";
+import { TEXT_HEADING_HINT, TEXT_HEADING_LABEL } from "./text-heading-copy";
 import { regionalChoice, useRegionalPaper } from "../use-regional-paper";
 
 /** One owner for the in-browser source cap: the check and the copy both derive. */
@@ -64,8 +65,9 @@ import { regionalChoice, useRegionalPaper } from "../use-regional-paper";
  * those documents still went to a proportional face. Every label now comes
  * from MONOSPACE_CLAIMS, whose members are checked one by one, and the rendered
  * sentence is checked for any category the face only partly draws
- * (`text-to-pdf-claim.test.tsx`). The title — the file name — shares the body
- * font, so it is named too.
+ * (`text-to-pdf-claim.test.tsx`). The heading — the file's name unless it
+ * is edited — shares the body font when it is shown, so it is named too; a
+ * hidden heading is left out of the font choice (audit text-to-pdf#6).
  *
  * It opened "Paginated Letter-size PDF." until 2026-11-16, when the page got
  * a size choice (audit backlog #5); the sizes are now read from the chips'
@@ -74,7 +76,7 @@ import { regionalChoice, useRegionalPaper } from "../use-regional-paper";
 const PAGE_LABELS = TEXT_PAGE_SIZES.map((s) => s.label);
 /** "A4, US Letter or US Legal": no serial comma, as the facts box and FAQ. */
 const PAGE_LIST = `${PAGE_LABELS.slice(0, -1).join(", ")} or ${PAGE_LABELS.at(-1)}`;
-const MONOSPACE_CLAIM = `Paginated PDF on ${PAGE_LIST} pages. ${monospaceClaimSentence()} Other characters, in the text or its file name, can move the whole document to a proportional Noto face.`;
+const MONOSPACE_CLAIM = `Paginated PDF on ${PAGE_LIST} pages. ${monospaceClaimSentence()} Other characters, in the text or a shown heading, can move the whole document to a proportional Noto face.`;
 
 /**
  * Two or more text files: the batch (batch plan P2), one PDF per file, its
@@ -97,7 +99,17 @@ interface TextSource {
   text: string;
   /** How the picked file was decoded, when that was a guess worth checking. */
   readNote?: string | null;
+  /** The heading as edited; absent, it is the file's name. */
+  heading?: string;
 }
+
+/** The heading a source starts on: its file's name, without the extension. */
+const headingOf = (source: TextSource) =>
+  source.heading ?? source.name.replace(/\.[^/.]+$/, "");
+
+/** The Heading box, the same box the other tools' text fields use. */
+const HEADING_INPUT_CLASS =
+  "border-line bg-wash text-fg focus:border-accent/40 rounded-ctl border px-3 py-1.5 text-sm outline-none min-h-11 w-full";
 
 export function TextToPdfRunner() {
   const handoff = useToolHandoff("text-to-pdf");
@@ -256,6 +268,8 @@ function TextToPdfEditor({
   onPage: (next: Partial<TextPageOptions>) => void;
 }) {
   const { busy, error, result, run, reset } = useAsyncRun<Uint8Array>();
+  const headingId = useId();
+  const [showHeading, setShowHeading] = useState(true);
   const characterCount = source.text.length;
   const byteCount = new TextEncoder().encode(source.text).byteLength;
   const filename = textPdfOutputName(source.name);
@@ -273,7 +287,8 @@ function TextToPdfEditor({
     run(() =>
       textToPdf(source.text, {
         ...page,
-        title: source.name.replace(/\.[^/.]+$/, ""),
+        title: headingOf(source),
+        showTitle: showHeading,
       }),
     );
 
@@ -350,6 +365,37 @@ function TextToPdfEditor({
             body="Load a text file or paste text directly."
           />
         </div>
+      </RunnerSection>
+
+      <RunnerSection title={TEXT_HEADING_LABEL}>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={headingId} className="text-fg text-sm font-medium">
+            {TEXT_HEADING_LABEL}
+          </label>
+          <input
+            id={headingId}
+            type="text"
+            value={headingOf(source)}
+            disabled={busy}
+            onChange={(event) =>
+              onSource({ ...source, heading: event.target.value })
+            }
+            className={HEADING_INPUT_CLASS}
+          />
+          <p className="text-muted text-xs">{TEXT_HEADING_HINT}</p>
+        </div>
+        <label className="flex min-h-11 items-start gap-2.5 text-sm">
+          <input
+            type="checkbox"
+            checked={showHeading}
+            disabled={busy}
+            onChange={(event) => setShowHeading(event.target.checked)}
+            className="border-line-strong bg-wash accent-accent rounded-ctl mt-0.5 size-4"
+          />
+          {/* Literal, as tick-label-claims reads it; the copy names it through
+              TEXT_SHOW_HEADING_LABEL, and the e2e finds it by that name. */}
+          Show heading on pages
+        </label>
       </RunnerSection>
 
       <TextPageSetup value={page} onChange={onPage} disabled={busy} />
