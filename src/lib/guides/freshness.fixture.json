@@ -36,8 +36,8 @@
     "updated": "2026-11-29"
   },
   "how-to-compress-a-pdf-to-100-kb": {
-    "contentHash": "0d727bf85aa18b488c3ce18f26328bcd5947eed89ca6a1a92f6d9c6b7f40c654",
-    "updated": "2026-11-17"
+    "contentHash": "7192d943c93fe060e2c6b53f298fed43a8f8968b725a843ee85d9ebb983a2874",
+    "updated": "2026-12-06"
   },
   "how-to-convert-a-pdf-to-black-and-white": {
     "contentHash": "0c28089769b75de53949119d927140e271fcd4e1b4b05006b254b977597da61e",
@@ -68,8 +68,8 @@
     "updated": "2026-11-08"
   },
   "how-to-convert-jpg-to-pdf-under-100-kb": {
-    "contentHash": "e9dc28c17637ee827de96b591279b0f374f201496694b15658c6656c938d6a8b",
-    "updated": "2026-11-17"
+    "contentHash": "38dd383c9d13285609c988a350084d3ec8c0afce945d5cc6f260d0cc9d901bd9",
+    "updated": "2026-12-06"
   },
   "how-to-convert-markdown-to-pdf": {
     "contentHash": "a441ef61a1030708fa26f325583a211bedc910b637416efd7bfc2ac37de96401",
@@ -270,5 +270,13 @@
   "how-to-extract-text-from-a-bangla-pdf": {
     "contentHash": "ab3830f75b2ff10067d98fc570b6534de60805867d88c9bcf061b4680ea7c6f7",
     "updated": "2026-11-29"
+  },
+  "how-to-convert-a-bank-statement-pdf-to-excel": {
+    "contentHash": "fbb6a87147fc609f57ae1047a75eb68e59c863d73855487753c506a32ae9ce27",
+    "updated": "2026-12-06"
+  },
+  "how-to-make-an-electronic-signature": {
+    "contentHash": "062382288cbb86ed21fb12490513a0c08b9f718474af0bebb9d8e4a9203c876c",
+    "updated": "2026-12-06"
   }
 }

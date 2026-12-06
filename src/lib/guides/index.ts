@@ -105,17 +105,26 @@ function categoriesOf(guide: Guide): Set<string> {
 
 /**
  * How close `other` is to `guide`, from the `tools` field alone: tools both
- * teach first, then tool categories both touch. A shared tool always outranks
- * any number of shared categories — they are compared in that order, not
- * summed.
+ * teach first, then whether both walk through the same PRIMARY tool, then
+ * tool categories both touch. A shared tool always outranks any number of
+ * shared categories — they are compared in that order, not summed.
+ *
+ * `primary` added 2026-12-06 (review of audit catalogue-missing-tools#11):
+ * "How to sign a PDF" and "Make an electronic signature" share two tools and
+ * both walk through Sign PDF, yet two form guides that also share two tools
+ * came first in catalogue order and took all three links, so neither Sign
+ * PDF guide linked the other. Two guides on the same tool are the closest
+ * neighbours a reader has.
  */
 export function guideAffinity(
   guide: Guide,
   other: Guide,
-): { tools: number; categories: number } {
+): { tools: number; primary: number; categories: number } {
   const mine = categoriesOf(guide);
   return {
     tools: other.tools.filter((t) => guide.tools.includes(t)).length,
+    primary:
+      other.tools[0] !== undefined && other.tools[0] === guide.tools[0] ? 1 : 0,
     categories: [...categoriesOf(other)].filter((c) => mine.has(c)).length,
   };
 }
@@ -146,6 +155,7 @@ export function relatedGuides(
     .sort(
       (a, b) =>
         b.score.tools - a.score.tools ||
+        b.score.primary - a.score.primary ||
         b.score.categories - a.score.categories ||
         a.index - b.index,
     )

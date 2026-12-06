@@ -514,7 +514,7 @@ export const GUIDE_META: readonly GuideMeta[] = [
   },
   {
     slug: "how-to-compress-a-pdf-to-100-kb",
-    title: "How to compress a PDF to 100 KB, 200 KB, 500 KB or 1 MB",
+    title: "Compress a PDF to 100 KB, 200 KB, 500 KB, 1 MB or 2 MB",
     primary: "compress-pdf",
     keywords: [
       "compress pdf to 100kb",
@@ -530,7 +530,7 @@ export const GUIDE_META: readonly GuideMeta[] = [
   },
   {
     slug: "how-to-convert-jpg-to-pdf-under-100-kb",
-    title: "Convert JPG to PDF under 100 KB, 200 KB, 500 KB or 1 MB",
+    title: "JPG to PDF under 100 KB, 200 KB, 500 KB, 1 MB or 2 MB",
     primary: "jpg-to-pdf",
     keywords: [
       "jpg to pdf under 100kb",
@@ -881,6 +881,32 @@ export const GUIDE_META: readonly GuideMeta[] = [
       "straighten pdf pages",
       "deskew scanned document",
       "scanned pdf is tilted",
+    ],
+  },
+  {
+    slug: "how-to-convert-a-bank-statement-pdf-to-excel",
+    title: "How to convert a bank statement PDF to Excel",
+    primary: "extract-tables",
+    keywords: [
+      "bank statement pdf to excel",
+      "convert bank statement to excel",
+      "bank statement pdf to csv",
+      "bank statement converter",
+      "extract transactions from a bank statement pdf",
+      "bank statement pdf to xlsx",
+    ],
+  },
+  {
+    slug: "how-to-make-an-electronic-signature",
+    title: "Make an electronic signature: draw, type or use a photo",
+    primary: "sign-pdf",
+    keywords: [
+      "make an electronic signature",
+      "create a signature online",
+      "type my signature",
+      "draw a signature online",
+      "sign a pdf with a photo of my signature",
+      "save my signature for next time",
     ],
   },
 ];

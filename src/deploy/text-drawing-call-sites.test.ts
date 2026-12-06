@@ -250,7 +250,14 @@ describe("text-drawing call sites", () => {
     // src/tests/form-detect-boxes-fixtures.ts, the S4 corpus, which draws
     // its labels into the PDFs it makes through embedDrawingFont. A real
     // member, not a widened scan.
-    expect(drawing.length).toBeLessThan(56);
+    // 56 until 2026-12-06, when audit catalogue-missing-tools#11's
+    // synthetic bank statement (src/tests/fixtures/bank-statement.ts, drawn
+    // through embedDrawingFont) made exactly 56. All 56 members were printed
+    // and checked against main at 7ebb795b (55): it is the only new one. A
+    // real member, not a widened scan. First written as < 60, which left
+    // room for three more unreviewed members; tightened in review to the
+    // measurement.
+    expect(drawing.length).toBeLessThan(57);
   });
 
   it("finds the modules that are known to draw text", () => {

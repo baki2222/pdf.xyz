@@ -146,7 +146,19 @@ describe("the guides catalogue is structurally sound", () => {
     // 2026-11-17 hub design and the per-size gate in
     // size-guide-titles.test.ts ("THE GATE FOR ANY FUTURE PER-SIZE URL")
     // refuse pages that differ only in the number.
-    expect(slugs.length).toBeLessThanOrEqual(68);
+    // Revisited 2026-12-06 (audit catalogue-missing-tools#11): "How to
+    // convert a bank statement PDF to Excel" and "Make an electronic
+    // signature: draw, type or use a photo" (68 -> 70; the second was first
+    // titled with "sign a PDF", which signature-guide.test.ts now refuses,
+    // since that is the Sign PDF guide's subject). Neither search had a page: the
+    // Extract Tables guide names no statement, and the Sign PDF guide is
+    // about placing a signature, not making one, cleaning up a photo of it
+    // or keeping it. Each claim is held by its own test
+    // (bank-statement-guide.test.ts, against the production image's poppler
+    // reading a synthetic two-page statement; signature-guide.test.ts,
+    // against the signature panel). Search-demand#2's per-size pages were
+    // again NOT added (see above); its titles now name 2 MB instead.
+    expect(slugs.length).toBeLessThanOrEqual(70);
     for (const guide of guides) {
       expect(
         copyStrings(guide).length,

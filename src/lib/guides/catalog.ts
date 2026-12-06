@@ -117,10 +117,12 @@ import {
   EDITOR_FORMS_GROUP,
   DEEP_MONO_MIN_DPI,
   SIGNATURE_SOURCES,
+  SIGNATURE_SOURCE_LABEL,
   HANDWRITING_STYLES,
   SIGNATURE_STYLE_LABEL,
   SIGNATURE_STYLES,
 } from "@/lib/pdf/offered-kinds";
+import { MAX_SAVED_SIGNATURES } from "@/lib/pdf/editor/saved-signatures";
 import { IMAGE_QUALITY_LEVELS } from "@/lib/pdf/compress-image-quality";
 import { STAMP_FONT_FAMILIES, STAMP_FONT_LABELS } from "@/lib/pdf/stamp";
 import { LENGTH_UNITS } from "@/lib/pdf/length-units";
@@ -411,6 +413,7 @@ import {
   DEFAULT_HTML_RENDER_OPTIONS,
   HTML_MARGINS,
 } from "@/lib/jobs/html-render-options";
+import { STATEMENT_TEXT_CELLS } from "./statement-cells";
 import type { Guide } from "./types";
 
 /**
@@ -4528,10 +4531,14 @@ export const guides: Guide[] = [
   // CHANGED 2026-11-07 (audit search-demand#2): titled "…to 100 KB (or 200
   // KB)" until then, though the panel offers every preset; the title now
   // names them all, and size-guide-titles.test.ts holds it to the list.
+  // CHANGED 2026-12-06 (audit search-demand#2 re-measure): the title names
+  // 2 MB too, the whole-MB size its table reaches through Custom, so the
+  // "compress pdf to 2 mb" search meets a page titled for it; "How to" was
+  // dropped to keep it inside the 65-character ceiling.
   {
     slug: "how-to-compress-a-pdf-to-100-kb",
-    title: `How to compress a PDF to ${titleSizes(TARGET_PRESET_LABELS)}`,
-    description: `Make a PDF fit an upload limit of ${listOr(TARGET_PRESET_LABELS)}: pick a target size, and our server shrinks the images until it fits or can go no smaller.`,
+    title: `Compress a PDF to ${titleSizes([...TARGET_PRESET_LABELS, OFF_PRESET_LABEL])}`,
+    description: `Make a PDF fit an upload limit of ${listOr([...TARGET_PRESET_LABELS, OFF_PRESET_LABEL])}: pick a target size, and our server shrinks the images until it fits or can go no smaller.`,
     tools: ["compress-pdf", "split-pdf", "remove-pages"],
     keywords: [
       ...TARGET_PRESET_LABELS.map((l) => `compress pdf to ${sizeSpelling(l)}`),
@@ -4630,7 +4637,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-17",
+    updated: "2026-12-06",
   },
   // Added 2026-10-31 with JPG / PNG to PDF's Max file size. Every label and
   // figure is read from the panel's constants (`image-size-limit.ts`), the
@@ -4639,10 +4646,12 @@ export const guides: Guide[] = [
   // CHANGED 2026-11-07 (audit search-demand#2): titled "How to convert JPG
   // to PDF under 100 KB (or 200 KB)" until then; it now names every preset
   // the panel offers, inside the 65-character results-page ceiling.
+  // CHANGED 2026-12-06: names 2 MB too (as the compress guide above), and
+  // reads "JPG to PDF under…", the search's own words, to fit the ceiling.
   {
     slug: "how-to-convert-jpg-to-pdf-under-100-kb",
-    title: `Convert JPG to PDF under ${titleSizes(LIMIT_PRESET_LABELS)}`,
-    description: `Make a PDF of a photo, signature or scan that fits a limit of ${listOr(LIMIT_PRESET_LABELS)}. Your browser shrinks the image until it fits.`,
+    title: `JPG to PDF under ${titleSizes([...LIMIT_PRESET_LABELS, OFF_PRESET_LABEL])}`,
+    description: `Make a PDF of a photo, signature or scan that fits a limit of ${listOr([...LIMIT_PRESET_LABELS, OFF_PRESET_LABEL])}. Your browser shrinks the image until it fits, or says it cannot.`,
     tools: ["jpg-to-pdf", "png-to-pdf"],
     keywords: [
       ...LIMIT_PRESET_LABELS.map((l) => `jpg to pdf under ${sizeSpelling(l)}`),
@@ -4731,7 +4740,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-17",
+    updated: "2026-12-06",
   },
   // Added 2026-11-07 for the "scanned PDF to Word" / "OCR PDF to Word"
   // search family (audit search-demand#5). PDF to Word has run OCR in the
@@ -7052,5 +7061,202 @@ export const guides: Guide[] = [
     ],
     published: "2026-11-01",
     updated: "2026-11-22",
+  },
+  // Added 2026-12-06 (audit catalogue-missing-tools#11): "bank statement PDF
+  // to Excel" had no page. It walks through Extract Tables, which runs on our
+  // server. Every sentence about the statement's columns, amounts, dates and
+  // pages is a claim in bank-statement-guide.test.ts, held to the engine's
+  // output for a synthetic two-page statement read by the production worker
+  // image's poppler (`src/tests/fixtures/bank-statement*.ts`).
+  {
+    slug: "how-to-convert-a-bank-statement-pdf-to-excel",
+    title: "How to convert a bank statement PDF to Excel",
+    description:
+      "Turn a bank statement PDF's transactions into an Excel sheet and CSV files with Extract Tables. It runs on our secure server, which deletes your file after the job.",
+    tools: ["extract-tables", "pdf-to-excel", "unlock-pdf"],
+    keywords: [
+      "bank statement pdf to excel",
+      "convert bank statement to excel",
+      "bank statement pdf to csv",
+      "bank statement converter",
+      "extract transactions from a bank statement pdf",
+      "bank statement pdf to xlsx",
+    ],
+    intro: [
+      `To turn a bank statement PDF into a spreadsheet, open ${nameOf("extract-tables")}, add the statement, tick ${COMBINE_TABLES_LABEL} if it runs over more than one page, press Extract tables, and download the ZIP. Inside are tables.xlsx, which opens in Excel, and the same rows as CSV files.`,
+      `${nameOf("extract-tables")} runs on our secure server, not in your browser, because it reads where each word sits on the page with a native PDF text program. Your statement travels over an encrypted connection and is deleted when the job finishes, and the download link stops working after ${DEFAULT_RETENTION.outputTtlMinutes} minutes. No account is needed.`,
+      "A statement you download from your bank's website is usually made of text, which is what this reads. A scan or a photo of a paper statement needs one more switch, described below.",
+    ],
+    steps: [
+      `Open the ${nameOf("extract-tables")} tool. Extract tables works once the status badge reads Secure server.`,
+      `Drop your statement PDF on the box that says “Add your PDF, or browse”, or click it to choose the file. A file over ${ceilingMb("extract-tables")} MB is refused as soon as you pick it, before anything is sent.`,
+      `If the statement runs over more than one page, tick ${COMBINE_TABLES_LABEL}: page 2 and later pages are then joined under page 1, without the header row each page repeats.`,
+      "Press Extract tables. Your statement uploads over an encrypted connection to our secure server, and the button follows the job until the ZIP is back in the page.",
+      `Press the Download button, which is named after your file: statement.pdf comes back as ${tableExtractOutputName("statement.pdf", "zip")}. The link stops working after ${DEFAULT_RETENTION.outputTtlMinutes} minutes, so save it right away.`,
+      "Open tables.xlsx in Excel and compare a few rows, and the last figure on each page, with the statement before you rely on the sheet.",
+    ],
+    sections: [
+      {
+        id: "what-comes-out",
+        heading: "What comes out of a statement",
+        body: [
+          "By default, each page's part of the statement comes back as a table of its own, starting with the header row the page prints, with the Date, Description, Debit, Credit and Balance columns as the statement sets them out.",
+          "The bank's name, the account details above the table, notes under it and the page number at the foot are left out: only the table is kept.",
+          "An amount such as 1,250.00 stays whole, in one cell: its comma never splits it, and neither does its point. An empty Debit or Credit cell stays empty in its own column, so every figure stays under its heading.",
+          `In tables.xlsx, the amounts are stored as numbers, so a formula can add up a column. ${STATEMENT_TEXT_CELLS}, so convert those columns before you add them up.`,
+        ],
+      },
+      {
+        id: "several-pages",
+        heading: "A statement over several pages",
+        body: [
+          "Each page is read on its own, so by default you get one table, one CSV file and one sheet for each page, each starting with the header row its page prints.",
+          `Tick ${COMBINE_TABLES_LABEL} before you press Extract tables to get one sheet, ${COMBINED_SHEET_NAME}, and one ${COMBINED_CSV_NAME}: page 2 and every later page are joined under page 1 when they start with the same header row, and that repeated header is left out. If a page has no table, or prints a different header row, the part after it stays separate.`,
+        ],
+      },
+      {
+        id: "scans-and-passwords",
+        heading: "Scanned statements and passwords",
+        body: [
+          `A scanned or photographed statement holds pictures of its words, not text. Tick “${WORD_OCR_LABEL}” before you press Extract tables and pick the statement's languages: our server reads the words first with ${nameOf("ocr-pdf")}'s engine and looks for the table in the same job. Recognition can misread a figure, so check every one against the paper.`,
+          `If the statement asks for a password when you open it, the job stops with a message that sends you to ${nameOf("unlock-pdf")}: remove the password there first, then extract the tables from the unlocked copy. ${nameOf("unlock-pdf")} also runs on our secure server.`,
+        ],
+      },
+      {
+        id: "check-by-hand",
+        heading: "What to check by hand",
+        body: [
+          "Check the rows around any description printed over two lines, since that layout can come out split or cut short. Check a page that also holds a summary box beside the table, too: lines set side by side can be read as one wide row.",
+          `${nameOf("pdf-to-excel")} is the other way in: it puts every line of the PDF's text into one sheet, including the lines above and below the table, each value in the column it sits in. Use it when you want everything on the page, and ${nameOf("extract-tables")} when you want only the transactions.`,
+        ],
+      },
+    ],
+    faq: [
+      {
+        question: "Is my bank statement uploaded?",
+        answer: `Yes. The word positions are read by a native program a browser cannot run, so your statement travels over an encrypted connection to our secure server, which deletes it when the job finishes. The download link stops working after ${DEFAULT_RETENTION.outputTtlMinutes} minutes, and a daily storage rule erases the stored ZIP.`,
+      },
+      {
+        question: "Will Excel add up the amounts?",
+        answer: `For plain figures, yes. In tables.xlsx, the amounts are stored as numbers. ${STATEMENT_TEXT_CELLS}. The CSV files are plain text, so the program that opens them decides.`,
+      },
+      {
+        question: "Why are my transactions split across several sheets?",
+        answer: `Each page is read on its own. Tick ${COMBINE_TABLES_LABEL} and run it again: page 2 and later pages are joined under page 1, without the repeated header row.`,
+      },
+      {
+        question: "What if my statement is a scan?",
+        answer: `Tick “${WORD_OCR_LABEL}” and pick the languages printed on it: our server recognises the words first and extracts the table in the same job. Check every figure, since recognition can misread one.`,
+      },
+      {
+        question: "Do I need an account?",
+        answer: `No. Open ${nameOf("extract-tables")}, add the statement and download the ZIP.`,
+      },
+    ],
+    published: "2026-12-06",
+    updated: "2026-12-06",
+  },
+  // Added 2026-12-06 (audit catalogue-missing-tools#11): a "make an
+  // electronic signature" page on Sign PDF's own signature panel. Its title
+  // is built on what only it covers (photo clean-up, saved signatures, the
+  // kind of signature), not on "sign a PDF", which is how-to-sign-a-pdf's
+  // search; the two link each other through their shared tools. The
+  // "signature generator" and "transparent signature" keywords were dropped
+  // in review: that search wants an image file, which Sign PDF does not give. It promises no signature image download and no
+  // certificate signature, because Sign PDF offers neither:
+  // signature-guide.test.ts bans those claims while its probe finds no
+  // download in the panel, and holds every quoted label to the panel.
+  {
+    slug: "how-to-make-an-electronic-signature",
+    title: "Make an electronic signature: draw, type or use a photo",
+    description:
+      "Draw or type your signature, or use a photo of it with the paper made see-through, keep it in your browser for next time, and place it on a PDF.",
+    tools: ["sign-pdf", "request-signatures"],
+    keywords: [
+      "make an electronic signature",
+      "create a signature online",
+      "type my signature",
+      "draw a signature online",
+      "sign a pdf with a photo of my signature",
+      "save my signature for next time",
+    ],
+    intro: [
+      `To make an electronic signature, open ${nameOf("sign-pdf")} and add the PDF you want to sign; the signature panel opens above the pages. Draw your signature with a mouse, a pen or a fingertip, type your name and pick a style, or pick a photo or scan of the signature you already use. Then press “Use signature” and click where it goes on the page.`,
+      "It all happens in your browser tab: neither the PDF nor the signature you make is sent to pdf.xyz.",
+      "What you make is your signature as it looks, placed into the PDF. It is not given to you as a separate image file, and it is not a certificate-based digital signature; the last section says what that means.",
+    ],
+    steps: [
+      `Open the ${nameOf("sign-pdf")} tool and drop your PDF on the box, or click it to pick one. The pages appear with the signature panel above them.`,
+      `To draw, choose “${SIGNATURE_SOURCE_LABEL.draw}” and sign on the pad with a mouse, a pen or your fingertip. Clear starts again.`,
+      `To type, choose “${SIGNATURE_SOURCE_LABEL.type}”, write your name and pick a style: ${signatureStyles}. For a drawn or typed signature, pick the ink: ${signatureInks}.`,
+      `To use the signature you sign with on paper, write it in dark ink on plain white paper, take a photo or scan of it, choose the tab after “${SIGNATURE_SOURCE_LABEL.type}” and drop the image on the “Drop a signature image” box. Leave “Remove paper background” ticked, so only the ink lands on the page.`,
+      "Tick “Save for next time” to keep the signature in this browser, then press “Use signature”.",
+      "Click on the page where it goes, drag it into place and drag a corner to resize it. Then press Apply & download to save the signed PDF.",
+    ],
+    sections: [
+      {
+        id: "draw-type-or-picture",
+        heading: "Draw, type or use a picture",
+        body: [
+          "Drawing gives a mark in your own hand, and on a phone you can sign with a fingertip. Each drawing is cropped to its ink, so no empty pad comes with it.",
+          `Typing is quickest. The handwriting styles, ${handwritingStyles}, set your name in a real handwriting font that is embedded in the PDF. ${SIGNATURE_STYLE_LABEL.signature} sets a name written in the Western European alphabet in an italic serif, and ${SIGNATURE_STYLE_LABEL.print} is a plain printed name; a name in another script is set in one upright face whichever style you pick.`,
+          "A picture is the way to use the exact signature you already sign with on paper.",
+        ],
+      },
+      {
+        id: "clean-up-a-photo",
+        heading: "Clean up a photo of your signature",
+        body: [
+          "A photo or scan of your signature is cropped to the ink, and “Remove paper background”, ticked for any picture with no see-through areas, makes the paper around the ink see-through, so the page shows through instead of a white or grey box.",
+          "It works best with dark ink on light paper. If it cannot find any ink, it says so instead of placing a blank picture. Untick the box to keep the paper as it was photographed. A PNG that already has a see-through background goes on as it is.",
+        ],
+      },
+      {
+        id: "keep-it-for-next-time",
+        heading: "Keep it for next time",
+        body: [
+          `Tick “Save for next time” before you press “Use signature”, and the signature is kept in this browser's own storage on this device; it is not sent to pdf.xyz. The panel lists up to ${MAX_SAVED_SIGNATURES} under “Saved on this device”, each with a button to use it and one to delete it.`,
+          "Clearing this site's data in your browser removes them, and another browser or device does not see them.",
+        ],
+      },
+      {
+        id: "what-kind-of-signature",
+        heading: "What kind of signature this makes",
+        body: [
+          `${nameOf("sign-pdf")} makes a visual electronic signature: your drawn, typed or pictured signature placed on the page, with no certificate, no digital ID and no seal that shows later changes.`,
+          "If a form or an organisation asks for a certificate-based digital signature, this does not make one.",
+          "Your signature is not offered as a separate image file to download: it goes into the PDF you sign, and a saved one stays in this browser.",
+          `When someone else needs to sign, ${nameOf("request-signatures")} prepares the PDF with a named field for each signer, for you to send yourself.`,
+        ],
+      },
+    ],
+    faq: [
+      {
+        question: "Can I download my signature as an image?",
+        answer:
+          "No. Sign PDF places the signature you make into the PDF and does not offer it as a separate image file. Tick “Save for next time” to keep it in this browser for your next document.",
+      },
+      {
+        question: "Is my signature sent to pdf.xyz?",
+        answer:
+          "No. The signature is made and placed in your browser tab, and a saved one is kept only in this browser's storage on this device.",
+      },
+      {
+        question: "Is this a digital signature?",
+        answer:
+          "It is an electronic signature, not a certificate-based digital signature: it shows your signature on the page but carries no certificate or digital ID.",
+      },
+      {
+        question: "Will there be a white box around a photo of my signature?",
+        answer:
+          "Not with “Remove paper background” ticked, which it is for a photo or scan: the paper around the ink is made see-through. Dark ink on light paper works best.",
+      },
+      {
+        question: "How large can the PDF be?",
+        answer: `Up to ${ceilingMb("sign-pdf")} MB per file.`,
+      },
+    ],
+    published: "2026-12-06",
+    updated: "2026-12-06",
   },
 ];
