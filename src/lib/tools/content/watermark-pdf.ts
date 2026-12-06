@@ -15,8 +15,8 @@ import {
   WATERMARK_TILE_SPACINGS,
 } from "@/lib/pdf/watermark";
 import { MIN_READABLE_WATERMARK_PT } from "@/lib/tools/watermark-readability";
+import { MAX_TILES_PER_PAGE } from "@/lib/pdf/stamp-tiles";
 import {
-  MAX_TILES_PER_PAGE,
   STAMP_FONT_FAMILIES,
   STAMP_FONT_LABELS,
   STAMP_POSITIONS,

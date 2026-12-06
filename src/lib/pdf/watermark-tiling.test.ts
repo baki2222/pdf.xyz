@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
-import { tilePlacements } from "./stamp";
+import { STAMP_TILES_CHUNK, tilePlacements } from "./stamp-tiles";
 import { watermarkPdf, watermarkPreviewLayout } from "./watermark";
 import { PDFJS_DOCUMENT_DEFAULTS } from "./wasm-assets";
 
@@ -10,11 +10,11 @@ import { PDFJS_DOCUMENT_DEFAULTS } from "./wasm-assets";
  * Tiled watermark spacing and rows (audit watermark-pdf#4, 2026-11-06).
  *
  * THE DEFAULT IS PINNED FIRST. Normal spacing with offset rows is what Tile
- * across the page drew before this change, and `stamp.ts` is also loaded by
- * the worker, so the placements for a spread of pages, sizes and tilts are
- * hashed here. The hashes were recorded from the code BEFORE the options
- * existed (fix/audit-w5-w5b, 2026-12-06); a change to the default layout
- * fails them.
+ * across the page drew before this change, so the placements for a spread of
+ * pages, sizes and tilts are hashed here. The hashes were recorded from the
+ * code BEFORE the options existed (fix/audit-w5-w5b, 2026-12-06), when the
+ * tiling lived in `stamp.ts`; it moved to `stamp-tiles.ts` unchanged, and a
+ * change to the default layout fails them.
  *
  * Then the options are read back from the SAVED file with pdf.js: copies per
  * page (Tight > Normal > Loose), and each row's left-most x (Straight rows
@@ -270,5 +270,40 @@ describe("tiled watermark: a page that reaches the copy cap is still covered", (
     const ys = placements.map((p) => p.y);
     expect(Math.min(...ys)).toBeLessThan(3370 * 0.15);
     expect(Math.max(...ys)).toBeGreaterThan(3370 * 0.8);
+  });
+});
+
+/**
+ * A mark with no size (verify of fix/audit-w5-w5b, 2026-12-06). The spread
+ * above widens the gap until the copies fit under the cap; the gap is a
+ * multiple of the mark's size, so a 0 x 0 mark never widened and the loop
+ * never ended (`npx tsx` killed by `timeout 20`). The page cannot ask for
+ * one (a text mark is as tall as its font size), but the exported function
+ * must still stop: it now refuses, naming its module, at once.
+ */
+describe("tiled watermark: a mark with no size is refused, not looped on", () => {
+  const box = { x: 0, y: 0, width: 600, height: 800 };
+
+  it("0 x 0 throws instead of hanging", () => {
+    expect(() =>
+      tilePlacements({ box, pageRotation: 0, width: 0, height: 0, tilt: 45 }),
+    ).toThrow(STAMP_TILES_CHUNK);
+  });
+
+  it("positive control: a mark with only one side still tiles", () => {
+    for (const [width, height] of [
+      [10, 0],
+      [0, 10],
+    ] as const) {
+      const placements = tilePlacements({
+        box,
+        pageRotation: 0,
+        width,
+        height,
+        tilt: 45,
+      });
+      expect(placements.length, `${width} x ${height}`).toBeGreaterThan(1);
+      expect(placements.length).toBeLessThanOrEqual(400);
+    }
   });
 });

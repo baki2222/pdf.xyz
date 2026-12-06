@@ -5,8 +5,9 @@
  * smallest text size it drew (`WatermarkReport.smallestFontSize`). This adds
  * a WARNING, not a floor: the mark is still drawn at the size that fits.
  *
- * Its own module, imported by the editor and the batch only, so the words
- * cost no page's first load.
+ * Its own module, imported by the editor, the batch and the tool's page copy.
+ * The editor is in the watermark page's first load, so these words are too
+ * (that page only; measured with the rest of lane w5b's growth).
  */
 
 /**

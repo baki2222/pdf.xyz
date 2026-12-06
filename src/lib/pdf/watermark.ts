@@ -22,7 +22,6 @@ import {
   resolveAlign,
   stampProducer,
   tiltedSpan,
-  tilePlacements,
   toRgb,
   viewerSize,
   visibleBox,
@@ -32,6 +31,7 @@ import {
   type StampPlacement,
   type StampPosition,
 } from "./stamp";
+import { tilePlacements } from "./stamp-tiles";
 
 /**
  * Content isolation (`./content-isolation`) runs only when a page is written,

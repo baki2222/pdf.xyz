@@ -46,6 +46,7 @@ import { RESIZE_PREVIEW_CHUNK } from "@/components/tools/runner/resize-preview";
 import { PAGE_NUMBERS_PREVIEW_CHUNK } from "@/components/tools/runner/page-numbers-preview";
 import { WATERMARK_RECIPIENTS_CHUNK } from "@/components/tools/runner/watermark-recipients";
 import { PAGE_TEXT_BOXES_CHUNK } from "@/lib/pdf/page-text-boxes";
+import { STAMP_TILES_CHUNK } from "@/lib/pdf/stamp-tiles";
 import { RESULT_ENDING_CHUNK } from "@/components/intent/result-ending-chunk";
 import { AI_RESULT_CHUNK } from "@/components/tools/ai-result-chunk";
 import { AI_EXTRACT_SCHEMAS_CHUNK } from "@/components/tools/ai-extract-schemas-chunk";
@@ -458,6 +459,20 @@ const OUR_LAZY: LazyLibrary[] = [
     marker: PAGE_STAMP_PREVIEW_CHUNK,
     why: "Header & Footer, Overlay PDF, Resize PDF and Add Page Numbers fetch their previews when a file is open; no page draws a preview before that",
     allowedAtLoad: {},
+  },
+  // Verify of lane w5b (2026-12-06): tiling lived in stamp.ts, which is in
+  // the first load of 18 tool pages, and webpack keeps an export in every
+  // chunk that carries its module once any page uses it, so all 18 carried
+  // the watermark's tiling (+55 to +64 B gz each for its spacing options).
+  // It moved to stamp-tiles.ts; only the watermark page may load it.
+  {
+    what: "the watermark's tiling",
+    marker: STAMP_TILES_CHUNK,
+    why: "only Add Watermark tiles a mark across the page",
+    allowedAtLoad: {
+      "tools/watermark-pdf.html":
+        "its runner draws the tiled preview from the engine",
+    },
   },
   // Audit page-numbers#7 (2026-12-06): Add Page Numbers' page preview.
   {

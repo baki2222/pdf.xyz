@@ -2,7 +2,11 @@ import type { isolatePageContent as IsolatePageContent } from "./content-isolati
 import { loadPdfLib } from "./pdf-lib";
 import { PdfEngineError } from "./engine";
 import { outputName } from "./files";
-import { numberingPlan } from "./page-plan";
+import {
+  numberingPlan as countedPlan,
+  type NumberingPlan,
+  type PagePlanOptions,
+} from "./page-plan";
 import { PageRangeError, parsePageList } from "./ranges";
 import {
   formatNumeral,
@@ -385,11 +389,33 @@ export function pageNumberPlanProblem(
 }
 
 /**
- * Which pages carry which number. Shared with Header & Footer, so the two
- * tools cannot disagree about what Start on page, First number, a blank cover
- * or skipped last pages mean; re-exported here for the runner and its tests.
+ * Which pages carry which number. The counting is `page-plan.ts`'s, shared
+ * with Header & Footer, so the two tools cannot disagree about what Start on
+ * page, First number, a blank cover or skipped last pages mean.
+ *
+ * `pages` is Add Page Numbers' own (audit page-numbers#5, 2026-11-06): only
+ * these pages (0-based) carry a number; the others are counted as before but
+ * left blank, so a listed page shows the number it would have had, and
+ * {total} is the last number printed on a listed page. It is applied here,
+ * not in `page-plan.ts`: in `page-plan.ts` it rode Header & Footer's first
+ * load too (+116 B gz on that page's shared chunk, measured lane w5b).
  */
-export { numberingPlan, type NumberingPlan } from "./page-plan";
+export function numberingPlan(
+  pageCount: number,
+  options: PagePlanOptions & { pages?: readonly number[] } = {},
+): NumberingPlan {
+  const plan = countedPlan(pageCount, options);
+  if (!options.pages) return plan;
+  const listed = new Set(options.pages);
+  const stamps = plan.stamps.filter((s) => listed.has(s.index));
+  const main = stamps.filter((s) => !s.front);
+  return {
+    ...plan,
+    stamps,
+    total: main.length > 0 ? main[main.length - 1]!.n : plan.total,
+  };
+}
+export type { NumberingPlan };
 
 const MIRROR: Record<HAlign, HAlign> = {
   left: "right",

@@ -29,13 +29,6 @@ export interface PagePlanOptions {
    * means one run, exactly as before (audit page-numbers#1, 2026-11-29).
    */
   frontMatter?: number;
-  /**
-   * Only these pages (0-based) carry a stamp; the others are counted as
-   * before but left blank, so a listed page shows the number it would have
-   * had (audit page-numbers#5, 2026-11-06). {total} is then the last number
-   * printed on a listed page. Absent means every counted page, as before.
-   */
-  pages?: readonly number[];
 }
 
 export interface NumberingPlan {
@@ -83,13 +76,5 @@ export function numberingPlan(
     if (options.skipCover && index === 0) continue;
     stamps.push({ index, n: startAt + (index - mainStart) });
   }
-  if (!options.pages) return { stamps, total, frontTotal: front };
-  const listed = new Set(options.pages);
-  const kept = stamps.filter((s) => listed.has(s.index));
-  const main = kept.filter((s) => !s.front);
-  return {
-    stamps: kept,
-    total: main.length > 0 ? main[main.length - 1]!.n : total,
-    frontTotal: front,
-  };
+  return { stamps, total, frontTotal: front };
 }
