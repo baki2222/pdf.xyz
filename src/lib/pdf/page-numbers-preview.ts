@@ -48,6 +48,11 @@ export interface PageNumberPreview {
     height: number;
     ascent: number;
     size: number;
+    /**
+     * Whether the face the run picks is bold. Bold ticked is not enough: a
+     * script only a regular Noto face can draw is set regular.
+     */
+    bold: boolean;
   } | null;
   /** The box behind the label, from the sheet's top-left, or null. */
   box: {
@@ -133,7 +138,16 @@ export async function pageNumberPreview(
   const descent = height - ascent;
   return {
     sheet,
-    label: { text, x: anchor.vx, baseline, width, height, ascent, size },
+    label: {
+      text,
+      x: anchor.vx,
+      baseline,
+      width,
+      height,
+      ascent,
+      size,
+      bold: /bold/i.test(font.name),
+    },
     box: options.background
       ? {
           x: anchor.vx - pad,

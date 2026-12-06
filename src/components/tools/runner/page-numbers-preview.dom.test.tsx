@@ -80,12 +80,15 @@ async function loaded(pages: number): Promise<LoadedPdf> {
 }
 
 /** The text box a preview figure draws, in sheet points. */
-function textBox(testId: string): { x: number; width: number } | null {
+function textBox(
+  testId: string,
+): { x: number; width: number; bold?: boolean } | null {
   const canvas = screen.getByTestId(testId);
   const marks = JSON.parse(canvas.getAttribute("data-marks") ?? "[]") as {
     kind: string;
     x: number;
     width: number;
+    bold?: boolean;
   }[];
   return marks.find((m) => m.kind === "text") ?? null;
 }
@@ -158,7 +161,19 @@ describe("Add Page Numbers: page preview and Bold (audit page-numbers#7)", () =>
       );
       // Health: no italic is offered, since no stamp face has one.
       expect(screen.queryByRole("checkbox", { name: /italic/i })).toBeNull();
+      // The preview draws regular first, then bold once Bold is ticked
+      // (review of fix/audit-w5-w5b: dropping the preview's bold mark
+      // stayed green while only the file was checked).
+      await waitFor(
+        () => expect(textBox("page-numbers-preview-first")).not.toBeNull(),
+        { timeout: WAIT_MS },
+      );
+      expect(textBox("page-numbers-preview-first")!.bold).toBeUndefined();
       fireEvent.click(screen.getByRole("checkbox", { name: /^Bold/ }));
+      await waitFor(
+        () => expect(textBox("page-numbers-preview-first")!.bold).toBe(true),
+        { timeout: WAIT_MS },
+      );
       fireEvent.click(screen.getByRole("button", { name: /Add page numbers/ }));
       fireEvent.click(
         await screen.findByRole(

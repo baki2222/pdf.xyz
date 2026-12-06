@@ -6,7 +6,8 @@ import {
   decodePDFRawStream,
   degrees,
 } from "pdf-lib";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { useNodeFontSource } from "@/tests/unicode-fonts";
 import {
   addPageNumbers,
   numberingPlan,
@@ -171,3 +172,72 @@ describe("Add Page Numbers' preview matches the saved file", () => {
 /** Recorded from origin/main 7ebb795b's engine (no weight option). */
 const RECORDED_DEFAULT_HASH =
   "af2e32d5d0ec4f1587d45659416e8bb1cef1f0da29629940affe6b1d58311eb7";
+
+/**
+ * Bold is a face, not a wish (review of fix/audit-w5-w5b, 2026-12-06). Only
+ * the Helvetica, Times and Courier families have a bold face; a label in a
+ * script they cannot draw (Bengali here) is set in its regular Noto face,
+ * Bold ticked or not. The preview drew canvas bold from the CHECKBOX, so it
+ * showed bold numbers the file did not have. The preview now says bold only
+ * when the face the run picks is bold: held to the font pdf.js reads from
+ * the saved file, both ways.
+ */
+describe("the preview's Bold is the face the file is set in", () => {
+  let restore: () => void;
+  beforeEach(() => {
+    restore = useNodeFontSource();
+  });
+  afterEach(() => restore());
+
+  for (const [name, format, savedBold] of [
+    ["Latin", "Page {n}", true],
+    ["Bengali", "\u09aa\u09c3\u09b7\u09cd\u09a0\u09be {n}", false],
+  ] as const) {
+    it(`${name} with Bold ticked: preview bold = ${savedBold}, as the saved file`, async () => {
+      const bytes = await blank(2);
+      const options: PageNumberOptions = { format, weight: "bold" };
+      const saved = (await found(await addPageNumbers(bytes, options)))[0]!;
+      // Health: the saved face is the one this case is about.
+      expect(saved.font).toMatch(name === "Latin" ? /Helvetica/ : /Bengali/);
+      expect(/bold/i.test(saved.font)).toBe(savedBold);
+      const preview = await pageNumberPreview(bytes, 0, options);
+      expect(preview.label!.bold).toBe(savedBold);
+    });
+  }
+
+  it("Bold left off previews regular", async () => {
+    const preview = await pageNumberPreview(await blank(1), 0, {});
+    expect(preview.label!.bold).toBe(false);
+  });
+});
+
+/**
+ * The preview's size and margin are the run's at every setting, not only
+ * the defaults (review of fix/audit-w5-w5b, 2026-12-06: the preview copies
+ * addPageNumbers' clamps, and the first test above checks one size). Sizes
+ * and margins at, inside and past both clamps, each read back from the
+ * saved file.
+ */
+describe("the preview follows the run's size and margin clamps", () => {
+  for (const [fontSize, margin] of [
+    [2, 0],
+    [6, 10],
+    [30, 120],
+    [96, 240],
+    [200, 600],
+  ] as const) {
+    it(`font size ${fontSize}, margin ${margin}`, async () => {
+      const bytes = await blank(1);
+      const options: PageNumberOptions = {
+        format: "{n}",
+        position: "top-left",
+        fontSize,
+        margin,
+      };
+      const saved = (await found(await addPageNumbers(bytes, options)))[0]!;
+      const preview = await pageNumberPreview(bytes, 0, options);
+      expect(preview.label!.x).toBeCloseTo(saved.x, 1);
+      expect(preview.label!.baseline).toBeCloseTo(saved.baseline, 1);
+    });
+  }
+});

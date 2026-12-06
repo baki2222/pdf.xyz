@@ -32,11 +32,7 @@ function describe(page: number, plan: Planned | null): string {
   return `Page ${page} with ${plan.label.text}${plan.mirrored ? ", on the other side for facing pages" : ""}`;
 }
 
-function marksOf(
-  plan: Planned | null,
-  colorHex: string,
-  bold: boolean,
-): StampPreviewMark[] {
+function marksOf(plan: Planned | null, colorHex: string): StampPreviewMark[] {
   if (!plan?.label) return [];
   const { label } = plan;
   const marks: StampPreviewMark[] = [];
@@ -55,7 +51,9 @@ function marksOf(
     size: label.size,
     width: label.width,
     color: colorHex,
-    ...(bold ? { bold: true } : {}),
+    // Bold only when the face the run picks is bold, not when the box is
+    // ticked: a Bengali label stays regular in the file.
+    ...(label.bold ? { bold: true } : {}),
     box: {
       x: label.x,
       y: label.baseline - label.ascent,
@@ -105,7 +103,6 @@ export function PageNumbersPreview({
     };
   }, [bytes, key, shown]);
 
-  const bold = options.weight === "bold";
   if (shown.length === 0)
     return (
       <p className="text-muted text-xs">
@@ -120,7 +117,7 @@ export function PageNumbersPreview({
     >
       {shown.map((index, i) => {
         const plan = planned?.plans[i] ?? null;
-        const marks = marksOf(plan, colorHex, bold);
+        const marks = marksOf(plan, colorHex);
         return (
           <PageStampPreview
             key={index}

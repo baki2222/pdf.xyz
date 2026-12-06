@@ -25,7 +25,8 @@ import {
  *
  * It draws on a canvas, so what a reader sees is pixels a test can read
  * (`e2e/page-stamp-preview.spec.ts` reads ink inside each mark's box);
- * `data-marks` lists the boxes in sheet points for that reading.
+ * `data-marks` lists the boxes in sheet points for that reading, and marks
+ * a text mark drawn bold.
  */
 
 const PIXEL_RATIO = 2;
@@ -237,7 +238,11 @@ export function PageStampPreview({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
-  const boxes = marks.map((m) => ({ kind: m.kind, ...m.box }));
+  const boxes = marks.map((m) => ({
+    kind: m.kind,
+    ...m.box,
+    ...(m.kind === "text" && m.bold ? { bold: true } : {}),
+  }));
   return (
     <figure
       className="flex flex-col items-center gap-2"
