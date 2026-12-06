@@ -26,6 +26,8 @@ import { describe, expect, it } from "vitest";
 import JSZip from "jszip";
 import { guides } from "./catalog";
 import {
+  STATEMENT_ISO_DATE,
+  STATEMENT_NAMED_DATES,
   STATEMENT_TEXT_CELLS,
   STATEMENT_TEXT_CODES,
   STATEMENT_TEXT_DATES,
@@ -158,13 +160,16 @@ interface Claim {
   ) => string[] | Promise<string[]>;
 }
 
+type Stored = "date" | "number" | "text";
+
 /**
  * How each of `cells` is stored in the tables.xlsx a reader downloads: the
- * ZIP writer's workbook, read back by the separate reader.
+ * ZIP writer's workbook, read back by the separate reader. A number whose
+ * format shows a day or a year is a date.
  */
 async function storedAs(
   cells: readonly string[],
-): Promise<Map<string, "number" | "text">> {
+): Promise<Map<string, Stored>> {
   const zip = await JSZip.loadAsync(
     await buildTablesZip([
       { pageNumber: 1, rows: [["Value"], ...cells.map((c) => [c])] },
@@ -173,40 +178,62 @@ async function storedAs(
   const sheet = await readXlsxSheet(
     await zip.file("tables.xlsx")!.async("uint8array"),
   );
-  const out = new Map<string, "number" | "text">();
+  const out = new Map<string, Stored>();
   sheet.rows.slice(1).forEach((row, i) => {
-    out.set(cells[i]!, row.cells[0]?.type ?? "text");
+    const cell = row.cells[0];
+    out.set(
+      cells[i]!,
+      !cell || cell.type === "text"
+        ? "text"
+        : /[dy]/.test(cell.format)
+          ? "date"
+          : "number",
+    );
   });
   return out;
 }
 
-/**
- * The examples the guide NAMES as staying text, each spelled the ways a
- * statement prints it (a suffix in either case, after a lakh-scale figure).
+/*
+ * THE RULE THE GUIDE STATES, written from its words, sharing no code with
+ * the writer (`parseSheetNumber`): a date is a real date only as 2026-01-05,
+ * or as the day, the month's English name written as Jan or January, and a
+ * four-digit year; any letter beside an amount keeps it text.
+ *
+ * History (2026-12-06, verify of lane w5e): this file first held a 13-cell
+ * corpus typed by hand, and a `dateShape` that only saw title-case months,
+ * while the copy said "a date printed as 05 Jan 2026 becomes a real date"
+ * and listed the shapes that stay text. The verifier added `05 JAN 2026`,
+ * `05-Jan-26` and `Jan 05, 2026`: all three are text, none was named. A
+ * typed corpus cannot see a spelling its author did not think of, so the
+ * corpora below are GENERATED from the parts a statement date or amount is
+ * spelled with, and the old hand-typed cells are kept as seeds.
  */
-const NAMED_TEXT_EXAMPLES: readonly string[] = [
-  ...STATEMENT_TEXT_SUFFIXES.flatMap((s) => [
-    `1,250.00 ${s}`,
-    `89,310.25 ${s.toUpperCase()}`,
-  ]),
-  ...STATEMENT_TEXT_CODES.map((c) => `${c} 1,250.00`),
-  ...STATEMENT_TEXT_DATES,
+const MONTH_WORDS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
 ];
+const RULE_MONTH = new RegExp(
+  `^(?:${MONTH_WORDS.join("|")}|${MONTH_WORDS.map((m) => m.slice(0, 3)).join("|")})$`,
+);
+function ruleSaysDate(cell: string): boolean {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(cell)) return true;
+  const parts = /^(\d{1,2}) (\S+) (\d{4})$/.exec(cell);
+  return !!parts && RULE_MONTH.test(parts[2]!);
+}
+const ruleSaysAmountIsText = (cell: string) => /\p{L}/u.test(cell);
 
-/**
- * Common statement cells that the XLSX writer keeps as TEXT (review of #11,
- * 2026-12-06: each was run through `parseSheetNumber`). The guide must name
- * every one of them, by its mark or by its date shape, and every name must
- * reach one of them (rule 1, both directions).
- */
-const STATEMENT_TEXT_CORPUS: readonly string[] = [
-  "89,310.25 Cr",
-  "89,310.25 Dr",
-  "1,250.00 CR",
-  "4,310.25 DR",
-  "BDT 1,250.00",
-  "Tk 1,250.00",
-  "Tk 85,000.00",
+/** The cells typed by hand on 2026-12-06, kept as seeds. */
+const HAND_TYPED_DATES = [
   "05-Jan-2026",
   "31-Dec-2025",
   "05-01-2026",
@@ -214,23 +241,100 @@ const STATEMENT_TEXT_CORPUS: readonly string[] = [
   "31.12.2025",
   "05/01/2026",
 ];
+const HAND_TYPED_AMOUNTS = [
+  "89,310.25 Cr",
+  "89,310.25 Dr",
+  "1,250.00 CR",
+  "4,310.25 DR",
+  "BDT 1,250.00",
+  "Tk 1,250.00",
+  "Tk 85,000.00",
+];
 
-/** A date's shape: digits as 0, an English month abbreviation as Mon. */
-const dateShape = (s: string) =>
-  s
-    .replace(/\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/g, "Mon")
-    .replace(/\d/g, "0");
+/**
+ * Every date spelling built from: a day (one or two digits), a month (three
+ * months, each as Jan / January / JAN / JANUARY / jan, Sept, or its number),
+ * a two- or four-digit year, in day-month-year, month-day-year and
+ * year-month-day order, with each separator a statement uses. Day 30 exists
+ * in every month used, so every cell is a date that exists.
+ */
+function dateCorpus(): string[] {
+  const months: { names: string[]; numbers: string[] }[] = [
+    ["January", "01"],
+    ["September", "09"],
+    ["December", "12"],
+  ].map(([full, num]) => {
+    const abbr = full!.slice(0, 3);
+    return {
+      names: [
+        abbr,
+        full!,
+        abbr.toUpperCase(),
+        full!.toUpperCase(),
+        abbr.toLowerCase(),
+        ...(full === "September" ? ["Sept"] : []),
+      ],
+      numbers: [num!, String(Number(num))],
+    };
+  });
+  const out = new Set<string>(HAND_TYPED_DATES);
+  for (const day of ["5", "05", "30"])
+    for (const { names, numbers } of months)
+      for (const year of ["2026", "26"]) {
+        for (const sep of [" ", "-", "/", "."]) {
+          for (const m of [...names, ...numbers]) {
+            out.add(`${day}${sep}${m}${sep}${year}`);
+            out.add(`${year}${sep}${m}${sep}${day}`);
+          }
+        }
+        for (const m of names) {
+          out.add(`${m} ${day}, ${year}`);
+          out.add(`${m} ${day} ${year}`);
+        }
+      }
+  return [...out];
+}
 
-/** Which names of the guide's (suffix, code or date) cover `cell`. */
-function namesFor(cell: string): string[] {
-  const suffix = STATEMENT_TEXT_SUFFIXES.filter((s) =>
-    new RegExp(`\\s${s}$`, "i").test(cell),
-  );
-  const code = STATEMENT_TEXT_CODES.filter((c) => cell.startsWith(`${c} `));
-  const date = STATEMENT_TEXT_DATES.filter(
-    (d) => dateShape(d) === dateShape(cell),
-  );
-  return [...suffix, ...code, ...date];
+/**
+ * Every amount spelling built from four amounts (thousands and lakh
+ * grouping) and the marks a statement prints beside them, before or after,
+ * with and without a space; plus the letter-free spellings the writer
+ * reads as numbers (a currency symbol, an accounting negative).
+ */
+function amountCorpus(): string[] {
+  const amounts = ["1,250.00", "89,310.25", "1,25,000.00", "85,000.00"];
+  const marks = ["Cr", "Dr", "CR", "DR", "cr", "BDT", "Tk", "Tk.", "Rs", "USD"];
+  const out = new Set<string>(HAND_TYPED_AMOUNTS);
+  for (const a of amounts) {
+    for (const m of marks)
+      for (const s of [" ", ""]) {
+        out.add(`${a}${s}${m}`);
+        out.add(`${m}${s}${a}`);
+      }
+    for (const plain of [a, `৳${a}`, `$${a}`, `(${a})`, `${a}-`])
+      out.add(plain);
+  }
+  return [...out];
+}
+
+/** Cells where the stated rule and the downloaded workbook disagree. */
+function dateDisagreements(
+  cells: readonly string[],
+  stored: Map<string, Stored>,
+  rule: (cell: string) => boolean = ruleSaysDate,
+): string[] {
+  return cells
+    .filter((c) => rule(c) !== (stored.get(c) === "date"))
+    .map((c) => `${c} is stored as ${stored.get(c)}`);
+}
+function amountDisagreements(
+  cells: readonly string[],
+  stored: Map<string, Stored>,
+  ruleIsText: (cell: string) => boolean = ruleSaysAmountIsText,
+): string[] {
+  return cells
+    .filter((c) => ruleIsText(c) !== (stored.get(c) === "text"))
+    .map((c) => `${c} is stored as ${stored.get(c)}`);
 }
 
 /** Every guide string that says the amounts are numbers, without the exceptions. */
@@ -289,17 +393,14 @@ const CLAIMS: readonly Claim[] = [
       ),
   },
   {
-    id: "in tables.xlsx the amounts are numbers and a date such as 05 Jan 2026 is a real date",
-    states:
-      /\btables\.xlsx\b[^.]*\bnumbers?\b[^.]*\b05 Jan 2026\b[^.]*\breal date\b/i,
+    id: "in tables.xlsx the amounts are stored as numbers",
+    states: /\btables\.xlsx\b[^.]*\bamounts are stored as numbers\b/i,
     holds: (one) => {
       const problems: string[] = [];
       for (const row of one.sheet.rows.slice(1)) {
         for (const cell of row.cells) {
           if (cell.column >= 2 && cell.type !== "number")
             problems.push(`${cell.ref} "${cell.value}" is ${cell.type}`);
-          if (cell.column === 0 && !/d/.test(cell.format))
-            problems.push(`${cell.ref} "${cell.value}" is not a date`);
         }
       }
       const amount = one.sheet.rows
@@ -310,13 +411,60 @@ const CLAIMS: readonly Claim[] = [
     },
   },
   {
-    id: "an amount with Cr or Dr after it or a code before it, and a date such as 05-Jan-2026, stay text",
-    states: /\bamount with\b[^.]*\bstays text\b/i,
-    holds: async () => {
-      const stored = await storedAs(NAMED_TEXT_EXAMPLES);
-      return NAMED_TEXT_EXAMPLES.filter((c) => stored.get(c) !== "text").map(
-        (c) => `"${c}" is stored as a number, yet the guide says it stays text`,
+    id: "a date is a real date only as 2026-01-05, or as the day, Jan or January, and a four-digit year",
+    states:
+      /\breal date only when\b[^.]*\b2026-01-05\b[^.]*\bJan or January\b[^.]*\bfour-digit year\b/i,
+    holds: async (one) => {
+      const problems: string[] = [];
+      // The statement's own Date column (05 Jan 2026 and the like).
+      for (const row of one.sheet.rows.slice(1))
+        for (const cell of row.cells)
+          if (cell.column === 0 && !/d/.test(cell.format))
+            problems.push(`${cell.ref} "${cell.value}" is not a date`);
+      const named = [STATEMENT_ISO_DATE, ...STATEMENT_NAMED_DATES];
+      const corpus = [...new Set([...dateCorpus(), ...named])];
+      const stored = await storedAs(corpus);
+      problems.push(
+        ...named
+          .filter((d) => stored.get(d) !== "date")
+          .map((d) => `the guide's example ${d} is stored as ${stored.get(d)}`),
+        ...dateDisagreements(corpus, stored),
       );
+      return problems;
+    },
+  },
+  {
+    id: "any other date stays text",
+    states: /\bany other date stays text\b/i,
+    holds: async () => {
+      const stored = await storedAs(STATEMENT_TEXT_DATES);
+      return STATEMENT_TEXT_DATES.filter((d) => stored.get(d) !== "text").map(
+        (d) => `"${d}" is stored as ${stored.get(d)}, yet the guide says text`,
+      );
+    },
+  },
+  {
+    id: "an amount with letters next to it stays text, such as Cr or Dr after it or BDT or Tk before it",
+    states: /\bamount with letters next to it stays text\b/i,
+    holds: async () => {
+      const named = [
+        ...STATEMENT_TEXT_SUFFIXES.flatMap((s) => [
+          `1,250.00 ${s}`,
+          `89,310.25 ${s.toUpperCase()}`,
+        ]),
+        ...STATEMENT_TEXT_CODES.map((c) => `${c} 1,250.00`),
+      ];
+      const corpus = [...new Set([...amountCorpus(), ...named])];
+      const stored = await storedAs(corpus);
+      return [
+        ...named
+          .filter((c) => stored.get(c) !== "text")
+          .map(
+            (c) =>
+              `"${c}" is stored as ${stored.get(c)}, yet the guide says text`,
+          ),
+        ...amountDisagreements(corpus, stored),
+      ];
     },
   },
   {
@@ -458,36 +606,87 @@ describe("the bank-statement guide's claims hold for a real statement", () => {
     expect(numbersWithoutExceptions([shipped])).toEqual([shipped]);
   });
 
-  it("the guide names every common statement cell that stays text, and every name reaches one", async () => {
-    // Health: the corpus is TRUE — each cell really is stored as text.
-    const stored = await storedAs(STATEMENT_TEXT_CORPUS);
-    expect(STATEMENT_TEXT_CORPUS.length).toBeGreaterThanOrEqual(10);
+  it("the guide's date and amount rule matches the workbook for every generated spelling, both directions", async () => {
+    const dates = dateCorpus();
+    const amounts = amountCorpus();
+    const stored = await storedAs([...dates, ...amounts]);
+    // Health: the corpora are plausibly sized (a generator bug that
+    // collapses them would pass vacuously; one that explodes them would be
+    // slow and unexplained), and both outcomes occur in each.
+    expect(dates.length).toBeGreaterThanOrEqual(500);
+    expect(dates.length).toBeLessThanOrEqual(5000);
+    expect(amounts.length).toBeGreaterThanOrEqual(100);
+    expect(amounts.length).toBeLessThanOrEqual(1000);
+    const realDates = dates.filter((d) => stored.get(d) === "date");
+    expect(realDates.length).toBeGreaterThanOrEqual(10);
+    expect(dates.length - realDates.length).toBeGreaterThanOrEqual(400);
     expect(
-      STATEMENT_TEXT_CORPUS.filter((c) => stored.get(c) !== "text"),
-    ).toEqual([]);
+      amounts.filter((a) => stored.get(a) === "number").length,
+    ).toBeGreaterThanOrEqual(10);
     // The guide says it, in its own words, where it says the amounts are
     // numbers.
     expect(strings(guide).join(" ")).toContain(STATEMENT_TEXT_CELLS);
-    // Direction 1: every cell is named.
-    expect(
-      STATEMENT_TEXT_CORPUS.filter((c) => namesFor(c).length === 0),
-    ).toEqual([]);
-    // Direction 2: every name reaches a cell.
-    const reached = new Set(STATEMENT_TEXT_CORPUS.flatMap(namesFor));
-    expect(
-      [
-        ...STATEMENT_TEXT_SUFFIXES,
-        ...STATEMENT_TEXT_CODES,
-        ...STATEMENT_TEXT_DATES,
-      ].filter((n) => !reached.has(n)),
-    ).toEqual([]);
-    // POSITIVE CONTROLS: an unnamed shape is caught, and so is a name that
-    // the writer would store as a number.
-    expect(namesFor("USD 1,250.00")).toEqual([]);
-    expect(namesFor("2026-01-05")).toEqual([]);
-    expect((await storedAs(["1,250.00", "05 Jan 2026"])).get("1,250.00")).toBe(
-      "number",
+    // Direction 1: the stated rule predicts how EVERY spelling is stored.
+    expect(dateDisagreements(dates, stored)).toEqual([]);
+    expect(amountDisagreements(amounts, stored)).toEqual([]);
+    // Direction 2: every example the guide names is one of the spellings,
+    // stored as the guide says.
+    const named: [string, Stored][] = [
+      [STATEMENT_ISO_DATE, "date"],
+      ...STATEMENT_NAMED_DATES.map((d): [string, Stored] => [d, "date"]),
+      ...STATEMENT_TEXT_DATES.map((d): [string, Stored] => [d, "text"]),
+      ...STATEMENT_TEXT_SUFFIXES.map((s): [string, Stored] => [
+        `1,250.00 ${s}`,
+        "text",
+      ]),
+      ...STATEMENT_TEXT_CODES.map((c): [string, Stored] => [
+        `${c} 1,250.00`,
+        "text",
+      ]),
+    ];
+    const spellings = new Set([...dates, ...amounts]);
+    expect(named.filter(([cell]) => !spellings.has(cell))).toEqual([]);
+    expect(named.filter(([cell, want]) => stored.get(cell) !== want)).toEqual(
+      [],
     );
+    // POSITIVE CONTROLS. The copy this replaced read month names in any
+    // case ("05 Jan 2026 becomes a real date", then a list); that rule
+    // disagrees with the workbook, on 05 JAN 2026 among others.
+    const anyCase = (cell: string) =>
+      ruleSaysDate(
+        cell.replace(
+          /[A-Za-z]+/g,
+          (w) => w[0]!.toUpperCase() + w.slice(1).toLowerCase(),
+        ),
+      );
+    expect(dateDisagreements(dates, stored, anyCase)).toContain(
+      "05 JAN 2026 is stored as text",
+    );
+    // An amount rule that knew only the old list, each mark after a space,
+    // misses a mark with no space and a code after the amount.
+    const oldList = (cell: string) =>
+      /\s(?:Cr|Dr)$/i.test(cell) || /^(?:BDT|Tk) /.test(cell);
+    const missed = amountDisagreements(amounts, stored, oldList);
+    expect(missed).toContain("1,250.00Cr is stored as text");
+    expect(missed).toContain("1,250.00 BDT is stored as text");
+    expect(missed).toContain("Tk.1,250.00 is stored as text");
+  });
+
+  it("every sentence that says a date becomes a real date states the whole rule", () => {
+    const dateRule = CLAIMS.find((c) => c.id.startsWith("a date is a real"))!;
+    const loose = (texts: readonly string[]) =>
+      texts.filter((s) => /\breal date\b/i.test(s) && !dateRule.states.test(s));
+    const sentences = sentencesOf(guide);
+    // Health: the rule is stated (section and FAQ).
+    expect(
+      sentences.filter((s) => dateRule.states.test(s)).length,
+    ).toBeGreaterThanOrEqual(2);
+    expect(loose(sentences)).toEqual([]);
+    // POSITIVE CONTROL: the sentence as shipped before the verify of lane
+    // w5e, which a reader whose statement prints 05 JAN 2026 took at its word.
+    const shipped =
+      "In tables.xlsx, the amounts are stored as numbers, so a formula can add up a column, and a date printed as 05 Jan 2026 becomes a real date.";
+    expect(loose([shipped])).toEqual([shipped]);
   });
 
   it("POSITIVE CONTROL: a new sentence about amounts that no claim states is reported", () => {

@@ -147,8 +147,10 @@ describe("the guides catalogue is structurally sound", () => {
     // size-guide-titles.test.ts ("THE GATE FOR ANY FUTURE PER-SIZE URL")
     // refuse pages that differ only in the number.
     // Revisited 2026-12-06 (audit catalogue-missing-tools#11): "How to
-    // convert a bank statement PDF to Excel" and "How to make an electronic
-    // signature and sign a PDF" (68 -> 70). Neither search had a page: the
+    // convert a bank statement PDF to Excel" and "Make an electronic
+    // signature: draw, type or use a photo" (68 -> 70; the second was first
+    // titled with "sign a PDF", which signature-guide.test.ts now refuses,
+    // since that is the Sign PDF guide's subject). Neither search had a page: the
     // Extract Tables guide names no statement, and the Sign PDF guide is
     // about placing a signature, not making one, cleaning up a photo of it
     // or keeping it. Each claim is held by its own test

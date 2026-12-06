@@ -7088,7 +7088,7 @@ export const guides: Guide[] = [
           "By default, each page's part of the statement comes back as a table of its own, starting with the header row the page prints, with the Date, Description, Debit, Credit and Balance columns as the statement sets them out.",
           "The bank's name, the account details above the table, notes under it and the page number at the foot are left out: only the table is kept.",
           "An amount such as 1,250.00 stays whole, in one cell: its comma never splits it, and neither does its point. An empty Debit or Credit cell stays empty in its own column, so every figure stays under its heading.",
-          `In tables.xlsx, the amounts are stored as numbers, so a formula can add up a column, and a date printed as 05 Jan 2026 becomes a real date. ${STATEMENT_TEXT_CELLS}, so convert those columns before you add them up.`,
+          `In tables.xlsx, the amounts are stored as numbers, so a formula can add up a column. ${STATEMENT_TEXT_CELLS}, so convert those columns before you add them up.`,
         ],
       },
       {
@@ -7123,7 +7123,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Will Excel add up the amounts?",
-        answer: `For plain figures, yes. In tables.xlsx, the amounts are stored as numbers, and a date printed as 05 Jan 2026 is a real date. ${STATEMENT_TEXT_CELLS}. The CSV files are plain text, so the program that opens them decides.`,
+        answer: `For plain figures, yes. In tables.xlsx, the amounts are stored as numbers. ${STATEMENT_TEXT_CELLS}. The CSV files are plain text, so the program that opens them decides.`,
       },
       {
         question: "Why are my transactions split across several sheets?",
