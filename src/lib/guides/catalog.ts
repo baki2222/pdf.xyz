@@ -2530,7 +2530,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-27",
-    updated: "2026-11-08",
+    updated: "2026-12-06",
   },
   {
     slug: "how-to-convert-markdown-to-pdf",
@@ -3877,7 +3877,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-29",
-    updated: "2026-10-29",
+    updated: "2026-12-06",
   },
   {
     slug: "how-to-scan-documents-to-pdf-with-your-phone",
@@ -4169,7 +4169,7 @@ export const guides: Guide[] = [
         id: "layout",
         heading: "How the pages are laid out",
         body: [
-          `${N_UP_AUTO} picks portrait or landscape, whichever draws the first page largest: two portrait pages sit side by side on a landscape sheet, and four fill a portrait sheet in a grid. Each page is scaled to fit its place with its proportions kept, so a landscape page among portrait ones is simply drawn smaller. ${labelOf(N_UP_SHEETS, "source")} makes each sheet the size of your first page, turned the way Orientation says; one ${labelOf(N_UP_SHEETS, "a3")} sheet holds four ${labelOf(N_UP_SHEETS, "a4")} pages at their full size.`,
+          `${N_UP_AUTO} picks portrait or landscape, whichever draws the most common page shape largest, so a landscape cover does not turn a portrait document's sheets: two portrait pages sit side by side on a landscape sheet, and four fill a portrait sheet in a grid. Each page is scaled to fit its place with its proportions kept, so a landscape page among portrait ones is simply drawn smaller. ${labelOf(N_UP_SHEETS, "source")} makes each sheet the size of your first page, turned the way Orientation says; one ${labelOf(N_UP_SHEETS, "a3")} sheet holds four ${labelOf(N_UP_SHEETS, "a4")} pages at their full size.`,
           `${N_UP_ACROSS} fills each row from left to right and then moves down, the way you read. ${N_UP_DOWN} fills each column from top to bottom and then moves right, like newspaper columns. With ${N_UP_RTL_LABEL} ticked, both run from the right instead, so page two sits to the left of page one. When the last sheet is not full, its remaining places are left empty. The margin keeps the same space at the sheet's edges and between pages, and the border is a ${N_UP_BORDER_PT}-point line.`,
         ],
       },
@@ -4178,7 +4178,7 @@ export const guides: Guide[] = [
         heading: "What the sheets keep",
         body: [
           "Each page is placed as a drawing, not a picture, so text stays sharp and selectable however far you zoom in. What shrinks is the printed size: at the higher counts, body text becomes small, so print a test sheet before a long run.",
-          "Filled form fields and stamps show on the sheets as they look, but links and form fields stop being clickable or editable there. The sheets are a new PDF, so the original's bookmarks are not carried over. Keep the original for anything that has to stay interactive.",
+          "Filled form fields and stamps show on the sheets as they look, but links and form fields stop being clickable or editable there. The title, author, subject, keywords and document language come across, and each bookmark opens the sheet its page landed on, at that page's place. Keep the original for anything that has to stay interactive.",
         ],
       },
       {
@@ -4216,7 +4216,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-30",
-    updated: "2026-11-22",
+    updated: "2026-12-06",
   },
   {
     slug: "how-to-add-bates-numbers-to-a-pdf",
@@ -5372,7 +5372,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-17",
+    updated: "2026-12-06",
   },
   {
     slug: "how-to-summarize-a-pdf",

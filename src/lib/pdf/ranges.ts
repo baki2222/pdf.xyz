@@ -56,9 +56,24 @@ function tokenToRange(rawToken: string, pageCount: number): PageRange {
   return { start: start - 1, end: end - 1 };
 }
 
+/**
+ * The dashes a pasted list writes a range with: the en dash a word processor
+ * or web page puts between numbers, the em dash and the minus sign. Each
+ * reads as the hyphen (audit remove-pages#4, 2026-12-06).
+ */
+const RANGE_DASHES = /[–—−]/g;
+
+/**
+ * The tokens of a typed list. Commas, semicolons, new lines and plain spaces
+ * all separate ("1 3 5", "1;3"), so a space only joins when it sits beside a
+ * dash on the same line: "1 - 3" is still one range. Anything else is left
+ * for `tokenToRange` to refuse ("1..3" stays one bad token, named as typed).
+ */
 function splitTokens(input: string): string[] {
   return input
-    .split(/[,\n]/)
+    .replace(RANGE_DASHES, "-")
+    .replace(/[^\S\n]*-[^\S\n]*/g, "-")
+    .split(/[,;\s]+/)
     .map((token) => token.trim())
     .filter(Boolean);
 }
