@@ -13,4 +13,4 @@ export const TEXT_SHOW_HEADING_LABEL = "Show heading on pages";
 
 /** Under the box: where the heading goes, shown or not. */
 export const TEXT_HEADING_HINT =
-  "Starts as the file's name. It is also saved as the PDF's Title, which many readers show in the window or tab, even when it is not shown on the pages.";
+  "Starts as the file's name; clear it for pages with no heading. It is also saved as the PDF's Title, which many readers show in the window or tab, even when it is not shown on the pages; a cleared box saves the file's name there.";

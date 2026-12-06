@@ -122,7 +122,7 @@ const content: ToolContent = {
   metaDescription: `Turn a .txt file or pasted text into a paginated PDF with page numbers. Converted in your browser, nothing uploaded, sources up to ${MAX_SOURCE_MB} MB.`,
 
   intro: [
-    `Paste text into the box or drop in a .txt file, press Create PDF, and you get a PDF with a page-of-total counter in the footer and a small heading on every page: the loaded file's name minus the extension, or "text" for pasted text. ${TEXT_PAGE_SETUP_SENTENCE} Long lines wrap at spaces, a word too long for one line is broken, ${TEXT_TAB_PHRASE}, Windows and old Mac line endings are normalised, and blank lines and leading indentation are kept.`,
+    `Paste text into the box or drop in a .txt file, press Create PDF, and you get a PDF with a page-of-total counter in the footer and a small heading on every page: the loaded file's name minus the extension, or "text" for pasted text. Converting one file, you can type another heading in the ${TEXT_HEADING_LABEL} box, or clear it or turn off ${TEXT_SHOW_HEADING_LABEL} for pages with no heading. ${TEXT_PAGE_SETUP_SENTENCE} Long lines wrap at spaces, a word too long for one line is broken, ${TEXT_TAB_PHRASE}, Windows and old Mac line endings are normalised, and blank lines and leading indentation are kept.`,
     `Everything happens inside this browser tab, and your text is not uploaded anywhere. The cap is ${MAX_SOURCE_MB} MB: a file is checked by its size when you load it, and the text is checked again, in UTF-8 bytes, when you convert. A file that starts with a byte-order mark is read in the UTF-8 or UTF-16 encoding it declares; otherwise its bytes are inspected and it is read as UTF-16, UTF-8 or Windows-1252 (ANSI), and a note under the box names the encoding whenever it had to be assumed.`,
     `Western European text is set in Courier, one of the standard fonts PDF readers supply themselves, so no font is downloaded or embedded. ${monospaceClaimSentence()} Where Courier cannot draw a character but that face can, as with Polish or Russian letters (even one in a shown heading), the monospace face (Geist Mono) is fetched from pdf.xyz's own server and embedded with only the characters you used, so columns aligned with spaces stay aligned as long as each line fits the page width. Any other character, such as Greek, Chinese or Bengali, in the text or a shown heading, switches the whole body to a proportional Noto face, and space-aligned columns then stop lining up.`,
   ],
@@ -138,7 +138,7 @@ const content: ToolContent = {
     },
     {
       title: "Submit text where only PDF is accepted",
-      body: `When a form or portal takes PDF and nothing else, convert the text first. Every page is headed with the file's name unless you change it: type the title reviewers should see in the ${TEXT_HEADING_LABEL} box, or turn off ${TEXT_SHOW_HEADING_LABEL} for bare pages. Either way, the heading is saved as the PDF's Title.`,
+      body: `When a form or portal takes PDF and nothing else, convert the text first. Every page is headed with the file's name unless you change it: converting one file, type the title reviewers should see in the ${TEXT_HEADING_LABEL} box, or turn off ${TEXT_SHOW_HEADING_LABEL} for bare pages. Either way, the heading is saved as the PDF's Title.`,
     },
     {
       title: "Convert a folder of text files at once",
@@ -157,7 +157,7 @@ const content: ToolContent = {
     },
     {
       title: "Check and edit it",
-      body: `Edit in the box if needed; the figure beside the Text content heading shows the character count and size as you type. Below it, the ${TEXT_HEADING_LABEL} box starts as the loaded file's name, or "text" if you only pasted: type over it to change the heading, or turn off ${TEXT_SHOW_HEADING_LABEL} to leave it off the pages. Either way it is saved as the PDF's Title. Below that, set the Page size, Orientation, Text size and Margins if you want to change them.`,
+      body: `Edit in the box if needed; the figure beside the Text content heading shows the character count and size as you type. Below it, for one file, the ${TEXT_HEADING_LABEL} box starts as the loaded file's name, or "text" if you only pasted: type over it to change the heading, or clear it or turn off ${TEXT_SHOW_HEADING_LABEL} to leave it off the pages. The heading is saved as the PDF's Title, or the file's name if you cleared the box. Below that, set the Page size, Orientation, Text size and Margins if you want to change them.`,
     },
     {
       title: "Convert the text",
@@ -184,7 +184,7 @@ const content: ToolContent = {
     },
     {
       q: "Can I choose A4, landscape, a bigger text size, narrower margins or another font?",
-      a: `Yes for the paper size, the orientation, the text size and the margins, but not the font. ${TEXT_PAGE_SETUP_SENTENCE} The font is fixed. The heading, which starts as the file's name, is drawn at the top of each page unless you turn off ${TEXT_SHOW_HEADING_LABEL}, and is saved as the document's Title property either way. For headings, lists or code blocks, write Markdown and use Markdown to PDF.`,
+      a: `Yes for the paper size, the orientation, the text size and the margins, but not the font. ${TEXT_PAGE_SETUP_SENTENCE} The font is fixed. The heading, which starts as the file's name, is drawn at the top of each page unless, converting one file, you turn off ${TEXT_SHOW_HEADING_LABEL}, and is saved as the document's Title property either way. For headings, lists or code blocks, write Markdown and use Markdown to PDF.`,
     },
     {
       q: "Which files open, and what if mine is in another encoding?",
@@ -192,7 +192,7 @@ const content: ToolContent = {
     },
     {
       q: "Can I turn several text files into one PDF?",
-      a: "Yes. Drop two or more text files together, choose One combined PDF under Output, and press Combine into one PDF. The files go into one PDF in the order listed, each starting on a new page with its own name as the heading, and the page count in the footer runs through the whole document. Leave One PDF per file chosen to get a PDF for each file instead; two or more of them also come as one ZIP.",
+      a: "Yes. Drop two or more text files together, choose One combined PDF under Output, and press Combine into one PDF. The files go into one PDF in the order listed, each starting on a new page with its own name as the heading, which cannot be changed or hidden there, and the page count in the footer runs through the whole document. Leave One PDF per file chosen to get a PDF for each file instead; two or more of them also come as one ZIP.",
     },
   ],
 

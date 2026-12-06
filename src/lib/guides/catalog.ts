@@ -104,7 +104,6 @@ import {
   RASTER_RESOLUTION_CHOICES,
   RASTER_RESOLUTIONS,
   RASTER_COLORS,
-  RASTER_RESOLUTION_DPIS,
   pageImageName,
   rasterCapInches,
   resolutionById,
@@ -5541,7 +5540,7 @@ export const guides: Guide[] = [
   {
     slug: "how-to-convert-pdf-to-png",
     title: "How to convert a PDF to PNG images",
-    description: `Save PDF pages as lossless PNG images at ${RASTER_RESOLUTION_DPIS} DPI, every page or only the ones you pick, in colour or grayscale. Your PDF stays on your device.`,
+    description: `Save PDF pages as lossless PNG images at a DPI you choose, all pages or only some, in colour, grayscale or black and white. Your PDF stays on your device.`,
     tools: ["pdf-to-png", "pdf-to-jpg", "extract-images"],
     keywords: [
       "how to convert pdf to png",
@@ -6259,14 +6258,14 @@ export const guides: Guide[] = [
     ],
     intro: [
       `To convert a text file to PDF, open ${nameOf("text-to-pdf")}, drop your .txt file on the page or paste the text into the Text content box, press Create PDF, then press Download PDF. You get a paginated PDF. The paper starts on ${imageDefaultPaperCopy()}.`,
-      `Every page carries a small heading, the file's name without its extension, or “text” for pasted text, unless you type another in the ${TEXT_HEADING_LABEL} box or turn off ${TEXT_SHOW_HEADING_LABEL}, and a page-of-total count in the footer. Long lines wrap at spaces, a word too long for one line is broken, ${TEXT_TAB_PHRASE}, and blank lines and leading indentation are kept. ${TEXT_PAGE_SETUP_SENTENCE} The font is fixed.`,
+      `Every page carries a small heading, the file's name without its extension, or “text” for pasted text, unless, converting one file, you type another in the ${TEXT_HEADING_LABEL} box or turn off ${TEXT_SHOW_HEADING_LABEL}, and a page-of-total count in the footer. Long lines wrap at spaces, a word too long for one line is broken, ${TEXT_TAB_PHRASE}, and blank lines and leading indentation are kept. ${TEXT_PAGE_SETUP_SENTENCE} The font is fixed.`,
       `The PDF is made in your browser, so your text stays on your device and there is no account to create. The text can be up to ${MAX_SOURCE_MB} MB.`,
     ],
     steps: [
       `Open the ${nameOf("text-to-pdf")} tool.`,
       "Drop a text file on the box that says “Drop text files here, or browse”, or click browse to choose one. Loading a file replaces whatever is in the box; two or more files open a batch list instead, one PDF per file or one combined PDF.",
       "Or paste or type straight into the Text content box. The figure beside its heading counts the characters and the size as you go, and you can edit the text before converting.",
-      `To change the heading, type it in the ${TEXT_HEADING_LABEL} box below the text; turn off ${TEXT_SHOW_HEADING_LABEL} to leave it off the pages. Either way it is saved as the PDF's Title.`,
+      `To change the heading of one file, type it in the ${TEXT_HEADING_LABEL} box below the text; clear it or turn off ${TEXT_SHOW_HEADING_LABEL} to leave it off the pages. The heading is saved as the PDF's Title, or the file's name if you cleared the box.`,
       `To change the paper size, orientation, text size or margins, use ${TEXT_PAGE_SETUP_LABELS.pageSize}, ${TEXT_PAGE_SETUP_LABELS.orientation}, ${TEXT_PAGE_SETUP_LABELS.fontSize} and ${TEXT_PAGE_SETUP_LABELS.margin} below the box.`,
       "Press Create PDF. The button reads Creating PDF… while the pages are set.",
       `Under “PDF created”, press Download PDF. notes.txt is saved as ${TXT_EXAMPLE_OUT}, and pasted text as ${TXT_PASTED_OUT}.`,
@@ -6311,7 +6310,7 @@ export const guides: Guide[] = [
       {
         question:
           "Can I make the PDF on A4 paper, in landscape or with bigger text?",
-        answer: `Yes. ${TEXT_PAGE_SETUP_SENTENCE} The font is fixed, and the heading is also the document's Title property, even when ${TEXT_SHOW_HEADING_LABEL} is off. For more control over the look, write Markdown and use ${nameOf("markdown-to-pdf")}.`,
+        answer: `Yes. ${TEXT_PAGE_SETUP_SENTENCE} The font is fixed, and the heading is also the document's Title property, even when you turn off ${TEXT_SHOW_HEADING_LABEL} for a single file. For more control over the look, write Markdown and use ${nameOf("markdown-to-pdf")}.`,
       },
       {
         question: "Which languages come out correctly?",

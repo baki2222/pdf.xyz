@@ -141,6 +141,33 @@ describe("Text to PDF · the Heading box and its switch", () => {
     }
   }, 30_000);
 
+  // Review 2026-12-06 (finding 3): a cleared box with the switch on printed
+  // "Text document", a heading nobody typed, on every page and saved it as
+  // the Title. A cleared heading now means no heading on the pages, and the
+  // Title falls back to the file's name.
+  it("a cleared heading draws nothing, and the Title falls back to the file's name", async () => {
+    await loadMemo();
+    fireEvent.change(
+      screen.getByRole("textbox", { name: TEXT_HEADING_LABEL }),
+      { target: { value: "   " } },
+    );
+    expect(
+      screen.getByRole<HTMLInputElement>("checkbox", {
+        name: TEXT_SHOW_HEADING_LABEL,
+      }).checked,
+    ).toBe(true);
+    const { title, pages } = await read(await makePdf());
+    expect(title).toBe("memo");
+    expect(pages.length).toBeGreaterThan(1);
+    for (const page of pages) {
+      expect(page.baseFonts).not.toContain("/Helvetica-Bold");
+      expect(page.content).not.toContain(hex("Text document"));
+      expect(page.content).not.toContain(hex("memo"));
+      // Health: the body is still there, so absence is not an empty page.
+      expect(page.content).toContain(hex("Line "));
+    }
+  }, 30_000);
+
   it("switched off: no page draws the heading, and the Title is still the edited heading", async () => {
     await loadMemo();
     fireEvent.change(

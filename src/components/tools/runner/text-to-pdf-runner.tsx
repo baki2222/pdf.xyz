@@ -104,8 +104,8 @@ interface TextSource {
 }
 
 /** The heading a source starts on: its file's name, without the extension. */
-const headingOf = (source: TextSource) =>
-  source.heading ?? source.name.replace(/\.[^/.]+$/, "");
+const fileStem = (source: TextSource) => source.name.replace(/\.[^/.]+$/, "");
+const headingOf = (source: TextSource) => source.heading ?? fileStem(source);
 
 /** The Heading box, the same box the other tools' text fields use. */
 const HEADING_INPUT_CLASS =
@@ -287,8 +287,11 @@ function TextToPdfEditor({
     run(() =>
       textToPdf(source.text, {
         ...page,
-        title: headingOf(source),
-        showTitle: showHeading,
+        // A cleared box means no heading on the pages, and the Title falls
+        // back to the file's name (review, 2026-12-06: it printed "Text
+        // document", a heading nobody typed, on every page).
+        title: headingOf(source).trim() || fileStem(source),
+        showTitle: showHeading && headingOf(source).trim() !== "",
       }),
     );
 
