@@ -29,6 +29,15 @@ export const RASTER_RESOLUTIONS: readonly RasterResolution[] = [
   { id: "print", label: "Print", dpi: 300 },
 ];
 
+/**
+ * The "Custom" resolution (audit pdf-to-jpg#4, 2026-12-06): a whole number of
+ * DPI typed into a box, from `min` to `max`. Until then only the three
+ * presets above existed, though the renderer takes any DPI. The pixel cap
+ * (`RASTER_MAX_DEVICE_PX`) still applies, and the result says so when it
+ * does. Here, beside the presets, because the tool pages name the range.
+ */
+export const RASTER_CUSTOM_DPI = { min: 50, max: 600 } as const;
+
 /** "a, b or c" — a reader's list. */
 function orList(items: readonly string[]): string {
   return items.length <= 1
@@ -37,14 +46,18 @@ function orList(items: readonly string[]): string {
 }
 
 /**
- * "Screen (96 DPI), High (150 DPI) or Print (300 DPI)" — the presets as the
- * tool pages and guides name them, built from the list the runner renders.
+ * "Screen (96 DPI), High (150 DPI), Print (300 DPI) or Custom (50 to 600
+ * DPI)" — the choices as the tool pages and guides name them, built from the
+ * list the runner renders and the Custom range it checks.
  */
-export const RASTER_RESOLUTION_CHOICES = orList(
-  RASTER_RESOLUTIONS.map((r) => `${r.label} (${r.dpi} DPI)`),
-);
+export const RASTER_RESOLUTION_CHOICES = orList([
+  ...RASTER_RESOLUTIONS.map((r) => `${r.label} (${r.dpi} DPI)`),
+  `Custom (${RASTER_CUSTOM_DPI.min} to ${RASTER_CUSTOM_DPI.max} DPI)`,
+]);
 
-/** "96, 150 or 300" — the same presets, as numbers. */
-export const RASTER_RESOLUTION_DPIS = orList(
-  RASTER_RESOLUTIONS.map((r) => String(r.dpi)),
-);
+/**
+ * "50 to 600" — the DPIs a page can be rendered at, read before " DPI". Was
+ * "96, 150 or 300", the presets alone, until Custom (2026-12-06); every preset
+ * lies inside the range, which `raster-custom-dpi.test.ts` holds.
+ */
+export const RASTER_RESOLUTION_DPIS = `${RASTER_CUSTOM_DPI.min} to ${RASTER_CUSTOM_DPI.max}`;

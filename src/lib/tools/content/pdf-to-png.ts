@@ -5,6 +5,7 @@ import {
   DEFAULT_RESOLUTION_ID,
   RASTER_BACKGROUNDS,
   RASTER_BACKGROUND_LABEL,
+  RASTER_CUSTOM_DPI,
   RASTER_PREVIEW_LIMIT,
   RASTER_RESOLUTIONS,
   pageImageName,
@@ -116,6 +117,10 @@ const dpiList =
         .join(", ")} or ${highest.dpi}`
     : `${highest.dpi}`;
 
+// The Custom chip (audit pdf-to-jpg#4, 2026-12-06): any whole DPI in
+// RASTER_CUSTOM_DPI, checked by `parseCustomDpi` in the runner.
+const customRange = `${RASTER_CUSTOM_DPI.min} to ${RASTER_CUSTOM_DPI.max}`;
+
 /** Names the runner gives a 120-page "manual.pdf" and a one-page "logo.pdf". */
 const EXAMPLE_PAGES = 120;
 const exampleZip = zipOutputName("manual.pdf", "png");
@@ -136,12 +141,12 @@ const content: ToolContent = {
 
   seoTitle: "PDF to PNG Converter — Runs in Your Browser",
 
-  metaDescription: `Turn every PDF page into a lossless PNG at ${dpiList} DPI. Rendering happens on your device with no upload, and a multi-page PDF downloads as one ZIP.`,
+  metaDescription: `Turn every PDF page into a lossless PNG at ${dpiList} DPI, or a DPI you type. It runs on your device with no upload; several pages download as one ZIP.`,
 
   intro: [
     "PDF to PNG, a page-to-image converter, draws each page of a PDF (or only the pages you pick) onto a canvas and saves the result as a PNG: a picture of the whole page, with text, vector graphics and photos flattened into one image. PNG is lossless, so small type and hairline rules keep their edges instead of gaining the ringing JPEG leaves around sharp contrast. As with any page image, the words inside can no longer be selected or searched.",
     `The conversion runs on your own device: a copy of pdf.js bundled with pdf.xyz draws the pages inside your browser tab, and the PDF is not uploaded. When a page holds JBIG2 or JPEG 2000 images, the code that decodes them is fetched from pdf.xyz's own site, never a third-party CDN. It takes PDFs of at most ${ceilingMb} MB each, and two or more at once open as a batch. ${BOARD_PAGE_LIMIT_SENTENCE} A PDF that needs a password to open stops as it loads, with a message that it is password-protected and must be unlocked first. One that opens without a password and merely restricts printing or copying converts like any other.`,
-    `Pick ${presetSentence}; pages render at that density and keep the rotation stored in the PDF, though an oversized page such as a poster is scaled down to a fixed pixel ceiling. Under ${RASTER_BACKGROUND_LABEL}, ${BG_WHITE} is selected at the start and paints each page onto white; ${BG_CLEAR} leaves every part of the page that the PDF does not paint see-through, so a logo, signature or diagram can sit on a coloured slide. A one-page PDF saves as a single image (logo.pdf gives ${exampleSingle}). When more than one page is rendered they are bundled into a ZIP, with leading zeros on the page numbers so they have as many digits as the page count: all pages of a ${EXAMPLE_PAGES}-page manual.pdf give ${exampleZip}, which contains ${exampleFirst} up to ${exampleLast}. Grayscale renders the pages in shades of grey.`,
+    `Pick ${presetSentence}, or press Custom and type any whole number of DPI from ${customRange}; pages render at that density and keep the rotation stored in the PDF, though an oversized page such as a poster is scaled down to a fixed pixel ceiling. Under ${RASTER_BACKGROUND_LABEL}, ${BG_WHITE} is selected at the start and paints each page onto white; ${BG_CLEAR} leaves every part of the page that the PDF does not paint see-through, so a logo, signature or diagram can sit on a coloured slide. A one-page PDF saves as a single image (logo.pdf gives ${exampleSingle}). When more than one page is rendered they are bundled into a ZIP, with leading zeros on the page numbers so they have as many digits as the page count: all pages of a ${EXAMPLE_PAGES}-page manual.pdf give ${exampleZip}, which contains ${exampleFirst} up to ${exampleLast}. Grayscale renders the pages in shades of grey.`,
   ],
 
   useCases: [
@@ -174,7 +179,7 @@ const content: ToolContent = {
     },
     {
       title: "Choose a resolution",
-      body: `The Resolution row has one chip per preset, each captioned with its DPI: ${presetSentence}. ${startSentence} Choose another before you render if you need smaller or sharper images.`,
+      body: `The Resolution row has one chip per preset, each captioned with its DPI: ${presetSentence}, then Custom, which opens a box for a DPI from ${customRange}. ${startSentence} Choose another before you render if you need smaller or sharper images.`,
     },
     {
       title: "Choose the pages, colour and background",
@@ -197,7 +202,7 @@ const content: ToolContent = {
     },
     {
       q: "Which resolution should I choose?",
-      a: `PDF pages are sized in points, ${POINTS_PER_INCH} of them per inch, and the renderer turns every inch of page into as many pixels as the chosen DPI, unless the page is big enough to reach the pixel ceiling. Choose ${lowest.label} (${lowest.dpi} DPI) for pages that will only be looked at on a monitor, keep ${standard.label} (${standard.dpi} DPI) when unsure, and move up to ${highest.label} (${highest.dpi} DPI) for printing or for zooming into small print. Doubling the DPI roughly quadruples the pixels on each page, so files grow and rendering slows.`,
+      a: `PDF pages are sized in points, ${POINTS_PER_INCH} of them per inch, and the renderer turns every inch of page into as many pixels as the chosen DPI, unless the page is big enough to reach the pixel ceiling. Choose ${lowest.label} (${lowest.dpi} DPI) for pages that will only be looked at on a monitor, keep ${standard.label} (${standard.dpi} DPI) when unsure, and move up to ${highest.label} (${highest.dpi} DPI) for printing or for zooming into small print; Custom takes any whole number from ${customRange} in between or beyond. Doubling the DPI roughly quadruples the pixels on each page, so files grow and rendering slows.`,
     },
     {
       q: "Can I convert only some pages?",

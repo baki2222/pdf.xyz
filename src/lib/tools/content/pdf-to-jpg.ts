@@ -6,6 +6,7 @@ import {
   DEFAULT_RESOLUTION_ID,
   JPEG_QUALITY_LABEL,
   RASTER_JPEG_QUALITIES,
+  RASTER_CUSTOM_DPI,
   RASTER_PREVIEW_LIMIT,
   RASTER_RESOLUTIONS,
   pageImageName,
@@ -87,6 +88,10 @@ const presets = RASTER_RESOLUTIONS.map((r) => `${r.label} (${r.dpi} DPI)`);
 const presetList = `${presets.slice(0, -1).join(", ")} or ${presets[presets.length - 1]}`;
 const presetNames = RASTER_RESOLUTIONS.map((r) => r.label);
 const presetNameList = `${presetNames.slice(0, -1).join(", ")} or ${presetNames[presetNames.length - 1]}`;
+// The Custom chip (audit pdf-to-jpg#4, 2026-12-06): any whole DPI in
+// RASTER_CUSTOM_DPI, checked by `parseCustomDpi` in the runner.
+const customRange = `${RASTER_CUSTOM_DPI.min} to ${RASTER_CUSTOM_DPI.max}`;
+const customSentence = `Or press Custom and type any whole number of DPI from ${customRange}, such as 72 for small pictures on a web page or ${RASTER_CUSTOM_DPI.max} for fine print; a page too large for it is rendered lower, and the result says so.`;
 // The copy calls the first preset the smallest and the last the sharpest; that
 // is only true while the list runs from lowest to highest DPI.
 if (
@@ -158,7 +163,7 @@ const content: ToolContent = {
 
   intro: [
     `PDF to JPG paints the pages of your PDF — all of them, or only the ones you pick — onto a canvas with pdf.js and saves each one as a JPEG picture, in colour or in grayscale, with the page's built-in rotation applied. The renderer and its decoders for JPEG 2000 and JBIG2 images load from pdf.xyz itself, and all of the drawing and encoding is done by your own browser: the PDF is not uploaded.`,
-    `There are ${RASTER_RESOLUTIONS.length} resolutions to choose from: ${presetList}. ${startSentence} Under ${JPEG_QUALITY_LABEL}, choose ${qualityChoices} out of 100; ${qualityDefault.label} is selected at the start, and this browser remembers the one you convert with. ${qualitySmallest.label} gives the lightest JPEGs for an upload limit, at the cost of some sharpness around text. Every JPEG has a white background, since JPEG cannot store transparency. A one-page PDF downloads as a single file (flyer.pdf becomes ${exampleSingle}). When more than one page is rendered they arrive as a ZIP: all pages of a ${EXAMPLE_PAGES}-page report.pdf become ${exampleZip}, holding ${exampleFirst} through ${exampleLast}, with page numbers zero-padded to the width of the page count so the images sort in reading order. Grayscale saves single-channel JPEGs, which are smaller than colour ones.`,
+    `There are ${RASTER_RESOLUTIONS.length} preset resolutions to choose from: ${presetList}. ${customSentence} ${startSentence} Under ${JPEG_QUALITY_LABEL}, choose ${qualityChoices} out of 100; ${qualityDefault.label} is selected at the start, and this browser remembers the one you convert with. ${qualitySmallest.label} gives the lightest JPEGs for an upload limit, at the cost of some sharpness around text. Every JPEG has a white background, since JPEG cannot store transparency. A one-page PDF downloads as a single file (flyer.pdf becomes ${exampleSingle}). When more than one page is rendered they arrive as a ZIP: all pages of a ${EXAMPLE_PAGES}-page report.pdf become ${exampleZip}, holding ${exampleFirst} through ${exampleLast}, with page numbers zero-padded to the width of the page count so the images sort in reading order. Grayscale saves single-channel JPEGs, which are smaller than colour ones.`,
     `It takes PDFs of up to ${maxMb} MB each, and two or more at once open as a batch. ${BOARD_PAGE_LIMIT_SENTENCE} One that needs a password to open stops at the loading step, with a message saying it is password-protected. A PDF that opens without a password converts even if its author restricted printing or copying. When pdf.js fails to decode an embedded image, the result panel states how many images could not be decoded rather than leaving you to spot the gap yourself.`,
   ],
 
@@ -192,7 +197,7 @@ const content: ToolContent = {
     },
     {
       title: "Pick a resolution",
-      body: `Under Resolution, click ${presetList}. A higher DPI gives sharper text and larger files.`,
+      body: `Under Resolution, click ${presetList}, or click Custom and type a DPI from ${customRange}. A higher DPI gives sharper text and larger files.`,
     },
     {
       title: "Choose the pages, colour and quality",
@@ -211,7 +216,7 @@ const content: ToolContent = {
   faqs: [
     {
       q: "What DPI should I use for JPG pages?",
-      a: `Each inch of page becomes as many pixels as the DPI. ${lowest.label} (${lowest.dpi} DPI) suits screens, ${standard.label} (${standard.dpi} DPI) is the default middle ground, and ${highest.label} (${highest.dpi} DPI) is for print or zooming in. Poster-sized pages are scaled down to a fixed pixel limit.`,
+      a: `Each inch of page becomes as many pixels as the DPI. ${lowest.label} (${lowest.dpi} DPI) suits screens, ${standard.label} (${standard.dpi} DPI) is the default middle ground, and ${highest.label} (${highest.dpi} DPI) is for print or zooming in. For anything in between, or above, press Custom and type a DPI from ${customRange}. Poster-sized pages are scaled down to a fixed pixel limit.`,
     },
     {
       q: "Can I convert only some pages?",

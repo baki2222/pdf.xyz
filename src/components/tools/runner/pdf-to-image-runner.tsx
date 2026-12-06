@@ -45,6 +45,16 @@ import {
   type RasterFormat,
   type RasterPageChoice,
 } from "@/lib/pdf/pdf-to-image";
+import {
+  CUSTOM_DPI_FIELD_LABEL,
+  CUSTOM_DPI_PROBLEM,
+  CUSTOM_RESOLUTION_ID,
+  CUSTOM_RESOLUTION_LABEL,
+  customResolution,
+  parseCustomDpi,
+  presetBelowDpi,
+} from "@/lib/pdf/raster-custom-dpi";
+import { RASTER_CUSTOM_DPI } from "@/lib/pdf/raster-format";
 import { formatPageNumbers } from "@/lib/pdf/ranges";
 import { downloadBytes } from "@/lib/pdf/browser";
 import { loadRasterDefaults, rasterDefaults } from "./raster-defaults-chunk";
@@ -176,8 +186,14 @@ function PdfToImageEditor({
       DEFAULT_RESOLUTION_ID,
   );
   // Only a resolution the reader picked is remembered, never one chosen
-  // for them.
+  // for them. Custom is never remembered: it is a number for one file.
   const [picked, setPicked] = useState(false);
+  // The Custom chip's typed DPI (audit pdf-to-jpg#4); read only while
+  // `resolutionId` is Custom.
+  const [customText, setCustomText] = useState("");
+  const customDpi = parseCustomDpi(customText);
+  const isCustom = resolutionId === CUSTOM_RESOLUTION_ID;
+  const customProblem = isCustom && customDpi === null;
   // Colour is remembered too (option memory); the page range is typed text
   // and is never kept.
   const [color, setColor] = useState<RasterColorId>(
@@ -227,7 +243,11 @@ function PdfToImageEditor({
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-    const resolution = resolutionById(resolutionId);
+    if (isCustom && customDpi === null) return;
+    const resolution =
+      isCustom && customDpi !== null
+        ? customResolution(customDpi)
+        : resolutionById(resolutionId);
     const memory = prep?.memory;
     const kept = memory?.OPTION_SCHEMAS["pdf-to-image"].resolution.values.find(
       (id) => id === resolution.id,
@@ -290,7 +310,10 @@ function PdfToImageEditor({
         totalBytes: rendered.reduce((sum, p) => sum + p.bytes.byteLength, 0),
         zip: shouldZipPages(rendered.length),
         resolutionId: resolution.id,
-        resolutionLabel: resolution.label,
+        resolutionLabel:
+          resolution.id === CUSTOM_RESOLUTION_ID
+            ? `${resolution.label} · ${resolution.dpi} DPI`
+            : resolution.label,
         dpi: resolution.dpi,
         grayscale,
         documentPages: pdf.pageCount,
@@ -312,6 +335,9 @@ function PdfToImageEditor({
   // Changing the resolution clears a finished render so the user can re-render.
   const changeResolution = (id: string) => {
     if (busy) return;
+    // Custom opens on the DPI that was chosen, a value that already works.
+    if (id === CUSTOM_RESOLUTION_ID && customText === "" && !isCustom)
+      setCustomText(String(resolutionById(resolutionId).dpi));
     setResolutionId(id);
     setPicked(true);
     if (result) {
@@ -389,7 +415,43 @@ function PdfToImageEditor({
               <span className="text-muted text-[10px]">{res.dpi} DPI</span>
             </ChipButton>
           ))}
+          <ChipButton
+            onClick={() => changeResolution(CUSTOM_RESOLUTION_ID)}
+            disabled={busy}
+            active={isCustom}
+            title={`Any whole number of DPI from ${RASTER_CUSTOM_DPI.min} to ${RASTER_CUSTOM_DPI.max}; larger pages may render lower`}
+          >
+            {CUSTOM_RESOLUTION_LABEL}
+            <span className="text-muted text-[10px]">
+              {RASTER_CUSTOM_DPI.min}–{RASTER_CUSTOM_DPI.max} DPI
+            </span>
+          </ChipButton>
         </div>
+        {isCustom && (
+          <label className="flex flex-col gap-2">
+            <span className="text-muted text-sm">{CUSTOM_DPI_FIELD_LABEL}</span>
+            <input
+              type="text"
+              inputMode="numeric"
+              value={customText}
+              onChange={(e) => {
+                if (busy) return;
+                setCustomText(e.target.value);
+                clearResult();
+              }}
+              disabled={busy}
+              spellCheck={false}
+              aria-invalid={customProblem ? true : undefined}
+              className="bg-canvas/60 border-line text-fg focus:border-accent/40 focus:ring-accent/50 rounded-ctl w-full max-w-xs border px-3.5 py-2.5 text-sm transition outline-none focus:ring-2"
+            />
+            {customDpi !== null && (
+              <span className="text-muted text-xs">
+                {`At ${customDpi} DPI, a page longer than ${rasterCapInches(customDpi, RASTER_MAX_DEVICE_PX)} in on a side is rendered lower, and the result says so.`}
+              </span>
+            )}
+          </label>
+        )}
+        {customProblem && <ErrorNote message={CUSTOM_DPI_PROBLEM} />}
         {smart && resolutionId === smart.id && (
           <p data-smart-default="" className="text-muted text-xs">
             {smart.reason}
@@ -567,7 +629,7 @@ function PdfToImageEditor({
             busy={busy}
             busyLabel={`Rendering ${label}…`}
             progress={progress && { ...progress, unit: "pages" }}
-            disabled={count === 0}
+            disabled={count === 0 || customProblem}
           >
             <ImageDown className="size-4" aria-hidden />
             Render {count} page{count === 1 ? "" : "s"}
@@ -634,7 +696,7 @@ export function ImageResult({
   // (smaller images, a smaller archive) if there is one, and the per-page
   // buttons only when every page HAS one — past PREVIEW_LIMIT they do not.
   const zipFallback = zipFailureFallback({
-    lowerResolution: lowerResolutionThan(result.resolutionId)?.label,
+    lowerResolution: lowerThan(result)?.label,
     everyPageHasButton: pageCount <= PREVIEW_LIMIT,
   });
 
@@ -660,7 +722,7 @@ export function ImageResult({
   const capNote = rasterCapNote(result.pages, result.dpi, RASTER_MAX_DEVICE_PX);
   const skippedNote = skippedPagesNote(
     result.failedPages,
-    lowerResolutionThan(result.resolutionId)?.label,
+    lowerThan(result)?.label,
   );
   const stoppedNote =
     result.cancelled && cancelledRunNote(pageCount, result.cancelled.asked);
@@ -808,6 +870,16 @@ function InfoTile({
       <p className="text-muted text-xs leading-relaxed">{body}</p>
     </div>
   );
+}
+
+/**
+ * The preset a smaller re-render would use: the next one down, or after a
+ * Custom render the highest preset below its DPI.
+ */
+function lowerThan(result: RasterResult) {
+  return result.resolutionId === CUSTOM_RESOLUTION_ID
+    ? presetBelowDpi(result.dpi)
+    : lowerResolutionThan(result.resolutionId);
 }
 
 /** Copy page bytes into a standalone ArrayBuffer for a Blob part. */

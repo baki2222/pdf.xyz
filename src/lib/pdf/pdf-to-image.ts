@@ -15,6 +15,7 @@ import {
   type RasterResolution,
 } from "./raster-format";
 export {
+  RASTER_CUSTOM_DPI,
   RASTER_RESOLUTIONS,
   RASTER_RESOLUTION_CHOICES,
   RASTER_RESOLUTION_DPIS,

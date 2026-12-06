@@ -55,6 +55,7 @@ import {
 } from "../../src/tests/fixtures-structured-pdf";
 import {
   DEFAULT_RESOLUTION_ID,
+  RASTER_MAX_DEVICE_PX,
   pageImageName,
   rasterScaleForDpi,
   resolutionById,
@@ -2829,6 +2830,24 @@ const ONE_COMPONENT = "a grayscale JPEG declares ONE component";
 const RIGHT_PAGE = "each image is its own page's size";
 const PAGE_DRAWN = "each page was really drawn";
 const NO_COLOUR = "no colour survives Grayscale";
+const CUSTOM_DPI_PIXELS = "the image is the page at the typed DPI";
+const CUSTOM_DPI_CAPPED = "the long side stops at the pixel cap";
+
+/** Upload a one-page colour PDF of `size` pt, press Custom, type `dpi`. */
+async function uploadCustomDpi(
+  ctx: CaseContext,
+  name: string,
+  size: [number, number],
+  dpi: string,
+): Promise<void> {
+  const bytes = await makeSizedColorPdf([size]);
+  await uploadPayloads(ctx.page, [
+    { name, mimeType: "application/pdf", buffer: bytes },
+  ]);
+  await expect(ctx.page.getByText(name, { exact: true })).toBeVisible();
+  await ctx.page.getByRole("button", { name: /^Custom/ }).click();
+  await ctx.page.getByLabel(/^DPI, from 50 to 600/).fill(dpi);
+}
 
 /** Why the image-to-PDF variants reject an artifact. */
 const PER_IMAGE_NAMES = "one PDF per image, named after it";
@@ -3118,6 +3137,116 @@ export const VARIANTS: readonly VariantCase[] = [
       ];
     },
     rejectsBecause: [RIGHT_PAGE, PAGE_DRAWN, NO_COLOUR],
+  },
+
+  // Custom DPI (audit pdf-to-jpg#4, 2026-12-06): the typed number reaches
+  // the downloaded pixels, and the pixel cap still binds above it.
+  {
+    slug: "pdf-to-jpg",
+    name: "Custom 72 DPI",
+    kind: "pdf-to-image",
+    artifact: "jpg",
+    run: async (ctx) => {
+      await uploadCustomDpi(ctx, "letter.pdf", [612, 792], "72");
+      return runAndDownload(
+        ctx,
+        /render 1 page/i,
+        /1 jpg image ready/i,
+        /^download jpg$/i,
+      );
+    },
+    assert: async (buf, ctx) => {
+      expectMagic(buf, "jpg");
+      const stats = await decodeImageInPage(ctx.page, buf, "image/jpeg");
+      expect([stats.width, stats.height], CUSTOM_DPI_PIXELS).toEqual([
+        612, 792,
+      ]);
+      expect(stats.whitePixels / stats.totalPixels, PAGE_DRAWN).toBeLessThan(
+        0.8,
+      );
+    },
+    // The default preset's size (the typed DPI ignored), and a blank JPEG
+    // at the right size (nothing drawn).
+    control: async (ctx) => [
+      await makeBlankImageInPage(ctx.page, "image/jpeg", pxAt(612), pxAt(792)),
+      await makeBlankImageInPage(ctx.page, "image/jpeg", 612, 792),
+    ],
+    rejectsBecause: [CUSTOM_DPI_PIXELS, PAGE_DRAWN],
+  },
+
+  {
+    slug: "pdf-to-png",
+    name: "Custom 600 DPI",
+    kind: "pdf-to-image",
+    artifact: "png",
+    run: async (ctx) => {
+      await uploadCustomDpi(ctx, "card.pdf", [360, 504], "600");
+      const art = await runAndDownload(
+        ctx,
+        /render 1 page/i,
+        /1 png image ready/i,
+        /^download png$/i,
+      );
+      ctx.data.capNote = await ctx.page.getByText(/too large for/).count();
+      return art;
+    },
+    assert: async (buf, ctx) => {
+      expectMagic(buf, "png");
+      const stats = await decodeImageInPage(ctx.page, buf, "image/png");
+      expect([stats.width, stats.height], CUSTOM_DPI_PIXELS).toEqual([
+        3000, 4200,
+      ]);
+      expect(ctx.data.capNote, "a 5 x 7 in page fits 600 DPI").toBe(0);
+      expect(stats.whitePixels / stats.totalPixels, PAGE_DRAWN).toBeLessThan(
+        0.8,
+      );
+    },
+    control: async (ctx) => [
+      await makePngInPage(ctx.page, 1500, 2100, "color"),
+      await makeBlankImageInPage(ctx.page, "image/png", 3000, 4200),
+    ],
+    rejectsBecause: [CUSTOM_DPI_PIXELS, PAGE_DRAWN],
+  },
+
+  {
+    slug: "pdf-to-jpg",
+    name: "Custom 600 DPI on US Letter, capped",
+    kind: "pdf-to-image",
+    artifact: "jpg",
+    run: async (ctx) => {
+      await uploadCustomDpi(ctx, "letter.pdf", [612, 792], "600");
+      const art = await runAndDownload(
+        ctx,
+        /render 1 page/i,
+        /1 jpg image ready/i,
+        /^download jpg$/i,
+      );
+      ctx.data.capNote =
+        (await ctx.page.getByText(/too large for 600 DPI/).textContent()) ?? "";
+      return art;
+    },
+    assert: async (buf, ctx) => {
+      expectMagic(buf, "jpg");
+      const stats = await decodeImageInPage(ctx.page, buf, "image/jpeg");
+      // The cap binds the long side; the short side keeps the proportions.
+      expect([stats.width, stats.height], CUSTOM_DPI_CAPPED).toEqual([
+        Math.floor((612 * RASTER_MAX_DEVICE_PX) / 792),
+        RASTER_MAX_DEVICE_PX,
+      ]);
+      expect(String(ctx.data.capNote)).toMatch(
+        /^This page is too large for 600 DPI — it was rendered at 454 DPI/,
+      );
+      expect(stats.whitePixels / stats.totalPixels, PAGE_DRAWN).toBeLessThan(
+        0.8,
+      );
+    },
+    // 300 DPI's size (an uncapped preset render), and a blank JPEG at the
+    // capped size.
+    control: async (ctx) => [
+      await makeBlankImageInPage(ctx.page, "image/jpeg", 2550, 3300),
+      await makeBlankImageInPage(ctx.page, "image/jpeg", 3863, 5000),
+    ],
+    rejectsBecause: [CUSTOM_DPI_CAPPED, PAGE_DRAWN],
   },
 
   {

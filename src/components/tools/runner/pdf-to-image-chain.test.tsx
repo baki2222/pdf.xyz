@@ -1042,3 +1042,127 @@ describe("PDF to PNG — the Background choice reaches pdf.js", () => {
     ).toBeNull();
   }, 30_000);
 });
+
+/* ------------------------------------------------------------------ *
+ *  Custom DPI (audit pdf-to-jpg#4, 2026-12-06), through the same chain
+ * ------------------------------------------------------------------ */
+
+describe("PDF to PNG — a Custom DPI reaches the downloaded pixels", () => {
+  // Earlier tests pick Print, and the runner remembers it.
+  beforeEach(() => window.localStorage.clear());
+
+  /** Drop one page of `width` x `height` pt, press Custom, type `dpi`. */
+  async function openCustom(width: number, height: number, dpi: string) {
+    const doc = await PDFDocument.create();
+    doc.addPage([width, height]);
+    const file = new File([new Uint8Array(await doc.save())], "page.pdf", {
+      type: "application/pdf",
+    });
+    const router = {
+      back: () => {},
+      forward: () => {},
+      refresh: () => {},
+      push: () => {},
+      replace: () => {},
+      prefetch: () => {},
+      bfcacheId: "test",
+    };
+    const { container } = render(
+      <AppRouterContext.Provider value={router}>
+        <PdfToImageRunner slug="pdf-to-png" />
+      </AppRouterContext.Provider>,
+    );
+    const input =
+      container.querySelector<HTMLInputElement>('input[type="file"]');
+    fireEvent.change(input!, { target: { files: [file] } });
+    const renderButton = await screen.findByRole(
+      "button",
+      { name: /render 1 page/i },
+      { timeout: 10_000 },
+    );
+    const chip = screen.getByRole("button", { name: /^Custom/ });
+    fireEvent.click(chip);
+    expect(chip).toHaveAttribute("aria-pressed", "true");
+    fireEvent.change(screen.getByLabelText(/^DPI, from 50 to 600/), {
+      target: { value: dpi },
+    });
+    return renderButton;
+  }
+
+  async function renderAndRead(renderButton: HTMLElement) {
+    fireEvent.click(renderButton);
+    const download = await screen.findByRole(
+      "button",
+      { name: /download png/i },
+      { timeout: 20_000 },
+    );
+    const note =
+      screen.queryByText(/too large for \d+ DPI/)?.textContent ?? null;
+    fireEvent.click(download);
+    await waitFor(() => expect(downloads).toHaveLength(1), {
+      timeout: WAIT_MS,
+    });
+    return { note, size: pngSize(await readBlob(downloads[0]!.blob!)) };
+  }
+
+  it("72 DPI: a 612 x 792 pt page is 612 x 792 px", async () => {
+    const button = await openCustom(612, 792, "72");
+    const { note, size } = await renderAndRead(button);
+    expect(size).toEqual({ width: 612, height: 792 });
+    expect(note).toBeNull();
+    // Health: one canvas, sized by rasterizePdf.
+    expect(encoded).toEqual([{ width: 612, height: 792 }]);
+  }, 30_000);
+
+  it("600 DPI: a 5 x 7 in page is 3000 x 4200 px, with no cap note", async () => {
+    const button = await openCustom(360, 504, "600");
+    const { note, size } = await renderAndRead(button);
+    expect(size).toEqual({
+      width: Math.floor((360 / 72) * 600),
+      height: Math.floor((504 / 72) * 600),
+    });
+    expect(note).toBeNull();
+  }, 30_000);
+
+  it("600 DPI on US Letter is capped at the pixel limit, and the note says so", async () => {
+    const button = await openCustom(612, 792, "600");
+    const { note, size } = await renderAndRead(button);
+    // Health: Letter really is too long for 600 DPI under the cap.
+    expect(Math.floor((792 / 72) * 600)).toBeGreaterThan(RASTER_MAX_DEVICE_PX);
+    expect(size.height).toBe(RASTER_MAX_DEVICE_PX);
+    expect(note).toMatch(/^This page is too large for 600 DPI/);
+  }, 30_000);
+
+  it("a number outside 50 to 600 says so in plain words and renders nothing", async () => {
+    for (const typed of ["40", "601", "150.5", ""]) {
+      const button = await openCustom(612, 792, typed);
+      expect(
+        screen.getByText("Type a whole number from 50 to 600."),
+        `"${typed}"`,
+      ).toBeInTheDocument();
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      expect(screen.getByLabelText(/^DPI, from 50 to 600/)).toHaveAttribute(
+        "aria-invalid",
+        "true",
+      );
+      cleanup();
+    }
+    expect(encoded).toHaveLength(0);
+  }, 30_000);
+
+  it("control: a valid number shows no problem, and Custom is never remembered", async () => {
+    const button = await openCustom(612, 792, "220");
+    expect(
+      screen.queryByText("Type a whole number from 50 to 600."),
+    ).toBeNull();
+    expect(button).not.toHaveAttribute("aria-disabled");
+    await renderAndRead(button);
+    expect(encoded).toEqual([
+      {
+        width: Math.floor(612 * (220 / 72)),
+        height: Math.floor(792 * (220 / 72)),
+      },
+    ]);
+    expect(recallOptions("pdf-to-image").resolution).toBeUndefined();
+  }, 30_000);
+});
