@@ -11,7 +11,6 @@ import {
   PdfEngineError,
   rotatePages,
   setPageRotations,
-  splitPdf,
 } from "./engine";
 import { rangesPerPage } from "./ranges";
 import { buildSplitParts } from "./split-parts";
@@ -23,6 +22,7 @@ import {
   STRUCTURED_FIELD_NAME,
   STRUCTURED_FIELD_VALUE,
 } from "@/tests/fixtures-structured-pdf";
+import { splitPdf } from "./split-modes";
 
 /**
  * Build a PDF where each page has a unique width — (index + 1) * 10 — so tests

@@ -7,17 +7,13 @@
 // Reports { ok, chain } where `chain` is how many forms the OUTPUT's first page
 // still reaches through /Resources /XObject /F, or { ok: false, typed, ... }.
 import { PDFDict, PDFDocument, PDFName, PDFStream } from "pdf-lib";
-import {
-  extractPages,
-  mergePdfs,
-  organizePages,
-  splitPdf,
-} from "../../lib/pdf/engine";
+import { extractPages, mergePdfs, organizePages } from "../../lib/pdf/engine";
 import { PdfEngineError } from "../../lib/pdf/engine-errors";
 import { mergeAlternating } from "../../lib/pdf/merge-alternate";
 import { splitPagesInHalf } from "../../lib/pdf/split-half";
 import { reportResult } from "./report";
 import { PAGE_STRUCTURE_FIXTURES } from "./page-structure.fixtures";
+import { splitPdf } from "../../lib/pdf/split-modes";
 
 const [id, entry] = process.argv.slice(2);
 

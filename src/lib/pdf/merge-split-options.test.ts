@@ -10,11 +10,12 @@ import {
   PDFString,
   StandardFonts,
 } from "pdf-lib";
-import { mergePdfs, splitPdf } from "./engine";
+import { mergePdfs } from "./engine";
 import {
   combineRanges,
   readTopLevelBookmarks,
   splitPdfBySize,
+  splitPdf,
 } from "./split-modes";
 import { parsePageList, parseRanges, rangesFromStarts } from "./ranges";
 import { buildSplitParts } from "./split-parts";

@@ -8,14 +8,9 @@ import {
   PDFRef,
   PDFString,
 } from "pdf-lib";
-import {
-  deletePages,
-  extractPages,
-  mergePdfs,
-  organizePages,
-  splitPdf,
-} from "./engine";
+import { deletePages, extractPages, mergePdfs, organizePages } from "./engine";
 import { loadPdfjs } from "./pdfjs";
+import { splitPdf } from "./split-modes";
 
 /**
  * Layers (optional content) through the page assembler, read the way a

@@ -10,12 +10,13 @@ import {
   PDFHexString,
   StandardFonts,
 } from "pdf-lib";
-import { mergePdfs, splitPdf } from "./engine";
+import { mergePdfs } from "./engine";
 import { sortMergeItems } from "./merge-order";
 import { parsePageList } from "./ranges";
 import { buildSplitParts } from "./split-parts";
 import { planTextSplit } from "./split-text";
 import { extractPdfText, type PdfTextReader } from "./text";
+import { splitPdf } from "./split-modes";
 
 /**
  * Merge PDF's contents page and Split PDF's "By text". Every assertion

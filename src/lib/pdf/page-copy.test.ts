@@ -20,14 +20,8 @@ import {
   decodePDFRawStream,
   type PDFObject,
 } from "pdf-lib";
-import {
-  deletePages,
-  extractPages,
-  mergePdfs,
-  organizePages,
-  splitPdf,
-} from "./engine";
-import { combineRanges, splitPdfBySize } from "./split-modes";
+import { deletePages, extractPages, mergePdfs, organizePages } from "./engine";
+import { combineRanges, splitPdfBySize, splitPdf } from "./split-modes";
 import { mergeAlternating } from "./merge-alternate";
 import { buildOcrPdf } from "./ocr-photo-pdf";
 import { splitPagesInHalf } from "./split-half";
