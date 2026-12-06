@@ -886,3 +886,137 @@ describe("optimize-web: the page describes the signature gate the panel runs", (
     );
   });
 });
+
+describe("repair-pdf: a file renamed .pdf is named for what it is, before any upload (audit repair-pdf#6)", () => {
+  const PNG_BYTES = Uint8Array.from(
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=",
+      "base64",
+    ),
+  );
+  const JPEG_BYTES = Uint8Array.from([
+    0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
+  ]);
+  const HTML_BYTES = new TextEncoder().encode(
+    "<!DOCTYPE html><html><head><title>Saved</title></head><body>Hi</body></html>",
+  );
+  async function docxBytes(): Promise<Uint8Array> {
+    const { default: JSZip } = await import("jszip");
+    const zip = new JSZip();
+    zip.file("[Content_Types].xml", "<Types/>");
+    zip.file("word/document.xml", "<w:document/>");
+    return zip.generateAsync({ type: "uint8array" });
+  }
+
+  async function pickRepair(bytes: Uint8Array) {
+    const { job } = await jobFrom("repair-pdf", { code: 0, timedOut: false });
+    stubNetwork("repair-pdf", job);
+    render(
+      <InToolPage tool={getToolBySlug("repair-pdf")!}>
+        <PdfStructureWorkerPanel tool={getToolBySlug("repair-pdf")!} />
+      </InToolPage>,
+    );
+    const input = await vi.waitFor(() => {
+      const found = readyFileInput();
+      if (!found) throw new Error("no file input yet");
+      return found;
+    }, OUTCOME);
+    fireEvent.change(input, {
+      target: {
+        files: [
+          new File([bytes.slice()], "contract.pdf", {
+            type: "application/pdf",
+          }),
+        ],
+      },
+    });
+    return screen.getByRole("button", { name: /on our secure server/i });
+  }
+  const uploadsRequested = () =>
+    vi
+      .mocked(fetch)
+      .mock.calls.filter(([url]) => String(url) === "/api/uploads").length;
+
+  const cases: [string, () => Promise<Uint8Array>, string, string, string][] = [
+    [
+      "PNG",
+      async () => PNG_BYTES,
+      "a PNG picture",
+      "PNG to PDF",
+      "/tools/png-to-pdf",
+    ],
+    [
+      "JPEG",
+      async () => JPEG_BYTES,
+      "a JPG picture",
+      "JPG to PDF",
+      "/tools/jpg-to-pdf",
+    ],
+    ["DOCX", docxBytes, "a Word document", "Word to PDF", "/tools/word-to-pdf"],
+    [
+      "HTML",
+      async () => HTML_BYTES,
+      "a saved web page (HTML)",
+      "HTML to PDF",
+      "/tools/html-to-pdf",
+    ],
+  ];
+  for (const [kind, bytes, what, converter, href] of cases) {
+    it(`a ${kind} named contract.pdf says what it is, links ${converter}, and uploads nothing`, async () => {
+      const run = await pickRepair(await bytes());
+      const alert = await screen.findByText(
+        (_, element) =>
+          element?.tagName === "P" &&
+          (element.textContent ?? "").includes(`is really ${what}, not a PDF`),
+        {},
+        OUTCOME,
+      );
+      expect(alert.closest("[role=alert]")).not.toBeNull();
+      expect(alert.textContent).toContain(
+        `"contract.pdf" is really ${what}, not a PDF, so Repair PDF cannot repair it. Turn it into a PDF with ${converter} first.`,
+      );
+      const link = screen.getByRole("link", { name: `Open ${converter}` });
+      expect(link).toHaveAttribute("href", href);
+      expect(run).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(run);
+      expect(uploadsRequested()).toBe(0);
+    });
+  }
+
+  it("POSITIVE CONTROL: a real PDF gets no such note and uploads when Run is pressed", async () => {
+    const run = await pickRepair(INPUT);
+    await vi.waitFor(
+      () =>
+        expect(
+          document.querySelector('[data-renamed-check="read"]'),
+        ).not.toBeNull(),
+      OUTCOME,
+    );
+    expect(screen.queryByText(/is really .*, not a PDF/)).toBeNull();
+    expect(run).not.toHaveAttribute("aria-disabled");
+    fireEvent.click(run);
+    await vi.waitFor(() => expect(uploadsRequested()).toBe(1), OUTCOME);
+  });
+
+  it("a press that lands before the pick-time read finishes still uploads nothing", async () => {
+    // Hold the pick-time reads open; start() reads again and must stop.
+    const real = Blob.prototype.arrayBuffer;
+    const held: (() => void)[] = [];
+    const reads = vi
+      .spyOn(Blob.prototype, "arrayBuffer")
+      .mockImplementation(function (this: Blob) {
+        const later = real.call(this);
+        if (held.length >= 2) return later;
+        return new Promise<ArrayBuffer>((resolve) => {
+          held.push(() => void later.then(resolve));
+        });
+      });
+    const run = await pickRepair(PNG_BYTES);
+    expect(run).not.toHaveAttribute("aria-disabled");
+    fireEvent.click(run);
+    await screen.findByText(/is really a PNG picture, not a PDF/, {}, OUTCOME);
+    expect(reads.mock.calls.length).toBeGreaterThanOrEqual(3);
+    for (const release of held) release();
+    expect(uploadsRequested()).toBe(0);
+  });
+});

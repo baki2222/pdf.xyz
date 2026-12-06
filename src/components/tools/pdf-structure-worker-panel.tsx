@@ -3,6 +3,7 @@
 import { usePickFacts, usePickRefusal } from "@/components/tools/use-pick";
 import { useCallback, useEffect, useId, useState } from "react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import {
   FileDown,
   FileUp,
@@ -21,6 +22,7 @@ import {
 import { downloadBytes } from "@/lib/pdf/browser";
 import type { Tool } from "@/lib/tools/types";
 import type { PickRefusal } from "@/lib/uploads/pick-check";
+import type { RenamedFileHint } from "@/lib/uploads/renamed-file-hint";
 import { formatBytes } from "@/lib/utils";
 import {
   DownloadCta,
@@ -126,6 +128,19 @@ const COPY: Record<
   },
 };
 
+/**
+ * What a picked file named .pdf really is (`renamed-file-hint.ts`), loaded
+ * on use so the byte sniffer stays out of the tool page's first load.
+ */
+async function readRenamed(
+  file: File,
+  toolName: string,
+): Promise<RenamedFileHint | null> {
+  const { readRenamedFileHint } =
+    await import("@/lib/uploads/renamed-file-hint");
+  return readRenamedFileHint(file, toolName);
+}
+
 export function PdfStructureWorkerPanel({ tool }: { tool: Tool }) {
   const pickRefuse = usePickRefusal(tool);
   // The ceiling the page states and the pick check refuses above (audit
@@ -210,6 +225,28 @@ function StructureRunArea({
     };
   }, [file, mode]);
   const current = facts?.file === file ? facts : null;
+  // Repair PDF only: what a file named .pdf really is, read from its bytes
+  // before any upload (audit repair-pdf#6). Keyed by the file, as above.
+  const [renamed, setRenamed] = useState<{
+    file: File;
+    hint: RenamedFileHint | null;
+  } | null>(null);
+  useEffect(() => {
+    if (mode !== "repair" || !file) return;
+    let live = true;
+    readRenamed(file, tool.name)
+      .then((hint) => {
+        if (live) setRenamed({ file, hint });
+      })
+      // An unreadable file is the upload's problem to report.
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [file, mode, tool.name]);
+  const renamedNow = renamed?.file === file ? renamed : null;
+  const renamedHint = renamedNow?.hint ?? null;
+  const renamedId = useId();
   const signatureWarningId = useId();
   const signaturesConfirmed = confirmedFor !== null && confirmedFor === file;
   const heldBySignatures =
@@ -240,6 +277,15 @@ function StructureRunArea({
         return;
       }
     }
+    if (mode === "repair") {
+      // As the signature gate: a press before the pick-time read finished
+      // reads the file itself, so a renamed file is never sent.
+      const hint = await readRenamed(file, tool.name).catch(() => null);
+      if (hint) {
+        setRenamed({ file, hint });
+        return;
+      }
+    }
     setRanBytes(file.size);
     await run(async (controls) => {
       // Read inside run(): an unreadable file (moved or deleted after the
@@ -254,7 +300,7 @@ function StructureRunArea({
             );
       return result;
     });
-  }, [file, mode, run, available, signaturesConfirmed]);
+  }, [file, mode, run, available, signaturesConfirmed, tool.name]);
 
   const detail =
     status?.security.detail ??
@@ -281,6 +327,7 @@ function StructureRunArea({
     <div
       className="flex flex-col gap-4"
       data-web-input={mode === "optimize" && current ? "read" : undefined}
+      data-renamed-check={mode === "repair" && renamedNow ? "read" : undefined}
     >
       {staged}
       {file ? (
@@ -341,6 +388,27 @@ function StructureRunArea({
 
       {mode === "optimize" && current?.linearized && <AlreadyLinearizedNote />}
 
+      {renamedHint && (
+        <p
+          id={renamedId}
+          role="alert"
+          className="text-warn text-xs leading-relaxed"
+        >
+          {renamedHint.sentence}
+          {renamedHint.converter && (
+            <>
+              {" "}
+              <Link
+                href={`/tools/${renamedHint.converter.slug}`}
+                className="text-fg font-medium underline underline-offset-4"
+              >
+                Open {renamedHint.converter.name}
+              </Link>
+            </>
+          )}
+        </p>
+      )}
+
       <WorkerGate
         reserve={STATUS_SLOT}
         job={job}
@@ -349,8 +417,16 @@ function StructureRunArea({
           <WorkerRunButton
             onClick={start}
             busy={busy}
-            disabled={!ready || !file || heldBySignatures}
-            describedBy={heldBySignatures ? signatureWarningId : undefined}
+            disabled={
+              !ready || !file || heldBySignatures || renamedHint !== null
+            }
+            describedBy={
+              heldBySignatures
+                ? signatureWarningId
+                : renamedHint
+                  ? renamedId
+                  : undefined
+            }
             busyLabel={jobBusyLabel(job.phase, copy.running)}
             icon={copy.icon}
           >

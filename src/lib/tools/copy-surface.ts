@@ -195,6 +195,10 @@ export function copyFiles(): string[] {
     // Redact PDF's "Flatten only pages with boxes" (2026-11-29, review
     // finding 3): its refusal when answers can't be drawn into the pages.
     path.join(ROOT, "src", "lib", "pdf", "redact-marked.ts"),
+    // Repair PDF's note for a file renamed .pdf (2026-12-06, audit
+    // repair-pdf#6): what it really is and which tool turns it into a PDF.
+    // New phrase code, walked from its first file.
+    path.join(ROOT, "src", "lib", "uploads", "renamed-file-hint.ts"),
     path.join(ROOT, "src", "lib", "jobs", "capabilities.ts"),
     path.join(ROOT, "src", "lib", "jobs", "ocr.ts"),
     // What the OCR language picker starts on (2026-11-07), one sentence the
