@@ -514,7 +514,7 @@ export const GUIDE_META: readonly GuideMeta[] = [
   },
   {
     slug: "how-to-compress-a-pdf-to-100-kb",
-    title: "How to compress a PDF to 100 KB, 200 KB, 500 KB or 1 MB",
+    title: "Compress a PDF to 100 KB, 200 KB, 500 KB, 1 MB or 2 MB",
     primary: "compress-pdf",
     keywords: [
       "compress pdf to 100kb",
@@ -530,7 +530,7 @@ export const GUIDE_META: readonly GuideMeta[] = [
   },
   {
     slug: "how-to-convert-jpg-to-pdf-under-100-kb",
-    title: "Convert JPG to PDF under 100 KB, 200 KB, 500 KB or 1 MB",
+    title: "JPG to PDF under 100 KB, 200 KB, 500 KB, 1 MB or 2 MB",
     primary: "jpg-to-pdf",
     keywords: [
       "jpg to pdf under 100kb",

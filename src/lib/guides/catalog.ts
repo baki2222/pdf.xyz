@@ -4513,10 +4513,14 @@ export const guides: Guide[] = [
   // CHANGED 2026-11-07 (audit search-demand#2): titled "…to 100 KB (or 200
   // KB)" until then, though the panel offers every preset; the title now
   // names them all, and size-guide-titles.test.ts holds it to the list.
+  // CHANGED 2026-12-06 (audit search-demand#2 re-measure): the title names
+  // 2 MB too, the whole-MB size its table reaches through Custom, so the
+  // "compress pdf to 2 mb" search meets a page titled for it; "How to" was
+  // dropped to keep it inside the 65-character ceiling.
   {
     slug: "how-to-compress-a-pdf-to-100-kb",
-    title: `How to compress a PDF to ${titleSizes(TARGET_PRESET_LABELS)}`,
-    description: `Make a PDF fit an upload limit of ${listOr(TARGET_PRESET_LABELS)}: pick a target size, and our server shrinks the images until it fits or can go no smaller.`,
+    title: `Compress a PDF to ${titleSizes([...TARGET_PRESET_LABELS, OFF_PRESET_LABEL])}`,
+    description: `Make a PDF fit an upload limit of ${listOr([...TARGET_PRESET_LABELS, OFF_PRESET_LABEL])}: pick a target size, and our server shrinks the images until it fits or can go no smaller.`,
     tools: ["compress-pdf", "split-pdf", "remove-pages"],
     keywords: [
       ...TARGET_PRESET_LABELS.map((l) => `compress pdf to ${sizeSpelling(l)}`),
@@ -4615,7 +4619,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-17",
+    updated: "2026-12-06",
   },
   // Added 2026-10-31 with JPG / PNG to PDF's Max file size. Every label and
   // figure is read from the panel's constants (`image-size-limit.ts`), the
@@ -4624,10 +4628,12 @@ export const guides: Guide[] = [
   // CHANGED 2026-11-07 (audit search-demand#2): titled "How to convert JPG
   // to PDF under 100 KB (or 200 KB)" until then; it now names every preset
   // the panel offers, inside the 65-character results-page ceiling.
+  // CHANGED 2026-12-06: names 2 MB too (as the compress guide above), and
+  // reads "JPG to PDF under…", the search's own words, to fit the ceiling.
   {
     slug: "how-to-convert-jpg-to-pdf-under-100-kb",
-    title: `Convert JPG to PDF under ${titleSizes(LIMIT_PRESET_LABELS)}`,
-    description: `Make a PDF of a photo, signature or scan that fits a limit of ${listOr(LIMIT_PRESET_LABELS)}. Your browser shrinks the image until it fits.`,
+    title: `JPG to PDF under ${titleSizes([...LIMIT_PRESET_LABELS, OFF_PRESET_LABEL])}`,
+    description: `Make a PDF of a photo, signature or scan that fits a limit of ${listOr([...LIMIT_PRESET_LABELS, OFF_PRESET_LABEL])}. Your browser shrinks the image until it fits, or says it cannot.`,
     tools: ["jpg-to-pdf", "png-to-pdf"],
     keywords: [
       ...LIMIT_PRESET_LABELS.map((l) => `jpg to pdf under ${sizeSpelling(l)}`),
@@ -4716,7 +4722,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-17",
+    updated: "2026-12-06",
   },
   // Added 2026-11-07 for the "scanned PDF to Word" / "OCR PDF to Word"
   // search family (audit search-demand#5). PDF to Word has run OCR in the
