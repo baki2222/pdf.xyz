@@ -2836,6 +2836,12 @@ const CUSTOM_DPI_PIXELS = "the image is the page at the typed DPI";
 const CUSTOM_DPI_CAPPED = "the long side stops at the pixel cap";
 const BW_ONE_BIT = "Black & white PNG is 1-bit grey (IHDR 1, 0)";
 const BW_ONLY = "Black & white pixels are black or white";
+/**
+ * How long the Black & white and Custom helpers wait for the loaded file and
+ * the pressed chip (review 2026-12-06: they waited on the default, which the
+ * wait-timeout reader reads as "default").
+ */
+const LOADED_MS = 15_000;
 /** Black & white text on white, one page of `BW_PAGE` points. */
 const BW_PAGE: [number, number] = [300, 200];
 
@@ -2858,8 +2864,15 @@ async function uploadBlackWhite(ctx: CaseContext, name: string) {
       buffer: Buffer.from(await doc.save()),
     },
   ]);
-  await expect(ctx.page.getByText(name, { exact: true })).toBeVisible();
-  await ctx.page.getByRole("button", { name: "Black & white" }).click();
+  await expect(ctx.page.getByText(name, { exact: true })).toBeVisible({
+    timeout: LOADED_MS,
+  });
+  const bw = ctx.page.getByRole("button", { name: "Black & white" });
+  await waitForHydration(bw);
+  await bw.click();
+  await expect(bw).toHaveAttribute("aria-pressed", "true", {
+    timeout: LOADED_MS,
+  });
 }
 
 /** Upload a one-page colour PDF of `size` pt, press Custom, type `dpi`. */
@@ -2873,8 +2886,15 @@ async function uploadCustomDpi(
   await uploadPayloads(ctx.page, [
     { name, mimeType: "application/pdf", buffer: bytes },
   ]);
-  await expect(ctx.page.getByText(name, { exact: true })).toBeVisible();
-  await ctx.page.getByRole("button", { name: /^Custom/ }).click();
+  await expect(ctx.page.getByText(name, { exact: true })).toBeVisible({
+    timeout: LOADED_MS,
+  });
+  const custom = ctx.page.getByRole("button", { name: /^Custom/ });
+  await waitForHydration(custom);
+  await custom.click();
+  await expect(custom).toHaveAttribute("aria-pressed", "true", {
+    timeout: LOADED_MS,
+  });
   await ctx.page.getByLabel(/^DPI, from 50 to 600/).fill(dpi);
 }
 
