@@ -308,7 +308,7 @@ describe("Black & white JPEG — the cut page through the one-component encoder"
    * for scans, on which it is false: a scanned page measured 106,481
    * against 214,736 bytes at 150 DPI and 144,437 against 823,919 at 300.
    * The size goes BOTH ways across the corpus, so the page claims neither;
-   * `black-white-size-claims.test.ts` holds the copy to that. If one
+   * `raster-page-claims.test.ts` holds the copy to that. If one
    * direction ever stops holding, this goes red, and the copy may then say
    * the other — this test is inverted again, not deleted.
    */

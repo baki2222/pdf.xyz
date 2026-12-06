@@ -50,7 +50,7 @@ export type RasterColorId = (typeof RASTER_COLORS)[number]["id"];
  * the PNG sentence says "much smaller". The black-and-white JPEG was larger
  * than the Grayscale JPEG on the text page and about half its size on the
  * scan, so the JPEG sentence claims no size at all
- * (`black-white-size-claims.test.ts`). HISTORY: it said "the file is not
+ * (`raster-page-claims.test.ts`). HISTORY: it said "the file is not
  * smaller than Grayscale", measured on the text page alone, and false for
  * the scans it recommended (review, 2026-12-06).
  */
