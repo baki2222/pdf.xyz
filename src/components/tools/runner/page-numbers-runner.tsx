@@ -590,8 +590,9 @@ export function PageNumbersEditor({
               />
               <p className="text-muted text-xs">
                 Only these pages get a number; the others are counted but left
-                blank, so page 5 still shows 5. Use {"{pagecount}"} in the
-                format for the number of pages in the file.
+                blank, so a listed page shows the number it would have had. Use{" "}
+                {"{pagecount}"} in the format for the number of pages in the
+                file.
               </p>
               {listProblem && <ErrorNote message={listProblem} />}
             </>

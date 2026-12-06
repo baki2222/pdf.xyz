@@ -168,4 +168,21 @@ describe("Add Page Numbers: Selected pages and {pagecount} (audit page-numbers#5
       screen.getByText("Fix the list of pages to number first."),
     ).toBeTruthy();
   });
+
+  it("the help line promises only what holds at any Start on page", async () => {
+    render(
+      <Router>
+        <PageNumbersEditor pdf={await loaded(4)} onReset={() => {}} />
+      </Router>,
+    );
+    openMore();
+    fireEvent.click(screen.getByRole("radio", { name: "Selected pages" }));
+    // Review of fix/audit-w5-w5b (2026-12-06): "so page 5 still shows 5" is
+    // false from Start on page 5, where page 5 shows 1. The claim it makes
+    // now is tested in page-numbers-pages.test.ts at three settings.
+    expect(screen.queryByText(/page 5 still shows 5/)).toBeNull();
+    expect(
+      screen.getByText(/a listed page shows the number it would have had/),
+    ).toBeTruthy();
+  });
 });
