@@ -12,12 +12,13 @@ import {
  * One page as a run will leave it, drawn before the run (audit
  * header-footer#6, overlay-pdf#6, resize-pdf#6, 2026-11-29): the page's own
  * render, placed on a sheet, with the planned marks drawn over it. Shared by
- * Header & Footer, Overlay and Resize, modelled on Add Watermark's preview
- * (PR #403).
+ * Header & Footer, Overlay, Resize and Add Page Numbers, modelled on Add
+ * Watermark's preview (PR #403).
  *
  * This component plans NOTHING. Every number it draws — the sheet, where the
  * page lands on it, each mark — is handed to it by the tool's engine
- * (`headerFooterPreview`, `overlayPreviewPlan`, `resizePreviewPlan`), the
+ * (`headerFooterPreview`, `overlayPreviewPlan`, `resizePreviewPlan`,
+ * `pageNumberPreview`), the
  * same planning function the run itself calls, and each engine's test holds
  * those numbers to the saved file. So the preview and the output cannot
  * drift without a test going red.
@@ -50,6 +51,15 @@ export type StampPreviewMark =
       color: string;
       /** The box the line occupies, for `data-marks` and the warning. */
       box: SheetBox;
+      /** Drawn bold (Add Page Numbers' Bold). Absent means regular. */
+      bold?: boolean;
+    }
+  | {
+      kind: "fill";
+      /** A filled box, such as the one behind a page number. */
+      box: SheetBox;
+      color: string;
+      opacity: number;
     }
   | {
       kind: "image";
@@ -188,6 +198,12 @@ export function PageStampPreview({
               m.opacity,
               m.blend === "multiply" ? "multiply" : "source-over",
             );
+        } else if (m.kind === "fill") {
+          ctx.save();
+          ctx.globalAlpha = m.opacity;
+          ctx.fillStyle = m.color;
+          ctx.fillRect(m.box.x, m.box.y, m.box.width, m.box.height);
+          ctx.restore();
         } else if (m.kind === "outline") {
           ctx.save();
           ctx.strokeStyle = m.dashed ? "#2563eb" : "#64748b";
@@ -200,7 +216,7 @@ export function PageStampPreview({
         } else {
           ctx.save();
           ctx.fillStyle = m.color;
-          ctx.font = `${m.size}px Helvetica, Arial, sans-serif`;
+          ctx.font = `${m.bold ? "bold " : ""}${m.size}px Helvetica, Arial, sans-serif`;
           ctx.textBaseline = "alphabetic";
           // Stretched to the width the run measured, so the browser's own
           // face cannot make the line longer or shorter than it prints.

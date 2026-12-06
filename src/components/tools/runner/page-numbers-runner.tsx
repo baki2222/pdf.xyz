@@ -22,6 +22,7 @@ import {
   type Numeral,
   type NumberStyle,
   type PageNumberMargin,
+  type PageNumberOptions,
 } from "@/lib/pdf/page-numbers";
 import {
   hexToRgb,
@@ -116,6 +117,32 @@ const PageNumbersBatch = dynamic(
 const batch = (props: SinglePdfBatch) => <PageNumbersBatch {...props} />;
 
 /**
+ * The page preview (audit page-numbers#7): its own chunk, fetched with the
+ * editor once a file is open. While it loads, the same room is kept: two
+ * square frames of 320 px at most and their captions' room (four 19.5 px
+ * lines), the figures `page-stamp-preview.tsx` draws (copied here, not
+ * imported, so this chunk does not carry the frame module).
+ */
+const PageNumbersPreview = dynamic(
+  () => import("./page-numbers-preview").then((m) => m.PageNumbersPreview),
+  {
+    loading: () => (
+      <div aria-hidden className="grid grid-cols-2 gap-3">
+        {[0, 1].map((i) => (
+          <div key={i} className="flex flex-col items-center gap-2">
+            <div
+              className="w-full"
+              style={{ aspectRatio: "1 / 1", maxWidth: 320 }}
+            />
+            <div style={{ minHeight: 4 * 19.5 }} />
+          </div>
+        ))}
+      </div>
+    ),
+  },
+);
+
+/**
  * The number styles as radios, each spoken with its name first ("Uppercase
  * Roman, I, II, III"): read aloud, the labels alone differ only in case.
  */
@@ -168,6 +195,7 @@ export function PageNumbersEditor({
   const [skipLast, setSkipLast] = useState(0);
   const [facing, setFacing] = useState(false);
   const [font, setFont] = useState<StampFontFamily>("helvetica");
+  const [bold, setBold] = useState(false);
   const [inkHex, setInkHex] = useState(DEFAULT_INK_HEX);
   const [style, setStyle] = useState<NumberStyle>("pages");
   const [batesPrefix, setBatesPrefix] = useState("");
@@ -298,6 +326,38 @@ export function PageNumbersEditor({
     );
   }, [template, plan, frontNumeral, mainNumeral, pdf.pageCount]);
 
+  // What the run is handed, and what the page preview plans from: one
+  // object, so the two cannot be told different things.
+  const runOptions: PageNumberOptions = {
+    format: template,
+    position,
+    startPage,
+    startAt,
+    fontSize,
+    margin: PAGE_NUMBER_MARGINS[margin],
+    skipCover,
+    skipLast,
+    facing,
+    font,
+    // Regular is passed as nothing, so an untouched run is as before.
+    ...(bold ? { weight: "bold" as const } : {}),
+    ...numbering,
+    ...(listed.trim() ? { pageList: listed } : {}),
+    // The default ink is passed as nothing at all, so an untouched run
+    // draws exactly the colour it always did.
+    ...(inkHex !== DEFAULT_INK_HEX && hexToRgb(inkHex)
+      ? { color: hexToRgb(inkHex)! }
+      : {}),
+    ...(boxed
+      ? {
+          background: {
+            color: hexToRgb(boxHex) ?? PAGE_NUMBER_BOX_COLOR,
+            opacity: boxOpacity / 100,
+          },
+        }
+      : {}),
+  };
+
   const onRun = () => {
     // A preset is kept; anything typed is not (a Bates prefix is typed).
     const preset =
@@ -310,35 +370,7 @@ export function PageNumbersEditor({
       position,
       ...(preset ? { format: preset } : {}),
     });
-    return run(() =>
-      addPageNumbers(pdf.bytes, {
-        format: template,
-        position,
-        startPage,
-        startAt,
-        fontSize,
-        margin: PAGE_NUMBER_MARGINS[margin],
-        skipCover,
-        skipLast,
-        facing,
-        font,
-        ...numbering,
-        ...(listed.trim() ? { pageList: listed } : {}),
-        // The default ink is passed as nothing at all, so an untouched run
-        // draws exactly the colour it always did.
-        ...(inkHex !== DEFAULT_INK_HEX && hexToRgb(inkHex)
-          ? { color: hexToRgb(inkHex)! }
-          : {}),
-        ...(boxed
-          ? {
-              background: {
-                color: hexToRgb(boxHex) ?? PAGE_NUMBER_BOX_COLOR,
-                opacity: boxOpacity / 100,
-              },
-            }
-          : {}),
-      }),
-    );
+    return run(() => addPageNumbers(pdf.bytes, runOptions));
   };
 
   if (result) {
@@ -523,6 +555,15 @@ export function PageNumbersEditor({
         </div>
       </RunnerSection>
 
+      <RunnerSection title="Page preview">
+        <PageNumbersPreview
+          bytes={pdf.bytes}
+          pageCount={pdf.pageCount}
+          options={runOptions}
+          colorHex={inkHex}
+        />
+      </RunnerSection>
+
       <MoreOptions
         label="Pages, font and color"
         open={moreOpen}
@@ -615,6 +656,7 @@ export function PageNumbersEditor({
               label: STAMP_FONT_LABELS[family],
             }))}
           />
+          <CheckboxField label="Bold" checked={bold} onChange={setBold} />
         </div>
         <ColorField label="Color" value={inkHex} onChange={setInkHex} />
       </MoreOptions>

@@ -100,6 +100,11 @@ export interface PageNumberOptions {
   facing?: boolean;
   /** Type family. Defaults to Helvetica. */
   font?: StampFontFamily;
+  /**
+   * Regular (default) or bold (audit page-numbers#7). No italic: the stamp
+   * faces (`STAMP_FACES` in stamp.ts) have no italic for any family.
+   */
+  weight?: "regular" | "bold";
   /** Ink color (0–1 channels). Defaults to a dark slate. */
   color?: RGB;
   /**
@@ -392,6 +397,45 @@ const MIRROR: Record<HAlign, HAlign> = {
   right: "left",
 };
 
+/**
+ * Where a number sits across the page on 0-based page `index`: with facing
+ * pages, physical page 2, 4, 6… is a left-hand page in a printed spread, so
+ * left and right swap there. Shared by the run and its page preview.
+ */
+export function pageNumberAlign(
+  h: HAlign,
+  index: number,
+  facing: boolean | undefined,
+): HAlign {
+  return facing === true && (index + 1) % 2 === 0 ? MIRROR[h] : h;
+}
+
+/**
+ * The plan a run's settings make and the label each stamp shows (its run's
+ * own style and own {total}), and every non-empty label: shared by the run
+ * and its page preview (audit page-numbers#7), so the preview draws the
+ * text the file will carry.
+ */
+export function pageNumberLabels(
+  pageCount: number,
+  options: PageNumberOptions,
+) {
+  const format = options.format ?? DEFAULT_PAGE_NUMBER_FORMAT;
+  const plan = numberingPlan(pageCount, planOptions(options, pageCount));
+  const labelOf = (stamp: (typeof plan.stamps)[number]) =>
+    formatLabel(
+      format,
+      stamp.n,
+      stamp.front ? plan.frontTotal : plan.total,
+      numeralFor(stamp, options),
+      pageCount,
+    );
+  const labels = plan.stamps
+    .map(labelOf)
+    .filter((text) => text.trim().length > 0);
+  return { plan, labelOf, labels };
+}
+
 export async function addPageNumbers(
   bytes: Uint8Array,
   options: PageNumberOptions = {},
@@ -412,26 +456,19 @@ export async function addPageNumbers(
   // the runner disables its button when the plan is empty.
   const problem = pageNumberPlanProblem(pages.length, options);
   if (problem) throw new PdfEngineError(problem);
-  const plan = numberingPlan(pages.length, planOptions(options, pages.length));
-  /** The label a stamp shows: its run's own style and own {total}. */
-  const labelOf = (stamp: (typeof plan.stamps)[number]) =>
-    formatLabel(
-      format,
-      stamp.n,
-      stamp.front ? plan.frontTotal : plan.total,
-      numeralFor(stamp, options),
-      pages.length,
-    );
+  const { plan, labelOf, labels } = pageNumberLabels(pages.length, options);
 
   // Every label this run will draw, substituted, BEFORE a font is chosen. The
   // template is not the text: "Page {n} of {total}" is pure ASCII while
   // "পৃষ্ঠা {n}" is not, and a font picked from the template would be picked
   // from the wrong set. Choosing up front also means a refusal arrives before
   // page one is touched rather than part-way through the loop.
-  const labels = plan.stamps
-    .map(labelOf)
-    .filter((text) => text.trim().length > 0);
-  const font = await embedStampFont(doc, labels, "regular", options.font);
+  const font = await embedStampFont(
+    doc,
+    labels,
+    options.weight ?? "regular",
+    options.font,
+  );
 
   for (const stamp of plan.stamps) {
     const { index } = stamp;
@@ -440,8 +477,6 @@ export async function addPageNumbers(
     if (text.trim().length === 0) continue;
     await isolatePageContent(page);
 
-    // Physical page 2, 4, 6… is a left-hand page in a printed spread.
-    const mirrored = options.facing === true && (index + 1) % 2 === 0;
     const textWidth = font.widthOfTextAtSize(text, fontSize);
     const textHeight = font.heightAtSize(fontSize);
     const placement = placeStamp({
@@ -449,7 +484,7 @@ export async function addPageNumbers(
       pageRotation: page.getRotation().angle,
       textWidth,
       textHeight,
-      h: mirrored ? MIRROR[h] : h,
+      h: pageNumberAlign(h, index, options.facing),
       v,
       margin,
     });
