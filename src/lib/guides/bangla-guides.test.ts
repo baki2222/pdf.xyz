@@ -20,6 +20,7 @@ import { describe, expect, it } from "vitest";
 import { OCR_OUTPUT_MODES } from "@/lib/jobs/ocr";
 import { extractPdfText } from "@/lib/pdf/text";
 import { withoutUnmappedGlyphs } from "@/lib/pdf/text-unmapped";
+import { embedDrawingFont } from "@/lib/pdf/unicode-font";
 import printedLines from "@/tests/fixtures/bangla-text/lines.json";
 import {
   TRANSLATE_OCR_SCOPE,
@@ -53,6 +54,23 @@ function strings(value: unknown): string[] {
 const guide = (slug: string) => guides.find((g) => g.slug === slug);
 const textOf = (slug: string) => strings(guide(slug) ?? null).join("\n");
 const BENGALI_SCRIPT = /[ঀ-৿]/;
+/** Every guide whose slug, title or search keywords name Bangla or Bengali. */
+const banglaGuides = () =>
+  guides
+    .filter((g) =>
+      /bangla|bengali/i.test([g.slug, g.title, ...g.keywords].join(" ")),
+    )
+    .map((g) => g.slug);
+/**
+ * Every guide that mentions Bangla or Bengali anywhere in its text: the set a
+ * promise about Bangla output can sit in. A guide about Bangla is not the
+ * only place one can (guard review, 2026-12-06): the general translate guide
+ * offers the reflowed PDF "and Bengali" without naming Bangla in its title.
+ */
+const guidesMentioningBangla = () =>
+  guides
+    .filter((g) => /bangla|bengali/i.test(strings(g).join("\n")))
+    .map((g) => g.slug);
 
 describe("the Bangla guides exist and are English pages", () => {
   it.each([TRANSLATE, EXTRACT])(
@@ -180,7 +198,16 @@ describe("the extract-text guide says what PDF to Text really gives for Bangla",
    * nobody has run a Bangla PDF through it. The Bangla PDF to Word guide
    * carried two of the same shapes, so both guides are scanned.
    */
-  const PROMISES: { pattern: RegExp; shipped: string[] }[] = [
+  const PROMISES: {
+    pattern: RegExp;
+    shipped: string[];
+    /**
+     * The guide where the promise is TRUE, because there it is said of the
+     * translate job's .md and .txt files only (checked below, sentence by
+     * sentence). Everywhere else it is banned.
+     */
+    trueIn?: string;
+  }[] = [
     {
       pattern: /comes? through as Bangla|Bangla comes through/i,
       shipped: [
@@ -192,6 +219,9 @@ describe("the extract-text guide says what PDF to Text really gives for Bangla",
       shipped: [
         "To see the Bangla in the .txt file, open it in an editor such as Notepad or TextEdit. If the letters show as empty boxes, no Bengali font is installed on that computer; the text in the file is still right.",
         "If the letters show as empty boxes, the computer has no Bengali font installed; the text in the file is still correct, and it shows once a Bengali font is installed.",
+        // The translate guide (2026-12-06): "the files" took in the reflowed
+        // PDF, whose Bangla pdf.js reads back wrong (see the describe below).
+        "Bangla text in the files is Unicode, so you can search it, copy it and edit it. If it shows as empty boxes on your computer, no Bengali font is installed there; the text in the file is still right, and it shows once a Bengali font is installed.",
       ],
     },
     {
@@ -201,6 +231,18 @@ describe("the extract-text guide says what PDF to Text really gives for Bangla",
         "Yes. PDF to Word carries selectable text into a DOCX file, and for a scan its OCR option reads the page first; the Bangla PDF to Word guide walks through it.",
         "No. If you can select the words in your PDF viewer and they paste as Bangla letters, leave “Recognise text in scans (OCR)” unticked and PDF to Word carries that text across as it is.",
       ],
+    },
+    {
+      // The same promise as "the text in the file is still right", in the
+      // words the translate guide's rewrite (2026-12-06) used; the second
+      // pattern did not catch it (guard review: pasted into the extract
+      // guide, where PDF to Text's .txt is wrong, it shipped green).
+      pattern:
+        /\b(?:letters|characters|text) in the file (?:is|are) unchanged\b/i,
+      shipped: [
+        "When the translation is in Bangla, the Markdown and text files hold it as Unicode, exactly as it was translated, so you can search it, copy it and edit it there. If it shows as empty boxes, no Bengali font is installed on that computer; the letters in the file are unchanged, and they show once a Bengali font is installed.",
+      ],
+      trueIn: TRANSLATE,
     },
   ];
   const BANGLA_WORD = "how-to-convert-bangla-pdf-to-word";
@@ -246,6 +288,23 @@ describe("the extract-text guide says what PDF to Text really gives for Bangla",
       ).toBe(true);
     // Health: the second guide is there to be scanned.
     expect(textOf(BANGLA_WORD).length).toBeGreaterThan(2000);
+    // Health of the discovered set: every known Bangla guide is a member
+    // (a blind filter would scan nothing and pass), and it is a handful,
+    // not the whole catalogue (a filter that matched everything would hide
+    // which guides the bans are about).
+    const found = banglaGuides();
+    for (const slug of [TRANSLATE, EXTRACT, BANGLA_WORD])
+      expect(found, slug).toContain(slug);
+    expect(found.length).toBeLessThanOrEqual(guides.length / 4);
+    // The wider set the bans run over holds the narrow one and more (the
+    // general translate guide), and is still not the whole catalogue.
+    const mentioning = guidesMentioningBangla();
+    for (const slug of [...found, "how-to-translate-a-pdf"])
+      expect(mentioning, slug).toContain(slug);
+    expect(mentioning.length).toBeLessThanOrEqual(guides.length / 3);
+    // A promise allowed in one guide is allowed in a real one.
+    for (const p of PROMISES)
+      if (p.trueIn) expect(guide(p.trueIn), p.trueIn).toBeDefined();
   });
 
   it("while PDF to Text gets the printed Bangla wrong, the guide says so, points to the picture route, and promises nothing", async () => {
@@ -255,8 +314,24 @@ describe("the extract-text guide says what PDF to Text really gives for Bangla",
       back.every(Boolean),
       "PDF to Text now returns the printed Bangla: rewrite the guide's warning (typed-bangla section, step 2, intro) and this test",
     ).toBe(false);
-    for (const slug of [EXTRACT, BANGLA_WORD])
-      for (const p of PROMISES) expect(textOf(slug)).not.toMatch(p.pattern);
+    // The set is DISCOVERED, not named (CLAUDE.md rule 4): it named EXTRACT
+    // and BANGLA_WORD, and the translate guide shipped "the text in the file
+    // is still right" beside them for a week.
+    for (const slug of guidesMentioningBangla())
+      for (const p of PROMISES)
+        if (p.trueIn !== slug)
+          expect(textOf(slug), slug).not.toMatch(p.pattern);
+    // Where a promise is allowed, it is said only in a passage about the
+    // translate job's Markdown and text files, never of the PDF.
+    for (const p of PROMISES) {
+      if (!p.trueIn) continue;
+      const passages = strings(guide(p.trueIn) ?? null).filter((s) =>
+        p.pattern.test(s),
+      );
+      expect(passages.length, String(p.pattern)).toBeGreaterThanOrEqual(1);
+      for (const s of passages)
+        expect(s, p.trueIn).toMatch(/the Markdown and text files hold it/);
+    }
     // A route that reads the stored text in drawn order is offered only
     // with the same warning: every FAQ answer in the extract guide that
     // names PDF to Word, and the Word guide's answer for selectable Bangla.
@@ -280,6 +355,129 @@ describe("the extract-text guide says what PDF to Text really gives for Bangla",
     }
     expect(g?.intro.join("\n")).toMatch(/wrong order/);
     expect(g?.description).not.toMatch(/when the words are selectable/);
+  }, 30_000);
+});
+
+/**
+ * The translate guide said "Bangla text in the files is Unicode, so you can
+ * search it, copy it and edit it ... the text in the file is still right",
+ * and "the files" took in the reflowed PDF. A real production job
+ * (2026-12-06, fixtures `translate-job-bn.*`) says otherwise for the PDF:
+ * Xpdf's pdftotext 4.00 reads its 131 Bengali characters back exactly,
+ * through the `/ActualText` Chromium writes, but pdf.js, which Firefox's
+ * viewer and many web viewers copy from, reads 116: "শিশুরা" comes back with
+ * the vowel sign first and a space inside, "শেষ" loses its vowel sign, and
+ * the joined letters of "গ্রন্থাগারটি" go missing.
+ *
+ * The earlier proof script (`.claude/prove-translate-pdf.ts`) passed this PDF:
+ * it compared SETS of letters, and accepted a check named "pdfjs missing is
+ * conjunct only". So this compares the Bengali characters as a SEQUENCE, and
+ * holds the copy to the result in both directions: while pdf.js reads it
+ * wrong, the guide must state the caveat and point to the .txt; the day it
+ * reads it right, this goes red.
+ *
+ * The fixture is a measurement of what production prints, and production can
+ * change underneath it (a new Chromium or font in the worker image). So it
+ * has an age limit: past it, this goes red until a real job is run again
+ * and both files are replaced (the fixture README says how).
+ */
+describe("the translate guide says copying Bangla from its PDF may not be exact, while pdf.js reads it wrong", () => {
+  const DIR = path.resolve("src/tests/fixtures/bangla-text");
+  const txt = readFileSync(path.join(DIR, "translate-job-bn.txt"), "utf8");
+  /** The day the fixture was taken from a real production job. */
+  const MEASURED_ON = "2026-12-06";
+  /** Half a year: long enough not to churn, short enough to see a new image. */
+  const MAX_FIXTURE_DAYS = 183;
+  const staleFixture = (days: number) =>
+    `translate-job-bn.* were taken from production on ${MEASURED_ON}, ${days} days ago: run one real Translate PDF job into Bengali, replace both files (fixture README) and move MEASURED_ON`;
+  const bengaliRun = (s: string) =>
+    [...s.normalize("NFC")].filter((c) => BENGALI_SCRIPT.test(c)).join("");
+  const section = strings(
+    guide(TRANSLATE)?.sections.find((s) => s.id === "what-you-get-back") ??
+      null,
+  ).join("\n");
+  /**
+   * The caveat as a CLAIM, not as words: one sentence that says copying may
+   * not be exact and what goes wrong, in that order, and one that sends the
+   * reader to the text files. Four separate word matches passed a sentence
+   * that denied the caveat while using all four words (guard review,
+   * 2026-12-06; the negative control below is that sentence).
+   */
+  const statesCopyCaveat = (text: string) =>
+    /copying from it may not be exact: in some PDF viewers, vowel signs come out in the wrong order or go missing, parts of joined letters go missing/.test(
+      text,
+    ) &&
+    /Copy text you want to reuse from the \.txt or \.md file instead/.test(
+      text,
+    );
+
+  /** Bengali characters pdf.js gives back, through PDF to Text's own chain. */
+  async function readBack(bytes: Uint8Array): Promise<string> {
+    const got = await extractPdfText(
+      bytes,
+      () => import("pdfjs-dist/legacy/build/pdf.mjs"),
+    );
+    // Health: the file is typed text, not a scan.
+    expect(got.hasText).toBe(true);
+    return bengaliRun(withoutUnmappedGlyphs(got).text);
+  }
+  const jobPdf = () =>
+    new Uint8Array(readFileSync(path.join(DIR, "translate-job-bn.pdf")));
+
+  it("health: Bangla on both sides, the reader reads Bangla, and the fixture is recent", async () => {
+    const want = bengaliRun(txt);
+    expect(want.length).toBeGreaterThanOrEqual(100);
+    // The comparison ignores layout only: the same text with other spacing
+    // and line breaks compares equal, so a "different" below is the letters.
+    expect(bengaliRun(txt.replace(/\s+/g, "  \n "))).toBe(want);
+    // The reader reads Bangla from the PDF, so a "different" is not "none".
+    expect((await readBack(jobPdf())).length).toBeGreaterThanOrEqual(
+      want.length / 2,
+    );
+    expect(section.length).toBeGreaterThan(300);
+    const days = Math.floor(
+      (Date.now() - Date.parse(MEASURED_ON)) / (24 * 60 * 60 * 1000),
+    );
+    expect(days).toBeGreaterThanOrEqual(0);
+    // A calendar age, not a timing bound: exempt in wall-clock-exempt.ts.
+    expect(days, staleFixture(days)).toBeLessThanOrEqual(MAX_FIXTURE_DAYS);
+  }, 30_000);
+
+  it("positive control: through the same chain, a Bangla PDF pdf.js reads exactly compares 'same'", async () => {
+    // Consonants and a full stop only: nothing reordered, nothing joined, so
+    // the drawn order is the reading order and pdf.js has nothing to get
+    // wrong. If this does not compare equal, the comparison cannot say
+    // "same" at all, and the red-on-fix exit below could never fire.
+    const SIMPLE = "কখগঘ চছজ তথদ নপব।";
+    const { PDFDocument } = await import("pdf-lib");
+    const doc = await PDFDocument.create();
+    const font = await embedDrawingFont(doc, [SIMPLE]);
+    doc.addPage([400, 200]).drawText(SIMPLE, { x: 24, y: 100, size: 20, font });
+    const back = await readBack(await doc.save());
+    expect(back).toBe(bengaliRun(SIMPLE));
+    // ...and the job's PDF, through the same chain, does not.
+    expect(await readBack(jobPdf())).not.toBe(bengaliRun(txt));
+  }, 30_000);
+
+  it("negative control: a sentence that denies the caveat in its words is not the caveat", () => {
+    expect(
+      statesCopyCaveat(
+        "Some guides say copying from it is not exact, but nothing comes out in the wrong order and nothing goes missing: copy from the PDF as freely as from the .txt file.",
+      ),
+    ).toBe(false);
+    expect(statesCopyCaveat("")).toBe(false);
+  });
+
+  it("while pdf.js reads the job's Bangla PDF wrong, the guide states the caveat and points to the .txt", async () => {
+    const same = (await readBack(jobPdf())) === bengaliRun(txt);
+    // The exit condition is the PROPERTY: pdf.js reads the PDF back exactly.
+    // The copy says "some PDF viewers", and pdf.js is the one measured here.
+    expect(
+      same,
+      "pdf.js now reads Translate PDF's Bangla PDF back exactly. Before rewriting BANGLA_PDF_COPY_SENTENCE in catalog.ts, copy from a fresh job's PDF in Chrome, Edge and Preview too: the copy says 'some PDF viewers', not pdf.js",
+    ).toBe(false);
+    if (pairGetsReflowedPdf()) expect(statesCopyCaveat(section)).toBe(true);
+    else expect(section).not.toMatch(/carries its own Bengali font/);
   }, 30_000);
 });
 
