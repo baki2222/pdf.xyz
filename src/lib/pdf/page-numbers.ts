@@ -3,6 +3,7 @@ import { loadPdfLib } from "./pdf-lib";
 import { PdfEngineError } from "./engine";
 import { outputName } from "./files";
 import { numberingPlan } from "./page-plan";
+import { PageRangeError, parsePageList } from "./ranges";
 import {
   formatNumeral,
   NUMERAL_MAX,
@@ -114,6 +115,12 @@ export interface PageNumberOptions {
    * starts at First number on the next page, or on Start on page if later.
    */
   frontMatter?: { pages: number; numeral: Numeral };
+  /**
+   * Which pages get a number, as typed ("3-10, 14"), read by the same parser
+   * as Extract and Remove pages. The other pages are counted as usual but
+   * left blank (audit page-numbers#5). Empty or absent means every page.
+   */
+  pageList?: string;
 }
 
 /** The box behind a number: its fill and how opaque it is (0–1). */
@@ -157,7 +164,22 @@ export const DEFAULT_BATES_DIGITS = 6;
  * before `applyTokens`, so the width token costs only the page-numbers chunk
  * and not every stamp tool that shares `stamp.ts`.
  */
-const WIDTH_TOKEN = /\{(n|page|total|pages):(\d+)\}/gi;
+const WIDTH_TOKEN = /\{(n|page|total|pages|pagecount):(\d+)\}/gi;
+
+/** `{pagecount}`: the file's own page count, whatever is numbered. */
+const PAGECOUNT_TOKEN = /\{pagecount\}/gi;
+
+/** The value a width or numeral token stands for. */
+function tokenValue(
+  key: string,
+  n: number,
+  total: number,
+  pageCount: number,
+): number {
+  if (/^(n|page)$/i.test(key)) return n;
+  if (/^pagecount$/i.test(key)) return pageCount;
+  return total;
+}
 
 /**
  * The label one page shows: width tokens padded, then the plain tokens. The
@@ -170,6 +192,7 @@ function formatLabel(
   n: number,
   total: number,
   numeral: Numeral = "arabic",
+  pageCount: number = total,
 ): string {
   if (numeral !== "arabic") {
     // A numeral has no zero padding (validatePageNumberFormat refuses it);
@@ -179,16 +202,21 @@ function formatLabel(
     // there is filled here too.
     const tokens = new RegExp(`\\{(${PAGE_NUMBER_TOKENS.join("|")})\\}`, "gi");
     return plain.replace(tokens, (_, key: string) =>
-      formatNumeral(/^(n|page)$/i.test(key) ? n : total, numeral),
+      formatNumeral(tokenValue(key, n, total, pageCount), numeral),
     );
   }
   const padded = format.replace(WIDTH_TOKEN, (_, key: string, width: string) =>
-    String(/^(n|page)$/i.test(key) ? n : total).padStart(
+    String(tokenValue(key, n, total, pageCount)).padStart(
       Math.min(Number(width), BATES_MAX_DIGITS),
       "0",
     ),
   );
-  return applyTokens(padded, { n, total });
+  // `applyTokens` (shared with Header & Footer) does not know {pagecount};
+  // it is filled here so the token costs only this chunk.
+  return applyTokens(padded.replace(PAGECOUNT_TOKEN, String(pageCount)), {
+    n,
+    total,
+  });
 }
 
 /**
@@ -200,8 +228,18 @@ export function batesFormat(prefix: string, digits: number): string {
   return `${prefix}{n:${width}}`;
 }
 
-/** The tokens a page-number format can use; every other `{word}` is refused. */
-export const PAGE_NUMBER_TOKENS = ["n", "total", "page", "pages"] as const;
+/**
+ * The tokens a page-number format can use; every other `{word}` is refused.
+ * `{pagecount}` is the file's own page count (audit page-numbers#5), where
+ * `{total}` is the last number printed.
+ */
+export const PAGE_NUMBER_TOKENS = [
+  "n",
+  "total",
+  "page",
+  "pages",
+  "pagecount",
+] as const;
 
 /**
  * Anything shaped like a token: a word in braces, optionally padded. Literal
@@ -213,7 +251,10 @@ export function validatePageNumberFormat(
   format: string,
   numeral: Numeral = "arabic",
 ): void {
-  if (numeral !== "arabic" && /\{(n|page|total|pages):\d+\}/i.test(format)) {
+  if (
+    numeral !== "arabic" &&
+    /\{(n|page|total|pages|pagecount):\d+\}/i.test(format)
+  ) {
     throw new PdfEngineError(NUMERAL_NO_PADDING);
   }
   if (format.trim().length === 0) {
@@ -248,14 +289,36 @@ export function numberedOutputName(sourceName: string): string {
   return outputName(sourceName || "document", "numbered");
 }
 
-/** Preview the label a given page would show, without touching any PDF. */
+/**
+ * Preview the label a given page would show, without touching any PDF.
+ * `pageCount` fills {pagecount}; it defaults to `total`.
+ */
 export function previewPageNumber(
   format: string,
   n: number,
   total: number,
   numeral: Numeral = "arabic",
+  pageCount: number = total,
 ): string {
-  return formatLabel(format, n, total, numeral);
+  return formatLabel(format, n, total, numeral, pageCount);
+}
+
+/**
+ * The 0-based pages a typed list names, or undefined for every page; a
+ * mistake in it is thrown in the parser's own words.
+ */
+export function pageNumberPageIndices(
+  pageList: string | undefined,
+  pageCount: number,
+): number[] | undefined {
+  if (pageList === undefined || pageList.trim() === "") return undefined;
+  try {
+    return parsePageList(pageList, pageCount);
+  } catch (error) {
+    if (error instanceof PageRangeError)
+      throw new PdfEngineError(error.message);
+    throw error;
+  }
 }
 
 /** The style each stamp of a plan is written in. */
@@ -268,11 +331,16 @@ function numeralFor(
     : (options.numeral ?? "arabic");
 }
 
-/** The plan options a run's settings make, front matter included. */
-function planOptions(options: PageNumberOptions) {
+/** The plan options a run's settings make, front matter and page list included. */
+function planOptions(options: PageNumberOptions, pageCount: number) {
+  const pages = pageNumberPageIndices(options.pageList, pageCount);
   return {
-    ...options,
+    startPage: options.startPage,
+    startAt: options.startAt,
+    skipCover: options.skipCover,
+    skipLast: options.skipLast,
     frontMatter: options.frontMatter?.pages ?? 0,
+    ...(pages ? { pages } : {}),
   };
 }
 
@@ -287,19 +355,23 @@ export function pageNumberPlanProblem(
   options: PageNumberOptions,
 ): string | null {
   const format = options.format ?? DEFAULT_PAGE_NUMBER_FORMAT;
+  let plan: ReturnType<typeof numberingPlan>;
   try {
     validatePageNumberFormat(format, options.numeral ?? "arabic");
     if (options.frontMatter)
       validatePageNumberFormat(format, options.frontMatter.numeral);
+    plan = numberingPlan(pageCount, planOptions(options, pageCount));
   } catch (err) {
     return err instanceof Error ? err.message : String(err);
   }
-  const plan = numberingPlan(pageCount, planOptions(options));
+  const countsPages = /\{pagecount(:\d+)?\}/i.test(format);
   for (const stamp of plan.stamps) {
     const numeral = numeralFor(stamp, options);
     if (numeral === "arabic") continue;
     const last = stamp.front ? plan.frontTotal : plan.total;
-    for (const n of [stamp.n, last]) {
+    for (const n of countsPages
+      ? [stamp.n, last, pageCount]
+      : [stamp.n, last]) {
       const problem = numeralRangeProblem(n, numeral);
       if (problem) return problem;
     }
@@ -340,7 +412,7 @@ export async function addPageNumbers(
   // the runner disables its button when the plan is empty.
   const problem = pageNumberPlanProblem(pages.length, options);
   if (problem) throw new PdfEngineError(problem);
-  const plan = numberingPlan(pages.length, planOptions(options));
+  const plan = numberingPlan(pages.length, planOptions(options, pages.length));
   /** The label a stamp shows: its run's own style and own {total}. */
   const labelOf = (stamp: (typeof plan.stamps)[number]) =>
     formatLabel(
@@ -348,6 +420,7 @@ export async function addPageNumbers(
       stamp.n,
       stamp.front ? plan.frontTotal : plan.total,
       numeralFor(stamp, options),
+      pages.length,
     );
 
   // Every label this run will draw, substituted, BEFORE a font is chosen. The

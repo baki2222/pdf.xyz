@@ -16,6 +16,7 @@ import {
   NUMERALS,
   PAGE_NUMBER_BOX_COLOR,
   PAGE_NUMBER_MARGINS,
+  pageNumberPageIndices,
   pageNumberPlanProblem,
   previewPageNumber,
   type Numeral,
@@ -178,6 +179,9 @@ export function PageNumbersEditor({
   const [frontOn, setFrontOn] = useState(false);
   const [frontPages, setFrontPages] = useState(3);
   const [frontNumeral, setFrontNumeral] = useState<Numeral>("roman");
+  // Which pages get a number (audit page-numbers#5): all, or a typed list.
+  const [pageMode, setPageMode] = useState<"all" | "some">("all");
+  const [pageList, setPageList] = useState("");
   const { busy, error, result, run, reset } = useAsyncRun<Uint8Array>();
 
   // What came back from the last visit and is still in use — said on screen,
@@ -214,6 +218,26 @@ export function PageNumbersEditor({
     }),
     [mainNumeral, frontCount, frontNumeral],
   );
+  // The typed list, read by the engine's own parser; a mistake is said under
+  // the field, in its words, and holds the run.
+  const listed = pageMode === "some" ? pageList : "";
+  const listProblem = useMemo(() => {
+    if (pageMode === "some" && pageList.trim() === "")
+      return "Type which pages get a number, for example 3-10, 14.";
+    try {
+      pageNumberPageIndices(listed, pdf.pageCount);
+      return null;
+    } catch (err) {
+      return errorMessage(err);
+    }
+  }, [pageMode, pageList, listed, pdf.pageCount]);
+  const listedPages = useMemo(() => {
+    try {
+      return pageNumberPageIndices(listed, pdf.pageCount);
+    } catch {
+      return [];
+    }
+  }, [listed, pdf.pageCount]);
   // Said before the run, in the engine's own words, rather than after it:
   // the format, then any number a chosen style cannot write.
   const formatProblem = useMemo(() => {
@@ -249,8 +273,17 @@ export function PageNumbersEditor({
         skipCover,
         skipLast,
         frontMatter: frontCount,
+        ...(listedPages ? { pages: listedPages } : {}),
       }),
-    [pdf.pageCount, startPage, startAt, skipCover, skipLast, frontCount],
+    [
+      pdf.pageCount,
+      startPage,
+      startAt,
+      skipCover,
+      skipLast,
+      frontCount,
+      listedPages,
+    ],
   );
   const numberedCount = plan.stamps.length;
   const preview = useMemo(() => {
@@ -261,8 +294,9 @@ export function PageNumbersEditor({
       first.n,
       first.front ? plan.frontTotal : plan.total,
       first.front ? frontNumeral : mainNumeral,
+      pdf.pageCount,
     );
-  }, [template, plan, frontNumeral, mainNumeral]);
+  }, [template, plan, frontNumeral, mainNumeral, pdf.pageCount]);
 
   const onRun = () => {
     // A preset is kept; anything typed is not (a Bates prefix is typed).
@@ -289,6 +323,7 @@ export function PageNumbersEditor({
         facing,
         font,
         ...numbering,
+        ...(listed.trim() ? { pageList: listed } : {}),
         // The default ink is passed as nothing at all, so an untouched run
         // draws exactly the colour it always did.
         ...(inkHex !== DEFAULT_INK_HEX && hexToRgb(inkHex)
@@ -387,7 +422,7 @@ export function PageNumbersEditor({
                 onChange={(value) => value && setFormat(value)}
               />
               <TextField
-                label="Custom format ({n} = page, {total} = count, {n:6} = 000001)"
+                label="Custom format ({n} = page, {total} = last number, {pagecount} = pages in the file, {n:6} = 000001)"
                 value={format}
                 onChange={setFormat}
                 placeholder={DEFAULT_PAGE_NUMBER_FORMAT}
@@ -494,6 +529,32 @@ export function PageNumbersEditor({
         onToggle={setMoreOpen}
       >
         <div className="flex flex-col gap-3">
+          <span className="text-muted text-xs font-medium">Pages</span>
+          <SegmentedControl
+            label="Pages to number"
+            value={pageMode}
+            onChange={setPageMode}
+            options={[
+              { value: "all", label: "All pages" },
+              { value: "some", label: "Selected pages" },
+            ]}
+          />
+          {pageMode === "some" && (
+            <>
+              <TextField
+                label={`Pages to number (1–${pdf.pageCount}), e.g. 3-10, 14`}
+                value={pageList}
+                onChange={setPageList}
+                placeholder="3-10, 14"
+              />
+              <p className="text-muted text-xs">
+                Only these pages get a number; the others are counted but left
+                blank, so page 5 still shows 5. Use {"{pagecount}"} in the
+                format for the number of pages in the file.
+              </p>
+              {listProblem && <ErrorNote message={listProblem} />}
+            </>
+          )}
           <CheckboxField
             label="Leave the cover unnumbered"
             checked={skipCover}
@@ -568,11 +629,13 @@ export function PageNumbersEditor({
         <div className="flex justify-end">
           <RunReason
             reason={
-              numberedCount === 0
-                ? "No page gets a number with these settings."
-                : formatProblem
-                  ? "Fix the number format above first."
-                  : null
+              listProblem
+                ? "Fix the list of pages to number first."
+                : numberedCount === 0
+                  ? "No page gets a number with these settings."
+                  : formatProblem
+                    ? "Fix the number format above first."
+                    : null
             }
           >
             {(describedBy) => (
@@ -580,7 +643,11 @@ export function PageNumbersEditor({
                 onClick={onRun}
                 busy={busy}
                 describedBy={describedBy}
-                disabled={numberedCount === 0 || formatProblem !== null}
+                disabled={
+                  numberedCount === 0 ||
+                  formatProblem !== null ||
+                  listProblem !== null
+                }
                 busyLabel="Numbering…"
               >
                 <ListOrdered className="size-4" aria-hidden />
