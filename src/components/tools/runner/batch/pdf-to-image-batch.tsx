@@ -207,7 +207,10 @@ export function PdfToImageBatch({
                 label: `${q.label} (${Math.round(q.quality * 100)})`,
               }))}
             />
-          ) : (
+          ) : color === "bw" ? null : (
+            // Black & white always draws on white, as in the single-file
+            // editor, so its Background row is not offered (review,
+            // 2026-12-06: Transparent was shown and silently ignored).
             <BatchChoice
               label={RASTER_BACKGROUND_LABEL}
               value={background}
