@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   Download,
   FileArchive,
@@ -54,8 +54,8 @@ import {
   customResolution,
   parseCustomDpi,
   presetBelowDpi,
+  RASTER_CUSTOM_DPI,
 } from "@/lib/pdf/raster-custom-dpi";
-import { RASTER_CUSTOM_DPI } from "@/lib/pdf/raster-format";
 import { formatPageNumbers } from "@/lib/pdf/ranges";
 import { downloadBytes } from "@/lib/pdf/browser";
 import { loadRasterDefaults, rasterDefaults } from "./raster-defaults-chunk";
@@ -197,6 +197,8 @@ function PdfToImageEditor({
   const customDpi = parseCustomDpi(customText);
   const isCustom = resolutionId === CUSTOM_RESOLUTION_ID;
   const customProblem = isCustom && customDpi === null;
+  const customHintId = useId();
+  const customProblemId = useId();
   // Colour is remembered too (option memory); the page range is typed text
   // and is never kept.
   const [color, setColor] = useState<RasterColorId>(
@@ -441,30 +443,45 @@ function PdfToImageEditor({
           </ChipButton>
         </div>
         {isCustom && (
-          <label className="flex flex-col gap-2">
-            <span className="text-muted text-sm">{CUSTOM_DPI_FIELD_LABEL}</span>
-            <input
-              type="text"
-              inputMode="numeric"
-              value={customText}
-              onChange={(e) => {
-                if (busy) return;
-                setCustomText(e.target.value);
-                clearResult();
-              }}
-              readOnly={busy}
-              spellCheck={false}
-              aria-invalid={customProblem ? true : undefined}
-              className="bg-canvas/60 border-line text-fg focus:border-accent/40 focus:ring-accent/50 rounded-ctl w-full max-w-xs border px-3.5 py-2.5 text-sm transition outline-none focus:ring-2"
-            />
+          // The label holds the label alone, and the hint or the problem
+          // describes the box (review, 2026-12-06: the label wrapped the
+          // hint, so it was read as part of the name, and the problem was
+          // not tied to the box at all).
+          <div className="flex flex-col gap-2">
+            <label className="flex flex-col gap-2">
+              <span className="text-muted text-sm">
+                {CUSTOM_DPI_FIELD_LABEL}
+              </span>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={customText}
+                onChange={(e) => {
+                  if (busy) return;
+                  setCustomText(e.target.value);
+                  clearResult();
+                }}
+                readOnly={busy}
+                spellCheck={false}
+                aria-invalid={customProblem ? true : undefined}
+                aria-describedby={
+                  customProblem ? customProblemId : customHintId
+                }
+                className="bg-canvas/60 border-line text-fg focus:border-accent/40 focus:ring-accent/50 rounded-ctl w-full max-w-xs border px-3.5 py-2.5 text-sm transition outline-none focus:ring-2"
+              />
+            </label>
             {customDpi !== null && (
-              <span className="text-muted text-xs">
+              <span id={customHintId} className="text-muted text-xs">
                 {`At ${customDpi} DPI, a page longer than ${rasterCapInches(customDpi, RASTER_MAX_DEVICE_PX)} in on a side is rendered lower, and the result says so.`}
               </span>
             )}
-          </label>
+          </div>
         )}
-        {customProblem && <ErrorNote message={CUSTOM_DPI_PROBLEM} />}
+        {customProblem && (
+          <div id={customProblemId}>
+            <ErrorNote message={CUSTOM_DPI_PROBLEM} />
+          </div>
+        )}
         {smart && resolutionId === smart.id && (
           <p data-smart-default="" className="text-muted text-xs">
             {smart.reason}

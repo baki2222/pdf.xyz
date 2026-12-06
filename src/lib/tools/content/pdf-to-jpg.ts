@@ -1,4 +1,5 @@
 import type { ToolContent } from "./types";
+import { CUSTOM_DPI_CEILING_SENTENCE } from "../raster-custom-copy";
 import { BOARD_PAGE_LIMIT_SENTENCE } from "@/lib/pdf/pdfjs-board-limit";
 import {
   BLACK_WHITE_HINT,
@@ -93,7 +94,10 @@ const presetNameList = `${presetNames.slice(0, -1).join(", ")} or ${presetNames[
 // The Custom chip (audit pdf-to-jpg#4, 2026-12-06): any whole DPI in
 // RASTER_CUSTOM_DPI, checked by `parseCustomDpi` in the runner.
 const customRange = `${RASTER_CUSTOM_DPI.min} to ${RASTER_CUSTOM_DPI.max}`;
-const customSentence = `Or press Custom and type any whole number of DPI from ${customRange}, such as 72 for small pictures on a web page or ${RASTER_CUSTOM_DPI.max} for fine print; a page too large for it is rendered lower, and the result says so.`;
+// HISTORY: it said "or 600 for fine print" and the FAQ "For anything in
+// between, or above"; an A4 page at 600 comes out at 427 DPI, so the top
+// end now says which pages reach it (raster-page-claims.test.ts).
+const customSentence = `Or press Custom and type any whole number of DPI from ${customRange}, such as 72 for small pictures on a web page. ${CUSTOM_DPI_CEILING_SENTENCE}`;
 // The copy calls the first preset the smallest and the last the sharpest; that
 // is only true while the list runs from lowest to highest DPI.
 if (
@@ -227,7 +231,7 @@ const content: ToolContent = {
   faqs: [
     {
       q: "What DPI should I use for JPG pages?",
-      a: `Each inch of page becomes as many pixels as the DPI. ${lowest.label} (${lowest.dpi} DPI) suits screens, ${standard.label} (${standard.dpi} DPI) is the default middle ground, and ${highest.label} (${highest.dpi} DPI) is for print or zooming in. For anything in between, or above, press Custom and type a DPI from ${customRange}. Poster-sized pages are scaled down to a fixed pixel limit.`,
+      a: `Each inch of page becomes as many pixels as the DPI. ${lowest.label} (${lowest.dpi} DPI) suits screens, ${standard.label} (${standard.dpi} DPI) is the default middle ground, and ${highest.label} (${highest.dpi} DPI) is for print or zooming in. For anything in between, press Custom and type a DPI from ${customRange}. ${CUSTOM_DPI_CEILING_SENTENCE}`,
     },
     {
       q: "Can I convert only some pages?",

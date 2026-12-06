@@ -2,15 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   CUSTOM_DPI_FIELD_LABEL,
   CUSTOM_DPI_PROBLEM,
+  RASTER_CUSTOM_DPI,
+  RASTER_RESOLUTION_CHOICES,
   parseCustomDpi,
   presetBelowDpi,
 } from "./raster-custom-dpi";
-import {
-  RASTER_CUSTOM_DPI,
-  RASTER_RESOLUTIONS,
-  RASTER_RESOLUTION_CHOICES,
-  RASTER_RESOLUTION_DPIS,
-} from "./raster-format";
+import { RASTER_RESOLUTIONS } from "./raster-format";
 import { rasterPageScale } from "./render-utils";
 
 /**
@@ -64,7 +61,6 @@ describe("parseCustomDpi — whole numbers from 50 to 600", () => {
     expect(RASTER_RESOLUTION_CHOICES).toContain(
       `Custom (${min} to ${max} DPI)`,
     );
-    expect(RASTER_RESOLUTION_DPIS).toBe(`${min} to ${max}`);
     // Positive control: the presets are still named as before, and each
     // lies inside the range the pages now state as "50 to 600 DPI".
     for (const r of RASTER_RESOLUTIONS) {

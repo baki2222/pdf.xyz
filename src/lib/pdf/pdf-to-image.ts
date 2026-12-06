@@ -15,14 +15,18 @@ import {
   type RasterResolution,
 } from "./raster-format";
 export {
-  RASTER_CUSTOM_DPI,
   RASTER_RESOLUTIONS,
-  RASTER_RESOLUTION_CHOICES,
-  RASTER_RESOLUTION_DPIS,
   rasterFormatForSlug,
   type RasterFormat,
   type RasterResolution,
 } from "./raster-format";
+// The choices WITH Custom live beside its range, out of `./raster-format`,
+// which the catalogue puts in the /tools page's first load (review of audit
+// pdf-to-jpg#4, 2026-12-06: they cost that page 46 B gz there).
+export {
+  RASTER_CUSTOM_DPI,
+  RASTER_RESOLUTION_CHOICES,
+} from "./raster-custom-dpi";
 
 /**
  * Colour modes offered in the UI; the first is the default. "Black & white"
@@ -41,14 +45,18 @@ export type RasterColorId = (typeof RASTER_COLORS)[number]["id"];
 /**
  * What Black & white makes, said under the Colour chips once it is chosen
  * and quoted by the tool pages. Measured 2026-12-06
- * (`raster-bilevel.test.ts`): the 1-bit PNG of a text page was 29 to 65
- * times smaller than its Grayscale PNG, while the black-and-white JPEG was
- * a little LARGER than the Grayscale JPEG, so the JPEG sentence claims no
- * size and points to PDF to PNG.
+ * (`raster-bilevel.test.ts`, on a text page AND a scanned page): the
+ * 1-bit PNG was 29 to 700 times smaller than the Grayscale PNG on both, so
+ * the PNG sentence says "much smaller". The black-and-white JPEG was larger
+ * than the Grayscale JPEG on the text page and about half its size on the
+ * scan, so the JPEG sentence claims no size at all
+ * (`black-white-size-claims.test.ts`). HISTORY: it said "the file is not
+ * smaller than Grayscale", measured on the text page alone, and false for
+ * the scans it recommended (review, 2026-12-06).
  */
 export const BLACK_WHITE_HINT: Record<RasterFormat, string> = {
-  png: "Each page becomes pure black and white, saved as a 1-bit PNG on a white background: the smallest PNG for text and scans.",
-  jpg: "Each page becomes black and white. A JPEG cannot store true 1-bit pixels, so a few grey pixels can remain beside edges, and the file is not smaller than Grayscale; PDF to PNG makes true 1-bit images, which are far smaller.",
+  png: "Each page becomes pure black and white, saved as a true 1-bit PNG on a white background, much smaller than a Grayscale PNG of the same page.",
+  jpg: "Each page becomes black and white. A JPEG cannot store true 1-bit pixels, so a few grey pixels can remain beside edges; for true 1-bit images, use PDF to PNG.",
 };
 
 /**

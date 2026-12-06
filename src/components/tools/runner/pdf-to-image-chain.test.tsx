@@ -1150,6 +1150,25 @@ describe("PDF to PNG — a Custom DPI reaches the downloaded pixels", () => {
     expect(encoded).toHaveLength(0);
   }, 30_000);
 
+  // Review 2026-12-06 (findings 6 and 12): the box's accessible name was its
+  // label PLUS the hint sentence (the label wrapped both), and the problem
+  // note was not tied to it, so a screen reader said "invalid" but not why.
+  it("the box is named by its label alone, and described by its hint or its problem", async () => {
+    await openCustom(612, 792, "40");
+    const box = screen.getByRole("textbox", { name: "DPI, from 50 to 600" });
+    expect(box).toHaveAttribute("aria-invalid", "true");
+    expect(box).toHaveAccessibleDescription(
+      expect.stringContaining("Type a whole number from 50 to 600."),
+    );
+    fireEvent.change(box, { target: { value: "220" } });
+    expect(box).not.toHaveAttribute("aria-invalid");
+    // With the hint shown, the name is still the label alone.
+    expect(box).toHaveAccessibleName("DPI, from 50 to 600");
+    expect(box).toHaveAccessibleDescription(
+      expect.stringMatching(/^At 220 DPI, a page longer than/),
+    );
+  }, 30_000);
+
   it("control: a valid number shows no problem, and Custom is never remembered", async () => {
     const button = await openCustom(612, 792, "220");
     expect(

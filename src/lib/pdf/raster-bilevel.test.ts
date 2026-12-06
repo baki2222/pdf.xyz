@@ -29,6 +29,8 @@ import { bitonalThreshold, BW_THRESHOLD } from "./grayscale-bitonal";
 import { rasterizePdf } from "./render";
 import { rasterizeBilevel, thresholdPlane } from "./raster-bilevel";
 import { encodeBilevelPng, storedZlib } from "./png-bilevel";
+import { encodeGrayJpeg } from "./gray-jpeg";
+import { embedRasterImage } from "./pdf-lib";
 
 const requireHere = createRequire(import.meta.url);
 const napi = createRequire(requireHere.resolve("pdfjs-dist/package.json"))(
@@ -75,6 +77,34 @@ async function textPdf(): Promise<Uint8Array> {
       // the cut keeps it black, where a cut at the middle would lose it.
       color: line % 4 === 3 ? rgb(0.35, 0.55, 0.95) : rgb(0, 0, 0),
     });
+  return doc.save();
+}
+
+/**
+ * A 400 x 300 pt page holding one scanned photo (800 x 600 px, grey JPEG):
+ * greyish paper with speckle (values 200 to 240) under dark strokes (30 to
+ * 70). Added in review 2026-12-06: the text page alone made the JPEG look
+ * larger than Grayscale, and the page said so; on a scan it is the other
+ * way round. A corpus of one shape answered a question about all of them.
+ */
+async function scanPdf(): Promise<Uint8Array> {
+  const w = 800;
+  const h = 600;
+  const plane = new Uint8Array(w * h);
+  let seed = 12345;
+  const rnd = () =>
+    (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const ink = y % 30 < 6 && x > 40 && x < 760 && (x >> 3) % 3 !== 0;
+      plane[y * w + x] = ink ? 30 + rnd() * 40 : 200 + rnd() * 40;
+    }
+  const jpg = await encodeGrayJpeg(plane, w, h, 0.85);
+  const doc = await PDFDocument.create();
+  const image = await embedRasterImage(doc, jpg, "jpg");
+  doc
+    .addPage([400, 300])
+    .drawImage(image, { x: 0, y: 0, width: 400, height: 300 });
   return doc.save();
 }
 
@@ -166,17 +196,46 @@ describe("Black & white PNG — a true 1-bit PNG of the cut page", () => {
     expect(black).toBeGreaterThan(200);
   });
 
-  it("is much smaller than the Grayscale PNG of the same page", async () => {
-    const pdf = await textPdf();
+  it("is much smaller than the Grayscale PNG of the same page, on text and on a scan", async () => {
+    // The page says "much smaller than a Grayscale PNG of the same page"
+    // (BLACK_WHITE_HINT.png); both shapes of the corpus are asked.
+    // Measured 2026-12-06, text page: 1,537 against 100,512 bytes at 150 DPI
+    // (65x), 6,885 against 198,039 at 300 DPI (29x). Scanned page: 838
+    // against 591,110 at 150 DPI, 1,588 against 753,319 at 300. Asserted at
+    // a tenth for both.
+    for (const [name, make] of [
+      ["text", textPdf],
+      ["scan", scanPdf],
+    ] as const) {
+      const pdf = await make();
+      const [bw] = await rasterizeBilevel(pdf, { format: "png", dpi: 150 });
+      const [gray] = await rasterizePdf(pdf, {
+        format: "png",
+        dpi: 150,
+        grayscale: true,
+      });
+      expect(bw!.bytes.length, name).toBeLessThan(gray!.bytes.length / 10);
+    }
+  });
+
+  /**
+   * Review 2026-12-06 (finding 7): the lane's width proofs used sizes that
+   * divide exactly (612 pt at 72 DPI, 360 at 600), which cannot tell a
+   * floor from a round. A4's 595 pt at 150 DPI is 1,239.58 px: the renderer
+   * floors it, the PDF to JPG page counts pixels with Math.floor too
+   * (`letterWidthAtHighest`), and both routes agree here.
+   */
+  it("a page whose pixel width is not whole is floored, in both encoders", async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage([595, 842]).drawText("A4", { x: 40, y: 780, size: 20 });
+    const pdf = await doc.save();
+    const want = Math.floor((595 / 72) * 150);
+    expect(want).toBe(1239);
+    expect(Math.round((595 / 72) * 150)).toBe(1240); // health: they differ
     const [bw] = await rasterizeBilevel(pdf, { format: "png", dpi: 150 });
-    const [gray] = await rasterizePdf(pdf, {
-      format: "png",
-      dpi: 150,
-      grayscale: true,
-    });
-    // Measured 2026-12-06: 1,537 against 100,512 bytes at 150 DPI (65x),
-    // 6,885 against 198,039 at 300 DPI (29x). Asserted at a tenth.
-    expect(bw!.bytes.length).toBeLessThan(gray!.bytes.length / 10);
+    const [colour] = await rasterizePdf(pdf, { format: "png", dpi: 150 });
+    expect(decodePng(bw!.bytes).width).toBe(want);
+    expect(decodePng(colour!.bytes).width).toBe(want);
   });
 
   it("positive control: Colour and Grayscale PNGs are 8-bit RGB(A), not 1-bit", async () => {
@@ -241,20 +300,31 @@ describe("Black & white JPEG — the cut page through the one-component encoder"
   });
 
   /**
-   * The audit asked for proof that it is SMALLER than Grayscale; measured,
-   * it is not (126,852 against 113,778 bytes at 150 DPI, quality 92; 283,436
-   * against 252,554 at 300 DPI). So the page makes no size claim for it.
-   * If an encoder change ever makes it smaller, this goes red: then the
-   * copy may say so, and this test is inverted, not deleted.
+   * INVERTED in review, 2026-12-06. It was "is NOT smaller than the
+   * Grayscale JPEG, which is why the page claims no size", asserted on the
+   * text page alone (126,852 against 113,778 bytes at 150 DPI, quality 92;
+   * 283,436 against 252,554 at 300 DPI), and the page then said "the file
+   * is not smaller than Grayscale" — a size claim after all, recommended
+   * for scans, on which it is false: a scanned page measured 106,481
+   * against 214,736 bytes at 150 DPI and 144,437 against 823,919 at 300.
+   * The size goes BOTH ways across the corpus, so the page claims neither;
+   * `black-white-size-claims.test.ts` holds the copy to that. If one
+   * direction ever stops holding, this goes red, and the copy may then say
+   * the other — this test is inverted again, not deleted.
    */
-  it("is NOT smaller than the Grayscale JPEG, which is why the page claims no size", async () => {
-    const pdf = await textPdf();
-    const [bw] = await rasterizeBilevel(pdf, { format: "jpg", dpi: 150 });
-    const [gray] = await rasterizePdf(pdf, {
-      format: "jpg",
-      dpi: 150,
-      grayscale: true,
-    });
-    expect(bw!.bytes.length).toBeGreaterThanOrEqual(gray!.bytes.length);
+  it("against the Grayscale JPEG it is larger on clean text and smaller on a scan, so the page claims no size", async () => {
+    const sizes = async (pdf: Uint8Array) => {
+      const [bw] = await rasterizeBilevel(pdf, { format: "jpg", dpi: 150 });
+      const [gray] = await rasterizePdf(pdf, {
+        format: "jpg",
+        dpi: 150,
+        grayscale: true,
+      });
+      return { bw: bw!.bytes.length, gray: gray!.bytes.length };
+    };
+    const text = await sizes(await textPdf());
+    const scan = await sizes(await scanPdf());
+    expect(text.bw, "text page").toBeGreaterThan(text.gray);
+    expect(scan.bw, "scanned page").toBeLessThan(scan.gray);
   });
 });

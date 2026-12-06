@@ -5,11 +5,35 @@
  * (which the catalogue puts in every page's first load) and not
  * `./pdf-to-image`: only the runner's chunk needs the checking.
  */
-import {
-  RASTER_CUSTOM_DPI,
-  RASTER_RESOLUTIONS,
-  type RasterResolution,
-} from "./raster-format";
+import { RASTER_RESOLUTIONS, type RasterResolution } from "./raster-format";
+
+/**
+ * The "Custom" resolution (audit pdf-to-jpg#4, 2026-12-06): a whole number of
+ * DPI typed into a box, from `min` to `max`. Until then only the presets
+ * existed, though the renderer takes any DPI. The pixel cap
+ * (`RASTER_MAX_DEVICE_PX`) still applies, and the result says so when it
+ * does. Here and not in `./raster-format`, which the catalogue puts in the
+ * /tools page's first load: the review of the lane measured +46 B gz there
+ * when this and the choices below lived in it.
+ */
+export const RASTER_CUSTOM_DPI = { min: 50, max: 600 } as const;
+
+/** "a, b or c" — a reader's list. */
+function orList(items: readonly string[]): string {
+  return items.length <= 1
+    ? items.join("")
+    : `${items.slice(0, -1).join(", ")} or ${items.at(-1)}`;
+}
+
+/**
+ * "Screen (96 DPI), High (150 DPI), Print (300 DPI) or Custom (50 to 600
+ * DPI)" — the choices as the tool pages and guides name them, built from the
+ * list the runner renders and the Custom range it checks.
+ */
+export const RASTER_RESOLUTION_CHOICES = orList([
+  ...RASTER_RESOLUTIONS.map((r) => `${r.label} (${r.dpi} DPI)`),
+  `Custom (${RASTER_CUSTOM_DPI.min} to ${RASTER_CUSTOM_DPI.max} DPI)`,
+]);
 
 /** The chip's id, beside the presets' ids; never remembered between visits. */
 export const CUSTOM_RESOLUTION_ID = "custom";
