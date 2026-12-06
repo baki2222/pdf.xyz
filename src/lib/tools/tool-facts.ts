@@ -606,7 +606,7 @@ const FACTS: Record<string, readonly ToolFact[]> = {
     {
       label: "Ordering",
       value:
-        "Drag files to reorder before merging, use each row's move buttons, sort by name, or arrange single pages across files in one grid. By default the output follows the list top to bottom.",
+        "Drag files to reorder before merging, use each row's move buttons, sort by name or by the date each file was last changed, or arrange single pages across files in one grid. By default the output follows the list top to bottom.",
     },
     {
       // MERGE_MODE_LABEL.pages; merge-pages.ts, read back page by page from
@@ -629,6 +629,13 @@ const FACTS: Record<string, readonly ToolFact[]> = {
       label: "Contents page",
       value:
         "Optional: a first page listing each file by name with the page it starts on, each line a link to that page. It follows the order and the pages you chose, and runs onto more pages when the list is long.",
+    },
+    {
+      // merge-same-size.ts (audit merge-pdf#7); every page's MediaBox read
+      // back from the saved file by merge-same-size.test.ts.
+      label: "Same page size",
+      value:
+        "Optional: every page of the merged PDF made the paper size you pick, upright, with its content scaled to fit and centred.",
     },
   ],
   "split-pdf": [

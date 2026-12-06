@@ -172,6 +172,59 @@ test("merge options: sort A–Z, per-file pages and a bookmark per file, at 375 
   ]);
 });
 
+/** A one-page PDF of `width` × `height` points. */
+async function sizedPdf(width: number, height: number): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  doc.addPage([width, height]);
+  return doc.save();
+}
+
+/** Every page's MediaBox width and height, decoded from the saved file. */
+async function mediaSizes(buf: Buffer): Promise<number[][]> {
+  const doc = await PDFDocument.load(buf);
+  return doc.getPages().map((p) => {
+    const box = p.node
+      .lookup(PDFName.of("MediaBox"), PDFArray)
+      .asArray()
+      .map((v) => Number(v.toString()));
+    return [
+      Math.round((box[2]! - box[0]!) * 100) / 100,
+      Math.round((box[3]! - box[1]!) * 100) / 100,
+    ];
+  });
+}
+
+test("merge options: make every page the same size turns an A4 and a Letter file into one size", async ({
+  page,
+}) => {
+  await page.goto("/tools/merge-pdf");
+  await stage(page, [
+    pdfPayload("a4.pdf", await sizedPdf(595.28, 841.89)),
+    pdfPayload("letter.pdf", await sizedPdf(612, 792)),
+  ]);
+  await expect(page.getByText("letter.pdf", { exact: true })).toBeVisible({
+    timeout: 20_000,
+  });
+  await page.getByLabel(/make every page the same size/i).check();
+  const sizes = page.getByRole("group", { name: "Page size for every page" });
+  await expect(sizes).toBeVisible({ timeout: 20_000 });
+  await sizes.getByRole("button", { name: "US Letter" }).click();
+  await page.getByRole("button", { name: /merge 2 pdfs/i }).click();
+  await expect(page.getByRole("heading", { name: /pdfs merged/i })).toBeVisible(
+    { timeout: 20_000 },
+  );
+  const buf = await captureDownload(
+    page,
+    page.getByRole("button", { name: /download merged pdf/i }),
+  );
+  // Without the box the A4 page stays 595.28 × 841.89: every page Letter is
+  // the option, read from the downloaded file.
+  expect(await mediaSizes(buf)).toEqual([
+    [612, 792],
+    [612, 792],
+  ]);
+});
+
 /** A text PDF with hand-written top-level bookmarks at `starts` (0-based). */
 async function bookmarkedPdf(
   label: string,

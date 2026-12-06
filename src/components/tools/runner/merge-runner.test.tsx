@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { PDFDocument, PDFName } from "pdf-lib";
@@ -372,18 +373,71 @@ describe("merge-pdf: the options Arrange pages offers are exactly the ones the e
     "Print each file's name at the foot of its pages": "fileNames",
   } as const satisfies Record<string, keyof MergeOptions>;
   type Label = keyof typeof OPTION_KEYS;
+  /**
+   * Options that are not the engine's: applied to the merged FILE after
+   * `mergePdfs` returns, so the engine can never refuse them and they are
+   * never greyed out. ADDED 2026-12-06 (audit merge-pdf#7): "Make every page
+   * the same size" (`merge-same-size.ts`). Every checkbox is still
+   * discovered by role; one in neither table still throws.
+   */
+  const AFTER_MERGE_STEPS = ["Make every page the same size"] as const;
 
-  /** The option checkboxes as rendered, discovered by role, never listed. */
+  /** The engine's option checkboxes as rendered, discovered by role, never listed. */
   function discovered(): { label: Label; box: HTMLInputElement }[] {
-    return screen.getAllByRole("checkbox").map((box) => {
+    return screen.getAllByRole("checkbox").flatMap((box) => {
       const name = box.closest("label")?.textContent ?? "";
+      if (AFTER_MERGE_STEPS.some((l) => name.startsWith(l))) return [];
       const label = (Object.keys(OPTION_KEYS) as Label[]).find((l) =>
         name.startsWith(l),
       );
       if (!label) throw new Error(`an option the table does not know: ${name}`);
-      return { label, box: box as HTMLInputElement };
+      return [{ label, box: box as HTMLInputElement }];
     });
   }
+
+  it("after the merge: 'Make every page the same size' stays offered while files mix, and every downloaded page is the size picked", async () => {
+    await mountWith([
+      pdfFile(await pdfOfWidths([311, 312, 313]), "alpha.pdf"),
+      pdfFile(await pdfOfWidths([321, 322]), "beta.pdf"),
+    ]);
+    await arrangePages();
+    keyboardMove(/^Reorder page 1 of beta.pdf/, "Home");
+    const box = screen.getByRole("checkbox", {
+      name: /^Make every page the same size/,
+    });
+    // Health: the engine's own options really are greyed out here, so this
+    // one being offered is a difference, not a blind spot.
+    expect(
+      discovered().some((b) => b.box.getAttribute("aria-disabled") === "true"),
+    ).toBe(true);
+    expect(box.getAttribute("aria-disabled")).toBeNull();
+    fireEvent.click(box);
+    const sizes = await screen.findByRole(
+      "group",
+      { name: "Page size for every page" },
+      { timeout: WAIT_MS },
+    );
+    fireEvent.click(within(sizes).getByRole("button", { name: "A4" }));
+    expect(
+      within(sizes)
+        .getByRole("button", { name: "A4" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    const { widths } = await mergeAndRead();
+    // Every page A4 (595.28 pt), in the arranged order: five pages.
+    expect(widths).toEqual([595, 595, 595, 595, 595]);
+  }, 30_000);
+
+  it("POSITIVE CONTROL: unticked, the same merge keeps each page's own width", async () => {
+    await mountWith([
+      pdfFile(await pdfOfWidths([311, 312, 313]), "alpha.pdf"),
+      pdfFile(await pdfOfWidths([321, 322]), "beta.pdf"),
+    ]);
+    await arrangePages();
+    keyboardMove(/^Reorder page 1 of beta.pdf/, "Home");
+    const { widths } = await mergeAndRead();
+    expect(widths).toEqual([321, 311, 312, 313, 322]);
+  }, 30_000);
 
   const valueFor = (key: string) =>
     key === "blankAfterOdd" ? true : ["alpha", "beta"];
