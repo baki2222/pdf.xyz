@@ -17,11 +17,18 @@
  * no words of the document in it, so on a long file the "summary" covered
  * only the pages picked or the opening ones (under a partial-read notice).
  * Summarize PDF reads the whole file for that.
- * `chat-with-pdf-worker-panel.test.tsx` holds the rule.
+ *
+ * Nor in other words (verify 2026-12-06): "What are the main points?" asked
+ * for the same overview and passed a rule that banned the word "summary", as
+ * did "What does this document ask me to do?". So the rule is now the
+ * property, not the words: each starter names a thing that sits on
+ * particular pages (a name, a date, an amount, a deadline, something to sign
+ * or pay), and `chat-with-pdf-worker-panel.test.tsx` checks each one, with
+ * overview requests as the positive control.
  */
 export const CHAT_STARTER_QUESTIONS = [
   "Who is named in this document?",
   "List the key dates and amounts",
-  "What are the main points?",
-  "What does this document ask me to do?",
+  "Is there a deadline or due date?",
+  "Is there anything I need to sign or pay?",
 ] as const;

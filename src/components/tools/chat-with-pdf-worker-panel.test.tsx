@@ -1609,13 +1609,58 @@ describe("starter questions (audit chat-with-pdf#6)", () => {
     expect(measureChatDocument.mock.calls.length).toBe(measures);
   });
 
-  it("no starter asks for a summary: the chat reads the matching pages, Summarize PDF reads the whole file", () => {
+  // Review 2026-12-06, then verify 2026-12-06: the first rule banned the
+  // WORDS of a summary request (/summar|whole|entire|every page/i) and the
+  // starter "What are the main points?" asked for the same overview in other
+  // words and passed. Inverted from a ban list to an ALLOWLIST: each starter
+  // must name a thing that sits on particular pages (a date, an amount, a
+  // name, a deadline, something to sign or pay), because the chat answers
+  // from the pages whose words match the question. A request about the
+  // document as a whole names no such thing, in any wording.
+  const PAGE_THINGS = [
+    "named",
+    "dates",
+    "amounts",
+    "deadline",
+    "due",
+    "sign",
+    "pay",
+  ] as const;
+  const namesAPageThing = (question: string) =>
+    question
+      .toLowerCase()
+      .split(/[^a-z]+/)
+      .some((word) => (PAGE_THINGS as readonly string[]).includes(word));
+
+  it("every starter names something on particular pages: the chat reads the matching pages, Summarize PDF reads the whole file", () => {
+    // Health: the corpus is not empty.
+    expect(CHAT_STARTER_QUESTIONS.length).toBeGreaterThanOrEqual(3);
     for (const starter of CHAT_STARTER_QUESTIONS)
-      expect(starter).not.toMatch(/summar|whole|entire|every page/i);
-    // POSITIVE CONTROL: the rule catches the starter that shipped first.
-    expect("Summarize this document").toMatch(
-      /summar|whole|entire|every page/i,
-    );
+      expect(namesAPageThing(starter), starter).toBe(true);
+    // Both directions: every allowed word is used by some starter, so the
+    // list cannot quietly grow words nothing exercises.
+    for (const word of PAGE_THINGS)
+      expect(
+        CHAT_STARTER_QUESTIONS.some((s) =>
+          s
+            .toLowerCase()
+            .split(/[^a-z]+/)
+            .includes(word),
+        ),
+        word,
+      ).toBe(true);
+    // POSITIVE CONTROL: overview requests, including the two that shipped
+    // ("Summarize this document", then "What are the main points?"), are
+    // all caught, whatever their words.
+    for (const overview of [
+      "Summarize this document",
+      "What are the main points?",
+      "Give me an overview",
+      "What is this about?",
+      "Tell me the gist",
+      "What does this document ask me to do?",
+    ])
+      expect(namesAPageThing(overview), overview).toBe(false);
   });
 
   it("the request after Ask is the same one a typed question makes", async () => {
