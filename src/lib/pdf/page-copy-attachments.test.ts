@@ -309,6 +309,58 @@ describe("page tools keep attached files and XMP metadata (audit remove-pages#5)
     expect(Object.keys(unknown.files)).toContain("factur-x.xml");
   });
 
+  // XMP names a schema by its namespace URI, and any prefix is legal: a
+  // claim written as `pdfa:part` under the PDF/A id namespace came out
+  // still claiming PDF/A-3B (verify of audit wave 5 lane w5a, 2026-12-06).
+  it("a claim under a prefix other than the usual one drops the packet, for each standard's namespace", async () => {
+    const withPacket = async (xmp: string) => {
+      const doc = await PDFDocument.load(await invoicePdf());
+      doc.catalog.set(
+        PDFName.of("Metadata"),
+        doc.context.register(
+          doc.context.stream(xmp, { Type: "Metadata", Subtype: "XML" }),
+        ),
+      );
+      return readBack(await deletePages(await doc.save(), [1]));
+    };
+    const describedAs = (bind: string, body: string) =>
+      SOURCE_XMP.replace(
+        "<pdf:Producer>",
+        `</rdf:Description><rdf:Description rdf:about="" ${bind}>${body}</rdf:Description><rdf:Description rdf:about=""><pdf:Producer>`,
+      );
+    // POSITIVE CONTROL: the usual prefix is taken out and the packet kept,
+    // so a drop below is about the prefix, not about the shape.
+    const usual = await withPacket(
+      describedAs(
+        'xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/"',
+        "<pdfaid:part>3</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance>",
+      ),
+    );
+    expect(usual.xmp).toContain("<fx:DocumentFileName>");
+    expect(usual.xmp).not.toMatch(/pdfaid:part|pdfaid:conformance/);
+    const cases: Array<[string, string]> = [
+      [
+        'xmlns:pdfa="http://www.aiim.org/pdfa/ns/id/"',
+        "<pdfa:part>3</pdfa:part><pdfa:conformance>B</pdfa:conformance>",
+      ],
+      ["xmlns:ua='http://www.aiim.org/pdfua/ns/id/' ua:part='1'", ""],
+      [
+        'xmlns:x4="http://www.npes.org/pdfx/ns/id/"',
+        "<x4:GTS_PDFXVersion>PDF/X-4</x4:GTS_PDFXVersion>",
+      ],
+      [
+        'xmlns:px="http://ns.adobe.com/pdfx/1.3/"',
+        "<px:GTS_PDFXVersion>PDF/X-1a</px:GTS_PDFXVersion>",
+      ],
+      ['xmlns="http://www.aiim.org/pdfa/ns/id/"', "<part>3</part>"],
+    ];
+    for (const [bind, body] of cases) {
+      const out = await withPacket(describedAs(bind, body));
+      expect(out.xmp, bind).toBe("");
+      expect(Object.keys(out.files), bind).toContain("factur-x.xml");
+    }
+  });
+
   it("redaction keeps no attachment and no XMP: it never checked them (control)", async () => {
     const source = await invoicePdf();
     const out = await readBack((await assembleMarkedPdf(source, [])).bytes);

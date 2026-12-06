@@ -224,6 +224,33 @@ const STANDARD_CLAIM =
   /<(?:pdfaid|pdfuaid|pdfxid):\w|<pdfx:GTS_|\s(?:pdfaid|pdfuaid|pdfxid):\w+\s*=|\spdfx:GTS_\w+\s*=/;
 
 /**
+ * The namespaces the claims above live in, each with the one prefix the
+ * removal knows. XMP names a schema by its URI and any prefix is legal, so
+ * `xmlns:pdfa="http://www.aiim.org/pdfa/ns/id/"` and `<pdfa:part>` claim
+ * PDF/A just as well: a standard's namespace bound to any other prefix, or
+ * as the default namespace, means a claim the removal cannot see, and the
+ * packet is not carried (verify of audit wave 5 lane w5a, 2026-12-06).
+ */
+const STANDARD_NAMESPACES: ReadonlyMap<string, string> = new Map([
+  ["http://www.aiim.org/pdfa/ns/id/", "pdfaid"],
+  ["http://www.aiim.org/pdfua/ns/id/", "pdfuaid"],
+  ["http://www.npes.org/pdfx/ns/id/", "pdfxid"],
+  ["http://ns.adobe.com/pdfx/1.3/", "pdfx"],
+]);
+/** A namespace binding; bounded runs, so the scan stays linear. */
+const NAMESPACE_BINDING =
+  /\sxmlns(?::([\w.-]{1,64}))?\s{0,64}=\s{0,64}(?:"([^"<]{0,256})"|'([^'<]{0,256})')/g;
+
+/** True when a standard's namespace is bound to a prefix the removal does not know. */
+function standardUnderOtherPrefix(xmp: string): boolean {
+  for (const m of xmp.matchAll(NAMESPACE_BINDING)) {
+    const usual = STANDARD_NAMESPACES.get((m[2] ?? m[3] ?? "").trim());
+    if (usual !== undefined && m[1] !== usual) return true;
+  }
+  return false;
+}
+
+/**
  * Replace the text between each `open` and the next `close` after it with
  * `replace(inner)`, scanning the text once: an `open` with no `close` after
  * it ends the scan (no later one has a close either).
@@ -280,7 +307,9 @@ function escapeXml(value: string): string {
  * against none, and nothing carries what they need (no /OutputIntents, no
  * tags). Kept, an e-invoice came out claiming PDF/A-3B and failing it
  * (review of audit remove-pages#5, 2026-12-06). A packet still holding a
- * claim in a form the removal does not know is not carried at all.
+ * claim in a form the removal does not know is not carried at all, and so
+ * is one binding a standard's namespace to another prefix
+ * ({@link STANDARD_NAMESPACES}).
  *
  * Every other property — an e-invoice's Factur-X description — comes
  * across as the source wrote it. A packet that does not read as XMP, or is
@@ -330,7 +359,7 @@ export function carryXmpPacket(
   xmp = xmp
     .replace(STANDARD_CLAIM_ELEMENT, "")
     .replace(STANDARD_CLAIM_ATTR, "");
-  if (STANDARD_CLAIM.test(xmp)) return;
+  if (STANDARD_CLAIM.test(xmp) || standardUnderOtherPrefix(xmp)) return;
   const info = out.context.lookup(out.context.trailerInfo.Info);
   const title =
     info instanceof PDFDict ? info.lookup(PDFName.of("Title")) : undefined;

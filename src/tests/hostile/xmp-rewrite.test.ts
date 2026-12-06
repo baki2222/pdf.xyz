@@ -15,7 +15,11 @@ const CHILD = "src/tests/hostile/xmp-rewrite.child.ts";
 const KILL_MS = 30_000;
 
 describe("the XMP rewrite is linear in the packet (hostile)", () => {
-  for (const entry of ["unclosed-title", "unclosed-li"] as const) {
+  for (const entry of [
+    "unclosed-title",
+    "unclosed-li",
+    "many-bindings",
+  ] as const) {
     test(`Delete Pages settles on a 4 MiB packet of ${entry}`, async () => {
       const r = await runBounded(CHILD, [entry], KILL_MS);
       expect(r).toMatchObject({

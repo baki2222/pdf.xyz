@@ -9,6 +9,9 @@
 //     took 2.1 s, so the 4 MiB cap projected to ~200 s on the main thread).
 //   unclosed-li — one closed <dc:title> whose body is "<rdf:li" repeated
 //     with no ">": the inner /(<rdf:li[^>]*>)/ scanned to the end each time.
+//   many-bindings — the binding xmlns:a="x" repeated: the namespace scan that looks for a
+//     standard bound to another prefix (verify of wave 5 lane w5a) reads
+//     every binding once, and none of them is a standard, so it is carried.
 // Reports { ok, xmpBytes } — the packet the output carries, or 0.
 import {
   PDFDocument,
@@ -31,6 +34,9 @@ function packet(kind: string): string {
   if (kind === "unclosed-title") return head + fill("<dc:title>");
   if (kind === "unclosed-li") {
     return `${head}<dc:title>${fill("<rdf:li")}</dc:title></rdf:RDF></x:xmpmeta>`;
+  }
+  if (kind === "many-bindings") {
+    return `${head}<rdf:Description${fill(' xmlns:a="x"')}/></rdf:RDF></x:xmpmeta>`;
   }
   throw new Error(`unknown case ${kind}`);
 }
