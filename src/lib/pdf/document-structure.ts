@@ -272,6 +272,26 @@ export function carryDocumentStructure(
   map: DestinationMapper,
   keepAttachments = false,
 ): void {
+  carryInfoAndLang(lib, src, out);
+  carryOutlines(lib, out, [{ src, resolve, map }]);
+  carryPageLabels(lib, src, out, keptIndices);
+  if (keepAttachments) {
+    carryAttachedFiles(lib, src, out);
+    // After the /Info title above: the packet's title is rewritten to it.
+    carryXmpPacket(lib, src, out);
+  }
+}
+
+/**
+ * The source's title, author, subject and keywords, as it wrote them, and its
+ * `/Lang`. Exported (2026-12-06, audit n-up-pdf#5) for Multiple Pages per
+ * Sheet, whose sheets are new pages and so take no page labels.
+ */
+export function carryInfoAndLang(
+  lib: PdfLibModule,
+  src: PDFDocument,
+  out: PDFDocument,
+): void {
   const { PDFDict, PDFName, PDFString, PDFHexString } = lib;
   const text = (value: PDFObject | undefined) => {
     const resolved =
@@ -296,14 +316,6 @@ export function carryDocumentStructure(
   }
   const lang = text(src.catalog.get(PDFName.of("Lang")));
   if (lang) out.catalog.set(PDFName.of("Lang"), lang);
-
-  carryOutlines(lib, out, [{ src, resolve, map }]);
-  carryPageLabels(lib, src, out, keptIndices);
-  if (keepAttachments) {
-    carryAttachedFiles(lib, src, out);
-    // After the /Info title above: the packet's title is rewritten to it.
-    carryXmpPacket(lib, src, out);
-  }
 }
 
 /** One source of a merge, with its own named destinations and page map. */

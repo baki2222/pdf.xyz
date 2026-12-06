@@ -85,6 +85,12 @@ const content: ToolContent = {
       a: "Anything set to print is drawn onto the sheet as it prints (a comment or stamp set to show on screen only is left off, as printing the original would leave it), so a filled form or a stamp looks the same on paper, including a value filled in by a tool that left the drawing to the viewer (a value that has no drawing of its own and cannot be drawn here, such as Bengali in a form whose font lacks it, is named on the result instead), but they stop being interactive: a link on a sheet does not open and a field cannot be edited. Keep the original for anything that has to stay clickable.",
     },
     {
+      // Pinned by src/lib/pdf/n-up-structure.test.ts (audit n-up-pdf#5): the
+      // sheets are not a page tool, so no PAGE_TOOL_CARRIES answer applies.
+      q: "Do the sheets keep the outline and the document's details?",
+      a: "Yes. The title, author, subject, keywords and document language come across to the sheets. Each bookmark opens the sheet its page landed on, at that page's place on it, in the order and direction you chose, so the outline still leads to every chapter.",
+    },
+    {
       q: "What order are the pages placed in?",
       a: `Across, then down fills each row from left to right and then moves to the next row, the way you read. Down, then across fills each column from top to bottom and then moves right. When the last sheet is not full, its remaining cells are left empty. Tick “${N_UP_RTL_LABEL}” and both orders run from the right instead: page one sits top right and page two to its left, so a right-to-left document reads the right way round.`,
     },

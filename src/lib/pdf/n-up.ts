@@ -267,6 +267,8 @@ export async function nUpPdf(
   // it, so its rejection is marked handled here.
   const formTree = import("./form-tree");
   formTree.catch(() => {});
+  const structure = import("./n-up-structure");
+  structure.catch(() => {});
   const lib = await loadPdfLib();
   const source = await loadPdf(bytes);
   const pages = source.getPages();
@@ -300,8 +302,10 @@ export async function nUpPdf(
   );
 
   const sheets = Math.ceil(pages.length / options.perSheet);
+  const sheetRefs = [];
   for (let s = 0; s < sheets; s += 1) {
     const sheet = out.addPage([sheetSize.width, sheetSize.height]);
+    sheetRefs.push(sheet.ref);
     for (let slot = 0; slot < options.perSheet; slot += 1) {
       const index = s * options.perSheet + slot;
       const page = pages[index];
@@ -342,8 +346,16 @@ export async function nUpPdf(
     }
   }
 
-  const title = source.getTitle();
-  if (title) out.setTitle(title);
+  // Title, author, subject, keywords, /Lang and the bookmarks, each opening
+  // the sheet its page is on (audit n-up-pdf#5).
+  (await structure).carryNUpStructure(
+    lib,
+    source,
+    out,
+    sheetRefs,
+    cells,
+    options.perSheet,
+  );
   stampProducer(out);
   return {
     bytes: await out.save(),

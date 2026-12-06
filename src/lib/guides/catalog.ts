@@ -4145,7 +4145,7 @@ export const guides: Guide[] = [
         heading: "What the sheets keep",
         body: [
           "Each page is placed as a drawing, not a picture, so text stays sharp and selectable however far you zoom in. What shrinks is the printed size: at the higher counts, body text becomes small, so print a test sheet before a long run.",
-          "Filled form fields and stamps show on the sheets as they look, but links and form fields stop being clickable or editable there. The sheets are a new PDF, so the original's bookmarks are not carried over. Keep the original for anything that has to stay interactive.",
+          "Filled form fields and stamps show on the sheets as they look, but links and form fields stop being clickable or editable there. The title, author, subject, keywords and document language come across, and each bookmark opens the sheet its page landed on, at that page's place. Keep the original for anything that has to stay interactive.",
         ],
       },
       {
@@ -4183,7 +4183,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-30",
-    updated: "2026-11-22",
+    updated: "2026-12-06",
   },
   {
     slug: "how-to-add-bates-numbers-to-a-pdf",
