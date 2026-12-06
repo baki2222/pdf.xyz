@@ -21,7 +21,7 @@ import { reportResult } from "./report";
 
 const [entry] = process.argv.slice(2);
 
-/** Just under `MAX_XMP_BYTES` (4 MiB) in document-structure.ts. */
+/** Just under `MAX_XMP_BYTES` (4 MiB) in attachment-carry.ts. */
 const PACKET_BYTES = 4 * 1024 * 1024 - 4096;
 
 function packet(kind: string): string {

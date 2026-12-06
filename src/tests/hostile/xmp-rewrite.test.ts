@@ -7,7 +7,7 @@ import { runBounded } from "./bounded";
 // packet of unclosed "<dc:title>" tags (deflate makes 4 MiB of it a tiny
 // file) froze the page for minutes: 400 KB took 2.1 s, quadratic. The
 // rewrite now finds each tag and its close once (`spliceBetween` in
-// document-structure.ts). Each case runs in a child the parent can kill, so
+// attachment-carry.ts). Each case runs in a child the parent can kill, so
 // a regression is a red "hang", not a stalled CI job; the witness is the
 // settled value — the output still has its page and a packet.
 const CHILD = "src/tests/hostile/xmp-rewrite.child.ts";
