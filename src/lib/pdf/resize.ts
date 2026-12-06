@@ -96,20 +96,35 @@ const RESIZE_ONLY_SIZES: readonly {
 
 /**
  * The named targets: the five Image to PDF draws its pages from (the same
- * table, so the two tools agree about A4), then Resize's own.
+ * table, so the two tools agree about A4) and Resize's own, in the order the
+ * chips show them: A4 (the default) first, then the US sheets together,
+ * then the other A sizes from large to small.
  */
 export const RESIZE_SIZES: readonly {
   id: Exclude<ResizeSizeId, "custom">;
   label: string;
   size: { width: number; height: number };
-}[] = [
-  ...(["a4", "letter", "legal", "a3", "a5"] as const).map((id) => {
-    const found = IMAGE_PAGE_SIZES.find((s) => s.id === id);
-    if (!found?.size) throw new Error(`resize: no page size "${id}"`);
-    return { id, label: found.label, size: found.size };
-  }),
-  ...RESIZE_ONLY_SIZES,
-];
+}[] = (
+  [
+    "a4",
+    "letter",
+    "legal",
+    "tabloid",
+    "executive",
+    "a0",
+    "a1",
+    "a2",
+    "a3",
+    "a5",
+    "a6",
+  ] as const
+).map((id) => {
+  const own = RESIZE_ONLY_SIZES.find((s) => s.id === id);
+  if (own) return own;
+  const found = IMAGE_PAGE_SIZES.find((s) => s.id === id);
+  if (!found?.size) throw new Error(`resize: no page size "${id}"`);
+  return { id, label: found.label, size: found.size };
+});
 
 export type ResizeOrientation = "match" | "portrait" | "landscape";
 

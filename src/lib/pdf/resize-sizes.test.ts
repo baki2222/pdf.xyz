@@ -96,6 +96,36 @@ describe("Resize PDF's named sizes", () => {
     ]);
   });
 
+  // Review of fix/audit-w5-w5b (2026-12-06): the chips ran A4, US Letter,
+  // US Legal, A3, A5, A6, A2, A1, A0, so the A sizes jumped from small back
+  // to large. A4 (the default) leads; after it, the US sheets sit together
+  // and the other A sizes run large to small, read from the list the chips
+  // are drawn from.
+  it("lists the sizes in an order a reader can scan", () => {
+    const ids = RESIZE_SIZES.map((s) => s.id);
+    expect(ids[0]).toBe("a4");
+    const iso = RESIZE_SIZES.slice(1).filter((s) => /^A[0-9]$/.test(s.label));
+    // Health: the A sizes are all here.
+    expect(iso.map((s) => s.label).sort()).toEqual([
+      "A0",
+      "A1",
+      "A2",
+      "A3",
+      "A5",
+      "A6",
+    ]);
+    const areas = iso.map((s) => s.size.width * s.size.height);
+    expect(areas).toEqual([...areas].sort((x, y) => y - x));
+    const isoAt = iso.map((s) => ids.indexOf(s.id));
+    expect(isoAt).toEqual(
+      Array.from({ length: iso.length }, (_, i) => isoAt[0]! + i),
+    );
+    const us = ["letter", "legal", "tabloid", "executive"].map((id) =>
+      ids.indexOf(id as (typeof ids)[number]),
+    );
+    expect(Math.max(...us) - Math.min(...us)).toBe(us.length - 1);
+  });
+
   it("has one entry per size and a unique label for each", () => {
     expect(new Set(RESIZE_SIZES.map((s) => s.id)).size).toBe(
       RESIZE_SIZES.length,
