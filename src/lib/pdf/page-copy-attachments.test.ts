@@ -21,6 +21,8 @@ import {
   organizePages,
   splitPdf,
 } from "./engine";
+import { assemblePages } from "./page-copy";
+import { loadPdfLib } from "./pdf-lib";
 import { assembleMarkedPdf } from "./redact-marked";
 import { splitPagesInHalf } from "./split-half";
 import { combineRanges, splitPdfBySize } from "./split-modes";
@@ -365,6 +367,34 @@ describe("page tools keep attached files and XMP metadata (audit remove-pages#5)
    * candidate part, the result was 10 parts of ~1,001,380 bytes, every page
    * reported "bigger than 0.4 MB on its own". The pages are ~3 KB.
    */
+  it("the assembler gives one parse's attached files to the first output built from it only", async () => {
+    const lib = await loadPdfLib();
+    const bytes = await invoicePdf();
+    const src = await PDFDocument.load(bytes);
+    const build = async (doc: PDFDocument) => {
+      const { out } = await assemblePages(lib, [{ doc, indices: [0] }], {
+        documentState: "subset",
+        keepAttachments: true,
+      });
+      return readBack(await out.save());
+    };
+    const first = await build(src);
+    const second = await build(src);
+    expect(Object.keys(first.files).sort()).toEqual([
+      "factur-x.xml",
+      "notes.txt",
+    ]);
+    expect(first.xmp).not.toBe("");
+    expect(second.files).toEqual({});
+    expect(second.xmp).toBe("");
+    // Positive control: a fresh parse of the same bytes is a new source.
+    const again = await build(await PDFDocument.load(bytes));
+    expect(Object.keys(again.files).sort()).toEqual([
+      "factur-x.xml",
+      "notes.txt",
+    ]);
+  });
+
   it("By file size measures the pages, not an attachment copied into every part", async () => {
     const doc = await PDFDocument.create();
     const font = await doc.embedFont("Helvetica");
@@ -486,8 +516,9 @@ describe("page tools keep attached files and XMP metadata (audit remove-pages#5)
       "lib/pdf/engine.ts#mergePdfs": "merge",
       "lib/pdf/engine.ts#extractPages": "subset, keep true",
       "lib/pdf/engine.ts#deletePages": "subset, keep true",
-      // The first piece written takes the attached files; the rest none.
-      "lib/pdf/engine.ts#splitPdf": "subset, keep results.length === 0",
+      // Every piece opts in; the assembler gives a parsed source's attached
+      // files to the FIRST output built from it only (page-copy.ts).
+      "lib/pdf/engine.ts#splitPdf": "subset, keep true",
       "lib/pdf/engine.ts#organizePages": "subset, keep true",
       "lib/pdf/split-modes.ts#combineRanges": "subset, keep true",
       // Its parts are measured against the user's limit: an attachment in

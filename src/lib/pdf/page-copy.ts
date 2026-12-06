@@ -150,9 +150,21 @@ export interface AssembleOptions {
    * Never by redaction (`redact-marked.ts`): a redacted file must not keep
    * an attachment nobody checked. A new subset caller decides, held by the
    * derived check in `page-copy-attachments.test.ts`.
+   *
+   * ONCE PER PARSED SOURCE ({@link attachmentsCarried}): the first output
+   * built from a parsed document takes its attached files and XMP, and a
+   * later one built from the same parse does not. Split PDF builds every
+   * piece from one parse, so only its first piece has them: one copy per
+   * piece made a 5 MB attachment split into 200 pages about 1 GB (review
+   * of remove-pages#5, 2026-12-06). Decided here, in the lazy assembler,
+   * and not in `splitPdf`: the engine module is first-load JS on 39 tool
+   * pages, and moving or growing it grew them.
    */
   keepAttachments?: boolean;
 }
+
+/** Parsed sources whose attached files and XMP an output already took. */
+const attachmentsCarried = new WeakSet<PDFDocument>();
 
 const MAX_FIELD_DEPTH = 64;
 
@@ -242,6 +254,9 @@ export async function assemblePages(
       copier,
     });
     if (options.documentState === "subset") {
+      const carry =
+        options.keepAttachments === true && !attachmentsCarried.has(src);
+      if (carry) attachmentsCarried.add(src);
       structure = () =>
         carryDocumentStructure(
           lib,
@@ -250,7 +265,7 @@ export async function assemblePages(
           copiedIndices,
           resolve,
           map,
-          options.keepAttachments === true,
+          carry,
         );
     } else {
       const title = options.fileBookmarks?.[outlines.length];
