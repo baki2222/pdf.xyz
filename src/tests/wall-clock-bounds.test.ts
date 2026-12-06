@@ -343,9 +343,12 @@ describe.skipIf(MODE)(
     it("every exempt entry matches a member, for a stated reason", () => {
       expect(req.exemptUnmatched).toEqual([]);
       for (const e of WALL_CLOCK_EXEMPT) {
-        expect(["config-relation", "injected-clock", "floor"]).toContain(
-          e.reason,
-        );
+        expect([
+          "config-relation",
+          "injected-clock",
+          "floor",
+          "calendar",
+        ]).toContain(e.reason);
         expect(e.why.length).toBeGreaterThan(20);
       }
     });
