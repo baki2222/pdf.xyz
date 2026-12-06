@@ -287,7 +287,9 @@ describe("pasted page lists (audit remove-pages#4)", () => {
       { start: 3, end: 5 },
     ]);
     // Positive control: the same text with commas, as it always parsed.
-    expect(parseRanges("1-3, 4-6", 6)).toEqual(parseRanges(`1${EN}3 4${EM}6`, 6));
+    expect(parseRanges("1-3, 4-6", 6)).toEqual(
+      parseRanges(`1${EN}3 4${EM}6`, 6),
+    );
   });
 
   it("what reaches a worker job is the canonical spans, whatever was pasted", async () => {
