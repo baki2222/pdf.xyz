@@ -169,6 +169,15 @@ describe("grayscale builder: a JPEG is made only when it could win", () => {
   });
 });
 
+/**
+ * The sweep below encodes 80 JPEGs, 16 of them full Letter pages at 150 DPI.
+ * On main CI (job "Typecheck · Lint · Test · Build", seven runs
+ * 46247221638..47544571719) it took 1199 to 3132 ms, the worst in
+ * 47537994908 — 63% of vitest's 5 s default it ran under. 7 s is 2.2 times
+ * that worst run, so the headroom report reads it under half (audit F22).
+ */
+const FLOOR_SWEEP_TIMEOUT_MS = 7_000;
+
 describe("grayJpegFloorBytes", () => {
   const sizes: [number, number][] = [
     [1, 1],
@@ -178,30 +187,36 @@ describe("grayJpegFloorBytes", () => {
     [W, H],
   ];
 
-  it("is never more than the encoder writes, at any quality", () => {
-    for (const [width, height] of sizes) {
-      const floor = grayJpegFloorBytes(width, height);
-      for (const quality of [0, 0.5, 0.88, 1]) {
-        for (const plane of [
-          new Uint8Array(width * height).fill(255),
-          new Uint8Array(width * height).fill(0),
-          new Uint8Array(width * height).fill(128),
-          photoPlane(width, height),
-        ]) {
-          const actual = grayJpeg.encodeGrayJpeg(
-            plane,
-            width,
-            height,
-            quality,
-          ).length;
-          expect(
-            actual,
-            `${width}×${height} q${quality}`,
-          ).toBeGreaterThanOrEqual(floor);
+  it(
+    "is never more than the encoder writes, at any quality",
+    ({ task }) => {
+      // The test runs under its own timeout, not the default (audit F22).
+      expect(task.timeout).toBe(FLOOR_SWEEP_TIMEOUT_MS);
+      for (const [width, height] of sizes) {
+        const floor = grayJpegFloorBytes(width, height);
+        for (const quality of [0, 0.5, 0.88, 1]) {
+          for (const plane of [
+            new Uint8Array(width * height).fill(255),
+            new Uint8Array(width * height).fill(0),
+            new Uint8Array(width * height).fill(128),
+            photoPlane(width, height),
+          ]) {
+            const actual = grayJpeg.encodeGrayJpeg(
+              plane,
+              width,
+              height,
+              quality,
+            ).length;
+            expect(
+              actual,
+              `${width}×${height} q${quality}`,
+            ).toBeGreaterThanOrEqual(floor);
+          }
         }
       }
-    }
-  });
+    },
+    FLOOR_SWEEP_TIMEOUT_MS,
+  );
 
   it("POSITIVE CONTROL: is within 8 bytes of a flat plane's JPEG, so it is not true and useless", () => {
     for (const [width, height] of sizes) {

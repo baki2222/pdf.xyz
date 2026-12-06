@@ -155,6 +155,14 @@ export interface WaitRecord {
    * so the report must tell them apart.
    */
   via?: "vi.waitFor";
+  /**
+   * Why this wait is MEANT to time out (a self-test that lets a wait run
+   * out on purpose), stamped by `intendTimeout` in `wait-recorder.ts` when
+   * the wait starts. The report says "timed out as intended" for it, keeps
+   * "TIMED OUT" for every other, and names an intended wait that did not
+   * time out — a self-test that stopped testing what it says.
+   */
+  intended?: string;
 }
 
 /**
@@ -715,13 +723,34 @@ export function waitReport(
         : t.kind === "default"
           ? w.defaultTimeoutMs
           : undefined;
-    const timedOut = w.rejected && budget !== undefined && w.ms >= budget;
-    return { w, t, budget, share: budget ? w.ms / budget : NaN, timedOut };
+    const ranOut = w.rejected && budget !== undefined && w.ms >= budget;
+    // A wait meant to time out that did is reported as such, never as
+    // TIMED OUT; one meant to that did not is a self-test gone blind.
+    const timedOut = ranOut && w.intended === undefined;
+    const asIntended = ranOut && w.intended !== undefined;
+    const missedIntent =
+      w.intended !== undefined &&
+      (!w.rejected || (budget !== undefined && w.ms < budget));
+    return {
+      w,
+      t,
+      budget,
+      share: budget ? w.ms / budget : NaN,
+      timedOut,
+      asIntended,
+      missedIntent,
+    };
   });
   const site = (w: WaitRecord) => `${repoPath(w.file, opts.root)}:${w.line}`;
   const label = (j: (typeof judged)[number]) =>
-    `${site(j.w)}${j.w.test ? ` > ${j.w.test}` : ""}: ${Math.round(j.w.ms)} ms of ${j.budget ?? "?"} ms (${j.t.kind === "explicit" ? "its own timeout" : j.t.kind === "default" ? "default" : j.t.text}${j.timedOut ? "; TIMED OUT" : j.w.rejected ? (j.budget === undefined ? "; REJECTED" : "; REJECTED early") : ""})`;
-  const resolved = judged.filter((j) => j.budget !== undefined);
+    `${site(j.w)}${j.w.test ? ` > ${j.w.test}` : ""}: ${Math.round(j.w.ms)} ms of ${j.budget ?? "?"} ms (${j.t.kind === "explicit" ? "its own timeout" : j.t.kind === "default" ? "default" : j.t.text}${j.timedOut ? "; TIMED OUT" : j.asIntended ? `; timed out as intended: ${j.w.intended}` : j.missedIntent ? `; MEANT TO TIME OUT, did not: ${j.w.intended}` : j.w.rejected ? (j.budget === undefined ? "; REJECTED" : "; REJECTED early") : ""})`;
+  // An intended timeout sits at 100% by design: it is counted and labelled,
+  // never listed or annotated as a wait near its timeout. Pinned, with
+  // github: true, by time-bound.test.ts "an intended timeout is never
+  // annotated or listed as a wait near its timeout, on CI".
+  const resolved = judged.filter(
+    (j) => j.budget !== undefined && !j.asIntended,
+  );
   const over = resolved.filter((j) => j.share > BOUND_HEADROOM_RATIO);
   // Each against the default IT ran under: its timeout is unreadable, and
   // that default is the least it can be.
@@ -731,12 +760,21 @@ export function waitReport(
       j.w.ms > j.w.defaultTimeoutMs * BOUND_HEADROOM_RATIO,
   );
   const timedOut = judged.filter((j) => j.timedOut);
+  const asIntended = judged.filter((j) => j.asIntended);
+  const missedIntent = judged.filter((j) => j.missedIntent);
   const early = judged.filter(
-    (j) => j.w.rejected && !j.timedOut && j.budget !== undefined,
+    (j) =>
+      j.w.rejected &&
+      !j.timedOut &&
+      !j.asIntended &&
+      !j.missedIntent &&
+      j.budget !== undefined,
   );
-  const unread = judged.filter((j) => j.w.rejected && j.budget === undefined);
+  const unread = judged.filter(
+    (j) => j.w.rejected && j.budget === undefined && !j.missedIntent,
+  );
   const lines = [
-    `wait headroom: ${over.length} of ${waits.length} waits (testing-library and vi.waitFor) took more than ${BOUND_HEADROOM_RATIO * 100}% of their timeout (${defaults}; ${timedOut.length} timed out${early.length > 0 ? `, ${early.length} rejected before its timeout` : ""}${unread.length > 0 ? `, ${unread.length} rejected under a timeout it could not read` : ""})`,
+    `wait headroom: ${over.length} of ${waits.length} waits (testing-library and vi.waitFor) took more than ${BOUND_HEADROOM_RATIO * 100}% of their timeout (${defaults}; ${timedOut.length} timed out${asIntended.length > 0 ? `, ${asIntended.length} timed out as intended` : ""}${missedIntent.length > 0 ? `, ${missedIntent.length} meant to time out and did not` : ""}${early.length > 0 ? `, ${early.length} rejected before its timeout` : ""}${unread.length > 0 ? `, ${unread.length} rejected under a timeout it could not read` : ""})`,
     ...headroomLines(
       over.map((j) => ({
         share: j.share,
@@ -747,6 +785,20 @@ export function waitReport(
       { github: opts.github, title: "Wait near its timeout" },
     ),
   ];
+  if (asIntended.length > 0) {
+    lines.push(
+      asIntended.length === 1
+        ? "wait headroom: 1 wait timed out as its test intended (not counted as timed out):"
+        : `wait headroom: ${asIntended.length} waits timed out as their test intended (not counted as timed out):`,
+    );
+    for (const j of asIntended) lines.push(`        ${label(j)}`);
+  }
+  if (missedIntent.length > 0) {
+    lines.push(
+      `wait headroom: ${missedIntent.length} wait${missedIntent.length === 1 ? "" : "s"} meant to time out did not (the self-test no longer tests what it says):`,
+    );
+    for (const j of missedIntent) lines.push(`        ${label(j)}`);
+  }
   if (unresolved.length > 0) {
     lines.push(
       `wait headroom: ${unresolved.length} slow waits pass a timeout this report could not read from source:`,
@@ -789,13 +841,33 @@ export function pendingReport(
  * the time a file spent in beforeAll/afterAll — an UPPER bound on any single
  * such hook.
  *
- * Each file is held to the SMALLEST timeout among its own beforeAll/afterAll
+ * Each file is held to the LARGEST timeout among its own beforeAll/afterAll
  * hooks (`hookBudgets`: each hook's explicit timeout, else hookTimeout; with
- * none of its own, hookTimeout). That bounds the worst hook's share from
- * above: any one hook took at most the sum, and runs under at least the
- * smallest budget. On f8d48720 every file was held to the global
- * hookTimeout, so a beforeAll with its own 300 s timeout read as 318%
- * (finding S1, 2026-11-21). Printed, never annotated: the split between
+ * none of its own, hookTimeout). The sum is an upper bound on the hook that
+ * took the most of it, so against the largest budget it reads 100% or more
+ * only if that hook could have run out, or if the file has more than one
+ * long hook. It is not a per-hook figure, and it errs both ways:
+ *  - it MISSES a small hook running close to its small budget beside a
+ *    large one;
+ *  - it OVER-REPORTS a file with several long hooks: two 180 s hooks that
+ *    took 150 s each read 167% with neither near its timeout. (The sum of
+ *    the budgets would never over-report, but would read that file's one
+ *    hook at 170 of 180 s beside an idle one as 47%: it trades a false
+ *    alarm for a miss. This report is printed, never annotated, so the
+ *    false alarm is the cheaper error.)
+ * Neither can be fixed until vitest reports per-hook time. Both directions
+ * are pinned in time-bound.test.ts. (WAS "the largest budget is the only
+ * one that sum can sit under without some hook having failed on its own
+ * timeout", which the two-long-hooks case shows false: review of
+ * 13abe2a9, findings 3 and 9.)
+ *
+ * HISTORY. On f8d48720 every file was held to the global hookTimeout, so a
+ * beforeAll with its own 300 s timeout read as 318% (finding S1,
+ * 2026-11-21). The fix held each file to its SMALLEST hook budget, which
+ * over-reported the other way: native.chromium.test.ts (a default 10 s
+ * afterAll beside `beforeAll(warmUp, 180_000)`) printed 232% on main CI
+ * 47544571719 for a browser launch that runs under 180 s (audit F3,
+ * time-bound.test.ts pins both). Printed, never annotated: the split between
  * hooks is unknown, and an annotation would name a hook the figure cannot.
  */
 export function hookReport(
@@ -811,20 +883,20 @@ export function hookReport(
   const items = modules.map((m) => {
     const hooks = Math.max(0, m.moduleMs - m.testsMs);
     const budget =
-      m.budgets.length > 0 ? Math.min(...m.budgets) : hookTimeoutMs;
+      m.budgets.length > 0 ? Math.max(...m.budgets) : hookTimeoutMs;
     const own =
       m.budgets.length === 0
         ? "none of its own; hookTimeout"
         : `${m.budgets.length} of its own: ${m.budgets.join(", ")} ms`;
     return {
       share: hooks / budget,
-      text: `${repoPath(m.file, opts.root)}: ${Math.round(hooks)} ms in beforeAll/afterAll (module total less its tests; an upper bound on any one hook) against ${budget} ms, the smallest timeout of its hooks (${own})`,
+      text: `${repoPath(m.file, opts.root)}: ${Math.round(hooks)} ms in beforeAll/afterAll (module total less its tests; an upper bound on any one hook) against ${budget} ms, the largest timeout of its hooks (${own})`,
       file: repoPath(m.file, opts.root),
     };
   });
   const over = items.filter((i) => i.share > BOUND_HEADROOM_RATIO);
   return [
-    `hook headroom: ${over.length} of ${modules.length} files spent more than ${BOUND_HEADROOM_RATIO * 100}% of their hooks' smallest timeout in beforeAll/afterAll (vitest 4.1 exposes no per-hook duration; this is the per-file sum, printed only, not annotated)`,
+    `hook headroom: ${over.length} of ${modules.length} files spent more than ${BOUND_HEADROOM_RATIO * 100}% of their hooks' largest timeout in beforeAll/afterAll (vitest 4.1 exposes no per-hook duration; this is the per-file sum, printed only, not annotated)`,
     ...headroomLines(items, {
       github: false,
       title: "Hooks near their timeout",
