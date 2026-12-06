@@ -299,7 +299,7 @@ describe("the core", () => {
     const native = hookReport(
       [
         {
-          file: "/r/native.chromium.test.ts",
+          file: "/r/native-chromium-hooks.ts",
           moduleMs: 23_191,
           testsMs: 0,
           budgets: [10_000, 180_000],
@@ -315,13 +315,13 @@ describe("the core", () => {
     const near = hookReport(
       [
         {
-          file: "/r/one-hook.test.ts",
+          file: "/r/one-hook.ts",
           moduleMs: 23_191,
           testsMs: 0,
           budgets: [10_000],
         },
         {
-          file: "/r/two-hooks.test.ts",
+          file: "/r/two-hooks.ts",
           moduleMs: 150_000,
           testsMs: 0,
           budgets: [10_000, 180_000],
@@ -332,10 +332,10 @@ describe("the core", () => {
     );
     expect(near[0]).toMatch(/^hook headroom: 2 of 2 files/);
     expect(near.join("\n")).toContain(
-      "232%  one-hook.test.ts: 23191 ms in beforeAll/afterAll",
+      "232%  one-hook.ts: 23191 ms in beforeAll/afterAll",
     );
     expect(near.join("\n")).toContain(
-      "83%  two-hooks.test.ts: 150000 ms in beforeAll/afterAll (module total less its tests; an upper bound on any one hook) against 180000 ms, the largest timeout of its hooks (2 of its own: 10000, 180000 ms)",
+      "83%  two-hooks.ts: 150000 ms in beforeAll/afterAll (module total less its tests; an upper bound on any one hook) against 180000 ms, the largest timeout of its hooks (2 of its own: 10000, 180000 ms)",
     );
   });
 
