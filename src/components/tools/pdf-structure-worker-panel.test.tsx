@@ -19,7 +19,7 @@
  */
 import { InToolPage } from "@/tests/in-tool-page";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { RECONSTRUCTION_CLAIM } from "@/tests/reconstruction-claim";
 import { getToolBySlug } from "@/lib/tools";
 import { DEFAULT_RETENTION, type Job } from "@/lib/jobs";
@@ -48,6 +48,7 @@ import { countDigitalSignatures } from "@/lib/pdf/digital-signatures";
 import { PdfStructureWorkerPanel } from "./pdf-structure-worker-panel";
 import { OptimizeOutcome } from "./optimize-outcome";
 import { readyFileInput } from "@/tests/worker-ready";
+import { observeFor } from "@/tests/time-bound";
 import { loadJobRun } from "@/lib/workers/job-run-lazy";
 import { warmEnding } from "./runner/runner-kit";
 
@@ -209,6 +210,8 @@ function stubNetwork(slug: Slug, job: Job, artifact?: Uint8Array) {
 // test timeout, so a miss still names the role. vi.waitFor does not read
 // testing-library's default, so it is passed there too.
 const OUTCOME = { timeout: 3_000 };
+/** How long Optimize is watched for a renamed-file note it must not show. */
+const RENAMED_WINDOW_MS = 400;
 
 // The cold loads, here, under the 10 s hook timeout: neither test order
 // nor a -t filter then makes some job test the one that pays them.
@@ -908,12 +911,15 @@ describe("repair-pdf: a file renamed .pdf is named for what it is, before any up
     return zip.generateAsync({ type: "uint8array" });
   }
 
-  async function pickRepair(bytes: Uint8Array) {
-    const { job } = await jobFrom("repair-pdf", { code: 0, timedOut: false });
-    stubNetwork("repair-pdf", job);
+  async function pickRepair(
+    bytes: Uint8Array,
+    slug: "repair-pdf" | "optimize-web" = "repair-pdf",
+  ) {
+    const { job } = await jobFrom(slug, { code: 0, timedOut: false });
+    stubNetwork(slug, job);
     render(
-      <InToolPage tool={getToolBySlug("repair-pdf")!}>
-        <PdfStructureWorkerPanel tool={getToolBySlug("repair-pdf")!} />
+      <InToolPage tool={getToolBySlug(slug)!}>
+        <PdfStructureWorkerPanel tool={getToolBySlug(slug)!} />
       </InToolPage>,
     );
     const input = await vi.waitFor(() => {
@@ -973,7 +979,14 @@ describe("repair-pdf: a file renamed .pdf is named for what it is, before any up
       );
       expect(alert.closest("[role=alert]")).not.toBeNull();
       expect(alert.textContent).toContain(
-        `"contract.pdf" is really ${what}, not a PDF, so Repair PDF cannot repair it. Turn it into a PDF with ${converter} first.`,
+        `"contract.pdf" is really ${what}, not a PDF, so Repair PDF cannot repair it.`,
+      );
+      // A saved web page is first suspected to be a failed download (review
+      // 2026-12-06); every other kind is sent straight to its converter.
+      expect(alert.textContent).toContain(
+        kind === "HTML"
+          ? `download the PDF again. If it is a web page you meant to keep, turn it into a PDF with ${converter}.`
+          : `Turn it into a PDF with ${converter} first.`,
       );
       const link = screen.getByRole("link", { name: `Open ${converter}` });
       expect(link).toHaveAttribute("href", href);
@@ -996,6 +1009,29 @@ describe("repair-pdf: a file renamed .pdf is named for what it is, before any up
     expect(run).not.toHaveAttribute("aria-disabled");
     fireEvent.click(run);
     await vi.waitFor(() => expect(uploadsRequested()).toBe(1), OUTCOME);
+  });
+
+  /*
+   * Review 2026-12-06 (mutant R3): the check is gated to Repair PDF's mode,
+   * and nothing held the gate. Optimize for Web shares this panel; a PNG
+   * named .pdf there must not get Repair's note or have Run locked by it.
+   * The repair half runs first in the same test, as the witness that the
+   * check would have spoken within the window.
+   */
+  it("NEGATIVE CONTROL: Optimize for Web, the panel's other mode, never shows Repair's note", async () => {
+    await pickRepair(PNG_BYTES, "repair-pdf");
+    await screen.findByText(/is really a PNG picture, not a PDF/, {}, OUTCOME);
+    cleanup();
+    await pickRepair(PNG_BYTES, "optimize-web");
+    await observeFor(
+      "structure-panel optimize renamed note",
+      RENAMED_WINDOW_MS,
+      "the repair witness above spoke within this window; optimize must stay silent",
+    );
+    expect(screen.queryByText(/not a PDF/)).toBeNull();
+    expect(
+      document.querySelector("[role=alert] a[href^='/tools/']"),
+    ).toBeNull();
   });
 
   it("a press that lands before the pick-time read finishes still uploads nothing", async () => {

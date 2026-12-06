@@ -7,10 +7,12 @@ import {
   converterToPdf,
 } from "@/lib/intent/formats";
 import { TOOL_DIRECTORY } from "@/lib/tools/directory.generated";
+import { BatchSkip } from "@/lib/batch/outcome";
 import {
   RENAMED_CONVERTERS,
   renamedFileHint,
   renamedFormat,
+  skipIfRenamed,
 } from "./renamed-file-hint";
 
 /**
@@ -94,8 +96,81 @@ describe("renamedFileHint (audit repair-pdf#6)", () => {
         `"contract.pdf" is really ${what}, not a PDF`,
       );
       expect(hint!.converter?.slug).toBe(slug);
-      expect(hint!.sentence).toContain(`with ${hint!.converter!.name} first.`);
+      expect(hint!.sentence).toContain(`with ${hint!.converter!.name}`);
     }
+  });
+
+  /*
+   * HISTORY (review 2026-12-06, inverted not deleted): the HTML case read
+   * "Turn it into a PDF with HTML to PDF first." like every other format,
+   * and the test above pinned that. But a web page named .pdf is most often
+   * an error page saved by a failed download, and following that advice
+   * makes a PDF of the error page. It now says so first.
+   */
+  it("a saved web page is first suspected to be a failed download, then offered HTML to PDF", () => {
+    const hint = hintFor(HTML, "invoice.pdf");
+    expect(hint!.sentence).toBe(
+      '"invoice.pdf" is really a saved web page (HTML), not a PDF, so Repair PDF cannot repair it. It may be an error page saved by a download that failed: if so, download the PDF again. If it is a web page you meant to keep, turn it into a PDF with HTML to PDF.',
+    );
+    expect(hint!.sentence).not.toContain("first.");
+    // POSITIVE CONTROL: a picture keeps the plain converter advice.
+    expect(hintFor(PNG)!.sentence).toMatch(
+      /Turn it into a PDF with PNG to PDF first\.$/,
+    );
+  });
+
+  it("skipIfRenamed: a batch leaves out a renamed file with the panel's sentence, and passes a real PDF", async () => {
+    const thrown = (() => {
+      try {
+        skipIfRenamed({ name: "photo.pdf" }, PNG, "Repair PDF");
+      } catch (err) {
+        return err;
+      }
+      return null;
+    })();
+    expect(thrown).toBeInstanceOf(BatchSkip);
+    expect((thrown as Error).message).toBe(hintFor(PNG, "photo.pdf")!.sentence);
+    // The central directory of a large package is read from the END of the
+    // whole file, as the panel reads it.
+    const zip = new JSZip();
+    zip.file("[Content_Types].xml", "x".repeat(200_000), {
+      compression: "STORE",
+    });
+    zip.file("word/document.xml", "<w:document/>");
+    const large = await zip.generateAsync({ type: "uint8array" });
+    expect(() =>
+      skipIfRenamed({ name: "letter.pdf" }, large, "Repair PDF"),
+    ).toThrow(/is really a Word document/);
+    // POSITIVE CONTROL: a real PDF goes on to its upload.
+    const doc = await PDFDocument.create();
+    doc.addPage([200, 200]);
+    const real = await doc.save();
+    expect(() =>
+      skipIfRenamed({ name: "real.pdf" }, real, "Repair PDF"),
+    ).not.toThrow();
+  });
+
+  /*
+   * A KNOWN GAP, recorded (review 2026-12-06): a legacy OLE .doc/.xls/.ppt
+   * renamed .pdf is not named, because `sniffFormat` tells the three OLE
+   * formats apart only by the file NAME, which here says .pdf. It uploads
+   * and gets the server's header refusal, as before. The FAQ promises only
+   * "the current format (.docx, .xlsx or .pptx)"; this pins the gap so a
+   * change that closes it updates that sentence too.
+   */
+  it("KNOWN GAP: a legacy OLE Office file renamed .pdf gets no hint", () => {
+    const ole = Uint8Array.from([
+      0xd0,
+      0xcf,
+      0x11,
+      0xe0,
+      0xa1,
+      0xb1,
+      0x1a,
+      0xe1,
+      ...new Array(504).fill(0),
+    ]);
+    expect(hintFor(ole, "letter.pdf")).toBeNull();
   });
 
   it("POSITIVE CONTROL: a real PDF, and a damaged one, get no hint", async () => {

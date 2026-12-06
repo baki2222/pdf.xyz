@@ -1,3 +1,4 @@
+import { BatchSkip } from "@/lib/batch/outcome";
 import { sniffFormat } from "@/lib/intent/sniff";
 import type { FileFormat } from "@/lib/intent/formats";
 
@@ -8,6 +9,10 @@ import type { FileFormat } from "@/lib/intent/formats";
  * and show the server's "missing %PDF- header" refusal — true, and no help.
  * This reads the file's first and last bytes in the browser and names what it
  * really is, with the tool that turns it into a PDF, before any upload.
+ *
+ * In a batch of two or more (`skipIfRenamed`, review 2026-12-06) the same
+ * check runs on each file before its upload, and a renamed file's row is
+ * left out with the same sentence; the other files go on.
  *
  * Loaded on use: the panel imports it when a file is picked, so the byte
  * sniffer (`@/lib/intent/sniff`) stays out of the tool page's first load.
@@ -144,10 +149,35 @@ export function renamedFileHint(
   if (format === null) return null;
   const what = PLAIN_NAME[format] ?? `a ${format} file`;
   const converter = RENAMED_CONVERTERS[format] ?? null;
-  const sentence = `"${file.name}" is really ${what}, not a PDF, so ${toolName} cannot repair it.${
-    converter ? ` Turn it into a PDF with ${converter.name} first.` : ""
-  }`;
-  return { format, sentence, converter };
+  const lead = `"${file.name}" is really ${what}, not a PDF, so ${toolName} cannot repair it.`;
+  // A web page named .pdf is most often an error page a failed download
+  // saved (review 2026-12-06): converting THAT makes a PDF of the error.
+  const advice =
+    format === "HTML" && converter
+      ? ` It may be an error page saved by a download that failed: if so, download the PDF again. If it is a web page you meant to keep, turn it into a PDF with ${converter.name}.`
+      : converter
+        ? ` Turn it into a PDF with ${converter.name} first.`
+        : "";
+  return { format, sentence: lead + advice, converter };
+}
+
+/**
+ * The batch's look at one file before its upload (`WorkerBatchRunner`'s
+ * `preflight`): a file named .pdf that is really something else is left
+ * out, never uploaded, with the sentence the single-file panel shows.
+ */
+export function skipIfRenamed(
+  file: { name: string },
+  bytes: Uint8Array,
+  toolName: string,
+): void {
+  const hint = renamedFileHint(
+    file,
+    bytes.subarray(0, RENAMED_SNIFF_BYTES),
+    bytes.subarray(Math.max(0, bytes.byteLength - RENAMED_SNIFF_BYTES)),
+    toolName,
+  );
+  if (hint) throw new BatchSkip(hint.sentence);
 }
 
 /** Read both ends of a picked file and return its hint (see above). */

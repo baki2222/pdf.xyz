@@ -11,6 +11,13 @@ import { axeViolations } from "./chat-citations-fixture";
  * really is, links the tool that turns it into a PDF, keeps Run off — and
  * makes no upload. The worker is mocked "ready" at the wire so Run would be
  * live for a real PDF; the positive control proves that by uploading one.
+ *
+ * Review 2026-12-06: the positive control's first locator was
+ * `getByText("not a PDF")`, which matched the page's own FAQ ("probably
+ * not a PDF at all") and so could never pass; it now looks only at alerts,
+ * as the negative cases do. A batch of two (a renamed PNG beside a real PDF)
+ * uploaded both; it now leaves the PNG out. A saved web page is first
+ * suspected to be a failed download.
  */
 
 const PNG = Buffer.from(
@@ -93,7 +100,13 @@ for (const [kind, bytes, what, converter, href] of CASES) {
     });
     const alert = page.getByRole("alert").filter({ hasText: "not a PDF" });
     await expect(alert).toContainText(
-      `"contract.pdf" is really ${what}, not a PDF, so Repair PDF cannot repair it. Turn it into a PDF with ${converter} first.`,
+      `"contract.pdf" is really ${what}, not a PDF, so Repair PDF cannot repair it.`,
+      { timeout: HINT_MS },
+    );
+    await expect(alert).toContainText(
+      kind === "HTML"
+        ? `It may be an error page saved by a download that failed: if so, download the PDF again. If it is a web page you meant to keep, turn it into a PDF with ${converter}.`
+        : `Turn it into a PDF with ${converter} first.`,
       { timeout: HINT_MS },
     );
     await expect(
@@ -127,7 +140,10 @@ test("POSITIVE CONTROL: a real PDF gets no such note, and Run uploads it", async
   await expect(page.locator('[data-renamed-check="read"]')).toHaveCount(1, {
     timeout: HINT_MS,
   });
-  await expect(page.getByText("not a PDF")).toHaveCount(0);
+  // Alerts only: the page's own FAQ says "probably not a PDF at all".
+  await expect(
+    page.getByRole("alert").filter({ hasText: "not a PDF" }),
+  ).toHaveCount(0);
   const run = page.getByRole("button", { name: "Repair on our secure server" });
   await expect(run).not.toHaveAttribute("aria-disabled", "true", {
     timeout: HINT_MS,
@@ -136,6 +152,43 @@ test("POSITIVE CONTROL: a real PDF gets no such note, and Run uploads it", async
   await expect
     .poll(() => uploadsOf(requests).length, { timeout: HINT_MS })
     .toBeGreaterThan(0);
+});
+
+test("a batch of two: the renamed PNG is left out, unsent, and the real PDF is uploaded", async ({
+  page,
+}) => {
+  const requests: Request[] = [];
+  page.on("request", (r) => requests.push(r));
+  await page.goto("/tools/repair-pdf");
+  const input = fileInput(page);
+  await waitForHydration(input);
+  await input.setInputFiles([
+    { name: "photo.pdf", mimeType: "application/pdf", buffer: PNG },
+    {
+      name: "real.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from(await makePdfBytes("Repair batch", 1)),
+    },
+  ]);
+  const run = page.getByRole("button", { name: "Repair 2 PDFs" });
+  await expect(run).not.toHaveAttribute("aria-disabled", "true", {
+    timeout: HINT_MS,
+  });
+  await run.click();
+  await expect(
+    page.getByText(
+      '"photo.pdf" is really a PNG picture, not a PDF, so Repair PDF cannot repair it. Turn it into a PDF with PNG to PDF first.',
+    ),
+  ).toBeVisible({ timeout: HINT_MS });
+  // The real PDF reaches the upload (refused by the mock), the PNG never:
+  // exactly one reservation, for one file.
+  await expect
+    .poll(() => uploadsOf(requests).length, { timeout: HINT_MS })
+    .toBeGreaterThan(0);
+  await page.waitForLoadState("networkidle", { timeout: HINT_MS });
+  const bodies = uploadsOf(requests).map((r) => r.postData() ?? "");
+  expect(bodies.some((b) => b.includes("photo.pdf"))).toBe(false);
+  expect(bodies.some((b) => b.includes("real.pdf"))).toBe(true);
 });
 
 test("the renamed-file note passes axe", async ({ page }) => {

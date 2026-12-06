@@ -141,6 +141,20 @@ async function readRenamed(
   return readRenamedFileHint(file, toolName);
 }
 
+/**
+ * The same check in a batch of two or more (review 2026-12-06): each file,
+ * before its upload, is left out with the same sentence when it is really
+ * something else. Loaded on use, as above.
+ */
+async function skipRenamedInBatch(
+  file: File,
+  bytes: Uint8Array,
+  toolName: string,
+): Promise<void> {
+  const { skipIfRenamed } = await import("@/lib/uploads/renamed-file-hint");
+  skipIfRenamed(file, bytes, toolName);
+}
+
 export function PdfStructureWorkerPanel({ tool }: { tool: Tool }) {
   const pickRefuse = usePickRefusal(tool);
   // The ceiling the page states and the pick check refuses above (audit
@@ -319,6 +333,11 @@ function StructureRunArea({
             setFile(one);
           }}
           run={mode === "repair" ? runWorkerRepairPdf : runWorkerOptimizeWeb}
+          preflight={
+            mode === "repair"
+              ? (one, bytes) => skipRenamedInBatch(one, bytes, tool.name)
+              : undefined
+          }
         />
       </div>
     );
