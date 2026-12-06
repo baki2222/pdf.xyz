@@ -13,12 +13,8 @@
  * The answer is drawn from the SAME rows the PDF is drawn from, so the two
  * cannot drift apart. Every name, number and bank here is invented.
  */
-import {
-  PDFDocument,
-  StandardFonts,
-  type PDFFont,
-  type PDFPage,
-} from "pdf-lib";
+import { PDFDocument, type PDFFont, type PDFPage } from "pdf-lib";
+import { embedDrawingFont } from "@/lib/pdf/unicode-font";
 
 export const STATEMENT_BANK = "Sample Savings Bank";
 export const STATEMENT_HEADING = "Statement of account";
@@ -165,9 +161,20 @@ export async function bankStatementTwoPagePdf(): Promise<Uint8Array> {
   doc.setTitle("Statement of account (synthetic)");
   doc.setCreationDate(STATEMENT_DATE);
   doc.setModificationDate(STATEMENT_DATE);
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const pages = STATEMENT_PAGE_TABLES.length;
+  // Through the drawing-font chooser, as every text-drawing module must be
+  // (text-drawing-call-sites.test.ts); every string here is WinAnsi, so it
+  // picks Helvetica and Helvetica-Bold.
+  const all = [
+    STATEMENT_BANK,
+    STATEMENT_HEADING,
+    ...STATEMENT_DETAILS,
+    STATEMENT_FOOTNOTE,
+    `Page ${pages} of ${pages}`,
+    ...STATEMENT_PAGE_TABLES.flat(2),
+  ];
+  const font = await embedDrawingFont(doc, all);
+  const bold = await embedDrawingFont(doc, all, "sans-bold");
   STATEMENT_PAGE_TABLES.forEach((rows, p) => {
     const page = doc.addPage([612, 792]);
     let y = 740;
