@@ -1728,37 +1728,81 @@ function interleavedBest<T>(
 /**
  * THE WITNESS for the cost ratios below, which time-bound records in
  * measure mode until CI calibrates them: how many times the classifier
- * READ a property of the page's text items, counted by a getter on each
- * item of a copy of the page. A count, not a time, so no runner's speed
- * moves it; and every band search reads each item it passes over, however
- * the loop is written (`filter`, an index loop, a spread), so a search that
- * walks the whole page per row shows up as reads growing with the square
- * of the rows.
+ * READ a property of the page's text items OR of the `Piece`s it makes
+ * from them, counted by a getter on each field of a copy. A count, not a
+ * time, so no runner's speed moves it; and a band search over either set
+ * reads each member it passes over, however the loop is written (`filter`,
+ * an index loop, a spread), so a search that walks the whole set per row
+ * shows up as reads growing with the square of the rows.
  *
- * Measured 2026-12-06 (1,500 rows against 12,000, classifyPage once each):
- * fixed code 8.51 (shapes) and 8.52 (box symbols). Mutant, on a COPY of
- * form-detect.ts: `ySlice` testing every sorted item against the band
- * instead of starting at the band (the same answers, quadratic) read
- * 63.58 and 63.73. (WAS a local `expectRatioUnder` that printed its own
- * `[time-bound]` line and asserted the time ratio, held as seed debt;
- * audit Q6.)
+ * WHAT IT CANNOT SEE: any other copy the classifier derives (the per-item
+ * maps the leader and box searches build, the rule and square indexes). A
+ * quadratic scan over one of those reads no counted field. (WAS "every
+ * band search reads each item it passes over", false for the piece
+ * searches: review of 0bd59a78, finding 5.)
+ *
+ * Measured 2026-12-06 (300 rows against 2,400): fixed code 8.38 (shapes)
+ * and 8.36 (box symbols). Mutants, each on form-detect.ts restored from a
+ * copy after: `textBand` testing every sorted item against the band (the
+ * same answers, quadratic) read 58.27 and 60.12; `clearSlice` scanning
+ * every PIECE for 1 row in 16 read 42.47 and 45.56, where the items-only
+ * count read 8.52 and the shapes test passed. (WAS a local
+ * `expectRatioUnder` that printed its own `[time-bound]` line and asserted
+ * the time ratio, held as seed debt; audit Q6.)
  */
-function textReads(page: CardPage): number {
+function textReads(
+  page: CardPage,
+  plain: ReturnType<typeof classifyPage>,
+): {
+  reads: number;
+  pieceReads: number;
+  hooked: number;
+  same: boolean;
+} {
   let reads = 0;
-  const text = page.text.map((t) => {
-    const copy = {} as CardText;
-    for (const [key, value] of Object.entries(t))
+  let pieceReads = 0;
+  let hooked = 0;
+  // A copy whose every field counts its reads; written fields keep
+  // counting (the classifier may set a field on an object it was handed).
+  const counted = <T extends object>(o: T, tick: () => void): T => {
+    const store: Record<string, unknown> = { ...o };
+    const copy = {} as T;
+    for (const key of Object.keys(store))
       Object.defineProperty(copy, key, {
         enumerable: true,
         get: () => {
-          reads++;
-          return value as unknown;
+          tick();
+          return store[key];
+        },
+        set: (v: unknown) => {
+          store[key] = v;
         },
       });
     return copy;
+  };
+  const text = page.text.map((t) => counted(t, () => reads++));
+  // THE DERIVED PIECES (review of 0bd59a78, finding 5): classifyPage
+  // copies the items into `Piece`s (`p.text.flatMap(pieces)`) and indexes
+  // THOSE for its clearance and label searches, so a quadratic scan over
+  // the pieces never touched a counted item: a clearSlice scanning every
+  // piece for 1 row in 16 read 19.13x against 18 in time with this
+  // witness still at 8.52. The pieces are counted too, through the one
+  // call that makes them; `hooked` is that hook's health check.
+  Object.defineProperty(text, "flatMap", {
+    value(this: CardText[], ...args: Parameters<CardText[]["flatMap"]>) {
+      hooked++;
+      return (Array.prototype.flatMap.apply(this, args) as object[]).map((pc) =>
+        counted(pc, () => pieceReads++),
+      );
+    },
   });
-  classifyPage({ ...page, text });
-  return reads;
+  const got = classifyPage({ ...page, text });
+  // Counting must not change what the classifier finds: the same answer as
+  // the timed, uncounted run of the same page.
+  const same =
+    JSON.stringify(got.proposals) === JSON.stringify(plain.proposals) &&
+    JSON.stringify(got.counts) === JSON.stringify(plain.counts);
+  return { reads: reads + pieceReads, pieceReads, hooked, same };
 }
 
 describe("cost of the new shapes stays linear in the page's rows", () => {
@@ -1782,15 +1826,61 @@ describe("cost of the new shapes stays linear in the page's rows", () => {
   };
   const K = 8;
   const SMALL = 1500;
+  /** The witness's own small page (see linearReads). */
+  const WITNESS_SMALL = 300;
   /** Linear reads about 8 on either page, time and reads alike. */
   const S3_BOUND = 18;
+  /**
+   * The witness (see textReads) beside the time ratio it stands for: the
+   * same kind of page at the same 8x, a count, held to the same bound. Its
+   * health checks: the piece hook fired once per page, the pieces were read
+   * at all, and counting changed no answer.
+   *
+   * Counted at 300 and 2,400 rows, not the timed 1,500 and 12,000: a count
+   * has no noise, so it does not need the sizes that lift a time ratio
+   * above the runner's jitter, and a counted page costs several times an
+   * uncounted one (a getter on every field read). At the timed sizes the
+   * witness added about 1.8 s to each test (review of 0bd59a78, finding
+   * 1). Both mutants still read far over the bound at these sizes (see
+   * textReads).
+   */
+  const linearReads = (
+    id: string,
+    build: (rows: number) => CardPage,
+  ): { readRatio: number; readsLinear: boolean; said: string } => {
+    const counts = [WITNESS_SMALL, WITNESS_SMALL * K].map((rows) => {
+      const pg = build(rows);
+      return textReads(pg, classifyPage(pg));
+    });
+    for (const c of counts) {
+      expect(c.hooked, `${id}: the pieces were not made by the hook`).toBe(1);
+      expect(c.pieceReads, `${id}: no piece was read`).toBeGreaterThan(0);
+      expect(c.same, `${id}: counting changed the answer`).toBe(true);
+    }
+    const readRatio = counts[1]!.reads / counts[0]!.reads;
+    return {
+      readRatio,
+      readsLinear: readRatio < S3_BOUND,
+      said: `${id}: reads ${counts.map((c) => c.reads).join(" / ")} (pieces ${counts.map((c) => c.pieceReads).join(" / ")}), ratio ${readRatio.toFixed(2)} (bound ${S3_BOUND})`,
+    };
+  };
   // Each test below classifies the small page 4 times and the large page 3
   // times, so the whole test takes far longer than either timed call. On CI
   // the box page took 2,784 ms (run 44906035454) and then 4,438 ms (main run
   // 44931945692, a slower runner), and the shapes page 3,401 ms on that same
-  // run. Against vitest's 5 s default that is 89%. 12 s is 2.7x the worst
-  // CI reading. This timeout is not the cost check; the ratio is.
-  const RATIO_TEST_TIMEOUT_MS = 12_000;
+  // run. Against vitest's 5 s default that is 89%. (WAS 12 s, 2.7x that
+  // worst reading, before the witness.)
+  // Since the witness (linearReads), each test also classifies a
+  // 300-row and a 2,400-row page twice each, once counted. Measured on one
+  // machine on 2026-12-06, origin/main's copy and this one alternating, 3
+  // runs each, best: shapes 1,178 against 1,463 ms, box symbols 1,365
+  // against 1,883 ms (+24% and +38%; the box test read 2,696 and 3,340 ms
+  // under load). No CI run has the witness yet, so the CI worst is
+  // ESTIMATED: 4,438 ms x 1.38 = about 6.1 s, which 12 s would hold at 51%,
+  // over the headroom line. 15 s holds it at 41%; the headroom report reads
+  // the real share on CI. This timeout is not the cost check; the ratio and
+  // its witness are.
+  const RATIO_TEST_TIMEOUT_MS = 15_000;
 
   it(
     "8x the rows cost under 18x the time (same run, interleaved best of 3)",
@@ -1811,13 +1901,8 @@ describe("cost of the new shapes stays linear in the page's rows", () => {
         expect(r.excluded).toEqual([]);
       }
       // The witness (see textReads): the same pages' reads, a count.
-      const reads = [textReads(small), textReads(large)];
-      const readRatio = reads[1]! / reads[0]!;
-      const readsLinear = readRatio < S3_BOUND;
-      expect(
-        readsLinear,
-        `S3 shapes: text reads ${reads.join(" / ")}, ratio ${readRatio.toFixed(2)} (bound ${S3_BOUND})`,
-      ).toBe(true);
+      const { readRatio, readsLinear, said } = linearReads("S3 shapes", page);
+      expect(readsLinear, said).toBe(true);
       expectRatioBelow("S3 shapes", b!.ms, a!.ms, S3_BOUND, {
         detail: `reads ratio ${readRatio.toFixed(2)}`,
         mode: "measure",
@@ -1864,13 +1949,11 @@ describe("cost of the new shapes stays linear in the page's rows", () => {
         expect(r.proposals.every((x) => x.rule === "box-glyph")).toBe(true);
         expect(r.excluded).toEqual([]);
       }
-      const reads = [textReads(small), textReads(large)];
-      const readRatio = reads[1]! / reads[0]!;
-      const readsLinear = readRatio < S3_BOUND;
-      expect(
-        readsLinear,
-        `S3 box symbols: text reads ${reads.join(" / ")}, ratio ${readRatio.toFixed(2)} (bound ${S3_BOUND})`,
-      ).toBe(true);
+      const { readRatio, readsLinear, said } = linearReads(
+        "S3 box symbols",
+        boxPage,
+      );
+      expect(readsLinear, said).toBe(true);
       expectRatioBelow("S3 box symbols", b!.ms, a!.ms, S3_BOUND, {
         detail: `reads ratio ${readRatio.toFixed(2)}`,
         mode: "measure",
