@@ -537,6 +537,9 @@ export function copyFiles(): string[] {
     path.join(ROOT, "src", "lib", "pdf", "metadata.ts"),
     path.join(ROOT, "src", "lib", "pdf", "resize.ts"),
     path.join(ROOT, "src", "lib", "pdf", "n-up.ts"),
+    // Merge PDF's "Make every page the same size" (2026-12-06, audit
+    // merge-pdf#7): its size table and refusal.
+    path.join(ROOT, "src", "lib", "pdf", "merge-same-size.ts"),
     // Split PDF Pages in Half (2026-11-01): its option labels, hints and refusals.
     path.join(ROOT, "src", "lib", "pdf", "split-half.ts"),
     // Remove Annotations (2026-11-10): its group labels, defaults and

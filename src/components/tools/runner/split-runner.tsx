@@ -5,7 +5,7 @@ import { AlertTriangle, Download, Scissors } from "lucide-react";
 import { splitPdf } from "@/lib/pdf/engine";
 // Type-only: the split modes (with the page assembler they copy pages
 // through, ~7.6 KB gz) load with the document, not with the page.
-import type { TopLevelBookmark } from "@/lib/pdf/split-modes";
+import type { OutlineBookmark } from "@/lib/pdf/split-modes";
 const loadSplitModes = () => import("@/lib/pdf/split-modes");
 import {
   formatPageNumbers,
@@ -39,6 +39,7 @@ import { baseName, outputName } from "@/lib/pdf/files";
 import { buttonVariants } from "@/components/ui/button";
 import { cn, formatBytes } from "@/lib/utils";
 import {
+  ChipButton,
   ErrorNote,
   ResultPanel,
   RunButton,
@@ -137,7 +138,11 @@ export function SplitEditor({
   );
   // `null` while the outline is read; a PDF that cannot be read for it has
   // no bookmarks to offer.
-  const [marks, setMarks] = useState<TopLevelBookmark[] | null>(null);
+  // Every bookmark down to the deepest level offered, with its level.
+  const [marks, setMarks] = useState<OutlineBookmark[] | null>(null);
+  // By bookmarks: the level it cuts at (audit split-pdf#7). Level 1, the
+  // top-level bookmarks, is what By bookmarks always cut at.
+  const [bookmarkLevel, setBookmarkLevel] = useState(1);
   const { zipping, zipError, downloadZip } = useZipDownload();
   const { busy, error, result, run, reset } = useAsyncRun<SplitOutcome>();
   const mergeId = useId();
@@ -146,6 +151,7 @@ export function SplitEditor({
   // By bookmarks: name each file after its bookmark (audit split-pdf#5).
   const [nameByBookmark, setNameByBookmark] = useState(true);
   const nameByBookmarkId = useId();
+  const levelLabelId = useId();
   // By text: name each file after the text its first page matched.
   const [nameByText, setNameByText] = useState(true);
   const nameByTextId = useId();
@@ -187,7 +193,7 @@ export function SplitEditor({
   useEffect(() => {
     let live = true;
     loadSplitModes()
-      .then(({ readTopLevelBookmarks }) => readTopLevelBookmarks(pdf.bytes))
+      .then(({ readOutlineBookmarks }) => readOutlineBookmarks(pdf.bytes))
       .then((found) => live && setMarks(found))
       .catch(() => live && setMarks([]));
     return () => {
@@ -195,7 +201,34 @@ export function SplitEditor({
     };
   }, [pdf.bytes]);
 
+  // Offered when ANY level has a bookmark that opens a page: a book's title
+  // bookmark often opens nothing and only holds the chapters (review of
+  // split-pdf#7, 2026-12-06: this asked for level 1 and greyed that out).
   const noBookmarks = marks !== null && marks.length === 0;
+  // The levels this PDF has bookmarks at, top first: the choice is offered
+  // only when there is more than one.
+  const bookmarkLevels = useMemo(
+    () => [...new Set((marks ?? []).map((m) => m.level))].sort((a, b) => a - b),
+    [marks],
+  );
+  // The level chosen, or the shallowest one this PDF has.
+  const level = bookmarkLevels.includes(bookmarkLevel)
+    ? bookmarkLevel
+    : (bookmarkLevels[0] ?? 1);
+  // Every bookmark down to the level: a childless top-level bookmark (an
+  // appendix) still starts a file at level 2. Two on one page start one
+  // file, named after the deeper one (a chapter, not its part).
+  const levelMarks = useMemo(() => {
+    if (!marks) return null;
+    const byPage = new Map<number, OutlineBookmark>();
+    for (const m of marks) {
+      const seen = byPage.get(m.pageIndex);
+      if (m.level <= level && (!seen || m.level > seen.level)) {
+        byPage.set(m.pageIndex, m);
+      }
+    }
+    return [...byPage.values()];
+  }, [marks, level]);
   const targetBytes = Number(targetMb) * SPLIT_MB;
   const size = Number(sizeInput);
   const sizeValid =
@@ -257,15 +290,15 @@ export function SplitEditor({
           };
         }
         if (mode === "bookmarks") {
-          if (!marks || marks.length === 0) {
+          if (!levelMarks || levelMarks.length === 0) {
             return { parts: [], previewError: null };
           }
           const ranges = rangesFromStarts(
-            marks.map((m) => m.pageIndex),
+            levelMarks.map((m) => m.pageIndex),
             pdf.pageCount,
           );
           const titleAt = new Map<number, string>();
-          for (const m of marks) {
+          for (const m of levelMarks) {
             if (!titleAt.has(m.pageIndex)) titleAt.set(m.pageIndex, m.title);
           }
           const titles = ranges.map((r) => titleAt.get(r.start));
@@ -339,7 +372,7 @@ export function SplitEditor({
     mergeRanges,
     size,
     sizeValid,
-    marks,
+    levelMarks,
     nameByBookmark,
     targetBytes,
     textPlan,
@@ -494,8 +527,8 @@ export function SplitEditor({
         </div>
         {noBookmarks && (
           <p id={bookmarksNoteId} className="text-muted mt-2 text-xs">
-            By bookmarks is unavailable: this PDF has no top-level bookmarks
-            that open one of its pages.
+            By bookmarks is unavailable: none of this PDF&apos;s bookmarks, down
+            to level 3, opens one of its pages.
           </p>
         )}
       </RunnerSection>
@@ -631,9 +664,38 @@ export function SplitEditor({
       )}
       {mode === "bookmarks" && marks !== null && marks.length > 0 && (
         <p className="text-muted text-sm">
-          A new file starts at each top-level bookmark&apos;s page. Pages before
-          the first bookmark become a file of their own.
+          {level === 1
+            ? "A new file starts at each top-level bookmark's page."
+            : `A new file starts at the page of every bookmark down to level ${level}. When two start on the same page, the file is named after the deeper one.`}{" "}
+          Pages before the first bookmark become a file of their own.
         </p>
+      )}
+      {mode === "bookmarks" && bookmarkLevels.length > 1 && (
+        <div className="flex flex-col gap-2">
+          <span id={levelLabelId} className="text-muted text-sm">
+            Bookmark level
+          </span>
+          <div
+            role="group"
+            aria-labelledby={levelLabelId}
+            className="flex flex-wrap gap-2"
+          >
+            {bookmarkLevels.map((choice) => (
+              <ChipButton
+                key={choice}
+                onClick={() => setBookmarkLevel(choice)}
+                disabled={busy}
+                active={choice === level}
+              >
+                {choice === 1 ? "1 (top level)" : String(choice)}
+              </ChipButton>
+            ))}
+          </div>
+          <span className="text-muted text-xs">
+            Level 2 is the bookmarks inside the top-level ones, such as the
+            chapters under a book&apos;s title.
+          </span>
+        </div>
       )}
       {mode === "bookmarks" && marks !== null && marks.length > 0 && (
         <label
