@@ -142,17 +142,47 @@ function renderEditor(bytes: Uint8Array) {
   );
 }
 
+function renderBatch(bytes: Uint8Array) {
+  const files = ["a.pdf", "b.pdf"].map(
+    (name) => new File([bytes.slice()], name, { type: "application/pdf" }),
+  );
+  render(
+    <Router>
+      <WatermarkBatch
+        files={files}
+        onReset={() => {}}
+        onSingle={() => {}}
+        arrival={null}
+      />
+    </Router>,
+  );
+}
+
 describe("Tile spacing and Tile rows reach the preview and the batch", () => {
-  it("both controls have a label on screen, not only for a screen reader", async () => {
-    renderEditor(await page(LETTER));
-    fireEvent.click(screen.getByLabelText(/tile across the page/i));
-    // Visible text, outside the radiogroup's own aria-label.
-    for (const name of ["Tile spacing", "Tile rows"]) {
-      const shown = screen
-        .getAllByText(name)
-        .filter((el) => el.getAttribute("role") !== "radiogroup");
-      expect(shown, name).toHaveLength(1);
-    }
+  // Both views, each read separately: the batch's labels were untested and
+  // deleting one stayed green (verify of lane w5b, 2026-12-06).
+  it.each(["the single-file editor", "the batch"] as const)(
+    "both controls have a label on screen in %s, not only for a screen reader",
+    async (view) => {
+      const bytes = await page(LETTER);
+      if (view === "the batch") renderBatch(bytes);
+      else renderEditor(bytes);
+      fireEvent.click(screen.getByLabelText(/tile across the page/i));
+      // Visible text, outside the radiogroup's own aria-label.
+      for (const name of ["Tile spacing", "Tile rows"]) {
+        const shown = screen
+          .getAllByText(name)
+          .filter((el) => el.getAttribute("role") !== "radiogroup");
+        expect(shown, `${view}: ${name}`).toHaveLength(1);
+      }
+    },
+  );
+
+  it("positive control: the batch helper renders the batch, not the editor", async () => {
+    renderBatch(await page(LETTER));
+    expect(
+      screen.getByRole("button", { name: "Watermark 2 PDFs" }),
+    ).toBeTruthy();
   });
 
   it("the preview draws the engine's copies for Tight and Straight, not Normal's", async () => {
