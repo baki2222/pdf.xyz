@@ -22,7 +22,6 @@ import {
   resolveAlign,
   stampProducer,
   tiltedSpan,
-  tilePlacements,
   toRgb,
   viewerSize,
   visibleBox,
@@ -32,6 +31,7 @@ import {
   type StampPlacement,
   type StampPosition,
 } from "./stamp";
+import { tilePlacements } from "./stamp-tiles";
 
 /**
  * Content isolation (`./content-isolation`) runs only when a page is written,
@@ -83,6 +83,51 @@ export const WATERMARK_INSET = (1 - WATERMARK_FIT) / 2;
  * leaves room for the rows to repeat; a smaller size fits more of them.
  */
 export const TILE_FIT = 0.5;
+
+/** How close tiled copies sit (audit watermark-pdf#4). */
+export type WatermarkTileSpacing = "tight" | "normal" | "loose";
+
+/** Whether every other row of tiles is shifted half a step. */
+export type WatermarkTileRows = "offset" | "straight";
+
+/**
+ * The spacing choices, as the runner labels them, and the gap each draws as
+ * a multiple of the usual one (`tilePlacements`). Normal is 1: the layout
+ * Tile across the page drew before there was a choice.
+ */
+export const WATERMARK_TILE_SPACINGS: readonly {
+  value: WatermarkTileSpacing;
+  label: string;
+  gap: number;
+}[] = [
+  { value: "tight", label: "Tight", gap: 0.35 },
+  { value: "normal", label: "Normal", gap: 1 },
+  { value: "loose", label: "Loose", gap: 2 },
+];
+
+/** The row choices, as the runner labels them. Offset is the old layout. */
+export const WATERMARK_TILE_ROWS: readonly {
+  value: WatermarkTileRows;
+  label: string;
+}[] = [
+  { value: "offset", label: "Offset rows" },
+  { value: "straight", label: "Straight rows" },
+];
+
+/** How a tiled mark repeats; each part defaults to the old layout. */
+export interface WatermarkTiling {
+  /** Default "normal". */
+  spacing?: WatermarkTileSpacing;
+  /** Default "offset". */
+  rows?: WatermarkTileRows;
+}
+
+/** `tilePlacements`'s layout for a tiling choice. */
+function tileLayout(tiling: WatermarkTiling | undefined) {
+  const spacing =
+    WATERMARK_TILE_SPACINGS.find((s) => s.value === tiling?.spacing)?.gap ?? 1;
+  return { spacing, stagger: tiling?.rows !== "straight" };
+}
 
 /**
  * A spot the reader picked on the page (dragged on the preview): the mark's
@@ -170,6 +215,8 @@ export interface WatermarkOptions {
   font?: StampFontFamily;
   /** Cell of the page, or "tile". Defaults to the centre. */
   position?: WatermarkPosition;
+  /** With "tile": how close the copies sit and how the rows line up. */
+  tiling?: WatermarkTiling;
   /**
    * Pages to stamp, as typed ("1-3, 5", "4-"). Empty or absent means every
    * page.
@@ -404,11 +451,19 @@ function placementsFor(
   height: number,
   tilt: number,
   position: WatermarkPosition,
+  tiling?: WatermarkTiling,
 ): StampPlacement[] {
   const box = visibleBox(page);
   const pageRotation = page.getRotation().angle;
   if (position === "tile") {
-    return tilePlacements({ box, pageRotation, width, height, tilt });
+    return tilePlacements({
+      box,
+      pageRotation,
+      width,
+      height,
+      tilt,
+      ...tileLayout(tiling),
+    });
   }
   if (isWatermarkPoint(position)) {
     const view = viewerSize(box, pageRotation);
@@ -551,7 +606,14 @@ export async function watermarkPdf(
     const width = wanted.width * scale;
     const height = wanted.height * scale;
 
-    const spots = placementsFor(page, width, height, tilt, position);
+    const spots = placementsFor(
+      page,
+      width,
+      height,
+      tilt,
+      position,
+      options.tiling,
+    );
     for (const spot of spots) {
       if (embedded) {
         await drawRasterImage(page, embedded, {
@@ -646,6 +708,7 @@ export function watermarkPreviewLayout(input: {
   mark: { width: number; height: number };
   tilt: number;
   position: WatermarkPosition;
+  tiling?: WatermarkTiling;
 }): WatermarkPreviewLayout {
   const tilt = clamp(input.tilt, -90, 90);
   const box = {
@@ -670,17 +733,22 @@ export function watermarkPreviewLayout(input: {
     getRotation: () => ({ angle: 0 }),
   } as unknown as PDFPage;
   const rad = (tilt * Math.PI) / 180;
-  const marks = placementsFor(page, width, height, tilt, input.position).map(
-    (spot) => {
-      // The anchor is the mark's lower-left corner; its centre is the anchor
-      // plus R(tilt)·(w/2, h/2). y flips to count from the top.
-      const cx =
-        spot.x + (width / 2) * Math.cos(rad) - (height / 2) * Math.sin(rad);
-      const cy =
-        spot.y + (width / 2) * Math.sin(rad) + (height / 2) * Math.cos(rad);
-      return { cx, cy: box.height - cy };
-    },
-  );
+  const marks = placementsFor(
+    page,
+    width,
+    height,
+    tilt,
+    input.position,
+    input.tiling,
+  ).map((spot) => {
+    // The anchor is the mark's lower-left corner; its centre is the anchor
+    // plus R(tilt)·(w/2, h/2). y flips to count from the top.
+    const cx =
+      spot.x + (width / 2) * Math.cos(rad) - (height / 2) * Math.sin(rad);
+    const cy =
+      spot.y + (width / 2) * Math.sin(rad) + (height / 2) * Math.cos(rad);
+    return { cx, cy: box.height - cy };
+  });
   return { scale, width, height, tilt, marks };
 }
 

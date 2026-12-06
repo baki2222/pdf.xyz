@@ -2,7 +2,12 @@ import type { isolatePageContent as IsolatePageContent } from "./content-isolati
 import { loadPdfLib } from "./pdf-lib";
 import { PdfEngineError } from "./engine";
 import { outputName } from "./files";
-import { numberingPlan } from "./page-plan";
+import {
+  numberingPlan as countedPlan,
+  type NumberingPlan,
+  type PagePlanOptions,
+} from "./page-plan";
+import { PageRangeError, parsePageList } from "./ranges";
 import {
   formatNumeral,
   NUMERAL_MAX,
@@ -99,6 +104,11 @@ export interface PageNumberOptions {
   facing?: boolean;
   /** Type family. Defaults to Helvetica. */
   font?: StampFontFamily;
+  /**
+   * Regular (default) or bold (audit page-numbers#7). No italic: the stamp
+   * faces (`STAMP_FACES` in stamp.ts) have no italic for any family.
+   */
+  weight?: "regular" | "bold";
   /** Ink color (0–1 channels). Defaults to a dark slate. */
   color?: RGB;
   /**
@@ -114,6 +124,12 @@ export interface PageNumberOptions {
    * starts at First number on the next page, or on Start on page if later.
    */
   frontMatter?: { pages: number; numeral: Numeral };
+  /**
+   * Which pages get a number, as typed ("3-10, 14"), read by the same parser
+   * as Extract and Remove pages. The other pages are counted as usual but
+   * left blank (audit page-numbers#5). Empty or absent means every page.
+   */
+  pageList?: string;
 }
 
 /** The box behind a number: its fill and how opaque it is (0–1). */
@@ -157,7 +173,22 @@ export const DEFAULT_BATES_DIGITS = 6;
  * before `applyTokens`, so the width token costs only the page-numbers chunk
  * and not every stamp tool that shares `stamp.ts`.
  */
-const WIDTH_TOKEN = /\{(n|page|total|pages):(\d+)\}/gi;
+const WIDTH_TOKEN = /\{(n|page|total|pages|pagecount):(\d+)\}/gi;
+
+/** `{pagecount}`: the file's own page count, whatever is numbered. */
+const PAGECOUNT_TOKEN = /\{pagecount\}/gi;
+
+/** The value a width or numeral token stands for. */
+function tokenValue(
+  key: string,
+  n: number,
+  total: number,
+  pageCount: number,
+): number {
+  if (/^(n|page)$/i.test(key)) return n;
+  if (/^pagecount$/i.test(key)) return pageCount;
+  return total;
+}
 
 /**
  * The label one page shows: width tokens padded, then the plain tokens. The
@@ -170,6 +201,7 @@ function formatLabel(
   n: number,
   total: number,
   numeral: Numeral = "arabic",
+  pageCount: number = total,
 ): string {
   if (numeral !== "arabic") {
     // A numeral has no zero padding (validatePageNumberFormat refuses it);
@@ -179,16 +211,21 @@ function formatLabel(
     // there is filled here too.
     const tokens = new RegExp(`\\{(${PAGE_NUMBER_TOKENS.join("|")})\\}`, "gi");
     return plain.replace(tokens, (_, key: string) =>
-      formatNumeral(/^(n|page)$/i.test(key) ? n : total, numeral),
+      formatNumeral(tokenValue(key, n, total, pageCount), numeral),
     );
   }
   const padded = format.replace(WIDTH_TOKEN, (_, key: string, width: string) =>
-    String(/^(n|page)$/i.test(key) ? n : total).padStart(
+    String(tokenValue(key, n, total, pageCount)).padStart(
       Math.min(Number(width), BATES_MAX_DIGITS),
       "0",
     ),
   );
-  return applyTokens(padded, { n, total });
+  // `applyTokens` (shared with Header & Footer) does not know {pagecount};
+  // it is filled here so the token costs only this chunk.
+  return applyTokens(padded.replace(PAGECOUNT_TOKEN, String(pageCount)), {
+    n,
+    total,
+  });
 }
 
 /**
@@ -200,8 +237,18 @@ export function batesFormat(prefix: string, digits: number): string {
   return `${prefix}{n:${width}}`;
 }
 
-/** The tokens a page-number format can use; every other `{word}` is refused. */
-export const PAGE_NUMBER_TOKENS = ["n", "total", "page", "pages"] as const;
+/**
+ * The tokens a page-number format can use; every other `{word}` is refused.
+ * `{pagecount}` is the file's own page count (audit page-numbers#5), where
+ * `{total}` is the last number printed.
+ */
+export const PAGE_NUMBER_TOKENS = [
+  "n",
+  "total",
+  "page",
+  "pages",
+  "pagecount",
+] as const;
 
 /**
  * Anything shaped like a token: a word in braces, optionally padded. Literal
@@ -213,7 +260,10 @@ export function validatePageNumberFormat(
   format: string,
   numeral: Numeral = "arabic",
 ): void {
-  if (numeral !== "arabic" && /\{(n|page|total|pages):\d+\}/i.test(format)) {
+  if (
+    numeral !== "arabic" &&
+    /\{(n|page|total|pages|pagecount):\d+\}/i.test(format)
+  ) {
     throw new PdfEngineError(NUMERAL_NO_PADDING);
   }
   if (format.trim().length === 0) {
@@ -248,14 +298,36 @@ export function numberedOutputName(sourceName: string): string {
   return outputName(sourceName || "document", "numbered");
 }
 
-/** Preview the label a given page would show, without touching any PDF. */
+/**
+ * Preview the label a given page would show, without touching any PDF.
+ * `pageCount` fills {pagecount}; it defaults to `total`.
+ */
 export function previewPageNumber(
   format: string,
   n: number,
   total: number,
   numeral: Numeral = "arabic",
+  pageCount: number = total,
 ): string {
-  return formatLabel(format, n, total, numeral);
+  return formatLabel(format, n, total, numeral, pageCount);
+}
+
+/**
+ * The 0-based pages a typed list names, or undefined for every page; a
+ * mistake in it is thrown in the parser's own words.
+ */
+export function pageNumberPageIndices(
+  pageList: string | undefined,
+  pageCount: number,
+): number[] | undefined {
+  if (pageList === undefined || pageList.trim() === "") return undefined;
+  try {
+    return parsePageList(pageList, pageCount);
+  } catch (error) {
+    if (error instanceof PageRangeError)
+      throw new PdfEngineError(error.message);
+    throw error;
+  }
 }
 
 /** The style each stamp of a plan is written in. */
@@ -268,11 +340,16 @@ function numeralFor(
     : (options.numeral ?? "arabic");
 }
 
-/** The plan options a run's settings make, front matter included. */
-function planOptions(options: PageNumberOptions) {
+/** The plan options a run's settings make, front matter and page list included. */
+function planOptions(options: PageNumberOptions, pageCount: number) {
+  const pages = pageNumberPageIndices(options.pageList, pageCount);
   return {
-    ...options,
+    startPage: options.startPage,
+    startAt: options.startAt,
+    skipCover: options.skipCover,
+    skipLast: options.skipLast,
     frontMatter: options.frontMatter?.pages ?? 0,
+    ...(pages ? { pages } : {}),
   };
 }
 
@@ -287,19 +364,23 @@ export function pageNumberPlanProblem(
   options: PageNumberOptions,
 ): string | null {
   const format = options.format ?? DEFAULT_PAGE_NUMBER_FORMAT;
+  let plan: ReturnType<typeof numberingPlan>;
   try {
     validatePageNumberFormat(format, options.numeral ?? "arabic");
     if (options.frontMatter)
       validatePageNumberFormat(format, options.frontMatter.numeral);
+    plan = numberingPlan(pageCount, planOptions(options, pageCount));
   } catch (err) {
     return err instanceof Error ? err.message : String(err);
   }
-  const plan = numberingPlan(pageCount, planOptions(options));
+  const countsPages = /\{pagecount(:\d+)?\}/i.test(format);
   for (const stamp of plan.stamps) {
     const numeral = numeralFor(stamp, options);
     if (numeral === "arabic") continue;
     const last = stamp.front ? plan.frontTotal : plan.total;
-    for (const n of [stamp.n, last]) {
+    for (const n of countsPages
+      ? [stamp.n, last, pageCount]
+      : [stamp.n, last]) {
       const problem = numeralRangeProblem(n, numeral);
       if (problem) return problem;
     }
@@ -308,17 +389,78 @@ export function pageNumberPlanProblem(
 }
 
 /**
- * Which pages carry which number. Shared with Header & Footer, so the two
- * tools cannot disagree about what Start on page, First number, a blank cover
- * or skipped last pages mean; re-exported here for the runner and its tests.
+ * Which pages carry which number. The counting is `page-plan.ts`'s, shared
+ * with Header & Footer, so the two tools cannot disagree about what Start on
+ * page, First number, a blank cover or skipped last pages mean.
+ *
+ * `pages` is Add Page Numbers' own (audit page-numbers#5, 2026-11-06): only
+ * these pages (0-based) carry a number; the others are counted as before but
+ * left blank, so a listed page shows the number it would have had, and
+ * {total} is the last number printed on a listed page. It is applied here,
+ * not in `page-plan.ts`: in `page-plan.ts` it rode Header & Footer's first
+ * load too (+116 B gz on that page's shared chunk, measured lane w5b).
  */
-export { numberingPlan, type NumberingPlan } from "./page-plan";
+export function numberingPlan(
+  pageCount: number,
+  options: PagePlanOptions & { pages?: readonly number[] } = {},
+): NumberingPlan {
+  const plan = countedPlan(pageCount, options);
+  if (!options.pages) return plan;
+  const listed = new Set(options.pages);
+  const stamps = plan.stamps.filter((s) => listed.has(s.index));
+  const main = stamps.filter((s) => !s.front);
+  return {
+    ...plan,
+    stamps,
+    total: main.length > 0 ? main[main.length - 1]!.n : plan.total,
+  };
+}
+export type { NumberingPlan };
 
 const MIRROR: Record<HAlign, HAlign> = {
   left: "right",
   center: "center",
   right: "left",
 };
+
+/**
+ * Where a number sits across the page on 0-based page `index`: with facing
+ * pages, physical page 2, 4, 6… is a left-hand page in a printed spread, so
+ * left and right swap there. Shared by the run and its page preview.
+ */
+export function pageNumberAlign(
+  h: HAlign,
+  index: number,
+  facing: boolean | undefined,
+): HAlign {
+  return facing === true && (index + 1) % 2 === 0 ? MIRROR[h] : h;
+}
+
+/**
+ * The plan a run's settings make and the label each stamp shows (its run's
+ * own style and own {total}), and every non-empty label: shared by the run
+ * and its page preview (audit page-numbers#7), so the preview draws the
+ * text the file will carry.
+ */
+export function pageNumberLabels(
+  pageCount: number,
+  options: PageNumberOptions,
+) {
+  const format = options.format ?? DEFAULT_PAGE_NUMBER_FORMAT;
+  const plan = numberingPlan(pageCount, planOptions(options, pageCount));
+  const labelOf = (stamp: (typeof plan.stamps)[number]) =>
+    formatLabel(
+      format,
+      stamp.n,
+      stamp.front ? plan.frontTotal : plan.total,
+      numeralFor(stamp, options),
+      pageCount,
+    );
+  const labels = plan.stamps
+    .map(labelOf)
+    .filter((text) => text.trim().length > 0);
+  return { plan, labelOf, labels };
+}
 
 export async function addPageNumbers(
   bytes: Uint8Array,
@@ -340,25 +482,19 @@ export async function addPageNumbers(
   // the runner disables its button when the plan is empty.
   const problem = pageNumberPlanProblem(pages.length, options);
   if (problem) throw new PdfEngineError(problem);
-  const plan = numberingPlan(pages.length, planOptions(options));
-  /** The label a stamp shows: its run's own style and own {total}. */
-  const labelOf = (stamp: (typeof plan.stamps)[number]) =>
-    formatLabel(
-      format,
-      stamp.n,
-      stamp.front ? plan.frontTotal : plan.total,
-      numeralFor(stamp, options),
-    );
+  const { plan, labelOf, labels } = pageNumberLabels(pages.length, options);
 
   // Every label this run will draw, substituted, BEFORE a font is chosen. The
   // template is not the text: "Page {n} of {total}" is pure ASCII while
   // "পৃষ্ঠা {n}" is not, and a font picked from the template would be picked
   // from the wrong set. Choosing up front also means a refusal arrives before
   // page one is touched rather than part-way through the loop.
-  const labels = plan.stamps
-    .map(labelOf)
-    .filter((text) => text.trim().length > 0);
-  const font = await embedStampFont(doc, labels, "regular", options.font);
+  const font = await embedStampFont(
+    doc,
+    labels,
+    options.weight ?? "regular",
+    options.font,
+  );
 
   for (const stamp of plan.stamps) {
     const { index } = stamp;
@@ -367,8 +503,6 @@ export async function addPageNumbers(
     if (text.trim().length === 0) continue;
     await isolatePageContent(page);
 
-    // Physical page 2, 4, 6… is a left-hand page in a printed spread.
-    const mirrored = options.facing === true && (index + 1) % 2 === 0;
     const textWidth = font.widthOfTextAtSize(text, fontSize);
     const textHeight = font.heightAtSize(fontSize);
     const placement = placeStamp({
@@ -376,7 +510,7 @@ export async function addPageNumbers(
       pageRotation: page.getRotation().angle,
       textWidth,
       textHeight,
-      h: mirrored ? MIRROR[h] : h,
+      h: pageNumberAlign(h, index, options.facing),
       v,
       margin,
     });

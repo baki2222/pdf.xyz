@@ -344,6 +344,137 @@ describe("CropRunner Auto: the whole chain, pdf.js render to downloaded file", (
   }, 30_000);
 });
 
+/** Pages 1 and 3 inked in a small middle block; page 2 inked edge to edge. */
+async function narrowWideNarrowPdf(): Promise<File> {
+  const doc = await PDFDocument.create();
+  for (const wide of [false, true, false]) {
+    const page = doc.addPage([PAGE.width, PAGE.height]);
+    if (wide) page.drawRectangle({ x: 10, y: 10, width: 380, height: 580 });
+    else page.drawRectangle({ x: 150, y: 250, width: 100, height: 100 });
+  }
+  const bytes = await doc.save();
+  return new File([bytes.slice().buffer as ArrayBuffer], "scoped.pdf", {
+    type: "application/pdf",
+  });
+}
+
+describe("CropRunner Auto with Selected pages (audit crop-pdf#5)", () => {
+  it("Same box on every page is worked out from the chosen pages only; the other page is untouched", async () => {
+    const view = render(withRouter(<CropRunner />));
+    await dropSheetsLive(view.container);
+    const input = view.container.querySelector('input[type="file"]');
+    fireEvent.drop(input!.closest("label")!, {
+      dataTransfer: { files: [await narrowWideNarrowPdf()] },
+    });
+    await screen.findByRole(
+      "radiogroup",
+      { name: "Crop mode" },
+      { timeout: WAIT_MS },
+    );
+    fireEvent.click(
+      within(screen.getByRole("radiogroup", { name: "Crop mode" })).getByRole(
+        "radio",
+        { name: "Auto" },
+      ),
+    );
+    fireEvent.click(
+      within(screen.getByRole("radiogroup", { name: "Page scope" })).getByRole(
+        "radio",
+        { name: "Selected pages" },
+      ),
+    );
+    fireEvent.change(screen.getByLabelText("Pages"), {
+      target: { value: "1, 3" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: /find white margins/i }),
+    );
+    await screen.findByText(
+      /found the content on 2 of 2 pages you chose/i,
+      {},
+      { timeout: 15_000 },
+    );
+    fireEvent.click(
+      screen.getByRole("radio", { name: "Same box on every page" }),
+    );
+
+    const blobs: Blob[] = [];
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      writable: true,
+      value: (blob: Blob) => {
+        if (blob.type === "application/pdf") blobs.push(blob);
+        return "blob:crop-runner-test";
+      },
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      writable: true,
+      value: () => {},
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    fireEvent.click(screen.getByRole("button", { name: /^crop pdf$/i }));
+    fireEvent.click(
+      await screen.findByRole(
+        "button",
+        { name: /download cropped pdf/i },
+        { timeout: 5000 },
+      ),
+    );
+    await waitFor(() => expect(blobs).toHaveLength(1), { timeout: WAIT_MS });
+    const [first, second, third] = await lostPerPage(blobs[0]!);
+    // The block sits 150 pt in from the sides and 250 from top and bottom:
+    // the shared box takes most of that on both chosen pages. Page 2's ink
+    // would have held every margin under 10 pt.
+    for (const page of [first!, third!]) {
+      expect(page.left).toBeGreaterThan(120);
+      expect(page.right).toBeGreaterThan(120);
+      expect(page.top).toBeGreaterThan(200);
+      expect(page.bottom).toBeGreaterThan(200);
+    }
+    expect(second, "the page left out keeps its whole area").toEqual(NO_CROP);
+  }, 30_000);
+
+  it("changing the chosen pages sets the found margins aside until they are found again", async () => {
+    const view = render(withRouter(<CropRunner />));
+    await dropSheetsLive(view.container);
+    const input = view.container.querySelector('input[type="file"]');
+    fireEvent.drop(input!.closest("label")!, {
+      dataTransfer: { files: [await narrowWideNarrowPdf()] },
+    });
+    await screen.findByRole(
+      "radiogroup",
+      { name: "Crop mode" },
+      { timeout: WAIT_MS },
+    );
+    fireEvent.click(
+      within(screen.getByRole("radiogroup", { name: "Crop mode" })).getByRole(
+        "radio",
+        { name: "Auto" },
+      ),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /find white margins/i }),
+    );
+    await screen.findByText(
+      /found the content on 3 of 3 pages\./i,
+      {},
+      { timeout: 15_000 },
+    );
+    fireEvent.click(
+      within(screen.getByRole("radiogroup", { name: "Page scope" })).getByRole(
+        "radio",
+        { name: "Odd pages" },
+      ),
+    );
+    expect(screen.getByText(/the pages you chose have changed/i)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^crop pdf$/i })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  }, 30_000);
+});
+
 describe("CropRunner units", () => {
   it("a margin typed in mm reaches the file in points; pt stays the default", async () => {
     await openRunner();

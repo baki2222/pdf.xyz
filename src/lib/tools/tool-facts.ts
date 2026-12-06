@@ -1032,7 +1032,8 @@ export const RUNNER_MID_RUN_FETCHES: Readonly<
   "markdown-to-pdf": ["drawing-font"],
   "image-to-pdf": [],
   "pdf-to-image": ["image-decoder", "character-map"],
-  "page-numbers": ["drawing-font"],
+  // The page preview renders the page (audit page-numbers#7, 2026-12-06).
+  "page-numbers": ["image-decoder", "character-map", "drawing-font"],
   // The live preview renders the page (audit watermark-pdf#1, 2026-11-22).
   watermark: ["image-decoder", "character-map", "drawing-font"],
   // The page preview renders the page and reads its text to find overlaps

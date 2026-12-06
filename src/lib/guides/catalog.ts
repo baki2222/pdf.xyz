@@ -4044,7 +4044,7 @@ export const guides: Guide[] = [
   {
     slug: "how-to-resize-pdf-pages",
     title: "How to resize PDF pages to A4 or Letter",
-    description: `Change a PDF's pages to ${RESIZE_SIZE_NAMES} or a custom size, scaling the content to fit or changing only the canvas. Runs in your browser.`,
+    description: `Change a PDF's pages to ${RESIZE_A4}, ${RESIZE_LETTER}, ${labelOf(RESIZE_SIZES, "a3")}, ${labelOf(RESIZE_SIZES, "tabloid")} or a custom size, scaling the content to fit or changing only the canvas. Runs in your browser.`,
     tools: ["resize-pdf", "crop-pdf", "n-up-pdf"],
     keywords: [
       "how to resize pdf pages",
@@ -4119,7 +4119,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-30",
-    updated: "2026-11-22",
+    updated: "2026-12-06",
   },
   {
     slug: "how-to-print-multiple-pages-per-sheet",

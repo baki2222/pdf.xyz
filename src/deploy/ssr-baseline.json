@@ -7144,7 +7144,7 @@
     },
     "guides/how-to-resize-pdf-pages.html": {
       "title": "How to resize PDF pages to A4 or Letter — pdf.xyz",
-      "description": "Change a PDF's pages to A4, US Letter, US Legal, A3, or A5 or a custom size, scaling the content to fit or changing only the canvas. Runs in your browser.",
+      "description": "Change a PDF's pages to A4, US Letter, A3, Tabloid / Ledger or a custom size, scaling the content to fit or changing only the canvas. Runs in your browser.",
       "canonical": "https://pdf.xyz/guides/how-to-resize-pdf-pages",
       "robots": "index, follow",
       "h1": ["How to resize PDF pages to A4 or Letter"],
@@ -15397,7 +15397,7 @@
     },
     "tools/resize-pdf.html": {
       "title": "Resize PDF Pages to A4 or Letter — No Upload — pdf.xyz",
-      "description": "Change a PDF's page size to A4, US Letter, Legal, A3, A5 or a custom size, scaling the content to fit or changing only the canvas. Runs in your browser.",
+      "description": "Change a PDF's page size to A4, US Letter, A3, A0, Tabloid or a custom size, scaling the content to fit or changing only the canvas. Runs in your browser.",
       "canonical": "https://pdf.xyz/tools/resize-pdf",
       "robots": "index, follow",
       "h1": ["Resize PDF"],
