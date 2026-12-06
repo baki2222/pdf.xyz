@@ -2,18 +2,21 @@
 /**
  * THE SIGNATURE GUIDES PROMISE NO SIGNATURE IMAGE DOWNLOAD AND NO CERTIFICATE.
  *
- * Audit catalogue-missing-tools#11 (2026-12-06) added "How to make an
- * electronic signature and sign a PDF", for the "signature generator"
- * search. Competitors' generators hand you a signature IMAGE; Sign PDF does
- * not, and its signature is visual, with no certificate. A page written for
- * that search is exactly where either promise would slip in, so:
+ * Audit catalogue-missing-tools#11 (2026-12-06) added "Make an electronic
+ * signature: draw, type or use a photo" (first titled "How to make an
+ * electronic signature and sign a PDF", which competed with
+ * how-to-sign-a-pdf). Competitors' signature generators hand you a signature
+ * IMAGE; Sign PDF does not, and its signature is visual, with no
+ * certificate. A page written for that search is exactly where either
+ * promise would slip in, so:
  *
  *  - the claims are banned by SHAPE over every string of every guide whose
  *    primary tool is Sign PDF (discovered, not named);
- *  - the ban on a download claim stands only while its PROBE finds no
- *    download in the signature panel: the day the panel offers one, this
- *    goes red and the copy is reviewed, rather than the ban outliving the
- *    fact (CLAUDE.md rule 2: the exit names the property);
+ *  - the ban on a download claim stands only while its PROBE finds no way
+ *    the Sign PDF page hands over a file other than the signed PDF, in any
+ *    module it runs: the day one appears, this goes red and the copy is
+ *    reviewed, rather than the ban outliving the fact (CLAUDE.md rule 2:
+ *    the exit names the property);
  *  - a FAQ question about downloading the signature must be answered "No"
  *    while the probe holds (a bare "No." has no words a shape can catch);
  *  - every label the guides quote in “…” is a label the panel shows.
@@ -22,13 +25,21 @@
  * by its positive control below: a ban on a future sentence, not a record of
  * a past one (as the size guides' banned-claims block says of its own).
  */
-import { readFileSync } from "node:fs";
+import type * as TS from "typescript";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { guides } from "./catalog";
+import { guidesSharingATool } from "./index";
 import {
   SIGNATURE_SOURCES,
   SIGNATURE_SOURCE_LABEL,
 } from "@/lib/pdf/offered-kinds";
+import { getRunnerKind } from "@/lib/pdf/registry";
+import { REPO_ROOT, rel, valueImportGraph } from "@/tests/spawn-sites";
+
+const NL = String.fromCharCode(10);
 
 const subjects = guides.filter((g) => g.tools[0] === "sign-pdf");
 
@@ -67,9 +78,131 @@ function bannedIn(sentence: string): string[] {
 
 const PANEL = "src/components/tools/runner/editor/signature-panel.tsx";
 
-/** THE PROPERTY: can a reader take the signature away as a file? */
-function panelOffersDownload(source: string): boolean {
-  return /\bdownload\b/i.test(source) || /\btoDataURL\s*\(/.test(source);
+/**
+ * THE PROPERTY: can a reader take anything away from Sign PDF as a file
+ * other than the signed PDF? Asked of every module the Sign PDF page runs,
+ * not of one named file (CLAUDE.md rule 4).
+ *
+ * HISTORY (2026-12-06, review of #11): the first probe was
+ * `/\bdownload\b/i || /\btoDataURL\(/` over signature-panel.tsx alone. It
+ * missed `downloadBytes(png, "signature.png", "image/png")` — the way this
+ * codebase actually downloads, since `\bdownload\b` cannot match inside
+ * `downloadBytes` — and every other file of the runner. A reviewer's mutant
+ * of exactly that stayed GREEN, so the guide's "No." would have gone stale
+ * under a passing guard. The probe now reads the syntax tree of the whole
+ * value-import graph and reports every way a file is handed over.
+ *
+ * The SET: `getRunnerKind("sign-pdf")` → the `case` in tool-runner.tsx that
+ * renders it → the `dynamic(() => import(…))` that loads that component →
+ * the value-import closure (`valueImportGraph`, which drops erased
+ * `import type` edges). Every link is FATAL when missing.
+ */
+const ts = createRequire(import.meta.url)("typescript") as typeof TS;
+const TOOL_RUNNER = path.join(
+  REPO_ROOT,
+  "src/components/tools/runner/tool-runner.tsx",
+);
+
+function signRunnerEntry(): string {
+  const kind = getRunnerKind("sign-pdf");
+  if (!kind) throw new Error("sign-pdf has no runner kind");
+  const source = readFileSync(TOOL_RUNNER, "utf8");
+  const component = new RegExp(`case "${kind}":\\s*return <(\\w+)`).exec(
+    source,
+  )?.[1];
+  if (!component) throw new Error(`no case "${kind}" in tool-runner.tsx`);
+  const spec = new RegExp(
+    `const ${component} = dynamic\\(\\(\\) =>\\s*import\\("([^"]+)"\\)`,
+  ).exec(source)?.[1];
+  if (!spec) throw new Error(`no dynamic import for ${component}`);
+  const file = path.join(path.dirname(TOOL_RUNNER), `${spec}.tsx`);
+  if (!existsSync(file)) throw new Error(`${rel(file)} does not exist`);
+  return file;
+}
+
+/**
+ * Every place `source` hands a file to the reader: a call to a `download…`
+ * function (`downloadBytes`, `downloadBlob`, …), an assignment to
+ * `x.download`, a JSX `download` attribute (on `<a>` or on `<DownloadCta>`),
+ * `setAttribute("download", …)`, `showSaveFilePicker`, `navigator.share` and
+ * `window.open`. Comments and strings are not code, so the TREE is read.
+ */
+function downloadSites(fileName: string, text: string): string[] {
+  const source = ts.createSourceFile(
+    fileName,
+    text,
+    ts.ScriptTarget.Latest,
+    true,
+    fileName.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  );
+  const sites: string[] = [];
+  const add = (node: TS.Node) =>
+    sites.push(node.getText(source).replace(/\s+/g, " ").slice(0, 60));
+  const nameOf = (e: TS.Expression): string =>
+    ts.isIdentifier(e)
+      ? e.text
+      : ts.isPropertyAccessExpression(e)
+        ? `${nameOf(e.expression)}.${e.name.text}`
+        : "";
+  const visit = (node: TS.Node): void => {
+    if (ts.isCallExpression(node)) {
+      const callee = nameOf(node.expression);
+      const last = callee.split(".").pop() ?? "";
+      const first = node.arguments[0];
+      if (
+        // `downloadBytes`, `downloadBlob`, … — not unicode-font's
+        // `downloaded(…)`, which wraps a font fetch.
+        /^download(?:[A-Z]\w*)?$/.test(last) ||
+        /^(?:showSaveFilePicker|share)$/.test(last) ||
+        callee === "window.open" ||
+        (last === "setAttribute" &&
+          first !== undefined &&
+          ts.isStringLiteralLike(first) &&
+          first.text === "download")
+      )
+        add(node);
+    } else if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      ts.isPropertyAccessExpression(node.left) &&
+      node.left.name.text === "download"
+    )
+      add(node);
+    else if (
+      ts.isJsxAttribute(node) &&
+      node.name.getText(source) === "download"
+    )
+      add(node);
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return sites;
+}
+
+/**
+ * The download sites the Sign PDF page has today, each the SIGNED PDF: the
+ * editor's two `downloadBytes` calls (its result, named by
+ * `signatureOutputName`), the helper they go through, and `DownloadCta`'s
+ * anchor attribute. Every entry must still be found (an entry nothing
+ * matches is decoration), and any site NOT here turns the probe red, so a
+ * new way to take the signature away is reviewed against the copy.
+ */
+const SIGNED_PDF_SITES: readonly string[] = [
+  "src/components/tools/runner/editor/editor-session.tsx: downloadBytes(out.bytes, name)",
+  "src/components/tools/runner/editor/editor-session.tsx: downloadBytes(result.bytes, name)",
+  "src/components/tools/runner/runner-kit.tsx: download={download}",
+  "src/lib/pdf/browser.ts: anchor.download = filename",
+  "src/lib/pdf/browser.ts: downloadBlob(new Blob([toArrayBuffer(bytes)], { type: mime }",
+];
+
+function signPdfDownloadSites(
+  read: (file: string) => string = (f) => readFileSync(f, "utf8"),
+): { graph: string[]; sites: string[] } {
+  const graph = valueImportGraph([signRunnerEntry()]);
+  const sites = graph.flatMap((file) =>
+    downloadSites(file, read(file)).map((s) => `${rel(file)}: ${s}`),
+  );
+  return { graph: graph.map((f) => rel(f)), sites };
 }
 
 describe("signature guides promise no image download and no certificate", () => {
@@ -86,8 +219,98 @@ describe("signature guides promise no image download and no certificate", () => 
     expect(panel).toContain("Save for next time");
   });
 
-  it("the panel offers no download of the signature (the probe)", () => {
-    expect(panelOffersDownload(panel)).toBe(false);
+  it("Sign PDF hands over no file but the signed PDF (the probe)", () => {
+    const { graph, sites } = signPdfDownloadSites();
+    // Health: the walk reached the runner, the editor, the panel and the
+    // download helper, and is not implausibly small (218 modules on
+    // 2026-12-06).
+    expect(graph).toEqual(
+      expect.arrayContaining([
+        "src/components/tools/runner/sign-runner.tsx",
+        "src/components/tools/runner/editor/editor-session.tsx",
+        PANEL,
+        "src/lib/pdf/browser.ts",
+      ]),
+    );
+    expect(graph.length).toBeGreaterThan(100);
+    // Both directions: every known site is still there, and nothing else.
+    expect(SIGNED_PDF_SITES.filter((s) => !sites.includes(s))).toEqual([]);
+    expect(sites.filter((s) => !SIGNED_PDF_SITES.includes(s))).toEqual([]);
+  });
+
+  it("the two Sign PDF guides do not share a title search, and link each other", () => {
+    const [sign, make] = [
+      "how-to-sign-a-pdf",
+      "how-to-make-an-electronic-signature",
+    ].map((slug) => subjects.find((g) => g.slug === slug)!);
+    // The new page competed with "How to sign a PDF" through "and sign a
+    // PDF" in its title (review of #11): its title names what only it does.
+    expect(make!.title).not.toMatch(/\bsign a PDF\b/i);
+    expect(guidesSharingATool(sign!).map((g) => g.slug)).toContain(make!.slug);
+    expect(guidesSharingATool(make!).map((g) => g.slug)).toContain(sign!.slug);
+  });
+
+  /**
+   * Each signature source's names a step may quote: its tab label, and the
+   * title of the box its tab shows, read from the panel. The picture tab's
+   * label is "Upload", which an in-browser guide may not say (catalog.test's
+   * upload ban: on a page whose file never leaves the device, the word reads
+   * as sending it), so for that source the box's own title is how a step
+   * points at it (without the ", or" that leads into the box's browse
+   * link). Review of #11 (2026-12-06): the step said "the third tab", which
+   * is neither.
+   */
+  const sourceNames = (source: (typeof SIGNATURE_SOURCES)[number]) => {
+    const box = new RegExp(
+      `source === "${source}" && \\([\\s\\S]*?title="([^"]+)"`,
+    )
+      .exec(panel)?.[1]
+      ?.replace(/,\s*or$/, "");
+    return [SIGNATURE_SOURCE_LABEL[source], ...(box ? [box] : [])];
+  };
+
+  it("each step that offers a signature source names it as the panel shows it", () => {
+    // Health: the picture tab's box title is read from the panel.
+    expect(sourceNames("upload").length).toBe(2);
+    // "the tab after “Type”" is the picture tab: the panel draws its tabs
+    // in SIGNATURE_SOURCES order.
+    expect(panel).toContain("{SIGNATURE_SOURCES.map((s) => (");
+    const after = (label: string) =>
+      SIGNATURE_SOURCES[
+        SIGNATURE_SOURCES.findIndex(
+          (s) => SIGNATURE_SOURCE_LABEL[s] === label,
+        ) + 1
+      ];
+    const walking = subjects.filter((g) =>
+      Object.values(SIGNATURE_SOURCE_LABEL).some((l) =>
+        g.steps.some((s) => s.includes(`“${l}”`)),
+      ),
+    );
+    expect(walking.map((g) => g.slug)).toContain(
+      "how-to-make-an-electronic-signature",
+    );
+    const unnamed = (steps: string) =>
+      SIGNATURE_SOURCES.filter(
+        (s) => !sourceNames(s).some((n) => steps.includes(`“${n}”`)),
+      );
+    const ordinal = /\b(?:first|second|third|fourth|last) tab\b/i;
+    for (const g of walking) {
+      const steps = g.steps.join(" ");
+      expect(unnamed(steps), g.slug).toEqual([]);
+      expect(steps, g.slug).not.toMatch(ordinal);
+      // A step that points at "the tab after “X”" and names the picture
+      // box means the picture tab.
+      for (const m of steps.matchAll(/the tab after “([^”]+)”/g))
+        expect(after(m[1]!), `${g.slug}: the tab after “${m[1]}”`).toBe(
+          "upload",
+        );
+    }
+    expect(after(SIGNATURE_SOURCE_LABEL.draw)).toBe("type");
+    // POSITIVE CONTROL: the step as first shipped.
+    const shipped =
+      "To use the signature you sign with on paper, write it in dark ink on plain white paper, take a photo or scan of it, and pick that image on the third tab.";
+    expect(unnamed(shipped)).toContain("upload");
+    expect(shipped).toMatch(ordinal);
   });
 
   it("no Sign PDF guide makes a banned claim", () => {
@@ -121,8 +344,6 @@ describe("signature guides promise no image download and no certificate", () => 
       panel.includes(l) || Object.values(SIGNATURE_SOURCE_LABEL).includes(l);
     expect(labels.size).toBeGreaterThanOrEqual(4);
     expect([...labels].filter((l) => !shown(l))).toEqual([]);
-    // "the third tab" is the picture tab.
-    expect(SIGNATURE_SOURCES[2]).toBe("upload");
   });
 
   it("POSITIVE CONTROLS: each banned shape is caught, the honest sentences are not, and a download flips the probe", () => {
@@ -148,8 +369,52 @@ describe("signature guides promise no image download and no certificate", () => 
       "It is an electronic signature, not a certificate-based digital signature: it shows your signature on the page but carries no certificate or digital ID.",
     ])
       expect(bannedIn(honest), honest).toEqual([]);
+  });
+
+  it("POSITIVE CONTROLS: the probe sees each way a signature could be handed over, in any module of the page", () => {
+    const panelFile = path.join(REPO_ROOT, PANEL);
+    const mutants: Record<string, readonly string[]> = {
+      // The reviewer's mutant, in shape: the codebase's own helper.
+      downloadBytes: [
+        `import { downloadBytes } from "@/lib/pdf/browser";`,
+        `export function SaveSignaturePng({ png }: { png: Uint8Array }) {`,
+        `  return <button onClick={() => downloadBytes(png, "signature.png", "image/png")}>Save as PNG</button>;`,
+        `}`,
+      ],
+      anchor: [
+        `export const A = ({ url }: { url: string }) => <a href={url} download="signature.png">Save</a>;`,
+      ],
+      cta: [
+        `export const B = ({ url }: { url: string }) => <DownloadCta href={url} download="signature.png">Save</DownloadCta>;`,
+      ],
+      assigned: [
+        `export function c(a: HTMLAnchorElement) { a.download = "signature.png"; }`,
+      ],
+      attribute: [
+        `export function d(a: HTMLAnchorElement) { a.setAttribute("download", "signature.png"); }`,
+      ],
+      share: [
+        `export function e(f: File) { void navigator.share({ files: [f] }); }`,
+      ],
+    };
+    for (const [name, extra] of Object.entries(mutants)) {
+      const { sites } = signPdfDownloadSites((f) =>
+        f === panelFile
+          ? [readFileSync(f, "utf8"), ...extra].join(NL)
+          : readFileSync(f, "utf8"),
+      );
+      expect(
+        sites.filter((s) => !SIGNED_PDF_SITES.includes(s)),
+        name,
+      ).toHaveLength(1);
+    }
+    // Comments and strings are not code: the toolbar's "Apply & download"
+    // sentence and runner-kit's docblock about `<a download>` are not sites.
     expect(
-      panelOffersDownload('<a download="signature.png">Download</a>'),
-    ).toBe(true);
+      downloadSites(
+        "x.tsx",
+        [`// a.download = "x"`, `const s = "<a download>";`].join(NL),
+      ),
+    ).toEqual([]);
   });
 });
