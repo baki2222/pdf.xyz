@@ -4,8 +4,11 @@ import { outputName } from "./files";
  * Small, pure helpers for drawing markups: colour parsing, opacity, note
  * text, line wrapping and arrowheads. The shared editor uses them
  * (`editor-export.ts`, `editor/comments.ts`, `editor/text.ts`,
- * `editor/object-svg.tsx`), as do the coordinate-op engine (`edit.ts`),
- * the Annotate PDF runner and its guide (`annotatedOutputName`).
+ * `editor/object-svg.tsx`), as do the Annotate PDF runner and its guide
+ * (`annotatedOutputName`). `edit.ts`'s coordinate-op engine imports some
+ * of them too, but nothing shipped calls that engine; the two helpers only
+ * it used (`isValidHexColor`, `PageSize`) moved into `edit.ts` on
+ * 2026-12-06 (review of audit annotate-pdf#6).
  *
  * WHAT THIS MODULE USED TO BE. Until 2026-12-06 it was also the Annotate PDF
  * form's engine: `annotatePdf` flattened highlights, boxes, notes and lines
@@ -18,14 +21,9 @@ import { outputName } from "./files";
  * annotate-pdf#6 deleted the engine; the tests that exercised it now run the
  * editor's export (`exportEditedPdf`) for the same properties.
  * `annotate-live-exports.test.ts` fails if an export here loses its last
- * production importer, so dead code cannot hide in this file again.
+ * production importer, or is used in its importers only by declarations
+ * nothing shipped imports (one hop: it is not a full call graph).
  */
-
-/** A page's size in PDF points, as displayed (rotation- and crop-aware). */
-export interface PageSize {
-  width: number;
-  height: number;
-}
 
 /** RGB channels in the 0–1 range pdf-lib expects. */
 interface Rgb {
@@ -61,11 +59,6 @@ export function parseHexColor(hex: string): Rgb | null {
     g: ((int >> 8) & 0xff) / 255,
     b: (int & 0xff) / 255,
   };
-}
-
-/** True when `hex` is a color pdf-lib can draw with. */
-export function isValidHexColor(hex: string): boolean {
-  return parseHexColor(hex) !== null;
 }
 
 /** Clamp an opacity into pdf-lib's meaningful [0, 1] range; NaN → fully opaque. */

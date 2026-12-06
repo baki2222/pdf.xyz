@@ -6,7 +6,6 @@ import {
   annotatedOutputName,
   arrowHeadSegments,
   clampOpacity,
-  isValidHexColor,
   parseHexColor,
   sanitizeNoteText,
   wrapText,
@@ -65,7 +64,9 @@ describe("annotatedOutputName", () => {
   });
 });
 
-describe("parseHexColor / isValidHexColor", () => {
+// isValidHexColor moved into edit.ts on 2026-12-06 (only its uncalled
+// engine used it); the rejection below reads the same through parseHexColor.
+describe("parseHexColor", () => {
   it("parses #rrggbb into 0–1 channels", () => {
     expect(parseHexColor("#ffffff")).toEqual({ r: 1, g: 1, b: 1 });
     expect(parseHexColor("#000000")).toEqual({ r: 0, g: 0, b: 0 });
@@ -80,7 +81,7 @@ describe("parseHexColor / isValidHexColor", () => {
   it("rejects invalid colors", () => {
     for (const bad of ["", "#12", "#12345", "#gggggg", "red", "#1234567"]) {
       expect(parseHexColor(bad)).toBeNull();
-      expect(isValidHexColor(bad)).toBe(false);
+      expect(parseHexColor(bad) !== null).toBe(false);
     }
     // Not a string at the type boundary.
     expect(parseHexColor(undefined as unknown as string)).toBeNull();
