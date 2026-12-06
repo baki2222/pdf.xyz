@@ -171,6 +171,7 @@ import {
   monoScanPdf,
 } from "@/lib/workers/compression/mono-proof";
 import { DEEP_MONO_MIN_DPI } from "@/lib/pdf/offered-kinds";
+import { OFF_PRESET_BYTES } from "@/lib/pdf/size-targets";
 import {
   MIN_TARGET_BYTES,
   TARGET_SIZE_PRESETS,
@@ -1101,6 +1102,32 @@ const SPECS: ProofSpec[] = [
     verify: async (bytes, job) =>
       targetProofVerdict(new Uint8Array(bytes), job.results, {
         targetBytes: TARGET_PROOF_MET,
+        met: true,
+      }),
+  },
+  // 2 MB (2026-12-06): the compress guide's title names 2 MB (review of
+  // audit search-demand#2), so that size is proven at the wire as well. The
+  // same photo is about 5.7 MB, so the job must shrink it to fit; `make`
+  // refuses to run if the fixture is not over the target.
+  {
+    tool: "compress-pdf",
+    label: "compress-pdf (target size, 2 MB)",
+    make: async () => {
+      const pdf = await noisePhotoPdf(TARGET_PROOF_PHOTO);
+      if (pdf.byteLength <= OFF_PRESET_BYTES)
+        throw new Error(
+          `the 2 MB proof photo is ${pdf.byteLength} B, not over ${OFF_PRESET_BYTES} B`,
+        );
+      return Buffer.from(pdf);
+    },
+    name: "scan.pdf",
+    type: PDF_MIME,
+    options: { profile: "deep", targetBytes: OFF_PRESET_BYTES },
+    expect: isPdf,
+    want: `a PDF at or under ${OFF_PRESET_BYTES} B`,
+    verify: async (bytes, job) =>
+      targetProofVerdict(new Uint8Array(bytes), job.results, {
+        targetBytes: OFF_PRESET_BYTES,
         met: true,
       }),
   },
