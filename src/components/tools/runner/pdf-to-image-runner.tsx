@@ -452,7 +452,7 @@ function PdfToImageEditor({
                 setCustomText(e.target.value);
                 clearResult();
               }}
-              disabled={busy}
+              readOnly={busy}
               spellCheck={false}
               aria-invalid={customProblem ? true : undefined}
               className="bg-canvas/60 border-line text-fg focus:border-accent/40 focus:ring-accent/50 rounded-ctl w-full max-w-xs border px-3.5 py-2.5 text-sm transition outline-none focus:ring-2"

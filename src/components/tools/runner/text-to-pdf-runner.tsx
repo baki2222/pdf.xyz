@@ -376,10 +376,10 @@ function TextToPdfEditor({
             id={headingId}
             type="text"
             value={headingOf(source)}
-            disabled={busy}
-            onChange={(event) =>
-              onSource({ ...source, heading: event.target.value })
-            }
+            readOnly={busy}
+            onChange={(event) => {
+              if (!busy) onSource({ ...source, heading: event.target.value });
+            }}
             className={HEADING_INPUT_CLASS}
           />
           <p className="text-muted text-xs">{TEXT_HEADING_HINT}</p>
@@ -388,8 +388,10 @@ function TextToPdfEditor({
           <input
             type="checkbox"
             checked={showHeading}
-            disabled={busy}
-            onChange={(event) => setShowHeading(event.target.checked)}
+            aria-disabled={busy || undefined}
+            onChange={(event) => {
+              if (!busy) setShowHeading(event.target.checked);
+            }}
             className="border-line-strong bg-wash accent-accent rounded-ctl mt-0.5 size-4"
           />
           {/* Literal, as tick-label-claims reads it; the copy names it through

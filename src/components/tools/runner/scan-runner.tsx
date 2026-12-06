@@ -888,10 +888,10 @@ function ScanTile({
         <select
           aria-label={`Clean-up for ${label.toLowerCase()}`}
           value={enhancement}
-          disabled={busy}
-          onChange={(event) =>
-            onEnhancement(event.target.value as ScanEnhancement)
-          }
+          aria-disabled={busy || undefined}
+          onChange={(event) => {
+            if (!busy) onEnhancement(event.target.value as ScanEnhancement);
+          }}
           className={TILE_SELECT_CLASS}
         >
           {SCAN_ENHANCEMENTS.map((e) => (
