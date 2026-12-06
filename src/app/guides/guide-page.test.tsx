@@ -189,11 +189,13 @@ describe("guide body copy is set for reading", () => {
         name !== `Open ${tool.name}` ||
         !BUTTON_CLASSES.every((c) => classes.has(c))
       )
+        // Name what is wrong, not a cut-off outerHTML: the shared base
+        // classes come first in every variant, so 160 characters of a
+        // ghost button read exactly like the right one (verify of 0939072b).
         wrong.push(
-          `${slug}: after the steps comes ${next?.outerHTML ?? "nothing"}`.slice(
-            0,
-            160,
-          ),
+          next
+            ? `${slug}: after the steps comes <${next.tagName.toLowerCase()} href="${next.getAttribute("href") ?? ""}"> "${(name ?? "").slice(0, 50)}", missing classes [${BUTTON_CLASSES.filter((c) => !classes.has(c)).join(" ")}]`
+            : `${slug}: nothing comes after the steps`,
         );
     }
     expect(wrong).toEqual([]);

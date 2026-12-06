@@ -50,8 +50,10 @@ export const WALL_CLOCK_SEED: readonly SeedEntry[] = [
   // in form-detect-precision.test.ts was held the same way until audit Q6
   // (2026-12-06) routed its two ratios ("S3 shapes", "S3 box symbols")
   // through expectRatioBelow in measure mode, each witnessed by a count of
-  // the classifier's reads of the page's text items (`textReads`, which a
-  // whole-page band scan sends from 8.5 to 63.6), so its entry is gone.
+  // the classifier's reads of the page's text items AND of the Pieces it
+  // derives from them, on 300 rows against 2,400 (`textReads` in that file;
+  // its docblock holds the current figures and mutants), so its entry is
+  // gone.
   {
     file: "src/lib/pdf/form-detect.test.ts",
     code: "expect(ratio, said).toBeLessThan(bound)",
