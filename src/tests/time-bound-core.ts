@@ -789,13 +789,21 @@ export function pendingReport(
  * the time a file spent in beforeAll/afterAll — an UPPER bound on any single
  * such hook.
  *
- * Each file is held to the SMALLEST timeout among its own beforeAll/afterAll
+ * Each file is held to the LARGEST timeout among its own beforeAll/afterAll
  * hooks (`hookBudgets`: each hook's explicit timeout, else hookTimeout; with
- * none of its own, hookTimeout). That bounds the worst hook's share from
- * above: any one hook took at most the sum, and runs under at least the
- * smallest budget. On f8d48720 every file was held to the global
- * hookTimeout, so a beforeAll with its own 300 s timeout read as 318%
- * (finding S1, 2026-11-21). Printed, never annotated: the split between
+ * none of its own, hookTimeout). The sum is an upper bound on the hook that
+ * took the most of it, and the largest budget is the only one that sum can
+ * sit under without some hook having failed on its own timeout. It is not a
+ * per-hook figure: a small hook running close to its small budget beside a
+ * large one is not seen, and cannot be until vitest reports per-hook time.
+ *
+ * HISTORY. On f8d48720 every file was held to the global hookTimeout, so a
+ * beforeAll with its own 300 s timeout read as 318% (finding S1,
+ * 2026-11-21). The fix held each file to its SMALLEST hook budget, which
+ * over-reported the other way: native.chromium.test.ts (a default 10 s
+ * afterAll beside `beforeAll(warmUp, 180_000)`) printed 232% on main CI
+ * 47544571719 for a browser launch that runs under 180 s (audit F3,
+ * time-bound.test.ts pins both). Printed, never annotated: the split between
  * hooks is unknown, and an annotation would name a hook the figure cannot.
  */
 export function hookReport(
@@ -811,20 +819,20 @@ export function hookReport(
   const items = modules.map((m) => {
     const hooks = Math.max(0, m.moduleMs - m.testsMs);
     const budget =
-      m.budgets.length > 0 ? Math.min(...m.budgets) : hookTimeoutMs;
+      m.budgets.length > 0 ? Math.max(...m.budgets) : hookTimeoutMs;
     const own =
       m.budgets.length === 0
         ? "none of its own; hookTimeout"
         : `${m.budgets.length} of its own: ${m.budgets.join(", ")} ms`;
     return {
       share: hooks / budget,
-      text: `${repoPath(m.file, opts.root)}: ${Math.round(hooks)} ms in beforeAll/afterAll (module total less its tests; an upper bound on any one hook) against ${budget} ms, the smallest timeout of its hooks (${own})`,
+      text: `${repoPath(m.file, opts.root)}: ${Math.round(hooks)} ms in beforeAll/afterAll (module total less its tests; an upper bound on any one hook) against ${budget} ms, the largest timeout of its hooks (${own})`,
       file: repoPath(m.file, opts.root),
     };
   });
   const over = items.filter((i) => i.share > BOUND_HEADROOM_RATIO);
   return [
-    `hook headroom: ${over.length} of ${modules.length} files spent more than ${BOUND_HEADROOM_RATIO * 100}% of their hooks' smallest timeout in beforeAll/afterAll (vitest 4.1 exposes no per-hook duration; this is the per-file sum, printed only, not annotated)`,
+    `hook headroom: ${over.length} of ${modules.length} files spent more than ${BOUND_HEADROOM_RATIO * 100}% of their hooks' largest timeout in beforeAll/afterAll (vitest 4.1 exposes no per-hook duration; this is the per-file sum, printed only, not annotated)`,
     ...headroomLines(items, {
       github: false,
       title: "Hooks near their timeout",

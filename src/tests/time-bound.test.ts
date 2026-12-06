@@ -241,7 +241,55 @@ describe("the core", () => {
     expect(lines.join("\n")).not.toContain("::warning");
     expect(lines.join("\n")).not.toContain("a-hooks.ts:");
     expect(lines.join("\n")).toContain(
-      "b-hooks.ts: 8000 ms in beforeAll/afterAll (module total less its tests; an upper bound on any one hook) against 10000 ms, the smallest timeout of its hooks (none of its own; hookTimeout)",
+      "b-hooks.ts: 8000 ms in beforeAll/afterAll (module total less its tests; an upper bound on any one hook) against 10000 ms, the largest timeout of its hooks (none of its own; hookTimeout)",
+    );
+  });
+
+  it("holds a file's hook total to the LARGEST of its hooks' timeouts, not the smallest (F3, CI 47544571719)", () => {
+    // native.chromium.test.ts on main: a default-timeout afterAll (10 s)
+    // beside `beforeAll(warmUp, 180_000)`. The 23191 ms the file spent in
+    // hooks was held to the 10 s afterAll and printed as 232%, though the
+    // browser launch it measures runs under the beforeAll's 180 s.
+    const native = hookReport(
+      [
+        {
+          file: "/r/native.chromium.test.ts",
+          moduleMs: 23_191,
+          testsMs: 0,
+          budgets: [10_000, 180_000],
+        },
+      ],
+      10_000,
+      { github: false, root: "/r" },
+    ).join("\n");
+    expect(native).toMatch(/^hook headroom: 0 of 1 files/);
+    expect(native).not.toContain("232%");
+    // Positive controls: a hook that really runs close to its own budget
+    // still reports, alone or beside a smaller one.
+    const near = hookReport(
+      [
+        {
+          file: "/r/one-hook.test.ts",
+          moduleMs: 23_191,
+          testsMs: 0,
+          budgets: [10_000],
+        },
+        {
+          file: "/r/two-hooks.test.ts",
+          moduleMs: 150_000,
+          testsMs: 0,
+          budgets: [10_000, 180_000],
+        },
+      ],
+      10_000,
+      { github: false, root: "/r" },
+    );
+    expect(near[0]).toMatch(/^hook headroom: 2 of 2 files/);
+    expect(near.join("\n")).toContain(
+      "232%  one-hook.test.ts: 23191 ms in beforeAll/afterAll",
+    );
+    expect(near.join("\n")).toContain(
+      "83%  two-hooks.test.ts: 150000 ms in beforeAll/afterAll (module total less its tests; an upper bound on any one hook) against 180000 ms, the largest timeout of its hooks (2 of its own: 10000, 180000 ms)",
     );
   });
 
