@@ -25,7 +25,7 @@ const content: ToolContent = {
 
   intro: [
     `Multiple Pages per Sheet, also called n-up, shrinks several pages of a PDF onto each sheet of a new PDF: ${COUNTS} to a sheet. It is the print dialog's pages-per-sheet setting, saved as a file, so you can send it, check it on screen, or print it on any printer without hunting for that setting.`,
-    `The sheet can be ${PAPER_NAMES}, or "${SOURCE_SHEET}" to make each sheet the size of your first page. Auto orientation picks portrait or landscape, whichever draws the pages largest: two portrait pages sit side by side on a landscape sheet, four fill a portrait sheet in a two-by-two grid. Pages fill the sheet across, then down, like reading a page of text, or down, then across, like newspaper columns. Each page is scaled to fit its cell with its proportions kept, and a page shown turned in a reader lands on the sheet the same way up. A margin keeps space at the sheet's edges and between the pages, and a thin border can outline each one.`,
+    `The sheet can be ${PAPER_NAMES}, or "${SOURCE_SHEET}" to make each sheet the size of your first page. Auto orientation picks portrait or landscape, whichever draws the most common page shape largest, and a diagram beside the options shows where the pages land: two portrait pages sit side by side on a landscape sheet, four fill a portrait sheet in a two-by-two grid. Pages fill the sheet across, then down, like reading a page of text, or down, then across, like newspaper columns. Each page is scaled to fit its cell with its proportions kept, and a page shown turned in a reader lands on the sheet the same way up. A margin keeps space at the sheet's edges and between the pages, and a thin border can outline each one.`,
     `It runs in your browser with pdf-lib; the PDF is not uploaded. The file gate refuses PDFs over ${MAX_MB} MB. Pages are placed as vector drawings, not pictures, so text stays sharp and selectable at any zoom. Filled form fields and stamps are drawn on the sheet as they print, a layer hidden in the original stays hidden, but links and form fields are no longer clickable or editable there.`,
   ],
 
@@ -96,7 +96,7 @@ const content: ToolContent = {
     },
     {
       q: "Can I mix page sizes in one file?",
-      a: "Yes. Every page is scaled on its own to fit its cell, with its proportions kept, so a landscape page among portrait ones is simply drawn smaller in its cell. Auto orientation is decided from the first page.",
+      a: "Yes. Every page is scaled on its own to fit its cell, with its proportions kept, so a landscape page among portrait ones is simply drawn smaller in its cell. Auto orientation follows the most common page shape, so a landscape cover in a portrait document still gets portrait sheets.",
     },
   ],
 

@@ -209,17 +209,66 @@ export function orientedSheet(
     : { width: short, height: long };
 }
 
+type Size = { width: number; height: number };
+
 /**
- * "Auto": the orientation that draws the FIRST page largest — portrait
- * pages two to a sheet go side by side on a landscape sheet, four go on a
- * portrait one. A tie keeps portrait.
+ * The page that stands for the document when Auto picks an orientation
+ * (audit n-up-pdf#6, 2026-12-06): the most common SHAPE (portrait, landscape
+ * or square) wins, a tie going to the first page's; within it, the most
+ * common size (to the whole point), a tie going to the earliest. Before, the
+ * first page alone decided, so a landscape title page turned every sheet of
+ * a portrait document landscape.
+ */
+export function representativePageSize(sizes: readonly Size[]): Size {
+  const first = sizes[0];
+  if (!first) throw new Error("n-up: no pages");
+  const shape = (s: Size) =>
+    Math.sign(Math.round(s.width) - Math.round(s.height));
+  const shapes = new Map<number, number>();
+  for (const s of sizes) shapes.set(shape(s), (shapes.get(shape(s)) ?? 0) + 1);
+  let won = shape(first);
+  for (const [k, n] of shapes) if (n > shapes.get(won)!) won = k;
+  const counts = new Map<string, { size: Size; n: number }>();
+  for (const s of sizes) {
+    if (shape(s) !== won) continue;
+    const key = `${Math.round(s.width)}x${Math.round(s.height)}`;
+    const entry = counts.get(key) ?? { size: s, n: 0 };
+    entry.n += 1;
+    counts.set(key, entry);
+  }
+  let best: { size: Size; n: number } | undefined;
+  for (const entry of counts.values())
+    if (!best || entry.n > best.n) best = entry;
+  return { width: best!.size.width, height: best!.size.height };
+}
+
+/**
+ * Each page's size as a viewer shows it, in order — what the editor's
+ * diagram reads to draw the sheet Auto will pick.
+ */
+export async function readDisplayedPageSizes(
+  bytes: Uint8Array,
+): Promise<Size[]> {
+  const source = await loadPdf(bytes);
+  return source.getPages().map((page) => {
+    const { width, height } = visiblePageFrame(page);
+    return { width, height };
+  });
+}
+
+/**
+ * "Auto": the orientation that draws the representative page
+ * ({@link representativePageSize}) largest — portrait pages two to a sheet
+ * go side by side on a landscape sheet, four go on a portrait one. A tie
+ * keeps portrait. `sheetPage` sizes the "source" sheet: the FIRST page.
  */
 export function chooseSheetOrientation(
   options: Pick<NUpOptions, "perSheet" | "sheet" | "orientation" | "margin">,
-  firstPage: { width: number; height: number },
+  page: Size,
+  sheetPage: Size = page,
 ): "portrait" | "landscape" {
   if (options.orientation !== "auto") return options.orientation;
-  const size = nUpSheetSize(options.sheet, firstPage);
+  const size = nUpSheetSize(options.sheet, sheetPage);
   const margin = marginPoints(options.margin);
   const scaleFor = (landscape: boolean) => {
     const sheet = orientedSheet(size, landscape);
@@ -229,7 +278,7 @@ export function chooseSheetOrientation(
       "across",
       margin,
     )[0]!;
-    return fitScale(firstPage, cell);
+    return fitScale(page, cell);
   };
   return scaleFor(true) > scaleFor(false) + 1e-9 ? "landscape" : "portrait";
 }
@@ -277,7 +326,11 @@ export async function nUpPdf(
   }
 
   const firstFrame = visiblePageFrame(pages[0]!);
-  const orientation = chooseSheetOrientation(options, firstFrame);
+  const orientation = chooseSheetOrientation(
+    options,
+    representativePageSize(pages.map(visiblePageFrame)),
+    firstFrame,
+  );
   const landscape = orientation === "landscape";
   const sheetSize = orientedSheet(
     nUpSheetSize(options.sheet, firstFrame),
