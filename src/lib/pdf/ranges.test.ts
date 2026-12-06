@@ -218,3 +218,96 @@ describe("buildSplitParts with titles (audit split-pdf#5)", () => {
     ]);
   });
 });
+
+/**
+ * Audit remove-pages#4 (2026-12-06): what people paste. A list copied from a
+ * word processor or a web page writes its ranges with an en dash ("1–3"), a
+ * minus sign or an em dash, and a list typed by hand is often spaced ("1 3
+ * 5") or semicolon-separated ("1;3"). Each was refused as "isn't a valid
+ * page or range". The corpus runs BOTH ways: every accepted form must parse
+ * to the pages beside it, and every refused form must still be refused, so a
+ * grammar that grew too loose fails as surely as one that stayed too tight.
+ * The dashes are built from char codes so no look-alike character hides in
+ * this file.
+ */
+describe("pasted page lists (audit remove-pages#4)", () => {
+  const EN = String.fromCharCode(0x2013);
+  const EM = String.fromCharCode(0x2014);
+  const MINUS = String.fromCharCode(0x2212);
+  const ACCEPTED: readonly [string, number[]][] = [
+    [`1${EN}3`, [0, 1, 2]],
+    [`1${EM}3`, [0, 1, 2]],
+    [`1${MINUS}3`, [0, 1, 2]],
+    [`1 ${EN} 3`, [0, 1, 2]],
+    ["1 - 3", [0, 1, 2]],
+    ["1 -3", [0, 1, 2]],
+    ["1- 3", [0, 1, 2]],
+    ["1 3 5", [0, 2, 4]],
+    ["1  3\t5", [0, 2, 4]],
+    ["1;3", [0, 2]],
+    ["1; 3;5", [0, 2, 4]],
+    [`2${EN}`, [1, 2, 3, 4, 5]],
+    [`${EN}2`, [0, 1]],
+    ["4 -", [3, 4, 5]],
+    ["- 2", [0, 1]],
+    [`1${EN}2 5`, [0, 1, 4]],
+    [`1, 3${EN}4; 6`, [0, 2, 3, 5]],
+    // What it always accepted still reads the same.
+    ["1-3, 5", [0, 1, 2, 4]],
+    [" 1 , 2 \n 4 ", [0, 1, 3]],
+  ];
+  const REFUSED: readonly string[] = [
+    "1..3",
+    "1.3",
+    "1 to 3",
+    "1~3",
+    "1--3",
+    `1${EN}${EN}3`,
+    "1-2-3",
+    "a",
+    "1/3",
+    "#3",
+    "3-1",
+  ];
+
+  for (const [text, pages] of ACCEPTED) {
+    it(`accepts ${JSON.stringify(text)}`, () => {
+      expect(parsePageList(text, 6)).toEqual(pages);
+    });
+  }
+  for (const text of REFUSED) {
+    it(`still refuses ${JSON.stringify(text)}`, () => {
+      expect(() => parsePageList(text, 6)).toThrow(PageRangeError);
+    });
+  }
+
+  it("a pasted range is one range for Split, not one file per page", () => {
+    expect(parseRanges(`1${EN}3 4${EM}6`, 6)).toEqual([
+      { start: 0, end: 2 },
+      { start: 3, end: 5 },
+    ]);
+    // Positive control: the same text with commas, as it always parsed.
+    expect(parseRanges("1-3, 4-6", 6)).toEqual(parseRanges(`1${EN}3 4${EM}6`, 6));
+  });
+
+  it("what reaches a worker job is the canonical spans, whatever was pasted", async () => {
+    const { typedPageSpans } = await import("./typed-page-spans");
+    for (const text of [`1${EN}3`, "1 - 3", `1${MINUS}3`]) {
+      expect(typedPageSpans(text, 10)).toEqual({ ok: true, spans: [[1, 3]] });
+    }
+    expect(typedPageSpans("1 3;5", 10)).toEqual({
+      ok: true,
+      spans: [
+        [1, 1],
+        [3, 3],
+        [5, 5],
+      ],
+    });
+    // Health: a refused form is refused on the wire path too.
+    expect(typedPageSpans("1..3", 10).ok).toBe(false);
+  });
+
+  it("an error names the token as the person typed it", () => {
+    expect(() => parsePageList("1..3", 6)).toThrow(`"1..3"`);
+  });
+});
