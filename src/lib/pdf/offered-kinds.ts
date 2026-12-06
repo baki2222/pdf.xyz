@@ -248,7 +248,7 @@ export const SIGNATURE_SOURCE_FACT: Record<SignatureSource, string> = {
   // them separately is how the page reached "five".
   type: /* @__PURE__ */ typedStylesFact(),
   // "pick", not "upload": the image never leaves the device (in-browser tool).
-  upload: "pick a PNG or JPG image",
+  upload: "pick a PNG, JPG or WebP image",
 };
 
 /*

@@ -135,7 +135,7 @@ const content: ToolContent = {
     "Sign a PDF in your browser: draw or type your signature, or add an image of it, then click on the page to place it. Nothing is uploaded to pdf.xyz.",
 
   intro: [
-    `Sign PDF puts your signature on a document you already have, such as an offer letter, a lease or a consent form. Draw it with a mouse, pen or fingertip, type your name in a handwriting style (${handwritingStyles}), in ${scriptLabel} (serif italic) or in ${printLabel}, or pick a PNG or JPEG of the signature you already use under Upload; the image is read on your device. Then click on the page where it goes, drag it onto the line and resize it, and click again wherever else it is needed.`,
+    `Sign PDF puts your signature on a document you already have, such as an offer letter, a lease or a consent form. Draw it with a mouse, pen or fingertip, type your name in a handwriting style (${handwritingStyles}), in ${scriptLabel} (serif italic) or in ${printLabel}, or pick a PNG, JPEG or WebP of the signature you already use under Upload, or photograph it there with Take a photo; the image is read on your device. Then click on the page where it goes, drag it onto the line and resize it, and click again wherever else it is needed.`,
     `Everything runs online in this browser tab: the PDF, up to ${ceilingMb} MB, and your signature are processed on your device, and neither is uploaded. The pages (unless you change them in the page list), fillable fields, bookmarks, title and author carry over, while the file's Producer and Creator entries are rewritten. The handwriting faces, and a Noto face for a name with letters beyond the Western European alphabet (a Polish Ł counts) set in a handwriting face that lacks one of them, in ${scriptLabel} or in ${printLabel}, are font files the browser fetches from pdf.xyz by file name, a request that carries none of your text.`,
     "The result is a visual electronic signature: no certificate, no PKI, no tamper evidence. The FAQ below says what that means if someone asks how you signed.",
   ],
@@ -147,7 +147,7 @@ const content: ToolContent = {
     },
     {
       title: "Reusing the signature you keep on file",
-      body: "Under Upload, choose the PNG or JPEG scan or photo of the signature you already use. It is cropped to the ink and, with Remove paper background left ticked, the paper around it is made transparent, so the page shows through around your signature instead of a rectangle of paper; a PNG that already has a transparent background goes on as it is.",
+      body: "Under Upload, choose the PNG, JPEG or WebP scan or photo of the signature you already use, or press Take a photo to photograph it on paper with your phone camera. It is cropped to the ink and, with Remove paper background left ticked, the paper around it is made transparent, so the page shows through around your signature instead of a rectangle of paper; a PNG that already has a transparent background goes on as it is.",
     },
     {
       title: "Initials on every page",
@@ -170,7 +170,7 @@ const content: ToolContent = {
     },
     {
       title: "Create the signature",
-      body: `The panel opens on Type: write your name under Your name and pick a style. ${defaultStyle} is picked until you change it. Each style shows your name: ${handwritingStyles} in the very handwriting face the signed PDF embeds, while ${scriptLabel} and ${printLabel} use your browser's lookalikes of Times and Helvetica, so those two only approximate the final lettering. A handwriting face that lacks a letter of your name says which one, and the name is then set as ${scriptLabel} sets it. Draw gives a pad with a Clear chip, and the third tab takes a PNG or JPEG from your device. For a drawn or typed signature, pick the ink: ${inks}, with ${SIGNATURE_INKS[0].label} chosen until you change it; a picture of your signature keeps its own colours. Tick Save for next time to keep it in this browser for later, then press Use signature.`,
+      body: `The panel opens on Type: write your name under Your name and pick a style. ${defaultStyle} is picked until you change it. Each style shows your name: ${handwritingStyles} in the very handwriting face the signed PDF embeds, while ${scriptLabel} and ${printLabel} use your browser's lookalikes of Times and Helvetica, so those two only approximate the final lettering. A handwriting face that lacks a letter of your name says which one, and the name is then set as ${scriptLabel} sets it. Draw gives a pad with a Clear chip, and the third tab takes a PNG, JPEG or WebP from your device, or a photo taken there. For a drawn or typed signature, pick the ink: ${inks}, with ${SIGNATURE_INKS[0].label} chosen until you change it; a picture of your signature keeps its own colours. Tick Save for next time to keep it in this browser for later, then press Use signature.`,
     },
     {
       title: "Place it",
@@ -193,7 +193,7 @@ const content: ToolContent = {
     },
     {
       q: "Will there be a box around my signature image?",
-      a: "Not by default. A photo or scan of your signature, JPEG or PNG, is cropped to the ink, and Remove paper background, ticked by default for any image with no transparency, makes the white or grey paper around it transparent, so only the ink lands on the page. Untick it to keep the paper as photographed, and it lands as a box around the ink. A PNG that already has a transparent background, and a signature drawn on the pad, need no cleanup: both are only ink, cropped the same way. Keying works best with dark ink on light paper; if it cannot find any ink, the tool says so instead of placing a blank image.",
+      a: "Not by default. A photo or scan of your signature, JPEG, PNG or WebP, is cropped to the ink, and Remove paper background, ticked by default for any image with no transparency, makes the white or grey paper around it transparent, so only the ink lands on the page. Untick it to keep the paper as photographed, and it lands as a box around the ink. A PNG that already has a transparent background, and a signature drawn on the pad, need no cleanup: both are only ink, cropped the same way. Keying works best with dark ink on light paper; if it cannot find any ink, the tool says so instead of placing a blank image.",
     },
     {
       q: "Does it work on a rotated or cropped page?",

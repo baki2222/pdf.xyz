@@ -254,3 +254,60 @@ describe("SignaturePanel — ink previews sit on paper", () => {
     expect(thumb.style.backgroundColor).toBe(PAPER);
   });
 });
+
+/*
+ * Audit edit-pdf#7 (2026-12-06): the Upload tab's picker offered PNG and
+ * JPEG only, so a WebP signature was greyed out, and a phone had no direct
+ * way to photograph a signature on paper. The camera is a SEPARATE input:
+ * `capture` on the only picker would take the gallery away on Android.
+ */
+describe("SignaturePanel — Upload takes WebP, and a photo", () => {
+  function openUpload() {
+    const view = render(
+      <SignaturePanel onReady={() => {}} onClose={() => {}} />,
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "Upload" }));
+    const inputs = [
+      ...view.container.querySelectorAll<HTMLInputElement>(
+        'input[type="file"]',
+      ),
+    ];
+    return { view, inputs };
+  }
+
+  it("the picker lists WebP beside PNG and JPEG, and keeps the gallery (no capture)", () => {
+    const { inputs } = openUpload();
+    const gallery = inputs.filter((i) => !i.hasAttribute("capture"));
+    expect(gallery).toHaveLength(1);
+    expect(gallery[0]!.accept.split(",")).toEqual([
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+    ]);
+  });
+
+  it("Take a photo opens a camera input of its own", () => {
+    const { inputs } = openUpload();
+    const camera = inputs.filter((i) => i.hasAttribute("capture"));
+    expect(camera).toHaveLength(1);
+    expect(camera[0]!.getAttribute("capture")).toBe("environment");
+    expect(camera[0]!.accept).toBe("image/*");
+    const click = vi
+      .spyOn(HTMLInputElement.prototype, "click")
+      .mockImplementation(function (this: HTMLInputElement) {
+        expect(this).toBe(camera[0]);
+      });
+    fireEvent.click(screen.getByRole("button", { name: "Take a photo" }));
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+
+  it("POSITIVE CONTROL: neither input is on the Draw or Type tabs", () => {
+    const view = render(
+      <SignaturePanel onReady={() => {}} onClose={() => {}} />,
+    );
+    expect(view.container.querySelectorAll('input[type="file"]')).toHaveLength(
+      0,
+    );
+    expect(screen.queryByRole("button", { name: "Take a photo" })).toBeNull();
+  });
+});

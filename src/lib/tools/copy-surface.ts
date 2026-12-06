@@ -199,6 +199,9 @@ export function copyFiles(): string[] {
     // repair-pdf#6): what it really is and which tool turns it into a PDF.
     // New phrase code, walked from its first file.
     path.join(ROOT, "src", "lib", "uploads", "renamed-file-hint.ts"),
+    // Edit PDF's and Sign PDF's refusal of a WebP the browser cannot decode
+    // (2026-12-06, audit edit-pdf#7). New phrase code, walked from its first file.
+    path.join(ROOT, "src", "lib", "pdf", "editor", "picture-reencode.ts"),
     path.join(ROOT, "src", "lib", "jobs", "capabilities.ts"),
     path.join(ROOT, "src", "lib", "jobs", "ocr.ts"),
     // What the OCR language picker starts on (2026-11-07), one sentence the

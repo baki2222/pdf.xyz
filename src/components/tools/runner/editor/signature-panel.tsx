@@ -37,6 +37,7 @@ import { cn } from "@/lib/utils";
 import { Dropzone } from "../runner-kit";
 import { SignaturePad } from "../signature-pad";
 import { decodeImageFile, signatureFromPixels } from "../signature-bitmap";
+import { pngIfWebp } from "@/lib/pdf/editor/picture-reencode";
 import type { Pending } from "./editor-state";
 import {
   readSavedSignatures,
@@ -337,6 +338,7 @@ export function SignaturePanel({
     readSavedSignatures(),
   );
   const prepareSeq = useRef(0);
+  const cameraInput = useRef<HTMLInputElement>(null);
   const uploadedUrl = useMemo(
     () =>
       uploaded
@@ -420,7 +422,8 @@ export function SignaturePanel({
     setUploaded(null);
     setUploadPixels(null);
     try {
-      const pixels = await decodeImageFile(file);
+      // A WebP becomes a PNG first (audit edit-pdf#7); others pass as they are.
+      const pixels = await decodeImageFile(await pngIfWebp(file));
       setUploadIsPhoto(isOpaque(pixels));
       setUploadPixels(pixels);
     } catch (err) {
@@ -693,12 +696,38 @@ export function SignaturePanel({
         <div className="flex flex-col gap-2">
           <Dropzone
             onFiles={(files) => void onUpload(files)}
-            accept="image/png,image/jpeg"
+            accept="image/png,image/jpeg,image/webp"
             multiple={false}
             compact
             title="Drop a signature image, or"
-            hint="PNG or JPEG · cropped to the ink and placed locally"
+            hint="PNG, JPEG or WebP · cropped to the ink and placed locally"
           />
+          {/* The camera is its OWN input: `capture` on the picker above would
+              take the gallery away on Android (audit edit-pdf#7). */}
+          <input
+            ref={cameraInput}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="sr-only"
+            tabIndex={-1}
+            aria-label="Photograph your signature"
+            onChange={(event) => {
+              const files = [...(event.target.files ?? [])];
+              event.target.value = "";
+              void onUpload(files);
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => cameraInput.current?.click()}
+            className={cn(
+              buttonVariants({ variant: "secondary", size: "md" }),
+              "w-fit",
+            )}
+          >
+            Take a photo
+          </button>
           {uploadedUrl && (
             // A blob URL of the prepared picture, held in this tab.
             // eslint-disable-next-line @next/next/no-img-element
