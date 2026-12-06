@@ -802,6 +802,7 @@ const PDFA_EXAMPLE_OUT = pdfaOutputName("report.pdf");
  */
 const PNG_COLOUR = labelOf(RASTER_COLORS, "color");
 const PNG_GRAY = labelOf(RASTER_COLORS, "gray");
+const PNG_BW = labelOf(RASTER_COLORS, "bw");
 const PNG_SCREEN = rasterPreset("screen");
 const PNG_PRINT = rasterPreset("print");
 const PNG_PRINT_CAP_IN = rasterCapInches(PNG_PRINT.dpi, RASTER_MAX_DEVICE_PX);
@@ -1559,7 +1560,7 @@ export const guides: Guide[] = [
       "Open the PDF to JPG tool, or PDF to PNG for lossless images.",
       "Add your PDF. It is read in your browser, and the file stays on your device.",
       `Under Resolution, pick ${RASTER_RESOLUTION_CHOICES}.`,
-      `Under Pages, keep All pages, or click Select pages and type the pages you want, such as 1-3, 5, or press them on the thumbnails drawn below the box. Under Colour, keep ${PNG_COLOUR} or pick ${PNG_GRAY}.`,
+      `Under Pages, keep All pages, or click Select pages and type the pages you want, such as 1-3, 5, or press them on the thumbnails drawn below the box. Under Colour, keep ${PNG_COLOUR} or pick ${PNG_GRAY} or ${PNG_BW}.`,
       "Render the pages. A progress count shows each page as it is drawn.",
       `Download the result: a single page saves as one image, and several pages save as one ZIP with an image for each page. Each of the first ${RASTER_PREVIEW_LIMIT} pages can also be saved on its own from its preview.`,
     ],
@@ -5541,7 +5542,7 @@ export const guides: Guide[] = [
       `Open the ${nameOf("pdf-to-png")} tool.`,
       "Drop your PDF on the panel that says “Drop your PDF here, or browse”, or click it to choose the file. Its name, page count and size appear once it has loaded.",
       `Under Resolution, pick ${RASTER_RESOLUTION_CHOICES}.`,
-      `Under Pages, keep All pages, or click Select pages and type the pages you want, such as 1-3, 5, or press them on the thumbnails drawn below the box. Under Colour, keep ${PNG_COLOUR} or pick ${PNG_GRAY}.`,
+      `Under Pages, keep All pages, or click Select pages and type the pages you want, such as 1-3, 5, or press them on the thumbnails drawn below the box. Under Colour, keep ${PNG_COLOUR} or pick ${PNG_GRAY} or ${PNG_BW}.`,
       "Press the Render button. It counts the pages it will draw, so it reads Render 3 pages when three are chosen, and a progress count follows each page.",
       `Press Download PNG for a single page, or Download ZIP when there are several. Each of the first ${RASTER_PREVIEW_LIMIT} pages also has its own download button on its preview.`,
     ],
@@ -5560,7 +5561,7 @@ export const guides: Guide[] = [
         heading: "Choosing pages and colour",
         body: [
           `Select pages takes single pages and ranges separated by commas, the same way ${nameOf("extract-pages")} reads them: 1-3, 5 gives four pages, and 8- runs from page eight to the end. Only those pages are rendered, and the Render button counts them.`,
-          `${PNG_GRAY} draws the pages in shades of gray instead of ${PNG_COLOUR.toLowerCase()}. The files are still ordinary PNGs holding gray pixels, not one-channel grayscale images. If you need a gray PDF rather than images, ${nameOf("grayscale-pdf")} makes one.`,
+          `${PNG_GRAY} draws the pages in shades of gray instead of ${PNG_COLOUR.toLowerCase()}. The files are still ordinary PNGs holding gray pixels, not one-channel grayscale images. ${PNG_BW} cuts each page into pure black and white and saves it as a true 1-bit PNG, far smaller for pages of text. If you need a gray PDF rather than images, ${nameOf("grayscale-pdf")} makes one.`,
         ],
       },
       {

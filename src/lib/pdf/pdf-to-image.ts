@@ -24,13 +24,32 @@ export {
   type RasterResolution,
 } from "./raster-format";
 
-/** Colour modes offered in the UI; the first is the default. */
+/**
+ * Colour modes offered in the UI; the first is the default. "Black & white"
+ * (audit pdf-to-jpg#7 and pdf-to-png#3, 2026-12-06) cuts each page into pure
+ * black and white (`./raster-bilevel`): a true 1-bit PNG, or a one-component
+ * JPEG of only black and white pixels, apart from JPEG's ringing.
+ */
 export const RASTER_COLORS = [
   { id: "color", label: "Colour" },
   { id: "gray", label: "Grayscale" },
+  { id: "bw", label: "Black & white" },
 ] as const;
 
 export type RasterColorId = (typeof RASTER_COLORS)[number]["id"];
+
+/**
+ * What Black & white makes, said under the Colour chips once it is chosen
+ * and quoted by the tool pages. Measured 2026-12-06
+ * (`raster-bilevel.test.ts`): the 1-bit PNG of a text page was 29 to 65
+ * times smaller than its Grayscale PNG, while the black-and-white JPEG was
+ * a little LARGER than the Grayscale JPEG, so the JPEG sentence claims no
+ * size and points to PDF to PNG.
+ */
+export const BLACK_WHITE_HINT: Record<RasterFormat, string> = {
+  png: "Each page becomes pure black and white, saved as a 1-bit PNG on a white background: the smallest PNG for text and scans.",
+  jpg: "Each page becomes black and white. A JPEG cannot store true 1-bit pixels, so a few grey pixels can remain beside edges, and the file is not smaller than Grayscale; PDF to PNG makes true 1-bit images, which are far smaller.",
+};
 
 /**
  * PDF to PNG's page background (audit pdf-to-png#5, 2026-11-07): white, as

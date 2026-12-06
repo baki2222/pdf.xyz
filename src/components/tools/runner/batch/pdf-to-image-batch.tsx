@@ -27,6 +27,7 @@ import {
   type RasterJpegQualityId,
 } from "@/lib/pdf/pdf-to-image";
 import { RASTER_MAX_DEVICE_PX } from "@/lib/pdf/render-utils";
+import type { RasterPageFailure } from "@/lib/pdf/render";
 import type { SinglePdfBatch } from "../single-pdf-runner";
 import { BatchChoice } from "./batch-choice";
 import {
@@ -71,29 +72,37 @@ export async function renderOneFile(
   const { format } = options;
   const resolution = resolutionById(options.resolutionId);
   const grayscale = options.color === "gray";
-  const { rasterizePdf } = await import("@/lib/pdf/render");
+  // Black & white (audit pdf-to-jpg#7, pdf-to-png#3): its own encoder, on
+  // white, as in the single-file editor.
+  const blackWhite = options.color === "bw";
   const failed: number[] = [];
   let firstFailure = "";
   let total = 0;
-  const pages = await rasterizePdf(bytes, {
+  const drawn = {
     format,
     dpi: resolution.dpi,
     ...(format === "jpg"
       ? { quality: jpegQualityById(options.qualityId).quality }
       : {}),
-    ...(format === "png" && options.background === "transparent"
+    ...(format === "png" && options.background === "transparent" && !blackWhite
       ? { transparent: true }
       : {}),
-    grayscale,
     signal,
-    onProgress: (_done, all) => {
+    onProgress: (_done: number, all: number) => {
       total = all;
     },
-    onPageFailed: ({ index, message }) => {
+    onPageFailed: ({ index, message }: RasterPageFailure) => {
       failed.push(index);
       firstFailure ||= message;
     },
-  });
+  };
+  const pages = blackWhite
+    ? await (
+        await import("@/lib/pdf/raster-bilevel")
+      ).rasterizeBilevel(bytes, drawn)
+    : await (
+        await import("@/lib/pdf/render")
+      ).rasterizePdf(bytes, { ...drawn, grayscale });
   if (pages.length === 0 && !signal.aborted)
     throw new Error(
       `No pages could be rendered from this PDF.${firstFailure ? ` ${firstFailure}` : ""}`,
@@ -115,7 +124,7 @@ export async function renderOneFile(
       type: RASTER_MIME[format],
     })),
     zipName: zipOutputName(file.name, format),
-    detail: `${plural(pages.length, "page")} · ${resolution.label}${grayscale ? " · Grayscale" : ""}`,
+    detail: `${plural(pages.length, "page")} · ${resolution.label}${options.color === "color" ? "" : ` · ${RASTER_COLORS.find((c) => c.id === options.color)!.label}`}`,
     ...(notes.length > 0 ? { note: notes.join(" ") } : {}),
   };
 }

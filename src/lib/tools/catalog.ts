@@ -605,7 +605,7 @@ export const tools: Tool[] = [
     tagline: "Render pages as JPG images.",
     cardSummary: "Turn each page into a JPG image.",
     description:
-      "Export every PDF page, or just the ones you pick, as a high-resolution JPG image in colour or grayscale — rendered right in your browser.",
+      "Export every PDF page, or just the ones you pick, as a high-resolution JPG image in colour, grayscale or black and white — rendered in your browser.",
     category: "convert-from",
     icon: "jpg",
     processing: "client",

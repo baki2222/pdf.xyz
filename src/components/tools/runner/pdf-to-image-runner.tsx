@@ -11,9 +11,10 @@ import {
   TriangleAlert,
 } from "lucide-react";
 // Type-only: the rasterizer loads when a run starts, not with the page.
-import type { RasterPage } from "@/lib/pdf/render";
+import type { RasterPage, RasterPageFailure } from "@/lib/pdf/render";
 import { RASTER_MAX_DEVICE_PX } from "@/lib/pdf/render-utils";
 import {
+  BLACK_WHITE_HINT,
   DEFAULT_JPEG_QUALITY_ID,
   DEFAULT_RASTER_BACKGROUND,
   DEFAULT_RASTER_COLOR,
@@ -97,6 +98,8 @@ export interface RasterResult {
   dpi: number;
   /** True when the pages were rendered in grayscale. */
   grayscale: boolean;
+  /** The Colour choice the pages were rendered with; absent reads as `grayscale`. */
+  color?: RasterColorId;
   /** Pages in the source document — what each file's page number is out of. */
   documentPages: number;
   /**
@@ -264,32 +267,41 @@ function PdfToImageEditor({
     }
     const pages = selection;
     const grayscale = color === "gray";
+    const blackWhite = color === "bw";
     setProgress({ done: 0, total: pages.length });
     void run(async () => {
-      const { rasterizePdf } = await import("@/lib/pdf/render");
+      // Black & white has its own encoder, loaded only when chosen; it
+      // draws every page on white (a 1-bit page has no transparency).
       const failedPages: number[] = [];
       let firstFailure = "";
-      const rendered = await rasterizePdf(pdf.bytes, {
+      const options = {
         format,
         dpi: resolution.dpi,
         // PNG is lossless: the encoder ignores a quality for it.
         ...(format === "jpg"
           ? { quality: jpegQualityById(qualityId).quality }
           : {}),
-        ...(format === "png" && background === "transparent"
+        ...(format === "png" && background === "transparent" && !blackWhite
           ? { transparent: true }
           : {}),
         pages,
-        grayscale,
         signal: controller.signal,
-        onProgress: (done, total) => setProgress({ done, total }),
+        onProgress: (done: number, total: number) =>
+          setProgress({ done, total }),
         // One bad page is named and left out; it no longer costs the pages
         // already rendered (audit #37).
-        onPageFailed: ({ index, message }) => {
+        onPageFailed: ({ index, message }: RasterPageFailure) => {
           failedPages.push(index);
           firstFailure ||= message;
         },
-      });
+      };
+      const rendered = blackWhite
+        ? await (
+            await import("@/lib/pdf/raster-bilevel")
+          ).rasterizeBilevel(pdf.bytes, options)
+        : await (
+            await import("@/lib/pdf/render")
+          ).rasterizePdf(pdf.bytes, { ...options, grayscale });
       const cancelled = cancelledRef.current === controller;
       if (controller.signal.aborted && !cancelled) {
         // Editor is unmounting, or a new run replaced this one; surface nothing.
@@ -316,6 +328,7 @@ function PdfToImageEditor({
             : resolution.label,
         dpi: resolution.dpi,
         grayscale,
+        color,
         documentPages: pdf.pageCount,
         failedPages,
         ...(cancelled ? { cancelled: { asked: pages.length } } : {}),
@@ -533,9 +546,14 @@ function PdfToImageEditor({
             </ChipButton>
           ))}
         </div>
+        {color === "bw" && (
+          <p data-black-white-hint="" className="text-muted text-xs">
+            {BLACK_WHITE_HINT[format]}
+          </p>
+        )}
       </RunnerSection>
 
-      {format === "png" && (
+      {format === "png" && color !== "bw" && (
         <RunnerSection title={RASTER_BACKGROUND_LABEL}>
           <div
             role="group"
@@ -730,7 +748,7 @@ export function ImageResult({
   return (
     <ResultPanel
       title={`${pageCount} ${label} image${pageCount === 1 ? "" : "s"} ready`}
-      summary={`${result.resolutionLabel}${result.grayscale ? " · Grayscale" : ""} · ${formatBytes(result.totalBytes)}${
+      summary={`${result.resolutionLabel}${colorNote(result)} · ${formatBytes(result.totalBytes)}${
         result.zip ? " · bundled as a ZIP" : ""
       }`}
       onReset={onStartOver}
@@ -880,6 +898,13 @@ function lowerThan(result: RasterResult) {
   return result.resolutionId === CUSTOM_RESOLUTION_ID
     ? presetBelowDpi(result.dpi)
     : lowerResolutionThan(result.resolutionId);
+}
+
+/** " · Grayscale" or " · Black & white" for the result summary; "" for Colour. */
+function colorNote(result: RasterResult): string {
+  const id = result.color ?? (result.grayscale ? "gray" : "color");
+  if (id === "color") return "";
+  return ` · ${RASTER_COLORS.find((c) => c.id === id)!.label}`;
 }
 
 /** Copy page bytes into a standalone ArrayBuffer for a Blob part. */

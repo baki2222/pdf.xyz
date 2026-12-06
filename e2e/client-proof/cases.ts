@@ -9,9 +9,11 @@ import {
   PDFName,
   PDFRawStream,
   PDFString,
+  StandardFonts,
   degrees,
   rgb,
 } from "pdf-lib";
+import { encodeBilevelPng } from "../../src/lib/pdf/png-bilevel";
 import type { RunnerKind } from "../../src/lib/pdf/registry";
 import {
   VIEWER_PROOF_PAGES,
@@ -2832,6 +2834,33 @@ const PAGE_DRAWN = "each page was really drawn";
 const NO_COLOUR = "no colour survives Grayscale";
 const CUSTOM_DPI_PIXELS = "the image is the page at the typed DPI";
 const CUSTOM_DPI_CAPPED = "the long side stops at the pixel cap";
+const BW_ONE_BIT = "Black & white PNG is 1-bit grey (IHDR 1, 0)";
+const BW_ONLY = "Black & white pixels are black or white";
+/** Black & white text on white, one page of `BW_PAGE` points. */
+const BW_PAGE: [number, number] = [300, 200];
+
+async function uploadBlackWhite(ctx: CaseContext, name: string) {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage(BW_PAGE);
+  const font = await doc.embedFont(StandardFonts.HelveticaBold);
+  for (let line = 0; line < 8; line++)
+    page.drawText("Black and white text", {
+      x: 12,
+      y: BW_PAGE[1] - 24 - line * 22,
+      size: 18,
+      font,
+      color: rgb(0, 0, 0),
+    });
+  await uploadPayloads(ctx.page, [
+    {
+      name,
+      mimeType: "application/pdf",
+      buffer: Buffer.from(await doc.save()),
+    },
+  ]);
+  await expect(ctx.page.getByText(name, { exact: true })).toBeVisible();
+  await ctx.page.getByRole("button", { name: "Black & white" }).click();
+}
 
 /** Upload a one-page colour PDF of `size` pt, press Custom, type `dpi`. */
 async function uploadCustomDpi(
@@ -3247,6 +3276,98 @@ export const VARIANTS: readonly VariantCase[] = [
       await makeBlankImageInPage(ctx.page, "image/jpeg", 3863, 5000),
     ],
     rejectsBecause: [CUSTOM_DPI_CAPPED, PAGE_DRAWN],
+  },
+
+  // Black & white (audit pdf-to-jpg#7 and pdf-to-png#3, 2026-12-06).
+  {
+    slug: "pdf-to-png",
+    name: "Black & white",
+    kind: "pdf-to-image",
+    artifact: "png",
+    run: async (ctx) => {
+      await uploadBlackWhite(ctx, "memo.pdf");
+      return runAndDownload(
+        ctx,
+        /render 1 page/i,
+        /1 png image ready/i,
+        /^download png$/i,
+      );
+    },
+    assert: async (buf, ctx) => {
+      expectMagic(buf, "png");
+      expect([buf[24], buf[25]], BW_ONE_BIT).toEqual([1, 0]);
+      const stats = await decodeImageInPage(ctx.page, buf, "image/png");
+      expect(stats.inkPixels + stats.whitePixels, BW_ONLY).toBe(
+        stats.totalPixels,
+      );
+      expect(stats.inkPixels / stats.totalPixels, PAGE_DRAWN).toBeGreaterThan(
+        0.02,
+      );
+    },
+    // An 8-bit colour PNG (the canvas encoder, Black & white ignored), and a
+    // blank 1-bit PNG of the same size (nothing drawn).
+    control: async (ctx) => {
+      const [w, h] = [pxAt(BW_PAGE[0]), pxAt(BW_PAGE[1])];
+      return [
+        await makePngInPage(ctx.page, w, h, "gray"),
+        Buffer.from(
+          await encodeBilevelPng(
+            new Uint8Array(((w + 7) >> 3) * h).fill(0xff),
+            w,
+            h,
+          ),
+        ),
+      ];
+    },
+    rejectsBecause: [BW_ONE_BIT, PAGE_DRAWN],
+  },
+
+  {
+    slug: "pdf-to-jpg",
+    name: "Black & white",
+    kind: "pdf-to-image",
+    artifact: "jpg",
+    run: async (ctx) => {
+      await uploadBlackWhite(ctx, "memo.pdf");
+      return runAndDownload(
+        ctx,
+        /render 1 page/i,
+        /1 jpg image ready/i,
+        /^download jpg$/i,
+      );
+    },
+    assert: async (buf, ctx) => {
+      expectMagic(buf, "jpg");
+      expect(jpegComponentCount(buf), ONE_COMPONENT).toBe(1);
+      const stats = await decodeImageInPage(ctx.page, buf, "image/jpeg");
+      // JPEG rings a little by each edge; raster-bilevel.test.ts measured
+      // 0.9996 to 1.0000 of pixels near black or white, 0.99 asserted.
+      expect(
+        (stats.inkPixels + stats.whitePixels) / stats.totalPixels,
+        BW_ONLY,
+      ).toBeGreaterThan(0.99);
+      expect(stats.inkPixels / stats.totalPixels, PAGE_DRAWN).toBeGreaterThan(
+        0.02,
+      );
+    },
+    // Neutral ink in a 3-component JPEG; a one-component JPEG whose ink is
+    // mid-grey (Grayscale's look, not black and white); a blank one.
+    control: async (ctx) => {
+      const [w, h] = [pxAt(BW_PAGE[0]), pxAt(BW_PAGE[1])];
+      const grey = new Uint8Array(w * h).fill(255);
+      for (let y = Math.floor(h * 0.2); y < h * 0.8; y++)
+        grey.fill(
+          180,
+          y * w + Math.floor(w * 0.1),
+          y * w + Math.floor(w * 0.8),
+        );
+      return [
+        await makeNeutralInkJpegInPage(ctx.page, w, h),
+        Buffer.from(encodeGrayJpeg(grey, w, h, 0.92)),
+        grayJpegOf(w, h, true),
+      ];
+    },
+    rejectsBecause: [ONE_COMPONENT, BW_ONLY, PAGE_DRAWN],
   },
 
   {

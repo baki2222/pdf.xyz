@@ -1,11 +1,13 @@
 import type { ToolContent } from "./types";
 import { BOARD_PAGE_LIMIT_SENTENCE } from "@/lib/pdf/pdfjs-board-limit";
 import {
+  BLACK_WHITE_HINT,
   DEFAULT_JPEG_QUALITY,
   DEFAULT_JPEG_QUALITY_ID,
   DEFAULT_RESOLUTION_ID,
   JPEG_QUALITY_LABEL,
   RASTER_JPEG_QUALITIES,
+  RASTER_COLORS,
   RASTER_CUSTOM_DPI,
   RASTER_PREVIEW_LIMIT,
   RASTER_RESOLUTIONS,
@@ -133,6 +135,15 @@ if (Math.round(qualityDefault.quality * 100) !== quality) {
   throw new Error("pdf-to-jpg content: the default quality preset changed");
 }
 
+// The Colour chips (RASTER_COLORS), by their labels; Black & white joined
+// 2026-12-06 (audit pdf-to-jpg#7). Its JPEG is not smaller than Grayscale's
+// (raster-bilevel.test.ts measured it), so no sentence here says it is.
+const colourLabel = (id: string) =>
+  RASTER_COLORS.find((c) => c.id === id)!.label;
+const colourChoices = `${RASTER_COLORS.slice(0, -1)
+  .map((c) => c.label)
+  .join(", ")} or ${RASTER_COLORS.at(-1)!.label}`;
+
 /** US Letter is 612 x 792 PDF points; pixels = points x the renderer's scale. */
 const LETTER_WIDTH_PT = 612;
 const letterWidthAtHighest = Math.floor(
@@ -162,8 +173,8 @@ const content: ToolContent = {
   metaDescription: `Convert PDF to JPG in your browser, with no upload. Each page becomes a JPEG at ${presetNameList} resolution; several pages download as one ZIP.`,
 
   intro: [
-    `PDF to JPG paints the pages of your PDF — all of them, or only the ones you pick — onto a canvas with pdf.js and saves each one as a JPEG picture, in colour or in grayscale, with the page's built-in rotation applied. The renderer and its decoders for JPEG 2000 and JBIG2 images load from pdf.xyz itself, and all of the drawing and encoding is done by your own browser: the PDF is not uploaded.`,
-    `There are ${RASTER_RESOLUTIONS.length} preset resolutions to choose from: ${presetList}. ${customSentence} ${startSentence} Under ${JPEG_QUALITY_LABEL}, choose ${qualityChoices} out of 100; ${qualityDefault.label} is selected at the start, and this browser remembers the one you convert with. ${qualitySmallest.label} gives the lightest JPEGs for an upload limit, at the cost of some sharpness around text. Every JPEG has a white background, since JPEG cannot store transparency. A one-page PDF downloads as a single file (flyer.pdf becomes ${exampleSingle}). When more than one page is rendered they arrive as a ZIP: all pages of a ${EXAMPLE_PAGES}-page report.pdf become ${exampleZip}, holding ${exampleFirst} through ${exampleLast}, with page numbers zero-padded to the width of the page count so the images sort in reading order. Grayscale saves single-channel JPEGs, which are smaller than colour ones.`,
+    `PDF to JPG paints the pages of your PDF — all of them, or only the ones you pick — onto a canvas with pdf.js and saves each one as a JPEG picture, in colour, in grayscale or in black and white, with the page's built-in rotation applied. The renderer and its decoders for JPEG 2000 and JBIG2 images load from pdf.xyz itself, and all of the drawing and encoding is done by your own browser: the PDF is not uploaded.`,
+    `There are ${RASTER_RESOLUTIONS.length} preset resolutions to choose from: ${presetList}. ${customSentence} ${startSentence} Under ${JPEG_QUALITY_LABEL}, choose ${qualityChoices} out of 100; ${qualityDefault.label} is selected at the start, and this browser remembers the one you convert with. ${qualitySmallest.label} gives the lightest JPEGs for an upload limit, at the cost of some sharpness around text. Every JPEG has a white background, since JPEG cannot store transparency. A one-page PDF downloads as a single file (flyer.pdf becomes ${exampleSingle}). When more than one page is rendered they arrive as a ZIP: all pages of a ${EXAMPLE_PAGES}-page report.pdf become ${exampleZip}, holding ${exampleFirst} through ${exampleLast}, with page numbers zero-padded to the width of the page count so the images sort in reading order. Grayscale saves single-channel JPEGs, which are smaller than colour ones. ${colourLabel("bw")} is for text and scans: ${BLACK_WHITE_HINT.jpg}`,
     `It takes PDFs of up to ${maxMb} MB each, and two or more at once open as a batch. ${BOARD_PAGE_LIMIT_SENTENCE} One that needs a password to open stops at the loading step, with a message saying it is password-protected. A PDF that opens without a password converts even if its author restricted printing or copying. When pdf.js fails to decode an embedded image, the result panel states how many images could not be decoded rather than leaving you to spot the gap yourself.`,
   ],
 
@@ -201,7 +212,7 @@ const content: ToolContent = {
     },
     {
       title: "Choose the pages, colour and quality",
-      body: `Under Pages, keep All pages, or click Select pages and type the ones you want, such as 1-3, 5 or 8- for page 8 to the end, or press them on the thumbnails drawn below the box, which updates it; a page the PDF does not have is named in a note, and nothing renders until the range is fixed. Under Colour, pick Colour or Grayscale, and under ${JPEG_QUALITY_LABEL}, pick ${qualityChoices}.`,
+      body: `Under Pages, keep All pages, or click Select pages and type the ones you want, such as 1-3, 5 or 8- for page 8 to the end, or press them on the thumbnails drawn below the box, which updates it; a page the PDF does not have is named in a note, and nothing renders until the range is fixed. Under Colour, pick ${colourChoices}, and under ${JPEG_QUALITY_LABEL}, pick ${qualityChoices}.`,
     },
     {
       title: "Render the pages",
