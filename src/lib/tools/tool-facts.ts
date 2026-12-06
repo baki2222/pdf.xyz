@@ -1166,6 +1166,14 @@ const DOCUMENT_PART_NAME: Record<DocumentPart, string> = {
   tags: "a tagged PDF's accessibility tags",
 };
 
+/** How a page tool's export differs from its state's plain sentence. */
+export interface PageToolKeepsOptions {
+  /** Organize: a plan that only turns pages is saved in place. */
+  inPlaceWhenOnlyTurned?: boolean;
+  /** Split: attached files go into the first piece only. */
+  attachmentsFirstPieceOnly?: boolean;
+}
+
 /** The two document states the page assembler builds (`AssembleOptions`). */
 export type PageToolState = "subset" | "merge";
 
@@ -1216,6 +1224,15 @@ const PLURAL_PART_NAMES: ReadonlySet<DocumentPart> = new Set<DocumentPart>([
   "tags",
 ]);
 
+/**
+ * Split PDF's pieces: only the first piece written takes the attached files
+ * (`splitPdf`), and By file size takes none (`splitPdfBySize`), so one
+ * attachment is not copied into every piece or counted against every
+ * piece's size. `tool-page-substance.test.ts` measures a later piece.
+ */
+export const FIRST_PIECE_ATTACHMENTS =
+  "Attached files go into the first file only, so a large one is not copied into every file; By file size leaves them out, so they do not count against the size you set.";
+
 const capitalized = (text: string) =>
   text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -1230,7 +1247,10 @@ const capitalized = (text: string) =>
  */
 export function pageToolKeeps(
   state: PageToolState,
-  { inPlaceWhenOnlyTurned = false }: { inPlaceWhenOnlyTurned?: boolean } = {},
+  {
+    inPlaceWhenOnlyTurned = false,
+    attachmentsFirstPieceOnly = false,
+  }: PageToolKeepsOptions = {},
 ): string {
   const carries = PAGE_TOOL_CARRIES[state];
   if (!carries.bookmarks || !carries.form) {
@@ -1238,8 +1258,11 @@ export function pageToolKeeps(
       `pageToolKeeps: no sentence for a ${state} export that drops bookmarks or the form`,
     );
   }
+  // Split's pieces say where the attached files go in a sentence of their own.
+  const firstPiece = attachmentsFirstPieceOnly && carries.attachments;
   const others = DOCUMENT_PARTS.filter(
-    (p) => p !== "bookmarks" && p !== "form",
+    (p) =>
+      p !== "bookmarks" && p !== "form" && !(firstPiece && p === "attachments"),
   );
   const kept = others
     .filter((p) => carries[p])
@@ -1256,6 +1279,7 @@ export function pageToolKeeps(
     dropped.length > 0
       ? `${capitalized(listed(dropped))} ${plural ? "are" : "is"} not carried.`
       : "",
+    firstPiece ? FIRST_PIECE_ATTACHMENTS : "",
     inPlaceWhenOnlyTurned
       ? "If you only turn pages, the export is not rebuilt at all: the file is saved in place and keeps everything, attached files and tags included, except its Producer and Creator entries, which now name pdf.xyz, and its modification date, which becomes the time you exported."
       : "",
@@ -1267,7 +1291,7 @@ export function pageToolKeeps(
 /** The bookmarks question's answer for a page tool in `state`. */
 export function pageToolKeepsAnswer(
   state: PageToolState,
-  options: { inPlaceWhenOnlyTurned?: boolean } = {},
+  options: PageToolKeepsOptions = {},
 ): string {
   return `Yes. ${pageToolKeeps(state, options)}`;
 }
@@ -1292,7 +1316,7 @@ export function pageToolKeepsAnswer(
 function rebuildEntry(
   tool: Tool,
   state: PageToolState,
-  options: { inPlaceWhenOnlyTurned?: boolean } = {},
+  options: PageToolKeepsOptions = {},
 ): ToolFaqEntry {
   return {
     question: `Does ${tool.name} keep bookmarks and form fields?`,
@@ -1470,7 +1494,7 @@ function runnerFaq(tool: Tool): ToolFaqEntry[] {
           question: `How are the files from ${tool.name} named?`,
           answer: `After your file, then each piece's number and the pages it holds — for example ${listed(SPLIT_NAME_EXAMPLES)}. More than one piece downloads as a ZIP; a single piece saves as a PDF.`,
         },
-        rebuildEntry(tool, "subset"),
+        rebuildEntry(tool, "subset", { attachmentsFirstPieceOnly: true }),
       ];
     case "extract-pages":
       return [

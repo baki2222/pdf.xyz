@@ -843,6 +843,54 @@ export function carryAttachedFiles(
   }
 }
 
+/**
+ * A property claiming the file meets a standard: PDF/A (`pdfaid:`), PDF/UA
+ * (`pdfuaid:`), PDF/X (`pdfxid:`, and the older `pdfx:GTS_` keys), as an
+ * element or an attribute. Each pattern starts at a literal, so a scan never
+ * runs past the next match's start: linear in the packet.
+ */
+const STANDARD_CLAIM_ELEMENT =
+  /<(pdfaid|pdfuaid|pdfxid):(\w+)>[^<]*<\/\1:\2>|<pdfx:(GTS_\w+)>[^<]*<\/pdfx:\3>/g;
+const STANDARD_CLAIM_ATTR =
+  /\s(?:pdfaid|pdfuaid|pdfxid|pdfx(?=:GTS_)):\w+=(?:"[^"]*"|'[^']*')/g;
+/** Any claim left, in any form: such a packet is not carried. */
+const STANDARD_CLAIM =
+  /<(?:pdfaid|pdfuaid|pdfxid):\w|<pdfx:GTS_|\s(?:pdfaid|pdfuaid|pdfxid):\w+\s*=|\spdfx:GTS_\w+\s*=/;
+
+/**
+ * Replace the text between each `open` and the next `close` after it with
+ * `replace(inner)`, scanning the text once: an `open` with no `close` after
+ * it ends the scan (no later one has a close either).
+ */
+function spliceBetween(
+  text: string,
+  open: string,
+  close: string,
+  replace: (inner: string) => string,
+): string {
+  let result = "";
+  let at = 0;
+  for (;;) {
+    const start = text.indexOf(open, at);
+    if (start < 0) break;
+    const inner = start + open.length;
+    const end = text.indexOf(close, inner);
+    if (end < 0) break;
+    result += text.slice(at, inner) + replace(text.slice(inner, end));
+    at = end;
+  }
+  return result + text.slice(at);
+}
+
+/** A random (version 4) UUID; `crypto.randomUUID` needs a secure context. */
+function freshUuid(): string {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6]! & 0x0f) | 0x40;
+  b[8] = (b[8]! & 0x3f) | 0x80;
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
 function escapeXml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -856,10 +904,23 @@ function escapeXml(value: string): string {
  * it would now be false: `pdf:Producer` and `xmp:CreatorTool` name what the
  * engine stamps into /Info ({@link XMP_PRODUCER}), `xmp:ModifyDate` and
  * `xmp:MetadataDate` become now, and `dc:title` becomes the output's /Info
- * title when it has one (the title `carryDocumentStructure` carried). Every
- * other property — an e-invoice's Factur-X description, a PDF/A
- * identification — comes across as the source wrote it. A packet that does
- * not read as XMP, or is too big to read, is not carried.
+ * title when it has one (the title `carryDocumentStructure` carried).
+ * `xmp:CreateDate` becomes the output's /Info creation date and
+ * `xmpMM:InstanceID` a fresh id: this is a new file of the same document
+ * (`xmpMM:DocumentID` is kept).
+ *
+ * A claim that the file meets a standard — PDF/A, PDF/UA, PDF/X
+ * ({@link STANDARD_CLAIM}) — is taken out: the rebuilt file is checked
+ * against none, and nothing carries what they need (no /OutputIntents, no
+ * tags). Kept, an e-invoice came out claiming PDF/A-3B and failing it
+ * (review of audit remove-pages#5, 2026-12-06). A packet still holding a
+ * claim in a form the removal does not know is not carried at all.
+ *
+ * Every other property — an e-invoice's Factur-X description — comes
+ * across as the source wrote it. A packet that does not read as XMP, or is
+ * too big to read, is not carried. Every rewrite is linear in the packet
+ * (`src/tests/hostile/xmp-rewrite.test.ts`): the packet is the source's,
+ * up to {@link MAX_XMP_BYTES}, and deflate makes that a small file.
  */
 export function carryXmpPacket(
   lib: PdfLibModule,
@@ -895,18 +956,27 @@ export function carryXmpPacket(
   element("xmp:CreatorTool", XMP_PRODUCER);
   element("xmp:ModifyDate", now);
   element("xmp:MetadataDate", now);
+  element(
+    "xmp:CreateDate",
+    (out.getCreationDate() ?? new Date()).toISOString(),
+  );
+  element("xmpMM:InstanceID", `uuid:${freshUuid()}`);
+  xmp = xmp
+    .replace(STANDARD_CLAIM_ELEMENT, "")
+    .replace(STANDARD_CLAIM_ATTR, "");
+  if (STANDARD_CLAIM.test(xmp)) return;
   const info = out.context.lookup(out.context.trailerInfo.Info);
   const title =
     info instanceof PDFDict ? info.lookup(PDFName.of("Title")) : undefined;
   if (title instanceof PDFString || title instanceof PDFHexString) {
     const safe = escapeXml(title.decodeText());
-    xmp = xmp.replace(
-      /(<dc:title>)([\s\S]*?)(<\/dc:title>)/g,
-      (_, open: string, body: string, close: string) =>
-        `${open}${body.replace(
-          /(<rdf:li[^>]*>)[^<]*(<\/rdf:li>)/g,
-          (__: string, li: string, end: string) => `${li}${safe}${end}`,
-        )}${close}`,
+    // Not /(<dc:title>)([\s\S]*?)(<\/dc:title>)/g: with no closing tag,
+    // every opening one scanned to the end of the packet (quadratic).
+    xmp = spliceBetween(xmp, "<dc:title>", "</dc:title>", (body) =>
+      body.replace(
+        /(<rdf:li[^<>]*>)[^<]*(<\/rdf:li>)/g,
+        (_: string, li: string, end: string) => `${li}${safe}${end}`,
+      ),
     );
   }
   const packet = out.context.stream(new TextEncoder().encode(xmp), {

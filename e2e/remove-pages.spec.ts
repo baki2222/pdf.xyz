@@ -1,4 +1,5 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
@@ -161,7 +162,13 @@ test("deleting a page keeps the e-invoice's attached XML and the XMP metadata", 
   expect(out.xmp).not.toContain("Billing App");
 });
 
-test("splitting keeps the attached XML in every piece", async ({ page }) => {
+// CHANGED 2026-12-06 (review of remove-pages#5, history kept): this was
+// "splitting keeps the attached XML in every piece", and every entry had it.
+// One copy per piece made a 5 MB attachment split into 200 pages about 1 GB
+// in the browser, so only the first piece takes the attached files now.
+test("splitting puts the attached XML in the first piece only", async ({
+  page,
+}) => {
   await page.goto("/tools/split-pdf");
   await uploadFiles(page, await invoicePdf());
   const mode = page.getByRole("button", { name: "Each page", exact: true });
@@ -175,10 +182,53 @@ test("splitting keeps the attached XML in every piece", async ({ page }) => {
     button.click(),
   ]);
   const zip = await JSZip.loadAsync(readFileSync((await file.path())!));
-  const names = Object.keys(zip.files);
+  const names = Object.keys(zip.files).sort();
   expect(names).toHaveLength(4);
-  for (const name of names) {
-    const out = await attachmentsOf(await zip.files[name]!.async("uint8array"));
-    expect(out.files, name).toEqual({ "factur-x.xml": INVOICE_XML });
+  const [first, ...later] = names;
+  expect(first).toMatch(/-1-/);
+  const out = await attachmentsOf(await zip.files[first!]!.async("uint8array"));
+  expect(out.files, first).toEqual({ "factur-x.xml": INVOICE_XML });
+  for (const name of later) {
+    const piece = await attachmentsOf(
+      await zip.files[name]!.async("uint8array"),
+    );
+    expect(piece.files, name).toEqual({});
   }
+});
+
+/**
+ * The review's repro (2026-12-06): with the attachment in every candidate
+ * part, By file size at 0.4 MB made ten 1 MB files of a 10-page PDF with a
+ * 1 MB attachment, and said every page was "bigger than 0.4 MB on its own".
+ */
+test("By file size measures the pages, not an attached file", async ({
+  page,
+}) => {
+  const doc = await PDFDocument.create();
+  for (let i = 0; i < 10; i += 1) doc.addPage([595, 842]);
+  await doc.attach(randomBytes(1024 * 1024), "big.bin", {
+    mimeType: "application/octet-stream",
+  });
+  const dir = mkdtempSync(join(tmpdir(), "pdfxyz-e2e-"));
+  const path = join(dir, "attached.pdf");
+  writeFileSync(path, await doc.save());
+  await page.goto("/tools/split-pdf");
+  await uploadFiles(page, path);
+  const mode = page.getByRole("button", { name: "By file size" });
+  await expect(mode).toBeVisible({ timeout: UI_TIMEOUT });
+  await mode.click();
+  await page.getByLabel(/maximum size per file/i).fill("0.4");
+  await page.getByRole("button", { name: /split by size/i }).click();
+  const button = page.getByRole("button", { name: /^download pdf$/i });
+  await expect(button).toBeVisible({ timeout: UI_TIMEOUT });
+  await expect(page.getByText(/bigger than 0.4 MB/)).toHaveCount(0, {
+    timeout: UI_TIMEOUT,
+  });
+  const [file] = await Promise.all([
+    page.waitForEvent("download", { timeout: UI_TIMEOUT }),
+    button.click(),
+  ]);
+  const bytes = readFileSync((await file.path())!);
+  expect(bytes.byteLength).toBeLessThan(64 * 1024);
+  expect((await PDFDocument.load(bytes)).getPageCount()).toBe(10);
 });

@@ -444,10 +444,12 @@ export async function splitPdf(
     const clean = sanitizeIndices(part.indices, count);
     if (clean.length === 0) continue;
     // Each part is assembled from the same parsed source: the assembler never
-    // mutates it, so part 2 cannot inherit part 1's pruning.
+    // mutates it, so part 2 cannot inherit part 1's pruning. Only the first
+    // piece written takes the attached files: one copy per piece made a
+    // 5 MB attachment split into 200 pages about 1 GB (review, 2026-12-06).
     const { out } = await assemblePages(lib, [{ doc: src, indices: clean }], {
       documentState: "subset",
-      keepAttachments: true,
+      keepAttachments: results.length === 0,
     });
     stamp(out);
     results.push({ name: part.name, bytes: await out.save() });

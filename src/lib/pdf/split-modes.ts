@@ -19,6 +19,9 @@ import type { NamedBytes, PageRange } from "./types";
  * Every part is assembled through `assemblePages` in its "subset" state, so
  * it carries what `splitPdf` carries; `page-copy.test.ts` holds both to that,
  * and finds them by scanning `src/lib/pdf` for subset assemblers, not by name.
+ * Attached files are the exception: `splitPdfBySize` carries none (its parts
+ * are measured against the user's limit), and `page-copy-attachments.test.ts`
+ * holds every assembler call in `src` to its stated policy.
  */
 
 /**
@@ -90,7 +93,10 @@ export async function splitPdfBySize(
     const { out } = await assemblePages(
       lib,
       [{ doc: src, indices: rangeToIndices({ start, end }) }],
-      { documentState: "subset", keepAttachments: true },
+      // No attached files: each candidate part is measured against the
+      // user's limit, and an attachment in every part counted once per part
+      // and made 3 KB pages read as "bigger than the limit on their own".
+      { documentState: "subset" },
     );
     stamp(out);
     return out.save();
