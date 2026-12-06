@@ -745,7 +745,9 @@ export function waitReport(
   const label = (j: (typeof judged)[number]) =>
     `${site(j.w)}${j.w.test ? ` > ${j.w.test}` : ""}: ${Math.round(j.w.ms)} ms of ${j.budget ?? "?"} ms (${j.t.kind === "explicit" ? "its own timeout" : j.t.kind === "default" ? "default" : j.t.text}${j.timedOut ? "; TIMED OUT" : j.asIntended ? `; timed out as intended: ${j.w.intended}` : j.missedIntent ? `; MEANT TO TIME OUT, did not: ${j.w.intended}` : j.w.rejected ? (j.budget === undefined ? "; REJECTED" : "; REJECTED early") : ""})`;
   // An intended timeout sits at 100% by design: it is counted and labelled,
-  // never listed or annotated as a wait near its timeout.
+  // never listed or annotated as a wait near its timeout. Pinned, with
+  // github: true, by time-bound.test.ts "an intended timeout is never
+  // annotated or listed as a wait near its timeout, on CI".
   const resolved = judged.filter(
     (j) => j.budget !== undefined && !j.asIntended,
   );
@@ -785,13 +787,15 @@ export function waitReport(
   ];
   if (asIntended.length > 0) {
     lines.push(
-      `wait headroom: ${asIntended.length} waits timed out as their test intended (not counted as timed out):`,
+      asIntended.length === 1
+        ? "wait headroom: 1 wait timed out as its test intended (not counted as timed out):"
+        : `wait headroom: ${asIntended.length} waits timed out as their test intended (not counted as timed out):`,
     );
     for (const j of asIntended) lines.push(`        ${label(j)}`);
   }
   if (missedIntent.length > 0) {
     lines.push(
-      `wait headroom: ${missedIntent.length} waits meant to time out did not (the self-test no longer tests what it says):`,
+      `wait headroom: ${missedIntent.length} wait${missedIntent.length === 1 ? "" : "s"} meant to time out did not (the self-test no longer tests what it says):`,
     );
     for (const j of missedIntent) lines.push(`        ${label(j)}`);
   }

@@ -242,6 +242,55 @@ describe("the core", () => {
       "30 ms of 4000 ms (its own timeout; MEANT TO TIME OUT, did not: x never arrives)",
     );
     expect(lines).toContain("4002 ms of 4000 ms (its own timeout; TIMED OUT)");
+    expect(lines).toContain(
+      "wait headroom: 1 wait timed out as its test intended (not counted as timed out):",
+    );
+  });
+
+  it("an intended timeout is never annotated or listed as a wait near its timeout, on CI (F4, review finding 7)", () => {
+    // At 100% of its timeout by design: the docblock in waitReport says it
+    // is counted and labelled only. With github: true, as CI runs it, the
+    // real timeout beside it is the positive control: it IS annotated and
+    // listed, so an empty result cannot pass for a filter.
+    const wait = (over: Partial<WaitRecord>): WaitRecord => ({
+      ms: 4_001,
+      file: "/r/src/tests/h.ts",
+      line: 1,
+      column: 7,
+      defaultTimeoutMs: 2000,
+      rejected: true,
+      ...over,
+    });
+    const lines = waitReport(
+      [
+        wait({ line: 1, intended: "a planted wait that never succeeds" }),
+        wait({ line: 2, ms: 4_002 }),
+      ],
+      {
+        github: true,
+        root: "/r",
+        source: () =>
+          [
+            `await waitFor(() => go(), { timeout: 4_000 });`,
+            `await waitFor(() => go(), { timeout: 4_000 });`,
+          ].join("\n"),
+      },
+    );
+    const warnings = lines.filter((l) => l.startsWith("::warning"));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("line=2");
+    expect(lines[0]).toContain("1 of 2 waits");
+    // The worst-five list ranks near-timeout waits: the intended one is not
+    // in it, the real one is.
+    const worst = lines.slice(
+      lines.indexOf("wait headroom, worst five whatever their share:") + 1,
+    );
+    expect(worst.join("\n")).toContain("src/tests/h.ts:2");
+    expect(worst.join("\n")).not.toContain("src/tests/h.ts:1");
+    // It is still reported, in its own block.
+    expect(lines.join("\n")).toContain(
+      "src/tests/h.ts:1: 4001 ms of 4000 ms (its own timeout; timed out as intended: a planted wait that never succeeds)",
+    );
   });
 
   it("annotates only the worst three of a block; the rest are printed plainly (GitHub shows ten per step)", () => {

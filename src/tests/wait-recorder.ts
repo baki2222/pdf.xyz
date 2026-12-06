@@ -184,6 +184,15 @@ export function installViWaitRecorder(v: { waitFor: unknown }): boolean {
   return true;
 }
 
+/**
+ * The records since the last drain, left in place for the report: a test
+ * that checks its own wait's record (drop-sheets-live.test.tsx) reads them
+ * here, and `afterEach` still drains them into the test's meta.
+ */
+export function peekWaitRecords(): readonly WaitRecord[] {
+  return [...buffer()];
+}
+
 /** The records since the last drain (one test's worth, from `afterEach`). */
 export function drainWaitRecords(): WaitRecord[] {
   return buffer().splice(0);
