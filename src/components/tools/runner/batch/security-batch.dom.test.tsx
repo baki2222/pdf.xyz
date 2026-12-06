@@ -868,18 +868,23 @@ describe("Protect PDF's batch (batch plan P4)", () => {
     const before = requests.length;
     type("New password", "a");
     expect(line!.textContent).toBe(PASSWORD_STRENGTH_HINT.weak);
-    type("New password", "Summer2026");
-    expect(line!.textContent).toBe(PASSWORD_STRENGTH_HINT.fair);
+    // FIRST has the run "rst" in it, which counts as one character
+    // (review 2026-12-06), so it is Fair; a pattern-free one is Strong.
     type("New password", FIRST);
+    expect(line!.textContent).toBe(PASSWORD_STRENGTH_HINT.fair);
+    const strong = "Tq8#vLm2xR9!pWk4";
+    type("New password", strong);
     expect(line!.textContent).toBe(PASSWORD_STRENGTH_HINT.strong);
 
     // Typing sends nothing, and the level is all React holds: never the
     // password, in state or props (refs hold the draft by design).
     expect(requests.length).toBe(before);
-    expect(leaks(view.container, FIRST)).toEqual([]);
-    expect(
-      secretsHeldByReact(view.container, FIRST, { includeRefs: false }),
-    ).toEqual([]);
+    for (const typed of [FIRST, strong]) {
+      expect(leaks(view.container, typed)).toEqual([]);
+      expect(
+        secretsHeldByReact(view.container, typed, { includeRefs: false }),
+      ).toEqual([]);
+    }
     // Positive control for that walk: the level it does hold is found.
     expect(
       secretsHeldByReact(view.container, PASSWORD_STRENGTH_HINT.strong, {
@@ -887,6 +892,25 @@ describe("Protect PDF's batch (batch plan P4)", () => {
       }).length,
     ).toBeGreaterThan(0);
   });
+
+  // Review 2026-12-06 (mutant M7, which stayed green): the line never
+  // blocks the batch either. A weak password that matches runs every file.
+  it("a weak new password never blocks the batch: Run is on and both files go (audit protect-pdf#5)", async () => {
+    const net = stubJobNetwork(READY_WORKER_STATUS, () => completed(1));
+    await drop("protect-pdf", [await plainPdf("one"), await plainPdf("two")]);
+    type("New password", "a");
+    type("Confirm password", "a");
+    expect(
+      document.getElementById("security-batch-password-strength")!.textContent,
+    ).toBe(PASSWORD_STRENGTH_HINT.weak);
+    await pressWhenReady("Protect 2 PDFs");
+    await screen.findByText(
+      "Batch complete. 2 done, 0 failed.",
+      {},
+      { timeout: BATCH_END_MS },
+    );
+    expect(net.uploads()).toBe(2);
+  }, 20_000);
 
   it("Unlock's batch shows no strength line (it asks for an existing password)", async () => {
     stubJobNetwork(READY_WORKER_STATUS, () => completed(1));

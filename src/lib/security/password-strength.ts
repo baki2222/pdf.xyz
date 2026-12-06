@@ -14,6 +14,16 @@
  * password made of one repeated character is not long in any useful sense,
  * so fewer than {@link MIN_DISTINCT} different characters is weak whatever
  * the length.
+ *
+ * Nor is a password long when most of it is what people guess first
+ * (review 2026-12-06: "Password123!", "1234567890123456" and
+ * "qwertyuiopasdfgh" were all rated Strong). Before the length rules run,
+ * {@link guessableLength} counts each predictable piece as ONE character:
+ * a common password or word (also with @ for a, 0 for o and the like), a
+ * year, a run like "abc", "123" or "987", a row of keys ("qwer", "asdf"),
+ * and a repeat of what came just before ("abcabc", "7777"). It is a short
+ * list of the patterns guessing tools try first, not a dictionary, and the
+ * Strong sentence says only that: none of the patterns THIS page checks.
  */
 
 export type PasswordStrength = "weak" | "fair" | "strong";
@@ -26,6 +36,135 @@ export const STRONG_MIXED_CHARS = 12;
 export const STRONG_CHARS = 16;
 /** Fewer different characters than this is weak at any length ("aaaa…"). */
 export const MIN_DISTINCT = 5;
+
+/**
+ * Common passwords and the words they are built on, as people type them
+ * (lower case; leet spellings are undone before matching). Four letters or
+ * more, so a short one does not eat ordinary words.
+ */
+export const COMMON_PASSWORD_WORDS: readonly string[] = [
+  "password",
+  "pass",
+  "letmein",
+  "welcome",
+  "admin",
+  "login",
+  "iloveyou",
+  "love",
+  "monkey",
+  "dragon",
+  "sunshine",
+  "princess",
+  "football",
+  "baseball",
+  "soccer",
+  "master",
+  "shadow",
+  "secret",
+  "summer",
+  "winter",
+  "spring",
+  "autumn",
+  "hello",
+  "freedom",
+  "whatever",
+  "trustno",
+  "superman",
+  "batman",
+  "starwars",
+  "computer",
+  "qwerty",
+  "asdf",
+  "test",
+  "user",
+  "guest",
+  "default",
+  "changeme",
+];
+
+/** The rows of a keyboard, as a run along one is typed. */
+const KEY_ROWS = ["1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"];
+/** A row run counts from this many keys ("qwe" is in too many words). */
+const MIN_KEY_RUN = 4;
+/** An alphabet or digit run counts from this many ("ab" is in every word). */
+const MIN_SEQUENCE = 3;
+/** The leet spellings undone before the word list is matched. */
+const LEET: Record<string, string> = {
+  "0": "o",
+  "1": "i",
+  "3": "e",
+  "4": "a",
+  "5": "s",
+  "7": "t",
+  "@": "a",
+  $: "s",
+  "!": "i",
+};
+
+/**
+ * The password's length once each predictable piece counts as one
+ * character (see the module note). "Password123!" is 3: "Password", "123"
+ * and "!". A passphrase of uncommon words keeps its whole length.
+ */
+export function guessableLength(password: string): number {
+  const lower = [...password.toLowerCase()];
+  const n = lower.length;
+  // piece[i]: the id of the predictable piece covering i, or -1.
+  const piece = new Array<number>(n).fill(-1);
+  let pieces = 0;
+  const mark = (from: number, to: number) => {
+    // A piece overlapping one already marked joins it.
+    let id = -1;
+    for (let i = from; i < to; i += 1) if (piece[i]! >= 0) id = piece[i]!;
+    if (id < 0) id = pieces++;
+    for (let i = from; i < to; i += 1) piece[i] = id;
+  };
+  // Common words, through their leet spellings.
+  const leet = lower.map((ch) => LEET[ch] ?? ch).join("");
+  for (const word of COMMON_PASSWORD_WORDS) {
+    for (let at = leet.indexOf(word); at >= 0; at = leet.indexOf(word, at + 1))
+      mark(at, at + word.length);
+  }
+  // Years: 1900 to 2099.
+  const text = lower.join("");
+  for (const m of text.matchAll(/(?:19|20)\d\d/g))
+    mark(m.index, m.index + m[0].length);
+  // Alphabet and digit runs, up or down: "abc", "321".
+  const code = (i: number) =>
+    /[a-z0-9]/.test(lower[i] ?? "") ? lower[i]!.codePointAt(0)! : NaN;
+  for (let i = 0; i < n;) {
+    const step = code(i + 1) - code(i);
+    let j = i + 1;
+    if (step === 1 || step === -1)
+      while (j + 1 < n && code(j + 1) - code(j) === step) j += 1;
+    if (j - i + 1 >= MIN_SEQUENCE && (step === 1 || step === -1)) {
+      mark(i, j + 1);
+      i = j + 1;
+    } else i += 1;
+  }
+  // Keyboard rows, either way along.
+  const rows = KEY_ROWS.flatMap((row) => [row, [...row].reverse().join("")]);
+  for (let i = 0; i < n; i += 1) {
+    for (const row of rows) {
+      let j = i;
+      while (j < n && row.includes(text.slice(i, j + 1))) j += 1;
+      if (j - i >= MIN_KEY_RUN) mark(i, j);
+    }
+  }
+  // A repeat of what came just before: "7777", "abcabc".
+  for (let i = 1; i < n; i += 1) {
+    for (let unit = 1; unit <= 6 && unit <= i && i + unit <= n; unit += 1) {
+      if (text.slice(i, i + unit) === text.slice(i - unit, i)) {
+        mark(i - unit, i + unit);
+        break;
+      }
+    }
+  }
+  const plain = piece.filter((id) => id < 0).length;
+  // Pieces that merged into a later one leave their id unused: count the ids
+  // still standing.
+  return plain + new Set(piece.filter((id) => id >= 0)).size;
+}
 
 /** How many of: lower case, upper case, digits, anything else. */
 function characterKinds(password: string): number {
@@ -43,12 +182,11 @@ export function passwordStrength(password: string): PasswordStrength | null {
   if (chars.length === 0) return null;
   const distinct = new Set(chars).size;
   const kinds = characterKinds(password);
-  if (chars.length < WEAK_BELOW_CHARS || distinct < MIN_DISTINCT) return "weak";
-  if (chars.length < STRONG_MIXED_CHARS && kinds <= 1) return "weak";
-  if (
-    chars.length >= STRONG_CHARS ||
-    (chars.length >= STRONG_MIXED_CHARS && kinds >= 3)
-  ) {
+  // The length that counts: predictable pieces as one character each.
+  const length = guessableLength(password);
+  if (length < WEAK_BELOW_CHARS || distinct < MIN_DISTINCT) return "weak";
+  if (length < STRONG_MIXED_CHARS && kinds <= 1) return "weak";
+  if (length >= STRONG_CHARS || (length >= STRONG_MIXED_CHARS && kinds >= 3)) {
     return "strong";
   }
   return "fair";
@@ -58,7 +196,8 @@ export function passwordStrength(password: string): PasswordStrength | null {
 export const PASSWORD_STRENGTH_HINT: Record<PasswordStrength, string> = {
   weak: "Weak password: easy to guess. A longer one is much safer, such as a short sentence of four or more words.",
   fair: "Fair password. A few more words or characters would make it stronger.",
-  strong: "Strong password: long passwords like this are much harder to guess.",
+  strong:
+    "Strong password: it is long and has none of the common words or patterns this page checks for.",
 };
 
 /** The sentence for a typed password, or `""` when nothing is typed. */

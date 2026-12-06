@@ -39,7 +39,8 @@ import { toolFileCeilingMb } from "@/lib/tools/file-ceilings";
  *    a confirmation that differs (pdf-security-permissions.dom.test.tsx).
  *    ADDED 2026-12-06 (audit protect-pdf#5): a line under the new password
  *    (single file and batch, Protect only, aria-live polite) says Weak, Fair
- *    or Strong from its length and kinds of character
+ *    or Strong from its length and kinds of character, counting each common
+ *    word, year, run or key row as one character (review 2026-12-06)
  *    (src/lib/security/password-strength.ts). It never blocks Encrypt PDF;
  *    the panel tests check a typed canary reaches no request, analytics
  *    event, log or storage.
