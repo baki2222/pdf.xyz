@@ -25,6 +25,12 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import JSZip from "jszip";
 import { guides } from "./catalog";
+import {
+  STATEMENT_TEXT_CELLS,
+  STATEMENT_TEXT_CODES,
+  STATEMENT_TEXT_DATES,
+  STATEMENT_TEXT_SUFFIXES,
+} from "./statement-cells";
 import { parseBboxLayout } from "@/lib/workers/pdf-text/parse";
 import { nativeTableExtractDeps } from "@/lib/workers/pdf-text/native";
 import { PdfTextExecError } from "@/lib/workers/pdf-text/errors";
@@ -146,7 +152,94 @@ async function download(
 interface Claim {
   readonly id: string;
   readonly states: RegExp;
-  readonly holds: (one: Downloaded, combined: Downloaded) => string[];
+  readonly holds: (
+    one: Downloaded,
+    combined: Downloaded,
+  ) => string[] | Promise<string[]>;
+}
+
+/**
+ * How each of `cells` is stored in the tables.xlsx a reader downloads: the
+ * ZIP writer's workbook, read back by the separate reader.
+ */
+async function storedAs(
+  cells: readonly string[],
+): Promise<Map<string, "number" | "text">> {
+  const zip = await JSZip.loadAsync(
+    await buildTablesZip([
+      { pageNumber: 1, rows: [["Value"], ...cells.map((c) => [c])] },
+    ]),
+  );
+  const sheet = await readXlsxSheet(
+    await zip.file("tables.xlsx")!.async("uint8array"),
+  );
+  const out = new Map<string, "number" | "text">();
+  sheet.rows.slice(1).forEach((row, i) => {
+    out.set(cells[i]!, row.cells[0]?.type ?? "text");
+  });
+  return out;
+}
+
+/**
+ * The examples the guide NAMES as staying text, each spelled the ways a
+ * statement prints it (a suffix in either case, after a lakh-scale figure).
+ */
+const NAMED_TEXT_EXAMPLES: readonly string[] = [
+  ...STATEMENT_TEXT_SUFFIXES.flatMap((s) => [
+    `1,250.00 ${s}`,
+    `89,310.25 ${s.toUpperCase()}`,
+  ]),
+  ...STATEMENT_TEXT_CODES.map((c) => `${c} 1,250.00`),
+  ...STATEMENT_TEXT_DATES,
+];
+
+/**
+ * Common statement cells that the XLSX writer keeps as TEXT (review of #11,
+ * 2026-12-06: each was run through `parseSheetNumber`). The guide must name
+ * every one of them, by its mark or by its date shape, and every name must
+ * reach one of them (rule 1, both directions).
+ */
+const STATEMENT_TEXT_CORPUS: readonly string[] = [
+  "89,310.25 Cr",
+  "89,310.25 Dr",
+  "1,250.00 CR",
+  "4,310.25 DR",
+  "BDT 1,250.00",
+  "Tk 1,250.00",
+  "Tk 85,000.00",
+  "05-Jan-2026",
+  "31-Dec-2025",
+  "05-01-2026",
+  "05.01.2026",
+  "31.12.2025",
+  "05/01/2026",
+];
+
+/** A date's shape: digits as 0, an English month abbreviation as Mon. */
+const dateShape = (s: string) =>
+  s
+    .replace(/\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/g, "Mon")
+    .replace(/\d/g, "0");
+
+/** Which names of the guide's (suffix, code or date) cover `cell`. */
+function namesFor(cell: string): string[] {
+  const suffix = STATEMENT_TEXT_SUFFIXES.filter((s) =>
+    new RegExp(`\\s${s}$`, "i").test(cell),
+  );
+  const code = STATEMENT_TEXT_CODES.filter((c) => cell.startsWith(`${c} `));
+  const date = STATEMENT_TEXT_DATES.filter(
+    (d) => dateShape(d) === dateShape(cell),
+  );
+  return [...suffix, ...code, ...date];
+}
+
+/** Every guide string that says the amounts are numbers, without the exceptions. */
+function numbersWithoutExceptions(texts: readonly string[]): string[] {
+  return texts.filter(
+    (t) =>
+      /\b(?:stored as numbers|are numbers)\b/i.test(t) &&
+      !t.includes(STATEMENT_TEXT_CELLS),
+  );
 }
 
 const CLAIMS: readonly Claim[] = [
@@ -217,6 +310,16 @@ const CLAIMS: readonly Claim[] = [
     },
   },
   {
+    id: "an amount with Cr or Dr after it or a code before it, and a date such as 05-Jan-2026, stay text",
+    states: /\bamount with\b[^.]*\bstays text\b/i,
+    holds: async () => {
+      const stored = await storedAs(NAMED_TEXT_EXAMPLES);
+      return NAMED_TEXT_EXAMPLES.filter((c) => stored.get(c) !== "text").map(
+        (c) => `"${c}" is stored as a number, yet the guide says it stays text`,
+      );
+    },
+  },
+  {
     id: "Combine tables gives one table, page 2 joined under page 1 without its repeated header",
     states: /\bpage 2\b[^.]*\bjoined\b[^.]*\bheader\b/i,
     holds: (_one, combined) => [
@@ -272,7 +375,7 @@ describe("the bank-statement guide's claims hold for a real statement", () => {
         sentences.filter((s) => claim.states.test(s)).length,
         `the guide never states: ${claim.id}`,
       ).toBeGreaterThan(0);
-      expect(claim.holds(one, combined), claim.id).toEqual([]);
+      expect(await claim.holds(one, combined), claim.id).toEqual([]);
     }
   });
 
@@ -297,21 +400,25 @@ describe("the bank-statement guide's claims hold for a real statement", () => {
     );
     const claim = (id: string) => CLAIMS.find((c) => c.id.startsWith(id))!;
     expect(
-      claim("an amount such as").holds({ ...one, tables: cut }, combined),
+      await claim("an amount such as").holds({ ...one, tables: cut }, combined),
     ).toContain('"250.00" is not an amount the statement prints');
     const shifted = STATEMENT_PAGE_TABLES.map((rows) =>
       rows.map((row) => row.filter((cell, c) => c < 2 || cell !== "")),
     );
     expect(
-      claim("an empty Debit").holds({ ...one, tables: shifted }, combined)
-        .length,
+      (
+        await claim("an empty Debit").holds(
+          { ...one, tables: shifted },
+          combined,
+        )
+      ).length,
     ).toBeGreaterThan(0);
     const titled = [
       [[STATEMENT_BANK, "", "", "", ""], ...STATEMENT_PAGE_TABLES[0]!],
       STATEMENT_PAGE_TABLES[1]!,
     ].map((rows) => rows.map((row) => [...row]));
     expect(
-      claim("the letterhead").holds({ ...one, tables: titled }, combined),
+      await claim("the letterhead").holds({ ...one, tables: titled }, combined),
     ).toEqual([
       `a table holds "${STATEMENT_BANK.split(" ").slice(0, 2).join(" ")}…"`,
     ]);
@@ -329,9 +436,58 @@ describe("the bank-statement guide's claims hold for a real statement", () => {
       await asText.file("tables.xlsx")!.async("uint8array"),
     );
     expect(
-      claim("in tables.xlsx").holds({ ...one, sheet: textSheet }, combined)
-        .length,
+      (
+        await claim("in tables.xlsx").holds(
+          { ...one, sheet: textSheet },
+          combined,
+        )
+      ).length,
     ).toBeGreaterThan(0);
+  });
+
+  it("every sentence that says the amounts are numbers also names what stays text", () => {
+    const texts = strings(guide);
+    // Health: the section and the FAQ answer both say it.
+    expect(
+      texts.filter((t) => /\bstored as numbers\b/i.test(t)).length,
+    ).toBeGreaterThanOrEqual(2);
+    expect(numbersWithoutExceptions(texts)).toEqual([]);
+    // POSITIVE CONTROL: the FAQ answer as first shipped, a flat "Yes".
+    const shipped =
+      "Yes, in tables.xlsx: the amounts are stored as numbers, and a date printed as 05 Jan 2026 is a real date. The CSV files are plain text, so the program that opens them decides.";
+    expect(numbersWithoutExceptions([shipped])).toEqual([shipped]);
+  });
+
+  it("the guide names every common statement cell that stays text, and every name reaches one", async () => {
+    // Health: the corpus is TRUE — each cell really is stored as text.
+    const stored = await storedAs(STATEMENT_TEXT_CORPUS);
+    expect(STATEMENT_TEXT_CORPUS.length).toBeGreaterThanOrEqual(10);
+    expect(
+      STATEMENT_TEXT_CORPUS.filter((c) => stored.get(c) !== "text"),
+    ).toEqual([]);
+    // The guide says it, in its own words, where it says the amounts are
+    // numbers.
+    expect(strings(guide).join(" ")).toContain(STATEMENT_TEXT_CELLS);
+    // Direction 1: every cell is named.
+    expect(
+      STATEMENT_TEXT_CORPUS.filter((c) => namesFor(c).length === 0),
+    ).toEqual([]);
+    // Direction 2: every name reaches a cell.
+    const reached = new Set(STATEMENT_TEXT_CORPUS.flatMap(namesFor));
+    expect(
+      [
+        ...STATEMENT_TEXT_SUFFIXES,
+        ...STATEMENT_TEXT_CODES,
+        ...STATEMENT_TEXT_DATES,
+      ].filter((n) => !reached.has(n)),
+    ).toEqual([]);
+    // POSITIVE CONTROLS: an unnamed shape is caught, and so is a name that
+    // the writer would store as a number.
+    expect(namesFor("USD 1,250.00")).toEqual([]);
+    expect(namesFor("2026-01-05")).toEqual([]);
+    expect((await storedAs(["1,250.00", "05 Jan 2026"])).get("1,250.00")).toBe(
+      "number",
+    );
   });
 
   it("POSITIVE CONTROL: a new sentence about amounts that no claim states is reported", () => {

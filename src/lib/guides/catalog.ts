@@ -413,6 +413,7 @@ import {
   DEFAULT_HTML_RENDER_OPTIONS,
   HTML_MARGINS,
 } from "@/lib/jobs/html-render-options";
+import { STATEMENT_TEXT_CELLS } from "./statement-cells";
 import type { Guide } from "./types";
 
 /**
@@ -7087,7 +7088,7 @@ export const guides: Guide[] = [
           "By default, each page's part of the statement comes back as a table of its own, starting with the header row the page prints, with the Date, Description, Debit, Credit and Balance columns as the statement sets them out.",
           "The bank's name, the account details above the table, notes under it and the page number at the foot are left out: only the table is kept.",
           "An amount such as 1,250.00 stays whole, in one cell: its comma never splits it, and neither does its point. An empty Debit or Credit cell stays empty in its own column, so every figure stays under its heading.",
-          `In tables.xlsx, the amounts are stored as numbers, so a formula can add up a column, and a date printed as 05 Jan 2026 becomes a real date. A date written as ${XLSX_TEXT_EXAMPLE} stays text, since it can be read two ways.`,
+          `In tables.xlsx, the amounts are stored as numbers, so a formula can add up a column, and a date printed as 05 Jan 2026 becomes a real date. ${STATEMENT_TEXT_CELLS}, so convert those columns before you add them up.`,
         ],
       },
       {
@@ -7122,8 +7123,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Will Excel add up the amounts?",
-        answer:
-          "Yes, in tables.xlsx: the amounts are stored as numbers, and a date printed as 05 Jan 2026 is a real date. The CSV files are plain text, so the program that opens them decides.",
+        answer: `For plain figures, yes. In tables.xlsx, the amounts are stored as numbers, and a date printed as 05 Jan 2026 is a real date. ${STATEMENT_TEXT_CELLS}. The CSV files are plain text, so the program that opens them decides.`,
       },
       {
         question: "Why are my transactions split across several sheets?",
@@ -7141,26 +7141,29 @@ export const guides: Guide[] = [
     published: "2026-12-06",
     updated: "2026-12-06",
   },
-  // Added 2026-12-06 (audit catalogue-missing-tools#11): a "signature
-  // generator" / "make an electronic signature" page on Sign PDF's own
-  // signature panel. It promises no signature image download and no
+  // Added 2026-12-06 (audit catalogue-missing-tools#11): a "make an
+  // electronic signature" page on Sign PDF's own signature panel. Its title
+  // is built on what only it covers (photo clean-up, saved signatures, the
+  // kind of signature), not on "sign a PDF", which is how-to-sign-a-pdf's
+  // search; the two link each other through their shared tools. The
+  // "signature generator" and "transparent signature" keywords were dropped
+  // in review: that search wants an image file, which Sign PDF does not give. It promises no signature image download and no
   // certificate signature, because Sign PDF offers neither:
   // signature-guide.test.ts bans those claims while its probe finds no
   // download in the panel, and holds every quoted label to the panel.
   {
     slug: "how-to-make-an-electronic-signature",
-    title: "How to make an electronic signature and sign a PDF",
+    title: "Make an electronic signature: draw, type or use a photo",
     description:
       "Draw or type your signature, or use a photo of it with the paper made see-through, keep it in your browser for next time, and place it on a PDF.",
     tools: ["sign-pdf", "request-signatures"],
     keywords: [
       "make an electronic signature",
       "create a signature online",
-      "signature generator",
       "type my signature",
       "draw a signature online",
-      "remove signature background",
-      "transparent signature from a photo",
+      "sign a pdf with a photo of my signature",
+      "save my signature for next time",
     ],
     intro: [
       `To make an electronic signature, open ${nameOf("sign-pdf")} and add the PDF you want to sign; the signature panel opens above the pages. Draw your signature with a mouse, a pen or a fingertip, type your name and pick a style, or pick a photo or scan of the signature you already use. Then press “Use signature” and click where it goes on the page.`,
@@ -7171,7 +7174,7 @@ export const guides: Guide[] = [
       `Open the ${nameOf("sign-pdf")} tool and drop your PDF on the box, or click it to pick one. The pages appear with the signature panel above them.`,
       `To draw, choose “${SIGNATURE_SOURCE_LABEL.draw}” and sign on the pad with a mouse, a pen or your fingertip. Clear starts again.`,
       `To type, choose “${SIGNATURE_SOURCE_LABEL.type}”, write your name and pick a style: ${signatureStyles}. For a drawn or typed signature, pick the ink: ${signatureInks}.`,
-      "To use the signature you sign with on paper, write it in dark ink on plain white paper, take a photo or scan of it, and pick that image on the third tab. Leave “Remove paper background” ticked, so only the ink lands on the page.",
+      `To use the signature you sign with on paper, write it in dark ink on plain white paper, take a photo or scan of it, choose the tab after “${SIGNATURE_SOURCE_LABEL.type}” and drop the image on the “Drop a signature image” box. Leave “Remove paper background” ticked, so only the ink lands on the page.`,
       "Tick “Save for next time” to keep the signature in this browser, then press “Use signature”.",
       "Click on the page where it goes, drag it into place and drag a corner to resize it. Then press Apply & download to save the signed PDF.",
     ],

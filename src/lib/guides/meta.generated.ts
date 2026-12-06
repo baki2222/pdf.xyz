@@ -898,16 +898,15 @@ export const GUIDE_META: readonly GuideMeta[] = [
   },
   {
     slug: "how-to-make-an-electronic-signature",
-    title: "How to make an electronic signature and sign a PDF",
+    title: "Make an electronic signature: draw, type or use a photo",
     primary: "sign-pdf",
     keywords: [
       "make an electronic signature",
       "create a signature online",
-      "signature generator",
       "type my signature",
       "draw a signature online",
-      "remove signature background",
-      "transparent signature from a photo",
+      "sign a pdf with a photo of my signature",
+      "save my signature for next time",
     ],
   },
 ];
