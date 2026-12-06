@@ -292,6 +292,84 @@ test("split options: by bookmarks cuts at each top-level bookmark's page", async
   ]);
 });
 
+/** A text PDF whose one top-level bookmark holds chapters at `starts`. */
+async function nestedBookPdf(
+  label: string,
+  pages: number,
+  starts: number[],
+): Promise<Uint8Array> {
+  const doc = await PDFDocument.load(await makeTextPdf(label, { pages }));
+  const ctx = doc.context;
+  const pageRefs = doc.getPages().map((p) => p.ref);
+  const rootRef = ctx.nextRef();
+  const bookRef = ctx.nextRef();
+  const refs = starts.map(() => ctx.nextRef());
+  starts.forEach((start, i) => {
+    ctx.assign(
+      refs[i]!,
+      ctx.obj({
+        Title: PDFString.of(`Chapter ${i + 1}`),
+        Parent: bookRef,
+        ...(i > 0 ? { Prev: refs[i - 1]! } : {}),
+        ...(i < refs.length - 1 ? { Next: refs[i + 1]! } : {}),
+        Dest: [pageRefs[start]!, PDFName.of("Fit")],
+      }),
+    );
+  });
+  ctx.assign(
+    bookRef,
+    ctx.obj({
+      Title: PDFString.of("The Book"),
+      Parent: rootRef,
+      Dest: [pageRefs[0]!, PDFName.of("Fit")],
+      First: refs[0]!,
+      Last: refs[refs.length - 1]!,
+      Count: refs.length,
+    }),
+  );
+  ctx.assign(
+    rootRef,
+    ctx.obj({ Type: "Outlines", First: bookRef, Last: bookRef, Count: 1 }),
+  );
+  doc.catalog.set(PDFName.of("Outlines"), rootRef);
+  return doc.save();
+}
+
+test("split options: bookmark level 2 splits a book into the chapters under its title", async ({
+  page,
+}) => {
+  await page.goto("/tools/split-pdf");
+  await stage(page, [
+    pdfPayload("novel.pdf", await nestedBookPdf("novel.pdf", 6, [0, 2, 4])),
+  ]);
+  await expect(page.getByText("novel.pdf", { exact: true })).toBeVisible({
+    timeout: 20_000,
+  });
+  await page.getByRole("button", { name: "By bookmarks" }).click();
+  const levels = page.getByRole("group", { name: "Bookmark level" });
+  await expect(levels).toBeVisible({ timeout: 20_000 });
+  await levels.getByRole("button", { name: "2", exact: true }).click();
+  await page.getByRole("button", { name: /split into 3 files/i }).click();
+  await expect(page.getByRole("heading", { name: /pdf split/i })).toBeVisible({
+    timeout: 20_000,
+  });
+  const zip = await captureDownload(
+    page,
+    page.getByRole("button", { name: /download zip \(3 files\)/i }),
+  );
+  const names = [...(await zipEntries(zip)).keys()].sort();
+  expect(names).toEqual([
+    "novel-1-Chapter 1.pdf",
+    "novel-2-Chapter 2.pdf",
+    "novel-3-Chapter 3.pdf",
+  ]);
+  expect(await partsOf(zip)).toEqual([
+    ["novel.pdf::page-1", "novel.pdf::page-2"],
+    ["novel.pdf::page-3", "novel.pdf::page-4"],
+    ["novel.pdf::page-5", "novel.pdf::page-6"],
+  ]);
+});
+
 test("split options: a PDF without bookmarks greys the mode out with a reason", async ({
   page,
 }) => {

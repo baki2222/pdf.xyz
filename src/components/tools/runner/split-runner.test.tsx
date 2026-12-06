@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 // @native-canvas
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { PDFDocument } from "pdf-lib";
 import { resetAnnouncer } from "@/components/a11y/live-region";
 import { countDigitalSignatures } from "@/lib/pdf/digital-signatures";
@@ -221,6 +227,119 @@ describe("Split PDF · By bookmarks names files after their bookmarks", () => {
     fireEvent.click(box);
     expect(screen.getByText("report-3-pages-4-5.pdf")).toBeInTheDocument();
     expect(screen.queryByText("report-3-Appendix.pdf")).toBeNull();
+  }, 20_000);
+});
+
+/**
+ * Audit split-pdf#7 (2026-12-06): a book whose chapters sit under one title
+ * bookmark split by bookmarks into ONE file. The "Bookmark level" choice
+ * appears when the outline is nested, and level 2 previews one file per
+ * chapter, named after it.
+ */
+describe("Split PDF · By bookmarks at a chosen level", () => {
+  async function book(): Promise<Uint8Array> {
+    const { PDFName, PDFString } = await import("pdf-lib");
+    const doc = await PDFDocument.create();
+    for (let i = 0; i < 6; i++) doc.addPage([300, 400]);
+    const ctx = doc.context;
+    const outlines = ctx.nextRef();
+    const title = ctx.nextRef();
+    const starts = [0, 2, 4];
+    const kids = starts.map(() => ctx.nextRef());
+    starts.forEach((start, i) => {
+      ctx.assign(
+        kids[i]!,
+        ctx.obj({
+          Title: PDFString.of(`Chapter ${i + 1}`),
+          Parent: title,
+          Dest: ctx.obj([doc.getPage(start).ref, PDFName.of("Fit")]),
+          ...(i > 0 ? { Prev: kids[i - 1] } : {}),
+          ...(i < starts.length - 1 ? { Next: kids[i + 1] } : {}),
+        }),
+      );
+    });
+    ctx.assign(
+      title,
+      ctx.obj({
+        Title: PDFString.of("My Book"),
+        Parent: outlines,
+        Dest: ctx.obj([doc.getPage(0).ref, PDFName.of("Fit")]),
+        First: kids[0],
+        Last: kids[kids.length - 1],
+        Count: kids.length,
+      }),
+    );
+    ctx.assign(
+      outlines,
+      ctx.obj({ Type: "Outlines", First: title, Last: title, Count: 1 }),
+    );
+    doc.catalog.set(PDFName.of("Outlines"), outlines);
+    return doc.save();
+  }
+
+  it("level 1 is one file; level 2 previews one file per chapter", async () => {
+    render(
+      <SplitEditor
+        pdf={loaded(await book(), "book.pdf", 6)}
+        onReset={() => {}}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: SPLIT_MODE_LABEL.bookmarks }),
+    );
+    const levels = await screen.findByRole(
+      "group",
+      { name: "Bookmark level" },
+      { timeout: 5_000 },
+    );
+    // Level 1 by default: the one title bookmark, so one file.
+    expect(screen.getByText("book-1-My Book.pdf")).toBeInTheDocument();
+    expect(screen.queryByText("book-1-Chapter 1.pdf")).toBeNull();
+    fireEvent.click(within(levels).getByRole("button", { name: "2" }));
+    for (const name of [
+      "book-1-Chapter 1.pdf",
+      "book-2-Chapter 2.pdf",
+      "book-3-Chapter 3.pdf",
+    ]) {
+      expect(screen.getByText(name)).toBeInTheDocument();
+    }
+    expect(screen.queryByText("book-1-My Book.pdf")).toBeNull();
+  }, 20_000);
+
+  it("a flat outline offers no level choice", async () => {
+    const { PDFName, PDFString } = await import("pdf-lib");
+    const doc = await PDFDocument.create();
+    for (let i = 0; i < 3; i++) doc.addPage([300, 400]);
+    const ctx = doc.context;
+    const outlines = ctx.nextRef();
+    const item = ctx.nextRef();
+    ctx.assign(
+      item,
+      ctx.obj({
+        Title: PDFString.of("Only"),
+        Parent: outlines,
+        Dest: ctx.obj([doc.getPage(1).ref, PDFName.of("Fit")]),
+      }),
+    );
+    ctx.assign(
+      outlines,
+      ctx.obj({ Type: "Outlines", First: item, Last: item, Count: 1 }),
+    );
+    doc.catalog.set(PDFName.of("Outlines"), outlines);
+    render(
+      <SplitEditor
+        pdf={loaded(await doc.save(), "flat.pdf", 3)}
+        onReset={() => {}}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: SPLIT_MODE_LABEL.bookmarks }),
+    );
+    // Health: the outline was read.
+    expect(
+      await screen.findByText("flat-2-Only.pdf", undefined, { timeout: 5_000 }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Bookmark level" })).toBeNull();
   }, 20_000);
 });
 
