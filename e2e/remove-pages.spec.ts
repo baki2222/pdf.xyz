@@ -8,6 +8,7 @@ import {
   PDFArray,
   PDFDict,
   PDFDocument,
+  PDFHexString,
   PDFName,
   PDFRawStream,
   PDFString,
@@ -116,7 +117,11 @@ async function attachmentsOf(bytes: Uint8Array) {
       spec.lookup(PDFName.of("EF"), PDFDict).get(PDFName.of("F")),
     );
     const key = ctx.lookup(pairs.get(i));
-    if (stream instanceof PDFRawStream && key instanceof PDFString) {
+    // pdf-lib writes the name as a hex string; other writers use a literal.
+    if (
+      stream instanceof PDFRawStream &&
+      (key instanceof PDFString || key instanceof PDFHexString)
+    ) {
       files[key.decodeText()] = Buffer.from(
         decodePDFRawStream(stream).decode(),
       ).toString();
