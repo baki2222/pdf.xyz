@@ -53,6 +53,7 @@ import { jobBusyLabel, useWorkerJob, WorkerJobStatus } from "./worker-job";
 import { resumeSecurityJob } from "@/lib/workers/pdf-security-client";
 import { TruncationNotice } from "./truncation-notice";
 import { PlainCitedAnswer } from "./citation-buttons";
+import { CHAT_STARTER_QUESTIONS } from "./chat-starter-questions";
 import type { Job } from "@/lib/jobs/types";
 import { useStagedHandoff } from "./use-staged-handoff";
 import {
@@ -626,6 +627,28 @@ function ChatBuilder({
           className="border-line bg-wash text-fg placeholder:text-muted focus:border-accent/40 rounded-ctl border px-3 py-2 text-sm outline-none"
         />
       </label>
+
+      {/* Before the first question only. A click fills the box and nothing
+          else: the question is sent when the reader presses Ask, exactly as a
+          typed one (chat-starter-questions.ts). */}
+      {transcript.length === 0 && (
+        <div
+          role="group"
+          aria-label="Example questions"
+          className="flex flex-wrap gap-2"
+        >
+          {CHAT_STARTER_QUESTIONS.map((starter) => (
+            <button
+              key={starter}
+              type="button"
+              onClick={() => setQuestion(starter)}
+              className="border-line text-muted hover:text-fg rounded-ctl inline-flex items-center gap-1.5 border px-2.5 py-1.5 text-xs"
+            >
+              {starter}
+            </button>
+          ))}
+        </div>
+      )}
 
       {transcript.length > 0 && (
         <ContextNote

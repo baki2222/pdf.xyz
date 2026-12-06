@@ -38,6 +38,7 @@ import { runChatWithPdf } from "@/lib/workers/chat-with-pdf/engine";
 import { resetTelemetry } from "@/lib/telemetry/track";
 import { chatAnswerOutputName } from "@/lib/jobs/chat-with-pdf";
 import { ChatWithPdfWorkerPanel } from "./chat-with-pdf-worker-panel";
+import { CHAT_STARTER_QUESTIONS } from "./chat-starter-questions";
 import { PAGE_TEXT_LIMIT } from "./ai-result-limits";
 import { pageImageDeps } from "./runner/use-page-image";
 import { observeFor } from "@/tests/time-bound";
@@ -1526,5 +1527,124 @@ describe("ChatWithPdfWorkerPanel: copy and save the conversation", () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(long), {
       timeout: WAIT_MS,
     });
+  });
+});
+
+describe("starter questions (audit chat-with-pdf#6)", () => {
+  /** Everything the driver was handed on `index`, as bytes on the wire would be. */
+  const wire = (index: number) => {
+    const call = runWorkerChatWithPdf.mock.calls.at(index);
+    expect(call).toBeDefined();
+    const body = call![0] as Record<string, unknown>;
+    return JSON.stringify({
+      ...body,
+      bytes: Array.from(body.bytes as Uint8Array),
+    });
+  };
+
+  /** Attach the PDF and wait for Ask to be possible once the box is filled. */
+  async function attach() {
+    const input = document.querySelector('input[type="file"]');
+    fireEvent.change(input!, {
+      target: {
+        files: [
+          new File([new Uint8Array([1, 2, 3])], "invoice.pdf", {
+            type: "application/pdf",
+          }),
+        ],
+      },
+    });
+  }
+
+  it("shows every starter before the first question, and a click only fills the box", async () => {
+    stubStatus();
+    render(<Panel />);
+    const box = (await screen.findByRole(
+      "textbox",
+      {},
+      { timeout: WAIT_MS },
+    )) as HTMLTextAreaElement;
+    await attach();
+    // Health: the corpus is not empty, and each one is on the page.
+    expect(CHAT_STARTER_QUESTIONS.length).toBeGreaterThanOrEqual(3);
+    for (const starter of CHAT_STARTER_QUESTIONS) {
+      expect(screen.getByRole("button", { name: starter })).toBeInTheDocument();
+    }
+    // Settle anything the attach started, then count every request.
+    await waitFor(
+      () =>
+        expect(
+          screen.getByRole("button", { name: /ask the pdf/i }),
+        ).toBeInTheDocument(),
+      { timeout: WAIT_MS },
+    );
+    const fetches = vi.mocked(fetch).mock.calls.length;
+    const measures = measureChatDocument.mock.calls.length;
+
+    fireEvent.click(
+      screen.getByRole("button", { name: CHAT_STARTER_QUESTIONS[1] }),
+    );
+
+    expect(box.value).toBe(CHAT_STARTER_QUESTIONS[1]);
+    // Nothing was sent: no driver call, no fetch, no measurement.
+    expect(runWorkerChatWithPdf).not.toHaveBeenCalled();
+    expect(vi.mocked(fetch).mock.calls.length).toBe(fetches);
+    expect(measureChatDocument.mock.calls.length).toBe(measures);
+  });
+
+  it("the request after Ask is the same one a typed question makes", async () => {
+    const starter = CHAT_STARTER_QUESTIONS[0];
+    stubStatus();
+    runWorkerChatWithPdf.mockImplementation(() =>
+      workerSuccess(starter, "A short summary [p.1]."),
+    );
+
+    // Typed.
+    const typed = render(<Panel />);
+    await screen.findByRole("textbox", {}, { timeout: WAIT_MS });
+    await ask(starter);
+    await waitFor(() => expect(runWorkerChatWithPdf).toHaveBeenCalledTimes(1), {
+      timeout: WAIT_MS,
+    });
+    typed.unmount();
+
+    // Picked.
+    render(<Panel />);
+    await screen.findByRole("textbox", {}, { timeout: WAIT_MS });
+    await attach();
+    fireEvent.click(screen.getByRole("button", { name: starter }));
+    const submit = screen.getByRole("button", { name: /ask the pdf/i });
+    await waitFor(() => expect(submit).not.toBeDisabled(), {
+      timeout: WAIT_MS,
+    });
+    fireEvent.click(submit);
+    await waitFor(() => expect(runWorkerChatWithPdf).toHaveBeenCalledTimes(2), {
+      timeout: WAIT_MS,
+    });
+
+    expect(requestAt(1).question).toBe(starter);
+    expect(wire(1)).toBe(wire(0));
+  });
+
+  it("the starters go away once a question has been asked", async () => {
+    stubStatus();
+    runWorkerChatWithPdf.mockImplementation(() =>
+      workerSuccess("Q", "An answer."),
+    );
+    render(<Panel />);
+    await screen.findByRole("textbox", {}, { timeout: WAIT_MS });
+    // Positive control: present before.
+    expect(
+      screen.getByRole("button", { name: CHAT_STARTER_QUESTIONS[0] }),
+    ).toBeInTheDocument();
+    await ask("Q");
+    await screen.findByText(
+      shownAnswer("An answer."),
+      {},
+      { timeout: WAIT_MS },
+    );
+    expect(
+      screen.queryByRole("button", { name: CHAT_STARTER_QUESTIONS[0] }),
+    ).toBeNull();
   });
 });
