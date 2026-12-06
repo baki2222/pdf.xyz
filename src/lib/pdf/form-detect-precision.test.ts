@@ -1,5 +1,6 @@
 // @native-canvas
 import { describe, expect, it } from "vitest";
+import { expectRatioBelow } from "@/tests/time-bound";
 import {
   PDFDocument,
   PDFName,
@@ -1701,8 +1702,12 @@ describe("composed chain: detect -> proposal -> card -> Create form -> pdf.js, f
 /**
  * The convention of the fix/form-detect-ratios work (PR #384's follow-up):
  * the same work at two sizes k-fold apart, run INTERLEAVED best of 3 after
- * a warm-up, the ratio held under a multiplicative bound, the small side
- * health-checked to take over 1 ms and both sides to classify as expected.
+ * a warm-up, the ratio held under a multiplicative bound and both sides
+ * checked to classify as expected. The ratio goes through time-bound's
+ * `expectRatioBelow`, which refuses a control that measured nothing. (WAS
+ * also "the small side over 1 ms", asserted by the local helper this file
+ * no longer has: a time floor nothing calibrated. The small sides read 56
+ * and 125 ms on 2026-12-06.)
  */
 function interleavedBest<T>(
   fns: readonly (() => T)[],
@@ -1720,19 +1725,40 @@ function interleavedBest<T>(
   return out;
 }
 
-function expectRatioUnder(
-  name: string,
-  num: number,
-  den: number,
-  bound: number,
-): void {
-  const said = `${name}: ratio ${(num / den).toFixed(2)} (bound ${bound})`;
-  if (process.env.GITHUB_ACTIONS === "true")
-    console.log(
-      `[time-bound] ${said} ${num.toFixed(1)} ms / ${den.toFixed(1)} ms`,
-    );
-  expect(den, `${said}: too short to time`).toBeGreaterThan(1);
-  expect(num / den, said).toBeLessThan(bound);
+/**
+ * THE WITNESS for the cost ratios below, which time-bound records in
+ * measure mode until CI calibrates them: how many times the classifier
+ * READ a property of the page's text items, counted by a getter on each
+ * item of a copy of the page. A count, not a time, so no runner's speed
+ * moves it; and every band search reads each item it passes over, however
+ * the loop is written (`filter`, an index loop, a spread), so a search that
+ * walks the whole page per row shows up as reads growing with the square
+ * of the rows.
+ *
+ * Measured 2026-12-06 (1,500 rows against 12,000, classifyPage once each):
+ * fixed code 8.51 (shapes) and 8.52 (box symbols). Mutant, on a COPY of
+ * form-detect.ts: `ySlice` testing every sorted item against the band
+ * instead of starting at the band (the same answers, quadratic) read
+ * 63.58 and 63.73. (WAS a local `expectRatioUnder` that printed its own
+ * `[time-bound]` line and asserted the time ratio, held as seed debt;
+ * audit Q6.)
+ */
+function textReads(page: CardPage): number {
+  let reads = 0;
+  const text = page.text.map((t) => {
+    const copy = {} as CardText;
+    for (const [key, value] of Object.entries(t))
+      Object.defineProperty(copy, key, {
+        enumerable: true,
+        get: () => {
+          reads++;
+          return value as unknown;
+        },
+      });
+    return copy;
+  });
+  classifyPage({ ...page, text });
+  return reads;
 }
 
 describe("cost of the new shapes stays linear in the page's rows", () => {
@@ -1756,6 +1782,8 @@ describe("cost of the new shapes stays linear in the page's rows", () => {
   };
   const K = 8;
   const SMALL = 1500;
+  /** Linear reads about 8 on either page, time and reads alike. */
+  const S3_BOUND = 18;
   // Each test below classifies the small page 4 times and the large page 3
   // times, so the whole test takes far longer than either timed call. On CI
   // the box page took 2,784 ms (run 44906035454) and then 4,438 ms (main run
@@ -1782,7 +1810,19 @@ describe("cost of the new shapes stays linear in the page's rows", () => {
         expect(r.proposals.length + r.counts.capped).toBe(4 * rows);
         expect(r.excluded).toEqual([]);
       }
-      expectRatioUnder("S3 shapes", b!.ms, a!.ms, 18);
+      // The witness (see textReads): the same pages' reads, a count.
+      const reads = [textReads(small), textReads(large)];
+      const readRatio = reads[1]! / reads[0]!;
+      const readsLinear = readRatio < S3_BOUND;
+      expect(
+        readsLinear,
+        `S3 shapes: text reads ${reads.join(" / ")}, ratio ${readRatio.toFixed(2)} (bound ${S3_BOUND})`,
+      ).toBe(true);
+      expectRatioBelow("S3 shapes", b!.ms, a!.ms, S3_BOUND, {
+        detail: `reads ratio ${readRatio.toFixed(2)}`,
+        mode: "measure",
+        witness: "readsLinear",
+      });
     },
     RATIO_TEST_TIMEOUT_MS,
   );
@@ -1824,7 +1864,18 @@ describe("cost of the new shapes stays linear in the page's rows", () => {
         expect(r.proposals.every((x) => x.rule === "box-glyph")).toBe(true);
         expect(r.excluded).toEqual([]);
       }
-      expectRatioUnder("S3 box symbols", b!.ms, a!.ms, 18);
+      const reads = [textReads(small), textReads(large)];
+      const readRatio = reads[1]! / reads[0]!;
+      const readsLinear = readRatio < S3_BOUND;
+      expect(
+        readsLinear,
+        `S3 box symbols: text reads ${reads.join(" / ")}, ratio ${readRatio.toFixed(2)} (bound ${S3_BOUND})`,
+      ).toBe(true);
+      expectRatioBelow("S3 box symbols", b!.ms, a!.ms, S3_BOUND, {
+        detail: `reads ratio ${readRatio.toFixed(2)}`,
+        mode: "measure",
+        witness: "readsLinear",
+      });
     },
     RATIO_TEST_TIMEOUT_MS,
   );

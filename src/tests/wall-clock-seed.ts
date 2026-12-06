@@ -46,16 +46,15 @@ export const WALL_CLOCK_SEED: readonly SeedEntry[] = [
   // `expectRatioUnder`, whose one assertion the detector cannot see: the
   // ratio arrives through a parameter. Still timing checks a slow runner
   // can fail, so they are held by their assertion's text instead
-  // (auditLine 0: the shape landed after the audit). The same for #387's
-  // ratio helper in form-detect-precision.test.ts.
+  // (auditLine 0: the shape landed after the audit). #387's ratio helper
+  // in form-detect-precision.test.ts was held the same way until audit Q6
+  // (2026-12-06) routed its two ratios ("S3 shapes", "S3 box symbols")
+  // through expectRatioBelow in measure mode, each witnessed by a count of
+  // the classifier's reads of the page's text items (`textReads`, which a
+  // whole-page band scan sends from 8.5 to 63.6), so its entry is gone.
   {
     file: "src/lib/pdf/form-detect.test.ts",
     code: "expect(ratio, said).toBeLessThan(bound)",
-    auditLine: 0,
-  },
-  {
-    file: "src/lib/pdf/form-detect-precision.test.ts",
-    code: "expect(num / den, said).toBeLessThan(bound)",
     auditLine: 0,
   },
   {
