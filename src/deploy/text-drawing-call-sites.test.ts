@@ -254,8 +254,10 @@ describe("text-drawing call sites", () => {
     // synthetic bank statement (src/tests/fixtures/bank-statement.ts, drawn
     // through embedDrawingFont) made exactly 56. All 56 members were printed
     // and checked against main at 7ebb795b (55): it is the only new one. A
-    // real member, not a widened scan.
-    expect(drawing.length).toBeLessThan(60);
+    // real member, not a widened scan. First written as < 60, which left
+    // room for three more unreviewed members; tightened in review to the
+    // measurement.
+    expect(drawing.length).toBeLessThan(57);
   });
 
   it("finds the modules that are known to draw text", () => {
