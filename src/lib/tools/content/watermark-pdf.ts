@@ -16,6 +16,7 @@ import {
 } from "@/lib/pdf/watermark";
 import { MIN_READABLE_WATERMARK_PT } from "@/lib/tools/watermark-readability";
 import {
+  MAX_TILES_PER_PAGE,
   STAMP_FONT_FAMILIES,
   STAMP_FONT_LABELS,
   STAMP_POSITIONS,
@@ -205,7 +206,7 @@ const content: ToolContent = {
     },
     {
       title: "Place it",
-      body: `Drag the mark on the Preview to put it anywhere on the page, or move it with the arrow keys from the round handle on it; it is kept whole on the page. Under Placement, click one of the ${POSITION_COUNT} cells to snap it to a corner, an edge or the middle, or tick Tile across the page to repeat the mark in rows; only copies that fit whole on the page are drawn, so a smaller size gives more of them. Tiled, Tile spacing sets how close the copies sit (${TILE_SPACING_NAMES}) and Tile rows lines them up in ${TILE_ROW_NAMES}. Pages and layer opens two more choices: Selected pages takes a list such as 1-3, 5, and Behind content draws the mark under the page's content instead of over it.`,
+      body: `Drag the mark on the Preview to put it anywhere on the page, or move it with the arrow keys from the round handle on it; it is kept whole on the page. Under Placement, click one of the ${POSITION_COUNT} cells to snap it to a corner, an edge or the middle, or tick Tile across the page to repeat the mark in rows; only copies that fit whole on the page are drawn, so a smaller size gives more of them. Tiled, Tile spacing sets how close the copies sit (${TILE_SPACING_NAMES}) and Tile rows lines them up in ${TILE_ROW_NAMES}. A page holds at most ${MAX_TILES_PER_PAGE} copies: when more would fit, they are spread out evenly over the whole page, so on a large page with a small mark Tight can look the same as Normal. Pages and layer opens two more choices: Selected pages takes a list such as 1-3, 5, and Behind content draws the mark under the page's content instead of over it.`,
     },
     {
       title: "Stamp and download",

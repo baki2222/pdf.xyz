@@ -210,3 +210,65 @@ describe("tiled watermark: spacing and rows, read from the saved file", () => {
     }
   });
 });
+
+/**
+ * A page too big for the copy cap (review of fix/audit-w5-w5b, 2026-12-06).
+ *
+ * `tilePlacements` stops at `MAX_TILES_PER_PAGE` copies. It used to stop by
+ * walking the rows from the bottom and returning at the 400th copy, so a
+ * small mark on a large sheet covered only the bottom of the page: A3 at
+ * 16 pt with Tight spacing put all 400 copies below y 227 of 1191. The cap
+ * stays (it keeps the file small); what must hold is that the copies that
+ * are drawn spread over the WHOLE page, read back from the saved file.
+ */
+describe("tiled watermark: a page that reaches the copy cap is still covered", () => {
+  const A3: [number, number] = [842, 1191];
+
+  for (const spacing of ["tight", "normal"] as const) {
+    it(`A3 at 16 pt, ${spacing}: copies reach the top and the bottom of the page`, async () => {
+      const report = await watermarkPdf(await blankPdf(A3), TEXT, {
+        position: "tile",
+        fontSize: 16,
+        rotation: 45,
+        tiling: { spacing },
+      });
+      const found = await copies(report.bytes, TEXT);
+      // Health: this input really does reach the cap's neighbourhood, so
+      // the case exercises the capped path and not a page with room to spare.
+      expect(found.length).toBe(report.placements);
+      expect(found.length).toBeGreaterThan(200);
+      expect(found.length).toBeLessThanOrEqual(400);
+      const ys = found.map((c) => c.y);
+      const xs = found.map((c) => c.x);
+      expect(Math.min(...ys)).toBeLessThan(A3[1] * 0.15);
+      expect(Math.max(...ys)).toBeGreaterThan(A3[1] * 0.8);
+      expect(Math.min(...xs)).toBeLessThan(A3[0] * 0.2);
+      expect(Math.max(...xs)).toBeGreaterThan(A3[0] * 0.7);
+      // Even, not just stretched: every horizontal band of the page has copies.
+      for (let band = 0; band < 5; band += 1) {
+        const lo = (A3[1] * band) / 5;
+        const hi = (A3[1] * (band + 1)) / 5;
+        expect(
+          ys.some((y) => y >= lo && y < hi),
+          `band ${band}`,
+        ).toBe(true);
+      }
+    });
+  }
+
+  it("the engine covers A0 at 40 pt with Tight spacing, top to bottom", () => {
+    const placements = tilePlacements({
+      box: { x: 0, y: 0, width: 2384, height: 3370 },
+      pageRotation: 0,
+      width: 120,
+      height: 40,
+      tilt: 45,
+      spacing: 0.35,
+    });
+    expect(placements.length).toBeLessThanOrEqual(400);
+    expect(placements.length).toBeGreaterThan(200);
+    const ys = placements.map((p) => p.y);
+    expect(Math.min(...ys)).toBeLessThan(3370 * 0.15);
+    expect(Math.max(...ys)).toBeGreaterThan(3370 * 0.8);
+  });
+});

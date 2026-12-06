@@ -362,10 +362,45 @@ export interface TileLayout {
 export function tilePlacements(
   input: PlaceTiltedInput & TileLayout,
 ): StampPlacement[] {
+  // A lattice with more whole copies than the cap is spread out until it
+  // fits, so the copies that are drawn still cover the whole page instead of
+  // stopping part-way up it. A page with room to spare draws at the first
+  // try, exactly as before (watermark-tiling.test.ts holds both).
+  let spacing = input.spacing ?? 1;
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    const fitted = tileLattice(input, spacing);
+    if (fitted) return fitted;
+    spacing = Math.max(
+      spacing * 1.08 + 0.02,
+      attempt === 0 ? cappedSpacing(input) : 0,
+    );
+  }
+  return [];
+}
+
+/**
+ * A first guess at the spacing that brings a too-full page near the cap:
+ * the gap g with (w + g)(h + g) = page area / cap, as a multiple of the
+ * usual gap, less 10% so the search climbs to it rather than past it.
+ */
+function cappedSpacing(input: PlaceTiltedInput): number {
   const { width: vw, height: vh } = viewerSize(input.box, input.pageRotation);
   const w = input.width;
   const h = input.height;
-  const gap = (0.5 * h + 0.15 * w) * (input.spacing ?? 1);
+  const cell = (vw * vh) / MAX_TILES_PER_PAGE;
+  const g = (-(w + h) + Math.sqrt((w - h) ** 2 + 4 * cell)) / 2;
+  const base = 0.5 * h + 0.15 * w;
+  return base > 0 ? (0.9 * g) / base : 0;
+}
+
+function tileLattice(
+  input: PlaceTiltedInput & TileLayout,
+  spacing: number,
+): StampPlacement[] | null {
+  const { width: vw, height: vh } = viewerSize(input.box, input.pageRotation);
+  const w = input.width;
+  const h = input.height;
+  const gap = (0.5 * h + 0.15 * w) * spacing;
   const stepU = w + gap;
   const stepN = h + gap;
   const rad = (input.tilt * Math.PI) / 180;
@@ -400,7 +435,7 @@ export function tilePlacements(
         });
         if (!whole) continue;
         centres.push({ cx, cy });
-        if (centres.length >= MAX_TILES_PER_PAGE) return centres;
+        if (centres.length > MAX_TILES_PER_PAGE) return null;
       }
     }
     return centres;
@@ -409,12 +444,14 @@ export function tilePlacements(
   // symmetric layout; then the three half-step offsets, which fit more
   // copies on a page whose size falls between two rows.
   let best = lattice(0, 0);
+  if (!best) return null;
   for (const [pu, pn] of [
     [0.5, 0],
     [0, 0.5],
     [0.5, 0.5],
   ] as const) {
     const next = lattice(pu, pn);
+    if (!next) return null;
     if (next.length > best.length) best = next;
   }
   return best.map(({ cx, cy }) => placeTiltedAt({ ...input, cx, cy }));
