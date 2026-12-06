@@ -20,6 +20,7 @@
  *    upload; the structured-data guard pins that relationship.
  */
 import { TOOL_HOW } from "./catalog-how";
+import { CUSTOM_DPI_CEILING_SENTENCE } from "./raster-custom-copy";
 import { AI_INPUT_LIMITS, DEFAULT_RETENTION } from "@/lib/jobs/types";
 import { TRANSLATE_MAX_INPUT_CHARS } from "@/lib/jobs/translate-limits";
 import { CHAT_TOOL_SLUG } from "@/lib/jobs/chat-with-pdf";
@@ -137,8 +138,8 @@ import {
   TEXT_TAB_STOP,
 } from "@/lib/pdf/text-page-options";
 import {
+  BLACK_WHITE_HINT,
   RASTER_COLORS,
-  RASTER_MAX_DEVICE_PX,
   RASTER_PREVIEW_LIMIT,
   RASTER_RESOLUTION_CHOICES,
   pageImageName,
@@ -499,6 +500,9 @@ export const MARKDOWN_SYNTAX_FACT = (() => {
 const PDF_TO_MARKDOWN_HEADING_PERCENT = Math.round(
   (HEADING_SIZE_RATIO - 1) * 100,
 );
+
+/** The Black & white chip's label, as the runner draws it. */
+const BLACK_WHITE_LABEL = RASTER_COLORS.find((c) => c.id === "bw")!.label;
 
 /** PDF to JPG / PNG: the presets, and what one page becomes. */
 function rasterFact(slug: string): ToolFact {
@@ -1432,7 +1436,7 @@ function runnerFaq(tool: Tool): ToolFaqEntry[] {
       return [
         {
           question: `What resolution are the ${ext} images?`,
-          answer: `You choose: ${RASTER_RESOLUTION_CHOICES}. Higher DPI gives sharper, larger files. Neither side of a rendered page may exceed ${RASTER_MAX_DEVICE_PX.toLocaleString("en-US")} pixels, so a very large page is rendered below the preset.`,
+          answer: `You choose: ${RASTER_RESOLUTION_CHOICES}. Higher DPI gives sharper, larger files. ${CUSTOM_DPI_CEILING_SENTENCE} A larger page is rendered lower at the presets too.`,
         },
         {
           question: `Do I get one ${ext} or a ZIP?`,
@@ -1444,10 +1448,14 @@ function runnerFaq(tool: Tool): ToolFaqEntry[] {
         },
         {
           question: `Can I save the ${ext} images in black and white?`,
+          // HISTORY: until the review of audit pdf-to-jpg#7 / pdf-to-png#3
+          // (2026-12-06) both answers said "Yes. Choose Grayscale ...",
+          // beside the new Black & white chip; raster-page-claims.test.ts
+          // reads the served answer for the chip's label and its hint.
           answer:
             format === "jpg"
-              ? "Yes. Choose Grayscale and every page is saved as a single-channel grayscale JPEG — genuinely grey in the file, not colour with the saturation turned down — which is also smaller than the colour version."
-              : "Yes. Choose Grayscale and every page is rendered in shades of grey. The PNG keeps the browser's usual colour format, so it holds grey pixels rather than a single grey channel; it is still lossless.",
+              ? `Yes. Choose Grayscale for shades of grey: each page is saved as a single-channel grayscale JPEG, which is also smaller than the colour version. Choose ${BLACK_WHITE_LABEL} for pure black and white. ${BLACK_WHITE_HINT.jpg}`
+              : `Yes. Choose ${BLACK_WHITE_LABEL} for pure black and white. ${BLACK_WHITE_HINT.png} Choose Grayscale for shades of grey instead; that PNG keeps the browser's usual colour format, so it holds grey pixels rather than a single grey channel, and it is still lossless.`,
         },
       ];
     }

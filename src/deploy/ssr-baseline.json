@@ -1869,7 +1869,7 @@
     },
     "guides/how-to-convert-a-text-file-to-pdf.html": {
       "title": "How to convert a text file (TXT) to PDF — pdf.xyz",
-      "description": "Turn a .txt file or pasted text into a paginated PDF with a heading and a page count on every page, made in your browser. No account needed.",
+      "description": "Turn a .txt file or pasted text into a paginated PDF with a page count and an optional heading on every page, made in your browser. No account needed.",
       "canonical": "https://pdf.xyz/guides/how-to-convert-a-text-file-to-pdf",
       "robots": "index, follow",
       "h1": ["How to convert a text file (TXT) to PDF"],
@@ -3279,7 +3279,7 @@
     },
     "guides/how-to-convert-pdf-to-png.html": {
       "title": "How to convert a PDF to PNG images — pdf.xyz",
-      "description": "Save PDF pages as lossless PNG images at 96, 150 or 300 DPI, every page or only the ones you pick, in colour or grayscale. Your PDF stays on your device.",
+      "description": "Save PDF pages as lossless PNG images at a DPI you choose, all pages or only some, in colour, grayscale or black and white. Your PDF stays on your device.",
       "canonical": "https://pdf.xyz/guides/how-to-convert-pdf-to-png",
       "robots": "index, follow",
       "h1": ["How to convert a PDF to PNG images"],
@@ -13891,7 +13891,7 @@
     },
     "tools/pdf-to-png.html": {
       "title": "PDF to PNG Converter — Runs in Your Browser — pdf.xyz",
-      "description": "Turn every PDF page into a lossless PNG at 96, 150 or 300 DPI. Rendering happens on your device with no upload, and a multi-page PDF downloads as one ZIP.",
+      "description": "Turn every PDF page into a lossless PNG at 96, 150 or 300 DPI, or a DPI you type. It runs on your device with no upload; several pages download as one ZIP.",
       "canonical": "https://pdf.xyz/tools/pdf-to-png",
       "robots": "index, follow",
       "h1": ["PDF to PNG"],

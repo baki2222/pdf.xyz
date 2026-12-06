@@ -104,7 +104,6 @@ import {
   RASTER_RESOLUTION_CHOICES,
   RASTER_RESOLUTIONS,
   RASTER_COLORS,
-  RASTER_RESOLUTION_DPIS,
   pageImageName,
   rasterCapInches,
   resolutionById,
@@ -127,6 +126,10 @@ import { LENGTH_UNITS } from "@/lib/pdf/length-units";
 import { MIN_CROP_DIMENSION } from "@/lib/pdf/page-geometry";
 import { AUTO_CROP_PAD_PT } from "@/lib/pdf/auto-crop";
 import { MAX_HISTORY } from "@/components/tools/runner/organize-history";
+import {
+  TEXT_HEADING_LABEL,
+  TEXT_SHOW_HEADING_LABEL,
+} from "@/components/tools/runner/text-heading-copy";
 import {
   DEFAULT_OCR_LANGUAGE,
   OCR_OUTPUT_MODES,
@@ -180,7 +183,12 @@ import {
   HTML_ZIP_PAGE_CHOICE_SENTENCES,
   HTML_ZIP_MAX_UNPACKED_BYTES,
 } from "@/lib/workers/html-render/zip-config";
-import { MAX_SCAN_SIDE_PX, SCAN_PAGE_SIZES } from "@/lib/pdf/scan-to-pdf";
+import {
+  MAX_SCAN_SIDE_PX,
+  SCAN_MARGINS,
+  SCAN_ORIENTATIONS,
+  SCAN_PAGE_SIZES,
+} from "@/lib/pdf/scan-to-pdf";
 import { SCAN_ENHANCEMENTS } from "@/lib/pdf/scan-enhance";
 import { METADATA_DATE_FIELDS, METADATA_TEXT_FIELDS } from "@/lib/pdf/metadata";
 import {
@@ -621,6 +629,14 @@ const SCAN_FIXED_SIZES = listAnd(
   SCAN_PAGE_SIZES.filter((s) => s.id !== "fit").map((s) => s.label),
 );
 const SCAN_LONG_SIDE = MAX_SCAN_SIDE_PX.toLocaleString("en-US");
+const SCAN_NO_MARGIN = labelOf(SCAN_MARGINS, "none");
+const SCAN_SOME_MARGIN = listOr(
+  SCAN_MARGINS.filter((m) => m.id !== "none").map((m) => m.label),
+);
+const SCAN_AUTO = labelOf(SCAN_ORIENTATIONS, "auto");
+const SCAN_FIXED_TURNS = listOr(
+  SCAN_ORIENTATIONS.filter((o) => o.id !== "auto").map((o) => o.label),
+);
 
 /** Edit PDF Metadata's fields, as its Document properties section labels them. */
 const METADATA_TEXT_NAMES = listAnd(METADATA_TEXT_FIELDS.map((f) => f.label));
@@ -817,6 +833,7 @@ const PDFA_EXAMPLE_OUT = pdfaOutputName("report.pdf");
  */
 const PNG_COLOUR = labelOf(RASTER_COLORS, "color");
 const PNG_GRAY = labelOf(RASTER_COLORS, "gray");
+const PNG_BW = labelOf(RASTER_COLORS, "bw");
 const PNG_SCREEN = rasterPreset("screen");
 const PNG_PRINT = rasterPreset("print");
 const PNG_PRINT_CAP_IN = rasterCapInches(PNG_PRINT.dpi, RASTER_MAX_DEVICE_PX);
@@ -1574,7 +1591,7 @@ export const guides: Guide[] = [
       "Open the PDF to JPG tool, or PDF to PNG for lossless images.",
       "Add your PDF. It is read in your browser, and the file stays on your device.",
       `Under Resolution, pick ${RASTER_RESOLUTION_CHOICES}.`,
-      `Under Pages, keep All pages, or click Select pages and type the pages you want, such as 1-3, 5, or press them on the thumbnails drawn below the box. Under Colour, keep ${PNG_COLOUR} or pick ${PNG_GRAY}.`,
+      `Under Pages, keep All pages, or click Select pages and type the pages you want, such as 1-3, 5, or press them on the thumbnails drawn below the box. Under Colour, keep ${PNG_COLOUR} or pick ${PNG_GRAY} or ${PNG_BW}.`,
       "Render the pages. A progress count shows each page as it is drawn.",
       `Download the result: a single page saves as one image, and several pages save as one ZIP with an image for each page. Each of the first ${RASTER_PREVIEW_LIMIT} pages can also be saved on its own from its preview.`,
     ],
@@ -1647,7 +1664,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-27",
-    updated: "2026-11-08",
+    updated: "2026-12-06",
   },
   {
     slug: "how-to-rotate-a-pdf",
@@ -3903,13 +3920,14 @@ export const guides: Guide[] = [
         body: [
           `${SCAN_ORIGINAL} keeps the photo's colours, which suits a page with a coloured stamp, a photo or highlighter you need to see. ${SCAN_DOCUMENT} is the starting choice: it makes the page grayscale and stretches the contrast, so off-white paper becomes white and faint print becomes dark, while keeping the grey tones of a pencil note or a signature.`,
           `${SCAN_BW} turns every pixel pure black or pure white and gives the smallest file, which makes it the best choice for typed text. Each pixel is compared with the brightness of the area around it rather than with one fixed level, so a shadow across one corner of the paper still reads as paper instead of turning black.`,
+          `The Clean-up choice sets every page. Each page in the Pages list also has its own Clean-up list, so a page with a coloured stamp can stay ${SCAN_ORIGINAL} among pages of typed text; pressing a Clean-up choice again sets every page once more.`,
         ],
       },
       {
         id: "page-size",
         heading: "Page size and sharpness",
         body: [
-          `On ${SCAN_FIXED_SIZES} each photo is scaled to fit the page, centred, with its proportions kept and no margin added, and the page turns landscape for a wide photo. ${SCAN_FIT} gives each page the photo's own shape instead.`,
+          `On ${SCAN_FIXED_SIZES} each photo is scaled to fill the space inside the margin, centred, with its proportions kept. Margin starts at ${SCAN_NO_MARGIN}, so the photo reaches the edge of the page; ${SCAN_SOME_MARGIN} leaves white space around it. Orientation starts at ${SCAN_AUTO}, which turns the page landscape for a wide photo; ${SCAN_FIXED_TURNS} makes every page the same. ${SCAN_FIT} gives each page the photo's own shape instead, with the margin around it.`,
           `Each photo is scaled so its long side is at most ${SCAN_LONG_SIDE} pixels before it is saved. That is sharp enough to read and print a full page, and it keeps a many-page scan small enough to send by email. Photos up to ${ceilingMb("scan-to-pdf")} MB each are accepted.`,
         ],
       },
@@ -3918,7 +3936,7 @@ export const guides: Guide[] = [
         heading: "When another tool is the better fit",
         body: [
           `The pages of the PDF are pictures, so their text cannot be searched or copied. To add a searchable text layer, run the finished PDF through ${nameOf("ocr-pdf")}; unlike this tool, it runs on pdf.xyz's secure server.`,
-          `If you are turning ordinary photos into a PDF rather than scanning paper, such as holiday pictures or screenshots, ${nameOf("jpg-to-pdf")} keeps them as they are and lets you choose a margin around each one, where this tool fills the page and cleans up the light.`,
+          `If you are turning ordinary photos into a PDF rather than scanning paper, such as holiday pictures or screenshots, ${nameOf("jpg-to-pdf")} keeps them as they are, where this tool cleans up the light so each photo looks like a scanned page.`,
         ],
       },
     ],
@@ -3948,7 +3966,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-30",
-    updated: "2026-11-29",
+    updated: "2026-12-06",
   },
   {
     slug: "how-to-edit-pdf-metadata",
@@ -5537,7 +5555,7 @@ export const guides: Guide[] = [
   {
     slug: "how-to-convert-pdf-to-png",
     title: "How to convert a PDF to PNG images",
-    description: `Save PDF pages as lossless PNG images at ${RASTER_RESOLUTION_DPIS} DPI, every page or only the ones you pick, in colour or grayscale. Your PDF stays on your device.`,
+    description: `Save PDF pages as lossless PNG images at a DPI you choose, all pages or only some, in colour, grayscale or black and white. Your PDF stays on your device.`,
     tools: ["pdf-to-png", "pdf-to-jpg", "extract-images"],
     keywords: [
       "how to convert pdf to png",
@@ -5556,7 +5574,7 @@ export const guides: Guide[] = [
       `Open the ${nameOf("pdf-to-png")} tool.`,
       "Drop your PDF on the panel that says “Drop your PDF here, or browse”, or click it to choose the file. Its name, page count and size appear once it has loaded.",
       `Under Resolution, pick ${RASTER_RESOLUTION_CHOICES}.`,
-      `Under Pages, keep All pages, or click Select pages and type the pages you want, such as 1-3, 5, or press them on the thumbnails drawn below the box. Under Colour, keep ${PNG_COLOUR} or pick ${PNG_GRAY}.`,
+      `Under Pages, keep All pages, or click Select pages and type the pages you want, such as 1-3, 5, or press them on the thumbnails drawn below the box. Under Colour, keep ${PNG_COLOUR} or pick ${PNG_GRAY} or ${PNG_BW}.`,
       "Press the Render button. It counts the pages it will draw, so it reads Render 3 pages when three are chosen, and a progress count follows each page.",
       `Press Download PNG for a single page, or Download ZIP when there are several. Each of the first ${RASTER_PREVIEW_LIMIT} pages also has its own download button on its preview.`,
     ],
@@ -5575,7 +5593,7 @@ export const guides: Guide[] = [
         heading: "Choosing pages and colour",
         body: [
           `Select pages takes single pages and ranges separated by commas, the same way ${nameOf("extract-pages")} reads them: 1-3, 5 gives four pages, and 8- runs from page eight to the end. Only those pages are rendered, and the Render button counts them.`,
-          `${PNG_GRAY} draws the pages in shades of gray instead of ${PNG_COLOUR.toLowerCase()}. The files are still ordinary PNGs holding gray pixels, not one-channel grayscale images. If you need a gray PDF rather than images, ${nameOf("grayscale-pdf")} makes one.`,
+          `${PNG_GRAY} draws the pages in shades of gray instead of ${PNG_COLOUR.toLowerCase()}. The files are still ordinary PNGs holding gray pixels, not one-channel grayscale images. ${PNG_BW} cuts each page into pure black and white and saves it as a true 1-bit PNG, far smaller for pages of text. If you need a gray PDF rather than images, ${nameOf("grayscale-pdf")} makes one.`,
         ],
       },
       {
@@ -5619,7 +5637,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-08",
+    updated: "2026-12-06",
   },
   {
     slug: "how-to-convert-pdf-to-text",
@@ -6243,7 +6261,7 @@ export const guides: Guide[] = [
     slug: "how-to-convert-a-text-file-to-pdf",
     title: "How to convert a text file (TXT) to PDF",
     description:
-      "Turn a .txt file or pasted text into a paginated PDF with a heading and a page count on every page, made in your browser. No account needed.",
+      "Turn a .txt file or pasted text into a paginated PDF with a page count and an optional heading on every page, made in your browser. No account needed.",
     tools: ["text-to-pdf", "markdown-to-pdf", "merge-pdf"],
     keywords: [
       "how to convert txt to pdf",
@@ -6255,13 +6273,14 @@ export const guides: Guide[] = [
     ],
     intro: [
       `To convert a text file to PDF, open ${nameOf("text-to-pdf")}, drop your .txt file on the page or paste the text into the Text content box, press Create PDF, then press Download PDF. You get a paginated PDF. The paper starts on ${imageDefaultPaperCopy()}.`,
-      `Every page carries a small heading, the file's name without its extension, or “text” for pasted text, and a page-of-total count in the footer. Long lines wrap at spaces, a word too long for one line is broken, ${TEXT_TAB_PHRASE}, and blank lines and leading indentation are kept. ${TEXT_PAGE_SETUP_SENTENCE} The font is fixed.`,
+      `Every page carries a small heading, the file's name without its extension, or “text” for pasted text, unless, converting one file, you type another in the ${TEXT_HEADING_LABEL} box or turn off ${TEXT_SHOW_HEADING_LABEL}, and a page-of-total count in the footer. Long lines wrap at spaces, a word too long for one line is broken, ${TEXT_TAB_PHRASE}, and blank lines and leading indentation are kept. ${TEXT_PAGE_SETUP_SENTENCE} The font is fixed.`,
       `The PDF is made in your browser, so your text stays on your device and there is no account to create. The text can be up to ${MAX_SOURCE_MB} MB.`,
     ],
     steps: [
       `Open the ${nameOf("text-to-pdf")} tool.`,
       "Drop a text file on the box that says “Drop text files here, or browse”, or click browse to choose one. Loading a file replaces whatever is in the box; two or more files open a batch list instead, one PDF per file or one combined PDF.",
       "Or paste or type straight into the Text content box. The figure beside its heading counts the characters and the size as you go, and you can edit the text before converting.",
+      `To change the heading of one file, type it in the ${TEXT_HEADING_LABEL} box below the text; clear it or turn off ${TEXT_SHOW_HEADING_LABEL} to leave it off the pages. The heading is saved as the PDF's Title, or the file's name if you cleared the box.`,
       `To change the paper size, orientation, text size or margins, use ${TEXT_PAGE_SETUP_LABELS.pageSize}, ${TEXT_PAGE_SETUP_LABELS.orientation}, ${TEXT_PAGE_SETUP_LABELS.fontSize} and ${TEXT_PAGE_SETUP_LABELS.margin} below the box.`,
       "Press Create PDF. The button reads Creating PDF… while the pages are set.",
       `Under “PDF created”, press Download PDF. notes.txt is saved as ${TXT_EXAMPLE_OUT}, and pasted text as ${TXT_PASTED_OUT}.`,
@@ -6281,7 +6300,7 @@ export const guides: Guide[] = [
         heading: "Fonts, columns and other scripts",
         body: [
           `Western European text is set in Courier, one of the fonts PDF readers supply themselves, so nothing is fetched or embedded. ${monospaceClaimSentence()} Where Courier cannot draw a character but that face can, as with Polish or Russian letters, the monospace face is fetched from pdf.xyz's own site and embedded, so columns lined up with spaces stay lined up as long as each line fits the page width.`,
-          `Any other character, in the text or in the file's name, moves the whole body to a proportional Noto face, and space-aligned columns then stop lining up. The scripts the bundled faces draw are ${DRAWN_SCRIPTS}. ${RTL_REFUSED} text and emoji stop the conversion with an explanation, and so does a mix of scripts that need different fonts, such as Chinese and Bengali in one file. Nothing is swapped for a placeholder.`,
+          `Any other character, in the text or in a shown heading, moves the whole body to a proportional Noto face, and space-aligned columns then stop lining up. The scripts the bundled faces draw are ${DRAWN_SCRIPTS}. ${RTL_REFUSED} text and emoji stop the conversion with an explanation, and so does a mix of scripts that need different fonts, such as Chinese and Bengali in one file. Nothing is swapped for a placeholder.`,
         ],
       },
       {
@@ -6297,7 +6316,7 @@ export const guides: Guide[] = [
       {
         question: "Is my text sent to a server?",
         answer:
-          "No. The PDF is made in your browser tab, and the text stays on your device. The only thing the page may fetch from pdf.xyz is a font file, when your text or file name needs characters beyond Western European, and that request carries none of your words.",
+          "No. The PDF is made in your browser tab, and the text stays on your device. The only thing the page may fetch from pdf.xyz is a font file, when your text or a shown heading needs characters beyond Western European, and that request carries none of your words.",
       },
       {
         question: "How large a text file can I convert?",
@@ -6306,7 +6325,7 @@ export const guides: Guide[] = [
       {
         question:
           "Can I make the PDF on A4 paper, in landscape or with bigger text?",
-        answer: `Yes. ${TEXT_PAGE_SETUP_SENTENCE} The font is fixed, and the page heading is also the document's Title property. For more control over the look, write Markdown and use ${nameOf("markdown-to-pdf")}.`,
+        answer: `Yes. ${TEXT_PAGE_SETUP_SENTENCE} The font is fixed, and the heading is also the document's Title property, even when you turn off ${TEXT_SHOW_HEADING_LABEL} for a single file. For more control over the look, write Markdown and use ${nameOf("markdown-to-pdf")}.`,
       },
       {
         question: "Which languages come out correctly?",
@@ -6319,7 +6338,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-29",
+    updated: "2026-12-06",
   },
   {
     slug: "how-to-prepare-a-pdf-for-others-to-sign",
