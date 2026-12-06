@@ -201,17 +201,34 @@ export function SplitEditor({
     };
   }, [pdf.bytes]);
 
-  const noBookmarks = marks !== null && !marks.some((m) => m.level === 1);
+  // Offered when ANY level has a bookmark that opens a page: a book's title
+  // bookmark often opens nothing and only holds the chapters (review of
+  // split-pdf#7, 2026-12-06: this asked for level 1 and greyed that out).
+  const noBookmarks = marks !== null && marks.length === 0;
   // The levels this PDF has bookmarks at, top first: the choice is offered
   // only when there is more than one.
   const bookmarkLevels = useMemo(
     () => [...new Set((marks ?? []).map((m) => m.level))].sort((a, b) => a - b),
     [marks],
   );
-  const levelMarks = useMemo(
-    () => marks?.filter((m) => m.level === bookmarkLevel) ?? null,
-    [marks, bookmarkLevel],
-  );
+  // The level chosen, or the shallowest one this PDF has.
+  const level = bookmarkLevels.includes(bookmarkLevel)
+    ? bookmarkLevel
+    : (bookmarkLevels[0] ?? 1);
+  // Every bookmark down to the level: a childless top-level bookmark (an
+  // appendix) still starts a file at level 2. Two on one page start one
+  // file, named after the deeper one (a chapter, not its part).
+  const levelMarks = useMemo(() => {
+    if (!marks) return null;
+    const byPage = new Map<number, OutlineBookmark>();
+    for (const m of marks) {
+      const seen = byPage.get(m.pageIndex);
+      if (m.level <= level && (!seen || m.level > seen.level)) {
+        byPage.set(m.pageIndex, m);
+      }
+    }
+    return [...byPage.values()];
+  }, [marks, level]);
   const targetBytes = Number(targetMb) * SPLIT_MB;
   const size = Number(sizeInput);
   const sizeValid =
@@ -510,8 +527,8 @@ export function SplitEditor({
         </div>
         {noBookmarks && (
           <p id={bookmarksNoteId} className="text-muted mt-2 text-xs">
-            By bookmarks is unavailable: this PDF has no top-level bookmarks
-            that open one of its pages.
+            By bookmarks is unavailable: none of this PDF&apos;s bookmarks, down
+            to level 3, opens one of its pages.
           </p>
         )}
       </RunnerSection>
@@ -647,9 +664,9 @@ export function SplitEditor({
       )}
       {mode === "bookmarks" && marks !== null && marks.length > 0 && (
         <p className="text-muted text-sm">
-          {bookmarkLevel === 1
+          {level === 1
             ? "A new file starts at each top-level bookmark's page."
-            : `A new file starts at the page of each bookmark at level ${bookmarkLevel}, the bookmarks ${bookmarkLevel === 2 ? "inside the top-level ones" : `inside the level-${bookmarkLevel - 1} ones`}.`}{" "}
+            : `A new file starts at the page of every bookmark down to level ${level}. When two start on the same page, the file is named after the deeper one.`}{" "}
           Pages before the first bookmark become a file of their own.
         </p>
       )}
@@ -663,14 +680,14 @@ export function SplitEditor({
             aria-labelledby={levelLabelId}
             className="flex flex-wrap gap-2"
           >
-            {bookmarkLevels.map((level) => (
+            {bookmarkLevels.map((choice) => (
               <ChipButton
-                key={level}
-                onClick={() => setBookmarkLevel(level)}
+                key={choice}
+                onClick={() => setBookmarkLevel(choice)}
                 disabled={busy}
-                active={level === bookmarkLevel}
+                active={choice === level}
               >
-                {level === 1 ? "1 (top level)" : String(level)}
+                {choice === 1 ? "1 (top level)" : String(choice)}
               </ChipButton>
             ))}
           </div>

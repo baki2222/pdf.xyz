@@ -306,6 +306,151 @@ describe("Split PDF · By bookmarks at a chosen level", () => {
     expect(screen.queryByText("book-1-My Book.pdf")).toBeNull();
   }, 20_000);
 
+  /** An outline from a tree: `page` absent is a bookmark that opens nothing. */
+  type Mark = { title: string; page?: number; kids?: Mark[] };
+  async function outlined(pages: number, tree: Mark[]): Promise<Uint8Array> {
+    const { PDFName, PDFString } = await import("pdf-lib");
+    const doc = await PDFDocument.create();
+    for (let i = 0; i < pages; i++) doc.addPage([300, 400]);
+    const ctx = doc.context;
+    const write = (marks: Mark[], parent: ReturnType<typeof ctx.nextRef>) => {
+      const refs = marks.map(() => ctx.nextRef());
+      marks.forEach((m, i) => {
+        const kids = m.kids ? write(m.kids, refs[i]!) : [];
+        ctx.assign(
+          refs[i]!,
+          ctx.obj({
+            Title: PDFString.of(m.title),
+            Parent: parent,
+            ...(m.page === undefined
+              ? {}
+              : { Dest: ctx.obj([doc.getPage(m.page).ref, PDFName.of("Fit")]) }),
+            ...(i > 0 ? { Prev: refs[i - 1] } : {}),
+            ...(i < marks.length - 1 ? { Next: refs[i + 1] } : {}),
+            ...(kids.length > 0
+              ? { First: kids[0], Last: kids.at(-1), Count: kids.length }
+              : {}),
+          }),
+        );
+      });
+      return refs;
+    };
+    const outlines = ctx.nextRef();
+    const top = write(tree, outlines);
+    ctx.assign(
+      outlines,
+      ctx.obj({
+        Type: "Outlines",
+        First: top[0],
+        Last: top.at(-1),
+        Count: top.length,
+      }),
+    );
+    doc.catalog.set(PDFName.of("Outlines"), outlines);
+    return doc.save();
+  }
+
+  /**
+   * Review findings 3 and 5 (2026-12-06): a title bookmark that opens no
+   * page — a common container — left only level-2 marks, and By bookmarks
+   * was greyed out as having "no top-level bookmarks", the very book shape
+   * audit split-pdf#7 named. The mode is offered when any level has marks,
+   * and starts on the shallowest one.
+   */
+  it("chapters under a title bookmark that opens no page: offered, one file per chapter", async () => {
+    const bytes = await outlined(6, [
+      {
+        title: "My Novel",
+        kids: [
+          { title: "Chapter 1", page: 0 },
+          { title: "Chapter 2", page: 2 },
+          { title: "Chapter 3", page: 4 },
+        ],
+      },
+    ]);
+    render(
+      <SplitEditor pdf={loaded(bytes, "novel.pdf", 6)} onReset={() => {}} />,
+    );
+    const button = screen.getByRole("button", {
+      name: SPLIT_MODE_LABEL.bookmarks,
+    });
+    fireEvent.click(button);
+    expect(
+      await screen.findByText("novel-1-Chapter 1.pdf", undefined, {
+        timeout: 5_000,
+      }),
+    ).toBeInTheDocument();
+    expect(button).not.toHaveAttribute("aria-disabled");
+    expect(screen.getByText("novel-2-Chapter 2.pdf")).toBeInTheDocument();
+    expect(screen.getByText("novel-3-Chapter 3.pdf")).toBeInTheDocument();
+    expect(screen.queryByText(/By bookmarks is unavailable/)).toBeNull();
+  }, 20_000);
+
+  /**
+   * Review finding 7: level 2 cut ONLY at level-2 bookmarks, so a childless
+   * top-level bookmark (an Appendix) was folded into the file before it,
+   * named after the last chapter. A level now cuts at every bookmark down
+   * to it; two on one page start one file, named after the deeper one.
+   */
+  it("level 2 cuts at every bookmark down to level 2, childless top-level ones included", async () => {
+    const bytes = await outlined(7, [
+      { title: "Preface", page: 0 },
+      {
+        title: "Part I",
+        page: 1,
+        kids: [
+          { title: "Chapter 1", page: 2 },
+          { title: "Chapter 2", page: 4 },
+        ],
+      },
+      { title: "Appendix", page: 6 },
+    ]);
+    render(
+      <SplitEditor pdf={loaded(bytes, "book.pdf", 7)} onReset={() => {}} />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: SPLIT_MODE_LABEL.bookmarks }),
+    );
+    const levels = await screen.findByRole(
+      "group",
+      { name: "Bookmark level" },
+      { timeout: 5_000 },
+    );
+    fireEvent.click(within(levels).getByRole("button", { name: "2" }));
+    for (const name of [
+      "book-1-Preface.pdf",
+      "book-2-Part I.pdf",
+      "book-3-Chapter 1.pdf",
+      "book-4-Chapter 2.pdf",
+      "book-5-Appendix.pdf",
+    ]) {
+      expect(screen.getByText(name)).toBeInTheDocument();
+    }
+  }, 20_000);
+
+  it("no bookmark opening a page: greyed out, and the reason names the depth that is read", async () => {
+    const { MAX_BOOKMARK_LEVEL } = await import("@/lib/pdf/split-modes");
+    const content = (await import("@/lib/tools/content/split-pdf")).default;
+    // A bookmark that opens nothing is not one to cut at.
+    const bytes = await outlined(3, [{ title: "Cover" }]);
+    render(
+      <SplitEditor pdf={loaded(bytes, "none.pdf", 3)} onReset={() => {}} />,
+    );
+    const note = await screen.findByText(
+      /By bookmarks is unavailable/,
+      undefined,
+      { timeout: 5_000 },
+    );
+    const depth = `down to level ${MAX_BOOKMARK_LEVEL}`;
+    expect(note.textContent).toContain(depth);
+    expect(
+      screen.getByRole("button", { name: SPLIT_MODE_LABEL.bookmarks }),
+    ).toHaveAttribute("aria-disabled", "true");
+    // The page's own words say the same depth, in the intro and the FAQ.
+    const served = JSON.stringify(content);
+    expect(served.split(depth).length - 1).toBe(2);
+  }, 20_000);
+
   it("a flat outline offers no level choice", async () => {
     const { PDFName, PDFString } = await import("pdf-lib");
     const doc = await PDFDocument.create();

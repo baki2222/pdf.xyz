@@ -292,11 +292,15 @@ test("split options: by bookmarks cuts at each top-level bookmark's page", async
   ]);
 });
 
-/** A text PDF whose one top-level bookmark holds chapters at `starts`. */
+/**
+ * A text PDF whose one top-level bookmark holds chapters at `starts`. With
+ * `titleOpens` false the title bookmark opens no page: a container only.
+ */
 async function nestedBookPdf(
   label: string,
   pages: number,
   starts: number[],
+  titleOpens = true,
 ): Promise<Uint8Array> {
   const doc = await PDFDocument.load(await makeTextPdf(label, { pages }));
   const ctx = doc.context;
@@ -321,7 +325,7 @@ async function nestedBookPdf(
     ctx.obj({
       Title: PDFString.of("The Book"),
       Parent: rootRef,
-      Dest: [pageRefs[0]!, PDFName.of("Fit")],
+      ...(titleOpens ? { Dest: [pageRefs[0]!, PDFName.of("Fit")] } : {}),
       First: refs[0]!,
       Last: refs[refs.length - 1]!,
       Count: refs.length,
@@ -370,6 +374,51 @@ test("split options: bookmark level 2 splits a book into the chapters under its 
   ]);
 });
 
+/**
+ * Review findings 3 and 5 of split-pdf#7 (2026-12-06): when the title
+ * bookmark opens no page, By bookmarks was greyed out as having "no
+ * top-level bookmarks". It now cuts at the chapters with no choice to make.
+ */
+test("split options: chapters under a title bookmark that opens no page split one per chapter", async ({
+  page,
+}) => {
+  await page.goto("/tools/split-pdf");
+  await stage(page, [
+    pdfPayload(
+      "novel.pdf",
+      await nestedBookPdf("novel.pdf", 6, [0, 2, 4], false),
+    ),
+  ]);
+  await expect(page.getByText("novel.pdf", { exact: true })).toBeVisible({
+    timeout: 20_000,
+  });
+  const mode = page.getByRole("button", { name: "By bookmarks" });
+  await mode.click();
+  await page.getByRole("button", { name: /split into 3 files/i }).click({
+    timeout: 20_000,
+  });
+  await expect(mode).not.toHaveAttribute("aria-disabled", "true", {
+    timeout: 20_000,
+  });
+  await expect(page.getByRole("heading", { name: /pdf split/i })).toBeVisible({
+    timeout: 20_000,
+  });
+  const zip = await captureDownload(
+    page,
+    page.getByRole("button", { name: /download zip \(3 files\)/i }),
+  );
+  expect([...(await zipEntries(zip)).keys()].sort()).toEqual([
+    "novel-1-Chapter 1.pdf",
+    "novel-2-Chapter 2.pdf",
+    "novel-3-Chapter 3.pdf",
+  ]);
+  expect(await partsOf(zip)).toEqual([
+    ["novel.pdf::page-1", "novel.pdf::page-2"],
+    ["novel.pdf::page-3", "novel.pdf::page-4"],
+    ["novel.pdf::page-5", "novel.pdf::page-6"],
+  ]);
+});
+
 test("split options: a PDF without bookmarks greys the mode out with a reason", async ({
   page,
 }) => {
@@ -377,9 +426,9 @@ test("split options: a PDF without bookmarks greys the mode out with a reason", 
   await stage(page, [
     pdfPayload("plain.pdf", await makeTextPdf("plain.pdf", { pages: 3 })),
   ]);
-  await expect(
-    page.getByText(/this pdf has no top-level bookmarks/i),
-  ).toBeVisible();
+  await expect(page.getByText(/by bookmarks is unavailable/i)).toBeVisible({
+    timeout: 20_000,
+  });
   await expect(
     page.getByRole("button", { name: "By bookmarks" }),
   ).toHaveAttribute("aria-disabled", "true");
