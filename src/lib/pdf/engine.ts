@@ -9,7 +9,12 @@ import type { assemblePages as AssemblePages } from "./page-copy";
 import type { MergePageRef } from "./merge-pages";
 import { normalizeAngle, viewerRotation } from "./rotation";
 import { loadPdfLib, type PdfLibModule } from "./pdf-lib";
-import type { NamedBytes, OrganizePlanItem, Rotation } from "./types";
+import type {
+  NamedBytes,
+  OrganizePlanItem,
+  Rotation,
+  SplitPart,
+} from "./types";
 
 export * from "./engine-errors";
 export { normalizeAngle } from "./rotation";
@@ -421,6 +426,38 @@ export async function setPageRotations(
   });
   stamp(doc);
   return doc.save();
+}
+
+/** Split a PDF into several documents, one per part. */
+export async function splitPdf(
+  bytes: Uint8Array,
+  parts: SplitPart[],
+): Promise<NamedBytes[]> {
+  const lib = await loadPdfLib();
+  if (parts.length === 0) {
+    throw new PdfEngineError("Nothing to split — add at least one range.");
+  }
+  const src = await load(bytes);
+  const count = src.getPageCount();
+  const results: NamedBytes[] = [];
+  for (const part of parts) {
+    const clean = sanitizeIndices(part.indices, count);
+    if (clean.length === 0) continue;
+    // Each part is assembled from the same parsed source: the assembler never
+    // mutates it, so part 2 cannot inherit part 1's pruning. Only the first
+    // piece written takes the attached files: one copy per piece made a
+    // 5 MB attachment split into 200 pages about 1 GB (review, 2026-12-06).
+    const { out } = await assemblePages(lib, [{ doc: src, indices: clean }], {
+      documentState: "subset",
+      keepAttachments: results.length === 0,
+    });
+    stamp(out);
+    results.push({ name: part.name, bytes: await out.save() });
+  }
+  if (results.length === 0) {
+    throw new PdfEngineError("No valid pages were selected to split.");
+  }
+  return results;
 }
 
 /**

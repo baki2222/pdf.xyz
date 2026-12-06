@@ -31,6 +31,7 @@ import {
   organizePages,
   rotatePages,
   setPageRotations,
+  splitPdf,
 } from "@/lib/pdf/engine";
 import { mergeAlternating } from "@/lib/pdf/merge-alternate";
 import { DEFAULT_N_UP_OPTIONS, nUpPdf } from "@/lib/pdf/n-up";
@@ -46,7 +47,6 @@ import { MARKER, duplicateObjectPdf } from "./conversion-out.fixtures";
 import { editingFixtures, streamBody } from "./editing.fixtures";
 import { PAGE_STRUCTURE_FIXTURES } from "./page-structure.fixtures";
 import { expectRatioBelow } from "../time-bound";
-import { splitPdf } from "@/lib/pdf/split-modes";
 
 const latin1 = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0) & 0xff);
 const text = (b: Uint8Array) => Buffer.from(b).toString("latin1");

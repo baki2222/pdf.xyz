@@ -1,11 +1,11 @@
 import { PDFDocument, PDFName, PDFString, type PDFRef } from "pdf-lib";
 import { describe, expect, it } from "vitest";
+import { splitPdf } from "./engine";
 import { rangesFromStarts } from "./ranges";
 import {
   MAX_BOOKMARK_LEVEL,
   readOutlineBookmarks,
   readTopLevelBookmarks,
-  splitPdf,
 } from "./split-modes";
 import { buildSplitParts } from "./split-parts";
 

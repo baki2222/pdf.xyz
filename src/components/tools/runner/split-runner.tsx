@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useMemo, useState } from "react";
 import { AlertTriangle, Download, Scissors } from "lucide-react";
+import { splitPdf } from "@/lib/pdf/engine";
 // Type-only: the split modes (with the page assembler they copy pages
 // through, ~7.6 KB gz) load with the document, not with the page.
 import type { OutlineBookmark } from "@/lib/pdf/split-modes";
@@ -413,7 +414,6 @@ export function SplitEditor({
           expectedPages: part.indices.length,
         };
       }
-      const { splitPdf } = await loadSplitModes();
       return {
         files: await splitPdf(pdf.bytes, parts),
         oversized: [],

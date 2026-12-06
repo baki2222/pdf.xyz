@@ -14,10 +14,16 @@ import {
   type PDFObject,
 } from "pdf-lib";
 import { describe, expect, it } from "vitest";
-import { deletePages, extractPages, mergePdfs, organizePages } from "./engine";
+import {
+  deletePages,
+  extractPages,
+  mergePdfs,
+  organizePages,
+  splitPdf,
+} from "./engine";
 import { assembleMarkedPdf } from "./redact-marked";
 import { splitPagesInHalf } from "./split-half";
-import { combineRanges, splitPdfBySize, splitPdf } from "./split-modes";
+import { combineRanges, splitPdfBySize } from "./split-modes";
 
 /**
  * Audit remove-pages#5 (2026-12-06): deleting, extracting, splitting or
@@ -481,7 +487,7 @@ describe("page tools keep attached files and XMP metadata (audit remove-pages#5)
       "lib/pdf/engine.ts#extractPages": "subset, keep true",
       "lib/pdf/engine.ts#deletePages": "subset, keep true",
       // The first piece written takes the attached files; the rest none.
-      "lib/pdf/split-modes.ts#splitPdf": "subset, keep results.length === 0",
+      "lib/pdf/engine.ts#splitPdf": "subset, keep results.length === 0",
       "lib/pdf/engine.ts#organizePages": "subset, keep true",
       "lib/pdf/split-modes.ts#combineRanges": "subset, keep true",
       // Its parts are measured against the user's limit: an attachment in

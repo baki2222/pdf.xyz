@@ -53,6 +53,7 @@ import {
   mergePdfs,
   organizePages,
   setPageRotations,
+  splitPdf,
 } from "@/lib/pdf/engine";
 import { imagesToPdf, unsupportedImageMessage } from "@/lib/pdf/image-to-pdf";
 import { undecodableImageMessage } from "@/lib/pdf/image-intake";
@@ -94,7 +95,6 @@ import {
 } from "@/tests/rendered-tool-pages";
 import { runnerModuleOf } from "@/tests/tool-panel-modules";
 import { tiffRefusal } from "@/lib/pdf/tiff-limits";
-import { splitPdf } from "@/lib/pdf/split-modes";
 
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");

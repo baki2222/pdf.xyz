@@ -5,7 +5,7 @@ import { assemblePages } from "./page-copy";
 import { loadPdfLib, type PdfLibModule } from "./pdf-lib";
 import { rangeToIndices } from "./ranges";
 import { buildSplitParts } from "./split-parts";
-import type { NamedBytes, PageRange, SplitPart } from "./types";
+import type { NamedBytes, PageRange } from "./types";
 
 /**
  * Split PDF's modes beyond "one file per part": ranges merged into one file,
@@ -23,51 +23,6 @@ import type { NamedBytes, PageRange, SplitPart } from "./types";
  * are measured against the user's limit), and `page-copy-attachments.test.ts`
  * holds every assembler call in `src` to its stated policy.
  */
-
-/**
- * Split a PDF into several documents, one per part. Only the first piece
- * written takes the attached files: one copy per piece made a 5 MB
- * attachment split into 200 pages about 1 GB (review of audit
- * remove-pages#5, 2026-12-06).
- *
- * MOVED here from `engine.ts` with that change (history kept): the engine
- * is preloaded by every tool page, and the one extra expression cost 39 of
- * them 7 B gz of first-load JS; only the split runner calls this, and its
- * chunk loads this module.
- */
-export async function splitPdf(
-  bytes: Uint8Array,
-  parts: SplitPart[],
-): Promise<NamedBytes[]> {
-  const lib = await loadPdfLib();
-  if (parts.length === 0) {
-    throw new PdfEngineError("Nothing to split — add at least one range.");
-  }
-  const src = await loadPdf(bytes);
-  const count = src.getPageCount();
-  const results: NamedBytes[] = [];
-  for (const part of parts) {
-    // De-duplicated, in range and ascending, as the engine's other tools.
-    const clean = [
-      ...new Set(
-        part.indices.filter((i) => Number.isInteger(i) && i >= 0 && i < count),
-      ),
-    ].sort((a, b) => a - b);
-    if (clean.length === 0) continue;
-    // Each part is assembled from the same parsed source: the assembler never
-    // mutates it, so part 2 cannot inherit part 1's pruning.
-    const { out } = await assemblePages(lib, [{ doc: src, indices: clean }], {
-      documentState: "subset",
-      keepAttachments: results.length === 0,
-    });
-    stamp(out);
-    results.push({ name: part.name, bytes: await out.save() });
-  }
-  if (results.length === 0) {
-    throw new PdfEngineError("No valid pages were selected to split.");
-  }
-  return results;
-}
 
 /**
  * Split PDF's "merge selected ranges into one file": the pages of every
