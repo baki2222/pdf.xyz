@@ -88,12 +88,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** A 200 x 150 pt page: black text on white, and the rest left unpainted. */
+/**
+ * A 200 x 150 pt page: black text on white, and the rest left unpainted.
+ *
+ * Under each line, a black bar, and one mid-grey bar. ADDED 2026-12-06 after
+ * CI (ubuntu) read the page as blank: "ink" 0 of the page and Grayscale's
+ * JPEG "with grey edges" 1.00 near black or white, both red, while Windows
+ * was green. Helvetica is not embedded, so pdf.js in Node draws it with a
+ * system font, and the CI runner's canvas had none to draw with. The bars
+ * are paths, drawn the same on every machine; the text stays, as the job
+ * this page stands for. The grey bar (luminance 128) is below the 170 cut,
+ * so Black & white makes it black, and Grayscale keeps it grey.
+ */
 async function textPdf(): Promise<File> {
   const doc = await PDFDocument.create();
   const page = doc.addPage([200, 150]);
   const font = await doc.embedFont(StandardFonts.HelveticaBold);
-  for (let line = 0; line < 6; line++)
+  for (let line = 0; line < 6; line++) {
     page.drawText("Black and white", {
       x: 10,
       y: 130 - line * 20,
@@ -101,6 +112,14 @@ async function textPdf(): Promise<File> {
       font,
       color: rgb(0, 0, 0),
     });
+    page.drawRectangle({
+      x: 10.3,
+      y: 124.6 - line * 20,
+      width: 150,
+      height: 4.5,
+      color: line === 5 ? rgb(0.5, 0.5, 0.5) : rgb(0, 0, 0),
+    });
+  }
   return new File([new Uint8Array(await doc.save())], "memo.pdf", {
     type: "application/pdf",
   });
