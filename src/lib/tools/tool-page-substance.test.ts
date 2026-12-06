@@ -71,6 +71,7 @@ import {
 import {
   RASTER_BACKGROUNDS,
   RASTER_BACKGROUND_LABEL,
+  RASTER_COLORS,
   RASTER_MAX_DEVICE_PX,
   RASTER_PREVIEW_LIMIT,
   RASTER_RESOLUTIONS,
@@ -1605,6 +1606,23 @@ describe("the converters' pages describe the page they produce", () => {
     expect(
       copyAbout(jpg).filter((t) => /transparent background/i.test(t)),
     ).toEqual([]);
+  });
+
+  // Review of audit pdf-to-png#3, 2026-12-06: PDF to JPG's description
+  // gained "black and white" with the Black & white chip; PDF to PNG's named
+  // no colour choice at all, though it is the related card on
+  // /tools/pdf-to-jpg and the PNG meta description. Both are read against
+  // the chips the runner renders.
+  it("both raster descriptions name every Colour choice the runner offers", () => {
+    const spoken = (label: string) =>
+      label.toLowerCase().replace(/\s*&\s*/, " and ");
+    for (const slug of ["pdf-to-jpg", "pdf-to-png"]) {
+      const description = tools.find((t) => t.slug === slug)!.description;
+      // Health: three choices, so a shrunk list cannot pass vacuously.
+      expect(RASTER_COLORS.length).toBeGreaterThanOrEqual(3);
+      for (const c of RASTER_COLORS)
+        expect(description, `${slug}: ${c.label}`).toContain(spoken(c.label));
+    }
   });
 
   it("the raster pages name every preset, and the cap the renderer uses", () => {

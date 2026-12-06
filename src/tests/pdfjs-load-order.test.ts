@@ -149,7 +149,9 @@ describe("the discovery of the files that drive pdf.js's browser build", () => {
     // search and its flatten-only-marked-pages each prove their output with
     // the real rasterizer (flatten-images, redact-find-fields and
     // redact-marked-pages tests), and the order test below runs them all.
-    expect(drivers.length).toBeLessThanOrEqual(12);
+    // RAISED 12 -> 13 on 2026-12-06: PDF to JPG/PNG Black & white proves its
+    // 1-bit PNG pixel for pixel against a real render (raster-bilevel test).
+    expect(drivers.length).toBeLessThanOrEqual(13);
     // Control: it imports the legacy worker too, but mocks "pdfjs-dist".
     const chain = "src/components/tools/runner/pdf-to-image-chain.test.tsx";
     expect(existsSync(join(ROOT, chain))).toBe(true);

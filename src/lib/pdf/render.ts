@@ -449,6 +449,19 @@ export async function rasterizePdf(
 }
 
 /**
+ * PDF to JPG's and PDF to PNG's Black & white pages (`./raster-bilevel`),
+ * fetched with the grey JPEG encoder as one chunk (`./gray-output` says why:
+ * a chunk of its own was one more entry in the runtime every page loads).
+ */
+export async function rasterizePdfBilevel(
+  bytes: Uint8Array,
+  options: Omit<RasterizeOptions, "grayscale" | "transparent" | "background">,
+): Promise<RasterPage[]> {
+  const { rasterizeBilevel } = await import("./gray-output");
+  return rasterizeBilevel(bytes, options);
+}
+
+/**
  * The encode step of {@link rasterizePdf}: canvas → image bytes.
  *
  * Grayscale JPEG does NOT go through the browser's encoder. `canvas.toBlob`
@@ -476,7 +489,7 @@ export function rasterCapture(
       const ctx = canvas.getContext("2d");
       if (!ctx) return null;
       const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const { encodeGrayJpeg } = await import("./gray-jpeg");
+      const { encodeGrayJpeg } = await import("./gray-output");
       return encodeGrayJpeg(
         luminancePlane(data),
         canvas.width,

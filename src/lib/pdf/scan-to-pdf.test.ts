@@ -153,12 +153,47 @@ describe("scanPageLayout", () => {
     expect(layout.x).toBe(0);
   });
 
-  it("offers A4, US Letter and Fit to photo, in that order", () => {
+  // Until 2026-12-06 this pinned A4, US Letter and Fit to photo only;
+  // audit scan-to-pdf#5 widened it to Image to PDF's whole table.
+  it("offers every paper size Image to PDF has, then Fit to photo", () => {
     expect(SCAN_PAGE_SIZES.map((s) => s.label)).toEqual([
       "A4",
       "US Letter",
+      "US Legal",
+      "A3",
+      "A5",
       "Fit to photo",
     ]);
+    // Derived, not typed: each paper size is Image to PDF's own.
+    for (const s of SCAN_PAGE_SIZES.filter((s) => s.id !== "fit"))
+      expect(s.size).toEqual(IMAGE_PAGE_SIZES.find((i) => i.id === s.id)!.size);
+  });
+
+  it("a margin insets the photo; Portrait and Landscape override Auto", () => {
+    const legal = IMAGE_PAGE_SIZES.find((s) => s.id === "legal")!.size!;
+    // A wide photo, Portrait: a portrait page, width-bound inside 36 pt.
+    const p = scanPageLayout(1600, 1200, "legal", {
+      orientation: "portrait",
+      margin: "large",
+    });
+    expect([p.pageWidth, p.pageHeight]).toEqual([legal.width, legal.height]);
+    expect(p.x).toBeCloseTo(36);
+    expect(p.width).toBeCloseTo(legal.width - 72);
+    // A tall photo, Landscape: a landscape page, height-bound inside 18 pt.
+    const l = scanPageLayout(1200, 1600, "a5", {
+      orientation: "landscape",
+      margin: "small",
+    });
+    expect(l.pageWidth).toBeGreaterThan(l.pageHeight);
+    expect(l.y).toBeCloseTo(18);
+    expect(l.height).toBeCloseTo(l.pageHeight - 36);
+    // Fit to photo: the photo's shape plus the margin on every side.
+    const f = scanPageLayout(1200, 1600, "fit", {
+      orientation: "landscape",
+      margin: "small",
+    });
+    expect(f.pageHeight).toBeGreaterThan(f.pageWidth);
+    expect([f.x, f.y]).toEqual([18, 18]);
   });
 
   it("caps the long side at the stated pixels, keeping the shape", () => {

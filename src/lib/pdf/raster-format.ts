@@ -29,22 +29,7 @@ export const RASTER_RESOLUTIONS: readonly RasterResolution[] = [
   { id: "print", label: "Print", dpi: 300 },
 ];
 
-/** "a, b or c" — a reader's list. */
-function orList(items: readonly string[]): string {
-  return items.length <= 1
-    ? items.join("")
-    : `${items.slice(0, -1).join(", ")} or ${items.at(-1)}`;
-}
-
-/**
- * "Screen (96 DPI), High (150 DPI) or Print (300 DPI)" — the presets as the
- * tool pages and guides name them, built from the list the runner renders.
- */
-export const RASTER_RESOLUTION_CHOICES = orList(
-  RASTER_RESOLUTIONS.map((r) => `${r.label} (${r.dpi} DPI)`),
-);
-
-/** "96, 150 or 300" — the same presets, as numbers. */
-export const RASTER_RESOLUTION_DPIS = orList(
-  RASTER_RESOLUTIONS.map((r) => String(r.dpi)),
-);
+// The choices as the pages name them ("Screen (96 DPI), ... or Custom (50
+// to 600 DPI)") moved to `./raster-custom-dpi` with the Custom range
+// (review of audit pdf-to-jpg#4, 2026-12-06): the catalogue no longer reads
+// them, so nothing here is in a page's first load for their sake.
