@@ -394,10 +394,15 @@ test("split options: chapters under a title bookmark that opens no page split on
   });
   const mode = page.getByRole("button", { name: "By bookmarks" });
   await mode.click();
-  await page.getByRole("button", { name: /split into 3 files/i }).click({
+  // The preview names a chapter only once the outline is read, so the
+  // button is judged after that, not before.
+  await expect(page.getByText("novel-1-Chapter 1.pdf")).toBeVisible({
     timeout: 20_000,
   });
   await expect(mode).not.toHaveAttribute("aria-disabled", "true", {
+    timeout: 20_000,
+  });
+  await page.getByRole("button", { name: /split into 3 files/i }).click({
     timeout: 20_000,
   });
   await expect(page.getByRole("heading", { name: /pdf split/i })).toBeVisible({
