@@ -837,6 +837,15 @@ const SHIPPED_DEFECTS: readonly {
       "Pick the JPG or JPEG photos you want in the PDF — they stay on your device the whole time.",
     shipped: "506e8d0d, steps; false from #236, still live on b20c4d7c",
   },
+  {
+    // True on main while the editor took PNG and JPG; false on the lane
+    // that added WebP (bf61d6c4, review 2026-12-06), caught by this guard
+    // before it shipped false.
+    guide: "how-to-add-text-to-a-pdf",
+    sentence:
+      "Choose Image, pick a PNG or JPG of up to 10 MB, then tap or click the page where it should go.",
+    shipped: "faq[1] on 7ebb795b; false from bf61d6c4 (audit edit-pdf#7)",
+  },
 ];
 
 const defectGuides = (): Guide[] =>
@@ -967,12 +976,17 @@ describe("what a guide says a tool takes is what the tool takes", () => {
   it("health: picker inputs are read from the panels, not typed", () => {
     // The watermark image, the editor's image stamp — inputs that are not
     // the document. If these vanish the reader cannot see a picker at all.
-    for (const slug of ["watermark-pdf", "edit-pdf"]) {
+    // (Edit PDF's took WebP on 2026-12-06, audit edit-pdf#7: this pin moved
+    // with it, and the guide sentence that read as the whole list did too.)
+    for (const [slug, formats] of [
+      ["watermark-pdf", "JPG,PNG"],
+      ["edit-pdf", "JPG,PNG,WEBP"],
+    ] as const) {
       const pickers = realInputsOf(slug).filter((i) => i.from !== "accept");
       expect(
         pickers.map((p) => [...p.formats].sort().join(",")),
         slug,
-      ).toContain("JPG,PNG");
+      ).toContain(formats);
     }
     // And a tool whose only picker is its accept adds nothing.
     expect(realInputsOf("jpg-to-pdf").map((i) => i.from)).toEqual(["accept"]);

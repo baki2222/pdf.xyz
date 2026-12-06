@@ -1831,7 +1831,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Can I add an image or a logo to a PDF?",
-        answer: `Yes. Choose Image, pick a PNG or JPG of up to ${EDIT_IMAGE_MB} MB, then tap or click the page where it should go. Drag it to move it, resize it from a corner, and set its opacity in the panel beside the page.`,
+        answer: `Yes. Choose Image, pick a PNG, JPG or WebP of up to ${EDIT_IMAGE_MB} MB, then tap or click the page where it should go. Drag it to move it, resize it from a corner, and set its opacity in the panel beside the page.`,
       },
       {
         question: "Can I add content to more than one page?",
@@ -1849,7 +1849,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-27",
-    updated: "2026-11-29",
+    updated: "2026-12-06",
   },
   {
     slug: "how-to-create-a-fillable-pdf-form",

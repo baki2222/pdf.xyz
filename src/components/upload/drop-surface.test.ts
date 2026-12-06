@@ -51,6 +51,14 @@
  *    is settings, not a document arriving, so it is no drop target; it is
  *    mounted only after Saved schemas is opened, after the page's sheet,
  *    so `fileInput()` still finds the sheet first.
+ *  - `tools/runner/editor/signature-panel.tsx` (2026-12-06, audit
+ *    edit-pdf#7): Sign PDF's "Take a photo", an `<input capture="environment">`
+ *    that opens a phone's rear camera to photograph a signature on paper.
+ *    `capture` must sit on an input of its own: on the Upload tab's
+ *    picker (a DropSheet) it would take the gallery away on Android. It is a
+ *    camera, not a drop target; it is rendered only on a touch screen, after
+ *    the page's sheet and the panel's own picker, and what it takes goes
+ *    through the same `onUpload` as that picker.
  */
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
@@ -71,6 +79,8 @@ const EXEMPT: Record<string, string> = {
     "the header's Open files picker when a page has no target: made when asked for, at the end of <body>",
   "src/components/tools/runner/scan-runner.tsx":
     "Scan to PDF's camera button: a capture input that opens a phone's camera, not a drop target; it renders after the page's sheet, and what it takes goes through the same addFiles",
+  "src/components/tools/runner/editor/signature-panel.tsx":
+    "Sign PDF's Take a photo: a capture input that opens a phone's camera, which must not sit on the Upload picker (it would hide the gallery); not a drop target, touch screens only, and it feeds the same onUpload",
   "src/components/tools/ai-extract-schemas.tsx":
     "AI Data Extraction's Import JSON: a hidden picker for a saved schema's JSON file, not a document arriving and not a drop target; it exists only after Saved schemas is opened, after the page's sheet, and what it reads never leaves the browser",
 };
