@@ -1765,7 +1765,7 @@ function textReads(
   // A copy whose every field counts its reads; written fields keep
   // counting (the classifier may set a field on an object it was handed).
   const counted = <T extends object>(o: T, tick: () => void): T => {
-    const store: Record<string, unknown> = { ...o };
+    const store = { ...o } as Record<string, unknown>;
     const copy = {} as T;
     for (const key of Object.keys(store))
       Object.defineProperty(copy, key, {
