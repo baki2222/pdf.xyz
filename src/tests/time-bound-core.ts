@@ -844,10 +844,22 @@ export function pendingReport(
  * Each file is held to the LARGEST timeout among its own beforeAll/afterAll
  * hooks (`hookBudgets`: each hook's explicit timeout, else hookTimeout; with
  * none of its own, hookTimeout). The sum is an upper bound on the hook that
- * took the most of it, and the largest budget is the only one that sum can
- * sit under without some hook having failed on its own timeout. It is not a
- * per-hook figure: a small hook running close to its small budget beside a
- * large one is not seen, and cannot be until vitest reports per-hook time.
+ * took the most of it, so against the largest budget it reads 100% or more
+ * only if that hook could have run out, or if the file has more than one
+ * long hook. It is not a per-hook figure, and it errs both ways:
+ *  - it MISSES a small hook running close to its small budget beside a
+ *    large one;
+ *  - it OVER-REPORTS a file with several long hooks: two 180 s hooks that
+ *    took 150 s each read 167% with neither near its timeout. (The sum of
+ *    the budgets would never over-report, but would read that file's one
+ *    hook at 170 of 180 s beside an idle one as 47%: it trades a false
+ *    alarm for a miss. This report is printed, never annotated, so the
+ *    false alarm is the cheaper error.)
+ * Neither can be fixed until vitest reports per-hook time. Both directions
+ * are pinned in time-bound.test.ts. (WAS "the largest budget is the only
+ * one that sum can sit under without some hook having failed on its own
+ * timeout", which the two-long-hooks case shows false: review of
+ * 13abe2a9, findings 3 and 9.)
  *
  * HISTORY. On f8d48720 every file was held to the global hookTimeout, so a
  * beforeAll with its own 300 s timeout read as 318% (finding S1,

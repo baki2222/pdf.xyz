@@ -388,6 +388,25 @@ describe("the core", () => {
     );
   });
 
+  it("the hook figure's two known errors, as hookReport's docblock states them (review of 13abe2a9, findings 3 and 9)", () => {
+    const report = (budgets: number[], moduleMs: number) =>
+      hookReport(
+        [{ file: "/r/hooks-case.ts", moduleMs, testsMs: 0, budgets }],
+        10_000,
+        { github: false, root: "/r" },
+      ).join("\n");
+    // OVER-REPORTS: two 180 s hooks of 150 s each, neither near its own
+    // timeout, read as 167%. The figure is not "only over 100% if a hook
+    // could have run out".
+    expect(report([180_000, 180_000], 300_000)).toContain(
+      "167%  hooks-case.ts: 300000 ms",
+    );
+    // MISSES: a 10 s hook that took 9.5 s beside an idle 180 s one reads 5%.
+    expect(report([10_000, 180_000], 9_500)).toMatch(
+      /^hook headroom: 0 of 1 files/,
+    );
+  });
+
   it("the time-bound block counts assert-mode bounds over half and lists measure-only ones apart", () => {
     const lines = timeBoundReport(
       [
