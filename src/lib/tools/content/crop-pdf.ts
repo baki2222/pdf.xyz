@@ -113,7 +113,7 @@ const content: ToolContent = {
     },
     {
       title: "Set the crop margins",
-      body: "In the Crop margins section, Uniform gives a single All sides slider, while Per side gives separate Top, Right, Bottom and Left sliders. Pick pt, mm or in to set the unit; each slider shows its value in that unit as you drag, and the box beside it takes a typed value. Auto has a Find white margins button instead: it reads every page, then says how many pages it found content on and names any page that looks blank, which is left uncropped. With content on more than one page you can keep Each page its own box or choose Same box on every page.",
+      body: "In the Crop margins section, Uniform gives a single All sides slider, while Per side gives separate Top, Right, Bottom and Left sliders. Pick pt, mm or in to set the unit; each slider shows its value in that unit as you drag, and the box beside it takes a typed value. Auto has a Find white margins button instead: it reads every page you chose under Pages, and only those, then says how many of them it found content on and names any page that looks blank, which is left uncropped. With content on more than one page you can keep Each page its own box or choose Same box on every page.",
     },
     {
       title: "Choose the pages",
@@ -136,7 +136,7 @@ const content: ToolContent = {
     },
     {
       q: "Can Crop PDF find the margins for me?",
-      a: `Yes, with Auto. Your browser renders each page at a low resolution, finds the area that holds anything darker than near-white (text, lines, images, a scanner's grey edge), and proposes margins that keep it with ${autoPadPt} points of white on every side. A page with nothing on it is named and left uncropped. Same box on every page uses, for each edge, the smallest margin any page needs, so no page loses content. A scan with a grey or speckled background has no white to find, so Auto may crop little or nothing there; set the margins yourself instead.`,
+      a: `Yes, with Auto. Your browser renders each page at a low resolution, finds the area that holds anything darker than near-white (text, lines, images, a scanner's grey edge), and proposes margins that keep it with ${autoPadPt} points of white on every side. A page with nothing on it is named and left uncropped. Same box on every page uses, for each edge, the smallest margin any page needs, so no page loses content; with Odd pages, Even pages or Selected pages only the pages you chose are read and count toward that box, and the others are left as they are. A scan with a grey or speckled background has no white to find, so Auto may crop little or nothing there; set the margins yourself instead.`,
     },
     {
       q: "Does Crop PDF work on rotated pages?",
