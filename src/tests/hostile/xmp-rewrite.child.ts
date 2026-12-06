@@ -10,7 +10,12 @@
 //   unclosed-li — one closed <dc:title> whose body is "<rdf:li" repeated
 //     with no ">": the inner /(<rdf:li[^>]*>)/ scanned to the end each time.
 // Reports { ok, xmpBytes } — the packet the output carries, or 0.
-import { PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from "pdf-lib";
+import {
+  PDFDocument,
+  PDFName,
+  PDFRawStream,
+  decodePDFRawStream,
+} from "pdf-lib";
 import { deletePages } from "../../lib/pdf/engine";
 import { reportResult } from "./report";
 
@@ -45,10 +50,9 @@ async function main() {
       }),
     ),
   );
-  const out = await PDFDocument.load(
-    await deletePages(await doc.save(), [1]),
-    { updateMetadata: false },
-  );
+  const out = await PDFDocument.load(await deletePages(await doc.save(), [1]), {
+    updateMetadata: false,
+  });
   const meta = out.catalog.lookup(PDFName.of("Metadata"));
   const xmpBytes =
     meta instanceof PDFRawStream ? decodePDFRawStream(meta).decode().length : 0;

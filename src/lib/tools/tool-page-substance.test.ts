@@ -548,23 +548,26 @@ const ENGINE_FOR_RUNNER: Record<
 /** Every answer the derived bookmarks question can give, by what it claims. */
 const PAGE_TOOL_ANSWER_CHOICES = (
   Object.keys(PAGE_TOOL_CARRIES) as (keyof typeof PAGE_TOOL_CARRIES)[]
-).flatMap((state) =>
-  [false, true].flatMap((inPlaceWhenOnlyTurned) =>
-    [false, true].map((attachmentsFirstPieceOnly) => ({
-      state,
-      inPlaceWhenOnlyTurned,
-      attachmentsFirstPieceOnly,
-      answer: pageToolKeepsAnswer(state, {
+)
+  .flatMap((state) =>
+    [false, true].flatMap((inPlaceWhenOnlyTurned) =>
+      [false, true].map((attachmentsFirstPieceOnly) => ({
+        state,
         inPlaceWhenOnlyTurned,
         attachmentsFirstPieceOnly,
-      }),
-    })),
-  ),
-).filter(
-  // A state that keeps no attached files has no first piece to put them in:
-  // its two answers are the same sentence.
-  (c) => !c.attachmentsFirstPieceOnly || PAGE_TOOL_CARRIES[c.state].attachments,
-);
+        answer: pageToolKeepsAnswer(state, {
+          inPlaceWhenOnlyTurned,
+          attachmentsFirstPieceOnly,
+        }),
+      })),
+    ),
+  )
+  .filter(
+    // A state that keeps no attached files has no first piece to put them in:
+    // its two answers are the same sentence.
+    (c) =>
+      !c.attachmentsFirstPieceOnly || PAGE_TOOL_CARRIES[c.state].attachments,
+  );
 
 /** Every part, kept — what a file saved in place must still have. */
 const ALL_KEPT = Object.fromEntries(
@@ -837,7 +840,10 @@ describe("the page tools' answers are what their engines produce", () => {
         expect(kept.attachments).toBe(true);
         expect(
           await keepsDocumentParts(await engine!.laterPiece!(rich), rich),
-        ).toEqual({ ...PAGE_TOOL_CARRIES[claimed[0]!.state], attachments: false });
+        ).toEqual({
+          ...PAGE_TOOL_CARRIES[claimed[0]!.state],
+          attachments: false,
+        });
       }
       if (claimed[0]!.inPlaceWhenOnlyTurned) {
         expect(

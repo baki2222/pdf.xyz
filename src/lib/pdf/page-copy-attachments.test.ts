@@ -369,7 +369,9 @@ describe("page tools keep attached files and XMP metadata (audit remove-pages#5)
     const doc = await PDFDocument.create();
     const font = await doc.embedFont("Helvetica");
     for (let i = 0; i < 10; i += 1) {
-      doc.addPage([595, 842]).drawText(`Page ${i + 1}`, { x: 72, y: 760, font });
+      doc
+        .addPage([595, 842])
+        .drawText(`Page ${i + 1}`, { x: 72, y: 760, font });
     }
     // Incompressible bytes, so the attachment really weighs 1 MB.
     const big = new Uint8Array(randomBytes(1024 * 1024));
@@ -469,9 +471,9 @@ describe("page tools keep attached files and XMP metadata (audit remove-pages#5)
         expect(options, `${name}: options not written inline`).toMatch(
           /^\{.*documentState: "(?:subset|merge)".*\}$/,
         );
-        const fn = [
-          ...text.slice(0, m.index).matchAll(/function\s+(\w+)/g),
-        ].at(-1)?.[1];
+        const fn = [...text.slice(0, m.index).matchAll(/function\s+(\w+)/g)].at(
+          -1,
+        )?.[1];
         const state = /documentState: "(\w+)"/.exec(options)![1]!;
         const keep = /keepAttachments: ([^,}]+)/.exec(options)?.[1]?.trim();
         const key = `${name}#${fn}`;

@@ -324,7 +324,9 @@ describe("Split PDF · By bookmarks at a chosen level", () => {
             Parent: parent,
             ...(m.page === undefined
               ? {}
-              : { Dest: ctx.obj([doc.getPage(m.page).ref, PDFName.of("Fit")]) }),
+              : {
+                  Dest: ctx.obj([doc.getPage(m.page).ref, PDFName.of("Fit")]),
+                }),
             ...(i > 0 ? { Prev: refs[i - 1] } : {}),
             ...(i < marks.length - 1 ? { Next: refs[i + 1] } : {}),
             ...(kids.length > 0
