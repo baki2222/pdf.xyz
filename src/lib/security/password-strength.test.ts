@@ -26,6 +26,18 @@ import {
  * "Summer2026" (fair → weak: a common word and a year) and "Paperclips77"
  * (strong → fair: "77" is a repeat, so it counts as 11).
  */
+/** Eight different emoji, each outside the basic plane (two UTF-16 units). */
+const EIGHT_EMOJI = String.fromCodePoint(
+  0x1f436,
+  0x1f431,
+  0x1f42d,
+  0x1f439,
+  0x1f430,
+  0x1f98a,
+  0x1f43b,
+  0x1f43c,
+);
+
 const CORPUS: [password: string, level: PasswordStrength][] = [
   ["a", "weak"],
   ["hunter2", "weak"],
@@ -50,6 +62,14 @@ const CORPUS: [password: string, level: PasswordStrength][] = [
   ["correct horse battery", "strong"], // a 21-character passphrase
   ["quiet river stone", "strong"], // 17 characters, lower case and spaces
   ["গোপন নথি খোলার চাবি", "strong"], // a Bengali passphrase
+  // Verify 2026-12-06: characters outside the basic plane (emoji) take two
+  // UTF-16 units, and the word, year, key-row and repeat checks counted in
+  // those units while the length counted code points, so every piece after
+  // an emoji was marked too far right. The first two were rated Strong, the
+  // third Fair.
+  [`${EIGHT_EMOJI}password`, "fair"], // 8 emoji and a common word: 9
+  [`${EIGHT_EMOJI}summer2024`, "fair"], // 8 emoji, a word and a year: 10
+  [`${[...EIGHT_EMOJI].slice(0, 5).join("")}2024`, "weak"], // 5 emoji, a year: 6
 ];
 
 describe("passwordStrength", () => {
@@ -121,6 +141,27 @@ describe("passwordStrength", () => {
       "abab",
     ])
       expect(guessableLength(plain + piece), piece).toBe(9);
+    // The same controls after two emoji (two UTF-16 units each): every
+    // detector must count in the same unit as the length.
+    const emoji = String.fromCodePoint(0x1f436, 0x1f431);
+    expect(emoji.length).toBe(4); // health: really outside the basic plane
+    expect(guessableLength(emoji + plain)).toBe(10);
+    for (const piece of [
+      "monkey",
+      "m0nk3y",
+      "1999",
+      "xyz",
+      "987",
+      "asdf",
+      "lkjh",
+      "abab",
+    ])
+      expect(guessableLength(emoji + plain + piece), piece).toBe(11);
+    // The counted length is never more than the password itself.
+    for (const [password] of CORPUS)
+      expect(guessableLength(password), password).toBeLessThanOrEqual(
+        [...password].length,
+      );
   });
 
   it("health: the word list is real, lower case, and four letters or more", () => {

@@ -108,8 +108,15 @@ const LEET: Record<string, string> = {
  * and "!". A passphrase of uncommon words keeps its whole length.
  */
 export function guessableLength(password: string): number {
-  const lower = [...password.toLowerCase()];
+  // One slot per code point of the password, each lower-cased on its own, and
+  // EVERY check below works in slots (verify 2026-12-06: the word, year,
+  // key-row and repeat checks used UTF-16 positions, so after an emoji every
+  // mark landed too far right and a listed word could rate Strong).
+  // `password-strength.test.ts` runs each detector after two emoji.
+  const lower = [...password].map((ch) => ch.toLowerCase());
   const n = lower.length;
+  /** The slots from..to as one string, for comparing with plain text. */
+  const span = (from: number, to: number) => lower.slice(from, to).join("");
   // piece[i]: the id of the predictable piece covering i, or -1.
   const piece = new Array<number>(n).fill(-1);
   let pieces = 0;
@@ -120,19 +127,20 @@ export function guessableLength(password: string): number {
     if (id < 0) id = pieces++;
     for (let i = from; i < to; i += 1) piece[i] = id;
   };
-  // Common words, through their leet spellings.
-  const leet = lower.map((ch) => LEET[ch] ?? ch).join("");
+  // Common words, through their leet spellings (each word is ASCII, so one
+  // slot per letter).
+  const leet = lower.map((ch) => LEET[ch] ?? ch);
   for (const word of COMMON_PASSWORD_WORDS) {
-    for (let at = leet.indexOf(word); at >= 0; at = leet.indexOf(word, at + 1))
-      mark(at, at + word.length);
+    for (let at = 0; at + word.length <= n; at += 1)
+      if (leet.slice(at, at + word.length).join("") === word)
+        mark(at, at + word.length);
   }
   // Years: 1900 to 2099.
-  const text = lower.join("");
-  for (const m of text.matchAll(/(?:19|20)\d\d/g))
-    mark(m.index, m.index + m[0].length);
+  for (let at = 0; at + 4 <= n; at += 1)
+    if (/^(?:19|20)\d\d$/.test(span(at, at + 4))) mark(at, at + 4);
   // Alphabet and digit runs, up or down: "abc", "321".
   const code = (i: number) =>
-    /[a-z0-9]/.test(lower[i] ?? "") ? lower[i]!.codePointAt(0)! : NaN;
+    /^[a-z0-9]$/.test(lower[i] ?? "") ? lower[i]!.codePointAt(0)! : NaN;
   for (let i = 0; i < n;) {
     const step = code(i + 1) - code(i);
     let j = i + 1;
@@ -148,14 +156,14 @@ export function guessableLength(password: string): number {
   for (let i = 0; i < n; i += 1) {
     for (const row of rows) {
       let j = i;
-      while (j < n && row.includes(text.slice(i, j + 1))) j += 1;
+      while (j < n && row.includes(span(i, j + 1))) j += 1;
       if (j - i >= MIN_KEY_RUN) mark(i, j);
     }
   }
   // A repeat of what came just before: "7777", "abcabc".
   for (let i = 1; i < n; i += 1) {
     for (let unit = 1; unit <= 6 && unit <= i && i + unit <= n; unit += 1) {
-      if (text.slice(i, i + unit) === text.slice(i - unit, i)) {
+      if (span(i, i + unit) === span(i - unit, i)) {
         mark(i - unit, i + unit);
         break;
       }
