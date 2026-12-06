@@ -36,6 +36,7 @@ import GuidePage, { generateStaticParams } from "./[slug]/page";
 import PrivacyPage from "../privacy/page";
 import TermsPage from "../terms/page";
 import { getGuideBySlug, guides, type Guide } from "@/lib/guides";
+import { getToolBySlug } from "@/lib/tools";
 
 const MEASURE = /(?:^|\s)max-w-\[(\d+(?:\.\d+)?)(em|ch)\](?:\s|$)/;
 /** Tailwind size classes at or above 15px, and the ones below it. */
@@ -156,17 +157,30 @@ describe("guide body copy is set for reading", () => {
     const wrong: string[] = [];
     for (const slug of slugs) {
       const guide = getGuideBySlug(slug)!;
+      const tool = getToolBySlug(guide.tools[0]!);
       const doc = await renderGuide(slug);
       const steps = doc.getElementById("steps");
-      const article = doc.querySelector("article");
-      const after = [
-        ...doc.querySelectorAll(`article a[href="/tools/${guide.tools[0]}"]`),
-      ].filter(
-        (a) =>
-          steps &&
-          steps.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING,
-      );
-      if (!article || !steps || after.length === 0) wrong.push(slug);
+      // THE BUTTON ITSELF, where a reader finishing the steps meets it: the
+      // very next element is a link to the guide's tool named "Open <tool>".
+      // WAS any article link to the tool anywhere after #steps, which the
+      // phone-only sticky bar ("Open <tool>", end of the article) and the
+      // related-tool links also satisfy, so deleting the button after the
+      // steps left this green (audit F16, 2026-12-06).
+      const next = steps?.nextElementSibling;
+      const name = next?.textContent?.replace(/\s+/g, " ").trim();
+      if (
+        !tool ||
+        !next ||
+        next.tagName !== "A" ||
+        next.getAttribute("href") !== `/tools/${tool.slug}` ||
+        name !== `Open ${tool.name}`
+      )
+        wrong.push(
+          `${slug}: after the steps comes ${next?.outerHTML ?? "nothing"}`.slice(
+            0,
+            160,
+          ),
+        );
     }
     expect(wrong).toEqual([]);
     // Renders every guide, as the test above: CI max 2,237 ms over 31 runs
