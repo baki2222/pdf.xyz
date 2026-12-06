@@ -366,7 +366,6 @@ export function tilePlacements(
   const w = input.width;
   const h = input.height;
   const gap = (0.5 * h + 0.15 * w) * (input.spacing ?? 1);
-  const stagger = input.stagger ?? true;
   const stepU = w + gap;
   const stepN = h + gap;
   const rad = (input.tilt * Math.PI) / 180;
@@ -387,7 +386,8 @@ export function tilePlacements(
   const lattice = (phaseU: number, phaseN: number) => {
     const centres: { cx: number; cy: number }[] = [];
     for (let j = -rows; j <= rows; j += 1) {
-      const shift = stagger && Math.abs(j) % 2 === 1 ? stepU / 2 : 0;
+      const shift =
+        input.stagger !== false && Math.abs(j) % 2 === 1 ? stepU / 2 : 0;
       for (let i = -cols; i <= cols; i += 1) {
         const along = (i + phaseU) * stepU + shift;
         const across = (j + phaseN) * stepN;
@@ -417,14 +417,7 @@ export function tilePlacements(
     const next = lattice(pu, pn);
     if (next.length > best.length) best = next;
   }
-  const place = {
-    box: input.box,
-    pageRotation: input.pageRotation,
-    width: w,
-    height: h,
-    tilt: input.tilt,
-  };
-  return best.map(({ cx, cy }) => placeTiltedAt({ ...place, cx, cy }));
+  return best.map(({ cx, cy }) => placeTiltedAt({ ...input, cx, cy }));
 }
 
 /** Stamp our producer/creator so exported files identify their origin. */
