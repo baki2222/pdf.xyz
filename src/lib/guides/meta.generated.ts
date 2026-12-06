@@ -883,4 +883,31 @@ export const GUIDE_META: readonly GuideMeta[] = [
       "scanned pdf is tilted",
     ],
   },
+  {
+    slug: "how-to-convert-a-bank-statement-pdf-to-excel",
+    title: "How to convert a bank statement PDF to Excel",
+    primary: "extract-tables",
+    keywords: [
+      "bank statement pdf to excel",
+      "convert bank statement to excel",
+      "bank statement pdf to csv",
+      "bank statement converter",
+      "extract transactions from a bank statement pdf",
+      "bank statement pdf to xlsx",
+    ],
+  },
+  {
+    slug: "how-to-make-an-electronic-signature",
+    title: "How to make an electronic signature and sign a PDF",
+    primary: "sign-pdf",
+    keywords: [
+      "make an electronic signature",
+      "create a signature online",
+      "signature generator",
+      "type my signature",
+      "draw a signature online",
+      "remove signature background",
+      "transparent signature from a photo",
+    ],
+  },
 ];

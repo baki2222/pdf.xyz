@@ -270,5 +270,13 @@
   "how-to-extract-text-from-a-bangla-pdf": {
     "contentHash": "ab3830f75b2ff10067d98fc570b6534de60805867d88c9bcf061b4680ea7c6f7",
     "updated": "2026-11-29"
+  },
+  "how-to-convert-a-bank-statement-pdf-to-excel": {
+    "contentHash": "d3e128875f5a705d4cd0bd2236e78ace2ce0b2d358bc9118314337bc965feafb",
+    "updated": "2026-12-06"
+  },
+  "how-to-make-an-electronic-signature": {
+    "contentHash": "c1ddc47e05719977e3eb720cb5e79e84ea99cca5a113cdfd7636e753a4c4eda5",
+    "updated": "2026-12-06"
   }
 }
