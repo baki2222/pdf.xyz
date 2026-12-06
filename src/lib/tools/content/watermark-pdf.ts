@@ -14,6 +14,7 @@ import {
   WATERMARK_TILE_ROWS,
   WATERMARK_TILE_SPACINGS,
 } from "@/lib/pdf/watermark";
+import { MIN_READABLE_WATERMARK_PT } from "@/lib/tools/watermark-readability";
 import {
   STAMP_FONT_FAMILIES,
   STAMP_FONT_LABELS,
@@ -235,7 +236,7 @@ const content: ToolContent = {
     },
     {
       q: "Why is my watermark smaller than I set, or cut off?",
-      a: `It should not be cut off. Max font size and Image size are upper limits: on a page too small for the mark at that size, it is drawn at the largest size whose tilted outline spans no more than ${WATERMARK_FIT_PERCENT}% of the visible page, and it is placed on the part of the page a reader sees, including a page trimmed with Crop PDF. Tiled, each copy is held to ${TILE_FIT_PERCENT}% of the page instead, so the rows have room to repeat. The result panel says on how many pages it was shrunk. For a larger text mark, shorten the text. The Preview draws the mark at the size it gets on the page shown, shrunk the same way. After a run, Back to adjust brings the options back as you left them with the same file still loaded.`,
+      a: `It should not be cut off. Max font size and Image size are upper limits: on a page too small for the mark at that size, it is drawn at the largest size whose tilted outline spans no more than ${WATERMARK_FIT_PERCENT}% of the visible page, and it is placed on the part of the page a reader sees, including a page trimmed with Crop PDF. Tiled, each copy is held to ${TILE_FIT_PERCENT}% of the page instead, so the rows have room to repeat. The result panel says on how many pages it was shrunk and the smallest size it was drawn at, and warns when text came out under ${MIN_READABLE_WATERMARK_PT} pt, where it may be too small to read; nothing stops the run, so the mark is still drawn at the size that fits. For a larger text mark, shorten the text. The Preview draws the mark at the size it gets on the page shown, shrunk the same way. After a run, Back to adjust brings the options back as you left them with the same file still loaded.`,
     },
   ],
 

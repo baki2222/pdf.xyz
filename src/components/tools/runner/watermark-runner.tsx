@@ -31,6 +31,7 @@ import {
   type StampFontFamily,
   type StampPosition,
 } from "@/lib/pdf/stamp";
+import { watermarkShrinkNote } from "@/lib/tools/watermark-readability";
 import { baseName, downloadBytes } from "@/lib/pdf/browser";
 import { buttonVariants } from "@/components/ui/button";
 import { recallOptions, rememberOptions } from "@/lib/intent/option-memory";
@@ -309,12 +310,11 @@ export function WatermarkEditor({
     const marks =
       result.placements > pages ? ` · ${result.placements} marks in all` : "";
     // The size is a ceiling: a page too small for it got the largest size that
-    // fits. Say so — the reader otherwise finds a smaller watermark than the
-    // slider showed and no reason why.
-    const shrunk =
-      result.shrunkPages > 0
-        ? ` · Shrunk to fit on ${result.shrunkPages} of ${pages} page${plural(pages)}`
-        : "";
+    // fits. Say so, with the size actually drawn, and warn when that is too
+    // small to read (audit watermark-pdf#5) — the reader otherwise finds a
+    // smaller watermark than the slider showed and no reason why.
+    const note = watermarkShrinkNote(result, mode);
+    const shrunk = note.shrunk ? ` · ${note.shrunk}` : "";
     return (
       <ResultPanel
         title="Watermark added"
@@ -324,6 +324,14 @@ export function WatermarkEditor({
         onAdjust={reset}
         expectedPages={pdf.pageCount}
       >
+        {note.warning && (
+          <p
+            role="note"
+            className="border-warn/40 bg-warn/10 text-warn rounded-panel flex items-start gap-3 border px-4 py-3 text-xs"
+          >
+            {note.warning}
+          </p>
+        )}
         <button
           type="button"
           onClick={() =>

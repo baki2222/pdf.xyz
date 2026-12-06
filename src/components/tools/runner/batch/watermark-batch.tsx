@@ -23,6 +23,7 @@ import {
   type WatermarkTileRows,
   type WatermarkTileSpacing,
 } from "@/lib/pdf/watermark";
+import { watermarkShrinkNote } from "@/lib/tools/watermark-readability";
 import { formatBytes } from "@/lib/utils";
 import { Dropzone, ErrorNote, errorMessage } from "../runner-kit";
 import type { SinglePdfBatch } from "../single-pdf-runner";
@@ -64,6 +65,9 @@ export async function watermarkOneFile(
     ...(mark.image ? { image: mark.image } : {}),
   });
   const plural = (n: number) => (n === 1 ? "" : "s");
+  // The editor's words (audit watermark-pdf#5): the size drawn, and a
+  // warning when it is too small to read.
+  const shrink = watermarkShrinkNote(report, mark.image ? "image" : "text");
   return {
     name: watermarkedOutputName(file.name),
     bytes: report.bytes,
@@ -71,9 +75,9 @@ export async function watermarkOneFile(
       report.pages === report.totalPages
         ? `Stamped on all ${report.pages} page${plural(report.pages)}`
         : `Stamped on ${report.pages} of ${report.totalPages} page${plural(report.totalPages)}`,
-    ...(report.shrunkPages > 0
+    ...(shrink.shrunk
       ? {
-          note: `Shrunk to fit on ${report.shrunkPages} of ${report.pages} page${plural(report.pages)}`,
+          note: [shrink.shrunk, shrink.warning].filter(Boolean).join(". "),
         }
       : {}),
   };
