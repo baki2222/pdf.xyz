@@ -2498,7 +2498,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-27",
-    updated: "2026-11-08",
+    updated: "2026-12-06",
   },
   {
     slug: "how-to-convert-markdown-to-pdf",
@@ -3845,7 +3845,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-29",
-    updated: "2026-10-29",
+    updated: "2026-12-06",
   },
   {
     slug: "how-to-scan-documents-to-pdf-with-your-phone",
@@ -5339,7 +5339,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-17",
+    updated: "2026-12-06",
   },
   {
     slug: "how-to-summarize-a-pdf",

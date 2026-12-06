@@ -1184,7 +1184,7 @@ export const PAGE_TOOL_CARRIES: Readonly<
     titleAuthor: true,
     pageLabels: true,
     language: true,
-    attachments: false,
+    attachments: true,
     tags: false,
   },
   merge: {
@@ -1205,6 +1205,16 @@ const BOOKMARKS_AND_FORM: Record<PageToolState, string> = {
   merge:
     "Every file's bookmarks come across, one file's after another, and every file's form fields stay fillable with their values; a field whose name an earlier file already uses is renamed, so two copies of one form keep separate answers.",
 };
+
+/** The parts whose names are plural nouns ("page labels"), for the verb. */
+const PLURAL_PART_NAMES: ReadonlySet<DocumentPart> = new Set<DocumentPart>([
+  "bookmarks",
+  "form",
+  "titleAuthor",
+  "pageLabels",
+  "attachments",
+  "tags",
+]);
 
 const capitalized = (text: string) =>
   text.charAt(0).toUpperCase() + text.slice(1);
@@ -1234,14 +1244,17 @@ export function pageToolKeeps(
   const kept = others
     .filter((p) => carries[p])
     .map((p) => DOCUMENT_PART_NAME[p]);
-  const dropped = others
-    .filter((p) => !carries[p])
-    .map((p) => DOCUMENT_PART_NAME[p]);
+  const droppedParts = others.filter((p) => !carries[p]);
+  const dropped = droppedParts.map((p) => DOCUMENT_PART_NAME[p]);
+  // "Accessibility tags are", "the document language is".
+  const plural =
+    droppedParts.length > 1 ||
+    droppedParts.some((p) => PLURAL_PART_NAMES.has(p));
   return [
     BOOKMARKS_AND_FORM[state],
     kept.length > 0 ? `The file also keeps ${listed(kept)}.` : "",
     dropped.length > 0
-      ? `${capitalized(listed(dropped))} ${dropped.length > 1 ? "are" : "is"} not carried.`
+      ? `${capitalized(listed(dropped))} ${plural ? "are" : "is"} not carried.`
       : "",
     inPlaceWhenOnlyTurned
       ? "If you only turn pages, the export is not rebuilt at all: the file is saved in place and keeps everything, attached files and tags included, except its Producer and Creator entries, which now name pdf.xyz, and its modification date, which becomes the time you exported."

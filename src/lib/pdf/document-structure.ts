@@ -40,9 +40,17 @@ import type { PdfLibModule } from "./pdf-lib";
  * not carried into a merge. Measured at d4b37dd, a merge kept no bookmarks at
  * all; pinned in page-copy.test.ts ("every file's bookmarks, in file order").
  *
- * Deliberately NOT carried: custom `/Info` keys, the XMP `/Metadata` stream
- * (it describes the whole source and would need rewriting, not copying), the
- * structure tree of a tagged PDF, embedded files, and document JavaScript.
+ * Attached files and the XMP `/Metadata` packet are carried only when the
+ * caller opts in (`AssembleOptions.keepAttachments`; audit remove-pages#5,
+ * 2026-12-06): Delete, Extract, Split and Organize do, rebuilding each file
+ * specification and the packet from their parts, the packet's producer,
+ * creator tool, dates and title rewritten to match the output. Redaction does
+ * not (it never checked what an attachment holds), nor does Split in Half.
+ * Until then this said both were "deliberately NOT carried", and every page
+ * tool dropped an e-invoice's XML.
+ *
+ * Deliberately NOT carried: custom `/Info` keys, the structure tree of a
+ * tagged PDF, and document JavaScript.
  * That is a subset's trade, so a plan that removes NO page never comes here:
  * Rotate PDF, and Organize when only rotations changed, rotate the file in
  * place (`organizePages`; pinned in page-copy.test.ts "removes no page" and
@@ -252,7 +260,8 @@ const INFO_KEYS = ["Title", "Author", "Subject", "Keywords"];
 /**
  * Carry the document's title, author, subject and keywords, its `/Lang`, its
  * bookmarks (pruned to the kept pages) and its page labels (each kept page
- * keeps its own).
+ * keeps its own) — and, when `keepAttachments` is set, its attached files
+ * and its XMP packet ({@link carryAttachedFiles}, {@link carryXmpPacket}).
  */
 export function carryDocumentStructure(
   lib: PdfLibModule,
@@ -261,6 +270,7 @@ export function carryDocumentStructure(
   keptIndices: number[],
   resolve: DestinationResolver,
   map: DestinationMapper,
+  keepAttachments = false,
 ): void {
   const { PDFDict, PDFName, PDFString, PDFHexString } = lib;
   const text = (value: PDFObject | undefined) => {
@@ -289,6 +299,11 @@ export function carryDocumentStructure(
 
   carryOutlines(lib, out, [{ src, resolve, map }]);
   carryPageLabels(lib, src, out, keptIndices);
+  if (keepAttachments) {
+    carryAttachedFiles(lib, src, out);
+    // After the /Info title above: the packet's title is rewritten to it.
+    carryXmpPacket(lib, src, out);
+  }
 }
 
 /** One source of a merge, with its own named destinations and page map. */
@@ -651,4 +666,240 @@ function carryPageLabels(
     PDFName.of("PageLabels"),
     out.context.obj({ Nums: out.context.obj(nums) }),
   );
+}
+
+// --------------------------------------------------------------------------
+// Attached files and the XMP packet (opt-in: `AssembleOptions.keepAttachments`)
+// --------------------------------------------------------------------------
+
+/**
+ * What the four page tools' exports write as their producer and creator
+ * (the engine's `stamp`): the XMP packet is rewritten to say the same.
+ * `page-copy-attachments.test.ts` holds the RELATIONSHIP, reading the
+ * packet's producer against the saved file's /Info /Producer, so a change
+ * to either side fails there.
+ */
+const XMP_PRODUCER = "pdf.xyz";
+
+/** The most bytes of an XMP packet read for carrying; a bigger one is left. */
+const MAX_XMP_BYTES = 4 * 1024 * 1024;
+
+/**
+ * A plain value of the source, re-made in the output: numbers, names,
+ * strings, booleans and null, and arrays and dictionaries of them. A
+ * reference is followed (to `depth`) and its value re-made inline; a stream
+ * is not a plain value and is left out. Nothing here can reach a page.
+ */
+function plainCopy(
+  lib: PdfLibModule,
+  src: PDFDocument,
+  out: PDFDocument,
+  value: PDFObject | undefined,
+  depth = 0,
+): PDFObject | undefined {
+  const {
+    PDFArray,
+    PDFBool,
+    PDFDict,
+    PDFHexString,
+    PDFName,
+    PDFNull,
+    PDFNumber,
+    PDFRef,
+    PDFString,
+  } = lib;
+  if (value === undefined || depth > 8) return undefined;
+  const v = value instanceof PDFRef ? src.context.lookup(value) : value;
+  if (v instanceof PDFNumber) return PDFNumber.of(v.asNumber());
+  if (v instanceof PDFName || v instanceof PDFBool || v === PDFNull) return v;
+  if (v instanceof PDFString || v instanceof PDFHexString) return v.clone();
+  if (v instanceof PDFArray) {
+    const items = v
+      .asArray()
+      .map((item) => plainCopy(lib, src, out, item, depth + 1))
+      .filter((item): item is PDFObject => item !== undefined);
+    return out.context.obj(items);
+  }
+  if (v instanceof PDFDict && !(v instanceof lib.PDFPageLeaf)) {
+    const dict = out.context.obj({}) as PDFDictT;
+    for (const [key, item] of v.entries()) {
+      const copied = plainCopy(lib, src, out, item, depth + 1);
+      if (copied !== undefined) dict.set(key, copied);
+    }
+    return dict;
+  }
+  return undefined;
+}
+
+/** File-specification keys re-made in the output, as plain values. */
+const FILESPEC_KEYS = ["F", "UF", "Desc", "AFRelationship", "Subtype"];
+/** Embedded-file stream keys re-made in the output (Length is the writer's). */
+const EMBEDDED_STREAM_KEYS = ["Subtype", "Filter", "DecodeParms", "Params"];
+
+/**
+ * Carry the source's attached files: the catalog's /Names /EmbeddedFiles
+ * name tree and its /AF (associated files) array — where an e-invoice
+ * (Factur-X, ZUGFeRD) keeps its XML. Each file specification and its
+ * embedded-file stream are REBUILT from their parts (the stream's encoded
+ * bytes as they are, with its filter, so the attached file is byte for byte
+ * the same), never copied, so the leak rules of `page-copy.ts` are
+ * untouched: a file specification's other keys (related files, a thumbnail,
+ * a collection item) are not carried. A specification with no embedded
+ * stream (a reference to a file elsewhere) is not carried either.
+ */
+export function carryAttachedFiles(
+  lib: PdfLibModule,
+  src: PDFDocument,
+  out: PDFDocument,
+): void {
+  const { PDFArray, PDFDict, PDFName, PDFRawStream, PDFString, PDFHexString } =
+    lib;
+  const context = src.context;
+  const rebuilt = new Map<PDFObject, PDFRefT | null>();
+  const rebuild = (spec: PDFObject | undefined): PDFRefT | null => {
+    const dict = spec === undefined ? undefined : context.lookup(spec);
+    if (!(dict instanceof PDFDict)) return null;
+    const known = rebuilt.get(dict);
+    if (known !== undefined) return known;
+    const ef = dict.lookupMaybe(PDFName.of("EF"), PDFDict);
+    const raw = ef
+      ? context.lookup(ef.get(PDFName.of("F")) ?? ef.get(PDFName.of("UF")))
+      : undefined;
+    if (!(raw instanceof PDFRawStream)) {
+      rebuilt.set(dict, null);
+      return null;
+    }
+    const streamDict = out.context.obj({ Type: "EmbeddedFile" }) as PDFDictT;
+    for (const key of EMBEDDED_STREAM_KEYS) {
+      const value = plainCopy(lib, src, out, raw.dict.get(PDFName.of(key)));
+      if (value !== undefined) streamDict.set(PDFName.of(key), value);
+    }
+    const stream = out.context.register(
+      PDFRawStream.of(streamDict, raw.getContents().slice()),
+    );
+    const outSpec = out.context.obj({ Type: "Filespec" }) as PDFDictT;
+    for (const key of FILESPEC_KEYS) {
+      const value = plainCopy(lib, src, out, dict.get(PDFName.of(key)));
+      if (value !== undefined) outSpec.set(PDFName.of(key), value);
+    }
+    outSpec.set(PDFName.of("EF"), out.context.obj({ F: stream, UF: stream }));
+    const ref = out.context.register(outSpec);
+    rebuilt.set(dict, ref);
+    return ref;
+  };
+
+  const pairs: PDFObject[] = [];
+  const names = src.catalog.lookupMaybe(PDFName.of("Names"), PDFDict);
+  const root = names?.lookupMaybe(PDFName.of("EmbeddedFiles"), PDFDict);
+  const seen = new Set<PDFObject>();
+  let budget = MAX_NODES;
+  const walk = (node: PDFObject | undefined, depth: number) => {
+    const dict = node === undefined ? undefined : context.lookup(node);
+    if (!(dict instanceof PDFDict) || depth > MAX_DEPTH || seen.has(dict)) {
+      return;
+    }
+    seen.add(dict);
+    const list = dict.lookupMaybe(PDFName.of("Names"), PDFArray);
+    for (let i = 0; list && i + 1 < list.size() && budget-- > 0; i += 2) {
+      const key = context.lookup(list.get(i));
+      if (!(key instanceof PDFString || key instanceof PDFHexString)) continue;
+      const ref = rebuild(list.get(i + 1));
+      if (ref) pairs.push(key.clone(), ref);
+    }
+    const kids = dict.lookupMaybe(PDFName.of("Kids"), PDFArray);
+    kids?.asArray().forEach((kid) => walk(kid, depth + 1));
+  };
+  walk(root, 0);
+  if (pairs.length > 0) {
+    let outNames = out.catalog.lookupMaybe(PDFName.of("Names"), PDFDict);
+    if (!outNames) {
+      outNames = out.context.obj({}) as PDFDictT;
+      out.catalog.set(PDFName.of("Names"), outNames);
+    }
+    outNames.set(
+      PDFName.of("EmbeddedFiles"),
+      out.context.obj({ Names: out.context.obj(pairs) }),
+    );
+  }
+  const af = src.catalog.lookupMaybe(PDFName.of("AF"), PDFArray);
+  const associated = (af?.asArray() ?? [])
+    .slice(0, MAX_NODES)
+    .map(rebuild)
+    .filter((ref): ref is PDFRefT => ref !== null);
+  if (associated.length > 0) {
+    out.catalog.set(PDFName.of("AF"), out.context.obj(associated));
+  }
+}
+
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/**
+ * Carry the source's XMP packet (the catalog's /Metadata), rewritten where
+ * it would now be false: `pdf:Producer` and `xmp:CreatorTool` name what the
+ * engine stamps into /Info ({@link XMP_PRODUCER}), `xmp:ModifyDate` and
+ * `xmp:MetadataDate` become now, and `dc:title` becomes the output's /Info
+ * title when it has one (the title `carryDocumentStructure` carried). Every
+ * other property — an e-invoice's Factur-X description, a PDF/A
+ * identification — comes across as the source wrote it. A packet that does
+ * not read as XMP, or is too big to read, is not carried.
+ */
+export function carryXmpPacket(
+  lib: PdfLibModule,
+  src: PDFDocument,
+  out: PDFDocument,
+): void {
+  const { PDFName, PDFRawStream, PDFDict, PDFString, PDFHexString } = lib;
+  const stream = src.catalog.lookup(PDFName.of("Metadata"));
+  if (!(stream instanceof PDFRawStream)) return;
+  if (stream.getContentsSize() > MAX_XMP_BYTES) return;
+  let xmp: string;
+  try {
+    const decoded = lib.decodePDFRawStream(stream).decode();
+    if (decoded.byteLength > MAX_XMP_BYTES) return;
+    xmp = new TextDecoder().decode(decoded);
+  } catch {
+    return;
+  }
+  if (!/<x:xmpmeta[\s>]/.test(xmp) && !/<rdf:RDF[\s>]/.test(xmp)) return;
+  const now = new Date().toISOString();
+  const element = (name: string, value: string) => {
+    xmp = xmp
+      .replace(
+        new RegExp(`(<${name}>)[^<]*(</${name}>)`, "g"),
+        (_, open: string, close: string) => `${open}${value}${close}`,
+      )
+      .replace(
+        new RegExp(`(\\s${name}=")[^"]*(")`, "g"),
+        (_, open: string, close: string) => `${open}${value}${close}`,
+      );
+  };
+  element("pdf:Producer", XMP_PRODUCER);
+  element("xmp:CreatorTool", XMP_PRODUCER);
+  element("xmp:ModifyDate", now);
+  element("xmp:MetadataDate", now);
+  const info = out.context.lookup(out.context.trailerInfo.Info);
+  const title =
+    info instanceof PDFDict ? info.lookup(PDFName.of("Title")) : undefined;
+  if (title instanceof PDFString || title instanceof PDFHexString) {
+    const safe = escapeXml(title.decodeText());
+    xmp = xmp.replace(
+      /(<dc:title>)([\s\S]*?)(<\/dc:title>)/g,
+      (_, open: string, body: string, close: string) =>
+        `${open}${body.replace(
+          /(<rdf:li[^>]*>)[^<]*(<\/rdf:li>)/g,
+          (__: string, li: string, end: string) => `${li}${safe}${end}`,
+        )}${close}`,
+    );
+  }
+  const packet = out.context.stream(new TextEncoder().encode(xmp), {
+    Type: "Metadata",
+    Subtype: "XML",
+  });
+  out.catalog.set(PDFName.of("Metadata"), out.context.register(packet));
 }

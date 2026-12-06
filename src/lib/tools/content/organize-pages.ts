@@ -12,7 +12,8 @@ import { MAX_HISTORY } from "@/components/tools/runner/organize-history";
  * every page once, in order, IN PLACE; any other plan goes through the page
  * assembler's subset state (page-copy.ts), which carries title/author, page
  * labels, /Lang, the bookmarks that open a kept page and the kept pages'
- * fields, but not attachments or the tag tree. The intro said the bookmark
+ * fields, and since 2026-12-06 (audit remove-pages#5) the attached files
+ * and XMP packet, but not the tag tree. The intro said the bookmark
  * tree and the form dictionary stayed behind until then;
  * tool-page-substance.test.ts runs both plans and reads the served page.
  * The in-place save still goes through stamp(), so Producer and Creator
@@ -40,7 +41,7 @@ const content: ToolContent = {
   intro: [
     "Organize Pages opens one PDF and lays every page out as a thumbnail tile on a board. Drag a tile to a new slot, nudge it one place with its arrow buttons, or type the position it should go to; other buttons on the tile turn the page a quarter turn clockwise, drop a copy right after it, remove it, or insert an empty page just before or after it, the same size as that page as you see it. Above the board, Reverse flips the whole order and Reset restores the order and rotation the file arrived with. To change several pages at once, press each page, or its select box (hold Shift to pick a run of pages, or press Select all), then use Rotate left, Rotate right, Duplicate, Delete, Move to start, Move to end or Move to position on all of them together; one Undo puts them all back.",
     `The work happens in your browser tab: the file is read and rebuilt there with pdf-lib and is not uploaded, which suits contracts and statements you would rather keep on your own machine. It opens one PDF at a time, up to ${MAX_MB} MB. Each tile carries two numbers, a corner badge for its new position and a label for its original page, so you can see at a glance what moved. Undo walks back up to ${MAX_HISTORY} edits.`,
-    "Export writes a new PDF from the pages in board order. Each page is copied across rather than re-rendered, so its content is untouched and selectable text stays selectable. Bookmarks that open a kept page, the kept pages' form fields and the document's title, author, page labels and language come along. Attached files and a tagged PDF's accessibility tags are left out of a rebuilt export; if you only turned pages, the file is saved in place with everything in it, except that its Producer and Creator entries now name pdf.xyz and its modification date is updated.",
+    "Export writes a new PDF from the pages in board order. Each page is copied across rather than re-rendered, so its content is untouched and selectable text stays selectable. Bookmarks that open a kept page, the kept pages' form fields and the document's title, author, page labels and language come along, and so do its attached files, such as the XML inside an e-invoice, and its XMP metadata, with the producer and title in it updated to match. A tagged PDF's accessibility tags are left out of a rebuilt export; if you only turned pages, the file is saved in place with everything in it, except that its Producer and Creator entries now name pdf.xyz and its modification date is updated.",
   ],
 
   useCases: [

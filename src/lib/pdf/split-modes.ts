@@ -41,6 +41,7 @@ export async function combineRanges(
   }
   const { out } = await assemblePages(lib, [{ doc: src, indices }], {
     documentState: "subset",
+    keepAttachments: true,
   });
   stamp(out);
   return out.save();
@@ -89,7 +90,7 @@ export async function splitPdfBySize(
     const { out } = await assemblePages(
       lib,
       [{ doc: src, indices: rangeToIndices({ start, end }) }],
-      { documentState: "subset" },
+      { documentState: "subset", keepAttachments: true },
     );
     stamp(out);
     return out.save();
