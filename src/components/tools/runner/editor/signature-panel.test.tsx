@@ -260,8 +260,29 @@ describe("SignaturePanel — ink previews sit on paper", () => {
  * JPEG only, so a WebP signature was greyed out, and a phone had no direct
  * way to photograph a signature on paper. The camera is a SEPARATE input:
  * `capture` on the only picker would take the gallery away on Android.
+ *
+ * HISTORY (review 2026-12-06, inverted not deleted): the camera input was
+ * offered everywhere with accept="image/*". On a computer `capture` is
+ * ignored, so "Take a photo" opened a second, WIDER file dialog (GIF, BMP,
+ * HEIC, which then failed to decode). It is now offered only on a touch
+ * screen (pointer: coarse), with the picker's own accept list.
  */
+/** A touch screen, as matchMedia reports one (jsdom has no matchMedia). */
+function touchScreen(coarse: boolean) {
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn((query: string) => ({
+      matches: coarse && query === "(pointer: coarse)",
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })),
+  );
+}
+
 describe("SignaturePanel — Upload takes WebP, and a photo", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   function openUpload() {
     const view = render(
       <SignaturePanel onReady={() => {}} onClose={() => {}} />,
@@ -286,12 +307,17 @@ describe("SignaturePanel — Upload takes WebP, and a photo", () => {
     ]);
   });
 
-  it("Take a photo opens a camera input of its own", () => {
+  it("on a touch screen, Take a photo opens a camera input of its own, with the picker's formats", () => {
+    touchScreen(true);
     const { inputs } = openUpload();
     const camera = inputs.filter((i) => i.hasAttribute("capture"));
     expect(camera).toHaveLength(1);
     expect(camera[0]!.getAttribute("capture")).toBe("environment");
-    expect(camera[0]!.accept).toBe("image/*");
+    expect(camera[0]!.accept.split(",")).toEqual([
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+    ]);
     const click = vi
       .spyOn(HTMLInputElement.prototype, "click")
       .mockImplementation(function (this: HTMLInputElement) {
@@ -301,7 +327,20 @@ describe("SignaturePanel — Upload takes WebP, and a photo", () => {
     expect(click).toHaveBeenCalledTimes(1);
   });
 
+  it("on a computer (fine pointer, or no matchMedia) there is no camera button or input", () => {
+    for (const setup of [() => touchScreen(false), () => {}]) {
+      setup();
+      const { inputs, view } = openUpload();
+      expect(inputs.filter((i) => i.hasAttribute("capture"))).toHaveLength(0);
+      expect(inputs).toHaveLength(1);
+      expect(screen.queryByRole("button", { name: "Take a photo" })).toBeNull();
+      view.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("POSITIVE CONTROL: neither input is on the Draw or Type tabs", () => {
+    touchScreen(true);
     const view = render(
       <SignaturePanel onReady={() => {}} onClose={() => {}} />,
     );

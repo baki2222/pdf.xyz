@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Trash2, X } from "lucide-react";
 import type { ImageSignature } from "@/lib/pdf/signature";
 import { isOpaque, type RgbaImage } from "@/lib/pdf/signature-image";
@@ -37,8 +43,28 @@ import { cn } from "@/lib/utils";
 import { Dropzone } from "../runner-kit";
 import { SignaturePad } from "../signature-pad";
 import { decodeImageFile, signatureFromPixels } from "../signature-bitmap";
-import { pngIfWebp } from "@/lib/pdf/editor/picture-reencode";
 import type { Pending } from "./editor-state";
+
+/** The signature pictures Upload takes: both its picker and its camera. */
+const SIGNATURE_IMAGE_ACCEPT = "image/png,image/jpeg,image/webp";
+/** A touch screen: where `capture` opens a camera rather than a file dialog. */
+const CAMERA_POINTER_QUERY = "(pointer: coarse)";
+
+/** Whether this device points by touch (no matchMedia: no, as on the server). */
+function useCoarsePointer(): boolean {
+  return useSyncExternalStore(
+    (notify) => {
+      if (typeof matchMedia === "undefined") return () => {};
+      const mq = matchMedia(CAMERA_POINTER_QUERY);
+      mq.addEventListener("change", notify);
+      return () => mq.removeEventListener("change", notify);
+    },
+    () =>
+      typeof matchMedia !== "undefined" &&
+      matchMedia(CAMERA_POINTER_QUERY).matches,
+    () => false,
+  );
+}
 import {
   readSavedSignatures,
   saveSignature,
@@ -339,6 +365,9 @@ export function SignaturePanel({
   );
   const prepareSeq = useRef(0);
   const cameraInput = useRef<HTMLInputElement>(null);
+  // Take a photo only where `capture` opens a camera: on a computer it
+  // would be a second file dialog (review 2026-12-06).
+  const offerCamera = useCoarsePointer();
   const uploadedUrl = useMemo(
     () =>
       uploaded
@@ -422,8 +451,9 @@ export function SignaturePanel({
     setUploaded(null);
     setUploadPixels(null);
     try {
-      // A WebP becomes a PNG first (audit edit-pdf#7); others pass as they are.
-      const pixels = await decodeImageFile(await pngIfWebp(file));
+      // A WebP decodes here as a PNG or JPEG does: the browser reads it
+      // (audit edit-pdf#7), and only the accept list had to change.
+      const pixels = await decodeImageFile(file);
       setUploadIsPhoto(isOpaque(pixels));
       setUploadPixels(pixels);
     } catch (err) {
@@ -696,38 +726,43 @@ export function SignaturePanel({
         <div className="flex flex-col gap-2">
           <Dropzone
             onFiles={(files) => void onUpload(files)}
-            accept="image/png,image/jpeg,image/webp"
+            accept={SIGNATURE_IMAGE_ACCEPT}
             multiple={false}
             compact
             title="Drop a signature image, or"
             hint="PNG, JPEG or WebP · cropped to the ink and placed locally"
           />
           {/* The camera is its OWN input: `capture` on the picker above would
-              take the gallery away on Android (audit edit-pdf#7). */}
-          <input
-            ref={cameraInput}
-            type="file"
-            accept="image/*"
-            capture="environment"
-            className="sr-only"
-            tabIndex={-1}
-            aria-label="Photograph your signature"
-            onChange={(event) => {
-              const files = [...(event.target.files ?? [])];
-              event.target.value = "";
-              void onUpload(files);
-            }}
-          />
-          <button
-            type="button"
-            onClick={() => cameraInput.current?.click()}
-            className={cn(
-              buttonVariants({ variant: "secondary", size: "md" }),
-              "w-fit",
-            )}
-          >
-            Take a photo
-          </button>
+              take the gallery away on Android (audit edit-pdf#7). Its accept
+              list is the picker's, so no GIF or HEIC reaches the decoder. */}
+          {offerCamera && (
+            <input
+              ref={cameraInput}
+              type="file"
+              accept={SIGNATURE_IMAGE_ACCEPT}
+              capture="environment"
+              className="sr-only"
+              tabIndex={-1}
+              aria-label="Photograph your signature"
+              onChange={(event) => {
+                const files = [...(event.target.files ?? [])];
+                event.target.value = "";
+                void onUpload(files);
+              }}
+            />
+          )}
+          {offerCamera && (
+            <button
+              type="button"
+              onClick={() => cameraInput.current?.click()}
+              className={cn(
+                buttonVariants({ variant: "secondary", size: "md" }),
+                "w-fit",
+              )}
+            >
+              Take a photo
+            </button>
+          )}
           {uploadedUrl && (
             // A blob URL of the prepared picture, held in this tab.
             // eslint-disable-next-line @next/next/no-img-element
