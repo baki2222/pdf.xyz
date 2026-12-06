@@ -21,6 +21,7 @@
  *    FAKE clock, which no runner's speed can move.
  */
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { intendTimeout } from "./wait-recorder";
 
 // The one loader both the hook and the helper fetch the engine by. Spied,
 // not replaced: each call is counted and handed to the real one.
@@ -112,7 +113,11 @@ describe("dropSheetsLive", () => {
     document.body.append(root);
     vi.useFakeTimers();
     let settled: "pending" | "resolved" | Error = "pending";
-    dropSheetsLive(root).then(
+    // Meant to run out: the headroom report says "timed out as intended"
+    // for this wait, not "TIMED OUT" beside the real ones (audit F4).
+    intendTimeout("a sheet whose engine never comes", () =>
+      dropSheetsLive(root),
+    ).then(
       () => (settled = "resolved"),
       (e: Error) => (settled = e),
     );

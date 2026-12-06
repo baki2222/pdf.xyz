@@ -155,6 +155,14 @@ export interface WaitRecord {
    * so the report must tell them apart.
    */
   via?: "vi.waitFor";
+  /**
+   * Why this wait is MEANT to time out (a self-test that lets a wait run
+   * out on purpose), stamped by `intendTimeout` in `wait-recorder.ts` when
+   * the wait starts. The report says "timed out as intended" for it, keeps
+   * "TIMED OUT" for every other, and names an intended wait that did not
+   * time out — a self-test that stopped testing what it says.
+   */
+  intended?: string;
 }
 
 /**
@@ -715,13 +723,32 @@ export function waitReport(
         : t.kind === "default"
           ? w.defaultTimeoutMs
           : undefined;
-    const timedOut = w.rejected && budget !== undefined && w.ms >= budget;
-    return { w, t, budget, share: budget ? w.ms / budget : NaN, timedOut };
+    const ranOut = w.rejected && budget !== undefined && w.ms >= budget;
+    // A wait meant to time out that did is reported as such, never as
+    // TIMED OUT; one meant to that did not is a self-test gone blind.
+    const timedOut = ranOut && w.intended === undefined;
+    const asIntended = ranOut && w.intended !== undefined;
+    const missedIntent =
+      w.intended !== undefined &&
+      (!w.rejected || (budget !== undefined && w.ms < budget));
+    return {
+      w,
+      t,
+      budget,
+      share: budget ? w.ms / budget : NaN,
+      timedOut,
+      asIntended,
+      missedIntent,
+    };
   });
   const site = (w: WaitRecord) => `${repoPath(w.file, opts.root)}:${w.line}`;
   const label = (j: (typeof judged)[number]) =>
-    `${site(j.w)}${j.w.test ? ` > ${j.w.test}` : ""}: ${Math.round(j.w.ms)} ms of ${j.budget ?? "?"} ms (${j.t.kind === "explicit" ? "its own timeout" : j.t.kind === "default" ? "default" : j.t.text}${j.timedOut ? "; TIMED OUT" : j.w.rejected ? (j.budget === undefined ? "; REJECTED" : "; REJECTED early") : ""})`;
-  const resolved = judged.filter((j) => j.budget !== undefined);
+    `${site(j.w)}${j.w.test ? ` > ${j.w.test}` : ""}: ${Math.round(j.w.ms)} ms of ${j.budget ?? "?"} ms (${j.t.kind === "explicit" ? "its own timeout" : j.t.kind === "default" ? "default" : j.t.text}${j.timedOut ? "; TIMED OUT" : j.asIntended ? `; timed out as intended: ${j.w.intended}` : j.missedIntent ? `; MEANT TO TIME OUT, did not: ${j.w.intended}` : j.w.rejected ? (j.budget === undefined ? "; REJECTED" : "; REJECTED early") : ""})`;
+  // An intended timeout sits at 100% by design: it is counted and labelled,
+  // never listed or annotated as a wait near its timeout.
+  const resolved = judged.filter(
+    (j) => j.budget !== undefined && !j.asIntended,
+  );
   const over = resolved.filter((j) => j.share > BOUND_HEADROOM_RATIO);
   // Each against the default IT ran under: its timeout is unreadable, and
   // that default is the least it can be.
@@ -731,12 +758,21 @@ export function waitReport(
       j.w.ms > j.w.defaultTimeoutMs * BOUND_HEADROOM_RATIO,
   );
   const timedOut = judged.filter((j) => j.timedOut);
+  const asIntended = judged.filter((j) => j.asIntended);
+  const missedIntent = judged.filter((j) => j.missedIntent);
   const early = judged.filter(
-    (j) => j.w.rejected && !j.timedOut && j.budget !== undefined,
+    (j) =>
+      j.w.rejected &&
+      !j.timedOut &&
+      !j.asIntended &&
+      !j.missedIntent &&
+      j.budget !== undefined,
   );
-  const unread = judged.filter((j) => j.w.rejected && j.budget === undefined);
+  const unread = judged.filter(
+    (j) => j.w.rejected && j.budget === undefined && !j.missedIntent,
+  );
   const lines = [
-    `wait headroom: ${over.length} of ${waits.length} waits (testing-library and vi.waitFor) took more than ${BOUND_HEADROOM_RATIO * 100}% of their timeout (${defaults}; ${timedOut.length} timed out${early.length > 0 ? `, ${early.length} rejected before its timeout` : ""}${unread.length > 0 ? `, ${unread.length} rejected under a timeout it could not read` : ""})`,
+    `wait headroom: ${over.length} of ${waits.length} waits (testing-library and vi.waitFor) took more than ${BOUND_HEADROOM_RATIO * 100}% of their timeout (${defaults}; ${timedOut.length} timed out${asIntended.length > 0 ? `, ${asIntended.length} timed out as intended` : ""}${missedIntent.length > 0 ? `, ${missedIntent.length} meant to time out and did not` : ""}${early.length > 0 ? `, ${early.length} rejected before its timeout` : ""}${unread.length > 0 ? `, ${unread.length} rejected under a timeout it could not read` : ""})`,
     ...headroomLines(
       over.map((j) => ({
         share: j.share,
@@ -747,6 +783,18 @@ export function waitReport(
       { github: opts.github, title: "Wait near its timeout" },
     ),
   ];
+  if (asIntended.length > 0) {
+    lines.push(
+      `wait headroom: ${asIntended.length} waits timed out as their test intended (not counted as timed out):`,
+    );
+    for (const j of asIntended) lines.push(`        ${label(j)}`);
+  }
+  if (missedIntent.length > 0) {
+    lines.push(
+      `wait headroom: ${missedIntent.length} waits meant to time out did not (the self-test no longer tests what it says):`,
+    );
+    for (const j of missedIntent) lines.push(`        ${label(j)}`);
+  }
   if (unresolved.length > 0) {
     lines.push(
       `wait headroom: ${unresolved.length} slow waits pass a timeout this report could not read from source:`,

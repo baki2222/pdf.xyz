@@ -4,7 +4,7 @@
  * unit. The composed chain (helper → meta → reporter → stdout) is checked
  * through a real child vitest in `time-bound-chain.test.ts`.
  */
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
   brokenPipeLines,
   callTimeoutAt,
@@ -26,7 +26,12 @@ import {
   measureTime,
 } from "./time-bound";
 import { TimeoutHeadroomReporter, headroomReport } from "./timeout-headroom";
-import { installWaitRecorder, waitCallSite } from "./wait-recorder";
+import {
+  drainWaitRecords,
+  installWaitRecorder,
+  intendTimeout,
+  waitCallSite,
+} from "./wait-recorder";
 
 const bound = (over: Partial<TimeBound>): TimeBound => ({
   id: "x",
@@ -196,6 +201,47 @@ describe("the core", () => {
     expect(lines).toContain("1 timed out, 1 rejected before its timeout");
     expect(lines).toContain("12 ms of 1000 ms (default; REJECTED early)");
     expect(lines).toContain("1004 ms of 1000 ms (default; TIMED OUT)");
+  });
+
+  it("a wait MEANT to time out reads as intended, and one that was meant to but did not is named (F4)", () => {
+    // drop-sheets-live.test.tsx lets a sheet's wait run out on purpose; on
+    // CI it printed "; TIMED OUT" beside the real ones. The real-timeout
+    // control is the test above ("1004 ms of 1000 ms (default; TIMED OUT)")
+    // and time-bound-chain.test.ts's child-vitest wait.
+    const wait = (over: Partial<WaitRecord>): WaitRecord => ({
+      ms: 4_001,
+      file: "/r/src/tests/h.ts",
+      line: 1,
+      column: 7,
+      defaultTimeoutMs: 2000,
+      rejected: true,
+      ...over,
+    });
+    const lines = waitReport(
+      [
+        wait({ intended: "the self-test's sheet never gets an engine" }),
+        // Meant to time out, but resolved: the self-test no longer tests
+        // what it says, and the report must not call it fine.
+        wait({ ms: 30, rejected: false, intended: "x never arrives" }),
+        // Positive control in the same report: a real timeout.
+        wait({ ms: 4_002 }),
+      ],
+      {
+        github: false,
+        root: "/r",
+        source: () => `await waitFor(() => go(), { timeout: 4_000 });\n`,
+      },
+    ).join("\n");
+    expect(lines).toContain(
+      "1 timed out, 1 timed out as intended, 1 meant to time out and did not",
+    );
+    expect(lines).toContain(
+      "4001 ms of 4000 ms (its own timeout; timed out as intended: the self-test's sheet never gets an engine)",
+    );
+    expect(lines).toContain(
+      "30 ms of 4000 ms (its own timeout; MEANT TO TIME OUT, did not: x never arrives)",
+    );
+    expect(lines).toContain("4002 ms of 4000 ms (its own timeout; TIMED OUT)");
   });
 
   it("annotates only the worst three of a block; the rest are printed plainly (GitHub shows ten per step)", () => {
@@ -500,6 +546,30 @@ describe("the vitest helper", () => {
 describe("the wait recorder", () => {
   it("is installed once per realm by setup.ts", () => {
     expect(installWaitRecorder()).toBe(false);
+  });
+
+  it("stamps a wait STARTED inside intendTimeout as intended, and no other (F4)", async () => {
+    drainWaitRecords();
+    let meant: Promise<unknown> | undefined;
+    const started = intendTimeout("a planted wait that never succeeds", () => {
+      meant = vi.waitFor(
+        () => {
+          throw new Error("never");
+        },
+        { timeout: 50, interval: 10 },
+      );
+      return "started";
+    });
+    // The start's own value comes back, and the scope closes with it.
+    expect(started).toBe("started");
+    await expect(meant).rejects.toThrow("never");
+    // Positive control: a wait started after the scope is an ordinary one.
+    await vi.waitFor(() => true, { timeout: 50 });
+    const records = drainWaitRecords();
+    expect(records.map((r) => [r.rejected, r.intended])).toEqual([
+      [true, "a planted wait that never succeeds"],
+      [false, undefined],
+    ]);
   });
 
   it("takes the call site from the first test or support frame", () => {
