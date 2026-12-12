@@ -587,7 +587,6 @@ describe("copy reach: every file that holds words for a reader is walked, or rec
           "src/lib/jobs/summarize-pdf.ts",
           "src/lib/jobs/translate-pdf.ts",
           "src/lib/jobs/validation.ts",
-          "src/lib/pdf/annotate.ts",
           "src/lib/pdf/create-forms.ts",
           "src/lib/pdf/crop.ts",
           "src/lib/pdf/edit.ts",
@@ -833,7 +832,9 @@ describe("copy reach: every file that holds words for a reader is walked, or rec
      * `summarize-measure.ts` (Summarize's chosen pages, slice 5), which is
      * in copyFiles(), so the guards now read them.
      */
-    const OUTSIDE_THE_WALK_CEILING = 163;
+    // 163 → 162 on 2026-12-06: annotate.ts lost its engine and its refusal
+    // sentences (audit annotate-pdf#6); what is left holds no words.
+    const OUTSIDE_THE_WALK_CEILING = 162;
 
     /**
      * Identity language a recorded module may hold, each with the reason, as

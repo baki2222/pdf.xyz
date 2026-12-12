@@ -141,6 +141,10 @@ export function copyFiles(): string[] {
     // sat outside the walk; walked from its first file. Same rule: no
     // trailing unit comments in its files.
     path.join(ROOT, "src", "lib", "pdf", "compare"),
+    // Protect PDF's password hint (2026-12-06, audit protect-pdf#5): the
+    // weak / fair / strong sentences under a new password. A directory root,
+    // walked from its first file. Same rule: no trailing unit comments.
+    path.join(ROOT, "src", "lib", "security"),
     ...Object.keys(PENDING_COPY_ROOTS).map((root) => path.join(ROOT, root)),
   ];
   const out: string[] = [
@@ -191,6 +195,15 @@ export function copyFiles(): string[] {
     // Redact PDF's "Flatten only pages with boxes" (2026-11-29, review
     // finding 3): its refusal when answers can't be drawn into the pages.
     path.join(ROOT, "src", "lib", "pdf", "redact-marked.ts"),
+    // Repair PDF's note for a file renamed .pdf (2026-12-06, audit
+    // repair-pdf#6): what it really is and which tool turns it into a PDF.
+    // New phrase code, walked from its first file.
+    path.join(ROOT, "src", "lib", "uploads", "renamed-file-hint.ts"),
+    // Edit PDF's refusals of a picture: over the size limit as picked or
+    // once made PDF-ready, a WebP the browser cannot decode, not a PNG, JPG
+    // or WebP (2026-12-06, audit edit-pdf#7). New phrase code, walked from
+    // its first file.
+    path.join(ROOT, "src", "lib", "pdf", "editor", "picture-reencode.ts"),
     // PDF to JPG's and PNG's Custom DPI (2026-12-06, audit pdf-to-jpg#4):
     // the box's label and its note. Walked from its first file.
     path.join(ROOT, "src", "lib", "pdf", "raster-custom-dpi.ts"),

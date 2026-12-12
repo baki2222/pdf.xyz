@@ -261,13 +261,14 @@ describe("text-drawing call sites", () => {
     // Note what is NOT here. `stamp.ts` was on every hand-carried version of
     // this list and no longer touches a pdf-lib text API at all — it delegates
     // to the chooser, so it is correctly no longer a call site. The set is
-    // eight tool modules plus `unicode-font.ts`, which is the only module in
+    // seven tool modules plus `unicode-font.ts`, which is the only module in
     // the repo allowed to name a face.
     const relative = drawing.map((f) =>
       path.relative(ROOT, f).split(path.sep).join("/"),
     );
+    // annotate.ts left this list on 2026-12-06: its engine, the only part
+    // that drew text, was deleted (audit annotate-pdf#6).
     for (const expected of [
-      "src/lib/pdf/annotate.ts",
       "src/lib/pdf/edit.ts",
       "src/lib/pdf/header-footer.ts",
       "src/lib/pdf/markdown-to-pdf.ts",

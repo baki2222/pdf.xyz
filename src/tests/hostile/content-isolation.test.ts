@@ -20,7 +20,6 @@ import {
   isolatePageContent,
   scanContentBalance,
 } from "@/lib/pdf/content-isolation";
-import { annotatePdf } from "@/lib/pdf/annotate";
 import { editPdf } from "@/lib/pdf/edit";
 import { exportEditedPdf } from "@/lib/pdf/editor-export";
 import { addHeaderFooter } from "@/lib/pdf/header-footer";
@@ -251,18 +250,26 @@ const EDIT_ENGINES: Array<[string, Engine]> = [
       ).bytes,
   ],
   [
-    "Annotate highlight",
+    // RETARGETED 2026-12-06 (audit annotate-pdf#6): this row ran
+    // `annotatePdf`, the Annotate PDF form's engine, which no shipped code
+    // had called since the page moved to the shared editor on 2026-10-24. The
+    // page's highlight is the editor's, drawn with the Multiply blend on its
+    // own path through the export — so the row still guards a distinct
+    // drawing path, now the one a user reaches.
+    "Annotate highlight (editor export)",
     async (b) =>
       (
-        await annotatePdf(b, [
+        await exportEditedPdf(b, [
           {
-            type: "highlight",
-            page: 1,
+            id: "h",
+            kind: "highlight",
+            page: 0,
             x: 10,
             y: 10,
             width: 20,
             height: 20,
             color: "#ffff00",
+            opacity: 0.4,
           },
         ])
       ).bytes,
