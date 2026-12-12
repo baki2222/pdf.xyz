@@ -4,7 +4,10 @@
 // (node --import tsx) and vitest load the same modules.
 import { optimizeLossless } from "../../lib/pdf/analyze";
 import { cropPdf } from "../../lib/pdf/crop";
-import { editPdf, getEditPageSizes } from "../../lib/pdf/edit";
+import {
+  exportEditedPdf,
+  readEditorDocument,
+} from "../../lib/pdf/editor-export";
 import { PdfEngineError } from "../../lib/pdf/engine-errors";
 import { extractPdfImages } from "../../lib/pdf/extract-images";
 import { inspectFormFields } from "../../lib/pdf/forms";
@@ -87,17 +90,25 @@ export const STAMPERS: Record<string, (b: Uint8Array) => Promise<unknown>> = {
 
 /** The editing entry points whose first act is a page walk. */
 export const EDITORS: Record<string, (b: Uint8Array) => Promise<unknown>> = {
-  getEditPageSizes: (b) => getEditPageSizes(b),
-  editPdf: (b) =>
-    editPdf(b, [
+  // Edit PDF's live open and save (2026-12-12). Until then these two were
+  // the coordinate engine's getEditPageSizes and editPdf, which no page
+  // called; the probe now walks the path a reader's file takes.
+  readEditorDocument: (b) => readEditorDocument(b),
+  exportEditedPdf: (b) =>
+    exportEditedPdf(b, [
       {
-        type: "rect",
-        page: 1,
+        id: "probe",
+        kind: "shape",
+        shape: "rect",
+        page: 0,
         x: 10,
         y: 10,
         width: 20,
         height: 20,
-        color: "#ff0000",
+        stroke: null,
+        strokeWidth: 1,
+        fill: "#ff0000",
+        opacity: 1,
       },
     ]),
   cropPdf: (b) =>

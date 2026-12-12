@@ -267,9 +267,11 @@ describe("text-drawing call sites", () => {
       path.relative(ROOT, f).split(path.sep).join("/"),
     );
     // annotate.ts left this list on 2026-12-06: its engine, the only part
-    // that drew text, was deleted (audit annotate-pdf#6).
+    // that drew text, was deleted (audit annotate-pdf#6). edit.ts left it
+    // on 2026-12-12 the same way: its coordinate engine was deleted, and the
+    // editor draws text in editor-export.ts.
     for (const expected of [
-      "src/lib/pdf/edit.ts",
+      "src/lib/pdf/editor-export.ts",
       "src/lib/pdf/header-footer.ts",
       "src/lib/pdf/markdown-to-pdf.ts",
       "src/lib/pdf/page-numbers.ts",

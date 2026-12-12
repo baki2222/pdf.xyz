@@ -23,7 +23,7 @@ import { pathToFileURL } from "node:url";
 import { PDFName } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { optimizeLossless } from "@/lib/pdf/analyze";
-import { getEditPageSizes } from "@/lib/pdf/edit";
+import { readExportFrames } from "@/lib/pdf/editor-export";
 import {
   extractPages,
   loadPdf,
@@ -199,10 +199,12 @@ describe("EDIT-08: displayed sizes come from the xref-selected page", () => {
     "H19-duplicate-id-xref-first",
     "H19-duplicate-id-xref-second",
   ]) {
-    it(`EDIT-08: ${id}: getEditPageSizes equals the pdf.js viewport`, async () => {
+    it(`EDIT-08: ${id}: the editor's export frame equals the pdf.js viewport`, async () => {
       const bytes = (await editingFixtures()).find((f) => f.id === id)!.bytes;
       const want = await view(bytes);
-      const [size] = await getEditPageSizes(bytes);
+      // The live editor's frame (2026-12-12: was the uncalled engine's
+      // getEditPageSizes, deleted; the same viewerFrame derivation).
+      const [size] = await readExportFrames(bytes);
       expect([size!.width, size!.height]).toEqual([want.width, want.height]);
     }, 30_000);
   }
