@@ -30,10 +30,10 @@
  * Phase 3 (2026-10-24) added check marks, links and form fields. Links and
  * fields are written as interactive annotations, not page content.
  *
- * HISTORY. Until 2026-10-24 the tool page counted {@link EDIT_OP_TYPES}, the
- * four ops of the coordinate form that was then the editor. The form is gone
- * from the page; its engine (`edit.ts`, `editPdf`) is still in the tree and
- * still typed by that list, but it no longer describes what a reader can do.
+ * HISTORY. Until 2026-10-24 the tool page counted `EDIT_OP_TYPES`, the four
+ * ops of the coordinate form that was then the editor. The form left the page
+ * that day; its engine (`edit.ts`, `editPdf`) and that list were deleted on
+ * 2026-12-12.
  */
 export const EDITOR_KINDS = [
   "text",
@@ -102,14 +102,10 @@ export const COMMENT_KINDS = [
 ] as const satisfies readonly EditorKind[];
 export type CommentKind = (typeof COMMENT_KINDS)[number];
 
-/**
- * The coordinate-op engine's kinds (`edit.ts`). Not what the Edit PDF page
- * offers any more — see {@link EDITOR_KINDS}.
- */
-export const EDIT_OP_TYPES = ["text", "rect", "line", "image"] as const;
-export type EditOpType = (typeof EDIT_OP_TYPES)[number];
 // EDIT_OP_LABEL and EDIT_OP_FACT (the form's button labels and the tool
 // page's phrases for these four) were removed with the form on 2026-10-24.
+// EDIT_OP_TYPES and EditOpType (the coordinate engine's four kinds) went
+// with that engine on 2026-12-12.
 
 // ANNOTATION_TYPES (the Annotate PDF form's four markup kinds, typed by
 // annotate.ts's engine) was removed with that engine on 2026-12-06 (audit

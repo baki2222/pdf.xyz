@@ -11,7 +11,11 @@ import {
   DEFAULT_TEXT_ROTATION,
   TILE_FIT,
   WATERMARK_FIT,
+  WATERMARK_TILE_ROWS,
+  WATERMARK_TILE_SPACINGS,
 } from "@/lib/pdf/watermark";
+import { MIN_READABLE_WATERMARK_PT } from "@/lib/tools/watermark-readability";
+import { MAX_TILES_PER_PAGE } from "@/lib/pdf/stamp-tiles";
 import {
   STAMP_FONT_FAMILIES,
   STAMP_FONT_LABELS,
@@ -33,6 +37,15 @@ const WATERMARK_FIT_PERCENT = Math.round(WATERMARK_FIT * 100);
 const TILE_FIT_PERCENT = Math.round(TILE_FIT * 100);
 
 const listFormat = new Intl.ListFormat("en", { type: "conjunction" });
+const listOr = new Intl.ListFormat("en", { type: "disjunction" });
+
+/** Tile spacing's and Tile rows' choices, as the runner labels them. */
+const TILE_SPACING_NAMES = listOr.format(
+  WATERMARK_TILE_SPACINGS.map((s) => s.label),
+);
+const TILE_ROW_NAMES = listOr.format(
+  WATERMARK_TILE_ROWS.map((r) => r.label.toLowerCase()),
+);
 
 /**
  * Scripts that need a downloaded Noto face, read from the shipped font packs
@@ -193,7 +206,7 @@ const content: ToolContent = {
     },
     {
       title: "Place it",
-      body: `Drag the mark on the Preview to put it anywhere on the page, or move it with the arrow keys from the round handle on it; it is kept whole on the page. Under Placement, click one of the ${POSITION_COUNT} cells to snap it to a corner, an edge or the middle, or tick Tile across the page to repeat the mark in rows; only copies that fit whole on the page are drawn, so a smaller size gives more of them. Pages and layer opens two more choices: Selected pages takes a list such as 1-3, 5, and Behind content draws the mark under the page's content instead of over it.`,
+      body: `Drag the mark on the Preview to put it anywhere on the page, or move it with the arrow keys from the round handle on it; it is kept whole on the page. Under Placement, click one of the ${POSITION_COUNT} cells to snap it to a corner, an edge or the middle, or tick Tile across the page to repeat the mark in rows; only copies that fit whole on the page are drawn, so a smaller size gives more of them. Tiled, Tile spacing sets how close the copies sit (${TILE_SPACING_NAMES}) and Tile rows lines them up in ${TILE_ROW_NAMES}. A page holds at most ${MAX_TILES_PER_PAGE} copies: when more would fit, they are spread out evenly over the whole page, so on a large page with a small mark Tight can look the same as Normal. Pages and layer opens two more choices: Selected pages takes a list such as 1-3, 5, and Behind content draws the mark under the page's content instead of over it.`,
     },
     {
       title: "Stamp and download",
@@ -224,7 +237,7 @@ const content: ToolContent = {
     },
     {
       q: "Why is my watermark smaller than I set, or cut off?",
-      a: `It should not be cut off. Max font size and Image size are upper limits: on a page too small for the mark at that size, it is drawn at the largest size whose tilted outline spans no more than ${WATERMARK_FIT_PERCENT}% of the visible page, and it is placed on the part of the page a reader sees, including a page trimmed with Crop PDF. Tiled, each copy is held to ${TILE_FIT_PERCENT}% of the page instead, so the rows have room to repeat. The result panel says on how many pages it was shrunk. For a larger text mark, shorten the text. The Preview draws the mark at the size it gets on the page shown, shrunk the same way. After a run, Back to adjust brings the options back as you left them with the same file still loaded.`,
+      a: `It should not be cut off. Max font size and Image size are upper limits: on a page too small for the mark at that size, it is drawn at the largest size whose tilted outline spans no more than ${WATERMARK_FIT_PERCENT}% of the visible page, and it is placed on the part of the page a reader sees, including a page trimmed with Crop PDF. Tiled, each copy is held to ${TILE_FIT_PERCENT}% of the page instead, so the rows have room to repeat. The result panel says on how many pages it was shrunk and the smallest size it was drawn at, and warns when text came out under ${MIN_READABLE_WATERMARK_PT} pt, where it may be too small to read; nothing stops the run, so the mark is still drawn at the size that fits. For a larger text mark, shorten the text. The Preview draws the mark at the size it gets on the page shown, shrunk the same way. After a run, Back to adjust brings the options back as you left them with the same file still loaded.`,
     },
   ],
 

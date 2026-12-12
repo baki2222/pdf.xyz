@@ -17,7 +17,8 @@
  *
  *  - the message names the IMAGE ("SOI not found"), so it reads as the user's
  *    file being broken rather than our allocator being visible; and
- *  - `editPdf`, `imagesToPdf` and `signPdf` each catch it and re-word it as
+ *  - `editPdf` (2026-12-12: deleted; the editor export embeds pictures
+ *    now), `imagesToPdf` and `signPdf` each catch it and re-word it as
  *    "couldn't be decoded as a JPG" / "Use a PNG image", which finishes the job
  *    of blaming the input.
  *
@@ -51,7 +52,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { PDFDocument } from "pdf-lib";
-import { editPdf } from "./edit";
+import { exportEditedPdf } from "./editor-export";
 import { extractPdfImages } from "./extract-images";
 import { imagesToPdf } from "./image-to-pdf";
 import { embedRasterImage } from "./pdf-lib";
@@ -429,17 +430,22 @@ describe("the engines, composed — an offset view must survive the whole chain"
     }).toEqual({ width: 1, height: 1 });
   });
 
-  it("editPdf flattens an offset JPEG onto a page", async () => {
-    const result = await editPdf(await blankPdf(), [
+  // RETARGETED 2026-12-12: these two ran the coordinate engine (`editPdf`),
+  // uncalled since 2026-10-24 and now deleted; Edit PDF embeds a picture
+  // through the editor's export.
+  it("Edit PDF's export flattens an offset JPEG onto a page", async () => {
+    const result = await exportEditedPdf(await blankPdf(), [
       {
-        type: "image",
-        page: 1,
+        id: "img",
+        kind: "image",
+        page: 0,
         x: 40,
         y: 40,
         width: 120,
         height: 120,
         format: "jpg",
         bytes: offsetView(JPG_1X1),
+        opacity: 1,
       },
     ]);
     expect(result.counts.image).toBe(1);
@@ -450,17 +456,19 @@ describe("the engines, composed — an offset view must survive the whole chain"
     );
   });
 
-  it("editPdf flattens a pooled Node Buffer JPEG", async () => {
-    const result = await editPdf(await blankPdf(), [
+  it("Edit PDF's export flattens a pooled Node Buffer JPEG", async () => {
+    const result = await exportEditedPdf(await blankPdf(), [
       {
-        type: "image",
-        page: 1,
+        id: "img",
+        kind: "image",
+        page: 0,
         x: 40,
         y: 40,
         width: 120,
         height: 120,
         format: "jpg",
         bytes: pooled(JPG_1X1),
+        opacity: 1,
       },
     ]);
     expect(result.counts.image).toBe(1);

@@ -5,7 +5,7 @@
 // parent's bound kills it instead of stalling vitest.
 import { addPageNumbers } from "../../lib/pdf/page-numbers";
 import { watermarkPdf } from "../../lib/pdf/watermark";
-import { editPdf } from "../../lib/pdf/edit";
+import { exportEditedPdf } from "../../lib/pdf/editor-export";
 import { reportResult } from "./report";
 import { ctmAtLastDraw } from "./ctm-probe";
 import { STAMPING_INPUTS } from "./stamping.fixtures";
@@ -22,19 +22,27 @@ async function main() {
   else if (engine === "watermark")
     out = (await watermarkPdf(bytes, "DRAFT")).bytes;
   else if (engine === "edit")
-    out = (
-      await editPdf(bytes, [
-        {
-          type: "rect",
-          page: 1,
-          x: 10,
-          y: 10,
-          width: 20,
-          height: 20,
-          color: "#ff0000",
-        },
-      ])
-    ).bytes;
+    out = // Edit PDF's live export (2026-12-12; was the uncalled engine's
+      // editPdf, deleted). Where the box lands does not matter here: the
+      // parent compares the CTM and depth against the control's.
+      (
+        await exportEditedPdf(bytes, [
+          {
+            id: "probe",
+            kind: "shape",
+            shape: "rect",
+            page: 0,
+            x: 10,
+            y: 10,
+            width: 20,
+            height: 20,
+            stroke: null,
+            strokeWidth: 1,
+            fill: "#ff0000",
+            opacity: 1,
+          },
+        ])
+      ).bytes;
   else throw new Error(`no engine ${engine}`);
   const engineMs = Date.now() - t0;
   reportResult({ engineMs, at: await ctmAtLastDraw(out) });

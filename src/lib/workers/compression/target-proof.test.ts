@@ -123,11 +123,15 @@ describe("the proof script judges every target-size job with targetProofVerdict"
     };
     walk(file);
     // Health: the walk found the specs it must (not a vacuous pass).
+    // "2 MB" joined on 2026-12-06: the compress guide's title names 2 MB
+    // (review of audit search-demand#2), so a 2 MB target is proven at the
+    // wire too, from a photo bigger than 2 MB.
     expect(specs.map((s) => s.label)).toEqual([
       '"compress-pdf (target size)"',
+      '"compress-pdf (target size, 2 MB)"',
       '"compress-pdf (target size, not met)"',
     ]);
     expect(specs.every((s) => s.calls)).toBe(true);
-    expect(specs.map((s) => s.met).sort()).toEqual(["false", "true"]);
+    expect(specs.map((s) => s.met).sort()).toEqual(["false", "true", "true"]);
   });
 });
