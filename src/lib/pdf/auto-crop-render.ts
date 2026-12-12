@@ -55,15 +55,23 @@ export interface AutoCropProgress {
   total: number;
 }
 
-/** Analyse every page of `bytes` and plan the crop. */
+/**
+ * Analyse the pages of `bytes` and plan the crop: every page, or only
+ * `pages` (0-based) when given. A page left out is not rendered at all and
+ * is planned as skipped, so it has no say in the shared box (audit
+ * crop-pdf#5: one wide page outside a selection loosened the box on every
+ * chosen page). Progress counts the pages scanned.
+ */
 export async function detectAutoCrop(
   bytes: Uint8Array,
   options: {
     signal?: AbortSignal;
     onProgress?: (progress: AutoCropProgress) => void;
+    pages?: readonly number[];
   } = {},
 ): Promise<AutoCropPlan> {
   const { signal, onProgress } = options;
+  const chosen = options.pages ? new Set(options.pages) : null;
   // The preflight every pdf.js open runs, before pdf-lib or pdf.js parses
   // anything; its chunk is requested with pdfjs, not after it.
   const guardModule = import("./pdfjs-guard");
@@ -91,7 +99,12 @@ export async function detectAutoCrop(
     // a page pdf.js cannot fetch is analysed as unread, and every size gets
     // a verdict (lane res1, CO-03).
     guard.pdfjsPageCount(doc.numPages);
-    const total = sizes.length;
+    const count = sizes.length;
+    const total = chosen
+      ? Array.from({ length: count }, (_, i) => i).filter((i) => chosen.has(i))
+          .length
+      : count;
+    let done = 0;
     const factory = (doc as unknown as { canvasFactory?: CanvasFactory })
       .canvasFactory;
     if (!factory || typeof factory.create !== "function") {
@@ -99,8 +112,13 @@ export async function detectAutoCrop(
       throw new Error("pdf.js canvas factory unavailable");
     }
     const pages: PageAnalysis[] = [];
-    for (let n = 1; n <= total; n++) {
+    for (let n = 1; n <= count; n++) {
       if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      if (chosen && !chosen.has(n - 1)) {
+        pages.push("skipped");
+        continue;
+      }
+      done += 1;
       try {
         const shown = await doc.getPage(n);
         // Past the page budget, every image is skipped; else those past
@@ -113,7 +131,7 @@ export async function detectAutoCrop(
             : [];
         if (placed === null) {
           pages.push("whole");
-          onProgress?.({ done: n, total });
+          onProgress?.({ done, total });
           continue;
         }
         const page = over ? await (await bareDoc()).getPage(n) : shown;
@@ -159,7 +177,7 @@ export async function detectAutoCrop(
         // Unreadable page: left uncropped, and named.
         pages.push(null);
       }
-      onProgress?.({ done: n, total });
+      onProgress?.({ done, total });
     }
     const plan = planAutoCrop(pages, sizes);
     if (plan.whole.length > 0) plan.wholeNote = wholeNote(plan.whole);

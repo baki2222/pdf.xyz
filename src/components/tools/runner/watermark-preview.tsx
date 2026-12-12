@@ -13,6 +13,7 @@ import {
   type WatermarkFields,
   type WatermarkPoint,
   type WatermarkPosition,
+  type WatermarkTiling,
 } from "@/lib/pdf/watermark";
 import { NumberField } from "./stamp-controls";
 import { usePageImageState } from "./use-page-image";
@@ -67,6 +68,8 @@ export interface WatermarkPreviewProps {
   /** The ink, as a colour-input value. */
   colorHex: string;
   position: WatermarkPosition;
+  /** With "tile": the spacing and rows the run will use. */
+  tiling?: WatermarkTiling;
   onPlace: (point: WatermarkPoint) => void;
 }
 
@@ -87,6 +90,7 @@ export function WatermarkPreview(props: WatermarkPreviewProps) {
     rotation,
     colorHex,
     position,
+    tiling,
     onPlace,
   } = props;
   const [page, setPage] = useState(1);
@@ -176,7 +180,13 @@ export function WatermarkPreview(props: WatermarkPreviewProps) {
         : null;
   const layout =
     size && mark
-      ? watermarkPreviewLayout({ view: size, mark, tilt: rotation, position })
+      ? watermarkPreviewLayout({
+          view: size,
+          mark,
+          tilt: rotation,
+          position,
+          tiling,
+        })
       : null;
   const tiled = position === "tile";
   const first = layout?.marks[0] ?? null;

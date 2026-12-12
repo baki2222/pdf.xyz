@@ -57,6 +57,82 @@ describe("size guides name every size the panels offer", () => {
 });
 
 /**
+ * ...and every whole-MB size its own table lists (audit search-demand#2,
+ * re-measured 2026-12-06). "compress pdf to 2 mb" is one of the searches the
+ * audit's autocomplete returned; the table answers it with Custom and a
+ * `?size=2mb` link, but until then no title named 2 MB, so that search met
+ * no page titled for it. The sizes are read from the guide's OWN table rows
+ * (discovered, not typed), so a whole-MB row added to a table fails here
+ * until the title names it. KB sizes off the presets (the JPG table's
+ * 300 KB) are not required: they do not fit the 65-character ceiling, and
+ * the table answers them.
+ */
+function tableMbNotNamed(g: (typeof guides)[number]): string[] {
+  return g.sections
+    .flatMap((s) => s.table?.rows ?? [])
+    .map((r) => r.label)
+    .filter((l) => l.endsWith(" MB") && !namesSize(g.title, l));
+}
+
+/**
+ * `title` names `label` as a size of its own: "12 MB" does not name "2 MB"
+ * (review 2026-12-06: `includes` let it), and "2 MBs" is not "2 MB".
+ */
+function namesSize(title: string, label: string): boolean {
+  const at = (i: number) => title.charAt(i);
+  for (let i = title.indexOf(label); i >= 0; i = title.indexOf(label, i + 1)) {
+    const before = at(i - 1);
+    const after = at(i + label.length);
+    if (!/[\d.,]/.test(before) && !/\w/.test(after)) return true;
+  }
+  return false;
+}
+
+describe("size guides name every whole-MB size their table lists", () => {
+  const sized = guides.filter((g) => SIZE_IN_TITLE.test(g.title));
+  const tabled = sized.filter((g) => g.sections.some((s) => s.table));
+
+  it("finds the tabled size guides and their MB rows (health check)", () => {
+    expect(tabled.length).toBeGreaterThanOrEqual(2);
+    for (const g of tabled)
+      expect(
+        g.sections
+          .flatMap((s) => s.table?.rows ?? [])
+          .filter((r) => r.label.endsWith(" MB")).length,
+        g.slug,
+      ).toBeGreaterThanOrEqual(2);
+  });
+
+  it("catches the titles the 2026-12-06 re-measure found (positive control)", () => {
+    const compress = tabled.find(
+      (g) => g.slug === "how-to-compress-a-pdf-to-100-kb",
+    )!;
+    expect(
+      tableMbNotNamed({
+        ...compress,
+        title: "How to compress a PDF to 100 KB, 200 KB, 500 KB or 1 MB",
+      }),
+    ).toEqual(["2 MB"]);
+    // A larger size that ends in the same digits does not name it.
+    expect(
+      tableMbNotNamed({
+        ...compress,
+        title: "Compress a PDF to 100 KB, 200 KB, 500 KB, 1 MB or 12 MB",
+      }),
+    ).toEqual(["2 MB"]);
+    expect(namesSize("… 1 MB or 2 MB — pdf.xyz", "2 MB")).toBe(true);
+    expect(namesSize("… 11 MB or 12 MB", "1 MB")).toBe(false);
+  });
+
+  it.each(tabled.map((g) => [g.slug, g] as const))(
+    "%s names every whole-MB row of its table",
+    (_slug, g) => {
+      expect(tableMbNotNamed(g)).toEqual([]);
+    },
+  );
+});
+
+/**
  * The FAQ's "type the size in KB: N for LABEL" examples (2026-11-07 review):
  * each N must be LABEL in KB, LABEL must not already be a preset (the FAQ is
  * about sizes reached through Custom), and it must clear both panels' Custom

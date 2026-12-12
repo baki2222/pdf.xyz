@@ -250,7 +250,26 @@ describe("text-drawing call sites", () => {
     // src/tests/form-detect-boxes-fixtures.ts, the S4 corpus, which draws
     // its labels into the PDFs it makes through embedDrawingFont. A real
     // member, not a widened scan.
-    expect(drawing.length).toBeLessThan(56);
+    // 56 until 2026-12-06, when audit catalogue-missing-tools#11's
+    // synthetic bank statement (src/tests/fixtures/bank-statement.ts, drawn
+    // through embedDrawingFont) made exactly 56. All 56 members were printed
+    // and checked against main at 7ebb795b (55): it is the only new one. A
+    // real member, not a widened scan. First written as < 60, which left
+    // room for three more unreviewed members; tightened in review to the
+    // measurement.
+    // 56 until 2026-12-06, when audit page-numbers#7 (lane w5b) reached
+    // exactly 56. The non-test files the branch added were grepped for the
+    // TEXT_API patterns against main at 7ebb795b (55): the only new member
+    // is src/lib/pdf/page-numbers-preview.ts, which measures the label with
+    // the face embedStampFont picks (imported from ./stamp, so routed), as
+    // the run does. A real member, not a widened scan.
+    // Still 56 after 2026-12-12's merge of the two above (#424 with main
+    // at #427). Each lane was 56 alone on 55; main had meanwhile dropped
+    // src/lib/pdf/annotate.ts (d2a5c0a9, its engine deleted). So
+    // 55 + page-numbers-preview.ts + bank-statement.ts - annotate.ts = 56,
+    // all 56 members printed. I first wrote 57 by adding the lanes up; a
+    // bound-minus-one control (< 57) stayed green and showed it wrong.
+    expect(drawing.length).toBeLessThan(57);
   });
 
   it("finds the modules that are known to draw text", () => {
