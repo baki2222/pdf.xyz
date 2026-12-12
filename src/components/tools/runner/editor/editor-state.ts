@@ -101,6 +101,14 @@ export interface TextEdit {
   isNew: boolean;
   text: string;
   base: TextBoxObject | NoteObject | TextEditObject;
+  /**
+   * Where the box must sit for every line typed so far to stay on its page
+   * (audit editor (f), 2026-12-12): a box placed near the bottom grows
+   * downward as lines are added, and the export used to hand over only the
+   * lines that fitted. Set by the editor from the laid-out bounds; committed
+   * with the text, as one step.
+   */
+  at?: { x: number; y: number };
 }
 
 export interface Defaults {
@@ -315,7 +323,7 @@ export type EditorAction =
   | { type: "tool"; tool: Tool }
   | { type: "preview"; objects: Record<string, EditorObject> | null }
   | { type: "startEdit"; edit: TextEdit }
-  | { type: "editText"; text: string }
+  | { type: "editText"; text: string; at?: { x: number; y: number } }
   | { type: "endEdit" }
   | { type: "pending"; pending: Pending | null }
   | { type: "defaults"; patch: Partial<Defaults> }
@@ -356,7 +364,7 @@ function finishEdit(state: EditorState): EditorState {
           {
             id: edit.id,
             before: null,
-            after: { ...edit.base, text: edit.text },
+            after: { ...edit.base, text: edit.text, ...edit.at },
             at: state.objects.length,
           },
         ],
@@ -377,14 +385,17 @@ function finishEdit(state: EditorState): EditorState {
         ],
       };
       message = "Empty text box removed";
-    } else if (current.text !== edit.text) {
+    } else if (
+      current.text !== edit.text ||
+      (edit.at && (edit.at.x !== current.x || edit.at.y !== current.y))
+    ) {
       command = {
         label: "Edit text",
         changes: [
           {
             id: edit.id,
             before: current,
-            after: { ...current, text: edit.text },
+            after: { ...current, text: edit.text, ...edit.at },
             at: state.objects.indexOf(current),
           },
         ],
@@ -590,7 +601,14 @@ export function editorReducer(
     }
     case "editText":
       return state.editing
-        ? { ...state, editing: { ...state.editing, text: action.text } }
+        ? {
+            ...state,
+            editing: {
+              ...state.editing,
+              text: action.text,
+              ...(action.at ? { at: action.at } : {}),
+            },
+          }
         : state;
     case "endEdit":
       return finishEdit(state);

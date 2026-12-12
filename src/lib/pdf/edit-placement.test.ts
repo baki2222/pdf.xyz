@@ -39,10 +39,12 @@ import { readAsViewer, type Box } from "@/tests/pdf-viewer-read";
  *  - The editor stores positions top-left, y down; pdf.js reads bottom-left,
  *    y up. Expectations convert with `topLeft` (as editor-export.test.ts
  *    does), never by reading the export's mapping back to itself.
- *  - The second defect above is OPEN on the live path. The deleted engine
- *    refused clipped text; the export refuses only an object wholly off its
- *    page, and the editor has no add-time fit check. The property is stated
- *    below as `it.fails`, so the fix turns it red and it is flipped to `it`.
+ *  - The second defect above was OPEN on the live path. The deleted engine
+ *    refused clipped text; the export refused only an object wholly off its
+ *    page, and the editor had no add-time fit check. The property was stated
+ *    below as `it.fails`. FIXED 2026-12-12: the editor keeps a box on its
+ *    page as it is typed in, and the export refuses words past an edge
+ *    (`validateEditorObjects`' `wordsOf`); both cases were flipped to `it`.
  */
 
 const PNG_1X1 = Uint8Array.from(
@@ -351,28 +353,35 @@ describe("Edit PDF does not hand over text clipped at a page edge", () => {
     expect(read.texts.length).toBeGreaterThan(1);
   });
 
-  // OPEN on the live path (2026-12-12; see the header). Observed: the export
-  // returns a PDF and the reader receives "one" of five lines, and
-  // "wide box past th" of the wide box. Flip each to `it` when it is fixed.
-  it.fails(
-    "a box whose lines run below the bottom is refused, or delivered whole",
-    async () => {
-      const want = "one two three four five";
-      const got = await delivered(
-        textBox({ y: 770, width: 300, text: "one\ntwo\nthree\nfour\nfive" }),
-      );
-      expect(refusedOrWhole(got, want), got).toBe(true);
-    },
-  );
+  // Were `it.fails` until 2026-12-12 (see the header). Observed then: the
+  // export returned a PDF and the reader received "one" of five lines, and
+  // "wide box past th" of the wide box. Production showed the same: five
+  // lines typed near the bottom of a Letter page, three in the download.
+  it("a box whose lines run below the bottom is refused, or delivered whole", async () => {
+    const want = "one two three four five";
+    const got = await delivered(
+      textBox({ y: 770, width: 300, text: "one\ntwo\nthree\nfour\nfive" }),
+    );
+    expect(refusedOrWhole(got, want), got).toBe(true);
+  });
 
-  it.fails(
-    "a box wider than the room right of it is refused, or delivered whole",
-    async () => {
-      const want = "wide box past the right edge of the page";
-      const got = await delivered(textBox({ x: 500, width: 300, text: want }));
-      expect(refusedOrWhole(got, want), got).toBe(true);
-    },
-  );
+  it("a box wider than the room right of it is refused, or delivered whole", async () => {
+    const want = "wide box past the right edge of the page";
+    const got = await delivered(textBox({ x: 500, width: 300, text: want }));
+    expect(refusedOrWhole(got, want), got).toBe(true);
+  });
+
+  // The refusal is of WORDS past an edge, not of a box: neither of these
+  // loses a word, and refusing them would block good edits.
+  it("a wide box whose words fit is delivered, not refused", async () => {
+    const got = await delivered(textBox({ x: 400, width: 300, text: "Hi" }));
+    expect(got).toBe("Hi");
+  });
+
+  it("blank lines typed past the bottom lose nothing, so are not refused", async () => {
+    const got = await delivered(textBox({ y: 760, text: "one\n\n\n\n" }));
+    expect(got).toBe("one");
+  });
 
   it("the export refuses an object wholly off its page, in validateEditorObjects' words", async () => {
     // The live path's own pre-draw check, asked of both. A check that

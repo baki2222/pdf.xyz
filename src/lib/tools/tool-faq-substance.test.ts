@@ -781,8 +781,13 @@ describe("sign, edit and annotate answer what they draw", () => {
     // Until 2026-10-24 this ran `signPdf`, the Sign PDF form's engine. The
     // page now mounts the shared editor, so it runs that editor's export with
     // the object the editor places for a typed signature.
+    // 2026-12-12: the box was 140 pt wide at x 150, y 340. "Ada Lovelace"
+    // at 28 pt is ~169 pt, so it wrapped onto a second line that ran to
+    // y 407 of this 400 pt page — cut off, silently, until the export began
+    // refusing words past an edge (audit editor (f)). The editor sizes a
+    // typed signature to one line as wide as the name; so does this now.
     const { bytes: signedBytes } = await exportEditedPdf(bytes, [
-      typedSignatureObject("s", 1, 150, 340, 140, "Ada Lovelace", "print"),
+      typedSignatureObject("s", 1, 110, 340, 180, "Ada Lovelace", "print"),
     ]);
     const signed = await PDFDocument.load(signedBytes);
     const original = await PDFDocument.load(bytes);
