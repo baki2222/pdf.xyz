@@ -329,15 +329,25 @@ function hasWords(obj: EditorObject): obj is TextBoxObject | NoteObject {
   );
 }
 
+/** The area the words of a text box or note are drawn in, viewer points. */
+type WordsArea = { x: number; y: number; width: number; height: number };
+
 /**
  * Check the list against the page frames: page in range, finite numbers, and
  * at least part of the object on its page (a viewer would show nothing of one
  * that is wholly off it, and the export would still report it as placed).
+ *
+ * With `wordsOf`, also every WORD on its page (audit editor (f),
+ * 2026-12-12). A shape may run off the edge on purpose; words past it are
+ * cut by every viewer, and the export used to hand over "one" of five lines
+ * and say "Edited PDF ready". The editor keeps a box on its page as it is
+ * typed in; this refuses what it could not fit (a box bigger than the page).
  */
 export function validateEditorObjects(
   objects: readonly EditorObject[],
   frames: readonly Pick<ExportFrame, "width" | "height">[],
   textHeight: (obj: TextBoxObject | NoteObject) => number,
+  wordsOf?: (obj: TextBoxObject | NoteObject) => WordsArea | null,
 ): EditorExportIssue[] {
   const issues: EditorExportIssue[] = [];
   for (const obj of objects) {
@@ -364,9 +374,59 @@ export function validateEditorObjects(
         id: obj.id,
         message: `An item on page ${obj.page + 1} sits entirely off the page.`,
       });
+    } else if (
+      wordsOf &&
+      hasWords(obj) &&
+      !(obj.kind === "note" && obj.sticky)
+    ) {
+      const w = wordsOf(obj);
+      if (
+        w &&
+        (w.x < -EDGE ||
+          w.y < -EDGE ||
+          w.x + w.width > frame.width + EDGE ||
+          w.y + w.height > frame.height + EDGE)
+      ) {
+        issues.push({
+          id: obj.id,
+          message: `Text on page ${obj.page + 1} runs past the edge of the page, so some of its words would not show. Move the text box onto the page or make it smaller.`,
+        });
+      }
     }
   }
   return issues;
+}
+
+/**
+ * Where `layout`'s non-empty lines are drawn: the box's top-left plus each
+ * line's left offset and its em box (where a glyph can be, ascender to
+ * descender) — the same arithmetic `drawWords` draws with. The half-leading
+ * above and below is left out: leading past an edge loses no letter.
+ * Null when there is nothing to draw.
+ */
+function wordsArea(
+  obj: TextBoxObject | NoteObject,
+  inset: number,
+  width: number,
+  layout: ReturnType<typeof layoutText>,
+): WordsArea | null {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  layout.lines.forEach((line, i) => {
+    if (line.text.trim().length === 0) return;
+    const left = obj.x + inset + lineLeft(line.width, width, obj.align);
+    const top =
+      obj.y + inset + i * layout.advance + (layout.advance - obj.size) / 2;
+    x0 = Math.min(x0, left);
+    x1 = Math.max(x1, left + line.width);
+    y0 = Math.min(y0, top);
+    y1 = Math.max(y1, top + obj.size);
+  });
+  return x0 === Infinity
+    ? null
+    : { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
 }
 
 /**
@@ -538,7 +598,16 @@ export async function exportEditedPdf(
       measureFor(obj),
     ).height;
 
-  const issues = validateEditorObjects(list, frames, textHeight);
+  const issues = validateEditorObjects(list, frames, textHeight, (obj) => {
+    const inset = obj.kind === "note" ? NOTE_PADDING : 0;
+    const width = obj.width - inset * 2;
+    return wordsArea(
+      obj,
+      inset,
+      width,
+      layoutText(obj.text, width, obj, measureFor(obj)),
+    );
+  });
   if (issues.length > 0) {
     const rest = issues.length - 1;
     throw new PdfEngineError(

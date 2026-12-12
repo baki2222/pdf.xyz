@@ -1006,7 +1006,11 @@ export function WysiwygEditor({
     const p = state.preview?.[obj.id];
     if (p) return p;
     if (state.editing?.id === obj.id) {
-      return { ...(obj as TextBoxObject), text: state.editing.text };
+      return {
+        ...(obj as TextBoxObject),
+        text: state.editing.text,
+        ...state.editing.at,
+      };
     }
     return obj;
   };
@@ -1017,6 +1021,41 @@ export function WysiwygEditor({
         ? objectBounds(obj, (o) => kit.height(o))
         : objectBounds(obj, () => 20),
     [kit],
+  );
+
+  /**
+   * Typing into a box (audit editor (f), 2026-12-12). A text box grows down
+   * as lines are added and is as wide as it was drawn, so a box placed near
+   * an edge ran off the page while it was typed in — and the reader of the
+   * saved file got only the lines that fitted. The box moves back onto its
+   * page as it grows, as a move or a paste already does (`clampRectToPage`);
+   * the place goes with the edit and is committed with the text. A box
+   * bigger than its page cannot be fitted: the export refuses that one.
+   */
+  const editText = useCallback(
+    (text: string) => {
+      const s = stateRef.current;
+      const e = s.editing;
+      let at: { x: number; y: number } | undefined;
+      if (
+        e &&
+        (e.base.kind === "text" || (e.base.kind === "note" && !e.base.sticky))
+      ) {
+        const committed = e.isNew
+          ? e.base
+          : (s.objects.find((o) => o.id === e.id) ?? e.base);
+        const obj = { ...committed, text, ...e.at } as
+          TextBoxObject | NoteObject;
+        const f = frames?.[obj.page];
+        if (f) {
+          const fix = clampRectToPage(boundsOf(obj), f.width, f.height);
+          if (fix.dx !== 0 || fix.dy !== 0)
+            at = { x: obj.x + fix.dx, y: obj.y + fix.dy };
+        }
+      }
+      dispatch({ type: "editText", text, ...(at ? { at } : {}) });
+    },
+    [dispatch, frames, boundsOf],
   );
 
   /**
@@ -2608,7 +2647,11 @@ export function WysiwygEditor({
                     pendingNew={
                       state.editing?.isNew &&
                       state.editing.base.page === slot.index
-                        ? { ...state.editing.base, text: state.editing.text }
+                        ? {
+                            ...state.editing.base,
+                            text: state.editing.text,
+                            ...state.editing.at,
+                          }
                         : null
                     }
                     runsRead={runs[slot.index]?.length ?? null}
@@ -2680,7 +2723,7 @@ export function WysiwygEditor({
                         dispatch({ type: "select", ids: [id] });
                       }
                     }}
-                    onEditText={(text) => dispatch({ type: "editText", text })}
+                    onEditText={editText}
                     onEndEdit={() => dispatch({ type: "endEdit" })}
                   />
                 ))}
