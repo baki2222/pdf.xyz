@@ -13,12 +13,8 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { readFileBytes } from "@/lib/pdf/browser";
-import {
-  MAX_EDIT_IMAGE_BYTES,
-  checkEditImage,
-  sniffImageFormat,
-} from "@/lib/pdf/edit";
+import { readEditPicture } from "@/lib/pdf/editor/picture-reencode";
+import { MAX_EDIT_IMAGE_BYTES } from "@/lib/pdf/edit";
 import { readEditorDocument } from "@/lib/pdf/editor-export";
 import type { FieldFill, FileField } from "@/lib/pdf/editor/fields";
 import {
@@ -1395,13 +1391,9 @@ export function WysiwygEditor({
     async (file: File) => {
       setError(null);
       try {
-        const bytes = await readFileBytes(file);
-        const format = sniffImageFormat(bytes);
-        if (!format || checkEditImage(format, bytes)) {
-          throw new Error(
-            `"${file.name}" must be a PNG or JPG under ${MAX_IMAGE_MB} MB.`,
-          );
-        }
+        // The size limit, a WebP made PDF-ready, the PNG/JPG check, each with
+        // its own refusal (audit edit-pdf#7).
+        const { format, bytes } = await readEditPicture(file);
         const size = await imageSize(bytes, format);
         const pending: PendingImage = { kind: "image", format, bytes, ...size };
         dispatch({ type: "pending", pending });
@@ -2410,10 +2402,10 @@ export function WysiwygEditor({
       <input
         ref={imageInput}
         type="file"
-        accept="image/png,image/jpeg"
+        accept="image/png,image/jpeg,image/webp"
         className="sr-only"
         tabIndex={-1}
-        aria-label={`Choose a PNG or JPG image (max ${MAX_IMAGE_MB} MB)`}
+        aria-label={`Choose a PNG, JPG or WebP image (max ${MAX_IMAGE_MB} MB)`}
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";

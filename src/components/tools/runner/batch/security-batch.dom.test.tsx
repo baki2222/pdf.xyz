@@ -62,6 +62,7 @@ import {
 import { observeFor } from "@/tests/time-bound";
 import { PdfSecurityWorkerPanel } from "../../pdf-security-worker-panel";
 import { NO_PASSWORD_FROZEN } from "./security-batch";
+import { PASSWORD_STRENGTH_HINT } from "@/lib/security/password-strength";
 import { WORKER_BATCH_PAUSED } from "@/lib/batch/worker-copy";
 import { BATCH_VIEW_LOADED } from "./batch-view";
 
@@ -307,6 +308,14 @@ function secretsHeldByReact(
   if (!key) throw new Error("no React fiber on the container");
   let root = (host as unknown as Record<string, unknown>)[key] as Fiber;
   while (root.return) root = root.return;
+  // The DOM node points at whichever of the two fiber copies made it, which
+  // after an update may be the STALE one; walking from there reads props a
+  // render out of date. The root fiber's FiberRoot knows the current tree
+  // (found 2026-12-06: the protect-pdf#5 positive control saw the strength
+  // line in one run order and missed it in another).
+  root =
+    (root as unknown as { stateNode?: { current?: Fiber } }).stateNode
+      ?.current ?? root;
   const found: string[] = [];
   const seen = new WeakSet<object>();
   const scan = (value: unknown, where: string, depth: number) => {
@@ -838,6 +847,84 @@ describe("Protect PDF's batch (batch plan P4)", () => {
       PROTECT_NEEDS_PASSWORD_REASON,
     );
   }, 20_000);
+
+  it("a weak or strong new password is named in a polite line, and held nowhere but the field (audit protect-pdf#5)", async () => {
+    const requests: string[] = [];
+    stubJobNetwork(READY_WORKER_STATUS, () => completed(1));
+    wrapFetch(async (url, method, pass) => {
+      requests.push(`${method} ${url}`);
+      return pass();
+    });
+    const view = await drop("protect-pdf", [
+      await plainPdf("one"),
+      await plainPdf("two"),
+    ]);
+    const line = document.getElementById("security-batch-password-strength");
+    // Mounted (empty) before anything is typed, so the first level is spoken.
+    expect(line).not.toBeNull();
+    expect(line!.getAttribute("aria-live")).toBe("polite");
+    expect(line!.textContent).toBe("");
+
+    const before = requests.length;
+    type("New password", "a");
+    expect(line!.textContent).toBe(PASSWORD_STRENGTH_HINT.weak);
+    // FIRST has the run "rst" in it, which counts as one character
+    // (review 2026-12-06), so it is Fair; a pattern-free one is Strong.
+    type("New password", FIRST);
+    expect(line!.textContent).toBe(PASSWORD_STRENGTH_HINT.fair);
+    const strong = "Tq8#vLm2xR9!pWk4";
+    type("New password", strong);
+    expect(line!.textContent).toBe(PASSWORD_STRENGTH_HINT.strong);
+
+    // Typing sends nothing, and the level is all React holds: never the
+    // password, in state or props (refs hold the draft by design).
+    expect(requests.length).toBe(before);
+    for (const typed of [FIRST, strong]) {
+      expect(leaks(view.container, typed)).toEqual([]);
+      expect(
+        secretsHeldByReact(view.container, typed, { includeRefs: false }),
+      ).toEqual([]);
+    }
+    // Positive control for that walk: the level it does hold is found.
+    expect(
+      secretsHeldByReact(view.container, PASSWORD_STRENGTH_HINT.strong, {
+        includeRefs: false,
+      }).length,
+    ).toBeGreaterThan(0);
+  });
+
+  // Review 2026-12-06 (mutant M7, which stayed green): the line never
+  // blocks the batch either. A weak password that matches runs every file.
+  it("a weak new password never blocks the batch: Run is on and both files go (audit protect-pdf#5)", async () => {
+    const net = stubJobNetwork(READY_WORKER_STATUS, () => completed(1));
+    await drop("protect-pdf", [await plainPdf("one"), await plainPdf("two")]);
+    type("New password", "a");
+    type("Confirm password", "a");
+    expect(
+      document.getElementById("security-batch-password-strength")!.textContent,
+    ).toBe(PASSWORD_STRENGTH_HINT.weak);
+    await pressWhenReady("Protect 2 PDFs");
+    await screen.findByText(
+      "Batch complete. 2 done, 0 failed.",
+      {},
+      { timeout: BATCH_END_MS },
+    );
+    expect(net.uploads()).toBe(2);
+  }, 20_000);
+
+  it("Unlock's batch shows no strength line (it asks for an existing password)", async () => {
+    stubJobNetwork(READY_WORKER_STATUS, () => completed(1));
+    await drop("unlock-pdf", [
+      base64Pdf(USER_PASSWORD_PDF_BASE64, "one"),
+      base64Pdf(USER_PASSWORD_PDF_BASE64, "two"),
+    ]);
+    type("Current password", "a");
+    expect(
+      document.getElementById("security-batch-password-strength"),
+    ).toBeNull();
+    for (const sentence of Object.values(PASSWORD_STRENGTH_HINT))
+      expect(document.body.textContent).not.toContain(sentence);
+  });
 
   it("Protect's Run waits for the confirmation, as the single-file panel does", async () => {
     stubJobNetwork(READY_WORKER_STATUS, () => completed(1));

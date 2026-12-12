@@ -198,6 +198,28 @@ describe("Protect PDF: permissions", { timeout: 30_000 }, () => {
     expect(asked[0]!.permissions).toEqual(ALL_PERMISSIONS_ALLOWED);
   });
 
+  // Review 2026-12-06 (mutant M6): the strength line must never block. A
+  // weak password that matches its confirmation leaves Encrypt PDF on, and
+  // the job goes with it; the line is only advice.
+  it("a weak new password is named Weak and never turns Encrypt PDF off (audit protect-pdf#5)", async () => {
+    const asked = answerWithLocalWorker(() => -4);
+    await fillForm();
+    for (const label of ["New password", "Confirm password"])
+      fireEvent.change(screen.getByLabelText(label), {
+        target: { value: "a" },
+      });
+    expect(
+      document.getElementById("pdf-security-password-strength"),
+    ).toHaveTextContent(/^Weak password/);
+    const run = await runButton();
+    await waitFor(() => expect(run).not.toHaveAttribute("aria-disabled"));
+    fireEvent.click(run);
+    await screen.findByText("Your PDF is protected and ready.", undefined, {
+      timeout: 10_000,
+    });
+    expect(asked).toHaveLength(1);
+  });
+
   it("unticking Printing and Copying asks for a DIFFERENT owner password, then sends both restrictions", async () => {
     const asked = answerWithLocalWorker((opts) => pFor(opts.permissions!));
     await fillForm();

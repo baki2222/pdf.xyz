@@ -56,6 +56,7 @@ import { jobBusyLabel, useWorkerJob, WorkerJobStatus } from "./worker-job";
 import { resumeSecurityJob } from "@/lib/workers/pdf-security-client";
 import { useStagedHandoff } from "./use-staged-handoff";
 import type { UnlockLook } from "./unlock-preflight";
+import { passwordStrengthHint } from "@/lib/security/password-strength";
 import {
   useWorkerPanel,
   WorkerGate,
@@ -685,6 +686,19 @@ function SecurityRunArea({
           : ""}
         {notLatinFor128 ? ` ${AES128_PASSWORD_CHARSET_MESSAGE}` : ""}
       </p>
+      {/* Protect only (Unlock asks for an existing password). Always mounted
+          in Protect, empty until something is typed, so a change is spoken;
+          the text changes only when the level does. Computed here, never
+          sent (audit protect-pdf#5, password-strength.ts). */}
+      {mode === "protect" && (
+        <p
+          id="pdf-security-password-strength"
+          aria-live="polite"
+          className="text-muted text-xs leading-relaxed"
+        >
+          {passwordStrengthHint(password)}
+        </p>
+      )}
 
       {mode === "protect" && (
         <ConfirmPasswordField
