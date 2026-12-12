@@ -269,7 +269,10 @@ describe("text-drawing call sites", () => {
     // 55 + page-numbers-preview.ts + bank-statement.ts - annotate.ts = 56,
     // all 56 members printed. I first wrote 57 by adding the lanes up; a
     // bound-minus-one control (< 57) stayed green and showed it wrong.
-    expect(drawing.length).toBeLessThan(57);
+    // 55 since 2026-12-12 (#430): src/lib/pdf/edit.ts left the set when
+    // its dead engine was deleted; the editor's export (editor-export.ts)
+    // was already a member. Measured on the merge with main at #424.
+    expect(drawing.length).toBeLessThan(56);
   });
 
   it("finds the modules that are known to draw text", () => {
