@@ -107,9 +107,15 @@ describe("Merge PDF: make every page the same size (audit merge-pdf#7)", () => {
   });
 
   it("an id that is not offered is refused, not guessed", async () => {
+    // 2026-12-12: this typed "tabloid", which was not offered until audit
+    // wave 5 (lane w5b) added it to Resize PDF's table, and so to Merge's.
+    // The test went red on the merged main, as it should; the example now
+    // proves it is not offered instead of assuming so.
+    const unknown = "not-a-page-size";
+    expect(MERGE_PAGE_SIZES.map((s) => s.id)).not.toContain(unknown);
     const merged = await mergePdfs([await onePage(A4), await onePage(LETTER)]);
-    await expect(
-      makePagesSameSize(merged, "tabloid" as never),
-    ).rejects.toThrow();
+    await expect(makePagesSameSize(merged, unknown as never)).rejects.toThrow(
+      "Choose one of the page sizes offered.",
+    );
   });
 });

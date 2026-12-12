@@ -107,6 +107,15 @@ import { formatNumeral, NUMERAL_MAX } from "@/lib/pdf/numerals";
 const positionCount = STAMP_POSITIONS.length;
 /** The tokens the engine fills, as a reader types them; the rest are refused. */
 const tokenList = listOf(PAGE_NUMBER_TOKENS.map((token) => `{${token}}`));
+
+/** {pagecount}'s example, from the engine's own filler: page 3 of 12. */
+const pageCountLabel = previewPageNumber(
+  "Page {n} of {pagecount}",
+  3,
+  10,
+  "arabic",
+  12,
+);
 const ceilingMb = Math.round(
   RUNNER_FILE_CEILINGS["page-numbers"] / (1024 * 1024),
 );
@@ -248,11 +257,11 @@ const content: ToolContent = {
     },
     {
       title: "Pick a format",
-      body: `Click a preset (${presetList}) or type into the Custom format field using ${tokenList}, padded like {n:6} if you want leading zeros; any other word in braces, such as {date}, is refused with a note before you can run. Number style switches between ${numeralList}. For a Bates number, switch the Numbering style and fill in Prefix and Digits. The Preview pill follows each keystroke.`,
+      body: `Click a preset (${presetList}) or type into the Custom format field using ${tokenList}, padded like {n:6} if you want leading zeros; any other word in braces, such as {date}, is refused with a note before you can run. Number style switches between ${numeralList}. For a Bates number, switch the Numbering style and fill in Prefix and Digits. The Preview pill follows each keystroke, and Page preview, below Placement, draws the number where it will print on a picture of the first page that gets one and of the first even page after it, where Facing pages moves it to the other side. The preview is a guide drawn in your browser's own font; the saved file uses the real one.`,
     },
     {
       title: "Set placement",
-      body: `The number sits at Bottom center unless you click another of the ${positionCount} cells in the position grid. A position or preset you used last time comes back on your next visit with a note saying so, and Use defaults puts both back. Start on page skips leading pages and First number sets the opening value; both start at 1 for every file. A slider sets Font size, and Margin moves it Small, Medium or Large from the edge. Pages, font and color holds the rest: Leave the cover unnumbered, Number the front matter in its own style, Facing pages, Skip last pages, a Font choice and a Color picker; left closed, the numbers come out as they always have.`,
+      body: `The number sits at Bottom center unless you click another of the ${positionCount} cells in the position grid. A position or preset you used last time comes back on your next visit with a note saying so, and Use defaults puts both back. Start on page skips leading pages and First number sets the opening value; both start at 1 for every file. A slider sets Font size, and Margin moves it Small, Medium or Large from the edge. Pages, font and color holds the rest: Pages to number (keep All pages, or choose Selected pages and type a list such as 3-10, 14, so only those pages get a number and the others are counted but left blank), Leave the cover unnumbered, Number the front matter in its own style, Facing pages, Skip last pages, a Font choice with a Bold box (Bold works when the label can be drawn in Helvetica, Times or Courier; a label that needs another font, such as Bengali text, stays regular, and the preview shows it that way), and a Color picker; left closed, the numbers come out as they always have.`,
     },
     {
       title: "Add page numbers",
@@ -267,7 +276,7 @@ const content: ToolContent = {
   faqs: [
     {
       q: "What does {total} count when I skip the first pages?",
-      a: `It is the last number that will be printed, not the physical page count. With the default "${DEFAULT_PAGE_NUMBER_FORMAT}" template, a ${examplePages}-page file numbered from page ${exampleStartPage} with First number ${exampleFirst} reads "${exampleFirstLabel}" through "${exampleLastLabel}"; the Preview pill uses the same arithmetic.`,
+      a: `It is the last number that will be printed, not the physical page count. With the default "${DEFAULT_PAGE_NUMBER_FORMAT}" template, a ${examplePages}-page file numbered from page ${exampleStartPage} with First number ${exampleFirst} reads "${exampleFirstLabel}" through "${exampleLastLabel}"; the Preview pill uses the same arithmetic. For the number of pages the file really has, type {pagecount} instead: "Page {n} of {pagecount}" reads "${pageCountLabel}" on page 3 of a 12-page file, whichever pages get a number.`,
     },
     {
       q: "How do I start page numbers on page 2 or 3, or number the front matter i, ii, iii?",

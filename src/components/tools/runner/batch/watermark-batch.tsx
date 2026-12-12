@@ -14,11 +14,16 @@ import {
   DEFAULT_IMAGE_SCALE,
   DEFAULT_TEXT_ROTATION,
   validateWatermarkText,
+  WATERMARK_TILE_ROWS,
+  WATERMARK_TILE_SPACINGS,
   watermarkImageProblem,
   watermarkPdf,
   watermarkedOutputName,
   type WatermarkOptions,
+  type WatermarkTileRows,
+  type WatermarkTileSpacing,
 } from "@/lib/pdf/watermark";
+import { watermarkShrinkNote } from "@/lib/tools/watermark-readability";
 import { formatBytes } from "@/lib/utils";
 import { Dropzone, ErrorNote, errorMessage } from "../runner-kit";
 import type { SinglePdfBatch } from "../single-pdf-runner";
@@ -60,6 +65,9 @@ export async function watermarkOneFile(
     ...(mark.image ? { image: mark.image } : {}),
   });
   const plural = (n: number) => (n === 1 ? "" : "s");
+  // The editor's words (audit watermark-pdf#5): the size drawn, and a
+  // warning when it is too small to read.
+  const shrink = watermarkShrinkNote(report, mark.image ? "image" : "text");
   return {
     name: watermarkedOutputName(file.name),
     bytes: report.bytes,
@@ -67,9 +75,9 @@ export async function watermarkOneFile(
       report.pages === report.totalPages
         ? `Stamped on all ${report.pages} page${plural(report.pages)}`
         : `Stamped on ${report.pages} of ${report.totalPages} page${plural(report.totalPages)}`,
-    ...(report.shrunkPages > 0
+    ...(shrink.shrunk
       ? {
-          note: `Shrunk to fit on ${report.shrunkPages} of ${report.pages} page${plural(report.pages)}`,
+          note: [shrink.shrunk, shrink.warning].filter(Boolean).join(". "),
         }
       : {}),
   };
@@ -109,6 +117,10 @@ export function WatermarkBatch(props: SinglePdfBatch) {
   const setRotation = mode === "image" ? setImageRotation : setTextRotation;
   const [position, setPosition] = useState<StampPosition>("middle-center");
   const [tile, setTile] = useState(false);
+  // The editor's tile spacing and rows (audit watermark-pdf#4), kept in step.
+  const [tileSpacing, setTileSpacing] =
+    useState<WatermarkTileSpacing>("normal");
+  const [tileRows, setTileRows] = useState<WatermarkTileRows>("offset");
   const [pageMode, setPageMode] = useState<"all" | "some">("all");
   const [pageList, setPageList] = useState("");
 
@@ -170,10 +182,23 @@ export function WatermarkBatch(props: SinglePdfBatch) {
           opacity: opacity / 100,
           rotation,
           position: tile ? "tile" : position,
+          ...(tile ? { tiling: { spacing: tileSpacing, rows: tileRows } } : {}),
           ...(pageMode === "some" ? { pages: pageList } : {}),
         },
       ),
-    [mode, image, text, opacity, rotation, tile, position, pageMode, pageList],
+    [
+      mode,
+      image,
+      text,
+      opacity,
+      rotation,
+      tile,
+      tileSpacing,
+      tileRows,
+      position,
+      pageMode,
+      pageList,
+    ],
   );
 
   return (
@@ -264,6 +289,37 @@ export function WatermarkBatch(props: SinglePdfBatch) {
                 checked={tile}
                 onChange={setTile}
               />
+              {tile && (
+                <>
+                  <div className="flex flex-col gap-2">
+                    <span className="text-muted text-xs font-medium">
+                      Tile spacing
+                    </span>
+                    <SegmentedControl
+                      label="Tile spacing"
+                      value={tileSpacing}
+                      onChange={setTileSpacing}
+                      options={WATERMARK_TILE_SPACINGS.map(
+                        ({ value, label }) => ({ value, label }),
+                      )}
+                    />
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <span className="text-muted text-xs font-medium">
+                      Tile rows
+                    </span>
+                    <SegmentedControl
+                      label="Tile rows"
+                      value={tileRows}
+                      onChange={setTileRows}
+                      options={WATERMARK_TILE_ROWS.map(({ value, label }) => ({
+                        value,
+                        label,
+                      }))}
+                    />
+                  </div>
+                </>
+              )}
               <SegmentedControl
                 label="Pages to watermark"
                 value={pageMode}

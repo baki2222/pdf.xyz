@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+// @native-canvas
 /**
  * Audit page-numbers#2: the box behind the number, as a person reaches it.
  * The single-file editor and the batch each draw it into the file they hand
