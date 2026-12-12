@@ -174,3 +174,74 @@ describe("n-up: right to left reaches the sheets (audit n-up-pdf#4)", () => {
     expect(rtl[1]!).toBeLessThan(rtl[0]!);
   });
 });
+
+/**
+ * Audit n-up-pdf#6 (2026-12-06): the panel now draws where the pages land,
+ * on the sheet Auto will actually pick, which follows the most common page
+ * shape, not the first page. Read from the rendered diagram: its name says
+ * the orientation and grid, and the numbers sit where the cells are.
+ */
+describe("the layout diagram (audit n-up-pdf#6)", () => {
+  async function coverThenPortrait(): Promise<Uint8Array> {
+    const doc = await PDFDocument.create();
+    doc.addPage([842, 595]);
+    for (let i = 0; i < 5; i += 1) doc.addPage([595, 842]);
+    return doc.save();
+  }
+
+  async function open(bytes: Uint8Array) {
+    const file = new File([new Uint8Array(bytes)], "deck.pdf", {
+      type: "application/pdf",
+    });
+    render(
+      <NUpEditor
+        pdf={{
+          file,
+          bytes,
+          pageCount: 6,
+          rotations: [0, 0, 0, 0, 0, 0],
+          digitalSignatures: 0,
+        }}
+        onReset={() => {}}
+      />,
+    );
+    return screen.findByRole(
+      "img",
+      { name: /where the pages land/i },
+      { timeout: 10_000 },
+    );
+  }
+
+  /** The diagram's numbers, left to right in reading order of the DOM. */
+  const numbers = (svg: HTMLElement) =>
+    Array.from(svg.querySelectorAll("text")).map((t) => ({
+      n: t.textContent,
+      x: Number(t.getAttribute("x")),
+      y: Number(t.getAttribute("y")),
+    }));
+
+  it("2 per sheet: a landscape cover does not decide; the portrait pages go side by side on a landscape sheet", async () => {
+    const svg = await open(await coverThenPortrait());
+    expect(svg.getAttribute("aria-label")).toMatch(
+      /landscape sheet, 2 across and 1 down/,
+    );
+    const [one, two] = numbers(svg);
+    expect([one!.n, two!.n]).toEqual(["1", "2"]);
+    expect(two!.x).toBeGreaterThan(one!.x);
+    expect(two!.y).toBe(one!.y);
+  }, 20_000);
+
+  it("4 per sheet draws a portrait 2 by 2 grid; right to left puts 2 LEFT of 1", async () => {
+    const svg = await open(await coverThenPortrait());
+    fireEvent.click(screen.getByRole("button", { name: "4 per sheet" }));
+    expect(svg.getAttribute("aria-label")).toMatch(
+      /portrait sheet, 2 across and 2 down/,
+    );
+    expect(numbers(svg).map((t) => t.n)).toEqual(["1", "2", "3", "4"]);
+    const ltr = numbers(svg);
+    expect(ltr[1]!.x).toBeGreaterThan(ltr[0]!.x);
+    fireEvent.click(screen.getByRole("checkbox", { name: N_UP_RTL_LABEL }));
+    const rtl = numbers(svg);
+    expect(rtl[1]!.x).toBeLessThan(rtl[0]!.x);
+  }, 20_000);
+});

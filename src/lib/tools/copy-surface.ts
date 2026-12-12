@@ -204,6 +204,9 @@ export function copyFiles(): string[] {
     // or WebP (2026-12-06, audit edit-pdf#7). New phrase code, walked from
     // its first file.
     path.join(ROOT, "src", "lib", "pdf", "editor", "picture-reencode.ts"),
+    // PDF to JPG's and PNG's Custom DPI (2026-12-06, audit pdf-to-jpg#4):
+    // the box's label and its note. Walked from its first file.
+    path.join(ROOT, "src", "lib", "pdf", "raster-custom-dpi.ts"),
     path.join(ROOT, "src", "lib", "jobs", "capabilities.ts"),
     path.join(ROOT, "src", "lib", "jobs", "ocr.ts"),
     // What the OCR language picker starts on (2026-11-07), one sentence the
@@ -550,6 +553,9 @@ export function copyFiles(): string[] {
     path.join(ROOT, "src", "lib", "pdf", "metadata.ts"),
     path.join(ROOT, "src", "lib", "pdf", "resize.ts"),
     path.join(ROOT, "src", "lib", "pdf", "n-up.ts"),
+    // Merge PDF's "Make every page the same size" (2026-12-06, audit
+    // merge-pdf#7): its size table and refusal.
+    path.join(ROOT, "src", "lib", "pdf", "merge-same-size.ts"),
     // Split PDF Pages in Half (2026-11-01): its option labels, hints and refusals.
     path.join(ROOT, "src", "lib", "pdf", "split-half.ts"),
     // Remove Annotations (2026-11-10): its group labels, defaults and
