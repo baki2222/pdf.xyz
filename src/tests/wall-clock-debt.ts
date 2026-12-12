@@ -10,7 +10,7 @@
  * shrink, and only by code that changed. Keys are token streams, so a
  * reformat keeps them. The list ends when it is empty; the guard does not.
  */
-export const WALL_CLOCK_DEBT_CEILING = 64;
+export const WALL_CLOCK_DEBT_CEILING = 63;
 
 /** lane, kind, file, occurrence index, collapsed snippet — one per line. */
 export const WALL_CLOCK_DEBT_TSV = `
@@ -28,7 +28,6 @@ export const WALL_CLOCK_DEBT_TSV = `
 5	raw	e2e/scan-to-pdf-responsive.spec.ts	0	expect(idleMs).toBeLessThanOrEqual(2 * share)
 5	raw	e2e/scan-to-pdf-responsive.spec.ts	0	performance.now() - t < 300
 5	raw	e2e/worker-panels.spec.ts	0	expect(visibleAfter).toBeLessThan(500 + 1000)
-1b	seed	src/lib/pdf/form-detect.test.ts	0	expect(ratio, said).toBeLessThan(bound)
 1b	raw	src/lib/pdf/markdown-to-pdf.test.ts	0	expect(elapsed).toBeLessThan(5_000)
 1b	raw	src/lib/pdf/markdown-to-pdf.test.ts	0	expect(result.ms).toBeLessThan(run.flatMs * 6 + 2_000)
 1b	raw	src/lib/pdf/markdown-to-pdf.test.ts	0	expect(run.ms).toBeLessThan(baseline.ms * 10 + 250)
