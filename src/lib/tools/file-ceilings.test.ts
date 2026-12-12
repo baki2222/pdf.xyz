@@ -104,6 +104,7 @@ import {
   LIMIT_EXAMPLE,
   MAX_SIZE_PRESETS,
 } from "@/lib/pdf/image-size-limit";
+import { OFF_PRESET_BYTES } from "@/lib/pdf/size-targets";
 import { MAX_PDF_PASSWORD_BYTES } from "@/lib/jobs/pdf-security";
 import { nativeOfficeConversionDeps } from "@/lib/workers/office-conversion/native";
 import { nativeHtmlRenderDeps } from "@/lib/workers/html-render/native";
@@ -441,6 +442,10 @@ const OTHER_SIZES: readonly {
       ...TARGET_SIZE_PRESETS.map((p) => MB_OF(p.bytes)),
       MB_OF(TARGET_EXAMPLE.targetBytes),
       MB_OF(TARGET_EXAMPLE.outputBytes),
+      // 2026-12-06 (audit search-demand#2): the size guides' titles name the
+      // off-preset 2 MB their tables reach through Custom, and the tool
+      // pages' Guides band renders those titles.
+      MB_OF(OFF_PRESET_BYTES),
     ],
     near: /\btarget\b|\bcompress(?:es|ed|ing)? (?:a |your )?PDF to\b/i,
     window: 160,
@@ -456,6 +461,8 @@ const OTHER_SIZES: readonly {
       ...MAX_SIZE_PRESETS.map((p) => MB_OF(p.bytes)),
       MB_OF(LIMIT_EXAMPLE.limitBytes),
       MB_OF(LIMIT_EXAMPLE.outputBytes),
+      // 2026-12-06: the JPG size guide's title names 2 MB too (as above).
+      MB_OF(OFF_PRESET_BYTES),
       // "Here 1 KB is 1,024 bytes": the unit the limit is counted in.
       MB_OF(KB),
     ],
