@@ -61,6 +61,13 @@ describe("page-numbers", () => {
    * original #28 defect. The table's vocabulary is DISCOVERED from stamp.ts,
    * each discovered token is proven live through `applyTokens`, and then both
    * directions are held: every listed token is filled, every other is refused.
+   *
+   * Widened 2026-12-06 (audit page-numbers#5): {pagecount}, the file's own
+   * page count, is filled by page-numbers.ts itself (`PAGECOUNT_TOKEN`) so
+   * it costs no other stamp tool's chunk. The fill vocabulary is now the
+   * stamp.ts table PLUS each single-word `*_TOKEN` pattern page-numbers.ts
+   * declares, both discovered from source; every listed token is still
+   * proven filled through `previewPageNumber` below, which is the property.
    */
   it("accepts exactly the tokens it fills: PAGE_NUMBER_TOKENS against stamp.ts's fill table", () => {
     const source = readFileSync(new URL("./stamp.ts", import.meta.url), "utf8");
@@ -78,10 +85,22 @@ describe("page-numbers", () => {
     for (const t of known) expect(applyTokens(`{${t}}`, {}), t).toBe("");
     expect(applyTokens("{nonesuch}", {})).toBe("{nonesuch}");
 
+    const own = readFileSync(
+      new URL("./page-numbers.ts", import.meta.url),
+      "utf8",
+    );
+    const ownFills = [
+      ...own.matchAll(/const \w+_TOKEN = \/\\\{(\w+)\\\}\/gi;/g),
+    ].map((m) => m[1]!.toLowerCase());
+    // Health: page-numbers.ts declares exactly the one it fills today.
+    expect(ownFills).toEqual(["pagecount"]);
+    const fills = [...known, ...ownFills];
+
     for (const t of PAGE_NUMBER_TOKENS) {
-      expect(known, `{${t}} is listed but stamp.ts cannot fill it`).toContain(
-        t,
-      );
+      expect(
+        fills,
+        `{${t}} is listed but neither stamp.ts nor page-numbers.ts fills it`,
+      ).toContain(t);
       for (const format of [`{${t}}`, `{${t.toUpperCase()}}`, `{${t}:3}`]) {
         expect(() => validatePageNumberFormat(format), format).not.toThrow();
         const label = previewPageNumber(format, 2, 5);

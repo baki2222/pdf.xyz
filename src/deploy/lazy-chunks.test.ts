@@ -43,8 +43,10 @@ import { PAGE_STAMP_PREVIEW_CHUNK } from "@/components/tools/runner/page-stamp-p
 import { HEADER_FOOTER_PREVIEW_CHUNK } from "@/components/tools/runner/header-footer-preview";
 import { OVERLAY_PREVIEW_CHUNK } from "@/components/tools/runner/overlay-preview";
 import { RESIZE_PREVIEW_CHUNK } from "@/components/tools/runner/resize-preview";
+import { PAGE_NUMBERS_PREVIEW_CHUNK } from "@/components/tools/runner/page-numbers-preview";
 import { WATERMARK_RECIPIENTS_CHUNK } from "@/components/tools/runner/watermark-recipients";
 import { PAGE_TEXT_BOXES_CHUNK } from "@/lib/pdf/page-text-boxes";
+import { STAMP_TILES_CHUNK } from "@/lib/pdf/stamp-tiles";
 import { RESULT_ENDING_CHUNK } from "@/components/intent/result-ending-chunk";
 import { AI_RESULT_CHUNK } from "@/components/tools/ai-result-chunk";
 import { AI_EXTRACT_SCHEMAS_CHUNK } from "@/components/tools/ai-extract-schemas-chunk";
@@ -455,7 +457,28 @@ const OUR_LAZY: LazyLibrary[] = [
   {
     what: "the shared page preview drawing",
     marker: PAGE_STAMP_PREVIEW_CHUNK,
-    why: "Header & Footer, Overlay PDF and Resize PDF fetch their previews when a file is open; no page draws a preview before that",
+    why: "Header & Footer, Overlay PDF, Resize PDF and Add Page Numbers fetch their previews when a file is open; no page draws a preview before that",
+    allowedAtLoad: {},
+  },
+  // Verify of lane w5b (2026-12-06): tiling lived in stamp.ts, which is in
+  // the first load of 18 tool pages, and webpack keeps an export in every
+  // chunk that carries its module once any page uses it, so all 18 carried
+  // the watermark's tiling (+55 to +64 B gz each for its spacing options).
+  // It moved to stamp-tiles.ts; only the watermark page may load it.
+  {
+    what: "the watermark's tiling",
+    marker: STAMP_TILES_CHUNK,
+    why: "only Add Watermark tiles a mark across the page",
+    allowedAtLoad: {
+      "tools/watermark-pdf.html":
+        "its runner draws the tiled preview from the engine",
+    },
+  },
+  // Audit page-numbers#7 (2026-12-06): Add Page Numbers' page preview.
+  {
+    what: "Add Page Numbers' page preview",
+    marker: PAGE_NUMBERS_PREVIEW_CHUNK,
+    why: "the editor fetches it once a file is open",
     allowedAtLoad: {},
   },
   {
@@ -1854,6 +1877,14 @@ const LANE_W2_FETCH_GZ_KB = {
     page: "tools/watermark-pdf.html",
     // 2,497 B (2.438 KB), one chunk (5078). POSITIVE CONTROL, seen: while watermark-recipients.ts imported @/lib/batch/limits, this read 57.816 KB (the whole batch chunk came with it)
     kb: 2.57,
+  },
+  "Add Page Numbers' page preview": {
+    marker: PAGE_NUMBERS_PREVIEW_CHUNK,
+    page: "tools/page-numbers.html",
+    // 3,361 B (3.282 KB), one chunk (8487), MEASURED 2026-12-06 on
+    // fix/audit-w5-w5b (E:/pdf.xyz-worktrees/wa5b) from a fresh build;
+    // audit page-numbers#7. The shared page drawing is copied in, as above.
+    kb: 3.45,
   },
 } as const;
 

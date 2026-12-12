@@ -1726,6 +1726,21 @@ const TOOL_PAGES_TO_COME = {
   // loading them at call time would add a chunk round trip when a file
   // opens (lazy-chunk waterfalls, 2026-11-08) and more layout shift, for
   // under 1.6 KB gz. The previews already load on demand.
+  //
+  // NOT TAKEN from the pool either, 2026-12-06, by audit wave 5 lane w5b
+  // (fix/audit-w5-w5b: watermark tile spacing and rows, page numbers on
+  // chosen pages with a two-page preview, more resize sizes, Auto crop on
+  // chosen pages). It rides each row's own headroom; no bound was raised.
+  // The lane's figures, gzip -9 over each page's first-load chunks, main
+  // 66f427fd -> the lane, each built from an empty .next, all 146 pages
+  // (.logs/fl-base.json and fl-lane3.json in its tree):
+  //   tools/watermark-pdf +566, tools/page-numbers +499 (each page's own
+  //   new controls); 85 other pages +1..+7 (webpack's chunk map, one new
+  //   on-demand chunk); 59 pages shrank, down to -362.
+  // RULED 2026-12-07 at landing (#427): ACCEPTED, for #422's reason. The
+  // bytes are the two pages' own controls; loading them at call time adds
+  // a chunk round trip when a file opens, and layout shift, for ~0.5 KB gz
+  // a page.
   unallocated:
     UNALLOCATED -
     NEW_TOOLS_2026_10_30 -

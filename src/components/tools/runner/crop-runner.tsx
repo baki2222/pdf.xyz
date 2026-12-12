@@ -117,7 +117,12 @@ type AutoApply = "per-page" | "uniform";
 type AutoState =
   | { status: "idle" }
   | { status: "detecting"; done: number; total: number }
-  | { status: "done"; plan: AutoCropPlan }
+  | {
+      status: "done";
+      plan: AutoCropPlan;
+      /** The pages scanned (`scopeKey`): a plan for other pages is stale. */
+      key: string;
+    }
   | { status: "error"; message: string };
 
 /**
@@ -269,7 +274,16 @@ function CropEditor({ pdf, onReset }: { pdf: LoadedPdf; onReset: () => void }) {
     };
   }, [pdf.bytes]);
 
-  const plan = auto.status === "done" ? auto.plan : null;
+  // Auto scans only the pages chosen, so its shared box is theirs (audit
+  // crop-pdf#5); a plan made for other pages is set aside until found again.
+  const chosenForAuto = scopePages(scope, rangeInput, pdf.pageCount);
+  const scopeKey =
+    chosenForAuto === null
+      ? "all"
+      : [...chosenForAuto].sort((a, b) => a - b).join(",");
+  const staleAuto = auto.status === "done" && auto.key !== scopeKey;
+  const shownAuto: AutoState = staleAuto ? { status: "idle" } : auto;
+  const plan = shownAuto.status === "done" ? shownAuto.plan : null;
   const autoMargins = plan ? appliedMargins(plan, autoApply) : null;
 
   // The margins the preview draws: the slider values, or in Auto the
@@ -382,16 +396,25 @@ function CropEditor({ pdf, onReset }: { pdf: LoadedPdf; onReset: () => void }) {
     detectAbort.current?.abort();
     const controller = new AbortController();
     detectAbort.current = controller;
-    setAuto({ status: "detecting", done: 0, total: pdf.pageCount });
+    const pages = chosenForAuto
+      ? [...chosenForAuto].sort((a, b) => a - b)
+      : undefined;
+    const key = scopeKey;
+    setAuto({
+      status: "detecting",
+      done: 0,
+      total: pages?.length ?? pdf.pageCount,
+    });
     try {
       const { detectAutoCrop } = await import("@/lib/pdf/auto-crop-render");
       const found = await detectAutoCrop(pdf.bytes, {
         signal: controller.signal,
+        pages,
         onProgress: ({ done, total }) =>
           setAuto({ status: "detecting", done, total }),
       });
       if (controller.signal.aborted) return;
-      setAuto({ status: "done", plan: found });
+      setAuto({ status: "done", plan: found, key });
       const first = found.perPage.findIndex((m) => m !== null);
       setPreviewPage(first >= 0 ? first : 0);
     } catch {
@@ -603,11 +626,12 @@ function CropEditor({ pdf, onReset }: { pdf: LoadedPdf; onReset: () => void }) {
           )}
           {mode === "auto" && (
             <AutoPanel
-              auto={auto}
+              auto={shownAuto}
+              stale={staleAuto}
+              noPages={chosenForAuto !== null && chosenForAuto.size === 0}
               apply={autoApply}
               onApply={setAutoApply}
               onDetect={() => void detect()}
-              pageCount={pdf.pageCount}
             />
           )}
         </div>
@@ -918,28 +942,37 @@ function EdgeHandle({
 /** Auto mode's controls: find the margins, then choose how to apply them. */
 function AutoPanel({
   auto,
+  stale,
+  noPages,
   apply,
   onApply,
   onDetect,
-  pageCount,
 }: {
   auto: AutoState;
+  /** The pages chosen changed since the margins were found. */
+  stale: boolean;
+  /** Selected pages names no page yet. */
+  noPages: boolean;
   apply: AutoApply;
   onApply: (value: AutoApply) => void;
   onDetect: () => void;
-  pageCount: number;
 }) {
   const plan = auto.status === "done" ? auto.plan : null;
   const inked = plan ? plan.perPage.filter((m) => m !== null).length : 0;
+  // The pages looked at: the chosen ones, not the whole file.
+  const scanned = plan ? plan.perPage.length - plan.skipped.length : 0;
   return (
     <div className="flex flex-col gap-3">
       <p className="text-muted text-xs leading-relaxed">
-        Looks at every page for marks — text, lines, images — and proposes a
-        crop that keeps them with a small white border. Review each page below
-        before you crop.
+        Looks at every page you chose under Pages for marks — text, lines,
+        images — and proposes a crop that keeps them with a small white border.
+        Review each page below before you crop.
       </p>
       <div className="flex flex-wrap items-center gap-3">
-        <ChipButton onClick={onDetect} disabled={auto.status === "detecting"}>
+        <ChipButton
+          onClick={onDetect}
+          disabled={auto.status === "detecting" || noPages}
+        >
           <ScanSearch className="size-3.5" aria-hidden />
           {plan ? "Find margins again" : "Find white margins"}
         </ChipButton>
@@ -949,13 +982,18 @@ function AutoPanel({
           </span>
         )}
       </div>
+      {stale && (
+        <p className="text-muted text-xs" role="status">
+          The pages you chose have changed. Find the margins again for them.
+        </p>
+      )}
       {auto.status === "error" && <ErrorNote message={auto.message} />}
       {plan && (
         <>
           <p className="text-fg text-xs" role="status">
             {inked === 0
               ? "No marks found on any page, so there is nothing to crop."
-              : `Found the content on ${inked} of ${pageCount} page${pageCount === 1 ? "" : "s"}.`}
+              : `Found the content on ${inked} of ${scanned} page${scanned === 1 ? "" : "s"}${plan.skipped.length > 0 ? " you chose" : ""}.`}
           </p>
           {(plan.blank.length > 0 ||
             plan.unread.length > 0 ||
