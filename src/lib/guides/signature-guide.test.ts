@@ -371,50 +371,59 @@ describe("signature guides promise no image download and no certificate", () => 
       expect(bannedIn(honest), honest).toEqual([]);
   });
 
-  it("POSITIVE CONTROLS: the probe sees each way a signature could be handed over, in any module of the page", () => {
-    const panelFile = path.join(REPO_ROOT, PANEL);
-    const mutants: Record<string, readonly string[]> = {
-      // The reviewer's mutant, in shape: the codebase's own helper.
-      downloadBytes: [
-        `import { downloadBytes } from "@/lib/pdf/browser";`,
-        `export function SaveSignaturePng({ png }: { png: Uint8Array }) {`,
-        `  return <button onClick={() => downloadBytes(png, "signature.png", "image/png")}>Save as PNG</button>;`,
-        `}`,
-      ],
-      anchor: [
-        `export const A = ({ url }: { url: string }) => <a href={url} download="signature.png">Save</a>;`,
-      ],
-      cta: [
-        `export const B = ({ url }: { url: string }) => <DownloadCta href={url} download="signature.png">Save</DownloadCta>;`,
-      ],
-      assigned: [
-        `export function c(a: HTMLAnchorElement) { a.download = "signature.png"; }`,
-      ],
-      attribute: [
-        `export function d(a: HTMLAnchorElement) { a.setAttribute("download", "signature.png"); }`,
-      ],
-      share: [
-        `export function e(f: File) { void navigator.share({ files: [f] }); }`,
-      ],
-    };
-    for (const [name, extra] of Object.entries(mutants)) {
-      const { sites } = signPdfDownloadSites((f) =>
-        f === panelFile
-          ? [readFileSync(f, "utf8"), ...extra].join(NL)
-          : readFileSync(f, "utf8"),
-      );
+  // Six mutants, and each walks the whole Sign PDF page's module graph, so
+  // this grows with the editor. CI: 2953, 3613 and 4271 ms on main (runs
+  // 49004336380, 48995216452, 48987286015), then 5011 ms of the 5 s default
+  // on PR #432 (run 49007520857), which grew the editor and its export.
+  // 20 s is 4x the slowest seen.
+  it(
+    "POSITIVE CONTROLS: the probe sees each way a signature could be handed over, in any module of the page",
+    { timeout: 20_000 },
+    () => {
+      const panelFile = path.join(REPO_ROOT, PANEL);
+      const mutants: Record<string, readonly string[]> = {
+        // The reviewer's mutant, in shape: the codebase's own helper.
+        downloadBytes: [
+          `import { downloadBytes } from "@/lib/pdf/browser";`,
+          `export function SaveSignaturePng({ png }: { png: Uint8Array }) {`,
+          `  return <button onClick={() => downloadBytes(png, "signature.png", "image/png")}>Save as PNG</button>;`,
+          `}`,
+        ],
+        anchor: [
+          `export const A = ({ url }: { url: string }) => <a href={url} download="signature.png">Save</a>;`,
+        ],
+        cta: [
+          `export const B = ({ url }: { url: string }) => <DownloadCta href={url} download="signature.png">Save</DownloadCta>;`,
+        ],
+        assigned: [
+          `export function c(a: HTMLAnchorElement) { a.download = "signature.png"; }`,
+        ],
+        attribute: [
+          `export function d(a: HTMLAnchorElement) { a.setAttribute("download", "signature.png"); }`,
+        ],
+        share: [
+          `export function e(f: File) { void navigator.share({ files: [f] }); }`,
+        ],
+      };
+      for (const [name, extra] of Object.entries(mutants)) {
+        const { sites } = signPdfDownloadSites((f) =>
+          f === panelFile
+            ? [readFileSync(f, "utf8"), ...extra].join(NL)
+            : readFileSync(f, "utf8"),
+        );
+        expect(
+          sites.filter((s) => !SIGNED_PDF_SITES.includes(s)),
+          name,
+        ).toHaveLength(1);
+      }
+      // Comments and strings are not code: the toolbar's "Apply & download"
+      // sentence and runner-kit's docblock about `<a download>` are not sites.
       expect(
-        sites.filter((s) => !SIGNED_PDF_SITES.includes(s)),
-        name,
-      ).toHaveLength(1);
-    }
-    // Comments and strings are not code: the toolbar's "Apply & download"
-    // sentence and runner-kit's docblock about `<a download>` are not sites.
-    expect(
-      downloadSites(
-        "x.tsx",
-        [`// a.download = "x"`, `const s = "<a download>";`].join(NL),
-      ),
-    ).toEqual([]);
-  });
+        downloadSites(
+          "x.tsx",
+          [`// a.download = "x"`, `const s = "<a download>";`].join(NL),
+        ),
+      ).toEqual([]);
+    },
+  );
 });
