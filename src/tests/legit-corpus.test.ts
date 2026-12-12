@@ -22,7 +22,7 @@ import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { optimizeLossless } from "@/lib/pdf/analyze";
 import { countDigitalSignatures } from "@/lib/pdf/digital-signatures";
-import { getEditPageSizes } from "@/lib/pdf/edit";
+import { readExportFrames } from "@/lib/pdf/editor-export";
 import { classifyPdfAccess, type PdfjsForAccess } from "@/lib/pdf/encryption";
 import {
   getPageCount,
@@ -134,7 +134,9 @@ describe.each(files)("legit corpus: %s", (name) => {
     await expect(readPdfMetadata(bytes)).resolves.toBeDefined();
     await expect(inspectFormFields(bytes)).resolves.toBeDefined();
     for (const sizes of [
-      await getEditPageSizes(bytes),
+      // Edit PDF's live frames (2026-12-12: was the uncalled engine's
+      // getEditPageSizes).
+      await readExportFrames(bytes),
       await getRedactPageSizes(bytes),
     ]) {
       expect(sizes).toHaveLength(want);

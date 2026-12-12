@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
@@ -23,7 +24,8 @@ import { describe, expect, it } from "vitest";
  * first version of this guard stopped at the import, and so certified
  * `isValidHexColor` and `PageSize`, imported only by `edit.ts` — whose
  * coordinate-op engine (`editPdf`, `validateEditOps`,
- * `getEditPageSizes`) has no production importer either. "Every export
+ * `getEditPageSizes`) had no production importer either (that engine was
+ * deleted on 2026-12-12). "Every export
  * has a production importer" was true and proved nothing. So the import
  * is now followed ONE hop: inside each importing file, the name must be
  * used by a top-level declaration that is itself live — imported by
@@ -286,7 +288,8 @@ describe("annotate.ts holds only helpers that shipped code uses (audit annotate-
     // resolver stops seeing them, the guard has stopped answering.
     for (const known of [
       "src/lib/pdf/editor-export.ts",
-      "src/lib/pdf/edit.ts",
+      // edit.ts left this list on 2026-12-12: its engine, the importer, was
+      // deleted, and what remains of it imports nothing from annotate.ts.
       "src/lib/guides/catalog.ts",
     ]) {
       expect([...importers.keys()], known).toContain(known);
@@ -318,16 +321,38 @@ describe("annotate.ts holds only helpers that shipped code uses (audit annotate-
     ).toEqual([]);
   });
 
-  it("POSITIVE CONTROL: the one-hop check sees edit.ts's uncalled engine as dead, and the editor's export as live", () => {
-    const edit = path.join(SRC, "lib", "pdf", "edit.ts");
+  it("POSITIVE CONTROL: the one-hop check sees an uncalled engine as dead, and the editor's export as live", () => {
+    // Until 2026-12-12 the dead subject was edit.ts's coordinate engine, the
+    // case this guard was written for. That engine is deleted, so the
+    // control now runs the same SHAPE, written outside src/ (the walk's set
+    // stays the shipped tree): one export a shipped file imports, and an
+    // uncalled function beside it that alone uses a drawing helper.
+    const dir = mkdtempSync(path.join(tmpdir(), "live-exports-"));
+    const engine = path.join(dir, "engine.ts");
+    writeFileSync(
+      engine,
+      [
+        'import { drawRasterImage } from "./pdf-lib";',
+        "export const MAX_EDIT_IMAGE_BYTES = 10;",
+        "export async function editPdf(page: unknown, image: unknown) {",
+        "  return drawRasterImage(page as never, image as never, {} as never);",
+        "}",
+      ].join("\n"),
+    );
     const exporter = path.join(SRC, "lib", "pdf", "editor-export.ts");
     // Health: the index of what shipped files import is the whole tree.
     expect(importedFrom.size).toBeGreaterThan(300);
-    // `validateEditOps` is imported by tests only; MAX_EDIT_IMAGE_BYTES by
-    // the editor. Their uses inside edit.ts read accordingly.
-    expect(importedFrom.get(edit)?.has("validateEditOps") ?? false).toBe(false);
-    expect(usedLive(edit, "MAX_EDIT_IMAGE_BYTES")).toBe(true);
-    expect(usedLive(edit, "drawRasterImage")).toBe(false);
+    expect(importedFrom.has(engine)).toBe(false);
+    importedFrom.set(engine, new Set(["MAX_EDIT_IMAGE_BYTES"]));
+    try {
+      expect(usedLive(engine, "MAX_EDIT_IMAGE_BYTES")).toBe(true);
+      expect(usedLive(engine, "drawRasterImage")).toBe(false);
+      // The same function, once a shipped file imports it, is live.
+      importedFrom.set(engine, new Set(["MAX_EDIT_IMAGE_BYTES", "editPdf"]));
+      expect(usedLive(engine, "drawRasterImage")).toBe(true);
+    } finally {
+      importedFrom.delete(engine);
+    }
     expect(usedLive(exporter, "parseHexColor")).toBe(true);
   });
 

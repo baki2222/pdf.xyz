@@ -39,11 +39,12 @@ import {
   rotatePages,
   setPageRotations,
 } from "@/lib/pdf/engine";
-import { editPdf, getEditPageSizes } from "@/lib/pdf/edit";
 // RETARGETED 2026-12-06 (audit annotate-pdf#6): Annotate's page sizes were
 // `getAnnotatePageSizes`, the deleted form engine's; the Annotate PDF page
 // opens the shared editor, which sizes pages with `readExportFrames`.
-import { readExportFrames } from "@/lib/pdf/editor-export";
+import { exportEditedPdf, readExportFrames } from "@/lib/pdf/editor-export";
+import { DEFAULT_TEXT_STYLE } from "@/lib/pdf/editor/model";
+import { lineBaseline } from "@/lib/pdf/editor/text";
 import { DEFAULT_N_UP_OPTIONS, nUpPdf } from "@/lib/pdf/n-up";
 import { addPageNumbers } from "@/lib/pdf/page-numbers";
 import {
@@ -63,7 +64,11 @@ import { simplePdf } from "./conversion-out.fixtures";
 import { PAGE_STRUCTURE_FIXTURES } from "./page-structure.fixtures";
 import { STAMPING_INPUTS } from "./stamping.fixtures";
 
-const annotatePageSizes = async (bytes: Uint8Array) =>
+// Edit PDF and Annotate PDF open the same editor, so one frame read sizes
+// both. 2026-12-12: Edit's own probe was the coordinate engine's page-size
+// reader (uncalled since 2026-10-24, now deleted); the assertions that ran
+// it run this.
+const editorPageSizes = async (bytes: Uint8Array) =>
   (await readExportFrames(bytes)).map(({ width, height }) => ({
     width,
     height,
@@ -304,20 +309,22 @@ describe("STAMP-08 / EDIT-07: /Rotate not a multiple of 90 reads as 0", () => {
         const seen = await pdfjsRead(bytes);
         expect(seen.rotate, id).toBe(0);
         const want = [seen.viewport];
-        expect(await getEditPageSizes(bytes), id).toEqual(want);
-        expect(await annotatePageSizes(bytes), id).toEqual(want);
+        expect(await editorPageSizes(bytes), id).toEqual(want);
 
-        // through the consumer: text placed near the visible top-left
+        // through the consumer: a text box placed near the visible top-left
+        // (viewer points, y down), read back by pdf.js (y up)
         const { width, height } = seen.viewport;
-        const out = await editPdf(bytes, [
+        const style = { ...DEFAULT_TEXT_STYLE, size: 12 };
+        const out = await exportEditedPdf(bytes, [
           {
-            type: "text",
-            page: 1,
+            id: "mark",
+            kind: "text",
+            page: 0,
             x: 20,
-            y: height - 30,
+            y: 10,
+            width: 200,
             text: "MARK",
-            color: "#000000",
-            size: 12,
+            ...style,
           },
         ]);
         const mark = (await pdfjsRead(out.bytes)).items.find(
@@ -325,13 +332,16 @@ describe("STAMP-08 / EDIT-07: /Rotate not a multiple of 90 reads as 0", () => {
         );
         expect(mark, id).toBeTruthy();
         expect(Math.abs(mark!.x - 20), `${id} x`).toBeLessThan(1);
-        expect(Math.abs(mark!.y - (height - 30)), `${id} y`).toBeLessThan(1);
+        expect(
+          Math.abs(mark!.y - (height - (10 + lineBaseline(0, style)))),
+          `${id} y`,
+        ).toBeLessThan(1);
         expect(mark!.b, `${id} upright`).toBeCloseTo(0, 3);
         expect(width).toBeGreaterThan(0);
       }
       // control: a real /Rotate 90 still swaps width and height
       const quarter = await rotatedLetter(90);
-      expect(await getEditPageSizes(quarter)).toEqual([
+      expect(await editorPageSizes(quarter)).toEqual([
         { width: 792, height: 612 },
       ]);
       expect((await pdfjsRead(quarter)).viewport).toEqual({
@@ -363,17 +373,21 @@ describe("EDIT-06: zero-area boxes measure as the viewer's fallback page", () =>
         expect(seen.viewport.width * seen.viewport.height, id).toBeGreaterThan(
           0,
         );
-        expect(await getEditPageSizes(bytes), id).toEqual(want);
-        expect(await annotatePageSizes(bytes), id).toEqual(want);
-        const out = await editPdf(bytes, [
+        expect(await editorPageSizes(bytes), id).toEqual(want);
+        const out = await exportEditedPdf(bytes, [
           {
-            type: "rect",
-            page: 1,
+            id: "r",
+            kind: "shape",
+            shape: "rect",
+            page: 0,
             x: 10,
             y: 10,
             width: 20,
             height: 20,
-            color: "#000000",
+            stroke: null,
+            strokeWidth: 1,
+            fill: "#000000",
+            opacity: 1,
           },
         ]);
         expect(out.bytes.byteLength, id).toBeGreaterThan(0);

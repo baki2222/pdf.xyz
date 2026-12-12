@@ -18,7 +18,7 @@ import {
   failureCode,
 } from "@/components/tools/runner/runner-kit";
 import { readPageBoard } from "@/components/tools/runner/use-single-pdf";
-import { getEditPageSizes } from "@/lib/pdf/edit";
+import { readExportFrames } from "@/lib/pdf/editor-export";
 import {
   getPageCount,
   getPageRotations,
@@ -561,7 +561,7 @@ describe("page tree: editing findings", () => {
     );
     expect(parent).toEqual(all(EDITORS, { kind: "output" }));
     expect(
-      await getEditPageSizes(await editingInput("H07-page-parent-self")),
+      await readExportFrames(await editingInput("H07-page-parent-self")),
     ).toHaveLength(1);
   });
 

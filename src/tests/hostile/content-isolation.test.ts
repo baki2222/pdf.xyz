@@ -20,7 +20,6 @@ import {
   isolatePageContent,
   scanContentBalance,
 } from "@/lib/pdf/content-isolation";
-import { editPdf } from "@/lib/pdf/edit";
 import { exportEditedPdf } from "@/lib/pdf/editor-export";
 import { addHeaderFooter } from "@/lib/pdf/header-footer";
 import { overlayPdf } from "@/lib/pdf/overlay";
@@ -233,18 +232,27 @@ describe("STAMP-09: a stamp lands where it does on a balanced page", () => {
 
 const EDIT_ENGINES: Array<[string, Engine]> = [
   [
-    "Edit PDF rectangle",
+    // RETARGETED 2026-12-12: was the coordinate engine's `editPdf`, which
+    // no page called after 2026-10-24 and which is now deleted. The row
+    // keeps its subject, a rectangle drawn by Edit PDF, through the export
+    // the editor's Apply runs.
+    "Edit PDF rectangle (editor export)",
     async (b) =>
       (
-        await editPdf(b, [
+        await exportEditedPdf(b, [
           {
-            type: "rect",
-            page: 1,
+            id: "r",
+            kind: "shape",
+            shape: "rect",
+            page: 0,
             x: 10,
             y: 10,
             width: 20,
             height: 20,
-            color: "#ff0000",
+            stroke: null,
+            strokeWidth: 1,
+            fill: "#ff0000",
+            opacity: 1,
           },
         ])
       ).bytes,
@@ -360,8 +368,13 @@ describe("EDIT-09: an edit lands where it was placed", () => {
     // Health: the read saw the page's own (scaled) box, so a red here is the
     // placement, not a blind reader.
     expect(boxes).toContain("50,50,130,130");
-    expect(boxes).toContain("10,10,30,30");
-    expect(boxes).not.toContain("1,1,3,3");
+    // 2026-12-12: the row is the editor's export, which places in viewer
+    // points (top-left origin, y down). (10,10) on this 200-pt page is the
+    // content box 10,170-30,190; drawn under the page's open 0.1 scale it
+    // would read 1,17-3,19. Before that the row was the deleted coordinate
+    // engine, bottom-left origin: 10,10-30,30 and 1,1-3,3.
+    expect(boxes).toContain("10,170,30,190");
+    expect(boxes).not.toContain("1,17,3,19");
   }, 60_000);
 });
 
@@ -462,18 +475,27 @@ async function ownContent(bytes: Uint8Array) {
 const OWN_CONTENT_ENGINES: Array<[string, Engine]> = [
   ...STAMP_ENGINES,
   [
-    "Edit PDF rectangle",
+    // RETARGETED 2026-12-12: was the coordinate engine's `editPdf`, which
+    // no page called after 2026-10-24 and which is now deleted. The row
+    // keeps its subject, a rectangle drawn by Edit PDF, through the export
+    // the editor's Apply runs.
+    "Edit PDF rectangle (editor export)",
     async (b) =>
       (
-        await editPdf(b, [
+        await exportEditedPdf(b, [
           {
-            type: "rect",
-            page: 1,
+            id: "r",
+            kind: "shape",
+            shape: "rect",
+            page: 0,
             x: 10,
             y: 10,
             width: 20,
             height: 20,
-            color: "#ff0000",
+            stroke: null,
+            strokeWidth: 1,
+            fill: "#ff0000",
+            opacity: 1,
           },
         ])
       ).bytes,
