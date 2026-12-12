@@ -10,6 +10,8 @@
  * Edit PDF: applying Bengali or Chinese text runs
  *
  *   editPdf -> embedStampFont -> embedDrawingFont -> loadPackBytes
+ *   (2026-12-12: that engine is deleted; the editor's exportEditedPdf
+ *   reaches embedDrawingFont the same way, and the control below runs it)
  *     -> fetchFromOrigin -> fetch(fontPackUrl(pack))
  *
  * and a dead connection at that moment ends the run with "The Bengali font
@@ -64,7 +66,8 @@ import { PDFDocument } from "pdf-lib";
 import { guides } from "./catalog";
 import type { Guide } from "./types";
 import { getRunnerKind, supportedToolSlugs } from "@/lib/pdf/registry";
-import { editPdf, type EditOp } from "@/lib/pdf/edit";
+import { exportEditedPdf } from "@/lib/pdf/editor-export";
+import { DEFAULT_TEXT_STYLE, type EditorObject } from "@/lib/pdf/editor/model";
 import {
   defaultFontByteSource,
   fontDownloadFailedMessage,
@@ -611,18 +614,22 @@ describe("an offline promise in a guide agrees with what its tool's run fetches"
    * away underneath it, as a dropped connection does.
    */
   it("control: the edit run really stops without the network — and only for text a built-in font cannot draw", async () => {
-    // Reachability is not execution. This runs the engine the guard flagged,
-    // with the font download failing the way a dead connection fails it.
+    // Reachability is not execution. This runs the export Edit PDF's Apply
+    // runs, with the font download failing the way a dead connection fails
+    // it. RETARGETED 2026-12-12: it ran the coordinate engine (`editPdf`),
+    // which no page had called since 2026-10-24 and which is now deleted.
     const doc = await PDFDocument.create();
     doc.addPage([300, 300]);
     const bytes = await doc.save();
-    const text = (t: string): EditOp => ({
-      type: "text",
-      page: 1,
+    const text = (t: string): EditorObject => ({
+      id: "t",
+      kind: "text",
+      page: 0,
       x: 20,
-      y: 200,
+      y: 80,
+      width: 260,
       text: t,
-      color: "#000000",
+      ...DEFAULT_TEXT_STYLE,
     });
     resetFontCache();
     let calls = 0;
@@ -634,24 +641,29 @@ describe("an offline promise in a guide agrees with what its tool's run fetches"
     });
     try {
       // Western European text and shapes: no download, the run completes.
-      const latin = await editPdf(bytes, [
+      const latin = await exportEditedPdf(bytes, [
         text("Café déjà vu — Größe"),
         {
-          type: "rect",
-          page: 1,
+          id: "r",
+          kind: "shape",
+          shape: "rect",
+          page: 0,
           x: 10,
           y: 10,
           width: 50,
           height: 20,
-          color: "#ff0000",
+          stroke: null,
+          strokeWidth: 1,
+          fill: "#ff0000",
+          opacity: 1,
         },
       ]);
-      expect(latin.opCount).toBe(2);
+      expect(latin.objectCount).toBe(2);
       expect(calls).toBe(0);
       // Bengali: the run needs a font download, and without it the run fails
       // — worded as the connection it is, with the network's error kept.
       const bengali = FONT_PACKS.find((p) => p.scripts.includes("Bengali"))!;
-      const refusal = await editPdf(bytes, [text("বাংলা লেখা")]).then(
+      const refusal = await exportEditedPdf(bytes, [text("বাংলা লেখা")]).then(
         () => null,
         (error: unknown) => error as Error,
       );

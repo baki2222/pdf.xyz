@@ -1,13 +1,13 @@
 // @native-canvas
 import { describe, expect, it } from "vitest";
-import { PDFDocument, StandardFonts, degrees, rgb } from "pdf-lib";
+import { PDFDocument, degrees } from "pdf-lib";
 import {
-  checkEditTextFit,
-  editPdf,
-  getEditPageSizes,
-  type EditOp,
-  type TextEditOp,
-} from "./edit";
+  exportEditedPdf,
+  readExportFrames,
+  validateEditorObjects,
+} from "./editor-export";
+import { DEFAULT_TEXT_STYLE, type EditorObject } from "./editor/model";
+import { lineBaseline } from "./editor/text";
 import { readAsViewer, type Box } from "@/tests/pdf-viewer-read";
 
 /**
@@ -15,9 +15,9 @@ import { readAsViewer, type Box } from "@/tests/pdf-viewer-read";
  *
  * Every assertion here goes through pdfjs — the engine behind our own previews
  * and Firefox's viewer — and its viewport transform, which is where `/Rotate`
- * and the CropBox are applied. Nothing reads edit.ts's own arithmetic back to
- * itself: a hand-derived formula checked against the same hand-derived formula
- * is how the original defect shipped.
+ * and the CropBox are applied. Nothing reads the export's own arithmetic back
+ * to itself: a hand-derived formula checked against the same hand-derived
+ * formula is how the original defect shipped.
  *
  * The defect (audit at 67e8d0f): coordinates were taken in the page's unrotated
  * MediaBox. Our own Rotate PDF writes `/Rotate`, our own Crop PDF writes a
@@ -28,6 +28,21 @@ import { readAsViewer, type Box } from "@/tests/pdf-viewer-read";
  * And a second one: text was validated at its ANCHOR only. A default-sized line
  * of ~80 characters ran off the right edge, the viewer clipped it silently, and
  * the tool said "Edited PDF ready".
+ *
+ * RETARGETED 2026-12-12. Until then every test here ran `editPdf`,
+ * `getEditPageSizes` and `checkEditTextFit` from `edit.ts`: the coordinate
+ * form's engine, which no page had called since Edit PDF moved to the shared
+ * editor on 2026-10-24, and which is now deleted. The tests run the path the
+ * editor's Apply runs (`exportEditedPdf`, `readExportFrames`). Two things
+ * changed with the subject, and both are recorded rather than smoothed over:
+ *
+ *  - The editor stores positions top-left, y down; pdf.js reads bottom-left,
+ *    y up. Expectations convert with `topLeft` (as editor-export.test.ts
+ *    does), never by reading the export's mapping back to itself.
+ *  - The second defect above is OPEN on the live path. The deleted engine
+ *    refused clipped text; the export refuses only an object wholly off its
+ *    page, and the editor has no add-time fit check. The property is stated
+ *    below as `it.fails`, so the fix turns it red and it is flipped to `it`.
  */
 
 const PNG_1X1 = Uint8Array.from(
@@ -38,7 +53,6 @@ const PNG_1X1 = Uint8Array.from(
 );
 
 const TOL = 0.05;
-const near = (a: Box, b: Box) => a.every((v, i) => Math.abs(v - b[i]!) < TOL);
 
 /** A one-page Letter PDF with the page geometry our own tools write. */
 async function letterPage(opts: {
@@ -54,10 +68,15 @@ async function letterPage(opts: {
   return doc.save();
 }
 
+/** pdf.js reads bottom-left, y up; the editor stores top-left, y down. */
+function topLeft(b: Box, height: number) {
+  return { x: b[0], y: height - b[3], width: b[2] - b[0], height: b[3] - b[1] };
+}
+
 /**
  * The geometries under test. "uncropped" is the positive control: a plain
- * page, where the fix must change nothing. The others are what Rotate PDF and
- * Crop PDF produce, plus a MediaBox whose origin is not 0,0.
+ * page, where the mapping must change nothing. The others are what Rotate PDF
+ * and Crop PDF produce, plus a MediaBox whose origin is not 0,0.
  */
 const BOXES: { name: string; crop?: Box; media?: Box }[] = [
   { name: "uncropped" },
@@ -66,74 +85,98 @@ const BOXES: { name: string; crop?: Box; media?: Box }[] = [
 ];
 const ROTATIONS = [0, 90, 180, 270];
 
-// Every op sits inside 480 × 480 so it fits the smallest displayed page above.
-const OPS_IN_VIEWER_FRAME: EditOp[] = [
+const style16 = { ...DEFAULT_TEXT_STYLE, size: 16 };
+const style12 = { ...DEFAULT_TEXT_STYLE, size: 12 };
+
+// Every object sits inside 400 × 400 so it fits the smallest displayed page
+// above. What editor-export.test.ts's matrix does not already draw: text with
+// a typed line break, a FILLED box beside an outlined one, and a plain line.
+const OBJECTS: EditorObject[] = [
   {
-    type: "text",
-    page: 1,
+    id: "placed",
+    kind: "text",
+    page: 0,
     x: 72,
-    y: 100,
+    y: 60,
+    width: 200,
     text: "PLACED",
-    color: "#111111",
-    size: 16,
+    ...style16,
   },
   {
-    type: "text",
-    page: 1,
+    id: "two",
+    kind: "text",
+    page: 0,
     x: 250,
-    y: 400,
+    y: 20,
+    width: 140,
     text: "LINEONE\nLINETWO",
-    color: "#111111",
-    size: 12,
+    ...style12,
   },
   {
-    type: "rect",
-    page: 1,
+    id: "filled",
+    kind: "shape",
+    shape: "rect",
+    page: 0,
     x: 100,
     y: 200,
     width: 80,
     height: 30,
-    color: "#ff0000",
+    stroke: null,
+    strokeWidth: 1,
+    fill: "#ff0000",
+    opacity: 1,
   },
   {
-    type: "rect",
-    page: 1,
+    id: "outlined",
+    kind: "shape",
+    shape: "rect",
+    page: 0,
     x: 300,
     y: 250,
     width: 60,
     height: 40,
-    color: "#0000ff",
-    filled: false,
+    stroke: "#0000ff",
+    strokeWidth: 1.5,
+    fill: null,
+    opacity: 1,
   },
   {
-    type: "line",
-    page: 1,
+    id: "line",
+    kind: "line",
+    page: 0,
     x1: 300,
     y1: 50,
     x2: 350,
     y2: 120,
-    color: "#000000",
+    arrow: false,
+    stroke: "#000000",
+    strokeWidth: 1.5,
+    opacity: 1,
   },
   {
-    type: "line",
-    page: 1,
+    id: "arrow",
+    kind: "line",
+    page: 0,
     x1: 20,
     y1: 300,
     x2: 120,
     y2: 300,
-    color: "#000000",
     arrow: true,
-    thickness: 2,
+    stroke: "#000000",
+    strokeWidth: 2,
+    opacity: 1,
   },
   {
-    type: "image",
-    page: 1,
+    id: "img",
+    kind: "image",
+    page: 0,
     x: 200,
     y: 300,
     width: 40,
     height: 20,
     format: "png",
     bytes: PNG_1X1,
+    opacity: 1,
   },
 ];
 
@@ -146,12 +189,14 @@ describe("Edit PDF places content where the reader sees it", () => {
           crop: box.crop,
           media: box.media,
         });
-        const out = await editPdf(base, OPS_IN_VIEWER_FRAME);
+        const out = await exportEditedPdf(base, OBJECTS);
         const read = await readAsViewer(out.bytes);
+        const H = read.height;
 
-        // The UI's page size IS the size the reader sees — the composed chain,
-        // not edit.ts's opinion of itself.
-        expect(await getEditPageSizes(base)).toEqual([
+        // The UI's page size IS the size the reader sees — the composed
+        // chain, not the export's opinion of itself.
+        const frames = await readExportFrames(base);
+        expect(frames.map(({ width, height }) => ({ width, height }))).toEqual([
           { width: read.width, height: read.height },
         ]);
 
@@ -162,31 +207,67 @@ describe("Edit PDF places content where the reader sees it", () => {
           "LINETWO",
           "PLACED",
         ]);
-        expect(read.paths.length).toBe(6); // 2 rects, 2 lines, 2 arrowhead strokes
         expect(read.images.length).toBe(1);
 
         const text = (s: string) => read.texts.find((t) => t.str === s)!;
         for (const t of read.texts) expect(t.upright, t.str).toBe(true);
-        expect(text("PLACED").x).toBeCloseTo(72, 1);
-        expect(text("PLACED").y).toBeCloseTo(100, 1);
-        // Wrapped lines flow DOWN the viewer's page, at the same x.
-        expect(text("LINEONE").x).toBeCloseTo(250, 1);
-        expect(text("LINEONE").y).toBeCloseTo(400, 1);
-        expect(text("LINETWO").x).toBeCloseTo(250, 1);
-        expect(text("LINETWO").y).toBeCloseTo(400 - 12 * 1.18, 1);
+        const baseline = (s: string) => H - text(s).y;
+        expect(Math.abs(text("PLACED").x - 72)).toBeLessThan(TOL);
+        expect(
+          Math.abs(baseline("PLACED") - (60 + lineBaseline(0, style16))),
+        ).toBeLessThan(TOL);
+        // A typed line break flows DOWN the viewer's page, at the same x.
+        expect(Math.abs(text("LINEONE").x - 250)).toBeLessThan(TOL);
+        expect(Math.abs(text("LINETWO").x - 250)).toBeLessThan(TOL);
+        expect(
+          Math.abs(baseline("LINEONE") - (20 + lineBaseline(0, style12))),
+        ).toBeLessThan(TOL);
+        expect(
+          Math.abs(baseline("LINETWO") - (20 + lineBaseline(1, style12))),
+        ).toBeLessThan(TOL);
 
-        const hasPath = (b: Box) => read.paths.some((p) => near(p, b));
-        expect(hasPath([100, 200, 180, 230]), "filled box").toBe(true);
-        expect(hasPath([300, 250, 360, 290]), "outlined box").toBe(true);
-        expect(hasPath([300, 50, 350, 120]), "line").toBe(true);
-        expect(hasPath([20, 300, 120, 300]), "arrow shaft").toBe(true);
+        const boxes = read.paths.map((p) => topLeft(p, H));
+        const has = (w: {
+          x: number;
+          y: number;
+          width: number;
+          height: number;
+        }) =>
+          boxes.some(
+            (b) =>
+              Math.abs(b.x - w.x) < TOL &&
+              Math.abs(b.y - w.y) < TOL &&
+              Math.abs(b.width - w.width) < TOL &&
+              Math.abs(b.height - w.height) < TOL,
+          );
+        expect(
+          has({ x: 100, y: 200, width: 80, height: 30 }),
+          "filled box",
+        ).toBe(true);
+        expect(
+          has({ x: 300, y: 250, width: 60, height: 40 }),
+          "outlined box",
+        ).toBe(true);
+        expect(has({ x: 300, y: 50, width: 50, height: 70 }), "line").toBe(
+          true,
+        );
+        expect(
+          has({ x: 20, y: 300, width: 100, height: 0 }),
+          "arrow shaft",
+        ).toBe(true);
         // The two arrowhead strokes sit BEHIND the tip (120, 300) in the
         // viewer's frame — the head points the way the user drew the arrow.
-        const heads = read.paths.filter(
-          (p) => Math.abs(p[2] - 120) < TOL && p[0] < 120 - 1 && p[0] > 100,
+        const heads = boxes.filter(
+          (b) => Math.abs(b.x + b.width - 120) < TOL && b.x < 119 && b.x > 100,
         );
         expect(heads.length).toBe(2);
-        expect(near(read.images[0]!, [200, 300, 240, 320]), "image").toBe(true);
+        const img = topLeft(read.images[0]!, H);
+        expect(
+          [img.x - 200, img.y - 300, img.width - 40, img.height - 20].every(
+            (d) => Math.abs(d) < TOL,
+          ),
+          "image",
+        ).toBe(true);
 
         // And nothing lands outside the visible page.
         for (const b of [...read.paths, ...read.images]) {
@@ -199,82 +280,26 @@ describe("Edit PDF places content where the reader sees it", () => {
     }
   }
 
-  it("draws a plain page exactly as it always did (positive control)", async () => {
-    // On an unrotated page whose box starts at 0,0 the mapping is the
-    // identity, so the operators a reader receives must be the ones pdf-lib
-    // produced from the raw coordinates before the fix.
-    const base = await letterPage({ rotate: 0 });
-    const ops = OPS_IN_VIEWER_FRAME.filter((op) => op.type !== "image");
-    const viaTool = await editPdf(base, ops);
-
-    const doc = await PDFDocument.load(base);
-    const page = doc.getPage(0);
-    const font = await doc.embedFont(StandardFonts.Helvetica);
-    const hex = (c: string) => {
-      const n = parseInt(c.slice(1), 16);
-      return rgb(
-        ((n >> 16) & 255) / 255,
-        ((n >> 8) & 255) / 255,
-        (n & 255) / 255,
+  it("control: the same reading sees a box moved by 5 pt", async () => {
+    // The matrix above must be able to see a wrong position, or it certifies
+    // anything. (Was: a byte-for-byte comparison with pdf-lib's own drawing,
+    // which held for the deleted engine's operators and not for the
+    // editor's, which draws text by line box rather than by baseline.)
+    const base = await letterPage({ rotate: 90 });
+    const moved = OBJECTS.map((o) =>
+      o.id === "filled" && o.kind === "shape" ? { ...o, x: o.x + 5 } : o,
+    );
+    const read = await readAsViewer((await exportEditedPdf(base, moved)).bytes);
+    const boxes = read.paths.map((p) => topLeft(p, read.height));
+    const at = (x: number) =>
+      boxes.some(
+        (b) =>
+          Math.abs(b.x - x) < TOL &&
+          Math.abs(b.y - 200) < TOL &&
+          Math.abs(b.width - 80) < TOL,
       );
-    };
-    page.drawText("PLACED", {
-      x: 72,
-      y: 100,
-      size: 16,
-      font,
-      color: hex("#111111"),
-      opacity: 1,
-    });
-    page.drawText("LINEONE", {
-      x: 250,
-      y: 400,
-      size: 12,
-      font,
-      color: hex("#111111"),
-      opacity: 1,
-    });
-    page.drawText("LINETWO", {
-      x: 250,
-      y: 400 - 12 * 1.18,
-      size: 12,
-      font,
-      color: hex("#111111"),
-      opacity: 1,
-    });
-    page.drawRectangle({
-      x: 100,
-      y: 200,
-      width: 80,
-      height: 30,
-      color: hex("#ff0000"),
-      opacity: 1,
-    });
-    page.drawRectangle({
-      x: 300,
-      y: 250,
-      width: 60,
-      height: 40,
-      borderColor: hex("#0000ff"),
-      borderWidth: 1.5,
-      borderOpacity: 1,
-    });
-    page.drawLine({
-      start: { x: 300, y: 50 },
-      end: { x: 350, y: 120 },
-      thickness: 1.5,
-      color: hex("#000000"),
-      opacity: 1,
-    });
-    const direct = await doc.save();
-
-    const [a, b] = await Promise.all([
-      readAsViewer(viaTool.bytes),
-      readAsViewer(direct),
-    ]);
-    expect(a.texts).toEqual(b.texts);
-    // The tool also draws the arrow; the direct draw does not.
-    expect(a.paths.slice(0, b.paths.length)).toEqual(b.paths);
+    expect(at(100)).toBe(false);
+    expect(at(105)).toBe(true);
   });
 });
 
@@ -282,136 +307,116 @@ describe("Edit PDF places content where the reader sees it", () => {
  *  Text must fit the page it is drawn on
  * ------------------------------------------------------------------ */
 
-async function helvetica() {
-  const doc = await PDFDocument.create();
-  return doc.embedFont(StandardFonts.Helvetica);
-}
-
-/** A sentence, not a repeated letter: real word breaks for the wrap control. */
+/** A sentence, not a repeated letter: real word breaks. */
 const SENTENCE =
   "Please review the attached figures before Friday and return any corrections to the finance team.";
 
-const text = (over: Partial<TextEditOp>): TextEditOp => ({
-  type: "text",
-  page: 1,
-  // The runner's defaults: x 72, 16 pt, no wrap.
-  x: 72,
-  y: 690,
-  size: 16,
-  color: "#111111",
-  text: SENTENCE,
-  ...over,
-});
+const textBox = (over: Partial<EditorObject>): EditorObject =>
+  ({
+    id: "t",
+    kind: "text",
+    page: 0,
+    x: 72,
+    y: 100,
+    width: 468,
+    text: SENTENCE,
+    ...style16,
+    ...over,
+  }) as EditorObject;
 
-describe("Edit PDF refuses text that would be clipped at a page edge", () => {
-  it("the example really overflows at the runner's defaults (health check)", async () => {
-    const width = (await helvetica()).widthOfTextAtSize(SENTENCE, 16);
-    expect(72 + width).toBeGreaterThan(612);
-  });
+/** Every word of `obj` a reader receives, joined, or the export's refusal. */
+async function delivered(obj: EditorObject): Promise<string> {
+  const base = await letterPage({ rotate: 0 });
+  return exportEditedPdf(base, [obj]).then(
+    async (out) =>
+      (await readAsViewer(out.bytes)).texts.map((t) => t.str).join(" "),
+    (e: Error) => `REFUSED: ${e.message}`,
+  );
+}
 
-  it("refuses an unwrapped line that runs past the right edge", async () => {
+const refusedOrWhole = (got: string, want: string) =>
+  got.startsWith("REFUSED: ") ||
+  got.replace(/\s+/g, " ") === want.replace(/\s+/g, " ");
+
+describe("Edit PDF does not hand over text clipped at a page edge", () => {
+  it("positive control: a box inside the page delivers every word, wrapped", async () => {
+    const got = await delivered(textBox({}));
+    expect(got).not.toMatch(/^REFUSED/);
+    expect(got.replace(/\s+/g, " ")).toBe(SENTENCE);
+    // Health for the cases below: this box wrapped onto several lines.
     const base = await letterPage({ rotate: 0 });
-    await expect(editPdf(base, [text({})])).rejects.toThrow(
-      /Edit 1: the text runs past the right edge of the 612×792 pt page.*Wrap width of 540 pt/,
+    const read = await readAsViewer(
+      (await exportEditedPdf(base, [textBox({})])).bytes,
     );
-  });
-
-  it("draws the same sentence once wrapped, every line inside the page (positive control)", async () => {
-    const base = await letterPage({ rotate: 0 });
-    const out = await editPdf(base, [text({ maxWidth: 540 })]);
-    const read = await readAsViewer(out.bytes);
     expect(read.texts.length).toBeGreaterThan(1);
-    expect(read.texts.map((t) => t.str).join(" ")).toBe(SENTENCE);
-    for (const t of read.texts) {
-      expect(t.x + t.width).toBeLessThanOrEqual(612 + 0.5);
-    }
   });
 
-  it("refuses a wrap width wider than the room left of the anchor", async () => {
-    const base = await letterPage({ rotate: 0 });
-    await expect(editPdf(base, [text({ maxWidth: 1000 })])).rejects.toThrow(
-      /right edge/,
-    );
-  });
+  // OPEN on the live path (2026-12-12; see the header). Observed: the export
+  // returns a PDF and the reader receives "one" of five lines, and
+  // "wide box past th" of the wide box. Flip each to `it` when it is fixed.
+  it.fails(
+    "a box whose lines run below the bottom is refused, or delivered whole",
+    async () => {
+      const want = "one two three four five";
+      const got = await delivered(
+        textBox({ y: 770, width: 300, text: "one\ntwo\nthree\nfour\nfive" }),
+      );
+      expect(refusedOrWhole(got, want), got).toBe(true);
+    },
+  );
 
-  it("refuses many lines that run below the bottom", async () => {
-    const base = await letterPage({ rotate: 0 });
-    await expect(
-      editPdf(base, [text({ y: 40, text: "one\ntwo\nthree\nfour\nfive" })]),
-    ).rejects.toThrow(/Edit 1: the text runs below the bottom/);
-    // Control: one line with its baseline ON the bottom edge is not refused
-    // for its descenders.
-    await expect(
-      editPdf(base, [text({ y: 0, text: "bottom line" })]),
-    ).resolves.toBeTruthy();
-  });
+  it.fails(
+    "a box wider than the room right of it is refused, or delivered whole",
+    async () => {
+      const want = "wide box past the right edge of the page";
+      const got = await delivered(textBox({ x: 500, width: 300, text: want }));
+      expect(refusedOrWhole(got, want), got).toBe(true);
+    },
+  );
 
-  it("refuses a first line whose ascent runs above the top", async () => {
-    const base = await letterPage({ rotate: 0 });
-    await expect(
-      editPdf(base, [text({ y: 790, text: "top line" })]),
-    ).rejects.toThrow(/above the top/);
-    const ascent = (await helvetica()).heightAtSize(16, { descender: false });
-    await expect(
-      editPdf(base, [text({ y: 792 - ascent, text: "top line" })]),
-    ).resolves.toBeTruthy();
-  });
-
-  it("measures against the DISPLAYED width: a line too wide for portrait fits landscape", async () => {
-    const font = await helvetica();
-    // Derive the example from the font rather than typing one.
-    let line = "";
-    for (const word of `${SENTENCE} ${SENTENCE}`.split(" ")) {
-      const next = line ? `${line} ${word}` : word;
-      if (72 + font.widthOfTextAtSize(next, 16) > 792 - 10) break;
-      line = next;
-    }
-    const w = font.widthOfTextAtSize(line, 16);
-    expect(72 + w).toBeGreaterThan(612);
-    expect(72 + w).toBeLessThan(792);
-
-    await expect(
-      editPdf(await letterPage({ rotate: 0 }), [text({ text: line, y: 500 })]),
-    ).rejects.toThrow(/right edge/);
-    const out = await editPdf(await letterPage({ rotate: 90 }), [
-      text({ text: line, y: 500 }),
-    ]);
-    const read = await readAsViewer(out.bytes);
-    expect(read.width).toBe(792);
-    expect(read.texts.length).toBe(1);
-    expect(read.texts[0]!.upright).toBe(true);
-    expect(read.texts[0]!.x + read.texts[0]!.width).toBeLessThanOrEqual(792);
-  });
-
-  it("the runner's add-time check gives the export's answer", async () => {
-    // Every text case above, asked of both. A check that disagreed with the
-    // export would either block good edits or wave clipped ones through.
-    const sizes = [{ width: 612, height: 792 }];
-    const cases: TextEditOp[] = [
-      text({}),
-      text({ maxWidth: 540 }),
-      text({ maxWidth: 1000 }),
-      text({ y: 40, text: "one\ntwo\nthree\nfour\nfive" }),
-      text({ y: 0, text: "bottom line" }),
-      text({ y: 790, text: "top line" }),
-      text({ y: 700, text: "fits" }),
+  it("the export refuses an object wholly off its page, in validateEditorObjects' words", async () => {
+    // The live path's own pre-draw check, asked of both. A check that
+    // disagreed with the export would either block good edits or wave bad
+    // ones through. (Was: the deleted engine's add-time `checkEditTextFit`
+    // against its export; the editor has no add-time check.)
+    const shape = (x: number, y: number, page = 0): EditorObject => ({
+      id: `s${x},${y},${page}`,
+      kind: "shape",
+      shape: "rect",
+      page,
+      x,
+      y,
+      width: 50,
+      height: 20,
+      stroke: null,
+      strokeWidth: 1,
+      fill: "#000000",
+      opacity: 1,
+    });
+    const cases = [
+      shape(100, 100),
+      shape(590, 100), // partly off the right edge: accepted
+      shape(700, 100),
+      shape(100, -30),
+      shape(100, 100, 3),
     ];
     const base = await letterPage({ rotate: 0 });
+    const frames = await readExportFrames(base);
     let refused = 0;
-    for (const op of cases) {
-      const issues = await checkEditTextFit([op], sizes);
-      const exported = await editPdf(base, [op]).then(
+    for (const obj of cases) {
+      const issues = validateEditorObjects([obj], frames, () => 0);
+      const exported = await exportEditedPdf(base, [obj]).then(
         () => null,
         (e: Error) => e.message,
       );
-      expect(issues.length > 0, JSON.stringify(op)).toBe(exported !== null);
+      expect(issues.length > 0, JSON.stringify(obj)).toBe(exported !== null);
       if (exported !== null) {
         refused++;
         expect(exported).toBe(issues[0]!.message);
       }
     }
     // Both directions exercised.
-    expect(refused).toBe(4);
-    expect(cases.length - refused).toBe(3);
+    expect(refused).toBe(3);
+    expect(cases.length - refused).toBe(2);
   });
 });

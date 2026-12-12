@@ -1,16 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { PDFDocument } from "pdf-lib";
 import { PdfEngineError } from "./engine";
-import {
-  checkEditImage,
-  editPdf,
-  editedOutputName,
-  getEditPageSizes,
-  sniffImageFormat,
-  validateEditOps,
-  type EditOp,
-  type PageSize,
-} from "./edit";
+import { checkEditImage, editedOutputName, sniffImageFormat } from "./edit";
+import { exportEditedPdf } from "./editor-export";
+import type { EditorObject } from "./editor/model";
 import { swapsAxes } from "./jpeg-orientation";
 import { boxOf, drawnImages } from "@/tests/drawn-images";
 import { placementMismatches } from "@/tests/exif-display";
@@ -86,435 +79,68 @@ describe("checkEditImage", () => {
   });
 });
 
-describe("validateEditOps", () => {
-  const pages: PageSize[] = [
-    { width: 612, height: 792 },
-    { width: 400, height: 300 },
-  ];
-  const rect = (over: Partial<EditOp> = {}): EditOp =>
-    ({
-      type: "rect",
-      page: 1,
-      x: 100,
-      y: 100,
-      width: 200,
-      height: 50,
-      color: "#3b82f6",
-      ...over,
-    }) as EditOp;
+/*
+ * 2026-12-12: the coordinate engine (`editPdf`, `validateEditOps`,
+ * `getEditPageSizes`, `checkEditTextFit`) is deleted. No page had called it
+ * since Edit PDF moved to the shared editor on 2026-10-24. Its tests went
+ * with it, except what the live path did not already hold, ported below to
+ * the export the editor's Apply runs. Where the rest now live:
+ *  - page sizes and placement on rotated / cropped / offset pages:
+ *    editor-export.test.ts and edit-placement.test.ts (readExportFrames);
+ *  - an empty list, an object off its page: editor-export.test.ts;
+ *  - text no shipped face draws is refused, not exported as question
+ *    marks; a file that isn't a PDF: annotate.test.ts (the same export);
+ *  - Japanese and the other scripts drawn: unicode-font.test.ts;
+ *  - text clipped at a page edge: edit-placement.test.ts, as an OPEN
+ *    `it.fails` (the deleted engine refused it; the export does not).
+ */
 
-  it("returns no issues for a valid set across the four types", () => {
-    const ops: EditOp[] = [
-      {
-        type: "text",
-        page: 1,
-        x: 20,
-        y: 700,
-        text: "Draft",
-        color: "#111111",
-        size: 14,
-      },
-      {
-        type: "rect",
-        page: 1,
-        x: 10,
-        y: 30,
-        width: 100,
-        height: 40,
-        color: "#22c55e",
-        filled: true,
-      },
-      {
-        type: "line",
-        page: 2,
-        x1: 0,
-        y1: 0,
-        x2: 100,
-        y2: 80,
-        color: "#ef4444",
-        arrow: true,
-      },
-      {
-        type: "image",
-        page: 2,
-        x: 10,
-        y: 10,
-        width: 60,
-        height: 60,
-        format: "png",
-        bytes: PNG_1X1,
-      },
-    ];
-    expect(validateEditOps(ops, pages)).toEqual([]);
-  });
-
-  it("flags out-of-range and non-integer pages", () => {
-    expect(validateEditOps([rect({ page: 0 })], pages)[0]?.code).toBe(
-      "page-out-of-range",
-    );
-    expect(validateEditOps([rect({ page: 3 })], pages)[0]?.code).toBe(
-      "page-out-of-range",
-    );
-    expect(validateEditOps([rect({ page: 1.5 })], pages)[0]?.code).toBe(
-      "page-out-of-range",
-    );
-  });
-
-  it("flags invalid colors and out-of-range opacity", () => {
-    expect(validateEditOps([rect({ color: "nope" })], pages)[0]?.code).toBe(
-      "invalid-color",
-    );
-    expect(validateEditOps([rect({ opacity: 2 })], pages)[0]?.code).toBe(
-      "invalid-opacity",
-    );
-    expect(validateEditOps([rect({ opacity: -0.1 })], pages)[0]?.code).toBe(
-      "invalid-opacity",
-    );
-  });
-
-  it("flags non-finite, empty, and out-of-bounds rectangles", () => {
-    expect(validateEditOps([rect({ x: Number.NaN })], pages)[0]?.code).toBe(
-      "invalid",
-    );
-    expect(validateEditOps([rect({ width: 0 })], pages)[0]?.code).toBe("empty");
-    expect(
-      validateEditOps([rect({ x: 500, width: 200 })], pages)[0]?.code,
-    ).toBe("out-of-bounds");
-    expect(
-      validateEditOps([rect({ filled: false, borderWidth: 0 })], pages)[0]
-        ?.code,
-    ).toBe("invalid");
-  });
-
-  it("flags empty text, a bad size, and text off the page", () => {
-    const text = (over: Partial<EditOp>): EditOp =>
-      ({
-        type: "text",
-        page: 1,
-        x: 10,
-        y: 10,
-        text: "hi",
-        color: "#000",
-        ...over,
-      }) as EditOp;
-    expect(validateEditOps([text({ text: "   " })], pages)[0]?.code).toBe(
-      "empty",
-    );
-    expect(validateEditOps([text({ size: 0 })], pages)[0]?.code).toBe(
-      "invalid",
-    );
-    expect(validateEditOps([text({ x: 700 })], pages)[0]?.code).toBe(
-      "out-of-bounds",
-    );
-  });
-
-  it("flags a zero-length line and endpoints off the page", () => {
-    const line = (over: Partial<EditOp>): EditOp =>
-      ({
-        type: "line",
-        page: 1,
-        x1: 0,
-        y1: 0,
-        x2: 100,
-        y2: 100,
-        color: "#000",
-        ...over,
-      }) as EditOp;
-    expect(validateEditOps([line({ x2: 0, y2: 0 })], pages)[0]?.code).toBe(
-      "empty",
-    );
-    expect(validateEditOps([line({ x2: 900 })], pages)[0]?.code).toBe(
-      "out-of-bounds",
-    );
-  });
-
-  it("flags missing/unsupported images and image geometry", () => {
-    const image = (over: Partial<EditOp>): EditOp =>
-      ({
-        type: "image",
-        page: 1,
-        x: 10,
-        y: 10,
-        width: 60,
-        height: 60,
-        format: "png",
-        bytes: PNG_1X1,
-        ...over,
-      }) as EditOp;
-    expect(
-      validateEditOps([image({ bytes: new Uint8Array() })], pages)[0]?.code,
-    ).toBe("image-missing");
-    expect(validateEditOps([image({ format: "jpg" })], pages)[0]?.code).toBe(
-      "image-type",
-    );
-    expect(validateEditOps([image({ width: 0 })], pages)[0]?.code).toBe(
-      "empty",
-    );
-    expect(
-      validateEditOps([image({ x: 600, width: 100 })], pages)[0]?.code,
-    ).toBe("out-of-bounds");
-  });
-
-  it("reports the offending index for each issue", () => {
-    const issues = validateEditOps(
-      [rect(), rect({ width: 0 }), rect({ page: 9 })],
-      pages,
-    );
-    expect(issues.map((issue) => issue.index)).toEqual([1, 2]);
-  });
+/** One picture object, in the editor's frame (viewer points, y down). */
+const picture = (
+  bytes: Uint8Array,
+  format: "png" | "jpg",
+  box: { x: number; y: number; width: number; height: number },
+  opacity = 1,
+): EditorObject => ({
+  id: "img",
+  kind: "image",
+  page: 0,
+  ...box,
+  format,
+  bytes,
+  opacity,
 });
 
-describe("editPdf", () => {
-  it("flattens text and shapes, preserving page count and sizes", async () => {
-    const sizes: [number, number][] = [
-      [612, 792],
-      [400, 300],
-    ];
-    const base = await blankPdf(sizes);
-    const ops: EditOp[] = [
-      {
-        type: "text",
-        page: 1,
-        x: 72,
-        y: 700,
-        text: "Approved — v2",
-        color: "#111111",
-        size: 16,
-      },
-      {
-        type: "rect",
-        page: 1,
-        x: 60,
-        y: 600,
-        width: 240,
-        height: 80,
-        color: "#ffffff",
-        filled: true,
-      },
-      {
-        type: "rect",
-        page: 1,
-        x: 60,
-        y: 600,
-        width: 240,
-        height: 80,
-        color: "#3b82f6",
-        filled: false,
-        borderWidth: 2,
-      },
-      {
-        type: "line",
-        page: 2,
-        x1: 20,
-        y1: 40,
-        x2: 300,
-        y2: 200,
-        color: "#ef4444",
-        thickness: 2,
-        arrow: true,
-      },
-    ];
-
-    const result = await editPdf(base, ops);
-
-    expect(result.pageCount).toBe(2);
-    expect(result.opCount).toBe(4);
-    expect(result.counts).toEqual({ text: 1, rect: 2, line: 1, image: 0 });
-    expect(result.bytes.byteLength).toBeGreaterThan(base.byteLength);
-
-    const out = await PDFDocument.load(result.bytes);
-    expect(out.getPageCount()).toBe(2);
-    expect(out.getCreator()).toBe("pdf.xyz");
-    out.getPages().forEach((page, i) => {
-      expect(page.getWidth()).toBeCloseTo(sizes[i]![0]);
-      expect(page.getHeight()).toBeCloseTo(sizes[i]![1]);
-    });
-  });
-
-  it("embeds a PNG image and preserves the page", async () => {
+describe("Edit PDF's export: pictures", () => {
+  it("embeds a PNG and a JPG, keeping the page", async () => {
     const base = await blankPdf([[300, 300]]);
-    const result = await editPdf(base, [
-      {
-        type: "image",
-        page: 1,
-        x: 40,
-        y: 40,
-        width: 120,
-        height: 120,
-        format: "png",
-        bytes: PNG_1X1,
-      },
-    ]);
-    expect(result.counts.image).toBe(1);
-    expect(result.bytes.byteLength).toBeGreaterThan(base.byteLength);
-    const out = await PDFDocument.load(result.bytes);
-    expect(out.getPageCount()).toBe(1);
+    for (const [bytes, format] of [
+      [PNG_1X1, "png"],
+      [JPG_1X1, "jpg"],
+    ] as const) {
+      const out = await exportEditedPdf(base, [
+        picture(bytes, format, { x: 10, y: 10, width: 50, height: 50 }),
+      ]);
+      expect(out.counts.image).toBe(1);
+      expect(out.pageCount).toBe(1);
+      expect(await drawnImages(out.bytes)).toHaveLength(1);
+    }
   });
 
-  it("embeds a JPG image", async () => {
+  it("refuses a picture that passes the sniff but can't be decoded", async () => {
+    // Health: the fixture really sniffs as the format it claims.
+    expect(sniffImageFormat(BROKEN_PNG)).toBe("png");
     const base = await blankPdf([[300, 300]]);
-    const result = await editPdf(base, [
-      {
-        type: "image",
-        page: 1,
-        x: 40,
-        y: 40,
-        width: 120,
-        height: 120,
-        format: "jpg",
-        bytes: JPG_1X1,
-      },
-    ]);
-    expect(result.counts.image).toBe(1);
-    const out = await PDFDocument.load(result.bytes);
-    expect(out.getPageCount()).toBe(1);
-  });
-
-  it("refuses text it cannot draw rather than exporting question marks", async () => {
-    // Inverted 2026-08-10. This asserted the edit SUCCEEDED for
-    // "Emoji 😀 and 日本語" — which it did, by writing "Emoji ? and ???" into the
-    // user's document and reporting success. The test was agreeing with the bug.
-    //
-    // Split in two once a Unicode face could be embedded, because the original
-    // string was really two claims wearing one coat: 日本語 is now DRAWN, and
-    // only the emoji is refused. Left as one assertion it would have kept
-    // passing for a reason that had stopped being true — the most convincing
-    // way to be wrong.
-    const base = await blankPdf([[300, 300]]);
-    await expect(
-      editPdf(base, [
-        {
-          type: "text",
-          page: 1,
-          x: 20,
-          y: 150,
-          text: "Emoji 😀 here",
-          color: "#000000",
-          maxWidth: 260,
-        },
-      ]),
-    ).rejects.toThrow(/emoji is not supported because/i);
-    // The refusal still says what it will not do instead of doing it badly.
-    await expect(
-      editPdf(base, [
-        {
-          type: "text",
-          page: 1,
-          x: 20,
-          y: 150,
-          text: "Emoji 😀 here",
-          color: "#000000",
-          maxWidth: 260,
-        },
-      ]),
-    ).rejects.toThrow(/Rather than replace them with/);
-  });
-
-  it("DRAWS Japanese, which it used to turn into question marks", async () => {
-    // The other half of the string above. `src/lib/pdf/unicode-font.test.ts`
-    // proves the glyphs are really in the file; this proves the tool no longer
-    // rejects the language.
-    const base = await blankPdf([[300, 300]]);
-    const result = await editPdf(base, [
-      {
-        type: "text",
-        page: 1,
-        x: 20,
-        y: 150,
-        text: "日本語のメモ",
-        color: "#000000",
-        maxWidth: 260,
-      },
-    ]);
-    expect(result.counts.text).toBe(1);
-  });
-
-  it("still draws text the standard fonts cover", async () => {
-    const base = await blankPdf([[300, 300]]);
-    const result = await editPdf(base, [
-      {
-        type: "text",
-        page: 1,
-        x: 20,
-        y: 150,
-        text: "Café — “edit”",
-        color: "#000000",
-        maxWidth: 260,
-      },
-    ]);
-    expect(result.counts.text).toBe(1);
-    const out = await PDFDocument.load(result.bytes);
-    expect(out.getPageCount()).toBe(1);
-  });
-
-  it("rejects an empty edit list", async () => {
-    const base = await blankPdf([[200, 200]]);
-    await expect(editPdf(base, [])).rejects.toBeInstanceOf(PdfEngineError);
-  });
-
-  it("rejects invalid edits before saving", async () => {
-    const base = await blankPdf([[200, 100]]);
-    await expect(
-      editPdf(base, [
-        {
-          type: "rect",
-          page: 2,
-          x: 0,
-          y: 0,
-          width: 10,
-          height: 10,
-          color: "#000",
-        },
-      ]),
-    ).rejects.toThrow(/page 2 is out of range/);
-  });
-
-  it("rejects a file that isn't a PDF", async () => {
-    const notPdf = new TextEncoder().encode("this is not a pdf");
-    await expect(
-      editPdf(notPdf, [
-        {
-          type: "rect",
-          page: 1,
-          x: 0,
-          y: 0,
-          width: 10,
-          height: 10,
-          color: "#000",
-        },
-      ]),
-    ).rejects.toBeInstanceOf(PdfEngineError);
-  });
-
-  it("rejects an image that passes the sniff but can't be decoded", async () => {
-    const base = await blankPdf([[300, 300]]);
-    await expect(
-      editPdf(base, [
-        {
-          type: "image",
-          page: 1,
-          x: 10,
-          y: 10,
-          width: 50,
-          height: 50,
-          format: "png",
-          bytes: BROKEN_PNG,
-        },
-      ]),
-    ).rejects.toBeInstanceOf(PdfEngineError);
-  });
-});
-
-describe("getEditPageSizes", () => {
-  it("reads each page's content-space size", async () => {
-    const base = await blankPdf([
-      [612, 792],
-      [400, 300],
-    ]);
-    expect(await getEditPageSizes(base)).toEqual([
-      { width: 612, height: 792 },
-      { width: 400, height: 300 },
-    ]);
+    const refusal = await exportEditedPdf(base, [
+      picture(BROKEN_PNG, "png", { x: 10, y: 10, width: 50, height: 50 }),
+    ]).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(refusal).toBeInstanceOf(PdfEngineError);
+    expect((refusal as Error).message).toBe(
+      "An image on page 1 couldn't be decoded as a PNG.",
+    );
   });
 });
 
@@ -525,23 +151,23 @@ describe("getEditPageSizes", () => {
  * report AFTER applying EXIF Orientation — so a portrait phone photo gets a
  * portrait box. The engine then drew the raw landscape pixels into it:
  * sideways and squeezed. Read back from the saved file, against what the
- * browser shows (`exif-display.ts`).
+ * browser shows (`exif-display.ts`). RETARGETED 2026-12-12 from the deleted
+ * engine to the editor's export, which draws through the same
+ * `drawRasterImage`.
  */
-describe("editPdf: EXIF Orientation of an inserted JPG", () => {
+describe("Edit PDF's export: EXIF Orientation of an inserted JPG", () => {
+  const PAGE = 300;
   const place = async (bytes: Uint8Array, box: [number, number]) => {
-    const base = await blankPdf([[300, 300]]);
-    const result = await editPdf(base, [
-      {
-        type: "image",
-        page: 1,
-        x: 40,
-        y: 50,
-        width: box[0],
-        height: box[1],
-        format: "jpg",
+    const base = await blankPdf([[PAGE, PAGE]]);
+    // Bottom-left at (40, 50) in the page's content space; the editor
+    // stores the box's top-left, y down.
+    const result = await exportEditedPdf(base, [
+      picture(
         bytes,
-        opacity: 0.5,
-      },
+        "jpg",
+        { x: 40, y: PAGE - 50 - box[1], width: box[0], height: box[1] },
+        0.5,
+      ),
     ]);
     const drawn = await drawnImages(result.bytes);
     expect(drawn).toHaveLength(1);

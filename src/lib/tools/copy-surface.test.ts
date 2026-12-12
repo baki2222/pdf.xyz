@@ -589,7 +589,6 @@ describe("copy reach: every file that holds words for a reader is walked, or rec
           "src/lib/jobs/validation.ts",
           "src/lib/pdf/create-forms.ts",
           "src/lib/pdf/crop.ts",
-          "src/lib/pdf/edit.ts",
           "src/lib/pdf/encryption.ts",
           "src/lib/pdf/engine.ts",
           "src/lib/pdf/flatten.ts",
@@ -834,7 +833,9 @@ describe("copy reach: every file that holds words for a reader is walked, or rec
      */
     // 163 → 162 on 2026-12-06: annotate.ts lost its engine and its refusal
     // sentences (audit annotate-pdf#6); what is left holds no words.
-    const OUTSIDE_THE_WALK_CEILING = 162;
+    // 162 → 161 on 2026-12-12: edit.ts lost its coordinate engine and that
+    // engine's refusal sentences; what is left holds no words.
+    const OUTSIDE_THE_WALK_CEILING = 161;
 
     /**
      * Identity language a recorded module may hold, each with the reason, as
