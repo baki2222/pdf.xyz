@@ -19,7 +19,7 @@
  */
 import { InToolPage } from "@/tests/in-tool-page";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { RECONSTRUCTION_CLAIM } from "@/tests/reconstruction-claim";
 import { getToolBySlug } from "@/lib/tools";
 import { DEFAULT_RETENTION, type Job } from "@/lib/jobs";
@@ -48,6 +48,7 @@ import { countDigitalSignatures } from "@/lib/pdf/digital-signatures";
 import { PdfStructureWorkerPanel } from "./pdf-structure-worker-panel";
 import { OptimizeOutcome } from "./optimize-outcome";
 import { readyFileInput } from "@/tests/worker-ready";
+import { observeFor } from "@/tests/time-bound";
 import { loadJobRun } from "@/lib/workers/job-run-lazy";
 import { warmEnding } from "./runner/runner-kit";
 
@@ -209,6 +210,8 @@ function stubNetwork(slug: Slug, job: Job, artifact?: Uint8Array) {
 // test timeout, so a miss still names the role. vi.waitFor does not read
 // testing-library's default, so it is passed there too.
 const OUTCOME = { timeout: 3_000 };
+/** How long Optimize is watched for a renamed-file note it must not show. */
+const RENAMED_WINDOW_MS = 400;
 
 // The cold loads, here, under the 10 s hook timeout: neither test order
 // nor a -t filter then makes some job test the one that pays them.
@@ -884,5 +887,172 @@ describe("optimize-web: the page describes the signature gate the panel runs", (
     expect(answer).toContain(
       `Before anything is uploaded, the panel reads the file for signatures: if it finds any, it says how many, and the button stays off until you tick the box that begins “${quoted}”.`,
     );
+  });
+});
+
+describe("repair-pdf: a file renamed .pdf is named for what it is, before any upload (audit repair-pdf#6)", () => {
+  const PNG_BYTES = Uint8Array.from(
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=",
+      "base64",
+    ),
+  );
+  const JPEG_BYTES = Uint8Array.from([
+    0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
+  ]);
+  const HTML_BYTES = new TextEncoder().encode(
+    "<!DOCTYPE html><html><head><title>Saved</title></head><body>Hi</body></html>",
+  );
+  async function docxBytes(): Promise<Uint8Array> {
+    const { default: JSZip } = await import("jszip");
+    const zip = new JSZip();
+    zip.file("[Content_Types].xml", "<Types/>");
+    zip.file("word/document.xml", "<w:document/>");
+    return zip.generateAsync({ type: "uint8array" });
+  }
+
+  async function pickRepair(
+    bytes: Uint8Array,
+    slug: "repair-pdf" | "optimize-web" = "repair-pdf",
+  ) {
+    const { job } = await jobFrom(slug, { code: 0, timedOut: false });
+    stubNetwork(slug, job);
+    render(
+      <InToolPage tool={getToolBySlug(slug)!}>
+        <PdfStructureWorkerPanel tool={getToolBySlug(slug)!} />
+      </InToolPage>,
+    );
+    const input = await vi.waitFor(() => {
+      const found = readyFileInput();
+      if (!found) throw new Error("no file input yet");
+      return found;
+    }, OUTCOME);
+    fireEvent.change(input, {
+      target: {
+        files: [
+          new File([bytes.slice()], "contract.pdf", {
+            type: "application/pdf",
+          }),
+        ],
+      },
+    });
+    return screen.getByRole("button", { name: /on our secure server/i });
+  }
+  const uploadsRequested = () =>
+    vi
+      .mocked(fetch)
+      .mock.calls.filter(([url]) => String(url) === "/api/uploads").length;
+
+  const cases: [string, () => Promise<Uint8Array>, string, string, string][] = [
+    [
+      "PNG",
+      async () => PNG_BYTES,
+      "a PNG picture",
+      "PNG to PDF",
+      "/tools/png-to-pdf",
+    ],
+    [
+      "JPEG",
+      async () => JPEG_BYTES,
+      "a JPG picture",
+      "JPG to PDF",
+      "/tools/jpg-to-pdf",
+    ],
+    ["DOCX", docxBytes, "a Word document", "Word to PDF", "/tools/word-to-pdf"],
+    [
+      "HTML",
+      async () => HTML_BYTES,
+      "a saved web page (HTML)",
+      "HTML to PDF",
+      "/tools/html-to-pdf",
+    ],
+  ];
+  for (const [kind, bytes, what, converter, href] of cases) {
+    it(`a ${kind} named contract.pdf says what it is, links ${converter}, and uploads nothing`, async () => {
+      const run = await pickRepair(await bytes());
+      const alert = await screen.findByText(
+        (_, element) =>
+          element?.tagName === "P" &&
+          (element.textContent ?? "").includes(`is really ${what}, not a PDF`),
+        {},
+        OUTCOME,
+      );
+      expect(alert.closest("[role=alert]")).not.toBeNull();
+      expect(alert.textContent).toContain(
+        `"contract.pdf" is really ${what}, not a PDF, so Repair PDF cannot repair it.`,
+      );
+      // A saved web page is first suspected to be a failed download (review
+      // 2026-12-06); every other kind is sent straight to its converter.
+      expect(alert.textContent).toContain(
+        kind === "HTML"
+          ? `download the PDF again. If it is a web page you meant to keep, turn it into a PDF with ${converter}.`
+          : `Turn it into a PDF with ${converter} first.`,
+      );
+      const link = screen.getByRole("link", { name: `Open ${converter}` });
+      expect(link).toHaveAttribute("href", href);
+      expect(run).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(run);
+      expect(uploadsRequested()).toBe(0);
+    });
+  }
+
+  it("POSITIVE CONTROL: a real PDF gets no such note and uploads when Run is pressed", async () => {
+    const run = await pickRepair(INPUT);
+    await vi.waitFor(
+      () =>
+        expect(
+          document.querySelector('[data-renamed-check="read"]'),
+        ).not.toBeNull(),
+      OUTCOME,
+    );
+    expect(screen.queryByText(/is really .*, not a PDF/)).toBeNull();
+    expect(run).not.toHaveAttribute("aria-disabled");
+    fireEvent.click(run);
+    await vi.waitFor(() => expect(uploadsRequested()).toBe(1), OUTCOME);
+  });
+
+  /*
+   * Review 2026-12-06 (mutant R3): the check is gated to Repair PDF's mode,
+   * and nothing held the gate. Optimize for Web shares this panel; a PNG
+   * named .pdf there must not get Repair's note or have Run locked by it.
+   * The repair half runs first in the same test, as the witness that the
+   * check would have spoken within the window.
+   */
+  it("NEGATIVE CONTROL: Optimize for Web, the panel's other mode, never shows Repair's note", async () => {
+    await pickRepair(PNG_BYTES, "repair-pdf");
+    await screen.findByText(/is really a PNG picture, not a PDF/, {}, OUTCOME);
+    cleanup();
+    await pickRepair(PNG_BYTES, "optimize-web");
+    await observeFor(
+      "structure-panel optimize renamed note",
+      RENAMED_WINDOW_MS,
+      "the repair witness above spoke within this window; optimize must stay silent",
+    );
+    expect(screen.queryByText(/not a PDF/)).toBeNull();
+    expect(
+      document.querySelector("[role=alert] a[href^='/tools/']"),
+    ).toBeNull();
+  });
+
+  it("a press that lands before the pick-time read finishes still uploads nothing", async () => {
+    // Hold the pick-time reads open; start() reads again and must stop.
+    const real = Blob.prototype.arrayBuffer;
+    const held: (() => void)[] = [];
+    const reads = vi
+      .spyOn(Blob.prototype, "arrayBuffer")
+      .mockImplementation(function (this: Blob) {
+        const later = real.call(this);
+        if (held.length >= 2) return later;
+        return new Promise<ArrayBuffer>((resolve) => {
+          held.push(() => void later.then(resolve));
+        });
+      });
+    const run = await pickRepair(PNG_BYTES);
+    expect(run).not.toHaveAttribute("aria-disabled");
+    fireEvent.click(run);
+    await screen.findByText(/is really a PNG picture, not a PDF/, {}, OUTCOME);
+    expect(reads.mock.calls.length).toBeGreaterThanOrEqual(3);
+    for (const release of held) release();
+    expect(uploadsRequested()).toBe(0);
   });
 });

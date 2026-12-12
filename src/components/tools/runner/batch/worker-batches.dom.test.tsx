@@ -465,6 +465,72 @@ describe("every registered worker batch, through its page's own panel", () => {
     expect(net.jobBodies).toHaveLength(1);
   });
 
+  /*
+   * Review 2026-12-06 (audit repair-pdf#6): the renamed-file check ran only
+   * in the single-file panel, so a PNG named .pdf picked beside a real PDF
+   * was uploaded and came back "missing %PDF- header". The batch now runs
+   * the same check on each file before its upload.
+   */
+  const RENAMED_PNG = Uint8Array.from(
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=",
+      "base64",
+    ),
+  );
+
+  it("Repair PDF leaves a PNG renamed .pdf out, unsent, with the panel's sentence, and repairs the real PDF", async () => {
+    const net = network();
+    const tool = getToolBySlug("repair-pdf")!;
+    const { view } = await dropTwo("repair-pdf", [
+      fileFor(tool, "photo", RENAMED_PNG),
+      fileFor(tool, "real"),
+    ]);
+    const run = await screen.findByRole(
+      "button",
+      { name: "Repair 2 PDFs" },
+      { timeout: WAIT_MS },
+    );
+    await waitFor(() => expect(run).not.toHaveAttribute("aria-disabled"), {
+      timeout: WAIT_MS,
+    });
+    fireEvent.click(run);
+    await screen.findByText(
+      "Batch complete. 1 done, 0 failed, 1 skipped.",
+      {},
+      { timeout: WAIT_MS },
+    );
+    expect(view.container.textContent).toContain(
+      '"photo.pdf" is really a PNG picture, not a PDF, so Repair PDF cannot repair it. Turn it into a PDF with PNG to PDF first.',
+    );
+    expect(net.uploads()).toBe(1);
+    expect(net.jobBodies).toHaveLength(1);
+  });
+
+  it("NEGATIVE CONTROL: Optimize for Web, the same panel's other mode, does not run Repair's renamed-file check", async () => {
+    const net = network();
+    const tool = getToolBySlug("optimize-web")!;
+    const { view } = await dropTwo("optimize-web", [
+      fileFor(tool, "photo", RENAMED_PNG),
+      fileFor(tool, "real"),
+    ]);
+    const run = await screen.findByRole(
+      "button",
+      { name: "Optimize 2 PDFs" },
+      { timeout: WAIT_MS },
+    );
+    await waitFor(() => expect(run).not.toHaveAttribute("aria-disabled"), {
+      timeout: WAIT_MS,
+    });
+    fireEvent.click(run);
+    await screen.findByText(
+      "Batch complete. 2 done, 0 failed.",
+      {},
+      { timeout: WAIT_MS },
+    );
+    expect(view.container.textContent).not.toContain("not a PDF");
+    expect(net.uploads()).toBe(2);
+  });
+
   it("a rate limit pauses: the banner says so, Continue now waits for the limit, the file is never failed, and the batch carries on by itself", async () => {
     const net = limitedNetwork({ refuseReservation: 2 });
     const { view } = await dropTwo("repair-pdf");
