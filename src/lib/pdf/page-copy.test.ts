@@ -633,6 +633,11 @@ const FIXTURES: {
   name: string;
   build: () => Promise<Uint8Array>;
   excluded: string[];
+  /**
+   * Markers every KEEP_FIRST_ONLY tool now ships ON PURPOSE, rebuilt fresh by
+   * `document-structure.ts` rather than reached through a copied edge.
+   */
+  carried?: string[];
 }[] = [
   {
     name: "a TOC link (/Dest) and a GoTo action into dropped pages",
@@ -711,10 +716,19 @@ const FIXTURES: {
       secretMarker(2),
       secretMarker(3),
       OUTLINE_MARKER,
-      METADATA_MARKER,
-      ATTACHMENT_MARKER,
       INFO_MARKER,
     ],
+    // INVERTED 2026-12-06 (audit remove-pages#5; history kept). These two
+    // sat in `excluded`: the attached file and the XMP packet were the
+    // document-level state the copier must never follow, and none of the four
+    // tools carried them. Delete, Extract, Split and Organize now opt in
+    // (`keepAttachments`) and REBUILD both from their parts, so the same
+    // markers must arrive — through `carryAttachedFiles` /
+    // `carryXmpPacket`, not through the kept page's edge, which is still cut
+    // (`dangling` stays empty, and the outline and custom /Info marker stay
+    // out). Redaction, which must carry neither, is held to the opposite in
+    // page-copy-attachments.test.ts and redact-marked-pages.test.ts.
+    carried: [METADATA_MARKER, ATTACHMENT_MARKER],
   },
   {
     name: "a vendor key on a kept widget naming the source's outline, XMP, name tree and /Info directly",
@@ -725,10 +739,19 @@ const FIXTURES: {
       secretMarker(2),
       secretMarker(3),
       OUTLINE_MARKER,
-      METADATA_MARKER,
-      ATTACHMENT_MARKER,
       INFO_MARKER,
     ],
+    // INVERTED 2026-12-06 (audit remove-pages#5; history kept). These two
+    // sat in `excluded`: the attached file and the XMP packet were the
+    // document-level state the copier must never follow, and none of the four
+    // tools carried them. Delete, Extract, Split and Organize now opt in
+    // (`keepAttachments`) and REBUILD both from their parts, so the same
+    // markers must arrive — through `carryAttachedFiles` /
+    // `carryXmpPacket`, not through the kept page's edge, which is still cut
+    // (`dangling` stays empty, and the outline and custom /Info marker stay
+    // out). Redaction, which must carry neither, is held to the opposite in
+    // page-copy-attachments.test.ts and redact-marked-pages.test.ts.
+    carried: [METADATA_MARKER, ATTACHMENT_MARKER],
   },
   {
     name: "an article thread (beads) running into a dropped page",
@@ -791,7 +814,11 @@ describe("page tools ship only the pages the user kept", () => {
   it("POSITIVE CONTROL: the oracle finds every marker in each input", async () => {
     for (const fixture of FIXTURES) {
       const input = await inspect(await fixture.build());
-      for (const marker of [bodyMarker(1), ...fixture.excluded]) {
+      for (const marker of [
+        bodyMarker(1),
+        ...fixture.excluded,
+        ...(fixture.carried ?? []),
+      ]) {
         expect(input.text, `${fixture.name}: ${marker}`).toContain(marker);
       }
     }
@@ -831,6 +858,11 @@ describe("page tools ship only the pages the user kept", () => {
         expect(out.text).toContain(bodyMarker(1));
         for (const marker of fixture.excluded) {
           expect(out.text, `${marker} leaked into ${op.tool}`).not.toContain(
+            marker,
+          );
+        }
+        for (const marker of fixture.carried ?? []) {
+          expect(out.text, `${marker} not carried by ${op.tool}`).toContain(
             marker,
           );
         }

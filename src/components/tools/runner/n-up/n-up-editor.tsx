@@ -33,6 +33,7 @@ import { RunBar } from "../run-bar";
 import { FileHeader } from "../single-pdf-runner";
 import { CheckboxField, PrivacyLine } from "../stamp-controls";
 import type { LoadedPdf } from "../use-single-pdf";
+import { NUpDiagram } from "./n-up-diagram";
 
 /*
  * Multiple Pages per Sheet's editor, mounted by `n-up-runner.tsx` on its
@@ -169,7 +170,7 @@ export function NUpEditor({
                 active={o.id === options.orientation}
                 title={
                   o.id === "auto"
-                    ? "The orientation that shows the pages largest"
+                    ? "The orientation that shows most of your pages largest"
                     : undefined
                 }
               >
@@ -212,6 +213,8 @@ export function NUpEditor({
           </div>
         </RunnerSection>
       </div>
+
+      <NUpDiagram bytes={pdf.bytes} options={options} />
 
       <CheckboxField
         label="Draw a thin border around each page"

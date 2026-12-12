@@ -4,7 +4,7 @@
  * unit. The composed chain (helper → meta → reporter → stdout) is checked
  * through a real child vitest in `time-bound-chain.test.ts`.
  */
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
   brokenPipeLines,
   callTimeoutAt,
@@ -26,7 +26,12 @@ import {
   measureTime,
 } from "./time-bound";
 import { TimeoutHeadroomReporter, headroomReport } from "./timeout-headroom";
-import { installWaitRecorder, waitCallSite } from "./wait-recorder";
+import {
+  drainWaitRecords,
+  installWaitRecorder,
+  intendTimeout,
+  waitCallSite,
+} from "./wait-recorder";
 
 const bound = (over: Partial<TimeBound>): TimeBound => ({
   id: "x",
@@ -198,6 +203,96 @@ describe("the core", () => {
     expect(lines).toContain("1004 ms of 1000 ms (default; TIMED OUT)");
   });
 
+  it("a wait MEANT to time out reads as intended, and one that was meant to but did not is named (F4)", () => {
+    // drop-sheets-live.test.tsx lets a sheet's wait run out on purpose; on
+    // CI it printed "; TIMED OUT" beside the real ones. The real-timeout
+    // control is the test above ("1004 ms of 1000 ms (default; TIMED OUT)")
+    // and time-bound-chain.test.ts's child-vitest wait.
+    const wait = (over: Partial<WaitRecord>): WaitRecord => ({
+      ms: 4_001,
+      file: "/r/src/tests/h.ts",
+      line: 1,
+      column: 7,
+      defaultTimeoutMs: 2000,
+      rejected: true,
+      ...over,
+    });
+    const lines = waitReport(
+      [
+        wait({ intended: "the self-test's sheet never gets an engine" }),
+        // Meant to time out, but resolved: the self-test no longer tests
+        // what it says, and the report must not call it fine.
+        wait({ ms: 30, rejected: false, intended: "x never arrives" }),
+        // Positive control in the same report: a real timeout.
+        wait({ ms: 4_002 }),
+      ],
+      {
+        github: false,
+        root: "/r",
+        source: () => `await waitFor(() => go(), { timeout: 4_000 });\n`,
+      },
+    ).join("\n");
+    expect(lines).toContain(
+      "1 timed out, 1 timed out as intended, 1 meant to time out and did not",
+    );
+    expect(lines).toContain(
+      "4001 ms of 4000 ms (its own timeout; timed out as intended: the self-test's sheet never gets an engine)",
+    );
+    expect(lines).toContain(
+      "30 ms of 4000 ms (its own timeout; MEANT TO TIME OUT, did not: x never arrives)",
+    );
+    expect(lines).toContain("4002 ms of 4000 ms (its own timeout; TIMED OUT)");
+    expect(lines).toContain(
+      "wait headroom: 1 wait timed out as its test intended (not counted as timed out):",
+    );
+  });
+
+  it("an intended timeout is never annotated or listed as a wait near its timeout, on CI (F4, review finding 7)", () => {
+    // At 100% of its timeout by design: the docblock in waitReport says it
+    // is counted and labelled only. With github: true, as CI runs it, the
+    // real timeout beside it is the positive control: it IS annotated and
+    // listed, so an empty result cannot pass for a filter.
+    const wait = (over: Partial<WaitRecord>): WaitRecord => ({
+      ms: 4_001,
+      file: "/r/src/tests/h.ts",
+      line: 1,
+      column: 7,
+      defaultTimeoutMs: 2000,
+      rejected: true,
+      ...over,
+    });
+    const lines = waitReport(
+      [
+        wait({ line: 1, intended: "a planted wait that never succeeds" }),
+        wait({ line: 2, ms: 4_002 }),
+      ],
+      {
+        github: true,
+        root: "/r",
+        source: () =>
+          [
+            `await waitFor(() => go(), { timeout: 4_000 });`,
+            `await waitFor(() => go(), { timeout: 4_000 });`,
+          ].join("\n"),
+      },
+    );
+    const warnings = lines.filter((l) => l.startsWith("::warning"));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("line=2");
+    expect(lines[0]).toContain("1 of 2 waits");
+    // The worst-five list ranks near-timeout waits: the intended one is not
+    // in it, the real one is.
+    const worst = lines.slice(
+      lines.indexOf("wait headroom, worst five whatever their share:") + 1,
+    );
+    expect(worst.join("\n")).toContain("src/tests/h.ts:2");
+    expect(worst.join("\n")).not.toContain("src/tests/h.ts:1");
+    // It is still reported, in its own block.
+    expect(lines.join("\n")).toContain(
+      "src/tests/h.ts:1: 4001 ms of 4000 ms (its own timeout; timed out as intended: a planted wait that never succeeds)",
+    );
+  });
+
   it("annotates only the worst three of a block; the rest are printed plainly (GitHub shows ten per step)", () => {
     const items = [0.9, 0.8, 0.7, 0.6, 0.55].map((share, i) => ({
       share,
@@ -241,7 +336,74 @@ describe("the core", () => {
     expect(lines.join("\n")).not.toContain("::warning");
     expect(lines.join("\n")).not.toContain("a-hooks.ts:");
     expect(lines.join("\n")).toContain(
-      "b-hooks.ts: 8000 ms in beforeAll/afterAll (module total less its tests; an upper bound on any one hook) against 10000 ms, the smallest timeout of its hooks (none of its own; hookTimeout)",
+      "b-hooks.ts: 8000 ms in beforeAll/afterAll (module total less its tests; an upper bound on any one hook) against 10000 ms, the largest timeout of its hooks (none of its own; hookTimeout)",
+    );
+  });
+
+  it("holds a file's hook total to the LARGEST of its hooks' timeouts, not the smallest (F3, CI 47544571719)", () => {
+    // native.chromium.test.ts on main: a default-timeout afterAll (10 s)
+    // beside `beforeAll(warmUp, 180_000)`. The 23191 ms the file spent in
+    // hooks was held to the 10 s afterAll and printed as 232%, though the
+    // browser launch it measures runs under the beforeAll's 180 s.
+    const native = hookReport(
+      [
+        {
+          file: "/r/native-chromium-hooks.ts",
+          moduleMs: 23_191,
+          testsMs: 0,
+          budgets: [10_000, 180_000],
+        },
+      ],
+      10_000,
+      { github: false, root: "/r" },
+    ).join("\n");
+    expect(native).toMatch(/^hook headroom: 0 of 1 files/);
+    expect(native).not.toContain("232%");
+    // Positive controls: a hook that really runs close to its own budget
+    // still reports, alone or beside a smaller one.
+    const near = hookReport(
+      [
+        {
+          file: "/r/one-hook.ts",
+          moduleMs: 23_191,
+          testsMs: 0,
+          budgets: [10_000],
+        },
+        {
+          file: "/r/two-hooks.ts",
+          moduleMs: 150_000,
+          testsMs: 0,
+          budgets: [10_000, 180_000],
+        },
+      ],
+      10_000,
+      { github: false, root: "/r" },
+    );
+    expect(near[0]).toMatch(/^hook headroom: 2 of 2 files/);
+    expect(near.join("\n")).toContain(
+      "232%  one-hook.ts: 23191 ms in beforeAll/afterAll",
+    );
+    expect(near.join("\n")).toContain(
+      "83%  two-hooks.ts: 150000 ms in beforeAll/afterAll (module total less its tests; an upper bound on any one hook) against 180000 ms, the largest timeout of its hooks (2 of its own: 10000, 180000 ms)",
+    );
+  });
+
+  it("the hook figure's two known errors, as hookReport's docblock states them (review of 13abe2a9, findings 3 and 9)", () => {
+    const report = (budgets: number[], moduleMs: number) =>
+      hookReport(
+        [{ file: "/r/hooks-case.ts", moduleMs, testsMs: 0, budgets }],
+        10_000,
+        { github: false, root: "/r" },
+      ).join("\n");
+    // OVER-REPORTS: two 180 s hooks of 150 s each, neither near its own
+    // timeout, read as 167%. The figure is not "only over 100% if a hook
+    // could have run out".
+    expect(report([180_000, 180_000], 300_000)).toContain(
+      "167%  hooks-case.ts: 300000 ms",
+    );
+    // MISSES: a 10 s hook that took 9.5 s beside an idle 180 s one reads 5%.
+    expect(report([10_000, 180_000], 9_500)).toMatch(
+      /^hook headroom: 0 of 1 files/,
     );
   });
 
@@ -452,6 +614,30 @@ describe("the vitest helper", () => {
 describe("the wait recorder", () => {
   it("is installed once per realm by setup.ts", () => {
     expect(installWaitRecorder()).toBe(false);
+  });
+
+  it("stamps a wait STARTED inside intendTimeout as intended, and no other (F4)", async () => {
+    drainWaitRecords();
+    let meant: Promise<unknown> | undefined;
+    const started = intendTimeout("a planted wait that never succeeds", () => {
+      meant = vi.waitFor(
+        () => {
+          throw new Error("never");
+        },
+        { timeout: 50, interval: 10 },
+      );
+      return "started";
+    });
+    // The start's own value comes back, and the scope closes with it.
+    expect(started).toBe("started");
+    await expect(meant).rejects.toThrow("never");
+    // Positive control: a wait started after the scope is an ordinary one.
+    await vi.waitFor(() => true, { timeout: 50 });
+    const records = drainWaitRecords();
+    expect(records.map((r) => [r.rejected, r.intended])).toEqual([
+      [true, "a planted wait that never succeeds"],
+      [false, undefined],
+    ]);
   });
 
   it("takes the call site from the first test or support frame", () => {

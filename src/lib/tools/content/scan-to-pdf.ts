@@ -1,6 +1,11 @@
 import type { ToolContent } from "./types";
 import { RUNNER_FILE_CEILINGS } from "@/lib/tools/file-ceilings";
-import { MAX_SCAN_SIDE_PX } from "@/lib/pdf/scan-to-pdf";
+import {
+  MAX_SCAN_SIDE_PX,
+  SCAN_MARGINS,
+  SCAN_ORIENTATIONS,
+  SCAN_PAGE_SIZES,
+} from "@/lib/pdf/scan-to-pdf";
 import { SCAN_FORMAT_LIST } from "@/lib/pdf/scan-formats";
 import { SCAN_SESSION_LIFETIME_HOURS } from "@/lib/pdf/scan-session-key";
 import {
@@ -19,6 +24,16 @@ import {
 // the map that runner uses.
 const MAX_MB = Math.round(RUNNER_FILE_CEILINGS.scan / (1024 * 1024));
 const LONG_SIDE = MAX_SCAN_SIDE_PX.toLocaleString("en-US");
+
+// The page choices, as the runner labels them.
+const orList = (items: readonly string[]) =>
+  `${items.slice(0, -1).join(", ")} or ${items.at(-1)}`;
+const SIZES = orList(SCAN_PAGE_SIZES.map((s) => s.label));
+const FIT = SCAN_PAGE_SIZES.find((s) => s.id === "fit")!.label;
+const MARGINS = orList(SCAN_MARGINS.map((m) => m.label));
+const NO_MARGIN = SCAN_MARGINS.find((m) => m.id === "none")!.label;
+const TURNS = orList(SCAN_ORIENTATIONS.map((o) => o.label));
+const AUTO = SCAN_ORIENTATIONS.find((o) => o.id === "auto")!.label;
 
 const content: ToolContent = {
   slug: "scan-to-pdf",
@@ -64,7 +79,7 @@ const content: ToolContent = {
     },
     {
       title: "Choose the clean-up and page size",
-      body: "Under Clean-up pick Original, Document or Black & white; the previews change to match. Under Page size pick A4, US Letter or Fit to photo. On A4 and US Letter the photo fills the page, which turns landscape for a wide photo.",
+      body: `Under Clean-up pick Original, Document or Black & white for every page; the previews change to match. To give one page a different clean-up, use the list on its tile. Under Page size pick ${SIZES}. Under Margin pick ${MARGINS}. Under Orientation pick ${TURNS}. The photo fills the page inside the margin; with ${NO_MARGIN} it reaches the edge. ${AUTO} turns a page landscape for a wide photo; ${FIT} gives each page the photo's own shape, so orientation does not apply to it.`,
     },
     {
       title: "Create and download the PDF",

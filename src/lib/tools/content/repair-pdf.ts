@@ -79,6 +79,16 @@ import { REPAIR_TAKES, REPAIR_WARNINGS_ANSWER } from "@/lib/tools/tool-facts";
  *    (default requireHeader ON, requireEof OFF, headerScanBytes env-tunable)
  *    refuses a headerless PDF even earlier. No byte window is stated in the
  *    copy: two independent windows exist and only one is a constant.
+ *  - renamed input (2026-12-06, audit repair-pdf#6): the panel reads the
+ *    first and last 64 KB of a picked file in the browser
+ *    (src/lib/uploads/renamed-file-hint.ts) and, when the bytes are a
+ *    picture, an Office Open XML package, another known format or HTML,
+ *    names it, links its converter and keeps Run off. In a batch of two or
+ *    more (review 2026-12-06) each file gets the same check before its
+ *    upload, and a renamed one is left out with the same sentence, naming
+ *    its converter (no link on a batch row). So the FAQ says "each file
+ *    you pick", "names the tool" and "does not upload that file": true of
+ *    both paths. Server intake (intake/evaluate.ts) is unchanged.
  *  - truncated input: the "no end-of-file marker is still attempted" claim
  *    holds only while PDFXYZ_UPLOAD_REQUIRE_PDF_EOF and
  *    PDFXYZ_WORKER_SOUNDNESS_REQUIRE_PDF_EOF are off. The DEFAULTS are checked
@@ -184,7 +194,7 @@ const content: ToolContent = {
     // authored one had. `repair-faq-once.test.ts` holds both halves.
     {
       q: `Which damaged files can ${repairTool!.name} take?`,
-      a: `${REPAIR_TAKES} Our server looks for the PDF header (%PDF-) near the start of the file. Without it the file is probably not a PDF at all, such as a renamed image or an HTML error page saved with a .pdf name, or it has lost its beginning, so no repair is attempted and the job is not retried.`,
+      a: `${REPAIR_TAKES} Our server looks for the PDF header (%PDF-) near the start of the file. Without it the file is probably not a PDF at all, such as a renamed image or an HTML error page saved with a .pdf name, or it has lost its beginning, so no repair is attempted and the job is not retried. Before anything is uploaded, the page reads the start and end of each file you pick: if one is really a picture such as a JPG or PNG, a Word, Excel or PowerPoint file saved in the current format (.docx, .xlsx or .pptx), or a saved web page, it says so, names the tool that turns it into a PDF, and does not upload that file.`,
     },
     {
       q: "What does it mean when the repair lists warnings?",

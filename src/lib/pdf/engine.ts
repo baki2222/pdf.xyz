@@ -321,6 +321,7 @@ export async function extractPages(
   }
   const { out } = await assemblePages(lib, [{ doc: src, indices: clean }], {
     documentState: "subset",
+    keepAttachments: true,
   });
   stamp(out);
   return out.save();
@@ -346,6 +347,7 @@ export async function deletePages(
   }
   const { out } = await assemblePages(lib, [{ doc: src, indices: keep }], {
     documentState: "subset",
+    keepAttachments: true,
   });
   stamp(out);
   return out.save();
@@ -445,6 +447,7 @@ export async function splitPdf(
     // mutates it, so part 2 cannot inherit part 1's pruning.
     const { out } = await assemblePages(lib, [{ doc: src, indices: clean }], {
       documentState: "subset",
+      keepAttachments: true,
     });
     stamp(out);
     results.push({ name: part.name, bytes: await out.save() });
@@ -531,7 +534,7 @@ export async function organizePages(
   const { out, pages } = await assemblePages(
     lib,
     [{ doc: src, indices: valid.map((item) => item.sourceIndex) }],
-    { documentState: "subset" },
+    { documentState: "subset", keepAttachments: true },
   );
   pages.forEach((page, i) => {
     page.setRotation(lib.degrees(normalizeAngle(valid[i]!.rotation)));

@@ -10,11 +10,9 @@ import { drawRasterImage, embedRasterImage, loadPdfLib } from "./pdf-lib";
 import {
   arrowHeadSegments,
   clampOpacity,
-  isValidHexColor,
   parseHexColor,
   sanitizeNoteText,
   wrapText,
-  type PageSize,
 } from "./annotate";
 import { PdfEngineError } from "./engine";
 import { outputName } from "./files";
@@ -195,7 +193,19 @@ export interface EditResult {
   counts: Record<EditOpType, number>;
 }
 
-export type { PageSize };
+/** A page's size in PDF points, as displayed (rotation- and crop-aware). */
+export interface PageSize {
+  width: number;
+  height: number;
+}
+
+/**
+ * True when `hex` is a color pdf-lib can draw with. Here, not in
+ * `annotate.ts`, since 2026-12-06: this engine was its only user.
+ */
+function isValidHexColor(hex: string): boolean {
+  return parseHexColor(hex) !== null;
+}
 
 /** A download name for an edited document, derived from the source file. */
 export function editedOutputName(sourceName: string): string {

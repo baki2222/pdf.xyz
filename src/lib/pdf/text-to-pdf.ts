@@ -26,6 +26,13 @@ import {
 
 export interface TextToPdfOptions extends Partial<TextPageOptions> {
   title?: string;
+  /**
+   * Draw each section's heading at the top of its pages (default true). Off,
+   * the heading is not drawn and is left out of the fonts' corpus — a Chinese
+   * heading nobody sees must not move an English body off Courier — while
+   * the PDF's Title property still carries it (audit text-to-pdf#6).
+   */
+  showTitle?: boolean;
 }
 
 export interface TextLayoutPage {
@@ -206,10 +213,11 @@ async function textSectionsToPdf(
   const laid: {
     title: string;
     font: PDFFont;
-    bold: PDFFont;
+    bold: PDFFont | null;
     layout: TextLayout;
   }[] = [];
   let pageTotal = 0;
+  const showTitle = options.showTitle ?? true;
   for (const section of sections) {
     // Pasted and typed text is cleaned here, not only a loaded file: an ESC
     // colour code or a bell reached the font check, which refused the
@@ -227,10 +235,15 @@ async function textSectionsToPdf(
     // every line break in the wrong place.
     const font = await embedDrawingFont(
       doc,
-      [text.split(FORM_FEED).join(" "), title],
+      showTitle
+        ? [text.split(FORM_FEED).join(" "), title]
+        : [text.split(FORM_FEED).join(" ")],
       "mono",
     );
-    const bold = await embedDrawingFont(doc, [title], "sans-bold");
+    // No heading drawn, no heading font: nothing embedded for it.
+    const bold = showTitle
+      ? await embedDrawingFont(doc, [title], "sans-bold")
+      : null;
     const layout = layoutPlainText(text, font, g);
     pageTotal += layout.pages.length;
     // One document, one ceiling: joined files cannot pass it together.
@@ -279,23 +292,24 @@ function drawTextPage(
   }: {
     title: string;
     font: PDFFont;
-    bold: PDFFont;
+    bold: PDFFont | null;
     lines: readonly string[];
     counter: string;
   },
 ): void {
   {
     const page = doc.addPage([g.width, g.height]);
-    page.drawText(title, {
-      x: g.margin,
-      // 34 pt from the top on the Normal and Wide margins, as it always was;
-      // closer to the edge on Narrow so it stays clear of the first line.
-      y: g.height - Math.min(34, g.margin - 16),
-      size: 9,
-      font: bold,
-      color: rgb(0.35, 0.38, 0.45),
-      maxWidth: g.maxWidth,
-    });
+    if (bold)
+      page.drawText(title, {
+        x: g.margin,
+        // 34 pt from the top on the Normal and Wide margins, as it always was;
+        // closer to the edge on Narrow so it stays clear of the first line.
+        y: g.height - Math.min(34, g.margin - 16),
+        size: 9,
+        font: bold,
+        color: rgb(0.35, 0.38, 0.45),
+        maxWidth: g.maxWidth,
+      });
     page.drawText(counter, {
       x: g.width - g.margin - 32,
       y: Math.min(28, g.margin - 14),

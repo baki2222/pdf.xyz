@@ -1,7 +1,11 @@
 import { encodeGrayJpeg } from "./gray-jpeg";
 import {
+  IMAGE_MARGINS,
+  IMAGE_ORIENTATIONS,
   IMAGE_PAGE_SIZES,
   imagePageLayout,
+  type ImageMarginId,
+  type ImageOrientationId,
   type ImagePageLayout,
   type ImagePageSizeId,
 } from "./image-page-layout";
@@ -29,10 +33,14 @@ import {
  *    win (`./scan-gray-choice`: measured, with its tolerance tested).
  *  - "bw": a 0/255 plane, stored as a 1-bit DeviceGray image under Flate.
  *
- * Page sizes are Image to PDF's table (`./image-page-layout`), cut to the three
- * a scan needs. The photo FILLS the page (scaled up or down, proportions kept,
- * centred, no margin): unlike Image to PDF, a scan is a page, not a picture on
- * one. "Fit to photo" gives each page the photo's shape at A4's long side.
+ * Page sizes are Image to PDF's table (`./image-page-layout`): every paper
+ * size it has, and "Fit to photo" (audit scan-to-pdf#5 added US Legal, A3
+ * and A5). The photo FILLS the space inside the margin (scaled up or down,
+ * proportions kept, centred): unlike Image to PDF, a scan is a page, not a
+ * picture on one, so the margin starts at None. "Fit to photo" gives each
+ * page the photo's shape at A4's long side, plus the margin on every side.
+ * Orientation is Auto (a wide photo gets a landscape page), or Portrait or
+ * Landscape for every page; it does not apply to "Fit to photo".
  */
 
 /** The long side, in pixels, each photo is scaled to (at most) before saving. */
@@ -41,20 +49,46 @@ export const MAX_SCAN_SIDE_PX = 2400;
 /** JPEG quality for colour and grayscale pages. */
 export const SCAN_JPEG_QUALITY = 0.85;
 
-export type ScanPageSizeId = Extract<ImagePageSizeId, "fit" | "a4" | "letter">;
+export type ScanPageSizeId = ImagePageSizeId;
 
 export const SCAN_PAGE_SIZES: readonly {
   id: ScanPageSizeId;
   label: string;
   size?: { width: number; height: number };
-}[] = (["a4", "letter", "fit"] as const).map((id) => {
-  const found = IMAGE_PAGE_SIZES.find((s) => s.id === id)!;
-  return {
-    id,
-    label: id === "fit" ? "Fit to photo" : found.label,
-    ...(found.size ? { size: found.size } : {}),
-  };
-});
+}[] = [
+  // Paper sizes first, in Image to PDF's order; "Fit to photo" last.
+  ...IMAGE_PAGE_SIZES.filter((s) => s.id !== "fit"),
+  ...IMAGE_PAGE_SIZES.filter((s) => s.id === "fit"),
+].map(({ id, label, size }) => ({
+  id,
+  label: id === "fit" ? "Fit to photo" : label,
+  ...(size ? { size } : {}),
+}));
+
+export type ScanOrientationId = ImageOrientationId;
+export const SCAN_ORIENTATIONS = IMAGE_ORIENTATIONS;
+
+/** Image to PDF's margins without its typed one. */
+export type ScanMarginId = Exclude<ImageMarginId, "custom">;
+export const SCAN_MARGINS: readonly {
+  id: ScanMarginId;
+  label: string;
+  points: number;
+}[] = IMAGE_MARGINS.flatMap((m) =>
+  m.id === "custom" ? [] : [{ id: m.id, label: m.label, points: m.points }],
+);
+
+/** How every page is laid out, beside its size. */
+export interface ScanLayout {
+  orientation: ScanOrientationId;
+  margin: ScanMarginId;
+}
+
+/** What Scan to PDF did before it had these choices: Auto, no margin. */
+export const DEFAULT_SCAN_LAYOUT: Readonly<ScanLayout> = {
+  orientation: "auto",
+  margin: "none",
+};
 
 const A4 = IMAGE_PAGE_SIZES.find((s) => s.id === "a4")!.size!;
 
@@ -67,21 +101,22 @@ export function scanPageLayout(
   width: number,
   height: number,
   pageSize: ScanPageSizeId,
+  { orientation, margin }: ScanLayout = DEFAULT_SCAN_LAYOUT,
 ): ImagePageLayout {
   if (pageSize === "fit") {
     const k = A4.height / Math.max(width, height);
     return imagePageLayout(width * k, height * k, {
       pageSize: "fit",
       orientation: "auto",
-      margin: "none",
+      margin,
     });
   }
   const size = SCAN_PAGE_SIZES.find((s) => s.id === pageSize)!.size!;
   const k = (Math.max(size.width, size.height) / Math.min(width, height)) * 2;
   return imagePageLayout(width * k, height * k, {
     pageSize,
-    orientation: "auto",
-    margin: "none",
+    orientation,
+    margin,
   });
 }
 
@@ -124,6 +159,7 @@ export interface ScanWriter {
 
 export async function createScanWriter(
   pageSize: ScanPageSizeId,
+  layoutChoice: ScanLayout = DEFAULT_SCAN_LAYOUT,
 ): Promise<ScanWriter> {
   const lib = await loadPdfLib();
   const doc = await lib.PDFDocument.create();
@@ -139,7 +175,7 @@ export async function createScanWriter(
     ) {
       throw new PdfEngineError("A photo could not be read.");
     }
-    const layout = scanPageLayout(width, height, pageSize);
+    const layout = scanPageLayout(width, height, pageSize, layoutChoice);
     const page = doc.addPage([layout.pageWidth, layout.pageHeight]);
     const box = {
       x: layout.x,
@@ -280,6 +316,8 @@ export interface ScanBuildOptions {
   onPage?: (done: number, total: number) => void;
   /** Called once every page is in, as the PDF is saved. */
   onSave?: () => void;
+  /** Orientation and margin for every page (default: Auto, no margin). */
+  layout?: ScanLayout;
 }
 
 /**
@@ -317,6 +355,7 @@ export async function scansToPdf<T>(
     onPrepare,
     onPage,
     onSave,
+    layout,
     prepare,
   }: ScanBuildOptions & {
     prepare?: (item: T) => Promise<ScanPageInput>;
@@ -325,7 +364,7 @@ export async function scansToPdf<T>(
   if (items.length === 0) {
     throw new PdfEngineError("Add at least one photo first.");
   }
-  const writer = await createScanWriter(pageSize);
+  const writer = await createScanWriter(pageSize, layout);
   for (const [index, item] of items.entries()) {
     signal?.throwIfAborted();
     onPrepare?.(index + 1, items.length);

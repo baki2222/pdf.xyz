@@ -57,6 +57,11 @@ import {
 } from "../../pdf-security-worker-panel";
 import { WorkerBatchRunner } from "./worker-batch-runner";
 import { BatchItemError, type WorkerRun } from "./worker-batch";
+import {
+  PASSWORD_STRENGTH_HINT,
+  passwordStrength,
+  type PasswordStrength,
+} from "@/lib/security/password-strength";
 
 /**
  * Protect PDF's and Unlock PDF's batch (batch plan P4): one password — and
@@ -123,6 +128,11 @@ interface DraftCheck {
   /** The password line's warning (too long, not Latin for AES-128). */
   passwordWarning: string | null;
   ownerProblem: string | null;
+  /**
+   * Protect only: how strong the new password looks (audit protect-pdf#5).
+   * The LEVEL, never the password — it is all this state holds of it.
+   */
+  strength: PasswordStrength | null;
   /** Why the run (or the retry) cannot start, or null. */
   blocked: string | null;
 }
@@ -185,6 +195,7 @@ export function checkSecurityDraft(
     ownerUnconfirmed,
     passwordWarning,
     ownerProblem,
+    strength: mode === "protect" ? passwordStrength(draft.password) : null,
     blocked,
   };
 }
@@ -560,6 +571,18 @@ function PasswordFields({
         note={[hint, check.passwordWarning].filter(Boolean).join(" ")}
         warn={check.passwordWarning !== null}
       />
+      {/* Protect only. Always mounted there, empty until something is
+          typed, so a change is spoken; its text changes only with the level.
+          Never blocks Run (audit protect-pdf#5). */}
+      {mode === "protect" && (
+        <p
+          id={`${idPrefix}-password-strength`}
+          aria-live="polite"
+          className="text-muted text-xs leading-relaxed"
+        >
+          {check.strength ? PASSWORD_STRENGTH_HINT[check.strength] : ""}
+        </p>
+      )}
       {mode === "protect" && (
         <ConfirmField
           id={`${idPrefix}-password-confirm`}

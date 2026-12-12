@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   Download,
   FileArchive,
@@ -11,9 +11,10 @@ import {
   TriangleAlert,
 } from "lucide-react";
 // Type-only: the rasterizer loads when a run starts, not with the page.
-import type { RasterPage } from "@/lib/pdf/render";
+import type { RasterPage, RasterPageFailure } from "@/lib/pdf/render";
 import { RASTER_MAX_DEVICE_PX } from "@/lib/pdf/render-utils";
 import {
+  BLACK_WHITE_HINT,
   DEFAULT_JPEG_QUALITY_ID,
   DEFAULT_RASTER_BACKGROUND,
   DEFAULT_RASTER_COLOR,
@@ -45,6 +46,16 @@ import {
   type RasterFormat,
   type RasterPageChoice,
 } from "@/lib/pdf/pdf-to-image";
+import {
+  CUSTOM_DPI_FIELD_LABEL,
+  CUSTOM_DPI_PROBLEM,
+  CUSTOM_RESOLUTION_ID,
+  CUSTOM_RESOLUTION_LABEL,
+  customResolution,
+  parseCustomDpi,
+  presetBelowDpi,
+  RASTER_CUSTOM_DPI,
+} from "@/lib/pdf/raster-custom-dpi";
 import { formatPageNumbers } from "@/lib/pdf/ranges";
 import { downloadBytes } from "@/lib/pdf/browser";
 import { loadRasterDefaults, rasterDefaults } from "./raster-defaults-chunk";
@@ -87,6 +98,8 @@ export interface RasterResult {
   dpi: number;
   /** True when the pages were rendered in grayscale. */
   grayscale: boolean;
+  /** The Colour choice the pages were rendered with; absent reads as `grayscale`. */
+  color?: RasterColorId;
   /** Pages in the source document — what each file's page number is out of. */
   documentPages: number;
   /**
@@ -176,8 +189,16 @@ function PdfToImageEditor({
       DEFAULT_RESOLUTION_ID,
   );
   // Only a resolution the reader picked is remembered, never one chosen
-  // for them.
+  // for them. Custom is never remembered: it is a number for one file.
   const [picked, setPicked] = useState(false);
+  // The Custom chip's typed DPI (audit pdf-to-jpg#4); read only while
+  // `resolutionId` is Custom.
+  const [customText, setCustomText] = useState("");
+  const customDpi = parseCustomDpi(customText);
+  const isCustom = resolutionId === CUSTOM_RESOLUTION_ID;
+  const customProblem = isCustom && customDpi === null;
+  const customHintId = useId();
+  const customProblemId = useId();
   // Colour is remembered too (option memory); the page range is typed text
   // and is never kept.
   const [color, setColor] = useState<RasterColorId>(
@@ -227,7 +248,11 @@ function PdfToImageEditor({
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-    const resolution = resolutionById(resolutionId);
+    if (isCustom && customDpi === null) return;
+    const resolution =
+      isCustom && customDpi !== null
+        ? customResolution(customDpi)
+        : resolutionById(resolutionId);
     const memory = prep?.memory;
     const kept = memory?.OPTION_SCHEMAS["pdf-to-image"].resolution.values.find(
       (id) => id === resolution.id,
@@ -244,32 +269,40 @@ function PdfToImageEditor({
     }
     const pages = selection;
     const grayscale = color === "gray";
+    const blackWhite = color === "bw";
     setProgress({ done: 0, total: pages.length });
     void run(async () => {
-      const { rasterizePdf } = await import("@/lib/pdf/render");
+      // Black & white has its own encoder, loaded only when chosen; it
+      // draws every page on white (a 1-bit page has no transparency).
       const failedPages: number[] = [];
       let firstFailure = "";
-      const rendered = await rasterizePdf(pdf.bytes, {
+      const options = {
         format,
         dpi: resolution.dpi,
         // PNG is lossless: the encoder ignores a quality for it.
         ...(format === "jpg"
           ? { quality: jpegQualityById(qualityId).quality }
           : {}),
-        ...(format === "png" && background === "transparent"
+        ...(format === "png" && background === "transparent" && !blackWhite
           ? { transparent: true }
           : {}),
         pages,
-        grayscale,
         signal: controller.signal,
-        onProgress: (done, total) => setProgress({ done, total }),
+        onProgress: (done: number, total: number) =>
+          setProgress({ done, total }),
         // One bad page is named and left out; it no longer costs the pages
         // already rendered (audit #37).
-        onPageFailed: ({ index, message }) => {
+        onPageFailed: ({ index, message }: RasterPageFailure) => {
           failedPages.push(index);
           firstFailure ||= message;
         },
-      });
+      };
+      // Black & white through render.ts, which fetches it with its grey
+      // JPEG encoder (one chunk; `@/lib/pdf/gray-output` says why).
+      const render = await import("@/lib/pdf/render");
+      const rendered = blackWhite
+        ? await render.rasterizePdfBilevel(pdf.bytes, options)
+        : await render.rasterizePdf(pdf.bytes, { ...options, grayscale });
       const cancelled = cancelledRef.current === controller;
       if (controller.signal.aborted && !cancelled) {
         // Editor is unmounting, or a new run replaced this one; surface nothing.
@@ -290,9 +323,13 @@ function PdfToImageEditor({
         totalBytes: rendered.reduce((sum, p) => sum + p.bytes.byteLength, 0),
         zip: shouldZipPages(rendered.length),
         resolutionId: resolution.id,
-        resolutionLabel: resolution.label,
+        resolutionLabel:
+          resolution.id === CUSTOM_RESOLUTION_ID
+            ? `${resolution.label} · ${resolution.dpi} DPI`
+            : resolution.label,
         dpi: resolution.dpi,
         grayscale,
+        color,
         documentPages: pdf.pageCount,
         failedPages,
         ...(cancelled ? { cancelled: { asked: pages.length } } : {}),
@@ -312,6 +349,9 @@ function PdfToImageEditor({
   // Changing the resolution clears a finished render so the user can re-render.
   const changeResolution = (id: string) => {
     if (busy) return;
+    // Custom opens on the DPI that was chosen, a value that already works.
+    if (id === CUSTOM_RESOLUTION_ID && customText === "" && !isCustom)
+      setCustomText(String(resolutionById(resolutionId).dpi));
     setResolutionId(id);
     setPicked(true);
     if (result) {
@@ -389,7 +429,58 @@ function PdfToImageEditor({
               <span className="text-muted text-[10px]">{res.dpi} DPI</span>
             </ChipButton>
           ))}
+          <ChipButton
+            onClick={() => changeResolution(CUSTOM_RESOLUTION_ID)}
+            disabled={busy}
+            active={isCustom}
+            title={`Any whole number of DPI from ${RASTER_CUSTOM_DPI.min} to ${RASTER_CUSTOM_DPI.max}; larger pages may render lower`}
+          >
+            {CUSTOM_RESOLUTION_LABEL}
+            <span className="text-muted text-[10px]">
+              {RASTER_CUSTOM_DPI.min}–{RASTER_CUSTOM_DPI.max} DPI
+            </span>
+          </ChipButton>
         </div>
+        {isCustom && (
+          // The label holds the label alone, and the hint or the problem
+          // describes the box (review, 2026-12-06: the label wrapped the
+          // hint, so it was read as part of the name, and the problem was
+          // not tied to the box at all).
+          <div className="flex flex-col gap-2">
+            <label className="flex flex-col gap-2">
+              <span className="text-muted text-sm">
+                {CUSTOM_DPI_FIELD_LABEL}
+              </span>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={customText}
+                onChange={(e) => {
+                  if (busy) return;
+                  setCustomText(e.target.value);
+                  clearResult();
+                }}
+                readOnly={busy}
+                spellCheck={false}
+                aria-invalid={customProblem ? true : undefined}
+                aria-describedby={
+                  customProblem ? customProblemId : customHintId
+                }
+                className="bg-canvas/60 border-line text-fg focus:border-accent/40 focus:ring-accent/50 rounded-ctl w-full max-w-xs border px-3.5 py-2.5 text-sm transition outline-none focus:ring-2"
+              />
+            </label>
+            {customDpi !== null && (
+              <span id={customHintId} className="text-muted text-xs">
+                {`At ${customDpi} DPI, a page longer than ${rasterCapInches(customDpi, RASTER_MAX_DEVICE_PX)} in on a side is rendered lower, and the result says so.`}
+              </span>
+            )}
+          </div>
+        )}
+        {customProblem && (
+          <div id={customProblemId}>
+            <ErrorNote message={CUSTOM_DPI_PROBLEM} />
+          </div>
+        )}
         {smart && resolutionId === smart.id && (
           <p data-smart-default="" className="text-muted text-xs">
             {smart.reason}
@@ -471,9 +562,14 @@ function PdfToImageEditor({
             </ChipButton>
           ))}
         </div>
+        {color === "bw" && (
+          <p data-black-white-hint="" className="text-muted text-xs">
+            {BLACK_WHITE_HINT[format]}
+          </p>
+        )}
       </RunnerSection>
 
-      {format === "png" && (
+      {format === "png" && color !== "bw" && (
         <RunnerSection title={RASTER_BACKGROUND_LABEL}>
           <div
             role="group"
@@ -567,7 +663,7 @@ function PdfToImageEditor({
             busy={busy}
             busyLabel={`Rendering ${label}…`}
             progress={progress && { ...progress, unit: "pages" }}
-            disabled={count === 0}
+            disabled={count === 0 || customProblem}
           >
             <ImageDown className="size-4" aria-hidden />
             Render {count} page{count === 1 ? "" : "s"}
@@ -634,7 +730,7 @@ export function ImageResult({
   // (smaller images, a smaller archive) if there is one, and the per-page
   // buttons only when every page HAS one — past PREVIEW_LIMIT they do not.
   const zipFallback = zipFailureFallback({
-    lowerResolution: lowerResolutionThan(result.resolutionId)?.label,
+    lowerResolution: lowerThan(result)?.label,
     everyPageHasButton: pageCount <= PREVIEW_LIMIT,
   });
 
@@ -660,7 +756,7 @@ export function ImageResult({
   const capNote = rasterCapNote(result.pages, result.dpi, RASTER_MAX_DEVICE_PX);
   const skippedNote = skippedPagesNote(
     result.failedPages,
-    lowerResolutionThan(result.resolutionId)?.label,
+    lowerThan(result)?.label,
   );
   const stoppedNote =
     result.cancelled && cancelledRunNote(pageCount, result.cancelled.asked);
@@ -668,7 +764,7 @@ export function ImageResult({
   return (
     <ResultPanel
       title={`${pageCount} ${label} image${pageCount === 1 ? "" : "s"} ready`}
-      summary={`${result.resolutionLabel}${result.grayscale ? " · Grayscale" : ""} · ${formatBytes(result.totalBytes)}${
+      summary={`${result.resolutionLabel}${colorNote(result)} · ${formatBytes(result.totalBytes)}${
         result.zip ? " · bundled as a ZIP" : ""
       }`}
       onReset={onStartOver}
@@ -808,6 +904,23 @@ function InfoTile({
       <p className="text-muted text-xs leading-relaxed">{body}</p>
     </div>
   );
+}
+
+/**
+ * The preset a smaller re-render would use: the next one down, or after a
+ * Custom render the highest preset below its DPI.
+ */
+function lowerThan(result: RasterResult) {
+  return result.resolutionId === CUSTOM_RESOLUTION_ID
+    ? presetBelowDpi(result.dpi)
+    : lowerResolutionThan(result.resolutionId);
+}
+
+/** " · Grayscale" or " · Black & white" for the result summary; "" for Colour. */
+function colorNote(result: RasterResult): string {
+  const id = result.color ?? (result.grayscale ? "gray" : "color");
+  if (id === "color") return "";
+  return ` · ${RASTER_COLORS.find((c) => c.id === id)!.label}`;
 }
 
 /** Copy page bytes into a standalone ArrayBuffer for a Blob part. */

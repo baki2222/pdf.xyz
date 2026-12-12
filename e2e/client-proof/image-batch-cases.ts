@@ -231,6 +231,86 @@ function imageCase(slug: ImageSlug, kind: VariantCase["kind"]): VariantCase {
   };
 }
 
+/** Why the Black & white batch variant rejects an artifact. */
+const BW_BATCH = "a Black & white batch page is a 1-bit grey PNG of 0 and 255";
+const BW_BATCH_MS = 20_000;
+
+/**
+ * PDF to PNG's batch in Black & white (review of audit pdf-to-png#3,
+ * 2026-12-06): the batch's Colour row offers the chip, and no test failed
+ * when the batch ignored it. Proved on the served page: the Background row
+ * goes away under Black & white, and every archived page is IHDR depth 1,
+ * colour type 0, holding only 0 and 255. Control: the same entries as
+ * colour PNGs.
+ */
+const pngBlackWhiteBatchCase: VariantCase = {
+  slug: "pdf-to-png",
+  name: "a batch of two PDFs in Black & white",
+  kind: "pdf-to-image",
+  artifact: "zip",
+  run: async (ctx) => {
+    const inputs = await Promise.all(PAGES.map((n) => redPicturesPdf(n)));
+    const input = fileInput(ctx.page);
+    await waitForHydration(input);
+    await input.setInputFiles(
+      inputs.map((bytes) => ({
+        name: INPUT,
+        mimeType: "application/pdf",
+        buffer: Buffer.from(bytes),
+      })),
+    );
+    const colour = ctx.page.getByRole("radiogroup", { name: "Colour" });
+    const bw = colour.getByRole("radio", { name: "Black & white" });
+    await expect(bw).toBeVisible({ timeout: BW_BATCH_MS });
+    await waitForHydration(bw);
+    const background = ctx.page.getByRole("radiogroup", {
+      name: "Background",
+    });
+    await expect(background).toBeVisible({ timeout: BW_BATCH_MS });
+    await bw.click();
+    await expect(bw).toHaveAttribute("aria-checked", "true", {
+      timeout: BW_BATCH_MS,
+    });
+    await expect(background).toHaveCount(0, { timeout: BW_BATCH_MS });
+    const run = ctx.page.getByRole("button", { name: /^Convert 2 PDFs$/ });
+    await run.click();
+    await expect(
+      ctx.page.getByRole("heading", {
+        name: "Batch complete. 2 done, 0 failed.",
+      }),
+    ).toBeVisible({ timeout: 120_000 });
+    const zip = await captureDownload(
+      ctx.page,
+      ctx.page.getByRole("button", { name: "Download all (2)" }),
+    );
+    ctx.data.artifact = zip;
+    return zip;
+  },
+  assert: async (buf) => {
+    const entries = await zipEntries(buf);
+    expect([...entries.keys()].sort(), ARCHIVE_NAMES).toEqual(
+      wantedEntries("pdf-to-png").sort(),
+    );
+    for (const [name, bytes] of entries) {
+      expect([bytes[24], bytes[25]], `${BW_BATCH}: ${name} IHDR`).toEqual([
+        1, 0,
+      ]);
+      const png = decodePng(new Uint8Array(bytes));
+      let other = 0;
+      for (let p = 0; p < png.data.length; p += 4)
+        if (png.data[p] !== 0 && png.data[p] !== 255) other += 1;
+      expect(other, `${BW_BATCH}: ${name}`).toBe(0);
+    }
+  },
+  control: async (ctx) => {
+    const entries = await zipEntries(ctx.data.artifact as Buffer);
+    const colour = new JSZip();
+    for (const name of entries.keys()) colour.file(name, redPng(40, 30));
+    return [Buffer.from(await colour.generateAsync({ type: "nodebuffer" }))];
+  },
+  rejectsBecause: [BW_BATCH],
+};
+
 const TEXTS = ["First note, from the batch.", "Second note, from the batch."];
 
 const textCase: VariantCase = {
@@ -288,6 +368,7 @@ const textCase: VariantCase = {
 export const IMAGE_TEXT_BATCH_VARIANTS: readonly VariantCase[] = [
   imageCase("pdf-to-png", "pdf-to-image"),
   imageCase("pdf-to-jpg", "pdf-to-image"),
+  pngBlackWhiteBatchCase,
   imageCase("extract-images", "extract-images"),
   textCase,
 ];

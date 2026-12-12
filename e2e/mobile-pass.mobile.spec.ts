@@ -117,7 +117,7 @@ const EXCEPTIONS: readonly {
   // 1x1 and cannot be tapped; the thumb's target is the button.
   ...["edit-pdf", "sign-pdf"].map((slug) => ({
     slug,
-    label: "Choose a PNG or JPG image",
+    label: "Choose a PNG, JPG or WebP image",
     reason: "an sr-only input the measured Image button opens",
   })),
   // Edit PDF's help text names a tool in its own sentence. A link in a line

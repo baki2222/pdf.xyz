@@ -137,12 +137,20 @@ export interface AutoCropPlan {
    * One set of margins for every inked page: per edge, the smallest any page
    * needs, so the same crop keeps every page's ink (the union of their
    * content boxes when the pages are one size). Null when no page has ink.
+   * Only SCANNED pages count: a page left out of the scan ({@link skipped})
+   * has no say in it (audit crop-pdf#5).
    */
   uniform: CropMargins | null;
   /** 0-based indices of pages with no ink at all. */
   blank: number[];
   /** 0-based indices the render could not read; also left uncropped. */
   unread: number[];
+  /**
+   * 0-based indices not scanned because they are not among the pages chosen
+   * (Selected pages, Odd or Even pages); left uncropped. Empty when every
+   * page was scanned.
+   */
+  skipped: number[];
   /**
    * 0-based indices left WHOLE: the page paints an image the analysis does
    * not decode (one past its raster budget, or a page whose images together
@@ -161,9 +169,12 @@ export interface AutoCropPlan {
   wholeNote?: { page: string; summary: string };
 }
 
-/** One page's analysis: its ink, kept whole ({@link AutoCropPlan.whole}), or unread (null). */
+/**
+ * One page's analysis: its ink, kept whole ({@link AutoCropPlan.whole}), not
+ * scanned ({@link AutoCropPlan.skipped}), or unread (null).
+ */
 export type PageAnalysis =
-  { ink: InkBox | null; raster: RasterPage } | "whole" | null;
+  { ink: InkBox | null; raster: RasterPage } | "whole" | "skipped" | null;
 
 /** Turn one analysis per page into a plan. */
 export function planAutoCrop(
@@ -174,8 +185,13 @@ export function planAutoCrop(
   const blank: number[] = [];
   const unread: number[] = [];
   const whole: number[] = [];
+  const skipped: number[] = [];
   const perPage = pages.map((page, i) => {
     const size = sizes[i];
+    if (page === "skipped") {
+      skipped.push(i);
+      return null;
+    }
     if (page === "whole" && size) {
       whole.push(i);
       return null;
@@ -200,7 +216,7 @@ export function planAutoCrop(
           bottom: Math.min(...inked.map((m) => m.bottom)),
           left: Math.min(...inked.map((m) => m.left)),
         };
-  return { perPage, uniform, blank, unread, whole };
+  return { perPage, uniform, blank, unread, whole, skipped };
 }
 
 /**

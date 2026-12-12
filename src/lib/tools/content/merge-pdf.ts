@@ -107,8 +107,12 @@ const linkMinutes = DEFAULT_RETENTION.outputTtlMinutes;
  * ADDED 2026-11-07 (audit merge-pdf#7; merge-order.ts, held in
  * merge-split-options.test.ts and from the download in merge-runner.test.tsx):
  * Sort "Oldest first" / "Newest first" order by File.lastModified, ties in
- * the order added. The finding's other half, one page size for the whole
- * merge, is not an option here: Resize PDF does it, in the browser, after.
+ * the order added. CHANGED 2026-12-06 (history kept): this said the
+ * finding's other half, one page size for the whole merge, was not offered
+ * and Resize PDF did it after. It is now the opt-in "Make every page the
+ * same size" (merge-same-size.ts, Resize PDF's "Scale content to fit" run
+ * on the merged file; every page's MediaBox read back from the saved file
+ * in merge-same-size.test.ts and from the download in e2e/merge-tool.spec).
  *
  * ADDED 2026-11-17 (audit backlog #9; merge-pages.ts, read back page by page
  * from the saved file by merge-pages.test.ts, and from the download by
@@ -149,7 +153,7 @@ const content: ToolContent = {
 
   intro: [
     `Merge PDF joins documents end to end: the pages of the first file in your list, then the pages of the next, down to the bottom. Set Page order to Alternate pages and it takes one page from each file in turn instead, for a double-sided scan saved as two files. Choose ${ARRANGE} to see every page of every file in one grid instead: drag a page anywhere, even between pages of another file, turn it, or leave it out. By default every page of every file goes in; type a range such as 1-3, 5 in a file's Pages box to take only those pages, which keep their own order. Each row gives the file's page count and size next to a thumbnail of its first page (a plain file icon stands in if that page can't be drawn), and a running total of files and pages heads the list, so you know how long the result will be before you merge. JPG and PNG photos can go in the list too, such as a photographed certificate after a CV: each becomes one page, the size of the photo, at its place in the order. It all happens online in your browser: the files you add are read on your device, not uploaded to pdf.xyz.`,
-    "Pages are copied with their content, dimensions and rotation intact, so a landscape spreadsheet printout stays landscape next to portrait letters, and links to web addresses on a page still point where they did. Each file's bookmarks follow one another in the merged bookmarks panel (a bookmark to a page you left out is dropped), and ticking “Add a bookmark for each file” also writes one bookmark per file, named after it and opening its first page, with that file's own bookmarks beneath it. Form fields stay fillable with what was typed in them; when two files use the same field name, the later one is renamed so their answers stay separate. The title and author, page labels and language each describe one file, so none of them is copied into the merged PDF.",
+    "Pages are copied with their content, dimensions and rotation intact, so a landscape spreadsheet printout stays landscape next to portrait letters. To give the whole file one size instead, tick “Make every page the same size” and pick a paper size: every page becomes that size, upright, with its content scaled to fit and centred. Links to web addresses on a page still point where they did. Each file's bookmarks follow one another in the merged bookmarks panel (a bookmark to a page you left out is dropped), and ticking “Add a bookmark for each file” also writes one bookmark per file, named after it and opening its first page, with that file's own bookmarks beneath it. Form fields stay fillable with what was typed in them; when two files use the same field name, the later one is renamed so their answers stay separate. The title and author, page labels and language each describe one file, so none of them is copied into the merged PDF.",
     `Each file can be up to ${maxMb} MB. A photo has a lower limit: one that is too big is turned away by name, and the message gives that limit. The merge button stays disabled until at least two files are in the list. The tool sets no count limit of its own, but every file you add is held in your browser's memory until you remove its row, press “Start over” or leave the page, so the practical ceiling is your device's memory. If one file in a batch is password-protected, only that file is refused, by name, and the others remain in the list.`,
   ],
 
@@ -168,7 +172,7 @@ const content: ToolContent = {
     },
     {
       title: "A report with its appendices attached",
-      body: "Put the main report first and the exhibits after it. An A4 memo, a letter-size form and a landscape chart each keep their own page size in the result.",
+      body: "Put the main report first and the exhibits after it. An A4 memo, a letter-size form and a landscape chart each keep their own page size in the result, or all become one size if you tick “Make every page the same size”.",
     },
   ],
 
@@ -183,7 +187,7 @@ const content: ToolContent = {
     },
     {
       title: "Pick pages and bookmarks (optional)",
-      body: "Leave a file's Pages box empty to take all of it, or type pages such as 1-3, 5 to take only those. Tick “Add a bookmark for each file” for a bookmark per file in the result, “Add a contents page” for a first page that lists every file with the page it starts on, “Add a blank page after files with an odd page count” if you will print the result double-sided, so every file starts on the front of a sheet, and “Print each file's name at the foot of its pages” to mark every printed page with the file it came from.",
+      body: "Leave a file's Pages box empty to take all of it, or type pages such as 1-3, 5 to take only those. Tick “Add a bookmark for each file” for a bookmark per file in the result, “Add a contents page” for a first page that lists every file with the page it starts on, “Add a blank page after files with an odd page count” if you will print the result double-sided, so every file starts on the front of a sheet, “Print each file's name at the foot of its pages” to mark every printed page with the file it came from, and “Make every page the same size” to give every page one paper size, content scaled to fit.",
     },
     {
       title: "Add anything you missed",
@@ -218,7 +222,7 @@ const content: ToolContent = {
     },
     {
       q: "Will merging change the quality or size of my pages?",
-      a: "Text, fonts and images are copied as they are, not re-encoded, so nothing gets blurrier. Images are not downsampled either, so a merge of large scans stays large. If the result is too big to email, Compress PDF's in-browser lossless pass will find almost nothing left to remove, since the merge already packs the file the same way. The step that can shrink scans is Compress PDF's optional deep image compression, which uploads the merged file to pdf.xyz's secure server.",
+      a: "Text, fonts and images are copied as they are, not re-encoded, so nothing gets blurrier. Each page keeps its own dimensions unless you tick “Make every page the same size”, which makes every page the paper size you pick and scales its content to fit, keeping its proportions. Images are not downsampled either, so a merge of large scans stays large. If the result is too big to email, Compress PDF's in-browser lossless pass will find almost nothing left to remove, since the merge already packs the file the same way. The step that can shrink scans is Compress PDF's optional deep image compression, which uploads the merged file to pdf.xyz's secure server.",
     },
   ],
 

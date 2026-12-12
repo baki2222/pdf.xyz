@@ -43,8 +43,10 @@ import { PAGE_STAMP_PREVIEW_CHUNK } from "@/components/tools/runner/page-stamp-p
 import { HEADER_FOOTER_PREVIEW_CHUNK } from "@/components/tools/runner/header-footer-preview";
 import { OVERLAY_PREVIEW_CHUNK } from "@/components/tools/runner/overlay-preview";
 import { RESIZE_PREVIEW_CHUNK } from "@/components/tools/runner/resize-preview";
+import { PAGE_NUMBERS_PREVIEW_CHUNK } from "@/components/tools/runner/page-numbers-preview";
 import { WATERMARK_RECIPIENTS_CHUNK } from "@/components/tools/runner/watermark-recipients";
 import { PAGE_TEXT_BOXES_CHUNK } from "@/lib/pdf/page-text-boxes";
+import { STAMP_TILES_CHUNK } from "@/lib/pdf/stamp-tiles";
 import { RESULT_ENDING_CHUNK } from "@/components/intent/result-ending-chunk";
 import { AI_RESULT_CHUNK } from "@/components/tools/ai-result-chunk";
 import { AI_EXTRACT_SCHEMAS_CHUNK } from "@/components/tools/ai-extract-schemas-chunk";
@@ -455,7 +457,28 @@ const OUR_LAZY: LazyLibrary[] = [
   {
     what: "the shared page preview drawing",
     marker: PAGE_STAMP_PREVIEW_CHUNK,
-    why: "Header & Footer, Overlay PDF and Resize PDF fetch their previews when a file is open; no page draws a preview before that",
+    why: "Header & Footer, Overlay PDF, Resize PDF and Add Page Numbers fetch their previews when a file is open; no page draws a preview before that",
+    allowedAtLoad: {},
+  },
+  // Verify of lane w5b (2026-12-06): tiling lived in stamp.ts, which is in
+  // the first load of 18 tool pages, and webpack keeps an export in every
+  // chunk that carries its module once any page uses it, so all 18 carried
+  // the watermark's tiling (+55 to +64 B gz each for its spacing options).
+  // It moved to stamp-tiles.ts; only the watermark page may load it.
+  {
+    what: "the watermark's tiling",
+    marker: STAMP_TILES_CHUNK,
+    why: "only Add Watermark tiles a mark across the page",
+    allowedAtLoad: {
+      "tools/watermark-pdf.html":
+        "its runner draws the tiled preview from the engine",
+    },
+  },
+  // Audit page-numbers#7 (2026-12-06): Add Page Numbers' page preview.
+  {
+    what: "Add Page Numbers' page preview",
+    marker: PAGE_NUMBERS_PREVIEW_CHUNK,
+    why: "the editor fetches it once a file is open",
     allowedAtLoad: {},
   },
   {
@@ -1855,6 +1878,14 @@ const LANE_W2_FETCH_GZ_KB = {
     // 2,497 B (2.438 KB), one chunk (5078). POSITIVE CONTROL, seen: while watermark-recipients.ts imported @/lib/batch/limits, this read 57.816 KB (the whole batch chunk came with it)
     kb: 2.57,
   },
+  "Add Page Numbers' page preview": {
+    marker: PAGE_NUMBERS_PREVIEW_CHUNK,
+    page: "tools/page-numbers.html",
+    // 3,361 B (3.282 KB), one chunk (8487), MEASURED 2026-12-06 on
+    // fix/audit-w5-w5b (E:/pdf.xyz-worktrees/wa5b) from a fresh build;
+    // audit page-numbers#7. The shared page drawing is copied in, as above.
+    kb: 3.45,
+  },
 } as const;
 
 describe("lane w2's on-demand fetches are bounded", () => {
@@ -1872,4 +1903,61 @@ describe("lane w2's on-demand fetches are bounded", () => {
       ).toBeLessThanOrEqual(kb);
     },
   );
+});
+
+/**
+ * PDF to JPG's and PDF to PNG's Black & white (audit pdf-to-jpg#7 and
+ * pdf-to-png#3, lane w5c, 2026-12-06) adds no entry to the webpack runtime
+ * every page loads. The runtime carries one hash per async chunk, so a chunk
+ * of its own cost all 146 pages first-load bytes for one option of two tools
+ * (verifier, 2026-12-06: the runtime 4,207 -> 4,215 B gz on merge-pdf, its
+ * map 236 -> 237 entries, 144 pages grew). Its code rides the chunk render.ts
+ * already opens for its grey JPEG encoder (`./gray-output`), which existed
+ * before Black & white did.
+ *
+ * The property, read from the build: the one chunk carrying the 1-bit PNG
+ * encoder is loaded only by chunks that carry render.ts (its own chunk, and
+ * the copy Compare PDF's Overlay holds). A runner or batch that opened it
+ * directly is the chunk of its own this guards against.
+ */
+const RENDER_SOURCE_MARKER = " could not be encoded.";
+const BILEVEL_SOURCE_MARKER = "encodeBilevelPng: packed length mismatch";
+
+describe("Black & white rides render.ts's grey-output chunk", () => {
+  const built = existsSync(path.join(NEXT_DIR, "server", "app"));
+  const rel = (f: string) => path.relative(ROOT, f).split(path.sep).join("/");
+
+  it("each marker is in exactly one shipped source file, the module it stands for", () => {
+    const owners = (marker: string) =>
+      ourSources()
+        .filter((f) => read(f).includes(marker))
+        .map(rel);
+    expect(owners(RENDER_SOURCE_MARKER)).toEqual(["src/lib/pdf/render.ts"]);
+    expect(owners(BILEVEL_SOURCE_MARKER)).toEqual([
+      "src/lib/pdf/png-bilevel.ts",
+    ]);
+  });
+
+  it("only chunks carrying render.ts load the chunk with the 1-bit encoder", () => {
+    if (!built) return;
+    const all = walkJs(CHUNKS_DIR);
+    const idOf = (f: string) => /^(\d+)[-.]/.exec(path.basename(f))?.[1];
+    const render = all.filter((f) => read(f).includes(RENDER_SOURCE_MARKER));
+    const bw = all.filter((f) => read(f).includes(BILEVEL_SOURCE_MARKER));
+    // Health checks: both markers survive minification into the build.
+    expect(render.length, "no chunk carries render.ts").toBeGreaterThanOrEqual(
+      1,
+    );
+    expect(bw.map((f) => path.basename(f))).toHaveLength(1);
+    const id = idOf(bw[0]!);
+    expect(id, "the chunk has no numeric id").toBeTruthy();
+    const loaders = all.filter((f) =>
+      loadersOf([f]).some((ids) => ids.includes(id!)),
+    );
+    expect(loaders.length, "no chunk loads it").toBeGreaterThanOrEqual(1);
+    expect(
+      loaders.filter((f) => !render.includes(f)).map((f) => path.basename(f)),
+      "these chunks open Black & white's code without render.ts",
+    ).toEqual([]);
+  });
 });

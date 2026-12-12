@@ -67,6 +67,8 @@ import {
 } from "./pdf-to-image-batch";
 import { SettingsBatchRunner } from "./settings-batch-runner";
 import { grayscaleOutputName } from "@/lib/pdf/grayscale";
+import { jpegComponentCount } from "@/lib/pdf/gray-jpeg";
+import { RASTER_BACKGROUND_LABEL } from "@/lib/pdf/pdf-to-image";
 
 const router = {
   back: () => {},
@@ -88,7 +90,10 @@ function Router({ children }: { children: ReactNode }) {
 const requireHere = createRequire(import.meta.url);
 const napi = createRequire(requireHere.resolve("pdfjs-dist/package.json"))(
   "@napi-rs/canvas",
-) as { createCanvas(width: number, height: number): HTMLCanvasElement };
+) as {
+  createCanvas(width: number, height: number): HTMLCanvasElement;
+  loadImage(src: Buffer): Promise<{ width: number; height: number }>;
+};
 
 let downloads: { name: string; blob: Blob }[] = [];
 let pending: Blob | null = null;
@@ -292,6 +297,97 @@ describe.each(Object.keys(IMAGE_BATCH_TOOLS) as (keyof typeof EXPECT)[])(
         );
         for (const [name, bytes] of entries)
           expect(startsWith(bytes, want.magic), name).toBe(true);
+        expect(fetches, "requests made by an in-browser batch").toEqual([]);
+      },
+    );
+  },
+);
+
+/**
+ * Black & white in the batch (review of audit pdf-to-jpg#7 / pdf-to-png#3,
+ * 2026-12-06). The batch's Colour row maps RASTER_COLORS, so the chip
+ * arrived there by itself, and a mutant that ignored it (`const blackWhite =
+ * false` in renderOneFile) stayed green on every test: a batch Black & white
+ * run silently saved colour pages. Read back from the ZIP the page hands the
+ * browser: PNG IHDR says 1-bit grey (depth 1, colour type 0); the JPEG has
+ * one component and nearly every pixel near black or white (the measure and
+ * bound of `raster-bilevel.test.ts`). The PNG's Background row is gone under
+ * Black & white, which always draws on white, and back for Colour.
+ */
+describe.each(["pdf-to-png", "pdf-to-jpg"] as const)(
+  "%s's batch in Black & white, through the page",
+  (slug) => {
+    it(
+      "every archived page is pure black and white",
+      { timeout: 120_000 },
+      async () => {
+        const { container, input } = await mount(slug);
+        fireEvent.change(input, {
+          target: {
+            files: [
+              pdfFile(await picturePdf(2), "a.pdf"),
+              pdfFile(await picturePdf(1), "b.pdf"),
+            ],
+          },
+        });
+        const view = await batchViewOf(container);
+        const colour = within(view).getByRole("radiogroup", { name: "Colour" });
+        const background = () =>
+          within(view).queryByRole("radiogroup", {
+            name: RASTER_BACKGROUND_LABEL,
+          });
+        // Control: Colour is chosen, and PNG shows its Background row.
+        if (slug === "pdf-to-png") expect(background()).not.toBeNull();
+        fireEvent.click(
+          within(colour).getByRole("radio", { name: "Black & white" }),
+        );
+        expect(
+          within(colour).getByRole("radio", { name: "Black & white" }),
+        ).toHaveAttribute("aria-checked", "true");
+        expect(background()).toBeNull();
+        fireEvent.click(
+          await within(view).findByRole("button", {
+            name: /^Convert 2 PDFs$/,
+          }),
+        );
+        await within(view).findByRole(
+          "heading",
+          { name: /^Batch complete\. 2 done, 0 failed\.$/ },
+          { timeout: 90_000 },
+        );
+        fireEvent.click(
+          within(view).getByRole("button", { name: "Download all (2)" }),
+        );
+        await waitFor(() => expect(downloads).toHaveLength(1), {
+          timeout: 10_000,
+        });
+        const entries = await zipEntries(downloads[0]!.blob);
+        // Health: three pages, so "every entry" is not an empty loop.
+        expect(entries.size).toBe(3);
+        for (const [name, bytes] of entries) {
+          if (slug === "pdf-to-png") {
+            expect([bytes[24], bytes[25]], `${name}: IHDR`).toEqual([1, 0]);
+            continue;
+          }
+          expect(jpegComponentCount(bytes), name).toBe(1);
+          const image = await napi.loadImage(Buffer.from(bytes));
+          const canvas = napi.createCanvas(image.width, image.height);
+          const ctx = canvas.getContext("2d")!;
+          ctx.drawImage(image as never, 0, 0);
+          const { data } = ctx.getImageData(0, 0, image.width, image.height);
+          let near = 0;
+          let ink = 0;
+          for (let p = 0; p < data.length; p += 4) {
+            const v = data[p]!;
+            if (v <= 32 || v >= 223) near++;
+            if (v < 64) ink++;
+          }
+          expect(
+            near / (data.length / 4),
+            `${name}: near ends`,
+          ).toBeGreaterThan(0.99);
+          expect(ink, `${name}: ink`).toBeGreaterThan(0);
+        }
         expect(fetches, "requests made by an in-browser batch").toEqual([]);
       },
     );

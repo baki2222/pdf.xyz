@@ -25,7 +25,7 @@ const content: ToolContent = {
 
   intro: [
     `Multiple Pages per Sheet, also called n-up, shrinks several pages of a PDF onto each sheet of a new PDF: ${COUNTS} to a sheet. It is the print dialog's pages-per-sheet setting, saved as a file, so you can send it, check it on screen, or print it on any printer without hunting for that setting.`,
-    `The sheet can be ${PAPER_NAMES}, or "${SOURCE_SHEET}" to make each sheet the size of your first page. Auto orientation picks portrait or landscape, whichever draws the pages largest: two portrait pages sit side by side on a landscape sheet, four fill a portrait sheet in a two-by-two grid. Pages fill the sheet across, then down, like reading a page of text, or down, then across, like newspaper columns. Each page is scaled to fit its cell with its proportions kept, and a page shown turned in a reader lands on the sheet the same way up. A margin keeps space at the sheet's edges and between the pages, and a thin border can outline each one.`,
+    `The sheet can be ${PAPER_NAMES}, or "${SOURCE_SHEET}" to make each sheet the size of your first page. Auto orientation picks portrait or landscape, whichever draws the most common page shape largest, and a diagram beside the options shows where the pages land: two portrait pages sit side by side on a landscape sheet, four fill a portrait sheet in a two-by-two grid. Pages fill the sheet across, then down, like reading a page of text, or down, then across, like newspaper columns. Each page is scaled to fit its cell with its proportions kept, and a page shown turned in a reader lands on the sheet the same way up. A margin keeps space at the sheet's edges and between the pages, and a thin border can outline each one.`,
     `It runs in your browser with pdf-lib; the PDF is not uploaded. The file gate refuses PDFs over ${MAX_MB} MB. Pages are placed as vector drawings, not pictures, so text stays sharp and selectable at any zoom. Filled form fields and stamps are drawn on the sheet as they print, a layer hidden in the original stays hidden, but links and form fields are no longer clickable or editable there.`,
   ],
 
@@ -85,12 +85,18 @@ const content: ToolContent = {
       a: "Anything set to print is drawn onto the sheet as it prints (a comment or stamp set to show on screen only is left off, as printing the original would leave it), so a filled form or a stamp looks the same on paper, including a value filled in by a tool that left the drawing to the viewer (a value that has no drawing of its own and cannot be drawn here, such as Bengali in a form whose font lacks it, is named on the result instead), but they stop being interactive: a link on a sheet does not open and a field cannot be edited. Keep the original for anything that has to stay clickable.",
     },
     {
+      // Pinned by src/lib/pdf/n-up-structure.test.ts (audit n-up-pdf#5): the
+      // sheets are not a page tool, so no PAGE_TOOL_CARRIES answer applies.
+      q: "Do the sheets keep the outline and the document's details?",
+      a: "Yes. The title, author, subject, keywords and document language come across to the sheets. Each bookmark opens the sheet its page landed on, at that page's place on it, in the order and direction you chose, so the outline still leads to every chapter.",
+    },
+    {
       q: "What order are the pages placed in?",
       a: `Across, then down fills each row from left to right and then moves to the next row, the way you read. Down, then across fills each column from top to bottom and then moves right. When the last sheet is not full, its remaining cells are left empty. Tick “${N_UP_RTL_LABEL}” and both orders run from the right instead: page one sits top right and page two to its left, so a right-to-left document reads the right way round.`,
     },
     {
       q: "Can I mix page sizes in one file?",
-      a: "Yes. Every page is scaled on its own to fit its cell, with its proportions kept, so a landscape page among portrait ones is simply drawn smaller in its cell. Auto orientation is decided from the first page.",
+      a: "Yes. Every page is scaled on its own to fit its cell, with its proportions kept, so a landscape page among portrait ones is simply drawn smaller in its cell. Auto orientation follows the most common page shape, so a landscape cover in a portrait document still gets portrait sheets.",
     },
   ],
 

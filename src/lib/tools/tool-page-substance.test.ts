@@ -71,6 +71,7 @@ import {
 import {
   RASTER_BACKGROUNDS,
   RASTER_BACKGROUND_LABEL,
+  RASTER_COLORS,
   RASTER_MAX_DEVICE_PX,
   RASTER_PREVIEW_LIMIT,
   RASTER_RESOLUTIONS,
@@ -494,6 +495,9 @@ const ENGINE_FOR_RUNNER: Record<
     /** The same engine on a plan that only turns pages, for a runner whose
      * page says such a plan is saved in place. */
     inPlace?: (bytes: Uint8Array) => Promise<Uint8Array>;
+    /** A piece after the first, for a runner whose page says attached
+     * files go into the first piece only. */
+    laterPiece?: (bytes: Uint8Array) => Promise<Uint8Array>;
   }
 > = {
   organize: {
@@ -518,6 +522,14 @@ const ENGINE_FOR_RUNNER: Record<
     call: "splitPdf(",
     run: async (b) =>
       (await splitPdf(b, [{ name: "part.pdf", indices: [0, 1] }]))[0]!.bytes,
+    laterPiece: async (b) =>
+      (
+        await splitPdf(b, [
+          // The later piece holds the pages the bookmark and field are on.
+          { name: "a.pdf", indices: [1] },
+          { name: "b.pdf", indices: [0, 1] },
+        ])
+      )[1]!.bytes,
   },
   "extract-pages": {
     call: "extractPages(",
@@ -537,13 +549,26 @@ const ENGINE_FOR_RUNNER: Record<
 /** Every answer the derived bookmarks question can give, by what it claims. */
 const PAGE_TOOL_ANSWER_CHOICES = (
   Object.keys(PAGE_TOOL_CARRIES) as (keyof typeof PAGE_TOOL_CARRIES)[]
-).flatMap((state) =>
-  [false, true].map((inPlaceWhenOnlyTurned) => ({
-    state,
-    inPlaceWhenOnlyTurned,
-    answer: pageToolKeepsAnswer(state, { inPlaceWhenOnlyTurned }),
-  })),
-);
+)
+  .flatMap((state) =>
+    [false, true].flatMap((inPlaceWhenOnlyTurned) =>
+      [false, true].map((attachmentsFirstPieceOnly) => ({
+        state,
+        inPlaceWhenOnlyTurned,
+        attachmentsFirstPieceOnly,
+        answer: pageToolKeepsAnswer(state, {
+          inPlaceWhenOnlyTurned,
+          attachmentsFirstPieceOnly,
+        }),
+      })),
+    ),
+  )
+  .filter(
+    // A state that keeps no attached files has no first piece to put them in:
+    // its two answers are the same sentence.
+    (c) =>
+      !c.attachmentsFirstPieceOnly || PAGE_TOOL_CARRIES[c.state].attachments,
+  );
 
 /** Every part, kept — what a file saved in place must still have. */
 const ALL_KEPT = Object.fromEntries(
@@ -791,6 +816,35 @@ describe("the page tools' answers are what their engines produce", () => {
           .getFields()
           .map((f) => f.getName());
         expect(new Set(names).size, names.join(", ")).toBe(2);
+      }
+      if (engine!.laterPiece) {
+        // An engine that writes several pieces: the answer says "first piece
+        // only" exactly when a later piece lacks the attached files the
+        // first one has, measured, not assumed.
+        const later = await keepsDocumentParts(
+          await engine!.laterPiece(rich),
+          rich,
+        );
+        expect(
+          claimed[0]!.attachmentsFirstPieceOnly,
+          `${tool.slug}: first piece ${kept.attachments}, later piece ${later.attachments}`,
+        ).toBe(kept.attachments && !later.attachments);
+      }
+      if (claimed[0]!.attachmentsFirstPieceOnly) {
+        // "Attached files go into the first file only": the first piece
+        // (measured above) has them, and a later piece has everything else
+        // the table says and no attached file.
+        expect(
+          engine!.laterPiece,
+          `${tool.slug} says only the first piece keeps attached files; nothing runs a later one`,
+        ).toBeDefined();
+        expect(kept.attachments).toBe(true);
+        expect(
+          await keepsDocumentParts(await engine!.laterPiece!(rich), rich),
+        ).toEqual({
+          ...PAGE_TOOL_CARRIES[claimed[0]!.state],
+          attachments: false,
+        });
       }
       if (claimed[0]!.inPlaceWhenOnlyTurned) {
         expect(
@@ -1605,6 +1659,23 @@ describe("the converters' pages describe the page they produce", () => {
     expect(
       copyAbout(jpg).filter((t) => /transparent background/i.test(t)),
     ).toEqual([]);
+  });
+
+  // Review of audit pdf-to-png#3, 2026-12-06: PDF to JPG's description
+  // gained "black and white" with the Black & white chip; PDF to PNG's named
+  // no colour choice at all, though it is the related card on
+  // /tools/pdf-to-jpg and the PNG meta description. Both are read against
+  // the chips the runner renders.
+  it("both raster descriptions name every Colour choice the runner offers", () => {
+    const spoken = (label: string) =>
+      label.toLowerCase().replace(/\s*&\s*/, " and ");
+    for (const slug of ["pdf-to-jpg", "pdf-to-png"]) {
+      const description = tools.find((t) => t.slug === slug)!.description;
+      // Health: three choices, so a shrunk list cannot pass vacuously.
+      expect(RASTER_COLORS.length).toBeGreaterThanOrEqual(3);
+      for (const c of RASTER_COLORS)
+        expect(description, `${slug}: ${c.label}`).toContain(spoken(c.label));
+    }
   });
 
   it("the raster pages name every preset, and the cap the renderer uses", () => {

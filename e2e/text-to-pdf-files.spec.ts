@@ -1,6 +1,11 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import JSZip from "jszip";
+import { PDFDocument } from "pdf-lib";
+import {
+  TEXT_HEADING_LABEL,
+  TEXT_SHOW_HEADING_LABEL,
+} from "../src/components/tools/runner/text-heading-copy";
 import { fileInput, waitForHydration } from "./helpers";
 import { pdfPageCount, pdfPageTexts } from "./client-proof/artifacts";
 
@@ -263,3 +268,44 @@ test("Text to PDF's combined PDF leaves a renamed picture out with a note", asyn
   expect(pages[0]).toContain("one");
   expect(pages[1]).toContain("three");
 });
+
+/**
+ * Audit text-to-pdf#6, through the SERVED page: the Heading box starts on
+ * the file's name, an edited heading is the PDF's Title, and with "Show
+ * heading on pages" off pdf.js finds it on no page; on, on every page
+ * (the positive control, same file, same edit).
+ */
+for (const shown of [false, true]) {
+  test(`Text to PDF's edited heading is the Title, and ${shown ? "is" : "is not"} drawn with the switch ${shown ? "on" : "off"}`, async ({
+    page,
+  }) => {
+    const input = await openTool(page);
+    const body = Array.from({ length: 80 }, (_, i) => `Line ${i + 1}`).join(
+      "\n",
+    );
+    await input.setInputFiles({
+      name: "memo.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from(body),
+    });
+    await expect(
+      page.getByPlaceholder("Paste or type plain text here…"),
+    ).toHaveValue(body, { timeout: UI_TIMEOUT });
+    const heading = page.getByRole("textbox", { name: TEXT_HEADING_LABEL });
+    await expect(heading).toHaveValue("memo", { timeout: UI_TIMEOUT });
+    await heading.fill("Quarterly memo");
+    const show = page.getByRole("checkbox", { name: TEXT_SHOW_HEADING_LABEL });
+    await expect(show).toBeChecked({ timeout: UI_TIMEOUT });
+    if (!shown) await show.uncheck({ timeout: UI_TIMEOUT });
+    const pdf = await createAndDownload(page);
+    expect((await PDFDocument.load(pdf)).getTitle()).toBe("Quarterly memo");
+    const pages = (await pdfPageTexts(pdf)).map(normalize);
+    expect(pages.length).toBeGreaterThan(1);
+    for (const text of pages) {
+      // Health: the body is read, so an absence is not a blind reader.
+      expect(text).toContain("Line");
+      if (shown) expect(text).toContain("Quarterly memo");
+      else expect(text).not.toContain("Quarterly memo");
+    }
+  });
+}

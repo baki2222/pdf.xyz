@@ -21,6 +21,7 @@
  *    FAKE clock, which no runner's speed can move.
  */
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { intendTimeout, peekWaitRecords } from "./wait-recorder";
 
 // The one loader both the hook and the helper fetch the engine by. Spied,
 // not replaced: each call is counted and handed to the real one.
@@ -112,7 +113,11 @@ describe("dropSheetsLive", () => {
     document.body.append(root);
     vi.useFakeTimers();
     let settled: "pending" | "resolved" | Error = "pending";
-    dropSheetsLive(root).then(
+    // Meant to run out: the headroom report says "timed out as intended"
+    // for this wait, not "TIMED OUT" beside the real ones (audit F4).
+    intendTimeout("a sheet whose engine never comes", () =>
+      dropSheetsLive(root),
+    ).then(
       () => (settled = "resolved"),
       (e: Error) => (settled = e),
     );
@@ -127,6 +132,19 @@ describe("dropSheetsLive", () => {
     expect((settled as unknown as Error).message).toContain(
       "1 drop sheet(s) have no engine yet",
     );
+    // AT THE POINT OF CONSUMPTION (review of ca2aeb7a, finding 6): the
+    // record the headroom report reads for THIS wait carries the reason.
+    // The wait goes through testing-library's recorder, which the unit test
+    // in time-bound.test.ts does not reach; dropping the stamp there, or
+    // the intendTimeout wrapper above, put "; TIMED OUT" and a CI warning
+    // back with every test green.
+    const mine = peekWaitRecords().filter((r) =>
+      r.file.endsWith("/src/tests/drop-sheets-live.ts"),
+    );
+    expect(
+      mine.map((r) => [r.rejected, r.intended]),
+      "the report would read this wait as an ordinary timeout",
+    ).toEqual([[true, "a sheet whose engine never comes"]]);
     root.remove();
   });
 });

@@ -71,8 +71,10 @@ function fakeCanvas(width: number, height: number, rgba: number[]) {
 }
 
 describe("PDF to image — colour", () => {
-  it("offers Colour (the default) and Grayscale", () => {
-    expect(RASTER_COLORS.map((c) => c.id)).toEqual(["color", "gray"]);
+  // Black & white joined 2026-12-06 (audit pdf-to-jpg#7, pdf-to-png#3);
+  // raster-bilevel.test.ts and pdf-to-image-bw.test.tsx hold its output.
+  it("offers Colour (the default), Grayscale and Black & white", () => {
+    expect(RASTER_COLORS.map((c) => c.id)).toEqual(["color", "gray", "bw"]);
     expect(DEFAULT_RASTER_COLOR).toBe("color");
   });
 

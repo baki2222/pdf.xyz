@@ -36,6 +36,13 @@ import GuidePage, { generateStaticParams } from "./[slug]/page";
 import PrivacyPage from "../privacy/page";
 import TermsPage from "../terms/page";
 import { getGuideBySlug, guides, type Guide } from "@/lib/guides";
+import { getToolBySlug } from "@/lib/tools";
+import { buttonVariants } from "@/components/ui/button";
+
+/** The primary large button's classes, as the page renders them. */
+const BUTTON_CLASSES = buttonVariants({ variant: "primary", size: "lg" })
+  .split(/\s+/)
+  .filter(Boolean);
 
 const MEASURE = /(?:^|\s)max-w-\[(\d+(?:\.\d+)?)(em|ch)\](?:\s|$)/;
 /** Tailwind size classes at or above 15px, and the ones below it. */
@@ -153,20 +160,43 @@ describe("guide body copy is set for reading", () => {
   }, 30_000);
 
   it("every guide offers its tool as a button again after the steps", async () => {
+    // Health check: [] ⊆ any class list, so an empty class set checks nothing.
+    expect(BUTTON_CLASSES.length).toBeGreaterThan(3);
     const wrong: string[] = [];
     for (const slug of slugs) {
       const guide = getGuideBySlug(slug)!;
+      const tool = getToolBySlug(guide.tools[0]!);
       const doc = await renderGuide(slug);
       const steps = doc.getElementById("steps");
-      const article = doc.querySelector("article");
-      const after = [
-        ...doc.querySelectorAll(`article a[href="/tools/${guide.tools[0]}"]`),
-      ].filter(
-        (a) =>
-          steps &&
-          steps.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING,
-      );
-      if (!article || !steps || after.length === 0) wrong.push(slug);
+      // THE BUTTON ITSELF, where a reader finishing the steps meets it: the
+      // very next element is a link to the guide's tool named "Open <tool>".
+      // WAS any article link to the tool anywhere after #steps, which the
+      // phone-only sticky bar ("Open <tool>", end of the article) and the
+      // related-tool links also satisfy, so deleting the button after the
+      // steps left this green (audit F16, 2026-12-06).
+      // AND IT LOOKS LIKE A BUTTON: the class list buttonVariants renders
+      // for the primary large button, every class of it. Without this a
+      // plain text link in its place passed (review of 02a869e4, findings 2
+      // and 10), and a small text link was the defect this button replaced.
+      const next = steps?.nextElementSibling;
+      const name = next?.textContent?.replace(/\s+/g, " ").trim();
+      const classes = new Set(next?.getAttribute("class")?.split(/\s+/) ?? []);
+      if (
+        !tool ||
+        !next ||
+        next.tagName !== "A" ||
+        next.getAttribute("href") !== `/tools/${tool.slug}` ||
+        name !== `Open ${tool.name}` ||
+        !BUTTON_CLASSES.every((c) => classes.has(c))
+      )
+        // Name what is wrong, not a cut-off outerHTML: the shared base
+        // classes come first in every variant, so 160 characters of a
+        // ghost button read exactly like the right one (verify of 0939072b).
+        wrong.push(
+          next
+            ? `${slug}: after the steps comes <${next.tagName.toLowerCase()} href="${next.getAttribute("href") ?? ""}"> "${(name ?? "").slice(0, 50)}", missing classes [${BUTTON_CLASSES.filter((c) => !classes.has(c)).join(" ")}]`
+            : `${slug}: nothing comes after the steps`,
+        );
     }
     expect(wrong).toEqual([]);
     // Renders every guide, as the test above: CI max 2,237 ms over 31 runs

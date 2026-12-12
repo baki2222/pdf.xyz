@@ -147,7 +147,7 @@ describe("the time-bound instrument, end to end through a child vitest", () => {
       /^time-bound pending: \d+ of at most 25 measure-only bounds/m,
     );
     expect(out).toMatch(
-      /hook headroom: 1 of 1 files spent more than 50% of their hooks. smallest timeout[^\n]*\n[^\n]*time-bound-chain\.fixture\.ts: \d+ ms in beforeAll\/afterAll[^\n]*against 3000 ms, the smallest timeout of its hooks \(1 of its own: 3000 ms\)/,
+      /hook headroom: 1 of 1 files spent more than 50% of their hooks. largest timeout[^\n]*\n[^\n]*time-bound-chain\.fixture\.ts: \d+ ms in beforeAll\/afterAll[^\n]*against 3000 ms, the largest timeout of its hooks \(1 of its own: 3000 ms\)/,
     );
     expect(out).not.toMatch(/::warning[^\n]*Hooks near/);
 

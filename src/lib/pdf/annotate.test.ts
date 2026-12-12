@@ -1,34 +1,60 @@
+// @native-canvas
 import { describe, expect, it } from "vitest";
 import { PDFDocument } from "pdf-lib";
 import { PdfEngineError } from "./engine";
 import {
-  annotatePdf,
   annotatedOutputName,
   arrowHeadSegments,
   clampOpacity,
-  displayedSize,
-  getAnnotatePageSizes,
-  isValidHexColor,
-  isWinAnsiEncodable,
-  noteFitIssues,
-  nonWinAnsiCharacters,
   parseHexColor,
   sanitizeNoteText,
-  toContentSpace,
-  validateAnnotations,
   wrapText,
-  type Annotation,
-  type NoteMetrics,
-  type PageFrame,
-  type PageSize,
 } from "./annotate";
+// Re-exported by annotate.ts until 2026-12-06 (audit annotate-pdf#6); read
+// from their own modules now that nothing else there needs them.
+import { isWinAnsiEncodable, nonWinAnsiCharacters } from "./winansi";
+import { displayedSize, toContentSpace, type PageFrame } from "./page-frame";
+import {
+  exportEditedPdf,
+  readExportFrames,
+  validateEditorObjects,
+} from "./editor-export";
+import { DEFAULT_TEXT_STYLE, type EditorObject } from "./editor/model";
 import { STAMP_POSITIONS, placeStamp, resolveAlign } from "./stamp";
+import { readAsViewer } from "@/tests/pdf-viewer-read";
+
+/**
+ * RETARGETED 2026-12-06 (audit annotate-pdf#6). The `validateAnnotations`,
+ * `annotatePdf`, `noteFitIssues` and `getAnnotatePageSizes` blocks below
+ * tested the Annotate PDF form's engine, which no shipped code had called
+ * since the page moved to the shared editor on 2026-10-24. The engine was
+ * deleted; each block now asks the SAME question of what the page really
+ * runs — `validateEditorObjects`, `exportEditedPdf` and `readExportFrames` —
+ * and says where the editor's answer differs from the form's.
+ */
 
 /** A blank PDF with the given page sizes (points). */
 async function blankPdf(sizes: [number, number][]): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   for (const [w, h] of sizes) doc.addPage([w, h]);
   return doc.save();
+}
+
+/** A note in the editor's frame (top-left origin, y down), as the page adds one. */
+function editorNote(over: Partial<EditorObject> = {}): EditorObject {
+  return {
+    id: "n",
+    kind: "note",
+    page: 0,
+    x: 20,
+    y: 40,
+    width: 240,
+    text: "See here",
+    fill: "#fef08a",
+    ...DEFAULT_TEXT_STYLE,
+    size: 12,
+    ...over,
+  } as EditorObject;
 }
 
 describe("annotatedOutputName", () => {
@@ -38,7 +64,9 @@ describe("annotatedOutputName", () => {
   });
 });
 
-describe("parseHexColor / isValidHexColor", () => {
+// isValidHexColor moved into edit.ts on 2026-12-06 (only its uncalled
+// engine used it); the rejection below reads the same through parseHexColor.
+describe("parseHexColor", () => {
   it("parses #rrggbb into 0–1 channels", () => {
     expect(parseHexColor("#ffffff")).toEqual({ r: 1, g: 1, b: 1 });
     expect(parseHexColor("#000000")).toEqual({ r: 0, g: 0, b: 0 });
@@ -53,7 +81,7 @@ describe("parseHexColor / isValidHexColor", () => {
   it("rejects invalid colors", () => {
     for (const bad of ["", "#12", "#12345", "#gggggg", "red", "#1234567"]) {
       expect(parseHexColor(bad)).toBeNull();
-      expect(isValidHexColor(bad)).toBe(false);
+      expect(parseHexColor(bad) !== null).toBe(false);
     }
     // Not a string at the type boundary.
     expect(parseHexColor(undefined as unknown as string)).toBeNull();
@@ -168,209 +196,165 @@ describe("arrowHeadSegments", () => {
   });
 });
 
-describe("validateAnnotations", () => {
-  const pages: PageSize[] = [
+describe("validateEditorObjects (was validateAnnotations)", () => {
+  // History: this block pinned the form's validator — page range, hex colour,
+  // opacity, finite numbers, non-empty shapes and text, and geometry that
+  // spills off the page, each with its own code. The editor picks colours and
+  // opacity from swatches and sliders, drops empty text before it validates
+  // (`exportEditedPdf`'s `hasWords`), and lets a box hang over the edge the
+  // way the overlay shows it. What it still refuses, and what this block now
+  // pins: a page the PDF does not have, a non-finite position, and an object
+  // with no part on its page — which a viewer would never show while the
+  // export reported it placed.
+  const frames = [
     { width: 612, height: 792 },
     { width: 400, height: 300 },
   ];
-  const highlight = (over: Partial<Annotation> = {}): Annotation =>
+  const textHeight = () => 14;
+  const highlight = (over: Partial<EditorObject> = {}): EditorObject =>
     ({
-      type: "highlight",
-      page: 1,
+      id: "h",
+      kind: "highlight",
+      page: 0,
       x: 100,
       y: 100,
       width: 200,
       height: 50,
       color: "#ffff00",
+      opacity: 0.4,
       ...over,
-    }) as Annotation;
+    }) as EditorObject;
+  const check = (objects: EditorObject[]) =>
+    validateEditorObjects(objects, frames, textHeight);
 
-  it("returns no issues for a valid set across the four types", () => {
-    const annotations: Annotation[] = [
+  it("returns no issues for a valid set across the four markup kinds", () => {
+    const objects: EditorObject[] = [
+      highlight({ id: "a", x: 10, y: 10, width: 50, height: 12 }),
       {
-        type: "highlight",
-        page: 1,
-        x: 10,
-        y: 10,
-        width: 50,
-        height: 12,
-        color: "#ff0",
-      },
-      {
-        type: "rect",
-        page: 1,
+        id: "b",
+        kind: "shape",
+        shape: "rect",
+        page: 0,
         x: 10,
         y: 30,
         width: 100,
         height: 40,
-        color: "#3b82f6",
+        stroke: "#3b82f6",
+        strokeWidth: 1.5,
+        fill: null,
+        opacity: 1,
       },
+      editorNote({ id: "c", page: 1, x: 20, y: 20 }),
       {
-        type: "note",
-        page: 2,
-        x: 20,
-        y: 200,
-        text: "See here",
-        color: "#111111",
-        size: 12,
-      },
-      {
-        type: "line",
-        page: 2,
+        id: "d",
+        kind: "line",
+        page: 1,
         x1: 0,
         y1: 0,
         x2: 100,
         y2: 80,
-        color: "#ef4444",
         arrow: true,
+        stroke: "#ef4444",
+        strokeWidth: 1.5,
+        opacity: 1,
       },
     ];
-    expect(validateAnnotations(annotations, pages)).toEqual([]);
+    expect(check(objects)).toEqual([]);
   });
 
   it("flags out-of-range and non-integer pages", () => {
-    expect(validateAnnotations([highlight({ page: 0 })], pages)[0]?.code).toBe(
-      "page-out-of-range",
-    );
-    expect(validateAnnotations([highlight({ page: 3 })], pages)[0]?.code).toBe(
-      "page-out-of-range",
-    );
-    expect(
-      validateAnnotations([highlight({ page: 1.5 })], pages)[0]?.code,
-    ).toBe("page-out-of-range");
+    // The editor's pages are 0-based: -1 and 2 are the form's 0 and 3.
+    for (const page of [-1, 2, 0.5]) {
+      expect(check([highlight({ page })])[0]?.message, `page ${page}`).toMatch(
+        /which this PDF does not have/,
+      );
+    }
   });
 
-  it("flags invalid colors and out-of-range opacity", () => {
-    expect(
-      validateAnnotations([highlight({ color: "not-a-color" })], pages)[0]
-        ?.code,
-    ).toBe("invalid-color");
-    expect(
-      validateAnnotations([highlight({ opacity: 2 })], pages)[0]?.code,
-    ).toBe("invalid-opacity");
-    expect(
-      validateAnnotations([highlight({ opacity: -0.1 })], pages)[0]?.code,
-    ).toBe("invalid-opacity");
+  it("flags non-finite positions and objects wholly off the page", () => {
+    expect(check([highlight({ x: Number.NaN })])[0]?.message).toMatch(
+      /invalid position/,
+    );
+    expect(check([highlight({ x: 700, width: 50 })])[0]?.message).toMatch(
+      /entirely off the page/,
+    );
+    expect(check([editorNote({ y: 900 })])[0]?.message).toMatch(
+      /entirely off the page/,
+    );
+    // CHANGED from the form: a box half over the edge is accepted, because
+    // the editor's overlay shows it clipped exactly where the page clips it.
+    expect(check([highlight({ x: 500, width: 200 })])).toEqual([]);
   });
 
-  it("flags non-finite, empty, and out-of-bounds rectangles", () => {
-    expect(
-      validateAnnotations([highlight({ x: Number.NaN })], pages)[0]?.code,
-    ).toBe("invalid");
-    expect(validateAnnotations([highlight({ width: 0 })], pages)[0]?.code).toBe(
-      "empty",
-    );
-    expect(
-      validateAnnotations([highlight({ x: 500, width: 200 })], pages)[0]?.code,
-    ).toBe("out-of-bounds");
-  });
-
-  it("flags empty note text and a note off the page", () => {
-    const note = (over: Partial<Annotation>): Annotation =>
-      ({
-        type: "note",
-        page: 1,
-        x: 10,
-        y: 10,
-        text: "hi",
-        color: "#000",
-        ...over,
-      }) as Annotation;
-    expect(validateAnnotations([note({ text: "   " })], pages)[0]?.code).toBe(
-      "empty",
-    );
-    expect(validateAnnotations([note({ x: 700 })], pages)[0]?.code).toBe(
-      "out-of-bounds",
-    );
-    expect(validateAnnotations([note({ size: 0 })], pages)[0]?.code).toBe(
-      "invalid",
-    );
-  });
-
-  it("flags a zero-length line and endpoints off the page", () => {
-    const line = (over: Partial<Annotation>): Annotation =>
-      ({
-        type: "line",
-        page: 1,
-        x1: 0,
-        y1: 0,
-        x2: 100,
-        y2: 100,
-        color: "#000",
-        ...over,
-      }) as Annotation;
-    expect(validateAnnotations([line({ x2: 0, y2: 0 })], pages)[0]?.code).toBe(
-      "empty",
-    );
-    expect(validateAnnotations([line({ x2: 900 })], pages)[0]?.code).toBe(
-      "out-of-bounds",
-    );
-  });
-
-  it("reports the offending index for each issue", () => {
-    const issues = validateAnnotations(
-      [highlight(), highlight({ width: 0 }), highlight({ page: 9 })],
-      pages,
-    );
-    expect(issues.map((issue) => issue.index)).toEqual([1, 2]);
+  it("reports the offending object for each issue", () => {
+    const issues = check([
+      highlight({ id: "ok" }),
+      highlight({ id: "off", x: 5000 }),
+      highlight({ id: "nopage", page: 9 }),
+    ]);
+    expect(issues.map((issue) => issue.id)).toEqual(["off", "nopage"]);
   });
 });
 
-describe("annotatePdf", () => {
-  it("flattens all four markup types, preserving page count and sizes", async () => {
+describe("exportEditedPdf (was annotatePdf)", () => {
+  it("flattens all four markup kinds, preserving page count and sizes", async () => {
     const sizes: [number, number][] = [
       [612, 792],
       [400, 300],
     ];
     const base = await blankPdf(sizes);
-    const annotations: Annotation[] = [
+    const objects: EditorObject[] = [
       {
-        type: "highlight",
-        page: 1,
+        id: "h",
+        kind: "highlight",
+        page: 0,
         x: 72,
-        y: 700,
+        y: 76,
         width: 200,
         height: 16,
         color: "#ffee00",
         opacity: 0.4,
       },
       {
-        type: "rect",
-        page: 1,
+        id: "r",
+        kind: "shape",
+        shape: "rect",
+        page: 0,
         x: 60,
-        y: 600,
+        y: 112,
         width: 240,
         height: 80,
-        color: "#3b82f6",
-        borderWidth: 2,
+        stroke: "#3b82f6",
+        strokeWidth: 2,
+        fill: null,
+        opacity: 1,
       },
+      editorNote({ page: 1, x: 24, y: 40, text: "Reviewed — looks good" }),
       {
-        type: "note",
-        page: 2,
-        x: 24,
-        y: 260,
-        text: "Reviewed — looks good",
-        color: "#111111",
-        size: 12,
-      },
-      {
-        type: "line",
-        page: 2,
+        id: "l",
+        kind: "line",
+        page: 1,
         x1: 20,
-        y1: 40,
+        y1: 260,
         x2: 300,
-        y2: 200,
-        color: "#ef4444",
-        thickness: 2,
+        y2: 100,
         arrow: true,
+        stroke: "#ef4444",
+        strokeWidth: 2,
+        opacity: 1,
       },
     ];
 
-    const result = await annotatePdf(base, annotations);
+    const result = await exportEditedPdf(base, objects);
 
     expect(result.pageCount).toBe(2);
-    expect(result.annotationCount).toBe(4);
-    expect(result.counts).toEqual({ highlight: 1, rect: 1, note: 1, line: 1 });
+    expect(result.objectCount).toBe(4);
+    expect(result.counts).toMatchObject({
+      highlight: 1,
+      shape: 1,
+      note: 1,
+      line: 1,
+    });
     // Adding content grows the file beyond the blank base.
     expect(result.bytes.byteLength).toBeGreaterThan(base.byteLength);
 
@@ -387,75 +371,69 @@ describe("annotatePdf", () => {
     // Inverted 2026-08-10. This asserted the export SUCCEEDED for
     // "Emoji 😀 and 日本語 note" — which it did, by writing "Emoji ? and ??? note"
     // into the user's contract and reporting "Markups applied". The test was
-    // agreeing with the bug.
+    // agreeing with the bug. Retargeted to the editor on 2026-12-06: the
+    // refusal is the same chooser's (`embedDrawingFont`).
     const base = await blankPdf([[300, 300]]);
     await expect(
-      annotatePdf(base, [
-        {
-          type: "note",
-          page: 1,
-          x: 20,
-          y: 150,
-          text: "Emoji 😀 and 日本語 note",
-          color: "#000000",
-          maxWidth: 260,
-        },
+      exportEditedPdf(base, [
+        editorNote({ text: "Emoji 😀 and 日本語 note", width: 260 }),
       ]),
     ).rejects.toThrow(PdfEngineError);
   });
 
   it("still draws a note whose characters the standard fonts cover", async () => {
     const base = await blankPdf([[300, 300]]);
-    const result = await annotatePdf(base, [
-      {
-        type: "note",
-        page: 1,
-        x: 20,
-        y: 150,
-        text: "Café — “note”",
-        color: "#000000",
-        maxWidth: 260,
-      },
+    const result = await exportEditedPdf(base, [
+      editorNote({ text: "Café — “note”", width: 260 }),
     ]);
     expect(result.counts.note).toBe(1);
     const out = await PDFDocument.load(result.bytes);
     expect(out.getPageCount()).toBe(1);
   });
 
-  it("rejects an empty markup list", async () => {
+  it("rejects an empty object list", async () => {
     const base = await blankPdf([[200, 200]]);
-    await expect(annotatePdf(base, [])).rejects.toBeInstanceOf(PdfEngineError);
+    await expect(exportEditedPdf(base, [])).rejects.toBeInstanceOf(
+      PdfEngineError,
+    );
   });
 
-  it("rejects invalid markups before saving", async () => {
+  it("rejects invalid objects before saving", async () => {
     const base = await blankPdf([[200, 100]]);
     await expect(
-      annotatePdf(base, [
+      exportEditedPdf(base, [
         {
-          type: "highlight",
-          page: 2,
-          x: 0,
-          y: 0,
-          width: 10,
-          height: 10,
-          color: "#000",
-        },
-      ]),
-    ).rejects.toThrow(/page 2 is out of range/);
-  });
-
-  it("rejects a file that isn't a PDF", async () => {
-    const notPdf = new TextEncoder().encode("this is not a pdf");
-    await expect(
-      annotatePdf(notPdf, [
-        {
-          type: "rect",
+          id: "h",
+          kind: "highlight",
           page: 1,
           x: 0,
           y: 0,
           width: 10,
           height: 10,
-          color: "#000",
+          color: "#000000",
+          opacity: 0.4,
+        },
+      ]),
+    ).rejects.toThrow(/page 2, which this PDF does not have/);
+  });
+
+  it("rejects a file that isn't a PDF", async () => {
+    const notPdf = new TextEncoder().encode("this is not a pdf");
+    await expect(
+      exportEditedPdf(notPdf, [
+        {
+          id: "r",
+          kind: "shape",
+          shape: "rect",
+          page: 0,
+          x: 0,
+          y: 0,
+          width: 10,
+          height: 10,
+          stroke: "#000000",
+          strokeWidth: 1,
+          fill: null,
+          opacity: 1,
         },
       ]),
     ).rejects.toBeInstanceOf(PdfEngineError);
@@ -550,73 +528,49 @@ describe("toContentSpace / displayedSize", () => {
   });
 });
 
-describe("noteFitIssues", () => {
-  // Plain metrics: every character 10 pt wide at size 10, ascent 8, descent 2.
-  const metrics: NoteMetrics = {
-    widthOfTextAtSize: (text, size) => text.length * size,
-    heightAtSize: (size, options) =>
-      options?.descender === false ? size * 0.8 : size,
-  };
-  const page: PageSize[] = [{ width: 200, height: 100 }];
-  const note = (over: Partial<Annotation>): Annotation =>
-    ({
-      type: "note",
-      page: 1,
-      x: 10,
-      y: 50,
-      text: "hello",
-      color: "#000",
-      size: 10,
-      ...over,
-    }) as Annotation;
+describe("a note's words stay inside its box (was noteFitIssues)", () => {
+  // History: `noteFitIssues` refused a form note whose words ran past an edge
+  // of the page, because the form placed a note by its anchor and the words
+  // went wherever the font took them — a page clips silently. The editor's
+  // note is a BOX: its words wrap inside the box's width
+  // (`editor/text.ts` `layoutText`) and the box grows down to hold them, so
+  // what the overlay shows is what is drawn. The property kept: no word of a
+  // note is drawn outside the box the reader placed. Read back from the saved
+  // file, not from our layout.
+  async function wordsOf(bytes: Uint8Array) {
+    return (await readAsViewer(bytes)).texts.filter((t) => t.str.trim());
+  }
 
-  it("POSITIVE CONTROL: a note that fits has no issue", () => {
-    expect(noteFitIssues([note({})], page, metrics)).toEqual([]);
-    // Right to the edge is still on the page: 10 + 19 * 10 = 200.
-    expect(
-      noteFitIssues([note({ text: "x".repeat(19) })], page, metrics),
-    ).toEqual([]);
+  it("POSITIVE CONTROL: a short note draws one line inside its box", async () => {
+    const base = await blankPdf([[400, 300]]);
+    const out = await exportEditedPdf(base, [
+      editorNote({ x: 20, width: 200, text: "hello" }),
+    ]);
+    const words = await wordsOf(out.bytes);
+    expect(words).toHaveLength(1);
+    expect(words[0]!.x).toBeGreaterThanOrEqual(20);
+    expect(words[0]!.x + words[0]!.width).toBeLessThanOrEqual(220);
   });
 
-  it("flags each edge by the amount the words leave the page", () => {
-    const [right] = noteFitIssues(
-      [note({ text: "x".repeat(20) })],
-      page,
-      metrics,
-    );
-    expect(right?.message).toMatch(/runs 10 pt past the right edge/);
-    const [top] = noteFitIssues([note({ y: 95 })], page, metrics);
-    expect(top?.message).toMatch(/rises 3 pt above the top edge/);
-    // Three lines at 11.8 pt spacing from y 20: last baseline 20 - 23.6,
-    // minus the 2 pt descent.
-    const [bottom] = noteFitIssues(
-      [note({ y: 20, text: "a\nb\nc" })],
-      page,
-      metrics,
-    );
-    expect(bottom?.message).toMatch(/runs 6 pt below the bottom edge/);
-  });
-
-  it("measures the wrapped lines, not the anchor", () => {
-    // Unwrapped, 30 characters run off a 200 pt page; wrapped at 100 pt they
-    // fit, three lines down from y 80.
-    const text = "aaaa bbbb cccc dddd eeee ffff";
-    expect(noteFitIssues([note({ text, y: 80 })], page, metrics)).toHaveLength(
-      1,
-    );
-    expect(
-      noteFitIssues([note({ text, y: 80, maxWidth: 100 })], page, metrics),
-    ).toEqual([]);
-  });
-
-  it("leaves invalid markups to validateAnnotations", () => {
-    expect(
-      noteFitIssues([note({ page: 5, text: "x".repeat(50) })], page, metrics),
-    ).toEqual([]);
+  it("wraps a long note inside its width instead of running past it", async () => {
+    const base = await blankPdf([[400, 300]]);
+    const text =
+      "This sentence is deliberately long enough that no reasonable wrap keeps it on one line";
+    const out = await exportEditedPdf(base, [
+      editorNote({ x: 20, width: 150, text }),
+    ]);
+    const words = await wordsOf(out.bytes);
+    // Health: it really wrapped — a reader that found one run would make the
+    // bound below vacuous for the wrong reason.
+    expect(words.length).toBeGreaterThan(2);
+    for (const w of words) {
+      expect(w.x).toBeGreaterThanOrEqual(20);
+      expect(w.x + w.width).toBeLessThanOrEqual(20 + 150 + 0.5);
+    }
   });
 });
 
-describe("getAnnotatePageSizes", () => {
+describe("readExportFrames (was getAnnotatePageSizes)", () => {
   // Rotated and cropped pages are pinned against what pdfjs displays, in
   // annotate.pdfjs.test.ts.
   it("reads each unrotated page's size", async () => {
@@ -624,7 +578,8 @@ describe("getAnnotatePageSizes", () => {
       [612, 792],
       [400, 300],
     ]);
-    expect(await getAnnotatePageSizes(base)).toEqual([
+    const frames = await readExportFrames(base);
+    expect(frames.map(({ width, height }) => ({ width, height }))).toEqual([
       { width: 612, height: 792 },
       { width: 400, height: 300 },
     ]);

@@ -40,7 +40,10 @@ import {
   setPageRotations,
 } from "@/lib/pdf/engine";
 import { editPdf, getEditPageSizes } from "@/lib/pdf/edit";
-import { getAnnotatePageSizes } from "@/lib/pdf/annotate";
+// RETARGETED 2026-12-06 (audit annotate-pdf#6): Annotate's page sizes were
+// `getAnnotatePageSizes`, the deleted form engine's; the Annotate PDF page
+// opens the shared editor, which sizes pages with `readExportFrames`.
+import { readExportFrames } from "@/lib/pdf/editor-export";
 import { DEFAULT_N_UP_OPTIONS, nUpPdf } from "@/lib/pdf/n-up";
 import { addPageNumbers } from "@/lib/pdf/page-numbers";
 import {
@@ -59,6 +62,12 @@ import { PNG_1PX } from "@/tests/pdf-text-fixtures";
 import { simplePdf } from "./conversion-out.fixtures";
 import { PAGE_STRUCTURE_FIXTURES } from "./page-structure.fixtures";
 import { STAMPING_INPUTS } from "./stamping.fixtures";
+
+const annotatePageSizes = async (bytes: Uint8Array) =>
+  (await readExportFrames(bytes)).map(({ width, height }) => ({
+    width,
+    height,
+  }));
 
 const T = 30_000;
 
@@ -296,7 +305,7 @@ describe("STAMP-08 / EDIT-07: /Rotate not a multiple of 90 reads as 0", () => {
         expect(seen.rotate, id).toBe(0);
         const want = [seen.viewport];
         expect(await getEditPageSizes(bytes), id).toEqual(want);
-        expect(await getAnnotatePageSizes(bytes), id).toEqual(want);
+        expect(await annotatePageSizes(bytes), id).toEqual(want);
 
         // through the consumer: text placed near the visible top-left
         const { width, height } = seen.viewport;
@@ -355,7 +364,7 @@ describe("EDIT-06: zero-area boxes measure as the viewer's fallback page", () =>
           0,
         );
         expect(await getEditPageSizes(bytes), id).toEqual(want);
-        expect(await getAnnotatePageSizes(bytes), id).toEqual(want);
+        expect(await annotatePageSizes(bytes), id).toEqual(want);
         const out = await editPdf(bytes, [
           {
             type: "rect",

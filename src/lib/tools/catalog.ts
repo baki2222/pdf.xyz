@@ -1,6 +1,5 @@
 import type { Tool } from "./types";
 import { MAX_IMAGE_MB, MAX_SOURCE_MB } from "./limits";
-import { RASTER_RESOLUTION_DPIS as RESOLUTION_DPIS } from "@/lib/pdf/raster-format";
 import { PDF_A_STANDARD } from "@/lib/jobs/pdfa-results";
 
 /**
@@ -605,7 +604,7 @@ export const tools: Tool[] = [
     tagline: "Render pages as JPG images.",
     cardSummary: "Turn each page into a JPG image.",
     description:
-      "Export every PDF page, or just the ones you pick, as a high-resolution JPG image in colour or grayscale — rendered right in your browser.",
+      "Export every PDF page, or just the ones you pick, as a high-resolution JPG image in colour, grayscale or black and white — rendered in your browser.",
     category: "convert-from",
     icon: "jpg",
     processing: "client",
@@ -629,7 +628,13 @@ export const tools: Tool[] = [
       // ("PDF to PNG names the transparent background it offers") holds them
       // to RASTER_BACKGROUNDS, and render-transparent.test.ts reads the
       // pixels.
-      `Render PDF pages as crisp, lossless PNG images on a white or transparent background, at ${RESOLUTION_DPIS} DPI — right in your browser, so the file stays on your device.`,
+      //
+      // Review 2026-12-06: it said "at ${RESOLUTION_DPIS} DPI", imported from
+      // raster-format.ts, and named no colour choice; Black & white joined the
+      // runner. tool-page-substance.test.ts ("both raster descriptions name
+      // every Colour choice") ties the words to RASTER_COLORS, and the DPI is
+      // no longer spelled here, so the catalogue imports nothing for it.
+      "Render PDF pages as crisp, lossless PNG images on a white or transparent background, in colour, grayscale or black and white, at a DPI you choose, in your browser.",
     category: "convert-from",
     icon: "png",
     processing: "client",

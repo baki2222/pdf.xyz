@@ -48,7 +48,8 @@ import { addPageNumbers } from "./page-numbers";
 import { addHeaderFooter } from "./header-footer";
 import { textToPdf } from "./text-to-pdf";
 import { markdownToPdf } from "./markdown-to-pdf";
-import { annotatePdf } from "./annotate";
+import { exportEditedPdf } from "./editor-export";
+import { DEFAULT_TEXT_STYLE } from "./editor/model";
 import { signPdf } from "./signature";
 import {
   embedDrawingFont,
@@ -306,14 +307,22 @@ describe("every text tool reaches the same font chooser", () => {
   }, 30_000);
 
   it("annotate writes a Chinese note as outlines", async () => {
-    const result = await annotatePdf(await blankPdf(), [
+    // RETARGETED 2026-12-06 (audit annotate-pdf#6): this ran `annotatePdf`,
+    // the Annotate PDF form's engine, unreachable since the page moved to
+    // the shared editor on 2026-10-24. The note is now the editor's, as the
+    // page adds it — same text, same size, same proof.
+    const result = await exportEditedPdf(await blankPdf(), [
       {
-        type: "note",
-        page: 1,
-        color: "#101010",
+        id: "n",
+        kind: "note",
+        page: 0,
         x: 20,
-        y: 200,
+        y: 100,
+        width: 200,
         text: "机密文件",
+        fill: "#fef08a",
+        ...DEFAULT_TEXT_STYLE,
+        color: "#101010",
         size: 14,
       },
     ]);

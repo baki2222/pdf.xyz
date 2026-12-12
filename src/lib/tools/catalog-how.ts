@@ -190,8 +190,8 @@ export const TOOL_HOW: Readonly<Record<string, readonly string[]>> = {
   // are what it renders; these are the catalogue's short form of them.
   "scan-to-pdf": [
     "Take a photo of each page with your phone's camera, or add photos you already have — they stay on your device.",
-    "Put the pages in order, rotate any that came out sideways, and pick Original, Document or Black & white.",
-    "Choose A4, US Letter or Fit to photo, then create and download one PDF.",
+    "Put the pages in order, rotate any that came out sideways, and pick Original, Document or Black & white for every page or one page at a time.",
+    "Choose the page size, margin and orientation, then create and download one PDF.",
   ],
   // Two files, in an order that matters: the comparison reports lines only
   // in the FIRST as removed and lines only in the SECOND as added.

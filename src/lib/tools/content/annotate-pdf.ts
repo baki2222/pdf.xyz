@@ -73,7 +73,9 @@ function listOf(items: readonly string[], joiner = "and"): string {
  *  - Notes: typed on the page, wrapped in their box, on a coloured paper;
  *    each note's text chooses its OWN face (`embedDrawingFont` per object),
  *    WAS "Every note in one Apply shares a single font" until 2026-10-24 —
- *    true of `annotatePdf`'s batch font, false of the editor. A single note
+ *    true of the old form's engine (`annotatePdf`, deleted from
+ *    `annotate.ts` on 2026-12-06, audit annotate-pdf#6), false of the
+ *    editor. A single note
  *    mixing two non-Latin scripts is still refused ("This text mixes …"), and
  *    characters no shipped face draws are refused by name
  *    (`refuseUncovered`), right-to-left scripts with that reason.

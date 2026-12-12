@@ -61,14 +61,66 @@ export const RESIZE_MODES: readonly {
   },
 ];
 
-export type ResizeSizeId = "a4" | "letter" | "legal" | "a3" | "a5" | "custom";
+export type ResizeSizeId =
+  "a4" | "letter" | "legal" | "a3" | "a5" | ResizeOnlySizeId | "custom";
 
-/** The named targets — the same table Image to PDF draws its pages from. */
+/** Sizes only Resize offers (audit resize-pdf#5, 2026-11-06). */
+type ResizeOnlySizeId = "a6" | "a2" | "a1" | "a0" | "tabloid" | "executive";
+
+/** Millimetres to points, rounded as Image to PDF's table rounds them. */
+const mm = (value: number) => Math.round(((value * 72) / 25.4) * 100) / 100;
+
+/**
+ * Resize's OWN sizes, after the five it shares with Image to PDF. Kept here,
+ * not in `IMAGE_PAGE_SIZES`: that table is on OCR's first load and feeds the
+ * scan and image tools, which have no use for a poster or an A0 sheet.
+ * Tabloid and Ledger are one sheet, 11 × 17 in, upright or turned; turning
+ * is the Orientation control's job, so it is one entry.
+ */
+const RESIZE_ONLY_SIZES: readonly {
+  id: ResizeOnlySizeId;
+  label: string;
+  size: { width: number; height: number };
+}[] = [
+  { id: "a6", label: "A6", size: { width: mm(105), height: mm(148) } },
+  { id: "a2", label: "A2", size: { width: mm(420), height: mm(594) } },
+  { id: "a1", label: "A1", size: { width: mm(594), height: mm(841) } },
+  { id: "a0", label: "A0", size: { width: mm(841), height: mm(1189) } },
+  {
+    id: "tabloid",
+    label: "Tabloid / Ledger",
+    size: { width: 792, height: 1224 },
+  },
+  { id: "executive", label: "Executive", size: { width: 522, height: 756 } },
+];
+
+/**
+ * The named targets: the five Image to PDF draws its pages from (the same
+ * table, so the two tools agree about A4) and Resize's own, in the order the
+ * chips show them: A4 (the default) first, then the US sheets together,
+ * then the other A sizes from large to small.
+ */
 export const RESIZE_SIZES: readonly {
   id: Exclude<ResizeSizeId, "custom">;
   label: string;
   size: { width: number; height: number };
-}[] = (["a4", "letter", "legal", "a3", "a5"] as const).map((id) => {
+}[] = (
+  [
+    "a4",
+    "letter",
+    "legal",
+    "tabloid",
+    "executive",
+    "a0",
+    "a1",
+    "a2",
+    "a3",
+    "a5",
+    "a6",
+  ] as const
+).map((id) => {
+  const own = RESIZE_ONLY_SIZES.find((s) => s.id === id);
+  if (own) return own;
   const found = IMAGE_PAGE_SIZES.find((s) => s.id === id);
   if (!found?.size) throw new Error(`resize: no page size "${id}"`);
   return { id, label: found.label, size: found.size };

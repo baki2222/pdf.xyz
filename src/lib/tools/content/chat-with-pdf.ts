@@ -31,7 +31,10 @@ import {
  *    until the answer was back, until 2026-10-07),
  *    "Remove" beside the file name, the conversation list rendered ABOVE the
  *    question box, the per-answer download button labelled with the ZIP name,
- *    the ContextNote rendered between the box and the button, and that the
+ *    the ContextNote rendered between the box and the button, the starter
+ *    question buttons under an empty box before the first question
+ *    (`chat-starter-questions.ts`, since 2026-12-06, audit chat-with-pdf#6:
+ *    a click fills the box and sends nothing), and that the
  *    builder (drop zone included) renders at once while asking waits for the
  *    badge to read "Secure server" (WP-10);
  *  - src/lib/workers/chat-with-pdf/engine.ts — selectable text only (no OCR,
@@ -193,7 +196,7 @@ const content: ToolContent = {
     },
     {
       title: "Type your question",
-      body: `Write it in the Your question box in plain language, up to ${QUESTION_CHARS} characters, and press Ask the PDF. While it runs, the button says where the job is (Uploading your file…, Waiting for our server…, Answering…, Downloading the result…) until the answer package is back in the page.`,
+      body: `Write it in the Your question box in plain language, up to ${QUESTION_CHARS} characters, or pick one of the example questions under the box (such as List the key dates and amounts) to fill it in, and press Ask the PDF. Picking an example sends nothing until you press Ask the PDF. While it runs, the button says where the job is (Uploading your file…, Waiting for our server…, Answering…, Downloading the result…) until the answer package is back in the page.`,
     },
     {
       title: "Read the answer and its citations",

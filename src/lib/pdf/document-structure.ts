@@ -40,9 +40,17 @@ import type { PdfLibModule } from "./pdf-lib";
  * not carried into a merge. Measured at d4b37dd, a merge kept no bookmarks at
  * all; pinned in page-copy.test.ts ("every file's bookmarks, in file order").
  *
- * Deliberately NOT carried: custom `/Info` keys, the XMP `/Metadata` stream
- * (it describes the whole source and would need rewriting, not copying), the
- * structure tree of a tagged PDF, embedded files, and document JavaScript.
+ * Attached files and the XMP `/Metadata` packet are carried only when the
+ * caller opts in (`AssembleOptions.keepAttachments`; audit remove-pages#5,
+ * 2026-12-06): Delete, Extract, Split and Organize do, rebuilding each file
+ * specification and the packet from their parts, the packet's producer,
+ * creator tool, dates and title rewritten to match the output. Redaction does
+ * not (it never checked what an attachment holds), nor does Split in Half.
+ * Until then this said both were "deliberately NOT carried", and every page
+ * tool dropped an e-invoice's XML.
+ *
+ * Deliberately NOT carried: custom `/Info` keys, the structure tree of a
+ * tagged PDF, and document JavaScript.
  * That is a subset's trade, so a plan that removes NO page never comes here:
  * Rotate PDF, and Organize when only rotations changed, rotate the file in
  * place (`organizePages`; pinned in page-copy.test.ts "removes no page" and
@@ -252,7 +260,8 @@ const INFO_KEYS = ["Title", "Author", "Subject", "Keywords"];
 /**
  * Carry the document's title, author, subject and keywords, its `/Lang`, its
  * bookmarks (pruned to the kept pages) and its page labels (each kept page
- * keeps its own).
+ * keeps its own). Attached files and the XMP packet are carried by
+ * `attachment-carry.ts`, which `page-copy.ts` loads only when asked.
  */
 export function carryDocumentStructure(
   lib: PdfLibModule,
@@ -261,6 +270,21 @@ export function carryDocumentStructure(
   keptIndices: number[],
   resolve: DestinationResolver,
   map: DestinationMapper,
+): void {
+  carryInfoAndLang(lib, src, out);
+  carryOutlines(lib, out, [{ src, resolve, map }]);
+  carryPageLabels(lib, src, out, keptIndices);
+}
+
+/**
+ * The source's title, author, subject and keywords, as it wrote them, and its
+ * `/Lang`. Exported (2026-12-06, audit n-up-pdf#5) for Multiple Pages per
+ * Sheet, whose sheets are new pages and so take no page labels.
+ */
+export function carryInfoAndLang(
+  lib: PdfLibModule,
+  src: PDFDocument,
+  out: PDFDocument,
 ): void {
   const { PDFDict, PDFName, PDFString, PDFHexString } = lib;
   const text = (value: PDFObject | undefined) => {
@@ -286,9 +310,6 @@ export function carryDocumentStructure(
   }
   const lang = text(src.catalog.get(PDFName.of("Lang")));
   if (lang) out.catalog.set(PDFName.of("Lang"), lang);
-
-  carryOutlines(lib, out, [{ src, resolve, map }]);
-  carryPageLabels(lib, src, out, keptIndices);
 }
 
 /** One source of a merge, with its own named destinations and page map. */

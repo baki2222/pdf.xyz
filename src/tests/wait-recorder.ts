@@ -45,6 +45,38 @@ function buffer(): WaitRecord[] {
   return (g[BUFFER] ??= []);
 }
 
+const INTENDED = Symbol.for("pdfxyz.waitIntended");
+type IntendedSlot = Record<symbol, string | undefined>;
+
+/** The reason set by the `intendTimeout` call now running, if any. */
+function intendedNow(): string | undefined {
+  return (globalThis as unknown as IntendedSlot)[INTENDED];
+}
+
+/**
+ * Starts waits that are MEANT to time out: every wait whose call starts
+ * while `start` runs (synchronously) is recorded with `intended: reason`,
+ * and the report says "timed out as intended" for it instead of "TIMED
+ * OUT" — or, if it did not time out, names it as a self-test gone blind.
+ * Returns what `start` returns (typically the wait's promise, unawaited).
+ *
+ * Scoped to the synchronous start on purpose: both recorders read the call
+ * site from the stack before their first `await`, and they read this slot
+ * at the same moment, so a wait started later, by anything, is an ordinary
+ * one. On a global slot, like the buffer, for the same reason (one realm
+ * per worker under `isolate: false`).
+ */
+export function intendTimeout<T>(reason: string, start: () => T): T {
+  const slot = globalThis as unknown as IntendedSlot;
+  const before = slot[INTENDED];
+  slot[INTENDED] = reason;
+  try {
+    return start();
+  } finally {
+    slot[INTENDED] = before;
+  }
+}
+
 /** The first frame in a test file, or under src/tests or e2e, that is not this machinery. */
 export function waitCallSite(
   stack: string,
@@ -85,6 +117,7 @@ export function installWaitRecorder(): boolean {
     const stack = new Error().stack ?? "";
     Error.stackTraceLimit = limit;
     const site = waitCallSite(stack);
+    const intended = intendedNow();
     const defaultTimeoutMs = getConfig().asyncUtilTimeout;
     const started = performance.now();
     let rejected = true;
@@ -99,6 +132,7 @@ export function installWaitRecorder(): boolean {
           ...site,
           defaultTimeoutMs,
           rejected,
+          ...(intended === undefined ? {} : { intended }),
         });
     }
   };
@@ -126,6 +160,7 @@ export function installViWaitRecorder(v: { waitFor: unknown }): boolean {
     const stack = new Error().stack ?? "";
     Error.stackTraceLimit = limit;
     const site = waitCallSite(stack);
+    const intended = intendedNow();
     const started = performance.now();
     let rejected = true;
     try {
@@ -140,12 +175,22 @@ export function installViWaitRecorder(v: { waitFor: unknown }): boolean {
           defaultTimeoutMs: VI_WAIT_FOR_DEFAULT_MS,
           rejected,
           via: "vi.waitFor",
+          ...(intended === undefined ? {} : { intended }),
         });
     }
   };
   wrapper[VI_MARK] = true;
   v.waitFor = wrapper;
   return true;
+}
+
+/**
+ * The records since the last drain, left in place for the report: a test
+ * that checks its own wait's record (drop-sheets-live.test.tsx) reads them
+ * here, and `afterEach` still drains them into the test's meta.
+ */
+export function peekWaitRecords(): readonly WaitRecord[] {
+  return [...buffer()];
 }
 
 /** The records since the last drain (one test's worth, from `afterEach`). */

@@ -32,6 +32,12 @@ import { MERGE_ACCEPT, partitionMergeFiles } from "./merge-inputs";
 // A JPG or PNG becomes a one-page PDF (audit merge-pdf#4): the step loads
 // when the first photo arrives, not with the page.
 const loadMergeImages = () => import("./merge-images");
+// "Make every page the same size" (audit merge-pdf#7): the resizer and its
+// size table load when the box is ticked, never with the page.
+type SameSizeLib = typeof import("@/lib/pdf/merge-same-size");
+const loadSameSize = () => import("@/lib/pdf/merge-same-size");
+import type { MergePageSizeId } from "@/lib/pdf/merge-same-size";
+import { regionalChoice, useRegionalPaper } from "../use-regional-paper";
 import {
   MERGE_MODE_LABEL,
   MERGE_MODES,
@@ -50,6 +56,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { cn, formatBytes } from "@/lib/utils";
 import { NAME_WRAP } from "@/components/ui/name-wrap";
 import {
+  ChipButton,
   Dropzone,
   ErrorNote,
   ResultPanel,
@@ -186,6 +193,13 @@ export function MergeRunner() {
   const blankId = useId();
   const [fileNames, setFileNames] = useState(false);
   const fileNamesId = useId();
+  // One page size for the whole file, off until ticked. The size starts on
+  // the browser region's paper until one is pressed.
+  const [sameSize, setSameSize] = useState(false);
+  const [sameSizeLib, setSameSizeLib] = useState<SameSizeLib | null>(null);
+  const [pageSize, setPageSize] = useState<MergePageSizeId | null>(null);
+  const regionalPaper = useRegionalPaper();
+  const sameSizeId = useId();
   // How the pages are ordered: one file after another (the merge it always
   // was), or one page from each file in turn.
   const [mode, setMode] = useState<MergeMode>("append");
@@ -600,68 +614,79 @@ export function MergeRunner() {
   const stashMixed = beyond && arrange.filesInterleave(stash);
   const firstError = items.find((item) => errorOf(item) !== null);
 
+  const chosenPageSize = (lib: SameSizeLib): MergePageSizeId =>
+    pageSize ?? regionalChoice(lib.MERGE_PAGE_SIZES, regionalPaper);
+
   const onMerge = () =>
     run(async () => {
-      if (alternate) {
-        // Loaded with the mode, not with the page: the default merge never
-        // pays for it.
-        const { mergeAlternating } = await import("@/lib/pdf/merge-alternate");
-        const bytes = await mergeAlternating(
-          items.map((i) => i.bytes),
-          {
-            ...(selections.some((s) => s.pages)
-              ? { pages: selections.map((s) => s.pages ?? undefined) }
-              : {}),
-            reverse: items.map((i) => i.reverse),
-          },
-        );
-        return { bytes, contentsPages: 0, blankPages: 0 };
-      }
-      let contentsPages = 0;
-      let blankPages = 0;
-      // Arrange pages: the files in the order their first pages appear (the
-      // engine requires it) and the page order, turns included.
-      const payload = view ? view.lib.mergePayload(view.pages) : null;
-      const list = payload
-        ? payload.fileIds.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []))
-        : items;
-      const bytes = await mergePdfs(
-        list.map((i) => i.bytes),
+      const merged = await mergeFiles();
+      if (!sameSize) return merged;
+      const lib = sameSizeLib ?? (await loadSameSize());
+      return {
+        ...merged,
+        bytes: await lib.makePagesSameSize(merged.bytes, chosenPageSize(lib)),
+      };
+    });
+
+  const mergeFiles = async () => {
+    if (alternate) {
+      // Loaded with the mode, not with the page: the default merge never
+      // pays for it.
+      const { mergeAlternating } = await import("@/lib/pdf/merge-alternate");
+      const bytes = await mergeAlternating(
+        items.map((i) => i.bytes),
         {
-          // The defaults are passed as nothing at all, so a merge with no
-          // option changed is the merge it always was.
-          ...(payload
-            ? { order: payload.order }
-            : selections.some((s) => s.pages)
-              ? { pages: selections.map((s) => s.pages ?? undefined) }
-              : {}),
-          // An option greyed out while files mix is never sent.
-          ...(fileBookmarks && !groupedOnly
-            ? { fileBookmarks: list.map((i) => baseName(i.name)) }
+          ...(selections.some((s) => s.pages)
+            ? { pages: selections.map((s) => s.pages ?? undefined) }
             : {}),
-          ...(contentsPage && !groupedOnly
-            ? {
-                contentsPage: list.map((i) => baseName(i.name)),
-                onContentsPages: (n: number) => {
-                  contentsPages = n;
-                },
-              }
-            : {}),
-          ...(fileNames
-            ? { fileNames: list.map((i) => baseName(i.name)) }
-            : {}),
-          ...(blankAfterOdd && !groupedOnly
-            ? {
-                blankAfterOdd: true,
-                onBlankPages: (n: number) => {
-                  blankPages = n;
-                },
-              }
-            : {}),
+          reverse: items.map((i) => i.reverse),
         },
       );
-      return { bytes, contentsPages, blankPages };
-    });
+      return { bytes, contentsPages: 0, blankPages: 0 };
+    }
+    let contentsPages = 0;
+    let blankPages = 0;
+    // Arrange pages: the files in the order their first pages appear (the
+    // engine requires it) and the page order, turns included.
+    const payload = view ? view.lib.mergePayload(view.pages) : null;
+    const list = payload
+      ? payload.fileIds.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []))
+      : items;
+    const bytes = await mergePdfs(
+      list.map((i) => i.bytes),
+      {
+        // The defaults are passed as nothing at all, so a merge with no
+        // option changed is the merge it always was.
+        ...(payload
+          ? { order: payload.order }
+          : selections.some((s) => s.pages)
+            ? { pages: selections.map((s) => s.pages ?? undefined) }
+            : {}),
+        // An option greyed out while files mix is never sent.
+        ...(fileBookmarks && !groupedOnly
+          ? { fileBookmarks: list.map((i) => baseName(i.name)) }
+          : {}),
+        ...(contentsPage && !groupedOnly
+          ? {
+              contentsPage: list.map((i) => baseName(i.name)),
+              onContentsPages: (n: number) => {
+                contentsPages = n;
+              },
+            }
+          : {}),
+        ...(fileNames ? { fileNames: list.map((i) => baseName(i.name)) } : {}),
+        ...(blankAfterOdd && !groupedOnly
+          ? {
+              blankAfterOdd: true,
+              onBlankPages: (n: number) => {
+                blankPages = n;
+              },
+            }
+          : {}),
+      },
+    );
+    return { bytes, contentsPages, blankPages };
+  };
 
   const totalPages = view
     ? view.lib.keptPages(view.pages).length
@@ -1186,6 +1211,52 @@ export function MergeRunner() {
             </span>
           </label>
         </>
+      )}
+
+      <label
+        htmlFor={sameSizeId}
+        className="text-fg flex items-start gap-2 text-sm"
+      >
+        <input
+          id={sameSizeId}
+          type="checkbox"
+          checked={sameSize}
+          onChange={(e) => {
+            const on = e.target.checked;
+            setSameSize(on);
+            if (on && !sameSizeLib)
+              loadSameSize()
+                .then((lib) => setSameSizeLib(() => lib))
+                .catch(() => {});
+          }}
+          className="mt-0.5"
+        />
+        <span>
+          Make every page the same size
+          <span className="text-muted block text-xs">
+            Every page of the merged PDF becomes the size you pick, upright,
+            with its content scaled to fit and centred. A page of another shape
+            gets white space around it.
+          </span>
+        </span>
+      </label>
+      {sameSize && sameSizeLib && (
+        <div
+          role="group"
+          aria-label="Page size for every page"
+          className="flex flex-wrap gap-2 pl-6"
+        >
+          {sameSizeLib.MERGE_PAGE_SIZES.map((size) => (
+            <ChipButton
+              key={size.id}
+              onClick={() => setPageSize(size.id)}
+              disabled={busy}
+              active={size.id === chosenPageSize(sameSizeLib)}
+            >
+              {size.label}
+            </ChipButton>
+          ))}
+        </div>
       )}
 
       {rejectionsPanel}

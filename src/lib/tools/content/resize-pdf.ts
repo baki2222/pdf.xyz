@@ -1,6 +1,10 @@
 import type { ToolContent } from "./types";
 import { RUNNER_FILE_CEILINGS } from "@/lib/tools/file-ceilings";
-import { MAX_RESIZE_SIDE_PT, MIN_RESIZE_SIDE_PT } from "@/lib/pdf/resize";
+import {
+  MAX_RESIZE_SIDE_PT,
+  MIN_RESIZE_SIDE_PT,
+  RESIZE_SIZES,
+} from "@/lib/pdf/resize";
 import { PT_PER_INCH } from "@/lib/pdf/page-geometry";
 import { SETTINGS_BATCH_TOOLS, batchLimitsSentence } from "@/lib/batch/tools";
 
@@ -8,6 +12,11 @@ import { SETTINGS_BATCH_TOOLS, batchLimitsSentence } from "@/lib/batch/tools";
 const MAX_MB = Math.round(RUNNER_FILE_CEILINGS.resize / (1024 * 1024));
 const MIN_IN = MIN_RESIZE_SIDE_PT / PT_PER_INCH;
 const MAX_IN = MAX_RESIZE_SIDE_PT / PT_PER_INCH;
+// The named sizes as the runner's chips label them, read from the list the
+// chips are drawn from, so a size added there is named here too.
+const SIZE_NAMES = new Intl.ListFormat("en", { type: "disjunction" }).format(
+  RESIZE_SIZES.map((s) => s.label),
+);
 
 const content: ToolContent = {
   slug: "resize-pdf",
@@ -15,10 +24,10 @@ const content: ToolContent = {
   seoTitle: "Resize PDF Pages to A4 or Letter — No Upload",
 
   metaDescription:
-    "Change a PDF's page size to A4, US Letter, Legal, A3, A5 or a custom size, scaling the content to fit or changing only the canvas. Runs in your browser.",
+    "Change a PDF's page size to A4, US Letter, A3, A0, Tabloid or a custom size, scaling the content to fit or changing only the canvas. Runs in your browser.",
 
   intro: [
-    "Resize PDF changes the size of a PDF's pages. The common case is paper: a document laid out on US Letter has to print on A4 in Europe, or the other way round, without its edges being cut off. Pick A4, US Letter, US Legal, A3 or A5, or type a custom width and height in millimetres, inches or points, then choose whether every page changes or only the pages you list.",
+    `Resize PDF changes the size of a PDF's pages. The common case is paper: a document laid out on US Letter has to print on A4 in Europe, or the other way round, without its edges being cut off. Pick ${SIZE_NAMES}, or type a custom width and height in millimetres, inches or points, then choose whether every page changes or only the pages you list.`,
     `There are two ways to resize. Scale content to fit gives the page the new size and scales what is on it, up or down, to fit inside it, centred and with its proportions kept, so nothing is cut off and nothing is stretched. Links, comments and form fields are moved and scaled along with the content, so they stay on the words they belong to. Change canvas only keeps the content at its size and grows or shrinks the page around it, centred: a bigger page gains blank margin, and on a smaller one whatever falls outside is hidden, though still in the file, much as Crop PDF hides it. With Scale content to fit, margins keep the content a set distance from the new edges; with Change canvas only, the content is centred inside them, and content larger than the room they leave still runs past them to the edge. A Preview draws a page as it will come out, with the new paper's outline, the blank bands of a fit and the strip a smaller canvas hides, before you download. Each side must be between ${MIN_IN} and ${MAX_IN} inches.`,
     `It runs in your browser with pdf-lib, with no upload: the PDF is not sent anywhere. The file gate refuses PDFs over ${MAX_MB} MB. Text stays text and images are not re-compressed: the page's own drawing is kept and only placed differently. A page that a reader shows turned (one with a rotation set, as Rotate PDF writes) gets the new size the way it is displayed, so a landscape page becomes a landscape A4 page.`,
   ],
@@ -53,7 +62,7 @@ const content: ToolContent = {
     },
     {
       title: "Pick the new page size",
-      body: "Choose A4, US Letter, US Legal, A3 or A5 under New page size, or “Custom” to type a width and height in mm, in or pt. Under Orientation, Match each page keeps each page's own portrait or landscape shape; Portrait or Landscape makes them all one.",
+      body: `Choose ${SIZE_NAMES} under New page size, or “Custom” to type a width and height in mm, in or pt. Under Orientation, Match each page keeps each page's own portrait or landscape shape; Portrait or Landscape makes them all one.`,
     },
     {
       title: "Choose how to resize",

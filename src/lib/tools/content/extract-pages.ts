@@ -126,7 +126,7 @@ const content: ToolContent = {
     },
     {
       q: "Which page-number formats does the range field accept?",
-      a: "Single pages (5), inclusive ranges (1-3), and open ranges that run to the last page (8-) or from the first (-4), with a comma between entries; a space on its own does not separate two pages. Overlaps are merged, so 1-3, 2 selects three pages. A page past the end, a 0, or a backwards range like 7-3 is refused, and the note under the box quotes the entry it could not use. Applying a range replaces the current selection, which you can then fine-tune by clicking thumbnails.",
+      a: "Single pages (5), inclusive ranges (1-3), and open ranges that run to the last page (8-) or from the first (-4), separated by commas, semicolons or spaces, so 1 3 5 picks three pages. A range pasted from a document with a long dash between the numbers reads the same as one typed with a hyphen, and 1 - 3 with spaces round the dash is still one range. Overlaps are merged, so 1-3, 2 selects three pages. A page past the end, a 0, or a backwards range like 7-3 is refused, and the note under the box quotes the entry it could not use. Applying a range replaces the current selection, which you can then fine-tune by clicking thumbnails.",
     },
     {
       q: "How do I save each page as its own PDF?",

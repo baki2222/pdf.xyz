@@ -111,15 +111,10 @@ export type EditOpType = (typeof EDIT_OP_TYPES)[number];
 // EDIT_OP_LABEL and EDIT_OP_FACT (the form's button labels and the tool
 // page's phrases for these four) were removed with the form on 2026-10-24.
 
-/**
- * The Annotate PDF form's markup kinds, which `annotate.ts` (its engine)
- * still types. Not what the Annotate PDF page offers since 2026-10-24 — it
- * opens the shared editor, and its page counts {@link MARKUP_KINDS}. The
- * form's button labels and the page's phrases for these four
- * (ANNOTATION_LABEL, ANNOTATION_FACT) were removed with it.
- */
-export const ANNOTATION_TYPES = ["highlight", "rect", "note", "line"] as const;
-export type AnnotationType = (typeof ANNOTATION_TYPES)[number];
+// ANNOTATION_TYPES (the Annotate PDF form's four markup kinds, typed by
+// annotate.ts's engine) was removed with that engine on 2026-12-06 (audit
+// annotate-pdf#6). The Annotate PDF page opens the shared editor and counts
+// {@link MARKUP_KINDS}; the form itself went on 2026-10-24.
 
 /** Create Forms — the field kinds the builder can create, in the order it offers them. */
 export const NEW_FIELD_TYPES = [
@@ -253,7 +248,7 @@ export const SIGNATURE_SOURCE_FACT: Record<SignatureSource, string> = {
   // them separately is how the page reached "five".
   type: /* @__PURE__ */ typedStylesFact(),
   // "pick", not "upload": the image never leaves the device (in-browser tool).
-  upload: "pick a PNG or JPG image",
+  upload: "pick a PNG, JPG or WebP image",
 };
 
 /*
