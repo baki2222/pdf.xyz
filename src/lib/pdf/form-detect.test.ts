@@ -1,4 +1,9 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import vm from "node:vm";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { expectRatioBelow } from "@/tests/time-bound";
 import { validateFormFields } from "./create-forms";
 import {
   DETECT,
@@ -207,35 +212,338 @@ function interleavedBest<T>(fns: readonly (() => T)[], reps = 3): Timed<T>[] {
   return out;
 }
 
-/**
- * `num / den` under `bound`; each side is one timed function or the sum of
- * several. On GitHub Actions the ratio is printed, pass or fail, as
- * `[time-bound] <name>: ratio X (bound B)` (the convention of
- * src/tests/hostile/decode-budget.test.ts), so a CI log shows each test's
- * headroom, not only its failures. Each side's time per call follows, with
- * its calls per sample in brackets.
- */
-function expectRatioUnder(
-  name: string,
+/** A side's time per call: one timed function, or the sum of several. */
+function msOf(s: Timed<unknown> | readonly Timed<unknown>[]): number {
+  return ("ms" in s ? [s] : s).reduce((a, x) => a + x.ms, 0);
+}
+
+/** Each side's calls per sample, for the `[time-bound]` line's detail. */
+function callsOf(
   num: Timed<unknown> | readonly Timed<unknown>[],
   den: Timed<unknown> | readonly Timed<unknown>[],
-  bound: number,
-): void {
-  const list = (s: Timed<unknown> | readonly Timed<unknown>[]) =>
-    "ms" in s ? [s] : s;
-  const ms = (s: Timed<unknown> | readonly Timed<unknown>[]) =>
-    list(s).reduce((a, x) => a + x.ms, 0);
+): string {
   const calls = (s: Timed<unknown> | readonly Timed<unknown>[]) =>
-    list(s)
-      .map((x) => x.calls)
-      .join("+");
-  const ratio = ms(num) / ms(den);
-  const said = `${name}: ratio ${ratio.toFixed(2)} (bound ${bound})`;
-  const side = (s: Timed<unknown> | readonly Timed<unknown>[]) =>
-    `${ms(s).toPrecision(3)} ms (${calls(s)})`;
-  if (process.env.GITHUB_ACTIONS === "true")
-    console.log(`[time-bound] ${said} ${side(num)} / ${side(den)}`);
-  expect(ratio, said).toBeLessThan(bound);
+    ("ms" in s ? [s] : s).map((x) => x.calls).join("+");
+  return `calls ${calls(num)} / ${calls(den)}`;
+}
+
+/**
+ * THE WITNESS for every cost ratio in this file. The ratios themselves are
+ * times, recorded by time-bound's `expectRatioBelow` in measure mode until
+ * CI calibrates them; beside each, the same pages' WORK, a count, is held
+ * to the same bound. No runner's speed moves a count, so it is the check
+ * that can fail; the time is the record. (WAS a local `expectRatioUnder`
+ * that printed its own `[time-bound]` line and asserted the time ratio, held
+ * as seed debt in src/tests/wall-clock-seed.ts; audit Q6, 2026-12-12. The
+ * convention is form-detect-precision.test.ts's `textReads`, 0bd59a78.)
+ *
+ * The work of one call is the sum of seven counts, all taken while the
+ * classifier runs in a realm of its own (`countingRealm`):
+ *
+ * - reads: of a field of an input item (text, rect, seg, widget, and the
+ *   segs of `repeatsAcrossPages`), through a Proxy on each;
+ * - pieceReads: of a field of a `Piece` derived from the text
+ *   (`p.text.flatMap(pieces)`, the one call that makes them, hooked);
+ * - visits: calls of a callback handed to an array method (`some`,
+ *   `filter`, `find`, `forEach`, `map`, `reduce`, a sort's comparator ...),
+ *   on ANY array, the classifier's own indexes included;
+ * - elements: reads by index (`xs[i]`, a `for...of`, a spread) of an array
+ *   that an array method returned (`filter`, `map`, `sort`, `slice` ...),
+ *   so an index walk of a derived, sorted list counts its steps;
+ * - lookups: `get`, `set`, `has`, `add`, `delete` on any Map or Set;
+ * - thresholds: reads of a rule constant (DETECT and the DETECT_* tables),
+ *   so a loop over derived objects that compares each to a threshold
+ *   counts its steps;
+ * - chars: characters a regex was handed to scan (`exec`, which `test`,
+ *   `replace` and `match` call), from its `lastIndex` to the end of its
+ *   match, or to the string's end when it fails.
+ *
+ * Health checks (countedRatio): counting changed no answer (each counted
+ * call against an uncounted one, as JSON), each side did some work, and a
+ * page's pieces went through the hook once and its items were read. A
+ * count has no noise, so it is taken at smaller sizes than the timed ones
+ * where the time is large (each test says which), in the same proportion;
+ * every mutant below was read at those sizes. Counting added about 13 s
+ * to this file (24 s to 37 s, one machine, 2026-12-12); the slowest test
+ * went from 4.4 to 5.7 s, against its 60 s timeout.
+ *
+ * WHAT IT CANNOT SEE: a loop that walks an array built by `push` (not
+ * returned by a method) by index, reading only derived objects and no
+ * rule constant, costs nothing here. Counting the array iterator would
+ * close some of that, but its `next` is guarded by an isolate-wide V8
+ * protector: patching it in any realm slows every `for...of` and spread in
+ * the worker for the rest of the run, other files' timed tests included.
+ * Nor can it see a regex backtracking inside one `exec`: the trim test's
+ * historical defect is invisible to it (see there). Each test's comment
+ * names the mutants of form-detect.ts this count was run against, each on
+ * the file restored from a copy after; "red" is this witness failing.
+ */
+interface Work {
+  reads: number;
+  pieceReads: number;
+  visits: number;
+  elements: number;
+  lookups: number;
+  thresholds: number;
+  chars: number;
+  /** Calls of the piece hook: 1 for each counted page classified. */
+  hooked: number;
+  /** Counting did not change the answer (the uncounted call's, as JSON). */
+  same: boolean;
+}
+
+const workTotal = (w: Work) =>
+  w.reads +
+  w.pieceReads +
+  w.visits +
+  w.elements +
+  w.lookups +
+  w.thresholds +
+  w.chars;
+
+interface CountingRealm {
+  classifyPage: typeof classifyPage;
+  cleanLabel: typeof cleanLabel;
+  /** A copy of the page in the realm, every item behind a counting Proxy. */
+  page(p: CardPage): CardPage;
+  options(o?: ClassifyOptions): ClassifyOptions | undefined;
+  /** Zero the counts; then `take` them after the call. */
+  reset(): void;
+  take(): Omit<Work, "same">;
+}
+
+/**
+ * form-detect.ts, compiled from the file on disk (a mutant of it included)
+ * and run in a vm context of its own, whose builtins (Array, Map, Set,
+ * RegExp) are patched to count. Patched in THIS realm they would stay
+ * patched, or slowed, for every other test in the worker (the unit project
+ * runs files unisolated, vitest.config.ts); there they slow nothing else.
+ * The module imports nothing at run time (its imports are types), so it runs
+ * there alone.
+ */
+let realm: CountingRealm | undefined;
+function countingRealm(): CountingRealm {
+  if (realm) return realm;
+  const file = fileURLToPath(new URL("./form-detect.ts", import.meta.url));
+  const js = ts.transpileModule(readFileSync(file, "utf8"), {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+    },
+  }).outputText;
+  const ctx = vm.createContext({});
+  const inner = vm.runInContext(
+    `(() => {
+      const w = { visits: 0, elements: 0, lookups: 0, chars: 0 };
+      const define = (o, k, value) =>
+        Object.defineProperty(o, k, { value, writable: true, configurable: true });
+      // An array a method returns is handed back behind a Proxy that counts
+      // each read of an element by index (a loop's xs[i], a for...of, a
+      // spread): the same array, so identity and answers are unchanged.
+      const counted = new WeakSet();
+      const elements = {
+        get(t, k, r) {
+          if (typeof k === "string") {
+            const c = k.charCodeAt(0);
+            if (c >= 48 && c <= 57) w.elements++;
+          }
+          return Reflect.get(t, k, r);
+        },
+      };
+      const wrap = (a) => {
+        if (!Array.isArray(a) || counted.has(a)) return a;
+        const out = new Proxy(a, elements);
+        counted.add(out);
+        return out;
+      };
+      const RETURNS_ARRAY = new Set(["filter", "map", "flatMap", "sort",
+        "toSorted", "slice", "concat", "flat"]);
+      for (const k of ["every", "some", "filter", "find", "findIndex", "findLast",
+        "findLastIndex", "forEach", "map", "flatMap", "reduce", "reduceRight",
+        "sort", "toSorted", "slice", "concat", "flat"]) {
+        const orig = Array.prototype[k];
+        const returnsArray = RETURNS_ARRAY.has(k);
+        define(Array.prototype, k, function (...args) {
+          const cb = args[0];
+          if (typeof cb === "function")
+            args[0] = function (...a) { w.visits++; return cb.apply(this, a); };
+          const out = orig.apply(this, args);
+          return returnsArray ? wrap(out) : out;
+        });
+      }
+      for (const C of [Map, Set])
+        for (const k of ["get", "set", "has", "add", "delete"]) {
+          const orig = C.prototype[k];
+          if (orig)
+            define(C.prototype, k, function (...args) {
+              w.lookups++;
+              return orig.apply(this, args);
+            });
+        }
+      const exec = RegExp.prototype.exec;
+      define(RegExp.prototype, "exec", function (s) {
+        const str = String(s);
+        const from = this.global || this.sticky ? this.lastIndex : 0;
+        const m = exec.call(this, str);
+        w.chars += Math.max(0, m ? m.index + m[0].length - from : str.length - from);
+        return m;
+      });
+      return { w, Array, flatMap: Array.prototype.flatMap };
+    })()`,
+    ctx,
+  ) as {
+    w: { visits: number; elements: number; lookups: number; chars: number };
+    Array: ArrayConstructor;
+    flatMap: (...args: unknown[]) => object[];
+  };
+  const mod = { exports: {} as Record<string, unknown> };
+  (
+    vm.runInContext(`(function (exports, module) {\n${js}\n})`, ctx) as (
+      e: object,
+      m: object,
+    ) => void
+  )(mod.exports, mod);
+  const n = { reads: 0, pieceReads: 0, thresholds: 0, hooked: 0 };
+  // Every rule constant the module reads (DETECT, DETECT_BOXES, ...) is a
+  // getter in the realm's copy: a loop that compares each member against a
+  // threshold counts its steps, whatever array it walks.
+  for (const [name, table] of Object.entries(mod.exports))
+    if (/^DETECT(_[A-Z_]+)?$/.test(name) && table && typeof table === "object")
+      for (const key of Object.keys(table)) {
+        const value = (table as Record<string, unknown>)[key];
+        Object.defineProperty(table, key, {
+          enumerable: true,
+          get: () => {
+            n.thresholds++;
+            return value;
+          },
+        });
+      }
+  const items: ProxyHandler<object> = {
+    get(target, key, receiver) {
+      n.reads++;
+      return Reflect.get(target, key, receiver) as unknown;
+    },
+  };
+  const pieceItems: ProxyHandler<object> = {
+    get(target, key, receiver) {
+      n.pieceReads++;
+      return Reflect.get(target, key, receiver) as unknown;
+    },
+  };
+  // Index loops only, and the realm's Array: building the copy counts
+  // nothing, and the classifier's own array methods on it are the
+  // realm's counted ones.
+  const list = <T extends object>(
+    xs: readonly T[],
+    h: ProxyHandler<object>,
+  ) => {
+    const out = new inner.Array() as unknown as T[];
+    for (let i = 0; i < xs.length; i++) out.push(new Proxy(xs[i]!, h) as T);
+    return out;
+  };
+  realm = {
+    classifyPage: mod.exports.classifyPage as typeof classifyPage,
+    cleanLabel: mod.exports.cleanLabel as typeof cleanLabel,
+    page(p) {
+      const text = list(p.text, items);
+      // The pieces are counted through the one call that makes them.
+      Object.defineProperty(text, "flatMap", {
+        value(this: CardText[], ...args: unknown[]) {
+          n.hooked++;
+          return list(inner.flatMap.apply(this, args), pieceItems);
+        },
+      });
+      return {
+        ...p,
+        text,
+        rects: list(p.rects, items),
+        segs: list(p.segs, items),
+        widgets: list(p.widgets, items),
+      };
+    },
+    options(o) {
+      if (!o?.repeatsAcrossPages) return o;
+      const pages = new inner.Array() as unknown as CardSeg[][];
+      for (const segs of o.repeatsAcrossPages) pages.push(list(segs, items));
+      return { ...o, repeatsAcrossPages: pages };
+    },
+    reset() {
+      n.reads = n.pieceReads = n.thresholds = n.hooked = 0;
+      inner.w.visits = inner.w.elements = inner.w.lookups = inner.w.chars = 0;
+    },
+    take: () => ({ ...n, ...inner.w }),
+  };
+  return realm;
+}
+
+/** The work of classifying `p` (see Work), checked against an uncounted run. */
+function classifyWork(p: CardPage, o?: ClassifyOptions): Work {
+  const r = countingRealm();
+  const page = r.page(p);
+  const opts = r.options(o);
+  const plain = JSON.stringify(classifyPage(p, o));
+  r.reset();
+  const got = r.classifyPage(page, opts);
+  const w = r.take();
+  return { ...w, same: JSON.stringify(got) === plain };
+}
+
+/** Pages `[a, b, both]` as countedRatio's sides: both, against a and b. */
+function bothVsEach(pages: readonly CardPage[]): [Work, Work[]] {
+  const [a, b, both] = pages.map((p) => classifyWork(p));
+  return [both!, [a!, b!]];
+}
+
+/** The work of `times` calls of cleanLabel(s), checked the same way. */
+function labelWork(s: string, times: number): Work {
+  const r = countingRealm();
+  const plain = cleanLabel(s);
+  r.reset();
+  let got: string | null = null;
+  for (let i = 0; i < times; i++) got = r.cleanLabel(s);
+  const w = r.take();
+  return { ...w, same: got === plain };
+}
+
+/**
+ * The witness's ratio, `num` over `den` (each side one count or the sum of
+ * several), against the time ratio's own bound, after its health checks:
+ * every count is of a call whose answer counting did not change, that did
+ * some work, and (for a page) whose pieces went through the hook once and
+ * whose input was read. `[] ⊆ X` cannot pass here: a side that counted
+ * nothing is red, not a ratio of 0.
+ */
+function countedRatio(
+  id: string,
+  num: Work | readonly Work[],
+  den: Work | readonly Work[],
+  bound: number,
+  page = true,
+): { workRatio: number; workLinear: boolean; said: string } {
+  const sides = [num, den].map((s) => ("same" in s ? [s] : s));
+  for (const w of sides.flat()) {
+    expect(w.same, `${id}: counting changed the answer`).toBe(true);
+    expect(workTotal(w), `${id}: a side counted no work`).toBeGreaterThan(0);
+    if (page) {
+      expect(w.hooked, `${id}: the pieces were not made by the hook`).toBe(1);
+      expect(w.reads, `${id}: no input item was read`).toBeGreaterThan(0);
+    }
+  }
+  const sum = (ws: readonly Work[]) => ws.reduce((a, w) => a + workTotal(w), 0);
+  const workRatio = sum(sides[0]!) / sum(sides[1]!);
+  const parts = (ws: readonly Work[]) =>
+    ws
+      .map(
+        (w) =>
+          `${workTotal(w)} (reads ${w.reads}, pieces ${w.pieceReads}, visits ${w.visits}, elements ${w.elements}, lookups ${w.lookups}, thresholds ${w.thresholds}, chars ${w.chars})`,
+      )
+      .join(" + ");
+  return {
+    workRatio,
+    workLinear: workRatio < bound,
+    said: `${id}: work ${parts(sides[0]!)} / ${parts(sides[1]!)}, ratio ${workRatio.toFixed(2)} (bound ${bound})`,
+  };
 }
 
 /** "Address:" (right edge 120) and a rule from 130 to 330 at y 600. */
@@ -1145,7 +1453,29 @@ describe("labelled-rule", () => {
           // box takes its own caption.
           expect(short!.got).toEqual(["Notes"]);
           expect(tall!.got).toEqual(["Notes"]);
-          expectRatioUnder("rect far taller than the page", tall!, short!, 4);
+          // The witness (see Work), on the same pages: the work does not grow
+          // with the holder's height. Its cost is not in reads of an input (the
+          // holder is read once either way) but in bucket filings, which are Map
+          // lookups. Measured 2026-12-12: fixed 1.00. Mutant `TALL = Infinity` (every
+          // rect filed bucket by bucket) 13.36, red.
+          const { workRatio, workLinear, said } = countedRatio(
+            "rect far taller than the page",
+            classifyWork(page(4e6)),
+            classifyWork(page(2.5e5)),
+            4,
+          );
+          expect(workLinear, said).toBe(true);
+          expectRatioBelow(
+            "rect far taller than the page",
+            msOf(tall!),
+            msOf(short!),
+            4,
+            {
+              detail: `${callsOf(tall!, short!)}; work ratio ${workRatio.toFixed(2)}`,
+              mode: "measure",
+              witness: "workLinear",
+            },
+          );
         }, 60_000);
 
         // Review round 6 test honesty: each held-label question reads only
@@ -1155,29 +1485,41 @@ describe("labelled-rule", () => {
         it("each left hit asks only the rects round it: 20,000 far rects cost nothing per hit", () => {
           // A 3,000 pt box with its own caption, 16,000 hits in a cell on
           // its left, and 20,000 rects far above the page.
-          const far: CardRect[] = [];
-          for (let j = 0; j < 20_000; j++)
-            far.push(
-              rect(10 + (j % 50) * 11, -5000 - 20 * Math.floor(j / 50), 4, 9),
-            );
+          const farRects = (n: number) => {
+            const out: CardRect[] = [];
+            for (let j = 0; j < n; j++)
+              out.push(
+                rect(10 + (j % 50) * 11, -5000 - 20 * Math.floor(j / 50), 4, 9),
+              );
+            return out;
+          };
+          const leftHits = (n: number) => {
+            const out: CardText[] = [];
+            for (let i = 0; i < n; i++)
+              out.push(
+                txt("ab", 100, 510 + (2900 * i) / n, { size: 6, width: 6 }),
+              );
+            return out;
+          };
+          const far = farRects(20_000);
+          const hits = leftHits(16_000);
           const holder = rect(70, 500, 64, 3000);
           const box = rect(140, 500, 200, 3000);
           const caption = txt("Notes", 142, 3490, { size: 7, width: 20 });
-          const hits: CardText[] = [];
-          for (let i = 0; i < 16_000; i++)
-            hits.push(
-              txt("ab", 100, 510 + (2900 * i) / 16_000, { size: 6, width: 6 }),
-            );
           const page = (rects: CardRect[], text: CardText[]) =>
             pg({ height: 4000, rects, text });
-          const hitsOnly = page([box, holder], [caption, ...hits]);
-          const farOnly = page([box, ...far], [caption]);
-          const both = page([box, ...far, holder], [caption, ...hits]);
+          /** Hits alone, far rects alone, both: `[hits, far, both]`. */
+          const pages = (hits: CardText[], far: CardRect[]) => [
+            page([box, holder], [caption, ...hits]),
+            page([box, ...far], [caption]),
+            page([box, ...far, holder], [caption, ...hits]),
+          ];
+          const [hitsOnly, farOnly, both] = pages(hits, far);
           const labels = (p: CardPage) => () => props(p).map((x) => x.label);
           const [held, alone, together] = interleavedBest([
-            labels(hitsOnly),
-            labels(farOnly),
-            labels(both),
+            labels(hitsOnly!),
+            labels(farOnly!),
+            labels(both!),
           ]);
           // Health checks: the hits are held (the box takes its own
           // caption) with the far rects or without them, and without the
@@ -1211,11 +1553,26 @@ describe("labelled-rule", () => {
           // 9.66 to 11.65 4 at a time; `p.rects.some(holds)` 10.20 to
           // 11.10, and 10.53 to 12.08. The bound, 4, is 2.7x over the
           // first and 2.4x under the lowest defect.
-          expectRatioUnder(
+          // The witness (see Work), at a quarter of each (4,000 hits, 5,000 far
+          // rects; the product is what grows). Measured 2026-12-12: fixed 1.00.
+          // Mutants: `p.rects.filter(holds).length > 0` 22.07, and
+          // `p.rects.some(holds)` 22.07, both red.
+          const { workRatio, workLinear, said } = countedRatio(
             "each left hit, both vs each alone",
-            together!,
-            [held!, alone!],
+            ...bothVsEach(pages(leftHits(4_000), farRects(5_000))),
             4,
+          );
+          expect(workLinear, said).toBe(true);
+          expectRatioBelow(
+            "each left hit, both vs each alone",
+            msOf(together!),
+            msOf([held!, alone!]),
+            4,
+            {
+              detail: `${callsOf(together!, [held!, alone!])}; work ratio ${workRatio.toFixed(2)}`,
+              mode: "measure",
+              witness: "workLinear",
+            },
           );
         }, 60_000);
       });
@@ -2067,7 +2424,29 @@ describe("labelled-rule", () => {
         expect(rules.filter((x) => x === "table-grid")).toHaveLength(179);
         expect(r.proposals.map((x) => [x.x, x.label])).toEqual([[553, word]]);
       }
-      expectRatioUnder("20,000 captions under 200 rules", large!, small!, 56);
+      // The witness (see Work), at 625 items against 10,000 (the same 16x).
+      // Measured 2026-12-12: fixed 18.87. Mutant `title ??=` written `title =`
+      // 203.80, red. KNOWN, not fixed here: `titleSize` scans every text item
+      // once per captioned rule, so a page whose rules grow with its text (the
+      // ruled grid below) pays rules x items in reads; cheap in time there.
+      const { workRatio, workLinear, said } = countedRatio(
+        "20,000 captions under 200 rules",
+        classifyWork(page(10_000)),
+        classifyWork(page(625)),
+        56,
+      );
+      expect(workLinear, said).toBe(true);
+      expectRatioBelow(
+        "20,000 captions under 200 rules",
+        msOf(large!),
+        msOf(small!),
+        56,
+        {
+          detail: `${callsOf(large!, small!)}; work ratio ${workRatio.toFixed(2)}`,
+          mode: "measure",
+          witness: "workLinear",
+        },
+      );
     }, 60_000);
 
     // Review round 6 test honesty, cost finding 6: an outlined box's
@@ -2100,25 +2479,25 @@ describe("labelled-rule", () => {
       const N = 2500;
       const W = 80_000;
       const B = 400_000;
-      const page = (boxes: boolean, words: boolean) => {
+      const page = (boxes: boolean, words: boolean, n = N, w = W, b = B) => {
         const rects: CardRect[] = [];
         const text: CardText[] = [];
         if (boxes)
-          for (let i = 0; i < N; i++)
+          for (let i = 0; i < n; i++)
             rects.push(
               rect(20 + (i % 10) * 58, 100 + 40 * Math.floor(i / 10), 50, 30),
             );
         if (words)
-          for (let k = 0; k < W + B; k++)
+          for (let k = 0; k < w + b; k++)
             text.push(
               txt(
-                k < W ? "x" : " ",
+                k < w ? "x" : " ",
                 20 + (k % 200) * 2.9,
                 20_500 + 4 * Math.floor(k / 200),
                 { size: 2, width: 1 },
               ),
             );
-        return pg({ height: 20_500 + 4 * ((W + B) / 200) + 500, rects, text });
+        return pg({ height: 20_500 + 4 * ((w + b) / 200) + 500, rects, text });
       };
       const pages = [page(false, true), page(true, false), page(true, true)];
       const [words, boxes, both] = interleavedBest(
@@ -2142,11 +2521,32 @@ describe("labelled-rule", () => {
       // 41.1 to 43.9 (one at a time only: 2 to 3 minutes a run). The
       // bound, 3.5, is 3.0x over the worst fixed and 3.2x under the lowest
       // defect.
-      expectRatioUnder(
+      // The witness (see Work), at an eighth of each (313 boxes, 10,000 words,
+      // 50,000 blanks). Measured 2026-12-12: fixed 1.01. Mutant: the caption over a
+      // box's top (`overTop`) walking `ix.sorted` instead of its band, 28.69,
+      // red.
+      const { workRatio, workLinear, said } = countedRatio(
         "2,500 boxes with 480,000 items vs each alone",
-        both!,
-        [boxes!, words!],
+        ...bothVsEach(
+          [
+            [false, true],
+            [true, false],
+            [true, true],
+          ].map(([boxes, words]) => page(boxes!, words!, N / 8, W / 8, B / 8)),
+        ),
         3.5,
+      );
+      expect(workLinear, said).toBe(true);
+      expectRatioBelow(
+        "2,500 boxes with 480,000 items vs each alone",
+        msOf(both!),
+        msOf([boxes!, words!]),
+        3.5,
+        {
+          detail: `${callsOf(both!, [boxes!, words!])}; work ratio ${workRatio.toFixed(2)}`,
+          mode: "measure",
+          witness: "workLinear",
+        },
       );
     }, 60_000);
 
@@ -2905,7 +3305,27 @@ describe("labelled-rule: a label column (labels flush left, lines at one tab sto
         "Date of birth",
       ]);
     }
-    expectRatioUnder("20,000-line label column", large!, small!, 56);
+    // The witness (see Work), at 625 lines against 10,000 (the same 16x).
+    // Measured 2026-12-12: fixed 16.67. Mutant: the left-label search reading
+    // `p.text` instead of `bandText(ix, r)`, 206.42, red.
+    const { workRatio, workLinear, said } = countedRatio(
+      "20,000-line label column",
+      classifyWork(column(N / 2)),
+      classifyWork(column(N / 32)),
+      56,
+    );
+    expect(workLinear, said).toBe(true);
+    expectRatioBelow(
+      "20,000-line label column",
+      msOf(large!),
+      msOf(small!),
+      56,
+      {
+        detail: `${callsOf(large!, small!)}; work ratio ${workRatio.toFixed(2)}`,
+        mode: "measure",
+        witness: "workLinear",
+      },
+    );
   }, 60_000);
 
   // The text between a label and its line is read from the label band's
@@ -2918,12 +3338,13 @@ describe("labelled-rule: a label column (labels flush left, lines at one tab sto
   it("5,000 column rows and 50,000 text items over them cost what each costs alone", () => {
     const N = 5000;
     const K = 50_000;
-    const top = 40 + 30 * N + 100;
-    const page = (rows: boolean, words: boolean) => {
+    /** `n` rows under `many` words; the timed page has N and K. */
+    const page = (rows: boolean, words: boolean, n = N, many = K) => {
+      const top = 40 + 30 * n + 100;
       const segs: CardSeg[] = [];
       const text: CardText[] = [];
       if (rows)
-        for (let k = 0; k < N; k++) {
+        for (let k = 0; k < n; k++) {
           const y = 40 + 30 * k;
           segs.push(hseg(160, 450, y));
           text.push(
@@ -2934,14 +3355,14 @@ describe("labelled-rule: a label column (labels flush left, lines at one tab sto
           );
         }
       if (words)
-        for (let k = 0; k < K; k++)
+        for (let k = 0; k < many; k++)
           text.push(
             txt("x", 20 + (k % 100) * 5.8, top + 4 * Math.floor(k / 100), {
               size: 2,
               width: 1,
             }),
           );
-      return pg({ height: top + 4 * (K / 100) + 100, segs, text });
+      return pg({ height: top + 4 * (many / 100) + 100, segs, text });
     };
     const pages = [page(false, true), page(true, false), page(true, true)];
     const [words, rows, both] = interleavedBest(
@@ -2964,11 +3385,31 @@ describe("labelled-rule: a label column (labels flush left, lines at one tab sto
     // 7.02 4 at a time; with no stop at all (`textTop` Infinity) 8.69 to
     // 9.25 and 8.68 to 9.68. The bound, 2.8, is 2.3x over the worst fixed
     // and 2.2x under the lowest defect.
-    expectRatioUnder(
+    // The witness (see Work), at a quarter of each (1,250 rows, 12,500
+    // words). Measured 2026-12-12: fixed 1.01. Mutant: the text walk's `break`
+    // written `continue`, 8.26, red.
+    const { workRatio, workLinear, said } = countedRatio(
       "5,000 column rows with 50,000 words vs each alone",
-      both!,
-      [rows!, words!],
+      ...bothVsEach(
+        [
+          [false, true],
+          [true, false],
+          [true, true],
+        ].map(([rows, words]) => page(rows!, words!, N / 4, K / 4)),
+      ),
       2.8,
+    );
+    expect(workLinear, said).toBe(true);
+    expectRatioBelow(
+      "5,000 column rows with 50,000 words vs each alone",
+      msOf(both!),
+      msOf([rows!, words!]),
+      2.8,
+      {
+        detail: `${callsOf(both!, [rows!, words!])}; work ratio ${workRatio.toFixed(2)}`,
+        mode: "measure",
+        witness: "workLinear",
+      },
     );
   }, 60_000);
 
@@ -2986,12 +3427,13 @@ describe("labelled-rule: a label column (labels flush left, lines at one tab sto
   it("5,000 column rows and 50,000 short rules over them cost what each costs alone", () => {
     const N = 5000;
     const K = 50_000;
-    const top = 40 + 30 * N + 100;
-    const page = (rows: boolean, rules: boolean) => {
+    /** `n` rows under `many` rules; the timed page has N and K. */
+    const page = (rows: boolean, rules: boolean, n = N, many = K) => {
+      const top = 40 + 30 * n + 100;
       const segs: CardSeg[] = [];
       const text: CardText[] = [];
       if (rows)
-        for (let k = 0; k < N; k++) {
+        for (let k = 0; k < n; k++) {
           const y = 40 + 30 * k;
           segs.push(hseg(160, 450, y));
           text.push(
@@ -3002,11 +3444,11 @@ describe("labelled-rule: a label column (labels flush left, lines at one tab sto
           );
         }
       if (rules)
-        for (let k = 0; k < K; k++) {
+        for (let k = 0; k < many; k++) {
           const x = 20 + (k % 100) * 5.8;
           segs.push(hseg(x, x + 3, top + 4 * Math.floor(k / 100)));
         }
-      return pg({ height: top + 4 * (K / 100) + 100, segs, text });
+      return pg({ height: top + 4 * (many / 100) + 100, segs, text });
     };
     const pages = [page(false, true), page(true, false), page(true, true)];
     const [rules, rows, both] = interleavedBest(pages.map((p) => () => run(p)));
@@ -3029,11 +3471,33 @@ describe("labelled-rule: a label column (labels flush left, lines at one tab sto
     // walk's stop written `continue` 8.76 to 11.31 and 8.36 to 17.43. The
     // bound, 2.6, is 2.0x over the worst fixed and 2.0x under the lowest
     // defect.
-    expectRatioUnder(
+    // The witness (see Work), at a quarter of each (1,250 rows, 12,500
+    // rules). Measured 2026-12-12: fixed 1.01. Mutants: the rule walk's `break`
+    // written `continue` 4.76 (1.01, green, before the witness counted reads
+    // of a method-returned array by index: the walk reads only derived
+    // lines), and `lines.rules.some(...)` 4.17, both red.
+    const { workRatio, workLinear, said } = countedRatio(
       "5,000 column rows with 50,000 short rules vs each alone",
-      both!,
-      [rows!, rules!],
+      ...bothVsEach(
+        [
+          [false, true],
+          [true, false],
+          [true, true],
+        ].map(([rows, rules]) => page(rows!, rules!, N / 4, K / 4)),
+      ),
       2.6,
+    );
+    expect(workLinear, said).toBe(true);
+    expectRatioBelow(
+      "5,000 column rows with 50,000 short rules vs each alone",
+      msOf(both!),
+      msOf([rows!, rules!]),
+      2.6,
+      {
+        detail: `${callsOf(both!, [rows!, rules!])}; work ratio ${workRatio.toFixed(2)}`,
+        mode: "measure",
+        witness: "workLinear",
+      },
     );
   }, 60_000);
 
@@ -3260,37 +3724,41 @@ describe("table-cell: a two-column table of labels and empty cells", () => {
   // verticals, the filter half is a quadratic term against it, and this
   // test should be re-measured against R7a.
   it("a 4,000-row label table drawn in Word-style pieces costs no more than the same rules unstacked", () => {
-    const N = 4000;
-    const pieces: CardSeg[] = [];
-    for (const x of [50, 200, 450])
-      for (let i = 0; i < N; i++)
-        pieces.push(vseg(x, 40 + 20 * i, 40 + 20 * (i + 1)));
-    let seed = 1;
-    for (let i = pieces.length - 1; i > 0; i--) {
-      seed = (seed * 1103515245 + 12345) % 2147483648;
-      const j = seed % (i + 1);
-      [pieces[i], pieces[j]] = [pieces[j]!, pieces[i]!];
-    }
-    const page = (stacked: boolean) => {
-      const segs: CardSeg[] = [];
-      const text: CardText[] = [];
-      for (let i = 0; i <= N; i++)
-        segs.push(
-          stacked
-            ? hseg(50, 450, 40 + 20 * i)
-            : hseg(
-                50 + 2.1 * (i % 70),
-                452 + 2.1 * (Math.floor(i / 70) % 70),
-                40 + 20 * i,
-              ),
-        );
-      segs.push(...pieces);
-      for (let i = 0; i < N; i++)
-        text.push(txt(`Label ${i}`, 54, 46 + 20 * i, { size: 10, width: 40 }));
-      return pg({ height: 40 + 20 * N + 100, segs, text });
+    /** The `N`-row table, its rules stacked or not (`[stacked, unstacked]`). */
+    const tables = (N: number) => {
+      const pieces: CardSeg[] = [];
+      for (const x of [50, 200, 450])
+        for (let i = 0; i < N; i++)
+          pieces.push(vseg(x, 40 + 20 * i, 40 + 20 * (i + 1)));
+      let seed = 1;
+      for (let i = pieces.length - 1; i > 0; i--) {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        const j = seed % (i + 1);
+        [pieces[i], pieces[j]] = [pieces[j]!, pieces[i]!];
+      }
+      const page = (stacked: boolean) => {
+        const segs: CardSeg[] = [];
+        const text: CardText[] = [];
+        for (let i = 0; i <= N; i++)
+          segs.push(
+            stacked
+              ? hseg(50, 450, 40 + 20 * i)
+              : hseg(
+                  50 + 2.1 * (i % 70),
+                  452 + 2.1 * (Math.floor(i / 70) % 70),
+                  40 + 20 * i,
+                ),
+          );
+        segs.push(...pieces);
+        for (let i = 0; i < N; i++)
+          text.push(
+            txt(`Label ${i}`, 54, 46 + 20 * i, { size: 10, width: 40 }),
+          );
+        return pg({ height: 40 + 20 * N + 100, segs, text });
+      };
+      return [page(true), page(false)] as const;
     };
-    const stackedPage = page(true);
-    const unstackedPage = page(false);
+    const [stackedPage, unstackedPage] = tables(4000);
     const [stacked, unstacked] = interleavedBest<FieldProposal[]>([
       () => props(stackedPage),
       () => props(unstackedPage),
@@ -3315,11 +3783,32 @@ describe("table-cell: a two-column table of labels and empty cells", () => {
     // the historical filter, sort and walk per pair (R7b) 4.86 to 5.34 and
     // 4.65 to 5.32. The bound, 2, is 2.6x over the worst fixed and 2.3x
     // under the lowest defect. (The filter alone: see KNOWN GAP above.)
-    expectRatioUnder(
+    // The witness (see Work), on 1,000-row tables, held to its OWN bound,
+    // not the time's: the unstacked control's gridTouches is rows x
+    // verticals in work too (KNOWN GAP above), so the defect's extra sort
+    // per pair is diluted in a count as it is not in time. Measured
+    // 2026-12-12: fixed 0.44 (0.39 at 2,000 rows). Mutant `outer ??=`
+    // written `outer =` 1.97 (2.06 at 2,000 rows, 1.88 at 500): red against
+    // 1, green against the time's 2. The bound, 1, is 2.3x over the fixed
+    // and 2.0x under the defect, the file's convention for setting one.
+    const WORD_STYLE_WORK_BOUND = 1;
+    const { workRatio, workLinear, said } = countedRatio(
       "Word-style pieces stacked vs unstacked",
-      stacked!,
-      unstacked!,
+      classifyWork(tables(1000)[0]),
+      classifyWork(tables(1000)[1]),
+      WORD_STYLE_WORK_BOUND,
+    );
+    expect(workLinear, said).toBe(true);
+    expectRatioBelow(
+      "Word-style pieces stacked vs unstacked",
+      msOf(stacked!),
+      msOf(unstacked!),
       2,
+      {
+        detail: `${callsOf(stacked!, unstacked!)}; work ratio ${workRatio.toFixed(2)}`,
+        mode: "measure",
+        witness: "workLinear",
+      },
     );
   }, 60_000);
 
@@ -3751,7 +4240,27 @@ describe("underscore-run", () => {
     // Health: the one run among them is still found, at both sizes.
     expect(small!.got).toBe(1);
     expect(large!.got).toBe(1);
-    expectRatioUnder("each item's pieces in one pass", large!, small!, 28);
+    // The witness (see Work), at 2,500 items against 20,000 (the same 8x).
+    // Measured 2026-12-12: fixed 8.00. Mutant `byItem.get(item)` written
+    // `all.filter((pc) => pc.item === item)` 62.21, red.
+    const { workRatio, workLinear, said } = countedRatio(
+      "each item's pieces in one pass",
+      classifyWork(page(20_000)),
+      classifyWork(page(2_500)),
+      28,
+    );
+    expect(workLinear, said).toBe(true);
+    expectRatioBelow(
+      "each item's pieces in one pass",
+      msOf(large!),
+      msOf(small!),
+      28,
+      {
+        detail: `${callsOf(large!, small!)}; work ratio ${workRatio.toFixed(2)}`,
+        mode: "measure",
+        witness: "workLinear",
+      },
+    );
   }, 60_000);
 });
 
@@ -4869,7 +5378,26 @@ describe("square-checkbox", () => {
         expect(r.proposals).toEqual([]);
         expect(r.excluded).toEqual([]);
       }
-      expectRatioUnder("edges crowded at a corner", large!, small!, 12);
+      // The witness (see Work), on the same pages. Measured 2026-12-12: fixed 3.98.
+      // Mutant: `near` returning `lists.flat()` however crowded, 55.33, red.
+      const { workRatio, workLinear, said } = countedRatio(
+        "edges crowded at a corner",
+        classifyWork(many),
+        classifyWork(few),
+        12,
+      );
+      expect(workLinear, said).toBe(true);
+      expectRatioBelow(
+        "edges crowded at a corner",
+        msOf(large!),
+        msOf(small!),
+        12,
+        {
+          detail: `${callsOf(large!, small!)}; work ratio ${workRatio.toFixed(2)}`,
+          mode: "measure",
+          witness: "workLinear",
+        },
+      );
     }, 60_000);
   });
 
@@ -5287,12 +5815,20 @@ describe("exclusions, each at its boundary", () => {
             out.push(hseg(10 + 58 * c + dx, 60 + 58 * c + dx, y));
       return out;
     };
-    const check = (rows: number) => {
-      const p = pg({ segs: bandSegs(0, rows) });
-      const others = Array.from({ length: 49 }, () => bandSegs(5, rows));
-      return () => run(p, { repeatsAcrossPages: others });
-    };
-    const [small, large] = interleavedBest([check(13), check(105)]);
+    const setup = (rows: number) =>
+      [
+        pg({ segs: bandSegs(0, rows) }),
+        {
+          repeatsAcrossPages: Array.from({ length: 49 }, () =>
+            bandSegs(5, rows),
+          ),
+        },
+      ] as const;
+    const [few, many] = [setup(13), setup(105)];
+    const [small, large] = interleavedBest([
+      () => run(...few),
+      () => run(...many),
+    ]);
     // Health: every line was a band candidate that asked for repeats, and
     // none was found on another page, at both sizes.
     for (const [r, n] of [
@@ -5308,7 +5844,21 @@ describe("exclusions, each at its boundary", () => {
       repeatsAcrossPages: [...others, bandSegs(0, 105)],
     });
     expect(twice.excluded.map((e) => e.rule)).toEqual(["page-band"]);
-    expectRatioUnder("repeat check, 49 pages", large!, small!, 32);
+    // The witness (see Work), on the same pages. Measured 2026-12-12: fixed 8.04.
+    // Mutant: each other page scanned whole (`segs.some` for the cell
+    // lookup) 64.11, red.
+    const { workRatio, workLinear, said } = countedRatio(
+      "repeat check, 49 pages",
+      classifyWork(...many),
+      classifyWork(...few),
+      32,
+    );
+    expect(workLinear, said).toBe(true);
+    expectRatioBelow("repeat check, 49 pages", msOf(large!), msOf(small!), 32, {
+      detail: `${callsOf(large!, small!)}; work ratio ${workRatio.toFixed(2)}`,
+      mode: "measure",
+      witness: "workLinear",
+    });
   }, 60_000);
 
   it("GRID_TOUCHES: three plumb lines across the line make a grid, two do not", () => {
@@ -5459,7 +6009,28 @@ describe("exclusions, each at its boundary", () => {
       // 60 proposals), so the cell path ran, at both sizes.
       expect(small!.got).toMatch(/^R\d+C0$/);
       expect(large!.got).toMatch(/^R\d+C0$/);
-      expectRatioUnder("ruled grid of 8,000 runs", large!, small!, 32);
+      // The witness (see Work), at 10 rows against 80 (the same 8x). Measured
+      // 2026-12-12: fixed 12.10 (18.47 at the timed 25 and 200: `titleSize`, see the
+      // captions test, is rules x items here). Mutant: the unlabelled run's
+      // search reading `p.text.filter(...)` instead of its band, 47.76, red.
+      const { workRatio, workLinear, said } = countedRatio(
+        "ruled grid of 8,000 runs",
+        classifyWork(ruledGrid(80)),
+        classifyWork(ruledGrid(10)),
+        32,
+      );
+      expect(workLinear, said).toBe(true);
+      expectRatioBelow(
+        "ruled grid of 8,000 runs",
+        msOf(large!),
+        msOf(small!),
+        32,
+        {
+          detail: `${callsOf(large!, small!)}; work ratio ${workRatio.toFixed(2)}`,
+          mode: "measure",
+          witness: "workLinear",
+        },
+      );
     }, 60_000);
 
     // The other two scans named above, `alone` over every piece and the
@@ -5500,11 +6071,26 @@ describe("exclusions, each at its boundary", () => {
       // The bound, 2.2, is 2.3x over the worst fixed and 2.1x under the
       // lowest defect. The unlabelled run's band search runs on both
       // pages, so it is the test above's (read here: 0.93 to 1.01).
-      expectRatioUnder(
+      // The witness (see Work), at 25 rows with 12,500 items under them.
+      // Measured 2026-12-12: fixed 0.79. Mutant: `alone` over every piece
+      // (`pix.sorted.every`) 4.53, red.
+      const { workRatio, workLinear, said } = countedRatio(
         "ruled grid, cells vs no plumb lines",
-        within!,
-        without!,
+        classifyWork(ruledGrid(25, true, 12_500)),
+        classifyWork(ruledGrid(25, false, 12_500)),
         2.2,
+      );
+      expect(workLinear, said).toBe(true);
+      expectRatioBelow(
+        "ruled grid, cells vs no plumb lines",
+        msOf(within!),
+        msOf(without!),
+        2.2,
+        {
+          detail: `${callsOf(within!, without!)}; work ratio ${workRatio.toFixed(2)}`,
+          mode: "measure",
+          witness: "workLinear",
+        },
       );
     }, 60_000);
 
@@ -5944,7 +6530,27 @@ describe("exclusions, each at its boundary", () => {
       expect(res.excluded).toHaveLength(n);
       expect(res.excluded.every((e) => e.rule === "comb")).toBe(true);
     }
-    expectRatioUnder("12,500 squares as combs", large!, small!, 32);
+    // The witness (see Work), on the same grids. Measured 2026-12-12: fixed 7.97.
+    // Mutant: the corner lookup replaced by a scan of `sorted` per next square
+    // 56.63, red.
+    const { workRatio, workLinear, said } = countedRatio(
+      "12,500 squares as combs",
+      classifyWork(many),
+      classifyWork(few),
+      32,
+    );
+    expect(workLinear, said).toBe(true);
+    expectRatioBelow(
+      "12,500 squares as combs",
+      msOf(large!),
+      msOf(small!),
+      32,
+      {
+        detail: `${callsOf(large!, small!)}; work ratio ${workRatio.toFixed(2)}`,
+        mode: "measure",
+        witness: "workLinear",
+      },
+    );
   }, 60_000);
 
   // Review round 4 fixes, finding 11: the duplicate pass walked every
@@ -6016,7 +6622,30 @@ describe("exclusions, each at its boundary", () => {
     expect(small!.got.proposals[0]!.label).toBe("Row 24 H0");
     // Each sample runs for SAMPLE_MS at least, so the small grid is timed
     // over about ten calls (see interleavedBest).
-    expectRatioUnder("headed grid of labelled squares", large!, small!, 80);
+    // The witness (see Work), at 20 rows against 320 (the same 16x).
+    // Measured 2026-12-12: fixed 12.13. Mutant: the duplicate pass's `break` written
+    // `continue` 151.68, red (8.56, green, before the witness counted reads of
+    // rule constants: that walk is over an array built by `push` and reads only
+    // derived objects, save DUP_DY). (`j = 0` is no mutant here: it changes
+    // the answer, 0 proposals for 60.)
+    const { workRatio, workLinear, said } = countedRatio(
+      "headed grid of labelled squares",
+      classifyWork(grid(320)),
+      classifyWork(grid(20)),
+      80,
+    );
+    expect(workLinear, said).toBe(true);
+    expectRatioBelow(
+      "headed grid of labelled squares",
+      msOf(large!),
+      msOf(small!),
+      80,
+      {
+        detail: `${callsOf(large!, small!)}; work ratio ${workRatio.toFixed(2)}`,
+        mode: "measure",
+        witness: "workLinear",
+      },
+    );
   }, 60_000);
 
   it("a filled square is a bullet", () => {
@@ -6261,7 +6890,32 @@ describe("cleanLabel", () => {
     expect(short!.got).toBe(shortLabel);
     expect(long!.got).toBe(longLabel);
     expect(cleanLabel("Name" + ".:".repeat(25_000))).toBe("Name");
-    expectRatioUnder("trim, 8x longer labels at equal work", long!, short!, 2);
+    // The witness (see Work), on the same calls: characters handed to a
+    // regex. Measured 2026-12-12: fixed 0.98. Mutant: each position tested by an
+    // anchored regex on the rest of the string, 7.60, red. BLIND to the
+    // historical defect: the old anchored regex (`mid.replace(/[...]+$/u, "")`)
+    // backtracks inside ONE exec, which no count from outside the engine sees
+    // (0.98, green). Only the time ratio sees it, and in measure mode it only
+    // records it; CI's calibration of this id is what can hold it.
+    const { workRatio, workLinear, said } = countedRatio(
+      "trim, 8x longer labels at equal work",
+      labelWork(longLabel, 2_000),
+      labelWork(shortLabel, 16_000),
+      2,
+      false,
+    );
+    expect(workLinear, said).toBe(true);
+    expectRatioBelow(
+      "trim, 8x longer labels at equal work",
+      msOf(long!),
+      msOf(short!),
+      2,
+      {
+        detail: `${callsOf(long!, short!)}; work ratio ${workRatio.toFixed(2)}`,
+        mode: "measure",
+        witness: "workLinear",
+      },
+    );
   }, 60_000);
 
   // Review round 3, finding 2: the "/" between a date's box groups was the

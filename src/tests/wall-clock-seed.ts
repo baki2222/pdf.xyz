@@ -53,12 +53,16 @@ export const WALL_CLOCK_SEED: readonly SeedEntry[] = [
   // the classifier's reads of the page's text items AND of the Pieces it
   // derives from them, on 300 rows against 2,400 (`textReads` in that file;
   // its docblock holds the current figures and mutants), so its entry is
-  // gone.
-  {
-    file: "src/lib/pdf/form-detect.test.ts",
-    code: "expect(ratio, said).toBeLessThan(bound)",
-    auditLine: 0,
-  },
+  // gone. form-detect.test.ts's own entry (`expect(ratio, said)
+  // .toBeLessThan(bound)`, its local `expectRatioUnder`) went the same way
+  // on 2026-12-12 (audit Q6, follow-up b): its sixteen ratios go through
+  // expectRatioBelow in measure mode, each witnessed by a count of the
+  // classifier's WORK on the same pages (`Work` in that file: reads of the
+  // input items and derived pieces, array-callback calls, reads of derived
+  // arrays by index, Map/Set lookups, rule-constant reads and regex
+  // characters, taken in a vm realm of its own), held to the time ratio's
+  // bound; each witness was run red against a mutant of form-detect.ts
+  // that keeps the answers and makes the cost quadratic.
   {
     file: "src/lib/pdf/markdown-to-pdf.test.ts",
     code: "expect(elapsed).toBeLessThan(5_000)",
