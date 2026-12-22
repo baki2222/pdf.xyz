@@ -81,6 +81,9 @@ const REL_TYPE = {
   slideMaster: `${OFFICE_REL}/slideMaster`,
   theme: `${OFFICE_REL}/theme`,
   image: `${OFFICE_REL}/image`,
+  hyperlink: `${OFFICE_REL}/hyperlink`,
+  coreProperties:
+    "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties",
 } as const;
 
 const OFFICE_CT = "application/vnd.openxmlformats-officedocument";
@@ -91,7 +94,15 @@ const CONTENT_TYPE = {
   slideMaster: `${OFFICE_CT}.presentationml.slideMaster+xml`,
   theme: `${OFFICE_CT}.theme+xml`,
   relationships: "application/vnd.openxmlformats-package.relationships+xml",
+  coreProperties: "application/vnd.openxmlformats-package.core-properties+xml",
 } as const;
+
+/**
+ * The only addresses a link on a slide may open: the PDF chooses them, and
+ * whoever opens the deck clicks them. Typed again here, not imported from the
+ * page reader that filters them, for the reason the header gives.
+ */
+const LINK_ADDRESS = /^(?:https?:\/\/|mailto:)\S+$/i;
 
 /** `sldMasterId` and `sldLayoutId` values share this floor (ECMA-376 §19.2.1). */
 const MASTER_ID_FLOOR = 2_147_483_648;
@@ -159,6 +170,10 @@ export const PPTX_CHECKS = {
   "picture-reference": "a picture's blip is not an image relationship",
   "picture-content-type": "a picture's part is not typed as an image",
   "picture-format": "a picture's bytes are not the image its type says",
+  "hyperlink-reference": "a link does not name an external hyperlink",
+  "hyperlink-address":
+    "a link opens something other than http, https or mailto",
+  "core-properties": "the document properties are not one core-properties part",
   "master-theme": "a master lacks exactly one theme",
   "no-slide-layout": "a master lists no layout",
   "layout-id-range": "a layout id is below 2^31",
@@ -202,6 +217,8 @@ export interface PptxPackageInspection {
      * check the deck holds every picture it planned.
      */
     readonly pictures: number;
+    /** Links (`a:hlinkClick`) on the listed slides that open an address. */
+    readonly links: number;
   };
 }
 
@@ -314,6 +331,7 @@ export async function inspectPptxPackage(
         themes: 0,
         slides: 0,
         pictures: 0,
+        links: 0,
       },
     };
   }
@@ -437,6 +455,7 @@ export async function inspectPptxPackage(
   const themes = new Set<string>();
   const slides: string[] = [];
   let pictures = 0;
+  let links = 0;
   const presentationXml =
     presentation !== undefined && names.has(presentation)
       ? await read(presentation)
@@ -633,6 +652,27 @@ export async function inspectPptxPackage(
       }
     }
 
+    // ── Links: each one an external hyperlink to an allowed address ────────
+    for (const slide of slides) {
+      const slideXml = (await read(slide)) ?? "";
+      for (const link of elements(slideXml, "a:hlinkClick")) {
+        const rel = (relsOf.get(slide) ?? []).find(
+          (r) => r.id === link["r:id"],
+        );
+        if (!rel?.external || rel.type !== REL_TYPE.hyperlink)
+          fail(
+            "hyperlink-reference",
+            `${slide} has a link ${link["r:id"] ?? "(no r:id)"}, which is not an external hyperlink relationship`,
+          );
+        else if (!LINK_ADDRESS.test(rel.target))
+          fail(
+            "hyperlink-address",
+            `${slide} has a link that is not an http, https or mailto address`,
+          );
+        else links++;
+      }
+    }
+
     // ── Slides use a layout that some master lists ────────────────────────
     for (const slide of slides) {
       expectType(slide, CONTENT_TYPE.slide, "slide");
@@ -652,6 +692,17 @@ export async function inspectPptxPackage(
         );
     }
   }
+
+  // ── Document properties: at most one part, typed as what it is ─────────
+  const core = relsOfType("", REL_TYPE.coreProperties);
+  if (core.length > 1)
+    fail("core-properties", `${ROOT_RELS} names ${core.length} of them`);
+  for (const rel of core)
+    if (contentTypeOf(rel.target) !== CONTENT_TYPE.coreProperties)
+      fail(
+        "core-properties",
+        `${rel.target} holds the document properties but its content type is ${contentTypeOf(rel.target) ?? "missing"}`,
+      );
 
   // ── Every relationship part is typed as one ───────────────────────────
   for (const part of reached)
@@ -679,6 +730,7 @@ export async function inspectPptxPackage(
       themes: themes.size,
       slides: slides.length,
       pictures,
+      links,
     },
   };
 }

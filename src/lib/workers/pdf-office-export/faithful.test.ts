@@ -278,7 +278,12 @@ describe("pictures: each its own picture, where the page paints it", () => {
   });
 });
 
-describe("text: one box per line, at the line, in its size, weight and colour", () => {
+/**
+ * Until 2026-12-23 every line of every page was a box of its own. Since then a
+ * paragraph's lines share one that wraps (`deck-paragraphs.test.ts`); the
+ * lines of these pages are headings, captions and labels, which still do not.
+ */
+describe("text: a line on its own is a box, at the line, in its size, weight and colour", () => {
   it.each([
     ["imageCaptionPdf", imageCaptionPdf],
     ["vectorShapesPdf", vectorShapesPdf],

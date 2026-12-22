@@ -29,6 +29,7 @@ import {
   PDFName,
   PDFRawStream,
   PDFRef,
+  PDFString,
   popGraphicsState,
   pushGraphicsState,
   rectangle,
@@ -1018,6 +1019,176 @@ export async function rotatedFramePdf(): Promise<
   return { name: "rotatedFramePdf", pdf: await doc.save(), pages: [rec] };
 }
 
+/** What {@link paragraphsPdf} draws, by what the deck must make of it. */
+export const PARAGRAPHS = {
+  title: "Travel desk handbook",
+  author: "Ada Byron & Sons <travel>",
+  subject: "How trips are booked",
+  /** Drawn on five lines; the words in `link.words` are linked. */
+  long: "Every trip starts with a request to the travel desk, which checks the dates against the calendar and answers within two working days. Read the full travel policy before you book anything yourself, because a ticket bought outside the desk is paid back only when the desk was closed and the trip could not wait for it to open again on the next working day.",
+  /** Two columns side by side, each its own paragraph. */
+  left: "The first column explains how a hotel is chosen: near the meeting, under the nightly limit, and with a rate that can be cancelled without a fee.",
+  right:
+    "The second column is about meals. Keep each receipt, write the names of the guests on the back, and hand them in with the claim at the end of the month.",
+  /** Short lines at one left edge: four items, not a paragraph. */
+  list: [
+    "- passport or identity card",
+    "- booking reference for the hotel",
+    "- receipts from the last trip",
+    "- phone number of the desk",
+  ],
+  address: ["Travel desk", "14 Harbour Street", "Second floor"],
+  /** A row at a time, as tables are painted. */
+  table: [
+    ["City", "Nightly limit", "Nearest station"],
+    ["London", "180 pounds", "King's Cross and Euston"],
+    ["Lisbon", "120 euros", "Santa Apolonia and Oriente"],
+  ],
+  link: {
+    words: "full travel policy",
+    href: "https://example.com/travel?team=ops&year=2026",
+  },
+  mail: { words: "Travel desk", href: "mailto:travel@example.com" },
+  picture: { href: "https://example.com/map" },
+  /** On the page, and never in a deck. */
+  refused: ["javascript:app.alert(1)", "file:///C:/secret.txt"],
+} as const;
+
+/** `words` broken into lines no wider than `width`, as a word processor does. */
+export function wrapWords(
+  words: string,
+  width: number,
+  widthOf: (text: string) => number,
+): string[] {
+  const lines: string[] = [];
+  for (const word of words.split(" ")) {
+    const line = lines.at(-1);
+    if (line !== undefined && widthOf(`${line} ${word}`) <= width)
+      lines[lines.length - 1] = `${line} ${word}`;
+    else lines.push(word);
+  }
+  return lines;
+}
+
+/** Add a URI link annotation over `at` (top-left frame). */
+export function linkAnnotation(page: PDFPage, at: Rect, uri: string): void {
+  const h = page.getHeight();
+  page.node.addAnnot(
+    page.doc.context.register(
+      page.doc.context.obj({
+        Type: "Annot",
+        Subtype: "Link",
+        Rect: [at.x, h - at.y - at.height, at.x + at.width, h - at.y],
+        Border: [0, 0, 0],
+        A: { Type: "Action", S: "URI", URI: PDFString.of(uri) },
+      }),
+    ),
+  );
+}
+
+/**
+ * A page of running text: a heading, a paragraph of five lines with a link in
+ * it, two columns, a list, an address, a table, a linked picture, and a title,
+ * author and subject. What a deck must join, and what it must not.
+ */
+export async function paragraphsPdf(): Promise<
+  PptxFixture & { lines: Record<"long" | "left" | "right", string[]> }
+> {
+  const p = PARAGRAPHS;
+  const doc = await PDFDocument.create();
+  doc.setTitle(p.title);
+  doc.setAuthor(p.author);
+  doc.setSubject(p.subject);
+  const f = await fonts(doc, [
+    p.title,
+    p.long,
+    p.left,
+    p.right,
+    ...p.list,
+    ...p.address,
+    ...p.table.flat(),
+  ]);
+  const page = doc.addPage([720, 540]);
+  const rec = emptyPage(720, 540);
+  const widthOf = (size: number) => (t: string) =>
+    f.regular.widthOfTextAtSize(t, size);
+  const put = (
+    lines: readonly string[],
+    x: number,
+    top: number,
+    size: number,
+    leading: number,
+    font = f.regular,
+  ) =>
+    lines.forEach((line, i) =>
+      text(
+        page,
+        rec.texts,
+        line,
+        x,
+        top + i * leading,
+        size,
+        font,
+        font === f.bold,
+      ),
+    );
+  const lines = {
+    long: wrapWords(p.long, 600, widthOf(16)),
+    left: wrapWords(p.left, 280, widthOf(12)),
+    right: wrapWords(p.right, 280, widthOf(12)),
+  };
+  put([p.title], 60, 50, 24, 30, f.bold);
+  put(lines.long, 60, 90, 16, 20);
+  put(lines.left, 60, 220, 12, 15);
+  put(lines.right, 380, 220, 12, 15);
+  put(p.list, 60, 320, 12, 16);
+  put(p.address, 380, 320, 12, 16);
+  p.table.forEach((row, r) =>
+    row.forEach((cell, c) => put([cell], 60 + c * 130, 420 + r * 16, 12, 16)),
+  );
+  // The links: over words, over a word that is a line, over a picture.
+  const at = lines.long.findIndex((l) => l.includes(p.link.words));
+  const before = lines.long[at]!.split(p.link.words)[0]!;
+  linkAnnotation(
+    page,
+    {
+      x: 60 + widthOf(16)(before),
+      y: 90 + at * 20 - 14,
+      width: widthOf(16)(p.link.words),
+      height: 18,
+    },
+    p.link.href,
+  );
+  linkAnnotation(
+    page,
+    { x: 380, y: 309, width: widthOf(12)(p.mail.words), height: 14 },
+    p.mail.href,
+  );
+  const W = 160;
+  const H = 100;
+  const shown: Rect = { x: 500, y: 410, width: W, height: H };
+  await image(
+    page,
+    await embedRasterImage(doc, png(W, H, "rgb8", gradientPixels(W, H)), "png"),
+    shown,
+  );
+  rec.images.push({
+    shown,
+    pixelWidth: W,
+    pixelHeight: H,
+    source: "png",
+    alpha: false,
+  });
+  linkAnnotation(page, shown, p.picture.href);
+  for (const [i, uri] of p.refused.entries())
+    linkAnnotation(
+      page,
+      { x: 60, y: 480 + i * 20, width: 100, height: 14 },
+      uri,
+    );
+  return { name: "paragraphsPdf", pdf: await doc.save(), pages: [rec], lines };
+}
+
 /** Every fixture, for tests that sweep them all. */
 export const PPTX_FIDELITY_FIXTURES = [
   imageCaptionPdf,
@@ -1028,6 +1199,7 @@ export const PPTX_FIDELITY_FIXTURES = [
   oversizeScanPdf,
   circleClipPdf,
   rotatedFramePdf,
+  paragraphsPdf,
 ] as const;
 
 /* ------------------------------------------------------------------ *

@@ -1,0 +1,610 @@
+// @vitest-environment node
+// @native-canvas
+/**
+ * A paragraph is one text box that wraps where the PDF did; what is not one
+ * keeps a box per line; web links and the document's title, author and subject
+ * reach the deck (audit wave 2, pdf-to-powerpoint#5 and #8, 2026-12-23).
+ *
+ * Every case but the last two goes through the engine and reads the .pptx a
+ * person would download, with a reader that shares nothing with the writer
+ * (`@/tests/pptx-deck-read`). Whether PowerPoint breaks the lines where these
+ * tests say it will was measured against PowerPoint itself (the box's margins
+ * and the faces it was tried with are in `./deck-paragraphs`).
+ */
+import {
+  PDFDocument,
+  PDFString,
+  StandardFonts,
+  TextRenderingMode,
+  setTextRenderingMode,
+  type PDFFont,
+} from "pdf-lib";
+import { describe, expect, it } from "vitest";
+import { encryptPdf } from "@/tests/encrypted-pdf";
+import { readDeck, type Deck, type DeckText } from "@/tests/pptx-deck-read";
+import {
+  cellGridPdf,
+  linkAnnotation,
+  PARAGRAPHS,
+  paragraphsPdf,
+  wrapWords,
+} from "@/tests/pptx-fidelity-fixtures";
+import {
+  pptxParagraphsProbePdf,
+  pptxParagraphsProblem,
+  provesPptxParagraphsAndLinks,
+} from "./capability";
+import { withParagraphs } from "./deck-paragraphs";
+import { runPdfOfficeExport } from "./engine";
+import { pdfOfficeExportDeps } from "./native";
+import {
+  scanPdfPages,
+  type PdfPageScan,
+  type ScannedItem,
+  type ScannedTextLine,
+} from "./page-scan";
+import { inspectPptxPackage } from "./pptx-inspect";
+import { pptxPackage } from "./pptx-package";
+
+async function deckOf(pdf: Uint8Array): Promise<Deck> {
+  const run = await runPdfOfficeExport("pdf-to-powerpoint", pdf, {
+    ...pdfOfficeExportDeps(),
+    // pdftotext only classifies the file; the page reader is the real one.
+    extract: async () => ({
+      pageCount: 1,
+      pages: [{ pageNumber: 1, text: "text", characterCount: 4 }],
+      text: "text",
+      characterCount: 4,
+      hasText: true,
+    }),
+  });
+  if (!run.ok) throw new Error(`${run.kind}: ${run.message}`);
+  expect((await inspectPptxPackage(run.output)).problems).toEqual([]);
+  return readDeck(run.output);
+}
+
+interface Line {
+  text: string;
+  x?: number;
+  y: number;
+  size?: number;
+  font?: StandardFonts;
+  invisible?: boolean;
+}
+async function pageOf(
+  lines: readonly Line[],
+  more?: (doc: PDFDocument) => void,
+): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([612, 792]);
+  const fonts = new Map<StandardFonts, PDFFont>();
+  for (const l of lines) {
+    const face = l.font ?? StandardFonts.Helvetica;
+    if (!fonts.has(face)) fonts.set(face, await doc.embedFont(face));
+    page.pushOperators(
+      setTextRenderingMode(
+        l.invisible ? TextRenderingMode.Invisible : TextRenderingMode.Fill,
+      ),
+    );
+    page.drawText(l.text, {
+      x: l.x ?? 72,
+      y: 792 - l.y,
+      size: l.size ?? 12,
+      font: fonts.get(face)!,
+    });
+  }
+  more?.(doc);
+  return doc.save();
+}
+
+/** `texts` set one under another, `leading` apart. */
+const stack = (
+  texts: readonly string[],
+  line: Partial<Line> = {},
+  leading = 15,
+) => texts.map((text, i) => ({ ...line, text, y: 100 + i * leading }));
+
+const WRAPPED = [
+  "The desk answers every request within two working days, and",
+  "it checks the dates against the calendar before it says that a",
+  "ticket can be bought by the person who asked for the trip.",
+];
+const boxesOf = async (lines: readonly Line[]) =>
+  (await deckOf(await pageOf(lines))).slides[0]!.texts;
+const textsOf = async (lines: readonly Line[]) =>
+  (await boxesOf(lines)).map((b) => b.text);
+
+/**
+ * Where a word processor that fills each line breaks `box`'s words, by the
+ * published widths of the standard faces plus the box's own letter spacing.
+ */
+async function linesInBox(box: DeckText): Promise<string[]> {
+  const doc = await PDFDocument.create();
+  const regular = await doc.embedFont(StandardFonts.Helvetica);
+  const letters = box.runs.flatMap((r) =>
+    [...r.text].map((char) => ({
+      char,
+      width: regular.widthOfTextAtSize(char, r.size!) + r.spacing,
+    })),
+  );
+  const lines: string[] = [];
+  let line = "";
+  let used = 0;
+  let word = "";
+  let wordWidth = 0;
+  const place = () => {
+    if (used + wordWidth > box.width && line) {
+      lines.push(line.trimEnd());
+      line = "";
+      used = 0;
+    }
+    line += word;
+    used += wordWidth;
+    word = "";
+    wordWidth = 0;
+  };
+  for (const { char, width } of letters) {
+    if (char === " ") {
+      place();
+      line += char;
+      used += width;
+    } else {
+      word += char;
+      wordWidth += width;
+    }
+  }
+  place();
+  lines.push(line);
+  return lines;
+}
+
+describe("a page of running text, through the engine", () => {
+  it("each paragraph is one box; a list, an address, a table and a heading are not joined", async () => {
+    const fixture = await paragraphsPdf();
+    const { texts } = (await deckOf(fixture.pdf)).slides[0]!;
+    const p = PARAGRAPHS;
+    // Health: the paragraphs really are several lines in the PDF.
+    expect(fixture.lines.long).toHaveLength(5);
+    expect(fixture.lines.left.length).toBeGreaterThanOrEqual(3);
+    expect(fixture.lines.right.length).toBeGreaterThanOrEqual(3);
+    expect(texts.filter((t) => t.wraps).map((t) => t.text)).toEqual([
+      p.long,
+      p.left,
+      p.right,
+    ]);
+    expect(texts.filter((t) => !t.wraps).map((t) => t.text)).toEqual([
+      p.title,
+      ...p.list,
+      ...p.address,
+      ...p.table.flat(),
+    ]);
+  });
+
+  it("each paragraph wraps where the PDF did, its first line where the PDF has it", async () => {
+    const fixture = await paragraphsPdf();
+    const { texts } = (await deckOf(fixture.pdf)).slides[0]!;
+    const drawn = fixture.pages[0]!.texts;
+    for (const [name, leading] of [
+      ["long", 20],
+      ["left", 15],
+      ["right", 15],
+    ] as const) {
+      const box = texts.find((t) => t.text === PARAGRAPHS[name])!;
+      expect(await linesInBox(box), name).toEqual(fixture.lines[name]);
+      expect(box.lineSpacing).toBeCloseTo(leading, 1);
+      const first = drawn.find((t) => t.text === fixture.lines[name][0])!;
+      expect(box.x).toBeCloseTo(first.x, 0);
+      // PowerPoint's first baseline: 0.755 of the line distance down.
+      expect(Math.abs(box.y + 0.755 * leading - first.baseline)).toBeLessThan(
+        0.2,
+      );
+    }
+  });
+
+  it("links are on their words and over the picture; script and file links are nowhere", async () => {
+    const fixture = await paragraphsPdf();
+    const deck = await deckOf(fixture.pdf);
+    const slide = deck.slides[0]!;
+    const p = PARAGRAPHS;
+    const linked = slide.texts
+      .flatMap((t) => t.runs)
+      .filter((r) => r.href)
+      .map((r) => [r.text, r.href]);
+    expect(linked).toEqual([
+      [p.link.words, p.link.href],
+      [p.mail.words, p.mail.href],
+    ]);
+    const picture = slide.pictures.find((x) => Math.abs(x.x - 500) < 1)!;
+    expect(slide.links.map((l) => l.href)).toEqual([p.picture.href]);
+    const [area] = slide.links;
+    expect(area!.x).toBeCloseTo(picture.x, 0);
+    expect(area!.y).toBeCloseTo(picture.y, 0);
+    expect(area!.width).toBeCloseTo(picture.width, 0);
+    expect(area!.height).toBeCloseTo(picture.height, 0);
+    // Above the picture, or a click would reach the picture instead.
+    expect(area!.z).toBeGreaterThan(picture.z);
+    expect(JSON.stringify(deck)).not.toMatch(/javascript:|file:/i);
+  });
+
+  it("the title, author and subject are the PDF's, markup characters included", async () => {
+    const { properties } = await deckOf((await paragraphsPdf()).pdf);
+    expect(properties).toMatchObject({
+      title: PARAGRAPHS.title,
+      creator: PARAGRAPHS.author,
+      subject: PARAGRAPHS.subject,
+    });
+  });
+
+  it("a PDF locked against editing keeps its links and its title", async () => {
+    const { pdf } = await paragraphsPdf();
+    const plain = await deckOf(pdf);
+    const locked = await deckOf(
+      await encryptPdf(pdf, {
+        userPassword: "",
+        ownerPassword: "owner",
+        objectStreams: true,
+      }),
+    );
+    expect(locked.properties).toEqual(plain.properties);
+    expect(locked.slides[0]!.links).toEqual(plain.slides[0]!.links);
+    expect(locked.slides[0]!.texts).toEqual(plain.slides[0]!.texts);
+  });
+});
+
+describe("what is joined", () => {
+  it("CONTROL: three wrapped lines are one box, and so are the last two alone", async () => {
+    expect(await textsOf(stack(WRAPPED))).toEqual([WRAPPED.join(" ")]);
+    // The cases below change one thing about these two.
+    expect(await textsOf(stack(WRAPPED.slice(1)))).toEqual([
+      WRAPPED.slice(1).join(" "),
+    ]);
+  });
+
+  it("in Times as in Helvetica", async () => {
+    const words = WRAPPED.join(" ");
+    const doc = await PDFDocument.create();
+    const times = await doc.embedFont(StandardFonts.TimesRoman);
+    const lines = wrapWords(words, 300, (t) => times.widthOfTextAtSize(t, 12));
+    expect(lines.length).toBeGreaterThan(2);
+    expect(
+      await textsOf(stack(lines, { font: StandardFonts.TimesRoman })),
+    ).toEqual([words]);
+  });
+
+  it("a word cut at a hyphen stays one word", async () => {
+    const [box] = await textsOf(
+      stack([
+        "The desk answers every request within two days, and a well-",
+        "known hotel near the meeting is the first one that it tries to",
+        "book for the guests.",
+      ]),
+    );
+    expect(box).toContain("a well-known hotel");
+  });
+
+  it("two paragraphs with no gap between them are two boxes", async () => {
+    // The first ends short: there was room for "Then".
+    expect(
+      await textsOf(
+        stack([
+          ...WRAPPED.slice(0, 2),
+          "ticket can be bought.",
+          "Then the claim is handed in at the end of the month, with each",
+          "of the receipts that belong to it.",
+        ]),
+      ),
+    ).toHaveLength(2);
+  });
+
+  it("a bold word inside a paragraph stays bold inside its box", async () => {
+    const doc = await PDFDocument.create();
+    const regular = await doc.embedFont(StandardFonts.Helvetica);
+    const at = 72 + regular.widthOfTextAtSize("The desk answers ", 12);
+    const boxes = await boxesOf([
+      { text: "The desk answers ", y: 100 },
+      { text: "every", x: at, y: 100, font: StandardFonts.HelveticaBold },
+      {
+        text: " request within two working days, and it",
+        x: at + 32.7,
+        y: 100,
+      },
+      { text: "checks the dates before it buys a ticket.", y: 115 },
+    ]);
+    expect(boxes).toHaveLength(1);
+    expect(
+      boxes[0]!.runs.filter((r) => r.bold).map((r) => r.text.trim()),
+    ).toEqual(["every"]);
+  });
+});
+
+describe("what is not joined, because it might not be a paragraph", () => {
+  const CASES: readonly [string, readonly Line[]][] = [
+    [
+      "lines that each had room for the next word (a poem, an address)",
+      stack([
+        "The desk answers",
+        "every request within two working days and it checks",
+        "the dates against",
+        "the calendar before it says",
+      ]),
+    ],
+    [
+      "list items as wide as the column",
+      stack([
+        "- the desk answers every request within two working days or",
+        "- it checks the dates against the calendar before it says that",
+        "- a ticket can be bought by the person who asked for the trip",
+      ]),
+    ],
+    [
+      "numbered items as wide as the column",
+      stack([
+        "1. the desk answers every request within two working days or",
+        "2. it checks the dates against the calendar before it says so",
+      ]),
+    ],
+    [
+      "a heading over text",
+      [
+        {
+          text: "The desk answers every request within two days and",
+          y: 100,
+          font: StandardFonts.HelveticaBold,
+        },
+        {
+          text: "it checks the dates against the calendar before it says",
+          y: 115,
+        },
+      ],
+    ],
+    [
+      "two sizes",
+      [
+        { text: WRAPPED[1]!, y: 100, size: 12 },
+        { text: WRAPPED[2]!, y: 115, size: 11 },
+      ],
+    ],
+    [
+      "centred lines",
+      [
+        { text: WRAPPED[1]!, x: 72, y: 100 },
+        { text: WRAPPED[2]!, x: 78, y: 115 },
+      ],
+    ],
+    ["lines a blank line apart", stack(WRAPPED.slice(1), {}, 30)],
+    [
+      "code, in a typewriter face",
+      stack(WRAPPED.slice(1), { font: StandardFonts.Courier, size: 10 }),
+    ],
+    [
+      "invisible words, as OCR leaves them",
+      stack(WRAPPED, { invisible: true }),
+    ],
+    [
+      "titles, each line starting with a capital",
+      stack([
+        "The desk answers every request within two working days, and",
+        "It checks the dates against the calendar before it says that a",
+        "Ticket can be bought by the person who asked for the trip.",
+      ]),
+    ],
+    [
+      "an address cut across lines",
+      stack([
+        "The rules are on the page at https://example.com/the-rules-of",
+        "the-desk-and-its-calendar for every person who asks for a trip",
+      ]),
+    ],
+  ];
+  it.each(CASES)("%s", async (_, lines) => {
+    expect(await textsOf(lines)).toEqual(lines.map((l) => l.text));
+  });
+
+  it("a face whose letters are not as wide as the deck's: a narrow cut, or kerned letters", async () => {
+    const scan = await scanPdfPages(await pageOf(stack(WRAPPED)));
+    const items = scan.pages[0]!.items;
+    const joined = (edit: object) =>
+      withParagraphs(
+        items.map((i) =>
+          i.kind === "text"
+            ? {
+                ...i,
+                runs: i.runs.map((r) => ({ ...r, family: "Georgia", ...edit })),
+              }
+            : i,
+        ) as ScannedItem[],
+      ).length;
+    // CONTROL: the same lines in a face the deck keeps by name are joined.
+    expect(joined({})).toBe(1);
+    expect(joined({ otherCut: true })).toBe(3);
+    expect(joined({ spacing: -0.1 })).toBe(3);
+    // "Arial Narrow" is read as Arial: its width gives it away.
+    expect(joined({ family: "Arial" })).toBe(1);
+    const narrow = items.map((i) =>
+      i.kind === "text"
+        ? {
+            ...i,
+            runs: i.runs.map((r) => ({ ...r, extent: r.extent! * 0.82 })),
+          }
+        : i,
+    );
+    expect(withParagraphs(narrow)).toHaveLength(3);
+  });
+});
+
+describe("links the words cannot carry", () => {
+  it("a page drawn as one picture, and invisible words, get a clickable area", async () => {
+    const grid = await PDFDocument.load((await cellGridPdf(1000)).pdf);
+    linkAnnotation(
+      grid.getPage(0),
+      { x: 40, y: 40, width: 200, height: 40 },
+      "https://example.com/grid",
+    );
+    const flattened = (await deckOf(await grid.save())).slides[0]!;
+    // Health: this page is the one-picture kind.
+    expect(flattened.pictures).toHaveLength(1);
+    expect(flattened.texts.every((t) => t.runs[0]!.invisible)).toBe(true);
+
+    const scanned = await pageOf(
+      stack(["Hidden words"], { invisible: true }),
+      (doc) =>
+        linkAnnotation(
+          doc.getPage(0),
+          { x: 70, y: 88, width: 90, height: 16 },
+          "https://example.com/scan",
+        ),
+    );
+    const hidden = (await deckOf(scanned)).slides[0]!;
+    for (const [slide, href] of [
+      [flattened, "https://example.com/grid"],
+      [hidden, "https://example.com/scan"],
+    ] as const) {
+      expect(slide.links.map((l) => l.href)).toEqual([href]);
+      expect(slide.texts.flatMap((t) => t.runs).some((r) => r.href)).toBe(
+        false,
+      );
+    }
+  });
+
+  it("an address Office could not read is mended, and one that is not an address is dropped", async () => {
+    const at = (i: number) => ({
+      x: 72,
+      y: 300 + i * 30,
+      width: 90,
+      height: 16,
+    });
+    const pdf = await pageOf([], (doc) => {
+      [
+        "HTTPS://Example.com/50%/a b?x=<1>&y=2",
+        "https://example.com/" + "a".repeat(3000),
+        "not an address",
+        // pdf.js drops script, file and data links itself; these two it
+        // passes on, and the page reader's own list drops them.
+        "data:text/html,hello",
+        "tel:+15550100",
+        "ftp://example.com/file",
+      ].forEach((uri, i) => linkAnnotation(doc.getPage(0), at(i), uri));
+    });
+    const { links } = (await deckOf(pdf)).slides[0]!;
+    expect(links.map((l) => l.href)).toEqual([
+      "https://example.com/50%25/a%20b?x=%3C1%3E&y=2",
+    ]);
+  });
+});
+
+describe("a deck that lost a link is not delivered", () => {
+  it("the engine counts the links it planned", async () => {
+    const run = await runPdfOfficeExport(
+      "pdf-to-powerpoint",
+      (await paragraphsPdf()).pdf,
+      {
+        ...pdfOfficeExportDeps(),
+        extract: async () => ({
+          pageCount: 1,
+          pages: [{ pageNumber: 1, text: "text", characterCount: 4 }],
+          text: "text",
+          characterCount: 4,
+          hasText: true,
+        }),
+        // A writer that drops the clickable area over the picture.
+        writePptx: (deck) =>
+          pptxPackage({
+            ...deck,
+            slides: deck.slides.map((slide) => ({
+              ...slide,
+              shapes: slide.shapes.filter((shape) => shape.kind !== "link"),
+            })),
+          }),
+      },
+    );
+    expect(run).toMatchObject({ ok: false, kind: "incomplete_output" });
+    expect(!run.ok && run.message).toContain("2 of 3 links");
+  });
+});
+
+describe("document properties", () => {
+  it("a PDF that says nothing of itself gets no properties part", async () => {
+    const doc = await PDFDocument.load(await pageOf(stack(["One line"])), {
+      updateMetadata: false,
+    });
+    doc.context.trailerInfo.Info = undefined;
+    expect((await deckOf(await doc.save())).properties).toEqual({});
+  });
+
+  it("control characters are dropped and a very long title is cut", async () => {
+    const pdf = await pageOf(stack(["One line"]), (doc) => {
+      const info = doc.context.obj({});
+      info.set(
+        doc.context.obj({ Title: null }).keys()[0]!,
+        PDFString.of(`A\\001title ${"x".repeat(5000)}`),
+      );
+      doc.context.trailerInfo.Info = doc.context.register(info);
+    });
+    const { title } = (await deckOf(pdf)).properties;
+    expect(title).toMatch(/^A title x+$/);
+    expect([...title!]).toHaveLength(1000);
+  });
+});
+
+describe("provesPptxParagraphsAndLinks (heartbeat pptxParagraphsAndLinks)", () => {
+  const extraction = {
+    pageCount: 1,
+    pages: [{ pageNumber: 1, text: "text", characterCount: 4 }],
+    text: "text",
+    characterCount: 4,
+    hasText: true,
+  };
+  const deps = { extract: async () => extraction, scanPages: scanPdfPages };
+
+  it("is true for the engine in this tree", async () => {
+    await expect(provesPptxParagraphsAndLinks(deps)).resolves.toBe(true);
+  });
+
+  it("NEGATIVE: no page reader answers false", async () => {
+    await expect(
+      provesPptxParagraphsAndLinks({ ...deps, scanPages: undefined }),
+    ).resolves.toBe(false);
+  });
+
+  it("NEGATIVE: a deck of a box per line, one with no link, and one with no title each fail by name", async () => {
+    const problemWhen = async (edit: (scan: PdfPageScan) => PdfPageScan) => {
+      const run = await runPdfOfficeExport(
+        "pdf-to-powerpoint",
+        await pptxParagraphsProbePdf(),
+        {
+          ...deps,
+          scanPages: async (bytes, options) =>
+            edit(await scanPdfPages(bytes, options)),
+        },
+      );
+      if (!run.ok) throw new Error(run.message);
+      return pptxParagraphsProblem(run.output);
+    };
+    const eachLine = (
+      change: (line: ScannedTextLine) => ScannedTextLine,
+    ): ((scan: PdfPageScan) => PdfPageScan) => {
+      return (scan) => ({
+        ...scan,
+        pages: scan.pages.map((p) => ({
+          ...p,
+          items: p.items.map((i) => (i.kind === "text" ? change(i) : i)),
+        })),
+      });
+    };
+    expect(await problemWhen((scan) => scan)).toBeNull();
+    expect(
+      await problemWhen(eachLine((l) => ({ ...l, firstPiece: undefined }))),
+    ).toBe("paragraph");
+    expect(
+      await problemWhen(
+        eachLine((l) => ({
+          ...l,
+          runs: l.runs.map((r) => ({ ...r, href: undefined })),
+        })),
+      ),
+    ).toBe("link");
+    expect(
+      await problemWhen((scan) => ({ ...scan, properties: undefined })),
+    ).toBe("title");
+  });
+});

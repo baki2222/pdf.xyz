@@ -17,8 +17,12 @@
  * as `src/tests/pptx-text-only-2026-10-10.ts`, the fidelity instrument's
  * negative control). Since 2026-10-10 a slide is a list of shapes: pictures
  * (`p:pic`, each its own media part, deduplicated by key) and positioned text
- * boxes (`p:sp`, one per line, with the line's font, size and colour). The
- * slide size is the deck's, chosen by the caller (`./deck-from-scan`).
+ * boxes (`p:sp`, with each line's font, size and colour). The slide size is
+ * the deck's, chosen by the caller (`./deck-from-scan`). Until 2026-12-23
+ * every box held one line; since then a box may hold a paragraph that wraps
+ * (`PptxTextBox.wrap`), a run or an area may carry a web link (an external
+ * hyperlink relationship), and `docProps/core.xml` carries the PDF's title,
+ * author, subject and keywords when it has any.
  *
  * The master/layout/theme shapes follow the hand-built deck the
  * powerpoint-to-pdf proof converts (`src/tests/pptx-fixture.ts`), which
@@ -103,17 +107,35 @@ export interface PptxRun {
   spc?: number;
   /** Text kept and selectable, drawn with no fill (an OCR layer). */
   invisible?: boolean;
+  /** Where the words link to: an absolute http, https or mailto address. */
+  href?: string;
 }
 
 export interface PptxTextBox {
   kind: "text";
   name: string;
   xfrm: Xfrm;
-  /** One paragraph per line; the box is sized to its text, not wrapped. */
   paragraphs: PptxRun[][];
+  /**
+   * Set for a paragraph: the text wraps at the box's width, on lines
+   * `lineSpacing` hundredths of a point apart. Absent, the box holds one line
+   * and is sized to it.
+   */
+  wrap?: { lineSpacing: number };
 }
 
-export type PptxShape = PptxPicture | PptxTextBox;
+/**
+ * A clear area that opens a web page: a link in the PDF with no words of its
+ * own to carry it (over a picture, or a page that is one picture).
+ */
+export interface PptxLinkArea {
+  kind: "link";
+  name: string;
+  href: string;
+  xfrm: Xfrm;
+}
+
+export type PptxShape = PptxPicture | PptxTextBox | PptxLinkArea;
 
 export interface PptxSlide {
   /** Shown in PowerPoint's selection pane as the slide's first shape names. */
@@ -122,11 +144,20 @@ export interface PptxSlide {
   shapes: readonly PptxShape[];
 }
 
+/** What `docProps/core.xml` says of the document. */
+export interface PptxProperties {
+  title?: string;
+  author?: string;
+  subject?: string;
+  keywords?: string;
+}
+
 export interface PptxDeck {
   /** Slide size in EMU, within `ST_SlideSizeCoordinate`. */
   width: number;
   height: number;
   slides: readonly PptxSlide[];
+  properties?: PptxProperties;
 }
 
 const int = (v: number) => Math.round(v);
@@ -140,7 +171,17 @@ function xfrmXml(x: Xfrm): string {
   return `<a:xfrm${attrs}><a:off x="${int(x.x)}" y="${int(x.y)}"/><a:ext cx="${Math.max(1, int(x.cx))}" cy="${Math.max(1, int(x.cy))}"/></a:xfrm>`;
 }
 
-function runXml(run: PptxRun): string {
+/** Gives the relationship id a slide's hyperlink to `href` has. */
+type LinkRel = (href: string) => string;
+
+/**
+ * The words keep the colour the PDF gave them: without this extension
+ * PowerPoint paints a linked run in the theme's hyperlink colour. (It still
+ * underlines the run.)
+ */
+const KEEP_LINK_COLOR = `<a:extLst><a:ext uri="{A12FA001-AC4F-418D-AE19-62706E023703}"><ahyp:hlinkClr xmlns:ahyp="http://schemas.microsoft.com/office/drawing/2018/hyperlinkcolor" val="tx"/></a:ext></a:extLst>`;
+
+function runXml(run: PptxRun, link: LinkRel): string {
   const fill = run.invisible
     ? "<a:noFill/>"
     : run.color
@@ -153,21 +194,32 @@ function runXml(run: PptxRun): string {
   const face = xmlEscape(run.typeface);
   const font = `<a:latin typeface="${face}" pitchFamily="${run.pitchFamily}" charset="0"/><a:ea typeface="${face}"/><a:cs typeface="${face}"/>`;
   const spc = run.spc ? ` spc="${int(run.spc)}"` : "";
-  return `<a:r><a:rPr lang="en-US" sz="${int(run.sz)}" b="${run.bold ? 1 : 0}" i="${run.italic ? 1 : 0}"${spc} dirty="0">${fill}${font}</a:rPr><a:t>${xmlEscape(run.text)}</a:t></a:r>`;
+  const click = run.href
+    ? `<a:hlinkClick r:id="${link(run.href)}">${KEEP_LINK_COLOR}</a:hlinkClick>`
+    : "";
+  return `<a:r><a:rPr lang="en-US" sz="${int(run.sz)}" b="${run.bold ? 1 : 0}" i="${run.italic ? 1 : 0}"${spc} dirty="0">${fill}${font}${click}</a:rPr><a:t>${xmlEscape(run.text)}</a:t></a:r>`;
 }
 
-function textBoxXml(box: PptxTextBox, id: number): string {
+function textBoxXml(box: PptxTextBox, id: number, link: LinkRel): string {
+  const spacing = box.wrap
+    ? `<a:pPr><a:lnSpc><a:spcPts val="${int(box.wrap.lineSpacing)}"/></a:lnSpc></a:pPr>`
+    : "";
   // The schema needs at least one paragraph in every text body.
   const paragraphs =
     box.paragraphs.length > 0
       ? box.paragraphs
           .map(
             (runs) =>
-              `<a:p>${runs.map(runXml).join("")}<a:endParaRPr lang="en-US" sz="${int(runs[0]?.sz ?? 1800)}" dirty="0"/></a:p>`,
+              `<a:p>${spacing}${runs.map((run) => runXml(run, link)).join("")}<a:endParaRPr lang="en-US" sz="${int(runs[0]?.sz ?? 1800)}" dirty="0"/></a:p>`,
           )
           .join("")
       : `<a:p><a:endParaRPr lang="en-US" dirty="0"/></a:p>`;
-  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${xmlEscape(box.name)}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>${xfrmXml(box.xfrm)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" rtlCol="0" anchor="t"><a:spAutoFit/></a:bodyPr><a:lstStyle/>${paragraphs}</p:txBody></p:sp>`;
+  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${xmlEscape(box.name)}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>${xfrmXml(box.xfrm)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="${box.wrap ? "square" : "none"}" lIns="0" tIns="0" rIns="0" bIns="0" rtlCol="0" anchor="t"><a:spAutoFit/></a:bodyPr><a:lstStyle/>${paragraphs}</p:txBody></p:sp>`;
+}
+
+/** Filled, wholly transparent: PowerPoint does not click an unfilled shape. */
+function linkAreaXml(area: PptxLinkArea, id: number, link: LinkRel): string {
+  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${xmlEscape(area.name)}" descr="${xmlEscape(area.href)}"><a:hlinkClick r:id="${link(area.href)}"/></p:cNvPr><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${xfrmXml(area.xfrm)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FFFFFF"><a:alpha val="0"/></a:srgbClr></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr></p:sp>`;
 }
 
 function pictureXml(pic: PptxPicture, id: number, rel: string): string {
@@ -183,13 +235,19 @@ function groupProperties(): string {
   return `<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>`;
 }
 
-function relationships(
-  rels: readonly { id: string; type: string; target: string }[],
-): string {
+interface Rel {
+  id: string;
+  /** The last segment of an office relationship type, or a whole type URI. */
+  type: string;
+  target: string;
+  external?: boolean;
+}
+
+function relationships(rels: readonly Rel[]): string {
   return `${XML_DECL}<Relationships xmlns="${PKG_REL}">${rels
     .map(
       (r) =>
-        `<Relationship Id="${r.id}" Type="${R}/${r.type}" Target="${r.target}"/>`,
+        `<Relationship Id="${r.id}" Type="${r.type.includes(":") ? r.type : `${R}/${r.type}`}" Target="${xmlEscape(r.target)}"${r.external ? ` TargetMode="External"` : ""}/>`,
     )
     .join("")}</Relationships>`;
 }
@@ -209,6 +267,26 @@ function themeXml(): string {
     `<a:${tag}>${inner.repeat(3)}</a:${tag}>`;
   const fill = `<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>`;
   return `${XML_DECL}<a:theme xmlns:a="${A}" name="pdf.xyz"><a:themeElements><a:clrScheme name="pdf.xyz">${clr("dk1", "000000")}${clr("lt1", "FFFFFF")}${clr("dk2", "1F2937")}${clr("lt2", "F3F4F6")}${clr("accent1", "4F81BD")}${clr("accent2", "C0504D")}${clr("accent3", "9BBB59")}${clr("accent4", "8064A2")}${clr("accent5", "4BACC6")}${clr("accent6", "F79646")}${clr("hlink", "0563C1")}${clr("folHlink", "954F72")}</a:clrScheme><a:fontScheme name="pdf.xyz">${font("majorFont")}${font("minorFont")}</a:fontScheme><a:fmtScheme name="pdf.xyz">${three("fillStyleLst", fill)}${three("lnStyleLst", `<a:ln w="9525">${fill}</a:ln>`)}${three("effectStyleLst", "<a:effectStyle><a:effectLst/></a:effectStyle>")}${three("bgFillStyleLst", fill)}</a:fmtScheme></a:themeElements></a:theme>`;
+}
+
+const CORE_PART = "docProps/core.xml";
+const CORE_REL =
+  "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties";
+const CORE_CT = "application/vnd.openxmlformats-package.core-properties+xml";
+
+/** The core properties part, or null when there is nothing to say. */
+function coreXml(p: PptxProperties | undefined): string | null {
+  const fields = [
+    ["dc:title", p?.title],
+    ["dc:subject", p?.subject],
+    ["dc:creator", p?.author],
+    ["cp:keywords", p?.keywords],
+  ].flatMap(([tag, value]) =>
+    value ? [`<${tag}>${xmlEscape(value)}</${tag}>`] : [],
+  );
+  return fields.length === 0
+    ? null
+    : `${XML_DECL}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/">${fields.join("")}</cp:coreProperties>`;
 }
 
 /** A PPTX PowerPoint opens: one slide per entry of `deck.slides`, in order. */
@@ -236,6 +314,9 @@ export async function pptxPackage(deck: PptxDeck): Promise<Uint8Array> {
       });
     }
 
+  const core = coreXml(deck.properties);
+  if (core) zip.file(CORE_PART, core);
+
   const override = (part: string, type: string) =>
     `<Override PartName="/${part}" ContentType="${type}"/>`;
   zip.file(
@@ -252,12 +333,13 @@ export async function pptxPackage(deck: PptxDeck): Promise<Uint8Array> {
         "",
       )}${override("ppt/presentation.xml", `${PML_CT}.presentation.main+xml`)}${override("ppt/slideMasters/slideMaster1.xml", `${PML_CT}.slideMaster+xml`)}${override("ppt/slideLayouts/slideLayout1.xml", `${PML_CT}.slideLayout+xml`)}${override("ppt/theme/theme1.xml", "application/vnd.openxmlformats-officedocument.theme+xml")}${slideNumbers
       .map((k) => override(`ppt/slides/slide${k}.xml`, `${PML_CT}.slide+xml`))
-      .join("")}</Types>`,
+      .join("")}${core ? override(CORE_PART, CORE_CT) : ""}</Types>`,
   );
   zip.file(
     "_rels/.rels",
     relationships([
       { id: "rId1", type: "officeDocument", target: "ppt/presentation.xml" },
+      ...(core ? [{ id: "rId2", type: CORE_REL, target: CORE_PART }] : []),
     ]),
   );
   const clamp = (v: number) =>
@@ -312,8 +394,8 @@ export async function pptxPackage(deck: PptxDeck): Promise<Uint8Array> {
   zip.file("ppt/theme/theme1.xml", themeXml());
   slides.forEach((slide, i) => {
     const k = i + 1;
-    // rId1 is the layout; each distinct picture on the slide takes the next.
-    const rels = [
+    // rId1 is the layout; each distinct picture or address takes the next.
+    const rels: Rel[] = [
       {
         id: "rId1",
         type: "slideLayout",
@@ -321,11 +403,22 @@ export async function pptxPackage(deck: PptxDeck): Promise<Uint8Array> {
       },
     ];
     const relFor = new Map<string, string>();
+    const linkFor = new Map<string, string>();
+    const link: LinkRel = (href) => {
+      let rel = linkFor.get(href);
+      if (!rel) {
+        rel = `rId${rels.length + 1}`;
+        linkFor.set(href, rel);
+        rels.push({ id: rel, type: "hyperlink", target: href, external: true });
+      }
+      return rel;
+    };
     let id = 1;
     const shapes = slide.shapes
       .map((shape) => {
         id += 1;
-        if (shape.kind === "text") return textBoxXml(shape, id);
+        if (shape.kind === "text") return textBoxXml(shape, id, link);
+        if (shape.kind === "link") return linkAreaXml(shape, id, link);
         let rel = relFor.get(shape.media.key);
         if (!rel) {
           rel = `rId${rels.length + 1}`;

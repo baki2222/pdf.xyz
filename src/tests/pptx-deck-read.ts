@@ -55,6 +55,10 @@ export interface DeckRun {
   color: string | null;
   invisible: boolean;
   typeface: string | null;
+  /** Points added after each letter. */
+  spacing: number;
+  /** The address its hyperlink relationship resolves to. */
+  href?: string;
 }
 
 export interface DeckText extends DeckBox {
@@ -62,11 +66,23 @@ export interface DeckText extends DeckBox {
   z: number;
   runs: DeckRun[];
   text: string;
+  /** Does the text wrap at the box's width? */
+  wraps: boolean;
+  /** The exact distance between its lines, in points, when one is set. */
+  lineSpacing?: number;
+}
+
+/** A shape with no text that opens an address when clicked. */
+export interface DeckLink extends DeckBox {
+  kind: "link";
+  z: number;
+  href?: string;
 }
 
 export interface DeckSlide {
   pictures: DeckPicture[];
   texts: DeckText[];
+  links: DeckLink[];
 }
 
 export interface Deck {
@@ -74,6 +90,8 @@ export interface Deck {
   width: number;
   height: number;
   slides: DeckSlide[];
+  /** `docProps/core.xml`, by local name (title, creator, subject…). */
+  properties: Record<string, string>;
 }
 
 function dirOf(part: string): string {
@@ -98,15 +116,22 @@ function relsOf(part: string): string {
 async function rels(
   zip: JSZip,
   part: string,
-): Promise<Map<string, { type: string; target: string }>> {
+): Promise<Map<string, { type: string; target: string; external: boolean }>> {
   const file = zip.file(relsOf(part));
-  const map = new Map<string, { type: string; target: string }>();
+  const map = new Map<
+    string,
+    { type: string; target: string; external: boolean }
+  >();
   if (!file) return map;
   const doc = parseXml(await file.async("string"));
   for (const r of Array.from(doc.getElementsByTagName("Relationship")))
     map.set(r.getAttribute("Id") ?? "", {
       type: (r.getAttribute("Type") ?? "").split("/").pop() ?? "",
-      target: resolve(dirOf(part), r.getAttribute("Target") ?? ""),
+      external: r.getAttribute("TargetMode") === "External",
+      target:
+        r.getAttribute("TargetMode") === "External"
+          ? (r.getAttribute("Target") ?? "")
+          : resolve(dirOf(part), r.getAttribute("Target") ?? ""),
     });
   return map;
 }
@@ -205,13 +230,27 @@ export async function readDeck(bytes: Uint8Array): Promise<Deck> {
   const pres = parseXml(await zip.file(presPart)!.async("string"));
   const sldSz = pres.getElementsByTagNameNS(P, "sldSz")[0];
   const presRels = await rels(zip, presPart);
+  const corePart = [...root.values()].find((r) => r.type === "core-properties");
+  const properties: Record<string, string> = {};
+  if (corePart)
+    for (const el of Array.from(
+      parseXml(await zip.file(corePart.target)!.async("string")).documentElement
+        .children,
+    ))
+      properties[el.localName] = el.textContent ?? "";
   const slides: DeckSlide[] = [];
   for (const sldId of Array.from(pres.getElementsByTagNameNS(P, "sldId"))) {
     const slidePart = presRels.get(sldId.getAttributeNS(R, "id") ?? "")!.target;
     const doc = parseXml(await zip.file(slidePart)!.async("string"));
     const slideRels = await rels(zip, slidePart);
     const tree = doc.getElementsByTagNameNS(P, "spTree")[0]!;
-    const slide: DeckSlide = { pictures: [], texts: [] };
+    const slide: DeckSlide = { pictures: [], texts: [], links: [] };
+    /** Where the `a:hlinkClick` child of `el` goes, if it has one. */
+    const hrefOf = (el: Element | undefined): string | undefined => {
+      const click = el ? child(el, A, "hlinkClick") : undefined;
+      const rel = slideRels.get(click?.getAttributeNS(R, "id") ?? "");
+      return rel?.type === "hyperlink" && rel.external ? rel.target : undefined;
+    };
     let z = 0;
     for (const shape of Array.from(tree.children)) {
       if (shape.namespaceURI !== P) continue;
@@ -245,10 +284,18 @@ export async function readDeck(bytes: Uint8Array): Promise<Deck> {
         });
       } else if (shape.localName === "sp") {
         const body = child(shape, P, "txBody");
+        if (!body) {
+          const nv = child(shape, P, "nvSpPr");
+          slide.links.push({
+            kind: "link",
+            z: z++,
+            ...boxOf(child(shape, P, "spPr")),
+            href: hrefOf(nv ? child(nv, P, "cNvPr") : undefined),
+          });
+          continue;
+        }
         const runs: DeckRun[] = [];
-        for (const r of body
-          ? Array.from(body.getElementsByTagNameNS(A, "r"))
-          : []) {
+        for (const r of Array.from(body.getElementsByTagNameNS(A, "r"))) {
           const rPr = child(r, A, "rPr");
           const fill = rPr ? child(rPr, A, "solidFill") : undefined;
           const clr = fill ? child(fill, A, "srgbClr") : undefined;
@@ -263,14 +310,19 @@ export async function readDeck(bytes: Uint8Array): Promise<Deck> {
             color: clr?.getAttribute("val") ?? null,
             invisible: !!(rPr && child(rPr, A, "noFill")),
             typeface: latin?.getAttribute("typeface") ?? null,
+            spacing: num(rPr, "spc") / 100,
+            href: hrefOf(rPr),
           });
         }
+        const spcPts = body.getElementsByTagNameNS(A, "spcPts")[0];
         slide.texts.push({
           kind: "text",
           z: z++,
           ...boxOf(child(shape, P, "spPr")),
           runs,
           text: runs.map((r) => r.text).join(""),
+          wraps: child(body, A, "bodyPr")?.getAttribute("wrap") === "square",
+          lineSpacing: spcPts ? num(spcPts, "val") / 100 : undefined,
         });
       } else z++;
     }
@@ -280,6 +332,7 @@ export async function readDeck(bytes: Uint8Array): Promise<Deck> {
     width: num(sldSz, "cx") / EMU_PER_PT,
     height: num(sldSz, "cy") / EMU_PER_PT,
     slides,
+    properties,
   };
 }
 

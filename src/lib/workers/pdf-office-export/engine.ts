@@ -803,22 +803,19 @@ async function renderWord(
  * the same inspector the worker's start-up probe runs, which needs nothing the
  * image lacks — over the bytes about to be delivered, and requires one slide
  * per page and every picture the deck was planned with (each one a `p:pic`
- * whose blip resolves to an image part). A pass is necessary, not sufficient:
- * PowerPoint itself is the only instrument for "it opens"
- * (`scripts/prove-pptx-opens.ts`).
+ * whose blip resolves to an image part), and since 2026-12-23 every link. A
+ * pass is necessary, not sufficient: PowerPoint itself is the only instrument
+ * for "it opens" (`scripts/prove-pptx-opens.ts`).
  */
 async function undeliverablePptx(
   output: Uint8Array,
-  slides: number,
-  pictures: number,
+  planned: { slides: number; pictures: number; links: number },
 ): Promise<Failure | null> {
   const { problems, counts } = await inspectPptxPackage(output);
-  if (
-    problems.length === 0 &&
-    counts.slides === slides &&
-    counts.pictures === pictures
-  )
-    return null;
+  const short = (["slides", "pictures", "links"] as const).find(
+    (part) => counts[part] !== planned[part],
+  );
+  if (problems.length === 0 && !short) return null;
   const failed = [...new Set(problems.map((p) => p.check))];
   return {
     ok: false,
@@ -826,9 +823,7 @@ async function undeliverablePptx(
     message: `The PowerPoint file came out incomplete, so it was not delivered. This is a fault in pdf.xyz, not in your PDF. (${
       failed.length > 0
         ? `failed: ${failed.slice(0, 4).join(", ")}`
-        : counts.slides !== slides
-          ? `${counts.slides} of ${slides} slides`
-          : `${counts.pictures} of ${pictures} pictures`
+        : `${counts[short!]} of ${planned[short!]} ${short}`
     })`,
   };
 }
@@ -943,11 +938,21 @@ async function renderPowerPoint(
   const repaired = scanned.rebuilt !== null;
   const deck = deckFromScan(scan);
   const output = await (deps.writePptx ?? pptxPackage)(deck);
-  const planned = deck.slides.reduce(
-    (n, slide) => n + slide.shapes.filter((s) => s.kind === "picture").length,
-    0,
-  );
-  const refused = await undeliverablePptx(output, scan.pageCount, planned);
+  const shapes = deck.slides.flatMap((slide) => slide.shapes);
+  const refused = await undeliverablePptx(output, {
+    slides: scan.pageCount,
+    pictures: shapes.filter((s) => s.kind === "picture").length,
+    links: shapes.reduce(
+      (n, s) =>
+        n +
+        (s.kind === "link"
+          ? 1
+          : s.kind === "text"
+            ? s.paragraphs.flat().filter((run) => run.href).length
+            : 0),
+      0,
+    ),
+  });
   if (refused) return refused;
   const pageTexts = scan.pages.map((page) => ({
     pageNumber: page.pageNumber,
