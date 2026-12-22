@@ -723,6 +723,15 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     subject: /\bshape most of (?:its|the) pages share\b/i,
     catalogueCopy: true,
   },
+  pptxParagraphsAndLinks: {
+    // Added 2026-12-23 with the key (audit wave 2 pdf-to-powerpoint#5, #8).
+    // The sentences that promise a paragraph as one text box, the shape the
+    // page, tool facts and guide use.
+    // TRUE: stated with no hedge (the publish workflow ships the worker
+    // image with the page).
+    subject: /\bparagraph\b[^.]*\bone text box\b/i,
+    catalogueCopy: true,
+  },
   translateZipPageHeadings: {
     // Added 2026-11-29 with the key (audit wave 2 translate-pdf#5). The
     // sentence about the ZIP's page headings: translation.md and

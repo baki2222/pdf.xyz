@@ -192,6 +192,7 @@ function capabilitiesOf(value: unknown): HeartbeatCapabilities {
     pptShowAndTemplateInputs: boolOf(src.pptShowAndTemplateInputs),
     translateZipPageHeadings: boolOf(src.translateZipPageHeadings),
     pptxCommonSlideSize: boolOf(src.pptxCommonSlideSize),
+    pptxParagraphsAndLinks: boolOf(src.pptxParagraphsAndLinks),
     sheetPageSetupAnyFormat: boolOf(src.sheetPageSetupAnyFormat),
     htmlAdBlock: boolOf(src.htmlAdBlock),
   };
@@ -271,6 +272,7 @@ export function serializeHeartbeat(hb: WorkerHeartbeat): string {
       pptShowAndTemplateInputs: hb.capabilities.pptShowAndTemplateInputs,
       translateZipPageHeadings: hb.capabilities.translateZipPageHeadings,
       pptxCommonSlideSize: hb.capabilities.pptxCommonSlideSize,
+      pptxParagraphsAndLinks: hb.capabilities.pptxParagraphsAndLinks,
       sheetPageSetupAnyFormat: hb.capabilities.sheetPageSetupAnyFormat,
       htmlAdBlock: hb.capabilities.htmlAdBlock,
     },

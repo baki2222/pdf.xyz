@@ -294,6 +294,7 @@ describe("the advertised set and the wire contract agree", () => {
       pptShowAndTemplateInputs: true,
       translateZipPageHeadings: true,
       pptxCommonSlideSize: true,
+      pptxParagraphsAndLinks: true,
       sheetPageSetupAnyFormat: true,
       htmlAdBlock: true,
     };

@@ -13,7 +13,10 @@
  * store, or user document is touched, and nothing it prints is document text.
  */
 import { runPptxFidelityProof } from "@/lib/workers/pdf-office-export/fidelity-proof";
-import { provesPptxCommonSlideSize } from "@/lib/workers/pdf-office-export/capability";
+import {
+  provesPptxCommonSlideSize,
+  provesPptxParagraphsAndLinks,
+} from "@/lib/workers/pdf-office-export/capability";
 import { pdfOfficeExportDeps } from "@/lib/workers/pdf-office-export/native";
 import { nativeOfficeConversionDeps } from "@/lib/workers/office-conversion/native";
 import {
@@ -65,7 +68,13 @@ async function main(): Promise<number> {
   console.log(
     `slide size from the pages most of them share (pptxCommonSlideSize): ${slideSize ? "yes" : "NO"}`,
   );
-  const ok = result.ok && slideSize;
+  // Audit wave 2 pdf-to-powerpoint#5 and #8: a wrapped paragraph is one
+  // text box, a web link and the title are in the deck.
+  const paragraphs = await provesPptxParagraphsAndLinks(exportDeps);
+  console.log(
+    `paragraphs in one box, links and title kept (pptxParagraphsAndLinks): ${paragraphs ? "yes" : "NO"}`,
+  );
+  const ok = result.ok && slideSize && paragraphs;
   console.log(ok ? "PROVEN" : "FAIL");
   return ok ? 0 : 1;
 }

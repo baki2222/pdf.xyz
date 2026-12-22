@@ -52,6 +52,7 @@ const CAPS: HeartbeatCapabilities = {
   pptShowAndTemplateInputs: true,
   translateZipPageHeadings: true,
   pptxCommonSlideSize: true,
+  pptxParagraphsAndLinks: true,
   sheetPageSetupAnyFormat: true,
   htmlAdBlock: true,
 };
@@ -140,6 +141,7 @@ describe("buildHeartbeat / serialize / parse", () => {
       pptShowAndTemplateInputs: false,
       translateZipPageHeadings: false,
       pptxCommonSlideSize: false,
+      pptxParagraphsAndLinks: false,
       sheetPageSetupAnyFormat: false,
       htmlAdBlock: false,
     });
@@ -312,6 +314,7 @@ describe("buildHeartbeat / serialize / parse", () => {
         pptShowAndTemplateInputs: false,
         translateZipPageHeadings: false,
         pptxCommonSlideSize: false,
+        pptxParagraphsAndLinks: false,
         sheetPageSetupAnyFormat: false,
         htmlAdBlock: false,
       },
