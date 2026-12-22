@@ -108,9 +108,13 @@ const EXAMPLE_OUT = pdfaOutputName(EXAMPLE_IN);
  *    The marker check is a DECLARATION check, not a validator; if a real
  *    PDF/A validator is ever wired, the meta description and the first FAQ
  *    go stale.
- *  - input check: the SAME `looksLikePdf` runs on the input before gs, so a
- *    file whose `%%EOF` is missing (a truncated download) is refused as "could
- *    not be read as a PDF" even though it is a PDF.
+ *  - input check (CHANGED 2026-12-23, audit wave 2 pdf-to-pdfa#7): a file with
+ *    no PDF header is refused as "could not be read as a PDF"; one with a
+ *    header and no `%%EOF` after it as damaged, with the error code the panel
+ *    links to Repair PDF. "May be able to": measured in the worker image,
+ *    Repair PDF rebuilt a file cut after its trailer dictionary and not one
+ *    cut before it. Damage behind an intact end is NOT caught here: gs writes
+ *    what it can read and its notes say so.
  *  - signatures (2026-11-08, audit pdf-to-pdfa#6): the panel counts them in
  *    the browser with countDigitalSignatures on pick AND again on the bytes
  *    Run is about to upload; a signed file shows PdfASignatureWarning
@@ -208,7 +212,7 @@ const content: ToolContent = {
     },
     {
       title: "Press Convert to PDF/A",
-      body: "The button reads Uploading your file… while the PDF travels to our secure server, Waiting for our server… while the job is queued, Converting to PDF/A… while Ghostscript rewrites it, and Downloading the result… as the copy comes back. Our server first looks for a PDF header at the start and a %%EOF marker near the end; a file missing either, such as a download that stopped partway, is refused and nothing is produced.",
+      body: "The button reads Uploading your file… while the PDF travels to our secure server, Waiting for our server… while the job is queued, Converting to PDF/A… while Ghostscript rewrites it, and Downloading the result… as the copy comes back. Our server first looks for a PDF header and, after it, the marker that ends a PDF. A file with no header is refused as not a PDF. One with no end, such as a download that stopped partway, is refused as damaged, with a link to Repair PDF, which may be able to rebuild it.",
     },
     {
       title: "Read the notes, then download",

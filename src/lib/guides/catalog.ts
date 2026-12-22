@@ -304,6 +304,7 @@ import {
   ORIENTATION_CHOICE_WORDS,
   ORIENTATION_LABEL,
 } from "@/lib/workers/office-conversion/sheet-layout";
+import { WORD_PDF_TYPE_LABEL } from "@/lib/workers/office-conversion/word-export";
 import {
   CSV_CHARSET_LABEL,
   CSV_DELIMITER_LABEL,
@@ -3524,6 +3525,14 @@ export const guides: Guide[] = [
         ],
       },
       {
+        id: "links-bookmarks-and-tags",
+        heading: "Links, bookmarks and tagged PDFs",
+        body: [
+          "Links stay clickable in the PDF, and headings made with Word's heading styles become its bookmarks. From a presentation, links work too, and each slide becomes a bookmark.",
+          `${nameOf("word-to-pdf")} also has a ${WORD_PDF_TYPE_LABEL} list. Leave it on Standard PDF unless you were asked for something else. Tagged PDF marks which text is a heading, a paragraph or a link, for screen readers. PDF/A-2b is for archives that ask for PDF/A, and is tagged too. The file declares PDF/A-2b, but no validator is run on it.`,
+        ],
+      },
+      {
         id: "excel-and-powerpoint",
         heading: "Excel and PowerPoint files",
         body: [
@@ -3565,7 +3574,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-29",
-    updated: "2026-11-29",
+    updated: "2026-12-22",
   },
   {
     slug: "how-to-ocr-a-pdf-in-other-languages",
@@ -5525,7 +5534,7 @@ export const guides: Guide[] = [
           `Converting a scan to PDF/A does not make its text searchable: a scanned page stays a picture of words. Run it through ${nameOf("ocr-pdf")} first, which adds a searchable text layer on our secure server, then convert that file and search the PDF/A copy to confirm the words survived.`,
           `The page has no password field, so Ghostscript is never given one. If your file asks for a password when it opens, ${nameOf("unlock-pdf")} removes it once you enter that password; then convert the unlocked copy. The PDF/A copy is written without encryption, which PDF/A does not allow in any case.`,
           "A digitally signed PDF loses its signatures as valid ones, because the conversion rewrites the whole file. Your browser checks for signatures before anything is uploaded; if it finds any, the panel says how many and waits until you confirm. Keep the signed original beside the PDF/A copy.",
-          "Our server first looks for a PDF header at the start of your file and an end-of-file marker near its end. A file missing either, such as a download that stopped partway, is refused as one that could not be read as a PDF, and nothing is produced.",
+          `Our server first looks for a PDF header in your file and an end-of-file marker after it. A file with no header is refused as one that could not be read as a PDF. A file with no end, such as a download that stopped partway, is refused as damaged. Download it again if you can; if not, ${nameOf("repair-pdf")} may be able to rebuild it, though not every cut-off file can be saved.`,
         ],
       },
       {
@@ -5559,7 +5568,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-22",
+    updated: "2026-12-22",
   },
   {
     slug: "how-to-convert-pdf-to-png",

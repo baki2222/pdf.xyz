@@ -97,7 +97,11 @@ const EXAMPLE_OUT = officePdfOutputName(EXAMPLE_IN);
  *     this job" note with Keep waiting and Cancel the job; no job id.
  * Claims that depend on LibreOffice's DEFAULT export behaviour (notes pages
  * and hidden slides not exported, page size = slide size, text kept as text)
- * are NOT proven by a real job on this worker yet. The two boxes' effect
+ * are NOT proven by a real job on this worker yet. Links and bookmarks
+ * are (audit wave 2 powerpoint-to-pdf#5, measured 2026-12-23 and held by
+ * `pnpm worker:office-input-proof`): from .pptx, .odp and .ppt a web link
+ * and a link to another slide stay clickable and every slide is a bookmark,
+ * named by its title except from the .ppt, whose are "Slide 1", "Slide 2". The two boxes' effect
  * (a notes page per slide, after all the slides; the hidden slide printed) is proven inside the
  * built image by `pnpm worker:office-input-proof` on a generated deck.
  */
@@ -109,7 +113,7 @@ const content: ToolContent = {
   metaDescription: `Turn a PPTX, PPT or ODP deck into a PDF with one slide per page, rendered by LibreOffice. Your upload is deleted after the job; the link expires in ${LINK_MINUTES} min.`,
 
   intro: [
-    `PowerPoint to PDF takes a modern .pptx, a legacy .ppt from PowerPoint 97–2003, an OpenDocument .odp, or a PowerPoint Show or template (.ppsx, .pps, .potx, .pot), and returns a PDF with one slide per page. Each page keeps the slide's shape, so a widescreen deck is not squeezed onto A4 or Letter. Text typed into text boxes stays searchable, copyable text; words inside a picture stay a picture.`,
+    `PowerPoint to PDF takes a modern .pptx, a legacy .ppt from PowerPoint 97–2003, an OpenDocument .odp, or a PowerPoint Show or template (.ppsx, .pps, .potx, .pot), and returns a PDF with one slide per page. Each page keeps the slide's shape, so a widescreen deck is not squeezed onto A4 or Letter. Text typed into text boxes stays searchable, copyable text; words inside a picture stay a picture. Links stay clickable, and each slide gets a bookmark.`,
     `Conversion does not happen in your browser. The deck is uploaded over TLS to pdf.xyz's secure server, and LibreOffice exports it there with its default PDF settings, changed only by Include speaker notes and Include hidden slides, if you tick them. The uploaded presentation is deleted when the job finishes, the download link expires after ${LINK_MINUTES} minutes, and the stored copy is erased by a daily storage rule after that. The converter takes decks of up to ${CEILING_MB} MB.`,
     `Animations do not carry over, so bullet points that appeared one click at a time all show together. Speaker notes and hidden slides are left out unless you tick Include speaker notes or Include hidden slides. Because LibreOffice rather than Microsoft PowerPoint does the drawing, missing fonts are substituted and elaborate effects can shift slightly, so skim the result before you send it.`,
   ],
@@ -164,20 +168,20 @@ const content: ToolContent = {
       a: "Only if you tick Include speaker notes. After all the slides, the PDF then has a notes page for each one: the slide again, with its speaker notes under it, so it has twice as many pages. Without it, LibreOffice writes the slides only, one per page. Slides you have marked as hidden in PowerPoint are left out too, unless you tick Include hidden slides.",
     },
     {
+      q: "Do links in my slides still work in the PDF?",
+      a: "Yes. A link to a web page opens it, and a link to another slide jumps to that slide's page. Each slide also becomes a bookmark in the PDF, named after the slide's title. From an older .ppt the bookmarks may read Slide 1, Slide 2 and so on instead.",
+    },
+    {
       q: "Why do some slides look different in the PDF?",
       a: "The result is usually close to PowerPoint, but not pixel for pixel. LibreOffice does the rendering, and a font the converter lacks is swapped for a substitute, which can move line breaks or overflow a text box. Complex effects and some SmartArt may also be drawn differently.",
     },
     {
       q: "Can I convert Google Slides, Keynote or ODP presentations?",
-      a: "ODP, yes: an OpenDocument .odp is accepted alongside .pptx and .ppt, and one whose contents are not an OpenDocument presentation is refused before it is converted. PowerPoint Show files (.ppsx, .pps) and templates (.potx, .pot) are accepted too, and convert like a normal deck. Google Slides and Keynote files are not accepted, and any other type is refused before anything is uploaded. From Google Slides, download the deck as a Microsoft PowerPoint file first; from Keynote, export it to PowerPoint, then convert that file here.",
+      a: `ODP, yes: an OpenDocument .odp is accepted alongside .pptx and .ppt, and one whose contents are not an OpenDocument presentation is refused before it is converted. PowerPoint Show files (.ppsx, .pps) and templates (.potx, .pot) are accepted too, and convert like a normal deck. Google Slides and Keynote files are not accepted, and any other type is refused before anything is uploaded. From Google Slides, download the deck as a Microsoft PowerPoint file first; from Keynote, export it to PowerPoint, then convert that file here. A deck over ${CEILING_MB} MB is turned away as soon as you pick it, before anything is uploaded; PowerPoint's Compress Pictures command can shrink one full of photos.`,
     },
     {
       q: "What happens to my presentation after I convert it?",
       a: `It is kept in our secure server's storage while the job runs, including any automatic retry, and deleted when the job finishes, whether it succeeded or failed. The finished PDF's download link expires after ${LINK_MINUTES} minutes; a daily storage rule erases the stored copy after that.`,
-    },
-    {
-      q: "How large a presentation can I convert?",
-      a: `Up to ${CEILING_MB} MB. A bigger deck is turned away as soon as you pick it, before anything is uploaded, with a message that states the ${CEILING_MB} MB limit. Decks that big are usually carrying photos or embedded video; PowerPoint's Compress Pictures command can shrink the images before you try again.`,
     },
     {
       q: "Why did my conversion fail?",
