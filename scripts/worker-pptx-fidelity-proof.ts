@@ -6,7 +6,7 @@
  * text-only deck the tool shipped until 2026-10-10 and a blank deck must both
  * FAIL the same bound. A damaged fixture (pdf-lib cannot load it) must be
  * rebuilt by the image's own qpdf, through the Repair PDF engine, and
- * converted faithfully. See `src/lib/workers/pdf-office-export/fidelity-proof.ts`.
+ * converted faithfully. A page of paragraphs must keep its line breaks. See `src/lib/workers/pdf-office-export/fidelity-proof.ts`.
  *
  * Exit codes: 0 = proven; 1 = a check failed; 2 = an engine is not available
  * in this image. Run by `.github/workflows/container.yml`; no secret, queue,
@@ -21,6 +21,7 @@ import { pdfOfficeExportDeps } from "@/lib/workers/pdf-office-export/native";
 import { nativeOfficeConversionDeps } from "@/lib/workers/office-conversion/native";
 import {
   junkAfterEofPdf,
+  paragraphsPdf,
   PPTX_FIDELITY_FIXTURES,
 } from "@/tests/pptx-fidelity-fixtures";
 import { pptxTextOnly20261010 } from "@/tests/pptx-text-only-2026-10-10";
@@ -40,6 +41,7 @@ async function main(): Promise<number> {
       return { name: f.name, pdf: f.pdf };
     }),
   );
+  const paragraphPage = await paragraphsPdf();
   const result = await runPptxFidelityProof({
     exportDeps,
     toPdf: (pptx) => libreoffice.convertToPdf(pptx, "fidelity-proof.pptx"),
@@ -49,6 +51,11 @@ async function main(): Promise<number> {
       name: `${fixtures[0]!.name} (junk after %%EOF)`,
       pdf: junkAfterEofPdf(fixtures[0]!.pdf),
       source: fixtures[0]!,
+    },
+    paragraphs: {
+      name: paragraphPage.name,
+      pdf: paragraphPage.pdf,
+      lines: Object.values(paragraphPage.lines).flat(),
     },
     textOnlyDeck: (pages) => pptxTextOnly20261010(pages),
     blankDeck: (pageCount) =>

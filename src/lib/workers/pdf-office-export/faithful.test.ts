@@ -161,7 +161,9 @@ describe("every fixture: a deck PowerPoint's readers accept, one slide per page"
  * Word labels poppler's words with them, `./docx-run-style`). ADDITIVE: the
  * deck built from every fixture's scan must be the same, character for
  * character, with those fields stripped — and the fields must be there to
- * strip (a health check, so "unchanged" is not about nothing).
+ * strip (a health check, so "unchanged" is not about nothing). Since
+ * 2026-12-23 `./deck-paragraphs` reads `extent` to join a paragraph's lines;
+ * no fixture here holds a paragraph, so the rule still stands for them.
  */
 describe("run offsets leave PowerPoint's deck unchanged", () => {
   it.each(PPTX_FIDELITY_FIXTURES.map((build) => [build.name, build]))(

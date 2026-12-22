@@ -45,8 +45,13 @@ import {
 } from "./page-scan";
 import { inspectPptxPackage } from "./pptx-inspect";
 import { pptxPackage } from "./pptx-package";
+import { readPptx } from "./validate-ooxml";
 
-async function deckOf(pdf: Uint8Array): Promise<Deck> {
+async function deckOf(
+  pdf: Uint8Array,
+  /** Off for the 1,000-cell page: that reader takes over 30 s on it. */
+  validate = true,
+): Promise<Deck> {
   const run = await runPdfOfficeExport("pdf-to-powerpoint", pdf, {
     ...pdfOfficeExportDeps(),
     // pdftotext only classifies the file; the page reader is the real one.
@@ -60,6 +65,7 @@ async function deckOf(pdf: Uint8Array): Promise<Deck> {
   });
   if (!run.ok) throw new Error(`${run.kind}: ${run.message}`);
   expect((await inspectPptxPackage(run.output)).problems).toEqual([]);
+  if (validate) expect((await readPptx(run.output)).problems).toEqual([]);
   return readDeck(run.output);
 }
 
@@ -440,7 +446,7 @@ describe("links the words cannot carry", () => {
       { x: 40, y: 40, width: 200, height: 40 },
       "https://example.com/grid",
     );
-    const flattened = (await deckOf(await grid.save())).slides[0]!;
+    const flattened = (await deckOf(await grid.save(), false)).slides[0]!;
     // Health: this page is the one-picture kind.
     expect(flattened.pictures).toHaveLength(1);
     expect(flattened.texts.every((t) => t.runs[0]!.invisible)).toBe(true);
