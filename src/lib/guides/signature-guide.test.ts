@@ -1,24 +1,26 @@
 // @vitest-environment node
 /**
- * THE SIGNATURE GUIDES PROMISE NO SIGNATURE IMAGE DOWNLOAD AND NO CERTIFICATE.
+ * THE SIGNATURE GUIDES PROMISE A SIGNATURE IMAGE ONLY WHILE THE CODE GIVES
+ * ONE, AND NEVER A CERTIFICATE.
  *
  * Audit catalogue-missing-tools#11 (2026-12-06) added "Make an electronic
  * signature: draw, type or use a photo" (first titled "How to make an
  * electronic signature and sign a PDF", which competed with
  * how-to-sign-a-pdf). Competitors' signature generators hand you a signature
- * IMAGE; Sign PDF does not, and its signature is visual, with no
- * certificate. A page written for that search is exactly where either
- * promise would slip in, so:
+ * IMAGE; Sign PDF did not, so this file banned that claim, held the FAQ to
+ * "No", and carried a PROBE that went red the day the page handed over any
+ * file but the signed PDF.
  *
- *  - the claims are banned by SHAPE over every string of every guide whose
- *    primary tool is Sign PDF (discovered, not named);
- *  - the ban on a download claim stands only while its PROBE finds no way
- *    the Sign PDF page hands over a file other than the signed PDF, in any
- *    module it runs: the day one appears, this goes red and the copy is
- *    reviewed, rather than the ban outliving the fact (CLAUDE.md rule 2:
- *    the exit names the property);
- *  - a FAQ question about downloading the signature must be answered "No"
- *    while the probe holds (a bare "No." has no words a shape can catch);
+ * INVERTED 2026-12-23: that day came. The signature panel's "Download as
+ * PNG" (signature-download.ts) gives the picture, the probe went red, and
+ * the copy was rewritten with it. So now:
+ *
+ *  - every way the Sign PDF page hands over a file is listed, as the signed
+ *    PDF or as the signature: a new one, or one that goes away, is red;
+ *  - a FAQ question about downloading the signature is answered "Yes", which
+ *    is true only because the signature's own site is in that list and found;
+ *  - the certificate claims stay banned by SHAPE over every string of every
+ *    guide whose primary tool is Sign PDF (discovered, not named);
  *  - every label the guides quote in “…” is a label the panel shows.
  *
  * No shipped sentence ever had these shapes, so each pattern is exercised
@@ -59,8 +61,6 @@ const sentencesOf = (value: unknown) =>
   );
 
 const BANNED: Readonly<Record<string, RegExp>> = {
-  "a signature image to download":
-    /\b(?:download|save|export|get)\s+(?:your|the|a)\s+(?:\w+\s+)?signature\s+(?:as\s+(?:an?\s+)?)?(?:image|picture|png|jpe?g|transparent)\b/i,
   "a certificate signature made":
     /\b(?:is|makes?|creates?|adds?|applies|gives?)\s+(?:you\s+)?(?:a\s+)?(?:certificate[- ]based|certified|cryptographic|PKI)\b/i,
   "signed with a certificate":
@@ -79,8 +79,7 @@ function bannedIn(sentence: string): string[] {
 const PANEL = "src/components/tools/runner/editor/signature-panel.tsx";
 
 /**
- * THE PROPERTY: can a reader take anything away from Sign PDF as a file
- * other than the signed PDF? Asked of every module the Sign PDF page runs,
+ * THE PROPERTY: what can a reader take away from Sign PDF as a file? Asked of every module the Sign PDF page runs,
  * not of one named file (CLAUDE.md rule 4).
  *
  * HISTORY (2026-12-06, review of #11): the first probe was
@@ -195,6 +194,14 @@ const SIGNED_PDF_SITES: readonly string[] = [
   "src/lib/pdf/browser.ts: downloadBlob(new Blob([toArrayBuffer(bytes)], { type: mime }",
 ];
 
+/** The signature on its own, as a picture (2026-12-23). */
+const SIGNATURE_SITES: readonly string[] = [
+  'src/components/tools/runner/editor/signature-panel.tsx: downloadSignature( source === "type" ? { kind: "typed", text',
+  "src/components/tools/runner/editor/signature-panel.tsx: download()",
+  "src/components/tools/runner/editor/signature-download.ts: anchor.download = `signature.${picture.format}`",
+];
+const KNOWN_SITES = [...SIGNED_PDF_SITES, ...SIGNATURE_SITES];
+
 function signPdfDownloadSites(
   read: (file: string) => string = (f) => readFileSync(f, "utf8"),
 ): { graph: string[]; sites: string[] } {
@@ -205,7 +212,7 @@ function signPdfDownloadSites(
   return { graph: graph.map((f) => rel(f)), sites };
 }
 
-describe("signature guides promise no image download and no certificate", () => {
+describe("signature guides promise the image the page gives, and no certificate", () => {
   const panel = readFileSync(PANEL, "utf8");
 
   it("finds the Sign PDF guides and reads the real panel (health checks)", () => {
@@ -219,7 +226,7 @@ describe("signature guides promise no image download and no certificate", () => 
     expect(panel).toContain("Save for next time");
   });
 
-  it("Sign PDF hands over no file but the signed PDF (the probe)", () => {
+  it("Sign PDF hands over the signed PDF and the signature, and nothing else (the probe)", () => {
     const { graph, sites } = signPdfDownloadSites();
     // Health: the walk reached the runner, the editor, the panel and the
     // download helper, and is not implausibly small (218 modules on
@@ -234,8 +241,8 @@ describe("signature guides promise no image download and no certificate", () => 
     );
     expect(graph.length).toBeGreaterThan(100);
     // Both directions: every known site is still there, and nothing else.
-    expect(SIGNED_PDF_SITES.filter((s) => !sites.includes(s))).toEqual([]);
-    expect(sites.filter((s) => !SIGNED_PDF_SITES.includes(s))).toEqual([]);
+    expect(KNOWN_SITES.filter((s) => !sites.includes(s))).toEqual([]);
+    expect(sites.filter((s) => !KNOWN_SITES.includes(s))).toEqual([]);
   });
 
   it("the two Sign PDF guides do not share a title search, and link each other", () => {
@@ -322,12 +329,18 @@ describe("signature guides promise no image download and no certificate", () => 
     expect(found).toEqual([]);
   });
 
-  it("a question about downloading the signature is answered No", () => {
+  // WAS "is answered No" until the panel's download shipped. The probe above
+  // is what makes "Yes" safe to say: without the site, it is red.
+  it("a question about downloading the signature is answered Yes, and names the button", () => {
     const asked = subjects.flatMap((g) =>
       g.faq.filter((f) => /\bdownload\b[^?]*\bsignature\b/i.test(f.question)),
     );
     expect(asked.length).toBeGreaterThan(0);
-    for (const f of asked) expect(f.answer, f.question).toMatch(/^No\b/);
+    for (const f of asked) {
+      expect(f.answer, f.question).toMatch(/^Yes\b/);
+      expect(f.answer, f.question).toContain("“Download as PNG”");
+    }
+    expect(panel).toContain("Download as PNG");
   });
 
   it("every label the guides quote is one the panel shows", () => {
@@ -346,13 +359,7 @@ describe("signature guides promise no image download and no certificate", () => 
     expect([...labels].filter((l) => !shown(l))).toEqual([]);
   });
 
-  it("POSITIVE CONTROLS: each banned shape is caught, the honest sentences are not, and a download flips the probe", () => {
-    expect(bannedIn("Download your signature as a transparent PNG.")).toEqual([
-      "a signature image to download",
-    ]);
-    expect(bannedIn("Save the finished signature as an image.")).toEqual([
-      "a signature image to download",
-    ]);
+  it("POSITIVE CONTROLS: each banned shape is caught, and the honest sentences are not", () => {
     expect(bannedIn("Sign PDF creates a certificate-based signature.")).toEqual(
       ["a certificate signature made"],
     );
@@ -363,9 +370,8 @@ describe("signature guides promise no image download and no certificate", () => 
       "legally binding",
     ]);
     for (const honest of [
-      "It is not given to you as a separate image file, and it is not a certificate-based digital signature; the last section says what that means.",
+      "You can also download it on its own as a PNG with a see-through background. It is not a certificate-based digital signature; the last section says what that means.",
       "If a form or an organisation asks for a certificate-based digital signature, this does not make one.",
-      "Your signature is not offered as a separate image file to download: it goes into the PDF you sign, and a saved one stays in this browser.",
       "It is an electronic signature, not a certificate-based digital signature: it shows your signature on the page but carries no certificate or digital ID.",
     ])
       expect(bannedIn(honest), honest).toEqual([]);
@@ -412,7 +418,7 @@ describe("signature guides promise no image download and no certificate", () => 
             : readFileSync(f, "utf8"),
         );
         expect(
-          sites.filter((s) => !SIGNED_PDF_SITES.includes(s)),
+          sites.filter((s) => !KNOWN_SITES.includes(s)),
           name,
         ).toHaveLength(1);
       }
