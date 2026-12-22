@@ -115,6 +115,11 @@ const WRAPPED = [
   "it checks the dates against the calendar before it says that a",
   "ticket can be bought by the person who asked for the trip.",
 ];
+/** Two of them that are a paragraph alone: what the cases below change. */
+const TWO = [
+  "The desk checks the dates against the calendar before it says a",
+  "ticket can be bought by the person who asked for the trip.",
+];
 const boxesOf = async (lines: readonly Line[]) =>
   (await deckOf(await pageOf(lines))).slides[0]!.texts;
 const textsOf = async (lines: readonly Line[]) =>
@@ -258,12 +263,23 @@ describe("a page of running text, through the engine", () => {
 });
 
 describe("what is joined", () => {
-  it("CONTROL: three wrapped lines are one box, and so are the last two alone", async () => {
+  it("CONTROL: three wrapped lines are one box, and so are two", async () => {
     expect(await textsOf(stack(WRAPPED))).toEqual([WRAPPED.join(" ")]);
     // The cases below change one thing about these two.
-    expect(await textsOf(stack(WRAPPED.slice(1)))).toEqual([
-      WRAPPED.slice(1).join(" "),
-    ]);
+    expect(await textsOf(stack(TWO))).toEqual([TWO.join(" ")]);
+  });
+
+  it("the end of a paragraph from the column before, and the start of one that goes on after", async () => {
+    const end = [
+      "before it answers the person who asked. The desk then books a",
+      "room near the meeting for each of the guests.",
+    ];
+    const start = [
+      "The desk answers every request. It checks the dates before it",
+      "books a room near the meeting for each of the guests who",
+    ];
+    expect(await textsOf(stack(end))).toEqual([end.join(" ")]);
+    expect(await textsOf(stack(start))).toEqual([start.join(" ")]);
   });
 
   it("in Times as in Helvetica", async () => {
@@ -329,24 +345,70 @@ describe("what is not joined, because it might not be a paragraph", () => {
       "lines that each had room for the next word (a poem, an address)",
       stack([
         "The desk answers",
-        "every request within two working days and it checks",
-        "the dates against",
-        "the calendar before it says",
+        "every request. It takes two working days and it checks",
+        "the dates against it.",
+        "the calendar before it says so.",
       ]),
     ],
     [
       "list items as wide as the column",
       stack([
-        "- the desk answers every request within two working days or",
-        "- it checks the dates against the calendar before it says that",
-        "- a ticket can be bought by the person who asked for the trip",
+        "- The desk checks the dates against the calendar before it says a",
+        "- ticket can be bought by the person who asked for the trip.",
       ]),
     ],
     [
       "numbered items as wide as the column",
       stack([
-        "1. the desk answers every request within two working days or",
-        "2. it checks the dates against the calendar before it says so",
+        "1. The desk checks the dates against the calendar before it says a",
+        "2. ticket can be bought by the person who asked for the trip.",
+      ]),
+    ],
+    // The three below were ONE box each until the review of 2026-12-23: a
+    // browser's bullets are not text, and nothing else marks these as items.
+    [
+      "items as wide as each other, with no mark",
+      stack([
+        "roasted tomato soup with basil leaves",
+        "grilled salmon fillet with lemon rice",
+        "baked apple tart with vanilla cream",
+      ]),
+    ],
+    [
+      "items with no mark and a full stop after the last",
+      stack([
+        "the passport or the identity card of each traveller",
+        "the booking reference of the hotel near the meeting",
+        "the receipts from the trip before this one.",
+      ]),
+    ],
+    [
+      "the rows of a small table",
+      stack([
+        "one handles billing questions from clients",
+        "two handles delivery problems and refunds",
+      ]),
+    ],
+    [
+      "items that each end with a comma",
+      stack([
+        "Roasted tomato soup with basil leaves,",
+        "grilled salmon fillet with lemon rice,",
+        "baked apple tart with vanilla cream.",
+      ]),
+    ],
+    [
+      "a line that ends at an en dash inside a range",
+      stack([
+        "The desk was open to every member in the years 1990\u2013",
+        "2000 and it then closed because nobody asked for a trip.",
+      ]),
+    ],
+    [
+      "a line that ends at a slash inside a word",
+      stack([
+        "The desk is the only one who can book a trip for you and/",
+        "or a ticket, and it answers within two working days.",
       ]),
     ],
     [
@@ -358,7 +420,7 @@ describe("what is not joined, because it might not be a paragraph", () => {
           font: StandardFonts.HelveticaBold,
         },
         {
-          text: "it checks the dates against the calendar before it says",
+          text: "it checks the dates against the calendar before it says so.",
           y: 115,
         },
       ],
@@ -366,21 +428,21 @@ describe("what is not joined, because it might not be a paragraph", () => {
     [
       "two sizes",
       [
-        { text: WRAPPED[1]!, y: 100, size: 12 },
-        { text: WRAPPED[2]!, y: 115, size: 11 },
+        { text: TWO[0]!, y: 100, size: 12 },
+        { text: TWO[1]!, y: 115, size: 11 },
       ],
     ],
     [
       "centred lines",
       [
-        { text: WRAPPED[1]!, x: 72, y: 100 },
-        { text: WRAPPED[2]!, x: 78, y: 115 },
+        { text: TWO[0]!, x: 72, y: 100 },
+        { text: TWO[1]!, x: 78, y: 115 },
       ],
     ],
-    ["lines a blank line apart", stack(WRAPPED.slice(1), {}, 30)],
+    ["lines a blank line apart", stack(TWO, {}, 30)],
     [
       "code, in a typewriter face",
-      stack(WRAPPED.slice(1), { font: StandardFonts.Courier, size: 10 }),
+      stack(TWO, { font: StandardFonts.Courier, size: 10 }),
     ],
     [
       "invisible words, as OCR leaves them",
@@ -398,12 +460,28 @@ describe("what is not joined, because it might not be a paragraph", () => {
       "an address cut across lines",
       stack([
         "The rules are on the page at https://example.com/the-rules-of",
-        "the-desk-and-its-calendar for every person who asks for a trip",
+        "the-desk-and-its-calendar for every person who asks for a trip.",
       ]),
     ],
   ];
   it.each(CASES)("%s", async (_, lines) => {
     expect(await textsOf(lines)).toEqual(lines.map((l) => l.text));
+  });
+
+  it("lines with a bullet drawn beside them; without the bullets they are a paragraph", async () => {
+    const lines = stack(WRAPPED);
+    const bulleted = (x: number) =>
+      pageOf(lines, (doc) =>
+        lines.forEach((l) =>
+          doc.getPage(0).drawCircle({ x, y: 792 - l.y + 4, size: 2.5 }),
+        ),
+      ).then(async (pdf) => {
+        const [slide] = (await deckOf(pdf)).slides;
+        return slide!.texts.map((t) => t.text);
+      });
+    expect(await bulleted(60)).toEqual(WRAPPED);
+    // CONTROL: the same dots far from the text are no bullets.
+    expect(await bulleted(20)).toEqual([WRAPPED.join(" ")]);
   });
 
   it("a face whose letters are not as wide as the deck's: a narrow cut, or kerned letters", async () => {
@@ -495,6 +573,65 @@ describe("links the words cannot carry", () => {
     expect(links.map((l) => l.href)).toEqual([
       "https://example.com/50%25/a%20b?x=%3C1%3E&y=2",
     ]);
+  });
+});
+
+describe("a mail address with a space in it", () => {
+  // Until the review of 2026-12-23 each of these but the last two made the
+  // whole conversion fail: `URL` leaves a space in a mail address, and the
+  // delivery inspector refuses one.
+  const MAIL: readonly [string, string | null][] = [
+    ["mailto: info@example.com", "mailto:info@example.com"],
+    ["mailto:a@b.com, c@d.com", "mailto:a@b.com,%20c@d.com"],
+    [
+      "mailto:John Doe <john@example.com>",
+      "mailto:John%20Doe%20%3Cjohn@example.com%3E",
+    ],
+    ["mailto:", null],
+    ["mailto: ", null],
+    [
+      "mailto:a@b.com?subject=Hello World",
+      "mailto:a@b.com?subject=Hello%20World",
+    ],
+    ["mailto:a@b.com", "mailto:a@b.com"],
+  ];
+  it.each(MAIL)("%s", async (uri, href) => {
+    const pdf = await pageOf(stack(["One line"]), (doc) =>
+      linkAnnotation(
+        doc.getPage(0),
+        { x: 72, y: 300, width: 90, height: 16 },
+        uri,
+      ),
+    );
+    const { links } = (await deckOf(pdf)).slides[0]!;
+    expect(links.map((l) => l.href)).toEqual(href ? [href] : []);
+  });
+
+  it("every printable character, anywhere in an address, passes the delivery inspector", async () => {
+    const uris = Array.from({ length: 0x7f - 0x20 }, (_, i) =>
+      String.fromCharCode(0x20 + i),
+    )
+      // These two delimit the string in the PDF file itself.
+      .filter((c) => c !== "(" && c !== ")")
+      .map((c) => (c === "\\" ? "\\\\" : c))
+      .flatMap((c) => [
+        `mailto:a${c}b@example.com`,
+        `mailto:a@example.com?subject=a${c}b`,
+        `https://example.com/a${c}b?q=a${c}b#a${c}b`,
+      ]);
+    const pdf = await pageOf([], (doc) =>
+      uris.forEach((uri, i) =>
+        linkAnnotation(
+          doc.getPage(0),
+          { x: 20 + (i % 10) * 50, y: 20 + i * 2, width: 40, height: 1 },
+          uri,
+        ),
+      ),
+    );
+    // `deckOf` throws when the engine refuses the deck.
+    const { links } = (await deckOf(pdf)).slides[0]!;
+    // Health: the addresses got through, none was dropped.
+    expect(links).toHaveLength(uris.length);
   });
 });
 

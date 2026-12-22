@@ -289,7 +289,7 @@ const content: ToolContent = {
       // the PDF becomes its own text box, …, so a paragraph wrapped over five
       // lines arrives as five boxes".
       q: "Does a paragraph stay in one text box?",
-      a: "Usually. A PDF does not say where a paragraph begins, so our server looks at the lines: when they share a left edge, a size and an even spacing, and each was wrapped because the next word did not fit, the paragraph becomes one text box that wraps at the same words. When it cannot be sure, each line keeps a text box of its own, so that nothing is run together: that is what happens to lists, addresses, tables, centred text, and text outside the Latin, Greek and Cyrillic alphabets. Columns stay apart. A symbol drawn in a symbol font, such as an arrow, gets a box of its own so the words after it stay where the page has them.",
+      a: "Usually. A PDF does not say where a paragraph begins, so our server looks at the lines: when they share a left edge, a size and an even spacing, look wrapped because the next word did not fit, and read as sentences, the paragraph becomes one text box that wraps at the same words. When it cannot be sure, each line keeps a text box of its own. That is what happens to lists with bullets or numbers, to most addresses and tables, to centred text, and to text outside the Latin, Greek and Cyrillic alphabets. A list with no bullets whose lines fill the column and read as one sentence can still be taken for a paragraph. Columns stay apart. A symbol drawn in a symbol font, such as an arrow, gets a box of its own so the words after it stay where the page has them.",
     },
     {
       // CHANGED 2026-11-29 (audit wave 2 pdf-to-powerpoint#2): the page named

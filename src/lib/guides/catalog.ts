@@ -3437,7 +3437,7 @@ export const guides: Guide[] = [
         id: "what-each-slide-holds",
         heading: "What each slide holds",
         body: [
-          "Pictures arrive as separate pictures where the page shows them, cut to the shape the page shows them through. A paragraph becomes one text box that wraps where the page does, when its lines clearly belong together. Any other line, such as a list item or a table cell, has a text box of its own, and a page set in two columns keeps its columns apart.",
+          "Pictures arrive as separate pictures where the page shows them, cut to the shape the page shows them through. A paragraph becomes one text box that wraps where the page does, when its lines clearly belong together. Other lines, such as most list items and table cells, have a text box each, and a page set in two columns keeps its columns apart.",
           "Fonts are matched, not copied. A font that comes with Windows or Office keeps its name; others become a close standard font by style, so a line can run a little longer or shorter than on the page. Lines, boxes and backgrounds are pictures, not shapes. Links to web pages and email addresses stay links; links from one page of the PDF to another do not come across.",
           "A page whose drawing is too intricate to stack in order becomes one picture of the page, with its text in invisible text boxes over it: you can select and search that text, but not see or restyle it.",
         ],
@@ -3474,7 +3474,7 @@ export const guides: Guide[] = [
         // line".
         question: "Can some paragraphs still arrive line by line?",
         answer:
-          "Yes. A paragraph is put in one text box only when its lines share a left edge, a size and an even spacing, and each was wrapped because the next word did not fit. Centred text, and text outside the Latin, Greek and Cyrillic alphabets, keeps one text box per line, so that lines which do not belong together are never run together.",
+          "Yes. A paragraph is put in one text box only when its lines share a left edge, a size and an even spacing, look wrapped because the next word did not fit, and read as sentences. A paragraph cut short by the end of a column, centred text, and text outside the Latin, Greek and Cyrillic alphabets can keep one text box per line.",
       },
       {
         question: "Does the conversion upload my PDF?",

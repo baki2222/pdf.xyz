@@ -21,7 +21,15 @@
  *    of short lines, an address or a poem fails. A line that ended although
  *    the next goes on in a small letter leaves the whole block unjoined;
  *  - at least half of the joins go on in a small letter, no joined line
- *    starts with a list mark, and every line but the last has two words;
+ *    starts with a list mark or has one drawn beside it, and every line but
+ *    the last has two words;
+ *  - the block READS as running text, by two of three signs: it starts with
+ *    a capital, it ends as a sentence does, a sentence ends inside a line.
+ *    The column's width is only known from the lines themselves, so items of
+ *    about the same length look wrapped, and nothing else tells them apart
+ *    (review of 2026-12-23: a menu and the rows of a table were joined);
+ *  - no line ends right after an en dash or a slash, or inside a web or mail
+ *    address, where a space added by the join would change the text;
  *  - the width of the words in the DECK's typeface is known (the PDF's own
  *    face, or one of the standard faces, measured) and within
  *    {@link MAX_SPACING_EM} a letter of the PDF's.
@@ -97,10 +105,21 @@ const LIST_MARK =
   /^(?:[^\p{L}\p{N}\s"'“‘«„(¿¡$€£[]|\(?(?:\p{N}{1,3}|\p{L}|[ivxlc]{1,5})[.)](?:\s|$))/iu;
 /** A hyphen or dash the next line's word follows with no space. */
 const JOINS_TIGHT = /\S[-\u00ad\u2010\u2014]$/;
-/** An address cut across lines: a space, or none, could break it. */
-const CUT_ADDRESS = /(?:\/\/|www\.|@)\S*$/i;
+/**
+ * An address cut across lines (a space, or none, could break it), or a line
+ * ending "1990\u2013" or "and/": the next goes on with no space, and whether
+ * an office program breaks a line there was not measured.
+ */
+const CUT = /(?:\/\/|www\.|@)\S*$|\S[\u2012\u2013/]$/i;
 /** The first letter is a small one. */
 const GOES_ON = /^\P{L}*\p{Ll}/u;
+const STARTS = /^[^\p{L}\p{N}]*\p{Lu}/u;
+const SENTENCE_ENDS = /[.!?:\u2026]["'\u201d\u2019\u00bb)\]]*$/;
+/** "... the trip. It ...": three small letters, so that "Mr. Smith" is none. */
+const SENTENCE_INSIDE =
+  /\p{Ll}{3}[.!?]["'\u201d\u2019\u00bb)\]]*\s+["'\u201c\u2018\u00ab(]*\p{Lu}/u;
+/** Three or more lines that each end like this are items. */
+const ITEM_ENDS = /[,;]$/;
 const LEADERS = /[._]{4,}|(?:\. ){4,}/;
 
 const textOf = (line: ScannedTextLine) => line.runs.map((r) => r.text).join("");
@@ -230,6 +249,7 @@ function sitsUnder(
       ? step >= MIN_LEADING_EM * em && step <= MAX_LEADING_EM * em
       : Math.abs(step - leading) <= Math.max(LEADING_EM * em, 0.3)) &&
     line.runs.some((r) => next.runs.some((n) => styleOf(r) === styleOf(n))) &&
+    !next.marked &&
     !LIST_MARK.test(textOf(next))
   );
 }
@@ -242,6 +262,18 @@ function withNextWord(line: ScannedTextLine, next: ScannedTextLine): number {
   return line.width + space + next.firstPiece!;
 }
 
+/** Do these lines read as sentences, not as items or cells? */
+function readsAsText(texts: readonly string[]): boolean {
+  if (texts.length > 2 && texts.slice(0, -1).every((t) => ITEM_ENDS.test(t)))
+    return false;
+  const signs = [
+    STARTS.test(texts[0]!),
+    SENTENCE_ENDS.test(texts.at(-1)!),
+    texts.some((t) => SENTENCE_INSIDE.test(t)),
+  ];
+  return signs.filter(Boolean).length >= 2;
+}
+
 /** The paragraph `lines` make, or null when that is not sure. */
 function paragraphOf(lines: readonly ScannedTextLine[]): Paragraph | null {
   if (lines.length < 2) return null;
@@ -250,8 +282,8 @@ function paragraphOf(lines: readonly ScannedTextLine[]): Paragraph | null {
   if (widest < MIN_COLUMN_EM * em) return null;
   const texts = lines.map(textOf);
   const joined = texts.slice(0, -1);
-  if (joined.some((t) => !/\S\s+\S/.test(t) || CUT_ADDRESS.test(t)))
-    return null;
+  if (joined.some((t) => !/\S\s+\S/.test(t) || CUT.test(t))) return null;
+  if (!readsAsText(texts)) return null;
   const goesOn = texts.slice(1).filter((t) => GOES_ON.test(t)).length;
   if (goesOn * 2 < joined.length) return null;
   const tooWide = Math.min(

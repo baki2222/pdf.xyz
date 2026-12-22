@@ -210,6 +210,8 @@ export interface ScannedTextLine extends Placement {
    * (`./deck-paragraphs`).
    */
   firstPiece?: number;
+  /** Something small is painted just left of the line, as a list's bullet is. */
+  marked?: boolean;
 }
 
 /** An area of a page that opens a web or mail address. */
@@ -1648,7 +1650,44 @@ function walkPage(
     }
   }
   flush();
+  if (!expandMerged) markListLines(elements);
   return elements.sort((a, b) => a.op - b.op);
+}
+
+/** A list mark is no wider or taller than this, in ems of its line. */
+const MARK_SIZE_EM = 1.5;
+/** From a list mark to its line, at most this many ems. */
+const MARK_REACH_EM = 3;
+/** Points of page height per bucket of {@link markListLines}. */
+const MARK_BUCKET = 16;
+
+/**
+ * Set `marked` on the lines with a bullet to their left. A browser paints a
+ * list's bullets as shapes, so nothing in the text says it is a list.
+ */
+function markListLines(elements: readonly Element[]): void {
+  const middles = new Map<number, Box[]>();
+  for (const { box } of elements) {
+    const at = Math.floor((box[1] + box[3]) / 2 / MARK_BUCKET);
+    const bucket = middles.get(at);
+    if (bucket) bucket.push(box);
+    else middles.set(at, [box]);
+  }
+  for (const e of elements) {
+    if (e.kind !== "text" || e.line.rotation !== 0) continue;
+    const { x, y, height, runs } = e.line;
+    const em = Math.max(...runs.map((r) => r.size));
+    const isMark = (b: Box) =>
+      b[2] <= x + 0.1 * em &&
+      b[2] >= x - MARK_REACH_EM * em &&
+      b[2] - b[0] <= MARK_SIZE_EM * em &&
+      b[3] - b[1] <= MARK_SIZE_EM * em &&
+      (b[1] + b[3]) / 2 > y &&
+      (b[1] + b[3]) / 2 < y + height;
+    const last = Math.floor((y + height) / MARK_BUCKET);
+    for (let k = Math.floor(y / MARK_BUCKET); k <= last; k++)
+      if (middles.get(k)?.some(isMark)) e.line.marked = true;
+  }
 }
 
 function rotatedBox(p: Placement): Box {
@@ -3252,9 +3291,14 @@ function linkHref(url: unknown): string | null {
   try {
     const { protocol, href } = new URL(url);
     if (!LINK_SCHEMES.has(protocol)) return null;
-    // A "%" that escapes nothing is not a valid URI for Office to read.
-    const safe = href.replace(/%(?![0-9a-f]{2})/gi, "%25");
-    return safe.length <= MAX_LINK_CHARS ? safe : null;
+    const safe = href
+      .replace(/^mailto:\s+/i, "mailto:")
+      // A "%" that escapes nothing is not a valid URI for Office to read,
+      // nor is a space, which `URL` leaves in a mail address as it is.
+      .replace(/%(?![0-9a-f]{2})/gi, "%25")
+      .replace(/[\s<>"\\^`{|}]/g, encodeURIComponent);
+    // An empty mail link opens nothing.
+    return safe !== "mailto:" && safe.length <= MAX_LINK_CHARS ? safe : null;
   } catch {
     return null;
   }
