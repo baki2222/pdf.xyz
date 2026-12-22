@@ -26,8 +26,10 @@ export const CORNERS_HINT =
 export const CORNERS_FOUND =
   "These corners are a suggestion from the photo. Check each one before you apply.";
 export const CORNERS_NOT_FOUND =
-  "No clear page edge was found, so the corners start at the edges of the photo.";
+  "The page's four corners were not all found, so the handles start at the edges of the photo.";
 export const CORNERS_KEPT = "The corners are where you left them.";
+/** The editor's own code did not arrive; shown on the page's tile. */
+export const CORNERS_LOAD_FAILED = `The corner editor didn't load. Check your connection and press ${CORNERS_LABEL} again.`;
 /** A move that would cross or flatten the shape. */
 export const CORNERS_REFUSED =
   "That would cross or flatten the page, so the corner stays where it is.";

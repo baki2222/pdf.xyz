@@ -220,6 +220,22 @@ describe("Scan to PDF: crop and straighten", () => {
     expect(await pageImages()).toEqual([[360, 300]]);
   });
 
+  it("Create PDF pressed before the editor has loaded: it does not open later by itself", async () => {
+    await mountWithPhotos(1);
+    // Both in one go: the editor's code has not arrived in between.
+    fireEvent.click(
+      screen.getByRole("button", { name: "Crop and straighten page 1" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: SCAN_RUN_LABEL }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Back to adjust" }, WAIT),
+    );
+    await screen.findByText("page-1.png", undefined, WAIT);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Asked for again, it opens.
+    await openEditor(1);
+  });
+
   it("a move that would cross the page is not made, and says so", async () => {
     await mountWithPhotos(1);
     const dialog = await openEditor(1);

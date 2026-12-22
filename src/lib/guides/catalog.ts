@@ -3907,7 +3907,7 @@ export const guides: Guide[] = [
       `The clean-up is what makes a photo look like a scan: ${SCAN_DOCUMENT} turns a dim, grey photo of paper into white paper with dark text, and ${SCAN_BW} reduces it to pure black and white for the smallest file.`,
     ],
     steps: [
-      `Open the ${nameOf("scan-to-pdf")} tool on your phone and press Take photo. Lay the page flat in good light and fill the frame with it before you take the picture.`,
+      `Open the ${nameOf("scan-to-pdf")} tool on your phone and press Take photo. Lay the page flat in good light, on a darker surface if you can, and keep all four corners in the picture.`,
       "Press Take photo of the next page for each page after the first. To use photos you already have, drop JPG, PNG, WebP, GIF or BMP files where it says Drop photos here, or click browse.",
       "Check the Pages list. Each photo is a page with a preview; use its buttons to rotate it a quarter turn, move it up or down, or remove it.",
       `If a page leans or the table shows around it, press ${CORNERS_LABEL} on that page, drag the four handles onto the corners of the paper and press ${CORNERS_APPLY_LABEL}.`,
@@ -3919,7 +3919,7 @@ export const guides: Guide[] = [
         id: "good-photos",
         heading: "Taking photos that scan well",
         body: [
-          "Lay the page on a flat surface, hold the phone straight above it, and let the page fill most of the frame. A darker table under white paper helps the tool find the page's edges. Daylight from a window works well; stand so your own shadow does not fall across the paper.",
+          "Lay the page on a flat surface, hold the phone straight above it, and let the page fill most of the frame with all four corners in it. A darker table under white paper helps the tool find the page's edges. Daylight from a window works well; stand so your own shadow does not fall across the paper.",
           "Phones record which way up each photo was taken, and the tool uses that to turn every page upright. Some apps drop that note when they save or share a picture, so if a preview still shows a page on its side, press its rotate button until it reads the right way up.",
         ],
       },
@@ -3927,8 +3927,8 @@ export const guides: Guide[] = [
         id: "crop-and-straighten",
         heading: "Crop and straighten a page",
         body: [
-          `Press ${CORNERS_LABEL} on a page to open its photo with a handle on each corner. When the photo clearly shows a light page on a darker surface, the handles start on the page's corners; check each one, because it is a suggestion. When it does not, they start at the edges of the photo and you drag them in. With a keyboard, Tab to a handle and use the arrow keys, holding Shift for bigger steps.`,
-          `Press ${CORNERS_APPLY_LABEL} and the part inside the handles becomes the whole page: the table is gone, and edges that leaned are straight. ${CORNERS_WHOLE_LABEL} takes the crop off again. It works on a flat sheet; it does not flatten a curled or folded one. The page's proportions are worked out for a phone's main camera, so use that lens and stay close to straight above.`,
+          `Press ${CORNERS_LABEL} on a page to open its photo with a handle on each corner. When the photo clearly shows a whole light page on a darker surface, the handles start on the page's corners; check each one, because it is a suggestion, and the edge of a hard shadow can be taken for the edge of the page. When it does not, they start at the edges of the photo and you drag them in. A corner outside the photo cannot be set, so take that photo again from further back. With a keyboard, Tab to a handle and use the arrow keys, holding Shift for bigger steps.`,
+          `Press ${CORNERS_APPLY_LABEL} and the part inside the handles becomes the whole page: the table is gone, and edges that leaned are straight. ${CORNERS_WHOLE_LABEL} takes the crop off again. It works on a flat sheet; it does not flatten a curled or folded one. The page's proportions are worked out for a phone's main camera, so use that lens, not the wide one or the zoom, and stay close to straight above.`,
         ],
       },
       {
@@ -3971,7 +3971,7 @@ export const guides: Guide[] = [
       {
         question:
           "Does it straighten the page or crop the edges automatically?",
-        answer: `It suggests the corners, and you apply them. Press ${CORNERS_LABEL} on a page: when the photo clearly shows a light page on a darker surface the handles start on its corners, and otherwise at the edges of the photo. Nothing is cropped until you press ${CORNERS_APPLY_LABEL}.`,
+        answer: `It suggests the corners, and you apply them. Press ${CORNERS_LABEL} on a page: when the photo clearly shows a whole light page on a darker surface the handles start on its corners, and otherwise at the edges of the photo. Nothing is cropped until you press ${CORNERS_APPLY_LABEL}.`,
       },
       {
         question: "Can I search or copy the text in the scanned PDF?",

@@ -12,6 +12,7 @@ import {
   type ScanCorners,
 } from "./scan-perspective";
 import { suggestCorners } from "./scan-page-edges";
+import scanContent from "@/lib/tools/content/scan-to-pdf";
 
 /**
  * Scan to PDF's corner straightening (audit scan-to-pdf#1), on a photo a
@@ -105,6 +106,33 @@ describe("sizes", () => {
     const size = straightenedSize(scene.corners, 6000, 8000, 2400);
     const ratio = size.height / size.width;
     expect(Math.abs(ratio / (297 / 210) - 1)).toBeLessThan(within);
+  });
+
+  // Another lens is where the page's length comes out wrong, and the tool page
+  // says by how much. As first written it said "a little" for what is a third
+  // (review, 2026-12-23). A phone's 0.5x, 2x and 3x are 13, 52 and 77 mm in
+  // 35 mm terms, whose frame is 43.27 mm across; a 4:3 photo is 1.25 of its
+  // long side across, and the main camera's 26 mm gives the 0.75 assumed.
+  const lensOf = (mm: number) => (mm * 1.25) / 43.27;
+  const tooLong = (mm: number, tiltX: number) => {
+    const angle = { tiltX, tiltY: 0, spin: 0, away: 1.2, lens: lensOf(mm) };
+    const { corners } = gridScene({ width: 300, height: 400, ...angle });
+    const size = straightenedSize(corners, 6000, 8000, 2400);
+    return size.height / size.width / (297 / 210) - 1;
+  };
+
+  it("the tool page states how far off another lens is at 30 degrees", () => {
+    expect(Math.abs(tooLong(26, 30))).toBeLessThan(0.01);
+    const answer = scanContent.faqs.find((f) => /straighten it/.test(f.q))!.a;
+    expect(answer).toContain("about a third too long");
+    expect(Math.abs(tooLong(13, 30) - 1 / 3)).toBeLessThan(0.04);
+    expect(answer).toContain("about a tenth too short");
+    for (const zoom of [52, 77])
+      expect(Math.abs(tooLong(zoom, 30) + 1 / 10)).toBeLessThan(0.025);
+    // "From straight above, any lens gives the right shape."
+    expect(answer).toContain("straight above");
+    for (const mm of [13, 52, 77])
+      expect(Math.abs(tooLong(mm, 0))).toBeLessThan(0.005);
   });
 
   it("a crop with square corners keeps its own shape exactly", () => {
@@ -240,6 +268,44 @@ describe("suggestCorners", () => {
       expect(Math.abs(p.x - scene.corners[i]!.x)).toBeLessThan(0.01);
       expect(Math.abs(p.y - scene.corners[i]!.y)).toBeLessThan(0.01);
     });
+  });
+
+  // The corners were first held to the photo's edges one by one: applied, that
+  // cut a wedge off the page, and the lines still leaned (review, 2026-12-23).
+  it.each([
+    ["the right one", { away: 0.8, spin: 20, tiltX: 3, tiltY: 3 }],
+    ["one, turned further", { away: 0.85, spin: 25, tiltX: 3, tiltY: 3 }],
+    ["one, from an angle", { away: 0.85, spin: 12, tiltX: 20, tiltY: 5 }],
+    ["three", { away: 0.75, spin: -15, tiltX: 10, tiltY: 0 }],
+    ["all", { away: 0.7, spin: 10, tiltX: 3, tiltY: 3 }],
+  ])("suggests nothing when a corner is outside the photo: %s", (_, angle) => {
+    const scene = gridScene({ width: 240, height: 320, ...angle });
+    // Health: a corner is outside, by more than the search's own error.
+    const beyond = scene.corners.flatMap((c) => [c.x, c.y]);
+    expect(Math.max(...beyond.map((v) => Math.abs(v - 0.5)))).toBeGreaterThan(
+      0.52,
+    );
+    expect(suggestFor(scene)).toBeNull();
+  });
+
+  // Not wanted, but true, and the guide says it: the reader checks.
+  it("a soft shadow is not taken for an edge; a hard, dark one is", () => {
+    const shaded = (dark: number, soft: number) => {
+      const scene = gridScene({
+        width: 240,
+        height: 320,
+        ...{ tiltX: 5, tiltY: 0, spin: 0, away: 1.3 },
+      });
+      for (let i = 0; i < scene.rgba.length; i += 1) {
+        const into = ((i >> 2) % 240) - 125;
+        const depth = Math.min(1, Math.max(0, into / soft));
+        if (i % 4 !== 3) scene.rgba[i]! *= 1 - (1 - dark) * depth;
+      }
+      return suggestFor(scene)![1].x - scene.corners[1]!.x;
+    };
+    expect(Math.abs(shaded(0.8, 1))).toBeLessThan(0.02);
+    expect(Math.abs(shaded(0.7, 60))).toBeLessThan(0.02);
+    expect(shaded(0.55, 1)).toBeLessThan(-0.15);
   });
 
   const flat = (w: number, h: number, at: (x: number, y: number) => number) =>

@@ -9,8 +9,11 @@
  * that best splits the photo (Otsu); the largest light patch, thin dark lines
  * across it filled in; its outline;
  * and that outline cut down to the four sides that add the least to it. It is
- * then believed only if the patch really is four-sided and each side is a
- * sharp step from light to dark, which a shadow across the paper is not.
+ * then believed only if the patch really is four-sided, each side is a sharp
+ * step from light to dark, and all four corners are in the photo. A soft
+ * shadow across the paper is not such a step; the edge of a hard, dark one is,
+ * and is then suggested as the page's edge. That is one reason the reader is
+ * asked to check.
  *
  * Meant for a small copy of the photo (a few hundred pixels a side).
  */
@@ -29,6 +32,12 @@ const MIN_AREA = 0.08;
 const MAX_AREA = 0.95;
 /** How much of the four-sided shape the patch's outline must fill. */
 const MIN_FIT = 0.92;
+/**
+ * How far outside the photo a corner may be found, as a share of it: the
+ * search's own error. Beyond it the page runs out of the photo there, and no
+ * four corners inside it fit.
+ */
+const MAX_OUTSIDE = 0.01;
 /** How much of its outline the patch fills (print on the page is not light). */
 const MIN_SOLID = 0.6;
 
@@ -281,6 +290,14 @@ export function suggestCorners(
     }
     if (n > 0 && sum / n < MIN_STEP) return null;
   }
+
+  if (
+    quad.some(
+      (p) =>
+        Math.max(-p.x / w, p.x / w - 1, -p.y / h, p.y / h - 1) > MAX_OUTSIDE,
+    )
+  )
+    return null;
 
   // Named from the top left: the corner nearest the photo's own.
   let first = 0;

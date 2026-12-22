@@ -1,5 +1,10 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
+import { SCAN_CORNERS_CHUNK } from "../src/components/tools/runner/scan-corners";
+import {
+  CORNERS_LOAD_FAILED,
+  CORNERS_NOT_FOUND,
+} from "../src/components/tools/runner/scan-corners-copy";
 import { gridErrors, gridScene, sceneBmp } from "../src/tests/scan-scene";
 import { sceneJpegExif6 } from "../src/tests/scan-scene-jpeg";
 import { injectAxe } from "./axe-inject";
@@ -254,6 +259,80 @@ test("a page shot at an angle comes out straight, in the downloaded PDF", async 
     gridErrors(alone.gray, alone.width, alone.height).skew,
   ).toBeGreaterThan(0.02);
   expect(sent).toEqual([]);
+});
+
+test("a page with a corner outside the photo is not offered cut to fit", async ({
+  page,
+}) => {
+  await page.goto("/tools/scan-to-pdf");
+  const input = fileInput(page);
+  await waitForHydration(input);
+  const angle = { away: 0.8, spin: 20, tiltX: 3, tiltY: 3 };
+  const cut = gridScene({ width: 600, height: 800, ...angle });
+  expect(Math.max(...cut.corners.map((p) => p.x))).toBeGreaterThan(1.05);
+  await input.setInputFiles([
+    { name: "cut.bmp", mimeType: "image/bmp", buffer: sceneBmp(cut) },
+  ]);
+  const dialog = await openEditor(page, 1);
+  await expect(dialog.getByRole("status")).toHaveText(CORNERS_NOT_FOUND);
+  const at = await dialog
+    .locator("[data-corner]")
+    .evaluateAll((all) =>
+      (all as HTMLElement[]).map((el) => [el.style.left, el.style.top]),
+    );
+  expect(at).toEqual([
+    ["0%", "0%"],
+    ["100%", "0%"],
+    ["100%", "100%"],
+    ["0%", "100%"],
+  ]);
+});
+
+test("the corner editor's code refused by the network: the pages stay, and a second press opens it", async ({
+  page,
+}) => {
+  let refuse = true;
+  let refused = 0;
+  // Found by its marker, not by a hashed name.
+  await page.route("**/_next/static/chunks/**/*.js", async (route) => {
+    try {
+      const response = await route.fetch();
+      const body = await response.text();
+      if (refuse && body.includes(SCAN_CORNERS_CHUNK)) {
+        refused += 1;
+        await route.abort();
+      } else await route.fulfill({ response, body });
+    } catch {
+      // The page closed with a chunk in flight; the assertions say the rest.
+    }
+  });
+  await page.goto("/tools/scan-to-pdf");
+  const input = fileInput(page);
+  await waitForHydration(input);
+  const buffer = sceneBmp(scene);
+  await input.setInputFiles([
+    { name: "a.bmp", mimeType: "image/bmp", buffer },
+    { name: "b.bmp", mimeType: "image/bmp", buffer },
+  ]);
+  await expect(page.locator("[data-scan-page]")).toHaveCount(2, {
+    timeout: UI_TIMEOUT,
+  });
+  // A choice the kept session does not hold: lost if the tool starts over.
+  const cleanup = page.getByLabel("Clean-up for page 1");
+  await cleanup.selectOption("bw");
+  await page
+    .getByRole("button", { name: "Crop and straighten page 2" })
+    .click();
+  await expect(tile(page, 2).getByRole("alert")).toHaveText(
+    CORNERS_LOAD_FAILED,
+    { timeout: UI_TIMEOUT },
+  );
+  expect(refused).toBeGreaterThanOrEqual(1);
+  await expect(page.locator("[data-scan-page]")).toHaveCount(2);
+  await expect(cleanup).toHaveValue("bw");
+  refuse = false;
+  await openEditor(page, 2);
+  await expect(tile(page, 2).getByRole("alert")).toHaveCount(0);
 });
 
 test("the corner editor has no axe violations in dark mode", async ({

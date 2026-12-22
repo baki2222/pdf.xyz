@@ -119,7 +119,9 @@ const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
  * lens could be worked out from the four corners instead, but then a corner
  * set 6 px off on a 1600 px photo moved the proportions by up to 90%; with
  * this fixed they moved by at most 4%, and a lens of 0.65 or 1.0 costs at
- * most 6% at 30 degrees (measured on a pinhole camera, 2026-12-23).
+ * most 6% at 30 degrees (measured on a pinhole camera, 2026-12-23). A phone's
+ * 0.5x lens costs far more there, 32%, and 2x and 3x cost 10% and 12%: the
+ * tool page says so (`scan-perspective.test.ts` holds it to these).
  */
 const LENS = 0.75;
 

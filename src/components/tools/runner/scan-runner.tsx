@@ -1,7 +1,13 @@
 "use client";
 
-import dynamic from "next/dynamic";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ComponentType,
+} from "react";
 import { regionalChoice, useRegionalPaper } from "../use-regional-paper";
 import {
   ArrowDown,
@@ -54,6 +60,7 @@ import {
   ResultPanel,
   RunButton,
   RunnerSection,
+  Spinner,
   outputFile,
   reorder,
   useAsyncRun,
@@ -72,7 +79,7 @@ import {
   wantsLiveCamera,
 } from "./scan-camera";
 import { CAMERA_FALLBACK_LABEL } from "./scan-camera-copy";
-import { CORNERS_LABEL } from "./scan-corners-copy";
+import { CORNERS_LABEL, CORNERS_LOAD_FAILED } from "./scan-corners-copy";
 import { useToolHandoff } from "./use-tool-handoff";
 import {
   clearScanSession,
@@ -92,14 +99,17 @@ import {
 
 /**
  * The corner editor (audit scan-to-pdf#1), fetched when it is first opened.
- * `ssr: false` for its own Suspense boundary, as the page zoom's loader has
- * (`./page-zoom-lazy`): without it the whole runner is hidden while it loads
- * and the pressed button loses focus.
+ * Not next/dynamic, which throws a failed import to the error boundary: with
+ * the chunk refused, the page list and the photos just taken were replaced by
+ * "This tool hit an unexpected snag" (review, 2026-12-23; `./lazy-panel` has
+ * the same history). A failure is a line on the tile, and a second press asks
+ * the network again.
  */
-const ScanCorners = dynamic(
-  () => import("./scan-corners").then((m) => m.ScanCorners),
-  { ssr: false },
-);
+const loadCornerEditor = () =>
+  import("./scan-corners").then((m) => m.ScanCorners);
+type CornerEditorProps = ComponentProps<
+  Awaited<ReturnType<typeof loadCornerEditor>>
+>;
 
 /** Labels the page's steps and answers quote — one owner each. */
 export const SCAN_CAMERA_LABEL = "Take photo";
@@ -329,6 +339,18 @@ export function ScanRunner() {
   // the editor goes when the page does.
   const [cropping, setCropping] = useState<string | null>(null);
   const cropped = items.findIndex((item) => item.id === cropping);
+  const [CornerEditor, setCornerEditor] =
+    useState<ComponentType<CornerEditorProps> | null>(null);
+  const [cornersFailed, setCornersFailed] = useState(false);
+  const openCorners = (id: string) => {
+    setCropping(id);
+    setCornersFailed(false);
+    if (CornerEditor) return;
+    loadCornerEditor().then(
+      (editor) => setCornerEditor(() => editor),
+      () => setCornersFailed(true),
+    );
+  };
   const setCorners = (id: string, corners: Corners | undefined) =>
     setItems((prev) =>
       prev.map((item) => (item.id === id ? { ...item, corners } : item)),
@@ -434,6 +456,8 @@ export function ScanRunner() {
    * it.
    */
   const onRun = () => {
+    // A corner editor still on its way must not open over the page later.
+    setCropping(null);
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -599,7 +623,14 @@ export function ScanRunner() {
                 enhancement={item.enhancement ?? enhancement}
                 onEnhancement={(value) => setPageEnhancement(item.id, value)}
                 busy={busy}
-                onCrop={() => setCropping(item.id)}
+                onCrop={() => openCorners(item.id)}
+                corners={
+                  item.id !== cropping || CornerEditor
+                    ? undefined
+                    : cornersFailed
+                      ? "failed"
+                      : "loading"
+                }
                 onTurn={() => turn(item.id)}
                 onUp={() => move(index, index - 1)}
                 onDown={() => move(index, index + 1)}
@@ -607,8 +638,8 @@ export function ScanRunner() {
               />
             ))}
           </ol>
-          {cropped >= 0 && !busy && (
-            <ScanCorners
+          {CornerEditor && cropped >= 0 && !busy && (
+            <CornerEditor
               key={cropping}
               file={items[cropped]!.file}
               page={`page ${cropped + 1}`}
@@ -873,6 +904,7 @@ function ScanTile({
   enhancement,
   onEnhancement,
   busy,
+  corners,
   onCrop,
   onTurn,
   onUp,
@@ -883,6 +915,8 @@ function ScanTile({
   index: number;
   count: number;
   enhancement: ScanEnhancement;
+  /** The corner editor asked for from this page is not here yet. */
+  corners?: "loading" | "failed";
   onEnhancement: (value: ScanEnhancement) => void;
   busy: boolean;
   onCrop: () => void;
@@ -960,11 +994,17 @@ function ScanTile({
           }}
           aria-disabled={busy || undefined}
           aria-label={`${CORNERS_LABEL} ${label.toLowerCase()}`}
+          aria-busy={corners === "loading" || undefined}
           className={buttonVariants({ variant: "secondary", size: "md" })}
         >
-          <Crop className="size-4" aria-hidden />
+          {corners === "loading" ? (
+            <Spinner />
+          ) : (
+            <Crop className="size-4" aria-hidden />
+          )}
           {CORNERS_LABEL}
         </button>
+        {corners === "failed" && <ErrorNote message={CORNERS_LOAD_FAILED} />}
         <div className="flex flex-wrap gap-1">
           <TileButton
             label={`Rotate ${label.toLowerCase()}`}
