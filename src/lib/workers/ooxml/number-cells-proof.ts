@@ -15,16 +15,22 @@
  * counted from Excel's 1899-12-30 day zero; 45363 is 2024-03-12.
  *
  * The defect each row catches is the image before the feature: every one of
- * the five number rows came back as an inline string (`₹1,25,000.00` text,
- * `SUM` = 0), which a check of "a valid XLSX" passes.
+ * the first five number rows came back as an inline string (`₹1,25,000.00`
+ * text, `SUM` = 0), which a check of "a valid XLSX" passes. The last four
+ * rows were added on 2026-12-23 with the bank-statement spellings
+ * (`05-Jan-2026` and the like); an image older than that returns them as text.
  */
 import {
+  SHEET_CAPITALS_DATE,
   SHEET_DATE_EXAMPLES,
   SHEET_LAKH_EXAMPLE,
   SHEET_NEGATIVE_EXAMPLES,
   SHEET_NOTE_MARK_EXAMPLE,
 } from "@/lib/jobs/sheet-number-examples";
 import type { SheetRead } from "./sheet-read";
+
+const [ISO_DATE, YEAR_SLASH_DATE, HYPHEN_DATE, , NAMED_DATE, MONTH_FIRST_DATE] =
+  SHEET_DATE_EXAMPLES;
 
 /** The slashed date: the 5th of January or the 1st of May, so text. */
 export const SHEET_AMBIGUOUS_DATE = "05/01/2026";
@@ -35,10 +41,14 @@ export const NUMBER_CELL_ROWS: readonly (readonly [string, string])[] = [
   ["Lakh", SHEET_LAKH_EXAMPLE],
   ["Bracketed", SHEET_NEGATIVE_EXAMPLES[0]],
   ["Trailing minus", SHEET_NEGATIVE_EXAMPLES[1]],
-  ["ISO date", SHEET_DATE_EXAMPLES[0]],
-  ["Named date", SHEET_DATE_EXAMPLES[1]],
+  ["ISO date", ISO_DATE],
+  ["Named date", NAMED_DATE],
   ["Slashed date", SHEET_AMBIGUOUS_DATE],
   ["Note mark", SHEET_NOTE_MARK_EXAMPLE],
+  ["Hyphen date", HYPHEN_DATE],
+  ["Capitals date", SHEET_CAPITALS_DATE.printed],
+  ["Month first", MONTH_FIRST_DATE],
+  ["Year slash", YEAR_SLASH_DATE],
 ];
 
 export type NumberCellExpectation =
@@ -86,6 +96,31 @@ export const NUMBER_CELL_EXPECTED: Record<string, NumberCellExpectation> = {
   },
   "Slashed date": { type: "text", value: SHEET_AMBIGUOUS_DATE },
   "Note mark": { type: "text", value: SHEET_NOTE_MARK_EXAMPLE },
+  "Hyphen date": {
+    type: "number",
+    value: "46027",
+    shows: "the date as printed",
+    format: (code) => code === "dd-mmm-yyyy",
+  },
+  "Capitals date": {
+    type: "number",
+    value: "46027",
+    shows: "the date with a short month",
+    format: (code) => code === "dd mmm yyyy",
+  },
+  "Month first": {
+    type: "number",
+    value: "46027",
+    shows: "the date as printed",
+    format: (code) => code === "mmm dd, yyyy",
+  },
+  "Year slash": {
+    type: "number",
+    value: "46027",
+    shows: "the date as printed",
+    // Escaped: a bare slash becomes the reader's own region's separator.
+    format: (code) => code === "yyyy\\/mm\\/dd",
+  },
 };
 
 /**

@@ -5,7 +5,9 @@ import {
   SheetStyles,
   worksheetXml,
 } from "./sheet-cells";
-import { decodeCellRef } from "./sheet-read";
+import { decodeCellRef, readXlsxSheet } from "./sheet-read";
+import { buildWorkbook } from "./workbook-write";
+import { serialDay, shownDate } from "@/tests/shown-date";
 
 describe("columnRef", () => {
   it("matches the reader's independent decoding for every column Excel has", () => {
@@ -85,6 +87,20 @@ describe("parseSheetNumber — a number only when the WHOLE text is one", () => 
     ["2024-02-29", "45351", "yyyy-mm-dd"],
     ["12 March 2024", "45363", "d mmmm yyyy"],
     ["05 Jan 2026", "46027", "dd mmm yyyy"],
+    // 2026-12-23: the spellings bank statements print. Until then only the
+    // single-space, title-case ones above were dates; "Jan 5, 2026",
+    // "5 Sept 2026" and "5 march 2026" were pinned in TEXTS below.
+    ["2026/01/05", "46027", "yyyy\\/mm\\/dd"],
+    ["05-Jan-2026", "46027", "dd-mmm-yyyy"],
+    ["5-January-2026", "46027", "d-mmmm-yyyy"],
+    ["05/Jan/2026", "46027", "dd\\/mmm\\/yyyy"],
+    ["05 JAN 2026", "46027", "dd mmm yyyy"],
+    ["Jan 05, 2026", "46027", "mmm dd, yyyy"],
+    ["Jan 5, 2026", "46027", "mmm d, yyyy"],
+    ["January 5, 2026", "46027", "mmmm d, yyyy"],
+    ["January 5 2026", "46027", "mmmm d yyyy"],
+    ["5 march 2026", "46086", "d mmmm yyyy"],
+    ["5 Sept 2026", "46270", "d mmm yyyy"],
   ];
   const TEXTS = [
     "",
@@ -123,10 +139,48 @@ describe("parseSheetNumber — a number only when the WHOLE text is one", () => 
     "1900-02-28",
     "2026-1-5",
     "31 April 2026",
-    "5 Sept 2026",
-    "5 march 2026",
-    "Jan 5, 2026",
+    "31-Feb-2026",
+    "Feb 29, 2026",
+    "2026/02/30",
+    "28-Feb-1900",
+    "Feb 28, 1900",
+    "05/01/2026",
+    "05-01-2026",
     "05.01.2026",
+    "05-Jan-26",
+    "05 JAN 26",
+    "Jan 05, 26",
+    "26/01/05",
+    // Mixed separators, dots, and orders nobody was promised.
+    "05-Jan 2026",
+    "05-Jan/2026",
+    "05 Jan-2026",
+    "2026-01/05",
+    "2026/01-05",
+    "05.Jan.2026",
+    "05-Jan, 2026",
+    "Jan-05-2026",
+    "Jan/05/2026",
+    "Jan 05,2026",
+    "Jan 05 , 2026",
+    "2026-Jan-05",
+    "2026 Jan 05",
+    "2026/1/5",
+    "05  Jan  2026",
+    "05Jan2026",
+    // Text around a date, ordinals, other languages, no such month.
+    "5th Jan 2026",
+    "Jan 5th, 2026",
+    "Mon 05 Jan 2026",
+    "05-Jan-2026 10:30",
+    "on 05-Jan-2026",
+    "05-Jan-2026.",
+    "05-Janvier-2026",
+    "05-Ene-2026",
+    "5 Mai 2026",
+    "05-Janu-2026",
+    "005-Jan-2026",
+    "Jan 2026",
     "--5",
     "-$-5",
     "$12%",
@@ -150,6 +204,80 @@ describe("parseSheetNumber — a number only when the WHOLE text is one", () => 
       expect(parseSheetNumber(text)).toEqual({ value, format });
     },
   );
+
+  it("every accepted spelling, for every month, reads back from the workbook as its own day and shows as printed", async () => {
+    // Built from the parts of the rule, with the day kept beside each
+    // spelling, so nothing here asks the writer what the date is.
+    const MONTHS = [
+      "January",
+      "February",
+      "March",
+      "April",
+      "May",
+      "June",
+      "July",
+      "August",
+      "September",
+      "October",
+      "November",
+      "December",
+    ];
+    const title = (s: string) => s[0]!.toUpperCase() + s.slice(1).toLowerCase();
+    const cells: { text: string; shown: string; date: number[] }[] = [];
+    MONTHS.forEach((full, i) => {
+      const month = i + 1;
+      const mm = String(month).padStart(2, "0");
+      const spelled = [full, full.slice(0, 3)];
+      if (month === 9) spelled.push("Sept");
+      const names = spelled.flatMap((n) => [
+        n,
+        n.toUpperCase(),
+        n.toLowerCase(),
+      ]);
+      for (const day of ["5", "05", "28"]) {
+        const date = [2026, month, Number(day)];
+        const add = (text: string, shown = text) =>
+          cells.push({ text, shown, date });
+        if (day.length === 2) {
+          add(`2026-${mm}-${day}`);
+          add(`2026/${mm}/${day}`);
+        }
+        for (const name of names) {
+          // Excel has no code for a month in capitals, nor for "Sept".
+          const as = title(name) === "Sept" ? "Sep" : title(name);
+          for (const sep of [" ", "-", "/"])
+            add([day, name, 2026].join(sep), [day, as, 2026].join(sep));
+          add(`${name} ${day}, 2026`, `${as} ${day}, 2026`);
+          add(`${name} ${day} 2026`, `${as} ${day} 2026`);
+        }
+      }
+    });
+    // Health: 12 months x 3 days x 6 names x 5 shapes, Sept, and the figures.
+    expect(cells.length).toBe(12 * 3 * 6 * 5 + 3 * 3 * 5 + 12 * 2 * 2);
+    const sheet = await readXlsxSheet(
+      await buildWorkbook([{ name: "S", rows: cells.map((c) => [c.text]) }]),
+    );
+    const problems = cells.flatMap(({ text, shown, date }, i) => {
+      const cell = sheet.rows[i]!.cells[0]!;
+      if (cell.type !== "number") return [`${text} is text`];
+      const { year, month, day } = serialDay(cell.value);
+      const got = shownDate(cell.value, cell.format);
+      return [year, month, day].join() === date.join() && got === shown
+        ? []
+        : [`${text} is ${year}-${month}-${day}, shown as ${got}`];
+    });
+    expect(problems).toEqual([]);
+  });
+
+  it("every spelling that stays text reads back from the workbook byte for byte", async () => {
+    const texts = TEXTS.filter((t) => t !== "");
+    const sheet = await readXlsxSheet(
+      await buildWorkbook([{ name: "S", rows: texts.map((t) => [t]) }]),
+    );
+    expect(
+      sheet.rows.map((r) => [r.cells[0]?.type, r.cells[0]?.value]),
+    ).toEqual(texts.map((t) => ["text", t]));
+  });
 
   it("HEALTH: the date serials are Excel's own (1900 system, 1899-12-30 epoch)", () => {
     // Independent of the parser: days since Excel's day 0, by Date.UTC.

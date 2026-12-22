@@ -80,6 +80,7 @@ import { cellsByRef, readXlsxSheet } from "@/lib/workers/ooxml/sheet-read";
 import { MAX_SIGNIFICANT_DIGITS } from "@/lib/workers/ooxml/sheet-cells";
 import {
   SHEET_DATE_EXAMPLES,
+  SHEET_DATE_RULE,
   SHEET_LAKH_EXAMPLE,
   SHEET_NEGATIVE_EXAMPLES,
   SHEET_NOTE_MARK_EXAMPLE,
@@ -706,6 +707,67 @@ describe("Extract Tables: tables.xlsx is the page's numbers answer", () => {
       SHEET_NOTE_MARK_EXAMPLE,
     ])
       expect(served, said).toContain(said);
+  });
+});
+
+describe("which dates become real dates is said one way on every page and guide", () => {
+  /**
+   * A sentence that says a printed date becomes a date in the workbook. Six
+   * of them said "a date that cannot be read two ways becomes a real date"
+   * until 2026-12-23, while 05-Jan-2026 stayed text. Any such sentence must
+   * now BE the shared rule, which bank-statement-guide.test.ts holds to the
+   * workbook.
+   */
+  const SAYS_REAL_DATE = [
+    /\b(?:becomes?|is|are|(?:is|are) stored as|turns? into|as) (?:a )?real dates?\b/i,
+    /\bdates? that (?:cannot|can't|can not) be read two ways\b/i,
+  ];
+  const SHIPPED = [
+    "and a date that cannot be read two ways, such as 2026-01-05 or 12 March 2024, becomes a real date.",
+    "A date that cannot be read two ways, such as 2026-01-05 or 12 March 2024, is stored as a real date.",
+    "Yes, in tables.xlsx, when a cell holds exactly one number such as 1,250.00, and a date such as 2026-01-05 is a real date.",
+    "A date becomes a real date only when it is written like 2026-01-05, or as the day, the month's English name written as Jan or January, and a four-digit year, like 05 Jan 2026 or 5 January 2026.",
+  ];
+  const says = (text: string) => SAYS_REAL_DATE.some((p) => p.test(text));
+  /** The text with the shared rule taken out says nothing more about it. */
+  const ownWording = (text: string) =>
+    says(text.replaceAll(SHEET_DATE_RULE, ""));
+
+  it("CORPUS: every shipped sentence is caught, and every pattern catches one", () => {
+    for (const s of SHIPPED) expect(ownWording(s), s).toBe(true);
+    for (const p of SAYS_REAL_DATE)
+      expect(
+        SHIPPED.some((s) => p.test(s)),
+        String(p),
+      ).toBe(true);
+    expect(says(SHEET_DATE_RULE)).toBe(true);
+    expect(ownWording(`${SHEET_DATE_RULE}.`)).toBe(false);
+  });
+
+  it("no page or guide words it for itself, and the pages that say it say the rule", () => {
+    const texts = [
+      ...[...pages].map(([slug, p]) => ({ at: `tool ${slug}`, text: p.text })),
+      ...guides.map((g) => ({
+        at: `guide ${g.slug}`,
+        text: guideStrings(g).join(" "),
+      })),
+    ];
+    // Health: the whole catalogue is read, not a page or two.
+    expect(texts.length).toBeGreaterThanOrEqual(80);
+    expect(texts.filter((t) => ownWording(t.text)).map((t) => t.at)).toEqual(
+      [],
+    );
+    expect(
+      texts.filter((t) => t.text.includes(SHEET_DATE_RULE)).map((t) => t.at),
+    ).toEqual(
+      expect.arrayContaining([
+        "tool pdf-to-excel",
+        "tool extract-tables",
+        "guide how-to-convert-pdf-to-excel",
+        "guide how-to-extract-tables-from-a-pdf",
+        "guide how-to-convert-a-bank-statement-pdf-to-excel",
+      ]),
+    );
   });
 });
 
