@@ -43,6 +43,7 @@ import { READY_WORKER_STATUS } from "@/tests/ready-worker-status";
 import { readyFileInput } from "@/tests/worker-ready";
 import { PdfOfficeExportWorkerPanel } from "./pdf-office-export-worker-panel";
 import { TableExtractWorkerPanel } from "./table-extract-worker-panel";
+import { fieldChunk } from "./pdf-open-password";
 import { PDF_OPEN_PASSWORD_WRONG_LINE } from "./pdf-open-password-field";
 
 /** Every file the Download button saved, through the REAL `downloadBytes`. */
@@ -310,6 +311,42 @@ describe.each(PDF_OPEN_PASSWORD_TOOLS)(
         document.body.innerHTML = "";
         vi.unstubAllGlobals();
       }
+    });
+
+    it("the field's code does not load: Run is on, a plain PDF converts, and the next file asks for the code again", async () => {
+      const { sent } = stubNetwork(slug, true, files.plain);
+      const load = vi
+        .spyOn(fieldChunk, "load")
+        .mockRejectedValueOnce(new Error("ChunkLoadError"));
+      const run = await addFile(slug, files.plain);
+      await on(run);
+      expect(load).toHaveBeenCalledTimes(1);
+      fireEvent.click(run);
+      await screen.findByRole("button", { name: /^Download ledger/ }, WAIT);
+      expect(sent).toEqual([{}]);
+      fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+      fireEvent.change(readyFileInput()!, {
+        target: {
+          files: [
+            new File([files.locked.slice()], "locked.pdf", {
+              type: "application/pdf",
+            }),
+          ],
+        },
+      });
+      expect(await findField()).toBeInTheDocument();
+    });
+
+    it("what is typed can be shown and hidden again", async () => {
+      stubNetwork(slug, true, files.locked);
+      await addFile(slug, files.locked);
+      const input = await findField();
+      fireEvent.change(input, { target: { value: LOCKED_PASSWORD } });
+      fireEvent.click(screen.getByRole("button", { name: "Show password" }));
+      expect(input).toHaveAttribute("type", "text");
+      expect(input).toHaveValue(LOCKED_PASSWORD);
+      fireEvent.click(screen.getByRole("button", { name: "Hide password" }));
+      expect(input).toHaveAttribute("type", "password");
     });
 
     it("while the running worker does not prove it, a locked PDF shows no field", async () => {

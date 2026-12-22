@@ -220,3 +220,45 @@ for (const name of ["base.pdf", "qpdf-r6-aes256.pdf"])
     await expect.poll(() => jobs.length, { timeout: 15_000 }).toBe(1);
     expect(jobs[0]!.options).toEqual({});
   });
+
+test("the field's code does not load: an ordinary PDF still converts, and the next file asks for it again", async ({
+  page,
+}) => {
+  const { jobs } = await mockWorker(page, "pdf-to-word", true);
+  // The field's chunk is found by what it draws, not by its hashed name.
+  let down = true;
+  let refused = 0;
+  await page.route("**/_next/static/chunks/**", async (route) => {
+    const response = await route.fetch();
+    if (down && (await response.text()).includes("data-pdf-open-password")) {
+      refused += 1;
+      return route.abort("connectionfailed");
+    }
+    return route.fulfill({ response });
+  });
+  const run = await choose(
+    page,
+    "pdf-to-word",
+    "Export DOCX",
+    fixture("base.pdf"),
+  );
+  await expect.poll(() => refused, { timeout: 15_000 }).toBeGreaterThan(0);
+  await expect(run).not.toHaveAttribute("aria-disabled", "true", {
+    timeout: 15_000,
+  });
+  await run.click();
+  await expect.poll(() => jobs.length, { timeout: 15_000 }).toBe(1);
+  expect(jobs[0]!.options).toEqual({});
+
+  // The connection is back: a locked PDF gets its field in the same tab.
+  down = false;
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await fileInput(page).setInputFiles({
+    name: "locked.pdf",
+    mimeType: "application/pdf",
+    buffer: LOCKED,
+  });
+  await expect(page.getByLabel(LABEL, { exact: true })).toBeVisible({
+    timeout: 15_000,
+  });
+});

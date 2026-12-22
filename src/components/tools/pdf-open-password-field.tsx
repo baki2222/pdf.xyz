@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
-import { LockKeyhole } from "lucide-react";
+import { Eye, EyeOff, LockKeyhole } from "lucide-react";
 import { PDF_OPEN_PASSWORD_LABEL } from "@/lib/jobs/pdf-open-password";
 import { parsePassword } from "@/lib/jobs/pdf-password";
 import { classifyPdfAccess } from "@/lib/pdf/encryption";
@@ -80,6 +80,7 @@ export function PdfOpenPasswordField({
   const id = useId();
   const [locked, setLocked] = useState(false);
   const [password, setPassword] = useState("");
+  const [reveal, setReveal] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -120,21 +121,39 @@ export function PdfOpenPasswordField({
           />
           {PDF_OPEN_PASSWORD_LABEL}
         </label>
-        <input
-          id={`${id}-pw`}
-          type="password"
-          autoComplete="off"
-          spellCheck={false}
-          value={password}
-          readOnly={busy}
-          onChange={(e) => {
-            setPassword(e.target.value);
-            onChange(stateOf(file, e.target.value));
-          }}
-          aria-describedby={`${id}-hint${problem ? ` ${id}-problem` : ""}`}
-          aria-invalid={problem !== null || undefined}
-          className="border-line bg-canvas text-fg rounded-ctl h-11 w-full border px-3 text-sm"
-        />
+        <div className="relative">
+          <input
+            id={`${id}-pw`}
+            type={reveal ? "text" : "password"}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={password}
+            readOnly={busy}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              onChange(stateOf(file, e.target.value));
+            }}
+            aria-describedby={`${id}-hint${problem ? ` ${id}-problem` : ""}`}
+            aria-invalid={problem !== null || undefined}
+            className="border-line bg-canvas text-fg rounded-ctl h-11 w-full border pr-11 pl-3 text-sm"
+          />
+          {/* As on Unlock PDF: the wrong-password line says to check what was
+              typed, so it can be looked at. */}
+          <button
+            type="button"
+            onClick={() => setReveal((on) => !on)}
+            aria-label={reveal ? "Hide password" : "Show password"}
+            aria-controls={`${id}-pw`}
+            className="text-muted hover:text-fg absolute inset-y-0 right-0 grid w-11 place-items-center transition"
+          >
+            {reveal ? (
+              <EyeOff className="size-4" aria-hidden />
+            ) : (
+              <Eye className="size-4" aria-hidden />
+            )}
+          </button>
+        </div>
       </div>
       <p id={`${id}-hint`} className="text-muted text-xs leading-relaxed">
         {PDF_OPEN_PASSWORD_HINT}
