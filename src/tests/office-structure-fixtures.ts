@@ -40,9 +40,13 @@ export const STRUCTURED_DOC = {
  * The Hyperlink style matters. Measured in the worker image on 2026-12-23
  * (LibreOffice 7.4.7.2): the same link in a run with NO character style came
  * out of a .docx as plain text, with no link annotation. Word always applies
- * the style, so a file from Word keeps its links.
+ * the style, so a file from Word keeps its links. `linkStyle: false` colours
+ * and underlines the links directly instead, as some other programs do; both
+ * links are then lost, which the page says and the image proof holds.
  */
-export async function structuredDocx(): Promise<Uint8Array> {
+export async function structuredDocx({
+  linkStyle = true,
+}: { linkStyle?: boolean } = {}): Promise<Uint8Array> {
   const zip = new JSZip();
   zip.file(
     "[Content_Types].xml",
@@ -63,8 +67,11 @@ export async function structuredDocx(): Promise<Uint8Array> {
     "word/styles.xml",
     `${DECL}<w:styles xmlns:w="${W}"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${[1, 2, 3].map(heading).join("")}${hyperlink}</w:styles>`,
   );
+  const look = linkStyle
+    ? `<w:rStyle w:val="Hyperlink"/>`
+    : `<w:color w:val="1155cc"/><w:u w:val="single"/>`;
   const run = (text: string) =>
-    `<w:r><w:rPr><w:rStyle w:val="Hyperlink"/></w:rPr><w:t>${text}</w:t></w:r>`;
+    `<w:r><w:rPr>${look}</w:rPr><w:t>${text}</w:t></w:r>`;
   const target = STRUCTURED_DOC.linksToHeading;
   const body = STRUCTURED_DOC.headings
     .map((h, i) => {
@@ -107,6 +114,15 @@ export function structuredRtf(): Uint8Array {
   );
 }
 
+/**
+ * `structuredDocx({ linkStyle: false })` as a plain PDF: everything but its
+ * links. The page says so; if a later LibreOffice keeps them, the image proof
+ * fails here and the page can promise more.
+ */
+export function expectedWithoutLinkStyle(): ExpectedStructure {
+  return { ...expectedWordStructure(null), webLinks: [], pageLinks: [] };
+}
+
 /** The deck: every slide's title, the web link, and the slide linked to. */
 export const LINKED_DECK = {
   titles: ["Opening slide", "Budget slide", "Thank you slide"],
@@ -115,8 +131,21 @@ export const LINKED_DECK = {
   linksToSlide: 2,
 } as const;
 
+export interface LinkedDeckOptions {
+  /** 0-based slide to mark hidden, as PowerPoint's Hide Slide does. */
+  hidden?: number;
+  /** 0-based slide the link on slide 1 goes to. */
+  linksTo?: number;
+  /** Link the words to PowerPoint's Next Slide action, not a named slide. */
+  nextSlide?: boolean;
+}
+
 /** A .pptx with three titled slides, a web link and a slide-to-slide link. */
-export async function linkedDeckPptx(): Promise<Uint8Array> {
+export async function linkedDeckPptx({
+  hidden,
+  linksTo = LINKED_DECK.linksToSlide,
+  nextSlide = false,
+}: LinkedDeckOptions = {}): Promise<Uint8Array> {
   const zip = await JSZip.loadAsync(
     await pptxPackage({
       width: 12_192_000,
@@ -148,19 +177,21 @@ export async function linkedDeckPptx(): Promise<Uint8Array> {
             "",
             run(
               "go to the end",
-              `<a:hlinkClick r:id="rId3" action="ppaction://hlinksldjump"/>`,
+              nextSlide
+                ? `<a:hlinkClick r:id="" action="ppaction://hlinkshowjump?jump=nextslide"/>`
+                : `<a:hlinkClick r:id="rId3" action="ppaction://hlinksldjump"/>`,
             ),
           )
         : "";
     zip.file(
       `ppt/slides/slide${i + 1}.xml`,
-      `${DECL}<p:sld xmlns:a="${A}" xmlns:r="${R}" xmlns:p="${P}"><p:cSld><p:spTree>${group}${box(2, "Title", 600_000, `<p:ph type="title"/>`, run(title))}${links}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`,
+      `${DECL}<p:sld xmlns:a="${A}" xmlns:r="${R}" xmlns:p="${P}"${i === hidden ? ' show="0"' : ""}><p:cSld><p:spTree>${group}${box(2, "Title", 600_000, `<p:ph type="title"/>`, run(title))}${links}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`,
     );
     zip.file(
       `ppt/slides/_rels/slide${i + 1}.xml.rels`,
       `${DECL}<Relationships xmlns="${REL}"><Relationship Id="rId1" Type="${R}/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>${
         i === 0
-          ? `<Relationship Id="rId2" Type="${R}/hyperlink" Target="${LINKED_DECK.link}" TargetMode="External"/><Relationship Id="rId3" Type="${R}/slide" Target="slide${LINKED_DECK.linksToSlide + 1}.xml"/>`
+          ? `<Relationship Id="rId2" Type="${R}/hyperlink" Target="${LINKED_DECK.link}" TargetMode="External"/><Relationship Id="rId3" Type="${R}/slide" Target="slide${linksTo + 1}.xml"/>`
           : ""
       }</Relationships>`,
     );
@@ -203,5 +234,66 @@ export function expectedDeckStructure(
     pageLinks: [LINKED_DECK.linksToSlide],
     tags: null,
     pdfa: false,
+  };
+}
+
+/**
+ * Which slide links live and which do not, as the PowerPoint to PDF page says
+ * (review, 2026-12-23). A dead one is a link with an address that opens
+ * nothing. Measured in the worker image, LibreOffice 7.4.7.2.
+ */
+export const DECK_LINK_CASES: readonly {
+  label: string;
+  deck: LinkedDeckOptions;
+  includeHidden?: boolean;
+  expected: ExpectedStructure;
+}[] = [
+  {
+    label: "link past a hidden slide",
+    deck: { hidden: 1 },
+    expected: deckLinks([0, 2], [LINKED_DECK.link, ""], []),
+  },
+  {
+    label: "link to a hidden slide",
+    deck: { hidden: 2 },
+    expected: deckLinks([0, 1], [LINKED_DECK.link, ""], []),
+  },
+  {
+    label: "link to a slide before the hidden one",
+    deck: { hidden: 2, linksTo: 1 },
+    expected: deckLinks([0, 1], [LINKED_DECK.link], [1]),
+  },
+  {
+    label: "link past a hidden slide, hidden slides included",
+    deck: { hidden: 1 },
+    includeHidden: true,
+    expected: deckLinks([0, 1, 2], [LINKED_DECK.link], [2]),
+  },
+  {
+    label: "link to a hidden slide, hidden slides included",
+    deck: { hidden: 2 },
+    includeHidden: true,
+    expected: deckLinks([0, 1, 2], [LINKED_DECK.link], [2]),
+  },
+  {
+    label: "words linked to Next Slide",
+    deck: { nextSlide: true },
+    expected: deckLinks(
+      [0, 1, 2],
+      [LINKED_DECK.link, "#action?jump=nextslide"],
+      [],
+    ),
+  },
+];
+
+function deckLinks(
+  slides: readonly number[],
+  webLinks: readonly string[],
+  pageLinks: readonly number[],
+): ExpectedStructure {
+  return {
+    ...expectedDeckStructure(slides.map((i) => LINKED_DECK.titles[i]!)),
+    webLinks,
+    pageLinks,
   };
 }

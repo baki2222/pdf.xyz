@@ -3528,7 +3528,7 @@ export const guides: Guide[] = [
         id: "links-bookmarks-and-tags",
         heading: "Links, bookmarks and tagged PDFs",
         body: [
-          "Links stay clickable in the PDF, and headings made with Word's heading styles become its bookmarks. From a presentation, links work too, and each slide becomes a bookmark.",
+          "Links made in Word stay clickable in the PDF, and headings made with Word's heading styles become its bookmarks. A .docx from another program can lose its links, so click one in the PDF to check. From a presentation, links to web pages work and each slide becomes a bookmark. A link to another slide works too, unless it points to a hidden slide or past one.",
           `${nameOf("word-to-pdf")} also has a ${WORD_PDF_TYPE_LABEL} list. Leave it on Standard PDF unless you were asked for something else. Tagged PDF marks which text is a heading, a paragraph or a link, for screen readers. PDF/A-2b is for archives that ask for PDF/A, and is tagged too. The file declares PDF/A-2b, but no validator is run on it.`,
         ],
       },

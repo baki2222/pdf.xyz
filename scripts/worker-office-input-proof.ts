@@ -29,7 +29,8 @@
  * as .docx, .rtf and this image's .doc and .odt of it, once per PDF type:
  * bookmarks, links, tags and the PDF/A-2b declaration, each where it was
  * asked for and nowhere else; and a deck with titled slides and two links,
- * as .pptx and this image's .odp and .ppt. And (word-to-pdf#8) .doc files
+ * as .pptx and this image's .odp and .ppt; and the links the pages say are
+ * lost, each beside the one that is kept. And (word-to-pdf#8) .doc files
  * locked by Word and by LibreOffice, named password-protected before
  * LibreOffice runs, while LibreOffice alone makes no PDF of them. See
  * `src/lib/workers/office-conversion/input-proof.ts`.
@@ -77,8 +78,10 @@ import { sheetLayoutProofVerdict } from "@/lib/workers/office-conversion/sheet-l
 import { pdfStructureVerdict } from "@/lib/workers/office-conversion/structure-proof";
 import { WORD_PDF_TYPES } from "@/lib/workers/office-conversion/word-export";
 import {
+  DECK_LINK_CASES,
   LINKED_DECK,
   expectedDeckStructure,
+  expectedWithoutLinkStyle,
   expectedWordStructure,
   linkedDeckPptx,
   structuredDocx,
@@ -237,6 +240,20 @@ async function structureProof(
           : { ok: false, detail: `${run.kind}: ${run.message}` },
       );
     }
+  // The links the pages say are lost (review, 2026-12-23): measured here so
+  // that sentence is dropped the day this image's LibreOffice keeps them.
+  const unstyled = await runOfficeToPdf(
+    WORD_TO_PDF_TOOL,
+    await structuredDocx({ linkStyle: false }),
+    "unstyled.docx",
+    { libreoffice },
+  );
+  report(
+    "docx, links without the Hyperlink style",
+    unstyled.ok
+      ? await pdfStructureVerdict(unstyled.output, expectedWithoutLinkStyle())
+      : { ok: false, detail: `${unstyled.kind}: ${unstyled.message}` },
+  );
   const pptx = await linkedDeckPptx();
   const decks = [
     ["pptx", pptx, LINKED_DECK.titles],
@@ -258,6 +275,24 @@ async function structureProof(
       ext,
       run.ok
         ? await pdfStructureVerdict(run.output, expectedDeckStructure(titles))
+        : { ok: false, detail: `${run.kind}: ${run.message}` },
+    );
+  }
+  for (const c of DECK_LINK_CASES) {
+    const run = await runOfficeToPdf(
+      POWERPOINT_TO_PDF_TOOL,
+      await linkedDeckPptx(c.deck),
+      "deck.pptx",
+      { libreoffice },
+      undefined,
+      undefined,
+      undefined,
+      c.includeHidden ? { notes: false, hidden: true } : undefined,
+    );
+    report(
+      `pptx, ${c.label}`,
+      run.ok
+        ? await pdfStructureVerdict(run.output, c.expected)
         : { ok: false, detail: `${run.kind}: ${run.message}` },
     );
   }

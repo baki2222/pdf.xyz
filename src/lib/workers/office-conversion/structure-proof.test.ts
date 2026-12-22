@@ -188,6 +188,28 @@ describe("the fixtures hold what the expectations name", () => {
     expect(expectedDeckStructure().bookmarks).toHaveLength(3);
   });
 
+  it("the link-loss fixtures differ from the good ones only where they say", async () => {
+    const part = async (bytes: Uint8Array, name: string) =>
+      (await JSZip.loadAsync(bytes)).file(name)!.async("string");
+    const unstyled = await part(
+      await structuredDocx({ linkStyle: false }),
+      "word/document.xml",
+    );
+    expect(unstyled).not.toContain("w:rStyle");
+    expect(unstyled.match(/<w:hyperlink /g)).toHaveLength(2);
+    const slide = "ppt/slides/slide2.xml";
+    expect(await part(await linkedDeckPptx({ hidden: 1 }), slide)).toContain(
+      'show="0"',
+    );
+    expect(await part(await linkedDeckPptx(), slide)).not.toContain("show=");
+    expect(
+      await part(
+        await linkedDeckPptx({ nextSlide: true }),
+        "ppt/slides/slide1.xml",
+      ),
+    ).toContain("jump=nextslide");
+  });
+
   it("readPdfStructure ends on an outline that points at itself", async () => {
     const doc = await PDFDocument.create();
     doc.addPage();

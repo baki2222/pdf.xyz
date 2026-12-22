@@ -94,7 +94,9 @@ import { workerBatchPageSentence } from "@/lib/batch/worker-copy";
  * .rtf, a link inside the document from the first three (the .rtf held none);
  * the plain PDF has no tags; Tagged PDF adds them; PDF/A-2b is tagged and
  * passes the declaration check PDF to PDF/A uses. An .rtf LibreOffice itself
- * had written lost its headings and links, hence the .rtf caveat. NOT
+ * had written lost its headings and links, hence the .rtf caveat. A .docx
+ * whose link text is coloured and underlined directly, with no Hyperlink
+ * character style, lost both its links (same proof), hence "made in Word". NOT
  * CLAIMED: that a tagged file meets an accessibility standard, that the
  * PDF/A passes a validator, comments, tracked changes, embedded fonts, or
  * which fonts the worker image carries (the Dockerfile installs
@@ -121,7 +123,7 @@ const content: ToolContent = {
   metaDescription: `Make a PDF from a .docx, .doc, .odt or .rtf with LibreOffice on a secure server. Your file is deleted once the job ends; its PDF link expires in ${linkMinutes} minutes.`,
 
   intro: [
-    "Word to PDF takes a Word .docx or .doc, an OpenDocument .odt or a Rich Text .rtf, and hands it to LibreOffice, running headless on pdf.xyz's secure server. LibreOffice lays out the pages from the page size, margins, headers and footers set in the document itself and exports a PDF named after your file. Typed text comes out as text, so it can be searched, selected and copied; a picture of text, such as a pasted scan, stays a picture. Headings made with heading styles become the PDF's bookmarks, and links stay clickable.",
+    "Word to PDF takes a Word .docx or .doc, an OpenDocument .odt or a Rich Text .rtf, and hands it to LibreOffice, running headless on pdf.xyz's secure server. LibreOffice lays out the pages from the page size, margins, headers and footers set in the document itself and exports a PDF named after your file. Typed text comes out as text, so it can be searched, selected and copied; a picture of text, such as a pasted scan, stays a picture. Headings made with heading styles become the PDF's bookmarks, and links made in Word stay clickable.",
     "LibreOffice reads Word's formats, but it is not Microsoft Word, and differences tend to show in fonts and floating objects. A font our server lacks is replaced by a stand-in whose letter widths may differ, which can move line and page breaks, and text boxes or wrapped images may land slightly elsewhere. Styles, tables and in-line images give it the least to reinterpret.",
     `Nothing is converted on your own computer. Your document goes to pdf.xyz's secure server over an encrypted (TLS) connection and is deleted there when the job ends. The finished PDF can be fetched for ${linkMinutes} minutes, after which a daily storage rule clears the stored copy. The converter takes Word files of up to ${ceilingMb} MB, one at a time.`,
   ],
@@ -179,7 +181,7 @@ const content: ToolContent = {
     },
     {
       q: "Does the PDF keep links and headings, and can it be tagged or PDF/A?",
-      a: `Links to web pages and to other parts of the document stay clickable, and headings made with Word's heading styles become nested bookmarks. Some .rtf files lose both, depending on the program that wrote them. For more, choose ${WORD_PDF_TYPE_WORDS} under ${WORD_PDF_TYPE_LABEL}. Tags mark which text is a heading, a paragraph or a link, which helps a screen reader; they come from your document's styles, and do not by themselves make a PDF meet an accessibility standard. A PDF/A-2b file is tagged too. We hand it over only if it declares PDF/A-2b, but we run no PDF/A validator, so check it with one if your archive is strict.`,
+      a: `Links made in Word, to web pages and to other parts of the document, stay clickable, and headings made with Word's heading styles become nested bookmarks. A .docx from another program can lose its links: they survive only where the link text uses Word's Hyperlink style, so click one in the PDF to check. Some .rtf files lose both, depending on the program that wrote them. For more, choose ${WORD_PDF_TYPE_WORDS} under ${WORD_PDF_TYPE_LABEL}. Tags mark which text is a heading, a paragraph or a link, which helps a screen reader; they come from your document's styles, and do not by themselves make a PDF meet an accessibility standard. A PDF/A-2b file is tagged too. We hand it over only if it declares PDF/A-2b, but we run no PDF/A validator, so check it with one if your archive is strict.`,
     },
     {
       q: "What happens to my Word file after it is converted?",
