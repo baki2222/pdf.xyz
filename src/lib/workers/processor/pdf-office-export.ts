@@ -3,7 +3,9 @@ import type { JobResults } from "@/lib/jobs/results";
 import { parsePdfToExcelOptions } from "@/lib/jobs/pdf-to-excel-options";
 import { OFFICE_OCR_TOOLS } from "@/lib/jobs/office-export-ocr";
 import { OFFICE_EXPORT_ERROR_CODES } from "@/lib/jobs/office-export-results";
+import type { PdfSecurityDeps } from "../pdf-security/engine";
 import { ocrFirstMessages, runOcrFirst } from "./ocr-first";
+import { openWithTypedPassword } from "./open-password";
 import {
   MAX_DISPLAY_FILENAME_LENGTH,
   sanitizeDisplayFilename,
@@ -175,6 +177,11 @@ export interface PdfOfficeExportChain {
    */
   ocr?: Processor;
   /**
+   * qpdf, for a PDF that needs a password to open and a job that carries it
+   * (`./open-password`): the SAME wiring the registry serves Unlock with.
+   */
+  security?: PdfSecurityDeps;
+  /**
    * The engine. `runPdfOfficeExport` unless a start-up probe's negative
    * control hands it one that regressed (`../pdf-office-export/capability`):
    * the probes run their job through THIS processor, in the executor's order
@@ -243,7 +250,15 @@ export function createPdfOfficeExportProcessor(
       // since 2026-11-08 (audit pdf-to-excel#2, pdf-to-powerpoint#4). Until
       // then both ignored it: an Excel scan could only be refused, a
       // PowerPoint one came as pictures.
-      let bytes = file.bytes;
+      // The typed password first: OCR and every reader below get the opened
+      // copy (2026-12-23, audit pdf-to-word#8, pdf-to-powerpoint#7).
+      const opened = await openWithTypedPassword(
+        input,
+        file.bytes,
+        chain.security,
+      );
+      if (!opened.ok) return opened.result;
+      let bytes = opened.bytes;
       let ocrResults: JobResults | undefined;
       const messages = officeOcrMessages(input.tool);
       if (OCR_FIRST_TOOLS.includes(input.tool)) {
