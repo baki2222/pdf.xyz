@@ -1,0 +1,207 @@
+/**
+ * A Word document and a PowerPoint deck whose STRUCTURE a proof can read back
+ * out of the PDF LibreOffice makes from them (audit wave 2 word-to-pdf#7 and
+ * powerpoint-to-pdf#5): headings at three levels and a web link in the one,
+ * titled slides, a web link and a slide-to-slide link in the other.
+ *
+ * Built part by part, like `pptx-fixture.ts`, so no binary fixture is checked
+ * in. The in-image proof (`pnpm worker:office-input-proof`) and the
+ * production proof (`pnpm worker:prove-tools`) convert the same bytes.
+ */
+import JSZip from "jszip";
+import type { ExpectedStructure } from "@/lib/workers/office-conversion/structure-proof";
+import type { WordPdfType } from "@/lib/workers/office-conversion/word-export";
+import { pptxPackage } from "@/lib/workers/pdf-office-export/pptx-package";
+
+const DECL = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`;
+const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const REL = "http://schemas.openxmlformats.org/package/2006/relationships";
+const CT = "http://schemas.openxmlformats.org/package/2006/content-types";
+const WML = "application/vnd.openxmlformats-officedocument.wordprocessingml";
+
+/** What the document says, in order, and how deep each heading is. */
+export const STRUCTURED_DOC = {
+  headings: [
+    { level: 1, text: "Harbour report" },
+    { level: 2, text: "Tides in winter" },
+    { level: 3, text: "Spring tide figures" },
+    { level: 1, text: "Closing remarks" },
+  ],
+  link: "https://example.com/harbour",
+  /** The heading (0-based) that starts page 2 and that a link jumps to. */
+  linksToHeading: 3,
+} as const;
+
+/**
+ * A .docx as Word writes one: heading styles at three levels, a web link in
+ * Word's own Hyperlink character style, and a link to a heading on page 2.
+ *
+ * The Hyperlink style matters. Measured in the worker image on 2026-12-23
+ * (LibreOffice 7.4.7.2): the same link in a run with NO character style came
+ * out of a .docx as plain text, with no link annotation. Word always applies
+ * the style, so a file from Word keeps its links.
+ */
+export async function structuredDocx(): Promise<Uint8Array> {
+  const zip = new JSZip();
+  zip.file(
+    "[Content_Types].xml",
+    `${DECL}<Types xmlns="${CT}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${WML}.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${WML}.styles+xml"/></Types>`,
+  );
+  zip.file(
+    "_rels/.rels",
+    `${DECL}<Relationships xmlns="${REL}"><Relationship Id="rId1" Type="${R}/officeDocument" Target="word/document.xml"/></Relationships>`,
+  );
+  zip.file(
+    "word/_rels/document.xml.rels",
+    `${DECL}<Relationships xmlns="${REL}"><Relationship Id="rId1" Type="${R}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="${R}/hyperlink" Target="${STRUCTURED_DOC.link}" TargetMode="External"/></Relationships>`,
+  );
+  const heading = (level: number) =>
+    `<w:style w:type="paragraph" w:styleId="Heading${level}"><w:name w:val="heading ${level}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:outlineLvl w:val="${level - 1}"/></w:pPr><w:rPr><w:b/><w:sz w:val="${36 - level * 4}"/></w:rPr></w:style>`;
+  const hyperlink = `<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:uiPriority w:val="99"/><w:unhideWhenUsed/><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style>`;
+  zip.file(
+    "word/styles.xml",
+    `${DECL}<w:styles xmlns:w="${W}"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${[1, 2, 3].map(heading).join("")}${hyperlink}</w:styles>`,
+  );
+  const run = (text: string) =>
+    `<w:r><w:rPr><w:rStyle w:val="Hyperlink"/></w:rPr><w:t>${text}</w:t></w:r>`;
+  const target = STRUCTURED_DOC.linksToHeading;
+  const body = STRUCTURED_DOC.headings
+    .map((h, i) => {
+      const jump = i === target;
+      const links =
+        i === 0
+          ? `<w:hyperlink r:id="rId2">${run("harbour website")}</w:hyperlink><w:r><w:t xml:space="preserve"> and </w:t></w:r><w:hyperlink w:anchor="closing">${run("the closing")}</w:hyperlink>`
+          : "";
+      return `<w:p><w:pPr><w:pStyle w:val="Heading${h.level}"/>${jump ? "<w:pageBreakBefore/>" : ""}</w:pPr>${jump ? '<w:bookmarkStart w:id="1" w:name="closing"/>' : ""}<w:r><w:t>${h.text}</w:t></w:r>${jump ? '<w:bookmarkEnd w:id="1"/>' : ""}</w:p><w:p><w:r><w:t xml:space="preserve">Body paragraph ${i + 1}. </w:t></w:r>${links}</w:p>`;
+    })
+    .join("");
+  zip.file(
+    "word/document.xml",
+    `${DECL}<w:document xmlns:w="${W}" xmlns:r="${R}"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`,
+  );
+  return zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+}
+
+/**
+ * The same headings and web link as Rich Text, the way Word writes them: a
+ * style sheet whose heading styles name an outline level, and a HYPERLINK
+ * field in the Hyperlink character style.
+ */
+export function structuredRtf(): Uint8Array {
+  const styles = [1, 2, 3]
+    .map(
+      (n) =>
+        `{\\s${n}\\sb240\\keepn\\outlinelevel${n - 1}\\b\\fs${36 - n * 4}\\sbasedon0\\snext0 heading ${n};}`,
+    )
+    .join("");
+  const field = `{\\field{\\*\\fldinst {HYPERLINK "${STRUCTURED_DOC.link}"}}{\\fldrslt {\\cs10\\ul\\cf1 harbour website}}}`;
+  const body = STRUCTURED_DOC.headings
+    .map(
+      (h, i) =>
+        `\\pard\\plain\\s${h.level}\\sb240\\keepn\\outlinelevel${h.level - 1}\\b\\fs${36 - h.level * 4} ${h.text}\\par\\pard\\plain\\fs24 Body paragraph ${i + 1}. ${i === 0 ? field : ""}\\par`,
+    )
+    .join("");
+  return new TextEncoder().encode(
+    `{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Times New Roman;}}{\\colortbl;\\red5\\green99\\blue193;}{\\stylesheet{\\s0 Normal;}${styles}{\\*\\cs10\\additive\\ul\\cf1 Hyperlink;}}${body}}`,
+  );
+}
+
+/** The deck: every slide's title, the web link, and the slide linked to. */
+export const LINKED_DECK = {
+  titles: ["Opening slide", "Budget slide", "Thank you slide"],
+  link: "https://example.com/deck",
+  /** Slide 1 carries a link to this slide (0-based). */
+  linksToSlide: 2,
+} as const;
+
+/** A .pptx with three titled slides, a web link and a slide-to-slide link. */
+export async function linkedDeckPptx(): Promise<Uint8Array> {
+  const zip = await JSZip.loadAsync(
+    await pptxPackage({
+      width: 12_192_000,
+      height: 6_858_000,
+      slides: LINKED_DECK.titles.map((name) => ({ name, shapes: [] })),
+    }),
+  );
+  const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
+  const P = "http://schemas.openxmlformats.org/presentationml/2006/main";
+  const group = `<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>`;
+  const box = (id: number, name: string, y: number, ph: string, run: string) =>
+    `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvSpPr/><p:nvPr>${ph}</p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="600000" y="${y}"/><a:ext cx="10000000" cy="900000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p>${run}</a:p></p:txBody></p:sp>`;
+  const run = (text: string, click = "") =>
+    `<a:r><a:rPr lang="en-US" sz="2400">${click}</a:rPr><a:t>${text}</a:t></a:r>`;
+  LINKED_DECK.titles.forEach((title, i) => {
+    const links =
+      i === 0
+        ? box(
+            3,
+            "Web",
+            2_500_000,
+            "",
+            run("deck website", `<a:hlinkClick r:id="rId2"/>`),
+          ) +
+          box(
+            4,
+            "Jump",
+            3_800_000,
+            "",
+            run(
+              "go to the end",
+              `<a:hlinkClick r:id="rId3" action="ppaction://hlinksldjump"/>`,
+            ),
+          )
+        : "";
+    zip.file(
+      `ppt/slides/slide${i + 1}.xml`,
+      `${DECL}<p:sld xmlns:a="${A}" xmlns:r="${R}" xmlns:p="${P}"><p:cSld><p:spTree>${group}${box(2, "Title", 600_000, `<p:ph type="title"/>`, run(title))}${links}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`,
+    );
+    zip.file(
+      `ppt/slides/_rels/slide${i + 1}.xml.rels`,
+      `${DECL}<Relationships xmlns="${REL}"><Relationship Id="rId1" Type="${R}/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>${
+        i === 0
+          ? `<Relationship Id="rId2" Type="${R}/hyperlink" Target="${LINKED_DECK.link}" TargetMode="External"/><Relationship Id="rId3" Type="${R}/slide" Target="slide${LINKED_DECK.linksToSlide + 1}.xml"/>`
+          : ""
+      }</Relationships>`,
+    );
+  });
+  return zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+}
+
+/**
+ * What a PDF of {@link structuredDocx} (or, with no link inside the document,
+ * {@link structuredRtf}) must carry for each PDF type. Measured in the worker
+ * image on 2026-12-23, LibreOffice 7.4.7.2, for .docx, .doc, .odt and .rtf.
+ */
+export function expectedWordStructure(
+  type: WordPdfType | null,
+  source: "docx" | "rtf" = "docx",
+): ExpectedStructure {
+  return {
+    bookmarks: STRUCTURED_DOC.headings.map((h) => ({
+      title: h.text,
+      depth: h.level,
+    })),
+    webLinks: [STRUCTURED_DOC.link],
+    pageLinks: source === "docx" ? [1] : [],
+    tags: type ? ["H1", "H2", "H3", "Link", "Standard"] : null,
+    pdfa: type === "pdfa-2b",
+  };
+}
+
+/**
+ * What a PDF of {@link linkedDeckPptx} must carry. `titles` are the
+ * bookmarks: a .pptx keeps its slide titles, while a .ppt's are "Slide 1",
+ * "Slide 2" and so on (measured the same day).
+ */
+export function expectedDeckStructure(
+  titles: readonly string[] = LINKED_DECK.titles,
+): ExpectedStructure {
+  return {
+    bookmarks: titles.map((title) => ({ title, depth: 1 })),
+    webLinks: [LINKED_DECK.link],
+    pageLinks: [LINKED_DECK.linksToSlide],
+    tags: null,
+    pdfa: false,
+  };
+}

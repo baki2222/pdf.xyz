@@ -58,6 +58,7 @@ const BEAT: WorkerHeartbeat = {
     docxTextTablesLoose: true,
     epubAnchorLinks: true,
     pptExportOptions: true,
+    wordExportOptions: true,
     pptShowAndTemplateInputs: true,
     translateZipPageHeadings: true,
     pptxCommonSlideSize: true,

@@ -1,0 +1,25 @@
+Password-protected legacy Word .doc files, and the same document without one.
+
+word-locked.doc, word-open.doc
+  Written 2026-12-23 by Microsoft Word 16.0 (build 16.0.20625) through its COM
+  API: a new document holding LOCKEDDOC, RemovePersonalInformation set, saved
+  with FileFormat 0 (wdFormatDocument). word-locked.doc also has the open
+  password pdfxyz-fixture (a fixture value, not a credential).
+  The WordDocument stream is 4096 bytes, so it sits in ordinary sectors.
+
+libreoffice-locked.doc, libreoffice-open.doc
+  Written 2026-12-23 in the production worker image by LibreOffice 7.4.7.2
+  40(Build:2), headless, --network none, over a UNO pipe: a new Writer
+  document holding LOCKEDDOC, stored with FilterName "MS Word 97", with and
+  without the property Password=pdfxyz-fixture.
+  The WordDocument stream is under 4096 bytes, so it sits in the mini stream.
+
+Observed in that image the same day:
+  soffice --headless --convert-to pdf  libreoffice-locked.doc -> exit 0, no PDF
+                                       libreoffice-open.doc   -> PDF
+
+sha256
+  2423963a5f8782ab41667dbae70546ffc68e15f74e72371fc4199d1c067c6e43  word-locked.doc
+  eb05bbb3e8166a0581ef466182aa18017fec8880e376634b1cfe17357b64986c  word-open.doc
+  f351038be4e8a8ab2557b4f6ac0cb4b485c5ddd4979325eb5a2aab1764125256  libreoffice-locked.doc
+  04472b280f2fbbee19568544ad567b678039e7a9af3f8d227455fdd29ee017e5  libreoffice-open.doc

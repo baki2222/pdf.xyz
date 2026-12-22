@@ -84,6 +84,7 @@ import {
 import { pdfOfficeExportDeps } from "@/lib/workers/pdf-office-export/native";
 import { provesPptShowAndTemplateInputs } from "@/lib/workers/office-conversion/slide-inputs-capability";
 import { provesPptExportOptions } from "@/lib/workers/office-conversion/slide-export-capability";
+import { provesWordExportOptions } from "@/lib/workers/office-conversion/word-export-capability";
 import { provesEpubAnchorLinks } from "@/lib/workers/epub/anchor-proof";
 import { nativeEpubRenderDeps } from "@/lib/workers/epub/native";
 import type { DaemonMode } from "./args";
@@ -269,6 +270,13 @@ export const PROVED_CAPABILITIES = defineProvers({
   // and the image's own runner.
   pptExportOptions: {
     prove: (env) => provesPptExportOptions({ env }),
+    parse: bool,
+  },
+  // Audit wave 2 word-to-pdf#7: .docx jobs with each PDF type, none and an
+  // unknown one, through the executor on the daemon's registry and the
+  // image's own runner.
+  wordExportOptions: {
+    prove: (env) => provesWordExportOptions({ env }),
     parse: bool,
   },
   // Audit wave 2 epub-to-pdf#2: the anchors book on the image's Chromium,
