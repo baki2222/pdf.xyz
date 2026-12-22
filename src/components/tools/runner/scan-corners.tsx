@@ -53,6 +53,8 @@ import {
 
 /** The photo's long side here, in pixels, and the copy the search reads. */
 const VIEW_SIDE_PX = 1200;
+/** This chunk's marker in the build: `src/deploy/lazy-chunks.test.ts`. */
+export const SCAN_CORNERS_CHUNK = "pdfxyz:lazy:scan-corners";
 const SEARCH_SIDE_PX = 320;
 /** Half a handle: the photo is inset by it, so no handle leaves the box. */
 const HANDLE_HALF_PX = 22;
@@ -199,7 +201,7 @@ export function ScanCorners({
     <dialog
       ref={dialogRef}
       aria-labelledby={headingId}
-      data-scan-corners=""
+      data-scan-corners={SCAN_CORNERS_CHUNK}
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
         event.preventDefault();

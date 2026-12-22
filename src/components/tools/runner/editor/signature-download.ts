@@ -19,6 +19,8 @@ import { loadHandwritingFamily } from "./handwriting-faces";
  *    is the one the PDF embeds; Script and Print are the browser's own.
  */
 
+export const SIGNATURE_DOWNLOAD_CHUNK = "pdfxyz:lazy:signature-download";
+
 /** The size a typed name is drawn at, in pixels, before it is cropped. */
 const TYPE_PX = 160;
 /** The widest it is drawn: a long name is set smaller, never cut. */
@@ -34,7 +36,8 @@ async function typedPicture(
   if (isHandwritingStyle(style)) await loadHandwritingFamily(style);
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d");
-  if (!ctx) return null;
+  // The marker is how lazy-chunks.test.ts finds this module in the build.
+  if (!ctx) throw new Error(`${SIGNATURE_DOWNLOAD_CHUNK}: no canvas`);
   const set = (px: number) => {
     ctx.font = `${font.fontStyle} ${px}px ${font.fontFamily}`;
   };
