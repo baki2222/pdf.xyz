@@ -59,6 +59,14 @@ import {
  *    page in e2e/extract-images-codecs.spec.ts. Still skipped: /ImageMask
  *    stencils (some scanners store a page that way), Lab, Separation,
  *    DeviceN, palettes over them or over CMYK, inline images, damaged data.
+ *    CORRECTED the same day: "damaged data" is skipped only when nothing
+ *    decodes. A 1240 x 1754 Group 4 page with two bad bytes in the middle came
+ *    out with 729,451 wrong pixels and no signal from pdf.js, and JPEG 2000
+ *    and JBIG2 did the same. Only a missing Group 4 end marker can be seen,
+ *    and it is noted. Lab, Separation, DeviceN and the palettes are skipped as
+ *    plain samples only: a JPEG 2000 or fax picture in one is converted to
+ *    RGB with a note. pdf.js or a decoder that does not load costs only the
+ *    images that need it (extract-images-offline.test.ts).
  *    Names are page-<p>-image-<n>.<ext>, both zero-padded to one width across
  *    the whole run, so they sort in page order. No literal example is quoted
  *    here: the pad width is a literal inside the extractor, not an exported
@@ -123,8 +131,8 @@ const content: ToolContent = {
 
   intro: [
     "A picture inside a PDF is usually stored as its own image object, at whatever resolution it had when the document was made. This tool reads those objects directly instead of photographing the page, so a product shot, a scanned photo or a chart that was placed as a picture comes back at its real pixel dimensions, with no surrounding text, margins or page background. It runs in your browser: the PDF is read on your device and is not uploaded.",
-    "What you get depends on how each image was stored. JPEG images, CMYK JPEGs and very large scans included, are written out byte-for-byte as .jpg files; one the PDF draws with its colours inverted is still saved as stored, with a note that the file looks like a negative of the page. Raw RGB, grayscale or black-and-white pixels, up to 16 bits per channel, are rebuilt as lossless PNGs at native size, and so are palette (indexed) images over RGB or gray, expanded from their palette. JPEG 2000 pictures and the black-and-white fax formats scanners use (CCITT and JBIG2) are decoded and saved as PNGs, and so are CMYK pixel images, converted to RGB. Nested form objects are searched too, and a picture reused on several pages is saved once, under the first page it appears on.",
-    `Some kinds of image are not recovered yet: spot-colour and Lab images, palette (indexed) images built on them or on CMYK, stencil masks painted on their own (some scanners store a black-and-white page that way), RGB, gray and palette images with a custom decode array, and images written inline in a page's drawing instructions. An image whose data is damaged cannot be read either. Each one is counted as skipped under its reason rather than guessed at. Files up to ${maxMb} MB are accepted. A PDF that needs a password to open is refused until you type a password in the field under the message: its owner password, or the password that opens it when its author allows copying its content. One that opens without a password but whose author restricted it is read when its author allows copying its content, or with its owner password.`,
+    "What you get depends on how each image was stored. JPEG images, CMYK JPEGs and very large scans included, are written out byte-for-byte as .jpg files; one the PDF draws with its colours inverted is still saved as stored, with a note that the file looks like a negative of the page. Raw RGB, grayscale or black-and-white pixels, up to 16 bits per channel, are rebuilt as lossless PNGs at native size, and so are palette (indexed) images over RGB or gray, expanded from their palette. JPEG 2000 pictures and the black-and-white fax formats scanners use (CCITT and JBIG2) are decoded and saved as PNGs, and so are CMYK pixel images, converted to RGB. A JPEG 2000 or fax picture in a spot colour or Lab is converted to RGB too, with a note. Nested form objects are searched too, and a picture reused on several pages is saved once, under the first page it appears on.",
+    `Some kinds of image are not recovered yet: spot-colour and Lab images stored as plain pixels, palette (indexed) images built on them or on CMYK, stencil masks painted on their own (some scanners store a black-and-white page that way), RGB, gray and palette images with a custom decode array, and images written inline in a page's drawing instructions. An image that cannot be decoded is not saved either. Each one is counted as skipped under its reason rather than guessed at. A damaged scan can still decode with part of the picture wrong or missing: fax data that looks cut off carries a note, and other damage may give no warning, so look at each page of a scan that matters. Files up to ${maxMb} MB are accepted. A PDF that needs a password to open is refused until you type a password in the field under the message: its owner password, or the password that opens it when its author allows copying its content. One that opens without a password but whose author restricted it is read when its author allows copying its content, or with its owner password.`,
   ],
 
   useCases: [
@@ -157,7 +165,7 @@ const content: ToolContent = {
     },
     {
       title: "Click Extract images",
-      body: "The button changes to Scanning for images… while each page's image objects are read in your browser. The first JPEG 2000, fax-style or CMYK image also fetches a decoder from our site. The PDF does not leave your device.",
+      body: "The button changes to Scanning for images… while each page's image objects are read in your browser. The first JPEG 2000, fax-style or CMYK image also fetches a decoder from our site; if that fails, the other images still come out and the skipped list says to check your connection. The PDF does not leave your device.",
     },
     {
       title: "Review the previews and the skipped list",
@@ -176,7 +184,7 @@ const content: ToolContent = {
     },
     {
       q: "Will the images keep their original quality?",
-      a: "The pixels do. Embedded JPEGs are copied byte for byte, and RGB, grayscale and black-and-white images become lossless PNGs at native size. A few change on the way, and the results name each one: a CMYK pixel image is converted to RGB, so its colours can look different from print; a JPEG 2000 image with more than 8 bits per channel is saved at 8; and a JPEG 2000 image too large for your browser to decode whole is saved smaller, with both sizes given. A picture that comes out in a single colour carries a note too, because damaged fax data can decode to a plain white page. A colour profile the PDF assigns to an image is not written into the saved file (a JPEG keeps only what its own bytes contain), so colours can look different in profile-aware apps. The page's drawing instructions are not applied either: an image the page crops, rotates or flips is saved whole, in the orientation it was stored. If the author shrank an image before making the PDF, that smaller version is all the file holds.",
+      a: "The pixels do. Embedded JPEGs are copied byte for byte, and RGB, grayscale and black-and-white images become lossless PNGs at native size. A few change on the way, and the results name each one: a CMYK pixel image is converted to RGB, and so is a JPEG 2000 or fax picture in CMYK, a spot colour or Lab, so its colours can look different from print; a JPEG 2000 image with more than 8 bits per channel is saved at 8; and a JPEG 2000 image too large for your browser to decode whole is saved smaller, with both sizes given. A picture that comes out in a single colour carries a note too, because damaged fax data can decode to a plain white page. A colour profile the PDF assigns to an image is not written into the saved file (a JPEG keeps only what its own bytes contain), so colours can look different in profile-aware apps. The page's drawing instructions are not applied either: an image the page crops, rotates or flips is saved whole, in the orientation it was stored. If the author shrank an image before making the PDF, that smaller version is all the file holds.",
     },
     {
       q: "Why were no images found at all?",

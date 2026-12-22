@@ -149,3 +149,53 @@ test("two scanned PDFs in a batch each give their pages", async ({ page }) => {
   expect(await wrongPixels(zip, named("second", one), fax)).toBe(0);
   expect(watch.sent).toEqual([]);
 });
+
+/**
+ * A decoder that cannot be fetched costs only the images that need it, and
+ * says it was the connection. Until 2026-12-23 a blocked pdf.js worker failed
+ * the whole run with the loader's own message, the JPEG included. The second
+ * run, with the block lifted, is what "reload this page and try again"
+ * promises: pdf.js keeps a failed worker as failed until the page reloads.
+ */
+for (const [what, blocked, kept, lost] of [
+  ["pdf.js", /pdf\.worker/, 2, 4],
+  ["the codec files", /pdfjs-wasm/, 3, 3],
+] as const)
+  test(`when ${what} cannot be fetched the other images still come out, and a reload brings the rest`, async ({
+    page,
+    context,
+  }) => {
+    // The context's route, since the page's does not see a worker's requests.
+    let refused = 0;
+    await context.route(blocked, (route) => {
+      refused += 1;
+      return route.abort("internetdisconnected");
+    });
+    const extract = async () => {
+      const input = fileInput(page);
+      await waitForHydration(input);
+      await input.setInputFiles(payload("kinds.pdf", await everyKind()));
+      await page.getByRole("button", { name: /^extract images$/i }).click();
+    };
+    await page.goto("/tools/extract-images");
+    await extract();
+    await expect(page.getByText(`${kept} images extracted`)).toBeVisible({
+      timeout: RESULT_TIMEOUT,
+    });
+    await expect(page.getByText(`${lost} images skipped`)).toBeVisible();
+    await expect(
+      page.getByText(
+        /did not load: check your connection, reload this page and try again/,
+      ),
+    ).toBeVisible();
+    expect(refused).toBeGreaterThan(0);
+    const zip = await saved(page, /^download zip/i);
+    expect(await file(zip, "page-002-image-001.jpg")).toEqual(JPEG);
+
+    await context.unroute(blocked);
+    await page.reload();
+    await extract();
+    await expect(page.getByText("6 images extracted")).toBeVisible({
+      timeout: RESULT_TIMEOUT,
+    });
+  });

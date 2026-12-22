@@ -3731,7 +3731,7 @@ export const guides: Guide[] = [
     slug: "how-to-extract-images-from-a-pdf",
     title: "How to extract images from a PDF",
     description:
-      "Save the pictures embedded in a PDF at their original resolution, JPEGs byte for byte and other images as lossless PNGs, right in your browser.",
+      "Save the pictures embedded in a PDF at their original resolution: JPEGs byte for byte, scans and other images as PNGs, right in your browser.",
     tools: ["extract-images", "pdf-to-jpg", "pdf-to-png"],
     keywords: [
       "how to extract images from a pdf",
@@ -3742,7 +3742,7 @@ export const guides: Guide[] = [
     ],
     intro: [
       `To extract the images from a PDF, open ${nameOf("extract-images")}, add your file, and press Extract images. Each picture embedded in the PDF comes back as its own file at its stored resolution, with no page, text or margin around it. When more than one is found, you can download them one at a time or all together as a ZIP.`,
-      "The tool reads the PDF's image objects directly instead of photographing the page. JPEG images are written out byte for byte, so nothing is compressed a second time, and raw RGB, grayscale and black-and-white images are rebuilt as lossless PNGs at their native size.",
+      "The tool reads the PDF's image objects directly instead of photographing the page. JPEG images are written out byte for byte, so nothing is compressed a second time, and raw RGB, grayscale and black-and-white images are rebuilt as lossless PNGs at their native size. Scans stored as JPEG 2000 or as fax-style black and white are decoded and saved as PNGs too.",
       `It runs in your browser, so your PDF stays on your device and no account is needed. Files up to ${ceilingMb("extract-images")} MB are accepted.`,
     ],
     steps: [
@@ -3756,7 +3756,7 @@ export const guides: Guide[] = [
         id: "what-comes-out",
         heading: "What you get for each image",
         body: [
-          "JPEG images, CMYK JPEGs included, are saved as .jpg files exactly as the PDF stored them. RGB and grayscale images, black-and-white images and palette images over RGB or gray become lossless PNGs at native size. A picture reused on several pages is saved once, and each file's name gives its page and its order on that page, so the files list in page order.",
+          "JPEG images, CMYK JPEGs included, are saved as .jpg files exactly as the PDF stored them. RGB and grayscale images, black-and-white images and palette images over RGB or gray become lossless PNGs at native size. JPEG 2000 pictures, the fax formats scanners use for black-and-white pages (CCITT and JBIG2) and CMYK pixel images are decoded and saved as PNGs as well; the first of these also downloads a decoder from our site, so it needs a connection. A picture reused on several pages is saved once, and each file's name gives its page and its order on that page, so the files list in page order.",
           "When a PDF stores transparency as a mask beside a picture, that mask becomes the PNG's transparency, so a cut-out logo comes out cut out. A JPEG cannot carry a mask, so a masked JPEG comes out on a solid background.",
         ],
       },
@@ -3764,7 +3764,8 @@ export const guides: Guide[] = [
         id: "skipped-images",
         heading: "Images it skips",
         body: [
-          "Some kinds of image are not recovered yet, among them JPEG 2000, fax-style bitmaps, CMYK pixel images and images written inline in a page's drawing instructions. Each is counted under its reason in the skipped list rather than guessed at.",
+          "Some kinds of image are not recovered yet, among them spot-colour and Lab images stored as plain pixels, stencil masks (some scanners store a black-and-white page that way) and images written inline in a page's drawing instructions. Each is counted under its reason in the skipped list rather than guessed at.",
+          "An image that cannot be decoded is skipped too. A damaged scan can still decode, though, with part of the picture wrong or missing and often no warning, so look at each page of a scan that matters.",
           `Images used as fill patterns or inside annotations are not scanned. When a picture is skipped, or when you need the whole page as an image, ${nameOf("pdf-to-jpg")} and ${nameOf("pdf-to-png")} render pages instead.`,
         ],
       },
@@ -3772,7 +3773,8 @@ export const guides: Guide[] = [
         id: "quality",
         heading: "Quality and what the page did to the picture",
         body: [
-          "The pixels are the ones the PDF holds. If the author shrank a photo before making the PDF, that smaller version is all the file has. The page's drawing instructions are not applied either: an image the page crops, rotates or flips is saved whole, in the orientation it was stored, and a colour profile the PDF assigns is not written into the saved file.",
+          "JPEGs keep the PDF's own bytes, and RGB, grayscale and black-and-white images keep their exact pixels. A few images change on the way, and the results name each one under a caveat: CMYK and other print colours are converted to RGB, a JPEG 2000 image with more than 8 bits per channel is saved at 8, and one too large for your browser is saved smaller.",
+          "If the author shrank a photo before making the PDF, that smaller version is all the file has. The page's drawing instructions are not applied either: an image the page crops, rotates or flips is saved whole, in the orientation it was stored, and a colour profile the PDF assigns is not written into the saved file.",
         ],
       },
     ],
@@ -3780,7 +3782,7 @@ export const guides: Guide[] = [
       {
         question: "Will the extracted images keep their original quality?",
         answer:
-          "The pixels do. JPEGs are copied byte for byte, and RGB or grayscale images become lossless PNGs at native size. If the author shrank an image before making the PDF, that smaller version is all the file holds.",
+          "In most cases, yes. JPEGs are copied byte for byte, and RGB, grayscale and black-and-white images become lossless PNGs at native size. CMYK and other print colours are converted to RGB, and some JPEG 2000 images are saved at 8 bits per channel or at a smaller size; the results name each image this happened to. If the author shrank an image before making the PDF, that smaller version is all the file holds.",
       },
       {
         question:
@@ -3802,7 +3804,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-29",
-    updated: "2026-11-17",
+    updated: "2026-12-22",
   },
   {
     slug: "how-to-reorder-pages-in-a-pdf",

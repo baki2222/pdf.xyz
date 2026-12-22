@@ -42,7 +42,11 @@ import {
 } from "@/tests/codec-image-fixtures";
 import { nodeAssetOptions } from "@/tests/pdf-image-decode";
 import { readPng } from "@/tests/read-png";
-import { MAX_JPX_SAMPLES, readJpxHeader } from "./extract-images-decode";
+import {
+  MAX_JPX_SAMPLES,
+  decoderLoads,
+  readJpxHeader,
+} from "./extract-images-decode";
 import { extractPdfImages } from "./extract-images";
 import { MAX_DECODED_PIXELS } from "./pixel-ceiling";
 
@@ -357,6 +361,123 @@ describe("a picture that cannot be decoded is never handed over as one", () => {
       data: new Uint8Array(40),
     });
     expect(image.note).toMatch(/^Every pixel came out the same colour/);
+  });
+
+  it("the pictures that prove a decoder loaded do decode", async () => {
+    const { context } = await PDFDocument.create();
+    for (const codec of ["JPXDecode", "JBIG2Decode", "CCITTFaxDecode"] as const)
+      expect(await decoderLoads(codec, context, assets), codec).toBe(true);
+  });
+});
+
+/**
+ * pdf.js fills what it cannot read and reports nothing. Cut-off Group 4 data
+ * shows in its missing end marker; damage in the middle shows nowhere, and
+ * the page says so (`tool-faq-substance` holds the sentence to this).
+ */
+describe("fax data that was cut short", () => {
+  const { g4 } = CODEC_IMAGES;
+  const cut = { ...g4, data: G4.slice(0, 6) };
+
+  it("comes out with a note to check the bottom of the picture", async () => {
+    const { image, png } = await only(cut);
+    expect(wrong(png, (x, y) => [faxBlack(x, y) ? 0 : 1])).not.toEqual([]);
+    expect(image.note).toMatch(/no end marker and may be cut off/);
+  });
+
+  it("says nothing about whole data, however it is padded or aligned", async () => {
+    const padded = new Uint8Array(G4.length + 8);
+    padded.set(G4);
+    expect((await only({ ...g4, data: padded })).image.note).toBeUndefined();
+    // The marker one bit later than the fixture's, so on no byte boundary.
+    const shifted = new Uint8Array(G4.length + 1);
+    const tail = G4.length - 3;
+    shifted.set(G4.subarray(0, tail));
+    for (let i = tail; i <= G4.length; i++)
+      shifted[i] =
+        ((i > tail ? G4[i - 1]! << 7 : 0x80) | ((G4[i] ?? 0) >> 1)) & 0xff;
+    expect((await only({ ...g4, data: shifted })).image.note).toBeUndefined();
+  });
+
+  it("says nothing when the PDF says there is no marker, or for Group 3", async () => {
+    for (const parms of [{ EndOfBlock: false }, { K: 0 }]) {
+      const { image } = await only({
+        ...cut,
+        dict: { ...g4.dict, DecodeParms: { ...g4.dict.DecodeParms, ...parms } },
+      });
+      expect(image.note ?? "").not.toMatch(/end marker/);
+    }
+  });
+});
+
+/**
+ * As plain samples these spaces are skipped. A codec picture in one of them
+ * is converted by pdf.js on the way out, so it must say so, as CMYK does.
+ */
+describe("a codec picture in a print colour space", () => {
+  const { jpx, g4 } = CODEC_IMAGES;
+  const tint = (ctx: PDFContext, inputs: number) =>
+    ctx.register(
+      ctx.stream(`{ ${"pop ".repeat(inputs)}0 0.9 0.8 0 }`, {
+        FunctionType: 4,
+        Domain: Array<number[]>(inputs).fill([0, 1]).flat(),
+        Range: [0, 1, 0, 1, 0, 1, 0, 1],
+      }),
+    );
+  const spaces = {
+    Separation: (ctx) => ["Separation", "Gold", "DeviceCMYK", tint(ctx, 1)],
+    DeviceN: (ctx) => ["DeviceN", ["A", "B", "C"], "DeviceCMYK", tint(ctx, 3)],
+    Lab: () => ["Lab", { WhitePoint: [0.95, 1, 1.09] }],
+  } satisfies Record<string, (ctx: PDFContext) => unknown[]>;
+  const inSpace =
+    (base: CodecImage, space: (ctx: PDFContext) => unknown[]) =>
+    (ctx: PDFContext) => {
+      const stream = codecStream(ctx, base);
+      stream.dict.set(
+        PDFName.of("ColorSpace"),
+        ctx.obj(space(ctx) as Parameters<PDFContext["obj"]>[0]),
+      );
+      return stream;
+    };
+
+  it.each([
+    ["JPEG 2000", { ...jpx, data: JPX_GRAY16 }, "Separation"],
+    ["JPEG 2000", jpx, "DeviceN"],
+    ["JPEG 2000", jpx, "Lab"],
+    ["CCITT fax", g4, "Separation"],
+  ] as const)(
+    "%s %# in %s says it was converted",
+    async (name, base, space) => {
+      const { image } = await only(inSpace(base, spaces[space]));
+      expect(image.colorSpace).toBe(`${space} (${name})`);
+      expect(image.note).toMatch(
+        new RegExp(`^Converted from ${space} to RGB for the PNG`),
+      );
+    },
+  );
+
+  it("says it of a palette over CMYK, and not of one over RGB", async () => {
+    const palette = (over: string, entry: number[]) => (ctx: PDFContext) => [
+      "Indexed",
+      over,
+      255,
+      ctx.register(
+        ctx.stream(
+          Uint8Array.from(
+            { length: 256 * entry.length },
+            (_, i) => entry[i % entry.length]!,
+          ),
+        ),
+      ),
+    ];
+    const gray = { ...jpx, data: JPX_GRAY16 };
+    const cmyk = await only(
+      inSpace(gray, palette("DeviceCMYK", [0, 255, 255, 0])),
+    );
+    expect(cmyk.image.note).toMatch(/^Converted from Indexed \(DeviceCMYK\)/);
+    const rgb = await only(inSpace(gray, palette("DeviceRGB", [9, 8, 7])));
+    expect(rgb.png.at(3, 3)).toEqual([9, 8, 7]);
+    expect(rgb.image.note).not.toMatch(/Converted/);
   });
 });
 

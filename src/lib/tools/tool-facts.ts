@@ -1725,12 +1725,12 @@ function runnerFaq(tool: Tool): ToolFaqEntry[] {
         {
           question: "Are the images extracted at full quality?",
           answer:
-            "Yes. Each image is taken out of the file at its own resolution: a JPEG is saved byte for byte, and other images become lossless PNGs. A PNG differs from the stored picture in a few cases: a CMYK image is converted to RGB, a JPEG 2000 image with more than 8 bits per channel is saved at 8, and a JPEG 2000 image too large for your browser is saved smaller. The results name each image this happened to.",
+            "Yes. Each image is taken out of the file at its own resolution: a JPEG is saved byte for byte, and other images become lossless PNGs. A PNG differs from the stored picture in a few cases: CMYK and other print colours are converted to RGB, a JPEG 2000 image with more than 8 bits per channel is saved at 8, and a JPEG 2000 image too large for your browser is saved smaller. The results name each image this happened to.",
         },
         {
           question: "Why are some images skipped?",
           answer:
-            "Some ways of storing an image are not read yet: spot-colour and Lab images, palette images built on them or on CMYK, black-and-white pictures stored as stencil masks, and images written inline in a page's drawing instructions. An image whose data is damaged is skipped too. Each is listed as skipped, with the reason, instead of being guessed at. JPEG 2000, fax-style (CCITT and JBIG2) and CMYK images come out as PNGs.",
+            "Some ways of storing an image are not read yet: spot-colour and Lab images stored as plain pixels, palette images built on them or on CMYK, black-and-white pictures stored as stencil masks, and images written inline in a page's drawing instructions. An image that cannot be decoded is skipped too. Each is listed as skipped, with the reason, instead of being guessed at. A damaged scan can still decode with part of the picture wrong, often with no warning. JPEG 2000, fax-style (CCITT and JBIG2) and CMYK images come out as PNGs.",
         },
       ];
     case "compare":

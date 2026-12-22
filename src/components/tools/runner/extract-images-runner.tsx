@@ -221,7 +221,7 @@ export function ExtractImagesEditor({
           <InfoTile
             icon={Layers}
             title="Honest about limits"
-            body="Spot-colour, stencil and inline images can't be recovered yet: they're listed as skipped, never faked. CMYK turned into RGB, or transparency a JPEG can't keep, is flagged."
+            body="Images it can't read yet, such as stencil and inline ones, are listed as skipped, never faked. Print colours turned into RGB, or transparency a JPEG can't keep, are flagged."
           />
         </div>
       </RunnerSection>

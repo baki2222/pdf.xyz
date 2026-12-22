@@ -5156,7 +5156,7 @@
     },
     "guides/how-to-extract-images-from-a-pdf.html": {
       "title": "How to extract images from a PDF — pdf.xyz",
-      "description": "Save the pictures embedded in a PDF at their original resolution, JPEGs byte for byte and other images as lossless PNGs, right in your browser.",
+      "description": "Save the pictures embedded in a PDF at their original resolution: JPEGs byte for byte, scans and other images as PNGs, right in your browser.",
       "canonical": "https://pdf.xyz/guides/how-to-extract-images-from-a-pdf",
       "robots": "index, follow",
       "h1": ["How to extract images from a PDF"],

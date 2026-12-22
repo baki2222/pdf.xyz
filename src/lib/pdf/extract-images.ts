@@ -19,6 +19,8 @@
  *    written as a PNG. What that changes (CMYK becomes RGB, more than 8 bits
  *    becomes 8) is in the image's `note`. Until 2026-12-23 these were
  *    skipped, so many scans gave nothing.
+ *    A codec image in a spot colour, Lab or a palette over CMYK is converted
+ *    to RGB too, with a note; plain samples in those spaces are skipped.
  *  - Transparency travels with the pixels: an `/SMask`, a colour-key `/Mask`
  *    array or an explicit stencil `/Mask` becomes the PNG's alpha channel.
  *    Where it cannot be applied (a JPEG keeps its original bytes, or the mask
@@ -210,6 +212,7 @@ export async function extractPdfImages(
   // Dedupe by indirect-object tag so an image (or form) reused across pages is
   // handled exactly once, attributed to the first page it appears on.
   const seen = new Set<string>();
+  const decoder = pictureDecoder(assets);
   // Per-page running image counter, so names are contiguous within a page.
   const perPage = new Map<number, number>();
   let maxSeq = 0;
@@ -320,7 +323,7 @@ export async function extractPdfImages(
       const subtype = obj.dict.lookup(PDFName.of("Subtype"));
       if (subtype === PDFName.of("Image")) {
         // One at a time: a decoded scan page can be hundreds of MB.
-        await handleImage(obj, page, emit, skip, assets);
+        await handleImage(obj, page, emit, skip, decoder);
       } else if (subtype === PDFName.of("Form")) {
         scanContent(obj, page);
         const formResources = obj.dict.lookupMaybe(
@@ -372,7 +375,7 @@ async function handleImage(
   page: number,
   emit: EmitFn,
   skip: SkipFn,
-  assets: PdfjsAssets | undefined,
+  decoder: PictureDecoder,
 ): Promise<void> {
   const dict = stream.dict;
   const filters = normalizeFilters(dict);
@@ -453,7 +456,7 @@ async function handleImage(
       codec,
       width,
       height,
-      assets,
+      decoder,
     );
     if (typeof decoded === "string") {
       skip(page, filterLabel, decoded);
@@ -538,21 +541,26 @@ async function handleImage(
     pixels = expandPalette(raw(), color.palette);
     kind = color.palette.baseChannels === 3 ? "rgb8" : "gray8";
   } else if (color.kind === "cmyk") {
-    const { decodePicture } = await import("./extract-images-decode");
     // The samples go in inflated and measured, never as the PDF's own stream:
     // pdf.js inflates without a limit.
-    const picture = await decodePicture(
-      {
-        context: dict.context,
-        width,
-        height,
-        data: packed,
-        bitsPerComponent: bpc,
-        colorSpace: dict.lookup(PDFName.of("ColorSpace")),
-        ...(decodeArray ? { decode: decodeArray } : {}),
-      },
-      assets,
+    const picture = await decoder("pdfjs", (decode, assets) =>
+      decode.decodePicture(
+        {
+          context: dict.context,
+          width,
+          height,
+          data: packed,
+          bitsPerComponent: bpc,
+          colorSpace: dict.lookup(PDFName.of("ColorSpace")),
+          ...(decodeArray ? { decode: decodeArray } : {}),
+        },
+        assets,
+      ),
     );
+    if (picture === "not-loaded") {
+      skip(page, filterLabel, DECODER_NOT_LOADED);
+      return;
+    }
     if (!picture || picture.kind === "rgba8") {
       skip(page, filterLabel, "CMYK image could not be converted to RGB");
       return;
@@ -633,8 +641,51 @@ const CODEC_NAME: Record<ImageCodec, string> = {
   CCITTFaxDecode: "CCITT fax",
 };
 
+/**
+ * The one reason that is about the reader's connection and not the picture:
+ * trying again can bring the image back, so it says so. A RELOAD, not only
+ * another scan: pdf.js 6.2 keeps a worker that failed to start as failed for
+ * as long as the page lives (`PDFWorker`'s static state), which the e2e saw.
+ */
+export const DECODER_NOT_LOADED =
+  "The decoder this image needs did not load: check your connection, reload this page and try again";
+
+type DecodeModule = typeof import("./extract-images-decode");
+/** What an image needs fetched: pdf.js alone, or a codec's own file as well. */
+type DecoderFile = "pdfjs" | "openjpeg" | "jbig2";
+type PictureDecoder = <T>(
+  needs: DecoderFile,
+  read: (decode: DecodeModule, assets?: PdfjsAssets) => Promise<T>,
+) => Promise<T | "not-loaded">;
+
+/**
+ * One run's way to the decode chunk and pdf.js, both fetched mid-run. When
+ * either does not arrive, only the images that need it are lost: until
+ * 2026-12-23 the failure escaped, and a dropped connection cost the PDF's
+ * JPEGs too. A file that failed once is not asked for again in the same run,
+ * so a long scan does not wait out a dead connection once per page.
+ */
+function pictureDecoder(assets: PdfjsAssets | undefined): PictureDecoder {
+  const down = new Set<DecoderFile>();
+  return async (needs, read) => {
+    if (down.has("pdfjs") || down.has(needs)) return "not-loaded";
+    try {
+      const got = await read(await import("./extract-images-decode"), assets);
+      if (got === "not-loaded") down.add(needs);
+      return got;
+    } catch {
+      down.add("pdfjs");
+      return "not-loaded";
+    }
+  };
+}
+
 const CMYK_NOTE =
   "Converted from CMYK to RGB for the PNG, so its colours can differ from print and from other viewers";
+
+/** Lab, Separation, DeviceN, and palettes over them or over CMYK. */
+const spaceNote = (label: string) =>
+  `Converted from ${label} to RGB for the PNG, so its colours can differ from print and from other viewers`;
 
 const depthNote = (bits: number) =>
   `Saved at 8 bits per channel; the PDF stores ${bits}`;
@@ -643,6 +694,31 @@ const depthNote = (bits: number) =>
 const FLAT_NOTE =
   "Every pixel came out the same colour: the picture may really be blank, or its data may be damaged";
 
+/**
+ * Group 4 fax data ends with a marker unless the PDF says it has none
+ * (ISO 32000-1, 7.4.6, /EndOfBlock), so data without it was probably cut
+ * short, and what is missing comes out as a solid area. Damage in the MIDDLE
+ * leaves no sign at all, which is why the page does not promise to catch it.
+ */
+const CUT_NOTE =
+  "Its fax data has no end marker and may be cut off: check that the bottom of the picture is not missing";
+
+/** Whether Group 4 data that should end with its marker, EOFB, does not. */
+function looksCutOff(data: Uint8Array, parms: PDFDict | undefined): boolean {
+  const k = parms?.lookup(PDFName.of("K"));
+  if (!(k instanceof PDFNumber) || k.asNumber() >= 0) return false;
+  if (parms?.lookup(PDFName.of("EndOfBlock"))?.toString() === "false")
+    return false;
+  // 24 bits at any bit offset, with room for the padding some writers add.
+  let window = 0;
+  for (const byte of data.subarray(-32))
+    for (let bit = 7; bit >= 0; bit--) {
+      window = ((window << 1) | ((byte >> bit) & 1)) & 0xffffff;
+      if (window === 0x001001) return false;
+    }
+  return true;
+}
+
 /** Decode a JPEG 2000, JBIG2 or CCITT image, or say why it was skipped. */
 async function decodeCodecImage(
   stream: PDFRawStream,
@@ -650,7 +726,7 @@ async function decodeCodecImage(
   codec: ImageCodec,
   width: number,
   height: number,
-  assets: PdfjsAssets | undefined,
+  decoder: PictureDecoder,
 ): Promise<
   { picture: DecodedPicture; label: string; notes: string[] } | string
 > {
@@ -675,8 +751,10 @@ async function decodeCodecImage(
     parms: codecParms(dict, filters.length - 1),
   };
 
-  const { MAX_JPX_SAMPLES, decodePicture, readJpxHeader } =
-    await import("./extract-images-decode");
+  const needs = codec === "JPXDecode" ? "openjpeg" : "jbig2";
+  const chunk = await decoder(needs, async (decode) => decode);
+  if (chunk === "not-loaded") return DECODER_NOT_LOADED;
+  const { MAX_JPX_SAMPLES, readJpxHeader } = chunk;
   if (codec === "JPXDecode") {
     // A JPEG 2000 image is sized by its own header, not by /Width and
     // /Height, so that is what the ceiling is held to.
@@ -709,15 +787,27 @@ async function decodeCodecImage(
     if (header.bits > 8) notes.push(depthNote(header.bits));
   }
 
-  const picture = await decodePicture(stored, assets);
+  const picture = await decoder(
+    needs,
+    async (decode, assets) =>
+      (await decode.decodePicture(stored, assets)) ??
+      ((await decode.decoderLoads(codec, dict.context, assets))
+        ? null
+        : "not-loaded"),
+  );
+  if (picture === "not-loaded") return DECODER_NOT_LOADED;
   if (!picture) return `${name} image could not be decoded`;
   if (cmyk) notes.unshift(CMYK_NOTE);
+  else if (declared && color.kind === "unsupported")
+    notes.unshift(spaceNote(color.label));
   if (picture.width !== width || picture.height !== height)
     // pdf.js halves a JPEG 2000 image past what this browser's canvas holds.
     notes.push(
       `Saved at ${picture.width}×${picture.height}, not its full ${width}×${height}: this browser cannot decode a ${name} image that large`,
     );
   if (picture.flat) notes.push(FLAT_NOTE);
+  else if (codec === "CCITTFaxDecode" && looksCutOff(data, stored.parms))
+    notes.push(CUT_NOTE);
   return {
     picture,
     label: declared ? `${color.label} (${name})` : name,

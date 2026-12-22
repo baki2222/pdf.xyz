@@ -1989,7 +1989,7 @@ describe("the remaining in-browser tools answer what their engines do", () => {
         build: (ctx) => imageStream(ctx, { ImageMask: true }),
       },
       {
-        named: "whose data is damaged",
+        named: "cannot be decoded",
         reason: /^JPEG 2000 image could not be decoded/,
         build: (ctx) => imageStream(ctx, { Filter: "JPXDecode" }),
       },
@@ -2024,6 +2024,23 @@ describe("the remaining in-browser tools answer what their engines do", () => {
     expect(recovered.images.map((i) => i.format)).toEqual(
       Array<string>(4).fill("png"),
     );
+
+    // HISTORY: for a day the answer said "An image whose data is damaged is
+    // skipped too". This one is damaged, comes out wrong, and says nothing,
+    // so the answer has to. If pdf.js starts to report it, drop the sentence.
+    const data = g4.data.slice();
+    data[6]! ^= 0xff;
+    const damaged = await extractPdfImages(
+      await codecPdf([g4, { ...g4, data }]),
+      { assets: nodeAssetOptions() },
+    );
+    expect(damaged.skipped).toEqual([]);
+    expect(damaged.images[1]!.note).toBeUndefined();
+    expect(damaged.images[1]!.bytes).not.toEqual(damaged.images[0]!.bytes);
+    expect(skippedAnswer).toContain(
+      "A damaged scan can still decode with part of the picture wrong, often with no warning",
+    );
+    expect(skippedAnswer).not.toMatch(/damaged is skipped/);
 
     // Inline images: found in the drawing instructions and listed as skipped,
     // which the "skipped" answer and the "no images found" answer both say.

@@ -110,6 +110,46 @@ export function readJpxHeader(data: Uint8Array): JpxHeader | null {
 export const MAX_JPX_SAMPLES = MAX_DECODED_PIXELS * 4;
 
 /**
+ * Pictures known to be good, 8 x 8 and 4 x 4: one per decoder file, since
+ * CCITT and JBIG2 share `jbig2.wasm`. The fax one is eight all-white rows
+ * and the end marker; the other is Pillow 12.3's output.
+ */
+const KNOWN_GOOD = {
+  fax: "/wAQAQ==",
+  jpx: "/0//UQApAAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAABBwEB/1IADAAAAAEAAAQEAAH/XAAEQED/ZAAlAAFDcmVhdGVkIGJ5IE9wZW5KUEVHIHZlcnNpb24gMi41LjT/kAAKAAAAAAAhAAH/k9+AgAvea6iiPE49Zh4x4PqD6h//2Q==",
+};
+
+/**
+ * Whether the decoder `codec` needs is there. pdf.js answers "no decoder" and
+ * "bad picture" the same way, with no image, so a picture that is known to be
+ * good is what tells them apart.
+ */
+export async function decoderLoads(
+  codec: ImageCodec,
+  context: PDFContext,
+  assets?: PdfjsAssets,
+): Promise<boolean> {
+  const fax = codec !== "JPXDecode";
+  const size = fax ? 8 : 4;
+  const known = await decodePicture(
+    {
+      context,
+      width: size,
+      height: size,
+      data: Uint8Array.from(atob(fax ? KNOWN_GOOD.fax : KNOWN_GOOD.jpx), (c) =>
+        c.charCodeAt(0),
+      ),
+      codec: fax ? "CCITTFaxDecode" : codec,
+      bitsPerComponent: fax ? 1 : 8,
+      colorSpace: PDFName.of("DeviceGray"),
+      ...(fax ? { parms: context.obj({ K: -1, Columns: size }) } : {}),
+    },
+    assets,
+  );
+  return known !== null;
+}
+
+/**
  * Decode `picture`, or null when pdf.js cannot. Throws only when pdf.js
  * itself did not load, which is not the picture's fault.
  */
