@@ -432,4 +432,31 @@ describe("SignaturePanel: Download as PNG", () => {
     expect(onReady).not.toHaveBeenCalled();
     expect(localStorage.getItem(SAVED_SIGNATURES_KEY)).toBeNull();
   });
+
+  it("says so when no picture could be made, and saves nothing", async () => {
+    const files = catchDownloads();
+    // A canvas with no ink on it: the name drew nothing.
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
+      () =>
+        ({
+          measureText: () => ({ width: 300 }),
+          fillText() {},
+          getImageData: (_x: number, _y: number, w: number, h: number) => ({
+            data: new Uint8ClampedArray(w * h * 4),
+            width: w,
+            height: h,
+          }),
+        }) as unknown as CanvasRenderingContext2D,
+    );
+    render(<SignaturePanel onReady={() => {}} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("radio", { name: "Print" }));
+    fireEvent.change(screen.getByLabelText("Your name"), {
+      target: { value: "Ada" },
+    });
+    press();
+    expect(
+      (await screen.findByRole("alert", {}, { timeout: 20_000 })).textContent,
+    ).toBe("The picture could not be made. Try again.");
+    expect(files).toEqual([]);
+  });
 });

@@ -278,6 +278,21 @@ describe("suggestCorners", () => {
         320,
       ),
     ).toBeNull();
+    // A box of light: found when it is a page's size and brightness, and
+    // not when it is a business card's size, a bright frame around something
+    // dark, or hardly lighter than the desk.
+    const box =
+      (half: number, light = 230, desk = 90, hole = 0) =>
+      (x: number, y: number) => {
+        const out = Math.max(Math.abs(x - 120) / 3, Math.abs(y - 160) / 4);
+        return out < half && out >= hole ? light : desk;
+      };
+    const of = (at: (x: number, y: number) => number) =>
+      suggestCorners(flat(240, 320, at), 240, 320);
+    expect(of(box(30))).not.toBeNull();
+    expect(of(box(9))).toBeNull();
+    expect(of(box(30, 230, 90, 26))).toBeNull();
+    expect(of(box(30, 228, 200))).toBeNull();
     // One flat colour.
     expect(
       suggestCorners(
