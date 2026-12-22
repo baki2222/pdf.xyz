@@ -122,7 +122,7 @@ test("in a batch, the PDF type reaches every document's request", async ({
     document("two.docx"),
   ]);
   await page.getByLabel(WORD_PDF_TYPE_LABEL).selectOption("tagged");
-  await page.getByRole("button", { name: /2 files/ }).click();
+  await page.getByRole("button", { name: "Convert 2 documents" }).click();
   await expect.poll(() => options, { timeout: TIMEOUT_MS }).toHaveLength(2);
   expect(options).toEqual([{ pdfType: "tagged" }, { pdfType: "tagged" }]);
 });
