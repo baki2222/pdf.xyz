@@ -3411,7 +3411,7 @@ export const guides: Guide[] = [
     slug: "how-to-convert-pdf-to-powerpoint",
     title: "How to convert a PDF to PowerPoint",
     description:
-      "Turn each PDF page into a slide in a .pptx file, with pictures where the page shows them and each line of text in a text box. Runs on an auto-deleting server.",
+      "Turn each PDF page into a slide in a .pptx file, with pictures where the page shows them, text in text boxes and web links kept. Runs on an auto-deleting server.",
     tools: ["pdf-to-powerpoint", "powerpoint-to-pdf", "ocr-pdf"],
     keywords: [
       "how to convert pdf to powerpoint",
@@ -3422,7 +3422,7 @@ export const guides: Guide[] = [
     ],
     intro: [
       `To convert a PDF to PowerPoint, open ${nameOf("pdf-to-powerpoint")}, add your PDF, press Export PPTX, and download the .pptx file. Each page becomes one slide, in page order, and the slides take the size and shape most of the pages share.`,
-      "On each slide, a photo or screenshot from the page sits where the page shows it, as a picture of its own. Every line of selectable text becomes a text box at its place, in its size, weight and colour, set in a font matched to the PDF's. Lines, boxes, backgrounds and other drawing come across as pictures, stacked in the order the page paints them.",
+      "On each slide, a photo or screenshot from the page sits where the page shows it, as a picture of its own. Selectable text becomes text boxes at their places, in its size, weight and colour, set in a font matched to the PDF's. Lines, boxes, backgrounds and other drawing come across as pictures, stacked in the order the page paints them.",
       `${nameOf("pdf-to-powerpoint")} runs on a secure server rather than in your browser. Your PDF, up to ${ceilingMb("pdf-to-powerpoint")} MB, travels over an encrypted connection, and our server deletes it when the job finishes. The download link stops working after ${DEFAULT_RETENTION.outputTtlMinutes} minutes.`,
     ],
     steps: [
@@ -3437,8 +3437,8 @@ export const guides: Guide[] = [
         id: "what-each-slide-holds",
         heading: "What each slide holds",
         body: [
-          "Pictures arrive as separate pictures where the page shows them, cut to the shape the page shows them through. Each line of text is its own text box, so a paragraph wrapped over five lines arrives as five boxes, and a page set in two columns keeps its columns apart.",
-          "Fonts are matched, not copied. A font that comes with Windows or Office keeps its name; others become a close standard font by style, so a line can run a little longer or shorter than on the page. Lines, boxes and backgrounds are pictures, not shapes, and links do not come across.",
+          "Pictures arrive as separate pictures where the page shows them, cut to the shape the page shows them through. A paragraph becomes one text box that wraps where the page does, when its lines clearly belong together. Any other line, such as a list item or a table cell, has a text box of its own, and a page set in two columns keeps its columns apart.",
+          "Fonts are matched, not copied. A font that comes with Windows or Office keeps its name; others become a close standard font by style, so a line can run a little longer or shorter than on the page. Lines, boxes and backgrounds are pictures, not shapes. Links to web pages and email addresses stay links; links from one page of the PDF to another do not come across.",
           "A page whose drawing is too intricate to stack in order becomes one picture of the page, with its text in invisible text boxes over it: you can select and search that text, but not see or restyle it.",
         ],
       },
@@ -3462,16 +3462,19 @@ export const guides: Guide[] = [
       {
         question: "Will the slides look like my PDF?",
         answer:
-          "Closely, in layout and pictures: each picture sits where the page shows it and each line of text is a text box at its place. Fonts are matched rather than copied, so a line can come out a little wider or narrower, and lines, boxes and backgrounds arrive as pictures rather than shapes.",
+          "Closely, in layout and pictures: each picture sits where the page shows it, and text is in text boxes at their places. Fonts are matched rather than copied, so a line can come out a little wider or narrower, and lines, boxes and backgrounds arrive as pictures rather than shapes.",
       },
       {
         question: "What happens to a scanned PDF?",
         answer: `It is converted, as pictures: each scanned page lands on its slide as a picture, and its words are not text. Tick “${WORD_OCR_LABEL}” to have the recognised words in invisible text boxes over each picture, in the same job; choose every language printed on the page, since OCR in the wrong language gives plausible-looking gibberish rather than an error.`,
       },
       {
-        question: "Why is a paragraph split into separate text boxes?",
+        // INVERTED 2026-12-23: was "Why is a paragraph split into separate
+        // text boxes?", answered "a wrapped paragraph arrives as one box per
+        // line".
+        question: "Can some paragraphs still arrive line by line?",
         answer:
-          "Each line of the PDF becomes its own text box, placed where that line sits. That keeps the page's look, including columns, but it means a wrapped paragraph arrives as one box per line.",
+          "Yes. A paragraph is put in one text box only when its lines share a left edge, a size and an even spacing, and each was wrapped because the next word did not fit. Centred text, and text outside the Latin, Greek and Cyrillic alphabets, keeps one text box per line, so that lines which do not belong together are never run together.",
       },
       {
         question: "Does the conversion upload my PDF?",
@@ -3483,7 +3486,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-29",
-    updated: "2026-11-29",
+    updated: "2026-12-22",
   },
   {
     slug: "how-to-convert-word-to-pdf",

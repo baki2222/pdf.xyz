@@ -717,8 +717,12 @@ describe("PDF to PowerPoint: the deck is the page's sentence", () => {
    * beside a served answer saying "Images, drawings and the page's layout are
    * not carried over". The deck now keeps the page; the answer must say so
    * and must no longer say they stay behind.
+   *
+   * CHANGED 2026-12-23 (audit wave 2 pdf-to-powerpoint#5): the answer said
+   * every line is a text box, true until a paragraph's lines were joined into
+   * one box that wraps. "A" and "B" are not a paragraph, and stay two boxes.
    */
-  it("one slide per page; each line its own text box, each picture a picture; a page with nothing on it is an empty slide", async () => {
+  it("one slide per page; lines that are no paragraph each a text box, each picture a picture; a page with nothing on it is an empty slide", async () => {
     const zip = await exportFile(
       "pdf-to-powerpoint",
       ["A\nB", "", "C"],
@@ -739,6 +743,8 @@ describe("PDF to PowerPoint: the deck is the page's sentence", () => {
     expect(served).toMatch(/One slide per PDF page/);
     expect(served).toMatch(/\bpictures?\b/i);
     expect(served).toMatch(/text box/i);
+    expect(served).toMatch(/\bparagraph\b[^.]*\bone text box\b/i);
+    expect(served).not.toMatch(/\bevery line\b[^.;]*\bis a text box\b/i);
     expect(served).not.toMatch(/not carried over|single text box|stay behind/i);
   });
 

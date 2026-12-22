@@ -2045,6 +2045,9 @@ function workerFaq(tool: Tool): ToolFaqEntry[] {
       // page to neither: it read `toolFacts()`, which is empty for this
       // tool, and never this answer. Both exceptions are now stated, from
       // the constants, and that test reads what the page serves.
+      // CHANGED 2026-12-23 (audit wave 2 pdf-to-powerpoint#5, #8): "every
+      // line of selectable text is a text box", before a paragraph's lines
+      // shared one and links were carried.
       // CHANGED again the same day (the second re-review): an encrypted
       // page is now read (`standard-security.ts`) and an unreadable one is
       // held to the page budget, so the note's exception names neither
@@ -2053,7 +2056,7 @@ function workerFaq(tool: Tool): ToolFaqEntry[] {
       return [
         {
           question: "What goes on each slide?",
-          answer: `One slide per PDF page, in the same order, each the shape most of the pages share. A photo or screenshot on the page is a picture of its own on the slide, where the page shows it; every line of selectable text is a text box at its place, in its size, weight and colour, with its font matched rather than copied; and the page's other drawing, such as lines, boxes, backgrounds and stencilled images, comes as pictures. A page whose drawing would take more than ${MAX_LAYERS_PER_PAGE.toLocaleString("en-US")} such pictures to stack in order becomes one picture of the page instead, with its text in invisible text boxes over it, selectable but not shown. A picture too large for our server, or one it cannot decode, is left out, and the note beside the download names its page, except on a page our server cannot read before it is drawn, as in a damaged PDF, where a picture can be left out with no note. A page with nothing on it becomes an empty slide.`,
+          answer: `One slide per PDF page, in the same order, each the shape most of the pages share. A photo or screenshot on the page is a picture of its own on the slide, where the page shows it; selectable text is in text boxes at their places, in its size, weight and colour, with its font matched rather than copied, a paragraph in one text box when its lines clearly belong together and any other line in its own; web and email links stay links; and the page's other drawing, such as lines, boxes, backgrounds and stencilled images, comes as pictures. A page whose drawing would take more than ${MAX_LAYERS_PER_PAGE.toLocaleString("en-US")} such pictures to stack in order becomes one picture of the page instead, with its text in invisible text boxes over it, selectable but not shown. A picture too large for our server, or one it cannot decode, is left out, and the note beside the download names its page, except on a page our server cannot read before it is drawn, as in a damaged PDF, where a picture can be left out with no note. A page with nothing on it becomes an empty slide.`,
         },
         {
           question: `Can ${tool.name} convert a scanned PDF?`,
