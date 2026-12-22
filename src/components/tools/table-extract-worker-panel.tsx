@@ -5,6 +5,7 @@ import { usePickRefusal } from "@/components/tools/use-pick";
 import { useCallback, useState } from "react";
 import { TABLE_OCR_HINT } from "@/lib/jobs/office-export-ocr";
 import { OcrFirstSwitch, useOcrFirstChoice } from "./ocr-first-switch";
+import { usePdfOpenPassword } from "./pdf-open-password";
 import { Download, ShieldCheck, Table, Timer } from "lucide-react";
 import { DEFAULT_RETENTION, JOB_LIMITS } from "@/lib/jobs/types";
 import {
@@ -138,14 +139,25 @@ function TableExtractRunArea({
   // OCR first, in the same job (2026-11-08, audit extract-tables#3).
   const ocr = useOcrFirstChoice(status);
   const ocrRequest = ocr.request;
+  // The password of a PDF that needs one to open (2026-12-23), for one file.
+  const openPassword = usePdfOpenPassword(status, file, busy, () => {
+    if (outcome?.ok === false) setOutcome(null);
+  });
+  const { password, refuse: refusePassword } = openPassword;
+  const blocked = ocr.blocked || openPassword.blocked;
   const start = useCallback(async () => {
-    if (!file || !available || ocr.blocked) return;
+    if (!file || !available || blocked) return;
     setRanWithOcr(ocrRequest !== undefined);
     await run(async (controls) => {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      // A mistyped password is said before anything uploads.
+      const wrong = await refusePassword?.(bytes);
+      if (wrong) return { ok: false, message: wrong };
       const result = await runWorkerTableExtract(
         {
           filename: file.name,
-          bytes: new Uint8Array(await file.arrayBuffer()),
+          bytes,
+          password,
           ...(combine ? { combine: true } : {}),
           ...(ocrRequest ? { ocr: ocrRequest } : {}),
         },
@@ -153,7 +165,16 @@ function TableExtractRunArea({
       );
       return result;
     });
-  }, [file, run, available, combine, ocr.blocked, ocrRequest]);
+  }, [
+    file,
+    run,
+    available,
+    combine,
+    blocked,
+    ocrRequest,
+    password,
+    refusePassword,
+  ]);
   // Read only once the status says this panel cannot run.
   const unavailableDetail =
     status?.daemon.detail ?? "Our secure server is not drainable here.";
@@ -198,6 +219,7 @@ function TableExtractRunArea({
           hint="Selectable PDF"
         />
       )}
+      {openPassword.field}
       <label className="border-line rounded-panel text-muted flex min-h-11 items-start gap-2.5 border p-3 text-sm">
         <input
           type="checkbox"
@@ -227,7 +249,7 @@ function TableExtractRunArea({
           <WorkerRunButton
             onClick={start}
             busy={busy}
-            disabled={!ready || !file || ocr.blocked}
+            disabled={!ready || !file || blocked}
             busyLabel={jobBusyLabel(job.phase, "Extracting tables…")}
             icon={Table}
           >

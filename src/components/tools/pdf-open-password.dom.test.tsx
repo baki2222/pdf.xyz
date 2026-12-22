@@ -1,0 +1,327 @@
+// @vitest-environment jsdom
+// @native-canvas
+/**
+ * The PDF password field of PDF to Word, PDF to Excel, PDF to PowerPoint and
+ * Extract Tables (audit wave 2: pdf-to-word#8, pdf-to-powerpoint#7,
+ * extract-tables#6), pressed as a person presses it: the panel, the REAL
+ * browser client, and the job the REAL processor registry runs from the
+ * options the client sent, over a really locked PDF. Each success reads the
+ * file the Download button saves. Played: the network hops, qpdf and the
+ * poppler readers (`@/tests/open-password-chain`).
+ */
+import { InToolPage } from "@/tests/in-tool-page";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { getToolBySlug } from "@/lib/tools";
+import type { Job } from "@/lib/jobs/types";
+import {
+  PDF_OPEN_PASSWORD_LABEL,
+  PDF_OPEN_PASSWORD_TOOLS,
+  PDF_WRONG_PASSWORD_MESSAGE,
+} from "@/lib/jobs/pdf-open-password";
+import { sanitizeJobResults } from "@/lib/jobs/results";
+import type { WorkerStatus } from "@/lib/workers/status";
+import { createProcessorRegistry } from "@/lib/workers/processor";
+import { resetTelemetry } from "@/lib/telemetry/track";
+import {
+  LOCKED_PASSWORD,
+  LOCKED_WORDS,
+  lockedPdfSet,
+  packageParts,
+  playedQpdf,
+  playedReaders,
+} from "@/tests/open-password-chain";
+import { READY_WORKER_STATUS } from "@/tests/ready-worker-status";
+import { readyFileInput } from "@/tests/worker-ready";
+import { PdfOfficeExportWorkerPanel } from "./pdf-office-export-worker-panel";
+import { TableExtractWorkerPanel } from "./table-extract-worker-panel";
+import { PDF_OPEN_PASSWORD_WRONG_LINE } from "./pdf-open-password-field";
+
+/** Every file the Download button saved, through the REAL `downloadBytes`. */
+const saved: Blob[] = [];
+
+/**
+ * The lazy field, pdf.js and the played chain load cold per file. 5 s was too
+ * short once in a 1,014-file local run (the file took 62 s there, 7 s alone).
+ */
+const WAIT = { timeout: 15_000 };
+
+type Slug = (typeof PDF_OPEN_PASSWORD_TOOLS)[number];
+const RUN: Record<Slug, string> = {
+  "pdf-to-word": "Export DOCX",
+  "pdf-to-excel": "Export XLSX",
+  "pdf-to-powerpoint": "Export PPTX",
+  "extract-tables": "Extract tables",
+};
+
+let files: Awaited<ReturnType<typeof lockedPdfSet>>;
+beforeAll(async () => {
+  files = await lockedPdfSet();
+});
+
+/** The network, with the job API answering from the real registry. */
+function stubNetwork(slug: Slug, offered: boolean, upload: Uint8Array) {
+  const registry = createProcessorRegistry({
+    pdfSecurity: playedQpdf(),
+    ...playedReaders(),
+  });
+  const sent: Record<string, unknown>[] = [];
+  const urls: string[] = [];
+  let output: Uint8Array = new Uint8Array();
+  const json = (body: unknown) => ({
+    ok: true,
+    status: 200,
+    json: async () => body,
+    arrayBuffer: async () => new ArrayBuffer(0),
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: { body?: ArrayBuffer }) => {
+      urls.push(url);
+      if (url === "/api/worker/status")
+        return json({
+          ...READY_WORKER_STATUS,
+          pdfOpenPassword: offered,
+        } satisfies WorkerStatus);
+      if (url === "/api/uploads")
+        return json({
+          sessionId: "s1",
+          tool: slug,
+          slots: [
+            {
+              fileId: "f1",
+              filename: "ledger.pdf",
+              url: "/upload/f1",
+              method: "PUT",
+              headers: {},
+            },
+          ],
+        });
+      if (url === "/upload/f1") return json({});
+      if (url === "/api/jobs") {
+        const body = JSON.parse(
+          new TextDecoder().decode(init!.body as ArrayBuffer),
+        );
+        sent.push(body.options);
+        const result = await registry.resolve(slug)!.process({
+          tool: slug,
+          options: body.options,
+          inputs: [
+            {
+              fileId: "f1",
+              filename: "ledger.pdf",
+              contentType: "application/pdf",
+              bytes: upload,
+            },
+          ],
+        });
+        const base = {
+          jobId: "job_1",
+          tool: slug,
+          capability: "worker",
+          progress: 100,
+          createdAt: "2026-12-23T00:00:00.000Z",
+          updatedAt: "2026-12-23T00:00:00.000Z",
+        };
+        if (!result.ok)
+          return json({ ...base, status: "failed", error: result.error });
+        output = result.artifacts[0]!.bytes;
+        return json({
+          ...base,
+          status: "completed",
+          artifacts: result.artifacts.map((a) => ({
+            artifactId: "a0",
+            filename: a.filename,
+            contentType: a.contentType,
+            bytes: a.bytes.byteLength,
+            url: "/download/a0",
+            expiresAt: "2026-12-23T01:00:00.000Z",
+          })),
+          results: sanitizeJobResults(result.results),
+        } as unknown as Job);
+      }
+      if (url === "/download/a0")
+        return { ...json({}), arrayBuffer: async () => output.slice().buffer };
+      throw new Error(`unexpected fetch ${url}`);
+    }),
+  );
+  return { sent, urls };
+}
+
+async function addFile(slug: Slug, bytes: Uint8Array) {
+  const tool = getToolBySlug(slug)!;
+  render(
+    <InToolPage tool={tool}>
+      {slug === "extract-tables" ? (
+        <TableExtractWorkerPanel tool={tool} />
+      ) : (
+        <PdfOfficeExportWorkerPanel tool={tool} />
+      )}
+    </InToolPage>,
+  );
+  const input = await vi.waitFor(() => {
+    const found = readyFileInput();
+    if (!found) throw new Error("no file input yet");
+    return found;
+  }, WAIT);
+  // The live status is in the panel before the file is chosen.
+  await screen.findByText("Secure server", {}, WAIT);
+  fireEvent.change(input, {
+    target: {
+      files: [
+        new File([bytes.slice()], "ledger.pdf", { type: "application/pdf" }),
+      ],
+    },
+  });
+  return screen.getByRole("button", { name: RUN[slug] });
+}
+
+const field = () => screen.queryByLabelText(PDF_OPEN_PASSWORD_LABEL);
+const findField = () =>
+  screen.findByLabelText(PDF_OPEN_PASSWORD_LABEL, {}, WAIT);
+const on = (run: HTMLElement) =>
+  waitFor(() => expect(run).not.toHaveAttribute("aria-disabled", "true"), WAIT);
+
+beforeEach(() => {
+  saved.length = 0;
+  vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+    saved.push(blob as Blob);
+    return "blob:saved";
+  });
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+});
+afterEach(() => {
+  resetTelemetry();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+  document.body.innerHTML = "";
+});
+
+/** Above the waits, so a wait that ends fails with its DOM, not a bare timeout. */
+const TEST = { timeout: 60_000 };
+
+describe.each(PDF_OPEN_PASSWORD_TOOLS)(
+  "%s: the PDF password field",
+  TEST,
+  (slug) => {
+    it("a locked PDF shows it, and the password typed there gives the file in one job", async () => {
+      const { sent, urls } = stubNetwork(slug, true, files.locked);
+      const run = await addFile(slug, files.locked);
+      const input = await findField();
+      expect(input).toHaveAttribute("type", "password");
+      fireEvent.change(input, { target: { value: LOCKED_PASSWORD } });
+      await on(run);
+      fireEvent.click(run);
+      const download = await screen.findByRole(
+        "button",
+        { name: /^Download ledger/ },
+        WAIT,
+      );
+      fireEvent.click(download);
+      expect(sent).toEqual([{ password: LOCKED_PASSWORD }]);
+      expect(saved).toHaveLength(1);
+      const text = await packageParts(
+        new Uint8Array(await saved[0]!.arrayBuffer()),
+      );
+      for (const word of LOCKED_WORDS) expect(text).toContain(word);
+      // Nowhere but the field and the job's own body.
+      expect(urls.join("\n")).not.toContain(LOCKED_PASSWORD);
+      expect(
+        JSON.stringify({ ...window.localStorage, ...window.sessionStorage }),
+      ).not.toContain(LOCKED_PASSWORD);
+      expect(document.body.textContent).not.toContain(LOCKED_PASSWORD);
+    });
+
+    it("Run waits until the field has answered, and a click before that sends nothing", async () => {
+      const { sent } = stubNetwork(slug, true, files.locked);
+      const run = await addFile(slug, files.locked);
+      expect(field()).toBeNull();
+      expect(run).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(run);
+      await findField();
+      await on(run);
+      expect(sent).toEqual([]);
+    });
+
+    it("a mistyped password is caught in the browser: nothing uploads, and the right one then runs", async () => {
+      const { sent, urls } = stubNetwork(slug, true, files.locked);
+      const run = await addFile(slug, files.locked);
+      const input = await findField();
+      fireEvent.change(input, { target: { value: "not-the-password" } });
+      await on(run);
+      fireEvent.click(run);
+      expect(await screen.findByRole("alert", {}, WAIT)).toHaveTextContent(
+        PDF_OPEN_PASSWORD_WRONG_LINE,
+      );
+      expect(urls.filter((u) => u !== "/api/worker/status")).toEqual([]);
+      fireEvent.change(input, { target: { value: LOCKED_PASSWORD } });
+      expect(screen.queryByText(PDF_OPEN_PASSWORD_WRONG_LINE)).toBeNull();
+      fireEvent.click(run);
+      await screen.findByRole("button", { name: /^Download ledger/ }, WAIT);
+      expect(sent).toHaveLength(1);
+    });
+
+    it("a password the browser cannot judge goes to our server, whose own answer is shown", async () => {
+      const { sent } = stubNetwork(slug, true, files.locked);
+      const run = await addFile(slug, files.locked);
+      const typed = `caf${String.fromCharCode(0xe9)}`;
+      fireEvent.change(await findField(), { target: { value: typed } });
+      await on(run);
+      fireEvent.click(run);
+      expect(
+        await screen.findByText(PDF_WRONG_PASSWORD_MESSAGE, {}, WAIT),
+      ).toBeInTheDocument();
+      expect(sent).toEqual([{ password: typed }]);
+      // Unlock PDF would ask for the same password: no link to it.
+      expect(screen.queryByRole("link", { name: /Unlock PDF$/ })).toBeNull();
+    });
+
+    it("left empty, the job runs as before and says the PDF is locked", async () => {
+      const { sent } = stubNetwork(slug, true, files.locked);
+      const run = await addFile(slug, files.locked);
+      await findField();
+      await on(run);
+      fireEvent.click(run);
+      expect(await screen.findByRole("alert", {}, WAIT)).toHaveTextContent(
+        /password-protected/,
+      );
+      expect(sent).toEqual([{}]);
+    });
+
+    it("a PDF that opens without a password shows no field and sends no key", async () => {
+      for (const bytes of [files.plain, files.restricted]) {
+        const { sent } = stubNetwork(slug, true, bytes);
+        const run = await addFile(slug, bytes);
+        await on(run);
+        expect(field()).toBeNull();
+        fireEvent.click(run);
+        await screen.findByRole("button", { name: /^Download ledger/ }, WAIT);
+        expect(sent).toEqual([{}]);
+        document.body.innerHTML = "";
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it("while the running worker does not prove it, a locked PDF shows no field", async () => {
+      const { sent } = stubNetwork(slug, false, files.locked);
+      const run = await addFile(slug, files.locked);
+      await on(run);
+      expect(field()).toBeNull();
+      fireEvent.click(run);
+      expect(await screen.findByRole("alert", {}, WAIT)).toHaveTextContent(
+        /password-protected/,
+      );
+      expect(sent).toEqual([{}]);
+    });
+  },
+);

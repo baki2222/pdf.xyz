@@ -272,7 +272,11 @@ describe("text-drawing call sites", () => {
     // 55 since 2026-12-12 (#430): src/lib/pdf/edit.ts left the set when
     // its dead engine was deleted; the editor's export (editor-export.ts)
     // was already a member. Measured on the merge with main at #424.
-    expect(drawing.length).toBeLessThan(56);
+    // 56 since 2026-12-23: src/tests/open-password-chain.ts draws the words
+    // of the locked page the password tests convert, through
+    // embedDrawingFont. The only new file on its branch that the TEXT_API
+    // patterns match. A real member, not a widened scan.
+    expect(drawing.length).toBeLessThan(57);
   });
 
   it("finds the modules that are known to draw text", () => {

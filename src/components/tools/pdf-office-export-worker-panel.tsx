@@ -34,6 +34,7 @@ import { OfficeExportCoverageNotice } from "./office-export-coverage";
 import { OfficeExportNextStep } from "./office-export-notices";
 import { SHEET_PER_PAGE_HINT } from "@/lib/jobs/pdf-to-excel-options";
 import { OcrFirstSwitch, useOcrFirstChoice } from "./ocr-first-switch";
+import { usePdfOpenPassword } from "./pdf-open-password";
 import {
   OFFICE_OCR_HINTS,
   offersOfficeOcr,
@@ -225,14 +226,25 @@ function PdfOfficeRunArea({
   // PDF to Excel only: one sheet per page (audit pdf-to-excel#3).
   const offersSheets = tool === "pdf-to-excel";
   const [sheetPerPage, setSheetPerPage] = useState(false);
+  // The password of a PDF that needs one to open (2026-12-23), for one file.
+  const openPassword = usePdfOpenPassword(status, file, busy, () => {
+    if (outcome?.ok === false) setOutcome(null);
+  });
+  const { password, refuse: refusePassword } = openPassword;
+  const blocked = ocrBlocked || openPassword.blocked;
   const start = useCallback(async () => {
-    if (!file || !available || ocrBlocked) return;
+    if (!file || !available || blocked) return;
     await run(async (controls) => {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      // A mistyped password is said before anything uploads.
+      const wrong = await refusePassword?.(bytes);
+      if (wrong) return { ok: false, message: wrong };
       const result = await runWorkerPdfOfficeExport(
         {
           tool,
           filename: file.name,
-          bytes: new Uint8Array(await file.arrayBuffer()),
+          bytes,
+          password,
           ...(ocrRequest ? { ocr: ocrRequest } : {}),
           ...(offersSheets && sheetPerPage ? { sheetPerPage: true } : {}),
         },
@@ -245,10 +257,12 @@ function PdfOfficeRunArea({
     tool,
     run,
     available,
-    ocrBlocked,
+    blocked,
     ocrRequest,
     offersSheets,
     sheetPerPage,
+    password,
+    refusePassword,
   ]);
   // Read only once the status says this panel cannot run.
   const unavailableDetail =
@@ -364,6 +378,7 @@ function PdfOfficeRunArea({
           hint={EXPORT_COPY[tool].hint}
         />
       )}
+      {openPassword.field}
       {options}
       <WorkerGate
         reserve={STATUS_SLOT}
@@ -373,7 +388,7 @@ function PdfOfficeRunArea({
           <WorkerRunButton
             onClick={start}
             busy={busy}
-            disabled={!ready || !file || ocrBlocked}
+            disabled={!ready || !file || blocked}
             busyLabel={jobBusyLabel(job.phase, `Exporting ${output}…`)}
             icon={FileText}
           >

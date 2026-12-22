@@ -1,0 +1,149 @@
+"use client";
+
+import { useEffect, useId, useState } from "react";
+import { LockKeyhole } from "lucide-react";
+import { PDF_OPEN_PASSWORD_LABEL } from "@/lib/jobs/pdf-open-password";
+import { parsePassword } from "@/lib/jobs/pdf-password";
+import { classifyPdfAccess } from "@/lib/pdf/encryption";
+import { checkOpenPassword } from "@/lib/pdf/open-password";
+import { PASSWORD_QUEUE_LIFETIME } from "@/lib/privacy/job-queue";
+
+/**
+ * The PDF password field of PDF to Word, PDF to Excel, PDF to PowerPoint and
+ * Extract Tables (audit wave 2: pdf-to-word#8, pdf-to-powerpoint#7,
+ * extract-tables#6, 2026-12-23). Until then a PDF that needs a password to
+ * open was refused, and its owner was sent to Unlock PDF first.
+ *
+ * Its own chunk, loaded by `./pdf-open-password` only while the live worker
+ * proves `pdfOpenPassword` and one PDF is chosen. It asks the file what a
+ * viewer would (`classifyPdfAccess`) and draws the field only for a file
+ * that needs a password to open. Every other file shows nothing, and its job
+ * carries no password.
+ *
+ * Left empty, Run still works and the job says the PDF is locked, as before.
+ * A typed password is tried in the browser first, as Unlock PDF tries one: a
+ * typo is caught before anything uploads. One the browser cannot judge goes
+ * to our server, which decides. It travels in the job's options, sealed
+ * before the queue stores them, and is kept nowhere on this page but the box.
+ */
+
+/** What the panel's host needs from the field. */
+export interface PdfOpenPasswordState {
+  /** The file the state is about: a new file starts over. */
+  readonly file: File;
+  /** What is typed, as typed; "" when the file needs none. */
+  readonly password: string;
+  /** What is typed cannot be sent (said under the field). */
+  readonly blocked: boolean;
+  /** The line to show instead of uploading, or null to upload. */
+  readonly refuse: (bytes: Uint8Array) => Promise<string | null>;
+}
+
+export const PDF_OPEN_PASSWORD_HINT = `This PDF needs a password to open. Type it here to convert the file in one go. The file you download has no password. The password goes with your PDF to our secure server. ${PASSWORD_QUEUE_LIFETIME}`;
+
+/** Said when the browser found the password wrong. */
+export const PDF_OPEN_PASSWORD_WRONG_LINE =
+  "That password doesn't open this PDF. Check capitals, spaces and the keyboard layout, then type it again. Nothing was uploaded.";
+
+function problemOf(password: string): string | null {
+  if (password === "") return null;
+  const parsed = parsePassword(
+    password,
+    "options.password",
+    PDF_OPEN_PASSWORD_LABEL,
+  );
+  return parsed.ok ? null : parsed.error.body.error.message;
+}
+
+function stateOf(file: File, password: string): PdfOpenPasswordState {
+  return {
+    file,
+    password,
+    blocked: problemOf(password) !== null,
+    refuse: async (bytes) =>
+      password !== "" && (await checkOpenPassword(bytes, password)) === "wrong"
+        ? PDF_OPEN_PASSWORD_WRONG_LINE
+        : null,
+  };
+}
+
+export function PdfOpenPasswordField({
+  file,
+  busy,
+  onChange,
+}: {
+  file: File;
+  /** A job is running: what is typed stays as it was sent. */
+  busy: boolean;
+  onChange: (state: PdfOpenPasswordState) => void;
+}) {
+  const id = useId();
+  const [locked, setLocked] = useState(false);
+  const [password, setPassword] = useState("");
+
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      // The panel keeps Run off until this answers, so it always answers: a
+      // file the probe cannot read is left to our server, as before.
+      const access = await file
+        .arrayBuffer()
+        .then((buffer) => classifyPdfAccess(new Uint8Array(buffer)))
+        .catch(() => null);
+      if (!live) return;
+      setLocked(access?.kind === "password-required");
+      setPassword("");
+      onChange(stateOf(file, ""));
+    })();
+    return () => {
+      live = false;
+    };
+    // One probe per file; `onChange` is the host's state setter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [file]);
+
+  if (!locked) return null;
+  const problem = problemOf(password);
+  return (
+    <div
+      data-pdf-open-password=""
+      className="border-line bg-panel rounded-panel flex flex-col gap-3 border px-4 py-3.5"
+    >
+      <div className="flex flex-col gap-1">
+        <label
+          htmlFor={`${id}-pw`}
+          className="text-fg flex items-start gap-2 text-sm font-medium"
+        >
+          <LockKeyhole
+            className="text-info mt-0.5 size-4 shrink-0"
+            aria-hidden
+          />
+          {PDF_OPEN_PASSWORD_LABEL}
+        </label>
+        <input
+          id={`${id}-pw`}
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          value={password}
+          readOnly={busy}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            onChange(stateOf(file, e.target.value));
+          }}
+          aria-describedby={`${id}-hint${problem ? ` ${id}-problem` : ""}`}
+          aria-invalid={problem !== null || undefined}
+          className="border-line bg-canvas text-fg rounded-ctl h-11 w-full border px-3 text-sm"
+        />
+      </div>
+      <p id={`${id}-hint`} className="text-muted text-xs leading-relaxed">
+        {PDF_OPEN_PASSWORD_HINT}
+      </p>
+      {problem && (
+        <p id={`${id}-problem`} className="text-warn text-xs leading-relaxed">
+          {problem}
+        </p>
+      )}
+    </div>
+  );
+}

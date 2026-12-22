@@ -36,6 +36,11 @@ export interface TableExtractWorkerInput {
     deskew?: boolean;
     redoOcr?: boolean;
   };
+  /**
+   * The password of a PDF that needs one to open (2026-12-23). Sent only when
+   * typed; the job API seals it before the queue stores it.
+   */
+  password?: string;
 }
 
 export function runWorkerTableExtract(
@@ -53,6 +58,7 @@ export function runWorkerTableExtract(
       }
     : {};
   if (input.combine) jobOptions.combine = true;
+  if (input.password) jobOptions.password = input.password;
   return runSecurityJob(
     "extract-tables",
     input.filename,
