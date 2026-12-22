@@ -110,11 +110,13 @@ const EXAMPLE_OUT = pdfaOutputName(EXAMPLE_IN);
  *    go stale.
  *  - input check (CHANGED 2026-12-23, audit wave 2 pdf-to-pdfa#7): a file with
  *    no PDF header is refused as "could not be read as a PDF"; one with a
- *    header and no `%%EOF` after it as damaged, with the error code the panel
+ *    header and no `%%EOF` after it, or with a PDF object after its last one
+ *    (a web-optimized or updated file cut partway), as damaged, with the error code the panel
  *    links to Repair PDF. "May be able to": measured in the worker image,
  *    Repair PDF rebuilt a file cut after its trailer dictionary and not one
- *    cut before it. Damage behind an intact end is NOT caught here: gs writes
- *    what it can read and its notes say so.
+ *    cut before it. A run in which gs says it processed no page is damaged
+ *    too, not a one-page success. Other damage behind an intact end is NOT
+ *    caught: gs writes what it can read and its notes say so.
  *  - signatures (2026-11-08, audit pdf-to-pdfa#6): the panel counts them in
  *    the browser with countDigitalSignatures on pick AND again on the bytes
  *    Run is about to upload; a signed file shows PdfASignatureWarning

@@ -2269,6 +2269,32 @@ const SPECS: ProofSpec[] = [
     expect: () => false,
     want: "a final refusal naming Repair PDF",
   },
+  // The same refusal for a PDF that has an EARLIER end marker, as a
+  // web-optimized or updated file does (review, 2026-12-23): it used to pass
+  // as complete and could come back as one blank page of PDF/A.
+  {
+    tool: "pdf-to-pdfa",
+    label: "pdf-to-pdfa (cut off after an earlier end)",
+    make: async () => {
+      const doc = await PDFDocument.create();
+      doc.addPage([300, 300]);
+      const bytes = await doc.save({ useObjectStreams: false });
+      const update = "\n90 0 obj\n<</Length 9000>>\nstream\n";
+      return new Uint8Array([
+        ...bytes,
+        ...new TextEncoder().encode(update + "0 0 m ".repeat(500)),
+      ]);
+    },
+    name: "cut-off-update.pdf",
+    type: "application/pdf",
+    expectFailure: {
+      code: OFFICE_EXPORT_ERROR_CODES.unreadable,
+      retryable: false,
+      message: /its end is missing.*Repair PDF/,
+    },
+    expect: () => false,
+    want: "a final refusal naming Repair PDF",
+  },
   // EPUB to PDF (2026-11-06): the book `pnpm worker:epub-proof` converts in
   // the image, judged by the same verdict (`epub/proof.ts`) on the PDF the
   // deployed worker returned: chapters in spine order on their own pages,
