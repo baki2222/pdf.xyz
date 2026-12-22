@@ -92,6 +92,16 @@ function fakeChromium(
      * well-formed). Default 0.
      */
     parserErrorLoads?: number;
+    /**
+     * When the main frame is loading, in virtual-time budgets: it starts as
+     * budget `from` is given (0 = the navigation itself) and stops once
+     * budget `to` has run out. Default: no loading event at all.
+     */
+    mainLoading?: { from: number; to: number };
+    /** Answer a print even while the main frame is loading. Default: hold it. */
+    printsWhileLoading?: boolean;
+    /** How long a print takes to answer. Default: at once. */
+    printTakesMs?: number;
   } = {},
 ) {
   const sent: Sent[] = [];
@@ -127,6 +137,18 @@ function fakeChromium(
       emit({ id: msg.id, result, sessionId: msg.sessionId });
     let loads = 0;
     let budgets = 0;
+    let mainIsLoading = false;
+    const mainFrame = (loading: boolean) => {
+      mainIsLoading = loading;
+      emit({
+        method: loading
+          ? "Page.frameStartedLoading"
+          : "Page.frameStoppedLoading",
+        sessionId: "S",
+        params: { frameId: "T" },
+      });
+    };
+    let heldPrint: (() => void) | null = null;
 
     const handle = (msg: Sent) => {
       sent.push(msg);
@@ -140,6 +162,7 @@ function fakeChromium(
           return reply(msg, { frameTree: { frame: { id: "T" } } });
         case "Page.navigate": {
           loads += 1;
+          if (opts.mainLoading?.from === 0) mainFrame(true);
           const url = msg.params.url as string;
           const pauses: Paused[] = [
             { url, resourceType: "Document" },
@@ -168,13 +191,21 @@ function fakeChromium(
           return;
         case "Emulation.setVirtualTimePolicy": {
           reply(msg, {});
-          const expire = () =>
+          budgets += 1;
+          const budget = budgets;
+          if (opts.mainLoading?.from === budget) mainFrame(true);
+          const expire = () => {
+            if (opts.mainLoading?.to === budget) {
+              mainFrame(false);
+              heldPrint?.();
+              heldPrint = null;
+            }
             emit({
               method: "Emulation.virtualTimeBudgetExpired",
               sessionId: "S",
               params: {},
             });
-          budgets += 1;
+          };
           const later =
             opts.pausedOnBudget?.call === budgets
               ? opts.pausedOnBudget.paused
@@ -185,6 +216,15 @@ function fakeChromium(
           return;
         }
         case "Page.printToPDF":
+          // As Chromium does: a print waits for the page to finish loading.
+          if (mainIsLoading && !opts.printsWhileLoading) {
+            heldPrint = () => reply(msg, { stream: "H" });
+            return;
+          }
+          if (opts.printTakesMs) {
+            setTimeout(() => reply(msg, { stream: "H" }), opts.printTakesMs);
+            return;
+          }
           return reply(msg, { stream: "H" });
         case "DOM.getDocument":
           return reply(msg, { root: { nodeId: 1 } });
@@ -618,6 +658,102 @@ describe("native Chromium HTML renderer", () => {
       9,
     );
     expect(print.params.displayHeaderFooter).toBe(false);
+  });
+
+  /*
+   * THE PRINT THAT NEVER CAME (2026-12-23). Chromium holds a print until the
+   * page has loaded, and a spent budget leaves the page's clock stopped, so a
+   * load the budget did not outlast never finished: the job sat at
+   * Page.printToPDF until the deadline and failed. Measured from the CDP
+   * traffic on Chromium 159, one page with frames from another site: of 370
+   * renders whose main frame had loaded, none stopped; of 49 whose main frame
+   * had not, 47 did; with the clock kept running, 0 of 94. The worker image's
+   * Chromium 156 stopped on the same page.
+   */
+  describe("a page still loading when it is printed", () => {
+    const deadline = { ...config, timeoutMs: 2_000 };
+    const timed = (fake: ReturnType<typeof fakeChromium>) =>
+      createNativeChromiumPdfRunner(deadline, {
+        launch: fake.launch,
+        fs: fsStub(),
+        resolveOnPath: () => true,
+        network: publicNet,
+      });
+    const budgetsAroundPrint = (fake: ReturnType<typeof fakeChromium>) => {
+      const print = fake.sent.findIndex((m) => m.method === "Page.printToPDF");
+      const given = (list: Sent[]) =>
+        list
+          .filter((m) => m.method === "Emulation.setVirtualTimePolicy")
+          .map((m) => m.params.budget as number);
+      return {
+        before: given(fake.sent.slice(0, print)),
+        after: given(fake.sent.slice(print)),
+      };
+    };
+
+    it("is given time in small slices until it has loaded, and is then printed", async () => {
+      const fake = fakeChromium({ mainLoading: { from: 0, to: 4 } });
+      await timed(fake).renderHtml(HTML);
+      const { before, after } = budgetsAroundPrint(fake);
+      expect(before).toEqual([VIRTUAL_TIME_BUDGET_MS]);
+      expect(after).toHaveLength(3);
+      // Slices, not another budget: the page's clock must not run far ahead.
+      expect(Math.max(...after)).toBeLessThanOrEqual(100);
+    });
+
+    it("a load that starts on the scroll pass is outlasted too", async () => {
+      // The scroll pass's last budget is the fifth.
+      const fake = fakeChromium({ mainLoading: { from: 5, to: 7 } });
+      await timed(fake).renderUrl("https://public.example/");
+      const { before, after } = budgetsAroundPrint(fake);
+      expect(before).toHaveLength(5);
+      expect(after).toHaveLength(2);
+    });
+
+    it("a package's document is given the same", async () => {
+      const fake = fakeChromium({ mainLoading: { from: 0, to: 3 } });
+      await timed(fake).renderPackage({
+        serve: () => ({
+          body: new TextEncoder().encode("<html/>"),
+          contentType: "application/xhtml+xml",
+        }),
+        documents: [
+          {
+            url: `${HTML_DOCUMENT_URL}a.xhtml`,
+            printParams: {},
+            viewport: null,
+          },
+        ],
+      });
+      expect(budgetsAroundPrint(fake).after).toHaveLength(2);
+    });
+
+    it("control: a page that has loaded gets no more time, however long its print takes", async () => {
+      const fake = fakeChromium({
+        mainLoading: { from: 0, to: 1 },
+        printTakesMs: 150,
+      });
+      await timed(fake).renderHtml(HTML);
+      expect(budgetsAroundPrint(fake)).toEqual({
+        before: [VIRTUAL_TIME_BUDGET_MS],
+        after: [],
+      });
+    });
+
+    /*
+     * The first version of this fix held the print until the load ended, and
+     * a page whose script writes into a frame without closing it (as many
+     * ads do) then ran into the deadline: it never ends, and Chromium prints
+     * it anyway. `native.chromium.test.ts` renders such a page.
+     */
+    it("the print is asked for at once, so a page that never finishes loading still prints", async () => {
+      const fake = fakeChromium({
+        mainLoading: { from: 0, to: Infinity },
+        printsWhileLoading: true,
+      });
+      await timed(fake).renderHtml(HTML);
+      expect(budgetsAroundPrint(fake).before).toEqual([VIRTUAL_TIME_BUDGET_MS]);
+    });
   });
 
   it("Hide cookie notices and pop-ups runs its script in an isolated world after the page's time, before printing — and only when asked, only for a webpage (audit webpage-to-pdf#1)", async () => {
