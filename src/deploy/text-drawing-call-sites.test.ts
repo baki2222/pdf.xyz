@@ -67,6 +67,23 @@ const CHOOSER = new Set(
   ),
 );
 
+/**
+ * MEASURES A FACE IT NEVER DRAWS WITH. PDF to PowerPoint's paragraphs
+ * (2026-12-23) ask how wide words are in Arial and Times New Roman, because
+ * PowerPoint will set them in those; Helvetica and Times have the same widths,
+ * and the chooser's Unicode faces do not. No glyph reaches a PDF, and a letter
+ * the standard faces lack leaves its lines unjoined, not lost. The property,
+ * not the name, is the permission: the test below holds each of these to
+ * drawing, embedding and writing nothing.
+ */
+const MEASURES_ONLY = new Set(
+  ["src/lib/workers/pdf-office-export/deck-paragraphs.ts"].map((rel) =>
+    path.join(ROOT, rel),
+  ),
+);
+const PUTS_TEXT_IN_A_PDF =
+  /\.drawText\s*\(|\.embed\w*Font\s*\(|\bPDFDocument\b|\.save\s*\(/;
+
 /** All non-test `.ts`/`.tsx` under `src/`. */
 function walk(dir: string): string[] {
   const out: string[] = [];
@@ -272,7 +289,9 @@ describe("text-drawing call sites", () => {
     // 55 since 2026-12-12 (#430): src/lib/pdf/edit.ts left the set when
     // its dead engine was deleted; the editor's export (editor-export.ts)
     // was already a member. Measured on the merge with main at #424.
-    expect(drawing.length).toBeLessThan(56);
+    // 56 since 2026-12-23: deck-paragraphs.ts (MEASURES_ONLY above) is the
+    // one new member.
+    expect(drawing.length).toBeLessThan(57);
   });
 
   it("finds the modules that are known to draw text", () => {
@@ -313,6 +332,7 @@ describe("text-drawing call sites", () => {
       .filter((file) => !CHOOSER.has(file))
       .filter((file) => !isRouted(stripComments(readFileSync(file, "utf8"))))
       .filter((file) => !isDelegate(file))
+      .filter((file) => !MEASURES_ONLY.has(file))
       .map((file) => path.relative(ROOT, file));
     expect(
       unrouted,
@@ -325,12 +345,32 @@ describe("text-drawing call sites", () => {
     // drifting. This is the check that catches a new module doing the obvious
     // thing.
     const offenders = files
-      .filter((file) => !CHOOSER.has(file))
+      .filter((file) => !CHOOSER.has(file) && !MEASURES_ONLY.has(file))
       .filter((file) =>
         /\bStandardFonts\b/.test(stripComments(readFileSync(file, "utf8"))),
       )
       .map((file) => path.relative(ROOT, file));
     expect(offenders).toEqual([]);
+  });
+
+  it("a module excused for only measuring puts no text in a PDF", () => {
+    for (const file of MEASURES_ONLY) {
+      expect(drawing, "excused, and not a call site: remove it").toContain(
+        file,
+      );
+      expect(stripComments(readFileSync(file, "utf8"))).not.toMatch(
+        PUTS_TEXT_IN_A_PDF,
+      );
+    }
+    // The pattern fires on each way of doing so.
+    for (const source of [
+      "page.drawText(s)",
+      "await doc.embedFont(f)",
+      "await doc.embedStandardFont(f)",
+      "PDFDocument.create()",
+      "await doc.save()",
+    ])
+      expect(source).toMatch(PUTS_TEXT_IN_A_PDF);
   });
 
   it("the detector actually detects — and does not fire on everything", () => {

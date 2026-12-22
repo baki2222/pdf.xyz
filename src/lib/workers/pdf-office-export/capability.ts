@@ -64,7 +64,7 @@
  * `docxPictures`)?
  */
 
-import { PDFDocument, PDFString, rgb, StandardFonts } from "pdf-lib";
+import { PDFDocument, PDFString, rgb } from "pdf-lib";
 import { drawRasterImage, embedRasterImage } from "@/lib/pdf/pdf-lib";
 import { decodePng } from "@/lib/png-probe";
 import { embedDrawingFont } from "@/lib/pdf/unicode-font";
@@ -1608,7 +1608,11 @@ export async function pptxParagraphsProbePdf(): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle(p.title);
   doc.setAuthor(p.author);
-  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const font = await embedDrawingFont(
+    doc,
+    [...p.paragraph, ...p.short],
+    "sans",
+  );
   const page = doc.addPage([612, 792]);
   const draw = (lines: readonly string[], top: number) =>
     lines.forEach((line, i) =>
