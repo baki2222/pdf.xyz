@@ -83,8 +83,11 @@ it("health: the four tools are the ones under test", () => {
   expect(PDF_OPEN_PASSWORD_TOOLS).toHaveLength(4);
 });
 
+// A minute, not the 5 s default: each case opens AES-256 files in JavaScript and
+// reads pages with pdf.js, and three cases passed 5 s on a loaded machine.
 describe.each(PDF_OPEN_PASSWORD_TOOLS)(
   "%s: a PDF that needs a password to open",
+  { timeout: 60_000 },
   (tool) => {
     it("control: with no password it is refused as password-protected, and qpdf never runs", async () => {
       const { reg, calls } = registry({});
