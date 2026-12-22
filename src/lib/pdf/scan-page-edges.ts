@@ -6,7 +6,8 @@
  * says so with null, and the editor opens on the whole photo.
  *
  * The steps: brightness, lightly blurred; the cut between dark and light
- * that best splits the photo (Otsu); the largest light patch; its outline;
+ * that best splits the photo (Otsu); the largest light patch, thin dark lines
+ * across it filled in; its outline;
  * and that outline cut down to the four sides that add the least to it. It is
  * then believed only if the patch really is four-sided and each side is a
  * sharp step from light to dark, which a shadow across the paper is not.
@@ -56,6 +57,41 @@ function blurredBrightness(
       out[y * w + x] = sum / n;
     }
   return out;
+}
+
+/** Each pixel's lightest (or darkest) neighbour within `r`, along x then y. */
+function spread(
+  gray: Float32Array,
+  w: number,
+  h: number,
+  r: number,
+  pick: (a: number, b: number) => number,
+): Float32Array {
+  let from = gray;
+  for (const [step, along] of [
+    [1, w],
+    [w, h],
+  ] as const) {
+    const to = new Float32Array(from.length);
+    for (let i = 0; i < from.length; i += 1) {
+      const at = step === 1 ? i % w : Math.floor(i / w);
+      let v = from[i]!;
+      for (let k = -Math.min(r, at); k <= Math.min(r, along - 1 - at); k += 1)
+        v = pick(v, from[i + k * step]!);
+      to[i] = v;
+    }
+    from = to;
+  }
+  return from;
+}
+
+/**
+ * The brightness with thin dark marks filled in, so a table ruled right
+ * across the paper does not cut it into separate light patches.
+ */
+function withoutLines(gray: Float32Array, w: number, h: number): Float32Array {
+  const r = Math.round(Math.max(w, h) / 100);
+  return spread(spread(gray, w, h, r, Math.max), w, h, r, Math.min);
 }
 
 /** The brightness that best splits the photo in two, or null when flat. */
@@ -199,7 +235,7 @@ export function suggestCorners(
   const gray = blurredBrightness(rgba, w, h);
   const cut = lightCut(gray);
   if (cut === null) return null;
-  const patch = largestPatch(gray, w, h, cut);
+  const patch = largestPatch(withoutLines(gray, w, h), w, h, cut);
   if (!patch) return null;
   const hull = outline(patch.ends);
   const filled = area(hull);

@@ -91,10 +91,31 @@ describe("straightenPixels", () => {
 });
 
 describe("sizes", () => {
-  it("takes the longer of each pair of opposite sides, in the photo's pixels", () => {
+  // The first version took the longer of each pair of sides, which made an
+  // A4 page shot at 30 degrees a quarter too short (measured 2026-12-23).
+  it.each([
+    ["at 15 degrees", { tiltX: 15, tiltY: 0, spin: 2 }, 0.01],
+    ["at 30 degrees", { tiltX: 30, tiltY: 0, spin: 5, away: 1.2 }, 0.01],
+    ["from the side", { tiltX: 0, tiltY: 25, spin: -4, away: 1.2 }, 0.01],
+    ["both ways", { tiltX: 28, tiltY: -18, away: 1.2 }, 0.01],
+    ["a wider lens", { tiltX: 30, tiltY: 0, away: 1.2, lens: 0.65 }, 0.05],
+    ["a longer lens", { tiltX: 30, tiltY: 0, away: 1.2, lens: 1 }, 0.07],
+  ])("gives an A4 page its own proportions: %s", (_, angle, within) => {
+    const scene = gridScene({ width: 300, height: 400, ...angle });
+    const size = straightenedSize(scene.corners, 6000, 8000, 2400);
+    const ratio = size.height / size.width;
+    expect(Math.abs(ratio / (297 / 210) - 1)).toBeLessThan(within);
+  });
+
+  it("a crop with square corners keeps its own shape exactly", () => {
     expect(
-      straightenedSize(q(0.1, 0, 0.9, 0, 1, 1, 0, 1), 1000, 500, 2400),
-    ).toEqual({ width: 1000, height: 510 });
+      straightenedSize(
+        q(0.1, 0.2, 0.6, 0.2, 0.6, 0.9, 0.1, 0.9),
+        1000,
+        500,
+        2400,
+      ),
+    ).toEqual({ width: 500, height: 350 });
   });
 
   it("caps the long side, and never enlarges", () => {
@@ -194,11 +215,8 @@ describe("suggestCorners", () => {
   it.each([
     ["the default angle", {}],
     ["nearly straight above", { tiltX: 4, tiltY: 3, spin: -2 }],
-    ["turned on the desk", { spin: 24, distance: 640 }],
-    [
-      "tilted the other way",
-      { tiltX: -24, tiltY: 20, spin: -9, distance: 620 },
-    ],
+    ["turned on the desk", { spin: 24, away: 1.35 }],
+    ["tilted the other way", { tiltX: -24, tiltY: 20, spin: -9, away: 1.35 }],
   ])("finds the page close to where it is: %s", (_, angle) => {
     const scene = gridScene({ width: 240, height: 320, ...angle });
     // Health: the whole sheet is in the photo.
@@ -209,6 +227,18 @@ describe("suggestCorners", () => {
     found!.forEach((p, i) => {
       expect(Math.abs(p.x - scene.corners[i]!.x)).toBeLessThan(0.02);
       expect(Math.abs(p.y - scene.corners[i]!.y)).toBeLessThan(0.02);
+    });
+  });
+
+  // Lines ruled to the paper's edges cut it into separate light patches; the
+  // served build suggested a part of the page for it (e2e, 2026-12-23).
+  it("finds the whole page when lines run right across it", () => {
+    const scene = gridScene({ width: 480, height: 640, away: 1.25 });
+    const found = suggestFor(scene);
+    expect(found).not.toBeNull();
+    found!.forEach((p, i) => {
+      expect(Math.abs(p.x - scene.corners[i]!.x)).toBeLessThan(0.01);
+      expect(Math.abs(p.y - scene.corners[i]!.y)).toBeLessThan(0.01);
     });
   });
 

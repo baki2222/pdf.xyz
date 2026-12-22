@@ -48,7 +48,8 @@ export function gridScene({
   tiltX = 28,
   tiltY = -18,
   spin = 6,
-  distance = 520,
+  away = 1,
+  lens = 0.75,
   desk = DESK,
 }: {
   width?: number;
@@ -58,8 +59,10 @@ export function gridScene({
   tiltY?: number;
   /** Degrees the sheet is turned on the desk. */
   spin?: number;
-  /** Millimetres from the camera to the middle of the sheet. */
-  distance?: number;
+  /** How far off the camera is; at 1 the sheet about fills the photo. */
+  away?: number;
+  /** Focal length over the photo's long side; a phone's is about 0.75. */
+  lens?: number;
   desk?: number;
 } = {}): Scene {
   const rad = Math.PI / 180;
@@ -75,8 +78,8 @@ export function gridScene({
   const ex = about([1, 0, 0]);
   const ey = about([0, 1, 0]);
   const n = about([0, 0, 1]);
-  const t: V3 = [0, 0, distance];
-  const f = Math.max(width, height) * 1.25;
+  const t: V3 = [0, 0, 440 * lens * away];
+  const f = Math.max(width, height) * lens;
   const project = (x: number, y: number): Pt => {
     const p = [0, 1, 2].map(
       (k) => (x - PAGE_W / 2) * ex[k]! + (y - PAGE_H / 2) * ey[k]! + t[k]!,

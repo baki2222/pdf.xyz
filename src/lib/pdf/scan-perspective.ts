@@ -9,10 +9,9 @@
  * orientation applied) and before the page's own quarter turns. The order of
  * work is fixed: EXIF, corners, quarter turns, clean-up.
  *
- * The page's proportions come from the photo: its width is the longer of the
- * top and bottom sides, its height the longer of the left and right. A page
- * shot at a steep angle therefore comes out a little short in the direction
- * it was tilted; the lines on it are straight and parallel either way.
+ * The page's proportions are worked out from the photo too (`flatSize`): a
+ * page shot at an angle is foreshortened, and the sides measured in the photo
+ * alone would make an A4 page shot at 30 degrees a quarter too short.
  */
 
 export interface ScanPoint {
@@ -107,6 +106,60 @@ const distance = (a: ScanPoint, b: ScanPoint) =>
 const inPixels = (corners: ScanCorners, width: number, height: number) =>
   map4(corners, (p) => ({ x: p.x * width, y: p.y * height }));
 
+type V3 = readonly [number, number, number];
+const cross = (a: V3, b: V3): V3 => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
+const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+/**
+ * A phone's main camera: its focal length over the photo's long side. The
+ * lens could be worked out from the four corners instead, but then a corner
+ * set 6 px off on a 1600 px photo moved the proportions by up to 90%; with
+ * this fixed they moved by at most 4%, and a lens of 0.65 or 1.0 costs at
+ * most 6% at 30 degrees (measured on a pinhole camera, 2026-12-23).
+ */
+const LENS = 0.75;
+
+/**
+ * The page's width and height, in the photo's pixels, as if shot from
+ * straight above. The ratio is Zhang and He's (whiteboard scanning, 2004),
+ * for a camera whose lens is {@link LENS} and whose middle is the photo's.
+ * For a crop with square corners it is the crop's own shape.
+ */
+function flatSize(
+  px: ScanCorners,
+  width: number,
+  height: number,
+): { width: number; height: number } {
+  const across = Math.max(distance(px[0], px[1]), distance(px[3], px[2]));
+  const down = Math.max(distance(px[0], px[3]), distance(px[1], px[2]));
+  const long = Math.max(width, height) * LENS;
+  const ray = (p: ScanPoint): V3 => [
+    (p.x - width / 2) / long,
+    (p.y - height / 2) / long,
+    1,
+  ];
+  const [tl, tr, br, bl] = [ray(px[0]), ray(px[1]), ray(px[2]), ray(px[3])];
+  const diagonal = cross(tl, br);
+  const kr = dot(diagonal, bl) / dot(cross(tr, br), bl);
+  const kb = dot(diagonal, tr) / dot(cross(bl, br), tr);
+  const length = (k: number, v: V3) =>
+    Math.hypot(k * v[0] - tl[0], k * v[1] - tl[1], k * v[2] - tl[2]);
+  const seen = across / down;
+  // Corners no real page could have: held near what the photo shows.
+  const ratio = Math.min(
+    seen * 3,
+    Math.max(seen / 3, length(kr, tr) / length(kb, bl) || seen),
+  );
+  // The foreshortened side is the one that grows.
+  return seen > ratio
+    ? { width: across, height: across / ratio }
+    : { width: down * ratio, height: down };
+}
+
 /** The straightened page's size, its long side at most `maxSide`. */
 export function straightenedSize(
   corners: ScanCorners,
@@ -114,13 +167,11 @@ export function straightenedSize(
   height: number,
   maxSide: number,
 ): { width: number; height: number } {
-  const [a, b, c, d] = inPixels(corners, width, height);
-  const across = Math.max(distance(a, b), distance(d, c));
-  const down = Math.max(distance(a, d), distance(b, c));
-  const scale = Math.min(1, maxSide / Math.max(across, down));
+  const flat = flatSize(inPixels(corners, width, height), width, height);
+  const scale = Math.min(1, maxSide / Math.max(flat.width, flat.height));
   return {
-    width: Math.max(1, Math.round(across * scale)),
-    height: Math.max(1, Math.round(down * scale)),
+    width: Math.max(1, Math.round(flat.width * scale)),
+    height: Math.max(1, Math.round(flat.height * scale)),
   };
 }
 
@@ -147,9 +198,8 @@ export function cropRegion(
   const y = Math.floor(Math.min(...ys));
   const w = Math.max(1, Math.min(width, Math.ceil(Math.max(...xs))) - x);
   const h = Math.max(1, Math.min(height, Math.ceil(Math.max(...ys))) - y);
-  const across = Math.max(distance(px[0], px[1]), distance(px[3], px[2]));
-  const down = Math.max(distance(px[0], px[3]), distance(px[1], px[2]));
-  const scale = Math.min(1, maxSide / Math.max(across, down));
+  const flat = flatSize(px, width, height);
+  const scale = Math.min(1, maxSide / Math.max(flat.width, flat.height));
   const outW = Math.max(1, Math.round(w * scale));
   const outH = Math.max(1, Math.round(h * scale));
   return {
