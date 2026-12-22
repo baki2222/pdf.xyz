@@ -11706,7 +11706,7 @@
     },
     "tools/extract-images.html": {
       "title": "Extract Images from PDF at Original Resolution — pdf.xyz",
-      "description": "Pull the embedded images out of a PDF at native resolution: JPEGs saved byte-for-byte, RGB and grayscale images as lossless PNGs. Runs in your browser.",
+      "description": "Pull the embedded images out of a PDF at native resolution: JPEGs saved byte for byte, scans and other images as PNGs. Runs in your browser, with no upload.",
       "canonical": "https://pdf.xyz/tools/extract-images",
       "robots": "index, follow",
       "h1": ["Extract Images"],

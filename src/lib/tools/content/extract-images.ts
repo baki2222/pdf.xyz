@@ -49,6 +49,16 @@ import {
  *    and listed Indexed and inline images as unscanned or skipped. That was
  *    true of the extractor it was read from and false from 8e398575 on, and
  *    the page kept saying it; tool-faq-substance now builds each case.
+ *    SUPERSEDED 2026-12-23 (audit extract-images#1): JPXDecode, CCITTFaxDecode,
+ *    JBIG2Decode and CMYK samples are no longer skipped. pdf.js decodes each,
+ *    alone (extract-images-decode.ts), and it is saved as a PNG; RGB and gray
+ *    samples are read at 1, 2, 4, 8 and 16 bits, 16 as a 16-bit PNG. CMYK
+ *    becomes RGB, JPEG 2000 over 8 bits is cut to 8, and one past the
+ *    browser's canvas limit comes out smaller: each carries a note. Proven on
+ *    exact pixels in extract-images-decode.test.ts and through the served
+ *    page in e2e/extract-images-codecs.spec.ts. Still skipped: /ImageMask
+ *    stencils (some scanners store a page that way), Lab, Separation,
+ *    DeviceN, palettes over them or over CMYK, inline images, damaged data.
  *    Names are page-<p>-image-<n>.<ext>, both zero-padded to one width across
  *    the whole run, so they sort in page order. No literal example is quoted
  *    here: the pad width is a literal inside the extractor, not an exported
@@ -109,12 +119,12 @@ const content: ToolContent = {
   seoTitle: "Extract Images from PDF at Original Resolution",
 
   metaDescription:
-    "Pull the embedded images out of a PDF at native resolution: JPEGs saved byte-for-byte, RGB and grayscale images as lossless PNGs. Runs in your browser.",
+    "Pull the embedded images out of a PDF at native resolution: JPEGs saved byte for byte, scans and other images as PNGs. Runs in your browser, with no upload.",
 
   intro: [
     "A picture inside a PDF is usually stored as its own image object, at whatever resolution it had when the document was made. This tool reads those objects directly instead of photographing the page, so a product shot, a scanned photo or a chart that was placed as a picture comes back at its real pixel dimensions, with no surrounding text, margins or page background. It runs in your browser: the PDF is read on your device and is not uploaded.",
-    "What you get depends on how each image was stored. JPEG images, CMYK JPEGs and very large scans included, are written out byte-for-byte as .jpg files; one the PDF draws with its colours inverted is still saved as stored, with a note that the file looks like a negative of the page. Raw RGB or grayscale pixels at 8 bits per channel, or 1-bit black and white, are rebuilt as lossless PNGs at native size, and so are palette (indexed) images over RGB or gray, expanded from their palette. Nested form objects are searched too, and a picture reused on several pages is saved once, under the first page it appears on.",
-    `Several kinds of image are not recovered yet: JPEG 2000, CCITT and JBIG2 fax-style bitmaps, CMYK pixel images, spot-colour and Lab images (including palette, or indexed, images built on them), other bit depths, stencil masks painted on their own, pixel images with a custom decode array, and images written inline in a page's drawing instructions. Each one is counted as skipped under its reason rather than guessed at. Files up to ${maxMb} MB are accepted. A PDF that needs a password to open is refused until you type a password in the field under the message: its owner password, or the password that opens it when its author allows copying its content. One that opens without a password but whose author restricted it is read when its author allows copying its content, or with its owner password.`,
+    "What you get depends on how each image was stored. JPEG images, CMYK JPEGs and very large scans included, are written out byte-for-byte as .jpg files; one the PDF draws with its colours inverted is still saved as stored, with a note that the file looks like a negative of the page. Raw RGB, grayscale or black-and-white pixels, up to 16 bits per channel, are rebuilt as lossless PNGs at native size, and so are palette (indexed) images over RGB or gray, expanded from their palette. JPEG 2000 pictures and the black-and-white fax formats scanners use (CCITT and JBIG2) are decoded and saved as PNGs, and so are CMYK pixel images, converted to RGB. Nested form objects are searched too, and a picture reused on several pages is saved once, under the first page it appears on.",
+    `Some kinds of image are not recovered yet: spot-colour and Lab images, palette (indexed) images built on them or on CMYK, stencil masks painted on their own (some scanners store a black-and-white page that way), RGB, gray and palette images with a custom decode array, and images written inline in a page's drawing instructions. An image whose data is damaged cannot be read either. Each one is counted as skipped under its reason rather than guessed at. Files up to ${maxMb} MB are accepted. A PDF that needs a password to open is refused until you type a password in the field under the message: its owner password, or the password that opens it when its author allows copying its content. One that opens without a password but whose author restricted it is read when its author allows copying its content, or with its owner password.`,
   ],
 
   useCases: [
@@ -147,7 +157,7 @@ const content: ToolContent = {
     },
     {
       title: "Click Extract images",
-      body: "The button changes to Scanning for images… while each page's image objects are read in your browser. No page is rendered and the PDF does not leave your device.",
+      body: "The button changes to Scanning for images… while each page's image objects are read in your browser. The first JPEG 2000, fax-style or CMYK image also fetches a decoder from our site. The PDF does not leave your device.",
     },
     {
       title: "Review the previews and the skipped list",
@@ -166,7 +176,7 @@ const content: ToolContent = {
     },
     {
       q: "Will the images keep their original quality?",
-      a: "The pixels do. Embedded JPEGs are copied byte-for-byte, and RGB or grayscale pixel images become lossless PNGs at native size. A colour profile the PDF assigns to an image is not written into the saved file (a JPEG keeps only what its own bytes contain), so colours can look different in profile-aware apps. The page's drawing instructions are not applied either: an image the page crops, rotates or flips is saved whole, in the orientation it was stored. If the author shrank an image before making the PDF, that smaller version is all the file holds.",
+      a: "The pixels do. Embedded JPEGs are copied byte for byte, and RGB, grayscale and black-and-white images become lossless PNGs at native size. A few change on the way, and the results name each one: a CMYK pixel image is converted to RGB, so its colours can look different from print; a JPEG 2000 image with more than 8 bits per channel is saved at 8; and a JPEG 2000 image too large for your browser to decode whole is saved smaller, with both sizes given. A picture that comes out in a single colour carries a note too, because damaged fax data can decode to a plain white page. A colour profile the PDF assigns to an image is not written into the saved file (a JPEG keeps only what its own bytes contain), so colours can look different in profile-aware apps. The page's drawing instructions are not applied either: an image the page crops, rotates or flips is saved whole, in the orientation it was stored. If the author shrank an image before making the PDF, that smaller version is all the file holds.",
     },
     {
       q: "Why were no images found at all?",

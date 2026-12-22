@@ -216,12 +216,12 @@ export function ExtractImagesEditor({
           <InfoTile
             icon={Images}
             title="The real images"
-            body="Embedded JPEGs are saved as-is; RGB, grayscale and palette images are rebuilt as PNGs with their transparency — at their native pixel size, not page screenshots."
+            body="Embedded JPEGs are saved as-is. Other images, JPEG 2000 and fax-style scans included, become PNGs with their transparency. No page screenshots."
           />
           <InfoTile
             icon={Layers}
             title="Honest about limits"
-            body="JPEG 2000, CCITT/JBIG2 fax, CMYK and inline images can't be recovered yet — they're listed as skipped, never faked. Transparency that can't be kept, such as a JPEG's, is flagged."
+            body="Spot-colour, stencil and inline images can't be recovered yet: they're listed as skipped, never faked. CMYK turned into RGB, or transparency a JPEG can't keep, is flagged."
           />
         </div>
       </RunnerSection>
@@ -287,7 +287,7 @@ export function ExtractionResult({
             </h3>
             <p className="text-muted text-sm">
               {skipped.length > 0 ? (
-                "This PDF's images are in formats this tool doesn't recover yet (see below), so nothing was extracted."
+                "This PDF has images, but none of them could be extracted. The reasons are below."
               ) : (
                 <>
                   No image objects were found in this PDF. Pictures drawn as
@@ -517,8 +517,8 @@ function ImageGrid({
 }
 
 /**
- * Images that WERE extracted but differ from how the PDF shows them (today:
- * saved without their transparency). Kept apart from `SkippedNote`, which
+ * Images that WERE extracted but differ from how the PDF stores or shows them:
+ * saved without their transparency, CMYK turned into RGB, cut to 8 bits. Kept apart from `SkippedNote`, which
  * counts images that were not extracted at all, so nothing is counted twice.
  */
 function ImageNotes({ images }: { images: ExtractedImage[] }) {

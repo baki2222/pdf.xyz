@@ -131,7 +131,7 @@ export const tools: Tool[] = [
     seoTitle: "Extract Images from a PDF",
     tagline: "Save the images embedded in a PDF.",
     description:
-      "Pull embedded JPEG and RGB/grayscale images out of a PDF at their original resolution — real image files, not page screenshots. Unsupported formats are skipped.",
+      "Pull the images embedded in a PDF out at their original resolution: JPEGs as stored, scans and most other images as PNG. Anything that can't be read is listed.",
     category: "organize",
     icon: "extractImages",
     processing: "client",
