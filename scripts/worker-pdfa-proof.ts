@@ -21,6 +21,9 @@ import {
   pdfaProofInput,
   runPdfAImageProof,
 } from "@/lib/workers/pdf-archive/image-proof";
+import { runPdfToPdfA } from "@/lib/workers/pdf-archive/engine";
+import { runRepair } from "@/lib/workers/pdf-structure/engine";
+import { nativePdfStructureDeps } from "@/lib/workers/pdf-structure/native";
 import { qpdfWroteOutput } from "@/lib/workers/qpdf-exit";
 import { provesPdfaUnicodeDocInfo } from "@/lib/workers/pdf-archive/docinfo-capability";
 
@@ -82,6 +85,40 @@ async function qpdfEncrypt(
 }
 
 /**
+ * The way on a cut-off PDF is given (audit wave 2 pdf-to-pdfa#7), end to end
+ * on this image: refused as `damaged` before Ghostscript, rebuilt by Repair
+ * PDF's own engine, and the rebuilt file then converts with every page.
+ */
+async function repairRoute(): Promise<boolean> {
+  const doc = await PDFDocument.create();
+  for (const n of [1, 2, 3])
+    doc.addPage([300, 300]).drawSquare({ x: 20, y: 20, size: n * 40 });
+  const whole = await doc.save({ useObjectStreams: false });
+  const cut = whole.slice(0, Buffer.from(whole).lastIndexOf("startxref"));
+  const deps = nativePdfArchiveDeps(process.env);
+  const refused = await runPdfToPdfA(cut, deps);
+  if (refused.ok || refused.kind !== "damaged") {
+    console.log(
+      `cut-off PDF: FAIL, answered ${refused.ok ? "ok" : refused.kind}`,
+    );
+    return false;
+  }
+  const repaired = await runRepair(cut, nativePdfStructureDeps(process.env));
+  if (!repaired.ok) {
+    console.log(`cut-off PDF: FAIL, Repair PDF answered ${repaired.kind}`);
+    return false;
+  }
+  const converted = await runPdfToPdfA(repaired.output, deps);
+  const pages = converted.ok
+    ? (await PDFDocument.load(converted.output)).getPageCount()
+    : 0;
+  console.log(
+    `cut-off PDF: ${pages === 3 ? "ok" : "FAIL"}, refused as damaged; after Repair PDF it converts with ${pages} of 3 pages`,
+  );
+  return pages === 3;
+}
+
+/**
  * The real runner with `-dAutoRotatePages` taken out of the argv it builds:
  * Ghostscript's default `/PageByPage`, the rotation check's positive control.
  * Only that one switch differs, so the control and the run under test are the
@@ -114,6 +151,10 @@ proofInputWithText()
       `carried title, author, subject and keywords (pdfaUnicodeDocInfo): ${carried ? "ok" : "FAIL"}`,
     );
     return code === 0 && !carried ? 1 : code;
+  })
+  .then(async (code) => {
+    const route = await repairRoute();
+    return code === 0 && !route ? 1 : code;
   })
   .then((code) => process.exit(code))
   .catch((error: Error) => {

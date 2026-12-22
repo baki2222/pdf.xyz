@@ -4,6 +4,7 @@ import { categories } from "../src/lib/tools/categories";
 import { getRunnerKind } from "../src/lib/pdf/registry";
 import { toolFamilies } from "../src/lib/tools/families";
 import { fileInput, waitForHydration } from "./helpers";
+import { WORD_PDF_TYPE_LABEL } from "../src/lib/workers/office-conversion/word-export";
 import { CONSENT_STORAGE_KEY } from "../src/lib/analytics/consent";
 import {
   FILE_TOOLS,
@@ -663,6 +664,36 @@ test.describe("360px, translatePageRange observed", () => {
     await expect(
       page.getByText("Leave empty for the whole document."),
     ).toBeVisible();
+    const { scrollWidth, phone } = await widest(page);
+    expect(scrollWidth).toBeLessThanOrEqual(phone);
+  });
+});
+
+/** Word to PDF's PDF type (audit wave 2 word-to-pdf#7), with its longest hint. */
+test.describe("360px, wordExportOptions observed", () => {
+  test.use({ viewport: { width: 360, height: 844 } });
+
+  test("/tools/word-to-pdf at 360px: the PDF type list fits the phone", async ({
+    page,
+  }) => {
+    await planStatus(page, ["ready"], {
+      ...READY_WORKER_STATUS,
+      wordExportOptions: true,
+    });
+    await page.addInitScript((key) => {
+      window.localStorage.setItem(key, "denied");
+    }, CONSENT_STORAGE_KEY);
+    await page.goto("/tools/word-to-pdf");
+    const input = fileInput(page);
+    await waitForHydration(input);
+    await input.setInputFiles((await payloadFor("DOCX"))!);
+    const list = page.getByLabel(WORD_PDF_TYPE_LABEL);
+    await expect(list).toBeVisible({ timeout: 15_000 });
+    await list.selectOption("pdfa-2b");
+    const rect = (await list.boundingBox())!;
+    expect(rect.x).toBeGreaterThanOrEqual(0);
+    expect(rect.x + rect.width).toBeLessThanOrEqual(360);
+    expect(rect.height).toBeGreaterThanOrEqual(44);
     const { scrollWidth, phone } = await widest(page);
     expect(scrollWidth).toBeLessThanOrEqual(phone);
   });
