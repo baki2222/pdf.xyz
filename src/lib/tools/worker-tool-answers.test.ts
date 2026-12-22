@@ -85,6 +85,7 @@ import {
   SHEET_NEGATIVE_EXAMPLES,
   SHEET_NOTE_MARK_EXAMPLE,
 } from "@/lib/jobs/sheet-number-examples";
+import { STATEMENT_CAPITALS } from "@/lib/guides/statement-cells";
 import { flowText, type PdfFlowText } from "@/lib/workers/pdf-text/flow";
 import { parseBboxFlow, parseBboxLayout } from "@/lib/workers/pdf-text/parse";
 import { PdfTextExecError } from "@/lib/workers/pdf-text/errors";
@@ -721,17 +722,31 @@ describe("which dates become real dates is said one way on every page and guide"
   const SAYS_REAL_DATE = [
     /\b(?:becomes?|is|are|(?:is|are) stored as|turns? into|as) (?:a )?real dates?\b/i,
     /\bdates? that (?:cannot|can't|can not) be read two ways\b/i,
+    // Without the word "real": "is stored as a date", "becomes a date Excel
+    // can sort", "converted to Excel dates" (review, 2026-12-23).
+    /\b(?:becomes?|(?:is|are) (?:stored|saved|read|written) as|(?:is|are) (?:converted|turned) (?:in)?to|turns? into) (?:an? )?(?:(?:real|true|proper) )?(?:Excel )?dates?\b/i,
   ];
   const SHIPPED = [
     "and a date that cannot be read two ways, such as 2026-01-05 or 12 March 2024, becomes a real date.",
     "A date that cannot be read two ways, such as 2026-01-05 or 12 March 2024, is stored as a real date.",
     "Yes, in tables.xlsx, when a cell holds exactly one number such as 1,250.00, and a date such as 2026-01-05 is a real date.",
     "A date becomes a real date only when it is written like 2026-01-05, or as the day, the month's English name written as Jan or January, and a four-digit year, like 05 Jan 2026 or 5 January 2026.",
+    "A month in capitals counts too: 05 JAN 2026 becomes a date, and Excel shows it as 05 Jan 2026.",
   ];
   const says = (text: string) => SAYS_REAL_DATE.some((p) => p.test(text));
-  /** The text with the shared rule taken out says nothing more about it. */
-  const ownWording = (text: string) =>
-    says(text.replaceAll(SHEET_DATE_RULE, ""));
+  /**
+   * The text with the shared rule taken out says nothing more about it. The
+   * capitals sentence is taken out only where the bank-statement guide says
+   * it: bank-statement-guide.test.ts holds that one to the workbook.
+   */
+  const ownWording = (text: string, held: readonly string[] = []) =>
+    says(
+      [SHEET_DATE_RULE, ...held].reduce((t, s) => t.replaceAll(s, ""), text),
+    );
+  const heldBy = (at: string) =>
+    at === "guide how-to-convert-a-bank-statement-pdf-to-excel"
+      ? [STATEMENT_CAPITALS]
+      : [];
 
   it("CORPUS: every shipped sentence is caught, and every pattern catches one", () => {
     for (const s of SHIPPED) expect(ownWording(s), s).toBe(true);
@@ -754,9 +769,13 @@ describe("which dates become real dates is said one way on every page and guide"
     ];
     // Health: the whole catalogue is read, not a page or two.
     expect(texts.length).toBeGreaterThanOrEqual(80);
-    expect(texts.filter((t) => ownWording(t.text)).map((t) => t.at)).toEqual(
-      [],
-    );
+    expect(
+      texts.filter((t) => ownWording(t.text, heldBy(t.at))).map((t) => t.at),
+    ).toEqual([]);
+    // The one exemption is in use: without it that guide is caught.
+    expect(texts.filter((t) => ownWording(t.text)).map((t) => t.at)).toEqual([
+      "guide how-to-convert-a-bank-statement-pdf-to-excel",
+    ]);
     expect(
       texts.filter((t) => t.text.includes(SHEET_DATE_RULE)).map((t) => t.at),
     ).toEqual(

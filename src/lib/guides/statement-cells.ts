@@ -43,6 +43,7 @@ export const STATEMENT_TEXT_CODES = ["BDT", "Tk"] as const;
 export const STATEMENT_TEXT_DATES = [
   "05-Jan-26",
   "05.01.2026",
+  "5th January 2026",
   XLSX_TEXT_EXAMPLE,
 ] as const;
 

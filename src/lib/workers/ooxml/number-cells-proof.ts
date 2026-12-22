@@ -16,7 +16,7 @@
  *
  * The defect each row catches is the image before the feature: every one of
  * the first five number rows came back as an inline string (`₹1,25,000.00`
- * text, `SUM` = 0), which a check of "a valid XLSX" passes. The last four
+ * text, `SUM` = 0), which a check of "a valid XLSX" passes. The last five
  * rows were added on 2026-12-23 with the bank-statement spellings
  * (`05-Jan-2026` and the like); an image older than that returns them as text.
  */
@@ -29,8 +29,14 @@ import {
 } from "@/lib/jobs/sheet-number-examples";
 import type { SheetRead } from "./sheet-read";
 
-const [ISO_DATE, YEAR_SLASH_DATE, HYPHEN_DATE, , NAMED_DATE, MONTH_FIRST_DATE] =
-  SHEET_DATE_EXAMPLES;
+const [
+  ISO_DATE,
+  YEAR_SLASH_DATE,
+  HYPHEN_DATE,
+  SLASH_NAME_DATE,
+  NAMED_DATE,
+  MONTH_FIRST_DATE,
+] = SHEET_DATE_EXAMPLES;
 
 /** The slashed date: the 5th of January or the 1st of May, so text. */
 export const SHEET_AMBIGUOUS_DATE = "05/01/2026";
@@ -49,6 +55,7 @@ export const NUMBER_CELL_ROWS: readonly (readonly [string, string])[] = [
   ["Capitals date", SHEET_CAPITALS_DATE.printed],
   ["Month first", MONTH_FIRST_DATE],
   ["Year slash", YEAR_SLASH_DATE],
+  ["Slash name", SLASH_NAME_DATE],
 ];
 
 export type NumberCellExpectation =
@@ -120,6 +127,12 @@ export const NUMBER_CELL_EXPECTED: Record<string, NumberCellExpectation> = {
     shows: "the date as printed",
     // Escaped: a bare slash becomes the reader's own region's separator.
     format: (code) => code === "yyyy\\/mm\\/dd",
+  },
+  "Slash name": {
+    type: "number",
+    value: "46027",
+    shows: "the date as printed",
+    format: (code) => code === "dd\\/mmm\\/yyyy",
   },
 };
 

@@ -101,6 +101,15 @@ describe("parseSheetNumber — a number only when the WHOLE text is one", () => 
     ["January 5 2026", "46027", "mmmm d yyyy"],
     ["5 march 2026", "46086", "d mmmm yyyy"],
     ["5 Sept 2026", "46270", "d mmm yyyy"],
+    // A leap day by name, and years outside this decade.
+    ["29-Feb-2024", "45351", "d-mmm-yyyy"],
+    ["Feb 29, 2024", "45351", "mmm d, yyyy"],
+    ["05-Jan-1998", "35800", "dd-mmm-yyyy"],
+    // A no-break space or a typographic hyphen looks like the plain one.
+    ["05\u00A0Jan\u00A02026", "46027", "dd mmm yyyy"],
+    ["05\u202FJan\u202F2026", "46027", "dd mmm yyyy"],
+    ["05\u2010Jan\u20102026", "46027", "dd-mmm-yyyy"],
+    ["2026\u201101\u201105", "46027", "yyyy-mm-dd"],
   ];
   const TEXTS = [
     "",
@@ -205,7 +214,7 @@ describe("parseSheetNumber — a number only when the WHOLE text is one", () => 
     },
   );
 
-  it("every accepted spelling, for every month, reads back from the workbook as its own day and shows as printed", async () => {
+  it("every accepted spelling, for every month and in four decades, reads back from the workbook as its own day and shows as printed", async () => {
     // Built from the parts of the rule, with the day kept beside each
     // spelling, so nothing here asks the writer what the date is.
     const MONTHS = [
@@ -223,8 +232,9 @@ describe("parseSheetNumber — a number only when the WHOLE text is one", () => 
       "December",
     ];
     const title = (s: string) => s[0]!.toUpperCase() + s.slice(1).toLowerCase();
+    const YEARS = [1998, 2019, 2026, 2031];
     const cells: { text: string; shown: string; date: number[] }[] = [];
-    MONTHS.forEach((full, i) => {
+    const everyMonth = (year: number) => (full: string, i: number) => {
       const month = i + 1;
       const mm = String(month).padStart(2, "0");
       const spelled = [full, full.slice(0, 3)];
@@ -235,25 +245,28 @@ describe("parseSheetNumber — a number only when the WHOLE text is one", () => 
         n.toLowerCase(),
       ]);
       for (const day of ["5", "05", "28"]) {
-        const date = [2026, month, Number(day)];
+        const date = [year, month, Number(day)];
         const add = (text: string, shown = text) =>
           cells.push({ text, shown, date });
         if (day.length === 2) {
-          add(`2026-${mm}-${day}`);
-          add(`2026/${mm}/${day}`);
+          add(`${year}-${mm}-${day}`);
+          add(`${year}/${mm}/${day}`);
         }
         for (const name of names) {
           // Excel has no code for a month in capitals, nor for "Sept".
           const as = title(name) === "Sept" ? "Sep" : title(name);
           for (const sep of [" ", "-", "/"])
-            add([day, name, 2026].join(sep), [day, as, 2026].join(sep));
-          add(`${name} ${day}, 2026`, `${as} ${day}, 2026`);
-          add(`${name} ${day} 2026`, `${as} ${day} 2026`);
+            add([day, name, year].join(sep), [day, as, year].join(sep));
+          add(`${name} ${day}, ${year}`, `${as} ${day}, ${year}`);
+          add(`${name} ${day} ${year}`, `${as} ${day} ${year}`);
         }
       }
-    });
+    };
+    for (const year of YEARS) MONTHS.forEach(everyMonth(year));
     // Health: 12 months x 3 days x 6 names x 5 shapes, Sept, and the figures.
-    expect(cells.length).toBe(12 * 3 * 6 * 5 + 3 * 3 * 5 + 12 * 2 * 2);
+    expect(cells.length).toBe(
+      YEARS.length * (12 * 3 * 6 * 5 + 3 * 3 * 5 + 12 * 2 * 2),
+    );
     const sheet = await readXlsxSheet(
       await buildWorkbook([{ name: "S", rows: cells.map((c) => [c.text]) }]),
     );
@@ -314,6 +327,79 @@ describe("parseSheetNumber — a number only when the WHOLE text is one", () => 
     expect(xml).toContain('formatCode="&quot;$&quot;0.00"');
     expect(xml).toContain('formatCode="0.0%"');
     expect(xml).toContain('<cellXfs count="3">');
+  });
+
+  /**
+   * Excel clips text that is wider than its column; a number or a date that
+   * is wider is replaced by ########. A new column is 8.43 characters wide.
+   * Until 2026-12-23 the writer named no widths, so a file opened with every
+   * date, `1,234,567.89`, `₹1,25,000.00` and `(1,250.00)` as hashes.
+   *
+   * `needs` was MEASURED in desktop Excel (Calibri 11, 2026-12-23): the
+   * narrowest column, in steps of 0.25, at which the cell shows its value.
+   * The last two are the same dates in a Greek and a French Excel, whose
+   * month names are longer than the printed English ones.
+   */
+  const NEEDS: readonly (readonly [string, number])[] = [
+    ["2026-01-05", 9.5],
+    ["05-Jan-2026", 10.25],
+    ["05/Jan/2026", 10.5],
+    ["28-May-2026", 11.25],
+    ["Jan 05, 2026", 10.25],
+    ["12 March 2024", 12.25],
+    ["28 September 2026", 16.75],
+    ["1,234,567.89", 10.75],
+    ["₹1,25,000.00", 11],
+    ["(1,250.00)", 8.5],
+    ["123456789012345", 15],
+    ["05 February 2026", 19],
+    ["05-Feb-2026", 11.5],
+  ];
+  /** The width each column gets, by its 1-based number. */
+  const widthsOf = (xml: string) =>
+    new Map(
+      [
+        ...xml.matchAll(
+          /<col min="(\d+)" max="(\d+)" width="([\d.]+)" customWidth="1"\/>/g,
+        ),
+      ].map((m) => {
+        expect(m[1]).toBe(m[2]);
+        return [Number(m[1]), Number(m[3])] as const;
+      }),
+    );
+
+  it("a column with a number or a date is as wide as Excel needs to show it", () => {
+    const xml = worksheetXml([NEEDS.map(([text]) => text)], new SheetStyles());
+    const widths = widthsOf(xml);
+    const tooNarrow = NEEDS.flatMap(([text, needs], i) => {
+      expect(parseSheetNumber(text), text).not.toBeNull();
+      const width = widths.get(i + 1) ?? 8.43;
+      return width >= needs ? [] : [`${text}: ${width}, needs ${needs}`];
+    });
+    expect(tooNarrow).toEqual([]);
+    // The schema's order: the widths come before the cells.
+    expect(xml).toMatch(
+      /<worksheet [^>]*><cols><col [\s\S]*<\/cols><sheetData>/,
+    );
+  });
+
+  it("the widest number of a column decides, wherever it stands; text columns and short numbers keep Excel's own width", () => {
+    const xml = worksheetXml(
+      [
+        ["Date", "Description of the payment", "Qty", null, "Amount"],
+        ["05-Jan-2026", "Rent for the month of January", "2", null, "980.25"],
+        ["28 September 2026", "x", "13", null, "1,234,567.89"],
+        ["05-Jan-2026", "x", "4", null, "7"],
+      ],
+      new SheetStyles(),
+    );
+    const widths = widthsOf(xml);
+    expect([...widths.keys()]).toEqual([1, 5]);
+    expect(widths.get(1)).toBeGreaterThanOrEqual(16.75);
+    expect(widths.get(5)).toBeGreaterThanOrEqual(10.75);
+    expect(worksheetXml([["only text", "3"]], new SheetStyles())).not.toContain(
+      "<col",
+    );
   });
 
   it("drops characters XML cannot carry instead of writing a file Excel refuses", () => {

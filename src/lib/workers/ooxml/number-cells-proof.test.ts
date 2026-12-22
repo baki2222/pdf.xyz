@@ -10,6 +10,10 @@
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import {
+  SHEET_CAPITALS_DATE,
+  SHEET_DATE_EXAMPLES,
+} from "@/lib/jobs/sheet-number-examples";
+import {
   NUMBER_CELL_EXPECTED,
   NUMBER_CELL_ROWS,
   numberCellProblems,
@@ -44,6 +48,15 @@ function textOnlySheet(rows: readonly (readonly string[])[]): string {
 }
 
 describe("numberCellProblems", () => {
+  it("every date the pages name is a row the proof sends", () => {
+    const sent = NUMBER_CELL_ROWS.map(([, text]) => text);
+    expect(
+      [...SHEET_DATE_EXAMPLES, SHEET_CAPITALS_DATE.printed].filter(
+        (text) => !sent.includes(text),
+      ),
+    ).toEqual([]);
+  });
+
   it("POSITIVE: the shared writer's sheet of the proof's rows has none", async () => {
     const styles = new SheetStyles();
     const xml = worksheetXml(NUMBER_CELL_ROWS, styles);

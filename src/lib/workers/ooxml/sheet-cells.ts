@@ -177,7 +177,11 @@ const monthCode = (name: string) =>
  * The month name is full, three letters or `Sept`, in any letter case. The
  * format shows the date as printed, except that Excel has no code for
  * capitals or for `Sept`: `05 JAN 2026` shows as `05 Jan 2026`, and
- * `5 Sept 2026` as `5 Sep 2026`.
+ * `5 Sept 2026` as `5 Sep 2026`. An Excel in another language writes the
+ * month in that language (`5-Mrz-2026` in German).
+ *
+ * A no-break space or a typographic hyphen is read as the plain one it
+ * looks like; a dash is not a hyphen, and stays text.
  *
  * `05/01/2026` is the 5th of January in one country and the 1st of May in
  * another, so it stays text, as do two-digit years, mixed separators, dots,
@@ -185,7 +189,10 @@ const monthCode = (name: string) =>
  * title-case names between single spaces were dates, so the usual spellings
  * of a bank statement stayed text while the pages said they did not.
  */
-function parseSheetDate(text: string): SheetNumber | null {
+function parseSheetDate(printed: string): SheetNumber | null {
+  const text = printed
+    .replace(/[\u00A0\u202F]/g, " ")
+    .replace(/[\u2010\u2011]/g, "-");
   let year: string, name: string, day: string, format: string;
   let month: number;
   let m: RegExpExecArray | null;
@@ -341,12 +348,12 @@ export function stylesRelationship(id: string): string {
 }
 
 /** One cell: a number when the whole text is one, otherwise the text itself. */
-export function sheetCell(
+function sheetCell(
   ref: string,
   text: string,
+  number: SheetNumber | null,
   styles: SheetStyles,
 ): string {
-  const number = parseSheetNumber(text);
   if (number) {
     const style = styles.styleFor(number.format);
     return `<c r="${ref}" s="${style}"><v>${number.value}</v></c>`;
@@ -354,23 +361,62 @@ export function sheetCell(
   return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xmlEscape(text)}</t></is></c>`;
 }
 
+/** The width Excel gives a column that names none, in digits of its font. */
+const DEFAULT_COLUMN_WIDTH = 8.43;
+
+/**
+ * The column width a number needs. Excel clips text that is too wide, but it
+ * replaces a number or a date that is too wide with `########`, and it does
+ * not widen a column when it opens a file. Until 2026-12-23 no width was
+ * written, so every date and `1,234,567.89` opened as hashes.
+ *
+ * Two characters beside the printed length cover the cell's padding; four
+ * where a month is named, because another language's name can be longer
+ * (measured in Excel: Greek needs 19 for `05 February 2026`).
+ */
+const numberWidth = (text: string, { format }: SheetNumber) =>
+  text.length + (format.includes("mmm") ? 4 : 2);
+
+/** `<cols>` for the columns whose widest number does not fit by default. */
+function columnsXml(widths: ReadonlyMap<number, number>): string {
+  const cols = [...widths]
+    .filter(([, width]) => width > DEFAULT_COLUMN_WIDTH)
+    .sort(([a], [b]) => a - b)
+    .map(
+      ([index, width]) =>
+        // 255 is the widest column Excel opens.
+        `<col min="${index + 1}" max="${index + 1}" width="${Math.min(width, 255)}" customWidth="1"/>`,
+    )
+    .join("");
+  return cols && `<cols>${cols}</cols>`;
+}
+
 /**
  * A worksheet from rows of cells. An empty or missing cell writes nothing, so
- * it stays empty IN ITS OWN COLUMN — the index in the row is the column.
+ * it stays empty IN ITS OWN COLUMN — the index in the row is the column. A
+ * column that holds a number too wide for the default gets its own width.
  */
 export function worksheetXml(
   rows: readonly (readonly (string | null | undefined)[])[],
   styles: SheetStyles,
 ): string {
+  const widths = new Map<number, number>();
   const sheetData = rows
     .map((row, ri) => {
       const cells = row
-        .map((text, ci) =>
-          text ? sheetCell(`${columnRef(ci)}${ri + 1}`, text, styles) : "",
-        )
+        .map((text, ci) => {
+          if (!text) return "";
+          const number = parseSheetNumber(text);
+          if (number)
+            widths.set(
+              ci,
+              Math.max(widths.get(ci) ?? 0, numberWidth(text, number)),
+            );
+          return sheetCell(`${columnRef(ci)}${ri + 1}`, text, number, styles);
+        })
         .join("");
       return `<row r="${ri + 1}">${cells}</row>`;
     })
     .join("");
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="${SHEET_MAIN_NS}"><sheetData>${sheetData}</sheetData></worksheet>`;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="${SHEET_MAIN_NS}">${columnsXml(widths)}<sheetData>${sheetData}</sheetData></worksheet>`;
 }
