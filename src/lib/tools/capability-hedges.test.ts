@@ -126,6 +126,7 @@
 import { describe, expect, it } from "vitest";
 import { tools } from "@/lib/tools";
 import { guides } from "@/lib/guides";
+import { PDF_OPEN_PASSWORD_TOOLS } from "@/lib/jobs/pdf-open-password";
 import {
   buildHeartbeat,
   emptyCapabilities,
@@ -655,6 +656,16 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     // Members pinned in "the ocrOwnerPassword subject".
     subject:
       /\bOCR\b[^.]{0,200}\bowner (?:\(permissions\) )?password\b|\bowner (?:\(permissions\) )?password\b[^.]{0,200}\bOCR\b|\bOwner password field\b/i,
+    catalogueCopy: true,
+  },
+  pdfOpenPassword: {
+    // Added 2026-12-23 with the key (audit wave 2 pdf-to-word#8,
+    // pdf-to-powerpoint#7, extract-tables#6). The sentences that name the
+    // field, or that say a conversion takes the password that opens the PDF.
+    // TRUE: the four pages' FAQ answers and two guides say the field appears
+    // when our server can use the password, and what to do when it does not.
+    // Members pinned in "the pdfOpenPassword subject".
+    subject: /\bPDF password field\b/,
     catalogueCopy: true,
   },
   requestSignatureLabels: {
@@ -2139,6 +2150,40 @@ describe("the ocrOwnerPassword subject (competitor-audit backlog #11, 2026-11-17
     expect(promise).toMatch(
       /keeps the author's restrictions and owner password \(except that screen readers are always allowed to read it\)/,
     );
+  });
+});
+
+describe("the pdfOpenPassword subject (2026-12-23)", () => {
+  it("reaches each of the four tools' FAQ answers (members printed, bounded)", () => {
+    const found = COPY.filter((entry) =>
+      SUBJECTS.pdfOpenPassword!.subject.test(entry.text),
+    ).map((entry) => `${entry.slug} ${entry.where}`);
+    expect(found.length, found.join("\n")).toBeLessThan(16);
+    for (const tool of PDF_OPEN_PASSWORD_TOOLS)
+      expect(
+        found.some((m) => m.startsWith(`${tool} `)),
+        `${tool}\n${found.join("\n")}`,
+      ).toBe(true);
+  });
+
+  it("positive control: a planted deferral is reported", () => {
+    const planted: CopyEntry = {
+      slug: "pdf-to-word",
+      where: "faqs[7].a",
+      text: "A PDF password field is coming soon.",
+    };
+    expect(
+      hedgeOffenders([planted], []).some((line) =>
+        line.includes('hedges "pdfOpenPassword"'),
+      ),
+    ).toBe(true);
+  });
+
+  it("the operations promise is positive", () => {
+    expect(
+      ADVERTISED_WORKER_CAPABILITIES.find((c) => c.key === "pdfOpenPassword")
+        ?.promise,
+    ).toMatch(/password/);
   });
 });
 

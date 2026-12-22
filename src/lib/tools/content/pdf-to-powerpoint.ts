@@ -1,4 +1,5 @@
 import type { ToolContent } from "./types";
+import { PDF_OPEN_PASSWORD_LABEL } from "@/lib/jobs/pdf-open-password";
 import { DEFAULT_RETENTION } from "@/lib/jobs/types";
 import { WORKER_FILE_CEILING } from "@/lib/tools/file-ceilings";
 import { WORD_OCR_LABEL } from "@/lib/jobs/pdf-office-export";
@@ -287,7 +288,7 @@ const content: ToolContent = {
       // until the 2026-11-29 review), held to the worker's own clamped
       // deadlines by scan-deadline.test.ts.
       q: "Can I convert a password-protected, damaged or very long PDF?",
-      a: `Not if the PDF asks for a password when you open it. Our server is given no password, so the job stops with a message saying the PDF is password-protected, and the page links you to Unlock PDF. If you know the password, remove it there (Unlock PDF cannot recover a password you lack), then convert the unlocked copy here. A damaged PDF is different. If its structure cannot be read, our server first rebuilds the file the way Repair PDF does and converts the rebuilt copy, and the note beside the download says so. If it cannot be rebuilt into a file our server can read, it is not converted, and the message suggests Repair PDF. A PDF whose structure reads but whose page content is damaged is converted, and on such a page a picture can be left out with no note. ${LONG_PDF}`,
+      a: `A PDF that asks for a password when you open it converts if you know that password. Add it on its own, and a ${PDF_OPEN_PASSWORD_LABEL} field appears when our server can use the password: type it and press Export PPTX. The presentation has no password. With no password typed, the job stops with a message saying the PDF is password-protected, and the page links you to Unlock PDF, which can remove a password you know but cannot recover one you lack. A damaged PDF is different. If its structure cannot be read, our server first rebuilds the file the way Repair PDF does and converts the rebuilt copy, and the note beside the download says so. If it cannot be rebuilt into a file our server can read, it is not converted, and the message suggests Repair PDF. A PDF whose structure reads but whose page content is damaged is converted, and on such a page a picture can be left out with no note. ${LONG_PDF}`,
     },
     {
       q: "Is my PDF kept after the conversion?",

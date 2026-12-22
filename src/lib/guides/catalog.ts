@@ -32,6 +32,7 @@ import {
 } from "@/lib/pdf/page-geometry";
 import { HYBRID_WORKER_STEP } from "@/lib/tools/processing";
 import { DEFAULT_RETENTION } from "@/lib/jobs/types";
+import { PDF_OPEN_PASSWORD_LABEL } from "@/lib/jobs/pdf-open-password";
 import { OCR_LANGUAGES, MAX_OCR_LANGUAGES } from "@/lib/jobs/ocr";
 import {
   TRANSLATE_OCR_CHARGE_SENTENCE,
@@ -3479,11 +3480,11 @@ export const guides: Guide[] = [
       },
       {
         question: "Can I convert a password-protected PDF?",
-        answer: `Not while it asks for a password to open: the job stops with a message and a link to ${nameOf("unlock-pdf")}. Remove the password there with the password you know, then convert the unlocked copy.`,
+        answer: `Yes, if you know its password. Add the PDF on its own and type the password in the ${PDF_OPEN_PASSWORD_LABEL} field that appears; the presentation has no password. If the field does not appear, remove the password with ${nameOf("unlock-pdf")} first, then convert the unlocked copy.`,
       },
     ],
     published: "2026-10-29",
-    updated: "2026-11-29",
+    updated: "2026-12-22",
   },
   {
     slug: "how-to-convert-word-to-pdf",
@@ -7138,7 +7139,7 @@ export const guides: Guide[] = [
         heading: "Scanned statements and passwords",
         body: [
           `A scanned or photographed statement holds pictures of its words, not text. Tick “${WORD_OCR_LABEL}” before you press Extract tables and pick the statement's languages: our server reads the words first with ${nameOf("ocr-pdf")}'s engine and looks for the table in the same job. Recognition can misread a figure, so check every one against the paper.`,
-          `If the statement asks for a password when you open it, the job stops with a message that sends you to ${nameOf("unlock-pdf")}: remove the password there first, then extract the tables from the unlocked copy. ${nameOf("unlock-pdf")} also runs on our secure server.`,
+          `If the statement asks for a password when you open it, type that password in the ${PDF_OPEN_PASSWORD_LABEL} field that appears under the file, then press Extract tables. The Excel and CSV files have no password. If the field does not appear, or you leave it empty, the job stops with a message that sends you to ${nameOf("unlock-pdf")}, which also runs on our secure server: remove the password there first, then extract the tables from the unlocked copy.`,
         ],
       },
       {
@@ -7173,7 +7174,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-12-06",
-    updated: "2026-12-06",
+    updated: "2026-12-22",
   },
   // Added 2026-12-06 (audit catalogue-missing-tools#11): a "make an
   // electronic signature" page on Sign PDF's own signature panel. Its title
