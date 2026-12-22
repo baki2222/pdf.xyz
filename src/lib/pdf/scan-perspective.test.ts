@@ -1,0 +1,260 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+import { gridErrors, gridScene, type Scene } from "@/tests/scan-scene";
+import {
+  WHOLE_PHOTO,
+  cropRegion,
+  isUsableCorners,
+  isWholePhoto,
+  straightenPixels,
+  straightenedSize,
+  turnCorners,
+  type ScanCorners,
+} from "./scan-perspective";
+import { suggestCorners } from "./scan-page-edges";
+
+/**
+ * Scan to PDF's corner straightening (audit scan-to-pdf#1), on a photo a
+ * pinhole camera drew (`src/tests/scan-scene.ts`), so the mapping is checked
+ * against real perspective and not against its own inverse.
+ */
+
+const q = (...n: number[]): ScanCorners =>
+  [0, 1, 2, 3].map((i) => ({
+    x: n[i * 2]!,
+    y: n[i * 2 + 1]!,
+  })) as unknown as ScanCorners;
+
+const grayOf = (rgba: ArrayLike<number>) =>
+  Uint8Array.from({ length: rgba.length / 4 }, (_, i) => rgba[i * 4]!);
+
+const straighten = (scene: Scene, corners: ScanCorners) => {
+  const size = straightenedSize(corners, scene.width, scene.height, 2400);
+  const rgba = straightenPixels(
+    scene.rgba,
+    scene.width,
+    scene.height,
+    corners.map((p) => ({
+      x: p.x * scene.width,
+      y: p.y * scene.height,
+    })) as unknown as ScanCorners,
+    size.width,
+    size.height,
+  );
+  return { ...size, gray: grayOf(rgba) };
+};
+
+describe("straightenPixels", () => {
+  const scene = gridScene();
+
+  it("makes the grid's lines straight, parallel and evenly spaced", () => {
+    const page = straighten(scene, scene.corners);
+    const { skew, off } = gridErrors(page.gray, page.width, page.height);
+    // 0.15% of the page is about 2 px here.
+    expect(skew).toBeLessThan(0.0015);
+    expect(off).toBeLessThan(0.0025);
+    // The desk is gone: every corner of the page is paper.
+    for (const [x, y] of [
+      [3, 3],
+      [page.width - 4, 3],
+      [page.width - 4, page.height - 4],
+      [3, page.height - 4],
+    ] as const)
+      expect(page.gray[y * page.width + x]).toBeGreaterThan(200);
+  });
+
+  it("control: a plain rectangular crop of the same page leaves the lines leaning", () => {
+    const xs = scene.corners.map((p) => p.x);
+    const ys = scene.corners.map((p) => p.y);
+    const [l, r, t, b] = [
+      Math.min(...xs),
+      Math.max(...xs),
+      Math.min(...ys),
+      Math.max(...ys),
+    ];
+    const page = straighten(scene, q(l, t, r, t, r, b, l, b));
+    expect(gridErrors(page.gray, page.width, page.height).skew).toBeGreaterThan(
+      0.02,
+    );
+  });
+
+  it("with the corners at the photo's own corners, returns the photo's pixels", () => {
+    const w = 5;
+    const h = 4;
+    const rgba = Uint8ClampedArray.from({ length: w * h * 4 }, (_, i) =>
+      i % 4 === 3 ? 255 : (i * 7) % 256,
+    );
+    expect(
+      straightenPixels(rgba, w, h, q(0, 0, w, 0, w, h, 0, h), w, h),
+    ).toEqual(rgba);
+  });
+});
+
+describe("sizes", () => {
+  it("takes the longer of each pair of opposite sides, in the photo's pixels", () => {
+    expect(
+      straightenedSize(q(0.1, 0, 0.9, 0, 1, 1, 0, 1), 1000, 500, 2400),
+    ).toEqual({ width: 1000, height: 510 });
+  });
+
+  it("caps the long side, and never enlarges", () => {
+    expect(straightenedSize(WHOLE_PHOTO, 8000, 6000, 2400)).toEqual({
+      width: 2400,
+      height: 1800,
+    });
+    expect(straightenedSize(WHOLE_PHOTO, 80, 60, 2400)).toEqual({
+      width: 80,
+      height: 60,
+    });
+  });
+
+  it("reads only the part of the photo the corners enclose, at the page's scale", () => {
+    // A quarter of a 48 MP photo: not 192 MB of pixels.
+    const region = cropRegion(
+      q(0.25, 0.25, 0.75, 0.25, 0.75, 0.75, 0.25, 0.75),
+      8000,
+      6000,
+      2400,
+    );
+    expect(region.source).toEqual({
+      x: 2000,
+      y: 1500,
+      width: 4000,
+      height: 3000,
+    });
+    expect(region.width).toBe(2400);
+    expect(region.height).toBe(1800);
+    expect(region.corners[0]).toEqual({ x: 0, y: 0 });
+    expect(region.corners[2]).toEqual({ x: 2400, y: 1800 });
+  });
+});
+
+describe("corners that make no page are refused", () => {
+  it("takes a square, a keystone and a small receipt", () => {
+    expect(isUsableCorners(WHOLE_PHOTO)).toBe(true);
+    expect(isUsableCorners(q(0.3, 0.1, 0.7, 0.1, 0.95, 0.9, 0.05, 0.9))).toBe(
+      true,
+    );
+    expect(isUsableCorners(q(0.4, 0.4, 0.5, 0.4, 0.5, 0.6, 0.4, 0.6))).toBe(
+      true,
+    );
+  });
+
+  it.each([
+    ["crossed", q(0.9, 0.1, 0.1, 0.1, 0.9, 0.9, 0.1, 0.9)],
+    ["mirrored", q(1, 0, 0, 0, 0, 1, 1, 1)],
+    ["dented", q(0, 0, 1, 0, 0.3, 0.3, 0, 1)],
+    ["flattened to a line", q(0, 0, 1, 0, 1, 0.001, 0, 0.001)],
+    ["tiny", q(0.5, 0.5, 0.52, 0.5, 0.52, 0.52, 0.5, 0.52)],
+    ["outside the photo", q(-0.2, 0, 1, 0, 1, 1, 0, 1)],
+    ["not numbers", q(Number.NaN, 0, 1, 0, 1, 1, 0, 1)],
+  ])("refuses %s", (_, corners) => {
+    expect(isUsableCorners(corners)).toBe(false);
+  });
+
+  it("refuses what is not four points at all (a damaged saved scan)", () => {
+    for (const bad of [undefined, null, 4, "x", [], [{ x: 0, y: 0 }], {}])
+      expect(isUsableCorners(bad)).toBe(false);
+  });
+});
+
+describe("turnCorners", () => {
+  it("a quarter turn clockwise moves each corner with the photo, and names them again from the top left", () => {
+    const turned = turnCorners(q(0.1, 0.2, 0.9, 0.1, 0.8, 0.7, 0.2, 0.9), 1);
+    // The photo's bottom left (0.2, 0.9) is now the top left.
+    expect(turned[0].x).toBeCloseTo(0.1);
+    expect(turned[0].y).toBeCloseTo(0.2);
+    expect(turned[1].x).toBeCloseTo(0.8);
+    expect(turned[1].y).toBeCloseTo(0.1);
+    expect(isUsableCorners(turned)).toBe(true);
+  });
+
+  it("turned and turned back, for every turn, is where it began", () => {
+    const from = q(0.1, 0.2, 0.9, 0.1, 0.8, 0.7, 0.2, 0.9);
+    for (const n of [0, 1, 2, 3] as const) {
+      const back = turnCorners(turnCorners(from, n), ((4 - n) % 4) as 0);
+      back.forEach((p, i) => {
+        expect(p.x).toBeCloseTo(from[i]!.x);
+        expect(p.y).toBeCloseTo(from[i]!.y);
+      });
+    }
+  });
+
+  it("knows the whole photo, whichever way it is turned", () => {
+    expect(isWholePhoto(WHOLE_PHOTO)).toBe(true);
+    expect(isWholePhoto(turnCorners(WHOLE_PHOTO, 3))).toBe(true);
+    expect(isWholePhoto(q(0.01, 0, 1, 0, 1, 1, 0, 1))).toBe(false);
+  });
+});
+
+describe("suggestCorners", () => {
+  const suggestFor = (scene: Scene) =>
+    suggestCorners(scene.rgba, scene.width, scene.height);
+
+  it.each([
+    ["the default angle", {}],
+    ["nearly straight above", { tiltX: 4, tiltY: 3, spin: -2 }],
+    ["turned on the desk", { spin: 24, distance: 640 }],
+    [
+      "tilted the other way",
+      { tiltX: -24, tiltY: 20, spin: -9, distance: 620 },
+    ],
+  ])("finds the page close to where it is: %s", (_, angle) => {
+    const scene = gridScene({ width: 240, height: 320, ...angle });
+    // Health: the whole sheet is in the photo.
+    for (const p of scene.corners.flatMap((c) => [c.x, c.y]))
+      expect(Math.abs(p - 0.5)).toBeLessThan(0.49);
+    const found = suggestFor(scene);
+    expect(found).not.toBeNull();
+    found!.forEach((p, i) => {
+      expect(Math.abs(p.x - scene.corners[i]!.x)).toBeLessThan(0.02);
+      expect(Math.abs(p.y - scene.corners[i]!.y)).toBeLessThan(0.02);
+    });
+  });
+
+  const flat = (w: number, h: number, at: (x: number, y: number) => number) =>
+    Uint8ClampedArray.from({ length: w * h * 4 }, (_, i) =>
+      i % 4 === 3 ? 255 : at((i >> 2) % w, Math.floor((i >> 2) / w)),
+    );
+
+  it("suggests nothing when it is not sure", () => {
+    // A page on a desk of almost its own brightness.
+    expect(suggestFor(gridScene({ width: 240, height: 320, desk: 222 }))).toBe(
+      null,
+    );
+    // The page fills the photo: text on paper, no desk.
+    expect(
+      suggestCorners(
+        flat(240, 320, (x, y) => (y % 16 < 4 && x > 20 && x < 220 ? 40 : 230)),
+        240,
+        320,
+      ),
+    ).toBeNull();
+    // Light falling away across the paper is not an edge.
+    expect(
+      suggestCorners(
+        flat(240, 320, (x) => 80 + (x / 240) * 160),
+        240,
+        320,
+      ),
+    ).toBeNull();
+    // A bright round lamp is not a page.
+    expect(
+      suggestCorners(
+        flat(240, 320, (x, y) =>
+          Math.hypot(x - 120, y - 160) < 80 ? 240 : 60,
+        ),
+        240,
+        320,
+      ),
+    ).toBeNull();
+    // One flat colour.
+    expect(
+      suggestCorners(
+        flat(24, 32, () => 128),
+        24,
+        32,
+      ),
+    ).toBeNull();
+  });
+});
