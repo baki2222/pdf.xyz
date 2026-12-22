@@ -25,6 +25,7 @@ import {
   WorkerRunButton,
 } from "./runner/runner-kit";
 import { ChosenFileTarget } from "./chosen-file-target";
+import { OfficeExportNextStep } from "./office-export-notices";
 import { jobBusyLabel, useWorkerJob, WorkerJobStatus } from "./worker-job";
 import { resumeSecurityJob } from "@/lib/workers/pdf-security-client";
 import { useStagedHandoff } from "./use-staged-handoff";
@@ -338,6 +339,10 @@ function ArchiveRunArea({ refuse }: { refuse: PickRefusal }) {
                 and Cancel are the shared hook's; the Unlock pointer below is
                 this tool's own next step for the one code it knows. */}
             <WorkerJobStatus job={job} />
+            {/* A cut-off PDF: Repair PDF, by the job's code (pdf-to-pdfa#7). */}
+            {outcome?.ok === false && (
+              <OfficeExportNextStep code={outcome.code} from="pdf-to-pdfa" />
+            )}
             {/* The worker can tell an open-password file from a broken one;
                 the user should not have to guess which Unlock tool that
                 means. */}

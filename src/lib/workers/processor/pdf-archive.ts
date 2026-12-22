@@ -11,6 +11,7 @@ import {
   type PdfArchiveRun,
 } from "../pdf-archive/engine";
 import { PDF_ARCHIVE_PASSWORD_REQUIRED_CODE } from "../pdf-archive/contract";
+import { OFFICE_EXPORT_ERROR_CODES } from "@/lib/jobs/office-export-results";
 import { parsePdfALevel } from "../pdf-archive/levels";
 import {
   processorFail,
@@ -54,6 +55,13 @@ function jobError(run: PdfArchiveFailure): JobError {
     case "invalid_pdf":
       return {
         code: "unprocessable_entity",
+        message: run.message,
+        retryable: false,
+      };
+    case "damaged":
+      // The code every panel links to Repair PDF (`OfficeExportNextStep`).
+      return {
+        code: OFFICE_EXPORT_ERROR_CODES.unreadable,
         message: run.message,
         retryable: false,
       };

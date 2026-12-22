@@ -1,4 +1,8 @@
-import { looksLikePdf } from "../compression/engine";
+import {
+  looksCompletePdf,
+  looksLikePdf,
+  looksRepairable,
+} from "../compression/engine";
 import { PDF_A_STANDARD } from "@/lib/jobs/pdfa-results";
 import {
   inspectPdfAMarkers,
@@ -127,6 +131,8 @@ export type PdfArchiveRun =
   | { ok: true; output: Uint8Array; meta: PdfArchiveResultMeta }
   | { ok: false; kind: "unsupported"; message: string }
   | { ok: false; kind: "invalid_pdf"; message: string }
+  /** A `%PDF-` header and no `%%EOF`: cut off. Its message names Repair PDF. */
+  | { ok: false; kind: "damaged"; message: string }
   | { ok: false; kind: "password_required"; message: string }
   | { ok: false; kind: "too_large"; limitBytes: number; message: string }
   | {
@@ -145,6 +151,14 @@ const unsupported = (): PdfArchiveRun => ({
 
 export const PASSWORD_REQUIRED_MESSAGE =
   "This PDF needs a password to open, so it can't be converted as it is. Unlock it first with Unlock PDF, then convert the unlocked copy to PDF/A.";
+
+/**
+ * "May be able to", measured in the worker image on 2026-12-23: Repair PDF
+ * rebuilt a PDF cut off after its trailer dictionary, and the repaired file
+ * then became PDF/A; it could not rebuild one cut off before it.
+ */
+const DAMAGED_MESSAGE =
+  "This PDF looks damaged or incomplete: its end is missing, so it may have been cut off. Download or copy it again if you can. If not, Repair PDF may be able to rebuild it; then convert the repaired file.";
 
 const FAILURE_MESSAGES: Record<PdfArchiveFailureReason, string> = {
   engine_exit:
@@ -209,13 +223,19 @@ export async function runPdfToPdfA(
     };
   }
   const validate = deps.validate ?? looksLikePdf;
-  if (!(await validate(input))) {
+  // The input floor is optimize-web's (`pdf-structure/engine.ts`): no header
+  // is not a PDF, and names no other tool because Repair PDF refuses the same
+  // bytes; a header with no `%%EOF` after it was cut off. Bytes after the end
+  // are allowed, unlike in the output: Ghostscript reads such a file.
+  if (!looksRepairable(input)) {
     return {
       ok: false,
       kind: "invalid_pdf",
       message: "The input could not be read as a PDF.",
     };
   }
+  if (!looksCompletePdf(input))
+    return { ok: false, kind: "damaged", message: DAMAGED_MESSAGE };
 
   let conversion: PdfAConversion;
   try {

@@ -57,6 +57,27 @@ describe("pdf-archive engine", () => {
     expect(gs.convertToPdfA).not.toHaveBeenCalled();
   });
 
+  // Audit wave 2 pdf-to-pdfa#7: a cut-off PDF and a file that is not a PDF
+  // were one answer, "could not be read as a PDF", with no way on.
+  it("tells a cut-off PDF from a file that is not one", async () => {
+    const gs = runner();
+    const cut = await runPdfToPdfA(PDF.slice(0, -7), { ghostscript: gs });
+    expect(cut).toMatchObject({ ok: false, kind: "damaged" });
+    if (!cut.ok) expect(cut.message).toMatch(/Repair PDF/);
+    const other = await runPdfToPdfA(NOT_PDF, { ghostscript: gs });
+    expect(other).toMatchObject({ ok: false, kind: "invalid_pdf" });
+    // Repair PDF refuses the same bytes, so this one must not send them there.
+    if (!other.ok) expect(other.message).not.toMatch(/repair/i);
+    expect(gs.convertToPdfA).not.toHaveBeenCalled();
+  });
+
+  it("CONTROL: a complete PDF with bytes after its end is converted, not called damaged", async () => {
+    const padded = new Uint8Array(PDF.length + 5000);
+    padded.set(PDF);
+    const run = await runPdfToPdfA(padded, { ghostscript: runner() });
+    expect(run.ok).toBe(true);
+  });
+
   it("enforces max input size", async () => {
     await expect(
       runPdfToPdfA(PDF, {
