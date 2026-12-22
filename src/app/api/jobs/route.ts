@@ -25,6 +25,7 @@ import {
   runningWorkerTranslatesPageRanges,
   runningWorkerReadsCsvImportOptions,
   runningWorkerOcrsWithOwnerPassword,
+  runningWorkerProves,
   runningWorkerTranslatesScans,
 } from "@/lib/workers/heartbeat";
 import { SUMMARIZE_PAGES_NOT_RUNNING_MESSAGE } from "@/lib/jobs/summarize-pages";
@@ -37,6 +38,10 @@ import {
   OCR_OWNER_PASSWORD_NOT_RUNNING_MESSAGE,
   carriesOcrOwnerPassword,
 } from "@/lib/jobs/ocr-owner-password";
+import {
+  carriesPdfOpenPassword,
+  PDF_OPEN_PASSWORD_NOT_RUNNING_MESSAGE,
+} from "@/lib/jobs/pdf-open-password";
 import { translateAsksForOcr } from "@/lib/jobs/translate-pdf";
 import {
   HTML_ZIP_ENTRY_OPTION,
@@ -240,6 +245,20 @@ export async function POST(request: Request): Promise<Response> {
   )
     return respond(
       apiError("not_implemented", OCR_OWNER_PASSWORD_NOT_RUNNING_MESSAGE),
+    );
+
+  // A CONVERSION CARRYING A LOCKED PDF'S PASSWORD IS ADMITTED ONLY WHEN THE
+  // RUNNING WORKER OPENS THE FILE WITH IT (audit wave 2 pdf-to-word#8,
+  // pdf-to-powerpoint#7, extract-tables#6) -- the same predicate the page's
+  // offer uses (`liveWorkerProves(…, "pdfOpenPassword")`). An image built before
+  // the feature drops the password and refuses the file as locked. Refused
+  // here, before the password is queued at all (these tools charge nothing).
+  if (
+    carriesPdfOpenPassword(parsed.value.tool, parsed.value.options) &&
+    !(await runningWorkerProves("pdfOpenPassword"))
+  )
+    return respond(
+      apiError("not_implemented", PDF_OPEN_PASSWORD_NOT_RUNNING_MESSAGE),
     );
 
   /**

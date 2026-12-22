@@ -85,6 +85,7 @@ export function emptyCapabilities(): HeartbeatCapabilities {
     docxTextTablesLoose: false,
     epubAnchorLinks: false,
     pptExportOptions: false,
+    pdfOpenPassword: false,
     pptShowAndTemplateInputs: false,
     translateZipPageHeadings: false,
     pptxCommonSlideSize: false,

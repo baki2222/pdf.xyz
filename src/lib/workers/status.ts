@@ -226,6 +226,13 @@ export interface WorkerStatus {
    * when true.
    */
   pptExportOptions?: boolean;
+  /**
+   * PDF to Word, PDF to Excel, PDF to PowerPoint and Extract Tables may take
+   * a locked PDF's password: true only while an OBSERVED heartbeat proves
+   * `pdfOpenPassword`, the predicate `POST /api/jobs` admits the option on. Their
+   * panels show the PDF password field only when true.
+   */
+  pdfOpenPassword?: boolean;
 }
 
 const NO_COMPRESS: CompressCapability = {
@@ -429,6 +436,8 @@ export function buildWorkerStatus(
     workerPanelFlags.sheetPageSetupAnyFormat === true;
   const pptExportOptions =
     workerObserved === true && workerPanelFlags.pptExportOptions === true;
+  const pdfOpenPassword =
+    workerObserved === true && workerPanelFlags.pdfOpenPassword === true;
 
   if (mode === "local-dev") {
     const engines = DEEP_COMPRESSION_TOOLS.filter((tool) => tools?.[tool]);
@@ -461,6 +470,7 @@ export function buildWorkerStatus(
       pdfaUnicodeDocInfo,
       sheetPageSetupAnyFormat,
       pptExportOptions,
+      pdfOpenPassword,
     };
   }
 
@@ -493,6 +503,7 @@ export function buildWorkerStatus(
       pdfaUnicodeDocInfo,
       sheetPageSetupAnyFormat,
       pptExportOptions,
+      pdfOpenPassword,
     };
   }
 
@@ -527,5 +538,6 @@ export function buildWorkerStatus(
     pdfaUnicodeDocInfo,
     sheetPageSetupAnyFormat,
     pptExportOptions,
+    pdfOpenPassword,
   };
 }

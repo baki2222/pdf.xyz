@@ -163,10 +163,15 @@ const int32le = (n: number): Uint8Array => {
  * shares no bytes with the tests' qpdf- and pypdf-made fixtures. `p` is for
  * tests that need another grant (a /P with bit 10 clear, which neither qpdf
  * nor the fixtures write at AES-256); the probe always uses the default.
+ * `openPassword` makes it need one to open: the other start-up probe
+ * (`./open-password-capability`) reads such a file.
  */
-export function restrictedProbePdf(p: number = PROBE_P): Uint8Array {
+export function restrictedProbePdf(
+  p: number = PROBE_P,
+  openPassword = "",
+): Uint8Array {
   const id = md5(latin1("pdf.xyz OCR owner-password probe"));
-  const user = padded(new Uint8Array(0));
+  const user = padded(latin1(openPassword));
   // Algorithm 3: /O from the owner password.
   const ownerKey = md5Rounds(padded(latin1(PROBE_OWNER_PASSWORD)));
   const o = rc4Rounds(ownerKey, user);

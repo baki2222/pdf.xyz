@@ -505,6 +505,15 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "PowerPoint to PDF converts PowerPoint Show and template files (.ppsx, .pps, .potx, .pot) like a deck, instead of refusing them as the wrong file type",
     proves: provenByFlag,
   },
+  pdfOpenPassword: {
+    label: "typed PDF password in the four conversions",
+    promise:
+      // Audit wave 2 pdf-to-word#8, pdf-to-powerpoint#7, extract-tables#6. The
+      // panels offer the PDF password field, and the job API admits the
+      // option, only while this reads true on a fresh heartbeat.
+      "PDF to Word, PDF to Excel, PDF to PowerPoint and Extract Tables open a password-protected PDF with the password the reader types, in the same job, instead of refusing the file",
+    proves: provenByFlag,
+  },
   pptExportOptions: {
     label: "PowerPoint to PDF's speaker notes and hidden slides",
     promise:

@@ -651,6 +651,20 @@ export interface HeartbeatCapabilities {
    */
   readonly pptExportOptions: boolean;
   /**
+   * This image's PDF to Word, PDF to Excel, PDF to PowerPoint and Extract
+   * Tables open a PDF that needs a password with the `password` its job
+   * carries (audit wave 2: pdf-to-word#8, pdf-to-powerpoint#7,
+   * extract-tables#6; `processor/open-password.ts`). An older image ignores
+   * the key and refuses the file as locked.
+   *
+   * PROVEN AT START-UP (`open-password-capability.ts`,
+   * `provesPdfOpenPassword`): each tool's job through the executor's order
+   * with the image's own qpdf runner; the right password, a wrong one and
+   * none. The panels offer the field, and `POST /api/jobs` admits the
+   * option, only while a fresh beat carries this. Absence parses as `false`.
+   */
+  readonly pdfOpenPassword: boolean;
+  /**
    * This image's EPUB to PDF points a link or bookmark that names a
    * `#fragment` in another chapter file (a footnote, an endnote, a heading
    * the contents lists) at the page where that element prints (audit wave 2
