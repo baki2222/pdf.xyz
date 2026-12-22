@@ -17,6 +17,8 @@ import {
 import {
   extractTextWithOptions,
   pageMarker,
+  windowsText,
+  windowsTextName,
   type PdfToTextOptions,
 } from "@/lib/pdf/pdf-to-text-options";
 import {
@@ -249,7 +251,26 @@ function PdfToTextEditor({
                   ? { failed: result.views.COPY_FAILED_CUT }
                   : {})}
               />
+              <button
+                type="button"
+                aria-describedby="windows-txt-note"
+                onClick={() =>
+                  downloadBlob(
+                    new Blob([windowsText(result.text)], {
+                      type: "text/plain;charset=utf-8",
+                    }),
+                    windowsTextName(pdf.file.name),
+                  )
+                }
+                className={buttonVariants({ variant: "secondary", size: "lg" })}
+              >
+                TXT for Excel and older Windows
+              </button>
             </div>
+            <p id="windows-txt-note" className="text-muted text-xs">
+              Use the Excel and older Windows file if accented letters or other
+              scripts come out wrong. The text is the same.
+            </p>
           </div>
         ) : (
           <NoSelectableTextNote />

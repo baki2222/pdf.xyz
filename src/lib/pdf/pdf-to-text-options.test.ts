@@ -10,12 +10,13 @@
  *    when asked. With neither, the TXT is byte-identical to `extractPdfText`.
  */
 import { describe, expect, it } from "vitest";
-import { PDFDocument, StandardFonts } from "pdf-lib";
+import { PDFDocument, PDFString, StandardFonts } from "pdf-lib";
 import { extractPdfText } from "./text";
 import {
   extractTextWithOptions,
   pageMarker,
   unreadablePageMarker,
+  windowsText,
 } from "./pdf-to-text-options";
 import { brokenFixtureWords, brokenPagePdf } from "@/tests/broken-page-pdf";
 
@@ -134,5 +135,57 @@ describe("pdf-to-text#6: a page range, and markers only when asked", () => {
     );
     // The markers say nothing about whether the PDF has text.
     expect(result.hasText).toBe(true);
+  });
+});
+
+describe("pdf-to-text#7: comments, and the file for Excel and older Windows", () => {
+  it("leaves out a sticky note's words and a text box annotation's", async () => {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const page = doc.addPage([300, 300]);
+    page.drawText("printed words", { x: 20, y: 200, size: 12, font });
+    const annotation = (
+      Subtype: string,
+      words: string,
+      more: Record<string, string> = {},
+    ) => {
+      // Drawn as an editor saves it: the words are in its appearance too.
+      const look = doc.context.stream(`BT /F 12 Tf (${words}) Tj ET`, {
+        Type: "XObject",
+        Subtype: "Form",
+        BBox: [0, 0, 100, 20],
+        Resources: { Font: { F: font.ref } },
+      });
+      return doc.context.register(
+        doc.context.obj({
+          Type: "Annot",
+          Subtype,
+          Rect: [20, 100, 120, 120],
+          Contents: PDFString.of(words),
+          AP: { N: doc.context.register(look) },
+          ...Object.fromEntries(
+            Object.entries(more).map(([k, v]) => [k, PDFString.of(v)]),
+          ),
+        }),
+      );
+    };
+    page.node.addAnnot(annotation("Text", "stickywords"));
+    page.node.addAnnot(
+      annotation("FreeText", "boxwords", { DA: "/Helv 12 Tf 0 g" }),
+    );
+    const bytes = await doc.save({ useObjectStreams: false });
+    // Health check: the file does carry both.
+    const raw = Buffer.from(bytes).toString("latin1");
+    expect(raw).toContain("(stickywords)");
+    expect(raw).toContain("(boxwords)");
+
+    const { text } = await extractTextWithOptions(bytes, {}, legacy);
+    expect(text).toBe("printed words");
+  });
+
+  it("marks the text as UTF-8 and ends every line as Windows does, once", () => {
+    const mark = String.fromCharCode(0xfeff);
+    expect(windowsText("a\nb\n\nc")).toBe(`${mark}a\r\nb\r\n\r\nc`);
+    expect(windowsText("a\r\nb")).toBe(`${mark}a\r\nb`);
   });
 });
