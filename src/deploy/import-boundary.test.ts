@@ -241,6 +241,9 @@ const ALLOWED = new Set(
     // of this closure. (Added 2026-11-08; this check named the runner and
     // eleven child scripts until reportResult moved out of it.)
     "src/tests/hostile/bounded.ts",
+    // Its one child that calls the daemon's own readers (Chromium's among them),
+    // to count their steps. It starts no process, and only a test runs it.
+    "src/tests/hostile/parse-cost.child.ts",
   ].map((rel) => path.join(ROOT, rel)),
 );
 

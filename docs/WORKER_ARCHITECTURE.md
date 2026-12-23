@@ -208,8 +208,9 @@ What the provider implements (the full `ClaimableQueue` contract):
   `conflict`, and a broker that errors or is unreachable a typed `unavailable`
   (mapped to `500`, retryable) — never a fabricated job or status.
 - **Worker-claim operations** — `claim` (atomic dequeue via `RPOP` of the FIFO
-  ready list, plus a redelivery sweep of the ZSET of leased jobs whose atomic
-  `ZREM` elects a single winner), `heartbeat`, `advance`, `complete`, `fail`
+  ready list, plus a redelivery sweep of the ZSET of leased jobs, in which one
+  sweeper alone takes a lapsed job; a dequeue also writes the job into that ZSET in
+  the same script, so a claim whose later answers are lost is swept up again), `heartbeat`, `advance`, `complete`, `fail`
   (terminal or requeue), with per-job leases, an attempt counter, and a hard
   dead-letter cap so a job that keeps timing out cannot be redelivered forever.
 
@@ -242,6 +243,17 @@ transient renewal error is logged (`lease_renew_failed`) and retried. Providers 
 scripts fail as typed `unavailable` instead of silently falling back to unsafe
 read→write behavior. See DEPLOYMENT.md for how to configure it and OBSERVABILITY.md
 for what to watch.
+
+**A queue that does not answer (2026-12-23).** Every request has a time limit
+(`queue/redis-client.ts`): 3 s for one that only reads, 6 s for one that may
+write. A read and a write together end inside the 10 s between two lease renewals.
+A request that runs out of time is a typed `unavailable`, the same as a queue that
+is down. A lost answer does not say whether the write was made, so the executor
+never reads it as a refusal: it asks again after 1 s and after 3 s, and a record that
+already lists this attempt's files is a finished job. If the queue stays silent
+nothing is deleted, the event `completion_unconfirmed` is logged, and the lease
+lapses: the job is delivered again if its completion was never written. The files of
+the lost attempt then go with the storage retention.
 
 ## Worker daemon runner (Phase 16)
 
@@ -341,6 +353,20 @@ open password) run there too.
 - **Start-up.** A run mode starts a child before it wires anything. If none starts, the
   four tools have no reader and report themselves not ready; the file is never read in
   the daemon instead. The heartbeat's `isolatedReading` is proved by running it.
+
+### Reading everything else in the daemon
+
+Office files, EPUB, HTML, CSS, CSV and the text that native engines print are read
+in the daemon's own process, where one long stretch holds the heartbeat, every
+cancel and every other visitor. Two rules keep that short (2026-12-23):
+
+- Reading takes work in proportion to the input, whatever it holds.
+  `src/lib/workers/regex-cost.guard.test.ts` puts every regular expression the
+  worker reaches on hostile texts and counts its steps.
+  `src/tests/hostile/parse-cost.test.ts` does the same for the readers' own loops,
+  at two sizes. Neither measures time.
+- What can still be long in proportion runs in steps: `src/lib/workers/breathe.ts`
+  lets everything else have a turn whenever 40 ms are used up.
 
 ### Native/lossless compression, proven end-to-end (Phase 17)
 
