@@ -43,6 +43,7 @@ describe("the daemon's start", () => {
     const lines = daemonLines("--once");
     const isolation = lines.findIndex((l) => l.event === "isolation");
     expect(lines[isolation]).toMatchObject({ ready: true });
+    expect(typeof lines[isolation]!.plain).toBe("boolean");
     expect(isolation).toBeLessThan(
       lines.findIndex((l) => l.event === "readiness"),
     );

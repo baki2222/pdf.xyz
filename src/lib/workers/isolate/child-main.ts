@@ -85,7 +85,6 @@ export async function serveIsolatedJob(
   tasks: IsolatedTasks,
   options: { preload?: () => Promise<void> } = {},
 ): Promise<void> {
-  await startLeash();
   // Only the parent, or the leash, ends this process. With both pipes ended
   // by a dead parent nothing else would keep it here, and it would exit in
   // the middle of the leash's removing.
@@ -94,7 +93,9 @@ export async function serveIsolatedJob(
   // daemon; and a crash here writes no page of a visitor's file to a dump.
   setForThisProcess("oom_score_adj", "1000");
   setForThisProcess("coredump_filter", "0");
-  await options.preload?.();
+  // Side by side: the leash starts on a thread of its own. Nothing is said to
+  // the parent before both are done, so no job runs without the leash.
+  await Promise.all([startLeash(), options.preload?.()]);
 
   // A socket, not `fs.createReadStream`: that never delivered on this pipe.
   const channel = new net.Socket({ fd: 3, readable: true, writable: true });
