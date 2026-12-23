@@ -155,7 +155,7 @@ import {
   SHEET_PER_PAGE_LABEL,
 } from "@/lib/jobs/pdf-to-excel-options";
 import {
-  SHEET_DATE_EXAMPLES,
+  SHEET_DATE_RULE,
   SHEET_LAKH_EXAMPLE,
   SHEET_NEGATIVE_EXAMPLES,
   SHEET_NOTE_MARK_EXAMPLE,
@@ -304,6 +304,7 @@ import {
   ORIENTATION_CHOICE_WORDS,
   ORIENTATION_LABEL,
 } from "@/lib/workers/office-conversion/sheet-layout";
+import { WORD_PDF_TYPE_LABEL } from "@/lib/workers/office-conversion/word-export";
 import {
   CSV_CHARSET_LABEL,
   CSV_DELIMITER_LABEL,
@@ -3370,7 +3371,7 @@ export const guides: Guide[] = [
         id: "numbers-stay-numbers",
         heading: "Amounts arrive as numbers",
         body: [
-          `An amount or a percentage written like ${XLSX_AMOUNTS} is stored as a number, so SUM adds a column up without converting anything, and the comma inside an amount never splits it. So is an amount in Indian lakh grouping such as ${SHEET_LAKH_EXAMPLE} and an accounting negative such as ${SHEET_NEGATIVE_EXAMPLES[0]} or ${SHEET_NEGATIVE_EXAMPLES[1]}, and a date that cannot be read two ways, such as ${SHEET_DATE_EXAMPLES[0]} or ${SHEET_DATE_EXAMPLES[1]}, becomes a real date. A date written as ${XLSX_TEXT_EXAMPLE}, which reads differently from country to country, a European-style 1.250,00, a bare bracketed number such as ${SHEET_NOTE_MARK_EXAMPLE} and a code with leading zeros stay text, so convert those columns before you calculate with them.`,
+          `An amount or a percentage written like ${XLSX_AMOUNTS} is stored as a number, so SUM adds a column up without converting anything, and the comma inside an amount never splits it. So is an amount in Indian lakh grouping such as ${SHEET_LAKH_EXAMPLE} and an accounting negative such as ${SHEET_NEGATIVE_EXAMPLES[0]} or ${SHEET_NEGATIVE_EXAMPLES[1]}. ${SHEET_DATE_RULE}. A date written as ${XLSX_TEXT_EXAMPLE}, which reads differently from country to country, a European-style 1.250,00, a bare bracketed number such as ${SHEET_NOTE_MARK_EXAMPLE} and a code with leading zeros stay text, so convert those columns before you calculate with them.`,
         ],
       },
       {
@@ -3389,7 +3390,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Will SUM work on the numbers?",
-        answer: `For amounts and percentages written like ${XLSX_AMOUNTS}, yes: each is stored as a number, and so is an amount in Indian lakh grouping such as ${SHEET_LAKH_EXAMPLE} and an accounting negative such as ${SHEET_NEGATIVE_EXAMPLES[0]} or ${SHEET_NEGATIVE_EXAMPLES[1]}. A date written as ${XLSX_TEXT_EXAMPLE}, which reads differently from country to country, European-style 1.250,00, a bare bracketed number such as ${SHEET_NOTE_MARK_EXAMPLE} and codes with leading zeros stay text.`,
+        answer: `For amounts and percentages written like ${XLSX_AMOUNTS}, yes: each is stored as a number, and so is an amount in Indian lakh grouping such as ${SHEET_LAKH_EXAMPLE} and an accounting negative such as ${SHEET_NEGATIVE_EXAMPLES[0]} or ${SHEET_NEGATIVE_EXAMPLES[1]}. ${SHEET_DATE_RULE}. A date written as ${XLSX_TEXT_EXAMPLE}, which reads differently from country to country, European-style 1.250,00, a bare bracketed number such as ${SHEET_NOTE_MARK_EXAMPLE} and codes with leading zeros stay text.`,
       },
       {
         question: "Can I convert a scanned PDF to Excel?",
@@ -3405,7 +3406,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-29",
-    updated: "2026-11-08",
+    updated: "2026-12-22",
   },
   {
     slug: "how-to-convert-pdf-to-powerpoint",
@@ -3524,6 +3525,14 @@ export const guides: Guide[] = [
         ],
       },
       {
+        id: "links-bookmarks-and-tags",
+        heading: "Links, bookmarks and tagged PDFs",
+        body: [
+          "Headings made with Word's heading styles become the PDF's bookmarks. Links on text in Word's Hyperlink style stay clickable, except a link to the top of the document, so link to a heading instead. Word applies that style when you make a link. A .docx can lose its links if it came from another program or the link text's formatting was cleared, so click one in the PDF to check. A link on a drawn shape is lost. From a presentation, links to web pages work and each slide becomes a bookmark. A link to a slide picked by name works too, unless it points to a hidden slide or past one. Words linked to an action such as First Slide, Last Slide, Next Slide or Previous Slide do nothing.",
+          `${nameOf("word-to-pdf")} also has a ${WORD_PDF_TYPE_LABEL} list. Leave it on Standard PDF unless you were asked for something else. Tagged PDF marks which text is a heading, a paragraph or a link, for screen readers. PDF/A-2b is for archives that ask for PDF/A, and is tagged too. The file declares PDF/A-2b, but no validator is run on it.`,
+        ],
+      },
+      {
         id: "excel-and-powerpoint",
         heading: "Excel and PowerPoint files",
         body: [
@@ -3565,7 +3574,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-29",
-    updated: "2026-11-29",
+    updated: "2026-12-23",
   },
   {
     slug: "how-to-ocr-a-pdf-in-other-languages",
@@ -5525,7 +5534,7 @@ export const guides: Guide[] = [
           `Converting a scan to PDF/A does not make its text searchable: a scanned page stays a picture of words. Run it through ${nameOf("ocr-pdf")} first, which adds a searchable text layer on our secure server, then convert that file and search the PDF/A copy to confirm the words survived.`,
           `The page has no password field, so Ghostscript is never given one. If your file asks for a password when it opens, ${nameOf("unlock-pdf")} removes it once you enter that password; then convert the unlocked copy. The PDF/A copy is written without encryption, which PDF/A does not allow in any case.`,
           "A digitally signed PDF loses its signatures as valid ones, because the conversion rewrites the whole file. Your browser checks for signatures before anything is uploaded; if it finds any, the panel says how many and waits until you confirm. Keep the signed original beside the PDF/A copy.",
-          "Our server first looks for a PDF header at the start of your file and an end-of-file marker near its end. A file missing either, such as a download that stopped partway, is refused as one that could not be read as a PDF, and nothing is produced.",
+          `Our server first looks for a PDF header in your file and an end-of-file marker after it. A file with no header is refused as one that could not be read as a PDF. A file with no end, such as a download that stopped partway, is refused as damaged. Download it again if you can; if not, ${nameOf("repair-pdf")} may be able to rebuild it, though not every cut-off file can be saved.`,
         ],
       },
       {
@@ -5559,7 +5568,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-22",
+    updated: "2026-12-22",
   },
   {
     slug: "how-to-convert-pdf-to-png",
@@ -6040,7 +6049,7 @@ export const guides: Guide[] = [
         heading: "What you download",
         body: [
           "By default the ZIP holds table-1.csv, table-2.csv and so on, one per table, plus tables.xlsx with a sheet per table named by its number and page, such as Table 1 (p3). The CSV files follow the common RFC 4180 layout, so a script can read them directly, and start with a UTF-8 byte-order mark, so a double-click opens accented letters correctly in Excel; a script should read them as utf-8-sig. A text cell that starts with =, +, - or @ carries a leading apostrophe, so Excel shows it as text instead of running it as a formula.",
-          `In tables.xlsx, a cell that holds exactly one number, such as ${XLSX_AMOUNTS}, is stored as a number, so a formula can add up the column, and so is an amount in Indian lakh grouping such as ${SHEET_LAKH_EXAMPLE} and an accounting negative such as ${SHEET_NEGATIVE_EXAMPLES[0]} or ${SHEET_NEGATIVE_EXAMPLES[1]}; a date that cannot be read two ways, such as ${SHEET_DATE_EXAMPLES[0]} or ${SHEET_DATE_EXAMPLES[1]}, becomes a real date. A code with leading zeros such as 00123, a number of more than ${MAX_SIGNIFICANT_DIGITS} significant digits, a European 1.250,00, a date written as ${XLSX_TEXT_EXAMPLE} and a bare bracketed number such as ${SHEET_NOTE_MARK_EXAMPLE} stay text, exactly as printed.`,
+          `In tables.xlsx, a cell that holds exactly one number, such as ${XLSX_AMOUNTS}, is stored as a number, so a formula can add up the column, and so is an amount in Indian lakh grouping such as ${SHEET_LAKH_EXAMPLE} and an accounting negative such as ${SHEET_NEGATIVE_EXAMPLES[0]} or ${SHEET_NEGATIVE_EXAMPLES[1]}. ${SHEET_DATE_RULE}. A code with leading zeros such as 00123, a number of more than ${MAX_SIGNIFICANT_DIGITS} significant digits, a European 1.250,00, a date written as ${XLSX_TEXT_EXAMPLE} and a bare bracketed number such as ${SHEET_NOTE_MARK_EXAMPLE} stay text, exactly as printed.`,
         ],
       },
       {
@@ -6071,7 +6080,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Will Excel see my numbers as numbers?",
-        answer: `Yes, in tables.xlsx, when a cell holds exactly one number such as ${XLSX_AMOUNTS}, ${SHEET_LAKH_EXAMPLE} or ${SHEET_NEGATIVE_EXAMPLES[0]}, and a date such as ${SHEET_DATE_EXAMPLES[0]} is a real date. A date written as ${XLSX_TEXT_EXAMPLE}, codes with leading zeros, European-style 1.250,00 and a bare bracketed number such as ${SHEET_NOTE_MARK_EXAMPLE} stay text. The CSV files are plain text, so the program that opens them decides.`,
+        answer: `Yes, in tables.xlsx, when a cell holds exactly one number such as ${XLSX_AMOUNTS}, and also when it is written like ${SHEET_LAKH_EXAMPLE} or ${SHEET_NEGATIVE_EXAMPLES[0]}. ${SHEET_DATE_RULE}. A date written as ${XLSX_TEXT_EXAMPLE}, codes with leading zeros, European-style 1.250,00 and a bare bracketed number such as ${SHEET_NOTE_MARK_EXAMPLE} stay text. The CSV files are plain text, so the program that opens them decides.`,
       },
       {
         question: "Is my PDF uploaded?",
@@ -6083,7 +6092,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-08",
+    updated: "2026-12-22",
   },
   {
     slug: "how-to-convert-pdf-to-markdown",
@@ -7173,7 +7182,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-12-06",
-    updated: "2026-12-06",
+    updated: "2026-12-22",
   },
   // Added 2026-12-06 (audit catalogue-missing-tools#11): a "make an
   // electronic signature" page on Sign PDF's own signature panel. Its title

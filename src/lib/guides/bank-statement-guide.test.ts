@@ -26,8 +26,6 @@ import { describe, expect, it } from "vitest";
 import JSZip from "jszip";
 import { guides } from "./catalog";
 import {
-  STATEMENT_ISO_DATE,
-  STATEMENT_NAMED_DATES,
   STATEMENT_TEXT_CELLS,
   STATEMENT_TEXT_CODES,
   STATEMENT_TEXT_DATES,
@@ -41,7 +39,15 @@ import {
   runTableExtract,
   type TableExtractDeps,
 } from "@/lib/workers/table-extract/engine";
-import { readXlsxSheet } from "@/lib/workers/ooxml/sheet-read";
+import {
+  readXlsxSheet,
+  type SheetCellRead,
+} from "@/lib/workers/ooxml/sheet-read";
+import {
+  SHEET_CAPITALS_DATE,
+  SHEET_DATE_EXAMPLES,
+} from "@/lib/jobs/sheet-number-examples";
+import { serialDay, shownDate } from "@/tests/shown-date";
 import { COMBINED_CSV_NAME } from "@/lib/jobs/extract-tables-options";
 import { DEFAULT_RETENTION } from "@/lib/jobs/types";
 import {
@@ -163,13 +169,12 @@ interface Claim {
 type Stored = "date" | "number" | "text";
 
 /**
- * How each of `cells` is stored in the tables.xlsx a reader downloads: the
- * ZIP writer's workbook, read back by the separate reader. A number whose
- * format shows a day or a year is a date.
+ * Each of `cells` as the tables.xlsx a reader downloads holds it: the ZIP
+ * writer's workbook, read back by the separate reader.
  */
-async function storedAs(
+async function readBack(
   cells: readonly string[],
-): Promise<Map<string, Stored>> {
+): Promise<Map<string, SheetCellRead | undefined>> {
   const zip = await JSZip.loadAsync(
     await buildTablesZip([
       { pageNumber: 1, rows: [["Value"], ...cells.map((c) => [c])] },
@@ -178,26 +183,39 @@ async function storedAs(
   const sheet = await readXlsxSheet(
     await zip.file("tables.xlsx")!.async("uint8array"),
   );
-  const out = new Map<string, Stored>();
-  sheet.rows.slice(1).forEach((row, i) => {
-    const cell = row.cells[0];
-    out.set(
-      cells[i]!,
+  return new Map(
+    sheet.rows.slice(1).map((row, i) => [cells[i]!, row.cells[0]]),
+  );
+}
+
+/** How each cell is stored: a number whose format shows a day or a year is a date. */
+async function storedAs(
+  cells: readonly string[],
+): Promise<Map<string, Stored>> {
+  return new Map(
+    [...(await readBack(cells))].map(([text, cell]) => [
+      text,
       !cell || cell.type === "text"
         ? "text"
         : /[dy]/.test(cell.format)
           ? "date"
           : "number",
-    );
-  });
-  return out;
+    ]),
+  );
 }
 
 /*
  * THE RULE THE GUIDE STATES, written from its words, sharing no code with
- * the writer (`parseSheetNumber`): a date is a real date only as 2026-01-05,
- * or as the day, the month's English name written as Jan or January, and a
- * four-digit year; any letter beside an amount keeps it text.
+ * the writer (`parseSheetNumber`): a date is a real date only in figures
+ * with the year first (2026-01-05, 2026/01/05), or with the month's English
+ * name, in any letter case, and a four-digit year, in one of the shapes the
+ * sentence shows; any letter beside an amount keeps it text.
+ *
+ * CHANGED 2026-12-23: the writer reads `05-Jan-2026`, `05/Jan/2026`,
+ * `05 JAN 2026`, `Jan 05, 2026` and `2026/01/05` as dates. Until then the
+ * rule here was ISO or day, title-case month and year between single spaces,
+ * and those five spellings were text; that rule is kept below as a control
+ * (`ruleBefore`).
  *
  * History (2026-12-06, verify of lane w5e): this file first held a 13-cell
  * corpus typed by hand, and a `dateShape` that only saw title-case months,
@@ -222,18 +240,110 @@ const MONTH_WORDS = [
   "November",
   "December",
 ];
-const RULE_MONTH = new RegExp(
+interface PrintedDate {
+  year: number;
+  month: number;
+  day: number;
+  /** What Excel shows: the print, but with the month as Jan or January. */
+  shown: string;
+}
+/** A month word as its number and the way Excel spells it, or null. */
+function monthWord(word: string): { month: number; shown: string } | null {
+  const at = MONTH_WORDS.findIndex((m) =>
+    [m, m.slice(0, 3), ...(m === "September" ? ["Sept"] : [])]
+      .map((s) => s.toLowerCase())
+      .includes(word.toLowerCase()),
+  );
+  if (at < 0) return null;
+  const full = MONTH_WORDS[at]!;
+  return {
+    month: at + 1,
+    shown: word.length === full.length ? full : full.slice(0, 3),
+  };
+}
+/** The date a cell is by the stated rule, or null when the rule says text. */
+function ruleReads(cell: string): PrintedDate | null {
+  for (const sep of ["-", "/"]) {
+    const [y = "", m = "", d = "", ...rest] = cell.split(sep);
+    if (
+      rest.length === 0 &&
+      [y, m, d].every((p) => /^\d+$/.test(p)) &&
+      [y, m, d].map((p) => p.length).join() === "4,2,2"
+    )
+      return { year: +y, month: +m, day: +d, shown: cell };
+  }
+  const words = cell.split(/([ /-]|, )/);
+  if (words.length !== 5) return null;
+  const [a, sep1, b, sep2, year] = words as [
+    string,
+    string,
+    string,
+    string,
+    string,
+  ];
+  if (!/^\d{4}$/.test(year)) return null;
+  const isDay = (s: string) => /^\d{1,2}$/.test(s);
+  if (isDay(a) && sep1 === sep2) {
+    const month = monthWord(b);
+    return (
+      month && {
+        year: +year,
+        month: month.month,
+        day: +a,
+        shown: [a, sep1, month.shown, sep2, year].join(""),
+      }
+    );
+  }
+  if (isDay(b) && sep1 === " " && (sep2 === " " || sep2 === ", ")) {
+    const month = monthWord(a);
+    return (
+      month && {
+        year: +year,
+        month: month.month,
+        day: +b,
+        shown: [month.shown, sep1, b, sep2, year].join(""),
+      }
+    );
+  }
+  return null;
+}
+const ruleSaysDate = (cell: string): boolean => ruleReads(cell) !== null;
+
+/** The rule until 2026-12-23: ISO, or one space, title case, day first. */
+const RULE_MONTH_BEFORE = new RegExp(
   `^(?:${MONTH_WORDS.join("|")}|${MONTH_WORDS.map((m) => m.slice(0, 3)).join("|")})$`,
 );
-function ruleSaysDate(cell: string): boolean {
+function ruleBefore(cell: string): boolean {
   if (/^\d{4}-\d{2}-\d{2}$/.test(cell)) return true;
   const parts = /^(\d{1,2}) (\S+) (\d{4})$/.exec(cell);
-  return !!parts && RULE_MONTH.test(parts[2]!);
+  return !!parts && RULE_MONTH_BEFORE.test(parts[2]!);
+}
+
+/**
+ * Cells stored as a date that is not the day printed, or that Excel shows
+ * as something other than the print.
+ */
+function dateReadingProblems(
+  read: Map<string, SheetCellRead | undefined>,
+): string[] {
+  return [...read].flatMap(([text, cell]) => {
+    const want = ruleReads(text);
+    if (!want || cell?.type !== "number") return [];
+    const got = serialDay(cell.value);
+    const shown = shownDate(cell.value, cell.format);
+    return got.year === want.year &&
+      got.month === want.month &&
+      got.day === want.day &&
+      shown === want.shown
+      ? []
+      : [`${text} is stored as ${JSON.stringify(got)}, shown as ${shown}`];
+  });
 }
 const ruleSaysAmountIsText = (cell: string) => /\p{L}/u.test(cell);
 
-/** The cells typed by hand on 2026-12-06, kept as seeds. */
+/** The cells typed by hand on 2026-12-06, kept as seeds, and an example named. */
 const HAND_TYPED_DATES = [
+  "12 March 2024",
   "05-Jan-2026",
   "31-Dec-2025",
   "05-01-2026",
@@ -255,8 +365,10 @@ const HAND_TYPED_AMOUNTS = [
  * Every date spelling built from: a day (one or two digits), a month (three
  * months, each as Jan / January / JAN / JANUARY / jan, Sept, or its number),
  * a two- or four-digit year, in day-month-year, month-day-year and
- * year-month-day order, with each separator a statement uses. Day 30 exists
- * in every month used, so every cell is a date that exists.
+ * year-month-day order, with each separator a statement uses, the same one
+ * twice or two different ones; plus ordinals, a weekday before the date and
+ * month names in other languages. Day 30 exists in every month used, so
+ * every cell is a date that exists.
  */
 function dateCorpus(): string[] {
   const months: { names: string[]; numbers: string[] }[] = [
@@ -290,7 +402,19 @@ function dateCorpus(): string[] {
         for (const m of names) {
           out.add(`${m} ${day}, ${year}`);
           out.add(`${m} ${day} ${year}`);
+          out.add(`${m}-${day}-${year}`);
+          out.add(`${m} ${day},${year}`);
+          out.add(`${day}-${m} ${year}`);
+          out.add(`${day} ${m}-${year}`);
+          out.add(`${day}/${m}-${year}`);
+          out.add(`${day} ${m}, ${year}`);
+          out.add(`${day}th ${m} ${year}`);
+          out.add(`${m} ${day}th, ${year}`);
+          out.add(`Mon ${day} ${m} ${year}`);
         }
+        for (const m of ["Janvier", "Ene", "Dezember", "Dez"])
+          for (const sep of [" ", "-", "/"])
+            out.add(`${day}${sep}${m}${sep}${year}`);
       }
   return [...out];
 }
@@ -411,9 +535,9 @@ const CLAIMS: readonly Claim[] = [
     },
   },
   {
-    id: "a date is a real date only as 2026-01-05, or as the day, Jan or January, and a four-digit year",
+    id: "a date is a real date only in figures with the year first, or with the month's English name and a four-digit year",
     states:
-      /\breal date only when\b[^.]*\b2026-01-05\b[^.]*\bJan or January\b[^.]*\bfour-digit year\b/i,
+      /\breal date only when\b[^.]*\bfigures with the year first\b[^.]*\b2026-01-05\b[^.]*\bEnglish name and a four-digit year\b[^.]*\b05-Jan-2026\b/i,
     holds: async (one) => {
       const problems: string[] = [];
       // The statement's own Date column (05 Jan 2026 and the like).
@@ -421,16 +545,29 @@ const CLAIMS: readonly Claim[] = [
         for (const cell of row.cells)
           if (cell.column === 0 && !/d/.test(cell.format))
             problems.push(`${cell.ref} "${cell.value}" is not a date`);
-      const named = [STATEMENT_ISO_DATE, ...STATEMENT_NAMED_DATES];
+      const named = SHEET_DATE_EXAMPLES;
       const corpus = [...new Set([...dateCorpus(), ...named])];
       const stored = await storedAs(corpus);
       problems.push(
+        ...dateReadingProblems(await readBack(corpus)),
         ...named
           .filter((d) => stored.get(d) !== "date")
           .map((d) => `the guide's example ${d} is stored as ${stored.get(d)}`),
         ...dateDisagreements(corpus, stored),
       );
       return problems;
+    },
+  },
+  {
+    id: "a month in capitals is a date too, shown by Excel as 05 Jan 2026",
+    states:
+      /\bcapitals\b[^.]*\b05 JAN 2026\b[^.]*\bshows\b[^.]*\b05 Jan 2026\b/,
+    holds: async () => {
+      const { printed, shown } = SHEET_CAPITALS_DATE;
+      const cell = (await readBack([printed])).get(printed);
+      if (cell?.type !== "number") return [`${printed} is stored as text`];
+      const got = shownDate(cell.value, cell.format);
+      return got === shown ? [] : [`${printed} is shown as ${got}`];
     },
   },
   {
@@ -606,6 +743,32 @@ describe("the bank-statement guide's claims hold for a real statement", () => {
     expect(numbersWithoutExceptions([shipped])).toEqual([shipped]);
   });
 
+  it("every spelling stored as a date is the day printed, shown as printed", async () => {
+    const read = await readBack(dateCorpus());
+    const dates = [...read.values()].filter((c) => c?.type === "number");
+    expect(dates.length).toBeGreaterThanOrEqual(200);
+    expect(dateReadingProblems(read)).toEqual([]);
+    // POSITIVE CONTROL: one cell a day late, one with the wrong separator.
+    const cell = read.get("05-Jan-2026")!;
+    expect(
+      dateReadingProblems(
+        new Map([["05-Jan-2026", { ...cell, value: "46028" }]]),
+      ),
+    ).toHaveLength(1);
+    expect(
+      dateReadingProblems(
+        new Map([["05-Jan-2026", { ...cell, format: "dd mmm yyyy" }]]),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("every spelling stored as text is the print, byte for byte", async () => {
+    const read = await readBack(dateCorpus());
+    const texts = [...read].filter(([, c]) => c?.type === "text");
+    expect(texts.length).toBeGreaterThanOrEqual(400);
+    expect(texts.filter(([printed, c]) => c!.value !== printed)).toEqual([]);
+  });
+
   it("the guide's date and amount rule matches the workbook for every generated spelling, both directions", async () => {
     const dates = dateCorpus();
     const amounts = amountCorpus();
@@ -632,8 +795,8 @@ describe("the bank-statement guide's claims hold for a real statement", () => {
     // Direction 2: every example the guide names is one of the spellings,
     // stored as the guide says.
     const named: [string, Stored][] = [
-      [STATEMENT_ISO_DATE, "date"],
-      ...STATEMENT_NAMED_DATES.map((d): [string, Stored] => [d, "date"]),
+      ...SHEET_DATE_EXAMPLES.map((d): [string, Stored] => [d, "date"]),
+      [SHEET_CAPITALS_DATE.printed, "date"],
       ...STATEMENT_TEXT_DATES.map((d): [string, Stored] => [d, "text"]),
       ...STATEMENT_TEXT_SUFFIXES.map((s): [string, Stored] => [
         `1,250.00 ${s}`,
@@ -649,19 +812,19 @@ describe("the bank-statement guide's claims hold for a real statement", () => {
     expect(named.filter(([cell, want]) => stored.get(cell) !== want)).toEqual(
       [],
     );
-    // POSITIVE CONTROLS. The copy this replaced read month names in any
-    // case ("05 Jan 2026 becomes a real date", then a list); that rule
-    // disagrees with the workbook, on 05 JAN 2026 among others.
-    const anyCase = (cell: string) =>
-      ruleSaysDate(
-        cell.replace(
-          /[A-Za-z]+/g,
-          (w) => w[0]!.toUpperCase() + w.slice(1).toLowerCase(),
-        ),
-      );
-    expect(dateDisagreements(dates, stored, anyCase)).toContain(
-      "05 JAN 2026 is stored as text",
-    );
+    // POSITIVE CONTROLS. INVERTED 2026-12-23: this control was the rule in
+    // any letter case, which disagreed because "05 JAN 2026 is stored as
+    // text". The writer now reads capitals, so the rule that disagrees is
+    // the one the guide stated until that day.
+    const before = dateDisagreements(dates, stored, ruleBefore);
+    for (const spelling of [
+      "05 JAN 2026",
+      "05-Jan-2026",
+      "05/Jan/2026",
+      "Jan 05, 2026",
+      "2026/01/05",
+    ])
+      expect(before).toContain(`${spelling} is stored as date`);
     // An amount rule that knew only the old list, each mark after a space,
     // misses a mark with no space and a code after the amount.
     const oldList = (cell: string) =>

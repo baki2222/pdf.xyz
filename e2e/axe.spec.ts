@@ -8,6 +8,7 @@ import {
 import { getAllToolSlugs, tools } from "../src/lib/tools";
 import { GUIDE_META } from "../src/lib/guides/meta.generated";
 import { processingSplit } from "../src/lib/tools/processing-split";
+import { WORD_PDF_TYPE_LABEL } from "../src/lib/workers/office-conversion/word-export";
 import { CONSENT_STORAGE_KEY } from "../src/lib/analytics/consent";
 import { fileInput, waitForHydration } from "./helpers";
 import {
@@ -714,6 +715,48 @@ test.describe("accessibility: axe after a file is loaded, and on client results"
     expect(ran.map((r) => r.split(" ")[0])).toContain("pdf-to-markdown");
     expect(failures, failures.join("\n")).toEqual([]);
   });
+});
+
+/**
+ * Word to PDF's PDF type list (audit wave 2 word-to-pdf#7), drawn only while
+ * the worker proves `wordExportOptions`: another control the sweeps above
+ * never draw.
+ */
+test.describe("accessibility: axe with Word to PDF's PDF type drawn", () => {
+  for (const viewport of [
+    { width: 360, height: 740 },
+    { width: 1280, height: 900 },
+  ])
+    test(`word-to-pdf at ${viewport.width}px with wordExportOptions`, async ({
+      browser,
+    }) => {
+      const context = await browser.newContext({ viewport });
+      const page = await context.newPage();
+      await planStatus(page, ["ready"], {
+        ...READY_WORKER_STATUS,
+        wordExportOptions: true,
+      });
+      await page.addInitScript((key) => {
+        window.localStorage.setItem(key, "denied");
+      }, CONSENT_STORAGE_KEY);
+      await page.goto("/tools/word-to-pdf");
+      const input = fileInput(page);
+      await waitForHydration(input);
+      await input.setInputFiles((await payloadFor("DOCX"))!);
+      const list = page.getByLabel(WORD_PDF_TYPE_LABEL);
+      // Health: the list is drawn, or axe reads the ordinary page.
+      await expect(list).toBeVisible({ timeout: LAND_TIMEOUT });
+      await list.selectOption("pdfa-2b");
+      expect(
+        await record(
+          page,
+          "word-to-pdf",
+          "wordExportOptions",
+          `${viewport.width}px`,
+        ),
+      ).toEqual([]);
+      await context.close();
+    });
 });
 
 /**

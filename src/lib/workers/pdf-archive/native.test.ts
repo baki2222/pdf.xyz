@@ -361,6 +361,22 @@ describe("why a conversion failed travels as a type, not a sentence", () => {
     expect(await reasonOf(run())).toBe("bad_output");
   });
 
+  // gs 10.00.0's own words on a linearized PDF cut in half (worker image,
+  // 2026-12-23): exit 0, and an output of one blank page.
+  it("exit 0 that processed no page is no_pages, not a conversion", async () => {
+    const { run } = runnerWith(async (cmd) =>
+      cmd === "qpdf"
+        ? { code: 2, timedOut: false }
+        : {
+            code: 0,
+            timedOut: false,
+            diagnostics:
+              "   **** Error: Couldn't initialise file.\n               Output may be incorrect.\n   No pages will be processed (FirstPage > LastPage).\n",
+          },
+    );
+    expect(await reasonOf(run())).toBe("no_pages");
+  });
+
   it("gs fails AND qpdf says an open password is needed: password_required", async () => {
     const { run, exec } = runnerWith(gsFails(0));
     expect(await reasonOf(run())).toBe("password_required");

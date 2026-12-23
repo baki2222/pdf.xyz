@@ -226,6 +226,11 @@ export interface WorkerStatus {
    * when true.
    */
   pptExportOptions?: boolean;
+  /**
+   * Word to PDF's PDF type (audit wave 2 word-to-pdf#7): the panel offers
+   * the list only when true.
+   */
+  wordExportOptions?: boolean;
 }
 
 const NO_COMPRESS: CompressCapability = {
@@ -429,6 +434,8 @@ export function buildWorkerStatus(
     workerPanelFlags.sheetPageSetupAnyFormat === true;
   const pptExportOptions =
     workerObserved === true && workerPanelFlags.pptExportOptions === true;
+  const wordExportOptions =
+    workerObserved === true && workerPanelFlags.wordExportOptions === true;
 
   if (mode === "local-dev") {
     const engines = DEEP_COMPRESSION_TOOLS.filter((tool) => tools?.[tool]);
@@ -461,6 +468,7 @@ export function buildWorkerStatus(
       pdfaUnicodeDocInfo,
       sheetPageSetupAnyFormat,
       pptExportOptions,
+      wordExportOptions,
     };
   }
 
@@ -493,6 +501,7 @@ export function buildWorkerStatus(
       pdfaUnicodeDocInfo,
       sheetPageSetupAnyFormat,
       pptExportOptions,
+      wordExportOptions,
     };
   }
 
@@ -527,5 +536,6 @@ export function buildWorkerStatus(
     pdfaUnicodeDocInfo,
     sheetPageSetupAnyFormat,
     pptExportOptions,
+    wordExportOptions,
   };
 }

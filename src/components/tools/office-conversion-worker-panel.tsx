@@ -38,6 +38,11 @@ import {
   SLIDE_EXPORT_CHECKBOXES,
 } from "@/lib/workers/office-conversion/slide-export";
 import {
+  WORD_PDF_TYPES,
+  WORD_PDF_TYPE_LABEL,
+  type WordPdfType,
+} from "@/lib/workers/office-conversion/word-export";
+import {
   CSV_CHARSETS,
   CSV_CHARSET_LABEL,
   CSV_DELIMITERS,
@@ -252,6 +257,13 @@ function OfficeRunArea({
         hidden: checked[INCLUDE_HIDDEN_SLIDES_OPTION] === true,
       }
     : undefined;
+  // Word to PDF's PDF type (audit wave 2 word-to-pdf#7): offered only while
+  // the live worker proves `wordExportOptions`; an older image would ignore
+  // the choice and return an ordinary PDF. Null is Standard PDF.
+  const [pickedType, setPickedType] = useState<WordPdfType | null>(null);
+  const wordOffered =
+    tool === "word-to-pdf" && status?.wordExportOptions === true;
+  const wordPdfType = wordOffered ? pickedType : null;
   const job = useWorkerJob<OfficeConversionWorkerResult>({
     tool: tool,
     resume: (id, controls) =>
@@ -281,6 +293,7 @@ function OfficeRunArea({
           },
           csv: csvOffered ? { delimiter, charset } : undefined,
           pageSetupAnyFormat,
+          wordPdfType,
           slides: slidesOffered
             ? {
                 notes: checked[INCLUDE_NOTES_OPTION] === true,
@@ -293,6 +306,7 @@ function OfficeRunArea({
       return result;
     });
   }, [
+    wordPdfType,
     slidesOffered,
     file,
     tool,
@@ -416,6 +430,38 @@ function OfficeRunArea({
         </div>
       );
     });
+  const typeId = `${layoutId}-pdf-type`;
+  const wordOptions = wordOffered && (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={typeId} className="text-fg text-sm font-medium">
+        {WORD_PDF_TYPE_LABEL}
+      </label>
+      <select
+        id={typeId}
+        value={pickedType ?? ""}
+        aria-disabled={busy}
+        aria-describedby={`${typeId}-hint`}
+        onChange={(e) => {
+          // Locked while a job runs, but kept in the focus order.
+          if (busy) return;
+          setOutcome(null);
+          setPickedType(
+            e.target.value === "" ? null : (e.target.value as WordPdfType),
+          );
+        }}
+        className="border-line bg-wash text-fg focus:border-accent/40 rounded-ctl min-h-11 border px-3 py-1.5 text-sm outline-none"
+      >
+        {WORD_PDF_TYPES.map((t) => (
+          <option key={t.label} value={t.value ?? ""}>
+            {t.label}
+          </option>
+        ))}
+      </select>
+      <p id={`${typeId}-hint`} className="text-muted text-xs leading-relaxed">
+        {WORD_PDF_TYPES.find((t) => t.value === pickedType)?.hint}
+      </p>
+    </div>
+  );
   // Shown only once a .csv is chosen (in a batch, once any is): no other
   // file takes them, and the client sends them only for a .csv.
   const csvShown =
@@ -507,6 +553,7 @@ function OfficeRunArea({
                 // client.ts `officeJobOptions`).
                 pageSetupAnyFormat,
                 slides,
+                wordPdfType,
               },
               controls,
             )
@@ -522,6 +569,8 @@ function OfficeRunArea({
               </>
             ) : slideOptions ? (
               <>{slideOptions}</>
+            ) : wordOptions ? (
+              wordOptions
             ) : undefined
           }
         />
@@ -579,6 +628,7 @@ function OfficeRunArea({
       {layoutOptions}
       {csvSelects}
       {slideOptions}
+      {wordOptions}
       <WorkerGate
         reserve={STATUS_SLOT}
         job={job}

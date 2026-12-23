@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createPdfArchiveProcessor, pdfaOutputName } from "./pdf-archive";
 import { PDF_ARCHIVE_PASSWORD_REQUIRED_CODE } from "../pdf-archive/contract";
+import { OFFICE_EXPORT_ERROR_CODES } from "@/lib/jobs/office-export-results";
 import {
   GhostscriptRunError,
   type GhostscriptFailureReason,
@@ -128,6 +129,30 @@ describe("retryable means the SAME BYTES might succeed", () => {
     if (result.ok) return;
     expect(result.error.code).toBe(PDF_ARCHIVE_PASSWORD_REQUIRED_CODE);
     expect(result.error.message).toMatch(/Unlock PDF/);
+  });
+
+  it("a cut-off PDF gets the code that links Repair PDF, final; a non-PDF does not", async () => {
+    const convertToPdfA = vi.fn();
+    const processor = createPdfArchiveProcessor({
+      ghostscript: { convertToPdfA },
+    });
+    const base = input();
+    const send = (bytes: Uint8Array) =>
+      processor.process({
+        ...base,
+        inputs: [{ ...base.inputs[0]!, bytes }],
+      });
+    const cut = await send(PDF.slice(0, -7));
+    expect(cut.ok).toBe(false);
+    if (!cut.ok)
+      expect(cut.error).toMatchObject({
+        code: OFFICE_EXPORT_ERROR_CODES.unreadable,
+        retryable: false,
+      });
+    const other = await send(new TextEncoder().encode("not a pdf at all"));
+    expect(other.ok).toBe(false);
+    if (!other.ok) expect(other.error.code).toBe("unprocessable_entity");
+    expect(convertToPdfA).not.toHaveBeenCalled();
   });
 
   it("an output that does not declare PDF/A is refused, and not retried", async () => {

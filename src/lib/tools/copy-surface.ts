@@ -437,6 +437,17 @@ export function copyFiles(): string[] {
       "office-conversion",
       "slide-export.ts",
     ),
+    // Word to PDF's PDF type list (2026-12-23, audit wave 2 word-to-pdf#7):
+    // its label, the three choices and their hints, drawn by the panel and
+    // the page.
+    path.join(
+      ROOT,
+      "src",
+      "lib",
+      "workers",
+      "office-conversion",
+      "word-export.ts",
+    ),
     // PDF to PDF/A's level picker: its label and each level's hint
     // (2026-11-08, audit pdf-to-pdfa#1), drawn by the panel and the page.
     path.join(ROOT, "src", "lib", "workers", "pdf-archive", "levels.ts"),

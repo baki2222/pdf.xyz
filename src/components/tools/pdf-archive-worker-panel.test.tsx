@@ -28,6 +28,7 @@ import {
 import { getToolBySlug } from "@/lib/tools";
 import type { WorkerStatus } from "@/lib/workers/status";
 import { PDF_ARCHIVE_PASSWORD_REQUIRED_CODE } from "@/lib/workers/pdf-archive/contract";
+import { OFFICE_EXPORT_ERROR_CODES } from "@/lib/jobs/office-export-results";
 import { stubJobNetwork } from "@/tests/stub-job-network";
 import { PdfArchiveWorkerPanel } from "./pdf-archive-worker-panel";
 import { signedPdf } from "@/tests/signed-pdf";
@@ -112,6 +113,19 @@ describe("PdfArchiveWorkerPanel failure outcomes", () => {
     expect(getToolBySlug(slug!)?.name).toMatch(/unlock/i);
   });
 
+  // Audit wave 2 pdf-to-pdfa#7.
+  it("links a damaged PDF to Repair PDF, by its code", async () => {
+    await convertAndGetOutcome({
+      code: OFFICE_EXPORT_ERROR_CODES.unreadable,
+      message: "This PDF looks damaged or incomplete.",
+    });
+    const href = screen
+      .getByRole("link", { name: "Open Repair PDF" })
+      .getAttribute("href")!;
+    expect(getToolBySlug(href.replace("/tools/", ""))?.name).toBe("Repair PDF");
+    expect(screen.queryByRole("link", { name: "Unlock PDF" })).toBeNull();
+  });
+
   it("NEGATIVE CONTROL: any other failure shows the message and no unlock link", async () => {
     const alert = await convertAndGetOutcome({
       code: "internal_error",
@@ -119,6 +133,7 @@ describe("PdfArchiveWorkerPanel failure outcomes", () => {
     });
     expect(alert).toHaveTextContent("could not process this file");
     expect(screen.queryByRole("link", { name: "Unlock PDF" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Repair PDF/ })).toBeNull();
   });
 
   it("does not describe the output as certified PDF/A", async () => {

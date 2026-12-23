@@ -45,6 +45,14 @@ const MAX_BUFFER_CODE = "ERR_CHILD_PROCESS_STDIO_MAXBUFFER";
 const GHOSTSCRIPT_EXIT_OK = 0;
 
 /**
+ * What gs 10.00.0 prints, still exiting 0, when it could not find one page to
+ * convert. It then writes a single BLANK page that carries every PDF/A marker,
+ * so no check of the output can tell. Held on the real engine by
+ * `pnpm worker:pdfa-proof`: if a later version rewords it, that goes red.
+ */
+const NO_PAGES_PROCESSED = /No pages will be processed/;
+
+/**
  * What qpdf `--requires-password` answers about opening a file with no
  * password, read with the shared statuses (`../qpdf-exit`), as
  * `pdf-security/native.ts` reads the same option.
@@ -410,7 +418,7 @@ export function createNativeGhostscriptPdfARunner(
   async function fileFailure(
     inputPath: string,
     upFront: OpenPasswordAnswer | "no-qpdf",
-    reason: "engine_exit" | "bad_output",
+    reason: "engine_exit" | "bad_output" | "no_pages",
     message: string,
     signal: AbortSignal | undefined,
   ): Promise<GhostscriptRunError> {
@@ -505,6 +513,14 @@ export function createNativeGhostscriptPdfARunner(
             upFront,
             "engine_exit",
             "Ghostscript PDF/A conversion failed.",
+            signal,
+          );
+        if (NO_PAGES_PROCESSED.test(decode(result.diagnostics)))
+          throw await fileFailure(
+            inputPath,
+            upFront,
+            "no_pages",
+            "Ghostscript processed no page of the input.",
             signal,
           );
         let output: Uint8Array;
