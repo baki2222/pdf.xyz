@@ -1,7 +1,7 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page, type Route } from "@playwright/test";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { drawRasterImage, embedRasterImage } from "../src/lib/pdf/pdf-lib";
 
@@ -118,18 +118,68 @@ export function fileInput(page: Page): Locator {
  */
 export async function waitForHydration(target: Locator): Promise<void> {
   await target.waitFor({ state: "attached" });
-  await expect
-    .poll(
-      () =>
-        target.evaluate((el) =>
-          Object.keys(el).some((k) => k.startsWith("__reactFiber$")),
-        ),
-      {
-        message:
-          "element never hydrated — the page is inert, so interactions are silently dropped",
-      },
-    )
-    .toBe(true);
+  try {
+    await expect
+      .poll(
+        () =>
+          target.evaluate((el) =>
+            Object.keys(el).some((k) => k.startsWith("__reactFiber$")),
+          ),
+        {
+          message:
+            "element never hydrated — the page is inert, so interactions are silently dropped",
+        },
+      )
+      .toBe(true);
+  } catch (error) {
+    console.log(`NOT_HYDRATED ${await loadingState(target)}`);
+    throw error;
+  }
+}
+
+/**
+ * What a page that stayed inert was waiting for, for the log. Seen once in CI
+ * (pdf-viewer, 2026-12-23) and in none of 520 runs made to see it again, with
+ * nothing in the log to say which script had not come. A script the page
+ * asked for and has no finished request for is the one it waits on.
+ */
+async function loadingState(target: Locator): Promise<string> {
+  return target
+    .evaluate(() => {
+      const done = new Set(
+        performance.getEntriesByType("resource").map((entry) => entry.name),
+      );
+      const asked = [...document.querySelectorAll("script")]
+        .filter((script) => script.src && !script.noModule)
+        .map((script) => script.src);
+      return JSON.stringify({
+        at: Math.round(performance.now()),
+        readyState: document.readyState,
+        scripts: asked.length,
+        unfinished: asked
+          .filter((src) => !done.has(src))
+          .map((src) => new URL(src).pathname),
+      });
+    })
+    .catch((error: Error) => `unknown: ${error.message.split("\n")[0]}`);
+}
+
+/**
+ * For a `page.route` handler that fetches a file itself. When the page has
+ * closed with the request in flight there is nothing left to answer. Any other
+ * failure used to be dropped the same way, and the page then waited for a
+ * script that would never come; it is logged, and the browser asks itself.
+ */
+export async function letThrough(
+  page: Page,
+  route: Route,
+  error: unknown,
+): Promise<void> {
+  if (page.isClosed()) return;
+  console.log(
+    `ROUTE_FETCH_FAILED ${new URL(route.request().url()).pathname}: ${String((error as Error).message).split("\n")[0]}`,
+  );
+  await route.continue().catch(() => {});
 }
 
 /**

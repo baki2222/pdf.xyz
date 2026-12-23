@@ -21,6 +21,7 @@ import {
   uploadFiles,
   waitForHydration,
   writeTempPdf,
+  letThrough,
 } from "./helpers";
 import {
   captureDownload,
@@ -697,9 +698,8 @@ async function holdEnding(page: Page) {
         await gate;
       }
       await route.fulfill({ response, body });
-    } catch {
-      // The page closed with a chunk in flight ("Response has been
-      // disposed"); only keeps teardown from failing the test again.
+    } catch (error) {
+      await letThrough(page, route, error);
     }
   });
   return { held, release };
@@ -1205,9 +1205,8 @@ async function lateEnding(page: Page) {
         await new Promise((resolve) => setTimeout(resolve, ENDING_LATE_MS));
       }
       await route.fulfill({ response, body });
-    } catch {
-      // The page closed with a chunk in flight ("Response has been
-      // disposed"); only keeps teardown from failing the test again.
+    } catch (error) {
+      await letThrough(page, route, error);
     }
   });
   return late;
@@ -1455,10 +1454,12 @@ test("the shortest analysis: an unheld stage fills the panel to the bottom of th
   // Windows, then 756 px once it carried its ending (2026-10-17: the
   // unchanged download, the receipt and Continue with — at 1080 tall it
   // read "lastBottom 1157.75" against a stage ending at 1052, longer than
-  // the room). 1440 tall, so the room under the stage (about 1,010 px)
-  // clears it with ~250 px to spare on both platforms — Linux Chromium sets
-  // text taller, which both lengthens the analysis and moves the stage down.
-  await page.setViewportSize({ width: 1280, height: 1440 });
+  // the room). It was then read at 1440 tall, "with ~250 px to spare"; on
+  // CI's Linux, which sets text taller, that had come down to 37 px when the
+  // worker's card gained two lines on what deep compression keeps
+  // (2026-12-23), and the analysis ended with the stage: "1417.5 < 1417.5".
+  // 1800 tall leaves about 350 px there.
+  await page.setViewportSize({ width: 1280, height: 1800 });
   // Never answered: the worker's card stays at its shortest, "Checking…".
   await page.route("**/api/worker/status", () => {});
   await page.goto("/tools/compress-pdf");
@@ -1499,7 +1500,7 @@ test("the shortest analysis: an unheld stage fills the panel to the bottom of th
     };
   });
   // For CI's Linux, where text sets taller: what this read, in full.
-  console.log(`FIRST_SCREEN shortest-analysis 1280x1440 ${JSON.stringify(m)}`);
+  console.log(`FIRST_SCREEN shortest-analysis 1280x1800 ${JSON.stringify(m)}`);
   // Health: this is the shortest analysis, and it is shorter than the room
   // — the case where a band of panel shows under it at all.
   expect(m.last).toBe("Analyze another file");
