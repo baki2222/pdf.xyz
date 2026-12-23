@@ -13,6 +13,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseCreateJobRequest } from "@/lib/jobs";
+import { PDF_OPEN_PASSWORD_TOOLS } from "@/lib/jobs/pdf-open-password";
 import { getWorkerAdapter } from "../adapter";
 import { S3_ENV } from "../storage/s3-config";
 import { REDIS_QUEUE_ENV } from "./redis-config";
@@ -184,6 +185,38 @@ describe("secret job options are sealed before the queue broker sees them", () =
     });
     expect(claimed.ok && claimed.value?.options.ownerPassword).toBe(OWNER_PW);
   });
+
+  it.each(PDF_OPEN_PASSWORD_TOOLS)(
+    "%s: a locked PDF's typed password is sealed, and reaches the worker (2026-12-23)",
+    async (tool) => {
+      const fake = createFakeRedis();
+      const adapter = await getWorkerAdapter(
+        { ...s3Env(), ...redisEnv(), [SEAL_ENV.publicKey]: keys.publicKey },
+        { queue: { client: fake } },
+      );
+      const parsed = parseCreateJobRequest({
+        tool,
+        inputs: ["f_4234567890"],
+        options: { password: USER_PW, ocr: true, languages: ["eng"] },
+      });
+      if (!parsed.ok) throw new Error(JSON.stringify(parsed.error));
+      const created = await adapter.createJob(parsed.value);
+      if (!created.ok) throw new Error(JSON.stringify(created.error));
+      expect(JSON.stringify(created.value)).not.toContain(USER_PW);
+      // Health check: something was written.
+      expect(fake.calls.length).toBeGreaterThan(2);
+      expect(wire(fake)).not.toContain(USER_PW);
+      expect(wire(fake)).toContain("$sealed");
+      const claimed = await worker(fake, keys.privateKey).claim({
+        leaseMs: 60_000,
+      });
+      expect(claimed.ok && claimed.value?.options).toEqual({
+        password: USER_PW,
+        ocr: true,
+        languages: ["eng"],
+      });
+    },
+  );
 
   it("a pre-rollout plaintext job still runs on a worker that has the key", async () => {
     const fake = createFakeRedis();

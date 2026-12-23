@@ -101,11 +101,14 @@ export default function SecurityPage() {
       <LegalSection id="passwords" heading="Passwords you type">
         <p>
           The tools that add or remove a PDF password send the password you type
-          with the job. {PASSWORD_QUEUE_LIFETIME} While the job runs, our server
-          hands the password to the encryption tool through a temporary file in
-          the job&apos;s own folder, which is erased when the job ends. It is
-          never written to a log, an error message or a result. If a password is
-          one you use elsewhere, change it, or use it only for the document.
+          with the job. So do OCR PDF, for a restricted PDF&apos;s owner
+          password, and PDF to Word, PDF to Excel, PDF to PowerPoint and Extract
+          Tables, for the password that opens a locked PDF.{" "}
+          {PASSWORD_QUEUE_LIFETIME} While the job runs, our server hands the
+          password to the encryption tool through a temporary file in the
+          job&apos;s own folder, which is erased when the job ends. It is never
+          written to a log, an error message or a result. If a password is one
+          you use elsewhere, change it, or use it only for the document.
         </p>
       </LegalSection>
 

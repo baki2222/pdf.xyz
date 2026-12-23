@@ -18,6 +18,7 @@ import { describe, expect, it } from "vitest";
 import {
   junkAfterEofPdf,
   pdftotextStandIn,
+  paragraphsPdf,
   PPTX_FIDELITY_FIXTURES,
   repairStandIn,
 } from "@/tests/pptx-fidelity-fixtures";
@@ -49,6 +50,9 @@ suite(label, () => {
     const source = fixtures[0]!;
     const damaged = junkAfterEofPdf(source.pdf);
     byPdf.set(damaged, source.name);
+    const paragraphPage = await paragraphsPdf();
+    standIn.set(paragraphPage.name, pdftotextStandIn(paragraphPage));
+    byPdf.set(paragraphPage.pdf, paragraphPage.name);
     const native = pdfOfficeExportDeps();
     const result = await runPptxFidelityProof({
       exportDeps: {
@@ -66,6 +70,11 @@ suite(label, () => {
         name: `${source.name} (junk after %%EOF)`,
         pdf: damaged,
         source: { name: source.name, pdf: source.pdf },
+      },
+      paragraphs: {
+        name: paragraphPage.name,
+        pdf: paragraphPage.pdf,
+        lines: Object.values(paragraphPage.lines).flat(),
       },
       textOnlyDeck: (pages) => pptxTextOnly20261010(pages),
       blankDeck: (n) =>

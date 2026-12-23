@@ -110,6 +110,9 @@ export function createProcessorRegistry(
   // its "Recognise text in scans (OCR)" option, so both run the same check.
   const ocr = createOcrProcessor(deps.ocr ?? {});
   registry.register(ocr);
+  // Protect and Unlock's qpdf, handed also to the four conversions that open
+  // a locked PDF with a typed password (`./open-password`).
+  const security = deps.pdfSecurity;
   if (deps.pdfSecurity) {
     registry.register(createPdfSecurityProcessor(deps.pdfSecurity));
   }
@@ -130,11 +133,13 @@ export function createProcessorRegistry(
   }
   if (deps.pdfOfficeExport) {
     registry.register(
-      createPdfOfficeExportProcessor(deps.pdfOfficeExport, { ocr }),
+      createPdfOfficeExportProcessor(deps.pdfOfficeExport, { ocr, security }),
     );
   }
   if (deps.tableExtract) {
-    registry.register(createTableExtractProcessor(deps.tableExtract, { ocr }));
+    registry.register(
+      createTableExtractProcessor(deps.tableExtract, { ocr, security }),
+    );
   }
   if (deps.requestSignatures) {
     registry.register(createRequestSignaturesProcessor(deps.requestSignatures));

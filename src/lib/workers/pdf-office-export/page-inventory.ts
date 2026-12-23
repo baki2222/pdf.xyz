@@ -144,6 +144,11 @@ export interface PageInventory {
    * page paints, not a count of it (see "When the content cannot be read").
    */
   exact: boolean;
+  /**
+   * The operators of the page's content, each counted once per `q` still open
+   * around it. pdf.js looks a state up through every one it is nested in.
+   */
+  nesting: number;
 }
 
 /* ------------------------------------------------------------------ *
@@ -692,6 +697,8 @@ function decryptionOf(doc: PDFDocument): Decryption {
 function streamBytes(
   doc: PDFDocument,
   stream: PDFRawStream,
+  /** Null for a Flate stream that inflates to more than this. */
+  maxBytes?: number,
 ): Uint8Array | null {
   let raw = stream.contents;
   if (doc.isEncrypted) {
@@ -712,6 +719,7 @@ function streamBytes(
       return new Uint8Array(
         inflateSync(raw, {
           finishFlush: zlibConstants.Z_SYNC_FLUSH,
+          ...(maxBytes !== undefined ? { maxOutputLength: maxBytes } : {}),
         }),
       );
     return decodePDFRawStream(
@@ -730,6 +738,9 @@ interface Ctx {
   placements: InventoryPlacement[];
   visibleTextOps: number;
   exact: boolean;
+  nesting: number;
+  /** `q` open now, around a form's content too. */
+  open: number;
   display: Matrix;
   /** Streams being walked, against cycles. */
   active: Set<string>;
@@ -999,7 +1010,10 @@ function walkContent(
   }
   const stack: { ctm: Matrix | null; tr: number }[] = [];
   let state = { ctm, tr: 0 };
+  const outer = ctx.open;
   for (const { op, args, inline } of contentOperators(bytes)) {
+    ctx.open = outer + stack.length;
+    ctx.nesting += ctx.open;
     switch (op) {
       case "q":
         stack.push({ ...state });
@@ -1061,6 +1075,7 @@ function walkContent(
         break;
     }
   }
+  ctx.open = outer;
 }
 
 function invokeXObject(
@@ -1273,6 +1288,47 @@ export function mediaFrames(doc: PDFDocument): Matrix[] | null {
 }
 
 /**
+ * Is the document's XMP metadata at most `maxBytes` once decoded, or absent?
+ * Asked before pdf.js parses it, in one step nothing can interrupt. False
+ * when it cannot be told.
+ */
+export function xmpWithin(doc: PDFDocument, maxBytes: number): boolean {
+  try {
+    const stream = doc.catalog.lookup(PDFName.of("Metadata"));
+    if (!(stream instanceof PDFRawStream)) return true;
+    const bytes = streamBytes(doc, stream, maxBytes);
+    return bytes !== null && bytes.length <= maxBytes;
+  } catch {
+    return false;
+  }
+}
+
+/** Annotations whose words pdf.js looks up on the page when asked for any. */
+const TEXT_MARKUP = new Set(
+  ["Highlight", "Underline", "Squiggly", "StrikeOut"].map((n) => PDFName.of(n)),
+);
+
+/**
+ * How many annotations page `n` lists that mark text, each as often as it is
+ * listed. Infinity when the page cannot be read.
+ */
+export function textMarkupCount(doc: PDFDocument, n: number): number {
+  try {
+    const annots = inheritedOf(doc.getPage(n - 1).node, "Annots");
+    const list = annots instanceof PDFRef ? doc.context.lookup(annots) : annots;
+    if (!(list instanceof PDFArray)) return 0;
+    return list.asArray().filter((entry) => {
+      const annot = doc.context.lookup(entry);
+      const type =
+        annot instanceof PDFDict && annot.lookup(PDFName.of("Subtype"));
+      return type instanceof PDFName && TEXT_MARKUP.has(type);
+    }).length;
+  } catch {
+    return Infinity;
+  }
+}
+
+/**
  * The inventory of every page of `doc` (already loaded by pdf-lib, which may
  * be shared with the caller). One entry per page, in order.
  */
@@ -1300,6 +1356,8 @@ export function inventoryOf(doc: PDFDocument): PageInventory[] {
       placements: [],
       visibleTextOps: 0,
       exact: true,
+      nesting: 0,
+      open: 0,
       display: display.transform,
       active: new Set(),
       walked: new Set(),
@@ -1339,6 +1397,7 @@ export function inventoryOf(doc: PDFDocument): PageInventory[] {
       placements: ctx.placements,
       visibleTextOps: ctx.visibleTextOps,
       exact: ctx.exact,
+      nesting: ctx.nesting,
     };
   });
 }

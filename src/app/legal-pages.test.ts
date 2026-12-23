@@ -254,6 +254,15 @@ describe("the policy pages derive their facts rather than restating them", () =>
     expect(LEGAL_UPDATED).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
+  it("is dated no earlier than the newest dated entry of what tools ask for", () => {
+    // Two entries were added on 2026-12-23 to a page still dated 2026-12-22.
+    const dates = read("src/lib/privacy/asked-for.ts").match(
+      /\b20\d\d-\d\d-\d\d\b/g,
+    );
+    expect(dates!.length).toBeGreaterThan(2);
+    expect(LEGAL_UPDATED >= dates!.sort().at(-1)!).toBe(true);
+  });
+
   it("names a real operating company, not a placeholder", () => {
     // A policy whose controller is "[Company Name]" or just a domain identifies
     // nobody, and a data-subject request has nowhere to go.

@@ -24,6 +24,7 @@
  *
  * Copy: walked by `copyFiles()` (`src/lib/privacy`).
  */
+import { PDF_OPEN_PASSWORD_TOOLS } from "@/lib/jobs/pdf-open-password";
 import { MAX_REQUEST_SIGNERS } from "@/lib/jobs/request-signatures";
 import { getToolEntry } from "@/lib/tools/directory";
 import { AI_PROVIDER } from "./processors";
@@ -45,7 +46,10 @@ export interface AskedFor {
 
 function entry(slugs: readonly string[], text: string): AskedFor {
   const tools = slugs.map(nameOf);
-  return { tools, lead: tools.join(" and "), text };
+  const last = tools.at(-1)!;
+  const lead =
+    tools.length > 1 ? `${tools.slice(0, -1).join(", ")} and ${last}` : last;
+  return { tools, lead, text };
 }
 
 export const ASKED_FOR: readonly AskedFor[] = [
@@ -56,6 +60,16 @@ export const ASKED_FOR: readonly AskedFor[] = [
   entry(
     ["protect-pdf", "unlock-pdf"],
     "ask for a password. What happens to it is set out under “One case worth naming” above.",
+  ),
+  // Missing until 2026-12-23, under "This is all of it": the four tools that
+  // take a locked PDF's password, and OCR PDF's owner password (2026-11-17).
+  entry(
+    PDF_OPEN_PASSWORD_TOOLS,
+    "take the PDF's password, only when the file you choose needs one to open. The same paragraph covers it.",
+  ),
+  entry(
+    ["ocr-pdf"],
+    "takes the owner password, only when the PDF you choose is restricted. The same paragraph covers it.",
   ),
   entry(
     ["webpage-to-pdf"],

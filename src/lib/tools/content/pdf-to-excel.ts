@@ -1,4 +1,5 @@
 import type { ToolContent } from "./types";
+import { PDF_OPEN_PASSWORD_LABEL } from "@/lib/jobs/pdf-open-password";
 import { DEFAULT_RETENTION } from "@/lib/jobs/types";
 import { MAX_LISTED_PAGES } from "@/lib/jobs/office-export-results";
 import {
@@ -151,7 +152,7 @@ const content: ToolContent = {
     },
     {
       q: "Does it work on scanned PDFs or password-protected files?",
-      a: `Scanned PDFs, yes, with “${WORD_OCR_LABEL}” ticked: our server runs OCR PDF's engine on the file first, in the languages you pick, keeping pages that already have text as they are, and places the recognised words into cells in the same job. OCR in the wrong language does not fail, it produces plausible-looking gibberish, so choose every language printed on the page, and check the figures. Without it, a fully scanned PDF is refused with a message that there is no selectable text, and if only some pages are scans, the export succeeds, and the result says how many pages had text and names the ones that had none (up to ${MAX_LISTED_PAGES}, then a count of the rest). A PDF that needs a password to open is refused with a message saying it is password-protected and a link to Unlock PDF, which asks for that password; convert the copy it returns.`,
+      a: `Scanned PDFs, yes, with “${WORD_OCR_LABEL}” ticked: our server runs OCR PDF's engine on the file first, in the languages you pick, keeping pages that already have text as they are, and places the recognised words into cells in the same job. OCR in the wrong language does not fail, it produces plausible-looking gibberish, so choose every language printed on the page, and check the figures. Without it, a fully scanned PDF is refused with a message that there is no selectable text, and if only some pages are scans, the export succeeds, and the result says how many pages had text and names the ones that had none (up to ${MAX_LISTED_PAGES}, then a count of the rest). A PDF that needs a password to open converts if you know the password: add it on its own, and type the password in the ${PDF_OPEN_PASSWORD_LABEL} field that appears when our server can use it. The spreadsheet has no password. With no password typed, the PDF is refused with a message saying it is password-protected and a link to Unlock PDF.`,
     },
     {
       q: "Are formatting, formulas and very wide rows kept?",

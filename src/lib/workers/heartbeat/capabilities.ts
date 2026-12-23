@@ -86,10 +86,12 @@ export function emptyCapabilities(): HeartbeatCapabilities {
     isolatedReading: false,
     epubAnchorLinks: false,
     pptExportOptions: false,
+    pdfOpenPassword: false,
     wordExportOptions: false,
     pptShowAndTemplateInputs: false,
     translateZipPageHeadings: false,
     pptxCommonSlideSize: false,
+    pptxParagraphsAndLinks: false,
     sheetPageSetupAnyFormat: false,
     htmlAdBlock: false,
   };

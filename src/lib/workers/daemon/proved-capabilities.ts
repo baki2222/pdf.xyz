@@ -61,6 +61,7 @@ import { provesTranslatePageRange } from "@/lib/workers/translate/page-range-cap
 import { provesCsvImportOptions } from "@/lib/workers/office-conversion/csv-capability";
 import { provesSheetPageSetupAnyFormat } from "@/lib/workers/office-conversion/sheet-setup-capability";
 import { provesOcrOwnerPassword } from "@/lib/workers/ocr-owner-capability";
+import { provesPdfOpenPassword } from "@/lib/workers/open-password-capability";
 import { provesRequestSignatureLabels } from "@/lib/workers/request-signatures/labels-capability";
 import { provesHtmlZip } from "@/lib/workers/html-render/zip-capability";
 import { provesHtmlAdBlock } from "@/lib/workers/html-render/ads-capability";
@@ -78,6 +79,7 @@ import {
   provesDocxTextTablesLoose,
   provesDocxTypefaces,
   provesPptxCommonSlideSize,
+  provesPptxParagraphsAndLinks,
   provesPptxPictures,
   provesPptxPresentationChain,
 } from "@/lib/workers/pdf-office-export/capability";
@@ -222,6 +224,15 @@ export const PROVED_CAPABILITIES = defineProvers({
     prove: (env) => provesOcrOwnerPassword(env),
     parse: bool,
   },
+  // Audit wave 2 pdf-to-word#8, pdf-to-powerpoint#7, extract-tables#6: the
+  // four conversions open a locked PDF with its typed password. Jobs through
+  // the executor's order with the image's own qpdf runner; the processes are
+  // stand-ins (`worker:open-password-proof` runs the real ones), and qpdf
+  // must be on the host.
+  pdfOpenPassword: {
+    prove: (env) => provesPdfOpenPassword({ env }),
+    parse: bool,
+  },
   // Request Signatures' box labels as tooltips in prepared.pdf (PR #364):
   // one real job through the executor's order with the daemon's own
   // registry and deps, prepared.pdf read back with pdf-lib. Pure pdf-lib,
@@ -258,6 +269,14 @@ export const PROVED_CAPABILITIES = defineProvers({
   // deck must take the wide pages' size.
   pptxCommonSlideSize: {
     prove: (env) => provesPptxCommonSlideSize(isolatedPdfOfficeExportDeps(env)),
+    parse: bool,
+  },
+  // Audit wave 2 pdf-to-powerpoint#5 and #8: a wrapped paragraph, two short
+  // lines, two links and a title through the executor on the image's own
+  // extractor and page reader.
+  pptxParagraphsAndLinks: {
+    prove: (env) =>
+      provesPptxParagraphsAndLinks(isolatedPdfOfficeExportDeps(env)),
     parse: bool,
   },
   // Audit wave 2 translate-pdf#5: the page-map probe's two arms with no
