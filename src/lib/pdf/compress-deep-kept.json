@@ -2,13 +2,14 @@
   "measured": "2026-12-23",
   "ghostscript": "10.00.0",
   "before": {
-    "bytes": 455757,
+    "bytes": 456095,
     "webLinks": 1,
     "pageLinks": 1,
     "bookmarks": ["Kept bookmark 1", "Kept bookmark 2"],
     "formFields": {
       "kept.name": "Typed value",
-      "kept.agree": "Yes"
+      "kept.agree": "Yes",
+      "kept.undrawn": "Undrawn value"
     },
     "title": "Kept title",
     "author": "Kept author",
@@ -32,12 +33,14 @@
       "First page",
       "Second page",
       "Typed value",
+      "✓",
+      "Undrawn value",
       "Shown layer words",
       "Tagged words"
     ]
   },
   "after": {
-    "bytes": 13923,
+    "bytes": 13938,
     "webLinks": 1,
     "pageLinks": 1,
     "bookmarks": ["Kept bookmark 1", "Kept bookmark 2"],

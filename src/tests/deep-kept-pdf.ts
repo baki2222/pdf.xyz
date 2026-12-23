@@ -58,7 +58,7 @@ export async function deepKeptFixture(): Promise<Uint8Array> {
   );
   const ctx = doc.context;
   const font = await embedDrawingFont(doc, [
-    "First page Second page Shown layer words Hidden layer words Tagged words Typed value",
+    "First page Second page Shown layer words Hidden layer words Tagged words Typed value Undrawn value",
   ]);
   const page = doc.getPage(0);
   page.setSize(612, 792);
@@ -152,6 +152,15 @@ export async function deepKeptFixture(): Promise<Uint8Array> {
   const box = form.createCheckBox("kept.agree");
   box.addToPage(second, { x: 72, y: 560, width: 14, height: 14 });
   box.check();
+  // A value the program that filled the form stored and did not draw, with
+  // NeedAppearances asking each reader to draw it: poppler shows it in this
+  // file. The deep step loses it for good.
+  const undrawn = form.createTextField("kept.undrawn");
+  undrawn.setText("Undrawn value");
+  undrawn.addToPage(second, { x: 72, y: 520, width: 200, height: 20, font });
+  for (const widget of undrawn.acroField.getWidgets())
+    widget.dict.delete(N("AP"));
+  form.acroForm.dict.set(N("NeedAppearances"), ctx.obj(true));
 
   await doc.attach(new TextEncoder().encode("Kept attachment"), "kept.txt", {
     mimeType: "text/plain",
@@ -207,7 +216,8 @@ export async function deepKeptFixture(): Promise<Uint8Array> {
       `/P <</MCID 0>> BDC BT ${fontKey} 12 Tf 72 440 Td (Tagged words) Tj ET EMC\n`,
   );
   second.node.addContentStream(ctx.register(extra));
-  return doc.save({ useObjectStreams: false });
+  // Not `updateFieldAppearances`: it would draw the value left undrawn.
+  return doc.save({ useObjectStreams: false, updateFieldAppearances: false });
 }
 
 const textOf = (value: PDFObject | undefined): string =>

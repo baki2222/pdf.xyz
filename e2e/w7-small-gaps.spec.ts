@@ -217,11 +217,23 @@ for (const { at, viewport, colorScheme } of [
       await expect(box).toBeVisible({ timeout: 15_000 });
       await expect(run).toHaveAttribute("aria-disabled", "true");
       expect(await axeOver(page, "[data-ocr-signed-copy]")).toEqual([]);
+      // Scrolled to Run, where the box is out of sight on a phone: the
+      // reason is beside it, and is what a screen reader reads with it.
+      const reason = page.locator("[data-run-reason]");
+      await run.scrollIntoViewIfNeeded();
+      await expect(reason).toContainText("First tick");
+      await expect(reason).toBeInViewport();
+      await expect(run).toHaveAccessibleDescription(/First tick/);
+      const redo = page.getByRole("checkbox", { name: /Redo existing OCR/ });
+      await redo.check();
+      await expect(reason).toContainText("Untick “Redo existing OCR” first");
+      await redo.uncheck();
       await noSidewaysScroll(page);
       expect(requests).toEqual([]);
       await box.focus();
       await page.keyboard.press("Space");
       await expect(run).not.toHaveAttribute("aria-disabled", "true");
+      await expect(reason).toHaveCount(0);
       await run.click();
       await expect.poll(() => jobs.length, { timeout: 15_000 }).toBe(1);
       expect(jobs[0]!.options.signedCopy).toBe(true);

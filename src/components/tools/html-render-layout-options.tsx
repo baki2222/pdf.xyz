@@ -98,7 +98,9 @@ export function htmlLayoutNote(options: HtmlRenderOptions): string | null {
       `The paper is ${FALLBACK_PAPER}, whatever page size the page asks for.`,
     );
   if (options.margin === "large")
-    notes.push(`Large margins are ${g.marginInches} inch on every side.`);
+    notes.push(
+      `Large margins are ${g.marginInches} inch on every side, unless the page's own CSS sets its margins with an @page rule.`,
+    );
   if (options.waitSeconds > 0)
     notes.push(
       `The page is printed ${waitLabel(options.waitSeconds)} after it has loaded.`,

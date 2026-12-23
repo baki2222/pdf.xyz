@@ -124,6 +124,13 @@ export const HTML_PRINT_STYLES_WIDTH_SENTENCE = `While “${PRINT_STYLES_LABEL}�
 const LARGE_INCHES = HTML_MARGINS.find((m) => m.id === "large")!.inches;
 export const HTML_WAIT_SENTENCE = `When our server offers them, Margins has a Large choice of ${LARGE_INCHES} inch on every side, and “${HTML_WAIT_LABEL}” lets a loaded page run for 1 to ${HTML_WAIT_MAX_SECONDS} more seconds first. Most pages need no wait; choose one when a chart that draws itself step by step comes out empty or half drawn.`;
 
+/**
+ * A page's own @page margin beats every Margins choice, None and Large alike
+ * (measured 2026-12-23 in the worker image; layout.chromium.test.ts).
+ */
+export const HTML_CSS_MARGIN_SENTENCE =
+  "A page whose own CSS sets margins with an @page rule prints with those, whatever Margins says.";
+
 /** The FAQ answer to "Can I choose the page size, margins or orientation?". */
 export function htmlLayoutAnswer(source: "file" | "site"): string {
   const rule =
@@ -139,7 +146,7 @@ export function htmlLayoutAnswer(source: "file" | "site"): string {
     startWidth.width === null
       ? `Its default, ${AUTO_WIDTH}, ${paperWidth}. ${narrow ? `Both are narrower than a ${TABLET_PX} pixel tablet screen, so a site without print styles may come out in its tablet or phone layout, and ${DESKTOP} gives its desktop layout. ` : ""}`
       : `It starts on ${startWidth.label}, so a site comes out in its desktop layout unless its print styles set a text size, a width or a paper size. ${AUTO_WIDTH} ${paperWidth}${narrow ? `, narrower than a ${TABLET_PX} pixel tablet screen` : ""}. `;
-  return `Yes, under Page layout: Page size (${ALL_SIZES}), Orientation, Margins (${MARGINS}), Screen width and One long page. Page size starts on ${START_SIZE}. Choose ${AUTO_SIZE} to let ${rule} decide the paper instead, ${FALLBACK_SIZE} when there is none; with a Screen width or One long page as well, ${AUTO_SIZE} prints on ${FALLBACK_SIZE}. Screen width lays the page out as on a ${WIDTHS} pixel wide screen and scales it to fit the paper. ${widths}${source === "site" ? HTML_PRINT_STYLES_WIDTH_SENTENCE : ""}One long page prints the whole page on a single page as tall as its content, up to ${HTML_ONE_PAGE_MAX_INCHES} inches; anything longer continues on more pages. ${HTML_WAIT_SENTENCE}`;
+  return `Yes, under Page layout: Page size (${ALL_SIZES}), Orientation, Margins (${MARGINS}), Screen width and One long page. Page size starts on ${START_SIZE}. Choose ${AUTO_SIZE} to let ${rule} decide the paper instead, ${FALLBACK_SIZE} when there is none; with a Screen width or One long page as well, ${AUTO_SIZE} prints on ${FALLBACK_SIZE}. Screen width lays the page out as on a ${WIDTHS} pixel wide screen and scales it to fit the paper. ${widths}${source === "site" ? HTML_PRINT_STYLES_WIDTH_SENTENCE : ""}One long page prints the whole page on a single page as tall as its content, up to ${HTML_ONE_PAGE_MAX_INCHES} inches; anything longer continues on more pages. ${HTML_WAIT_SENTENCE} ${HTML_CSS_MARGIN_SENTENCE}`;
 }
 
 /** The how-to step for the layout group. */

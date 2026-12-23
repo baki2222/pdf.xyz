@@ -24,6 +24,14 @@ export const OCR_SIGNED_COPY_NOTE =
 export const OCR_SIGNED_REDO_NOTE =
   "“Redo existing OCR” cannot run on a signed PDF. Untick it to go on.";
 
+/**
+ * Beside Run while the box holds it, and announced: on a phone the box is
+ * well above Run, so each says what to do and where.
+ */
+export const OCR_SIGNED_TICK_FIRST = `This PDF is digitally signed. First tick “${OCR_SIGNED_COPY_LABEL}”, under the file's name.`;
+export const OCR_SIGNED_REDO_FIRST =
+  "Untick “Redo existing OCR” first: it cannot run on a digitally signed PDF.";
+
 /** The worker's refusal of a signed PDF nobody chose a copy for. */
 export const OCR_SIGNED_REFUSAL = `This PDF is digitally signed, and a searchable copy would break the signature, so OCR was not run. To make the copy anyway, open the PDF on its own in OCR PDF and tick “${OCR_SIGNED_COPY_LABEL}”. Or choose “Text sidecar” under Output, which leaves the PDF alone. Nothing was processed.`;
 

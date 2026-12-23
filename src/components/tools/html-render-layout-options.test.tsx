@@ -22,7 +22,10 @@ import {
   htmlLayoutNote,
   layoutForWorker,
 } from "./html-render-layout-options";
-import { htmlLayoutAnswer } from "@/lib/tools/html-layout-copy";
+import {
+  HTML_CSS_MARGIN_SENTENCE,
+  htmlLayoutAnswer,
+} from "@/lib/tools/html-layout-copy";
 
 afterEach(cleanup);
 
@@ -126,6 +129,21 @@ describe("Screen width · Paper width says how wide it is", () => {
     expect(htmlLayoutNote(DEFAULT_HTML_RENDER_OPTIONS) ?? "").toContain(
       "on Letter",
     );
+  });
+
+  /**
+   * A page's own @page margin beats the choice (layout.chromium.test.ts), so
+   * the inch is never promised without that condition: until 2026-12-23 the
+   * note said "Large margins are 1 inch on every side." and stopped.
+   */
+  it("the large margin's inch is said with the page's own @page rule as its exception", () => {
+    const note = htmlLayoutNote(opts({ margin: "large" })) ?? "";
+    expect(note).toMatch(/1 inch on every side, unless [^.]*@page rule\./);
+    expect(htmlLayoutNote(opts({ margin: "normal" })) ?? "").not.toMatch(
+      /inch on every side/,
+    );
+    for (const source of ["file", "site"] as const)
+      expect(htmlLayoutAnswer(source)).toContain(HTML_CSS_MARGIN_SENTENCE);
   });
 
   it("control: no tablet warning when the paper is wider than a tablet, or a width is chosen", () => {

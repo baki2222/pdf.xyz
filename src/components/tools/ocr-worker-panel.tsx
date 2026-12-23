@@ -46,6 +46,7 @@ import {
   ResultCard,
   WorkerRunButton,
 } from "./runner/runner-kit";
+import { RunReason } from "./runner/run-reason";
 import { ChosenFileTarget } from "./chosen-file-target";
 import type { OcrOwnerState } from "./ocr-owner-password";
 import type { OcrSignedState } from "./ocr-signed-copy";
@@ -236,10 +237,7 @@ function OcrBody({
   const pdfChosen = file !== null && !imageChosen;
   const [signedState, setSignedState] = useState<OcrSignedState | null>(null);
   const signed = pdfChosen && signedState?.file === file ? signedState : null;
-  const signedBlocked =
-    (pdfChosen && signed === null) ||
-    (signed?.signed === true &&
-      (redoOcr || (outputMode !== "text" && !signed.agreed)));
+  const signedHeld = signed?.held(redoOcr, outputMode === "text") ?? null;
 
   // Run the free-form options through the real contract validator, so the "what
   // will happen" summary and any submitted job carry exactly the validated value.
@@ -428,11 +426,8 @@ function OcrBody({
       setFile={setFile}
       ownerPassword={ownerPassword}
       signedCopy={signed?.signed === true && signed.agreed}
-      ownerBlocked={
-        ownerPending ||
-        (owner !== null && owner.problem !== null) ||
-        signedBlocked
-      }
+      checking={ownerPending || (pdfChosen && signed === null)}
+      held={owner?.problem ?? signedHeld}
       ownerField={
         <>
           {ownerOffered && file && (
@@ -515,7 +510,8 @@ function OcrRunArea({
   setFile,
   ownerPassword,
   signedCopy,
-  ownerBlocked,
+  checking,
+  held,
   ownerField,
 }: {
   tool: Tool;
@@ -534,8 +530,10 @@ function OcrRunArea({
   ownerPassword: string | null;
   /** A signed PDF's box is ticked: sent with this file's job only. */
   signedCopy: boolean;
-  /** The field has not yet said whether the file is restricted, or it is and holds no password it can send; the same for a signed PDF and its box. */
-  ownerBlocked: boolean;
+  /** The chosen file is still being looked at for a restriction or a signature. */
+  checking: boolean;
+  /** What a restricted or a signed PDF still needs before Run, or null: said beside Run. */
+  held: string | null;
   /** The Owner password field and a signed PDF's box, under the chosen file. */
   ownerField: ReactNode;
 }) {
@@ -677,18 +675,25 @@ function OcrRunArea({
         job={job}
         bytes={file?.size}
         run={(ready) => (
-          <WorkerRunButton
-            onClick={start}
-            busy={busy}
-            disabled={!ready || !file || !runnable || ownerBlocked}
-            busyLabel={jobBusyLabel(
-              job.phase,
-              "Recognizing text on our secure server…",
+          <RunReason after reason={ready && runnable && !busy ? held : null}>
+            {(describedBy) => (
+              <WorkerRunButton
+                onClick={start}
+                busy={busy}
+                describedBy={describedBy}
+                disabled={
+                  !ready || !file || !runnable || checking || held !== null
+                }
+                busyLabel={jobBusyLabel(
+                  job.phase,
+                  "Recognizing text on our secure server…",
+                )}
+                icon={ScanText}
+              >
+                {RUN_LABEL}
+              </WorkerRunButton>
             )}
-            icon={ScanText}
-          >
-            {RUN_LABEL}
-          </WorkerRunButton>
+          </RunReason>
         )}
         jobStatus={<WorkerJobStatus job={job} />}
         note={

@@ -61,14 +61,33 @@ describe("what the deep compression step keeps", () => {
         expect(after[key], `${name}: ${key}`).toEqual(before[key]);
   });
 
-  it("says removed only of what is gone, with the typed words still there", () => {
+  it("says removed only of what is gone", () => {
     for (const name of DEEP_LOSES)
       for (const key of STANDS_FOR[name])
         expect(empty(after[key]), `${name}: ${key}`).toBe(true);
-    const typed = reading.before.formFields["kept.name"];
-    expect(typed).toBeTruthy();
-    expect(reading.after.words).toContain(typed);
-    expect(reading.after.words).toEqual(reading.before.words);
+  });
+
+  /**
+   * Until 2026-12-23 the page promised that typed words stay, from a fixture
+   * whose every field was drawn. A field whose value is stored and not drawn
+   * (`NeedAppearances`) reads fine in the upload and is gone for good after.
+   */
+  it("says a typed answer usually stays and can be lost: both were measured", () => {
+    const fields = reading.before.formFields;
+    const drawn = fields["kept.name"];
+    const undrawn = fields["kept.undrawn"];
+    expect(reading.before.words).toContain(drawn);
+    expect(reading.before.words).toContain(undrawn);
+    expect(reading.after.words).toContain(drawn);
+    expect(reading.after.words).not.toContain(undrawn);
+    // "✓" is poppler's own drawing of the ticked box in the upload; the
+    // result keeps the box's drawn tick, which is a line and not a word.
+    expect(
+      reading.before.words.filter((w) => !reading.after.words.includes(w)),
+    ).toEqual(["✓", undrawn]);
+    expect(DEEP_KEPT_SENTENCES).toMatch(/typed in a field usually stays/);
+    expect(DEEP_KEPT_SENTENCES).toMatch(/that answer is lost/);
+    expect(DEEP_KEPT_SENTENCES).toMatch(/Keep your original/);
   });
 
   it("names every loss, and accounts for every reading", () => {

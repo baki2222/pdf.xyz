@@ -28,4 +28,4 @@ export const DEEP_LOSES = [
 const list = (items: readonly string[]) =>
   new Intl.ListFormat("en", { type: "conjunction" }).format(items);
 
-export const DEEP_KEPT_SENTENCES = `When Ghostscript does the deep step, it keeps ${list(DEEP_KEEPS)}. It removes ${list(DEEP_LOSES)}: what was typed in a field stays on the page as plain text, so keep your original if you need those.`;
+export const DEEP_KEPT_SENTENCES = `When Ghostscript does the deep step, it keeps ${list(DEEP_KEEPS)}. It removes ${list(DEEP_LOSES)}. What was typed in a field usually stays on the page as plain text, but some forms save an answer without drawing it, and that answer is lost. Keep your original if the PDF is a form or you need any of these.`;
