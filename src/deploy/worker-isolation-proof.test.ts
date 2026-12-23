@@ -97,7 +97,21 @@ describe("the in-image isolated reading proof runs, from the workflow to the cal
     );
     expect(calls).toContain("startIsolation({ keepSpare: true })");
     expect(calls).toContain("isolatedReadingProblem(env)");
-    expect(folded).toEqual(["problem === null", "same", "delivered >= 16"]);
+    expect(folded).toEqual([
+      "problem === null",
+      "same",
+      "delivered >= 16",
+      "counts.every((count) => count === 1)",
+      "uncollected <= 0",
+    ]);
     expect(file.getFullText()).toContain("return ok ? 0 : 1;");
+    // The line above is not reached by a process that runs out of work first;
+    // that one exits with what is set before `main` starts.
+    const top = file.statements.map((statement) => statement.getText(file));
+    const preset = top.indexOf("process.exitCode = 1;");
+    expect(preset).toBeGreaterThan(-1);
+    expect(preset).toBeLessThan(
+      top.findIndex((text) => text.startsWith("main()")),
+    );
   });
 });

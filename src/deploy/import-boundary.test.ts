@@ -67,9 +67,11 @@ const ALLOWED = new Set(
     "src/lib/workers/isolate/deps.ts",
     "src/lib/workers/isolate/capability.ts",
     "src/lib/workers/isolate/child-entry.ts",
-    // Its tests' misbehaving child and the parent they kill.
+    // Its tests' misbehaving child, and the scripts they run and kill.
     "src/tests/isolate/bad.child.ts",
+    "src/tests/isolate/full.ts",
     "src/tests/isolate/parent.ts",
+    "src/tests/isolate/stops.ts",
     "src/lib/workers/pdf-security/native.ts",
     "src/lib/workers/pdf-structure/native.ts",
     "src/lib/workers/pdf-archive/native.ts",

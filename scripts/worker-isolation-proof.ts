@@ -10,8 +10,10 @@
  *  2. each of the four tools on generated files gives, in its own process,
  *     exactly what the engine gives in this one: every part of the file,
  *     every count, every refusal;
- *  3. how long a one-page job takes each way is PRINTED, never judged: a CI
- *     runner's speed is not the worker host's.
+ *  3. no process that ended is left uncollected: this container's first
+ *     process is Node, which collects none but its own;
+ *  4. how long a one-page job takes each way, alone and ten in a row, is
+ *     PRINTED, never judged: a CI runner's speed is not the worker host's.
  *
  * Exit codes: 0 = proven; 1 = a check failed; 2 = an engine is not available
  * in this image. Run by `.github/workflows/container.yml`. No user document,
@@ -22,9 +24,11 @@ import {
   isolationProbePdf,
 } from "@/lib/workers/isolate/capability";
 import {
+  isolatedOcrSeams,
   isolatedPdfOfficeExportDeps,
   isolatedTableExtractDeps,
 } from "@/lib/workers/isolate/deps";
+import { uncollectedCount } from "@/lib/workers/isolate/procfs";
 import { startIsolation, stopIsolation } from "@/lib/workers/isolate/runner";
 import { comparable } from "@/lib/workers/isolate/same-answers";
 import {
@@ -49,7 +53,7 @@ import {
 } from "@/tests/pdf-office-fixtures";
 
 const TOOLS = [...PDF_OFFICE_EXPORT_TOOLS, EXTRACT_TABLES_TOOL];
-/** A spare has loaded by then; a job that does not wait for one is the usual. */
+/** The spares have loaded by then. */
 const SPARE_READY_MS = 4_000;
 
 const FILES: Record<string, () => Promise<Uint8Array>> = {
@@ -64,6 +68,7 @@ const FILES: Record<string, () => Promise<Uint8Array>> = {
   "not a PDF": async () => new TextEncoder().encode("%PDF-1.7 no more"),
 };
 
+const page = isolationProbePdf;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function main(): Promise<number> {
@@ -78,6 +83,7 @@ async function main(): Promise<number> {
     );
     return 2;
   }
+  const before = await uncollectedCount();
   let ok = await startIsolation({ keepSpare: true });
   console.log(`a child can start: ${ok}`);
   const office = isolatedPdfOfficeExportDeps(env);
@@ -118,16 +124,25 @@ async function main(): Promise<number> {
   console.log(`files compared: ${delivered}`);
   ok &&= delivered >= 16;
 
-  const page = await isolationProbePdf();
+  const { countPages } = isolatedOcrSeams(env);
+  const counts = [];
+  for (let i = 0; i < 3; i++) counts.push(await countPages(await page()));
+  console.log(`pages counted, OCR's way: ${counts.join(" ")}`);
+  ok &&= counts.every((count) => count === 1);
+  const uncollected = (await uncollectedCount()) - before;
+  console.log(`ended processes left uncollected: ${uncollected}`);
+  ok &&= uncollected <= 0;
+
+  const bytes = await page();
   for (const tool of TOOLS) {
     const took = { here: [] as number[], apart: [] as number[] };
     for (let i = 0; i < 3; i++) {
       let from = performance.now();
-      await here(tool, page);
+      await here(tool, bytes);
       took.here.push(performance.now() - from);
       await pause(SPARE_READY_MS);
       from = performance.now();
-      await apart(tool, page);
+      await apart(tool, bytes);
       took.apart.push(performance.now() - from);
     }
     const mid = (ms: number[]) => Math.round(ms.sort((x, y) => x - y)[1]!);
@@ -135,11 +150,27 @@ async function main(): Promise<number> {
       `one page, ${tool}: ${mid(took.here)} ms in this process, ${mid(took.apart)} ms in its own`,
     );
   }
+  for (const tool of TOOLS) {
+    await pause(SPARE_READY_MS);
+    const from = performance.now();
+    const each: number[] = [];
+    for (let i = 0; i < 10; i++) {
+      const start = performance.now();
+      await apart(tool, bytes);
+      each.push(Math.round(performance.now() - start));
+    }
+    console.log(
+      `ten in a row, ${tool}: ${Math.round(performance.now() - from)} ms (${each.join(" ")})`,
+    );
+  }
   await stopIsolation();
   console.log(ok ? "PROVEN" : "FAIL");
   return ok ? 0 : 1;
 }
 
+// Until `main` has answered. A process that runs out of work inside an await
+// exits with this, and 0 would read as proven.
+process.exitCode = 1;
 main().then(
   (code) => process.exit(code),
   (error: unknown) => {

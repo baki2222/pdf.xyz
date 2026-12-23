@@ -5,7 +5,7 @@
  * hostile file would choose: the text after the last "JOB:", so a real PDF
  * can carry it past the executor's own checks.
  */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { serveIsolatedJob } from "@/lib/workers/isolate/child-main";
@@ -56,6 +56,30 @@ async function act(bytes: Uint8Array, dir: string): Promise<TaskResult> {
       if (what === "grandchild-exit") process.exit(1);
       return { value: "ok" };
     }
+    case "helper-seen": {
+      // Its end is written down by the child, which has to be there to see it.
+      const helper = spawn("sleep", ["60"], { stdio: "ignore" });
+      helper.on("exit", () => writeFileSync(`${note}.seen`, "1"));
+      return { value: "ok" };
+    }
+    case "helper-off-heap": {
+      // 640 MB, filled, in a process of the child's own.
+      const fill =
+        "const k=[];while(k.length<80)k.push(Buffer.alloc(8388608,k.length+1));setInterval(()=>k.length,1000)";
+      spawn(process.execPath, ["-e", fill], { stdio: "ignore" });
+      return new Promise(() => setInterval(() => {}, 60_000));
+    }
+    case "escaped":
+      // Out of the group, its parent gone, and holding this one's stderr.
+      spawnSync(
+        "sh",
+        [
+          "-c",
+          `setsid sh -c 'echo $$ > "${note}.helper"; exec sleep 12' & sleep 0.5`,
+        ],
+        { stdio: ["ignore", "ignore", "inherit"] },
+      );
+      return { value: "ok" };
     case "link": {
       writeFileSync(path.join(dir, "elsewhere"), new Uint8Array(100));
       symlinkSync("elsewhere", path.join(dir, OUTPUT_FILE));
@@ -79,6 +103,10 @@ async function act(bytes: Uint8Array, dir: string): Promise<TaskResult> {
       if (!run.ok) return { value: run };
       const { output, ...value } = run;
       return { value, output };
+    }
+    case "bytes-slow": {
+      // An answer, and 200 MB written on the way to it.
+      return { value: "ok", output: new Uint8Array(200 * 1024 * 1024).fill(7) };
     }
     case "bytes":
       return { value: "ok", output: new Uint8Array(100) };

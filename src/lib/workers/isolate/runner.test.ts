@@ -7,7 +7,7 @@
  * protocol around an engine that is slow, greedy or broken on purpose. No
  * PDF that does it is described anywhere in this repository.
  */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -23,15 +23,19 @@ import { isAlive, waitForExit, waitForPid } from "@/tests/long-child";
 import { AttemptAbortedError } from "../attempt-abort";
 import { longestStallDuring } from "./capability";
 import {
+  folderPrefix,
   isolationAvailable,
   ISOLATED_DIR_PREFIX,
   runIsolated,
-  sparePid,
+  sparePids,
   startIsolation,
   stopIsolation,
   type IsolatedOptions,
 } from "./runner";
+import { SPARE_CHILDREN } from "./limits";
+import { OUTPUT_FILE } from "./protocol";
 
+const ROOT = path.resolve(__dirname, "../../../..");
 const CHILDREN = path.resolve(__dirname, "../../../tests/isolate");
 const BAD = path.join(CHILDREN, "bad.child.ts");
 const RAW = path.join(CHILDREN, "raw-line.child.ts");
@@ -107,6 +111,50 @@ describe("a read that never ends, or never stops growing", () => {
       expect(outcome).toEqual({ kind: "memory" });
       expect(isAlive(await waitForPid(note))).toBe(false);
       expect(left()).toEqual([]);
+    },
+    SLOW,
+  );
+
+  it.runIf(linux)(
+    "ends as memory when the growth is in a process it started",
+    async () => {
+      const { env, left } = room();
+      const outcome = await run("helper-off-heap", { env, rssMb: 600 });
+      expect(outcome).toEqual({ kind: "memory" });
+      expect(left()).toEqual([]);
+    },
+    SLOW,
+  );
+});
+
+describe("this process's own trouble", () => {
+  it(
+    "a folder that cannot be made is a crash, not a throw",
+    async () => {
+      const env = {
+        ...process.env,
+        PDFXYZ_PDF_TEXT_TMPDIR: path.join(base, "not", "there"),
+      };
+      expect(await run("bytes", { env })).toEqual({ kind: "crashed" });
+    },
+    SLOW,
+  );
+
+  it.runIf(linux)(
+    "with no file descriptor left a job is a crash, and this process lives",
+    () => {
+      const seen = spawnSync(
+        "sh",
+        [
+          "-c",
+          'ulimit -n 400; exec "$0" --import tsx "$1"',
+          process.execPath,
+          path.join(CHILDREN, "full.ts"),
+        ],
+        { cwd: ROOT, encoding: "utf8", timeout: 50_000 },
+      );
+      expect(seen.stdout).toBe("crashed then result\n");
+      expect(seen.status).toBe(0);
     },
     SLOW,
   );
@@ -241,6 +289,35 @@ describe.runIf(posix)("what the child started ends with it", () => {
   );
 });
 
+describe.runIf(linux)("a helper that is still there at the end", () => {
+  // Handed to the container's first process instead, it would stay in the
+  // process table until the container restarts.
+  it(
+    "is collected by the child before the child is ended",
+    async () => {
+      const { env, note } = room();
+      const outcome = await run(`helper-seen|${note}`, { env });
+      expect(outcome.kind).toBe("result");
+      expect(existsSync(`${note}.seen`)).toBe(true);
+    },
+    SLOW,
+  );
+
+  it(
+    "does not hold the job when it has left the group with a pipe",
+    async () => {
+      const { env, note } = room();
+      const outcome = await run(`escaped|${note}`, { env });
+      expect(outcome.kind).toBe("result");
+      // It is out of reach and still there: the job did not wait for it.
+      const helper = await waitForPid(`${note}.helper`);
+      expect(isAlive(helper)).toBe(true);
+      process.kill(helper, "SIGKILL");
+    },
+    SLOW,
+  );
+});
+
 describe("the parent dies", () => {
   it(
     "the child that never yields goes too, with its helper and its folder",
@@ -250,7 +327,7 @@ describe("the parent dies", () => {
         process.execPath,
         ["--import", "tsx", path.join(CHILDREN, "parent.ts"), BAD, note],
         {
-          cwd: path.resolve(__dirname, "../../../.."),
+          cwd: ROOT,
           env: env as NodeJS.ProcessEnv,
           stdio: "ignore",
         },
@@ -270,25 +347,99 @@ describe("the parent dies", () => {
   );
 });
 
-describe("the spare", () => {
+describe.runIf(posix)("the parent dies before the job runs, or after", () => {
+  it(
+    "the child removes the folder when it has loaded",
+    async () => {
+      const { env, note, left } = room();
+      const parent = spawn(
+        process.execPath,
+        ["--import", "tsx", path.join(CHILDREN, "parent.ts"), BAD, note],
+        { cwd: ROOT, env: env as NodeJS.ProcessEnv, stdio: "ignore" },
+      );
+      await expect
+        .poll(() => left().length, { timeout: 40_000, interval: 5 })
+        .toBe(1);
+      parent.kill("SIGKILL");
+      // The child was still loading: the engine never ran.
+      expect(existsSync(note)).toBe(false);
+      await expect.poll(left, { timeout: 20_000 }).toEqual([]);
+      expect(existsSync(note)).toBe(false);
+    },
+    SLOW,
+  );
+
+  it(
+    "or while it writes its output",
+    async () => {
+      const { env, note, left } = room();
+      const dir = env.PDFXYZ_PDF_TEXT_TMPDIR;
+      const parent = spawn(
+        process.execPath,
+        [
+          "--import",
+          "tsx",
+          path.join(CHILDREN, "parent.ts"),
+          BAD,
+          note,
+          "bytes-slow",
+        ],
+        { cwd: ROOT, env: env as NodeJS.ProcessEnv, stdio: "ignore" },
+      );
+      await expect
+        .poll(
+          () =>
+            left().some((name) =>
+              existsSync(path.join(dir, name, OUTPUT_FILE)),
+            ),
+          { timeout: 40_000, interval: 1 },
+        )
+        .toBe(true);
+      parent.kill("SIGKILL");
+      expect(await waitForExit(await waitForPid(note), 5_000)).toBe(true);
+      expect(left()).toEqual([]);
+    },
+    SLOW,
+  );
+
+  it(
+    "one that no child knew of goes when the next daemon starts",
+    async () => {
+      const { env, left } = room();
+      const dir = env.PDFXYZ_PDF_TEXT_TMPDIR;
+      const used = `${folderPrefix()}inuse`;
+      mkdirSync(path.join(dir, used));
+      mkdirSync(path.join(dir, `${ISOLATED_DIR_PREFIX}4194305.7-left`));
+      await startIsolation({ env });
+      expect(left()).toEqual([used]);
+    },
+    SLOW,
+  );
+});
+
+describe("the spares", () => {
   const ask = (env: IsolatedOptions["env"]) =>
     runIsolated({ task: "probe-env", args: {} }, null, { env });
   const pidOf = (outcome: Awaited<ReturnType<typeof ask>>) =>
     (outcome as { value: { pid: number } }).value.pid;
 
   it(
-    "serves one job, is replaced, and no two jobs share a process",
+    "each serves one job, is replaced, and no two jobs share a process",
     async () => {
       const { env } = room();
       expect(await startIsolation({ keepSpare: true, env })).toBe(true);
-      const first = sparePid();
-      expect(first).not.toBeNull();
-      expect(pidOf(await ask(env))).toBe(first);
-      const second = sparePid();
-      expect(second).not.toBeNull();
-      expect(second).not.toBe(first);
-      expect(pidOf(await ask(env))).toBe(second);
-      expect(isAlive(first!)).toBe(false);
+      const waiting = sparePids();
+      expect(waiting).toHaveLength(SPARE_CHILDREN);
+      // One after the other with no pause: OCR first's three, or a batch.
+      const served = [];
+      for (const _ of waiting) served.push(pidOf(await ask(env)));
+      expect(served).toEqual(waiting);
+      expect(waiting.filter(isAlive)).toEqual([]);
+      await expect
+        .poll(() => sparePids().length, { timeout: 20_000 })
+        .toBe(SPARE_CHILDREN);
+      const next = sparePids();
+      expect(next.filter((pid) => waiting.includes(pid))).toEqual([]);
     },
     SLOW,
   );
@@ -298,24 +449,39 @@ describe("the spare", () => {
     async () => {
       const { env } = room();
       await startIsolation({ keepSpare: true, env });
-      const dead = sparePid()!;
-      process.kill(dead, "SIGKILL");
-      await expect.poll(sparePid, { timeout: 5_000 }).toBeNull();
-      const pid = pidOf(await ask(env));
-      expect(pid).not.toBe(dead);
+      const [dead, next] = sparePids();
+      process.kill(dead!, "SIGKILL");
+      await expect.poll(sparePids, { timeout: 5_000 }).not.toContain(dead);
+      expect(pidOf(await ask(env))).toBe(next);
+      await expect
+        .poll(() => sparePids().length, { timeout: 20_000 })
+        .toBe(SPARE_CHILDREN);
     },
     SLOW,
   );
 
   it(
-    "ends with stopIsolation",
+    "end with stopIsolation",
     async () => {
       const { env } = room();
       await startIsolation({ keepSpare: true, env });
-      const pid = sparePid()!;
+      const waiting = sparePids();
       await stopIsolation();
-      expect(isAlive(pid)).toBe(false);
-      expect(sparePid()).toBeNull();
+      expect(waiting.filter(isAlive)).toEqual([]);
+      expect(sparePids()).toEqual([]);
+    },
+    SLOW,
+  );
+
+  it(
+    "a script that ends them goes on to its last line",
+    () => {
+      const seen = spawnSync(
+        process.execPath,
+        ["--import", "tsx", path.join(CHILDREN, "stops.ts")],
+        { cwd: ROOT, encoding: "utf8", timeout: 50_000 },
+      );
+      expect(seen.stdout).toBe("stopped\n");
     },
     SLOW,
   );

@@ -531,7 +531,7 @@ function tempDirsIn(calls: Calls): string[] {
   const dirs = new Set<string>();
   for (const arg of calls.flat()) {
     const m =
-      /^(?:--user-data-dir=|@)?(.*?[\\/]pdfxyz-[a-z]+-[A-Za-z0-9]{6})(?:[\\/]|$)/.exec(
+      /^(?:--user-data-dir=|@)?(.*?[\\/]pdfxyz-[a-z]+-(?:\d+\.\d+-)?[A-Za-z0-9]{6})(?:[\\/]|$)/.exec(
         arg,
       );
     if (m) dirs.add(m[1]!);

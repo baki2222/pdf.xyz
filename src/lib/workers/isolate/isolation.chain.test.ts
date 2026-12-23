@@ -19,15 +19,24 @@ import { createWorkerDaemon } from "../daemon/daemon";
 import { createWorkerExecutor } from "../executor/executor";
 import type { ExecutorStorage } from "../executor/types";
 import {
+  OFFICE_FAILED,
   OFFICE_OUT_OF_MEMORY,
   OFFICE_TIMEOUT,
 } from "../pdf-office-export/engine";
 import { createProcessorRegistry } from "../processor";
 import { createLocalDevQueue } from "../queue/local-dev";
 import { DevWorkerStore } from "../store";
-import { TABLES_OUT_OF_MEMORY, TABLES_TIMEOUT } from "../table-extract/engine";
+import {
+  TABLES_FAILED,
+  TABLES_OUT_OF_MEMORY,
+  TABLES_TIMEOUT,
+} from "../table-extract/engine";
 import { longestStallDuring } from "./capability";
-import { isolatedPdfOfficeExportDeps, isolatedTableExtractDeps } from "./deps";
+import {
+  isolatedOcrSeams,
+  isolatedPdfOfficeExportDeps,
+  isolatedTableExtractDeps,
+} from "./deps";
 
 const ENTRY = path.resolve(__dirname, "../../../tests/isolate/bad.child.ts");
 const ROOT = mkdtempSync(path.join(tmpdir(), "isolation-chain-"));
@@ -172,6 +181,40 @@ describe("a file the engine never finishes with", () => {
       ["pdf-to-excel", "sheet"],
     );
     expect(seen.outcomes.slice(0, 2)).toEqual(["requeued", "completed"]);
+  }, 60_000);
+
+  it("a temp folder that cannot be written is the tools' own retryable failure", async () => {
+    // A throw here passes the processor and leaves the job claimed until its
+    // lease ends; the visitor then reads the queue's words, not the tool's.
+    const env = { PDFXYZ_PDF_TEXT_TMPDIR: path.join(ROOT, "not", "there") };
+    const registry = createProcessorRegistry({
+      pdfOfficeExport: isolatedPdfOfficeExportDeps(env, { entry: ENTRY }),
+      tableExtract: isolatedTableExtractDeps(env, { entry: ENTRY }),
+    });
+    for (const [tool] of TOOLS) {
+      const result = await registry.resolve(tool)!.process({
+        tool,
+        options: {},
+        inputs: [
+          {
+            fileId: "f_nofolder0001",
+            filename: "in.pdf",
+            contentType: "application/pdf",
+            bytes: PDF,
+          },
+        ],
+      });
+      expect(result).toMatchObject({
+        ok: false,
+        error: {
+          message: (tool === "extract-tables" ? TABLES_FAILED : OFFICE_FAILED)
+            .message,
+          retryable: true,
+        },
+      });
+    }
+    // OCR has succeeded by the time its page count is asked.
+    expect(await isolatedOcrSeams(env).countPages(PDF)).toBeNull();
   }, 60_000);
 
   it("the two sentences are two: memory is not time", () => {

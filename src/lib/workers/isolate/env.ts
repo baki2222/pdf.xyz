@@ -3,9 +3,15 @@
  *
  * The daemon's own environment holds the storage, queue, AI and sealing
  * credentials. The child parses the least trusted bytes we have and needs
- * none of them, so a name reaches it only by being written here. A
+ * none of them, so a name is passed to it only by being written here. A
  * credential added to the worker tomorrow is left out without anyone
  * remembering to.
+ *
+ * WHAT THIS DOES NOT STOP. The child runs as the same user as the daemon, so
+ * code running in it could read the daemon's environment from `/proc`. The
+ * list keeps a credential out of the parser's reach by accident (a log, a
+ * crash, a helper's own settings); it is not a wall against a parser that was
+ * taken over. That needs a second user in the image.
  *
  * Left out on purpose:
  *  - `PDFXYZ_PDF_TEXT_TMPDIR` and `PDFXYZ_PDF_STRUCTURE_TMPDIR`: they would

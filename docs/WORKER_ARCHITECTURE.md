@@ -308,22 +308,33 @@ open password) run there too.
 
 - **One process per job.** `runner.ts` is the only module that starts it. It is the
   leader of its own process group and is ended by SIGKILL to the group, so pdftotext
-  and qpdf end with it. It is ended after a good answer as well.
+  and qpdf end with it. It is ended after a good answer as well. Its helpers are ended
+  first, while it is there to collect them: the container's first process collects none
+  but its own, and each one left would stay in the process table until a restart. A
+  child that crashes or passes the memory limit cannot do that; `docker run --init`
+  covers it.
 - **Limits**, all in `limits.ts`: 240 s from the hand-over (the figure the PDF to
-  PowerPoint page states), a 2 GB V8 heap, 4 GB of resident memory read from `/proc`
-  every 250 ms, and 30 s to start. Start plus wall ends inside the queue's 300 s lease
+  PowerPoint page states), a 2 GB V8 heap, 4 GB of resident memory for the child and
+  its helpers together, read from `/proc` every 250 ms, and 30 s to start. Start plus wall ends inside the queue's 300 s lease
   ceiling.
 - **What the job becomes.** Past the time or the memory limit: a final failure, never
-  retried, each in its own words. A crash we cannot explain: retryable, as before.
+  retried, each in its own words. A crash we cannot explain, a full disk, or no file
+  descriptor left to start a child with: retryable, as before.
 - **What crosses.** One JSON line each way and two files in a private folder that the
   daemon removes on every path. The line has no field for a password, a filename or
   the job's option bag. The child's environment is an allowlist (`env.ts`); no
-  storage, queue, AI or sealing variable is on it.
+  storage, queue, AI or sealing variable is on it. It is not a wall: the child runs as
+  the daemon's own user, so a parser that was taken over could read the daemon's
+  environment from `/proc`. A second user in the image would close that.
 - **If the daemon dies**, the child sees its input pipe end and removes its folder and
-  itself.
-- **The spare.** The daemon keeps one child started and loaded, so a job does not wait
-  for pdf.js to load. `pnpm worker:isolation-proof` prints what a one-page job takes
-  each way in the image it is run in.
+  itself, whether it is still loading, reading, or writing its answer. A daemon killed
+  just after it ended a child at a limit leaves the folder; the next one to start
+  removes the folders whose daemon is gone.
+- **The spares.** The daemon keeps three children started and loaded, so a job does not
+  wait for pdf.js to load. Three, because OCR first uses up to three in one job. Two
+  load at once at most. A start is about 2 s, all of it processor time, so a long batch
+  of small files still waits for some of them. `pnpm worker:isolation-proof` prints what
+  a one-page job takes each way, alone and ten in a row, in the image it is run in.
 - **Start-up.** A run mode starts a child before it wires anything. If none starts, the
   four tools have no reader and report themselves not ready; the file is never read in
   the daemon instead. The heartbeat's `isolatedReading` is proved by running it.

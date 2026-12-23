@@ -3,11 +3,12 @@
  * away. The parent is `./runner`; the production tasks are `./child-entry`.
  *
  * Its one duty besides the task is to not outlive its parent. File
- * descriptor 0 is a pipe the parent never writes to: when the parent dies,
- * however it dies, the pipe ends. A tiny worker thread watches it, because
- * this process's own thread may be in a loop that never yields, and answers
- * by removing the job's folder and killing the whole process group, so
- * pdftotext and qpdf go too.
+ * descriptor 0 is a pipe on which the parent writes one line, the job's
+ * folder, before it makes one: when the parent dies, however it dies, the
+ * pipe ends. A tiny worker thread watches it, because this process's own
+ * thread may be in a loop that never yields, and answers by removing the
+ * folder and killing the whole process group, so pdftotext and qpdf go too. A
+ * process still loading when the parent dies finds both in the pipe later.
  */
 import { writeFileSync, readFileSync } from "node:fs";
 import net from "node:net";
@@ -43,21 +44,24 @@ export type IsolatedTasks = {
  * descriptor 0 in a socket; a blocking read would hang this process's exit.
  */
 const LEASH = `
-const { parentPort } = require("node:worker_threads");
 const fs = require("node:fs");
-let dir = null;
-parentPort.on("message", (d) => { dir = d; });
+let text = "";
 const end = () => {
-  try { if (dir) fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+  const [dir, whole] = text.split("\\n");
+  try {
+    if (whole !== undefined)
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
+  } catch {}
   try { process.kill(-process.pid, "SIGKILL"); } catch {}
   process.kill(process.pid, "SIGKILL");
 };
 const pipe = new (require("node:net").Socket)({ fd: 0, readable: true, writable: false });
 pipe.on("end", end); pipe.on("close", end); pipe.on("error", end);
-pipe.resume();
+pipe.setEncoding("utf8");
+pipe.on("data", (chunk) => { text += chunk; });
 `;
 
-async function startLeash(): Promise<Worker> {
+async function startLeash(): Promise<void> {
   const leash = new Worker(LEASH, { eval: true, execArgv: [], env: {} });
   await new Promise<void>((resolve, reject) => {
     leash.once("online", resolve);
@@ -66,7 +70,6 @@ async function startLeash(): Promise<Worker> {
   // Only AFTER it is online. Unreferenced any earlier, nothing else keeps
   // this process alive yet and it exits 0 having said nothing.
   leash.unref();
-  return leash;
 }
 
 /** Linux's own answers for this process; anywhere else, nothing happens. */
@@ -82,7 +85,11 @@ export async function serveIsolatedJob(
   tasks: IsolatedTasks,
   options: { preload?: () => Promise<void> } = {},
 ): Promise<void> {
-  const leash = await startLeash();
+  await startLeash();
+  // Only the parent, or the leash, ends this process. With both pipes ended
+  // by a dead parent nothing else would keep it here, and it would exit in
+  // the middle of the leash's removing.
+  setInterval(() => {}, 2 ** 30);
   // If the host runs out of memory, the kernel takes this process, not the
   // daemon; and a crash here writes no page of a visitor's file to a dump.
   setForThisProcess("oom_score_adj", "1000");
@@ -101,7 +108,6 @@ export async function serveIsolatedJob(
   const received = firstLine(channel);
   await send({ type: "ready" });
   const job = JSON.parse(await received) as JobLine;
-  leash.postMessage(job.dir);
   // pdftotext's and qpdf's own temp folders go inside the job's, which the
   // parent removes even after a kill. The loader has fixed its cache path.
   for (const name of ["TMPDIR", "TEMP", "TMP"]) process.env[name] = job.dir;
@@ -132,11 +138,12 @@ export async function serveIsolatedJob(
     answer = { type: "threw" };
   }
   await send(answer);
-  process.exit(0);
+  // It stays, to collect what it started when the parent ends it
+  // (`retire` in `./runner`).
 }
 
 function firstLine(channel: net.Socket): Promise<string> {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
     let text = "";
     channel.setEncoding("utf8");
     channel.on("data", (chunk: string) => {
@@ -144,7 +151,7 @@ function firstLine(channel: net.Socket): Promise<string> {
       const end = text.indexOf("\n");
       if (end >= 0) resolve(text.slice(0, end));
     });
-    channel.on("end", () => reject(new Error("no job")));
-    channel.on("error", reject);
+    // An end is the parent's death, which is the leash's to answer.
+    channel.on("error", () => {});
   });
 }

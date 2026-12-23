@@ -32,13 +32,32 @@ export const ISOLATED_START_MS = 30_000;
 export const ISOLATED_HEAP_MB = 2048;
 
 /**
- * The child's resident memory, in MB. V8's limit does not see decoded
+ * The resident memory of the child and its helpers, in MB. V8's limit does not see decoded
  * pictures or the canvas, which live outside its heap.
  */
 export const ISOLATED_RSS_MB = 4096;
 
-/** How often the parent reads the child's resident memory. */
+/** How often the parent reads that memory. */
 export const RSS_POLL_MS = 250;
+
+/** The most an ending child waits to collect the helpers it started. */
+export const RETIRE_MS = 250;
+
+/** How long after a child's end its pipes may still be held open. */
+export const PIPE_GRACE_MS = 1_000;
+
+/**
+ * How many loaded children the daemon keeps waiting. One was not enough: OCR
+ * first uses three in one job, and a batch takes the next as soon as the last
+ * is done, so every second job waited for a whole start.
+ */
+export const SPARE_CHILDREN = 3;
+
+/**
+ * How many of them load at once. A start is all processor time, so three
+ * together make the job that waits for the first wait for all three.
+ */
+export const SPARES_LOADING_AT_ONCE = 2;
 
 /**
  * The limits of the short reads OCR first makes of the same upload

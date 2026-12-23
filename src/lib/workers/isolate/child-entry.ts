@@ -77,6 +77,7 @@ async function preload(): Promise<void> {
     "pdfjs-dist/legacy/build/pdf.worker.mjs"
   );
   await import("pdf-lib");
+  await import("@/lib/pdf/page-tree");
   loadNodeCanvas();
 }
 
