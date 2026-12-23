@@ -3528,7 +3528,7 @@ export const guides: Guide[] = [
         id: "links-bookmarks-and-tags",
         heading: "Links, bookmarks and tagged PDFs",
         body: [
-          "Links made in Word stay clickable in the PDF, and headings made with Word's heading styles become its bookmarks. A .docx from another program can lose its links, so click one in the PDF to check. From a presentation, links to web pages work and each slide becomes a bookmark. A link to another slide works too, unless it points to a hidden slide or past one.",
+          "Links on text in Word's Hyperlink style, which Word applies when you make a link, stay clickable in the PDF, and headings made with Word's heading styles become its bookmarks. A .docx can lose its links if it came from another program or the link text's formatting was cleared, so click one in the PDF to check. A link on a drawn shape is lost. From a presentation, links to web pages work and each slide becomes a bookmark. A link to a slide picked by name works too, unless it points to a hidden slide or past one. Words linked to an action such as First Slide, Last Slide, Next Slide or Previous Slide do nothing.",
           `${nameOf("word-to-pdf")} also has a ${WORD_PDF_TYPE_LABEL} list. Leave it on Standard PDF unless you were asked for something else. Tagged PDF marks which text is a heading, a paragraph or a link, for screen readers. PDF/A-2b is for archives that ask for PDF/A, and is tagged too. The file declares PDF/A-2b, but no validator is run on it.`,
         ],
       },
@@ -3574,7 +3574,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-29",
-    updated: "2026-12-22",
+    updated: "2026-12-23",
   },
   {
     slug: "how-to-ocr-a-pdf-in-other-languages",

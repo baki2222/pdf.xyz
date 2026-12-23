@@ -254,6 +254,19 @@ async function structureProof(
       ? await pdfStructureVerdict(unstyled.output, expectedWithoutLinkStyle())
       : { ok: false, detail: `${unstyled.kind}: ${unstyled.message}` },
   );
+  // A drawn shape's link is lost, and the links on text beside it are not.
+  const shaped = await runOfficeToPdf(
+    WORD_TO_PDF_TOOL,
+    await structuredDocx({ shapeLink: true }),
+    "shaped.docx",
+    { libreoffice },
+  );
+  report(
+    "docx, a link on a drawn shape",
+    shaped.ok
+      ? await pdfStructureVerdict(shaped.output, expectedWordStructure(null))
+      : { ok: false, detail: `${shaped.kind}: ${shaped.message}` },
+  );
   const pptx = await linkedDeckPptx();
   const decks = [
     ["pptx", pptx, LINKED_DECK.titles],

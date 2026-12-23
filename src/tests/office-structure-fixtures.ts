@@ -29,6 +29,8 @@ export const STRUCTURED_DOC = {
     { level: 1, text: "Closing remarks" },
   ],
   link: "https://example.com/harbour",
+  /** Where the drawn shape links, in a fixture that has one. */
+  shapeLink: "https://example.com/shape",
   /** The heading (0-based) that starts page 2 and that a link jumps to. */
   linksToHeading: 3,
 } as const;
@@ -39,14 +41,18 @@ export const STRUCTURED_DOC = {
  *
  * The Hyperlink style matters. Measured in the worker image on 2026-12-23
  * (LibreOffice 7.4.7.2): the same link in a run with NO character style came
- * out of a .docx as plain text, with no link annotation. Word always applies
- * the style, so a file from Word keeps its links. `linkStyle: false` colours
- * and underlines the links directly instead, as some other programs do; both
- * links are then lost, which the page says and the image proof holds.
+ * out of a .docx as plain text, with no link annotation. Word applies the
+ * style when it makes a link, and clearing the text's formatting takes it off
+ * again. `linkStyle: false` colours and underlines the links directly
+ * instead, as some other programs do; both links are then lost.
+ * `shapeLink: true` adds a rectangle with a link of its own, in the markup
+ * desktop Word 16 wrote for one; that link is lost too, from Word's own .docx
+ * and .doc alike. The page says both, and the image proof holds them.
  */
 export async function structuredDocx({
   linkStyle = true,
-}: { linkStyle?: boolean } = {}): Promise<Uint8Array> {
+  shapeLink = false,
+}: { linkStyle?: boolean; shapeLink?: boolean } = {}): Promise<Uint8Array> {
   const zip = new JSZip();
   zip.file(
     "[Content_Types].xml",
@@ -58,7 +64,11 @@ export async function structuredDocx({
   );
   zip.file(
     "word/_rels/document.xml.rels",
-    `${DECL}<Relationships xmlns="${REL}"><Relationship Id="rId1" Type="${R}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="${R}/hyperlink" Target="${STRUCTURED_DOC.link}" TargetMode="External"/></Relationships>`,
+    `${DECL}<Relationships xmlns="${REL}"><Relationship Id="rId1" Type="${R}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="${R}/hyperlink" Target="${STRUCTURED_DOC.link}" TargetMode="External"/>${
+      shapeLink
+        ? `<Relationship Id="rId3" Type="${R}/hyperlink" Target="${STRUCTURED_DOC.shapeLink}" TargetMode="External"/>`
+        : ""
+    }</Relationships>`,
   );
   const heading = (level: number) =>
     `<w:style w:type="paragraph" w:styleId="Heading${level}"><w:name w:val="heading ${level}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:outlineLvl w:val="${level - 1}"/></w:pPr><w:rPr><w:b/><w:sz w:val="${36 - level * 4}"/></w:rPr></w:style>`;
@@ -72,6 +82,14 @@ export async function structuredDocx({
     : `<w:color w:val="1155cc"/><w:u w:val="single"/>`;
   const run = (text: string) =>
     `<w:r><w:rPr>${look}</w:rPr><w:t>${text}</w:t></w:r>`;
+  const WP =
+    "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+  const WPS =
+    "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
+  const DML = "http://schemas.openxmlformats.org/drawingml/2006/main";
+  const shape = shapeLink
+    ? `<w:p><w:r><w:drawing><wp:anchor xmlns:wp="${WP}" distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="251659264" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>1625600</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>300000</wp:posOffset></wp:positionV><wp:extent cx="1524000" cy="508000"/><wp:wrapNone/><wp:docPr id="7" name="Rectangle 1"><a:hlinkClick xmlns:a="${DML}" r:id="rId3"/></wp:docPr><wp:cNvGraphicFramePr/><a:graphic xmlns:a="${DML}"><a:graphicData uri="${WPS}"><wps:wsp xmlns:wps="${WPS}"><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1524000" cy="508000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="4472C4"/></a:solidFill></wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>`
+    : "";
   const target = STRUCTURED_DOC.linksToHeading;
   const body = STRUCTURED_DOC.headings
     .map((h, i) => {
@@ -85,7 +103,7 @@ export async function structuredDocx({
     .join("");
   zip.file(
     "word/document.xml",
-    `${DECL}<w:document xmlns:w="${W}" xmlns:r="${R}"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`,
+    `${DECL}<w:document xmlns:w="${W}" xmlns:r="${R}"><w:body>${shape}${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`,
   );
   return zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
 }
@@ -131,20 +149,35 @@ export const LINKED_DECK = {
   linksToSlide: 2,
 } as const;
 
+/**
+ * PowerPoint's slide-show actions that words can be linked to: the name in
+ * PowerPoint's own dialog, and what it writes. Read from a deck desktop
+ * PowerPoint 16 saved, 2026-12-23. Every one is dead in the PDF on words. On
+ * a shape, the first four worked in that deck, which had no hidden slide.
+ */
+export const SHOW_ACTIONS = [
+  { name: "First Slide", jump: "firstslide" },
+  { name: "Last Slide", jump: "lastslide" },
+  { name: "Next Slide", jump: "nextslide" },
+  { name: "Previous Slide", jump: "previousslide" },
+  { name: "Last Slide Viewed", jump: "lastslideviewed" },
+  { name: "End Show", jump: "endshow" },
+] as const;
+
 export interface LinkedDeckOptions {
   /** 0-based slide to mark hidden, as PowerPoint's Hide Slide does. */
   hidden?: number;
   /** 0-based slide the link on slide 1 goes to. */
   linksTo?: number;
-  /** Link the words to PowerPoint's Next Slide action, not a named slide. */
-  nextSlide?: boolean;
+  /** Link words to each of {@link SHOW_ACTIONS}, not to a named slide. */
+  showActions?: boolean;
 }
 
 /** A .pptx with three titled slides, a web link and a slide-to-slide link. */
 export async function linkedDeckPptx({
   hidden,
   linksTo = LINKED_DECK.linksToSlide,
-  nextSlide = false,
+  showActions = false,
 }: LinkedDeckOptions = {}): Promise<Uint8Array> {
   const zip = await JSZip.loadAsync(
     await pptxPackage({
@@ -175,12 +208,17 @@ export async function linkedDeckPptx({
             "Jump",
             3_800_000,
             "",
-            run(
-              "go to the end",
-              nextSlide
-                ? `<a:hlinkClick r:id="" action="ppaction://hlinkshowjump?jump=nextslide"/>`
-                : `<a:hlinkClick r:id="rId3" action="ppaction://hlinksldjump"/>`,
-            ),
+            showActions
+              ? SHOW_ACTIONS.map(({ name, jump }) =>
+                  run(
+                    `${name} `,
+                    `<a:hlinkClick r:id="" action="ppaction://hlinkshowjump?jump=${jump}"/>`,
+                  ),
+                ).join("")
+              : run(
+                  "go to the end",
+                  `<a:hlinkClick r:id="rId3" action="ppaction://hlinksldjump"/>`,
+                ),
           )
         : "";
     zip.file(
@@ -276,11 +314,14 @@ export const DECK_LINK_CASES: readonly {
     expected: deckLinks([0, 1, 2], [LINKED_DECK.link], [2]),
   },
   {
-    label: "words linked to Next Slide",
-    deck: { nextSlide: true },
+    label: "words linked to slide-show actions",
+    deck: { showActions: true },
     expected: deckLinks(
       [0, 1, 2],
-      [LINKED_DECK.link, "#action?jump=nextslide"],
+      [
+        LINKED_DECK.link,
+        ...SHOW_ACTIONS.map(({ jump }) => `#action?jump=${jump}`),
+      ],
       [],
     ),
   },

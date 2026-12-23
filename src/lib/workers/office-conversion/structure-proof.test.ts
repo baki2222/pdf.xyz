@@ -12,6 +12,7 @@ import { pdfStructureVerdict, readPdfStructure } from "./structure-proof";
 import { buildPdfAFixture } from "@/tests/pdfa-fixtures";
 import {
   LINKED_DECK,
+  SHOW_ACTIONS,
   STRUCTURED_DOC,
   expectedDeckStructure,
   expectedWordStructure,
@@ -197,17 +198,24 @@ describe("the fixtures hold what the expectations name", () => {
     );
     expect(unstyled).not.toContain("w:rStyle");
     expect(unstyled.match(/<w:hyperlink /g)).toHaveLength(2);
+    const shaped = await structuredDocx({ shapeLink: true });
+    expect(await part(shaped, "word/document.xml")).toMatch(
+      /<wp:docPr [^>]*><a:hlinkClick [^>]*r:id="rId3"\/>/,
+    );
+    expect(await part(shaped, "word/_rels/document.xml.rels")).toContain(
+      `Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${STRUCTURED_DOC.shapeLink}"`,
+    );
     const slide = "ppt/slides/slide2.xml";
     expect(await part(await linkedDeckPptx({ hidden: 1 }), slide)).toContain(
       'show="0"',
     );
     expect(await part(await linkedDeckPptx(), slide)).not.toContain("show=");
-    expect(
-      await part(
-        await linkedDeckPptx({ nextSlide: true }),
-        "ppt/slides/slide1.xml",
-      ),
-    ).toContain("jump=nextslide");
+    const actions = await part(
+      await linkedDeckPptx({ showActions: true }),
+      "ppt/slides/slide1.xml",
+    );
+    for (const { jump } of SHOW_ACTIONS)
+      expect(actions).toContain(`?jump=${jump}"`);
   });
 
   it("readPdfStructure ends on an outline that points at itself", async () => {

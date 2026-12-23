@@ -104,7 +104,8 @@ const EXAMPLE_OUT = officePdfOutputName(EXAMPLE_IN);
  * named by its title except from the .ppt, whose are "Slide 1", "Slide 2".
  * Dead in the PDF, held by the same proof: a slide link that points at a
  * hidden slide or past one, unless hidden slides are included, and words
- * linked to the Next Slide action. The two boxes' effect
+ * linked to a slide-show action (First, Last, Next, Previous Slide, Last
+ * Slide Viewed, End Show). The two boxes' effect
  * (a notes page per slide, after all the slides; the hidden slide printed) is proven inside the
  * built image by `pnpm worker:office-input-proof` on a generated deck.
  */
@@ -172,7 +173,7 @@ const content: ToolContent = {
     },
     {
       q: "Do links in my slides still work in the PDF?",
-      a: "Links to web pages do, and a link to a slide you picked by name jumps to that slide's page. Two kinds do nothing in the PDF: words linked to PowerPoint's Next Slide action, and, in a deck with a hidden slide, a link to that slide or to any slide after it. Ticking Include hidden slides makes that second kind work. Each slide also becomes a bookmark in the PDF, named after the slide's title. From an older .ppt the bookmarks may read Slide 1, Slide 2 and so on instead.",
+      a: "Links to web pages do, and a link to a slide you picked by name jumps to that slide's page. Words linked to an action such as First Slide, Last Slide, Next Slide or Previous Slide do nothing in the PDF, so link them to the slide by its name instead. In a deck with a hidden slide, a link to that slide or to any slide after it does nothing either, unless you tick Include hidden slides. Each slide also becomes a bookmark in the PDF, named after the slide's title. From an older .ppt the bookmarks may read Slide 1, Slide 2 and so on instead.",
     },
     {
       q: "Why do some slides look different in the PDF?",
