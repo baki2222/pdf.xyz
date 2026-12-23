@@ -3474,7 +3474,7 @@ export const guides: Guide[] = [
         // line".
         question: "Can some paragraphs still arrive line by line?",
         answer:
-          "Yes. A paragraph is put in one text box only when its lines share a left edge, a size and an even spacing, look wrapped because the next word did not fit, and read as sentences. A paragraph cut short by the end of a column, centred text, and text outside the Latin, Greek and Cyrillic alphabets can keep one text box per line.",
+          "Yes. A paragraph is put in one text box only when its lines share a left edge, a size and an even spacing, look wrapped because the next word did not fit, and read as sentences. A paragraph cut short by the end of a column, one with words struck through, centred text, and text outside the Latin, Greek and Cyrillic alphabets can keep one text box per line.",
       },
       {
         question: "Does the conversion upload my PDF?",

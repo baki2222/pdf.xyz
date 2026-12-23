@@ -11,11 +11,13 @@
  * run together as one sentence), so every one of these must hold, and a line
  * that fails any of them keeps its own box:
  *
- *  - the lines follow each other in paint order, with nothing drawn between;
+ *  - the lines follow each other in paint order, with nothing drawn between
+ *    (their own underlines and highlights are under them by now:
+ *    `drawingUnderWords` in `./page-scan`);
  *  - upright, visible, not monospaced, in a script that wraps at spaces
  *    (Latin, Greek, Cyrillic), with no symbol-font run;
- *  - same left edge, same size and typeface, a style in common, and the same
- *    distance from line to line;
+ *  - same left edge, same size and typeface, a style in common (or only a
+ *    link's colour between them), and the same distance from line to line;
  *  - every line but the last was WRAPPED, not ended: the next line's first
  *    word would not have fitted beside it in the column. This is what a list
  *    of short lines, an address or a poem fails. A line that ended although
@@ -230,6 +232,22 @@ function canFlow(line: ScannedTextLine, next: ScannedItem | undefined) {
   return true;
 }
 
+/**
+ * Is a link the only difference? One that fills a whole line leaves it no
+ * colour in common with the line before or after. The next line must go on in
+ * a small letter, or a linked title would join the text under it.
+ */
+function linkRunsOn(line: ScannedTextLine, next: ScannedTextLine): boolean {
+  const a = line.runs.at(-1)!;
+  const b = next.runs[0]!;
+  return (
+    (a.href !== undefined || b.href !== undefined) &&
+    a.bold === b.bold &&
+    a.italic === b.italic &&
+    GOES_ON.test(textOf(next))
+  );
+}
+
 /** Does `next` sit under `line` as the next line of the same block would? */
 function sitsUnder(
   first: ScannedTextLine,
@@ -248,7 +266,8 @@ function sitsUnder(
     (leading === null
       ? step >= MIN_LEADING_EM * em && step <= MAX_LEADING_EM * em
       : Math.abs(step - leading) <= Math.max(LEADING_EM * em, 0.3)) &&
-    line.runs.some((r) => next.runs.some((n) => styleOf(r) === styleOf(n))) &&
+    (line.runs.some((r) => next.runs.some((n) => styleOf(r) === styleOf(n))) ||
+      linkRunsOn(line, next)) &&
     !next.marked &&
     !LIST_MARK.test(textOf(next))
   );

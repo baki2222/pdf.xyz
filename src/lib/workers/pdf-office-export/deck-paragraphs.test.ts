@@ -16,10 +16,11 @@ import {
   PDFString,
   StandardFonts,
   TextRenderingMode,
+  rgb,
   setTextRenderingMode,
   type PDFFont,
 } from "pdf-lib";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { encryptPdf } from "@/tests/encrypted-pdf";
 import { readDeck, type Deck, type DeckText } from "@/tests/pptx-deck-read";
 import {
@@ -513,6 +514,170 @@ describe("what is not joined, because it might not be a paragraph", () => {
         : i,
     );
     expect(withParagraphs(narrow)).toHaveLength(3);
+  });
+});
+
+/**
+ * Drawing painted halfway through a line, as Chromium prints a link, <u> and
+ * <mark>: "it checks the ", the rule or the highlight, "dates", " against ...".
+ * It stood between two lines of the paragraph, which was cut there, and a
+ * highlight lay over its own words (review of 2026-12-23).
+ */
+describe("underlined, highlighted and linked words inside a paragraph", () => {
+  const [BEFORE, WORDS, AFTER] = ["it checks the ", "dates", " against"];
+  const SECOND = WRAPPED[1]!;
+  /** `draw` gets the words' left edge, width and baseline. */
+  async function halfway(
+    draw: (at: { x: number; width: number; y: number }) => {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    },
+    when: "before the words" | "after the line" = "before the words",
+  ) {
+    expect(SECOND.startsWith(BEFORE + WORDS + AFTER)).toBe(true);
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([612, 792]);
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const at = (text: string) => 72 + font.widthOfTextAtSize(text, 12);
+    const text = (t: string, x: number, y: number, blue = false) =>
+      page.drawText(t, {
+        x,
+        y,
+        size: 12,
+        font,
+        color: blue ? rgb(0, 0, 0.9) : rgb(0, 0, 0),
+      });
+    const shape = () =>
+      page.drawRectangle({
+        ...draw({
+          x: at(BEFORE),
+          width: at(BEFORE + WORDS) - at(BEFORE),
+          y: 677,
+        }),
+        color: rgb(1, 0.9, 0),
+      });
+    text(WRAPPED[0]!, 72, 692);
+    text(BEFORE, 72, 677);
+    if (when === "before the words") shape();
+    text(WORDS, at(BEFORE), 677, true);
+    text(SECOND.slice((BEFORE + WORDS).length), at(BEFORE + WORDS), 677);
+    if (when === "after the line") shape();
+    text(WRAPPED[2]!, 72, 662);
+    const slide = (await deckOf(await doc.save())).slides[0]!;
+    expect(slide.pictures).toHaveLength(1);
+    return { ...slide, picture: slide.pictures[0]! };
+  }
+  const rule = (at: { x: number; width: number; y: number }) => ({
+    x: at.x,
+    y: at.y - 2,
+    width: at.width,
+    height: 0.75,
+  });
+  const block = (at: { x: number; width: number; y: number }) => ({
+    x: at.x,
+    y: at.y - 3,
+    width: at.width,
+    height: 13,
+  });
+
+  it.each([
+    ["an underline painted before its words", rule, "before the words"],
+    ["an underline painted after its line", rule, "after the line"],
+    ["a highlight", block, "before the words"],
+  ] as const)("%s is under one box", async (_, draw, when) => {
+    const { texts, picture } = await halfway(draw, when);
+    expect(texts.map((t) => [t.text, t.wraps])).toEqual([
+      [WRAPPED.join(" "), true],
+    ]);
+    // Under the words: a highlight above them hides them.
+    expect(picture.z).toBeLessThan(texts[0]!.z);
+  });
+
+  it("PRIVACY: a bar over words already painted stays over them", async () => {
+    const { texts, picture } = await halfway(block, "after the line");
+    const covered = texts.find((t) => t.text.includes(WORDS))!;
+    expect(picture.z).toBeGreaterThan(covered.z);
+    // The same bar painted in the middle of the line, over its first words.
+    const early = await halfway(
+      (at) => ({ ...block(at), x: 72, width: at.x + at.width - 72 }),
+      "before the words",
+    );
+    const under = early.texts.find((t) => t.text.includes(BEFORE))!;
+    expect(early.picture.z).toBeGreaterThan(under.z);
+  });
+
+  it("a line struck through words stays over them", async () => {
+    const { texts, picture } = await halfway(
+      (at) => ({ ...rule(at), y: at.y + 3 }),
+      "after the line",
+    );
+    const struck = texts.find((t) => t.text.includes(WORDS))!;
+    expect(picture.z).toBeGreaterThan(struck.z);
+  });
+
+  it("a link that fills a whole line does not cut the paragraph; a linked title is not joined", async () => {
+    const linked = async (texts: readonly string[], which: number) => {
+      const lines = stack(texts);
+      const doc = await PDFDocument.create();
+      const page = doc.addPage([612, 792]);
+      const font = await doc.embedFont(StandardFonts.Helvetica);
+      lines.forEach((l, i) =>
+        page.drawText(l.text, {
+          x: 72,
+          y: 792 - l.y,
+          size: 12,
+          font,
+          color: i === which ? rgb(0, 0, 0.9) : rgb(0, 0, 0),
+        }),
+      );
+      linkAnnotation(
+        page,
+        { x: 70, y: lines[which]!.y - 11, width: 400, height: 14 },
+        "https://example.com/rules",
+      );
+      const slide = (await deckOf(await doc.save())).slides[0]!;
+      return slide.texts.map((t) => t.text);
+    };
+    expect(await linked(WRAPPED, 1)).toEqual([WRAPPED.join(" ")]);
+    const title = "How the travel desk answers a request in two working days";
+    expect(await linked([title, ...WRAPPED], 0)).toEqual([
+      title,
+      WRAPPED.join(" "),
+    ]);
+  });
+});
+
+describe("a letter far larger than the page", () => {
+  it("does not make the search for bullets walk its height", async () => {
+    const size = 1e11;
+    const pdf = await pageOf([
+      ...stack(["A line of text"]),
+      { text: "H", x: 100, y: 792 + size / 2, size },
+    ]);
+    // Counted, not timed, and stopped: the walk was synchronous, so a test
+    // of the time it takes would hang with it.
+    const read = Map.prototype.get;
+    let reads = 0;
+    const spy = vi.spyOn(Map.prototype, "get").mockImplementation(function (
+      this: Map<unknown, unknown>,
+      key,
+    ) {
+      if (++reads > 1_000_000) throw new Error("walked the letter's height");
+      return read.call(this, key);
+    });
+    let scan: PdfPageScan;
+    try {
+      scan = await scanPdfPages(pdf);
+    } finally {
+      spy.mockRestore();
+    }
+    // Health: the letter is on the page, and the count saw the page read.
+    const lines = scan.pages[0]!.items.filter((i) => i.kind === "text");
+    expect(lines.map((l) => l.runs[0]!.text)).toEqual(["A line of text", "H"]);
+    expect(lines[1]!.height).toBeGreaterThan(size / 2);
+    expect(reads).toBeGreaterThan(0);
   });
 });
 

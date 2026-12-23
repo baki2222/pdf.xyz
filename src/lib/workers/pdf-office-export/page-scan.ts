@@ -77,7 +77,8 @@
  * under all pictures, or all text on top, would UNHIDE them. So nothing here is
  * stacked by kind: items are emitted in paint order, and the vector ink is cut
  * into a new layer exactly when a later shape overlaps a picture or a line of
- * text painted before it (`planLayers`).
+ * text painted before it (`planLayers`). The one exception hides nothing: a
+ * line's own underlines and highlights go just under it (`drawingUnderWords`).
  *
  * ── LIMITS ──────────────────────────────────────────────────────────────────
  *
@@ -965,6 +966,11 @@ interface TextElement {
   op: number;
   box: Box;
   line: ScannedTextLine;
+  /**
+   * An upright line's glyphs in paint order, one entry per op: how far right
+   * the words are painted once `op` is done. See {@link drawingUnderWords}.
+   */
+  painted?: readonly { op: number; right: number }[];
 }
 interface VectorElement {
   kind: "vector";
@@ -1638,7 +1644,15 @@ function walkPage(
         done.rotation === 0
           ? [corners[0]![0]!, corners[0]![1]!, corners[1]![0]!, corners[1]![1]!]
           : rotatedBox(done);
-      elements.push({ kind: "text", op: line.op, box, line: done });
+      elements.push({
+        kind: "text",
+        op: line.op,
+        box,
+        line: done,
+        ...(!expandMerged && done.rotation === 0
+          ? { painted: paintedRight(line) }
+          : {}),
+      });
     }
     line = null;
   };
@@ -1650,25 +1664,105 @@ function walkPage(
     }
   }
   flush();
-  if (!expandMerged) markListLines(elements);
-  return elements.sort((a, b) => a.op - b.op);
+  if (!expandMerged) markListLines(elements, pageBox[3]);
+  elements.sort((a, b) => a.op - b.op);
+  return expandMerged ? elements : drawingUnderWords(elements);
+}
+
+function paintedRight(line: LineBuild): { op: number; right: number }[] {
+  const out: { op: number; right: number }[] = [];
+  for (const { g } of line.glyphs) {
+    if (blank(g)) continue;
+    const right = g.ox + g.advance;
+    const last = out.at(-1);
+    if (last?.op === g.op) last.right = Math.max(last.right, right);
+    else out.push({ op: g.op, right: Math.max(last?.right ?? right, right) });
+  }
+  return out;
+}
+
+/** An underline is no thicker than this, in ems of its line. */
+const UNDERLINE_EM = 0.15;
+/** And no further below the baseline than this. */
+const UNDERLINE_DROP_EM = 0.4;
+
+/**
+ * `elements` with each line's own underlines and highlights moved from above
+ * its line to just under it. A line is stacked where its FIRST letter is
+ * painted, so a highlight painted halfway, before the words it is for, came
+ * out on top of them and hid them; and an underline there stood between two
+ * lines of one paragraph, which were then not joined (2026-12-23).
+ *
+ * Only what hides no letter moves: a shape painted before every letter of the
+ * line it could touch, or a thin rule below the baseline. A bar over words
+ * painted earlier stays over them, and so does a line struck through them. A
+ * shape is only looked at while nothing else was painted since its line.
+ */
+function drawingUnderWords(elements: readonly Element[]): Element[] {
+  const out: Element[] = [];
+  let at = -1;
+  let next = 0;
+  for (const e of elements) {
+    if (e.kind === "text") {
+      at = e.painted ? out.length : -1;
+      next = 0;
+      out.push(e);
+      continue;
+    }
+    const text = at < 0 ? undefined : (out[at] as TextElement);
+    const painted = text?.painted;
+    if (e.kind !== "vector" || !text || !painted) {
+      at = -1;
+      out.push(e);
+      continue;
+    }
+    while (next < painted.length && painted[next]!.op < e.op) next++;
+    const { line } = text;
+    const em = line.runs.reduce((a, r) => Math.max(a, r.size), 0);
+    const [x0, y0, x1, y1] = e.box;
+    const base = line.y + line.baseline;
+    const halfway = next > 0 && next < painted.length;
+    const beforeItsWords =
+      halfway && x0 >= painted[next - 1]!.right - 0.02 * em;
+    const underline =
+      y1 - y0 <= UNDERLINE_EM * em &&
+      y0 >= base - 0.02 * em &&
+      y1 <= base + UNDERLINE_DROP_EM * em &&
+      x0 >= line.x - 0.1 * em &&
+      x1 <= line.x + line.width + 0.1 * em;
+    if (beforeItsWords || underline) {
+      out.splice(at, 0, e);
+      at += 1;
+    } else {
+      at = -1;
+      out.push(e);
+    }
+  }
+  return out;
 }
 
 /** A list mark is no wider or taller than this, in ems of its line. */
 const MARK_SIZE_EM = 1.5;
 /** From a list mark to its line, at most this many ems. */
 const MARK_REACH_EM = 3;
-/** Points of page height per bucket of {@link markListLines}. */
+/** Points of page height per bucket of {@link markListLines}, at least. */
 const MARK_BUCKET = 16;
+/** Buckets a page has at most, so the most a line can make the search read. */
+const MARK_BUCKETS = 64;
 
 /**
  * Set `marked` on the lines with a bullet to their left. A browser paints a
  * list's bullets as shapes, so nothing in the text says it is a list.
+ *
+ * Only the page's own height is searched. A letter's size is whatever the PDF
+ * says, and one at 1e11 points made this walk billions of buckets without
+ * yielding, which stopped the worker (review of 2026-12-23).
  */
-function markListLines(elements: readonly Element[]): void {
+function markListLines(elements: readonly Element[], pageHeight: number): void {
+  const step = Math.max(MARK_BUCKET, pageHeight / MARK_BUCKETS);
   const middles = new Map<number, Box[]>();
   for (const { box } of elements) {
-    const at = Math.floor((box[1] + box[3]) / 2 / MARK_BUCKET);
+    const at = Math.floor((box[1] + box[3]) / 2 / step);
     const bucket = middles.get(at);
     if (bucket) bucket.push(box);
     else middles.set(at, [box]);
@@ -1676,7 +1770,7 @@ function markListLines(elements: readonly Element[]): void {
   for (const e of elements) {
     if (e.kind !== "text" || e.line.rotation !== 0) continue;
     const { x, y, height, runs } = e.line;
-    const em = Math.max(...runs.map((r) => r.size));
+    const em = runs.reduce((a, r) => Math.max(a, r.size), 0);
     const isMark = (b: Box) =>
       b[2] <= x + 0.1 * em &&
       b[2] >= x - MARK_REACH_EM * em &&
@@ -1684,8 +1778,8 @@ function markListLines(elements: readonly Element[]): void {
       b[3] - b[1] <= MARK_SIZE_EM * em &&
       (b[1] + b[3]) / 2 > y &&
       (b[1] + b[3]) / 2 < y + height;
-    const last = Math.floor((y + height) / MARK_BUCKET);
-    for (let k = Math.floor(y / MARK_BUCKET); k <= last; k++)
+    const last = Math.floor(Math.min(y + height, pageHeight) / step);
+    for (let k = Math.floor(Math.max(y, 0) / step); k <= last; k++)
       if (middles.get(k)?.some(isMark)) e.line.marked = true;
   }
 }
