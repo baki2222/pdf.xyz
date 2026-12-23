@@ -102,7 +102,9 @@ describe("the in-image isolated reading proof runs, from the workflow to the cal
       "@/lib/workers/isolate/editing-capability",
     );
     expect(calls).toContain("isolatedEditingProblem(env)");
+    expect(imports.get("startsPlain")).toBe("@/lib/workers/isolate/runner");
     expect(folded).toEqual([
+      "startsPlain()",
       "problem === null",
       "editing === null",
       "same",
@@ -112,6 +114,8 @@ describe("the in-image isolated reading proof runs, from the workflow to the cal
       "parses.here >= 20 && parses.apart === 0",
       "counts.every((count) => count === 1)",
       "left.length === 0",
+      "waiting.length === all && held.every((mb) => mb > 0)",
+      "atRest <= MAX_AT_REST_MB",
     ]);
     expect(file.getFullText()).toContain("return ok ? 0 : 1;");
     // The line above is not reached by a process that runs out of work first;

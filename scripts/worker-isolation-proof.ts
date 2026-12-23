@@ -6,7 +6,9 @@
  *  1. `isolatedReadingProblem` (the heartbeat's `isolatedReading`) finds
  *     nothing wrong: two jobs through the executor's order with their cells
  *     read back, the child's pid and environment, and a read that never
- *     yields ended while this process's timers ran;
+ *     yields ended while this process's timers ran. The children start from
+ *     the plain JavaScript file the image's build made, and all the spares
+ *     together hold no more memory than is allowed here;
  *  2. each of the four tools on generated files gives, in its own process,
  *     exactly what the engine gives in this one: every part of the file,
  *     every count, every refusal. The tools that change a PDF are asked the same through their engines,
@@ -41,8 +43,18 @@ import {
   editingProbePdf,
   isolatedEditingProblem,
 } from "@/lib/workers/isolate/editing-capability";
-import { uncollected } from "@/lib/workers/isolate/procfs";
-import { startIsolation, stopIsolation } from "@/lib/workers/isolate/runner";
+import { SPARE_CHILDREN } from "@/lib/workers/isolate/limits";
+import {
+  helpersOf,
+  residentMb,
+  uncollected,
+} from "@/lib/workers/isolate/procfs";
+import {
+  startIsolation,
+  startsPlain,
+  stopIsolation,
+  waitingSpares,
+} from "@/lib/workers/isolate/runner";
 import { comparable, comparablePdf } from "@/lib/workers/isolate/same-answers";
 import { runPdfToPdfA } from "@/lib/workers/pdf-archive/engine";
 import { nativePdfArchiveDeps } from "@/lib/workers/pdf-archive/native";
@@ -69,6 +81,10 @@ import {
 } from "@/tests/pdf-office-fixtures";
 
 const TOOLS = [...PDF_OFFICE_EXPORT_TOOLS, EXTRACT_TABLES_TOOL];
+/** What the three spares held together until 2026-12-23: never more again. */
+const MAX_AT_REST_MB = 700;
+/** How often it is asked, 100 ms apart, whether all of them have. */
+const SPARES_LOOKS = 600;
 /** The spares have loaded by then. */
 const SPARE_READY_MS = 4_000;
 
@@ -160,6 +176,10 @@ async function main(): Promise<number> {
   const before = await uncollected();
   let ok = await startIsolation({ keepSpare: true });
   console.log(`a child can start: ${ok}`);
+  console.log(
+    `it starts from: ${startsPlain() ? "the image's plain file" : "TypeScript"}`,
+  );
+  ok &&= startsPlain();
   const office = isolatedPdfOfficeExportDeps(env);
   const tables = isolatedTableExtractDeps(env);
   if (!office.isolated || !tables.isolated) {
@@ -250,6 +270,23 @@ async function main(): Promise<number> {
     `ended processes left uncollected: ${[left.length, ...left].join(" ")}`,
   );
   ok &&= left.length === 0;
+
+  const all = SPARE_CHILDREN["pdf-lib"] + SPARE_CHILDREN.pdfjs;
+  let waiting = waitingSpares();
+  for (let i = 0; i < SPARES_LOOKS; i++) {
+    waiting = waitingSpares().filter((one) => one.loaded);
+    if (waiting.length === all) break;
+    await pause(100);
+  }
+  const held: number[] = [];
+  for (const { pid } of waiting)
+    held.push(await residentMb([pid, ...(await helpersOf(pid))]));
+  const atRest = Math.round(held.reduce((sum, mb) => sum + mb, 0));
+  console.log(
+    `spares at rest: ${waiting.map(({ preload }, i) => `${preload} ${Math.round(held[i]!)} MB`).join(", ")}; ${atRest} MB together`,
+  );
+  ok &&= waiting.length === all && held.every((mb) => mb > 0);
+  ok &&= atRest <= MAX_AT_REST_MB;
 
   const bytes = await page();
   // Two that rebuild a file, and two that change one: one process a job, and two.

@@ -45,6 +45,7 @@ import path from "node:path";
 import type { Duplex } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { AttemptAbortedError, throwIfAttemptAborted } from "../attempt-abort";
+import { entryToStart } from "./bundle";
 import { childEnvironment } from "./env";
 import {
   ISOLATED_HEAP_MB,
@@ -58,6 +59,7 @@ import {
   SPARE_CHILDREN,
   SPARES_LOADING_AT_ONCE,
   STDERR_TAIL_BYTES,
+  type Preload,
 } from "./limits";
 import { helpersOf, residentMb, startedAt } from "./procfs";
 import {
@@ -65,6 +67,7 @@ import {
   MAX_JOB_LINE_BYTES,
   OUTPUT_FILE,
   parseChildLine,
+  preloadFor,
   PROTOCOL_VERSION,
   type ChildLine,
   type IsolatedRequest,
@@ -84,6 +87,17 @@ const APP_ROOT = path.resolve(HERE, "..", "..", "..", "..");
  */
 export const ISOLATED_ENTRY = path.join(HERE, "child-entry.ts");
 const NATIVE_MODULES = path.join(HERE, "native-modules.mjs");
+
+/** The entry every child is started from, chosen once ({@link currentEntry}). */
+let chosenEntry: string | null = null;
+
+const currentEntry = () =>
+  (chosenEntry ??= entryToStart(ISOLATED_ENTRY, APP_ROOT));
+
+/** Is it a plain file, started without the TypeScript loader? */
+const isPlain = (entry: string) => entry.endsWith(".mjs");
+/** Do the children start from the plain file? For the log and the proof. */
+export const startsPlain = () => isPlain(currentEntry());
 
 /** The folder's name begins with this; the abort guard looks for it. */
 export const ISOLATED_DIR_PREFIX = "pdfxyz-isolated-";
@@ -121,6 +135,9 @@ interface Child {
   /** Null when it could not be started at all. */
   readonly channel: Duplex | null;
   readonly key: string;
+  readonly preload: Preload;
+  /** It said it is ready. */
+  loaded: boolean;
   /** Why WE ended it. The first reason wins; null while it runs. */
   reason: KillReason | null;
   readonly stop: AbortController;
@@ -185,34 +202,36 @@ function childKey(entry: string, heapMb: number, env: Record<string, string>) {
  * Start a child. It never throws: a machine out of memory, processes or file
  * descriptors gives a child that has already ended, like any other crash.
  */
-function startChild(entry: string, heapMb: number, from: Env): Child {
+function startChild(
+  entry: string,
+  heapMb: number,
+  from: Env,
+  preload: Preload,
+): Child {
   const env = childEnvironment(from);
   const stop = new AbortController();
   let proc: ChildProcess;
   try {
-    proc = spawnChild(entry, heapMb, env, stop.signal);
+    proc = spawnChild(entry, heapMb, env, preload, stop.signal);
   } catch {
     proc = new ChildProcess();
   }
-  return followChild(proc, childKey(entry, heapMb, env), stop);
+  return followChild(proc, childKey(entry, heapMb, env), preload, stop);
 }
 
 function spawnChild(
   entry: string,
   heapMb: number,
   env: Record<string, string>,
+  preload: Preload,
   signal: AbortSignal,
 ): ChildProcess {
+  const loader = isPlain(entry)
+    ? []
+    : ["--import", "tsx", "--import", pathToFileURL(NATIVE_MODULES).href];
   return spawn(
     process.execPath,
-    [
-      `--max-old-space-size=${heapMb}`,
-      "--import",
-      "tsx",
-      "--import",
-      pathToFileURL(NATIVE_MODULES).href,
-      entry,
-    ],
+    [`--max-old-space-size=${heapMb}`, ...loader, entry, preload],
     {
       cwd: APP_ROOT,
       env: env as NodeJS.ProcessEnv,
@@ -233,6 +252,7 @@ function spawnChild(
 function followChild(
   proc: ChildProcess,
   key: string,
+  preload: Preload,
   stop: AbortController,
 ): Child {
   // Out of file descriptors, Node makes no pipes and there is no `stdio`.
@@ -255,6 +275,8 @@ function followChild(
     process: proc,
     channel,
     key,
+    preload,
+    loaded: false,
     reason: null,
     stop,
     ready: new Promise((resolve) => (sayReady = resolve)),
@@ -272,8 +294,10 @@ function followChild(
       const line = parseChildLine(text.slice(0, end));
       text = text.slice(end + 1);
       if (line === null) return kill(child, "broken");
-      if (line.type === "ready") sayReady(true);
-      else sayAnswer(line);
+      if (line.type === "ready") {
+        child.loaded = true;
+        sayReady(true);
+      } else sayAnswer(line);
     }
   });
 
@@ -364,6 +388,8 @@ let keepSpare: Env | null = null;
 let spares: Child[] = [];
 /** Spares that have not said they are ready, taken by a job or not. */
 let loading = 0;
+/** The kind the last job wanted: a batch wants the same again. */
+let wanted: Preload = "pdf-lib";
 let state: "unasked" | "available" | "unavailable" = "unasked";
 
 /** Let this process exit while `child` waits; undone when it is taken. */
@@ -389,13 +415,22 @@ function addSpare(child: Child): void {
   });
 }
 
+/** The kind of spare to start next, or none when all are there. */
+function missingSpare(): Preload | undefined {
+  const kinds: Preload[] =
+    wanted === "pdfjs" ? ["pdfjs", "pdf-lib"] : ["pdf-lib", "pdfjs"];
+  return kinds.find(
+    (kind) =>
+      spares.filter((spare) => spare.preload === kind).length <
+      SPARE_CHILDREN[kind],
+  );
+}
+
 function fillSpares(): void {
-  while (
-    keepSpare &&
-    spares.length < SPARE_CHILDREN &&
-    loading < SPARES_LOADING_AT_ONCE
-  ) {
-    const child = startChild(ISOLATED_ENTRY, ISOLATED_HEAP_MB, keepSpare);
+  while (keepSpare && loading < SPARES_LOADING_AT_ONCE) {
+    const kind = missingSpare();
+    if (kind === undefined) return;
+    const child = startChild(currentEntry(), ISOLATED_HEAP_MB, keepSpare, kind);
     addSpare(child);
     loading += 1;
     void child.ready.then((ready) => {
@@ -406,16 +441,30 @@ function fillSpares(): void {
   }
 }
 
-function takeChild(entry: string, heapMb: number, env: Env): Child {
+/**
+ * The child for a job: a loaded one of its kind; else a loaded one of the
+ * other, which loads the rest during the job in less time than a start; else
+ * one still loading; else a new one.
+ */
+function takeChild(
+  entry: string,
+  heapMb: number,
+  env: Env,
+  preload: Preload,
+): Child {
   const key = childKey(entry, heapMb, childEnvironment(env));
-  const waiting = spares.find(
-    (spare) => spare.reason === null && spare.key === key,
-  );
+  const rank = (spare: Child) =>
+    (spare.loaded ? 0 : 2) + (spare.preload === preload ? 0 : 1);
+  // The sort keeps the longest waiting first among equals.
+  const [waiting] = spares
+    .filter((spare) => spare.reason === null && spare.key === key)
+    .sort((a, b) => rank(a) - rank(b));
   if (waiting) {
     spares = spares.filter((spare) => spare !== waiting);
     holdProcess(waiting, true);
   }
-  const child = waiting ?? startChild(entry, heapMb, env);
+  const child = waiting ?? startChild(entry, heapMb, env, preload);
+  wanted = preload;
   fillSpares();
   return child;
 }
@@ -471,14 +520,11 @@ export async function startIsolation(
   } = {},
 ): Promise<boolean> {
   await stopIsolation();
+  chosenEntry = options.entry ?? null;
   const env = options.env ?? process.env;
   await sweepAbandonedFolders(folderParent(env));
   for (let i = 0; i < (options.attempts ?? 3); i++) {
-    const child = startChild(
-      options.entry ?? ISOLATED_ENTRY,
-      ISOLATED_HEAP_MB,
-      env,
-    );
+    const child = startChild(currentEntry(), ISOLATED_HEAP_MB, env, "pdf-lib");
     if (
       await within(child.ready, options.startMs ?? ISOLATED_START_MS, false)
     ) {
@@ -504,6 +550,7 @@ export async function startIsolation(
 export async function stopIsolation(): Promise<void> {
   const waiting = spares;
   keepSpare = null;
+  chosenEntry = null;
   spares = [];
   state = "unasked";
   for (const child of waiting) {
@@ -525,9 +572,17 @@ export function isolationAvailable(): boolean {
     : state === "available";
 }
 
-/** The waiting spares' pids, for the tests that must see them replaced. */
-export function sparePids(): number[] {
-  return spares.flatMap((spare) => spare.process.pid ?? []);
+/** The waiting spares, for the proof and the tests that see them replaced. */
+export function waitingSpares(): {
+  pid: number;
+  preload: Preload;
+  loaded: boolean;
+}[] {
+  return spares.map(({ process, preload, loaded }) => ({
+    pid: process.pid ?? 0,
+    preload,
+    loaded,
+  }));
 }
 
 /* ------------------------------------------------------------------ *
@@ -559,9 +614,10 @@ export async function runIsolated(
   try {
     // Before the bytes are written, so a cold child loads meanwhile.
     child = takeChild(
-      options.entry ?? ISOLATED_ENTRY,
+      options.entry ?? currentEntry(),
       options.heapMb ?? ISOLATED_HEAP_MB,
       env,
+      preloadFor(request),
     );
     signal?.addEventListener("abort", onAbort, { once: true });
     if (signal?.aborted) onAbort();

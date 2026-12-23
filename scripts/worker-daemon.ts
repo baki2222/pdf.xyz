@@ -64,7 +64,7 @@ import {
   type WorkerMetricsCollector,
 } from "@/lib/workers/observability";
 import type { ExecutorLogEvent } from "@/lib/workers/executor";
-import { startIsolation } from "@/lib/workers/isolate/runner";
+import { startIsolation, startsPlain } from "@/lib/workers/isolate/runner";
 import {
   resolveWorkerRuntime,
   type WorkerRuntime,
@@ -540,6 +540,9 @@ async function main(): Promise<number> {
       src: "daemon",
       event: "isolation",
       ready: await startIsolation({ keepSpare: true }),
+      // False in a built image means its plain file was refused: jobs run, and
+      // each start takes seconds (`isolate/bundle`).
+      plain: startsPlain(),
     });
   const runtime = resolveWorkerRuntime(process.env, {
     ...(args.leaseMs !== undefined ? { leaseMs: args.leaseMs } : {}),

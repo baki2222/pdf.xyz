@@ -1,5 +1,6 @@
 /**
- * Loaded with `--import` after tsx in the process that reads a visitor's PDF:
+ * Loaded with `--import` after tsx in the process that reads a visitor's PDF,
+ * where that is started from its TypeScript (`./bundle`):
  * an installed package's own `.mjs` file is plain JavaScript, so Node loads
  * it as it is. Without this, tsx compiles pdf.js's two large files again in
  * every process: about 2.2 s measured in the worker image, against 0.6 s.

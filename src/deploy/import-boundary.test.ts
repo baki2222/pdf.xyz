@@ -61,14 +61,15 @@ const ALLOWED = new Set(
   [
     "src/lib/workers/compression/native.ts",
     // The process that reads a visitor's PDF (2026-12-23): the one module
-    // that starts it, the deps the daemon wires it with, its start-up proof,
-    // and the child's own two files, which only that process loads.
+    // that starts it, the deps the daemon wires it with, and its start-up
+    // proof. The child's own file loads its engines when a job needs one.
     "src/lib/workers/isolate/runner.ts",
     "src/lib/workers/isolate/deps.ts",
     "src/lib/workers/isolate/capability.ts",
     "src/lib/workers/isolate/editing-capability.ts",
-    "src/lib/workers/isolate/child-entry.ts",
-    // Its tests' misbehaving child, and the scripts they run and kill.
+    // Its tests' cases, their misbehaving child, and the scripts they run
+    // and kill.
+    "src/tests/isolate/runner-suite.ts",
     "src/tests/isolate/bad.child.ts",
     "src/tests/isolate/full.ts",
     "src/tests/isolate/parent.ts",

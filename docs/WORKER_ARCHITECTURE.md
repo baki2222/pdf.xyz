@@ -347,14 +347,22 @@ out, whose files this worker makes itself.
   itself, whether it is still loading, reading, or writing its answer. A daemon killed
   just after it ended a child at a limit leaves the folder; the next one to start
   removes the folders whose daemon is gone.
-- **The spares.** The daemon keeps three children started and loaded, so a job does not
-  wait for pdf.js to load. Three, because OCR first uses up to three in one job, and two more for a restricted
-  file opened with its owner password. A
-  Compress PDF, EPUB or translated PDF job uses one, Request Signatures and PDF to PDF/A
-  two. They run one after another, never beside the job's Ghostscript or Chromium. Two
-  load at once at most. A start is about 2 s, all of it processor time, so a long batch
-  of small files still waits for some of them. `pnpm worker:isolation-proof` prints what
-  a one-page job takes each way, alone and ten in a row, in the image it is run in.
+- **One plain file.** The last step of the worker image makes the child's TypeScript into
+  one JavaScript file (`bundle-build.ts`, with tsx's own esbuild), and `runner.ts` starts
+  that with node alone. pdf.js and its canvas stay outside it. A stamp beside it holds the
+  build fingerprint and a hash of every file inside; if anything differs, the runner starts
+  the TypeScript through tsx instead, as it does in development. The daemon's `isolation`
+  log line says which (`plain`), and the in-image proof fails when it is not the plain file.
+- **The spares.** The daemon keeps six children started and loaded, so a job does not
+  wait for a start: two with pdf.js, for PDF to Word and PDF to PowerPoint, and four
+  without, for everything else. A job takes one of its kind first, then a loaded one of the
+  other. Four, because OCR first uses up to three in one job, and two more for a restricted
+  file opened with its owner password. A Compress PDF, EPUB or translated PDF job uses
+  one, Request Signatures and PDF to PDF/A two. They run one after another, never beside the job's Ghostscript or Chromium. Two
+  load at once at most. On two processors a start is about 0.4 s, or 0.9 s with pdf.js,
+  all of it processor time, so a long batch of small files still waits for some of them.
+  `pnpm worker:isolation-proof` prints what a one-page job takes each way, alone and ten
+  in a row, in the image it is run in.
 - **Start-up.** A run mode starts a child before it wires anything. If none starts, the
   tools that need one have no reader and report themselves not ready, and a translation
   is handed over without its PDF; the file is never read in the daemon instead. The

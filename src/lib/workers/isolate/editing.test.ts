@@ -15,6 +15,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { PDFDocument, PDFName, PDFString, StandardFonts } from "pdf-lib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { plainChild } from "@/tests/isolate/plain";
 import { epub2Book } from "@/tests/epub-fixtures";
 import { MAX_REQUEST_SIGNERS } from "@/lib/jobs/request-signatures";
 import { PdfEngineError } from "@/lib/pdf/engine";
@@ -59,7 +60,7 @@ import {
 } from "./deps";
 import { encryptionFromWire, encryptionToWire } from "./encryption-wire";
 import { isolatedEditingProblem } from "./editing-capability";
-import { startIsolation, stopIsolation } from "./runner";
+import { ISOLATED_ENTRY, startIsolation, stopIsolation } from "./runner";
 import { comparablePdf } from "./same-answers";
 import { ReaderCrashedError, ReadStoppedError } from "./stopped";
 
@@ -131,9 +132,10 @@ const failure = (work: Promise<unknown>) =>
     (error: Error) => ({ name: error.name, message: error.message }),
   );
 
-// Spares, as the daemon keeps them: most of a small read is a child's start.
+// Spares, as the daemon keeps them, from the plain file the image starts.
 beforeAll(async () => {
-  expect(await startIsolation({ keepSpare: true })).toBe(true);
+  const entry = plainChild(ISOLATED_ENTRY);
+  expect(await startIsolation({ keepSpare: true, entry })).toBe(true);
 }, 60_000);
 afterAll(() => stopIsolation());
 

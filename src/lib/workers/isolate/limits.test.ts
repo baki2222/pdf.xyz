@@ -26,8 +26,10 @@ describe("the isolated read's limits", () => {
   });
 
   it("one job with OCR first finds a loaded child for each of its reads", () => {
-    // The Redo pre-pass, the page count, and then the tool's own.
-    expect(SPARE_CHILDREN).toBeGreaterThanOrEqual(3);
+    // The Redo pre-pass, the page count, and then the tool's own, which may
+    // be of either kind.
+    expect(SPARE_CHILDREN["pdf-lib"]).toBeGreaterThanOrEqual(3);
+    expect(SPARE_CHILDREN.pdfjs).toBeGreaterThanOrEqual(1);
   });
 
   it("the resident limit is above the heap's, or no file could reach the heap's", () => {
