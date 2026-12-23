@@ -5,8 +5,8 @@
  * written: the plain export already turns headings into nested bookmarks and
  * keeps web links and links inside the document, for .docx, .doc, .odt and
  * .rtf alike, so neither is an option here. (A .docx link whose text does not
- * use Word's Hyperlink style is lost, and so is a link on a drawn shape, hence
- * "on text" and the style's name in the hint.) What it does not do is tag the
+ * use Word's Hyperlink style is lost, and so are a link on a drawn shape and one
+ * to Word's "Top of the Document", hence the hint's exact words.) What it does not do is tag the
  * file or declare PDF/A. Both are filter options of the same Writer export,
  * passed as JSON on `--convert-to` like `CALC_SINGLE_PAGE_SHEETS_TARGET`:
  * `UseTaggedPDF`, and `SelectPdfVersion` 2, which writes PDF/A-2b.
@@ -31,7 +31,7 @@ export const WORD_PDF_TYPES: ReadonlyArray<{
   {
     value: null,
     label: "Standard PDF",
-    hint: "Headings become bookmarks, and links on text in Word's Hyperlink style stay clickable.",
+    hint: "Headings become bookmarks. Links on text in Word's Hyperlink style stay clickable, except a link to the top of the document.",
   },
   {
     value: "tagged",

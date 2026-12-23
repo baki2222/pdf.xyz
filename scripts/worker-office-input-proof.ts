@@ -267,6 +267,19 @@ async function structureProof(
       ? await pdfStructureVerdict(shaped.output, expectedWordStructure(null))
       : { ok: false, detail: `${shaped.kind}: ${shaped.message}` },
   );
+  // So is a link to Word's "Top of the Document", in the Hyperlink style too.
+  const top = await runOfficeToPdf(
+    WORD_TO_PDF_TOOL,
+    await structuredDocx({ topLink: true }),
+    "top.docx",
+    { libreoffice },
+  );
+  report(
+    "docx, a link to the top of the document",
+    top.ok
+      ? await pdfStructureVerdict(top.output, expectedWordStructure(null))
+      : { ok: false, detail: `${top.kind}: ${top.message}` },
+  );
   const pptx = await linkedDeckPptx();
   const decks = [
     ["pptx", pptx, LINKED_DECK.titles],

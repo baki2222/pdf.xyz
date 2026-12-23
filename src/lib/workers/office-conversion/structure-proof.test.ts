@@ -205,6 +205,15 @@ describe("the fixtures hold what the expectations name", () => {
     expect(await part(shaped, "word/_rels/document.xml.rels")).toContain(
       `Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${STRUCTURED_DOC.shapeLink}"`,
     );
+    const top = await part(
+      await structuredDocx({ topLink: true }),
+      "word/document.xml",
+    );
+    expect(top).toMatch(
+      /<w:hyperlink w:anchor="_top"[^>]*><w:r><w:rPr><w:rStyle w:val="Hyperlink"\/>/,
+    );
+    expect(top).not.toContain('w:name="_top"');
+    expect(top.match(/<w:hyperlink /g)).toHaveLength(3);
     const slide = "ppt/slides/slide2.xml";
     expect(await part(await linkedDeckPptx({ hidden: 1 }), slide)).toContain(
       'show="0"',
