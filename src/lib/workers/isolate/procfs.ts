@@ -62,22 +62,23 @@ export async function helpersOf(leader: number): Promise<number[]> {
 }
 
 /**
- * How many processes have ended and were never waited for: they stay in the
- * table until the container restarts, and the table is finite.
+ * The processes that have ended and were never waited for, as "pid (name)":
+ * they stay in the table until the container restarts, and it is finite.
  */
-export async function uncollectedCount(): Promise<number> {
+export async function uncollected(): Promise<string[]> {
   const names = await readdir("/proc").catch(() => []);
-  const states = await Promise.all(
+  const ended = await Promise.all(
     names
       .filter((name) => /^\d+$/.test(name))
-      .map((name) =>
-        readFile(`/proc/${name}/stat`, "utf8").then(
-          (stat) => fieldsOf(stat)[0],
+      .map(async (name) => {
+        const stat = await readFile(`/proc/${name}/stat`, "utf8").catch(
           () => null,
-        ),
-      ),
+        );
+        if (stat === null || fieldsOf(stat)[0] !== "Z") return [];
+        return [stat.slice(0, stat.lastIndexOf(")") + 1)];
+      }),
   );
-  return states.filter((state) => state === "Z").length;
+  return ended.flat();
 }
 
 /** The resident memory of `pids` together, in MB. */

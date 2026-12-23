@@ -60,7 +60,7 @@ describe("the in-image isolated reading proof runs, from the workflow to the cal
 
   it("container.yml runs it inside the built WORKER image", () => {
     expect(runLines).toContain(
-      `docker run --rm pdfxyz-worker:ci pnpm ${SCRIPT}`,
+      `docker run --rm --no-healthcheck pdfxyz-worker:ci pnpm ${SCRIPT}`,
     );
   });
 
@@ -102,7 +102,7 @@ describe("the in-image isolated reading proof runs, from the workflow to the cal
       "same",
       "delivered >= 16",
       "counts.every((count) => count === 1)",
-      "uncollected <= 0",
+      "left.length === 0",
     ]);
     expect(file.getFullText()).toContain("return ok ? 0 : 1;");
     // The line above is not reached by a process that runs out of work first;
