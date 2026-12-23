@@ -7,8 +7,8 @@
  * because the only tests of it called the function and checked its shape:
  *
  *  - "A single-job sandbox with no network egress does the work, then is
- *    destroyed." The worker is ONE long-running daemon (`Dockerfile` CMD
- *    `worker:daemon`, compose `restart: unless-stopped`) that must reach object
+ *    destroyed." The worker is ONE long-running daemon (`Dockerfile` CMD,
+ *    compose `restart: unless-stopped`) that must reach object
  *    storage and the queue over the network. There is no per-job sandbox and no
  *    egress policy anywhere in it. The same claim was hand-typed into three panels
  *    ("recognized in a sandbox with no network egress", "processed in a sandbox

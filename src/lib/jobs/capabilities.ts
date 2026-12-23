@@ -136,7 +136,7 @@ export type PipelineTool = Pick<Tool, "slug" | "processing" | "accept">;
  *
  *  2. **The processing stage** said "A single-job sandbox with no network egress
  *     does the work, then is destroyed." The worker is one long-running daemon
- *     (`Dockerfile` CMD `worker:daemon`, `restart: unless-stopped`) that has to
+ *     (`Dockerfile` CMD, `restart: unless-stopped`) that has to
  *     reach object storage and the queue over the network; there is no per-job
  *     sandbox and no egress policy anywhere in the worker. On the four AI pages the
  *     sentence sat beside a tool that sends the document's text to a third-party

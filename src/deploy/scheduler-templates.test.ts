@@ -66,7 +66,11 @@ describe("deployment example templates — privacy and static syntax", () => {
 describe("systemd examples", () => {
   it("defines a hardened worker daemon service that runs the daemon directly", () => {
     const unit = read(`${DIR}/systemd/pdfxyz-worker-daemon.service`);
-    expect(unit).toContain("ExecStart=/usr/bin/env pnpm -s worker:daemon");
+    // By pnpm until 2026-12-23. The start commands themselves are held to the
+    // Dockerfile's in `./worker-start-command.test.ts`.
+    expect(unit).toContain(
+      "ExecStart=/usr/bin/env node --import tsx scripts/worker-daemon.ts",
+    );
     expect(unit).toContain("EnvironmentFile=/etc/pdfxyz/worker.env");
     expect(unit).toContain("Restart=always");
     expect(unit).toContain("NoNewPrivileges=true");
@@ -97,11 +101,11 @@ describe("Kubernetes examples", () => {
     expect(web).not.toMatch(/PDFXYZ_(S3|REDIS|MALWARE|WORKER_HEARTBEAT)/);
 
     expect(worker).toContain("name: pdfxyz-worker");
-    expect(worker).toContain('command: ["pnpm", "-s", "worker:daemon"]');
-    expect(worker).toContain("secretRef:");
     expect(worker).toContain(
-      'command: ["pnpm", "-s", "worker:daemon", "--dry-run-status"]',
+      'args: ["node", "--import", "tsx", "scripts/worker-daemon.ts"]',
     );
+    expect(worker).toContain("secretRef:");
+    expect(worker).toContain("- --dry-run-status");
     expect(worker).not.toContain("kind: Service");
   });
 
