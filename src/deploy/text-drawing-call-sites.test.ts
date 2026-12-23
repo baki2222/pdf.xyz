@@ -272,7 +272,9 @@ describe("text-drawing call sites", () => {
     // 55 since 2026-12-12 (#430): src/lib/pdf/edit.ts left the set when
     // its dead engine was deleted; the editor's export (editor-export.ts)
     // was already a member. Measured on the merge with main at #424.
-    expect(drawing.length).toBeLessThan(56);
+    // 56 since 2026-12-23: src/lib/pdf/form-field-text.ts, which draws a form
+    // answer in the downloaded faces `embedDrawingFont` hands it.
+    expect(drawing.length).toBeLessThan(57);
   });
 
   it("finds the modules that are known to draw text", () => {
