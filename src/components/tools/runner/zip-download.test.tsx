@@ -263,8 +263,10 @@ const SCENARIOS: Record<string, () => Promise<Mounted>> = {
       button: () =>
         screen.getByRole("button", { name: /download zip \(2 tiffs\)/i }),
       filename: "report-tiff.zip",
+      // On this file's own Blob, not the prototype: an earlier test's result
+      // is still counted on a timer, and that read would take the failure.
       failOnce: (failure) =>
-        vi.spyOn(Blob.prototype, "arrayBuffer").mockRejectedValueOnce(failure),
+        vi.spyOn(files[0]!.blob, "arrayBuffer").mockRejectedValueOnce(failure),
       check: async (entries) => {
         expect([...entries.keys()]).toEqual(files.map((f) => f.name));
         expect(entries.get(files[1]!.name)).toEqual(
