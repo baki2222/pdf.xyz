@@ -50,7 +50,7 @@ export const TIFF_COLORS: readonly {
     id: "bw",
     label: "Black & white",
     compression: "CCITT Group 4",
-    hint: "One bit a pixel, compressed with CCITT Group 4, the kind fax and archive systems ask for. Grey text turns black and pale tints turn white. A photo keeps only its darkest shapes.",
+    hint: "One bit a pixel, compressed with CCITT Group 4, the kind fax and archive systems ask for. Grey text turns black and pale tints turn white. Green, turquoise, pink or orange highlighter turns black and hides the text under it, so use Grayscale for that. A photo keeps only its darkest shapes.",
   },
 ];
 export const DEFAULT_TIFF_COLOR: TiffPageMode = "color";
@@ -86,7 +86,11 @@ export const TIFF_FILES_LABEL = "File";
  * loses #AAAAAA. Otsu loses nothing here but turns half of a blank, noisy
  * scan black. 190 keeps every grey to #BBBBBB, and Word's "White, Darker
  * 25%" shading (#BFBFBF, 191) still falls to white. Its cost is slightly
- * heavier strokes on black text.
+ * heavier strokes on black text, and two highlighters: turquoise (179) and
+ * orange (173) turn black here and would be white at 170. Pink (158) and
+ * bright green (150) turn black at both. No one cut keeps a light-blue word
+ * and drops a green band, so the result names the pages where an area turned
+ * black ({@link tiffShadeNote}).
  */
 export const TIFF_BW_CUT = 190;
 
@@ -163,4 +167,18 @@ export function tiffBlackNote(
   return dark.length === 1
     ? `Page ${numbers} came out more than half black. Grayscale keeps a dark page or a photo readable.`
     : `Pages ${numbers} came out more than half black. Grayscale keeps dark pages and photos readable.`;
+}
+
+/**
+ * Names the pages where a coloured or shaded area turned black over its text
+ * (`tiff-shade.ts`); null when none did. A page more than half black is left
+ * to {@link tiffBlackNote}.
+ */
+export function tiffShadeNote(
+  pages: readonly { index: number; black?: number; shaded?: boolean }[],
+): string | null {
+  const hit = pages.filter((p) => p.shaded && (p.black ?? 0) <= MOSTLY_BLACK);
+  if (hit.length === 0) return null;
+  const numbers = formatPageNumbers(hit.map((p) => p.index + 1));
+  return `A coloured or shaded area on page${hit.length === 1 ? "" : "s"} ${numbers} turned black, and dark text on it cannot be read. Grayscale keeps it readable.`;
 }

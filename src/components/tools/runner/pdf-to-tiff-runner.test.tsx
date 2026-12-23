@@ -20,7 +20,8 @@ import {
 import JSZip from "jszip";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PDFDocument, rgb } from "pdf-lib";
-import { resetAnnouncer } from "@/components/a11y/live-region";
+import { LiveRegion, resetAnnouncer } from "@/components/a11y/live-region";
+import { currentActivity, resetActivityForTests } from "@/lib/activity/bus";
 import { readTiffPages } from "@/lib/pdf/tiff";
 import { PdfToTiffRunner } from "./pdf-to-tiff-runner";
 
@@ -72,6 +73,7 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup();
   resetAnnouncer();
+  resetActivityForTests();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -97,8 +99,13 @@ async function open(pages: number) {
       height: 30,
       color: rgb(0.2, 0.4, 0.8),
     });
+  await openPdf(doc);
+}
+
+async function openPdf(doc: PDFDocument) {
   const { container } = render(
     <AppRouterContext.Provider value={router}>
+      <LiveRegion />
       <PdfToTiffRunner />
     </AppRouterContext.Provider>,
   );
@@ -199,6 +206,53 @@ describe("PDF to TIFF: each control reaches the file", () => {
     expect((await pagesOf(downloads[0]!.blob)).map((p) => p.width)).toEqual([
       458,
     ]);
+  });
+
+  it("Black & white names the page where a highlighter turned black over its text", async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage([300, 80]);
+    const page = doc.addPage([300, 80]);
+    page.drawRectangle({
+      x: 20,
+      y: 30,
+      width: 200,
+      height: 16,
+      color: rgb(0, 1, 1),
+    });
+    for (let i = 0; i < 20; i++)
+      page.drawRectangle({ x: 24 + i * 9, y: 34, width: 1.4, height: 8 });
+    await openPdf(doc);
+    press("Black & white");
+    await convert(/^Convert 2 pages$/);
+    expect(
+      screen.getByText(
+        /^A coloured or shaded area on page 2 turned black, and dark text on it cannot be read/,
+      ),
+    ).toHaveTextContent(/Grayscale keeps/);
+  });
+
+  it("Cancel before the first page is done puts the keyboard on Convert and says it stopped", async () => {
+    await open(3);
+    const run = screen.getByRole("button", { name: /^Convert 3 pages$/ });
+    fireEvent.click(run);
+    const cancel = await screen.findByRole("button", { name: "Cancel" });
+    cancel.focus();
+    expect(document.activeElement).toBe(cancel);
+    fireEvent.click(cancel);
+    await waitFor(
+      () => expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull(),
+      { timeout: WAIT_MS },
+    );
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: /^Convert 3 pages$/ }),
+    );
+    await screen.findByText(
+      "Converting was stopped before the first page was finished.",
+    );
+    // Nothing was made, so the masthead and a hidden tab do not say "done".
+    expect(currentActivity().state).toBe("idle");
+    expect(screen.queryByRole("heading", { name: /ready/ })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("a page range past the end says so and keeps Convert off", async () => {

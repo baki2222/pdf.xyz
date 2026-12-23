@@ -26,7 +26,8 @@ import { RUNNER_FILE_CEILINGS } from "@/lib/tools/file-ceilings";
  * saves in e2e/pdf-to-tiff.spec.ts.
  *
  * "Grey text turns black, pale tints turn white" is the cut's own test:
- * greys to #BBBBBB stay, #BFBFBF and lighter go.
+ * greys to #BBBBBB stay, #BFBFBF and lighter go. The highlighter colours, the
+ * light grey scan and the very dark one are rows in the same file.
  */
 const ceilingMb = Math.round(
   RUNNER_FILE_CEILINGS[getRunnerKind("pdf-to-tiff")!] / (1024 * 1024),
@@ -110,7 +111,7 @@ const content: ToolContent = {
     },
     {
       q: `What happens to grey text and photos in ${BW}?`,
-      a: `Each pixel becomes black or white. The cut is set so that grey text turns black and stays readable, while pale highlights and light shading turn white. On a grey scan the cut moves down with the paper, so the page does not turn black. A photo keeps only its darkest shapes, so use ${GRAY} for pages with photos.`,
+      a: `Each pixel becomes black or white. The cut is set so that grey text turns black and stays readable, while yellow highlighter and light shading turn white. Green, turquoise, pink or orange highlighter turns black and hides the text under it. The result names the pages where that happened to about a line or more. On a light grey scan the cut moves down with the paper, so the page does not turn black. Very dark grey paper does turn black, and the result says so. A photo keeps only its darkest shapes, so use ${GRAY} for pages with photos, coloured highlighter or dark paper.`,
     },
     {
       q: "Which resolution should I choose?",

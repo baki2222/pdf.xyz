@@ -25,6 +25,7 @@ import {
   TIFF_BW_CUT,
   TIFF_MAX_DEVICE_PX,
   tiffBlackNote,
+  tiffShadeNote,
 } from "./pdf-to-tiff-options";
 import { capturePdfPages, luminancePlane } from "./render";
 import { decodeTiffPage, readTiffPages } from "./tiff";
@@ -227,6 +228,121 @@ describe("the black-and-white cut", () => {
       "white",
       "white",
     ]);
+  });
+});
+
+describe("a colour that turns black over its text", () => {
+  /** One band of `fill` with marks as thin and as dense as 12 pt text. */
+  function band(
+    doc: PDFDocument,
+    fill: [number, number, number] | null,
+    ink: [number, number, number] = [0, 0, 0],
+  ) {
+    const page = doc.addPage([300, 200]);
+    if (fill)
+      page.drawRectangle({
+        x: 20.3,
+        y: 100.7,
+        width: 120,
+        height: 14,
+        color: rgb(...(fill.map((v) => v / 255) as [number, number, number])),
+      });
+    for (let row = 0; row < (fill ? 1 : 12); row++)
+      for (let i = 0; i < 26; i++)
+        page.drawRectangle({
+          x: 22 + i * 4.4,
+          y: 103.2 + row * 7,
+          width: 1.2,
+          height: 8,
+          color: rgb(...(ink.map((v) => v / 255) as [number, number, number])),
+        });
+    return page;
+  }
+
+  it("is named for the highlighters the cut blackens, and only for those", async () => {
+    const doc = await PDFDocument.create();
+    const black: [string, [number, number, number]][] = [
+      ["turquoise", [0, 255, 255]],
+      ["bright green", [0, 255, 0]],
+      ["pink", [255, 105, 180]],
+      ["orange", [255, 165, 0]],
+      ["magenta", [255, 0, 255]],
+      ["#BBBBBB", [187, 187, 187]],
+    ];
+    const white: [string, [number, number, number]][] = [
+      ["yellow", [255, 255, 0]],
+      ["light blue", [173, 216, 230]],
+      ["#D9D9D9", [217, 217, 217]],
+    ];
+    for (const [, fill] of [...black, ...white]) band(doc, fill);
+    // Grey text on white is kept, not lost: no note. Nor for a thin rule.
+    band(doc, null, [136, 136, 136]);
+    doc.addPage([300, 200]).drawLine({
+      start: { x: 10, y: 90 },
+      end: { x: 290, y: 90 },
+      thickness: 2,
+      color: rgb(0.6, 0.6, 0.6),
+    });
+    // Nor for heavy grey strokes with white between them, or for a dark blue
+    // block, where black text was hard to read before the cut.
+    const heavy = doc.addPage([300, 200]);
+    for (let i = 0; i < 60; i++)
+      heavy.drawRectangle({
+        x: 20 + i * 4.4,
+        y: 60,
+        width: 3.2,
+        height: 80,
+        color: rgb(0.55, 0.55, 0.55),
+      });
+    band(doc, [20, 40, 110]);
+    const bytes = await doc.save();
+    for (const dpi of [150, 300]) {
+      const { pages } = await convertPdfToTiff(bytes, {
+        mode: "bw",
+        dpi,
+        pages: Array.from({ length: doc.getPageCount() }, (_, i) => i),
+      });
+      expect(pages, "every page was made").toHaveLength(13);
+      const names = [...black, ...white].map(([name]) => name);
+      expect(
+        pages.flatMap((p) => (p.shaded ? [names[p.index] ?? p.index] : [])),
+        `${dpi} DPI`,
+      ).toEqual(black.map(([name]) => name));
+      expect(tiffShadeNote(pages)).toMatch(/on pages 1–6 turned black/);
+      expect(tiffShadeNote(pages.slice(6))).toBeNull();
+    }
+  });
+
+  it("is not said twice: a page more than half black has its own note", () => {
+    const pages = [{ index: 0, black: 0.8, shaded: true }];
+    expect(tiffBlackNote(pages)).not.toBeNull();
+    expect(tiffShadeNote(pages)).toBeNull();
+  });
+});
+
+describe("a grey scan", () => {
+  it("keeps its text on light grey paper, and turns black on very dark paper with a note", async () => {
+    const doc = await PDFDocument.create();
+    for (const paper of [0.7, 0.35]) {
+      const page = doc.addPage([200, 100]);
+      page.drawRectangle({
+        x: 0,
+        y: 0,
+        width: 200,
+        height: 100,
+        color: rgb(paper, paper, paper),
+      });
+      page.drawRectangle({ x: 40, y: 40, width: 60, height: 3 });
+    }
+    const { pages } = await convertPdfToTiff(await doc.save(), {
+      mode: "bw",
+      dpi: 150,
+      pages: [0, 1],
+    });
+    expect(pages[0]!.black).toBeGreaterThan(0.001);
+    expect(pages[0]!.black).toBeLessThan(0.05);
+    expect(pages[1]!.black).toBe(1);
+    expect(tiffBlackNote(pages)).toMatch(/^Page 2 came out/);
   });
 });
 

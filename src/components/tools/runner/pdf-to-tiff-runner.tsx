@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Download, FileArchive, Files, TriangleAlert } from "lucide-react";
+import { announceOutcome } from "@/components/a11y/live-region";
 import { downloadBlob } from "@/lib/pdf/browser";
 import {
   cancelledRunNote,
@@ -30,6 +31,7 @@ import {
   tiffPageFacts,
   tiffPageName,
   tiffResolution,
+  tiffShadeNote,
   tiffZipName,
   type TiffFilesId,
   type TiffResolutionId,
@@ -146,7 +148,12 @@ function TiffEditor({
         throw new Error("Converting was cancelled.");
       if (pages.length === 0) {
         if (cancelled) {
+          // Nothing was made: `reset` ends the run as stopped, not "done".
           setProgress(null);
+          reset();
+          announceOutcome(
+            "Converting was stopped before the first page was finished.",
+          );
           return null;
         }
         throw new Error(
@@ -186,6 +193,19 @@ function TiffEditor({
     cancelledRef.current = controller;
     controller.abort();
   };
+
+  // Cancel goes away with the run. When no result takes the focus, it goes
+  // back to Convert, not to the top of the page.
+  const runRowRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (busy || !cancelledRef.current) return;
+    cancelledRef.current = null;
+    const active = document.activeElement;
+    if (active === null || active === document.body)
+      runRowRef.current
+        ?.querySelector<HTMLElement>("[data-run-trigger]")
+        ?.focus();
+  }, [busy]);
 
   if (result) {
     return (
@@ -330,7 +350,10 @@ function TiffEditor({
       {error && <ErrorNote message={error} />}
 
       <RunBar>
-        <div className="flex flex-wrap items-start justify-end gap-3">
+        <div
+          ref={runRowRef}
+          className="flex flex-wrap items-start justify-end gap-3"
+        >
           {busy && (
             <button
               type="button"
@@ -381,6 +404,7 @@ export function TiffResultPanel({
     skippedPagesNote(result.failedPages, lower?.label),
     rasterCapNote(pages, result.dpi, TIFF_MAX_DEVICE_PX),
     tiffBlackNote(pages),
+    tiffShadeNote(pages),
   ].filter((note): note is string => !!note);
   const shown = pages.slice(0, TIFF_PREVIEW_LIMIT);
 

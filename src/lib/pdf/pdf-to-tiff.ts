@@ -19,6 +19,7 @@ import {
   type RasterPageFailure,
 } from "./render";
 import { rasterPageScale } from "./render-utils";
+import { areaTurnedBlack } from "./tiff-shade";
 import {
   encodeLzw,
   encodeTiffBilevel,
@@ -44,6 +45,8 @@ export interface TiffRunPage extends EncodedTiffPage {
   preview: string | null;
   /** The share of the page that came out black; black and white only. */
   black?: number;
+  /** A coloured or shaded area turned black; black and white only. */
+  shaded?: boolean;
 }
 
 export interface TiffRunOptions {
@@ -84,15 +87,18 @@ function breather(): () => Promise<void> {
  * is always painted on opaque white.
  *
  * With `paintBits` a black-and-white page is drawn back on the canvas as the
- * bits that were stored, so its preview shows what the cut did.
+ * bits that were stored, so its preview shows what the cut did. `dpi` is the
+ * page's own scale, for the size of an area that turned black.
  */
 export async function encodeTiffCanvas(
   canvas: HTMLCanvasElement,
   mode: TiffPageMode,
   paintBits = false,
+  dpi = 150,
 ): Promise<
   | (Pick<EncodedTiffPage, "rowsPerStrip" | "strips" | "data"> & {
       black?: number;
+      shaded?: boolean;
     })
   | null
 > {
@@ -131,6 +137,7 @@ export async function encodeTiffCanvas(
     }
     return {
       black: blackShare(plane, cut),
+      shaded: areaTurnedBlack(plane, width, height, cut, dpi),
       rowsPerStrip: height,
       strips: [strip.byteLength],
       data: new Blob([strip as BlobPart]),
@@ -250,7 +257,19 @@ export async function convertPdfToTiff(
       onPageFailed,
       capture: async (canvas, info) => {
         const pictured = previews++ < TIFF_PREVIEW_LIMIT;
-        const encoded = await encodeTiffCanvas(canvas, mode, pictured);
+        // The scale the page was drawn at, which is what the file states.
+        const drawn = rasterPageScale(
+          info.pageWidth,
+          info.pageHeight,
+          dpi,
+          TIFF_MAX_DEVICE_PX,
+        );
+        const encoded = await encodeTiffCanvas(
+          canvas,
+          mode,
+          pictured,
+          drawn.dpi,
+        );
         if (!encoded) return null;
         made += encoded.data.size;
         const preview = pictured ? previewOf(canvas, mode) : null;
@@ -258,13 +277,7 @@ export async function convertPdfToTiff(
           ...encoded,
           preview,
           mode,
-          // The scale the page was drawn at, which is what the file states.
-          dpi: rasterPageScale(
-            info.pageWidth,
-            info.pageHeight,
-            dpi,
-            TIFF_MAX_DEVICE_PX,
-          ).dpi,
+          dpi: drawn.dpi,
         };
       },
     });

@@ -250,6 +250,58 @@ test("one TIFF per page arrives as a ZIP of files numbered as in the PDF", async
   ]);
 });
 
+test("Black & white names the page whose highlighter turned black, and an early Cancel keeps the keyboard", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  for (const fill of [rgb(1, 1, 0), rgb(0, 1, 1), rgb(0.68, 0.85, 0.9)]) {
+    const sheet = doc.addPage([612, 792]);
+    sheet.drawRectangle({ x: 70, y: 596, width: 300, height: 16, color: fill });
+    const text = "The highlighted line of a report, in 12 point text";
+    sheet.drawText(text, { x: 72, y: 600, size: 12, font });
+    sheet.drawText(text, { x: 72, y: 560, size: 12, font });
+  }
+  await page.goto("/tools/pdf-to-tiff");
+  await open(page, "pdf-to-tiff", Buffer.from(await doc.save()));
+  await press(page, "Black & white");
+  const convert = page.getByRole("button", { name: /^Convert 3 pages$/ });
+  await convert.focus();
+  // Pressed in the same frame as it appears, before a page is done.
+  await page.evaluate(() => {
+    new MutationObserver((_, seen) => {
+      const cancel = [...document.querySelectorAll("button")].find(
+        (b) => b.textContent === "Cancel",
+      );
+      if (!cancel) return;
+      seen.disconnect();
+      cancel.focus();
+      cancel.click();
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByText(
+      "Converting was stopped before the first page was finished.",
+    ),
+  ).toHaveCount(1);
+  await expect(convert).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "TIFF ready, 3 pages" }),
+  ).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText(/turned black, and dark text/)).toHaveText(
+    /^A coloured or shaded area on page 2 turned black/,
+  );
+  const saved = await captureNamedDownload(
+    page,
+    page.getByRole("button", { name: "Download TIFF", exact: true }),
+  );
+  keep("highlighter.tif", saved.bytes);
+});
+
 test("every control works from the keyboard", async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto("/tools/pdf-to-tiff");
