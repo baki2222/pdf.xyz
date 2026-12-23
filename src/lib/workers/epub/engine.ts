@@ -11,6 +11,7 @@
  */
 import { describeByteCeiling } from "../engine-file-ceilings";
 import { rethrowIfAttemptAbort, signalOption } from "../attempt-abort";
+import { ReadStoppedError, type ReadStoppedAt } from "../isolate/stopped";
 import { CSS_PX_PER_INCH } from "@/lib/jobs/html-render-options";
 import {
   DEFAULT_EPUB_RENDER_OPTIONS,
@@ -50,6 +51,12 @@ export const EPUB_RENDER_ENGINE = "chromium" as const;
 
 export interface EpubRenderDeps {
   chromium?: ChromiumPackageRunner;
+  /** Joins the printed chapters (defaults to {@link joinChapters}, here). */
+  join?: (
+    book: JoinBook,
+    parts: Uint8Array[],
+    signal?: AbortSignal,
+  ) => Promise<JoinedBook>;
   limits?: { maxInputBytes?: number; timeoutMs?: number };
 }
 
@@ -80,11 +87,34 @@ export type EpubRun =
   | { ok: false; kind: "too_large"; limitBytes: number; message: string }
   /** The book itself cannot be converted: final. */
   | { ok: false; kind: "refused"; refusal: EpubRefusal; message: string }
-  /** Ran past the time bound: final, the same book runs as long again. */
+  /** Ran past the time or the memory bound: final, it would again. */
   | { ok: false; kind: "timeout"; message: string }
   | { ok: false; kind: "failed"; message: string };
 
 const MIB = 1024 * 1024;
+
+/** What the joined PDF takes from the book, besides its printed chapters. */
+export type JoinBook = Pick<
+  EpubBook,
+  "title" | "language" | "creator" | "subject" | "toc"
+> & {
+  /** Each chapter's path in the book, in printing order. */
+  chapterPaths: string[];
+};
+
+export interface JoinedBook {
+  bytes: Uint8Array;
+  pages: number;
+  bookmarks: number;
+}
+
+/** Joining passed a limit, and would again. */
+const JOIN_STOPPED: Record<ReadStoppedAt, string> = {
+  timeout:
+    "This book's pages took too long to join into one PDF, so nothing was converted, and trying again would take just as long. Split it into parts with an e-book editor and convert each one.",
+  out_of_memory:
+    "Joining this book's pages into one PDF needed more memory than our server gives one file, so nothing was converted, and trying again would need just as much. Split it into parts with an e-book editor and convert each one.",
+};
 
 /** The sentence a reader gets for each refusal. The one place it is written. */
 export function epubRefusalMessage(refusal: EpubRefusal): string {
@@ -233,10 +263,25 @@ export async function runEpubToPdf(
       kind: "failed",
       message: "Chromium could not render this book.",
     };
-  let joined: Awaited<ReturnType<typeof joinChapters>>;
+  let joined: JoinedBook;
   try {
-    joined = await joinChapters(book, parts);
-  } catch {
+    const { title, language, creator, subject, toc } = book;
+    joined = await (deps.join ?? joinChapters)(
+      {
+        title,
+        language,
+        creator,
+        subject,
+        toc,
+        chapterPaths: book.chapters.map((c) => c.path),
+      },
+      parts,
+      signal,
+    );
+  } catch (error) {
+    rethrowIfAttemptAbort(error);
+    if (error instanceof ReadStoppedError)
+      return { ok: false, kind: "timeout", message: JOIN_STOPPED[error.at] };
     return {
       ok: false,
       kind: "failed",
@@ -271,10 +316,10 @@ export async function runEpubToPdf(
  * or removed, when it names no chapter, so no link in the PDF leads to an
  * address that does not exist.
  */
-async function joinChapters(
-  book: EpubBook,
+export async function joinChapters(
+  book: JoinBook,
   parts: Uint8Array[],
-): Promise<{ bytes: Uint8Array; pages: number; bookmarks: number }> {
+): Promise<JoinedBook> {
   const lib = await import("pdf-lib");
   const { assemblePages } = await import("@/lib/pdf/page-copy");
   const docs = await Promise.all(
@@ -327,8 +372,8 @@ async function joinChapters(
   out.setProducer("pdf.xyz EPUB to PDF (Chromium)");
 
   const chapterOfPath = new Map<string, number>();
-  book.chapters.forEach((c, i) => {
-    if (!chapterOfPath.has(c.path)) chapterOfPath.set(c.path, i);
+  book.chapterPaths.forEach((path, i) => {
+    if (!chapterOfPath.has(path)) chapterOfPath.set(path, i);
   });
   relinkBookLinks(lib, pages, (url) => {
     const path = entryPathOfUrl(url);

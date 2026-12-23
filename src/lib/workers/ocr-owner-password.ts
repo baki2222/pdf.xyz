@@ -1,7 +1,8 @@
 import { openHandler } from "@/lib/pdf/security/document";
-import type {
-  CryptMethod,
-  EncryptParams,
+import {
+  StandardSecurityHandler,
+  type CryptMethod,
+  type EncryptParams,
 } from "@/lib/pdf/security/standard-handler";
 import {
   QPDF_GRANT_KEYS,
@@ -79,6 +80,25 @@ export function cipherStrength(params: EncryptParams): number {
 }
 
 /**
+ * What a PDF's encryption dictionary says, or null when the handler cannot
+ * read it. The one step here that parses the file, so the daemon runs it in
+ * a process of its own (`./isolate/deps`); the password is tried on the
+ * values, which are a few dozen bytes, and goes nowhere.
+ */
+export type EncryptionReader = (
+  bytes: Uint8Array,
+  run?: { signal?: AbortSignal },
+) => Promise<EncryptParams | null>;
+
+export const readEncryption: EncryptionReader = async (bytes) => {
+  try {
+    return (await openHandler(bytes, "")).params;
+  } catch {
+    return null;
+  }
+};
+
+/**
  * Is `password` the owner password of a PDF that opens without one? The
  * empty password is never one: a file whose owner password is empty opens
  * "as owner" for anyone, and that is not a person proving it.
@@ -86,25 +106,30 @@ export function cipherStrength(params: EncryptParams): number {
 export async function checkOwnerPassword(
   bytes: Uint8Array,
   password: string,
+  /** {@link readEncryption}, or the one that runs in a child. */
+  read: EncryptionReader,
+  run?: { signal?: AbortSignal },
 ): Promise<OwnerPasswordCheck> {
   if (password === "") return { kind: "wrong-password" };
-  let free: Awaited<ReturnType<typeof openHandler>>;
-  let typed: Awaited<ReturnType<typeof openHandler>>;
+  // Outside the catch: a reader that was ended says so to the job.
+  const params = await read(bytes, run);
+  if (!params) return { kind: "not-read" };
+  let free: StandardSecurityHandler | null;
+  let typed: StandardSecurityHandler | null;
   try {
-    free = await openHandler(bytes, "");
-    if (!free.handler) return { kind: "needs-open-password" };
-    typed = await openHandler(bytes, password);
+    free = await StandardSecurityHandler.open(params, "");
+    if (!free) return { kind: "needs-open-password" };
+    typed = await StandardSecurityHandler.open(params, password);
   } catch {
     return { kind: "not-read" };
   }
-  if (typed.handler?.authenticatedAs !== "owner")
-    return { kind: "wrong-password" };
+  if (typed?.authenticatedAs !== "owner") return { kind: "wrong-password" };
   return {
     kind: "owner",
     // The grant a viewer applies: /P after the /Perms cross-check, so a
     // tampered /P never widens the copy's grant.
-    grant: qpdfGrantFromP(free.handler.effectiveP, free.params.r),
-    strength: cipherStrength(free.params),
+    grant: qpdfGrantFromP(free.effectiveP, params.r),
+    strength: cipherStrength(params),
   };
 }
 
@@ -122,21 +147,26 @@ export const OWNER_GRANT_KEPT_KEYS = QPDF_GRANT_KEYS.filter(
  * Is `output` restricted exactly like the original: opens with no
  * password, the empty password is not its owner's, `password` is, every
  * kept switch equals `grant`, and its cipher is at least `strength`?
- * Never throws: an unreadable output is not restricted like anything.
+ * An unreadable output is not restricted like anything; only a `read` that
+ * was ended throws.
  */
 export async function restrictedLike(
   output: Uint8Array,
   grant: QpdfGrant,
   password: string,
   strength: number,
+  read: EncryptionReader,
+  run?: { signal?: AbortSignal },
 ): Promise<boolean> {
+  const params = await read(output, run);
+  if (!params) return false;
   try {
-    const free = await openHandler(output, "");
-    if (free.handler?.authenticatedAs !== "user") return false;
-    const owner = await openHandler(output, password);
-    if (owner.handler?.authenticatedAs !== "owner") return false;
-    if (cipherStrength(free.params) < strength) return false;
-    const got = qpdfGrantFromP(free.handler.effectiveP, free.params.r);
+    const free = await StandardSecurityHandler.open(params, "");
+    if (free?.authenticatedAs !== "user") return false;
+    const owner = await StandardSecurityHandler.open(params, password);
+    if (owner?.authenticatedAs !== "owner") return false;
+    if (cipherStrength(params) < strength) return false;
+    const got = qpdfGrantFromP(free.effectiveP, params.r);
     if (!got.accessibility) return false;
     return OWNER_GRANT_KEPT_KEYS.every((key) => got[key] === grant[key]);
   } catch {

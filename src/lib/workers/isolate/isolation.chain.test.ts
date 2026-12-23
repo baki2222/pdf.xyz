@@ -23,7 +23,11 @@ import {
   OFFICE_OUT_OF_MEMORY,
   OFFICE_TIMEOUT,
 } from "../pdf-office-export/engine";
+import { COMPRESSION_STOPPED } from "../compression/engine";
+import { PDFA_STOPPED } from "../pdf-archive/engine";
+import { nativePdfArchiveDeps } from "../pdf-archive/native";
 import { createProcessorRegistry } from "../processor";
+import { SIGNING_STOPPED } from "../request-signatures/engine";
 import { createLocalDevQueue } from "../queue/local-dev";
 import { DevWorkerStore } from "../store";
 import {
@@ -33,9 +37,13 @@ import {
 } from "../table-extract/engine";
 import { longestStallDuring } from "./capability";
 import {
+  isolatedCompressionDeps,
+  isolatedGhostscriptSeams,
   isolatedOcrSeams,
   isolatedPdfOfficeExportDeps,
+  isolatedSignatureRequestDeps,
   isolatedTableExtractDeps,
+  type IsolationSeams,
 } from "./deps";
 
 const ENTRY = path.resolve(__dirname, "../../../tests/isolate/bad.child.ts");
@@ -79,6 +87,33 @@ const TOOLS = [
   ["extract-tables", TABLES_TIMEOUT.message, TABLES_OUT_OF_MEMORY.message],
 ] as const;
 
+/** The tools that read a PDF to change it, on their first read. */
+const EDITORS = [
+  ["compress-pdf", COMPRESSION_STOPPED],
+  ["request-signatures", SIGNING_STOPPED],
+  ["pdf-to-pdfa", PDFA_STOPPED],
+] as const;
+
+const OPTIONS: Record<string, Record<string, unknown>> = {
+  "compress-pdf": { profile: "lossless" },
+  "request-signatures": {
+    signers: [{ name: "A", email: "a@example.com" }],
+    fields: [
+      { signer: 0, type: "date", page: 1, x: 0, y: 0, width: 0.2, height: 0.1 },
+    ],
+  },
+};
+
+/** PDF to PDF/A with its reads in a child, on a host without Ghostscript. */
+function pdfArchive(env: Record<string, string>, seams: IsolationSeams) {
+  return nativePdfArchiveDeps(env, {
+    ...isolatedGhostscriptSeams(env, seams),
+    resolveOnPath: () => true,
+    fileExists: () => true,
+    exec: () => Promise.reject(new Error("never reached")),
+  });
+}
+
 /** Drain `first` then `second` through one daemon, and report what was seen. */
 async function drain(first: [string, string], second: [string, string]) {
   const store = new DevWorkerStore(() => Date.now());
@@ -90,7 +125,7 @@ async function drain(first: [string, string], second: [string, string]) {
     const submitted = await queue.submit({
       job: job(`job_isolation0${i}`, tool),
       inputs: [file],
-      options: {},
+      options: OPTIONS[tool] ?? {},
     });
     expect(submitted.ok).toBe(true);
   }
@@ -132,6 +167,9 @@ async function drain(first: [string, string], second: [string, string]) {
       registry: createProcessorRegistry({
         pdfOfficeExport: isolatedPdfOfficeExportDeps(env, seams),
         tableExtract: isolatedTableExtractDeps(env, seams),
+        compression: isolatedCompressionDeps(env, seams),
+        requestSignatures: isolatedSignatureRequestDeps(env, seams),
+        pdfArchive: pdfArchive(env, seams),
       }),
       leaseMs: 30_000,
     }),
@@ -150,7 +188,12 @@ async function drain(first: [string, string], second: [string, string]) {
 }
 
 describe("a file the engine never finishes with", () => {
-  for (const [tool, timeout, memory] of TOOLS)
+  for (const [tool, timeout, memory] of [
+    ...TOOLS,
+    ...EDITORS.map(
+      ([name, said]) => [name, said.timeout, said.out_of_memory] as const,
+    ),
+  ])
     it.each([
       ["spin", timeout],
       ["heap", memory],
@@ -218,7 +261,10 @@ describe("a file the engine never finishes with", () => {
   }, 60_000);
 
   it("the two sentences are two: memory is not time", () => {
-    for (const [, timeout, memory] of TOOLS) {
+    for (const [timeout, memory] of [
+      ...TOOLS.map(([, ...both]) => both),
+      ...EDITORS.map(([, said]) => [said.timeout, said.out_of_memory]),
+    ]) {
       expect(timeout).toMatch(/took too long/);
       expect(memory).toMatch(/more memory/);
       expect(memory).not.toMatch(/\btime\b|\blong\b/);

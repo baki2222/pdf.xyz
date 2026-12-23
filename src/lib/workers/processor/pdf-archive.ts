@@ -53,6 +53,8 @@ function jobError(run: PdfArchiveFailure): JobError {
         retryable: false,
       };
     case "invalid_pdf":
+    case "timeout":
+    case "out_of_memory":
       return {
         code: "unprocessable_entity",
         message: run.message,

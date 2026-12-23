@@ -66,6 +66,7 @@ import {
 } from "./copy-surface";
 import { createProcessorRegistry } from "@/lib/workers/processor";
 import { signatureRequestDeps } from "@/lib/workers/request-signatures/native";
+import { isolatedSignatureRequestDeps } from "@/lib/workers/isolate/deps";
 import { compareExtractedPdfText } from "@/components/tools/runner/compare/compare-result";
 import type { ExtractedPdfText } from "@/lib/pdf/text";
 import { diffPlanes } from "@/lib/pdf/compare/visual-diff";
@@ -337,7 +338,12 @@ describe("scope claims: the properties hold today", () => {
       "utf8",
     );
     expect(runtime).toMatch(
-      /deps\.requestSignatures\s*\?\?\s*signatureRequestDeps\(\)/,
+      /deps\.requestSignatures\s*\?\?\s*isolatedSignatureRequestDeps\(env\)/,
+    );
+    // The same preparer, run in a process of its own, and no more: a delivery
+    // provider added to either would make the probe below ask the wrong deps.
+    expect(Object.keys(isolatedSignatureRequestDeps()).sort()).toEqual(
+      Object.keys(signatureRequestDeps()).sort(),
     );
   });
 

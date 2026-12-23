@@ -21,9 +21,10 @@ import {
 } from "@/tests/restricted-pdf-fixtures";
 import {
   OWNER_GRANT_KEPT_KEYS,
-  checkOwnerPassword,
+  checkOwnerPassword as checkWith,
   cipherStrength,
-  restrictedLike,
+  restrictedLike as restrictedWith,
+  readEncryption,
 } from "./ocr-owner-password";
 import { qpdfGrantFromP, type QpdfGrant } from "./pdf-security/permission-bits";
 import {
@@ -32,6 +33,16 @@ import {
   restrictedProbePdf,
 } from "./ocr-owner-capability";
 import type { EncryptParams } from "@/lib/pdf/security/standard-handler";
+
+/** The reads made here, as OCR makes them outside the daemon. */
+const checkOwnerPassword = (bytes: Uint8Array, password: string) =>
+  checkWith(bytes, password, readEncryption);
+const restrictedLike = (
+  output: Uint8Array,
+  grant: QpdfGrant,
+  password: string,
+  strength: number,
+) => restrictedWith(output, grant, password, strength, readEncryption);
 
 /** The PR #357 owner-password fixtures, from the folder's README. */
 const OWNER_FIXTURES: RestrictedFixture[] = [

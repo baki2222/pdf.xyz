@@ -20,10 +20,18 @@
  */
 
 import { PDFDocument } from "pdf-lib";
-import { countPdfPagesDetailed } from "@/lib/pdf/page-count";
+import {
+  countPdfPagesDetailed,
+  type PageCountResult,
+} from "@/lib/pdf/page-count";
 import { apiError, type ParseResult } from "@/lib/jobs";
 import { hasColourImage } from "./image-colour";
 import { rethrowIfAttemptAbort } from "../attempt-abort";
+import {
+  ReaderCrashedError,
+  ReadStoppedError,
+  type ReadStoppedAt,
+} from "../isolate/stopped";
 import { MAX_TARGET_BYTES, MIN_TARGET_BYTES } from "@/lib/pdf/compress-target";
 import {
   DEFAULT_IMAGE_QUALITY,
@@ -450,6 +458,37 @@ export async function losslessRepack(bytes: Uint8Array): Promise<Uint8Array> {
   return doc.save({ useObjectStreams: true });
 }
 
+/** What the deep path reads from its files before one is delivered. */
+export interface CompressionCheck {
+  /** An image of the produced file is in colour; asked of a gray run only. */
+  colour: boolean;
+  pagesIn: PageCountResult;
+  pagesOut: PageCountResult;
+}
+
+/**
+ * The deep path's three reads as ONE call, so that a reader in a process of
+ * its own is started once (`../isolate/deps`). `original` is null when the
+ * file to deliver IS the original, which is then counted once.
+ */
+export async function checkCompressed(
+  delivered: Uint8Array,
+  original: Uint8Array | null,
+  ask: { colour: boolean; maxBytes: number },
+): Promise<CompressionCheck> {
+  // The one property a gray run adds, read from the file itself. An engine
+  // that ignored the flag returns a smaller COLOUR file, which every other
+  // gate would accept. An output pdf-lib cannot parse is left to the count
+  // below, which fails it.
+  const colour =
+    ask.colour && (await hasColourImage(delivered).catch(() => false));
+  const pagesOut = await countPdfPagesDetailed(delivered, ask.maxBytes);
+  const pagesIn = original
+    ? await countPdfPagesDetailed(original, ask.maxBytes)
+    : pagesOut;
+  return { colour, pagesIn, pagesOut };
+}
+
 /**
  * Runs a native deep-compression engine over the input bytes and returns the
  * compressed bytes. Injected so the deep path is testable without a binary and
@@ -509,7 +548,19 @@ export interface CompressionDeps {
   /** Which native engines are available on this host. */
   tools: ToolAvailability;
   /** Lossless repacker (defaults to the pdf-lib implementation above). */
-  repack?: (bytes: Uint8Array) => Promise<Uint8Array>;
+  repack?: (bytes: Uint8Array, signal?: AbortSignal) => Promise<Uint8Array>;
+  /** The deep path's reads (defaults to {@link checkCompressed}, here). */
+  check?: (
+    delivered: Uint8Array,
+    original: Uint8Array | null,
+    ask: { colour: boolean; maxBytes: number },
+    signal?: AbortSignal,
+  ) => Promise<CompressionCheck>;
+  /**
+   * True where the process that reads a PDF cannot start: nothing can be
+   * compressed, and the defaults above are never used in its place.
+   */
+  cannotRead?: boolean;
   /** Native deep compressor (required only when a deep engine is available). */
   native?: NativeCompressor;
   /**
@@ -649,7 +700,23 @@ export type CompressionRun =
       kind: "failed";
       message: string;
       target?: CompressionTargetMeta;
-    };
+    }
+  /** The file's reader passed its time or memory limit: it would again. */
+  | {
+      ok: false;
+      kind: ReadStoppedAt;
+      message: string;
+      target?: CompressionTargetMeta;
+    }
+  /** {@link CompressionDeps.cannotRead}. */
+  | { ok: false; kind: "cannot_read"; message: string };
+
+export const COMPRESSION_STOPPED: Record<ReadStoppedAt, string> = {
+  timeout:
+    "This PDF took too long to read, so it was not compressed, and trying again would take just as long. Split it into smaller PDFs with Split PDF, then compress each part.",
+  out_of_memory:
+    "This PDF needed more memory than our server gives one file, so it was not compressed, and trying again would need just as much. Split it into smaller PDFs with Split PDF, then compress each part.",
+};
 
 /**
  * Plan and run a compression request. Returns an honest result:
@@ -676,6 +743,13 @@ export async function runCompression(
   /** The attempt's abort signal, passed to every native run. */
   signal?: AbortSignal,
 ): Promise<CompressionRun> {
+  if (deps.cannotRead)
+    return {
+      ok: false,
+      kind: "cannot_read",
+      message:
+        "This worker cannot start the process that reads a PDF, so it cannot compress one.",
+    };
   const plan = planCompression(options, deps.tools);
   if (!plan.supported) {
     return {
@@ -737,7 +811,7 @@ export async function runCompression(
   /** A failure after the ladder ran, carrying what the ladder spent. */
   type SpendingFailure = Extract<
     CompressionRun,
-    { kind: "failed" | "page_loss" | "colour_kept" }
+    { kind: "failed" | "page_loss" | "colour_kept" | ReadStoppedAt }
   >;
   const spent = (fail: SpendingFailure): SpendingFailure => {
     const target = targetMeta(null, true);
@@ -749,7 +823,7 @@ export async function runCompression(
     // Compare `plan.engine` directly (not the `isNative` alias) so TypeScript
     // narrows it to a `CompressionTool` for the native call below.
     if (plan.engine === "lossless-js") {
-      output = await (deps.repack ?? losslessRepack)(input);
+      output = await (deps.repack ?? losslessRepack)(input, signal);
     } else {
       if (!deps.native) {
         return {
@@ -793,9 +867,15 @@ export async function runCompression(
   } catch (error) {
     // A lost attempt is not a damaged file nor a failed engine: it propagates.
     rethrowIfAttemptAbort(error);
+    if (error instanceof ReadStoppedError)
+      return {
+        ok: false,
+        kind: error.at,
+        message: COMPRESSION_STOPPED[error.at],
+      };
     // A lossless throw almost always means the bytes weren't a readable PDF; a
     // native throw is an engine/runtime failure. Never leak the raw error text.
-    if (!isNative) {
+    if (!isNative && !(error instanceof ReaderCrashedError)) {
       return {
         ok: false,
         kind: "invalid_pdf",
@@ -825,26 +905,6 @@ export async function runCompression(
         message: "The compression engine produced an unreadable PDF.",
       });
     }
-    if (options.grayscale) {
-      // The one property this request adds, read from the file itself. An
-      // engine that ignored the flag returns a smaller COLOUR file, which
-      // every other gate here would accept. An output pdf-lib cannot parse is
-      // left to the page check below, which fails it.
-      let colour = false;
-      try {
-        colour = await hasColourImage(output);
-      } catch {
-        colour = false;
-      }
-      if (colour) {
-        return spent({
-          ok: false,
-          kind: "colour_kept",
-          message:
-            "The compression engine did not convert this file to grayscale, so it was rejected. Your original file is unchanged.",
-        });
-      }
-    }
     // A grayscale run never swaps the original back: the original is in
     // colour, and the person asked for gray. A larger gray file ships, with
     // zero savings reported.
@@ -863,12 +923,41 @@ export async function runCompression(
       returnedOriginal = true;
     }
 
-    // The page check runs on the FINAL artifact, after the swap above — the
+    // The checks run on the FINAL artifact, after the swap above — the
     // question is about the file the user receives, not the one the engine
     // happened to emit.
     const ceiling = deps.limits?.maxPageCountParseBytes ?? MAX_PAGE_PARSE_BYTES;
-    const countIn = await countPdfPagesDetailed(input, ceiling);
-    const countOut = await countPdfPagesDetailed(output, ceiling);
+    let checked: CompressionCheck;
+    try {
+      checked = await (deps.check ?? checkCompressed)(
+        output,
+        returnedOriginal ? null : input,
+        { colour: options.grayscale === true, maxBytes: ceiling },
+        signal,
+      );
+    } catch (error) {
+      rethrowIfAttemptAbort(error);
+      return error instanceof ReadStoppedError
+        ? spent({
+            ok: false,
+            kind: error.at,
+            message: COMPRESSION_STOPPED[error.at],
+          })
+        : spent({
+            ok: false,
+            kind: "failed",
+            message: "The compression engine failed to process this file.",
+          });
+    }
+    if (checked.colour) {
+      return spent({
+        ok: false,
+        kind: "colour_kept",
+        message:
+          "The compression engine did not convert this file to grayscale, so it was rejected. Your original file is unchanged.",
+      });
+    }
+    const { pagesIn: countIn, pagesOut: countOut } = checked;
     pagesIn = countIn.ok ? countIn.count : null;
     pagesOut = countOut.ok ? countOut.count : null;
 

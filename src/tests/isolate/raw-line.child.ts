@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
-import { INPUT_FILE, OUTPUT_FILE } from "@/lib/workers/isolate/protocol";
+import { inputFile, OUTPUT_FILE } from "@/lib/workers/isolate/protocol";
 
 const channel = new net.Socket({ fd: 3, readable: true, writable: true });
 const say = (line: string) => channel.write(`${line}\n`);
@@ -13,7 +13,7 @@ say('{"v":1,"type":"ready"}');
 channel.once("data", (job) => {
   const { dir } = JSON.parse(job.toString()) as { dir: string };
   writeFileSync(path.join(dir, OUTPUT_FILE), new Uint8Array(100));
-  const what = readFileSync(path.join(dir, INPUT_FILE), "utf8");
+  const what = readFileSync(path.join(dir, inputFile(0)), "utf8");
   if (what === "negative")
     say('{"v":1,"type":"result","value":1,"outputBytes":-4}');
   if (what === "wrong-size")

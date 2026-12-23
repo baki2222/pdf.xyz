@@ -10,7 +10,7 @@
  *  - object storage comes from {@link createS3ExecutorStorage} (genuine signed
  *    byte I/O) when S3/R2 is configured, else `null`;
  *  - the processor registry is built with a live native-engine probe, so
- *    compression's lossless repack is always available and its deep path plus OCR
+ *    compression's lossless repack needs no engine and its deep path plus OCR
  *    light up only when a real engine/runner is present — never faked.
  *
  * An executor is returned ONLY when the queue is drainable AND storage is
@@ -74,32 +74,32 @@ import {
   type CompressionTool,
   type ToolAvailability,
 } from "../compression/engine";
-import { nativeCompressionDeps } from "../compression/native";
 import type { PdfSecurityDeps } from "../pdf-security/engine";
 import { nativePdfSecurityDeps } from "../pdf-security/native";
 import type { PdfStructureDeps } from "../pdf-structure/engine";
 import { nativePdfStructureDeps } from "../pdf-structure/native";
 import type { PdfArchiveDeps } from "../pdf-archive/engine";
-import { nativePdfArchiveDeps } from "../pdf-archive/native";
 import type { HtmlRenderDeps } from "../html-render/engine";
 import { nativeHtmlRenderDeps } from "../html-render/native";
-import { nativeEpubRenderDeps } from "../epub/native";
 import type { EpubRenderDeps } from "../epub/engine";
 import type { OfficeConversionDeps } from "../office-conversion/engine";
-import { nativeOfficeConversionDeps } from "../office-conversion/native";
 import type { PdfOfficeExportDeps } from "../pdf-office-export/engine";
 import type { TableExtractDeps } from "../table-extract/engine";
 import {
+  isolatedCompressionDeps,
+  isolatedEpubRenderDeps,
   isolatedOcrSeams,
+  isolatedOfficeConversionDeps,
+  isolatedPdfArchiveDeps,
   isolatedPdfOfficeExportDeps,
+  isolatedSignatureRequestDeps,
   isolatedTableExtractDeps,
+  isolatedTranslateDeps,
 } from "../isolate/deps";
 import type { SignatureRequestDeps } from "../request-signatures/engine";
-import { signatureRequestDeps } from "../request-signatures/native";
 import type { SummarizeDeps } from "../summarize/engine";
 import { summarizeDeps } from "../summarize/native";
 import type { TranslateDeps } from "../translate/engine";
-import { translateDeps } from "../translate/native";
 import type { AiExtractDeps } from "../ai-extract/engine";
 import { aiExtractDeps } from "../ai-extract/native";
 import type { ChatWithPdfDeps } from "../chat-with-pdf/engine";
@@ -134,8 +134,8 @@ export type RuntimeBlock =
  * name only (presence on PATH); never a path, version, key, or value.
  */
 export interface CompressionEngineHealth {
-  /** Lossless structural repack — always available (pure-JS pdf-lib repack). */
-  lossless: true;
+  /** Lossless structural repack: there wherever a PDF can be read (`cannotRead`). */
+  lossless: boolean;
   /** Deep image compression — available only when a native engine is installed. */
   deep: boolean;
   /** Native engines detected on the host, in preference order. Names only. */
@@ -201,8 +201,8 @@ export interface WorkerRuntime {
   /** Presence-only provider/daemon readiness for logging and `--dry-run-status`. */
   readiness: DaemonReadiness;
   /**
-   * Presence-only compression-engine health (lossless always; deep only with a
-   * native engine). Reported even when the runtime is not drainable, so a smoke
+   * Presence-only compression-engine health (lossless wherever a PDF can be
+   * read; deep only with a native engine). Reported even when the runtime is not drainable, so a smoke
    * check can distinguish "no queue/storage" from "no deep engine".
    */
   compression: CompressionEngineHealth;
@@ -271,7 +271,17 @@ export interface WorkerRuntime {
  */
 export function deriveCompressionHealth(
   tools: ToolAvailability,
+  /** `CompressionDeps.cannotRead`: nothing below runs without a reader. */
+  cannotRead = false,
 ): CompressionEngineHealth {
+  if (cannotRead)
+    return {
+      lossless: false,
+      deep: false,
+      engines: [],
+      detail:
+        "Compression is not available: this worker cannot start the process it reads a PDF in, so every job fails honestly as not_implemented.",
+    };
   const engines = DEEP_COMPRESSION_TOOLS.filter((tool) => tools[tool]);
   const deep = engines.length > 0;
   return {
@@ -445,10 +455,10 @@ export function resolveProcessorDeps(
 ): Required<SecureWorkerProcessorDeps> {
   // Resolve the compression dependencies ONCE so the wired processor and the
   // health readout can never disagree about which native engines are present.
-  // The host PATH probe (`nativeCompressionDeps`) runs only when neither explicit
+  // The host PATH probe (`isolatedCompressionDeps`) runs only when neither explicit
   // compression deps nor a full registry override was supplied — tests inject one
   // of those, so they never touch the host.
-  const compressionDeps = deps.compression ?? nativeCompressionDeps();
+  const compressionDeps = deps.compression ?? isolatedCompressionDeps(env);
   // OCR is opt-in: with `PDFXYZ_OCR` unset, `nativeOcrDeps(env)` returns empty deps
   // (a disabled config touches no host), so the OCR processor is honestly not-ready
   // and `ocr-pdf` fails as `not_implemented` — no host probe, no runner. A test
@@ -462,17 +472,18 @@ export function resolveProcessorDeps(
   // inject a fake runner to exercise the ready path without a real binary.
   const pdfSecurityDeps = deps.pdfSecurity ?? nativePdfSecurityDeps(env);
   const pdfStructureDeps = deps.pdfStructure ?? nativePdfStructureDeps(env);
-  const pdfArchiveDeps = deps.pdfArchive ?? nativePdfArchiveDeps(env);
+  const pdfArchiveDeps = deps.pdfArchive ?? isolatedPdfArchiveDeps(env);
   const htmlRenderDeps = deps.htmlRender ?? nativeHtmlRenderDeps(env);
-  const epubRenderDeps = deps.epubRender ?? nativeEpubRenderDeps(env);
+  const epubRenderDeps = deps.epubRender ?? isolatedEpubRenderDeps(env);
   const officeConversionDeps =
-    deps.officeConversion ?? nativeOfficeConversionDeps(env);
+    deps.officeConversion ?? isolatedOfficeConversionDeps(env);
   // Never the plain builders here: they read the visitor's PDF on this
   // process's own thread (`../isolate/wiring.guard.test.ts`).
   const pdfOfficeExport =
     deps.pdfOfficeExport ?? isolatedPdfOfficeExportDeps(env);
   const tableExtract = deps.tableExtract ?? isolatedTableExtractDeps(env);
-  const requestSignatures = deps.requestSignatures ?? signatureRequestDeps();
+  const requestSignatures =
+    deps.requestSignatures ?? isolatedSignatureRequestDeps(env);
   // Summarize auto-resolves its AI provider from the env (absent unless an operator
   // opted in). The extractor is always wired; with no provider the processor is
   // registered but honestly not-ready and fails as not_implemented — never faked.
@@ -480,7 +491,7 @@ export function resolveProcessorDeps(
   // Translate mirrors summarize: the extractor is always wired; the AI provider is
   // auto-resolved from the env (absent unless an operator opted in). With no provider
   // the processor is registered but honestly not-ready and fails as not_implemented.
-  const translate = deps.translate ?? translateDeps(env);
+  const translate = deps.translate ?? isolatedTranslateDeps(env);
   // AI Data Extraction mirrors summarize/translate: the extractor is always wired; the
   // AI provider is auto-resolved from the env (absent unless an operator opted in). With
   // no provider the processor is registered but honestly not-ready and fails as
@@ -526,7 +537,10 @@ export function resolveWorkerRuntime(
   const compressionDeps = processorDeps.compression;
   const registry = deps.registry ?? createProcessorRegistry(processorDeps);
   const processors = registry.capabilities();
-  const compression = deriveCompressionHealth(compressionDeps.tools);
+  const compression = deriveCompressionHealth(
+    compressionDeps.tools,
+    compressionDeps.cannotRead,
+  );
 
   // Derive the presence-only OCR health from the actually-registered processor, so
   // the deployment facet and the `--dry-run-status` processor readout can never

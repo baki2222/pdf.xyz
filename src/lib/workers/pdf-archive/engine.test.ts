@@ -141,6 +141,7 @@ describe("pdf-archive engine", () => {
     });
     expect(gs.convertToPdfA).toHaveBeenCalledWith(PDF, {
       standard: "PDF/A-2b",
+      expected: { part: "2", conformance: "B" },
     });
   });
 
@@ -242,10 +243,10 @@ describe("an output that does not DECLARE PDF/A-2b is never shipped as PDF/A", (
     expect(run.ok).toBe(true);
     expect(inspectOutput).toHaveBeenCalledTimes(1);
     // With the level asked for (audit pdf-to-pdfa#1): PDF/A-2b by default.
-    expect(inspectOutput).toHaveBeenCalledWith(output, {
-      part: "2",
-      conformance: "B",
-    });
+    expect(inspectOutput.mock.calls[0]!.slice(0, 2)).toEqual([
+      output,
+      { part: "2", conformance: "B" },
+    ]);
     // Health check: the input (a bare stub) is not what was inspected.
     expect(inspectOutput.mock.calls[0]![0]).not.toBe(PDF);
   });

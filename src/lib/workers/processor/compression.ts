@@ -5,7 +5,7 @@
  * secure-worker capability.
  *
  * It changes none of the engine's honesty guarantees. `lossless` is a genuine
- * pdf-lib structural repack (always available). `deep` requires a native engine
+ * pdf-lib structural repack (no engine needed). `deep` requires a native engine
  * (Ghostscript/qpdf/mutool); when none is installed the processor returns a typed
  * `not_implemented` failure — never a fabricated smaller file. The native
  * dependencies are injected (the same {@link CompressionDeps} the engine takes),
@@ -91,6 +91,20 @@ export function compressionJobError(run: CompressionFailure): JobError {
         message: run.message,
         retryable: false,
       };
+    case "timeout":
+    case "out_of_memory":
+      // The same file meets the same limit on every attempt.
+      return {
+        code: "unprocessable_entity",
+        message: run.message,
+        retryable: false,
+      };
+    case "cannot_read":
+      return {
+        code: "not_implemented",
+        message: `${run.message} See docs/WORKER_ARCHITECTURE.md.`,
+        retryable: false,
+      };
     case "failed":
     default:
       return {
@@ -103,9 +117,10 @@ export function compressionJobError(run: CompressionFailure): JobError {
 
 /**
  * Build the compression processor over the host's compression dependencies
- * (available native engines + the native runner). `capability().ready` is always
- * true because lossless repack is always available; the detail states honestly
- * whether the deep path can run.
+ * (available native engines + the native runner). `capability().ready` is
+ * true wherever a PDF can be read (`CompressionDeps.cannotRead`), because the
+ * lossless repack needs nothing else; the detail states honestly whether the
+ * deep path can run.
  */
 export function createCompressionProcessor(deps: CompressionDeps): Processor {
   const installedEngines = (): string[] =>
@@ -121,6 +136,14 @@ export function createCompressionProcessor(deps: CompressionDeps): Processor {
 
     capability() {
       const engines = installedEngines();
+      if (deps.cannotRead)
+        return {
+          id: "compression",
+          tools: [COMPRESS_TOOL],
+          ready: false,
+          detail:
+            "Compression needs a process of its own to read a PDF in, and none can start on this worker.",
+        };
       return {
         id: "compression",
         tools: [COMPRESS_TOOL],

@@ -757,6 +757,18 @@ export interface HeartbeatCapabilities {
    * parses as `false`.
    */
   readonly isolatedReading: boolean;
+  /**
+   * The same for the tools that read a PDF to change it: Compress PDF,
+   * Request Signatures, PDF to PDF/A, Word to PDF's PDF/A type, the join of
+   * an EPUB's chapters, the stamp on a translated PDF, and OCR's reads of an
+   * encrypted upload. A key of its own, so that an image which moved only
+   * the reading of `isolatedReading` does not claim these.
+   *
+   * PROVEN AT START-UP (`../isolate/editing-capability.ts`): each kind of
+   * read once, on the deps the daemon's jobs get, its answer read back. The
+   * absence parses as `false`.
+   */
+  readonly isolatedEditing: boolean;
 }
 
 /**

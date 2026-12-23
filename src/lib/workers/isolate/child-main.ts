@@ -15,7 +15,7 @@ import net from "node:net";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
 import {
-  INPUT_FILE,
+  inputFile,
   OUTPUT_FILE,
   PROTOCOL_VERSION,
   type IsolatedRequest,
@@ -31,8 +31,8 @@ export interface TaskResult {
 
 export type IsolatedTasks = {
   [T in IsolatedTask]?: (
-    /** Read on demand: a probe has no input file. */
-    input: () => Uint8Array,
+    /** Read on demand: a probe has no input file, a join has many. */
+    input: (n?: number) => Uint8Array,
     args: Extract<IsolatedRequest, { task: T }>["args"],
     dir: string,
   ) => Promise<TaskResult>;
@@ -116,14 +116,14 @@ export async function serveIsolatedJob(
   try {
     const task = tasks[job.task] as
       | ((
-          input: () => Uint8Array,
+          input: (n?: number) => Uint8Array,
           args: unknown,
           dir: string,
         ) => Promise<TaskResult>)
       | undefined;
     if (!task) throw new Error("no such task");
     const { value, output } = await task(
-      () => new Uint8Array(readFileSync(path.join(job.dir, INPUT_FILE))),
+      (n = 0) => new Uint8Array(readFileSync(path.join(job.dir, inputFile(n)))),
       job.args,
       job.dir,
     );

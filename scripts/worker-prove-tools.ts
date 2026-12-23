@@ -155,6 +155,7 @@ import {
 import { OCR_REFUSAL_MESSAGES } from "@/lib/workers/ocr-engine-errors";
 import {
   checkOwnerPassword,
+  readEncryption,
   restrictedLike,
 } from "@/lib/workers/ocr-owner-password";
 import { openHandler } from "@/lib/pdf/security/document";
@@ -1588,7 +1589,11 @@ const SPECS: ProofSpec[] = [
       const original = new Uint8Array(
         readFileSync("src/tests/fixtures/restricted-pdf/qpdf-r6-aes256.pdf"),
       );
-      const before = await checkOwnerPassword(original, "owner-r6-test");
+      const before = await checkOwnerPassword(
+        original,
+        "owner-r6-test",
+        readEncryption,
+      );
       if (before.kind !== "owner")
         return { ok: false, detail: "the fixture did not verify" };
       const out = new Uint8Array(buf);
@@ -1598,6 +1603,7 @@ const SPECS: ProofSpec[] = [
         before.grant,
         "owner-r6-test",
         before.strength,
+        readEncryption,
       );
       const aes256 =
         free?.params.v === 5 &&

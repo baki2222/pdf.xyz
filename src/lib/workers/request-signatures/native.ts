@@ -7,6 +7,7 @@ import {
   assertFormFieldTextDrawable,
   formTextsDrawnOnRegeneration,
 } from "@/lib/pdf/unicode-font";
+import { SIGNATURE_REQUEST_LIMITS } from "./limits";
 import type {
   PdfFieldPlacer,
   PdfInspector,
@@ -140,9 +141,6 @@ export function signatureRequestDeps(): SignatureRequestDeps {
   return {
     inspect,
     place,
-    limits: {
-      maxInputBytes: 100 * 1024 * 1024,
-      maxOutputBytes: 100 * 1024 * 1024,
-    },
+    limits: SIGNATURE_REQUEST_LIMITS,
   };
 }

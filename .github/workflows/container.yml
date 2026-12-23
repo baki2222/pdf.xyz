@@ -207,8 +207,10 @@ jobs:
       # A visitor's PDF is read in a process of its own (2026-12-23): the
       # heartbeat's isolatedReading holds in this image, and each of the four
       # tools that read there gives the file it gives in the daemon's own
-      # process, part by part. Prints what the extra process costs a one-page
-      # job. No user document, secret, queue or store.
+      # process, part by part. So with isolatedEditing: Compress PDF, Request
+      # Signatures and PDF to PDF/A give the PDF they gave there, object by
+      # object, while the daemon's process parses none. Prints what the extra
+      # process costs a one-page job. No user document, secret, queue or store.
       - name: Worker image isolated PDF reading proof (inside the built worker image)
         # Without the image's health check, a second command in the same
         # container: cut off on a slow runner, it leaves ended processes of its

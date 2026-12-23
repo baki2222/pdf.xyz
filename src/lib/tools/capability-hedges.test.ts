@@ -356,6 +356,11 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     subject: /\bprocess of its own\b|\bisolated process\b/i,
     catalogueCopy: false,
   },
+  isolatedEditing: {
+    // The same, of the tools that read a PDF to change it.
+    subject: /\bprocess of its own\b|\bisolated process\b/i,
+    catalogueCopy: false,
+  },
   atomicQueue: {
     subject: /\batomic\b|race-safe|compare-and-set/i,
     catalogueCopy: false,

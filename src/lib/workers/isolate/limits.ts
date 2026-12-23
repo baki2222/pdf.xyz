@@ -18,6 +18,11 @@ import { PDF_READING_LIMIT_MS } from "../pdf-office-export/scan-deadline";
 /**
  * The most one job may run in the child, from the moment it is handed over:
  * the figure the PDF to PowerPoint page states, derived and never typed.
+ *
+ * It is also the limit of each read by a tool that changes a PDF. In the
+ * worker image, on two processors, those took about 0.1 ms per object of the
+ * file: 25 s to repack 10,000 pages in 230,000 objects, 2 s for a 200 MB
+ * scan. A shorter limit would refuse a long book that works.
  */
 export const ISOLATED_WALL_MS = PDF_READING_LIMIT_MS;
 
@@ -67,6 +72,7 @@ export const HELPER_WALL_MS = {
   stripInvisibleText: 120_000,
   countPages: 30_000,
   opensWithoutPassword: 30_000,
+  readEncryption: 30_000,
 } as const;
 
 /** The longest line the child may send; a longer one is a broken child. */

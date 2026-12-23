@@ -82,6 +82,7 @@ import {
   normaliseRadicalToUnicode,
   radicalRewritesFor,
 } from "./radical-equivalents";
+import { ReadStoppedError } from "../isolate/stopped";
 import {
   translationDocument,
   typesetFurnitureText,
@@ -107,12 +108,43 @@ export interface RenderTranslationArgs {
   readonly chromium: ChromiumPackageRunner;
   readonly readBack: PdfTextReader;
   readonly input: TypesetInput;
+  /** Stamps the printed PDF (defaults to {@link stampTranslation}, here). */
+  readonly stamp?: TranslationStamper;
   /** Defaults to {@link TRANSLATE_PDF_RENDER_TIMEOUT_MS}. */
   readonly timeoutMs?: number;
   /** Defaults to {@link TRANSLATE_PDF_MAX_OUTPUT_BYTES}. */
   readonly maxOutputBytes?: number;
   readonly signal?: AbortSignal;
 }
+
+/** What a translated PDF is given after Chromium printed it. */
+export interface TranslationStamp {
+  /** The document's title: the uploaded file's name, as the page shows it. */
+  title: string;
+  language: string;
+  /** Code points the document itself holds, whose map entries stay. */
+  keep: number[];
+}
+
+export type TranslationStamper = (
+  printed: Uint8Array,
+  stamp: TranslationStamp,
+  signal?: AbortSignal,
+) => Promise<{ bytes: Uint8Array; pages: number }>;
+
+export const stampTranslation: TranslationStamper = async (
+  printed,
+  { title, language, keep },
+) => {
+  const doc = await PDFDocument.load(printed, { updateMetadata: false });
+  doc.setTitle(title, { showInWindowTitleBar: true });
+  doc.setLanguage(language);
+  doc.setProducer(TRANSLATE_PDF_PRODUCER);
+  doc.setCreator(TRANSLATE_PDF_PRODUCER);
+  const pages = doc.getPageCount();
+  normaliseToUnicodeStreams(doc, new Set(keep));
+  return { bytes: await doc.save(), pages };
+};
 
 /** The comparison's alphabet: no whitespace, no format characters, NFC. */
 export function conservedCodePoints(text: string): Map<string, number> {
@@ -360,17 +392,20 @@ async function printAndCheck(
   let bytes: Uint8Array;
   let pages: number;
   try {
-    const doc = await PDFDocument.load(printed, { updateMetadata: false });
-    doc.setTitle(args.input.sourceName, { showInWindowTitleBar: true });
-    doc.setLanguage(args.input.target);
-    doc.setProducer(TRANSLATE_PDF_PRODUCER);
-    doc.setCreator(TRANSLATE_PDF_PRODUCER);
-    pages = doc.getPageCount();
-    normaliseToUnicodeStreams(doc, rewriteSourcesIn(typesetText(args.input)));
-    bytes = await doc.save();
+    ({ bytes, pages } = await (args.stamp ?? stampTranslation)(
+      printed,
+      {
+        title: args.input.sourceName,
+        language: args.input.target,
+        keep: [...rewriteSourcesIn(typesetText(args.input))],
+      },
+      signal,
+    ));
   } catch (error) {
     const known = classify(error);
     if (known) return known;
+    if (error instanceof ReadStoppedError && error.at === "timeout")
+      return { ok: false, reason: "timeout" };
     return { ok: false, reason: "render_failed" };
   }
   if (pages < 1) return { ok: false, reason: "render_failed" };

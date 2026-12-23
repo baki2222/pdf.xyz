@@ -12,8 +12,22 @@
  * read in the daemon instead: that would bring the fault back on the one
  * day nobody is looking.
  */
+import { PdfEngineError } from "@/lib/pdf/engine";
+import type { CompressionCheck, CompressionDeps } from "../compression/engine";
+import { nativeCompressionDeps } from "../compression/native";
+import type { EpubRenderDeps, JoinedBook } from "../epub/engine";
+import { nativeEpubRenderDeps } from "../epub/native";
 import { META_PDF_MAX_PARSE_BYTES, type NativeOcrSeams } from "../ocr-native";
 import { OcrEngineRefusal } from "../ocr-engine-errors";
+import type { OfficeConversionDeps } from "../office-conversion/engine";
+import { nativeOfficeConversionDeps } from "../office-conversion/native";
+import type { BothDocInfos } from "../pdf-archive/docinfo";
+import type { PdfArchiveDeps } from "../pdf-archive/engine";
+import {
+  nativePdfArchiveDeps,
+  type GhostscriptSeams,
+} from "../pdf-archive/native";
+import type { PdfAMarkerReport } from "../pdf-archive/pdfa-markers";
 import {
   OFFICE_FAILED,
   OFFICE_OUT_OF_MEMORY,
@@ -22,7 +36,18 @@ import {
   type PdfOfficeExportDeps,
   type PdfOfficeExportRun,
 } from "../pdf-office-export/engine";
-import { pdfOfficeExportDeps } from "../pdf-office-export/native";
+import {
+  pdfOfficeExportDeps,
+  type PdfOfficeExportSeams,
+} from "../pdf-office-export/native";
+import type {
+  PdfGeometry,
+  SignatureRequestDeps,
+} from "../request-signatures/engine";
+import {
+  SIGNATURE_GEOMETRY_LIMITS,
+  SIGNATURE_REQUEST_LIMITS,
+} from "../request-signatures/limits";
 import {
   TABLES_FAILED,
   TABLES_OUT_OF_MEMORY,
@@ -32,13 +57,19 @@ import {
   type TableExtractRun,
 } from "../table-extract/engine";
 import { tableExtractDeps } from "../table-extract/native";
+import type { TranslateDeps } from "../translate/engine";
+import { translateDeps } from "../translate/native";
+import type { RenderTranslationArgs } from "../translate/pdf-render";
+import { encryptionFromWire } from "./encryption-wire";
 import { HELPER_WALL_MS } from "./limits";
+import type { IsolatedRequest, Refused } from "./protocol";
 import {
   isolationAvailable,
   runIsolated,
   type IsolatedOptions,
   type IsolatedOutcome,
 } from "./runner";
+import { ReaderCrashedError, ReadStoppedError } from "./stopped";
 
 type Env = Record<string, string | undefined>;
 
@@ -48,8 +79,24 @@ export type IsolationSeams = Pick<
   "entry" | "wallMs" | "startMs" | "heapMb" | "rssMb"
 >;
 
+/**
+ * The functions made here that read a file in a child. The guard asks a
+ * built set of deps whether its readers are among them
+ * (`./wiring.guard.test.ts`), which their names cannot tell it.
+ */
+const IN_CHILD = new WeakSet<object>();
+const inChild = <F extends (...args: never[]) => unknown>(read: F): F => {
+  IN_CHILD.add(read);
+  return read;
+};
+export const readsInChild = (value: unknown): boolean =>
+  typeof value === "function" && IN_CHILD.has(value);
+
 /** OCR first's searchable copy may be larger than the upload, not endlessly. */
 const STRIP_MAX_OUTPUT_BYTES = 512 * 1024 * 1024;
+
+/** The same for a rewritten PDF; each engine has its own cap above this. */
+const EDITED_MAX_OUTPUT_BYTES = 1024 * 1024 * 1024;
 
 /**
  * The engine's own result out of the child's answer: its `ok`, the bytes put
@@ -84,16 +131,27 @@ function engineRun<Run extends { ok: boolean }>(
     : null;
 }
 
+/** The page reader is the child's; here it only says that there is one. */
+export function isolatedPdfOfficeSeams(): Required<
+  Pick<PdfOfficeExportSeams, "scanPages">
+> {
+  return {
+    scanPages: inChild(() =>
+      Promise.reject(new Error("the pages are read in the child")),
+    ),
+  };
+}
+
 export function isolatedPdfOfficeExportDeps(
   env: Env = process.env,
   seams: IsolationSeams = {},
 ): PdfOfficeExportDeps {
-  const plain = pdfOfficeExportDeps(env);
+  const plain = pdfOfficeExportDeps(env, isolatedPdfOfficeSeams());
   const { limits } = plain;
   if (!isolationAvailable()) return { ...(limits ? { limits } : {}) };
   return {
     ...plain,
-    isolated: async (tool, input, _deps, signal, excel) => {
+    isolated: inChild(async (tool, input, _deps, signal, excel) => {
       const tooLarge = officeInputTooLarge(input, limits?.maxInputBytes);
       if (tooLarge) return tooLarge;
       const outcome = await runIsolated(
@@ -115,7 +173,7 @@ export function isolatedPdfOfficeExportDeps(
       if (outcome.kind === "memory") return OFFICE_OUT_OF_MEMORY;
       if (outcome.kind === "crashed") return OFFICE_FAILED;
       return engineRun<PdfOfficeExportRun>(outcome) ?? OFFICE_FAILED;
-    },
+    }),
   };
 }
 
@@ -128,7 +186,7 @@ export function isolatedTableExtractDeps(
   if (!isolationAvailable()) return { ...(limits ? { limits } : {}) };
   return {
     ...plain,
-    isolated: async (input, _deps, signal, options) => {
+    isolated: inChild(async (input, _deps, signal, options) => {
       const tooLarge = tablesInputTooLarge(input, limits?.maxInputBytes);
       if (tooLarge) return tooLarge;
       const outcome = await runIsolated(
@@ -150,7 +208,7 @@ export function isolatedTableExtractDeps(
       if (outcome.kind === "memory") return TABLES_OUT_OF_MEMORY;
       if (outcome.kind === "crashed") return TABLES_FAILED;
       return engineRun<TableExtractRun>(outcome) ?? TABLES_FAILED;
-    },
+    }),
   };
 }
 
@@ -165,11 +223,14 @@ export function isolatedOcrSeams(
 ): Required<
   Pick<
     NativeOcrSeams,
-    "stripInvisibleText" | "countPages" | "opensWithoutPassword"
+    | "stripInvisibleText"
+    | "countPages"
+    | "opensWithoutPassword"
+    | "readEncryption"
   >
 > {
   return {
-    stripInvisibleText: async (pdf, run) => {
+    stripInvisibleText: inChild(async (pdf, run) => {
       const outcome = await runIsolated(
         { task: "strip-invisible-text", args: {} },
         pdf,
@@ -188,11 +249,11 @@ export function isolatedOcrSeams(
       if (outcome.kind === "crashed" || !outcome.output)
         throw new Error("strip-invisible-text: the reader stopped");
       return { bytes: outcome.output };
-    },
+    }),
     // Both have an "unknown" already, and unknown is what a read that was
     // stopped leaves: a page count is not shown, and an encrypted file gets
     // the message true of every encrypted file.
-    countPages: async (pdf, run) => {
+    countPages: inChild(async (pdf, run) => {
       const outcome = await runIsolated(
         { task: "count-pages", args: { maxBytes: META_PDF_MAX_PARSE_BYTES } },
         pdf,
@@ -201,8 +262,8 @@ export function isolatedOcrSeams(
       return outcome.kind === "result" && typeof outcome.value === "number"
         ? outcome.value
         : null;
-    },
-    opensWithoutPassword: async (pdf, run) => {
+    }),
+    opensWithoutPassword: inChild(async (pdf, run) => {
       const outcome = await runIsolated(
         { task: "opens-without-password", args: {} },
         pdf,
@@ -211,6 +272,298 @@ export function isolatedOcrSeams(
       return outcome.kind === "result" && typeof outcome.value === "boolean"
         ? outcome.value
         : null;
-    },
+    }),
+    // Not an unknown: whether an owner password is the owner's decides a
+    // decryption, so a read that was ended ends the job in OCR's words.
+    readEncryption: inChild(async (pdf, run) => {
+      const outcome = await runIsolated(
+        { task: "read-encryption", args: {} },
+        pdf,
+        { wallMs: HELPER_WALL_MS.readEncryption, ...seams, env, ...run },
+      );
+      if (outcome.kind === "timeout")
+        throw new OcrEngineRefusal("took-too-long");
+      if (outcome.kind === "memory")
+        throw new OcrEngineRefusal("too-much-memory");
+      if (outcome.kind === "crashed") throw new ReaderCrashedError();
+      return encryptionFromWire(outcome.value);
+    }),
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ *  The tools that read a PDF to change it
+ * ------------------------------------------------------------------ */
+
+/**
+ * One read, its answer, or the throw the engine turns into its own words
+ * (`./stopped`). An abort passes through as itself.
+ */
+async function answered(
+  request: IsolatedRequest,
+  bytes: Uint8Array | readonly Uint8Array[],
+  options: IsolatedOptions,
+): Promise<Extract<IsolatedOutcome, { kind: "result" }>> {
+  const outcome = await runIsolated(request, bytes, {
+    maxOutputBytes: EDITED_MAX_OUTPUT_BYTES,
+    ...options,
+  });
+  if (outcome.kind === "timeout") throw new ReadStoppedError("timeout");
+  if (outcome.kind === "memory") throw new ReadStoppedError("out_of_memory");
+  if (outcome.kind === "crashed") throw new ReaderCrashedError();
+  return outcome;
+}
+
+/** The answer's file; an answer without the one it must have is broken. */
+function fileOf({ output }: { output?: Uint8Array }): Uint8Array {
+  if (!output) throw new ReaderCrashedError();
+  return output;
+}
+
+/** The answer's fields, once the ones named are of the type named. */
+function fieldsOf<T extends object>(
+  value: unknown,
+  shape: { [K in keyof T]?: "boolean" | "number" | "object" },
+): T {
+  const fields = (value ?? {}) as Record<string, unknown>;
+  for (const [key, type] of Object.entries(shape))
+    if (typeof fields[key] !== type || fields[key] === null)
+      throw new ReaderCrashedError();
+  return fields as T;
+}
+
+const run = (env: Env, seams: IsolationSeams, signal?: AbortSignal) => ({
+  ...seams,
+  env,
+  ...(signal ? { signal } : {}),
+});
+
+/** Compress PDF: one child for a Lossless job, one for a deep one's checks. */
+export function isolatedCompressionDeps(
+  env: Env = process.env,
+  seams: IsolationSeams = {},
+): CompressionDeps {
+  const plain = nativeCompressionDeps(env);
+  if (!isolationAvailable()) return { ...plain, cannotRead: true };
+  return {
+    ...plain,
+    repack: inChild(async (bytes, signal) => {
+      const outcome = await answered(
+        { task: "lossless-repack", args: {} },
+        bytes,
+        run(env, seams, signal),
+      );
+      // As `losslessRepack` throws; the engine calls it an invalid PDF.
+      if (outcome.value === "unreadable") throw new Error("not a readable PDF");
+      return fileOf(outcome);
+    }),
+    check: inChild(
+      async (delivered, original, { colour, maxBytes }, signal) => {
+        const { value } = await answered(
+          {
+            task: "compress-check",
+            args: { colour, maxBytes, original: original !== null },
+          },
+          original ? [delivered, original] : delivered,
+          run(env, seams, signal),
+        );
+        return fieldsOf<CompressionCheck>(value, {
+          colour: "boolean",
+          pagesIn: "object",
+          pagesOut: "object",
+        });
+      },
+    ),
+  };
+}
+
+/** Request Signatures: one child to read the pages, one to add the boxes. */
+export function isolatedSignatureRequestDeps(
+  env: Env = process.env,
+  seams: IsolationSeams = {},
+): SignatureRequestDeps {
+  const limits = SIGNATURE_REQUEST_LIMITS;
+  if (!isolationAvailable()) return { limits };
+  /** The engine's refusal, thrown as the engine throws it. */
+  const orRefusal = (outcome: { value: unknown; output?: Uint8Array }) => {
+    const refused = (outcome.value as Partial<Refused> | null)?.refused;
+    if (typeof refused === "string") throw new PdfEngineError(refused);
+    return fileOf(outcome);
+  };
+  return {
+    limits,
+    inspect: inChild(async (bytes, signal) => {
+      const file = orRefusal(
+        await answered({ task: "signature-inspect", args: {} }, bytes, {
+          ...run(env, seams, signal),
+          // Parsed below on this thread. The child keeps under it.
+          maxOutputBytes: SIGNATURE_GEOMETRY_LIMITS.maxBytes,
+        }),
+      );
+      return fieldsOf<PdfGeometry>(JSON.parse(new TextDecoder().decode(file)), {
+        pageCount: "number",
+        pageSizes: "object",
+      });
+    }),
+    place: inChild(async (bytes, fields, signal) =>
+      orRefusal(
+        await answered(
+          { task: "signature-place", args: { fields } },
+          bytes,
+          run(env, seams, signal),
+        ),
+      ),
+    ),
+  };
+}
+
+/**
+ * PDF to PDF/A, around Ghostscript: one child reads the upload's title and
+ * the like, one the finished file, which writes them again where Ghostscript
+ * dropped them and says what the result declares.
+ */
+export function isolatedGhostscriptSeams(
+  env: Env = process.env,
+  seams: IsolationSeams = {},
+): Required<Pick<GhostscriptSeams, "readDocInfo" | "rewriteDocInfo">> {
+  return {
+    readDocInfo: inChild(async (input, signal) => {
+      const { value } = await answered(
+        { task: "pdfa-read-info", args: {} },
+        input,
+        run(env, seams, signal),
+      );
+      return fieldsOf<BothDocInfos>(value, {
+        carried: "object",
+        widened: "object",
+      });
+    }),
+    rewriteDocInfo: inChild(async (pdf, info, expected, signal) => {
+      const outcome = await answered(
+        {
+          task: "pdfa-write-info",
+          args: { info, expected: expected ?? null },
+        },
+        pdf,
+        run(env, seams, signal),
+      );
+      // As `rewriteDocInfo` throws; the runner keeps Ghostscript's file.
+      if (outcome.value === "unwritable")
+        throw new Error("the document properties cannot be written");
+      return {
+        bytes: fileOf(outcome),
+        ...(outcome.value === null
+          ? {}
+          : { markers: markersOf(outcome.value) }),
+      };
+    }),
+  };
+}
+
+const markersOf = (value: unknown) =>
+  fieldsOf<PdfAMarkerReport>(value, { ok: "boolean", problems: "object" });
+
+/** The declaration of a finished PDF/A, for both tools that hand one over. */
+export function isolatedPdfAInspector(
+  env: Env = process.env,
+  seams: IsolationSeams = {},
+): NonNullable<PdfArchiveDeps["inspectOutput"]> {
+  return inChild(async (bytes, expected, signal) =>
+    markersOf(
+      (
+        await answered(
+          { task: "pdfa-markers", args: { expected } },
+          bytes,
+          run(env, seams, signal),
+        )
+      ).value,
+    ),
+  );
+}
+
+export function isolatedPdfArchiveDeps(
+  env: Env = process.env,
+  seams: IsolationSeams = {},
+): PdfArchiveDeps {
+  const plain = nativePdfArchiveDeps(env, isolatedGhostscriptSeams(env, seams));
+  const { limits } = plain;
+  if (!isolationAvailable()) return { ...(limits ? { limits } : {}) };
+  return { ...plain, inspectOutput: isolatedPdfAInspector(env, seams) };
+}
+
+/** Word to PDF's PDF/A type asks the same question of LibreOffice's file. */
+export function isolatedOfficeConversionDeps(
+  env: Env = process.env,
+  seams: IsolationSeams = {},
+): OfficeConversionDeps {
+  return {
+    ...nativeOfficeConversionDeps(env),
+    inspectOutput: isolatedPdfAInspector(env, seams),
+  };
+}
+
+/** EPUB to PDF: the printed chapters, joined in one child. */
+export function isolatedEpubRenderDeps(
+  env: Env = process.env,
+  seams: IsolationSeams = {},
+): EpubRenderDeps {
+  const plain = nativeEpubRenderDeps(env);
+  const { limits } = plain;
+  if (!isolationAvailable()) return { ...(limits ? { limits } : {}) };
+  return {
+    ...plain,
+    join: inChild(async (book, parts, signal) => {
+      const outcome = await answered(
+        { task: "epub-join", args: { book, chapters: parts.length } },
+        parts,
+        run(env, seams, signal),
+      );
+      return {
+        ...fieldsOf<Omit<JoinedBook, "bytes">>(outcome.value, {
+          pages: "number",
+          bookmarks: "number",
+        }),
+        bytes: fileOf(outcome),
+      };
+    }),
+  };
+}
+
+/**
+ * Translate: the title and language on the PDF Chromium printed. Where no
+ * child can start there is no PDF, and a job returns its ZIP alone, as it
+ * does where the renderer is missing.
+ */
+export function isolatedTranslateDeps(
+  env: Env = process.env,
+  seams: IsolationSeams = {},
+): TranslateDeps {
+  const deps = translateDeps(
+    env,
+    {},
+    {},
+    {},
+    isolatedTranslateSeams(env, seams),
+  );
+  if (!isolationAvailable()) delete deps.pdf;
+  return deps;
+}
+
+export function isolatedTranslateSeams(
+  env: Env = process.env,
+  seams: IsolationSeams = {},
+): Required<Pick<RenderTranslationArgs, "stamp">> {
+  return {
+    stamp: inChild(async (printed, stamp, signal) => {
+      const outcome = await answered(
+        { task: "translate-stamp", args: { stamp } },
+        printed,
+        run(env, seams, signal),
+      );
+      const { pages } = fieldsOf<{ pages: number }>(outcome.value, {
+        pages: "number",
+      });
+      return { bytes: fileOf(outcome), pages };
+    }),
   };
 }

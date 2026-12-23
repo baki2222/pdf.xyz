@@ -163,7 +163,12 @@ async function fillForm({ confirm = true }: { confirm?: boolean } = {}) {
       ],
     },
   });
-  expect(await screen.findByText("contract.pdf")).toBeInTheDocument();
+  // Read and asserted in one go. The chip is drawn twice: on its own, then
+  // inside its box when that chunk arrives (`chosen-file-target.tsx`), and
+  // `await findByText` can hand back the first one just as it goes.
+  await waitFor(() =>
+    expect(screen.getByText("contract.pdf")).toBeInTheDocument(),
+  );
   fireEvent.change(await screen.findByLabelText("New password"), {
     target: { value: "open-sesame" },
   });

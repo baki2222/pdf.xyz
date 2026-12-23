@@ -47,7 +47,7 @@ import {
 import { resolveAiProvider } from "../ai/native";
 import type { AiProviderDeps } from "../ai/native";
 import type { TranslateDeps, TranslatePdfDeps } from "./engine";
-import { renderTranslationPdf } from "./pdf-render";
+import { renderTranslationPdf, type RenderTranslationArgs } from "./pdf-render";
 import { settledTranslatePdfLanguages } from "./pdf-languages";
 import { AI_INPUT_LIMITS } from "@/lib/jobs/types";
 import type { NativeHtmlRenderConfig } from "../html-render/native-config";
@@ -91,6 +91,7 @@ type EnvSource = Record<string, string | undefined>;
 export function nativeTranslatePdfRender(
   env: EnvSource = process.env,
   seams: ChromiumSeams = {},
+  stamp?: RenderTranslationArgs["stamp"],
 ): TranslatePdfDeps["render"] | undefined {
   const html = translatePdfRenderConfig(resolveNativeHtmlRenderConfig(env));
   const readBack = resolveNativePdfTextReader(env);
@@ -101,6 +102,7 @@ export function nativeTranslatePdfRender(
       chromium,
       readBack,
       input,
+      ...(stamp ? { stamp } : {}),
       timeoutMs: html.timeoutMs,
       maxOutputBytes: html.maxOutputBytes,
       ...(signal ? { signal } : {}),
@@ -149,10 +151,12 @@ export function translateDeps(
   seams: ChromiumSeams = {},
   /** `pdftotext`'s seams (a 4th parameter, so no existing call site moves). */
   pdfText: PdfTextSeams = {},
+  /** Who stamps the printed PDF: the daemon's runs in a process apart. */
+  { stamp }: Pick<RenderTranslationArgs, "stamp"> = {},
 ): TranslateDeps {
   const provider = resolveAiProvider(env, providerDeps);
   const extract = nativeTranslateExtractor(env, pdfText);
-  const render = nativeTranslatePdfRender(env, seams);
+  const render = nativeTranslatePdfRender(env, seams, stamp);
   return {
     ...(extract ? { extract } : {}),
     ...(provider ? { provider } : {}),

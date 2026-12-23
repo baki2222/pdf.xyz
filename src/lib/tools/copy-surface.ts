@@ -159,6 +159,9 @@ export function copyFiles(): string[] {
     // coordinates reads as a sentence to the phrase-module predicate — and is
     // walked rather than recorded, as the ratchet asks of a new module.
     path.join(ROOT, "src", "lib", "brand.ts"),
+    // Request Signatures' refusal of a PDF with too many pages (2026-12-23),
+    // said by the process that reads it. It sits with the limits it states.
+    path.join(ROOT, "src", "lib", "workers", "request-signatures", "limits.ts"),
     // Page copy that lives beside engine code, found 2026-10-09 when copy
     // reach began discovering by CONTENT (see the docblock above): option
     // tables a tool page renders, the Crop disclosure, the capability

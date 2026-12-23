@@ -150,7 +150,7 @@ AI features must be explicitly opt-in and should display model/data handling cle
   `remote-configured` (backend vars present → `501`), and `local-dev`
   (`PDFXYZ_WORKER_MODE=local-dev` → real in-process processing).
 - ✅ Added a high-quality **compression engine** with an honest `lossless` (pdf-lib,
-  always available) vs `deep` (native Ghostscript/qpdf/mutool, probed on PATH)
+  no native engine) vs `deep` (native Ghostscript/qpdf/mutool, probed on PATH)
   split. Deep compression without a native engine fails honestly as a typed
   `not_implemented` job — never a dummy completed file.
 - ✅ Wired a developer-only **local compression worker** running the full flow —
@@ -484,11 +484,11 @@ jobs out-of-band, without weakening any honesty boundary.
   processor — reading and writing bytes through the **production** worker-side S3 seam
   (`createS3ExecutorStorage`, over a stateful fake bucket). A job reaches `completed`
   **only after** real artifact bytes were read, processed, and written back; `lossless`
-  always completes, `deep` completes through a deterministic injected native runner, and
+  completes without an engine, `deep` completes through a deterministic injected native runner, and
   `deep` with no engine writes no artifact and fails honestly (`not_implemented`).
 - **Compression-engine health, distinct from drainability**: `WorkerRuntime.compression`
   (surfaced as the daemon's `compression_health` line) reports presence-only
-  `{ lossless: true, deep, engines }`, so an operator can smoke-test whether _this worker
+  `{ lossless, deep, engines }`, so an operator can smoke-test whether _this worker
   image_ will do deep compression (`pnpm worker:daemon --dry-run-status`) separately from
   whether the queue + storage are drainable. Engines are named by binary name only.
 - **Still honest**: `deep` remains genuinely engine-dependent (install Ghostscript / qpdf

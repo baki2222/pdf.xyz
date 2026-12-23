@@ -1,5 +1,7 @@
 import JSZip from "jszip";
 import { PdfEngineError } from "@/lib/pdf/engine";
+import { rethrowIfAttemptAbort } from "../attempt-abort";
+import { ReadStoppedError, type ReadStoppedAt } from "../isolate/stopped";
 import {
   REQUEST_PACKAGE_FILES,
   REQUEST_SIGNATURE_FIELD_TYPES,
@@ -77,11 +79,15 @@ export interface PlacedField {
  * copy) when the bytes cannot be opened as a PDF; the engine reports that as a
  * non-retryable bad request. Any other throw is treated as transient.
  */
-export type PdfInspector = (bytes: Uint8Array) => Promise<PdfGeometry>;
+export type PdfInspector = (
+  bytes: Uint8Array,
+  signal?: AbortSignal,
+) => Promise<PdfGeometry>;
 /** Add the named fillable fields and return the prepared PDF bytes; throws on failure. */
 export type PdfFieldPlacer = (
   bytes: Uint8Array,
   fields: PlacedField[],
+  signal?: AbortSignal,
 ) => Promise<Uint8Array>;
 /** Hash bytes to a lowercase hex SHA-256 string. */
 export type Sha256Hex = (bytes: Uint8Array) => Promise<string>;
@@ -133,10 +139,45 @@ export type SignatureRequestRun =
         | "invalid_request"
         | "too_large"
         | "delivery_unconfigured"
+        /** The PDF's reader passed its time or memory limit: it would again. */
+        | ReadStoppedAt
         | "failed";
       limitBytes?: number;
       message: string;
     };
+
+export const SIGNING_STOPPED: Record<ReadStoppedAt, string> = {
+  timeout:
+    "This PDF took too long to read, so it was not prepared for signing, and trying again would take just as long. Take out the pages to sign with Split PDF, then prepare those.",
+  out_of_memory:
+    "This PDF needed more memory than our server gives one file, so it was not prepared for signing, and trying again would need just as much. Take out the pages to sign with Split PDF, then prepare those.",
+};
+
+/**
+ * What a throw of `inspect` or `place` means for the job. A lost attempt is
+ * not a failure of it, and propagates.
+ *
+ * A PDF the loader cannot OPEN (password-protected, truncated, not a PDF), or
+ * one `place` refuses in words (a field value the form's font cannot redraw,
+ * a page tree it cannot write), is a property of these bytes: a bad request,
+ * never a retry, in the {@link PdfEngineError}'s own words, the one sentence
+ * the user can act on. So is a file its reader was ended on. Anything else
+ * may be transient.
+ */
+function readFailure(
+  error: unknown,
+): Extract<SignatureRequestRun, { ok: false }> {
+  rethrowIfAttemptAbort(error);
+  if (error instanceof PdfEngineError)
+    return { ok: false, kind: "invalid_request", message: error.message };
+  if (error instanceof ReadStoppedError)
+    return { ok: false, kind: error.at, message: SIGNING_STOPPED[error.at] };
+  return {
+    ok: false,
+    kind: "failed",
+    message: "The PDF could not be prepared for a signature request.",
+  };
+}
 
 /** Human copy for each field type, used in the manifest and README. */
 const FIELD_TYPE_LABEL: Record<RequestSignatureFieldType, string> = {
@@ -165,6 +206,17 @@ function fieldName(
   return `Signer${signerOrder}-${FIELD_TYPE_LABEL[type]}-${seq}`;
 }
 
+const OWN_NAME = new RegExp(
+  `^Signer[1-9][0-9]{0,2}-(?:${Object.values(FIELD_TYPE_LABEL).join("|")})-[1-9][0-9]{0,8}$`,
+);
+
+/**
+ * Could {@link fieldName} ever make this name? The names already in a PDF
+ * matter to this engine only then, so a child sends back no others: a field
+ * name is the document's own text, and has no limit of its own.
+ */
+export const isOwnFieldName = (name: string): boolean => OWN_NAME.test(name);
+
 /**
  * Run the full signature-request flow honestly: reject oversized input before
  * touching the preparer, fail as `unsupported` when no preparer is wired, as
@@ -179,6 +231,8 @@ export async function runSignatureRequest(
   input: Uint8Array,
   options: SignatureRequestOptions,
   deps: SignatureRequestDeps,
+  /** The attempt's abort signal, passed to both reads of the PDF. */
+  signal?: AbortSignal,
 ): Promise<SignatureRequestRun> {
   const { inspect, place } = deps;
   if (!inspect || !place) {
@@ -215,25 +269,11 @@ export async function runSignatureRequest(
   const digest = deps.digest ?? defaultDigest;
   const now = deps.now ?? (() => new Date().toISOString());
 
-  // A PDF the loader cannot OPEN — password-protected, truncated, not a PDF — is a
-  // property of these bytes, so it is a bad request (non-retryable) and keeps the
-  // loader's own words ("Unlock it first"). This used to fall into the bare catch
-  // below as retryable `failed`: three attempts at a doomed job, then a message
-  // that discarded the one sentence the user could act on. Keyed on the TYPE the
-  // loader throws, so any other crash here still retries. `place` gets the same
-  // rule in the catch below.
   let geometry: PdfGeometry;
   try {
-    geometry = await inspect(input);
-  } catch (err) {
-    if (err instanceof PdfEngineError) {
-      return { ok: false, kind: "invalid_request", message: err.message };
-    }
-    return {
-      ok: false,
-      kind: "failed",
-      message: "The PDF could not be prepared for a signature request.",
-    };
+    geometry = await inspect(input, signal);
+  } catch (error) {
+    return readFailure(error);
   }
 
   try {
@@ -289,7 +329,7 @@ export async function runSignatureRequest(
       });
     }
 
-    const preparedPdf = await place(input, placed);
+    const preparedPdf = await place(input, placed, signal);
     const documentSha256 = await digest(input);
     const createdAt = now();
 
@@ -391,19 +431,8 @@ export async function runSignatureRequest(
         outputBytes: output.byteLength,
       },
     };
-  } catch (err) {
-    // `place` refuses a property of THESE bytes in words — an existing field
-    // value the form's font cannot redraw, a page tree it cannot write — as a
-    // PdfEngineError. That is a bad request, never a retry, and its sentence
-    // is the one the user can act on. Anything else may be transient.
-    if (err instanceof PdfEngineError) {
-      return { ok: false, kind: "invalid_request", message: err.message };
-    }
-    return {
-      ok: false,
-      kind: "failed",
-      message: "The PDF could not be prepared for a signature request.",
-    };
+  } catch (error) {
+    return readFailure(error);
   }
 }
 

@@ -36,13 +36,20 @@ import { scanPdfPages } from "./page-scan";
 import { PAGE_SCAN_DEADLINE_MS, PDF_TEXT_DEADLINE_MS } from "./scan-deadline";
 import { nodePdfjsAvailable } from "./pdfjs-node";
 
+export interface PdfOfficeExportSeams extends PdfTextSeams {
+  pdfjsAvailable?: () => boolean;
+  /** qpdf's process and PATH probe, for the repair engine. */
+  structure?: QpdfStructureSeams;
+  /**
+   * The page reader, where there is one (defaults to `scanPdfPages`, here).
+   * The daemon's stands for the one its child has (`../isolate/deps`).
+   */
+  scanPages?: PdfOfficeExportDeps["scanPages"];
+}
+
 export function pdfOfficeExportDeps(
   env: Record<string, string | undefined> = process.env,
-  seams: PdfTextSeams & {
-    pdfjsAvailable?: () => boolean;
-    /** qpdf's process and PATH probe, for the repair engine. */
-    structure?: QpdfStructureSeams;
-  } = {},
+  seams: PdfOfficeExportSeams = {},
 ): PdfOfficeExportDeps {
   // Review of pdf-to-powerpoint#2 (2026-11-29): the page states the sum
   // of both deadlines as an upper bound, so an override may lower them but
@@ -63,7 +70,7 @@ export function pdfOfficeExportDeps(
   const structure = nativePdfStructureDeps(env, seams.structure);
   return {
     ...base,
-    ...(available ? { scanPages: scanPdfPages } : {}),
+    ...(available ? { scanPages: seams.scanPages ?? scanPdfPages } : {}),
     ...(structure.qpdf
       ? {
           repairPdf: async (bytes: Uint8Array, control?: RunControl) => {

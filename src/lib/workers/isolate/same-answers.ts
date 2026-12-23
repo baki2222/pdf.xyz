@@ -36,3 +36,47 @@ async function parts(
   }
   return out;
 }
+
+/**
+ * A PDF in the same form: every object as written, every stream unpacked and
+ * hashed. What is made anew each time is put aside: a date, the random number
+ * pdf-lib ends a font's resource name with, and the id Ghostscript gives a
+ * file it writes.
+ */
+export async function comparablePdf(
+  bytes: Uint8Array,
+): Promise<Record<string, string>> {
+  const { PDFDocument, PDFRawStream, decodePDFRawStream } =
+    await import("pdf-lib");
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  const settle = (text: string) =>
+    text
+      .replace(/\(D:\d{14}[Z\d'+-]*\)/g, "(date)")
+      .replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:Z|[+-]\d\d:\d\d)?/g, "date")
+      .replace(/uuid:[\da-f-]{36}/gi, "uuid")
+      .replace(/<FEFF0044003A(?:003\d){14}005A>/gi, "(date)")
+      .replace(/(\/?[A-Za-z][\w+-]*?)-\d{5,}\b/g, "$1-n");
+  const out: Record<string, string> = {
+    trailer: settle(
+      Object.entries(doc.context.trailerInfo)
+        .map(([key, value]) => `${key} ${key === "ID" ? "id" : String(value)}`)
+        .join("\n"),
+    ),
+  };
+  for (const [ref, object] of doc.context.enumerateIndirectObjects()) {
+    if (!(object instanceof PDFRawStream)) {
+      out[ref.toString()] = settle(object.toString());
+      continue;
+    }
+    let content: Uint8Array;
+    try {
+      content = decodePDFRawStream(object).decode();
+    } catch {
+      content = object.contents;
+    }
+    const latin1 = settle(Buffer.from(content).toString("latin1"));
+    out[ref.toString()] =
+      `${settle(object.dict.toString().replace(/\/Length \d+/, ""))} ${createHash("sha256").update(latin1).digest("hex")}`;
+  }
+  return out;
+}

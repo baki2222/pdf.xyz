@@ -9,7 +9,9 @@
  *     yields ended while this process's timers ran;
  *  2. each of the four tools on generated files gives, in its own process,
  *     exactly what the engine gives in this one: every part of the file,
- *     every count, every refusal;
+ *     every count, every refusal. The tools that change a PDF are asked the
+ *     same through their engines, Ghostscript's date and file id aside, while
+ *     this process parses none;
  *  3. no process that ended is left uncollected. The image's first process
  *     collects what is handed to it since 2026-12-23, so this now says that
  *     the two together leave none. Run the container
@@ -22,18 +24,30 @@
  * in this image. Run by `.github/workflows/container.yml`. No user document,
  * secret, queue or store.
  */
+import { PDFDocument } from "pdf-lib";
 import {
   isolatedReadingProblem,
   isolationProbePdf,
 } from "@/lib/workers/isolate/capability";
+import { runCompression } from "@/lib/workers/compression/engine";
+import { nativeCompressionDeps } from "@/lib/workers/compression/native";
 import {
+  isolatedCompressionDeps,
   isolatedOcrSeams,
+  isolatedPdfArchiveDeps,
   isolatedPdfOfficeExportDeps,
+  isolatedSignatureRequestDeps,
   isolatedTableExtractDeps,
 } from "@/lib/workers/isolate/deps";
+import {
+  editingProbePdf,
+  isolatedEditingProblem,
+} from "@/lib/workers/isolate/editing-capability";
 import { uncollected } from "@/lib/workers/isolate/procfs";
 import { startIsolation, stopIsolation } from "@/lib/workers/isolate/runner";
-import { comparable } from "@/lib/workers/isolate/same-answers";
+import { comparable, comparablePdf } from "@/lib/workers/isolate/same-answers";
+import { runPdfToPdfA } from "@/lib/workers/pdf-archive/engine";
+import { nativePdfArchiveDeps } from "@/lib/workers/pdf-archive/native";
 import {
   capabilityProbePdf,
   docxProbePdf,
@@ -44,6 +58,7 @@ import {
   runPdfOfficeExport,
 } from "@/lib/workers/pdf-office-export/engine";
 import { pdfOfficeExportDeps } from "@/lib/workers/pdf-office-export/native";
+import { signatureRequestDeps } from "@/lib/workers/request-signatures/native";
 import {
   EXTRACT_TABLES_TOOL,
   runTableExtract,
@@ -70,6 +85,64 @@ const FILES: Record<string, () => Promise<Uint8Array>> = {
     rc4EncryptedPdf({ userPassword: "open", ownerPassword: "owner" }),
   "not a PDF": async () => new TextEncoder().encode("%PDF-1.7 no more"),
 };
+
+/** Each tool that changes a PDF, as the daemon runs it and as it ran before. */
+function editors(env: NodeJS.ProcessEnv) {
+  const compress = {
+    here: nativeCompressionDeps(env),
+    apart: isolatedCompressionDeps(env),
+  };
+  const sign = {
+    here: signatureRequestDeps(),
+    apart: isolatedSignatureRequestDeps(env),
+  };
+  const archive = {
+    here: nativePdfArchiveDeps(env),
+    apart: isolatedPdfArchiveDeps(env),
+  };
+  type Way = "here" | "apart";
+  const box = { page: 1, x: 20, y: 30, width: 120, height: 24 };
+  return {
+    "compress-pdf, lossless": (way: Way, bytes: Uint8Array) =>
+      runCompression(
+        bytes,
+        { profile: "lossless", targetDpi: 150 },
+        compress[way],
+      ),
+    "compress-pdf, deep": (way: Way, bytes: Uint8Array) =>
+      runCompression(
+        bytes,
+        { profile: "deep", targetDpi: 72, grayscale: true },
+        compress[way],
+      ),
+    "request-signatures": async (way: Way, bytes: Uint8Array) => {
+      const deps = sign[way];
+      try {
+        const pages = await deps.inspect!(bytes);
+        const output = await deps.place!(bytes, [
+          { ...box, name: "Signer1-Text-1", label: "Sign" },
+        ]);
+        return { ok: true as const, pages, output };
+      } catch (error) {
+        return { ok: false as const, kind: (error as Error).message };
+      }
+    },
+    "pdf-to-pdfa": (way: Way, bytes: Uint8Array) =>
+      runPdfToPdfA(bytes, archive[way]),
+  };
+}
+
+/** An editor's answer, opened. A date can change how many bytes it takes. */
+async function opened(run: { ok: boolean; output?: Uint8Array }) {
+  const { output, ...rest } = run;
+  return JSON.stringify(
+    { ...rest, pdf: output ? await comparablePdf(output) : null },
+    (key, value) =>
+      /^(?:outputBytes|savedBytes|savedRatio|fingerprint)$/.test(key)
+        ? "(size)"
+        : value,
+  );
+}
 
 const page = isolationProbePdf;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -98,6 +171,9 @@ async function main(): Promise<number> {
   const problem = await isolatedReadingProblem(env);
   console.log(`isolatedReading: ${problem ?? "proven"}`);
   ok &&= problem === null;
+  const editing = await isolatedEditingProblem(env);
+  console.log(`isolatedEditing: ${editing ?? "proven"}`);
+  ok &&= editing === null;
 
   const here = (tool: string, bytes: Uint8Array) =>
     tool === EXTRACT_TABLES_TOOL
@@ -127,6 +203,45 @@ async function main(): Promise<number> {
   console.log(`files compared: ${delivered}`);
   ok &&= delivered >= 16;
 
+  // Every parse this process makes, by whichever way.
+  let parsed = 0;
+  const load = PDFDocument.load;
+  PDFDocument.load = (...args) => {
+    parsed += 1;
+    return load.apply(PDFDocument, args);
+  };
+  const parses = { here: 0, apart: 0 };
+  let edited = 0;
+  const tools = editors(env);
+  // The title of the last has brackets, so PDF to PDF/A writes it again.
+  const files = { ...FILES, "a title in brackets": editingProbePdf };
+  for (const [name, make] of Object.entries(files)) {
+    const bytes = await make();
+    for (const [tool, runs] of Object.entries(tools)) {
+      const answers: string[] = [];
+      let outcome = "";
+      for (const way of ["here", "apart"] as const) {
+        const from = parsed;
+        const answer = await runs(way, bytes);
+        parses[way] += parsed - from;
+        outcome = answer.ok ? "delivered" : answer.kind;
+        answers.push(await opened(answer));
+      }
+      const alike = answers[0] === answers[1];
+      if (outcome === "delivered") edited += 1;
+      console.log(
+        `${alike ? "same" : "DIFFERENT"}: ${tool} on ${name} (${outcome})`,
+      );
+      ok &&= alike;
+    }
+  }
+  PDFDocument.load = load;
+  console.log(
+    `changed files compared: ${edited}; parses in this process: ${parses.here} by the plain engines, ${parses.apart} as the daemon runs them`,
+  );
+  ok &&= edited >= 24;
+  ok &&= parses.here >= 20 && parses.apart === 0;
+
   const { countPages } = isolatedOcrSeams(env);
   const counts = [];
   for (let i = 0; i < 3; i++) counts.push(await countPages(await page()));
@@ -139,15 +254,28 @@ async function main(): Promise<number> {
   ok &&= left.length === 0;
 
   const bytes = await page();
-  for (const tool of TOOLS) {
+  // Two that rebuild a file, and two that change one: one process a job, and two.
+  type Runs = (way: "here" | "apart") => Promise<unknown>;
+  const timed: Record<string, Runs> = {
+    "pdf-to-word": (way) =>
+      way === "here" ? here("pdf-to-word", bytes) : apart("pdf-to-word", bytes),
+    "extract-tables": (way) =>
+      way === "here"
+        ? here(EXTRACT_TABLES_TOOL, bytes)
+        : apart(EXTRACT_TABLES_TOOL, bytes),
+    "compress-pdf, lossless": (way) =>
+      tools["compress-pdf, lossless"](way, bytes),
+    "request-signatures": (way) => tools["request-signatures"](way, bytes),
+  };
+  for (const [tool, runs] of Object.entries(timed)) {
     const took = { here: [] as number[], apart: [] as number[] };
     for (let i = 0; i < 3; i++) {
       let from = performance.now();
-      await here(tool, bytes);
+      await runs("here");
       took.here.push(performance.now() - from);
       await pause(SPARE_READY_MS);
       from = performance.now();
-      await apart(tool, bytes);
+      await runs("apart");
       took.apart.push(performance.now() - from);
     }
     const mid = (ms: number[]) => Math.round(ms.sort((x, y) => x - y)[1]!);
@@ -155,13 +283,13 @@ async function main(): Promise<number> {
       `one page, ${tool}: ${mid(took.here)} ms in this process, ${mid(took.apart)} ms in its own`,
     );
   }
-  for (const tool of TOOLS) {
+  for (const tool of ["pdf-to-word", "compress-pdf, lossless"]) {
     await pause(SPARE_READY_MS);
     const from = performance.now();
     const each: number[] = [];
     for (let i = 0; i < 10; i++) {
       const start = performance.now();
-      await apart(tool, bytes);
+      await timed[tool]!("apart");
       each.push(Math.round(performance.now() - start));
     }
     console.log(
