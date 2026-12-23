@@ -262,7 +262,7 @@ class Parser {
       }
       const word = text(src, i, j);
       i = j;
-      tok = /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(word)
+      tok = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(word)
         ? { t: "num", v: Number(word), int: /^\d+$/.test(word) }
         : { t: "kw", v: word };
     }

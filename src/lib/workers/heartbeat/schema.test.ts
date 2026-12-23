@@ -357,6 +357,41 @@ describe("buildHeartbeat / serialize / parse", () => {
   });
 });
 
+describe("a capability nobody has an answer for", () => {
+  const wire = (over: object) =>
+    JSON.stringify({
+      ...JSON.parse(
+        serializeHeartbeat(
+          buildHeartbeat({
+            mode: "loop",
+            capabilities: { ...emptyCapabilities(), ocr: true, htmlZip: true },
+            at: 1,
+          }),
+        ),
+      ),
+      ...over,
+    });
+
+  it.each(["pending", "failed"])(
+    "%s: its value is dropped, whoever sent one, and the others stay",
+    (list) => {
+      const read = parseHeartbeat(wire({ [list]: ["htmlZip", "nonsense"] }));
+      expect(read).toMatchObject({ [list]: ["htmlZip"] });
+      expect(read?.capabilities).toMatchObject({ ocr: true, htmlZip: false });
+      expect(
+        Object.keys(JSON.parse(serializeHeartbeat(read!)).capabilities),
+      ).not.toContain("htmlZip");
+    },
+  );
+
+  it("says nothing when there is none, as an older image does", () => {
+    const read = parseHeartbeat(wire({ pending: [], failed: "all" }));
+    expect(read).not.toHaveProperty("pending");
+    expect(read).not.toHaveProperty("failed");
+    expect(read?.capabilities.htmlZip).toBe(true);
+  });
+});
+
 describe("ageBucket", () => {
   it("maps ages to coarse buckets", () => {
     expect(ageBucket(0)).toBe("under-30s");

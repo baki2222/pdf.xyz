@@ -20,7 +20,7 @@
  * pinned, not just the verdict).
  */
 import { PDFDocument } from "pdf-lib";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   TRANSLATE_LANGUAGES,
   type TranslateLanguage,
@@ -48,9 +48,13 @@ import {
 import { radicalRewritesFor } from "./radical-equivalents";
 import { typesetText, type TypesetInput } from "./typeset";
 import {
+  LANGUAGES_WAIT_MS,
+  languageProved,
+  nextLanguage,
   memoTranslatePdfLanguages,
   resetTranslatePdfLanguagesForTests,
-  settledTranslatePdfLanguages,
+  pledgeTranslatePdfLanguages,
+  provenTranslatePdfLanguages,
 } from "./pdf-languages";
 
 const PUA = String.fromCharCode(0xe000);
@@ -538,7 +542,7 @@ describe("the independent checks", () => {
 describe("one memo, two readers", () => {
   afterEach(() => resetTranslatePdfLanguagesForTests());
 
-  it("is null while proving, the proven set after, and proves once", async () => {
+  it("a job waits for the running proof and gets its set; it is proved once", async () => {
     let runs = 0;
     let release!: (l: TranslateLanguage[]) => void;
     const prove = () => {
@@ -546,10 +550,18 @@ describe("one memo, two readers", () => {
       return new Promise<TranslateLanguage[]>((r) => (release = r));
     };
     const first = memoTranslatePdfLanguages(prove);
-    expect(settledTranslatePdfLanguages()).toBeNull();
+    // Inverted 2026-12-23: this read null while the proof ran, when no job
+    // could run beside one. Now one can, and it must not lose its PDF.
+    let answered = false;
+    const job = provenTranslatePdfLanguages().then((set) => {
+      answered = true;
+      return [...(set ?? [])];
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(answered).toBe(false);
     release(["bn", "es"]);
     expect(await first).toEqual(["bn", "es"]);
-    expect([...(settledTranslatePdfLanguages() ?? [])]).toEqual(["bn", "es"]);
+    expect(await job).toEqual(["bn", "es"]);
     expect(await memoTranslatePdfLanguages(prove)).toEqual(["bn", "es"]);
     expect(runs).toBe(1);
   });
@@ -560,6 +572,86 @@ describe("one memo, two readers", () => {
         throw new Error("chromium crashed");
       }),
     ).toEqual([]);
-    expect(settledTranslatePdfLanguages()?.size).toBe(0);
+    expect((await provenTranslatePdfLanguages())?.size).toBe(0);
+  });
+
+  it("is null where nothing proves, at once and without starting a browser", async () => {
+    expect(await provenTranslatePdfLanguages()).toBeNull();
+  });
+
+  it("a job that gets there before the proof starts it, once", async () => {
+    let runs = 0;
+    const prove = () =>
+      memoTranslatePdfLanguages(async () => {
+        runs += 1;
+        return ["es"];
+      });
+    pledgeTranslatePdfLanguages(prove);
+    expect(runs).toBe(0);
+    const jobs = [provenTranslatePdfLanguages(), provenTranslatePdfLanguages()];
+    for (const set of await Promise.all(jobs))
+      expect([...set!]).toEqual(["es"]);
+    await prove();
+    expect(runs).toBe(1);
+  });
+
+  it("a job waits for its own language only, which is proved next", async () => {
+    const { render, readers } = stubs({ failRender: "th" });
+    const printed: string[] = [];
+    let print = () => {};
+    const proof = memoTranslatePdfLanguages(() =>
+      provesTranslatePdfLanguages({
+        render: async (args) => {
+          printed.push(args.input.target);
+          await new Promise<void>((resolve) => (print = resolve));
+          return render!(args);
+        },
+        readers,
+        next: nextLanguage,
+        onResult: languageProved,
+      }),
+    );
+    const until = (n: number) =>
+      vi.waitFor(() => expect(printed).toHaveLength(n));
+    await until(1);
+    // The last two in the proof's own order, asked for while it is at the first.
+    const bengali = provenTranslatePdfLanguages(undefined, "bn");
+    const thai = provenTranslatePdfLanguages(undefined, "th");
+    print();
+    await until(2);
+    print();
+    await until(3);
+    print();
+    expect((await bengali)!.has("bn")).toBe(true);
+    expect((await thai)!.has("th")).toBe(false);
+    expect(new Set(printed.slice(1, 3))).toEqual(new Set(["bn", "th"]));
+    // Known by now: answered at once, with the proof still running.
+    await until(4);
+    expect((await provenTranslatePdfLanguages(undefined, "bn"))!.size).toBe(2);
+    for (let n = 5; n <= TRANSLATE_LANGUAGES.length; n++) {
+      print();
+      await until(n);
+    }
+    print();
+    expect(await proof).toHaveLength(TRANSLATE_LANGUAGES.length - 1);
+  });
+
+  it("a proof that hangs costs the job a bounded wait; a stopped job none", async () => {
+    vi.useFakeTimers();
+    try {
+      pledgeTranslatePdfLanguages(() =>
+        memoTranslatePdfLanguages(() => new Promise(() => {})),
+      );
+      const stop = new AbortController();
+      const stopped = provenTranslatePdfLanguages(stop.signal);
+      const waited = provenTranslatePdfLanguages();
+      stop.abort();
+      expect(await stopped).toBeNull();
+      await vi.advanceTimersByTimeAsync(LANGUAGES_WAIT_MS);
+      expect(await waited).toBeNull();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

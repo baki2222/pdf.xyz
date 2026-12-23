@@ -25,6 +25,7 @@ import type { PdfAExpectedId } from "../pdf-archive/pdfa-markers";
 import type { PdfOfficeExportTool } from "../pdf-office-export/engine";
 import type { PlacedField } from "../request-signatures/engine";
 import type { TranslationStamp } from "../translate/pdf-render";
+import type { Preload } from "./limits";
 
 export const PROTOCOL_VERSION = 1;
 
@@ -81,6 +82,14 @@ export type IsolatedRequest =
   | { task: "probe-env"; args: Record<string, never> };
 
 export type IsolatedTask = IsolatedRequest["task"];
+
+/** What the child of `request` should have loaded: a head start, no more. */
+export function preloadFor(request: IsolatedRequest): Preload {
+  return request.task === "office-export" &&
+    request.args.tool !== "pdf-to-excel"
+    ? "pdfjs"
+    : "pdf-lib";
+}
 
 /** The one line the parent sends. */
 export type JobLine = IsolatedRequest & {

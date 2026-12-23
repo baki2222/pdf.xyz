@@ -27,7 +27,11 @@ import type {
   RedisResult,
   RedisValue,
 } from "./redis-client";
-import { TRANSITION_SCRIPTS, type TransitionScriptName } from "./redis-scripts";
+import {
+  TAKE_NEXT,
+  TRANSITION_SCRIPTS,
+  type TransitionScriptName,
+} from "./redis-scripts";
 
 /** A recording, in-memory Redis client plus test-only inspection helpers. */
 export interface FakeRedis extends RedisClient {
@@ -103,13 +107,20 @@ export function createFakeRedis(): FakeRedis {
     for (const member of members) if (zset.delete(member)) n++;
     return n;
   };
-  const zrangebyscore = (key: string, min: number, max: number): string[] => {
+  const zrangebyscore = (
+    key: string,
+    min: number,
+    max: number,
+    withScores: boolean,
+  ): string[] => {
     const zset = zsets.get(key);
     if (!zset) return [];
     return [...zset.entries()]
       .filter(([, score]) => score >= min && score <= max)
-      .sort((a, b) => a[1] - b[1])
-      .map(([member]) => member);
+      .sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1))
+      .flatMap(([member, score]) =>
+        withScores ? [member, String(score)] : [member],
+      );
   };
 
   /**
@@ -126,6 +137,29 @@ export function createFakeRedis(): FakeRedis {
     const [jobKey, specKey, leaseKey, readyKey, activeKey, delayedKey] =
       keys as [string, string, string, string, string, string];
     const jobRaw = strings.get(jobKey);
+    // These three act on the indexes before (or without) reading the record.
+    if (name === "promote") {
+      // ARGV: [jobId]
+      if (zrem(delayedKey, argv[0]!) !== 1) return "invalid";
+      lpush(readyKey, argv[0]!);
+      return "applied";
+    }
+    if (name === "dropTicket") {
+      // ARGV: [jobId]
+      if (
+        jobRaw !== undefined &&
+        (JSON.parse(jobRaw) as { status: string }).status === "queued"
+      )
+        return "invalid";
+      zrem(delayedKey, argv[0]!);
+      return "applied";
+    }
+    if (name === "redeliver") {
+      // ARGV: [jobJson, ttl, jobId, nowMs]
+      const score = zsets.get(activeKey)?.get(argv[2]!);
+      if (score === undefined || score > Number(argv[3])) return "invalid";
+      zrem(activeKey, argv[2]!);
+    }
     if (jobRaw === undefined) return "missing";
     const job = JSON.parse(jobRaw) as { status: string };
     const statusIn = (csv: string): boolean =>
@@ -145,10 +179,10 @@ export function createFakeRedis(): FakeRedis {
         strings.set(jobKey, argv[0]!);
         strings.set(leaseKey, argv[2]!);
         zadd(activeKey, Number(argv[3]), argv[4]!);
+        zrem(delayedKey, argv[4]!);
         return "applied";
       }
       case "redeliver": {
-        // ARGV: [jobJson, ttl, jobId]
         if (job.status !== "scanning" && job.status !== "processing")
           return "invalid";
         strings.set(jobKey, argv[0]!);
@@ -239,13 +273,23 @@ export function createFakeRedis(): FakeRedis {
           rest[0]!,
           parseScore(rest[1]!),
           parseScore(rest[2]!),
+          rest[3] === "WITHSCORES",
         );
+      case "LRANGE":
+        if (rest[1] !== "0" || rest[2] !== "-1")
+          throw new Error("fake-redis: LRANGE reads the whole list only");
+        return [...(lists.get(rest[0]!) ?? [])];
       case "EVAL": {
         // ["EVAL", script, numkeys, key1.., arg1..] — run the matching twin atomically.
         const script = rest[0]!;
         const numkeys = Number(rest[1]);
         const keys = rest.slice(2, 2 + numkeys);
         const argv = rest.slice(2 + numkeys);
+        if (script === TAKE_NEXT) {
+          const id = rpop(keys[0]!);
+          if (id !== null) zadd(keys[1]!, Number(argv[0]), id);
+          return id;
+        }
         const name = SCRIPT_NAME_BY_TEXT.get(script);
         if (!name) throw new Error("fake-redis: unknown EVAL script");
         return runTwin(name, keys, argv);

@@ -288,7 +288,7 @@ function HtmlRenderRunArea({ mode, tool }: { mode: Mode; tool: Tool }) {
   });
   // The large margin and the wait (audit html-to-pdf#6): offered, and sent,
   // only while the live worker proves `htmlPrintWait`.
-  const waitOffered = status?.htmlPrintWait === true;
+  const waitOffered = mode !== "epub" && status?.htmlPrintWait === true;
   const layout = useMemo<HtmlRenderOptions>(
     () =>
       layoutForWorker(
@@ -311,7 +311,7 @@ function HtmlRenderRunArea({ mode, tool }: { mode: Mode; tool: Tool }) {
   // "Hide common ads" (audit wave 2 webpage-to-pdf#1): offered, and sent,
   // only while the live worker proves `htmlAdBlock`; an older image would
   // ignore the key and print every ad under a ticked box.
-  const adsOffered = status?.htmlAdBlock === true;
+  const adsOffered = mode === "url" && status?.htmlAdBlock === true;
   const address = normalizeWebpageAddress(url);
   const start = useCallback(async () => {
     if (!available) return;

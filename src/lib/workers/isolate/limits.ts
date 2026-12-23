@@ -52,15 +52,37 @@ export const RETIRE_MS = 250;
 export const PIPE_GRACE_MS = 1_000;
 
 /**
- * How many loaded children the daemon keeps waiting. One was not enough: OCR
- * first uses three in one job, and a batch takes the next as soon as the last
- * is done, so every second job waited for a whole start.
+ * What a child loads before its job arrives. pdf.js and its canvas are half
+ * of a full start and of its memory, and only PDF to Word and PDF to
+ * PowerPoint use them (`preloadFor` in `./protocol`).
  */
-export const SPARE_CHILDREN = 3;
+export type Preload = "pdf-lib" | "pdfjs";
 
 /**
- * How many of them load at once. A start is all processor time, so three
- * together make the job that waits for the first wait for all three.
+ * How many loaded children the daemon keeps waiting, of each kind. OCR first
+ * uses up to three in one job, and a batch takes the next as soon as the last
+ * is done. In the worker image one with pdf.js holds about 150 MB at rest and
+ * one without about 80 MB, so these six hold less than the three that waited
+ * until 2026-12-23, which held about 235 MB each.
+ */
+export const SPARE_CHILDREN: Readonly<Record<Preload, number>> = {
+  "pdf-lib": 4,
+  pdfjs: 2,
+};
+
+/**
+ * Without the plain file (`./bundle`) each holds the 235 MB again, so half as
+ * many wait: the three of before. Development, or an image whose file was
+ * refused.
+ */
+export const SPARE_CHILDREN_FROM_SOURCE: typeof SPARE_CHILDREN = {
+  "pdf-lib": 2,
+  pdfjs: 1,
+};
+
+/**
+ * How many of them load at once. A start is all processor time, so more
+ * together make the job that waits for the first wait for all of them.
  */
 export const SPARES_LOADING_AT_ONCE = 2;
 

@@ -648,12 +648,20 @@ const emptyBox = (): Box => ({
 
 const isEmptyBox = (box: Box) => box.left > box.right;
 
+/** `line` without the spaces and tabs at its end. Counted back from the end: a
+ * pattern anchored there tries again from every blank inside the line. */
+function withoutTrailingBlanks(line: string): string {
+  let end = line.length;
+  while (end > 0 && (line[end - 1] === " " || line[end - 1] === "\t")) end -= 1;
+  return line.slice(0, end);
+}
+
 /** Normalize line endings and whitespace without changing the words themselves. */
 export function normalizeExtractedText(text: string): string {
   return text
     .replace(/\r\n?/g, "\n")
     .split("\n")
-    .map((line) => line.replace(/[\t ]+$/g, ""))
+    .map(withoutTrailingBlanks)
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();

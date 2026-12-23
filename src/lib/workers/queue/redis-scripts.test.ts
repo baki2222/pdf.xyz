@@ -11,6 +11,7 @@ import {
   outcomeOf,
   runTransition,
   statusCsv,
+  TAKE_NEXT,
   transitionKeyList,
   TRANSITION_SCRIPTS,
   type TransitionKeys,
@@ -45,7 +46,10 @@ function stubClient(reply: RedisResult<RedisValue>): {
 
 describe("transition scripts — parameterization & injection safety", () => {
   it("every script is a constant that parameterizes all dynamic values via KEYS/ARGV", () => {
-    for (const [name, lua] of Object.entries(TRANSITION_SCRIPTS)) {
+    for (const [name, lua] of Object.entries({
+      ...TRANSITION_SCRIPTS,
+      takeNext: TAKE_NEXT,
+    })) {
       // Uses server-side parameter arrays and real redis calls…
       expect(lua, name).toContain("KEYS[");
       expect(lua, name).toContain("redis.call");

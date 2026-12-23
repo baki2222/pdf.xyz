@@ -61,14 +61,15 @@ const ALLOWED = new Set(
   [
     "src/lib/workers/compression/native.ts",
     // The process that reads a visitor's PDF (2026-12-23): the one module
-    // that starts it, the deps the daemon wires it with, its start-up proof,
-    // and the child's own two files, which only that process loads.
+    // that starts it, the deps the daemon wires it with, and its start-up
+    // proof. The child's own file loads its engines when a job needs one.
     "src/lib/workers/isolate/runner.ts",
     "src/lib/workers/isolate/deps.ts",
     "src/lib/workers/isolate/capability.ts",
     "src/lib/workers/isolate/editing-capability.ts",
-    "src/lib/workers/isolate/child-entry.ts",
-    // Its tests' misbehaving child, and the scripts they run and kill.
+    // Its tests' cases, their misbehaving child, and the scripts they run
+    // and kill.
+    "src/tests/isolate/runner-suite.ts",
     "src/tests/isolate/bad.child.ts",
     "src/tests/isolate/full.ts",
     "src/tests/isolate/parent.ts",
@@ -175,6 +176,8 @@ const ALLOWED = new Set(
     // proofs. Imported only by that script and tests, never by the barrel.
     "src/lib/workers/daemon/proved-capabilities.ts",
     "src/lib/workers/daemon/heartbeat-publisher.ts",
+    // The same proofs beside the jobs; loaded by the publisher alone.
+    "src/lib/workers/daemon/warm-start.ts",
     // Seed via EXTRA_SEEDS; reached only by the copy/coverage scripts and tests.
     "src/lib/pdf/noto-source.ts",
     // Portable-pnpm subprocess resolution: only reached by the release CLI
@@ -247,6 +250,9 @@ const ALLOWED = new Set(
     // of this closure. (Added 2026-11-08; this check named the runner and
     // eleven child scripts until reportResult moved out of it.)
     "src/tests/hostile/bounded.ts",
+    // Its one child that calls the daemon's own readers (Chromium's among them),
+    // to count their steps. It starts no process, and only a test runs it.
+    "src/tests/hostile/parse-cost.child.ts",
   ].map((rel) => path.join(ROOT, rel)),
 );
 

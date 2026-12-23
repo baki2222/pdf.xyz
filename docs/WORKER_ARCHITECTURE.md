@@ -208,8 +208,9 @@ What the provider implements (the full `ClaimableQueue` contract):
   `conflict`, and a broker that errors or is unreachable a typed `unavailable`
   (mapped to `500`, retryable) — never a fabricated job or status.
 - **Worker-claim operations** — `claim` (atomic dequeue via `RPOP` of the FIFO
-  ready list, plus a redelivery sweep of the ZSET of leased jobs whose atomic
-  `ZREM` elects a single winner), `heartbeat`, `advance`, `complete`, `fail`
+  ready list, plus a redelivery sweep of the ZSET of leased jobs, in which one
+  sweeper alone takes a lapsed job; a dequeue also writes the job into that ZSET in
+  the same script, so a claim whose later answers are lost is swept up again), `heartbeat`, `advance`, `complete`, `fail`
   (terminal or requeue), with per-job leases, an attempt counter, and a hard
   dead-letter cap so a job that keeps timing out cannot be redelivered forever.
 
@@ -242,6 +243,17 @@ transient renewal error is logged (`lease_renew_failed`) and retried. Providers 
 scripts fail as typed `unavailable` instead of silently falling back to unsafe
 read→write behavior. See DEPLOYMENT.md for how to configure it and OBSERVABILITY.md
 for what to watch.
+
+**A queue that does not answer (2026-12-23).** Every request has a time limit
+(`queue/redis-client.ts`): 3 s for one that only reads, 6 s for one that may
+write. A read and a write together end inside the 10 s between two lease renewals.
+A request that runs out of time is a typed `unavailable`, the same as a queue that
+is down. A lost answer does not say whether the write was made, so the executor
+never reads it as a refusal: it asks again after 1 s and after 3 s, and a record that
+already lists this attempt's files is a finished job. If the queue stays silent
+nothing is deleted, the event `completion_unconfirmed` is logged, and the lease
+lapses: the job is delivered again if its completion was never written. The files of
+the lost attempt then go with the storage retention.
 
 ## Worker daemon runner (Phase 16)
 
@@ -361,19 +373,41 @@ out, whose files this worker makes itself.
   itself, whether it is still loading, reading, or writing its answer. A daemon killed
   just after it ended a child at a limit leaves the folder; the next one to start
   removes the folders whose daemon is gone.
-- **The spares.** The daemon keeps three children started and loaded, so a job does not
-  wait for pdf.js to load. Three, because OCR first uses up to three in one job, and two more for a restricted
-  file opened with its owner password. A
-  Compress PDF, EPUB or translated PDF job uses one, Request Signatures and PDF to PDF/A
-  two. They run one after another, never beside the job's Ghostscript or Chromium. Two
-  load at once at most. A start is about 2 s, all of it processor time, so a long batch
-  of small files still waits for some of them. `pnpm worker:isolation-proof` prints what
-  a one-page job takes each way, alone and ten in a row, in the image it is run in.
+- **One plain file.** The last step of the worker image makes the child's TypeScript into
+  one JavaScript file (`bundle-build.ts`, with tsx's own esbuild), and `runner.ts` starts
+  that with node alone. pdf.js and its canvas stay outside it. A stamp beside it holds the
+  build fingerprint and a hash of every file inside; if anything differs, the runner starts
+  the TypeScript through tsx instead, as it does in development. The daemon's `isolation`
+  log line says which (`plain`), and the in-image proof fails when it is not the plain file.
+- **The spares.** The daemon keeps six children started and loaded, so a job does not
+  wait for a start: two with pdf.js, for PDF to Word and PDF to PowerPoint, and four
+  without, for everything else. A job takes one of its kind first, then a loaded one of the
+  other. Four, because OCR first uses up to three in one job, and two more for a restricted
+  file opened with its owner password. A Compress PDF, EPUB or translated PDF job uses
+  one, Request Signatures and PDF to PDF/A two. They run one after another, never beside the job's Ghostscript or Chromium. Two
+  load at once at most. On two processors a start is about 0.4 s, or 0.9 s with pdf.js,
+  all of it processor time, so a long batch of small files still waits for some of them.
+  `pnpm worker:isolation-proof` prints what a one-page job takes each way, alone and ten
+  in a row, in the image it is run in.
 - **Start-up.** A run mode starts a child before it wires anything. If none starts, the
   tools that need one have no reader and report themselves not ready, and a translation
   is handed over without its PDF; the file is never read in the daemon instead. The
   heartbeat's `isolatedReading` (the four tools and OCR) and `isolatedEditing` (the
   tools that change a PDF) are each proved by running them.
+
+### Reading everything else in the daemon
+
+Office files, EPUB, HTML, CSS, CSV and the text that native engines print are read
+in the daemon's own process, where one long stretch holds the heartbeat, every
+cancel and every other visitor. Two rules keep that short (2026-12-23):
+
+- Reading takes work in proportion to the input, whatever it holds.
+  `src/lib/workers/regex-cost.guard.test.ts` puts every regular expression the
+  worker reaches on hostile texts and counts its steps.
+  `src/tests/hostile/parse-cost.test.ts` does the same for the readers' own loops,
+  at two sizes. Neither measures time.
+- What can still be long in proportion runs in steps: `src/lib/workers/breathe.ts`
+  lets everything else have a turn whenever 40 ms are used up.
 
 ### Native/lossless compression, proven end-to-end (Phase 17)
 

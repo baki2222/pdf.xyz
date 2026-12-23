@@ -432,7 +432,8 @@ function SecurityRunArea({
   const [chosen, setChosen] = useState<PdfPermissions>(ALL_PERMISSIONS_ALLOWED);
   const [ownerPassword, setOwnerPassword] = useState("");
   // Low quality printing (audit protect-pdf#4): only on a worker that writes it.
-  const lowPrintOffered = status?.protectLowPrint === true;
+  const lowPrintOffered =
+    mode === "protect" && status?.protectLowPrint === true;
   const permissions = useMemo(
     () => effectivePermissions(permissionsForWorker(chosen, lowPrintOffered)),
     [chosen, lowPrintOffered],

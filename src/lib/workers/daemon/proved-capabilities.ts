@@ -41,6 +41,11 @@
  * A cold probe (the daemon has not finished proving yet) publishes NOTHING
  * rather than proving or publishing a guess. Publishing nothing does not
  * flap: there is no record to overwrite yet, or the daemon's record stays.
+ *
+ * Since 2026-12-23 the daemon that takes jobs runs these beside them, and its
+ * record says which have still to answer (`./warm-start`, which writes the
+ * same cache once every one has). {@link proveCapabilities} is for the runs
+ * that prove first: one job, a drain, or nothing configured.
  */
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -182,23 +187,11 @@ export const PROVED_CAPABILITIES = defineProvers({
     prove: (env) => provesSummarizePages({ env }),
     parse: bool,
   },
-  translatePdfLanguages: {
-    prove: (env) => translatePdfLanguages(env),
-    parse: languages,
-  },
   // The image's REAL Translate extractor (`-layout`, then `-bbox-layout`)
   // on a generated two-column page, through the executor's order: the
   // model and the delivered text must get the columns one after the other.
   translateReadingOrder: {
     prove: (env) => provesTranslateReadingOrder(env),
-    parse: bool,
-  },
-  // Two jobs on a generated three-page PDF through the executor's order,
-  // with the image's REAL extractor, Chromium and pdftotext read-back (after
-  // the PDF-language memo above settles): a model that keeps the page
-  // markers gets "Page N" headings, one that drops them gets the range.
-  translatePageMap: {
-    prove: (env) => provesTranslatePageMap(env),
     parse: bool,
   },
   // Competitor audit #29 slice 6: four jobs on a generated five-page PDF
@@ -343,6 +336,21 @@ export const PROVED_CAPABILITIES = defineProvers({
   // read once, on the jobs' own deps.
   isolatedEditing: {
     prove: (env) => provesIsolatedEditing(env),
+    parse: bool,
+  },
+  // Last, so that nothing waits for them: 21 real prints, half the time of all
+  // the proofs together (measured in the image, 2026-12-23), and the one that
+  // needs their answer.
+  translatePdfLanguages: {
+    prove: (env) => translatePdfLanguages(env),
+    parse: languages,
+  },
+  // Two jobs on a generated three-page PDF through the executor's order,
+  // with the image's REAL extractor, Chromium and pdftotext read-back (after
+  // the PDF-language memo above settles): a model that keeps the page
+  // markers gets "Page N" headings, one that drops them gets the range.
+  translatePageMap: {
+    prove: (env) => provesTranslatePageMap(env),
     parse: bool,
   },
 });

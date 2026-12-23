@@ -28,7 +28,7 @@ export const SIDECAR_PAGE_BREAK = "\f";
  * used (`page`, `pages`, `page(s)`), but the first number must be the page.
  */
 const SKIPPED_PLACEHOLDER =
-  /^\[OCR skipped on page(?:s|\(s\))?\s+(\d+)[^\]]*\]$/;
+  /^\[OCR skipped on page(?:s|\(s\))?\s+(\d+)(?!\d)[^\]]*\]$/;
 
 /** The 1-based page numbers whose sidecar chunk is a skip placeholder. */
 export function skippedSidecarPages(sidecar: string): number[] {

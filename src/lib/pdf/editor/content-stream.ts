@@ -50,7 +50,7 @@ const isWs = (b: number | undefined) => b !== undefined && WS.has(b);
 const isRegular = (b: number | undefined) =>
   b !== undefined && !WS.has(b) && !DELIM.has(b);
 
-const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)$/;
+const NUMBER = /^[+-]?(\d+(?:\.\d*)?|\.\d+)$/;
 
 /** Latin-1 view of a byte range (operators and numbers are ASCII). */
 export function latin1(bytes: Uint8Array, from = 0, to = bytes.length): string {

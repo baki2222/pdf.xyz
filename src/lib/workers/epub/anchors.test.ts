@@ -5,8 +5,10 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  LINK_WINDOW,
   MAX_ANCHOR_TARGETS,
   anchorTargets,
+  anchorTargetSteps,
   destinationLookup,
   withAnchorLinks,
 } from "./anchors";
@@ -56,6 +58,80 @@ describe("anchorTargets: what other files and the contents point at", () => {
       ],
       "OEBPS/deep.xhtml": ["deep"],
     });
+  });
+
+  it("offers a turn many times inside ONE long chapter, with links in it or none", () => {
+    // Until 2026-12-23 it did so only between chapters.
+    const MB = 1024 * 1024;
+    const texts = {
+      links: "href='b.xhtml#a' ".repeat(MB / 4),
+      "no links": "some words of a chapter ".repeat(MB / 4),
+      "names with no value": "href ".repeat(MB / 2),
+      "spaces after a name": `href${" ".repeat(4 * MB)}`,
+    };
+    for (const [what, text] of Object.entries(texts)) {
+      const steps = anchorTargetSteps({
+        chapters: [{ path: "a.xhtml" }],
+        toc: [],
+        serve: () => ({
+          body: new TextEncoder().encode(text),
+          contentType: "",
+        }),
+      } as unknown as EpubBook);
+      let turns = 0;
+      while (!steps.next().done) turns += 1;
+      expect(turns, what).toBeGreaterThanOrEqual(
+        what === "links" ? MB / 4 / 1_000 : text.length / MB,
+      );
+    }
+  });
+
+  it("finds a link wherever a long chapter is divided", () => {
+    const links = ["HREF = 'b.xhtml#n1'", 'href="b.xhtml#n2"'];
+    for (const link of links) {
+      const n = /#(n\d)/.exec(link)![1]!;
+      for (let back = 0; back <= link.length + 1; back++) {
+        const text = `${" ".repeat(LINK_WINDOW - back)}${link}`;
+        const targets = anchorTargets({
+          chapters: [{ path: "a.xhtml" }, { path: "b.xhtml" }],
+          toc: [],
+          serve: (url: string) => ({
+            body: new TextEncoder().encode(
+              url === chapterUrl("a.xhtml") ? text : "",
+            ),
+            contentType: "",
+          }),
+        } as unknown as EpubBook);
+        expect([...(targets.get("b.xhtml") ?? [])], `${back} back`).toEqual([
+          n,
+        ]);
+      }
+    }
+  });
+
+  it.each([
+    ["a longer name", "xhref='b.xhtml#n'", []],
+    ["a prefixed name", "xlink:href='b.xhtml#n'", ["n"]],
+    ["no quotes", "href=b.xhtml#n", []],
+    [
+      "a quote that never closes, then one that does",
+      `href='x href="b.xhtml#n"`,
+      ["n"],
+    ],
+    ["a link inside another's value", `href="x href='b.xhtml#n'"`, []],
+    ["an entity", "href='b.xhtml?a&amp;b#n'", ["n"]],
+  ])("reads %s as it did in one regular expression", (_, text, expected) => {
+    const targets = anchorTargets({
+      chapters: [{ path: "a.xhtml" }, { path: "b.xhtml" }],
+      toc: [],
+      serve: (url: string) => ({
+        body: new TextEncoder().encode(
+          url === chapterUrl("a.xhtml") ? text : "",
+        ),
+        contentType: "",
+      }),
+    } as unknown as EpubBook);
+    expect([...(targets.get("b.xhtml") ?? [])]).toEqual(expected);
   });
 
   it(`gives at most MAX_ANCHOR_TARGETS (${MAX_ANCHOR_TARGETS}) fragments a hidden link, book-wide`, () => {

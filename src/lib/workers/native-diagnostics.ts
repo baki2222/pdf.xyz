@@ -124,7 +124,7 @@ export function sanitizeNativeDiagnostics(
     return tidy(out);
   });
 
-  const kept: string[] = [];
+  const kept = new Set<string>();
   let withheld = 0;
   for (const line of stripped) {
     if (line.length === 0) continue;
@@ -135,11 +135,11 @@ export function sanitizeNativeDiagnostics(
     const clipped = line.slice(0, MAX_DIAGNOSTIC_CHARS);
     // Native tools repeat the same message once per offending object; the user
     // needs to know it happened, not how many objects were involved.
-    if (!kept.includes(clipped)) kept.push(clipped);
+    kept.add(clipped);
   }
 
-  const overflow = Math.max(0, kept.length - MAX_DIAGNOSTIC_LINES);
-  const result = kept.slice(0, MAX_DIAGNOSTIC_LINES);
+  const overflow = Math.max(0, kept.size - MAX_DIAGNOSTIC_LINES);
+  const result = [...kept].slice(0, MAX_DIAGNOSTIC_LINES);
   const unreported = withheld + overflow;
   if (unreported > 0) {
     result.push(`${unreported} further message(s) not shown.`);

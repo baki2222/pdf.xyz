@@ -12,7 +12,9 @@
  *     is not this process's, and every name is on the allowlist;
  *  3. a child that never yields, with a short limit: it must end as a
  *     timeout while a timer here keeps ticking. That is the property the
- *     isolation exists for, asked of the running image.
+ *     isolation exists for, asked of the running image. The proof runs beside
+ *     jobs, and one of those can hold this thread for a second of its own, so
+ *     a late timer is measured again: the child's doing would show every time.
  */
 import { PDFDocument } from "pdf-lib";
 import { embedDrawingFont } from "@/lib/pdf/unicode-font";
@@ -57,6 +59,8 @@ async function partsText(zip: Uint8Array, part: RegExp): Promise<string> {
 export const PROBE_SPIN_WALL_MS = 500;
 /** The longest this process's own timer may be late while it runs. */
 export const PROBE_MAX_STALL_MS = 1_000;
+/** How often a late timer is measured before it is the child's doing. */
+export const PROBE_STALL_TRIES = 3;
 
 /** The longest gap between two ticks of a timer here while `work` runs. */
 export async function longestStallDuring(
@@ -77,6 +81,24 @@ export async function longestStallDuring(
   } finally {
     clearInterval(timer);
   }
+}
+
+/** Step 3: why a child that never yields is this process's problem, or null. */
+export async function spinProblem(env: Env): Promise<string | null> {
+  for (let tried = 0; tried < PROBE_STALL_TRIES; tried++) {
+    let spun = "";
+    const stall = await longestStallDuring(async () => {
+      const outcome = await runIsolated(
+        { task: "probe-spin", args: {} },
+        null,
+        { env, wallMs: PROBE_SPIN_WALL_MS },
+      );
+      spun = outcome.kind;
+    });
+    if (spun !== "timeout") return "a read that never yields was not ended";
+    if (stall <= PROBE_MAX_STALL_MS) return null;
+  }
+  return "this process stalled with it";
 }
 
 /** Why the proof fails, or null. */
@@ -134,16 +156,7 @@ export async function isolatedReadingProblem(env: Env): Promise<string | null> {
   )
     return "the child was given more than its environment";
 
-  let spun = "";
-  const stall = await longestStallDuring(async () => {
-    const outcome = await runIsolated({ task: "probe-spin", args: {} }, null, {
-      env,
-      wallMs: PROBE_SPIN_WALL_MS,
-    });
-    spun = outcome.kind;
-  });
-  if (spun !== "timeout") return "a read that never yields was not ended";
-  return stall > PROBE_MAX_STALL_MS ? "this process stalled with it" : null;
+  return spinProblem(env);
 }
 
 export async function provesIsolatedReading(

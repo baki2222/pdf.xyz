@@ -10,7 +10,8 @@
  * run in the worker image (`pnpm worker:isolation-proof`).
  */
 import { PDFDocument } from "pdf-lib";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { plainChild, removePlainChildren } from "@/tests/isolate/plain";
 import {
   findPopplerPdfToText,
   quarterlyTablePdf,
@@ -25,6 +26,7 @@ import { pdfOfficeExportDeps } from "../pdf-office-export/native";
 import { runTableExtract } from "../table-extract/engine";
 import { tableExtractDeps } from "../table-extract/native";
 import { isolatedPdfOfficeExportDeps, isolatedTableExtractDeps } from "./deps";
+import { ISOLATED_ENTRY, startIsolation, stopIsolation } from "./runner";
 import { comparable } from "./same-answers";
 
 const POPPLER = findPopplerPdfToText();
@@ -32,6 +34,14 @@ const env = {
   ...process.env,
   ...(POPPLER ? { PDFXYZ_PDF_TEXT_BIN: POPPLER } : {}),
 };
+
+// On the plain JavaScript file, as in the image.
+afterAll(removePlainChildren);
+beforeAll(async () => {
+  const entry = plainChild(ISOLATED_ENTRY);
+  expect(await startIsolation({ keepSpare: true, entry })).toBe(true);
+}, 60_000);
+afterAll(() => stopIsolation());
 
 async function bothOffice(tool: PdfOfficeExportTool, bytes: Uint8Array) {
   const plain = pdfOfficeExportDeps(env);

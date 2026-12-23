@@ -146,8 +146,8 @@ export async function GET(request: Request): Promise<Response> {
     liveWorkerWritesRequestSignatureLabels(liveness);
 
   return respond(
-    ok(
-      buildWorkerStatus(
+    ok({
+      ...buildWorkerStatus(
         mode,
         tools,
         undefined,
@@ -175,6 +175,7 @@ export async function GET(request: Request): Promise<Response> {
           ]),
         ),
       ),
-    ),
+      ...(observed && liveness.pending ? { proving: true } : {}),
+    }),
   );
 }

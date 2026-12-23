@@ -106,13 +106,13 @@ function xmpProperty(
   name: string,
 ): string | undefined {
   const qualified = escapeRegExp(`${prefix}:${name}`);
-  const attribute = new RegExp(
-    `${qualified}\\s*=\\s*(["'])\\s*([^"']*?)\\s*\\1`,
-  );
+  const attribute = new RegExp(`${qualified}\\s*=\\s*(["'])([^"']*)\\1`);
   const element = new RegExp(
-    `<${qualified}(?:\\s[^>]*)?>\\s*([^<]*?)\\s*</${qualified}>`,
+    `<${qualified}(?:\\s[^>]*)?>([^<]*)</${qualified}>`,
   );
-  return xmp.match(attribute)?.[2] ?? xmp.match(element)?.[1];
+  // The space round the value is trimmed here: a pattern that also matches it
+  // tries every way to share it out.
+  return (xmp.match(attribute)?.[2] ?? xmp.match(element)?.[1])?.trim();
 }
 
 /** The identification an output must declare: the level the job asked for. */

@@ -286,7 +286,7 @@ export function dictEntries(dict: string): Map<string, DictValue[]> {
       while (j < n && !WS.test(dict[j]!) && !DELIM.test(dict[j]!)) j += 1;
       const word = dict.slice(i, j);
       tokens.push(
-        /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(word)
+        /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(word)
           ? { t: "number", v: Number(word) }
           : { t: "word", v: word },
       );
@@ -423,7 +423,7 @@ export function numericObjects(bytes: Uint8Array): Map<number, number> {
       k += 1;
     }
     const word = String.fromCharCode(...bytes.subarray(from, k));
-    if (!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(word)) continue;
+    if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(word)) continue;
     while (k < bytes.length && isWhite(bytes[k]!) && k - from < 96) k += 1;
     if (!matchesAt(bytes, k, ENDOBJ)) continue;
     const value = Number(word);

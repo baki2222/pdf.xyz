@@ -1189,6 +1189,13 @@ export interface OperationsSnapshotInput {
    */
   readonly workerCapabilities?: ProvenWorkerCapabilities;
   /**
+   * What that worker has no answer about: `pending`, it started a moment ago
+   * and is still proving it (`daemon/warm-start.ts`); `failed`, the proof
+   * threw or never ended. Neither is "proved false", which is why the flags
+   * above cannot say it.
+   */
+  readonly workerUnproved?: Pick<HeartbeatLiveness, "pending" | "failed">;
+  /**
    * The source fingerprint the running worker published — twelve hex, or absent
    * when the image predates the field.
    *
@@ -1499,14 +1506,35 @@ function buildSubsystems(
    * prose must not say "cannot" when what was observed is silence.
    */
   const proven = input.workerCapabilities;
+  const isPending = (cap: AdvertisedWorkerCapability) =>
+    (input.workerUnproved?.pending ?? []).includes(cap.key);
   const missing = proven
-    ? ADVERTISED_WORKER_CAPABILITIES.filter((cap) => !proven[cap.key])
+    ? ADVERTISED_WORKER_CAPABILITIES.filter(
+        (cap) => !proven[cap.key] && !isPending(cap),
+      )
     : [];
+  const pending = ADVERTISED_WORKER_CAPABILITIES.filter(isPending);
+  const unfinished = missing.filter((cap) =>
+    (input.workerUnproved?.failed ?? []).includes(cap.key),
+  );
+  // Still proving is `unknown`: not a gap in the image, and not healthy yet.
   const capabilityHealth: HealthClass = !proven
     ? "unknown"
-    : missing.length === 0
-      ? "ok"
-      : "blocked";
+    : missing.length > 0
+      ? "blocked"
+      : pending.length > 0
+        ? "unknown"
+        : "ok";
+  const labels = (caps: readonly AdvertisedWorkerCapability[]) =>
+    caps.map((cap) => cap.label).join(", ");
+  const pendingNote =
+    pending.length > 0
+      ? ` The running worker started a moment ago and is still proving: ${labels(pending)}. It takes jobs meanwhile; a page offers what needs one of these proofs when that proof has answered.`
+      : "";
+  const unfinishedNote =
+    unfinished.length > 0
+      ? ` The proof itself did not finish for: ${labels(unfinished)}; the worker's log has a "proof" line for each.`
+      : "";
   /**
    * Appended to whatever the row says. Present or absent, it is stated: an
    * image too old to publish a fingerprint is exactly the kind this subsystem
@@ -1520,14 +1548,16 @@ function buildSubsystems(
   const capabilityDetail = !proven
     ? "No worker heartbeat was observed, so what the running image can do is unknown from here. This is not the same as healthy."
     : missing.length === 0
-      ? `${provenScopeSentence()}${buildNote}`
+      ? pending.length === 0
+        ? `${provenScopeSentence()}${buildNote}`
+        : `${buildNote.trim()}${pendingNote}`
       : `${buildNote.trim()} The running worker did not prove: ${missing
           .map((cap) => cap.label)
           .join(", ")}. The product's copy promises ${missing
           .map((cap) => cap.promise)
           .join(
             "; and ",
-          )}. Either the image predates the feature, it does not publish the proof, or that capability is switched off on this worker — rebuild and redeploy the worker, or turn the capability on, then re-check.`;
+          )}. Either the image predates the feature, it does not publish the proof, or that capability is switched off on this worker — rebuild and redeploy the worker, or turn the capability on, then re-check.${unfinishedNote}${pendingNote}`;
 
   // OCR: `ready` is healthy; `not-configured` means probed-and-absent — a caveat only
   // when OCR is actually opted into (else "off" is a fine choice); not observable from
@@ -2032,7 +2062,10 @@ export function collectWebOperationsSnapshot(
     ...(opts.aiSpend ? { aiSpend: opts.aiSpend } : {}),
     ...(opts.daemonLiveness ? { daemonLiveness: opts.daemonLiveness } : {}),
     ...(provenCapabilitiesFrom(opts.daemonLiveness)
-      ? { workerCapabilities: provenCapabilitiesFrom(opts.daemonLiveness)! }
+      ? {
+          workerCapabilities: provenCapabilitiesFrom(opts.daemonLiveness)!,
+          workerUnproved: opts.daemonLiveness!,
+        }
       : {}),
     ...(opts.daemonLiveness?.observed && opts.daemonLiveness.fingerprint
       ? { workerFingerprint: opts.daemonLiveness.fingerprint }
@@ -2138,7 +2171,10 @@ export function collectOperatorProbeSnapshot(
     guardrails: runtime.guardrails,
     ...(opts.daemonLiveness ? { daemonLiveness: opts.daemonLiveness } : {}),
     ...(provenCapabilitiesFrom(opts.daemonLiveness)
-      ? { workerCapabilities: provenCapabilitiesFrom(opts.daemonLiveness)! }
+      ? {
+          workerCapabilities: provenCapabilitiesFrom(opts.daemonLiveness)!,
+          workerUnproved: opts.daemonLiveness!,
+        }
       : {}),
     ...(opts.cleanupEvidence ? { cleanupEvidence: opts.cleanupEvidence } : {}),
     ...(opts.aiSpend ? { aiSpend: opts.aiSpend } : {}),

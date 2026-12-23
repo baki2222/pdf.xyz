@@ -1,6 +1,7 @@
 /**
- * The entry file of the process that reads one visitor's PDF
- * (`node … --import tsx … child-entry.ts`, started by `./runner` alone).
+ * The entry file of the process that reads one visitor's PDF, started by
+ * `./runner` alone: in the image as the plain JavaScript file made from it
+ * (`./bundle`), anywhere else as it is, through tsx.
  *
  * It wires the PLAIN deps builders, the ones that run where they are called.
  * The daemon wires the isolated ones (`./deps`), which come here; using those
@@ -8,19 +9,15 @@
  */
 import { PdfEngineError } from "@/lib/pdf/engine";
 import { countPdfPages } from "@/lib/pdf/page-count";
-import { pdfOfficeExportDeps } from "../pdf-office-export/native";
-import { runPdfOfficeExport } from "../pdf-office-export/engine";
-import { loadNodeCanvas, loadNodePdfjs } from "../pdf-office-export/pdfjs-node";
 import { opensWithoutPassword } from "../ocr-encryption-probe";
 import { stripInvisibleText } from "../strip-invisible-text";
-import { tableExtractDeps } from "../table-extract/native";
-import { runTableExtract } from "../table-extract/engine";
 import {
   serveIsolatedJob,
   type IsolatedTasks,
   type TaskResult,
 } from "./child-main";
 import { encryptionToWire } from "./encryption-wire";
+import type { Preload } from "./limits";
 import type { Refused } from "./protocol";
 
 /** An engine's run, its bytes taken out to travel as a file. */
@@ -52,8 +49,14 @@ const asFile = (value: unknown): TaskResult => ({
 // The engines below are loaded by the job that needs one: with them here,
 // every spare would load Compress to read a table.
 const TASKS: Required<IsolatedTasks> = {
-  "office-export": async (input, { tool, sheetPerPage }) =>
-    apart(
+  "office-export": async (input, { tool, sheetPerPage }) => {
+    const [{ pdfOfficeExportDeps }, { runPdfOfficeExport }] = await Promise.all(
+      [
+        import("../pdf-office-export/native"),
+        import("../pdf-office-export/engine"),
+      ],
+    );
+    return apart(
       await runPdfOfficeExport(
         tool,
         input(),
@@ -61,13 +64,19 @@ const TASKS: Required<IsolatedTasks> = {
         undefined,
         { sheetPerPage },
       ),
-    ),
-  "table-extract": async (input, { combine }) =>
-    apart(
+    );
+  },
+  "table-extract": async (input, { combine }) => {
+    const [{ tableExtractDeps }, { runTableExtract }] = await Promise.all([
+      import("../table-extract/native"),
+      import("../table-extract/engine"),
+    ]);
+    return apart(
       await runTableExtract(input(), tableExtractDeps(process.env), undefined, {
         combine,
       }),
-    ),
+    );
+  },
   "strip-invisible-text": async (input) => {
     const { bytes, ...value } = await stripInvisibleText(input());
     return { value, output: bytes };
@@ -184,20 +193,24 @@ const TASKS: Required<IsolatedTasks> = {
 /**
  * What a job loads anyway, loaded before the job arrives. Only a head start:
  * where pdf.js or its canvas is missing, the jobs that need it say so
- * themselves, and Excel and Extract Tables do not need it.
+ * themselves, and a child without them loads them when its job does.
  */
-async function preload(): Promise<void> {
+async function preload(what: Preload): Promise<void> {
+  await import("pdf-lib");
+  await import("@/lib/pdf/page-tree");
+  if (what !== "pdfjs") return;
+  const { loadNodeCanvas, loadNodePdfjs } =
+    await import("../pdf-office-export/pdfjs-node");
   await loadNodePdfjs();
   // pdf.js reads pages in this file, on this thread, under Node.
   await import(
     // @ts-expect-error pdfjs-dist ships no types for its worker file.
     "pdfjs-dist/legacy/build/pdf.worker.mjs"
   );
-  await import("pdf-lib");
-  await import("@/lib/pdf/page-tree");
   loadNodeCanvas();
+  await import("../pdf-office-export/engine");
 }
 
 void serveIsolatedJob(TASKS, {
-  preload: () => preload().catch(() => {}),
+  preload: () => preload(process.argv[2] as Preload).catch(() => {}),
 }).catch(() => process.exit(1));

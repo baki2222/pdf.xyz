@@ -286,6 +286,42 @@ export async function runningWorkerEnforcesAiReadCap(
 }
 
 /**
+ * What an ADMISSION gate judges, which is a little more than what a page may
+ * offer. A worker that has just started takes jobs while it proves
+ * (`daemon/warm-start.ts`), and names what it has still to prove. An image
+ * that names a capability carries it: the gates are there for the image built
+ * BEFORE a feature, which drops the option without a word, and that image
+ * cannot name it. So a person who had the option on the page when a deploy
+ * began is not turned away for the minute its proof takes.
+ *
+ * It is the one way in which the page and the gate below differ: the gate may
+ * take what the page has not offered yet, never the reverse.
+ *
+ * Never for a price ({@link runningWorkerEnforcesAiReadCap}), and not for a
+ * proof that threw or never ended (`failed`): that worker has no answer, and
+ * none is coming.
+ */
+async function readLivenessForAdmission(
+  env: EnvSource,
+  deps: HeartbeatRedisDeps,
+): Promise<HeartbeatLiveness> {
+  const liveness = await readWorkerHeartbeatLiveness(env, deps);
+  const { capabilities, pending = [] } = liveness;
+  if (!liveness.observed || !capabilities) return liveness;
+  return {
+    ...liveness,
+    capabilities: {
+      ...capabilities,
+      ...Object.fromEntries(
+        pending
+          .filter((key) => typeof capabilities[key] === "boolean")
+          .map((key) => [key, true]),
+      ),
+    },
+  };
+}
+
+/**
  * May a translate job that asks for OCR run on the worker this liveness
  * describes (audit translate-pdf#3)? ONE pure predicate, read by BOTH the
  * panel's offer (`GET /api/worker/status`) and the admission gate
@@ -356,7 +392,7 @@ export async function runningWorkerTranslatesScans(
   deps: HeartbeatRedisDeps = {},
 ): Promise<TranslateScanAdmission> {
   return translateScanAdmission(
-    await readWorkerHeartbeatLiveness(env, deps),
+    await readLivenessForAdmission(env, deps),
     languages,
   );
 }
@@ -426,9 +462,7 @@ export async function runningWorkerSummarizesPages(
   env: EnvSource = process.env,
   deps: HeartbeatRedisDeps = {},
 ): Promise<boolean> {
-  return liveWorkerSummarizesPages(
-    await readWorkerHeartbeatLiveness(env, deps),
-  );
+  return liveWorkerSummarizesPages(await readLivenessForAdmission(env, deps));
 }
 
 /**
@@ -463,7 +497,7 @@ export async function runningWorkerTranslatesPageRanges(
   deps: HeartbeatRedisDeps = {},
 ): Promise<boolean> {
   return liveWorkerTranslatesPageRanges(
-    await readWorkerHeartbeatLiveness(env, deps),
+    await readLivenessForAdmission(env, deps),
   );
 }
 
@@ -495,7 +529,7 @@ export async function runningWorkerReadsCsvImportOptions(
   deps: HeartbeatRedisDeps = {},
 ): Promise<boolean> {
   return liveWorkerReadsCsvImportOptions(
-    await readWorkerHeartbeatLiveness(env, deps),
+    await readLivenessForAdmission(env, deps),
   );
 }
 
@@ -573,7 +607,7 @@ export async function runningWorkerProves(
   env: EnvSource = process.env,
   deps: HeartbeatRedisDeps = {},
 ): Promise<boolean> {
-  return liveWorkerProves(await readWorkerHeartbeatLiveness(env, deps), key);
+  return liveWorkerProves(await readLivenessForAdmission(env, deps), key);
 }
 
 /** The admission gate's question, read from the broker. See {@link liveWorkerOcrsWithOwnerPassword}. */
@@ -582,7 +616,7 @@ export async function runningWorkerOcrsWithOwnerPassword(
   deps: HeartbeatRedisDeps = {},
 ): Promise<boolean> {
   return liveWorkerOcrsWithOwnerPassword(
-    await readWorkerHeartbeatLiveness(env, deps),
+    await readLivenessForAdmission(env, deps),
   );
 }
 
@@ -591,5 +625,5 @@ export async function runningWorkerRendersHtmlZip(
   env: EnvSource = process.env,
   deps: HeartbeatRedisDeps = {},
 ): Promise<boolean> {
-  return liveWorkerRendersHtmlZip(await readWorkerHeartbeatLiveness(env, deps));
+  return liveWorkerRendersHtmlZip(await readLivenessForAdmission(env, deps));
 }

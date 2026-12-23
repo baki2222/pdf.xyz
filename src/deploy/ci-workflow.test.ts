@@ -231,11 +231,18 @@ describe("publish workflow deploys what it pushed, and verifies at the wire", ()
   it("holds until the wire serves both identities, and fails loudly otherwise", () => {
     // Equality against served values — not "the deploy API said 200", and not
     // "the value changed" (a full-cache rebuild legitimately changes nothing).
-    expect(publish).toMatch(
-      /_next\/static\/\$\{WEB_BUILD_ID\}\/_buildManifest\.js/,
+    // The hold itself is a script since 2026-12-23, run and judged in
+    // `deploy-hold.test.ts`; here, that the step runs it, last, on both.
+    const run = publish
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l.startsWith("node scripts/deploy-hold.mjs"));
+    expect(run).toEqual([
+      'node scripts/deploy-hold.mjs --web="${WEB_BUILD_ID}" --worker="${WORKER_FP}"',
+    ]);
+    expect(publish.indexOf(run[0]!)).toBeGreaterThan(
+      publish.indexOf('restart?latest=true"'),
     );
-    expect(publish).toMatch(/Running build \$\{WORKER_FP\}/);
-    expect(publish).toMatch(/::error::deploy did not reach the wire/);
   });
 });
 

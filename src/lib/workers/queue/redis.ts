@@ -19,9 +19,10 @@
  *                     FIFO); `…:active` → ZSET of in-flight jobIds scored by lease
  *                     expiry, for redelivery.
  *
- * Concurrency (Phase 21 — atomic transitions): the atomic dequeue (`RPOP …:ready`)
- * and the atomic redelivery hand-off (`ZREM …:active`, whose returned count elects
- * a single winner) remain the entry-point mutual-exclusion points, and record
+ * Concurrency (Phase 21 — atomic transitions): the atomic dequeue (`RPOP …:ready`,
+ * which leaves a ticket in `…:delayed` until the claim is committed) and the
+ * atomic redelivery hand-off (`ZREM …:active`, whose returned count elects a
+ * single winner) remain the entry-point mutual-exclusion points, and record
  * creation (`enqueue`/`submit`) still uses MULTI/EXEC so a job never lands
  * half-written. Every *state transition* — the claim commit, heartbeat, advance,
  * complete, fail, cancel, expire, and the redelivery requeue — now runs as a single
@@ -81,6 +82,7 @@ import {
 } from "./redis-client";
 import {
   runTransition,
+  TAKE_NEXT,
   statusCsv,
   NO_ATTEMPT,
   type AtomicOutcome,
@@ -295,6 +297,13 @@ export function createRedisQueue(
     ]);
   };
 
+  /** A dequeued id that is not claimable: drop its ticket. Best effort, by design. */
+  const dropTicket = async (jobId: string): Promise<void> => {
+    // If this answer is lost the ticket comes due, the id is dequeued once more,
+    // and lands here again.
+    await runTransition(client, "dropTicket", keysFor(jobId), [jobId]);
+  };
+
   return {
     id: "redis",
 
@@ -371,8 +380,8 @@ export function createRedisQueue(
       const effectiveLeaseMs = grantedLeaseMs(options.leaseMs, config);
 
       // 1. Redelivery sweep: return jobs whose lease expired to the ready list.
-      // ZREM is the atomic hand-off — only the claimer whose ZREM removes the
-      // member (count 1) owns the requeue, so two claimers can't both requeue it.
+      // The script's ZREM is the atomic hand-off: only the claimer whose ZREM
+      // removes the member owns the requeue, so two claimers can't both requeue it.
       const expiredRes = await client.command([
         "ZRANGEBYSCORE",
         k("active"),
@@ -383,14 +392,17 @@ export function createRedisQueue(
       const expired = Array.isArray(expiredRes.value) ? expiredRes.value : [];
       for (const entry of expired) {
         if (typeof entry !== "string") continue;
-        const won = await client.command(["ZREM", k("active"), entry]);
-        if (!won.ok) return UNAVAILABLE();
-        if (Number(won.value) !== 1) continue; // another claimer won it
-        const jobRes = await loadJob(entry);
-        if (!jobRes.ok) continue; // expired/corrupt — already removed from active
-        if (!canRedeliver(jobRes.value.status)) continue; // terminal — just drop it
+        const raw = await client.command(["GET", k("job", entry)]);
+        if (!raw.ok) return UNAVAILABLE();
+        const current = parseJson<Job>(raw.value);
+        if (!current || !canRedeliver(current.status)) {
+          // Expired, corrupt or already finished: nothing to deliver, just forget it.
+          const gone = await client.command(["ZREM", k("active"), entry]);
+          if (!gone.ok) return UNAVAILABLE();
+          continue;
+        }
         const requeued: Job = {
-          ...jobRes.value,
+          ...current,
           status: "queued",
           progress: 0,
           updatedAt: iso(nowMs),
@@ -403,19 +415,20 @@ export function createRedisQueue(
           client,
           "redeliver",
           keysFor(entry),
-          [JSON.stringify(requeued), ttl, entry],
+          [JSON.stringify(requeued), ttl, entry, String(nowMs)],
         );
         if (outcome === "unavailable") return UNAVAILABLE();
-        // invalid_state/missing_job: the job changed under us (already terminal);
-        // the ZREM above removed it from `active`, so there is nothing more to do.
+        // invalid_state/missing_job: the job changed under us (finished, renewed,
+        // or redelivered by another claimer), so there is nothing more to do.
       }
 
       // 1.5. Promotion sweep: move due parked jobs (delayed requeues whose
-      // visible-at has passed) onto the ready list. Same atomic hand-off as the
-      // redelivery sweep above — only the claimer whose ZREM removes the member
-      // owns the promotion, so two claimers can't both list it. A parked job
-      // that is NOT yet due simply stays in the ZSET, which is what lets the
-      // runnable job behind it be claimed instead.
+      // visible-at has passed, and dequeued jobs whose claim never finished) onto
+      // the ready list. Same atomic hand-off as the redelivery sweep above — only
+      // the claimer whose ZREM removes the member owns the promotion, so two
+      // claimers can't both list it. A parked job that is NOT yet due simply stays
+      // in the ZSET, which is what lets the runnable job behind it be claimed
+      // instead.
       const dueRes = await client.command([
         "ZRANGEBYSCORE",
         k("delayed"),
@@ -426,17 +439,24 @@ export function createRedisQueue(
       const due = Array.isArray(dueRes.value) ? dueRes.value : [];
       for (const entry of due) {
         if (typeof entry !== "string") continue;
-        const won = await client.command(["ZREM", k("delayed"), entry]);
-        if (!won.ok) return UNAVAILABLE();
-        if (Number(won.value) !== 1) continue; // another claimer promoted it
-        const listed = await client.command(["LPUSH", k("ready"), entry]);
-        if (!listed.ok) return UNAVAILABLE();
+        const outcome = await runTransition(client, "promote", keysFor(entry), [
+          entry,
+        ]);
+        if (outcome === "unavailable") return UNAVAILABLE();
         // A stale id (job canceled/expired while parked) is harmless here: the
         // claim below loads the record, sees a non-queued status, and drops it.
       }
 
-      // 2. Claim the oldest queued job. RPOP is the atomic dequeue.
-      const pop = await client.command(["RPOP", k("ready")]);
+      // 2. Claim the oldest queued job. RPOP is the atomic dequeue; the ticket it
+      // leaves lists the job again if this claim gets no further than here.
+      const pop = await client.command([
+        "EVAL",
+        TAKE_NEXT,
+        "2",
+        k("ready"),
+        k("delayed"),
+        String(nowMs + effectiveLeaseMs),
+      ]);
       if (!pop.ok) return UNAVAILABLE();
       if (typeof pop.value !== "string")
         return queueOk<ClaimedJob | null>(null);
@@ -444,16 +464,19 @@ export function createRedisQueue(
 
       const jobRes = await loadJob(jobId);
       if (!jobRes.ok) {
+        if (jobRes.error.reason !== "not_found") return jobRes;
         // The record expired between enqueue and claim; nothing claimable here.
-        return jobRes.error.reason === "not_found"
-          ? queueOk<ClaimedJob | null>(null)
-          : jobRes;
+        await dropTicket(jobId);
+        return queueOk<ClaimedJob | null>(null);
       }
       const job = jobRes.value;
       // A claimable id is always `queued` (submit and redelivery both leave it so).
       // Anything else — a job canceled mid-flight, or a stale duplicate id — is
       // dropped rather than re-terminalized through an illegal transition.
-      if (job.status !== "queued") return queueOk<ClaimedJob | null>(null);
+      if (job.status !== "queued") {
+        await dropTicket(jobId);
+        return queueOk<ClaimedJob | null>(null);
+      }
 
       const specRes = await loadSpec(jobId);
       if (!specRes.ok) return specRes;
@@ -515,6 +538,7 @@ export function createRedisQueue(
       if (outcome !== "applied") {
         // Canceled/changed in the race window: the racing writer won and the job is
         // no longer claimable. Deterministic and safe — drop it, claim nothing.
+        await dropTicket(jobId);
         return queueOk<ClaimedJob | null>(null);
       }
       return queueOk<ClaimedJob | null>({
@@ -568,10 +592,14 @@ export function createRedisQueue(
         progress: update.progress ?? job.progress,
         updatedAt: iso(now()),
       };
-      // Legal source states: those the target status is reachable from, or (for a
-      // progress-only advance) the actively-leased states.
-      const allowed = update.status
-        ? sourceStatusesFor(update.status)
+      // Legal source states: the actively-leased ones, and of those only the ones
+      // the target status is reachable from. The state machine also lets a
+      // `queued` job start, but an advance written after the job was listed again
+      // (the request was held up, and its lease lapsed) would take it out of
+      // every list.
+      const { status } = update;
+      const allowed = status
+        ? RUNNING_STATUSES.filter((from) => canTransition(from, status))
         : RUNNING_STATUSES;
       const outcome = await runTransition(client, "advance", keysFor(jobId), [
         JSON.stringify(next),

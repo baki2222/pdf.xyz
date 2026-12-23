@@ -169,7 +169,7 @@ const REASON_COPY: Record<AlertReason, string> = {
   "worker-capability-missing":
     "The running worker image does not carry a capability the product's copy promises",
   "worker-capability-unknown":
-    "No worker answered, so what the running image can do is unknown",
+    "What the running image can do is unknown: no worker answered, or one that has just started is still proving it",
   "loop-errors": "The last worker loop hit queue/transient errors",
   "liveness-observed": "A fresh worker heartbeat is visible",
   "liveness-stale": "The worker heartbeat has gone stale",

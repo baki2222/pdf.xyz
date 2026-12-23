@@ -19,7 +19,7 @@ import {
 } from "@/lib/jobs/translate-pages";
 import {
   hasTranslatableText,
-  translatePageBlocks,
+  translatePageBlockSteps,
   tallySentPages,
   type TranslateExtracted,
   type TranslateExtractor,
@@ -59,6 +59,7 @@ import {
   type TranslateSourceLanguage,
 } from "@/lib/jobs/translate-pdf";
 import type { AiProvider, AiCompletionResult, AiUsage } from "../ai/provider";
+import { inTurns } from "../breathe";
 import { clampOutputTokens } from "../ai/output-budget";
 import {
   TRANSLATE_DEFAULT_MAX_OUTPUT_TOKENS,
@@ -177,10 +178,17 @@ export interface TranslatePdfDeps {
   }) => Promise<TranslatePdfResult>;
   /**
    * The targets this worker has PROVEN it can print (`./pdf-capability`), or
-   * null while the proof has not settled. A language not in the set gets no
-   * PDF (`unproven_language`) — the renderer is never asked to guess.
+   * null when there is no proof to wait for. A language not in the set gets
+   * no PDF (`unproven_language`): the renderer is never asked to guess. Must
+   * not reject: it is asked after every paid call.
    */
-  languages: () => ReadonlySet<TranslateLanguage> | null;
+  languages: (
+    signal?: AbortSignal,
+    language?: TranslateLanguage,
+  ) =>
+    | ReadonlySet<TranslateLanguage>
+    | null
+    | Promise<ReadonlySet<TranslateLanguage> | null>;
 }
 
 /**
@@ -722,8 +730,8 @@ export async function runTranslate(
   // goes to the model in place of its `text`: the reading-order gate runs
   // HERE, once, at the point of consumption (`./reading-order`). Every bound
   // below still weighs `text`.
-  const { blocks: pageBlocks, outcomes: readingOutcomes } = translatePageBlocks(
-    extracted.pages,
+  const { blocks: pageBlocks, outcomes: readingOutcomes } = await inTurns(
+    translatePageBlockSteps(extracted.pages),
   );
 
   // NO PAGE STRUCTURE ⇒ NO SAFE SPLIT. Some callers hand over text with no
@@ -1124,7 +1132,8 @@ export async function runTranslate(
   // with and without this dependency).
   let pdf: Uint8Array | undefined;
   let pdfMeta: TranslatePdfMeta;
-  const proven = deps.pdf?.languages() ?? null;
+  const proven =
+    (await deps.pdf?.languages(signal, options.targetLanguage)) ?? null;
   if (!deps.pdf) {
     pdfMeta = { rendered: false, reason: "no_renderer" };
   } else if (proven === null || !proven.has(options.targetLanguage)) {

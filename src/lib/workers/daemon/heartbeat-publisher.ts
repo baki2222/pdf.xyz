@@ -21,6 +21,11 @@ import {
   type Provers,
   type ProvedSource,
 } from "./proved-capabilities";
+import {
+  createWarmStart,
+  type WarmStart,
+  type WarmStartOptions,
+} from "./warm-start";
 
 type Env = Record<string, string | undefined>;
 
@@ -41,6 +46,11 @@ export interface DaemonHeartbeatOptions {
   readonly dir?: string;
   readonly provers?: Provers;
   readonly deps?: HeartbeatRedisDeps;
+  /**
+   * Prove beside the jobs instead of before them (`./warm-start`): nothing
+   * is proved when this returns, and every beat says what is proved by then.
+   */
+  readonly beside?: Pick<WarmStartOptions, "log" | "limitMs" | "yieldMs">;
 }
 
 export interface DaemonHeartbeat {
@@ -49,18 +59,55 @@ export interface DaemonHeartbeat {
     readonly source: ProvedSource;
     readonly cacheWritten?: boolean;
   };
+  /** Only with `beside`: the proofs, not started. */
+  readonly warm?: WarmStart;
 }
 
 export async function buildDaemonHeartbeat(
   opts: DaemonHeartbeatOptions,
 ): Promise<DaemonHeartbeat> {
+  const key =
+    opts.fingerprint !== undefined
+      ? { fingerprint: opts.fingerprint, run: opts.run }
+      : null;
+  const spec = {
+    mode: opts.heartbeatMode,
+    ...(opts.release !== undefined ? { release: opts.release } : {}),
+    ...(opts.fingerprint !== undefined
+      ? { fingerprint: opts.fingerprint }
+      : {}),
+    ...(opts.deps !== undefined ? { deps: opts.deps } : {}),
+  };
+  if (opts.beside) {
+    const warm = createWarmStart({
+      ...opts.beside,
+      env: opts.env,
+      key,
+      ...(opts.dir !== undefined ? { dir: opts.dir } : {}),
+      ...(opts.provers !== undefined ? { provers: opts.provers } : {}),
+    });
+    const current = () => {
+      const { proved, pending, failed } = warm.now();
+      return {
+        capabilities: { ...emptyCapabilities(), ...opts.runtime, ...proved },
+        pending,
+        failed,
+      };
+    };
+    return {
+      proofs: { source: "none" },
+      warm,
+      publisher: createHeartbeatPublisher(opts.env, {
+        ...spec,
+        ...current(),
+        current,
+      }),
+    };
+  }
   const resolved = await resolveProvedCapabilities({
     mode: opts.mode,
     env: opts.env,
-    key:
-      opts.fingerprint !== undefined
-        ? { fingerprint: opts.fingerprint, run: opts.run }
-        : null,
+    key,
     ...(opts.dir !== undefined ? { dir: opts.dir } : {}),
     ...(opts.provers !== undefined ? { provers: opts.provers } : {}),
   });
@@ -69,14 +116,6 @@ export async function buildDaemonHeartbeat(
     ...(resolved.cacheWritten !== undefined
       ? { cacheWritten: resolved.cacheWritten }
       : {}),
-  };
-  const spec = {
-    mode: opts.heartbeatMode,
-    ...(opts.release !== undefined ? { release: opts.release } : {}),
-    ...(opts.fingerprint !== undefined
-      ? { fingerprint: opts.fingerprint }
-      : {}),
-    ...(opts.deps !== undefined ? { deps: opts.deps } : {}),
   };
   if (resolved.capabilities === null) {
     // Cold readiness probe: no proof from this image in this container yet.

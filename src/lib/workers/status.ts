@@ -110,6 +110,13 @@ export interface WorkerStatus {
    */
   pipeline: PipelineSummary;
   /**
+   * The observed worker started a moment ago and has still to prove some of
+   * what it offers (`daemon/warm-start.ts`): a flag below that reads `false`
+   * may be true in a minute. A page asks again while this is `true`; it never
+   * offers on the strength of it. Absent when every proof has answered.
+   */
+  proving?: true;
+  /**
    * Whether Translate PDF may offer to recognise a scan on the worker before
    * translating it (audit translate-pdf#3). True only when an OBSERVED
    * heartbeat proves both halves: `translateOcr` (this image's translate

@@ -332,7 +332,7 @@ export function contentTokens(src: string): Token[] {
       if (j === i) j = i + 1;
       const word = src.slice(i, j);
       i = j;
-      if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(word)) push({ kind: "other" });
+      if (/^[+-]?(\d+(?:\.\d*)?|\.\d+)$/.test(word)) push({ kind: "other" });
       else if (word === "true" || word === "false" || word === "null")
         push({ kind: "other" });
       else {

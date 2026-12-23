@@ -224,7 +224,7 @@ jobs:
           TS
           WORKER_FP=$(docker run --rm -v /tmp/fp.ts:/app/fp.ts ${WORKER_IMAGE}:latest node_modules/.bin/tsx fp.ts)
           echo "expecting web BUILD_ID=${WEB_BUILD_ID} worker fingerprint=${WORKER_FP}"
-          # A poll for a malformed value would wait ten minutes to report a
+          # A poll for a malformed value would wait out the hold to report a
           # parse bug as a deploy failure — refuse it up front.
           case "${WEB_BUILD_ID}" in
             *[!A-Za-z0-9_-]*|"") echo "::error::web BUILD_ID did not parse"; exit 1;;
@@ -245,23 +245,9 @@ jobs:
 
           # Hold until BOTH tiers serve this run's identities. An unknown
           # BUILD_ID manifest is a 404 (measured in both directions), and the
-          # worker heartbeat publishes its image's source fingerprint.
-          web_ok=""; worker_ok=""
-          for i in $(seq 1 60); do
-            if [ -z "${web_ok}" ] && curl -fsS -o /dev/null "https://pdf.xyz/_next/static/${WEB_BUILD_ID}/_buildManifest.js" 2>/dev/null; then
-              web_ok=yes; echo "web serves BUILD_ID ${WEB_BUILD_ID} (t=$((i*10))s)"
-            fi
-            if [ -z "${worker_ok}" ] && curl -fsS "https://pdf.xyz/api/worker/operations" 2>/dev/null | grep -q "Running build ${WORKER_FP}"; then
-              worker_ok=yes; echo "worker heartbeat publishes ${WORKER_FP} (t=$((i*10))s)"
-            fi
-            if [ -n "${web_ok}" ] && [ -n "${worker_ok}" ]; then break; fi
-            sleep 10
-          done
-          if [ -z "${web_ok}" ] || [ -z "${worker_ok}" ]; then
-            echo "::error::deploy did not reach the wire in 10 minutes (web=${web_ok:-no} worker=${worker_ok:-no}); the wire currently says:"
-            curl -sS "https://pdf.xyz/api/worker/operations" | grep -o "Running build [a-f0-9]*" || true
-            exit 1
-          fi
+          # worker heartbeat publishes its image's source fingerprint. How long,
+          # and which part of the worker's restart it is waiting for: the script.
+          node scripts/deploy-hold.mjs --web="${WEB_BUILD_ID}" --worker="${WORKER_FP}"
           # WAS "both tiers serve the build this run pushed — merged IS shipped".
           # The web half earns that: BUILD_ID is the build's own identity. The
           # worker half does not. Its fingerprint is a hash of the source the
