@@ -481,6 +481,103 @@ describe("a codec picture in a print colour space", () => {
   });
 });
 
+/**
+ * CalRGB and CalGray are RGB and gray, so nothing was said, but pdf.js runs a
+ * codec picture's samples through the calibration: until 2026-12-23 most
+ * pixels of a lossless JPEG 2000 image moved and the results did not name it.
+ */
+describe("a codec picture in a calibrated colour space", () => {
+  const { jpx, g4 } = CODEC_IMAGES;
+  const gray = { ...jpx, data: JPX_GRAY16 };
+  const deviceGray = { ...gray, dict: { ColorSpace: "DeviceGray" } };
+  const WhitePoint = [0.9505, 1, 1.089];
+  const calRgb = [
+    "CalRGB",
+    {
+      WhitePoint,
+      Gamma: [2.2, 2.2, 2.2],
+      Matrix: [0.4124, 0.2126, 0.0193, 0.3576, 0.7152, 0.1192].concat([
+        0.1805, 0.0722, 0.9505,
+      ]),
+    },
+  ];
+  const calGray = ["CalGray", { WhitePoint, Gamma: 2.2 }];
+  const icc = (ctx: PDFContext, N: number, Alternate: unknown) => [
+    "ICCBased",
+    ctx.register(
+      ctx.stream(new Uint8Array(128), {
+        N,
+        Alternate: Alternate as string,
+      }),
+    ),
+  ];
+  const run = (base: CodecImage, space: (ctx: PDFContext) => unknown[]) =>
+    only((ctx) => {
+      const stream = codecStream(ctx, base);
+      stream.dict.set(
+        PDFName.of("ColorSpace"),
+        ctx.obj(space(ctx) as Parameters<PDFContext["obj"]>[0]),
+      );
+      return stream;
+    });
+  const RGB_NOTE = (space: string) =>
+    `Converted from ${space} to RGB for the PNG, so its colours can differ from print and from other viewers`;
+
+  it("JPEG 2000 in CalRGB changes, and says so", async () => {
+    const { image, png } = await run(jpx, () => calRgb);
+    expect(image.colorSpace).toBe("CalRGB (JPEG 2000)");
+    // The stored pixel is (200, 120, 40); the other quadrants are primaries.
+    expect(quadrant(60, 40)).toEqual([200, 120, 40]);
+    expect(png.at(60, 40)).not.toEqual([200, 120, 40]);
+    png.at(60, 40).forEach((v, c) => {
+      expect(Math.abs(v - [200, 120, 40][c]!)).toBeLessThan(16);
+    });
+    expect(image.note).toBe(RGB_NOTE("CalRGB"));
+  });
+
+  it("JPEG 2000 in CalGray changes, stays gray, and says so", async () => {
+    const plain = await only(deviceGray);
+    expect(plain.png.at(40, 5)).toEqual([0xab]);
+    expect(plain.image.note).not.toMatch(/Converted/);
+    const { image, png } = await run(gray, () => calGray);
+    expect(png.channels).toBe(1);
+    expect(png.at(40, 5)).not.toEqual([0xab]);
+    expect(image.note).toBe(
+      "Converted from CalGray to plain gray for the PNG, so its shades can differ from print and from other viewers; Saved at 8 bits per channel; the PDF stores 16",
+    );
+  });
+
+  it("so does one that reaches it through a palette or a profile's alternate", async () => {
+    const table = Uint8Array.from(
+      { length: 768 },
+      (_, i) => [200, 120, 40][i % 3]!,
+    );
+    const palette = await run(gray, (ctx) => [
+      "Indexed",
+      calRgb,
+      255,
+      ctx.register(ctx.stream(table)),
+    ]);
+    expect(palette.png.at(3, 3)).not.toEqual([200, 120, 40]);
+    expect(palette.image.note).toContain(RGB_NOTE("Indexed (CalRGB)"));
+    const profile = await run(jpx, (ctx) => icc(ctx, 3, calRgb));
+    expect(profile.png.at(60, 40)).not.toEqual([200, 120, 40]);
+    expect(profile.image.note).toBe(RGB_NOTE("ICCBased(3)"));
+  });
+
+  it("says nothing where no pixel changes", async () => {
+    for (const alternate of ["DeviceRGB", calGray]) {
+      const { image, png } = await run(jpx, (ctx) => icc(ctx, 3, alternate));
+      expect(wrong(png, quadrant)).toEqual([]);
+      expect(image.note).toBeUndefined();
+    }
+    // Black and white are fixed points of CalGray, and fax holds only those.
+    const { image, png } = await run(g4, () => calGray);
+    expect(wrong(png, (x, y) => [faxBlack(x, y) ? 0 : 1])).toEqual([]);
+    expect(image.note).toBeUndefined();
+  });
+});
+
 it("one PDF of every kind, in page order, the JPEG byte for byte", async () => {
   const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xd9, 1, 2, 3]);
   const pdf = await codecPdf([

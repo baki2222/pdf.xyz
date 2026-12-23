@@ -118,6 +118,35 @@ test("a PDF with one picture of each kind gives every one of them back", async (
   expect(watch.sent).toEqual([]);
 });
 
+test("a JPEG 2000 picture in calibrated colour is named as converted", async ({
+  page,
+}) => {
+  await page.goto("/tools/extract-images");
+  const input = fileInput(page);
+  await waitForHydration(input);
+  const calibrated = {
+    ...jpx,
+    dict: {
+      ...jpx.dict,
+      ColorSpace: ["CalRGB", { WhitePoint: [0.95, 1, 1.09], Gamma: [2, 2, 2] }],
+    },
+  };
+  await input.setInputFiles(
+    payload("calibrated.pdf", await codecPdf([jpx, calibrated])),
+  );
+  await page.getByRole("button", { name: /^extract images$/i }).click();
+  await expect(page.getByText("2 images extracted")).toBeVisible({
+    timeout: RESULT_TIMEOUT,
+  });
+  await expect(page.getByText("1 image saved with a caveat")).toBeVisible();
+  await expect(page.getByText(/^Converted from CalRGB to RGB/)).toBeVisible();
+  const zip = await saved(page, /^download zip/i);
+  expect(await wrongPixels(zip, "page-001-image-001.png", quadrant)).toBe(0);
+  expect(
+    await wrongPixels(zip, "page-002-image-001.png", quadrant),
+  ).toBeGreaterThan(0);
+});
+
 test("two scanned PDFs in a batch each give their pages", async ({ page }) => {
   await page.goto("/tools/extract-images");
   const input = fileInput(page);

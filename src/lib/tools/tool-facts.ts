@@ -1725,7 +1725,7 @@ function runnerFaq(tool: Tool): ToolFaqEntry[] {
         {
           question: "Are the images extracted at full quality?",
           answer:
-            "Yes. Each image is taken out of the file at its own resolution: a JPEG is saved byte for byte, and other images become lossless PNGs. A PNG differs from the stored picture in a few cases: CMYK and other print colours are converted to RGB, a JPEG 2000 image with more than 8 bits per channel is saved at 8, and a JPEG 2000 image too large for your browser is saved smaller. The results name each image this happened to.",
+            "Yes. Each image is taken out of the file at its own resolution: a JPEG is saved byte for byte, and other images become lossless PNGs. A PNG differs from the stored picture in a few cases: CMYK and other print colours are converted to RGB, a JPEG 2000 image in calibrated colour (CalRGB or CalGray) is converted to plain RGB or gray, a JPEG 2000 image with more than 8 bits per channel is saved at 8, and a JPEG 2000 image too large for your browser is saved smaller. The results name each image this happened to.",
         },
         {
           question: "Why are some images skipped?",

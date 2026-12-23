@@ -21,6 +21,8 @@
  *    skipped, so many scans gave nothing.
  *    A codec image in a spot colour, Lab or a palette over CMYK is converted
  *    to RGB too, with a note; plain samples in those spaces are skipped.
+ *    pdf.js also runs one in CalRGB or CalGray through its calibration, and
+ *    that is noted too; plain samples in those two keep their exact values.
  *  - Transparency travels with the pixels: an `/SMask`, a colour-key `/Mask`
  *    array or an explicit stencil `/Mask` becomes the PNG's alpha channel.
  *    Where it cannot be applied (a JPEG keeps its original bytes, or the mask
@@ -683,9 +685,34 @@ function pictureDecoder(assets: PdfjsAssets | undefined): PictureDecoder {
 const CMYK_NOTE =
   "Converted from CMYK to RGB for the PNG, so its colours can differ from print and from other viewers";
 
-/** Lab, Separation, DeviceN, and palettes over them or over CMYK. */
+/** Lab, Separation, DeviceN, CalRGB, and palettes over them or over CMYK. */
 const spaceNote = (label: string) =>
   `Converted from ${label} to RGB for the PNG, so its colours can differ from print and from other viewers`;
+
+/** CalGray, which comes out gray and not RGB. */
+const grayNote = (label: string) =>
+  `Converted from ${label} to plain gray for the PNG, so its shades can differ from print and from other viewers`;
+
+/** The CIE spaces pdf.js converts by formula, and their channel counts. */
+const CIE_CHANNELS: Record<string, number> = { CalGray: 1, CalRGB: 3, Lab: 3 };
+
+/**
+ * The channels of the CIE space pdf.js converts `cs` through, or 0 when it
+ * uses none: `cs` itself, a palette's base, or a profile's /Alternate, which
+ * pdf.js reads in place of the profile when the channel counts agree. Asked
+ * only about a picture pdf.js has decoded, so `cs` cannot refer to itself.
+ */
+function cieChannels(cs: PDFObject | undefined): number {
+  if (!(cs instanceof PDFArray)) return 0;
+  const head = cs.lookup(0);
+  const family = head instanceof PDFName ? nameStr(head) : "";
+  if (family === "Indexed" || family === "I") return cieChannels(cs.lookup(1));
+  if (family !== "ICCBased") return CIE_CHANNELS[family] ?? 0;
+  const profile = cs.lookup(1);
+  if (!(profile instanceof PDFRawStream)) return 0;
+  const channels = cieChannels(profile.dict.lookup(PDFName.of("Alternate")));
+  return channels === numberOf(profile.dict, "N") ? channels : 0;
+}
 
 const depthNote = (bits: number) =>
   `Saved at 8 bits per channel; the PDF stores ${bits}`;
@@ -800,6 +827,12 @@ async function decodeCodecImage(
   if (cmyk) notes.unshift(CMYK_NOTE);
   else if (declared && color.kind === "unsupported")
     notes.unshift(spaceNote(color.label));
+  else if (cieChannels(declared)) {
+    // Fax holds only black and white, which CalGray leaves as they are.
+    if (color.kind !== "gray") notes.unshift(spaceNote(color.label));
+    else if (codec === "JPXDecode" || picture.kind !== "gray1")
+      notes.unshift(grayNote(color.label));
+  }
   if (picture.width !== width || picture.height !== height)
     // pdf.js halves a JPEG 2000 image past what this browser's canvas holds.
     notes.push(

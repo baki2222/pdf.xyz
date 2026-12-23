@@ -3773,7 +3773,7 @@ export const guides: Guide[] = [
         id: "quality",
         heading: "Quality and what the page did to the picture",
         body: [
-          "JPEGs keep the PDF's own bytes, and RGB, grayscale and black-and-white images keep their exact pixels. A few images change on the way, and the results name each one under a caveat: CMYK and other print colours are converted to RGB, a JPEG 2000 image with more than 8 bits per channel is saved at 8, and one too large for your browser is saved smaller.",
+          "JPEGs keep the PDF's own bytes, and RGB, grayscale and black-and-white images keep their exact pixels. A few images change on the way, and the results name each one under a caveat: CMYK and other print colours are converted to RGB, a JPEG 2000 image in calibrated colour (CalRGB or CalGray) is converted to plain RGB or gray, a JPEG 2000 image with more than 8 bits per channel is saved at 8, and one too large for your browser is saved smaller.",
           "If the author shrank a photo before making the PDF, that smaller version is all the file has. The page's drawing instructions are not applied either: an image the page crops, rotates or flips is saved whole, in the orientation it was stored, and a colour profile the PDF assigns is not written into the saved file.",
         ],
       },
@@ -3782,7 +3782,7 @@ export const guides: Guide[] = [
       {
         question: "Will the extracted images keep their original quality?",
         answer:
-          "In most cases, yes. JPEGs are copied byte for byte, and RGB, grayscale and black-and-white images become lossless PNGs at native size. CMYK and other print colours are converted to RGB, and some JPEG 2000 images are saved at 8 bits per channel or at a smaller size; the results name each image this happened to. If the author shrank an image before making the PDF, that smaller version is all the file holds.",
+          "In most cases, yes. JPEGs are copied byte for byte, and RGB, grayscale and black-and-white images become lossless PNGs at native size. CMYK and other print colours are converted to RGB, and some JPEG 2000 images have their colours converted or are saved at 8 bits per channel or at a smaller size; the results name each image this happened to. If the author shrank an image before making the PDF, that smaller version is all the file holds.",
       },
       {
         question:
@@ -3804,7 +3804,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-29",
-    updated: "2026-12-22",
+    updated: "2026-12-23",
   },
   {
     slug: "how-to-reorder-pages-in-a-pdf",

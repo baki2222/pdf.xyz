@@ -66,7 +66,8 @@ import {
  *    and it is noted. Lab, Separation, DeviceN and the palettes are skipped as
  *    plain samples only: a JPEG 2000 or fax picture in one is converted to
  *    RGB with a note. pdf.js or a decoder that does not load costs only the
- *    images that need it (extract-images-offline.test.ts).
+ *    images that need it (extract-images-offline.test.ts). A JPEG 2000 picture
+ *    in CalRGB or CalGray is converted as well, and noted.
  *    Names are page-<p>-image-<n>.<ext>, both zero-padded to one width across
  *    the whole run, so they sort in page order. No literal example is quoted
  *    here: the pad width is a literal inside the extractor, not an exported
@@ -184,7 +185,7 @@ const content: ToolContent = {
     },
     {
       q: "Will the images keep their original quality?",
-      a: "The pixels do. Embedded JPEGs are copied byte for byte, and RGB, grayscale and black-and-white images become lossless PNGs at native size. A few change on the way, and the results name each one: a CMYK pixel image is converted to RGB, and so is a JPEG 2000 or fax picture in CMYK, a spot colour or Lab, so its colours can look different from print; a JPEG 2000 image with more than 8 bits per channel is saved at 8; and a JPEG 2000 image too large for your browser to decode whole is saved smaller, with both sizes given. A picture that comes out in a single colour carries a note too, because damaged fax data can decode to a plain white page. A colour profile the PDF assigns to an image is not written into the saved file (a JPEG keeps only what its own bytes contain), so colours can look different in profile-aware apps. The page's drawing instructions are not applied either: an image the page crops, rotates or flips is saved whole, in the orientation it was stored. If the author shrank an image before making the PDF, that smaller version is all the file holds.",
+      a: "The pixels do. Embedded JPEGs are copied byte for byte, and RGB, grayscale and black-and-white images become lossless PNGs at native size. A few change on the way, and the results name each one: a CMYK pixel image is converted to RGB, and so is a JPEG 2000 or fax picture in CMYK, a spot colour, Lab or CalRGB, so its colours can look different from print; a JPEG 2000 picture in CalGray is converted to plain gray; a JPEG 2000 image with more than 8 bits per channel is saved at 8; and a JPEG 2000 image too large for your browser to decode whole is saved smaller, with both sizes given. A picture that comes out in a single colour carries a note too, because damaged fax data can decode to a plain white page. A colour profile the PDF assigns to an image is not written into the saved file (a JPEG keeps only what its own bytes contain), so colours can look different in profile-aware apps. The page's drawing instructions are not applied either: an image the page crops, rotates or flips is saved whole, in the orientation it was stored. If the author shrank an image before making the PDF, that smaller version is all the file holds.",
     },
     {
       q: "Why were no images found at all?",
