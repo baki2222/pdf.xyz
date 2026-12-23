@@ -272,7 +272,10 @@ describe("text-drawing call sites", () => {
     // 55 since 2026-12-12 (#430): src/lib/pdf/edit.ts left the set when
     // its dead engine was deleted; the editor's export (editor-export.ts)
     // was already a member. Measured on the merge with main at #424.
-    expect(drawing.length).toBeLessThan(56);
+    // 56 since 2026-12-23: src/lib/workers/isolate/capability.ts, which
+    // draws the start-up proof's page through embedDrawingFont. It is the
+    // only file the branch adds that matches a TEXT_API pattern.
+    expect(drawing.length).toBeLessThan(57);
   });
 
   it("finds the modules that are known to draw text", () => {

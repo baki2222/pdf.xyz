@@ -25,9 +25,11 @@
  *
  * ── WHAT IT DOES NOT DO ─────────────────────────────────────────────────────
  *
- * It does not isolate the document from the process: pdf.js runs in the
- * daemon's own thread, like the pdf-lib repack Compress PDF's lossless path
- * runs. Its memory is bounded by the CALLER, before pdf.js decodes anything:
+ * It does not isolate the document from the process it is called in: pdf.js
+ * runs on that thread, and one page can hold it. On the daemon that process
+ * is never the daemon: since 2026-12-23 the engines that call this run in one
+ * of their own, with a wall clock and a memory limit (`../isolate/runner`).
+ * Memory is also bounded by the CALLER, before pdf.js decodes anything:
  * the page scan reads from the file what each page will decode and sets this
  * module's pixel ceiling (`maxImageSize`) per page from a byte budget
  * (`./page-scan`, `decodeBudgetPlan`). The other bounds are no system fonts,

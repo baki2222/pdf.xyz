@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { WorkerExecutor } from "../executor/executor";
 import type { ExecutorTick } from "../executor/types";
 import {
@@ -344,6 +344,37 @@ describe("createWorkerDaemon — heartbeat (Phase 30)", () => {
     }).run({ mode: "drain" });
     expect(beats).toBe(3);
     expect(summary).toMatchObject({ completed: 1, idle: 1, reason: "drained" });
+  });
+
+  it("keeps beating while ONE long job runs, and stops when it ends", async () => {
+    // Until 2026-12-23 the loop beat only between ticks: a job longer than
+    // three intervals made a healthy worker read as gone.
+    vi.useFakeTimers();
+    try {
+      let beats = 0;
+      let finish!: (tick: ExecutorTick) => void;
+      const daemon = createWorkerDaemon({
+        executor: {
+          runOnce: () => new Promise((resolve) => (finish = resolve)),
+          drain: async () => [],
+        } as unknown as WorkerExecutor,
+        heartbeat: () => {
+          beats += 1;
+        },
+        busyBeatMs: 1_000,
+      });
+      const run = daemon.run({ mode: "once" });
+      await vi.advanceTimersByTimeAsync(10_500);
+      // One at the start, then one a second.
+      expect(beats).toBe(11);
+      finish(tick("completed"));
+      await run;
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(beats).toBe(11);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("leaves the content-free log unchanged when no heartbeat hook is wired", async () => {

@@ -42,6 +42,8 @@ export const OCR_REFUSAL_KINDS = [
   "signed",
   "unreadable",
   "wrong-owner-password",
+  "took-too-long",
+  "too-much-memory",
   "restrictions-not-kept",
 ] as const;
 export type OcrRefusalKind = (typeof OCR_REFUSAL_KINDS)[number];
@@ -53,6 +55,8 @@ export type OcrRefusalKind = (typeof OCR_REFUSAL_KINDS)[number];
  */
 export const OCR_PRECHECK_REFUSAL_KINDS = [
   "wrong-owner-password",
+  "took-too-long",
+  "too-much-memory",
 ] as const satisfies readonly OcrRefusalKind[];
 
 /**
@@ -99,6 +103,14 @@ export const OCR_REFUSAL_MESSAGES: Record<OcrRefusalKind, string> = {
   // dictionary (`./ocr-owner-password`), so nothing was decrypted.
   "wrong-owner-password":
     "That password is not this PDF's owner password, so OCR was not run. Check it and try again. Nothing was processed.",
+  // Added 2026-12-23: Redo reads the whole upload before OCRmyPDF starts,
+  // in a process of its own (`./isolate/deps`). These say that process was
+  // stopped at its time or its memory limit, which the same file would meet
+  // again. A page OCRmyPDF itself was slow on is not this.
+  "took-too-long":
+    "This PDF took too long to read, so OCR was not run, and trying again would take just as long. Split it into smaller PDFs with Split PDF, then run OCR on each part. Nothing was processed.",
+  "too-much-memory":
+    "This PDF needed more memory than our server gives one file, so OCR was not run, and trying again would need just as much. Split it into smaller PDFs with Split PDF, then run OCR on each part. Nothing was processed.",
   // Added 2026-11-18 (review finding): OCR ran, but the searchable copy
   // could not be restricted like the upload (qpdf could not write it, or
   // the read-back found it restricted differently), so it was withheld.

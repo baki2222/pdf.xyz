@@ -81,7 +81,8 @@ import {
   provesPptxPictures,
   provesPptxPresentationChain,
 } from "@/lib/workers/pdf-office-export/capability";
-import { pdfOfficeExportDeps } from "@/lib/workers/pdf-office-export/native";
+import { isolatedPdfOfficeExportDeps } from "@/lib/workers/isolate/deps";
+import { provesIsolatedReading } from "@/lib/workers/isolate/capability";
 import { provesPptShowAndTemplateInputs } from "@/lib/workers/office-conversion/slide-inputs-capability";
 import { provesPptExportOptions } from "@/lib/workers/office-conversion/slide-export-capability";
 import { provesWordExportOptions } from "@/lib/workers/office-conversion/word-export-capability";
@@ -141,25 +142,32 @@ export const PROVED_CAPABILITIES = defineProvers({
     prove: () => provesPptxPresentationChain(),
     parse: bool,
   },
-  pptxPictures: { prove: () => provesPptxPictures(), parse: bool },
+  // In a process of its own, where the jobs run. No child can start: false.
+  pptxPictures: {
+    prove: async (env) => {
+      const { isolated } = isolatedPdfOfficeExportDeps(env);
+      return isolated ? provesPptxPictures(isolated) : false;
+    },
+    parse: bool,
+  },
   docxPictures: {
-    prove: (env) => provesDocxPictures(pdfOfficeExportDeps(env)),
+    prove: (env) => provesDocxPictures(isolatedPdfOfficeExportDeps(env)),
     parse: bool,
   },
   docxRunStyles: {
-    prove: (env) => provesDocxRunStyles(pdfOfficeExportDeps(env)),
+    prove: (env) => provesDocxRunStyles(isolatedPdfOfficeExportDeps(env)),
     parse: bool,
   },
   docxTables: {
-    prove: (env) => provesDocxTables(pdfOfficeExportDeps(env)),
+    prove: (env) => provesDocxTables(isolatedPdfOfficeExportDeps(env)),
     parse: bool,
   },
   docxTypefaces: {
-    prove: (env) => provesDocxTypefaces(pdfOfficeExportDeps(env)),
+    prove: (env) => provesDocxTypefaces(isolatedPdfOfficeExportDeps(env)),
     parse: bool,
   },
   docxTableWraps: {
-    prove: (env) => provesDocxTableWraps(pdfOfficeExportDeps(env)),
+    prove: (env) => provesDocxTableWraps(isolatedPdfOfficeExportDeps(env)),
     parse: bool,
   },
   translateOcr: { prove: () => provesTranslateOcr(), parse: bool },
@@ -236,7 +244,7 @@ export const PROVED_CAPABILITIES = defineProvers({
   // figures, a numbered list under it) through the executor on the image's
   // own extractor and page reader.
   docxTextTables: {
-    prove: (env) => provesDocxTextTables(pdfOfficeExportDeps(env)),
+    prove: (env) => provesDocxTextTables(isolatedPdfOfficeExportDeps(env)),
     parse: bool,
   },
   // Audit wave 2 excel-to-pdf#1: a .csv and an .ods with page setup through
@@ -249,7 +257,7 @@ export const PROVED_CAPABILITIES = defineProvers({
   // through the executor on the image's own extractor and page reader; the
   // deck must take the wide pages' size.
   pptxCommonSlideSize: {
-    prove: (env) => provesPptxCommonSlideSize(pdfOfficeExportDeps(env)),
+    prove: (env) => provesPptxCommonSlideSize(isolatedPdfOfficeExportDeps(env)),
     parse: bool,
   },
   // Audit wave 2 translate-pdf#5: the page-map probe's two arms with no
@@ -290,7 +298,14 @@ export const PROVED_CAPABILITIES = defineProvers({
   // table with a last column of descriptions, through the executor on the
   // image's own extractor and page reader.
   docxTextTablesLoose: {
-    prove: (env) => provesDocxTextTablesLoose(pdfOfficeExportDeps(env)),
+    prove: (env) => provesDocxTextTablesLoose(isolatedPdfOfficeExportDeps(env)),
+    parse: bool,
+  },
+  // 2026-12-23: PDF to Excel and Extract Tables jobs read in a process of
+  // their own, which gets the allowed environment only, and one that never
+  // yields is ended while this process's timers keep running.
+  isolatedReading: {
+    prove: (env) => provesIsolatedReading(env),
     parse: bool,
   },
 });

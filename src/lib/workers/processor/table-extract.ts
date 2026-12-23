@@ -97,6 +97,15 @@ function jobError(run: Failure): JobError {
         message: run.message,
         retryable: false,
       };
+    // The process reading the file was stopped at its time or memory limit
+    // (`../isolate/runner`). The same file would meet the same limit.
+    case "timeout":
+    case "out_of_memory":
+      return {
+        code: "unprocessable_entity",
+        message: run.message,
+        retryable: false,
+      };
     case "failed":
     default:
       return { code: "internal_error", message: run.message, retryable: true };
@@ -184,9 +193,13 @@ export function createTableExtractProcessor(
       );
       if (!first.ok) return first.result;
       const ocrResults = first.results;
-      const run = await runTableExtract(first.bytes, deps, input.signal, {
-        combine: parsed.value.combine,
-      });
+      // In a process of its own on the daemon (`../isolate/deps`).
+      const run = await (deps.isolated ?? runTableExtract)(
+        first.bytes,
+        deps,
+        input.signal,
+        { combine: parsed.value.combine },
+      );
       if (!run.ok) {
         const error = jobError(run);
         // "Run OCR PDF first" is false advice after OCR has run.

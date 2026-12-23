@@ -1,0 +1,675 @@
+/**
+ * Run one read of a visitor's PDF in a process of its own, and be able to
+ * end it.
+ *
+ * WHY. Until 2026-12-23 the worker daemon parsed PDFs and rebuilt the Office
+ * files on its own thread. A small crafted PDF could hold that thread for
+ * minutes or run it out of memory, and with it went the heartbeat, the lease
+ * renewals and every other visitor's job. No deadline inside an engine can
+ * stop that: a deadline is asked between steps, and the step is what hangs.
+ *
+ * THE PROPERTY. Whatever an engine does with a file, the daemon's event loop
+ * stays free and the daemon stays up. So the engine is not trusted to stop:
+ * this module holds the clock, the memory reading and the kill.
+ *
+ * WHY A PROCESS and not a worker thread. A thread shares the daemon's
+ * memory outside V8's heap, where decoded pictures live: in the worker image
+ * a thread with a 256 MB limit took the whole process down that way. It also
+ * shares the daemon's environment, and its children are the daemon's.
+ *
+ * HOW A CHILD ENDS. It is the leader of its own process group, and
+ * {@link kill} is the one way anything here ends it: SIGKILL to the group,
+ * so pdftotext and qpdf go with it. It is used once and killed even after a
+ * good answer. If the DAEMON dies, the child sees its input pipe end and
+ * does the same to itself (`./child-main`).
+ *
+ * WHAT IS LEFT BEHIND. Nothing: the job's folder is removed after the child
+ * is gone, on every path. A daemon killed between a child's death at a limit
+ * and that removal leaves it, and the next daemon removes it as it starts ({@link sweepAbandonedFolders}). Nor is an ended process left in the
+ * table: {@link retire} lets the child collect its helpers first.
+ */
+import { ChildProcess, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { constants, existsSync } from "node:fs";
+import {
+  lstat,
+  mkdir,
+  open,
+  readdir,
+  rm,
+  writeFile,
+  type FileHandle,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { Duplex } from "node:stream";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { AttemptAbortedError, throwIfAttemptAborted } from "../attempt-abort";
+import { childEnvironment } from "./env";
+import {
+  ISOLATED_HEAP_MB,
+  ISOLATED_RSS_MB,
+  ISOLATED_START_MS,
+  ISOLATED_WALL_MS,
+  MAX_RESULT_LINE_BYTES,
+  PIPE_GRACE_MS,
+  RETIRE_MS,
+  RSS_POLL_MS,
+  SPARE_CHILDREN,
+  SPARES_LOADING_AT_ONCE,
+  STDERR_TAIL_BYTES,
+} from "./limits";
+import { helpersOf, residentMb, startedAt } from "./procfs";
+import {
+  INPUT_FILE,
+  OUTPUT_FILE,
+  parseChildLine,
+  PROTOCOL_VERSION,
+  type ChildLine,
+  type IsolatedRequest,
+  type JobLine,
+} from "./protocol";
+
+type Env = Record<string, string | undefined>;
+
+// Joined as paths, never `new URL("./child-entry.ts", import.meta.url)`: a
+// bundler reads that as an asset to ship.
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+/** Where node_modules and tsconfig.json are: the image's `/app`. */
+const APP_ROOT = path.resolve(HERE, "..", "..", "..", "..");
+/**
+ * The child's entry file. Started by its path, so no import names it; the
+ * spawn-site guard adds it to its graph from here (`src/tests/spawn-sites`).
+ */
+export const ISOLATED_ENTRY = path.join(HERE, "child-entry.ts");
+const NATIVE_MODULES = path.join(HERE, "native-modules.mjs");
+
+/** The folder's name begins with this; the abort guard looks for it. */
+export const ISOLATED_DIR_PREFIX = "pdfxyz-isolated-";
+
+export type IsolatedOutcome =
+  | { kind: "result"; value: unknown; output?: Uint8Array }
+  /** Past the wall clock: the same bytes would pass it again. */
+  | { kind: "timeout" }
+  /** Past the heap or the resident limit: likewise. */
+  | { kind: "memory" }
+  /**
+   * Anything else: it could not start, it died without a reason we gave,
+   * or it said something no child may say. Not provably the file's fault.
+   */
+  | { kind: "crashed" };
+
+export interface IsolatedOptions {
+  signal?: AbortSignal;
+  /** The environment the child's is chosen from. Default `process.env`. */
+  env?: Env;
+  /** The most bytes the job may hand back. */
+  maxOutputBytes?: number;
+  wallMs?: number;
+  startMs?: number;
+  heapMb?: number;
+  rssMb?: number;
+  /** Tests: an entry whose engine is slow, greedy or broken on purpose. */
+  entry?: string;
+}
+
+type KillReason = "done" | "abort" | "timeout" | "memory" | "broken";
+
+interface Child {
+  readonly process: ChildProcess;
+  /** Null when it could not be started at all. */
+  readonly channel: Duplex | null;
+  readonly key: string;
+  /** Why WE ended it. The first reason wins; null while it runs. */
+  reason: KillReason | null;
+  readonly stop: AbortController;
+  /** True once it said it was ready; false once it can no longer. */
+  readonly ready: Promise<boolean>;
+  /** Its answer, or null when it ended without one. */
+  readonly answer: Promise<Exclude<ChildLine, { type: "ready" }> | null>;
+  readonly closed: Promise<{ code: number | null }>;
+  stderr(): string;
+}
+
+/** End a child and everything it started. Safe to call twice, or late. */
+function kill(child: Child, reason: KillReason): void {
+  child.reason ??= reason;
+  const { pid } = child.process;
+  if (pid !== undefined && process.platform !== "win32") {
+    try {
+      process.kill(-pid, "SIGKILL");
+    } catch {
+      // The group is already gone.
+    }
+  }
+  // Windows has no groups; on Linux this repeats the kill for the leader.
+  child.stop.abort();
+}
+
+const hasEnded = (child: Child) =>
+  child.process.exitCode !== null || child.process.signalCode !== null;
+
+/**
+ * End a child whose helpers may still run: the helpers first, while the child
+ * is there to collect them. A process whose parent died before it is handed
+ * to the container's first process, which collects nothing here, and it would
+ * keep its place in the process table until the container restarts. A child
+ * that never yields cannot collect either, so this waits {@link RETIRE_MS} at
+ * most.
+ */
+async function retire(child: Child, reason: KillReason): Promise<void> {
+  child.reason ??= reason;
+  const { pid } = child.process;
+  const until = performance.now() + RETIRE_MS;
+  while (pid !== undefined && !hasEnded(child) && performance.now() < until) {
+    const helpers = await helpersOf(pid);
+    if (helpers.length === 0) break;
+    for (const helper of helpers)
+      try {
+        process.kill(helper, "SIGKILL");
+      } catch {
+        // It ended meanwhile.
+      }
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  kill(child, reason);
+}
+
+/** The parts of a child's identity that decide whether a spare will do. */
+function childKey(entry: string, heapMb: number, env: Record<string, string>) {
+  return JSON.stringify([entry, heapMb, env]);
+}
+
+/**
+ * Start a child. It never throws: a machine out of memory, processes or file
+ * descriptors gives a child that has already ended, like any other crash.
+ */
+function startChild(entry: string, heapMb: number, from: Env): Child {
+  const env = childEnvironment(from);
+  const stop = new AbortController();
+  let proc: ChildProcess;
+  try {
+    proc = spawnChild(entry, heapMb, env, stop.signal);
+  } catch {
+    proc = new ChildProcess();
+  }
+  return followChild(proc, childKey(entry, heapMb, env), stop);
+}
+
+function spawnChild(
+  entry: string,
+  heapMb: number,
+  env: Record<string, string>,
+  signal: AbortSignal,
+): ChildProcess {
+  return spawn(
+    process.execPath,
+    [
+      `--max-old-space-size=${heapMb}`,
+      "--import",
+      "tsx",
+      "--import",
+      pathToFileURL(NATIVE_MODULES).href,
+      entry,
+    ],
+    {
+      cwd: APP_ROOT,
+      env: env as NodeJS.ProcessEnv,
+      // Its own process group, so one kill reaches everything it starts.
+      detached: process.platform !== "win32",
+      // 0: the leash. 1: nobody reads a parser's chatter. 3: the job line.
+      // "overlapped" is "pipe" everywhere but Windows, where the child cannot
+      // open a plain pipe as a socket.
+      stdio: ["overlapped", "ignore", "pipe", "overlapped"],
+      windowsHide: true,
+      signal,
+      killSignal: "SIGKILL",
+    },
+  );
+}
+
+/** Read what a child says and how it ends. */
+function followChild(
+  proc: ChildProcess,
+  key: string,
+  stop: AbortController,
+): Child {
+  // Out of file descriptors, Node makes no pipes and there is no `stdio`.
+  const channel = (proc.stdio?.[3] ?? null) as Duplex | null;
+
+  let tail = "";
+  proc.stderr?.setEncoding("utf8");
+  proc.stderr?.on("data", (chunk: string) => {
+    tail = (tail + chunk).slice(-STDERR_TAIL_BYTES);
+  });
+  // A pipe to a process that is being killed reports it here; how the child
+  // ended is read from `close`, never from these.
+  for (const stream of [proc.stdin, proc.stderr, channel])
+    stream?.on("error", () => {});
+
+  let sayReady!: (ready: boolean) => void;
+  let sayAnswer!: (line: Exclude<ChildLine, { type: "ready" }> | null) => void;
+  let sayClosed!: (how: { code: number | null }) => void;
+  const child: Child = {
+    process: proc,
+    channel,
+    key,
+    reason: null,
+    stop,
+    ready: new Promise((resolve) => (sayReady = resolve)),
+    answer: new Promise((resolve) => (sayAnswer = resolve)),
+    closed: new Promise((resolve) => (sayClosed = resolve)),
+    stderr: () => tail,
+  };
+
+  let text = "";
+  channel?.setEncoding("utf8");
+  channel?.on("data", (chunk: string) => {
+    text += chunk;
+    if (text.length > MAX_RESULT_LINE_BYTES) return kill(child, "broken");
+    for (let end = text.indexOf("\n"); end >= 0; end = text.indexOf("\n")) {
+      const line = parseChildLine(text.slice(0, end));
+      text = text.slice(end + 1);
+      if (line === null) return kill(child, "broken");
+      if (line.type === "ready") sayReady(true);
+      else sayAnswer(line);
+    }
+  });
+
+  const ended = (code: number | null) => {
+    sayReady(false);
+    sayAnswer(null);
+    sayClosed({ code });
+  };
+  // Spawning failed, or our own `stop` ended it. Without a listener the
+  // first would end the daemon.
+  proc.on("error", () => {});
+  // It never started: nothing below will be told so.
+  if (proc.pid === undefined) {
+    child.reason = "broken";
+    ended(null);
+    return child;
+  }
+  proc.on("exit", (code) => {
+    // A child that crashed leaves what it started running.
+    kill(child, "done");
+    // `close` waits for everyone who holds the pipes, and a process that left
+    // the group may hold them for ever. What the child itself wrote is read
+    // well inside this.
+    const late = setTimeout(() => {
+      for (const stream of [proc.stdin, proc.stderr, channel])
+        stream?.destroy();
+      ended(code);
+    }, PIPE_GRACE_MS);
+    proc.on("close", () => clearTimeout(late));
+  });
+  proc.on("close", (code) => ended(code));
+  return child;
+}
+
+/** `promise`, or `late` once `ms` have passed. */
+async function within<T, L>(
+  promise: Promise<T>,
+  ms: number,
+  late: L,
+): Promise<T | L> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<L>((resolve) => {
+        timer = setTimeout(() => resolve(late), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Kill `child` when it and its helpers are above `rssMb` together, twice in a
+ * row: a helper being started is counted with its parent's whole memory for
+ * an instant.
+ */
+function watchMemory(child: Child, rssMb: number): () => void {
+  const pid = child.process.pid!;
+  const over = async () =>
+    (await residentMb([pid, ...(await helpersOf(pid))])) > rssMb;
+  const timer = setInterval(() => {
+    void over().then(async (first) => {
+      if (!first) return;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      if (await over()) kill(child, "memory");
+    });
+  }, RSS_POLL_MS);
+  return () => clearInterval(timer);
+}
+
+const HEAP_EXHAUSTED =
+  /JavaScript heap out of memory|Allocation failed - process out of memory/;
+
+/* ------------------------------------------------------------------ *
+ *  The warm spares, and whether a child can start here at all
+ * ------------------------------------------------------------------ */
+
+/**
+ * Children started and loaded before they are needed ({@link SPARE_CHILDREN}),
+ * the longest waiting first. A spare serves ONE job like any other child.
+ *
+ * Off unless the daemon asks for it (`startIsolation`), so a script or a
+ * test that runs one job exits when the job is done.
+ */
+let keepSpare: Env | null = null;
+let spares: Child[] = [];
+/** Spares that have not said they are ready, taken by a job or not. */
+let loading = 0;
+let state: "unasked" | "available" | "unavailable" = "unasked";
+
+/** Let this process exit while `child` waits; undone when it is taken. */
+function holdProcess(child: Child, hold: boolean): void {
+  const handles = [
+    child.process,
+    child.process.stdin,
+    child.process.stderr,
+    child.channel,
+  ] as unknown as ({ ref?(): void; unref?(): void } | null)[];
+  for (const handle of handles)
+    if (hold) handle?.ref?.();
+    else handle?.unref?.();
+}
+
+function addSpare(child: Child): void {
+  spares.push(child);
+  holdProcess(child, false);
+  // One that dies while it waits is forgotten, not restarted in a loop: the
+  // next job makes up the number.
+  void child.closed.then(() => {
+    spares = spares.filter((other) => other !== child);
+  });
+}
+
+function fillSpares(): void {
+  while (
+    keepSpare &&
+    spares.length < SPARE_CHILDREN &&
+    loading < SPARES_LOADING_AT_ONCE
+  ) {
+    const child = startChild(ISOLATED_ENTRY, ISOLATED_HEAP_MB, keepSpare);
+    addSpare(child);
+    loading += 1;
+    void child.ready.then((ready) => {
+      loading -= 1;
+      // Not after a failure: that would be a loop.
+      if (ready) fillSpares();
+    });
+  }
+}
+
+function takeChild(entry: string, heapMb: number, env: Env): Child {
+  const key = childKey(entry, heapMb, childEnvironment(env));
+  const waiting = spares.find(
+    (spare) => spare.reason === null && spare.key === key,
+  );
+  if (waiting) {
+    spares = spares.filter((spare) => spare !== waiting);
+    holdProcess(waiting, true);
+  }
+  const child = waiting ?? startChild(entry, heapMb, env);
+  fillSpares();
+  return child;
+}
+
+/**
+ * The folder's name begins with the process that made it, so that one left by
+ * a daemon that was killed can be told from one in use.
+ */
+export function folderPrefix(): string {
+  return `${ISOLATED_DIR_PREFIX}${process.pid}.${startedAt(process.pid) ?? 0}-`;
+}
+
+const folderParent = (env: Env) =>
+  env.PDFXYZ_PDF_TEXT_TMPDIR?.trim() || tmpdir();
+
+/** Remove the job folders whose daemon is gone. Asked as a daemon starts. */
+async function sweepAbandonedFolders(parent: string): Promise<void> {
+  const names = await readdir(parent).catch(() => []);
+  for (const name of names) {
+    if (!name.startsWith(ISOLATED_DIR_PREFIX)) continue;
+    const owner = /^(\d+)\.(\d+)-/.exec(name.slice(ISOLATED_DIR_PREFIX.length));
+    if (owner && isRunning(Number(owner[1]), owner[2]!)) continue;
+    await removeFolder(path.join(parent, name));
+  }
+}
+
+function isRunning(pid: number, started: string): boolean {
+  if (process.platform === "linux") return startedAt(pid) === started;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+const removeFolder = (dir: string) =>
+  rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+
+/**
+ * Ask, once, whether a child can start here: the daemon does before it
+ * offers any tool that needs one. `false` turns those tools off
+ * ({@link isolationAvailable}) until the daemon restarts; there is never a
+ * fall back to reading the file in the daemon.
+ */
+export async function startIsolation(
+  options: {
+    keepSpare?: boolean;
+    env?: Env;
+    entry?: string;
+    attempts?: number;
+    startMs?: number;
+  } = {},
+): Promise<boolean> {
+  await stopIsolation();
+  const env = options.env ?? process.env;
+  await sweepAbandonedFolders(folderParent(env));
+  for (let i = 0; i < (options.attempts ?? 3); i++) {
+    const child = startChild(
+      options.entry ?? ISOLATED_ENTRY,
+      ISOLATED_HEAP_MB,
+      env,
+    );
+    if (
+      await within(child.ready, options.startMs ?? ISOLATED_START_MS, false)
+    ) {
+      state = "available";
+      if (options.keepSpare) {
+        keepSpare = env;
+        addSpare(child);
+        fillSpares();
+      } else {
+        kill(child, "done");
+        await child.closed;
+      }
+      return true;
+    }
+    kill(child, "broken");
+    await child.closed;
+  }
+  state = "unavailable";
+  return false;
+}
+
+/** Forget the answer and end the spares. */
+export async function stopIsolation(): Promise<void> {
+  const waiting = spares;
+  keepSpare = null;
+  spares = [];
+  state = "unasked";
+  for (const child of waiting) {
+    // Or nothing keeps this process alive, and it exits 0 inside the wait.
+    holdProcess(child, true);
+    kill(child, "done");
+  }
+  await Promise.all(waiting.map((child) => child.closed));
+}
+
+/**
+ * May a tool that reads in a child be offered? After {@link startIsolation},
+ * its answer. In a process that never asked (the container's health check,
+ * every minute, must not start one), whether the entry file is there.
+ */
+export function isolationAvailable(): boolean {
+  return state === "unasked"
+    ? existsSync(ISOLATED_ENTRY)
+    : state === "available";
+}
+
+/** The waiting spares' pids, for the tests that must see them replaced. */
+export function sparePids(): number[] {
+  return spares.flatMap((spare) => spare.process.pid ?? []);
+}
+
+/* ------------------------------------------------------------------ *
+ *  One job
+ * ------------------------------------------------------------------ */
+
+/**
+ * Run `request` on `bytes` in a child. Resolves with how it ended; throws
+ * only {@link AttemptAbortedError}, when the attempt's signal fired. A full
+ * disk is a crash like another: ours, and it may pass.
+ */
+export async function runIsolated(
+  request: IsolatedRequest,
+  bytes: Uint8Array | null,
+  options: IsolatedOptions = {},
+): Promise<IsolatedOutcome> {
+  const { signal } = options;
+  const env = options.env ?? process.env;
+  throwIfAttemptAborted(signal);
+  if (state === "unavailable") return { kind: "crashed" };
+  let dir: string | undefined;
+  let child: Child | undefined;
+  let file: FileHandle | null = null;
+  let stopWatching = () => {};
+  let wall: NodeJS.Timeout | undefined;
+  const onAbort = () => {
+    if (child) void retire(child, "abort");
+  };
+  try {
+    // Before the bytes are written, so a cold child loads meanwhile.
+    child = takeChild(
+      options.entry ?? ISOLATED_ENTRY,
+      options.heapMb ?? ISOLATED_HEAP_MB,
+      env,
+    );
+    signal?.addEventListener("abort", onAbort, { once: true });
+    if (signal?.aborted) onAbort();
+    const name = `${folderPrefix()}${randomBytes(3).toString("hex")}`;
+    dir = path.join(folderParent(env), name);
+    // Told before it is made: whenever this process dies, the child removes
+    // the folder, even a child that is still loading.
+    child.process.stdin?.write(`${dir}\n`);
+    await mkdir(dir, { mode: 0o700 });
+    if (bytes) await writeFile(path.join(dir, INPUT_FILE), bytes);
+    const ready = await within(
+      child.ready,
+      options.startMs ?? ISOLATED_START_MS,
+      false,
+    );
+    if (!ready) kill(child, "broken");
+    else if (child.reason === null) {
+      const running = child;
+      wall = setTimeout(
+        () => void retire(running, "timeout"),
+        options.wallMs ?? ISOLATED_WALL_MS,
+      );
+      stopWatching = watchMemory(running, options.rssMb ?? ISOLATED_RSS_MB);
+      const line: JobLine = { v: PROTOCOL_VERSION, dir, ...request };
+      running.channel?.write(`${JSON.stringify(line)}\n`);
+    }
+    const answer = await child.answer;
+    clearTimeout(wall);
+    stopWatching();
+    if (answer) {
+      if (answer.type === "result" && answer.outputBytes !== null)
+        file = await openOutput(dir);
+      // While the child is there to do it if this process dies now. The open
+      // file is still read below; Windows refuses, and it is done at the end.
+      if (process.platform !== "win32") await removeFolder(dir);
+    }
+    // It has said all it may. Ending it here also ends anything it started,
+    // so nothing is still writing when the output is read.
+    await retire(child, "done");
+    const { code } = await child.closed;
+    const reason = child.reason;
+    if (signal?.aborted || reason === "abort") throw new AttemptAbortedError();
+    if (reason === "timeout") return { kind: "timeout" };
+    if (reason === "memory") return { kind: "memory" };
+    if (reason === "broken") return { kind: "crashed" };
+    if (answer?.type === "result") {
+      if (answer.outputBytes === null)
+        return { kind: "result", value: answer.value };
+      const output = await readOutput(
+        file,
+        answer.outputBytes,
+        options.maxOutputBytes ?? Number.POSITIVE_INFINITY,
+      );
+      return output
+        ? { kind: "result", value: answer.value, output }
+        : { kind: "crashed" };
+    }
+    // V8 says so on stderr and aborts; there is no other sign of it.
+    if (answer === null && code !== 0 && HEAP_EXHAUSTED.test(child.stderr()))
+      return { kind: "memory" };
+    return { kind: "crashed" };
+  } catch {
+    // Nothing above throws but the disk, and an abort.
+    if (signal?.aborted || child?.reason === "abort")
+      throw new AttemptAbortedError();
+    return { kind: "crashed" };
+  } finally {
+    clearTimeout(wall);
+    stopWatching();
+    signal?.removeEventListener("abort", onAbort);
+    if (child) {
+      kill(child, "done");
+      await child.closed;
+    }
+    await file?.close().catch(() => {});
+    if (dir) await removeFolder(dir);
+  }
+}
+
+/** The output, opened, if it is a plain file and not a link to another. */
+async function openOutput(dir: string): Promise<FileHandle | null> {
+  const name = path.join(dir, OUTPUT_FILE);
+  try {
+    if (!(await lstat(name)).isFile()) return null;
+    // Neither flag exists on Windows, where the line above is the only one.
+    // Without blocking: opening a named pipe would otherwise wait for ever.
+    return await open(
+      name,
+      constants.O_RDONLY |
+        (constants.O_NOFOLLOW ?? 0) |
+        (constants.O_NONBLOCK ?? 0),
+    );
+  } catch {
+    return null;
+  }
+}
+
+/** Its bytes, if it is exactly the size it was said to be. */
+async function readOutput(
+  file: FileHandle | null,
+  bytes: number,
+  max: number,
+): Promise<Uint8Array | null> {
+  try {
+    const stat = await file?.stat();
+    if (!file || !stat?.isFile() || stat.size !== bytes || bytes > max)
+      return null;
+    return new Uint8Array(await file.readFile());
+  } catch {
+    return null;
+  }
+}

@@ -30,6 +30,7 @@
  * that imports the pdftotext runner. A new consumer without a driver below
  * fails the coverage check instead of passing unseen.
  */
+import { PDF_OFFICE_EXPORT_TOOLS } from "../pdf-office-export/engine";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -320,11 +321,19 @@ describe("a file that is not a readable PDF, through every consumer", () => {
   });
 });
 
+/** A run ended for its time is final here: these four rebuild the file. */
+const FINAL_WHEN_LATE = new Set<string>([
+  ...PDF_OFFICE_EXPORT_TOOLS,
+  "extract-tables",
+]);
+
 describe("control: a failure that is not about opening the file", () => {
   it("a timeout (no exit code) keeps each engine's own generic failure", async () => {
     const rows = await runEvery(userPasswordEncryptedPdf(), null);
     // Health: PDF to PowerPoint is among the consumers read here.
-    expect(rows.map((r) => r.tool)).toContain("pdf-to-powerpoint");
+    expect(rows.map((r) => r.tool)).toEqual(
+      expect.arrayContaining([...FINAL_WHEN_LATE]),
+    );
     for (const { tool, result } of rows) {
       expect(result.ok, tool).toBe(false);
       if (result.ok) continue;
@@ -334,8 +343,11 @@ describe("control: a failure that is not about opening the file", () => {
       // failure. The same bytes time out again, so it is now final and
       // says to split the PDF, as the page scan's timeout does. Still never
       // a password or a damaged-PDF message, which is what this control
-      // is for. Every other consumer keeps its generic sentence.
-      if (tool === "pdf-to-powerpoint") {
+      // is for.
+      // INVERTED for the other three tools that rebuild the PDF on
+      // 2026-12-23, for the same reason: a run ended for its time is final.
+      // Every other consumer keeps its generic sentence.
+      if (FINAL_WHEN_LATE.has(tool)) {
         expect(result.error.message, tool).toMatch(/took too long/);
         expect(result.error.message, tool).toMatch(/Split PDF/);
         expect(result.error.retryable, tool).toBe(false);
