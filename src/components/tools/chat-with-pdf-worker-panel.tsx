@@ -62,6 +62,7 @@ import {
   WorkerPanelShell,
 } from "./worker-panel-shell";
 import { lazyPart } from "./lazy-part";
+import { NOTE_DIALOG } from "./lazy-part-dialog";
 
 type AiResultViews = typeof import("./ai-result-views");
 
@@ -78,7 +79,7 @@ const PageZoomDialog = dynamic(
       import("./runner/page-zoom-dialog").then(
         ({ PageZoomDialog }) => PageZoomDialog,
       ),
-    "dialog",
+    NOTE_DIALOG,
   ),
   { ssr: false },
 );

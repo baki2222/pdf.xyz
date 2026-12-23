@@ -21,6 +21,7 @@ import {
 } from "@testing-library/react";
 import { ErrorBoundary } from "@/components/telemetry/error-boundary";
 import { PART_STILL_MISSING, lazyPart } from "./lazy-part";
+import { NOTE_DIALOG } from "./lazy-part-dialog";
 import { PART_LOAD_FAILED } from "./runner/runner-kit";
 
 /**
@@ -192,7 +193,7 @@ describe("a part that is a dialog", () => {
     return <button onClick={onClose}>close the page</button>;
   }
   const open = async (failures: number) => {
-    const Part = dynamic(lazyPart(flaky(failures, Zoom), "dialog"), {
+    const Part = dynamic(lazyPart(flaky(failures, Zoom), NOTE_DIALOG), {
       ssr: false,
     });
     function Board() {

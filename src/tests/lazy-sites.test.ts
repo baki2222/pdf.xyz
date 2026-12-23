@@ -108,7 +108,7 @@ function sitesIn(
         where: `${file}:${line}`,
         answer: answerOf(loader),
         loads: /import\(\s*"([^"]+)"/.exec(n.getText())?.[1] ?? "",
-        how: how && ts.isStringLiteral(how) ? how.text : null,
+        how: how && ts.isIdentifier(how) ? how.text : null,
       });
     }
     ts.forEachChild(n, visit);
@@ -152,7 +152,7 @@ describe("every lazily loaded component answers for its own failed download", ()
     const dialogs = sites.filter((s) => /-dialog$/.test(s.loads));
     expect(dialogs.length).toBeGreaterThanOrEqual(2);
     expect(
-      dialogs.filter((s) => s.how !== "dialog").map((s) => s.where),
+      dialogs.filter((s) => s.how !== "NOTE_DIALOG").map((s) => s.where),
     ).toEqual([]);
   });
 

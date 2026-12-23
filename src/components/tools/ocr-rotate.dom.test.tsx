@@ -271,6 +271,13 @@ describe("OCR PDF: Turn pages upright, panel → job → processor → argv", ()
     expect(net.argv[0]!.args.some((a) => a.startsWith("--rotate-pages"))).toBe(
       false,
     );
+    // The job's own report, under the download: its own chunk since
+    // 2026-12-23, so the panel has to bring it.
+    expect(await screen.findByText("Recognition summary")).toBeInTheDocument();
+    expect(
+      screen.getByText(/^Recognized as/).textContent,
+      "the summary names the language this job was sent with",
+    ).toContain("English");
   });
 
   it("ticked: the job carries rotatePages and OCRmyPDF gets --rotate-pages with its threshold, beside --skip-text", async () => {

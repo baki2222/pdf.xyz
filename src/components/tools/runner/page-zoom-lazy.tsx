@@ -17,6 +17,7 @@ import dynamic from "next/dynamic";
 import { Maximize2 } from "lucide-react";
 import { TileAction } from "./page-tile";
 import { lazyPart } from "../lazy-part";
+import { NOTE_DIALOG } from "../lazy-part-dialog";
 
 /** The enlarge button's name — Delete Pages' copy quotes its shape. */
 export const zoomLabel = (pageNumber: number) =>
@@ -34,7 +35,7 @@ export const LazyPageZoomDialog = dynamic(
   lazyPart(
     () =>
       import("./page-zoom-dialog").then(({ PageZoomDialog }) => PageZoomDialog),
-    "dialog",
+    NOTE_DIALOG,
   ),
   { ssr: false },
 );

@@ -20,6 +20,11 @@ import { PART_LOAD_FAILED, Spinner, TEXT_BUTTON } from "./runner/runner-kit";
 export const PART_STILL_MISSING =
   "This part still didn't load. Reloading the page can fix it, but closes what you have open here.";
 
+/** What the message is drawn in, where the part is not a place on the page. */
+export interface NoteFrame {
+  frame: ComponentType<{ onClose: () => void; children: ReactNode }>;
+}
+
 type Loaded<P> = ComponentType<P> | { default: ComponentType<P> };
 
 /**
@@ -46,9 +51,10 @@ type Loaded<P> = ComponentType<P> | { default: ComponentType<P> };
  * A LATER MOUNT of a part that failed (the zoom closed and pressed again)
  * asks for it at once.
  *
- * `how`: `"dialog"` for a part that is a modal of its own with an `onClose`:
- * the message is a dialog too, which can be closed. Or a component to draw
- * instead of any message, for a part the visitor would not miss; it is never
+ * `how`: `NOTE_DIALOG` (`./lazy-part-dialog`) for a part that is a modal of its
+ * own with an `onClose`: the message is a dialog too, which can be closed. It
+ * is its own module, so a page with no such part does not download it. Or a
+ * component to draw instead of any message, for a part the visitor would not miss; it is never
  * swapped for the real part while it is on the page, which would remount what
  * it holds.
  *
@@ -58,7 +64,7 @@ type Loaded<P> = ComponentType<P> | { default: ComponentType<P> };
  */
 export function lazyPart<P extends object>(
   load: () => Promise<Loaded<P>>,
-  how?: "dialog" | ComponentType<P>,
+  how?: ComponentType<P> | NoteFrame,
 ): () => Promise<{ default: ComponentType<P> }> {
   let Part: ComponentType<P> | undefined;
   let failedBefore = false;
@@ -67,7 +73,8 @@ export function lazyPart<P extends object>(
     Part = "default" in m ? m.default : m;
     return { default: Part };
   };
-  const Instead = how === "dialog" ? undefined : how;
+  const Frame = how && "frame" in how ? how.frame : undefined;
+  const Instead = Frame ? undefined : (how as ComponentType<P> | undefined);
 
   function LatePart(props: P) {
     const [state, setState] = useState<"failed" | "asking" | "again" | "here">(
@@ -92,7 +99,7 @@ export function lazyPart<P extends object>(
     if (state === "here" && Part) return <Part {...props} />;
     if (Instead) return <Instead {...props} />;
     const asking = state === "asking";
-    const onClose = how && (props as { onClose?: () => void }).onClose;
+    const onClose = Frame && (props as { onClose?: () => void }).onClose;
     const note = (
       <p
         role={asking ? "status" : "alert"}
@@ -136,41 +143,8 @@ export function lazyPart<P extends object>(
         </span>
       </p>
     );
-    return onClose ? <NoteDialog onClose={onClose}>{note}</NoteDialog> : note;
+    return Frame && onClose ? <Frame onClose={onClose}>{note}</Frame> : note;
   }
 
   return () => ask().catch(() => ({ default: LatePart }));
-}
-
-/**
- * The message for a part that is a dialog, as one: Escape, Close and a click
- * outside it shut it, as they do the larger view.
- * As it goes, focus returns to the button that opened it, also when the part
- * itself arrives: its own dialog opens after this one has let go (React runs
- * every cleanup before the new effects) and finds the opener it would have.
- */
-function NoteDialog({
-  onClose,
-  children,
-}: {
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    ref.current?.showModal();
-    return () => opener?.focus({ preventScroll: true });
-  }, []);
-  return (
-    <dialog
-      ref={ref}
-      aria-label="Not loaded"
-      onClose={onClose}
-      onClick={(e) => e.target === e.currentTarget && onClose()}
-      className="bg-panel rounded-panel backdrop:bg-scrim m-auto max-w-xs p-0"
-    >
-      {children}
-    </dialog>
-  );
 }
