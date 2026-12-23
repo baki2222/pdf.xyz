@@ -15,7 +15,10 @@ import {
   type StartRecord,
 } from "../../scripts/worker-start-proof";
 import { PROVED_CAPABILITIES } from "@/lib/workers/daemon/proved-capabilities";
-import { PROOF_YIELD_MS } from "@/lib/workers/daemon/warm-start";
+import {
+  PROOF_YIELD_MS,
+  PROOF_YIELD_TOTAL_MS,
+} from "@/lib/workers/daemon/warm-start";
 import { workerCommand } from "@/tests/worker-command";
 
 const PROVED = ["htmlZip", "docxTables"];
@@ -81,6 +84,28 @@ describe("the verdict on a start", () => {
       });
     expect(over(150)).toBe("htmlZip: proved over a running job");
     expect(over(150 + PROOF_YIELD_MS)).not.toContain("over a running job");
+    // Or unless the proofs have given way for long enough already.
+    const turns = PROOF_YIELD_TOTAL_MS / PROOF_YIELD_MS;
+    const late = (waits: number) =>
+      judge({
+        lines: [
+          GOOD.lines[0]!,
+          ...Array.from({ length: waits }, (_, turn) => {
+            const ms = 100 + (turn + 1) * PROOF_YIELD_MS;
+            return [
+              at(ms, { event: "proof_started", key: "htmlZip" }),
+              at(ms, { event: "proof", key: "htmlZip", outcome: "yes" }),
+            ];
+          }).flat(),
+          at(100 + waits * PROOF_YIELD_MS, {
+            event: "proof_started",
+            key: "docxTables",
+          }),
+          at(101 + waits * PROOF_YIELD_MS, { event: "heartbeat_proofs" }),
+        ],
+      });
+    expect(late(turns - 1)).toContain("docxTables: proved over a running job");
+    expect(late(turns)).not.toContain("over a running job");
     // A value, even a false one, before its proof has answered.
     expect(
       judge({ beats: [beat(50, PROVED, PROVED), GOOD.beats[2]!] }),

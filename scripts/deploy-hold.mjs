@@ -17,13 +17,15 @@
  * Since that day the new worker takes jobs, and names its build, while it
  * still proves what it can do. The hold then waits for those proofs as well,
  * so that a release is not called done before they have answered. They do not
- * decide whether it is live: one that is late or says no is a warning.
+ * decide whether it is live: one that is late or says no is a warning. What
+ * does decide it is that the new worker is still there: it now names its build
+ * before the proofs, so one answer from it does not say that it stayed up.
  */
 import { pathToFileURL } from "node:url";
 
 const SITE = "https://pdf.xyz";
 export const LIMIT_MINUTES = 25;
-export const PROOFS_MINUTES = 10;
+export const PROOFS_MINUTES = 15;
 const ASK_EVERY_MS = 10_000;
 
 /** What each answer means for the release, in the log's words. */
@@ -92,6 +94,7 @@ export async function hold({
   const at = () => `t=${Math.round((now() - from) / 1000)}s`;
   let webOk = false;
   let said = "";
+  /** Since when the new worker has answered, without a "no worker" between. */
   let liveAt = null;
   for (;;) {
     if (!webOk && (await ask.webServes(web))) {
@@ -102,10 +105,11 @@ export async function hold({
       await ask.operations(),
       worker,
     );
-    // Once it has answered as the new build, a page that cannot be read for a
-    // moment, or a heartbeat between two, does not take that back.
-    const running = stage === "proving" || stage === "done";
-    if (running && liveAt === null) liveAt = minutes();
+    // A page that cannot be read for a moment takes nothing back. An answer
+    // that names no worker, or the old one, does: the new one has gone.
+    if (stage === "proving" || stage === "done") liveAt ??= minutes();
+    else if (stage !== "unread") liveAt = null;
+    const late = liveAt !== null && minutes() - liveAt > PROOFS_MINUTES;
     if (stage !== said) log(`worker: ${STAGES[stage]} (${at()})`);
     said = stage;
 
@@ -113,18 +117,20 @@ export async function hold({
       if (health !== "ok") log(`::warning::the new worker is live. ${detail}`);
       return 0;
     }
-    if (webOk && liveAt !== null && minutes() - liveAt > PROOFS_MINUTES) {
+    if (webOk && late && stage === "proving") {
       log(
         `::warning::both tiers are live, but the worker's proofs have not all answered in ${PROOFS_MINUTES} minutes. ${detail}`,
       );
       return 0;
     }
-    if (minutes() > LIMIT_MINUTES && !(webOk && liveAt !== null)) {
+    // Past the limit, only a worker that is still proving is waited for.
+    const waiting = webOk && liveAt !== null && !late;
+    if (minutes() > LIMIT_MINUTES && !waiting) {
       const missing = [
         ...(webOk ? [] : ["the web build is not served"]),
-        ...(liveAt !== null
+        ...(stage === "proving" || stage === "done"
           ? []
-          : [`build ${worker} has no worker; ${STAGES[stage]}`]),
+          : [`build ${worker} does not answer; ${STAGES[stage]}`]),
       ];
       log(
         `::error::the release did not reach the site in ${LIMIT_MINUTES} minutes: ${missing.join("; ")}. ${detail}`,

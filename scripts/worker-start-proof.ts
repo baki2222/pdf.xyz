@@ -37,7 +37,10 @@ import {
   PROVED_CAPABILITIES,
   type ProvedKey,
 } from "@/lib/workers/daemon/proved-capabilities";
-import { PROOF_YIELD_MS } from "@/lib/workers/daemon/warm-start";
+import {
+  PROOF_YIELD_MS,
+  PROOF_YIELD_TOTAL_MS,
+} from "@/lib/workers/daemon/warm-start";
 import { newFileId, newJobId } from "@/lib/workers/ids";
 import { isolationProbePdf } from "@/lib/workers/isolate/capability";
 import { helpersOf, startedAt } from "@/lib/workers/isolate/procfs";
@@ -117,7 +120,9 @@ export function judgeStart(
     if (!delivered) problems.push(`${tool}: delivered nothing`);
   }
 
-  // A proof starts between jobs, or after it has waited its full turn.
+  // A proof starts between jobs, or after it has waited its full turn, or when
+  // all of them together have waited long enough.
+  let waited = 0;
   let running = false;
   let free = lines[0]!.ms;
   for (const { ms, line } of lines) {
@@ -125,9 +130,15 @@ export function judgeStart(
     else if (line.event === "completed" || line.event === "tick")
       running = false;
     else if (line.event === "proof" || line.event === "start") free = ms;
-    else if (line.event === "proof_started" && running)
-      if (ms - free < PROOF_YIELD_MS - 1_000)
+    else if (line.event === "proof_started") {
+      waited += ms - free;
+      if (
+        running &&
+        ms - free < PROOF_YIELD_MS - 1_000 &&
+        waited < PROOF_YIELD_TOTAL_MS - 1_000
+      )
         problems.push(`${String(line.key)}: proved over a running job`);
+    }
   }
 
   if (!beats.some(({ line }) => strings(line.pending).length > 0))

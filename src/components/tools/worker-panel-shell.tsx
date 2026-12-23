@@ -5,6 +5,7 @@ import {
   lazy,
   Suspense,
   useContext,
+  useEffect,
   useId,
   useMemo,
   useState,
@@ -33,7 +34,13 @@ import { lazyPart } from "./lazy-part";
 
 /** The not-enabled box, in its own chunk (see {@link WorkerGate}). */
 const OffBox = lazy(lazyPart(() => import("./worker-off-box")));
-const ProvingNote = lazy(lazyPart(() => import("./worker-proving-note")));
+/** Nothing in its place when it does not arrive: the tool is not touched. */
+const ProvingNote = lazy(
+  lazyPart(
+    () => import("./worker-proving-note"),
+    () => null,
+  ),
+);
 
 /** What every part of a worker panel reads about the page's one check. */
 export interface WorkerPanelState {
@@ -43,6 +50,8 @@ export interface WorkerPanelState {
   /** The last check was answered with a 429: Try again, after the wait. */
   readonly limited: boolean;
   readonly retry: () => void;
+  /** Shows a later answer that adds to this page (`worker-recheck.ts`). */
+  readonly update: (() => void) | null;
   /** The status is known AND says this panel can run. Only Run waits on it. */
   readonly available: boolean;
   /** This tool's stages, with the scan stage as the live status says. */
@@ -126,8 +135,13 @@ export function WorkerPanelShell({
   footer?: ReactNode;
   children: ReactNode;
 }) {
-  const { phase, status, limited, retry } = useWorkerStatus();
+  const { phase, status, limited, update, retry } = useWorkerStatus();
   const available = phase === "ready" && status !== null && canRun(status);
+  // Nobody is about to press Run on a tool that cannot run: OCR PDF, opened
+  // between two workers, comes to life with what the new one offers.
+  useEffect(() => {
+    if (!available) update?.();
+  }, [available, update]);
   // `null` until a heartbeat is heard — never `?? false`, which is the
   // under-claim `workerPipelineStages` documents.
   const scanActive = status ? status.scan.active : null;
@@ -136,8 +150,17 @@ export function WorkerPanelShell({
     [scanActive, tool],
   );
   const state = useMemo<WorkerPanelState>(
-    () => ({ tool, phase, status, limited, retry, available, stages }),
-    [tool, phase, status, limited, retry, available, stages],
+    () => ({
+      tool,
+      phase,
+      status,
+      limited,
+      retry,
+      update: update ?? null,
+      available,
+      stages,
+    }),
+    [tool, phase, status, limited, retry, update, available, stages],
   );
   const badge = badgeFor(phase, status, available, readyLabel);
   const Icon = engine.icon;
@@ -146,7 +169,10 @@ export function WorkerPanelShell({
 
   return (
     <PanelContext.Provider value={state}>
-      <div className="border-line bg-panel rounded-panel flex flex-col gap-6 border p-5 sm:p-7">
+      <div
+        data-worker-panel
+        className="border-line bg-panel rounded-panel flex flex-col gap-6 border p-5 sm:p-7"
+      >
         <div className="flex flex-col gap-3">
           <div className="flex items-center justify-between gap-3">
             <span
@@ -273,8 +299,7 @@ export function WorkerGate({
   /** Cancel, Keep waiting, and the error — under Run, where the eye is. */
   jobStatus?: ReactNode;
 }) {
-  const { tool, phase, status, available, stages, retry, limited } =
-    useWorkerPanel();
+  const { tool, phase, available, stages, retry, limited } = useWorkerPanel();
   const state = workerSlotState(phase, available);
   return (
     <WorkerStatusSlot
@@ -301,11 +326,7 @@ export function WorkerGate({
             {available ? (
               <>
                 {note}
-                {status?.proving && (
-                  <Suspense fallback={null}>
-                    <ProvingNote />
-                  </Suspense>
-                )}
+                <WorkerProvingNotice />
               </>
             ) : (
               <WorkerStatusPending
@@ -318,6 +339,23 @@ export function WorkerGate({
         )}
       </div>
     </WorkerStatusSlot>
+  );
+}
+
+/**
+ * That the worker is still proving some of this tool's options, and then the
+ * button that shows them. Drawn under Run: by the gate, and by a list of files,
+ * which has no gate and the same options missing.
+ */
+export function WorkerProvingNotice() {
+  const { available, status, update } = useWorkerPanel();
+  return (
+    available &&
+    (status?.proving || update) && (
+      <Suspense fallback={null}>
+        <ProvingNote update={update} />
+      </Suspense>
+    )
   );
 }
 

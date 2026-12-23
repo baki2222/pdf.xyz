@@ -665,7 +665,12 @@ async function main(): Promise<number> {
   // and the loop exit cleanly; a second forces an immediate stop. Until here
   // nothing is claimed, and a signal simply ends the process.
   const stop = createStopSignal({
-    onStop: (signal) => emit({ src: "daemon", event: "shutdown", signal }),
+    onStop: (signal) => {
+      // Now, not when the job in hand is done: until then a waiting proof
+      // could still start, and take the processors that job has 30 s with.
+      warm?.stop();
+      emit({ src: "daemon", event: "shutdown", signal });
+    },
   });
   listenForStop(stop);
 

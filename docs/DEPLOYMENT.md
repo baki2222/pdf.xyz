@@ -31,9 +31,10 @@ Both tiers ship from one workflow. Merging to `main` runs
    reach the wire in 25 minutes fails the run, and the log says which part of the
    worker's restart it was in: the old worker still answering (the host is pulling
    the image), no worker answering (it has stopped, and the new one is starting), or the new one
-   still proving what it can do. The hold waits up to 10 minutes for the last;
-   the release is live by then, so a late or negative proof is a warning
-   (`scripts/deploy-hold.mjs`).
+   still proving what it can do. The hold waits up to 15 minutes for the last;
+   the release is live by then, so a late or negative proof is a warning, but a
+   new worker that has stopped answering, or the old one back in its place, fails
+   the run (`scripts/deploy-hold.mjs`).
 
 That last step exists because between the Vercel exit and 2026-08-25 nothing
 connected the registry to the servers: merging stopped meaning shipping, and
@@ -725,18 +726,24 @@ CI stops the built image in the middle of a job on every pull request
 The daemon takes jobs as soon as its configuration is read, the guardrails have
 passed and the process that reads visitors' PDFs has started: the log line
 `start`. What it can do is proved after that, beside the jobs, one proof at a
-time, and a running job goes first (`src/lib/workers/daemon/warm-start.ts`).
+time, and a running job goes first (`src/lib/workers/daemon/warm-start.ts`). On a
+queue that is never empty the proofs wait 30 seconds each and 2 minutes in all,
+then run beside the jobs.
 
 - **Until 2026-12-23 every proof ran before the first job.** Each release left the
   queue waiting for them.
 - **While it proves**, its heartbeat names what is not proved yet (`pending`) and
   gives no value for it. A page offers such an option only when its proof has
-  answered, and an open page asks again by itself. The operations view says
-  "still proving".
+  answered. An open page asks again by itself and offers a button that adds the
+  new options. The worker-capability row is `unknown`, and its `detail` in
+  `/api/worker/operations` names what is "still proving".
 - **In the log**, each proof writes `proof_started` and `proof` (`yes`, `no`,
-  `threw` or `timed_out`, and its time), and the last is followed by
-  `heartbeat_proofs`. One that threw or took over 5 minutes costs its own option
-  only, and the operations view names it.
+  `again`, `threw` or `timed_out`, and its time), and the last is followed by
+  `heartbeat_proofs`. `again` is a no beside a running job: it is asked once
+  more at the end. One that threw or took over 5 minutes (20 for
+  `translatePdfLanguages`) costs its own option only. The row is then `blocked`;
+  which option it is, the `/status` page does not say: read the log or the row's
+  `detail` in `/api/worker/operations`.
 - **`--once`, `--drain` and an unconfigured start** still prove first.
 
 CI starts the built image on a queue of its own on every pull request and checks

@@ -42,7 +42,7 @@ import { formatBytes } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 import { announceOutcome } from "@/components/a11y/live-region";
 import { jobBusyLabel } from "../../worker-job";
-import { useWorkerPanel } from "../../worker-panel-shell";
+import { useWorkerPanel, WorkerProvingNotice } from "../../worker-panel-shell";
 import { useBatchRunner, type BatchUnit } from "../use-batch-runner";
 import { useUnsavedGuard } from "../use-unsaved-guard";
 import { BatchView } from "./batch-view";
@@ -430,68 +430,71 @@ export function WorkerBatchRunner({
   );
 
   return (
-    <BatchView<WorkerBatchRow>
-      runner={driven}
-      arrivedCount={files.length}
-      rejected={rejected}
-      banner={banner}
-      {...(combinedDownload ? { settledSummary: combinedDownload } : {})}
-      settings={
-        allSettings ? (
-          <fieldset className="flex flex-col gap-4">
-            <legend className="text-muted mb-1 text-[11px] font-medium tracking-wide uppercase">
-              Applied to all {label(count)}
-            </legend>
-            {allSettings}
-          </fieldset>
-        ) : undefined
-      }
-      runBlocked={blocked}
-      countLabel={label}
-      runLabel={(n) => `${verb} ${label(n)}`}
-      runningLabel={jobBusyLabel(jobPhase, "Working on our secure server…")}
-      errorFallback={`Couldn’t ${verb.toLowerCase()} this file`}
-      progressLabel={`${tool.name} batch progress`}
-      footnote="Files go to our server one at a time; keep this page open until the batch ends."
-      outputs={rowOutputs}
-      describe={(row) =>
-        rowOutputs(row)
-          .map((out) => `${out.name} · ${formatBytes(out.blob.size)}`)
-          .join(", ")
-      }
-      downloadLabel={(_item, row) =>
-        row.more?.length
-          ? `Download ${rowBundle(row).zipName}`
-          : `Download ${row.name}`
-      }
-      {...(bundleRows ? { bundle: rowBundle } : {})}
-      doneSentence={(p) =>
-        `Batch complete. ${p.done} done, ${p.error} failed${p.skipped > 0 ? `, ${p.skipped} skipped` : ""}.`
-      }
-      inputBytes={(row) => row.inputBytes}
-      zipName={zipName}
-      zipFallback="If it keeps failing, download the files one at a time above."
-      paused={
-        runner.resumeAt !== null ? (
-          <PausedBanner
-            resumeAt={runner.resumeAt}
-            done={runner.progress.done}
-            onContinue={runner.continueNow}
-            onCancel={runner.cancel}
-          />
-        ) : null
-      }
-      {...(retry ? { retry } : {})}
-      onReset={onReset}
-      {...(onSingle
-        ? {
-            onOneLeft: (id: string) => {
-              const unit = units.find((u) => u.id === id);
-              if (unit) onSingle(unit.file);
-            },
-          }
-        : {})}
-    />
+    <>
+      <BatchView<WorkerBatchRow>
+        runner={driven}
+        arrivedCount={files.length}
+        rejected={rejected}
+        banner={banner}
+        {...(combinedDownload ? { settledSummary: combinedDownload } : {})}
+        settings={
+          allSettings ? (
+            <fieldset className="flex flex-col gap-4">
+              <legend className="text-muted mb-1 text-[11px] font-medium tracking-wide uppercase">
+                Applied to all {label(count)}
+              </legend>
+              {allSettings}
+            </fieldset>
+          ) : undefined
+        }
+        runBlocked={blocked}
+        countLabel={label}
+        runLabel={(n) => `${verb} ${label(n)}`}
+        runningLabel={jobBusyLabel(jobPhase, "Working on our secure server…")}
+        errorFallback={`Couldn’t ${verb.toLowerCase()} this file`}
+        progressLabel={`${tool.name} batch progress`}
+        footnote="Files go to our server one at a time; keep this page open until the batch ends."
+        outputs={rowOutputs}
+        describe={(row) =>
+          rowOutputs(row)
+            .map((out) => `${out.name} · ${formatBytes(out.blob.size)}`)
+            .join(", ")
+        }
+        downloadLabel={(_item, row) =>
+          row.more?.length
+            ? `Download ${rowBundle(row).zipName}`
+            : `Download ${row.name}`
+        }
+        {...(bundleRows ? { bundle: rowBundle } : {})}
+        doneSentence={(p) =>
+          `Batch complete. ${p.done} done, ${p.error} failed${p.skipped > 0 ? `, ${p.skipped} skipped` : ""}.`
+        }
+        inputBytes={(row) => row.inputBytes}
+        zipName={zipName}
+        zipFallback="If it keeps failing, download the files one at a time above."
+        paused={
+          runner.resumeAt !== null ? (
+            <PausedBanner
+              resumeAt={runner.resumeAt}
+              done={runner.progress.done}
+              onContinue={runner.continueNow}
+              onCancel={runner.cancel}
+            />
+          ) : null
+        }
+        {...(retry ? { retry } : {})}
+        onReset={onReset}
+        {...(onSingle
+          ? {
+              onOneLeft: (id: string) => {
+                const unit = units.find((u) => u.id === id);
+                if (unit) onSingle(unit.file);
+              },
+            }
+          : {})}
+      />
+      <WorkerProvingNotice />
+    </>
   );
 }
 

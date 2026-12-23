@@ -4,9 +4,10 @@
  * reads them: the record on the broker, through the web tier's own reader, and
  * the cache the container's health check reads.
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import ts from "typescript";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createHeartbeatReader,
@@ -26,7 +27,12 @@ import {
   type ProvedKey,
   type Provers,
 } from "./proved-capabilities";
-import type { WarmStartEvent } from "./warm-start";
+import {
+  LONG_PROOF_LIMIT_MS,
+  PROOF_LIMIT_MS,
+  PROOF_YIELD_TOTAL_MS,
+  type WarmStartEvent,
+} from "./warm-start";
 
 const KEYS = Object.keys(PROVED_CAPABILITIES) as ProvedKey[];
 const KEY = { fingerprint: "0123456789ab", run: "boot-1:4242" };
@@ -52,7 +58,12 @@ afterEach(() => {
 });
 
 /** Proofs this test answers by hand, and the daemon's heartbeat over them. */
-async function start() {
+async function start(
+  limits: { limitMs?: number; yieldMs?: number } = {
+    limitMs: LIMIT_MS,
+    yieldMs: YIELD_MS,
+  },
+) {
   const open = new Map<
     ProvedKey,
     { yes: () => void; no: () => void; fail: () => void }
@@ -86,7 +97,7 @@ async function start() {
     dir,
     provers: table,
     deps: { client: redis },
-    beside: { log: (e) => log.push(e), limitMs: LIMIT_MS, yieldMs: YIELD_MS },
+    beside: { log: (e) => log.push(e), ...limits },
   });
   const warm = built.warm!;
   /** One beat, and what the broker and the web tier hold after it. */
@@ -226,6 +237,79 @@ describe("one bad proof costs its own key", () => {
   });
 });
 
+describe("how long a proof may take", () => {
+  /** The longest a healthy image took, beside steady jobs (2026-12-23). */
+  const SEEN_MS = 336_317;
+
+  it("the 21 prints get several times what they have needed; others less", async () => {
+    expect(LONG_PROOF_LIMIT_MS).toBeGreaterThanOrEqual(3 * SEEN_MS);
+    const { warm, answer, open } = await start({});
+    void warm.run();
+    for (const key of KEYS) {
+      if (key === "translatePdfLanguages") break;
+      await answer(key);
+    }
+    await vi.advanceTimersByTimeAsync(3 * SEEN_MS);
+    expect(warm.now().failed).toEqual([]);
+    expect(warm.now().pending).toContain("translatePdfLanguages");
+    await answer("translatePdfLanguages");
+    // One that hangs does not keep the next one waiting as long.
+    expect(open.has("translatePageMap")).toBe(true);
+    await vi.advanceTimersByTimeAsync(PROOF_LIMIT_MS);
+    expect(warm.now().failed).toEqual(["translatePageMap"]);
+  });
+});
+
+describe("a no from a proof that shared the processors with a job", () => {
+  it("is asked once more after the rest, and is pending until then", async () => {
+    const { warm, beat, answer, log } = await start();
+    const done = warm.run();
+    await answer(KEYS[0]!);
+    // The job was over before the proof was: it still ran beside it.
+    warm.jobStarted();
+    warm.jobEnded();
+    await answer(KEYS[1]!, "no");
+    expect((await beat()).wire.pending).toContain(KEYS[1]);
+    for (const key of KEYS.slice(2)) await answer(key);
+    expect(readProofCache(dir, KEY)).toBeNull();
+    await answer(KEYS[1]!);
+    await done;
+    const { wire } = await beat();
+    expect(wire).not.toHaveProperty("pending");
+    expect(wire.capabilities[KEYS[1]!]).toBe(true);
+    expect(
+      log.flatMap((e) =>
+        e.event === "proof" && e.key === KEYS[1] ? [e.outcome] : [],
+      ),
+    ).toEqual(["again", "yes"]);
+    expect(readProofCache(dir, KEY)).not.toBeNull();
+  });
+
+  it("said twice, or with no job beside it, it stands", async () => {
+    const { warm, answer, log } = await start();
+    const done = warm.run();
+    await answer(KEYS[0]!, "no");
+    warm.jobStarted();
+    warm.jobEnded();
+    await answer(KEYS[1]!, "no");
+    await vi.advanceTimersByTimeAsync(2_000);
+    for (const key of KEYS.slice(2)) await answer(key);
+    warm.jobStarted();
+    warm.jobEnded();
+    await answer(KEYS[1]!, "no");
+    await done;
+    expect(
+      log.flatMap((e) =>
+        e.event === "proof" && e.outcome !== "yes" ? [e.outcome] : [],
+      ),
+    ).toEqual(["no", "again", "no"]);
+    expect(warm.now().proved).toMatchObject({
+      [KEYS[0]!]: false,
+      [KEYS[1]!]: false,
+    });
+  });
+});
+
 describe("a job comes first", () => {
   it("no proof starts while one runs, nor before the queue is asked again", async () => {
     const { warm, open, settle } = await start();
@@ -247,6 +331,27 @@ describe("a job comes first", () => {
     await vi.advanceTimersByTimeAsync(YIELD_MS + 1_000);
     expect([...open.keys()]).toEqual([KEYS[0]]);
   });
+
+  it("and all of the proofs together give way for two minutes, not each for its own", async () => {
+    // One job that never ends. Each of the 38 waited 30 s for it: 19 minutes.
+    const { warm, open, log } = await start({});
+    warm.jobStarted();
+    /** Of the fake clock. */
+    let passed = 0;
+    void warm.run();
+    for (let turn = 0; turn < KEYS.length * 400 && log.length < 1_000; turn++) {
+      await vi.advanceTimersByTimeAsync(100);
+      passed += 100;
+      for (const proof of open.values()) proof.yes();
+      if (log.at(-1)?.event === "heartbeat_proofs") break;
+    }
+    expect(log.at(-1)).toMatchObject({ event: "heartbeat_proofs", failed: [] });
+    expect(PROOF_YIELD_TOTAL_MS).toBe(120_000);
+    const own = KEYS.length * 200;
+    expect(passed).toBeLessThan(PROOF_YIELD_TOTAL_MS + own);
+    // Control: it did give way first.
+    expect(passed).toBeGreaterThanOrEqual(PROOF_YIELD_TOTAL_MS);
+  });
 });
 
 describe("a translation in the first seconds", () => {
@@ -261,6 +366,36 @@ describe("a translation in the first seconds", () => {
 });
 
 describe("a stop", () => {
+  it("while the last job finishes, starts no proof that was waiting for it", async () => {
+    const { warm, open } = await start();
+    warm.jobStarted();
+    void warm.run();
+    await vi.advanceTimersByTimeAsync(5_000);
+    warm.stop();
+    await vi.advanceTimersByTimeAsync(4 * YIELD_MS);
+    expect(open.size).toBe(0);
+  });
+
+  it("reaches the proofs when it is asked for, not when the job is over", () => {
+    const file = "scripts/worker-daemon.ts";
+    const source = ts.createSourceFile(
+      file,
+      readFileSync(path.join(process.cwd(), file), "utf8"),
+      ts.ScriptTarget.Latest,
+      true,
+    );
+    let told = 0;
+    const calls = (node: ts.Node, what: string, then: (n: ts.Node) => void) => {
+      if (ts.isCallExpression(node) && node.expression.getText() === what)
+        then(node);
+      node.forEachChild((child) => calls(child, what, then));
+    };
+    calls(source, "createStopSignal", (signal) =>
+      calls(signal, "warm?.stop", () => told++),
+    );
+    expect(told).toBe(1);
+  });
+
   it("starts no other proof, and drops what the running one answers", async () => {
     const { warm, answer, open, log } = await start();
     void warm.run();

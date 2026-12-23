@@ -177,11 +177,56 @@ describe("the hold", () => {
     expect(gap.log).toContain("::warning::the new worker is live.");
   });
 
+  // Until the same day's second look, this kept the page unreadable to the end
+  // and expected 0: one early answer passed a release nobody could see.
   it("a page that cannot be read for a moment does not take an answer back", async () => {
     const blip = await release([
       [0, SAYS.proving],
       [1, SAYS.unread],
+      [PROOFS_MINUTES - 1, SAYS.proving],
     ]);
     expect(blip.status).toBe(0);
+    expect(blip.minute).toBeLessThan(PROOFS_MINUTES + 1);
+
+    const dark = await release([
+      [0, SAYS.proving],
+      [1, SAYS.unread],
+    ]);
+    expect(dark.status).toBe(1);
+    expect(dark.log.split("::error::")[1]).toContain(STAGES.unread);
+  });
+
+  // It answers before its proofs now, so it can answer and then die of one.
+  it.each([
+    ["dies", SAYS.silent, STAGES.starting],
+    ["is replaced by the old one", SAYS.old, STAGES.pulling],
+  ])("fails when the new worker answers once and %s", async (_, then, said) => {
+    const lost = await release([
+      [0, SAYS.old],
+      [5, SAYS.proving],
+      [6, then],
+    ]);
+    expect(lost.status).toBe(1);
+    expect(lost.log).not.toContain("both tiers are live");
+    expect(lost.log.split("::error::")[1]).toContain(said);
+  });
+
+  it("fails when the new worker starts again and again", async () => {
+    const loop = Array.from({ length: 60 }, (_, minute) =>
+      minute % 3 === 0 ? SAYS.proving : SAYS.silent,
+    ).map((says, minute) => [minute, says] as const);
+    const lost = await release(loop);
+    expect(lost.status).toBe(1);
+    expect(lost.minute).toBeLessThan(LIMIT_MINUTES + 3);
+  });
+
+  it("a worker that came late still gets its time to prove", async () => {
+    const slow = await release([
+      [0, SAYS.old],
+      [LIMIT_MINUTES - 1, SAYS.proving],
+      [LIMIT_MINUTES + 8, SAYS.done],
+    ]);
+    expect(slow.status).toBe(0);
+    expect(slow.log).not.toContain("::");
   });
 });
