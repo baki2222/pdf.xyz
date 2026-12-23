@@ -576,6 +576,81 @@ describe("a codec picture in a calibrated colour space", () => {
     expect(wrong(png, (x, y) => [faxBlack(x, y) ? 0 : 1])).toEqual([]);
     expect(image.note).toBeUndefined();
   });
+
+  it("says nothing of one with its own alpha, whose declared space is unused", async () => {
+    const alpha = { ...jpx, data: JPX_RGBA };
+    const { image, png } = await only((ctx) => {
+      const stream = codecStream(ctx, alpha);
+      stream.dict.set(PDFName.of("ColorSpace"), ctx.obj(calRgb as string[]));
+      stream.dict.set(PDFName.of("SMaskInData"), ctx.obj(1));
+      return stream;
+    });
+    expect(wrong(png, (x, y) => [...quadrant(x, y), x < 48 ? 255 : 0])).toEqual(
+      [],
+    );
+    expect(image.note).toBeUndefined();
+  });
+
+  /** A profile whose /Alternate is itself again. */
+  const cyclic = (smaskInData: number) => (ctx: PDFContext) => {
+    const stream = codecStream(ctx, { ...jpx, data: JPX_RGBA });
+    const profile = ctx.stream(new Uint8Array(128), { N: 3 });
+    const space = ctx.obj(["ICCBased", ctx.register(profile)]);
+    profile.dict.set(PDFName.of("Alternate"), space);
+    stream.dict.set(PDFName.of("ColorSpace"), space);
+    stream.dict.set(PDFName.of("SMaskInData"), ctx.obj(smaskInData));
+    return stream;
+  };
+
+  it("a profile that refers to itself costs at most its own picture", async () => {
+    const used = await extract(jpx, cyclic(1), g4);
+    expect(used.skipped).toEqual([]);
+    expect(used.images.map((i) => i.note)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    const unused = await extract(jpx, cyclic(0), g4);
+    expect(unused.images).toHaveLength(2);
+    expect(unused.skipped.map((s) => s.reason)).toEqual([
+      "JPEG 2000 image could not be decoded",
+    ]);
+  });
+
+  it("a fax palette is noted by what came out: gray, colour, or no change", async () => {
+    const fax = (base: unknown, ...table: number[]) =>
+      run(g4, (ctx) => [
+        "Indexed",
+        base,
+        1,
+        ctx.register(ctx.stream(Uint8Array.from(table))),
+      ]);
+    const same = (x: number, y: number) => [faxBlack(x, y) ? 0 : 1];
+    for (const bilevel of [
+      await fax(calGray, 0, 255),
+      await fax(calRgb, 0, 0, 0, 255, 255, 255),
+    ]) {
+      expect(wrong(bilevel.png, same)).toEqual([]);
+      expect(bilevel.image.note).toBeUndefined();
+    }
+
+    const gray = await fax(calGray, 0, 128);
+    expect(gray.png.channels).toBe(1);
+    expect(wrong(gray.png, (x, y) => [faxBlack(x, y) ? 0 : 128])).not.toEqual(
+      [],
+    );
+    expect(gray.image.note).toBe(
+      "Converted from Indexed (CalGray) to plain gray for the PNG, so its shades can differ from print and from other viewers",
+    );
+    // Shades this dark all become black: one bit, but not the stored values.
+    const dark = await fax(calGray, 5, 255);
+    expect(wrong(dark.png, same)).toEqual([]);
+    expect(dark.image.note).toMatch(/^Converted from Indexed \(CalGray\)/);
+
+    const colour = await fax(calRgb, 200, 120, 40, 255, 255, 255);
+    expect(colour.png.channels).toBe(3);
+    expect(colour.image.note).toBe(RGB_NOTE("Indexed (CalRGB)"));
+  });
 });
 
 it("one PDF of every kind, in page order, the JPEG byte for byte", async () => {

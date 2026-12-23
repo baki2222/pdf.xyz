@@ -689,7 +689,7 @@ const CMYK_NOTE =
 const spaceNote = (label: string) =>
   `Converted from ${label} to RGB for the PNG, so its colours can differ from print and from other viewers`;
 
-/** CalGray, which comes out gray and not RGB. */
+/** CalGray, or a CalRGB palette of grays: the PNG is gray and not RGB. */
 const grayNote = (label: string) =>
   `Converted from ${label} to plain gray for the PNG, so its shades can differ from print and from other viewers`;
 
@@ -699,8 +699,8 @@ const CIE_CHANNELS: Record<string, number> = { CalGray: 1, CalRGB: 3, Lab: 3 };
 /**
  * The channels of the CIE space pdf.js converts `cs` through, or 0 when it
  * uses none: `cs` itself, a palette's base, or a profile's /Alternate, which
- * pdf.js reads in place of the profile when the channel counts agree. Asked
- * only about a picture pdf.js has decoded, so `cs` cannot refer to itself.
+ * pdf.js reads in place of the profile when the channel counts agree. Ask only
+ * about a space pdf.js has parsed: one that refers to itself would never end.
  */
 function cieChannels(cs: PDFObject | undefined): number {
   if (!(cs instanceof PDFArray)) return 0;
@@ -827,10 +827,16 @@ async function decodeCodecImage(
   if (cmyk) notes.unshift(CMYK_NOTE);
   else if (declared && color.kind === "unsupported")
     notes.unshift(spaceNote(color.label));
-  else if (cieChannels(declared)) {
-    // Fax holds only black and white, which CalGray leaves as they are.
-    if (color.kind !== "gray") notes.unshift(spaceNote(color.label));
-    else if (codec === "JPXDecode" || picture.kind !== "gray1")
+  // With /SMaskInData pdf.js never reads the declared space, not even to find
+  // that it is broken, and the stored colours come out as they are.
+  else if (!isSmaskInData(stored.smaskInData) && cieChannels(declared)) {
+    // Black and white, all that fax or such a palette holds, do not change.
+    const bilevel =
+      color.kind === "indexed"
+        ? color.palette.table.every((v) => v === 0 || v === 255)
+        : codec !== "JPXDecode";
+    if (!picture.kind.startsWith("gray")) notes.unshift(spaceNote(color.label));
+    else if (!bilevel || picture.kind !== "gray1")
       notes.unshift(grayNote(color.label));
   }
   if (picture.width !== width || picture.height !== height)
