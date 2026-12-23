@@ -16,10 +16,26 @@ export interface CapturedPage {
 /** The longest bookmark a page's title gives. */
 const MAX_TITLE = 200;
 
+/**
+ * An address as Chromium shows it in place of a missing title: no scheme, no
+ * "www.", no last slash, escapes written out. The real form keeps `%2F`; both
+ * sides are read the same way here, so that does not matter.
+ */
+function shown(address: string): string {
+  let text = address;
+  try {
+    text = decodeURIComponent(address);
+  } catch {
+    // A broken escape: compared as it stands.
+  }
+  return text.replace(/^https?:\/\/(?:www\.)?/, "").replace(/\/$/, "");
+}
+
 /** A page's bookmark: the title it gave itself, or its address. */
 export function webpageBookmark(title: string, address: string): string {
   const said = [...title.replace(/[\s\p{Cc}]+/gu, " ").trim()];
-  if (said.length === 0) return address;
+  if (said.length === 0 || shown(said.join("")) === shown(address))
+    return address;
   return said.length > MAX_TITLE
     ? `${said.slice(0, MAX_TITLE - 1).join("")}\u2026`
     : said.join("");
