@@ -1,6 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { gridErrors, gridScene, type Scene } from "@/tests/scan-scene";
+import {
+  cropScene,
+  gridErrors,
+  gridScene,
+  type Scene,
+} from "@/tests/scan-scene";
 import {
   WHOLE_PHOTO,
   cropRegion,
@@ -287,6 +292,35 @@ describe("suggestCorners", () => {
     );
     expect(suggestFor(scene)).toBeNull();
   });
+
+  // The photo's own edge closed the shape: two handles sat on it, where the
+  // page has no corners, and applied, the lines fanned out (second review,
+  // 2026-12-23).
+  it.each(["left", "top", "right", "bottom"] as const)(
+    "suggests nothing when the page runs off the photo's %s, and finds it when it stops short",
+    (side) => {
+      for (const spin of [0, 7, -12]) {
+        const angle = { tiltX: 5, tiltY: -4, spin, away: 1.15 };
+        const scene = gridScene({ width: 240, height: 320, ...angle });
+        const across = side === "left" || side === "right";
+        const at = scene.corners.map((p) => (across ? p.x : p.y));
+        const [from, to] = [Math.min(...at), Math.max(...at)];
+        const near = side === "left" || side === "top";
+        const cutAt = (share: number) =>
+          suggestFor(
+            cropScene(scene, {
+              [side]: near
+                ? from + share * (to - from)
+                : to - share * (to - from),
+            }),
+          );
+        // Health: the crop is not what stops it, only the page's missing side.
+        expect(cutAt(-0.05), `whole, spin ${spin}`).not.toBeNull();
+        for (const share of [0.05, 0.1, 0.3])
+          expect(cutAt(share), `${share} cut, spin ${spin}`).toBeNull();
+      }
+    },
+  );
 
   // Not wanted, but true, and the guide says it: the reader checks.
   it("a soft shadow is not taken for an edge; a hard, dark one is", () => {

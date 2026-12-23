@@ -5,7 +5,12 @@ import {
   CORNERS_LOAD_FAILED,
   CORNERS_NOT_FOUND,
 } from "../src/components/tools/runner/scan-corners-copy";
-import { gridErrors, gridScene, sceneBmp } from "../src/tests/scan-scene";
+import {
+  cropScene,
+  gridErrors,
+  gridScene,
+  sceneBmp,
+} from "../src/tests/scan-scene";
 import { sceneJpegExif6 } from "../src/tests/scan-scene-jpeg";
 import { injectAxe } from "./axe-inject";
 import { pdfImages } from "./client-proof/artifacts";
@@ -261,31 +266,49 @@ test("a page shot at an angle comes out straight, in the downloaded PDF", async 
   expect(sent).toEqual([]);
 });
 
-test("a page with a corner outside the photo is not offered cut to fit", async ({
+test("a page with a corner or a whole side outside the photo is not offered cut to fit", async ({
   page,
 }) => {
   await page.goto("/tools/scan-to-pdf");
   const input = fileInput(page);
   await waitForHydration(input);
-  const angle = { away: 0.8, spin: 20, tiltX: 3, tiltY: 3 };
-  const cut = gridScene({ width: 600, height: 800, ...angle });
-  expect(Math.max(...cut.corners.map((p) => p.x))).toBeGreaterThan(1.05);
-  await input.setInputFiles([
-    { name: "cut.bmp", mimeType: "image/bmp", buffer: sceneBmp(cut) },
+  const size = { width: 600, height: 800, tiltX: 3, tiltY: 3 };
+  const corner = gridScene({ ...size, away: 0.8, spin: 20 });
+  expect(Math.max(...corner.corners.map((p) => p.x))).toBeGreaterThan(1.05);
+  const whole = gridScene({ ...size, away: 1.15, spin: 7 });
+  const side = cropScene(whole, { bottom: 0.72 });
+  // Both bottom corners are below the photo, and nothing else is outside it.
+  expect(side.corners.map((p) => p.y > 1.02)).toEqual([
+    false,
+    false,
+    true,
+    true,
   ]);
-  const dialog = await openEditor(page, 1);
-  await expect(dialog.getByRole("status")).toHaveText(CORNERS_NOT_FOUND);
-  const at = await dialog
-    .locator("[data-corner]")
-    .evaluateAll((all) =>
-      (all as HTMLElement[]).map((el) => [el.style.left, el.style.top]),
-    );
-  expect(at).toEqual([
-    ["0%", "0%"],
-    ["100%", "0%"],
-    ["100%", "100%"],
-    ["0%", "100%"],
-  ]);
+  for (const p of side.corners) expect(Math.abs(p.x - 0.5)).toBeLessThan(0.48);
+  await input.setInputFiles(
+    [corner, side].map((scene, i) => ({
+      name: `cut-${i}.bmp`,
+      mimeType: "image/bmp",
+      buffer: sceneBmp(scene),
+    })),
+  );
+  for (const n of [1, 2]) {
+    const dialog = await openEditor(page, n);
+    await expect(dialog.getByRole("status")).toHaveText(CORNERS_NOT_FOUND);
+    const at = await dialog
+      .locator("[data-corner]")
+      .evaluateAll((all) =>
+        (all as HTMLElement[]).map((el) => [el.style.left, el.style.top]),
+      );
+    expect(at).toEqual([
+      ["0%", "0%"],
+      ["100%", "0%"],
+      ["100%", "100%"],
+      ["0%", "100%"],
+    ]);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+  }
 });
 
 test("the corner editor's code refused by the network: the pages stay, and a second press opens it", async ({

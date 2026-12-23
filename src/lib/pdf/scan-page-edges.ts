@@ -25,7 +25,7 @@ import {
 
 /** The light patch must differ from the rest by this much (of 255). */
 const MIN_CONTRAST = 30;
-/** The step across each side that is not the photo's own edge. */
+/** The step down across each side, from the page to the desk. */
 const MIN_STEP = 24;
 /** The share of the photo a page may fill. More, and there is no desk. */
 const MIN_AREA = 0.08;
@@ -259,7 +259,9 @@ export function suggestCorners(
   )
     return null;
 
-  // Every side that is not the photo's own edge must be a sharp step.
+  // Every side must be a sharp step down to the desk. A side with nothing
+  // beyond it is the photo's own edge: the page runs on past it, and the two
+  // corners there are not the page's.
   const step = Math.max(2, Math.max(w, h) / 50);
   const near = step / 2;
   for (let i = 0; i < 4; i += 1) {
@@ -288,7 +290,7 @@ export function suggestCorners(
       sum += inside - outside;
       n += 1;
     }
-    if (n > 0 && sum / n < MIN_STEP) return null;
+    if (n === 0 || sum / n < MIN_STEP) return null;
   }
 
   if (

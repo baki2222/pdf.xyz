@@ -124,6 +124,28 @@ export function gridScene({
   };
 }
 
+/** The same photo framed tighter: the kept part, as shares of it. */
+export function cropScene(
+  scene: Scene,
+  { left = 0, top = 0, right = 1, bottom = 1 },
+): Scene {
+  const x0 = Math.round(left * scene.width);
+  const y0 = Math.round(top * scene.height);
+  const width = Math.round(right * scene.width) - x0;
+  const height = Math.round(bottom * scene.height) - y0;
+  const rgba = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    const from = ((y + y0) * scene.width + x0) * 4;
+    rgba.set(scene.rgba.subarray(from, from + width * 4), y * width * 4);
+  }
+  const at = (p: Pt): Pt => ({
+    x: (p.x * scene.width - x0) / width,
+    y: (p.y * scene.height - y0) / height,
+  });
+  const [a, b, c, d] = scene.corners;
+  return { width, height, rgba, corners: [at(a), at(b), at(c), at(d)] };
+}
+
 /**
  * How straight and how even the grid is on a page image: for each of the ten
  * grid lines, its position (0..1) read at several places along it. `skew` is
