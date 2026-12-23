@@ -4,6 +4,9 @@
  * (2026-12-24): it stays, and the form hears of it. The page is rendered to a
  * string, used as plain HTML, and then hydrated, as on a slow line.
  */
+import { readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
 import {
   lazy,
   startTransition,
@@ -160,7 +163,7 @@ const page = (form: ReactNode) => (
 function serve(content: ReactNode) {
   changes = [];
   state = START;
-  box = document.createElement("div");
+  box = document.createElement("main");
   box.innerHTML = renderToString(content);
   document.body.append(box);
 }
@@ -325,6 +328,107 @@ describe("a field used before React has the page", () => {
     press("words", "y");
     await vi.waitFor(() => expect(state.words).toBe("typed early"));
     expect(field("words").value).toBe("typed early");
+  });
+
+  it.each([
+    ["it stood there before React had the page", "read"],
+    ["the last key left it there", "key"],
+    ["it was moved without typing", "move"],
+  ])("puts the caret back where the visitor had it: %s", async (_, how) => {
+    let arrive: (() => void) | undefined;
+    const Late = lazy(
+      () =>
+        new Promise<{ default: typeof Form }>((done) => {
+          arrive = () => done({ default: Form });
+        }),
+    );
+    serve(
+      page(
+        <Suspense>
+          <Form />
+        </Suspense>,
+      ),
+    );
+    const el = field<HTMLTextAreaElement>("words");
+    el.focus();
+    use("words", "ello wrld");
+    use("address", "https://example.com");
+    if (how === "read") {
+      // Said before there is anyone to hear it.
+      const said = new Promise((done) =>
+        document.addEventListener("selectionchange", done, { once: true }),
+      );
+      el.setSelectionRange(0, 2);
+      await said;
+    }
+    heldTimers();
+    await hydrate(
+      page(
+        <Suspense>
+          <Late region="letter" />
+        </Suspense>,
+      ),
+    );
+    if (how === "key") {
+      setQuietly("words", "hello wrld");
+      el.setSelectionRange(0, 2);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    if (how === "move") {
+      el.setSelectionRange(0, 2);
+      document.dispatchEvent(new Event("selectionchange"));
+    }
+    await until(() => arrive !== undefined);
+    arrive!();
+    await until(() => el.value === "");
+    // An emptied box has its caret at 0, and says so.
+    document.dispatchEvent(new Event("selectionchange"));
+    vi.advanceTimersByTime(1000);
+    const text = how === "key" ? "hello wrld" : "ello wrld";
+    await until(() => state.words === text);
+    expect([el.value, el.selectionStart, el.selectionEnd]).toEqual([
+      text,
+      0,
+      2,
+    ]);
+    // The other field that was written back has a caret of its own.
+    expect(state.address).toBe("https://example.com");
+    expect(field("address").selectionStart).toBe("https://example.com".length);
+  });
+
+  it("gives a number back too, which does not tell where its caret is", async () => {
+    let arrive: (() => void) | undefined;
+    const Late = lazy(
+      () =>
+        new Promise<{ default: typeof Form }>((done) => {
+          arrive = () => done({ default: Form });
+        }),
+    );
+    serve(
+      page(
+        <Suspense>
+          <Form />
+        </Suspense>,
+      ),
+    );
+    field("copies").focus();
+    use("copies", "7");
+    // Health: asked for it, such a field refuses.
+    expect(field("copies").selectionStart).toBeNull();
+    heldTimers();
+    await hydrate(
+      page(
+        <Suspense>
+          <Late region="letter" />
+        </Suspense>,
+      ),
+    );
+    await until(() => arrive !== undefined);
+    arrive!();
+    await until(() => field("copies").value === "1");
+    vi.advanceTimersByTime(1000);
+    await until(() => state.copies === "7");
+    expect(field("copies").value).toBe("7");
   });
 
   it("is not written to when it still holds the text", async () => {
@@ -524,6 +628,17 @@ describe("a field used before React has the page", () => {
     second.unmount();
   });
 
+  it("leaves a field alone that is not one of the page's", async () => {
+    serve(page(<Form />));
+    await hydrate(page(<Form />));
+    heldTimers();
+    const added = document.body.appendChild(document.createElement("input"));
+    added.value = "a browser extension's";
+    added.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(vi.getTimerCount()).toBe(0);
+    added.remove();
+  });
+
   it("the browser's own field keeps what it had", async () => {
     serve(page(<Form />));
     use("uncontrolled", "typed early");
@@ -532,5 +647,43 @@ describe("a field used before React has the page", () => {
     await vi.waitFor(() => expect(state.copies).toBe("7"));
     expect(field("uncontrolled").value).toBe("typed early");
     expect(changes).toEqual(["copies"]);
+  });
+});
+
+/**
+ * The cure reads what React keeps on its elements, which React may rename in
+ * any release. Without the first or the last, early text is lost again; with
+ * the middle one gone, only a letter now and then, which no browser test sees
+ * each time. The pages run Next's own copy of React, not the package's.
+ */
+describe("React still keeps what the cure reads", () => {
+  const compiled = path.join(
+    path.dirname(createRequire(import.meta.url).resolve("next/package.json")),
+    "dist/compiled",
+  );
+  const copies = readdirSync(compiled).filter((name) =>
+    name.startsWith("react-dom"),
+  );
+  it("finds Next's copies", () => {
+    expect(copies).toContain("react-dom");
+  });
+  it.each(copies)("in next/dist/compiled/%s", (name) => {
+    const source = readFileSync(
+      path.join(compiled, name, "cjs/react-dom-client.production.js"),
+      "utf8",
+    );
+    for (const kept of ["__reactProps$", "__reactFiber$", "._valueTracker"])
+      expect(source, kept).toContain(kept);
+    // 4098 is Placement and Hydrating; what the server sent is never placed.
+    const mounted = /function getNearestMountedFiber\(fiber\) \{[^}]*\}/.exec(
+      source,
+    )?.[0];
+    expect(mounted).toMatch(/\.flags & 4098\b/);
+    expect(mounted).toContain(".return");
+    // Set on the way through what the server sent (some releases set it together
+    // with another flag, as one number), and taken off at the end.
+    const set = /\.flags & -3\) \| (\d+)/.exec(source)?.[1];
+    expect(Number(set) & 4096, `set as ${set}`).toBe(4096);
+    expect(source).toMatch(/flags & 4096 && \(finishedWork\.flags &= -4097\)/);
   });
 });

@@ -34,6 +34,12 @@ type Used = { name: string; want: string | boolean };
 async function landed(browser: Browser, path: string) {
   const context = await browser.newContext();
   const page = await context.newPage();
+  // A page whose script did not come never starts; the test then says so.
+  const failed: string[] = [];
+  page.on("requestfailed", (request) =>
+    failed.push(`${request.url()} ${request.failure()?.errorText}`),
+  );
+  page.on("pageerror", (error) => failed.push(error.message));
   let arrive!: () => void;
   const line = new Promise<void>((done) => (arrive = done));
   await page.route(/\.js(\?|$)/, async (route) => {
@@ -44,7 +50,7 @@ async function landed(browser: Browser, path: string) {
   await expect(page.locator("main")).toBeVisible();
   // The whole of the document, without a script having run.
   await expect(page.locator("footer").last()).toBeAttached();
-  return { context, page, arrive };
+  return { context, page, arrive, failed };
 }
 
 /** Use the field as a visitor does: something else than it was served with. */
@@ -212,7 +218,7 @@ for (const [path, box] of [
     test.setTimeout(90_000);
     // The key that lands beside React's first work differs from run to run.
     for (const slow of [1, 1, 6, 6]) {
-      const { context, page, arrive } = await landed(browser, path);
+      const { context, page, arrive, failed } = await landed(browser, path);
       try {
         const cdp = await context.newCDPSession(page);
         await cdp.send("Emulation.setCPUThrottlingRate", { rate: slow });
@@ -224,7 +230,9 @@ for (const [path, box] of [
         await page.keyboard.type(TYPED.slice(6), { delay: 60 });
         const handle = (await field.elementHandle()) as ElementHandle<Field>;
         await expect
-          .poll(() => both(handle), { message: `CPU slowed ${slow} times` })
+          .poll(async () => (await both(handle)) ?? failed, {
+            message: `CPU slowed ${slow} times`,
+          })
           .toEqual([TYPED, TYPED]);
       } finally {
         arrive();
@@ -232,6 +240,40 @@ for (const [path, box] of [
       }
     }
   });
+
+test("the caret stays where it is on a page that changes itself as it starts", async ({
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  // React empties these boxes on its way, and the text is written back.
+  for (const path of ["/tools/webpage-to-pdf", "/tools/text-to-pdf"])
+    for (let run = 0; run < 4; run += 1) {
+      const { context, page, arrive, failed } = await landed(browser, path);
+      try {
+        const cdp = await context.newCDPSession(page);
+        await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+        const field = page
+          .locator("main input[type=url], main textarea")
+          .first();
+        await field.fill("");
+        await field.focus();
+        await page.keyboard.type("abcdefgh", { delay: 60 });
+        await page.keyboard.press("Control+Home");
+        await page.keyboard.type("ST", { delay: 60 });
+        arrive();
+        await page.keyboard.type("ARTWORDS", { delay: 60 });
+        const handle = (await field.elementHandle()) as ElementHandle<Field>;
+        await expect
+          .poll(async () => (await both(handle)) ?? failed, {
+            message: `${path}, run ${run}`,
+          })
+          .toEqual(["STARTWORDSabcdefgh", "STARTWORDSabcdefgh"]);
+      } finally {
+        arrive();
+        await context.close();
+      }
+    }
+});
 
 test("a word that is being put together, and the caret, are left alone", async ({
   browser,

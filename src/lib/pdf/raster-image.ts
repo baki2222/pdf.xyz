@@ -3,8 +3,8 @@
  * embedders — see {@link embedRasterImage}, and the boundary guard that keeps
  * it the only one (`raster-embedder-boundary.test.ts`).
  *
- * Imported by the modules that build a PDF, never by a page's own code, so it
- * arrives with them after a file is picked (`src/deploy/lazy-chunks.test.ts`).
+ * Imported only by the modules that place a picture. Most tool pages do not have
+ * it at load; the seven that do are named in `src/deploy/lazy-chunks.test.ts`.
  */
 
 import type { PDFDocument, PDFImage, PDFPage, Rotation } from "pdf-lib";

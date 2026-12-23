@@ -28,7 +28,8 @@ import { useLayoutEffect, useState } from "react";
 type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 type Held = string | boolean;
 
-const FIELDS = "input:not([type=file],[type=hidden]),textarea,select";
+// The tools' own: a field that a browser extension adds never becomes React's.
+const FIELDS = "main :is(input:not([type=file],[type=hidden]),textarea,select)";
 
 const ticks = (el: Field): el is HTMLInputElement =>
   el.type === "checkbox" || el.type === "radio";
@@ -66,8 +67,11 @@ function used(el: Field): boolean {
     : el.value !== el.defaultValue;
 }
 
+/** The field that has the caret, and where it stood. */
+type Caret = [el: Element, start: number | null, end: number | null];
+
 /** Make React hear `want` from the field. */
-function tell(el: Field, want: Held): void {
+function tell(el: Field, want: Held, caret?: Caret): void {
   // React passes a change on only when the field holds something else than it
   // saw there last.
   if (ticks(el)) {
@@ -77,7 +81,12 @@ function tell(el: Field, want: Held): void {
   }
   // Written only where React has emptied it: a write moves the caret, and
   // breaks off a word that is being put together (Japanese, Chinese).
-  if (el.value !== want) el.value = want as string;
+  if (el.value !== want) {
+    el.value = want as string;
+    // Null in a field that does not tell, such as a number.
+    if (caret?.[0] === el && caret[1] !== null)
+      (el as HTMLTextAreaElement).setSelectionRange(caret[1], caret[2]);
+  }
   (el as { _valueTracker?: { setValue(v: string): void } })._valueTracker //
     ?.setValue(`${want}+`);
   el.dispatchEvent(
@@ -90,6 +99,13 @@ function tell(el: Field, want: Held): void {
 /** Reads the page's fields now, and gives each back when React has it. */
 function keeper() {
   const early = new Map<Field, Held>();
+  let caret: Caret | undefined;
+  /** Only while the text is there: it stands at 0 in an emptied field. */
+  const mark = () => {
+    const el = document.activeElement as HTMLInputElement | null;
+    if (el && early.get(el) === el.value)
+      caret = [el, el.selectionStart ?? null, el.selectionEnd];
+  };
   if (typeof document !== "undefined") {
     // After Back the browser fills the fields of the page it left, by their
     // order: with a file added there were more of them, and a tick can land on
@@ -98,9 +114,10 @@ function keeper() {
       .getEntriesByType?.("navigation")
       .some((e) => (e as PerformanceNavigationTiming).type === "back_forward");
     for (const el of document.querySelectorAll<Field>(
-      back ? "textarea" : FIELDS,
+      back ? "main textarea" : FIELDS,
     ))
       if (known(el) === undefined && used(el)) early.set(el, held(el));
+    mark();
   }
 
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -111,7 +128,7 @@ function keeper() {
       // A part of the page that React has not reached yet.
       if (now === undefined && el.isConnected) continue;
       early.delete(el);
-      if (now !== undefined && now !== want) tell(el, want);
+      if (now !== undefined && now !== want) tell(el, want, caret);
     }
     if (early.size > 0) timer = setTimeout(giveBack, 50);
   };
@@ -123,28 +140,32 @@ function keeper() {
       // React hears this one itself.
       if (known(el) !== undefined) return void early.delete(el);
       early.set(el, held(el));
+      mark();
       giveBack();
     },
+    mark,
     stop: () => clearTimeout(timer),
   };
 }
 
 export function EarlyFields() {
-  const [{ giveBack, heard, stop }] = useState(keeper);
+  const [{ giveBack, heard, mark, stop }] = useState(keeper);
   useLayoutEffect(() => {
     // On the way down, because React stops an event for a part of the page
     // that it has not reached yet.
     window.addEventListener("input", heard, true);
     // Such a part is looked for every 50 ms. A key does not wait for that.
     window.addEventListener("beforeinput", giveBack, true);
+    document.addEventListener("selectionchange", mark, true);
     // Once React is done with this work and before anything else: what a field
     // tells it from here, it takes back.
     queueMicrotask(giveBack);
     return () => {
       window.removeEventListener("input", heard, true);
       window.removeEventListener("beforeinput", giveBack, true);
+      document.removeEventListener("selectionchange", mark, true);
       stop();
     };
-  }, [giveBack, heard, stop]);
+  }, [giveBack, heard, mark, stop]);
   return null;
 }
