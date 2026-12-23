@@ -295,7 +295,9 @@ describe("blueprint compose — content-free healthchecks (no user documents)", 
   it("the worker healthcheck is the presence-only readiness probe, never a processing mode", () => {
     const hc = healthcheckText(services.get("worker")!);
     expect(hc).toContain("--dry-run-status");
-    expect(hc).not.toMatch(/--drain|--once|worker:daemon"\s*\]$/m);
+    expect(hc).not.toMatch(/--drain|--once/);
+    // The flag is the last word: without it this would start a second daemon.
+    expect(hc).toMatch(/worker-daemon\.ts",\s*"--dry-run-status",?\s*\]/);
   });
 
   it("no healthcheck claims a job or processes a document", () => {
@@ -449,7 +451,7 @@ describe("kubernetes web pod receives no worker secret or worker-only engine env
 
   it("the worker Deployment takes the provider secret and exposes no public Service", () => {
     expect(worker).toContain("secretRef:");
-    expect(worker).toMatch(/worker:daemon/);
+    expect(worker).toMatch(/scripts\/worker-daemon\.ts/);
     expect(worker).not.toMatch(/kind:\s*Service/); // the worker is never publicly exposed
   });
 });

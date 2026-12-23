@@ -578,7 +578,7 @@ on a worker that isn't meant to do OCR is the honest baseline, not an incident.
 ## Container health check (Phase 19)
 
 The worker image's `HEALTHCHECK` (and the `docker-compose.worker.yml` example) runs
-`pnpm worker:daemon --dry-run-status`, whose **exit code is the health signal**: `0`
+`scripts/worker-daemon.ts --dry-run-status` with node, whose **exit code is the health signal**: `0`
 when the queue _and_ storage are configured (drainable), `2` when they are not. The
 probe claims no job and processes nothing; it emits the same content-free `readiness`
 and `compression_health` lines described above and then exits. So an orchestrator's

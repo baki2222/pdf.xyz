@@ -11,6 +11,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { resolveNativePdfArchiveConfig } from "@/lib/workers/pdf-archive/native-config";
+import { workerCommand } from "@/tests/worker-command";
 
 const ROOT = process.cwd();
 const read = (rel: string): string =>
@@ -125,7 +126,7 @@ describe("Dockerfile — two independent targets, web ↔ worker separation", ()
 
   it("the worker image runs the daemon and never the web server", () => {
     const worker = stageInstructions(stages, "worker");
-    expect(worker).toContain("worker:daemon");
+    expect(worker).toContain(workerCommand(process.cwd()).file);
     expect(worker).not.toContain("next start");
     expect(worker).not.toMatch(/CMD\s*\[\s*"pnpm",\s*"start"\s*\]/);
     // A worker never serves HTTP, so it exposes no port.
@@ -165,8 +166,13 @@ describe("Dockerfile — two independent targets, web ↔ worker separation", ()
     // fabricate or attempt work. In the worker stage that flag appears only here.
     expect(worker).toMatch(/^\s*HEALTHCHECK\b/m);
     expect(worker).toContain("--dry-run-status");
-    // The default command is the long-running drain-then-poll daemon, not the probe.
-    expect(worker).toMatch(/CMD\s*\[\s*"pnpm",\s*"worker:daemon"\s*\]\s*$/m);
+    // The default command is the long-running drain-then-poll daemon, not the
+    // probe. This pinned `CMD ["pnpm", "worker:daemon"]` until 2026-12-23, and
+    // with it the fault: pnpm was the container's first process and cut the
+    // running job on every deploy (`./worker-start-command.test.ts`).
+    const { daemon, file } = workerCommand(process.cwd());
+    expect(daemon.at(-1)).toBe(file);
+    expect(worker).not.toMatch(/^\s*(?:CMD|ENTRYPOINT)\s*\[\s*"pnpm"/m);
   });
 
   it("the web image serves the site and ships no worker daemon or native engines", () => {
@@ -190,6 +196,7 @@ describe("Dockerfile — two independent targets, web ↔ worker separation", ()
     // Vercel, which serves public/ outside the image.
     expect(web).toMatch(/COPY\s+--from=build\s+\/app\/public\s+\.\/public/);
     expect(web).not.toContain("worker:daemon");
+    expect(web).not.toContain(workerCommand(process.cwd()).file);
     expect(web).not.toContain("apt-get install");
     // Neither the deep-compression engines, Chromium, LibreOffice, the OCR stack, NOR the proof-only pdftotext
     // tool (poppler-utils) belong in the web image.

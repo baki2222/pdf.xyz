@@ -537,7 +537,7 @@ worker proven to stay separated.
 - **No-config, CI-safe smoke**: `pnpm worker:smoke` and the new CLI test spawn the real
   daemon and pin the honest exit-code contract (`--help` → 0; `--dry-run-status` /
   `--once` / `--drain` → 2; bad or conflicting flags → 1). The container `HEALTHCHECK`
-  reuses `--dry-run-status` (`pnpm worker:daemon:status`).
+  reuses `--dry-run-status`, the probe `pnpm worker:daemon:status` runs.
 - **Enforced boundaries**: `src/deploy/import-boundary.test.ts` fails if a web bundle
   eagerly imports the Node-only daemon runtime or native-compression module (lazy
   `await import()` stays allowed); `src/deploy/artifacts.test.ts` pins the Dockerfile's

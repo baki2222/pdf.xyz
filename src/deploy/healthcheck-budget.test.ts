@@ -29,7 +29,10 @@ const DOCKERFILE = read("Dockerfile");
 const COMPOSE = read("docker-compose.worker.yml");
 
 /** A minimal two-stage Dockerfile; only the worker stage's HEALTHCHECK counts. */
-const fixture = (hc: string, cmd = 'CMD ["pnpm", "worker:daemon"]') =>
+const fixture = (
+  hc: string,
+  cmd = 'CMD ["node", "--import", "tsx", "scripts/worker-daemon.ts"]',
+) =>
   [
     "FROM node:22-slim AS base",
     "FROM base AS web",
@@ -41,7 +44,7 @@ const fixture = (hc: string, cmd = 'CMD ["pnpm", "worker:daemon"]') =>
     cmd,
   ].join("\n");
 const HC =
-  'HEALTHCHECK --interval=1m --timeout=45s --retries=3 \\\n  CMD ["pnpm", "worker:daemon", "--dry-run-status"]';
+  'HEALTHCHECK --interval=1m --timeout=45s --retries=3 \\\n  CMD ["node", "--import", "tsx", "scripts/worker-daemon.ts", "--dry-run-status"]';
 
 describe("the bound is read from the files, never typed", () => {
   it("matches an independent read of the real Dockerfile's worker HEALTHCHECK", () => {
@@ -69,7 +72,12 @@ describe("the bound is read from the files, never typed", () => {
     const plan = planHealthcheckProbe(fixture(HC), "");
     expect(plan.timeoutMs).toBe(45_000);
     expect(plan.budgetMs).toBe(30_000);
-    expect(plan.daemon).toEqual(["pnpm", "worker:daemon"]);
+    expect(plan.daemon).toEqual([
+      "node",
+      "--import",
+      "tsx",
+      "scripts/worker-daemon.ts",
+    ]);
   });
 
   it("takes the smallest timeout of every healthcheck that runs the probe", () => {
@@ -77,15 +85,31 @@ describe("the bound is read from the files, never typed", () => {
       "services:",
       "  worker:",
       "    healthcheck:",
-      '      test: ["CMD", "pnpm", "worker:daemon", "--dry-run-status"]',
+      '      test: ["CMD", "npx", "tsx", "scripts/worker-daemon.ts", "--dry-run-status"]',
       "      timeout: 12s",
       "  other:",
       "    healthcheck:",
       '      test: ["CMD", "true"]',
       "      timeout: 1s",
+      "  another:",
+      "    healthcheck:",
+      '      test: ["CMD", "node", "--import", "tsx", "scripts/other.ts"]',
+      "      timeout: 3s",
     ].join("\n");
     expect(composeTimeoutsMs(compose, "--dry-run-status")).toEqual([12_000]);
-    expect(planHealthcheckProbe(fixture(HC), compose).timeoutMs).toBe(12_000);
+    // Found by what the probe has and the daemon has not, however it is
+    // started. The probe's first flag is `--import`, which any other
+    // service's check may have, and this one's need not.
+    const plan = planHealthcheckProbe(fixture(HC), compose);
+    expect(plan.timeouts.composeMs).toEqual([12_000]);
+    expect(plan.timeoutMs).toBe(12_000);
+    // A probe that is the daemon's own command names nothing to look for.
+    expect(() =>
+      planHealthcheckProbe(
+        fixture(HC.replace(', "--dry-run-status"', "")),
+        compose,
+      ),
+    ).toThrow(/no flag of its own/);
   });
 
   it("a broken link is FATAL, never a default", () => {

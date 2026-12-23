@@ -47,7 +47,7 @@ band so a broken monitor is never mistaken for a broken worker.
   ```
 
 - **container healthcheck / supervisor** — keep the container's own `HEALTHCHECK` the
-  cheap presence-only probe (`pnpm worker:daemon --dry-run-status`, exit `0`/`2`); it must
+  cheap presence-only probe (the daemon's file with `--dry-run-status`, exit `0`/`2`); it must
   stay local and fast. Run `ops-check` from a **sidecar timer or supervisor**, not the
   per-container healthcheck, because it also reads the heartbeat/broker seam and folds in
   the alert policy. A supervisor (systemd, runit, an orchestrator liveness hook) invokes

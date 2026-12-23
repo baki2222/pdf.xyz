@@ -2,9 +2,9 @@
  * Where the worker starts child processes — DISCOVERED, never listed.
  *
  * The set is derived through artifacts a deployment already depends on
- * (CLAUDE.md rule 4): the worker image's command → its package script → the
- * entry file (`Dockerfile CMD ["pnpm", "worker:daemon"]` → `package.json`
- * `"worker:daemon": "tsx scripts/worker-daemon.ts"`), then the VALUE import
+ * (CLAUDE.md rule 4): the file the worker image's command starts, which must
+ * be the file `package.json`'s `worker:daemon` runs (`./worker-command`
+ * holds the two together), then the VALUE import
  * graph from there. `import type` and all-`type` specifier lists are erased at
  * runtime and are not edges (that was a real false edge once); `export … from`,
  * side-effect imports and dynamic `import()` are. A module in that graph that
@@ -28,6 +28,7 @@ import type * as TS from "typescript";
 import { createRequire } from "node:module";
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { workerCommand } from "./worker-command";
 
 /**
  * Through `createRequire`: the bundler otherwise transforms TypeScript's own
@@ -47,27 +48,12 @@ export const rel = (file: string, root = REPO_ROOT): string =>
   path.relative(root, file).split(path.sep).join("/");
 
 /**
- * The worker container's entry files: `Dockerfile` `pnpm <script>` commands →
- * `package.json` scripts → the `scripts/*.ts` file each runs. FATAL on a
+ * The worker container's entry files: the one its CMD and its HEALTHCHECK
+ * start (`workerCommand`), and the child the daemon starts. FATAL on a
  * broken link: a corpus that silently drops one shrinks toward `[]`.
  */
 export function workerEntryPoints(root = REPO_ROOT): string[] {
-  const dockerfile = readFileSync(path.join(root, "Dockerfile"), "utf8");
-  const pkg = JSON.parse(
-    readFileSync(path.join(root, "package.json"), "utf8"),
-  ) as { scripts?: Record<string, string> };
-  const scripts = pkg.scripts ?? {};
-  const files = new Set<string>();
-  for (const m of dockerfile.matchAll(/["']pnpm["']\s*,\s*["']([^"']+)["']/g)) {
-    const name = m[1]!;
-    const command = scripts[name];
-    if (command === undefined)
-      throw new Error(
-        `the Dockerfile runs \`pnpm ${name}\` but package.json defines no such script`,
-      );
-    const file = /(?:^|\s)(scripts\/[\w.-]+\.ts)(?:\s|$)/.exec(command);
-    if (file) files.add(path.join(root, file[1]!));
-  }
+  const files = new Set([path.join(root, workerCommand(root).file)]);
   // The daemon starts one more file, by its PATH: no import names it, so the
   // walk below would end at the runner and never see what the child loads.
   // Read from the runner's own constant, so a renamed file is a broken link.

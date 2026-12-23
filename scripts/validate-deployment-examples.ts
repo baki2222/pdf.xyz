@@ -130,13 +130,13 @@ function main(): number {
   );
   requireText(
     `${DIR}/kubernetes/worker-deployment.yaml`,
-    /worker:daemon["\s,]/,
-    "worker deployment must run worker:daemon",
+    /args: \[.*"scripts\/worker-daemon\.ts"\]/,
+    "worker deployment must run scripts/worker-daemon.ts, by args",
     findings,
   );
   requireText(
     `${DIR}/systemd/pdfxyz-worker-daemon.service`,
-    /ExecStart=.*worker:daemon/,
+    /ExecStart=.*scripts\/worker-daemon\.ts/,
     "systemd worker service must run daemon",
     findings,
   );

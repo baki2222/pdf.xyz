@@ -108,7 +108,10 @@ function execArray(text, what) {
   return argv;
 }
 
-/** The worker stage's HEALTHCHECK (timeout + CMD) and its own CMD. */
+/**
+ * The worker stage's HEALTHCHECK (timeout + CMD), its own CMD, and its own
+ * ENTRYPOINT (null when it sets none in exec form and the base image's stands).
+ */
 export function workerStage(dockerfile) {
   const ins = stageInstructions(dockerfile, "worker");
   const hcs = ins.filter((i) => /^HEALTHCHECK\s/i.test(i));
@@ -123,15 +126,19 @@ export function workerStage(dockerfile) {
   if (cmds.length === 0) throw new Error("the worker stage has no CMD");
   // Docker runs the LAST CMD of a stage.
   const daemon = cmds[cmds.length - 1].replace(/^CMD\s+/i, "");
+  const entry = ins.filter((i) => /^ENTRYPOINT\s+\[/i.test(i)).pop();
   return {
     timeoutMs: parseDuration(timeout),
     probe: execArray(hcCmd, "the HEALTHCHECK CMD"),
     daemon: execArray(daemon, "the worker CMD"),
+    entrypoint: entry
+      ? execArray(entry.replace(/^ENTRYPOINT\s+/i, ""), "the ENTRYPOINT")
+      : null,
   };
 }
 
 /**
- * Timeouts of every compose healthcheck whose test runs `probeArg`. A
+ * Timeouts of every compose healthcheck whose test passes `probeArg`. A
  * healthcheck that runs the probe but names no timeout is FATAL.
  */
 export function composeTimeoutsMs(compose, probeArg) {
@@ -148,8 +155,8 @@ export function composeTimeoutsMs(compose, probeArg) {
       if (/^(\s*)/.exec(l)[1].length <= indent) break;
       block.push(l);
     }
-    const test = block.find((l) => /^\s*test:/.test(l)) ?? "";
-    if (!test.includes(probeArg)) return;
+    // The whole block: `test:` may be an array over several lines.
+    if (!block.some((l) => l.includes(probeArg))) return;
     const timeout = block
       .map((l) => /^\s*timeout:\s*(\S+)/.exec(l)?.[1])
       .find(Boolean);
@@ -163,9 +170,12 @@ export function composeTimeoutsMs(compose, probeArg) {
 /** Everything the CI step needs, derived from the two files. */
 export function planHealthcheckProbe(dockerfile, compose) {
   const stage = workerStage(dockerfile);
-  // The probe's distinguishing flag, used to find the same probe in compose.
-  const flag = stage.probe.find((a) => a.startsWith("--"));
-  if (!flag) throw new Error("the HEALTHCHECK CMD passes no flag");
+  // What tells the probe from the daemon, used to find the same probe in
+  // compose. Not simply its first flag: that is node's own `--import`.
+  const flag = stage.probe.find(
+    (a) => a.startsWith("--") && !stage.daemon.includes(a),
+  );
+  if (!flag) throw new Error("the HEALTHCHECK CMD passes no flag of its own");
   const composeMs = composeTimeoutsMs(compose, flag);
   const timeoutMs = Math.min(stage.timeoutMs, ...composeMs);
   return {
@@ -233,8 +243,17 @@ export function judge(plan, cold, warm) {
   return problems;
 }
 
+/**
+ * Without a network, on purpose. Until 2026-12-23 both commands went through
+ * pnpm, which Corepack fetches from the registry at every container start, so
+ * an outage there would have kept a new worker from starting. Run like this,
+ * a command that has to fetch anything leaves no `heartbeat_proofs` line and
+ * the run fails as "not of the path it names".
+ */
+export const DOCKER_RUN = ["run", "--rm", "--network", "none"];
+
 function runIn(image, script) {
-  const r = spawnSync("docker", ["run", "--rm", image, "sh", "-c", script], {
+  const r = spawnSync("docker", [...DOCKER_RUN, image, "sh", "-c", script], {
     encoding: "utf8",
   });
   if (r.error) throw r.error;

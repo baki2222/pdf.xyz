@@ -331,6 +331,9 @@ export function createWorkerDaemon(deps: WorkerDaemonDeps): WorkerDaemon {
       if (cap !== undefined && summary.ticks >= cap) return finish("max_ticks");
       await beat();
       await probeSpend();
+      // Asked again: both calls above go to the broker, and a stop that comes
+      // while they do must not be followed by a new claim.
+      if (shouldStop()) return finish("stopped");
 
       const tick = await safeTick();
       record(tick);

@@ -624,7 +624,11 @@ one process that actually drains the queue; the Next.js app never becomes it.
   `compression_health` booleans/engine names only — never a filename, byte count,
   object key, URL, option value, or secret. Ship stdout to your log sink as-is.
 - **Shut it down cleanly.** SIGINT/SIGTERM lets the in-flight tick finish and the
-  loop exit; a second signal forces an immediate stop. Run several replicas safely —
+  loop exit; a second signal forces an immediate stop. The signal has to reach the
+  daemon, so start it as the container image does, with node itself
+  (`node --import tsx scripts/worker-daemon.ts`): `pnpm worker:daemon` is for a
+  terminal, and pnpm exits on the signal without waiting for it. See
+  [Stopping the worker container](#stopping-the-worker-container). Run several replicas safely —
   the broker's atomic claim (RPOP/ZREM) guarantees no two workers run the same job.
 - **Still operator-owned:** lifecycle-enforced bucket deletion and native `deep`/OCR
   runners remain your responsibility. Malware scanning now ships as an **optional gate**
@@ -674,7 +678,8 @@ docker build --target web    -t pdfxyz-web:local .        # Next.js site only
   the OUTPUT is selectable, and **not** on the OCR runtime path. Lossless structural
   repack needs none of them, and the `web` stage installs no engines — nor `pdftotext` —
   by design.
-- **The daemon needs no build.** It runs `scripts/worker-daemon.ts` via `tsx`, so
+- **The daemon needs no build.** Node runs `scripts/worker-daemon.ts` with `tsx` as
+  its TypeScript loader (`node --import tsx scripts/worker-daemon.ts`), so
   the worker image copies `src/`, `scripts/`, `tsconfig.json`, and `node_modules`
   (which includes `tsx`) — but not the web build.
 - **Provider config comes from the environment at run time**, never baked into a
@@ -682,12 +687,38 @@ docker build --target web    -t pdfxyz-web:local .        # Next.js site only
   variables from [`.env.worker.example`](../.env.worker.example) (see the tables
   above). They must **not** be `NEXT_PUBLIC_`.
 
+### Stopping the worker container
+
+A deploy is a `docker stop`: SIGTERM, a grace period, then SIGKILL. The image's first
+process is Debian's `tini`. It passes SIGTERM to the daemon, waits for it, and ends
+with its exit status. The daemon finishes the job in hand, takes no other, and exits
+`0`; with nothing to do it exits at once. A worker that is still starting has claimed
+nothing and ends with `143`.
+
+- **Give it time.** Docker waits 10 seconds unless told, so the compose examples set
+  `stop_grace_period: 30s` and the Kubernetes one `terminationGracePeriodSeconds: 30`.
+  A job that needs longer is cut (exit `137`), and the next worker runs it again from
+  the start when its lease has run out. The same happens if the stop is sent twice: the
+  second signal ends the daemon at once (exit `130`).
+- **Do not put anything in front of it.** Until 2026-12-23 the image started
+  `pnpm worker:daemon`. pnpm exits on SIGTERM at once, so the container ended within a
+  second and the running job was cut although it had 30. In Kubernetes use `args`, not
+  `command`: `command` replaces the image's entrypoint.
+- **`tini` also collects ended processes** whose parent is gone, mostly Chromium's
+  helpers. pnpm did not, and they stayed in the process table until the next restart.
+- **Neither the start nor the health check needs a network or a package manager.** pnpm
+  is not in the image: Corepack fetches it from the npm registry when a proof command
+  (`docker run --rm <image> pnpm worker:smoke`) asks for it, and only then.
+
+CI stops the built image in the middle of a job on every pull request
+([`scripts/worker-stop-proof.mjs`](../scripts/worker-stop-proof.mjs)).
+
 ### Health checks and smoke commands (no secrets required)
 
-- **Container `HEALTHCHECK`** runs `pnpm worker:daemon --dry-run-status`: exit `0`
+- **Container `HEALTHCHECK`** runs the daemon's file with `--dry-run-status`: exit `0`
   when the queue **and** storage are configured (drainable), `2` otherwise. It
   claims no job and processes nothing. `pnpm worker:daemon:status` is the same
-  probe as a package script.
+  probe as a package script, for a terminal.
 - **No-config honesty smoke** — `pnpm worker:smoke` — runs the real CLI in a
   scrubbed environment and asserts the honest exit-code contract (`--help` → 0;
   `--dry-run-status` / `--once` / `--drain` → 2; bad/conflicting flags → 1). It is
@@ -741,7 +772,8 @@ pnpm worker:daemon --dry-run-status   # exit 0 drainable · 2 not configured · 
 Emits content-free JSON: `readiness` (queue/storage/drainable), `compression_health`
 (`deep`/`engines`), `deployment_readiness` (`posture` + a `facet` line each for
 storage, queue, engine, lifecycle, **malware-scan**, **ocr**), and a `guardrails`
-summary. Use it as the container `HEALTHCHECK` and the pre-advertise smoke.
+summary. Use it as the pre-advertise smoke. The container `HEALTHCHECK` is the same
+probe, started with node.
 
 ### 2. Evaluate deployment guardrails
 
@@ -811,7 +843,8 @@ pnpm worker:daemon            # long-running: drain, then poll (sleeps when idle
 
 Exit codes: `0` clean · `1` usage · `2` not configured to run · `3` queue
 unreachable · `4` guardrail violation. SIGINT/SIGTERM drain the in-flight tick and
-exit cleanly.
+exit cleanly. For a long-running service start the file with node instead
+(`node --import tsx scripts/worker-daemon.ts`), so that the stop signal reaches it.
 
 ### What is real now vs. intentionally not implemented
 

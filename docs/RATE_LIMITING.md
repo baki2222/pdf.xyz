@@ -180,7 +180,8 @@ Environment variables are read at boot, and the worker's `env_file` is read at
 container CREATE — a `docker restart` does **not** re-read it. Web: redeploy
 the `pdfxyz-web` application in Coolify (or merge to `main`, which deploys
 both tiers and holds until the wire serves the new build). Worker: recreate
-the container (`docker rm -f` then start the service), never just restart it.
+the container (`docker stop -t 30`, `docker rm`, then start the service), never just
+restart it. The stop comes first so that a running job can finish.
 
 ---
 

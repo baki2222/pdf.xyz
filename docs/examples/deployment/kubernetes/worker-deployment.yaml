@@ -18,11 +18,16 @@ spec:
         app.kubernetes.io/name: pdfxyz
         app.kubernetes.io/component: worker
     spec:
+      # On a rollout the daemon finishes the job in hand and takes no other.
+      # A job that needs longer than this is cut and run again from the start.
+      terminationGracePeriodSeconds: 30
       containers:
         - name: worker
           image: ghcr.io/REPLACE-ME/pdfxyz-worker:REPLACE_TAG
           imagePullPolicy: IfNotPresent
-          command: ["pnpm", "-s", "worker:daemon"]
+          # `args`, not `command`: `command` would replace the image's
+          # ENTRYPOINT, the init that passes the stop signal to the daemon.
+          args: ["node", "--import", "tsx", "scripts/worker-daemon.ts"]
           envFrom:
             - configMapRef:
                 name: pdfxyz-config
@@ -30,7 +35,12 @@ spec:
                 name: pdfxyz-worker-secrets
           readinessProbe:
             exec:
-              command: ["pnpm", "-s", "worker:daemon", "--dry-run-status"]
+              command:
+                - node
+                - --import
+                - tsx
+                - scripts/worker-daemon.ts
+                - --dry-run-status
             periodSeconds: 60
             timeoutSeconds: 30
             failureThreshold: 3

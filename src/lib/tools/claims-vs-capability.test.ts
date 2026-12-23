@@ -242,6 +242,7 @@ import {
 } from "@/tests/compare-fixtures";
 import { rangeText, runCompareViewChain } from "@/tests/compare-view-chain";
 import { overlayFirstPage } from "@/tests/compare-overlay-chain";
+import { workerCommand } from "@/tests/worker-command";
 import {
   REDLINE_CSP,
   buildRedlineHtml,
@@ -1621,7 +1622,7 @@ const RULES: readonly ClaimRule[] = [
       // was written in? LibreOffice, not Word, does the layout, so the only
       // way it keeps Office line breaks is a metric-compatible face installed
       // in the image that runs the job. The stage is found by what it runs
-      // (`worker:daemon`), not by its name.
+      // (the file `worker:daemon` names), not by its name.
       //
       // RE-EVALUATED at the wave-1 L03 merge (2026-09-28), as this rule asked
       // the day the Dockerfile gained Carlito and Caladea. What may the copy
@@ -1634,10 +1635,13 @@ const RULES: readonly ClaimRule[] = [
       // is likely to be set in — Aptos included — to have a clone in the
       // image. When that changes, prove it on a real output and decide again.
       const dockerfile = read("Dockerfile");
+      const daemon = workerCommand(process.cwd()).file;
       const stage = dockerfile
         .split(/^FROM\s/m)
-        .find((s) => /^CMD\s.*worker:daemon/m.test(s));
-      if (!stage) throw new Error("no Dockerfile stage runs worker:daemon");
+        .find((s) =>
+          s.split("\n").some((l) => /^CMD\s/.test(l) && l.includes(daemon)),
+        );
+      if (!stage) throw new Error(`no Dockerfile stage runs ${daemon}`);
       if (!/\blibreoffice\b/.test(stage))
         throw new Error("the worker stage no longer installs libreoffice");
       const fonts: string[] = [...(stage.match(/\bfonts-[a-z0-9-]+/g) ?? [])];

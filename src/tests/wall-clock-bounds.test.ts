@@ -76,6 +76,11 @@ const WORKFLOW_NAMED_OUT: readonly { file: string; reason: string }[] = [
     reason:
       "posture-watch.yml's backup check compares the age of the newest production backup (hours since its LastModified, read through `new Date()`) with MAX_AGE_HOURS: a property of the backup schedule, which no runner speed can move by an hour. Found on 2026-11-21 once the detector learned `new Date()` as a clock read.",
   },
+  {
+    file: "scripts/worker-stop-proof.mjs",
+    reason:
+      "container.yml's stop proof compares a clock only to give up waiting for the stand-in's job to begin (3 minutes; the start took 27 s on 2 slow cores on 2026-12-23). Its verdict reads the ORDER of the container's log lines and the exit status, never a duration; the times it prints are for the reader. Unit test: src/deploy/worker-stop-proof.test.ts.",
+  },
 ];
 
 /**

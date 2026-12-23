@@ -153,8 +153,9 @@ const hasEnded = (child: Child) =>
 /**
  * End a child whose helpers may still run: the helpers first, while the child
  * is there to collect them. A process whose parent died before it is handed
- * to the container's first process, which collects nothing here, and it would
- * keep its place in the process table until the container restarts. A child
+ * to the container's first process. The worker image's collects it; one that
+ * does not (pnpm was the first until 2026-12-23) would leave it in the process
+ * table until the container restarts, so this does not count on it. A child
  * that never yields cannot collect either, so this waits {@link RETIRE_MS} at
  * most.
  */
