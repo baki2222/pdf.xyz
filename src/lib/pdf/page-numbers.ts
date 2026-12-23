@@ -104,11 +104,21 @@ export interface PageNumberOptions {
   facing?: boolean;
   /** Type family. Defaults to Helvetica. */
   font?: StampFontFamily;
-  /**
-   * Regular (default) or bold (audit page-numbers#7). No italic: the stamp
-   * faces (`STAMP_FACES` in stamp.ts) have no italic for any family.
-   */
+  /** Regular (default) or bold (audit page-numbers#7). */
   weight?: "regular" | "bold";
+  /**
+   * Set in the family's own italic (audit page-numbers#7): the slanted face
+   * the PDF format builds in for Helvetica, Times and Courier. A label those
+   * cannot draw (Bengali) is set in a downloaded face that has no italic, and
+   * stays upright. Default false.
+   */
+  italic?: boolean;
+  /**
+   * The last number of a sequence that runs on past this file (a batch that
+   * continues from file to file): what {total} prints. Absent means this
+   * file's own last number.
+   */
+  sequenceTotal?: number;
   /** Ink color (0–1 channels). Defaults to a dark slate. */
   color?: RGB;
   /**
@@ -163,6 +173,9 @@ export type NumberStyle = (typeof NUMBER_STYLES)[number]["value"];
 
 /** The widest zero-padding a `{n:W}` token may ask for. */
 export const BATES_MAX_DIGITS = 12;
+
+/** The largest First number: nine digits, past any set a browser batch holds. */
+export const FIRST_NUMBER_MAX = 999_999_999;
 
 /** The Bates style's starting digit count: ACME-000001. */
 export const DEFAULT_BATES_DIGITS = 6;
@@ -377,7 +390,9 @@ export function pageNumberPlanProblem(
   for (const stamp of plan.stamps) {
     const numeral = numeralFor(stamp, options);
     if (numeral === "arabic") continue;
-    const last = stamp.front ? plan.frontTotal : plan.total;
+    const last = stamp.front
+      ? plan.frontTotal
+      : (options.sequenceTotal ?? plan.total);
     for (const n of countsPages
       ? [stamp.n, last, pageCount]
       : [stamp.n, last]) {
@@ -452,7 +467,7 @@ export function pageNumberLabels(
     formatLabel(
       format,
       stamp.n,
-      stamp.front ? plan.frontTotal : plan.total,
+      stamp.front ? plan.frontTotal : (options.sequenceTotal ?? plan.total),
       numeralFor(stamp, options),
       pageCount,
     );
@@ -460,6 +475,26 @@ export function pageNumberLabels(
     .map(labelOf)
     .filter((text) => text.trim().length > 0);
   return { plan, labelOf, labels };
+}
+
+/**
+ * The face a run's labels are set in: `embedStampFont`'s, or the family's
+ * italic, whose table is fetched only when Italic is ticked. Shared by the
+ * run and its page preview.
+ */
+export async function embedPageNumberFont(
+  doc: Parameters<typeof embedStampFont>[0],
+  labels: readonly string[],
+  { weight = "regular", italic, font }: PageNumberOptions,
+) {
+  return italic
+    ? (await import("./stamp-italic")).embedItalicStampFont(
+        doc,
+        labels,
+        weight,
+        font,
+      )
+    : embedStampFont(doc, labels, weight, font);
 }
 
 export async function addPageNumbers(
@@ -489,12 +524,7 @@ export async function addPageNumbers(
   // "পৃষ্ঠা {n}" is not, and a font picked from the template would be picked
   // from the wrong set. Choosing up front also means a refusal arrives before
   // page one is touched rather than part-way through the loop.
-  const font = await embedStampFont(
-    doc,
-    labels,
-    options.weight ?? "regular",
-    options.font,
-  );
+  const font = await embedPageNumberFont(doc, labels, options);
 
   for (const stamp of plan.stamps) {
     const { index } = stamp;

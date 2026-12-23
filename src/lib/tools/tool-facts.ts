@@ -698,7 +698,7 @@ const FACTS: Record<string, readonly ToolFact[]> = {
       // from First number. The example is batesFormat("ACME-", 6) at 1,
       // checked as extractable text by bates-numbering.test.ts.
       value:
-        "A Bates number style sets a prefix and a digit count, such as ACME-000001, counting on from First number so a new batch continues the last.",
+        "A Bates number style sets a prefix and a digit count, such as ACME-000001, counting on from First number so a new batch continues the last. Add several PDFs and one sequence runs through them in the order you choose.",
     },
     {
       label: "Placement",

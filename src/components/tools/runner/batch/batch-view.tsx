@@ -7,15 +7,19 @@ import {
   useMemo,
   useRef,
   useState,
+  type DragEvent,
   type ReactNode,
 } from "react";
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   CheckCircle2,
   CircleSlash,
   Clock,
   Download,
   FileArchive,
+  GripVertical,
   MinusCircle,
   Play,
   RefreshCw,
@@ -54,6 +58,13 @@ export const BATCH_VIEW_LOADED = "pdfxyz:lazy:batch-view";
 export interface BatchOutputFile extends NamedBlob {
   /** Digital signatures this output invalidates (it is held back until opted in). */
   signatureCount?: number;
+}
+
+/** A row's own line beside its status, for a tool that has one. */
+export interface BatchRowNote {
+  text: string;
+  /** In the warning colour. */
+  warn?: boolean;
 }
 
 export interface BatchViewProps<R> {
@@ -136,6 +147,20 @@ export interface BatchViewProps<R> {
    * single-file flow"). Without it, the batch keeps the one row.
    */
   onOneLeft?: (id: string) => void;
+  /**
+   * Set for a tool whose result depends on the files' order: before Run each
+   * row can be dragged, or moved with its Move up and Move down buttons.
+   */
+  movable?: boolean;
+  /**
+   * One more fact on a row that is not done yet, or did not get done (the
+   * numbers a file takes). A finished row says it in `describe`.
+   */
+  rowNote?: (item: BatchItem<R>) => BatchRowNote | null;
+  /** Drawn above the list in every phase: what the list as a whole says. */
+  listNote?: ReactNode;
+  /** Drawn under the controls once the batch has settled. */
+  afterRun?: ReactNode;
 }
 
 /** "Focus Run", as opposed to a row's id, after a Remove. */
@@ -189,6 +214,10 @@ export function BatchView<R>({
   retry: retryForm,
   onReset,
   onOneLeft,
+  movable = false,
+  rowNote,
+  listNote,
+  afterRun,
 }: BatchViewProps<R>) {
   const {
     state,
@@ -198,6 +227,7 @@ export function BatchView<R>({
     reset,
     retryFailed,
     remove,
+    move,
     haltReason,
     running,
   } = runner;
@@ -236,6 +266,26 @@ export function BatchView<R>({
         ? runButton.current
         : removeButtons.current.get(target);
     next?.focus();
+  }, [state.items]);
+
+  // A moved row keeps the button that moved it: the browser drops focus from
+  // a row it re-inserts, and a keyboard user would start again from the top.
+  const [dragged, setDragged] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const [moved, setMoved] = useState("");
+  const focusAfterMove = useRef<HTMLButtonElement | null>(null);
+  const moveItem = (id: string, to: number, button?: HTMLButtonElement) => {
+    const from = state.items.findIndex((item) => item.id === id);
+    if (from < 0 || to < 0 || to >= count || to === from) return;
+    focusAfterMove.current = button ?? null;
+    move(id, to);
+    setMoved(
+      `Moved ${state.items[from]!.name} to position ${to + 1} of ${count}.`,
+    );
+  };
+  useEffect(() => {
+    focusAfterMove.current?.focus();
+    focusAfterMove.current = null;
   }, [state.items]);
 
   // The stage is held from the press (`../stage-hold`): the rows and the
@@ -400,7 +450,12 @@ export function BatchView<R>({
           : "Batch canceled."
         : "";
   const summaryFocus = useOutcomeFocus<HTMLHeadingElement>(settled, summary);
-  const announcement = state.phase === "running" ? seen.spoken : "";
+  const announcement =
+    state.phase === "running"
+      ? seen.spoken
+      : state.phase === "idle"
+        ? moved
+        : "";
 
   return (
     <div data-chunk={BATCH_VIEW_LOADED} className="flex flex-col gap-5">
@@ -470,9 +525,11 @@ export function BatchView<R>({
         </h3>
       )}
 
+      {listNote}
+
       {/* Per-item results */}
       <ul className="flex flex-col gap-2" aria-label="Files in this batch">
-        {state.items.map((item) => (
+        {state.items.map((item, index) => (
           <BatchRow
             key={item.id}
             item={item}
@@ -489,6 +546,28 @@ export function BatchView<R>({
               includeSigned ||
               item.result === undefined ||
               signaturesOf(item.result) === 0
+            }
+            note={rowNote?.(item) ?? null}
+            moving={
+              movable && state.phase === "idle" && count > 1
+                ? {
+                    index,
+                    count,
+                    to: (to, button) => moveItem(item.id, to, button),
+                    dragging: dragged === item.id,
+                    over: over === item.id && dragged !== item.id,
+                    start: () => setDragged(item.id),
+                    enter: () => dragged !== null && setOver(item.id),
+                    drop: () => {
+                      if (dragged !== null) moveItem(dragged, index);
+                    },
+                    end: () => {
+                      setDragged(null);
+                      setOver(null);
+                    },
+                    active: dragged !== null,
+                  }
+                : null
             }
             onRemove={
               state.phase === "idle" && count > 1
@@ -684,6 +763,8 @@ export function BatchView<R>({
         </div>
       </div>
 
+      {settled && afterRun}
+
       {settled && outputs.length > 0 && (
         <RunEnding
           output={outputs.length === 1 ? outputs[0]! : outputs}
@@ -725,6 +806,22 @@ const ZIP_MAX_BYTES = BATCH_LIMITS.clientMaxTotalBytes;
 const ROW_BUTTON =
   "text-muted hover:bg-wash hover:text-fg rounded-ctl grid size-11 shrink-0 place-items-center transition aria-disabled:cursor-not-allowed aria-disabled:opacity-40 sm:size-8";
 
+/** What a row needs to be put at another place in the list. */
+interface RowMove {
+  index: number;
+  count: number;
+  to: (index: number, button: HTMLButtonElement) => void;
+  dragging: boolean;
+  /** A dragged row is over this one. */
+  over: boolean;
+  /** Some row of this list is being dragged (not a file from outside). */
+  active: boolean;
+  start: () => void;
+  enter: () => void;
+  drop: () => void;
+  end: () => void;
+}
+
 /** One row in the batch list: status glyph, name, and per-item result/error. */
 function BatchRow<R>({
   item,
@@ -740,6 +837,8 @@ function BatchRow<R>({
   allowDownload,
   onRemove,
   removeRef,
+  note,
+  moving,
 }: {
   item: BatchItem<R>;
   runningLabel: string;
@@ -764,25 +863,84 @@ function BatchRow<R>({
   onRemove: (() => void) | null;
   /** The Remove button, so focus can be handed to it. */
   removeRef: (button: HTMLButtonElement | null) => void;
+  note: BatchRowNote | null;
+  moving: RowMove | null;
 }) {
   const result = item.status === "done" ? item.result : undefined;
   const files = result !== undefined && allowDownload ? outputs(result) : [];
   return (
-    <li className="bg-panel border-line rounded-ctl flex items-center gap-3 border px-3 py-2.5">
-      <StatusGlyph status={item.status} />
-      <span className="min-w-0 flex-1">
-        <span className="text-fg block truncate text-sm">{item.name}</span>
-        <span className="text-muted block text-xs">
-          <BatchDetail
-            item={item}
-            runningLabel={runningLabel}
-            errorFallback={errorFallback}
-            describe={describe}
-          />
+    <li
+      {...(moving
+        ? {
+            "aria-label": `${item.name}, file ${moving.index + 1} of ${moving.count}`,
+            draggable: true,
+            onDragStart: moving.start,
+            onDragOver: (e: DragEvent) => {
+              // A file from outside is the page's own drop, not a row's.
+              if (!moving.active) return;
+              e.preventDefault();
+              moving.enter();
+            },
+            onDrop: (e: DragEvent) => {
+              if (!moving.active) return;
+              e.preventDefault();
+              moving.drop();
+              moving.end();
+            },
+            onDragEnd: moving.end,
+          }
+        : {})}
+      className={cn(
+        "bg-panel rounded-ctl flex items-center gap-3 border px-3 py-2.5",
+        moving?.dragging && "opacity-50",
+        moving?.over ? "border-accent/40 ring-accent/50 ring-1" : "border-line",
+      )}
+    >
+      {moving ? (
+        <span className="text-muted tnum flex shrink-0 cursor-grab items-center gap-1 text-xs font-semibold">
+          <GripVertical className="size-4" aria-hidden />
+          {moving.index + 1}
         </span>
-        {zipError && (
-          <span role="alert" className="text-err block text-xs">
-            {zipError}
+      ) : (
+        <StatusGlyph status={item.status} />
+      )}
+      {/* A movable row's buttons go under the name on a phone. */}
+      <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-3">
+        <span className="min-w-0 flex-1">
+          <span className="text-fg block truncate text-sm">{item.name}</span>
+          <span className="text-muted block text-xs">
+            <BatchDetail
+              item={item}
+              runningLabel={runningLabel}
+              errorFallback={errorFallback}
+              describe={describe}
+              note={note}
+            />
+          </span>
+          {zipError && (
+            <span role="alert" className="text-err block text-xs">
+              {zipError}
+            </span>
+          )}
+        </span>
+        {moving && (
+          <span className="flex shrink-0 items-center gap-1">
+            {([-1, 1] as const).map((by) => {
+              const Icon = by < 0 ? ArrowUp : ArrowDown;
+              const to = moving.index + by;
+              return (
+                <button
+                  key={by}
+                  type="button"
+                  onClick={(e) => moving.to(to, e.currentTarget)}
+                  aria-disabled={to < 0 || to >= moving.count || undefined}
+                  aria-label={`Move ${item.name} ${by < 0 ? "up" : "down"}`}
+                  className={ROW_BUTTON}
+                >
+                  <Icon className="size-4" aria-hidden />
+                </button>
+              );
+            })}
           </span>
         )}
       </span>
@@ -836,23 +994,45 @@ function BatchDetail<R>({
   runningLabel,
   errorFallback,
   describe,
+  note,
 }: {
   item: BatchItem<R>;
   runningLabel: string;
   errorFallback: string;
   describe: (result: R) => ReactNode;
+  note: BatchRowNote | null;
 }) {
+  const said = note && (
+    <span className={note.warn ? "text-warn" : undefined}>{note.text}</span>
+  );
+  // After the row's own words; on its own while the row waits its turn.
+  const after = said && <> · {said}</>;
   switch (item.status) {
     case "queued":
-      return <>Queued</>;
+      return said ?? <>Queued</>;
     case "running":
-      return <span className="text-accent">{runningLabel}</span>;
+      return (
+        <>
+          <span className="text-accent">{runningLabel}</span>
+          {after}
+        </>
+      );
     case "canceled":
-      return <>Canceled</>;
+      return <>Canceled{after}</>;
     case "skipped":
-      return <>Skipped · {item.reason}</>;
+      return (
+        <>
+          Skipped · {item.reason}
+          {after}
+        </>
+      );
     case "error":
-      return <span className="text-warn">{item.error ?? errorFallback}</span>;
+      return (
+        <>
+          <span className="text-warn">{item.error ?? errorFallback}</span>
+          {after}
+        </>
+      );
     case "done":
       if (item.result === undefined) return null;
       return item.note ? (

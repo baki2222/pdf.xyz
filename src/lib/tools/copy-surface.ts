@@ -175,6 +175,10 @@ export function copyFiles(): string[] {
     // the refusals for a number Roman numerals or letters cannot write,
     // kept beside the formatter. Walked from its first file.
     path.join(ROOT, "src", "lib", "pdf", "numerals.ts"),
+    // Add Page Numbers' run across several files (2026-12-23, audit
+    // page-numbers#4): how it counts, and what it says about a gap. Walked
+    // from its first file.
+    path.join(ROOT, "src", "lib", "batch", "page-sequence.ts"),
     // Add Watermark's one copy per name (2026-11-29, review of lane w2):
     // the refusals for too many names, or more copies than a browser holds,
     // moved out of watermark.ts so the editor's first load does not carry
