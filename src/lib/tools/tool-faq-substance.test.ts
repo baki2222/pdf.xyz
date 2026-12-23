@@ -144,7 +144,7 @@ import {
   type QpdfRunner,
   type QpdfUnlockOutcome,
 } from "@/lib/workers/pdf-security/engine";
-import { protectArgs } from "@/lib/workers/pdf-security/native";
+import { protectJob } from "@/lib/workers/pdf-security/native";
 import { linearizeArgs } from "@/lib/workers/pdf-structure/native";
 import {
   runTableExtract,
@@ -2324,14 +2324,15 @@ describe("the secure-worker tools answer what their engines do", () => {
       [...PDF_KEY_LENGTHS].sort(),
     );
     for (const { keyLength } of PDF_ENCRYPTION_LEVELS) {
-      const args = protectArgs("in", "out", {
+      const { encrypt } = protectJob("in", "out", {
         userPassword: "u",
         ownerPassword: "o",
         keyLength,
       });
-      expect(args).toContain(String(keyLength));
-      // bits=256 is AES by definition; 128 must force it.
-      if (keyLength !== 256) expect(args).toContain("--use-aes=y");
+      const level = encrypt[`${keyLength}bit`];
+      expect(level).toBeDefined();
+      // 256 is AES by definition; 128 must force it.
+      if (keyLength !== 256) expect(level?.useAes).toBe("y");
     }
     const qpdf = fakeQpdf({ encrypted: true });
     const run = await runProtect(

@@ -12,12 +12,14 @@
  * it in.
  *
  * PASSWORD HANDLING — the load-bearing security property of this file:
- *  - A password is NEVER placed on the process command line. qpdf is invoked as
- *    `qpdf @<argfile>`, where `<argfile>` is a qpdf "at-file" (one argument per
- *    line) written into the job's isolated temp directory. So the password appears
- *    neither in `/proc/<pid>/cmdline` NOR in any `execFile` "Command failed: …"
- *    error string — the argv the OS and Node see is just `qpdf @/tmp/…/args`.
- *  - The argfile (and the input PDF) live only in a per-job `mkdtemp` directory
+ *  - A password is NEVER placed on the process command line. A run that opens a
+ *    file with one is `qpdf @<argfile>`, a qpdf "at-file" (one argument per
+ *    line); a run that ENCRYPTS is `qpdf --job-json-file=<jobfile>`, where each
+ *    password is the value of its own key ({@link QpdfJobFile} says why). Both
+ *    files are written into the job's isolated temp directory. So a password
+ *    appears neither in `/proc/<pid>/cmdline` NOR in any `execFile` "Command
+ *    failed: …" error string.
+ *  - Those files (and the input PDF) live only in a per-job `mkdtemp` directory
  *    that is force-removed in a `finally` on EVERY exit path — success, engine
  *    failure, or timeout. Nothing sensitive outlives the call.
  *  - qpdf runs with a FIXED argv array (no shell, no interpolation) over
@@ -39,6 +41,7 @@ import {
   PDF_PERMISSION_KEYS,
   type PdfPermissionKey,
 } from "@/lib/jobs/pdf-permissions";
+import type { PdfKeyLength } from "@/lib/jobs/pdf-security";
 import type { QpdfGrant } from "./permission-bits";
 import {
   QPDF_EXIT_ERROR,
@@ -213,60 +216,81 @@ export function resolveOnPath(binary: string): boolean {
 }
 
 /**
- * Build the qpdf argument vector for encrypting a PDF. qpdf 11 uses positional
- * encryption operands: `--encrypt <user> <owner> <bits> -- input output`.
- * Passwords may begin with `-`, contain spaces, or contain `=`; because the whole
- * sensitive argv is written to a qpdf at-file (one token per line) and read by qpdf
- * as arguments, those values are operands, not shell text. AES is forced for the
- * 128-bit level so the legacy RC4 cipher can never be selected. 40-bit / RC4 is
- * never offered.
+ * What qpdf is asked to encrypt, as its own job file (`--job-json-file`; the
+ * keys are the ones `qpdf --job-json-help` prints).
+ *
+ * Why a file of keys and not arguments: until 2026-12-23 the passwords were the
+ * positional operands of `--encrypt <user> <owner> <bits>`, and this comment
+ * said they "may begin with `-`". They could not. qpdf 11.3.0, the image's,
+ * reads any operand that begins with a dash as an option and exits 2, so
+ * Protect PDF failed for every such password, and so did OCR PDF's copy of a
+ * file restricted with one. Its named options (`--user-password=`) are newer
+ * than the image's qpdf. In the job file a password is a value and nothing in
+ * it is parsed. Measured in the image over both strengths and all 64 mixes of
+ * the six switches: `--show-encryption` reads the same either way.
  */
-export function protectArgs(
+export interface QpdfJobFile {
+  inputFile: string;
+  outputFile: string;
+  passwordMode?: "unicode";
+  encrypt: {
+    userPassword: string;
+    ownerPassword: string;
+  } & Partial<Record<`${PdfKeyLength}bit`, Record<string, string>>>;
+}
+
+/**
+ * The job that encrypts a PDF for Protect PDF. AES is forced for the 128-bit
+ * level so the legacy RC4 cipher can never be selected. 40-bit / RC4 is never
+ * offered.
+ */
+export function protectJob(
   inputPath: string,
   outputPath: string,
   opts: QpdfProtectInput,
-): string[] {
-  const encrypt = [
-    "--encrypt",
-    opts.userPassword,
-    opts.ownerPassword,
-    String(opts.keyLength),
-  ];
-  // AES-256 (bits=256) is always AES; force AES for the 128-bit level so it is
-  // never RC4. 40-bit / RC4 is never offered.
-  if (opts.keyLength === 128) encrypt.push("--use-aes=y");
-  // Restrictions, only for the switches turned OFF — so a request with none
-  // builds the argv that shipped before permissions existed. qpdf's default
-  // for every flag is "allowed". Accessibility has no flag here: qpdf
-  // ignores `--accessibility=n` for AES, and the validator refuses it.
+): QpdfJobFile {
+  // AES-256 is always AES; the 128-bit level has to be told.
+  const level: Record<string, string> =
+    opts.keyLength === 128 ? { useAes: "y" } : {};
+  // Restrictions, only for the switches turned OFF. qpdf's default for every
+  // one is "allowed". Accessibility has none here: qpdf ignores
+  // `accessibility: "n"` for AES, and the validator refuses it.
   // The engine reads the output's /P back against these (`./permission-bits`).
   const allowed = opts.permissions;
   if (allowed) {
     for (const key of PDF_PERMISSION_KEYS) {
-      if (allowed[key]) continue;
-      const flag = QPDF_RESTRICTION_FLAG[key];
-      if (flag) encrypt.push(flag);
+      const restriction = QPDF_RESTRICTION[key];
+      if (!allowed[key] && restriction) level[restriction[0]] = restriction[1];
     }
   }
-  encrypt.push("--");
-  // AES-128 (R4) passwords are PDFDocEncoding. qpdf's default (auto) mode only
-  // warns about one it cannot convert and writes its raw UTF-8 bytes — exit 3,
-  // which `qpdfWroteOutput` accepts. Unicode mode converts it or fails the run.
-  // The job validator refuses such a password first; this is the second bound.
-  // AES-256 takes UTF-8 as is, so its argv stays the one that shipped.
-  const mode = opts.keyLength === 128 ? ["--password-mode=unicode"] : [];
-  return [...mode, ...encrypt, inputPath, outputPath];
+  return {
+    inputFile: inputPath,
+    outputFile: outputPath,
+    // AES-128 (R4) passwords are PDFDocEncoding. qpdf's default (auto) mode only
+    // warns about one it cannot convert and writes its raw UTF-8 bytes — exit 3,
+    // which `qpdfWroteOutput` accepts. Unicode mode converts it or fails the run.
+    // The job validator refuses such a password first; this is the second bound.
+    ...(opts.keyLength === 128 ? { passwordMode: "unicode" as const } : {}),
+    encrypt: {
+      userPassword: opts.userPassword,
+      ownerPassword: opts.ownerPassword,
+      [`${opts.keyLength}bit` as const]: level,
+    },
+  };
 }
 
-/** qpdf 11 restriction flag for each switch turned off (R3+ encryption). */
-const QPDF_RESTRICTION_FLAG: Record<PdfPermissionKey, string | null> = {
-  print: "--print=none",
-  copy: "--extract=n",
-  modify: "--modify-other=n",
-  annotate: "--annotate=n",
-  fillForms: "--form=n",
+/** qpdf 11 restriction for each switch turned off (R3+ encryption). */
+const QPDF_RESTRICTION: Record<
+  PdfPermissionKey,
+  readonly [key: string, value: string] | null
+> = {
+  print: ["print", "none"],
+  copy: ["extract", "n"],
+  modify: ["modifyOther", "n"],
+  annotate: ["annotate", "n"],
+  fillForms: ["form", "n"],
   accessibility: null,
-  assemble: "--assemble=n",
+  assemble: ["assemble", "n"],
 };
 
 /**
@@ -283,45 +307,46 @@ export interface QpdfOwnerOnlyInput {
 const yn = (allowed: boolean): "y" | "n" => (allowed ? "y" : "n");
 
 /**
- * Build the qpdf argument vector that encrypts a PDF with an owner password,
- * NO open password, AES-256 (R6), and every restriction switch stated
+ * The job that encrypts a PDF with an owner password, NO open password (an
+ * empty user password), AES-256 (R6), and every restriction switch stated
  * explicitly from `grant` — so the copy is restricted exactly as the grant
- * says, whatever qpdf's defaults are. The operands are POSITIONAL (user
- * password, owner password, key length), the same form `protectArgs` ships:
- * the user password is the empty string, which the at-file carries as an
- * empty line. 2026-11-18: the first version used the named
- * `--owner-password=` / `--bits=` options, and the production image's qpdf
- * (11.3.0) refuses them ("unrecognized argument … encryption options must
- * be terminated with --"), so every restricted-PDF OCR job was refused. The
- * fake qpdf in the unit tests accepted them; `pnpm worker:ocr-owner-proof`
- * in the image (container.yml) is what found it. The OCR runner reads the
- * output back (opens with no password, the typed one is its owner
- * password, the grant matches) before it delivers anything.
+ * says, whatever qpdf's defaults are. The OCR runner reads the output back
+ * (opens with no password, the typed one is its owner password, the grant
+ * matches) before it delivers anything.
  *
- * `--accessibility` is not written: qpdf ignores it for AES-256, and PDF
- * 2.0 (whose AES-256 this is) deprecates the bit and has writers set it.
+ * The form is the one `protectJob` ships ({@link QpdfJobFile}). History:
+ * 2026-11-18, the first version used the named `--owner-password=` /
+ * `--bits=` options, which the image's qpdf (11.3.0) refuses, so every
+ * restricted-PDF OCR job was refused. The fake qpdf in the unit tests
+ * accepted them; `pnpm worker:ocr-owner-proof` in the image (container.yml)
+ * is what found it. The positional form that replaced it failed for an owner
+ * password that begins with a dash.
+ *
+ * `accessibility` is not written: qpdf ignores it for AES-256, and PDF 2.0
+ * (whose AES-256 this is) deprecates the bit and has writers set it.
  */
-export function ownerOnlyEncryptArgs(
+export function ownerOnlyEncryptJob(
   inputPath: string,
   outputPath: string,
   opts: QpdfOwnerOnlyInput,
-): string[] {
+): QpdfJobFile {
   const g = opts.grant;
-  return [
-    "--encrypt",
-    "",
-    opts.ownerPassword,
-    "256",
-    `--print=${g.print}`,
-    `--modify-other=${yn(g.modify)}`,
-    `--extract=${yn(g.copy)}`,
-    `--annotate=${yn(g.annotate)}`,
-    `--form=${yn(g.fillForms)}`,
-    `--assemble=${yn(g.assemble)}`,
-    "--",
-    inputPath,
-    outputPath,
-  ];
+  return {
+    inputFile: inputPath,
+    outputFile: outputPath,
+    encrypt: {
+      userPassword: "",
+      ownerPassword: opts.ownerPassword,
+      "256bit": {
+        print: g.print,
+        modifyOther: yn(g.modify),
+        extract: yn(g.copy),
+        annotate: yn(g.annotate),
+        form: yn(g.fillForms),
+        assemble: yn(g.assemble),
+      },
+    },
+  };
 }
 
 /** Build the qpdf argument vector for decrypting a PDF with a password. */
@@ -382,13 +407,13 @@ export function requiresPasswordArgs(inputPath: string): string[] {
 /**
  * Build a native qpdf runner bound to a configuration. Every operation writes the
  * input to an isolated temp dir, runs qpdf via a fixed argv, and ALWAYS removes the
- * temp dir afterward — on success, engine failure, or timeout. Any argument list
- * that carries a password is passed to qpdf through an at-file in that same temp
- * dir, never on the command line.
+ * temp dir afterward — on success, engine failure, or timeout. A password is
+ * passed to qpdf through an at-file or a job file in that same temp dir, never on
+ * the command line.
  */
 /**
  * The native runner: the engine's {@link QpdfRunner}, plus the one write OCR
- * PDF needs for a restricted file ({@link ownerOnlyEncryptArgs}).
+ * PDF needs for a restricted file ({@link ownerOnlyEncryptJob}).
  */
 export interface NativeQpdfRunner extends QpdfRunner {
   encryptOwnerOnly(
@@ -409,13 +434,17 @@ export function createNativeQpdfRunner(
   /**
    * One job's qpdf invocations, all over the same isolated temp dir: `run`
    * builds an argv over the job's input/output paths and executes it (through
-   * the at-file when `sensitive`), `readOutput` reads and bounds the output.
+   * the at-file when `sensitive`), `encrypt` runs a job file, and `readOutput`
+   * reads and bounds the output.
    */
   interface QpdfJob {
     run: (
       build: (inputPath: string, outputPath: string) => string[],
       /** When true, the argv carries a password and MUST go through an at-file. */
       sensitive: boolean,
+    ) => Promise<QpdfExecResult>;
+    encrypt: (
+      build: (inputPath: string, outputPath: string) => QpdfJobFile,
     ) => Promise<QpdfExecResult>;
     readOutput: () => Promise<Uint8Array>;
   }
@@ -436,21 +465,7 @@ export function createNativeQpdfRunner(
     try {
       await fs.writeFile(inputPath, input);
 
-      const run: QpdfJob["run"] = async (build, sensitive) => {
-        const argv = build(inputPath, outputPath);
-        let commandArgs: string[];
-        if (sensitive) {
-          // Write the full argv (one token per line) to a qpdf at-file, so the
-          // password never appears on the command line or in an exec error string.
-          const argsPath = path.join(dir, "qpdf.args");
-          await fs.writeFile(
-            argsPath,
-            new TextEncoder().encode(argv.join("\n")),
-          );
-          commandArgs = [`@${argsPath}`];
-        } else {
-          commandArgs = argv;
-        }
+      const start = (commandArgs: string[]): Promise<QpdfExecResult> => {
         // Every qpdf run of the job, so a lost attempt starts no second one.
         throwIfAttemptAborted(signal);
         return exec(config.binary, commandArgs, {
@@ -459,6 +474,29 @@ export function createNativeQpdfRunner(
           windowsHide: true,
           ...signalOption(signal),
         });
+      };
+
+      /** Write `text` beside the input, so a password in it is on no command line. */
+      const besideInput = async (name: string, text: string) => {
+        const file = path.join(dir, name);
+        await fs.writeFile(file, new TextEncoder().encode(text));
+        return file;
+      };
+
+      const run: QpdfJob["run"] = async (build, sensitive) => {
+        const argv = build(inputPath, outputPath);
+        return start(
+          sensitive
+            ? [`@${await besideInput("qpdf.args", argv.join("\n"))}`]
+            : argv,
+        );
+      };
+
+      const encrypt: QpdfJob["encrypt"] = async (build) => {
+        const job = JSON.stringify(build(inputPath, outputPath));
+        return start([
+          `--job-json-file=${await besideInput("qpdf.job.json", job)}`,
+        ]);
       };
 
       const readOutput = async (): Promise<Uint8Array> => {
@@ -475,11 +513,11 @@ export function createNativeQpdfRunner(
         return bytes;
       };
 
-      return await body({ run, readOutput });
+      return await body({ run, encrypt, readOutput });
     } finally {
       // Cleanup runs on every exit path — success, throw, or timeout. Never let a
       // cleanup error mask the real outcome or leak a path (and it removes the
-      // at-file that briefly held the password).
+      // file that briefly held the password).
       await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
     }
   }
@@ -546,9 +584,8 @@ export function createNativeQpdfRunner(
 
     async protect(input, opts, run = {}) {
       return withJob(input, run.signal, async (job) => {
-        const result = await job.run(
-          (inputPath, outputPath) => protectArgs(inputPath, outputPath, opts),
-          true,
+        const result = await job.encrypt((inputPath, outputPath) =>
+          protectJob(inputPath, outputPath, opts),
         );
         // 0, or 3 = "warnings, output written": qpdf had to repair the input
         // (a broken xref, a wrong startxref) and then encrypted it. The output
@@ -563,11 +600,8 @@ export function createNativeQpdfRunner(
 
     async encryptOwnerOnly(input, opts, run = {}) {
       return withJob(input, run.signal, async (job) => {
-        const result = await job.run(
-          (inputPath, outputPath) =>
-            ownerOnlyEncryptArgs(inputPath, outputPath, opts),
-          // It carries the owner password: through the at-file.
-          true,
+        const result = await job.encrypt((inputPath, outputPath) =>
+          ownerOnlyEncryptJob(inputPath, outputPath, opts),
         );
         if (result.timedOut) throw new Error("qpdf timed out.");
         // 0, or 3 = output written with warnings (see protect). The caller

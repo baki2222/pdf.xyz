@@ -4,14 +4,15 @@ import {
   createNativeQpdfRunner,
   isEncryptedArgs,
   nativePdfSecurityDeps,
-  ownerOnlyEncryptArgs,
+  ownerOnlyEncryptJob,
   probeQpdfFromConfig,
-  protectArgs,
+  protectJob,
   requiresPasswordArgs,
   unlockArgs,
   type QpdfExec,
   type QpdfExecResult,
   type QpdfFs,
+  type QpdfJobFile,
 } from "./native";
 import type { NativePdfSecurityConfig } from "./native-config";
 import { QPDF_EXIT_ERROR, QPDF_EXIT_WARNINGS } from "../qpdf-exit";
@@ -91,37 +92,43 @@ function seqExec(
   return { exec, calls };
 }
 
+/** The job file the runner wrote, whole and as qpdf would read it. */
+function jobFile(writes: Map<string, Uint8Array>): QpdfJobFile {
+  const file = [...writes.entries()].find(([p]) => p.endsWith("qpdf.job.json"));
+  if (!file) throw new Error(`no job file in ${[...writes.keys()]}`);
+  return JSON.parse(new TextDecoder().decode(file[1])) as QpdfJobFile;
+}
+
 const OK: QpdfExecResult = { code: 0, timedOut: false };
 const EXIT = (code: number): QpdfExecResult => ({ code, timedOut: false });
 const TIMEOUT: QpdfExecResult = { code: -1, timedOut: true };
 
 describe("argument builders", () => {
-  it("builds the AES-256 encrypt vector with qpdf positional password operands", () => {
+  // INVERTED 2026-12-23. This case pinned the positional operands
+  // (`--encrypt u o 256 --`), which qpdf reads as options when they begin
+  // with a dash. A password is now a value of the job file.
+  it("builds the AES-256 job with each password under its own key", () => {
     expect(
-      protectArgs("/tmp/in.pdf", "/tmp/out.pdf", {
+      protectJob("/tmp/in.pdf", "/tmp/out.pdf", {
         userPassword: "u",
         ownerPassword: "o",
         keyLength: 256,
       }),
-    ).toEqual([
-      "--encrypt",
-      "u",
-      "o",
-      "256",
-      "--",
-      "/tmp/in.pdf",
-      "/tmp/out.pdf",
-    ]);
+    ).toEqual({
+      inputFile: "/tmp/in.pdf",
+      outputFile: "/tmp/out.pdf",
+      encrypt: { userPassword: "u", ownerPassword: "o", "256bit": {} },
+    });
   });
 
   it("forces AES for the 128-bit level (never RC4)", () => {
-    const args = protectArgs("/in", "/out", {
+    const { encrypt } = protectJob("/in", "/out", {
       userPassword: "u",
       ownerPassword: "o",
       keyLength: 128,
     });
-    expect(args).toContain("128");
-    expect(args).toContain("--use-aes=y");
+    expect(encrypt["128bit"]).toEqual({ useAes: "y" });
+    expect(encrypt).not.toHaveProperty("256bit");
   });
 
   // Audit #12 (2026-11-06): in qpdf's default (auto) password mode a 128-bit
@@ -130,15 +137,14 @@ describe("argument builders", () => {
   // accept. Unicode mode converts it or fails the run outright. The parser
   // refuses such a password first; this is the second, independent bound.
   it("asks qpdf to convert a 128-bit password or fail, never to warn", () => {
-    const args = protectArgs("/in", "/out", {
-      userPassword: "u",
-      ownerPassword: "o",
-      keyLength: 128,
-    });
-    expect(args.indexOf("--password-mode=unicode")).toBeGreaterThanOrEqual(0);
-    expect(args.indexOf("--password-mode=unicode")).toBeLessThan(
-      args.indexOf("--encrypt"),
-    );
+    const job = (keyLength: 128 | 256) =>
+      protectJob("/in", "/out", {
+        userPassword: "u",
+        ownerPassword: "o",
+        keyLength,
+      });
+    expect(job(128).passwordMode).toBe("unicode");
+    expect(job(256)).not.toHaveProperty("passwordMode");
   });
 
   it("builds the decrypt and is-encrypted vectors", () => {
@@ -171,7 +177,7 @@ describe("argument builders", () => {
 });
 
 describe("createNativeQpdfRunner — protect", () => {
-  it("passes the password via an at-file, NEVER on the command line, and cleans up", async () => {
+  it("passes the passwords via a job file, NEVER on the command line, and cleans up", async () => {
     const { fs, writes, rmCount } = fakeFs(pdf(64));
     const { exec, calls } = fakeExec(OK);
     const runner = createNativeQpdfRunner(config(), { exec, fs });
@@ -183,27 +189,47 @@ describe("createNativeQpdfRunner — protect", () => {
     });
     expect(out).toEqual(pdf(64));
 
-    // qpdf is invoked as `qpdf @<argfile>` — a single argv token, no password.
+    // One argv token that names the file, and no password.
     expect(calls).toHaveLength(1);
     expect(calls[0]!.command).toBe("qpdf");
     expect(calls[0]!.args).toHaveLength(1);
-    expect(calls[0]!.args[0]).toMatch(/^@.*qpdf\.args$/);
+    expect(calls[0]!.args[0]).toMatch(/^--job-json-file=.*qpdf\.job\.json$/);
     expect(JSON.stringify(calls[0]!.args)).not.toContain("S3CRET");
 
-    // The password only ever lives in the at-file, which is in the wiped temp dir.
-    const argfile = [...writes.entries()].find(([p]) =>
-      p.endsWith("qpdf.args"),
-    );
-    expect(argfile).toBeTruthy();
-    const content = new TextDecoder().decode(argfile![1]);
-    const tokens = content.split("\n");
-    expect(tokens).toContain("--encrypt");
-    expect(tokens).toContain("S3CRET-USER");
-    expect(tokens).toContain("S3CRET-OWNER");
-    expect(tokens).toContain("256");
-
+    // The passwords only ever live in that file, in the wiped temp dir.
+    expect(jobFile(writes).encrypt).toEqual({
+      userPassword: "S3CRET-USER",
+      ownerPassword: "S3CRET-OWNER",
+      "256bit": {},
+    });
     expect(rmCount()).toBe(1);
   });
+
+  // Until 2026-12-23 Protect failed for every password that begins with a
+  // dash: qpdf 11.3.0 answered "unrecognized argument", and "--" alone made
+  // it crash. That the real qpdf takes these is proven in the image
+  // (`worker:options-proof`); this proves each one reaches it as it was typed,
+  // and in no argument list, where a leading dash or @ means something.
+  it.each(["-dash", "--", "--bits=40", "@file", ' "q" \\ ', "পাসওয়ার্ড"])(
+    "hands qpdf the password %j as typed, and as no argument",
+    async (password) => {
+      const { fs, writes } = fakeFs(pdf(64));
+      const { exec } = fakeExec(OK);
+      const runner = createNativeQpdfRunner(config(), { exec, fs });
+      await runner.protect(pdf(), {
+        userPassword: password,
+        ownerPassword: password,
+        keyLength: 256,
+      });
+      expect(jobFile(writes).encrypt).toMatchObject({
+        userPassword: password,
+        ownerPassword: password,
+      });
+      expect([...writes.keys()].some((p) => p.endsWith("qpdf.args"))).toBe(
+        false,
+      );
+    },
+  );
 
   // INVERTED, not deleted. Until 2026-09 this test was "throws and still
   // cleans up when qpdf exits non-zero" and it fed the runner exit 3 — so it
@@ -594,31 +620,32 @@ describe("createNativeQpdfRunner — encryptOwnerOnly (OCR PDF, backlog #11)", (
     assemble: false,
   };
 
-  // INVERTED 2026-11-18. This case first pinned the named form
+  // INVERTED twice. This case first pinned the named form
   // (`--owner-password=OWN`, `--bits=256`) and passed, because the fake
-  // qpdf accepts anything. The production image's qpdf 11.3.0 refuses the
-  // named options, so every restricted-PDF OCR job was refused; the in-image
-  // `worker:ocr-owner-proof` found it (5/8). The vector is now the
-  // positional form `protectArgs` already ships: empty user password, owner
-  // password, key length.
-  it("builds an owner-only AES-256 vector with every switch stated, and an empty user password", () => {
+  // qpdf accepts anything; the production image's qpdf 11.3.0 refuses it, so
+  // every restricted-PDF OCR job was refused and the in-image
+  // `worker:ocr-owner-proof` found it (2026-11-18, 5/8). It then pinned the
+  // positional form, which fails for an owner password that begins with a
+  // dash (2026-12-23). The job file is the form `protectJob` ships.
+  it("builds an owner-only AES-256 job with every switch stated, and an empty user password", () => {
     expect(
-      ownerOnlyEncryptArgs("/in", "/out", { ownerPassword: "OWN", grant }),
-    ).toEqual([
-      "--encrypt",
-      "",
-      "OWN",
-      "256",
-      "--print=low",
-      "--modify-other=n",
-      "--extract=n",
-      "--annotate=y",
-      "--form=y",
-      "--assemble=n",
-      "--",
-      "/in",
-      "/out",
-    ]);
+      ownerOnlyEncryptJob("/in", "/out", { ownerPassword: "OWN", grant }),
+    ).toEqual({
+      inputFile: "/in",
+      outputFile: "/out",
+      encrypt: {
+        userPassword: "",
+        ownerPassword: "OWN",
+        "256bit": {
+          print: "low",
+          modifyOther: "n",
+          extract: "n",
+          annotate: "y",
+          form: "y",
+          assemble: "n",
+        },
+      },
+    });
   });
 
   it("states one switch per grant key but accessibility, in both values", () => {
@@ -632,66 +659,35 @@ describe("createNativeQpdfRunner — encryptOwnerOnly (OCR PDF, backlog #11)", (
       accessibility: !g.accessibility,
       assemble: !g.assemble,
     });
-    const a = ownerOnlyEncryptArgs("i", "o", { ownerPassword: "x", grant });
-    const b = ownerOnlyEncryptArgs("i", "o", {
-      ownerPassword: "x",
-      grant: flip(grant),
-    });
-    const differing = a.filter((arg, i) => arg !== b[i]);
-    expect(differing).toHaveLength(QPDF_GRANT_KEYS.length - 1);
+    const switches = (g: QpdfGrant) =>
+      ownerOnlyEncryptJob("i", "o", { ownerPassword: "x", grant: g }).encrypt[
+        "256bit"
+      ]!;
+    const a = switches(grant);
+    const b = switches(flip(grant));
+    expect(Object.keys(b)).toEqual(Object.keys(a));
+    expect(Object.keys(a).filter((k) => a[k] !== b[k])).toHaveLength(
+      QPDF_GRANT_KEYS.length - 1,
+    );
   });
 
-  it("passes the owner password via the at-file only, and returns the output", async () => {
+  it("passes the owner password via the job file only, and returns the output", async () => {
     const { fs, writes } = fakeFs(pdf(64));
     const { exec, calls } = fakeExec(OK);
     const runner = createNativeQpdfRunner(config(), { exec, fs });
     const out = await runner.encryptOwnerOnly(pdf(), {
-      ownerPassword: "OWN-SENTINEL",
+      ownerPassword: "-OWN-SENTINEL",
       grant,
     });
     expect(out).toEqual(pdf(64));
     expect(calls).toHaveLength(1);
     expect(calls[0]!.args).toHaveLength(1);
-    expect(calls[0]!.args[0]!.startsWith("@")).toBe(true);
+    expect(calls[0]!.args[0]!.startsWith("--job-json-file=")).toBe(true);
     expect(JSON.stringify(calls[0]!.args)).not.toContain("OWN-SENTINEL");
-    const argfile = [...writes.entries()].find(([p]) =>
-      p.endsWith("qpdf.args"),
-    );
-    // The at-file carries the empty user password as an EMPTY LINE right
-    // after --encrypt, then the owner password, then the key length (qpdf
-    // 11.3.0 in the image reads an empty at-file line as an empty argument;
-    // checked 2026-11-18 with `qpdf --show-encryption` on its output).
-    const lines = new TextDecoder().decode(argfile![1]).split("\n");
-    const at = lines.indexOf("--encrypt");
-    expect(lines.slice(at, at + 4)).toEqual([
-      "--encrypt",
-      "",
-      "OWN-SENTINEL",
-      "256",
-    ]);
-  });
-
-  it("uses no qpdf option the production image's qpdf (11.3.0) refuses", () => {
-    // A tripwire beside the real bound (`worker:ocr-owner-proof` in the image,
-    // run by container.yml): the named encryption options are newer than the
-    // image's qpdf, which answers "unrecognized argument" for them. Derived:
-    // every argv builder this module exports, over both grant values.
-    const NAMED = /^--(?:owner-password|user-password|bits)=/;
-    const vectors = [
-      ownerOnlyEncryptArgs("i", "o", { ownerPassword: "x", grant }),
-      ownerOnlyEncryptArgs("i", "o", {
-        ownerPassword: "x",
-        grant: { ...grant, print: "none", modify: true, copy: true },
-      }),
-    ];
-    expect(vectors.flat().length).toBeGreaterThan(10);
-    expect(vectors.flat().filter((a) => NAMED.test(a))).toEqual([]);
-    // Positive control: the vector that shipped first is caught.
-    expect(
-      ["--encrypt", "--owner-password=x", "--bits=256"].filter((a) =>
-        NAMED.test(a),
-      ),
-    ).toHaveLength(2);
+    expect(jobFile(writes).encrypt).toMatchObject({
+      userPassword: "",
+      ownerPassword: "-OWN-SENTINEL",
+    });
   });
 
   it("accepts exit 3 and throws on 2, a timeout, or output that is not a PDF", async () => {
