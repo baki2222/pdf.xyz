@@ -24,7 +24,7 @@ import { createFakeRedis } from "./redis-fake";
 const URL = process.env.PDFXYZ_TEST_REDIS_REST_URL ?? "";
 /** Two requests to a broker on the same machine for each step of a walk. */
 const SLOW = 120_000;
-const STEPS = { scripts: 1_000, queue: 600 };
+const STEPS = { scripts: 1_000, queue: 1_000 };
 
 /** Take the whole walk; each step has to leave the two brokers alike. */
 async function compare(walk: AsyncGenerator<Step>): Promise<Set<string>> {

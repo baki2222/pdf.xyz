@@ -7,6 +7,7 @@
  * The run is fixed by its seed, so a difference found once is found again.
  */
 import { DEFAULT_RETENTION, type Job, type JobArtifact } from "@/lib/jobs";
+import type { ClaimedJob } from "@/lib/workers/queue/claim";
 import { createRedisQueue } from "@/lib/workers/queue/redis";
 import type { RedisArg, RedisClient } from "@/lib/workers/queue/redis-client";
 import {
@@ -21,7 +22,7 @@ import {
   type TransitionKeys,
   type TransitionScriptName,
 } from "@/lib/workers/queue/redis-scripts";
-import { ALL_STATUSES } from "@/lib/workers/queue/state";
+import { ALL_STATUSES, RUNNING_STATUSES } from "@/lib/workers/queue/state";
 
 /** One step both brokers were asked for, and what each made of it. */
 export interface Step {
@@ -157,7 +158,8 @@ export async function* scriptWalk(pair: Pair): AsyncGenerator<Step> {
     const name = pick(4) === 0 ? "claimCommit" : oneOf(NAMES);
     const argv: Record<TransitionScriptName, RedisArg[]> = {
       claimCommit: [
-        record,
+        // A claimed job runs: the scripts that follow a claim need such a one.
+        JSON.stringify({ status: oneOf(RUNNING_STATUSES), n }),
         TTL,
         JSON.stringify({ attempts: 1 + pick(2), leaseExpiresAt: at }),
         at,
@@ -274,13 +276,17 @@ export async function* queueWalk(pair: Pair): AsyncGenerator<Step> {
     ...["advance", "advance", "complete", "complete", "fail", "fail"],
     ...["cancel", "expire", "expire", "status"],
   ];
+  /** The job the last claim handed out: most calls come from its worker. */
+  let held: { id: string; attempt: number } | null = null;
   for (let n = 0; n < pair.steps; n++) {
     clock.ms += pick(4) === 0 ? pick(40_000) : pick(2_000);
     const call = order[pick(order.length)]!;
-    const id = pick(12) === 0 ? "job_walkunknown" : IDS[pick(IDS.length)]!;
-    const attempt = [undefined, 1, 1, 2][pick(4)];
+    const own = pick(2) === 0 ? held : null;
+    const id =
+      own?.id ?? (pick(6) === 0 ? "job_walkunknown" : IDS[pick(IDS.length)]!);
+    const attempt = own?.attempt ?? [undefined, 1, 2][pick(3)];
     const extra = pick(100);
-    yield await take(
+    const step = await take(
       pair,
       `${call} ${id} attempt ${attempt} (${extra}) at ${clock.ms - START_MS}`,
       (answer) => {
@@ -295,5 +301,10 @@ export async function* queueWalk(pair: Pair): AsyncGenerator<Step> {
       },
       (_client, which) => calls[call]!(queues[which]!, id, attempt, extra),
     );
+    if (step.seen === "claim: a job") {
+      const { value } = step.answers[0] as { value: ClaimedJob };
+      held = { id: value.job.jobId, attempt: value.attempt };
+    }
+    yield step;
   }
 }

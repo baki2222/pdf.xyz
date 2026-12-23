@@ -142,7 +142,10 @@ return 'applied'`;
  */
 const DROP_TICKET = `
 local jobRaw = redis.call('GET', KEYS[1])
-if jobRaw and cjson.decode(jobRaw).status == 'queued' then return 'invalid' end
+if jobRaw then
+  local job = cjson.decode(jobRaw)
+  if job.status == 'queued' then return 'invalid' end
+end
 redis.call('ZREM', KEYS[6], ARGV[1])
 return 'applied'`;
 
