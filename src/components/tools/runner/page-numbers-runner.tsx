@@ -70,6 +70,7 @@ import {
 } from "./stamp-controls";
 import type { LoadedPdf } from "./use-single-pdf";
 import { PAGE_NUMBER_BOX_HINT } from "./page-number-box-copy";
+import { lazyPart } from "../lazy-part";
 
 /**
  * The offered presets. Exported so the tool page's stated facts can be pinned
@@ -104,7 +105,9 @@ const DEFAULT_BOX_HEX = rgbToHex(PAGE_NUMBER_BOX_COLOR);
  * when they arrive — never with a visit to this page.
  */
 const PageNumbersBatch = dynamic(
-  () => import("./batch/page-numbers-batch").then((m) => m.PageNumbersBatch),
+  lazyPart(() =>
+    import("./batch/page-numbers-batch").then((m) => m.PageNumbersBatch),
+  ),
   {
     loading: () => (
       <div
@@ -124,7 +127,9 @@ const batch = (props: SinglePdfBatch) => <PageNumbersBatch {...props} />;
  * imported, so this chunk does not carry the frame module).
  */
 const PageNumbersPreview = dynamic(
-  () => import("./page-numbers-preview").then((m) => m.PageNumbersPreview),
+  lazyPart(() =>
+    import("./page-numbers-preview").then((m) => m.PageNumbersPreview),
+  ),
   {
     loading: () => (
       <div aria-hidden className="grid grid-cols-2 gap-3">

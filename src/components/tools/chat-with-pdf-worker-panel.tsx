@@ -61,6 +61,7 @@ import {
   WorkerGate,
   WorkerPanelShell,
 } from "./worker-panel-shell";
+import { lazyPart } from "./lazy-part";
 
 type AiResultViews = typeof import("./ai-result-views");
 
@@ -71,10 +72,15 @@ type AiResultViews = typeof import("./ai-result-views");
  * that module's: this panel can be in its page's first load, and it needs no
  * tile button.
  */
-const PageZoomDialog = dynamic(() =>
-  import("./runner/page-zoom-dialog").then(
-    ({ PageZoomDialog }) => PageZoomDialog,
+const PageZoomDialog = dynamic(
+  lazyPart(
+    () =>
+      import("./runner/page-zoom-dialog").then(
+        ({ PageZoomDialog }) => PageZoomDialog,
+      ),
+    "dialog",
   ),
+  { ssr: false },
 );
 
 /**

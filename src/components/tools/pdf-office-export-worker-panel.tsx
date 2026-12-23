@@ -38,6 +38,7 @@ import {
   OFFICE_OCR_HINTS,
   offersOfficeOcr,
 } from "@/lib/jobs/office-export-ocr";
+import { lazyPart } from "./lazy-part";
 
 /**
  * The status slot's reserved height (see `WorkerStatusSlot` and
@@ -173,10 +174,11 @@ export function PdfOfficeExportWorkerPanel({ tool }: { tool: Tool }) {
  * to every file.
  */
 const WorkerBatch = dynamic(
-  () =>
+  lazyPart(() =>
     import("./runner/batch/worker-batch-runner").then(
       (m) => m.WorkerBatchRunner,
     ),
+  ),
   {
     loading: () => (
       <div

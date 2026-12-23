@@ -83,6 +83,7 @@ import type { LoadedPdf } from "./use-single-pdf";
 import { useZipDownload } from "./use-zip-download";
 import { LazyPagePicker } from "./page-picker-lazy";
 import { pageListText, pagesInText } from "./page-picker-text";
+import { lazyPart } from "../lazy-part";
 
 export interface RasterResult {
   pages: RasterPage[];
@@ -119,7 +120,9 @@ export interface RasterResult {
  * when they arrive — never with a visit to this page.
  */
 const PdfToImageBatch = dynamic(
-  () => import("./batch/pdf-to-image-batch").then((m) => m.PdfToImageBatch),
+  lazyPart(() =>
+    import("./batch/pdf-to-image-batch").then((m) => m.PdfToImageBatch),
+  ),
   {
     loading: () => (
       <div

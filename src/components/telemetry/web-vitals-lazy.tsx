@@ -13,8 +13,10 @@ import dynamic from "next/dynamic";
  * hydration. The metrics are still complete: web-vitals observes with
  * `buffered: true`, so LCP, CLS, FCP and TTFB entries recorded before the
  * chunk arrived are delivered when it subscribes.
+ * If the chunk does not download there are no metrics from this visit, and the
+ * page is not told: a rejected import would be thrown at the whole page.
  */
 export const LazyWebVitals = dynamic(
-  () => import("./web-vitals").then((m) => m.WebVitals),
+  () => import("./web-vitals").then((m) => m.WebVitals).catch(() => () => null),
   { ssr: false },
 );

@@ -63,6 +63,7 @@ import {
   WorkerPanelShell,
   workerOutput,
 } from "./worker-panel-shell";
+import { lazyPart } from "./lazy-part";
 
 /**
  * The status slot's reserved height (see `WorkerStatusSlot` and
@@ -99,7 +100,9 @@ const STATUS_SLOT = "min-h-[23.5rem] sm:min-h-[15rem] lg:min-h-[15rem]";
  * in a ref there, never in this panel's state.
  */
 const SecurityBatch = dynamic(
-  () => import("./runner/batch/security-batch").then((m) => m.SecurityBatch),
+  lazyPart(() =>
+    import("./runner/batch/security-batch").then((m) => m.SecurityBatch),
+  ),
   {
     loading: () => (
       <div

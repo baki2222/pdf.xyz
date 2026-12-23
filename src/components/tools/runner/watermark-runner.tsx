@@ -64,6 +64,7 @@ import {
 } from "./stamp-controls";
 import type { LoadedPdf } from "./use-single-pdf";
 import { WatermarkPreview } from "./watermark-preview";
+import { lazyPart } from "../lazy-part";
 
 const COLORS: Record<"gray" | "red" | "blue", RGB> = {
   gray: WATERMARK_INK,
@@ -83,7 +84,9 @@ interface PickedImage {
  * when they arrive — never with a visit to this page.
  */
 const WatermarkBatch = dynamic(
-  () => import("./batch/watermark-batch").then((m) => m.WatermarkBatch),
+  lazyPart(() =>
+    import("./batch/watermark-batch").then((m) => m.WatermarkBatch),
+  ),
   {
     loading: () => (
       <div
@@ -106,13 +109,15 @@ const recipientsLoading = () => (
   />
 );
 const WatermarkRecipientsField = dynamic(
-  () =>
+  lazyPart(() =>
     import("./watermark-recipients").then((m) => m.WatermarkRecipientsField),
+  ),
   { loading: recipientsLoading },
 );
 const WatermarkRecipientsResult = dynamic(
-  () =>
+  lazyPart(() =>
     import("./watermark-recipients").then((m) => m.WatermarkRecipientsResult),
+  ),
   { loading: recipientsLoading },
 );
 

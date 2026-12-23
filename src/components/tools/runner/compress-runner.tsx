@@ -106,6 +106,7 @@ import { holdRunnerStage } from "./stage-hold";
 import { useSinglePdf, type LoadedPdf, type LockedPdf } from "./use-single-pdf";
 import { useToolHandoff } from "./use-tool-handoff";
 import { useWorkerStatus } from "../use-worker-status";
+import { lazyPart } from "../lazy-part";
 
 /**
  * The batch (two or more files) as its own chunk: its view, its rows, the
@@ -114,7 +115,7 @@ import { useWorkerStatus } from "../use-worker-status";
  * stage keeps a quiet box in its place.
  */
 const CompressBatchRunner = dynamic(
-  () => import("./compress-batch").then((m) => m.CompressBatchRunner),
+  lazyPart(() => import("./compress-batch").then((m) => m.CompressBatchRunner)),
   {
     loading: () => (
       <div

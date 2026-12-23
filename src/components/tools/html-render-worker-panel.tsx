@@ -64,6 +64,7 @@ import {
   WorkerPanelShell,
   workerOutput,
 } from "./worker-panel-shell";
+import { lazyPart } from "./lazy-part";
 
 /**
  * The status slot's reserved height (see `WorkerStatusSlot` and
@@ -185,10 +186,11 @@ export function HtmlRenderWorkerPanel({ tool }: { tool: Tool }) {
  * stay one file or address at a time.
  */
 const WorkerBatch = dynamic(
-  () =>
+  lazyPart(() =>
     import("./runner/batch/worker-batch-runner").then(
       (m) => m.WorkerBatchRunner,
     ),
+  ),
   {
     loading: () => (
       <div
@@ -210,8 +212,10 @@ const WorkerBatch = dynamic(
  * found no drop area on the first screen. Without it the box is inline, as
  * the outer panel loaders' content is.
  */
-const HtmlSourceArea = dynamic(() =>
-  import("./html-source-area").then(({ HtmlSourceArea }) => HtmlSourceArea),
+const HtmlSourceArea = dynamic(
+  lazyPart(() =>
+    import("./html-source-area").then(({ HtmlSourceArea }) => HtmlSourceArea),
+  ),
 );
 
 /** An HTML file or pasted code: nothing to wait for, run as a file. */

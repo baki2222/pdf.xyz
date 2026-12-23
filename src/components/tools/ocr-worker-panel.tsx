@@ -56,6 +56,7 @@ import {
   WorkerPanelShell,
   workerOutput,
 } from "./worker-panel-shell";
+import { lazyPart } from "./lazy-part";
 
 /**
  * The status slot's reserved height (see `WorkerStatusSlot` and
@@ -430,7 +431,9 @@ function OcrBody({
  * only while the live worker proves it can use one and a PDF is chosen.
  */
 const OcrOwnerPassword = dynamic(
-  () => import("./ocr-owner-password").then((m) => m.OcrOwnerPassword),
+  lazyPart(() =>
+    import("./ocr-owner-password").then((m) => m.OcrOwnerPassword),
+  ),
   { loading: () => null },
 );
 
@@ -453,7 +456,7 @@ const NO_PACK =
  * every file, and each file is one of today's single OCR jobs.
  */
 const OcrBatch = dynamic(
-  () => import("./runner/batch/ocr-batch").then((m) => m.OcrBatch),
+  lazyPart(() => import("./runner/batch/ocr-batch").then((m) => m.OcrBatch)),
   {
     loading: () => (
       <div

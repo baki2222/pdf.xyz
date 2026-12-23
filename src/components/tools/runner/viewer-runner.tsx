@@ -5,6 +5,7 @@ import type { ViewerPdf } from "@/lib/pdf/viewer";
 import { Spinner } from "./runner-kit";
 import { SinglePdfRunner } from "./single-pdf-runner";
 import type { LoadedPdf } from "./use-single-pdf";
+import { lazyPart } from "../lazy-part";
 
 /**
  * The viewer itself (`./viewer/pdf-viewer`) is fetched with the first file,
@@ -12,8 +13,10 @@ import type { LoadedPdf } from "./use-single-pdf";
  * (the dispatcher preloads it), and the viewer's toolbar, page column,
  * search and print code are a visit's cost only once a PDF is open.
  */
-const PdfViewer = lazy(() =>
-  import("./viewer/pdf-viewer").then((m) => ({ default: m.PdfViewer })),
+const PdfViewer = lazy(
+  lazyPart(() =>
+    import("./viewer/pdf-viewer").then((m) => ({ default: m.PdfViewer })),
+  ),
 );
 
 /**

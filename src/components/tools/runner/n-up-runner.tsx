@@ -5,6 +5,7 @@ import { SinglePdfRunner, type SinglePdfBatch } from "./single-pdf-runner";
 import { BookletRunner } from "./n-up/booklet-host";
 import { lazyPanel } from "./lazy-panel";
 import { useToolRun } from "./tool-context";
+import { lazyPart } from "../lazy-part";
 
 /*
  * Multiple Pages per Sheet's editor, fetched when a file opens — beside its
@@ -39,7 +40,7 @@ export function NUpRunner() {
  * fetched only when they arrive — never with a visit to this page.
  */
 const NUpBatch = dynamic(
-  () => import("./batch/n-up-batch").then((m) => m.NUpBatch),
+  lazyPart(() => import("./batch/n-up-batch").then((m) => m.NUpBatch)),
   {
     loading: () => (
       <div

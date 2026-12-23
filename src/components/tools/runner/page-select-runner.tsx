@@ -36,6 +36,7 @@ import { LazyPageZoomDialog, ZoomButton } from "./page-zoom-lazy";
 import { FileHeader, SinglePdfRunner } from "./single-pdf-runner";
 import { usePdfThumbnails } from "./use-pdf-thumbnails";
 import type { LoadedPdf } from "./use-single-pdf";
+import { lazyPart } from "../lazy-part";
 
 type Mode = "extract" | "delete";
 
@@ -104,11 +105,13 @@ export const PAGE_SELECT_TOOLS = {
  * (`./owner-password-pdf`, over `./owner-password`), fetched only when an
  * encrypted file has been refused, or the field opened one.
  */
-const OwnerPdfRefusal = dynamic(() =>
-  import("./owner-password-pdf").then((m) => m.OwnerPdfRefusal),
+const OwnerPdfRefusal = dynamic(
+  lazyPart(() => import("./owner-password-pdf").then((m) => m.OwnerPdfRefusal)),
+  { loading: () => null },
 );
-const OwnedPdf = dynamic(() =>
-  import("./owner-password-pdf").then((m) => m.OwnedPdf),
+const OwnedPdf = dynamic(
+  lazyPart(() => import("./owner-password-pdf").then((m) => m.OwnedPdf)),
+  { loading: () => null },
 );
 
 /**

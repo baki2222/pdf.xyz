@@ -68,6 +68,7 @@ import {
   WorkerPanelShell,
   workerOutput,
 } from "./worker-panel-shell";
+import { lazyPart } from "./lazy-part";
 
 /**
  * The status slot's reserved height (see `WorkerStatusSlot` and
@@ -191,10 +192,11 @@ const RUN_LABEL = OFFICE_CONVERSION_RUN_LABEL;
  * fetched only when they arrive.
  */
 const WorkerBatch = dynamic(
-  () =>
+  lazyPart(() =>
     import("./runner/batch/worker-batch-runner").then(
       (m) => m.WorkerBatchRunner,
     ),
+  ),
   {
     loading: () => (
       <div

@@ -46,13 +46,16 @@ import {
 import { GRAYSCALE_OPENED_NOTE, GrayscalePassword } from "./grayscale-password";
 import { PrivacyLine, SegmentedControl } from "./stamp-controls";
 import type { LoadedPdf } from "./use-single-pdf";
+import { lazyPart } from "../lazy-part";
 
 /**
  * Two or more PDFs: the batch (batch plan P2), its own chunk, fetched only
  * when they arrive — never with a visit to this page.
  */
 const GrayscaleBatch = dynamic(
-  () => import("./batch/grayscale-batch").then((m) => m.GrayscaleBatch),
+  lazyPart(() =>
+    import("./batch/grayscale-batch").then((m) => m.GrayscaleBatch),
+  ),
   {
     loading: () => (
       <div

@@ -53,6 +53,7 @@ import {
 import { TextPageSetup } from "./text-page-setup";
 import { TEXT_HEADING_HINT, TEXT_HEADING_LABEL } from "./text-heading-copy";
 import { regionalChoice, useRegionalPaper } from "../use-regional-paper";
+import { lazyPart } from "../lazy-part";
 
 /** One owner for the in-browser source cap: the check and the copy both derive. */
 
@@ -83,7 +84,9 @@ const MONOSPACE_CLAIM = `Paginated PDF on ${PAGE_LIST} pages. ${monospaceClaimSe
  * own chunk, fetched only when they arrive — never with a visit to this page.
  */
 const TextToPdfBatch = dynamic(
-  () => import("./batch/text-to-pdf-batch").then((m) => m.TextToPdfBatch),
+  lazyPart(() =>
+    import("./batch/text-to-pdf-batch").then((m) => m.TextToPdfBatch),
+  ),
   {
     loading: () => (
       <div

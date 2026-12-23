@@ -49,6 +49,7 @@ import {
 import { CropDisclosure } from "./crop-disclosure";
 import { usePageImage } from "./use-page-image";
 import type { LoadedPdf } from "./use-single-pdf";
+import { lazyPart } from "../lazy-part";
 
 /**
  * The first page to be split, drawn with the cut on it as a dashed line
@@ -181,7 +182,9 @@ function CutPreview({
  * when they arrive — never with a visit to this page.
  */
 const SplitHalfBatch = dynamic(
-  () => import("./batch/split-half-batch").then((m) => m.SplitHalfBatch),
+  lazyPart(() =>
+    import("./batch/split-half-batch").then((m) => m.SplitHalfBatch),
+  ),
   {
     loading: () => (
       <div

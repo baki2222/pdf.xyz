@@ -86,12 +86,15 @@ import { ViewerPage } from "./viewer-page";
 // entry in the webpack runtime every page of the site loads.
 import { printPages } from "./viewer-print";
 import { ViewerSidebar, type SidebarTab } from "./viewer-sidebar";
+import { lazyPart } from "../../lazy-part";
 
 /** "Continue with", from the result-ending chunk every runner shares. */
-const ContinueWith = lazy(() =>
-  import("@/components/intent/result-ending").then((m) => ({
-    default: m.ContinueWith,
-  })),
+const ContinueWith = lazy(
+  lazyPart(() =>
+    import("@/components/intent/result-ending").then((m) => ({
+      default: m.ContinueWith,
+    })),
+  ),
 );
 
 const ROTATE_TOOL_HREF = "/tools/rotate-pdf";

@@ -51,13 +51,14 @@ import {
 } from "./stamp-controls";
 import type { LoadedPdf } from "./use-single-pdf";
 import { pagesInText } from "./page-picker-text";
+import { lazyPart } from "../lazy-part";
 
 /**
  * The placement preview (audit overlay-pdf#6): its own chunk, fetched once
  * an overlay is added, so a visit that never brings one never downloads it.
  */
 const OverlayPreview = dynamic(
-  () => import("./overlay-preview").then((m) => m.OverlayPreview),
+  lazyPart(() => import("./overlay-preview").then((m) => m.OverlayPreview)),
   {
     // Nothing while it loads: PreviewRoom below keeps its room.
     loading: () => null,
