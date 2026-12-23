@@ -27,6 +27,7 @@ import {
   regExpsIn,
   slowOn,
 } from "@/tests/regex-meter";
+import { samplesOf } from "@/tests/regex-samples";
 import { discoverWorkerSpawnSites, rel, REPO_ROOT } from "@/tests/spawn-sites";
 
 const OWN_FILE =
@@ -34,6 +35,9 @@ const OWN_FILE =
 const SETTING = "reads one of the operator's own settings";
 const CHILD =
   "runs in the child process that reads visitors' PDFs, which has its own limits (`./isolate`)";
+
+const REPLY = "reads a model's answer, at most one call's output";
+const PRINTED = "reads the character maps of a PDF the worker itself printed";
 
 /** File → how many of its patterns are slow, and why each may be. */
 const MAY_BE_SLOW: Readonly<Record<string, [count: number, why: string]>> = {
@@ -47,15 +51,20 @@ const MAY_BE_SLOW: Readonly<Record<string, [count: number, why: string]>> = {
   "src/lib/workers/lifecycle/policy.ts": [1, SETTING],
   "src/lib/workers/queue/redis-config.ts": [1, SETTING],
   "src/lib/workers/storage/s3-config.ts": [1, SETTING],
+  "src/lib/jobs/chat-citations.ts": [
+    1,
+    `${REPLY}; and it goes over a space 80 times at most, however many there are`,
+  ],
+  "src/lib/pdf/markdown-to-pdf.ts": [
+    1,
+    "a heading's spaces: here it reads text a model translated, at most one job's allowance of characters",
+  ],
   "src/lib/pdf/editor/content-stream.ts": [
     1,
     "trims a number this module has just written, four decimals long",
   ],
   "src/lib/workers/ooxml/sheet-cells.ts": [1, CHILD],
-  "src/lib/workers/translate/page-map.ts": [
-    1,
-    "reads one line of a model's answer, at most one call's output",
-  ],
+  "src/lib/workers/translate/page-map.ts": [1, REPLY],
   "src/lib/workers/chat-with-pdf/retrieval-capability.ts": [1, OWN_FILE],
   "src/lib/workers/office-conversion/sheet-setup-capability.ts": [2, OWN_FILE],
   "src/lib/workers/pdf-archive/docinfo-capability.ts": [2, OWN_FILE],
@@ -65,7 +74,7 @@ const MAY_BE_SLOW: Readonly<Record<string, [count: number, why: string]>> = {
   ],
   "src/lib/workers/pdf-archive/pdfa-markers.ts": [
     1,
-    "reads the XMP Ghostscript wrote, where a document's own `<` is always `&lt;`",
+    "the element form, in the XMP Ghostscript or this worker wrote, where a document's own `<` is always `&lt;`",
   ],
   "src/lib/workers/pdf-office-export/capability.ts": [6, OWN_FILE],
   "src/lib/workers/pdf-office-export/docx-read.ts": [10, OWN_FILE],
@@ -75,15 +84,12 @@ const MAY_BE_SLOW: Readonly<Record<string, [count: number, why: string]>> = {
     3,
     "reads pdftotext's XHTML: poppler closes every tag it opens, and writes a document's own `<` as `&lt;`",
   ],
-  "src/lib/workers/translate/pdf-readers.ts": [1, OWN_FILE],
+  "src/lib/workers/translate/pdf-readers.ts": [3, PRINTED],
   "src/lib/workers/translate/pdf-render.ts": [
     2,
     "one reads our own renderer's error, the other a model's answer, at most one job's allowance of characters",
   ],
-  "src/lib/workers/translate/radical-equivalents.ts": [
-    1,
-    "reads the character maps of a PDF the worker itself printed",
-  ],
+  "src/lib/workers/translate/radical-equivalents.ts": [2, PRINTED],
 };
 
 const graph = discoverWorkerSpawnSites().graph;
@@ -121,7 +127,7 @@ describe("the worker's regular expressions take time in proportion to their inpu
     ).toEqual([]);
   });
 
-  it("none at all, reviewed or not, doubles its work with each further word", () => {
+  it("none at all, reviewed or not, is worse than one reading per character", () => {
     expect(
       slow
         .map((r) => ({ at: `${r.file}:${r.line}`, on: explodesOn(r) }))
@@ -163,6 +169,19 @@ describe("the meter itself", () => {
       String.raw`<meta\b((?:\s+[^\s>"'/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?|\s*\/)*)\s*>`,
     ],
     [
+      "a stream that never ends, after an escape",
+      String.raw`stream\r?\n([\s\S]*?)endstream`,
+    ],
+    [
+      "a Markdown heading's spaces",
+      String.raw`^(#{1,6})(?:[ ]+(.*?))?(?:[ ]+#+)?[ ]*$`,
+    ],
+    ["a code fence's spaces", "^```(?:json)?\\s*([\\s\\S]*?)\\s*```$"],
+    [
+      "white space at both ends of a quoted value",
+      String.raw`part\s*=\s*(["'])\s*([^"']*?)\s*\1`,
+    ],
+    [
       "a word made of two others",
       String.raw`(?:[- ]?(?:Bold|Demi|DemiBold))+$`,
     ],
@@ -181,7 +200,10 @@ describe("the meter itself", () => {
     expect(slowOn(literal(source))).toBeNull();
   });
 
-  it("tells work that doubles from work that is only too much", () => {
+  it("tells work that doubles, or is shared out three ways, from work that is only too much", () => {
+    expect(explodesOn(literal(String.raw`x\s*([^"]*?)\s*"`))).not.toBeNull();
+    expect(explodesOn(literal(String.raw`x\s*([^"]*)"`))).toBeNull();
+    expect(explodesOn(literal(String.raw`x([^"]*?)\s*"`))).toBeNull();
     const styles = (words: string) => literal(`(?:[- ]?(?:${words}))+$`);
     expect(explodesOn(styles("Bold|Demi"))).toBeNull();
     expect(explodesOn(styles("Bold|Demi|DemiBold"))).not.toBeNull();
@@ -191,6 +213,20 @@ describe("the meter itself", () => {
     expect(slowOn(literal(String.raw`\s*=\s*`))).not.toBeNull();
     expect(slowOn(literal(String.raw`\s*=\s*`, true))).toBeNull();
     expect(slowOn(literal(String.raw`(?:a|a)*b`, true))).not.toBeNull();
+  });
+
+  it("makes texts that get as far as every repetition in a pattern", () => {
+    const texts = samplesOf(
+      String.raw`^a\r?\n(?:b|[#x])\*(c{2,}d)?\1\s*[^\]]*$`,
+      "",
+    ).map(({ front, piece }) => `${front}|${piece}`);
+    // Into the group, past it whole, and past it left out.
+    for (const text of ["a\nb*|c", "a\r\nb*|c", "a\nb*ccdccd| ", "a\nb*| "])
+      expect(texts).toContain(text);
+    expect(texts).toContain("|a\nb*");
+    // Every pattern that repeats is given some.
+    for (const r of patterns)
+      expect(samplesOf(r.source, r.flags).length, r.source).toBeGreaterThan(0);
   });
 
   it("changes no answer by counting", () => {
