@@ -1828,13 +1828,18 @@ function isFootnote(r: Line, t: CardText, prose: Prose | null): boolean {
  * caption of at most 1 / TITLE_LARGER of it. The byline under a title's
  * rule was its caption (review round 3, finding 6; corpus N41). Read once
  * per line, not once per caption: the per-caption scan made a page of
- * small text under rules quadratic (review round 4 fixes, finding 10).
+ * small text under rules quadratic (review round 4 fixes, finding 10). And
+ * from the baselines a title can sit on, up to TITLE_ABOVE_EMS of the
+ * page's largest text over the line: read from the whole page, rules that
+ * grow with the text made it rules x items (2026-12-23).
  */
-function titleSize(r: Line, text: readonly CardText[]): number {
+function titleSize(r: Line, ix: TextIndex): number {
   const eps = DETECT.GRID_ROW_EPS;
   const mid = (r.x0 + r.x1) / 2;
   let best = -Infinity;
-  for (const u of text) {
+  // 1 pt generous, as bandText is: the exact test is below.
+  const top = r.y + DETECT.TITLE_ABOVE_EMS * Math.max(0, ix.maxSize) + 1;
+  for (const u of textBand(ix, r.y, top)) {
     if (
       u.upright &&
       u.str.trim() !== "" &&
@@ -2712,7 +2717,7 @@ function ruleCandidates(
         // nothing (review round 6 fixes, finding 4; corpus N50).
         if (!str || !LETTER.test(str) || heading(t)) continue;
         if (isFootnote(r, t, prose)) continue;
-        title ??= titleSize(r, p.text);
+        title ??= titleSize(r, ix);
         if (title >= DETECT.TITLE_LARGER * t.size) continue;
         if (quotes.get(r)?.(t)) continue;
         captions.push({ text: t, str });

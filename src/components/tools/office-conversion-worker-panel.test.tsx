@@ -44,6 +44,10 @@ import {
   INCLUDE_NOTES_LABEL,
   SLIDE_EXPORT_CHECKBOXES,
 } from "@/lib/workers/office-conversion/slide-export";
+import {
+  WORD_PDF_TYPES,
+  WORD_PDF_TYPE_LABEL,
+} from "@/lib/workers/office-conversion/word-export";
 import { WORKER_BATCH_TOOLS } from "@/lib/batch/tools";
 import type { Tool } from "@/lib/tools/types";
 import type { WorkerStatus } from "@/lib/workers/status";
@@ -533,6 +537,79 @@ describe("Excel to PDF: a CSV's delimiter and character set reach the job", () =
     await pick(PROVED, "word-to-pdf", "letter.docx");
     expect(delimiter()).toBeNull();
     expect(charset()).toBeNull();
+  });
+});
+
+/*
+ * Audit wave 2 word-to-pdf#7 (2026-12-23): PDF type, offered only while the
+ * live worker proves `wordExportOptions`, and on the wire only when it is
+ * not Standard PDF. The batch reads the same state (e2e/word-options.spec.ts).
+ */
+describe("Word to PDF's PDF type", () => {
+  afterEach(() => {
+    resetWorkerStatusForTests();
+  });
+
+  async function open(slug: string, filename: string, status: WorkerStatus) {
+    resetWorkerStatusForTests({ sleep: () => Promise.resolve() });
+    const network = stubJobNetwork(status);
+    render(
+      <InToolPage tool={tool(slug)}>
+        <OfficeConversionWorkerPanel tool={tool(slug)} />
+      </InToolPage>,
+    );
+    const input = await waitFor(() => {
+      const el = document.querySelector<HTMLInputElement>('input[type="file"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    fireEvent.change(input, {
+      target: { files: [new File(["PK"], filename)] },
+    });
+    await screen.findByText(filename);
+    return network;
+  }
+
+  async function convert(network: JobNetwork) {
+    const run = await screen.findByRole("button", {
+      name: OFFICE_CONVERSION_RUN_LABEL,
+    });
+    await waitFor(() => expect(run).not.toBeDisabled());
+    fireEvent.click(run);
+    await waitFor(() => expect(network.jobBodies).toHaveLength(1));
+    return network.jobBodies[0]!.options;
+  }
+
+  it("lists every type, and each choice reaches the job", async () => {
+    for (const { value, label, hint } of WORD_PDF_TYPES) {
+      const network = await open("word-to-pdf", "letter.docx", {
+        ...READY,
+        wordExportOptions: true,
+      });
+      const select = await screen.findByLabelText(WORD_PDF_TYPE_LABEL);
+      expect(
+        [...select.querySelectorAll("option")].map((o) => o.textContent),
+      ).toEqual(WORD_PDF_TYPES.map((t) => t.label));
+      fireEvent.change(select, { target: { value: value ?? "" } });
+      expect(select).toHaveDisplayValue(label);
+      expect(select).toHaveAccessibleDescription(hint);
+      expect(await convert(network)).toEqual(value ? { pdfType: value } : {});
+      cleanup();
+    }
+  });
+
+  it("is absent on a worker that does not prove it, and on the other two pages", async () => {
+    await open("word-to-pdf", "letter.docx", READY);
+    expect(screen.queryByLabelText(WORD_PDF_TYPE_LABEL)).toBeNull();
+    cleanup();
+    for (const [slug, name] of [
+      ["excel-to-pdf", "book.xlsx"],
+      ["powerpoint-to-pdf", "deck.pptx"],
+    ] as const) {
+      await open(slug, name, { ...READY, wordExportOptions: true });
+      expect(screen.queryByLabelText(WORD_PDF_TYPE_LABEL), slug).toBeNull();
+      cleanup();
+    }
   });
 });
 

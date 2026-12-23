@@ -226,6 +226,12 @@ jobs:
       # powerpoint-to-pdf#3) the same deck with Include speaker notes and
       # Include hidden slides, each way: hidden adds the hidden slide's page
       # and words, notes adds a notes page per printed slide and the note.
+      # Since 2026-12-23 (audit wave 2 word-to-pdf#7, powerpoint-to-pdf#5) a
+      # document with three heading levels and links, as .docx, .rtf, .doc and
+      # .odt, for each PDF type: bookmarks, links, tags and the PDF/A-2b
+      # declaration, each only where asked for (pdfStructureVerdict); and a
+      # deck with links as .pptx, .odp and .ppt. And (word-to-pdf#8) .doc
+      # files locked by Word and by LibreOffice, named before LibreOffice runs.
       - name: Worker image OpenDocument and RTF input proof (inside the built worker image)
         run: docker run --rm pdfxyz-worker:ci pnpm worker:office-input-proof
 

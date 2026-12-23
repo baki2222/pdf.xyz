@@ -16,6 +16,7 @@ import {
 } from "../office-conversion/engine";
 import { parseSheetLayout } from "../office-conversion/sheet-layout";
 import { parseSlideExport } from "../office-conversion/slide-export";
+import { parseWordPdfType } from "../office-conversion/word-export";
 import { parseCsvImportChoice } from "../office-conversion/csv-import";
 import {
   processorFail,
@@ -62,6 +63,7 @@ function jobError(run: OfficeFailure): JobError {
     case "password_protected":
     case "unreadable":
     case "timeout":
+    case "not_pdfa":
       return {
         code: "unprocessable_entity",
         message: run.message,
@@ -172,6 +174,17 @@ export function createOfficeConversionProcessor(
           message: slides.message,
           retryable: false,
         });
+      // Word's PDF type (audit wave 2 word-to-pdf#7), refused the same way.
+      const word =
+        input.tool === WORD_TO_PDF_TOOL
+          ? parseWordPdfType(input.options)
+          : null;
+      if (word && !word.ok)
+        return processorFail({
+          code: "unprocessable_entity",
+          message: word.message,
+          retryable: false,
+        });
       const run = await runOfficeToPdf(
         input.tool,
         file.bytes,
@@ -181,6 +194,7 @@ export function createOfficeConversionProcessor(
         layout?.value,
         csv?.value,
         slides?.value,
+        word?.value,
       );
       if (!run.ok) return processorFail(jobError(run));
       return processorOk(

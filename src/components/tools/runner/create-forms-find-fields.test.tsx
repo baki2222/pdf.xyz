@@ -514,6 +514,44 @@ describe("Create Forms: Find fields", { timeout: 30_000 }, () => {
     screen.getByText("Stopped. Nothing was added.");
     expect(rows(c)).toHaveLength(0);
   });
+
+  /**
+   * CI flake F29 (2026-12-12, run 48958137051) was this, and it was the
+   * product: the panel paints with its Cancel button BEFORE its effect has
+   * started the run, so a Cancel in that gap had no run to stop. The effect
+   * then ran, and its result replaced "Stopped. Nothing was added.". Here the
+   * press comes from the observer that sees the button painted, which is
+   * always before the effect.
+   */
+  it("Cancel pressed as soon as it is painted, before the run has started, still stops it", async () => {
+    finderReturns([NAME], 1);
+    const c = await openBuilder(await pdf(1));
+    let callsAtPress = -1;
+    const observer = new MutationObserver(() => {
+      const cancel = [...document.querySelectorAll("button")].find(
+        (b) => b.textContent === "Cancel",
+      );
+      if (!cancel || callsAtPress >= 0) return;
+      callsAtPress = calls.length;
+      cancel.click();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Find fields" }));
+      await screen.findByText("Stopped. Nothing was added.");
+      // Health check: the press really came before the run.
+      expect(callsAtPress).toBe(0);
+      // Everything the effect could still start has had its turn.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      screen.getByText("Stopped. Nothing was added.");
+      expect(rows(c)).toHaveLength(0);
+      expect(calls).toHaveLength(0);
+    } finally {
+      observer.disconnect();
+    }
+  });
 });
 
 describe("Create Forms: Find fields' summary says exactly what happened", () => {

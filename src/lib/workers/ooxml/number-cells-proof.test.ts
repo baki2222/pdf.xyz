@@ -10,6 +10,10 @@
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import {
+  SHEET_CAPITALS_DATE,
+  SHEET_DATE_EXAMPLES,
+} from "@/lib/jobs/sheet-number-examples";
+import {
   NUMBER_CELL_EXPECTED,
   NUMBER_CELL_ROWS,
   numberCellProblems,
@@ -44,13 +48,22 @@ function textOnlySheet(rows: readonly (readonly string[])[]): string {
 }
 
 describe("numberCellProblems", () => {
+  it("every date the pages name is a row the proof sends", () => {
+    const sent = NUMBER_CELL_ROWS.map(([, text]) => text);
+    expect(
+      [...SHEET_DATE_EXAMPLES, SHEET_CAPITALS_DATE.printed].filter(
+        (text) => !sent.includes(text),
+      ),
+    ).toEqual([]);
+  });
+
   it("POSITIVE: the shared writer's sheet of the proof's rows has none", async () => {
     const styles = new SheetStyles();
     const xml = worksheetXml(NUMBER_CELL_ROWS, styles);
     expect(numberCellProblems(await sheetOf(xml, styles.xml()))).toEqual([]);
   });
 
-  it("NEGATIVE: the old writer — every amount and date as text — fails five rows", async () => {
+  it("NEGATIVE: the old writer — every amount and date as text — fails every number row", async () => {
     const styles = new SheetStyles();
     const problems = numberCellProblems(
       await sheetOf(textOnlySheet(NUMBER_CELL_ROWS), styles.xml()),
@@ -73,6 +86,29 @@ describe("numberCellProblems", () => {
     expect(numberCellProblems(await sheetOf(xml, styles.xml()))).toEqual([
       'ISO date: stored 46027 but formatted "General", which does not show a date',
     ]);
+  });
+
+  it("NEGATIVE: the writer before 2026-12-23 — bank-statement spellings as text — fails those rows", async () => {
+    // HISTORY: that writer made a date of one space, title case and nothing
+    // else, so each of these four came back as the text printed.
+    const newer = ["Hyphen date", "Capitals date", "Month first", "Year slash"];
+    const styles = new SheetStyles();
+    let xml = worksheetXml(NUMBER_CELL_ROWS, styles);
+    for (const label of newer) {
+      const r = NUMBER_CELL_ROWS.findIndex((row) => row[0] === label);
+      expect(r, label).toBeGreaterThan(0);
+      const before = xml;
+      xml = xml.replace(
+        new RegExp(`<c r="B${r + 1}" s="[0-9]+"><v>[0-9]+</v></c>`),
+        `<c r="B${r + 1}" t="inlineStr"><is><t>${NUMBER_CELL_ROWS[r]![1]}</t></is></c>`,
+      );
+      expect(xml, label).not.toBe(before);
+    }
+    const problems = numberCellProblems(await sheetOf(xml, styles.xml()));
+    expect(problems).toHaveLength(newer.length);
+    expect(problems[0]).toBe(
+      'Hyphen date: text "05-Jan-2026", expected number "46027"',
+    );
   });
 
   /** The writer's sheet with `target`'s value cell wearing `source`'s style. */
@@ -103,6 +139,10 @@ describe("numberCellProblems", () => {
     ["Bracketed", "B3", "B4", "the negative in brackets"],
     ["Trailing minus", "B4", "B3", "the negative with a trailing minus"],
     ["Named date", "B6", "B5", "a date"],
+    ["Hyphen date", "B9", "B5", "the date as printed"],
+    ["Capitals date", "B10", "B9", "the date with a short month"],
+    ["Month first", "B11", "B9", "the date as printed"],
+    ["Year slash", "B12", "B5", "the date as printed"],
   ])(
     "NEGATIVE: %s stored right but formatted as another row's number",
     async (label, target, source, shows) => {

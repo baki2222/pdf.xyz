@@ -57,6 +57,6 @@ export const XLSX_MERGE_CAVEAT =
  * A value the page says stays text — run by the same test. A date that reads
  * two ways (5 January or 1 May): no locale is guessed. CHANGED 2026-11-08
  * (audit pdf-to-excel#4) from "2026-01-05", which is now stored as a real
- * date: an ISO date cannot be read two ways.
+ * date. Which spellings are is SHEET_DATE_RULE (`./sheet-number-examples`).
  */
 export const XLSX_TEXT_EXAMPLE = "05/01/2026";

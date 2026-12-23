@@ -501,6 +501,6 @@ export async function defaultsVerdict(
   ];
   return verdict(
     problems,
-    `${pages.length} CSVs and sheets "Table N (pP)" for pages ${pages.join(", ")}, every cell as printed; lakh, bracketed and trailing-minus amounts and both dates stored as numbers, the slashed date and (3) as text`,
+    `${pages.length} CSVs and sheets "Table N (pP)" for pages ${pages.join(", ")}, every cell as printed; lakh, bracketed and trailing-minus amounts and dates stored as numbers, the slashed date and (3) as text`,
   );
 }

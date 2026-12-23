@@ -126,8 +126,8 @@ const K = 16;
  * answers all three ways, and the writing lines are dropped as the lined
  * box's own. (At 60 pt apart each box's bottom
  * edge took the next caption, 9 pt under it, as a caption under a line,
- * and that search reads every text item on the page, `titleSize`: also
- * quadratic before S4, so the page keeps clear of it.)
+ * and that search, `titleSize`, read every text item on the page until
+ * 2026-12-23: quadratic, so the page keeps clear of it.)
  */
 function boxes(n: number): CardPage {
   const rects: CardRect[] = [];

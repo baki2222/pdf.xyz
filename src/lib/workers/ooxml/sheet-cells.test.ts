@@ -5,7 +5,9 @@ import {
   SheetStyles,
   worksheetXml,
 } from "./sheet-cells";
-import { decodeCellRef } from "./sheet-read";
+import { decodeCellRef, readXlsxSheet } from "./sheet-read";
+import { buildWorkbook } from "./workbook-write";
+import { serialDay, shownDate } from "@/tests/shown-date";
 
 describe("columnRef", () => {
   it("matches the reader's independent decoding for every column Excel has", () => {
@@ -85,6 +87,29 @@ describe("parseSheetNumber — a number only when the WHOLE text is one", () => 
     ["2024-02-29", "45351", "yyyy-mm-dd"],
     ["12 March 2024", "45363", "d mmmm yyyy"],
     ["05 Jan 2026", "46027", "dd mmm yyyy"],
+    // 2026-12-23: the spellings bank statements print. Until then only the
+    // single-space, title-case ones above were dates; "Jan 5, 2026",
+    // "5 Sept 2026" and "5 march 2026" were pinned in TEXTS below.
+    ["2026/01/05", "46027", "yyyy\\/mm\\/dd"],
+    ["05-Jan-2026", "46027", "dd-mmm-yyyy"],
+    ["5-January-2026", "46027", "d-mmmm-yyyy"],
+    ["05/Jan/2026", "46027", "dd\\/mmm\\/yyyy"],
+    ["05 JAN 2026", "46027", "dd mmm yyyy"],
+    ["Jan 05, 2026", "46027", "mmm dd, yyyy"],
+    ["Jan 5, 2026", "46027", "mmm d, yyyy"],
+    ["January 5, 2026", "46027", "mmmm d, yyyy"],
+    ["January 5 2026", "46027", "mmmm d yyyy"],
+    ["5 march 2026", "46086", "d mmmm yyyy"],
+    ["5 Sept 2026", "46270", "d mmm yyyy"],
+    // A leap day by name, and years outside this decade.
+    ["29-Feb-2024", "45351", "d-mmm-yyyy"],
+    ["Feb 29, 2024", "45351", "mmm d, yyyy"],
+    ["05-Jan-1998", "35800", "dd-mmm-yyyy"],
+    // A no-break space or a typographic hyphen looks like the plain one.
+    ["05\u00A0Jan\u00A02026", "46027", "dd mmm yyyy"],
+    ["05\u202FJan\u202F2026", "46027", "dd mmm yyyy"],
+    ["05\u2010Jan\u20102026", "46027", "dd-mmm-yyyy"],
+    ["2026\u201101\u201105", "46027", "yyyy-mm-dd"],
   ];
   const TEXTS = [
     "",
@@ -123,10 +148,48 @@ describe("parseSheetNumber — a number only when the WHOLE text is one", () => 
     "1900-02-28",
     "2026-1-5",
     "31 April 2026",
-    "5 Sept 2026",
-    "5 march 2026",
-    "Jan 5, 2026",
+    "31-Feb-2026",
+    "Feb 29, 2026",
+    "2026/02/30",
+    "28-Feb-1900",
+    "Feb 28, 1900",
+    "05/01/2026",
+    "05-01-2026",
     "05.01.2026",
+    "05-Jan-26",
+    "05 JAN 26",
+    "Jan 05, 26",
+    "26/01/05",
+    // Mixed separators, dots, and orders nobody was promised.
+    "05-Jan 2026",
+    "05-Jan/2026",
+    "05 Jan-2026",
+    "2026-01/05",
+    "2026/01-05",
+    "05.Jan.2026",
+    "05-Jan, 2026",
+    "Jan-05-2026",
+    "Jan/05/2026",
+    "Jan 05,2026",
+    "Jan 05 , 2026",
+    "2026-Jan-05",
+    "2026 Jan 05",
+    "2026/1/5",
+    "05  Jan  2026",
+    "05Jan2026",
+    // Text around a date, ordinals, other languages, no such month.
+    "5th Jan 2026",
+    "Jan 5th, 2026",
+    "Mon 05 Jan 2026",
+    "05-Jan-2026 10:30",
+    "on 05-Jan-2026",
+    "05-Jan-2026.",
+    "05-Janvier-2026",
+    "05-Ene-2026",
+    "5 Mai 2026",
+    "05-Janu-2026",
+    "005-Jan-2026",
+    "Jan 2026",
     "--5",
     "-$-5",
     "$12%",
@@ -150,6 +213,84 @@ describe("parseSheetNumber — a number only when the WHOLE text is one", () => 
       expect(parseSheetNumber(text)).toEqual({ value, format });
     },
   );
+
+  it("every accepted spelling, for every month and in four decades, reads back from the workbook as its own day and shows as printed", async () => {
+    // Built from the parts of the rule, with the day kept beside each
+    // spelling, so nothing here asks the writer what the date is.
+    const MONTHS = [
+      "January",
+      "February",
+      "March",
+      "April",
+      "May",
+      "June",
+      "July",
+      "August",
+      "September",
+      "October",
+      "November",
+      "December",
+    ];
+    const title = (s: string) => s[0]!.toUpperCase() + s.slice(1).toLowerCase();
+    const YEARS = [1998, 2019, 2026, 2031];
+    const cells: { text: string; shown: string; date: number[] }[] = [];
+    const everyMonth = (year: number) => (full: string, i: number) => {
+      const month = i + 1;
+      const mm = String(month).padStart(2, "0");
+      const spelled = [full, full.slice(0, 3)];
+      if (month === 9) spelled.push("Sept");
+      const names = spelled.flatMap((n) => [
+        n,
+        n.toUpperCase(),
+        n.toLowerCase(),
+      ]);
+      for (const day of ["5", "05", "28"]) {
+        const date = [year, month, Number(day)];
+        const add = (text: string, shown = text) =>
+          cells.push({ text, shown, date });
+        if (day.length === 2) {
+          add(`${year}-${mm}-${day}`);
+          add(`${year}/${mm}/${day}`);
+        }
+        for (const name of names) {
+          // Excel has no code for a month in capitals, nor for "Sept".
+          const as = title(name) === "Sept" ? "Sep" : title(name);
+          for (const sep of [" ", "-", "/"])
+            add([day, name, year].join(sep), [day, as, year].join(sep));
+          add(`${name} ${day}, ${year}`, `${as} ${day}, ${year}`);
+          add(`${name} ${day} ${year}`, `${as} ${day} ${year}`);
+        }
+      }
+    };
+    for (const year of YEARS) MONTHS.forEach(everyMonth(year));
+    // Health: 12 months x 3 days x 6 names x 5 shapes, Sept, and the figures.
+    expect(cells.length).toBe(
+      YEARS.length * (12 * 3 * 6 * 5 + 3 * 3 * 5 + 12 * 2 * 2),
+    );
+    const sheet = await readXlsxSheet(
+      await buildWorkbook([{ name: "S", rows: cells.map((c) => [c.text]) }]),
+    );
+    const problems = cells.flatMap(({ text, shown, date }, i) => {
+      const cell = sheet.rows[i]!.cells[0]!;
+      if (cell.type !== "number") return [`${text} is text`];
+      const { year, month, day } = serialDay(cell.value);
+      const got = shownDate(cell.value, cell.format);
+      return [year, month, day].join() === date.join() && got === shown
+        ? []
+        : [`${text} is ${year}-${month}-${day}, shown as ${got}`];
+    });
+    expect(problems).toEqual([]);
+  });
+
+  it("every spelling that stays text reads back from the workbook byte for byte", async () => {
+    const texts = TEXTS.filter((t) => t !== "");
+    const sheet = await readXlsxSheet(
+      await buildWorkbook([{ name: "S", rows: texts.map((t) => [t]) }]),
+    );
+    expect(
+      sheet.rows.map((r) => [r.cells[0]?.type, r.cells[0]?.value]),
+    ).toEqual(texts.map((t) => ["text", t]));
+  });
 
   it("HEALTH: the date serials are Excel's own (1900 system, 1899-12-30 epoch)", () => {
     // Independent of the parser: days since Excel's day 0, by Date.UTC.
@@ -186,6 +327,79 @@ describe("parseSheetNumber — a number only when the WHOLE text is one", () => 
     expect(xml).toContain('formatCode="&quot;$&quot;0.00"');
     expect(xml).toContain('formatCode="0.0%"');
     expect(xml).toContain('<cellXfs count="3">');
+  });
+
+  /**
+   * Excel clips text that is wider than its column; a number or a date that
+   * is wider is replaced by ########. A new column is 8.43 characters wide.
+   * Until 2026-12-23 the writer named no widths, so a file opened with every
+   * date, `1,234,567.89`, `₹1,25,000.00` and `(1,250.00)` as hashes.
+   *
+   * `needs` was MEASURED in desktop Excel (Calibri 11, 2026-12-23): the
+   * narrowest column, in steps of 0.25, at which the cell shows its value.
+   * The last two are the same dates in a Greek and a French Excel, whose
+   * month names are longer than the printed English ones.
+   */
+  const NEEDS: readonly (readonly [string, number])[] = [
+    ["2026-01-05", 9.5],
+    ["05-Jan-2026", 10.25],
+    ["05/Jan/2026", 10.5],
+    ["28-May-2026", 11.25],
+    ["Jan 05, 2026", 10.25],
+    ["12 March 2024", 12.25],
+    ["28 September 2026", 16.75],
+    ["1,234,567.89", 10.75],
+    ["₹1,25,000.00", 11],
+    ["(1,250.00)", 8.5],
+    ["123456789012345", 15],
+    ["05 February 2026", 19],
+    ["05-Feb-2026", 11.5],
+  ];
+  /** The width each column gets, by its 1-based number. */
+  const widthsOf = (xml: string) =>
+    new Map(
+      [
+        ...xml.matchAll(
+          /<col min="(\d+)" max="(\d+)" width="([\d.]+)" customWidth="1"\/>/g,
+        ),
+      ].map((m) => {
+        expect(m[1]).toBe(m[2]);
+        return [Number(m[1]), Number(m[3])] as const;
+      }),
+    );
+
+  it("a column with a number or a date is as wide as Excel needs to show it", () => {
+    const xml = worksheetXml([NEEDS.map(([text]) => text)], new SheetStyles());
+    const widths = widthsOf(xml);
+    const tooNarrow = NEEDS.flatMap(([text, needs], i) => {
+      expect(parseSheetNumber(text), text).not.toBeNull();
+      const width = widths.get(i + 1) ?? 8.43;
+      return width >= needs ? [] : [`${text}: ${width}, needs ${needs}`];
+    });
+    expect(tooNarrow).toEqual([]);
+    // The schema's order: the widths come before the cells.
+    expect(xml).toMatch(
+      /<worksheet [^>]*><cols><col [\s\S]*<\/cols><sheetData>/,
+    );
+  });
+
+  it("the widest number of a column decides, wherever it stands; text columns and short numbers keep Excel's own width", () => {
+    const xml = worksheetXml(
+      [
+        ["Date", "Description of the payment", "Qty", null, "Amount"],
+        ["05-Jan-2026", "Rent for the month of January", "2", null, "980.25"],
+        ["28 September 2026", "x", "13", null, "1,234,567.89"],
+        ["05-Jan-2026", "x", "4", null, "7"],
+      ],
+      new SheetStyles(),
+    );
+    const widths = widthsOf(xml);
+    expect([...widths.keys()]).toEqual([1, 5]);
+    expect(widths.get(1)).toBeGreaterThanOrEqual(16.75);
+    expect(widths.get(5)).toBeGreaterThanOrEqual(10.75);
+    expect(worksheetXml([["only text", "3"]], new SheetStyles())).not.toContain(
+      "<col",
+    );
   });
 
   it("drops characters XML cannot carry instead of writing a file Excel refuses", () => {

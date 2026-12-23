@@ -27,6 +27,10 @@ import { HTML_RENDER_TOOLS } from "@/lib/workers/html-render/tools";
 import { parseSheetLayout } from "@/lib/workers/office-conversion/sheet-layout";
 import { parseCsvImportChoice } from "@/lib/workers/office-conversion/csv-import";
 import { parsePdfALevel } from "@/lib/workers/pdf-archive/levels";
+import {
+  WORD_PDF_TYPE_OPTION,
+  parseWordPdfType,
+} from "@/lib/workers/office-conversion/word-export";
 import { parseHtmlZipEntryOption } from "@/lib/workers/html-render/zip-config";
 
 const HTML_RENDER_OPTION_TOOLS: ReadonlySet<string> = new Set(
@@ -407,6 +411,12 @@ export function parseCreateJobRequest(
     if (!layout.ok) return unprocessable(layout.message, "options");
     const csv = parseCsvImportChoice(options);
     if (!csv.ok) return unprocessable(csv.message, csv.field);
+  }
+  // Word to PDF's PDF type (audit wave 2 word-to-pdf#7): the same rule.
+  if (tool.slug === "word-to-pdf") {
+    const type = parseWordPdfType(options);
+    if (!type.ok)
+      return unprocessable(type.message, `options.${WORD_PDF_TYPE_OPTION}`);
   }
   if (tool.slug === "pdf-to-pdfa") {
     const level = parsePdfALevel(options);
