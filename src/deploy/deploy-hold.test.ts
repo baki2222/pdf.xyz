@@ -1,0 +1,187 @@
+// @vitest-environment node
+/**
+ * The hold at the end of a release (`scripts/deploy-hold.mjs`), on what the
+ * site's operations page really says: each body below is the snapshot the
+ * route builds, over a heartbeat written and read by the worker's own code.
+ * That the workflow runs it is `ci-workflow.test.ts`'s.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  buildHeartbeat,
+  classifyLiveness,
+  emptyCapabilities,
+  parseHeartbeat,
+  serializeHeartbeat,
+  type HeartbeatCapabilities,
+} from "@/lib/workers/heartbeat";
+import { collectWebOperationsSnapshot } from "@/lib/workers/observability";
+import {
+  hold,
+  LIMIT_MINUTES,
+  PROOFS_MINUTES,
+  STAGES,
+  workerStage,
+} from "../../scripts/deploy-hold.mjs";
+
+const NEW = "0123456789ab";
+const OLD = "ba9876543210";
+const EVERYTHING = Object.fromEntries(
+  Object.entries(emptyCapabilities()).map(([key, value]) => [
+    key,
+    typeof value === "boolean"
+      ? true
+      : key === "ocrLanguages"
+        ? ["eng"]
+        : ["es"],
+  ]),
+) as unknown as HeartbeatCapabilities;
+
+type Beat = Partial<Parameters<typeof buildHeartbeat>[0]> | null;
+/** `/api/worker/operations` after this heartbeat; null: none was seen. */
+function operations(beat: Beat): unknown {
+  const record =
+    beat &&
+    parseHeartbeat(
+      serializeHeartbeat(
+        buildHeartbeat({
+          mode: "loop",
+          capabilities: EVERYTHING,
+          at: 0,
+          ...beat,
+        }),
+      ),
+    );
+  return JSON.parse(
+    JSON.stringify(
+      collectWebOperationsSnapshot(
+        {},
+        {
+          daemonLiveness: classifyLiveness(record, {
+            now: 0,
+            freshWindowMs: 45_000,
+            source: "queue-broker",
+          }),
+        },
+      ),
+    ),
+  );
+}
+
+const SAYS = {
+  unread: null,
+  old: operations({ fingerprint: OLD }),
+  silent: operations(null),
+  proving: operations({ fingerprint: NEW, pending: ["htmlZip"] }),
+  done: operations({ fingerprint: NEW }),
+  gap: operations({ fingerprint: NEW, failed: ["htmlZip"] }),
+};
+
+describe("where a release is, read off the site", () => {
+  it.each([
+    ["unread", "unread"],
+    ["old", "pulling"],
+    ["silent", "starting"],
+    ["proving", "proving"],
+    ["done", "done"],
+    ["gap", "done"],
+  ] as const)("%s: %s", (body, stage) => {
+    expect(workerStage(SAYS[body], NEW).stage).toBe(stage);
+  });
+
+  it("an image too old to name its build is the old worker", () => {
+    expect(workerStage(operations({}), NEW).stage).toBe("pulling");
+  });
+
+  it("a gap and a proof still running: the row says both, and it is proving", () => {
+    const both = operations({
+      fingerprint: NEW,
+      failed: ["htmlZip"],
+      pending: ["docxTables"],
+    });
+    expect(workerStage(both, NEW).stage).toBe("proving");
+  });
+});
+
+/** A release told minute by minute: `[from this minute, what the site says]`. */
+async function release(
+  steps: readonly (readonly [number, unknown])[],
+  webFrom = 0,
+) {
+  let ms = 0;
+  const log: string[] = [];
+  const minute = () => ms / 60_000;
+  const status = await hold({
+    web: "web-build",
+    worker: NEW,
+    ask: {
+      webServes: async () => minute() >= webFrom,
+      operations: async () =>
+        steps.filter(([from]) => from <= minute()).at(-1)![1],
+    },
+    now: () => ms,
+    sleep: async (wait: number) => {
+      ms += wait;
+    },
+    log: (line: string) => log.push(line),
+  });
+  return { status, minute: minute(), log: log.join("\n") };
+}
+
+describe("the hold", () => {
+  it("outlasts a 12-minute pull and a slow start, and says which it waits for", async () => {
+    const done = await release([
+      [0, SAYS.old],
+      [12, SAYS.silent],
+      [14, SAYS.proving],
+      [18, SAYS.done],
+    ]);
+    expect(done.status).toBe(0);
+    expect(done.minute).toBeGreaterThanOrEqual(18);
+    const order = (["pulling", "starting", "proving", "done"] as const).map(
+      (stage) => done.log.indexOf(STAGES[stage]),
+    );
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(done.log).not.toContain("::");
+  });
+
+  it.each([
+    ["old", STAGES.pulling],
+    ["silent", STAGES.starting],
+  ] as const)(
+    "fails when the new worker never answers: %s",
+    async (body, said) => {
+      const lost = await release([[0, SAYS[body]]]);
+      expect(lost.status).toBe(1);
+      expect(lost.minute).toBeGreaterThanOrEqual(LIMIT_MINUTES);
+      expect(lost.log).toContain("::error::");
+      expect(lost.log.split("::error::")[1]).toContain(said);
+    },
+  );
+
+  it("fails when the web build is never served, whatever the worker says", async () => {
+    const lost = await release([[0, SAYS.done]], Infinity);
+    expect(lost.status).toBe(1);
+    expect(lost.log).toContain("the web build is not served");
+  });
+
+  it("a proof that is late or says no is a warning, not a failed release", async () => {
+    const late = await release([[0, SAYS.proving]]);
+    expect(late.status).toBe(0);
+    expect(late.minute).toBeGreaterThan(PROOFS_MINUTES);
+    expect(late.minute).toBeLessThan(LIMIT_MINUTES);
+    expect(late.log).toContain("::warning::");
+
+    const gap = await release([[0, SAYS.gap]]);
+    expect(gap.status).toBe(0);
+    expect(gap.log).toContain("::warning::the new worker is live.");
+  });
+
+  it("a page that cannot be read for a moment does not take an answer back", async () => {
+    const blip = await release([
+      [0, SAYS.proving],
+      [1, SAYS.unread],
+    ]);
+    expect(blip.status).toBe(0);
+  });
+});
