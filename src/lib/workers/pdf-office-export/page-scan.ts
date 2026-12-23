@@ -479,7 +479,7 @@ export const DOCUMENT_DECODE_BUDGET_BYTES = 16 * 1024 * 1024 * 1024;
  */
 export const PAINT_BUDGET_BYTES = 256 * 1024 * 1024;
 /**
- * The deepest nesting pdf.js is given ({@link PageInventory.nesting}): about 3
+ * The deepest nesting pdf.js is given ({@link PageInventory.nesting}): 3 to 7
  * seconds of its time, in one step the deadline cannot interrupt. A 4 KB page
  * of 40,000 nested clips took it half a minute (review of 2026-12-23), so a
  * page past this is reported as out of time before it starts.
