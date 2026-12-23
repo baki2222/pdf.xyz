@@ -29,9 +29,10 @@ import {
   WorkerStatusSlot,
   workerSlotState,
 } from "./worker-status";
+import { lazyPart } from "./lazy-part";
 
 /** The not-enabled box, in its own chunk (see {@link WorkerGate}). */
-const OffBox = lazy(() => import("./worker-off-box"));
+const OffBox = lazy(lazyPart(() => import("./worker-off-box")));
 
 /** What every part of a worker panel reads about the page's one check. */
 export interface WorkerPanelState {

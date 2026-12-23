@@ -500,7 +500,8 @@ events straight to stdout as structured JSON (queue depth from `claimed` vs term
 counts, failure rate by `tool` + `errorCode`, redelivery rate from `requeued`)
 without any additional scrubbing, and adds its own equally content-free
 `DaemonLogEvent` layer — a run `mode`, a `tick` counter, the per-tick `outcome`, an
-opaque `jobId`/`attempt`, an error _code_, a `sleepMs` back-off, and a terminal
+opaque `jobId`/`attempt`, an error _code_, a `sleepMs` back-off (and its ceiling,
+`maxIdleSleepMs`, on `start`), and a terminal
 `reason` — plus a final run `summary` of counters (completed / failed / requeued /
 canceled / idle / errors). Nothing in either layer carries a secret, byte, key, URL,
 or filename, so the daemon's stdout can be shipped verbatim to a log sink. Phase 18

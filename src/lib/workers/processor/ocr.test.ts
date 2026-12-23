@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   OCR_MAX_INPUT_FILES,
+  OCR_OUTPUT_MODES,
   buildOcrResultMeta,
   type OcrResultMeta,
 } from "@/lib/jobs/ocr";
@@ -9,6 +10,8 @@ import {
   OCR_REFUSAL_MESSAGES,
   OcrEngineRefusal,
 } from "../ocr-engine-errors";
+import { OCR_SIGNED_COPY_LABEL } from "@/lib/pdf/ocr-signed-copy";
+import { makeSignedPdf } from "@/tests/signed-pdf";
 import { createNativeOcrRunner } from "../ocr-native";
 import { createOcrProcessor, ocrProcessorMeta, type OcrRunner } from "./ocr";
 import type { ProcessorInputFile } from "./types";
@@ -344,5 +347,85 @@ describe("ocr processor — a refusal that belongs to the document is final and 
     expect(result.error.code).toBe("unprocessable_entity");
     expect(result.error.message).toMatch(/Unlock PDF/);
     expect(result.error.message).not.toContain("EncryptedPdfError");
+  });
+});
+
+/**
+ * A digitally signed PDF (audit ocr-pdf#8). The image's OCRmyPDF 14.0.1 does
+ * not look for signatures: until 2026-12-23 it made the searchable copy and
+ * the job completed, with the signature in it broken and nothing said.
+ */
+describe("ocr processor: a digitally signed PDF", () => {
+  const run = async (
+    options: Record<string, unknown>,
+    bytes: Uint8Array,
+    filename = "scan.pdf",
+  ) => {
+    let ran = 0;
+    const proc = createOcrProcessor({
+      engines: { ocrmypdf: true, tesseract: true },
+      runner: async () => {
+        ran += 1;
+        return {
+          artifacts: [
+            {
+              filename: "scan-ocr.pdf",
+              contentType: "application/pdf",
+              bytes: new Uint8Array([9]),
+            },
+          ],
+          meta: fakeMeta(),
+        };
+      },
+    });
+    const result = await proc.process({
+      tool: "ocr-pdf",
+      options: { languages: ["eng"], ...options },
+      inputs: [{ ...scan, filename, bytes }],
+    });
+    return { result, ran };
+  };
+
+  it("is refused before the engine starts, naming the choice", async () => {
+    for (const outputMode of ["searchable-pdf", "both"]) {
+      const { result, ran } = await run({ outputMode }, await makeSignedPdf());
+      expect(ran).toBe(0);
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.error).toMatchObject({
+        code: "unprocessable_entity",
+        message: OCR_REFUSAL_MESSAGES.signed,
+        retryable: false,
+      });
+      expect(result.error.message).toContain(OCR_SIGNED_COPY_LABEL);
+      const text = OCR_OUTPUT_MODES.find((mode) => mode.id === "text")!;
+      expect(result.error.message).toContain(`“${text.label}”`);
+    }
+  });
+
+  it("runs once the person chose the copy", async () => {
+    const { result, ran } = await run(
+      { signedCopy: true },
+      await makeSignedPdf(),
+    );
+    expect([result.ok, ran]).toEqual([true, 1]);
+  });
+
+  it("CONTROL: plain text output, an unsigned field and an unsigned PDF run as before", async () => {
+    const signed = await makeSignedPdf();
+    const unsigned = await makeSignedPdf({ placement: "unsigned-field" });
+    expect((await run({ outputMode: "text" }, signed)).ran).toBe(1);
+    expect((await run({}, unsigned)).ran).toBe(1);
+    expect((await run({}, scan.bytes)).ran).toBe(1);
+  });
+
+  it("signedCopy is a boolean or a client error, never coerced", async () => {
+    const { result, ran } = await run(
+      { signedCopy: "yes" },
+      await makeSignedPdf(),
+    );
+    expect(ran).toBe(0);
+    if (!result.ok) expect(result.error.message).toContain("signedCopy");
+    expect(result.ok).toBe(false);
   });
 });

@@ -221,6 +221,8 @@ describe("GET /api/worker/operations — daemon liveness heartbeat (Phase 30)", 
           pptxParagraphsAndLinks: true,
           sheetPageSetupAnyFormat: true,
           htmlAdBlock: true,
+          protectLowPrint: true,
+          htmlPrintWait: true,
         },
         at: Date.now() - 10 * 60 * 1000, // 10 minutes old ⇒ far past the fresh window
       }),

@@ -70,10 +70,13 @@ export async function captureNamedDownload(
  *  Magic bytes
  * ------------------------------------------------------------------ */
 
-export type ArtifactKind = "pdf" | "png" | "jpg" | "zip" | "text" | "html";
+export type ArtifactKind =
+  "pdf" | "png" | "jpg" | "tiff" | "zip" | "text" | "html";
 
 const PDF_MAGIC = Buffer.from("%PDF-", "latin1");
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+/** Little-endian, version 42: what `tiff-encode.ts` writes. */
+const TIFF_MAGIC = Buffer.from([0x49, 0x49, 42, 0]);
 const JPEG_MAGIC = Buffer.from([0xff, 0xd8, 0xff]);
 /** Local file header. A one-byte "is it P?" test is not a ZIP test: the
  *  compare report opens with "PDF comparison:", and the first spelling of this
@@ -106,6 +109,9 @@ export function expectMagic(buf: Buffer, kind: ArtifactKind): void {
       break;
     case "jpg":
       expect(startsWith(buf, JPEG_MAGIC), "JPEG SOI").toBe(true);
+      break;
+    case "tiff":
+      expect(startsWith(buf, TIFF_MAGIC), "TIFF magic").toBe(true);
       break;
     case "zip":
       expect(startsWith(buf, ZIP_MAGIC), "ZIP local file header").toBe(true);

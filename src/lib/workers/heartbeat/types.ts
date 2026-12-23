@@ -545,6 +545,31 @@ export interface HeartbeatCapabilities {
    */
   readonly htmlAdBlock: boolean;
   /**
+   * This image's Protect PDF writes "Low quality only" printing: /P bit 3 on
+   * and bit 12 off (audit protect-pdf#4). An older image REFUSES `print:
+   * "low"` with a field error, so it can never hand back a file that prints
+   * in full; the flag is what keeps the choice off the page until the
+   * running worker takes it.
+   *
+   * PROVEN AT START-UP (`pdf-security/low-print-capability.ts`,
+   * `provesProtectLowPrint`): one real job through the daemon's own registry
+   * on this image's qpdf, its /P read back. The absence parses as `false`.
+   */
+  readonly protectLowPrint: boolean;
+  /**
+   * This image's HTML to PDF and Webpage to PDF take the large margin and
+   * `waitSeconds` (audit html-to-pdf#6). An older image refuses the margin
+   * but IGNORES the wait (the layout parser leaves unknown keys alone), so
+   * the panel offers both only while a fresh beat carries this.
+   *
+   * PROVEN AT START-UP (`html-render/wait-capability.ts`,
+   * `provesHtmlPrintWait`): jobs of both tools through the daemon's own
+   * registry reach the renderer with both values, and without them when they
+   * are not asked for. Chromium is a stub there; `wait.chromium.test.ts`
+   * proves the printed PDF. The absence parses as `false`.
+   */
+  readonly htmlPrintWait: boolean;
+  /**
    * This image's PDF to PDF/A carries a Title, Author, Subject or Keywords
    * that Ghostscript 10.00.0 drops — a round bracket, a backslash, an accent,
    * another script — into the copy's Info dictionary AND its XMP packet,

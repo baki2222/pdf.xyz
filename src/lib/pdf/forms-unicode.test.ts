@@ -241,7 +241,7 @@ describe("non-Latin values in form fields (audit fill-forms#6)", () => {
     const widget = doc.getForm().getTextField("han").acroField.getWidgets()[0]!;
     const normal = widget.getAppearances()!.normal as PDFRawStream;
     const ops = new TextDecoder().decode(decodePDFRawStream(normal).decode());
-    const shown = /<([0-9A-Fa-f]+)>\s*Tj/.exec(ops);
+    const shown = /\[\s*<([0-9A-Fa-f]+)>[^\]]*\]\s*TJ/.exec(ops);
     expect(shown, ops).not.toBeNull();
     // Three characters, two bytes each in an Identity-H face.
     expect(shown![1]!.length).toBe(12);
@@ -361,16 +361,19 @@ describe("a form flagged /NeedAppearances (review finding 2)", () => {
 });
 
 /**
- * Review finding 3 (2026-11-28): the shaper picks the right glyphs for a
- * Bengali conjunct and asks for some marks to be moved (GPOS offsets), but
- * pdf-lib draws every glyph at its advance with no offset, so a few joined
- * letters show a mark out of place. An ink count cannot see that. This pins
- * the RELATIONSHIP instead: while the drawn stream carries no positioning,
- * the page says so in plain words; whoever teaches the engine offsets turns
- * this red and must change both.
+ * INVERTED 2026-12-23 (audit fill-forms#6). From 2026-11-28 this pinned a
+ * limit: the shaper asks for some Bengali marks to be moved, pdf-lib drew
+ * every glyph at its plain advance, and the FAQ said so in words. The engine
+ * draws the offsets now, so the relationship is pinned the other way round:
+ * the stream carries positioning, and the page no longer states the limit.
+ * Where each glyph lands is form-field-text.test.ts's subject.
  */
-describe("joined letters: the limit is stated while the engine has it", () => {
-  it("the shaper asks for offsets, the stream draws none, and the FAQ says marks may be out of place", async () => {
+describe("joined letters: the engine draws the offsets the shaper asks for", () => {
+  const SHIPPED =
+    "In scripts that join letters, such as Bengali and Devanagari, some joined letters may be drawn with a mark slightly out of place.";
+  const LIMIT = /mark slightly out of place/;
+
+  it("the shaper asks for offsets, the stream draws them, and the FAQ states no such limit", async () => {
     const word = "রবীন্দ্রনাথ";
     const scratch = await PDFDocument.create();
     const face = await embedDrawingFont(scratch, [word]);
@@ -397,14 +400,11 @@ describe("joined letters: the limit is stated while the engine has it", () => {
     const normal = widget.getWidgets()[0]!.getAppearances()!
       .normal as PDFRawStream;
     const ops = new TextDecoder().decode(decodePDFRawStream(normal).decode());
-    expect(ops).toMatch(/<[0-9A-Fa-f]+>\s*Tj/);
-    // No TJ array with adjustments: every glyph at its plain advance.
-    expect(ops).not.toMatch(/\]\s*TJ/);
+    // An adjustment between two strings of one TJ array.
+    expect(ops).toMatch(/\[[^\]]*>\s*-?[\d.]+\s*<[^\]]*\]\s*TJ/);
 
-    const faq = JSON.stringify(toolContent["fill-forms"]);
-    expect(faq).toMatch(
-      /some joined letters may be drawn with a mark slightly out of place/,
-    );
+    expect(SHIPPED).toMatch(LIMIT);
+    expect(JSON.stringify(toolContent["fill-forms"])).not.toMatch(LIMIT);
   });
 });
 

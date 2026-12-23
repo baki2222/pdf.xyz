@@ -65,6 +65,8 @@ import { provesPdfOpenPassword } from "@/lib/workers/open-password-capability";
 import { provesRequestSignatureLabels } from "@/lib/workers/request-signatures/labels-capability";
 import { provesHtmlZip } from "@/lib/workers/html-render/zip-capability";
 import { provesHtmlAdBlock } from "@/lib/workers/html-render/ads-capability";
+import { provesHtmlPrintWait } from "@/lib/workers/html-render/wait-capability";
+import { provesProtectLowPrint } from "@/lib/workers/pdf-security/low-print-capability";
 import { provesPdfaUnicodeDocInfo } from "@/lib/workers/pdf-archive/docinfo-capability";
 import { provesChatRetrieval } from "@/lib/workers/chat-with-pdf/retrieval-capability";
 import { provesSummarizePages } from "@/lib/workers/summarize/pages-capability";
@@ -246,6 +248,15 @@ export const PROVED_CAPABILITIES = defineProvers({
   // through the daemon's own registry, and the renderer's request test and
   // slot script cover the in-house lists. A stub Chromium; pure, in-process.
   htmlAdBlock: { prove: () => provesHtmlAdBlock(), parse: bool },
+  // Audit protect-pdf#4: one real job on this image's qpdf, its /P read back
+  // for bit 3 on and bit 12 off.
+  protectLowPrint: {
+    prove: (env) => provesProtectLowPrint(env),
+    parse: bool,
+  },
+  // Audit html-to-pdf#6: the large margin and the wait reach the renderer
+  // through the daemon's own registry. A stub Chromium; pure, in-process.
+  htmlPrintWait: { prove: () => provesHtmlPrintWait(), parse: bool },
   // Audit wave 2 pdf-to-pdfa#3: one real PDF/A job with this image's own
   // Ghostscript, its Info and XMP read back for a bracket and accents.
   pdfaUnicodeDocInfo: {

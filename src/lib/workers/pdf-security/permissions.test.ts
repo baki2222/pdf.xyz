@@ -22,7 +22,8 @@ function encryptedWithP(p: number): Uint8Array {
 function pFor(perms: PdfPermissions): number {
   let p = -4;
   for (const key of PDF_PERMISSION_KEYS)
-    if (!perms[key])
+    if (key === "print" && perms.print === "low") p &= ~(1 << 11);
+    else if (!perms[key])
       for (const bit of PDF_PERMISSION_BITS[key]) p &= ~(1 << (bit - 1));
   return p;
 }
@@ -90,6 +91,47 @@ describe("protectJob — restrictions", () => {
       form: "n",
       assemble: "n",
     });
+  });
+});
+
+describe("low quality printing (audit protect-pdf#4)", () => {
+  const LOW: PdfPermissions = { ...ALL_PERMISSIONS_ALLOWED, print: "low" };
+
+  it("is written as qpdf's print: low, and nothing else", () => {
+    for (const keyLength of [128, 256] as const)
+      expect(
+        protectJob("in", "out", {
+          userPassword: "u",
+          ownerPassword: "o",
+          keyLength,
+          permissions: LOW,
+        }).encrypt[`${keyLength}bit`],
+      ).toEqual({
+        ...(keyLength === 128 ? { useAes: "y" } : {}),
+        print: "low",
+      });
+  });
+
+  const run = (print: PdfPermissions["print"], wrote: number) =>
+    runProtect(
+      plain,
+      { ...OPTS, permissions: { ...ALL_PERMISSIONS_ALLOWED, print } },
+      { qpdf: qpdf(encryptedWithP(wrote)) },
+    );
+  // -4 with bit 12 cleared; with bits 3 and 12 cleared; as is.
+  const P = { low: -2052, none: -2056, full: -4 };
+
+  it("succeeds only when the file grants bit 3 without bit 12", async () => {
+    expect(pFor(LOW)).toBe(P.low);
+    const good = await run("low", P.low);
+    expect(good.ok && good.meta.restricted).toEqual(["print"]);
+    expect((await run("low", P.full)).ok).toBe(false);
+    expect((await run("low", P.none)).ok).toBe(false);
+  });
+
+  it("FAILS when printing was to be blocked and the file still prints a rough copy", async () => {
+    expect((await run(false, P.none)).ok).toBe(true);
+    expect((await run(false, P.low)).ok).toBe(false);
   });
 });
 

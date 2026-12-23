@@ -455,6 +455,22 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "Webpage to PDF refuses requests to the listed ad hosts and hides the ad slots they use when Hide common ads is ticked, instead of ignoring the box",
     proves: provenByFlag,
   },
+  protectLowPrint: {
+    label: "Protect PDF's low quality printing",
+    promise:
+      // Audit protect-pdf#4. The panel and the batch offer the choice only
+      // while this reads true on a fresh heartbeat.
+      "Protect PDF writes a file that allows low quality printing only when that is chosen, instead of refusing the choice",
+    proves: provenByFlag,
+  },
+  htmlPrintWait: {
+    label: "HTML and Webpage to PDF's large margin and wait before printing",
+    promise:
+      // Audit html-to-pdf#6. The panel offers both only while this reads
+      // true on a fresh heartbeat; an older image ignores the wait.
+      "HTML to PDF and Webpage to PDF print with a one inch margin when Large is chosen and wait the chosen seconds before printing, instead of refusing the margin and ignoring the wait",
+    proves: provenByFlag,
+  },
   pdfaUnicodeDocInfo: {
     label: "PDF to PDF/A's titles with brackets or accents",
     promise:

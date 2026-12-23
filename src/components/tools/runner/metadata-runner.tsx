@@ -6,6 +6,7 @@ import { RemoveAnnotationsRunner } from "./remove-annotations-host";
 import { BookmarksRunner } from "./bookmarks-host";
 import { lazyPanel } from "./lazy-panel";
 import { useToolRun } from "./tool-context";
+import { lazyPart } from "../lazy-part";
 
 /*
  * Edit PDF Metadata's editor, fetched when a file opens — beside its parse,
@@ -44,7 +45,7 @@ export function MetadataRunner() {
  * fetched only when they arrive — never with a visit to this page.
  */
 const MetadataBatch = dynamic(
-  () => import("./batch/metadata-batch").then((m) => m.MetadataBatch),
+  lazyPart(() => import("./batch/metadata-batch").then((m) => m.MetadataBatch)),
   {
     loading: () => (
       <div

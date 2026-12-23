@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import type { PagePickerProps } from "./page-picker";
+import { lazyPart } from "../lazy-part";
 
 /**
  * The page picker as a lazy chunk: a runner that offers it pays for the
@@ -9,7 +10,7 @@ import type { PagePickerProps } from "./page-picker";
  * not on the tool page's first load or when its typed box is all that is used.
  */
 export const LazyPagePicker = dynamic<PagePickerProps>(
-  () => import("./page-picker").then(({ PagePicker }) => PagePicker),
+  lazyPart(() => import("./page-picker").then(({ PagePicker }) => PagePicker)),
   {
     loading: () => (
       <div

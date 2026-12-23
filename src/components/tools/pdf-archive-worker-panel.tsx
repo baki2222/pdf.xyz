@@ -44,6 +44,7 @@ import {
   type PdfALevelId,
 } from "@/lib/workers/pdf-archive/levels";
 import { PDFA_COLOUR_NOTE } from "@/lib/workers/pdf-archive/colour";
+import { lazyPart } from "./lazy-part";
 
 /**
  * The status slot's reserved height (see `WorkerStatusSlot` and
@@ -120,10 +121,11 @@ const RUN_LABEL = "Convert to PDF/A";
  * fetched only when they arrive. The level applies to every file.
  */
 const WorkerBatch = dynamic(
-  () =>
+  lazyPart(() =>
     import("./runner/batch/worker-batch-runner").then(
       (m) => m.WorkerBatchRunner,
     ),
+  ),
   {
     loading: () => (
       <div

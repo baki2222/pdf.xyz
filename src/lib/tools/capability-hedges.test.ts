@@ -703,6 +703,20 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     subject: /\bHide common ads\b|\bads\b|\badverts?\b|\badvertisements?\b/i,
     catalogueCopy: true,
   },
+  protectLowPrint: {
+    // Added 2026-12-23 with the key (audit protect-pdf#4). TRUE: Protect
+    // PDF's FAQ answer on printing names the "Low quality only" box, with no
+    // hedge (the panel draws it only on a worker that proves it).
+    subject: /\blow quality only\b/i,
+    catalogueCopy: true,
+  },
+  htmlPrintWait: {
+    // Added 2026-12-23 with the key (audit html-to-pdf#6). TRUE: HTML and
+    // Webpage to PDF's layout answer names "Wait before printing", with no
+    // hedge (the panel draws it only on a worker that proves it).
+    subject: /\bWait before printing\b/i,
+    catalogueCopy: true,
+  },
   pdfaUnicodeDocInfo: {
     // Added 2026-11-22 with the key (audit wave 2 pdf-to-pdfa#3). The
     // sentences about a PDF/A copy's carried document properties: the

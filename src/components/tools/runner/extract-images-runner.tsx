@@ -45,6 +45,7 @@ import {
   RestrictedGrantRefusal,
   grantAllows,
 } from "./restricted-grant";
+import { lazyPart } from "../lazy-part";
 
 /** Cap on how many image previews render in the grid; the ZIP still holds all. */
 const PREVIEW_LIMIT = 24;
@@ -59,8 +60,9 @@ const MIME: Record<ExtractedImage["format"], string> = {
  * when they arrive — never with a visit to this page.
  */
 const ExtractImagesBatch = dynamic(
-  () =>
+  lazyPart(() =>
     import("./batch/extract-images-batch").then((m) => m.ExtractImagesBatch),
+  ),
   {
     loading: () => (
       <div
@@ -140,11 +142,13 @@ export function ExtractImagesRunner() {
  * (`./owner-password-pdf`, over `./owner-password`), fetched only when a
  * refusal draws or the field has opened a file.
  */
-const OwnerPdfRefusal = dynamic(() =>
-  import("./owner-password-pdf").then((m) => m.OwnerPdfRefusal),
+const OwnerPdfRefusal = dynamic(
+  lazyPart(() => import("./owner-password-pdf").then((m) => m.OwnerPdfRefusal)),
+  { loading: () => null },
 );
-const OwnedPdf = dynamic(() =>
-  import("./owner-password-pdf").then((m) => m.OwnedPdf),
+const OwnedPdf = dynamic(
+  lazyPart(() => import("./owner-password-pdf").then((m) => m.OwnedPdf)),
+  { loading: () => null },
 );
 
 /**

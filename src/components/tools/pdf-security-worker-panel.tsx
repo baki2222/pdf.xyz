@@ -2,7 +2,14 @@
 
 import { usePickFacts, usePickRefusal } from "@/components/tools/use-pick";
 import { RunReason } from "@/components/tools/runner/run-reason";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import dynamic from "next/dynamic";
 import {
   Eye,
@@ -54,6 +61,7 @@ import {
 import { ChosenFileTarget } from "./chosen-file-target";
 import { jobBusyLabel, useWorkerJob, WorkerJobStatus } from "./worker-job";
 import { resumeSecurityJob } from "@/lib/workers/pdf-security-client";
+import { LowPrintChoice, permissionsForWorker } from "./low-print-choice";
 import { useStagedHandoff } from "./use-staged-handoff";
 import type { UnlockLook } from "./unlock-preflight";
 import { passwordStrengthHint } from "@/lib/security/password-strength";
@@ -63,6 +71,7 @@ import {
   WorkerPanelShell,
   workerOutput,
 } from "./worker-panel-shell";
+import { lazyPart } from "./lazy-part";
 
 /**
  * The status slot's reserved height (see `WorkerStatusSlot` and
@@ -99,7 +108,9 @@ const STATUS_SLOT = "min-h-[23.5rem] sm:min-h-[15rem] lg:min-h-[15rem]";
  * in a ref there, never in this panel's state.
  */
 const SecurityBatch = dynamic(
-  () => import("./runner/batch/security-batch").then((m) => m.SecurityBatch),
+  lazyPart(() =>
+    import("./runner/batch/security-batch").then((m) => m.SecurityBatch),
+  ),
   {
     loading: () => (
       <div
@@ -420,7 +431,12 @@ function SecurityRunArea({
   // sent; turning one off asks for an owner password.
   const [chosen, setChosen] = useState<PdfPermissions>(ALL_PERMISSIONS_ALLOWED);
   const [ownerPassword, setOwnerPassword] = useState("");
-  const permissions = useMemo(() => effectivePermissions(chosen), [chosen]);
+  // Low quality printing (audit protect-pdf#4): only on a worker that writes it.
+  const lowPrintOffered = status?.protectLowPrint === true;
+  const permissions = useMemo(
+    () => effectivePermissions(permissionsForWorker(chosen, lowPrintOffered)),
+    [chosen, lowPrintOffered],
+  );
   const restricting = mode === "protect" && hasRestrictions(permissions);
   const ownerProblem = restricting
     ? ownerPasswordProblem(password, ownerPassword)
@@ -765,6 +781,7 @@ function SecurityRunArea({
           chosen={chosen}
           onChange={setChosen}
           effective={permissions}
+          lowPrintOffered={lowPrintOffered}
           busy={busy}
           restricting={restricting}
           ownerPassword={ownerPassword}
@@ -874,6 +891,7 @@ function PermissionControls({
   chosen,
   onChange,
   effective,
+  lowPrintOffered,
   busy,
   restricting,
   ownerPassword,
@@ -886,6 +904,7 @@ function PermissionControls({
   chosen: PdfPermissions;
   onChange: (next: PdfPermissions) => void;
   effective: PdfPermissions;
+  lowPrintOffered: boolean;
   busy: boolean;
   restricting: boolean;
   ownerPassword: string;
@@ -910,14 +929,14 @@ function PermissionControls({
           const inert = Boolean(info.alwaysAllowed) || formsTied;
           const note =
             info.alwaysAllowed ?? (formsTied ? FORMS_FOLLOW_ANNOTATE : null);
-          return (
+          const row = (
             <label
               key={info.key}
               className="text-fg tap-row flex items-start gap-2.5 text-sm"
             >
               <input
                 type="checkbox"
-                checked={effective[info.key]}
+                checked={effective[info.key] !== false}
                 aria-disabled={inert || busy || undefined}
                 onChange={(event) => {
                   if (inert || busy) return;
@@ -934,6 +953,19 @@ function PermissionControls({
                 )}
               </span>
             </label>
+          );
+          return info.key === "print" ? (
+            <Fragment key={info.key}>
+              {row}
+              <LowPrintChoice
+                permissions={effective}
+                onChange={(next) => onChange({ ...chosen, print: next.print })}
+                offered={lowPrintOffered}
+                busy={busy}
+              />
+            </Fragment>
+          ) : (
+            row
           );
         })}
       </div>

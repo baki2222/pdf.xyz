@@ -42,7 +42,11 @@ import {
   type DaemonRunSummary,
 } from "@/lib/workers/daemon";
 import { coarseRelease, type HeartbeatMode } from "@/lib/workers/heartbeat";
-import { queueSupportsAtomicTransitions } from "@/lib/workers/queue/redis-config";
+import {
+  parseRedisQueueConfig,
+  queueSupportsAtomicTransitions,
+} from "@/lib/workers/queue/redis-config";
+import { maxIdleSleepMsFor } from "@/lib/workers/daemon/backoff";
 import {
   computeBuildFingerprint,
   packageVersion,
@@ -698,10 +702,14 @@ async function main(): Promise<number> {
     },
   });
 
+  const broker = parseRedisQueueConfig(process.env);
   const summary = await daemon.run({
     mode: args.mode,
     ...(args.maxTicks !== undefined ? { maxTicks: args.maxTicks } : {}),
     idleSleepMs: args.idleSleepMs,
+    maxIdleSleepMs: maxIdleSleepMsFor(
+      broker.ok ? broker.config.baseUrl : undefined,
+    ),
   });
   emit({ src: "daemon", event: "summary", ...summary });
   // The Phase 28 observability readout: the composed operations snapshot (with this

@@ -35,7 +35,15 @@ import { OCR_REFUSAL_MESSAGES } from "@/lib/workers/ocr-engine-errors";
 import type { NativeOcrConfig } from "@/lib/workers/ocr-native-config";
 import { readRestrictedFixture } from "@/tests/restricted-pdf-fixtures";
 import { readyFileInput } from "@/tests/worker-ready";
-import { OCR_OWNER_HINT } from "./ocr-owner-password";
+import {
+  OCR_SIGNED_COPY_LABEL,
+  OCR_SIGNED_COPY_NOTE,
+  OCR_SIGNED_REDO_FIRST,
+  OCR_SIGNED_REDO_NOTE,
+  OCR_SIGNED_TICK_FIRST,
+} from "@/lib/pdf/ocr-signed-copy";
+import { makeSignedPdf } from "@/tests/signed-pdf";
+import { OCR_OWNER_HINT, OCR_OWNER_NEEDED } from "./ocr-owner-password";
 import { OcrWorkerPanel } from "./ocr-worker-panel";
 import { observeFor } from "@/tests/time-bound";
 
@@ -333,6 +341,7 @@ describe("OCR PDF's Owner password field: panel → job → worker", () => {
       () => expect(runButton()).toHaveAttribute("aria-disabled", "true"),
       { timeout: WAIT_MS },
     );
+    expect(runButton()).toHaveAccessibleDescription(OCR_OWNER_NEEDED);
     fireEvent.change(input, { target: { value: OWNER } });
     await waitFor(
       () => expect(runButton()).not.toHaveAttribute("aria-disabled"),
@@ -460,4 +469,112 @@ describe("OCR PDF's Owner password field: panel → job → worker", () => {
     await screen.findByText(/OCR complete/, {}, { timeout: 10_000 });
     expect("ownerPassword" in net.sent[0]!).toBe(false);
   }, 20_000);
+});
+
+/**
+ * A digitally signed PDF (audit ocr-pdf#8), through the same real chain: the
+ * panel, the job body, the real processor.
+ */
+describe("OCR PDF's choice for a digitally signed PDF: panel → job → worker", () => {
+  const box = () =>
+    screen.findByRole(
+      "checkbox",
+      { name: OCR_SIGNED_COPY_LABEL },
+      { timeout: 10_000 },
+    );
+  const runOff = () =>
+    waitFor(
+      () => expect(runButton()).toHaveAttribute("aria-disabled", "true"),
+      { timeout: WAIT_MS },
+    );
+  const runOn = () =>
+    waitFor(() => expect(runButton()).not.toHaveAttribute("aria-disabled"), {
+      timeout: WAIT_MS,
+    });
+
+  it("Run waits for the box, and the job then carries the choice", async () => {
+    const signed = await makeSignedPdf();
+    const net = stubNetwork(true, signed);
+    await addFile(signed);
+    expect(await box()).not.toBeChecked();
+    expect(screen.getByText(OCR_SIGNED_COPY_NOTE)).toBeInTheDocument();
+    await runOff();
+    fireEvent.click(runButton());
+    expect(net.sent).toEqual([]);
+    fireEvent.click(await box());
+    await runOn();
+    fireEvent.click(runButton());
+    await screen.findByText(/OCR complete/, {}, { timeout: WAIT_MS });
+    expect(net.sent).toHaveLength(1);
+    expect(net.sent[0]!.signedCopy).toBe(true);
+    expect(net.engineInputs).toHaveLength(1);
+  });
+
+  it("Redo existing OCR holds Run and says why; plain text needs no tick", async () => {
+    const signed = await makeSignedPdf();
+    const net = stubNetwork(true, signed);
+    await addFile(signed);
+    fireEvent.click(await box());
+    await runOn();
+    const redo = screen.getByRole("checkbox", { name: /Redo existing OCR/ });
+    fireEvent.click(redo);
+    await runOff();
+    expect(screen.getByText(OCR_SIGNED_REDO_NOTE)).toBeInTheDocument();
+    fireEvent.click(redo);
+    fireEvent.click(await box());
+    await runOff();
+    fireEvent.click(screen.getByRole("radio", { name: "Text sidecar" }));
+    await runOn();
+    expect(
+      screen.queryByRole("checkbox", { name: OCR_SIGNED_COPY_LABEL }),
+    ).toBeNull();
+    expect(net.sent).toEqual([]);
+  });
+
+  /**
+   * Review of 10a332ab: on a phone the box is about 1,500 px above Run, so a
+   * grey Run had no reason near it, and a screen reader heard neither.
+   */
+  it("says beside Run, and aloud, why it is held, and stops once it is not", async () => {
+    const signed = await makeSignedPdf();
+    stubNetwork(true, signed);
+    const held = heldFile(signed);
+    await addFile(held.file);
+    await held.probing();
+    // The announcer is on the page, empty, before it has anything to say: a
+    // live region put in already full is often not read out.
+    const early = screen.getAllByRole("status");
+    held.release();
+    const aloud = () =>
+      early.map((el) => el.textContent).filter((t) => t?.includes("igned"));
+    await box();
+    await waitFor(
+      () =>
+        expect(runButton()).toHaveAccessibleDescription(OCR_SIGNED_TICK_FIRST),
+      { timeout: WAIT_MS },
+    );
+    expect(aloud()).toEqual([OCR_SIGNED_TICK_FIRST]);
+    fireEvent.click(await box());
+    await runOn();
+    expect(runButton()).not.toHaveAttribute("aria-describedby");
+    expect(aloud()).toEqual([]);
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: /Redo existing OCR/ }),
+    );
+    await runOff();
+    expect(runButton()).toHaveAccessibleDescription(OCR_SIGNED_REDO_FIRST);
+    expect(aloud()).toEqual([OCR_SIGNED_REDO_FIRST]);
+  });
+
+  it("CONTROL: an unsigned PDF shows no box and sends no such key", async () => {
+    const net = stubNetwork(true, PLAIN);
+    await addFile(PLAIN);
+    await runOn();
+    expect(
+      screen.queryByRole("checkbox", { name: OCR_SIGNED_COPY_LABEL }),
+    ).toBeNull();
+    fireEvent.click(runButton());
+    await screen.findByText(/OCR complete/, {}, { timeout: WAIT_MS });
+    expect(net.sent[0]).not.toHaveProperty("signedCopy");
+  });
 });

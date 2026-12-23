@@ -8,6 +8,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { ErrorNote } from "./runner-kit";
 import { FileHeader } from "./single-pdf-runner";
 import type { LoadedPdf } from "./use-single-pdf";
+import { lazyPart } from "../lazy-part";
 
 /**
  * A restricted PDF (it opens without a password; its author set an owner
@@ -73,8 +74,9 @@ export function RestrictedGrantNote({ grant }: { grant: RestrictedGrant }) {
 }
 
 /** The field, fetched only when a refusal below draws. */
-const OwnerPdfField = dynamic(() =>
-  import("./owner-password-pdf").then((m) => m.OwnerPdfField),
+const OwnerPdfField = dynamic(
+  lazyPart(() => import("./owner-password-pdf").then((m) => m.OwnerPdfField)),
+  { loading: () => null },
 );
 
 /**

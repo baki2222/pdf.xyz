@@ -381,3 +381,24 @@ describe("batchReducer — pause on a rate limit, and resume (batch plan P3)", (
     expect(batchReducer(running, { type: "resume" })).toBe(running);
   });
 });
+
+describe("batchReducer — move before Run", () => {
+  const order = (s: { items: { id: string }[] }) => s.items.map((i) => i.id);
+
+  it("puts a file at its new place, and past the end means last", () => {
+    const idle = initBatch<number>(seeds);
+    const up = batchReducer(idle, { type: "move", id: "c", to: 0 });
+    expect(order(up)).toEqual(["c", "a", "b"]);
+    const down = batchReducer(up, { type: "move", id: "c", to: 99 });
+    expect(order(down)).toEqual(["a", "b", "c"]);
+  });
+
+  it("changes nothing once the batch runs, or for a file not listed", () => {
+    const running = batchReducer(initBatch<number>(seeds), { type: "start" });
+    expect(batchReducer(running, { type: "move", id: "c", to: 0 })).toBe(
+      running,
+    );
+    const idle = initBatch<number>(seeds);
+    expect(batchReducer(idle, { type: "move", id: "zz", to: 0 })).toBe(idle);
+  });
+});

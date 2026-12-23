@@ -26,7 +26,7 @@ import {
  * It draws on a canvas, so what a reader sees is pixels a test can read
  * (`e2e/page-stamp-preview.spec.ts` reads ink inside each mark's box);
  * `data-marks` lists the boxes in sheet points for that reading, and marks
- * a text mark drawn bold.
+ * a text mark drawn bold, in italics, or in another face.
  */
 
 const PIXEL_RATIO = 2;
@@ -54,6 +54,10 @@ export type StampPreviewMark =
       box: SheetBox;
       /** Drawn bold (Add Page Numbers' Bold). Absent means regular. */
       bold?: boolean;
+      /** Drawn in italics (Add Page Numbers' Italic). Absent means upright. */
+      italic?: boolean;
+      /** CSS font families to draw it in. Absent means sans-serif. */
+      face?: string;
     }
   | {
       kind: "fill";
@@ -217,7 +221,7 @@ export function PageStampPreview({
         } else {
           ctx.save();
           ctx.fillStyle = m.color;
-          ctx.font = `${m.bold ? "bold " : ""}${m.size}px Helvetica, Arial, sans-serif`;
+          ctx.font = `${m.italic ? "italic " : ""}${m.bold ? "bold " : ""}${m.size}px ${m.face ?? "Helvetica, Arial, sans-serif"}`;
           ctx.textBaseline = "alphabetic";
           // Stretched to the width the run measured, so the browser's own
           // face cannot make the line longer or shorter than it prints.
@@ -241,7 +245,8 @@ export function PageStampPreview({
   const boxes = marks.map((m) => ({
     kind: m.kind,
     ...m.box,
-    ...(m.kind === "text" && m.bold ? { bold: true } : {}),
+    // Undefined ones are left out by JSON.stringify.
+    ...(m.kind === "text" && { bold: m.bold, italic: m.italic, face: m.face }),
   }));
   return (
     <figure

@@ -63,6 +63,9 @@ const PdfToImageRunner = dynamic(() =>
     ({ PdfToImageRunner }) => PdfToImageRunner,
   ),
 );
+const PdfToTiffRunner = dynamic(() =>
+  import("./pdf-to-tiff-runner").then(({ PdfToTiffRunner }) => PdfToTiffRunner),
+);
 const PageNumbersRunner = dynamic(() =>
   import("./page-numbers-runner").then(
     ({ PageNumbersRunner }) => PageNumbersRunner,
@@ -176,6 +179,8 @@ export function ToolRunner({ kind, slug }: { kind: RunnerKind; slug: string }) {
       // resolved here, `@/lib/pdf/raster-format` rode every tool page's
       // first load for two of them.
       return <PdfToImageRunner slug={slug} />;
+    case "pdf-to-tiff":
+      return <PdfToTiffRunner />;
     case "page-numbers":
       return <PageNumbersRunner />;
     case "watermark":

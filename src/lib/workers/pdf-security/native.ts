@@ -261,6 +261,7 @@ export function protectJob(
     for (const key of PDF_PERMISSION_KEYS) {
       const restriction = QPDF_RESTRICTION[key];
       if (!allowed[key] && restriction) level[restriction[0]] = restriction[1];
+      else if (allowed[key] === "low") level.print = "low";
     }
   }
   return {

@@ -28,6 +28,8 @@ interface ErrorBoundaryProps {
 
 interface ErrorBoundaryState {
   hasError: boolean;
+  /** The error was a chunk that did not download. */
+  missing?: boolean;
 }
 
 export class ErrorBoundary extends Component<
@@ -39,8 +41,11 @@ export class ErrorBoundary extends Component<
     this.state = { hasError: false };
   }
 
-  static getDerivedStateFromError(): ErrorBoundaryState {
-    return { hasError: true };
+  static getDerivedStateFromError(error: unknown): ErrorBoundaryState {
+    return {
+      hasError: true,
+      missing: (error as Error | null)?.name === "ChunkLoadError",
+    };
   }
 
   override componentDidCatch(
@@ -55,7 +60,16 @@ export class ErrorBoundary extends Component<
     });
   }
 
-  private readonly retry = (): void => this.setState({ hasError: false });
+  /**
+   * Draw the subtree again. After a failed download that is no retry: React
+   * keeps a rejected `lazy` for good and throws the same error again
+   * (measured 2026-12-23; `tools/lazy-part.test.tsx`). Only the tool's own
+   * first chunk still gets here (every later part keeps its own failure,
+   * `tools/lazy-part.tsx`), so nothing is open yet and the page is reloaded,
+   * which also finds a file that a deploy has renamed.
+   */
+  private readonly retry = (): void =>
+    this.state.missing ? location.reload() : this.setState({ hasError: false });
 
   override render(): ReactNode {
     if (!this.state.hasError) return this.props.children;

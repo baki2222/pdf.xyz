@@ -1,0 +1,62 @@
+/**
+ * `pnpm worker:compress-kept` — what Compress PDF's deep step keeps, measured
+ * with the REAL Ghostscript inside the built worker image, through the job
+ * processor the daemon runs. Prints the reading of the fixture and of the
+ * file a person would download, as JSON, to be committed as
+ * `src/lib/pdf/compress-deep-kept.json`. The words on the pages are read by
+ * poppler, not by the reader that counts the rest. No secret, queue, store or
+ * user document is touched. Exit 1 when the job fails, 2 without Ghostscript.
+ */
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { createProcessorRegistry } from "@/lib/workers/processor";
+import { proveThroughExecutorOrder } from "@/lib/workers/capability-chain";
+import { nativeCompressionDeps } from "@/lib/workers/compression/native";
+import { deepKeptFixture, readDeepKept } from "@/tests/deep-kept-pdf";
+
+/** The page's words as poppler reads them, one entry a line. */
+function wordsOf(bytes: Uint8Array): string[] {
+  const dir = mkdtempSync(path.join(tmpdir(), "pdfxyz-kept-"));
+  try {
+    const file = path.join(dir, "in.pdf");
+    writeFileSync(file, bytes);
+    return execFileSync("pdftotext", ["-layout", file, "-"], {
+      encoding: "utf8",
+    })
+      .split(/[\n\f]/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function main(): Promise<number> {
+  const compression = nativeCompressionDeps(process.env);
+  if (!compression.tools.ghostscript) return 2;
+  const bytes = await deepKeptFixture();
+  const artifact = await proveThroughExecutorOrder({
+    tool: "compress-pdf",
+    input: { bytes, filename: "kept.pdf", contentType: "application/pdf" },
+    options: { profile: "deep" },
+    registry: createProcessorRegistry({ compression }),
+  });
+  if (!artifact) return 1;
+  const reading = async (file: Uint8Array) => ({
+    bytes: file.length,
+    ...(await readDeepKept(file)),
+    words: wordsOf(file),
+  });
+  console.log(
+    JSON.stringify(
+      { before: await reading(bytes), after: await reading(artifact.bytes) },
+      null,
+      2,
+    ),
+  );
+  return 0;
+}
+
+void main().then((code) => process.exit(code));

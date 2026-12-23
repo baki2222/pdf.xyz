@@ -583,7 +583,8 @@ one process that actually drains the queue; the Next.js app never becomes it.
   ```
 
   Tuning: `--max-ticks=<n>` caps total ticks, `--idle-sleep-ms=<ms>` sets the poll
-  interval when idle (default 1000), `--lease-ms=<ms>` requests the per-claim lease.
+  interval when idle (default 1000; it grows to 15000 after a quiet half minute only on a
+  broker that charges for each request), `--lease-ms=<ms>` requests the per-claim lease.
   The Redis queue grants no more than `PDFXYZ_QUEUE_LEASE_SECONDS`, and the daemon
   logs a `lease_clamped` event when that shortens the request (`--help` has the bounds).
 

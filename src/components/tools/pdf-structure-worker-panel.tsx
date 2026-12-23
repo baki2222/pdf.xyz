@@ -49,6 +49,7 @@ import {
   WebSignatureWarning,
   type WebInputFacts,
 } from "./web-input-notices";
+import { lazyPart } from "./lazy-part";
 
 /**
  * The status slot's reserved height (see `WorkerStatusSlot` and
@@ -84,10 +85,11 @@ const STATUS_SLOT = "min-h-[23.5rem] sm:min-h-[15rem] lg:min-h-[15rem]";
  * fetched only when they arrive.
  */
 const WorkerBatch = dynamic(
-  () =>
+  lazyPart(() =>
     import("./runner/batch/worker-batch-runner").then(
       (m) => m.WorkerBatchRunner,
     ),
+  ),
   {
     loading: () => (
       <div

@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Fragment,
   useCallback,
   useEffect,
   useId,
@@ -55,6 +56,8 @@ import {
   needsConfirming,
   ownerPasswordProblem,
 } from "../../pdf-security-worker-panel";
+import { LowPrintChoice, permissionsForWorker } from "../../low-print-choice";
+import { useWorkerPanel } from "../../worker-panel-shell";
 import { WorkerBatchRunner } from "./worker-batch-runner";
 import { BatchItemError, type WorkerRun } from "./worker-batch";
 import {
@@ -243,8 +246,11 @@ function settingsFor(
   mode: Mode,
   keyLength: PdfKeyLength,
   chosen: PdfPermissions,
+  lowPrintOffered: boolean,
 ): Settings {
-  const permissions = effectivePermissions(chosen);
+  const permissions = effectivePermissions(
+    permissionsForWorker(chosen, lowPrintOffered),
+  );
   return {
     keyLength,
     permissions,
@@ -282,9 +288,11 @@ export function SecurityBatch({
     DEFAULT_PDF_KEY_LENGTH,
   );
   const [chosen, setChosen] = useState<PdfPermissions>(ALL_PERMISSIONS_ALLOWED);
+  // Low quality printing (audit protect-pdf#4): only on a worker that writes it.
+  const lowPrintOffered = useWorkerPanel().status?.protectLowPrint === true;
   const settings = useMemo(
-    () => settingsFor(mode, keyLength, chosen),
-    [mode, keyLength, chosen],
+    () => settingsFor(mode, keyLength, chosen, lowPrintOffered),
+    [mode, keyLength, chosen, lowPrintOffered],
   );
   const missing =
     mode === "protect"
@@ -323,11 +331,21 @@ export function SecurityBatch({
   // A strength or a permission changes the rules the typed draft is held to.
   const onKeyLength = (next: PdfKeyLength) => {
     setKeyLength(next);
-    setCheck(checkWith(draftRef.current, settingsFor(mode, next, chosen)));
+    setCheck(
+      checkWith(
+        draftRef.current,
+        settingsFor(mode, next, chosen, lowPrintOffered),
+      ),
+    );
   };
   const onChosen = (next: PdfPermissions) => {
     setChosen(next);
-    setCheck(checkWith(draftRef.current, settingsFor(mode, keyLength, next)));
+    setCheck(
+      checkWith(
+        draftRef.current,
+        settingsFor(mode, keyLength, next, lowPrintOffered),
+      ),
+    );
   };
 
   // What a retry is held to: the strength and permissions of the run that
@@ -407,6 +425,7 @@ export function SecurityBatch({
         <Permissions
           chosen={chosen}
           effective={settings.permissions}
+          lowPrintOffered={lowPrintOffered}
           onChange={onChosen}
         />
       )}
@@ -780,10 +799,12 @@ function StrengthChips({
 function Permissions({
   chosen,
   effective,
+  lowPrintOffered,
   onChange,
 }: {
   chosen: PdfPermissions;
   effective: PdfPermissions;
+  lowPrintOffered: boolean;
   onChange: (next: PdfPermissions) => void;
 }) {
   return (
@@ -801,14 +822,14 @@ function Permissions({
           const inert = Boolean(info.alwaysAllowed) || formsTied;
           const note =
             info.alwaysAllowed ?? (formsTied ? FORMS_FOLLOW_ANNOTATE : null);
-          return (
+          const row = (
             <label
               key={info.key}
               className="text-fg tap-row flex items-start gap-2.5 text-sm"
             >
               <input
                 type="checkbox"
-                checked={effective[info.key]}
+                checked={effective[info.key] !== false}
                 aria-disabled={inert || undefined}
                 onChange={(event) => {
                   if (inert) return;
@@ -825,6 +846,18 @@ function Permissions({
                 )}
               </span>
             </label>
+          );
+          return info.key === "print" ? (
+            <Fragment key={info.key}>
+              {row}
+              <LowPrintChoice
+                permissions={effective}
+                onChange={(next) => onChange({ ...chosen, print: next.print })}
+                offered={lowPrintOffered}
+              />
+            </Fragment>
+          ) : (
+            row
           );
         })}
       </div>

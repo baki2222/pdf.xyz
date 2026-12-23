@@ -1,11 +1,26 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-// Type-only: the renderer (with pdfjs's loader) is imported when a document
-// is actually opened, below. Statically it rode every page-grid tool's first
-// load (~2.7 KB gz) for a visitor who had not picked a file yet.
-import type { ThumbnailRenderer } from "@/lib/pdf/render";
-import { clampPixelRatio, type Thumbnail } from "@/lib/pdf/render-utils";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
+// Type-only: the pass over the pages (with pdfjs's loader) is imported when a
+// document is actually opened, below. Statically it rode every page-grid
+// tool's first load for a visitor who had not picked a file yet.
+import type { Thumbnail } from "@/lib/pdf/render-utils";
+
+/** Where the hook gets its pass: an object, for the reason `pageImageDeps` is. */
+export const thumbnailDeps: {
+  renderer: () => Promise<
+    Pick<typeof import("@/lib/pdf/render"), "openThumbnails">
+  >;
+} = {
+  renderer: () => import("@/lib/pdf/render"),
+};
 
 export type ThumbnailStatus = "idle" | "rendering" | "done" | "error";
 
@@ -43,6 +58,8 @@ export interface PdfThumbnails {
   eagerCount: number;
   /** Ask for a specific page's preview (used by lazy, in-view tiles). */
   requestPage: (index: number) => void;
+  /** After `status` "error": open the document again and draw its pages. */
+  retry: () => void;
 }
 
 /**
@@ -61,6 +78,11 @@ export interface PdfThumbnails {
  *
  * Failures are non-fatal: on error the slots stay `null` and callers fall back
  * to the placeholder tile, so the tool keeps working even if previews can't render.
+ * They may only be a connection that went, so a failed pass can be run again:
+ * by `retry` (the "Try again" of `PreviewStatus`), and once by itself when the
+ * browser says it is back online, which also serves the boards that show no
+ * status line (the viewer's sidebar, Merge PDF's page grid). Pages asked for
+ * in the meantime are drawn then.
  */
 export function usePdfThumbnails(
   bytes: Uint8Array,
@@ -83,6 +105,14 @@ export function usePdfThumbnails(
     enabled && eagerCount > 0 ? "rendering" : "idle",
   );
 
+  const [attempt, nextAttempt] = useReducer((n: number) => n + 1, 0);
+  const retry = useCallback(() => {
+    setStatus("rendering");
+    nextAttempt();
+  }, []);
+  // Pages asked for and not drawn: a pass that failed leaves them to the next.
+  const asked = useRef<number[]>([]);
+
   // Stable handle to the current effect's request function; reset on teardown so
   // a late call from an unmounted tile is a harmless no-op.
   const requestRef = useRef<(index: number) => void>(() => {});
@@ -95,94 +125,44 @@ export function usePdfThumbnails(
       return;
     }
 
-    let cancelled = false;
     const controller = new AbortController();
-    const created = new Set<string>(); // every object URL we hand out
-    const claimed = new Set<number>(); // pages rendered or queued (never twice)
-    const queue: number[] = [];
-    let draining = false;
-    let renderer: ThumbnailRenderer | null = null;
-    let eagerRemaining = eagerCount;
-
-    const pixelRatio = clampPixelRatio(
-      typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1,
-    );
-
-    const write = (thumb: Thumbnail) => {
-      if (cancelled) {
-        URL.revokeObjectURL(thumb.url);
-        return;
-      }
-      created.add(thumb.url);
-      setThumbs((prev) => {
-        const next = prev.slice();
-        next[thumb.index] = thumb;
-        return next;
-      });
+    const { signal } = controller;
+    let draw = async () => {};
+    requestRef.current = (index) => {
+      asked.current.push(index);
+      void draw();
     };
-
-    const drain = async () => {
-      if (draining) return;
-      draining = true;
-      try {
-        while (queue.length > 0 && !cancelled && !controller.signal.aborted) {
-          const index =
-            newestFirst && eagerRemaining === 0 ? queue.pop()! : queue.shift()!;
-          const isEager = index < eagerCount;
-          const thumb = renderer
-            ? await renderer.renderPage(index, {
-                pixelRatio,
-                signal: controller.signal,
-              })
-            : null;
-          if (thumb) write(thumb);
-          // Count every eager page we *attempt*, so a single failed page can't
-          // strand the status in "rendering" forever.
-          if (isEager && eagerRemaining > 0) {
-            eagerRemaining -= 1;
-            if (eagerRemaining === 0 && !cancelled) setStatus("done");
-          }
-        }
-      } finally {
-        draining = false;
-      }
-    };
-
-    const enqueue = (index: number) => {
-      if (cancelled || !Number.isInteger(index)) return;
-      if (index < 0 || index >= total || claimed.has(index)) return;
-      claimed.add(index);
-      queue.push(index);
-      if (renderer) void drain();
-    };
-
-    requestRef.current = enqueue;
 
     (async () => {
       try {
-        const { createThumbnailRenderer } = await import("@/lib/pdf/render");
-        if (cancelled) return;
-        renderer = await createThumbnailRenderer(bytes, { pixelRatio });
-        if (cancelled) {
-          await renderer.destroy();
-          return;
-        }
-        for (let i = 0; i < eagerCount; i++) enqueue(i);
-        await drain();
+        const { openThumbnails } = await thumbnailDeps.renderer();
+        draw = await openThumbnails(bytes, {
+          asked: asked.current,
+          total,
+          eagerCount,
+          newestFirst,
+          signal,
+          onThumbnail: (thumb) =>
+            setThumbs((prev) => {
+              const next = prev.slice();
+              next[thumb.index] = thumb;
+              return next;
+            }),
+          onEagerDone: () => setStatus("done"),
+        });
+        await draw();
       } catch {
-        if (!cancelled) setStatus("error");
+        if (signal.aborted) return;
+        setStatus("error");
+        window.addEventListener("online", retry, { once: true, signal });
       }
     })();
 
     return () => {
-      cancelled = true;
       controller.abort();
       requestRef.current = () => {};
-      for (const url of created) URL.revokeObjectURL(url);
-      created.clear();
-      renderer?.destroy().catch(() => {});
     };
-  }, [bytes, total, eagerCount, enabled, newestFirst]);
+  }, [bytes, total, eagerCount, enabled, newestFirst, attempt, retry]);
 
   const requestPage = useCallback((index: number) => {
     requestRef.current(index);
@@ -193,5 +173,5 @@ export function usePdfThumbnails(
     [thumbs],
   );
 
-  return { thumbs, rendered, status, capped, eagerCount, requestPage };
+  return { thumbs, rendered, status, capped, eagerCount, requestPage, retry };
 }

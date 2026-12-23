@@ -18,13 +18,14 @@ import { BATCH_LIMITS } from "@/lib/batch/limits";
 import { workerBatchPageSentence } from "@/lib/batch/worker-copy";
 import { ocrBatchPageSentence } from "@/lib/batch/ocr-copy";
 import { OWNER_PASSWORD_LABEL } from "@/lib/pdf/owner-password-copy";
+import { OCR_SIGNED_COPY_LABEL } from "@/lib/pdf/ocr-signed-copy";
 
 /*
  * Behaviour claims below were read from the implementation on 2026-09-27:
  *  - src/components/tools/ocr-worker-panel.tsx — control labels ("Languages",
  *    "Output", "Redo existing OCR", the "Add a scan to OCR" drop zone, the
  *    "Recognize text" run button, re-read 2026-11-29), English preselected (plus browser languages since; see ocr-start-copy.ts), the per-job language cap, the
- *    "Recognition summary", one file per job. Until 2026-09-27 the checkbox
+ *    "Recognition summary" (ocr-result-summary.tsx), one file per job. Until 2026-09-27 the checkbox
  *    was "Skip pages that already have text"; this page told readers to tick
  *    it after it was gone (fixed 2026-10-07);
  *  - src/lib/workers/ocr-native.ts — PDFs go to OCRmyPDF (text layer added to
@@ -198,6 +199,12 @@ const content: ToolContent = {
     {
       title: "OCR a PDF with editing restrictions",
       body: `A PDF that opens without a password but carries its author's restrictions needs the owner (permissions) password that set them. When you add such a file, the page shows an ${OWNER_PASSWORD_LABEL} field below it if our server can use the password: type it there and press Recognize text. Our server checks that it is the owner password before it reads the file, and refuses any other password with nothing processed. The searchable PDF keeps the same owner password and the author's restrictions, except that screen readers are always allowed to read its text. It still opens without a password; a text file, if you ask for one, has no restrictions. If the field does not appear, remove the restrictions with Unlock PDF and the owner password first, then run OCR. A PDF that needs a password just to open always goes through Unlock PDF first.`,
+    },
+    {
+      // ADDED 2026-12-23 (audit ocr-pdf#8), measured in the worker image:
+      // src/lib/pdf/ocr-signed-copy.ts.
+      title: "Make a searchable copy of a digitally signed PDF",
+      body: `A searchable copy is a changed file, so the signature in it no longer verifies. When the PDF you add is digitally signed, the page says so and waits until you tick “${OCR_SIGNED_COPY_LABEL}”. Your signed original is not changed, so keep it. ${TEXT_MODE} makes no copy of the PDF, so it needs no tick. “Redo existing OCR” cannot run on a signed PDF. In a batch, a signed file is left out with a note unless you chose ${TEXT_MODE}.`,
     },
   ],
 

@@ -815,6 +815,44 @@ describe("Protect PDF's batch (batch plan P4)", () => {
     }
   }, 20_000);
 
+  // Audit protect-pdf#4: the batch offers what the single-file panel does.
+  it.each([true, false])(
+    "low quality printing: offered and sent only when the worker proves it (%s)",
+    async (protectLowPrint) => {
+      const net = stubJobNetwork(
+        { ...READY_WORKER_STATUS, protectLowPrint },
+        () => completed(net.jobBodies.length),
+      );
+      await drop("protect-pdf", [await plainPdf("one"), await plainPdf("two")]);
+      type("New password", FIRST);
+      type("Confirm password", FIRST);
+      const low = () =>
+        screen.queryByRole("checkbox", { name: /^Low quality only/ });
+      if (!protectLowPrint) {
+        await screen.findByRole("button", { name: "Protect 2 PDFs" });
+        expect(low()).toBeNull();
+        return;
+      }
+      await waitFor(() => expect(low()).not.toBeNull());
+      fireEvent.click(low()!);
+      type("Owner password", OWNER);
+      type("Confirm owner password", OWNER);
+      await pressWhenReady("Protect 2 PDFs");
+      await screen.findByText(
+        /^Batch complete\. 2 done, 0 failed/,
+        {},
+        { timeout: BATCH_END_MS },
+      );
+      expect(net.jobBodies).toHaveLength(2);
+      for (const body of net.jobBodies as { options: unknown }[])
+        expect(body.options).toMatchObject({
+          ownerPassword: OWNER,
+          permissions: { print: "low" },
+        });
+    },
+    20_000,
+  );
+
   it("a file the browser cannot read is not refused locally on Protect: it goes to the server, which says what is wrong", async () => {
     // The page says only a file "this browser can tell is already encrypted"
     // is left out; this is the file it cannot tell about.

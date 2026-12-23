@@ -21,6 +21,7 @@ import type {
 import type { Tool } from "@/lib/tools/types";
 import { Dropzone } from "./runner/runner-kit";
 import { ChosenFileTarget } from "./chosen-file-target";
+import { lazyPart } from "./lazy-part";
 
 /**
  * HTML to PDF's input, the part of the panel only that tool has: a chosen
@@ -50,7 +51,7 @@ export interface HtmlSourceState {
 }
 
 const HtmlPasteBox = dynamic(
-  () => import("./html-paste-box").then((m) => m.HtmlPasteBox),
+  lazyPart(() => import("./html-paste-box").then((m) => m.HtmlPasteBox)),
   {
     ssr: false,
     loading: () => (
