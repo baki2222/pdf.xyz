@@ -230,16 +230,13 @@ function PdfOfficeRunArea({
   // None while the batch list is up: a press kept for it must not start.
   const openPassword = usePdfOpenPassword(status, batch ? null : file, running);
   // A press of Run waits here for the check, so the panel draws ITS job.
-  const { job, password, refuse: refusePassword } = openPassword;
+  const { job, password } = openPassword;
   const { busy } = job;
   const blocked = ocrBlocked || openPassword.blocked;
   const start = useCallback(async () => {
     if (!file || !available || blocked) return;
     await run(async (controls) => {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      // A mistyped password is said before anything uploads.
-      const wrong = await refusePassword?.(bytes);
-      if (wrong) return { ok: false, message: wrong };
       const result = await runWorkerPdfOfficeExport(
         {
           tool,
@@ -263,7 +260,6 @@ function PdfOfficeRunArea({
     offersSheets,
     sheetPerPage,
     password,
-    refusePassword,
   ]);
   // Read only once the status says this panel cannot run.
   const unavailableDetail =
@@ -404,7 +400,7 @@ function PdfOfficeRunArea({
         )}
         jobStatus={
           <>
-            {openPassword.checking}
+            {openPassword.note}
             <WorkerJobStatus job={job} />
             {outcome?.ok === false && !outcome.stillRunning && (
               <OfficeExportNextStep

@@ -31,15 +31,17 @@ export const LEGAL_CONTACT = "legal@pdf.xyz";
 // that remains (reflowed, not the original's layout).
 // 2026-12-22: privacy's password paragraph names the four conversion tools that
 // now take the password of a locked PDF.
-export const LEGAL_UPDATED = "2026-12-22";
+// 2026-12-23: privacy's list of what tools ask for names that password, and OCR
+// PDF's owner password.
+export const LEGAL_UPDATED = "2026-12-23";
 
 /**
  * The date shown on /security, ISO, by the same rule. Its own date because
  * that page was written on it (audit platform#9); printing LEGAL_UPDATED
  * there would have dated new copy a month before it existed.
  */
-// 2026-12-22: "Passwords you type" names OCR PDF and those four tools.
-export const SECURITY_UPDATED = "2026-12-22";
+// 2026-12-23: "Passwords you type" names OCR PDF and those four tools.
+export const SECURITY_UPDATED = "2026-12-23";
 
 /** The youngest age at which someone may use pdf.xyz (terms §2). */
 export const MINIMUM_AGE = 13;

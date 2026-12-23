@@ -111,7 +111,9 @@ import {
   documentImages,
   mediaFrames,
   readInventory,
+  textMarkupCount,
   unlockObjectStreams,
+  xmpWithin,
   type PageInventory,
 } from "./page-inventory";
 import {
@@ -476,6 +478,13 @@ export const DOCUMENT_DECODE_BUDGET_BYTES = 16 * 1024 * 1024 * 1024;
  * drawing and counted, not painted.
  */
 export const PAINT_BUDGET_BYTES = 256 * 1024 * 1024;
+/**
+ * The deepest nesting pdf.js is given ({@link PageInventory.nesting}): about 3
+ * seconds of its time, in one step the deadline cannot interrupt. A 4 KB page
+ * of 40,000 nested clips took it half a minute (review of 2026-12-23), so a
+ * page past this is reported as out of time before it starts.
+ */
+const MAX_NESTING = 500_000_000;
 /** Bytes a pdf.js raster paint costs per source pixel (see above). */
 const PAINT_BYTES_PER_PIXEL = 6;
 /**
@@ -605,6 +614,23 @@ interface GlyphLike {
   vmetric?: number[] | null;
 }
 
+/**
+ * The clip shapes in force, innermost first, each state sharing the rest with
+ * the state it was saved from. A copied list per state made 40,000 nested
+ * clips, a 4 KB file, use up the worker's memory (review of 2026-12-23).
+ */
+interface ClipChain {
+  shape: ClipShape;
+  outer: ClipChain | null;
+}
+
+/** `chain`'s shapes, outermost first. */
+function clipShapesOf(chain: ClipChain | null): ClipShape[] {
+  const out: ClipShape[] = [];
+  for (let c = chain; c; c = c.outer) out.push(c.shape);
+  return out.reverse();
+}
+
 interface State {
   ctm: Matrix;
   /** The clip's bounds, device space. Exact when `clipShapes` is empty. */
@@ -615,7 +641,7 @@ interface State {
    * The bounds above are only their box; a picture under one of these is cut
    * to its shape (`./picture-pixels`), not to the box.
    */
-  clipShapes: readonly ClipShape[];
+  clipShapes: ClipChain | null;
   fill: string | null;
   stroke: string | null;
   fillAlpha: number;
@@ -641,7 +667,7 @@ function initialState(base: Matrix, page: Box): State {
   return {
     ctm: base,
     clip: page,
-    clipShapes: [],
+    clipShapes: null,
     fill: "000000",
     stroke: "000000",
     fillAlpha: 1,
@@ -950,7 +976,7 @@ interface ImageElement {
   copy: number;
   m: Matrix;
   clip: Box;
-  clipShapes: readonly ClipShape[];
+  clipShapes: ClipChain | null;
   box: Box;
   objId: string | null;
   inline: unknown;
@@ -1096,6 +1122,8 @@ function walkPage(
   let st = initialState(base, pageBox);
   const stack: State[] = [];
   const marked: boolean[] = [];
+  /** Levels of `marked` that are hidden: any hides what is inside. */
+  let hidden = 0;
   let visible = true;
   let pendingClip: "nonzero" | "evenodd" | null = null;
   const save = () => {
@@ -1119,10 +1147,10 @@ function walkPage(
         apply(m, b[2]!, b[3]!),
         apply(m, b[0]!, b[3]!),
       ];
-      st.clipShapes = [
-        ...st.clipShapes,
-        { polys: [corners.flat()], evenOdd: false },
-      ];
+      st.clipShapes = {
+        shape: { polys: [corners.flat()], evenOdd: false },
+        outer: st.clipShapes,
+      };
     }
   };
   const vector = (op: number, box: Box | null, soft = 0) => {
@@ -1465,11 +1493,12 @@ function walkPage(
         break;
       case OPS.beginMarkedContentProps:
         marked.push(args[0] === "OC" ? isVisible(args[1]) : true);
-        visible = marked.every(Boolean);
+        if (!marked.at(-1)) hidden++;
+        visible = hidden === 0;
         break;
       case OPS.endMarkedContent:
-        marked.pop();
-        visible = marked.every(Boolean);
+        if (marked.pop() === false) hidden--;
+        visible = hidden === 0;
         break;
       case OPS.setGState:
         for (const [key, value] of (args[0] ?? []) as [string, unknown][]) {
@@ -1537,10 +1566,10 @@ function walkPage(
           // A rectangle on the page is all its box says; anything else is
           // kept as its shape for the pictures it cuts.
           if (polys.length > 0 && !asAxisRect(polys))
-            st.clipShapes = [
-              ...st.clipShapes,
-              { polys, evenOdd: pendingClip === "evenodd" },
-            ];
+            st.clipShapes = {
+              shape: { polys, evenOdd: pendingClip === "evenodd" },
+              outer: st.clipShapes,
+            };
           pendingClip = null;
         }
         break;
@@ -1870,6 +1899,13 @@ export type PlanStep =
   | { kind: "text"; element: number };
 
 /**
+ * Shapes compared with lifted items, per page, about a second's worth. It is
+ * one times the other, and 80,000 of each, a 6 KB file, held the worker for
+ * over a minute (review of 2026-12-23).
+ */
+const PLAN_CHECKS = 100_000_000;
+
+/**
  * Cut the page's vector ink into as few layers as paint order allows.
  *
  * Walking in paint order, pictures and text lines are lifted above the layer
@@ -1878,6 +1914,9 @@ export type PlanStep =
  * items are committed above it and the shape starts a new one. So a cover box
  * over a screenshot stays over it, a screenshot over a line of text stays over
  * it, and a page with no such overlap has one layer at the bottom.
+ *
+ * Past {@link PLAN_CHECKS} every shape counts as overlapping: a layer more
+ * hides nothing it should not, and shows nothing.
  *
  * Exported for its tests: the ordering is the privacy property.
  */
@@ -1890,14 +1929,20 @@ export function planLayers(
   let liftedBoxes: Box[] = [];
   const commit = () => {
     if (ops.length > 0) steps.push({ kind: "layer", ops });
-    steps.push(...lifted);
+    for (const step of lifted) steps.push(step);
     ops = [];
     lifted = [];
     liftedBoxes = [];
   };
+  let checks = 0;
   elements.forEach((e, index) => {
     if (e.kind === "vector") {
-      if (liftedBoxes.some((b) => overlaps(b, e.box))) commit();
+      checks += liftedBoxes.length;
+      if (
+        liftedBoxes.length > 0 &&
+        (checks > PLAN_CHECKS || liftedBoxes.some((b) => overlaps(b, e.box)))
+      )
+        commit();
       ops.push(index);
     } else {
       lifted.push({ kind: e.kind, element: index });
@@ -2433,6 +2478,8 @@ async function planPages(
   await unlockObjectStreams(lib);
   const inventory = readInventory(lib);
   if (inventory) {
+    if (inventory.some((page) => page.nesting > MAX_NESTING))
+      throw new PageScanTimeoutError();
     const plan = decodeBudgetPlan(inventory, opts);
     return {
       forPage: (n) => plan.pages[n - 1] ?? null,
@@ -2463,6 +2510,7 @@ async function planPages(
         placements: [],
         visibleTextOps: 0,
         exact: false,
+        nesting: 0,
       },
     ],
     opts,
@@ -2706,7 +2754,9 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
       visibility.set(o, fn);
       return fn;
     };
-    const properties = bestEffort ? undefined : await propertiesOf(first.doc);
+    const properties = bestEffort
+      ? undefined
+      : await propertiesOf(first.doc, lib);
     const pages: ScannedPage[] = [];
     for (let n = 1; n <= pageCount; n++) {
       if (bestEffort && (!decoded.has(n) || late() || full())) {
@@ -2741,7 +2791,10 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
       const base = Array.from(viewport.transform) as Matrix;
       const pageBox: Box = [0, 0, viewport.width, viewport.height];
       const ol = await painterOpList(pdfjs, page, factory);
-      const links = bestEffort ? [] : await pageLinks(page, base, pageBox);
+      const links =
+        bestEffort || !linksReadable(lib, n, ol, tables)
+          ? []
+          : await pageLinks(page, base, pageBox);
       const elements = walkPage(
         pdfjs,
         page,
@@ -3249,7 +3302,7 @@ function clipInPixels(
   const [x0, y0, x1, y1] = el.clip;
   const all: ClipShape[] = [
     { polys: [[x0, y0, x1, y0, x1, y1, x0, y1]], evenOdd: false },
-    ...el.clipShapes,
+    ...clipShapesOf(el.clipShapes),
   ].map((c) => mapShape(c, toPixels));
   const picture: [number, number, number, number] = [0, 0, width, height];
   const cutting = all.filter((c) => !containsRect(c, picture, 0.5));
@@ -3316,7 +3369,7 @@ async function placeImage(
   if (img.width < 1 || img.height < 1) return null;
   const placement = placementOf(el.m);
   const ref = typeof img.ref === "string" ? img.ref : null;
-  if (!isAxisAligned(placement) || el.clipShapes.length > 0) {
+  if (!isAxisAligned(placement) || el.clipShapes) {
     const cut = clipInPixels(el, img.width, img.height);
     if (cut === "hidden") return null;
     if (cut) {
@@ -3425,6 +3478,20 @@ const LINK_SCHEMES = new Set(["http:", "https:", "mailto:"]);
 const MAX_LINK_CHARS = 2_048;
 /** Links read from one page. */
 const MAX_PAGE_LINKS = 1_000;
+/**
+ * Letters on the page times the highlights on it, past which its links are not
+ * read. pdf.js gives every annotation or none, and for each highlight it looks
+ * up the words under it: 4,000 highlights over 80,000 letters, a 24 KB file,
+ * ended the worker's process (review of 2026-12-23).
+ */
+const MARKUP_CHECKS = 10_000_000;
+/**
+ * Bytes of XMP metadata given to pdf.js. Its parser reads the rest of the text
+ * again at each "&" that starts nothing: 400,000 of them, 1 KB in the file,
+ * held the worker for a minute (review of 2026-12-23). Word, LibreOffice and
+ * Chrome write under 4 KB.
+ */
+const MAX_XMP_BYTES = 64 * 1024;
 /** Characters kept of each document property. */
 const MAX_PROPERTY_CHARS = 1_000;
 
@@ -3452,6 +3519,23 @@ function linkHref(url: unknown): string | null {
   } catch {
     return null;
   }
+}
+
+/** May page `n`'s annotations be asked for? See {@link MARKUP_CHECKS}. */
+function linksReadable(
+  lib: import("pdf-lib").PDFDocument | null,
+  n: number,
+  ol: OpList,
+  tables: OpTables,
+): boolean {
+  const marks = lib ? textMarkupCount(lib, n) : Infinity;
+  if (marks === 0) return true;
+  let letters = 0;
+  for (let i = 0; i < ol.fnArray.length; i++)
+    if (tables.TEXT.has(ol.fnArray[i]!))
+      for (const arg of ol.argsArray[i] ?? [])
+        letters += Array.isArray(arg) ? arg.length : 1;
+  return marks * letters <= MARKUP_CHECKS;
 }
 
 /**
@@ -3538,16 +3622,34 @@ function linkAreasOf(
     }));
 }
 
-/** Title, author, subject and keywords; undefined when there are none. */
+interface XmpFields {
+  get(name: string): unknown;
+}
+
+/**
+ * Title, author, subject and keywords; undefined when there are none. pdf.js
+ * reads the XMP with the rest, so a file whose XMP is too long for it
+ * ({@link MAX_XMP_BYTES}) is asked through pdf-lib, which cannot read the
+ * strings of a locked one.
+ */
 async function propertiesOf(
   doc: Opened["doc"],
+  lib: import("pdf-lib").PDFDocument | null,
 ): Promise<ScannedProperties | undefined> {
   let info: Record<string, unknown> = {};
-  let xmp: { get(name: string): unknown } | null;
+  let xmp: XmpFields | null = null;
   try {
-    const read = await doc.getMetadata();
-    info = read.info as Record<string, unknown>;
-    xmp = read.metadata as unknown as typeof xmp;
+    if (lib && xmpWithin(lib, MAX_XMP_BYTES)) {
+      const read = await doc.getMetadata();
+      info = read.info as Record<string, unknown>;
+      xmp = read.metadata as unknown as XmpFields | null;
+    } else if (lib && !lib.isEncrypted)
+      info = {
+        Title: lib.getTitle(),
+        Author: lib.getAuthor(),
+        Subject: lib.getSubject(),
+        Keywords: lib.getKeywords(),
+      };
   } catch {
     return undefined;
   }

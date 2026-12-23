@@ -211,13 +211,28 @@ function columnsOf(rows: readonly PageRow[]): Span[] {
   if (edges.length < 2) return [];
   const tolerated = Math.floor(rows.length / 3);
   // Each elementary interval between consecutive edges, with how many rows
-  // cover it.
+  // cover it. Each phrase is read once: its row adds one where its cover
+  // starts and takes one where it ends. Asking every row about every interval
+  // made one tall page of 3,000 rows take 30 seconds (review of 2026-12-23).
+  const at = new Map(edges.map((edge, i) => [edge, i]));
+  const change = edges.map(() => 0);
+  for (const row of rows) {
+    const spans = row.phrases
+      .filter((p) => p.x1 > p.x0)
+      .sort((a, b) => a.x0 - b.x0);
+    let covered = -Infinity;
+    for (const { x0, x1 } of spans) {
+      if (x1 <= covered) continue;
+      const from = Math.max(x0, covered);
+      change[at.get(from)!]! += 1;
+      change[at.get(x1)!]! -= 1;
+      covered = x1;
+    }
+  }
+  let count = 0;
   const pieces = edges.slice(0, -1).map((start, i) => {
-    const end = edges[i + 1]!;
-    const count = rows.filter((row) =>
-      row.phrases.some((p) => p.x0 <= start && p.x1 >= end),
-    ).length;
-    return { start, end, count };
+    count += change[i]!;
+    return { start, end: edges[i + 1]!, count };
   });
 
   const gutters: Span[] = [];

@@ -429,8 +429,20 @@ export async function inspectPptxPackage(
         `${part} is in the package but nothing points at it`,
       );
 
-  const relById = (source: string, id: string | undefined) =>
-    (relsOf.get(source) ?? []).find((r) => r.id === id && !r.external);
+  // By id, so a slide's links and pictures are each one look-up: a slide of
+  // 32,000 of each held the worker for a minute (review of 2026-12-23).
+  const relsById = new Map(
+    [...relsOf].map(([source, rels]) => [
+      source,
+      new Map(rels.map((r) => [r.id, r])),
+    ]),
+  );
+  const anyRelById = (source: string, id: string | undefined) =>
+    id === undefined ? undefined : relsById.get(source)?.get(id);
+  const relById = (source: string, id: string | undefined) => {
+    const rel = anyRelById(source, id);
+    return rel?.external ? undefined : rel;
+  };
   const relsOfType = (source: string, type: string) =>
     (relsOf.get(source) ?? []).filter((r) => r.type === type && !r.external);
   const expectType = (part: string, want: string, role: string) => {
@@ -656,9 +668,7 @@ export async function inspectPptxPackage(
     for (const slide of slides) {
       const slideXml = (await read(slide)) ?? "";
       for (const link of elements(slideXml, "a:hlinkClick")) {
-        const rel = (relsOf.get(slide) ?? []).find(
-          (r) => r.id === link["r:id"],
-        );
+        const rel = anyRelById(slide, link["r:id"]);
         if (!rel?.external || rel.type !== REL_TYPE.hyperlink)
           fail(
             "hyperlink-reference",

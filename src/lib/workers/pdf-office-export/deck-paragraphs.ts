@@ -252,6 +252,16 @@ function linkRunsOn(line: ScannedTextLine, next: ScannedTextLine): boolean {
   );
 }
 
+/**
+ * Is a run of `b` set as a run of `a` is? Each line's runs are read once: two
+ * lines of 5,000 colour changes, a 1 KB file, held the worker for 12 seconds
+ * when every run was compared with every other (review of 2026-12-23).
+ */
+function shareStyle(a: ScannedTextLine, b: ScannedTextLine): boolean {
+  const styles = new Set(a.runs.map(styleOf));
+  return b.runs.some((r) => styles.has(styleOf(r)));
+}
+
 /** Does `next` sit under `line` as the next line of the same block would? */
 function sitsUnder(
   first: ScannedTextLine,
@@ -270,8 +280,7 @@ function sitsUnder(
     (leading === null
       ? step >= MIN_LEADING_EM * em && step <= MAX_LEADING_EM * em
       : Math.abs(step - leading) <= Math.max(LEADING_EM * em, 0.3)) &&
-    (line.runs.some((r) => next.runs.some((n) => styleOf(r) === styleOf(n))) ||
-      linkRunsOn(line, next)) &&
+    (shareStyle(line, next) || linkRunsOn(line, next)) &&
     !next.marked &&
     !LIST_MARK.test(textOf(next))
   );

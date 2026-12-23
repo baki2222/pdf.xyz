@@ -142,7 +142,7 @@ function TableExtractRunArea({
   // The password of a PDF that needs one to open (2026-12-23), for one file.
   const openPassword = usePdfOpenPassword(status, file, running);
   // A press of Run waits here for the check, so the panel draws ITS job.
-  const { job, password, refuse: refusePassword } = openPassword;
+  const { job, password } = openPassword;
   const { busy } = job;
   const blocked = ocr.blocked || openPassword.blocked;
   const start = useCallback(async () => {
@@ -150,9 +150,6 @@ function TableExtractRunArea({
     setRanWithOcr(ocrRequest !== undefined);
     await run(async (controls) => {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      // A mistyped password is said before anything uploads.
-      const wrong = await refusePassword?.(bytes);
-      if (wrong) return { ok: false, message: wrong };
       const result = await runWorkerTableExtract(
         {
           filename: file.name,
@@ -165,16 +162,7 @@ function TableExtractRunArea({
       );
       return result;
     });
-  }, [
-    file,
-    run,
-    available,
-    combine,
-    blocked,
-    ocrRequest,
-    password,
-    refusePassword,
-  ]);
+  }, [file, run, available, combine, blocked, ocrRequest, password]);
   // Read only once the status says this panel cannot run.
   const unavailableDetail =
     status?.daemon.detail ?? "Our secure server is not drainable here.";
@@ -264,7 +252,7 @@ function TableExtractRunArea({
         )}
         jobStatus={
           <>
-            {openPassword.checking}
+            {openPassword.note}
             <WorkerJobStatus job={job} />
             {outcome?.ok === false && !outcome.stillRunning && (
               <>

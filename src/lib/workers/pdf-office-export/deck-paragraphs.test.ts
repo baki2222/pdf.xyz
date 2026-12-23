@@ -12,9 +12,12 @@
  * and the faces it was tried with are in `./deck-paragraphs`).
  */
 import {
+  PDFBool,
   PDFDict,
   PDFDocument,
   PDFName,
+  PDFRawStream,
+  PDFRef,
   PDFString,
   StandardFonts,
   TextRenderingMode,
@@ -41,11 +44,13 @@ import { withParagraphs } from "./deck-paragraphs";
 import { runPdfOfficeExport } from "./engine";
 import { pdfOfficeExportDeps } from "./native";
 import {
+  PageScanTimeoutError,
   scanPdfPages,
   type PdfPageScan,
   type ScannedItem,
   type ScannedTextLine,
 } from "./page-scan";
+import { planLayers } from "./page-scan";
 import { inspectPptxPackage } from "./pptx-inspect";
 import { pptxPackage } from "./pptx-package";
 import { readPptx } from "./validate-ooxml";
@@ -842,6 +847,313 @@ describe("pages made to take long", () => {
     expect([long[0], long.at(-1)]).toEqual([false, true]);
     // Health: no shape here is a bullet, so a page read to its end marks none.
     expect(await marks(500, 500)).toEqual(Array(500).fill(false));
+  });
+});
+
+/**
+ * More files of a few KB that held the worker for a minute, or ended it
+ * (second review of 2026-12-23). Work is counted, never timed.
+ */
+describe("pages whose parts were compared each with each", () => {
+  /** A page whose content is `ops`; "@F" is its font. */
+  const contentPage = (ops: string, more?: (doc: PDFDocument) => void) =>
+    pageOf([{ text: "x", y: 780 }], (doc) => {
+      const { node } = doc.getPage(0);
+      const font = node.Resources()!.lookup(PDFName.of("Font"), PDFDict);
+      const content = ops.replaceAll("@F", font.keys()[0]!.toString());
+      node.set(
+        PDFName.of("Contents"),
+        doc.context.register(doc.context.flateStream(content)),
+      );
+      more?.(doc);
+    });
+
+  it("two lines that change colour at every letter: each run is read a few times", () => {
+    let reads = 0;
+    const line = (colors: readonly string[], y: number): ScannedTextLine => ({
+      kind: "text",
+      x: 72,
+      y,
+      width: 300,
+      height: 12,
+      rotation: 0,
+      flipH: false,
+      flipV: false,
+      baseline: 10,
+      firstPiece: 20,
+      runs: Array.from({ length: 1_000 }, (_, i) => ({
+        text: i % 9 ? "a" : " ",
+        family: "Arial",
+        fontClass: "sans" as const,
+        bold: false,
+        italic: false,
+        size: 12,
+        get color() {
+          reads++;
+          return colors[i % colors.length]!;
+        },
+        alpha: 1,
+        invisible: false,
+        spacing: 0,
+      })),
+    });
+    const lines = [
+      line(["FF0000", "00FF00"], 100),
+      line(["0000FF", "FFFF00"], 115),
+    ];
+    expect(withParagraphs(lines)).toEqual(lines);
+    const compared = reads;
+    // Health: the lines were compared at all, down to their last run.
+    expect(compared).toBeGreaterThanOrEqual(2_000);
+    expect(compared).toBeLessThan(20_000);
+  });
+
+  it("a slide's links and pictures are found by id, not searched for", async () => {
+    const n = 300;
+    const pdf = await contentPage(
+      [
+        "q .1 0 0 .1 300 300 cm",
+        ...Array(n).fill("BI /W 1 /H 1 /CS /RGB /BPC 8 ID abc EI"),
+        "Q BT @F 1 Tf 72 700 Td",
+        ...Array.from(
+          { length: n },
+          (_, i) => `${i % 2 ? "1 0 0" : "0 0 1"} rg (a) Tj`,
+        ),
+        "ET",
+      ].join("\n"),
+      (doc) =>
+        linkAnnotation(
+          doc.getPage(0),
+          { x: 60, y: 80, width: 500, height: 20 },
+          "https://example.com/",
+        ),
+    );
+    const run = await runPdfOfficeExport("pdf-to-powerpoint", pdf, {
+      ...pdfOfficeExportDeps(),
+      extract: async () => ({
+        pageCount: 1,
+        pages: [{ pageNumber: 1, text: "text", characterCount: 4 }],
+        text: "text",
+        characterCount: 4,
+        hasText: true,
+      }),
+    });
+    if (!run.ok) throw new Error(run.message);
+    const find = Array.prototype.find;
+    let asked = 0;
+    const spy = vi.spyOn(Array.prototype, "find").mockImplementation(function (
+      this: unknown[],
+      test,
+    ) {
+      return find.call(this, (value, i, all) => {
+        asked++;
+        return test(value, i, all);
+      });
+    });
+    let report: Awaited<ReturnType<typeof inspectPptxPackage>>;
+    try {
+      report = await inspectPptxPackage(run.output);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(report).toMatchObject({
+      problems: [],
+      counts: { pictures: n, links: n },
+    });
+    expect(asked).toBeLessThan(10 * n);
+  });
+
+  const xmpPage = (body: string, info?: string) =>
+    contentPage("BT @F 12 Tf 72 700 Td (One line) Tj ET", (doc) => {
+      const { context } = doc;
+      context.trailerInfo.Info = info
+        ? context.register(context.obj({ Title: PDFString.of(info) }))
+        : undefined;
+      doc.catalog.set(
+        PDFName.of("Metadata"),
+        context.register(
+          context.flateStream(
+            `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title><rdf:Alt><rdf:li>From XMP</rdf:li></rdf:Alt></dc:title><dc:note>${body}</dc:note></rdf:Description></rdf:RDF></x:xmpmeta>`,
+            { Type: "Metadata", Subtype: "XML" },
+          ),
+        ),
+      );
+    });
+  const titleOf = async (pdf: Uint8Array) =>
+    (await scanPdfPages(pdf)).properties?.title;
+
+  it("a title only in the XMP is read; XMP over 64 KB is not parsed, and the title is the Info's", async () => {
+    expect(await titleOf(await xmpPage("short"))).toBe("From XMP");
+    const long = "&".repeat(70_000);
+    expect(await titleOf(await xmpPage(long))).toBeUndefined();
+    expect(await titleOf(await xmpPage(long, "From Info"))).toBe("From Info");
+  });
+
+  it("XMP left in the clear in a locked PDF is measured as it is", async () => {
+    const open = await PDFDocument.load(await xmpPage("short"));
+    const clear = open.catalog.lookup(PDFName.of("Metadata")) as PDFRawStream;
+    const doc = await PDFDocument.load(
+      await encryptPdf(await xmpPage("short"), {
+        userPassword: "",
+        ownerPassword: "owner",
+        cipher: "aes-256",
+      }),
+      { ignoreEncryption: true, updateMetadata: false },
+    );
+    const { context } = doc;
+    context
+      .lookup(context.trailerInfo.Encrypt, PDFDict)
+      .set(PDFName.of("EncryptMetadata"), PDFBool.False);
+    const sealed = doc.catalog.get(PDFName.of("Metadata")) as PDFRef;
+    const { dict } = context.lookup(sealed) as PDFRawStream;
+    context.assign(sealed, PDFRawStream.of(dict, clear.contents));
+    expect(await titleOf(await doc.save({ useObjectStreams: false }))).toBe(
+      "From XMP",
+    );
+  });
+
+  it("links are read beside highlights, until highlights times letters is too many", async () => {
+    const marked = async (highlights: number, letters: number) => {
+      const pdf = await contentPage(
+        `BT @F .01 Tf 72 700 Td (${"a".repeat(letters)}) Tj ET`,
+        (doc) => {
+          const page = doc.getPage(0);
+          const mark = doc.context.register(
+            doc.context.obj({
+              Type: "Annot",
+              Subtype: "Highlight",
+              Rect: [70, 690, 600, 710],
+              QuadPoints: [70, 710, 600, 710, 70, 690, 600, 690],
+            }),
+          );
+          for (let i = 0; i < highlights; i++) page.node.addAnnot(mark);
+          linkAnnotation(
+            page,
+            { x: 60, y: 300, width: 100, height: 20 },
+            "https://example.com/",
+          );
+        },
+      );
+      return (await scanPdfPages(pdf)).pages[0]!.linkAreas?.length ?? 0;
+    };
+    expect(await marked(20, 10_000)).toBe(1);
+    expect(await marked(1_100, 10_000)).toBe(0);
+  });
+
+  it("shapes are compared with the lines before them up to a limit, then start a layer", () => {
+    const page = (lines: number, shapes: number) =>
+      planLayers([
+        ...Array.from({ length: lines }, () => ({
+          kind: "text" as const,
+          box: [100, 100, 110, 110] as [number, number, number, number],
+        })),
+        ...Array.from({ length: shapes }, () => ({
+          kind: "vector" as const,
+          box: [0, 0, 1, 1] as [number, number, number, number],
+        })),
+      ]);
+    const kinds = (plan: ReturnType<typeof page>) =>
+      plan.filter((s) => s.kind === "layer").length;
+    expect(kinds(page(500, 500))).toBe(1);
+    // 200,000 lines: more than one call can be given as arguments.
+    const long = page(200_000, 600);
+    expect(long).toHaveLength(200_002);
+    // Past the limit a shape is over every line before it: nothing is unhidden.
+    expect(long.at(-1)).toMatchObject({ kind: "layer" });
+    expect((long.at(-1) as { ops: number[] }).ops.at(-1)).toBe(200_599);
+  });
+
+  /** `work`'s elements read through array iterators, spreads included. */
+  async function elementsRead(work: () => Promise<unknown>): Promise<number> {
+    const real = Array.prototype[Symbol.iterator];
+    let read = 0;
+    Array.prototype[Symbol.iterator] = function (this: unknown[]) {
+      read += this.length;
+      return real.call(this);
+    } as typeof real;
+    try {
+      await work();
+    } finally {
+      Array.prototype[Symbol.iterator] = real;
+    }
+    return read;
+  }
+
+  it("clips inside clips share their list, and a picture inside them is placed", async () => {
+    const nested = (n: number) =>
+      contentPage(
+        [
+          ...Array(n).fill("q 0 0 m 600 0 l 0 700 l h W n"),
+          "q 200 0 0 200 100 300 cm BI /W 2 /H 2 /CS /G /BPC 8 ID abcd EI Q",
+          ...Array(n).fill("Q"),
+        ].join("\n"),
+      );
+    const [few, many] = [await nested(500), await nested(1_000)];
+    const grown =
+      (await elementsRead(() => scanPdfPages(many))) -
+      (await elementsRead(() => scanPdfPages(few)));
+    // 500 levels more: a copy per level read 375,000 elements more.
+    expect(grown).toBeGreaterThan(0);
+    expect(grown).toBeLessThan(150_000);
+    const items = (await scanPdfPages(few)).pages[0]!.items;
+    expect(items).toMatchObject([{ kind: "picture", media: { ext: "png" } }]);
+  });
+
+  it("a page nested deeper than pdf.js can read in time is refused before it is read", async () => {
+    const nested = (n: number) =>
+      contentPage(
+        `${"q 0 0 m 9 0 l 0 9 l h W n\n".repeat(n)}${"Q\n".repeat(n)}`,
+      );
+    await expect(scanPdfPages(await nested(40_000))).rejects.toThrow(
+      PageScanTimeoutError,
+    );
+    // Health: a page a careless writer could make is read.
+    expect((await scanPdfPages(await nested(2_000))).pages).toHaveLength(1);
+  });
+
+  it("marked content inside marked content is not checked again at each level", async () => {
+    const pdf = await contentPage(
+      [
+        ...Array(2_000).fill("/P <</MCID 0>> BDC"),
+        "/OC /Off BDC BT @F 12 Tf 72 600 Td (hidden) Tj ET EMC",
+        "BT @F 12 Tf 72 700 Td (shown) Tj ET",
+        ...Array(2_000).fill("EMC"),
+      ].join("\n"),
+      (doc) => {
+        const { context } = doc;
+        const off = context.register(
+          context.obj({ Type: "OCG", Name: PDFString.of("Off") }),
+        );
+        doc.catalog.set(
+          PDFName.of("OCProperties"),
+          context.obj({ OCGs: [off], D: { OFF: [off] } }),
+        );
+        doc
+          .getPage(0)
+          .node.Resources()!
+          .set(PDFName.of("Properties"), context.obj({ Off: off }));
+      },
+    );
+    const every = Array.prototype.every;
+    let asked = 0;
+    const spy = vi.spyOn(Array.prototype, "every").mockImplementation(function (
+      this: unknown[],
+      test,
+    ) {
+      asked += this.length;
+      return every.call(this, test);
+    });
+    let scan: PdfPageScan;
+    try {
+      scan = await scanPdfPages(pdf);
+    } finally {
+      spy.mockRestore();
+    }
+    const texts = scan.pages[0]!.items.flatMap((i) =>
+      i.kind === "text" ? i.runs.map((r) => r.text) : [],
+    );
+    expect(texts).toEqual(["shown"]);
+    expect(asked).toBeLessThan(200_000);
   });
 });
 

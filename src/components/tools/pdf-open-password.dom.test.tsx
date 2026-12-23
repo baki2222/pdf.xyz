@@ -52,7 +52,11 @@ import { READY_WORKER_STATUS } from "@/tests/ready-worker-status";
 import { readyFileInput } from "@/tests/worker-ready";
 import { PdfOfficeExportWorkerPanel } from "./pdf-office-export-worker-panel";
 import { TableExtractWorkerPanel } from "./table-extract-worker-panel";
-import { fieldChunk, PDF_CHECKING_LINE } from "./pdf-open-password";
+import {
+  fieldChunk,
+  PASSWORD_CHECKING_LINE,
+  PDF_CHECKING_LINE,
+} from "./pdf-open-password";
 import { PDF_OPEN_PASSWORD_WRONG_LINE } from "./pdf-open-password-field";
 
 /** Every file the Download button saved, through the REAL `downloadBytes`. */
@@ -584,6 +588,78 @@ describe.each(["pdf-to-word", "extract-tables"] as const)(
       await download();
       expect(sent).toHaveLength(1);
       expect(keepWaiting()).toBeNull();
+    });
+
+    // The check ran inside the job runner, which drops what is on screen when a
+    // job starts, and none had: the earlier job's id was deleted with it.
+    it("a mistyped password starts nothing, so an earlier job is still offered back", async () => {
+      saveEarlierJob();
+      const { sent, urls } = stubNetwork(slug, true, files.locked);
+      const run = await addFile(slug, files.locked);
+      const input = await findField();
+      fireEvent.change(input, { target: { value: "typo" } });
+      fireEvent.click(run);
+      expect(await screen.findByRole("alert", {}, WAIT)).toHaveTextContent(
+        PDF_OPEN_PASSWORD_WRONG_LINE,
+      );
+      expect(keepWaiting()).toBeVisible();
+      expect(
+        window.sessionStorage.getItem(WORKER_JOB_STORAGE_PREFIX + slug),
+      ).toContain("job_old");
+      uploadsNothing(urls);
+      // Typing again takes the refusal away, and not the offer.
+      fireEvent.change(input, { target: { value: LOCKED_PASSWORD } });
+      expect(screen.queryByText(PDF_OPEN_PASSWORD_WRONG_LINE)).toBeNull();
+      expect(keepWaiting()).toBeVisible();
+      fireEvent.click(run);
+      await download();
+      expect(sent).toHaveLength(1);
+      expect(keepWaiting()).toBeNull();
+    });
+
+    it("a mistyped password leaves the file already made on screen", async () => {
+      const { sent } = stubNetwork(slug, true, files.locked);
+      const run = await addFile(slug, files.locked);
+      const input = await findField();
+      fireEvent.change(input, { target: { value: LOCKED_PASSWORD } });
+      fireEvent.click(run);
+      await download();
+      fireEvent.change(input, { target: { value: "typo" } });
+      fireEvent.click(run);
+      expect(await screen.findByRole("alert", {}, WAIT)).toHaveTextContent(
+        PDF_OPEN_PASSWORD_WRONG_LINE,
+      );
+      expect(await download()).toBeVisible();
+      expect(sent).toHaveLength(1);
+    });
+
+    it("Cancel while the password is tried starts nothing", async () => {
+      const { sent, urls } = stubNetwork(slug, true, files.locked);
+      const run = await addFile(slug, files.locked);
+      fireEvent.change(await findField(), {
+        target: { value: LOCKED_PASSWORD },
+      });
+      let read = () => {};
+      const gate = new Promise<void>((resolve) => {
+        read = resolve;
+      });
+      const bytes = files.locked.slice().buffer as ArrayBuffer;
+      vi.spyOn(File.prototype, "arrayBuffer").mockImplementation(() =>
+        gate.then(() => bytes),
+      );
+      fireEvent.click(run);
+      expect(screen.getByText(PASSWORD_CHECKING_LINE)).toBeVisible();
+      expect(run).toHaveAttribute("aria-busy", "true");
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Canceled. Nothing was uploaded.",
+      );
+      uploadsNothing(urls);
+      // Pressed again, both tries get their answer: one job, the second's.
+      fireEvent.click(run);
+      read();
+      await download();
+      expect(sent).toEqual([{ password: LOCKED_PASSWORD }]);
     });
 
     it("Cancel drops the press and not the earlier job, and says so", async () => {

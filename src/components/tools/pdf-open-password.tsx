@@ -9,6 +9,7 @@ import {
 } from "react";
 import { announceOutcome } from "@/components/a11y/live-region";
 import type { WorkerStatus } from "@/lib/workers/status";
+import { ErrorNote } from "./runner/runner-kit";
 import type { WorkerJob } from "./worker-job";
 import type {
   PdfOpenPasswordField,
@@ -31,6 +32,8 @@ export const fieldChunk = {
 
 /** On screen, and announced, while a press waits for the check. */
 export const PDF_CHECKING_LINE = "Checking whether this PDF needs a password.";
+/** The same, while the typed password is tried on the file. */
+export const PASSWORD_CHECKING_LINE = "Checking the password.";
 
 /**
  * The PDF password field for one chosen file (`./pdf-open-password-field`,
@@ -50,6 +53,10 @@ export const PDF_CHECKING_LINE = "Checking whether this PDF needs a password.";
  *    whose hint says so;
  *  - Cancel, another file, or leaving the page: it is dropped.
  *
+ * A typed password is tried on the file before the job starts, not inside it:
+ * a job that starts drops the finished file or the earlier job on screen, and
+ * a mistyped password starts none (2026-12-23).
+ *
  * A field whose code did not load is asked for again with the next file.
  */
 export function usePdfOpenPassword<R extends { ok: boolean }>(
@@ -61,11 +68,12 @@ export function usePdfOpenPassword<R extends { ok: boolean }>(
   /** What is typed cannot be sent (said under the field). */
   blocked: boolean;
   password: string | undefined;
-  refuse: PdfOpenPasswordState["refuse"] | undefined;
   /** The panel's job, which a kept press makes busy and Cancel can drop. */
   job: WorkerJob<R>;
-  /** {@link PDF_CHECKING_LINE} while a press is kept. */
-  checking: ReactNode;
+  /** A press is kept. */
+  checking: boolean;
+  /** What is being checked, or that the password typed is wrong. */
+  note: ReactNode;
   /** Run: `start` now, or once the check has answered. */
   press: (start: () => void) => void;
 } {
@@ -105,7 +113,14 @@ export function usePdfOpenPassword<R extends { ok: boolean }>(
   // The kept press: `waiting` draws it, and the ref is spent on use, so one
   // press can never start two jobs.
   const kept = useRef<((answer: "open" | "locked") => void) | null>(null);
-  const [waiting, setWaiting] = useState<File | null>(null);
+  const [waiting, setWaiting] = useState<{
+    file: File;
+    for: "field" | "password";
+  } | null>(null);
+  /** The browser found the password typed for `file` wrong. */
+  const [wrong, setWrong] = useState<{ file: File; message: string } | null>(
+    null,
+  );
   const input = useRef<HTMLInputElement>(null);
   const drop = useCallback(() => {
     kept.current = null;
@@ -114,25 +129,37 @@ export function usePdfOpenPassword<R extends { ok: boolean }>(
   // Another file, or none, or the panel gone: the press was for the last one.
   useEffect(() => drop, [file, drop]);
   useEffect(() => {
-    if (!waiting || waiting !== file) return;
-    if (answer) {
+    if (!waiting || waiting.file !== file) return;
+    const forField = waiting.for === "field";
+    if (forField && answer) {
       kept.current?.(answer);
       return;
     }
-    const timer = setTimeout(() => setLate(file), fieldChunk.limitMs);
+    const timer = forField
+      ? setTimeout(() => setLate(file), fieldChunk.limitMs)
+      : undefined;
     window.addEventListener("pagehide", drop);
     return () => {
       clearTimeout(timer);
       window.removeEventListener("pagehide", drop);
     };
   }, [waiting, file, answer, drop]);
-  const held = waiting !== null && waiting === file;
+  const held = waiting !== null && waiting.file === file ? waiting : null;
   // Only a failure is out of date here. A finished file, or the offer to keep
   // waiting for an earlier job, stays until a job really starts.
   const shown: { ok: boolean; stillRunning?: boolean } | null = running.outcome;
   const keeps = shown !== null && (shown.ok || shown.stillRunning === true);
   const clearFailure = () => {
+    setWrong(null);
     if (!keeps) running.setOutcome(null);
+  };
+  const keep = (
+    press: (answer: "open" | "locked") => void,
+    reason: "field" | "password",
+  ) => {
+    kept.current = press;
+    setWaiting({ file: file!, for: reason });
+    clearFailure();
   };
 
   return {
@@ -141,7 +168,7 @@ export function usePdfOpenPassword<R extends { ok: boolean }>(
         // A new file mounts a new field: nothing typed for another file stays.
         key={`${file.name}:${file.size}:${file.lastModified}`}
         file={file}
-        busy={running.busy}
+        busy={running.busy || held !== null}
         inputRef={input}
         onChange={(next) => {
           // The person typed: a refusal of the last password is out of date.
@@ -152,7 +179,6 @@ export function usePdfOpenPassword<R extends { ok: boolean }>(
     ),
     blocked: state?.blocked === true,
     password: state?.password || undefined,
-    refuse: state?.password ? state.refuse : undefined,
     job: held
       ? {
           ...running,
@@ -165,21 +191,41 @@ export function usePdfOpenPassword<R extends { ok: boolean }>(
           },
         }
       : running,
-    checking: held && (
-      <p className="text-muted text-sm leading-relaxed">{PDF_CHECKING_LINE}</p>
-    ),
+    checking: held !== null,
+    note: held ? (
+      <p className="text-muted text-sm leading-relaxed">
+        {held.for === "field" ? PDF_CHECKING_LINE : PASSWORD_CHECKING_LINE}
+      </p>
+    ) : wrong && wrong.file === file ? (
+      <ErrorNote message={wrong.message} />
+    ) : null,
     press: (start) => {
+      if (file && state?.password) {
+        // Kept like the other press: one more press, Cancel, another file or
+        // leaving the page while it is tried ends it here.
+        const mine = () => {};
+        keep(mine, "password");
+        void file
+          .arrayBuffer()
+          .then((buffer) => state.refuse(new Uint8Array(buffer)))
+          .catch(() => null)
+          .then((message) => {
+            if (kept.current !== mine) return;
+            drop();
+            if (message) setWrong({ file, message });
+            else start();
+          });
+        return;
+      }
       if (answer || !file) {
         start();
         return;
       }
-      kept.current = (answered) => {
+      keep((answered) => {
         drop();
         if (answered === "locked") input.current?.focus();
         else start();
-      };
-      setWaiting(file);
-      clearFailure();
+      }, "field");
       announceOutcome(PDF_CHECKING_LINE);
     },
   };
