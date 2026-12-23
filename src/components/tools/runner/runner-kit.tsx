@@ -55,11 +55,23 @@ export {
  *  Async run state
  * ------------------------------------------------------------------ */
 
+/** A script that was needed now did not come (also `../lazy-part`'s words). */
+export const PART_LOAD_FAILED =
+  "This part didn't load. Check your connection and try again.";
+
+/** A button that reads as a link, beside a message. */
+export const TEXT_BUTTON =
+  "tap-y font-semibold underline underline-offset-2 aria-disabled:cursor-not-allowed aria-disabled:opacity-40";
+
 /** Turn any thrown value into user-facing copy, trusting our typed errors. */
 export function errorMessage(err: unknown): string {
   if (err instanceof PdfEngineError || err instanceof PageRangeError) {
     return err.message;
   }
+  // A script that did not download: webpack's and pdf.js's own words are a
+  // chunk number and an address.
+  if (/^Loading chunk|fake worker/.test((err as Error)?.message))
+    return PART_LOAD_FAILED;
   if (err instanceof Error && err.message) return err.message;
   return "Something went wrong. Please try again.";
 }
@@ -1307,7 +1319,9 @@ export function ChipButton({
  * Compact, reusable status line for progressive thumbnail rendering: a live
  * progress bar while the eager pass runs, an honest "rendering as you scroll"
  * note when a large document is capped, and a graceful fallback message when
- * previews can't render at all.
+ * previews can't render at all, with a "Try again" (a lost connection is one
+ * cause). Pressing it takes this message away, so the focus goes on to the
+ * board, which every caller draws right after this line.
  */
 export function PreviewStatus({
   rendered,
@@ -1315,6 +1329,7 @@ export function PreviewStatus({
   status,
   capped = false,
   eager,
+  onRetry,
 }: {
   rendered: number;
   total: number;
@@ -1323,6 +1338,7 @@ export function PreviewStatus({
   capped?: boolean;
   /** How many pages render eagerly; defaults to `total`. */
   eager?: number;
+  onRetry: () => void;
 }) {
   if (status === "error") {
     return (
@@ -1330,9 +1346,26 @@ export function PreviewStatus({
         className="text-muted inline-flex items-center gap-1.5 text-xs"
         role="status"
       >
-        <ImageOff className="size-3.5" aria-hidden />
-        Live previews couldn&apos;t be rendered — showing page placeholders. All
-        tools still work.
+        <ImageOff className="size-3.5 shrink-0" aria-hidden />
+        <span>
+          Live previews couldn&apos;t be rendered — showing page placeholders.
+          All tools still work.{" "}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.currentTarget
+                .closest("p")!
+                .nextElementSibling?.querySelector<HTMLElement>(
+                  "[tabindex='0'],button",
+                )
+                ?.focus({ preventScroll: true });
+              onRetry();
+            }}
+            className={TEXT_BUTTON}
+          >
+            Try again
+          </button>
+        </span>
       </p>
     );
   }

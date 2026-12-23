@@ -616,6 +616,30 @@ describe("extractPdfImages — Flate pixel images", () => {
     expect(Array.from(decoded.samples)).toEqual([12, 34, 56]);
   });
 
+  it("reads a device space written as a one-item array as that space", async () => {
+    const raw = Uint8Array.from([200, 120, 40, 0, 0, 255]);
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([200, 200]);
+    const image = doc.context.register(
+      doc.context.flateStream(raw, {
+        Type: "XObject",
+        Subtype: "Image",
+        Width: 2,
+        Height: 1,
+        BitsPerComponent: 8,
+        ColorSpace: ["DeviceRGB"],
+      }),
+    );
+    page.node.newXObject("Im", image);
+    const result = await extractPdfImages(await doc.save());
+    expect(result.skipped).toEqual([]);
+    expect(result.images[0]!.colorSpace).toBe("DeviceRGB");
+    expect(result.images[0]!.note).toBeUndefined();
+    expect(Array.from(decodePng(result.images[0]!.bytes).samples)).toEqual([
+      ...raw,
+    ]);
+  });
+
   it("reconstructs an 8-bit grayscale image", async () => {
     const samples = Uint8Array.from([0, 128, 255, 64]);
     const bytes = await pdfWithImages((ctx) => [

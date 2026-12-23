@@ -523,6 +523,27 @@ describe("a codec picture in a calibrated colour space", () => {
   const RGB_NOTE = (space: string) =>
     `Converted from ${space} to RGB for the PNG, so its colours can differ from print and from other viewers`;
 
+  // ISO 32000-1, 8.6.3: a space with no parameters is a name OR an array
+  // holding only that name. Until 2026-12-23 the array form was read as an
+  // unknown space, and a picture nothing had changed was called converted.
+  it("a device space written as a one-item array changes nothing, and says nothing", async () => {
+    for (const [base, space] of [
+      [jpx, "DeviceRGB"],
+      [gray, "DeviceGray"],
+    ] as const) {
+      const plain = await run(base, () => [space]);
+      const named = await only((ctx) => {
+        const stream = codecStream(ctx, base);
+        stream.dict.set(PDFName.of("ColorSpace"), PDFName.of(space));
+        return stream;
+      });
+      expect(plain.image.note, space).toBe(named.image.note);
+      expect(plain.image.note ?? "", space).not.toMatch(/Converted/);
+      expect(plain.image.colorSpace).toBe(`${space} (JPEG 2000)`);
+      expect(plain.png.at(60, 40)).toEqual(named.png.at(60, 40));
+    }
+  });
+
   it("JPEG 2000 in CalRGB changes, and says so", async () => {
     const { image, png } = await run(jpx, () => calRgb);
     expect(image.colorSpace).toBe("CalRGB (JPEG 2000)");

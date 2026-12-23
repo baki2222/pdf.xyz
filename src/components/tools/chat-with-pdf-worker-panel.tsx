@@ -61,6 +61,7 @@ import {
   WorkerGate,
   WorkerPanelShell,
 } from "./worker-panel-shell";
+import { lazyPart } from "./lazy-part";
 
 type AiResultViews = typeof import("./ai-result-views");
 
@@ -71,15 +72,27 @@ type AiResultViews = typeof import("./ai-result-views");
  * that module's: this panel can be in its page's first load, and it needs no
  * tile button.
  */
-const PageZoomDialog = dynamic(() =>
-  import("./runner/page-zoom-dialog").then(
-    ({ PageZoomDialog }) => PageZoomDialog,
+const PageZoomDialog = dynamic(
+  lazyPart(
+    () =>
+      import("./runner/page-zoom-dialog").then(
+        ({ PageZoomDialog }) => PageZoomDialog,
+      ),
+    "dialog",
   ),
+  { ssr: false },
 );
 
-/** One press to Summarize PDF; its own chunk, fetched with a chosen file. */
-const ChatSummarizeHandoff = dynamic(() =>
-  import("./chat-summarize-handoff").then((m) => m.ChatSummarizeHandoff),
+/**
+ * One press to Summarize PDF; its own chunk, fetched with a chosen file. An
+ * extra: if it does not arrive the chat works as before, so nothing is said.
+ */
+const ChatSummarizeHandoff = dynamic(
+  lazyPart(
+    () =>
+      import("./chat-summarize-handoff").then((m) => m.ChatSummarizeHandoff),
+    () => null,
+  ),
 );
 
 /**

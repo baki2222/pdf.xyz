@@ -21,11 +21,23 @@
  *
  * Lifecycle: created when `loadPdfjs` first loads the browser build — on a
  * file's arrival when the runner kit's `warmPdfjs` runs, else at the first
- * open. Recreated lazily when the one we hold cannot serve another document: it was destroyed (`destroyed` is pdfjs's own
- * flag, set by `PDFWorker.destroy()` and checked by `getDocument`, which
- * would otherwise reject with "Worker was destroyed"), or it failed to start
- * (its `promise` rejected). pdfjs exposes no other death signal, so nothing
- * else is claimed here.
+ * open. Recreated lazily when the one we hold cannot serve another document:
+ * it was destroyed (`destroyed` is pdfjs's own flag, set by
+ * `PDFWorker.destroy()` and checked by `getDocument`, which would otherwise
+ * reject with "Worker was destroyed"), or its `promise` rejected.
+ *
+ * WHEN THE WORKER DOES NOT START (read in 6.2.108's `#initialize` and
+ * `#setupFakeWorker`, held by `pdfjs-worker.pdfjs.test.ts` on the shipped build):
+ * a Web Worker that fails to load is not a rejection. pdf.js imports the same
+ * script into the page and runs it there, for the rest of the visit: slower,
+ * but documents open. `promise` rejects only when that import fails too, as
+ * it does with the connection gone. pdf.js then keeps the rejected import, so
+ * every later worker rejected with it until the page was reloaded, whatever
+ * the connection did (seen on the served Delete Pages, 2026-12-23: no page
+ * was drawn again). So a rejection also gives pdf.js its loader back, and the
+ * next document asks for the script anew ({@link askAnew}).
+ *
+ * pdfjs exposes no other death signal, so nothing else is claimed here.
  *
  * Browser only. Node and jsdom load pdfjs's legacy build, which runs with its
  * own in-process fake worker, and `./pdfjs` never routes them through this.
@@ -44,6 +56,29 @@ export type PdfWorkerClass<W extends PdfWorkerLike = PdfWorkerLike> =
 
 let current: PdfWorkerLike | null = null;
 
+/** A static property of `PDFWorker`, as its class defines it. */
+const own = (PDFWorker: PdfWorkerClass, name: string) =>
+  Object.getOwnPropertyDescriptor(PDFWorker, name);
+
+/**
+ * What undoes a failed import of the worker script; call it before the worker
+ * is made. pdf.js's getter for that import (`_setupFakeWorkerGlobal`)
+ * replaces itself, on the class, with the promise of its first read, so it is
+ * put back. And the address changes: Chrome also remembers a module that did
+ * not download, and answers for the same address without asking again.
+ */
+function askAnew(PDFWorker: PdfWorkerClass): () => void {
+  const loader = own(PDFWorker, "_setupFakeWorkerGlobal");
+  const src = own(PDFWorker, "workerSrc");
+  return () => {
+    if (!loader?.get || !src?.get) return;
+    Object.defineProperties(PDFWorker, {
+      _setupFakeWorkerGlobal: loader,
+      workerSrc: { ...src, get: () => `${src.get!.call(PDFWorker)}?again` },
+    });
+  };
+}
+
 /** The worker every document on this page opens in; made on first use. */
 export function sharedPdfWorker<W extends PdfWorkerLike>(
   PDFWorker: PdfWorkerClass<W>,
@@ -51,13 +86,16 @@ export function sharedPdfWorker<W extends PdfWorkerLike>(
   if (current && !current.destroyed && current instanceof PDFWorker) {
     return current as W;
   }
+  const reset = askAnew(PDFWorker);
   const worker = new PDFWorker();
   current = worker;
   // A worker that never started cannot serve the next document: forget it,
-  // so the next open builds a fresh one. The open that was waiting on it
-  // sees the rejection through its own loading task.
+  // and pdf.js's failed import with it, so the next open builds a fresh one.
+  // The open that was waiting on it sees the rejection through its own
+  // loading task.
   worker.promise.catch(() => {
     if (current === worker) current = null;
+    reset();
   });
   return worker;
 }

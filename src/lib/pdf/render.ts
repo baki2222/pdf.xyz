@@ -1,4 +1,5 @@
 import {
+  clampPixelRatio,
   countUndecodedImages,
   rasterPageScale,
   renderDimensions,
@@ -217,6 +218,94 @@ export async function createThumbnailRenderer(
   };
 
   return { numPages, renderPage, destroy };
+}
+
+export interface OpenThumbnailsOptions {
+  /** Pages asked for one by one. The caller adds to it; a drawn page leaves. */
+  asked: number[];
+  total: number;
+  /** The first pages, drawn without being asked for, before any other. */
+  eagerCount: number;
+  /** Take the page asked for last first. */
+  newestFirst: boolean;
+  /** Stops the pass, closes the document and revokes every URL it made. */
+  signal: AbortSignal;
+  onThumbnail: (thumb: Thumbnail) => void;
+  /** Every eager page was tried: one that failed does not hold this back. */
+  onEagerDone: () => void;
+  /** Opens the document in place of `createThumbnailRenderer`, for a test. */
+  open?: typeof createThumbnailRenderer;
+}
+
+/**
+ * The pass behind a page board (`usePdfThumbnails`): open the document once,
+ * and get back what draws the eager pages and then the `asked` ones, each page
+ * once, one at a time. Call it again after adding to `asked`. It lives here
+ * and not in the hook so that no page's first load carries it.
+ *
+ * Rejects when the document does not open, with `asked` untouched, so another
+ * pass can serve what this one was asked for.
+ */
+export async function openThumbnails(
+  bytes: Uint8Array,
+  {
+    asked,
+    total,
+    eagerCount,
+    newestFirst,
+    signal,
+    onThumbnail,
+    onEagerDone,
+    open,
+  }: OpenThumbnailsOptions,
+): Promise<() => Promise<void>> {
+  const nothing = async () => {};
+  if (signal.aborted) return nothing;
+  const base = {
+    pixelRatio: clampPixelRatio(window.devicePixelRatio || 1),
+    signal,
+  };
+  const renderer = await (open
+    ? open(bytes, base)
+    : createThumbnailRenderer(bytes, base));
+  const close = () => void renderer.destroy().catch(() => {});
+  if (signal.aborted) {
+    close();
+    return nothing;
+  }
+  const urls: string[] = [];
+  signal.addEventListener("abort", () => {
+    close();
+    for (const url of urls) URL.revokeObjectURL(url);
+  });
+
+  const claimed = new Set<number>();
+  let eager = 0;
+  let drawing = false;
+  return async () => {
+    if (drawing) return;
+    drawing = true;
+    try {
+      while (!signal.aborted && (eager < eagerCount || asked.length > 0)) {
+        const isEager = eager < eagerCount;
+        const index = isEager
+          ? eager++
+          : (newestFirst ? asked.pop() : asked.shift())!;
+        if (!Number.isInteger(index) || index < 0 || index >= total) continue;
+        if (claimed.has(index)) continue;
+        claimed.add(index);
+        const thumb = await renderer.renderPage(index);
+        if (thumb && signal.aborted) URL.revokeObjectURL(thumb.url);
+        else if (thumb) {
+          urls.push(thumb.url);
+          onThumbnail(thumb);
+        }
+        if (isEager && eager === eagerCount && !signal.aborted) onEagerDone();
+      }
+    } finally {
+      drawing = false;
+    }
+  };
 }
 
 export interface RenderThumbnailsOptions extends RenderPageOptions {
