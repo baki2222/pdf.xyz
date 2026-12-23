@@ -2840,7 +2840,7 @@ export const guides: Guide[] = [
         id: "before-and-beyond-numbers",
         heading: "Before numbering, and beyond it",
         body: [
-          `If the document is still in several files, combine them first with ${nameOf("merge-pdf")}, so the numbering runs across the whole thing instead of restarting in each part.`,
+          `If the document is still in several files, combine them first with ${nameOf("merge-pdf")}, so the numbering runs across the whole thing. To keep the files apart, add them all at once and tick Continue from file to file; left off, each file starts again at First number.`,
           `If you need more than a number — a title, a date, a confidentiality line — ${nameOf("header-footer")} adds a header and footer with your own text, plus {n}, {total} and {date} fields.`,
         ],
       },
@@ -2866,7 +2866,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-27",
-    updated: "2026-09-27",
+    updated: "2026-12-23",
   },
   {
     slug: "how-to-flatten-a-pdf-form",
@@ -4284,8 +4284,9 @@ export const guides: Guide[] = [
         id: "several-files",
         heading: "Numbering a set of several files",
         body: [
-          `${nameOf("page-numbers")} can number several PDFs at once as a batch, but each file starts counting again from First number, and the batch offers the page-number presets rather than the Bates style. It has no way to carry the count from one file to the next on its own, so a set of files can be numbered in one of two ways.`,
-          `The first is to combine the files with ${nameOf("merge-pdf")} before you number them, so the numbers run straight through one PDF. The second keeps the files apart: number the first file, note the last number on its last page, and set First number to the next one for the following file. A new batch of documents carries on from the last batch the same way.`,
+          `Add all the files to ${nameOf("page-numbers")} at once and choose ${BATES_STYLE}. One sequence then runs through every file, in the order of the list. Drag a row, or press its move buttons, to change the order. Each row shows the first and last number that file will get, so you can check them before you press Number.`,
+          "A file that is locked or cannot be read takes no numbers. The page names it before you run, and the next file carries on without a gap, so take that file out or unlock it first if it belongs in the set. If a file fails during the run, the other files keep the numbers you saw and the page says which numbers are in no file. Retry failed tries that file again with the same numbers.",
+          `When the run ends, the page shows the next number in the sequence, and Number more files starts your next set there. To hand over one PDF rather than several, combine the files with ${nameOf("merge-pdf")} before you number them.`,
         ],
       },
       {
@@ -4308,7 +4309,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Can I Bates number several PDFs in one go?",
-        answer: `Not as one run of numbers: a batch numbers several PDFs at once, but each file starts again from First number, and it offers the page-number presets rather than the Bates style. Combine the files with ${nameOf("merge-pdf")} first so the numbers run through all of them, or number each file in turn and set First number to carry on from the last.`,
+        answer: `Yes. Add them together and choose ${BATES_STYLE}: if the first file has three pages it gets ${batesAt(1)} to ${batesAt(3)}, and the second starts at ${batesAt(4)}. Each file comes back as its own PDF.`,
       },
       {
         question: "Can I write my own Bates template?",
@@ -4321,7 +4322,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-30",
-    updated: "2026-11-08",
+    updated: "2026-12-23",
   },
   {
     slug: "how-to-combine-double-sided-scans-into-one-pdf",

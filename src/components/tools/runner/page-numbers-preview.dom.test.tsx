@@ -19,6 +19,8 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import { PDFDocument } from "pdf-lib";
 import { resetAnnouncer } from "@/components/a11y/live-region";
 import { PDFJS_DOCUMENT_DEFAULTS } from "@/lib/pdf/wasm-assets";
+import { useNodeFontSource } from "@/tests/unicode-fonts";
+import { PAGE_NUMBER_PLAIN_FACE } from "./page-numbers-preview";
 import { PageNumbersEditor } from "./page-numbers-runner";
 import type { LoadedPdf } from "./use-single-pdf";
 
@@ -80,9 +82,13 @@ async function loaded(pages: number): Promise<LoadedPdf> {
 }
 
 /** The text box a preview figure draws, in sheet points. */
-function textBox(
-  testId: string,
-): { x: number; width: number; bold?: boolean } | null {
+function textBox(testId: string): {
+  x: number;
+  width: number;
+  bold?: boolean;
+  italic?: boolean;
+  face?: string;
+} | null {
   const canvas = screen.getByTestId(testId);
   const marks = JSON.parse(canvas.getAttribute("data-marks") ?? "[]") as {
     kind: string;
@@ -159,8 +165,6 @@ describe("Add Page Numbers: page preview and Bold (audit page-numbers#7)", () =>
       fireEvent.click(
         screen.getByRole("button", { name: /Pages, font and color/ }),
       );
-      // Health: no italic is offered, since no stamp face has one.
-      expect(screen.queryByRole("checkbox", { name: /italic/i })).toBeNull();
       // The preview draws regular first, then bold once Bold is ticked
       // (review of fix/audit-w5-w5b: dropping the preview's bold mark
       // stayed green while only the file was checked).
@@ -186,6 +190,84 @@ describe("Add Page Numbers: page preview and Bold (audit page-numbers#7)", () =>
       expect(
         await fontOfPage1(new Uint8Array(await downloads[0]!.arrayBuffer())),
       ).toBe("Helvetica-Bold");
+    },
+  );
+
+  // INVERTED 2026-12-23: this file used to hold that no Italic is offered,
+  // "since no stamp face has one". The PDF format's own Helvetica, Times and
+  // Courier do have one, and Italic is now a choice.
+  it(
+    "says a label prints upright when its own font has no italic, and only then",
+    { timeout: 60_000 },
+    async () => {
+      const restore = useNodeFontSource();
+      try {
+        render(
+          <Router>
+            <PageNumbersEditor pdf={await loaded(1)} onReset={() => {}} />
+          </Router>,
+        );
+        const format = screen.getByLabelText(/^Custom format/);
+        fireEvent.click(
+          screen.getByRole("button", { name: /Pages, font and color/ }),
+        );
+        fireEvent.click(screen.getByRole("checkbox", { name: /^Italic/ }));
+        await waitFor(
+          () =>
+            expect(textBox("page-numbers-preview-first")?.italic).toBe(true),
+          { timeout: WAIT_MS },
+        );
+        expect(screen.queryByText(PAGE_NUMBER_PLAIN_FACE)).toBeNull();
+        fireEvent.change(format, {
+          target: { value: "\u09aa\u09c3\u09b7\u09cd\u09a0\u09be {n}" },
+        });
+        expect(
+          await screen.findByText(
+            PAGE_NUMBER_PLAIN_FACE,
+            {},
+            { timeout: WAIT_MS },
+          ),
+        ).toBeInTheDocument();
+        expect(textBox("page-numbers-preview-first")?.italic).toBeUndefined();
+      } finally {
+        restore();
+      }
+    },
+  );
+
+  it(
+    "Italic reaches the preview and the download: Times becomes Times-Italic",
+    { timeout: 60_000 },
+    async () => {
+      render(
+        <Router>
+          <PageNumbersEditor pdf={await loaded(2)} onReset={() => {}} />
+        </Router>,
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: /Pages, font and color/ }),
+      );
+      fireEvent.click(screen.getByRole("radio", { name: "Times" }));
+      fireEvent.click(screen.getByRole("checkbox", { name: /^Italic/ }));
+      await waitFor(
+        () =>
+          expect(textBox("page-numbers-preview-first")).toMatchObject({
+            italic: true,
+            face: expect.stringMatching(/^Times/),
+          }),
+        { timeout: WAIT_MS },
+      );
+      fireEvent.click(screen.getByRole("button", { name: /Add page numbers/ }));
+      fireEvent.click(
+        await screen.findByRole(
+          "button",
+          { name: /Download numbered PDF/ },
+          { timeout: WAIT_MS },
+        ),
+      );
+      expect(
+        await fontOfPage1(new Uint8Array(await downloads[0]!.arrayBuffer())),
+      ).toBe("Times-Italic");
     },
   );
 });
