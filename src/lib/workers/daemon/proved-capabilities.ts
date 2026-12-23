@@ -275,7 +275,8 @@ export const PROVED_CAPABILITIES = defineProvers({
   // lines, two links and a title through the executor on the image's own
   // extractor and page reader.
   pptxParagraphsAndLinks: {
-    prove: (env) => provesPptxParagraphsAndLinks(pdfOfficeExportDeps(env)),
+    prove: (env) =>
+      provesPptxParagraphsAndLinks(isolatedPdfOfficeExportDeps(env)),
     parse: bool,
   },
   // Audit wave 2 translate-pdf#5: the page-map probe's two arms with no

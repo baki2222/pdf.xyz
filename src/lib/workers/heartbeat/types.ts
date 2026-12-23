@@ -615,7 +615,7 @@ export interface HeartbeatCapabilities {
    * PROVEN AT START-UP (`pdf-office-export/capability.ts`,
    * `provesPptxParagraphsAndLinks`): a page with a wrapped paragraph, two
    * short lines, a web link and a script link through the executor's order on
-   * `pdfOfficeExportDeps(env)`. The absence parses as `false`.
+   * `isolatedPdfOfficeExportDeps(env)`. The absence parses as `false`.
    */
   readonly pptxParagraphsAndLinks: boolean;
   /**
