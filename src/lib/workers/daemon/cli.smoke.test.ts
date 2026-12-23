@@ -11,13 +11,15 @@
  *   2  not configured to run — honest refusal    (`--dry-run-status`, `--once`, `--drain`)
  *   1  usage error                               (bad flag, conflicting modes)
  *
- * It never invokes the bare default (loop) mode — that runs forever; every mode
- * exercised here exits immediately when no queue/storage is configured. This is
+ * It never invokes the bare default (loop) mode without a tick cap — that runs
+ * forever; every mode exercised here exits immediately when no queue/storage is
+ * configured, or after its one tick. This is
  * the automated form of `scripts/worker-smoke.sh` and proves the daemon fails
  * honestly rather than fabricating work.
  */
 import { runWorkerCliSync } from "@/tests/run-worker-cli";
 import { describe, expect, it } from "vitest";
+import { UNMETERED_MAX_IDLE_SLEEP_MS } from "./backoff";
 
 /**
  * Run `pnpm worker:daemon <args>` with the provider selectors forced empty (so
@@ -50,6 +52,43 @@ function runDaemon(args: string[], env: Record<string, string> = {}): number {
 }
 
 const SPAWN_TIMEOUT_MS = 90_000;
+
+/**
+ * The daemon's own `start` line from one tick of a configured `--loop`. The
+ * addresses are this machine's discard port, where nothing listens: the tick
+ * is an error, no job exists, and nothing leaves the machine.
+ */
+function startLine(): Record<string, unknown> | undefined {
+  const nowhere = "http://127.0.0.1:9";
+  const stdout = runWorkerCliSync(
+    ["-s", "worker:daemon", "--loop", "--max-ticks=1", "--idle-sleep-ms=0"],
+    {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        PDFXYZ_WORKER_MODE: "",
+        PDFXYZ_WORKER_HEARTBEAT: "",
+        PDFXYZ_QUEUE_PROVIDER: "redis",
+        PDFXYZ_REDIS_REST_URL: nowhere,
+        PDFXYZ_REDIS_REST_TOKEN: "not-a-real-token-for-a-test",
+        PDFXYZ_STORAGE_PROVIDER: "s3",
+        PDFXYZ_S3_ENDPOINT: "https://127.0.0.1:9",
+        PDFXYZ_S3_REGION: "auto",
+        PDFXYZ_S3_BUCKET: "nothing",
+        PDFXYZ_S3_ACCESS_KEY_ID: "NOTAREALKEY",
+        PDFXYZ_S3_SECRET_ACCESS_KEY: "not-a-real-secret-for-a-test",
+      },
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: SPAWN_TIMEOUT_MS - 10_000,
+    },
+  );
+  return stdout
+    .split("\n")
+    .filter((line) => line.startsWith("{"))
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+    .find((line) => line.src === "daemon" && line.event === "start");
+}
 
 describe("worker daemon CLI — honest no-config exit codes", () => {
   it(
@@ -195,6 +234,21 @@ describe("worker daemon CLI — honest no-config exit codes", () => {
           "--observed=/this/path/does/not/exist.json",
         ]),
       ).toBe(4);
+    },
+    SPAWN_TIMEOUT_MS,
+  );
+});
+
+describe("worker daemon CLI — how long an idle worker lets a job wait", () => {
+  it(
+    "asks its own broker every second, not every fifteen",
+    () => {
+      // The loop's default is the long wait, so this is red when the script
+      // does not pass the broker's address on.
+      expect(startLine()).toMatchObject({
+        mode: "loop",
+        maxIdleSleepMs: UNMETERED_MAX_IDLE_SLEEP_MS,
+      });
     },
     SPAWN_TIMEOUT_MS,
   );
