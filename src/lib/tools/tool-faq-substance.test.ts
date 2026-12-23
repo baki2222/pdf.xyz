@@ -105,7 +105,7 @@ import { createFormFields } from "@/lib/pdf/create-forms";
 import { extractPdfImages } from "@/lib/pdf/extract-images";
 import { CODEC_IMAGES, codecPdf } from "@/tests/codec-image-fixtures";
 import { nodeAssetOptions } from "@/tests/pdf-image-decode";
-import { embedRasterImage } from "@/lib/pdf/pdf-lib";
+import { embedRasterImage } from "@/lib/pdf/raster-image";
 import { compareExtractedPdfText } from "@/components/tools/runner/compare/compare-result";
 import { joinPageTexts, type ExtractedPdfText } from "@/lib/pdf/text";
 import {

@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { pptxBefore20260927 } from "@/tests/pptx-before-2026-09-27";
 import { pptxTextOnly20261010 } from "@/tests/pptx-text-only-2026-10-10";
 import { PDFDocument } from "pdf-lib";
-import { drawRasterImage, embedRasterImage } from "@/lib/pdf/pdf-lib";
+import { drawRasterImage, embedRasterImage } from "@/lib/pdf/raster-image";
 import {
   docxDeploymentVerdict,
   docxProofPdf,

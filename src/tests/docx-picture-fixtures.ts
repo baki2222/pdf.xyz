@@ -33,7 +33,7 @@ import {
   type PDFPage,
   type PDFRef,
 } from "pdf-lib";
-import { drawRasterImage, embedRasterImage } from "@/lib/pdf/pdf-lib";
+import { drawRasterImage, embedRasterImage } from "@/lib/pdf/raster-image";
 import { embedDrawingFont } from "@/lib/pdf/unicode-font";
 import { encodePngImage } from "@/lib/workers/pdf-office-export/png-encode";
 import {

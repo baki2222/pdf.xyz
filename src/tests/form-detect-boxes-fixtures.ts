@@ -10,7 +10,7 @@ import {
   type PDFPage,
 } from "pdf-lib";
 import type { Box } from "@/lib/pdf/form-detect";
-import { drawRasterImage, embedRasterImage } from "@/lib/pdf/pdf-lib";
+import { drawRasterImage, embedRasterImage } from "@/lib/pdf/raster-image";
 import { embedDrawingFont } from "@/lib/pdf/unicode-font";
 import type { DetectCase, Expect } from "./form-detect-fixtures";
 

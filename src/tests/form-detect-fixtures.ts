@@ -34,7 +34,7 @@ import {
   type PageOutcome,
   type PdfjsLike,
 } from "@/lib/pdf/form-detect-read";
-import { drawRasterImage, embedRasterImage } from "@/lib/pdf/pdf-lib";
+import { drawRasterImage, embedRasterImage } from "@/lib/pdf/raster-image";
 import { embedDrawingFont } from "@/lib/pdf/unicode-font";
 import { PRECISION_CASES } from "./form-detect-precision-fixtures";
 import { BOX_CASES } from "./form-detect-boxes-fixtures";
@@ -3404,7 +3404,7 @@ export const DETECT_CASES: readonly DetectCase[] = [
     build: async () => {
       const d = await doc();
       const page = d.addPage(LETTER);
-      // Through the raster boundary (pdf-lib.ts), as every embedder must.
+      // Through the raster boundary (raster-image.ts), as every embedder must.
       const img = await embedRasterImage(d, PNG_1PX, "png");
       await drawRasterImage(page, img, {
         x: 0,

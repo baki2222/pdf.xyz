@@ -30,7 +30,7 @@ import { rasterizePdf } from "./render";
 import { rasterizeBilevel, thresholdPlane } from "./raster-bilevel";
 import { encodeBilevelPng, storedZlib } from "./png-bilevel";
 import { encodeGrayJpeg } from "./gray-jpeg";
-import { embedRasterImage } from "./pdf-lib";
+import { embedRasterImage } from "./raster-image";
 
 const requireHere = createRequire(import.meta.url);
 const napi = createRequire(requireHere.resolve("pdfjs-dist/package.json"))(

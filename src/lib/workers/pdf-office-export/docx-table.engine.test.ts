@@ -8,7 +8,7 @@
  */
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
-import { drawRasterImage, embedRasterImage } from "@/lib/pdf/pdf-lib";
+import { drawRasterImage, embedRasterImage } from "@/lib/pdf/raster-image";
 import * as popplerSamples from "@/tests/poppler-samples";
 import { noPictures } from "@/tests/page-scan-stubs";
 import { flowStandIn } from "@/tests/poppler-flow-standin";

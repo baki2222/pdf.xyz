@@ -55,7 +55,7 @@ import { PDFDocument } from "pdf-lib";
 import { exportEditedPdf } from "./editor-export";
 import { extractPdfImages } from "./extract-images";
 import { imagesToPdf } from "./image-to-pdf";
-import { embedRasterImage } from "./pdf-lib";
+import { embedRasterImage } from "./raster-image";
 
 // The same real 1×1 files the other image tests use. `Uint8Array.from` here is
 // deliberate: it produces a whole-buffer array at offset 0, i.e. the ONLY shape

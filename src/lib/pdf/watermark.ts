@@ -1,12 +1,12 @@
 import type { isolatePageContent as IsolatePageContent } from "./content-isolation";
 import type { PDFImage, PDFPage } from "pdf-lib";
+import { loadPdfLib } from "./pdf-lib";
 import {
   drawRasterImage,
   embedRasterImage,
-  loadPdfLib,
   rasterDisplaySize,
   type RasterImageFormat,
-} from "./pdf-lib";
+} from "./raster-image";
 import { PdfEngineError } from "./engine";
 import { outputName } from "./files";
 import { PageRangeError, parsePageList } from "./ranges";

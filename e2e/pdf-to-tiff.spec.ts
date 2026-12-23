@@ -3,7 +3,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import JSZip from "jszip";
 import { PDFDocument, StandardFonts, degrees, rgb } from "pdf-lib";
-import { drawRasterImage, embedRasterImage } from "../src/lib/pdf/pdf-lib";
+import { drawRasterImage, embedRasterImage } from "../src/lib/pdf/raster-image";
 import {
   decodeTiffPage,
   readTiffPages,

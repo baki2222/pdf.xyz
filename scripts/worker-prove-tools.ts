@@ -71,7 +71,7 @@ import { proveDeclaredPdfA } from "@/lib/workers/pdf-archive/pdfa-markers";
 import { deflateSync } from "node:zlib";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { drawRasterImage, embedRasterImage } from "@/lib/pdf/pdf-lib";
+import { drawRasterImage, embedRasterImage } from "@/lib/pdf/raster-image";
 import { PDFJS_DOCUMENT_DEFAULTS } from "@/lib/pdf/wasm-assets";
 import { linearizationVerdict } from "@/lib/pdf/linearization";
 import {

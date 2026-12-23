@@ -80,7 +80,7 @@ import {
 import { pdfOfficeExportDeps } from "./native";
 import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
 import { JPEG_30X20 } from "@/tests/jpeg-fixtures";
-import { drawRasterImage, embedRasterImage } from "@/lib/pdf/pdf-lib";
+import { drawRasterImage, embedRasterImage } from "@/lib/pdf/raster-image";
 import { decodeBudgetPlan, scanPdfPages } from "./page-scan";
 import { inventoryPages } from "./page-inventory";
 import { encodePngImage } from "./png-encode";

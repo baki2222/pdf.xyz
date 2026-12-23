@@ -18,7 +18,7 @@ import {
   type PDFRef,
 } from "pdf-lib";
 import { encodePng } from "../src/lib/pdf/extract-images";
-import { drawRasterImage, embedRasterImage } from "../src/lib/pdf/pdf-lib";
+import { drawRasterImage, embedRasterImage } from "../src/lib/pdf/raster-image";
 
 export const HOSTILE_LINE =
   "<script>alert(1)</script> & \"double\" 'single' &lt;b&gt; <img src=x onerror=alert(2)>";

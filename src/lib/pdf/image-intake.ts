@@ -10,12 +10,12 @@
  * A LEAF: the image runner and `image-to-pdf.ts` import it. The PNG embedder
  * stays in its lazy chunk, loaded on the first PNG as before.
  */
+import { loadPdfLib } from "./pdf-lib";
 import {
   drawRasterImage,
   embedRasterImage,
-  loadPdfLib,
   type RasterImageFormat,
-} from "./pdf-lib";
+} from "./raster-image";
 import {
   ImageTooLarge,
   jpegFrameProblem,

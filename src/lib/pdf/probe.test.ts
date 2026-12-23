@@ -47,7 +47,7 @@ import {
 import { loadPdf, PdfEncryptedError } from "./engine";
 import { inspectFormFields } from "./forms";
 import { countPdfPagesDetailed } from "./page-count";
-import { drawRasterImage, embedRasterImage } from "./pdf-lib";
+import { drawRasterImage, embedRasterImage } from "./raster-image";
 import { imageOnlyRange, probePdf, type PdfProbe } from "./probe";
 import { extractPdfText } from "./text";
 

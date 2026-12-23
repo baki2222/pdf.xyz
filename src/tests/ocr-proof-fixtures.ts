@@ -7,7 +7,7 @@
  */
 import { PDFDocument } from "pdf-lib";
 import { encodePng } from "@/lib/pdf/extract-images";
-import { drawRasterImage, embedRasterImage } from "@/lib/pdf/pdf-lib";
+import { drawRasterImage, embedRasterImage } from "@/lib/pdf/raster-image";
 import { embedDrawingFont } from "@/lib/pdf/unicode-font";
 import { skippedSidecarPages } from "@/lib/workers/ocr-sidecar";
 

@@ -71,7 +71,7 @@ const ts = createRequire(import.meta.url)("typescript") as typeof TS;
 const ROOT = resolve(__dirname, "..", "..", "..");
 
 /** The single module allowed to touch the raw embedders, as a repo path. */
-const BOUNDARY = "src/lib/pdf/pdf-lib.ts";
+const BOUNDARY = "src/lib/pdf/raster-image.ts";
 
 /** The pdf-lib methods that take raw image bytes and read them by offset. */
 const EMBEDDERS = new Set(["embedJpg", "embedPng"]);

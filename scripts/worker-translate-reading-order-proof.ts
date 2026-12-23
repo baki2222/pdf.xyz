@@ -32,7 +32,7 @@ import { spawnSync } from "node:child_process";
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { embedDrawingFont, setFontByteSource } from "@/lib/pdf/unicode-font";
 import { readNotoTtf } from "@/lib/pdf/noto-source";
-import { drawRasterImage, embedRasterImage } from "@/lib/pdf/pdf-lib";
+import { drawRasterImage, embedRasterImage } from "@/lib/pdf/raster-image";
 import { normalizeExtractedText, pageTextChunks } from "@/lib/pdf/text";
 import { TRANSLATE_MAX_INPUT_CHARS } from "@/lib/jobs/translate-limits";
 import { AI_CHARACTER_ALLOWANCE_DELIVERED } from "@/lib/jobs/ai-allowance";

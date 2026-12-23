@@ -1,5 +1,5 @@
 import { PdfEngineError } from "./engine";
-import type { RasterImageFormat } from "./pdf-lib";
+import type { RasterImageFormat } from "./raster-image";
 
 /**
  * The image formats JPG / PNG to PDF takes that a PDF cannot hold as they

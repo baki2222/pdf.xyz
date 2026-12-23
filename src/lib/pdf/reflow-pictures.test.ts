@@ -19,7 +19,7 @@ import {
   type PDFPage,
 } from "pdf-lib";
 import { gradientPng } from "../../../e2e/reflow-fixture";
-import { embedRasterImage } from "./pdf-lib";
+import { embedRasterImage } from "./raster-image";
 import {
   cutWithoutRunning,
   picturesOfPage,

@@ -1,10 +1,10 @@
+import { loadPdfLib } from "./pdf-lib";
 import {
   drawRasterImage,
   embedRasterImage,
-  loadPdfLib,
   rasterDisplaySize,
   type RasterImageFormat,
-} from "./pdf-lib";
+} from "./raster-image";
 import type { ExifOrientation } from "./jpeg-orientation";
 import { baseName, outputName, sanitizeSegment } from "./files";
 import { PdfEngineError } from "./engine";
@@ -539,7 +539,7 @@ async function addTiffPages(
     // decoded pixels as they are), so both are drawn with the page's
     // Orientation, and the page is laid out in the shape the reader sees:
     // values 5-8 transpose the axes (`swapsAxes`, which tiff.test.ts holds
-    // this rule to; not imported, for the reason drawRasterImage gives).
+    // this rule to).
     const shown =
       page.orientation >= 5
         ? { width: stored.height, height: stored.width }

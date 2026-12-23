@@ -14,7 +14,7 @@
  * box that has the DISPLAY shape.
  *
  * This module is pure (no pdf-lib values), so the table can be tested without
- * a document and the drawing helper in `pdf-lib.ts` stays the only place that
+ * a document and the drawing helper in `raster-image.ts` stays the only place that
  * turns it into operators.
  */
 

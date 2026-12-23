@@ -47,7 +47,7 @@ import {
   grayscaleTitle,
   type GrayPageRecord,
 } from "./grayscale";
-import { embedRasterImage } from "./pdf-lib";
+import { embedRasterImage } from "./raster-image";
 import type { RasterCanvasInfo } from "./render";
 import { decodePageImages } from "@/tests/pdf-image-decode";
 

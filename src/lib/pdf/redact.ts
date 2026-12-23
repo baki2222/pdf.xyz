@@ -1,4 +1,5 @@
-import { drawRasterImage, embedRasterImage, loadPdfLib } from "./pdf-lib";
+import { loadPdfLib } from "./pdf-lib";
+import { drawRasterImage, embedRasterImage } from "./raster-image";
 import { PdfEngineError, loadPdf } from "./engine";
 import { outputName } from "./files";
 import { displayedPageSize, visiblePageFrame } from "./page-frame";

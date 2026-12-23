@@ -41,7 +41,7 @@ import {
   type PDFImage,
   type PDFPage,
 } from "pdf-lib";
-import { drawRasterImage, embedRasterImage } from "@/lib/pdf/pdf-lib";
+import { drawRasterImage, embedRasterImage } from "@/lib/pdf/raster-image";
 import { embedDrawingFont } from "@/lib/pdf/unicode-font";
 import { encodePngImage } from "@/lib/workers/pdf-office-export/png-encode";
 import { JPEG_30X20, JPEG_HEIGHT, JPEG_WIDTH } from "./jpeg-fixtures";

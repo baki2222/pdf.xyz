@@ -18,7 +18,7 @@ import {
   type EditorKind,
   type HandwritingStyle,
 } from "../offered-kinds";
-import type { RasterImageFormat } from "../pdf-lib";
+import type { RasterImageFormat } from "../raster-image";
 import {
   HIGHLIGHTER_LABEL,
   TEXT_MARKUP_LABEL,

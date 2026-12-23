@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { encodeGrayJpeg } from "../src/lib/pdf/gray-jpeg";
-import { drawRasterImage, embedRasterImage } from "../src/lib/pdf/pdf-lib";
+import { drawRasterImage, embedRasterImage } from "../src/lib/pdf/raster-image";
 import { uploadFiles } from "./helpers";
 import { injectAxe } from "./axe-inject";
 

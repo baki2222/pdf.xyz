@@ -21,7 +21,7 @@ import {
   STATEMENT_PROSE,
 } from "@/lib/workers/table-extract/options-proof";
 import { encodePng } from "@/lib/pdf/extract-images";
-import { drawRasterImage, embedRasterImage } from "@/lib/pdf/pdf-lib";
+import { drawRasterImage, embedRasterImage } from "@/lib/pdf/raster-image";
 import { renderPdfPages } from "./pdf-render";
 import { awaitPdfjsDocument } from "@/lib/pdf/pdfjs";
 import { PDFJS_DOCUMENT_DEFAULTS } from "@/lib/pdf/wasm-assets";

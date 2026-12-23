@@ -12,7 +12,7 @@
 import { PDFDocument } from "pdf-lib";
 import { embedDrawingFont } from "@/lib/pdf/unicode-font";
 import { encodePng } from "@/lib/pdf/extract-images";
-import { drawRasterImage, embedRasterImage } from "@/lib/pdf/pdf-lib";
+import { drawRasterImage, embedRasterImage } from "@/lib/pdf/raster-image";
 import { readDocxParagraphs } from "@/lib/workers/pdf-office-export/docx-text";
 import { renderPdfPages } from "./pdf-render";
 

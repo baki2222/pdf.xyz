@@ -10,7 +10,8 @@ import {
   type ImagePageSizeId,
 } from "./image-page-layout";
 import { PdfEngineError } from "./engine-errors";
-import { drawRasterImage, embedRasterImage, loadPdfLib } from "./pdf-lib";
+import { loadPdfLib } from "./pdf-lib";
+import { drawRasterImage, embedRasterImage } from "./raster-image";
 import { packBits, type ScanEnhancement } from "./scan-enhance";
 import {
   estimateFlateBytes,

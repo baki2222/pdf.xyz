@@ -43,7 +43,7 @@ import { posix, resolve } from "node:path";
 const ts = createRequire(import.meta.url)("typescript") as typeof TS;
 
 const ROOT = resolve(__dirname, "..", "..", "..");
-const BOUNDARY = "src/lib/pdf/pdf-lib.ts";
+const BOUNDARY = "src/lib/pdf/raster-image.ts";
 
 const isTestFile = (file: string): boolean =>
   /\.(test|spec)\.(ts|tsx)$/.test(file);
@@ -69,7 +69,10 @@ function namesPdfLib(file: string, spec: string): boolean {
       ? posix.join(posix.dirname(file), spec)
       : null;
   return (
-    target !== null && target.replace(/\.ts$/, "") === "src/lib/pdf/pdf-lib"
+    target !== null &&
+    [BOUNDARY, "src/lib/pdf/pdf-lib.ts"].includes(
+      `${target.replace(/\.ts$/, "")}.ts`,
+    )
   );
 }
 
@@ -125,7 +128,7 @@ export function scan(file: string, source: string): Scan {
 describe("the scanner itself", () => {
   it("POSITIVE CONTROL: flags the shape that shipped, and not its fix", () => {
     const shipped = [
-      'import { embedRasterImage, loadPdfLib } from "./pdf-lib";',
+      'import { embedRasterImage } from "./raster-image";',
       "const image = await embedRasterImage(doc, bytes, format);",
       "page.drawImage(image, fitRect(image.width, image.height));",
     ].join("\n");
@@ -149,6 +152,8 @@ describe("the scanner itself", () => {
       scan(file, `import type { PDFImage } from "${spec}";`).importsPdfLib;
     expect(via("src/lib/pdf/x.ts", "pdf-lib")).toBe(true);
     expect(via("src/lib/pdf/x.ts", "./pdf-lib")).toBe(true);
+    expect(via("src/lib/pdf/x.ts", "./raster-image")).toBe(true);
+    expect(via("src/components/x.tsx", "@/lib/pdf/raster-image")).toBe(true);
     expect(via("src/lib/workers/x.ts", "../pdf/pdf-lib")).toBe(true);
     expect(via("src/components/x.tsx", "@/lib/pdf/pdf-lib")).toBe(true);
     // …and not a sibling whose name merely starts the same way.

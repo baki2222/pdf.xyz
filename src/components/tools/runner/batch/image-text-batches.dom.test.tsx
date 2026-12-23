@@ -51,7 +51,7 @@ import {
   batchMaxFilesFor,
 } from "@/lib/batch/tools";
 import { getRunnerKind } from "@/lib/pdf/registry";
-import { embedRasterImage } from "@/lib/pdf/pdf-lib";
+import { embedRasterImage } from "@/lib/pdf/raster-image";
 import { ownerOnlyEncryptedPdf } from "@/tests/encrypted-pdf-fixture";
 import { JPEG_30X20 } from "@/tests/jpeg-fixtures";
 import { readAsViewer } from "@/tests/pdf-viewer-read";

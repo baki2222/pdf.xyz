@@ -4,7 +4,10 @@ import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import type { Page } from "@playwright/test";
-import { drawRasterImage, embedRasterImage } from "../../src/lib/pdf/pdf-lib";
+import {
+  drawRasterImage,
+  embedRasterImage,
+} from "../../src/lib/pdf/raster-image";
 
 /**
  * Fixture generators for the in-browser tool proofs. Every input is synthesized

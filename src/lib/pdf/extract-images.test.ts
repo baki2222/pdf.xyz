@@ -17,7 +17,7 @@ import {
   extractPdfImages,
   reversePredictor,
 } from "./extract-images";
-import { embedRasterImage } from "./pdf-lib";
+import { embedRasterImage } from "./raster-image";
 
 // A real 1×1 JPEG and PNG (the same fixtures the image-to-pdf tool is tested
 // with) — genuine encoded image files, not page renders.

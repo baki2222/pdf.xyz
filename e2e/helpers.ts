@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Locator, type Page, type Route } from "@playwright/test";
 import { PDFDocument, StandardFonts } from "pdf-lib";
-import { drawRasterImage, embedRasterImage } from "../src/lib/pdf/pdf-lib";
+import { drawRasterImage, embedRasterImage } from "../src/lib/pdf/raster-image";
 
 /**
  * Generate a tiny, valid multi-page PDF in-process with pdf-lib. We never ship
