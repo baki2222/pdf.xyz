@@ -158,7 +158,7 @@ function NoteDialog({
       ref={ref}
       aria-label="Not loaded"
       onClose={onClose}
-      className="bg-panel rounded-panel backdrop:bg-scrim m-auto max-w-[min(24rem,calc(100vw-2rem))] p-0"
+      className="bg-panel rounded-panel backdrop:bg-scrim m-auto max-w-xs p-0"
     >
       {children}
     </dialog>
