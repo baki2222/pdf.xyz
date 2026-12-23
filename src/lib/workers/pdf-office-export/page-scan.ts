@@ -77,7 +77,8 @@
  * under all pictures, or all text on top, would UNHIDE them. So nothing here is
  * stacked by kind: items are emitted in paint order, and the vector ink is cut
  * into a new layer exactly when a later shape overlaps a picture or a line of
- * text painted before it (`planLayers`).
+ * text painted before it (`planLayers`). The one exception hides nothing: a
+ * line's own underlines and highlights go just under it (`drawingUnderWords`).
  *
  * ── LIMITS ──────────────────────────────────────────────────────────────────
  *
@@ -172,6 +173,17 @@ export interface ScannedRun {
    */
   offset?: number;
   extent?: number;
+  /**
+   * The web or mail address the PDF links these words to (a URI link
+   * annotation over them). PowerPoint's scan only, and never on invisible
+   * words: see {@link ScannedPage.linkAreas}.
+   */
+  href?: string;
+  /**
+   * The PDF's font is a narrow, light or other cut of `family`, so its
+   * letters are not as wide as the family's own (`./deck-paragraphs`).
+   */
+  otherCut?: true;
 }
 
 /** Page-point geometry, origin top-left of the page as displayed. */
@@ -192,6 +204,24 @@ export interface ScannedTextLine extends Placement {
   /** Baseline offset from the box's top, in page points. */
   baseline: number;
   runs: ScannedRun[];
+  /**
+   * How far the line's first unbreakable piece reaches (up to its first
+   * space, hyphen or dash; the whole line when it has none), in points: a
+   * line above with less room than this was wrapped, not ended
+   * (`./deck-paragraphs`).
+   */
+  firstPiece?: number;
+  /** Something small is painted just left of the line, as a list's bullet is. */
+  marked?: boolean;
+}
+
+/** An area of a page that opens a web or mail address. */
+export interface ScannedLinkArea {
+  href: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 export interface ScannedMedia {
@@ -271,11 +301,27 @@ export interface ScannedPage {
    * (`pagesWithoutFormatting`).
    */
   textUnread?: true;
+  /**
+   * PowerPoint's scan only: links no visible words can carry (over a picture,
+   * over an empty area, or on a page drawn as one picture). Links over words
+   * are on their runs (`href`).
+   */
+  linkAreas?: ScannedLinkArea[];
+}
+
+/** What the PDF says of itself: its Info dictionary, else its XMP packet. */
+export interface ScannedProperties {
+  title?: string;
+  author?: string;
+  subject?: string;
+  keywords?: string;
 }
 
 export interface PdfPageScan {
   pageCount: number;
   pages: ScannedPage[];
+  /** PowerPoint's scan only. Absent when the PDF says nothing. */
+  properties?: ScannedProperties;
   /** Images pdf.js could not decode (it resolves them to null), all pages. */
   undecodedImages: number;
   /** Pictures left out as too large, all pages. */
@@ -647,6 +693,10 @@ export function familyOf(pdfName: string): string {
   return name.trim() || "Arial";
 }
 
+/** A cut of a family that is neither its regular nor its bold. */
+const OTHER_CUT =
+  /(?:narrow|cond(?:ensed)?|expanded|light|thin|medium|semi-?bold|demi(?:bold)?|black|heavy)(?![a-z])/i;
+
 function fontClassOf(font: FontLike): FontClass {
   if (font.fallbackName === "monospace") return "mono";
   if (font.fallbackName === "serif") return "serif";
@@ -705,7 +755,7 @@ const SPLIT_GAP_EM = 1.6;
 const BASELINE_EM = 0.35;
 
 function runKey(r: Omit<ScannedRun, "text">): string {
-  return `${r.family}|${r.bold}|${r.italic}|${r.size.toFixed(1)}|${r.color}|${r.alpha.toFixed(2)}|${r.invisible}|${r.fontClass}`;
+  return `${r.family}|${r.bold}|${r.italic}|${r.size.toFixed(1)}|${r.color}|${r.alpha.toFixed(2)}|${r.invisible}|${r.fontClass}|${r.href ?? ""}`;
 }
 
 /** Symbol and dingbat faces, whose glyphs pdf.js maps to real characters. */
@@ -776,6 +826,9 @@ function displayText(unicode: string): string {
   return LIGATURES.test(unicode) ? unicode.normalize("NFKC") : unicode;
 }
 
+/** A line may be broken after these, besides at a space. */
+const BREAKS_AFTER = /[-\u00ad\u2010\u2012-\u2014/]$/;
+
 const blank = (g: Glyph) => g.isSpace || g.unicode.trim() === "";
 
 function finishLine(line: LineBuild): ScannedTextLine | null {
@@ -798,7 +851,12 @@ function finishLine(line: LineBuild): ScannedTextLine | null {
   let ascentPt = 0;
   let descentPt = 0;
   let end = 0;
+  let firstPiece = Infinity;
   kept.forEach(({ g, spaceBefore }, k) => {
+    if (firstPiece === Infinity) {
+      if (k > 0 && (spaceBefore || g.isSpace)) firstPiece = end;
+      else if (BREAKS_AFTER.test(g.unicode)) firstPiece = along(g) + g.advance;
+    }
     maxSize = Math.max(maxSize, g.size);
     ascentPt = Math.max(ascentPt, g.ascent * g.size);
     descentPt = Math.max(descentPt, g.descent * g.size);
@@ -808,17 +866,24 @@ function finishLine(line: LineBuild): ScannedTextLine | null {
     const spaceWidth = 0.25 * g.size;
     const text = (space ? " " : "") + displayText(g.unicode);
     const prev = runs.at(-1);
-    if (prev && runKey(prev) === runKey(g.run)) {
+    // A space at a link's near edge is not part of its words.
+    const run =
+      g.run.href && !prev?.href && blank(g)
+        ? { ...g.run, href: undefined }
+        : g.run;
+    if (prev && runKey(prev) === runKey(run)) {
       prev.text += text;
       natural[natural.length - 1]! += g.advance + (space ? spaceWidth : 0);
-    } else if (prev && space) {
+    } else if (prev && space && !(prev.href && !run.href)) {
+      // (After linked words the space goes with what follows: a link's
+      // underline must not run past its last letter.)
       prev.text += " ";
       natural[natural.length - 1]! += spaceWidth;
-      runs.push({ ...g.run, text: displayText(g.unicode) });
+      runs.push({ ...run, text: displayText(g.unicode) });
       starts.push(along(g));
       natural.push(g.advance);
     } else {
-      runs.push({ ...g.run, text });
+      runs.push({ ...run, text });
       starts.push(along(g) - (space ? spaceWidth : 0));
       natural.push(g.advance + (space ? spaceWidth : 0));
     }
@@ -859,6 +924,7 @@ function finishLine(line: LineBuild): ScannedTextLine | null {
     flipV: false,
     baseline: ascent,
     runs,
+    firstPiece: Math.min(firstPiece, width),
   };
 }
 
@@ -900,11 +966,24 @@ interface TextElement {
   op: number;
   box: Box;
   line: ScannedTextLine;
+  /**
+   * An upright line's glyphs in paint order, one entry per op: how far right
+   * the words are painted once `op` is done. See {@link drawingUnderWords}.
+   */
+  painted?: readonly { op: number; right: number }[];
+  /**
+   * With `painted`: the lowest baseline of its glyphs. The line's own is its
+   * FIRST glyph's, which in "$49" with a small raised "$" is halfway up the
+   * digits, so a line struck through them passed for an underline.
+   */
+  lowest?: number;
 }
 interface VectorElement {
   kind: "vector";
   op: number;
+  /** What the picture must show: the ink, and room for its soft edge. */
   box: Box;
+  ink: Box;
 }
 type Element = ImageElement | TextElement | VectorElement;
 
@@ -1004,6 +1083,8 @@ function walkPage(
    * draws those ops into its layers, which show them where the page does.
    */
   expandMerged = false,
+  /** The page's links: visible words inside one carry its address. */
+  links: readonly PageLink[] = [],
 ): Element[] {
   const { OPS } = pdfjs;
   const commonObjs = page.commonObjs as unknown as {
@@ -1044,9 +1125,11 @@ function walkPage(
       ];
     }
   };
-  const vector = (op: number, box: Box | null) => {
+  const vector = (op: number, box: Box | null, soft = 0) => {
     const clipped = box ? intersect(box, st.clip) : st.clip;
-    if (clipped) elements.push({ kind: "vector", op, box: clipped });
+    if (!clipped) return;
+    const ink = box && soft > 0 ? intersect(grow(box, -soft), st.clip) : null;
+    elements.push({ kind: "vector", op, box: clipped, ink: ink ?? clipped });
   };
   /** One picture: the unit square under `m`, seen through the clip. */
   const picture = (
@@ -1202,6 +1285,7 @@ function walkPage(
       alpha: mode === 1 ? st.strokeAlpha : st.fillAlpha,
       invisible,
       spacing: 0,
+      ...(OTHER_CUT.test(font.name ?? "") ? { otherCut: true as const } : {}),
     };
     // Finite, not merely present: pdf.js gives a non-embedded standard Times
     // or Courier face an ascent of NaN, and `Math.max(NaN, 0.5)` is NaN —
@@ -1251,6 +1335,29 @@ function walkPage(
         Math.min(...ys) <= cy1
       );
     };
+    // One run object per address, shared by its glyphs.
+    const linked = new Map<PageLink, typeof run>();
+    const runAt = (
+      start: [number, number],
+      end: [number, number],
+      isBlank: boolean,
+    ): typeof run => {
+      if (links.length === 0 || invisible) return run;
+      // The middle of the glyph, a third of an em above its baseline.
+      const mx = (start[0] + end[0]) / 2 + dy * size * 0.33;
+      const my = (start[1] + end[1]) / 2 - dx * size * 0.33;
+      // The last one painted is on top, and is the one a click opens.
+      let link: PageLink | undefined;
+      for (const l of links) {
+        const [x0, y0, x1, y1] = l.box;
+        if (mx >= x0 && mx <= x1 && my >= y0 && my <= y1) link = l;
+      }
+      if (!link) return run;
+      if (!isBlank) link.words = true;
+      let own = linked.get(link);
+      if (!own) linked.set(link, (own = { ...run, href: link.href }));
+      return own;
+    };
     let x = 0;
     for (const raw of glyphList) {
       if (typeof raw === "number") {
@@ -1285,7 +1392,7 @@ function walkPage(
           isSpace: !!g.isSpace || /^\s+$/.test(unicode),
           ascent,
           descent,
-          run,
+          run: runAt(start, end, unicode.trim() === ""),
         });
       x += vertical
         ? width - spacing * st.fontDirection
@@ -1418,7 +1525,7 @@ function walkPage(
                 Math.hypot(st.ctm[0], st.ctm[1]) *
                 0.5
               : 0;
-          vector(i, local ? grow(local, stroked + 0.5) : null);
+          vector(i, local ? grow(local, stroked + 0.5) : null, 0.5);
         }
         if (pendingClip) {
           const data = (args[1] as unknown[] | undefined)?.[0];
@@ -1547,7 +1654,21 @@ function walkPage(
         done.rotation === 0
           ? [corners[0]![0]!, corners[0]![1]!, corners[1]![0]!, corners[1]![1]!]
           : rotatedBox(done);
-      elements.push({ kind: "text", op: line.op, box, line: done });
+      elements.push({
+        kind: "text",
+        op: line.op,
+        box,
+        line: done,
+        ...(!expandMerged && done.rotation === 0
+          ? {
+              painted: paintedRight(line),
+              lowest: line.glyphs.reduce(
+                (y, { g }) => (blank(g) ? y : Math.max(y, g.oy)),
+                -Infinity,
+              ),
+            }
+          : {}),
+      });
     }
     line = null;
   };
@@ -1559,7 +1680,164 @@ function walkPage(
     }
   }
   flush();
-  return elements.sort((a, b) => a.op - b.op);
+  if (!expandMerged) markListLines(elements, pageBox[3]);
+  elements.sort((a, b) => a.op - b.op);
+  return expandMerged ? elements : drawingUnderWords(elements);
+}
+
+function paintedRight(line: LineBuild): { op: number; right: number }[] {
+  const out: { op: number; right: number }[] = [];
+  for (const { g } of line.glyphs) {
+    if (blank(g)) continue;
+    const right = g.ox + g.advance;
+    const last = out.at(-1);
+    if (last?.op === g.op) last.right = Math.max(last.right, right);
+    else out.push({ op: g.op, right: Math.max(last?.right ?? right, right) });
+  }
+  return out;
+}
+
+/** An underline is no thicker than this, in ems of its line. */
+const UNDERLINE_EM = 0.15;
+/** And no further below the baseline than this. */
+const UNDERLINE_DROP_EM = 0.4;
+/**
+ * A browser moves a highlight's edge to a whole pixel, at most half of one
+ * (0.375 points) onto the letter before it. In small text never more than a
+ * tenth of an em, which hides no letter.
+ */
+const PIXEL_SNAP = 0.4;
+
+/**
+ * `elements` with each line's own underlines and highlights moved from above
+ * its line to just under it. A line is stacked where its FIRST letter is
+ * painted, so a highlight painted halfway, before the words it is for, came
+ * out on top of them and hid them; and an underline there stood between two
+ * lines of one paragraph, which were then not joined (2026-12-23).
+ *
+ * Only what hides no letter moves: a shape painted before every letter of the
+ * line it could touch, or a thin rule below the baseline. A bar over words
+ * painted earlier stays over them, and so does a line struck through them. A
+ * shape is only looked at while nothing but shapes was painted since its
+ * line, and it does not go under one that stayed and that it covers.
+ *
+ * The shapes' own ink is measured, not the box grown for the picture: the
+ * growth put a highlight that starts right after a bracket on that bracket,
+ * and made a rule under 11-point words too thick to be one.
+ */
+function drawingUnderWords(elements: readonly Element[]): Element[] {
+  const out: Element[] = [];
+  let i = 0;
+  while (i < elements.length) {
+    const text = elements[i++]!;
+    if (text.kind !== "text" || !text.painted) {
+      out.push(text);
+      continue;
+    }
+    const { line, painted, lowest } = text;
+    const em = line.runs.reduce((a, r) => Math.max(a, r.size), 0);
+    const touch = Math.max(0.02 * em, Math.min(PIXEL_SNAP, 0.1 * em));
+    const under: Element[] = [];
+    const over: Element[] = [];
+    /** Around every shape that stayed. */
+    let stayed: Box | null = null;
+    let next = 0;
+    for (; i < elements.length; i++) {
+      const e = elements[i]!;
+      if (e.kind !== "vector") break;
+      while (next < painted.length && painted[next]!.op < e.op) next++;
+      const [x0, y0, x1, y1] = e.ink;
+      const beforeItsWords =
+        next > 0 &&
+        next < painted.length &&
+        x0 >= painted[next - 1]!.right - touch;
+      const underline =
+        y1 - y0 <= UNDERLINE_EM * em &&
+        y0 >= lowest! - 0.02 * em &&
+        y1 <= lowest! + UNDERLINE_DROP_EM * em &&
+        x0 >= line.x - 0.1 * em &&
+        x1 <= line.x + line.width + 0.1 * em;
+      if (
+        (beforeItsWords || underline) &&
+        !(stayed && overlaps(stayed, e.ink))
+      ) {
+        under.push(e);
+        continue;
+      }
+      over.push(e);
+      stayed = stayed
+        ? [
+            Math.min(stayed[0], x0),
+            Math.min(stayed[1], y0),
+            Math.max(stayed[2], x1),
+            Math.max(stayed[3], y1),
+          ]
+        : e.ink;
+    }
+    for (const e of under) out.push(e);
+    out.push(text);
+    for (const e of over) out.push(e);
+  }
+  return out;
+}
+
+/** A list mark is no wider or taller than this, in ems of its line. */
+const MARK_SIZE_EM = 1.5;
+/** From a list mark to its line, at most this many ems. */
+const MARK_REACH_EM = 3;
+/** Points of page height per bucket of {@link markListLines}, at least. */
+const MARK_BUCKET = 16;
+/** Buckets a page has at most, so the most a line can make the search read. */
+const MARK_BUCKETS = 64;
+
+/**
+ * Shapes compared with lines, per page. It is lines times shapes, and 40,000
+ * of each, a 215 KB file, held the worker for 16 seconds. A line not reached
+ * counts as marked, so it keeps a box of its own.
+ */
+const MARK_CHECKS = 20_000_000;
+
+/**
+ * Set `marked` on the lines with a bullet to their left. A browser paints a
+ * list's bullets as shapes, so nothing in the text says it is a list.
+ *
+ * Only the page's own height is searched. A letter's size is whatever the PDF
+ * says, and one at 1e11 points made this walk billions of buckets without
+ * yielding, which stopped the worker (review of 2026-12-23).
+ */
+function markListLines(elements: readonly Element[], pageHeight: number): void {
+  const step = Math.max(MARK_BUCKET, pageHeight / MARK_BUCKETS);
+  const middles = new Map<number, Box[]>();
+  for (const { box } of elements) {
+    const at = Math.floor((box[1] + box[3]) / 2 / step);
+    const bucket = middles.get(at);
+    if (bucket) bucket.push(box);
+    else middles.set(at, [box]);
+  }
+  let checks = 0;
+  for (const e of elements) {
+    if (e.kind !== "text" || e.line.rotation !== 0) continue;
+    if (checks > MARK_CHECKS) {
+      e.line.marked = true;
+      continue;
+    }
+    const { x, y, height, runs } = e.line;
+    const em = runs.reduce((a, r) => Math.max(a, r.size), 0);
+    const isMark = (b: Box) =>
+      b[2] <= x + 0.1 * em &&
+      b[2] >= x - MARK_REACH_EM * em &&
+      b[2] - b[0] <= MARK_SIZE_EM * em &&
+      b[3] - b[1] <= MARK_SIZE_EM * em &&
+      (b[1] + b[3]) / 2 > y &&
+      (b[1] + b[3]) / 2 < y + height;
+    const last = Math.floor(Math.min(y + height, pageHeight) / step);
+    for (let k = Math.floor(Math.max(y, 0) / step); k <= last; k++) {
+      const near = middles.get(k);
+      if (!near) continue;
+      checks += near.length;
+      if (near.some(isMark)) e.line.marked = true;
+    }
+  }
 }
 
 function rotatedBox(p: Placement): Box {
@@ -2428,6 +2706,7 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
       visibility.set(o, fn);
       return fn;
     };
+    const properties = bestEffort ? undefined : await propertiesOf(first.doc);
     const pages: ScannedPage[] = [];
     for (let n = 1; n <= pageCount; n++) {
       if (bestEffort && (!decoded.has(n) || late() || full())) {
@@ -2462,6 +2741,7 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
       const base = Array.from(viewport.transform) as Matrix;
       const pageBox: Box = [0, 0, viewport.width, viewport.height];
       const ol = await painterOpList(pdfjs, page, factory);
+      const links = bestEffort ? [] : await pageLinks(page, base, pageBox);
       const elements = walkPage(
         pdfjs,
         page,
@@ -2471,6 +2751,7 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
         await isVisibleIn(opened),
         tables,
         bestEffort,
+        links,
       );
       const scale = Math.min(
         LAYER_DPI / 72,
@@ -2599,7 +2880,11 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
             if (e.kind === "text")
               items.push({
                 ...e.line,
-                runs: e.line.runs.map((r) => ({ ...r, invisible: true })),
+                // A link's colour could show the words: the area carries it.
+                runs: e.line.runs.map(({ href: _, ...r }) => ({
+                  ...r,
+                  invisible: true,
+                })),
               });
         } else {
           let firstLayer = true;
@@ -2654,6 +2939,8 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
           }
         }
       }
+      if (flattened) for (const link of links) link.words = false;
+      const linkAreas = linkAreasOf(links, items);
       pages.push({
         pageNumber: n,
         width: viewport.width,
@@ -2665,6 +2952,7 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
         ...(bestEffort ? { picturesOverBudget: overBudgetHere } : {}),
         flattened,
         ...(frames?.[n - 1] ? { mediaFrame: frames[n - 1]! } : {}),
+        ...(linkAreas.length > 0 ? { linkAreas } : {}),
       });
       const shared = sharedImageBytes(page);
       page.cleanup();
@@ -2677,6 +2965,7 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
     return {
       pageCount,
       pages,
+      ...(properties ? { properties } : {}),
       undecodedImages: pages.reduce((t, p) => t + p.picturesUndecoded, 0),
       tooLargeImages: pages.reduce((t, p) => t + p.picturesTooLarge, 0),
     };
@@ -3124,6 +3413,161 @@ async function placeImage(
     ...box,
     ...(crop ? { crop } : {}),
   };
+}
+
+/* ------------------------------------------------------------------ *
+ *  Links and document properties (PDF to PowerPoint)
+ * ------------------------------------------------------------------ */
+
+/** The kinds of address a deck may link to. */
+const LINK_SCHEMES = new Set(["http:", "https:", "mailto:"]);
+/** Longer addresses are not carried: Office's own limit is near 2,080. */
+const MAX_LINK_CHARS = 2_048;
+/** Links read from one page. */
+const MAX_PAGE_LINKS = 1_000;
+/** Characters kept of each document property. */
+const MAX_PROPERTY_CHARS = 1_000;
+
+interface PageLink {
+  href: string;
+  box: Box;
+  /** Set by the walk: visible words lie in it and carry it. */
+  words: boolean;
+}
+
+/** `url` as a deck may carry it, or null. */
+function linkHref(url: unknown): string | null {
+  if (typeof url !== "string") return null;
+  try {
+    const { protocol, href } = new URL(url);
+    if (!LINK_SCHEMES.has(protocol)) return null;
+    const safe = href
+      .replace(/^mailto:\s+/i, "mailto:")
+      // A "%" that escapes nothing is not a valid URI for Office to read,
+      // nor is a space, which `URL` leaves in a mail address as it is.
+      .replace(/%(?![0-9a-f]{2})/gi, "%25")
+      .replace(/[\s<>"\\^`{|}]/g, encodeURIComponent);
+    // An empty mail link opens nothing.
+    return safe !== "mailto:" && safe.length <= MAX_LINK_CHARS ? safe : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The page's web and mail links, bottom first, one box per quadrilateral.
+ * A page whose annotations cannot be read has none: the page is converted.
+ */
+async function pageLinks(
+  page: NodePdfPage,
+  base: Matrix,
+  pageBox: Box,
+): Promise<PageLink[]> {
+  let annotations: {
+    subtype?: string;
+    url?: string;
+    rect?: number[];
+    quadPoints?: ArrayLike<number> | null;
+  }[];
+  try {
+    annotations = await page.getAnnotations({ intent: "display" });
+  } catch {
+    return [];
+  }
+  const links: PageLink[] = [];
+  for (const a of annotations) {
+    if (a.subtype !== "Link" || !a.rect) continue;
+    const href = linkHref(a.url);
+    if (!href) continue;
+    const q = a.quadPoints ? Array.from(a.quadPoints) : [];
+    const rects: number[][] = [];
+    for (let i = 0; i + 8 <= q.length; i += 8) {
+      const xs = [q[i]!, q[i + 2]!, q[i + 4]!, q[i + 6]!];
+      const ys = [q[i + 1]!, q[i + 3]!, q[i + 5]!, q[i + 7]!];
+      rects.push([
+        Math.min(...xs),
+        Math.min(...ys),
+        Math.max(...xs),
+        Math.max(...ys),
+      ]);
+    }
+    for (const r of rects.length > 0 ? rects : [a.rect]) {
+      const shown = r.every(Number.isFinite)
+        ? intersect(boxOf(base, r), pageBox)
+        : null;
+      if (!shown) continue;
+      links.push({ href, box: shown, words: false });
+      if (links.length >= MAX_PAGE_LINKS) return links;
+    }
+  }
+  return links;
+}
+
+/**
+ * The links that need an area of their own: no visible words carry them, or
+ * a picture painted later covers the words that do.
+ */
+function linkAreasOf(
+  links: readonly PageLink[],
+  items: readonly ScannedItem[],
+): ScannedLinkArea[] {
+  const covered = (link: PageLink) => {
+    const words = items.findIndex(
+      (i) =>
+        i.kind === "text" &&
+        i.runs.some((r) => r.href === link.href) &&
+        overlaps(rotatedBox(i), link.box),
+    );
+    return items
+      .slice(words + 1)
+      .some(
+        (i) =>
+          i.kind === "picture" &&
+          i.role === "image" &&
+          overlaps(rotatedBox(i), link.box),
+      );
+  };
+  return links
+    .filter((l) => !l.words || covered(l))
+    .map(({ href, box: [x0, y0, x1, y1] }) => ({
+      href,
+      x: x0,
+      y: y0,
+      width: x1 - x0,
+      height: y1 - y0,
+    }));
+}
+
+/** Title, author, subject and keywords; undefined when there are none. */
+async function propertiesOf(
+  doc: Opened["doc"],
+): Promise<ScannedProperties | undefined> {
+  let info: Record<string, unknown> = {};
+  let xmp: { get(name: string): unknown } | null;
+  try {
+    const read = await doc.getMetadata();
+    info = read.info as Record<string, unknown>;
+    xmp = read.metadata as unknown as typeof xmp;
+  } catch {
+    return undefined;
+  }
+  const clean = (v: unknown): string => {
+    const text = Array.isArray(v) ? v.join(", ") : v;
+    if (typeof text !== "string") return "";
+    const line = text.replace(/[\p{Cc}\s]+/gu, " ").trim();
+    return [...line].slice(0, MAX_PROPERTY_CHARS).join("");
+  };
+  const properties: ScannedProperties = {};
+  for (const [key, infoKey, xmpKey] of [
+    ["title", "Title", "dc:title"],
+    ["author", "Author", "dc:creator"],
+    ["subject", "Subject", "dc:description"],
+    ["keywords", "Keywords", "pdf:keywords"],
+  ] as const) {
+    const value = clean(info[infoKey]) || clean(xmp?.get(xmpKey));
+    if (value) properties[key] = value;
+  }
+  return Object.keys(properties).length > 0 ? properties : undefined;
 }
 
 /** The plain text a scanned page carries, line by line, for coverage. */

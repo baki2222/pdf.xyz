@@ -19,6 +19,7 @@ import {
   junkAfterEofPdf,
   mixedSizesPdf,
   paintOrderPdf,
+  paragraphsPdf,
   pdftotextStandIn,
   repairStandIn,
   scannedPdf,
@@ -94,6 +95,9 @@ async function setUp(
     fixtures.map((f) => [f.pdf, f]),
   );
   owner.set(damaged, source);
+  const paragraphPage = await paragraphsPdf();
+  standIn.set(paragraphPage.pdf, pdftotextStandIn(paragraphPage));
+  owner.set(paragraphPage.pdf, paragraphPage);
   const exportDeps = {
     ...pdfOfficeExportDeps(),
     extract: async (pdf: Uint8Array) => standIn.get(pdf)!,
@@ -101,7 +105,7 @@ async function setUp(
   };
   // The faithful deck of each fixture, to tell an altered deck from it.
   const faithful = new Map<string, Uint8Array>();
-  for (const f of fixtures) {
+  for (const f of [...fixtures, paragraphPage]) {
     const run = await runPdfOfficeExport(
       "pdf-to-powerpoint",
       f.pdf,
@@ -130,6 +134,12 @@ async function setUp(
         );
         if (!slides.some((s) => s.includes("<p:pic>")))
           return blankLike(fixture.pdf);
+        if (fixture === paragraphPage) {
+          // A wider box breaks its lines elsewhere: none of the page's.
+          const plain = await slideXml(faithful.get(fixture.name)!, 1);
+          const wider = (await slideXml(pptx, 1)) !== plain;
+          return wider && honest ? blankLike(fixture.pdf) : fixture.pdf;
+        }
         const kind = await alterationOf(pptx, faithful.get(fixture.name)!);
         if (kind && honest) return (await mixedSizesPdf({ page: 2, kind })).pdf;
         return fixture.pdf;
@@ -139,6 +149,11 @@ async function setUp(
         name: `${source.name} (damaged)`,
         pdf: damaged,
         source: { name: source.name, pdf: source.pdf },
+      },
+      paragraphs: {
+        name: paragraphPage.name,
+        pdf: paragraphPage.pdf,
+        lines: Object.values(paragraphPage.lines).flat(),
       },
       textOnlyDeck: pptxTextOnly20261010,
       blankDeck: (n: number) =>
@@ -220,7 +235,28 @@ describe("the round-trip proof reads its controls right", () => {
         ),
         kind,
       ).toBe(true);
+    expect(result.lines).toContain(
+      "paragraphsPdf: PASS 12 of 12 paragraph lines break where the page breaks them; with 3 boxes a fifth wider, 0",
+    );
     expect(result.ok).toBe(true);
+  }, 120_000);
+
+  it("FAILS when a paragraph's lines break elsewhere, whatever else is right", async () => {
+    const fixtures = await Promise.all(
+      [imageCaptionPdf, scannedPdf, paintOrderPdf, () => mixedSizesPdf()].map(
+        (b) => b(),
+      ),
+    );
+    const { deps } = await setUp(fixtures);
+    const result = await runPptxFidelityProof({
+      ...deps,
+      paragraphs: {
+        ...deps.paragraphs,
+        lines: deps.paragraphs.lines.map((l, i) => (i ? l : `${l} x`)),
+      },
+    });
+    expect(result.lines.filter((l) => /FAIL 11 of 12/.test(l))).toHaveLength(1);
+    expect(result.ok).toBe(false);
   }, 120_000);
 
   it("FAILS when the renderer shows the altered picture as if it were right: a partial control passed", async () => {
@@ -235,6 +271,10 @@ describe("the round-trip proof reads its controls right", () => {
     expect(result.lines.filter((l) => /control PASSED/.test(l))).toHaveLength(
       PICTURE_ALTERATIONS.length,
     );
+    // Nor may the wider boxes break their lines where the page does.
+    expect(
+      result.lines.some((l) => /^paragraphsPdf: FAIL .* wider, 12$/.test(l)),
+    ).toBe(true);
   }, 120_000);
 
   it("FAILS when no fixture has a second slide to alter: the partial controls never ran", async () => {

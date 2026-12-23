@@ -53,7 +53,11 @@ import { workerBatchPageSentence } from "@/lib/batch/worker-copy";
  *        cannot decode, is left out and COUNTED (`picturesNotCarried`), and
  *        the panel names its page. Until 2026-10-11 such a picture vanished
  *        and its page was called empty;
- *      · each line of selectable text is its own text box at its place, its
+ *      · CHANGED 2026-12-23 (audit wave 2 pdf-to-powerpoint#5, heartbeat
+ *        pptxParagraphsAndLinks): the lines of a paragraph are ONE text box
+ *        that wraps (deck-paragraphs.ts, which holds the rules and what was
+ *        measured in PowerPoint); every other line of selectable text is
+ *        still a text box of its own. Until then every line was. Its
  *        size, bold/italic and colour from the PDF, its font MAPPED
  *        (typeface.ts since 2026-11-15, OFFICE_FAMILIES: a family Office or Windows
  *        ships keeps its name; a free metric clone of one — Liberation,
@@ -96,8 +100,11 @@ import { workerBatchPageSentence } from "@/lib/batch/worker-copy";
  *      · a page with no text is NOT refused: it is a slide of pictures, and
  *        the job result names those pages (`picturePageCount`), which the
  *        panel shows. Word and Excel still refuse a PDF with no text;
- *      · links and form-field interactivity are not carried: a link
- *        annotation has no appearance to draw, and a field is drawn as it
+ *      · CHANGED 2026-12-23 (audit wave 2 pdf-to-powerpoint#8): http, https
+ *        and mailto links are carried, on their words or as a clickable area
+ *        over a picture, and so are the PDF's title, author, subject and
+ *        keywords. Links to a page of the same PDF, to files and to scripts
+ *        are not, nor is form-field interactivity: a field is drawn as it
  *        looks.
  *  - src/lib/workers/pdf-text/native.ts — pdftotext still OPENS the file
  *    first, with no `-upw`, so a PDF that needs a password to open is
@@ -216,11 +223,11 @@ const content: ToolContent = {
   seoTitle: "PDF to PPT (PPTX): Slides with Pictures and Text",
 
   metaDescription:
-    "PDF to PPT, as a .pptx file: each page becomes a slide with its pictures where the page shows them, each line of text in a text box, other drawing as pictures.",
+    "PDF to PPT, as a .pptx file: each page becomes a slide with its pictures in place, its text in text boxes, web links kept, and other drawing as pictures.",
 
   intro: [
-    `PDF to PowerPoint turns each page of a PDF into a slide of a .pptx file, in page order, and the slides take the size and shape most of its pages share; a page of another shape, such as a portrait cover before wide slides, is fitted inside its slide, centred. A photo or screenshot on a page lands on its slide as a picture of its own, where the page shows it and at the size it is shown, cut to the shape the page shows it through. Every line of selectable text becomes a text box at its place, in its size, weight and colour, set in a font matched to the PDF's: fonts are not copied, so a line can run a little longer or shorter than on the page. Lines, boxes, arrows, backgrounds, and stencilled or tiled images come across as pictures of the drawing, stacked in the order the page paints them, so a box drawn over a screenshot stays over it. A page whose drawing would take more than ${LAYERS} such pictures to stack in order, such as a table that draws each cell's border after its text, becomes one picture of the page instead, with its text in invisible text boxes over it: you can select and search that text, but not see or restyle it. A picture too large for our server to handle, or one it cannot decode, is left out, and a note beside the download names its page, ${UNNOTED}. If you are looking for PDF to PPT: the file you get is a .pptx, the format PowerPoint saves in by default; the older .ppt format is not written.`,
-    "What has been checked, and how. On 10 October 2026, decks this tool's export code made from five generated test PDFs and a 33-page slide-style tutorial were opened read-only by PowerPoint for Windows through its automation interface, with its alerts switched off, and saved as PDF; every page of that PDF was compared, pixel by pixel, with the page it came from, and they matched closely, pictures included. The same day the same route opened the deck of a three-page test document and read every page's text back. Whether a downloaded file opens on a double-click without PowerPoint offering to repair it has not been checked for this version, editing the slides has not been tested, and this page makes no claim about any other presentation app.",
+    `PDF to PowerPoint turns each page of a PDF into a slide of a .pptx file, in page order, and the slides take the size and shape most of its pages share; a page of another shape, such as a portrait cover before wide slides, is fitted inside its slide, centred. A photo or screenshot on a page lands on its slide as a picture of its own, where the page shows it and at the size it is shown, cut to the shape the page shows it through. Selectable text becomes text boxes at their places, in its size, weight and colour, set in a font matched to the PDF's: fonts are not copied, so a line can run a little longer or shorter than on the page. A paragraph becomes one text box that wraps, when our server can tell its lines belong together; any other line has a box of its own. Links to web pages and email addresses stay links, and the PDF's title and author go into the file's properties. Lines, boxes, arrows, backgrounds, and stencilled or tiled images come across as pictures of the drawing, stacked in the order the page paints them, so a box drawn over a screenshot stays over it. A page whose drawing would take more than ${LAYERS} such pictures to stack in order, such as a table that draws each cell's border after its text, becomes one picture of the page instead, with its text in invisible text boxes over it: you can select and search that text, but not see or restyle it. A picture too large for our server to handle, or one it cannot decode, is left out, and a note beside the download names its page, ${UNNOTED}. If you are looking for PDF to PPT: the file you get is a .pptx, the format PowerPoint saves in by default; the older .ppt format is not written.`,
+    "What has been checked, and how. On 10 October 2026, decks this tool's export code made from five generated test PDFs and a 33-page slide-style tutorial were opened read-only by PowerPoint for Windows through its automation interface, with its alerts switched off, and saved as PDF; every page of that PDF was compared, pixel by pixel, with the page it came from, and they matched closely, pictures included. The same day the same route opened the deck of a three-page test document and read every page's text back. On 22 December 2026, after paragraphs and links were added, the same route opened the deck of a test page, listed its links, and saved it as a PDF whose lines broke at the same words as the page's. Whether a downloaded file opens on a double-click without PowerPoint offering to repair it has not been checked for this version, editing the slides has not been tested, and this page makes no claim about any other presentation app.",
     `A scanned page holds a picture of its words rather than text, so its slide carries the page as a picture, and those words are not editable text. Tick “${WORD_OCR_LABEL}” and our server recognises the words first, in the languages you pick, and converts the result in the same job: its slides then also carry the recognised words, in invisible text boxes over the picture, as an OCR'd PDF does. The reading is done on a server, not inside your browser: your PDF (one per run, ${CEILING_MB} MB at most) is uploaded over TLS to pdf.xyz's secure server, where your input is deleted as each job finishes. Our server keeps the .pptx available for ${OUTPUT_TTL} minutes; after that its link fails, and a daily storage rule erases the stored copy.`,
   ],
 
@@ -271,15 +278,19 @@ const content: ToolContent = {
     },
     {
       q: "Will the design, images and fonts of my PDF be kept?",
-      a: `The layout and the images, yes; the fonts, approximately. Each slide is the shape most of the pages share, each picture sits where the page shows it, and each line of text is a text box at its place with its size, weight and colour, except on a page whose drawing would take more than ${LAYERS} pictures to stack in order, which comes as one picture of the page with its text in invisible text boxes over it. Fonts are matched rather than copied: a font that comes with Windows or Office, such as Calibri or Arial, keeps its name; a free look-alike of one of those, such as Liberation Sans or Carlito (common in PDFs made on Linux), becomes the font it copies; and any other becomes Arial, Times New Roman or Courier New by style, so a line can come out a little wider or narrower. Lines, boxes and backgrounds arrive as pictures, not as shapes, and links do not come across.`,
+      a: `The layout and the images, yes; the fonts, approximately. Each slide is the shape most of the pages share, each picture sits where the page shows it, and text is in text boxes at their places with its size, weight and colour, except on a page whose drawing would take more than ${LAYERS} pictures to stack in order, which comes as one picture of the page with its text in invisible text boxes over it. Fonts are matched rather than copied: a font that comes with Windows or Office, such as Calibri or Arial, keeps its name; a free look-alike of one of those, such as Liberation Sans or Carlito (common in PDFs made on Linux), becomes the font it copies; and any other becomes Arial, Times New Roman or Courier New by style, so a line can come out a little wider or narrower. Lines, boxes and backgrounds arrive as pictures, not as shapes. Links to web pages and email addresses come across, and PowerPoint underlines their words; links from one page of the PDF to another do not.`,
     },
     {
       q: "What happens to a scanned PDF?",
       a: `It is converted, as pictures. A scanned page has no selectable text, only a picture of its words, so its slide carries the page as a picture and those words are not editable text; the note beside the download names the pages it happened to. For text as well, tick “${WORD_OCR_LABEL}”: our server runs OCR PDF's engine first, in the languages you pick, keeping pages that already have text as they are, and the slides carry the recognised words in invisible text boxes over each picture. OCR in the wrong language does not fail, it produces plausible-looking gibberish, so choose every language printed on the page. Without the switch, PDF to Excel, whose file would hold nothing, and PDF to Word, whose document would have nothing in it to edit, stop at a PDF with no selectable text.`,
     },
     {
-      q: "Why is a paragraph split into separate text boxes?",
-      a: "Each line of the PDF becomes its own text box, placed where that line sits, so a paragraph wrapped over five lines arrives as five boxes and a page set in two columns keeps its columns apart. A symbol drawn in a symbol font, such as an arrow, gets a box of its own so the words after it stay where the page has them.",
+      // INVERTED 2026-12-23 (audit wave 2 pdf-to-powerpoint#5): was "Why is
+      // a paragraph split into separate text boxes?", answered "Each line of
+      // the PDF becomes its own text box, …, so a paragraph wrapped over five
+      // lines arrives as five boxes".
+      q: "Does a paragraph stay in one text box?",
+      a: "Usually. A PDF does not say where a paragraph begins, so our server looks at the lines: when they share a left edge, a size and an even spacing, look wrapped because the next word did not fit, and read as sentences, the paragraph becomes one text box that wraps at the same words. When it cannot be sure, each line keeps a text box of its own. That is what happens to lists with bullets or numbers, to most addresses and tables, to centred text, to paragraphs with words struck through, and to text outside the Latin, Greek and Cyrillic alphabets. A list with no bullets whose lines fill the column and read as one sentence can still be taken for a paragraph. Columns stay apart. A symbol drawn in a symbol font, such as an arrow, gets a box of its own so the words after it stay where the page has them.",
     },
     {
       // CHANGED 2026-11-29 (audit wave 2 pdf-to-powerpoint#2): the page named

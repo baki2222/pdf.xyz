@@ -90,6 +90,7 @@ export function emptyCapabilities(): HeartbeatCapabilities {
     pptShowAndTemplateInputs: false,
     translateZipPageHeadings: false,
     pptxCommonSlideSize: false,
+    pptxParagraphsAndLinks: false,
     sheetPageSetupAnyFormat: false,
     htmlAdBlock: false,
   };

@@ -79,6 +79,7 @@ import {
   provesDocxTextTablesLoose,
   provesDocxTypefaces,
   provesPptxCommonSlideSize,
+  provesPptxParagraphsAndLinks,
   provesPptxPictures,
   provesPptxPresentationChain,
 } from "@/lib/workers/pdf-office-export/capability";
@@ -260,6 +261,13 @@ export const PROVED_CAPABILITIES = defineProvers({
   // deck must take the wide pages' size.
   pptxCommonSlideSize: {
     prove: (env) => provesPptxCommonSlideSize(pdfOfficeExportDeps(env)),
+    parse: bool,
+  },
+  // Audit wave 2 pdf-to-powerpoint#5 and #8: a wrapped paragraph, two short
+  // lines, two links and a title through the executor on the image's own
+  // extractor and page reader.
+  pptxParagraphsAndLinks: {
+    prove: (env) => provesPptxParagraphsAndLinks(pdfOfficeExportDeps(env)),
     parse: bool,
   },
   // Audit wave 2 translate-pdf#5: the page-map probe's two arms with no

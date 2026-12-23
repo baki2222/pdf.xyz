@@ -489,6 +489,14 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "PDF to PowerPoint gives the slides the size most of the PDF's pages share, instead of always the first page's size",
     proves: provenByFlag,
   },
+  pptxParagraphsAndLinks: {
+    label: "PDF to PowerPoint's paragraphs, links and title",
+    promise:
+      // Audit wave 2 pdf-to-powerpoint#5 and #8. An image that reads false
+      // here writes a text box per line and drops every link.
+      "PDF to PowerPoint puts a paragraph's lines in one text box, and keeps web links and the PDF's title and author",
+    proves: provenByFlag,
+  },
   translateZipPageHeadings: {
     label: "Translate PDF's page headings in the ZIP",
     promise:
