@@ -253,11 +253,14 @@ describe("runWorkerOptionsProof", { timeout: 60_000 }, () => {
     expect(
       lines.filter((l) => l.startsWith("PASS")).length,
     ).toBeGreaterThanOrEqual(15);
-    // The three target-size checks ran, by name, and the rungs were reported.
+    // The three target-size checks and the two for passwords that begin with a
+    // dash ran, by name, and the rungs were reported.
     for (const name of [
       "target rungs differ",
       "target met",
       "target not met",
+      "AES-256 dashed passwords",
+      "AES-128 dashed passwords",
     ]) {
       expect(lines.some((l) => l.startsWith(`PASS ${name}:`))).toBe(true);
     }

@@ -561,6 +561,16 @@ export function copyFiles(): string[] {
     path.join(ROOT, "src", "lib", "pdf", "scan-enhance.ts"),
     path.join(ROOT, "src", "lib", "pdf", "scan-to-pdf.ts"),
     path.join(ROOT, "src", "lib", "pdf", "scan-browser.ts"),
+    // Its crop and straighten (2026-12-22, audit scan-to-pdf#1): the labels
+    // the editor shows and the tool page and phone guide quote.
+    path.join(
+      ROOT,
+      "src",
+      "components",
+      "tools",
+      "runner",
+      "scan-corners-copy.ts",
+    ),
     path.join(ROOT, "src", "lib", "pdf", "metadata.ts"),
     path.join(ROOT, "src", "lib", "pdf", "resize.ts"),
     path.join(ROOT, "src", "lib", "pdf", "n-up.ts"),

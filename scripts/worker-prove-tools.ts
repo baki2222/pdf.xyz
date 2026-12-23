@@ -1442,6 +1442,29 @@ const SPECS: ProofSpec[] = [
     want: "encrypted PDF with print, copy and modify withheld",
     verify: async (bytes) => permissionsVerdict(new Uint8Array(bytes)),
   },
+  // A password that begins with a dash, both ways: until 2026-12-23 qpdf read it
+  // as an option and every such job failed.
+  {
+    tool: "protect-pdf",
+    label: "protect-pdf (password begins with a dash)",
+    make: textPdf,
+    name: "dashed.pdf",
+    type: PDF_MIME,
+    options: { password: `-${PROOF_PASSWORD}`, keyLength: 256 },
+    expect: isPdf,
+    want: "encrypted PDF",
+    keepArtifactAs: "encrypted-dashed",
+  },
+  {
+    tool: "unlock-pdf",
+    label: "unlock-pdf (password begins with a dash)",
+    from: "encrypted-dashed",
+    name: "dashed-protected.pdf",
+    type: PDF_MIME,
+    options: { password: `-${PROOF_PASSWORD}` },
+    expect: isPdf,
+    want: "decrypted PDF",
+  },
   // Chained deliberately: unlocking the artifact protect-pdf just produced proves
   // both directions against the same document.
   {

@@ -15,33 +15,33 @@
  * (`./capability-chain`: registry, soundness gate, processor, manifest
  * gate), on the registry the daemon builds, whose OCR processor holds the
  * image's OWN OCR runner (`createNativeOcrRunner`) with the image's OWN qpdf
- * runner (`createNativeQpdfRunner`, the at-file transport and exit-status
+ * runner (`createNativeQpdfRunner`, the password transport and exit-status
  * reading Protect and Unlock use). The input is a restricted PDF built here
  * ({@link restrictedProbePdf}: RC4 128-bit, revision 3, written with the
  * in-house MD5 and RC4, opens with no password), and the password check is
  * the real one, over its real encryption dictionary. Only two PROCESSES are
  * stand-ins, so a start-up probe launches no engine and touches no disk:
  * OCRmyPDF, which (like the real one, exit 8) refuses any input that still
- * carries /Encrypt, and qpdf, which records the at-file it was handed and
+ * carries /Encrypt, and qpdf, which records the file it was handed and
  * writes the plain copy (decrypt) or the probe file itself (encrypt: it IS
  * restricted exactly as the original, so the runner's read-back accepts it).
  *
  * PASS requires ALL of:
  *   (1) the owner password: delivered, OCRmyPDF saw NO /Encrypt, and qpdf
- *       ran twice, only as `qpdf @<at-file>` (the password on no command
- *       line), first `--password=<owner> --decrypt`, then `--encrypt` with
- *       the positional operands (an empty user password, `<owner>`, `256`;
- *       qpdf 11.3.0 in the image refuses the named options) and the grant's
- *       switches,
- *       written out here as literals: `--print=low --modify-other=n
- *       --extract=n --annotate=y --form=y --assemble=n`;
+ *       ran twice, with the password on no command line: first
+ *       `qpdf @<at-file>` with `--password=<owner> --decrypt`, then
+ *       `qpdf --job-json-file=<file>`, whose `encrypt` is an empty user
+ *       password, `<owner>` and the grant's switches at 256 bits, written
+ *       out here as literals ({@link PROBE_GRANT_SWITCHES}). qpdf 11.3.0 in
+ *       the image refuses the named password options, and reads a positional
+ *       password that begins with a dash as an option;
  *   (2) a wrong password: `unprocessable_entity`, not retryable, with the
  *       wrong-owner-password refusal, and NO process started;
  *   (3) POSITIVE CONTROL, no password: the restricted refusal, with
  *       OCRmyPDF started on input that still carried /Encrypt and qpdf never
  *       started — so the stand-in refuses encryption, and (1)'s OCRmyPDF saw
  *       a decrypted file because the runner decrypted it;
- *   (4) the read-back: the same job with a qpdf whose `--encrypt` writes the
+ *   (4) the read-back: the same job with a qpdf whose `encrypt` writes the
  *       PLAIN copy instead fails, NOT retryable, with the
  *       restrictions-not-kept refusal, delivering nothing: a copy not
  *       restricted like the upload never leaves, and the OCR run is not
@@ -69,6 +69,7 @@ import {
   createNativeQpdfRunner,
   probeQpdf,
   type QpdfExec,
+  type QpdfJobFile,
 } from "./pdf-security/native";
 import { resolveNativePdfSecurityConfig } from "./pdf-security/native-config";
 import { resolveWorkerSoundness, type SoundnessGate } from "./soundness";
@@ -90,14 +91,30 @@ export const PROBE_OWNER_PASSWORD = "pdfxyz-probe-owner";
 export const PROBE_P = -3100;
 
 /** The switches qpdf must be handed for {@link PROBE_P}, as literals. */
-export const PROBE_GRANT_SWITCHES = [
-  "--print=low",
-  "--modify-other=n",
-  "--extract=n",
-  "--annotate=y",
-  "--form=y",
-  "--assemble=n",
-] as const;
+export const PROBE_GRANT_SWITCHES = {
+  print: "low",
+  modifyOther: "n",
+  extract: "n",
+  annotate: "y",
+  form: "y",
+  assemble: "n",
+} as const;
+
+/** How the runner hands qpdf a job file; the path follows. */
+const JOB_FILE_ARG = "--job-json-file=";
+
+/** Equal as JSON, whatever the order of the keys. */
+function sameJson(a: unknown, b: unknown): boolean {
+  if (typeof a !== "object" || typeof b !== "object" || !a || !b)
+    return a === b;
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  return (
+    keys.length === Object.keys(right).length &&
+    keys.every((key) => key in right && sameJson(left[key], right[key]))
+  );
+}
 
 const latin1 = (text: string): Uint8Array =>
   Uint8Array.from([...text], (c) => c.charCodeAt(0));
@@ -228,8 +245,15 @@ const hasEncrypt = (bytes: Uint8Array | undefined): boolean =>
 export interface OwnerProbeRecorder {
   /** Each OCRmyPDF start: whether its input still carried /Encrypt. */
   readonly ocrInputsEncrypted: boolean[];
-  /** Each qpdf start: its command-line arguments and its at-file's lines. */
-  readonly qpdf: { args: string[]; lines: string[] }[];
+  /**
+   * Each qpdf start: its command-line arguments, its at-file's lines, and its
+   * job file.
+   */
+  readonly qpdf: {
+    args: string[];
+    lines: string[];
+    job: QpdfJobFile | null;
+  }[];
   readonly fs: NativeOcrFs;
   readonly ocrExec: (
     command: string,
@@ -239,7 +263,7 @@ export interface OwnerProbeRecorder {
 }
 
 /**
- * The two stand-ins over one in-memory disk. `lie`: qpdf's `--encrypt`
+ * The two stand-ins over one in-memory disk. `lie`: qpdf's `encrypt`
  * writes the PLAIN copy, for check (4).
  */
 export function ownerProbeRecorder(
@@ -248,7 +272,7 @@ export function ownerProbeRecorder(
 ): OwnerProbeRecorder {
   const files = new Map<string, Uint8Array>();
   const ocrInputsEncrypted: boolean[] = [];
-  const qpdf: { args: string[]; lines: string[] }[] = [];
+  const qpdf: OwnerProbeRecorder["qpdf"][number][] = [];
   let n = 0;
   const fs: NativeOcrFs = {
     mkdtemp: async (prefix) => `${prefix}probe-${(n += 1)}`,
@@ -285,15 +309,19 @@ export function ownerProbeRecorder(
       return { stdout: "", stderr: "" };
     },
     qpdfExec: async (_command, args) => {
-      const atFile = args.length === 1 && args[0]!.startsWith("@");
-      const lines = atFile
-        ? new TextDecoder().decode(files.get(args[0]!.slice(1))).split("\n")
-        : [];
-      qpdf.push({ args: [...args], lines });
+      const only = args.length === 1 ? args[0]! : "";
+      const handed = (prefix: string): string | null =>
+        only.startsWith(prefix)
+          ? new TextDecoder().decode(files.get(only.slice(prefix.length)))
+          : null;
+      const lines = handed("@")?.split("\n") ?? [];
+      const jobText = handed(JOB_FILE_ARG);
+      const job = jobText ? (JSON.parse(jobText) as QpdfJobFile) : null;
+      qpdf.push({ args: [...args], lines, job });
       const output = lines.at(-1);
       if (output && lines.includes("--decrypt")) files.set(output, PLAIN);
-      else if (output && lines.includes("--encrypt"))
-        files.set(output, lie ? PLAIN : restricted);
+      else if (job?.encrypt)
+        files.set(job.outputFile, lie ? PLAIN : restricted);
       return { code: 0, timedOut: false };
     },
   };
@@ -356,7 +384,7 @@ export async function provesOcrOwnerPassword(
         manifest,
       });
     };
-    const viaAtFile = (r: OwnerProbeRecorder) =>
+    const offCommandLine = (r: OwnerProbeRecorder) =>
       r.qpdf.every(
         (call) =>
           call.args.length === 1 &&
@@ -368,31 +396,24 @@ export async function provesOcrOwnerPassword(
     const owned = await run(good, { ownerPassword: PROBE_OWNER_PASSWORD });
     if (owned.stage !== "delivered") return false;
     if (good.ocrInputsEncrypted.join() !== "false") return false;
-    if (good.qpdf.length !== 2 || !viaAtFile(good)) return false;
-    const [decrypt, encrypt] = good.qpdf.map((c) => c.lines);
+    if (good.qpdf.length !== 2 || !offCommandLine(good)) return false;
+    const [decrypt, encrypt] = good.qpdf;
     if (
-      decrypt?.[0] !== `--password=${PROBE_OWNER_PASSWORD}` ||
-      decrypt[1] !== "--decrypt"
+      decrypt?.lines[0] !== `--password=${PROBE_OWNER_PASSWORD}` ||
+      decrypt.lines[1] !== "--decrypt"
     )
       return false;
-    // Positional: the EMPTY user password, the owner password, the key
-    // length (2026-11-18: the named `--owner-password=` form this probe first
-    // required is refused by the image's qpdf 11.3.0, so the probe passed
-    // with recorders while every real job failed).
-    const expected = [
-      "--encrypt",
-      "",
-      PROBE_OWNER_PASSWORD,
-      "256",
-      ...PROBE_GRANT_SWITCHES,
-      "--",
-    ];
-    if (encrypt?.slice(0, expected.length).join("\n") !== expected.join("\n"))
-      return false;
+    // The EMPTY user password, the owner password, and the grant's switches at
+    // 256 bits, and nothing else: a second key length, or a key qpdf does not
+    // know, is another encryption than the one asked for.
+    const job = encrypt?.job;
     if (
-      encrypt.some((line) =>
-        /^--(?:owner-password|user-password|bits)=/.test(line),
-      )
+      !job ||
+      !sameJson(job.encrypt, {
+        userPassword: "",
+        ownerPassword: PROBE_OWNER_PASSWORD,
+        "256bit": PROBE_GRANT_SWITCHES,
+      })
     )
       return false;
 

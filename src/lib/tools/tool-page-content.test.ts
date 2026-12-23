@@ -87,7 +87,7 @@ import {
   parseUnlockPdfOptions,
 } from "@/lib/jobs/pdf-security";
 import { EXTRACTION_FIELD_TYPES } from "@/lib/jobs/ai-extract";
-import { protectArgs, unlockArgs } from "@/lib/workers/pdf-security/native";
+import { protectJob, unlockArgs } from "@/lib/workers/pdf-security/native";
 import { runUnlock } from "@/lib/workers/pdf-security/engine";
 import { linearizeArgs } from "@/lib/workers/pdf-structure/native";
 import { runAiExtract } from "@/lib/workers/ai-extract/engine";
@@ -1361,7 +1361,7 @@ describe("protect-pdf and unlock-pdf: the answers match qpdf's arguments", () =>
       expect(served).toContain(level.description);
     }
     for (const keyLength of PDF_KEY_LENGTHS) {
-      const args = protectArgs("in", "out", {
+      const { encrypt } = protectJob("in", "out", {
         userPassword: "u",
         ownerPassword: "o",
         keyLength,
@@ -1369,7 +1369,7 @@ describe("protect-pdf and unlock-pdf: the answers match qpdf's arguments", () =>
       // AES-256 is AES by definition; anything shorter must force AES, or
       // qpdf picks RC4 — the cipher the answer says is never used.
       expect(
-        keyLength === 256 || args.includes("--use-aes=y"),
+        keyLength === 256 || encrypt[`${keyLength}bit`]?.useAes === "y",
         `${keyLength}-bit is not forced to AES`,
       ).toBe(true);
     }

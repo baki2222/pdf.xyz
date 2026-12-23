@@ -109,7 +109,9 @@ describe("Extract Images, as the user reads it", () => {
     const panel = screen.getByRole("group", {
       name: "No extractable images found",
     });
-    expect(panel).toHaveTextContent(/formats this tool doesn't recover yet/);
+    expect(panel).toHaveTextContent(
+      /has images, but none of them could be extracted/,
+    );
     expect(panel).toHaveTextContent(/Inline image/);
   });
 

@@ -1,11 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ComponentType,
+} from "react";
 import { regionalChoice, useRegionalPaper } from "../use-regional-paper";
 import {
   ArrowDown,
   ArrowUp,
   Camera,
+  Crop,
   Download,
   FileImage,
   RotateCw,
@@ -41,6 +49,7 @@ import {
   preparePhotoPage,
   type QuarterTurns,
 } from "@/lib/pdf/scan-browser";
+import type { ScanCorners as Corners } from "@/lib/pdf/scan-perspective";
 import { downloadBytes } from "@/lib/pdf/browser";
 import { buttonVariants } from "@/components/ui/button";
 import { cn, formatBytes } from "@/lib/utils";
@@ -51,6 +60,7 @@ import {
   ResultPanel,
   RunButton,
   RunnerSection,
+  Spinner,
   outputFile,
   reorder,
   useAsyncRun,
@@ -69,6 +79,7 @@ import {
   wantsLiveCamera,
 } from "./scan-camera";
 import { CAMERA_FALLBACK_LABEL } from "./scan-camera-copy";
+import { CORNERS_LABEL, CORNERS_LOAD_FAILED } from "./scan-corners-copy";
 import { useToolHandoff } from "./use-tool-handoff";
 import {
   clearScanSession,
@@ -86,6 +97,20 @@ import {
   scanRestoreOffer,
 } from "./scan-session-copy";
 
+/**
+ * The corner editor (audit scan-to-pdf#1), fetched when it is first opened.
+ * Not next/dynamic, which throws a failed import to the error boundary: with
+ * the chunk refused, the page list and the photos just taken were replaced by
+ * "This tool hit an unexpected snag" (review, 2026-12-23; `./lazy-panel` has
+ * the same history). A failure is a line on the tile, and a second press asks
+ * the network again.
+ */
+const loadCornerEditor = () =>
+  import("./scan-corners").then((m) => m.ScanCorners);
+type CornerEditorProps = ComponentProps<
+  Awaited<ReturnType<typeof loadCornerEditor>>
+>;
+
 /** Labels the page's steps and answers quote — one owner each. */
 export const SCAN_CAMERA_LABEL = "Take photo";
 export const SCAN_RUN_LABEL = "Create PDF";
@@ -99,6 +124,8 @@ interface ScanItem {
   /** A small upright copy, previews are drawn from it. */
   thumbnail: ImageBitmap | null;
   turns: QuarterTurns;
+  /** The page's corners in the photo; absent, the whole photo is the page. */
+  corners?: Corners;
   /** This page's own clean-up; absent, it follows the Clean-up chips. */
   enhancement?: ScanEnhancement;
 }
@@ -189,7 +216,12 @@ export function ScanRunner() {
   }, []);
   useEffect(() => {
     const strip = (list: readonly ScanSessionPhoto[]) =>
-      list.map(({ id, file, turns }) => ({ id, file, turns }));
+      list.map(({ id, file, turns, corners }) => ({
+        id,
+        file,
+        turns,
+        ...(corners ? { corners } : {}),
+      }));
     // The old scan, while its offer is unanswered.
     const pending = !persist && offer ? strip(offer) : [];
     let snapshot: ScanSessionPhoto[] | null;
@@ -303,6 +335,26 @@ export function ScanRunner() {
           : item,
       ),
     );
+  // The page whose corners are being set. Its photo is looked up by id, so
+  // the editor goes when the page does.
+  const [cropping, setCropping] = useState<string | null>(null);
+  const cropped = items.findIndex((item) => item.id === cropping);
+  const [CornerEditor, setCornerEditor] =
+    useState<ComponentType<CornerEditorProps> | null>(null);
+  const [cornersFailed, setCornersFailed] = useState(false);
+  const openCorners = (id: string) => {
+    setCropping(id);
+    setCornersFailed(false);
+    if (CornerEditor) return;
+    loadCornerEditor().then(
+      (editor) => setCornerEditor(() => editor),
+      () => setCornersFailed(true),
+    );
+  };
+  const setCorners = (id: string, corners: Corners | undefined) =>
+    setItems((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, corners } : item)),
+    );
   const setPageEnhancement = (id: string, value: ScanEnhancement) =>
     setItems((prev) =>
       prev.map((item) =>
@@ -354,6 +406,7 @@ export function ScanRunner() {
         size: photo.file.size,
         thumbnail,
         turns: photo.turns,
+        ...(photo.corners ? { corners: photo.corners } : {}),
       });
     }
     // Photos added since the offer stay; old pages past the ceiling are
@@ -403,6 +456,8 @@ export function ScanRunner() {
    * it.
    */
   const onRun = () => {
+    // A corner editor still on its way must not open over the page later.
+    setCropping(null);
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -421,6 +476,7 @@ export function ScanRunner() {
               item.file,
               item.turns,
               item.enhancement ?? enhancement,
+              item.corners,
             ),
           onPrepare: (page, total) =>
             say(`Preparing page ${page} of ${total}…`),
@@ -567,6 +623,14 @@ export function ScanRunner() {
                 enhancement={item.enhancement ?? enhancement}
                 onEnhancement={(value) => setPageEnhancement(item.id, value)}
                 busy={busy}
+                onCrop={() => openCorners(item.id)}
+                corners={
+                  item.id !== cropping || CornerEditor
+                    ? undefined
+                    : cornersFailed
+                      ? "failed"
+                      : "loading"
+                }
                 onTurn={() => turn(item.id)}
                 onUp={() => move(index, index - 1)}
                 onDown={() => move(index, index + 1)}
@@ -574,6 +638,20 @@ export function ScanRunner() {
               />
             ))}
           </ol>
+          {CornerEditor && cropped >= 0 && !busy && (
+            <CornerEditor
+              key={cropping}
+              file={items[cropped]!.file}
+              page={`page ${cropped + 1}`}
+              turns={items[cropped]!.turns}
+              corners={items[cropped]!.corners}
+              onApply={(corners) => {
+                setCorners(items[cropped]!.id, corners);
+                setCropping(null);
+              }}
+              onClose={() => setCropping(null)}
+            />
+          )}
         </RunnerSection>
       )}
 
@@ -812,8 +890,8 @@ function CameraButton({
       )}
       <p className="text-muted text-xs">
         On a phone this opens the camera; on a computer, its webcam, if it has
-        one. Lay the page flat in good light and fill the frame with it — the
-        photo is used as framed.
+        one. Lay the page flat in good light. If the desk shows or the page
+        leans, press {CORNERS_LABEL} on that page.
       </p>
     </div>
   );
@@ -826,6 +904,8 @@ function ScanTile({
   enhancement,
   onEnhancement,
   busy,
+  corners,
+  onCrop,
   onTurn,
   onUp,
   onDown,
@@ -835,8 +915,11 @@ function ScanTile({
   index: number;
   count: number;
   enhancement: ScanEnhancement;
+  /** The corner editor asked for from this page is not here yet. */
+  corners?: "loading" | "failed";
   onEnhancement: (value: ScanEnhancement) => void;
   busy: boolean;
+  onCrop: () => void;
   onTurn: () => void;
   onUp: () => void;
   onDown: () => void;
@@ -846,15 +929,18 @@ function ScanTile({
   useEffect(() => {
     if (!item.thumbnail) return;
     // A frame later, so a pick of many photos draws its list first.
+    let live = true;
     const handle = requestAnimationFrame(() => {
-      try {
-        setPreview(pagePreview(item.thumbnail!, item.turns, enhancement));
-      } catch {
-        setPreview(null);
-      }
+      pagePreview(item.thumbnail!, item.turns, enhancement, item.corners).then(
+        (url) => live && setPreview(url),
+        () => live && setPreview(null),
+      );
     });
-    return () => cancelAnimationFrame(handle);
-  }, [item.thumbnail, item.turns, enhancement]);
+    return () => {
+      live = false;
+      cancelAnimationFrame(handle);
+    };
+  }, [item.thumbnail, item.turns, item.corners, enhancement]);
 
   const label = `Page ${index + 1}`;
   return (
@@ -880,6 +966,7 @@ function ScanTile({
           <span className="text-muted font-normal">
             {" "}
             · {formatBytes(item.size)}
+            {item.corners && " · cropped"}
           </span>
         </p>
         <p className="text-muted truncate text-xs" title={item.name}>
@@ -900,6 +987,24 @@ function ScanTile({
             </option>
           ))}
         </select>
+        <button
+          type="button"
+          onClick={() => {
+            if (!busy) onCrop();
+          }}
+          aria-disabled={busy || undefined}
+          aria-label={`${CORNERS_LABEL} ${label.toLowerCase()}`}
+          aria-busy={corners === "loading" || undefined}
+          className={buttonVariants({ variant: "secondary", size: "md" })}
+        >
+          {corners === "loading" ? (
+            <Spinner />
+          ) : (
+            <Crop className="size-4" aria-hidden />
+          )}
+          {CORNERS_LABEL}
+        </button>
+        {corners === "failed" && <ErrorNote message={CORNERS_LOAD_FAILED} />}
         <div className="flex flex-wrap gap-1">
           <TileButton
             label={`Rotate ${label.toLowerCase()}`}

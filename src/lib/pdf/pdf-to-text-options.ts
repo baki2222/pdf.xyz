@@ -21,6 +21,7 @@
  * .test.ts` compares them). A feature module of its own, so `./text` gains
  * only optional parameters (it is shared by Compare, Redact and the AI tools).
  */
+import { outputName } from "./files";
 import { loadPdfjs } from "./pdfjs";
 import {
   extractPdfText,
@@ -54,6 +55,25 @@ export function pageMarker(pageNumber: number): string {
 /** The line that stands in for a page that could not be read. */
 export function unreadablePageMarker(pageNumber: number): string {
   return `--- Page ${pageNumber} could not be read ---`;
+}
+
+/** U+FEFF. Built from its number: typed, it is invisible in this file. */
+const BYTE_ORDER_MARK = String.fromCharCode(0xfeff);
+
+/**
+ * The TXT for programs that read a plain UTF-8 file as the PC's old code
+ * page: the same text with a byte order mark first and Windows line ends.
+ * Measured 2026-12-23 with Excel 16.0, opening each file: without the mark
+ * an e with an acute accent came out as two wrong letters and Bengali as
+ * none of its own; with it both were right.
+ */
+export function windowsText(text: string): string {
+  return BYTE_ORDER_MARK + text.replace(/\r?\n/g, "\r\n");
+}
+
+/** "report.pdf" -> "report-text-windows.txt". */
+export function windowsTextName(sourceName: string): string {
+  return outputName(sourceName, "text-windows", "txt");
 }
 
 export async function extractTextWithOptions(

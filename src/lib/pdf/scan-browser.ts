@@ -10,10 +10,13 @@ import {
   scanTargetSize,
   type ScanPageInput,
 } from "./scan-to-pdf";
+import type { ScanCorners } from "./scan-perspective";
 
 /**
- * Scan to PDF's browser half: decode a photo UPRIGHT, scale it, turn it, and
- * turn its pixels into the page input `scansToPdf` takes.
+ * Scan to PDF's browser half: decode a photo UPRIGHT, crop and straighten it
+ * to the corners the reader set (if any), scale it, turn it, and turn its
+ * pixels into the page input `scansToPdf` takes. In that order: corners are
+ * places on the upright photo, before the page's own quarter turns.
  *
  * Upright means as the camera meant it: a phone saves a portrait photo as
  * landscape pixels plus an EXIF Orientation tag, and `createImageBitmap` with
@@ -52,7 +55,7 @@ function canvasOf(width: number, height: number): HTMLCanvasElement {
   return canvas;
 }
 
-function context2d(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
+export function context2d(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) throw new Error("This browser cannot draw the photo.");
   return ctx;
@@ -62,8 +65,8 @@ function context2d(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
  * Draw `bitmap` scaled so its long side is at most `maxSide`, turned
  * clockwise by `turns` quarter turns, on a white background.
  */
-function drawTurned(
-  bitmap: ImageBitmap,
+export function drawTurned(
+  bitmap: ImageBitmap | HTMLCanvasElement,
   turns: QuarterTurns,
   maxSide: number,
 ): HTMLCanvasElement {
@@ -87,6 +90,49 @@ function drawTurned(
     scaled.height,
   );
   return canvas;
+}
+
+/**
+ * The page inside `corners`, flat and upright, its long side at most
+ * `maxSide`; the photo itself when the corners make no page (a damaged saved
+ * scan). The mapping is `./scan-perspective`, loaded with the first page that
+ * has corners. Only the part of the photo inside the corners is read.
+ */
+async function straightened(
+  bitmap: ImageBitmap,
+  corners: ScanCorners,
+  maxSide: number,
+): Promise<ImageBitmap | HTMLCanvasElement> {
+  const { cropRegion, isUsableCorners, straightenPixels, straightenedSize } =
+    await import("./scan-perspective");
+  if (!isUsableCorners(corners)) return bitmap;
+  const region = cropRegion(corners, bitmap.width, bitmap.height, maxSide);
+  const from = canvasOf(region.width, region.height);
+  const ctx = context2d(from);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, from.width, from.height);
+  ctx.imageSmoothingQuality = "high";
+  const { x, y, width, height } = region.source;
+  ctx.drawImage(bitmap, x, y, width, height, 0, 0, from.width, from.height);
+  const size = straightenedSize(corners, bitmap.width, bitmap.height, maxSide);
+  const page = canvasOf(size.width, size.height);
+  const out = context2d(page);
+  const image = out.createImageData(size.width, size.height);
+  image.data.set(
+    straightenPixels(
+      ctx.getImageData(0, 0, from.width, from.height).data,
+      from.width,
+      from.height,
+      region.corners,
+      size.width,
+      size.height,
+    ),
+  );
+  out.putImageData(image, 0, 0);
+  // Let the photo's pixels go now: a phone keeps a canvas's memory until it
+  // is collected.
+  from.width = 0;
+  return page;
 }
 
 function toJpeg(
@@ -116,11 +162,16 @@ export async function preparePhotoPage(
   file: Blob,
   turns: QuarterTurns,
   enhancement: ScanEnhancement,
+  corners?: ScanCorners,
 ): Promise<ScanPageInput> {
   const bitmap = await decodeUpright(file);
   let canvas: HTMLCanvasElement;
   try {
-    canvas = drawTurned(bitmap, turns, MAX_SCAN_SIDE_PX);
+    canvas = drawTurned(
+      corners ? await straightened(bitmap, corners, MAX_SCAN_SIDE_PX) : bitmap,
+      turns,
+      MAX_SCAN_SIDE_PX,
+    );
   } finally {
     bitmap.close();
   }
@@ -149,10 +200,13 @@ export async function preparePhotoPage(
 const PREVIEW_SIDE_PX = 320;
 
 /** A small upright copy of a photo to draw previews from. */
-export async function photoThumbnail(file: Blob): Promise<ImageBitmap> {
+export async function photoThumbnail(
+  file: Blob,
+  maxSide = PREVIEW_SIDE_PX,
+): Promise<ImageBitmap> {
   const bitmap = await decodeUpright(file);
   try {
-    const canvas = drawTurned(bitmap, 0, PREVIEW_SIDE_PX);
+    const canvas = drawTurned(bitmap, 0, maxSide);
     return await createImageBitmap(canvas);
   } finally {
     bitmap.close();
@@ -160,12 +214,19 @@ export async function photoThumbnail(file: Blob): Promise<ImageBitmap> {
 }
 
 /** A preview of the page as the PDF will hold it, as a data URL. */
-export function pagePreview(
+export async function pagePreview(
   thumbnail: ImageBitmap,
   turns: QuarterTurns,
   enhancement: ScanEnhancement,
-): string {
-  const canvas = drawTurned(thumbnail, turns, PREVIEW_SIDE_PX);
+  corners?: ScanCorners,
+): Promise<string> {
+  const canvas = drawTurned(
+    corners
+      ? await straightened(thumbnail, corners, PREVIEW_SIDE_PX)
+      : thumbnail,
+    turns,
+    PREVIEW_SIDE_PX,
+  );
   if (enhancement !== "original") {
     const ctx = context2d(canvas);
     const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
