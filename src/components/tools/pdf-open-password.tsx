@@ -127,6 +127,13 @@ export function usePdfOpenPassword<R extends { ok: boolean }>(
     };
   }, [waiting, file, answer, drop]);
   const held = waiting !== null && waiting === file;
+  // Only a failure is out of date here. A finished file, or the offer to keep
+  // waiting for an earlier job, stays until a job really starts.
+  const shown: { ok: boolean; stillRunning?: boolean } | null = running.outcome;
+  const keeps = shown !== null && (shown.ok || shown.stillRunning === true);
+  const clearFailure = () => {
+    if (!keeps) running.setOutcome(null);
+  };
 
   return {
     field: offered && Field && (
@@ -138,7 +145,7 @@ export function usePdfOpenPassword<R extends { ok: boolean }>(
         inputRef={input}
         onChange={(next) => {
           // The person typed: a refusal of the last password is out of date.
-          if (state && running.outcome?.ok === false) running.setOutcome(null);
+          if (state) clearFailure();
           setLast(next);
         }}
       />
@@ -152,10 +159,9 @@ export function usePdfOpenPassword<R extends { ok: boolean }>(
           busy: true,
           cancel: () => {
             drop();
-            running.setOutcome({
-              ok: false,
-              message: "Canceled. Nothing was uploaded.",
-            });
+            const message = "Canceled. Nothing was uploaded.";
+            if (keeps) announceOutcome(message);
+            else running.setOutcome({ ok: false, message });
           },
         }
       : running,
@@ -173,7 +179,7 @@ export function usePdfOpenPassword<R extends { ok: boolean }>(
         else start();
       };
       setWaiting(file);
-      running.setOutcome(null);
+      clearFailure();
       announceOutcome(PDF_CHECKING_LINE);
     },
   };

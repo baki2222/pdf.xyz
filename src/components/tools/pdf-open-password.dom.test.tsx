@@ -34,7 +34,9 @@ import {
   PDF_OPEN_PASSWORD_TOOLS,
   PDF_WRONG_PASSWORD_MESSAGE,
 } from "@/lib/jobs/pdf-open-password";
+import { OCR_LANGUAGES } from "@/lib/jobs/ocr";
 import { sanitizeJobResults } from "@/lib/jobs/results";
+import { WORKER_JOB_STORAGE_PREFIX } from "@/lib/workers/job-resume-key";
 import type { WorkerStatus } from "@/lib/workers/status";
 import { createProcessorRegistry } from "@/lib/workers/processor";
 import { resetTelemetry } from "@/lib/telemetry/track";
@@ -98,6 +100,7 @@ function stubNetwork(slug: Slug, offered: boolean, upload: Uint8Array) {
         return json({
           ...READY_WORKER_STATUS,
           pdfOpenPassword: offered,
+          ocr: { ...READY_WORKER_STATUS.ocr, languages: ["eng", "ben", "fra"] },
         } satisfies WorkerStatus);
       if (url === "/api/uploads")
         return json({
@@ -519,6 +522,86 @@ describe.each(["pdf-to-word", "extract-tables"] as const)(
       check.answer();
       expect(await findField()).not.toHaveFocus();
       uploadsNothing(urls);
+    });
+
+    // The chips were the one OCR choice a kept press left open: French was
+    // shown, English was sent, and OCR in the wrong language warns of nothing.
+    it("the OCR languages on screen are the ones the job carries", async () => {
+      const { sent } = stubNetwork(slug, true, files.plain);
+      const check = heldCheck();
+      const run = await addFile(slug, files.plain);
+      fireEvent.click(screen.getByRole("checkbox", { name: /^Recognise/ }));
+      const chip = (name: string) => screen.getByRole("button", { name });
+      // Free before the press.
+      fireEvent.click(chip("Bengali"));
+      expect(chip("Bengali")).toHaveAttribute("aria-pressed", "true");
+      fireEvent.click(run);
+      expect(screen.getByText(PDF_CHECKING_LINE)).toBeVisible();
+      fireEvent.click(chip("French"));
+      fireEvent.click(chip("English"));
+      const shown = OCR_LANGUAGES.filter(
+        ({ label }) =>
+          screen
+            .queryByRole("button", { name: label })
+            ?.getAttribute("aria-pressed") === "true",
+      ).map(({ code }) => code);
+      expect(shown.length).toBeGreaterThan(0);
+      check.answer();
+      await waitFor(() => expect(sent).toHaveLength(1), WAIT);
+      const { languages } = sent[0] as { languages: string[] };
+      expect([...languages].sort()).toEqual([...shown].sort());
+      // And free again once the run has ended.
+      await on(chip("French"));
+      fireEvent.click(chip("French"));
+      expect(chip("French")).toHaveAttribute("aria-pressed", "true");
+    });
+
+    /** A job this tab started before a reload, still running on the server. */
+    const saveEarlierJob = () =>
+      window.sessionStorage.setItem(
+        WORKER_JOB_STORAGE_PREFIX + slug,
+        JSON.stringify({ jobId: "job_old", expiresAt: 4_102_444_800_000 }),
+      );
+    const keepWaiting = () =>
+      screen.queryByRole("button", { name: "Keep waiting" });
+
+    it("a locked PDF starts nothing, so an earlier job is still offered back, also while the password is typed", async () => {
+      saveEarlierJob();
+      const { sent, urls } = stubNetwork(slug, true, files.locked);
+      const check = heldCheck();
+      const run = await addFile(slug, files.locked);
+      expect(keepWaiting()).toBeVisible();
+      fireEvent.click(run);
+      check.answer();
+      const input = await findField();
+      await waitFor(() => expect(input).toHaveFocus(), WAIT);
+      uploadsNothing(urls);
+      expect(keepWaiting()).toBeVisible();
+      fireEvent.change(input, { target: { value: LOCKED_PASSWORD } });
+      expect(keepWaiting()).toBeVisible();
+      // A job that does start takes its place, as before.
+      fireEvent.click(run);
+      await download();
+      expect(sent).toHaveLength(1);
+      expect(keepWaiting()).toBeNull();
+    });
+
+    it("Cancel drops the press and not the earlier job, and says so", async () => {
+      saveEarlierJob();
+      const { urls } = stubNetwork(slug, true, files.plain);
+      render(<LiveRegion />);
+      heldCheck();
+      fireEvent.click(await addFile(slug, files.plain));
+      expect(keepWaiting()).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(keepWaiting()).toBeVisible();
+      expect(
+        await screen.findByText("Canceled. Nothing was uploaded."),
+      ).toBeInTheDocument();
+      uploadsNothing(urls);
+      expect(
+        window.sessionStorage.getItem(WORKER_JOB_STORAGE_PREFIX + slug),
+      ).toContain("job_old");
     });
 
     it("the panel gone, its time limit is gone with it", async () => {
