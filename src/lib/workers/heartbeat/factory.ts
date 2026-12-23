@@ -559,10 +559,22 @@ export const WORKER_PANEL_FLAGS = [
   "sheetPageSetupAnyFormat",
   // Audit wave 2 powerpoint-to-pdf#3: the Office panel's two PowerPoint boxes.
   "pptExportOptions",
+  // Audit wave 2 pdf-to-word#8, pdf-to-powerpoint#7, extract-tables#6: the
+  // PDF password field of the four conversions, and the job route's gate.
+  "pdfOpenPassword",
   // Audit wave 2 word-to-pdf#7: the Office panel's PDF type list for Word.
   "wordExportOptions",
 ] as const;
 export type WorkerPanelFlag = (typeof WORKER_PANEL_FLAGS)[number];
+
+/** An admission gate's question about a panel flag, read from the broker. */
+export async function runningWorkerProves(
+  key: WorkerPanelFlag,
+  env: EnvSource = process.env,
+  deps: HeartbeatRedisDeps = {},
+): Promise<boolean> {
+  return liveWorkerProves(await readWorkerHeartbeatLiveness(env, deps), key);
+}
 
 /** The admission gate's question, read from the broker. See {@link liveWorkerOcrsWithOwnerPassword}. */
 export async function runningWorkerOcrsWithOwnerPassword(

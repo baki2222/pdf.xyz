@@ -6,18 +6,22 @@
  * text-only deck the tool shipped until 2026-10-10 and a blank deck must both
  * FAIL the same bound. A damaged fixture (pdf-lib cannot load it) must be
  * rebuilt by the image's own qpdf, through the Repair PDF engine, and
- * converted faithfully. See `src/lib/workers/pdf-office-export/fidelity-proof.ts`.
+ * converted faithfully. A page of paragraphs must keep its line breaks. See `src/lib/workers/pdf-office-export/fidelity-proof.ts`.
  *
  * Exit codes: 0 = proven; 1 = a check failed; 2 = an engine is not available
  * in this image. Run by `.github/workflows/container.yml`; no secret, queue,
  * store, or user document is touched, and nothing it prints is document text.
  */
 import { runPptxFidelityProof } from "@/lib/workers/pdf-office-export/fidelity-proof";
-import { provesPptxCommonSlideSize } from "@/lib/workers/pdf-office-export/capability";
+import {
+  provesPptxCommonSlideSize,
+  provesPptxParagraphsAndLinks,
+} from "@/lib/workers/pdf-office-export/capability";
 import { pdfOfficeExportDeps } from "@/lib/workers/pdf-office-export/native";
 import { nativeOfficeConversionDeps } from "@/lib/workers/office-conversion/native";
 import {
   junkAfterEofPdf,
+  paragraphsPdf,
   PPTX_FIDELITY_FIXTURES,
 } from "@/tests/pptx-fidelity-fixtures";
 import { pptxTextOnly20261010 } from "@/tests/pptx-text-only-2026-10-10";
@@ -37,6 +41,7 @@ async function main(): Promise<number> {
       return { name: f.name, pdf: f.pdf };
     }),
   );
+  const paragraphPage = await paragraphsPdf();
   const result = await runPptxFidelityProof({
     exportDeps,
     toPdf: (pptx) => libreoffice.convertToPdf(pptx, "fidelity-proof.pptx"),
@@ -46,6 +51,11 @@ async function main(): Promise<number> {
       name: `${fixtures[0]!.name} (junk after %%EOF)`,
       pdf: junkAfterEofPdf(fixtures[0]!.pdf),
       source: fixtures[0]!,
+    },
+    paragraphs: {
+      name: paragraphPage.name,
+      pdf: paragraphPage.pdf,
+      lines: Object.values(paragraphPage.lines).flat(),
     },
     textOnlyDeck: (pages) => pptxTextOnly20261010(pages),
     blankDeck: (pageCount) =>
@@ -65,7 +75,13 @@ async function main(): Promise<number> {
   console.log(
     `slide size from the pages most of them share (pptxCommonSlideSize): ${slideSize ? "yes" : "NO"}`,
   );
-  const ok = result.ok && slideSize;
+  // Audit wave 2 pdf-to-powerpoint#5 and #8: a wrapped paragraph is one
+  // text box, a web link and the title are in the deck.
+  const paragraphs = await provesPptxParagraphsAndLinks(exportDeps);
+  console.log(
+    `paragraphs in one box, links and title kept (pptxParagraphsAndLinks): ${paragraphs ? "yes" : "NO"}`,
+  );
+  const ok = result.ok && slideSize && paragraphs;
   console.log(ok ? "PROVEN" : "FAIL");
   return ok ? 0 : 1;
 }

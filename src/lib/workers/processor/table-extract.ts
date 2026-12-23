@@ -15,7 +15,9 @@ import {
   type TableExtractMeta,
   type TableExtractRun,
 } from "../table-extract/engine";
+import type { PdfSecurityDeps } from "../pdf-security/engine";
 import { ocrFirstMessages, runOcrFirst } from "./ocr-first";
+import { openWithTypedPassword } from "./open-password";
 import {
   processorFail,
   processorOk,
@@ -97,6 +99,15 @@ function jobError(run: Failure): JobError {
         message: run.message,
         retryable: false,
       };
+    // The process reading the file was stopped at its time or memory limit
+    // (`../isolate/runner`). The same file would meet the same limit.
+    case "timeout":
+    case "out_of_memory":
+      return {
+        code: "unprocessable_entity",
+        message: run.message,
+        retryable: false,
+      };
     case "failed":
     default:
       return { code: "internal_error", message: run.message, retryable: true };
@@ -121,13 +132,15 @@ function meta(m: TableExtractMeta): ProcessorMeta {
  */
 export const TABLE_OCR_MESSAGES = ocrFirstMessages("Extract Tables", "a table");
 
-/** Wiring beyond the table engine: the processor a job may run first. */
+/** Wiring beyond the table engine: what a job may run first. */
 export interface TableExtractChain {
   /**
    * The OCR processor: the SAME instance the registry serves `ocr-pdf` with,
    * as the PDF to Office exports are given (`./ocr-first`).
    */
   ocr?: Processor;
+  /** qpdf, for a locked PDF and its typed password (`./open-password`). */
+  security?: PdfSecurityDeps;
 }
 
 export function createTableExtractProcessor(
@@ -172,21 +185,33 @@ export function createTableExtractProcessor(
           retryable: false,
         });
       const file = input.inputs[0]!;
+      // The typed password first: OCR and the reader get the opened copy
+      // (2026-12-23, audit extract-tables#6).
+      const opened = await openWithTypedPassword(
+        input,
+        file.bytes,
+        chain.security,
+      );
+      if (!opened.ok) return opened.result;
       // OCR first, in the same job (2026-11-08, audit
       // extract-tables#3). Until then a scan failed `no_text` and the panel
       // sent the visitor to OCR PDF and back.
       const first = await runOcrFirst(
         input,
-        file.bytes,
+        opened.bytes,
         chain.ocr,
         TABLE_OCR_MESSAGES,
         deps.limits?.maxInputBytes,
       );
       if (!first.ok) return first.result;
       const ocrResults = first.results;
-      const run = await runTableExtract(first.bytes, deps, input.signal, {
-        combine: parsed.value.combine,
-      });
+      // In a process of its own on the daemon (`../isolate/deps`).
+      const run = await (deps.isolated ?? runTableExtract)(
+        first.bytes,
+        deps,
+        input.signal,
+        { combine: parsed.value.combine },
+      );
       if (!run.ok) {
         const error = jobError(run);
         // "Run OCR PDF first" is false advice after OCR has run.

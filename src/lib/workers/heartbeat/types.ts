@@ -188,7 +188,7 @@ export interface HeartbeatCapabilities {
    *
    * PROVEN AT START-UP by running the real engine on the deps the image's
    * jobs run on (its own text extractor, page reader and limits:
-   * `pdfOfficeExportDeps(env)`) over a generated PDF with a picture between
+   * `isolatedPdfOfficeExportDeps(env)`) over a generated PDF with a picture between
    * two lines, and reading the .docx back (`pdf-office-export/capability.ts`,
    * `provesDocxPictures`). On 2026-10-17 production returned the owner's
    * 33-page tutorial as a .docx with none of its 37 pictures. The engine that
@@ -206,7 +206,7 @@ export interface HeartbeatCapabilities {
    * PROVEN AT START-UP by running a generated PDF — five words on one
    * baseline in five styles, a plain line under them — as a real job would,
    * in the executor's order (soundness gate, the registry's processor on
-   * `pdfOfficeExportDeps(env)`, artifact-manifest gate), and reading the
+   * `isolatedPdfOfficeExportDeps(env)`, artifact-manifest gate), and reading the
    * .docx back with a structural reader that shares nothing with the writer
    * (`pdf-office-export/capability.ts`, `provesDocxRunStyles`): each word
    * must carry exactly its own run properties, and the text read back must be
@@ -226,7 +226,7 @@ export interface HeartbeatCapabilities {
    * PROVEN AT START-UP by running a generated PDF — a wide-gapped line, a
    * short separator, and a four-row table with a bold header and an empty
    * middle cell — as a real job would, in the executor's order (soundness
-   * gate, the registry's processor on `pdfOfficeExportDeps(env)`,
+   * gate, the registry's processor on `isolatedPdfOfficeExportDeps(env)`,
    * artifact-manifest gate), and reading the .docx back with a structural
    * reader that shares nothing with the writer
    * (`pdf-office-export/capability.ts`, `provesDocxTables`): exactly one
@@ -252,7 +252,7 @@ export interface HeartbeatCapabilities {
    * PROVEN AT START-UP by running a generated PDF — a Times line, a Courier
    * line and a Helvetica line — as a real job would, in the executor's
    * order (soundness gate, the registry's processor on
-   * `pdfOfficeExportDeps(env)`, artifact-manifest gate), and reading the
+   * `isolatedPdfOfficeExportDeps(env)`, artifact-manifest gate), and reading the
    * .docx back with a structural reader that shares nothing with the writer
    * (`pdf-office-export/capability.ts`, `provesDocxTypefaces`): every word
    * of the three lines in Times New Roman, Courier New and Arial
@@ -282,7 +282,7 @@ export interface HeartbeatCapabilities {
    * Amount table with a bold header and four rows, two of whose
    * descriptions continue onto one and two lines below them, and a total
    * alone under Amount — as a real job would, in the executor's order
-   * (soundness gate, the registry's processor on `pdfOfficeExportDeps(env)`,
+   * (soundness gate, the registry's processor on `isolatedPdfOfficeExportDeps(env)`,
    * artifact-manifest gate), and reading the .docx back with a structural
    * reader that shares nothing with the writer
    * (`pdf-office-export/capability.ts`, `provesDocxTableWraps`): exactly
@@ -594,7 +594,7 @@ export interface HeartbeatCapabilities {
    *
    * PROVEN AT START-UP (`pdf-office-export/capability.ts`,
    * `provesDocxTextTables`): the text-tables probe PDF through the
-   * executor's order on `pdfOfficeExportDeps(env)`, read back by
+   * executor's order on `isolatedPdfOfficeExportDeps(env)`, read back by
    * `docx-structure`; true only when the .docx holds exactly one Word table
    * of the probe's rows and columns, each cell the page's text, and the
    * numbered list below it outside any table. The absence parses as
@@ -625,11 +625,24 @@ export interface HeartbeatCapabilities {
    *
    * PROVEN AT START-UP (`pdf-office-export/capability.ts`,
    * `provesPptxCommonSlideSize`): a portrait cover and three 960 × 540
-   * pages through the executor's order on `pdfOfficeExportDeps(env)`; true
+   * pages through the executor's order on `isolatedPdfOfficeExportDeps(env)`; true
    * only when the delivered .pptx's `p:sldSz` is 960 × 540 points and slide
    * 2's text starts where the page drew it. The absence parses as `false`.
    */
   readonly pptxCommonSlideSize: boolean;
+  /**
+   * This image's PDF to PowerPoint writes a paragraph of the PDF as ONE text
+   * box that wraps, keeps web and mail links, and carries the PDF's title and
+   * author (audit wave 2 pdf-to-powerpoint#5 and #8, `deck-paragraphs.ts`,
+   * `page-scan.ts` `pageLinks`). An older image writes a box per line, and
+   * no link and no title.
+   *
+   * PROVEN AT START-UP (`pdf-office-export/capability.ts`,
+   * `provesPptxParagraphsAndLinks`): a page with a wrapped paragraph, two
+   * short lines, a web link and a script link through the executor's order on
+   * `isolatedPdfOfficeExportDeps(env)`. The absence parses as `false`.
+   */
+  readonly pptxParagraphsAndLinks: boolean;
   /**
    * This image's Translate PDF writes translation.md and translation.txt
    * with a heading above each passage naming its source pages ("Page 2",
@@ -676,6 +689,20 @@ export interface HeartbeatCapabilities {
    */
   readonly pptExportOptions: boolean;
   /**
+   * This image's PDF to Word, PDF to Excel, PDF to PowerPoint and Extract
+   * Tables open a PDF that needs a password with the `password` its job
+   * carries (audit wave 2: pdf-to-word#8, pdf-to-powerpoint#7,
+   * extract-tables#6; `processor/open-password.ts`). An older image ignores
+   * the key and refuses the file as locked.
+   *
+   * PROVEN AT START-UP (`open-password-capability.ts`,
+   * `provesPdfOpenPassword`): each tool's job through the executor's order
+   * with the image's own qpdf runner; the right password, a wrong one and
+   * none. The panels offer the field, and `POST /api/jobs` admits the
+   * option, only while a fresh beat carries this. Absence parses as `false`.
+   */
+  readonly pdfOpenPassword: boolean;
+  /**
    * This image's Word to PDF writes a tagged PDF or PDF/A-2b when the job's
    * PDF type asks for one (audit wave 2 word-to-pdf#7,
    * `office-conversion/word-export.ts`). An older image ignores the option
@@ -713,11 +740,23 @@ export interface HeartbeatCapabilities {
    *
    * PROVEN AT START-UP (`pdf-office-export/capability.ts`,
    * `provesDocxTextTablesLoose`): the loose probe PDF through the executor's
-   * order on `pdfOfficeExportDeps(env)`; true only when the .docx holds
+   * order on `isolatedPdfOfficeExportDeps(env)`; true only when the .docx holds
    * exactly the two tables with the page's cells and the heading between
    * them outside both. The absence parses as `false`.
    */
   readonly docxTextTablesLoose: boolean;
+  /**
+   * This image reads a visitor's PDF for PDF to Word, Excel, PowerPoint and
+   * Extract Tables in a process of its own, which it ends at a time or a
+   * memory limit (`../isolate/runner`). An older image reads it on the
+   * daemon's own thread, where one file can stop every job.
+   *
+   * PROVEN AT START-UP (`../isolate/capability.ts`): two jobs whose cells
+   * are read back, the child's own pid and environment names, and a read
+   * that never yields ended while the daemon's timers ran. The absence
+   * parses as `false`.
+   */
+  readonly isolatedReading: boolean;
 }
 
 /**

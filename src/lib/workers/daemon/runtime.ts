@@ -88,9 +88,12 @@ import type { EpubRenderDeps } from "../epub/engine";
 import type { OfficeConversionDeps } from "../office-conversion/engine";
 import { nativeOfficeConversionDeps } from "../office-conversion/native";
 import type { PdfOfficeExportDeps } from "../pdf-office-export/engine";
-import { pdfOfficeExportDeps } from "../pdf-office-export/native";
 import type { TableExtractDeps } from "../table-extract/engine";
-import { tableExtractDeps } from "../table-extract/native";
+import {
+  isolatedOcrSeams,
+  isolatedPdfOfficeExportDeps,
+  isolatedTableExtractDeps,
+} from "../isolate/deps";
 import type { SignatureRequestDeps } from "../request-signatures/engine";
 import { signatureRequestDeps } from "../request-signatures/native";
 import type { SummarizeDeps } from "../summarize/engine";
@@ -348,9 +351,9 @@ export interface WorkerRuntimeDeps {
   epubRender?: EpubRenderDeps;
   /** Office conversion deps; defaults to LibreOffice auto-detection. */
   officeConversion?: OfficeConversionDeps;
-  /** PDF to Office export deps; defaults to native `pdftotext -layout`. */
+  /** PDF to Office export deps; defaults to the engine in a child process. */
   pdfOfficeExport?: PdfOfficeExportDeps;
-  /** Table extraction deps; defaults to native `pdftotext -bbox-layout`. */
+  /** Table extraction deps; defaults to the engine in a child process. */
   tableExtract?: TableExtractDeps;
   /** Request-signatures deps; defaults to the pdf-lib field preparer. */
   requestSignatures?: SignatureRequestDeps;
@@ -450,7 +453,9 @@ export function resolveProcessorDeps(
   // (a disabled config touches no host), so the OCR processor is honestly not-ready
   // and `ocr-pdf` fails as `not_implemented` — no host probe, no runner. A test
   // injects a fake runner to exercise the ready path.
-  const ocrDeps = deps.ocr ?? nativeOcrDeps(env);
+  // Its own reads of the upload run in a process of their own, like the
+  // exports' below.
+  const ocrDeps = deps.ocr ?? nativeOcrDeps(env, isolatedOcrSeams(env));
   // PDF security auto-detects qpdf (it ships in the worker image), honoring the
   // `PDFXYZ_PDF_SECURITY` kill switch and binary override. When qpdf is absent the
   // runner is left off and protect/unlock fail honestly as `not_implemented`. Tests
@@ -462,8 +467,11 @@ export function resolveProcessorDeps(
   const epubRenderDeps = deps.epubRender ?? nativeEpubRenderDeps(env);
   const officeConversionDeps =
     deps.officeConversion ?? nativeOfficeConversionDeps(env);
-  const pdfOfficeExport = deps.pdfOfficeExport ?? pdfOfficeExportDeps();
-  const tableExtract = deps.tableExtract ?? tableExtractDeps();
+  // Never the plain builders here: they read the visitor's PDF on this
+  // process's own thread (`../isolate/wiring.guard.test.ts`).
+  const pdfOfficeExport =
+    deps.pdfOfficeExport ?? isolatedPdfOfficeExportDeps(env);
+  const tableExtract = deps.tableExtract ?? isolatedTableExtractDeps(env);
   const requestSignatures = deps.requestSignatures ?? signatureRequestDeps();
   // Summarize auto-resolves its AI provider from the env (absent unless an operator
   // opted in). The extractor is always wired; with no provider the processor is

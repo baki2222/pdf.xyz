@@ -75,6 +75,7 @@ import {
 } from "@/lib/workers/deploy/guardrails";
 import { PASSWORD_QUEUE_LIFETIME } from "@/lib/jobs/pdf-security";
 import { RETENTION_WINDOWS } from "@/lib/retention-windows";
+import { PDF_OPEN_PASSWORD_TOOLS } from "@/lib/jobs/pdf-open-password";
 import { ASKED_FOR as ASKED_FOR_COPY } from "@/lib/privacy/asked-for";
 import { CSP_ALLOWS_INLINE_SCRIPTS } from "@/lib/privacy/site-security";
 import {
@@ -840,6 +841,35 @@ describe("/privacy says what each tool asks for beyond the file (rows 5, 15)", (
       }
     }
     expect(missing, missing.join("\n")).toEqual([]);
+  });
+
+  it("the list that says it is all of it, and its count, hold every tool that takes something typed", () => {
+    // The check above passes on a name anywhere on the page. On 2026-12-23
+    // the password paragraph named five tools this list left out (OCR PDF
+    // since 2026-11-17), one paragraph above "This is all of it".
+    const files = renderPage().querySelector("#files")!;
+    const intro = Array.from(files.querySelectorAll("p")).find((p) =>
+      norm(p.textContent ?? "").endsWith("This is all of it:"),
+    )!;
+    const leads = Array.from(
+      intro.nextElementSibling!.querySelectorAll(":scope > li > strong"),
+    ).map((el) => norm(el.textContent ?? ""));
+    // The PDF password is read by a parser of its own, which the options
+    // walk does not see: its tools come from the list the server reads.
+    const typed = new Set([
+      ...Object.values(ASKED_FOR).flatMap((t) => t.tools),
+      ...PDF_OPEN_PASSWORD_TOOLS,
+      ...tools
+        .filter((t) => getToolInputKind(t.slug) === "url")
+        .map((t) => t.slug),
+    ]);
+    const nameOf = (slug: string) => tools.find((t) => t.slug === slug)!.name;
+    // Whole names: "PDF to Word" is not found inside another tool's name.
+    const listed = leads.flatMap((lead) => lead.split(/, | and /));
+    expect(listed.sort()).toEqual([...typed].map(nameOf).sort());
+    expect(norm(intro.textContent ?? "")).toContain(
+      `${typed.size} of the server and AI tools`,
+    );
   });
 
   it("every URL-input tool says the page is fetched by our server", () => {

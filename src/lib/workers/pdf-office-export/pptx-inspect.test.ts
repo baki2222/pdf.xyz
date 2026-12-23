@@ -22,6 +22,7 @@
  */
 import { readFileSync } from "node:fs";
 import JSZip from "jszip";
+import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { runPdfOfficeExport } from "./engine";
 import { scanPdfPages } from "./page-scan";
@@ -32,7 +33,11 @@ import {
 } from "./pptx-inspect";
 import { pptxBefore20260927 } from "@/tests/pptx-before-2026-09-27";
 import { handBuiltPptx } from "@/tests/pptx-fixture";
-import { linesPdf, pdftotextStandIn } from "@/tests/pptx-fidelity-fixtures";
+import {
+  linesPdf,
+  linkAnnotation,
+  pdftotextStandIn,
+} from "@/tests/pptx-fidelity-fixtures";
 import { xmlWellFormedness } from "@/tests/xml-well-formed";
 
 const POWERPOINT_AUTHORED = new Uint8Array(
@@ -49,11 +54,20 @@ const PAGES = [
  * picture, through the real page reader — so the picture checks below have a
  * `p:pic`, a blip, an image relationship and a media part to mutate. Until
  * 2026-10-10 this fed the engine a stub extraction of two text pages, and the
- * deck it made had no picture for any check to look at.
+ * deck it made had no picture for any check to look at. Since 2026-12-23 the
+ * second page also carries a link and the document a title, for the same
+ * reason.
  */
 async function engineDeck(): Promise<Uint8Array> {
   const fixture = await linesPdf([["One"], ["Two"]], { picture: true });
-  const run = await runPdfOfficeExport("pdf-to-powerpoint", fixture.pdf, {
+  const doc = await PDFDocument.load(fixture.pdf);
+  doc.setTitle("A title");
+  linkAnnotation(
+    doc.getPage(1),
+    { x: 300, y: 300, width: 80, height: 20 },
+    "https://example.com/?a=1&b=<2>",
+  );
+  const run = await runPdfOfficeExport("pdf-to-powerpoint", await doc.save(), {
     extract: async () => pdftotextStandIn(fixture),
     scanPages: scanPdfPages,
   });
@@ -125,6 +139,8 @@ const LAYOUT_RELS = "ppt/slideLayouts/_rels/slideLayout1.xml.rels";
 const CT = "[Content_Types].xml";
 const SLIDE1 = "ppt/slides/slide1.xml";
 const SLIDE1_RELS = "ppt/slides/_rels/slide1.xml.rels";
+const SLIDE2 = "ppt/slides/slide2.xml";
+const SLIDE2_RELS = "ppt/slides/_rels/slide2.xml.rels";
 
 type Mutation = (base: Uint8Array) => Promise<Uint8Array>;
 const edit =
@@ -145,6 +161,27 @@ const edit =
  * mutation instead of letting it miss quietly.
  */
 const FIRES: Record<PptxCheck, Mutation> = {
+  // The link points at the slide's LAYOUT: it exists, and is neither external
+  // nor a hyperlink.
+  "hyperlink-reference": edit(async (z) =>
+    replaceIn(
+      z,
+      SLIDE2,
+      /(<a:hlinkClick [^>]*r:id=")[^"]*"/,
+      `$1${await relIdOfType(z, SLIDE2_RELS, "slideLayout")}"`,
+    ),
+  ),
+  "hyperlink-address": edit((z) =>
+    replaceIn(z, SLIDE2_RELS, 'Target="https://', 'Target="file://'),
+  ),
+  "core-properties": edit((z) =>
+    replaceIn(
+      z,
+      CT,
+      "application/vnd.openxmlformats-package.core-properties+xml",
+      "application/xml",
+    ),
+  ),
   "not-zip": async () => new TextEncoder().encode("not a zip at all"),
   "content-types-missing": edit(async (z) => void z.remove(CT)),
   "override-without-part": edit((z) =>
@@ -355,6 +392,7 @@ describe("inspectPptxPackage", () => {
       themes: 1,
       slides: 1,
       pictures: 0,
+      links: 0,
     });
   });
 
@@ -382,6 +420,7 @@ describe("inspectPptxPackage", () => {
       themes: 1,
       slides: 1,
       pictures: 0,
+      links: 0,
     });
   });
 
@@ -396,6 +435,8 @@ describe("inspectPptxPackage", () => {
     });
     // Health: the picture checks have a picture to check.
     expect(inspection.counts.pictures).toBeGreaterThanOrEqual(1);
+    // And the link checks a link.
+    expect(inspection.counts.links).toBe(1);
   });
 
   it("EVERY CHECK FIRES on the mutation written for it", async () => {
@@ -462,7 +503,8 @@ describe("inspectPptxPackage", () => {
     // page's picture, and the slide's drawing layer when the page has one).
     const pictures = (await inspect(base)).counts.pictures;
     expect(pictures).toBeGreaterThanOrEqual(1);
-    expect(swept).toBe(10 + pictures);
+    // Since 2026-12-23 two more: the document properties, and the link.
+    expect(swept).toBe(12 + pictures);
     // THE ONE EXCEPTION, AND WHY IT IS ALLOWED: PowerPoint writes a
     // presentation → theme relationship, but on 2026-09-27 (16.0 build 20326)
     // it opened the engine's file through COM with that relationship removed —

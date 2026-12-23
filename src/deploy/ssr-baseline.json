@@ -3547,7 +3547,7 @@
     },
     "guides/how-to-convert-pdf-to-powerpoint.html": {
       "title": "How to convert a PDF to PowerPoint — pdf.xyz",
-      "description": "Turn each PDF page into a slide in a .pptx file, with pictures where the page shows them and each line of text in a text box. Runs on an auto-deleting server.",
+      "description": "Turn each PDF page into a slide in a .pptx file, with pictures where the page shows them, text in text boxes and web links kept. Runs on an auto-deleting server.",
       "canonical": "https://pdf.xyz/guides/how-to-convert-pdf-to-powerpoint",
       "robots": "index, follow",
       "h1": ["How to convert a PDF to PowerPoint"],
@@ -14378,7 +14378,7 @@
     },
     "tools/pdf-to-powerpoint.html": {
       "title": "PDF to PPT (PPTX): Slides with Pictures and Text — pdf.xyz",
-      "description": "PDF to PPT, as a .pptx file: each page becomes a slide with its pictures where the page shows them, each line of text in a text box, other drawing as pictures.",
+      "description": "PDF to PPT, as a .pptx file: each page becomes a slide with its pictures in place, its text in text boxes, web links kept, and other drawing as pictures.",
       "canonical": "https://pdf.xyz/tools/pdf-to-powerpoint",
       "robots": "index, follow",
       "h1": ["PDF to PowerPoint (PPTX)"],

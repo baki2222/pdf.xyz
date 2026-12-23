@@ -60,6 +60,18 @@ const EXTRA_SEEDS = ["src/lib/pdf/noto-source.ts"];
 const ALLOWED = new Set(
   [
     "src/lib/workers/compression/native.ts",
+    // The process that reads a visitor's PDF (2026-12-23): the one module
+    // that starts it, the deps the daemon wires it with, its start-up proof,
+    // and the child's own two files, which only that process loads.
+    "src/lib/workers/isolate/runner.ts",
+    "src/lib/workers/isolate/deps.ts",
+    "src/lib/workers/isolate/capability.ts",
+    "src/lib/workers/isolate/child-entry.ts",
+    // Its tests' misbehaving child, and the scripts they run and kill.
+    "src/tests/isolate/bad.child.ts",
+    "src/tests/isolate/full.ts",
+    "src/tests/isolate/parent.ts",
+    "src/tests/isolate/stops.ts",
     "src/lib/workers/pdf-security/native.ts",
     "src/lib/workers/pdf-structure/native.ts",
     "src/lib/workers/pdf-archive/native.ts",
@@ -144,6 +156,11 @@ const ALLOWED = new Set(
     // image's own qpdf. Reached only by the daemon's proved-capability table
     // and tests.
     "src/lib/workers/pdf-security/low-print-capability.ts",
+    // The PDF to Office pages' and Extract Tables' PDF-password proof
+    // (2026-12-23, audit wave 2 pdf-to-word#8): the image's own qpdf runner
+    // (`pdf-security/native`) around a recording stand-in for the process.
+    // Reached only by the daemon's proved-capability table and tests.
+    "src/lib/workers/open-password-capability.ts",
     // PDF to PDF/A's carried-fields proof (2026-11-22, audit wave 2
     // pdf-to-pdfa#3): one real job on `nativePdfArchiveDeps(env)`, the
     // image's own Ghostscript. Reached only by the daemon's proved-capability

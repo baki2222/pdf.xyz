@@ -33,6 +33,14 @@
  * (a fixture that converts without a rebuild proves nothing), that the
  * rebuilt deck is faithful to the intact fixture, and, as the control, that
  * the same file with no repair engine is refused as damaged.
+ *
+ * ── PARAGRAPHS (since 2026-12-23) ───────────────────────────────────────────
+ *
+ * A paragraph is one text box that the presentation engine wraps, so whether
+ * the slide still reads like the page is up to the engine. The paragraphs
+ * fixture is rendered and its lines read back: each must hold the same words
+ * as the page's. CONTROL: the same deck with every wrapping box a fifth wider
+ * must break differently.
  */
 import JSZip from "jszip";
 import type { ExtractedPdfText } from "@/lib/pdf/text";
@@ -44,6 +52,7 @@ import {
   type PptxToPdf,
 } from "./fidelity";
 import { runPdfOfficeExport, type PdfOfficeExportDeps } from "./engine";
+import { scanPdfPages } from "./page-scan";
 
 export interface ProofFixture {
   name: string;
@@ -63,6 +72,8 @@ export interface PptxFidelityProofDeps {
   fixtures: readonly ProofFixture[];
   /** Converted through `exportDeps.repairPdf`, and refused without it. */
   damaged: DamagedProofFixture;
+  /** A page of paragraphs, and the lines each is set on. */
+  paragraphs: ProofFixture & { lines: readonly string[] };
   /**
    * NEGATIVE CONTROL: the text-only deck this tool shipped until 2026-10-10,
    * built from the same extraction. It must FAIL on every fixture.
@@ -255,6 +266,7 @@ export async function runPptxFidelityProof(
     lines.push("no multi-page fixture: the partial controls never ran");
   }
   if (!(await damagedRun(deps, bound, lines))) ok = false;
+  if (!(await paragraphsRun(deps, lines))) ok = false;
   return { ok, lines };
 }
 
@@ -312,5 +324,70 @@ async function damagedRun(
     );
     ok = false;
   }
+  return ok;
+}
+
+/** The deck with every wrapping text box a fifth wider, and how many. */
+async function widenParagraphs(
+  pptx: Uint8Array,
+): Promise<{ bytes: Uint8Array; widened: number }> {
+  const zip = await JSZip.loadAsync(pptx);
+  const part = "ppt/slides/slide1.xml";
+  const xml = (await zip.file(part)?.async("string")) ?? "";
+  let widened = 0;
+  const next = xml.replace(/<p:sp>[\s\S]*?<\/p:sp>/g, (sp) => {
+    if (!sp.includes('wrap="square"')) return sp;
+    return sp.replace(/<a:ext cx="(\d+)"/, (_, cx: string) => {
+      widened++;
+      return `<a:ext cx="${Math.round(Number(cx) * 1.2)}"`;
+    });
+  });
+  zip.file(part, next);
+  return {
+    bytes: new Uint8Array(await zip.generateAsync({ type: "uint8array" })),
+    widened,
+  };
+}
+
+/** The paragraphs fixture's lines, broken where the page breaks them. */
+async function paragraphsRun(
+  deps: PptxFidelityProofDeps,
+  lines: string[],
+): Promise<boolean> {
+  const { paragraphs } = deps;
+  const run = await runPdfOfficeExport(
+    "pdf-to-powerpoint",
+    paragraphs.pdf,
+    deps.exportDeps,
+  );
+  if (!run.ok) {
+    lines.push(`${paragraphs.name}: export FAILED (${run.kind})`);
+    return false;
+  }
+  const kept = async (pptx: Uint8Array): Promise<number> => {
+    const scan = await scanPdfPages(await deps.toPdf(pptx));
+    const drawn = new Set(
+      scan.pages[0]!.items.flatMap((i) =>
+        i.kind === "text"
+          ? [
+              i.runs
+                .map((r) => r.text)
+                .join("")
+                .trim(),
+            ]
+          : [],
+      ),
+    );
+    return paragraphs.lines.filter((line) => drawn.has(line)).length;
+  };
+  const wider = await widenParagraphs(run.output);
+  const total = paragraphs.lines.length;
+  const same = await kept(run.output);
+  const control = await kept(wider.bytes);
+  const ok =
+    total >= 10 && same === total && wider.widened >= 3 && control < total / 2;
+  lines.push(
+    `${paragraphs.name}: ${ok ? "PASS" : "FAIL"} ${same} of ${total} paragraph lines break where the page breaks them; with ${wider.widened} boxes a fifth wider, ${control}`,
+  );
   return ok;
 }

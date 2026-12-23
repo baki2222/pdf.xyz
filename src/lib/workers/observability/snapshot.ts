@@ -505,6 +505,14 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "PDF to PowerPoint gives the slides the size most of the PDF's pages share, instead of always the first page's size",
     proves: provenByFlag,
   },
+  pptxParagraphsAndLinks: {
+    label: "PDF to PowerPoint's paragraphs, links and title",
+    promise:
+      // Audit wave 2 pdf-to-powerpoint#5 and #8. An image that reads false
+      // here writes a text box per line and drops every link.
+      "PDF to PowerPoint puts a paragraph's lines in one text box, and keeps web links and the PDF's title and author",
+    proves: provenByFlag,
+  },
   translateZipPageHeadings: {
     label: "Translate PDF's page headings in the ZIP",
     promise:
@@ -519,6 +527,15 @@ const WORKER_CAPABILITY_PROMISES: Record<
       // Audit wave 2 powerpoint-to-pdf#2. The catalogue accepts .ppsx, .pps,
       // .potx and .pot; an image that reads false here refuses them.
       "PowerPoint to PDF converts PowerPoint Show and template files (.ppsx, .pps, .potx, .pot) like a deck, instead of refusing them as the wrong file type",
+    proves: provenByFlag,
+  },
+  pdfOpenPassword: {
+    label: "typed PDF password in the four conversions",
+    promise:
+      // Audit wave 2 pdf-to-word#8, pdf-to-powerpoint#7, extract-tables#6. The
+      // panels offer the PDF password field, and the job API admits the
+      // option, only while this reads true on a fresh heartbeat.
+      "PDF to Word, PDF to Excel, PDF to PowerPoint and Extract Tables open a password-protected PDF with the password the reader types, in the same job, instead of refusing the file",
     proves: provenByFlag,
   },
   pptExportOptions: {
@@ -553,6 +570,14 @@ const WORKER_CAPABILITY_PROMISES: Record<
       // rows and a last column of short descriptions are enough; an image
       // that reads false here writes those tables as tabbed rows.
       "PDF to Word writes a table of three rows of short entries, or one whose last column holds short descriptions, as a Word table, instead of tabbed rows",
+    proves: provenByFlag,
+  },
+  isolatedReading: {
+    label: "PDF reading in a process of its own",
+    promise:
+      // 2026-12-23. An operator's line: while this reads false, one slow or
+      // greedy file can stop the worker and everybody's jobs with it.
+      "PDF to Word, Excel, PowerPoint and Extract Tables read a file in a process that is ended at a time or memory limit, instead of on the worker's own thread",
     proves: provenByFlag,
   },
 };

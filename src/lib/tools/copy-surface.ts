@@ -223,6 +223,10 @@ export function copyFiles(): string[] {
     // refusal while the running worker cannot use one (2026-11-17,
     // competitor-audit backlog #11).
     path.join(ROOT, "src", "lib", "jobs", "ocr-owner-password.ts"),
+    // The password that opens a locked PDF, typed on the PDF to Office pages
+    // and Extract Tables (2026-12-23): what a wrong one says, and the job
+    // route's refusal while the running worker cannot use one.
+    path.join(ROOT, "src", "lib", "jobs", "pdf-open-password.ts"),
     // The password-field rule Protect, Unlock and OCR PDF's owner password
     // share (2026-11-17): its refusals, moved out of pdf-security.ts.
     path.join(ROOT, "src", "lib", "jobs", "pdf-password.ts"),

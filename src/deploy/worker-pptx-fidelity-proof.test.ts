@@ -157,6 +157,7 @@ describe("the in-image PDF to PowerPoint round-trip proof runs, from the workflo
       "toPdf",
       "fixtures",
       "damaged",
+      "paragraphs",
       "textOnlyDeck",
       "blankDeck",
     ])

@@ -5,6 +5,7 @@ import { usePickRefusal } from "@/components/tools/use-pick";
 import { useCallback, useState } from "react";
 import { TABLE_OCR_HINT } from "@/lib/jobs/office-export-ocr";
 import { OcrFirstSwitch, useOcrFirstChoice } from "./ocr-first-switch";
+import { usePdfOpenPassword } from "./pdf-open-password";
 import { Download, ShieldCheck, Table, Timer } from "lucide-react";
 import { DEFAULT_RETENTION, JOB_LIMITS } from "@/lib/jobs/types";
 import {
@@ -129,12 +130,12 @@ function TableExtractRunArea({
   // options, and the saved job holds its id only (never the options, as
   // /privacy says), so whether OCR ran is unknown and OCR PDF is not offered.
   const [ranWithOcr, setRanWithOcr] = useState<boolean | null>(null);
-  const job = useWorkerJob<TableExtractWorkerResult>({
+  const running = useWorkerJob<TableExtractWorkerResult>({
     tool: "extract-tables",
     resume: (id, controls) =>
       resumeSecurityJob(id, { ...controls, tool: "extract-tables" }),
   });
-  const { busy, outcome, setOutcome, run } = job;
+  const { outcome, setOutcome, run } = running;
   const staged = useStagedHandoff(tool.slug, RUN_LABEL, (files) => {
     setOutcome(null);
     setFile(files[0] ?? null);
@@ -142,14 +143,22 @@ function TableExtractRunArea({
   // OCR first, in the same job (2026-11-08, audit extract-tables#3).
   const ocr = useOcrFirstChoice(status);
   const ocrRequest = ocr.request;
+  // The password of a PDF that needs one to open (2026-12-23), for one file.
+  const openPassword = usePdfOpenPassword(status, file, running);
+  // A press of Run waits here for the check, so the panel draws ITS job.
+  const { job, password } = openPassword;
+  const { busy } = job;
+  const blocked = ocr.blocked || openPassword.blocked;
   const start = useCallback(async () => {
-    if (!file || !available || ocr.blocked) return;
+    if (!file || !available || blocked) return;
     setRanWithOcr(ocrRequest !== undefined);
     await run(async (controls) => {
+      const bytes = new Uint8Array(await file.arrayBuffer());
       const result = await runWorkerTableExtract(
         {
           filename: file.name,
-          bytes: new Uint8Array(await file.arrayBuffer()),
+          bytes,
+          password,
           ...(combine ? { combine: true } : {}),
           ...(ocrRequest ? { ocr: ocrRequest } : {}),
         },
@@ -157,7 +166,7 @@ function TableExtractRunArea({
       );
       return result;
     });
-  }, [file, run, available, combine, ocr.blocked, ocrRequest]);
+  }, [file, run, available, combine, blocked, ocrRequest, password]);
   // Read only once the status says this panel cannot run.
   const unavailableDetail =
     status?.daemon.detail ?? "Our secure server is not drainable here.";
@@ -169,7 +178,9 @@ function TableExtractRunArea({
         <ChosenFileTarget
           file={file}
           accept="application/pdf,.pdf"
-          busy={busy}
+          // Not while a press waits for the password check: another file
+          // then replaces this one, and drops the press.
+          busy={running.busy}
           refuse={refuse}
           onReplace={(files) => {
             setOutcome(null);
@@ -202,6 +213,7 @@ function TableExtractRunArea({
           hint="Selectable PDF"
         />
       )}
+      {openPassword.field}
       <label className="border-line rounded-panel text-muted flex min-h-11 items-start gap-2.5 border p-3 text-sm">
         <input
           type="checkbox"
@@ -229,10 +241,14 @@ function TableExtractRunArea({
         bytes={file?.size}
         run={(ready) => (
           <WorkerRunButton
-            onClick={start}
+            onClick={() => openPassword.press(start)}
             busy={busy}
-            disabled={!ready || !file || ocr.blocked}
-            busyLabel={jobBusyLabel(job.phase, "Extracting tables…")}
+            disabled={!ready || !file || blocked}
+            busyLabel={
+              openPassword.checking
+                ? "Checking the PDF…"
+                : jobBusyLabel(job.phase, "Extracting tables…")
+            }
             icon={Table}
           >
             {RUN_LABEL}
@@ -240,6 +256,7 @@ function TableExtractRunArea({
         )}
         jobStatus={
           <>
+            {openPassword.note}
             <WorkerJobStatus job={job} />
             {outcome?.ok === false && !outcome.stillRunning && (
               <>

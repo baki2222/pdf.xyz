@@ -295,11 +295,20 @@ export function standardDecryptor(doc: PDFDocument): StreamDecryptor | null {
     const key = fileKey(R, enc, id, keyLength(enc, V));
     if (!key) return null;
     const XREF = PDFName.of("XRef");
+    const METADATA = PDFName.of("Metadata");
+    const meta = enc.lookup(PDFName.of("EncryptMetadata"));
+    const metadataInClear = meta instanceof PDFBool && !meta.asBoolean();
     const CRYPT = PDFName.of("Crypt");
     return {
       decrypt(ref, stream) {
         // A cross-reference stream is never encrypted (§7.6.2).
         if (stream.dict.lookup(PDFName.of("Type")) === XREF)
+          return stream.contents;
+        // Nor is the metadata of a file that says so (§7.6.3.2).
+        if (
+          metadataInClear &&
+          stream.dict.lookup(PDFName.of("Type")) === METADATA
+        )
           return stream.contents;
         const f = stream.dict.lookup(PDFName.of("Filter"));
         if (

@@ -96,6 +96,12 @@ export async function runOcrFirst(
   const recognised = await ocr.process({
     ...input,
     tool: OCR_TOOL_SLUG,
+    // `bytes`, not the upload: a locked PDF has been opened with its typed
+    // password by now (`./open-password`, 2026-12-23). Until then the two
+    // were always the same file, and OCR was handed the upload.
+    inputs: input.inputs.map((file, i) =>
+      i === 0 ? { ...file, bytes } : file,
+    ),
     // The page choices since 2026-11-08 (audit pdf-to-word#3): until then
     // only languages went, so a sideways or crooked scan was recognised as
     // it lay.

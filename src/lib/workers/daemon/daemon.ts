@@ -108,6 +108,14 @@ export interface WorkerDaemonDeps {
    * Absent (the default) ⇒ nothing is written and the loop is unchanged.
    */
   spendProbe?: () => void | Promise<void>;
+  /**
+   * How often to beat WHILE a job runs, in ms. Until 2026-12-23 the loop beat
+   * only between ticks, so one job longer than three heartbeat intervals made
+   * a healthy worker read as gone. The publisher self-throttles, so this only
+   * has to be shorter than its cadence. It says the event loop is alive, which
+   * is exactly what it needs to be to fire.
+   */
+  busyBeatMs?: number;
 }
 
 /** Map a tick outcome to the bounded queue-claim result it implies. */
@@ -153,6 +161,7 @@ export interface WorkerDaemon {
 
 const DEFAULT_DRAIN_CAP = 1000;
 const DEFAULT_IDLE_SLEEP_MS = 1_000;
+const DEFAULT_BUSY_BEAT_MS = 5_000;
 
 const defaultSleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
@@ -210,10 +219,20 @@ export function createWorkerDaemon(deps: WorkerDaemonDeps): WorkerDaemon {
    * is swallowed — it may carry a message we must never log.
    */
   async function safeTick(): Promise<ExecutorTick> {
+    let beating = false;
+    const busy = heartbeat
+      ? setInterval(() => {
+          if (beating) return;
+          beating = true;
+          void beat().finally(() => (beating = false));
+        }, deps.busyBeatMs ?? DEFAULT_BUSY_BEAT_MS)
+      : undefined;
     try {
       return await executor.runOnce();
     } catch {
       return { outcome: "error" };
+    } finally {
+      clearInterval(busy);
     }
   }
 

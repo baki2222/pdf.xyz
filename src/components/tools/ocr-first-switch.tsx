@@ -95,7 +95,7 @@ export function OcrFirstSwitch({
       {on &&
         (choice.available ? (
           <>
-            <OcrLanguagePicker choice={choice.languageChoice} />
+            <OcrLanguagePicker choice={choice.languageChoice} busy={busy} />
             <label className="text-muted flex min-h-11 items-start gap-2.5 text-sm">
               <input
                 type="checkbox"

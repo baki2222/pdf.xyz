@@ -627,6 +627,45 @@ describe("buildTablesZip", () => {
   });
 });
 
+describe("a tall page of many small tables", () => {
+  it("its columns are found without asking every row about every edge", () => {
+    // Two rows whose edges shift, then a title that ends the table, over and
+    // over: 3,000 rows took 30 seconds (review of 2026-12-23).
+    const rows = 300;
+    const items = Array.from({ length: rows }, (_, r) => {
+      const y = 14_000 - 14 * r;
+      return r % 3 === 2
+        ? [item("Title row here", 10, y, 300)]
+        : [item("a", 20 + r * 0.01, y, 20), item("1", 100 + r * 0.01, y, 20)];
+    }).flat();
+    const some = Array.prototype.some;
+    let asked = 0;
+    const spy = vi.spyOn(Array.prototype, "some").mockImplementation(function (
+      this: unknown[],
+      test,
+    ) {
+      return some.call(this, (value, i, all) => {
+        asked++;
+        return test(value, i, all);
+      });
+    });
+    let tables: ReturnType<typeof detectTablesOnPage>;
+    try {
+      tables = detectTablesOnPage({
+        pageNumber: 1,
+        width: 612,
+        height: 14_400,
+        items,
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(tables.length).toBe(rows / 3);
+    // Every row about every edge, once per table, is 9 million here.
+    expect(asked).toBeLessThan(10_000);
+  });
+});
+
 describe("tables.xlsx — cells written by the shared sheet writer", () => {
   // PDF to Excel and this engine each carried a cell writer, and they
   // disagreed. Both now use `../ooxml/sheet-cells`; this reads the workbook a
@@ -773,17 +812,28 @@ describe("runTableExtract — a PDF that will not open is classified, not retrie
     if (!run.ok) expect(run.message).toMatch(/Repair PDF/);
   });
 
-  it("POSITIVE CONTROL: a timeout, a spawn failure and an unknown throw stay retryable `failed`, even on an encrypted file", async () => {
+  // Until 2026-12-23 this was pinned below as retryable, so a file that
+  // took pdftotext its whole limit took it again on each attempt.
+  it("pdftotext past its own time limit is final, and says it took too long", async () => {
+    await expect(
+      runTableExtract(await (await PDFDocument.create()).save(), {
+        extractLayout: throwing(
+          new PdfTextExecError({
+            exitCode: null,
+            killed: true,
+            outputTooLarge: false,
+          }),
+        ),
+      }),
+    ).resolves.toMatchObject({ ok: false, kind: "timeout" });
+  });
+
+  it("POSITIVE CONTROL: a spawn failure and an unknown throw stay retryable `failed`, even on an encrypted file", async () => {
     const locked = officeFixtures.rc4EncryptedPdf({
       userPassword: "x",
       ownerPassword: "y",
     });
     for (const error of [
-      new PdfTextExecError({
-        exitCode: null,
-        killed: true,
-        outputTooLarge: false,
-      }),
       new PdfTextExecError({
         exitCode: null,
         killed: false,

@@ -64,7 +64,7 @@
  * `docxPictures`)?
  */
 
-import { PDFDocument, rgb } from "pdf-lib";
+import { PDFDocument, PDFString, rgb } from "pdf-lib";
 import { drawRasterImage, embedRasterImage } from "@/lib/pdf/pdf-lib";
 import { decodePng } from "@/lib/png-probe";
 import { embedDrawingFont } from "@/lib/pdf/unicode-font";
@@ -407,7 +407,7 @@ async function wordThroughExecutor(
  * tutorial came back with none of its 37 pictures — asked of the running
  * image rather than of `main`. The probe PDF ({@link docxProbePdf}) goes
  * through the real engine on the deps the image's JOBS run on
- * (`pdfOfficeExportDeps(env)`, whole): its own text extractor (poppler's
+ * (`isolatedPdfOfficeExportDeps(env)`, whole): its own text extractor (poppler's
  * `-bbox-layout` on the worker: the order of a picture among the paragraphs
  * depends on poppler's frame and pdf.js's agreeing, so a stand-in would
  * prove the wrong thing), its page reader, its limits. Until the review of
@@ -554,7 +554,7 @@ function wordRuns(runs: readonly DocxReadRun[]): Map<string, DocxReadRun[]> {
  *
  * The probe PDF ({@link docxRunStylesProbePdf}) runs as a real job would, in
  * the executor's order (`../capability-chain`), on the deps the image's jobs
- * run on (`pdfOfficeExportDeps(env)`: poppler for the words, the page reader
+ * run on (`isolatedPdfOfficeExportDeps(env)`: poppler for the words, the page reader
  * for their formatting). The .docx is read back by `./docx-structure`, which
  * shares nothing with the writer, and a pass needs every one of:
  *   - "Plain" and the line under it: 12 points (`w:sz` 24), not bold, not
@@ -860,7 +860,7 @@ export async function docxTablesProblem(
  * The probe PDF ({@link docxTablesProbePdf}) runs as a real job would, in
  * the executor's order (`../capability-chain`: soundness gate, the
  * processor the daemon's registry resolves, the artifact-manifest gate), on
- * the deps the image's jobs run on (`pdfOfficeExportDeps(env)`). The .docx
+ * the deps the image's jobs run on (`isolatedPdfOfficeExportDeps(env)`). The .docx
  * is read back by `./docx-structure`, which shares nothing with the writer,
  * and a pass needs every check of {@link docxTablesProblem}. A writer that
  * writes tabbed paragraphs, drops the empty cell and shifts the price left,
@@ -1155,7 +1155,7 @@ export async function docxTableWrapsProblem(
  * The probe PDF ({@link docxTableWrapsProbePdf}) runs as a real job would,
  * in the executor's order (`../capability-chain`: soundness gate, the
  * processor the daemon's registry resolves, the artifact-manifest gate), on
- * the deps the image's jobs run on (`pdfOfficeExportDeps(env)`), exactly as
+ * the deps the image's jobs run on (`isolatedPdfOfficeExportDeps(env)`), exactly as
  * {@link provesDocxTables} does. The .docx is read back by
  * `./docx-structure`, which shares nothing with the writer, and a pass needs
  * every check of {@link docxTableWrapsProblem}: continuations written as
@@ -1299,7 +1299,7 @@ export async function docxTypefacesProblem(
  * The probe PDF ({@link docxTypefacesProbePdf}) runs as a real job would,
  * in the executor's order (`../capability-chain`: soundness gate, the
  * processor the daemon's registry resolves, the artifact-manifest gate), on
- * the deps the image's jobs run on (`pdfOfficeExportDeps(env)`). The .docx
+ * the deps the image's jobs run on (`isolatedPdfOfficeExportDeps(env)`). The .docx
  * is read back by `./docx-structure`, which shares nothing with the writer,
  * and a pass needs every check of {@link docxTypefacesProblem}. A writer
  * that drops the typefaces, swaps them, writes one attribute differently,
@@ -1574,6 +1574,143 @@ export async function provesDocxTextTablesLoose(
       (await docxLooseTextTablesProblem(docx, flow.pages.map(flowPageText))) ===
       null
     );
+  } catch {
+    return false;
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ *  PowerPoint: does THIS image write a paragraph as one text box, and
+ *  keep links and the title (`pptxParagraphsAndLinks`)?
+ * ------------------------------------------------------------------ */
+
+/**
+ * The paragraphs probe: three lines of one paragraph, then two short lines
+ * that are not one, a web link over the paragraph's first words, a script link
+ * over the short lines, and a title and author.
+ */
+export const PPTX_PARAGRAPHS_PROBE = {
+  title: "Paragraph probe & title",
+  author: "Probe author",
+  paragraph: [
+    "This paragraph was wrapped by the program that made the PDF, so its",
+    "three lines belong together and a slide should hold them in a single",
+    "text box.",
+  ],
+  short: ["First label", "Second label"],
+  link: "https://example.com/probe?a=1&b=2",
+  refused: "javascript:void(0)",
+} as const;
+
+/** The paragraphs probe's PDF ({@link PPTX_PARAGRAPHS_PROBE}). */
+export async function pptxParagraphsProbePdf(): Promise<Uint8Array> {
+  const p = PPTX_PARAGRAPHS_PROBE;
+  const doc = await PDFDocument.create();
+  doc.setTitle(p.title);
+  doc.setAuthor(p.author);
+  const font = await embedDrawingFont(
+    doc,
+    [...p.paragraph, ...p.short],
+    "sans",
+  );
+  const page = doc.addPage([612, 792]);
+  const draw = (lines: readonly string[], top: number) =>
+    lines.forEach((line, i) =>
+      page.drawText(line, { x: 72, y: top - i * 15, size: 12, font }),
+    );
+  draw(p.paragraph, 700);
+  draw(p.short, 600);
+  const link = (rect: number[], uri: string) =>
+    page.node.addAnnot(
+      doc.context.register(
+        doc.context.obj({
+          Type: "Annot",
+          Subtype: "Link",
+          Rect: rect,
+          Border: [0, 0, 0],
+          A: { Type: "Action", S: "URI", URI: PDFString.of(uri) },
+        }),
+      ),
+    );
+  link([70, 696, 160, 712], p.link);
+  link([70, 580, 160, 612], p.refused);
+  return doc.save();
+}
+
+/**
+ * Why `pptx` is NOT what the paragraphs probe expects, or null when it is:
+ *   "structure": the delivery inspector finds a problem, or not one slide;
+ *   "paragraph": the three lines are not one text box that wraps;
+ *   "joined": the two short lines are not a box each;
+ *   "link": the web address is not the slide's one link;
+ *   "title": the title or author is not in the file's properties.
+ */
+export async function pptxParagraphsProblem(
+  pptx: Uint8Array,
+): Promise<string | null> {
+  const p = PPTX_PARAGRAPHS_PROBE;
+  const { problems, counts } = await inspectPptxPackage(pptx);
+  if (problems.length > 0 || counts.slides !== 1) return "structure";
+  const JSZip = (await import("jszip")).default;
+  const zip = await JSZip.loadAsync(pptx);
+  const read = async (part: string) =>
+    (await zip.file(part)?.async("string")) ?? "";
+  const boxes = (
+    (await read("ppt/slides/slide1.xml")).match(/<p:sp>[\s\S]*?<\/p:sp>/g) ?? []
+  ).map((sp) => ({
+    wraps: /<a:bodyPr\b[^>]* wrap="square"/.test(sp),
+    text: [...sp.matchAll(/<a:t(?: [^>]*)?>([^<]*)<\/a:t>/g)]
+      .map((m) => m[1])
+      .join(""),
+  }));
+  if (!boxes.some((b) => b.wraps && b.text === p.paragraph.join(" ")))
+    return "paragraph";
+  if (!p.short.every((line) => boxes.some((b) => b.text === line)))
+    return "joined";
+  const escaped = (text: string) => text.replace(/&/g, "&amp;");
+  const rels = await read("ppt/slides/_rels/slide1.xml.rels");
+  if (
+    counts.links !== 1 ||
+    !rels.includes(`Target="${escaped(p.link)}"`) ||
+    /javascript/i.test(rels)
+  )
+    return "link";
+  const core = await read("docProps/core.xml");
+  if (
+    !core.includes(`>${escaped(p.title)}<`) ||
+    !core.includes(`>${p.author}<`)
+  )
+    return "title";
+  return null;
+}
+
+/**
+ * Does THIS worker image's PDF to PowerPoint write a paragraph as one text
+ * box, keep web links and carry the title and author (audit wave 2
+ * pdf-to-powerpoint#5 and #8, key `pptxParagraphsAndLinks`)? The probe PDF
+ * runs in the executor's order on the deps the image's jobs run on; an image
+ * before this key answers "paragraph", so `false`.
+ */
+export async function provesPptxParagraphsAndLinks(
+  deps: PdfOfficeExportDeps,
+  gates: ProbeGates = {},
+): Promise<boolean> {
+  try {
+    if (!deps.extract || !deps.scanPages) return false;
+    const artifact = await proveThroughExecutorOrder({
+      tool: "pdf-to-powerpoint",
+      input: {
+        bytes: await pptxParagraphsProbePdf(),
+        filename: "probe.pdf",
+        contentType: "application/pdf",
+      },
+      registry:
+        gates.registry ?? createProcessorRegistry({ pdfOfficeExport: deps }),
+      ...(gates.soundness ? { soundness: gates.soundness } : {}),
+      ...(gates.manifest ? { manifest: gates.manifest } : {}),
+    });
+    if (!artifact) return false;
+    return (await pptxParagraphsProblem(artifact.bytes)) === null;
   } catch {
     return false;
   }
