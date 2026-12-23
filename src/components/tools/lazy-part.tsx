@@ -27,7 +27,7 @@ type Loaded<P> = ComponentType<P> | { default: ComponentType<P> };
  * The loader of a part a tool fetches after its page: a zoom, a picker, a
  * preview, a batch list. Goes INSIDE `dynamic(…)` or `lazy(…)`:
  *
- *   dynamic(lazyPart(() => import("./x").then(({ X }) => X)), { … })
+ *   dynamic(lazyPart(() => import(…).then(({ X }) => X)), { … })
  *
  * WHY. A failed `import()` in either is a rejected promise React throws at
  * every render, so one lost request turned the whole tool into the error

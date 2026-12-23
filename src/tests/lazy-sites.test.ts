@@ -125,7 +125,8 @@ const sites = files.flatMap((f) => f.sites);
 
 describe("every lazily loaded component answers for its own failed download", () => {
   it("finds the sites: a floor on their number, and no import without one", () => {
-    // 99 on 2026-12-23: 33 runners, 13 worker panels, 53 parts.
+    // 100 on 2026-12-23: 46 whole tools (runners and worker panels), 52
+    // parts, and 2 that answer with a `.catch` of their own.
     expect(sites.length).toBeGreaterThanOrEqual(90);
     expect(
       files.filter((f) => f.binds && f.sites.length === 0).map((f) => f.file),
