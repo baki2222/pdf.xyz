@@ -190,6 +190,10 @@ async function pdfOutline(bytes: Uint8Array): Promise<string[]> {
   return out;
 }
 
+/** A site whose own CSS asks for no page margin. */
+const MARGINS_PAGE = `<!doctype html><html><head><style>@page{margin:0}
+body{margin:0}</style></head><body><p>EDGE</p></body></html>`;
+
 const pages: Record<string, string> = {
   "/overlay": OVERLAY_PAGE,
   "/shell": SHELL_PAGE,
@@ -199,6 +203,7 @@ const pages: Record<string, string> = {
   "/media": MEDIA_PAGE,
   "/lazy": LAZY_PAGE,
   "/headings": HEADINGS_PAGE,
+  "/margins": MARGINS_PAGE,
 };
 
 const resolve: Resolve = async (host) => {
@@ -313,6 +318,28 @@ describe.skipIf(!BIN)(
       const text = await pdfText(bytes);
       expect(text).toContain(SCREEN_ONLY);
       expect(text).not.toContain(PRINT_ONLY);
+    }, 90_000);
+
+    // The copy's "whatever Margins says", with the print styles on and off.
+    it("a site's own @page margin wins over the large margin, print styles on or off", async () => {
+      const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+      for (const printStyles of [true, false]) {
+        const bytes = await runner.renderUrl(
+          "https://public.example/margins",
+          { ...DEFAULT_HTML_RENDER_OPTIONS, pageSize: "A4", margin: "large" },
+          {},
+          capture({ printStyles }),
+        );
+        const task = pdfjs.getDocument({ data: new Uint8Array(bytes) });
+        const page = await (await task.promise).getPage(1);
+        const [word] = (await page.getTextContent()).items;
+        expect(word, String(printStyles)).toMatchObject({ str: "EDGE" });
+        expect(
+          (word as { transform: number[] }).transform[4],
+          String(printStyles),
+        ).toBeLessThan(2);
+        await task.destroy();
+      }
     }, 90_000);
 
     // audit webpage-to-pdf#4: images loaded on scroll, by either pattern.

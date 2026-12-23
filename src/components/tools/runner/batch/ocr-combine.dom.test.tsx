@@ -37,6 +37,8 @@ import { resetAnnouncer } from "@/components/a11y/live-region";
 import { resetUnsavedForTests } from "@/lib/intent/unsaved";
 import { READY_WORKER_STATUS } from "@/tests/ready-worker-status";
 import { JPEG_30X20, JPEG_30X20_EXIF6 } from "@/tests/jpeg-fixtures";
+import { ocrSignedCombineMessage } from "@/lib/pdf/ocr-signed-copy";
+import { makeSignedPdf } from "@/tests/signed-pdf";
 import { OcrWorkerPanel } from "../../ocr-worker-panel";
 
 const tool = getToolBySlug("ocr-pdf")!;
@@ -222,6 +224,40 @@ describe("OCR PDF: Combine into one PDF", { timeout: 30_000 }, () => {
       timeout: 10_000,
     });
     expect(net.jobs).toBe(3);
+  });
+
+  // Audit ocr-pdf#8: a signed PDF is never quietly rebuilt, on its own row or
+  // inside a combined file.
+  it("a digitally signed PDF: left out of the batch, and it stops a combined run before any upload", async () => {
+    const net = worker(statusWith(["eng"]));
+    const signed = new File([(await makeSignedPdf()).slice()], "signed.pdf", {
+      type: "application/pdf",
+    });
+    await drop([await pdfFile("plain.pdf"), signed]);
+    const box = await combineBox();
+    fireEvent.click(box);
+    const combined = await screen.findByRole("button", {
+      name: /recognize text in one pdf/i,
+    });
+    await waitFor(() => expect(combined).not.toHaveAttribute("aria-disabled"));
+    fireEvent.click(combined);
+    await screen.findByText(ocrSignedCombineMessage("signed.pdf"), undefined, {
+      timeout: 10_000,
+    });
+    expect(net.reserves).toEqual([]);
+    fireEvent.click(await combineBox());
+    const run = await screen.findByRole("button", { name: runName(2) });
+    await waitFor(() => expect(run).not.toHaveAttribute("aria-disabled"));
+    fireEvent.click(run);
+    await screen.findByText(
+      new RegExp("Digitally signed: open it"),
+      undefined,
+      {
+        timeout: 10_000,
+      },
+    );
+    await waitFor(() => expect(net.jobs).toBe(1));
+    expect(net.reserves.map((r) => r.filename)).toEqual(["plain.pdf"]);
   });
 
   it("over the per-file ceiling together: refused in words, Run held, nothing sent", async () => {

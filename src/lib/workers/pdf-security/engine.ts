@@ -187,7 +187,7 @@ export interface PdfSecurityResultMeta {
   keyLength?: PdfKeyLength;
   /**
    * Protect only: the permission switches withheld, by key (never a
-   * password). Empty when nothing was restricted.
+   * password); printing is one at low quality only too. Empty when nothing was restricted.
    */
   restricted?: PdfPermissionKey[];
   inputBytes: number;
@@ -351,7 +351,9 @@ export async function runProtect(
   if (requirement === "unreadable") return unreadable();
 
   const permissions = options.permissions ?? ALL_PERMISSIONS_ALLOWED;
-  const restricted = PDF_PERMISSION_KEYS.filter((key) => !permissions[key]);
+  const restricted = PDF_PERMISSION_KEYS.filter(
+    (key) => permissions[key] !== true,
+  );
 
   let output: Uint8Array;
   try {

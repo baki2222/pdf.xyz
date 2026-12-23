@@ -297,6 +297,13 @@ export interface OcrOptions {
    * or an error message.
    */
   ownerPassword?: string;
+  /**
+   * Make a searchable copy of a DIGITALLY SIGNED PDF, whose signature then no
+   * longer verifies (audit ocr-pdf#8). Absent unless the person ticked the
+   * box: without it the processor refuses a signed PDF before it runs. It
+   * changes nothing for an unsigned file, an image, or plain text output.
+   */
+  signedCopy?: true;
 }
 
 /**
@@ -517,6 +524,17 @@ export function parseOcrOptions(
     ownerPassword = owner.value;
   }
 
+  // ── signedCopy ── optional boolean; never coerce a truthy string.
+  if (
+    options.signedCopy !== undefined &&
+    typeof options.signedCopy !== "boolean"
+  ) {
+    return invalid(
+      "`options.signedCopy` must be a boolean.",
+      "options.signedCopy",
+    );
+  }
+
   return {
     ok: true,
     value: {
@@ -526,6 +544,7 @@ export function parseOcrOptions(
       deskew,
       rotatePages,
       ...(ownerPassword !== undefined ? { ownerPassword } : {}),
+      ...(options.signedCopy === true ? { signedCopy: true as const } : {}),
     },
   };
 }

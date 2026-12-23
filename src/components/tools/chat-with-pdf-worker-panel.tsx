@@ -77,6 +77,11 @@ const PageZoomDialog = dynamic(() =>
   ),
 );
 
+/** One press to Summarize PDF; its own chunk, fetched with a chosen file. */
+const ChatSummarizeHandoff = dynamic(() =>
+  import("./chat-summarize-handoff").then((m) => m.ChatSummarizeHandoff),
+);
+
 /**
  * The status slot's reserved height (see `WorkerStatusSlot` and
  * `WorkerGate`): the tallest state it shows — checking, a failed check,
@@ -576,6 +581,9 @@ function ChatBuilder({
           hint="PDF with selectable text to ask about"
         />
       )}
+      {/* Beside the chip, never in it: the chip draws its children again when
+          its drop target arrives, and a press on the first copy is lost. */}
+      {file && <ChatSummarizeHandoff file={file} busy={busy} />}
 
       {/* Always mounted. Gating this on `transcript.length > 0` inserted the live
           region and its first answer in the same commit to the DOM, and a region

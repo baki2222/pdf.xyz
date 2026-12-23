@@ -34,7 +34,10 @@ import { jobBusyLabel, useWorkerJob, WorkerJobStatus } from "./worker-job";
 import { resumeSecurityJob } from "@/lib/workers/pdf-security-client";
 import type { HtmlSourceState } from "./html-source-area";
 import { useStagedHandoff } from "./use-staged-handoff";
-import { HtmlRenderLayoutOptions } from "./html-render-layout-options";
+import {
+  HtmlRenderLayoutOptions,
+  layoutForWorker,
+} from "./html-render-layout-options";
 import { WebpageCaptureGroup } from "./webpage-capture-options";
 import {
   DEFAULT_WEBPAGE_CAPTURE_OPTIONS,
@@ -279,13 +282,20 @@ function HtmlRenderRunArea({ mode, tool }: { mode: Mode; tool: Tool }) {
     viewport: HTML_START_VIEWPORT[mode === "url" ? "site" : "file"],
     pageSize: null,
   });
+  // The large margin and the wait (audit html-to-pdf#6): offered, and sent,
+  // only while the live worker proves `htmlPrintWait`.
+  const waitOffered = status?.htmlPrintWait === true;
   const layout = useMemo<HtmlRenderOptions>(
-    () => ({
-      ...chosenLayout,
-      pageSize:
-        chosenLayout.pageSize ?? regionalChoice(HTML_PAGE_SIZES, regional),
-    }),
-    [chosenLayout, regional],
+    () =>
+      layoutForWorker(
+        {
+          ...chosenLayout,
+          pageSize:
+            chosenLayout.pageSize ?? regionalChoice(HTML_PAGE_SIZES, regional),
+        },
+        waitOffered,
+      ),
+    [chosenLayout, regional, waitOffered],
   );
   const [bookLayout, setBookLayout] = useState<EpubRenderOptions>(
     DEFAULT_EPUB_RENDER_OPTIONS,
@@ -468,6 +478,7 @@ function HtmlRenderRunArea({ mode, tool }: { mode: Mode; tool: Tool }) {
       ) : (
         <HtmlRenderLayoutOptions
           value={layout}
+          waitOffered={waitOffered}
           disabled={busy}
           onChange={(next) => {
             // A change of another field keeps the paper unchosen, so it

@@ -1,0 +1,74 @@
+{
+  "measured": "2026-12-23",
+  "ghostscript": "10.00.0",
+  "before": {
+    "bytes": 456095,
+    "webLinks": 1,
+    "pageLinks": 1,
+    "bookmarks": ["Kept bookmark 1", "Kept bookmark 2"],
+    "formFields": {
+      "kept.name": "Typed value",
+      "kept.agree": "Yes",
+      "kept.undrawn": "Undrawn value"
+    },
+    "title": "Kept title",
+    "author": "Kept author",
+    "subject": "Kept subject",
+    "keywords": "kept keywords",
+    "xmp": true,
+    "boxes": {
+      "MediaBox": [0, 0, 612, 792],
+      "CropBox": [10, 12, 600, 782],
+      "BleedBox": [14, 16, 594, 776],
+      "TrimBox": [18, 20, 588, 770],
+      "ArtBox": [36, 40, 576, 740]
+    },
+    "attachments": ["kept.txt: Kept attachment"],
+    "tagged": true,
+    "language": "en-GB",
+    "layers": ["Shown layer", "Hidden layer"],
+    "comments": 1,
+    "pageLabels": true,
+    "words": [
+      "First page",
+      "Second page",
+      "Typed value",
+      "✓",
+      "Undrawn value",
+      "Shown layer words",
+      "Tagged words"
+    ]
+  },
+  "after": {
+    "bytes": 13938,
+    "webLinks": 1,
+    "pageLinks": 1,
+    "bookmarks": ["Kept bookmark 1", "Kept bookmark 2"],
+    "formFields": {},
+    "title": "Kept title",
+    "author": "Kept author",
+    "subject": "Kept subject",
+    "keywords": "kept keywords",
+    "xmp": true,
+    "boxes": {
+      "MediaBox": [0, 0, 612, 792],
+      "CropBox": [10, 12, 600, 782],
+      "BleedBox": [14, 16, 594, 776],
+      "TrimBox": [18, 20, 588, 770],
+      "ArtBox": [36, 40, 576, 740]
+    },
+    "attachments": ["kept.txt: Kept attachment"],
+    "tagged": false,
+    "language": null,
+    "layers": [],
+    "comments": 1,
+    "pageLabels": true,
+    "words": [
+      "First page",
+      "Second page",
+      "Typed value",
+      "Shown layer words",
+      "Tagged words"
+    ]
+  }
+}

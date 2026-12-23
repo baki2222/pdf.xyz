@@ -468,11 +468,13 @@ export async function runWorkerProtect(
     jobOptions.ownerPassword = input.ownerPassword;
   }
   if (input.keyLength !== undefined) jobOptions.keyLength = input.keyLength;
-  // Only the switches turned OFF travel, so a request with no restrictions
+  // Only what is restricted travels (off, or printing at "low"), so a request with no restrictions
   // carries exactly the options it did before permissions existed.
   if (input.permissions) {
     const off = Object.fromEntries(
-      Object.entries(input.permissions).filter(([, allowed]) => !allowed),
+      Object.entries(input.permissions).filter(
+        ([, allowed]) => allowed !== true,
+      ),
     );
     if (Object.keys(off).length > 0) jobOptions.permissions = off;
   }

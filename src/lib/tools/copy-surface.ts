@@ -491,6 +491,10 @@ export function copyFiles(): string[] {
     path.join(ROOT, "src", "lib", "pdf", "compress-image-quality.ts"),
     // Compress PDF's batch on our secure server: its choice labels (2026-11-08).
     path.join(ROOT, "src", "lib", "pdf", "compress-batch-copy.ts"),
+    // What Compress PDF's deep step keeps and loses (2026-12-23), measured.
+    path.join(ROOT, "src", "lib", "pdf", "compress-deep-copy.ts"),
+    // OCR PDF's choice for a digitally signed PDF (2026-12-23, ocr-pdf#8).
+    path.join(ROOT, "src", "lib", "pdf", "ocr-signed-copy.ts"),
     // Compress PDF's lossless cleanup sentence and line (2026-11-08).
     path.join(ROOT, "src", "lib", "pdf", "compress-cleanup.ts"),
     // OCR PDF's photo-to-PDF step and its refusal (2026-11-22, ocr-pdf#2/#3).

@@ -11,6 +11,7 @@ import {
 import { PdfEngineError, loadPdf } from "@/lib/pdf/engine";
 import { loadPdfLib } from "@/lib/pdf/pdf-lib";
 import { countSignatures } from "@/lib/pdf/signed";
+import { DEEP_KEPT_SENTENCES } from "@/lib/pdf/compress-deep-copy";
 import { DEEP_COMPRESSION_PRESETS } from "@/lib/pdf/offered-kinds";
 import { DEEP_COMPRESSION_GRAYSCALE_HINT } from "@/lib/pdf/compress-grayscale";
 import { runWorkerCompression } from "@/lib/workers/client";
@@ -483,8 +484,9 @@ export function CompressBatchRunner({
             <span className="text-fg">Deep image compression</span> downsamples
             and re-encodes each PDF&apos;s images on our secure server, one file
             at a time, with the settings below. A file that does not get smaller
-            comes back unchanged. A digitally signed file is flagged, because
-            any rewrite makes its signatures show as invalid.
+            comes back unchanged. {DEEP_KEPT_SENTENCES} A digitally signed file
+            is flagged, because any rewrite makes its signatures show as
+            invalid.
           </>
         ) : (
           <>

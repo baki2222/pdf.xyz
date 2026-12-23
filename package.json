@@ -48,6 +48,7 @@
     "worker:summarize-pages-proof": "tsx scripts/worker-summarize-pages-proof.ts",
     "worker:translate-page-range-proof": "tsx scripts/worker-translate-page-range-proof.ts",
     "worker:options-proof": "tsx scripts/worker-options-proof.ts",
+    "worker:compress-kept": "tsx scripts/worker-compress-kept.ts",
     "worker:ocr-languages-proof": "tsx scripts/worker-ocr-languages-proof.ts",
     "worker:ocr-deskew-proof": "tsx scripts/worker-ocr-deskew-proof.ts",
     "worker:ocr-rotate-proof": "tsx scripts/worker-ocr-rotate-proof.ts",

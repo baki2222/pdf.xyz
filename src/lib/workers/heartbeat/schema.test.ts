@@ -55,6 +55,8 @@ const CAPS: HeartbeatCapabilities = {
   pptxCommonSlideSize: true,
   sheetPageSetupAnyFormat: true,
   htmlAdBlock: true,
+  protectLowPrint: true,
+  htmlPrintWait: true,
 };
 
 describe("coarseRelease", () => {
@@ -144,6 +146,8 @@ describe("buildHeartbeat / serialize / parse", () => {
       pptxCommonSlideSize: false,
       sheetPageSetupAnyFormat: false,
       htmlAdBlock: false,
+      protectLowPrint: false,
+      htmlPrintWait: false,
     });
     expect(JSON.stringify(hb)).not.toContain("evil.example.com");
     expect(JSON.stringify(hb)).not.toContain("secretEndpoint");
@@ -317,6 +321,8 @@ describe("buildHeartbeat / serialize / parse", () => {
         pptxCommonSlideSize: false,
         sheetPageSetupAnyFormat: false,
         htmlAdBlock: false,
+        protectLowPrint: false,
+        htmlPrintWait: false,
       },
       at: 1234,
     });

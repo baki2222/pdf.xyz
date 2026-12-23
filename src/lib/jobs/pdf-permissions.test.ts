@@ -85,6 +85,24 @@ describe("parseProtectPdfOptions — permissions", () => {
     );
   });
 
+  it("printing takes a third value, low quality only, and it is a restriction (audit protect-pdf#4)", () => {
+    const base = { password: "open", permissions: { print: "low" } };
+    const r = parseProtectPdfOptions({ ...base, ownerPassword: "owner" });
+    expect(r.ok && r.value.permissions?.print).toBe("low");
+    // It needs its own owner password, as every other restriction does.
+    expect(field(parseProtectPdfOptions(base))).toBe("options.ownerPassword");
+    // Only printing has it.
+    expect(
+      field(
+        parseProtectPdfOptions({
+          ...base,
+          ownerPassword: "owner",
+          permissions: { copy: "low" },
+        }),
+      ),
+    ).toBe("options.permissions.copy");
+  });
+
   it("an all-allowed permissions object is the default, and needs no owner password", () => {
     const r = parseProtectPdfOptions({
       password: "open",

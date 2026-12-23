@@ -4,6 +4,7 @@ import {
   CLEANUP_EXTRA_OPTIONS,
   REPACK_CLEANUP_SENTENCE,
 } from "@/lib/pdf/compress-cleanup";
+import { DEEP_KEPT_SENTENCES } from "@/lib/pdf/compress-deep-copy";
 import { DEFAULT_RETENTION } from "@/lib/jobs/types";
 import { HYBRID_WORKER_STEP } from "@/lib/tools/processing";
 import {
@@ -97,8 +98,10 @@ const QUALITY_SENTENCE = `Under “${IMAGE_QUALITY_LABELS.disclosure}”, “${I
  * /Outlines entry and a filled-in text field. Output 49% smaller; title,
  * author, outline, the field and its typed value and all 30 pages kept;
  * Producer and Creator both read "pdf.xyz" and ModDate was set to the run
- * time. Nothing here claims what the DEEP path keeps beyond the page count:
- * the worker counts pages in and out and rejects a result with fewer pages
+ * time. What the DEEP path keeps and loses besides the pictures is
+ * `DEEP_KEPT_SENTENCES`, measured in the worker image on 2026-12-23 and held
+ * to that reading by src/lib/pdf/compress-deep-kept.test.ts (until then
+ * nothing here said it: audit compress-pdf#8). Beyond that, the worker counts pages in and out and rejects a result with fewer pages
  * (engine.ts, `page_loss`), and returns the original rather than a larger file
  * — except on a Grayscale run (added 2026-10-24), where the original is in
  * colour and the gray file ships even when it is not smaller. Grayscale is
@@ -171,7 +174,7 @@ const content: ToolContent = {
   faqs: [
     {
       q: "Will compressing my PDF make it look worse?",
-      a: `Not the lossless copy, which changes how the file is packed, not what is on the pages. Deep image compression is lossy: Extreme gives up the most detail, High quality the least, and Balanced is the default; a lower “${IMAGE_QUALITY_LABELS.heading}” under “${IMAGE_QUALITY_LABELS.disclosure}” adds more blur and blocky edges to photos. Grayscale removes all colour from the copy; your original keeps it. Afterwards our server checks that the result opens as a PDF and, if it can count them, that no pages went missing; nothing compares how the images look, so open the result before deleting your original.`,
+      a: `Not the lossless copy, which changes how the file is packed, not what is on the pages. Deep image compression is lossy: Extreme gives up the most detail, High quality the least, and Balanced is the default; a lower “${IMAGE_QUALITY_LABELS.heading}” under “${IMAGE_QUALITY_LABELS.disclosure}” adds more blur and blocky edges to photos. Grayscale removes all colour from the copy; your original keeps it. Afterwards our server checks that the result opens as a PDF and, if it can count them, that no pages went missing; nothing compares how the images look, so open the result before deleting your original. ${DEEP_KEPT_SENTENCES}`,
     },
     {
       q: "Is my file uploaded when I use Compress PDF?",

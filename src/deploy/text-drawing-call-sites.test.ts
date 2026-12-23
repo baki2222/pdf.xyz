@@ -274,7 +274,10 @@ describe("text-drawing call sites", () => {
     // was already a member. Measured on the merge with main at #424.
     // 56 since 2026-12-23: src/lib/pdf/form-field-text.ts, which draws a form
     // answer in the downloaded faces `embedDrawingFont` hands it.
-    expect(drawing.length).toBeLessThan(57);
+    // 57 the same day: src/tests/deep-kept-pdf.ts, audit compress-pdf#8's
+    // fixture, one of each thing the deep compression step may lose, drawn
+    // through embedDrawingFont. A real member, not a widened scan.
+    expect(drawing.length).toBeLessThan(58);
   });
 
   it("finds the modules that are known to draw text", () => {

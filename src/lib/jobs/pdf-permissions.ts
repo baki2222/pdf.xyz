@@ -24,8 +24,17 @@ export const PDF_PERMISSION_KEYS = [
 ] as const;
 export type PdfPermissionKey = (typeof PDF_PERMISSION_KEYS)[number];
 
+/**
+ * Printing has a middle level (audit protect-pdf#4): `"low"` lets a reader
+ * print a degraded copy only (/P bit 3 without bit 12).
+ */
+export type PdfPrintPermission = boolean | "low";
+
 /** `true` = allowed. Every key present. */
-export type PdfPermissions = Record<PdfPermissionKey, boolean>;
+export type PdfPermissions = Record<
+  Exclude<PdfPermissionKey, "print">,
+  boolean
+> & { print: PdfPrintPermission };
 
 /** Today's behaviour, and the default: everything allowed. */
 export const ALL_PERMISSIONS_ALLOWED: PdfPermissions = {
@@ -40,7 +49,8 @@ export const ALL_PERMISSIONS_ALLOWED: PdfPermissions = {
 
 /**
  * The 1-based /P bit(s) each switch controls (ISO 32000-1 Table 22). Bit 3 is
- * printing and bit 12 high-quality printing: both or neither. Bit 6
+ * printing and bit 12 high-quality printing: both, neither, or bit 3 alone
+ * for low quality only. Bit 6
  * (annotate) also grants form filling, and bit 10 (accessibility) cannot be
  * cleared under AES — the two rules the validator enforces.
  */
@@ -56,15 +66,16 @@ export const PDF_PERMISSION_BITS: Readonly<
   assemble: [11],
 };
 
-/** True when at least one switch is off. */
+/** True when at least one switch is off, or printing is low quality only. */
 export function hasRestrictions(permissions: PdfPermissions): boolean {
-  return PDF_PERMISSION_KEYS.some((key) => !permissions[key]);
+  return PDF_PERMISSION_KEYS.some((key) => permissions[key] !== true);
 }
 
 /**
  * What a /P value grants, per switch. A switch with two bits (print) is
- * allowed only when both are set. `p` is the signed 32-bit integer the file
- * stores.
+ * allowed only when both are set, so low quality only reads as `false` here:
+ * the callers warn that printing is restricted. `p` is the signed 32-bit
+ * integer the file stores.
  */
 export function permissionsFromP(p: number): PdfPermissions {
   const bit = (n: number) => ((p >>> (n - 1)) & 1) === 1;
@@ -74,11 +85,17 @@ export function permissionsFromP(p: number): PdfPermissions {
   return out;
 }
 
+/** What `p` grants for printing: bit 3 off, bit 3 alone, or both bits. */
+export function printPermissionFromP(p: number): PdfPrintPermission {
+  if ((p & 4) === 0) return false;
+  return (p & 2048) === 0 ? "low" : true;
+}
+
 /** Keys whose granted value in `p` differs from `wanted`; empty = match. */
 export function permissionMismatches(
   p: number,
   wanted: PdfPermissions,
 ): PdfPermissionKey[] {
-  const got = permissionsFromP(p);
+  const got = { ...permissionsFromP(p), print: printPermissionFromP(p) };
   return PDF_PERMISSION_KEYS.filter((key) => got[key] !== wanted[key]);
 }
