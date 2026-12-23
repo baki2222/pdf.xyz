@@ -11,7 +11,9 @@
  *     exactly what the engine gives in this one: every part of the file,
  *     every count, every refusal;
  *  3. no process that ended is left uncollected: this container's first
- *     process is Node, which collects none but its own;
+ *     process is Node, which collects none but its own. Run the container
+ *     with `--no-healthcheck`: the image's health check is a second command
+ *     in it, and one that is cut off leaves processes of its own;
  *  4. how long a one-page job takes each way, alone and ten in a row, is
  *     PRINTED, never judged: a CI runner's speed is not the worker host's.
  *
@@ -28,7 +30,7 @@ import {
   isolatedPdfOfficeExportDeps,
   isolatedTableExtractDeps,
 } from "@/lib/workers/isolate/deps";
-import { uncollectedCount } from "@/lib/workers/isolate/procfs";
+import { uncollected } from "@/lib/workers/isolate/procfs";
 import { startIsolation, stopIsolation } from "@/lib/workers/isolate/runner";
 import { comparable } from "@/lib/workers/isolate/same-answers";
 import {
@@ -83,7 +85,7 @@ async function main(): Promise<number> {
     );
     return 2;
   }
-  const before = await uncollectedCount();
+  const before = await uncollected();
   let ok = await startIsolation({ keepSpare: true });
   console.log(`a child can start: ${ok}`);
   const office = isolatedPdfOfficeExportDeps(env);
@@ -129,9 +131,11 @@ async function main(): Promise<number> {
   for (let i = 0; i < 3; i++) counts.push(await countPages(await page()));
   console.log(`pages counted, OCR's way: ${counts.join(" ")}`);
   ok &&= counts.every((count) => count === 1);
-  const uncollected = (await uncollectedCount()) - before;
-  console.log(`ended processes left uncollected: ${uncollected}`);
-  ok &&= uncollected <= 0;
+  const left = (await uncollected()).filter((one) => !before.includes(one));
+  console.log(
+    `ended processes left uncollected: ${[left.length, ...left].join(" ")}`,
+  );
+  ok &&= left.length === 0;
 
   const bytes = await page();
   for (const tool of TOOLS) {

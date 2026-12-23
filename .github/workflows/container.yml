@@ -208,7 +208,10 @@ jobs:
       # process, part by part. Prints what the extra process costs a one-page
       # job. No user document, secret, queue or store.
       - name: Worker image isolated PDF reading proof (inside the built worker image)
-        run: docker run --rm pdfxyz-worker:ci pnpm worker:isolation-proof
+        # Without the image's health check, a second command in the same
+        # container: cut off on a slow runner, it leaves ended processes of its
+        # own (3 on 2026-12-23), and this proof counts what is left.
+        run: docker run --rm --no-healthcheck pdfxyz-worker:ci pnpm worker:isolation-proof
 
       # OpenDocument and RTF input (2026-11-04): an .odt and an .rtf through
       # Word to PDF, an .ods through Excel to PDF and an .odp through
