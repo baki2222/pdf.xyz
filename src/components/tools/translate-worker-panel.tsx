@@ -303,7 +303,7 @@ function useSourcePreferredOcrChoice(
   return {
     ...base,
     selected,
-    browserChose: false,
+    fromBrowser: null,
     toggle: (code) => {
       if (!base.installed.has(code)) return;
       if (selected.includes(code)) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OCR_LANGUAGES, OCR_LANGUAGE_CODES } from "./ocr";
+import { OCR_LANGUAGES, OCR_LANGUAGE_CODES, type OcrLanguage } from "./ocr";
 import { OCR_LANGUAGE_GROUPS } from "./ocr-language-groups";
 import { OCR_LANGUAGE_NAMES, matchesOcrLanguage } from "./ocr-language-names";
 
@@ -42,6 +42,44 @@ describe("the search field", () => {
     expect(found("myanmar")).toEqual(["mya"]);
     expect(found("chinese (trad")).toEqual(["chi_tra"]);
     expect(found("  ")).toHaveLength(OCR_LANGUAGE_CODES.length);
+  });
+
+  // Review, 2026-12-23: each of these said "No language here matches".
+  it("reads a chip's name without its brackets, and spaces as they come", () => {
+    expect(found("chinese simplified")).toEqual(["chi_sim"]);
+    expect(found("Chinese s")).toEqual(["chi_sim"]);
+    expect(found("serbian  cyrillic")).toEqual(["srp"]);
+    expect(found("kurdish kurmanji ")).toEqual(["kmr"]);
+    // Every chip, so the next bracketed or hyphenated label is held too.
+    for (const { code, label } of OCR_LANGUAGES)
+      expect(found(label.replace(/[^\p{L}]+/gu, " ")), label).toContain(code);
+  });
+
+  it("finds a language by each name its readers use, however it is typed", () => {
+    const names: Record<string, OcrLanguage> = {
+      kurmancî: "kmr",
+      nynorsk: "nor",
+      "O‘zbek": "uzb",
+      "o’zbek tili": "uzb",
+      "o'zbekcha": "uzb",
+      ozbek: "uzb",
+      қазақша: "kaz",
+      "қазақ тілі": "kaz",
+      azərbaycanca: "aze",
+      azerbaycanca: "aze",
+      "azərbaycan dili": "aze",
+      ភាសាខ្មែរ: "khm",
+      ខ្មែរ: "khm",
+      မြန်မာဘာသာ: "mya",
+      မြန်မာ: "mya",
+      ภาษาไทย: "tha",
+      简体中文: "chi_sim",
+      繁體中文: "chi_tra",
+      язык: "rus",
+      "język polski": "pol",
+    };
+    for (const [typed, code] of Object.entries(names))
+      expect(found(typed), typed).toContain(code);
   });
 
   it("matches the start of a word only, and nothing for nonsense", () => {

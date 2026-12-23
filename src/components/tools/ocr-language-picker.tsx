@@ -12,7 +12,13 @@
  * names what is picked, since a picked chip can be scrolled out of sight. A
  * chip never moves when it is pressed.
  */
-import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Check, Languages } from "lucide-react";
 import {
   DEFAULT_OCR_LANGUAGE,
@@ -62,9 +68,8 @@ function onBrowserPick(tell: () => void) {
   return () => void waiting.delete(tell);
 }
 
-type Matcher = (code: OcrLanguage, query: string) => boolean;
 /** The search until the own names have loaded: the English name on the chip. */
-const byEnglishName: Matcher = (code, query) =>
+const byEnglishName = (code: OcrLanguage, query: string) =>
   describeOcrLanguage(code).toLowerCase().includes(query.trim().toLowerCase());
 
 /**
@@ -85,8 +90,10 @@ export interface OcrLanguageChoice {
   selected: OcrLanguage[];
   /** The packs the worker reports (the whole catalogue until it reports). */
   installed: ReadonlySet<string>;
-  /** True while the picks are the browser's, not the reader's. */
-  browserChose: boolean;
+  /** The worker's report, which also names packs this tool leaves out. */
+  status: WorkerStatus | null | undefined;
+  /** The browser's languages while they stand, before the reader picks. */
+  fromBrowser: readonly OcrLanguage[] | null;
   toggle: (code: OcrLanguage) => void;
   /** The languages this tool offers — the chips drawn; OCR PDF's all. */
   offered: readonly OcrLanguage[];
@@ -158,7 +165,8 @@ export function useOcrLanguageChoice(
   return {
     selected,
     installed,
-    browserChose: chosen === null && fromBrowser !== null,
+    status,
+    fromBrowser: chosen ? null : fromBrowser,
     toggle,
     offered,
   };
@@ -173,16 +181,26 @@ export function OcrLanguagePicker({
   /** The run was pressed: its languages stay as they are on screen. */
   busy?: boolean;
 }) {
-  const { selected, installed, browserChose, toggle, offered } = choice;
-  const [query, setQuery] = useState("");
-  const [matches, setMatches] = useState<Matcher>(() => byEnglishName);
-  const loadNames = () => {
-    if (matches === byEnglishName)
+  const { selected, installed, fromBrowser, toggle, offered } = choice;
+  const [typed, setTyped] = useState<string | null>(null);
+  const query = typed ?? "";
+  const [names, setNames] = useState<
+    typeof import("@/lib/jobs/ocr-language-names") | null
+  >(null);
+  const matches = names?.matchesOcrLanguage ?? byEnglishName;
+  // Asked for when the search is focused, and without a search when there is
+  // something to say: the module also words what the browser chose and what
+  // cannot be picked.
+  const wanted =
+    typed !== null || fromBrowser !== null || installed.size < offered.length;
+  useEffect(() => {
+    if (wanted && !names)
       void import("@/lib/jobs/ocr-language-names").then(
-        (m) => setMatches(() => m.matchesOcrLanguage),
+        setNames,
         () => {}, // the English names still work; the next key asks again
       );
-  };
+  }, [wanted, names, query]);
+  const notes = names?.ocrLanguageNotes(choice, query);
   const groups = OCR_LANGUAGE_GROUPS.map((group) => ({
     label: group.label,
     codes: group.codes.filter(
@@ -208,7 +226,7 @@ export function OcrLanguagePicker({
         aria-pressed={active}
         title={
           notInstalled
-            ? "Not installed on our server."
+            ? notes?.greyed
             : atCap
               ? `Deselect a language first — at most ${MAX_OCR_LANGUAGES} at once.`
               : undefined
@@ -229,8 +247,7 @@ export function OcrLanguagePicker({
     <div className="flex flex-col gap-2">
       <span className="text-muted inline-flex items-center gap-1.5 text-xs font-medium">
         <Languages className="size-3.5" aria-hidden />
-        Languages{" "}
-        <span className="text-muted">(up to {MAX_OCR_LANGUAGES})</span>
+        Languages (up to {MAX_OCR_LANGUAGES})
       </span>
       {/*
           The single most useful sentence on this page. OCR against the wrong
@@ -249,11 +266,8 @@ export function OcrLanguagePicker({
       <input
         type="search"
         value={query}
-        onFocus={loadNames}
-        onChange={(event) => {
-          loadNames();
-          setQuery(event.target.value);
-        }}
+        onFocus={() => setTyped(query)}
+        onChange={(event) => setTyped(event.target.value)}
         aria-label="Find a language"
         placeholder="Find a language"
         autoComplete="off"
@@ -267,8 +281,11 @@ export function OcrLanguagePicker({
       >
         {groups.length === 0 && (
           <p className="text-muted text-xs leading-relaxed" role="status">
-            No language here matches “{query.trim()}”.
+            {notes?.search || `No language here matches “${query.trim()}”.`}
           </p>
+        )}
+        {notes?.greyed && (
+          <p className="text-muted text-xs leading-relaxed">{notes.greyed}</p>
         )}
         {groups.map((group) => (
           <div
@@ -286,10 +303,9 @@ export function OcrLanguagePicker({
           </div>
         ))}
       </div>
-      {browserChose && (
+      {notes?.browser && (
         <p className="text-muted text-xs leading-relaxed" data-ocr-reason="">
-          Chosen from your browser&apos;s languages. Change them if the page is
-          printed in others.
+          {notes.browser}
         </p>
       )}
     </div>

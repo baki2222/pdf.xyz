@@ -212,10 +212,10 @@ describe("the shared pdftotext extractor stays shared, and Translate is not on i
     ).toBeGreaterThan(50);
     const engines = files.filter((f) => f.startsWith("src/lib/workers/"));
     expect(engines.length, JSON.stringify(files)).toBeGreaterThanOrEqual(4);
-    expect(files.length, JSON.stringify(files)).toBeGreaterThanOrEqual(12);
+    expect(files.length, JSON.stringify(files)).toBeGreaterThanOrEqual(13);
   });
 
-  it("the call sites are exactly twelve: the eleven consumers and Translate's proof control, and not translate/native.ts", () => {
+  it("the call sites are exactly thirteen: the twelve consumers and Translate's proof control, and not translate/native.ts", () => {
     expect(files).not.toContain("src/lib/workers/translate/native.ts");
     expect(files).toEqual(
       [
@@ -223,6 +223,9 @@ describe("the shared pdftotext extractor stays shared, and Translate is not on i
         // resolver into the probe on purpose, so the probe must fail on order.
         "scripts/worker-translate-reading-order-proof.ts",
         // Consumers.
+        // The clean-up proof (2026-12-23, audit ocr-pdf#7): counts the words
+        // of the delivered text layer, like the other OCR proofs.
+        "scripts/worker-ocr-clean-proof.ts",
         "scripts/worker-ocr-deskew-proof.ts",
         "scripts/worker-ocr-languages-proof.ts",
         // OCR PDF's owner-password proof (2026-11-17, backlog #11): reads the

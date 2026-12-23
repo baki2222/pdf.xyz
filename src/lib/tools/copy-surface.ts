@@ -227,6 +227,8 @@ export function copyFiles(): string[] {
     // job route's refusal while the running worker cannot do it
     // (2026-12-23, audit ocr-pdf#7).
     path.join(ROOT, "src", "lib", "jobs", "ocr-clean.ts"),
+    // What the OCR language picker says when a language cannot be picked.
+    path.join(ROOT, "src", "lib", "jobs", "ocr-language-names.ts"),
     // The password that opens a locked PDF, typed on the PDF to Office pages
     // and Extract Tables (2026-12-23): what a wrong one says, and the job
     // route's refusal while the running worker cannot use one.

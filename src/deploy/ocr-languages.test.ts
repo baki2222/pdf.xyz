@@ -173,8 +173,8 @@ const REQUESTED_2026_12_23 = [
  * built image (container run 40154227317) OCR PDF failed on the Punjabi
  * sample — "The OCR engine could not process this file" — while every other
  * Indic pack read its sample back word for word. Tried again in every
- * container run since 2026-12-23 (`--candidate pan`), which goes red when it
- * reads.
+ * container run since 2026-12-23 (`--candidate pan`): that step, not the job,
+ * is marked failed when it reads.
  */
 const WITHDRAWN_2026_10_25: Record<string, string> = {
   pan: "the OCR engine failed on it in the built image",

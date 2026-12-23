@@ -416,16 +416,6 @@ jobs:
       - name: Worker image OCR languages proof — packs, recognition, reading order (inside the built worker image)
         run: docker run --rm pdfxyz-worker:ci pnpm worker:ocr-languages-proof
 
-      # Punjabi, tried again (2026-12-23). It was withdrawn on 2026-10-25: the
-      # built image's OCRmyPDF failed on it and its reason was not printed.
-      # The pack is added to a throwaway copy of the image, and the step
-      # prints what OCRmyPDF and Tesseract say. It fails only when Punjabi
-      # READS, so that it is offered again; until then it records why not.
-      - name: Punjabi OCR pack tried in a throwaway copy of the worker image
-        run: |
-          printf 'FROM pdfxyz-worker:ci\nUSER root\nRUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr-pan\nUSER worker\n' | docker build -t pdfxyz-worker:pan -
-          docker run --rm pdfxyz-worker:pan pnpm worker:ocr-languages-proof --candidate pan
-
       # OCR clean-up (2026-12-23, audit ocr-pdf#7): "Clean up noisy scans"
       # through the image's REAL OCRmyPDF --clean and unpaper, via the
       # registry's OCR processor. A generated page strewn with specks must be
@@ -554,3 +544,19 @@ jobs:
             exit 1
           fi
           echo "web image ships no native engines or proof tools, as designed"
+
+      # Punjabi, tried again (2026-12-23). It was withdrawn on 2026-10-25: the
+      # built image's OCRmyPDF failed on it and its reason was not printed.
+      # The pack is added to a throwaway copy of the image, and the step
+      # prints what OCRmyPDF and Tesseract say. It exits 1 when Punjabi READS,
+      # which marks the step so that it can be offered again; until then it
+      # records why not. LAST, bounded in time, and never the reason the job
+      # is red: it installs from Debian's servers outside the cached build, and
+      # neither their bad day nor good news says anything about the change
+      # being tested.
+      - name: Punjabi OCR pack tried in a throwaway copy of the worker image
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          printf 'FROM pdfxyz-worker:ci\nUSER root\nRUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr-pan\nUSER worker\n' | docker build -t pdfxyz-worker:pan -
+          docker run --rm pdfxyz-worker:pan pnpm worker:ocr-languages-proof --candidate pan

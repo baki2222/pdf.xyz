@@ -93,8 +93,9 @@ export const OCR_LANGUAGES = [
   // file", container run 40154227317), while every sibling Indic pack read
   // its sample back. Tried again 2026-12-23: container.yml adds the pack to
   // a copy of the built image and reads a sample
-  // (`worker:ocr-languages-proof --candidate pan`); that step goes red the
-  // day Punjabi reads back, which is when it is offered.
+  // (`worker:ocr-languages-proof --candidate pan`); that step is marked
+  // failed (the job is not) the day Punjabi reads back, which is when it is
+  // offered.
   { code: "tam", label: "Tamil" },
   { code: "tel", label: "Telugu" },
   { code: "msa", label: "Malay" },

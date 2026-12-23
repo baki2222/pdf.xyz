@@ -254,8 +254,55 @@ test.describe("a browser that reads Czech", () => {
     await mockWorker(page, true);
     await open(page);
     await expect(page.getByText("Selected: Czech, English")).toBeVisible();
-    await expect(page.locator("[data-ocr-reason]")).toBeVisible();
+    await expect(page.locator("[data-ocr-reason]")).toHaveText(
+      "Chosen from your browser's languages. Change them if the page is printed in others.",
+    );
   });
+
+  // Review, 2026-12-23: this browser was told English was its own choice, and
+  // on a phone nothing said that Czech was missing.
+  for (const tool of ["ocr-pdf", "pdf-to-word"])
+    for (const scheme of ["light", "dark"] as const)
+      test(`on an older worker, ${tool} says Czech is missing, at 375 px, ${scheme}`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width: 375, height: 812 });
+        await page.emulateMedia({ colorScheme: scheme });
+        await mockWorker(page, false, tool);
+        await open(page, tool);
+        if (tool === "pdf-to-word")
+          await page
+            .getByRole("checkbox", { name: /Recognise text in scans/ })
+            .check();
+        await expect(page.locator("[data-ocr-reason]")).toHaveText(
+          "Not picked from your browser's languages: Czech. Our OCR server does not have Czech right now.",
+        );
+        await expect(
+          page.getByText(/greyed out languages are not installed/),
+        ).toBeVisible();
+        expect(await axeOver(page)).toEqual([]);
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth > window.innerWidth + 1,
+          ),
+        ).toBe(false);
+      });
+});
+
+test("the search takes a chip's name without its brackets, and names where Arabic is read", async ({
+  page,
+}) => {
+  await mockWorker(page, true, "pdf-to-excel");
+  await open(page, "pdf-to-excel");
+  await page.getByRole("checkbox", { name: /Recognise text in scans/ }).check();
+  const find = page.getByRole("searchbox", { name: "Find a language" });
+  await find.fill("chinese simplified");
+  await expect(chips(page)).toHaveText(["Chinese (Simplified)"]);
+  await find.fill("kurmancî");
+  await expect(chips(page)).toHaveText(["Kurdish (Kurmanji)"]);
+  await find.fill("arabic");
+  await expect(chips(page)).toHaveCount(0);
+  await expect(page.getByText(/^OCR PDF reads Arabic\./)).toBeVisible();
 });
 
 test("an English browser starts with English and does not fetch the language table", async ({
