@@ -515,6 +515,19 @@ jobs:
       - name: Worker container finishes its job when it is stopped (the built worker image)
         run: node scripts/worker-stop-proof.mjs --image pdfxyz-worker:ci
 
+      # A new worker takes jobs while it proves what it can do (2026-12-23).
+      # The real daemon, its queue and its bucket stood in for by the proof on
+      # the container's own loopback: three jobs that waited are claimed before
+      # the last proof has ended and are delivered, and no heartbeat, read as
+      # it was SET, publishes a capability before its proof has answered. Then
+      # the same start, stopped in the middle of the longest proof: it ends
+      # with status 0 and leaves no browser. No network, no secret, no document.
+      - name: Worker takes jobs while it still proves (inside the built worker image)
+        run: docker run --rm --network none --no-healthcheck pdfxyz-worker:ci node --import tsx scripts/worker-start-proof.ts
+
+      - name: Worker stopped in the middle of a proof leaves nothing behind (inside the built worker image)
+        run: docker run --rm --network none --no-healthcheck pdfxyz-worker:ci node --import tsx scripts/worker-start-proof.ts --stop
+
       # Separation, proven at the image level (not just in the Dockerfile text): the
       # worker image DOES ship the native deep-compression AND OCR engines, plus the
       # proof-only `pdftotext` (poppler-utils) the searchable-PDF proof needs.

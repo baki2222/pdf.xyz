@@ -48,7 +48,7 @@ import { resolveAiProvider } from "../ai/native";
 import type { AiProviderDeps } from "../ai/native";
 import type { TranslateDeps, TranslatePdfDeps } from "./engine";
 import { renderTranslationPdf, type RenderTranslationArgs } from "./pdf-render";
-import { settledTranslatePdfLanguages } from "./pdf-languages";
+import { provenTranslatePdfLanguages } from "./pdf-languages";
 import { AI_INPUT_LIMITS } from "@/lib/jobs/types";
 import type { NativeHtmlRenderConfig } from "../html-render/native-config";
 import {
@@ -161,10 +161,10 @@ export function translateDeps(
     ...(extract ? { extract } : {}),
     ...(provider ? { provider } : {}),
     // The languages are read from the SAME memo the heartbeat publishes
-    // (`./pdf-languages`), at job time: null until the start-up proof
-    // settles, so no job is printed on a guess.
+    // (`./pdf-languages`), at job time. A job that gets here before the
+    // start-up proof has settled waits for it, so none is printed on a guess.
     ...(render
-      ? { pdf: { render, languages: settledTranslatePdfLanguages } }
+      ? { pdf: { render, languages: provenTranslatePdfLanguages } }
       : {}),
     limits: {
       maxInputBytes: 100 * 1024 * 1024,

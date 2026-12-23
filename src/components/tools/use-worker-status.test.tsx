@@ -18,6 +18,7 @@ import {
   resetWorkerStatusForTests,
   useWorkerStatus,
 } from "./use-worker-status";
+import { RECHECK_MS, RECHECKS } from "./worker-recheck";
 
 function Probe({ id }: { id: string }) {
   const { phase, limited } = useWorkerStatus();
@@ -38,6 +39,12 @@ const ok = () =>
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+/** Enough turns of the event loop for another question to have been asked. */
+async function turns() {
+  for (let i = 0; i < 100; i++)
+    await act(() => new Promise<void>((resolve) => setImmediate(resolve)));
+}
 
 function setup(
   replies: Array<() => Response | Promise<Response>>,
@@ -160,6 +167,62 @@ describe("useWorkerStatus", () => {
       expect(screen.getByTestId("b")).toHaveTextContent("error limited"),
     );
     expect(capped.sleeps).toEqual([30_000]);
+  });
+
+  it("a page opened while the worker is still proving fills in by itself", async () => {
+    const answer = (over: object) => () =>
+      Response.json({ ...READY_WORKER_STATUS, ...over });
+    const { fetchMock, sleeps } = setup([
+      answer({ proving: true, htmlZip: false }),
+      answer({ proving: true, htmlZip: false }),
+      // A blip, or a limiter, is not an answer and not the end.
+      () => new Response("", { status: 429 }),
+      answer({ htmlZip: true }),
+    ]);
+    const phases: string[] = [];
+    function Page() {
+      const { phase, status } = useWorkerStatus();
+      phases.push(phase);
+      return <p data-testid="a">{String(status?.htmlZip)}</p>;
+    }
+    render(<Page />);
+    await waitFor(() =>
+      expect(screen.getByTestId("a")).toHaveTextContent("true"),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(sleeps).toEqual([RECHECK_MS, RECHECK_MS, RECHECK_MS]);
+    // Never back to "Checking…", nor to an error, under a reader's hands.
+    expect(phases.slice(phases.indexOf("ready"))).not.toContain("loading");
+    expect(phases).not.toContain("error");
+  });
+
+  it("a page opened between two workers finds the new one by itself", async () => {
+    const { pipeline } = READY_WORKER_STATUS;
+    const { fetchMock } = setup([
+      () =>
+        Response.json({
+          ...READY_WORKER_STATUS,
+          pipeline: { ...pipeline, verdict: "configured" },
+        }),
+      ok,
+    ]);
+    render(<Probe id="a" />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  });
+
+  it("stops asking after ten minutes, and a settled answer is not asked again", async () => {
+    const { fetchMock } = setup([
+      () => Response.json({ ...READY_WORKER_STATUS, proving: true }),
+    ]);
+    render(<Probe id="a" />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1 + RECHECKS));
+    await turns();
+    expect(fetchMock).toHaveBeenCalledTimes(1 + RECHECKS);
+
+    const settled = setup([ok]);
+    render(<Probe id="b" />);
+    await turns();
+    expect(settled.fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("a 4xx other than 429 is answered at once, not retried", async () => {

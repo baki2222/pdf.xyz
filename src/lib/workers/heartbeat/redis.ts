@@ -35,6 +35,7 @@ import type {
   HeartbeatPublisher,
   HeartbeatPublishResult,
   HeartbeatReader,
+  WorkerHeartbeat,
 } from "./types";
 import {
   buildHeartbeat,
@@ -82,6 +83,15 @@ export interface HeartbeatPublishSpec {
   readonly release?: string;
   /** The image's source fingerprint; dropped unless it is exactly 12 hex. */
   readonly fingerprint?: string;
+  /**
+   * What is proved NOW, asked at every beat: a worker that is still proving
+   * says more with each one. A function, not getters: this spec is spread on
+   * its way here, and a spread reads a getter once.
+   */
+  readonly current?: () => Pick<
+    WorkerHeartbeat,
+    "capabilities" | "pending" | "failed"
+  >;
 }
 
 /**
@@ -127,6 +137,7 @@ export function createRedisHeartbeatPublisher(
       // told about and silently dropped what they had not.
       const record = buildHeartbeat({
         ...spec,
+        ...spec.current?.(),
         at: t,
       });
       try {

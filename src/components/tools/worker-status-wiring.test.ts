@@ -50,6 +50,9 @@ export const STAGES_CALL = /\bworkerPipelineStages\(/;
 const STATUS_FETCH_OWNERS = new Set([
   // The shared, cached, once-per-page check.
   "src/components/tools/use-worker-status.ts",
+  // Its other half: the same question again while the worker is still proving,
+  // answered into the same shared state.
+  "src/components/tools/worker-recheck.ts",
   // The /status page: an operator's live view, not a tool panel. It shows the
   // status itself, polls it on purpose, and never gates a run.
   "src/components/status/system-status.tsx",

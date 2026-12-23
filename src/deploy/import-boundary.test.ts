@@ -175,6 +175,8 @@ const ALLOWED = new Set(
     // proofs. Imported only by that script and tests, never by the barrel.
     "src/lib/workers/daemon/proved-capabilities.ts",
     "src/lib/workers/daemon/heartbeat-publisher.ts",
+    // The same proofs beside the jobs; loaded by the publisher alone.
+    "src/lib/workers/daemon/warm-start.ts",
     // Seed via EXTRA_SEEDS; reached only by the copy/coverage scripts and tests.
     "src/lib/pdf/noto-source.ts",
     // Portable-pnpm subprocess resolution: only reached by the release CLI

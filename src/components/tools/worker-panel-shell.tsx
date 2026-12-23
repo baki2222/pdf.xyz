@@ -33,6 +33,7 @@ import { lazyPart } from "./lazy-part";
 
 /** The not-enabled box, in its own chunk (see {@link WorkerGate}). */
 const OffBox = lazy(lazyPart(() => import("./worker-off-box")));
+const ProvingNote = lazy(lazyPart(() => import("./worker-proving-note")));
 
 /** What every part of a worker panel reads about the page's one check. */
 export interface WorkerPanelState {
@@ -272,7 +273,8 @@ export function WorkerGate({
   /** Cancel, Keep waiting, and the error — under Run, where the eye is. */
   jobStatus?: ReactNode;
 }) {
-  const { tool, phase, available, stages, retry, limited } = useWorkerPanel();
+  const { tool, phase, status, available, stages, retry, limited } =
+    useWorkerPanel();
   const state = workerSlotState(phase, available);
   return (
     <WorkerStatusSlot
@@ -297,7 +299,14 @@ export function WorkerGate({
           <>
             <LiveStages stages={stages} events={job.events} bytes={bytes} />
             {available ? (
-              note
+              <>
+                {note}
+                {status?.proving && (
+                  <Suspense fallback={null}>
+                    <ProvingNote />
+                  </Suspense>
+                )}
+              </>
             ) : (
               <WorkerStatusPending
                 phase={phase === "ready" ? "error" : phase}

@@ -75,6 +75,8 @@ import {
   type WorkerMetricsCollector,
 } from "@/lib/workers/observability";
 import type { ExecutorLogEvent } from "@/lib/workers/executor";
+import type { WarmStart } from "@/lib/workers/daemon/warm-start";
+import { endHelpers } from "@/lib/workers/isolate/procfs";
 import { startIsolation } from "@/lib/workers/isolate/runner";
 import {
   resolveWorkerRuntime,
@@ -139,6 +141,11 @@ async function buildHeartbeatPublisher(
   runtime: WorkerRuntime,
   mode: DaemonMode,
 ): Promise<DaemonHeartbeat> {
+  // The worker that takes visitors' jobs proves BESIDE them, so a deploy does
+  // not hold the queue (`daemon/warm-start.ts`). Every other run (one job, a
+  // drain, one that is not configured or not allowed) proves first.
+  const beside =
+    mode === "loop" && runtime.guardrails.ok && runtime.executor !== undefined;
   // From the file, not from `npm_package_version`: only a package manager sets
   // that, and the image starts this file with node alone.
   const release = coarseRelease(packageVersion());
@@ -166,6 +173,9 @@ async function buildHeartbeatPublisher(
     run: containerRunStamp(),
     ...(release !== undefined ? { release } : {}),
     ...(fingerprint !== undefined ? { fingerprint } : {}),
+    ...(beside
+      ? { beside: { log: (event) => emit({ src: "daemon", ...event }) } }
+      : {}),
   });
 }
 
@@ -545,6 +555,8 @@ async function main(): Promise<number> {
   // (→ executor storage/scan/processor/terminal) and the daemon loop (→ tick/claim/run)
   // emit into; `--dry-run-status`/`--check` still report the readiness gauges + SLOs.
   const metrics = createWorkerMetricsCollector();
+  /** The proofs that run beside the jobs, when they do. */
+  let warm: WarmStart | undefined = undefined;
   // BEFORE the runtime, which offers the tools that read a visitor's PDF only
   // when a process of their own can start here. A readiness mode (the
   // HEALTHCHECK, every minute) does not start one: it looks for the file.
@@ -556,7 +568,10 @@ async function main(): Promise<number> {
     });
   const runtime = resolveWorkerRuntime(process.env, {
     ...(args.leaseMs !== undefined ? { leaseMs: args.leaseMs } : {}),
-    log: (event: ExecutorLogEvent) => emit({ src: "executor", ...event }),
+    log: (event: ExecutorLogEvent) => {
+      if (event.event === "claimed") warm?.jobStarted();
+      emit({ src: "executor", ...event });
+    },
     metrics: metrics.sink,
   });
   // The Redis queue grants min(--lease-ms, PDFXYZ_QUEUE_LEASE_SECONDS). Say so once
@@ -573,10 +588,13 @@ async function main(): Promise<number> {
   // for a run, once at start and per iteration by the daemon loop.
   const built = await buildHeartbeatPublisher(runtime, args.mode);
   const heartbeat = built.publisher;
+  warm = built.warm;
   // Where the proved capabilities came from: "proved" (run modes, and whether
   // the cache was written), "cache" or "none" (readiness modes). The
   // container CI step reads this line to know its timing was warm or cold.
-  emit({ src: "daemon", event: "heartbeat_proofs", ...built.proofs });
+  // Proofs that run beside the jobs write it themselves, when the last ends.
+  if (!warm)
+    emit({ src: "daemon", event: "heartbeat_proofs", ...built.proofs });
   // Tracks the last observed publish state so only changes are logged.
   let lastBeatPublished: boolean | undefined;
   // The spend probe's own cadence + last outcome. `null` means "never written in
@@ -651,8 +669,13 @@ async function main(): Promise<number> {
   });
   listenForStop(stop);
 
+  const { executor } = runtime;
   const daemon = createWorkerDaemon({
-    executor: runtime.executor,
+    executor: {
+      ...executor,
+      // Whatever became of the job, a proof may start again.
+      runOnce: () => executor.runOnce().finally(() => warm?.jobEnded()),
+    },
     log: (event: DaemonLogEvent) => emit({ src: "daemon", ...event }),
     shouldStop: stop.stopping,
     sleep: stop.sleep,
@@ -702,6 +725,7 @@ async function main(): Promise<number> {
     },
   });
 
+  void warm?.run();
   const broker = parseRedisQueueConfig(process.env);
   const summary = await daemon.run({
     mode: args.mode,
@@ -711,11 +735,15 @@ async function main(): Promise<number> {
       broker.ok ? broker.config.baseUrl : undefined,
     ),
   });
+  warm?.stop();
   emit({ src: "daemon", event: "summary", ...summary });
   // The Phase 28 observability readout: the composed operations snapshot (with this
   // run's loop outcome), the aggregated content-free metric series, and the SLO
   // evaluation over the work just processed.
   reportObservability(metrics, runtime, { lastLoop: summary });
+
+  // A proof that was running has a browser or a LibreOffice of its own.
+  if (warm) await endHelpers();
 
   // A drain that stopped on a queue error is a runtime failure worth a non-zero
   // exit; every other clean stop (drained/once/max_ticks/stopped) is success.

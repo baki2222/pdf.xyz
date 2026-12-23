@@ -86,6 +86,20 @@ async function check(own: number): Promise<void> {
         if (own !== generation) return;
         answeredAt = clock.now();
         publish({ phase: "ready", status, limited: false });
+        // More to come (`worker-recheck.ts`): its own chunk, asked for only then.
+        if (status.proving || status.pipeline?.verdict === "configured")
+          import("./worker-recheck")
+            .then(({ recheck }) =>
+              recheck({
+                sleep: clock.sleep,
+                live: () => own === generation,
+                take: (next) => {
+                  answeredAt = clock.now();
+                  publish({ phase: "ready", status: next, limited: false });
+                },
+              }),
+            )
+            .catch(() => {});
         track({
           name: "worker_status_checked",
           mode: status.mode,

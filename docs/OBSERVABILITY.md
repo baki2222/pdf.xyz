@@ -229,6 +229,8 @@ that summarizes **what runs where in this environment**:
   bounded heartbeat record and `/api/worker/operations` can report
   `daemonObserved:true` while that beat is fresh. Disabled remains neutral; stale or
   absent beats are warnings, not fabricated “alive” states.
+  A worker that has just started takes jobs while it proves what it can do; until
+  then the worker-capability row is `unknown` and names what is still to be proved.
 - **What runs where** — a static explainer of the four capabilities
   (`in-browser`, `hybrid`, `secure-worker`, `ai`) and whether each uploads files.
 

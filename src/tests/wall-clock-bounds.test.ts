@@ -223,10 +223,9 @@ describe.skipIf(MODE)("the corpus is derived, plausible, and printed", () => {
     ).toEqual([]);
     within("support", audit.support.modules.length);
     within("testOnly", audit.support.testOnly.length);
-    // A fake no product code loads: the testOnly reach's standing member.
-    expect(audit.support.testOnly).toContain(
-      "src/lib/workers/queue/redis-fake.ts",
-    );
+    // A fake no product code loads: the testOnly reach's standing member. (The
+    // queue's was, until an image proof took it for its queue, 2026-12-23.)
+    expect(audit.support.testOnly).toContain("src/lib/workers/scanner/fake.ts");
     // The hook layer is in: setup.ts imports the poll-leak guard (critic P7).
     expect(audit.support.modules).toContain("src/tests/poll-leak-guard.ts");
     // Spawned children, child configs and their fixtures are in (the chain

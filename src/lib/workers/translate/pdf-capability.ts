@@ -4,7 +4,8 @@
  * Published on the heartbeat as `translatePdfLanguages` and read by the
  * engine before every render (`translateDeps(env).pdf.languages`), from ONE
  * memo: the proof below runs once per process, and both readers see the same
- * settled value — null while it runs, so no job is printed on a guess.
+ * settled value. A job that asks while it runs waits for its own language,
+ * so none is printed on a guess.
  *
  * ── IT RUNS THE COMPOSED CHAIN, AND JUDGES THE OUTPUT ───────────────────────
  *
@@ -70,7 +71,11 @@ import {
   type Type3Font,
 } from "./pdf-readers";
 import { nativeTranslatePdfRender } from "./native";
-import { memoTranslatePdfLanguages } from "./pdf-languages";
+import {
+  languageProved,
+  memoTranslatePdfLanguages,
+  nextLanguage,
+} from "./pdf-languages";
 import { TEXT_PAGE_MARGIN_PT, US_LETTER_PT } from "@/lib/pdf/page-geometry";
 
 /** The script each target language is written in. */
@@ -229,6 +234,10 @@ export interface TranslatePdfProbeDeps {
   /** Run only these jobs (the corpus check still covers all 21). */
   only?: readonly TranslateLanguage[];
   now?: () => number;
+  /** Which of those left comes next. Defaults to the order they are in. */
+  next?: (left: readonly TranslateLanguage[]) => TranslateLanguage;
+  /** Told each verdict as it is reached. */
+  onResult?: (language: TranslateLanguage, ok: boolean) => void;
   /** Sees each delivered probe PDF before it is judged (fixture capture). */
   onPdf?: (language: TranslateLanguage, bytes: Uint8Array) => void;
 }
@@ -516,7 +525,10 @@ export async function probeTranslatePdfLanguages(
   const readers = deps.readers;
   const jobs = deps.only ?? TRANSLATE_LANGUAGES;
   if (render && readers) {
-    for (const language of jobs) {
+    const left = [...jobs];
+    while (left.length > 0) {
+      const language = deps.next?.(left) ?? left[0]!;
+      left.splice(left.indexOf(language), 1);
       const t0 = now();
       try {
         const r = await probeOne(
@@ -530,6 +542,7 @@ export async function probeTranslatePdfLanguages(
       } catch {
         results.push({ language, ok: false, failed: "threw", ms: now() - t0 });
       }
+      deps.onResult?.(language, results.at(-1)!.ok);
     }
   }
   if (render && readers && results.length === 0)
@@ -563,6 +576,8 @@ export function translatePdfLanguages(
       render: nativeTranslatePdfRender(env),
       readers: nativePdfProbeReaders(),
       env,
+      next: nextLanguage,
+      onResult: languageProved,
     }),
   );
 }

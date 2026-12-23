@@ -28,7 +28,12 @@ Both tiers ship from one workflow. Merging to `main` runs
 4. tells Coolify to deploy both, then **holds until the public wire serves the
    identities of the images it just built** — the web image's `.next/BUILD_ID`
    manifest and the worker heartbeat's source fingerprint. A deploy that does not
-   reach the wire in ten minutes fails the run.
+   reach the wire in 25 minutes fails the run, and the log says which part of the
+   worker's restart it was in: the old worker still answering (the host is pulling
+   the image), no worker answering (it has stopped, and the new one is starting), or the new one
+   still proving what it can do. The hold waits up to 10 minutes for the last;
+   the release is live by then, so a late or negative proof is a warning
+   (`scripts/deploy-hold.mjs`).
 
 That last step exists because between the Vercel exit and 2026-08-25 nothing
 connected the registry to the servers: merging stopped meaning shipping, and
@@ -693,8 +698,9 @@ docker build --target web    -t pdfxyz-web:local .        # Next.js site only
 A deploy is a `docker stop`: SIGTERM, a grace period, then SIGKILL. The image's first
 process is Debian's `tini`. It passes SIGTERM to the daemon, waits for it, and ends
 with its exit status. The daemon finishes the job in hand, takes no other, and exits
-`0`; with nothing to do it exits at once. A worker that is still starting has claimed
-nothing and ends with `143`.
+`0`; with nothing to do it exits at once, and a start-up proof that was running is
+dropped with its browser. A worker that has not said `start` yet has claimed nothing
+and ends with `143`.
 
 - **Give it time.** Docker waits 10 seconds unless told, so the compose examples set
   `stop_grace_period: 30s` and the Kubernetes one `terminationGracePeriodSeconds: 30`.
@@ -714,12 +720,37 @@ nothing and ends with `143`.
 CI stops the built image in the middle of a job on every pull request
 ([`scripts/worker-stop-proof.mjs`](../scripts/worker-stop-proof.mjs)).
 
+### Starting the worker container
+
+The daemon takes jobs as soon as its configuration is read, the guardrails have
+passed and the process that reads visitors' PDFs has started: the log line
+`start`. What it can do is proved after that, beside the jobs, one proof at a
+time, and a running job goes first (`src/lib/workers/daemon/warm-start.ts`).
+
+- **Until 2026-12-23 every proof ran before the first job.** Each release left the
+  queue waiting for them.
+- **While it proves**, its heartbeat names what is not proved yet (`pending`) and
+  gives no value for it. A page offers such an option only when its proof has
+  answered, and an open page asks again by itself. The operations view says
+  "still proving".
+- **In the log**, each proof writes `proof_started` and `proof` (`yes`, `no`,
+  `threw` or `timed_out`, and its time), and the last is followed by
+  `heartbeat_proofs`. One that threw or took over 5 minutes costs its own option
+  only, and the operations view names it.
+- **`--once`, `--drain` and an unconfigured start** still prove first.
+
+CI starts the built image on a queue of its own on every pull request and checks
+all of this, a stop in the middle of a proof included
+([`scripts/worker-start-proof.ts`](../scripts/worker-start-proof.ts)).
+
 ### Health checks and smoke commands (no secrets required)
 
 - **Container `HEALTHCHECK`** runs the daemon's file with `--dry-run-status`: exit `0`
   when the queue **and** storage are configured (drainable), `2` otherwise. It
   claims no job and processes nothing. `pnpm worker:daemon:status` is the same
-  probe as a package script, for a terminal.
+  probe as a package script, for a terminal. It says that the worker is
+  configured, not that it has proved everything, so it can be healthy while the
+  proofs still run; until they have ended it publishes no heartbeat of its own.
 - **No-config honesty smoke** — `pnpm worker:smoke` — runs the real CLI in a
   scrubbed environment and asserts the honest exit-code contract (`--help` → 0;
   `--dry-run-status` / `--once` / `--drain` → 2; bad/conflicting flags → 1). It is
