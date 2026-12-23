@@ -11,7 +11,7 @@
  */
 import { PDFDocument } from "pdf-lib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { plainChild } from "@/tests/isolate/plain";
+import { plainChild, removePlainChildren } from "@/tests/isolate/plain";
 import {
   findPopplerPdfToText,
   quarterlyTablePdf,
@@ -36,6 +36,7 @@ const env = {
 };
 
 // On the plain JavaScript file, as in the image.
+afterAll(removePlainChildren);
 beforeAll(async () => {
   const entry = plainChild(ISOLATED_ENTRY);
   expect(await startIsolation({ keepSpare: true, entry })).toBe(true);

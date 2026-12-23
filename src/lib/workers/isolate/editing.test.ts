@@ -15,7 +15,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { PDFDocument, PDFName, PDFString, StandardFonts } from "pdf-lib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { plainChild } from "@/tests/isolate/plain";
+import { plainChild, removePlainChildren } from "@/tests/isolate/plain";
 import { epub2Book } from "@/tests/epub-fixtures";
 import { MAX_REQUEST_SIGNERS } from "@/lib/jobs/request-signatures";
 import { PdfEngineError } from "@/lib/pdf/engine";
@@ -133,6 +133,7 @@ const failure = (work: Promise<unknown>) =>
   );
 
 // Spares, as the daemon keeps them, from the plain file the image starts.
+afterAll(removePlainChildren);
 beforeAll(async () => {
   const entry = plainChild(ISOLATED_ENTRY);
   expect(await startIsolation({ keepSpare: true, entry })).toBe(true);

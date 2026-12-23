@@ -8,20 +8,27 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { buildIsolatedChild } from "@/lib/workers/isolate/bundle-build";
 import { REPO_ROOT } from "@/tests/spawn-sites";
 
-/** Made when first asked for: many files load this module and use nothing. */
 let out: string | undefined;
 function outDir(): string {
   if (!out) {
     const parent = path.join(REPO_ROOT, "node_modules", ".cache");
     mkdirSync(parent, { recursive: true });
-    const dir = mkdtempSync(path.join(parent, "pdfxyz-isolated-test-"));
-    process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
-    out = dir;
+    out = mkdtempSync(path.join(parent, "pdfxyz-isolated-test-"));
   }
   return out;
 }
 
 const made = new Map<string, string>();
+
+/**
+ * For the `afterAll` of every file that calls {@link plainChild}: vitest ends
+ * its threads without an `exit` event, so nothing else would remove them.
+ */
+export function removePlainChildren(): void {
+  if (out) rmSync(out, { recursive: true, force: true });
+  out = undefined;
+  made.clear();
+}
 
 export function plainChild(entry: string): string {
   let file = made.get(entry);
