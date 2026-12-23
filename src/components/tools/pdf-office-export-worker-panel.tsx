@@ -203,17 +203,17 @@ function PdfOfficeRunArea({
   const runLabel = `Export ${output}`;
   const [file, setFile] = useState<File | null>(null);
   const [batch, setBatch] = useState<File[] | null>(null);
-  const job = useWorkerJob<PdfOfficeExportWorkerResult>({
+  const running = useWorkerJob<PdfOfficeExportWorkerResult>({
     tool: tool,
     resume: (id, controls) =>
       resumeSecurityJob(id, { ...controls, tool: tool }),
   });
-  const { busy, outcome, setOutcome, run } = job;
+  const { outcome, setOutcome, run } = running;
   const staged = useStagedHandoff(catalogTool.slug, runLabel, (files) => {
     setOutcome(null);
     // Two or more carried files open the batch, as a drop of them does
     // (batch plan P6) — never while a job runs, as the drop zone says.
-    if (files.length > 1 && !busy) setBatch(files);
+    if (files.length > 1 && !running.busy) setBatch(files);
     else setFile(files[0] ?? null);
   });
   // OCR first, in the same job, with OCR PDF's languages: PDF to Word since
@@ -227,10 +227,11 @@ function PdfOfficeRunArea({
   const offersSheets = tool === "pdf-to-excel";
   const [sheetPerPage, setSheetPerPage] = useState(false);
   // The password of a PDF that needs one to open (2026-12-23), for one file.
-  const openPassword = usePdfOpenPassword(status, file, busy, () => {
-    if (outcome?.ok === false) setOutcome(null);
-  });
-  const { password, refuse: refusePassword } = openPassword;
+  // None while the batch list is up: a press kept for it must not start.
+  const openPassword = usePdfOpenPassword(status, batch ? null : file, running);
+  // A press of Run waits here for the check, so the panel draws ITS job.
+  const { job, password, refuse: refusePassword } = openPassword;
+  const { busy } = job;
   const blocked = ocrBlocked || openPassword.blocked;
   const start = useCallback(async () => {
     if (!file || !available || blocked) return;
@@ -338,7 +339,9 @@ function PdfOfficeRunArea({
         <ChosenFileTarget
           file={file}
           accept="application/pdf,.pdf"
-          busy={busy}
+          // Not while a press waits for the password check: another file
+          // then replaces this one, and drops the press.
+          busy={running.busy}
           refuse={refuse}
           onReplace={(files) => {
             setOutcome(null);
@@ -386,10 +389,14 @@ function PdfOfficeRunArea({
         bytes={file?.size}
         run={(ready) => (
           <WorkerRunButton
-            onClick={start}
+            onClick={() => openPassword.press(start)}
             busy={busy}
             disabled={!ready || !file || blocked}
-            busyLabel={jobBusyLabel(job.phase, `Exporting ${output}…`)}
+            busyLabel={
+              openPassword.checking
+                ? "Checking the PDF…"
+                : jobBusyLabel(job.phase, `Exporting ${output}…`)
+            }
             icon={FileText}
           >
             {runLabel}
@@ -397,6 +404,7 @@ function PdfOfficeRunArea({
         )}
         jobStatus={
           <>
+            {openPassword.checking}
             <WorkerJobStatus job={job} />
             {outcome?.ok === false && !outcome.stillRunning && (
               <OfficeExportNextStep

@@ -126,12 +126,12 @@ function TableExtractRunArea({
   // options, and the saved job holds its id only (never the options, as
   // /privacy says), so whether OCR ran is unknown and OCR PDF is not offered.
   const [ranWithOcr, setRanWithOcr] = useState<boolean | null>(null);
-  const job = useWorkerJob<TableExtractWorkerResult>({
+  const running = useWorkerJob<TableExtractWorkerResult>({
     tool: "extract-tables",
     resume: (id, controls) =>
       resumeSecurityJob(id, { ...controls, tool: "extract-tables" }),
   });
-  const { busy, outcome, setOutcome, run } = job;
+  const { outcome, setOutcome, run } = running;
   const staged = useStagedHandoff(tool.slug, RUN_LABEL, (files) => {
     setOutcome(null);
     setFile(files[0] ?? null);
@@ -140,10 +140,10 @@ function TableExtractRunArea({
   const ocr = useOcrFirstChoice(status);
   const ocrRequest = ocr.request;
   // The password of a PDF that needs one to open (2026-12-23), for one file.
-  const openPassword = usePdfOpenPassword(status, file, busy, () => {
-    if (outcome?.ok === false) setOutcome(null);
-  });
-  const { password, refuse: refusePassword } = openPassword;
+  const openPassword = usePdfOpenPassword(status, file, running);
+  // A press of Run waits here for the check, so the panel draws ITS job.
+  const { job, password, refuse: refusePassword } = openPassword;
+  const { busy } = job;
   const blocked = ocr.blocked || openPassword.blocked;
   const start = useCallback(async () => {
     if (!file || !available || blocked) return;
@@ -186,7 +186,9 @@ function TableExtractRunArea({
         <ChosenFileTarget
           file={file}
           accept="application/pdf,.pdf"
-          busy={busy}
+          // Not while a press waits for the password check: another file
+          // then replaces this one, and drops the press.
+          busy={running.busy}
           refuse={refuse}
           onReplace={(files) => {
             setOutcome(null);
@@ -247,10 +249,14 @@ function TableExtractRunArea({
         bytes={file?.size}
         run={(ready) => (
           <WorkerRunButton
-            onClick={start}
+            onClick={() => openPassword.press(start)}
             busy={busy}
             disabled={!ready || !file || blocked}
-            busyLabel={jobBusyLabel(job.phase, "Extracting tables…")}
+            busyLabel={
+              openPassword.checking
+                ? "Checking the PDF…"
+                : jobBusyLabel(job.phase, "Extracting tables…")
+            }
             icon={Table}
           >
             {RUN_LABEL}
@@ -258,6 +264,7 @@ function TableExtractRunArea({
         )}
         jobStatus={
           <>
+            {openPassword.checking}
             <WorkerJobStatus job={job} />
             {outcome?.ok === false && !outcome.stillRunning && (
               <>

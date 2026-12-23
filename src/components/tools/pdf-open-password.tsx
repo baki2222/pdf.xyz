@@ -1,7 +1,15 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { announceOutcome } from "@/components/a11y/live-region";
 import type { WorkerStatus } from "@/lib/workers/status";
+import type { WorkerJob } from "./worker-job";
 import type {
   PdfOpenPasswordField,
   PdfOpenPasswordState,
@@ -17,30 +25,49 @@ import type {
 export const fieldChunk = {
   load: () =>
     import("./pdf-open-password-field").then((m) => m.PdfOpenPasswordField),
+  /** The longest a press waits for the check before its job starts anyway. */
+  limitMs: 5_000,
 };
+
+/** On screen, and announced, while a press waits for the check. */
+export const PDF_CHECKING_LINE = "Checking whether this PDF needs a password.";
 
 /**
  * The PDF password field for one chosen file (`./pdf-open-password-field`,
  * its own chunk), and what the panel's Run does with it. Offered only while
  * the running worker proves it can use a password.
  *
- * `blocked` holds Run until the field has answered for THIS file: a click
- * before that would send a locked PDF without its password. A field whose
- * code did not load never answers, so it holds nothing: the job runs with no
- * password, as it did before the field existed, and our server says so if
- * the PDF is locked. The next file chosen asks for the code again.
+ * RUN IS NEVER HELD FOR THE CHECK. The field's code, pdf.js and its worker
+ * all download before it can answer; holding Run until then left it off for
+ * every ordinary PDF (2.5 s at 1.6 Mbit/s, 7.7 s at 400 kbit/s, measured
+ * 2026-12-23), and a press in that time was lost. So `press` KEEPS a press
+ * made before the answer, and it ends one of these ways:
+ *
+ *  - the PDF opens freely, the check could not run, or `limitMs` passed: the
+ *    job starts by itself, with no password. Our server says so if the PDF
+ *    turns out to be locked, as it did before the field existed;
+ *  - the PDF needs a password: nothing uploads, and focus goes to the field,
+ *    whose hint says so;
+ *  - Cancel, another file, or leaving the page: it is dropped.
+ *
+ * A field whose code did not load is asked for again with the next file.
  */
-export function usePdfOpenPassword(
+export function usePdfOpenPassword<R extends { ok: boolean }>(
   status: WorkerStatus | null | undefined,
   file: File | null,
-  busy: boolean,
-  /** The person typed: a refusal of the last password is out of date. */
-  onEdit: () => void,
+  running: WorkerJob<R>,
 ): {
   field: ReactNode;
+  /** What is typed cannot be sent (said under the field). */
   blocked: boolean;
   password: string | undefined;
   refuse: PdfOpenPasswordState["refuse"] | undefined;
+  /** The panel's job, which a kept press makes busy and Cancel can drop. */
+  job: WorkerJob<R>;
+  /** {@link PDF_CHECKING_LINE} while a press is kept. */
+  checking: ReactNode;
+  /** Run: `start` now, or once the check has answered. */
+  press: (start: () => void) => void;
 } {
   const [last, setLast] = useState<PdfOpenPasswordState | null>(null);
   const offered = status?.pdfOpenPassword === true && file !== null;
@@ -65,22 +92,89 @@ export function usePdfOpenPassword(
   }, [offered, file]);
   const loaded = chunk?.file === file ? chunk : null;
   const Field = loaded?.Field;
+
+  /** The file whose check used up `limitMs`: no press waits for it again. */
+  const [late, setLate] = useState<File | null>(null);
+  const answer = state
+    ? state.locked
+      ? "locked"
+      : "open"
+    : !offered || loaded?.Field === null || late === file
+      ? "open"
+      : null;
+  // The kept press: `waiting` draws it, and the ref is spent on use, so one
+  // press can never start two jobs.
+  const kept = useRef<((answer: "open" | "locked") => void) | null>(null);
+  const [waiting, setWaiting] = useState<File | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const drop = useCallback(() => {
+    kept.current = null;
+    setWaiting(null);
+  }, []);
+  // Another file, or none, or the panel gone: the press was for the last one.
+  useEffect(() => drop, [file, drop]);
+  useEffect(() => {
+    if (!waiting || waiting !== file) return;
+    if (answer) {
+      kept.current?.(answer);
+      return;
+    }
+    const timer = setTimeout(() => setLate(file), fieldChunk.limitMs);
+    window.addEventListener("pagehide", drop);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("pagehide", drop);
+    };
+  }, [waiting, file, answer, drop]);
+  const held = waiting !== null && waiting === file;
+
   return {
     field: offered && Field && (
       <Field
         // A new file mounts a new field: nothing typed for another file stays.
         key={`${file.name}:${file.size}:${file.lastModified}`}
         file={file}
-        busy={busy}
+        busy={running.busy}
+        inputRef={input}
         onChange={(next) => {
-          if (state) onEdit();
+          // The person typed: a refusal of the last password is out of date.
+          if (state && running.outcome?.ok === false) running.setOutcome(null);
           setLast(next);
         }}
       />
     ),
-    blocked:
-      offered && loaded?.Field !== null && (state === null || state.blocked),
+    blocked: state?.blocked === true,
     password: state?.password || undefined,
     refuse: state?.password ? state.refuse : undefined,
+    job: held
+      ? {
+          ...running,
+          busy: true,
+          cancel: () => {
+            drop();
+            running.setOutcome({
+              ok: false,
+              message: "Canceled. Nothing was uploaded.",
+            });
+          },
+        }
+      : running,
+    checking: held && (
+      <p className="text-muted text-sm leading-relaxed">{PDF_CHECKING_LINE}</p>
+    ),
+    press: (start) => {
+      if (answer || !file) {
+        start();
+        return;
+      }
+      kept.current = (answered) => {
+        drop();
+        if (answered === "locked") input.current?.focus();
+        else start();
+      };
+      setWaiting(file);
+      running.setOutcome(null);
+      announceOutcome(PDF_CHECKING_LINE);
+    },
   };
 }

@@ -13,8 +13,10 @@ import { injectAxe } from "./axe-inject";
  * wire:
  *
  *  - the live status proves `pdfOpenPassword`: a PDF that needs a password
- *    shows the field, Run is off until it does, a wrong password uploads
- *    nothing, and the job posted for the right one carries `password`;
+ *    shows the field, a wrong password uploads nothing, and the job posted
+ *    for the right one carries `password`;
+ *  - Run is on while the check still downloads, and a press then is kept: it
+ *    starts one job by itself, or moves to the field of a locked PDF;
  *  - it does not, or the PDF opens freely: no field, and no key in the job;
  *  - axe over the field, and a 375x812 pass with no sideways scroll.
  *
@@ -117,6 +119,20 @@ async function choose(page: Page, tool: string, run: string, buffer: Buffer) {
   return page.getByRole("button", { name: run, exact: true });
 }
 
+/** The field's chunk, found by what it draws and not by its hashed name. */
+async function onFieldChunk(
+  page: Page,
+  answer: (route: Route, serve: () => Promise<void>) => Promise<void>,
+) {
+  await page.route("**/_next/static/chunks/**", async (route) => {
+    const response = await route.fetch();
+    const serve = () => route.fulfill({ response });
+    return (await response.text()).includes("data-pdf-open-password")
+      ? answer(route, serve)
+      : serve();
+  });
+}
+
 async function axeOver(page: Page, selector: string): Promise<string[]> {
   await injectAxe(page);
   return page.evaluate(
@@ -210,31 +226,25 @@ for (const name of ["base.pdf", "qpdf-r6-aes256.pdf"])
       "Extract tables",
       fixture(name),
     );
-    // Run stays off until the field has looked at the file, so once it is on
-    // the absence below is an answer and not a head start.
-    await expect(run).not.toHaveAttribute("aria-disabled", "true", {
-      timeout: 15_000,
-    });
-    await expect(page.getByLabel(LABEL, { exact: true })).toHaveCount(0);
+    // CHANGED 2026-12-23: this waited for Run to turn on, when Run was held
+    // until the check had answered. Run is on at once now, and the press
+    // waits for the check instead, so the absence is read after the job.
     await run.click();
     await expect.poll(() => jobs.length, { timeout: 15_000 }).toBe(1);
     expect(jobs[0]!.options).toEqual({});
+    await expect(page.getByLabel(LABEL, { exact: true })).toHaveCount(0);
   });
 
 test("the field's code does not load: an ordinary PDF still converts, and the next file asks for it again", async ({
   page,
 }) => {
   const { jobs } = await mockWorker(page, "pdf-to-word", true);
-  // The field's chunk is found by what it draws, not by its hashed name.
   let down = true;
   let refused = 0;
-  await page.route("**/_next/static/chunks/**", async (route) => {
-    const response = await route.fetch();
-    if (down && (await response.text()).includes("data-pdf-open-password")) {
-      refused += 1;
-      return route.abort("connectionfailed");
-    }
-    return route.fulfill({ response });
+  await onFieldChunk(page, async (route, serve) => {
+    if (!down) return serve();
+    refused += 1;
+    return route.abort("connectionfailed");
   });
   const run = await choose(
     page,
@@ -261,4 +271,80 @@ test("the field's code does not load: an ordinary PDF still converts, and the ne
   await expect(page.getByLabel(LABEL, { exact: true })).toBeVisible({
     timeout: 15_000,
   });
+});
+
+for (const [tool, runLabel] of [TOOLS[0], TOOLS[3]])
+  for (const locked of [false, true])
+    test(`${tool}: Run is on while the check downloads, and a press then is kept: ${locked ? "a locked PDF moves to its field" : "one job starts by itself"}, at 375x812`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 375, height: 812 });
+      const { jobs, uploads } = await mockWorker(page, tool, true);
+      let release = () => {};
+      const slow = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await onFieldChunk(page, async (_route, serve) => {
+        await slow;
+        await serve();
+      });
+      const run = await choose(
+        page,
+        tool,
+        runLabel,
+        locked ? LOCKED : fixture("base.pdf"),
+      );
+      await expect(run).not.toHaveAttribute("aria-disabled", "true");
+      const trigger = page.locator("[data-run-trigger]");
+      await trigger.dblclick();
+      await expect(trigger).toHaveText("Checking the PDF…");
+      await expect(
+        page
+          .locator("main")
+          .getByText("Checking whether this PDF needs a password.", {
+            exact: true,
+          }),
+      ).toBeVisible();
+      expect(await axeOver(page, '[data-slot="worker-status"]')).toEqual([]);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth > window.innerWidth + 1,
+        ),
+      ).toBe(false);
+      expect(uploads).toEqual([]);
+      release();
+      if (locked) {
+        await expect(page.getByLabel(LABEL, { exact: true })).toBeFocused({
+          timeout: 15_000,
+        });
+        await expect(run).not.toHaveAttribute("aria-disabled", "true");
+        expect(uploads).toEqual([]);
+      } else {
+        await expect.poll(() => jobs.length, { timeout: 15_000 }).toBe(1);
+        // Its end is on screen, so a second job would have been posted.
+        await expect(page.getByText("Stopped by the test.")).toBeVisible();
+        expect(jobs.map((job) => job.options)).toEqual([{}]);
+      }
+      expect(uploads).toHaveLength(locked ? 0 : 1);
+    });
+
+test("a check that never answers: the pressed job starts by itself, and Cancel before that stops it", async ({
+  page,
+}) => {
+  const { jobs, uploads } = await mockWorker(page, "pdf-to-word", true);
+  await onFieldChunk(page, () => new Promise<void>(() => {}));
+  const run = await choose(
+    page,
+    "pdf-to-word",
+    "Export DOCX",
+    fixture("base.pdf"),
+  );
+  await run.click();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page.getByText("Canceled. Nothing was uploaded.")).toBeVisible();
+  expect(uploads).toEqual([]);
+  await run.click();
+  await expect.poll(() => jobs.length, { timeout: 15_000 }).toBe(1);
+  expect(jobs[0]!.options).toEqual({});
+  expect(uploads).toHaveLength(1);
 });

@@ -10,6 +10,7 @@
  * poppler readers (`@/tests/open-password-chain`).
  */
 import { InToolPage } from "@/tests/in-tool-page";
+import { LiveRegion } from "@/components/a11y/live-region";
 import {
   afterEach,
   beforeAll,
@@ -19,7 +20,13 @@ import {
   it,
   vi,
 } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { getToolBySlug } from "@/lib/tools";
 import type { Job } from "@/lib/jobs/types";
 import {
@@ -43,7 +50,7 @@ import { READY_WORKER_STATUS } from "@/tests/ready-worker-status";
 import { readyFileInput } from "@/tests/worker-ready";
 import { PdfOfficeExportWorkerPanel } from "./pdf-office-export-worker-panel";
 import { TableExtractWorkerPanel } from "./table-extract-worker-panel";
-import { fieldChunk } from "./pdf-open-password";
+import { fieldChunk, PDF_CHECKING_LINE } from "./pdf-open-password";
 import { PDF_OPEN_PASSWORD_WRONG_LINE } from "./pdf-open-password-field";
 
 /** Every file the Download button saved, through the REAL `downloadBytes`. */
@@ -191,6 +198,18 @@ const findField = () =>
 const on = (run: HTMLElement) =>
   waitFor(() => expect(run).not.toHaveAttribute("aria-disabled", "true"), WAIT);
 
+/** The field's code, held back until `answer`: a slow connection. */
+function heldCheck() {
+  const real = fieldChunk.load;
+  let answer = () => {};
+  const gate = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  vi.spyOn(fieldChunk, "load").mockImplementation(() => gate.then(real));
+  return { answer };
+}
+
+const LIMIT_MS = fieldChunk.limitMs;
 beforeEach(() => {
   saved.length = 0;
   vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
@@ -200,6 +219,7 @@ beforeEach(() => {
   vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
 });
 afterEach(() => {
+  fieldChunk.limitMs = LIMIT_MS;
   resetTelemetry();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -243,15 +263,35 @@ describe.each(PDF_OPEN_PASSWORD_TOOLS)(
       expect(document.body.textContent).not.toContain(LOCKED_PASSWORD);
     });
 
-    it("Run waits until the field has answered, and a click before that sends nothing", async () => {
-      const { sent } = stubNetwork(slug, true, files.locked);
+    // INVERTED 2026-12-23. This was "Run waits until the field has answered,
+    // and a click before that sends nothing": it pinned a Run that was off for
+    // every ordinary PDF until the check's code had downloaded (2.5 s at 1.6
+    // Mbit/s, 7.7 s at 400 kbit/s), and a press in that time was lost.
+    it("Run is on at once; a press before the check answers is kept, and a locked PDF moves to the field with nothing uploaded", async () => {
+      const { sent, urls } = stubNetwork(slug, true, files.locked);
+      const check = heldCheck();
       const run = await addFile(slug, files.locked);
+      expect(run).not.toHaveAttribute("aria-disabled", "true");
       expect(field()).toBeNull();
-      expect(run).toHaveAttribute("aria-disabled", "true");
       fireEvent.click(run);
-      await findField();
-      await on(run);
+      expect(run).toHaveAttribute("aria-busy", "true");
+      expect(screen.getByText(PDF_CHECKING_LINE)).toBeVisible();
+      check.answer();
+      const input = await findField();
+      await waitFor(() => expect(input).toHaveFocus(), WAIT);
+      expect(input).toHaveAccessibleDescription(
+        /^This PDF needs a password to open\./,
+      );
+      expect(screen.queryByText(PDF_CHECKING_LINE)).toBeNull();
+      expect(run).not.toHaveAttribute("aria-disabled", "true");
       expect(sent).toEqual([]);
+      expect(urls.filter((u) => u !== "/api/worker/status")).toEqual([]);
+      // The field is usable at once, and its job is the only one.
+      expect(input).not.toHaveAttribute("readonly");
+      fireEvent.change(input, { target: { value: LOCKED_PASSWORD } });
+      fireEvent.click(run);
+      await screen.findByRole("button", { name: /^Download ledger/ }, WAIT);
+      expect(sent).toEqual([{ password: LOCKED_PASSWORD }]);
     });
 
     it("a mistyped password is caught in the browser: nothing uploads, and the right one then runs", async () => {
@@ -359,6 +399,142 @@ describe.each(PDF_OPEN_PASSWORD_TOOLS)(
         /password-protected/,
       );
       expect(sent).toEqual([{}]);
+    });
+  },
+);
+
+/** One panel of each kind: both take the kept press from the one hook. */
+describe.each(["pdf-to-word", "extract-tables"] as const)(
+  "%s: a press kept while the check runs",
+  TEST,
+  (slug) => {
+    const download = () =>
+      screen.findByRole("button", { name: /^Download ledger/ }, WAIT);
+    const uploadsNothing = (urls: string[]) =>
+      expect(urls.filter((u) => u !== "/api/worker/status")).toEqual([]);
+
+    it("a PDF that opens freely starts its one job by itself, however often Run was pressed", async () => {
+      const { sent, urls } = stubNetwork(slug, true, files.plain);
+      render(<LiveRegion />);
+      const check = heldCheck();
+      const run = await addFile(slug, files.plain);
+      fireEvent.click(run);
+      fireEvent.click(run);
+      fireEvent.click(run);
+      expect(screen.getByText(PDF_CHECKING_LINE)).toBeVisible();
+      await waitFor(() =>
+        expect(screen.getByRole("status")).toHaveTextContent(PDF_CHECKING_LINE),
+      );
+      expect(sent).toEqual([]);
+      check.answer();
+      await download();
+      expect(sent).toEqual([{}]);
+      expect(urls.filter((u) => u === "/api/uploads")).toHaveLength(1);
+      expect(field()).toBeNull();
+    });
+
+    it("a check that never answers: the job starts at the time limit, and the next press does not wait again", async () => {
+      expect(LIMIT_MS).toBeGreaterThanOrEqual(3_000);
+      expect(LIMIT_MS).toBeLessThanOrEqual(8_000);
+      const { sent } = stubNetwork(slug, true, files.plain);
+      fieldChunk.limitMs = 80;
+      heldCheck();
+      const run = await addFile(slug, files.plain);
+      fireEvent.click(run);
+      expect(screen.getByText(PDF_CHECKING_LINE)).toBeVisible();
+      expect(sent).toEqual([]);
+      await download();
+      expect(sent).toEqual([{}]);
+      fireEvent.click(run);
+      expect(screen.queryByText(PDF_CHECKING_LINE)).toBeNull();
+      await waitFor(() => expect(sent).toHaveLength(2), WAIT);
+    });
+
+    it("the check's code fails after the press: the job starts", async () => {
+      const { sent } = stubNetwork(slug, true, files.plain);
+      let fail = () => {};
+      vi.spyOn(fieldChunk, "load").mockReturnValueOnce(
+        new Promise((_, reject) => {
+          fail = () => reject(new Error("ChunkLoadError"));
+        }),
+      );
+      fireEvent.click(await addFile(slug, files.plain));
+      expect(sent).toEqual([]);
+      fail();
+      await download();
+      expect(sent).toEqual([{}]);
+    });
+
+    // The next three use a locked PDF: its field on screen says the check has
+    // answered, and a press still kept then would have moved focus into it.
+    it("Cancel drops it: nothing happens when the check answers, and Run works again", async () => {
+      const { sent, urls } = stubNetwork(slug, true, files.locked);
+      const check = heldCheck();
+      const run = await addFile(slug, files.locked);
+      fireEvent.click(run);
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Canceled. Nothing was uploaded.",
+      );
+      expect(screen.queryByText(PDF_CHECKING_LINE)).toBeNull();
+      check.answer();
+      const input = await findField();
+      expect(input).not.toHaveFocus();
+      uploadsNothing(urls);
+      fireEvent.change(input, { target: { value: LOCKED_PASSWORD } });
+      fireEvent.click(run);
+      await download();
+      expect(sent).toEqual([{ password: LOCKED_PASSWORD }]);
+    });
+
+    it("another file drops it: the press was not for that one", async () => {
+      const { urls } = stubNetwork(slug, true, files.locked);
+      const check = heldCheck();
+      const run = await addFile(slug, files.plain);
+      fireEvent.click(run);
+      fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+      expect(screen.queryByText(PDF_CHECKING_LINE)).toBeNull();
+      fireEvent.change(readyFileInput()!, {
+        target: {
+          files: [
+            new File([files.locked.slice()], "other.pdf", {
+              type: "application/pdf",
+            }),
+          ],
+        },
+      });
+      expect(run).not.toHaveAttribute("aria-busy", "true");
+      check.answer();
+      expect(await findField()).not.toHaveFocus();
+      uploadsNothing(urls);
+    });
+
+    it("leaving the page drops it", async () => {
+      const { urls } = stubNetwork(slug, true, files.locked);
+      const check = heldCheck();
+      const run = await addFile(slug, files.locked);
+      fireEvent.click(run);
+      fireEvent(window, new Event("pagehide"));
+      expect(run).not.toHaveAttribute("aria-busy", "true");
+      check.answer();
+      expect(await findField()).not.toHaveFocus();
+      uploadsNothing(urls);
+    });
+
+    it("the panel gone, its time limit is gone with it", async () => {
+      const { urls } = stubNetwork(slug, true, files.plain);
+      heldCheck();
+      const run = await addFile(slug, files.plain);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        fireEvent.click(run);
+        expect(vi.getTimerCount()).toBeGreaterThan(0);
+        cleanup();
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+      uploadsNothing(urls);
     });
   },
 );

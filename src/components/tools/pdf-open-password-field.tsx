@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type Ref } from "react";
 import { Eye, EyeOff, LockKeyhole } from "lucide-react";
 import { PDF_OPEN_PASSWORD_LABEL } from "@/lib/jobs/pdf-open-password";
 import { parsePassword } from "@/lib/jobs/pdf-password";
@@ -31,6 +31,8 @@ import { PASSWORD_QUEUE_LIFETIME } from "@/lib/privacy/job-queue";
 export interface PdfOpenPasswordState {
   /** The file the state is about: a new file starts over. */
   readonly file: File;
+  /** It needs a password to open, so the field is on screen. */
+  readonly locked: boolean;
   /** What is typed, as typed; "" when the file needs none. */
   readonly password: string;
   /** What is typed cannot be sent (said under the field). */
@@ -55,9 +57,14 @@ function problemOf(password: string): string | null {
   return parsed.ok ? null : parsed.error.body.error.message;
 }
 
-function stateOf(file: File, password: string): PdfOpenPasswordState {
+function stateOf(
+  file: File,
+  locked: boolean,
+  password: string,
+): PdfOpenPasswordState {
   return {
     file,
+    locked,
     password,
     blocked: problemOf(password) !== null,
     refuse: async (bytes) =>
@@ -70,11 +77,14 @@ function stateOf(file: File, password: string): PdfOpenPasswordState {
 export function PdfOpenPasswordField({
   file,
   busy,
+  inputRef,
   onChange,
 }: {
   file: File;
   /** A job is running: what is typed stays as it was sent. */
   busy: boolean;
+  /** Where the host sends focus when Run was pressed on a locked file. */
+  inputRef: Ref<HTMLInputElement>;
   onChange: (state: PdfOpenPasswordState) => void;
 }) {
   const id = useId();
@@ -85,16 +95,17 @@ export function PdfOpenPasswordField({
   useEffect(() => {
     let live = true;
     void (async () => {
-      // The panel keeps Run off until this answers, so it always answers: a
-      // file the probe cannot read is left to our server, as before.
+      // A press of Run may be waiting for this, so it always answers: a file
+      // the probe cannot read is left to our server, as before.
       const access = await file
         .arrayBuffer()
         .then((buffer) => classifyPdfAccess(new Uint8Array(buffer)))
         .catch(() => null);
       if (!live) return;
-      setLocked(access?.kind === "password-required");
+      const needed = access?.kind === "password-required";
+      setLocked(needed);
       setPassword("");
-      onChange(stateOf(file, ""));
+      onChange(stateOf(file, needed, ""));
     })();
     return () => {
       live = false;
@@ -123,6 +134,7 @@ export function PdfOpenPasswordField({
         </label>
         <div className="relative">
           <input
+            ref={inputRef}
             id={`${id}-pw`}
             type={reveal ? "text" : "password"}
             autoComplete="off"
@@ -132,7 +144,7 @@ export function PdfOpenPasswordField({
             readOnly={busy}
             onChange={(e) => {
               setPassword(e.target.value);
-              onChange(stateOf(file, e.target.value));
+              onChange(stateOf(file, true, e.target.value));
             }}
             aria-describedby={`${id}-hint${problem ? ` ${id}-problem` : ""}`}
             aria-invalid={problem !== null || undefined}
