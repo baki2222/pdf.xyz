@@ -290,6 +290,16 @@ In the container the signal comes through `tini`, the image's first process. Log
 and an error _code_ only; never a filename, byte, object key, URL, option value, or
 secret.
 
+**How soon an idle worker sees a job.** `--loop` asks the queue again after
+`--idle-sleep-ms` (one second). On a broker that charges for each request
+(Upstash, Vercel KV) the wait grows to 15 seconds once the queue has been quiet for
+half a minute; on any other it stays at one second, so the first visitor after a
+quiet hour does not wait for the worker to look (`daemon/backoff.ts`). A broker that
+answers with errors is left alone for up to 15 seconds either way. Every poll is
+counted in the metrics, but a quiet one is logged only when the quiet begins, when
+the wait changes and once a minute: a `tick` line a minute is a healthy idle worker,
+and the tick number in it shows how many polls went by.
+
 Still honest about limits: OCR (Phase 23) and deep compression remain
 engine-dependent — both are optional native backends that light up only when an engine
 is installed and (for OCR) explicitly enabled, and stay honestly `not_implemented`

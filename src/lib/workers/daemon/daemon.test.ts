@@ -173,6 +173,62 @@ describe("createWorkerDaemon — loop", () => {
     expect(sleeps).toEqual([250]); // slept once, after the idle tick, at the configured interval
   });
 
+  it("counts every quiet poll and logs about one a minute", async () => {
+    const { executor, calls } = scriptedExecutor([tick("idle")]);
+    const events: DaemonLogEvent[] = [];
+    const sleeps: number[] = [];
+    const seen: string[] = [];
+    const summary = await createWorkerDaemon({
+      executor,
+      log: (e) => events.push(e),
+      sleep: async (ms) => void sleeps.push(ms),
+      metrics: (sample) => void seen.push(sample.metric),
+    }).run({ mode: "loop", maxTicks: 200, maxIdleSleepMs: 1_000 });
+    expect(calls()).toBe(200);
+    expect(summary).toMatchObject({ ticks: 200, idle: 200 });
+    // A visitor who comes after a quiet hour waits no longer than one who
+    // comes after a quiet second.
+    expect(sleeps).toHaveLength(200);
+    expect(Math.max(...sleeps)).toBe(1_000);
+    expect(seen.filter((name) => name === "worker_tick_total")).toHaveLength(
+      200,
+    );
+    // 200 quiet seconds: the first poll, then one a minute, each with its wait.
+    const quiet = events.filter((e) => e.event === "tick");
+    expect(quiet.map((e) => e.tick)).toEqual([1, 61, 121, 181]);
+    expect(events.filter((e) => e.event === "sleep")).toHaveLength(4);
+    expect(events[0]).toEqual({
+      event: "start",
+      mode: "loop",
+      maxIdleSleepMs: 1_000,
+    });
+  });
+
+  it("logs every tick that did something, however long the quiet before it", async () => {
+    const { executor } = scriptedExecutor([
+      ...Array.from({ length: 20 }, () => tick("idle")),
+      tick("completed", { jobId: "job_a", attempt: 1 }),
+      tick("completed", { jobId: "job_b", attempt: 1 }),
+      tick("idle"),
+    ]);
+    const events: DaemonLogEvent[] = [];
+    await createWorkerDaemon({
+      executor,
+      log: (e) => events.push(e),
+      sleep: async () => {},
+    }).run({ mode: "loop", maxTicks: 23, maxIdleSleepMs: 1_000 });
+    expect(
+      events
+        .filter((e) => e.event === "tick")
+        .map((e) => [e.tick, e.outcome, e.jobId]),
+    ).toEqual([
+      [1, "idle", undefined],
+      [21, "completed", "job_a"],
+      [22, "completed", "job_b"],
+      [23, "idle", undefined],
+    ]);
+  });
+
   it("backs off on a transient error instead of exiting", async () => {
     const { executor } = scriptedExecutor([
       tick("error"),

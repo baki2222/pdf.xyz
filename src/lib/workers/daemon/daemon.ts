@@ -30,7 +30,7 @@ import {
   type ClaimResult,
 } from "../observability/metrics";
 import type { WorkerMetricSink } from "../observability/collector";
-import { DEFAULT_MAX_IDLE_SLEEP_MS, idleBackoffMs } from "./backoff";
+import { createIdlePacer, DEFAULT_MAX_IDLE_SLEEP_MS } from "./backoff";
 
 /** A run mode the daemon loop can execute (readiness-only `dry-run-status` is CLI-side). */
 export type DaemonRunMode = "once" | "drain" | "loop";
@@ -63,6 +63,8 @@ export interface DaemonLogEvent {
   errorCode?: string;
   /** Milliseconds about to be slept (`sleep`). */
   sleepMs?: number;
+  /** The longest idle wait of this `loop` run (`start`). */
+  maxIdleSleepMs?: number;
   /** Why the run ended (`stop`). */
   reason?: DaemonStopReason;
 }
@@ -135,7 +137,8 @@ export interface DaemonRunOptions {
   /**
    * `loop`: ceiling for the backed-off idle wait. The base cadence holds while
    * work is plausibly still coming, then grows towards this — so a worker left
-   * alone stops billing the broker for silence. See `./backoff`.
+   * alone stops billing the broker for silence. Pass `maxIdleSleepMsFor(origin)`:
+   * on a broker that does not bill, the long default only keeps people waiting.
    */
   maxIdleSleepMs?: number;
 }
@@ -240,8 +243,7 @@ export function createWorkerDaemon(deps: WorkerDaemonDeps): WorkerDaemon {
     const { mode } = options;
     const idleSleepMs = options.idleSleepMs ?? DEFAULT_IDLE_SLEEP_MS;
     const maxIdleSleepMs = options.maxIdleSleepMs ?? DEFAULT_MAX_IDLE_SLEEP_MS;
-    // Consecutive idle/error ticks, for the backoff. Reset by any real work.
-    let consecutiveIdle = 0;
+    const waitAfter = createIdlePacer(idleSleepMs, maxIdleSleepMs);
     // `loop` is unbounded unless capped; `drain` always has a safety cap.
     const cap =
       mode === "drain"
@@ -261,7 +263,7 @@ export function createWorkerDaemon(deps: WorkerDaemonDeps): WorkerDaemon {
       reason: "stopped",
     };
 
-    const record = (tick: ExecutorTick): void => {
+    const record = (tick: ExecutorTick, say = true): void => {
       summary.ticks += 1;
       switch (tick.outcome) {
         case "completed":
@@ -286,15 +288,16 @@ export function createWorkerDaemon(deps: WorkerDaemonDeps): WorkerDaemon {
           summary.errors += 1;
           break;
       }
-      log({
-        event: "tick",
-        mode,
-        tick: summary.ticks,
-        outcome: tick.outcome,
-        ...(tick.jobId ? { jobId: tick.jobId } : {}),
-        ...(tick.attempt !== undefined ? { attempt: tick.attempt } : {}),
-        ...(tick.error ? { errorCode: tick.error.code } : {}),
-      });
+      if (say)
+        log({
+          event: "tick",
+          mode,
+          tick: summary.ticks,
+          outcome: tick.outcome,
+          ...(tick.jobId ? { jobId: tick.jobId } : {}),
+          ...(tick.attempt !== undefined ? { attempt: tick.attempt } : {}),
+          ...(tick.error ? { errorCode: tick.error.code } : {}),
+        });
       if (metrics) {
         // Per-tick outcome + the queue-claim result it implies (claimed/empty/error).
         // The executor emits the finer processor/scan/terminal metrics for a claim.
@@ -310,7 +313,7 @@ export function createWorkerDaemon(deps: WorkerDaemonDeps): WorkerDaemon {
       return summary;
     };
 
-    log({ event: "start", mode });
+    log({ event: "start", mode, ...(mode === "loop" && { maxIdleSleepMs }) });
     // An initial beat announces liveness the moment a run begins, before the first
     // claim — so even a `once`/`drain` that finds an idle queue still reports a live
     // worker. Subsequent beats happen per iteration below (self-throttled).
@@ -336,28 +339,24 @@ export function createWorkerDaemon(deps: WorkerDaemonDeps): WorkerDaemon {
       if (shouldStop()) return finish("stopped");
 
       const tick = await safeTick();
-      record(tick);
-
-      if (tick.outcome === "idle" || tick.outcome === "error") {
-        if (mode === "drain") {
-          return finish(tick.outcome === "idle" ? "drained" : "queue_error");
-        }
-        // `loop`: an idle or transiently-erroring queue is a reason to back off,
-        // not to exit — a long-running worker survives broker blips.
-        consecutiveIdle += 1;
-        const sleepMs = idleBackoffMs(
-          idleSleepMs,
-          maxIdleSleepMs,
-          consecutiveIdle,
-        );
-        log({ event: "sleep", mode, sleepMs });
-        await sleep(sleepMs);
-      } else {
-        // Work arrived: drop back to the fast cadence, because more is likely.
-        consecutiveIdle = 0;
+      const { outcome } = tick;
+      if (outcome !== "idle" && outcome !== "error") {
+        // Work arrived: drop back to the fast cadence, because more is likely,
+        // and claim again with no sleep, so a busy queue drains at full speed.
+        waitAfter("work");
+        record(tick);
+        continue;
       }
-      // A productive outcome (completed/failed/requeued/canceled/lease_lost) loops straight
-      // into the next claim with no sleep, so a busy queue drains at full speed.
+      if (mode === "drain") {
+        record(tick);
+        return finish(outcome === "idle" ? "drained" : "queue_error");
+      }
+      // `loop`: an idle or transiently-erroring queue is a reason to back off,
+      // not to exit — a long-running worker survives broker blips.
+      const wait = waitAfter(outcome);
+      record(tick, wait.log);
+      if (wait.log) log({ event: "sleep", mode, sleepMs: wait.sleepMs });
+      await sleep(wait.sleepMs);
     }
   }
 
