@@ -6,15 +6,17 @@
  * `src/lib/workers/ocr-owner-proof.ts` for what it proves and why.
  *
  * The inputs are made HERE by the image's own qpdf, with a positional argv
- * (`--encrypt "" <owner> <bits> …`) that is not the runner's named one, so
- * the proof's inputs and the runner's output never share a code path; plus
- * the repository's qpdf-made revision 2 fixture. The owner passwords are
- * test values.
+ * (`--encrypt "" <owner> <bits> …`) that is not the runner's job file, so
+ * the proof's inputs and the runner's output never share a code path (the one
+ * whose password begins with a dash needs a job file, written here); plus the
+ * repository's qpdf-made revision 2 fixture. The owner passwords are test
+ * values.
  *
  * Exit codes: 0 = proven; 1 = a check failed; 2 = an engine is not available
  * in this image. Run by `.github/workflows/container.yml`; no secret, queue,
  * store, or user document is touched.
  */
+import { writeFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -73,6 +75,33 @@ async function restrict(
   return output;
 }
 
+const DASHED_OWNER = "--owner-proof-dashed";
+
+/**
+ * A restricted scan whose owner password begins with a dash. qpdf reads such
+ * an operand as an option, so this one input is asked for in a job file.
+ */
+async function restrictDashed(scan: Uint8Array): Promise<Uint8Array> {
+  const { output } = await qpdf(scan, (inputFile, outputFile) => {
+    const job = path.join(path.dirname(inputFile), "job.json");
+    writeFileSync(
+      job,
+      JSON.stringify({
+        inputFile,
+        outputFile,
+        encrypt: {
+          userPassword: "",
+          ownerPassword: DASHED_OWNER,
+          "256bit": { print: "low", extract: "n", assemble: "n" },
+        },
+      }),
+    );
+    return [`--job-json-file=${job}`];
+  });
+  if (!output) throw new Error("qpdf did not write the dashed input");
+  return output;
+}
+
 async function main(): Promise<number> {
   // OCR is opt-in at run time (`PDFXYZ_OCR`); the image ships the engines,
   // and this proof turns them on exactly as the deployed worker's env does.
@@ -99,12 +128,13 @@ async function main(): Promise<number> {
     "--annotate=n",
     "--form=y",
   ]);
-  const r2 = readRestrictedFixture("qpdf-r2-rc4-40.pdf");
   const p = (bytes: Uint8Array): number => {
     const value = readEncryptPermissions(bytes);
     if (value === null) throw new Error("an input carries no /P");
     return value;
   };
+  const dashed = await restrictDashed(scan);
+  const r2 = readRestrictedFixture("qpdf-r2-rc4-40.pdf");
   const extract = resolveNativePdfTextExtractor(process.env);
   return runOcrOwnerProof({
     ocr,
@@ -114,6 +144,14 @@ async function main(): Promise<number> {
         bytes: aes,
         owner: "owner-proof-aes256",
         p: p(aes),
+        r: 6,
+        line: SCANNED_LINE,
+      },
+      {
+        name: "AES-256 scan, owner password begins with a dash",
+        bytes: dashed,
+        owner: DASHED_OWNER,
+        p: p(dashed),
         r: 6,
         line: SCANNED_LINE,
       },

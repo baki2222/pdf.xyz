@@ -7,7 +7,7 @@ import {
 } from "@/lib/jobs/pdf-permissions";
 import type { ProtectPdfOptions } from "@/lib/jobs/pdf-security";
 import { runProtect, type QpdfRunner } from "./engine";
-import { protectArgs } from "./native";
+import { protectJob } from "./native";
 
 const enc = (s: string) => new TextEncoder().encode(s);
 
@@ -54,19 +54,19 @@ const OPTS: ProtectPdfOptions = {
   permissions: RESTRICTED,
 };
 
-describe("protectArgs — restriction flags", () => {
-  it("default (all allowed): the argv is exactly what shipped before", () => {
-    const args = protectArgs("in", "out", {
+describe("protectJob — restrictions", () => {
+  it("default (all allowed): no restriction is written", () => {
+    const job = protectJob("in", "out", {
       userPassword: "u",
       ownerPassword: "o",
       keyLength: 256,
       permissions: ALL_PERMISSIONS_ALLOWED,
     });
-    expect(args).toEqual(["--encrypt", "u", "o", "256", "--", "in", "out"]);
+    expect(job.encrypt["256bit"]).toEqual({});
   });
 
-  it("each restriction becomes its qpdf flag, inside --encrypt and before --", () => {
-    const args = protectArgs("in", "out", {
+  it("each restriction becomes its qpdf key", () => {
+    const job = protectJob("in", "out", {
       userPassword: "u",
       ownerPassword: "o",
       keyLength: 128,
@@ -80,19 +80,16 @@ describe("protectArgs — restriction flags", () => {
         assemble: false,
       },
     });
-    const dashdash = args.indexOf("--");
-    const flags = args.slice(args.indexOf("--encrypt") + 4, dashdash);
-    expect(flags).toEqual([
-      "--use-aes=y",
-      "--print=none",
-      "--extract=n",
-      "--modify-other=n",
-      "--annotate=n",
-      "--form=n",
-      "--assemble=n",
-    ]);
     // Accessibility is never written as `n`: qpdf ignores it for AES.
-    expect(args.some((a) => a.startsWith("--accessibility"))).toBe(false);
+    expect(job.encrypt["128bit"]).toEqual({
+      useAes: "y",
+      print: "none",
+      extract: "n",
+      modifyOther: "n",
+      annotate: "n",
+      form: "n",
+      assemble: "n",
+    });
   });
 });
 
