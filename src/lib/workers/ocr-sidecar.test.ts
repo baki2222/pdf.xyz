@@ -19,6 +19,15 @@ describe("skippedSidecarPages", () => {
     expect(skippedSidecarPages(text)).toEqual([1, 3]);
   });
 
+  it("knows a placeholder that names more than one page, and not half of one", () => {
+    expect(
+      skippedSidecarPages(sidecar("[OCR skipped on page(s) 12-14]")),
+    ).toEqual([1]);
+    expect(skippedSidecarPages(sidecar("[OCR skipped on page 123"))).toEqual(
+      [],
+    );
+  });
+
   it("finds nothing in a fully recognized sidecar (positive control's mirror)", () => {
     expect(skippedSidecarPages(sidecar("one", "two"))).toEqual([]);
     // A page whose recognized TEXT mentions skipping is not a placeholder.

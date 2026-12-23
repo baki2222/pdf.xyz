@@ -22,6 +22,8 @@ import { formatPageSpans, formatSpans } from "@/lib/pdf/page-spans";
 import { chatRelevanceNotice } from "./relevance-notice";
 import {
   CHAT_RETRIEVAL_ANCHOR_SHARE,
+  pageIndexSteps,
+  queryTermsFor,
   retrieveGrounding,
   type PageChunk,
   type selectPages,
@@ -40,6 +42,7 @@ import {
   type AiProvider,
 } from "../ai/provider";
 import { clampOutputTokens } from "../ai/output-budget";
+import { inTurns } from "../breathe";
 import type { AiUsageMeta } from "@/lib/jobs/ai-results";
 
 /**
@@ -322,7 +325,7 @@ function buildGrounding(extracted: ExtractedPdfText): {
  * retrieval leaves the run on main's prefix. May throw; the caller fails
  * closed to main's prefix.
  */
-function retrieveRelevance(
+async function retrieveRelevance(
   chunks: readonly PageChunk[],
   options: ChatOptions,
   pageCount: number,
@@ -330,18 +333,22 @@ function retrieveRelevance(
   documentPageCount: number,
   maxChars: number,
   select: typeof selectPages | undefined,
-): {
+): Promise<{
   grounding: string;
   window: TruncationWindow;
   noticeParts: SelectionNoticeParts;
-} | null {
+} | null> {
   const context = options.context ?? [];
   const lastUser = [...context].reverse().find((turn) => turn.role === "user");
   const lastAssistant = [...context]
     .reverse()
     .find((turn) => turn.role === "assistant");
+  const index = await inTurns(
+    pageIndexSteps(chunks, queryTermsFor(options.question, lastUser?.content)),
+  );
   const retrieved = retrieveGrounding({
     chunks,
+    index,
     question: options.question,
     ...(lastUser ? { lastUserTurn: lastUser.content } : {}),
     // The previous answer's citations, in the one citation grammar.
@@ -613,7 +620,7 @@ export async function runChatWithPdf(
     // grounding beside a prefix window. Held by `requests-unchanged.test.ts`
     // ("a throwing selector sends main's prefix request").
     try {
-      const relevance = retrieveRelevance(
+      const relevance = await retrieveRelevance(
         chunks,
         options,
         extracted.pageCount,

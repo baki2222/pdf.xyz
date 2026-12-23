@@ -27,7 +27,8 @@ interface Pending {
 
 export class CdpConnection {
   private nextId = 0;
-  private buffer = Buffer.alloc(0);
+  /** The start of a message whose NUL has not come yet, in the pieces it came in. */
+  private partial: Buffer[] = [];
   private readonly pending = new Map<number, Pending>();
   private readonly listeners = new Set<(event: CdpEvent) => void>();
   private closedReason: string | null = null;
@@ -82,11 +83,16 @@ export class CdpConnection {
   }
 
   private receive(chunk: Buffer): void {
-    this.buffer = Buffer.concat([this.buffer, chunk]);
+    // Only the new piece is searched, and a message is joined once, when it is
+    // whole: a page can make one message of many megabytes, and joining and
+    // searching all of it again for each 64 KB piece took minutes for it.
+    let from = 0;
     let end: number;
-    while ((end = this.buffer.indexOf(0)) >= 0) {
-      const raw = this.buffer.subarray(0, end).toString("utf8");
-      this.buffer = this.buffer.subarray(end + 1);
+    while ((end = chunk.indexOf(0, from)) >= 0) {
+      this.partial.push(chunk.subarray(from, end));
+      const raw = Buffer.concat(this.partial).toString("utf8");
+      this.partial = [];
+      from = end + 1;
       let message: {
         id?: number;
         result?: Record<string, unknown>;
@@ -118,5 +124,6 @@ export class CdpConnection {
         for (const listener of this.listeners) listener(event);
       }
     }
+    if (from < chunk.length) this.partial.push(chunk.subarray(from));
   }
 }

@@ -27,7 +27,11 @@ import type {
   RedisResult,
   RedisValue,
 } from "./redis-client";
-import { TRANSITION_SCRIPTS, type TransitionScriptName } from "./redis-scripts";
+import {
+  TAKE_NEXT,
+  TRANSITION_SCRIPTS,
+  type TransitionScriptName,
+} from "./redis-scripts";
 
 /** A recording, in-memory Redis client plus test-only inspection helpers. */
 export interface FakeRedis extends RedisClient {
@@ -126,6 +130,29 @@ export function createFakeRedis(): FakeRedis {
     const [jobKey, specKey, leaseKey, readyKey, activeKey, delayedKey] =
       keys as [string, string, string, string, string, string];
     const jobRaw = strings.get(jobKey);
+    // These three act on the indexes before (or without) reading the record.
+    if (name === "promote") {
+      // ARGV: [jobId]
+      if (zrem(delayedKey, argv[0]!) !== 1) return "invalid";
+      lpush(readyKey, argv[0]!);
+      return "applied";
+    }
+    if (name === "dropTicket") {
+      // ARGV: [jobId]
+      if (
+        jobRaw !== undefined &&
+        (JSON.parse(jobRaw) as { status: string }).status === "queued"
+      )
+        return "invalid";
+      zrem(delayedKey, argv[0]!);
+      return "applied";
+    }
+    if (name === "redeliver") {
+      // ARGV: [jobJson, ttl, jobId, nowMs]
+      const score = zsets.get(activeKey)?.get(argv[2]!);
+      if (score === undefined || score > Number(argv[3])) return "invalid";
+      zrem(activeKey, argv[2]!);
+    }
     if (jobRaw === undefined) return "missing";
     const job = JSON.parse(jobRaw) as { status: string };
     const statusIn = (csv: string): boolean =>
@@ -145,10 +172,10 @@ export function createFakeRedis(): FakeRedis {
         strings.set(jobKey, argv[0]!);
         strings.set(leaseKey, argv[2]!);
         zadd(activeKey, Number(argv[3]), argv[4]!);
+        zrem(delayedKey, argv[4]!);
         return "applied";
       }
       case "redeliver": {
-        // ARGV: [jobJson, ttl, jobId]
         if (job.status !== "scanning" && job.status !== "processing")
           return "invalid";
         strings.set(jobKey, argv[0]!);
@@ -246,6 +273,11 @@ export function createFakeRedis(): FakeRedis {
         const numkeys = Number(rest[1]);
         const keys = rest.slice(2, 2 + numkeys);
         const argv = rest.slice(2 + numkeys);
+        if (script === TAKE_NEXT) {
+          const id = rpop(keys[0]!);
+          if (id !== null) zadd(keys[1]!, Number(argv[0]), id);
+          return id;
+        }
         const name = SCRIPT_NAME_BY_TEXT.get(script);
         if (!name) throw new Error("fake-redis: unknown EVAL script");
         return runTwin(name, keys, argv);

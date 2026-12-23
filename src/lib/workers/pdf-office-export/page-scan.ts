@@ -701,8 +701,10 @@ function hexColor(value: unknown): string | null {
  *  Fonts
  * ------------------------------------------------------------------ */
 
+// No word here is made of two others ("DemiBold" is Demi and Bold, "PSMT" is PS
+// and MT): a name that repeats one then has a single reading, not two per word.
 const STYLE_WORDS =
-  /(?:[-,_ ]?(?:Bold|Black|Heavy|ExtraBold|SemiBold|Semibold|DemiBold|Demi|Medium|Light|ExtraLight|Thin|Book|Regular|Italic|Oblique|It|Inclined|Condensed|Cond|Narrow|PSMT|PS|MT))+$/;
+  /(?:[-,_ ]?(?:Bold|Black|Heavy|ExtraBold|SemiBold|Semibold|Demi|Medium|Light|ExtraLight|Thin|Book|Regular|Italic|Oblique|It|Inclined|Condensed|Cond|Narrow|PS|MT))+$/;
 
 /** "ABCDEF+Calibri-Bold" → "Calibri"; "TimesNewRomanPSMT" → "Times New Roman". */
 export function familyOf(pdfName: string): string {

@@ -10,9 +10,10 @@
  * state — handling cancellation, retryable-vs-terminal failures, and artifact
  * cleanup along the way. It is dependency-injected and node-free, so it is unit
  * tested deterministically with a fake clock and in-memory queue/storage. Importing
- * it starts nothing: the only timer it ever creates is the lease-renewal interval
+ * it starts nothing: the only timers it ever creates are the lease-renewal interval
  * of a job it has claimed, started after the claim and cleared before `runOnce`
- * returns on every path (see {@link leaseRenewalIntervalMs}).
+ * returns on every path (see {@link leaseRenewalIntervalMs}), and the short waits
+ * before it asks again whether a finished job was recorded.
  *
  * Honesty and privacy guarantees:
  *  - a job is `completed` only after real artifact bytes were written;
@@ -37,7 +38,7 @@
  *    number, and an error code — never bytes, filenames, keys, or paths.
  */
 
-import type { JobArtifact, JobError, JobStatus } from "@/lib/jobs";
+import type { JobArtifact, JobError, JobResults, JobStatus } from "@/lib/jobs";
 import { sanitizeDisplayFilename } from "@/lib/jobs/filenames";
 import type { ClaimableQueue, ClaimedJob } from "../queue/claim";
 import type { ProcessorInputFile } from "../processor/types";
@@ -333,6 +334,14 @@ export function retryRequeueDelayMs(attempt: number): number {
   const delay = base * 4 ** (Math.max(1, attempt) - 1);
   return Math.min(delay, 60_000);
 }
+/**
+ * The waits before asking again whether a finished job was recorded. A lost
+ * answer is the one failure whose retry is free: `complete` is a compare-and-set,
+ * so asking twice cannot complete a job twice. Two more tries cover a gateway
+ * restart; past that the lease decides (see `recordCompletion`).
+ */
+const COMPLETION_RETRY_MS: readonly number[] = [1_000, 3_000];
+
 const DEFAULT_DRAIN_CAP = 1000;
 
 export function createWorkerExecutor(deps: ExecutorDeps): WorkerExecutor {
@@ -460,15 +469,64 @@ export function createWorkerExecutor(deps: ExecutorDeps): WorkerExecutor {
      * refusal used to be read as "canceled" unconditionally, which, for a stolen
      * lease, WIPED THE INPUTS the new owner was about to read. `lost` means the
      * job is alive under another attempt (or back in the queue for one): write
-     * nothing, keep the inputs. Anything else keeps the pre-existing reading.
+     * nothing, keep the inputs. A queue that does not answer has not said that the
+     * job is over, so that is `lost` too: the lease lapses, the job is delivered
+     * again, and it will need its inputs. Only an answer that the job is finished
+     * or gone keeps the pre-existing reading.
      */
     const refusalCause = async (): Promise<"canceled" | "lost"> => {
       const current = await queue.status(job.jobId);
-      if (current.ok && current.value.status === "canceled") return "canceled";
-      if (lease.rejected()) return "lost";
-      return current.ok && LIVE_STATUSES.includes(current.value.status)
+      if (!current.ok)
+        return !lease.rejected() && current.error.reason === "not_found"
+          ? "canceled"
+          : "lost";
+      if (current.value.status === "canceled") return "canceled";
+      return lease.rejected() || LIVE_STATUSES.includes(current.value.status)
         ? "lost"
         : "canceled";
+    };
+
+    /**
+     * Record the finished job, and find out whether it was recorded.
+     *
+     * `unavailable` is not a refusal: the broker may have written the record and
+     * only its answer went missing. Reading it as a refusal deleted the files a
+     * `completed` record was linking to. So ask again, and read a refusal of the
+     * second try against the record itself: a completed job that lists THIS
+     * attempt's files was completed by the try whose answer was lost.
+     *   `recorded`  the job is complete, with these files;
+     *   `refused`   the queue said no (canceled, or another attempt owns it);
+     *   `unknown`   it never answered.
+     */
+    const recordCompletion = async (
+      artifacts: JobArtifact[],
+      results: JobResults | undefined,
+    ): Promise<"recorded" | "refused" | "unknown"> => {
+      for (let tries = 0; ; tries++) {
+        const done = await queue.complete(
+          job.jobId,
+          artifacts,
+          attempt,
+          results,
+        );
+        if (done.ok) return "recorded";
+        if (done.error.reason !== "unavailable") {
+          if (tries === 0) return "refused";
+          const current = await queue.status(job.jobId);
+          if (!current.ok && current.error.reason === "unavailable")
+            return "unknown";
+          const listed = current.ok ? (current.value.artifacts ?? []) : [];
+          return artifacts.length > 0 &&
+            artifacts.every(({ artifactId }) =>
+              listed.some((one) => one.artifactId === artifactId),
+            )
+            ? "recorded"
+            : "refused";
+        }
+        const waitMs = COMPLETION_RETRY_MS[tries];
+        if (waitMs === undefined) return "unknown";
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
+      }
     };
 
     /** Let go of a job this attempt no longer owns: no terminal write, inputs kept. */
@@ -891,13 +949,17 @@ export function createWorkerExecutor(deps: ExecutorDeps): WorkerExecutor {
       );
     }
 
-    const completed = await queue.complete(
-      job.jobId,
-      artifacts,
-      attempt,
-      result.results,
-    );
-    if (!completed.ok) {
+    const completion = await recordCompletion(artifacts, result.results);
+    if (completion === "unknown") {
+      // Nobody knows whether the job is complete, so nothing it may need is
+      // deleted. If it is, its files are there; if it is not, its lease lapses and
+      // it runs again from its inputs. Whichever set turns out to be spare is
+      // removed by the storage retention sweep.
+      log({ event: "completion_unconfirmed", ...base });
+      emit(processorMetric(kind, "lease_lost"));
+      return abandon();
+    }
+    if (completion === "refused") {
       // The job was canceled — or its lease taken by another attempt — between
       // processing and completion. Either way clean up the artifacts we just
       // wrote so nothing outlives the refusal.

@@ -59,6 +59,7 @@ import {
   type ExtractedPdfText,
   type ExtractedTextPage,
 } from "@/lib/pdf/text";
+import { atOnce } from "../breathe";
 import type {
   PdfLayout,
   PdfLayoutPage,
@@ -117,8 +118,11 @@ export function decodeXmlEntities(text: string): string {
 function normalizeLayoutPage(chunk: string): string {
   const text = normalizeExtractedText(chunk);
   if (text.length === 0) return text;
-  const first = chunk.split(/\r\n?|\n/).find((line) => line.trim().length > 0)!;
-  return first.slice(0, first.length - first.trimStart().length) + text;
+  // From the last line break before the first visible character, up to it.
+  const visible = chunk.length - chunk.trimStart().length;
+  const blank = chunk.slice(0, visible);
+  const line = Math.max(blank.lastIndexOf("\n"), blank.lastIndexOf("\r")) + 1;
+  return blank.slice(line) + text;
 }
 
 /**
@@ -129,17 +133,45 @@ function normalizeLayoutPage(chunk: string): string {
  * office-export engine reports as `no_text` instead of emitting a blank document.
  */
 export function parseLayoutText(stdout: string): ExtractedPdfText {
+  return atOnce(layoutTextSteps(stdout, (page) => page));
+}
+
+/** How many characters of pages are read between two offers to stop for a moment. */
+const CHARACTERS_PER_STEP = 256 * 1024;
+
+/**
+ * {@link parseLayoutText}, a few pages at a time, each passed through `page`
+ * first. A small PDF can print as many megabytes as the runner accepts (one page
+ * listed thousands of times over), and all of it in one go is seconds in which
+ * the worker answers nobody.
+ */
+export function* layoutTextSteps(
+  stdout: string,
+  page: (text: string) => string,
+): Generator<void, ExtractedPdfText> {
   const chunks = stdout.split(PAGE_BREAK);
   // A document ending in a page break leaves one empty trailing chunk, which is a
   // separator artifact rather than a real page.
   if (chunks.length > 1 && chunks[chunks.length - 1]!.trim().length === 0) {
     chunks.pop();
   }
-  const pages: ExtractedTextPage[] = chunks.map((chunk, index) => {
-    const text = normalizeLayoutPage(chunk);
-    return { pageNumber: index + 1, text, characterCount: text.length };
-  });
+  const pages: ExtractedTextPage[] = [];
+  let read = 0;
+  for (const chunk of chunks) {
+    const text = normalizeLayoutPage(page(chunk));
+    pages.push({
+      pageNumber: pages.length + 1,
+      text,
+      characterCount: text.length,
+    });
+    read += chunk.length + 100;
+    if (read < CHARACTERS_PER_STEP) continue;
+    read = 0;
+    yield;
+  }
+  yield;
   const text = joinPageTexts(pages);
+  yield;
   return {
     pageCount: pages.length,
     pages,
@@ -275,6 +307,11 @@ const FLOW_TOKEN =
  * Words with no visible text or no usable box are skipped rather than guessed.
  */
 export function parseBboxFlow(xhtml: string): PdfFlowLayout {
+  return atOnce(bboxFlowSteps(xhtml));
+}
+
+/** {@link parseBboxFlow}, a page at a time. */
+export function* bboxFlowSteps(xhtml: string): Generator<void, PdfFlowLayout> {
   const pages: FlowPage[] = [];
   let page: FlowPage | null = null;
   let flow = -1;
@@ -303,6 +340,7 @@ export function parseBboxFlow(xhtml: string): PdfFlowLayout {
   for (let m = FLOW_TOKEN.exec(xhtml); m !== null; m = FLOW_TOKEN.exec(xhtml)) {
     const tag = m[0].slice(1, 5).toLowerCase();
     if (tag === "page") {
+      yield;
       page = { pageNumber: pages.length + 1, blocks: [] };
       pages.push(page);
       flow = -1;

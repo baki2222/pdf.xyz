@@ -33,6 +33,7 @@
  * exhaust the worker's memory here.
  */
 import JSZip from "jszip";
+import { atOnce, inTurns } from "../breathe";
 import { openBoundedZip } from "../epub/zip";
 import type { SheetOrientation } from "./sheet-layout";
 
@@ -80,46 +81,119 @@ export function withAttribute(
 ): string {
   const existing = new RegExp(`(\\s${name}\\s*=\\s*)(["'])[^"']*\\2`);
   if (existing.test(tag)) return tag.replace(existing, `$1"${value}"`);
-  return tag.replace(/\s*(\/?>)$/, ` ${name}="${value}"$1`);
+  const end = tag.endsWith("/>") ? "/>" : ">";
+  return `${tag.slice(0, -end.length).trimEnd()} ${name}="${value}"${end}`;
 }
 
-/** One child element of `<worksheet>` itself (depth 1), by position. */
-interface TopLevelChild {
-  /** Local name, without any prefix. */
-  name: string;
+/** An element inside another, by position. */
+interface Child {
   /** Offset of its start tag's `<`. */
   start: number;
   /** Its start tag as written. */
   tag: string;
 }
 
-// A comment, CDATA, PI/declaration, or a start/end/empty tag whose attribute
-// values may hold `>`.
-const MARKUP =
-  /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<[?!][^>]*>|<(\/?)(?:[A-Za-z_][\w.-]*:)?([A-Za-z_][\w.-]*)(?:"[^"]*"|'[^']*'|[^'">])*?(\/?)>/g;
+/** A tag's local name, straight after its `<` or `</`. */
+const LOCAL_NAME = /(?:[A-Za-z_][\w.-]*:)?([A-Za-z_][\w.-]*)/y;
+
+/** How many tags are read between two offers to let something else run. */
+const TAGS_PER_STEP = 20_000;
+
+/** Offset just past the tag that opens at `from`, its quoted values skipped; -1 when it never ends. */
+function endOfTag(xml: string, from: number): number {
+  for (let at = from; at < xml.length; at += 1) {
+    const c = xml.charCodeAt(at);
+    if (c === 0x3e) return at + 1;
+    if (c !== 0x22 && c !== 0x27) continue;
+    at = xml.indexOf(c === 0x22 ? '"' : "'", at + 1);
+    if (at < 0) return -1;
+  }
+  return -1;
+}
 
 /**
- * The worksheet root's own children. `extLst`, `pageSetup`, `headerFooter`
- * and others also occur NESTED (a data bar's `cfRule`, a `sheetView`, a
- * `customSheetView`), so a search of the whole document finds the wrong one;
- * only depth 1 is CT_Worksheet's sequence.
+ * The FIRST child of each wanted name among the elements at `from`, up to the
+ * end tag of the element that holds them, or until all are found. `extLst`, `pageSetup`,
+ * `headerFooter` and others also occur NESTED (a data bar's `cfRule`, a
+ * `sheetView`, a `customSheetView`), so a search of the whole document finds
+ * the wrong one; only depth 1 is CT_Worksheet's sequence.
+ *
+ * One pass, and every character is read once or twice whatever the file holds.
+ * It was one regular expression until 2026-12-23: on a 62 KB sheet made of tags
+ * that never close it took seconds, four times as long for twice the file, with
+ * the worker's only thread held throughout. Markup that never ends is not XML
+ * LibreOffice can read either, so the pass stops there instead of starting again
+ * at the next `<`.
+ *
+ * Only the first of each name is kept, so a sheet made of nothing but children
+ * costs no memory. Yields now and then: a full-size sheet is a second's work.
  */
-export function topLevelChildren(xml: string, from: number): TopLevelChild[] {
-  const children: TopLevelChild[] = [];
-  const markup = new RegExp(MARKUP.source, "g");
-  markup.lastIndex = from;
+function* firstChildren(
+  xml: string,
+  from: number,
+  wanted: ReadonlySet<string>,
+): Generator<void, Map<string, Child>> {
+  const found = new Map<string, Child>();
   let depth = 0;
-  for (let m = markup.exec(xml); m; m = markup.exec(xml)) {
-    if (m[2] === undefined) continue; // comment, CDATA, PI
-    if (m[1] === "/") {
-      if (depth === 0) break; // </worksheet>
-      depth -= 1;
+  let tags = 0;
+  for (
+    let start = xml.indexOf("<", from);
+    start >= 0;
+    start = xml.indexOf("<", start)
+  ) {
+    const next = xml.charCodeAt(start + 1);
+    if (next === 0x21 || next === 0x3f) {
+      // <!-- -->, <![CDATA[ ]]>, <? ?> or a declaration: nothing inside counts.
+      const close = xml.startsWith("<!--", start)
+        ? "-->"
+        : xml.startsWith("<![CDATA[", start)
+          ? "]]>"
+          : ">";
+      const end = xml.indexOf(close, start + (close === "-->" ? 4 : 2));
+      if (end < 0) break;
+      start = end + close.length;
       continue;
     }
-    if (depth === 0) children.push({ name: m[2], start: m.index, tag: m[0] });
-    if (m[3] !== "/") depth += 1;
+    const ends = next === 0x2f;
+    LOCAL_NAME.lastIndex = start + (ends ? 2 : 1);
+    const name = LOCAL_NAME.exec(xml)?.[1];
+    if (name === undefined) {
+      start += 1;
+      continue;
+    }
+    const end = endOfTag(xml, LOCAL_NAME.lastIndex);
+    if (end < 0) break;
+    if (ends) {
+      if (depth === 0) break; // the holder's own end tag
+      depth -= 1;
+    } else {
+      if (depth === 0 && wanted.has(name) && !found.has(name))
+        found.set(name, { start, tag: xml.slice(start, end) });
+      if (found.size === wanted.size) break;
+      if (xml.charCodeAt(end - 2) !== 0x2f) depth += 1;
+    }
+    start = end;
+    tags += 1;
+    if (tags % TAGS_PER_STEP === 0) yield;
   }
-  return children;
+  return found;
+}
+
+/** The worksheet's root start tag, after any declaration and comments; null for any other root. */
+function* rootOf(
+  xml: string,
+): Generator<void, { prefix: string; end: number } | null> {
+  const root = (yield* firstChildren(xml, 0, new Set(["worksheet"]))).get(
+    "worksheet",
+  );
+  if (!root) return null;
+  const colon = root.tag.indexOf(":worksheet");
+  // A colon further on belongs to an attribute.
+  const prefix = colon > 0 && !/\s/.test(root.tag.slice(0, colon));
+  return {
+    prefix: prefix ? root.tag.slice(1, colon + 1) : "",
+    end: root.start + root.tag.length,
+  };
 }
 
 /** Rewrite one worksheet's XML. Returns null when it is not a worksheet. */
@@ -127,25 +201,40 @@ export function rewriteWorksheetXml(
   xml: string,
   setup: XlsxPageSetup,
 ): string | null {
-  const root = /<(?:([A-Za-z_][\w.-]*):)?worksheet\b[^>]*>/.exec(xml);
+  return atOnce(worksheetRewrite(xml, setup));
+}
+
+/** {@link rewriteWorksheetXml}, a step at a time. */
+function* worksheetRewrite(
+  xml: string,
+  setup: XlsxPageSetup,
+): Generator<void, string | null> {
+  const root = yield* rootOf(xml);
   if (!root) return null;
-  const p = root[1] ? `${root[1]}:` : "";
-  let out = xml;
+  const p = root.prefix;
+  const children = yield* firstChildren(
+    xml,
+    root.end,
+    new Set(["sheetPr", "pageSetup", ...AFTER_PAGE_SETUP]),
+  );
 
   // <pageSetup>: orientation and/or the fit counts.
   const attrs: Array<[string, string]> = [];
   if (setup.orientation) attrs.push(["orientation", setup.orientation]);
   if (setup.fitColumnsToWidth)
     attrs.push(["fitToWidth", "1"], ["fitToHeight", "0"]);
-  const children = topLevelChildren(out, root.index + root[0].length);
-  const found = children.find((c) => c.name === "pageSetup");
+  // Text to put at an offset, in place of what is there up to `end`. In document
+  // order for two at one offset: sheetPr goes in front of pageSetup.
+  const edits: Array<{ start: number; end: number; text: string }> = [];
+  const found = children.get("pageSetup");
   if (found) {
     let tag = found.tag;
     for (const [name, value] of attrs) tag = withAttribute(tag, name, value);
-    out =
-      out.slice(0, found.start) +
-      tag +
-      out.slice(found.start + found.tag.length);
+    edits.push({
+      start: found.start,
+      end: found.start + found.tag.length,
+      text: tag,
+    });
   } else {
     // paperSize first: a pageSetup with none means Letter (OOXML's default,
     // ECMA-376 18.3.1.63), while a sheet with NO pageSetup printed on A4 in
@@ -153,44 +242,55 @@ export function rewriteWorksheetXml(
     // 2026-11-07: without this, adding orientation turned A4 pages into
     // Letter ones. "9" is A4, the paper the sheet had.
     const tag = `<${p}pageSetup ${[[`paperSize`, A4_PAPER_SIZE], ...attrs].map(([n, v]) => `${n}="${v}"`).join(" ")}/>`;
-    const follows = new Set<string>(AFTER_PAGE_SETUP);
-    const next = children.find((c) => follows.has(c.name));
-    const at = next ? next.start : out.lastIndexOf(`</${p}worksheet>`);
+    const follows = AFTER_PAGE_SETUP.flatMap(
+      (name) => children.get(name)?.start ?? [],
+    );
+    const at =
+      follows.length > 0
+        ? Math.min(...follows)
+        : xml.lastIndexOf(`</${p}worksheet>`);
     if (at < 0) return null;
-    out = out.slice(0, at) + tag + out.slice(at);
+    edits.push({ start: at, end: at, text: tag });
   }
 
   // <sheetPr><pageSetUpPr fitToPage="1"/>: without it, the counts are ignored.
   if (setup.fitColumnsToWidth) {
-    const prOpen = new RegExp(`<${p}sheetPr\\b[^>]*?(/?)>`);
-    const pr = prOpen.exec(out);
     const fit = `<${p}pageSetUpPr fitToPage="1"/>`;
+    const pr = children.get("sheetPr");
+    const inside = pr ? pr.start + pr.tag.length : root.end;
     if (!pr) {
-      const rootNow = /<(?:[A-Za-z_][\w.-]*:)?worksheet\b[^>]*>/.exec(out)!;
-      const at = rootNow.index + rootNow[0].length;
-      out = `${out.slice(0, at)}<${p}sheetPr>${fit}</${p}sheetPr>${out.slice(at)}`;
-    } else if (pr[1] === "/") {
-      out = out.replace(
-        pr[0],
-        `${pr[0].replace(/\s*\/>$/, ">")}${fit}</${p}sheetPr>`,
-      );
+      const text = `<${p}sheetPr>${fit}</${p}sheetPr>`;
+      edits.unshift({ start: inside, end: inside, text });
+    } else if (pr.tag.endsWith("/>")) {
+      const text = `${pr.tag.slice(0, -2).trimEnd()}>${fit}</${p}sheetPr>`;
+      edits.push({ start: pr.start, end: inside, text });
     } else {
-      const close = out.indexOf(`</${p}sheetPr>`, pr.index);
+      const close = xml.indexOf(`</${p}sheetPr>`, inside);
       if (close < 0) return null;
-      const inner = out.slice(pr.index + pr[0].length, close);
-      const existing = new RegExp(`<${p}pageSetUpPr\\b[^>]*?/?>`).exec(inner);
-      const nextInner = existing
-        ? inner.replace(
-            existing[0],
-            withAttribute(existing[0], "fitToPage", "1"),
-          )
-        : // pageSetUpPr is CT_SheetPr's LAST child, so it goes at the end.
-          inner + fit;
-      out =
-        out.slice(0, pr.index + pr[0].length) + nextInner + out.slice(close);
+      const old = (yield* firstChildren(
+        xml.slice(inside, close),
+        0,
+        new Set(["pageSetUpPr"]),
+      )).get("pageSetUpPr");
+      edits.push(
+        old
+          ? {
+              start: inside + old.start,
+              end: inside + old.start + old.tag.length,
+              text: withAttribute(old.tag, "fitToPage", "1"),
+            }
+          : // pageSetUpPr is CT_SheetPr's LAST child, so it goes at the end.
+            { start: close, end: close, text: fit },
+      );
     }
   }
-  return out;
+  let out = "";
+  let from = 0;
+  for (const edit of edits.sort((a, b) => a.start - b.start)) {
+    out += xml.slice(from, edit.start) + edit.text;
+    from = edit.end;
+  }
+  return out + xml.slice(from);
 }
 
 export type XlsxPageSetupResult =
@@ -221,7 +321,7 @@ export async function applyXlsxPageSetup(
       return { ok: false, why: `${name} could not be read` };
     }
     if (!raw) return { ok: false, why: `${name} is missing` };
-    const next = rewriteWorksheetXml(decoder.decode(raw), setup);
+    const next = await inTurns(worksheetRewrite(decoder.decode(raw), setup));
     if (next === null) return { ok: false, why: `${name} is not a worksheet` };
     zip.file(name, next);
   }

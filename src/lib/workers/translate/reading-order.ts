@@ -65,6 +65,7 @@ import {
 } from "@/lib/pdf/text";
 import { flowPageText, type PdfFlowText } from "../pdf-text/flow";
 import { rethrowIfAttemptAbort, type RunControl } from "../attempt-abort";
+import { atOnce } from "../breathe";
 import type { PdfFlowExtractor } from "../pdf-office-export/engine";
 
 /** A page as Translate reads it: its `-layout` text, and maybe its flow text. */
@@ -248,6 +249,13 @@ export function tallySentPages(
 export function translatePageBlocks(
   pages: readonly Pick<ReadingOrderPage, "pageNumber" | "text" | "send">[],
 ): TranslatePageBlocks {
+  return atOnce(translatePageBlockSteps(pages));
+}
+
+/** {@link translatePageBlocks}, a page at a time. */
+export function* translatePageBlockSteps(
+  pages: readonly Pick<ReadingOrderPage, "pageNumber" | "text" | "send">[],
+): Generator<void, TranslatePageBlocks> {
   const tally: ReadingOrderTally = {
     flowPages: 0,
     layoutPages: 0,
@@ -256,6 +264,7 @@ export function translatePageBlocks(
   const blocks: TranslatePageBlock[] = [];
   const outcomes = new Map<number, ReadingOrderOutcome>();
   for (const page of pages) {
+    yield;
     // pageTextChunks' own rule, applied to the same text: normalise, then
     // keep only pages with text. `send` can never add a page.
     const text = normalizeExtractedText(page.text);

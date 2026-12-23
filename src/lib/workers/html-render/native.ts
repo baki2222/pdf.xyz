@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { looksLikePdf } from "../compression/engine";
+import { atOnce, inTurns } from "../breathe";
 import { CdpConnection, type CdpEvent, type CdpPipe } from "./cdp";
 import { HTML_DOCUMENT_URL } from "./document-url";
 import { htmlDocumentContentType } from "./charset";
@@ -52,6 +53,7 @@ import {
   inPageHasPrintRules,
   PRINT_CSS_IN_PAGE_SCRIPT,
 } from "./print-css";
+import { selfClosingTags } from "./self-closing";
 import { answerArchiveRequest } from "./zip-site";
 import { stampFooterTemplate } from "./stamp";
 import {
@@ -392,27 +394,35 @@ const VOID_ELEMENTS = new Set([
   "wbr",
 ]);
 
-/** A self-closing start tag: its name, then its attributes as written. */
-const SELF_CLOSING_TAG =
-  /<([a-zA-Z][\w:.-]*)((?:\s+[^\s>"'/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*)\s*\/>/g;
-
 /**
  * An XHTML document made ready for the HTML parser: every empty element
  * written `<x/>` that is not void becomes `<x></x>`. The HTML parser ignores
  * the slash, so `<title/>` OPENS a title and the rest of the chapter becomes
  * its text — lost silently, with no `<parsererror>` to see (review of
  * a5d422c3). Read as latin1, so every other byte is returned unchanged.
+ * `./self-closing` finds them, in one pass.
  */
 export function xhtmlEmptyElementsForHtml(bytes: Uint8Array): Uint8Array {
+  return atOnce(emptyElementSteps(bytes));
+}
+
+/** {@link xhtmlEmptyElementsForHtml}, some tags at a time. */
+function* emptyElementSteps(bytes: Uint8Array): Generator<void, Uint8Array> {
   const text = Buffer.from(bytes).toString("latin1");
-  const out = text.replace(
-    SELF_CLOSING_TAG,
-    (tag, name: string, attrs: string) =>
-      VOID_ELEMENTS.has(name.toLowerCase())
-        ? tag
-        : `<${name}${attrs}></${name}>`,
-  );
-  return out === text ? bytes : new Uint8Array(Buffer.from(out, "latin1"));
+  const out: string[] = [];
+  let from = 0;
+  for (const tag of selfClosingTags(text)) {
+    if (tag === null) {
+      yield;
+      continue;
+    }
+    if (VOID_ELEMENTS.has(tag.name.toLowerCase())) continue;
+    out.push(text.slice(from, tag.attrsEnd), `></${tag.name}>`);
+    from = tag.end;
+  }
+  if (from === 0) return bytes;
+  out.push(text.slice(from));
+  return new Uint8Array(Buffer.from(out.join(""), "latin1"));
 }
 
 /**
@@ -1041,7 +1051,7 @@ export function createNativeChromiumPdfRunner(
         const body = !hit
           ? ""
           : Buffer.from(
-              asHtml ? xhtmlEmptyElementsForHtml(hit.body) : hit.body,
+              asHtml ? await inTurns(emptyElementSteps(hit.body)) : hit.body,
             ).toString("base64");
         await cdp.send(
           "Fetch.fulfillRequest",

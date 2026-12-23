@@ -1572,7 +1572,7 @@ function parseBlocks(
     const indent = leadingSpaces(raw);
     // Two trailing spaces are a hard line break (CommonMark 6.7); `trim` would
     // drop them before the inline pass could see them.
-    const text = / {2,}$/.test(raw) && trimmed ? `${trimmed}  ` : trimmed;
+    const text = raw.endsWith("  ") && trimmed ? `${trimmed}  ` : trimmed;
 
     if (!trimmed || skip.has(i)) {
       flushParagraph();

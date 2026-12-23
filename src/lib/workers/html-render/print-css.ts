@@ -36,23 +36,60 @@
  * Desktop start; a false "no" is what the Desktop start does to every page.
  */
 
-/** A paper rule or a whole sheet for print: `@page`, `@import … print`. */
-const PAPER_RULE = /@page\b|@import[^;]*\bprint\b/i;
-/** `@media <prelude> {`; the prelude is then checked for `print` and `not`. */
-const MEDIA_OPEN = /@media([^{;]*)\{/gi;
+/** A paper rule. */
+const PAGE_RULE = /@page\b/i;
 /** A declaration that sizes the type or a box, with its value. */
 const SIZING_DECLARATION =
   /(?:^|[;{\s])(font-size|font|zoom|(?:min-|max-)?width)\s*:\s*([^;}]*)/gi;
-const COMMENT = /\/\*[\s\S]*?\*\//g;
 
-/** The text between the `{` at `open` and its matching `}` (or the end). */
-function blockAt(text: string, open: number): string {
-  let depth = 0;
-  for (let i = open; i < text.length; i++) {
-    if (text[i] === "{") depth++;
-    else if (text[i] === "}" && --depth === 0) return text.slice(open + 1, i);
+/** `css` without its comments; one that never closes stays, as text. */
+function withoutComments(css: string): string {
+  let out = "";
+  let from = 0;
+  for (;;) {
+    const open = css.indexOf("/*", from);
+    const close = open < 0 ? -1 : css.indexOf("*/", open + 2);
+    if (close < 0) return out + css.slice(from);
+    out += css.slice(from, open);
+    from = close + 2;
   }
-  return text.slice(open + 1);
+}
+
+/**
+ * Each `@name` rule's prelude: the text from the name to the first character of
+ * `stops`, or to the end. The next rule is looked for AFTER it, so a sheet of
+ * openings that never close is read once and not once per opening. `resume`
+ * moves that on, past a block already judged.
+ */
+function* preludes(
+  css: string,
+  name: RegExp,
+  stops: RegExp,
+): Generator<{ text: string; end: number }, void, number | undefined> {
+  for (let at = 0; ;) {
+    name.lastIndex = at;
+    if (!name.test(css)) return;
+    const from = name.lastIndex;
+    stops.lastIndex = from;
+    const end = stops.exec(css)?.index ?? css.length;
+    at = (yield { text: css.slice(from, end), end }) ?? end;
+  }
+}
+
+/**
+ * The block whose `{` is at `open`: where its `}` is (or the end of the text),
+ * and the last `{` or `;` in it.
+ */
+function blockAt(text: string, open: number): { end: number; stop: number } {
+  let depth = 0;
+  let stop = open;
+  for (let i = open; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 0x7b || c === 0x3b) stop = i;
+    if (c === 0x7b) depth++;
+    else if (c === 0x7d && --depth === 0) return { end: i, stop };
+  }
+  return { end: text.length, stop };
 }
 
 function sizesSomething(block: string): boolean {
@@ -67,12 +104,28 @@ function sizesSomething(block: string): boolean {
 export const PRINT_CSS_SCAN_BYTES = 2 * 1024 * 1024;
 
 export function cssHasPrintRules(text: string): boolean {
-  const css = text.replace(COMMENT, "");
-  if (PAPER_RULE.test(css)) return true;
-  for (const m of css.matchAll(MEDIA_OPEN)) {
-    const prelude = m[1]!;
-    if (!/\bprint\b/i.test(prelude) || /\bnot\b/i.test(prelude)) continue;
-    if (sizesSomething(blockAt(css, m.index + m[0].length - 1))) return true;
+  const css = withoutComments(text);
+  // A paper rule, or a whole sheet for print: `@page`, `@import … print`.
+  if (PAGE_RULE.test(css)) return true;
+  for (const { text: prelude } of preludes(css, /@import/gi, /;/g))
+    if (/\bprint\b/i.test(prelude)) return true;
+  // `@media <prelude> {`: the prelude must name `print`, and not `not`.
+  const media = preludes(css, /@media/gi, /[{;]/g);
+  for (let next = media.next(); !next.done;) {
+    const { text: prelude, end } = next.value;
+    let resume = end;
+    if (
+      css[end] === "{" &&
+      /\bprint\b/i.test(prelude) &&
+      !/\bnot\b/i.test(prelude)
+    ) {
+      const block = blockAt(css, end);
+      if (sizesSomething(css.slice(end + 1, block.end))) return true;
+      // A block inside this one was read with it. Only a prelude that begins
+      // after the last `{` or `;` in here can open one that was not.
+      resume = block.stop;
+    }
+    next = media.next(resume);
   }
   return false;
 }

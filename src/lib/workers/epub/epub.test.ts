@@ -267,6 +267,31 @@ describe("opening a book", () => {
     expect(run.message).toMatch(/protected by DRM/);
   });
 
+  it("a rights file with one entry inside another is refused as protected", async () => {
+    const xor = "http://www.idpf.org/2008/embedding";
+    const entry = (inner: string) =>
+      `<e:EncryptedData xmlns:e="http://www.w3.org/2001/04/xmlenc#"><e:EncryptionMethod Algorithm="${xor}"/><e:CipherData><e:CipherReference URI="a.otf"/></e:CipherData>${inner}</e:EncryptedData>`;
+    const book = (inner: string) =>
+      epub3Book({
+        extra: {
+          "META-INF/encryption.xml": `<encryption>${entry(inner)}</encryption>`,
+        },
+      });
+    expect(await refusalOf(await book(entry("")))).toMatchObject({
+      refusal: { kind: "drm" },
+    });
+    // The same two entries side by side are the obfuscated fonts of a normal book.
+    expect(
+      openEpub(
+        await epub3Book({
+          extra: {
+            "META-INF/encryption.xml": `<encryption>${entry("")}${entry("")}</encryption>`,
+          },
+        }),
+      ).ok,
+    ).toBe(true);
+  });
+
   it("a font-obfuscated book is NOT DRM: it opens, and the font is never served", async () => {
     const book = open(await fontObfuscatedBook());
     expect([...book.fontsLeftOut]).toEqual(["OEBPS/Fonts/body.otf"]);

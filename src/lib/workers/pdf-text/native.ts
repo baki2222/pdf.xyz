@@ -44,7 +44,7 @@ import {
   pdfTextExecErrorFrom,
   PdfTextOpenError,
 } from "./errors";
-import { flowText, type PdfFlowText } from "./flow";
+import { flowTextSteps, type PdfFlowText } from "./flow";
 import {
   AttemptAbortedError,
   isAttemptAbort,
@@ -52,7 +52,8 @@ import {
   throwIfAttemptAborted,
   type RunControl,
 } from "../attempt-abort";
-import { parseBboxFlow, parseBboxLayout, parseLayoutText } from "./parse";
+import { inTurns } from "../breathe";
+import { bboxFlowSteps, layoutTextSteps, parseBboxLayout } from "./parse";
 import {
   resolveNativePdfTextConfig,
   type NativePdfTextConfig,
@@ -259,8 +260,11 @@ export function createNativePdfTextExtractor(
       bytes,
       run,
     );
-    return parseLayoutText(
-      padding === "collapse" ? collapseLayoutPadding(stdout) : stdout,
+    return inTurns(
+      layoutTextSteps(
+        stdout,
+        padding === "collapse" ? collapseLayoutPadding : (page) => page,
+      ),
     );
   };
 }
@@ -279,9 +283,13 @@ export function createNativePdfFlowExtractor(
   seams: PdfTextSeams = {},
 ): PdfFlowExtractor {
   return async (bytes: Uint8Array, run?: RunControl): Promise<PdfFlowText> =>
-    flowText(
-      parseBboxFlow(
-        await runPdfText(binary, config, seams, "bbox", bytes, run),
+    inTurns(
+      flowTextSteps(
+        await inTurns(
+          bboxFlowSteps(
+            await runPdfText(binary, config, seams, "bbox", bytes, run),
+          ),
+        ),
       ),
     );
 }
