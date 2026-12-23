@@ -358,7 +358,12 @@ describe("OcrWorkerPanel — the page says what one job takes", () => {
         ],
       },
     });
-    expect(await screen.findByText("only.pdf")).toBeInTheDocument();
+    // Read and asserted in one go. The chip is drawn twice: on its own, then
+    // inside its box when that chunk arrives (`chosen-file-target.tsx`), and
+    // `await findByText` can hand back the first one just as it goes.
+    await waitFor(() =>
+      expect(screen.getByText("only.pdf")).toBeInTheDocument(),
+    );
     expect(
       screen.queryByText(/only the first file was added/i),
     ).not.toBeInTheDocument();
