@@ -3,7 +3,7 @@
  * What the Word and PowerPoint pages promise about links (review of audit
  * wave 2 word-to-pdf#7 and powerpoint-to-pdf#5, 2026-12-23). LibreOffice
  * loses some: a .docx link whose text has no Hyperlink style, a link on a
- * drawn shape, and in a deck a link to or past a hidden slide or, on words, to
+ * drawn shape, a link to Word's "Top of the Document", and in a deck a link to or past a hidden slide or, on words, to
  * a slide-show action. The first version of this file asked for Next Slide
  * alone and took "made in Word" as a scope; First, Last and Previous Slide
  * were as dead, and so were two kinds of link Word itself makes. `worker:office-input-proof`
@@ -28,7 +28,8 @@ const sentences = (value: unknown) =>
 const PROMISE =
   /\blinks?\b.*\b(?:stays?|works?|do(?! not)|jumps?|opens?|survives?)\b/i;
 /** What it must name: which links, in a document and in a deck. */
-const WORD_SCOPE = /\bon text\b.*\bHyperlink style\b/;
+const WORD_SCOPE =
+  /\bon text\b.*\bHyperlink style\b.*\bexcept\b.*\btop of the document\b/;
 const DECK_SCOPE =
   /\bto web pages\b|\bby name\b.*\bunless it points to a hidden slide\b/;
 /** The four PowerPoint offers for words under Place in This Document. */
@@ -66,6 +67,14 @@ describe("which links the Office pages say survive", () => {
       ],
       [
         "Headings become bookmarks, and links made in Word stay clickable.",
+        WORD_SCOPE,
+      ],
+      [
+        "Headings become bookmarks, and links on text in Word's Hyperlink style stay clickable.",
+        WORD_SCOPE,
+      ],
+      [
+        "Links on text, to web pages and to other parts of the document, stay clickable when the text uses Word's Hyperlink style, which Word applies when you make a link, and headings made with Word's heading styles become nested bookmarks.",
         WORD_SCOPE,
       ],
       ["Links stay clickable, and each slide gets a bookmark.", DECK_SCOPE],

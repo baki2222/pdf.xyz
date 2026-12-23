@@ -47,12 +47,21 @@ export const STRUCTURED_DOC = {
  * instead, as some other programs do; both links are then lost.
  * `shapeLink: true` adds a rectangle with a link of its own, in the markup
  * desktop Word 16 wrote for one; that link is lost too, from Word's own .docx
- * and .doc alike. The page says both, and the image proof holds them.
+ * and .doc alike. `topLink: true` adds a styled link to Word's built-in "Top of
+ * the Document" on page 2, which Word writes as the anchor `_top` with no such
+ * bookmark in the file; it is lost, from .docx, .doc, .odt and .rtf saved by
+ * desktop Word 16 alike (review). The page says all three, and the image proof
+ * holds them.
  */
 export async function structuredDocx({
   linkStyle = true,
   shapeLink = false,
-}: { linkStyle?: boolean; shapeLink?: boolean } = {}): Promise<Uint8Array> {
+  topLink = false,
+}: {
+  linkStyle?: boolean;
+  shapeLink?: boolean;
+  topLink?: boolean;
+} = {}): Promise<Uint8Array> {
   const zip = new JSZip();
   zip.file(
     "[Content_Types].xml",
@@ -97,7 +106,9 @@ export async function structuredDocx({
       const links =
         i === 0
           ? `<w:hyperlink r:id="rId2">${run("harbour website")}</w:hyperlink><w:r><w:t xml:space="preserve"> and </w:t></w:r><w:hyperlink w:anchor="closing">${run("the closing")}</w:hyperlink>`
-          : "";
+          : jump && topLink
+            ? `<w:hyperlink w:anchor="_top" w:history="1">${run("back to top")}</w:hyperlink>`
+            : "";
       return `<w:p><w:pPr><w:pStyle w:val="Heading${h.level}"/>${jump ? "<w:pageBreakBefore/>" : ""}</w:pPr>${jump ? '<w:bookmarkStart w:id="1" w:name="closing"/>' : ""}<w:r><w:t>${h.text}</w:t></w:r>${jump ? '<w:bookmarkEnd w:id="1"/>' : ""}</w:p><w:p><w:r><w:t xml:space="preserve">Body paragraph ${i + 1}. </w:t></w:r>${links}</w:p>`;
     })
     .join("");
