@@ -43,6 +43,7 @@ import pdfToJpg from "./pdf-to-jpg";
 import pdfToMarkdown from "./pdf-to-markdown";
 import pdfToPdfa from "./pdf-to-pdfa";
 import pdfToPng from "./pdf-to-png";
+import pdfToTiff from "./pdf-to-tiff";
 import pdfToPowerpoint from "./pdf-to-powerpoint";
 import pdfToText from "./pdf-to-text";
 import pdfToWord from "./pdf-to-word";
@@ -110,6 +111,7 @@ export const toolContent: Readonly<Record<string, ToolContent>> =
       pdfToMarkdown,
       pdfToPdfa,
       pdfToPng,
+      pdfToTiff,
       pdfToPowerpoint,
       pdfToText,
       pdfToWord,

@@ -240,6 +240,8 @@ describe("encryption claims on tool pages match the runner's reader", () => {
       "pdf-to-markdown",
       "pdf-to-png",
       "pdf-to-text",
+      // 2026-12-23: PDF to TIFF draws its pages with pdf.js.
+      "pdf-to-tiff",
       "pdf-viewer",
     ]);
     expect(by("offers-worker")).toEqual(["compress-pdf"]);

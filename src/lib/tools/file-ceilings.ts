@@ -84,6 +84,7 @@ export const RUNNER_FILE_CEILINGS: Record<RunnerKind, number> = {
   compress: MAX_PDF_BYTES,
   "pdf-to-text": MAX_PDF_BYTES,
   "pdf-to-markdown": MAX_PDF_BYTES,
+  "pdf-to-tiff": MAX_PDF_BYTES,
   "text-to-pdf": MAX_SOURCE_BYTES,
   "markdown-to-pdf": MAX_SOURCE_BYTES,
   "image-to-pdf": MAX_IMAGE_BYTES,
