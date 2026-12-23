@@ -60,6 +60,16 @@ const EXTRA_SEEDS = ["src/lib/pdf/noto-source.ts"];
 const ALLOWED = new Set(
   [
     "src/lib/workers/compression/native.ts",
+    // The process that reads a visitor's PDF (2026-12-23): the one module
+    // that starts it, the deps the daemon wires it with, its start-up proof,
+    // and the child's own two files, which only that process loads.
+    "src/lib/workers/isolate/runner.ts",
+    "src/lib/workers/isolate/deps.ts",
+    "src/lib/workers/isolate/capability.ts",
+    "src/lib/workers/isolate/child-entry.ts",
+    // Its tests' misbehaving child and the parent they kill.
+    "src/tests/isolate/bad.child.ts",
+    "src/tests/isolate/parent.ts",
     "src/lib/workers/pdf-security/native.ts",
     "src/lib/workers/pdf-structure/native.ts",
     "src/lib/workers/pdf-archive/native.ts",

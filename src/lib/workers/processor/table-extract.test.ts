@@ -249,23 +249,27 @@ describe("table-extract processor — document failures are final and name their
       });
   });
 
-  it("POSITIVE CONTROL: a run that did not finish stays retryable", async () => {
-    const result = await createTableExtractProcessor({
-      extractLayout: async () => {
-        throw new PdfTextExecError({
-          exitCode: null,
-          killed: true,
-          outputTooLarge: false,
-        });
-      },
-    }).process(job(PDF));
-    expect(result.ok).toBe(false);
-    if (!result.ok)
-      expect(result.error).toMatchObject({
-        code: "internal_error",
-        retryable: true,
-      });
-  });
+  // A run we ended for its time was pinned here as retryable until
+  // 2026-12-23. The same file takes as long again, so it is final.
+  it.each([
+    [false, { code: "internal_error", retryable: true }],
+    [true, { code: "unprocessable_entity", retryable: false }],
+  ])(
+    "pdftotext that did not finish (ended by us: %s)",
+    async (killed, error) => {
+      const result = await createTableExtractProcessor({
+        extractLayout: async () => {
+          throw new PdfTextExecError({
+            exitCode: null,
+            killed,
+            outputTooLarge: false,
+          });
+        },
+      }).process(job(PDF));
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error).toMatchObject(error);
+    },
+  );
 });
 
 describe("table-extract processor — “Combine tables into one sheet” (audit extract-tables#2)", () => {

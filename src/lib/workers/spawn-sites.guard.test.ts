@@ -60,6 +60,11 @@ describe("spawn-site discovery (health)", () => {
     expect(discovered.entries.map((f) => rel(f))).toContain(
       "scripts/worker-daemon.ts",
     );
+    // Started by its path, never imported: without it the readers a job
+    // really uses are outside the walk.
+    const graph = discovered.graph.map((f) => rel(f));
+    expect(graph).toContain("src/lib/workers/isolate/child-entry.ts");
+    expect(graph).toContain("src/lib/workers/pdf-office-export/pdfjs-node.ts");
   });
 
   it("the import graph is plausibly sized", () => {

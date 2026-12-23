@@ -48,7 +48,10 @@ import {
   buildDaemonHeartbeat,
   type DaemonHeartbeat,
 } from "@/lib/workers/daemon/heartbeat-publisher";
-import { containerRunStamp } from "@/lib/workers/daemon/proved-capabilities";
+import {
+  containerRunStamp,
+  isReadinessMode,
+} from "@/lib/workers/daemon/proved-capabilities";
 import { writeSpendProbe } from "@/lib/ratelimit/guard";
 import { shouldWriteSpendProbe } from "@/lib/ratelimit/spend-probe";
 import {
@@ -61,6 +64,7 @@ import {
   type WorkerMetricsCollector,
 } from "@/lib/workers/observability";
 import type { ExecutorLogEvent } from "@/lib/workers/executor";
+import { startIsolation } from "@/lib/workers/isolate/runner";
 import {
   resolveWorkerRuntime,
   type WorkerRuntime,
@@ -528,6 +532,15 @@ async function main(): Promise<number> {
   // (→ executor storage/scan/processor/terminal) and the daemon loop (→ tick/claim/run)
   // emit into; `--dry-run-status`/`--check` still report the readiness gauges + SLOs.
   const metrics = createWorkerMetricsCollector();
+  // BEFORE the runtime, which offers the tools that read a visitor's PDF only
+  // when a process of their own can start here. A readiness mode (the
+  // HEALTHCHECK, every minute) does not start one: it looks for the file.
+  if (!isReadinessMode(args.mode))
+    emit({
+      src: "daemon",
+      event: "isolation",
+      ready: await startIsolation({ keepSpare: true }),
+    });
   const runtime = resolveWorkerRuntime(process.env, {
     ...(args.leaseMs !== undefined ? { leaseMs: args.leaseMs } : {}),
     log: (event: ExecutorLogEvent) => emit({ src: "executor", ...event }),

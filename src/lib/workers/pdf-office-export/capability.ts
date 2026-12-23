@@ -407,7 +407,7 @@ async function wordThroughExecutor(
  * tutorial came back with none of its 37 pictures — asked of the running
  * image rather than of `main`. The probe PDF ({@link docxProbePdf}) goes
  * through the real engine on the deps the image's JOBS run on
- * (`pdfOfficeExportDeps(env)`, whole): its own text extractor (poppler's
+ * (`isolatedPdfOfficeExportDeps(env)`, whole): its own text extractor (poppler's
  * `-bbox-layout` on the worker: the order of a picture among the paragraphs
  * depends on poppler's frame and pdf.js's agreeing, so a stand-in would
  * prove the wrong thing), its page reader, its limits. Until the review of
@@ -554,7 +554,7 @@ function wordRuns(runs: readonly DocxReadRun[]): Map<string, DocxReadRun[]> {
  *
  * The probe PDF ({@link docxRunStylesProbePdf}) runs as a real job would, in
  * the executor's order (`../capability-chain`), on the deps the image's jobs
- * run on (`pdfOfficeExportDeps(env)`: poppler for the words, the page reader
+ * run on (`isolatedPdfOfficeExportDeps(env)`: poppler for the words, the page reader
  * for their formatting). The .docx is read back by `./docx-structure`, which
  * shares nothing with the writer, and a pass needs every one of:
  *   - "Plain" and the line under it: 12 points (`w:sz` 24), not bold, not
@@ -860,7 +860,7 @@ export async function docxTablesProblem(
  * The probe PDF ({@link docxTablesProbePdf}) runs as a real job would, in
  * the executor's order (`../capability-chain`: soundness gate, the
  * processor the daemon's registry resolves, the artifact-manifest gate), on
- * the deps the image's jobs run on (`pdfOfficeExportDeps(env)`). The .docx
+ * the deps the image's jobs run on (`isolatedPdfOfficeExportDeps(env)`). The .docx
  * is read back by `./docx-structure`, which shares nothing with the writer,
  * and a pass needs every check of {@link docxTablesProblem}. A writer that
  * writes tabbed paragraphs, drops the empty cell and shifts the price left,
@@ -1155,7 +1155,7 @@ export async function docxTableWrapsProblem(
  * The probe PDF ({@link docxTableWrapsProbePdf}) runs as a real job would,
  * in the executor's order (`../capability-chain`: soundness gate, the
  * processor the daemon's registry resolves, the artifact-manifest gate), on
- * the deps the image's jobs run on (`pdfOfficeExportDeps(env)`), exactly as
+ * the deps the image's jobs run on (`isolatedPdfOfficeExportDeps(env)`), exactly as
  * {@link provesDocxTables} does. The .docx is read back by
  * `./docx-structure`, which shares nothing with the writer, and a pass needs
  * every check of {@link docxTableWrapsProblem}: continuations written as
@@ -1299,7 +1299,7 @@ export async function docxTypefacesProblem(
  * The probe PDF ({@link docxTypefacesProbePdf}) runs as a real job would,
  * in the executor's order (`../capability-chain`: soundness gate, the
  * processor the daemon's registry resolves, the artifact-manifest gate), on
- * the deps the image's jobs run on (`pdfOfficeExportDeps(env)`). The .docx
+ * the deps the image's jobs run on (`isolatedPdfOfficeExportDeps(env)`). The .docx
  * is read back by `./docx-structure`, which shares nothing with the writer,
  * and a pass needs every check of {@link docxTypefacesProblem}. A writer
  * that drops the typefaces, swaps them, writes one attribute differently,

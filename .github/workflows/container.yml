@@ -202,6 +202,14 @@ jobs:
       - name: Worker image PDF to Word tables, wraps and typefaces proof (inside the built worker image)
         run: docker run --rm pdfxyz-worker:ci pnpm worker:docx-tables-proof
 
+      # A visitor's PDF is read in a process of its own (2026-12-23): the
+      # heartbeat's isolatedReading holds in this image, and each of the four
+      # tools that read there gives the file it gives in the daemon's own
+      # process, part by part. Prints what the extra process costs a one-page
+      # job. No user document, secret, queue or store.
+      - name: Worker image isolated PDF reading proof (inside the built worker image)
+        run: docker run --rm pdfxyz-worker:ci pnpm worker:isolation-proof
+
       # OpenDocument and RTF input (2026-11-04): an .odt and an .rtf through
       # Word to PDF, an .ods through Excel to PDF and an .odp through
       # PowerPoint to PDF, each through the REAL engine (its content check

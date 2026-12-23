@@ -68,6 +68,17 @@ export function workerEntryPoints(root = REPO_ROOT): string[] {
     const file = /(?:^|\s)(scripts\/[\w.-]+\.ts)(?:\s|$)/.exec(command);
     if (file) files.add(path.join(root, file[1]!));
   }
+  // The daemon starts one more file, by its PATH: no import names it, so the
+  // walk below would end at the runner and never see what the child loads.
+  // Read from the runner's own constant, so a renamed file is a broken link.
+  const runner = path.join(root, "src/lib/workers/isolate/runner.ts");
+  const child =
+    /export const ISOLATED_ENTRY = path\.join\(HERE, "([\w.-]+)"\)/.exec(
+      readFileSync(runner, "utf8"),
+    );
+  if (!child)
+    throw new Error("the isolated child's entry file could not be read");
+  files.add(path.join(path.dirname(runner), child[1]!));
   for (const file of files)
     if (!statSync(file, { throwIfNoEntry: false })?.isFile())
       throw new Error(

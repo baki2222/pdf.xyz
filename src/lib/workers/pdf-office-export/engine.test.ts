@@ -402,7 +402,29 @@ describe("a PDF that will not open is classified, not retried", () => {
     expect(scanned).toBe(0);
   });
 
-  it("keeps a timeout, a spawn failure and an unknown throw retryable (`failed`)", async () => {
+  // Until 2026-12-23 a pdftotext past its limit was pinned here as
+  // retryable: a file that took two minutes took them again on each attempt.
+  it.each(["pdf-to-word", "pdf-to-excel", "pdf-to-powerpoint"] as const)(
+    "%s: pdftotext past its own time limit is final, and says it took too long",
+    async (tool) => {
+      const late = async () => {
+        throw new PdfTextExecError({
+          exitCode: null,
+          killed: true,
+          outputTooLarge: false,
+        });
+      };
+      await expect(
+        runPdfOfficeExport(tool, PDF, {
+          scanPages: noPictures,
+          extract: late,
+          extractFlow: late,
+        }),
+      ).resolves.toMatchObject({ ok: false, kind: "timeout" });
+    },
+  );
+
+  it("keeps a spawn failure and an unknown throw retryable (`failed`)", async () => {
     const locked = rc4EncryptedPdf({ userPassword: "x", ownerPassword: "y" });
     const throwing =
       (error: unknown): PdfFlowExtractor =>
@@ -410,11 +432,6 @@ describe("a PDF that will not open is classified, not retried", () => {
         throw error;
       };
     for (const error of [
-      new PdfTextExecError({
-        exitCode: null,
-        killed: true,
-        outputTooLarge: false,
-      }),
       new PdfTextExecError({
         exitCode: null,
         killed: false,

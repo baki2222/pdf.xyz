@@ -95,7 +95,7 @@ const TEXT_CONTENT_TYPE = "text/plain; charset=utf-8";
  * rather than fabricated or paid for with unbounded work. Both are well under the
  * config's output byte ceiling — this bounds the *metadata* pass, not the artifact.
  */
-const META_PDF_MAX_PARSE_BYTES = 64 * 1024 * 1024;
+export const META_PDF_MAX_PARSE_BYTES = 64 * 1024 * 1024;
 const META_TEXT_MAX_MEASURE_BYTES = 32 * 1024 * 1024;
 /**
  * Tesseract's TSV runs about 100 bytes per recognized word, so this ceiling covers
@@ -144,7 +144,18 @@ export interface NativeOcrSeams {
    * (never throws) when the PDF can't be parsed. Injectable so tests are deterministic
    * without a real pdf-lib parse.
    */
-  countPages?: (pdf: Uint8Array) => Promise<number | null>;
+  countPages?: (pdf: Uint8Array, run?: RunControl) => Promise<number | null>;
+  /**
+   * Whether an encrypted upload opens without a password: it chooses between
+   * two refusals after OCRmyPDF's exit 8. Defaults to
+   * {@link opensWithoutPassword}. The daemon hands this, {@link countPages}
+   * and {@link stripInvisibleText} readers that run in a process of their
+   * own (`./isolate/deps`): all three parse a visitor's file.
+   */
+  opensWithoutPassword?: (
+    pdf: Uint8Array,
+    run?: RunControl,
+  ) => Promise<boolean | null>;
   /**
    * Read the text layer a PDF already carries, page by page — what fills the
    * pages OCRmyPDF skipped back into the text sidecar (see `./ocr-sidecar`).
@@ -169,7 +180,10 @@ export interface NativeOcrSeams {
    * in-image proof can also run OCRmyPDF WITHOUT it — the negative control
    * that shows which layers the engine alone keeps.
    */
-  stripInvisibleText?: (pdf: Uint8Array) => Promise<{ bytes: Uint8Array }>;
+  stripInvisibleText?: (
+    pdf: Uint8Array,
+    run?: RunControl,
+  ) => Promise<{ bytes: Uint8Array }>;
   /**
    * qpdf, for a restricted PDF sent with its owner password (competitor-
    * audit backlog #11): `unlock` decrypts it once the password is VERIFIED as
@@ -687,6 +701,7 @@ export function createNativeOcrRunner(
   const fs = seams.fs ?? defaultFs;
   const countPages = seams.countPages ?? countPdfPages;
   const stripRedo = seams.stripInvisibleText ?? stripInvisibleText;
+  const opensPlain = seams.opensWithoutPassword ?? opensWithoutPassword;
   const baseTmp = config.tmpDir ?? tmpdir();
 
   return async ({ options, inputs, signal }): Promise<OcrRunResult> => {
@@ -773,7 +788,9 @@ export function createNativeOcrRunner(
       engine === "tesseract"
         ? await ocrReadyImage(input.bytes, inputExtension(input))
         : {
-            bytes: options.redoOcr ? (await stripRedo(source)).bytes : source,
+            bytes: options.redoOcr
+              ? (await stripRedo(source, signalOption(signal))).bytes
+              : source,
             ext: inputExtension(input),
           };
     throwIfAttemptAborted(signal);
@@ -819,7 +836,10 @@ export function createNativeOcrRunner(
         // ocr-pdf#4). Asked of the uploaded bytes, nothing decrypted.
         if (refusal === "encrypted")
           refusal = classifyOcrmypdfFailure(error, {
-            opensWithoutPassword: await opensWithoutPassword(input.bytes),
+            opensWithoutPassword: await opensPlain(
+              input.bytes,
+              signalOption(signal),
+            ),
           });
         if (refusal) throw new OcrEngineRefusal(refusal);
         throw error;
@@ -930,7 +950,10 @@ export function createNativeOcrRunner(
         producedSearchablePdf: searchablePdf !== null,
         producedTextSidecar: textSidecar !== null,
         pageCount: searchablePdf
-          ? await countPages(searchablePlain ?? searchablePdf.bytes)
+          ? await countPages(
+              searchablePlain ?? searchablePdf.bytes,
+              signalOption(signal),
+            )
           : null,
         textCharacters: textSidecar
           ? countTextCharacters(textSidecar.bytes)
