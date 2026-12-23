@@ -33,7 +33,7 @@ export const DEFAULT_MAX_IDLE_SLEEP_MS = 15_000;
 /** Ceiling where it is not: nobody waits longer than the base pace. */
 export const UNMETERED_MAX_IDLE_SLEEP_MS = 1_000;
 
-/** A quiet loop says so about this often. Work and errors are always logged. */
+/** A loop that finds no work says so about this often. Work is always logged. */
 export const QUIET_LOG_EVERY_MS = 60_000;
 
 /** Hosts of the Redis REST services that charge for each request. */
@@ -85,46 +85,46 @@ export interface IdleWait {
 }
 
 /**
- * The waits of one `loop` run, in order. It counts quiet ticks and errors
- * apart, so that one error on a quiet night is not taken for an outage and a
- * broker that stays down is left alone whatever it charges.
+ * The waits of one `loop` run, in order.
+ *
+ * A tick that found no work counts towards the idle wait whether the queue was
+ * empty or answered with an error; errors in a row have a count of their own,
+ * and a ceiling of 15 seconds. So a broker that is down is left alone whatever
+ * it charges, and one error on a quiet night changes nothing.
  *
  * It also decides what is logged. The worker's log keeps 30 MB, and two lines
  * for each one-second poll would fill it in about a day; the days before a
- * fault would be gone when someone came to read them. So a quiet tick is logged
- * when the quiet begins, when the wait changes, and once in
- * {@link QUIET_LOG_EVERY_MS}. The tick number in the line shows how many went
- * by.
+ * fault would be gone when someone came to read them. So of each kind, quiet
+ * and error, the first after work is logged, then each change of the wait, and
+ * otherwise one in {@link QUIET_LOG_EVERY_MS}. The tick number in the line
+ * shows how many went by. The time is read, not added up from the waits: a
+ * poll that itself takes ten seconds must not stretch the minute to eleven.
  */
 export function createIdlePacer(
   baseMs: number,
   maxMs: number,
+  now: () => number,
 ): (outcome: PacedOutcome) => IdleWait {
-  let idle = 0;
+  let nothing = 0;
   let errors = 0;
-  let loggedSleepMs: number | undefined;
-  let quietMs = 0;
+  let logged: Partial<Record<PacedOutcome, { sleepMs: number; at: number }>> =
+    {};
   return (outcome) => {
     if (outcome === "work") {
-      idle = errors = 0;
-      loggedSleepMs = undefined;
+      nothing = errors = 0;
+      logged = {};
       return { sleepMs: 0, log: true };
     }
-    if (outcome === "error") {
-      errors += 1;
-      loggedSleepMs = undefined;
-      const sleepMs = idleBackoffMs(baseMs, DEFAULT_MAX_IDLE_SLEEP_MS, errors);
-      return { sleepMs, log: true };
-    }
-    idle += 1;
-    errors = 0;
-    const sleepMs = idleBackoffMs(baseMs, maxMs, idle);
-    const log = sleepMs !== loggedSleepMs || quietMs >= QUIET_LOG_EVERY_MS;
-    if (log) {
-      loggedSleepMs = sleepMs;
-      quietMs = 0;
-    }
-    quietMs += sleepMs;
+    nothing += 1;
+    errors = outcome === "error" ? errors + 1 : 0;
+    const sleepMs = Math.max(
+      idleBackoffMs(baseMs, maxMs, nothing),
+      idleBackoffMs(baseMs, DEFAULT_MAX_IDLE_SLEEP_MS, errors),
+    );
+    const last = logged[outcome];
+    const at = now();
+    const log = last?.sleepMs !== sleepMs || at - last.at >= QUIET_LOG_EVERY_MS;
+    if (log) logged[outcome] = { sleepMs, at };
     return { sleepMs, log };
   };
 }

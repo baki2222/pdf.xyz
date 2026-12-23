@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { WorkerExecutor } from "../executor/executor";
 import type { ExecutorTick } from "../executor/types";
+import { DEFAULT_MAX_IDLE_SLEEP_MS } from "./backoff";
 import {
   createWorkerDaemon,
   type DaemonLogEvent,
@@ -182,6 +183,7 @@ describe("createWorkerDaemon — loop", () => {
       executor,
       log: (e) => events.push(e),
       sleep: async (ms) => void sleeps.push(ms),
+      now: () => sleeps.reduce((sum, ms) => sum + ms, 0),
       metrics: (sample) => void seen.push(sample.metric),
     }).run({ mode: "loop", maxTicks: 200, maxIdleSleepMs: 1_000 });
     expect(calls()).toBe(200);
@@ -202,6 +204,31 @@ describe("createWorkerDaemon — loop", () => {
       mode: "loop",
       maxIdleSleepMs: 1_000,
     });
+  });
+
+  it("leaves its own broker alone too while it answers with errors", async () => {
+    const { executor } = scriptedExecutor([tick("error")]);
+    const { sleeps, log, sleep } = harness();
+    await createWorkerDaemon({ executor, log, sleep }).run({
+      mode: "loop",
+      maxTicks: 40,
+      maxIdleSleepMs: 1_000,
+    });
+    expect(sleeps[0]).toBe(1_000);
+    expect(sleeps.at(-1)).toBe(DEFAULT_MAX_IDLE_SLEEP_MS);
+  });
+
+  it("says the wait it will make, not the one it was offered", async () => {
+    const { executor } = scriptedExecutor([tick("idle")]);
+    const { events, sleeps, log, sleep } = harness();
+    await createWorkerDaemon({ executor, log, sleep }).run({
+      mode: "loop",
+      maxTicks: 40,
+      idleSleepMs: 5_000,
+      maxIdleSleepMs: 1_000,
+    });
+    expect(Math.max(...sleeps)).toBe(5_000);
+    expect(events[0]).toMatchObject({ event: "start", maxIdleSleepMs: 5_000 });
   });
 
   it("logs every tick that did something, however long the quiet before it", async () => {

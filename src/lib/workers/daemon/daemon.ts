@@ -63,7 +63,7 @@ export interface DaemonLogEvent {
   errorCode?: string;
   /** Milliseconds about to be slept (`sleep`). */
   sleepMs?: number;
-  /** The longest idle wait of this `loop` run (`start`). */
+  /** The longest wait on an empty queue in this `loop` run (`start`). */
   maxIdleSleepMs?: number;
   /** Why the run ended (`stop`). */
   reason?: DaemonStopReason;
@@ -77,6 +77,8 @@ export interface WorkerDaemonDeps {
   log?: (event: DaemonLogEvent) => void;
   /** Sleep between polls in `loop` mode; injected so tests advance time instantly. */
   sleep?: (ms: number) => Promise<void>;
+  /** Milliseconds on a clock that only goes forward, for the once-a-minute line. */
+  now?: () => number;
   /** Cooperative stop, checked before every tick (SIGINT/SIGTERM in the CLI). */
   shouldStop?: () => boolean;
   /**
@@ -173,6 +175,7 @@ export function createWorkerDaemon(deps: WorkerDaemonDeps): WorkerDaemon {
   const { executor } = deps;
   const log = deps.log ?? (() => {});
   const sleep = deps.sleep ?? defaultSleep;
+  const now = deps.now ?? (() => performance.now());
   const shouldStop = deps.shouldStop ?? (() => false);
   const metrics = deps.metrics;
   const heartbeat = deps.heartbeat;
@@ -243,7 +246,7 @@ export function createWorkerDaemon(deps: WorkerDaemonDeps): WorkerDaemon {
     const { mode } = options;
     const idleSleepMs = options.idleSleepMs ?? DEFAULT_IDLE_SLEEP_MS;
     const maxIdleSleepMs = options.maxIdleSleepMs ?? DEFAULT_MAX_IDLE_SLEEP_MS;
-    const waitAfter = createIdlePacer(idleSleepMs, maxIdleSleepMs);
+    const waitAfter = createIdlePacer(idleSleepMs, maxIdleSleepMs, now);
     // `loop` is unbounded unless capped; `drain` always has a safety cap.
     const cap =
       mode === "drain"
@@ -313,7 +316,14 @@ export function createWorkerDaemon(deps: WorkerDaemonDeps): WorkerDaemon {
       return summary;
     };
 
-    log({ event: "start", mode, ...(mode === "loop" && { maxIdleSleepMs }) });
+    log({
+      event: "start",
+      mode,
+      // A base above the ceiling wins, as in `idleBackoffMs`.
+      ...(mode === "loop" && {
+        maxIdleSleepMs: Math.max(idleSleepMs, maxIdleSleepMs),
+      }),
+    });
     // An initial beat announces liveness the moment a run begins, before the first
     // claim — so even a `once`/`drain` that finds an idle queue still reports a live
     // worker. Subsequent beats happen per iteration below (self-throttled).

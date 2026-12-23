@@ -295,10 +295,11 @@ secret.
 (Upstash, Vercel KV) the wait grows to 15 seconds once the queue has been quiet for
 half a minute; on any other it stays at one second, so the first visitor after a
 quiet hour does not wait for the worker to look (`daemon/backoff.ts`). A broker that
-answers with errors is left alone for up to 15 seconds either way. Every poll is
-counted in the metrics, but a quiet one is logged only when the quiet begins, when
-the wait changes and once a minute: a `tick` line a minute is a healthy idle worker,
-and the tick number in it shows how many polls went by.
+answers with nothing but errors is left alone for up to 15 seconds either way. Every
+poll is counted in the metrics, but one that found no work is logged only when that
+begins, when the wait changes and once a minute (quiet polls and errors apart): a
+`tick` line a minute is a healthy idle worker, and the tick number in it shows how
+many polls went by.
 
 Still honest about limits: OCR (Phase 23) and deep compression remain
 engine-dependent — both are optional native backends that light up only when an engine
