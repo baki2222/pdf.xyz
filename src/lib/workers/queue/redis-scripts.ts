@@ -120,7 +120,8 @@ const OWNERSHIP_GUARD = (attemptArg: string) => `
 
 /**
  * Commit a claim: the popped id must still be `queued` (no cancel slipped in),
- * then write the leased job, its lease, and its active-set entry as one unit.
+ * then write the leased job, its lease, and its active-set entry as one unit, and
+ * drop the ticket {@link TAKE_NEXT} left in the delayed set.
  *   ARGV[1]=jobJson ARGV[2]=ttl ARGV[3]=leaseJson ARGV[4]=leaseScore ARGV[5]=jobId
  */
 const CLAIM_COMMIT = `
@@ -131,16 +132,45 @@ if job.status ~= 'queued' then return 'invalid' end
 redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
 redis.call('SET', KEYS[3], ARGV[3], 'EX', ARGV[2])
 redis.call('ZADD', KEYS[5], ARGV[4], ARGV[5])
+redis.call('ZREM', KEYS[6], ARGV[5])
 return 'applied'`;
 
 /**
- * Redeliver a lease-expired job (its `ZREM` from active already elected this
- * caller as the sole winner): requeue it only if it is still actively leased
- * (`scanning`/`processing`) — never resurrect one canceled/completed meanwhile.
- * Spec + lease are kept so the retry has its inputs and the attempt carries on.
- *   ARGV[1]=jobJson ARGV[2]=ttl ARGV[3]=jobId
+ * Let go of a dequeued id that turned out not to be claimable (canceled or gone
+ * since it was listed): drop its ticket, unless the job is waiting to run again.
+ *   ARGV[1]=jobId
+ */
+const DROP_TICKET = `
+local jobRaw = redis.call('GET', KEYS[1])
+if jobRaw and cjson.decode(jobRaw).status == 'queued' then return 'invalid' end
+redis.call('ZREM', KEYS[6], ARGV[1])
+return 'applied'`;
+
+/**
+ * Move one parked id whose time has come to the ready list. Leaving the delayed
+ * set and joining the ready list are one step, so an answer lost between them
+ * cannot leave the job in neither. Only the caller that removed it lists it.
+ *   ARGV[1]=jobId
+ */
+const PROMOTE = `
+if redis.call('ZREM', KEYS[6], ARGV[1]) ~= 1 then return 'invalid' end
+redis.call('LPUSH', KEYS[4], ARGV[1])
+return 'applied'`;
+
+/**
+ * Redeliver a lease-expired job. Leaving the active set is what elects one
+ * winner, and it happens in here, with the requeue, so an answer lost between the
+ * two cannot leave a running job in no list. The lease is read again first: a
+ * renewal that landed since the sweep looked keeps the job with its owner.
+ * Requeue only if it is still actively leased (`scanning`/`processing`), never
+ * resurrect one canceled/completed meanwhile. Spec + lease are kept so the retry
+ * has its inputs and the attempt carries on.
+ *   ARGV[1]=jobJson ARGV[2]=ttl ARGV[3]=jobId ARGV[4]=nowMs
  */
 const REDELIVER = `
+local score = redis.call('ZSCORE', KEYS[5], ARGV[3])
+if not score or tonumber(score) > tonumber(ARGV[4]) then return 'invalid' end
+redis.call('ZREM', KEYS[5], ARGV[3])
 local jobRaw = redis.call('GET', KEYS[1])
 if not jobRaw then return 'missing' end
 local job = cjson.decode(jobRaw)
@@ -254,6 +284,8 @@ return 'applied'`;
  */
 export const TRANSITION_SCRIPTS = {
   claimCommit: CLAIM_COMMIT,
+  dropTicket: DROP_TICKET,
+  promote: PROMOTE,
   redeliver: REDELIVER,
   heartbeat: HEARTBEAT,
   advance: ADVANCE,
@@ -261,6 +293,22 @@ export const TRANSITION_SCRIPTS = {
   requeue: REQUEUE,
   requeueDelayed: REQUEUE_DELAYED,
 } as const;
+
+/**
+ * Dequeue the oldest ready id and leave a TICKET for it in the delayed set, due
+ * when the claimer's lease would be: from here to {@link CLAIM_COMMIT} the ticket
+ * is the only record that the job is wanted. A plain `RPOP` had none, so a job
+ * whose dequeue answer was lost (or whose claim failed on any request after it)
+ * was in no list at all and stayed `queued` until it expired. Now it is listed
+ * again when the ticket comes due. Not one of {@link TRANSITION_SCRIPTS}: it has
+ * no job key yet, because it is what finds out which job it is.
+ *   KEYS[1]=ready KEYS[2]=delayed ARGV[1]=ticketDueMs. Returns the id, or nil.
+ */
+export const TAKE_NEXT = `
+local id = redis.call('RPOP', KEYS[1])
+if not id then return false end
+redis.call('ZADD', KEYS[2], ARGV[1], id)
+return id`;
 
 export type TransitionScriptName = keyof typeof TRANSITION_SCRIPTS;
 

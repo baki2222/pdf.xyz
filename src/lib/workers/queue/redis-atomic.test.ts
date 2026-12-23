@@ -17,6 +17,7 @@ import {
   NO_ATTEMPT,
   runTransition,
   statusCsv,
+  TAKE_NEXT,
   TRANSITION_SCRIPTS,
   type TransitionKeys,
 } from "./redis-scripts";
@@ -227,6 +228,7 @@ describe("atomic transition scripts (executed against the faithful fake)", () =>
         JSON.stringify({ status: "queued" }),
         "3600",
         "job_1",
+        "1",
       ]),
     ).toBe("applied");
 
@@ -237,8 +239,84 @@ describe("atomic transition scripts (executed against the faithful fake)", () =>
         JSON.stringify({ status: "queued" }),
         "3600",
         "job_1",
+        "1",
       ]),
     ).toBe("invalid_state");
+  });
+
+  it("redeliver leaves a job whose lease was renewed since the sweep looked", async () => {
+    const fake = createFakeRedis();
+    await seed(fake, { status: "processing", attempts: 1 });
+    await runTransition(fake, "heartbeat", KEYS, ["500", "1", "3600", "job_1"]);
+    expect(
+      await runTransition(fake, "redeliver", KEYS, [
+        JSON.stringify({ status: "queued" }),
+        "3600",
+        "job_1",
+        "100",
+      ]),
+    ).toBe("invalid_state");
+    // Still leased, and not listed for anyone else.
+    const active = await fake.command([
+      "ZRANGEBYSCORE",
+      KEYS.active,
+      "-inf",
+      "+inf",
+    ]);
+    expect(active).toEqual({ ok: true, value: ["job_1"] });
+    expect(await fake.command(["RPOP", KEYS.ready])).toEqual({
+      ok: true,
+      value: null,
+    });
+  });
+});
+
+describe("the ticket a dequeue leaves", () => {
+  const tickets = async (fake: FakeRedis) => {
+    const all = await fake.command([
+      "ZRANGEBYSCORE",
+      KEYS.delayed,
+      "-inf",
+      "+inf",
+    ]);
+    return all.ok ? all.value : null;
+  };
+
+  it("is gone once the claim is committed", async () => {
+    const { fake, q } = make();
+    await q.submit({ job: jobAt("queued"), inputs: ["file_1"], options: {} });
+    const claim = await q.claim({ leaseMs: 30_000 });
+    expect(claim.ok && claim.value?.job.jobId).toBe(JOB_ID);
+    expect(await tickets(fake)).toEqual([]);
+  });
+
+  it("is dropped for an id that is no longer claimable, so it does not come round for ever", async () => {
+    const { fake, q } = make();
+    await fake.command([
+      "SET",
+      `pdfxyz:job:${JOB_ID}`,
+      JSON.stringify(jobAt("canceled")),
+    ]);
+    await fake.command(["LPUSH", KEYS.ready, JOB_ID, "job_expired00001"]);
+    expect(await q.claim({ leaseMs: 30_000 })).toEqual({
+      ok: true,
+      value: null,
+    });
+    expect(await q.claim({ leaseMs: 30_000 })).toEqual({
+      ok: true,
+      value: null,
+    });
+    expect(await tickets(fake)).toEqual([]);
+  });
+
+  it("is kept for a job that is waiting to run again", async () => {
+    const fake = createFakeRedis();
+    await seed(fake, { status: "queued" });
+    await fake.command(["ZADD", KEYS.delayed, "500", "job_1"]);
+    expect(await runTransition(fake, "dropTicket", KEYS, ["job_1"])).toBe(
+      "invalid_state",
+    );
+    expect(await tickets(fake)).toEqual(["job_1"]);
   });
 });
 
@@ -405,7 +483,10 @@ describe("createRedisQueue — no leakage into EVAL payloads", () => {
 
     const evalCalls = fake.calls.filter((call) => call[0] === "EVAL");
     expect(evalCalls.length).toBeGreaterThan(0);
-    const scriptTexts = Object.values(TRANSITION_SCRIPTS);
+    const scriptTexts: string[] = [
+      TAKE_NEXT,
+      ...Object.values(TRANSITION_SCRIPTS),
+    ];
     for (const call of evalCalls) {
       // The program text is always a frozen constant — never dynamically built.
       expect(scriptTexts).toContain(call[1]);

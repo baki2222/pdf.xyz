@@ -135,6 +135,11 @@ export interface ExecutorLogEvent {
      */
     | "lease_renew_failed"
     /**
+     * The job is done and its files are stored, but the queue never answered
+     * whether it recorded that. Nothing is deleted; `lease_lost` follows.
+     */
+    | "completion_unconfirmed"
+    /**
      * This attempt no longer owns the job — a renewal or a terminal write was
      * rejected because another attempt reclaimed it. The processor is aborted
      * and nothing is written; the tick reports `lease_lost`.
