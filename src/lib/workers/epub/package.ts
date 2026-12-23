@@ -18,6 +18,7 @@
  * ever served.
  */
 import { sniffFormat } from "@/lib/intent/sniff";
+import { atOnce } from "../breathe";
 import { HTML_DOCUMENT_URL } from "../html-render/document-url";
 import { EPUB_MAX_SPINE_ITEMS, EPUB_MAX_XML_BYTES } from "./native-config";
 import { openBoundedZip, ZipEntryError, type BoundedZip } from "./zip";
@@ -31,6 +32,7 @@ import {
   decodeEntities,
   findAll,
   findFirst,
+  findOutermost,
   parseXml,
   textOf,
   type XmlElement,
@@ -233,11 +235,29 @@ function readXml(zip: BoundedZip, path: string): XmlElement | null {
   }
 }
 
+/** `html` with a space in place of each tag. A `<` that no `>` follows stays. */
+function withoutTags(html: string): string {
+  let out = "";
+  let from = 0;
+  for (;;) {
+    const open = html.indexOf("<", from);
+    const close = open < 0 ? -1 : html.indexOf(">", open);
+    if (close < 0) return out + html.slice(from);
+    out += `${html.slice(from, open)} `;
+    from = close + 1;
+  }
+}
+
 /** The viewport a fixed-layout page's `<meta name="viewport">` declares. */
 export function declaredViewport(
   html: string,
 ): { width: number; height: number } | null {
-  for (const tag of html.match(/<meta\b[^>]*>/gi) ?? []) {
+  const open = /<meta\b/gi;
+  for (let m = open.exec(html); m; m = open.exec(html)) {
+    const end = html.indexOf(">", open.lastIndex);
+    if (end < 0) break;
+    const tag = html.slice(m.index, end + 1);
+    open.lastIndex = end + 1;
     if (!/\bname\s*=\s*["']viewport["']/i.test(tag)) continue;
     const content = /\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tag);
     const value = content?.[1] ?? content?.[2] ?? "";
@@ -257,6 +277,13 @@ export function declaredViewport(
  * NCX — and, for fixed-layout pages, the head of each page for its viewport.
  */
 export function openEpub(bytes: Uint8Array): OpenEpubResult {
+  return atOnce(openEpubSteps(bytes));
+}
+
+/** {@link openEpub}, a chapter at a time: a book may unpack to 300 MB. */
+export function* openEpubSteps(
+  bytes: Uint8Array,
+): Generator<void, OpenEpubResult> {
   // The site's own recogniser, asked WITHOUT the name: the bytes must say
   // EPUB (a ZIP whose first entry is a stored `mimetype` reading
   // application/epub+zip). A .docx renamed .epub stops here.
@@ -286,7 +313,12 @@ export function openEpub(bytes: Uint8Array): OpenEpubResult {
   if (zip.has("META-INF/encryption.xml")) {
     const enc = readXml(zip, "META-INF/encryption.xml");
     if (!enc) return { ok: false, refusal: { kind: "drm" } };
-    for (const data of findAll(enc, "encrypteddata")) {
+    const entries = findOutermost(enc, "encrypteddata");
+    // One entry inside another is no rights file we can read: say so, rather
+    // than print a book we may have misread the protection of.
+    if (entries.length !== findAll(enc, "encrypteddata").length)
+      return { ok: false, refusal: { kind: "drm" } };
+    for (const data of entries) {
       const algorithm = findFirst(data, "encryptionmethod")?.attrs.algorithm;
       const uri = findFirst(data, "cipherreference")?.attrs.uri;
       if (!algorithm || !FONT_OBFUSCATION_ALGORITHMS.includes(algorithm))
@@ -318,7 +350,7 @@ export function openEpub(bytes: Uint8Array): OpenEpubResult {
   // in <dc-metadata>, and a direct-children read gave such a book a Title
   // but no Author (wave 3 review).
   const metaElements = (name: string) =>
-    metadata ? findAll(metadata, name) : [];
+    metadata ? findOutermost(metadata, name) : [];
   const textsOf = (els: XmlElement[]) =>
     els.map((el) => textOf(el).replace(/\s+/g, " ").trim()).filter(Boolean);
   const texts = (name: string) => textsOf(metaElements(name));
@@ -329,9 +361,7 @@ export function openEpub(bytes: Uint8Array): OpenEpubResult {
   // dropped, then the entities decoded, so "Tom &amp; Jerry&#8217;s" reads
   // "Tom & Jerry’s" in the PDF's Subject, not the escapes (wave 3 review).
   const description = texts("description").map((d) =>
-    decodeEntities(d.replace(/<[^>]*>/g, " "))
-      .replace(/\s+/g, " ")
-      .trim(),
+    decodeEntities(withoutTags(d)).replace(/\s+/g, " ").trim(),
   );
   // The Author is the book's AUTHORS: a creator whose role (EPUB 2's
   // opf:role, EPUB 3's <meta refines="#id" property="role">) is "aut", or
@@ -339,15 +369,20 @@ export function openEpub(bytes: Uint8Array): OpenEpubResult {
   // and was written into the Author until the wave 3 review. A book that
   // names only other roles keeps them all rather than no Author at all.
   const creators = metaElements("creator");
+  const metas = metaElements("meta");
+  // What each `#id` is refined to, first one wins; read once for all creators.
+  const refinedRoles = new Map<string, XmlElement>();
+  for (const m of metas) {
+    const id = m.attrs.refines?.trim();
+    if (id && m.attrs.property === "role" && !refinedRoles.has(id))
+      refinedRoles.set(id, m);
+  }
   const roleOf = (el: XmlElement): string | null => {
     const own = el.attrs.role?.trim().toLowerCase();
     if (own) return own;
     const id = el.attrs.id;
     if (!id) return null;
-    const refine = metaElements("meta").find(
-      (m) =>
-        m.attrs.refines?.trim() === `#${id}` && m.attrs.property === "role",
-    );
+    const refine = refinedRoles.get(`#${id}`);
     const refined = refine ? textOf(refine).trim().toLowerCase() : "";
     return refined || null;
   };
@@ -386,7 +421,7 @@ export function openEpub(bytes: Uint8Array): OpenEpubResult {
     if (restored) restoredFonts.set(path, restored);
     else fontsLeftOut.add(path);
   }
-  const fixedLayout = (metadata ? findAll(metadata, "meta") : []).some(
+  const fixedLayout = metas.some(
     (m) =>
       m.attrs.property === "rendition:layout" && textOf(m) === "pre-paginated",
   );
@@ -419,7 +454,15 @@ export function openEpub(bytes: Uint8Array): OpenEpubResult {
   // spine order: until 2026-11-22 they were skipped, and links to them
   // removed, while the page said "the whole book" (audit epub-to-pdf#3).
   const extra: EpubChapter[] = [];
+  // Each file is read once, however many times the spine lists it.
+  const readable = new Set<string>();
+  const viewports = new Map<string, EpubChapter["viewport"]>();
+  const viewportAt = (path: string) => {
+    if (!viewports.has(path)) viewports.set(path, viewportOf(zip, path));
+    return viewports.get(path)!;
+  };
   for (const ref of spine ? childElements(spine, "itemref") : []) {
+    yield;
     const linear = (ref.attrs.linear ?? "yes").trim().toLowerCase() !== "no";
     const item = ref.attrs.idref ? items.get(ref.attrs.idref) : undefined;
     if (!item) return { ok: false, refusal: { kind: "missing_item" } };
@@ -430,7 +473,8 @@ export function openEpub(bytes: Uint8Array): OpenEpubResult {
     // Inflated once here, within its declared size, so a chapter whose
     // directory entry lies is refused now rather than printed as a 404.
     try {
-      zip.read(item.path);
+      if (!readable.has(item.path)) zip.read(item.path);
+      readable.add(item.path);
     } catch (error) {
       if (error instanceof ZipEntryError)
         return { ok: false, refusal: { kind: "unreadable" } };
@@ -444,7 +488,7 @@ export function openEpub(bytes: Uint8Array): OpenEpubResult {
         : fixedLayout;
     (linear ? chapters : extra).push({
       path: item.path,
-      viewport: fixed ? viewportOf(zip, item.path) : null,
+      viewport: fixed ? viewportAt(item.path) : null,
       linear,
     });
   }

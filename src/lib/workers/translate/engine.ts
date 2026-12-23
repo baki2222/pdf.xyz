@@ -19,7 +19,7 @@ import {
 } from "@/lib/jobs/translate-pages";
 import {
   hasTranslatableText,
-  translatePageBlocks,
+  translatePageBlockSteps,
   tallySentPages,
   type TranslateExtracted,
   type TranslateExtractor,
@@ -59,6 +59,7 @@ import {
   type TranslateSourceLanguage,
 } from "@/lib/jobs/translate-pdf";
 import type { AiProvider, AiCompletionResult, AiUsage } from "../ai/provider";
+import { inTurns } from "../breathe";
 import { clampOutputTokens } from "../ai/output-budget";
 import {
   TRANSLATE_DEFAULT_MAX_OUTPUT_TOKENS,
@@ -722,8 +723,8 @@ export async function runTranslate(
   // goes to the model in place of its `text`: the reading-order gate runs
   // HERE, once, at the point of consumption (`./reading-order`). Every bound
   // below still weighs `text`.
-  const { blocks: pageBlocks, outcomes: readingOutcomes } = translatePageBlocks(
-    extracted.pages,
+  const { blocks: pageBlocks, outcomes: readingOutcomes } = await inTurns(
+    translatePageBlockSteps(extracted.pages),
   );
 
   // NO PAGE STRUCTURE ⇒ NO SAFE SPLIT. Some callers hand over text with no

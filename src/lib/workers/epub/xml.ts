@@ -8,6 +8,12 @@
  * and an unknown entity is kept as written. Names keep their prefix; callers
  * match on the LOCAL name, since books disagree on prefixes but not on what
  * an `itemref` is. No DTD is read and no external entity is ever resolved.
+ *
+ * Reading takes time in proportion to the text, whatever the text holds: the
+ * attribute scan, the end tags and the walks below are each written so that no
+ * character or element is gone over again and again. Nesting is not limited
+ * (a contents list whose `<li>`s are never closed nests one deeper per line, and
+ * reads), so the walks keep their own stack instead of the call stack's.
  */
 
 export interface XmlElement {
@@ -50,12 +56,45 @@ const localName = (qname: string) =>
     : qname
   ).toLowerCase();
 
-const ATTR = /([^\s=/>]+)\s*=\s*("([^"]*)"|'([^']*)')/g;
+/** A run of attribute-name characters. */
+const NAME_RUN = /[^\s=/>]+/g;
+/** What stands between an attribute's name and its value. */
+const EQUALS_QUOTE = /\s*=\s*(["'])/y;
+
+/**
+ * The `name="value"` pairs of a start tag. A name with no quoted value is
+ * passed over WHOLE: the regular expression this replaced tried again from each
+ * of its characters, which took four seconds on a name of 50,000.
+ */
+function* attributesOf(text: string): Generator<[name: string, value: string]> {
+  // Once a kind of quote has no partner left, no later one has either.
+  const closable: Record<string, boolean> = { '"': true, "'": true };
+  let at = 0;
+  for (;;) {
+    NAME_RUN.lastIndex = at;
+    const name = NAME_RUN.exec(text)?.[0];
+    if (name === undefined) return;
+    at = NAME_RUN.lastIndex;
+    EQUALS_QUOTE.lastIndex = at;
+    const quote = EQUALS_QUOTE.exec(text)?.[1];
+    if (quote === undefined || !closable[quote]) continue;
+    const from = EQUALS_QUOTE.lastIndex;
+    const end = text.indexOf(quote, from);
+    if (end < 0) {
+      closable[quote] = false;
+      continue;
+    }
+    at = end + 1;
+    yield [name, text.slice(from, end)];
+  }
+}
 
 /** Parse `text` into a root holding its top-level nodes. */
 export function parseXml(text: string): XmlElement {
   const root: XmlElement = { name: "#root", attrs: {}, children: [] };
   const stack: XmlElement[] = [root];
+  // How many of each name are open, so a stray end tag costs nothing to ignore.
+  const open = new Map<string, number>();
   const top = () => stack[stack.length - 1]!;
   let i = 0;
   while (i < text.length) {
@@ -106,11 +145,11 @@ export function parseXml(text: string): XmlElement {
     if (raw.startsWith("/")) {
       const name = localName(raw.slice(1).trim());
       // Close back to the matching open element; ignore a stray end tag.
-      for (let k = stack.length - 1; k > 0; k -= 1)
-        if (stack[k]!.name === name) {
-          stack.length = k;
-          break;
-        }
+      if (!open.get(name)) continue;
+      for (let closed = ""; closed !== name;) {
+        closed = stack.pop()!.name;
+        open.set(closed, open.get(closed)! - 1);
+      }
       continue;
     }
     const selfClosing = raw.endsWith("/");
@@ -118,14 +157,17 @@ export function parseXml(text: string): XmlElement {
     const nameEnd = body.search(/[\s]/);
     const qname = nameEnd < 0 ? body : body.slice(0, nameEnd);
     const attrs: Record<string, string> = {};
-    for (const m of body.slice(qname.length).matchAll(ATTR)) {
-      const value = decodeEntities(m[3] ?? m[4] ?? "");
-      attrs[m[1]!.toLowerCase()] = value;
-      attrs[localName(m[1]!)] ??= value;
+    for (const [name, raw] of attributesOf(body.slice(qname.length))) {
+      const value = decodeEntities(raw);
+      attrs[name.toLowerCase()] = value;
+      attrs[localName(name)] ??= value;
     }
     const el: XmlElement = { name: localName(qname), attrs, children: [] };
     top().children.push(el);
-    if (!selfClosing) stack.push(el);
+    if (!selfClosing) {
+      stack.push(el);
+      open.set(el.name, (open.get(el.name) ?? 0) + 1);
+    }
   }
   return root;
 }
@@ -133,21 +175,57 @@ export function parseXml(text: string): XmlElement {
 export const isElement = (node: XmlNode): node is XmlElement =>
   typeof node !== "string";
 
+/**
+ * Every node under `el`, in document order. `enter` says whether to go into an
+ * element's own children.
+ */
+function* nodesUnder(
+  el: XmlElement,
+  enter: (child: XmlElement) => boolean = () => true,
+): Generator<XmlNode> {
+  const path = [{ node: el, next: 0 }];
+  while (path.length > 0) {
+    const here = path[path.length - 1]!;
+    const child = here.node.children[here.next];
+    if (child === undefined) {
+      path.pop();
+      continue;
+    }
+    here.next += 1;
+    yield child;
+    if (isElement(child) && enter(child)) path.push({ node: child, next: 0 });
+  }
+}
+
 /** Every descendant element named `name`, in document order. */
 export function findAll(el: XmlElement, name: string): XmlElement[] {
   const out: XmlElement[] = [];
-  const walk = (node: XmlElement) => {
-    for (const child of node.children)
-      if (isElement(child)) {
-        if (child.name === name) out.push(child);
-        walk(child);
-      }
-  };
-  walk(el);
+  for (const node of nodesUnder(el))
+    if (isElement(node) && node.name === name) out.push(node);
   return out;
 }
 
-export const findFirst = (el: XmlElement, name: string) => findAll(el, name)[0];
+/**
+ * {@link findAll} without the ones inside another of the same name. For a caller
+ * that goes on to read each one's whole content: nested ones would be read once
+ * per level, and an element nested in its own kind means nothing in any of the
+ * files read here.
+ */
+export function findOutermost(el: XmlElement, name: string): XmlElement[] {
+  const out: XmlElement[] = [];
+  for (const node of nodesUnder(el, (child) => child.name !== name))
+    if (isElement(node) && node.name === name) out.push(node);
+  return out;
+}
+
+export function findFirst(
+  el: XmlElement,
+  name: string,
+): XmlElement | undefined {
+  for (const node of nodesUnder(el))
+    if (isElement(node) && node.name === name) return node;
+  return undefined;
+}
 
 export const childElements = (el: XmlElement, name?: string) =>
   el.children.filter(
@@ -157,11 +235,6 @@ export const childElements = (el: XmlElement, name?: string) =>
 /** The element's text, whitespace collapsed. */
 export function textOf(el: XmlElement): string {
   const parts: string[] = [];
-  const walk = (node: XmlElement) => {
-    for (const child of node.children)
-      if (typeof child === "string") parts.push(child);
-      else walk(child);
-  };
-  walk(el);
+  for (const node of nodesUnder(el)) if (!isElement(node)) parts.push(node);
   return parts.join("").replace(/\s+/g, " ").trim();
 }

@@ -60,7 +60,7 @@ export function looksLikePath(line: string): boolean {
     // A UNC prefix: `\\server`.
     /\\\\/.test(line) ||
     // Two or more separators inside ONE token.
-    /\S*[/\\]\S*[/\\]\S*/.test(line)
+    /[/\\][^\s/\\]*[/\\]/.test(line)
   );
 }
 

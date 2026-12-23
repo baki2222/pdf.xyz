@@ -410,7 +410,7 @@ export function* contentOperators(
       p++;
       continue;
     }
-    if (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(token)) {
+    if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(token)) {
       push(Number(token));
       continue;
     }
@@ -519,7 +519,7 @@ function contentOperatorsValue(
   let q = p;
   while (q < n && !WS.has(bytes[q]!) && !DELIM.has(bytes[q]!)) q++;
   const token = String.fromCharCode(...bytes.subarray(p, q));
-  if (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(token))
+  if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(token))
     return { value: Number(token), end: q };
   if (token === "true" || token === "false")
     return { value: token === "true", end: q };

@@ -26,6 +26,7 @@ import {
   resolveInBook,
   type EpubBook,
 } from "./package";
+import { atOnce } from "../breathe";
 import { MAX_ANCHOR_TARGETS } from "./anchor-limit";
 
 /** At most this many fragments are given a hidden link, book-wide. */
@@ -42,6 +43,13 @@ const dirOf = (path: string) => path.slice(0, path.lastIndexOf("/") + 1);
  * inside the chapter.
  */
 export function anchorTargets(book: EpubBook): Map<string, Set<string>> {
+  return atOnce(anchorTargetSteps(book));
+}
+
+/** {@link anchorTargets}, a chapter at a time. */
+export function* anchorTargetSteps(
+  book: EpubBook,
+): Generator<void, Map<string, Set<string>>> {
   const chapterPaths = new Set(book.chapters.map((c) => c.path));
   const out = new Map<string, Set<string>>();
   let count = 0;
@@ -54,16 +62,18 @@ export function anchorTargets(book: EpubBook): Map<string, Set<string>> {
     count += 1;
   };
   const decoder = new TextDecoder();
-  for (const chapter of book.chapters) {
-    const served = book.serve(chapterUrl(chapter.path));
+  // Each file once: a spine may list one chapter many times over.
+  for (const chapterPath of chapterPaths) {
+    yield;
+    const served = book.serve(chapterUrl(chapterPath));
     if (!served) continue;
     const html = decoder.decode(served.body);
     for (const m of html.matchAll(HREF)) {
       const href = (m[1] ?? m[2] ?? "").replace(/&amp;/g, "&");
       const fragment = fragmentOf(href);
       if (!fragment || href.startsWith("#")) continue;
-      const path = resolveInBook(dirOf(chapter.path), href);
-      if (path !== null && path !== chapter.path) add(path, fragment);
+      const path = resolveInBook(dirOf(chapterPath), href);
+      if (path !== null && path !== chapterPath) add(path, fragment);
     }
   }
   const walk = (entries: EpubBook["toc"]) => {

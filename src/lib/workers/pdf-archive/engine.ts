@@ -194,6 +194,10 @@ function endsInsideASection(bytes: Uint8Array): boolean {
   let at = file.lastIndexOf("%%EOF");
   while ((at = file.indexOf(OBJECT_KEYWORD, at + 1)) >= 0)
     if (
+      // A digit straight before it, or it is no header: a look at one byte, so
+      // that a file of nothing but the word is read in one quick pass.
+      file[at - 1]! >= 0x30 &&
+      file[at - 1]! <= 0x39 &&
       OBJECT_HEADER.test(file.toString("latin1", Math.max(0, at - 16), at + 5))
     )
       return true;

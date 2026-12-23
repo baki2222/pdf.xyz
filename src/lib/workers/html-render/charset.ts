@@ -19,9 +19,30 @@ function startsWithBom(bytes: Uint8Array): boolean {
 /** How far Chromium's prescan looks for a `<meta>` declaration, in bytes. */
 const CHARSET_PRESCAN_BYTES = 1024;
 
-/** One `<meta ...>` tag's attributes, as written. */
-const META_TAG =
-  /<meta\b((?:\s+[^\s>"'/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?|\s*\/)*)\s*>/gi;
+const META_OPEN = /<meta\b/gi;
+/** The next piece inside a tag: `/`, or white space and an attribute. */
+const TAG_PIECE =
+  /\s*\/|\s+[^\s>"'/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?/y;
+const TAG_END = /\s*>/y;
+
+/**
+ * Each `<meta ...>` tag's attributes, as written. Piece by piece, each taken
+ * once and never tried another way: as one regular expression, where a bare
+ * value's `/` could also be a piece of its own, a tag that never closed was
+ * tried in every split, twice as many for each slash more, and 130 bytes held
+ * the worker for longer than anyone measured.
+ */
+function* metaAttributes(html: string): Generator<string> {
+  META_OPEN.lastIndex = 0;
+  while (META_OPEN.test(html)) {
+    const from = META_OPEN.lastIndex;
+    let at = from;
+    for (TAG_PIECE.lastIndex = at; TAG_PIECE.test(html);)
+      at = TAG_PIECE.lastIndex;
+    TAG_END.lastIndex = at;
+    if (TAG_END.test(html)) yield html.slice(from, at);
+  }
+}
 const ATTRIBUTE =
   /([^\s>"'/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
 
@@ -48,7 +69,7 @@ function declaresCharset(bytes: Uint8Array): boolean {
   const head = Buffer.from(bytes.subarray(0, CHARSET_PRESCAN_BYTES))
     .toString("latin1")
     .replace(/<!--[\s\S]*?(?:-->|$)/g, "");
-  for (const [, attrs = ""] of head.matchAll(META_TAG)) {
+  for (const attrs of metaAttributes(head)) {
     const named = new Map<string, string>();
     for (const [, name, dq, sq, bare] of attrs.matchAll(ATTRIBUTE))
       if (!named.has(name!.toLowerCase()))

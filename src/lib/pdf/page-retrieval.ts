@@ -192,7 +192,29 @@ function pageBody(text: string): string {
 function scoreIndex(
   chunks: readonly PageChunk[],
   queryTerms: readonly string[],
-): { scores: Map<number, number>; coverage: Map<number, number> } {
+): PageIndex {
+  const steps = pageIndexSteps(chunks, queryTerms);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** Every page's score and coverage for one question. */
+export interface PageIndex {
+  scores: Map<number, number>;
+  coverage: Map<number, number>;
+}
+
+/**
+ * The index, a page at a time. Splitting a long document into words is seconds
+ * of work, so the worker runs these steps with pauses between them
+ * (`@/lib/workers/breathe`) and hands the result to {@link retrieveGrounding}.
+ */
+export function* pageIndexSteps(
+  chunks: readonly PageChunk[],
+  queryTerms: readonly string[],
+): Generator<void, PageIndex> {
   const scores = new Map<number, number>();
   const matched = new Map<number, number>();
   for (const chunk of chunks) {
@@ -206,19 +228,28 @@ function scoreIndex(
         informative === 0 ? 0 : hits / informative,
       ]),
     );
-  const docs = chunks.map((chunk) => tokenize(pageBody(chunk.text)));
-  const total = docs.reduce((sum, doc) => sum + doc.length, 0);
+  // Only the question's own words are counted: the rest add to the length.
+  const asked = new Set(queryTerms);
+  const lengths: number[] = [];
+  const frequencies: Map<string, number>[] = [];
+  let total = 0;
+  for (const chunk of chunks) {
+    const doc = tokenize(pageBody(chunk.text));
+    const counts = new Map<string, number>();
+    for (const term of doc)
+      if (asked.has(term)) counts.set(term, (counts.get(term) ?? 0) + 1);
+    lengths.push(doc.length);
+    frequencies.push(counts);
+    total += doc.length;
+    yield;
+  }
   if (chunks.length === 0 || total === 0)
     return { scores, coverage: coverageOf(0) };
-  const average = total / docs.length;
-  const frequencies = docs.map((doc) => {
-    const counts = new Map<string, number>();
-    for (const term of doc) counts.set(term, (counts.get(term) ?? 0) + 1);
-    return counts;
-  });
+  const average = total / lengths.length;
   const n = chunks.length;
   let informative = 0;
-  for (const term of new Set(queryTerms)) {
+  for (const term of asked) {
+    yield;
     let df = 0;
     for (const counts of frequencies) if (counts.has(term)) df += 1;
     if (df === 0) continue;
@@ -228,8 +259,7 @@ function scoreIndex(
     chunks.forEach((chunk, i) => {
       const tf = frequencies[i]!.get(term) ?? 0;
       if (tf === 0) return;
-      const norm =
-        BM25_K1 * (1 - BM25_B + (BM25_B * docs[i]!.length) / average);
+      const norm = BM25_K1 * (1 - BM25_B + (BM25_B * lengths[i]!) / average);
       scores.set(
         chunk.pageNumber,
         scores.get(chunk.pageNumber)! +
@@ -464,6 +494,8 @@ export type RetrieveGroundingInput = Omit<
    * span text's length; the engine passes its own notice's page-list length.
    */
   listLength?: (pages: readonly number[], cutPage: number | null) => number;
+  /** The {@link pageIndexSteps} result for these chunks and this question. */
+  index?: PageIndex;
   /** The selector; production callers never pass it (the proofs' seam). */
   select?: typeof selectPages;
 };
@@ -498,7 +530,8 @@ export function retrieveGrounding(
     input.listLength ?? ((pages) => formatPageSpans(pages).text.length);
   const prefixPages = prefixPagesFor(chunks, separator, maxChars);
   const index = wordSegmenterAvailable()
-    ? scoreIndex(chunks, queryTermsFor(input.question, input.lastUserTurn))
+    ? (input.index ??
+      scoreIndex(chunks, queryTermsFor(input.question, input.lastUserTurn)))
     : undefined;
 
   let listChars = 0;

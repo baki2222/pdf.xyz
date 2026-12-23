@@ -151,6 +151,71 @@ describe("rewriting a worksheet's page setup (audit excel-to-pdf#1)", () => {
   });
 });
 
+describe("whatever else a worksheet holds", () => {
+  const SHEET = `<worksheet ${NS}>${DATA}</worksheet>`;
+  const rewritten = rewriteWorksheetXml(SHEET, FIT)!;
+
+  it.each([
+    ["a declaration", '<?xml version="1.0" encoding="UTF-8"?>\r\n'],
+    ["a byte order mark", "\uFEFF"],
+    ["a comment", "<!-- made by 'a program' > -->"],
+    ["a comment that names the root", "<!-- <worksheet> -->"],
+    ["several", "\uFEFF<?xml version='1.0'?><!-- a --><!-- <b --> \n"],
+  ])("keeps %s before the root", (_, prolog) => {
+    expect(rewriteWorksheetXml(prolog + SHEET, FIT)).toBe(prolog + rewritten);
+  });
+
+  it("passes over a comment and a CDATA section among the elements", () => {
+    const more = "<!-- <pageSetup/> --><![CDATA[<sheetPr/><drawing/>]]>";
+    const xml = `<worksheet ${NS}>${more}${DATA}</worksheet>`;
+    const out = rewriteWorksheetXml(xml, FIT)!;
+    expect(out).toContain(
+      `<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>${more}`,
+    );
+    expect(out).toContain(`${DATA}<pageSetup paperSize="9"`);
+  });
+
+  it("reads a `>` inside a value as part of the value", () => {
+    const out = rewriteWorksheetXml(
+      `<worksheet ${NS} a='>' b="/>">${DATA}<pageSetup copies="1" c=">"/></worksheet>`,
+      FIT,
+    )!;
+    expect(out).toContain(
+      '<pageSetup copies="1" c=">" orientation="landscape" fitToWidth="1" fitToHeight="0"/>',
+    );
+    expect(out).toContain(`b="/>"><sheetPr>`);
+  });
+
+  it("takes the prefix of the root and not of its attributes", () => {
+    const x =
+      'xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
+    const out = rewriteWorksheetXml(
+      `<x:worksheet ${x}><x:sheetData/><x:extLst/></x:worksheet>`,
+      FIT,
+    );
+    expect(out).toBe(
+      `<x:worksheet ${x}><x:sheetPr><x:pageSetUpPr fitToPage="1"/></x:sheetPr><x:sheetData/><x:pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/><x:extLst/></x:worksheet>`,
+    );
+    expect(
+      rewriteWorksheetXml(
+        '<worksheet r="u:worksheet"><sheetData/></worksheet>',
+        FIT,
+      ),
+    ).toContain("<sheetPr><pageSetUpPr");
+  });
+
+  it.each([
+    ["another root", "<chartsheet><worksheet/></chartsheet>"],
+    ["a root that never closes", "<worksheet <worksheet <worksheet "],
+    ["a value that never closes", '<worksheet a="><sheetData/></worksheet>'],
+    ["a comment that never closes", "<!-- <worksheet></worksheet>"],
+    ["no element", "worksheet"],
+    ["nothing", ""],
+  ])("answers null for %s", (_, xml) => {
+    expect(rewriteWorksheetXml(xml, FIT)).toBeNull();
+  });
+});
+
 describe("applying it to an .xlsx package", () => {
   it("rewrites every worksheet and leaves every other entry as it was", async () => {
     const input = await xlsxWith({

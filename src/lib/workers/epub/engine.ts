@@ -9,6 +9,7 @@
  * `planPrint`); a fixed-layout page prints at the viewport it declares, edge
  * to edge, one PDF page each.
  */
+import { inTurns } from "../breathe";
 import { describeByteCeiling } from "../engine-file-ceilings";
 import { rethrowIfAttemptAbort, signalOption } from "../attempt-abort";
 import { CSS_PX_PER_INCH } from "@/lib/jobs/html-render-options";
@@ -31,14 +32,14 @@ import {
 import {
   chapterUrl,
   entryPathOfUrl,
-  openEpub,
+  openEpubSteps,
   type EpubBook,
   type EpubRefusal,
   type EpubTocEntry,
   fragmentOf,
 } from "./package";
 import {
-  anchorTargets,
+  anchorTargetSteps,
   destinationLookup,
   namedDestinations,
   withAnchorLinks,
@@ -175,7 +176,7 @@ export async function runEpubToPdf(
       limitBytes: limit,
       message: `This EPUB is larger than ${describeByteCeiling(limit)}, the most EPUB to PDF converts per file. Shrink its images, or split it into parts, and try again.`,
     };
-  const opened = openEpub(input);
+  const opened = await inTurns(openEpubSteps(input));
   if (!opened.ok)
     return {
       ok: false,
@@ -195,7 +196,7 @@ export async function runEpubToPdf(
   // Audit wave 2 epub-to-pdf#2: each chapter gets a hidden in-document link
   // to every #fragment another file or the contents points at in it, so
   // Chromium names a destination there (`./anchors`).
-  const targets = anchorTargets(book);
+  const targets = await inTurns(anchorTargetSteps(book));
   const serve = (url: string) => {
     const served = book.serve(url);
     const path = served ? entryPathOfUrl(url) : null;

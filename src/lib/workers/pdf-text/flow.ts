@@ -189,6 +189,7 @@
  * joined as a paragraph's are, its pieces span them, and the row's box covers
  * them; the gap that starts a new segment is measured from a row's LAST line.
  */
+import { atOnce } from "../breathe";
 import type { FlowBlock, FlowLine, FlowPage, PdfFlowLayout } from "./parse";
 import {
   chainColumns,
@@ -1227,26 +1228,34 @@ export function flowText(
   layout: PdfFlowLayout,
   policy: FlowPolicy = WORD_FLOW_POLICY,
 ): PdfFlowText {
-  return {
-    pageCount: layout.pageCount,
-    pages: layout.pages.map((page) => {
-      const {
-        paragraphs: placed,
-        tablesAsTabs,
-        wrapLines,
-      } = placedPage(page, policy);
-      const tables = placed.map((p) => p.row);
-      return {
-        pageNumber: page.pageNumber,
-        paragraphs: placed.map((p) => p.cells),
-        boxes: placed.map((p) => p.box),
-        pieces: placed.map((p) => p.pieces),
-        ...(tables.some(Boolean) ? { tables } : {}),
-        ...(tablesAsTabs > 0 ? { tablesAsTabs } : {}),
-        ...(wrapLines > 0 ? { wrapLines } : {}),
-      };
-    }),
-  };
+  return atOnce(flowTextSteps(layout, policy));
+}
+
+/** {@link flowText}, a page at a time. */
+export function* flowTextSteps(
+  layout: PdfFlowLayout,
+  policy: FlowPolicy = WORD_FLOW_POLICY,
+): Generator<void, PdfFlowText> {
+  const pages: PdfFlowTextPage[] = [];
+  for (const page of layout.pages) {
+    const {
+      paragraphs: placed,
+      tablesAsTabs,
+      wrapLines,
+    } = placedPage(page, policy);
+    const tables = placed.map((p) => p.row);
+    pages.push({
+      pageNumber: page.pageNumber,
+      paragraphs: placed.map((p) => p.cells),
+      boxes: placed.map((p) => p.box),
+      pieces: placed.map((p) => p.pieces),
+      ...(tables.some(Boolean) ? { tables } : {}),
+      ...(tablesAsTabs > 0 ? { tablesAsTabs } : {}),
+      ...(wrapLines > 0 ? { wrapLines } : {}),
+    });
+    yield;
+  }
+  return { pageCount: layout.pageCount, pages };
 }
 
 /**
