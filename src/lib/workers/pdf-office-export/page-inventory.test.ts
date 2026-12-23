@@ -479,6 +479,7 @@ describe("the decode budget", () => {
     placements: [],
     visibleTextOps: 0,
     exact: true,
+    nesting: 0,
   });
 
   it("admits a page's smallest images first, and puts the ceiling between admitted and left out", () => {

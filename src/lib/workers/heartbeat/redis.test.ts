@@ -52,10 +52,12 @@ const CAPS: HeartbeatCapabilities = {
   isolatedReading: true,
   epubAnchorLinks: true,
   pptExportOptions: true,
+  pdfOpenPassword: true,
   wordExportOptions: true,
   pptShowAndTemplateInputs: true,
   translateZipPageHeadings: true,
   pptxCommonSlideSize: true,
+  pptxParagraphsAndLinks: true,
   sheetPageSetupAnyFormat: true,
   htmlAdBlock: true,
 };

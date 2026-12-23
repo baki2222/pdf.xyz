@@ -1,4 +1,5 @@
 import type { ToolContent } from "./types";
+import { PDF_OPEN_PASSWORD_LABEL } from "@/lib/jobs/pdf-open-password";
 import { DEFAULT_RETENTION } from "@/lib/jobs/types";
 import {
   COMBINE_TABLES_LABEL,
@@ -133,10 +134,12 @@ const content: ToolContent = {
       a: "PDF to Excel returns a single XLSX with every line of the PDF's text in one sheet, each value placed in the column its position puts it in, so it suits getting all of the text into a grid. Extract Tables looks only for table-shaped blocks, leaves out the titles, captions and prose around them, and gives each table it finds its own sheet and CSV file. Both keep 1,250.00 whole and leave an empty cell empty.",
     },
     {
-      q: "What if only some pages of my PDF are scans?",
+      // CHANGED 2026-12-23 (audit wave 2 extract-tables#6): "What if only some
+      // pages of my PDF are scans?" — before the page took a PDF password.
+      q: "What if my PDF is password-protected, or some pages are scans?",
       // CHANGED 2026-11-08 (audit extract-tables#3): "…; add a text layer
       // there, then bring the searchable PDF back." — before the switch.
-      a: `With “${WORD_OCR_LABEL}” off, the pages with text are read as usual and the scanned pages produce nothing; the ready message lists them, starting No table was detected on, beside the pages tables came from. A file with no text on any page stops with a message telling you to run OCR PDF first. Tick the switch instead and our server runs OCR PDF's engine first, in the languages you pick, keeping pages that already have text as they are, then looks for tables in the result in the same job. OCR in the wrong language does not fail, it produces plausible-looking gibberish, so choose every language printed on the page, and check the figures.`,
+      a: `If you know the password that opens it, add the PDF and a ${PDF_OPEN_PASSWORD_LABEL} field appears under it when our server can use the password: type it there and press Extract tables. A password your browser can tell is wrong is caught before anything uploads. The CSV files and the workbook have no password. If the field does not appear, remove the password with Unlock PDF first and use the unlocked copy. For scans, with “${WORD_OCR_LABEL}” off, the pages with text are read as usual and the scanned pages produce nothing; the ready message lists them, starting No table was detected on, beside the pages tables came from. A file with no text on any page stops with a message telling you to run OCR PDF first. Tick the switch instead and our server runs OCR PDF's engine first, in the languages you pick, keeping pages that already have text as they are, then looks for tables in the result in the same job. OCR in the wrong language does not fail, it produces plausible-looking gibberish, so choose every language printed on the page, and check the figures.`,
     },
     {
       q: "Why did two columns come out as one?",

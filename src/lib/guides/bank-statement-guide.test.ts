@@ -857,9 +857,9 @@ describe("the bank-statement guide's claims hold for a real statement", () => {
     expect(uncovered([extra])).toEqual([extra]);
   });
 
-  it("a statement that needs a password stops with a message naming Unlock PDF, as the guide says", async () => {
+  it("a statement whose password is not typed stops with a message naming Unlock PDF, as the guide says", async () => {
     const said = sentencesOf(guide).filter((s) =>
-      /\bpassword\b[^.]*\bUnlock PDF\b/i.test(s),
+      /\bleave it empty\b[^.]*\bstops\b[^.]*\bUnlock PDF\b/i.test(s),
     );
     expect(said.length).toBeGreaterThan(0);
     const run = await runTableExtract(

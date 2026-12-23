@@ -606,6 +606,19 @@ export interface HeartbeatCapabilities {
    */
   readonly pptxCommonSlideSize: boolean;
   /**
+   * This image's PDF to PowerPoint writes a paragraph of the PDF as ONE text
+   * box that wraps, keeps web and mail links, and carries the PDF's title and
+   * author (audit wave 2 pdf-to-powerpoint#5 and #8, `deck-paragraphs.ts`,
+   * `page-scan.ts` `pageLinks`). An older image writes a box per line, and
+   * no link and no title.
+   *
+   * PROVEN AT START-UP (`pdf-office-export/capability.ts`,
+   * `provesPptxParagraphsAndLinks`): a page with a wrapped paragraph, two
+   * short lines, a web link and a script link through the executor's order on
+   * `isolatedPdfOfficeExportDeps(env)`. The absence parses as `false`.
+   */
+  readonly pptxParagraphsAndLinks: boolean;
+  /**
    * This image's Translate PDF writes translation.md and translation.txt
    * with a heading above each passage naming its source pages ("Page 2",
    * or "Pages 1–3" where the page markers did not verify), as the PDF does
@@ -650,6 +663,20 @@ export interface HeartbeatCapabilities {
    * `false`.
    */
   readonly pptExportOptions: boolean;
+  /**
+   * This image's PDF to Word, PDF to Excel, PDF to PowerPoint and Extract
+   * Tables open a PDF that needs a password with the `password` its job
+   * carries (audit wave 2: pdf-to-word#8, pdf-to-powerpoint#7,
+   * extract-tables#6; `processor/open-password.ts`). An older image ignores
+   * the key and refuses the file as locked.
+   *
+   * PROVEN AT START-UP (`open-password-capability.ts`,
+   * `provesPdfOpenPassword`): each tool's job through the executor's order
+   * with the image's own qpdf runner; the right password, a wrong one and
+   * none. The panels offer the field, and `POST /api/jobs` admits the
+   * option, only while a fresh beat carries this. Absence parses as `false`.
+   */
+  readonly pdfOpenPassword: boolean;
   /**
    * This image's Word to PDF writes a tagged PDF or PDF/A-2b when the job's
    * PDF type asks for one (audit wave 2 word-to-pdf#7,

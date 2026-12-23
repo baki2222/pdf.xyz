@@ -15,7 +15,9 @@ import {
   type TableExtractMeta,
   type TableExtractRun,
 } from "../table-extract/engine";
+import type { PdfSecurityDeps } from "../pdf-security/engine";
 import { ocrFirstMessages, runOcrFirst } from "./ocr-first";
+import { openWithTypedPassword } from "./open-password";
 import {
   processorFail,
   processorOk,
@@ -130,13 +132,15 @@ function meta(m: TableExtractMeta): ProcessorMeta {
  */
 export const TABLE_OCR_MESSAGES = ocrFirstMessages("Extract Tables", "a table");
 
-/** Wiring beyond the table engine: the processor a job may run first. */
+/** Wiring beyond the table engine: what a job may run first. */
 export interface TableExtractChain {
   /**
    * The OCR processor: the SAME instance the registry serves `ocr-pdf` with,
    * as the PDF to Office exports are given (`./ocr-first`).
    */
   ocr?: Processor;
+  /** qpdf, for a locked PDF and its typed password (`./open-password`). */
+  security?: PdfSecurityDeps;
 }
 
 export function createTableExtractProcessor(
@@ -181,12 +185,20 @@ export function createTableExtractProcessor(
           retryable: false,
         });
       const file = input.inputs[0]!;
+      // The typed password first: OCR and the reader get the opened copy
+      // (2026-12-23, audit extract-tables#6).
+      const opened = await openWithTypedPassword(
+        input,
+        file.bytes,
+        chain.security,
+      );
+      if (!opened.ok) return opened.result;
       // OCR first, in the same job (2026-11-08, audit
       // extract-tables#3). Until then a scan failed `no_text` and the panel
       // sent the visitor to OCR PDF and back.
       const first = await runOcrFirst(
         input,
-        file.bytes,
+        opened.bytes,
         chain.ocr,
         TABLE_OCR_MESSAGES,
         deps.limits?.maxInputBytes,

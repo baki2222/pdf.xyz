@@ -30,6 +30,11 @@ export interface PdfOfficeExportWorkerInput {
    * same bag as OCR first: the worker reads each with its own parser.
    */
   sheetPerPage?: boolean;
+  /**
+   * The password of a PDF that needs one to open (2026-12-23). Sent only when
+   * typed; the job API seals it before the queue stores it.
+   */
+  password?: string;
 }
 
 export function runWorkerPdfOfficeExport(
@@ -48,6 +53,7 @@ export function runWorkerPdfOfficeExport(
     : {};
   if (input.tool === "pdf-to-excel" && input.sheetPerPage)
     jobOptions.sheetPerPage = true;
+  if (input.password) jobOptions.password = input.password;
   return runSecurityJob(
     input.tool,
     input.filename,

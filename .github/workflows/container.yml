@@ -158,7 +158,9 @@ jobs:
       # 2026-10-10 and a blank deck must both FAIL the same bound. Since
       # 2026-11-29 (audit wave 2 pdf-to-powerpoint#3) provesPptxCommonSlideSize
       # (the heartbeat's pptxCommonSlideSize) must be true too: a portrait
-      # cover and three wide pages give a deck of the wide size. No user
+      # cover and three wide pages give a deck of the wide size. And since
+      # 2026-12-23 (#5, #8) provesPptxParagraphsAndLinks: a wrapped paragraph
+      # is one text box, a web link and the title are kept. No user
       # document, cloud service, secret, queue or store; content-free output.
       - name: Worker image PDF to PowerPoint round-trip fidelity proof (inside the built worker image)
         run: docker run --rm pdfxyz-worker:ci pnpm worker:pptx-fidelity-proof
@@ -459,6 +461,17 @@ jobs:
       # are refused, nothing processed. No user document, secret, queue or store.
       - name: Worker image OCR owner-password proof — a restricted PDF keeps its restrictions (inside the built worker image)
         run: docker run --rm pdfxyz-worker:ci pnpm worker:ocr-owner-proof
+
+      # PDF to Word, Excel and PowerPoint and Extract Tables on a PDF that
+      # needs a password to open (audit wave 2 pdf-to-word#8,
+      # pdf-to-powerpoint#7, extract-tables#6), through the image's REAL
+      # qpdf, poppler, page reader and OCRmyPDF: inputs locked by the image's
+      # qpdf (AES-256, RC4 128-bit, and an AES-256 scan with OCR first). The
+      # open and the owner password each give a file holding every word of
+      # the page; a wrong one and none are refused, not retryable; the
+      # unlocked original is the control.
+      - name: Worker image open-password proof — a locked PDF converts with its typed password (inside the built worker image)
+        run: docker run --rm pdfxyz-worker:ci pnpm worker:open-password-proof
 
       # The container HEALTHCHECK / readiness probe must honestly report
       # not-configured (exit 2) when nothing is wired — it claims no job.

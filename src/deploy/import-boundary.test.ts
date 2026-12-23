@@ -151,6 +151,11 @@ const ALLOWED = new Set(
     // processes. Reached only by the daemon's proved-capability table and
     // tests.
     "src/lib/workers/ocr-owner-capability.ts",
+    // The PDF to Office pages' and Extract Tables' PDF-password proof
+    // (2026-12-23, audit wave 2 pdf-to-word#8): the image's own qpdf runner
+    // (`pdf-security/native`) around a recording stand-in for the process.
+    // Reached only by the daemon's proved-capability table and tests.
+    "src/lib/workers/open-password-capability.ts",
     // PDF to PDF/A's carried-fields proof (2026-11-22, audit wave 2
     // pdf-to-pdfa#3): one real job on `nativePdfArchiveDeps(env)`, the
     // image's own Ghostscript. Reached only by the daemon's proved-capability

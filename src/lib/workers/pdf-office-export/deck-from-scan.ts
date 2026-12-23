@@ -19,7 +19,9 @@
  * top, and that ascent is PowerPoint's (the font's Windows ascent), not the
  * PDF's. So each box's top is the PDF baseline minus that ascent, per
  * typeface ({@link TYPEFACE_METRICS}); the box does not wrap, and sizes to its
- * text. Fonts are mapped to a typeface PowerPoint for Windows has by
+ * text. (A paragraph is one box that wraps, since 2026-12-23: which lines
+ * make one, and why it wraps where the PDF did, is `./deck-paragraphs`.) Fonts
+ * are mapped to a typeface PowerPoint for Windows has by
  * `./typeface` (`typefaceFor`; moved there 2026-11-15 so PDF to Word shares
  * the one mapping): a family Office or Windows ships keeps its name
  * (`OFFICE_FAMILIES`); a free metric clone of one (Liberation, Carlito,
@@ -33,12 +35,14 @@
  * have". (The worker's LibreOffice, which turns decks back into PDFs, maps
  * the Office names to the same clones, so nothing is lost there.)
  */
+import { withParagraphs, type Paragraph } from "./deck-paragraphs";
 import { fitCentred } from "./fidelity";
 import {
   SYMBOL_FAMILY,
   type FontClass,
   type PdfPageScan,
   type ScannedPicture,
+  type ScannedRun,
   type ScannedTextLine,
 } from "./page-scan";
 import {
@@ -71,6 +75,15 @@ export const TYPEFACE_METRICS: Readonly<
   "Courier New": { ascent: 0.896, line: 1.13 },
 };
 const DEFAULT_METRICS = { ascent: 0.9, line: 1.2 };
+
+/**
+ * Where PowerPoint puts the first baseline of a box whose lines are an exact
+ * distance apart (`a:spcPts`), as a share of that distance. MEASURED
+ * 2026-12-23 with PowerPoint 16.0 (deck → PDF, baselines read back) at 10 and
+ * 24 pt and distances of 0.9 to 2 ems: 0.75 to 0.78 for Calibri, Arial, Times
+ * New Roman and Georgia alike, so it does not depend on the typeface.
+ */
+const EXACT_SPACING_BASELINE = 0.755;
 
 const PITCH_FAMILY: Readonly<Record<FontClass, number>> = {
   serif: 18,
@@ -129,6 +142,52 @@ function textBoxXfrm(
   };
 }
 
+/** One run, set in `typeface` with `spacing` points after each letter. */
+function deckRun(
+  r: ScannedRun,
+  typeface: string,
+  scale: number,
+  spacing: number,
+): PptxRun {
+  return {
+    text: r.text,
+    typeface,
+    pitchFamily: PITCH_FAMILY[r.fontClass],
+    sz: szOf(r.size * scale),
+    bold: r.bold,
+    italic: r.italic,
+    color: r.color,
+    ...(r.alpha < 0.999 ? { alpha: Math.round(r.alpha * 100_000) } : {}),
+    ...(Math.abs(spacing * scale) >= 0.01
+      ? { spc: Math.round(spacing * scale * 100) }
+      : {}),
+    ...(r.invisible ? { invisible: true } : {}),
+    ...(r.href ? { href: r.href } : {}),
+  };
+}
+
+function paragraphShape(
+  p: Paragraph,
+  index: number,
+  scale: number,
+  place: (x: number, y: number, w: number, h: number) => Xfrm,
+): PptxShape {
+  return {
+    kind: "text",
+    name: `Text ${index}`,
+    xfrm: place(
+      p.x,
+      p.baseline - EXACT_SPACING_BASELINE * p.leading,
+      p.width,
+      p.leading * p.lines.length,
+    ),
+    paragraphs: [
+      p.runs.map((r) => deckRun(r, typefaceFor(r), scale, r.deckSpacing)),
+    ],
+    wrap: { lineSpacing: Math.round(p.leading * scale * 100) },
+  };
+}
+
 function textShape(
   line: ScannedTextLine,
   index: number,
@@ -140,20 +199,9 @@ function textShape(
     line.runs
       .filter((r) => !SYMBOL_FAMILY.test(r.family))
       .map((r) => typefaceFor(r))[0] ?? undefined;
-  const runs: PptxRun[] = line.runs.map((r) => ({
-    text: r.text,
-    typeface: typefaceFor(r, face),
-    pitchFamily: PITCH_FAMILY[r.fontClass],
-    sz: szOf(r.size * scale),
-    bold: r.bold,
-    italic: r.italic,
-    color: r.color,
-    ...(r.alpha < 0.999 ? { alpha: Math.round(r.alpha * 100_000) } : {}),
-    ...(sameWidths(r) && Math.abs(r.spacing * scale) >= 0.01
-      ? { spc: Math.round(r.spacing * scale * 100) }
-      : {}),
-    ...(r.invisible ? { invisible: true } : {}),
-  }));
+  const runs = line.runs.map((r) =>
+    deckRun(r, typefaceFor(r, face), scale, sameWidths(r) ? r.spacing : 0),
+  );
   const biggest = line.runs.reduce(
     (best, r) => (r.size > best.size ? r : best),
     line.runs[0]!,
@@ -244,12 +292,27 @@ export function deckFromScan(scan: PdfPageScan): PptxDeck {
       cx: w * k,
       cy: h * k,
     });
-    const shapes = page.items.map((item, i) =>
-      item.kind === "text"
-        ? textShape(item, i + 1, fit.scale, place)
-        : pictureShape(item, i + 1, place),
+    const shapes = withParagraphs(page.items).map((item, i) =>
+      item.kind === "paragraph"
+        ? paragraphShape(item, i + 1, fit.scale, place)
+        : item.kind === "text"
+          ? textShape(item, i + 1, fit.scale, place)
+          : pictureShape(item, i + 1, place),
     );
+    // On top, as a viewer keeps the PDF's own.
+    for (const { href, ...at } of page.linkAreas ?? [])
+      shapes.push({
+        kind: "link",
+        name: `Link ${shapes.length + 1}`,
+        href,
+        xfrm: place(at.x, at.y, at.width, at.height),
+      });
     return { name: `Page ${page.pageNumber}`, shapes };
   });
-  return { width: size.width, height: size.height, slides };
+  return {
+    width: size.width,
+    height: size.height,
+    slides,
+    ...(scan.properties ? { properties: scan.properties } : {}),
+  };
 }

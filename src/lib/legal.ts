@@ -29,14 +29,19 @@ export const LEGAL_CONTACT = "legal@pdf.xyz";
 // "produces text rather than a re-typeset PDF"; since PR #328 it also returns a
 // reflowed PDF for most target languages, so the example now names the limit
 // that remains (reflowed, not the original's layout).
-export const LEGAL_UPDATED = "2026-11-15";
+// 2026-12-22: privacy's password paragraph names the four conversion tools that
+// now take the password of a locked PDF.
+// 2026-12-23: privacy's list of what tools ask for names that password, and OCR
+// PDF's owner password.
+export const LEGAL_UPDATED = "2026-12-23";
 
 /**
  * The date shown on /security, ISO, by the same rule. Its own date because
  * that page was written on it (audit platform#9); printing LEGAL_UPDATED
  * there would have dated new copy a month before it existed.
  */
-export const SECURITY_UPDATED = "2026-11-07";
+// 2026-12-23: "Passwords you type" names OCR PDF and those four tools.
+export const SECURITY_UPDATED = "2026-12-23";
 
 /** The youngest age at which someone may use pdf.xyz (terms §2). */
 export const MINIMUM_AGE = 13;

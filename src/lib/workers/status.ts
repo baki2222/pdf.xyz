@@ -227,6 +227,13 @@ export interface WorkerStatus {
    */
   pptExportOptions?: boolean;
   /**
+   * PDF to Word, PDF to Excel, PDF to PowerPoint and Extract Tables may take
+   * a locked PDF's password: true only while an OBSERVED heartbeat proves
+   * `pdfOpenPassword`, the predicate `POST /api/jobs` admits the option on. Their
+   * panels show the PDF password field only when true.
+   */
+  pdfOpenPassword?: boolean;
+  /**
    * Word to PDF's PDF type (audit wave 2 word-to-pdf#7): the panel offers
    * the list only when true.
    */
@@ -434,6 +441,8 @@ export function buildWorkerStatus(
     workerPanelFlags.sheetPageSetupAnyFormat === true;
   const pptExportOptions =
     workerObserved === true && workerPanelFlags.pptExportOptions === true;
+  const pdfOpenPassword =
+    workerObserved === true && workerPanelFlags.pdfOpenPassword === true;
   const wordExportOptions =
     workerObserved === true && workerPanelFlags.wordExportOptions === true;
 
@@ -468,6 +477,7 @@ export function buildWorkerStatus(
       pdfaUnicodeDocInfo,
       sheetPageSetupAnyFormat,
       pptExportOptions,
+      pdfOpenPassword,
       wordExportOptions,
     };
   }
@@ -501,6 +511,7 @@ export function buildWorkerStatus(
       pdfaUnicodeDocInfo,
       sheetPageSetupAnyFormat,
       pptExportOptions,
+      pdfOpenPassword,
       wordExportOptions,
     };
   }
@@ -536,6 +547,7 @@ export function buildWorkerStatus(
     pdfaUnicodeDocInfo,
     sheetPageSetupAnyFormat,
     pptExportOptions,
+    pdfOpenPassword,
     wordExportOptions,
   };
 }

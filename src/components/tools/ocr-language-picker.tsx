@@ -134,7 +134,14 @@ export function useOcrLanguageChoice(
 }
 
 /** The "Languages" block: heading, the wrong-language warning, the chips. */
-export function OcrLanguagePicker({ choice }: { choice: OcrLanguageChoice }) {
+export function OcrLanguagePicker({
+  choice,
+  busy = false,
+}: {
+  choice: OcrLanguageChoice;
+  /** The run was pressed: its languages stay as they are on screen. */
+  busy?: boolean;
+}) {
   const { selected, installed, browserChose, toggle, offered } = choice;
   return (
     <div className="flex flex-col gap-2">
@@ -173,8 +180,10 @@ export function OcrLanguagePicker({ choice }: { choice: OcrLanguageChoice }) {
               // user is picking languages, and a natively disabled chip would
               // eject their focus and leave the tab order (the #46 rule).
               // toggle respects the cap; `selected` the report.
-              onClick={() => toggle(language.code)}
-              aria-disabled={notInstalled || atCap || undefined}
+              onClick={() => {
+                if (!busy) toggle(language.code);
+              }}
+              aria-disabled={busy || notInstalled || atCap || undefined}
               aria-pressed={active}
               title={
                 notInstalled

@@ -161,7 +161,9 @@ describe("every fixture: a deck PowerPoint's readers accept, one slide per page"
  * Word labels poppler's words with them, `./docx-run-style`). ADDITIVE: the
  * deck built from every fixture's scan must be the same, character for
  * character, with those fields stripped — and the fields must be there to
- * strip (a health check, so "unchanged" is not about nothing).
+ * strip (a health check, so "unchanged" is not about nothing). Since
+ * 2026-12-23 `./deck-paragraphs` reads `extent` to join a paragraph's lines;
+ * no fixture here holds a paragraph, so the rule still stands for them.
  */
 describe("run offsets leave PowerPoint's deck unchanged", () => {
   it.each(PPTX_FIDELITY_FIXTURES.map((build) => [build.name, build]))(
@@ -278,7 +280,12 @@ describe("pictures: each its own picture, where the page paints it", () => {
   });
 });
 
-describe("text: one box per line, at the line, in its size, weight and colour", () => {
+/**
+ * Until 2026-12-23 every line of every page was a box of its own. Since then a
+ * paragraph's lines share one that wraps (`deck-paragraphs.test.ts`); the
+ * lines of these pages are headings, captions and labels, which still do not.
+ */
+describe("text: a line on its own is a box, at the line, in its size, weight and colour", () => {
   it.each([
     ["imageCaptionPdf", imageCaptionPdf],
     ["vectorShapesPdf", vectorShapesPdf],
