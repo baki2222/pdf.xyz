@@ -229,6 +229,15 @@ describe("a part that is a dialog", () => {
     expect(document.activeElement).toBe(screen.getByText("larger"));
   });
 
+  it("closes at Escape itself, before the browser's close event", async () => {
+    await open(1);
+    const escape = new Event("cancel", { cancelable: true });
+    fireEvent(screen.getByRole("dialog"), escape);
+    expect(escape.defaultPrevented).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByText("larger"));
+  });
+
   it("the dialog that arrives finds the button that opened it", async () => {
     await open(1);
     retry().focus();

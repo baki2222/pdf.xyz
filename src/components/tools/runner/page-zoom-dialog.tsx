@@ -154,11 +154,11 @@ export function PageZoomDialog({
     };
   }, []);
 
-  const close = () => {
-    const dialog = dialogRef.current;
-    if (dialog?.open && typeof dialog.close === "function") dialog.close();
-    else closeRef.current();
-  };
+  // The caller takes the dialog away, and the cleanup above closes it. Not
+  // `dialog.close()` and its event: the browser gives the opener its focus
+  // first and sends `close` a moment later, so an opener pressed in between
+  // opened nothing (2026-12-23, `../lazy-part-dialog.tsx`).
+  const close = () => closeRef.current();
   const go = (to: number) => onIndex(Math.max(0, Math.min(count - 1, to)));
 
   return createPortal(

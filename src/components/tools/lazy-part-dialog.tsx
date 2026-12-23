@@ -27,6 +27,14 @@ function NoteDialog({
     <dialog
       ref={ref}
       aria-label="Not loaded"
+      // At Escape itself, not at the `close` event: the browser hides the
+      // dialog and gives the opener its focus first and sends the event a
+      // moment later, so an opener pressed in between opened nothing (27 of 90
+      // presses by script, 2026-12-23).
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
       onClose={onClose}
       onClick={(e) => e.target === e.currentTarget && onClose()}
       className="bg-panel rounded-panel backdrop:bg-scrim m-auto max-w-xs p-0"

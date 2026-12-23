@@ -186,15 +186,21 @@ async function openZoom(button: HTMLElement, title: string) {
 }
 
 /** Escape closes it, and focus goes back to the button that opened it. */
-async function closeBack(opener: HTMLElement) {
+function closeBack(opener: HTMLElement) {
   // jsdom's showModal moves no focus; a browser does. Move it in, so the
   // return below can fail.
   screen.getByRole("button", { name: "Close" }).focus();
   expect(document.activeElement).not.toBe(opener);
-  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), {
-    timeout: WAIT_MS,
-  });
+  const dialog = screen.getByRole<HTMLDialogElement>("dialog");
+  // As a browser does it: hidden at once, the `close` event a moment later.
+  dialog.close = () => {
+    dialog.removeAttribute("open");
+    setTimeout(() => dialog.dispatchEvent(new Event("close")));
+  };
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  // Gone at the press, not at that event: until 2026-12-23 it waited for it,
+  // and an opener pressed in between opened nothing.
+  expect(dialog.isConnected).toBe(false);
   expect(document.activeElement).toBe(opener);
 }
 
@@ -232,7 +238,7 @@ describe("Split · cut mode", () => {
     );
     const { width } = await openZoom(opener, "Page 2 of 3");
     expect(width).toBe(zoomWidth(102, 200));
-    await closeBack(opener);
+    closeBack(opener);
     expect(cut).toHaveAttribute("aria-pressed", before!);
     expect(box.value).toBe(typed);
     // The last page has no cut, and still has the enlarge button.
@@ -317,7 +323,7 @@ describe("PDF to PNG · select mode", () => {
     const opener = screen.getByRole("button", { name: zoomLabel(3) });
     const { width } = await openZoom(opener, "Page 3 of 3");
     expect(width).toBe(zoomWidth(103, 200));
-    await closeBack(opener);
+    closeBack(opener);
     expect(tile).toHaveAttribute("aria-pressed", before!);
   }, 30_000);
 });
@@ -360,7 +366,7 @@ describe("Rotate · the page as it will come out", () => {
       { name: "Page 1 of 3" },
       { timeout: WAIT_MS },
     );
-    await closeBack(opener);
+    closeBack(opener);
     expect(tile).toHaveAttribute("aria-pressed", before!);
   }, 30_000);
 });
@@ -397,7 +403,7 @@ describe("Organize · the new order", () => {
         ),
       { timeout: WAIT_MS },
     );
-    await closeBack(opener);
+    closeBack(opener);
     // The board did not move: page 2 still leads.
     expect(
       screen.getByRole("listitem", { name: "Page 2, position 1 of 3" }),
@@ -502,7 +508,7 @@ describe("Merge PDF, Arrange pages across files", () => {
         ),
       { timeout: WAIT_MS },
     );
-    await closeBack(opener);
+    closeBack(opener);
     // The grid did not move.
     expect(
       screen.getByRole("listitem", {
@@ -558,7 +564,7 @@ describe("Merge PDF, Arrange pages across files", () => {
         name: zoomLabel(i + 1),
       });
       await openZoom(opener, name);
-      await closeBack(opener);
+      closeBack(opener);
     }
   }, 60_000);
 });
@@ -648,7 +654,7 @@ describe("Merge PDF, an owner-opened file in Arrange pages", () => {
     );
     // A 612 x 792 page, from the decrypted bytes, turned: drawn landscape.
     expect(width).toBe(zoomWidth(792, 612));
-    await closeBack(opener);
+    closeBack(opener);
 
     const merge = screen.getByRole("button", { name: /^merge/i });
     await waitFor(() => expect(merge).toBeEnabled(), { timeout: WAIT_MS });
