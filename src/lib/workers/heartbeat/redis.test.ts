@@ -52,6 +52,7 @@ const CAPS: HeartbeatCapabilities = {
   epubAnchorLinks: true,
   pptExportOptions: true,
   pdfOpenPassword: true,
+  wordExportOptions: true,
   pptShowAndTemplateInputs: true,
   translateZipPageHeadings: true,
   pptxCommonSlideSize: true,

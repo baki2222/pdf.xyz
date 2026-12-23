@@ -17,6 +17,8 @@ import { fileInput, waitForHydration } from "./helpers";
  *    reader (pdf-to-text-options.test.ts);
  *  - #6: a page range reads only those pages; the marker line appears only
  *    when ticked.
+ *  - #7 (2026-12-23): the second download is the same text for Excel and
+ *    older Windows programs, with a byte order mark and CRLF line ends.
  */
 
 const RESULT_TIMEOUT = 60_000;
@@ -112,4 +114,31 @@ test("PDF to Text counts pages while it reads, and Cancel stops with no download
     { timeout: UI_TIMEOUT },
   );
   expect(downloads).toEqual([]);
+});
+
+test("PDF to Text saves a second TXT for Excel, marked UTF-8 with Windows line ends", async ({
+  page,
+}) => {
+  const cafe = `caf${String.fromCharCode(0xe9)}`;
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const sheet = doc.addPage([300, 300]);
+  sheet.drawText(cafe, { x: 20, y: 200, size: 12, font });
+  sheet.drawText("second line", { x: 20, y: 180, size: 12, font });
+  await open(page, "menu.pdf", await doc.save());
+  const plain = await extractAndDownload(page);
+  expect(plain).toBe(`${cafe}\nsecond line`);
+
+  const download = page.waitForEvent("download", { timeout: RESULT_TIMEOUT });
+  await page
+    .getByRole("button", { name: "TXT for Excel and older Windows" })
+    .click();
+  const saved = await download;
+  expect(saved.suggestedFilename()).toBe("menu-text-windows.txt");
+  expect(await readFile(await saved.path())).toEqual(
+    Buffer.concat([
+      Buffer.from([0xef, 0xbb, 0xbf]),
+      Buffer.from(`${cafe}\r\nsecond line`, "utf8"),
+    ]),
+  );
 });

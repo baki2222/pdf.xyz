@@ -472,18 +472,70 @@ async function noScripts(cdp: CdpConnection, sessionId: string): Promise<void> {
   );
 }
 
-/** `Page.printToPDF` as a stream, read in full within `maxBytes`. */
+/** Virtual time given at once to a page still loading while it is printed. */
+const LOAD_SLICE_MS = 50;
+/** Real time between two slices: a load waits on other processes, not on the page's clock. */
+const LOAD_SLICE_WAIT_MS = 20;
+
+/** A page's clock, as a print needs it. */
+interface PageClock {
+  /** Has the main frame started loading and not stopped? */
+  isLoading: () => boolean;
+  /** Give the page this much virtual time; resolves once it is spent. */
+  spend: (ms: number) => Promise<void>;
+}
+
+/** The frames loading now, by id. Told only of sessions with `Page.enable`. */
+function watchLoadingFrames(cdp: CdpConnection): ReadonlySet<string> {
+  const loading = new Set<string>();
+  cdp.on(({ method, params }) => {
+    const { frameId } = params as { frameId?: string };
+    if (!frameId) return;
+    if (method === "Page.frameStartedLoading") loading.add(frameId);
+    else if (method === "Page.frameStoppedLoading") loading.delete(frameId);
+  });
+  return loading;
+}
+
+/**
+ * `Page.printToPDF` as a stream, read in full within `maxBytes`.
+ *
+ * THE CLOCK RUNS WHILE A LOADING PAGE IS PRINTED (2026-12-23). Chromium holds
+ * a print until the page has loaded, and a spent budget leaves the page's
+ * clock STOPPED, so a load that outlasts the budget never finished and the
+ * print was never answered: the job ran into its deadline. A budget pauses
+ * for a pending fetch, but not while a fetched frame is still being set up,
+ * so a page with an `<iframe>` or `<object>` met it by chance.
+ *
+ * The print is asked for at once, never held until the load ends: a page
+ * whose script writes into a frame and does not close it counts as loading
+ * for ever, and Chromium prints it anyway.
+ */
 async function printToPdf(
   cdp: CdpConnection,
   sessionId: string,
   params: Record<string, unknown>,
   maxBytes: number,
+  clock: PageClock,
 ): Promise<Uint8Array> {
-  const { stream } = await cdp.send<{ stream: string }>(
-    "Page.printToPDF",
-    { ...params, transferMode: "ReturnAsStream" },
-    sessionId,
-  );
+  let answered = false;
+  const printing = cdp
+    .send<{ stream: string }>(
+      "Page.printToPDF",
+      { ...params, transferMode: "ReturnAsStream" },
+      sessionId,
+    )
+    .finally(() => (answered = true));
+  const keepClockRunning = async () => {
+    for (;;) {
+      await new Promise((resolve) => setTimeout(resolve, LOAD_SLICE_WAIT_MS));
+      if (answered) return;
+      if (clock.isLoading()) await clock.spend(LOAD_SLICE_MS);
+    }
+  };
+  // Rejects only when the connection closes, which rejects the print too.
+  keepClockRunning().catch(() => {});
+  const { stream } = await printing;
   const chunks: Buffer[] = [];
   let size = 0;
   for (;;) {
@@ -657,6 +709,7 @@ export function createNativeChromiumPdfRunner(
 
     let budgetExpired: () => void = () => {};
     let pageSession = "";
+    const loading = watchLoadingFrames(cdp);
     /**
      * Give the page `ms` of virtual time — paused while its fetches are
      * pending — and wait until Chromium says it is spent.
@@ -897,6 +950,7 @@ export function createNativeChromiumPdfRunner(
       pageSession,
       plan.printParams(contentHeight),
       config.maxOutputBytes,
+      { isLoading: () => loading.has(mainFrameId), spend: spendVirtualTime },
     );
   }
 
@@ -925,6 +979,7 @@ export function createNativeChromiumPdfRunner(
     pkg: DocumentPackage,
   ): Promise<Uint8Array[]> {
     const budgets = new Map<string, () => void>();
+    const loading = watchLoadingFrames(cdp);
     /** Documents to serve as HTML: their XML parse failed. By `URL.href`. */
     const servedAsHtml = new Set<string>();
     const hrefOf = (url: string) => {
@@ -1017,26 +1072,29 @@ export function createNativeChromiumPdfRunner(
           { ...doc.viewport, deviceScaleFactor: 1, mobile: false },
           sessionId,
         );
-      const nav = await cdp.send<{ errorText?: string }>(
+      const nav = await cdp.send<{ frameId: string; errorText?: string }>(
         "Page.navigate",
         { url: doc.url },
         sessionId,
       );
       if (nav.errorText) throw new Error(`navigation failed: ${nav.errorText}`);
-      const budget = new Promise<void>((resolve) =>
-        budgets.set(sessionId, resolve),
-      );
-      await cdp.send(
-        "Emulation.setVirtualTimePolicy",
-        {
-          policy: "pauseIfNetworkFetchesPending",
-          budget: VIRTUAL_TIME_BUDGET_MS,
+      const clock: PageClock = {
+        isLoading: () => loading.has(nav.frameId),
+        spend: async (ms) => {
+          const spent = new Promise<void>((resolve) =>
+            budgets.set(sessionId, resolve),
+          );
+          await cdp.send(
+            "Emulation.setVirtualTimePolicy",
+            { policy: "pauseIfNetworkFetchesPending", budget: ms },
+            sessionId,
+          );
+          await spent;
+          budgets.delete(sessionId);
         },
-        sessionId,
-      );
-      await budget;
-      budgets.delete(sessionId);
-      return { targetId, sessionId };
+      };
+      await clock.spend(VIRTUAL_TIME_BUDGET_MS);
+      return { targetId, sessionId, clock };
     };
     /** True when Chromium's XML parser rejected the loaded document. */
     const xmlParseFailed = async (sessionId: string) => {
@@ -1059,11 +1117,11 @@ export function createNativeChromiumPdfRunner(
       // A document the package cannot serve would print as an empty 404.
       if (!pkg.serve(doc.url))
         throw new Error("a document of the package could not be served");
-      let { targetId, sessionId } = await load(doc);
+      let { targetId, sessionId, clock } = await load(doc);
       if (await xmlParseFailed(sessionId)) {
         await cdp.send("Target.closeTarget", { targetId }).catch(() => {});
         servedAsHtml.add(hrefOf(doc.url));
-        ({ targetId, sessionId } = await load(doc));
+        ({ targetId, sessionId, clock } = await load(doc));
         if (await xmlParseFailed(sessionId))
           throw new Error(
             "a document of the package could not be parsed as XML or HTML",
@@ -1074,6 +1132,7 @@ export function createNativeChromiumPdfRunner(
         sessionId,
         doc.printParams,
         config.maxOutputBytes - total,
+        clock,
       );
       if (bytes.byteLength === 0 || !looksLikePdf(bytes))
         throw new Error("Chromium produced no usable PDF output.");

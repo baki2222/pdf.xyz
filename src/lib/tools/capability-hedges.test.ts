@@ -753,6 +753,14 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     subject: /(?:^|[\s(])\.ppsx\b|\bshow or template\b/i,
     catalogueCopy: true,
   },
+  wordExportOptions: {
+    // Added 2026-12-23 with the key (audit wave 2 word-to-pdf#7): the
+    // sentences that offer a tagged PDF or PDF/A-2b from a Word document.
+    // TRUE: stated with no hedge, because the publish workflow ships the
+    // worker image with the page (the property `pptExportOptions` argues).
+    subject: /\bTagged PDF\b/,
+    catalogueCopy: true,
+  },
   pptExportOptions: {
     // Added 2026-11-29 with the key (audit wave 2 powerpoint-to-pdf#3). The
     // sentences that name the two boxes: "Include speaker notes" and

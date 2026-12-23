@@ -4346,6 +4346,7 @@
         "Common questions",
         "Excel and PowerPoint files",
         "How the PDF is laid out",
+        "Links, bookmarks and tagged PDFs",
         "Related guides",
         "Step by step",
         "Tools used in this guide"
@@ -5156,7 +5157,7 @@
     },
     "guides/how-to-extract-images-from-a-pdf.html": {
       "title": "How to extract images from a PDF — pdf.xyz",
-      "description": "Save the pictures embedded in a PDF at their original resolution, JPEGs byte for byte and other images as lossless PNGs, right in your browser.",
+      "description": "Save the pictures embedded in a PDF at their original resolution: JPEGs byte for byte, scans and other images as PNGs, right in your browser.",
       "canonical": "https://pdf.xyz/guides/how-to-extract-images-from-a-pdf",
       "robots": "index, follow",
       "h1": ["How to extract images from a PDF"],
@@ -6093,13 +6094,14 @@
     },
     "guides/how-to-make-an-electronic-signature.html": {
       "title": "Make an electronic signature: draw, type or use a photo — pdf.xyz",
-      "description": "Draw or type your signature, or use a photo of it with the paper made see-through, keep it in your browser for next time, and place it on a PDF.",
+      "description": "Draw or type your signature, or use a photo of it with the paper made see-through, then place it on a PDF or download it as a transparent PNG.",
       "canonical": "https://pdf.xyz/guides/how-to-make-an-electronic-signature",
       "robots": "index, follow",
       "h1": ["Make an electronic signature: draw, type or use a photo"],
       "h2": [
         "Clean up a photo of your signature",
         "Common questions",
+        "Download it as an image",
         "Draw, type or use a picture",
         "Keep it for next time",
         "Related guides",
@@ -7618,12 +7620,13 @@
     },
     "guides/how-to-scan-documents-to-pdf-with-your-phone.html": {
       "title": "How to scan documents to PDF with your phone camera — pdf.xyz",
-      "description": "Photograph paper pages with your phone's camera and save them as one PDF, with a clean-up that makes the paper white. Made in your browser, no app needed.",
+      "description": "Photograph paper pages with your phone's camera and save them as one PDF, straightened and with the paper made white. Made in your browser, no app needed.",
       "canonical": "https://pdf.xyz/guides/how-to-scan-documents-to-pdf-with-your-phone",
       "robots": "index, follow",
       "h1": ["How to scan documents to PDF with your phone camera"],
       "h2": [
         "Common questions",
+        "Crop and straighten a page",
         "Original, Document or Black & white",
         "Page size and sharpness",
         "Related guides",
@@ -11706,7 +11709,7 @@
     },
     "tools/extract-images.html": {
       "title": "Extract Images from PDF at Original Resolution — pdf.xyz",
-      "description": "Pull the embedded images out of a PDF at native resolution: JPEGs saved byte-for-byte, RGB and grayscale images as lossless PNGs. Runs in your browser.",
+      "description": "Pull the embedded images out of a PDF at native resolution: JPEGs saved byte for byte, scans and other images as PNGs. Runs in your browser, with no upload.",
       "canonical": "https://pdf.xyz/tools/extract-images",
       "robots": "index, follow",
       "h1": ["Extract Images"],
@@ -15875,7 +15878,7 @@
     },
     "tools/scan-to-pdf.html": {
       "title": "Scan to PDF — Phone Camera Scanner, No Upload — pdf.xyz",
-      "description": "Photograph paper pages with your phone's camera and save them as one PDF, with a Document or Black & white clean-up. Runs in your browser; nothing uploads.",
+      "description": "Photograph paper pages, crop and straighten them, and save one PDF with a Document or Black & white clean-up. Runs in your browser; nothing uploads.",
       "canonical": "https://pdf.xyz/tools/scan-to-pdf",
       "robots": "index, follow",
       "h1": ["Scan to PDF"],

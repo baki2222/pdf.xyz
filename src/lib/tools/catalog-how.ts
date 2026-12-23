@@ -51,8 +51,8 @@ export const TOOL_HOW: Readonly<Record<string, readonly string[]>> = {
   ],
   "extract-images": [
     "Add your PDF — every page is scanned for embedded images, right in your browser.",
-    "Embedded JPEGs are saved as-is; RGB and grayscale images are rebuilt losslessly as PNGs at native size.",
-    "Download the images individually or as one ZIP; anything in an unsupported format is listed as skipped.",
+    "Embedded JPEGs are saved as-is; other images, scans in JPEG 2000 or fax formats included, are saved as PNGs.",
+    "Download the images individually or as one ZIP; anything that can't be read is listed as skipped.",
   ],
   "compress-pdf": [
     "Add your PDF — it's analyzed privately, right in your browser.",
@@ -136,7 +136,7 @@ export const TOOL_HOW: Readonly<Record<string, readonly string[]>> = {
     "Pick your PDF — it stays on your device.",
     "Select Extract text.",
     "Preview the extracted text on the page.",
-    "Download it as a .txt file.",
+    "Download it as a .txt file, or as one for Excel and older Windows.",
   ],
   "edit-pdf": [
     "Open your PDF — every page is shown as your viewer shows it.",
@@ -190,7 +190,7 @@ export const TOOL_HOW: Readonly<Record<string, readonly string[]>> = {
   // are what it renders; these are the catalogue's short form of them.
   "scan-to-pdf": [
     "Take a photo of each page with your phone's camera, or add photos you already have — they stay on your device.",
-    "Put the pages in order, rotate any that came out sideways, and pick Original, Document or Black & white for every page or one page at a time.",
+    "Put the pages in order, rotate any that came out sideways, crop and straighten any shot at an angle, and pick Original, Document or Black & white for every page or one page at a time.",
     "Choose the page size, margin and orientation, then create and download one PDF.",
   ],
   // Two files, in an order that matters: the comparison reports lines only

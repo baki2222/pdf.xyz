@@ -201,9 +201,17 @@ describe("the production proof asks every PDF/A artifact the engine's question",
       // level it named: `pdfaLevelProofVerdict` calls `inspectPdfAMarkers`
       // with that level's part (held behaviourally in level-proof.test.ts). A spec the web
       // tier must refuse at creation downloads nothing, so has no verify.
+      // Since 2026-12-23 (audit wave 2 pdf-to-pdfa#7) neither does one whose
+      // job must FAIL: a cut-off PDF. Its `expect` must accept no output, or
+      // the exemption would let an artifact through unjudged.
+      const failing = mine.filter((s) => hasProp(s.node, "expectFailure"));
+      for (const spec of failing)
+        expect(spec.node.getText(file)).toContain("expect: () => false");
+      const downloads = mine.filter(
+        (s) => !hasProp(s.node, "refusedAtCreate") && !failing.includes(s),
+      );
       let plain = 0;
-      for (const spec of mine) {
-        if (hasProp(spec.node, "refusedAtCreate")) continue;
+      for (const spec of downloads) {
         const text = verifyOf(spec.node)?.initializer.getText(file);
         if (text === "proveDeclaredPdfA") {
           plain++;
@@ -218,9 +226,8 @@ describe("the production proof asks every PDF/A artifact the engine's question",
         "the default-level proof still asks proveDeclaredPdfA",
       ).toBe(1);
       if (
-        mine.some(
+        downloads.some(
           (s) =>
-            !hasProp(s.node, "refusedAtCreate") &&
             verifyOf(s.node)?.initializer.getText(file) !== "proveDeclaredPdfA",
         )
       )

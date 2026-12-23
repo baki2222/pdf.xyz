@@ -95,6 +95,7 @@ const SPEC = {
     epubAnchorLinks: true,
     pptExportOptions: true,
     pdfOpenPassword: true,
+    wordExportOptions: true,
     pptShowAndTemplateInputs: true,
     translateZipPageHeadings: true,
     pptxCommonSlideSize: true,

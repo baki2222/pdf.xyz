@@ -19,8 +19,8 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 /**
  * Pull every image out of one file: the single-file panel's own extractor
  * (loaded when the work starts, as there), its file names and its ZIP name.
- * A file with none is a finished row with a note; images in a format the
- * tool does not recover are counted on the row, never faked.
+ * A file with none is a finished row with a note; images the tool could not
+ * read are counted on the row, never faked.
  */
 export async function extractOneFile({
   file,
@@ -32,13 +32,13 @@ export async function extractOneFile({
   const notes = [
     images.length === 0
       ? skipped.length > 0
-        ? `${EXTRACT_BATCH_NONE}: its images are in formats this tool doesn't recover yet`
+        ? `${EXTRACT_BATCH_NONE}: it has images, but none could be read. Open it on its own for the reasons`
         : EXTRACT_BATCH_NONE
       : skipped.length > 0
-        ? `${plural(skipped.length, "image")} skipped, in formats this tool doesn't recover yet: open it on its own for the list`
+        ? `${plural(skipped.length, "image")} skipped: open it on its own for the reasons`
         : "",
     altered > 0
-      ? `${plural(altered, "image")} could not keep ${altered === 1 ? "its" : "their"} transparency: open it on its own for which`
+      ? `${plural(altered, "image")} saved with a caveat, such as lost transparency or CMYK turned into RGB: open it on its own for which`
       : "",
   ].filter(Boolean);
   return {

@@ -40,6 +40,12 @@ const OUTPUT_TTL = DEFAULT_RETENTION.outputTtlMinutes;
  *    PDF_NEEDS_PASSWORD_MESSAGE (text-load-errors.test.ts). This said every
  *    encrypted file was refused until then; encryption-claims.test.ts now
  *    holds the page to the runner's reader.
+ *  - comments (ADDED 2026-12-23): getTextContent returns page text only. A
+ *    sticky note's words and a text box annotation's are not extracted;
+ *    pdf-to-text-options.test.ts builds both beside page text.
+ *  - Excel (MEASURED 2026-12-23, Excel 16.0 on Windows, File > Open): the
+ *    plain TXT showed an accented letter and Bengali as wrong letters, and the
+ *    second download (windowsText: byte order mark, CRLF) showed both right.
  *  - OCRmyPDF runs without --force-ocr (ocr-native.ts), so OCR PDF cannot
  *    re-read pages that already carry a (garbled) text layer: the FAQ must not
  *    offer OCR as the fix for fonts with no Unicode map.
@@ -112,7 +118,7 @@ const content: ToolContent = {
     },
     {
       title: "Download TXT",
-      body: 'The button shows the size of the file it will save, named after your PDF with "-text.txt" on the end. "Start over" clears the page for another document.',
+      body: 'The button shows the size of the file it will save, named after your PDF with "-text.txt" on the end. "TXT for Excel and older Windows" saves the same text for programs that show accented letters or other scripts wrongly. "Start over" clears the page for another document.',
     },
   ],
 
@@ -122,8 +128,8 @@ const content: ToolContent = {
       a: `No page of the PDF has stored characters, usually because the pages are scans or photos, or the lettering was converted to outlines. OCR PDF can recognise the words and return a searchable PDF, a .txt file, or both, but it is not local: the file goes over TLS to pdf.xyz's secure server, the input is deleted when the job finishes, and the download link expires after ${OUTPUT_TTL} minutes.`,
     },
     {
-      q: "Are columns, tables and spacing kept?",
-      a: "A new line on the page becomes a new line in the file; horizontal alignment is lost. Columns and table cells come out as plain text, split by spaces and line breaks, and a page stored a column at a time comes out a column at a time. For a grid you can sort and sum, Extract Tables returns a ZIP of per-table CSV files plus one Excel workbook; it runs on our secure server, so that document is uploaded.",
+      q: "Are columns, tables, spacing and comments kept?",
+      a: "A new line on the page becomes a new line in the file; horizontal alignment is lost. Columns and table cells come out as plain text, split by spaces and line breaks, and a page stored a column at a time comes out a column at a time. For a grid you can sort and sum, Extract Tables returns a ZIP of per-table CSV files plus one Excel workbook; it runs on our secure server, so that document is uploaded. Comments, sticky notes and text boxes added as annotations sit on top of the page and are not part of its text, so they are left out.",
     },
     {
       q: "Why are my form entries missing from the text?",
@@ -134,8 +140,8 @@ const content: ToolContent = {
       a: "Not one that needs a password to open: it stops while loading with a message saying it is password-protected. Unlock PDF removes that password if you enter it, but it runs on pdf.xyz's secure server, so the file and the password are uploaded. A PDF that opens without a password, even one whose author set it to forbid copying, is read like any other file.",
     },
     {
-      q: "Will the text be readable in other languages and scripts?",
-      a: "The file is UTF-8 with Unix-style line breaks, so any script comes through as long as the PDF maps its glyphs back to Unicode. Fonts embedded without that map give wrong characters or none, and this tool cannot repair them.",
+      q: "Will accented letters and other scripts come out right?",
+      a: "Download TXT saves UTF-8 with Unix-style line breaks, so any script comes through as long as the PDF maps its glyphs back to Unicode. Fonts embedded without that map give wrong characters or none, and this tool cannot repair them. If the letters are right in the preview but wrong in Excel or an older Windows program, that program is reading the file as an older character set: use “TXT for Excel and older Windows”, which is the same text with a UTF-8 marker at the start and Windows line breaks. For a script or a search index, keep Download TXT, which has no marker.",
     },
     {
       q: "Does a PDF from Redact PDF still have text to extract?",

@@ -233,6 +233,11 @@ export interface WorkerStatus {
    * panels show the PDF password field only when true.
    */
   pdfOpenPassword?: boolean;
+  /**
+   * Word to PDF's PDF type (audit wave 2 word-to-pdf#7): the panel offers
+   * the list only when true.
+   */
+  wordExportOptions?: boolean;
 }
 
 const NO_COMPRESS: CompressCapability = {
@@ -438,6 +443,8 @@ export function buildWorkerStatus(
     workerObserved === true && workerPanelFlags.pptExportOptions === true;
   const pdfOpenPassword =
     workerObserved === true && workerPanelFlags.pdfOpenPassword === true;
+  const wordExportOptions =
+    workerObserved === true && workerPanelFlags.wordExportOptions === true;
 
   if (mode === "local-dev") {
     const engines = DEEP_COMPRESSION_TOOLS.filter((tool) => tools?.[tool]);
@@ -471,6 +478,7 @@ export function buildWorkerStatus(
       sheetPageSetupAnyFormat,
       pptExportOptions,
       pdfOpenPassword,
+      wordExportOptions,
     };
   }
 
@@ -504,6 +512,7 @@ export function buildWorkerStatus(
       sheetPageSetupAnyFormat,
       pptExportOptions,
       pdfOpenPassword,
+      wordExportOptions,
     };
   }
 
@@ -539,5 +548,6 @@ export function buildWorkerStatus(
     sheetPageSetupAnyFormat,
     pptExportOptions,
     pdfOpenPassword,
+    wordExportOptions,
   };
 }

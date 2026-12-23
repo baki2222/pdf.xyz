@@ -406,8 +406,10 @@ function documentLeaves(node: TS.Node): boolean {
  * `getDocument` is classified by the PROPERTY that makes pdfjs fetch: the
  * options it spreads carry a non-null `cMapUrl` (character maps — fetched when
  * a font is loaded, so only when the declaration evaluates page content) and
- * `wasmUrl` (image decoders — reached only when the declaration renders a
- * page). Unset those options and the classes go away with them. A document
+ * `wasmUrl` (image decoders — "image-decoder" when the declaration renders a
+ * page, "picture-decoder" when it reads decoded images out of `page.objs`, as
+ * Extract Images does since 2026-12-23). Unset those options, or override one with `undefined`
+ * after the spread, and the class goes away with it. A document
  * that is evaluated nowhere here but LEAVES the declaration is unclassified.
  */
 function sitesIn(id: NodeId): Site[] {
@@ -415,6 +417,7 @@ function sitesIn(id: NodeId): Site[] {
   if (!node) return [];
   const found: Site[] = [];
   let renders = false;
+  let readsPictures = false;
   let evaluates = false;
   const scan = (n: TS.Node): void => {
     if (
@@ -425,6 +428,13 @@ function sitesIn(id: NodeId): Site[] {
       evaluates = true;
       if (n.expression.name.text === "render") renders = true;
     }
+    if (
+      ts.isPropertyAccessExpression(n) &&
+      n.name.text === "get" &&
+      ts.isPropertyAccessExpression(n.expression) &&
+      n.expression.name.text === "objs"
+    )
+      readsPictures = true;
     ts.forEachChild(n, scan);
   };
   scan(node);
@@ -458,11 +468,37 @@ function sitesIn(id: NodeId): Site[] {
               ts.isIdentifier(p.expression) &&
               p.expression.text === "PDFJS_DOCUMENT_DEFAULTS",
           );
+        const unset = (name: string) =>
+          !!opts &&
+          ts.isObjectLiteralExpression(opts) &&
+          opts.properties.some(
+            (p) =>
+              ts.isPropertyAssignment(p) &&
+              p.name.getText() === name &&
+              p.initializer.getText() === "undefined",
+          );
         const classes: MidRunFetch[] = [];
-        if (spreadsDefaults && PDFJS_DOCUMENT_DEFAULTS.cMapUrl && evaluates)
+        if (
+          spreadsDefaults &&
+          PDFJS_DOCUMENT_DEFAULTS.cMapUrl &&
+          evaluates &&
+          !unset("cMapUrl")
+        )
           classes.push("character-map");
-        if (spreadsDefaults && PDFJS_DOCUMENT_DEFAULTS.wasmUrl && renders)
+        if (
+          spreadsDefaults &&
+          PDFJS_DOCUMENT_DEFAULTS.wasmUrl &&
+          renders &&
+          !unset("wasmUrl")
+        )
           classes.push("image-decoder");
+        if (
+          spreadsDefaults &&
+          PDFJS_DOCUMENT_DEFAULTS.wasmUrl &&
+          readsPictures &&
+          !unset("wasmUrl")
+        )
+          classes.push("picture-decoder");
         found.push({
           id,
           text: n.getText(),
@@ -601,6 +637,8 @@ describe("the fetch-site graph is healthy", () => {
     expect(has("pdf-to-jpg")).toEqual(["character-map", "image-decoder"]);
     expect(has("pdf-to-text")).toEqual(["character-map"]);
     expect(has("text-to-pdf")).toEqual(["drawing-font"]);
+    // Decodes single pictures and reads no text: the decoder alone.
+    expect(has("extract-images")).toEqual(["picture-decoder"]);
     // Negative control: Compress is pdf-lib alone. (It was Split until
     // 2026-10-25, when "By text" began reading pages through pdf.js — which
     // this walk saw at once, so Split now reaches the character map. On

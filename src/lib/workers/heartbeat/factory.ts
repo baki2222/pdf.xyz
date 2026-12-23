@@ -560,6 +560,8 @@ export const WORKER_PANEL_FLAGS = [
   // Audit wave 2 pdf-to-word#8, pdf-to-powerpoint#7, extract-tables#6: the
   // PDF password field of the four conversions, and the job route's gate.
   "pdfOpenPassword",
+  // Audit wave 2 word-to-pdf#7: the Office panel's PDF type list for Word.
+  "wordExportOptions",
 ] as const;
 export type WorkerPanelFlag = (typeof WORKER_PANEL_FLAGS)[number];
 

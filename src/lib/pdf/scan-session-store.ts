@@ -2,6 +2,7 @@ import {
   SCAN_SESSION_DB_NAME,
   SCAN_SESSION_LIFETIME_MS,
 } from "./scan-session-key";
+import type { ScanCorners } from "./scan-perspective";
 
 /**
  * Scan to PDF's session safety (audit scan-to-pdf#4, 2026-11-29).
@@ -26,9 +27,11 @@ import {
  * refuses (a private window, a full disk), so the tool works without it.
  *
  * Two stores: `photos` (one record per photo: its id, file and name) and
- * `meta` (the page order and each page's quarter turns, one record, and the
- * time of the last change, another). A photo
- * the order does not name is left over from a removed page and is not read.
+ * `meta` (the page order with each page's quarter turns and its corners, if
+ * it was cropped, one record, and the time of the last change, another). A
+ * photo the order does not name is left over from a removed page and is not
+ * read. A scan kept before pages had corners (2026-12-23) has none in its
+ * order and reads as uncropped; the database version did not change.
  */
 
 /** The most pages one scan holds. */
@@ -59,6 +62,8 @@ export interface ScanSessionPhoto {
   id: string;
   file: File;
   turns: ScanTurns;
+  /** Where the page is in the photo; absent, the whole photo is the page. */
+  corners?: ScanCorners;
 }
 
 interface StoredPhoto {
@@ -143,7 +148,11 @@ export async function syncScanSession(
     }
     for (const id of removed) store.delete(id);
     meta.put(
-      photos.map((p) => ({ id: p.id, turns: p.turns })),
+      photos.map((p) => ({
+        id: p.id,
+        turns: p.turns,
+        ...(p.corners ? { corners: p.corners } : {}),
+      })),
       ORDER_KEY,
     );
     meta.put(now, SAVED_AT_KEY);
@@ -163,7 +172,7 @@ export async function readScanSession(
   factory: IDBFactory | undefined = browserFactory(),
   now: number = Date.now(),
 ): Promise<ScanSessionPhoto[]> {
-  let order: { id: string; turns: ScanTurns }[] = [];
+  let order: Pick<ScanSessionPhoto, "id" | "turns" | "corners">[] = [];
   let records: StoredPhoto[] = [];
   let savedAt: unknown;
   const ok = await inTransaction(factory, "readonly", (store, meta) => {
@@ -190,14 +199,23 @@ export async function readScanSession(
     return [];
   }
   const byId = new Map(records.map((r) => [r.id, r]));
-  return order.flatMap(({ id, turns }) => {
+  return order.flatMap(({ id, turns, corners }) => {
     const r = byId.get(id);
     if (!r) return [];
     const file = new File([r.blob], r.name, {
       type: r.type,
       lastModified: r.lastModified,
     });
-    return [{ id, file, turns: ([0, 1, 2, 3] as const)[turns & 3]! }];
+    return [
+      {
+        id,
+        file,
+        turns: ([0, 1, 2, 3] as const)[turns & 3]!,
+        // Checked where they are used (`isUsableCorners`, in the chunk that
+        // loads with the first cropped page), not here.
+        ...(corners ? { corners } : {}),
+      },
+    ];
   });
 }
 

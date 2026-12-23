@@ -5,6 +5,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
 import { BLUE, bmpOf } from "../src/tests/image-format-fixtures";
 import { injectAxe } from "./axe-inject";
+import { SCAN_SESSION_DB_NAME } from "../src/lib/pdf/scan-session-key";
 import { fileInput, uploadFiles, waitForHydration } from "./helpers";
 
 /**
@@ -38,6 +39,34 @@ async function violations(page: Page): Promise<string[]> {
     });
     return r.violations.map((v) => `${v.id} (${v.nodes.length})`);
   });
+}
+
+/** Every photo record in the session database, read by the browser itself. */
+function storedPhotos(page: Page): Promise<number> {
+  return page.evaluate(
+    (name) =>
+      new Promise<number>((resolve, reject) => {
+        const open = indexedDB.open(name);
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          if (!db.objectStoreNames.contains("photos")) {
+            db.close();
+            return resolve(0);
+          }
+          const count = db
+            .transaction("photos", "readonly")
+            .objectStore("photos")
+            .count();
+          count.onsuccess = () => {
+            db.close();
+            resolve(count.result);
+          };
+          count.onerror = () => reject(count.error);
+        };
+      }),
+    SCAN_SESSION_DB_NAME,
+  );
 }
 
 async function pdfFile(pages: number): Promise<string> {
@@ -81,6 +110,9 @@ test("Scan to PDF offering an unfinished scan back", async ({ page }) => {
   await expect(page.locator("[data-scan-page]")).toHaveCount(1, {
     timeout: UI_TIMEOUT,
   });
+  // The photo is on the page before it is in the browser's storage: a reload
+  // in between offers nothing (3 of 12 runs, 2026-12-22).
+  await expect.poll(() => storedPhotos(page), { timeout: UI_TIMEOUT }).toBe(1);
   await page.reload();
   await expect(
     page.getByRole("button", { name: "Restore 1 photo" }),

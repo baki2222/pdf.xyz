@@ -15,9 +15,11 @@
  *    paper. The window is an eighth of the image's width, so a thumbnail and
  *    the full photo threshold the same way.
  *
- * There is no automatic page-edge detection or perspective correction: the
- * photo is used as framed. `scan-to-pdf.test.ts` holds each filter to what it
- * claims (one channel; only 0 and 255; an uneven background read as paper).
+ * The filters run last, on the page as it will be saved: cropping to the
+ * page's corners and straightening it (`./scan-perspective`) come first, so a
+ * dark desk outside the page does not set "document"'s range.
+ * `scan-to-pdf.test.ts` holds each filter to what it claims (one channel;
+ * only 0 and 255; an uneven background read as paper).
  */
 
 export type ScanEnhancement = "original" | "document" | "bw";

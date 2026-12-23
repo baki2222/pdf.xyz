@@ -665,6 +665,19 @@ export interface HeartbeatCapabilities {
    */
   readonly pdfOpenPassword: boolean;
   /**
+   * This image's Word to PDF writes a tagged PDF or PDF/A-2b when the job's
+   * PDF type asks for one (audit wave 2 word-to-pdf#7,
+   * `office-conversion/word-export.ts`). An older image ignores the option
+   * and returns an ordinary PDF.
+   *
+   * PROVEN AT START-UP (`office-conversion/word-export-capability.ts`,
+   * `provesWordExportOptions`): each choice through the executor's order
+   * starts soffice (a recording stand-in) with exactly its Writer target, a
+   * PDF/A that declares nothing is not delivered, no choice is plain `pdf`,
+   * an unknown value no start. The absence parses as `false`.
+   */
+  readonly wordExportOptions: boolean;
+  /**
    * This image's EPUB to PDF points a link or bookmark that names a
    * `#fragment` in another chapter file (a footnote, an endnote, a heading
    * the contents lists) at the page where that element prints (audit wave 2

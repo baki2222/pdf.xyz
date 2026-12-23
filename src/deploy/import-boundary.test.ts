@@ -130,6 +130,9 @@ const ALLOWED = new Set(
     // proved-capability table and tests.
     "src/lib/workers/office-conversion/slide-inputs-capability.ts",
     "src/lib/workers/office-conversion/slide-export-capability.ts",
+    // Word to PDF's PDF type proof (2026-12-23, audit wave 2 word-to-pdf#7):
+    // the same recording stand-in for soffice, reached the same way.
+    "src/lib/workers/office-conversion/word-export-capability.ts",
     // OCR PDF's owner-password proof (2026-11-17, competitor-audit backlog
     // #11): it builds the image's own OCR runner (`ocr-native`) and qpdf
     // runner (`pdf-security/native`) around recording stand-ins for the two

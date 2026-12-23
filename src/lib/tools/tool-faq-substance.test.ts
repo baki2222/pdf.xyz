@@ -103,6 +103,8 @@ import {
 import { applyFormValues, inspectFormFields } from "@/lib/pdf/forms";
 import { createFormFields } from "@/lib/pdf/create-forms";
 import { extractPdfImages } from "@/lib/pdf/extract-images";
+import { CODEC_IMAGES, codecPdf } from "@/tests/codec-image-fixtures";
+import { nodeAssetOptions } from "@/tests/pdf-image-decode";
 import { embedRasterImage } from "@/lib/pdf/pdf-lib";
 import { compareExtractedPdfText } from "@/components/tools/runner/compare/compare-result";
 import { joinPageTexts, type ExtractedPdfText } from "@/lib/pdf/text";
@@ -1958,47 +1960,7 @@ describe("the remaining in-browser tools answer what their engines do", () => {
       build: (ctx: PDFContext) => PDFRawStream;
     }[] = [
       {
-        named: "JPEG 2000",
-        reason: /^JPEG 2000/,
-        build: (ctx) =>
-          imageStream(ctx, {
-            ColorSpace: "DeviceRGB",
-            BitsPerComponent: 8,
-            Filter: "JPXDecode",
-          }),
-      },
-      {
-        named: "CCITT",
-        reason: /^CCITT/,
-        build: (ctx) =>
-          imageStream(ctx, {
-            ColorSpace: "DeviceGray",
-            BitsPerComponent: 1,
-            Filter: "CCITTFaxDecode",
-          }),
-      },
-      {
-        named: "JBIG2",
-        reason: /^JBIG2/,
-        build: (ctx) =>
-          imageStream(ctx, {
-            ColorSpace: "DeviceGray",
-            BitsPerComponent: 1,
-            Filter: "JBIG2Decode",
-          }),
-      },
-      {
-        named: "CMYK",
-        reason: /^CMYK/,
-        build: (ctx) =>
-          imageStream(ctx, {
-            ColorSpace: "DeviceCMYK",
-            BitsPerComponent: 8,
-            Filter: "FlateDecode",
-          }),
-      },
-      {
-        named: "palette images built on them",
+        named: "palette images built on them or on CMYK",
         reason: /^Indexed \(palette\) image over DeviceCMYK/,
         build: (ctx) => {
           const s = imageStream(ctx, { BitsPerComponent: 8 });
@@ -2008,6 +1970,28 @@ describe("the remaining in-browser tools answer what their engines do", () => {
           );
           return s;
         },
+      },
+      {
+        named: "spot-colour",
+        reason: /Separation/,
+        build: (ctx) => {
+          const s = imageStream(ctx, { BitsPerComponent: 8 });
+          s.dict.set(
+            PDFName.of("ColorSpace"),
+            ctx.obj(["Separation", "Gold", "DeviceCMYK", {}]),
+          );
+          return s;
+        },
+      },
+      {
+        named: "stencil masks",
+        reason: /^Stencil image mask/,
+        build: (ctx) => imageStream(ctx, { ImageMask: true }),
+      },
+      {
+        named: "cannot be decoded",
+        reason: /^JPEG 2000 image could not be decoded/,
+        build: (ctx) => imageStream(ctx, { Filter: "JPXDecode" }),
       },
     ];
     const tool = mounting("extract-images")[0]!;
@@ -2025,6 +2009,38 @@ describe("the remaining in-browser tools answer what their engines do", () => {
       expect(r.skipped, kind.named).toHaveLength(1);
       expect(r.skipped[0]!.reason, kind.named).toMatch(kind.reason);
     }
+
+    // HISTORY: JPEG 2000, CCITT, JBIG2 and CMYK were in the list above until
+    // 2026-12-23. The answer now says they come out as PNGs, so they must.
+    expect(skippedAnswer).toContain(
+      "JPEG 2000, fax-style (CCITT and JBIG2) and CMYK images come out as PNGs",
+    );
+    const { jpx, g4, jbig2, cmyk } = CODEC_IMAGES;
+    const recovered = await extractPdfImages(
+      await codecPdf([jpx, g4, jbig2, cmyk]),
+      { assets: nodeAssetOptions() },
+    );
+    expect(recovered.skipped).toEqual([]);
+    expect(recovered.images.map((i) => i.format)).toEqual(
+      Array<string>(4).fill("png"),
+    );
+
+    // HISTORY: for a day the answer said "An image whose data is damaged is
+    // skipped too". This one is damaged, comes out wrong, and says nothing,
+    // so the answer has to. If pdf.js starts to report it, drop the sentence.
+    const data = g4.data.slice();
+    data[6]! ^= 0xff;
+    const damaged = await extractPdfImages(
+      await codecPdf([g4, { ...g4, data }]),
+      { assets: nodeAssetOptions() },
+    );
+    expect(damaged.skipped).toEqual([]);
+    expect(damaged.images[1]!.note).toBeUndefined();
+    expect(damaged.images[1]!.bytes).not.toEqual(damaged.images[0]!.bytes);
+    expect(skippedAnswer).toContain(
+      "A damaged scan can still decode with part of the picture wrong, often with no warning",
+    );
+    expect(skippedAnswer).not.toMatch(/damaged is skipped/);
 
     // Inline images: found in the drawing instructions and listed as skipped,
     // which the "skipped" answer and the "no images found" answer both say.

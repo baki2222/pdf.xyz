@@ -130,6 +130,11 @@ import { MIN_CROP_DIMENSION } from "@/lib/pdf/page-geometry";
 import { AUTO_CROP_PAD_PT } from "@/lib/pdf/auto-crop";
 import { MAX_HISTORY } from "@/components/tools/runner/organize-history";
 import {
+  CORNERS_APPLY_LABEL,
+  CORNERS_LABEL,
+  CORNERS_WHOLE_LABEL,
+} from "@/components/tools/runner/scan-corners-copy";
+import {
   TEXT_HEADING_LABEL,
   TEXT_SHOW_HEADING_LABEL,
 } from "@/components/tools/runner/text-heading-copy";
@@ -156,7 +161,7 @@ import {
   SHEET_PER_PAGE_LABEL,
 } from "@/lib/jobs/pdf-to-excel-options";
 import {
-  SHEET_DATE_EXAMPLES,
+  SHEET_DATE_RULE,
   SHEET_LAKH_EXAMPLE,
   SHEET_NEGATIVE_EXAMPLES,
   SHEET_NOTE_MARK_EXAMPLE,
@@ -305,6 +310,7 @@ import {
   ORIENTATION_CHOICE_WORDS,
   ORIENTATION_LABEL,
 } from "@/lib/workers/office-conversion/sheet-layout";
+import { WORD_PDF_TYPE_LABEL } from "@/lib/workers/office-conversion/word-export";
 import {
   CSV_CHARSET_LABEL,
   CSV_DELIMITER_LABEL,
@@ -3371,7 +3377,7 @@ export const guides: Guide[] = [
         id: "numbers-stay-numbers",
         heading: "Amounts arrive as numbers",
         body: [
-          `An amount or a percentage written like ${XLSX_AMOUNTS} is stored as a number, so SUM adds a column up without converting anything, and the comma inside an amount never splits it. So is an amount in Indian lakh grouping such as ${SHEET_LAKH_EXAMPLE} and an accounting negative such as ${SHEET_NEGATIVE_EXAMPLES[0]} or ${SHEET_NEGATIVE_EXAMPLES[1]}, and a date that cannot be read two ways, such as ${SHEET_DATE_EXAMPLES[0]} or ${SHEET_DATE_EXAMPLES[1]}, becomes a real date. A date written as ${XLSX_TEXT_EXAMPLE}, which reads differently from country to country, a European-style 1.250,00, a bare bracketed number such as ${SHEET_NOTE_MARK_EXAMPLE} and a code with leading zeros stay text, so convert those columns before you calculate with them.`,
+          `An amount or a percentage written like ${XLSX_AMOUNTS} is stored as a number, so SUM adds a column up without converting anything, and the comma inside an amount never splits it. So is an amount in Indian lakh grouping such as ${SHEET_LAKH_EXAMPLE} and an accounting negative such as ${SHEET_NEGATIVE_EXAMPLES[0]} or ${SHEET_NEGATIVE_EXAMPLES[1]}. ${SHEET_DATE_RULE}. A date written as ${XLSX_TEXT_EXAMPLE}, which reads differently from country to country, a European-style 1.250,00, a bare bracketed number such as ${SHEET_NOTE_MARK_EXAMPLE} and a code with leading zeros stay text, so convert those columns before you calculate with them.`,
         ],
       },
       {
@@ -3390,7 +3396,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Will SUM work on the numbers?",
-        answer: `For amounts and percentages written like ${XLSX_AMOUNTS}, yes: each is stored as a number, and so is an amount in Indian lakh grouping such as ${SHEET_LAKH_EXAMPLE} and an accounting negative such as ${SHEET_NEGATIVE_EXAMPLES[0]} or ${SHEET_NEGATIVE_EXAMPLES[1]}. A date written as ${XLSX_TEXT_EXAMPLE}, which reads differently from country to country, European-style 1.250,00, a bare bracketed number such as ${SHEET_NOTE_MARK_EXAMPLE} and codes with leading zeros stay text.`,
+        answer: `For amounts and percentages written like ${XLSX_AMOUNTS}, yes: each is stored as a number, and so is an amount in Indian lakh grouping such as ${SHEET_LAKH_EXAMPLE} and an accounting negative such as ${SHEET_NEGATIVE_EXAMPLES[0]} or ${SHEET_NEGATIVE_EXAMPLES[1]}. ${SHEET_DATE_RULE}. A date written as ${XLSX_TEXT_EXAMPLE}, which reads differently from country to country, European-style 1.250,00, a bare bracketed number such as ${SHEET_NOTE_MARK_EXAMPLE} and codes with leading zeros stay text.`,
       },
       {
         question: "Can I convert a scanned PDF to Excel?",
@@ -3406,7 +3412,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-29",
-    updated: "2026-11-08",
+    updated: "2026-12-22",
   },
   {
     slug: "how-to-convert-pdf-to-powerpoint",
@@ -3525,6 +3531,14 @@ export const guides: Guide[] = [
         ],
       },
       {
+        id: "links-bookmarks-and-tags",
+        heading: "Links, bookmarks and tagged PDFs",
+        body: [
+          "Headings made with Word's heading styles become the PDF's bookmarks. Links on text in Word's Hyperlink style stay clickable, except a link to the top of the document, so link to a heading instead. Word applies that style when you make a link. A .docx can lose its links if it came from another program or the link text's formatting was cleared, so click one in the PDF to check. A link on a drawn shape is lost. From a presentation, links to web pages work and each slide becomes a bookmark. A link to a slide picked by name works too, unless it points to a hidden slide or past one. Words linked to an action such as First Slide, Last Slide, Next Slide or Previous Slide do nothing.",
+          `${nameOf("word-to-pdf")} also has a ${WORD_PDF_TYPE_LABEL} list. Leave it on Standard PDF unless you were asked for something else. Tagged PDF marks which text is a heading, a paragraph or a link, for screen readers. PDF/A-2b is for archives that ask for PDF/A, and is tagged too. The file declares PDF/A-2b, but no validator is run on it.`,
+        ],
+      },
+      {
         id: "excel-and-powerpoint",
         heading: "Excel and PowerPoint files",
         body: [
@@ -3566,7 +3580,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-29",
-    updated: "2026-11-29",
+    updated: "2026-12-23",
   },
   {
     slug: "how-to-ocr-a-pdf-in-other-languages",
@@ -3732,7 +3746,7 @@ export const guides: Guide[] = [
     slug: "how-to-extract-images-from-a-pdf",
     title: "How to extract images from a PDF",
     description:
-      "Save the pictures embedded in a PDF at their original resolution, JPEGs byte for byte and other images as lossless PNGs, right in your browser.",
+      "Save the pictures embedded in a PDF at their original resolution: JPEGs byte for byte, scans and other images as PNGs, right in your browser.",
     tools: ["extract-images", "pdf-to-jpg", "pdf-to-png"],
     keywords: [
       "how to extract images from a pdf",
@@ -3743,7 +3757,7 @@ export const guides: Guide[] = [
     ],
     intro: [
       `To extract the images from a PDF, open ${nameOf("extract-images")}, add your file, and press Extract images. Each picture embedded in the PDF comes back as its own file at its stored resolution, with no page, text or margin around it. When more than one is found, you can download them one at a time or all together as a ZIP.`,
-      "The tool reads the PDF's image objects directly instead of photographing the page. JPEG images are written out byte for byte, so nothing is compressed a second time, and raw RGB, grayscale and black-and-white images are rebuilt as lossless PNGs at their native size.",
+      "The tool reads the PDF's image objects directly instead of photographing the page. JPEG images are written out byte for byte, so nothing is compressed a second time, and raw RGB, grayscale and black-and-white images are rebuilt as lossless PNGs at their native size. Scans stored as JPEG 2000 or as fax-style black and white are decoded and saved as PNGs too.",
       `It runs in your browser, so your PDF stays on your device and no account is needed. Files up to ${ceilingMb("extract-images")} MB are accepted.`,
     ],
     steps: [
@@ -3757,7 +3771,7 @@ export const guides: Guide[] = [
         id: "what-comes-out",
         heading: "What you get for each image",
         body: [
-          "JPEG images, CMYK JPEGs included, are saved as .jpg files exactly as the PDF stored them. RGB and grayscale images, black-and-white images and palette images over RGB or gray become lossless PNGs at native size. A picture reused on several pages is saved once, and each file's name gives its page and its order on that page, so the files list in page order.",
+          "JPEG images, CMYK JPEGs included, are saved as .jpg files exactly as the PDF stored them. RGB and grayscale images, black-and-white images and palette images over RGB or gray become lossless PNGs at native size. JPEG 2000 pictures, the fax formats scanners use for black-and-white pages (CCITT and JBIG2) and CMYK pixel images are decoded and saved as PNGs as well; the first of these also downloads a decoder from our site, so it needs a connection. A picture reused on several pages is saved once, and each file's name gives its page and its order on that page, so the files list in page order.",
           "When a PDF stores transparency as a mask beside a picture, that mask becomes the PNG's transparency, so a cut-out logo comes out cut out. A JPEG cannot carry a mask, so a masked JPEG comes out on a solid background.",
         ],
       },
@@ -3765,7 +3779,8 @@ export const guides: Guide[] = [
         id: "skipped-images",
         heading: "Images it skips",
         body: [
-          "Some kinds of image are not recovered yet, among them JPEG 2000, fax-style bitmaps, CMYK pixel images and images written inline in a page's drawing instructions. Each is counted under its reason in the skipped list rather than guessed at.",
+          "Some kinds of image are not recovered yet, among them spot-colour and Lab images stored as plain pixels, stencil masks (some scanners store a black-and-white page that way) and images written inline in a page's drawing instructions. Each is counted under its reason in the skipped list rather than guessed at.",
+          "An image that cannot be decoded is skipped too. A damaged scan can still decode, though, with part of the picture wrong or missing and often no warning, so look at each page of a scan that matters.",
           `Images used as fill patterns or inside annotations are not scanned. When a picture is skipped, or when you need the whole page as an image, ${nameOf("pdf-to-jpg")} and ${nameOf("pdf-to-png")} render pages instead.`,
         ],
       },
@@ -3773,7 +3788,8 @@ export const guides: Guide[] = [
         id: "quality",
         heading: "Quality and what the page did to the picture",
         body: [
-          "The pixels are the ones the PDF holds. If the author shrank a photo before making the PDF, that smaller version is all the file has. The page's drawing instructions are not applied either: an image the page crops, rotates or flips is saved whole, in the orientation it was stored, and a colour profile the PDF assigns is not written into the saved file.",
+          "JPEGs keep the PDF's own bytes, and RGB, grayscale and black-and-white images keep their exact pixels. A few images change on the way, and the results name each one under a caveat: CMYK and other print colours are converted to RGB, a JPEG 2000 image in calibrated colour (CalRGB or CalGray) is converted to plain RGB or gray, a JPEG 2000 image with more than 8 bits per channel is saved at 8, and one too large for your browser is saved smaller.",
+          "If the author shrank a photo before making the PDF, that smaller version is all the file has. The page's drawing instructions are not applied either: an image the page crops, rotates or flips is saved whole, in the orientation it was stored, and a colour profile the PDF assigns is not written into the saved file.",
         ],
       },
     ],
@@ -3781,7 +3797,7 @@ export const guides: Guide[] = [
       {
         question: "Will the extracted images keep their original quality?",
         answer:
-          "The pixels do. JPEGs are copied byte for byte, and RGB or grayscale images become lossless PNGs at native size. If the author shrank an image before making the PDF, that smaller version is all the file holds.",
+          "In most cases, yes. JPEGs are copied byte for byte, and RGB, grayscale and black-and-white images become lossless PNGs at native size. CMYK and other print colours are converted to RGB, and some JPEG 2000 images have their colours converted or are saved at 8 bits per channel or at a smaller size; the results name each image this happened to. If the author shrank an image before making the PDF, that smaller version is all the file holds.",
       },
       {
         question:
@@ -3803,7 +3819,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-29",
-    updated: "2026-11-17",
+    updated: "2026-12-23",
   },
   {
     slug: "how-to-reorder-pages-in-a-pdf",
@@ -3887,7 +3903,7 @@ export const guides: Guide[] = [
     slug: "how-to-scan-documents-to-pdf-with-your-phone",
     title: "How to scan documents to PDF with your phone camera",
     description:
-      "Photograph paper pages with your phone's camera and save them as one PDF, with a clean-up that makes the paper white. Made in your browser, no app needed.",
+      "Photograph paper pages with your phone's camera and save them as one PDF, straightened and with the paper made white. Made in your browser, no app needed.",
     tools: ["scan-to-pdf", "ocr-pdf", "jpg-to-pdf"],
     keywords: [
       "how to scan documents to pdf with phone",
@@ -3903,9 +3919,10 @@ export const guides: Guide[] = [
       `The clean-up is what makes a photo look like a scan: ${SCAN_DOCUMENT} turns a dim, grey photo of paper into white paper with dark text, and ${SCAN_BW} reduces it to pure black and white for the smallest file.`,
     ],
     steps: [
-      `Open the ${nameOf("scan-to-pdf")} tool on your phone and press Take photo. Lay the page flat in good light and fill the frame with it before you take the picture.`,
+      `Open the ${nameOf("scan-to-pdf")} tool on your phone and press Take photo. Lay the page flat in good light, on a darker surface if you can, and keep all four corners in the picture.`,
       "Press Take photo of the next page for each page after the first. To use photos you already have, drop JPG, PNG, WebP, GIF or BMP files where it says Drop photos here, or click browse.",
       "Check the Pages list. Each photo is a page with a preview; use its buttons to rotate it a quarter turn, move it up or down, or remove it.",
+      `If a page leans or the table shows around it, press ${CORNERS_LABEL} on that page, drag the four handles onto the corners of the paper and press ${CORNERS_APPLY_LABEL}.`,
       `Under Clean-up choose ${SCAN_CLEANUPS}, and under Page size choose ${SCAN_SIZES}. The previews change to match.`,
       "Press Create PDF, then Download PDF. The file is named scan- followed by today's date.",
     ],
@@ -3914,8 +3931,16 @@ export const guides: Guide[] = [
         id: "good-photos",
         heading: "Taking photos that scan well",
         body: [
-          "The photo is used exactly as you framed it. The tool does not find the edges of the page, crop away the table around it or straighten a page shot at an angle, so the framing is yours to get right: lay the page on a flat surface, hold the phone straight above it, and let the page fill the frame. Daylight from a window works well; stand so your own shadow does not fall across the paper.",
+          "Lay the page on a flat surface, hold the phone straight above it, and let the page fill most of the frame with all four corners in it. A darker table under white paper helps the tool find the page's edges. Daylight from a window works well; stand so your own shadow does not fall across the paper.",
           "Phones record which way up each photo was taken, and the tool uses that to turn every page upright. Some apps drop that note when they save or share a picture, so if a preview still shows a page on its side, press its rotate button until it reads the right way up.",
+        ],
+      },
+      {
+        id: "crop-and-straighten",
+        heading: "Crop and straighten a page",
+        body: [
+          `Press ${CORNERS_LABEL} on a page to open its photo with a handle on each corner. When the photo clearly shows a whole light page on a darker surface, the handles start on the page's corners; check each one, because it is a suggestion, and the edge of a hard shadow can be taken for the edge of the page. When it does not, they start at the edges of the photo and you drag them in. A corner outside the photo cannot be set, so take that photo again from further back. With a keyboard, Tab to a handle and use the arrow keys, holding Shift for bigger steps.`,
+          `Press ${CORNERS_APPLY_LABEL} and the part inside the handles becomes the whole page: the table is gone, and edges that leaned are straight. ${CORNERS_WHOLE_LABEL} takes the crop off again. It works on a flat sheet; it does not flatten a curled or folded one. The page's proportions are worked out for a phone's main camera, so use that lens, not the wide one or the zoom, and stay close to straight above.`,
         ],
       },
       {
@@ -3958,7 +3983,7 @@ export const guides: Guide[] = [
       {
         question:
           "Does it straighten the page or crop the edges automatically?",
-        answer: `No. There is no automatic edge detection, cropping or perspective correction: each photo is used as framed. Fill the frame with the page and hold the phone flat above it. To trim a margin afterwards, open the PDF in ${nameOf("crop-pdf")}.`,
+        answer: `It suggests the corners, and you apply them. Press ${CORNERS_LABEL} on a page: when the photo clearly shows a whole light page on a darker surface the handles start on its corners, and otherwise at the edges of the photo. Nothing is cropped until you press ${CORNERS_APPLY_LABEL}.`,
       },
       {
         question: "Can I search or copy the text in the scanned PDF?",
@@ -3970,7 +3995,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-30",
-    updated: "2026-12-06",
+    updated: "2026-12-22",
   },
   {
     slug: "how-to-edit-pdf-metadata",
@@ -5526,7 +5551,7 @@ export const guides: Guide[] = [
           `Converting a scan to PDF/A does not make its text searchable: a scanned page stays a picture of words. Run it through ${nameOf("ocr-pdf")} first, which adds a searchable text layer on our secure server, then convert that file and search the PDF/A copy to confirm the words survived.`,
           `The page has no password field, so Ghostscript is never given one. If your file asks for a password when it opens, ${nameOf("unlock-pdf")} removes it once you enter that password; then convert the unlocked copy. The PDF/A copy is written without encryption, which PDF/A does not allow in any case.`,
           "A digitally signed PDF loses its signatures as valid ones, because the conversion rewrites the whole file. Your browser checks for signatures before anything is uploaded; if it finds any, the panel says how many and waits until you confirm. Keep the signed original beside the PDF/A copy.",
-          "Our server first looks for a PDF header at the start of your file and an end-of-file marker near its end. A file missing either, such as a download that stopped partway, is refused as one that could not be read as a PDF, and nothing is produced.",
+          `Our server first looks for a PDF header in your file and an end-of-file marker after it. A file with no header is refused as one that could not be read as a PDF. A file with no end, such as a download that stopped partway, is refused as damaged. Download it again if you can; if not, ${nameOf("repair-pdf")} may be able to rebuild it, though not every cut-off file can be saved.`,
         ],
       },
       {
@@ -5560,7 +5585,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-22",
+    updated: "2026-12-22",
   },
   {
     slug: "how-to-convert-pdf-to-png",
@@ -6041,7 +6066,7 @@ export const guides: Guide[] = [
         heading: "What you download",
         body: [
           "By default the ZIP holds table-1.csv, table-2.csv and so on, one per table, plus tables.xlsx with a sheet per table named by its number and page, such as Table 1 (p3). The CSV files follow the common RFC 4180 layout, so a script can read them directly, and start with a UTF-8 byte-order mark, so a double-click opens accented letters correctly in Excel; a script should read them as utf-8-sig. A text cell that starts with =, +, - or @ carries a leading apostrophe, so Excel shows it as text instead of running it as a formula.",
-          `In tables.xlsx, a cell that holds exactly one number, such as ${XLSX_AMOUNTS}, is stored as a number, so a formula can add up the column, and so is an amount in Indian lakh grouping such as ${SHEET_LAKH_EXAMPLE} and an accounting negative such as ${SHEET_NEGATIVE_EXAMPLES[0]} or ${SHEET_NEGATIVE_EXAMPLES[1]}; a date that cannot be read two ways, such as ${SHEET_DATE_EXAMPLES[0]} or ${SHEET_DATE_EXAMPLES[1]}, becomes a real date. A code with leading zeros such as 00123, a number of more than ${MAX_SIGNIFICANT_DIGITS} significant digits, a European 1.250,00, a date written as ${XLSX_TEXT_EXAMPLE} and a bare bracketed number such as ${SHEET_NOTE_MARK_EXAMPLE} stay text, exactly as printed.`,
+          `In tables.xlsx, a cell that holds exactly one number, such as ${XLSX_AMOUNTS}, is stored as a number, so a formula can add up the column, and so is an amount in Indian lakh grouping such as ${SHEET_LAKH_EXAMPLE} and an accounting negative such as ${SHEET_NEGATIVE_EXAMPLES[0]} or ${SHEET_NEGATIVE_EXAMPLES[1]}. ${SHEET_DATE_RULE}. A code with leading zeros such as 00123, a number of more than ${MAX_SIGNIFICANT_DIGITS} significant digits, a European 1.250,00, a date written as ${XLSX_TEXT_EXAMPLE} and a bare bracketed number such as ${SHEET_NOTE_MARK_EXAMPLE} stay text, exactly as printed.`,
         ],
       },
       {
@@ -6072,7 +6097,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Will Excel see my numbers as numbers?",
-        answer: `Yes, in tables.xlsx, when a cell holds exactly one number such as ${XLSX_AMOUNTS}, ${SHEET_LAKH_EXAMPLE} or ${SHEET_NEGATIVE_EXAMPLES[0]}, and a date such as ${SHEET_DATE_EXAMPLES[0]} is a real date. A date written as ${XLSX_TEXT_EXAMPLE}, codes with leading zeros, European-style 1.250,00 and a bare bracketed number such as ${SHEET_NOTE_MARK_EXAMPLE} stay text. The CSV files are plain text, so the program that opens them decides.`,
+        answer: `Yes, in tables.xlsx, when a cell holds exactly one number such as ${XLSX_AMOUNTS}, and also when it is written like ${SHEET_LAKH_EXAMPLE} or ${SHEET_NEGATIVE_EXAMPLES[0]}. ${SHEET_DATE_RULE}. A date written as ${XLSX_TEXT_EXAMPLE}, codes with leading zeros, European-style 1.250,00 and a bare bracketed number such as ${SHEET_NOTE_MARK_EXAMPLE} stay text. The CSV files are plain text, so the program that opens them decides.`,
       },
       {
         question: "Is my PDF uploaded?",
@@ -6084,7 +6109,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-08",
+    updated: "2026-12-22",
   },
   {
     slug: "how-to-convert-pdf-to-markdown",
@@ -7182,15 +7207,16 @@ export const guides: Guide[] = [
   // kind of signature), not on "sign a PDF", which is how-to-sign-a-pdf's
   // search; the two link each other through their shared tools. The
   // "signature generator" and "transparent signature" keywords were dropped
-  // in review: that search wants an image file, which Sign PDF does not give. It promises no signature image download and no
-  // certificate signature, because Sign PDF offers neither:
-  // signature-guide.test.ts bans those claims while its probe finds no
-  // download in the panel, and holds every quoted label to the panel.
+  // in review: that search wants an image file, which Sign PDF did not give
+  // until 2026-12-23. Since then the panel's Download button saves one, and
+  // the guide says so; signature-guide.test.ts holds the claim to the code
+  // that does it, bans any claim of a certificate signature, and holds every
+  // quoted label to the panel.
   {
     slug: "how-to-make-an-electronic-signature",
     title: "Make an electronic signature: draw, type or use a photo",
     description:
-      "Draw or type your signature, or use a photo of it with the paper made see-through, keep it in your browser for next time, and place it on a PDF.",
+      "Draw or type your signature, or use a photo of it with the paper made see-through, then place it on a PDF or download it as a transparent PNG.",
     tools: ["sign-pdf", "request-signatures"],
     keywords: [
       "make an electronic signature",
@@ -7199,11 +7225,12 @@ export const guides: Guide[] = [
       "draw a signature online",
       "sign a pdf with a photo of my signature",
       "save my signature for next time",
+      "transparent signature png",
     ],
     intro: [
       `To make an electronic signature, open ${nameOf("sign-pdf")} and add the PDF you want to sign; the signature panel opens above the pages. Draw your signature with a mouse, a pen or a fingertip, type your name and pick a style, or pick a photo or scan of the signature you already use. Then press “Use signature” and click where it goes on the page.`,
       "It all happens in your browser tab: neither the PDF nor the signature you make is sent to pdf.xyz.",
-      "What you make is your signature as it looks, placed into the PDF. It is not given to you as a separate image file, and it is not a certificate-based digital signature; the last section says what that means.",
+      "What you make is your signature as it looks, placed into the PDF. You can also download it on its own as a PNG with a see-through background. It is not a certificate-based digital signature; the last section says what that means.",
     ],
     steps: [
       `Open the ${nameOf("sign-pdf")} tool and drop your PDF on the box, or click it to pick one. The pages appear with the signature panel above them.`,
@@ -7240,12 +7267,20 @@ export const guides: Guide[] = [
         ],
       },
       {
+        id: "download-it-as-an-image",
+        heading: "Download it as an image",
+        body: [
+          "Press “Download as PNG” in the signature panel and the signature is saved as signature.png, cropped to the ink with nothing behind it, so you can put it in a Word document, a slide or an email. The picture is made in your browser tab and is not sent to pdf.xyz.",
+          `A photo of your signature is saved this way while “Remove paper background” is ticked. Untick it and the paper stays, and the button reads “Download as JPEG”. A name in a handwriting style is drawn in the same font the PDF gets; ${SIGNATURE_STYLE_LABEL.signature} and ${SIGNATURE_STYLE_LABEL.print} use your browser's own version of theirs.`,
+          `You add a PDF first, because the signature panel is part of ${nameOf("sign-pdf")}; any PDF will do, and you do not have to sign it.`,
+        ],
+      },
+      {
         id: "what-kind-of-signature",
         heading: "What kind of signature this makes",
         body: [
           `${nameOf("sign-pdf")} makes a visual electronic signature: your drawn, typed or pictured signature placed on the page, with no certificate, no digital ID and no seal that shows later changes.`,
           "If a form or an organisation asks for a certificate-based digital signature, this does not make one.",
-          "Your signature is not offered as a separate image file to download: it goes into the PDF you sign, and a saved one stays in this browser.",
           `When someone else needs to sign, ${nameOf("request-signatures")} prepares the PDF with a named field for each signer, for you to send yourself.`,
         ],
       },
@@ -7254,7 +7289,7 @@ export const guides: Guide[] = [
       {
         question: "Can I download my signature as an image?",
         answer:
-          "No. Sign PDF places the signature you make into the PDF and does not offer it as a separate image file. Tick “Save for next time” to keep it in this browser for your next document.",
+          "Yes. Draw or type it, or add a photo of it, and press “Download as PNG”. You get the signature alone, with a see-through background, made in your browser.",
       },
       {
         question: "Is my signature sent to pdf.xyz?",
@@ -7277,6 +7312,6 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-12-06",
-    updated: "2026-12-06",
+    updated: "2026-12-22",
   },
 ];

@@ -43,6 +43,8 @@ import { PAGE_STAMP_PREVIEW_CHUNK } from "@/components/tools/runner/page-stamp-p
 import { HEADER_FOOTER_PREVIEW_CHUNK } from "@/components/tools/runner/header-footer-preview";
 import { OVERLAY_PREVIEW_CHUNK } from "@/components/tools/runner/overlay-preview";
 import { RESIZE_PREVIEW_CHUNK } from "@/components/tools/runner/resize-preview";
+import { SCAN_CORNERS_CHUNK } from "@/components/tools/runner/scan-corners";
+import { SIGNATURE_DOWNLOAD_CHUNK } from "@/components/tools/runner/editor/signature-download";
 import { PAGE_NUMBERS_PREVIEW_CHUNK } from "@/components/tools/runner/page-numbers-preview";
 import { WATERMARK_RECIPIENTS_CHUNK } from "@/components/tools/runner/watermark-recipients";
 import { PAGE_TEXT_BOXES_CHUNK } from "@/lib/pdf/page-text-boxes";
@@ -503,6 +505,18 @@ const OUR_LAZY: LazyLibrary[] = [
     what: "Resize PDF's output preview",
     marker: RESIZE_PREVIEW_CHUNK,
     why: "the editor fetches it once a file is open",
+    allowedAtLoad: {},
+  },
+  {
+    what: "Scan to PDF's corner editor",
+    marker: SCAN_CORNERS_CHUNK,
+    why: "the page fetches it when Crop and straighten is pressed (audit scan-to-pdf#1, 2026-12-22)",
+    allowedAtLoad: {},
+  },
+  {
+    what: "Sign PDF's signature download",
+    marker: SIGNATURE_DOWNLOAD_CHUNK,
+    why: "the panel fetches it when Download as PNG is pressed (audit catalogue-missing-tools#11, 2026-12-22)",
     allowedAtLoad: {},
   },
   {
@@ -1871,6 +1885,18 @@ const LANE_W2_FETCH_GZ_KB = {
     // 2,793 B (2.728 KB), one chunk (2754); after the fixed-size frame,
     // 2,932 B (2.863 KB).
     kb: 3.01,
+  },
+  "Scan to PDF's corner editor": {
+    marker: SCAN_CORNERS_CHUNK,
+    page: "tools/scan-to-pdf.html",
+    // 5,089 B (4.970 KB), one chunk (648): the editor and its edge finder
+    kb: 5.22,
+  },
+  "Sign PDF's signature download": {
+    marker: SIGNATURE_DOWNLOAD_CHUNK,
+    page: "tools/sign-pdf.html",
+    // 652 B (0.637 KB), one chunk (8368)
+    kb: 0.67,
   },
   "Add Watermark's one copy per name": {
     marker: WATERMARK_RECIPIENTS_CHUNK,

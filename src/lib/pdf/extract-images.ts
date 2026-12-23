@@ -8,27 +8,37 @@
  *  - `DCTDecode` → the stream bytes already ARE a JPEG file, so they're written
  *    verbatim as `.jpg` (byte-for-byte the embedded image — nothing re-encoded).
  *  - `FlateDecode` / `LZWDecode` (± `ASCII85`/`ASCIIHex`/`RunLength`) over
- *    DeviceRGB / DeviceGray / CalRGB / CalGray / ICCBased(N=1|3) at 8 bits per
- *    component, DeviceGray at 1 bit, or an `Indexed` palette over one of those
- *    at 1/2/4/8 bits → the raw samples are inflated, any Flate predictor is
- *    reversed, palette indices are looked up, and the pixels are re-wrapped
- *    losslessly as a PNG at the image's native size.
+ *    DeviceRGB / DeviceGray / CalRGB / CalGray / ICCBased(N=1|3) at any depth
+ *    the format has (1, 2, 4, 8 or 16 bits), or an `Indexed` palette over one
+ *    of those → the raw samples are inflated, any Flate predictor is reversed,
+ *    palette indices are looked up, and the pixels are re-wrapped losslessly
+ *    as a PNG at the image's native size (a 16-bit image as a 16-bit PNG).
+ *  - `JPXDecode` (JPEG 2000), `JBIG2Decode`, `CCITTFaxDecode` and CMYK
+ *    samples → decoded by the pdf.js already bundled, one image at a time
+ *    (`./extract-images-decode`, loaded when the first one is met), and
+ *    written as a PNG. What that changes (CMYK becomes RGB, more than 8 bits
+ *    becomes 8) is in the image's `note`. Until 2026-12-23 these were
+ *    skipped, so many scans gave nothing.
+ *    A codec image in a spot colour, Lab or a palette over CMYK is converted
+ *    to RGB too, with a note; plain samples in those spaces are skipped.
+ *    pdf.js also runs one in CalRGB or CalGray through its calibration, and
+ *    that is noted too; plain samples in those two keep their exact values.
  *  - Transparency travels with the pixels: an `/SMask`, a colour-key `/Mask`
  *    array or an explicit stencil `/Mask` becomes the PNG's alpha channel.
  *    Where it cannot be applied (a JPEG keeps its original bytes, or the mask
  *    is pre-blended, a different size, or in a form we don't read), the image
  *    is still extracted, opaque, and carries a `note` saying so.
  *
- * Anything we can't reconstruct faithfully — JPEG 2000, CCITT/JBIG2 fax bitmaps,
- * CMYK/Separation/DeviceN/Lab (including palettes over them), unusual bit
- * depths, custom `/Decode` arrays, stencil image masks, and inline images
+ * Anything we can't reconstruct faithfully — Separation/DeviceN/Lab samples,
+ * palettes over those or over CMYK, custom `/Decode` arrays on RGB, gray and
+ * palette samples, stencil image masks, and inline images
  * (`BI … ID … EI` in a content stream) — is reported as *skipped* with a
  * concrete reason instead of being guessed at, rasterized, or silently dropped.
- * No page is ever rendered, which is exactly why extracted images keep their
- * real embedded pixels and resolution.
+ * No page of the PDF is ever rendered, which is exactly why extracted images
+ * keep their real embedded pixels and resolution.
  *
- * Pure and DOM-free (pdf-lib only), so the browser runner and Node unit tests
- * exercise the identical code path.
+ * DOM-free, so the browser runner and Node unit tests exercise the identical
+ * code path.
  */
 
 import * as PdfLib from "pdf-lib";
@@ -48,6 +58,12 @@ import {
 } from "pdf-lib";
 import { withDecodeBudget } from "./decode-budget";
 import { pdfLoadError } from "./engine";
+import type {
+  DecodedPicture,
+  ImageCodec,
+  PdfjsAssets,
+  StoredPicture,
+} from "./extract-images-decode";
 import { MAX_DECODED_PIXELS } from "./pixel-ceiling";
 
 /** Image container we can emit — an original JPEG or a losslessly-wrapped PNG. */
@@ -68,9 +84,10 @@ export interface ExtractedImage {
   /** Human colour-space label, e.g. `DeviceRGB`, `ICCBased(3)`, `CMYK (JPEG)`. */
   colorSpace: string;
   /**
-   * Set when the file differs from how the PDF shows the image — today, only
-   * when its transparency could not be carried over. This is NOT a skip: the
-   * image was extracted, so it is never also counted in `skipped`.
+   * Set when the file differs from what the PDF stores or shows: transparency
+   * that could not be carried over, a JPEG the page draws inverted, CMYK
+   * turned into RGB, a depth cut to 8 bits. This is NOT a skip: the image was
+   * extracted, so it is never also counted in `skipped`.
    */
   note?: string;
 }
@@ -171,10 +188,12 @@ function decodePrefix(
 /**
  * Extract every embedded raster image we can faithfully recover from a PDF,
  * reporting the rest as skipped-with-reason. Purely structural: it reads image
- * XObject streams and never renders a page.
+ * XObject streams and never renders a page. `assets` is for Node tests, where
+ * pdf.js's decoders are not at the app's own URL.
  */
 export async function extractPdfImages(
   pdfBytes: Uint8Array,
+  { assets }: { assets?: PdfjsAssets } = {},
 ): Promise<ExtractImagesResult> {
   // `./page-tree`, requested WITH the parse, not after it: chained awaits made each lazy chunk a round trip of its own (pre-hydration-upload e2e, 2026-11-08).
   const tree = import("./page-tree");
@@ -195,6 +214,7 @@ export async function extractPdfImages(
   // Dedupe by indirect-object tag so an image (or form) reused across pages is
   // handled exactly once, attributed to the first page it appears on.
   const seen = new Set<string>();
+  const decoder = pictureDecoder(assets);
   // Per-page running image counter, so names are contiguous within a page.
   const perPage = new Map<number, number>();
   let maxSeq = 0;
@@ -285,11 +305,11 @@ export async function extractPdfImages(
     }
   };
 
-  const walk = (
+  const walk = async (
     resources: PDFDict | undefined,
     page: number,
     depth: number,
-  ) => {
+  ): Promise<void> => {
     if (!resources || depth > MAX_XOBJECT_DEPTH) return;
     const xobjects = resources.lookupMaybe(PDFName.of("XObject"), PDFDict);
     if (!xobjects) return;
@@ -304,22 +324,23 @@ export async function extractPdfImages(
       if (!(obj instanceof PDFRawStream)) continue;
       const subtype = obj.dict.lookup(PDFName.of("Subtype"));
       if (subtype === PDFName.of("Image")) {
-        handleImage(obj, page, emit, skip);
+        // One at a time: a decoded scan page can be hundreds of MB.
+        await handleImage(obj, page, emit, skip, decoder);
       } else if (subtype === PDFName.of("Form")) {
         scanContent(obj, page);
         const formResources = obj.dict.lookupMaybe(
           PDFName.of("Resources"),
           PDFDict,
         );
-        walk(formResources, page, depth + 1);
+        await walk(formResources, page, depth + 1);
       }
     }
   };
 
-  pages.forEach((page, i) => {
-    walk(page.node.Resources(), i + 1, 0);
+  for (const [i, page] of pages.entries()) {
+    await walk(page.node.Resources(), i + 1, 0);
     scanContent(page.node.get(PDFName.of("Contents")), i + 1);
-  });
+  }
 
   const pageWidth = Math.max(3, String(pageCount).length);
   const imageWidth = Math.max(3, String(maxSeq).length);
@@ -351,12 +372,13 @@ type EmitFn = (
 type SkipFn = (page: number, filter: string, reason: string) => void;
 
 /** Decide what to do with one image XObject: extract it, or skip with a reason. */
-function handleImage(
+async function handleImage(
   stream: PDFRawStream,
   page: number,
   emit: EmitFn,
   skip: SkipFn,
-): void {
+  decoder: PictureDecoder,
+): Promise<void> {
   const dict = stream.dict;
   const filters = normalizeFilters(dict);
   const filterLabel = filters.length ? filters.join(", ") : "(none)";
@@ -379,7 +401,7 @@ function handleImage(
 
   // ── JPEG: the stream already holds a complete JPEG file. ──
   if (codec === "DCTDecode") {
-    const jpeg = jpegBytesFromChain(stream, filters);
+    const jpeg = codecBytesFromChain(stream, filters);
     if (!jpeg) {
       skip(page, filterLabel, "JPEG behind an unsupported filter chain");
       return;
@@ -424,17 +446,39 @@ function handleImage(
     return;
   }
 
-  // ── Other image codecs we can't faithfully turn into JPG/PNG. ──
-  if (codec === "JPXDecode") {
-    skip(page, filterLabel, "JPEG 2000 (JPXDecode) is not supported");
-    return;
-  }
-  if (codec === "CCITTFaxDecode") {
-    skip(page, filterLabel, "CCITT Group 3/4 fax image is not supported");
-    return;
-  }
-  if (codec === "JBIG2Decode") {
-    skip(page, filterLabel, "JBIG2 image is not supported");
+  // ── The other image codecs, decoded by pdf.js. ──
+  if (
+    codec === "JPXDecode" ||
+    codec === "CCITTFaxDecode" ||
+    codec === "JBIG2Decode"
+  ) {
+    const decoded = await decodeCodecImage(
+      stream,
+      filters,
+      codec,
+      width,
+      height,
+      decoder,
+    );
+    if (typeof decoded === "string") {
+      skip(page, filterLabel, decoded);
+      return;
+    }
+    const { picture, label, notes } = decoded;
+    const png = finishPng(
+      picture,
+      codecTransparency(dict, picture, CODEC_NAME[codec]),
+    );
+    if (png.note) notes.push(png.note);
+    emit(
+      page,
+      png.bytes,
+      "png",
+      picture.width,
+      picture.height,
+      label,
+      notes.length ? notes.join("; ") : undefined,
+    );
     return;
   }
   if (codec && !PIXEL_FILTERS.has(codec)) {
@@ -444,10 +488,6 @@ function handleImage(
 
   // ── Pixel image (Flate/LZW/RunLength/ASCII or uncompressed). ──
   const color = classifyColorSpace(dict);
-  if (color.kind === "cmyk") {
-    skip(page, filterLabel, `CMYK ${color.label} image is not supported`);
-    return;
-  }
   if (color.kind === "unsupported") {
     skip(
       page,
@@ -459,11 +499,11 @@ function handleImage(
 
   const bpc = numberOf(dict, "BitsPerComponent");
   const depthOk =
-    color.kind === "indexed"
-      ? bpc === 1 || bpc === 2 || bpc === 4 || bpc === 8
-      : color.kind === "rgb"
-        ? bpc === 8
-        : bpc === 1 || bpc === 8;
+    bpc === 1 ||
+    bpc === 2 ||
+    bpc === 4 ||
+    bpc === 8 ||
+    (bpc === 16 && color.kind !== "indexed");
   if (!depthOk) {
     skip(page, filterLabel, `Unsupported ${bpc}-bit ${color.label} image`);
     return;
@@ -472,6 +512,8 @@ function handleImage(
   const decodeArray = dict.lookup(PDFName.of("Decode"));
   if (
     decodeArray instanceof PDFArray &&
+    // pdf.js applies a CMYK image's own array as it converts it, below.
+    color.kind !== "cmyk" &&
     !isDefaultDecode(decodeArray, color, bpc)
   ) {
     // A custom /Decode remaps sample values (e.g. inverts); honouring it is out
@@ -494,41 +536,358 @@ function handleImage(
       ? packed
       : unpackSamples(packed, width, height, color.channels, bpc);
 
-  let kind: PngKind;
+  const notes: string[] = [];
+  let kind: OpaqueKind;
   let pixels: Uint8Array;
   if (color.kind === "indexed") {
     pixels = expandPalette(raw(), color.palette);
     kind = color.palette.baseChannels === 3 ? "rgb8" : "gray8";
-  } else if (color.kind === "rgb") {
+  } else if (color.kind === "cmyk") {
+    // The samples go in inflated and measured, never as the PDF's own stream:
+    // pdf.js inflates without a limit.
+    const picture = await decoder("pdfjs", (decode, assets) =>
+      decode.decodePicture(
+        {
+          context: dict.context,
+          width,
+          height,
+          data: packed,
+          bitsPerComponent: bpc,
+          colorSpace: dict.lookup(PDFName.of("ColorSpace")),
+          ...(decodeArray ? { decode: decodeArray } : {}),
+        },
+        assets,
+      ),
+    );
+    if (picture === "not-loaded") {
+      skip(page, filterLabel, DECODER_NOT_LOADED);
+      return;
+    }
+    if (!picture || picture.kind === "rgba8") {
+      skip(page, filterLabel, "CMYK image could not be converted to RGB");
+      return;
+    }
+    ({ kind, pixels } = picture);
+    notes.push(CMYK_NOTE);
+    if (bpc > 8) notes.push(depthNote(bpc));
+  } else if (bpc === 8 || bpc === 16) {
     pixels = packed;
-    kind = "rgb8";
-  } else if (bpc === 8) {
-    pixels = packed;
-    kind = "gray8";
-  } else {
+    kind = `${color.kind}${bpc}`;
+  } else if (bpc === 1 && color.kind === "gray") {
     pixels = packed;
     kind = "gray1";
+  } else {
+    // 1, 2 and 4 bits all divide 255 exactly, so widening to 8 is lossless.
+    const step = 255 / ((1 << bpc) - 1);
+    pixels = Uint8Array.from(raw(), (v) => v * step);
+    kind = `${color.kind}8`;
   }
 
-  const transparency = readTransparency(dict, width, height, color, bpc, raw);
-  if (transparency.alpha) {
+  const png = finishPng(
+    { width, height, kind, pixels },
+    readTransparency(dict, width, height, color, bpc, raw),
+  );
+  if (png.note) notes.push(png.note);
+  emit(
+    page,
+    png.bytes,
+    "png",
+    width,
+    height,
+    color.label,
+    notes.length ? notes.join("; ") : undefined,
+  );
+}
+
+/** Encode pixels as a PNG, with the alpha channel the PDF gives them. */
+function finishPng(
+  picture: Pick<DecodedPicture, "width" | "height" | "pixels"> & {
+    kind: OpaqueKind | "rgba8";
+  },
+  transparency: Transparency,
+): { bytes: Uint8Array; note?: string } {
+  const { width, height } = picture;
+  let { pixels } = picture;
+  let kind: PngKind = picture.kind;
+  if (transparency.alpha && kind !== "rgba8") {
     if (kind === "gray1") {
       // PNG has no 1-bit gray+alpha, so widen the bitmap to 8-bit first.
-      pixels = unpackSamples(pixels, width, height, 1, 1).map((v) =>
-        v ? 255 : 0,
+      pixels = Uint8Array.from(
+        unpackSamples(pixels, width, height, 1, 1),
+        (v) => (v ? 255 : 0),
       );
       kind = "gray8";
     }
+    const wide = kind === "rgb16" || kind === "gray16";
     pixels = interleaveAlpha(
       pixels,
-      kind === "rgb8" ? 3 : 1,
+      (kind === "rgb8" || kind === "rgb16" ? 3 : 1) * (wide ? 2 : 1),
       transparency.alpha,
+      // 8-bit alpha v is v * 257 at 16 bits: the same byte, twice.
+      wide ? 2 : 1,
     );
-    kind = kind === "rgb8" ? "rgba8" : "ga8";
+    kind = ALPHA_KIND[kind];
+  }
+  return {
+    bytes: encodePng(width, height, kind, pixels),
+    ...(transparency.note ? { note: transparency.note } : {}),
+  };
+}
+
+// ─────────────────────── Images pdf.js decodes for us ────────────────────────
+
+/** Each codec as the page names it, in a skip reason and in a note. */
+const CODEC_NAME: Record<ImageCodec, string> = {
+  JPXDecode: "JPEG 2000",
+  JBIG2Decode: "JBIG2",
+  CCITTFaxDecode: "CCITT fax",
+};
+
+/**
+ * The one reason that is about the reader's connection and not the picture:
+ * trying again can bring the image back, so it says so. A RELOAD, not only
+ * another scan: pdf.js 6.2 keeps a worker that failed to start as failed for
+ * as long as the page lives (`PDFWorker`'s static state), which the e2e saw.
+ */
+export const DECODER_NOT_LOADED =
+  "The decoder this image needs did not load: check your connection, reload this page and try again";
+
+type DecodeModule = typeof import("./extract-images-decode");
+/** What an image needs fetched: pdf.js alone, or a codec's own file as well. */
+type DecoderFile = "pdfjs" | "openjpeg" | "jbig2";
+type PictureDecoder = <T>(
+  needs: DecoderFile,
+  read: (decode: DecodeModule, assets?: PdfjsAssets) => Promise<T>,
+) => Promise<T | "not-loaded">;
+
+/**
+ * One run's way to the decode chunk and pdf.js, both fetched mid-run. When
+ * either does not arrive, only the images that need it are lost: until
+ * 2026-12-23 the failure escaped, and a dropped connection cost the PDF's
+ * JPEGs too. A file that failed once is not asked for again in the same run,
+ * so a long scan does not wait out a dead connection once per page.
+ */
+function pictureDecoder(assets: PdfjsAssets | undefined): PictureDecoder {
+  const down = new Set<DecoderFile>();
+  return async (needs, read) => {
+    if (down.has("pdfjs") || down.has(needs)) return "not-loaded";
+    try {
+      const got = await read(await import("./extract-images-decode"), assets);
+      if (got === "not-loaded") down.add(needs);
+      return got;
+    } catch {
+      down.add("pdfjs");
+      return "not-loaded";
+    }
+  };
+}
+
+const CMYK_NOTE =
+  "Converted from CMYK to RGB for the PNG, so its colours can differ from print and from other viewers";
+
+/** Lab, Separation, DeviceN, CalRGB, and palettes over them or over CMYK. */
+const spaceNote = (label: string) =>
+  `Converted from ${label} to RGB for the PNG, so its colours can differ from print and from other viewers`;
+
+/** CalGray, or a CalRGB palette of grays: the PNG is gray and not RGB. */
+const grayNote = (label: string) =>
+  `Converted from ${label} to plain gray for the PNG, so its shades can differ from print and from other viewers`;
+
+/** The CIE spaces pdf.js converts by formula, and their channel counts. */
+const CIE_CHANNELS: Record<string, number> = { CalGray: 1, CalRGB: 3, Lab: 3 };
+
+/**
+ * The channels of the CIE space pdf.js converts `cs` through, or 0 when it
+ * uses none: `cs` itself, a palette's base, or a profile's /Alternate, which
+ * pdf.js reads in place of the profile when the channel counts agree. Ask only
+ * about a space pdf.js has parsed: one that refers to itself would never end.
+ */
+function cieChannels(cs: PDFObject | undefined): number {
+  if (!(cs instanceof PDFArray)) return 0;
+  const head = cs.lookup(0);
+  const family = head instanceof PDFName ? nameStr(head) : "";
+  if (family === "Indexed" || family === "I") return cieChannels(cs.lookup(1));
+  if (family !== "ICCBased") return CIE_CHANNELS[family] ?? 0;
+  const profile = cs.lookup(1);
+  if (!(profile instanceof PDFRawStream)) return 0;
+  const channels = cieChannels(profile.dict.lookup(PDFName.of("Alternate")));
+  return channels === numberOf(profile.dict, "N") ? channels : 0;
+}
+
+const depthNote = (bits: number) =>
+  `Saved at 8 bits per channel; the PDF stores ${bits}`;
+
+/** A fax decoder fills what it cannot read with white, and reports nothing. */
+const FLAT_NOTE =
+  "Every pixel came out the same colour: the picture may really be blank, or its data may be damaged";
+
+/**
+ * Group 4 fax data ends with a marker unless the PDF says it has none
+ * (ISO 32000-1, 7.4.6, /EndOfBlock), so data without it was probably cut
+ * short, and what is missing comes out as a solid area. Damage in the MIDDLE
+ * leaves no sign at all, which is why the page does not promise to catch it.
+ */
+const CUT_NOTE =
+  "Its fax data has no end marker and may be cut off: check that the bottom of the picture is not missing";
+
+/** Whether Group 4 data that should end with its marker, EOFB, does not. */
+function looksCutOff(data: Uint8Array, parms: PDFDict | undefined): boolean {
+  const k = parms?.lookup(PDFName.of("K"));
+  if (!(k instanceof PDFNumber) || k.asNumber() >= 0) return false;
+  if (parms?.lookup(PDFName.of("EndOfBlock"))?.toString() === "false")
+    return false;
+  // 24 bits at any bit offset, with room for the padding some writers add.
+  let window = 0;
+  for (const byte of data.subarray(-32))
+    for (let bit = 7; bit >= 0; bit--) {
+      window = ((window << 1) | ((byte >> bit) & 1)) & 0xffffff;
+      if (window === 0x001001) return false;
+    }
+  return true;
+}
+
+/** Decode a JPEG 2000, JBIG2 or CCITT image, or say why it was skipped. */
+async function decodeCodecImage(
+  stream: PDFRawStream,
+  filters: string[],
+  codec: ImageCodec,
+  width: number,
+  height: number,
+  decoder: PictureDecoder,
+): Promise<
+  { picture: DecodedPicture; label: string; notes: string[] } | string
+> {
+  const dict = stream.dict;
+  const name = CODEC_NAME[codec];
+  const data = codecBytesFromChain(stream, filters);
+  if (!data) return `${name} image behind an unsupported filter chain`;
+
+  const declared = dict.lookup(PDFName.of("ColorSpace"));
+  const color = classifyColorSpace(dict);
+  const notes: string[] = [];
+  let cmyk = color.kind === "cmyk";
+  let stored: StoredPicture = {
+    context: dict.context,
+    width,
+    height,
+    data,
+    codec,
+    bitsPerComponent: 1,
+    colorSpace: declared ?? PDFName.of("DeviceGray"),
+    decode: dict.lookup(PDFName.of("Decode")),
+    parms: codecParms(dict, filters.length - 1),
+  };
+
+  const needs = codec === "JPXDecode" ? "openjpeg" : "jbig2";
+  const chunk = await decoder(needs, async (decode) => decode);
+  if (chunk === "not-loaded") return DECODER_NOT_LOADED;
+  const { MAX_JPX_SAMPLES, readJpxHeader } = chunk;
+  if (codec === "JPXDecode") {
+    // A JPEG 2000 image is sized by its own header, not by /Width and
+    // /Height, so that is what the ceiling is held to.
+    const header = readJpxHeader(data);
+    if (!header) return `${name} image could not be decoded`;
+    ({ width, height } = header);
+    if (
+      width * height > MAX_PIXELS ||
+      width * height * header.components > MAX_JPX_SAMPLES
+    )
+      return `Image too large to process (${width}×${height})`;
+    const smaskInData = dict.lookup(PDFName.of("SMaskInData"));
+    if (!declared && header.components === 4 && !isSmaskInData(smaskInData)) {
+      // Four channels are CMYK or RGB with alpha, and pdf.js always takes
+      // the second: CMYK red would come out cyan. The file has to say.
+      cmyk = header.colour === JP2_CMYK;
+      if (!cmyk && header.colour !== JP2_SRGB)
+        return `${name} image with four channels and no colour space`;
+    }
+    stored = {
+      ...stored,
+      width,
+      height,
+      bitsPerComponent: 8,
+      colorSpace: declared ?? (cmyk ? PDFName.of("DeviceCMYK") : undefined),
+      // The format says a reader ignores /Decode here (ISO 32000-1, 7.4.9).
+      decode: undefined,
+      smaskInData,
+    };
+    if (header.bits > 8) notes.push(depthNote(header.bits));
   }
 
-  const png = encodePng(width, height, kind, pixels);
-  emit(page, png, "png", width, height, color.label, transparency.note);
+  const picture = await decoder(
+    needs,
+    async (decode, assets) =>
+      (await decode.decodePicture(stored, assets)) ??
+      ((await decode.decoderLoads(codec, dict.context, assets))
+        ? null
+        : "not-loaded"),
+  );
+  if (picture === "not-loaded") return DECODER_NOT_LOADED;
+  if (!picture) return `${name} image could not be decoded`;
+  if (cmyk) notes.unshift(CMYK_NOTE);
+  else if (declared && color.kind === "unsupported")
+    notes.unshift(spaceNote(color.label));
+  // With /SMaskInData pdf.js never reads the declared space, not even to find
+  // that it is broken, and the stored colours come out as they are.
+  else if (!isSmaskInData(stored.smaskInData) && cieChannels(declared)) {
+    // Black and white, all that fax or such a palette holds, do not change.
+    const bilevel =
+      color.kind === "indexed"
+        ? color.palette.table.every((v) => v === 0 || v === 255)
+        : codec !== "JPXDecode";
+    if (!picture.kind.startsWith("gray")) notes.unshift(spaceNote(color.label));
+    else if (!bilevel || picture.kind !== "gray1")
+      notes.unshift(grayNote(color.label));
+  }
+  if (picture.width !== width || picture.height !== height)
+    // pdf.js halves a JPEG 2000 image past what this browser's canvas holds.
+    notes.push(
+      `Saved at ${picture.width}×${picture.height}, not its full ${width}×${height}: this browser cannot decode a ${name} image that large`,
+    );
+  if (picture.flat) notes.push(FLAT_NOTE);
+  else if (codec === "CCITTFaxDecode" && looksCutOff(data, stored.parms))
+    notes.push(CUT_NOTE);
+  return {
+    picture,
+    label: declared ? `${color.label} (${name})` : name,
+    notes,
+  };
+}
+
+/** JP2's enumerated colour spaces for a four-channel image. */
+const JP2_CMYK = 12;
+const JP2_SRGB = 16;
+
+const isSmaskInData = (value: PDFObject | undefined) =>
+  value instanceof PDFNumber && value.asNumber() >= 1;
+
+/** The `/DecodeParms` of the filter at `index`, which is the codec's. */
+function codecParms(dict: PDFDict, index: number): PDFDict | undefined {
+  const parms = dict.lookup(PDFName.of("DecodeParms"));
+  const own = parms instanceof PDFArray ? parms.lookup(index) : parms;
+  return own instanceof PDFDict ? own : undefined;
+}
+
+/** A codec image's transparency, from the masks beside it. */
+function codecTransparency(
+  dict: PDFDict,
+  { width, height, kind }: DecodedPicture,
+  name: string,
+): Transparency {
+  if (kind === "rgba8") return {}; // Its own alpha channel (/SMaskInData).
+  const smask = dict.lookup(PDFName.of("SMask"));
+  if (smask instanceof PDFRawStream) return softMaskAlpha(smask, width, height);
+  const mask = dict.lookup(PDFName.of("Mask"));
+  if (mask instanceof PDFRawStream)
+    return stencilMaskAlpha(mask, width, height);
+  // The key is over stored samples, and only converted colours are left.
+  if (mask instanceof PDFArray)
+    return {
+      note: noTransparency(
+        `its colour-key mask isn't applied to a ${name} image`,
+      ),
+    };
+  return {};
 }
 
 /**
@@ -581,7 +940,7 @@ function decodeSamples(
 }
 
 /**
- * Split byte-aligned rows of `bpc`-bit samples (MSB first) into one byte per
+ * Split byte-aligned rows of `bpc`-bit samples (MSB first) into one value per
  * sample. Row padding below 8 bits is dropped.
  */
 function unpackSamples(
@@ -590,9 +949,15 @@ function unpackSamples(
   height: number,
   channels: number,
   bpc: number,
-): Uint8Array {
+): Uint8Array | Uint16Array {
   const perRow = width * channels;
   const rowBytes = Math.ceil((perRow * bpc) / 8);
+  if (bpc === 16) {
+    const wide = new Uint16Array(perRow * height);
+    for (let i = 0; i < wide.length; i++)
+      wide[i] = (packed[i * 2]! << 8) | packed[i * 2 + 1]!;
+    return wide;
+  }
   const out = new Uint8Array(perRow * height);
   const mask = (1 << bpc) - 1;
   for (let y = 0; y < height; y++) {
@@ -607,7 +972,10 @@ function unpackSamples(
 }
 
 /** Look every index up in the palette, clamping to `hival` as readers do. */
-function expandPalette(indices: Uint8Array, palette: Palette): Uint8Array {
+function expandPalette(
+  indices: ArrayLike<number>,
+  palette: Palette,
+): Uint8Array {
   const n = palette.baseChannels;
   const out = new Uint8Array(indices.length * n);
   for (let i = 0; i < indices.length; i++) {
@@ -617,19 +985,21 @@ function expandPalette(indices: Uint8Array, palette: Palette): Uint8Array {
   return out;
 }
 
-/** Interleave one alpha byte after each pixel's `channels` colour bytes. */
+/** Write each alpha byte, `repeat` times, after its pixel's colour bytes. */
 function interleaveAlpha(
   pixels: Uint8Array,
   channels: number,
   alpha: Uint8Array,
+  repeat: number,
 ): Uint8Array {
   const count = alpha.length;
-  const stride = channels + 1;
+  const stride = channels + repeat;
   const out = new Uint8Array(count * stride);
   for (let i = 0; i < count; i++) {
     for (let c = 0; c < channels; c++)
       out[i * stride + c] = pixels[i * channels + c] ?? 0;
-    out[i * stride + channels] = alpha[i] ?? 255;
+    for (let c = 0; c < repeat; c++)
+      out[i * stride + channels + c] = alpha[i] ?? 255;
   }
   return out;
 }
@@ -659,7 +1029,7 @@ function readTransparency(
   height: number,
   color: ColorSpaceInfo,
   bpc: number,
-  raw: () => Uint8Array,
+  raw: () => ArrayLike<number>,
 ): Transparency {
   const smask = dict.lookup(PDFName.of("SMask"));
   if (smask instanceof PDFRawStream) {
@@ -788,7 +1158,7 @@ function stencilMaskAlpha(
  */
 function colourKeyAlpha(
   ranges: PDFArray,
-  raw: Uint8Array,
+  raw: ArrayLike<number>,
   channels: number,
   bpc: number,
 ): Transparency {
@@ -1045,12 +1415,13 @@ function normalizeFilters(dict: PDFDict): string[] {
 }
 
 /**
- * Recover the JPEG bytes for a `DCTDecode` image. When DCT is the only filter
- * the raw stream contents *are* the JPEG; when it sits behind decodable stream
+ * Recover the bytes an image codec was given: the JPEG of a `DCTDecode` image,
+ * the codestream of a `JPXDecode` one. When the codec is the only filter the
+ * raw stream contents *are* those bytes; when it sits behind decodable stream
  * filters (e.g. `[/ASCII85Decode /DCTDecode]`) we run those first. Returns null
  * if a preceding filter isn't one we can decode.
  */
-function jpegBytesFromChain(
+function codecBytesFromChain(
   stream: PDFRawStream,
   filters: string[],
 ): Uint8Array | null {
@@ -1366,8 +1737,8 @@ function readPredictorGeometry(
 
 /**
  * Reverse a Flate/LZW predictor. Supports TIFF horizontal differencing
- * (predictor 2) at 8 bits per component, and the PNG predictors (10–15) at 1,
- * 2, 4 or 8 bits. PNG filters work on BYTES, with "the pixel to the left"
+ * (predictor 2) at 8 or 16 bits per component, and the PNG predictors (10–15)
+ * at 1, 2, 4, 8 or 16 bits. PNG filters work on BYTES, with "the pixel to the left"
  * meaning `ceil(bits per pixel / 8)` bytes back, so sub-byte rows (a PNG-8
  * palette embedded by pdfTeX, say) reverse exactly like 8-bit ones. Returns
  * null for anything else so the caller can skip honestly instead of producing
@@ -1381,7 +1752,12 @@ export function reversePredictor(
   if (predictor <= 1) return data;
   const subByte =
     bitsPerComponent === 1 || bitsPerComponent === 2 || bitsPerComponent === 4;
-  if (bitsPerComponent !== 8 && !(subByte && predictor >= 10)) return null;
+  if (
+    bitsPerComponent !== 8 &&
+    bitsPerComponent !== 16 &&
+    !(subByte && predictor >= 10)
+  )
+    return null;
   const bitsPerPixel = Math.max(1, colors) * bitsPerComponent;
   const bpp = Math.max(1, Math.ceil(bitsPerPixel / 8));
   const rowBytes = Math.ceil((columns * bitsPerPixel) / 8);
@@ -1393,6 +1769,17 @@ export function reversePredictor(
     const out = data.slice(0, rows * rowBytes);
     for (let r = 0; r < rows; r++) {
       const off = r * rowBytes;
+      if (bitsPerComponent === 16) {
+        // Whole 16-bit samples are differenced, so a carry crosses the bytes.
+        for (let i = off + bpp; i + 1 < off + rowBytes; i += 2) {
+          const sum =
+            ((out[i]! << 8) | out[i + 1]!) +
+            ((out[i - bpp]! << 8) | out[i - bpp + 1]!);
+          out[i] = (sum >> 8) & 0xff;
+          out[i + 1] = sum & 0xff;
+        }
+        continue;
+      }
       for (let i = bpp; i < rowBytes; i++) {
         out[off + i] = ((out[off + i] ?? 0) + (out[off + i - bpp] ?? 0)) & 0xff;
       }
@@ -1458,7 +1845,17 @@ function paeth(a: number, b: number, c: number): number {
 // 10,000 x 10,000 scan of a few hundred KB inside the PDF came out as a
 // 300 MB PNG (CO-07). Lossless either way.
 
-export type PngKind = "rgb8" | "rgba8" | "gray8" | "ga8" | "gray1";
+/** Layouts without an alpha channel. A 16-bit sample is big-endian. */
+type OpaqueKind = "rgb8" | "rgb16" | "gray8" | "gray16" | "gray1";
+
+export type PngKind = OpaqueKind | "rgba8" | "rgba16" | "ga8" | "ga16";
+
+const ALPHA_KIND = {
+  rgb8: "rgba8",
+  rgb16: "rgba16",
+  gray8: "ga8",
+  gray16: "ga16",
+} as const satisfies Partial<Record<OpaqueKind, PngKind>>;
 
 const PNG_SIGNATURE = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 
@@ -1502,13 +1899,17 @@ function pngLayout(
   width: number,
   kind: PngKind,
 ): { bitDepth: number; colorType: number; rowBytes: number } {
-  if (kind === "rgb8")
-    return { bitDepth: 8, colorType: 2, rowBytes: width * 3 };
-  if (kind === "rgba8")
-    return { bitDepth: 8, colorType: 6, rowBytes: width * 4 };
-  if (kind === "gray8") return { bitDepth: 8, colorType: 0, rowBytes: width };
-  if (kind === "ga8") return { bitDepth: 8, colorType: 4, rowBytes: width * 2 };
-  return { bitDepth: 1, colorType: 0, rowBytes: Math.ceil(width / 8) };
+  if (kind === "gray1")
+    return { bitDepth: 1, colorType: 0, rowBytes: Math.ceil(width / 8) };
+  const bitDepth = kind.endsWith("16") ? 16 : 8;
+  const [colorType, channels] = kind.startsWith("rgba")
+    ? [6, 4]
+    : kind.startsWith("rgb")
+      ? [2, 3]
+      : kind.startsWith("ga")
+        ? [4, 2]
+        : [0, 1];
+  return { bitDepth, colorType, rowBytes: (width * channels * bitDepth) / 8 };
 }
 
 /** Build a length-prefixed, CRC-suffixed PNG chunk. */

@@ -7,7 +7,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Trash2, X } from "lucide-react";
+import { Download, Trash2, X } from "lucide-react";
 import type { ImageSignature } from "@/lib/pdf/signature";
 import { isOpaque, type RgbaImage } from "@/lib/pdf/signature-image";
 import {
@@ -94,9 +94,20 @@ import {
  * pad strokes in it and a typed name is written in it. An uploaded picture
  * keeps the colours it has, so the swatches are not shown for it.
  *
+ * "Download as PNG" saves the signature on its own (audit
+ * catalogue-missing-tools#11, 2026-12-23; `./signature-download`, loaded on
+ * the press). A picture whose paper was kept is a JPEG, and the button says so.
+ *
  * "Save for next time" is opt-in and keeps the signature in this browser's
  * storage only (`./saved-signatures`); nothing is ever sent anywhere.
  */
+
+/** Said when a button needs a signature and there is none yet. */
+const NO_SIGNATURE: Record<(typeof SIGNATURE_SOURCES)[number], string> = {
+  type: "Type your name first.",
+  draw: "Draw your signature first.",
+  upload: "Choose a picture of your signature first.",
+};
 
 /** What the reader is told when "Save for next time" could not keep it. */
 const SIGNATURE_NOT_SAVED_MESSAGE: Record<NotSavedReason, string> = {
@@ -473,7 +484,7 @@ export function SignaturePanel({
     setError(null);
     if (source === "type") {
       const text = typedSignatureText(name.trim());
-      if (!text) return setError("Type your name first.");
+      if (!text) return setError(NO_SIGNATURE.type);
       // A handwriting face that will draw this name must be HERE before the
       // editor sizes the box, or the box would be as wide as the fallback.
       if (
@@ -497,17 +508,31 @@ export function SignaturePanel({
       return;
     }
     const sig = source === "draw" ? drawn : uploaded;
-    if (!sig) {
-      return setError(
-        source === "draw"
-          ? "Draw your signature first."
-          : "Choose a picture of your signature first.",
-      );
-    }
+    if (!sig) return setError(NO_SIGNATURE[source]);
     const notice = remember
       ? keep(saveSignature({ kind: "image", sig }))
       : undefined;
     onReady(await pendingOf(sig), notice);
+  };
+
+  const download = async () => {
+    setError(null);
+    const text = typedSignatureText(name.trim());
+    const picture = source === "draw" ? drawn : uploaded;
+    if (source === "type" ? !text : !picture)
+      return setError(NO_SIGNATURE[source]);
+    try {
+      const { downloadSignature } = await import("./signature-download");
+      const done = await downloadSignature(
+        source === "type"
+          ? { kind: "typed", text, style, font: previewFont(style, text), ink }
+          : picture!,
+      );
+      if (done) return;
+    } catch {
+      // Said below: the font or the code could not be fetched, or drawn.
+    }
+    setError("The picture could not be made. Try again.");
   };
 
   const reuse = async (s: SavedSignature) => {
@@ -803,7 +828,17 @@ export function SignaturePanel({
           {error}
         </p>
       )}
-      <div className="flex justify-end">
+      <div className="flex flex-wrap justify-end gap-2">
+        <button
+          type="button"
+          onClick={() => void download()}
+          className={buttonVariants({ variant: "secondary", size: "md" })}
+        >
+          <Download className="size-4" aria-hidden />
+          {source === "upload" && uploaded?.format === "jpg"
+            ? "Download as JPEG"
+            : "Download as PNG"}
+        </button>
         <button
           type="button"
           onClick={() => void use()}
