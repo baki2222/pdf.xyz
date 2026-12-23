@@ -80,6 +80,35 @@ const FLOWS: Flow[] = [
   },
 ];
 
+/**
+ * The connection goes as the file arrives, so the worker script does not
+ * come. pdf.js used to keep that failure for the rest of the visit: with the
+ * connection back, no page was drawn until the page was reloaded.
+ */
+test("a worker script that did not come is asked for again", async ({
+  page,
+}) => {
+  let down = true;
+  let refused = 0;
+  await page.context().route(WORKER, (route) => {
+    if (!down) return route.continue();
+    refused += 1;
+    return route.abort("internetdisconnected");
+  });
+  await page.goto("/tools/remove-pages");
+  await uploadFiles(page, await writeTempPdf("late.pdf", 2));
+  const larger = page.getByRole("button", { name: "View page 2 larger" });
+  await larger.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("This page could not be drawn here.");
+  expect(refused).toBeGreaterThan(0);
+  await page.keyboard.press("Escape");
+
+  down = false;
+  await larger.click();
+  await expect(dialog.getByRole("img")).toBeVisible();
+});
+
 for (const flow of FLOWS) {
   test.describe(`${flow.slug}: one pdf.js worker, warmed on arrival`, () => {
     for (const dwell of [0, DWELL_MS])
