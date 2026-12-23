@@ -135,8 +135,12 @@ export function createRedisClient(options: RedisClientOptions): RedisClient {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<RedisResult<unknown>>((resolve) => {
       timer = setTimeout(() => {
-        resolve({ ok: false, error: "timed_out" });
-        controller.abort();
+        // A thread that was held runs its late timers before it reads what has
+        // come in meanwhile. An immediate runs after that reading.
+        setImmediate(() => {
+          resolve({ ok: false, error: "timed_out" });
+          controller.abort();
+        });
       }, limitMs);
     });
     try {

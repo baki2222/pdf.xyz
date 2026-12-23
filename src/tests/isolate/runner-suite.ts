@@ -31,12 +31,17 @@ import {
   isolationAvailable,
   ISOLATED_DIR_PREFIX,
   runIsolated,
+  sparesKept,
   startIsolation,
   stopIsolation,
   type IsolatedOptions,
   waitingSpares,
 } from "@/lib/workers/isolate/runner";
-import { SPARE_CHILDREN, type Preload } from "@/lib/workers/isolate/limits";
+import {
+  SPARE_CHILDREN,
+  SPARE_CHILDREN_FROM_SOURCE,
+  type Preload,
+} from "@/lib/workers/isolate/limits";
 import { OUTPUT_FILE, preloadFor } from "@/lib/workers/isolate/protocol";
 
 const ROOT = path.resolve(__dirname, "../../..");
@@ -453,7 +458,7 @@ export function runnerSuite(entries: () => SuiteEntries): void {
           },
           { timeout: 30_000 },
         )
-        .toEqual(SPARE_CHILDREN);
+        .toEqual(sparesKept());
 
     it(
       "each serves one job, is replaced, and no two jobs share a process",
@@ -461,6 +466,9 @@ export function runnerSuite(entries: () => SuiteEntries): void {
         const { env } = room();
         expect(await startIsolation({ keepSpare: true, env, entry })).toBe(
           true,
+        );
+        expect(sparesKept()).toBe(
+          entry.endsWith(".mjs") ? SPARE_CHILDREN : SPARE_CHILDREN_FROM_SOURCE,
         );
         await settled();
         const first = sparePids();
@@ -504,7 +512,7 @@ export function runnerSuite(entries: () => SuiteEntries): void {
         );
         const third = word();
         const left = sparePids().filter((pid) => of("pdf-lib").includes(pid));
-        expect(left).toHaveLength(SPARE_CHILDREN["pdf-lib"] - 2);
+        expect(left).toHaveLength(sparesKept()["pdf-lib"] - 2);
         for (const run of [...words, third])
           expect((await run).kind).toBe("result");
       },

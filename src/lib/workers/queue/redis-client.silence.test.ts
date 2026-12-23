@@ -8,6 +8,7 @@
  */
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { Worker } from "node:worker_threads";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { leaseRenewalIntervalMs } from "../executor/executor";
 import {
@@ -100,6 +101,52 @@ it("still reads an answer that arrives in time (the control)", async () => {
       "k",
     ]),
   ).toEqual({ ok: true, value: "PONG" });
+});
+
+/*
+ * The daemon's thread is held now and then, by a start-up proof or a long
+ * parse. The timer that is due by then runs before the socket is read, and an
+ * answer that had come in time counted as lost. The gateway is a thread of its
+ * own, or it would be held as well.
+ */
+it("reads an answer that came while this thread was held", async () => {
+  const gateway = new Worker(
+    `const { createServer } = require("node:http");
+     const { parentPort } = require("node:worker_threads");
+     const server = createServer((req, res) => {
+       req.resume();
+       req.on("end", () => {
+         parentPort.postMessage("asked");
+         setTimeout(() => {
+           res.writeHead(200, { "content-type": "application/json" });
+           res.end('{"result":"PONG"}');
+         }, 50);
+       });
+     });
+     server.listen(0, "127.0.0.1", () => parentPort.postMessage(server.address().port));`,
+    { eval: true },
+  );
+  try {
+    const said = () =>
+      new Promise<unknown>((resolve, reject) => {
+        gateway.once("message", resolve);
+        gateway.once("error", reject);
+      });
+    const port = await said();
+    const held = new Int32Array(new SharedArrayBuffer(4));
+    const holding = createRedisClient({
+      baseUrl: `http://127.0.0.1:${port}`,
+      token: "example-token",
+      limitsMs: { read: 300, write: 300 },
+    });
+    const heard = said();
+    const asked = holding.command(["GET", "k"]);
+    await heard;
+    Atomics.wait(held, 0, 0, 400);
+    expect(await asked).toEqual({ ok: true, value: "PONG" });
+  } finally {
+    await gateway.terminate();
+  }
 });
 
 it("gives up even when the transport ignores its signal", async () => {

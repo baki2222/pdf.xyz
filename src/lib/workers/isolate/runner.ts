@@ -57,6 +57,7 @@ import {
   RETIRE_MS,
   RSS_POLL_MS,
   SPARE_CHILDREN,
+  SPARE_CHILDREN_FROM_SOURCE,
   SPARES_LOADING_AT_ONCE,
   STDERR_TAIL_BYTES,
   type Preload,
@@ -98,6 +99,10 @@ const currentEntry = () =>
 const isPlain = (entry: string) => entry.endsWith(".mjs");
 /** Do the children start from the plain file? For the log and the proof. */
 export const startsPlain = () => isPlain(currentEntry());
+
+/** How many loaded children wait here, of each kind. */
+export const sparesKept = () =>
+  startsPlain() ? SPARE_CHILDREN : SPARE_CHILDREN_FROM_SOURCE;
 
 /** The folder's name begins with this; the abort guard looks for it. */
 export const ISOLATED_DIR_PREFIX = "pdfxyz-isolated-";
@@ -379,7 +384,7 @@ const HEAP_EXHAUSTED =
  * ------------------------------------------------------------------ */
 
 /**
- * Children started and loaded before they are needed ({@link SPARE_CHILDREN}),
+ * Children started and loaded before they are needed ({@link sparesKept}),
  * the longest waiting first. A spare serves ONE job like any other child.
  *
  * Off unless the daemon asks for it (`startIsolation`), so a script or a
@@ -423,7 +428,7 @@ function missingSpare(): Preload | undefined {
   return kinds.find(
     (kind) =>
       spares.filter((spare) => spare.preload === kind).length <
-      SPARE_CHILDREN[kind],
+      sparesKept()[kind],
   );
 }
 

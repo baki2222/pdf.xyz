@@ -71,6 +71,16 @@ export const SPARE_CHILDREN: Readonly<Record<Preload, number>> = {
 };
 
 /**
+ * Without the plain file (`./bundle`) each holds the 235 MB again, so half as
+ * many wait: the three of before. Development, or an image whose file was
+ * refused.
+ */
+export const SPARE_CHILDREN_FROM_SOURCE: typeof SPARE_CHILDREN = {
+  "pdf-lib": 2,
+  pdfjs: 1,
+};
+
+/**
  * How many of them load at once. A start is all processor time, so more
  * together make the job that waits for the first wait for all of them.
  */

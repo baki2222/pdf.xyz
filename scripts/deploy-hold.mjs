@@ -20,12 +20,19 @@
  * decide whether it is live: one that is late or says no is a warning. What
  * does decide it is that the new worker is still there: it now names its build
  * before the proofs, so one answer from it does not say that it stayed up.
+ * A heartbeat is read as fresh for 45 seconds, so a worker that is started
+ * again at once leaves no gap to see. Its list of open proofs gives it away:
+ * within one run that list only gets shorter.
  */
 import { pathToFileURL } from "node:url";
 
 const SITE = "https://pdf.xyz";
 export const LIMIT_MINUTES = 25;
 export const PROOFS_MINUTES = 15;
+/** "No worker" for this long is a worker that left; once is a queue that was slow. */
+export const GONE_MINUTES = 1;
+/** Whatever it is waiting for, it ends. */
+const LAST_MINUTE = LIMIT_MINUTES + PROOFS_MINUTES + GONE_MINUTES;
 const ASK_EVERY_MS = 10_000;
 
 /** What each answer means for the release, in the log's words. */
@@ -44,7 +51,8 @@ export const STAGES = {
  * Where the worker's release is, from `/api/worker/operations`' body.
  * @param {unknown} body the parsed JSON, or null when it could not be read
  * @param {string} fingerprint
- * @returns {{ stage: keyof typeof STAGES, detail: string, health: string }}
+ * @returns {{ stage: keyof typeof STAGES, detail: string, health: string, open: number }}
+ *   `open`: how many proofs it still names as running.
  */
 export function workerStage(body, fingerprint) {
   const row = body?.subsystems?.find?.((s) => s.id === "worker-capability");
@@ -62,7 +70,8 @@ export function workerStage(body, fingerprint) {
         : detail.includes("still proving")
           ? "proving"
           : "done";
-  return { stage, detail, health };
+  const list = /still proving: (.*?)\. It takes jobs/.exec(detail)?.[1];
+  return { stage, detail, health, open: list ? list.split(", ").length : 0 };
 }
 
 /** A request that hangs is one that did not answer. */
@@ -94,21 +103,36 @@ export async function hold({
   const at = () => `t=${Math.round((now() - from) / 1000)}s`;
   let webOk = false;
   let said = "";
-  /** Since when the new worker has answered, without a "no worker" between. */
+  /** Since when the new worker has answered, in one run of it. */
   let liveAt = null;
+  /** Since when no worker has answered. */
+  let goneFrom = null;
+  /** The proofs that were open at its last answer. */
+  let lastOpen = Infinity;
   for (;;) {
     if (!webOk && (await ask.webServes(web))) {
       webOk = true;
       log(`web serves BUILD_ID ${web} (${at()})`);
     }
-    const { stage, detail, health } = workerStage(
+    const { stage, detail, health, open } = workerStage(
       await ask.operations(),
       worker,
     );
-    // A page that cannot be read for a moment takes nothing back. An answer
-    // that names no worker, or the old one, does: the new one has gone.
-    if (stage === "proving" || stage === "done") liveAt ??= minutes();
-    else if (stage !== "unread") liveAt = null;
+    // A page that cannot be read for a moment takes nothing back. The old
+    // worker's name does, and so does no name at all for a minute.
+    const again = stage === "proving" && open > lastOpen;
+    if (stage === "proving") lastOpen = open;
+    if (stage === "starting") goneFrom ??= minutes();
+    else if (stage !== "unread") goneFrom = null;
+    if (again) {
+      liveAt = null;
+      log(`worker: it has started again, and proves everything anew (${at()})`);
+    } else if (stage === "proving" || stage === "done") liveAt ??= minutes();
+    else if (
+      stage === "pulling" ||
+      (goneFrom !== null && minutes() - goneFrom >= GONE_MINUTES)
+    )
+      liveAt = null;
     const late = liveAt !== null && minutes() - liveAt > PROOFS_MINUTES;
     if (stage !== said) log(`worker: ${STAGES[stage]} (${at()})`);
     said = stage;
@@ -123,11 +147,17 @@ export async function hold({
       );
       return 0;
     }
-    // Past the limit, only a worker that is still proving is waited for.
-    const waiting = webOk && liveAt !== null && !late;
+    // Past the limit, only a worker that is still proving is waited for, and
+    // one that has only just gone quiet.
+    const waiting =
+      webOk &&
+      liveAt !== null &&
+      (!late || stage === "starting") &&
+      minutes() < LAST_MINUTE;
     if (minutes() > LIMIT_MINUTES && !waiting) {
       const missing = [
         ...(webOk ? [] : ["the web build is not served"]),
+        ...(again ? ["the new worker does not stay up"] : []),
         ...(stage === "proving" || stage === "done"
           ? []
           : [`build ${worker} does not answer; ${STAGES[stage]}`]),
