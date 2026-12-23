@@ -521,7 +521,7 @@ export async function probeTranslatePageMap(
   if (!extract) return FAILED(["throw"]);
   if (!pdf || !readPdfText) return FAILED(["pdf_unavailable"]);
   try {
-    const target = pageMapProbeTarget(pdf.languages());
+    const target = pageMapProbeTarget(await pdf.languages());
     if (!target) return FAILED(["pdf_unavailable"]);
     const pages = deps.pages ?? PAGE_MAP_PROBE_PAGES;
     const input = await pageMapProbePdf(pages);

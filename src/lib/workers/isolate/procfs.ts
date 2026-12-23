@@ -62,6 +62,26 @@ export async function helpersOf(leader: number): Promise<number[]> {
 }
 
 /**
+ * End everything this process started and that is still there, on the way
+ * out: a proof that was running at a stop leaves a browser, and nobody waits
+ * for its answer. Asked more than once, because a process that is being ended
+ * can still have started another.
+ */
+export async function endHelpers(): Promise<void> {
+  for (let round = 0; round < 5; round++) {
+    const helpers = await helpersOf(process.pid);
+    if (helpers.length === 0) return;
+    for (const pid of helpers)
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // Gone already.
+      }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+/**
  * The processes that have ended and were never waited for, as "pid (name)":
  * they stay in the table until the container restarts, and it is finite.
  */

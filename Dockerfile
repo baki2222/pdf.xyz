@@ -260,7 +260,9 @@ USER worker
 ENTRYPOINT ["/usr/bin/tini", "--"]
 # Presence-only readiness probe: exit 0 = drainable (queue + storage configured),
 # exit 2 = not configured. Provider config is read from the environment at run
-# time (never baked into the image). Claims no job and processes nothing.
+# time (never baked into the image). Claims no job and processes nothing. It
+# does not wait for the daemon, which takes jobs while it still proves what it
+# can do, so the start period covers this command's own first run only.
 HEALTHCHECK --interval=1m --timeout=30s --start-period=20s --retries=3 \
   CMD ["node", "--import", "tsx", "scripts/worker-daemon.ts", "--dry-run-status"]
 # Default: long-running drain-then-poll loop. The same file `pnpm worker:daemon`

@@ -771,6 +771,8 @@ export interface HeartbeatCapabilities {
   readonly isolatedEditing: boolean;
 }
 
+export type CapabilityKey = keyof HeartbeatCapabilities;
+
 /**
  * The bounded, content-free heartbeat record a worker publishes. Every field is a
  * schema version, a fixed enum, a coarse release, a small boolean set, or the
@@ -813,6 +815,16 @@ export interface WorkerHeartbeat {
   readonly mode: HeartbeatMode;
   readonly capabilities: HeartbeatCapabilities;
   /**
+   * The capabilities this worker has still to prove in this container run.
+   * It takes jobs meanwhile (2026-12-23), so "not proved yet" has to be
+   * sayable apart from "proved false": each key here is LEFT OUT of
+   * {@link capabilities} on the wire, and reads as empty there. Omitted when
+   * there is none, which is also what an older image says.
+   */
+  readonly pending?: readonly CapabilityKey[];
+  /** Those whose proof threw or never ended: no answer, and none coming. */
+  readonly failed?: readonly CapabilityKey[];
+  /**
    * The publish wall-clock time in ms. Used ONLY to derive a coarse age bucket and
    * the fresh/stale line on the read side; it is never surfaced raw to a client.
    */
@@ -835,6 +847,10 @@ export interface HeartbeatLiveness {
   readonly mode: HeartbeatMode | null;
   /** The capability summary from the last heartbeat, or `null` when none is visible. */
   readonly capabilities: HeartbeatCapabilities | null;
+  /** Still to be proved by the worker that beat ({@link WorkerHeartbeat.pending}). */
+  readonly pending?: readonly CapabilityKey[];
+  /** Whose proof threw or never ended ({@link WorkerHeartbeat.failed}). */
+  readonly failed?: readonly CapabilityKey[];
   /**
    * The source fingerprint from the last heartbeat, or `null`.
    *

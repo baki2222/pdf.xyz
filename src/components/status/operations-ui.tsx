@@ -283,7 +283,7 @@ const SUBSYSTEM_META: Record<
   "worker-capability": {
     label: "Advertised capabilities",
     description:
-      "Whether the worker image that is RUNNING carries what the product's copy promises. A worker can be alive, drainable and healthy on every other row and still be an older build — measured once at nine days, while the FAQ described a feature the running image did not contain. Unknown here means no worker answered, which is not the same as fine.",
+      "Whether the worker image that is RUNNING carries what the product's copy promises. A worker can be alive, drainable and healthy on every other row and still be an older build — measured once at nine days, while the FAQ described a feature the running image did not contain. Unknown here means no worker answered, or one that has just started is still proving what it can do; neither is the same as fine.",
     icon: Boxes,
   },
   "ai-spend": {

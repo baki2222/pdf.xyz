@@ -18,6 +18,12 @@ import {
   resetWorkerStatusForTests,
   useWorkerStatus,
 } from "./use-worker-status";
+import {
+  RECHECK_MS,
+  RECHECKS,
+  SLOW_RECHECK_MS,
+  SLOW_RECHECKS,
+} from "./worker-recheck";
 
 function Probe({ id }: { id: string }) {
   const { phase, limited } = useWorkerStatus();
@@ -38,6 +44,12 @@ const ok = () =>
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+/** Enough turns of the event loop for another question to have been asked. */
+async function turns() {
+  for (let i = 0; i < 100; i++)
+    await act(() => new Promise<void>((resolve) => setImmediate(resolve)));
+}
 
 function setup(
   replies: Array<() => Response | Promise<Response>>,
@@ -160,6 +172,158 @@ describe("useWorkerStatus", () => {
       expect(screen.getByTestId("b")).toHaveTextContent("error limited"),
     );
     expect(capped.sleeps).toEqual([30_000]);
+  });
+
+  it("a page opened while the worker is still proving is offered the rest by itself", async () => {
+    const answer = (over: object) => () =>
+      Response.json({ ...READY_WORKER_STATUS, ...over });
+    const { fetchMock, sleeps } = setup([
+      answer({ proving: true, htmlZip: false }),
+      answer({ proving: true, htmlZip: false }),
+      // A blip, or a limiter, is not an answer and not the end.
+      () => new Response("", { status: 429 }),
+      answer({ htmlZip: true }),
+    ]);
+    const phases: string[] = [];
+    function Page() {
+      const { phase, status, update } = useWorkerStatus();
+      phases.push(phase);
+      return (
+        <>
+          <p data-testid="a">{String(status?.htmlZip)}</p>
+          {update && <button onClick={update}>more</button>}
+        </>
+      );
+    }
+    render(<Page />);
+    // Offered, and not drawn over what the visitor is about to press.
+    const button = await screen.findByRole("button", { name: "more" });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    await turns();
+    expect(screen.getByTestId("a")).toHaveTextContent("false");
+    act(() => button.click());
+    expect(screen.getByTestId("a")).toHaveTextContent("true");
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(sleeps).toEqual([RECHECK_MS, RECHECK_MS, RECHECK_MS]);
+    // Never back to "Checking…", nor to an error, under a reader's hands.
+    expect(phases.slice(phases.indexOf("ready"))).not.toContain("loading");
+    expect(phases).not.toContain("error");
+  });
+
+  it("a page opened between two workers finds the new one by itself", async () => {
+    const { pipeline } = READY_WORKER_STATUS;
+    const { fetchMock } = setup([
+      () =>
+        Response.json({
+          ...READY_WORKER_STATUS,
+          pipeline: { ...pipeline, verdict: "configured" },
+        }),
+      ok,
+    ]);
+    render(<Probe id="a" />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  });
+
+  it("what this page does not read is taken without a word", async () => {
+    const { fetchMock } = setup([
+      () => Response.json({ ...READY_WORKER_STATUS, proving: true }),
+      () => Response.json({ ...READY_WORKER_STATUS, htmlZip: true }),
+    ]);
+    const seen: { offered: boolean; proving: boolean }[] = [];
+    function Page() {
+      const { status, update } = useWorkerStatus();
+      seen.push({ offered: !!update, proving: status?.proving === true });
+      return <p>{String(status?.wordExportOptions)}</p>;
+    }
+    render(<Page />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await turns();
+    expect(seen.at(-1)).toEqual({ offered: false, proving: false });
+    expect(seen.some((s) => s.offered)).toBe(false);
+  });
+
+  it("an answer that says less takes nothing off an open page", async () => {
+    const { pipeline } = READY_WORKER_STATUS;
+    const answer = (over: object) => () =>
+      Response.json({ ...READY_WORKER_STATUS, ...over });
+    const { fetchMock } = setup([
+      answer({ proving: true, htmlZip: true }),
+      // Between two heartbeats, then the next worker, still proving.
+      answer({ pipeline: { ...pipeline, verdict: "configured" } }),
+      answer({ proving: true }),
+      answer({ htmlZip: true }),
+    ]);
+    const seen: unknown[] = [];
+    function Page() {
+      const { status, update } = useWorkerStatus();
+      seen.push(`${status?.htmlZip} ${status?.pipeline.verdict} ${!!update}`);
+      return null;
+    }
+    render(<Page />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+    await turns();
+    expect([...new Set(seen)]).toEqual([
+      "undefined undefined false",
+      "true off false",
+    ]);
+  });
+
+  it("the note of a new worker does not come and go between two heartbeats", async () => {
+    const { pipeline } = READY_WORKER_STATUS;
+    const { fetchMock } = setup([
+      () => Response.json({ ...READY_WORKER_STATUS, proving: true }),
+      () =>
+        Response.json({
+          ...READY_WORKER_STATUS,
+          pipeline: { ...pipeline, verdict: "configured" },
+        }),
+      () => Response.json({ ...READY_WORKER_STATUS, proving: true }),
+      ok,
+    ]);
+    const seen: unknown[] = [];
+    function Page() {
+      seen.push(useWorkerStatus().status?.proving);
+      return null;
+    }
+    render(<Page />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+    await turns();
+    const each = seen.filter((value, i) => value !== seen[i - 1]);
+    expect(each).toEqual([true, undefined]);
+  });
+
+  it("asks for an hour, slower after ten minutes, and then says nothing more is coming", async () => {
+    const { fetchMock, sleeps } = setup([
+      () => Response.json({ ...READY_WORKER_STATUS, proving: true }),
+    ]);
+    function Page() {
+      const { status } = useWorkerStatus();
+      return <p data-testid="p">{String(status?.proving)}</p>;
+    }
+    render(<Page />);
+    await waitFor(() =>
+      expect(screen.getByTestId("p")).toHaveTextContent("true"),
+    );
+    const all = RECHECKS + SLOW_RECHECKS;
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1 + all));
+    await turns();
+    expect(fetchMock).toHaveBeenCalledTimes(1 + all);
+    expect(screen.getByTestId("p")).toHaveTextContent("undefined");
+    expect(sleeps.slice(0, RECHECKS).every((ms) => ms === RECHECK_MS)).toBe(
+      true,
+    );
+    expect(sleeps.slice(RECHECKS)).toEqual(
+      Array.from({ length: SLOW_RECHECKS }, () => SLOW_RECHECK_MS),
+    );
+    // Longer than the eleven minutes the proofs once took beside steady jobs.
+    expect(sleeps.reduce((sum, ms) => sum + ms, 0)).toBeGreaterThan(
+      5 * 655_500,
+    );
+
+    const settled = setup([ok]);
+    render(<Probe id="b" />);
+    await turns();
+    expect(settled.fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("a 4xx other than 429 is answered at once, not retried", async () => {

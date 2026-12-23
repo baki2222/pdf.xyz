@@ -30,6 +30,8 @@ interface Snapshot {
   readonly status: WorkerStatus | null;
   /** The last check was a 429: the page waited, and asks before it tries. */
   readonly limited: boolean;
+  /** Shows a later answer that adds to this page; it waits for a press. */
+  readonly update?: () => void;
 }
 
 const LOADING: Snapshot = { phase: "loading", status: null, limited: false };
@@ -86,6 +88,25 @@ async function check(own: number): Promise<void> {
         if (own !== generation) return;
         answeredAt = clock.now();
         publish({ phase: "ready", status, limited: false });
+        // More to come (`worker-recheck.ts`): its own chunk, asked for only then.
+        if (status.proving || status.pipeline?.verdict === "configured") {
+          const take = (next: WorkerStatus) => {
+            answeredAt = clock.now();
+            publish({ phase: "ready", status: next, limited: false });
+          };
+          import("./worker-recheck")
+            .then(({ recheck }) =>
+              recheck({
+                sleep: clock.sleep,
+                live: () => own === generation,
+                shown: () => snapshot.status,
+                take,
+                hold: (next) =>
+                  publish({ ...snapshot, update: () => take(next) }),
+              }),
+            )
+            .catch(() => {});
+        }
         track({
           name: "worker_status_checked",
           mode: status.mode,
@@ -150,6 +171,7 @@ export function useWorkerStatus(): {
   phase: WorkerPhase;
   status: WorkerStatus | null;
   limited: boolean;
+  update?: () => void;
   retry: () => void;
 } {
   const current = useSyncExternalStore(

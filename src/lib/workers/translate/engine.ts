@@ -177,10 +177,17 @@ export interface TranslatePdfDeps {
   }) => Promise<TranslatePdfResult>;
   /**
    * The targets this worker has PROVEN it can print (`./pdf-capability`), or
-   * null while the proof has not settled. A language not in the set gets no
-   * PDF (`unproven_language`) — the renderer is never asked to guess.
+   * null when there is no proof to wait for. A language not in the set gets
+   * no PDF (`unproven_language`): the renderer is never asked to guess. Must
+   * not reject: it is asked after every paid call.
    */
-  languages: () => ReadonlySet<TranslateLanguage> | null;
+  languages: (
+    signal?: AbortSignal,
+    language?: TranslateLanguage,
+  ) =>
+    | ReadonlySet<TranslateLanguage>
+    | null
+    | Promise<ReadonlySet<TranslateLanguage> | null>;
 }
 
 /**
@@ -1124,7 +1131,8 @@ export async function runTranslate(
   // with and without this dependency).
   let pdf: Uint8Array | undefined;
   let pdfMeta: TranslatePdfMeta;
-  const proven = deps.pdf?.languages() ?? null;
+  const proven =
+    (await deps.pdf?.languages(signal, options.targetLanguage)) ?? null;
   if (!deps.pdf) {
     pdfMeta = { rendered: false, reason: "no_renderer" };
   } else if (proven === null || !proven.has(options.targetLanguage)) {

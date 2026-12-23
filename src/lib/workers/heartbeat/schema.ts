@@ -24,9 +24,11 @@
 import { FINGERPRINT_PATTERN } from "../build-fingerprint";
 import { OCR_LANGUAGE_CODES } from "@/lib/jobs/ocr";
 import { TRANSLATE_LANGUAGES } from "@/lib/jobs/translate-pdf";
+import { emptyCapabilities } from "./capabilities";
 import {
   WORKER_HEARTBEAT_SCHEMA_VERSION,
   HEARTBEAT_ROLE,
+  type CapabilityKey,
   type DaemonLivenessState,
   type HeartbeatAgeBucket,
   type HeartbeatCapabilities,
@@ -204,10 +206,48 @@ function capabilitiesOf(value: unknown): HeartbeatCapabilities {
   };
 }
 
+/** The capability names in `value`, each once, in the corpus's order. */
+function keysOf(value: unknown): readonly CapabilityKey[] {
+  if (!Array.isArray(value)) return [];
+  const present = new Set<unknown>(value);
+  return (Object.keys(emptyCapabilities()) as CapabilityKey[]).filter((key) =>
+    present.has(key),
+  );
+}
+
+/**
+ * What was asserted about each capability: the values, and the names of those
+ * nobody has a value for. A named one holds the empty value whatever was
+ * passed or sent, so no reader can take an unproved value for a proved one.
+ */
+function assertedOf(input: {
+  readonly capabilities?: unknown;
+  readonly pending?: unknown;
+  readonly failed?: unknown;
+}): Pick<WorkerHeartbeat, "capabilities" | "pending" | "failed"> {
+  const pending = keysOf(input.pending);
+  const failed = keysOf(input.failed).filter((key) => !pending.includes(key));
+  const unproved: ReadonlySet<string> = new Set([...pending, ...failed]);
+  return {
+    capabilities: capabilitiesOf(
+      Object.fromEntries(
+        Object.entries(input.capabilities ?? {}).filter(
+          ([key]) => !unproved.has(key),
+        ),
+      ),
+    ),
+    ...(pending.length > 0 ? { pending } : {}),
+    ...(failed.length > 0 ? { failed } : {}),
+  };
+}
+
 /** The fields a caller supplies to build a heartbeat; everything else is fixed. */
 export interface BuildHeartbeatInput {
   readonly mode: HeartbeatMode;
   readonly capabilities: HeartbeatCapabilities;
+  /** See {@link WorkerHeartbeat.pending} and {@link WorkerHeartbeat.failed}. */
+  readonly pending?: readonly CapabilityKey[];
+  readonly failed?: readonly CapabilityKey[];
   /** Raw release; coarsened to `major.minor` (or dropped) before storage. */
   readonly release?: string;
   /** The image's source fingerprint; dropped unless it is exactly 12 hex. */
@@ -230,14 +270,18 @@ export function buildHeartbeat(input: BuildHeartbeatInput): WorkerHeartbeat {
     ...(release ? { release } : {}),
     ...(fingerprint ? { fingerprint } : {}),
     mode: input.mode,
-    capabilities: capabilitiesOf(input.capabilities),
+    ...assertedOf(input),
     at: input.at,
   };
 }
 
 /** Serialize a heartbeat for the broker. Only the bounded schema fields are emitted. */
 export function serializeHeartbeat(hb: WorkerHeartbeat): string {
-  return JSON.stringify({
+  const unproved: ReadonlySet<string> = new Set([
+    ...(hb.pending ?? []),
+    ...(hb.failed ?? []),
+  ]);
+  const record = {
     v: hb.v,
     role: hb.role,
     ...(hb.release ? { release: hb.release } : {}),
@@ -288,7 +332,17 @@ export function serializeHeartbeat(hb: WorkerHeartbeat): string {
       protectLowPrint: hb.capabilities.protectLowPrint,
       htmlPrintWait: hb.capabilities.htmlPrintWait,
     },
+    ...(hb.pending?.length ? { pending: hb.pending } : {}),
+    ...(hb.failed?.length ? { failed: hb.failed } : {}),
     at: hb.at,
+  };
+  // An unproved capability is not on the wire at all: not even as `false`,
+  // which would be an answer.
+  return JSON.stringify({
+    ...record,
+    capabilities: Object.fromEntries(
+      Object.entries(record.capabilities).filter(([key]) => !unproved.has(key)),
+    ),
   });
 }
 
@@ -332,7 +386,7 @@ export function parseHeartbeat(raw: unknown): WorkerHeartbeat | null {
     ...(release ? { release } : {}),
     ...(fingerprint ? { fingerprint } : {}),
     mode: src.mode as HeartbeatMode,
-    capabilities: capabilitiesOf(src.capabilities),
+    ...assertedOf(src),
     at: src.at,
   };
 }
@@ -417,6 +471,8 @@ export function classifyLiveness(
     lastSeen: ageBucket(ageMs),
     mode: record.mode,
     capabilities: record.capabilities,
+    ...(record.pending ? { pending: record.pending } : {}),
+    ...(record.failed ? { failed: record.failed } : {}),
     fingerprint: record.fingerprint ?? null,
     detail: LIVENESS_DETAIL[state],
   };

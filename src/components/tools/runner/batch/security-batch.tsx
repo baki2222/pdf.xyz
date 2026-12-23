@@ -289,7 +289,9 @@ export function SecurityBatch({
   );
   const [chosen, setChosen] = useState<PdfPermissions>(ALL_PERMISSIONS_ALLOWED);
   // Low quality printing (audit protect-pdf#4): only on a worker that writes it.
-  const lowPrintOffered = useWorkerPanel().status?.protectLowPrint === true;
+  const { status } = useWorkerPanel();
+  const lowPrintOffered =
+    mode === "protect" && status?.protectLowPrint === true;
   const settings = useMemo(
     () => settingsFor(mode, keyLength, chosen, lowPrintOffered),
     [mode, keyLength, chosen, lowPrintOffered],

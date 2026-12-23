@@ -78,7 +78,7 @@ export function usePdfOpenPassword<R extends { ok: boolean }>(
   press: (start: () => void) => void;
 } {
   const [last, setLast] = useState<PdfOpenPasswordState | null>(null);
-  const offered = status?.pdfOpenPassword === true && file !== null;
+  const offered = file !== null && status?.pdfOpenPassword === true;
   const state = offered && last?.file === file ? last : null;
   const [chunk, setChunk] = useState<{
     file: File;

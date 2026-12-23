@@ -241,7 +241,8 @@ function OfficeRunArea({
   // excel-to-pdf#1): offered only while the live worker proves
   // `sheetPageSetupAnyFormat`; an older image refuses them on any file but
   // .xlsx, and the panel then shows the .xlsx-only note instead.
-  const pageSetupAnyFormat = status?.sheetPageSetupAnyFormat === true;
+  const pageSetupAnyFormat =
+    tool === "excel-to-pdf" && status?.sheetPageSetupAnyFormat === true;
   // Page setup does nothing beside one page per sheet, and is sent only
   // for a file the live worker can apply it to (`sheet-layout.ts`).
   const pageSetupShown = !onePagePerSheet;
