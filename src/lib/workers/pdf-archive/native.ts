@@ -19,12 +19,14 @@ import { pdfaLevelForStandard, type PdfALevel } from "./levels";
 import { PDFA_COLOUR_STRATEGY } from "./colour";
 import {
   docInfoPdfmark,
-  readCarriedDocInfo,
-  readWidenedDocInfo,
+  readBothDocInfos,
   CARRIED_DOCINFO_FIELDS,
+  type BothDocInfos,
   type CarriedDocInfo,
 } from "./docinfo";
 import { rewriteDocInfo } from "./docinfo-xmp";
+import type { PdfAExpectedId, PdfAMarkerReport } from "./pdfa-markers";
+import { ReadStoppedError } from "../isolate/stopped";
 import { QPDF_EXIT_ERROR, QPDF_EXIT_WARNINGS } from "../qpdf-exit";
 import {
   AttemptAbortedError,
@@ -130,6 +132,22 @@ export interface GhostscriptSeams {
   fileExists?: (filePath: string) => boolean;
   exec?: GhostscriptExec;
   fs?: GhostscriptFs;
+  /** The upload's own title and the like (defaults to `readBothDocInfos`). */
+  readDocInfo?: (
+    input: Uint8Array,
+    signal?: AbortSignal,
+  ) => Promise<BothDocInfos>;
+  /**
+   * Writes those Ghostscript drops into its output (defaults to
+   * `rewriteDocInfo`). A writer may also answer what its own output
+   * declares, when it was told the level (`PdfAConversion.markers`).
+   */
+  rewriteDocInfo?: (
+    pdf: Uint8Array,
+    info: CarriedDocInfo,
+    expected?: PdfAExpectedId,
+    signal?: AbortSignal,
+  ) => Promise<{ bytes: Uint8Array; markers?: PdfAMarkerReport }>;
 }
 
 /** The real subprocess runner; exported so an abort test drives THIS function. */
@@ -353,6 +371,12 @@ export function ghostscriptPdfAArgs(
   ];
 }
 
+/** {@link rewriteDocInfo} where it is called; the engine reads the markers. */
+const rewriteHere: NonNullable<GhostscriptSeams["rewriteDocInfo"]> = async (
+  pdf,
+  info,
+) => ({ bytes: await rewriteDocInfo(pdf, info) });
+
 function isNotFound(error: unknown): boolean {
   return (error as { code?: unknown } | null)?.code === "ENOENT";
 }
@@ -457,17 +481,18 @@ export function createNativeGhostscriptPdfARunner(
       const inputPath = path.join(dir, "input.pdf");
       const outputPath = path.join(dir, "output.pdf");
       const defPath = path.join(dir, "pdfa-def.ps");
-      // The original's title, author, subject and keywords, for the prefix.
-      // Never throws: an unreadable or encrypted input carries none.
-      const docInfo = await readCarriedDocInfo(input);
-      // The same fields as Ghostscript would DROP them (audit wave 2,
-      // pdf-to-pdfa#3): a bracket, a backslash, an accent, another script.
-      // Written into Info and XMP after Ghostscript, only when one differs.
-      const wide = await readWidenedDocInfo(input);
-      const needsRewrite = CARRIED_DOCINFO_FIELDS.some(
-        (field) => wide[field] !== docInfo[field],
-      );
       try {
+        // The original's title, author, subject and keywords, for the prefix:
+        // an unreadable or encrypted input carries none. And the same fields
+        // as Ghostscript would DROP them (audit wave 2, pdf-to-pdfa#3): a
+        // bracket, a backslash, an accent, another script. Written into Info
+        // and XMP after Ghostscript, only when one differs.
+        const { carried: docInfo, widened: wide } = await (
+          seams.readDocInfo ?? readBothDocInfos
+        )(input, signal);
+        const needsRewrite = CARRIED_DOCINFO_FIELDS.some(
+          (field) => wide[field] !== docInfo[field],
+        );
         try {
           await fs.writeFile(inputPath, input);
           await fs.writeFile(
@@ -538,12 +563,23 @@ export function createNativeGhostscriptPdfARunner(
             );
           throw new GhostscriptRunError("io", "Could not read the output.");
         }
+        let markers: PdfAMarkerReport | undefined;
         let bytes =
           output instanceof Uint8Array ? output : new Uint8Array(output);
         if (needsRewrite && looksLikePdf(bytes)) {
           try {
-            bytes = await rewriteDocInfo(bytes, wide);
-          } catch {
+            const rewritten = await (seams.rewriteDocInfo ?? rewriteHere)(
+              bytes,
+              wide,
+              options.expected,
+              signal,
+            );
+            bytes = rewritten.bytes;
+            markers = rewritten.markers;
+          } catch (error) {
+            rethrowIfAttemptAbort(error);
+            // The check below would read the same bytes, to the same limit.
+            if (error instanceof ReadStoppedError) throw error;
             // No XMP packet, or a file pdf-lib cannot reopen: Ghostscript's
             // output stands, with the fields it kept.
           }
@@ -563,6 +599,7 @@ export function createNativeGhostscriptPdfARunner(
         }
         return {
           bytes,
+          ...(markers ? { markers } : {}),
           notes: sanitizeNativeDiagnostics(decode(result.diagnostics), [
             inputPath,
             outputPath,

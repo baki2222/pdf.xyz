@@ -6,6 +6,7 @@
  * The daemon wires the isolated ones (`./deps`), which come here; using those
  * in this file would start a child from a child.
  */
+import { PdfEngineError } from "@/lib/pdf/engine";
 import { countPdfPages } from "@/lib/pdf/page-count";
 import { pdfOfficeExportDeps } from "../pdf-office-export/native";
 import { runPdfOfficeExport } from "../pdf-office-export/engine";
@@ -19,6 +20,8 @@ import {
   type IsolatedTasks,
   type TaskResult,
 } from "./child-main";
+import { encryptionToWire } from "./encryption-wire";
+import type { Refused } from "./protocol";
 
 /** An engine's run, its bytes taken out to travel as a file. */
 function apart(
@@ -29,6 +32,25 @@ function apart(
   return { value, output };
 }
 
+/** An engine's refusal in words, as a value: a throw loses its message. */
+async function orRefused(work: () => Promise<TaskResult>): Promise<TaskResult> {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof PdfEngineError)
+      return { value: { refused: error.message } satisfies Refused };
+    throw error;
+  }
+}
+
+/** JSON as the job's file: a result line has a limit, a page list has none. */
+const asFile = (value: unknown): TaskResult => ({
+  value: "json",
+  output: new TextEncoder().encode(JSON.stringify(value)),
+});
+
+// The engines below are loaded by the job that needs one: with them here,
+// every spare would load Compress to read a table.
 const TASKS: Required<IsolatedTasks> = {
   "office-export": async (input, { tool, sheetPerPage }) =>
     apart(
@@ -56,6 +78,77 @@ const TASKS: Required<IsolatedTasks> = {
   "opens-without-password": async (input) => ({
     value: await opensWithoutPassword(input()),
   }),
+  "read-encryption": async (input) => {
+    const { readEncryption } = await import("../ocr-owner-password");
+    const params = await readEncryption(input());
+    return { value: params && encryptionToWire(params) };
+  },
+  "lossless-repack": async (input) => {
+    const { losslessRepack } = await import("../compression/engine");
+    try {
+      return { value: "repacked", output: await losslessRepack(input()) };
+    } catch {
+      // The engine's own answer for a file that is no readable PDF; a throw
+      // here would be a crash, and retried.
+      return { value: "unreadable" };
+    }
+  },
+  "compress-check": async (input, { colour, maxBytes, original }) => {
+    const { checkCompressed } = await import("../compression/engine");
+    return {
+      value: await checkCompressed(input(), original ? input(1) : null, {
+        colour,
+        maxBytes,
+      }),
+    };
+  },
+  "signature-inspect": (input) =>
+    orRefused(async () => {
+      const { signatureRequestDeps } =
+        await import("../request-signatures/native");
+      return asFile(await signatureRequestDeps().inspect!(input()));
+    }),
+  "signature-place": (input, { fields }) =>
+    orRefused(async () => {
+      const { signatureRequestDeps } =
+        await import("../request-signatures/native");
+      return {
+        value: "placed",
+        output: await signatureRequestDeps().place!(input(), fields),
+      };
+    }),
+  "pdfa-read-info": async (input) => {
+    const { readBothDocInfos } = await import("../pdf-archive/docinfo");
+    return { value: await readBothDocInfos(input()) };
+  },
+  "pdfa-write-info": async (input, { info, expected }) => {
+    const [{ rewriteDocInfo }, { inspectPdfAMarkers }] = await Promise.all([
+      import("../pdf-archive/docinfo-xmp"),
+      import("../pdf-archive/pdfa-markers"),
+    ]);
+    const output = await rewriteDocInfo(input(), info);
+    return {
+      value: expected ? await inspectPdfAMarkers(output, expected) : null,
+      output,
+    };
+  },
+  "pdfa-markers": async (input, { expected }) => {
+    const { inspectPdfAMarkers } = await import("../pdf-archive/pdfa-markers");
+    return { value: await inspectPdfAMarkers(input(), expected) };
+  },
+  "epub-join": async (input, { book, chapters }) => {
+    const { joinChapters } = await import("../epub/engine");
+    const { bytes, ...value } = await joinChapters(
+      book,
+      Array.from({ length: chapters }, (_, n) => input(n)),
+    );
+    return { value, output: bytes };
+  },
+  "translate-stamp": async (input, { stamp }) => {
+    const { stampTranslation } = await import("../translate/pdf-render");
+    const { bytes, ...value } = await stampTranslation(input(), stamp);
+    return { value, output: bytes };
+  },
   "probe-spin": async () => {
     for (;;);
   },

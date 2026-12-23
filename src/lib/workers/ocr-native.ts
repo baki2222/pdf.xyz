@@ -46,7 +46,12 @@ import { looksLikePdf } from "./compression/engine";
 import { OCR_ENGINES, type OcrEngine, type OcrEngineAvailability } from "./ocr";
 import { classifyOcrmypdfFailure, OcrEngineRefusal } from "./ocr-engine-errors";
 import { opensWithoutPassword } from "./ocr-encryption-probe";
-import { checkOwnerPassword, restrictedLike } from "./ocr-owner-password";
+import {
+  checkOwnerPassword,
+  readEncryption,
+  restrictedLike,
+  type EncryptionReader,
+} from "./ocr-owner-password";
 import {
   createNativeQpdfRunner,
   probeQpdfFromConfig,
@@ -156,6 +161,12 @@ export interface NativeOcrSeams {
     pdf: Uint8Array,
     run?: RunControl,
   ) => Promise<boolean | null>;
+  /**
+   * The encryption dictionary of a restricted PDF sent with its owner
+   * password, and of the copy qpdf restricted again. Defaults to
+   * `readEncryption` (`./ocr-owner-password`); the daemon's runs apart.
+   */
+  readEncryption?: EncryptionReader;
   /**
    * Read the text layer a PDF already carries, page by page — what fills the
    * pages OCRmyPDF skipped back into the text sidecar (see `./ocr-sidecar`).
@@ -702,6 +713,7 @@ export function createNativeOcrRunner(
   const countPages = seams.countPages ?? countPdfPages;
   const stripRedo = seams.stripInvisibleText ?? stripInvisibleText;
   const opensPlain = seams.opensWithoutPassword ?? opensWithoutPassword;
+  const readEncrypted = seams.readEncryption ?? readEncryption;
   const baseTmp = config.tmpDir ?? tmpdir();
 
   return async ({ options, inputs, signal }): Promise<OcrRunResult> => {
@@ -743,7 +755,12 @@ export function createNativeOcrRunner(
     let source = input.bytes;
     let owner: OwnerVerified | null = null;
     if (ownerPassword !== undefined) {
-      const check = await checkOwnerPassword(input.bytes, ownerPassword);
+      const check = await checkOwnerPassword(
+        input.bytes,
+        ownerPassword,
+        readEncrypted,
+        signalOption(signal),
+      );
       if (check.kind === "wrong-password")
         throw new OcrEngineRefusal("wrong-owner-password");
       // Needs a password to open: the owner's would lift that too.
@@ -888,6 +905,8 @@ export function createNativeOcrRunner(
               owner.grant,
               ownerPassword,
               owner.strength,
+              readEncrypted,
+              signalOption(signal),
             ))
           )
             throw new OcrEngineRefusal("restrictions-not-kept");

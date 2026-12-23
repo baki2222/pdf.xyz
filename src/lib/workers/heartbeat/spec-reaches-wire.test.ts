@@ -93,6 +93,7 @@ const SPEC = {
     docxTextTables: true,
     docxTextTablesLoose: true,
     isolatedReading: true,
+    isolatedEditing: true,
     epubAnchorLinks: true,
     pptExportOptions: true,
     pdfOpenPassword: true,

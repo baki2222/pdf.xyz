@@ -564,6 +564,14 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "PDF to Word, Excel, PowerPoint and Extract Tables read a file in a process that is ended at a time or memory limit, instead of on the worker's own thread",
     proves: provenByFlag,
   },
+  isolatedEditing: {
+    label: "PDF rewriting in a process of its own",
+    promise:
+      // 2026-12-23. The rest of the line above, on its own key: an image
+      // from the days between the two proves only the first.
+      "Compress PDF, Request Signatures, PDF to PDF/A, Word to PDF's PDF/A type, EPUB to PDF, Translate and OCR's owner password read a PDF in a process that is ended at a time or memory limit, instead of on the worker's own thread",
+    proves: provenByFlag,
+  },
 };
 
 /** One capability the subsystem asks the running worker about. */

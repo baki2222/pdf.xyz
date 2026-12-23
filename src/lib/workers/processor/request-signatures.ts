@@ -60,6 +60,8 @@ function jobError(run: Failure): JobError {
         retryable: false,
       };
     case "invalid_request":
+    case "timeout":
+    case "out_of_memory":
       return {
         code: "unprocessable_entity",
         message: run.message,
@@ -127,7 +129,12 @@ export function createRequestSignaturesProcessor(
           retryable: false,
         });
       }
-      const run = await runSignatureRequest(file.bytes, parsed.value, deps);
+      const run = await runSignatureRequest(
+        file.bytes,
+        parsed.value,
+        deps,
+        input.signal,
+      );
       if (!run.ok) return processorFail(jobError(run));
       return processorOk(
         [

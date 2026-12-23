@@ -15,6 +15,11 @@ import {
   type PdfAStandard,
 } from "./levels";
 import { rethrowIfAttemptAbort, signalOption } from "../attempt-abort";
+import {
+  ReaderCrashedError,
+  ReadStoppedError,
+  type ReadStoppedAt,
+} from "../isolate/stopped";
 
 export const PDF_TO_PDFA_TOOL = "pdf-to-pdfa";
 export const PDF_ARCHIVE_TOOLS = [PDF_TO_PDFA_TOOL] as const;
@@ -34,6 +39,11 @@ export { PDF_A_STANDARD };
 export interface PdfAConversion {
   bytes: Uint8Array;
   notes: string[];
+  /**
+   * What `bytes` declare, when the reader that last wrote them read that too
+   * (`GhostscriptSeams.rewriteDocInfo`): the same question, not asked twice.
+   */
+  markers?: PdfAMarkerReport;
 }
 
 export interface GhostscriptPdfARunner {
@@ -42,6 +52,8 @@ export interface GhostscriptPdfARunner {
     options: {
       /** The level the job asked for (`./levels`); PDF/A-2b by default. */
       standard: PdfAStandard;
+      /** The identification that level must declare. */
+      expected?: PdfAExpectedId;
       /** The attempt's abort signal; the runner kills its child on abort. */
       signal?: AbortSignal;
     },
@@ -101,6 +113,7 @@ export interface PdfArchiveDeps {
   inspectOutput?: (
     bytes: Uint8Array,
     expected: PdfAExpectedId,
+    signal?: AbortSignal,
   ) => Promise<PdfAMarkerReport>;
   limits?: { maxInputBytes?: number };
 }
@@ -139,6 +152,8 @@ export type PdfArchiveRun =
   /** Cut off, or no page Ghostscript could read. Its message names Repair PDF. */
   | { ok: false; kind: "damaged"; message: string }
   | { ok: false; kind: "password_required"; message: string }
+  /** A read of the file passed its time or memory limit: it would again. */
+  | { ok: false; kind: ReadStoppedAt; message: string }
   | { ok: false; kind: "too_large"; limitBytes: number; message: string }
   | {
       ok: false;
@@ -225,8 +240,18 @@ function failed(reason: PdfArchiveFailureReason): PdfArchiveRun {
   };
 }
 
+export const PDFA_STOPPED: Record<ReadStoppedAt, string> = {
+  timeout:
+    "This PDF took too long to read, so it was not converted, and trying again would take just as long. Split it into smaller PDFs with Split PDF, then convert each part.",
+  out_of_memory:
+    "This PDF needed more memory than our server gives one file, so it was not converted, and trying again would need just as much. Split it into smaller PDFs with Split PDF, then convert each part.",
+};
+
 /** Map what the runner threw to a run. An untyped throw is NOT assumed transient. */
 function runFailure(error: unknown): PdfArchiveRun {
+  if (error instanceof ReadStoppedError)
+    return { ok: false, kind: error.at, message: PDFA_STOPPED[error.at] };
+  if (error instanceof ReaderCrashedError) return failed("transient");
   if (!(error instanceof GhostscriptRunError)) return failed("engine_exit");
   switch (error.reason) {
     case "password_required":
@@ -280,10 +305,14 @@ export async function runPdfToPdfA(
   if (!looksCompletePdf(input) || endsInsideASection(input))
     return damaged(DAMAGED_MESSAGE);
 
+  // Against the level ASKED FOR: a 1b request answered with a part-2 file is
+  // as false a claim as no declaration at all.
+  const expected = { part: level.part, conformance: level.conformance };
   let conversion: PdfAConversion;
   try {
     conversion = await deps.ghostscript.convertToPdfA(input, {
       standard: level.standard,
+      expected,
       ...signalOption(signal),
     });
   } catch (error) {
@@ -300,13 +329,19 @@ export async function runPdfToPdfA(
   // produced until the Ghostscript PDF/A recipe was followed) shipped as a
   // success. A validator at the user's archive would reject it; nothing here
   // could. Refuse instead: no file is better than a false claim.
-  const inspect = deps.inspectOutput ?? inspectPdfAMarkers;
-  // Against the level ASKED FOR: a 1b request answered with a part-2 file is
-  // as false a claim as no declaration at all.
-  const markers = await inspect(output, {
-    part: level.part,
-    conformance: level.conformance,
-  });
+  let markers: PdfAMarkerReport;
+  try {
+    markers =
+      conversion.markers ??
+      (await (deps.inspectOutput ?? inspectPdfAMarkers)(
+        output,
+        expected,
+        signal,
+      ));
+  } catch (error) {
+    rethrowIfAttemptAbort(error);
+    return runFailure(error);
+  }
   if (!markers.ok)
     return {
       ok: false,

@@ -100,6 +100,15 @@ export async function readCarriedDocInfo(
   input: Uint8Array,
   keep: (raw: string | undefined) => string | undefined = carriedValue,
 ): Promise<CarriedDocInfo> {
+  return (await readFields(input, [keep]))[0]!;
+}
+
+/** The fields as each of `keeps` keeps them, from ONE parse of the file. */
+async function readFields(
+  input: Uint8Array,
+  keeps: readonly ((raw: string | undefined) => string | undefined)[],
+): Promise<CarriedDocInfo[]> {
+  const none = () => keeps.map(() => ({}));
   let doc: PDFDocument;
   try {
     doc = await PDFDocument.load(input, {
@@ -108,26 +117,45 @@ export async function readCarriedDocInfo(
       throwOnInvalidObject: false,
     });
   } catch {
-    return {};
+    return none();
   }
-  if (doc.isEncrypted) return {};
+  if (doc.isEncrypted) return none();
   const read: Record<CarriedDocInfoField, () => string | undefined> = {
     Title: () => doc.getTitle(),
     Author: () => doc.getAuthor(),
     Subject: () => doc.getSubject(),
     Keywords: () => doc.getKeywords(),
   };
-  const info: CarriedDocInfo = {};
-  for (const field of CARRIED_DOCINFO_FIELDS) {
-    let value: string | undefined;
-    try {
-      value = keep(read[field]());
-    } catch {
-      value = undefined;
+  return keeps.map((keep) => {
+    const info: CarriedDocInfo = {};
+    for (const field of CARRIED_DOCINFO_FIELDS) {
+      let value: string | undefined;
+      try {
+        value = keep(read[field]());
+      } catch {
+        value = undefined;
+      }
+      if (value !== undefined) info[field] = value;
     }
-    if (value !== undefined) info[field] = value;
-  }
-  return info;
+    return info;
+  });
+}
+
+/** What the prefix carries, and what the after-Ghostscript writer does. */
+export interface BothDocInfos {
+  carried: CarriedDocInfo;
+  widened: CarriedDocInfo;
+}
+
+/** {@link readCarriedDocInfo} and {@link readWidenedDocInfo}, one parse. */
+export async function readBothDocInfos(
+  input: Uint8Array,
+): Promise<BothDocInfos> {
+  const [carried, widened] = await readFields(input, [
+    carriedValue,
+    widenedValue,
+  ]);
+  return { carried: carried!, widened: widened! };
 }
 
 /** The fields the after-Ghostscript writer carries ({@link widenedValue}). */

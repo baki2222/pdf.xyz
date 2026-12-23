@@ -11,6 +11,8 @@ import {
   signalOption,
   type RunControl,
 } from "../attempt-abort";
+import { ReadStoppedError } from "../isolate/stopped";
+import type { PdfArchiveDeps } from "../pdf-archive/engine";
 import { DOCUMENT_WORDS } from "./document-words";
 import {
   FIT_COLUMNS_TO_WIDTH_LABEL,
@@ -85,6 +87,8 @@ export interface OfficeRunControl extends RunControl {
 export interface OfficeConversionDeps {
   libreoffice?: LibreOfficePdfRunner;
   validate?: (bytes: Uint8Array) => boolean | Promise<boolean>;
+  /** Reads the PDF/A declaration (defaults to `inspectPdfAMarkers`, here). */
+  inspectOutput?: PdfArchiveDeps["inspectOutput"];
   limits?: { maxInputBytes?: number; maxOutputBytes?: number };
 }
 
@@ -411,8 +415,30 @@ export async function runOfficeToPdf(
   // Asked for PDF/A: handed over only when the file declares it, by the same
   // check PDF to PDF/A applies to its own output. Loaded only here.
   if (tool === WORD_TO_PDF_TOOL && wordPdfType === "pdfa-2b") {
-    const { inspectPdfAMarkers } = await import("../pdf-archive/pdfa-markers");
-    if (!(await inspectPdfAMarkers(output)).ok)
+    let declared: boolean;
+    try {
+      const inspect =
+        deps.inspectOutput ??
+        (await import("../pdf-archive/pdfa-markers")).inspectPdfAMarkers;
+      declared = (
+        await inspect(output, { part: "2", conformance: "B" }, signal)
+      ).ok;
+    } catch (error) {
+      rethrowIfAttemptAbort(error);
+      return error instanceof ReadStoppedError
+        ? {
+            ok: false,
+            kind: "not_pdfa",
+            message:
+              "This document's PDF was too large or complex for us to check that it declares PDF/A-2b, so it was not handed to you as one. Convert it as a Standard PDF instead.",
+          }
+        : {
+            ok: false,
+            kind: "failed",
+            message: "The PDF made from this document could not be checked.",
+          };
+    }
+    if (!declared)
       return {
         ok: false,
         kind: "not_pdfa",

@@ -61,7 +61,8 @@ import {
 } from "./limits";
 import { helpersOf, residentMb, startedAt } from "./procfs";
 import {
-  INPUT_FILE,
+  inputFile,
+  MAX_JOB_LINE_BYTES,
   OUTPUT_FILE,
   parseChildLine,
   PROTOCOL_VERSION,
@@ -534,13 +535,13 @@ export function sparePids(): number[] {
  * ------------------------------------------------------------------ */
 
 /**
- * Run `request` on `bytes` in a child. Resolves with how it ended; throws
+ * Run `request` on `bytes` (one file, or several) in a child. Resolves with how it ended; throws
  * only {@link AttemptAbortedError}, when the attempt's signal fired. A full
  * disk is a crash like another: ours, and it may pass.
  */
 export async function runIsolated(
   request: IsolatedRequest,
-  bytes: Uint8Array | null,
+  bytes: Uint8Array | readonly Uint8Array[] | null,
   options: IsolatedOptions = {},
 ): Promise<IsolatedOutcome> {
   const { signal } = options;
@@ -570,7 +571,13 @@ export async function runIsolated(
     // the folder, even a child that is still loading.
     child.process.stdin?.write(`${dir}\n`);
     await mkdir(dir, { mode: 0o700 });
-    if (bytes) await writeFile(path.join(dir, INPUT_FILE), bytes);
+    const files = bytes instanceof Uint8Array ? [bytes] : (bytes ?? []);
+    for (const [n, content] of files.entries())
+      await writeFile(path.join(dir, inputFile(n)), content);
+    const job: JobLine = { v: PROTOCOL_VERSION, dir, ...request };
+    const line = `${JSON.stringify(job)}\n`;
+    if (Buffer.byteLength(line) > MAX_JOB_LINE_BYTES)
+      return { kind: "crashed" };
     const ready = await within(
       child.ready,
       options.startMs ?? ISOLATED_START_MS,
@@ -584,8 +591,7 @@ export async function runIsolated(
         options.wallMs ?? ISOLATED_WALL_MS,
       );
       stopWatching = watchMemory(running, options.rssMb ?? ISOLATED_RSS_MB);
-      const line: JobLine = { v: PROTOCOL_VERSION, dir, ...request };
-      running.channel?.write(`${JSON.stringify(line)}\n`);
+      running.channel?.write(line);
     }
     const answer = await child.answer;
     clearTimeout(wall);

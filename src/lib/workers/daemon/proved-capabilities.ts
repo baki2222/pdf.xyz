@@ -85,6 +85,7 @@ import {
 } from "@/lib/workers/pdf-office-export/capability";
 import { isolatedPdfOfficeExportDeps } from "@/lib/workers/isolate/deps";
 import { provesIsolatedReading } from "@/lib/workers/isolate/capability";
+import { provesIsolatedEditing } from "@/lib/workers/isolate/editing-capability";
 import { provesPptShowAndTemplateInputs } from "@/lib/workers/office-conversion/slide-inputs-capability";
 import { provesPptExportOptions } from "@/lib/workers/office-conversion/slide-export-capability";
 import { provesWordExportOptions } from "@/lib/workers/office-conversion/word-export-capability";
@@ -325,6 +326,12 @@ export const PROVED_CAPABILITIES = defineProvers({
   // yields is ended while this process's timers keep running.
   isolatedReading: {
     prove: (env) => provesIsolatedReading(env),
+    parse: bool,
+  },
+  // The same day, for the tools that read a PDF to change it: each kind of
+  // read once, on the jobs' own deps.
+  isolatedEditing: {
+    prove: (env) => provesIsolatedEditing(env),
     parse: bool,
   },
 });

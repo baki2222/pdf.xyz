@@ -6,8 +6,9 @@
  *   `container.yml` runs `docker run ... pdfxyz-worker:ci pnpm
  *   worker:isolation-proof` -> `package.json` maps that script to a file ->
  *   that file starts a real child, asks `isolatedReadingProblem` (the
- *   heartbeat's `isolatedReading`) and compares the four tools with
- *   `comparable`, and its verdicts reach the exit code.
+ *   heartbeat's `isolatedReading`) and `isolatedEditingProblem` (its
+ *   `isolatedEditing`), compares the four tools with `comparable` and the
+ *   ones that change a PDF with `comparablePdf`, and its verdicts reach the exit code.
  *
  * Why it matters: on a developer's machine poppler may be missing, and the
  * suites then skip two of the four tools. This step is where the image's own
@@ -97,10 +98,18 @@ describe("the in-image isolated reading proof runs, from the workflow to the cal
     );
     expect(calls).toContain("startIsolation({ keepSpare: true })");
     expect(calls).toContain("isolatedReadingProblem(env)");
+    expect(imports.get("isolatedEditingProblem")).toBe(
+      "@/lib/workers/isolate/editing-capability",
+    );
+    expect(calls).toContain("isolatedEditingProblem(env)");
     expect(folded).toEqual([
       "problem === null",
+      "editing === null",
       "same",
       "delivered >= 16",
+      "alike",
+      "edited >= 24",
+      "parses.here >= 20 && parses.apart === 0",
       "counts.every((count) => count === 1)",
       "left.length === 0",
     ]);
