@@ -57,6 +57,63 @@ describe("pdf-archive engine", () => {
     expect(gs.convertToPdfA).not.toHaveBeenCalled();
   });
 
+  // Audit wave 2 pdf-to-pdfa#7: a cut-off PDF and a file that is not a PDF
+  // were one answer, "could not be read as a PDF", with no way on.
+  it("tells a cut-off PDF from a file that is not one", async () => {
+    const gs = runner();
+    const cut = await runPdfToPdfA(PDF.slice(0, -7), { ghostscript: gs });
+    expect(cut).toMatchObject({ ok: false, kind: "damaged" });
+    if (!cut.ok) expect(cut.message).toMatch(/Repair PDF/);
+    const other = await runPdfToPdfA(NOT_PDF, { ghostscript: gs });
+    expect(other).toMatchObject({ ok: false, kind: "invalid_pdf" });
+    // Repair PDF refuses the same bytes, so this one must not send them there.
+    if (!other.ok) expect(other.message).not.toMatch(/repair/i);
+    expect(gs.convertToPdfA).not.toHaveBeenCalled();
+  });
+
+  // Review of that change, 2026-12-23: a web-optimized or updated PDF has a
+  // %%EOF long before its end, so a cut-off one passed as complete and came
+  // back as one blank page of PDF/A.
+  it("calls a PDF cut off after an EARLIER %%EOF damaged, before Ghostscript", async () => {
+    const gs = runner();
+    for (const rest of [
+      "5 0 obj\n<</Type/Page>>\nendobj\n6 0 obj\n<</Len",
+      `5 0 obj\n<</Length 9000>>\nstream\n${"x".repeat(5000)}`,
+    ]) {
+      const cut = new Uint8Array([...PDF, ...new TextEncoder().encode(rest)]);
+      expect(await runPdfToPdfA(cut, { ghostscript: gs })).toMatchObject({
+        ok: false,
+        kind: "damaged",
+      });
+    }
+    expect(gs.convertToPdfA).not.toHaveBeenCalled();
+  });
+
+  it("CONTROL: a complete PDF with bytes after its end is converted, not called damaged", async () => {
+    const padded = new Uint8Array(PDF.length + 5000);
+    padded.set(PDF);
+    const logged = new Uint8Array([
+      ...PDF,
+      ...new TextEncoder().encode("stored 12 objects, object 7 ok\n"),
+    ]);
+    for (const input of [padded, logged]) {
+      const run = await runPdfToPdfA(input, { ghostscript: runner() });
+      expect(run.ok).toBe(true);
+    }
+  });
+
+  it("a run in which Ghostscript read no page is damaged, and names Repair PDF", async () => {
+    const run = await runPdfToPdfA(PDF, {
+      ghostscript: {
+        convertToPdfA: async () => {
+          throw new GhostscriptRunError("no_pages", "none");
+        },
+      },
+    });
+    expect(run).toMatchObject({ ok: false, kind: "damaged" });
+    if (!run.ok) expect(run.message).toMatch(/no page.*Repair PDF/);
+  });
+
   it("enforces max input size", async () => {
     await expect(
       runPdfToPdfA(PDF, {

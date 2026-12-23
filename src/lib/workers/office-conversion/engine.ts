@@ -26,6 +26,8 @@ import {
   type CsvImportChoice,
 } from "./csv-import";
 import { needsSlideExport, type SlideExport } from "./slide-export";
+import type { WordPdfType } from "./word-export";
+import { isEncryptedDoc } from "./doc-lock";
 import {
   EXCEL_TO_PDF_TOOL,
   POWERPOINT_TO_PDF_TOOL,
@@ -53,6 +55,8 @@ export interface LibreOfficePdfRunner {
     csv?: CsvImportChoice,
     /** PowerPoint's notes and hidden slides (`./slide-export`); absent is the default. */
     slides?: SlideExport,
+    /** Word's PDF type (`./word-export`); absent is the plain export. */
+    wordPdfType?: WordPdfType,
   ): Promise<Uint8Array>;
   /**
    * Save a .csv, .xls or .ods as .xlsx, so Excel to PDF can write its page
@@ -96,7 +100,12 @@ export type OfficeConversionRun =
   | { ok: false; kind: "unsupported"; message: string }
   | { ok: false; kind: "invalid_input"; message: string }
   | { ok: false; kind: "too_large"; limitBytes: number; message: string }
-  /** Needs a password to open: an encrypted OOXML or OpenDocument package. Final. */
+  /**
+   * Word to PDF was asked for PDF/A and LibreOffice's PDF does not declare it.
+   * Final: the same document gives the same file.
+   */
+  | { ok: false; kind: "not_pdfa"; message: string }
+  /** Needs a password to open: an encrypted OOXML or OpenDocument package, or a locked .doc. Final. */
   | { ok: false; kind: "password_protected"; message: string }
   /** LibreOffice could not load it, or wrote no usable PDF. Final. */
   | { ok: false; kind: "unreadable"; message: string }
@@ -196,6 +205,8 @@ export async function runOfficeToPdf(
   csv?: CsvImportChoice,
   /** PowerPoint to PDF's notes and hidden slides (`./slide-export`); ignored by the others. */
   slides?: SlideExport,
+  /** Word to PDF's PDF type (`./word-export`); ignored by the others. */
+  wordPdfType?: WordPdfType | null,
 ): Promise<OfficeConversionRun> {
   if (!supportsOfficeInput(tool, filename)) {
     return {
@@ -232,7 +243,11 @@ export async function runOfficeToPdf(
   const words = DOCUMENT_WORDS[tool];
   // Checked before LibreOffice runs: a locked package cannot convert, and
   // soffice's answer to one is an empty exit that says nothing about why.
-  if (isEncryptedOoxml(input)) {
+  // A locked legacy .doc says so in its own header (word-to-pdf#8).
+  if (
+    isEncryptedOoxml(input) ||
+    (tool === WORD_TO_PDF_TOOL && isEncryptedDoc(input))
+  ) {
     return {
       ok: false,
       kind: "password_protected",
@@ -325,26 +340,37 @@ export async function runOfficeToPdf(
     const onePage = tool === EXCEL_TO_PDF_TOOL && layout?.onePagePerSheet;
     const slideExport =
       tool === POWERPOINT_TO_PDF_TOOL && needsSlideExport(slides);
-    output = slideExport
+    const wordType = tool === WORD_TO_PDF_TOOL ? wordPdfType : null;
+    output = wordType
       ? await libreoffice.convertToPdf(
           source,
           name,
           run,
           undefined,
           undefined,
-          slides,
+          undefined,
+          wordType,
         )
-      : csvForPdf
+      : slideExport
         ? await libreoffice.convertToPdf(
             source,
             name,
             run,
-            onePage ? layout : undefined,
-            csv,
+            undefined,
+            undefined,
+            slides,
           )
-        : onePage
-          ? await libreoffice.convertToPdf(source, name, run, layout)
-          : await libreoffice.convertToPdf(source, name, run);
+        : csvForPdf
+          ? await libreoffice.convertToPdf(
+              source,
+              name,
+              run,
+              onePage ? layout : undefined,
+              csv,
+            )
+          : onePage
+            ? await libreoffice.convertToPdf(source, name, run, layout)
+            : await libreoffice.convertToPdf(source, name, run);
   } catch (error) {
     rethrowIfAttemptAbort(error);
     if (!(error instanceof LibreOfficeRunError))
@@ -382,6 +408,18 @@ export async function runOfficeToPdf(
   }
   const validate = deps.validate ?? looksLikePdf;
   if (!(await validate(output))) return unreadable;
+  // Asked for PDF/A: handed over only when the file declares it, by the same
+  // check PDF to PDF/A applies to its own output. Loaded only here.
+  if (tool === WORD_TO_PDF_TOOL && wordPdfType === "pdfa-2b") {
+    const { inspectPdfAMarkers } = await import("../pdf-archive/pdfa-markers");
+    if (!(await inspectPdfAMarkers(output)).ok)
+      return {
+        ok: false,
+        kind: "not_pdfa",
+        message:
+          "LibreOffice's PDF of this document did not declare PDF/A-2b, so it was not handed to you as one. Convert it as a Standard PDF, then use PDF to PDF/A.",
+      };
+  }
   return {
     ok: true,
     output,

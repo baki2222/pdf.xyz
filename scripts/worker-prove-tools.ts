@@ -118,6 +118,18 @@ import {
 } from "@/lib/workers/office-conversion/csv-import";
 import { drmBook, epub3Book } from "@/tests/epub-fixtures";
 import { epub3Verdict, readEpubPdf } from "@/lib/workers/epub/proof";
+import { pdfStructureVerdict } from "@/lib/workers/office-conversion/structure-proof";
+import {
+  WORD_PDF_TYPES,
+  WORD_PDF_TYPE_OPTION,
+} from "@/lib/workers/office-conversion/word-export";
+import {
+  expectedDeckStructure,
+  expectedWordStructure,
+  linkedDeckPptx,
+  structuredDocx,
+} from "@/tests/office-structure-fixtures";
+import { docFixture } from "@/tests/locked-doc";
 import { lockedOdfFixtures } from "@/tests/locked-odf";
 import {
   officeFontProofDocx,
@@ -2192,6 +2204,96 @@ const SPECS: ProofSpec[] = [
     },
     expect: () => false,
     want: "a final password-protected refusal naming LibreOffice's Save As",
+  },
+  // A legacy .doc Word itself locked (audit wave 2 word-to-pdf#8): named
+  // once, before soffice runs, with where Word takes the password off.
+  {
+    tool: "word-to-pdf",
+    label: "word-to-pdf (locked doc)",
+    make: async () => docFixture("word-locked.doc"),
+    name: "locked.doc",
+    type: "application/msword",
+    expectFailure: {
+      code: "unprocessable_entity",
+      retryable: false,
+      message: /password-protected\. Remove the password in Word /,
+    },
+    expect: () => false,
+    want: "a final password-protected refusal naming Word's Protect Document",
+  },
+  // Word to PDF once per PDF type (audit wave 2 word-to-pdf#7), judged as
+  // `pnpm worker:office-input-proof` judges the same document in the image:
+  // bookmarks and links every time, tags and PDF/A-2b only where asked for.
+  ...WORD_PDF_TYPES.map(({ value }): ProofSpec => ({
+    tool: "word-to-pdf",
+    label: `word-to-pdf (structure, ${value ?? "standard"})`,
+    make: async () => structuredDocx(),
+    name: "report.docx",
+    type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    options: value ? { [WORD_PDF_TYPE_OPTION]: value } : {},
+    expect: isPdf,
+    want: "PDF",
+    verify: (bytes) =>
+      pdfStructureVerdict(new Uint8Array(bytes), expectedWordStructure(value)),
+  })),
+  // A deck's links and slide titles (audit wave 2 powerpoint-to-pdf#5).
+  {
+    tool: "powerpoint-to-pdf",
+    label: "powerpoint-to-pdf (links and bookmarks)",
+    make: async () => linkedDeckPptx(),
+    name: "linked.pptx",
+    type: PPTX_MIME,
+    expect: isPdf,
+    want: "PDF",
+    verify: (bytes) =>
+      pdfStructureVerdict(new Uint8Array(bytes), expectedDeckStructure()),
+  },
+  // A PDF with its end cut off (audit wave 2 pdf-to-pdfa#7): final, with the
+  // code the panel links to Repair PDF.
+  {
+    tool: "pdf-to-pdfa",
+    label: "pdf-to-pdfa (cut-off PDF)",
+    make: async () => {
+      const doc = await PDFDocument.create();
+      doc.addPage([300, 300]);
+      const bytes = await doc.save({ useObjectStreams: false });
+      return bytes.slice(0, Buffer.from(bytes).lastIndexOf("startxref"));
+    },
+    name: "cut-off.pdf",
+    type: "application/pdf",
+    expectFailure: {
+      code: OFFICE_EXPORT_ERROR_CODES.unreadable,
+      retryable: false,
+      message: /its end is missing.*Repair PDF/,
+    },
+    expect: () => false,
+    want: "a final refusal naming Repair PDF",
+  },
+  // The same refusal for a PDF that has an EARLIER end marker, as a
+  // web-optimized or updated file does (review, 2026-12-23): it used to pass
+  // as complete and could come back as one blank page of PDF/A.
+  {
+    tool: "pdf-to-pdfa",
+    label: "pdf-to-pdfa (cut off after an earlier end)",
+    make: async () => {
+      const doc = await PDFDocument.create();
+      doc.addPage([300, 300]);
+      const bytes = await doc.save({ useObjectStreams: false });
+      const update = "\n90 0 obj\n<</Length 9000>>\nstream\n";
+      return new Uint8Array([
+        ...bytes,
+        ...new TextEncoder().encode(update + "0 0 m ".repeat(500)),
+      ]);
+    },
+    name: "cut-off-update.pdf",
+    type: "application/pdf",
+    expectFailure: {
+      code: OFFICE_EXPORT_ERROR_CODES.unreadable,
+      retryable: false,
+      message: /its end is missing.*Repair PDF/,
+    },
+    expect: () => false,
+    want: "a final refusal naming Repair PDF",
   },
   // EPUB to PDF (2026-11-06): the book `pnpm worker:epub-proof` converts in
   // the image, judged by the same verdict (`epub/proof.ts`) on the PDF the

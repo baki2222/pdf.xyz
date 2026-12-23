@@ -24,7 +24,15 @@
  * speaker notes and Include hidden slides: hidden adds the hidden slide's
  * page and words, notes adds a page per printed slide and the note's
  * words, all of them AFTER the slides; run on the .odp, and with notes on
- * the image's .pptx of the deck too. See
+ * the image's .pptx of the deck too. And (audit wave 2 word-to-pdf#7 and
+ * powerpoint-to-pdf#5) a document with three heading levels and two links,
+ * as .docx, .rtf and this image's .doc and .odt of it, once per PDF type:
+ * bookmarks, links, tags and the PDF/A-2b declaration, each where it was
+ * asked for and nowhere else; and a deck with titled slides and two links,
+ * as .pptx and this image's .odp and .ppt; and the links the pages say are
+ * lost, each beside the one that is kept. And (word-to-pdf#8) .doc files
+ * locked by Word and by LibreOffice, named password-protected before
+ * LibreOffice runs, while LibreOffice alone makes no PDF of them. See
  * `src/lib/workers/office-conversion/input-proof.ts`.
  *
  * Exit codes: 0 = proven; 1 = a check failed; 2 = an engine is not available
@@ -57,7 +65,9 @@ import {
 import {
   EXCEL_TO_PDF_TOOL,
   POWERPOINT_TO_PDF_TOOL,
+  WORD_TO_PDF_TOOL,
   runOfficeToPdf,
+  type LibreOfficePdfRunner,
 } from "@/lib/workers/office-conversion/engine";
 import {
   retagPptx,
@@ -65,6 +75,19 @@ import {
   slidePdfVerdict,
 } from "@/lib/workers/office-conversion/slide-inputs-proof";
 import { sheetLayoutProofVerdict } from "@/lib/workers/office-conversion/sheet-layout-proof";
+import { pdfStructureVerdict } from "@/lib/workers/office-conversion/structure-proof";
+import { WORD_PDF_TYPES } from "@/lib/workers/office-conversion/word-export";
+import {
+  DECK_LINK_CASES,
+  LINKED_DECK,
+  expectedDeckStructure,
+  expectedWithoutLinkStyle,
+  expectedWordStructure,
+  linkedDeckPptx,
+  structuredDocx,
+  structuredRtf,
+} from "@/tests/office-structure-fixtures";
+import { DOC_FIXTURES, DOC_FIXTURE_WORD, docFixture } from "@/tests/locked-doc";
 import { lockedOdfFixtures } from "@/tests/locked-odf";
 import {
   CSV_CHARSET_CASES,
@@ -149,6 +172,170 @@ async function showAndTemplateFiles(
     ["deck.pps", ppt],
     ["deck.pot", ppt],
   ];
+}
+
+/** `bytes` (a `from` file) saved by this image's LibreOffice as `ext`. */
+async function savedAs(
+  bytes: Uint8Array,
+  from: string,
+  ext: string,
+  target: string,
+): Promise<Uint8Array> {
+  const config = resolveNativeOfficeConversionConfig(process.env);
+  const binary = probeLibreOfficeFromConfig(config);
+  if (!binary) throw new Error(`no LibreOffice to write the .${ext} from`);
+  const dir = await mkdtemp(path.join(tmpdir(), "pdfxyz-saved-"));
+  try {
+    const input = path.join(dir, `source.${from}`);
+    await writeFile(input, bytes);
+    await promisify(execFile)(
+      binary,
+      libreOfficeConvertArgs(input, dir, null, target),
+      { timeout: config.timeoutMs, env: libreOfficeEnv(process.env) },
+    );
+    return new Uint8Array(await readFile(path.join(dir, `source.${ext}`)));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** Bookmarks, links, tags and PDF/A (word-to-pdf#7, powerpoint-to-pdf#5). */
+async function structureProof(
+  libreoffice: LibreOfficePdfRunner,
+): Promise<boolean> {
+  let ok = true;
+  const docx = await structuredDocx();
+  const documents = [
+    ["docx", docx],
+    ["rtf", structuredRtf()],
+    ["doc", await savedAs(docx, "docx", "doc", "doc:MS Word 97")],
+    ["odt", await savedAs(docx, "docx", "odt", "odt")],
+  ] as const;
+  const report = (label: string, verdict: { ok: boolean; detail: string }) => {
+    console.log(
+      `structure (${label}): ${verdict.ok ? "ok" : "FAIL"} — ${verdict.detail}`,
+    );
+    ok &&= verdict.ok;
+  };
+  for (const [ext, bytes] of documents)
+    for (const { value } of WORD_PDF_TYPES) {
+      const run = await runOfficeToPdf(
+        WORD_TO_PDF_TOOL,
+        bytes,
+        `report.${ext}`,
+        { libreoffice },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        value,
+      );
+      report(
+        `${ext}, ${value ?? "standard"}`,
+        run.ok
+          ? await pdfStructureVerdict(
+              run.output,
+              expectedWordStructure(value, ext === "rtf" ? "rtf" : "docx"),
+            )
+          : { ok: false, detail: `${run.kind}: ${run.message}` },
+      );
+    }
+  // The links the pages say are lost (review, 2026-12-23): measured here so
+  // that sentence is dropped the day this image's LibreOffice keeps them.
+  const unstyled = await runOfficeToPdf(
+    WORD_TO_PDF_TOOL,
+    await structuredDocx({ linkStyle: false }),
+    "unstyled.docx",
+    { libreoffice },
+  );
+  report(
+    "docx, links without the Hyperlink style",
+    unstyled.ok
+      ? await pdfStructureVerdict(unstyled.output, expectedWithoutLinkStyle())
+      : { ok: false, detail: `${unstyled.kind}: ${unstyled.message}` },
+  );
+  // A drawn shape's link is lost, and the links on text beside it are not.
+  const shaped = await runOfficeToPdf(
+    WORD_TO_PDF_TOOL,
+    await structuredDocx({ shapeLink: true }),
+    "shaped.docx",
+    { libreoffice },
+  );
+  report(
+    "docx, a link on a drawn shape",
+    shaped.ok
+      ? await pdfStructureVerdict(shaped.output, expectedWordStructure(null))
+      : { ok: false, detail: `${shaped.kind}: ${shaped.message}` },
+  );
+  const pptx = await linkedDeckPptx();
+  const decks = [
+    ["pptx", pptx, LINKED_DECK.titles],
+    ["odp", await savedAs(pptx, "pptx", "odp", "odp"), LINKED_DECK.titles],
+    [
+      "ppt",
+      await savedAs(pptx, "pptx", "ppt", "ppt:MS PowerPoint 97"),
+      LINKED_DECK.titles.map((_, i) => `Slide ${i + 1}`),
+    ],
+  ] as const;
+  for (const [ext, bytes, titles] of decks) {
+    const run = await runOfficeToPdf(
+      POWERPOINT_TO_PDF_TOOL,
+      bytes,
+      `deck.${ext}`,
+      { libreoffice },
+    );
+    report(
+      ext,
+      run.ok
+        ? await pdfStructureVerdict(run.output, expectedDeckStructure(titles))
+        : { ok: false, detail: `${run.kind}: ${run.message}` },
+    );
+  }
+  for (const c of DECK_LINK_CASES) {
+    const run = await runOfficeToPdf(
+      POWERPOINT_TO_PDF_TOOL,
+      await linkedDeckPptx(c.deck),
+      "deck.pptx",
+      { libreoffice },
+      undefined,
+      undefined,
+      undefined,
+      c.includeHidden ? { notes: false, hidden: true } : undefined,
+    );
+    report(
+      `pptx, ${c.label}`,
+      run.ok
+        ? await pdfStructureVerdict(run.output, c.expected)
+        : { ok: false, detail: `${run.kind}: ${run.message}` },
+    );
+  }
+  return ok;
+}
+
+/** Locked legacy .doc files and their unlocked twins (word-to-pdf#8). */
+async function lockedDocProof(
+  libreoffice: LibreOfficePdfRunner,
+  words: (pdf: Uint8Array) => Promise<string>,
+): Promise<boolean> {
+  let ok = true;
+  for (const { name, locked } of DOC_FIXTURES) {
+    const bytes = docFixture(name);
+    const run = await runOfficeToPdf(WORD_TO_PDF_TOOL, bytes, name, {
+      libreoffice,
+    });
+    const alone = await libreoffice.convertToPdf(bytes, name).then(
+      () => "makes a PDF",
+      (error: Error) => error.message,
+    );
+    const right = locked
+      ? !run.ok && run.kind === "password_protected" && alone !== "makes a PDF"
+      : run.ok && (await words(run.output)).includes(DOC_FIXTURE_WORD);
+    console.log(
+      `legacy .doc (${name}): ${right ? "ok" : "FAIL"} — the engine answers ${run.ok ? "a PDF" : run.kind}; LibreOffice alone: ${alone}`,
+    );
+    ok &&= right;
+  }
+  return ok;
 }
 
 async function main(): Promise<number> {
@@ -304,7 +491,12 @@ async function main(): Promise<number> {
     );
     slidesOk &&= verdict.ok;
   }
-  const ok = result.ok && layoutOk && slidesOk;
+  const structureOk = await structureProof(libreoffice);
+  const locksOk = await lockedDocProof(
+    libreoffice,
+    async (pdf) => (await extract(pdf)).text,
+  );
+  const ok = result.ok && layoutOk && slidesOk && structureOk && locksOk;
   console.log(ok ? "PROVEN" : "FAIL");
   return ok ? 0 : 1;
 }

@@ -1,4 +1,8 @@
-import { looksLikePdf } from "../compression/engine";
+import {
+  looksCompletePdf,
+  looksLikePdf,
+  looksRepairable,
+} from "../compression/engine";
 import { PDF_A_STANDARD } from "@/lib/jobs/pdfa-results";
 import {
   inspectPdfAMarkers,
@@ -64,6 +68,11 @@ export type GhostscriptFailureReason =
   | "timeout"
   /** Exit 0 but no usable PDF came back. Deterministic. */
   | "bad_output"
+  /**
+   * Exit 0, and it said it processed no page: the "output" is one blank page.
+   * The file's own damage, so deterministic.
+   */
+  | "no_pages"
   /** The input needs an OPEN password (qpdf `--requires-password` exit 0). */
   | "password_required"
   /** Temp-dir / file I/O on the worker. Not about the bytes: retryable. */
@@ -127,6 +136,8 @@ export type PdfArchiveRun =
   | { ok: true; output: Uint8Array; meta: PdfArchiveResultMeta }
   | { ok: false; kind: "unsupported"; message: string }
   | { ok: false; kind: "invalid_pdf"; message: string }
+  /** Cut off, or no page Ghostscript could read. Its message names Repair PDF. */
+  | { ok: false; kind: "damaged"; message: string }
   | { ok: false; kind: "password_required"; message: string }
   | { ok: false; kind: "too_large"; limitBytes: number; message: string }
   | {
@@ -145,6 +156,49 @@ const unsupported = (): PdfArchiveRun => ({
 
 export const PASSWORD_REQUIRED_MESSAGE =
   "This PDF needs a password to open, so it can't be converted as it is. Unlock it first with Unlock PDF, then convert the unlocked copy to PDF/A.";
+
+/**
+ * "May be able to", measured in the worker image on 2026-12-23: Repair PDF
+ * rebuilt a PDF cut off after its trailer dictionary, and the repaired file
+ * then became PDF/A; it could not rebuild one cut off before it.
+ */
+const DAMAGED_MESSAGE =
+  "This PDF looks damaged or incomplete: its end is missing, so it may have been cut off. Download or copy it again if you can. If not, Repair PDF may be able to rebuild it; then convert the repaired file.";
+
+const NO_PAGES_MESSAGE =
+  "The PDF/A engine found no page it could read in this PDF, so it looks damaged or cut off. Download or copy it again if you can. If not, Repair PDF may be able to rebuild it; then convert the repaired file.";
+
+const damaged = (message: string): PdfArchiveRun => ({
+  ok: false,
+  kind: "damaged",
+  message,
+});
+
+const OBJECT_KEYWORD = new TextEncoder().encode(" obj");
+/** "12 0 obj", and not the "12 objects" of a log line. */
+const OBJECT_HEADER = /\d\s+\d+ obj(?![a-z])/;
+
+/**
+ * Is there a PDF object after the file's last `%%EOF`? Then a section was
+ * started and never finished: the file was cut off.
+ *
+ * {@link looksCompletePdf} alone cannot see it, because it takes a `%%EOF`
+ * anywhere. A web-optimized (linearized) PDF has one in its first few hundred
+ * bytes and an updated PDF one per earlier version. Measured in the worker
+ * image on 2026-12-23: a 20-page linearized PDF cut at 10% to 95% passed it,
+ * and Ghostscript answered exit 0 with one blank page. Padding or a log line
+ * after the end holds no object, so such a file is still converted.
+ */
+function endsInsideASection(bytes: Uint8Array): boolean {
+  const file = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let at = file.lastIndexOf("%%EOF");
+  while ((at = file.indexOf(OBJECT_KEYWORD, at + 1)) >= 0)
+    if (
+      OBJECT_HEADER.test(file.toString("latin1", Math.max(0, at - 16), at + 5))
+    )
+      return true;
+  return false;
+}
 
 const FAILURE_MESSAGES: Record<PdfArchiveFailureReason, string> = {
   engine_exit:
@@ -181,6 +235,8 @@ function runFailure(error: unknown): PdfArchiveRun {
         kind: "password_required",
         message: PASSWORD_REQUIRED_MESSAGE,
       };
+    case "no_pages":
+      return damaged(NO_PAGES_MESSAGE);
     case "io":
     case "spawn":
       return failed("transient");
@@ -209,13 +265,20 @@ export async function runPdfToPdfA(
     };
   }
   const validate = deps.validate ?? looksLikePdf;
-  if (!(await validate(input))) {
+  // The input floor is optimize-web's (`pdf-structure/engine.ts`): no header
+  // is not a PDF, and names no other tool because Repair PDF refuses the same
+  // bytes; a header with no `%%EOF` after it was cut off, and so was one with
+  // an object after its last `%%EOF`. Other bytes after the end are allowed,
+  // unlike in the output: Ghostscript reads such a file.
+  if (!looksRepairable(input)) {
     return {
       ok: false,
       kind: "invalid_pdf",
       message: "The input could not be read as a PDF.",
     };
   }
+  if (!looksCompletePdf(input) || endsInsideASection(input))
+    return damaged(DAMAGED_MESSAGE);
 
   let conversion: PdfAConversion;
   try {

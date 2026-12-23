@@ -513,6 +513,14 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "PowerPoint to PDF adds notes pages when Include speaker notes is ticked and prints hidden slides when Include hidden slides is ticked, instead of ignoring both boxes",
     proves: provenByFlag,
   },
+  wordExportOptions: {
+    label: "Word to PDF's tagged PDF and PDF/A-2b",
+    promise:
+      // Audit wave 2 word-to-pdf#7. The panel offers the PDF type list only
+      // while this reads true on a fresh heartbeat.
+      "Word to PDF writes a tagged PDF or a PDF/A-2b when the PDF type asks for one, instead of ignoring the choice and returning an ordinary PDF",
+    proves: provenByFlag,
+  },
   epubAnchorLinks: {
     label: "EPUB to PDF's note and heading links",
     promise:

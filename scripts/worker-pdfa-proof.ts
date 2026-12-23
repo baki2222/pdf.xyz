@@ -21,6 +21,12 @@ import {
   pdfaProofInput,
   runPdfAImageProof,
 } from "@/lib/workers/pdf-archive/image-proof";
+import {
+  GhostscriptRunError,
+  runPdfToPdfA,
+} from "@/lib/workers/pdf-archive/engine";
+import { runRepair } from "@/lib/workers/pdf-structure/engine";
+import { nativePdfStructureDeps } from "@/lib/workers/pdf-structure/native";
 import { qpdfWroteOutput } from "@/lib/workers/qpdf-exit";
 import { provesPdfaUnicodeDocInfo } from "@/lib/workers/pdf-archive/docinfo-capability";
 
@@ -41,11 +47,10 @@ async function proofInputWithText(): Promise<Uint8Array> {
   return doc.save();
 }
 
-/** Encrypt with qpdf. Fixed proof-only passwords; never a user's. */
-async function qpdfEncrypt(
+/** `bytes` through qpdf with `flags`, as its output file. */
+async function qpdfRewrite(
   bytes: Uint8Array,
-  user: string,
-  owner: string,
+  flags: readonly string[],
 ): Promise<Uint8Array> {
   const dir = await mkdtemp(path.join(tmpdir(), "pdfxyz-pdfa-proof-"));
   try {
@@ -53,13 +58,13 @@ async function qpdfEncrypt(
     const output = path.join(dir, "out.pdf");
     await writeFile(input, bytes);
     // Resolve with qpdf's exit status instead of rejecting on any non-zero
-    // one: 3 means "warnings, output written" and the encrypted file is there
+    // one: 3 means "warnings, output written" and the file is there
     // (`qpdf-exit.ts`). A spawn failure or a timeout resolves as a failure.
     const result = await new Promise<{ code: number; timedOut: boolean }>(
       (resolve) => {
         execFile(
           "qpdf",
-          ["--encrypt", user, owner, "256", "--", input, output],
+          [...flags, input, output],
           { timeout: 30_000, windowsHide: true },
           (error: (Error & { code?: unknown; killed?: boolean }) | null) =>
             resolve({
@@ -74,11 +79,111 @@ async function qpdfEncrypt(
         );
       },
     );
-    if (!qpdfWroteOutput(result)) throw new Error("qpdf encryption failed");
+    if (!qpdfWroteOutput(result)) throw new Error(`qpdf ${flags[0]} failed`);
     return new Uint8Array(await readFile(output));
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+/** Encrypt with qpdf. Fixed proof-only passwords; never a user's. */
+const qpdfEncrypt = (bytes: Uint8Array, user: string, owner: string) =>
+  qpdfRewrite(bytes, ["--encrypt", user, owner, "256", "--"]);
+
+/**
+ * A web-optimized (linearized) PDF cut off partway (review of pdf-to-pdfa#7,
+ * 2026-12-23). It carries a `%%EOF` near its start, so "has an end marker"
+ * passes it, and Ghostscript then exits 0 with one blank page. Every cut must
+ * be `damaged`, the whole file must convert with every page (the control),
+ * and Ghostscript handed a cut directly must be read as `no_pages`: that rests
+ * on a sentence it prints, which only the real engine can confirm.
+ */
+async function linearizedCuts(): Promise<boolean> {
+  const PAGES = 20;
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  for (let n = 1; n <= PAGES; n += 1) {
+    const page = doc.addPage([600, 800]);
+    for (let line = 0; line < 40; line += 1)
+      page.drawText(`Page ${n}, line ${line}`, {
+        x: 20,
+        y: 780 - line * 18,
+        size: 10,
+        font,
+      });
+  }
+  const whole = await qpdfRewrite(await doc.save({ useObjectStreams: false }), [
+    "--linearize",
+    "--object-streams=disable",
+  ]);
+  const deps = nativePdfArchiveDeps(process.env);
+  const control = await runPdfToPdfA(whole, deps);
+  const pages = control.ok
+    ? (await PDFDocument.load(control.output)).getPageCount()
+    : 0;
+  const firstEnd = Buffer.from(whole).indexOf("%%EOF") + "%%EOF".length;
+  const answers: string[] = [];
+  // The first cut is exactly at the early marker, where the bytes alone look
+  // complete and only Ghostscript can say no page was there.
+  for (const at of [
+    firstEnd,
+    ...[0.2, 0.5, 0.8, 0.95].map((part) => Math.floor(whole.length * part)),
+  ]) {
+    const run = await runPdfToPdfA(whole.slice(0, at), deps);
+    answers.push(run.ok ? "ok" : run.kind);
+  }
+  const alone = await deps
+    .ghostscript!.convertToPdfA(whole.slice(0, whole.length >> 1), {
+      standard: "PDF/A-2b",
+    })
+    .then(
+      () => "a PDF",
+      (error: unknown) =>
+        error instanceof GhostscriptRunError ? error.reason : String(error),
+    );
+  const ok =
+    pages === PAGES &&
+    firstEnd < whole.length / 5 &&
+    answers.every((answer) => answer === "damaged") &&
+    alone === "no_pages";
+  console.log(
+    `web-optimized PDF: ${ok ? "ok" : "FAIL"}, whole: ${pages} of ${PAGES} pages; cut at 5 places: ${answers.join(", ")}; Ghostscript alone on a cut: ${alone}`,
+  );
+  return ok;
+}
+
+/**
+ * The way on a cut-off PDF is given (audit wave 2 pdf-to-pdfa#7), end to end
+ * on this image: refused as `damaged` before Ghostscript, rebuilt by Repair
+ * PDF's own engine, and the rebuilt file then converts with every page.
+ */
+async function repairRoute(): Promise<boolean> {
+  const doc = await PDFDocument.create();
+  for (const n of [1, 2, 3])
+    doc.addPage([300, 300]).drawSquare({ x: 20, y: 20, size: n * 40 });
+  const whole = await doc.save({ useObjectStreams: false });
+  const cut = whole.slice(0, Buffer.from(whole).lastIndexOf("startxref"));
+  const deps = nativePdfArchiveDeps(process.env);
+  const refused = await runPdfToPdfA(cut, deps);
+  if (refused.ok || refused.kind !== "damaged") {
+    console.log(
+      `cut-off PDF: FAIL, answered ${refused.ok ? "ok" : refused.kind}`,
+    );
+    return false;
+  }
+  const repaired = await runRepair(cut, nativePdfStructureDeps(process.env));
+  if (!repaired.ok) {
+    console.log(`cut-off PDF: FAIL, Repair PDF answered ${repaired.kind}`);
+    return false;
+  }
+  const converted = await runPdfToPdfA(repaired.output, deps);
+  const pages = converted.ok
+    ? (await PDFDocument.load(converted.output)).getPageCount()
+    : 0;
+  console.log(
+    `cut-off PDF: ${pages === 3 ? "ok" : "FAIL"}, refused as damaged; after Repair PDF it converts with ${pages} of 3 pages`,
+  );
+  return pages === 3;
 }
 
 /**
@@ -114,6 +219,11 @@ proofInputWithText()
       `carried title, author, subject and keywords (pdfaUnicodeDocInfo): ${carried ? "ok" : "FAIL"}`,
     );
     return code === 0 && !carried ? 1 : code;
+  })
+  .then(async (code) => {
+    const route = await repairRoute();
+    const cuts = await linearizedCuts();
+    return code === 0 && !(route && cuts) ? 1 : code;
   })
   .then((code) => process.exit(code))
   .catch((error: Error) => {

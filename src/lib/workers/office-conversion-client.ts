@@ -23,6 +23,10 @@ import {
   INCLUDE_NOTES_OPTION,
   type SlideExport,
 } from "./office-conversion/slide-export";
+import {
+  WORD_PDF_TYPE_OPTION,
+  type WordPdfType,
+} from "./office-conversion/word-export";
 
 export type OfficeConversionWorkerResult = PdfSecurityWorkerResult;
 
@@ -49,6 +53,12 @@ export interface OfficeConversionWorkerInput {
    * live worker proves `pptExportOptions`.
    */
   slides?: SlideExport;
+  /**
+   * Word to PDF's PDF type (audit wave 2 word-to-pdf#7); null is the plain
+   * export. The panel offers it only while the live worker proves
+   * `wordExportOptions`.
+   */
+  wordPdfType?: WordPdfType | null;
 }
 
 /**
@@ -74,8 +84,7 @@ function csvJobOptions(input: OfficeConversionWorkerInput) {
  * file whose page setup the worker can rewrite (.xlsx, and a .csv, .xls or
  * .ods while it proves `sheetPageSetupAnyFormat`), which is also the only
  * file the panel shows those controls for. Nothing else ever carries
- * these keys, so a Word or PowerPoint job is byte-for-byte the request it
- * was.
+ * these keys; Word and PowerPoint send only their own, and only when chosen.
  */
 export function officeJobOptions(
   input: OfficeConversionWorkerInput,
@@ -87,6 +96,12 @@ export function officeJobOptions(
       ...(input.slides?.notes ? { [INCLUDE_NOTES_OPTION]: true } : {}),
       ...(input.slides?.hidden ? { [INCLUDE_HIDDEN_SLIDES_OPTION]: true } : {}),
     };
+  // Word's PDF type, only when it is not the plain one: a document left on
+  // Standard PDF is the request it always was.
+  if (input.tool === "word-to-pdf")
+    return input.wordPdfType
+      ? { [WORD_PDF_TYPE_OPTION]: input.wordPdfType }
+      : {};
   const csv = csvJobOptions(input);
   const layout = input.layout;
   if (input.tool !== "excel-to-pdf" || !layout) return csv;
