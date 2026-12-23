@@ -217,6 +217,29 @@ describe("createWorkerDaemon — loop", () => {
     expect(summary).toMatchObject({ reason: "stopped" });
     expect(summary.ticks).toBeLessThanOrEqual(2);
   });
+
+  it("claims nothing when the stop comes while it beats", async () => {
+    // Both calls before the claim go to the broker. A stop that arrived in
+    // one of them used to be read only after one more job.
+    for (const during of ["heartbeat", "spendProbe"] as const) {
+      let calls = 0;
+      let stopping = false;
+      const { executor, calls: ticks } = scriptedExecutor([
+        tick("completed", { jobId: "job_a", attempt: 1 }),
+      ]);
+      const summary = await createWorkerDaemon({
+        executor,
+        shouldStop: () => stopping,
+        // The first call is the start-up one; the second is the loop's.
+        [during]: () => {
+          calls += 1;
+          if (calls === 3) stopping = true;
+        },
+      }).run({ mode: "loop", maxTicks: 5 });
+      expect(ticks(), during).toBe(1);
+      expect(summary, during).toMatchObject({ ticks: 1, reason: "stopped" });
+    }
+  });
 });
 
 describe("createWorkerDaemon — content-free logging", () => {

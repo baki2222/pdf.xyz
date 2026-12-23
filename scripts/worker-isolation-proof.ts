@@ -10,8 +10,9 @@
  *  2. each of the four tools on generated files gives, in its own process,
  *     exactly what the engine gives in this one: every part of the file,
  *     every count, every refusal;
- *  3. no process that ended is left uncollected: this container's first
- *     process is Node, which collects none but its own. Run the container
+ *  3. no process that ended is left uncollected. The image's first process
+ *     collects what is handed to it since 2026-12-23, so this now says that
+ *     the two together leave none. Run the container
  *     with `--no-healthcheck`: the image's health check is a second command
  *     in it, and one that is cut off leaves processes of its own;
  *  4. how long a one-page job takes each way, alone and ten in a row, is

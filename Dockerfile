@@ -4,7 +4,7 @@
 #
 #   * `web`    — the Next.js App Router site (`pnpm start`). Serves users. Ships
 #                NO native PDF engines and never imports or starts the daemon.
-#   * `worker` — the out-of-band secure-worker daemon (`pnpm worker:daemon`).
+#   * `worker` — the out-of-band secure-worker daemon (`scripts/worker-daemon.ts`).
 #                Ships Ghostscript / qpdf / mutool for deep compression, the
 #                OCRmyPDF / Tesseract OCR stack, and LibreOffice and Chromium with
 #                the fonts they draw documents in; drains the queue, and never
@@ -93,15 +93,14 @@ EXPOSE 3000
 # first boot of this image died on `CMD ["pnpm", "start"]` — corepack's first
 # run tries to download pnpm into the invoking user's cache, and the system
 # user `nextjs` has no writable home (`useradd --system` creates none), so the
-# container exited EACCES before serving a byte. The worker stage solved the
-# same trap with a COREPACK_HOME + mkdir dance (see below) because its runtime
-# genuinely needs pnpm scripts; the web runtime does not, so it drops the
-# package manager instead of accommodating it.
+# container exited EACCES before serving a byte. The worker stage keeps a
+# COREPACK_HOME for its proof commands (see below), but starts its daemon with
+# node alone too.
 CMD ["node_modules/.bin/next", "start"]
 
 # --------------------------------------------------------------------------- #
 # worker — the out-of-band secure-worker daemon runtime. Installs the native
-# deep-compression + OCR engines and runs `pnpm worker:daemon`. Never serves HTTP.
+# deep-compression + OCR engines and runs the daemon. Never serves HTTP.
 # --------------------------------------------------------------------------- #
 FROM base AS worker
 ENV NODE_ENV=production
@@ -147,6 +146,7 @@ ENV PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false
 #     the synthetic source PDF carries no selectable text and the OCRmyPDF output does
 #     (image-only → searchable). It is not on the OCR runtime path; it is packaged here
 #     so that proof can run inside the image, and it stays out of the `web` image.
+#   * `tini` — the container's first process (see ENTRYPOINT below).
 #
 # Installed here and ONLY here: the `web` target ships none of these. Provider and
 # OCR config is still read from the environment at run time, never baked into a layer.
@@ -195,6 +195,7 @@ RUN apt-get update \
       tesseract-ocr-swa \
       poppler-utils \
       fontconfig \
+      tini \
       fonts-crosextra-carlito \
       fonts-crosextra-caladea \
       fonts-liberation2 \
@@ -216,8 +217,9 @@ RUN icc="$(find /usr/share -path '*ghostscript*' -name srgb.icc -print -quit)" \
  && mkdir -p /usr/share/pdfxyz \
  && cp -L "$icc" /usr/share/pdfxyz/srgb.icc \
  && test -s /usr/share/pdfxyz/srgb.icc
-# Run as a non-root user. Corepack may need to hydrate pnpm shims at runtime
-# (`docker run … pnpm worker:smoke` in CI), so the worker-owned HOME/cache and
+# Run as a non-root user. The daemon and its health check need no package
+# manager, but the proof commands do (`docker run … pnpm worker:smoke` in CI),
+# and Corepack then fetches pnpm at run time: the worker-owned HOME/cache and
 # PNPM_HOME must exist before `USER worker` or Corepack fails with EACCES.
 ENV COREPACK_HOME=/home/worker/.cache/node/corepack
 RUN groupadd --system --gid 1001 worker \
@@ -232,11 +234,31 @@ COPY --from=build --chown=worker:worker /app/tsconfig.json ./tsconfig.json
 COPY --from=build --chown=worker:worker /app/scripts ./scripts
 COPY --from=build --chown=worker:worker /app/src ./src
 USER worker
+# How the container starts and stops. Until 2026-12-23 it started
+# `pnpm worker:daemon`, so the first process was pnpm, with a shell and the tsx
+# launcher between it and the daemon. Three things went wrong:
+#   * on `docker stop`, which every deploy is, the daemon was told to stop and
+#     began to finish its job, but pnpm exited at once, the container ended
+#     with it, and the job was cut within a second of its 30;
+#   * a process whose parent is gone is handed to the first process, and pnpm
+#     never collected one, so every Chromium run left entries in the process
+#     table until the next restart;
+#   * pnpm is not in the image: Corepack fetched it from the npm registry at
+#     every start, so a registry outage would have kept a new worker down.
+# tini passes the signal to the daemon, waits for it, ends with its exit
+# status, and collects whatever is handed to it. The base image's own
+# docker-entrypoint.sh is replaced, not wrapped. A command given to
+# `docker run` still works: tini starts that one instead.
+#   src/deploy/worker-start-command.test.ts  the shape of the three lines below
+#   scripts/worker-stop-proof.mjs            a real stop of the built image
+#   scripts/healthcheck-budget.mjs           both commands run with no network
+ENTRYPOINT ["/usr/bin/tini", "--"]
 # Presence-only readiness probe: exit 0 = drainable (queue + storage configured),
 # exit 2 = not configured. Provider config is read from the environment at run
 # time (never baked into the image). Claims no job and processes nothing.
 HEALTHCHECK --interval=1m --timeout=30s --start-period=20s --retries=3 \
-  CMD ["pnpm", "worker:daemon", "--dry-run-status"]
-# Default: long-running drain-then-poll loop. Override for batch/smoke runs, e.g.
+  CMD ["node", "--import", "tsx", "scripts/worker-daemon.ts", "--dry-run-status"]
+# Default: long-running drain-then-poll loop. The same file `pnpm worker:daemon`
+# runs. Override for batch/smoke runs, e.g.
 #   docker run --rm pdfxyz-worker:local pnpm worker:daemon --drain
-CMD ["pnpm", "worker:daemon"]
+CMD ["node", "--import", "tsx", "scripts/worker-daemon.ts"]

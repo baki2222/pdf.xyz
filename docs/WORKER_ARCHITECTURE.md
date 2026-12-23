@@ -283,7 +283,9 @@ back to content-type-derived names when absent.
 plus `--max-ticks`, `--idle-sleep-ms`, `--lease-ms`. `--once` runs a single job
 (smoke test), `--drain` clears the backlog and exits, `--loop` (default) polls
 forever, sleeping when idle, and `--dry-run-status` reports readiness and claims
-nothing. A SIGINT/SIGTERM drains the current tick and exits cleanly. Logging is
+nothing. A SIGINT/SIGTERM drains the current tick, claims nothing more and exits
+cleanly (`daemon/stop-signal.ts`); an idle daemon wakes from its wait and exits at once.
+In the container the signal comes through `tini`, the image's first process. Logging is
 **content-free structured JSON** — run mode, tick counters, an opaque job id/attempt,
 and an error _code_ only; never a filename, byte, object key, URL, option value, or
 secret.
@@ -376,7 +378,9 @@ independent final images**:
 
 - **`web`** runs `pnpm start` (Next.js). It installs **no** native PDF or OCR engines and
   its layers never reference the worker daemon.
-- **`worker`** runs `pnpm worker:daemon`. In one apt layer it installs **Ghostscript,
+- **`worker`** starts `tini`, which starts `node --import tsx scripts/worker-daemon.ts`
+  (the file `pnpm worker:daemon` runs): no package manager and no shell stands between the
+  stop signal and the daemon. In one apt layer it installs **Ghostscript,
   qpdf, and `mupdf-tools`** for deep compression **and the OCR stack — `ocrmypdf`,
   `tesseract-ocr`, and `tesseract-ocr-eng`** (the OCR engines plus minimal English
   language data; `tesseract-ocr-eng` is listed explicitly because

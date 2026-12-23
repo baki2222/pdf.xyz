@@ -63,6 +63,7 @@ import type * as TS from "typescript";
 import { createRequire } from "node:module";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
+import { workerCommand } from "@/tests/worker-command";
 
 /**
  * Loaded through `createRequire` rather than `import ts from "typescript"`: the
@@ -115,37 +116,18 @@ function entryPoints(): { web: string[]; worker: string[] } {
 
 /**
  * What the worker container runs, derived through the chain a deployment
- * actually uses — **container command → package script → file**:
+ * actually uses — **container command → file ← package script**:
  *
- *     Dockerfile   CMD ["pnpm", "worker:daemon"]
+ *     Dockerfile   CMD ["node", "--import", "tsx", "scripts/worker-daemon.ts"]
  *     package.json "worker:daemon": "tsx scripts/worker-daemon.ts"
  *
- * Three artifacts pinned to each other. FATAL on a broken link rather than
+ * Three artifacts pinned to each other in `@/tests/worker-command` (until
+ * 2026-12-23 the CMD named the script). FATAL on a broken link rather than
  * skipping it: an instrument that quietly drops one shrinks its own corpus
  * toward the empty set, which passes every `⊆` assertion it is asked.
  */
 function workerEntryPoints(): string[] {
-  const dockerfile = readFileSync(join(ROOT, "Dockerfile"), "utf8");
-  const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
-    scripts?: Record<string, string>;
-  };
-  const scripts = pkg.scripts ?? {};
-
-  const files = new Set<string>();
-  for (const m of dockerfile.matchAll(/["']pnpm["']\s*,\s*["']([^"']+)["']/g)) {
-    const name = m[1]!;
-    const command = scripts[name];
-    if (command === undefined) {
-      throw new Error(
-        `the Dockerfile runs \`pnpm ${name}\` but package.json defines no such script`,
-      );
-    }
-    // Only scripts that are a TypeScript entry point here; `pnpm start` is
-    // Next's server and has no file of ours to walk.
-    const file = /(?:^|\s)(scripts\/[\w.-]+\.ts)(?:\s|$)/.exec(command);
-    if (file) files.add(join(ROOT, file[1]!));
-  }
-  return [...files];
+  return [join(ROOT, workerCommand(ROOT).file)];
 }
 
 /* ------------------------------------------------------------------ *

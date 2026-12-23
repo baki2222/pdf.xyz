@@ -483,9 +483,22 @@ jobs:
       # timed is that HEALTHCHECK's CMD, and the cache writer is the worker
       # CMD. It times the probe cold (no cache: must report source "none") and
       # warm (after the writer: must report "cache"), prints both, and fails
-      # either over the bound. Nothing configured, no secret, no document.
+      # either over the bound. Since 2026-12-23 both run with the network off:
+      # starting the worker and asking after its health must not depend on the
+      # npm registry. Nothing configured, no secret, no document.
       - name: Worker HEALTHCHECK runs well inside its timeout, cold and warm (inside the built worker image)
         run: node scripts/healthcheck-budget.mjs --image pdfxyz-worker:ci
+
+      # A stop, which every deploy is (2026-12-23). The image used to start the
+      # daemon through pnpm, which exits on the signal at once: the container
+      # ended within a second and the running job with it, although the daemon
+      # itself was finishing it. This starts the image's own ENTRYPOINT and CMD
+      # with no network and one 8-second job in the daemon's place, stops it in
+      # the middle of the job, and expects the job finished, exit status 0, and
+      # no ended process left uncollected after two Chromium runs. Nothing
+      # configured, no secret, no queue, no document.
+      - name: Worker container finishes its job when it is stopped (the built worker image)
+        run: node scripts/worker-stop-proof.mjs --image pdfxyz-worker:ci
 
       # Separation, proven at the image level (not just in the Dockerfile text): the
       # worker image DOES ship the native deep-compression AND OCR engines, plus the

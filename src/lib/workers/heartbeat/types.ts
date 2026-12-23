@@ -718,7 +718,7 @@ export interface WorkerHeartbeat {
   /**
    * Coarse `major.minor` release only (never a full build id); omitted if unknown.
    *
-   * ⚠️ AND IT HAS NEVER MOVED. It is `coarseRelease(npm_package_version)`, and
+   * ⚠️ AND IT HAS NEVER MOVED. It is `coarseRelease(packageVersion())`, and
    * `package.json` has been `0.1.0` since the beginning — so every worker image
    * ever built has published `"0.1"`, including the 2026-08-12 one that could
    * not chunk and the one that replaced it. It LOOKS like a build identity and

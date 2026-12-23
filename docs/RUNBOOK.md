@@ -35,7 +35,7 @@ that keeps Node-only worker internals out of the web bundle.
 |                  | **web** service                                                                                                                          | **worker** service                                                                                                                                                                                                                                                                                                                                                                                    |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Image target     | `web` (`docker build --target web`)                                                                                                      | `worker` (`docker build --target worker`)                                                                                                                                                                                                                                                                                                                                                             |
-| Command          | `pnpm start` (container `web` target)                                                                                                    | `pnpm worker:daemon`                                                                                                                                                                                                                                                                                                                                                                                  |
+| Command          | `pnpm start` (container `web` target)                                                                                                    | `node --import tsx scripts/worker-daemon.ts`, started by `tini`                                                                                                                                                                                                                                                                                                                                       |
 | Native engines   | none                                                                                                                                     | Ghostscript, qpdf, `mutool` + OCRmyPDF/Tesseract (English OCR data); plus `pdftotext` (poppler-utils), which **is a runtime engine** — the selectable-text extractor behind summarize, translate, ai-extract, chat-with-pdf, the three PDF→Office exports and extract-tables (eight tools), as well as the OCR proofs. Omit it and those eight report themselves unavailable rather than failing jobs |
 | Serves HTTP      | yes (the site + API routes)                                                                                                              | **never**                                                                                                                                                                                                                                                                                                                                                                                             |
 | Responsibilities | Serve the site and in-browser tools; when storage **and** queue are wired, mint signed upload/download URLs and **record** `queued` jobs | Drain the queue, run processors against object storage, complete jobs; do deep compression when a native engine is present                                                                                                                                                                                                                                                                            |
@@ -174,9 +174,23 @@ docker build --target worker -t pdfxyz-worker:prod repo-prod.new
 rm -rf repo-prod && mv repo-prod.new repo-prod
 
 # Recreate — never `docker restart`, which re-runs the OLD --env-file (see §2).
-docker rm -f pdfxyz-worker-prod
+# `stop` first: `rm -f` kills at once and cuts the running job.
+docker stop -t 30 pdfxyz-worker-prod && docker rm pdfxyz-worker-prod
 docker run -d --name pdfxyz-worker-prod --restart unless-stopped \
-  --env-file /opt/pdfxyz/.env.production pdfxyz-worker:prod pnpm worker:daemon
+  --env-file /opt/pdfxyz/.env.production pdfxyz-worker:prod
+```
+
+No command after the image name: the image starts the daemon itself, through an init
+that passes the stop signal on. `pnpm worker:daemon` there would put pnpm in front of
+the daemon again, and pnpm ends the container without waiting for the running job.
+
+**Did the last stop let the job finish?** Before the old container is removed:
+
+```bash
+docker inspect -f '{{.State.ExitCode}}' <container>
+# 0   = the daemon ended by itself: its job was done, or it had none
+# 143 = it was stopped while it was still starting; nothing was claimed
+# 137 = the grace ran out and its job was cut; the next worker runs it again
 ```
 
 There is **no staging environment**: `main` is what runs. That makes the
@@ -393,7 +407,7 @@ Use [`docs/examples/deployment`](examples/deployment) as the deployment starting
 
 1. Pick a topology: Docker Compose blueprint, Kubernetes manifests, or systemd on a worker host.
 2. Copy the placeholder env/Secret template and inject real S3/R2, Redis-REST, OCR/scanner, and heartbeat values out-of-band. Never commit the real file.
-3. Run the worker daemon (`pnpm worker:daemon`) as a separate private process/container; do not put it in the web request path.
+3. Run the worker daemon (the `worker` image, no command) as a separate private process/container; do not put it in the web request path.
 4. Enable Phase 30 heartbeat only when the Redis-REST broker is configured, so `/api/worker/operations` can observe a fresh daemon beat.
 5. Schedule `pnpm worker:ops-check` from cron/systemd/Kubernetes CronJob or CI. Alert on exit `2`, `3`, or `4`; treat exit `1` as “the check is misconfigured,” not a worker incident.
 6. Validate the static templates before adapting them: `pnpm deploy:examples:check`.
@@ -409,7 +423,10 @@ The blueprints are intentionally provider-neutral and secret-free. They do not p
   pointing at a dashboard nobody owns, read for the first time mid-incident.)
 - **Worker:** redeploy the previous image **digest**. This is safe by design:
   - **Cooperative shutdown.** `SIGTERM`/`SIGINT` lets the in-flight tick finish and
-    the loop exit; a second signal forces stop. Drain before replacing when you can.
+    the loop exit; a second signal forces stop. The platform's grace is the limit (30 s
+    here, Docker's own default is 10): a longer job is cut and run again from the start.
+    See [Stopping the worker container](DEPLOYMENT.md#stopping-the-worker-container).
+    Drain before replacing when you can.
   - **No split-brain.** The broker's atomic claim means a stopping old replica and a
     starting new one never run the same job; unclaimed work simply waits.
   - **In-flight safety.** A job whose worker dies mid-run is redelivered after its
