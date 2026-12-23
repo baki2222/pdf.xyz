@@ -19,6 +19,12 @@ import {
   CAMERA_CAPTURE_LABEL,
   CAMERA_DONE_LABEL,
 } from "@/components/tools/runner/scan-camera-copy";
+import {
+  CORNERS_APPLY_LABEL,
+  CORNERS_LABEL,
+  CORNERS_SUGGEST_LABEL,
+  CORNERS_WHOLE_LABEL,
+} from "@/components/tools/runner/scan-corners-copy";
 
 // The per-photo byte ceiling the scan runner's gate refuses above, read from
 // the map that runner uses.
@@ -41,12 +47,13 @@ const content: ToolContent = {
   seoTitle: "Scan to PDF — Phone Camera Scanner, No Upload",
 
   metaDescription:
-    "Photograph paper pages with your phone's camera and save them as one PDF, with a Document or Black & white clean-up. Runs in your browser; nothing uploads.",
+    "Photograph paper pages, crop and straighten them, and save one PDF with a Document or Black & white clean-up. Runs in your browser; nothing uploads.",
 
   intro: [
     `Scan to PDF turns photos of paper into a PDF, one page per photo. On a phone, the Take photo button opens the rear camera directly: snap a page, then press the button again for the next one. On a computer with a webcam, the same button asks your browser for the camera and shows a live view: hold each page up to it and press ${CAMERA_CAPTURE_LABEL}, then ${CAMERA_DONE_LABEL}. If the computer has no camera, or the camera is not allowed, the page says so and offers the file picker instead, and you can always drop photos you already have. There is no app to install: on a phone the page asks the browser for a photo the same way it asks for any file, and the phone's own camera takes it.`,
     `Every step runs in your browser tab, so the photos are not uploaded to pdf.xyz. Each photo is turned upright using the orientation your camera recorded, then scaled so its long side is at most ${LONG_SIDE} pixels, which keeps an A4 page sharp enough to read and print while the file stays small. ${SCAN_FORMAT_LIST} photos are accepted, up to ${MAX_MB} MB each, and one scan holds up to ${MAX_SCAN_PAGES} pages: ${SCAN_CEILING_REASON} From ${SCAN_PAGES_WARN_AT} pages on, the page counts them against that limit. The finished PDF holds the pictures; its text is not selectable or searchable until you run it through OCR.`,
-    "The photo is used as you framed it. There is no automatic edge detection, cropping or perspective straightening, so lay the page flat, fill the frame with it and shoot from straight above. What the tool does do is clean up the light: Document makes the page high-contrast grayscale, and Black & white reduces it to pure black and white pixels, judged against each part of the page's own brightness so a shadow across the paper does not turn grey or black.",
+    `A page shot at an angle, or with the desk showing around it, can be put right. ${CORNERS_LABEL} opens the photo with a handle on each corner of the page: set the four handles on the paper's corners and that part becomes the whole page, with its edges straight. The tool suggests where the corners are when it can see a whole light page on a darker surface, and nothing is cropped until you apply it. A photo you do not crop is used as you framed it.`,
+    "The clean-up deals with the light: Document makes the page high-contrast grayscale, and Black & white reduces it to pure black and white pixels, judged against each part of the page's own brightness so a shadow across the paper does not turn grey or black.",
   ],
 
   useCases: [
@@ -78,6 +85,10 @@ const content: ToolContent = {
       body: "Each photo becomes a page in the Pages list, with a preview of how it will look. Use a page's buttons to rotate it a quarter turn, move it up or down, or remove it.",
     },
     {
+      title: "Crop and straighten a page that needs it",
+      body: `Press “${CORNERS_LABEL}” on the page. The photo opens large, with a handle on each corner of the page if its edges were found, and at the edges of the photo if not. Drag each handle onto a corner of the paper, or Tab to it and use the arrow keys, then press “${CORNERS_APPLY_LABEL}”. “${CORNERS_WHOLE_LABEL}” goes back to the uncropped photo, and “${CORNERS_SUGGEST_LABEL}”, shown when edges were found, goes back to the suggestion.`,
+    },
+    {
       title: "Choose the clean-up and page size",
       body: `Under Clean-up pick Original, Document or Black & white for every page; the previews change to match. To give one page a different clean-up, use the list on its tile. Under Page size pick ${SIZES}. Under Margin pick ${MARGINS}. Under Orientation pick ${TURNS}. The photo fills the page inside the margin; with ${NO_MARGIN} it reaches the edge. ${AUTO} turns a page landscape for a wide photo; ${FIT} gives each page the photo's own shape, so orientation does not apply to it.`,
     },
@@ -94,7 +105,7 @@ const content: ToolContent = {
     },
     {
       q: "Does it find the edges of the page and straighten it?",
-      a: "No. There is no automatic edge detection, cropping or perspective correction: each photo is used exactly as framed. Fill the frame with the page and hold the phone flat above it. To trim a margin afterwards, open the PDF in Crop PDF.",
+      a: `It suggests them, and you decide. Press “${CORNERS_LABEL}” on a page and the handles start on the page's corners when the photo clearly shows a light page on a darker surface, with all four corners in the picture; otherwise they start at the edges of the photo. A corner outside the photo cannot be set, so take that photo again from further back. Move any that are off and press “${CORNERS_APPLY_LABEL}”: the page inside the handles becomes a flat rectangle, so lines that leaned come out straight. It does not flatten a curled or folded sheet. The page's proportions are worked out for a phone's main camera. With another lens they come out wrong for a page shot at an angle: in our tests at 30 degrees, a 0.5x wide lens made the page about a third too long, and a 2x or 3x zoom about a tenth too short. From straight above, any of these lenses gives the right shape.`,
     },
     {
       q: "What do Document and Black & white do?",

@@ -899,7 +899,7 @@ const FACTS: Record<string, readonly ToolFact[]> = {
     {
       label: "Output",
       value:
-        "The PDF's embedded text as a plain .txt file, previewed on the page before you download it.",
+        "The PDF's embedded text as a plain .txt file, previewed on the page before you download it. A second download holds the same text for Excel and older Windows programs.",
     },
   ],
   "pdf-to-excel": [
@@ -1008,13 +1008,17 @@ export interface ToolFaqEntry {
  * runner's call graph to them, so this table is held to the code in both
  * directions, and a runner that reaches an unclassified fetch fails loudly.
  */
-export type MidRunFetch = "drawing-font" | "image-decoder" | "character-map";
+export type MidRunFetch =
+  "drawing-font" | "image-decoder" | "picture-decoder" | "character-map";
 
 export const MID_RUN_FETCH_SENTENCE: Readonly<Record<MidRunFetch, string>> = {
   "drawing-font":
     "Drawing text in a script outside the Western European alphabet downloads a matching font from our site the first time it is needed, and that step needs a connection.",
   "image-decoder":
     "Rendering a page that holds a JPEG 2000 or JBIG2 image, as scanned documents often do, downloads an image decoder from our site the first time it is needed, and that step needs a connection.",
+  // The same decoders for a tool that renders no page (2026-12-23).
+  "picture-decoder":
+    "Reading a JPEG 2000, JBIG2 or CCITT fax image, which scanned documents often hold, downloads an image decoder from our site the first time it is needed, and that step needs a connection.",
   "character-map":
     "Chinese, Japanese or Korean text whose font is not embedded in the PDF needs a character map, downloaded from our site the first time it is needed, and that step needs a connection.",
 };
@@ -1076,7 +1080,9 @@ export const RUNNER_MID_RUN_FETCHES: Readonly<
   "create-forms": ["image-decoder", "character-map", "drawing-font"],
   annotate: ["image-decoder", "character-map", "drawing-font"],
   edit: ["image-decoder", "character-map", "drawing-font"],
-  "extract-images": [],
+  // JPEG 2000, JBIG2, CCITT and CMYK pictures are decoded by pdf.js, one at a
+  // time (2026-12-23); no text is read, so no character map.
+  "extract-images": ["picture-decoder"],
   // Show changes on the pages draws both files' pages and their text
   // through the viewer's open (2026-11-15): an image decoder too.
   compare: ["image-decoder", "character-map"],
@@ -1719,12 +1725,12 @@ function runnerFaq(tool: Tool): ToolFaqEntry[] {
         {
           question: "Are the images extracted at full quality?",
           answer:
-            "Yes. Each image is taken out of the file as it is stored, at its own resolution: a JPEG is saved byte for byte, and other images are rebuilt losslessly as PNG. No page is rendered and nothing is re-compressed.",
+            "Yes. Each image is taken out of the file at its own resolution: a JPEG is saved byte for byte, and other images become lossless PNGs. A PNG differs from the stored picture in a few cases: CMYK and other print colours are converted to RGB, a JPEG 2000 image in calibrated colour (CalRGB or CalGray) is converted to plain RGB or gray, a JPEG 2000 image with more than 8 bits per channel is saved at 8, and a JPEG 2000 image too large for your browser is saved smaller. The results name each image this happened to.",
         },
         {
           question: "Why are some images skipped?",
           answer:
-            "Some ways of storing an image cannot be turned back into an ordinary picture file faithfully — JPEG 2000, black-and-white fax images (CCITT and JBIG2), CMYK and other print-colour images (palette images built on them included), and images written inline in a page's drawing instructions among them. Those are listed as skipped, with the reason, instead of being guessed at.",
+            "Some ways of storing an image are not read yet: spot-colour and Lab images stored as plain pixels, palette images built on them or on CMYK, black-and-white pictures stored as stencil masks, and images written inline in a page's drawing instructions. An image that cannot be decoded is skipped too. Each is listed as skipped, with the reason, instead of being guessed at. A damaged scan can still decode with part of the picture wrong, often with no warning. JPEG 2000, fax-style (CCITT and JBIG2) and CMYK images come out as PNGs.",
         },
       ];
     case "compare":

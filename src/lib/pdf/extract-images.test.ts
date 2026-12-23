@@ -444,13 +444,14 @@ describe("reversePredictor", () => {
     expect(Array.from(out!)).toEqual([10, 20, 30, 40, 50, 60]);
   });
 
-  it("declines non-8-bit predictors", () => {
+  // Held at 16 bits until 2026-12-23, when 16-bit images became readable.
+  it("declines a depth no predictor is defined for", () => {
     expect(
       reversePredictor(new Uint8Array(4), {
         predictor: 15,
         colors: 1,
         columns: 4,
-        bitsPerComponent: 16,
+        bitsPerComponent: 12,
       }),
     ).toBeNull();
   });
@@ -770,34 +771,9 @@ describe("extractPdfImages — honest skips", () => {
     return skip!;
   }
 
-  it("skips JPEG 2000 with a clear reason", async () => {
-    const skip = await skipReasonFor(
-      { ColorSpace: "DeviceRGB", BitsPerComponent: 8 },
-      "JPXDecode",
-    );
-    expect(skip.reason).toMatch(/JPEG 2000/);
-    expect(skip.filter).toBe("JPXDecode");
-    expect(skip.page).toBe(1);
-  });
-
-  it("skips CCITT fax and JBIG2", async () => {
-    expect(
-      (
-        await skipReasonFor(
-          { ColorSpace: "DeviceGray", BitsPerComponent: 1 },
-          "CCITTFaxDecode",
-        )
-      ).reason,
-    ).toMatch(/CCITT/);
-    expect(
-      (
-        await skipReasonFor(
-          { ColorSpace: "DeviceGray", BitsPerComponent: 1 },
-          "JBIG2Decode",
-        )
-      ).reason,
-    ).toMatch(/JBIG2/);
-  });
+  // HISTORY: JPEG 2000, CCITT, JBIG2, CMYK and 16-bit images were pinned here
+  // as skipped until 2026-12-23. The decoded kinds are in
+  // extract-images-decode.test.ts (it loads pdf.js); 16-bit is below.
 
   // HISTORY: this block used to hold `it("skips Indexed (palette) images")`,
   // which asserted `images` was EMPTY for a palette image and so pinned the
@@ -826,22 +802,32 @@ describe("extractPdfImages — honest skips", () => {
     expect(result.skipped[0]!.reason).toMatch(/CMYK/);
   });
 
-  it("skips CMYK images", async () => {
-    const skip = await skipReasonFor({
-      ColorSpace: "DeviceCMYK",
-      BitsPerComponent: 8,
-      Filter: "FlateDecode",
-    });
-    expect(skip.reason).toMatch(/CMYK/);
-  });
-
-  it("skips unusual bit depths", async () => {
+  it("skips a bit depth the PDF format does not have", async () => {
     const skip = await skipReasonFor({
       ColorSpace: "DeviceRGB",
-      BitsPerComponent: 16,
+      BitsPerComponent: 12,
       Filter: "FlateDecode",
     });
-    expect(skip.reason).toMatch(/16-bit/);
+    expect(skip.reason).toMatch(/12-bit/);
+  });
+
+  it("skips a 16-bit palette, which the format does not allow", async () => {
+    const bytes = await pdfWithImages((ctx) => [
+      [
+        indexedImage(ctx, {
+          width: 1,
+          height: 1,
+          bitsPerComponent: 16,
+          base: "DeviceRGB",
+          hival: 0,
+          lookup: hexLookup([1, 2, 3]),
+          indices: Uint8Array.from([0, 0]),
+        }),
+      ],
+    ]);
+    const result = await extractPdfImages(bytes);
+    expect(result.images).toEqual([]);
+    expect(result.skipped[0]!.reason).toMatch(/16-bit/);
   });
 
   it("skips stencil image masks", async () => {
@@ -884,15 +870,137 @@ describe("extractPdfImages — honest skips", () => {
         Subtype: "Image",
         Width: 1,
         Height: 1,
-        ColorSpace: "DeviceRGB",
+        ColorSpace: "Separation",
         BitsPerComponent: 8,
-        Filter: "JPXDecode",
+        Filter: "FlateDecode",
       });
       return [[good, bad]];
     });
     const result = await extractPdfImages(bytes);
     expect(result.images).toHaveLength(1);
     expect(result.skipped).toHaveLength(1);
+  });
+});
+
+// ── Every depth RGB and gray samples come in ─────────────────────────────────
+
+describe("extractPdfImages — bit depths", () => {
+  const extractOne = async (
+    build: (ctx: PDFContext) => PDFRawStream,
+  ): Promise<{ decoded: DecodedPng; note?: string }> => {
+    const result = await extractPdfImages(
+      await pdfWithImages((ctx) => [[build(ctx)]]),
+    );
+    expect(result.skipped).toEqual([]);
+    expect(result.images).toHaveLength(1);
+    const { bytes, note } = result.images[0]!;
+    return { decoded: decodePng(bytes), ...(note ? { note } : {}) };
+  };
+
+  it("writes a 16-bit RGB image as a 16-bit PNG, every bit kept", async () => {
+    const samples = Uint8Array.from([
+      0x12, 0x34, 0xab, 0xcd, 0x00, 0x01, 0xff, 0xfe, 0x80, 0x00, 0x7f, 0xff,
+    ]);
+    const { decoded, note } = await extractOne((ctx) =>
+      flateImage(ctx, {
+        width: 2,
+        height: 1,
+        colorSpace: "DeviceRGB",
+        bitsPerComponent: 16,
+        samples,
+      }),
+    );
+    expect(decoded).toMatchObject({ bitDepth: 16, colorType: 2 });
+    expect(decoded.samples).toEqual(samples);
+    expect(note).toBeUndefined();
+  });
+
+  it("gives a 16-bit image a 16-bit alpha from its 8-bit soft mask", async () => {
+    const { decoded } = await extractOne((ctx) => {
+      const image = flateImage(ctx, {
+        width: 2,
+        height: 1,
+        colorSpace: "DeviceGray",
+        bitsPerComponent: 16,
+        samples: Uint8Array.from([0x12, 0x34, 0xab, 0xcd]),
+      });
+      image.dict.set(
+        PDFName.of("SMask"),
+        ctx.register(softMask(ctx, 2, 1, [255, 0x40])),
+      );
+      return image;
+    });
+    expect(decoded).toMatchObject({ bitDepth: 16, colorType: 4 });
+    expect(Array.from(decoded.samples)).toEqual([
+      0x12, 0x34, 0xff, 0xff, 0xab, 0xcd, 0x40, 0x40,
+    ]);
+  });
+
+  it("compares a colour-key mask with the whole 16-bit sample", async () => {
+    const { decoded } = await extractOne((ctx) => {
+      const image = flateImage(ctx, {
+        width: 3,
+        height: 1,
+        colorSpace: "DeviceGray",
+        bitsPerComponent: 16,
+        samples: Uint8Array.from([0x12, 0x34, 0x12, 0x35, 0x00, 0x12]),
+      });
+      image.dict.set(PDFName.of("Mask"), ctx.obj([0x1234, 0x1234]));
+      return image;
+    });
+    expect(pixelsOf(decoded, 4).map((p) => p[2])).toEqual([0, 255, 255]);
+  });
+
+  it.each([2, 4])(
+    "widens %s-bit gray and RGB to exact 8-bit values",
+    async (bpc) => {
+      const max = (1 << bpc) - 1;
+      const values = [0, 1, max, max - 1, 1, 0];
+      const want = values.map((v) => (v * 255) / max);
+      const gray = await extractOne((ctx) =>
+        flateImage(ctx, {
+          width: 3,
+          height: 2,
+          colorSpace: "DeviceGray",
+          bitsPerComponent: bpc,
+          samples: packRows(values, 3, bpc),
+        }),
+      );
+      expect(gray.decoded).toMatchObject({ bitDepth: 8, colorType: 0 });
+      expect(Array.from(gray.decoded.samples)).toEqual(want);
+      const rgb = await extractOne((ctx) =>
+        flateImage(ctx, {
+          width: 1,
+          height: 2,
+          colorSpace: "DeviceRGB",
+          bitsPerComponent: bpc,
+          samples: packRows(values, 3, bpc),
+        }),
+      );
+      expect(rgb.decoded).toMatchObject({ bitDepth: 8, colorType: 2 });
+      expect(Array.from(rgb.decoded.samples)).toEqual(want);
+    },
+  );
+
+  it("carries across the two bytes when it reverses a 16-bit TIFF predictor", () => {
+    // 0x00ff then +0x0001 = 0x0100; +0xffff wraps back to 0x00ff.
+    expect(
+      reversePredictor(Uint8Array.from([0x00, 0xff, 0x00, 0x01, 0xff, 0xff]), {
+        predictor: 2,
+        colors: 1,
+        columns: 3,
+        bitsPerComponent: 16,
+      }),
+    ).toEqual(Uint8Array.from([0x00, 0xff, 0x01, 0x00, 0x00, 0xff]));
+  });
+
+  it("reverses a PNG predictor on 16-bit RGB six bytes back", () => {
+    expect(
+      reversePredictor(
+        Uint8Array.from([1, 1, 2, 3, 4, 5, 6, 1, 1, 1, 1, 1, 1]),
+        { predictor: 15, colors: 3, columns: 2, bitsPerComponent: 16 },
+      ),
+    ).toEqual(Uint8Array.from([1, 2, 3, 4, 5, 6, 2, 3, 4, 5, 6, 7]));
   });
 });
 
