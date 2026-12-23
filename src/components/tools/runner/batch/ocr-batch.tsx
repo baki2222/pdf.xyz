@@ -21,7 +21,18 @@ import {
   type OcrOptions,
 } from "@/lib/jobs/ocr";
 import { ScanText } from "lucide-react";
-import { DownloadCta, ResultCard, WorkerRunButton } from "../runner-kit";
+import { BatchSkip } from "@/lib/batch";
+import { countDigitalSignatures } from "@/lib/pdf/digital-signatures";
+import {
+  OCR_SIGNED_BATCH_REASON,
+  ocrSignedCombineMessage,
+} from "@/lib/pdf/ocr-signed-copy";
+import {
+  DownloadCta,
+  ResultCard,
+  WorkerRunButton,
+  errorMessage,
+} from "../runner-kit";
 import {
   jobBusyLabel,
   useWorkerJob,
@@ -206,13 +217,20 @@ function OcrCombined({
           bytes: new Uint8Array(await file.arrayBuffer()),
         })),
       );
+      // A signed PDF: combining rebuilds it and breaks the signature.
+      const signed =
+        request.outputMode === "text"
+          ? undefined
+          : sources.find((source) => countDigitalSignatures(source.bytes) > 0);
+      if (signed)
+        return { ok: false, message: ocrSignedCombineMessage(signed.name) };
       let bytes: Uint8Array;
       try {
         bytes = await ocrCombineDeps.build(sources);
       } catch (err) {
         return {
           ok: false,
-          message: err instanceof Error ? err.message : String(err),
+          message: errorMessage(err),
         };
       }
       // A PNG is stored losslessly, so the made PDF can outgrow its files.
@@ -363,9 +381,7 @@ export function OcrBatch({
         contentTypeOf(file),
         frozen,
       ).catch((err: unknown) => {
-        throw new BatchItemError(
-          err instanceof Error ? err.message : String(err),
-        );
+        throw new BatchItemError(errorMessage(err));
       });
       return ocrAsWorkerResult(
         await runWorkerOcr({ ...upload, options: frozen }, controls),
@@ -373,6 +389,16 @@ export function OcrBatch({
     },
     [contentTypeOf],
   );
+
+  // A signed PDF is left out before its upload: the choice to break its
+  // signature is made for one file, in the single-file panel.
+  const preflight = useCallback((_file: File, bytes: Uint8Array) => {
+    if (
+      frozenRef.current?.outputMode !== "text" &&
+      countDigitalSignatures(bytes) > 0
+    )
+      throw new BatchSkip(OCR_SIGNED_BATCH_REASON);
+  }, []);
 
   const shown = ran ?? request;
   const languages = new Intl.ListFormat("en", { type: "conjunction" }).format(
@@ -433,6 +459,7 @@ export function OcrBatch({
       onReset={onReset}
       {...(onSingle ? { onSingle } : {})}
       run={run}
+      preflight={preflight}
       resume={resume}
       rowNote={rowNote}
       bundleRows={shown.outputMode === "both"}

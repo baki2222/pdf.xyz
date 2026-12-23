@@ -175,6 +175,10 @@ export function copyFiles(): string[] {
     // the refusals for a number Roman numerals or letters cannot write,
     // kept beside the formatter. Walked from its first file.
     path.join(ROOT, "src", "lib", "pdf", "numerals.ts"),
+    // Add Page Numbers' run across several files (2026-12-23, audit
+    // page-numbers#4): how it counts, and what it says about a gap. Walked
+    // from its first file.
+    path.join(ROOT, "src", "lib", "batch", "page-sequence.ts"),
     // Add Watermark's one copy per name (2026-11-29, review of lane w2):
     // the refusals for too many names, or more copies than a browser holds,
     // moved out of watermark.ts so the editor's first load does not carry
@@ -207,6 +211,8 @@ export function copyFiles(): string[] {
     // PDF to JPG's and PNG's Custom DPI (2026-12-06, audit pdf-to-jpg#4):
     // the box's label and its note. Walked from its first file.
     path.join(ROOT, "src", "lib", "pdf", "raster-custom-dpi.ts"),
+    // PDF to TIFF (2026-12-23): its labels, hints and result notes.
+    path.join(ROOT, "src", "lib", "pdf", "pdf-to-tiff-options.ts"),
     path.join(ROOT, "src", "lib", "jobs", "capabilities.ts"),
     path.join(ROOT, "src", "lib", "jobs", "ocr.ts"),
     // What the OCR language picker starts on (2026-11-07), one sentence the
@@ -489,6 +495,10 @@ export function copyFiles(): string[] {
     path.join(ROOT, "src", "lib", "pdf", "compress-image-quality.ts"),
     // Compress PDF's batch on our secure server: its choice labels (2026-11-08).
     path.join(ROOT, "src", "lib", "pdf", "compress-batch-copy.ts"),
+    // What Compress PDF's deep step keeps and loses (2026-12-23), measured.
+    path.join(ROOT, "src", "lib", "pdf", "compress-deep-copy.ts"),
+    // OCR PDF's choice for a digitally signed PDF (2026-12-23, ocr-pdf#8).
+    path.join(ROOT, "src", "lib", "pdf", "ocr-signed-copy.ts"),
     // Compress PDF's lossless cleanup sentence and line (2026-11-08).
     path.join(ROOT, "src", "lib", "pdf", "compress-cleanup.ts"),
     // OCR PDF's photo-to-PDF step and its refusal (2026-11-22, ocr-pdf#2/#3).

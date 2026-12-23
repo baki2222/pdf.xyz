@@ -198,6 +198,8 @@ async function runWorkerOcrSteps(
         ...(input.options.ownerPassword !== undefined
           ? { ownerPassword: input.options.ownerPassword }
           : {}),
+        // A signed PDF's box (audit ocr-pdf#8); absent otherwise.
+        ...(input.options.signedCopy ? { signedCopy: true } : {}),
       },
     }),
     signal,

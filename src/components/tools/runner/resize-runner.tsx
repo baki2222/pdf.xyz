@@ -51,6 +51,7 @@ import type { LoadedPdf } from "./use-single-pdf";
 import { LazyPagePicker } from "./page-picker-lazy";
 import { pageListText, pagesInText } from "./page-picker-text";
 import { pageSizeCaption } from "./resize-page-sizes";
+import { lazyPart } from "../lazy-part";
 
 /** The run button's label — exported so the page's steps quote it. */
 export const RESIZE_RUN_LABEL = "Resize PDF";
@@ -63,7 +64,7 @@ export const CUSTOM_SIZE_LABEL = "Custom";
  * fetched only when they arrive — never with a visit to this page.
  */
 const ResizeBatch = dynamic(
-  () => import("./batch/resize-batch").then((m) => m.ResizeBatch),
+  lazyPart(() => import("./batch/resize-batch").then((m) => m.ResizeBatch)),
   {
     loading: () => (
       <div
@@ -80,7 +81,7 @@ const batch = (props: SinglePdfBatch) => <ResizeBatch {...props} />;
  * editor, so a visit that never brings a file never downloads it.
  */
 const ResizePreview = dynamic(
-  () => import("./resize-preview").then((m) => m.ResizePreview),
+  lazyPart(() => import("./resize-preview").then((m) => m.ResizePreview)),
   {
     // Nothing while it loads: PreviewRoom below keeps its room.
     loading: () => null,

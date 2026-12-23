@@ -507,6 +507,8 @@ describe("advertised capabilities — the deploy gap becomes a reported state", 
     pptxParagraphsAndLinks: false,
     sheetPageSetupAnyFormat: false,
     htmlAdBlock: false,
+    protectLowPrint: false,
+    htmlPrintWait: false,
     ...extra,
   });
 

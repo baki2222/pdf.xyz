@@ -35,6 +35,7 @@ import {
   markupCount,
 } from "./flatten-markup-copy";
 import type { LoadedPdf } from "./use-single-pdf";
+import { lazyPart } from "../lazy-part";
 
 /**
  * Said before the run AND after it. Any re-save breaks a digital signature —
@@ -49,7 +50,7 @@ export const SIGNED_PDF_WARNING =
  * when they arrive — never with a visit to this page.
  */
 const FlattenBatch = dynamic(
-  () => import("./batch/flatten-batch").then((m) => m.FlattenBatch),
+  lazyPart(() => import("./batch/flatten-batch").then((m) => m.FlattenBatch)),
   {
     loading: () => (
       <div

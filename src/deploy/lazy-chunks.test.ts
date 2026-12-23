@@ -1910,7 +1910,10 @@ const LANE_W2_FETCH_GZ_KB = {
     // 3,361 B (3.282 KB), one chunk (8487), MEASURED 2026-12-06 on
     // fix/audit-w5-w5b (E:/pdf.xyz-worktrees/wa5b) from a fresh build;
     // audit page-numbers#7. The shared page drawing is copied in, as above.
-    kb: 3.45,
+    // RE-MEASURED 2026-12-23 on feat/w7-bates-across-files: 3,655 B
+    // (3.569 KB) with Italic, the label's own face, and the line for a font
+    // that has neither bold nor italic.
+    kb: 3.75,
   },
 } as const;
 

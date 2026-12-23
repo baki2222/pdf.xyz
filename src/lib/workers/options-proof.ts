@@ -171,6 +171,7 @@ const RESTRICTED: PdfPermissions = {
   assemble: false,
 };
 const COPY_ONLY: PdfPermissions = { ...ALL_PERMISSIONS_ALLOWED, copy: false };
+const LOW_PRINT: PdfPermissions = { ...ALL_PERMISSIONS_ALLOWED, print: "low" };
 
 export async function runWorkerOptionsProof(
   deps: OptionsProofDeps,
@@ -573,6 +574,8 @@ export async function runWorkerOptionsProof(
   await protectWith(256, RESTRICTED, "AES-256 restricted");
   await protectWith(128, RESTRICTED, "AES-128 restricted");
   await protectWith(256, COPY_ONLY, "AES-256 copy-only");
+  await protectWith(256, LOW_PRINT, "AES-256 low quality printing");
+  await protectWith(128, LOW_PRINT, "AES-128 low quality printing");
   // Default unchanged: no restriction asked, every switch granted.
   await protectWith(256, ALL_PERMISSIONS_ALLOWED, "AES-256 default");
   await protectWith(256, RESTRICTED, "AES-256 dashed passwords", DASHED);

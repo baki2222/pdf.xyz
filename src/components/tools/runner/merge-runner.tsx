@@ -80,6 +80,7 @@ import { useToolHandoff } from "./use-tool-handoff";
 import type { OwnerOpened } from "./owner-unlock";
 import { LazyMergePageGrid } from "./merge-page-grid-lazy";
 import type { MergePage, PagesStep, PagesUndo } from "./merge-pages-state";
+import { lazyPart } from "../lazy-part";
 
 /** Arrange pages' list helpers, loaded with the mode, not with the page. */
 type ArrangeLib = typeof import("./merge-pages-state");
@@ -142,11 +143,13 @@ interface Rejection {
  * password of a file whose author restricts it, or none, is refused. The
  * refusal and its field are drawn OUTSIDE the warning box's live region.
  */
-const OwnerRefusal = dynamic(() =>
-  import("./owner-password").then((m) => m.OwnerRefusal),
+const OwnerRefusal = dynamic(
+  lazyPart(() => import("./owner-password").then((m) => m.OwnerRefusal)),
+  { loading: () => null },
 );
-const OwnerOpenedNote = dynamic(() =>
-  import("./owner-password").then((m) => m.OwnerOpenedNote),
+const OwnerOpenedNote = dynamic(
+  lazyPart(() => import("./owner-password").then((m) => m.OwnerOpenedNote)),
+  { loading: () => null },
 );
 
 export function MergeRunner() {

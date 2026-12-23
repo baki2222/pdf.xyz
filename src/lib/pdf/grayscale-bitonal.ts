@@ -37,9 +37,15 @@ const PAPER_MIN = 96;
 /** A page more than half black is called out on the result screen. */
 export const MOSTLY_BLACK = 0.5;
 
-/** The page's cut: {@link BW_THRESHOLD} scaled by its paper brightness. */
-export function bitonalThreshold(plane: Uint8Array): number {
-  if (plane.length === 0) return BW_THRESHOLD;
+/**
+ * The page's cut: `cut` ({@link BW_THRESHOLD}, or PDF to TIFF's own) scaled
+ * by its paper brightness.
+ */
+export function bitonalThreshold(
+  plane: Uint8Array,
+  cut: number = BW_THRESHOLD,
+): number {
+  if (plane.length === 0) return cut;
   const counts = new Uint32Array(256);
   for (let i = 0; i < plane.length; i++) counts[plane[i]!]!++;
   const rank = Math.ceil(plane.length * PAPER_PERCENTILE);
@@ -52,8 +58,8 @@ export function bitonalThreshold(plane: Uint8Array): number {
       break;
     }
   }
-  if (paper < PAPER_MIN) return BW_THRESHOLD;
-  return Math.max(1, Math.round((BW_THRESHOLD * paper) / 255));
+  if (paper < PAPER_MIN) return cut;
+  return Math.max(1, Math.round((cut * paper) / 255));
 }
 
 /** The share of pixels below `threshold` (black in the 1-bit page). */

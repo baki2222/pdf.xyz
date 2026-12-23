@@ -94,5 +94,7 @@ export function emptyCapabilities(): HeartbeatCapabilities {
     pptxParagraphsAndLinks: false,
     sheetPageSetupAnyFormat: false,
     htmlAdBlock: false,
+    protectLowPrint: false,
+    htmlPrintWait: false,
   };
 }

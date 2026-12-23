@@ -91,6 +91,7 @@ import { parseCreateUploadSessionRequest } from "@/lib/jobs/validation";
 import { MAX_PDF_BYTES, validatePdfFile } from "@/lib/pdf/files";
 import { validateImagePdfInputs } from "@/lib/pdf/image-to-pdf";
 import { validateMarkdownInput } from "@/lib/pdf/markdown-to-pdf";
+import { TIFF_MAX_OUTPUT_BYTES } from "@/lib/pdf/pdf-to-tiff-options";
 import { validatePlainTextInput } from "@/lib/pdf/text-to-pdf";
 import { getRunnerKind, type RunnerKind } from "@/lib/pdf/registry";
 import { createProcessorRegistry } from "@/lib/workers/processor";
@@ -415,6 +416,16 @@ const OTHER_SIZES: readonly {
     near: /\bunpack(?:s|ed)?\b/i,
     window: 60,
     shipped: "at most 4,000 files that unpack to at most 100 MB",
+  },
+  // Added 2026-12-23: PDF to TIFF's limit on what one run may MAKE, never a
+  // size a picked PDF is refused above.
+  {
+    what: "what one PDF to TIFF run may make",
+    valuesMb: [MB_OF(TIFF_MAX_OUTPUT_BYTES)],
+    near: /\bA run stops when its pages reach\b/,
+    window: 60,
+    shipped:
+      "A run stops when its pages reach 1 GB and keeps the pages it has made.",
   },
   // Added 2026-11-08 (batch plan P1): a batch's TOTAL, the most all of its
   // files may add up to in the browser — never a size one file is refused

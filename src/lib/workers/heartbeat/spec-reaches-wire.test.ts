@@ -103,6 +103,8 @@ const SPEC = {
     pptxParagraphsAndLinks: true,
     sheetPageSetupAnyFormat: true,
     htmlAdBlock: true,
+    protectLowPrint: true,
+    htmlPrintWait: true,
     chatRetrieval: true,
     summarizePages: true,
   },

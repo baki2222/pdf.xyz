@@ -1510,6 +1510,10 @@ function classifyColorSpaceObject(
   if (cs instanceof PDFArray && cs.size() > 0) {
     const head = cs.lookupMaybe(0, PDFName);
     const family = head ? nameStr(head) : "array";
+    // A space with no parameters may be an array holding only its name
+    // (ISO 32000-1, 8.6.3): `[/DeviceRGB]` is `/DeviceRGB`.
+    if (head && /^(?:Device(?:RGB|Gray|CMYK)|RGB|G|CMYK)$/.test(family))
+      return classifyColorSpaceObject(head, false);
     if (family === "ICCBased") {
       const profile = cs.lookup(1);
       const n =

@@ -25,6 +25,10 @@ import { PageStampPreview, type StampPreviewMark } from "./page-stamp-preview";
 /** This chunk's marker, held off every first load by lazy-chunks.test.ts. */
 export const PAGE_NUMBERS_PREVIEW_CHUNK = "pdfxyz:lazy:page-numbers-preview";
 
+/** Said when the label's own font has no bold or italic to set it in. */
+export const PAGE_NUMBER_PLAIN_FACE =
+  "This label's font has no bold or italic, so it prints regular and upright, as drawn here.";
+
 /** What one figure's picture says, for a screen reader. */
 function describe(page: number, plan: Planned | null): string {
   if (!plan) return `Page ${page}`;
@@ -53,7 +57,10 @@ function marksOf(plan: Planned | null, colorHex: string): StampPreviewMark[] {
     color: colorHex,
     // Bold only when the face the run picks is bold, not when the box is
     // ticked: a Bengali label stays regular in the file.
-    ...(label.bold ? { bold: true } : {}),
+    ...(label.bold && { bold: true }),
+    ...(label.italic && { italic: true }),
+    ...(label.family === "times" && { face: "Times New Roman, serif" }),
+    ...(label.family === "courier" && { face: "Courier New, monospace" }),
     box: {
       x: label.x,
       y: label.baseline - label.ascent,
@@ -110,34 +117,43 @@ export function PageNumbersPreview({
         preview.
       </p>
     );
+  // Bold or Italic is ticked and the face this label needs has neither.
+  const label = planned?.plans[0]?.label;
+  const plain =
+    label?.family === "other" &&
+    ((options.italic && !label.italic) ||
+      (options.weight === "bold" && !label.bold));
   return (
-    <div
-      className="grid grid-cols-2 gap-3"
-      data-chunk={PAGE_NUMBERS_PREVIEW_CHUNK}
-    >
-      {shown.map((index, i) => {
-        const plan = planned?.plans[i] ?? null;
-        const marks = marksOf(plan, colorHex);
-        return (
-          <PageStampPreview
-            key={index}
-            pageCount={1}
-            bytes={bytes}
-            index={index}
-            sheet={plan?.sheet ?? null}
-            marks={marks}
-            chunk={PAGE_NUMBERS_PREVIEW_CHUNK}
-            testId={`page-numbers-preview-${i === 0 ? "first" : "even"}`}
-            label={describe(index + 1, plan)}
-          >
-            <span>
-              {i === 0
-                ? `Page ${index + 1}, the first with a number.`
-                : `Page ${index + 1}, an even page${plan?.mirrored ? ": left and right swap for facing pages" : ""}.`}
-            </span>
-          </PageStampPreview>
-        );
-      })}
+    <div className="flex flex-col gap-3">
+      <div
+        className="grid grid-cols-2 gap-3"
+        data-chunk={PAGE_NUMBERS_PREVIEW_CHUNK}
+      >
+        {shown.map((index, i) => {
+          const plan = planned?.plans[i] ?? null;
+          const marks = marksOf(plan, colorHex);
+          return (
+            <PageStampPreview
+              key={index}
+              pageCount={1}
+              bytes={bytes}
+              index={index}
+              sheet={plan?.sheet ?? null}
+              marks={marks}
+              chunk={PAGE_NUMBERS_PREVIEW_CHUNK}
+              testId={`page-numbers-preview-${i === 0 ? "first" : "even"}`}
+              label={describe(index + 1, plan)}
+            >
+              <span>
+                {i === 0
+                  ? `Page ${index + 1}, the first with a number.`
+                  : `Page ${index + 1}, an even page${plan?.mirrored ? ": left and right swap for facing pages" : ""}.`}
+              </span>
+            </PageStampPreview>
+          );
+        })}
+      </div>
+      {plain && <p className="text-muted text-xs">{PAGE_NUMBER_PLAIN_FACE}</p>}
     </div>
   );
 }

@@ -82,7 +82,7 @@ export function PagePicker({
   caption,
   disabled = false,
 }: PagePickerProps) {
-  const { thumbs, rendered, status, capped, eagerCount, requestPage } =
+  const { thumbs, rendered, status, capped, eagerCount, requestPage, retry } =
     usePdfThumbnails(bytes, pageCount, { eagerLimit: PICKER_EAGER_PAGES });
   const gridRef = useRef<HTMLDivElement>(null);
   const anchorRef = useRef<number | null>(null);
@@ -176,6 +176,7 @@ export function PagePicker({
         status={status}
         capped={capped}
         eager={eagerCount}
+        onRetry={retry}
       />
       <div
         ref={gridRef}

@@ -4,32 +4,19 @@ import { usePickRefusal } from "@/components/tools/use-pick";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useCallback, useId, useMemo, useState, type ReactNode } from "react";
-import {
-  FileDown,
-  FileText,
-  FileUp,
-  Gauge,
-  Hash,
-  Languages,
-  ScanText,
-  ShieldCheck,
-  Timer,
-} from "lucide-react";
+import { FileDown, FileUp, ScanText, ShieldCheck, Timer } from "lucide-react";
 import { DEFAULT_RETENTION, JOB_LIMITS } from "@/lib/jobs/types";
 import {
   DEFAULT_OCR_OUTPUT_MODE,
   OCR_MAX_INPUT_FILES,
   OCR_OUTPUT_MODES,
   REDO_OCR_SCOPE,
-  describeOcrLanguage,
   describeOcrRequest,
-  ocrConfidenceLooksLow,
   ocrSendsPhotoAsPdf,
   ocrOutputsForMode,
   parseOcrOptions,
   type OcrOptions,
   type OcrOutputMode,
-  type OcrResultMeta,
 } from "@/lib/jobs/ocr";
 import { OcrLanguagePicker, useOcrLanguageChoice } from "./ocr-language-picker";
 import {
@@ -46,8 +33,10 @@ import {
   ResultCard,
   WorkerRunButton,
 } from "./runner/runner-kit";
+import { RunReason } from "./runner/run-reason";
 import { ChosenFileTarget } from "./chosen-file-target";
 import type { OcrOwnerState } from "./ocr-owner-password";
+import type { OcrSignedState } from "./ocr-signed-copy";
 import { jobBusyLabel, useWorkerJob, WorkerJobStatus } from "./worker-job";
 import { useStagedHandoff } from "./use-staged-handoff";
 import {
@@ -56,6 +45,7 @@ import {
   WorkerPanelShell,
   workerOutput,
 } from "./worker-panel-shell";
+import { lazyPart } from "./lazy-part";
 
 /**
  * The status slot's reserved height (see `WorkerStatusSlot` and
@@ -228,6 +218,14 @@ function OcrBody({
   // restricted. The probe answers for every file, also when it cannot read
   // one (as "not restricted"), so this always ends.
   const ownerPending = ownerOffered && ownerState?.file !== file;
+
+  // A signed PDF (audit ocr-pdf#8): the choice, drawn by its own chunk once
+  // the file is found to be signed. Run waits for that look, as it does for
+  // the owner password's, and then for the box.
+  const pdfChosen = file !== null && !imageChosen;
+  const [signedState, setSignedState] = useState<OcrSignedState | null>(null);
+  const signed = pdfChosen && signedState?.file === file ? signedState : null;
+  const signedHeld = signed?.held(redoOcr, outputMode === "text") ?? null;
 
   // Run the free-form options through the real contract validator, so the "what
   // will happen" summary and any submitted job carry exactly the validated value.
@@ -415,11 +413,23 @@ function OcrBody({
       file={file}
       setFile={setFile}
       ownerPassword={ownerPassword}
-      ownerBlocked={ownerPending || (owner !== null && owner.problem !== null)}
+      signedCopy={signed?.signed === true && signed.agreed}
+      checking={ownerPending || (pdfChosen && signed === null)}
+      held={owner?.problem ?? signedHeld}
       ownerField={
-        ownerOffered && file ? (
-          <OcrOwnerPassword file={file} onChange={setOwnerState} />
-        ) : null
+        <>
+          {ownerOffered && file && (
+            <OcrOwnerPassword file={file} onChange={setOwnerState} />
+          )}
+          {pdfChosen && (
+            <OcrSignedCopy
+              file={file}
+              redoOcr={redoOcr}
+              textOnly={outputMode === "text"}
+              onChange={setSignedState}
+            />
+          )}
+        </>
       }
     />
   );
@@ -430,7 +440,15 @@ function OcrBody({
  * only while the live worker proves it can use one and a PDF is chosen.
  */
 const OcrOwnerPassword = dynamic(
-  () => import("./ocr-owner-password").then((m) => m.OcrOwnerPassword),
+  lazyPart(() =>
+    import("./ocr-owner-password").then((m) => m.OcrOwnerPassword),
+  ),
+  { loading: () => null },
+);
+
+/** A signed PDF's choice, its own chunk, fetched when a PDF is chosen. */
+const OcrSignedCopy = dynamic(
+  lazyPart(() => import("./ocr-signed-copy").then((m) => m.OcrSignedCopy)),
   { loading: () => null },
 );
 
@@ -439,6 +457,17 @@ const RUN_LABEL = "Recognize text";
 /** Said under the boxes when a photo will be sent as a PDF (ocr-pdf#2). */
 const OCR_PHOTO_AS_PDF_NOTE =
   "Your browser puts this photo on a PDF page before it is uploaded, so it can be straightened and turned. The result has no Confidence row, which only a photo read on its own gets.";
+
+/**
+ * What a finished job reports (pages, languages, confidence), its own chunk:
+ * it is drawn only under a result, so the page's first load does not carry it.
+ * Run asks for it too, so it is here when the job ends.
+ */
+const OcrResultSummary = dynamic(
+  lazyPart(() =>
+    import("./ocr-result-summary").then((m) => m.OcrResultSummary),
+  ),
+);
 
 /** The photo-to-PDF builder's own chunk (`@/lib/pdf/ocr-photo-pdf`). */
 const loadOcrPhotoPdf = () => import("@/lib/pdf/ocr-photo-pdf");
@@ -453,7 +482,7 @@ const NO_PACK =
  * every file, and each file is one of today's single OCR jobs.
  */
 const OcrBatch = dynamic(
-  () => import("./runner/batch/ocr-batch").then((m) => m.OcrBatch),
+  lazyPart(() => import("./runner/batch/ocr-batch").then((m) => m.OcrBatch)),
   {
     loading: () => (
       <div
@@ -481,7 +510,9 @@ function OcrRunArea({
   file,
   setFile,
   ownerPassword,
-  ownerBlocked,
+  signedCopy,
+  checking,
+  held,
   ownerField,
 }: {
   tool: Tool;
@@ -498,9 +529,13 @@ function OcrRunArea({
   setFile: (file: File | null) => void;
   /** A restricted PDF's owner password, sent with this file's job only. */
   ownerPassword: string | null;
-  /** The field has not yet said whether the file is restricted, or it is and holds no password it can send. */
-  ownerBlocked: boolean;
-  /** The Owner password field, under the chosen file. */
+  /** A signed PDF's box is ticked: sent with this file's job only. */
+  signedCopy: boolean;
+  /** The chosen file is still being looked at for a restriction or a signature. */
+  checking: boolean;
+  /** What a restricted or a signed PDF still needs before Run, or null: said beside Run. */
+  held: string | null;
+  /** The Owner password field and a signed PDF's box, under the chosen file. */
   ownerField: ReactNode;
 }) {
   const { available, status } = useWorkerPanel();
@@ -532,6 +567,8 @@ function OcrRunArea({
 
   const start = useCallback(async () => {
     if (!file || !available) return;
+    // A failure here is the part's own to answer, when it is drawn.
+    void import("./ocr-result-summary").catch(() => {});
     await run(async (controls) => {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const contentType = contentTypeFor(file);
@@ -549,13 +586,17 @@ function OcrRunArea({
       const result = await runWorkerOcr(
         {
           ...upload,
-          options: ownerPassword ? { ...request, ownerPassword } : request,
+          options: {
+            ...request,
+            ...(ownerPassword ? { ownerPassword } : {}),
+            ...(signedCopy ? { signedCopy: true as const } : {}),
+          },
         },
         controls,
       );
       return result;
     });
-  }, [file, request, run, available, ownerPassword]);
+  }, [file, request, run, available, ownerPassword, signedCopy]);
 
   if (batch)
     return (
@@ -637,18 +678,25 @@ function OcrRunArea({
         job={job}
         bytes={file?.size}
         run={(ready) => (
-          <WorkerRunButton
-            onClick={start}
-            busy={busy}
-            disabled={!ready || !file || !runnable || ownerBlocked}
-            busyLabel={jobBusyLabel(
-              job.phase,
-              "Recognizing text on our secure server…",
+          <RunReason after reason={ready && runnable && !busy ? held : null}>
+            {(describedBy) => (
+              <WorkerRunButton
+                onClick={start}
+                busy={busy}
+                describedBy={describedBy}
+                disabled={
+                  !ready || !file || !runnable || checking || held !== null
+                }
+                busyLabel={jobBusyLabel(
+                  job.phase,
+                  "Recognizing text on our secure server…",
+                )}
+                icon={ScanText}
+              >
+                {RUN_LABEL}
+              </WorkerRunButton>
             )}
-            icon={ScanText}
-          >
-            {RUN_LABEL}
-          </WorkerRunButton>
+          </RunReason>
         )}
         jobStatus={<WorkerJobStatus job={job} />}
         note={
@@ -697,114 +745,6 @@ function OcrRunArea({
             <OcrResultSummary meta={outcome.job.results.ocr} />
           )}
         </ResultCard>
-      )}
-    </div>
-  );
-}
-
-/**
- * The honest, structural summary of a completed OCR run — the safe, content-free
- * {@link OcrResultMeta} the worker attached to the job record (`Job.results.ocr`),
- * surfaced from the job status API. It shows ONLY structural facts — how many
- * pages, what was produced, which languages, and how many characters the text
- * sidecar holds — and NEVER any recognized text. Every field is optional: a value
- * the backend could not determine is simply omitted, so nothing is fabricated to
- * fill a row. Renders nothing when there is no safe fact to show. Exported for a
- * focused render test of the "structural only, graceful when missing" contract.
- */
-export function OcrResultSummary({ meta }: { meta: OcrResultMeta }) {
-  const rows: { icon: typeof FileUp; label: string; value: string }[] = [];
-
-  if (meta.pageCount !== null) {
-    rows.push({
-      icon: FileText,
-      label: meta.pageCount === 1 ? "Page" : "Pages",
-      value: meta.pageCount.toLocaleString(),
-    });
-  }
-  rows.push({
-    icon: FileDown,
-    label: "Output",
-    value:
-      OCR_OUTPUT_MODES.find((mode) => mode.id === meta.outputMode)?.label ??
-      meta.outputMode,
-  });
-  if (meta.languages.length > 0) {
-    rows.push({
-      icon: Languages,
-      label: meta.languages.length === 1 ? "Language" : "Languages",
-      value: meta.languages.map(describeOcrLanguage).join(", "),
-    });
-  }
-  if (meta.textCharacters !== null) {
-    rows.push({
-      icon: Hash,
-      label: "Text extracted",
-      value: `${meta.textCharacters.toLocaleString()} character${
-        meta.textCharacters === 1 ? "" : "s"
-      }`,
-    });
-  }
-  // Present for image inputs, absent for PDFs — OCRmyPDF reports none. An absent row
-  // is the honest rendering; a dash or a zero would read as a broken feature or, worse,
-  // as a measured lack of confidence.
-  if (meta.meanConfidence !== null) {
-    rows.push({
-      icon: Gauge,
-      label: "Confidence",
-      value: `${Math.round(meta.meanConfidence * 100)}%`,
-    });
-  }
-
-  if (rows.length === 0) return null;
-
-  const looksLow = ocrConfidenceLooksLow(meta);
-  const languageNames = meta.languages.map(describeOcrLanguage).join(", ");
-
-  return (
-    <div className="border-line bg-wash rounded-ctl mt-1 flex flex-col gap-1 border p-3">
-      <h4 className="text-faint kicker">Recognition summary</h4>
-      <dl>
-        {rows.map((row) => (
-          <div
-            key={row.label}
-            className="flex items-center justify-between gap-3 border-b py-1.5 last:border-b-0"
-          >
-            <dt className="text-muted inline-flex items-center gap-2 text-xs">
-              <row.icon className="text-muted size-3.5" aria-hidden />
-              {row.label}
-            </dt>
-            <dd className="text-fg text-right text-xs font-medium">
-              {row.value}
-            </dd>
-          </div>
-        ))}
-      </dl>
-      {/*
-        Shown on every run, both engines, needing no new data — and it is the piece
-        that would actually have helped. OCR against the wrong language completes
-        successfully and returns confident-looking nonsense, so a user with unusable
-        output has no reason to suspect the setting rather than the tool.
-      */}
-      {languageNames.length > 0 && (
-        <p className="text-muted pt-1 text-xs leading-relaxed">
-          Recognized as <span className="text-muted">{languageNames}</span>. If
-          the text looks wrong, run it again with the language actually printed
-          on the page — OCR returns plausible-looking gibberish for the wrong
-          language rather than an error.
-        </p>
-      )}
-      {looksLow && (
-        <p className="border-warn/40 bg-warn/10 text-warn rounded-panel mt-1 border px-2.5 py-2 text-xs leading-relaxed">
-          {/*
-            Deliberately a list of causes, not a diagnosis. Nothing here identifies
-            script, so "this document appears to be Bengali" would be invention. The
-            wrong language is one candidate among several ordinary ones.
-          */}
-          Recognition confidence was low. That usually means the scan is blurry,
-          skewed or low-resolution — or that the page is not in the language you
-          selected.
-        </p>
       )}
     </div>
   );

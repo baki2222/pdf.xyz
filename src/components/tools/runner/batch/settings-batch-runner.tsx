@@ -1,8 +1,14 @@
 "use client";
 
-import { useCallback, useMemo, type ReactNode } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type ReactNode,
+} from "react";
 import { Info } from "lucide-react";
-import { withNote, type NotedResult } from "@/lib/batch";
+import { withNote, type BatchItemStatus, type NotedResult } from "@/lib/batch";
 import {
   BATCH_LIMITS,
   capBatchFiles,
@@ -12,7 +18,7 @@ import { partitionPdfFiles } from "@/lib/pdf/files";
 import { formatBytes } from "@/lib/utils";
 import type { Arrival } from "../handoff-notice";
 import { useBatchRunner, type BatchUnit } from "../use-batch-runner";
-import { BatchView } from "./batch-view";
+import { BatchView, type BatchRowNote } from "./batch-view";
 import { batchHalt } from "./halt";
 import {
   explainLocked,
@@ -49,6 +55,52 @@ export interface SettingsBatchRow {
 // where the settings batch's tests first found it.
 export { BATCH_OUT_OF_MEMORY, batchHalt } from "./halt";
 
+/** One row of the list as a tool that reads the whole list sees it. */
+export interface BatchListRow {
+  file: File;
+  status: BatchItemStatus;
+  /** Digital signatures its finished copy invalidates; 0 until it is done. */
+  signatures: number;
+}
+
+/**
+ * For a tool whose files are one set, not each on its own (Add Page Numbers
+ * counting on from file to file): the rows can be reordered before Run, and
+ * the tool reads the list, in its order, for each row's line and for what
+ * the list as a whole says. `process` is handed the same order.
+ */
+export interface BatchAsSet {
+  rowNote: (
+    index: number,
+    rows: readonly BatchListRow[],
+  ) => BatchRowNote | null;
+  /** Why Run is held for this list, or null. */
+  blocked: (rows: readonly BatchListRow[]) => string | null;
+  /** Above the list, in every phase. */
+  listNote: (rows: readonly BatchListRow[]) => ReactNode;
+  /** Under the controls once the batch has settled. */
+  afterRun: (rows: readonly BatchListRow[]) => ReactNode;
+}
+
+/** The files a settings batch takes, and the rest with their reasons. */
+export function sortBatchPdfs(
+  files: readonly File[],
+  maxFiles: number = BATCH_LIMITS.clientMaxFiles,
+): { accepted: File[]; rejected: BatchRejection<File>[] } {
+  const pdfOnly = partitionPdfFiles([...files]);
+  const capped = capBatchFiles(pdfOnly.accepted, {
+    maxFiles,
+    maxTotalBytes: BATCH_LIMITS.clientMaxTotalBytes,
+  });
+  return {
+    accepted: capped.accepted,
+    rejected: [
+      ...pdfOnly.rejected,
+      ...capped.rejected,
+    ] as BatchRejection<File>[],
+  };
+}
+
 export interface SettingsBatchRunnerProps {
   files: File[];
   onReset: () => void;
@@ -84,8 +136,14 @@ export interface SettingsBatchRunnerProps {
    * its own.
    */
   checkAccessFirst?: boolean;
-  /** One file's work, on its bytes. */
-  process: (opened: OpenedPdf, signal: AbortSignal) => Promise<BatchFileOutput>;
+  /** One file's work, on its bytes; `order` is the list as it runs. */
+  process: (
+    opened: OpenedPdf,
+    signal: AbortSignal,
+    order: readonly File[],
+  ) => Promise<BatchFileOutput>;
+  /** Set when the files are one set (`BatchAsSet`). */
+  asSet?: BatchAsSet | null;
 }
 
 const pdfs = (n: number) => `${n} PDF${n === 1 ? "" : "s"}`;
@@ -138,21 +196,12 @@ export function SettingsBatchRunner({
   maxFiles = BATCH_LIMITS.clientMaxFiles,
   checkAccessFirst = false,
   process,
+  asSet = null,
 }: SettingsBatchRunnerProps) {
-  const { accepted, rejected } = useMemo(() => {
-    const pdfOnly = partitionPdfFiles(files);
-    const capped = capBatchFiles(pdfOnly.accepted, {
-      maxFiles,
-      maxTotalBytes: BATCH_LIMITS.clientMaxTotalBytes,
-    });
-    return {
-      accepted: capped.accepted,
-      rejected: [
-        ...pdfOnly.rejected,
-        ...capped.rejected,
-      ] as BatchRejection<File>[],
-    };
-  }, [files, maxFiles]);
+  const { accepted, rejected } = useMemo(
+    () => sortBatchPdfs(files, maxFiles),
+    [files, maxFiles],
+  );
   const units = useMemo<BatchUnit[]>(
     () =>
       accepted.map((file, i) => ({
@@ -163,6 +212,9 @@ export function SettingsBatchRunner({
     [accepted],
   );
 
+  // The list's order as last drawn, for `process`: it cannot change once a
+  // run has started.
+  const orderRef = useRef<readonly File[]>(accepted);
   const run = useCallback(
     async (
       file: File,
@@ -172,7 +224,7 @@ export function SettingsBatchRunner({
       if (checkAccessFirst) await refuseEncrypted(opened.bytes, restrictedNote);
       const out = await explainLocked(
         opened.bytes,
-        () => process(opened, signal),
+        () => process(opened, signal, orderRef.current),
         restrictedNote,
       );
       const row: SettingsBatchRow = {
@@ -191,6 +243,25 @@ export function SettingsBatchRunner({
     haltOn: batchHalt,
   });
   const count = runner.state.items.length;
+  const { items, phase } = runner.state;
+  const rows = useMemo<BatchListRow[]>(() => {
+    const byId = new Map(units.map((unit) => [unit.id, unit.file]));
+    return items.flatMap((item) => {
+      const file = byId.get(item.id);
+      return file
+        ? [
+            {
+              file,
+              status: item.status,
+              signatures: item.result?.signatureCount ?? 0,
+            },
+          ]
+        : [];
+    });
+  }, [units, items]);
+  useLayoutEffect(() => {
+    orderRef.current = rows.map((row) => row.file);
+  }, [rows]);
 
   const banner = (
     <div className="bg-panel border-line rounded-panel flex items-start gap-2.5 border p-4">
@@ -221,7 +292,21 @@ export function SettingsBatchRunner({
           </fieldset>
         ) : undefined
       }
-      runBlocked={runBlocked}
+      runBlocked={
+        runBlocked ?? (phase === "idle" ? asSet?.blocked(rows) : null)
+      }
+      movable={asSet !== null}
+      listNote={asSet?.listNote(rows)}
+      afterRun={asSet?.afterRun(rows)}
+      {...(asSet
+        ? {
+            rowNote: (item: { id: string }) =>
+              asSet.rowNote(
+                items.findIndex((other) => other.id === item.id),
+                rows,
+              ),
+          }
+        : {})}
       countLabel={pdfs}
       runLabel={(n) => `${verb} ${pdfs(n)}`}
       runningLabel={runningLabel}

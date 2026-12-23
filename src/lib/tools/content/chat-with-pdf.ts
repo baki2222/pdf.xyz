@@ -204,7 +204,7 @@ const content: ToolContent = {
     },
     {
       title: "Ask a follow-up",
-      body: "The box becomes Ask a follow-up and the button Send follow-up. A note above the button says how many earlier exchanges travel with the next question and whether any were shortened or dropped. Remove, beside the file name, clears the file and the conversation.",
+      body: "The box becomes Ask a follow-up and the button Send follow-up. A note above the button says how many earlier exchanges travel with the next question and whether any were shortened or dropped. Remove, beside the file name, clears the file and the conversation. For an overview of the whole document instead, press Summarize this PDF: it opens Summarize PDF with the same file already in it. The conversation does not go with it.",
     },
   ],
 

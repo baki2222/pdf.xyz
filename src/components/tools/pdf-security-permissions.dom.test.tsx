@@ -33,6 +33,7 @@ import {
 import { dropSheetsLive } from "@/tests/drop-sheets-live";
 import { PDF_PERMISSIONS } from "@/lib/jobs/pdf-permission-labels";
 import { AES128_PASSWORD_CHARSET_MESSAGE } from "@/lib/jobs/pdf-security";
+import { permissionsForWorker } from "./low-print-choice";
 import {
   CONFIRM_PASSWORD_FIRST,
   PASSWORDS_DIFFER,
@@ -52,7 +53,8 @@ const PLAIN = enc(
 function pFor(perms: PdfPermissions): number {
   let p = -4;
   for (const key of PDF_PERMISSION_KEYS)
-    if (!perms[key])
+    if (key === "print" && perms.print === "low") p &= ~(1 << 11);
+    else if (!perms[key])
       for (const bit of PDF_PERMISSION_BITS[key]) p &= ~(1 << (bit - 1));
   return p;
 }
@@ -69,6 +71,7 @@ function encryptedWithP(p: number): Uint8Array {
  */
 function answerWithLocalWorker(
   writeP: (asked: QpdfProtectInput) => number,
+  protectLowPrint = false,
 ): QpdfProtectInput[] {
   const asked: QpdfProtectInput[] = [];
   const outputs = new Set<Uint8Array>();
@@ -93,7 +96,10 @@ function answerWithLocalWorker(
     soundness: disabledSoundnessGate(),
     artifactManifest: disabledArtifactManifestGate(),
   });
-  const status = buildWorkerStatus("local-dev", undefined, undefined, {}, true);
+  const status = {
+    ...buildWorkerStatus("local-dev", undefined, undefined, {}, true),
+    protectLowPrint,
+  };
   const json = (value: unknown, code = 200) =>
     new Response(JSON.stringify(value), { status: code });
   const reply = <T,>(
@@ -265,6 +271,52 @@ describe("Protect PDF: permissions", { timeout: 30_000 }, () => {
       { timeout: 10_000 },
     );
     expect(screen.queryByText("Your PDF is protected and ready.")).toBeNull();
+  });
+
+  // Audit protect-pdf#4.
+  it("low quality printing is offered under Printing on a worker that proves it, needs the owner password, and is what qpdf is asked for", async () => {
+    const asked = answerWithLocalWorker(
+      (opts) => pFor(opts.permissions!),
+      true,
+    );
+    await fillForm();
+    const low = screen.getByRole("checkbox", { name: /^Low quality only/ });
+    expect(low).not.toBeChecked();
+    fireEvent.click(low);
+    expect(low).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /^Printing/ })).toBeChecked();
+    fireEvent.change(await screen.findByLabelText("Owner password"), {
+      target: { value: "owner-sesame" },
+    });
+    confirmOwner("owner-sesame");
+    const run = await runButton();
+    await waitFor(() => expect(run).not.toHaveAttribute("aria-disabled"));
+    fireEvent.click(run);
+    await screen.findByText("Your PDF is protected and ready.", undefined, {
+      timeout: 10_000,
+    });
+    expect(asked[0]!.permissions).toEqual({
+      ...ALL_PERMISSIONS_ALLOWED,
+      print: "low",
+    });
+    // With no printing at all there is no quality to choose.
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Printing/ }));
+    expect(screen.queryByRole("checkbox", { name: /^Low quality/ })).toBeNull();
+  });
+
+  it("CONTROL: a worker that does not prove it offers no low quality box", async () => {
+    answerWithLocalWorker(() => -4);
+    await fillForm();
+    expect(screen.queryByRole("checkbox", { name: /^Low quality/ })).toBeNull();
+  });
+
+  it("a choice the worker stops taking becomes no printing, never full printing", () => {
+    const low = { ...ALL_PERMISSIONS_ALLOWED, print: "low" as const };
+    expect(permissionsForWorker(low, true).print).toBe("low");
+    expect(permissionsForWorker(low, false).print).toBe(false);
+    expect(permissionsForWorker(ALL_PERMISSIONS_ALLOWED, false).print).toBe(
+      true,
+    );
   });
 
   it("accessibility is ticked and cannot be unticked, and says why", async () => {

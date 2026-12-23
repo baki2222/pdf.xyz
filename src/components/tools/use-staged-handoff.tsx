@@ -18,11 +18,16 @@ import { peekCarriedHandoff } from "@/lib/handoff/carry-key";
 import type { ClaimedHandoff } from "@/lib/handoff/claim";
 import type { HandoffFileEntry } from "@/lib/handoff/types";
 import { useToolRun } from "./runner/tool-context";
+import { lazyPart } from "./lazy-part";
 
-const Notice = lazy(() =>
-  import("./runner/staged-handoff-notice").then(({ StagedHandoffNotice }) => ({
-    default: StagedHandoffNotice,
-  })),
+const Notice = lazy(
+  lazyPart(() =>
+    import("./runner/staged-handoff-notice").then(
+      ({ StagedHandoffNotice }) => ({
+        default: StagedHandoffNotice,
+      }),
+    ),
+  ),
 );
 
 /** Whether a hand-off was carried to this page — read without loading the store. */

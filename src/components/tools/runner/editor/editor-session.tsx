@@ -48,6 +48,7 @@ import {
   removedLinks,
   type Tool,
 } from "./editor-state";
+import { lazyPart } from "../../lazy-part";
 
 /**
  * The one editor, as a runner: Edit PDF, Annotate PDF and Sign PDF each
@@ -65,8 +66,8 @@ import {
  * over the every-tool-page ceiling (851 KB / 276.1 KB).
  */
 const loadEditor = () => import("./wysiwyg-editor");
-const WysiwygEditor = lazy(() =>
-  loadEditor().then((m) => ({ default: m.WysiwygEditor })),
+const WysiwygEditor = lazy(
+  lazyPart(() => loadEditor().then((m) => ({ default: m.WysiwygEditor }))),
 );
 const prepareEditor = async () => {
   await loadEditor();

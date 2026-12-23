@@ -468,6 +468,7 @@ const RUNNER_OPENS: Record<
   "n-up": isLikelyPdf,
   "split-half": isLikelyPdf,
   view: isLikelyPdf,
+  "pdf-to-tiff": isLikelyPdf,
 };
 
 const carried = (slug: string, file: { name: string; type: string }) =>

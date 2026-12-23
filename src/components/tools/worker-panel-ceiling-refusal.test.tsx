@@ -421,7 +421,11 @@ describe.each(
     // also need a prompt, a question, a password or a signer, so for them the
     // staged file name above is the evidence — and the set is held to that:
     // a tool that stops needing more must leave it.
-    expect(blocked(run)).toBe(NEEDS_MORE_THAN_A_FILE.has(tool.slug));
+    // OCR PDF first reads the file for a signature, so its button follows.
+    await waitFor(
+      () => expect(blocked(run)).toBe(NEEDS_MORE_THAN_A_FILE.has(tool.slug)),
+      { timeout: WAIT_MS },
+    );
   });
 });
 

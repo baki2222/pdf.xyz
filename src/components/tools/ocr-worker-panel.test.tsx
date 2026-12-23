@@ -21,7 +21,8 @@ import {
   resetTelemetry,
   type RedactedEvent,
 } from "@/lib/telemetry/track";
-import { OcrWorkerPanel, OcrResultSummary } from "./ocr-worker-panel";
+import { OcrResultSummary } from "./ocr-result-summary";
+import { OcrWorkerPanel } from "./ocr-worker-panel";
 
 const ocrTool = getToolBySlug("ocr-pdf")!;
 

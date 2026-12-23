@@ -46,7 +46,8 @@ import { GUIDE_META } from "../src/lib/guides/meta.generated";
  */
 // Re-measured 2026-10-30 with the guide list taken out (below): 3,650 and
 // 4,450 until then, when the chrome still held the list.
-const CHROME_MAX = { desktop: 3280, phone: 4260 } as const;
+// And 2026-12-23 with the footer's tool list taken out (below): 3,280.
+const CHROME_MAX = { desktop: 2640, phone: 4260 } as const;
 const ROW_MAX = { desktop: 160, phone: 125 } as const;
 
 /**
@@ -75,27 +76,52 @@ const ROW_MAX = { desktop: 160, phone: 125 } as const;
  */
 const GUIDE_ROW_MAX = { desktop: 36, phone: 36 } as const;
 
+/**
+ * THE FOOTER'S TOOL LIST IS THE THIRD, since 2026-12-23. The footer names every
+ * tool under its category, in columns, so a tool can add a line to it: PDF to
+ * TIFF, the 61st, took the chrome from 3,274px to 3,304px and past its 3,280.
+ * The chrome had grown by exactly three such lines (3 × 30px) since it was
+ * measured at 54 tools, and by nothing else: without the list it is 2,573px
+ * now and was 2,574px then. The same cure: the list is measured on its own and
+ * subtracted. It is laid out in balanced columns of unbroken groups, so it is
+ * held to what that gives at worst, an even share of all the groups plus the
+ * tallest one, and each line to FOOT_ROW_MAX (29.4px measured). A phone keeps
+ * the groups shut, no line is visible, and nothing is subtracted.
+ */
+const FOOT_ROW_MAX = 34;
+
 interface HomeMeasure {
   page: number;
   grid: number;
   rows: number;
   guides: number;
   guideRows: number;
+  /** The footer's tool list: 0 where its groups are shut. */
+  foot: number;
+  /** An even share of its groups' heights, plus the tallest. */
+  footShare: number;
+  /** The mean height of one of its lines. */
+  footRow: number;
 }
 
 /** The page's height against the derived bound — one predicate for both uses. */
 function fitsBound(m: HomeMeasure, kind: keyof typeof CHROME_MAX): string[] {
   const out: string[] = [];
-  const chrome = m.page - m.grid - m.guides;
+  const chrome = m.page - m.grid - m.guides - m.foot;
   if (chrome >= CHROME_MAX[kind])
-    out.push(`the page around the grid and the guide list is ${chrome}px`);
+    out.push(`the page around the grid and the two lists is ${chrome}px`);
   if (m.grid / m.rows >= ROW_MAX[kind])
     out.push(`a row of cards is ${(m.grid / m.rows).toFixed(1)}px`);
   if (m.guides / m.guideRows >= GUIDE_ROW_MAX[kind])
     out.push(`a row of guides is ${(m.guides / m.guideRows).toFixed(1)}px`);
+  if (m.foot > m.footShare)
+    out.push(`the footer's tool list is ${m.foot}px, over ${m.footShare}px`);
+  if (m.footRow >= FOOT_ROW_MAX)
+    out.push(`a line of the footer's list is ${m.footRow.toFixed(1)}px`);
   if (
     m.page >=
     CHROME_MAX[kind] +
+      m.footShare +
       m.rows * ROW_MAX[kind] +
       m.guideRows * GUIDE_ROW_MAX[kind]
   )
@@ -107,6 +133,7 @@ function fitsBound(m: HomeMeasure, kind: keyof typeof CHROME_MAX): string[] {
 
 const grid = "section#tools ul[data-tool-grid] > li";
 const guideList = "section#guides ul > li";
+const footList = 'footer nav[aria-label="Tools by category"]';
 
 test("the served HTML carries a card for every tool, none hidden", async ({
   request,
@@ -173,7 +200,7 @@ for (const [name, viewport, kind] of [
     // Health: a page that failed to render is short too.
     await expect(page.locator(grid)).toHaveCount(getAllToolSlugs().length);
     const m = await page.evaluate(
-      ([cardSel, guideSel]) => {
+      ([cardSel, guideSel, footSel]) => {
         /** Rows, columns and height of a list's VISIBLE items. */
         const measure = (selector: string) => {
           const items = [...document.querySelectorAll(selector)].filter(
@@ -193,6 +220,22 @@ for (const [name, viewport, kind] of [
         };
         const cards = measure(cardSel);
         const guides = measure(guideSel);
+        const nav = document.querySelector(footSel)!;
+        // Not getClientRects: a line in a shut group still has a box.
+        const lines = [...nav.querySelectorAll("li")].filter((li) =>
+          li.checkVisibility(),
+        );
+        const groups = [...nav.querySelectorAll("details")].map((d) => ({
+          left: Math.round(d.getBoundingClientRect().left),
+          // With its margin: what it takes from its column.
+          height:
+            d.getBoundingClientRect().height +
+            parseFloat(getComputedStyle(d).marginBottom),
+          list: d.querySelector("ul")!.getBoundingClientRect().height,
+        }));
+        const footCols = new Set(groups.map((g) => g.left)).size;
+        const sum = (ns: number[]) => ns.reduce((a, b) => a + b, 0);
+        const open = lines.length > 0;
         return {
           page: document.documentElement.scrollHeight,
           grid: cards.height,
@@ -203,12 +246,23 @@ for (const [name, viewport, kind] of [
           guideRows: guides.rows,
           guideCols: guides.cols,
           guideItems: guides.items,
+          foot: open ? Math.round(nav.getBoundingClientRect().height) : 0,
+          footShare: open
+            ? Math.round(
+                sum(groups.map((g) => g.height)) / footCols +
+                  Math.max(...groups.map((g) => g.height)),
+              )
+            : 0,
+          footRow: open ? sum(groups.map((g) => g.list)) / lines.length : 0,
+          footLines: lines.length,
+          footCols,
+          footAll: Math.round(sum(groups.map((g) => g.height))),
         };
       },
-      [grid, guideList] as const,
+      [grid, guideList, footList] as const,
     );
     console.log(
-      `home ${name}: page ${m.page}, cards ${m.cols}×${m.rows} = ${m.grid} (${(m.grid / m.rows).toFixed(1)}/row), guides ${m.guideItems} in ${m.guideCols}×${m.guideRows} = ${m.guides} (${(m.guides / m.guideRows).toFixed(1)}/row), rest ${m.page - m.grid - m.guides}`,
+      `home ${name}: page ${m.page}, cards ${m.cols}×${m.rows} = ${m.grid} (${(m.grid / m.rows).toFixed(1)}/row), guides ${m.guideItems} in ${m.guideCols}×${m.guideRows} = ${m.guides} (${(m.guides / m.guideRows).toFixed(1)}/row), footer list ${m.footLines} in ${m.footCols} columns = ${m.foot} (share ${m.footShare}, ${m.footRow.toFixed(1)}/line), rest ${m.page - m.grid - m.guides - m.foot}`,
     );
     expect(m.page).toBeGreaterThan(1500);
     // The rows are the grid's, not a stack: ceil(cards / columns).
@@ -218,10 +272,21 @@ for (const [name, viewport, kind] of [
     expect(m.guideItems).toBeGreaterThan(0);
     if (kind === "desktop") expect(m.guideItems).toBe(GUIDE_META.length);
     expect(m.guideRows).toBe(Math.ceil(m.guideItems / m.guideCols));
+    // The footer's list names every tool where its groups stand open.
+    expect(m.footLines).toBe(kind === "desktop" ? m.cards : 0);
     expect(fitsBound(m, kind)).toEqual([]);
     // Positive controls through the same predicate: 400px more page around
-    // the grids, rows of cards 20px taller, or rows of guides 20px taller,
-    // must each be caught.
+    // the grids, rows of cards 20px taller, rows of guides 20px taller, or
+    // the footer's groups in one column, must each be caught.
+    if (kind === "desktop")
+      expect(
+        fitsBound(
+          { ...m, foot: m.footAll, page: m.page + m.footAll - m.foot },
+          kind,
+        ),
+      ).toContain(
+        `the footer's tool list is ${m.footAll}px, over ${m.footShare}px`,
+      );
     expect(
       fitsBound({ ...m, page: m.page + 400 }, kind).length,
     ).toBeGreaterThan(0);

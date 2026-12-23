@@ -553,6 +553,8 @@ export function liveWorkerProves(
 /** The boolean capabilities the status route reports for panels to gate on. */
 export const WORKER_PANEL_FLAGS = [
   "htmlAdBlock",
+  "protectLowPrint",
+  "htmlPrintWait",
   "pdfaUnicodeDocInfo",
   "sheetPageSetupAnyFormat",
   // Audit wave 2 powerpoint-to-pdf#3: the Office panel's two PowerPoint boxes.

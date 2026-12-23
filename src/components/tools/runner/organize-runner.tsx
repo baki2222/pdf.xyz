@@ -143,7 +143,7 @@ function OrganizeEditor({
     pageCount: number;
   }>();
   const { announce, node: announcer } = useAnnouncer();
-  const { thumbs, rendered, status, capped, eagerCount, requestPage } =
+  const { thumbs, rendered, status, capped, eagerCount, requestPage, retry } =
     usePdfThumbnails(pdf.bytes, pdf.pageCount);
   // The enlarged page is the tile's: in the new order, turned as it will be
   // written. Previous / Next walk the new order, not the file's.
@@ -645,6 +645,7 @@ function OrganizeEditor({
         status={status}
         capped={capped}
         eager={eagerCount}
+        onRetry={retry}
       />
 
       <ul

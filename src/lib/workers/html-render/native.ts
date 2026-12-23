@@ -472,6 +472,9 @@ async function noScripts(cdp: CdpConnection, sessionId: string): Promise<void> {
   );
 }
 
+/** Real time between two turns of the clock while a chosen wait runs. */
+const WAIT_TURN_MS = 50;
+
 /** Virtual time given at once to a page still loading while it is printed. */
 const LOAD_SLICE_MS = 50;
 /** Real time between two slices: a load waits on other processes, not on the page's clock. */
@@ -572,6 +575,7 @@ export function createNativeChromiumPdfRunner(
   async function drive(
     cdp: CdpConnection,
     target: RenderTarget,
+    options: HtmlRenderOptions,
     screenPlan: PrintPlan,
     paperPlan: PrintPlan = screenPlan,
   ): Promise<Uint8Array> {
@@ -724,6 +728,34 @@ export function createNativeChromiumPdfRunner(
       await expired;
     };
 
+    /**
+     * "Wait before printing" (audit html-to-pdf#6): leave the page running
+     * for `seconds` of REAL time, its own clock kept level with ours. The
+     * budget above is spent in a moment, so it brings forward everything a
+     * page scheduled but gives no time to work that takes some: frames that
+     * must be drawn one after another, a worker's computation. The render's
+     * deadline runs on as before; a fetch that hangs cannot stretch the wait.
+     */
+    const waitBeforePrinting = async (seconds: number) => {
+      const total = seconds * 1000;
+      const start = performance.now();
+      let given = 0;
+      for (;;) {
+        const passed = performance.now() - start;
+        if (passed >= total) return;
+        const left = new Promise<void>((resolve) =>
+          setTimeout(resolve, total - passed),
+        );
+        const owed = Math.max(1, Math.round(passed - given));
+        given += owed;
+        await Promise.race([spendVirtualTime(owed), left]);
+        await Promise.race([
+          new Promise((resolve) => setTimeout(resolve, WAIT_TURN_MS)),
+          left,
+        ]);
+      }
+    };
+
     cdp.on((event) => {
       if (event.method === "Fetch.requestPaused") {
         answer(event).catch(() => {
@@ -799,6 +831,7 @@ export function createNativeChromiumPdfRunner(
       throw new Error("the uploaded document was never served");
 
     await spendVirtualTime(VIRTUAL_TIME_BUDGET_MS);
+    if (options.waitSeconds > 0) await waitBeforePrinting(options.waitSeconds);
     // Again after the page has run: a script or a meta refresh may have taken
     // the main frame somewhere that answered with an error.
     if (target.kind === "url" && pageVerdict)
@@ -1172,7 +1205,7 @@ export function createNativeChromiumPdfRunner(
         ? planPrint({ ...options, viewport: "auto" }, extras)
         : plan;
     const bytes = await withBrowser(signal, (cdp) =>
-      drive(cdp, target, plan, paperPlan),
+      drive(cdp, target, options, plan, paperPlan),
     );
     if (
       bytes.byteLength === 0 ||

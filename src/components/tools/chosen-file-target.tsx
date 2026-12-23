@@ -3,9 +3,15 @@
 import { lazy, Suspense, useEffect } from "react";
 import { warmJobRun } from "@/lib/workers/job-run-lazy";
 import type { ChosenFileProps } from "./replace-boxes";
+import { lazyPart } from "./lazy-part";
 
 /** The chip as its page's target, fetched with the file it shows. */
-const ChosenFileLive = lazy(() => import("./replace-boxes"));
+const ChosenFileLive = lazy(
+  lazyPart(
+    () => import("./replace-boxes"),
+    ({ children }) => <div>{children}</div>,
+  ),
+);
 
 /**
  * The file a worker panel has chosen, as its page's drop target: a file

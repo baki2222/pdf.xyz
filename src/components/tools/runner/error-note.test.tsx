@@ -7,7 +7,7 @@ import {
   UNLOCK_TOOL_NAME,
 } from "@/lib/pdf/encryption";
 import { PdfEncryptedError, UNREADABLE_PDF_MESSAGE } from "@/lib/pdf/engine";
-import { ErrorNote, errorMessage } from "./runner-kit";
+import { ErrorNote, PART_LOAD_FAILED, errorMessage } from "./runner-kit";
 
 /**
  * An encrypted-file error sent the user to "Unlock PDF" as a name to go and
@@ -36,5 +36,26 @@ describe("ErrorNote offers the way out of an encrypted-file error", () => {
   it("control: an unrelated error carries no link", () => {
     render(<ErrorNote message={UNREADABLE_PDF_MESSAGE} />);
     expect(screen.queryByRole("link")).toBeNull();
+  });
+});
+
+/**
+ * A script a step needs is fetched when the step runs. When it did not come,
+ * the alert was webpack's own text, a chunk number and an address (seen on a
+ * batch of three in Rotate PDF and on a file picked in Watermark, 2026-12-23).
+ */
+describe("a script that did not download", () => {
+  it.each([
+    "Loading chunk 3108 failed.\n(error: https://pdf.xyz/_next/static/chunks/3108.fac5cadd.js)",
+    'Setting up fake worker failed: "Failed to fetch dynamically imported module: https://pdf.xyz/_next/static/media/pdf.worker.min.mjs".',
+  ])("%s", (raw) => {
+    expect(errorMessage(new Error(raw))).toBe(PART_LOAD_FAILED);
+  });
+
+  it("control: any other error keeps its own words", () => {
+    expect(errorMessage(new Error("Page 9 is not in this file."))).toBe(
+      "Page 9 is not in this file.",
+    );
+    expect(errorMessage(null)).toMatch(/something went wrong/i);
   });
 });

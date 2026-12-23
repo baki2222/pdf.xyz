@@ -151,6 +151,11 @@ const ALLOWED = new Set(
     // processes. Reached only by the daemon's proved-capability table and
     // tests.
     "src/lib/workers/ocr-owner-capability.ts",
+    // Protect PDF's low quality printing proof (2026-12-23, audit
+    // protect-pdf#4): one real job on `nativePdfSecurityDeps(env)`, the
+    // image's own qpdf. Reached only by the daemon's proved-capability table
+    // and tests.
+    "src/lib/workers/pdf-security/low-print-capability.ts",
     // The PDF to Office pages' and Extract Tables' PDF-password proof
     // (2026-12-23, audit wave 2 pdf-to-word#8): the image's own qpdf runner
     // (`pdf-security/native`) around a recording stand-in for the process.

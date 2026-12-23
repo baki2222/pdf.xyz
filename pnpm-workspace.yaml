@@ -14,4 +14,5 @@ overrides:
   "source-map-js@<1.2.2": "^1.2.2"
   "sharp@<0.35.5": "^0.35.5"
 patchedDependencies:
+  fontkit@2.0.4: patches/fontkit@2.0.4.patch
   pdf-lib@1.17.1: patches/pdf-lib@1.17.1.patch

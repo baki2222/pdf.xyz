@@ -2,6 +2,7 @@ import type { PDFDocument } from "pdf-lib";
 import { loadPdfLib } from "./pdf-lib";
 import {
   DEFAULT_PAGE_NUMBER_MARGIN,
+  embedPageNumberFont,
   PAGE_NUMBER_BOX_COLOR,
   PAGE_NUMBER_BOX_PADDING,
   pageNumberAlign,
@@ -11,7 +12,6 @@ import {
 } from "./page-numbers";
 import {
   clamp,
-  embedStampFont,
   loadPdf,
   resolveAlign,
   stampViewAnchor,
@@ -24,7 +24,7 @@ import {
  * Add Page Numbers' page preview (audit page-numbers#7, 2026-11-06): where
  * the run will draw a page's label, in the page's frame as a reader sees it.
  * The same plan and labels (`pageNumberLabels`), the same face choice
- * (`embedStampFont` over every label, the weight and family asked for), the
+ * (`embedPageNumberFont` over every label), the
  * same alignment and mirroring (`pageNumberAlign`) and the same anchor
  * (`stampViewAnchor`, which `placeStamp` maps into the page) as
  * `addPageNumbers`; `page-numbers-preview.test.ts` holds the numbers to the
@@ -53,6 +53,10 @@ export interface PageNumberPreview {
      * script only a regular Noto face can draw is set regular.
      */
     bold: boolean;
+    /** Whether that face is an italic, on the same terms as `bold`. */
+    italic: boolean;
+    /** The built-in family it is in; "other" is a downloaded face. */
+    family: "helvetica" | "times" | "courier" | "other";
   } | null;
   /** The box behind the label, from the sheet's top-left, or null. */
   box: {
@@ -113,11 +117,10 @@ export async function pageNumberPreview(
 
   // Measured in a scratch document with the face the run would pick.
   const { PDFDocument } = await loadPdfLib();
-  const font = await embedStampFont(
+  const font = await embedPageNumberFont(
     await PDFDocument.create(),
     labels,
-    options.weight ?? "regular",
-    options.font,
+    options,
   );
   const size = clamp(options.fontSize ?? 11, 6, 96);
   const margin = clamp(options.margin ?? DEFAULT_PAGE_NUMBER_MARGIN, 0, 240);
@@ -147,6 +150,11 @@ export async function pageNumberPreview(
       ascent,
       size,
       bold: /bold/i.test(font.name),
+      italic: /oblique|italic/i.test(font.name),
+      family:
+        (["helvetica", "times", "courier"] as const).find((name) =>
+          font.name.toLowerCase().startsWith(name),
+        ) ?? "other",
     },
     box: options.background
       ? {
