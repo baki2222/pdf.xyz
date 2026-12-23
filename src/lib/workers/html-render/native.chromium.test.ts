@@ -604,6 +604,21 @@ describe.skipIf(!BIN)(
       expect(await pdfText(pdf)).toContain("About page link");
     }, 90_000);
 
+    // Such a page counts as loading for ever, and Chromium prints it anyway:
+    // the renderer must not wait for the load to end (`native.test.ts`).
+    it("a page that writes into a frame and never closes it still prints", async () => {
+      const text = await pdfText(
+        await runner.renderHtml(
+          new TextEncoder().encode(
+            "<!doctype html><title>t</title><p>Host words</p><iframe id=f></iframe>" +
+              "<script>const d=f.contentDocument;d.open();d.write('<p>Ad words</p>')</script>",
+          ),
+        ),
+      );
+      expect(text).toContain("Host words");
+      expect(text).toContain("Ad words");
+    }, 90_000);
+
     it("a broken image or iframe inside a page does not fail it", async () => {
       fetched.length = 0;
       const text = await pdfText(
