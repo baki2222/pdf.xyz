@@ -696,7 +696,8 @@ nothing and ends with `143`.
 - **Give it time.** Docker waits 10 seconds unless told, so the compose examples set
   `stop_grace_period: 30s` and the Kubernetes one `terminationGracePeriodSeconds: 30`.
   A job that needs longer is cut (exit `137`), and the next worker runs it again from
-  the start when its lease has run out.
+  the start when its lease has run out. The same happens if the stop is sent twice: the
+  second signal ends the daemon at once (exit `130`).
 - **Do not put anything in front of it.** Until 2026-12-23 the image started
   `pnpm worker:daemon`. pnpm exits on SIGTERM at once, so the container ended within a
   second and the running job was cut although it had 30. In Kubernetes use `args`, not
@@ -769,7 +770,8 @@ pnpm worker:daemon --dry-run-status   # exit 0 drainable · 2 not configured · 
 Emits content-free JSON: `readiness` (queue/storage/drainable), `compression_health`
 (`deep`/`engines`), `deployment_readiness` (`posture` + a `facet` line each for
 storage, queue, engine, lifecycle, **malware-scan**, **ocr**), and a `guardrails`
-summary. Use it as the container `HEALTHCHECK` and the pre-advertise smoke.
+summary. Use it as the pre-advertise smoke. The container `HEALTHCHECK` is the same
+probe, started with node.
 
 ### 2. Evaluate deployment guardrails
 

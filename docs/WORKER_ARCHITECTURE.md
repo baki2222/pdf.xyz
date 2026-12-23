@@ -311,10 +311,11 @@ open password) run there too.
 - **One process per job.** `runner.ts` is the only module that starts it. It is the
   leader of its own process group and is ended by SIGKILL to the group, so pdftotext
   and qpdf end with it. It is ended after a good answer as well. Its helpers are ended
-  first, while it is there to collect them: the container's first process collects none
-  but its own, and each one left would stay in the process table until a restart. A
-  child that crashes or passes the memory limit cannot do that; `docker run --init`
-  covers it.
+  first, while it is there to collect them, so that nothing depends on the container's
+  first process. A child that crashes or passes the memory limit cannot collect its own.
+  Its helpers are handed to the first process, and the worker image's (`tini`) collects
+  them. Where the first process does not, each one stays in the process table until a
+  restart.
 - **Limits**, all in `limits.ts`: 240 s from the hand-over (the figure the PDF to
   PowerPoint page states), a 2 GB V8 heap, 4 GB of resident memory for the child and
   its helpers together, read from `/proc` every 250 ms, and 30 s to start. Start plus wall ends inside the queue's 300 s lease

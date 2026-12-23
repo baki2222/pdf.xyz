@@ -138,7 +138,7 @@ export function workerStage(dockerfile) {
 }
 
 /**
- * Timeouts of every compose healthcheck whose test runs `probeArg`. A
+ * Timeouts of every compose healthcheck whose test passes `probeArg`. A
  * healthcheck that runs the probe but names no timeout is FATAL.
  */
 export function composeTimeoutsMs(compose, probeArg) {
@@ -170,9 +170,12 @@ export function composeTimeoutsMs(compose, probeArg) {
 /** Everything the CI step needs, derived from the two files. */
 export function planHealthcheckProbe(dockerfile, compose) {
   const stage = workerStage(dockerfile);
-  // The probe's distinguishing flag, used to find the same probe in compose.
-  const flag = stage.probe.find((a) => a.startsWith("--"));
-  if (!flag) throw new Error("the HEALTHCHECK CMD passes no flag");
+  // What tells the probe from the daemon, used to find the same probe in
+  // compose. Not simply its first flag: that is node's own `--import`.
+  const flag = stage.probe.find(
+    (a) => a.startsWith("--") && !stage.daemon.includes(a),
+  );
+  if (!flag) throw new Error("the HEALTHCHECK CMD passes no flag of its own");
   const composeMs = composeTimeoutsMs(compose, flag);
   const timeoutMs = Math.min(stage.timeoutMs, ...composeMs);
   return {

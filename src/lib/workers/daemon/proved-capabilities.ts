@@ -4,7 +4,7 @@
  *
  * ── WHY THERE IS A CACHE ────────────────────────────────────────────────────
  *
- * The Dockerfile's HEALTHCHECK runs `pnpm worker:daemon --dry-run-status`
+ * The Dockerfile's HEALTHCHECK runs the daemon's file with `--dry-run-status`
  * every minute under a timeout. That command used to build the heartbeat the
  * same way the long-running daemon does, awaiting every proof below — and
  * since `translatePdfLanguages` that means 21 real Chromium print jobs judged

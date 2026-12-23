@@ -103,8 +103,9 @@ says "no worker" while jobs quietly complete.
 
 **Env changes need a new container, not a restart.** `docker run --env-file` reads
 the file once, at creation. `docker restart` re-runs the _old_ environment, so an
-edited env file appears to have no effect. Recreate the container (`docker rm -f`
-then `docker run`, or `docker compose up -d --force-recreate`).
+edited env file appears to have no effect. Recreate the container (`docker stop -t 30`,
+`docker rm`, then `docker run`, or `docker compose up -d --force-recreate`). Stop it
+first, as in §3a: removing a running container by force cuts the job it is on.
 
 ---
 
@@ -175,7 +176,10 @@ rm -rf repo-prod && mv repo-prod.new repo-prod
 
 # Recreate — never `docker restart`, which re-runs the OLD --env-file (see §2).
 # `stop` first: `rm -f` kills at once and cuts the running job.
-docker stop -t 30 pdfxyz-worker-prod && docker rm pdfxyz-worker-prod
+# Send it once: a second stop while the first is waiting cuts the job too.
+docker stop -t 30 pdfxyz-worker-prod
+docker inspect -f '{{.State.ExitCode}}' pdfxyz-worker-prod   # did its job finish? See below
+docker rm pdfxyz-worker-prod
 docker run -d --name pdfxyz-worker-prod --restart unless-stopped \
   --env-file /opt/pdfxyz/.env.production pdfxyz-worker:prod
 ```
@@ -184,14 +188,16 @@ No command after the image name: the image starts the daemon itself, through an 
 that passes the stop signal on. `pnpm worker:daemon` there would put pnpm in front of
 the daemon again, and pnpm ends the container without waiting for the running job.
 
-**Did the last stop let the job finish?** Before the old container is removed:
+**Did the stop let the job finish?** The status that `docker inspect` prints above says
+so. It is gone once the container is removed.
 
-```bash
-docker inspect -f '{{.State.ExitCode}}' <container>
-# 0   = the daemon ended by itself: its job was done, or it had none
-# 143 = it was stopped while it was still starting; nothing was claimed
-# 137 = the grace ran out and its job was cut; the next worker runs it again
-```
+- **`0`**: the daemon ended by itself. Its job was done, or it had none.
+- **`143`**: it was stopped while it was still starting. Nothing was claimed.
+- **`137`**: the grace ran out and its job was cut.
+- **`130`**: it was asked to stop a second time while it was finishing, and ended at
+  once. A job it was on was cut.
+
+A job that was cut is run again from the start by the next worker.
 
 There is **no staging environment**: `main` is what runs. That makes the
 post-deploy proof in §4 the only thing standing between a broken tool and a user,

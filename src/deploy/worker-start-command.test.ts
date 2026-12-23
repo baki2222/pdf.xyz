@@ -12,8 +12,8 @@
  * (`scripts/worker-stop-proof.mjs`); here is what must be true of the text for
  * that to be possible, and that every example starts it the same way.
  */
+import { execFileSync } from "node:child_process";
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -29,6 +29,7 @@ import {
   stageInstructions,
 } from "../../scripts/healthcheck-budget.mjs";
 import { packageVersion } from "@/lib/workers/build-fingerprint";
+import { FORCED_STOP_EXIT } from "@/lib/workers/daemon/stop-signal";
 import { workerEntryPoints } from "@/tests/spawn-sites";
 import { DAEMON_SCRIPT, workerCommand } from "@/tests/worker-command";
 
@@ -205,15 +206,6 @@ describe("every deployment example starts and stops it the same way", () => {
   it("no document or example puts a package manager back in front", () => {
     // A `docker run -d` whose image is followed by a command, or a compose
     // or Kubernetes command, that starts the long-running daemon by pnpm.
-    const files = [
-      ...composes,
-      `${EXAMPLES}/kubernetes/worker-deployment.yaml`,
-      `${EXAMPLES}/systemd/pdfxyz-worker-daemon.service`,
-      "docs/RUNBOOK.md",
-      "docs/DEPLOYMENT.md",
-      "docs/WORKER_ARCHITECTURE.md",
-      "docs/OBSERVABILITY.md",
-    ];
     const FRONTED = [
       /(command|args|test):[^\n]*pnpm[^\n]*worker:daemon/,
       /ExecStart=[^\n]*pnpm[^\n]*worker:daemon/,
@@ -229,9 +221,121 @@ describe("every deployment example starts and stops it the same way", () => {
     ];
     for (const [i, shape] of FRONTED.entries())
       expect(SHIPPED[i], String(shape)).toMatch(shape);
-    for (const rel of files) {
-      expect(existsSync(path.join(ROOT, rel)), rel).toBe(true);
-      for (const shape of FRONTED) expect(read(rel), rel).not.toMatch(shape);
-    }
+    const found = written().flatMap(({ rel, text }) =>
+      FRONTED.filter((shape) => shape.test(text)).map(
+        (shape) => `${rel}: ${shape}`,
+      ),
+    );
+    expect(found).toEqual([]);
+  });
+
+  it("no sentence describes the start or the stop as it was before", () => {
+    // Every shape with the sentences it shipped in, line breaks as they were.
+    const STALE: [RegExp, string[]][] = [
+      [
+        /HEALTHCHECK`? (?:runs|reuses) (?:`--dry-run-status` \()?`pnpm worker:daemon/,
+        [
+          " * The Dockerfile's HEALTHCHECK runs `pnpm worker:daemon --dry-run-status`\n * every minute",
+          "The container `HEALTHCHECK`\n  reuses `--dry-run-status` (`pnpm worker:daemon:status`).",
+        ],
+      ],
+      [
+        /`pnpm worker:daemon[^|]*\|[^|]*\bused by the container health check/i,
+        [
+          "| `pnpm worker:daemon:status`         | Presence-only worker readiness probe (`--dry-run-status`); exits `0` drainable / `2` not configured. Used by the container health check |",
+        ],
+      ],
+      [
+        /Use it as the container `HEALTHCHECK`/,
+        ["summary. Use it as the container `HEALTHCHECK` and the smoke."],
+      ],
+      [
+        /`Dockerfile` CMD `worker:daemon`/,
+        [
+          " *     (`Dockerfile` CMD `worker:daemon`, `restart: unless-stopped`)",
+          ' *    destroyed." The worker is ONE long-running daemon (`Dockerfile` CMD\n *    `worker:daemon`, compose',
+        ],
+      ],
+      [
+        /`Dockerfile` CMD → `package\.json` script/,
+        [
+          " *     points (`Dockerfile` CMD → `package.json` script → file), not a list",
+        ],
+      ],
+      [
+        /first process collects none|`docker run --init` covers/,
+        [
+          "the container's first process collects none\n  but its own",
+          "cannot do that; `docker run --init`\n  covers it.",
+        ],
+      ],
+      [
+        // Kills at once, whatever the daemon is doing.
+        /docker rm (?:-f|--force)\b/,
+        ["Recreate the container (`docker rm -f`\nthen `docker run`"],
+      ],
+    ];
+    for (const [shape, shipped] of STALE)
+      for (const sentence of shipped)
+        expect(joined(sentence), String(shape)).toMatch(shape);
+    const found = written().flatMap(({ rel, text }) =>
+      STALE.filter(([shape]) => shape.test(joined(text))).map(
+        ([shape]) => `${rel}: ${shape}`,
+      ),
+    );
+    expect(found).toEqual([]);
+  });
+
+  it("the runbook reads the exit status while the container is still there", () => {
+    const text = read("docs/RUNBOOK.md");
+    const block = text
+      .split(/^```.*$/m)
+      .filter((part) => part.includes("docker run -d --name"));
+    expect(block).toHaveLength(1);
+    const order = ["docker stop -t 30", ".State.ExitCode", "\ndocker rm "].map(
+      (step) => block[0]!.indexOf(step),
+    );
+    expect(Math.min(...order)).toBeGreaterThan(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    for (const status of [0, 143, FORCED_STOP_EXIT, 137])
+      expect(text).toContain("\n- **`" + status + "`**");
   });
 });
+
+/** A text on one line: comment marks, line breaks and indents aside. */
+function joined(text: string): string {
+  return text.replace(/^\s*(?:\*|\/\/|#)\s/gm, " ").replace(/\s+/g, " ");
+}
+
+/**
+ * Every text of the repository that can describe the worker, found and not
+ * named: until 2026-12-23 this was a list of eight files, and three sentences
+ * outside it went on saying the image runs the package script. This file is
+ * left out because it quotes them all.
+ */
+function written(): { rel: string; text: string }[] {
+  const files = execFileSync(
+    "git",
+    ["ls-files", "-co", "--exclude-standard", "--", "src", "docs", "scripts"],
+    { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 26 },
+  )
+    .split("\n")
+    .filter((rel) => /\.(?:md|tsx?|mjs|sh|ya?ml|service)$/.test(rel))
+    .filter((rel) => rel !== "src/deploy/worker-start-command.test.ts")
+    .concat("README.md", "Dockerfile", "docker-compose.worker.yml");
+  const texts = files.map((rel) => ({ rel, text: read(rel) }));
+  const about = texts.filter(({ text }) =>
+    /worker:daemon|worker-daemon|docker|HEALTHCHECK/i.test(text),
+  );
+  // Health: the walk reached every place such a sentence has stood.
+  for (const rel of [
+    "README.md",
+    "docs/RATE_LIMITING.md",
+    "docs/examples/deployment/systemd/pdfxyz-worker-daemon.service",
+    "src/lib/jobs/capabilities.ts",
+    "src/lib/workers/daemon/proved-capabilities.ts",
+    "scripts/worker-daemon.ts",
+  ])
+    expect(about.map((a) => a.rel)).toContain(rel);
+  return about;
+}
