@@ -82,6 +82,13 @@ test("a dialog: Delete Pages' larger view", async ({ page }) => {
   await expect(again(page)).toBeFocused();
   expect(await dialogViolations(page)).toEqual([]);
 
+  // A click outside it closes it, as it does the larger view.
+  await page.mouse.click(5, 5);
+  await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toContainText(/still didn.t load/i);
+
   // It can be closed, by a key, and the tool is as it was.
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
@@ -160,14 +167,68 @@ test("a batch: Rotate PDF with two files", async ({ page }) => {
   expect(net.refused.length).toBeGreaterThan(0);
   await expect(page.getByText(SNAG)).toHaveCount(0);
 
+  // While it asks, slowly, it says so and is no error.
   net.down = false;
+  let arrive!: () => void;
+  const slow = new Promise<void>((resolve) => (arrive = resolve));
+  await page.route(/\/_next\/static\/.*\.js/, async (route) => {
+    await slow;
+    await route.fallback();
+  });
   await again(page).click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Loading…" }),
+  ).toBeVisible();
+  await expect(note(page)).toHaveCount(0);
+  await expect(page.getByRole("alert").getByText("Loading…")).toHaveCount(0);
+  arrive();
   await expect(page.getByText("first.pdf").first()).toBeVisible();
   await expect(page.getByText("second.pdf").first()).toBeVisible();
   await page.getByRole("button", { name: /^rotate 2 pdfs$/i }).click();
   await expect(
     page.getByRole("button", { name: /^download all \(2\)$/i }),
   ).toBeVisible({ timeout: 30_000 });
+});
+
+/**
+ * The scripts a run or an opened file needs are fetched by plain imports, not
+ * as parts. When one does not come, the message is ours, not the bundler's
+ * chunk number and address.
+ */
+test("a script a step needs: plain words, and the step works later", async ({
+  page,
+}) => {
+  const net = await connection(page);
+  const plain = FAILED;
+  const raw = page.getByText(/loading chunk|_next\/static/i);
+  await page.goto("/tools/watermark-pdf");
+  await waitForHydration(fileInput(page));
+  net.down = true;
+  await uploadFiles(page, await writeTempPdf("late.pdf", 1));
+  await expect(
+    page.getByRole("alert").filter({ hasText: plain }),
+  ).toBeVisible();
+  expect(net.refused.length).toBeGreaterThan(0);
+  await expect(raw).toHaveCount(0);
+  net.down = false;
+  await uploadFiles(page, await writeTempPdf("late.pdf", 1));
+  await expect(page.getByText("late.pdf").first()).toBeVisible();
+  await expect(page.getByText(plain)).toHaveCount(0);
+
+  await page.goto("/tools/rotate-pdf");
+  await uploadFiles(page, [
+    await writeTempPdf("first.pdf", 1),
+    await writeTempPdf("second.pdf", 2),
+  ]);
+  const run = page.getByRole("button", { name: /^rotate 2 pdfs$/i });
+  await expect(run).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  net.down = true;
+  net.refused.length = 0;
+  await run.click();
+  await expect(page.getByText(plain)).toHaveCount(2);
+  expect(net.refused.length).toBeGreaterThan(0);
+  await expect(raw).toHaveCount(0);
 });
 
 test("a worker panel: HTML to PDF's paste box", async ({ page }) => {

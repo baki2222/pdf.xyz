@@ -164,7 +164,7 @@ function RotateEditor({
   );
   const anchorRef = useRef<number | null>(null);
   const { busy, error, result, run, reset } = useAsyncRun<Uint8Array>();
-  const { thumbs, rendered, status, capped, eagerCount, requestPage } =
+  const { thumbs, rendered, status, capped, eagerCount, requestPage, retry } =
     usePdfThumbnails(pdf.bytes, pdf.pageCount);
   // The enlarged page is turned as its tile is: as it will come out.
   const [zoom, setZoom] = useState<number | null>(null);
@@ -316,6 +316,7 @@ function RotateEditor({
         status={status}
         capped={capped}
         eager={eagerCount}
+        onRetry={retry}
       />
 
       <div

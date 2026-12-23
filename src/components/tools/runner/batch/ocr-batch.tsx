@@ -21,7 +21,12 @@ import {
   type OcrOptions,
 } from "@/lib/jobs/ocr";
 import { ScanText } from "lucide-react";
-import { DownloadCta, ResultCard, WorkerRunButton } from "../runner-kit";
+import {
+  DownloadCta,
+  ResultCard,
+  WorkerRunButton,
+  errorMessage,
+} from "../runner-kit";
 import {
   jobBusyLabel,
   useWorkerJob,
@@ -212,7 +217,7 @@ function OcrCombined({
       } catch (err) {
         return {
           ok: false,
-          message: err instanceof Error ? err.message : String(err),
+          message: errorMessage(err),
         };
       }
       // A PNG is stored losslessly, so the made PDF can outgrow its files.
@@ -363,9 +368,7 @@ export function OcrBatch({
         contentTypeOf(file),
         frozen,
       ).catch((err: unknown) => {
-        throw new BatchItemError(
-          err instanceof Error ? err.message : String(err),
-        );
+        throw new BatchItemError(errorMessage(err));
       });
       return ocrAsWorkerResult(
         await runWorkerOcr({ ...upload, options: frozen }, controls),

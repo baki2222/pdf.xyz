@@ -83,7 +83,8 @@ const FLOWS: Flow[] = [
 /**
  * The connection goes as the file arrives, so the worker script does not
  * come. pdf.js used to keep that failure for the rest of the visit: with the
- * connection back, no page was drawn until the page was reloaded.
+ * connection back, no page was drawn until the page was reloaded. The board
+ * itself had given up too, and has a Try again.
  */
 test("a worker script that did not come is asked for again", async ({
   page,
@@ -107,6 +108,13 @@ test("a worker script that did not come is asked for again", async ({
   down = false;
   await larger.click();
   await expect(dialog.getByRole("img")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  const tiles = page.getByRole("group", { name: /^Pages/ }).locator("img");
+  await expect(tiles).toHaveCount(0);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(tiles).toHaveCount(2);
+  await expect(page.getByText(/previews couldn.t be rendered/)).toHaveCount(0);
 });
 
 for (const flow of FLOWS) {

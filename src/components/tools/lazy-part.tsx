@@ -7,14 +7,13 @@ import {
   type ComponentType,
   type ReactNode,
 } from "react";
-import { ErrorNote } from "./runner/runner-kit";
-
-/** A part did not arrive the first time it was asked for. */
-export const PART_LOAD_FAILED =
-  "This part didn't load. Check your connection and try again.";
+import { AlertTriangle } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { PART_LOAD_FAILED, Spinner, TEXT_BUTTON } from "./runner/runner-kit";
 
 /**
- * …nor when it was asked for again. The connection may be back and the file
+ * What a part says when it did not arrive the second time either (the first
+ * time: `PART_LOAD_FAILED`). The connection may be back and the file
  * gone: a deploy replaces every chunk whose code changed, and only a reload
  * asks for the new names. It says what a reload costs.
  */
@@ -37,6 +36,8 @@ type Loaded<P> = ComponentType<P> | { default: ComponentType<P> };
  * resolves to when the import failed is a small stand-in, in the part's own
  * place, that says so (`role="alert"`) with a "Try again" that imports anew
  * (webpack forgets a failed chunk). The rest of the tool is not touched.
+ * While it asks, the same box is a plain "Loading…" (`role="status"`), not
+ * an error.
  *
  * WHEN THE RETRY WORKS the part is drawn with the props of that moment, by
  * the same stand-in, so nothing around it remounts. The focus the button took
@@ -93,38 +94,47 @@ export function lazyPart<P extends object>(
     const asking = state === "asking";
     const onClose = how && (props as { onClose?: () => void }).onClose;
     const note = (
-      <ErrorNote
-        message={
+      <p
+        role={asking ? "status" : "alert"}
+        className={cn(
+          "rounded-panel flex items-start gap-2 border px-4 py-3 text-sm",
           asking
+            ? "border-line bg-wash text-muted"
+            : "border-err/40 bg-err/10 text-err",
+        )}
+      >
+        <span className="mt-0.5 shrink-0">
+          {asking ? (
+            <Spinner />
+          ) : (
+            <AlertTriangle className="size-4" aria-hidden />
+          )}
+        </span>
+        <span>
+          {asking
             ? "Loading…"
             : state === "again"
               ? PART_STILL_MISSING
-              : PART_LOAD_FAILED
-        }
-        action={
-          <>
+              : PART_LOAD_FAILED}{" "}
+          <span className="inline-flex gap-x-3">
             {/* It stays while it asks: a removed button loses the focus. */}
             <button
               type="button"
               aria-disabled={asking}
               onFocus={(e) => (from.current = e.relatedTarget ?? from.current)}
               onClick={() => setState("asking")}
-              className={ACTION}
+              className={TEXT_BUTTON}
             >
               Try again
             </button>
             {onClose && (
-              <button
-                type="button"
-                onClick={onClose}
-                className={`${ACTION} ml-3`}
-              >
+              <button type="button" onClick={onClose} className={TEXT_BUTTON}>
                 Close
               </button>
             )}
-          </>
-        }
-      />
+          </span>
+        </span>
+      </p>
     );
     return onClose ? <NoteDialog onClose={onClose}>{note}</NoteDialog> : note;
   }
@@ -132,10 +142,9 @@ export function lazyPart<P extends object>(
   return () => ask().catch(() => ({ default: LatePart }));
 }
 
-const ACTION = "tap-y font-semibold underline underline-offset-2";
-
 /**
- * The message for a part that is a dialog, as one: Escape and Close shut it.
+ * The message for a part that is a dialog, as one: Escape, Close and a click
+ * outside it shut it, as they do the larger view.
  * As it goes, focus returns to the button that opened it, also when the part
  * itself arrives: its own dialog opens after this one has let go (React runs
  * every cleanup before the new effects) and finds the opener it would have.
@@ -158,6 +167,7 @@ function NoteDialog({
       ref={ref}
       aria-label="Not loaded"
       onClose={onClose}
+      onClick={(e) => e.target === e.currentTarget && onClose()}
       className="bg-panel rounded-panel backdrop:bg-scrim m-auto max-w-xs p-0"
     >
       {children}

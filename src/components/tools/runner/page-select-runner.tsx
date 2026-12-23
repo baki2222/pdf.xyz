@@ -175,7 +175,7 @@ function PageSelectEditor({
   // The page open in the enlarge dialog, if any.
   const [zoom, setZoom] = useState<number | null>(null);
   const { busy, error, result, run, reset } = useAsyncRun<Uint8Array>();
-  const { thumbs, rendered, status, capped, eagerCount, requestPage } =
+  const { thumbs, rendered, status, capped, eagerCount, requestPage, retry } =
     usePdfThumbnails(pdf.bytes, pdf.pageCount);
 
   const selectedList = useMemo(
@@ -321,6 +321,7 @@ function PageSelectEditor({
         status={status}
         capped={capped}
         eager={eagerCount}
+        onRetry={retry}
       />
 
       <div

@@ -20,7 +20,8 @@ import {
   screen,
 } from "@testing-library/react";
 import { ErrorBoundary } from "@/components/telemetry/error-boundary";
-import { PART_LOAD_FAILED, PART_STILL_MISSING, lazyPart } from "./lazy-part";
+import { PART_STILL_MISSING, lazyPart } from "./lazy-part";
+import { PART_LOAD_FAILED } from "./runner/runner-kit";
 
 /**
  * A part of a tool that does not download costs that part and nothing else.
@@ -135,6 +136,9 @@ describe("a part that does not download", () => {
     retry().focus();
     fireEvent.click(retry());
     expect(retry().getAttribute("aria-disabled")).toBe("true");
+    // Waiting is not a failure: until 2026-12-23 it was drawn as one.
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText(/Loading…/).closest("[role=status]")).toBeTruthy();
     expect(document.activeElement).toBe(retry());
     fireEvent.click(retry());
     expect(calls).toBe(2);
@@ -210,6 +214,16 @@ describe("a part that is a dialog", () => {
     await open(1);
     expect(screen.getByRole("dialog").textContent).toContain(PART_LOAD_FAILED);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByText("larger"));
+  });
+
+  it("closes on a click outside it, as the larger view does, not inside", async () => {
+    await open(1);
+    fireEvent.click(screen.getByRole("alert"));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    // A click on the backdrop lands on the dialog element itself.
+    fireEvent.click(screen.getByRole("dialog"));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(screen.getByText("larger"));
   });
