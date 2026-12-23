@@ -140,18 +140,42 @@ async function archive(count: number): Promise<[string, string[]][]> {
   return out;
 }
 
-function open(files: File[], props: Partial<{ onReset: () => void }> = {}) {
+function open(
+  files: File[],
+  props: Partial<{ onReset: () => void; onSingle: (f: File) => void }> = {},
+) {
   return render(
     <AppRouterContext.Provider value={router as never}>
       <PageNumbersBatch
         files={files}
         onReset={props.onReset ?? (() => {})}
-        onSingle={() => {}}
+        onSingle={props.onSingle ?? (() => {})}
         arrival={null}
       />
     </AppRouterContext.Provider>,
   );
 }
+
+/** The single-file editor, opened on one file as the tool opens it. */
+async function openEditor(file: File, pageCount: number) {
+  return render(
+    <AppRouterContext.Provider value={router as never}>
+      <PageNumbersEditor
+        pdf={{
+          file,
+          bytes: new Uint8Array(await file.arrayBuffer()),
+          pageCount,
+          rotations: Array.from({ length: pageCount }, () => 0 as const),
+          digitalSignatures: 0,
+        }}
+        onReset={() => {}}
+      />
+    </AppRouterContext.Provider>,
+  );
+}
+
+const tick = (name: RegExp) =>
+  fireEvent.click(screen.getByRole("checkbox", { name }));
 
 const rows = () =>
   within(screen.getByRole("list", { name: "Files in this batch" }))
@@ -360,13 +384,12 @@ describe("a Bates sequence across files", () => {
       });
       fireEvent.click(screen.getByRole("button", { name: "Number 2 PDFs" }));
       await settled("Batch complete. 2 done, 0 failed.");
-      const more = () =>
-        fireEvent.click(
-          screen.getByRole("button", {
-            name: `Number more files from ${A(5)}`,
-          }),
-        );
-      more();
+      expect(
+        screen.getByText(/^The next number in this sequence is/),
+      ).toHaveTextContent(A(5));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Number more files" }),
+      );
       expect(onReset).toHaveBeenCalledTimes(1);
       cleanup();
       open([await pdf("c.pdf", 1), await pdf("d.pdf", 1)]);
@@ -390,24 +413,12 @@ describe("a Bates sequence across files", () => {
         format: "{n}",
         numeral: "arabic",
         facing: false,
+        skipCover: false,
+        boxed: false,
         position: "bottom-center",
         startAt: 5,
       });
-      const one = await pdf("g.pdf", 2);
-      render(
-        <AppRouterContext.Provider value={router as never}>
-          <PageNumbersEditor
-            pdf={{
-              file: one,
-              bytes: new Uint8Array(await one.arrayBuffer()),
-              pageCount: 2,
-              rotations: [0, 0],
-              digitalSignatures: 0,
-            }}
-            onReset={() => {}}
-          />
-        </AppRouterContext.Provider>,
-      );
+      await openEditor(await pdf("g.pdf", 2), 2);
       expect(screen.getByLabelText("First number")).toHaveValue(5);
       fireEvent.click(screen.getByRole("button", { name: /Add page numbers/ }));
       expect(
@@ -434,6 +445,154 @@ describe("a Bates sequence across files", () => {
       expect(
         screen.getByRole("button", { name: "Number 2 PDFs" }),
       ).toHaveAttribute("aria-disabled", "true");
+    },
+  );
+});
+
+describe("the settings go on with the sequence", () => {
+  const checked = (name: RegExp) =>
+    (screen.getByRole("checkbox", { name }) as HTMLInputElement).checked;
+
+  it(
+    "Number more files keeps the box and the blank cover, in the next set and in the editor",
+    { timeout: TEST_MS },
+    async () => {
+      const finish = async () => {
+        open([await pdf("a.pdf", 2), await pdf("b.pdf", 2)]);
+        tick(/Continue from file to file/);
+        tick(/Leave the cover unnumbered/);
+        tick(/Box behind the number/);
+        await waitFor(() => expect(rows()[1]).toContain("4 · 2 pages"), {
+          timeout: WAIT_MS,
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Number 2 PDFs" }));
+        await settled("Batch complete. 2 done, 0 failed.");
+        fireEvent.click(
+          screen.getByRole("button", { name: "Number more files" }),
+        );
+        cleanup();
+      };
+      await finish();
+      open([await pdf("c.pdf", 3), await pdf("d.pdf", 3)]);
+      expect(checked(/Box behind the number/)).toBe(true);
+      expect(checked(/Leave the cover unnumbered/)).toBe(true);
+      await waitFor(() => expect(rows()[1]).toContain("9 to 10"), {
+        timeout: WAIT_MS,
+      });
+      expect(rows()[0]).toContain("6 to 7");
+      cleanup();
+
+      await finish();
+      await openEditor(await pdf("e.pdf", 3), 3);
+      expect(checked(/Box behind the number/)).toBe(true);
+      expect(checked(/Leave the cover unnumbered/)).toBe(true);
+      // The cover box is under a closed panel by default: carried on, it shows.
+      expect(
+        screen.getByRole("button", { name: /Pages, font and color/ }),
+      ).toHaveAttribute("aria-expanded", "true");
+      // And the way back puts every carried setting back.
+      fireEvent.click(screen.getByRole("button", { name: "Use defaults" }));
+      expect(checked(/Box behind the number/)).toBe(false);
+      expect(checked(/Leave the cover unnumbered/)).toBe(false);
+      expect(screen.getByLabelText("First number")).toHaveValue(1);
+    },
+  );
+
+  it(
+    "removing files down to one keeps a continued run's First number",
+    { timeout: TEST_MS },
+    async () => {
+      const onSingle = vi.fn();
+      open([await pdf("a.pdf", 2), await pdf("b.pdf", 2)], { onSingle });
+      tick(/Continue from file to file/);
+      fireEvent.change(screen.getByLabelText("First number"), {
+        target: { value: "50" },
+      });
+      await waitFor(() => expect(rows()[1]).toContain("52 to 53"), {
+        timeout: WAIT_MS,
+      });
+      fireEvent.click(screen.getByRole("button", { name: /Remove b\.pdf/ }));
+      expect(onSingle).toHaveBeenCalledTimes(1);
+      cleanup();
+      await openEditor(onSingle.mock.calls[0]![0] as File, 2);
+      expect(screen.getByLabelText("First number")).toHaveValue(50);
+    },
+  );
+
+  it(
+    "a Bates prefix whose value would change between files is refused before Run",
+    { timeout: TEST_MS },
+    async () => {
+      open([await pdf("a.pdf", 2), await pdf("b.pdf", 1)]);
+      const run = () => screen.getByRole("button", { name: "Number 2 PDFs" });
+      for (const token of ["{pagecount}", "{Total:3}", "{pages}"]) {
+        bates(`${token}-`);
+        await screen.findByText(
+          (text) => text.startsWith(`Take ${token} out of the prefix.`),
+          {},
+          { timeout: WAIT_MS },
+        );
+        expect(run()).toHaveAttribute("aria-disabled", "true");
+      }
+      // Control: the same press runs with a plain prefix.
+      bates("P-");
+      await waitFor(
+        () => expect(run()).not.toHaveAttribute("aria-disabled", "true"),
+        { timeout: WAIT_MS },
+      );
+    },
+  );
+});
+
+describe("one file's Bates result", () => {
+  const result = async (list: string) => {
+    keepCarry({
+      style: "bates",
+      prefix: "S-",
+      digits: 6,
+      format: "{n}",
+      numeral: "arabic",
+      facing: false,
+      skipCover: false,
+      boxed: false,
+      position: "bottom-center",
+      startAt: 1,
+    });
+    await openEditor(await pdf("one.pdf", 6), 6);
+    fireEvent.click(
+      screen.getByRole("button", { name: /Pages, font and color/ }),
+    );
+    if (list) {
+      fireEvent.click(screen.getByRole("radio", { name: "Selected pages" }));
+      fireEvent.change(screen.getByLabelText(/^Pages to number \(/), {
+        target: { value: list },
+      });
+    }
+    fireEvent.click(screen.getByRole("button", { name: /Add page numbers/ }));
+    const text = (
+      await screen.findByText(/numbered · S-/, {}, { timeout: WAIT_MS })
+    ).textContent;
+    cleanup();
+    return text;
+  };
+
+  it(
+    "says which numbers inside its range are on no page",
+    { timeout: TEST_MS },
+    async () => {
+      expect(await result("2-3, 5")).toContain(
+        "S-000002 to S-000005 (S-000004 is on no page), next S-000006",
+      );
+      expect(await result("1, 4-5")).toContain(
+        "S-000001 to S-000005 (S-000002 to S-000003 are on no page), next",
+      );
+      expect(await result("1, 3, 6")).toContain(
+        "S-000001 to S-000006 (3 numbers between them are on no page), next",
+      );
+      // Controls: no gap, nothing said.
+      expect(await result("2-4")).toContain("S-000002 to S-000004, next");
+      expect(await result("")).toContain("S-000001 to S-000006, next");
+      expect(await result("4")).toContain("· S-000004, next S-000005");
     },
   );
 });

@@ -908,7 +908,8 @@ function BatchRow<R>({
       <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-3">
         <span className="min-w-0 flex-1">
           <span className="text-fg block truncate text-sm">{item.name}</span>
-          <span className="text-muted block text-xs">
+          {/* It may hold a typed label (a Bates prefix): one long word. */}
+          <span className="text-muted block text-xs wrap-anywhere">
             <BatchDetail
               item={item}
               runningLabel={runningLabel}

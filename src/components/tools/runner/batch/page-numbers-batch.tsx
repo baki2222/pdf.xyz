@@ -135,6 +135,13 @@ const NUMERAL_OPTIONS = NUMERALS.map((s) => ({
   ),
 }));
 
+/**
+ * A token whose value is one file's page count or one set's last number. In
+ * a Bates prefix it would change from file to file, or in the next set, so
+ * the rows and "the next number" could not say what will be printed.
+ */
+const CHANGING_TOKEN = /\{(?:total|pages|pagecount)(?::\d+)?\}/i;
+
 /** Said when a file's page count is not the one its numbers were given for. */
 export const PAGE_NUMBER_BATCH_CHANGED =
   "This file changed after its pages were counted, so it was not numbered. Add the set again.";
@@ -163,9 +170,9 @@ export function PageNumbersBatch(props: SinglePdfBatch) {
     carry?.position ?? "bottom-center",
   );
   const [startAt, setStartAt] = useState(carry?.startAt ?? 1);
-  const [skipCover, setSkipCover] = useState(false);
+  const [skipCover, setSkipCover] = useState(carry?.skipCover ?? false);
   const [facing, setFacing] = useState(carry?.facing ?? false);
-  const [boxed, setBoxed] = useState(false);
+  const [boxed, setBoxed] = useState(carry?.boxed ?? false);
   const [numeral, setNumeral] = useState<Numeral>(carry?.numeral ?? "arabic");
   const bates = style === "bates";
   const inSequence = bates || continued;
@@ -297,6 +304,9 @@ export function PageNumbersBatch(props: SinglePdfBatch) {
           } catch (error) {
             return errorMessage(error);
           }
+          const changing = bates && CHANGING_TOKEN.exec(prefix);
+          if (changing)
+            return `Take ${changing[0]} out of the prefix. Its value changes from file to file or from set to set, so the numbers would not match.`;
           return (
             numeralRangeProblem(startAt, written) ??
             numeralRangeProblem(plan.last, written)
@@ -328,7 +338,7 @@ export function PageNumbersBatch(props: SinglePdfBatch) {
           if (next === null) return null;
           return (
             <div className="border-line bg-wash rounded-panel flex flex-wrap items-center justify-between gap-3 border px-4 py-3">
-              <p className="text-muted text-sm">
+              <p className={cn("text-muted text-sm", NAME_WRAP)}>
                 The next number in this sequence is{" "}
                 <span className="text-fg font-semibold">{label(next)}</span>.
               </p>
@@ -345,7 +355,7 @@ export function PageNumbersBatch(props: SinglePdfBatch) {
                 })}
               >
                 <ListOrdered className="size-4" aria-hidden />
-                Number more files from {label(next)}
+                Number more files
               </button>
             </div>
           );
@@ -361,14 +371,16 @@ export function PageNumbersBatch(props: SinglePdfBatch) {
       format,
       numeral,
       facing,
+      skipCover: cover,
+      boxed,
       position,
       startAt: from,
     });
   }
-  // Remove left one file: the editor it opens in keeps a Bates run's
+  // Remove left one file: the editor it opens in keeps a sequence's
   // settings, or those carried on from the last run.
   const onSingle = (file: File) => {
-    if (bates || carry) carryOn(startAt);
+    if (inSequence || carry) carryOn(startAt);
     props.onSingle(file);
   };
   return (

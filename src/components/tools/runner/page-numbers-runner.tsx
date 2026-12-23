@@ -182,7 +182,7 @@ export function PageNumbersEditor({
   // format is typed text and is never kept; Start on page and First number
   // belong to one document and are never kept either.
   const [kept] = useState(() => recallOptions("page-numbers"));
-  // "Number more files from …" under a finished batch: its sequence goes on
+  // "Number more files" under a finished batch: its sequence goes on
   // here when the next file comes alone.
   const [carry] = useState(numberingCarry);
   useEffect(() => keepCarry(null), []);
@@ -196,8 +196,11 @@ export function PageNumbersEditor({
   const [startAt, setStartAt] = useState(carry?.startAt ?? 1);
   const [fontSize, setFontSize] = useState(11);
   const [margin, setMargin] = useState<PageNumberMargin>("medium");
-  const [moreOpen, setMoreOpen] = useState(false);
-  const [skipCover, setSkipCover] = useState(false);
+  // Open when a setting inside it was carried on, so it is not out of sight.
+  const [moreOpen, setMoreOpen] = useState(
+    Boolean(carry?.facing || carry?.skipCover),
+  );
+  const [skipCover, setSkipCover] = useState(carry?.skipCover ?? false);
   const [skipLast, setSkipLast] = useState(0);
   const [facing, setFacing] = useState(carry?.facing ?? false);
   const [font, setFont] = useState<StampFontFamily>("helvetica");
@@ -209,7 +212,7 @@ export function PageNumbersEditor({
   const [batesDigits, setBatesDigits] = useState(
     carry?.digits ?? DEFAULT_BATES_DIGITS,
   );
-  const [boxed, setBoxed] = useState(false);
+  const [boxed, setBoxed] = useState(carry?.boxed ?? false);
   const [boxHex, setBoxHex] = useState(DEFAULT_BOX_HEX);
   const [boxOpacity, setBoxOpacity] = useState(100);
   const [numeral, setNumeral] = useState<Numeral>(carry?.numeral ?? "arabic");
@@ -243,6 +246,10 @@ export function PageNumbersEditor({
     if (carry) {
       setStyle("pages");
       setStartAt(1);
+      setNumeral("arabic");
+      setFacing(false);
+      setSkipCover(false);
+      setBoxed(false);
     }
   };
 
@@ -392,16 +399,36 @@ export function PageNumbersEditor({
   };
 
   if (result) {
-    // A Bates run says where it ended and what the next file starts at.
-    const bates = (n: number) => previewPageNumber(template, n, plan.total);
+    // A Bates run says where it ended, which numbers inside its range a
+    // page list left out, and what the next file starts at.
+    const bates = (n: number) =>
+      previewPageNumber(template, n, plan.total, "arabic", pdf.pageCount);
+    const range = (from: number, to: number) =>
+      from === to ? bates(from) : `${bates(from)} to ${bates(to)}`;
+    const first = plan.stamps[0]!.n;
+    const missing = plan.total - first + 1 - numberedCount;
+    const gaps = plan.stamps.flatMap(({ n }, i) => {
+      const after = plan.stamps[i - 1]?.n ?? n;
+      return n - after > 1 ? [[after + 1, n - 1] as const] : [];
+    });
+    const left =
+      gaps.length === 0
+        ? ""
+        : gaps.length === 1
+          ? ` (${range(...gaps[0]!)} ${missing === 1 ? "is" : "are"} on no page)`
+          : ` (${missing} numbers between them are on no page)`;
     const span =
       style === "bates"
-        ? `${bates(plan.stamps[0]!.n)} to ${bates(plan.total)}, next ${bates(plan.total + 1)} · `
+        ? `${range(first, plan.total)}${left}, next ${bates(plan.total + 1)} · `
         : "";
     return (
       <ResultPanel
         title="Page numbers added"
-        summary={`${numberedCount} page${numberedCount === 1 ? "" : "s"} numbered · ${span}${formatBytes(result.byteLength)}`}
+        summary={
+          <span className="wrap-anywhere">
+            {`${numberedCount} page${numberedCount === 1 ? "" : "s"} numbered · ${span}${formatBytes(result.byteLength)}`}
+          </span>
+        }
         onReset={onReset}
         output={outputFile(result, numberedOutputName(pdf.file.name))}
         onAdjust={reset}
@@ -444,7 +471,7 @@ export function PageNumbersEditor({
       <RunnerSection
         title="Format"
         aside={
-          <span className="border-line bg-wash text-muted rounded-tag border px-2.5 py-1 text-xs">
+          <span className="border-line bg-wash text-muted rounded-tag border px-2.5 py-1 text-xs wrap-anywhere">
             Preview: <span className="text-accent">{preview || "—"}</span>
           </span>
         }

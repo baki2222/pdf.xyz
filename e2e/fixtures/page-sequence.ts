@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import JSZip from "jszip";
 import { PDFDocument, StandardFonts } from "pdf-lib";
+import { PDFJS_DOCUMENT_DEFAULTS } from "../../src/lib/pdf/wasm-assets";
 import { fileInput, waitForHydration } from "../helpers";
 
 /**
@@ -65,6 +66,7 @@ export async function readNumbered(bytes: Uint8Array): Promise<ReadPage[]> {
   const dir = dirname(require.resolve("pdfjs-dist/package.json"));
   const task = pdfjs.getDocument({
     data: bytes.slice(),
+    ...PDFJS_DOCUMENT_DEFAULTS,
     useWorkerFetch: false,
     standardFontDataUrl: `${join(dir, "standard_fonts").replaceAll("\\", "/")}/`,
   });

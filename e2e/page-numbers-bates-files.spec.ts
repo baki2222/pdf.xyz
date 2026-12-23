@@ -88,9 +88,8 @@ test("a Bates sequence runs through the files in the order set by drag and by ke
   entries.forEach((e) => expectCentered(e.pages));
 
   // The next file carries on from the last number used.
-  await page
-    .getByRole("button", { name: `Number more files from ${A(10)}` })
-    .click();
+  await expect(page.getByText("The next number in this")).toContainText(A(10));
+  await page.getByRole("button", { name: "Number more files" }).click();
   await page
     .locator('input[type="file"]')
     .first()
