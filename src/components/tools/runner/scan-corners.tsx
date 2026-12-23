@@ -283,7 +283,7 @@ export function ScanCorners({
                   aria-label={CORNER_NAMES[i]}
                   aria-describedby={hintId}
                   data-corner={i}
-                  className="absolute grid h-11 w-11 place-items-center rounded-full"
+                  className="rounded-ctl absolute grid h-11 w-11 place-items-center"
                   style={{
                     left: `${p.x * 100}%`,
                     top: `${p.y * 100}%`,

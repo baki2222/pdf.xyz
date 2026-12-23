@@ -195,6 +195,14 @@ const FULL: { file: string; count: number; reason: string }[] = [
     reason:
       "colour dot inside each Ink colour swatch: a sample of the ink, not a pill or a round button",
   },
+  {
+    // Added 2026-12-23 (audit scan-to-pdf#1): the button around it keeps
+    // rounded-ctl, as the ink swatch's does.
+    file: "src/components/tools/runner/scan-corners.tsx",
+    count: 1,
+    reason:
+      "position dot of each corner handle: a hollow ring that marks one point of the photo and lets the paper's corner show through",
+  },
 ];
 
 /** Verbatim strings that shipped on main (34bb612c and earlier), one per arm. */
