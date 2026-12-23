@@ -43,7 +43,7 @@ async function orRefused(work: () => Promise<TaskResult>): Promise<TaskResult> {
   }
 }
 
-/** JSON as the job's file: a result line has a limit, a page list has none. */
+/** JSON as the job's file: a page list can be longer than a result line. */
 const asFile = (value: unknown): TaskResult => ({
   value: "json",
   output: new TextEncoder().encode(JSON.stringify(value)),
@@ -104,9 +104,25 @@ const TASKS: Required<IsolatedTasks> = {
   },
   "signature-inspect": (input) =>
     orRefused(async () => {
-      const { signatureRequestDeps } =
-        await import("../request-signatures/native");
-      return asFile(await signatureRequestDeps().inspect!(input()));
+      const [
+        { signatureRequestDeps },
+        { isOwnFieldName },
+        { SIGNATURE_GEOMETRY_LIMITS, TOO_MANY_PAGES_TO_SIGN },
+      ] = await Promise.all([
+        import("../request-signatures/native"),
+        import("../request-signatures/engine"),
+        import("../request-signatures/limits"),
+      ]);
+      const geometry = await signatureRequestDeps().inspect!(input());
+      // The daemon parses this answer itself, so it is small by what is in
+      // it: a field's name is the document's own text and has no limit.
+      const fieldNames = (geometry.fieldNames ?? []).filter(isOwnFieldName);
+      if (
+        geometry.pageSizes.length > SIGNATURE_GEOMETRY_LIMITS.maxPages ||
+        fieldNames.length > SIGNATURE_GEOMETRY_LIMITS.maxFieldNames
+      )
+        throw new PdfEngineError(TOO_MANY_PAGES_TO_SIGN);
+      return asFile({ ...geometry, fieldNames });
     }),
   "signature-place": (input, { fields }) =>
     orRefused(async () => {
@@ -126,7 +142,15 @@ const TASKS: Required<IsolatedTasks> = {
       import("../pdf-archive/docinfo-xmp"),
       import("../pdf-archive/pdfa-markers"),
     ]);
-    const output = await rewriteDocInfo(input(), info);
+    const pdf = input();
+    let output;
+    try {
+      output = await rewriteDocInfo(pdf, info);
+    } catch {
+      // Its answer for a file it cannot write into, which the caller then
+      // keeps as it was. A throw here would read as this process's death.
+      return { value: "unwritable" };
+    }
     return {
       value: expected ? await inspectPdfAMarkers(output, expected) : null,
       output,

@@ -26,7 +26,7 @@ import {
 } from "./docinfo";
 import { rewriteDocInfo } from "./docinfo-xmp";
 import type { PdfAExpectedId, PdfAMarkerReport } from "./pdfa-markers";
-import { ReadStoppedError } from "../isolate/stopped";
+import { ReaderCrashedError, ReadStoppedError } from "../isolate/stopped";
 import { QPDF_EXIT_ERROR, QPDF_EXIT_WARNINGS } from "../qpdf-exit";
 import {
   AttemptAbortedError,
@@ -580,7 +580,10 @@ export function createNativeGhostscriptPdfARunner(
             rethrowIfAttemptAbort(error);
             // The check below would read the same bytes, to the same limit.
             if (error instanceof ReadStoppedError) throw error;
-            // No XMP packet, or a file pdf-lib cannot reopen: Ghostscript's
+            // The writer died and never answered. Handing the file over
+            // would lose the title and the author without a word: retried.
+            if (error instanceof ReaderCrashedError) throw error;
+            // It answered that it cannot: no XMP packet, or a file pdf-lib cannot reopen: Ghostscript's
             // output stands, with the fields it kept.
           }
         }

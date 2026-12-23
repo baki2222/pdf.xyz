@@ -166,6 +166,35 @@ export function pdfParseReach(options: {
     return found;
   };
 
+  /**
+   * What `x["key"]` means. The key is read by its type, so a constant that
+   * holds the word is the word; a key that could be any string means every
+   * parser `x` has.
+   */
+  const keyed = (owner: TS.Expression, key: TS.Expression) => {
+    const type = checker.getApparentType(checker.getTypeAtLocation(owner));
+    const at = checker.getTypeAtLocation(key);
+    const parts = at.isUnion() ? at.types : [at];
+    const symbols: TS.Symbol[] = [];
+    for (const part of parts)
+      if (part.isStringLiteral()) {
+        const one = checker.getPropertyOfType(type, part.value);
+        if (one) symbols.push(one);
+      } else if (part.flags & (ts.TypeFlags.String | ts.TypeFlags.Any))
+        symbols.push(
+          ...checker
+            .getPropertiesOfType(type)
+            .filter((s) => (s.declarations ?? []).some((d) => parserOf(d))),
+        );
+    return symbols.flatMap(
+      (symbol) =>
+        (symbol.flags & ts.SymbolFlags.Alias
+          ? checker.getAliasedSymbol(symbol)
+          : symbol
+        ).declarations ?? [],
+    );
+  };
+
   const parserOf = (declaration: TS.Declaration): string | null => {
     const file = declaration.getSourceFile().fileName;
     const named = declaration as { name?: TS.Node };
@@ -195,8 +224,24 @@ export function pdfParseReach(options: {
     onUnit: (unit: Unit) => void,
     onParser: (name: string) => void,
   ): void => {
+    const follow = (declarations: readonly TS.Declaration[]): void => {
+      for (const declaration of declarations) {
+        const parser = parserOf(declaration);
+        if (parser) onParser(parser);
+        else if (ours.has(declaration.getSourceFile())) {
+          const unit = holder(declaration);
+          if (unit) onUnit(unit);
+        }
+      }
+    };
     const visit = (at: TS.Node): void => {
       if (isTypeOnly(at)) return;
+      if (ts.isElementAccessExpression(at)) {
+        const key = at.argumentExpression;
+        if (ts.isStringLiteralLike(key) && key.text === "getDocument")
+          onParser("getDocument");
+        follow(keyed(at.expression, key));
+      }
       if (
         ts.isBinaryExpression(at) &&
         at.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken
@@ -224,15 +269,7 @@ export function pdfParseReach(options: {
         // pdf.js is loaded untyped in places, so by its name as well.
         if (at.text === "getDocument" && !ts.isImportSpecifier(at.parent))
           onParser("getDocument");
-        for (const declaration of meaning(at)) {
-          const parser = parserOf(declaration);
-          if (parser) onParser(parser);
-          else if (ours.has(declaration.getSourceFile())) {
-            const unit = holder(declaration);
-            if (unit) onUnit(unit);
-          }
-        }
-        return;
+        return follow(meaning(at));
       }
       ts.forEachChild(at, visit);
     };

@@ -593,19 +593,21 @@ one process that actually drains the queue; the Next.js app never becomes it.
 - **It refuses to fake work.** With no drainable queue + storage the daemon exits `2`
   (not configured); a processor with no runner (OCR, or `deep` compression with no
   native engine) fails the job honestly (`not_implemented`) — it never fabricates a
-  completion. **Lossless compression always completes** (pure-JS repack, no extra
-  dependencies); **deep image compression completes only when a native engine is
+  completion. **Lossless compression needs no extra dependency** (a pure-JS
+  repack), only a worker that can start the process it reads a PDF in; where none can
+  start, every Compress job fails as `not_implemented`; **deep image compression completes only when a native engine is
   installed on the worker host** (see the next bullet).
 - **Install a native engine for deep compression (Phase 17).** The daemon's
   compression processor auto-detects **Ghostscript (`gs`), qpdf, or mutool** on the
   worker's `PATH` and runs the first it finds — so the worker **container image** must
   ship one for `deep` jobs to complete (e.g. `apt-get install -y ghostscript` in the
-  worker Dockerfile). Lossless needs nothing. Native compression can be tuned or hard-
+  worker Dockerfile). Lossless needs no engine. Native compression can be tuned or hard-
   disabled with the `PDFXYZ_NATIVE_COMPRESSION` / `PDFXYZ_COMPRESSION_*` server-side
   variables (presence/shape only; never `NEXT_PUBLIC_`); see the compression-engine
   config (`src/lib/workers/compression/native-config.ts`).
 - **Verify the deep engine with the health signal.** Alongside `readiness`, the daemon
-  emits a content-free `compression_health` line — `{ lossless: true, deep, engines }`.
+  emits a content-free `compression_health` line — `{ lossless, deep, engines }`.
+  `lossless` is `false` only where the worker cannot start the process it reads a PDF in.
   This is **distinct from `drainable`**: a worker can be drainable yet lossless-only.
   Smoke-test the image with `pnpm worker:daemon --dry-run-status` and confirm
   `compression_health.deep` is `true` (and `engines` lists your installed engine)

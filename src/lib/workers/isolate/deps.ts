@@ -44,7 +44,10 @@ import type {
   PdfGeometry,
   SignatureRequestDeps,
 } from "../request-signatures/engine";
-import { SIGNATURE_REQUEST_LIMITS } from "../request-signatures/limits";
+import {
+  SIGNATURE_GEOMETRY_LIMITS,
+  SIGNATURE_REQUEST_LIMITS,
+} from "../request-signatures/limits";
 import {
   TABLES_FAILED,
   TABLES_OUT_OF_MEMORY,
@@ -391,11 +394,11 @@ export function isolatedSignatureRequestDeps(
     limits,
     inspect: inChild(async (bytes, signal) => {
       const file = orRefusal(
-        await answered(
-          { task: "signature-inspect", args: {} },
-          bytes,
-          run(env, seams, signal),
-        ),
+        await answered({ task: "signature-inspect", args: {} }, bytes, {
+          ...run(env, seams, signal),
+          // Parsed below on this thread. The child keeps under it.
+          maxOutputBytes: SIGNATURE_GEOMETRY_LIMITS.maxBytes,
+        }),
       );
       return fieldsOf<PdfGeometry>(JSON.parse(new TextDecoder().decode(file)), {
         pageCount: "number",
@@ -444,6 +447,9 @@ export function isolatedGhostscriptSeams(
         pdf,
         run(env, seams, signal),
       );
+      // As `rewriteDocInfo` throws; the runner keeps Ghostscript's file.
+      if (outcome.value === "unwritable")
+        throw new Error("the document properties cannot be written");
       return {
         bytes: fileOf(outcome),
         ...(outcome.value === null

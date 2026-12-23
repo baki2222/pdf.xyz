@@ -5,7 +5,7 @@
  * secure-worker capability.
  *
  * It changes none of the engine's honesty guarantees. `lossless` is a genuine
- * pdf-lib structural repack (always available). `deep` requires a native engine
+ * pdf-lib structural repack (no engine needed). `deep` requires a native engine
  * (Ghostscript/qpdf/mutool); when none is installed the processor returns a typed
  * `not_implemented` failure — never a fabricated smaller file. The native
  * dependencies are injected (the same {@link CompressionDeps} the engine takes),

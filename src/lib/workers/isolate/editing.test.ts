@@ -13,9 +13,10 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { PDFDocument, StandardFonts } from "pdf-lib";
+import { PDFDocument, PDFName, PDFString, StandardFonts } from "pdf-lib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { epub2Book } from "@/tests/epub-fixtures";
+import { MAX_REQUEST_SIGNERS } from "@/lib/jobs/request-signatures";
 import { PdfEngineError } from "@/lib/pdf/engine";
 import {
   quarterlyTablePdf,
@@ -33,9 +34,18 @@ import { checkOwnerPassword, readEncryption } from "../ocr-owner-password";
 import { readBothDocInfos } from "../pdf-archive/docinfo";
 import { rewriteDocInfo } from "../pdf-archive/docinfo-xmp";
 import { runPdfToPdfA } from "../pdf-archive/engine";
+import { createNativeGhostscriptPdfARunner } from "../pdf-archive/native";
+import { resolveNativePdfArchiveConfig } from "../pdf-archive/native-config";
 import { inspectPdfAMarkers } from "../pdf-archive/pdfa-markers";
 import { compressionJobError } from "../processor/compression";
-import { runSignatureRequest } from "../request-signatures/engine";
+import {
+  isOwnFieldName,
+  runSignatureRequest,
+} from "../request-signatures/engine";
+import {
+  SIGNATURE_GEOMETRY_LIMITS,
+  TOO_MANY_PAGES_TO_SIGN,
+} from "../request-signatures/limits";
 import { signatureRequestDeps } from "../request-signatures/native";
 import { stampTranslation } from "../translate/pdf-render";
 import {
@@ -324,7 +334,7 @@ describe("a refusal keeps its words and its code", () => {
 
   it("a field value the form's font cannot draw", async () => {
     const doc = await PDFDocument.load(await formPdf());
-    const { PDFHexString, PDFName } = await import("pdf-lib");
+    const { PDFHexString } = await import("pdf-lib");
     const field = doc.getForm().getTextField("Signer1-Text-1");
     field.acroField.dict.set(PDFName.of("V"), PDFHexString.fromText("বাংলা"));
     for (const widget of field.acroField.getWidgets())
@@ -337,6 +347,143 @@ describe("a refusal keeps its words and its code", () => {
     expect(b).toMatchObject({ ok: false, kind: "invalid_request" });
     expect(a).toEqual(b);
   }, 60_000);
+});
+
+describe("what the daemon has to parse of a signature request", () => {
+  const { inspect } = isolatedSignatureRequestDeps(env);
+
+  /** A form whose boxes have long names, and one with a name of ours. */
+  async function boxes(parent: string, kids: string[]): Promise<Uint8Array> {
+    const doc = await PDFDocument.create();
+    doc.addPage([300, 300]);
+    const { context } = doc;
+    const group = context.obj({ T: PDFString.of(parent) });
+    const at = context.register(group);
+    const text = (name: string, more = {}) =>
+      context.register(
+        context.obj({
+          FT: "Tx",
+          Subtype: "Widget",
+          Rect: [0, 0, 50, 20],
+          T: PDFString.of(name),
+          ...more,
+        }),
+      );
+    group.set(
+      PDFName.of("Kids"),
+      context.obj(kids.map((name) => text(name, { Parent: at }))),
+    );
+    doc.catalog.set(
+      PDFName.of("AcroForm"),
+      context.obj({ Fields: [at, text("Signer1-Signature-1")] }),
+    );
+    return doc.save();
+  }
+
+  it("is only the names it could give a box itself", async () => {
+    const bytes = await boxes(
+      "p".repeat(20_000),
+      Array.from({ length: 400 }, (_, n) => `k${n}`),
+    );
+    // Health: the file does hold the others.
+    const all = (await signatureRequestDeps().inspect!(bytes)).fieldNames!;
+    expect(all).toHaveLength(401);
+    expect(all.join("").length).toBeGreaterThan(8_000_000);
+    expect(bytes.byteLength).toBeLessThan(50_000);
+    expect((await inspect!(bytes)).fieldNames).toEqual(["Signer1-Signature-1"]);
+    // And the box asked for still takes the next number.
+    const run = await runSignatureRequest(
+      bytes,
+      request(),
+      isolatedSignatureRequestDeps(env),
+    );
+    if (!run.ok) throw new Error(run.message);
+    const JSZip = (await import("jszip")).default;
+    const manifest = await (
+      await JSZip.loadAsync(run.output)
+    )
+      .file("manifest.json")!
+      .async("string");
+    expect(JSON.parse(manifest).fields[0].name).toBe("Signer1-Signature-2");
+  }, 60_000);
+
+  it("knows every name the engine gives, and no other", async () => {
+    const given: string[] = [];
+    const types = ["signature", "initials", "date", "text"];
+    const { signers, fields } = request() as unknown as {
+      signers: object[];
+      fields: object[];
+    };
+    await runSignatureRequest(
+      new Uint8Array(1),
+      {
+        ...(request() as object),
+        signers: Array(MAX_REQUEST_SIGNERS).fill(signers[0]),
+        fields: Array.from({ length: 48 }, (_, n) => ({
+          ...fields[0],
+          signer: n % MAX_REQUEST_SIGNERS,
+          type: types[n % 4],
+        })),
+      } as never,
+      {
+        inspect: async () => ({
+          pageCount: 1,
+          pageSizes: [{ width: 100, height: 100 }],
+        }),
+        place: async (_, placed) => {
+          given.push(...placed.map(({ name }) => name));
+          return new Uint8Array(1);
+        },
+      },
+    );
+    expect(given).toHaveLength(48);
+    expect(given.filter((name) => !isOwnFieldName(name))).toEqual([]);
+    for (const name of [
+      "a",
+      "Signer1-Signature-0",
+      "Signer1-Signature-01",
+      "a.Signer1-Text-1",
+      "Signer1-Text-1.b",
+      `Signer1-Text-${"9".repeat(60_000)}`,
+    ])
+      expect(isOwnFieldName(name), name.slice(0, 30)).toBe(false);
+  });
+
+  it("is refused for good, in words, when there is too much of it", async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([300, 300]);
+    // One page, named over and over by the page tree.
+    const { maxPages } = SIGNATURE_GEOMETRY_LIMITS;
+    doc.catalog
+      .Pages()
+      .set(
+        PDFName.of("Kids"),
+        doc.context.obj(Array(maxPages + 1).fill(page.ref)),
+      );
+    const bytes = await doc.save();
+    expect(
+      await runSignatureRequest(
+        bytes,
+        request(),
+        isolatedSignatureRequestDeps(env),
+      ),
+    ).toEqual({
+      ok: false,
+      kind: "invalid_request",
+      message: TOO_MANY_PAGES_TO_SIGN,
+    });
+  }, 120_000);
+
+  it("fits the size the daemon allows, at the most it may hold", () => {
+    const { maxPages, maxFieldNames, maxBytes } = SIGNATURE_GEOMETRY_LIMITS;
+    const page = { width: 1234.5678901234567e-10, height: -1 / 3e-7 };
+    const name = "Signer999-Signature-999999999";
+    expect(isOwnFieldName(name)).toBe(true);
+    const bytes =
+      (JSON.stringify(page).length + 24) * maxPages +
+      (JSON.stringify(name).length + 1) * maxFieldNames;
+    expect(bytes).toBeLessThan(maxBytes);
+  });
 });
 
 describe("a read that has to be ended", () => {
@@ -467,6 +614,67 @@ describe("a read that has to be ended", () => {
         inspectOutput: isolatedPdfAInspector(env, seams),
       }),
     ).toMatchObject({ ok: false, kind: "failed", reason: "transient" });
+  }, 60_000);
+
+  /** PDF to PDF/A, Ghostscript aside: only the writer of the title differs. */
+  const converted = async (output: Uint8Array, seams: object) => {
+    const doc = await PDFDocument.create();
+    doc.addPage([100, 100]);
+    doc.setTitle("বার্ষিক প্রতিবেদন");
+    return runPdfToPdfA(await doc.save(), {
+      ghostscript: createNativeGhostscriptPdfARunner(
+        {
+          ...resolveNativePdfArchiveConfig({}),
+          enabled: true,
+          qpdfBinary: "/no/qpdf",
+        },
+        {
+          ...isolatedGhostscriptSeams(env),
+          rewriteDocInfo: isolatedGhostscriptSeams(env, seams).rewriteDocInfo,
+          exec: async () => ({ code: 0, timedOut: false }),
+          fs: {
+            mkdtemp: async () => "/tmp/none",
+            writeFile: async () => {},
+            readFile: async () => output,
+            rm: async () => {},
+          },
+        },
+      ),
+      inspectOutput: isolatedPdfAInspector(env),
+    });
+  };
+
+  it("PDF to PDF/A never hands over a file whose title was lost to a crash", async () => {
+    const pdf = await gsLikePdfA();
+    // Still a good PDF/A, so only the writer's death can fail this job.
+    const exits = new Uint8Array([
+      ...pdf,
+      ...new TextEncoder().encode("%JOB:exit"),
+    ]);
+    expect(await converted(exits, { entry: ENTRY })).toMatchObject({
+      ok: false,
+      kind: "failed",
+      reason: "transient",
+    });
+    // Control: the same bytes and the real writer.
+    const whole = await converted(exits, {});
+    expect(whole).toMatchObject({ ok: true });
+    if (!whole.ok) return;
+    const { carried, widened } = await readBothDocInfos(whole.output);
+    expect({ ...carried, ...widened }.Title).toBe("বার্ষিক প্রতিবেদন");
+  }, 60_000);
+
+  it("a file the title cannot be written into is an answer, not a crash", async () => {
+    const plain = await quarterlyTablePdf();
+    const { rewriteDocInfo: apart } = isolatedGhostscriptSeams(env);
+    const error = await apart(plain, { Title: "One" }).catch((e) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(ReaderCrashedError);
+    // So the job goes on with Ghostscript's file, and is judged by what it is.
+    expect(await converted(plain, {})).toMatchObject({
+      ok: false,
+      reason: "not_pdfa",
+    });
   }, 60_000);
 
   it("a lost attempt ends the read and is nobody's failure", async () => {

@@ -254,7 +254,7 @@ export function engineReadiness(snapshot: WorkerMetricsSnapshot): {
   });
   if (series.length === 0) return { status: "unknown", deep: null };
   const deep = series.some((s) => s.labels.available === "true");
-  // Lossless repack is always available; lacking a native deep engine is a
+  // Lossless repack needs no native engine; lacking a native deep engine is a
   // documented degraded state (deep jobs fail honestly), not a hard breach.
   return { status: deep ? "ok" : "warn", deep };
 }
@@ -571,7 +571,7 @@ export function evaluateSlos(
           : "lossless-only",
     threshold: "deep engine present",
     detail:
-      "Compression engine health: lossless repack is always available; deep image compression needs a native engine (its absence is degraded, not a breach).",
+      "Compression engine health: lossless repack needs no native engine; deep image compression needs one (its absence is degraded, not a breach).",
   });
 
   const drift = lifecycleDrift(snapshot);

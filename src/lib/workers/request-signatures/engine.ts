@@ -206,6 +206,17 @@ function fieldName(
   return `Signer${signerOrder}-${FIELD_TYPE_LABEL[type]}-${seq}`;
 }
 
+const OWN_NAME = new RegExp(
+  `^Signer[1-9][0-9]{0,2}-(?:${Object.values(FIELD_TYPE_LABEL).join("|")})-[1-9][0-9]{0,8}$`,
+);
+
+/**
+ * Could {@link fieldName} ever make this name? The names already in a PDF
+ * matter to this engine only then, so a child sends back no others: a field
+ * name is the document's own text, and has no limit of its own.
+ */
+export const isOwnFieldName = (name: string): boolean => OWN_NAME.test(name);
+
 /**
  * Run the full signature-request flow honestly: reject oversized input before
  * touching the preparer, fail as `unsupported` when no preparer is wired, as

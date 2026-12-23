@@ -175,6 +175,39 @@ describe("the daemon's own thread", () => {
     expect(found.join("\n")).toMatch(/from src\/lib\/pdf\/page-count\.ts/);
   }, 120_000);
 
+  it("CONTROL: a parser taken by a key in brackets is seen", () => {
+    const ways: Record<string, string> = {
+      byWord: '() => Lib["load"](new Uint8Array())',
+      byConstant: "() => Lib[LOAD](new Uint8Array())",
+      byAnyKey: "(key: string) => Lib[key as string]",
+      byModule: '() => lib["PDFDocument"]["load"](new Uint8Array())',
+      // No parser: must stay quiet.
+      byOther: '() => Lib["create"]()',
+    };
+    const engine = "src/lib/workers/processor/compression.ts";
+    const before = "export function createCompressionProcessor(";
+    const found = reach(
+      mutant(
+        engine,
+        before,
+        `import * as lib from "pdf-lib";
+import { PDFDocument as Lib } from "pdf-lib";
+const LOAD = "load";
+${Object.entries(ways)
+  .map(([name, code]) => `const ${name} = ${code};`)
+  .join("\n")}
+void [${Object.keys(ways).join(", ")}];
+${before}`,
+      ),
+    ).findings;
+    expect(found.map((f) => [f.parser, f.path.at(-1)]).sort()).toEqual(
+      ["byAnyKey", "byConstant", "byModule", "byWord"].map((name) => [
+        "PDFDocument.load",
+        `${engine}#${name}`,
+      ]),
+    );
+  }, 120_000);
+
   it("CONTROL: a builder the runtime stops using is seen", () => {
     const found = problems(
       reach(

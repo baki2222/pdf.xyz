@@ -10,7 +10,7 @@
  *  - object storage comes from {@link createS3ExecutorStorage} (genuine signed
  *    byte I/O) when S3/R2 is configured, else `null`;
  *  - the processor registry is built with a live native-engine probe, so
- *    compression's lossless repack is always available and its deep path plus OCR
+ *    compression's lossless repack needs no engine and its deep path plus OCR
  *    light up only when a real engine/runner is present — never faked.
  *
  * An executor is returned ONLY when the queue is drainable AND storage is
@@ -201,8 +201,8 @@ export interface WorkerRuntime {
   /** Presence-only provider/daemon readiness for logging and `--dry-run-status`. */
   readiness: DaemonReadiness;
   /**
-   * Presence-only compression-engine health (lossless always; deep only with a
-   * native engine). Reported even when the runtime is not drainable, so a smoke
+   * Presence-only compression-engine health (lossless wherever a PDF can be
+   * read; deep only with a native engine). Reported even when the runtime is not drainable, so a smoke
    * check can distinguish "no queue/storage" from "no deep engine".
    */
   compression: CompressionEngineHealth;

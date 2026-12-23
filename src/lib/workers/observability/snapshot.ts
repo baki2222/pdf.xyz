@@ -1916,8 +1916,8 @@ export function buildWorkerOperationsSnapshot(
 
 /**
  * Derive the injected {@link EngineHealthInput} from probed native tools — the lean,
- * node-free counterpart of the runtime's `deriveCompressionHealth`. Lossless repack is
- * always available (pure-JS); deep requires a native engine. Names engines by binary
+ * node-free counterpart of the runtime's `deriveCompressionHealth`. Lossless repack
+ * needs no native engine (pure-JS); deep requires a native engine. Names engines by binary
  * name only. Returns `undefined` when nothing was probed, so the engine facet stays
  * honestly `unknown` (the web can't see a separate worker image's engines).
  */

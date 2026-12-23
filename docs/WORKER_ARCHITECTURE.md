@@ -30,7 +30,7 @@ Phase 6 added the **contract layer** for those workers. Phase 7 adds the first r
 | Atomic queue transitions (Lua compare-and-set)                            | Implemented in `src/lib/workers/queue/redis-scripts.ts` — every worker-owned transition is a server-side `EVAL` CAS on status + lease attempt (Phase 21)                                                                         |
 | Worker-side S3/R2 executor storage (byte I/O)                             | Implemented in `src/lib/workers/executor/s3-storage.ts`                                                                                                                                                                          |
 | Worker daemon runner (drains queue → executor → storage)                  | Implemented in `src/lib/workers/daemon/` + `scripts/worker-daemon.ts` (out-of-band; run via `pnpm worker:daemon`)                                                                                                                |
-| Native/lossless compression worker path (daemon completes `compress-pdf`) | Proven end-to-end over the S3 seam in `src/lib/workers/daemon/native-compression.integration.test.ts` — lossless always; deep with a native engine — plus a `compression_health` readiness distinct from drainability (Phase 17) |
+| Native/lossless compression worker path (daemon completes `compress-pdf`) | Proven end-to-end over the S3 seam in `src/lib/workers/daemon/native-compression.integration.test.ts` — lossless; deep only where an engine exists — plus a `compression_health` readiness distinct from drainability (Phase 17) |
 
 The API route handlers stay thin: they validate shape, limits, MIME types, safe URL inputs, and tool eligibility, then **delegate to the worker adapter** selected for the current environment. By default the adapter answers honestly that no backend is configured; nothing is ever faked.
 
@@ -50,7 +50,7 @@ The API route handlers stay thin: they validate shape, limits, MIME types, safe 
 
 Enabled only with `PDFXYZ_WORKER_MODE=local-dev`, this is a real, in-process worker for developing the compression pipeline end to end — reserve slot → upload → job → download — without object storage or a queue. It is **not** production infrastructure (in-memory, single-instance, lost on restart), but it is honest:
 
-- **Two profiles.** `lossless` is a genuine structural repack via pdf-lib (always available). `deep` is image downsampling / re-encoding and genuinely requires a native engine — **Ghostscript, qpdf, or mutool**. The engine (`src/lib/workers/compression/engine.ts`) probes for these by _presence on PATH_ and picks the first available.
+- **Two profiles.** `lossless` is a genuine structural repack via pdf-lib (no native engine needed; it runs wherever the worker can start the process it reads a PDF in). `deep` is image downsampling / re-encoding and genuinely requires a native engine — **Ghostscript, qpdf, or mutool**. The engine (`src/lib/workers/compression/engine.ts`) probes for these by _presence on PATH_ and picks the first available.
 - **No fake success.** If `deep` is requested and no native engine is installed, the job is recorded as **`failed`** with a typed `not_implemented` error and docs guidance — never a dummy “completed” file. Invalid PDFs fail as `unprocessable_entity`; engine crashes as a retryable `internal_error`.
 - **Dev transport.** Bytes are uploaded to `PUT /api/uploads/local/:fileId` and outputs are fetched from `GET /api/artifacts/local/:artifactId`. Both endpoints are inert (`503`) unless local-dev mode is on, so the production build and e2e suite are unaffected.
 - **Guarded downloads (Phase 38).** Every fetch flows through the pure retrieval-access layer (`src/lib/workers/artifacts/access.ts`) before a byte is streamed. It validates the opaque handle shape, has the store report the artifact's lifecycle (`live`/`expired`/`deleted`/`absent` — a bounded delete tombstone distinguishes an explicit delete from an unknown handle), confirms the owning job completed, and — when the manifest gate recorded a content-free provenance manifest at publish (the shipped default) — re-validates that manifest against the actual bytes (recognized downloadable kind, coherent content-type, resolved retention class, matching byte count). A pass streams the bytes with safe, deterministic, **generated** headers: a canonical `Content-Type`, an `attachment` `Content-Disposition` whose filename is generated from the output kind/tool (never the stored/user name), `Content-Length`, `Cache-Control: private, no-store`, and `X-Content-Type-Options: nosniff`. A failure returns one of a closed set of content-free reasons (`malformed_handle`, `storage_unavailable`, `policy_unavailable`, `not_found`, `deleted`, `not_ready`, `expired`, `job_mismatch`, `missing_manifest`, `invalid_manifest`, `unsupported_kind`, `empty_artifact`) mapped to a safe status (`expired`/`deleted` → `410 gone`; `not_found`/`missing_manifest` → `404`; fail-closed infra → `503`) and no bytes. Every decision also derives a content-free retrieval receipt + metric (`retrieval-receipt.ts` / `retrieval-metrics.ts`), both emitted through OPTIONAL sinks that default to none. It is a bounded structural + lifecycle check only — **not authentication, not authorization**, malware scanning, sanitization, or a deletion proof: possession of the unguessable opaque handle is the capability, and the optional `?job=` binding is a caller-opted integrity cross-check (a false claim is `job_mismatch`/`403`), never access control. This local-dev route does not run in production — its storage-backed counterpart does (below).
@@ -254,7 +254,7 @@ the app spins up no worker; only `pnpm worker:daemon` does.
 **What it wires.** `resolveWorkerRuntime(env)` builds a drainable `ClaimableQueue`
 (the real Redis broker via the existing factory), a worker-side `ExecutorStorage`,
 and a processor registry (with a live native-engine probe, so compression lossless is
-always available while deep/OCR light up only with a real engine/runner), then
+available wherever a PDF can be read, and deep/OCR light up only with a real engine/runner), then
 constructs `createWorkerExecutor(...)`. It returns an executor **only** when the queue
 is drainable _and_ storage is configured; otherwise it reports honestly why not, and
 the CLI exits `2` (not configured) instead of pretending to process.
@@ -327,7 +327,13 @@ out, whose files this worker makes itself.
   ceiling.
 - **What the job becomes.** Past the time or the memory limit: a final failure, never
   retried, each in its own words. A crash we cannot explain, a full disk, or no file
-  descriptor left to start a child with: retryable, as before.
+  descriptor left to start a child with: retryable, as before. That holds for the write of
+  a PDF/A's title too: a writer that dies fails the attempt, and the file is not handed
+  over without its title.
+- **What the daemon still parses** is the child's answer, so an answer is kept small by
+  what is in it. For a signature request the child sends the page sizes and only those
+  field names the tool could give a box itself, 100,000 of each at most
+  (`request-signatures/limits.ts`); a PDF with more is refused in words.
 - **What crosses.** One JSON line each way and the files in a private folder that the
   daemon removes on every path. The line has no field for a password or the job's option
   bag. It does carry the words a read has to write: a signature box's name and label, the
@@ -362,8 +368,9 @@ built and adds a health distinction. `resolveWorkerRuntime` already wires the Ph
 compression processor with a live native-engine probe (`isolatedCompressionDeps()`), so a
 deployed daemon completes real `compress-pdf` jobs end-to-end:
 
-- **Lossless always completes** — a genuine pure-JS pdf-lib structural repack, no
-  native dependency.
+- **Lossless needs no native engine**: a genuine pure-JS pdf-lib structural repack. It
+  does need the process a PDF is read in; where none can start, every Compress job fails
+  as `not_implemented` and the processor reports itself not ready.
 - **Deep completes when a native engine is installed** — the processor auto-detects
   Ghostscript / qpdf / mutool on the worker's `PATH` and runs the first available; with
   none installed, `deep` stays honestly `not_implemented` and only lossless runs.
@@ -377,7 +384,7 @@ modes (`src/lib/workers/daemon/native-compression.integration.test.ts`). A job r
 the bucket; a `deep` job with no engine writes no artifact and never completes.
 
 The daemon also reports a presence-only **compression-engine health**
-(`WorkerRuntime.compression` → the CLI's `compression_health` line): `{ lossless: true,
+(`WorkerRuntime.compression` → the CLI's `compression_health` line): `{ lossless,
 deep, engines }`, **distinct from `daemon.drainable`**. Drainability is about queue +
 storage; this is about whether _this worker image_ can do deep compression. An operator
 smoke-tests it with `pnpm worker:daemon --dry-run-status` (see DEPLOYMENT.md). Worker
@@ -489,7 +496,7 @@ dependencies are injected — so it is reused unchanged by the synchronous local
 adapter and the async executor, and unit-tested without a binary.
 
 - **Compression** (`compression.ts`) wraps the existing engine behind the
-  contract; lossless is always available, deep still fails honestly with
+  contract; lossless is available wherever a PDF can be read, deep still fails honestly with
   `not_implemented` when no native engine is installed. The local-dev adapter now
   dispatches through this exact processor, so the adapter and the executor cannot
   drift in how work runs or how failures are classified.
@@ -826,7 +833,7 @@ asserts that state to the readiness facet). `verified` is _evidence_ the daemon 
 | ------------ | --------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | storage      | S3/R2 configured                                    | a worker can read inputs / write artifacts                                                   |
 | queue        | claimable broker configured                         | a worker can claim/complete                                                                  |
-| engine       | native engine installed (injected probe)            | lossless always; deep needs a binary                                                         |
+| engine       | native engine installed (injected probe)            | lossless needs none; deep needs a binary                                                     |
 | lifecycle    | operator-declared `validated`                       | else `degraded`/`unknown` — never assumed                                                    |
 | malware-scan | optional ClamAV clamd endpoint configured (`ready`) | `not-configured`/`disabled` when off; `unavailable` (degraded) if selected-but-misconfigured |
 | ocr          | **never** — not implemented in this build           | reuses the OCR capability detail                                                             |
