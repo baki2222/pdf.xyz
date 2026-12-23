@@ -703,3 +703,5 @@ function InfoTile({
     </div>
   );
 }
+
+export default ComparePdfRunner;

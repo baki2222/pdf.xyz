@@ -318,6 +318,11 @@ export interface NativeOcrArgsContext {
    * (`--rotate-pages`, at {@link OCR_ROTATE_PAGES_THRESHOLD}). OCRmyPDF only.
    */
   rotatePages: boolean;
+  /**
+   * Recognize a cleaned copy of each page (`--clean`, which runs unpaper);
+   * the page in the output is not the cleaned one. OCRmyPDF only.
+   */
+  clean?: boolean;
   wantPdf: boolean;
   wantText: boolean;
 }
@@ -390,6 +395,12 @@ export const OCR_ROTATE_PAGES_THRESHOLD = 5;
  *    It sets a page's `/Rotate` rather than redrawing it, acts only on the
  *    pages OCRmyPDF recognizes (a text page under `--skip-text` is copied
  *    through), and is accepted beside `--redo-ocr` and `--deskew`.
+ *
+ *    `--clean` is passed only when asked (since 2026-12-23). Never
+ *    `--clean-final`: that one puts unpaper's page in the file the person
+ *    downloads (`src/lib/jobs/ocr-clean.ts` has the choice and its reasons).
+ *    It needs `unpaper` on the PATH; without it OCRmyPDF exits 3, which
+ *    `./ocr-engine-errors` reads as "clean-unavailable".
  *  - **Tesseract** OCRs an image and writes `<base>.pdf` / `<base>.txt` selected by
  *    trailing `pdf`/`txt` config tokens. An image has no text layer, so neither
  *    text flag applies to it, and Tesseract has no deskew step, so `deskew`
@@ -426,6 +437,7 @@ export function nativeOcrArgs(
               String(OCR_ROTATE_PAGES_THRESHOLD),
             ]
           : []),
+        ...(ctx.clean ? ["--clean"] : []),
         ...(ctx.wantText ? ["--sidecar", txtOut] : []),
         "--quiet",
         ctx.inputPath,
@@ -825,6 +837,7 @@ export function createNativeOcrRunner(
           redoOcr: options.redoOcr,
           deskew: options.deskew,
           rotatePages: options.rotatePages,
+          clean: options.cleanScan === true,
           wantPdf,
           wantText,
         },

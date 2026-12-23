@@ -94,6 +94,7 @@ const ChatSummarizeHandoff = dynamic(
       import("./chat-summarize-handoff").then((m) => m.ChatSummarizeHandoff),
     () => null,
   ),
+  { loading: () => null },
 );
 
 /**
@@ -882,3 +883,5 @@ function ContextNote({
     </p>
   );
 }
+
+export default ChatWithPdfWorkerPanel;

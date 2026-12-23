@@ -19,6 +19,12 @@ import { TOOL_PAGE, rel } from "@/tests/tool-panel-modules";
  *    `ErrorBoundary`: nothing is open yet, and its retry reloads the page.
  *
  * What a reader gets on the built page is `e2e/lazy-part-failure.spec.ts`.
+ *
+ * AND WHILE IT DOWNLOADS nothing else waits. A part with no boundary of its
+ * own (a `dynamic` with no `loading`, a `lazy` outside `<Suspense>`) holds
+ * back the press that asked for it: on 2026-12-23 a box ticked on OCR PDF
+ * stayed unticked until the note under it had arrived. Only what is in the
+ * page's HTML from the start may do without ({@link IN_THE_HTML}).
  */
 
 const WHOLE_TOOL = [
@@ -26,8 +32,16 @@ const WHOLE_TOOL = [
   "src/components/tools/worker-panel-loaders.tsx",
 ];
 
+/** Drawn by the server, so nothing on the page is waiting for them. */
+const IN_THE_HTML: Record<string, string> = {
+  "src/components/intent/hero-desk-island.tsx": "./hero-desk",
+  "src/components/tools/html-render-worker-panel.tsx": "./html-source-area",
+};
+
 interface Site {
   where: string;
+  /** It waits in its own place: `loading`, `ssr: false`, or `<Suspense>`. */
+  waits: boolean;
   answer: "lazyPart" | "catch" | "none";
   /** What the loader imports, and `lazyPart`'s second argument if a string. */
   loads: string;
@@ -97,6 +111,44 @@ function sitesIn(
     return "none";
   };
 
+  /** `const X = lazy(…)`: every `<X>` in the file is inside a `<Suspense>`. */
+  const inSuspense = (call: ts.CallExpression): boolean => {
+    const at = call.parent;
+    if (!ts.isVariableDeclaration(at) || !ts.isIdentifier(at.name))
+      return false;
+    const name = at.name.text;
+    const held: boolean[] = [];
+    const look = (n: ts.Node, inside: boolean): void => {
+      if (ts.isJsxElement(n) || ts.isJsxSelfClosingElement(n)) {
+        const tag = (ts.isJsxElement(n) ? n.openingElement : n).tagName;
+        if (tag.getText() === name) held.push(inside);
+        if (/^(\w+\.)?Suspense$/.test(tag.getText()) && ts.isJsxElement(n)) {
+          // Its children wait in it; its own `fallback` does not.
+          look(n.openingElement.attributes, inside);
+          for (const child of n.children) look(child, true);
+          return;
+        }
+      }
+      ts.forEachChild(n, (c) => look(c, inside));
+    };
+    look(sf, false);
+    return held.length > 0 && held.every(Boolean);
+  };
+  const waitsAlone = (call: ts.CallExpression): boolean => {
+    const options = call.arguments[1];
+    if (!options) return inSuspense(call);
+    return (
+      ts.isObjectLiteralExpression(options) &&
+      options.properties.some(
+        (p) =>
+          ts.isPropertyAssignment(p) &&
+          (p.name.getText() === "loading" ||
+            (p.name.getText() === "ssr" &&
+              p.initializer.kind === ts.SyntaxKind.FalseKeyword)),
+      )
+    );
+  };
+
   const sites: Site[] = [];
   const visit = (n: ts.Node): void => {
     if (ts.isCallExpression(n) && isLazyCall(n)) {
@@ -106,6 +158,7 @@ function sitesIn(
         loader && ts.isCallExpression(loader) ? loader.arguments[1] : undefined;
       sites.push({
         where: `${file}:${line}`,
+        waits: waitsAlone(n),
         answer: answerOf(loader),
         loads: /import\(\s*"([^"]+)"/.exec(n.getText())?.[1] ?? "",
         how: how && ts.isIdentifier(how) ? how.text : null,
@@ -146,6 +199,23 @@ describe("every lazily loaded component answers for its own failed download", ()
       open.map((s) => s.where),
       "wrap the loader: dynamic(lazyPart(() => import(…)), …) from @/components/tools/lazy-part",
     ).toEqual([]);
+  });
+
+  it("no part holds the page back while it downloads", () => {
+    const parts = sites.filter(
+      (s) => !WHOLE_TOOL.some((file) => s.where.startsWith(`${file}:`)),
+    );
+    const listed = (s: Site) =>
+      IN_THE_HTML[s.where.replace(/:\d+$/, "")] === s.loads;
+    expect(
+      parts.filter((s) => !s.waits && !listed(s)).map((s) => s.where),
+      "give it a place to wait in: dynamic(…, { loading: () => null }), or <Suspense> around a lazy()",
+    ).toEqual([]);
+    // The list names only sites that are still there, and still need it.
+    expect(parts.filter((s) => !s.waits && listed(s))).toHaveLength(
+      Object.keys(IN_THE_HTML).length,
+    );
+    expect(parts.filter((s) => s.waits).length).toBeGreaterThan(40);
   });
 
   it("a dialog fails as a dialog, which can be closed", () => {
@@ -215,5 +285,22 @@ describe("every lazily loaded component answers for its own failed download", ()
     expect(
       answers(`${dyn}d(() => import("./a").then((m) => m.A).catch(no));`),
     ).toEqual(["catch"]);
+
+    const waits = (text: string) =>
+      sitesIn("x.tsx", text).sites.map((s) => s.waits);
+    expect(waits(`${dyn}const A = d(load); const b = <A />;`)).toEqual([false]);
+    expect(waits(`${dyn}d(load, { ssr: true });`)).toEqual([false]);
+    expect(waits(`${dyn}d(load, { ssr: false });`)).toEqual([true]);
+    expect(waits(`${dyn}d(load, { loading: () => null });`)).toEqual([true]);
+    const lz = `import { lazy, Suspense } from "react"; const A = lazy(load);`;
+    expect(waits(`${lz} const b = <Suspense><i><A /></i></Suspense>;`)).toEqual(
+      [true],
+    );
+    expect(
+      waits(`${lz} const b = <Suspense><A /></Suspense>, c = <A />;`),
+    ).toEqual([false]);
+    expect(waits(`${lz} const b = <Suspense fallback={<A />} />;`)).toEqual([
+      false,
+    ]);
   });
 });

@@ -412,9 +412,25 @@ jobs:
       # word for word, in reading order (right-to-left scripts included),
       # through the REAL OCR PDF processor's sidecar and text layer and the
       # REAL PDF to Word processor's DOCX. A Greek scan read as English must
-      # fail the same verdict. No user document, secret, queue or store.
+      # fail the same verdict. Since 2026-12-23 (audit platform#7) the 25
+      # languages added that day are each read from a whole sentence, judged
+      # by its letters, and one scan per new script must FAIL when English is
+      # selected. No user document, secret, queue or store.
       - name: Worker image OCR languages proof — packs, recognition, reading order (inside the built worker image)
         run: docker run --rm pdfxyz-worker:ci pnpm worker:ocr-languages-proof
+
+      # OCR clean-up (2026-12-23, audit ocr-pdf#7): "Clean up noisy scans"
+      # through the image's REAL OCRmyPDF --clean and unpaper, via the
+      # registry's OCR processor. A generated page strewn with specks must be
+      # read badly with the choice off (the control) and well with it on, and
+      # the page picture in the delivered PDF must be the scan's, pixel for
+      # pixel; --clean-final, run directly, must change it. Then beside Redo,
+      # Straighten and Turn upright. With unpaper taken off the PATH the job
+      # must be refused naming the box and the start-up proof (the
+      # heartbeat's ocrClean) must say no. No user document, secret, queue
+      # or store.
+      - name: Worker image OCR clean-up proof — noisy scan read, page unchanged (inside the built worker image)
+        run: docker run --rm pdfxyz-worker:ci pnpm worker:ocr-clean-proof
 
       # OCR deskew (2026-11-01): OCR PDF's "Straighten crooked pages"
       # through the image's REAL OCRmyPDF --deskew, via the registry's OCR
@@ -533,14 +549,30 @@ jobs:
       # worker image DOES ship the native deep-compression AND OCR engines, plus the
       # proof-only `pdftotext` (poppler-utils) the searchable-PDF proof needs.
       - name: Worker image ships the native deep-compression + OCR engines (and pdftotext)
-        run: docker run --rm pdfxyz-worker:ci sh -c 'command -v gs && command -v qpdf && command -v mutool && command -v tesseract && command -v ocrmypdf && command -v pdftotext'
+        run: docker run --rm pdfxyz-worker:ci sh -c 'command -v gs && command -v qpdf && command -v mutool && command -v tesseract && command -v ocrmypdf && command -v unpaper && command -v pdftotext'
 
       # …and the web image ships NONE of them — the web app never does worker work, and
       # never carries the OCR engines or the proof-only pdftotext tool.
       - name: Web image ships no native engines or proof tools (web ↔ worker separation)
         run: |
-          if docker run --rm pdfxyz-web:ci sh -c 'command -v gs || command -v qpdf || command -v mutool || command -v tesseract || command -v ocrmypdf || command -v pdftotext'; then
+          if docker run --rm pdfxyz-web:ci sh -c 'command -v gs || command -v qpdf || command -v mutool || command -v tesseract || command -v ocrmypdf || command -v unpaper || command -v pdftotext'; then
             echo "::error::web image unexpectedly contains a native PDF/OCR engine or proof tool"
             exit 1
           fi
           echo "web image ships no native engines or proof tools, as designed"
+
+      # Punjabi, tried again (2026-12-23). It was withdrawn on 2026-10-25: the
+      # built image's OCRmyPDF failed on it and its reason was not printed.
+      # The pack is added to a throwaway copy of the image, and the step
+      # prints what OCRmyPDF and Tesseract say. It exits 1 when Punjabi READS,
+      # which marks the step so that it can be offered again; until then it
+      # records why not. LAST, bounded in time, and never the reason the job
+      # is red: it installs from Debian's servers outside the cached build, and
+      # neither their bad day nor good news says anything about the change
+      # being tested.
+      - name: Punjabi OCR pack tried in a throwaway copy of the worker image
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          printf 'FROM pdfxyz-worker:ci\nUSER root\nRUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr-pan\nUSER worker\n' | docker build -t pdfxyz-worker:pan -
+          docker run --rm pdfxyz-worker:pan pnpm worker:ocr-languages-proof --candidate pan

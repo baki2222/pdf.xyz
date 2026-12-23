@@ -459,3 +459,5 @@ export function SplitHalfEditor({
     </div>
   );
 }
+
+export default SplitHalfRunner;

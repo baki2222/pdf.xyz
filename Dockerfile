@@ -126,6 +126,11 @@ ENV PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false
 #     "The OCR engine could not process this file", blaming their document for
 #     our missing dependency. `src/deploy/ocr-languages.test.ts` fails the build
 #     if the two ever drift apart again.
+#   * `unpaper` — what `ocrmypdf --clean` runs: it takes the specks out of
+#     a copy of each page for recognition ("Clean up
+#     noisy scans", since 2026-12-23). OCRmyPDF only Recommends it, so
+#     `--no-install-recommends` would skip it; without it a job that asks for
+#     the clean-up exits 3. `pnpm worker:ocr-clean-proof` runs it here.
 #   * Fonts — LibreOffice (Word/Excel/PowerPoint to PDF) and Chromium (HTML and
 #     webpage to PDF) draw a document in the fonts it names, and a font the image
 #     lacks is replaced by whatever fontconfig has. Debian lists every font only
@@ -193,6 +198,32 @@ RUN apt-get update \
       tesseract-ocr-msa \
       tesseract-ocr-fil \
       tesseract-ocr-swa \
+      tesseract-ocr-ces \
+      tesseract-ocr-ron \
+      tesseract-ocr-hun \
+      tesseract-ocr-dan \
+      tesseract-ocr-nor \
+      tesseract-ocr-fin \
+      tesseract-ocr-cat \
+      tesseract-ocr-bul \
+      tesseract-ocr-srp \
+      tesseract-ocr-aze \
+      tesseract-ocr-kaz \
+      tesseract-ocr-uzb \
+      tesseract-ocr-tgk \
+      tesseract-ocr-kmr \
+      tesseract-ocr-asm \
+      tesseract-ocr-ori \
+      tesseract-ocr-kan \
+      tesseract-ocr-mal \
+      tesseract-ocr-sin \
+      tesseract-ocr-jav \
+      tesseract-ocr-sun \
+      tesseract-ocr-ceb \
+      tesseract-ocr-amh \
+      tesseract-ocr-afr \
+      tesseract-ocr-hat \
+      unpaper \
       poppler-utils \
       fontconfig \
       tini \

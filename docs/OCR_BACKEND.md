@@ -150,7 +150,10 @@ advertised allowlist (`OCR_LANGUAGES` in `src/lib/jobs/ocr.ts`), and
 `src/deploy/ocr-languages.test.ts` fails the build if the Dockerfile and that list ever
 disagree in either direction. To add a language, add the matching
 `tesseract-ocr-<lang>` package to the Dockerfile and the entry to the allowlist in the
-same change — never the allowlist ahead of the pack. A language offered without a pack
+same change — never the allowlist ahead of the pack. It also needs a heading and its own
+name (`ocr-language-groups.ts`, `ocr-language-names.ts`), a script (`office-conversion/fonts.ts`), and a sample that
+`pnpm worker:ocr-languages-proof` reads back in the built image; a language that proof
+cannot read is taken out of all of these again. A language offered without a pack
 is a promise the worker cannot keep: Tesseract exits non-zero and the job blames the
 user's document for a dependency that was never installed.
 
@@ -212,6 +215,17 @@ inside the freshly built image with nothing wired and processing no document:
   `--redo-ocr --deskew` must refuse the pair — the reason `parseOcrOptions` refuses it.
   Exit `0` proven, `1` a failed check, `2` an engine missing. Its verdicts are unit-tested
   on the real fixture with a played engine in `src/lib/workers/ocr-deskew-proof.test.ts`.
+
+- **`pnpm worker:ocr-clean-proof`** (2026-12-23) — the **clean-up** proof for OCR PDF's
+  "Clean up noisy scans" (`cleanScan` → OCRmyPDF `--clean`, which runs `unpaper`). A
+  generated page strewn with specks must be read badly with the choice off (the control)
+  and well with it on, while the page picture in the delivered PDF stays the scan's, pixel
+  for pixel. `--clean-final`, run directly, must change that picture and be refused with
+  `--redo-ocr`: the reasons it is not used (`src/lib/jobs/ocr-clean.ts`). The choice then
+  runs beside Redo, Straighten and Turn upright. With `unpaper` taken off the PATH the job
+  must be refused naming the box, and the start-up proof `ocrClean` must say no. Exit `0`
+  proven, `1` a failed check, `2` an engine missing. Its verdicts are unit-tested on the
+  real fixture with a played engine in `src/lib/workers/ocr-clean-proof.test.ts`.
 
 - **`pnpm worker:ocr-rotate-proof`** (2026-11-01) — the **rotate** proof for OCR PDF's
   "Turn pages upright" (`rotatePages` → OCRmyPDF `--rotate-pages --rotate-pages-threshold 5`;

@@ -153,7 +153,9 @@ describe("the discovery of the files that drive pdf.js's browser build", () => {
     // 1-bit PNG pixel for pixel against a real render (raster-bilevel test).
     // RAISED 13 -> 14 on 2026-12-23: PDF to TIFF compares every pixel of its
     // pages with a real render (pdf-to-tiff test).
-    expect(drivers.length).toBeLessThanOrEqual(14);
+    // RAISED 14 -> 15 on 2026-12-23: PDF to HTML and PDF to EPUB cut their
+    // pictures out of a real render (reflow test).
+    expect(drivers.length).toBeLessThanOrEqual(15);
     // Control: it imports the legacy worker too, but mocks "pdfjs-dist".
     const chain = "src/components/tools/runner/pdf-to-image-chain.test.tsx";
     expect(existsSync(join(ROOT, chain))).toBe(true);

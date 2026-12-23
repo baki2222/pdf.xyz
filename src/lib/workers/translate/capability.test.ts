@@ -294,6 +294,7 @@ describe("the advertised set and the wire contract agree", () => {
       epubAnchorLinks: true,
       pptExportOptions: true,
       pdfOpenPassword: true,
+      ocrClean: true,
       wordExportOptions: true,
       pptShowAndTemplateInputs: true,
       translateZipPageHeadings: true,

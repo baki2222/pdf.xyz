@@ -1513,3 +1513,5 @@ function RejectionsNote({
     </div>
   );
 }
+
+export default CompressRunner;

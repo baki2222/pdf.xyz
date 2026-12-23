@@ -303,7 +303,14 @@ describe("text-drawing call sites", () => {
     // draws the start-up proof's page through embedDrawingFont. It is the
     // only file the branch adds that matches a TEXT_API pattern.
     // MERGED: 60 with all of the above together.
-    expect(drawing.length).toBeLessThan(61);
+    // 61 since 2026-12-23 (audit webpage-to-pdf#6): src/lib/pdf/
+    // left-out-page.ts, the last page of a joined PDF that names the web
+    // addresses missing from it, through embedDrawingFont. Its first run
+    // measured 61 against this bound at 61 (60 members on the base). A real
+    // member, not a widened scan.
+    // 62 with src/lib/workers/ocr-clean-proof.ts (2026-12-23), which draws
+    // the page its specks go on through embedDrawingFont.
+    expect(drawing.length).toBeLessThan(63);
   });
 
   it("finds the modules that are known to draw text", () => {

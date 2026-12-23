@@ -383,6 +383,12 @@ describe("tools that read only embedded text say scans need OCR, and never promi
       return true;
     }
     if (hops === 0) return false;
+    // A module loaded when the run starts, `const { f } = await import("…")`,
+    // is read as the import it is (PDF to HTML and PDF to EPUB, 2026-12-23).
+    source = source.replace(
+      /const (\{[^}]*\}) = await import\((["'][^"']+["'])\);/g,
+      "import $1 from $2;",
+    );
     return [...source.matchAll(/from\s*["']@\/lib\/pdf\/([\w-]+)["']/g)]
       .map((m) => m[1]!)
       .filter((name) => name !== "text")
@@ -395,12 +401,16 @@ describe("tools that read only embedded text say scans need OCR, and never promi
         } catch {
           return false;
         }
+        // The two tools that share PDF to Markdown's reading reach it
+        // through one module of their own, so that reader is the text
+        // module's stand-in: whoever uses it reads embedded text.
+        const shared = /from\s*["']\.\/(reflow-read|pdf-to-markdown-read)["']/;
         return readsEmbeddedText(
           hopSource.replace(
-            /from\s*["']\.\/text["']/g,
-            'from "@/lib/pdf/text"',
+            /from\s*["']\.\/([\w-]+)["']/g,
+            'from "@/lib/pdf/$1"',
           ),
-          hops - 1,
+          shared.test(hopSource) ? hops : hops - 1,
         );
       });
   }
@@ -450,6 +460,11 @@ describe("tools that read only embedded text say scans need OCR, and never promi
       readsEmbeddedText(`import { pdfToMarkdown } ${reader} pdfToMarkdown(b);`),
     ).toBe(true);
     expect(readsEmbeddedText(`import { pdfToMarkdown } ${reader}`)).toBe(false);
+    // Loaded when the run starts, and two modules away from the reader: PDF
+    // to HTML, as its runner loads it.
+    const load = 'const { pdfToHtml } = await import("@/lib/pdf/pdf-to-html");';
+    expect(readsEmbeddedText(`${load} pdfToHtml(b);`)).toBe(true);
+    expect(readsEmbeddedText(load)).toBe(false);
     // A pdf module that does not read text is not a hop.
     expect(
       readsEmbeddedText(

@@ -78,6 +78,24 @@ const CASES: {
     kind: "encrypted",
   },
   {
+    // Audit ocr-pdf#7. EXCERPT, live worker image, 2026-12-23 (no unpaper).
+    name: "exit 3 — the clean-up was asked for and unpaper is not installed",
+    error: execError({
+      code: OCRMYPDF_EXIT_CODES.missingDependency,
+      stderr:
+        "The program 'unpaper' could not be executed or was not found on your",
+    }),
+    kind: "clean-unavailable",
+  },
+  {
+    name: "exit 3 — any other missing program is the run's, retried",
+    error: execError({
+      code: OCRMYPDF_EXIT_CODES.missingDependency,
+      stderr: "The program 'gs' could not be executed or was not found",
+    }),
+    kind: null,
+  },
+  {
     name: "exit 6 — PriorOcrFoundError",
     error: execError({
       code: OCRMYPDF_EXIT_CODES.alreadyDoneOcr,

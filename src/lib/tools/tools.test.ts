@@ -248,6 +248,14 @@ const CORPUS: readonly Row[] = [
   ["pdf to png", { first: "pdf-to-png" }],
   ["md to pdf", { first: "markdown-to-pdf" }],
   ["pdf to markdown", { first: "pdf-to-markdown" }],
+  // 2026-12-23: PDF to HTML and PDF to EPUB. Until then these four led to
+  // the tools that go the other way (audit search-demand#9).
+  ["pdf to html", { first: "pdf-to-html" }],
+  ["convert pdf to html", { first: "pdf-to-html" }],
+  ["pdf to epub", { first: "pdf-to-epub" }],
+  ["pdf to ebook", { first: "pdf-to-epub" }],
+  ["epub to pdf", { first: "epub-to-pdf" }],
+  ["ebook to pdf", { first: "epub-to-pdf" }],
   ["txt to pdf", { first: "text-to-pdf" }],
   ["html to pdf", { first: "html-to-pdf" }],
   ["url to pdf", { first: "webpage-to-pdf" }],
@@ -314,14 +322,17 @@ describe("Compare PDF's HTML redline in the search", () => {
   const index = toolSearchIndex();
   const slugs = (q: string) => search(index, q).results.map((d) => d.id);
 
-  it.each(["html", "pdf to html", "html to pdf"])(
-    "%s: HTML to PDF first, Compare PDF listed after it",
-    (q) => {
-      const got = slugs(q);
-      expect(got[0], q).toBe("html-to-pdf");
-      expect(got.slice(1), q).toContain("compare-pdf");
-    },
-  );
+  // INVERTED 2026-12-23 for "pdf to html": HTML to PDF led it, the opposite
+  // direction, while no tool wrote a PDF as HTML. PDF to HTML does now.
+  it.each([
+    ["html", "html-to-pdf"],
+    ["pdf to html", "pdf-to-html"],
+    ["html to pdf", "html-to-pdf"],
+  ])("%s: %s first, Compare PDF listed after it", (q, first) => {
+    const got = slugs(q);
+    expect(got[0], q).toBe(first);
+    expect(got.slice(1), q).toContain("compare-pdf");
+  });
 
   it("Compare PDF never leads a conversion query", () => {
     for (const q of [

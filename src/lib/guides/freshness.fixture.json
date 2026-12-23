@@ -44,15 +44,15 @@
     "updated": "2026-11-29"
   },
   "how-to-convert-a-scanned-pdf-to-word": {
-    "contentHash": "fbbcc7949624c2aea2c60e4c53a1a45c9a61ae67502ee292e6af31ea82a7a75b",
-    "updated": "2026-11-15"
+    "contentHash": "dfa83f6b9f4e9183a8b20ecc2fe1e9e38819af94456cf086530e6e152f7ad56d",
+    "updated": "2026-12-23"
   },
   "how-to-convert-a-text-file-to-pdf": {
     "contentHash": "776cfebb66862b4faf57046823aeb19916f6fae6b5920ad1b75bd52f3a7e0ac4",
     "updated": "2026-12-06"
   },
   "how-to-convert-a-webpage-to-pdf": {
-    "contentHash": "e4ab4062de1a362b9e94ab7a4cf5517f196adca3813789d32be539abdfdf1be7",
+    "contentHash": "929e58a8849f38231f0e340b0cf7dac0d5632360e4e4fa97918ed0c83f656d66",
     "updated": "2026-12-23"
   },
   "how-to-convert-bangla-pdf-to-word": {
@@ -84,8 +84,8 @@
     "updated": "2026-12-06"
   },
   "how-to-convert-pdf-to-markdown": {
-    "contentHash": "7613cd6abe3cc2adb9ca9a77973db42c98f74e786e4b20beb3ecc328b4ca54cf",
-    "updated": "2026-11-29"
+    "contentHash": "800003eb593d74254f34c7216f12f2aa4a235966e5db8184a0b08624e27705ce",
+    "updated": "2026-12-23"
   },
   "how-to-convert-pdf-to-pdfa": {
     "contentHash": "df07c88d585457d847783fb4da6093a355aeb8ea3a427c26c176676b26409a4f",
@@ -168,16 +168,16 @@
     "updated": "2026-11-29"
   },
   "how-to-make-a-scanned-pdf-searchable": {
-    "contentHash": "4da414c4cc486259454c1d74d0fde96581072f1b163ea71496fbaf655bb64c29",
-    "updated": "2026-11-06"
+    "contentHash": "dd25075008e720bbaba5df328e8a8b47e4ff02d75bfa15db75d8ee230fec7100",
+    "updated": "2026-12-23"
   },
   "how-to-merge-pdf-files": {
     "contentHash": "2df08f9bad5f471a8a91922c1805604ad6e72ba69daa1177cddde22909ff66bb",
     "updated": "2026-11-17"
   },
   "how-to-ocr-a-pdf-in-other-languages": {
-    "contentHash": "a32baf8a13ec3aadbf00083ff88b622c166a54b987f8b82ca9e6258f77e23baa",
-    "updated": "2026-11-09"
+    "contentHash": "ca375198c50cc1b6cf10a623d1ef6e604bad717512f842597c53a1b122ce058c",
+    "updated": "2026-12-23"
   },
   "how-to-password-protect-a-pdf": {
     "contentHash": "c3e09d8c34f432f1984b8e5fdb16ccef133bed7928bb128d1dbd882d509294a2",
@@ -232,8 +232,8 @@
     "updated": "2026-11-16"
   },
   "how-to-translate-a-pdf": {
-    "contentHash": "35784032d8d9225ab6224552ea527a2df1056f1f30fb0bb87094ff4578f3a887",
-    "updated": "2026-11-29"
+    "contentHash": "ff1f525765265f575c21cd678e16bae1593496430d0d9256b56cb8529b2341ff",
+    "updated": "2026-12-23"
   },
   "how-to-extract-data-from-a-pdf-with-ai": {
     "contentHash": "d61574e8e2dff9c2333fd95a50b9c41ed21bb933a6cd5507705b3eb9aed0bf54",
@@ -244,7 +244,7 @@
     "updated": "2026-11-29"
   },
   "how-to-convert-an-html-file-to-pdf": {
-    "contentHash": "0688a2ba7db2456f0c4310745540bd2ee4a5de67d6a24eadbe4f9a6ad6130cc0",
+    "contentHash": "7abda2deefce27140c27ff5739c2c5805ae522c8fefd8036dcfa72c8e8cb8a49",
     "updated": "2026-12-23"
   },
   "how-to-add-a-letterhead-to-a-pdf": {

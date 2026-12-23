@@ -408,3 +408,5 @@ function RotateEditor({
     </div>
   );
 }
+
+export default RotateRunner;

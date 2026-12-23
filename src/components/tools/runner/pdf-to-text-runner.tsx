@@ -474,3 +474,5 @@ function InfoTile({
     </div>
   );
 }
+
+export default PdfToTextRunner;

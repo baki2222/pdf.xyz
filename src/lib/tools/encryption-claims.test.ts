@@ -236,6 +236,9 @@ describe("encryption claims on tool pages match the runner's reader", () => {
     // 2026-11-10: PDF Viewer, a new pdf.js runner ('view').
     expect(by("opens")).toEqual([
       "compare-pdf",
+      // 2026-12-23: PDF to HTML and PDF to EPUB read with pdf.js alone.
+      "pdf-to-epub",
+      "pdf-to-html",
       "pdf-to-jpg",
       "pdf-to-markdown",
       "pdf-to-png",

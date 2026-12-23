@@ -19,19 +19,18 @@
  *    naming). An unknown code is rejected, never silently dropped.
  */
 
-import { IMAGE_PAGE_SIZES } from "@/lib/pdf/image-page-layout";
 import { apiError, type ParseResult } from "./responses";
 import { parsePassword } from "./pdf-password";
 
 /**
  * A supported OCR recognition language (Tesseract / ISO 639-2/T code).
  *
- * Derived from {@link OCR_LANGUAGES} rather than restated, so the list below is the
+ * Derived from {@link LANGUAGE_LABELS} rather than restated, so the list below is the
  * only place a language is declared. When this union was maintained by hand it was a
  * third copy of the same set — after the Dockerfile and the list itself — and adding
  * a language meant remembering all three.
  */
-export type OcrLanguage = (typeof OCR_LANGUAGES)[number]["code"];
+export type OcrLanguage = keyof typeof LANGUAGE_LABELS;
 
 /** A language plus its human label, for menus and docs. */
 export interface OcrLanguageInfo {
@@ -55,55 +54,100 @@ export interface OcrLanguageInfo {
  * against the model it was given and returns confident-looking nonsense, so a
  * Bengali page read as English comes back as Latin gibberish. That makes coverage
  * a correctness concern, not a nice-to-have.
+ *
+ * Code, then label. As a list of objects the two field names were written once
+ * per language into a script every worker tool page loads first.
  */
-export const OCR_LANGUAGES = [
-  { code: "eng", label: "English" },
-  { code: "spa", label: "Spanish" },
-  { code: "fra", label: "French" },
-  { code: "deu", label: "German" },
-  { code: "ita", label: "Italian" },
-  { code: "por", label: "Portuguese" },
-  { code: "nld", label: "Dutch" },
-  { code: "rus", label: "Russian" },
-  { code: "ukr", label: "Ukrainian" },
-  { code: "pol", label: "Polish" },
-  { code: "swe", label: "Swedish" },
-  { code: "tur", label: "Turkish" },
-  { code: "chi_sim", label: "Chinese (Simplified)" },
-  { code: "jpn", label: "Japanese" },
-  { code: "kor", label: "Korean" },
-  { code: "vie", label: "Vietnamese" },
-  { code: "ind", label: "Indonesian" },
-  { code: "tha", label: "Thai" },
-  { code: "ara", label: "Arabic" },
-  { code: "hin", label: "Hindi" },
-  { code: "ben", label: "Bengali" },
+const LANGUAGE_LABELS = {
+  eng: "English",
+  spa: "Spanish",
+  fra: "French",
+  deu: "German",
+  ita: "Italian",
+  por: "Portuguese",
+  nld: "Dutch",
+  rus: "Russian",
+  ukr: "Ukrainian",
+  pol: "Polish",
+  swe: "Swedish",
+  tur: "Turkish",
+  chi_sim: "Chinese (Simplified)",
+  jpn: "Japanese",
+  kor: "Korean",
+  vie: "Vietnamese",
+  ind: "Indonesian",
+  tha: "Thai",
+  ara: "Arabic",
+  hin: "Hindi",
+  ben: "Bengali",
   // Added 2026-10-25, each with its `tesseract-ocr-<code>` pack in the same
   // change (src/deploy/ocr-languages.test.ts holds the two together, and
   // `pnpm worker:ocr-languages-proof` asks the built image's own Tesseract).
-  { code: "chi_tra", label: "Chinese (Traditional)" },
-  { code: "ell", label: "Greek" },
-  { code: "heb", label: "Hebrew" },
-  { code: "fas", label: "Persian" },
-  { code: "urd", label: "Urdu" },
-  { code: "mar", label: "Marathi" },
-  { code: "nep", label: "Nepali" },
-  { code: "guj", label: "Gujarati" },
+  chi_tra: "Chinese (Traditional)",
+  ell: "Greek",
+  heb: "Hebrew",
+  fas: "Persian",
+  urd: "Urdu",
+  mar: "Marathi",
+  nep: "Nepali",
+  guj: "Gujarati",
   // Punjabi (`pan`) was added with these and withdrawn the same day: in the
   // built image OCR PDF failed on it ("The OCR engine could not process this
   // file", container run 40154227317), while every sibling Indic pack read
-  // its sample back. Re-add it with the pack once the in-image proof passes.
-  { code: "tam", label: "Tamil" },
-  { code: "tel", label: "Telugu" },
-  { code: "msa", label: "Malay" },
-  { code: "fil", label: "Filipino" },
-  { code: "swa", label: "Swahili" },
-  // `satisfies` (not an annotation) keeps each `code` a literal type so `OcrLanguage`
-  // can be derived from it, while still checking the shape of every entry.
-] as const satisfies readonly {
-  readonly code: string;
-  readonly label: string;
-}[];
+  // its sample back. Tried again 2026-12-23: container.yml adds the pack to
+  // a copy of the built image and reads a sample
+  // (`worker:ocr-languages-proof --candidate pan`); that step is marked
+  // failed (the job is not) the day Punjabi reads back, which is when it is
+  // offered.
+  tam: "Tamil",
+  tel: "Telugu",
+  msa: "Malay",
+  fil: "Filipino",
+  swa: "Swahili",
+  // Added 2026-12-23 (audit platform#7), each with its pack in the same
+  // change: the eleven languages the audit named, and every other Debian pack
+  // whose language about ten million people or more write (Afrikaans counts
+  // its second-language writers; Bulgarian, Catalan and Serbian are the
+  // borderline ones, near that figure). `worker:ocr-languages-proof` reads a
+  // sentence in each back in the built image; one that fails there is
+  // withdrawn as Punjabi was, never shipped with a note. Pashto (`pus`),
+  // Sindhi (`snd`), Uyghur (`uig`), Khmer (`khm`), Burmese (`mya`) and Yoruba
+  // (`yor`) were tried on 2026-12-23 in the worker image and did not read
+  // back, so they are not offered.
+  ces: "Czech",
+  ron: "Romanian",
+  hun: "Hungarian",
+  dan: "Danish",
+  nor: "Norwegian",
+  fin: "Finnish",
+  cat: "Catalan",
+  bul: "Bulgarian",
+  srp: "Serbian (Cyrillic)",
+  aze: "Azerbaijani",
+  kaz: "Kazakh",
+  uzb: "Uzbek",
+  tgk: "Tajik",
+  kmr: "Kurdish (Kurmanji)",
+  asm: "Assamese",
+  ori: "Odia",
+  kan: "Kannada",
+  mal: "Malayalam",
+  sin: "Sinhala",
+  jav: "Javanese",
+  sun: "Sundanese",
+  ceb: "Cebuano",
+  amh: "Amharic",
+  afr: "Afrikaans",
+  hat: "Haitian Creole",
+} as const;
+
+/** Every language on offer, in menu order: the table above, read once. */
+export const OCR_LANGUAGES = Object.entries(LANGUAGE_LABELS).map(
+  ([code, label]) => ({
+    code,
+    label,
+  }),
+) as readonly OcrLanguageInfo[];
 
 /** Every supported language code, in menu order. */
 export const OCR_LANGUAGE_CODES: readonly OcrLanguage[] = OCR_LANGUAGES.map(
@@ -304,6 +348,23 @@ export interface OcrOptions {
    * changes nothing for an unsigned file, an image, or plain text output.
    */
   signedCopy?: true;
+  /**
+   * Read the text from a cleaned copy of each page (OCRmyPDF `--clean`,
+   * which runs unpaper): "Clean up noisy scans" (audit ocr-pdf#7,
+   * 2026-12-23). Absent unless ticked. `./ocr-clean` says why it is
+   * `--clean` and not `--clean-final`.
+   *
+   *  - the page a reader gets is NOT changed: the cleaned copy is only what
+   *    Tesseract reads;
+   *  - like the other page choices it acts on the pages OCRmyPDF recognizes,
+   *    so a page kept because it has text is not touched;
+   *  - no pair is refused: OCRmyPDF accepts it with `--redo-ocr`,
+   *    `--deskew` and `--rotate-pages`, and
+   *    `pnpm worker:ocr-clean-proof` runs each pair in the image;
+   *  - Tesseract alone has no such step, so a photo is put on a PDF page
+   *    first ({@link ocrSendsPhotoAsPdf}).
+   */
+  cleanScan?: true;
 }
 
 /**
@@ -398,6 +459,23 @@ function unprocessable(message: string, field: string): ParseResult<never> {
 }
 
 /**
+ * The options that are on or off. `skipTextPages` is the retired switch: still
+ * validated, because older clients (a cached page, an API caller following the
+ * documented contract) send it, but its value decides nothing — pages with text
+ * are always kept unless `redoOcr` asks otherwise — so it is not carried into
+ * the options. Only Straighten with Redo is refused as a pair: OCRmyPDF accepts
+ * `--rotate-pages` and `--clean` beside every other choice here.
+ */
+const OCR_SWITCHES = [
+  "skipTextPages",
+  "redoOcr",
+  "deskew",
+  "rotatePages",
+  "signedCopy",
+  "cleanScan",
+] as const;
+
+/**
  * Parse the free-form `options` bag of an `ocr-pdf` job into typed, validated
  * options. Strict and honest: unknown languages, an empty language list, too
  * many languages, and unknown output modes are rejected with a field error —
@@ -458,57 +536,22 @@ export function parseOcrOptions(
     );
   }
 
-  // ── skipTextPages ── the retired switch. Still validated, because older
-  // clients (a cached page, an API caller following the documented contract)
-  // send it; a non-boolean stays a client error rather than being ignored. Its
-  // value no longer decides anything — pages with text are always kept unless
-  // `redoOcr` asks otherwise — so it is not carried into the options.
-  const rawSkip = options.skipTextPages;
-  if (rawSkip !== undefined && typeof rawSkip !== "boolean") {
-    return invalid(
-      "`options.skipTextPages` must be a boolean.",
-      "options.skipTextPages",
-    );
-  }
-
-  // ── redoOcr ── optional boolean; never coerce a truthy string.
-  const rawRedo = options.redoOcr;
-  let redoOcr = false;
-  if (rawRedo !== undefined) {
-    if (typeof rawRedo !== "boolean") {
-      return invalid("`options.redoOcr` must be a boolean.", "options.redoOcr");
+  // ── the switches ── optional booleans; a truthy string is refused, never
+  // coerced.
+  for (const name of OCR_SWITCHES) {
+    const raw = options[name];
+    if (raw !== undefined && typeof raw !== "boolean") {
+      const field = `options.${name}`;
+      return invalid(`\`${field}\` must be a boolean.`, field);
     }
-    redoOcr = rawRedo;
   }
-
-  // ── deskew ── optional boolean; never coerce a truthy string.
-  const rawDeskew = options.deskew;
-  let deskew = false;
-  if (rawDeskew !== undefined) {
-    if (typeof rawDeskew !== "boolean") {
-      return invalid("`options.deskew` must be a boolean.", "options.deskew");
-    }
-    deskew = rawDeskew;
-  }
+  const redoOcr = options.redoOcr === true;
+  const deskew = options.deskew === true;
   // OCRmyPDF treats `--redo-ocr` with `--deskew` as a usage error. Refused
   // here, final, with the reason — not passed on to fail inside the engine,
   // and not quietly resolved by dropping one of the two choices.
   if (deskew && redoOcr) {
     return unprocessable(OCR_DESKEW_WITH_REDO_MESSAGE, "options.deskew");
-  }
-
-  // ── rotatePages ── optional boolean; never coerce a truthy string. No pair
-  // is refused: OCRmyPDF accepts it with --redo-ocr and with --deskew.
-  const rawRotate = options.rotatePages;
-  let rotatePages = false;
-  if (rawRotate !== undefined) {
-    if (typeof rawRotate !== "boolean") {
-      return invalid(
-        "`options.rotatePages` must be a boolean.",
-        "options.rotatePages",
-      );
-    }
-    rotatePages = rawRotate;
   }
 
   // ── ownerPassword ── optional; when present, the password rule every
@@ -524,17 +567,6 @@ export function parseOcrOptions(
     ownerPassword = owner.value;
   }
 
-  // ── signedCopy ── optional boolean; never coerce a truthy string.
-  if (
-    options.signedCopy !== undefined &&
-    typeof options.signedCopy !== "boolean"
-  ) {
-    return invalid(
-      "`options.signedCopy` must be a boolean.",
-      "options.signedCopy",
-    );
-  }
-
   return {
     ok: true,
     value: {
@@ -542,9 +574,10 @@ export function parseOcrOptions(
       outputMode: rawMode,
       redoOcr,
       deskew,
-      rotatePages,
+      rotatePages: options.rotatePages === true,
       ...(ownerPassword !== undefined ? { ownerPassword } : {}),
       ...(options.signedCopy === true ? { signedCopy: true as const } : {}),
+      ...(options.cleanScan === true ? { cleanScan: true as const } : {}),
     },
   };
 }
@@ -571,10 +604,17 @@ export interface PdfToWordOptions {
   rotatePages: boolean;
   deskew: boolean;
   redoOcr: boolean;
+  /** "Clean up noisy scans" ({@link OcrOptions.cleanScan}), when ticked. */
+  cleanScan?: true;
 }
 
 /** The OCR page choices an export job may carry beside `ocr: true`. */
-const OCR_PAGE_CHOICES = ["rotatePages", "deskew", "redoOcr"] as const;
+const OCR_PAGE_CHOICES = [
+  "rotatePages",
+  "deskew",
+  "redoOcr",
+  "cleanScan",
+] as const;
 
 /**
  * The right-to-left scripts among the OCR languages. OCR PDF reads them in
@@ -608,8 +648,7 @@ export const PDF_TO_WORD_OCR_LANGUAGE_CODES: readonly OcrLanguage[] =
  * Why a right-to-left language is refused by the PDF to Office exports' OCR
  * option (Word's since 2026-10-25; Excel and PowerPoint read the same list).
  */
-export const PDF_TO_WORD_RTL_REFUSAL =
-  "Right-to-left languages (Arabic, Hebrew, Persian, Urdu) are not available for OCR inside this tool: their words can come out of the conversion out of order. OCR PDF reads them in order.";
+export const PDF_TO_WORD_RTL_REFUSAL = `Right-to-left languages (${RTL_OCR_LANGUAGES.map(describeOcrLanguage).join(", ")}) are not available for OCR inside this tool: their words can come out of the conversion out of order. OCR PDF reads them in order.`;
 
 /**
  * Parse the `options` bag of a `pdf-to-word` job. `{}` is today's job: no
@@ -648,6 +687,7 @@ export function parsePdfToWordOptions(
     rotatePages: options.rotatePages,
     deskew: options.deskew,
     redoOcr: options.redoOcr,
+    cleanScan: options.cleanScan,
   });
   if (!parsed.ok) return parsed;
   if (
@@ -656,10 +696,17 @@ export function parsePdfToWordOptions(
     )
   )
     return unprocessable(PDF_TO_WORD_RTL_REFUSAL, "options.languages");
-  const { languages, rotatePages, deskew, redoOcr } = parsed.value;
+  const { languages, rotatePages, deskew, redoOcr, cleanScan } = parsed.value;
   return {
     ok: true,
-    value: { ocr: true, languages, rotatePages, deskew, redoOcr },
+    value: {
+      ocr: true,
+      languages,
+      rotatePages,
+      deskew,
+      redoOcr,
+      ...(cleanScan ? { cleanScan } : {}),
+    },
   };
 }
 
@@ -773,15 +820,6 @@ export const OCR_LOW_CONFIDENCE_WORD_THRESHOLD = 60;
 export const OCR_MIN_WORDS_FOR_CONFIDENCE_ADVICE = 25;
 
 /**
- * The page an image's searchable PDF may be no longer than: a phone photo
- * declaring 72 dpi has its resolution raised until its longer side fits this
- * page's (`workers/ocr-image`, audit #9). The OCR page names its label.
- */
-export const OCR_IMAGE_PAGE_BOUND = IMAGE_PAGE_SIZES.find(
-  (s) => s.id === "a4",
-)!;
-
-/**
  * The most pixels (width × height) of a phone photo the OCR worker turns
  * upright itself (`workers/ocr-image`): decoding needs four bytes a pixel,
  * twice, in the worker's own process, before Tesseract's timeout applies. A
@@ -791,45 +829,6 @@ export const OCR_IMAGE_PAGE_BOUND = IMAGE_PAGE_SIZES.find(
  * browser-side module gains no import edge. The OCR page states it.
  */
 export const OCR_IMAGE_MAX_TURN_PIXELS = 64_000_000;
-
-/** Mean below which recognition is described as shaky. Provisional — see below. */
-const OCR_LOW_MEAN_CONFIDENCE = 0.7;
-/** Low-word share above which recognition is described as shaky. Provisional. */
-const OCR_LOW_WORD_RATIO = 0.35;
-
-/**
- * Whether a completed run's own numbers suggest the output is worth a second look.
- *
- * **This is a quality signal, not a language verdict.** It cannot say "this document is
- * Bengali" or "you picked the wrong language" — nothing in the pipeline identifies
- * script, so any such claim would be invention. Low confidence has several ordinary
- * causes: a blurry or skewed scan, low resolution, an unusual typeface. A wrong
- * language is one more.
- *
- * Returns `false` unless there are enough words to mean something, so a five-word
- * receipt never triggers an alarm on the strength of one misread token.
- *
- * The two thresholds are the Tesseract-ecosystem convention, **not** values derived
- * from this product's corpus, which is exactly why they drive a suggestion and never a
- * failure: no job is rejected, retried, or downgraded on this. Once the figures have
- * been observed across real traffic they should be re-derived from that distribution.
- */
-export function ocrConfidenceLooksLow(meta: OcrResultMeta): boolean {
-  const { meanConfidence, lowConfidenceWordRatio, recognizedWords } = meta;
-  if (
-    recognizedWords === null ||
-    recognizedWords < OCR_MIN_WORDS_FOR_CONFIDENCE_ADVICE
-  ) {
-    return false;
-  }
-  // Either signal alone is enough: the mean catches a uniformly poor read, the ratio
-  // catches the long low tail a mean would average away.
-  return (
-    (meanConfidence !== null && meanConfidence < OCR_LOW_MEAN_CONFIDENCE) ||
-    (lowConfidenceWordRatio !== null &&
-      lowConfidenceWordRatio > OCR_LOW_WORD_RATIO)
-  );
-}
 
 /** Upper bound on a reported page count — keeps the metric bounded against pathological input. */
 export const OCR_MAX_REPORTED_PAGES = 200_000;
@@ -957,34 +956,20 @@ export function buildOcrResultMeta(input: OcrResultMetaInput): OcrResultMeta {
 /**
  * PHOTOS GET THE PDF PATH WHEN IT IS ASKED FOR (audit ocr-pdf#2, 2026-11-22).
  * A JPG or PNG sent as it is goes to Tesseract, which has no straighten or
- * turn step. With either box ticked, the panel first puts the photo on a PDF
- * page in the browser (`@/lib/pdf/ocr-photo-pdf`) and sends that, so the
- * worker's PDF path applies both. Unticked, a photo goes as before (and keeps
+ * turn step, and no clean-up (`cleanScan`, 2026-12-23). With any of the three
+ * ticked, the panel first puts the photo on a PDF page in the browser
+ * (`@/lib/pdf/ocr-photo-pdf`) and sends that, so the worker's PDF path
+ * applies them. Unticked, a photo goes as before (and keeps
  * its Confidence row, which only Tesseract reports).
  */
 export function ocrSendsPhotoAsPdf(
   contentType: string,
-  options: Pick<OcrOptions, "deskew" | "rotatePages">,
+  options: Pick<OcrOptions, "deskew" | "rotatePages" | "cleanScan">,
 ): boolean {
   return (
     contentType.toLowerCase().startsWith("image/") &&
-    (options.deskew === true || options.rotatePages === true)
+    (options.deskew === true ||
+      options.rotatePages === true ||
+      options.cleanScan === true)
   );
-}
-
-/**
- * "Combine into one PDF" (audit ocr-pdf#3): several photos or scans become
- * one PDF in the browser, in the order listed, sent as ONE job. The worker
- * still reads one file per job ({@link OCR_MAX_INPUT_FILES}); the combined
- * file is that one file, so it must fit the per-file ceiling.
- */
-export const OCR_COMBINE_LABEL = "Combine into one PDF";
-
-export const OCR_COMBINE_HINT =
-  "Every file becomes part of one searchable PDF, in the order listed, sent as one job: each photo a page, each PDF all its pages.";
-
-/** Said when the combined PDF would be over the per-file ceiling. */
-export function ocrCombineTooLarge(bytes: number, ceiling: number): string {
-  const mb = (n: number) => `${Math.ceil(n / (1024 * 1024))} MB`;
-  return `These files come to about ${mb(bytes)} together, and one combined PDF can be at most ${mb(ceiling)}. Nothing was uploaded. Remove some files, or untick ${OCR_COMBINE_LABEL} to read each file as its own job.`;
 }

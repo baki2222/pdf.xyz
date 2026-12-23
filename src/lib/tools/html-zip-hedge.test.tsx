@@ -47,6 +47,7 @@ import { getToolContent } from "@/lib/tools/content";
 import { guides } from "@/lib/guides/catalog";
 import { modeFaq, toolFacts, toolFaq } from "@/lib/tools/tool-facts";
 import { getToolBySlug } from "@/lib/tools";
+import { ADDRESS_LIST_OUTPUT_SENTENCE } from "@/lib/batch/webpage-copy";
 import { unsupportedWords } from "@/lib/intent/unsupported";
 import { InToolPage } from "@/tests/in-tool-page";
 import { READY_WORKER_STATUS } from "@/tests/ready-worker-status";
@@ -68,6 +69,8 @@ const HEDGES: Record<string, RegExp> = {
 const NOT_A_CLAIM: Record<string, string> = {
   "Unzip any other ZIP first and add the files inside.":
     "the desk's advice for a ZIP that is not a web page: true whatever the worker proves",
+  [ADDRESS_LIST_OUTPUT_SENTENCE]:
+    "the ZIP Webpage to PDF's list SAVES, built in the browser; the guide it is in also names HTML to PDF",
 };
 
 /**

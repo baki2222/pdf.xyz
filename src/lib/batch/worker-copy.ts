@@ -49,8 +49,8 @@ export function workerBatchJobsSentence(files: number): string {
  * page's account of its batch (below) and, before any file has moved, by
  * the workspace's launch area for a worker batch (`presenter.ts`).
  */
-export function workerBatchEachFileSentence(): string {
-  return `Each file counts as one of the ${RATE_LIMITS.jobsPerHourPerClient} server jobs an hour that ${SHARED_BY}.`;
+export function workerBatchEachFileSentence(thing = "file"): string {
+  return `Each ${thing} counts as one of the ${RATE_LIMITS.jobsPerHourPerClient} server jobs an hour that ${SHARED_BY}.`;
 }
 
 /** The pause banner's first sentence, after a rate limit. */

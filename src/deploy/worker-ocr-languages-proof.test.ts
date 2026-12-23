@@ -116,4 +116,35 @@ describe("the in-image OCR languages proof runs, from the workflow to the call",
     expect(callsOf(file, "nativeHtmlRenderDeps")).toHaveLength(1);
     expect(callsOf(file, "resolveNativePdfTextExtractor")).toHaveLength(1);
   });
+
+  it("the withdrawn language is tried again, in a copy of the image that has its pack", () => {
+    // Since 2026-12-23. A block step (`run: |`), so read from the text.
+    const all = read(".github/workflows/container.yml")
+      .split("\n")
+      .filter((l) => !/^\s*#/.test(l))
+      .join("\n")
+      .split(/\n(?=\s*- name:)/);
+    const steps = all.filter((s) => s.includes("--candidate"));
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toMatch(
+      /FROM pdfxyz-worker:ci[\s\S]*tesseract-ocr-pan[\s\S]*docker run --rm pdfxyz-worker:pan pnpm worker:ocr-languages-proof --candidate pan/,
+    );
+    // Its exit still marks the step: swallowed in the shell, the day Punjabi
+    // reads would show nowhere.
+    expect(steps[0]).not.toMatch(/\|\| true/);
+    // INVERTED 2026-12-23 (review): this line refused `continue-on-error`, so
+    // a Debian mirror failure, or Punjabi reading at last, turned every pull
+    // request red and skipped the proofs after it. It tests no change of ours:
+    // it may not fail the job, it is bounded, and nothing runs after it.
+    expect(steps[0]).toMatch(/^\s+continue-on-error: true$/m);
+    expect(steps[0]).toMatch(/^\s+timeout-minutes: \d+$/m);
+    expect(all.at(-1)).toBe(steps[0]);
+    // CONTROL: the languages offered are still held by a step that can fail.
+    const offered = all.filter((s) =>
+      /worker:ocr-languages-proof\s*$/.test(s.trim()),
+    );
+    expect(offered).toHaveLength(1);
+    expect(offered[0]).not.toMatch(/continue-on-error|\|\| true/);
+    expect(callsOf(scriptFile(), "runOcrCandidateProof")).toHaveLength(1);
+  });
 });

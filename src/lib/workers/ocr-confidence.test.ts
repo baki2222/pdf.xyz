@@ -18,9 +18,9 @@
 import { describe, expect, it } from "vitest";
 import {
   buildOcrResultMeta,
-  ocrConfidenceLooksLow,
   OCR_LOW_CONFIDENCE_WORD_THRESHOLD,
 } from "@/lib/jobs/ocr";
+import { ocrConfidenceLooksLow } from "@/lib/jobs/ocr-confidence-advice";
 import { nativeOcrArgs, parseTesseractConfidence } from "./ocr-native";
 
 const HEADER =

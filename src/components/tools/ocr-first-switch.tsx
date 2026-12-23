@@ -4,10 +4,11 @@ import { useId, useState } from "react";
 import type { WorkerStatus } from "@/lib/workers/status";
 import { PDF_TO_WORD_OCR_LANGUAGE_CODES, REDO_OCR_SCOPE } from "@/lib/jobs/ocr";
 import { OcrLanguagePicker, useOcrLanguageChoice } from "./ocr-language-picker";
+import { OcrCleanChoice } from "./ocr-clean-choice";
 
 /**
  * "Recognise text in scans (OCR)" and what sits under it: OCR PDF's language
- * picker and three of its page choices. One component for every panel that
+ * picker and its page choices. One component for every panel that
  * runs OCR first in the same job — PDF to Word since 2026-10-24; PDF to
  * Excel, PDF to PowerPoint and Extract Tables since 2026-11-08 (audit
  * pdf-to-excel#2, pdf-to-powerpoint#4, extract-tables#3) — so the worker's
@@ -20,6 +21,8 @@ export interface OcrFirstRequest {
   rotatePages: boolean;
   deskew: boolean;
   redoOcr: boolean;
+  /** Only when ticked, and only while the worker proves it. */
+  cleanScan?: true;
 }
 
 export function useOcrFirstChoice(status: WorkerStatus | null | undefined) {
@@ -36,9 +39,19 @@ export function useOcrFirstChoice(status: WorkerStatus | null | undefined) {
   const [rotatePages, setRotatePages] = useState(false);
   const [deskew, setDeskew] = useState(false);
   const [redoOcr, setRedoOcr] = useState(false);
+  // OCR PDF's "Clean up noisy scans" (audit ocr-pdf#7), beside any of them.
+  const [cleanChoice, setCleanScan] = useState(false);
+  const cleanOffered = status ? status.ocrClean === true : null;
+  const cleanScan = cleanChoice && cleanOffered === true;
   const available = status?.ocr.available === true;
   const request: OcrFirstRequest | undefined = on
-    ? { languages: languageChoice.selected, rotatePages, deskew, redoOcr }
+    ? {
+        languages: languageChoice.selected,
+        rotatePages,
+        deskew,
+        redoOcr,
+        ...(cleanScan ? { cleanScan } : {}),
+      }
     : undefined;
   return {
     on,
@@ -50,6 +63,9 @@ export function useOcrFirstChoice(status: WorkerStatus | null | undefined) {
     setDeskew,
     redoOcr,
     setRedoOcr,
+    cleanScan,
+    setCleanScan,
+    cleanOffered,
     available,
     /** On, but this worker cannot run OCR: Run must wait. */
     blocked: on && !available,
@@ -171,6 +187,12 @@ export function OcrFirstSwitch({
                 </span>
               </span>
             </label>
+            <OcrCleanChoice
+              checked={choice.cleanScan}
+              onChange={choice.setCleanScan}
+              offered={choice.cleanOffered}
+              busy={busy}
+            />
           </>
         ) : (
           <p className="text-warn text-xs leading-relaxed">

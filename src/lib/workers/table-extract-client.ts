@@ -35,6 +35,7 @@ export interface TableExtractWorkerInput {
     rotatePages?: boolean;
     deskew?: boolean;
     redoOcr?: boolean;
+    cleanScan?: boolean;
   };
   /**
    * The password of a PDF that needs one to open (2026-12-23). Sent only when
@@ -55,6 +56,7 @@ export function runWorkerTableExtract(
         ...(ocr.rotatePages ? { rotatePages: true } : {}),
         ...(ocr.deskew ? { deskew: true } : {}),
         ...(ocr.redoOcr ? { redoOcr: true } : {}),
+        ...(ocr.cleanScan ? { cleanScan: true } : {}),
       }
     : {};
   if (input.combine) jobOptions.combine = true;

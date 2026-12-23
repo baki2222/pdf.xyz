@@ -454,3 +454,5 @@ function PdfOfficeRunArea({
     </div>
   );
 }
+
+export default PdfOfficeExportWorkerPanel;

@@ -17,7 +17,8 @@
  * Both are read here with the TypeScript parser, and every component is
  * followed through its bindings to the module that DEFINES it: a static
  * `import { X } from "…"`, an `export { X } from "…"`, or a
- * `const X = dynamic(() => import("…").then(({ X }) => X))` loader. Following
+ * `const X = dynamic(() => import("…"))` loader, through the `export default X`
+ * of the module it names (or `.then(({ X }) => X)`, a named export). Following
  * the loader is the point — a dispatcher that defers its panels must still
  * resolve to the panel modules, or every guard reading this would lose them.
  * The worker panels take two hops: the registry binds a loader from
@@ -71,6 +72,8 @@ interface ModuleFacts {
   bindings: Map<string, Hop>;
   /** Names declared here (a function, class or non-loader const). */
   declared: Set<string>;
+  /** The local name `export default X` hands out, when it names one. */
+  defaultName?: string;
   sf: TS.SourceFile;
 }
 
@@ -194,6 +197,7 @@ function facts(file: string): ModuleFacts {
   );
   const bindings = new Map<string, Hop>();
   const declared = new Set<string>();
+  let defaultName: string | undefined;
   const bind = (local: string, spec: string, name: string, via: Hop["via"]) => {
     const target = resolveSpecifier(file, spec);
     // A package (`next/dynamic`, `lucide-react`) is not a panel module.
@@ -244,6 +248,11 @@ function facts(file: string): ModuleFacts {
       }
     } else if (ts.isFunctionDeclaration(stmt) || ts.isClassDeclaration(stmt)) {
       if (stmt.name) declared.add(stmt.name.text);
+    } else if (
+      ts.isExportAssignment(stmt) &&
+      ts.isIdentifier(stmt.expression)
+    ) {
+      defaultName = stmt.expression.text;
     }
   }
   for (const stmt of sf.statements) {
@@ -269,7 +278,7 @@ function facts(file: string): ModuleFacts {
       }
     }
   }
-  const value = { bindings, declared, sf };
+  const value = { bindings, declared, defaultName, sf };
   factsCache.set(file, value);
   return value;
 }
@@ -289,6 +298,9 @@ export function resolveComponent(file: string, name: string): Resolved {
   let at = { file, name };
   for (let i = 0; i < 16; i++) {
     const f = facts(at.file);
+    // `export default X` renames X: the same module, so no hop.
+    if (at.name === "default" && f.defaultName)
+      at = { file: at.file, name: f.defaultName };
     const hop = f.bindings.get(at.name);
     if (!hop) {
       if (f.declared.has(at.name)) return { ...at, hops };

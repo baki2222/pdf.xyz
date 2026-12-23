@@ -41,10 +41,8 @@
  * Tesseract installed, can show the recognised text; the tests here check
  * the pixels and the density Tesseract is given.
  */
-import {
-  OCR_IMAGE_MAX_TURN_PIXELS,
-  OCR_IMAGE_PAGE_BOUND,
-} from "@/lib/jobs/ocr";
+import { OCR_IMAGE_MAX_TURN_PIXELS } from "@/lib/jobs/ocr";
+import { OCR_IMAGE_PAGE_BOUND } from "@/lib/jobs/ocr-image-page";
 import {
   readJpegOrientation,
   uprightJpeg,

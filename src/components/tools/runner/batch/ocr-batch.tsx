@@ -10,16 +10,16 @@ import {
 import {
   OCR_BATCH_LOW_CONFIDENCE_NOTE,
   OCR_COMBINE_CEILING,
+  OCR_COMBINE_HINT,
   ocrBatchLanguageSentence,
+  ocrCombineTooLarge,
 } from "@/lib/batch/ocr-copy";
 import {
-  OCR_COMBINE_HINT,
   describeOcrLanguage,
-  ocrCombineTooLarge,
-  ocrConfidenceLooksLow,
   ocrSendsPhotoAsPdf,
   type OcrOptions,
 } from "@/lib/jobs/ocr";
+import { ocrConfidenceLooksLow } from "@/lib/jobs/ocr-confidence-advice";
 import { ScanText } from "lucide-react";
 import { BatchSkip } from "@/lib/batch";
 import { countDigitalSignatures } from "@/lib/pdf/digital-signatures";
@@ -74,8 +74,8 @@ import {
  *
  * Per file, one rule of the single-file panel's is applied to the frozen
  * request: a JPG or PNG with "Straighten crooked pages" or "Turn pages
- * upright" ticked is put on a PDF page in the browser and sent as a PDF
- * (`ocrUploadFor`, audit ocr-pdf#2), so both boxes reach it as they reach a
+ * upright" or "Clean up noisy scans" ticked is put on a PDF page in the browser and sent as a PDF
+ * (`ocrUploadFor`, audit ocr-pdf#2), so each box reaches it as they reach a
  * scan. Until 2026-11-22 both were sent off for an image.
  *
  * OUTPUTS. A job can make two files ("PDF + text"); both are the row's, and

@@ -657,3 +657,5 @@ export function SummaryResultBody({
     </>
   );
 }
+
+export default SummarizeWorkerPanel;

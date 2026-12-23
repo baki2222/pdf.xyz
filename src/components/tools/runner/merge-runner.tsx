@@ -1432,3 +1432,5 @@ function RejectionsNote({
     </div>
   );
 }
+
+export default MergeRunner;

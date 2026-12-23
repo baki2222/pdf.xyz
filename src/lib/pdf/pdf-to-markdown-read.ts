@@ -2,6 +2,7 @@ import { loadPdfjs } from "./pdfjs";
 import {
   extractedTextToMarkdown,
   MARKDOWN_LINK_SCHEMES,
+  type LinkWords,
   type MarkdownLink,
   type MarkdownTable,
   type PdfToMarkdownInput,
@@ -10,7 +11,13 @@ import {
 } from "./pdf-to-markdown";
 import { tablesOfPage } from "./pdf-to-markdown-tables";
 import { fontStyleOf, type FontStyle } from "./pdf-to-markdown-emphasis";
-import { extractPdfLines, type PdfTextReader, type TextItemLike } from "./text";
+import {
+  extractPdfLines,
+  type PageAlsoRead,
+  type PageReadControl,
+  type PdfTextReader,
+  type TextItemLike,
+} from "./text";
 
 /**
  * PDF to Markdown's reader: each page's lines through `extractPdfLines` (the
@@ -122,22 +129,30 @@ export function linksFromPage(
     if (annotation.subtype !== "Link") continue;
     const url = safeUrl(annotation.url);
     if (!url) continue;
-    const boxes = linkBoxes(annotation);
-    if (!boxes.length) continue;
-    const words: string[] = [];
-    for (const item of items) {
-      words.push(...wordsInside(item, boxes));
-    }
-    const text = words.join(" ").trim();
-    if (!text) continue;
-    links.push({
-      text,
-      url,
-      top: Math.max(...boxes.map((b) => b.top)),
-      bottom: Math.min(...boxes.map((b) => b.bottom)),
-    });
+    const words = linkWords(items, annotation);
+    if (words) links.push({ ...words, url });
   }
   return links;
+}
+
+/** The words one link annotation covers and where they sit, or null. */
+export function linkWords(
+  items: readonly TextItemLike[],
+  annotation: AnnotationLike,
+): LinkWords | null {
+  const boxes = linkBoxes(annotation);
+  if (!boxes.length) return null;
+  const words: string[] = [];
+  for (const item of items) {
+    words.push(...wordsInside(item, boxes));
+  }
+  const text = words.join(" ").trim();
+  if (!text) return null;
+  return {
+    text,
+    top: Math.max(...boxes.map((b) => b.top)),
+    bottom: Math.min(...boxes.map((b) => b.bottom)),
+  };
 }
 
 /** The words of one item that sit inside any of `boxes`. */
@@ -237,11 +252,26 @@ export async function fontStylesOfPage(
   return styles;
 }
 
+/**
+ * What another writer of the same reading (`./reflow-read`) reads beside it,
+ * from the same open pages and document.
+ */
+export interface MarkdownReadExtra {
+  page?: (
+    page: Parameters<PageAlsoRead>[0],
+    items: TextItemLike[],
+    pageNumber: number,
+    annotations: AnnotationLike[],
+  ) => Promise<void>;
+  control?: PageReadControl;
+}
+
 /** Read every page of `bytes` for the converter: its lines and its links. */
 export async function readPdfForMarkdown(
   bytes: Uint8Array,
   /** See {@link PdfTextReader}; tests pass pdfjs's legacy build. */
   loadReader: PdfTextReader = loadPdfjs,
+  extra: MarkdownReadExtra = {},
 ): Promise<PdfToMarkdownInput> {
   const links: MarkdownLink[][] = [];
   const tables: MarkdownTable[][] = [];
@@ -249,16 +279,17 @@ export async function readPdfForMarkdown(
   const extracted = await extractPdfLines(
     bytes,
     async (page, items, pageNumber) => {
-      const annotations = await page.getAnnotations({ intent: "display" });
+      const annotations = (await page.getAnnotations({
+        intent: "display",
+      })) as AnnotationLike[];
       tables[pageNumber - 1] = tablesOfPage(items, pageNumber);
-      links[pageNumber - 1] = linksFromPage(
-        items,
-        annotations as AnnotationLike[],
-      );
+      links[pageNumber - 1] = linksFromPage(items, annotations);
       fontStyles[pageNumber - 1] = await fontStylesOfPage(page, items);
+      await extra.page?.(page, items, pageNumber, annotations);
     },
     loadReader,
     { runs: true },
+    extra.control,
   );
   return {
     ...extracted,

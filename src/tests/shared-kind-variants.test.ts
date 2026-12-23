@@ -234,7 +234,49 @@ ${DEFAULT_ARM}}
     expect(variant(vs, "n-up-pdf").modules).not.toContain(BOOKLET_EDITOR);
   });
 
+  it("the runner's own default export changes nothing", () => {
+    const source = `${HEAD}import { BookletHost } from "./host";
+${N_UP_PANEL}
+export function Runner() {
+  const slug = useToolRun()?.slug;
+  if (slug === "booklet-pdf") return <BookletHost />;
+${DEFAULT_ARM}}
+`;
+    const host = { "host.tsx": LAZY_HOST };
+    const named = readVariants(
+      "n-up",
+      SLUGS,
+      fixture({ "runner.tsx": source, ...host }),
+    );
+    const both = readVariants(
+      "n-up",
+      SLUGS,
+      fixture({
+        "runner.tsx": `${source}\nexport default Runner;\n`,
+        ...host,
+      }),
+    );
+    expect(both.map((v) => [v.slugs, v.editors])).toEqual(
+      named.map((v) => [v.slugs, v.editors]),
+    );
+    expect(variant(both, "n-up-pdf").modules).toEqual(
+      variant(named, "n-up-pdf").modules,
+    );
+  });
+
   it.each([
+    [
+      "a default export of something the runner only imports",
+      `${HEAD}import { BookletHost } from "./host";
+${N_UP_PANEL}
+export function Runner() {
+  const slug = useToolRun()?.slug;
+  if (slug === "booklet-pdf") return <BookletHost />;
+${DEFAULT_ARM}}
+export default BookletHost;
+`,
+      /a default export this reader cannot attribute/,
+    ],
     [
       "a top-level statement no variant owns",
       `${HEAD}import { BookletHost } from "./host";

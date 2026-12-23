@@ -67,7 +67,26 @@ export interface BatchRowNote {
   warn?: boolean;
 }
 
+/** What the rows are, where they are not files (Webpage to PDF's addresses). */
+export interface BatchWords {
+  /** "files", in "2 of 3 files processed". */
+  many: string;
+  /** The list's own name. */
+  list: string;
+  /** The button that gives the list up before Run, and the one after it. */
+  reset: string;
+  again: string;
+}
+
+const FILE_WORDS: BatchWords = {
+  many: "files",
+  list: "Files in this batch",
+  reset: "Choose different files",
+  again: "New files",
+};
+
 export interface BatchViewProps<R> {
+  words?: BatchWords;
   runner: BatchRunner<R>;
   /** How many files arrived (before any cap), for the hand-off badge. */
   arrivedCount: number;
@@ -106,8 +125,8 @@ export interface BatchViewProps<R> {
   doneSentence: (progress: BatchProgress) => string;
   /** Beside the count once settled ("−2 MB total"), when there is one. */
   settledSummary?: ReactNode;
-  /** The input bytes behind a finished row, for the receipt. */
-  inputBytes: (result: R) => number;
+  /** The input bytes behind a finished row, for the receipt; absent, no input is stated. */
+  inputBytes?: (result: R) => number;
   /** The ZIP's file name. */
   zipName: string;
   /** What this tool offers when the ZIP cannot be built. */
@@ -152,6 +171,15 @@ export interface BatchViewProps<R> {
    * row can be dragged, or moved with its Move up and Move down buttons.
    */
   movable?: boolean;
+  /** Show each row's whole name, over as many lines as it takes: addresses differ at their ends. */
+  wrapNames?: boolean;
+  /** False where the list is edited elsewhere (a box of addresses): no Remove. */
+  removable?: boolean;
+  /**
+   * The download the reader asked for, when it is not the ZIP: drawn last, in
+   * the main button's place, and "Download all" steps back beside it.
+   */
+  mainDownload?: ReactNode;
   /**
    * One more fact on a row that is not done yet, or did not get done (the
    * numbers a file takes). A finished row says it in `describe`.
@@ -187,6 +215,7 @@ const SPOKEN: Partial<Record<BatchItemStatus, string>> = {
  * runner (`useBatchRunner`), its words, and how to read its result.
  */
 export function BatchView<R>({
+  words = FILE_WORDS,
   runner,
   arrivedCount,
   arrival = null,
@@ -215,6 +244,9 @@ export function BatchView<R>({
   onReset,
   onOneLeft,
   movable = false,
+  removable = true,
+  wrapNames = false,
+  mainDownload,
   rowNote,
   listNote,
   afterRun,
@@ -343,10 +375,9 @@ export function BatchView<R>({
   // offered (`ZIP_MAX_BYTES`): each row's download bundles one file at a time.
   const outputBytes = files.reduce((sum, file) => sum + file.blob.size, 0);
   const tooBigToZip = outputBytes > ZIP_MAX_BYTES;
-  const inputBytes = downloadable.reduce(
-    (sum, item) => sum + inputBytesOf(item.result),
-    0,
-  );
+  const inputBytes = inputBytesOf
+    ? downloadable.reduce((sum, item) => sum + inputBytesOf(item.result), 0)
+    : undefined;
 
   const { zipping, zipError, downloadZip } = useZipDownload();
   // Whose ZIP was asked for last: "Download all" (null) or a row's id. Its
@@ -427,7 +458,7 @@ export function BatchView<R>({
       if (!word || TERMINAL.has(before)) continue;
       settledSoFar += 1;
       if (announcesSettle(settledSoFar, count, item.status === "error")) {
-        spoken = `${item.name}: ${word}. ${settledSoFar} of ${count} files processed.`;
+        spoken = `${item.name}: ${word}. ${settledSoFar} of ${count} ${words.many} processed.`;
       }
     }
     setSeen({
@@ -500,7 +531,7 @@ export function BatchView<R>({
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={progress.pct}
-          aria-valuetext={`${progress.settled} of ${progress.total} files processed`}
+          aria-valuetext={`${progress.settled} of ${progress.total} ${words.many} processed`}
           aria-label={progressLabel}
           className="bg-wash rounded-tag h-2 w-full overflow-hidden"
         >
@@ -528,9 +559,10 @@ export function BatchView<R>({
       {listNote}
 
       {/* Per-item results */}
-      <ul className="flex flex-col gap-2" aria-label="Files in this batch">
+      <ul className="flex flex-col gap-2" aria-label={words.list}>
         {state.items.map((item, index) => (
           <BatchRow
+            wrapNames={wrapNames}
             key={item.id}
             item={item}
             runningLabel={runningLabel}
@@ -570,7 +602,7 @@ export function BatchView<R>({
                 : null
             }
             onRemove={
-              state.phase === "idle" && count > 1
+              removable && state.phase === "idle" && count > 1
                 ? () => removeItem(item.id)
                 : null
             }
@@ -639,7 +671,7 @@ export function BatchView<R>({
                   className: CONTROL,
                 })}
               >
-                Choose different files
+                {words.reset}
               </button>
               {count > 0 && (
                 <button
@@ -706,7 +738,7 @@ export function BatchView<R>({
                   className: CONTROL,
                 })}
               >
-                New files
+                {words.again}
               </button>
               {progress.error > 0 && !retryForm && (
                 <button
@@ -743,7 +775,7 @@ export function BatchView<R>({
                   aria-disabled={zipping || undefined}
                   aria-busy={zipping && zipFor === null}
                   className={buttonVariants({
-                    variant: "primary",
+                    variant: mainDownload ? "outline" : "primary",
                     size: "sm",
                     className: CONTROL,
                   })}
@@ -758,6 +790,7 @@ export function BatchView<R>({
                     : `Download all (${downloadable.length})`}
                 </button>
               ) : null}
+              {downloadable.length > 0 && mainDownload}
             </>
           )}
         </div>
@@ -839,7 +872,9 @@ function BatchRow<R>({
   removeRef,
   note,
   moving,
+  wrapNames,
 }: {
+  wrapNames: boolean;
   item: BatchItem<R>;
   runningLabel: string;
   errorFallback: string;
@@ -907,7 +942,14 @@ function BatchRow<R>({
       {/* A movable row's buttons go under the name on a phone. */}
       <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-3">
         <span className="min-w-0 flex-1">
-          <span className="text-fg block truncate text-sm">{item.name}</span>
+          <span
+            className={cn(
+              "text-fg block text-sm",
+              wrapNames ? NAME_WRAP : "truncate",
+            )}
+          >
+            {item.name}
+          </span>
           {/* It may hold a typed label (a Bates prefix): one long word. */}
           <span className="text-muted block text-xs wrap-anywhere">
             <BatchDetail

@@ -8,6 +8,8 @@ export type HintReason = "image-only" | "form-fields";
 export const HINT_TOOLS: ReadonlyMap<string, HintReason> = new Map([
   ["pdf-to-text", "image-only"],
   ["pdf-to-markdown", "image-only"],
+  ["pdf-to-html", "image-only"],
+  ["pdf-to-epub", "image-only"],
   ["compare-pdf", "image-only"],
   ["sign-pdf", "form-fields"],
   ["edit-pdf", "form-fields"],

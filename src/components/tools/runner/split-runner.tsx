@@ -864,3 +864,5 @@ export function SplitEditor({
     </div>
   );
 }
+
+export default SplitRunner;

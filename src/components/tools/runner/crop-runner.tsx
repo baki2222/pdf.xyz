@@ -1029,3 +1029,5 @@ function AutoPanel({
     </div>
   );
 }
+
+export default CropRunner;

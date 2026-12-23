@@ -90,6 +90,32 @@ const SAMPLE: Record<string, string> = {
   msa: "Dokumen sulit",
   fil: "Kumpidensyal na dokumento",
   swa: "Hati ya siri",
+  // The OCR languages added 2026-12-23.
+  ces: "Důvěrný dokument",
+  ron: "Document confidențial",
+  hun: "Bizalmas okirat, őrzendő",
+  dan: "Fortrolig, må ikke deles",
+  nor: "Må ikke deles, sørg for låsing",
+  fin: "Luottamuksellinen, älä jaa",
+  cat: "Document confidencial, no difongueu l'informació",
+  bul: "Поверителен документ",
+  srp: "Поверљив документ",
+  aze: "Məxfi sənəd",
+  kaz: "Құпия құжат",
+  uzb: "Maxfiy hujjat",
+  tgk: "Ҳуҷҷати махфӣ",
+  kmr: "Belgeya veşartî",
+  asm: "গোপনীয় নথিৰ পৃষ্ঠা",
+  ori: "ଗୋପନୀୟ ଦଲିଲ",
+  kan: "ಗೌಪ್ಯ ದಾಖಲೆ",
+  mal: "രഹസ്യ രേഖ",
+  sin: "රහසිගත ලේඛනය",
+  jav: "Dokumen wadi",
+  sun: "Dokumén rusiah",
+  ceb: "Kompidensiyal nga dokumento",
+  amh: "ሚስጥራዊ ሰነድ",
+  afr: "Vertroulike dokument, geheim, môre",
+  hat: "Dokiman konfidansyèl",
 };
 
 /**
@@ -134,6 +160,12 @@ const KNOWN_GAPS: Record<string, string> = {
   tam: "no Tamil face is shipped",
   tel: "no Telugu face is shipped",
   guj: "no Gujarati face is shipped",
+  // 2026-12-23: OCR reads these; the text tools cannot write them.
+  ori: "no Odia face is shipped",
+  kan: "no Kannada face is shipped",
+  mal: "no Malayalam face is shipped",
+  sin: "no Sinhala face is shipped",
+  amh: "no Ethiopic face is shipped",
 };
 
 describe("what we read and what we can draw", () => {

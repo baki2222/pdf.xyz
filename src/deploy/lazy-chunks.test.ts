@@ -1116,8 +1116,18 @@ describe("no tool page loads a table of every tool", () => {
  * E:/pdf.xyz-worktrees/wa4e merged with main 936a5bb7), more than the two
  * raises' sum (gzip windows shift). 34.51 -> 34.58 KB (35,410 B) leaves
  * 59 B over this reading, as the precedents do.
+ *
+ * RAISED on 2026-12-23, 34.58 -> 34.87 KB (35,410 -> 35,706 B), FOR THE
+ * OWNER TO CONFIRM, for two new tools: PDF to HTML and PDF to EPUB. The
+ * ticket looks up OTHER tools, so it carries each one's catalogue row and
+ * search words, its runner-registry row, its hand-off mode, its size limit
+ * and its "a scan has no text" hint. None of the tools' own code is in it.
+ * The merged build's eight counted chunks read 35,649 B on this machine
+ * (fresh .next, E:/pdf.xyz-worktrees/w8-tools), 239 B over the old bound; one
+ * new tool took 170 and 166 B above. The new bound leaves 57 B over this
+ * reading, as the precedents do. Not measured on CI.
  */
-const TICKET_FETCH_GZ_KB = 34.58;
+const TICKET_FETCH_GZ_KB = 34.87;
 
 describe("the ticket's on-demand fetch is bounded", () => {
   const built = existsSync(path.join(NEXT_DIR, "server", "app"));

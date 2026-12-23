@@ -6,47 +6,83 @@
  * `ocr-worker-panel.tsx` unchanged, so both panels offer the same languages,
  * narrowed by the same worker report, with the same warning about choosing
  * the wrong one.
+ *
+ * Since 2026-12-23 (audit platform#7) the list is long enough to need finding
+ * in: a search field, headings by region, a box that scrolls, and a line that
+ * names what is picked, since a picked chip can be scrolled out of sight. A
+ * chip never moves when it is pressed.
  */
-import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Check, Languages } from "lucide-react";
 import {
   DEFAULT_OCR_LANGUAGE,
   MAX_OCR_LANGUAGES,
-  OCR_LANGUAGES,
   OCR_LANGUAGE_CODES,
+  describeOcrLanguage,
   type OcrLanguage,
 } from "@/lib/jobs/ocr";
-import { ocrLanguagesFromBrowser } from "@/lib/jobs/ocr-browser-languages";
+import { OCR_LANGUAGE_GROUPS } from "@/lib/jobs/ocr-language-groups";
 import type { WorkerStatus } from "@/lib/workers/status";
 import { cn } from "@/lib/utils";
 
-/** The browser's pick, read once per page — the server has no `navigator`. */
-let browserPick: OcrLanguage[] | null | undefined;
-function readBrowserPick(): OcrLanguage[] | null {
-  if (browserPick !== undefined) return browserPick;
+/**
+ * The browser's pick, asked for once per page (the server has no
+ * `navigator`). The table from language tags to packs is its own chunk, and
+ * a browser that reads only English never asks for it: English is the default.
+ */
+let browserPick: OcrLanguage[] | null = null;
+let asked = false;
+const waiting = new Set<() => void>();
+function askBrowser() {
+  if (asked) return;
+  asked = true;
   let tags: readonly string[] = [];
   try {
     tags = navigator.languages?.length
       ? navigator.languages
       : [navigator.language];
-  } catch {
-    tags = [];
-  }
-  const langs = ocrLanguagesFromBrowser(tags);
-  // English alone is the default already; there is nothing to explain.
-  browserPick =
-    langs.length > 1 || langs[0] !== DEFAULT_OCR_LANGUAGE ? langs : null;
-  return browserPick;
+  } catch {}
+  if (tags.every((tag) => /^en\b/i.test(tag))) return;
+  void import("@/lib/jobs/ocr-browser-languages").then(
+    (m) => {
+      const langs = m.ocrLanguagesFromBrowser(tags);
+      // English alone is the default already; there is nothing to explain.
+      if (langs.length === 1 && langs[0] === DEFAULT_OCR_LANGUAGE) return;
+      browserPick = langs;
+      waiting.forEach((tell) => tell());
+    },
+    () => {
+      asked = false; // the default stands; the next panel asks again
+    },
+  );
 }
-const noSubscription = () => () => {};
+function onBrowserPick(tell: () => void) {
+  waiting.add(tell);
+  askBrowser();
+  return () => void waiting.delete(tell);
+}
+
+/** The search until the own names have loaded: the English name on the chip. */
+const byEnglishName = (code: OcrLanguage, query: string) =>
+  describeOcrLanguage(code).toLowerCase().includes(query.trim().toLowerCase());
 
 /**
  * `navigator.languages ∩ OCR_LANGUAGES` (spec D.7) — `null` on the server and
- * through hydration (its snapshot), then the browser's answer, so the HTML
+ * until its table has loaded, then the browser's answer, so the HTML
  * and the first client render agree.
  */
 function useBrowserLanguages(): OcrLanguage[] | null {
-  return useSyncExternalStore(noSubscription, readBrowserPick, () => null);
+  return useSyncExternalStore(
+    onBrowserPick,
+    () => browserPick,
+    () => null,
+  );
 }
 
 export interface OcrLanguageChoice {
@@ -54,8 +90,10 @@ export interface OcrLanguageChoice {
   selected: OcrLanguage[];
   /** The packs the worker reports (the whole catalogue until it reports). */
   installed: ReadonlySet<string>;
-  /** True while the picks are the browser's, not the reader's. */
-  browserChose: boolean;
+  /** The worker's report, which also names packs this tool leaves out. */
+  status: WorkerStatus | null | undefined;
+  /** The browser's languages while they stand, before the reader picks. */
+  fromBrowser: readonly OcrLanguage[] | null;
   toggle: (code: OcrLanguage) => void;
   /** The languages this tool offers — the chips drawn; OCR PDF's all. */
   offered: readonly OcrLanguage[];
@@ -127,13 +165,14 @@ export function useOcrLanguageChoice(
   return {
     selected,
     installed,
-    browserChose: chosen === null && fromBrowser !== null,
+    status,
+    fromBrowser: chosen ? null : fromBrowser,
     toggle,
     offered,
   };
 }
 
-/** The "Languages" block: heading, the wrong-language warning, the chips. */
+/** The "Languages" block: heading, warning, search, the chips by region. */
 export function OcrLanguagePicker({
   choice,
   busy = false,
@@ -142,13 +181,76 @@ export function OcrLanguagePicker({
   /** The run was pressed: its languages stay as they are on screen. */
   busy?: boolean;
 }) {
-  const { selected, installed, browserChose, toggle, offered } = choice;
+  const { selected, installed, fromBrowser, toggle, offered } = choice;
+  const [typed, setTyped] = useState<string | null>(null);
+  const query = typed ?? "";
+  const [names, setNames] = useState<
+    typeof import("@/lib/jobs/ocr-language-names") | null
+  >(null);
+  const matches = names?.matchesOcrLanguage ?? byEnglishName;
+  // Asked for when the search is focused, and without a search when there is
+  // something to say: the module also words what the browser chose and what
+  // cannot be picked.
+  const wanted =
+    typed !== null || fromBrowser !== null || installed.size < offered.length;
+  useEffect(() => {
+    if (wanted && !names)
+      void import("@/lib/jobs/ocr-language-names").then(
+        setNames,
+        () => {}, // the English names still work; the next key asks again
+      );
+  }, [wanted, names, query]);
+  const notes = names?.ocrLanguageNotes(choice, query);
+  const groups = OCR_LANGUAGE_GROUPS.map((group) => ({
+    label: group.label,
+    codes: group.codes.filter(
+      (code) => offered.includes(code) && matches(code, query),
+    ),
+  })).filter((group) => group.codes.length > 0);
+  const chip = (code: OcrLanguage) => {
+    const active = selected.includes(code);
+    const notInstalled = !installed.has(code);
+    const atCap = !active && selected.length >= MAX_OCR_LANGUAGES;
+    const off = busy || notInstalled || atCap;
+    return (
+      <button
+        key={code}
+        type="button"
+        // aria-disabled, never native: the cap flips exactly while the
+        // user is picking languages, and a natively disabled chip would
+        // eject their focus and leave the tab order (the #46 rule).
+        // toggle respects the cap; `selected` the report.
+        onClick={() => {
+          if (!busy) toggle(code);
+        }}
+        aria-disabled={off || undefined}
+        aria-pressed={active}
+        title={
+          notInstalled
+            ? notes?.greyed
+            : atCap
+              ? `Deselect a language first — at most ${MAX_OCR_LANGUAGES} at once.`
+              : undefined
+        }
+        className={cn(
+          // 65 of these are in the page's HTML, so it says no class twice.
+          "rounded-tag inline-flex h-11 items-center gap-1.5 border px-3 text-xs font-medium transition",
+          off && "aria-disabled:cursor-not-allowed aria-disabled:opacity-40",
+          active
+            ? "border-accent/40 bg-accent/10 text-accent"
+            : "border-line bg-wash text-muted hover:border-line-strong hover:text-fg",
+        )}
+      >
+        {active && <Check className="size-3" aria-hidden />}
+        {describeOcrLanguage(code)}
+      </button>
+    );
+  };
   return (
     <div className="flex flex-col gap-2">
       <span className="text-muted inline-flex items-center gap-1.5 text-xs font-medium">
         <Languages className="size-3.5" aria-hidden />
-        Languages{" "}
-        <span className="text-muted">(up to {MAX_OCR_LANGUAGES})</span>
+        Languages (up to {MAX_OCR_LANGUAGES})
       </span>
       {/*
           The single most useful sentence on this page. OCR against the wrong
@@ -161,54 +263,52 @@ export function OcrLanguagePicker({
         with English technical terms needs both. The wrong language does not
         produce an error, it produces plausible-looking gibberish.
       </p>
+      <p className="text-fg text-xs" role="status" data-ocr-selected="">
+        Selected: {selected.map(describeOcrLanguage).join(", ")}
+      </p>
+      <input
+        type="search"
+        value={query}
+        onFocus={() => setTyped(query)}
+        onChange={(event) => setTyped(event.target.value)}
+        aria-label="Find a language"
+        placeholder="Find a language"
+        autoComplete="off"
+        spellCheck={false}
+        className="border-line bg-canvas text-fg placeholder:text-muted rounded-ctl h-11 w-full max-w-sm border px-3 text-sm"
+      />
       <div
-        className="flex flex-wrap gap-1.5"
+        className="border-line rounded-ctl flex max-h-72 flex-col gap-3 overflow-y-auto border p-2.5"
         role="group"
         aria-label="OCR languages"
       >
-        {OCR_LANGUAGES.filter((language) =>
-          offered.includes(language.code),
-        ).map((language) => {
-          const active = selected.includes(language.code);
-          const notInstalled = !installed.has(language.code);
-          const atCap = !active && selected.length >= MAX_OCR_LANGUAGES;
-          return (
-            <button
-              key={language.code}
-              type="button"
-              // aria-disabled, never native: the cap flips exactly while the
-              // user is picking languages, and a natively disabled chip would
-              // eject their focus and leave the tab order (the #46 rule).
-              // toggle respects the cap; `selected` the report.
-              onClick={() => {
-                if (!busy) toggle(language.code);
-              }}
-              aria-disabled={busy || notInstalled || atCap || undefined}
-              aria-pressed={active}
-              title={
-                notInstalled
-                  ? "Not installed on our server — it has no recognition pack for this language."
-                  : atCap
-                    ? `Deselect a language first — at most ${MAX_OCR_LANGUAGES} at once.`
-                    : undefined
-              }
-              className={cn(
-                "rounded-tag inline-flex h-11 items-center gap-1.5 border px-3 py-1.5 text-xs font-medium transition aria-disabled:cursor-not-allowed aria-disabled:opacity-40",
-                active
-                  ? "border-accent/40 bg-accent/10 text-accent"
-                  : "border-line bg-wash text-muted hover:border-line-strong hover:bg-wash hover:text-fg",
-              )}
-            >
-              {active && <Check className="size-3" aria-hidden />}
-              {language.label}
-            </button>
-          );
-        })}
+        {groups.length === 0 && (
+          <p className="text-muted text-xs leading-relaxed" role="status">
+            {notes?.search || `No language here matches “${query.trim()}”.`}
+          </p>
+        )}
+        {notes?.greyed && (
+          <p className="text-muted text-xs leading-relaxed">{notes.greyed}</p>
+        )}
+        {groups.map((group) => (
+          <div
+            key={group.label}
+            role="group"
+            aria-label={group.label}
+            className="flex flex-col gap-1.5"
+          >
+            <span aria-hidden className="text-muted text-xs">
+              {group.label}
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {group.codes.map(chip)}
+            </div>
+          </div>
+        ))}
       </div>
-      {browserChose && (
+      {notes?.browser && (
         <p className="text-muted text-xs leading-relaxed" data-ocr-reason="">
-          Chosen from your browser&apos;s languages. Change them if the page is
-          printed in others.
+          {notes.browser}
         </p>
       )}
     </div>

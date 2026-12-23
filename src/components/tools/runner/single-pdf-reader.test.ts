@@ -342,6 +342,9 @@ describe("single-PDF runners read with the library they run on", () => {
         .map((r) => r.file)
         .sort(),
     ).toEqual([
+      // 2026-12-23: PDF to EPUB and PDF to HTML, the sixth and seventh.
+      "pdf-to-epub-runner.tsx",
+      "pdf-to-html-runner.tsx",
       "pdf-to-image-runner.tsx",
       "pdf-to-markdown-runner.tsx",
       "pdf-to-text-runner.tsx",

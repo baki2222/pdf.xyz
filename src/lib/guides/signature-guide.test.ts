@@ -111,7 +111,7 @@ function signRunnerEntry(): string {
   )?.[1];
   if (!component) throw new Error(`no case "${kind}" in tool-runner.tsx`);
   const spec = new RegExp(
-    `const ${component} = dynamic\\(\\(\\) =>\\s*import\\("([^"]+)"\\)`,
+    `const ${component} = dynamic\\(\\s*\\(\\) =>\\s*import\\("([^"]+)"\\)`,
   ).exec(source)?.[1];
   if (!spec) throw new Error(`no dynamic import for ${component}`);
   const file = path.join(path.dirname(TOOL_RUNNER), `${spec}.tsx`);

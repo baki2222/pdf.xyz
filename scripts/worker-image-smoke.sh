@@ -54,6 +54,7 @@ require_bin "mutool (mupdf)"   mutool
 echo "worker image smoke — OCR engines:"
 require_bin "Tesseract (baseline)" tesseract
 require_bin "OCRmyPDF"             ocrmypdf
+require_bin "unpaper (clean-up)"   unpaper
 
 echo "worker image smoke — OCR language data:"
 # `--list-langs` prints each installed language on its own line (to stderr). Grep

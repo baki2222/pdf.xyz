@@ -560,3 +560,5 @@ export function HeaderFooterEditor({
     </div>
   );
 }
+
+export default HeaderFooterRunner;

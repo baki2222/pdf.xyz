@@ -15,6 +15,12 @@ import {
   WEBPAGE_STAMP_SENTENCE,
 } from "@/lib/tools/webpage-capture-copy";
 import { WEBPAGE_CAPTURE_LABELS } from "@/lib/jobs/webpage-capture-options";
+import {
+  ADDRESS_LIST_FAILURE_SENTENCE,
+  ADDRESS_LIST_OPEN,
+  ADDRESS_LIST_PAGE_SENTENCE,
+} from "@/lib/batch/webpage-copy";
+import { BATCH_LIMITS } from "@/lib/batch/limits";
 
 /*
  * Behaviour claims below were read from the implementation on 2026-09-27:
@@ -25,7 +31,10 @@ import { WEBPAGE_CAPTURE_LABELS } from "@/lib/jobs/webpage-capture-options";
  *    "Your PDF is ready." with a "Download <filename>" button. Since
  *    2026-10-25 a Page layout group (src/lib/tools/html-layout-copy.ts); since
  *    2026-11-08 a Capture group (src/lib/tools/webpage-capture-copy.ts:
- *    hide cookie notices and pop-ups); no delay setting;
+ *    hide cookie notices and pop-ups); no delay setting. Since 2026-12-23 a
+ *    list of addresses (audit webpage-to-pdf#6): src/components/tools/runner/
+ *    batch/webpage-batch.tsx, one of these jobs per address, joined or zipped
+ *    in the browser; its sentences are src/lib/batch/webpage-copy.ts;
  *  - src/lib/workers/html-render-client.ts — the job body is
  *    { tool, inputs: [], options: { ...layout, url } } (layout empty unless
  *    a setting was changed) and the client fetches the
@@ -128,7 +137,7 @@ const content: ToolContent = {
   steps: [
     {
       title: "Paste the full address",
-      body: 'The field starts with "https://". Paste the complete link from your address bar, over the prefix or after it: a doubled https:// is removed as you paste, and an address typed without one, such as example.com, gets it. Hitting Enter in the field starts the render as well. Only http and https links are accepted, and an address our server cannot open, such as localhost or a private network, is explained under the button before any job starts. If our secure server is unavailable, the Render PDF button stays off and a status note and a "Notify me when this ships" button appear under it.',
+      body: `The field starts with "https://". Paste the complete link from your address bar, over the prefix or after it: a doubled https:// is removed as you paste, and an address typed without one, such as example.com, gets it. Hitting Enter in the field starts the render as well. Only http and https links are accepted, and an address our server cannot open, such as localhost or a private network, is explained under the button before any job starts. For several pages, press “${ADDRESS_LIST_OPEN}” or paste a list, up to ${BATCH_LIMITS.workerMaxFiles} addresses. If our secure server is unavailable, the Render PDF button stays off and a status note and a "Notify me when this ships" button appear under it.`,
     },
     WEBPAGE_SETTINGS_STEP,
     {
@@ -147,6 +156,10 @@ const content: ToolContent = {
 
   faqs: [
     {
+      q: "Can I convert several web pages at once?",
+      a: `Yes, up to ${BATCH_LIMITS.workerMaxFiles}. ${ADDRESS_LIST_PAGE_SENTENCE} ${ADDRESS_LIST_FAILURE_SENTENCE}`,
+    },
+    {
       q: "Can I convert a page I have to be logged in to see?",
       a: "No. Our server receives only the address, never your cookies or anything else from your browser session, so a members-only or paywalled page usually comes out as the screen a logged-out stranger gets, or, if the site answers with an access-refused error, as an error message instead of a PDF. For those, open the page yourself and use your browser's Print dialog with Save as PDF.",
     },
@@ -159,7 +172,7 @@ const content: ToolContent = {
       // Until 2026-11-08 this said "nothing scrolls the page: … images a
       // site's script fetches only as you scroll can be missing" — true
       // until the scroll pass (src/lib/workers/html-render/lazy-scroll.ts).
-      a: `Usually. It is a full Chromium, so single-page apps, client-rendered articles and pages that fill in after loading get their scripts run before printing, within a fixed rendering budget. ${WEBPAGE_SCROLL_SENTENCE}`,
+      a: `Usually. It is a full Chromium, so single-page apps, client-rendered articles and pages that fill in after loading get their scripts run before printing, within a fixed rendering budget. ${WEBPAGE_SCROLL_SENTENCE} Their text can be selected and copied like any other, though words a site draws as a picture or on a canvas stay pictures.`,
     },
     {
       q: "Can I set the page size or margins, or hide cookie notices and ads?",
@@ -170,10 +183,6 @@ const content: ToolContent = {
       // notices or adverts shown to a new visitor can appear"; cookie
       // notices have their own option (audit webpage-to-pdf#1).
       a: `${htmlLayoutAnswer("site")} ${WEBPAGE_OVERLAY_ANSWER} To tidy the result further, drop pages with Delete Pages or trim edges with Crop PDF.`,
-    },
-    {
-      q: "Will the text be selectable, or is it a screenshot?",
-      a: "It is a printed PDF, not an image, so the words can be selected, copied and found with Ctrl+F. Words a site draws as a picture or on a canvas stay pictures. If Chromium fails or returns a file lacking a PDF's header and end marker, you get an error message instead of a broken download.",
     },
     {
       q: "What happens to the address and the PDF afterwards?",

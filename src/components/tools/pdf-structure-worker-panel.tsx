@@ -517,3 +517,5 @@ function StructureRunArea({
     </div>
   );
 }
+
+export default PdfStructureWorkerPanel;

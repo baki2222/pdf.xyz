@@ -58,7 +58,7 @@ function runnerModules(): Map<string, string> {
   const loaders = new Map(
     [
       ...source.matchAll(
-        /const (\w+) = dynamic\(\(\) =>\s*import\("(\.\/[^"]+)"\)/g,
+        /const (\w+) = dynamic\(\s*\(\) =>\s*import\("(\.\/[^"]+)"\)/g,
       ),
     ].map((m) => [m[1]!, resolveModule(dispatcher, m[2]!)]),
   );

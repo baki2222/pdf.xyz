@@ -897,7 +897,30 @@ const FACTS: Record<string, readonly ToolFact[]> = {
     },
     {
       label: "Not rebuilt",
-      value: `Images and text styling are not recreated. A table whose cells line up in columns becomes a Markdown table; for the tables as CSV or Excel files, use ${toolName("extract-tables")}.`,
+      value: `Images, fonts and colours are left out. A table whose cells line up in columns becomes a Markdown table; for the tables as CSV or Excel files, use ${toolName("extract-tables")}.`,
+    },
+  ],
+  "pdf-to-html": [
+    {
+      label: "Output",
+      value:
+        "One .html file with its style and pictures inside. It has no scripts and loads nothing from the internet.",
+    },
+    {
+      label: "Not kept",
+      value: `Fonts, colours, columns and the place of things on the page. For an editable file that looks closer to the PDF, use ${toolName("pdf-to-word")}. For pictures of the pages, use ${toolName("pdf-to-png")}.`,
+    },
+  ],
+  "pdf-to-epub": [
+    {
+      label: "Output",
+      value:
+        "An EPUB 3 e-book with chapters, a table of contents, pictures, and the page numbers of the PDF for readers that show them.",
+    },
+    {
+      label: "Not kept",
+      value:
+        "Fonts, colours, columns and the place of things on the page. The reader chooses the font and the size.",
     },
   ],
   "pdf-to-text": [
@@ -1063,6 +1086,9 @@ export const RUNNER_MID_RUN_FETCHES: Readonly<
   "image-to-pdf": [],
   "pdf-to-image": ["image-decoder", "character-map"],
   "pdf-to-tiff": ["image-decoder", "character-map"],
+  // The text is read, and the pages with pictures are drawn.
+  "pdf-to-html": ["image-decoder", "character-map"],
+  "pdf-to-epub": ["image-decoder", "character-map"],
   // The page preview renders the page (audit page-numbers#7, 2026-12-06).
   "page-numbers": ["image-decoder", "character-map", "drawing-font"],
   // The live preview renders the page (audit watermark-pdf#1, 2026-11-22).
@@ -1779,7 +1805,7 @@ function runnerFaq(tool: Tool): ToolFaqEntry[] {
       return [
         {
           question: `Does ${tool.name} keep headings, bold text and tables?`,
-          answer: `Partly. A PDF stores text as positioned lines, not as headings or tables, so the converter infers structure from size and position. The file's name becomes the title, each page gets a "Page N" heading when there is more than one (unless you turn that off), short lines set at least ${PDF_TO_MARKDOWN_HEADING_PERCENT}% larger than the body text become headings, lines are joined into paragraphs, and lines that begin with a bullet (-, *, + or a character such as •) or a number stay list items. A table whose cells line up in columns becomes a Markdown table, and a link to a web page or an email address keeps its address. Bold and italics are not carried over, and images are not exported. For the tables as CSV and Excel files, ${toolName("extract-tables")} detects them by their layout.`,
+          answer: `Partly. A PDF stores text as positioned lines, not as headings or tables, so the converter infers structure from size and position. The file's name becomes the title, each page gets a "Page N" heading when there is more than one (unless you turn that off), short lines set at least ${PDF_TO_MARKDOWN_HEADING_PERCENT}% larger than the body text become headings, lines are joined into paragraphs, and lines that begin with a bullet (-, *, + or a character such as •) or a number stay list items. A table whose cells line up in columns becomes a Markdown table, and a link to a web page or an email address keeps its address. Words in a bold or italic font stay bold or italic. Images are left out. For the tables as CSV and Excel files, ${toolName("extract-tables")} detects them by their layout.`,
         },
         scannedTextEntry(tool),
       ];
@@ -2301,6 +2327,8 @@ function officeInputFaq(tool: Tool): ToolFaqEntry[] {
 export const EMBEDDED_TEXT_ONLY: ReadonlySet<string> = new Set([
   "pdf-to-text",
   "pdf-to-markdown",
+  "pdf-to-html",
+  "pdf-to-epub",
   "compare-pdf",
   "pdf-to-word",
   "pdf-to-excel",
@@ -2685,7 +2713,7 @@ function defaultSteps(tool: Tool): readonly string[] {
     // upload flow and tell webpage-to-pdf users to "Upload your URL file over
     // an encrypted connection" — beside a pipeline that said the same.
     return [
-      "Paste the address of a public web page.",
+      "Paste the address of a public web page, or a list of addresses.",
       "A browser on our processing server loads the page and prints it to PDF.",
       `Download the result — the link stops working after ${DEFAULT_RETENTION.outputTtlMinutes} minutes.`,
     ];

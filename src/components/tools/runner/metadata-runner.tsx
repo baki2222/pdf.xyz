@@ -72,3 +72,5 @@ function MetadataEditRunner() {
     </SinglePdfRunner>
   );
 }
+
+export default MetadataRunner;

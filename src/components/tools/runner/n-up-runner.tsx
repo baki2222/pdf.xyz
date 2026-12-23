@@ -67,3 +67,5 @@ function NUpSheetsRunner() {
     </SinglePdfRunner>
   );
 }
+
+export default NUpRunner;

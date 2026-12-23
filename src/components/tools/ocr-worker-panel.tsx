@@ -19,6 +19,7 @@ import {
   type OcrOutputMode,
 } from "@/lib/jobs/ocr";
 import { OcrLanguagePicker, useOcrLanguageChoice } from "./ocr-language-picker";
+import { OcrCleanChoice } from "./ocr-clean-choice";
 import {
   resumeWorkerOcr,
   runWorkerOcr,
@@ -200,6 +201,12 @@ function OcrBody({
   // "Turn pages upright" (--rotate-pages) pairs with both other boxes.
   const [rotateChoice, setRotate] = useState(false);
   const rotatePages = rotateChoice;
+  // "Clean up noisy scans" (--clean) pairs with all three other boxes. Only
+  // while the live worker proves it: an older image would drop the choice
+  // without a word (`ocrClean`, src/lib/workers/ocr-clean-capability.ts).
+  const [cleanChoice, setClean] = useState(false);
+  const cleanOffered = status ? status.ocrClean === true : null;
+  const cleanScan = cleanChoice && cleanOffered === true;
   // The Owner password field (competitor-audit backlog #11): offered only
   // while the live worker proves `ocrOwnerPassword`, for a PDF, and drawn
   // by its own chunk only once the file is found to be restricted. Its
@@ -237,12 +244,20 @@ function OcrBody({
         redoOcr,
         deskew,
         rotatePages,
+        cleanScan,
       }),
-    [selected, outputMode, redoOcr, deskew, rotatePages],
+    [selected, outputMode, redoOcr, deskew, rotatePages, cleanScan],
   );
   const request: OcrOptions = parsed.ok
     ? parsed.value
-    : { languages: selected, outputMode, redoOcr, deskew, rotatePages };
+    : {
+        languages: selected,
+        outputMode,
+        redoOcr,
+        deskew,
+        rotatePages,
+        ...(cleanScan ? { cleanScan } : {}),
+      };
   // A worker reporting no pack at all can run nothing; say so rather than
   // submit a job it will refuse.
   const runnable =
@@ -386,11 +401,18 @@ function OcrBody({
           </span>
         </span>
       </label>
-      {imageChosen && (deskew || rotatePages) && (
-        <p className="text-muted text-xs leading-relaxed">
-          {OCR_PHOTO_AS_PDF_NOTE}
-        </p>
-      )}
+
+      {/*
+          Clean-up (2026-12-23, audit ocr-pdf#7): OCRmyPDF's --clean, which
+          reads a cleaned copy and leaves the page alone. Not --clean-final:
+          see src/lib/jobs/ocr-clean.ts.
+        */}
+      <OcrCleanChoice
+        checked={cleanScan}
+        onChange={setClean}
+        offered={cleanOffered}
+      />
+      {imageChosen && (deskew || rotatePages || cleanScan) && <OcrPhotoNote />}
 
       <p className="border-line bg-wash text-muted rounded-ctl border px-3 py-2 text-xs">
         <span className="text-muted font-medium">This request:</span>{" "}
@@ -398,6 +420,7 @@ function OcrBody({
         {redoOcr ? " · redo existing OCR" : ""}
         {request.deskew ? " · straighten crooked pages" : ""}
         {request.rotatePages ? " · turn pages upright" : ""}
+        {request.cleanScan ? " · clean up noisy scans" : ""}
       </p>
     </div>
   );
@@ -454,10 +477,6 @@ const OcrSignedCopy = dynamic(
 
 const RUN_LABEL = "Recognize text";
 
-/** Said under the boxes when a photo will be sent as a PDF (ocr-pdf#2). */
-const OCR_PHOTO_AS_PDF_NOTE =
-  "Your browser puts this photo on a PDF page before it is uploaded, so it can be straightened and turned. The result has no Confidence row, which only a photo read on its own gets.";
-
 /**
  * What a finished job reports (pages, languages, confidence), its own chunk:
  * it is drawn only under a result, so the page's first load does not carry it.
@@ -467,6 +486,19 @@ const OcrResultSummary = dynamic(
   lazyPart(() =>
     import("./ocr-result-summary").then((m) => m.OcrResultSummary),
   ),
+  { loading: () => null },
+);
+
+/** Said under the boxes when a photo will be sent as a PDF (ocr-pdf#2). */
+const OcrPhotoNote = dynamic(
+  lazyPart(() => import("./ocr-result-summary").then((m) => m.OcrPhotoNote)),
+  { loading: () => null },
+);
+
+/** Drawn only beside a running job, whose Run asked for the same chunk. */
+const OcrDroppedNote = dynamic(
+  lazyPart(() => import("./ocr-result-summary").then((m) => m.OcrDroppedNote)),
+  { loading: () => null },
 );
 
 /** The photo-to-PDF builder's own chunk (`@/lib/pdf/ocr-photo-pdf`). */
@@ -572,8 +604,8 @@ function OcrRunArea({
     await run(async (controls) => {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const contentType = contentTypeFor(file);
-      // A photo with Straighten or Turn ticked goes as a one-page PDF made
-      // here, so the worker's PDF path applies both (audit ocr-pdf#2).
+      // A photo with Straighten, Turn or Clean up ticked goes as a one-page
+      // PDF made here, so the worker's PDF path applies it (ocr-pdf#2).
       const upload = ocrSendsPhotoAsPdf(contentType, request)
         ? await loadOcrPhotoPdf().then(async (m) => ({
             filename: m.ocrPdfName([file]),
@@ -659,13 +691,7 @@ function OcrRunArea({
 
       {file && ownerField}
 
-      {discarded > 0 && (
-        <p className="text-warn text-xs leading-relaxed" role="status">
-          Only the first file was added, because a job is running. The other{" "}
-          {discarded === 1 ? "file was" : `${discarded} files were`} not
-          uploaded; add them once it ends, and two or more open as a batch.
-        </p>
-      )}
+      {discarded > 0 && <OcrDroppedNote count={discarded} />}
 
       {settings}
 
@@ -703,17 +729,15 @@ function OcrRunArea({
           <p className="text-info flex items-start gap-1.5 text-xs leading-relaxed">
             <ShieldCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden />
             {status?.localDevOnly
-              ? "This runs on your local-dev server — the file is processed in-process on this machine, not sent to any third party."
+              ? `This runs on your local-dev server on this machine when you press ${RUN_LABEL}.`
               : `Your file uploads only when you press ${RUN_LABEL}. Our secure server recognizes text and then deletes the input.`}
           </p>
         }
         off={
-          <>
-            <p className="text-warn text-sm leading-relaxed">
-              {status?.ocr.detail ??
-                "OCR isn't enabled in this environment. No file is uploaded."}
-            </p>
-          </>
+          // Drawn only once the server has answered, so there is a status.
+          <p className="text-warn text-sm leading-relaxed">
+            {status?.ocr.detail}
+          </p>
         }
       />
 
@@ -749,3 +773,5 @@ function OcrRunArea({
     </div>
   );
 }
+
+export default OcrWorkerPanel;

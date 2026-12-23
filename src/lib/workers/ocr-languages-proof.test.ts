@@ -9,8 +9,11 @@
 import { describe, expect, it } from "vitest";
 import { OCR_LANGUAGE_CODES } from "@/lib/jobs/ocr";
 import {
+  LETTER_RECALL,
+  OCR_LANGUAGE_CANDIDATES,
   OCR_LANGUAGE_SAMPLES,
   parseListLangs,
+  runOcrCandidateProof,
   runOcrLanguagesProof,
   sampleVerdict,
   type OcrLanguagesProofDeps,
@@ -86,6 +89,110 @@ describe("sampleVerdict", () => {
     for (const s of OCR_LANGUAGE_SAMPLES)
       expect(OCR_LANGUAGE_CODES).toContain(s.code);
     expect(OCR_LANGUAGE_SAMPLES.filter((s) => s.rtl).length).toBeGreaterThan(1);
+  });
+});
+
+/** `text` with every `n`th letter turned into another one. */
+const misread = (text: string, n: number) =>
+  [...text].map((c, i) => (c !== " " && i % n === n - 1 ? "#" : c)).join("");
+
+describe("a whole sentence (2026-12-23): judged by its letters", () => {
+  const sentences = OCR_LANGUAGE_SAMPLES.filter((s) => s.sentence);
+
+  it("covers the 25 languages added that day, one control per new script", () => {
+    expect(sentences).toHaveLength(25);
+    // Czech for Latin, Bulgarian for Cyrillic, and each script of its own.
+    expect(sentences.filter((s) => s.control).map((s) => s.code)).toEqual([
+      "ces",
+      "bul",
+      "ori",
+      "kan",
+      "mal",
+      "sin",
+      "amh",
+    ]);
+  });
+
+  it("reads each one back as itself, and holds no mark a reader cannot see", () => {
+    for (const s of sentences) {
+      expect(sampleVerdict(s, `\n${s.text}\n`).ok, s.code).toBe(true);
+      // A joiner or a direction mark would be a letter no engine returns.
+      expect(/[\p{Cf}\p{Cc}]/u.test(s.text), s.code).toBe(false);
+    }
+  });
+
+  it("forgives one letter in twenty-three and not one in five", () => {
+    for (const s of sentences) {
+      expect(sampleVerdict(s, misread(s.text, 23)).ok, s.code).toBe(true);
+      expect(sampleVerdict(s, misread(s.text, 4)).ok, s.code).toBe(false);
+    }
+    expect(LETTER_RECALL).toBe(0.9);
+  });
+
+  it("fails a Latin sentence that lost its own letters, which its count of letters would pass", () => {
+    for (const code of ["ces", "ron", "hun", "dan", "nor", "fin", "aze"]) {
+      const s = sample(code);
+      const plain = [...s.text]
+        .map((c) => (/[a-z ]/i.test(c) ? c : "e"))
+        .join("");
+      const verdict = sampleVerdict(s, plain);
+      expect(verdict.ok, code).toBe(false);
+      expect(verdict.detail, code).toMatch(/ 0 of \d+ own letters/);
+    }
+    // Why the rule exists: Danish read with English selected keeps over nine
+    // letters in ten.
+    const dan = sampleVerdict(
+      sample("dan"),
+      "Alle mennesker er fodt frie og lige i veerdighed og rettigheder",
+    );
+    expect(dan.detail).toMatch(/^50 of 52 letters in order, 0 of 2 own/);
+    // Half of them lost: enough letters in all, too few of its own.
+    const ces = sampleVerdict(
+      sample("ces"),
+      sample("ces").text.replaceAll("í", "i").replace("š", "s"),
+    );
+    expect(ces.ok).toBe(false);
+    expect(ces.detail).toMatch(/^5[01] of 55 letters in order, [345] of 8 own/);
+  });
+
+  it("fails a right-to-left sentence whose letters came back reversed", () => {
+    // Arabic's words judged as a sentence: no right-to-left language has a
+    // sentence sample of its own.
+    const ara = { ...sample("ara"), sentence: true };
+    expect(sampleVerdict(ara, ara.text).ok).toBe(true);
+    expect(sampleVerdict(ara, reversedWords(ara.text)).ok).toBe(false);
+  });
+});
+
+describe("a withdrawn language tried again", () => {
+  const attempt = async (reads: (engine: string) => boolean, has = true) => {
+    const lines: string[] = [];
+    const engine = (name: string) => async (scan: Uint8Array) => ({
+      code: reads(name) ? 0 : 1,
+      text: reads(name) ? new TextDecoder().decode(scan) : "",
+      stderr: reads(name) ? "" : "Error in boxClipToRectangle",
+    });
+    const code = await runOcrCandidateProof("pan", {
+      listLangs: async () => (has ? "langs:\neng\npan\n" : "langs:\neng\n"),
+      renderHtml: async () =>
+        new TextEncoder().encode(OCR_LANGUAGE_CANDIDATES.pan),
+      scan: async (typed) => typed,
+      engines: { tesseract: engine("tesseract"), ocrmypdf: engine("ocrmypdf") },
+      log: (l) => lines.push(l),
+    });
+    return { code, text: lines.join("\n") };
+  };
+
+  it("0 while an engine fails on it, printing what the engine said", async () => {
+    const r = await attempt((e) => e === "tesseract");
+    expect(r.code).toBe(0);
+    expect(r.text).toMatch(/ocrmypdf said: Error in boxClip/);
+  });
+  it("1, red, once both read it, so that it is offered again", async () => {
+    expect((await attempt(() => true)).code).toBe(1);
+  });
+  it("2 without the pack", async () => {
+    expect((await attempt(() => true, false)).code).toBe(2);
   });
 });
 

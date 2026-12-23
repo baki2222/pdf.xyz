@@ -70,3 +70,5 @@ function SignFooter() {
     </div>
   );
 }
+
+export default SignRunner;

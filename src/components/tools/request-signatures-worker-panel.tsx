@@ -842,3 +842,5 @@ export function RequestBuilder({
     </div>
   );
 }
+
+export default RequestSignaturesWorkerPanel;

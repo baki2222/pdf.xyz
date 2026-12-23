@@ -2,7 +2,14 @@
 
 import { usePickFacts, usePickRefusal } from "@/components/tools/use-pick";
 import { RunReason } from "@/components/tools/runner/run-reason";
-import { useCallback, useId, useMemo, useState } from "react";
+import {
+  useCallback,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import dynamic from "next/dynamic";
 import {
   BookOpen,
@@ -29,7 +36,12 @@ import {
 import { downloadBytes } from "@/lib/pdf/browser";
 import type { Tool } from "@/lib/tools/types";
 import { formatBytes } from "@/lib/utils";
-import { DownloadCta, ResultCard, WorkerRunButton } from "./runner/runner-kit";
+import {
+  DownloadCta,
+  ResultCard,
+  TEXT_BUTTON,
+  WorkerRunButton,
+} from "./runner/runner-kit";
 import { jobBusyLabel, useWorkerJob, WorkerJobStatus } from "./worker-job";
 import { resumeSecurityJob } from "@/lib/workers/pdf-security-client";
 import type { HtmlSourceState } from "./html-source-area";
@@ -146,7 +158,7 @@ export function HtmlRenderWorkerPanel({ tool }: { tool: Tool }) {
           label: "You add",
           value:
             mode === "url"
-              ? "One public URL"
+              ? "One or more public URLs"
               : mode === "epub"
                 ? "One or more DRM-free EPUB files"
                 : // Static, so hedged: whether ZIP is offered is the live
@@ -161,7 +173,7 @@ export function HtmlRenderWorkerPanel({ tool }: { tool: Tool }) {
         },
         // The per-file cap, only where there IS a file. This row stated
         // "100.0 MB/file" on `webpage-to-pdf` too — three rows under an
-        // Input row correctly reading "One public URL", for a tool the API
+        // Input row then reading "One public URL", for a tool the API
         // refuses uploads for outright (`parseCreateUploadSessionRequest`
         // answers `unprocessable_entity` on any `files` for a url-input
         // tool). A per-file ceiling on a tool with no file input is not a
@@ -185,8 +197,8 @@ export function HtmlRenderWorkerPanel({ tool }: { tool: Tool }) {
 
 /**
  * Two or more books on EPUB to PDF: the worker batch (batch plan P3), its
- * own chunk, fetched only when they arrive. HTML to PDF and Webpage to PDF
- * stay one file or address at a time.
+ * own chunk, fetched only when they arrive. HTML to PDF stays one file at a
+ * time; Webpage to PDF's list of addresses is `WebpageBatch` below.
  */
 const WorkerBatch = dynamic(
   lazyPart(() =>
@@ -203,6 +215,44 @@ const WorkerBatch = dynamic(
     ),
   },
 );
+
+/** A list that did not download says so in the list's own place. */
+const ListNote = ({ children }: { children: ReactNode }) => <>{children}</>;
+
+/**
+ * Webpage to PDF's list of addresses (audit webpage-to-pdf#6), its own
+ * chunk, fetched when a list is opened or pasted. The panel keeps the list's
+ * text, so a failed download, or closing the list, loses none of it.
+ */
+const WebpageBatch = dynamic(
+  lazyPart(
+    () => import("./runner/batch/webpage-batch").then((m) => m.WebpageBatch),
+    { frame: ListNote },
+  ),
+  {
+    loading: () => (
+      <div
+        aria-hidden
+        className="border-line bg-wash rounded-panel h-40 w-full border"
+      />
+    ),
+  },
+);
+
+/** A line that starts a site of its own, not a long link's second half. */
+const SITE_LINE =
+  /^\s*(?!\S*\.(?:pdf|html?|php|aspx?|docx?|jpe?g|png)\s*$)[^\s:/?#.]+(?:\.[^\s:/?#.]+)*\.[a-z\u0080-\uffff][^\s:/?#.]+(?:[:/?#]\S*)?\s*$/i;
+
+/**
+ * A pasted LIST, not one long link broken over two lines: two addresses with
+ * their schemes, two lines with no scheme at all, or a full address with
+ * bare ones under it.
+ */
+const isList = (text: string) =>
+  (text.match(/(?:^|[\s,;<"'(])https?:\/\//gi)?.length ?? 0) > 1 ||
+  (!text.includes("://")
+    ? /\S[^\S\n]*\n\s*\S/.test(text)
+    : text.split("\n").some((line) => SITE_LINE.test(line)));
 
 /**
  * HTML to PDF's input — a file, pasted code, or a ZIP of a page — in its own
@@ -243,6 +293,13 @@ function HtmlRenderRunArea({ mode, tool }: { mode: Mode; tool: Tool }) {
   const [batch, setBatch] = useState<File[] | null>(null);
   const [url, setUrl] = useState(WEBPAGE_ADDRESS_PREFIX);
   const urlId = useId();
+  const [list, setList] = useState("");
+  const [listOpen, setListOpen] = useState(false);
+  // What the field held when the list last took it, or gave it: any other
+  // address there was typed since, and joins the list as it opens again.
+  const listed = useRef("");
+  // The list closed: the field it gave way to has the reader's place.
+  const listClosed = useRef(false);
   const job = useWorkerJob<HtmlRenderWorkerResult>({
     tool: tool.slug,
     resume: (id, controls) =>
@@ -313,6 +370,22 @@ function HtmlRenderRunArea({ mode, tool }: { mode: Mode; tool: Tool }) {
   // ignore the key and print every ad under a ticked box.
   const adsOffered = mode === "url" && status?.htmlAdBlock === true;
   const address = normalizeWebpageAddress(url);
+  // What every address of a run is sent with, one or ten.
+  const webpageBag = useMemo(
+    () => ({
+      ...htmlRenderOptionsBag(layout),
+      ...webpageCaptureOptionsBag({
+        ...capture,
+        hideAds: adsOffered && capture.hideAds,
+      }),
+    }),
+    [layout, capture, adsOffered],
+  );
+  const runAddress = useCallback(
+    (one: string, controls: Parameters<typeof runWorkerWebpageToPdf>[1]) =>
+      runWorkerWebpageToPdf(one, controls, webpageBag),
+    [webpageBag],
+  );
   const start = useCallback(async () => {
     if (!available) return;
     // Only what differs from the defaults travels, so an untouched layout
@@ -323,13 +396,7 @@ function HtmlRenderRunArea({ mode, tool }: { mode: Mode; tool: Tool }) {
         : htmlRenderOptionsBag(layout);
     await run(async (controls) => {
       if (mode === "url")
-        return runWorkerWebpageToPdf(address, controls, {
-          ...bag,
-          ...webpageCaptureOptionsBag({
-            ...capture,
-            hideAds: adsOffered && capture.hideAds,
-          }),
-        });
+        return runWorkerWebpageToPdf(address, controls, webpageBag);
       if (!file)
         return {
           ok: false as const,
@@ -357,8 +424,7 @@ function HtmlRenderRunArea({ mode, tool }: { mode: Mode; tool: Tool }) {
     available,
     layout,
     bookLayout,
-    capture,
-    adsOffered,
+    webpageBag,
     source,
   ]);
 
@@ -415,6 +481,65 @@ function HtmlRenderRunArea({ mode, tool }: { mode: Mode; tool: Tool }) {
       </div>
     );
 
+  const pageOptions = mode !== "epub" && (
+    <HtmlRenderLayoutOptions
+      value={layout}
+      waitOffered={waitOffered}
+      disabled={busy}
+      onChange={(next) => {
+        // A change of another field keeps the paper unchosen, so it
+        // still follows the region; a change of Page size records it.
+        setLayout({
+          ...next,
+          pageSize:
+            next.pageSize === layout.pageSize
+              ? chosenLayout.pageSize
+              : next.pageSize,
+        });
+        setOutcome(null);
+      }}
+    />
+  );
+  const captureOptions = mode === "url" && (
+    <WebpageCaptureGroup
+      value={capture}
+      hidden={adsOffered ? [] : ["hideAds"]}
+      disabled={busy}
+      onChange={(next) => {
+        setCapture(next);
+        setOutcome(null);
+      }}
+    />
+  );
+  if (listOpen)
+    return (
+      <WebpageBatch
+        text={list}
+        onText={setList}
+        onAddress={(first) => {
+          listed.current = first;
+          setUrl(first);
+        }}
+        onClose={() => {
+          listClosed.current = true;
+          setListOpen(false);
+        }}
+        run={runAddress}
+        settings={
+          <>
+            {pageOptions}
+            {captureOptions}
+          </>
+        }
+      />
+    );
+  const openList = (text: string) => {
+    setList(text);
+    listed.current = url.trim();
+    setOutcome(null);
+    setListOpen(true);
+  };
+
   return (
     <div className="flex flex-col gap-4">
       {staged}
@@ -436,6 +561,12 @@ function HtmlRenderRunArea({ mode, tool }: { mode: Mode; tool: Tool }) {
           </label>
           <input
             id={urlId}
+            ref={(field) => {
+              if (field && listClosed.current) {
+                listClosed.current = false;
+                field.focus();
+              }
+            }}
             type="url"
             inputMode="url"
             enterKeyHint="go"
@@ -449,9 +580,37 @@ function HtmlRenderRunArea({ mode, tool }: { mode: Mode; tool: Tool }) {
               setUrl(collapseRepeatedScheme(event.target.value));
               setOutcome(null);
             }}
+            onPaste={(event) => {
+              // The field would run a pasted list together into one address.
+              const pasted = event.clipboardData.getData("text");
+              if (busy || !isList(pasted)) return;
+              event.preventDefault();
+              openList(pasted);
+            }}
             className="border-line text-fg placeholder:text-muted focus:border-accent/40 focus:ring-accent/50 bg-panel rounded-ctl w-full border px-3.5 py-2.5 text-sm transition outline-none focus:ring-2"
             placeholder="https://example.com"
           />
+          <button
+            type="button"
+            aria-disabled={busy || undefined}
+            onClick={() => {
+              if (busy) return;
+              const typed = url.trim();
+              openList(
+                [
+                  list,
+                  typed === WEBPAGE_ADDRESS_PREFIX || typed === listed.current
+                    ? ""
+                    : typed,
+                ]
+                  .filter((part) => part.trim() !== "")
+                  .join("\n"),
+              );
+            }}
+            className={`${TEXT_BUTTON} self-start text-xs`}
+          >
+            Add several addresses
+          </button>
         </form>
       ) : mode === "epub" ? (
         <EpubFilePicker
@@ -477,39 +636,8 @@ function HtmlRenderRunArea({ mode, tool }: { mode: Mode; tool: Tool }) {
         />
       )}
 
-      {mode === "epub" ? (
-        bookOptions
-      ) : (
-        <HtmlRenderLayoutOptions
-          value={layout}
-          waitOffered={waitOffered}
-          disabled={busy}
-          onChange={(next) => {
-            // A change of another field keeps the paper unchosen, so it
-            // still follows the region; a change of Page size records it.
-            setLayout({
-              ...next,
-              pageSize:
-                next.pageSize === layout.pageSize
-                  ? chosenLayout.pageSize
-                  : next.pageSize,
-            });
-            setOutcome(null);
-          }}
-        />
-      )}
-
-      {mode === "url" && (
-        <WebpageCaptureGroup
-          value={capture}
-          hidden={adsOffered ? [] : ["hideAds"]}
-          disabled={busy}
-          onChange={(next) => {
-            setCapture(next);
-            setOutcome(null);
-          }}
-        />
-      )}
+      {mode === "epub" ? bookOptions : pageOptions}
+      {captureOptions}
 
       <WorkerGate
         reserve={STATUS_SLOT}
@@ -578,3 +706,5 @@ function HtmlRenderRunArea({ mode, tool }: { mode: Mode; tool: Tool }) {
     </div>
   );
 }
+
+export default HtmlRenderWorkerPanel;

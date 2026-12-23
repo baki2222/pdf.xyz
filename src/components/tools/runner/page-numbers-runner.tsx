@@ -760,3 +760,5 @@ export function PageNumbersEditor({
     </div>
   );
 }
+
+export default PageNumbersRunner;

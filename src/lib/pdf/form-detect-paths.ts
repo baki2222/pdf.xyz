@@ -43,6 +43,7 @@
  * Pure: `OPS` is a parameter, so this module imports nothing from pdf.js and
  * its unit tests drive it with hand-built operator lists.
  */
+import { AXIS_EPS, concat, type Matrix } from "./page-matrix";
 
 /** A straight segment, in user space after the CTM. */
 export interface Seg {
@@ -149,24 +150,7 @@ export const PATH_LIMITS = {
 /** Paths painted at or above this luminance are dropped (white on white). */
 export const NEAR_WHITE_LUM = 0.95;
 
-/** Edges within this many points of level or plumb count as axis-aligned. */
-export const AXIS_EPS = 0.01;
-
-type Matrix = [number, number, number, number, number, number];
-
 const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0];
-
-/** `m` then `ctm`: pdf.js's `Util.transform(ctm, m)`, the PDF `cm` rule. */
-export function concat(ctm: readonly number[], m: readonly number[]): Matrix {
-  return [
-    ctm[0]! * m[0]! + ctm[2]! * m[1]!,
-    ctm[1]! * m[0]! + ctm[3]! * m[1]!,
-    ctm[0]! * m[2]! + ctm[2]! * m[3]!,
-    ctm[1]! * m[2]! + ctm[3]! * m[3]!,
-    ctm[0]! * m[4]! + ctm[2]! * m[5]! + ctm[4]!,
-    ctm[1]! * m[4]! + ctm[3]! * m[5]! + ctm[5]!,
-  ];
-}
 
 function apply(m: Matrix, x: number, y: number): [number, number] {
   return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
