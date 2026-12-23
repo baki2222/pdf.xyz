@@ -14,7 +14,7 @@
  *     does not: it places AcroForm text fields that a signer fills in their
  *     own viewer, in that viewer's font. That is pinned as a property of the
  *     worker's REAL code — the value-import closure of the container's entry
- *     points (`Dockerfile` CMD → `package.json` script → file), not a list
+ *     points (`Dockerfile` CMD and HEALTHCHECK → file), not a list
  *     of files — so a worker module that starts drawing a typed style fails
  *     here and has to be given the faces (and a worker image release) first.
  */

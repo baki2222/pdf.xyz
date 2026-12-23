@@ -43,7 +43,10 @@ import {
 } from "@/lib/workers/daemon";
 import { coarseRelease, type HeartbeatMode } from "@/lib/workers/heartbeat";
 import { queueSupportsAtomicTransitions } from "@/lib/workers/queue/redis-config";
-import { computeBuildFingerprint } from "@/lib/workers/build-fingerprint";
+import {
+  computeBuildFingerprint,
+  packageVersion,
+} from "@/lib/workers/build-fingerprint";
 import {
   buildDaemonHeartbeat,
   type DaemonHeartbeat,
@@ -52,6 +55,10 @@ import {
   containerRunStamp,
   isReadinessMode,
 } from "@/lib/workers/daemon/proved-capabilities";
+import {
+  createStopSignal,
+  listenForStop,
+} from "@/lib/workers/daemon/stop-signal";
 import { writeSpendProbe } from "@/lib/ratelimit/guard";
 import { shouldWriteSpendProbe } from "@/lib/ratelimit/spend-probe";
 import {
@@ -128,7 +135,9 @@ async function buildHeartbeatPublisher(
   runtime: WorkerRuntime,
   mode: DaemonMode,
 ): Promise<DaemonHeartbeat> {
-  const release = coarseRelease(process.env.npm_package_version);
+  // From the file, not from `npm_package_version`: only a package manager sets
+  // that, and the image starts this file with node alone.
+  const release = coarseRelease(packageVersion());
   // Computed from the sources this image carries — ~65ms, once, at start-up.
   // `release` cannot do this job: `package.json` has been 0.1.0 forever, so it
   // publishes the same "0.1" for every image ever built.
@@ -631,20 +640,18 @@ async function main(): Promise<number> {
   }
 
   // Cooperative shutdown: the first SIGINT/SIGTERM lets the current tick finish
-  // and the loop exit cleanly; a second forces an immediate stop.
-  let stopping = false;
-  const requestStop = (signal: string): void => {
-    if (stopping) process.exit(130);
-    stopping = true;
-    emit({ src: "daemon", event: "shutdown", signal });
-  };
-  process.on("SIGINT", () => requestStop("SIGINT"));
-  process.on("SIGTERM", () => requestStop("SIGTERM"));
+  // and the loop exit cleanly; a second forces an immediate stop. Until here
+  // nothing is claimed, and a signal simply ends the process.
+  const stop = createStopSignal({
+    onStop: (signal) => emit({ src: "daemon", event: "shutdown", signal }),
+  });
+  listenForStop(stop);
 
   const daemon = createWorkerDaemon({
     executor: runtime.executor,
     log: (event: DaemonLogEvent) => emit({ src: "daemon", ...event }),
-    shouldStop: () => stopping,
+    shouldStop: stop.stopping,
+    sleep: stop.sleep,
     metrics: metrics.sink,
     // Publish liveness once at start and per poll iteration; the publisher self-
     // throttles to the configured cadence and swallows outages, so this never
