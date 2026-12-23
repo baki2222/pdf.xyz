@@ -592,10 +592,14 @@ export function createRedisQueue(
         progress: update.progress ?? job.progress,
         updatedAt: iso(now()),
       };
-      // Legal source states: those the target status is reachable from, or (for a
-      // progress-only advance) the actively-leased states.
-      const allowed = update.status
-        ? sourceStatusesFor(update.status)
+      // Legal source states: the actively-leased ones, and of those only the ones
+      // the target status is reachable from. The state machine also lets a
+      // `queued` job start, but an advance written after the job was listed again
+      // (the request was held up, and its lease lapsed) would take it out of
+      // every list.
+      const { status } = update;
+      const allowed = status
+        ? RUNNING_STATUSES.filter((from) => canTransition(from, status))
         : RUNNING_STATUSES;
       const outcome = await runTransition(client, "advance", keysFor(jobId), [
         JSON.stringify(next),

@@ -393,7 +393,7 @@ function parseModelJson(
   text: string,
 ): Record<string, unknown> | unknown[] | null {
   let body = text.trim();
-  const fence = body.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  const fence = body.match(/^```(?:json)?([\s\S]*)```$/i);
   if (fence) body = fence[1]!.trim();
   if (body.length === 0) return null;
   try {

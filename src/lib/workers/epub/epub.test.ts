@@ -681,3 +681,75 @@ describe("wave 3 review: the cap, the Subject, the Author, the key", () => {
     ).toBe(EPUB_IDENTIFIER);
   });
 });
+
+describe("a package with a tag its writer never closed", () => {
+  // Written as HTML writes it: every later sibling then nests inside it.
+  const META = '<meta name="cover" content="cv">';
+
+  async function fixedLayoutWith(tag: string): Promise<EpubBook> {
+    const zip = await JSZip.loadAsync(await fixedLayoutBook());
+    const opf = await zip.file("OEBPS/content.opf")!.async("string");
+    const next = opf.replace("<dc:title>", `${tag}<dc:title>`);
+    expect(next.length).toBe(opf.length + tag.length);
+    zip.file("OEBPS/content.opf", next);
+    return open(await zip.generateAsync({ type: "uint8array" }));
+  }
+
+  it("is still a fixed-layout book, at the size it declares", async () => {
+    for (const tag of ["", META, META + META]) {
+      const book = await fixedLayoutWith(tag);
+      expect(book.fixedLayout, tag).toBe(true);
+      expect(book.chapters[0]!.viewport).toEqual({ width: 600, height: 800 });
+    }
+  });
+
+  it("still tells its author from its illustrator", async () => {
+    const people =
+      '<dc:creator id="w">Ann Writer</dc:creator>' +
+      '<dc:creator id="i">Ivan Illustrator</dc:creator>' +
+      '<meta refines="#w" property="role">aut</meta>' +
+      '<meta refines="#i" property="role">ill</meta>';
+    for (const tag of ["", META])
+      expect(open(await epub3Book({ metadata: tag + people })).creator).toBe(
+        "Ann Writer",
+      );
+  });
+
+  it("still finds an author, a subject and a font's key inside one of their own kind", async () => {
+    const book = open(
+      await epub3Book({
+        metadata:
+          '<dc:creator opf:role="edt"><dc:creator opf:role="aut">Ann Writer</dc:creator></dc:creator>' +
+          "<dc:subject>Birds<dc:subject>Owls</dc:subject></dc:subject>",
+      }),
+    );
+    expect(book.creator).toBe("Ann Writer");
+    expect(book.subject).toBe("BirdsOwls, Owls");
+    for (const method of ["idpf", "adobe"] as const) {
+      const keyed = open(
+        await obfuscatedRealFontBook(method, undefined, (opf) =>
+          opf.replace(
+            "<dc:identifier",
+            "<dc:identifier>an older number<dc:identifier",
+          ),
+        ),
+      );
+      expect(keyed.fontsRestored, method).toBe(1);
+    }
+  });
+
+  it("keys its fonts by the identifier the package names, wherever that stands", async () => {
+    for (const id of ["", ' id="other"']) {
+      const other = `<dc:identifier${id}>an older number</dc:identifier>`;
+      const second = (opf: string) =>
+        opf.replace("<dc:identifier", `${other}<dc:identifier`);
+      // The last one is what some programs do: they key by the first.
+      for (const from of [undefined, "an older number"]) {
+        const book = open(await obfuscatedRealFontBook("idpf", from, second));
+        expect(book.fontsRestored, `${id} ${from}`).toBe(1);
+      }
+      const neither = await obfuscatedRealFontBook("idpf", "another", second);
+      expect(open(neither).fontsLeftOut.size).toBe(1);
+    }
+  });
+});

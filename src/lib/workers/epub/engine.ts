@@ -207,7 +207,7 @@ export async function runEpubToPdf(
       limitBytes: limit,
       message: `This EPUB is larger than ${describeByteCeiling(limit)}, the most EPUB to PDF converts per file. Shrink its images, or split it into parts, and try again.`,
     };
-  const opened = await inTurns(openEpubSteps(input));
+  const opened = await inTurns(openEpubSteps(input), signal);
   if (!opened.ok)
     return {
       ok: false,
@@ -227,7 +227,7 @@ export async function runEpubToPdf(
   // Audit wave 2 epub-to-pdf#2: each chapter gets a hidden in-document link
   // to every #fragment another file or the contents points at in it, so
   // Chromium names a destination there (`./anchors`).
-  const targets = await inTurns(anchorTargetSteps(book));
+  const targets = await inTurns(anchorTargetSteps(book), signal);
   const serve = (url: string) => {
     const served = book.serve(url);
     const path = served ? entryPathOfUrl(url) : null;

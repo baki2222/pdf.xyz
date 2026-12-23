@@ -22,6 +22,7 @@ import { createRequire } from "node:module";
 import { setFlagsFromString } from "node:v8";
 import type * as TS from "typescript";
 import { PIECES } from "./hostile-pieces";
+import { samplesOf, type Sample } from "./regex-samples";
 
 // Through `createRequire`, as `./spawn-sites` does: the bundler otherwise
 // transforms TypeScript's own multi-megabyte bundle.
@@ -173,10 +174,24 @@ function ownPieces(source: string): string[] {
   return [...out];
 }
 
+/** Every text a pattern is asked about, as a front and a piece that repeats. */
+function textsFor(source: string, flags: string): Sample[] {
+  const own = ownPieces(source);
+  return [
+    ...samplesOf(source, flags),
+    ...[...own, ...PIECES].flatMap((piece) =>
+      (piece.length <= 2 ? ["", ...own] : [""]).map((front) => ({
+        front,
+        piece,
+      })),
+    ),
+  ];
+}
+
 /**
  * A text on which the pattern takes more than its share, or null. The text is a
- * short piece over and over (with, for the shortest pieces, one of the pattern's
- * own words in front, so that what must come first does). A sticky pattern is
+ * short piece over and over, with what must come first in front of it: made from
+ * the pattern itself (`./regex-samples`), and from common pieces. A sticky pattern is
  * asked only about one start: how often it is tried is its caller's loop, which
  * `src/tests/hostile/parse-cost.test.ts` counts.
  */
@@ -192,30 +207,30 @@ export function slowOn({
     pattern.lastIndex = at;
     return pattern.exec(text) === null;
   };
-  const own = ownPieces(source);
-  for (const piece of [...own, ...PIECES]) {
-    const run = piece.repeat(Math.ceil(LENGTH / piece.length));
-    for (const front of piece.length <= 2 ? ["", ...own] : [""]) {
-      const text = front + run + LAST;
-      const starts = STARTS.map(
-        (at) => front.length + Math.floor(at / piece.length) * piece.length,
-      );
-      const slow =
-        (!sticky &&
-          starts.filter((at) => passes(perStart, text, at)).length >= 5) ||
-        passes(oneStart, text, 0) ||
-        passes(oneStart, text, starts[1]!);
-      if (slow) return `${front}|${piece}`;
-    }
+  for (const { front, piece } of textsFor(source, flags)) {
+    const text = front + piece.repeat(Math.ceil(LENGTH / piece.length)) + LAST;
+    const starts = STARTS.map(
+      (at) => front.length + Math.floor(at / piece.length) * piece.length,
+    );
+    const slow =
+      (!sticky &&
+        starts.filter((at) => passes(perStart, text, at)).length >= 5) ||
+      passes(oneStart, text, 0) ||
+      passes(oneStart, text, starts[1]!);
+    if (slow) return `${front}|${piece}`;
   }
   return null;
 }
 
+/** A pattern that reads the text once for each of its characters stays under this. */
+const EXPLODES = 20 * SHORT * SHORT;
+
 /**
- * A SHORT text, a few words long, on which one try of the pattern takes more steps
- * than reading the text once for each of its characters would: two readings of
- * every word, so that each further word doubles the work. No limit on the size of
- * a file, and no process with a time limit, makes that a pattern to keep.
+ * A SHORT text, a few words long, on which one try of the pattern takes many more
+ * steps than reading the text once for each of its characters would: two readings
+ * of every word, so that each further word doubles the work, or one run shared out
+ * between three repetitions. No limit on the size of a file, and no process with a
+ * time limit, makes that a pattern to keep.
  */
 export function explodesOn({
   source,
@@ -224,12 +239,12 @@ export function explodesOn({
   const one = limited(
     `(?:${instrumented(source)})|([^]?)`,
     `${flags}y`,
-    SHORT * SHORT * 2,
+    EXPLODES,
   );
-  for (const piece of [...ownPieces(source), ...PIECES]) {
-    const text = piece.repeat(Math.ceil(SHORT / piece.length)) + LAST;
+  for (const { front, piece } of textsFor(source, flags)) {
+    const text = front + piece.repeat(Math.ceil(SHORT / piece.length)) + LAST;
     one.lastIndex = 0;
-    if (one.exec(text) === null) return piece;
+    if (one.exec(text) === null) return `${front}|${piece}`;
   }
   return null;
 }

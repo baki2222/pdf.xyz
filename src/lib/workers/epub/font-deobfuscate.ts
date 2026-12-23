@@ -54,9 +54,8 @@ function xorHead(bytes: Uint8Array, key: Uint8Array, length: number) {
   return out;
 }
 
-function idpfKey(ids: BookIdentifiers): Uint8Array | null {
-  const uid = ids.unique ?? ids.all[0] ?? null;
-  if (uid === null) return null;
+function idpfKey(uid: string | null | undefined): Uint8Array | null {
+  if (uid === null || uid === undefined) return null;
   return new Uint8Array(
     createHash("sha1")
       .update(uid.replace(/[ \u0009\u000d\u000a]/g, ""), "utf8")
@@ -87,18 +86,16 @@ export function deobfuscateFont(
   bytes: Uint8Array,
   ids: BookIdentifiers,
 ): Uint8Array | null {
-  const restored =
+  // Some programs key by the first identifier whichever one the package names.
+  const [keys, length] =
     algorithm === IDPF_FONT_ALGORITHM
-      ? withKey(idpfKey(ids), (key) => xorHead(bytes, key, 1040))
+      ? [[idpfKey(ids.unique), idpfKey(ids.all[0])], 1040]
       : algorithm === ADOBE_FONT_ALGORITHM
-        ? withKey(adobeKey(ids), (key) => xorHead(bytes, key, 1024))
-        : null;
-  return restored && looksLikeFont(restored) ? restored : null;
-}
-
-function withKey(
-  key: Uint8Array | null,
-  restore: (key: Uint8Array) => Uint8Array,
-): Uint8Array | null {
-  return key ? restore(key) : null;
+        ? [[adobeKey(ids)], 1024]
+        : [[], 0];
+  for (const key of keys) {
+    const restored = key && xorHead(bytes, key, length);
+    if (restored && looksLikeFont(restored)) return restored;
+  }
+  return null;
 }

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import JSZip from "jszip";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AttemptAbortedError } from "./attempt-abort";
 import { atOnce, inTurns, SLICE_MS } from "./breathe";
 import { runChatWithPdf } from "./chat-with-pdf/engine";
 import { runEpubToPdf } from "./epub/engine";
@@ -73,6 +74,23 @@ describe("long work in steps", () => {
   it("does not stop for work that is short", async () => {
     clock(0);
     expect(await turnsDuring(() => inTurns(counting(50)))).toBeLessThan(5);
+  });
+
+  it("stops at the next turn once the attempt has been told to", async () => {
+    clock(SLICE_MS);
+    const attempt = new AbortController();
+    let steps = 0;
+    function* work(): Generator<void, string> {
+      for (; steps < 50; steps++) {
+        if (steps === 10) attempt.abort();
+        yield;
+      }
+      return "done";
+    }
+    await expect(inTurns(work(), attempt.signal)).rejects.toThrow(
+      AttemptAbortedError,
+    );
+    expect(steps).toBe(10);
   });
 
   it("runs to the end in one go for a caller that cannot wait", () => {

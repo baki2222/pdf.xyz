@@ -501,3 +501,61 @@ describe("createRedisQueue — no leakage into EVAL payloads", () => {
     }
   });
 });
+
+describe("an advance that reaches the broker late", () => {
+  it("does not start a job that has been put back on the queue", async () => {
+    // The answer was lost, the lease lapsed, and the job was listed again. The
+    // attempt still matches then, so only the status can refuse it: written as
+    // `processing` it would be in no lease set, and no claim would take it.
+    const fake = createFakeRedis();
+    const clock = { ms: 1000 };
+    let held: (() => Promise<unknown>) | undefined;
+    let holding = false;
+    const q = createRedisQueue(config(), {
+      client: {
+        ...fake,
+        command: async (args) => {
+          if (!holding || args[1] !== TRANSITION_SCRIPTS.advance)
+            return fake.command(args);
+          held = () => fake.command(args);
+          return { ok: false, error: "timed_out" };
+        },
+      },
+      now: () => clock.ms,
+    });
+    for (const id of [JOB_ID, "job_other00001"])
+      await q.submit({
+        job: jobAt("queued", id),
+        inputs: ["f_x00000000001"],
+        options: {},
+      });
+    await q.claim({ leaseMs: 30_000 });
+    holding = true;
+    const lost = await q.advance(JOB_ID, { status: "processing" }, 1);
+    expect(lost.ok).toBe(false);
+    holding = false;
+
+    // Past the lease: listed again, behind the other job.
+    clock.ms += 31_000;
+    const other = await q.claim({ leaseMs: 30_000 });
+    expect(other.ok && other.value?.job.jobId).toBe("job_other00001");
+    expect(await held!()).toEqual({ ok: true, value: "invalid" });
+
+    const again = await q.claim({ leaseMs: 30_000 });
+    expect(again.ok && again.value?.job.jobId).toBe(JOB_ID);
+    expect(again.ok && again.value?.attempt).toBe(2);
+  });
+
+  it("is refused at once when the job is not claimed", async () => {
+    const { q } = make();
+    await q.submit({
+      job: jobAt("queued"),
+      inputs: ["f_x00000000001"],
+      options: {},
+    });
+    const res = await q.advance(JOB_ID, { status: "processing" });
+    expect(!res.ok && res.error.reason).toBe("conflict");
+    const claimed = await q.claim({ leaseMs: 30_000 });
+    expect(claimed.ok && claimed.value?.job.jobId).toBe(JOB_ID);
+  });
+});

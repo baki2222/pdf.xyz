@@ -14,6 +14,7 @@ import {
   findOutermost,
   parseXml,
   textOf,
+  textsIn,
 } from "../../lib/workers/epub/xml";
 import { CdpConnection } from "../../lib/workers/html-render/cdp";
 import { htmlDocumentContentType } from "../../lib/workers/html-render/charset";
@@ -109,7 +110,12 @@ const ENTRIES: Readonly<Record<string, Entry>> = {
   "a book's XML": reads(
     (t) => {
       const root = parseXml(t);
-      return [textOf(root), findAll(root, "a"), findOutermost(root, "a")];
+      return [
+        textOf(root),
+        findAll(root, "a"),
+        findOutermost(root, "a"),
+        textsIn(root, "a", 100),
+      ];
     },
     ["<a>", "</a>", "</b>", "<a/>", "<a x='1'>"],
   ),
@@ -123,6 +129,11 @@ const ENTRIES: Readonly<Record<string, Entry>> = {
       "<meta refines='#b' property='role'>x</meta>",
       "<title>",
       "<description>",
+      // Never closed: each is inside all the ones before it.
+      "<creator>x",
+      "<subject>x",
+      "<identifier>x",
+      "<meta refines='#a' property='role'>x",
     ],
   },
   "a book's description": {

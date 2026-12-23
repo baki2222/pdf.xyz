@@ -6,6 +6,7 @@ import {
   findOutermost,
   parseXml,
   textOf,
+  textsIn,
   type XmlElement,
 } from "./xml";
 
@@ -41,6 +42,26 @@ describe("reading a package's XML", () => {
     expect(ids(findOutermost(root, "b"))).toEqual(["1", "3"]);
     expect(findFirst(root, "b")?.attrs.i).toBe("1");
     expect(findFirst(root, "z")).toBeUndefined();
+  });
+
+  it("reads the text of every element of a name as one at a time does, cut to length", () => {
+    const root = parseXml(
+      "<b> one <b>two</b> <a> <b/>&#32; </a><c>three<b> </b></c>\n<b>four  five</b></b><a>six</a><b>seven</b>",
+    );
+    const whole = findAll(root, "b").map((el) => ({ el, text: textOf(el) }));
+    expect(whole.map((w) => w.text)).toEqual([
+      "one two three four five",
+      "two",
+      "",
+      "",
+      "four five",
+      "seven",
+    ]);
+    expect(textsIn(root, "b", 1_000)).toEqual(whole);
+    for (const max of [1, 3, 4, 5, 10])
+      expect(textsIn(root, "b", max)).toEqual(
+        whole.map(({ el, text }) => ({ el, text: text.slice(0, max) })),
+      );
   });
 
   it("reads elements nested as deep as a file can hold them", () => {
