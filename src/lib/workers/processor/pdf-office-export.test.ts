@@ -247,25 +247,29 @@ describe("pdf-office-export processor", () => {
       });
   });
 
-  it("POSITIVE CONTROL: a run that did not finish stays retryable", async () => {
-    const result = await createPdfOfficeExportProcessor({
-      extract,
-      extractFlow: async () => {
-        throw new PdfTextExecError({
-          exitCode: null,
-          killed: true,
-          outputTooLarge: false,
-        });
-      },
-      scanPages: noPictures,
-    }).process(oneInput());
-    expect(result.ok).toBe(false);
-    if (!result.ok)
-      expect(result.error).toMatchObject({
-        code: "internal_error",
-        retryable: true,
-      });
-  });
+  // A run we ended for its time was pinned here as retryable until
+  // 2026-12-23. The same file takes as long again, so it is final.
+  it.each([
+    [false, { code: "internal_error", retryable: true }],
+    [true, { code: "unprocessable_entity", retryable: false }],
+  ])(
+    "pdftotext that did not finish (ended by us: %s)",
+    async (killed, error) => {
+      const result = await createPdfOfficeExportProcessor({
+        extract,
+        extractFlow: async () => {
+          throw new PdfTextExecError({
+            exitCode: null,
+            killed,
+            outputTooLarge: false,
+          });
+        },
+        scanPages: noPictures,
+      }).process(oneInput());
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error).toMatchObject(error);
+    },
+  );
 
   it("carries which pages had text onto the job record (processor → sanitizeJobResults)", async () => {
     const result = await createPdfOfficeExportProcessor({

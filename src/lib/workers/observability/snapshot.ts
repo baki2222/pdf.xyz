@@ -556,6 +556,14 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "PDF to Word writes a table of three rows of short entries, or one whose last column holds short descriptions, as a Word table, instead of tabbed rows",
     proves: provenByFlag,
   },
+  isolatedReading: {
+    label: "PDF reading in a process of its own",
+    promise:
+      // 2026-12-23. An operator's line: while this reads false, one slow or
+      // greedy file can stop the worker and everybody's jobs with it.
+      "PDF to Word, Excel, PowerPoint and Extract Tables read a file in a process that is ended at a time or memory limit, instead of on the worker's own thread",
+    proves: provenByFlag,
+  },
 };
 
 /** One capability the subsystem asks the running worker about. */

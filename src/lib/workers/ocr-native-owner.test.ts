@@ -452,10 +452,10 @@ describe("nativeOcrDeps wires qpdf only when the host has it", () => {
       inputs: [input(R6_BYTES)],
     }).catch(() => {});
     expect(seen.length).toBeGreaterThan(0);
-    // Every call through the at-file: the password on no command line.
+    // Every call through a file: the password on no command line.
     for (const args of seen) {
       expect(args).toHaveLength(1);
-      expect(args[0]!.startsWith("@")).toBe(true);
+      expect(args[0]).toMatch(/^(?:@|--job-json-file=)/);
       expect(args.join(" ")).not.toContain(R6.owner);
     }
   });

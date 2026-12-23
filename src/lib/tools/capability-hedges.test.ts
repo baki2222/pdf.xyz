@@ -350,6 +350,12 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     subject: /\bmalware\b|\bvirus(?:es)?\b|\bantivirus\b/i,
     catalogueCopy: false,
   },
+  isolatedReading: {
+    // Added 2026-12-23. An operator's fact: no page says which process reads
+    // a file, so there is no sentence to hedge.
+    subject: /\bprocess of its own\b|\bisolated process\b/i,
+    catalogueCopy: false,
+  },
   atomicQueue: {
     subject: /\batomic\b|race-safe|compare-and-set/i,
     catalogueCopy: false,

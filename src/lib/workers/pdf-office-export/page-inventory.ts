@@ -17,7 +17,7 @@
  *    8000 × 8000 RGB photo is 256 MB.
  *  - With no ceiling, a page's memory grows with the number of large images
  *    on it: six 8000² photos on one page measured 4.2 GB of peak RSS, from a
- *    20 MB upload, in the worker daemon's own process.
+ *    20 MB upload, in what was then the worker daemon's own process.
  *
  * So the page scan asks THIS module first: every image each page will make
  * pdf.js decode, with its pixel size and the bytes pdf.js will hold for it

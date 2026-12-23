@@ -31,7 +31,7 @@ import {
   restrictedProbePdf,
   type OwnerProbeRegistryBuilder,
 } from "./ocr-owner-capability";
-import { ownerOnlyEncryptArgs } from "./pdf-security/native";
+import { ownerOnlyEncryptJob } from "./pdf-security/native";
 import { qpdfGrantFromP } from "./pdf-security/permission-bits";
 
 const ENV = {};
@@ -131,14 +131,11 @@ describe("the probe file, read by an independent decryptor", () => {
     expect((await openHandler(bytes, "not-it")).handler).toBeNull();
   });
 
-  it("the literal switches and the argv builder agree on PROBE_P, both ways", () => {
-    const argv = ownerOnlyEncryptArgs("in", "out", {
+  it("the literal switches and the job builder agree on PROBE_P, both ways", () => {
+    const { encrypt } = ownerOnlyEncryptJob("in", "out", {
       ownerPassword: "x",
       grant: qpdfGrantFromP(PROBE_P, 3),
     });
-    const switches = argv.filter((a) =>
-      /^--(print|modify-other|extract|annotate|form|assemble)=/.test(a),
-    );
-    expect(switches).toEqual([...PROBE_GRANT_SWITCHES]);
+    expect(encrypt["256bit"]).toEqual(PROBE_GRANT_SWITCHES);
   });
 });

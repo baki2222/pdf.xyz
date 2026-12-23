@@ -812,17 +812,28 @@ describe("runTableExtract — a PDF that will not open is classified, not retrie
     if (!run.ok) expect(run.message).toMatch(/Repair PDF/);
   });
 
-  it("POSITIVE CONTROL: a timeout, a spawn failure and an unknown throw stay retryable `failed`, even on an encrypted file", async () => {
+  // Until 2026-12-23 this was pinned below as retryable, so a file that
+  // took pdftotext its whole limit took it again on each attempt.
+  it("pdftotext past its own time limit is final, and says it took too long", async () => {
+    await expect(
+      runTableExtract(await (await PDFDocument.create()).save(), {
+        extractLayout: throwing(
+          new PdfTextExecError({
+            exitCode: null,
+            killed: true,
+            outputTooLarge: false,
+          }),
+        ),
+      }),
+    ).resolves.toMatchObject({ ok: false, kind: "timeout" });
+  });
+
+  it("POSITIVE CONTROL: a spawn failure and an unknown throw stay retryable `failed`, even on an encrypted file", async () => {
     const locked = officeFixtures.rc4EncryptedPdf({
       userPassword: "x",
       ownerPassword: "y",
     });
     for (const error of [
-      new PdfTextExecError({
-        exitCode: null,
-        killed: true,
-        outputTooLarge: false,
-      }),
       new PdfTextExecError({
         exitCode: null,
         killed: false,

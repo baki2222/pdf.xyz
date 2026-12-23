@@ -30,7 +30,7 @@ import {
   inspectDocxStructure,
 } from "./docx-structure";
 import { classifyPdfTextFailure } from "./encryption";
-import { PdfTextExecError } from "../pdf-text/errors";
+import { isPdfTextTimeout } from "../pdf-text/errors";
 import {
   anySignal,
   rethrowIfAttemptAbort,
@@ -140,6 +140,14 @@ export interface PdfOfficeExportDeps {
    * tested against a writer that loses a picture or a page break.
    */
   writeDocx?: typeof docxPackage;
+  /**
+   * This engine, run in a process of its own (`../isolate/deps`). The
+   * processor runs it instead of `runPdfOfficeExport` when it is here, and
+   * it reads the PDF with the child's OWN readers, never with the ones on
+   * this object: they are here to say the host has them, and for the
+   * start-up proofs. Set by the daemon's deps builder alone.
+   */
+  isolated?: typeof runPdfOfficeExport;
   limits?: {
     maxInputBytes?: number;
     maxOutputBytes?: number;
@@ -184,6 +192,12 @@ export type PdfOfficeExportFailureKind =
    * 2026-11-06: it was `failed`, and retried).
    */
   | "timeout"
+  /**
+   * The process reading the PDF passed its memory limit and was stopped
+   * (`../isolate/runner`). Final for the same reason: the same bytes need
+   * the same memory.
+   */
+  | "out_of_memory"
   /** Anything that might not happen again: a spawn failure, an IO error. */
   | "failed";
 export type PdfOfficeExportRun =
@@ -264,6 +278,42 @@ async function xlsx(
   return new Uint8Array(await zip.generateAsync({ type: "uint8array" }));
 }
 
+/** A PDF past the worker's size limit, or null: asked before any reader runs. */
+export function officeInputTooLarge(
+  input: Uint8Array,
+  maxInput: number | undefined,
+): Failure | null {
+  return maxInput !== undefined && input.byteLength > maxInput
+    ? {
+        ok: false,
+        kind: "too_large",
+        limitBytes: maxInput,
+        message: "The PDF input exceeds the worker's size limit.",
+      }
+    : null;
+}
+
+/** The time limit passed: by the page scan, or by the whole job. */
+export const OFFICE_TIMEOUT: Failure = {
+  ok: false,
+  kind: "timeout",
+  message:
+    "This PDF took too long to read, so it was not converted, and trying again would take just as long. Split it into smaller PDFs with Split PDF, then convert each part.",
+};
+/** The memory limit passed. Its own sentence: memory is not time. */
+export const OFFICE_OUT_OF_MEMORY: Failure = {
+  ok: false,
+  kind: "out_of_memory",
+  message:
+    "This PDF needed more memory than our server gives one file, so it was not converted, and trying again would need just as much. Split it into smaller PDFs with Split PDF, then convert each part.",
+};
+/** The run did not finish, for a reason that may not happen again. */
+export const OFFICE_FAILED: Failure = {
+  ok: false,
+  kind: "failed",
+  message: "The PDF could not be exported to an Office file.",
+};
+
 const UNSUPPORTED: Failure = {
   ok: false,
   kind: "unsupported",
@@ -335,11 +385,7 @@ async function classifyFailure(
           "This PDF could not be opened. It may be damaged; Repair PDF can often fix that.",
       };
     default:
-      return {
-        ok: false,
-        kind: "failed",
-        message: "The PDF could not be exported to an Office file.",
-      };
+      return OFFICE_FAILED;
   }
 }
 
@@ -908,21 +954,7 @@ async function renderPowerPoint(
   scanPages: PdfPageScanner,
   deps: PdfOfficeExportDeps,
 ): Promise<Rendered | Failure> {
-  try {
-    await extract(input);
-  } catch (error) {
-    // Review of pdf-to-powerpoint#2 (2026-11-29): pdftotext killed by its
-    // own deadline is the same verdict as the page scan past its deadline:
-    // the same bytes would time out again, so it is final and says to
-    // split the PDF, rather than a retried generic failure.
-    if (
-      error instanceof PdfTextExecError &&
-      error.killed &&
-      !error.outputTooLarge
-    )
-      throw new PageScanTimeoutError();
-    throw error;
-  }
+  await extract(input);
   // A file the page reader cannot read ahead is rebuilt first, the way
   // Repair PDF does, and the rebuilt copy scanned — bounded, like any other.
   // With nothing to rebuild it, or a rebuild the reader still cannot read,
@@ -982,8 +1014,10 @@ async function renderPowerPoint(
 /**
  * The deps with every call that starts a child process (pdftotext, qpdf's
  * rebuild) bound to the attempt's signal, so no render path below has to
- * remember to pass it. The page reader (`scanPages`) is pdfjs in this process,
- * bounded by its own timeout; it starts no child.
+ * remember to pass it. The page reader (`scanPages`) is pdf.js on this
+ * thread and starts no child: its deadline is asked between pages, so what
+ * ends it inside a page is that the daemon runs this whole engine in a
+ * process it can kill (`../isolate/runner`).
  */
 function boundToAttempt(
   deps: PdfOfficeExportDeps,
@@ -1024,14 +1058,8 @@ export async function runPdfOfficeExport(
       : !extract || (tool === PDF_TO_POWERPOINT_TOOL && !scanPages)
   )
     return UNSUPPORTED;
-  const maxInput = deps.limits?.maxInputBytes;
-  if (maxInput !== undefined && input.byteLength > maxInput)
-    return {
-      ok: false,
-      kind: "too_large",
-      limitBytes: maxInput,
-      message: "The PDF input exceeds the worker's size limit.",
-    };
+  const tooLarge = officeInputTooLarge(input, deps.limits?.maxInputBytes);
+  if (tooLarge) return tooLarge;
   try {
     const rendered =
       tool === PDF_TO_WORD_TOOL
@@ -1088,13 +1116,11 @@ export async function runPdfOfficeExport(
         message:
           "This PDF's pictures are too large in total for the worker to convert. Split it into smaller PDFs, or compress its images, then try again.",
       };
-    if (error instanceof PageScanTimeoutError)
-      return {
-        ok: false,
-        kind: "timeout",
-        message:
-          "This PDF took too long to read, so it was not converted, and trying again would take just as long. Split it into smaller PDFs with Split PDF, then convert each part.",
-      };
+    // pdftotext ended by its own limit is the same verdict as the page scan
+    // past its own: the same bytes would take as long again. PowerPoint said
+    // so since 2026-11-29; Word and Excel retried it until 2026-12-23.
+    if (error instanceof PageScanTimeoutError || isPdfTextTimeout(error))
+      return OFFICE_TIMEOUT;
     return classifyFailure(error, input, deps);
   }
 }

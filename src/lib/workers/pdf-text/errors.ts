@@ -201,6 +201,13 @@ export const PDF_REFUSAL_EXIT_CODES: ReadonlySet<number> = new Set([
   3,
 ]);
 
+/** Did we end pdftotext because it passed its time limit? */
+export function isPdfTextTimeout(error: unknown): boolean {
+  return (
+    error instanceof PdfTextExecError && error.killed && !error.outputTooLarge
+  );
+}
+
 /**
  * True when pdftotext ran to completion and refused the document: an exit
  * status in {@link PDF_REFUSAL_EXIT_CODES}, not a timeout, a spawn failure, an

@@ -122,6 +122,9 @@ function jobError(run: Failure): JobError {
     // again. Until 2026-11-06 (audit #36) it fell through to the retryable
     // branch below: several deadlines, then a message naming no way forward.
     case "timeout":
+    // The process reading the file was stopped at its memory limit, and the
+    // same file would meet it again (`../isolate/runner`).
+    case "out_of_memory":
       return {
         code: "unprocessable_entity",
         message: run.message,
@@ -274,7 +277,8 @@ export function createPdfOfficeExportProcessor(
         ocrResults = first.results;
       }
 
-      const run = await (chain.run ?? runPdfOfficeExport)(
+      // In a process of its own on the daemon (`../isolate/deps`).
+      const run = await (chain.run ?? deps.isolated ?? runPdfOfficeExport)(
         input.tool,
         bytes,
         deps,

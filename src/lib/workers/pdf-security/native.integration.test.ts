@@ -75,6 +75,8 @@ async function withScratch<T>(fn: (dir: string) => Promise<T>): Promise<T> {
 /** One recorded qpdf run: its argv (at-file expanded) and how it exited. */
 interface RecordedCall {
   argv: string[];
+  /** Whether the run was a job file that encrypts. */
+  encrypts: boolean;
   code: number;
 }
 
@@ -82,7 +84,7 @@ interface RecordedCall {
  * The real exec, recording every run's argv and exit status, so a test can prove
  * WHICH call took which path — a protect that passed on a clean exit 0 proves
  * nothing about 3, and neither does a 3 from some other call (`--requires-password`
- * answers 3 for an owner-only file). The protect argv travels in an at-file,
+ * answers 3 for an owner-only file). What a run is asked travels in a file,
  * which the runner deletes afterwards, so it is read here, before qpdf runs.
  */
 function recordingExec(): { exec: QpdfExec; calls: RecordedCall[] } {
@@ -93,6 +95,9 @@ function recordingExec(): { exec: QpdfExec; calls: RecordedCall[] } {
         ? readFileSync(arg.slice(1), "utf8").split("\n")
         : [arg],
     );
+    const job = /^--job-json-file=(.+)$/.exec(args[0] ?? "")?.[1];
+    const encrypts =
+      !!job && "encrypt" in JSON.parse(readFileSync(job, "utf8"));
     return new Promise<QpdfExecResult>((resolve) => {
       execFile(command, [...args], { ...options }, (error) => {
         const result: QpdfExecResult = !error
@@ -101,7 +106,7 @@ function recordingExec(): { exec: QpdfExec; calls: RecordedCall[] } {
               code: typeof error.code === "number" ? error.code : -1,
               timedOut: error.killed === true,
             };
-        calls.push({ argv, code: result.code });
+        calls.push({ argv, encrypts, code: result.code });
         resolve(result);
       });
     });
@@ -112,8 +117,27 @@ function recordingExec(): { exec: QpdfExec; calls: RecordedCall[] } {
 suite("qpdf runner (real binary)", () => {
   const runner = createNativeQpdfRunner(resolveNativePdfSecurityConfig({}));
   // A deliberately awkward password: spaces and an `=` would break a naive argv
-  // transport, so a clean round-trip proves the at-file transport is faithful.
+  // transport, so a clean round-trip proves the file transport is faithful.
   const password = "my secret = pw-2024";
+
+  // Until 2026-12-23 qpdf read these as options, and Protect failed.
+  it.each(["-dash", "--", "--bits=40", "@file"])(
+    "protects with %j at both strengths, and only it opens the file",
+    async (dashed) => {
+      for (const keyLength of [256, 128] as const) {
+        const locked = await runner.protect(await realPdf(1), {
+          userPassword: dashed,
+          ownerPassword: dashed,
+          keyLength,
+        });
+        expect(await runner.requiresPassword(locked)).toBe("needs-password");
+        expect((await runner.unlock(locked, { password: "x" })).ok).toBe(false);
+        expect((await runner.unlock(locked, { password: dashed })).ok).toBe(
+          true,
+        );
+      }
+    },
+  );
 
   it("encrypts a plain PDF, reports it encrypted, then decrypts it back", async () => {
     const plain = await realPdf(2);
@@ -219,7 +243,7 @@ suite("qpdf runner (real binary) — damaged input (exit 3)", () => {
     if (!run.ok) return;
     // The exit-3 path, not a clean 0, is what this test is about — and it must
     // be the ENCRYPT call that took it, not another run that happened to say 3.
-    const encrypts = calls.filter((c) => c.argv.includes("--encrypt"));
+    const encrypts = calls.filter((c) => c.encrypts);
     expect(encrypts.map((c) => c.code)).toEqual([QPDF_EXIT_WARNINGS]);
     expect(await qpdf.requiresPassword(run.output)).toBe("needs-password");
 

@@ -32,7 +32,7 @@
  * the same harness with no abort reports the child ALIVE, so (1) can fail.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PDFDocument } from "pdf-lib";
@@ -108,6 +108,8 @@ import {
 import type { AiProvider } from "./ai/provider";
 import { discoverWorkerSpawnSites, rel } from "@/tests/spawn-sites";
 import { observeFor } from "@/tests/time-bound";
+import { isolatedTableExtractDeps } from "./isolate/deps";
+import { ISOLATED_DIR_PREFIX } from "./isolate/runner";
 
 /** Far below the stand-in's 60 s life, far above a kill's few milliseconds. */
 const ABORT_BOUND_MS = 5_000;
@@ -172,6 +174,8 @@ function pdfInput(tool: string, options: Record<string, unknown> = {}) {
 interface Case {
   /** The spawning module this case drives (matched by the discovery guard). */
   spawnModule: string;
+  /** The temp dirs of the running job, where no argv of the case names them. */
+  running?(child: { args: string[] }): string[];
   build(
     child: { command: string; args: string[] },
     calls: Calls,
@@ -468,6 +472,36 @@ const CASES: Record<string, Case> = {
       input: pdfInput("chat-with-pdf", { question: "What is the total?" }),
     }),
   },
+  // The process that reads the PDF, in a loop that never yields: the signal
+  // must end it from outside (`isolate/runner.test.ts` has its other ends).
+  "extract-tables (its own process)": {
+    spawnModule: "src/lib/workers/isolate/runner.ts",
+    running: (child) => {
+      const base = path.dirname(child.args.at(-1)!);
+      return readdirSync(base)
+        .filter((name) => name.startsWith(ISOLATED_DIR_PREFIX))
+        .map((name) => path.join(base, name));
+    },
+    build: (child) => {
+      const pidFile = child.args.at(-1)!;
+      const input = pdfInput("extract-tables");
+      input.inputs[0]!.bytes = new TextEncoder().encode(`JOB:spin|${pidFile}`);
+      return {
+        processor: createTableExtractProcessor(
+          isolatedTableExtractDeps(
+            { PDFXYZ_PDF_TEXT_TMPDIR: path.dirname(pidFile) },
+            {
+              entry: path.resolve(
+                __dirname,
+                "../../tests/isolate/bad.child.ts",
+              ),
+            },
+          ),
+        ),
+        input,
+      };
+    },
+  },
   "ocr-pdf (OCRmyPDF)": {
     spawnModule: "src/lib/workers/ocr-native.ts",
     build: (child, calls) => ({
@@ -497,7 +531,7 @@ function tempDirsIn(calls: Calls): string[] {
   const dirs = new Set<string>();
   for (const arg of calls.flat()) {
     const m =
-      /^(?:--user-data-dir=|@)?(.*?[\\/]pdfxyz-[a-z]+-[A-Za-z0-9]{6})(?:[\\/]|$)/.exec(
+      /^(?:--user-data-dir=|@)?(.*?[\\/]pdfxyz-[a-z]+-(?:\d+\.\d+-)?[A-Za-z0-9]{6})(?:[\\/]|$)/.exec(
         arg,
       );
     if (m) dirs.add(m[1]!);
@@ -533,6 +567,7 @@ async function start(name: string, signal: AbortSignal | undefined) {
       );
     }),
   ]);
+  calls.push(CASES[name]!.running?.(child) ?? []);
   return { pid, calls, outcome };
 }
 

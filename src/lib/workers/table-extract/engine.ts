@@ -7,6 +7,7 @@ import {
 } from "@/lib/jobs/extract-tables-options";
 import type { TableExtractResultMeta } from "@/lib/jobs/table-extract-results";
 import { classifyPdfTextFailure } from "../pdf-office-export/encryption";
+import { isPdfTextTimeout } from "../pdf-text/errors";
 import {
   rethrowIfAttemptAbort,
   signalOption,
@@ -98,6 +99,12 @@ export interface TableExtractDeps {
    * the pdf-lib font probe.
    */
   tesseractPages?: (bytes: Uint8Array) => Promise<ReadonlySet<number>>;
+  /**
+   * This engine, run in a process of its own (`../isolate/deps`), with the
+   * child's own extractor and never the one on this object. The processor
+   * runs it instead of `runTableExtract` when it is here.
+   */
+  isolated?: typeof runTableExtract;
   limits?: { maxInputBytes?: number; maxOutputBytes?: number };
 }
 
@@ -131,10 +138,48 @@ export type TableExtractRun =
         | "too_large"
         | "password_protected"
         | "unreadable"
+        /** The process reading the PDF passed its time limit. Final. */
+        | "timeout"
+        /** It passed its memory limit. Final, like the time limit. */
+        | "out_of_memory"
         | "failed";
       limitBytes?: number;
       message: string;
     };
+type Failure = Extract<TableExtractRun, { ok: false }>;
+
+/** A PDF past the worker's size limit, or null: asked before any reader runs. */
+export function tablesInputTooLarge(
+  input: Uint8Array,
+  maxInput: number | undefined,
+): Failure | null {
+  return maxInput !== undefined && input.byteLength > maxInput
+    ? {
+        ok: false,
+        kind: "too_large",
+        limitBytes: maxInput,
+        message: "The PDF input exceeds the worker's size limit.",
+      }
+    : null;
+}
+
+export const TABLES_TIMEOUT: Failure = {
+  ok: false,
+  kind: "timeout",
+  message:
+    "This PDF took too long to read, so no tables were extracted, and trying again would take just as long. Split it into smaller PDFs with Split PDF, then extract the tables from each part.",
+};
+export const TABLES_OUT_OF_MEMORY: Failure = {
+  ok: false,
+  kind: "out_of_memory",
+  message:
+    "This PDF needed more memory than our server gives one file, so no tables were extracted, and trying again would need just as much. Split it into smaller PDFs with Split PDF, then extract the tables from each part.",
+};
+export const TABLES_FAILED: Failure = {
+  ok: false,
+  kind: "failed",
+  message: "The PDF could not be processed for table extraction.",
+};
 
 // ---------------------------------------------------------------------------
 // CSV / XLSX serialization
@@ -255,15 +300,8 @@ export async function runTableExtract(
         "Table extraction requires the PDF layout extractor, which is not available in this environment.",
     };
   }
-  const maxInput = deps.limits?.maxInputBytes;
-  if (maxInput !== undefined && input.byteLength > maxInput) {
-    return {
-      ok: false,
-      kind: "too_large",
-      limitBytes: maxInput,
-      message: "The PDF input exceeds the worker's size limit.",
-    };
-  }
+  const tooLarge = tablesInputTooLarge(input, deps.limits?.maxInputBytes);
+  if (tooLarge) return tooLarge;
   try {
     const layout = await extractLayout(input, signalOption(signal));
     const hasText = layout.pages.some((page) =>
@@ -330,6 +368,8 @@ export async function runTableExtract(
     };
   } catch (error) {
     rethrowIfAttemptAbort(error);
+    // The same bytes would take pdftotext as long again.
+    if (isPdfTextTimeout(error)) return TABLES_TIMEOUT;
     // Every throw used to land here as one retryable `failed`, so a
     // password-protected statement was requeued twice with nothing changed
     // and then reported as "could not be processed". Ask the shared
@@ -358,11 +398,7 @@ export async function runTableExtract(
             "This PDF could not be opened. It may be damaged; Repair PDF can often fix that.",
         };
       default:
-        return {
-          ok: false,
-          kind: "failed",
-          message: "The PDF could not be processed for table extraction.",
-        };
+        return TABLES_FAILED;
     }
   }
 }

@@ -294,7 +294,10 @@ describe("text-drawing call sites", () => {
     // password tests convert, through embedDrawingFont, and deck-paragraphs.ts
     // (MEASURES_ONLY above) sizes a paragraph's box. Real members, not a
     // widened scan. Measured on the merge of the two.
-    expect(drawing.length).toBeLessThan(58);
+    // 58 on the merge with src/lib/workers/isolate/capability.ts, which
+    // draws the start-up proof's page through embedDrawingFont. It is the
+    // only file the branch adds that matches a TEXT_API pattern.
+    expect(drawing.length).toBeLessThan(59);
   });
 
   it("finds the modules that are known to draw text", () => {

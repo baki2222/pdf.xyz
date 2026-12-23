@@ -155,6 +155,11 @@ export interface OptionsProofDeps {
 /** Proof-only passwords; never a user's. */
 const OPEN = "pdfxyz-options-proof-open";
 const OWNER = "pdfxyz-options-proof-owner";
+/**
+ * Passwords qpdf reads as options when they are arguments: until 2026-12-23
+ * Protect PDF failed for every one that begins with a dash.
+ */
+const DASHED = { open: "-pdfxyz-options-proof", owner: "--bits=40" };
 
 const RESTRICTED: PdfPermissions = {
   print: false,
@@ -529,13 +534,15 @@ export async function runWorkerOptionsProof(
     keyLength: PdfKeyLength,
     permissions: PdfPermissions,
     name: string,
+    passwords = { open: OPEN, owner: OWNER },
   ) => {
+    const { open, owner } = passwords;
     const restricted = permissionMismatches(-4, permissions).length > 0;
     const run = await runProtect(
       plain,
       {
-        password: OPEN,
-        ownerPassword: restricted ? OWNER : OPEN,
+        password: open,
+        ownerPassword: restricted ? owner : open,
         keyLength,
         permissions,
       },
@@ -546,7 +553,7 @@ export async function runWorkerOptionsProof(
       return;
     }
     const ours = readEncryptPermissions(run.output);
-    const theirs = await deps.qpdfShowP(run.output, restricted ? OWNER : OPEN);
+    const theirs = await deps.qpdfShowP(run.output, restricted ? owner : open);
     check(
       ours !== null && ours === theirs,
       `${name} /P agreement`,
@@ -568,6 +575,8 @@ export async function runWorkerOptionsProof(
   await protectWith(256, COPY_ONLY, "AES-256 copy-only");
   // Default unchanged: no restriction asked, every switch granted.
   await protectWith(256, ALL_PERMISSIONS_ALLOWED, "AES-256 default");
+  await protectWith(256, RESTRICTED, "AES-256 dashed passwords", DASHED);
+  await protectWith(128, RESTRICTED, "AES-128 dashed passwords", DASHED);
 
   log(failed === 0 ? "OPTIONS PROOF: PASS" : `OPTIONS PROOF: ${failed} FAILED`);
   return failed === 0 ? 0 : 1;
