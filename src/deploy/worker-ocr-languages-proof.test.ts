@@ -116,4 +116,21 @@ describe("the in-image OCR languages proof runs, from the workflow to the call",
     expect(callsOf(file, "nativeHtmlRenderDeps")).toHaveLength(1);
     expect(callsOf(file, "resolveNativePdfTextExtractor")).toHaveLength(1);
   });
+
+  it("the withdrawn language is tried again, in a copy of the image that has its pack", () => {
+    // Since 2026-12-23. A block step (`run: |`), so read from the text.
+    const steps = read(".github/workflows/container.yml")
+      .split("\n")
+      .filter((l) => !/^\s*#/.test(l))
+      .join("\n")
+      .split(/\n(?=\s*- name:)/)
+      .filter((s) => s.includes("--candidate"));
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toMatch(
+      /FROM pdfxyz-worker:ci[\s\S]*tesseract-ocr-pan[\s\S]*docker run --rm pdfxyz-worker:pan pnpm worker:ocr-languages-proof --candidate pan/,
+    );
+    // Swallowing its exit would make the step decoration.
+    expect(steps[0]).not.toMatch(/\|\| true|continue-on-error/);
+    expect(callsOf(scriptFile(), "runOcrCandidateProof")).toHaveLength(1);
+  });
 });

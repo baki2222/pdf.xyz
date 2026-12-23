@@ -22,16 +22,16 @@ import {
 import { PDFDocument } from "pdf-lib";
 import { readFileSync } from "node:fs";
 import { WORKER_BATCH_TOOLS } from "@/lib/batch/tools";
-import {
-  OCR_COMBINE_LABEL,
-  ocrCombineTooLarge,
-  type OcrLanguage,
-} from "@/lib/jobs/ocr";
+import type { OcrLanguage } from "@/lib/jobs/ocr";
 import { getToolBySlug } from "@/lib/tools";
 import type { WorkerStatus } from "@/lib/workers/status";
 import { WORKER_FILE_CEILING } from "@/lib/tools/file-ceilings";
 import { workerFileCeilingBytes } from "@/lib/workers/engine-file-ceilings";
-import { OCR_COMBINE_CEILING } from "@/lib/batch/ocr-copy";
+import {
+  OCR_COMBINE_CEILING,
+  OCR_COMBINE_LABEL,
+  ocrCombineTooLarge,
+} from "@/lib/batch/ocr-copy";
 import { resetTelemetry } from "@/lib/telemetry/track";
 import { resetAnnouncer } from "@/components/a11y/live-region";
 import { resetUnsavedForTests } from "@/lib/intent/unsaved";

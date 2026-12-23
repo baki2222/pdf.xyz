@@ -674,6 +674,14 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     subject: /\bPDF password field\b/,
     catalogueCopy: true,
   },
+  ocrClean: {
+    // Added 2026-12-23 with the key (audit wave 2 ocr-pdf#7). The sentences
+    // that name the box. TRUE: OCR PDF's page and PDF to Word's say what it
+    // does, and the box itself says when our server cannot do it.
+    // Members pinned in "the ocrClean subject".
+    subject: /\bClean up noisy scans\b/,
+    catalogueCopy: true,
+  },
   requestSignatureLabels: {
     // Added 2026-11-18 with the key. The sentences about a box's label
     // reaching prepared.pdf: the word "tooltip", or a label and prepared.pdf
@@ -2221,6 +2229,39 @@ describe("the pdfOpenPassword subject (2026-12-23)", () => {
       ADVERTISED_WORKER_CAPABILITIES.find((c) => c.key === "pdfOpenPassword")
         ?.promise,
     ).toMatch(/password/);
+  });
+});
+
+describe("the ocrClean subject (2026-12-23)", () => {
+  it("reaches OCR PDF's and PDF to Word's copy (members printed, bounded)", () => {
+    const found = COPY.filter((entry) =>
+      SUBJECTS.ocrClean!.subject.test(entry.text),
+    ).map((entry) => `${entry.slug} ${entry.where}`);
+    expect(found.length, found.join("\n")).toBeLessThan(16);
+    for (const tool of ["ocr-pdf", "pdf-to-word"])
+      expect(
+        found.some((m) => m.startsWith(`${tool} `)),
+        `${tool}\n${found.join("\n")}`,
+      ).toBe(true);
+  });
+
+  it("positive control: a planted deferral is reported", () => {
+    const planted: CopyEntry = {
+      slug: "ocr-pdf",
+      where: "faqs[7].a",
+      text: "“Clean up noisy scans” is coming soon.",
+    };
+    expect(
+      hedgeOffenders([planted], []).some((line) =>
+        line.includes('hedges "ocrClean"'),
+      ),
+    ).toBe(true);
+  });
+
+  it("the operations promise is positive", () => {
+    expect(
+      ADVERTISED_WORKER_CAPABILITIES.find((c) => c.key === "ocrClean")?.promise,
+    ).toMatch(/cleaned copy/);
   });
 });
 

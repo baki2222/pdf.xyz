@@ -39,6 +39,10 @@ import {
   carriesOcrOwnerPassword,
 } from "@/lib/jobs/ocr-owner-password";
 import {
+  carriesOcrClean,
+  OCR_CLEAN_NOT_RUNNING_MESSAGE,
+} from "@/lib/jobs/ocr-clean";
+import {
   carriesPdfOpenPassword,
   PDF_OPEN_PASSWORD_NOT_RUNNING_MESSAGE,
 } from "@/lib/jobs/pdf-open-password";
@@ -260,6 +264,19 @@ export async function POST(request: Request): Promise<Response> {
     return respond(
       apiError("not_implemented", PDF_OPEN_PASSWORD_NOT_RUNNING_MESSAGE),
     );
+
+  // A JOB ASKING FOR "CLEAN UP NOISY SCANS" IS ADMITTED ONLY WHEN THE RUNNING
+  // WORKER DOES IT (audit wave 2 ocr-pdf#7) -- the predicate the panels' box is
+  // drawn on (`liveWorkerProves(…, "ocrClean")`). An image built before the
+  // option reads the scan as it is and says nothing, so the person would
+  // judge a clean-up that never ran. Any tool that can carry it: OCR PDF, the
+  // OCR-first conversions, and a translation of a scan, refused before its
+  // allowance is charged.
+  if (
+    carriesOcrClean(parsed.value.options) &&
+    !(await runningWorkerProves("ocrClean"))
+  )
+    return respond(apiError("not_implemented", OCR_CLEAN_NOT_RUNNING_MESSAGE));
 
   /**
    * What this job is charged, and what it may then deliver.

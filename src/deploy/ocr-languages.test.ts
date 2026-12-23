@@ -33,6 +33,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { OCR_LANGUAGES } from "@/lib/jobs/ocr";
+import { UNPAPER_BINARY } from "@/lib/workers/ocr-clean-capability";
+import { OCR_LANGUAGE_SAMPLES } from "@/lib/workers/ocr-languages-proof";
 
 const DOCKERFILE = readFileSync(path.join(process.cwd(), "Dockerfile"), "utf8");
 
@@ -128,10 +130,51 @@ const REQUESTED_2026_10_25 = [
 ];
 
 /**
+ * Added on 2026-12-23 (audit platform#7): the eleven the audit named, then
+ * every other Debian pack of a language with at least about ten million
+ * writers that was not offered. Same rule as the list above.
+ */
+const REQUESTED_2026_12_23 = [
+  "ces",
+  "ron",
+  "hun",
+  "dan",
+  "nor",
+  "fin",
+  "kan",
+  "mal",
+  "sin",
+  "khm",
+  "mya",
+  "cat",
+  "bul",
+  "srp",
+  "aze",
+  "kaz",
+  "uzb",
+  "tgk",
+  "kmr",
+  "pus",
+  "snd",
+  "uig",
+  "asm",
+  "ori",
+  "jav",
+  "sun",
+  "ceb",
+  "amh",
+  "yor",
+  "afr",
+  "hat",
+];
+
+/**
  * Requested languages taken back out, each with the evidence. `pan`: in the
  * built image (container run 40154227317) OCR PDF failed on the Punjabi
  * sample — "The OCR engine could not process this file" — while every other
- * Indic pack read its sample back word for word.
+ * Indic pack read its sample back word for word. Tried again in every
+ * container run since 2026-12-23 (`--candidate pan`), which goes red when it
+ * reads.
  */
 const WITHDRAWN_2026_10_25: Record<string, string> = {
   pan: "the OCR engine failed on it in the built image",
@@ -144,12 +187,30 @@ describe("OCR language packs match the languages the product offers", () => {
     expect(all).toContain("ocrmypdf");
     // Bounded on both sides: a parse that lost the continuation lines reads
     // a handful of packages, one that read the whole file reads comments.
-    expect(installedLanguagePackages().size).toBeGreaterThanOrEqual(34);
+    expect(installedLanguagePackages().size).toBeGreaterThanOrEqual(65);
     expect(installedLanguagePackages().size).toBeLessThan(130);
   });
 
   it("offers a meaningful number of languages", () => {
-    expect(OCR_LANGUAGES.length).toBeGreaterThanOrEqual(34);
+    expect(OCR_LANGUAGES.length).toBeGreaterThanOrEqual(65);
+  });
+
+  it("offers every language added on 2026-12-23, each read back by the image proof", () => {
+    const offered = new Set<string>(OCR_LANGUAGES.map((l) => l.code));
+    expect(REQUESTED_2026_12_23.filter((c) => !offered.has(c))).toEqual([]);
+    // Every one, not one per script: the packs are separate files.
+    const read = new Set<string>(OCR_LANGUAGE_SAMPLES.map((s) => s.code));
+    expect(REQUESTED_2026_12_23.filter((c) => !read.has(c))).toEqual([]);
+  });
+
+  it("installs unpaper, which OCRmyPDF starts for “Clean up noisy scans”", () => {
+    expect(workerAptPackages(DOCKERFILE)).toContain(UNPAPER_BINARY);
+    // CONTROL: the check reads the install line, not the comment above it.
+    const line = `      ${UNPAPER_BINARY} \\\n`;
+    expect(DOCKERFILE).toContain(line);
+    expect(workerAptPackages(DOCKERFILE.replace(line, ""))).not.toContain(
+      UNPAPER_BINARY,
+    );
   });
 
   it("offers every language requested on 2026-10-25, except the ones the image proof withdrew", () => {

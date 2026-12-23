@@ -14,6 +14,7 @@ import { getToolBySlug } from "@/lib/tools";
 import type { Job } from "@/lib/jobs/types";
 import { buildOcrResultMeta, REDO_OCR_SCOPE } from "@/lib/jobs/ocr";
 import { sanitizeJobResults } from "@/lib/jobs/results";
+import { OCR_CLEAN_LABEL } from "@/lib/jobs/ocr-clean";
 import { WORD_OCR_LABEL } from "@/lib/jobs/pdf-office-export";
 import type { WorkerStatus } from "@/lib/workers/status";
 import { getProviderReadiness } from "@/lib/workers/providers";
@@ -164,7 +165,11 @@ function worker() {
   return { registry, ocrAsked };
 }
 
-function stubNetwork(ocrAvailable: boolean, tool: OcrTool = "pdf-to-word") {
+function stubNetwork(
+  ocrAvailable: boolean,
+  tool: OcrTool = "pdf-to-word",
+  ocrClean = false,
+) {
   const { registry, ocrAsked } = worker();
   const sent: Record<string, unknown>[] = [];
   let output: Uint8Array | undefined;
@@ -177,7 +182,8 @@ function stubNetwork(ocrAvailable: boolean, tool: OcrTool = "pdf-to-word") {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: { body?: ArrayBuffer }) => {
-      if (url === "/api/worker/status") return json(status(ocrAvailable));
+      if (url === "/api/worker/status")
+        return json({ ...status(ocrAvailable), ocrClean });
       if (url === "/api/uploads")
         return json({
           sessionId: "s1",
@@ -459,6 +465,40 @@ describe("PDF to Word: OCR PDF's page choices beside the switch", () => {
     });
     expect(net.sent[0]).not.toHaveProperty("redoOcr");
   });
+
+  // Audit ocr-pdf#7 (2026-12-23), on each panel that has the switch.
+  it.each(
+    (
+      [
+        ["pdf-to-word", /export docx/i],
+        ["pdf-to-excel", /export xlsx/i],
+        ["pdf-to-powerpoint", /export pptx/i],
+        ["extract-tables", /extract tables/i],
+      ] as const
+    ).flatMap(([tool, button]) =>
+      [true, false].map((proven) => ({ tool, button, proven })),
+    ),
+  )(
+    "$tool, worker proves it: $proven. Clean up noisy scans travels only then",
+    async ({ tool, button, proven }) => {
+      const net = stubNetwork(true, tool, proven);
+      await addFile(tool);
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: /recognise text in scans/i }),
+      );
+      const clean = await screen.findByRole("checkbox", {
+        name: OCR_CLEAN_LABEL,
+      });
+      fireEvent.click(clean);
+      if (proven) expect(clean).toBeChecked();
+      else expect(clean).not.toBeChecked();
+      fireEvent.click(screen.getByRole("button", { name: button }));
+      await waitFor(() => expect(net.sent).toHaveLength(1));
+      if (proven)
+        expect(net.sent[0]).toMatchObject({ ocr: true, cleanScan: true });
+      else expect(net.sent[0]).not.toHaveProperty("cleanScan");
+    },
+  );
 
   it("Redo existing OCR travels on its own", async () => {
     const net = stubNetwork(true);

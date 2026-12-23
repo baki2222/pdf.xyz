@@ -200,6 +200,8 @@ async function runWorkerOcrSteps(
           : {}),
         // A signed PDF's box (audit ocr-pdf#8); absent otherwise.
         ...(input.options.signedCopy ? { signedCopy: true } : {}),
+        // "Clean up noisy scans" (audit ocr-pdf#7); absent when not ticked.
+        ...(input.options.cleanScan ? { cleanScan: true } : {}),
       },
     }),
     signal,

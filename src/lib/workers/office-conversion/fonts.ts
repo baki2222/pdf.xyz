@@ -85,6 +85,13 @@ export type WorkerScript =
   | "Tamil"
   | "Telugu"
   | "Thai"
+  | "Kannada"
+  | "Malayalam"
+  | "Sinhala"
+  | "Khmer"
+  | "Myanmar"
+  | "Ethiopic"
+  | "Oriya"
   | "Han"
   | "Kana"
   | "Hangul";
@@ -132,6 +139,38 @@ export const OCR_LANGUAGE_SCRIPT: Record<OcrLanguage, WorkerScript> = {
   msa: "Latin",
   fil: "Latin",
   swa: "Latin",
+  // 2026-12-23.
+  ces: "Latin",
+  ron: "Latin",
+  hun: "Latin",
+  dan: "Latin",
+  nor: "Latin",
+  fin: "Latin",
+  cat: "Latin",
+  bul: "Cyrillic",
+  srp: "Cyrillic",
+  aze: "Latin",
+  kaz: "Cyrillic",
+  uzb: "Latin",
+  tgk: "Cyrillic",
+  kmr: "Latin",
+  pus: "Arabic",
+  snd: "Arabic",
+  uig: "Arabic",
+  asm: "Bengali",
+  ori: "Oriya",
+  kan: "Kannada",
+  mal: "Malayalam",
+  sin: "Sinhala",
+  khm: "Khmer",
+  mya: "Myanmar",
+  jav: "Latin",
+  sun: "Latin",
+  ceb: "Latin",
+  amh: "Ethiopic",
+  yor: "Latin",
+  afr: "Latin",
+  hat: "Latin",
 };
 
 export interface ScriptFont {
@@ -237,6 +276,58 @@ export const SCRIPT_FONTS: Record<WorkerScript, ScriptFont> = {
     faceToken: "thai",
     sample: "ภาษาไทย",
     lang: "th-TH",
+    slot: "cs",
+  },
+  // The scripts OCR gained on 2026-12-23. All seven are in fonts-noto-core,
+  // which the image already had: read in the live image with `fc-list
+  // :charset=`, each by a Noto Sans of its own.
+  Kannada: {
+    debianPackage: "fonts-noto-core",
+    faceToken: "kannada",
+    sample: "ಕನ್ನಡ ಪಠ್ಯ",
+    lang: "kn-IN",
+    slot: "cs",
+  },
+  Malayalam: {
+    debianPackage: "fonts-noto-core",
+    faceToken: "malayalam",
+    sample: "മലയാളം പാഠം",
+    lang: "ml-IN",
+    slot: "cs",
+  },
+  Sinhala: {
+    debianPackage: "fonts-noto-core",
+    faceToken: "sinhala",
+    sample: "සිංහල පෙළ",
+    lang: "si-LK",
+    slot: "cs",
+  },
+  Khmer: {
+    debianPackage: "fonts-noto-core",
+    faceToken: "khmer",
+    sample: "អត្ថបទខ្មែរ",
+    lang: "km-KH",
+    slot: "cs",
+  },
+  Myanmar: {
+    debianPackage: "fonts-noto-core",
+    faceToken: "myanmar",
+    sample: "မြန်မာစာ",
+    lang: "my-MM",
+    slot: "cs",
+  },
+  Ethiopic: {
+    debianPackage: "fonts-noto-core",
+    faceToken: "ethiopic",
+    sample: "የአማርኛ ጽሑፍ",
+    lang: "am-ET",
+    slot: "cs",
+  },
+  Oriya: {
+    debianPackage: "fonts-noto-core",
+    faceToken: "oriya",
+    sample: "ଓଡ଼ିଆ ଲେଖା",
+    lang: "or-IN",
     slot: "cs",
   },
   Han: {

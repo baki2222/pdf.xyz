@@ -9,9 +9,9 @@ import {
 import {
   OCR_OUTPUT_MODES,
   describeOcrLanguage,
-  ocrConfidenceLooksLow,
   type OcrResultMeta,
 } from "@/lib/jobs/ocr";
+import { ocrConfidenceLooksLow } from "@/lib/jobs/ocr-confidence-advice";
 
 /**
  * The honest, structural summary of a completed OCR run — the safe, content-free

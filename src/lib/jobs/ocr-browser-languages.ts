@@ -60,6 +60,44 @@ export const OCR_LANGUAGE_BY_BCP47: Readonly<Record<string, OcrLanguage>> = {
   // Filipino model is the one that reads it.
   tl: "fil",
   sw: "swa",
+  // Added 2026-12-23. Norwegian comes as Bokmål, Nynorsk or the plain tag;
+  // the one Norwegian pack reads both. Kurdish is the Latin-script Kurmanji
+  // pack: Sorani (`ckb`), written in Arabic script, has none and maps to
+  // nothing. Serbian and Uzbek have two scripts, special-cased below.
+  cs: "ces",
+  ro: "ron",
+  hu: "hun",
+  da: "dan",
+  no: "nor",
+  nb: "nor",
+  nn: "nor",
+  fi: "fin",
+  ca: "cat",
+  bg: "bul",
+  sr: "srp",
+  az: "aze",
+  kk: "kaz",
+  uz: "uzb",
+  tg: "tgk",
+  ku: "kmr",
+  kmr: "kmr",
+  ps: "pus",
+  sd: "snd",
+  ug: "uig",
+  as: "asm",
+  or: "ori",
+  kn: "kan",
+  ml: "mal",
+  si: "sin",
+  km: "khm",
+  my: "mya",
+  jv: "jav",
+  su: "sun",
+  ceb: "ceb",
+  am: "amh",
+  yo: "yor",
+  af: "afr",
+  ht: "hat",
 };
 
 /** The pack for a Traditional-script Chinese tag. */
@@ -68,10 +106,20 @@ export const TRADITIONAL_CHINESE_PACK: OcrLanguage = "chi_tra";
 /** Traditional-script Chinese tags: a script or a region that writes it. */
 const TRADITIONAL_ZH = /^zh-(?:hant|tw|hk|mo)\b/i;
 
+/**
+ * A tag that names a script our pack for that language does not read: Serbian
+ * in Latin letters (the pack is Cyrillic), Uzbek in Cyrillic, and Azerbaijani,
+ * Kazakh or Kurdish in another alphabet than their pack's. Nothing is
+ * preselected for those rather than the wrong pack.
+ */
+const OTHER_SCRIPT =
+  /^(?:sr-latn|uz-(?:cyrl|arab)|az-(?:cyrl|arab)|kk-(?:latn|arab)|ku-(?:arab|cyrl))\b/i;
+
 function packFor(tag: string): OcrLanguage | null {
   const primary = tag.split("-")[0]?.toLowerCase() ?? "";
   if (primary === "zh" && TRADITIONAL_ZH.test(tag))
     return TRADITIONAL_CHINESE_PACK;
+  if (OTHER_SCRIPT.test(tag)) return null;
   return OCR_LANGUAGE_BY_BCP47[primary] ?? null;
 }
 

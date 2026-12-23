@@ -320,6 +320,37 @@ describe("nativeOcrArgs — fixed argv, no shell interpolation", () => {
     ).toContain("--rotate-pages");
   });
 
+  it("passes --clean only when asked, beside every other flag, and never --clean-final", () => {
+    const argv = (over: Partial<Parameters<typeof nativeOcrArgs>[2]>) =>
+      nativeOcrArgs("ocrmypdf", "ocrmypdf", {
+        inputPath: "/t/in.pdf",
+        workDir: "/t",
+        languages: ["eng"],
+        redoOcr: false,
+        deskew: false,
+        rotatePages: false,
+        wantPdf: true,
+        wantText: false,
+        ...over,
+      }).args;
+    expect(argv({})).not.toContain("--clean");
+    expect(argv({ clean: false })).not.toContain("--clean");
+    for (const over of [
+      {},
+      { redoOcr: true },
+      { deskew: true },
+      { rotatePages: true, deskew: true },
+    ]) {
+      const args = argv({ ...over, clean: true });
+      expect(args.filter((a) => a === "--clean")).toHaveLength(1);
+      expect(args).not.toContain("--clean-final");
+      // Before the two paths, which stay last.
+      expect(args.indexOf("--clean")).toBeLessThan(args.length - 2);
+      // CONTROL: nothing else about the run changes with it.
+      expect(args.filter((a) => a !== "--clean")).toEqual(argv(over));
+    }
+  });
+
   it("passes no deskew flag to Tesseract, which reads an image as it is", () => {
     const inv = nativeOcrArgs("tesseract", "tesseract", {
       inputPath: "/t/in.png",

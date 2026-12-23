@@ -703,6 +703,20 @@ export interface HeartbeatCapabilities {
    */
   readonly pdfOpenPassword: boolean;
   /**
+   * This image's OCR reads a cleaned copy of each page when the job asks for
+   * "Clean up noisy scans" (audit ocr-pdf#7: OCRmyPDF `--clean`, which runs
+   * unpaper). An older image drops the option and reads the pages as they
+   * are.
+   *
+   * PROVEN AT START-UP (`ocr-clean-capability.ts`, `provesOcrClean`): an OCR
+   * PDF job and an OCR-first job through the executor's order hand OCRmyPDF
+   * `--clean` when asked and not otherwise, never `--clean-final`, and
+   * `unpaper` is on this host. The panels offer the box, and
+   * `POST /api/jobs` admits the option, only while a fresh beat carries
+   * this. Absence parses as `false`.
+   */
+  readonly ocrClean: boolean;
+  /**
    * This image's Word to PDF writes a tagged PDF or PDF/A-2b when the job's
    * PDF type asks for one (audit wave 2 word-to-pdf#7,
    * `office-conversion/word-export.ts`). An older image ignores the option

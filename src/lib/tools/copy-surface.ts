@@ -223,6 +223,10 @@ export function copyFiles(): string[] {
     // refusal while the running worker cannot use one (2026-11-17,
     // competitor-audit backlog #11).
     path.join(ROOT, "src", "lib", "jobs", "ocr-owner-password.ts"),
+    // "Clean up noisy scans": the box's words in every OCR panel, and the
+    // job route's refusal while the running worker cannot do it
+    // (2026-12-23, audit ocr-pdf#7).
+    path.join(ROOT, "src", "lib", "jobs", "ocr-clean.ts"),
     // The password that opens a locked PDF, typed on the PDF to Office pages
     // and Extract Tables (2026-12-23): what a wrong one says, and the job
     // route's refusal while the running worker cannot use one.
@@ -377,6 +381,7 @@ export function copyFiles(): string[] {
     // The OCR deskew proof's verdict lines and fixture words (2026-11-01),
     // walked for the reason options-proof.ts is.
     path.join(ROOT, "src", "lib", "workers", "ocr-deskew-proof.ts"),
+    path.join(ROOT, "src", "lib", "workers", "ocr-clean-proof.ts"),
     // The OCR rotate proof's verdict lines and fixture words (2026-11-01),
     // walked for the same reason.
     path.join(ROOT, "src", "lib", "workers", "ocr-rotate-proof.ts"),

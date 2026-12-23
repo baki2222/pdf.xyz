@@ -564,6 +564,9 @@ export const WORKER_PANEL_FLAGS = [
   "pdfOpenPassword",
   // Audit wave 2 word-to-pdf#7: the Office panel's PDF type list for Word.
   "wordExportOptions",
+  // Audit wave 2 ocr-pdf#7: "Clean up noisy scans" in OCR PDF and in every
+  // "OCR first" switch, and the job route's gate.
+  "ocrClean",
 ] as const;
 export type WorkerPanelFlag = (typeof WORKER_PANEL_FLAGS)[number];
 

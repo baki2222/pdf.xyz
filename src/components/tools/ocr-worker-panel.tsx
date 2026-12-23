@@ -19,6 +19,7 @@ import {
   type OcrOutputMode,
 } from "@/lib/jobs/ocr";
 import { OcrLanguagePicker, useOcrLanguageChoice } from "./ocr-language-picker";
+import { OcrCleanChoice } from "./ocr-clean-choice";
 import {
   resumeWorkerOcr,
   runWorkerOcr,
@@ -200,6 +201,12 @@ function OcrBody({
   // "Turn pages upright" (--rotate-pages) pairs with both other boxes.
   const [rotateChoice, setRotate] = useState(false);
   const rotatePages = rotateChoice;
+  // "Clean up noisy scans" (--clean) pairs with all three other boxes. Only
+  // while the live worker proves it: an older image would drop the choice
+  // without a word (`ocrClean`, src/lib/workers/ocr-clean-capability.ts).
+  const [cleanChoice, setClean] = useState(false);
+  const cleanOffered = status ? status.ocrClean === true : null;
+  const cleanScan = cleanChoice && cleanOffered === true;
   // The Owner password field (competitor-audit backlog #11): offered only
   // while the live worker proves `ocrOwnerPassword`, for a PDF, and drawn
   // by its own chunk only once the file is found to be restricted. Its
@@ -237,12 +244,20 @@ function OcrBody({
         redoOcr,
         deskew,
         rotatePages,
+        cleanScan,
       }),
-    [selected, outputMode, redoOcr, deskew, rotatePages],
+    [selected, outputMode, redoOcr, deskew, rotatePages, cleanScan],
   );
   const request: OcrOptions = parsed.ok
     ? parsed.value
-    : { languages: selected, outputMode, redoOcr, deskew, rotatePages };
+    : {
+        languages: selected,
+        outputMode,
+        redoOcr,
+        deskew,
+        rotatePages,
+        ...(cleanScan ? { cleanScan } : {}),
+      };
   // A worker reporting no pack at all can run nothing; say so rather than
   // submit a job it will refuse.
   const runnable =
@@ -386,7 +401,18 @@ function OcrBody({
           </span>
         </span>
       </label>
-      {imageChosen && (deskew || rotatePages) && (
+
+      {/*
+          Clean-up (2026-12-23, audit ocr-pdf#7): OCRmyPDF's --clean, which
+          reads a cleaned copy and leaves the page alone. Not --clean-final:
+          see src/lib/jobs/ocr-clean.ts.
+        */}
+      <OcrCleanChoice
+        checked={cleanScan}
+        onChange={setClean}
+        offered={cleanOffered}
+      />
+      {imageChosen && (deskew || rotatePages || cleanScan) && (
         <p className="text-muted text-xs leading-relaxed">
           {OCR_PHOTO_AS_PDF_NOTE}
         </p>
@@ -398,6 +424,7 @@ function OcrBody({
         {redoOcr ? " · redo existing OCR" : ""}
         {request.deskew ? " · straighten crooked pages" : ""}
         {request.rotatePages ? " · turn pages upright" : ""}
+        {request.cleanScan ? " · clean up noisy scans" : ""}
       </p>
     </div>
   );
@@ -456,7 +483,7 @@ const RUN_LABEL = "Recognize text";
 
 /** Said under the boxes when a photo will be sent as a PDF (ocr-pdf#2). */
 const OCR_PHOTO_AS_PDF_NOTE =
-  "Your browser puts this photo on a PDF page before it is uploaded, so it can be straightened and turned. The result has no Confidence row, which only a photo read on its own gets.";
+  "Your browser puts this photo on a PDF page first, so it can be straightened, turned or cleaned up. The result then has no Confidence row.";
 
 /**
  * What a finished job reports (pages, languages, confidence), its own chunk:
@@ -572,8 +599,8 @@ function OcrRunArea({
     await run(async (controls) => {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const contentType = contentTypeFor(file);
-      // A photo with Straighten or Turn ticked goes as a one-page PDF made
-      // here, so the worker's PDF path applies both (audit ocr-pdf#2).
+      // A photo with Straighten, Turn or Clean up ticked goes as a one-page
+      // PDF made here, so the worker's PDF path applies it (ocr-pdf#2).
       const upload = ocrSendsPhotoAsPdf(contentType, request)
         ? await loadOcrPhotoPdf().then(async (m) => ({
             filename: m.ocrPdfName([file]),

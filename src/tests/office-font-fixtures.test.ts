@@ -65,6 +65,14 @@ const FIXED_IMAGE_FACES = [
   "NotoSansGujarati-Regular",
   "NotoSansTamil-Regular",
   "NotoSansTelugu-Regular",
+  // 2026-12-23, the scripts OCR reads now; the same package has them.
+  "NotoSansOriya-Regular",
+  "NotoSansKannada-Regular",
+  "NotoSansMalayalam-Regular",
+  "NotoSansSinhala-Regular",
+  "NotoSansKhmer-Regular",
+  "NotoSansMyanmar-Regular",
+  "NotoSansEthiopic-Regular",
 ];
 
 /** What LibreOffice fell back to on the image with no font packages. */

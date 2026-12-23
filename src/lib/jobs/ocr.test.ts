@@ -187,6 +187,27 @@ describe("parseOcrOptions", () => {
     }
   });
 
+  it("accepts cleanScan beside every other choice, leaves it out when off, and rejects non-booleans", () => {
+    for (const other of [{}, { deskew: true }, { redoOcr: true }]) {
+      const on = parseOcrOptions({
+        cleanScan: true,
+        rotatePages: true,
+        ...other,
+      });
+      expect(on.ok && on.value).toMatchObject({ cleanScan: true, ...other });
+    }
+    for (const bag of [{}, { cleanScan: false }]) {
+      const off = parseOcrOptions(bag);
+      expect(off.ok && "cleanScan" in off.value).toBe(false);
+    }
+    const coerced = parseOcrOptions({ cleanScan: "yes" });
+    expect(coerced.ok).toBe(false);
+    if (!coerced.ok)
+      expect(coerced.error.body.error.details?.[0]?.field).toBe(
+        "options.cleanScan",
+      );
+  });
+
   // OCRmyPDF rejects --redo-ocr with --deskew as a usage error. The panel
   // turns each box off while the other is on, but a forged job can send
   // both: it is refused here, final and with the reason, never resolved by

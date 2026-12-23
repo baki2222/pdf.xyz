@@ -538,6 +538,14 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "PDF to Word, PDF to Excel, PDF to PowerPoint and Extract Tables open a password-protected PDF with the password the reader types, in the same job, instead of refusing the file",
     proves: provenByFlag,
   },
+  ocrClean: {
+    label: "clean-up of noisy scans in OCR",
+    promise:
+      // Audit wave 2 ocr-pdf#7. The panels offer the box, and the job API
+      // admits the option, only while this reads true on a fresh heartbeat.
+      "OCR PDF, and OCR first in the conversions, read a cleaned copy of each page when Clean up noisy scans is ticked and leave the page itself as it was, instead of ignoring the box",
+    proves: provenByFlag,
+  },
   pptExportOptions: {
     label: "PowerPoint to PDF's speaker notes and hidden slides",
     promise:

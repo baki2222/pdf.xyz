@@ -2402,7 +2402,9 @@ function workerPanelSources(): Map<string, string> {
           // A `.tsx` or a folder index is not a label list; nothing to add.
         }
       }
-      for (const m of text.matchAll(/from\s+"\.\/([\w-]+)"/g)) {
+      // And the parts a panel loads on demand (`import("./runner/batch/…")`,
+      // 2026-12-23): OCR PDF's batch draws “Combine into one PDF” itself.
+      for (const m of text.matchAll(/(?:from\s+|\bimport\()"\.\/([\w/-]+)"/g)) {
         for (const ext of [".tsx", ".ts"]) {
           const next = path.join("src/components/tools", `${m[1]}${ext}`);
           if (!seen.has(next)) {

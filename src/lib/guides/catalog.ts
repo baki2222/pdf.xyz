@@ -2182,7 +2182,8 @@ export const guides: Guide[] = [
         id: "crooked-or-sideways-scans",
         heading: "Crooked or sideways scans",
         body: [
-          "A page fed through the scanner at a slight angle, or scanned sideways or upside down, is read badly or not at all. Two boxes in the tool fix that in the same run: tick “Straighten crooked pages” to level pages that went in at an angle, and “Turn pages upright” to turn pages that face the wrong way. Both work on PDF pages that have no text yet. A JPG or PNG is not checked by either box, but a phone photo is still read the way up your phone shows it.",
+          "A page fed through the scanner at a slight angle, or scanned sideways or upside down, is read badly or not at all. Two boxes in the tool fix that in the same run: tick “Straighten crooked pages” to level pages that went in at an angle, and “Turn pages upright” to turn pages that face the wrong way. Both work on PDF pages that have no text yet, and on a JPG or PNG, which your browser first puts on a PDF page.",
+          "A scan covered in specks needs a third box: tick “Clean up noisy scans” and our server reads the words from a cleaned copy of each page. The page in your file keeps every mark as it was scanned.",
         ],
       },
       {
@@ -2234,7 +2235,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-17",
-    updated: "2026-11-06",
+    updated: "2026-12-23",
   },
   {
     slug: "how-to-password-protect-a-pdf",
@@ -2461,7 +2462,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-17",
-    updated: "2026-11-29",
+    updated: "2026-12-23",
   },
   {
     slug: "how-to-delete-pages-from-a-pdf",
@@ -3606,7 +3607,7 @@ export const guides: Guide[] = [
     ],
     steps: [
       `Open the ${nameOf("ocr-pdf")} tool.`,
-      `Under Languages, select every language the document uses, up to ${MAX_OCR_LANGUAGES}. ${OCR_START_SENTENCE}; deselect any the page does not use.`,
+      `Under Languages, select every language the document uses, up to ${MAX_OCR_LANGUAGES}. The languages are listed by region, and “Find a language” takes a language's English name or its own. ${OCR_START_SENTENCE}; deselect any the page does not use.`,
       `Under Output, choose ${ocrModeLabel("searchable-pdf")}, ${ocrModeLabel("text")} for a .txt file, or ${ocrModeLabel("both")}.`,
       "Drop a PDF, JPG or PNG into the Add a scan to OCR area and press Recognize text. Add two or more files at once and they open as a batch, every file read in the same languages, one job after another. Each file uploads over an encrypted connection only after you press the button.",
       `Download the result. The link stops working after ${DEFAULT_RETENTION.outputTtlMinutes} minutes, so save it right away.`,
@@ -3645,7 +3646,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Why does my OCR result look like gibberish?",
-        answer: `Usually the selected language does not match the page. ${describeOcrLanguage("ben")} read as English, for example, comes back as Latin letters that look plausible and mean nothing, with no error. Select the language the page is printed in and run the job again; a blurry, skewed or sideways scan causes the same symptom.`,
+        answer: `Usually the selected language does not match the page. ${describeOcrLanguage("ben")} read as English, for example, comes back as Latin letters that look plausible and mean nothing, with no error. Select the language the page is printed in and run the job again; a blurry, skewed, speckled or sideways scan causes the same symptom.`,
       },
       {
         question: `Can I OCR ${listOr(RTL_OCR_LANGUAGES.map(describeOcrLanguage))}?`,
@@ -3661,7 +3662,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-29",
-    updated: "2026-11-09",
+    updated: "2026-12-23",
   },
   {
     slug: "how-to-convert-a-webpage-to-pdf",
@@ -4885,7 +4886,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-11-07",
-    updated: "2026-11-15",
+    updated: "2026-12-23",
   },
   // Added 2026-10-31 for the "Bangla PDF to Word" search family. Written
   // only after production read a Bengali page back, measured: the proof is

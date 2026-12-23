@@ -36,7 +36,7 @@ import { loadPdf } from "./engine";
 import { assemblePages, type PageSource } from "./page-copy";
 import { storedImageDpi } from "./image-density";
 import { baseName } from "./files";
-import { OCR_IMAGE_PAGE_BOUND } from "@/lib/jobs/ocr";
+import { OCR_IMAGE_PAGE_BOUND } from "@/lib/jobs/ocr-image-page";
 
 /** One file to put into the PDF. */
 export interface OcrPdfSource {

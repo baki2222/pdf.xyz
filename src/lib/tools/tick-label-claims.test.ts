@@ -93,9 +93,25 @@ const SOURCES = new Map(
  * walk below reads the labels the component renders, not a typed copy.
  */
 const LIST_MODULES = new Map<string, Record<string, unknown>>();
+/** A name rendered from a constant: `>{SOME_LABEL}<`. */
+const NAME_CONSTANT = />\s*\{\s*([A-Z][A-Z0-9_]*_LABEL)\s*\}\s*</g;
+/** The `@/lib` module a file imports `name` from. */
+const importOf = (code: string, name: string): string | undefined =>
+  new RegExp(
+    `import\\s*\\{[^}]*\\b${name}\\b[^}]*\\}\\s*from\\s*"(@/lib/[^"]+)"`,
+  ).exec(code)?.[1];
 for (const code of SOURCES.values()) {
-  if (!/type="checkbox"/.test(code) || !/\{\s*\w+\.label\s*\}/.test(code))
-    continue;
+  if (!/type="checkbox"/.test(code)) continue;
+  // A box named by an imported constant (`{OCR_CLEAN_LABEL}`).
+  for (const use of code.matchAll(NAME_CONSTANT)) {
+    const spec = importOf(code, use[1]!);
+    if (spec && !LIST_MODULES.has(spec))
+      LIST_MODULES.set(
+        spec,
+        (await import(/* @vite-ignore */ spec)) as Record<string, unknown>,
+      );
+  }
+  if (!/\{\s*\w+\.label\s*\}/.test(code)) continue;
   for (const use of code.matchAll(/\b([A-Z][A-Z0-9_]*)\.map\(\(/g)) {
     const spec = new RegExp(
       `import\\s*\\{[^}]*\\b${use[1]}\\b[^}]*\\}\\s*from\\s*"(@/lib/[^"]+)"`,
@@ -123,6 +139,13 @@ function checkboxes(): Checkbox[] {
         throw new Error(`${file}: a checkbox with no enclosing <label>`);
       const block = code.slice(start, end + "</label>".length);
       const labels = textFragments(block);
+      for (const use of block.matchAll(NAME_CONSTANT)) {
+        const from = importOf(code, use[1]!);
+        const value = from ? LIST_MODULES.get(from)?.[use[1]!] : undefined;
+        if (typeof value !== "string")
+          throw new Error(`${file}: cannot read the label ${use[1]}`);
+        labels.push(squash(value));
+      }
       // A list-driven box: `{LIST.map((item) => … <label>…{item.label}…`.
       // Its names are the `label`s of the list it maps, read from the module
       // the component imports it from — the same values it renders.
@@ -242,6 +265,8 @@ describe("a page that says tick names a checkbox that exists", () => {
     // …and one reached only through the list a component maps over
     // (Protect PDF's permissions, `{info.label}` over PDF_PERMISSIONS).
     expect(LABELS.has("Copying text and images")).toBe(true);
+    // …and one named by an imported constant.
+    expect(LABELS.has("Clean up noisy scans")).toBe(true);
     // The retired label lives on only in a comment, which is not a control.
     expect(LABELS.has("Skip pages that already have text")).toBe(false);
   });
@@ -263,7 +288,9 @@ describe("a page that says tick names a checkbox that exists", () => {
     // one page, PowerPoint to PDF's Combine into one PDF, and Webpage to PDF's
     // Hide common ads and print-styles sentences; it was green on its own base
     // and red only once merged. A reader that doubles the set reads 154.
-    expect(claims.length).toBeLessThan(100);
+    // Raised 100 -> 130 on 2026-12-23 for Clean up noisy scans: 100 claims,
+    // the two new ones on OCR PDF, both real. A doubled set (200) still fails.
+    expect(claims.length).toBeLessThan(130);
   });
 
   it("the predicate catches the sentences that shipped, and not the fixed ones", () => {

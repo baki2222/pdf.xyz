@@ -90,6 +90,38 @@ const SAMPLE: Record<string, string> = {
   msa: "Dokumen sulit",
   fil: "Kumpidensyal na dokumento",
   swa: "Hati ya siri",
+  // The OCR languages added 2026-12-23.
+  ces: "Důvěrný dokument",
+  ron: "Document confidențial",
+  hun: "Bizalmas okirat, őrzendő",
+  dan: "Fortrolig, må ikke deles",
+  nor: "Må ikke deles, sørg for låsing",
+  fin: "Luottamuksellinen, älä jaa",
+  cat: "Document confidencial, no difongueu l'informació",
+  bul: "Поверителен документ",
+  srp: "Поверљив документ",
+  aze: "Məxfi sənəd",
+  kaz: "Құпия құжат",
+  uzb: "Maxfiy hujjat",
+  tgk: "Ҳуҷҷати махфӣ",
+  kmr: "Belgeya veşartî",
+  pus: "محرم سند",
+  snd: "ڳجهو دستاويز",
+  uig: "مەخپىي ھۆججەت",
+  asm: "গোপনীয় নথিৰ পৃষ্ঠা",
+  ori: "ଗୋପନୀୟ ଦଲିଲ",
+  kan: "ಗೌಪ್ಯ ದಾಖಲೆ",
+  mal: "രഹസ്യ രേഖ",
+  sin: "රහසිගත ලේඛනය",
+  khm: "ឯកសារសម្ងាត់",
+  mya: "လျှို့ဝှက်စာရွက်",
+  jav: "Dokumen wadi",
+  sun: "Dokumén rusiah",
+  ceb: "Kompidensiyal nga dokumento",
+  amh: "ሚስጥራዊ ሰነድ",
+  yor: "Ìwé àṣírí",
+  afr: "Vertroulike dokument, geheim, môre",
+  hat: "Dokiman konfidansyèl",
 };
 
 /**
@@ -134,7 +166,24 @@ const KNOWN_GAPS: Record<string, string> = {
   tam: "no Tamil face is shipped",
   tel: "no Telugu face is shipped",
   guj: "no Gujarati face is shipped",
+  // 2026-12-23: OCR reads these; the text tools cannot write them.
+  pus: "Pashto is written in Arabic script, right to left, which is not implemented",
+  snd: "Sindhi is written in Arabic script, right to left, which is not implemented",
+  uig: "Uyghur is written in Arabic script, right to left, which is not implemented",
+  ori: "no Odia face is shipped",
+  kan: "no Kannada face is shipped",
+  mal: "no Malayalam face is shipped",
+  sin: "no Sinhala face is shipped",
+  khm: "no Khmer face is shipped",
+  mya: "no Burmese face is shipped",
+  amh: "no Ethiopic face is shipped",
 };
+
+/**
+ * Letters of a sample the monospace face has no glyph for, so that text is
+ * set in the proportional face. Yoruba's dotted s (2026-12-23).
+ */
+const BEYOND_MONOSPACE: Record<string, string> = { yor: "ṣ" };
 
 describe("what we read and what we can draw", () => {
   it("has a sample for every advertised OCR language", () => {
@@ -292,8 +341,15 @@ describe("what we read and what we can draw", () => {
         `no sample is written in ${script}`,
       ).toBeGreaterThan(0);
       for (const [code, text] of samples) {
-        const [first] = candidatePacks(coverage, text, "mono");
-        expect(first?.id, `${script} (${code}): "${text}"`).toBe(mono.id);
+        const beyond = BEYOND_MONOSPACE[code] ?? "";
+        const kept = [...text].filter((ch) => !beyond.includes(ch)).join("");
+        const [first] = candidatePacks(coverage, kept, "mono");
+        expect(first?.id, `${script} (${code}): "${kept}"`).toBe(mono.id);
+        for (const ch of beyond)
+          expect(
+            candidatePacks(coverage, ch, "mono")[0]?.id,
+            `${code}: the monospace pack draws ${ch} now, drop it here`,
+          ).not.toBe(mono.id);
       }
     }
   });

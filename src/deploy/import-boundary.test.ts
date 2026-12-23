@@ -161,6 +161,8 @@ const ALLOWED = new Set(
     // (`pdf-security/native`) around a recording stand-in for the process.
     // Reached only by the daemon's proved-capability table and tests.
     "src/lib/workers/open-password-capability.ts",
+    // The start-up proof of OCR's clean-up (2026-12-23), wired by the daemon.
+    "src/lib/workers/ocr-clean-capability.ts",
     // PDF to PDF/A's carried-fields proof (2026-11-22, audit wave 2
     // pdf-to-pdfa#3): one real job on `nativePdfArchiveDeps(env)`, the
     // image's own Ghostscript. Reached only by the daemon's proved-capability
