@@ -10,7 +10,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { usePreHydrationText } from "./pre-hydration-text";
 import { Download, FileText, Keyboard, ShieldCheck, Type } from "lucide-react";
 import {
   printablePlainText,
@@ -121,10 +120,6 @@ export function TextToPdfRunner() {
     name: "text.txt",
     text: "",
   });
-  // Words typed before hydration survive it (pre-hydration-text.ts).
-  usePreHydrationText(boxId, (text) =>
-    setSource((current) => (current.text ? current : { ...current, text })),
-  );
   const [loadError, setLoadError] = useState<string | null>(null);
   const seededRef = useRef(false);
   // Two or more files, picked, dropped or handed over: the batch. Where they

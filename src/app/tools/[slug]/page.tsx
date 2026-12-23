@@ -18,6 +18,7 @@ import { ToolIcon } from "@/components/ui/tool-icon";
 import { ToolBadgePill } from "@/components/ui/badge";
 import { ToolCard } from "@/components/tools/tool-card";
 import { ProcessingBadge } from "@/components/tools/processing-badge";
+import { EarlyFields } from "@/components/tools/early-fields";
 import { ToolRunner } from "@/components/tools/runner/tool-runner";
 import { ToolRunProvider } from "@/components/tools/runner/tool-context";
 import { TicketRail } from "@/components/intent/ticket-rail";
@@ -391,6 +392,7 @@ export default async function ToolPage({
             : []),
         ]}
       />
+      <EarlyFields />
       <Container className="flex flex-col gap-6 sm:gap-10">
         {/* The workbench draws its breadcrumb inside its first screen. */}
         {!runnerKind && breadcrumb}

@@ -8,6 +8,7 @@ import {
   ToolsExplorer,
   type ToolIcons,
 } from "@/components/tools/tools-explorer";
+import { EarlyFields } from "@/components/tools/early-fields";
 import { ToolGlyph } from "@/components/tools/tool-glyph";
 import { buildMetadata } from "@/lib/seo";
 import { processingSplit } from "@/lib/tools/processing-split";
@@ -71,6 +72,7 @@ export default function ToolsPage() {
             your PDFs. Search for what you need, or pick a category.
           </p>
         </div>
+        <EarlyFields />
         <ToolsExplorer runs={RUNS} icons={ICONS} />
         {/* The hub that links every tool also links the guides written for the
             same jobs. The footer's "Guides" item was the only way from here to
