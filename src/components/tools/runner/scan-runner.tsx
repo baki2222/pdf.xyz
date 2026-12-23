@@ -1066,3 +1066,5 @@ function TileButton({
     </button>
   );
 }
+
+export default ScanRunner;

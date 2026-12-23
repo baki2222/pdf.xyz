@@ -611,3 +611,5 @@ function bufferOf(bytes: Uint8Array): ArrayBuffer {
   new Uint8Array(copy).set(bytes);
   return copy;
 }
+
+export default ExtractImagesRunner;

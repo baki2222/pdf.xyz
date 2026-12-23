@@ -285,6 +285,10 @@ import {
   imagePageLayout,
 } from "@/lib/pdf/image-page-layout";
 import { TEXT_PAGE_SETUP_LABELS } from "@/lib/pdf/text-page-options";
+import {
+  ADDRESS_LIST_FAILURE_SENTENCE,
+  ADDRESS_LIST_PAGE_SENTENCE,
+} from "@/lib/batch/webpage-copy";
 import { COMBINE_PDFS_LABEL } from "@/lib/batch/worker-copy";
 import { A4_SCAN_SETUP_COPY, IGNORED_DPI_COPY } from "@/lib/pdf/image-density";
 import {
@@ -2182,7 +2186,8 @@ export const guides: Guide[] = [
         id: "crooked-or-sideways-scans",
         heading: "Crooked or sideways scans",
         body: [
-          "A page fed through the scanner at a slight angle, or scanned sideways or upside down, is read badly or not at all. Two boxes in the tool fix that in the same run: tick “Straighten crooked pages” to level pages that went in at an angle, and “Turn pages upright” to turn pages that face the wrong way. Both work on PDF pages that have no text yet. A JPG or PNG is not checked by either box, but a phone photo is still read the way up your phone shows it.",
+          "A page fed through the scanner at a slight angle, or scanned sideways or upside down, is read badly or not at all. Two boxes in the tool fix that in the same run: tick “Straighten crooked pages” to level pages that went in at an angle, and “Turn pages upright” to turn pages that face the wrong way. Both work on PDF pages that have no text yet, and on a JPG or PNG, which your browser first puts on a PDF page.",
+          "A scan covered in specks needs a third box: tick “Clean up noisy scans” and our server reads the words from a cleaned copy of each page. The page in your file keeps every mark as it was scanned.",
         ],
       },
       {
@@ -2234,7 +2239,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-17",
-    updated: "2026-11-06",
+    updated: "2026-12-23",
   },
   {
     slug: "how-to-password-protect-a-pdf",
@@ -2461,7 +2466,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-17",
-    updated: "2026-11-29",
+    updated: "2026-12-23",
   },
   {
     slug: "how-to-delete-pages-from-a-pdf",
@@ -3606,7 +3611,7 @@ export const guides: Guide[] = [
     ],
     steps: [
       `Open the ${nameOf("ocr-pdf")} tool.`,
-      `Under Languages, select every language the document uses, up to ${MAX_OCR_LANGUAGES}. ${OCR_START_SENTENCE}; deselect any the page does not use.`,
+      `Under Languages, select every language the document uses, up to ${MAX_OCR_LANGUAGES}. The languages are listed by region, and “Find a language” takes a language's English name or its own. ${OCR_START_SENTENCE}; deselect any the page does not use.`,
       `Under Output, choose ${ocrModeLabel("searchable-pdf")}, ${ocrModeLabel("text")} for a .txt file, or ${ocrModeLabel("both")}.`,
       "Drop a PDF, JPG or PNG into the Add a scan to OCR area and press Recognize text. Add two or more files at once and they open as a batch, every file read in the same languages, one job after another. Each file uploads over an encrypted connection only after you press the button.",
       `Download the result. The link stops working after ${DEFAULT_RETENTION.outputTtlMinutes} minutes, so save it right away.`,
@@ -3645,7 +3650,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Why does my OCR result look like gibberish?",
-        answer: `Usually the selected language does not match the page. ${describeOcrLanguage("ben")} read as English, for example, comes back as Latin letters that look plausible and mean nothing, with no error. Select the language the page is printed in and run the job again; a blurry, skewed or sideways scan causes the same symptom.`,
+        answer: `Usually the selected language does not match the page. ${describeOcrLanguage("ben")} read as English, for example, comes back as Latin letters that look plausible and mean nothing, with no error. Select the language the page is printed in and run the job again; a blurry, skewed, speckled or sideways scan causes the same symptom.`,
       },
       {
         question: `Can I OCR ${listOr(RTL_OCR_LANGUAGES.map(describeOcrLanguage))}?`,
@@ -3661,7 +3666,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-29",
-    updated: "2026-11-09",
+    updated: "2026-12-23",
   },
   {
     slug: "how-to-convert-a-webpage-to-pdf",
@@ -3683,7 +3688,7 @@ export const guides: Guide[] = [
     ],
     steps: [
       `Open the ${nameOf("webpage-to-pdf")} tool.`,
-      "Select everything in the address field, which starts with https://, and paste the full link from your browser's address bar over it. Only http and https links are accepted.",
+      "Select everything in the address field, which starts with https://, and paste the full link from your browser's address bar over it. Only http and https links are accepted. For several pages, paste the list instead, one address on each line.",
       HTML_LAYOUT_STEP.body,
       WEBPAGE_CAPTURE_SENTENCE,
       "Press Render PDF. The address is uploaded to our secure server over an encrypted connection, and Chromium opens and prints the page.",
@@ -3705,6 +3710,11 @@ export const guides: Guide[] = [
           `${WEBPAGE_STAMP_SENTENCE} ${WEBPAGE_OUTLINE_SENTENCE} Backgrounds are printed. ${WEBPAGE_PRINT_STYLES_SENTENCE} Words a site draws as a picture or on a canvas stay pictures.`,
           `Its scripts run within a fixed budget of time. ${WEBPAGE_SCROLL_SENTENCE} Ads shown to a new visitor can appear too, though ticking ${WEBPAGE_CAPTURE_LABELS.hideAds} leaves out common ones, and so can cookie notices and pop-ups, though ticking ${WEBPAGE_CAPTURE_LABELS.hideOverlays} removes the common ones.`,
         ],
+      },
+      {
+        id: "several-pages",
+        heading: "Saving several web pages in one PDF",
+        body: [ADDRESS_LIST_PAGE_SENTENCE, ADDRESS_LIST_FAILURE_SENTENCE],
       },
       {
         id: "html-files",
@@ -4885,7 +4895,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-11-07",
-    updated: "2026-11-15",
+    updated: "2026-12-23",
   },
   // Added 2026-10-31 for the "Bangla PDF to Word" search family. Written
   // only after production read a Bengali page back, measured: the proof is
@@ -6192,6 +6202,10 @@ export const guides: Guide[] = [
         answer: `Yes, when the cells line up in columns: the table is written as a Markdown table, its first row the header row. A table the detector does not find comes through as lines of words. ${nameOf("extract-tables")} returns tables as CSV and Excel files instead, on our secure server.`,
       },
       {
+        question: "Can I keep the pictures?",
+        answer: `Not in Markdown, which is text only. ${nameOf("pdf-to-html")} and ${nameOf("pdf-to-epub")} read the document the same way, also in your browser, and keep its pictures: one as a web page, one as an e-book.`,
+      },
+      {
         question: "Why are my headings missing?",
         answer: `A line becomes a heading only when it is short and either set at least ${MD_HEADING_PCT}% larger than the body text, or set wholly in bold at the body size with space above and below it and a paragraph of ordinary text after it. A heading that is neither, such as one marked only by underlining or colour, stays ordinary text.`,
       },
@@ -6205,7 +6219,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-29",
+    updated: "2026-12-23",
   },
   {
     slug: "how-to-add-a-header-and-footer-to-a-pdf",
@@ -6754,6 +6768,10 @@ export const guides: Guide[] = [
       {
         question: "Is my HTML file uploaded, and how long is it kept?",
         answer: `Yes, over an encrypted connection, because Chromium runs on our secure server. The file is deleted when the job ends, and within ${DEFAULT_RETENTION.inputTtlMinutes} minutes in any case. The download link stops working after ${DEFAULT_RETENTION.outputTtlMinutes} minutes.`,
+      },
+      {
+        question: "Can I turn a PDF into HTML?",
+        answer: `Yes, with ${nameOf("pdf-to-html")}. It writes the text, tables, links and pictures of a PDF as one .html file, in your browser. It keeps the reading order, not the look of the pages.`,
       },
       {
         question: "How large can the HTML file be?",

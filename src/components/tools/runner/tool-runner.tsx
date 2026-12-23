@@ -16,130 +16,49 @@ import type { RunnerKind } from "@/lib/pdf/registry";
  * tool's — is measured on the build by src/deploy/own-panel-first-load.test.ts,
  * not by this comment; a static import of any runner from here (or from
  * anything the route imports) turns it red.
+ *
+ * Each loader takes the module's DEFAULT export. Until 2026-12-23 they picked
+ * the named one, `.then(({ X }) => X)`, and those 50 names here and in
+ * `../worker-panel-loaders.tsx` were 0.3 KB gzipped in every tool page's first
+ * load.
  */
-const MergeRunner = dynamic(() =>
-  import("./merge-runner").then(({ MergeRunner }) => MergeRunner),
-);
-const SplitRunner = dynamic(() =>
-  import("./split-runner").then(({ SplitRunner }) => SplitRunner),
-);
-const RotateRunner = dynamic(() =>
-  import("./rotate-runner").then(({ RotateRunner }) => RotateRunner),
-);
-const OrganizeRunner = dynamic(() =>
-  import("./organize-runner").then(({ OrganizeRunner }) => OrganizeRunner),
-);
-const PageSelectRunner = dynamic(() =>
-  import("./page-select-runner").then(
-    ({ PageSelectRunner }) => PageSelectRunner,
-  ),
-);
-const CompressRunner = dynamic(() =>
-  import("./compress-runner").then(({ CompressRunner }) => CompressRunner),
-);
-const PdfToTextRunner = dynamic(() =>
-  import("./pdf-to-text-runner").then(({ PdfToTextRunner }) => PdfToTextRunner),
-);
-const PdfToMarkdownRunner = dynamic(() =>
-  import("./pdf-to-markdown-runner").then(
-    ({ PdfToMarkdownRunner }) => PdfToMarkdownRunner,
-  ),
-);
-const TextToPdfRunner = dynamic(() =>
-  import("./text-to-pdf-runner").then(({ TextToPdfRunner }) => TextToPdfRunner),
-);
-const MarkdownToPdfRunner = dynamic(() =>
-  import("./markdown-to-pdf-runner").then(
-    ({ MarkdownToPdfRunner }) => MarkdownToPdfRunner,
-  ),
-);
-const ImageToPdfRunner = dynamic(() =>
-  import("./image-to-pdf-runner").then(
-    ({ ImageToPdfRunner }) => ImageToPdfRunner,
-  ),
-);
-const PdfToImageRunner = dynamic(() =>
-  import("./pdf-to-image-runner").then(
-    ({ PdfToImageRunner }) => PdfToImageRunner,
-  ),
-);
-const PdfToTiffRunner = dynamic(() =>
-  import("./pdf-to-tiff-runner").then(({ PdfToTiffRunner }) => PdfToTiffRunner),
-);
-const PageNumbersRunner = dynamic(() =>
-  import("./page-numbers-runner").then(
-    ({ PageNumbersRunner }) => PageNumbersRunner,
-  ),
-);
-const WatermarkRunner = dynamic(() =>
-  import("./watermark-runner").then(({ WatermarkRunner }) => WatermarkRunner),
-);
-const HeaderFooterRunner = dynamic(() =>
-  import("./header-footer-runner").then(
-    ({ HeaderFooterRunner }) => HeaderFooterRunner,
-  ),
-);
-const CropRunner = dynamic(() =>
-  import("./crop-runner").then(({ CropRunner }) => CropRunner),
-);
-const SignRunner = dynamic(() =>
-  import("./sign-runner").then(({ SignRunner }) => SignRunner),
-);
-const FlattenRunner = dynamic(() =>
-  import("./flatten-runner").then(({ FlattenRunner }) => FlattenRunner),
-);
-const OverlayRunner = dynamic(() =>
-  import("./overlay-runner").then(({ OverlayRunner }) => OverlayRunner),
-);
-const GrayscaleRunner = dynamic(() =>
-  import("./grayscale-runner").then(({ GrayscaleRunner }) => GrayscaleRunner),
-);
-const RedactRunner = dynamic(() =>
-  import("./redact-runner").then(({ RedactRunner }) => RedactRunner),
-);
-const FillFormsRunner = dynamic(() =>
-  import("./fill-forms-runner").then(({ FillFormsRunner }) => FillFormsRunner),
-);
-const CreateFormsRunner = dynamic(() =>
-  import("./create-forms-runner").then(
-    ({ CreateFormsRunner }) => CreateFormsRunner,
-  ),
-);
-const AnnotateRunner = dynamic(() =>
-  import("./annotate-runner").then(({ AnnotateRunner }) => AnnotateRunner),
-);
-const EditRunner = dynamic(() =>
-  import("./edit-runner").then(({ EditRunner }) => EditRunner),
-);
-const ExtractImagesRunner = dynamic(() =>
-  import("./extract-images-runner").then(
-    ({ ExtractImagesRunner }) => ExtractImagesRunner,
-  ),
-);
-const ComparePdfRunner = dynamic(() =>
-  import("./compare-pdf-runner").then(
-    ({ ComparePdfRunner }) => ComparePdfRunner,
-  ),
-);
+const MergeRunner = dynamic(() => import("./merge-runner"));
+const SplitRunner = dynamic(() => import("./split-runner"));
+const RotateRunner = dynamic(() => import("./rotate-runner"));
+const OrganizeRunner = dynamic(() => import("./organize-runner"));
+const PageSelectRunner = dynamic(() => import("./page-select-runner"));
+const CompressRunner = dynamic(() => import("./compress-runner"));
+const PdfToTextRunner = dynamic(() => import("./pdf-to-text-runner"));
+const PdfToMarkdownRunner = dynamic(() => import("./pdf-to-markdown-runner"));
+const TextToPdfRunner = dynamic(() => import("./text-to-pdf-runner"));
+const MarkdownToPdfRunner = dynamic(() => import("./markdown-to-pdf-runner"));
+const ImageToPdfRunner = dynamic(() => import("./image-to-pdf-runner"));
+const PdfToImageRunner = dynamic(() => import("./pdf-to-image-runner"));
+const PdfToTiffRunner = dynamic(() => import("./pdf-to-tiff-runner"));
+const PdfToHtmlRunner = dynamic(() => import("./pdf-to-html-runner"));
+const PdfToEpubRunner = dynamic(() => import("./pdf-to-epub-runner"));
+const PageNumbersRunner = dynamic(() => import("./page-numbers-runner"));
+const WatermarkRunner = dynamic(() => import("./watermark-runner"));
+const HeaderFooterRunner = dynamic(() => import("./header-footer-runner"));
+const CropRunner = dynamic(() => import("./crop-runner"));
+const SignRunner = dynamic(() => import("./sign-runner"));
+const FlattenRunner = dynamic(() => import("./flatten-runner"));
+const OverlayRunner = dynamic(() => import("./overlay-runner"));
+const GrayscaleRunner = dynamic(() => import("./grayscale-runner"));
+const RedactRunner = dynamic(() => import("./redact-runner"));
+const FillFormsRunner = dynamic(() => import("./fill-forms-runner"));
+const CreateFormsRunner = dynamic(() => import("./create-forms-runner"));
+const AnnotateRunner = dynamic(() => import("./annotate-runner"));
+const EditRunner = dynamic(() => import("./edit-runner"));
+const ExtractImagesRunner = dynamic(() => import("./extract-images-runner"));
+const ComparePdfRunner = dynamic(() => import("./compare-pdf-runner"));
 
-const ScanRunner = dynamic(() =>
-  import("./scan-runner").then(({ ScanRunner }) => ScanRunner),
-);
-const MetadataRunner = dynamic(() =>
-  import("./metadata-runner").then(({ MetadataRunner }) => MetadataRunner),
-);
-const ResizeRunner = dynamic(() =>
-  import("./resize-runner").then(({ ResizeRunner }) => ResizeRunner),
-);
-const NUpRunner = dynamic(() =>
-  import("./n-up-runner").then(({ NUpRunner }) => NUpRunner),
-);
-const SplitHalfRunner = dynamic(() =>
-  import("./split-half-runner").then(({ SplitHalfRunner }) => SplitHalfRunner),
-);
-const ViewerRunner = dynamic(() =>
-  import("./viewer-runner").then(({ ViewerRunner }) => ViewerRunner),
-);
+const ScanRunner = dynamic(() => import("./scan-runner"));
+const MetadataRunner = dynamic(() => import("./metadata-runner"));
+const ResizeRunner = dynamic(() => import("./resize-runner"));
+const NUpRunner = dynamic(() => import("./n-up-runner"));
+const SplitHalfRunner = dynamic(() => import("./split-half-runner"));
+const ViewerRunner = dynamic(() => import("./viewer-runner"));
 
 /**
  * Client-side dispatcher: renders the interactive runner for a supported tool.
@@ -181,6 +100,10 @@ export function ToolRunner({ kind, slug }: { kind: RunnerKind; slug: string }) {
       return <PdfToImageRunner slug={slug} />;
     case "pdf-to-tiff":
       return <PdfToTiffRunner />;
+    case "pdf-to-html":
+      return <PdfToHtmlRunner />;
+    case "pdf-to-epub":
+      return <PdfToEpubRunner />;
     case "page-numbers":
       return <PageNumbersRunner />;
     case "watermark":

@@ -1010,3 +1010,5 @@ function PermissionControls({
     </fieldset>
   );
 }
+
+export default PdfSecurityWorkerPanel;

@@ -246,3 +246,5 @@ function InfoTile({
     </div>
   );
 }
+
+export default PdfToMarkdownRunner;

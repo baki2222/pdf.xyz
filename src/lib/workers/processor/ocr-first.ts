@@ -111,6 +111,7 @@ export async function runOcrFirst(
       rotatePages: parsed.value.rotatePages,
       deskew: parsed.value.deskew,
       redoOcr: parsed.value.redoOcr,
+      ...(parsed.value.cleanScan ? { cleanScan: true } : {}),
     },
   });
   if (!recognised.ok) {

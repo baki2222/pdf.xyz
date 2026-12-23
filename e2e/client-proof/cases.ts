@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { inflateSync } from "node:zlib";
 import JSZip from "jszip";
+import { openEpub } from "../../src/lib/workers/epub/package";
 import { expect, type Page } from "@playwright/test";
 import {
   PDFArray,
@@ -124,6 +125,7 @@ import {
   makeRasterPageInPage,
   makeRasterizedPdf,
   makeStructuredProsePdf,
+  STRUCTURED_PROSE,
   makeTextPdf,
   pageMarker,
   structuredProseProblems,
@@ -2040,6 +2042,96 @@ export const CASES: Record<string, ToolCase> = {
         await file([sheet(true)]),
         await file([sheet(false), sheet(false)]),
       ];
+    },
+  },
+
+  "pdf-to-html": {
+    kind: "pdf-to-html",
+    artifact: "html",
+    run: async (ctx) => {
+      const bytes = Buffer.from(
+        await makeStructuredProsePdf("leaflet.pdf", { pages: 2 }),
+      );
+      ctx.data["leaflet.pdf"] = bytes;
+      await uploadPayloads(ctx.page, [
+        { name: "leaflet.pdf", mimeType: "application/pdf", buffer: bytes },
+      ]);
+      await expect(
+        ctx.page.getByText("leaflet.pdf", { exact: true }),
+      ).toBeVisible();
+      return runAndDownload(
+        ctx,
+        /^convert to html$/i,
+        /html file ready/i,
+        /^download html$/i,
+      );
+    },
+    assert: async (buf) => {
+      expectMagic(buf, "html");
+      const text = buf.toString("utf8");
+      const count = (part: string) => text.split(part).length - 1;
+      // Two pages of the same prose, each part as its own element.
+      expect(count(`>${STRUCTURED_PROSE.heading}</h1>`)).toBe(2);
+      for (const { text: words } of STRUCTURED_PROSE.paragraphs)
+        expect(count(`<p>${words}</p>`), words).toBe(2);
+      for (const { text: words } of STRUCTURED_PROSE.bullets)
+        expect(count(`<li>${words}</li>`), words).toBe(2);
+      expect(count("<ul>")).toBe(2);
+      expect(text).toContain(marker("leaflet.pdf", 2));
+    },
+    // The right words, one of the two pages.
+    control: async () =>
+      Buffer.from(
+        `<!DOCTYPE html><html><body><h1>${STRUCTURED_PROSE.heading}</h1></body></html>`,
+      ),
+  },
+
+  "pdf-to-epub": {
+    kind: "pdf-to-epub",
+    artifact: "zip",
+    run: async (ctx) => {
+      const bytes = Buffer.from(
+        await makeStructuredProsePdf("novella.pdf", { pages: 2 }),
+      );
+      ctx.data["novella.pdf"] = bytes;
+      await uploadPayloads(ctx.page, [
+        { name: "novella.pdf", mimeType: "application/pdf", buffer: bytes },
+      ]);
+      await expect(
+        ctx.page.getByText("novella.pdf", { exact: true }),
+      ).toBeVisible();
+      return runAndDownload(
+        ctx,
+        /^convert to epub$/i,
+        /epub ready/i,
+        /^download epub$/i,
+      );
+    },
+    assert: async (buf) => {
+      expectMagic(buf, "zip");
+      expect(buf.subarray(30, 58).toString("latin1")).toBe(
+        "mimetypeapplication/epub+zip",
+      );
+      const opened = openEpub(new Uint8Array(buf));
+      if (!opened.ok) throw new Error(JSON.stringify(opened.refusal));
+      const { book } = opened;
+      expect(book.title).toBe("novella");
+      expect(book.toc.map((entry) => entry.title)).toEqual([
+        STRUCTURED_PROSE.heading,
+        STRUCTURED_PROSE.heading,
+      ]);
+      const text = book.chapters
+        .map(({ path }) => new TextDecoder().decode(book.zip.read(path)!))
+        .join("\n");
+      for (const { text: words } of STRUCTURED_PROSE.paragraphs)
+        expect(text.split(`<p>${words}</p>`), words).toHaveLength(3);
+      expect(text).toContain(marker("novella.pdf", 2));
+    },
+    // A ZIP that opens and is no book.
+    control: async () => {
+      const zip = new JSZip();
+      zip.file("mimetype", "application/epub+zip");
+      return zip.generateAsync({ type: "nodebuffer" });
     },
   },
 
@@ -4780,6 +4872,10 @@ export const PROOF_LIMITS: Record<string, string> = {
     "Only the default resolution, single page — the option variant (VARIANTS: page 2 of 3, Grayscale) is a single page too. Other DPI presets and the multi-page ZIP branch are not exercised in a real browser. src/components/tools/runner/pdf-to-image-chain.test.tsx covers Print in jsdom through the real rasterizePdf: an A2 page and an ARCH D page are capped at 5,000 px and the note names the DPI of the downloaded pixels, while Letter stays at 2550 x 3300 with no note, both as a single PNG and as a ZIP. It uses pdfjs's legacy build, a render that paints nothing, and a stub encoder that writes the canvas size, so it proves pixel dimensions and the note, not pixel content.",
   "pdf-to-tiff":
     "Colour at the default resolution, two pages of blocks and text in one TIFF. e2e/pdf-to-tiff.spec.ts compares every pixel of colour, Grayscale and Black & white with the PNG of the same page (text, a photo, a turned page, a cropped page, a wider page), and reads the ZIP of one TIFF per page. Fine and Finest, and a page over the pixel limit, are not exercised in a real browser there.",
+  "pdf-to-html":
+    "Headings, paragraphs and one kind of list, with the default options. e2e/pdf-to-html.spec.ts adds a table, links, pictures, both options and a hostile PDF, and opens the saved file in a browser with no network.",
+  "pdf-to-epub":
+    "Headings, paragraphs and one kind of list, with the default options. e2e/pdf-to-epub.spec.ts adds bookmarks, a typed title, links, pictures and a hostile PDF. No e-reader is run.",
   "extract-images":
     "Only a single opaque Flate-coded RGB image. JPEG 2000, JBIG2, CCITT, CMYK and 16-bit images, with a JPEG control, are proven through the served page, on downloaded pixels, in e2e/extract-images-codecs.spec.ts. Transparency (/SMask, /Mask, the PNG's alpha), palette (Indexed) images, inline-image disclosure and the saved-without-transparency caveat are covered only by unit tests — src/lib/pdf/extract-images.test.ts and src/components/tools/runner/extract-images-runner.test.tsx — not by this browser proof.",
   "grayscale-pdf":

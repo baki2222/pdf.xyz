@@ -53,6 +53,7 @@ import {
 } from "@/tests/tool-panel-modules";
 import { BATCH_LIMITS } from "./limits";
 import {
+  ADDRESS_BATCH_TOOLS,
   BATCH_HINT_LEAD,
   BATCH_TEXT_HINT_LEAD,
   IMAGE_BATCH_FOLDERS,
@@ -66,6 +67,10 @@ import {
   type WorkerBatchSlug,
 } from "./tools";
 import { workerBatchPageSentence } from "./worker-copy";
+import {
+  ADDRESS_LIST_FAILURE_SENTENCE,
+  ADDRESS_LIST_PAGE_SENTENCE,
+} from "./webpage-copy";
 import { securityBatchPageSentence } from "./security-copy";
 import { ocrBatchPageSentence } from "./ocr-copy";
 
@@ -209,6 +214,19 @@ function workerBacked(slug: string): boolean {
   );
 }
 
+/** Webpage to PDF's list of addresses (audit webpage-to-pdf#6). */
+const ADDRESS_BATCH = "src/components/tools/runner/batch/webpage-batch.tsx";
+
+/** A tool that runs a list of addresses, whose page's panel loads the list. */
+function addressBacked(slug: string): boolean {
+  const panel = bySlug.get(slug);
+  return (
+    slug in ADDRESS_BATCH_TOOLS &&
+    panel?.dispatch === "worker" &&
+    batchModulesOf(relOf(panel.file)).includes(ADDRESS_BATCH)
+  );
+}
+
 describe("batch claims, walked from the catalogue", () => {
   it("health: the walk reads runners, finds loaders, and finds Compress (positive control)", () => {
     expect(rows.filter((r) => r.runner).length).toBeGreaterThanOrEqual(25);
@@ -238,7 +256,14 @@ describe("batch claims, walked from the catalogue", () => {
     ] as const) {
       // A worker batch (batch plan P3) is backed by its panel's loader.
       const unbacked = rows
-        .filter((r) => r.claims[kind] && !r.backed && !workerBacked(r.slug))
+        .filter(
+          (r) =>
+            r.claims[kind] &&
+            !r.backed &&
+            !workerBacked(r.slug) &&
+            // A list of addresses takes no files, so it backs its archive only.
+            !(kind === "archive" && addressBacked(r.slug)),
+        )
         .map((r) => r.slug);
       expect(unbacked, `${kind} claims with no batch behind them`).toEqual([]);
     }
@@ -595,9 +620,12 @@ describe("worker batch claims (batch plan P3)", () => {
 
   it("every registered worker batch's panel loads the batch, and every panel that loads it serves a registered tool", () => {
     for (const r of workerRows.filter((x) => x.registered))
-      expect(r.modules, `${r.slug}: ${r.panel} loads no batch`).toEqual([
-        batchModuleFor(r.slug),
-      ]);
+      // EPUB to PDF's panel also serves Webpage to PDF, whose list is its
+      // own module and is held below.
+      expect(
+        r.modules.filter((m) => m !== ADDRESS_BATCH),
+        `${r.slug}: ${r.panel} loads no batch`,
+      ).toEqual([batchModuleFor(r.slug)]);
     // Batch plan P4: Protect's and Unlock's module is the worker batch with
     // a password form around it, never a batch of its own.
     expect(valueClosure(path.join(ROOT, SECURITY_BATCH)).map(relOf)).toContain(
@@ -642,6 +670,32 @@ describe("worker batch claims (batch plan P3)", () => {
     // Control: an unregistered worker tool names no batch archive.
     const html = workerRows.find((r) => r.slug === "html-to-pdf")!;
     expect(ARCHIVE_NAME.test(servedText(html.tool))).toBe(false);
+  });
+
+  it("a list of addresses is loaded by its tool's panel, and its page names its files and no others", () => {
+    const slugs = Object.keys(
+      ADDRESS_BATCH_TOOLS,
+    ) as (keyof typeof ADDRESS_BATCH_TOOLS)[];
+    expect(slugs).toEqual(["webpage-to-pdf"]);
+    for (const slug of slugs) {
+      expect(addressBacked(slug), `${slug}'s panel loads no list`).toBe(true);
+      const { zipName, pdfName } = ADDRESS_BATCH_TOOLS[slug];
+      const served = servedText(tools.find((t) => t.slug === slug)!);
+      expect(served).toContain(ADDRESS_LIST_PAGE_SENTENCE);
+      expect(served).toContain(ADDRESS_LIST_FAILURE_SENTENCE);
+      expect(ADDRESS_LIST_PAGE_SENTENCE).toContain(pdfName);
+      expect([
+        ...new Set(served.match(new RegExp(ARCHIVE_NAME.source, "g"))),
+      ]).toEqual([zipName]);
+      // It takes no files, so nothing is handed to it.
+      expect(handoffCapabilityFor(slug).mode).toBe("none");
+    }
+    const loaders = new Set(
+      workerRows
+        .filter((r) => r.modules.includes(ADDRESS_BATCH))
+        .map((r) => r.panel),
+    );
+    expect([...loaders]).toEqual([relOf(bySlug.get("webpage-to-pdf")!.file)]);
   });
 
   /*

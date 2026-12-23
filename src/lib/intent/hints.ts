@@ -3,8 +3,8 @@
  * it opens, when the file is plainly better served first — or instead — by
  * another tool. At most one per file, and only from a fact the probe read.
  *
- *  - pdf-to-text, pdf-to-markdown, compare-pdf: every sampled page is
- *    image-only ("No selectable text on pages 1–3") → OCR PDF;
+ *  - pdf-to-text, pdf-to-markdown, pdf-to-html, pdf-to-epub, compare-pdf:
+ *    every sampled page is image-only ("No selectable text on pages 1–3") → OCR PDF;
  *  - sign-pdf, edit-pdf, annotate-pdf: the file has AcroForm fields → Fill
  *    Forms, which keeps them fillable.
  *

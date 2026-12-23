@@ -24,6 +24,7 @@ export interface PdfOfficeExportWorkerInput {
     rotatePages?: boolean;
     deskew?: boolean;
     redoOcr?: boolean;
+    cleanScan?: boolean;
   };
   /**
    * PDF to Excel only: one sheet per page. Absent = one sheet. Travels in the
@@ -49,6 +50,7 @@ export function runWorkerPdfOfficeExport(
         ...(input.ocr!.rotatePages ? { rotatePages: true } : {}),
         ...(input.ocr!.deskew ? { deskew: true } : {}),
         ...(input.ocr!.redoOcr ? { redoOcr: true } : {}),
+        ...(input.ocr!.cleanScan ? { cleanScan: true } : {}),
       }
     : {};
   if (input.tool === "pdf-to-excel" && input.sheetPerPage)

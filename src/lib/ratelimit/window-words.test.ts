@@ -501,6 +501,7 @@ function evaluatedSentences(): { where: string; text: string }[] {
   add("batch", [
     WORKER_BATCH_PAUSED,
     workerBatchEachFileSentence(),
+    workerBatchEachFileSentence("address"),
     workerBatchJobsSentence(3),
   ]);
   // Both arms of the undeclared flag (declared: the panel; undeclared: an

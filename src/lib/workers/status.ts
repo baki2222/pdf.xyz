@@ -252,6 +252,13 @@ export interface WorkerStatus {
    */
   pdfOpenPassword?: boolean;
   /**
+   * OCR PDF and the "OCR first" conversions can read a cleaned copy of a
+   * noisy scan (audit wave 2 ocr-pdf#7): true only while an OBSERVED
+   * heartbeat proves `ocrClean`, the predicate `POST /api/jobs` admits the
+   * option on. The panels draw the box only when true.
+   */
+  ocrClean?: boolean;
+  /**
    * Word to PDF's PDF type (audit wave 2 word-to-pdf#7): the panel offers
    * the list only when true.
    */
@@ -465,6 +472,8 @@ export function buildWorkerStatus(
     workerObserved === true && workerPanelFlags.pptExportOptions === true;
   const pdfOpenPassword =
     workerObserved === true && workerPanelFlags.pdfOpenPassword === true;
+  const ocrClean =
+    workerObserved === true && workerPanelFlags.ocrClean === true;
   const wordExportOptions =
     workerObserved === true && workerPanelFlags.wordExportOptions === true;
 
@@ -502,6 +511,7 @@ export function buildWorkerStatus(
       sheetPageSetupAnyFormat,
       pptExportOptions,
       pdfOpenPassword,
+      ocrClean,
       wordExportOptions,
     };
   }
@@ -538,6 +548,7 @@ export function buildWorkerStatus(
       sheetPageSetupAnyFormat,
       pptExportOptions,
       pdfOpenPassword,
+      ocrClean,
       wordExportOptions,
     };
   }
@@ -576,6 +587,7 @@ export function buildWorkerStatus(
     sheetPageSetupAnyFormat,
     pptExportOptions,
     pdfOpenPassword,
+    ocrClean,
     wordExportOptions,
   };
 }

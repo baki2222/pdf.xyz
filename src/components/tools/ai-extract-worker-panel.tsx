@@ -607,3 +607,5 @@ function ModeTab({
     </button>
   );
 }
+
+export default AiExtractWorkerPanel;

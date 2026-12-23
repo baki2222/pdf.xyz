@@ -382,10 +382,15 @@ describe("OcrWorkerPanel — the language menu reads the worker's own report", (
 
     const bengali = chip(describeOcrLanguage("ben"));
     expect(bengali).toHaveAttribute("aria-disabled", "true");
-    expect(bengali).toHaveAttribute(
-      "title",
-      expect.stringMatching(/not installed/i),
+    // Said on the page as well since 2026-12-23: a phone shows no title. The
+    // words come with a chunk of their own, so both are waited for.
+    await waitFor(() =>
+      expect(bengali).toHaveAttribute(
+        "title",
+        expect.stringMatching(/not installed/i),
+      ),
     );
+    expect(screen.getByText(/not installed on our OCR server/)).toBeVisible();
     fireEvent.click(bengali);
     expect(summary()).not.toContain(describeOcrLanguage("ben"));
 

@@ -405,3 +405,5 @@ function PageSelectEditor({
     </div>
   );
 }
+
+export default PageSelectRunner;

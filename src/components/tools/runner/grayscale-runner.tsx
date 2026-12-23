@@ -340,3 +340,5 @@ function InfoTile({
     </div>
   );
 }
+
+export default GrayscaleRunner;

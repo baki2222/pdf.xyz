@@ -316,3 +316,5 @@ function TableExtractRunArea({
     </div>
   );
 }
+
+export default TableExtractWorkerPanel;

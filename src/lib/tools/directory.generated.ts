@@ -243,6 +243,20 @@ export const TOOL_DIRECTORY: readonly ToolEntry[] = [
     outputs: ["MD"],
   },
   {
+    slug: "pdf-to-html",
+    name: "PDF to HTML",
+    processing: "client",
+    accept: ["PDF"],
+    outputs: ["HTML"],
+  },
+  {
+    slug: "pdf-to-epub",
+    name: "PDF to EPUB",
+    processing: "client",
+    accept: ["PDF"],
+    outputs: ["EPUB"],
+  },
+  {
     slug: "pdf-to-text",
     name: "PDF to Text",
     processing: "client",

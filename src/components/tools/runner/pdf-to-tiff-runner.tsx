@@ -522,3 +522,5 @@ export function TiffResultPanel({
     </ResultPanel>
   );
 }
+
+export default PdfToTiffRunner;

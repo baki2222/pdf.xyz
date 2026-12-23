@@ -326,6 +326,39 @@ describe("useWorkerStatus", () => {
     expect(settled.fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("a check that still waits, and is no longer the page's, does not keep the next one from asking", async () => {
+    // Test files share this module. One that left its page waiting kept the
+    // six tests above from asking again, in whichever run put it first.
+    const left = setup([
+      () => Response.json({ ...READY_WORKER_STATUS, proving: true }),
+    ]);
+    let waits = 0;
+    let wake = () => {};
+    resetWorkerStatusForTests({
+      now: () => 0,
+      sleep: () => {
+        waits++;
+        return new Promise<void>((resolve) => (wake = resolve));
+      },
+    });
+    const first = render(<Probe id="left" />);
+    await waitFor(() => expect(waits).toBe(1));
+    first.unmount();
+
+    const { fetchMock } = setup([
+      () => Response.json({ ...READY_WORKER_STATUS, proving: true }),
+      () => Response.json({ ...READY_WORKER_STATUS, proving: true }),
+      ok,
+    ]);
+    render(<Probe id="a" />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    // And when the old one wakes, it asks nothing.
+    wake();
+    await turns();
+    expect(left.fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
   it("a 4xx other than 429 is answered at once, not retried", async () => {
     const { fetchMock } = setup([() => new Response("", { status: 404 })]);
     render(<Probe id="a" />);

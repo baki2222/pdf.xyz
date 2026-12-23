@@ -450,3 +450,5 @@ function InfoTile({
     </div>
   );
 }
+
+export default TextToPdfRunner;

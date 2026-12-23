@@ -216,6 +216,9 @@ export function copyFiles(): string[] {
     path.join(ROOT, "src", "lib", "pdf", "raster-custom-dpi.ts"),
     // PDF to TIFF (2026-12-23): its labels, hints and result notes.
     path.join(ROOT, "src", "lib", "pdf", "pdf-to-tiff-options.ts"),
+    // PDF to HTML and PDF to EPUB (2026-12-23): their hints and notes.
+    path.join(ROOT, "src", "lib", "pdf", "reflow-options.ts"),
+    path.join(ROOT, "src", "lib", "pdf", "pdf-to-html.ts"),
     path.join(ROOT, "src", "lib", "jobs", "capabilities.ts"),
     path.join(ROOT, "src", "lib", "jobs", "ocr.ts"),
     // What the OCR language picker starts on (2026-11-07), one sentence the
@@ -226,6 +229,12 @@ export function copyFiles(): string[] {
     // refusal while the running worker cannot use one (2026-11-17,
     // competitor-audit backlog #11).
     path.join(ROOT, "src", "lib", "jobs", "ocr-owner-password.ts"),
+    // "Clean up noisy scans": the box's words in every OCR panel, and the
+    // job route's refusal while the running worker cannot do it
+    // (2026-12-23, audit ocr-pdf#7).
+    path.join(ROOT, "src", "lib", "jobs", "ocr-clean.ts"),
+    // What the OCR language picker says when a language cannot be picked.
+    path.join(ROOT, "src", "lib", "jobs", "ocr-language-names.ts"),
     // The password that opens a locked PDF, typed on the PDF to Office pages
     // and Extract Tables (2026-12-23): what a wrong one says, and the job
     // route's refusal while the running worker cannot use one.
@@ -380,6 +389,7 @@ export function copyFiles(): string[] {
     // The OCR deskew proof's verdict lines and fixture words (2026-11-01),
     // walked for the reason options-proof.ts is.
     path.join(ROOT, "src", "lib", "workers", "ocr-deskew-proof.ts"),
+    path.join(ROOT, "src", "lib", "workers", "ocr-clean-proof.ts"),
     // The OCR rotate proof's verdict lines and fixture words (2026-11-01),
     // walked for the same reason.
     path.join(ROOT, "src", "lib", "workers", "ocr-rotate-proof.ts"),
@@ -518,6 +528,10 @@ export function copyFiles(): string[] {
     // The worker batch's words about our server (2026-11-08, batch plan
     // P3): when a file uploads, how long anything stays, the hourly jobs.
     path.join(ROOT, "src", "lib", "batch", "worker-copy.ts"),
+    // Webpage to PDF's list of addresses (2026-12-23, audit
+    // webpage-to-pdf#6): its labels, its account of what our server does,
+    // and the joined PDF's last page.
+    path.join(ROOT, "src", "lib", "batch", "webpage-copy.ts"),
     // Protect's and Unlock's batch (2026-11-09, batch plan P4): the rows a
     // file left out gets, the retry, and the tool pages' password sentence.
     path.join(ROOT, "src", "lib", "batch", "security-copy.ts"),

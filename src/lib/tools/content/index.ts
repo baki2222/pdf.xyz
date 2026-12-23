@@ -40,6 +40,8 @@ import overlayPdf from "./overlay-pdf";
 import pageNumbers from "./page-numbers";
 import pdfToExcel from "./pdf-to-excel";
 import pdfToJpg from "./pdf-to-jpg";
+import pdfToEpub from "./pdf-to-epub";
+import pdfToHtml from "./pdf-to-html";
 import pdfToMarkdown from "./pdf-to-markdown";
 import pdfToPdfa from "./pdf-to-pdfa";
 import pdfToPng from "./pdf-to-png";
@@ -108,6 +110,8 @@ export const toolContent: Readonly<Record<string, ToolContent>> =
       pageNumbers,
       pdfToExcel,
       pdfToJpg,
+      pdfToEpub,
+      pdfToHtml,
       pdfToMarkdown,
       pdfToPdfa,
       pdfToPng,

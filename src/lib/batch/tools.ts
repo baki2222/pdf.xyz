@@ -140,6 +140,22 @@ export const WORKER_BATCH_TOOLS = {
   }
 >;
 
+/**
+ * Webpage to PDF's list of addresses (audit webpage-to-pdf#6), through
+ * `runner/batch/webpage-batch.tsx`: one of today's single jobs per address,
+ * at `BATCH_LIMITS.workerMaxFiles`. Not a worker batch above: it takes no
+ * files, so nothing can be dropped on it or carried to it.
+ */
+export const ADDRESS_BATCH_TOOLS = {
+  "webpage-to-pdf": {
+    zipName: "pdfxyz-webpages.zip",
+    pdfName: "pdfxyz-webpages.pdf",
+  },
+} as const satisfies Record<
+  string,
+  { zipName: `pdfxyz-${string}.zip`; pdfName: `pdfxyz-${string}.pdf` }
+>;
+
 export type WorkerBatchSlug = keyof typeof WORKER_BATCH_TOOLS;
 
 /** Is `slug` one of the worker batches? */

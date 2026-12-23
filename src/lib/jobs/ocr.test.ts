@@ -86,6 +86,15 @@ describe("parseOcrOptions", () => {
     }
   });
 
+  it("refuses the languages that did not read back in the worker image, by name", () => {
+    for (const code of ["pan", "pus", "snd", "uig", "khm", "mya", "yor"]) {
+      const result = parseOcrOptions({ languages: ["eng", code] });
+      expect(result.ok, code).toBe(false);
+      if (!result.ok)
+        expect(result.error.body.error.message, code).toContain(code);
+    }
+  });
+
   it("rejects an empty language list", () => {
     const result = parseOcrOptions({ languages: [] });
     expect(result.ok).toBe(false);
@@ -185,6 +194,27 @@ describe("parseOcrOptions", () => {
         "options.deskew",
       );
     }
+  });
+
+  it("accepts cleanScan beside every other choice, leaves it out when off, and rejects non-booleans", () => {
+    for (const other of [{}, { deskew: true }, { redoOcr: true }]) {
+      const on = parseOcrOptions({
+        cleanScan: true,
+        rotatePages: true,
+        ...other,
+      });
+      expect(on.ok && on.value).toMatchObject({ cleanScan: true, ...other });
+    }
+    for (const bag of [{}, { cleanScan: false }]) {
+      const off = parseOcrOptions(bag);
+      expect(off.ok && "cleanScan" in off.value).toBe(false);
+    }
+    const coerced = parseOcrOptions({ cleanScan: "yes" });
+    expect(coerced.ok).toBe(false);
+    if (!coerced.ok)
+      expect(coerced.error.body.error.details?.[0]?.field).toBe(
+        "options.cleanScan",
+      );
   });
 
   // OCRmyPDF rejects --redo-ocr with --deskew as a usage error. The panel

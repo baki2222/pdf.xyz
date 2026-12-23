@@ -12,6 +12,7 @@ import {
   reportToolFailed,
 } from "@/lib/telemetry/tool-outcome";
 import { BatchSkip } from "@/lib/batch";
+import { LOST_CONNECTION } from "../../worker-job";
 
 /**
  * The worker batch's adapter (batch plan P3, "Worker design"): one file of
@@ -129,13 +130,16 @@ export function workerStageOf(url: string, method = "GET"): WorkerStage | null {
 }
 
 /** The row of a file whose job outlived every wait. */
-export function workerStillRunningMessage(): string {
-  return `The batch stopped waiting for this file after ${1 + WORKER_BATCH_MAX_RESUMES} waits and asked our server to stop its job. Retry failed sends it again, as a new job.`;
+export function workerStillRunningMessage(thing = "file"): string {
+  return `The batch stopped waiting for this ${thing} after ${1 + WORKER_BATCH_MAX_RESUMES} waits and asked our server to stop its job. Retry failed sends it again, as a new job.`;
 }
 
 /** The row of a file whose job finished but whose result was refused. */
-export function workerDownloadRefusedMessage(message: string): string {
-  return `${message} Our server finished this file; Retry failed downloads its result without running it again, while our server keeps it (${DEFAULT_RETENTION.outputTtlMinutes} minutes after it finished).`;
+export function workerDownloadRefusedMessage(
+  message: string,
+  thing = "file",
+): string {
+  return `${message} Our server finished this ${thing}; Retry failed downloads its result without running it again, while our server keeps it (${DEFAULT_RETENTION.outputTtlMinutes} minutes after it finished).`;
 }
 
 /**
@@ -175,6 +179,8 @@ export function workerOutcomeReporter(
 }
 
 export interface WorkerProcessOptions {
+  /** What a row is, in its messages, where it is not a file ("page"). */
+  thing?: string;
   /** Transport for every request, the DELETE included (tests). */
   fetchImpl?: FetchLike;
   /** The phase of the file in flight: uploading, queued, working… */
@@ -301,15 +307,15 @@ export function workerProcess(
     };
     // A throw from the client is a dropped connection, as `withToolOutcome`
     // reports it; anything thrown before the job (the file read) is not.
-    let threwInJob = false;
     const attempt = async (
       call: () => Promise<WorkerBatchResult>,
     ): Promise<WorkerBatchResult> => {
       try {
         return await call();
       } catch (error) {
-        threwInJob = true;
-        throw error;
+        if (signal.aborted || isAbort(error)) throw error;
+        // In the words one file or address gets, never the browser's own.
+        throw new BatchItemError(LOST_CONNECTION.message, "network");
       }
     };
     try {
@@ -368,12 +374,15 @@ export function workerProcess(
       if (result.stillRunning && result.jobId) {
         jobId = result.jobId;
         stopJob();
-        throw new BatchItemError(workerStillRunningMessage(), "timeout");
+        throw new BatchItemError(
+          workerStillRunningMessage(options.thing),
+          "timeout",
+        );
       }
       if (failedAt === "download" && jobId) {
         finished.set(file, jobId);
         throw new BatchItemError(
-          workerDownloadRefusedMessage(result.message),
+          workerDownloadRefusedMessage(result.message, options.thing),
           result.code,
           result.retryAfterSeconds,
           "download",
@@ -394,12 +403,7 @@ export function workerProcess(
       if (!(error instanceof BatchSkip) && workerBatchPause(error) === null)
         options.report?.({
           ok: false,
-          code:
-            error instanceof BatchItemError
-              ? error.code
-              : threwInJob
-                ? "network"
-                : undefined,
+          code: error instanceof BatchItemError ? error.code : undefined,
         });
       throw error;
     } finally {

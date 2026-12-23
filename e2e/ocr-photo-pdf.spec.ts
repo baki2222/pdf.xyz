@@ -172,6 +172,34 @@ test("a photo with Straighten ticked goes as a one-page PDF with deskew", async 
   expect(pageSizes(doc)).toEqual([[30, 20]]);
 });
 
+// Until 2026-12-23 the tick itself waited for the note's file.
+test("a box is ticked at once, though the note under it is still on its way", async ({
+  page,
+}) => {
+  await mockEchoWorker(page);
+  let arrive = () => {};
+  const late = new Promise<void>((resolve) => (arrive = resolve));
+  let held = 0;
+  await page.route("**/_next/static/chunks/**/*.js", async (route) => {
+    const response = await route.fetch();
+    const body = await response.text();
+    if (body.includes("puts this photo on a PDF page")) {
+      held += 1;
+      await late;
+    }
+    await route.fulfill({ response, body });
+  });
+  await open(page, [photo("receipt.jpg")]);
+  const box = page.getByRole("checkbox", { name: "Straighten crooked pages" });
+  await box.check();
+  await expect.poll(() => held).toBe(1);
+  await expect(box).toBeChecked();
+  const note = page.getByText(/puts this photo on a PDF page/);
+  await expect(note).toHaveCount(0);
+  arrive();
+  await expect(note).toBeVisible();
+});
+
 test("CONTROL: the same photo with the boxes unticked goes as the JPEG itself", async ({
   page,
 }) => {

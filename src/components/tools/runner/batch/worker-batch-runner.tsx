@@ -511,12 +511,15 @@ const CONTROL = "min-h-11 sm:min-h-0";
  * together with its words is not announced by several screen readers. The
  * countdown is not a live region either, or it would be read every second.
  */
-function PausedBanner({
+export function PausedBanner({
   resumeAt,
   done,
+  many = "files",
   onContinue,
   onCancel,
 }: {
+  /** What the finished rows are. */
+  many?: string;
   resumeAt: number;
   /** Files already finished: only then can any be downloaded. */
   done: number;
@@ -553,7 +556,7 @@ function PausedBanner({
           ? "Continuing now."
           : `Continuing in ${describeWait(left)}, as long as this page stays open.`}
         {done > 0
-          ? " The finished files can be downloaded from their rows now."
+          ? ` The finished ${many} can be downloaded from their rows now.`
           : null}
       </p>
       <div className="flex flex-wrap gap-2">

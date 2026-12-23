@@ -23,6 +23,7 @@ const OPEN_ITALIC = String.fromCharCode(0xe002);
 const CLOSE_ITALIC = String.fromCharCode(0xe003);
 const MARK_CLASS = `[${OPEN_BOLD}-${CLOSE_ITALIC}]`;
 const MARKS = new RegExp(MARK_CLASS, "g");
+const SPLIT_MARKS = new RegExp(`(${MARK_CLASS})`);
 const IS_MARK = new RegExp(`^${MARK_CLASS}$`);
 const LEADING_SPACE = new RegExp(`^(${MARK_CLASS}*)\\s+`);
 
@@ -128,6 +129,40 @@ const REOPEN_ITALIC = new RegExp(`${CLOSE_ITALIC}(\\s*)${OPEN_ITALIC}`, "g");
  * side in a bold line wrote `****` between them; verify of lane w4).
  */
 export function renderMarks(text: string): string {
+  return settleMarks(text)
+    .split(OPEN_BOLD)
+    .join("**")
+    .split(CLOSE_BOLD)
+    .join("**")
+    .split(OPEN_ITALIC)
+    .join("*")
+    .split(CLOSE_ITALIC)
+    .join("*");
+}
+
+/** One stretch of text in one style: what HTML and EPUB are written from. */
+export interface StyledRun extends FontStyle {
+  text: string;
+}
+
+/** The marks as styled runs, joined and dropped where Markdown's are. */
+export function markedRuns(text: string): StyledRun[] {
+  const runs: StyledRun[] = [];
+  let bold = 0;
+  let italic = 0;
+  for (const part of settleMarks(text).split(SPLIT_MARKS)) {
+    if (part === OPEN_BOLD) bold += 1;
+    else if (part === CLOSE_BOLD) bold -= 1;
+    else if (part === OPEN_ITALIC) italic += 1;
+    else if (part === CLOSE_ITALIC) italic -= 1;
+    else if (part)
+      runs.push({ text: part, bold: bold > 0, italic: italic > 0 });
+  }
+  return runs;
+}
+
+/** Marks joined over a space and dropped around nothing. */
+function settleMarks(text: string): string {
   let out = text;
   for (let pass = 0; pass < 4; pass += 1) {
     const next = out
@@ -140,15 +175,7 @@ export function renderMarks(text: string): string {
     if (next === out) break;
     out = next;
   }
-  return out
-    .split(OPEN_BOLD)
-    .join("**")
-    .split(CLOSE_BOLD)
-    .join("**")
-    .split(OPEN_ITALIC)
-    .join("*")
-    .split(CLOSE_ITALIC)
-    .join("*");
+  return out;
 }
 
 /**

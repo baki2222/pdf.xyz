@@ -27,7 +27,15 @@ function probe(over: Partial<PdfProbe> = {}): PdfProbe {
 
 /** E.9, as written: which tools, on which condition. */
 const E9: Record<HintReason, readonly string[]> = {
-  "image-only": ["pdf-to-text", "pdf-to-markdown", "compare-pdf"],
+  // PDF to HTML and PDF to EPUB joined on 2026-12-23: a scan gives them
+  // nothing either.
+  "image-only": [
+    "pdf-to-text",
+    "pdf-to-markdown",
+    "pdf-to-html",
+    "pdf-to-epub",
+    "compare-pdf",
+  ],
   "form-fields": ["sign-pdf", "edit-pdf", "annotate-pdf"],
 };
 
@@ -74,7 +82,7 @@ describe("hintFor: every row of E.9 fires on its fixture and not on its control"
       Object.fromEntries(REASONS.map((r) => [r, [...E9[r]]])),
     );
     // Health: the corpus is the size the spec's table is.
-    expect(HINT_TOOLS.size).toBe(6);
+    expect(HINT_TOOLS.size).toBe(8);
     for (const slug of HINT_TOOLS.keys())
       expect(getToolBySlug(slug), slug).toBeDefined();
   });

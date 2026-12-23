@@ -132,6 +132,7 @@ function runnerFacts(runner: string): RunnerFacts {
   const sf = parsedSource(runner);
   const imports = new Map<string, string>();
   const declared = new Map<string, ts.Node>();
+  const defaults: ts.ExportAssignment[] = [];
   let directives = true;
   for (const stmt of sf.statements) {
     if (
@@ -176,10 +177,25 @@ function runnerFacts(runner: string): RunnerFacts {
     }
     if (ts.isInterfaceDeclaration(stmt) || ts.isTypeAliasDeclaration(stmt))
       continue;
+    if (ts.isExportAssignment(stmt)) {
+      defaults.push(stmt);
+      continue;
+    }
     throw new Error(
       `${where(sf, stmt)}: a top-level statement this reader cannot attribute to a variant — in a shared kind's runner, only imports, declarations and directives`,
     );
   }
+  // `export default Runner` (the loader's handle, 2026-12-23) only names what
+  // this file declares. Naming anything else would hand out a module no
+  // variant owns.
+  for (const stmt of defaults)
+    if (
+      !ts.isIdentifier(stmt.expression) ||
+      !declared.has(stmt.expression.text)
+    )
+      throw new Error(
+        `${where(sf, stmt)}: a default export this reader cannot attribute to a variant — it may only name a declaration of this file`,
+      );
   return { sf, imports, declared };
 }
 

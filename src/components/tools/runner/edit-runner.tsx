@@ -142,3 +142,5 @@ function InfoTile({
     </div>
   );
 }
+
+export default EditRunner;

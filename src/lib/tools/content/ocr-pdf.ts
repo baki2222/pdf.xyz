@@ -4,7 +4,6 @@ import {
   MAX_OCR_LANGUAGES,
   OCR_LANGUAGES,
   OCR_IMAGE_MAX_TURN_PIXELS,
-  OCR_IMAGE_PAGE_BOUND,
   OCR_MIN_WORDS_FOR_CONFIDENCE_ADVICE,
   OCR_OUTPUT_MODES,
   REDO_OCR_SCOPE,
@@ -19,6 +18,8 @@ import { workerBatchPageSentence } from "@/lib/batch/worker-copy";
 import { ocrBatchPageSentence } from "@/lib/batch/ocr-copy";
 import { OWNER_PASSWORD_LABEL } from "@/lib/pdf/owner-password-copy";
 import { OCR_SIGNED_COPY_LABEL } from "@/lib/pdf/ocr-signed-copy";
+import { OCR_IMAGE_PAGE_BOUND } from "@/lib/jobs/ocr-image-page";
+import { OCR_CLEAN_LABEL } from "@/lib/jobs/ocr-clean";
 
 /*
  * Behaviour claims below were read from the implementation on 2026-09-27:
@@ -77,10 +78,21 @@ import { OCR_SIGNED_COPY_LABEL } from "@/lib/pdf/ocr-signed-copy";
  *    page at confidence 1.80, see the constant), worded "may" because the
  *    proof does not re-run it. A photo is turned as the PDF page the browser
  *    makes of it; Tesseract itself is still given no rotation flag;
+ *  - `--clean` (ADDED 2026-12-23, audit ocr-pdf#7): src/lib/workers/ocr-native.ts
+ *    passes it to OCRmyPDF when "Clean up noisy scans" is ticked, and never
+ *    `--clean-final`: unpaper cleans the copy Tesseract reads and the page is
+ *    left as it was scanned (src/lib/jobs/ocr-clean.ts says why). That the
+ *    words come back and the page picture does not change is measured by
+ *    `pnpm worker:ocr-clean-proof` in the built worker image, with the box off
+ *    as the control, and beside each other box. The box can be ticked only
+ *    while the running worker proves it (`ocrClean`). Not claimed: that it
+ *    helps a clean scan, or by how much it helps a real one;
  *  - src/lib/jobs/ocr.ts — the language list, the cap, the output modes;
  *  - src/lib/workers/processor/ocr.ts — a selected language with no installed
  *    pack is refused by name before the runner is called (nativeOcrDeps always
  *    supplies installedLanguages when OCR is enabled, so the check runs);
+ *  - the picker (ocr-language-picker.tsx) has a "Find a language" field and
+ *    headings by region since 2026-12-23;
  *  - the language chips are toggle buttons (aria-pressed), not checkboxes, so
  *    the copy says "select" for them and "tick" only for the redo box;
  *    the run area renders only once /api/worker/status reports OCR available;
@@ -197,6 +209,10 @@ const content: ToolContent = {
       body: "Sheets fed in the wrong way round come out sideways or upside down, and their words cannot be read until they are turned. Tick “Turn pages upright” and each page of the PDF that has no text yet is checked for which way its lines run and turned the right way up before its words are recognised. The turn is saved as the page's rotation setting, so on its own it keeps the page's picture as it was. A page needs enough text to tell which way is up, so one with only a line of text may be left as it is. Unless “Redo existing OCR” is ticked, a page that already has text is kept exactly as it is, so it is not turned. It can be combined with “Straighten crooked pages” and with “Redo existing OCR”, and it works on a JPG or PNG too: your browser first puts the photo on a PDF page, and that page is turned.",
     },
     {
+      title: "Read a scan covered in specks",
+      body: `Dust on the glass or a worn photocopy can hide letters from the reader. Tick “${OCR_CLEAN_LABEL}” and our server cleans a copy of each page and reads the words from that copy. The page in your file is not cleaned: it keeps every mark, stamp and signature as it was scanned. Leave the box off for a scan that is already clean, because very small or faint marks in the text can be lost with the dirt. It works with every other box, and on a JPG or PNG too, which your browser first puts on a PDF page. To change how the page itself looks, use Grayscale PDF for gray or pure black and white.`,
+    },
+    {
       title: "OCR a PDF with editing restrictions",
       body: `A PDF that opens without a password but carries its author's restrictions needs the owner (permissions) password that set them. When you add such a file, the page shows an ${OWNER_PASSWORD_LABEL} field below it if our server can use the password: type it there and press Recognize text. Our server checks that it is the owner password before it reads the file, and refuses any other password with nothing processed. The searchable PDF keeps the same owner password and the author's restrictions, except that screen readers are always allowed to read its text. It still opens without a password; a text file, if you ask for one, has no restrictions. If the field does not appear, remove the restrictions with Unlock PDF and the owner password first, then run OCR. A PDF that needs a password just to open always goes through Unlock PDF first.`,
     },
@@ -211,7 +227,7 @@ const content: ToolContent = {
   steps: [
     {
       title: "Select the languages printed on the page",
-      body: `Under Languages, ${OCR_START_SENTENCE}. Add every language the document actually uses, up to ${MAX_OCR_LANGUAGES}; to swap one out once you are at the limit, deselect a language first.`,
+      body: `Under Languages, ${OCR_START_SENTENCE}. The others are listed by region, and the “Find a language” field takes a language's English name or its own. Add every language the document actually uses, up to ${MAX_OCR_LANGUAGES}; to swap one out once you are at the limit, deselect a language first.`,
     },
     {
       title: "Choose what you want back",
@@ -230,15 +246,15 @@ const content: ToolContent = {
   faqs: [
     {
       q: "Why does my OCR output look like gibberish?",
-      a: `Usually the selected language does not match the page. ${describeOcrLanguage("ben")} read as English comes back as Latin characters that look plausible and mean nothing, with no error. The file stays loaded after a run, so change the language selection and press Recognize text again. Blurry, skewed or low-resolution scans cause the same symptom. For a PDF scanned at a slight angle, tick “Straighten crooked pages”, and for one with pages sideways or upside down, tick “Turn pages upright”.`,
+      a: `Usually the selected language does not match the page. ${describeOcrLanguage("ben")} read as English comes back as Latin characters that look plausible and mean nothing, with no error. The file stays loaded after a run, so change the language selection and press Recognize text again. Blurry, skewed or low-resolution scans cause the same symptom. For a PDF scanned at a slight angle, tick “Straighten crooked pages”, for one with pages sideways or upside down, tick “Turn pages upright”, and for one covered in specks, tick “${OCR_CLEAN_LABEL}”.`,
     },
     {
       q: "Does OCR change how my PDF looks?",
-      a: `The ${PDF_MODE} output keeps your pages and adds hidden text underneath them, so it looks like the scan you uploaded. “Straighten crooked pages” is the exception: each page it straightens is saved as a new, level image of that page rather than the original picture. “Turn pages upright” on its own changes only which way up a page is shown, and keeps its picture. The words are not made editable on the page. To rewrite them, run the OCR'd file through PDF to Word, which turns its new text layer into paragraphs in a DOCX; a table read from a scan may come through as a Word table or as lines of text.`,
+      a: `The ${PDF_MODE} output keeps your pages and adds hidden text underneath them, so it looks like the scan you uploaded. “Straighten crooked pages” is the exception: each page it straightens is saved as a new, level image of that page rather than the original picture. “Turn pages upright” on its own changes only which way up a page is shown, and keeps its picture. “${OCR_CLEAN_LABEL}” cleans only the copy that is read, never the page you get back. The words are not made editable on the page. To rewrite them, run the OCR'd file through PDF to Word, which turns its new text layer into paragraphs in a DOCX; a table read from a scan may come through as a Word table or as lines of text.`,
     },
     {
       q: "Can I OCR a photo or screenshot?",
-      a: `Yes, JPG and PNG are accepted. An image sent on its own is read by Tesseract, whose per-word scores give the Recognition summary a Confidence row, plus a low-confidence warning when at least ${OCR_MIN_WORDS_FOR_CONFIDENCE_ADVICE} words were recognised and their scores come out poor. PDFs go through OCRmyPDF, which reports no confidence, so that row is absent for them, and for a photo sent with “Straighten crooked pages” or “Turn pages upright” ticked, which your browser puts on a PDF page first.`,
+      a: `Yes, JPG and PNG are accepted. An image sent on its own is read by Tesseract, whose per-word scores give the Recognition summary a Confidence row, plus a low-confidence warning when at least ${OCR_MIN_WORDS_FOR_CONFIDENCE_ADVICE} words were recognised and their scores come out poor. PDFs go through OCRmyPDF, which reports no confidence, so that row is absent for them, and for a photo sent with “Straighten crooked pages”, “Turn pages upright” or “${OCR_CLEAN_LABEL}” ticked, which your browser puts on a PDF page first.`,
     },
     {
       q: "Which languages are supported, and can I mix them?",

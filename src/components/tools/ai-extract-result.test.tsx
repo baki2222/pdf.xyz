@@ -11,12 +11,12 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  act,
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import type { ExtractedPdfText } from "@/lib/pdf/text";
 import { extractionOutputName } from "@/lib/jobs/ai-extract";
@@ -141,39 +141,34 @@ describe("AI Data Extraction result — Download CSV", () => {
   });
 
   /**
-   * The read the body starts on mount, run again by the test on the same
-   * bytes, AFTER the body's: the body's import and read were queued first,
-   * so they settle first — through any macrotask a future read adds, since
-   * the test's copy waits on the same one queued behind it. One act flush
-   * then draws what the body read. A FIFO barrier, not a sleep: until
-   * 2026-11-21 a 20 ms sleep stood here, blind whenever the read took one
-   * macrotask longer (or the test ran alone, cold).
+   * Nothing is drawn when the package cannot be read, so there is nothing to
+   * wait for. A package that CAN be read stands beside it instead: its read
+   * starts second and is the longer one, and once its button is on the page
+   * the broken one has had its turn. Until 2026-12-24 the test read the same
+   * bytes again and took the order of the two reads as proof that the body
+   * was done; its control failed once in CI, with nothing drawn yet.
    */
-  async function afterTheBodysRead(bytes: Uint8Array) {
-    const views = await import("./ai-result-views");
-    const read = await views.readExtraction(bytes);
-    await act(async () => {});
-    return read;
-  }
-
-  it("bytes with no extraction.json offer the ZIP only, and no CSV", async () => {
-    const bytes = new Uint8Array([9, 9, 9]);
-    render(<AiExtractResultBody output={bytes} filename={ZIP} />);
-    screen.getByRole("button", { name: `Download ${ZIP}` });
-    const read = await afterTheBodysRead(bytes);
-    expect(screen.queryByRole("button", { name: /Download CSV/ })).toBeNull();
-    // Health: the read really found nothing, so no CSV is the answer.
-    expect(read).toBeNull();
-  });
-
-  it("control: after the same barrier, a readable package's CSV is already drawn", async () => {
-    // The barrier is long enough: with no wait of its own after it, the
-    // body has read a real package and drawn its one CSV button.
-    const bytes = await realPackage({ invoice_number: "INV-7", total: 120.5 });
-    render(<AiExtractResultBody output={bytes} filename={ZIP} />);
-    expect(await afterTheBodysRead(bytes)).not.toBeNull();
+  it("bytes with no extraction.json offer the ZIP only, beside a package that reads", async () => {
+    const broken = new Uint8Array([9, 9, 9]);
+    const whole = await realPackage({ invoice_number: "INV-7", total: 120.5 });
+    render(
+      <>
+        <section aria-label="broken">
+          <AiExtractResultBody output={broken} filename={ZIP} />
+        </section>
+        <section aria-label="whole">
+          <AiExtractResultBody output={whole} filename={ZIP} />
+        </section>
+      </>,
+    );
+    const at = (name: string) => within(screen.getByRole("region", { name }));
+    await at("whole").findByRole("button", { name: "Download CSV" }, CSV_WAIT);
     expect(
-      screen.getAllByRole("button", { name: "Download CSV" }),
-    ).toHaveLength(1);
+      at("broken").queryByRole("button", { name: /Download CSV/ }),
+    ).toBeNull();
+    at("broken").getByRole("button", { name: `Download ${ZIP}` });
+    // Health: the read really finds nothing in these bytes.
+    const { readExtraction } = await import("./ai-result-views");
+    expect(await readExtraction(broken)).toBeNull();
   });
 });

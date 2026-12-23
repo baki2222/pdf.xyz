@@ -83,10 +83,13 @@ export async function runWorkerWebpageToPdf(
   layout: Record<string, unknown> = {},
 ): Promise<HtmlRenderWorkerResult> {
   // This lifecycle has no upload, so it does not pass through `runSecurityJob`
-  // and must report its own outcome — see `@/lib/telemetry/tool-outcome`.
-  return withToolOutcome(WEBPAGE_TO_PDF_TOOL, () =>
-    runWorkerWebpageToPdfSteps(url, options, layout),
-  );
+  // and must report its own outcome — see `@/lib/telemetry/tool-outcome` —
+  // unless the caller does: a list of addresses reports one per address.
+  return options.reportsOutcome === false
+    ? runWorkerWebpageToPdfSteps(url, options, layout)
+    : withToolOutcome(WEBPAGE_TO_PDF_TOOL, () =>
+        runWorkerWebpageToPdfSteps(url, options, layout),
+      );
 }
 
 async function runWorkerWebpageToPdfSteps(

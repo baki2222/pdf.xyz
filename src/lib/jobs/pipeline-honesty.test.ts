@@ -97,6 +97,15 @@ const ISOLATION_PATTERNS: readonly RegExp[] = [
   /isolated processing/i,
 ];
 
+/**
+ * Source without an iframe's own `sandbox="allow-…"` attribute: PDF to HTML
+ * shows its result in one, and a browser attribute is not a sentence anybody
+ * reads. Only that exact shape goes (2026-12-23): any other use of the word,
+ * in any other attribute or in text, is still a claim.
+ */
+const withoutFrameAttribute = (source: string) =>
+  source.replace(/\bsandbox="(?:allow-[a-z-]+ ?)*"/g, "");
+
 function isolationHits(text: string): string[] {
   return ISOLATION_PATTERNS.filter((re) => re.test(text)).map(String);
 }
@@ -183,6 +192,21 @@ describe("no page claims an isolation the worker does not have", () => {
     }
   });
 
+  it("an iframe's sandbox attribute is not a claim, and nothing else is let through with it", () => {
+    expect(
+      isolationHits(withoutFrameAttribute('<iframe sandbox="allow-popups" />')),
+    ).toEqual([]);
+    for (const claim of [
+      ...SHIPPED_ISOLATION_CLAIMS,
+      'title="sandbox"',
+      'sandbox="processed in a sandbox"',
+      'sandbox="allow-popups" title="Runs in a sandbox"',
+    ])
+      expect(isolationHits(withoutFrameAttribute(claim)), claim).not.toEqual(
+        [],
+      );
+  });
+
   it("no rendered tool page contains the vocabulary", () => {
     const offenders = [...pageText.entries()].flatMap(([slug, text]) =>
       isolationHits(text).map((hit) => `${slug}: ${hit}`),
@@ -212,7 +236,7 @@ describe("no page claims an isolation the worker does not have", () => {
     const offenders: string[] = [];
     for (const file of files) {
       const text = flattenForPhraseSearch(
-        withoutComments(readFileSync(file, "utf8")),
+        withoutFrameAttribute(withoutComments(readFileSync(file, "utf8"))),
       );
       for (const hit of isolationHits(text))
         offenders.push(`${path.relative(ROOT, file)}: ${hit}`);

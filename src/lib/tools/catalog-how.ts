@@ -92,7 +92,7 @@ export const TOOL_HOW: Readonly<Record<string, readonly string[]>> = {
     `Download the PDF — the link stops working after ${DEFAULT_RETENTION.outputTtlMinutes} minutes.`,
   ],
   "webpage-to-pdf": [
-    "Paste a public http(s) URL.",
+    "Paste a public http(s) URL, or a list of them, one per line.",
     "Select Render PDF — Chromium captures the page on a secure server.",
     `Download the PDF — the link stops working after ${DEFAULT_RETENTION.outputTtlMinutes} minutes.`,
   ],

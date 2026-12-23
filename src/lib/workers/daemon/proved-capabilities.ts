@@ -65,6 +65,7 @@ import {
 import { provesTranslatePageRange } from "@/lib/workers/translate/page-range-capability";
 import { provesCsvImportOptions } from "@/lib/workers/office-conversion/csv-capability";
 import { provesSheetPageSetupAnyFormat } from "@/lib/workers/office-conversion/sheet-setup-capability";
+import { provesOcrClean } from "@/lib/workers/ocr-clean-capability";
 import { provesOcrOwnerPassword } from "@/lib/workers/ocr-owner-capability";
 import { provesPdfOpenPassword } from "@/lib/workers/open-password-capability";
 import { provesRequestSignatureLabels } from "@/lib/workers/request-signatures/labels-capability";
@@ -227,6 +228,13 @@ export const PROVED_CAPABILITIES = defineProvers({
   // must be on the host.
   pdfOpenPassword: {
     prove: (env) => provesPdfOpenPassword({ env }),
+    parse: bool,
+  },
+  // Audit wave 2 ocr-pdf#7: jobs through the executor's order, OCRmyPDF a
+  // recording stand-in, and unpaper on this host. The real OCRmyPDF and
+  // unpaper are run by `worker:ocr-clean-proof` in the image.
+  ocrClean: {
+    prove: (env) => provesOcrClean({ env }),
     parse: bool,
   },
   // Request Signatures' box labels as tooltips in prepared.pdf (PR #364):

@@ -214,6 +214,7 @@ export const TRANSLATE_OCR_OPTION_KEYS = [
   "rotatePages",
   "deskew",
   "redoOcr",
+  "cleanScan",
 ] as const;
 
 function invalid(message: string, field: string): ParseResult<never> {

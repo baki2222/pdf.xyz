@@ -407,3 +407,5 @@ function ArchiveRunArea({ refuse }: { refuse: PickRefusal }) {
     </div>
   );
 }
+
+export default PdfArchiveWorkerPanel;

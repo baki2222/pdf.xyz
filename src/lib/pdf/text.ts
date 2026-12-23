@@ -797,13 +797,21 @@ export type PageAlsoRead = (
  * a page that cannot be read into an empty one instead of failing the run.
  * Every field is optional, and a read without them is the read it always was.
  */
-interface PageReadControl {
+export interface PageReadControl {
   /** 1-based page numbers to read, in order; others are skipped. */
   pages?: readonly number[];
   onPage?: (done: number, total: number) => void;
   signal?: AbortSignal;
   onPageError?: (pageNumber: number, error: unknown) => void;
+  /**
+   * The open document, once its pages are read: PDF to HTML and PDF to EPUB
+   * read bookmarks, link targets and the title here, so the PDF is parsed once.
+   */
+  afterPages?: (doc: OpenPdfjsDocument, pageCount: number) => Promise<void>;
 }
+
+/** A document pdf.js has open. */
+export type OpenPdfjsDocument = import("pdfjs-dist").PDFDocumentProxy;
 
 /**
  * Open a PDF with pdfjs and hand each page's text items to `perPage`. The one
@@ -857,6 +865,7 @@ async function readPageTextItems<T>(
       }
       control.onPage?.(done + 1, numbers.length);
     }
+    await control.afterPages?.(doc, pageCount);
     return { pageCount, pages };
   } finally {
     try {
@@ -965,12 +974,15 @@ export async function extractPdfLines(
   loadReader: PdfTextReader = loadPdfjs,
   /** `runs`: keep each line's font runs ({@link TextLine.runs}). */
   options: { runs?: boolean } = {},
+  /** See {@link PageReadControl}. */
+  control?: PageReadControl,
 ): Promise<ExtractedPdfLines> {
   const { pageCount, pages } = await readPageTextItems(
     bytes,
     (items, pageNumber) => linePageFromItems(items, pageNumber, options),
     loadReader,
     alsoRead,
+    control,
   );
 
   return assembleExtraction(pageCount, pages);

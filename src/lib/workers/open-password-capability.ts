@@ -115,7 +115,7 @@ function qpdfStandIn() {
 }
 
 /** The readers, played: they refuse what is still encrypted, as poppler does. */
-function readerStandIns() {
+export function readerStandIns() {
   const sawEncrypted: boolean[] = [];
   const open = (bytes: Uint8Array) => {
     const encrypted = hasEncryptEntry(bytes);

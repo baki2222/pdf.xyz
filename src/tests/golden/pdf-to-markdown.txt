@@ -1,0 +1,419 @@
+=== hostile=false pages=true trim=true
+{"pageCount":4,"characterCount":1120,"hasMarkdown":true,"linkCount":1,"tableCount":1,"removedLineCount":8}
+# guide
+
+## Page 1
+
+### Harbour Work
+
+Read this guide before you go out on the water, and keep a copy in the wheelhouse. It holds **short rules** for the crew and one example of each form that the *harbour master* asks for.
+
+See the [tide tables](https://example.com/tides?day=1&zone=a) online or go to the last part of this guide.
+
+Figure 1 shows the depth of the inner basin at low water.
+
+## Page 2
+
+#### Tools
+
+Every boat carries the things in this list, stowed where all can reach.
+
+- A bucket and a line of ten metres
+- A lamp with fresh batteries
+3. Check the fuel.
+4. Check the radio.
+
+| Boat | Length | Crew |
+| --- | --- | --- |
+| Tern | 9 m | 3 |
+| Gull | 12 m | 5 |
+| Skua | 15 m | 6 |
+
+The skipper signs the log at the end of each trip and hands it to the harbour office, where it is kept for one year and then moved to the
+
+## Page 3
+
+town archive. A copy stays on board.
+
+#### Safety
+
+Wear a jacket on deck. The picture shows how the straps are closed, and the crew checks each other before the boat leaves.
+
+## Page 4
+
+#### Forms
+
+All forms are at the office. Go back to the list of tools if you need it.
+
+=== hostile=false pages=true trim=false
+{"pageCount":4,"characterCount":1256,"hasMarkdown":true,"linkCount":1,"tableCount":1,"removedLineCount":0}
+# guide
+
+## Page 1
+
+Harbour Field Guide
+
+### Harbour Work
+
+Read this guide before you go out on the water, and keep a copy in the wheelhouse. It holds **short rules** for the crew and one example of each form that the *harbour master* asks for.
+
+See the [tide tables](https://example.com/tides?day=1&zone=a) online or go to the last part of this guide.
+
+Figure 1 shows the depth of the inner basin at low water.
+
+Page 1 of 4
+
+## Page 2
+
+Harbour Field Guide
+
+#### Tools
+
+Every boat carries the things in this list, stowed where all can reach.
+
+- A bucket and a line of ten metres
+- A lamp with fresh batteries
+3. Check the fuel.
+4. Check the radio.
+
+| Boat | Length | Crew |
+| --- | --- | --- |
+| Tern | 9 m | 3 |
+| Gull | 12 m | 5 |
+| Skua | 15 m | 6 |
+
+The skipper signs the log at the end of each trip and hands it to the harbour office, where it is kept for one year and then moved to the
+
+Page 2 of 4
+
+## Page 3
+
+Harbour Field Guide
+
+town archive. A copy stays on board.
+
+#### Safety
+
+Wear a jacket on deck. The picture shows how the straps are closed, and the crew checks each other before the boat leaves.
+
+Page 3 of 4
+
+## Page 4
+
+Harbour Field Guide
+
+#### Forms
+
+All forms are at the office. Go back to the list of tools if you need it.
+
+Page 4 of 4
+
+=== hostile=false pages=false trim=true
+{"pageCount":4,"characterCount":1071,"hasMarkdown":true,"linkCount":1,"tableCount":1,"removedLineCount":8}
+# guide
+
+## Harbour Work
+
+Read this guide before you go out on the water, and keep a copy in the wheelhouse. It holds **short rules** for the crew and one example of each form that the *harbour master* asks for.
+
+See the [tide tables](https://example.com/tides?day=1&zone=a) online or go to the last part of this guide.
+
+Figure 1 shows the depth of the inner basin at low water.
+
+### Tools
+
+Every boat carries the things in this list, stowed where all can reach.
+
+- A bucket and a line of ten metres
+- A lamp with fresh batteries
+3. Check the fuel.
+4. Check the radio.
+
+| Boat | Length | Crew |
+| --- | --- | --- |
+| Tern | 9 m | 3 |
+| Gull | 12 m | 5 |
+| Skua | 15 m | 6 |
+
+The skipper signs the log at the end of each trip and hands it to the harbour office, where it is kept for one year and then moved to the town archive. A copy stays on board.
+
+### Safety
+
+Wear a jacket on deck. The picture shows how the straps are closed, and the crew checks each other before the boat leaves.
+
+### Forms
+
+All forms are at the office. Go back to the list of tools if you need it.
+
+=== hostile=false pages=false trim=false
+{"pageCount":4,"characterCount":1208,"hasMarkdown":true,"linkCount":1,"tableCount":1,"removedLineCount":0}
+# guide
+
+Harbour Field Guide
+
+## Harbour Work
+
+Read this guide before you go out on the water, and keep a copy in the wheelhouse. It holds **short rules** for the crew and one example of each form that the *harbour master* asks for.
+
+See the [tide tables](https://example.com/tides?day=1&zone=a) online or go to the last part of this guide.
+
+Figure 1 shows the depth of the inner basin at low water.
+
+Page 1 of 4
+
+Harbour Field Guide
+
+### Tools
+
+Every boat carries the things in this list, stowed where all can reach.
+
+- A bucket and a line of ten metres
+- A lamp with fresh batteries
+3. Check the fuel.
+4. Check the radio.
+
+| Boat | Length | Crew |
+| --- | --- | --- |
+| Tern | 9 m | 3 |
+| Gull | 12 m | 5 |
+| Skua | 15 m | 6 |
+
+The skipper signs the log at the end of each trip and hands it to the harbour office, where it is kept for one year and then moved to the
+
+Page 2 of 4
+
+Harbour Field Guide
+
+town archive. A copy stays on board.
+
+### Safety
+
+Wear a jacket on deck. The picture shows how the straps are closed, and the crew checks each other before the boat leaves.
+
+Page 3 of 4
+
+Harbour Field Guide
+
+### Forms
+
+All forms are at the office. Go back to the list of tools if you need it.
+
+Page 4 of 4
+
+=== hostile=true pages=true trim=true
+{"pageCount":4,"characterCount":1330,"hasMarkdown":true,"linkCount":2,"tableCount":1,"removedLineCount":8}
+# guide
+
+## Page 1
+
+### Harbour Work
+
+Read this guide before you go out on the water, and keep a copy in the wheelhouse. It holds **short rules** for the crew and one example of each form that the *harbour master* asks for.
+
+See the [tide tables](https://example.com/tides?day=1&zone=a) online or go to the last part of this guide.
+
+Figure 1 shows the depth of the inner basin at low water.
+
+&lt;script>alert(1)&lt;/script> & "double" 'single' &amp;lt;b&amp;gt; &lt;img src=x onerror=alert(2)>
+
+A trap and a [quoted address](https://example.com/?q=%22%3E%3Cscript%3Ealert(4)%3C/script%3E) stand here.
+
+## Page 2
+
+#### Tools
+
+Every boat carries the things in this list, stowed where all can reach.
+
+- A bucket and a line of ten metres
+- A lamp with fresh batteries
+3. Check the fuel.
+4. Check the radio.
+
+| Boat | Length | Crew |
+| --- | --- | --- |
+| Tern | 9 m | 3 |
+| Gull | 12 m | 5 |
+| Skua | 15 m | 6 |
+
+The skipper signs the log at the end of each trip and hands it to the harbour office, where it is kept for one year and then moved to the
+
+## Page 3
+
+town archive. A copy stays on board.
+
+#### Safety
+
+Wear a jacket on deck. The picture shows how the straps are closed, and the crew checks each other before the boat leaves.
+
+## Page 4
+
+#### Forms
+
+All forms are at the office. Go back to the list of tools if you need it.
+
+=== hostile=true pages=true trim=false
+{"pageCount":4,"characterCount":1466,"hasMarkdown":true,"linkCount":2,"tableCount":1,"removedLineCount":0}
+# guide
+
+## Page 1
+
+Harbour Field Guide
+
+### Harbour Work
+
+Read this guide before you go out on the water, and keep a copy in the wheelhouse. It holds **short rules** for the crew and one example of each form that the *harbour master* asks for.
+
+See the [tide tables](https://example.com/tides?day=1&zone=a) online or go to the last part of this guide.
+
+Figure 1 shows the depth of the inner basin at low water.
+
+&lt;script>alert(1)&lt;/script> & "double" 'single' &amp;lt;b&amp;gt; &lt;img src=x onerror=alert(2)>
+
+A trap and a [quoted address](https://example.com/?q=%22%3E%3Cscript%3Ealert(4)%3C/script%3E) stand here.
+
+Page 1 of 4
+
+## Page 2
+
+Harbour Field Guide
+
+#### Tools
+
+Every boat carries the things in this list, stowed where all can reach.
+
+- A bucket and a line of ten metres
+- A lamp with fresh batteries
+3. Check the fuel.
+4. Check the radio.
+
+| Boat | Length | Crew |
+| --- | --- | --- |
+| Tern | 9 m | 3 |
+| Gull | 12 m | 5 |
+| Skua | 15 m | 6 |
+
+The skipper signs the log at the end of each trip and hands it to the harbour office, where it is kept for one year and then moved to the
+
+Page 2 of 4
+
+## Page 3
+
+Harbour Field Guide
+
+town archive. A copy stays on board.
+
+#### Safety
+
+Wear a jacket on deck. The picture shows how the straps are closed, and the crew checks each other before the boat leaves.
+
+Page 3 of 4
+
+## Page 4
+
+Harbour Field Guide
+
+#### Forms
+
+All forms are at the office. Go back to the list of tools if you need it.
+
+Page 4 of 4
+
+=== hostile=true pages=false trim=true
+{"pageCount":4,"characterCount":1281,"hasMarkdown":true,"linkCount":2,"tableCount":1,"removedLineCount":8}
+# guide
+
+## Harbour Work
+
+Read this guide before you go out on the water, and keep a copy in the wheelhouse. It holds **short rules** for the crew and one example of each form that the *harbour master* asks for.
+
+See the [tide tables](https://example.com/tides?day=1&zone=a) online or go to the last part of this guide.
+
+Figure 1 shows the depth of the inner basin at low water.
+
+&lt;script>alert(1)&lt;/script> & "double" 'single' &amp;lt;b&amp;gt; &lt;img src=x onerror=alert(2)>
+
+A trap and a [quoted address](https://example.com/?q=%22%3E%3Cscript%3Ealert(4)%3C/script%3E) stand here.
+
+### Tools
+
+Every boat carries the things in this list, stowed where all can reach.
+
+- A bucket and a line of ten metres
+- A lamp with fresh batteries
+3. Check the fuel.
+4. Check the radio.
+
+| Boat | Length | Crew |
+| --- | --- | --- |
+| Tern | 9 m | 3 |
+| Gull | 12 m | 5 |
+| Skua | 15 m | 6 |
+
+The skipper signs the log at the end of each trip and hands it to the harbour office, where it is kept for one year and then moved to the town archive. A copy stays on board.
+
+### Safety
+
+Wear a jacket on deck. The picture shows how the straps are closed, and the crew checks each other before the boat leaves.
+
+### Forms
+
+All forms are at the office. Go back to the list of tools if you need it.
+
+=== hostile=true pages=false trim=false
+{"pageCount":4,"characterCount":1418,"hasMarkdown":true,"linkCount":2,"tableCount":1,"removedLineCount":0}
+# guide
+
+Harbour Field Guide
+
+## Harbour Work
+
+Read this guide before you go out on the water, and keep a copy in the wheelhouse. It holds **short rules** for the crew and one example of each form that the *harbour master* asks for.
+
+See the [tide tables](https://example.com/tides?day=1&zone=a) online or go to the last part of this guide.
+
+Figure 1 shows the depth of the inner basin at low water.
+
+&lt;script>alert(1)&lt;/script> & "double" 'single' &amp;lt;b&amp;gt; &lt;img src=x onerror=alert(2)>
+
+A trap and a [quoted address](https://example.com/?q=%22%3E%3Cscript%3Ealert(4)%3C/script%3E) stand here.
+
+Page 1 of 4
+
+Harbour Field Guide
+
+### Tools
+
+Every boat carries the things in this list, stowed where all can reach.
+
+- A bucket and a line of ten metres
+- A lamp with fresh batteries
+3. Check the fuel.
+4. Check the radio.
+
+| Boat | Length | Crew |
+| --- | --- | --- |
+| Tern | 9 m | 3 |
+| Gull | 12 m | 5 |
+| Skua | 15 m | 6 |
+
+The skipper signs the log at the end of each trip and hands it to the harbour office, where it is kept for one year and then moved to the
+
+Page 2 of 4
+
+Harbour Field Guide
+
+town archive. A copy stays on board.
+
+### Safety
+
+Wear a jacket on deck. The picture shows how the straps are closed, and the crew checks each other before the boat leaves.
+
+Page 3 of 4
+
+Harbour Field Guide
+
+### Forms
+
+All forms are at the office. Go back to the list of tools if you need it.
+
+Page 4 of 4

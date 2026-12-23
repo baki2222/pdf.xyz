@@ -29,6 +29,8 @@ import { OCR_SIGNED_REFUSAL } from "@/lib/pdf/ocr-signed-copy";
 export const OCRMYPDF_EXIT_CODES = {
   /** `ExitCode.input_file` — not a readable PDF, or refused as input (signed, tagged). */
   inputFile: 2,
+  /** `ExitCode.missing_dependency` — a program OCRmyPDF needs is not there. */
+  missingDependency: 3,
   /** `ExitCode.already_done_ocr` — `PriorOcrFoundError`: a page already has text. */
   alreadyDoneOcr: 6,
   /** `ExitCode.encrypted_pdf` — `EncryptedPdfError`: password-protected input. */
@@ -42,6 +44,7 @@ export const OCR_REFUSAL_KINDS = [
   "prior-text",
   "signed",
   "form-redo",
+  "clean-unavailable",
   "unreadable",
   "wrong-owner-password",
   "took-too-long",
@@ -105,6 +108,12 @@ export const OCR_REFUSAL_MESSAGES: Record<OcrRefusalKind, string> = {
   // AcroForm, exit 2, and the person was told the file may be damaged.
   "form-redo":
     "This PDF has fillable fields, and “Redo existing OCR” cannot run on a PDF that has them. Untick it and run OCR again, or remove the fields with Flatten PDF first. Nothing was processed.",
+  // Added 2026-12-23: `--clean` on a worker without unpaper. OCRmyPDF exits 3
+  // naming it, the same on every attempt, so it is final and says which box
+  // to untick. The job API refuses the option before this on a worker that
+  // does not prove it (`src/lib/jobs/ocr-clean.ts`).
+  "clean-unavailable":
+    "Our OCR server can't clean up noisy scans right now, so this one was not read. Turn off “Clean up noisy scans” and run it again. Nothing was processed.",
   unreadable:
     "This file could not be read as a PDF — it may be damaged. Try Repair PDF, then run OCR again. Nothing was processed.",
   // Added 2026-11-17 (backlog #11): the typed owner password did not
@@ -148,6 +157,7 @@ const ARGPARSE_ERROR = /^usage:|: error: (unrecognized arguments|argument )/m;
 const SIGNED = /digital signature/i;
 const TAGGED = /tagged pdf/i;
 const FORM_REDO = /fillable form/i;
+const UNPAPER = /\bunpaper\b/i;
 
 /**
  * What the worker read from the uploaded file itself. OCRmyPDF's exit 8 is
@@ -187,6 +197,9 @@ export function classifyOcrmypdfFailure(
       return context?.opensWithoutPassword === true
         ? "restricted"
         : "encrypted";
+    case OCRMYPDF_EXIT_CODES.missingDependency:
+      // Any other missing program is the image's defect, not this choice's.
+      return UNPAPER.test(text) ? "clean-unavailable" : null;
     case OCRMYPDF_EXIT_CODES.alreadyDoneOcr:
       return "prior-text";
     case OCRMYPDF_EXIT_CODES.inputFile:

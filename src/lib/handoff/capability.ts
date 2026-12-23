@@ -67,6 +67,8 @@ const MODE_BY_KIND: Record<RunnerKind, HandoffMode> = {
   "pdf-to-text": "single",
   "pdf-to-markdown": "single",
   "pdf-to-tiff": "single",
+  "pdf-to-html": "single",
+  "pdf-to-epub": "single",
   "text-to-pdf": "batch",
   "markdown-to-pdf": "single",
   "image-to-pdf": "batch",

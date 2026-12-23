@@ -9,9 +9,30 @@ import {
 import {
   OCR_OUTPUT_MODES,
   describeOcrLanguage,
-  ocrConfidenceLooksLow,
   type OcrResultMeta,
 } from "@/lib/jobs/ocr";
+import { ocrConfidenceLooksLow } from "@/lib/jobs/ocr-confidence-advice";
+
+/** A photo with one of the page options ticked goes to the server as a PDF. */
+export function OcrPhotoNote() {
+  return (
+    <p className="text-muted text-xs leading-relaxed">
+      Your browser puts this photo on a PDF page first, so it can be
+      straightened, turned or cleaned up. The result then has no Confidence row.
+    </p>
+  );
+}
+
+/** Files dropped beside a running job, past the first: named, never lost. */
+export function OcrDroppedNote({ count }: { count: number }) {
+  return (
+    <p className="text-warn text-xs leading-relaxed" role="status">
+      Only the first file was added, because a job is running. The other{" "}
+      {count === 1 ? "file was" : `${count} files were`} not uploaded; add them
+      once it ends, and two or more open as a batch.
+    </p>
+  );
+}
 
 /**
  * The honest, structural summary of a completed OCR run — the safe, content-free

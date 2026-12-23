@@ -245,6 +245,20 @@ function listItem(line: string): { marker: string; content: string } | null {
   return null;
 }
 
+/** What a line break between `before` and `after` stood for. */
+export function wrapJoint(
+  before: string,
+  after: string,
+): { drop: boolean; space: boolean } {
+  if (
+    /\u00AD$/.test(before) ||
+    (/\p{L}[-\u2010]$/u.test(before) && /^\p{Ll}/u.test(after))
+  ) {
+    return { drop: true, space: false };
+  }
+  return { drop: false, space: !/\S[-\u2010]$/.test(before) };
+}
+
 /**
  * Join wrapped lines into one run of text, repairing what the line break did
  * to a hyphen:
@@ -261,22 +275,20 @@ function listItem(line: string): { marker: string; content: string } | null {
  * Called on the lines of ONE block only, so nothing is joined across a
  * paragraph or page break.
  */
-export function joinWrappedLines(lines: readonly string[]): string {
+export function joinWrappedLines(
+  lines: readonly string[],
+  jointOf: typeof wrapJoint = wrapJoint,
+): string {
   let out = "";
   for (const raw of lines) {
     const line = collapseWhitespace(raw);
     if (!line) continue;
     if (!out) {
       out = line;
-    } else if (/\u00AD$/.test(out)) {
-      out = out.slice(0, -1) + line;
-    } else if (/\p{L}[-\u2010]$/u.test(out) && /^\p{Ll}/u.test(line)) {
-      out = out.slice(0, -1) + line;
-    } else if (/\S[-\u2010]$/.test(out)) {
-      out += line;
-    } else {
-      out = `${out} ${line}`;
+      continue;
     }
+    const { drop, space } = jointOf(out, line);
+    out = (drop ? out.slice(0, -1) : out) + (space ? " " : "") + line;
   }
   return out.replace(/\u00AD/g, "");
 }
@@ -286,29 +298,46 @@ export function joinWrappedLines(lines: readonly string[]): string {
  * ------------------------------------------------------------------ */
 
 /** Where a block sits on its page, in PDF points (y up); geometry only. */
-interface Span {
+export interface BlockSpan {
   top: number;
   bottom: number;
+  /** The last line's baseline: what is under it is under the block's words. */
+  base: number;
+  /** The leftmost line start: which column the block is in. */
+  left: number;
 }
 
-type Block = (
+/**
+ * One block of the document as read, before anything is written: Markdown,
+ * HTML and EPUB are three writers of this. `lines` carry the emphasis marks
+ * (`./pdf-to-markdown-emphasis`); a heading's do not.
+ */
+export type Block = (
   | { kind: "paragraph"; lines: string[] }
   | { kind: "item"; marker: string; lines: string[] }
   | { kind: "heading"; size: number; lines: string[] }
   | { kind: "table"; rows: string[][]; lines: string[] }
-) & { span?: Span };
+) & { span?: BlockSpan };
 
 /* ------------------------------------------------------------------ *
  *  Links
  * ------------------------------------------------------------------ */
 
 /** Whether `text[start, end)` is a whole run of words, not part of one. */
-function onWordBoundaries(text: string, start: number, end: number): boolean {
+function onWordBoundaries(
+  text: string,
+  start: number,
+  end: number,
+  noSpaces: (before: string, after: string) => boolean,
+): boolean {
   const word = /[\p{L}\p{N}]/u;
-  return (
-    !(start > 0 && word.test(text[start - 1]!) && word.test(text[start]!)) &&
-    !(end < text.length && word.test(text[end]!) && word.test(text[end - 1]!))
-  );
+  const inWord = (at: number) =>
+    at > 0 &&
+    at < text.length &&
+    word.test(text[at - 1]!) &&
+    word.test(text[at]!) &&
+    !noSpaces(text[at - 1]!, text[at]!);
+  return !inWord(start) && !inWord(end);
 }
 
 /** A URL as a Markdown destination: nothing in it can end or split the link. */
@@ -324,21 +353,40 @@ function linkMarkdown(text: string, url: string): string {
   return `[${label}](${destination})`;
 }
 
+/** The words a link covers, and where on the page it sits. */
+export interface LinkWords {
+  text: string;
+  top: number;
+  bottom: number;
+}
+
+/** A stretch of a block's marked text, and the link over it if there is one. */
+export interface Segment<L> {
+  text: string;
+  link?: L;
+}
+
 /**
- * Turns a block's joined text into escaped inline Markdown, writing each of
- * the page's links over the first unclaimed run of its words — in a block
- * that sits where the link does, when both have geometry. Each link is
- * written once; one whose words are not found (a hyphen rejoined across its
+ * Lays each of the page's links over the first unclaimed run of its words, in
+ * a block that sits where the link does when both have geometry, and gives
+ * the block's text back in stretches, each with balanced marks. Each link is
+ * placed once; one whose words are not found (a hyphen rejoined across its
  * line break, say) leaves the text as it was.
  */
-function pageLinker(links: readonly MarkdownLink[]) {
+export function linkPlacer<L extends LinkWords>(
+  links: readonly L[],
+  /** Letters of a script with no spaces: any point between two is an edge. */
+  noSpaces: (before: string, after: string) => boolean = () => false,
+) {
   const used = links.map(() => false);
-  let count = 0;
-  const write = (raw: string, span: Span | undefined): string => {
+  return (
+    raw: string,
+    span: Pick<BlockSpan, "top" | "bottom"> | undefined,
+  ): Segment<L>[] => {
     // The words are searched WITHOUT the emphasis marks: a link over a bold
     // word was never found in the marked text (review of lane w4).
     const { plain, rawAt } = plainIndex(raw);
-    const taken: { start: number; end: number; url: string }[] = [];
+    const taken: { start: number; end: number; link: L }[] = [];
     links.forEach((link, i) => {
       if (used[i]) return;
       if (span && (link.bottom > span.top || link.top < span.bottom)) return;
@@ -349,27 +397,44 @@ function pageLinker(links: readonly MarkdownLink[]) {
       ) {
         const end = at + link.text.length;
         if (
-          onWordBoundaries(plain, at, end) &&
+          onWordBoundaries(plain, at, end, noSpaces) &&
           !taken.some((t) => at < t.end && end > t.start)
         ) {
-          taken.push({ start: at, end, url: link.url });
+          taken.push({ start: at, end, link });
           used[i] = true;
           return;
         }
       }
     });
     taken.sort((a, b) => a.start - b.start);
-    let out = "";
+    const out: Segment<L>[] = [];
     let at = 0;
     for (const t of taken) {
       const cut = cutMarked(raw, rawAt, t.start, t.end, at);
-      out += escapeInline(raw.slice(at, cut.from)) + cut.before;
-      out += linkMarkdown(cut.inside, t.url) + cut.after;
+      out.push(
+        { text: raw.slice(at, cut.from) + cut.before },
+        { text: cut.inside, link: t.link },
+        { text: cut.after },
+      );
       at = cut.to;
     }
-    count += taken.length;
-    return out + escapeInline(raw.slice(at));
+    out.push({ text: raw.slice(at) });
+    return out.filter((segment) => segment.text !== "");
   };
+}
+
+/** Writes a block's marked text as escaped inline Markdown, links included. */
+function pageLinker(links: readonly MarkdownLink[]) {
+  const place = linkPlacer(links);
+  let count = 0;
+  const write = (raw: string, span: BlockSpan | undefined): string =>
+    place(raw, span)
+      .map(({ text, link }) => {
+        if (!link) return escapeInline(text);
+        count += 1;
+        return linkMarkdown(text, link.url);
+      })
+      .join("");
   return { write, count: () => count };
 }
 
@@ -382,7 +447,11 @@ const headingKey = (size: number) => Math.round(size * 2) / 2;
  * A GFM pipe table. The first row is the header row GFM requires; a `|` in a
  * cell is escaped so it stays in its cell. Rows are padded to the widest.
  */
-function renderTable(rows: string[][], linker: Linker, span?: Span): string {
+function renderTable(
+  rows: string[][],
+  linker: Linker,
+  span?: BlockSpan,
+): string {
   const width = Math.max(...rows.map((row) => row.length));
   const line = (cells: string[]) => `| ${cells.join(" | ")} |`;
   const cell = (text: string | undefined) =>
@@ -452,11 +521,19 @@ function joinRendered(rendered: readonly Rendered[]): string {
 }
 
 /**
+ * Whether a paragraph that ends a page and the one that starts the next are
+ * one: the sentence visibly runs on, with no closing punctuation before the
+ * break and a lower-case letter after it (the rule a column break uses).
+ */
+export function runsOnAcrossPages(before: string, after: string): boolean {
+  return !ENDS_CLAUSE.test(before) && /^\p{Ll}/u.test(after);
+}
+
+/**
  * Join pages into one run of blocks, for Markdown without page headings: a
  * page's last paragraph and the next page's first become one when the
- * sentence visibly runs on — no closing punctuation before the break, a
- * lower-case letter after it (the rule a column break uses) — with a word
- * hyphenated over the break rejoined as `joinWrappedLines` does.
+ * sentence runs on ({@link runsOnAcrossPages}), with a word hyphenated over
+ * the break rejoined as `joinWrappedLines` does.
  */
 function flowPages(pages: readonly Rendered[][]): Rendered[] {
   const out: Rendered[] = [];
@@ -467,8 +544,7 @@ function flowPages(pages: readonly Rendered[][]): Rendered[] {
     if (
       last?.kind === "paragraph" &&
       first.kind === "paragraph" &&
-      !ENDS_CLAUSE.test(last.text) &&
-      /^\p{Ll}/u.test(first.text)
+      runsOnAcrossPages(last.text, first.text)
     ) {
       last.text = joinWrappedLines([last.text, first.text]);
     } else {
@@ -802,8 +878,10 @@ function blocksFromGeometry(
       ? {
           top: Math.max(block.span.top, top),
           bottom: Math.min(block.span.bottom, bottom),
+          base: Math.min(block.span.base, line.y),
+          left: Math.min(block.span.left, line.x),
         }
-      : { top, bottom };
+      : { top, bottom, base: line.y, left: line.x };
   };
   const start = (block: Block, line: GeoLine) => {
     extend(block, line);
@@ -944,9 +1022,15 @@ const edgeKey = (text: string) =>
  *    "- 12 -"). Without that, "Step 1" and "Step 2" heading two pages would
  *    be one line.
  * A page is never emptied: one whose every line qualifies keeps them all.
+ *
+ * `keepNumbered` asks more of a line that counts the pages, since on short
+ * pages the edge lines are the content ("Slide 2 title", "Fourth point 2"):
+ * it must not be words at a heading's size, and on at least half of its pages
+ * it must stand apart from the lines inside it ({@link standsApart}).
  */
 function repeatedEdgeLines(
   pages: readonly (GeoLine[] | null)[],
+  keepNumbered: boolean,
 ): Set<number>[] {
   const none = () => pages.map(() => new Set<number>());
   const candidates = pages.flatMap((lines, p) => {
@@ -963,10 +1047,12 @@ function repeatedEdgeLines(
       page: p,
       i,
       line,
+      byHeight,
       key: edgeKey(line.text),
       numbers: [...line.text.matchAll(/\d+/g)].map((m) => Number(m[0])),
     }));
   });
+  const bodySize = bodySizeOf(pages.map((lines) => lines ?? [])) ?? Infinity;
   const counted = pages.filter((lines) => lines?.length).length;
   if (counted < REPEATED_LINE_MIN_PAGES) return none();
   const needed = Math.max(2, Math.ceil(counted * REPEATED_LINE_SHARE));
@@ -990,10 +1076,18 @@ function repeatedEdgeLines(
         const offsets = new Set(members.map((c) => c.numbers[k]! - c.page));
         return offsets.size === 1;
       });
-      const fixed = members.every(
+      const sameNumbers = members.every(
         (c) => c.numbers.join() === members[0]!.numbers.join(),
       );
-      if (counter === undefined && !fixed) members = [];
+      if (counter === undefined && !sameNumbers) members = [];
+      if (
+        keepNumbered &&
+        !sameNumbers &&
+        (members.some((c) => isHeadingLine(c.line, bodySize)) ||
+          members.filter((c) => standsApart(c.byHeight, c.i)).length * 2 <
+            members.length)
+      )
+        members = [];
     }
     if (new Set(members.map((c) => c.page)).size < needed) continue;
     for (const c of members) out[c.page]!.add(c.i);
@@ -1001,6 +1095,29 @@ function repeatedEdgeLines(
   return out.map((set, p) =>
     set.size >= (pages[p]?.length ?? 0) ? new Set<number>() : set,
   );
+}
+
+/**
+ * Whether an edge line, or it and the one beside it, has more than a line's
+ * space between it and the rest of its page, as a header and a footer do.
+ */
+function standsApart(
+  byHeight: readonly { line: GeoLine; i: number }[],
+  i: number,
+): boolean {
+  const ys = byHeight.map((entry) => entry.line.y);
+  const steps = ys.slice(1).map((y, k) => ys[k]! - y);
+  const at = byHeight.findIndex((entry) => entry.i === i);
+  const { size } = byHeight[at]!.line;
+  const pitch = linePitch(steps.filter((s) => s >= size * 0.5)) ?? size;
+  const apart = (step: number | undefined) =>
+    step !== undefined &&
+    (step > pitch * PARAGRAPH_GAP_RATIO || step > size * 3);
+  const inward =
+    at < EDGE_LINES
+      ? steps.slice(at, EDGE_LINES)
+      : steps.slice(-EDGE_LINES, at);
+  return inward.some(apart);
 }
 
 /** Each non-space character of `texts`, sorted: what they say, in any order. */
@@ -1046,7 +1163,12 @@ function placeTables(
         kind: "table",
         rows: table.rows,
         lines: [],
-        span: { top: table.top + size, bottom: table.bottom - size * 0.4 },
+        span: {
+          top: table.top + size,
+          bottom: table.bottom - size * 0.4,
+          base: table.bottom,
+          left: Math.min(...indices.map((i) => lines[i]!.x)),
+        },
       },
     });
   }
@@ -1064,6 +1186,71 @@ function placeTables(
 /* ------------------------------------------------------------------ *
  *  Document
  * ------------------------------------------------------------------ */
+
+/** A document as read: every page's blocks, before any writer. */
+export interface DocumentBlocks {
+  /** One entry a page, in order; a page with no text has none. */
+  pages: { pageNumber: number; blocks: Block[] }[];
+  /** 0 for the document's largest heading size, 1 for the next, and so on. */
+  headingRank: (size: number) => number;
+  tableCount: number;
+  removedLineCount: number;
+}
+
+/**
+ * The one reading of a document that PDF to Markdown, PDF to HTML and PDF to
+ * EPUB share: running lines out, tables placed, lines made into blocks.
+ */
+export function readDocumentBlocks(
+  extracted: PdfToMarkdownInput,
+  removeRepeatedLines: boolean = DEFAULT_REMOVE_REPEATED_LINES,
+  /** See {@link repeatedEdgeLines}; off for PDF to Markdown, as it was. */
+  keepNumbered = false,
+): DocumentBlocks {
+  const read = extracted.pages.map((page) =>
+    geoLines(page.lines, page.fontStyles),
+  );
+  const repeated = removeRepeatedLines
+    ? repeatedEdgeLines(read, keepNumbered)
+    : read.map(() => new Set<number>());
+  const removedLineCount = repeated.reduce((sum, set) => sum + set.size, 0);
+  const geometry = read.map(
+    (lines, p) => lines?.filter((_, i) => !repeated[p]!.has(i)) ?? null,
+  );
+  const bodySize = bodySizeOf(
+    geometry.filter((lines): lines is GeoLine[] => lines !== null),
+  );
+  let tableCount = 0;
+  const pages = extracted.pages.map((page, index) => {
+    const lines = geometry[index];
+    if (!lines || bodySize === null)
+      return {
+        pageNumber: page.pageNumber,
+        blocks: blocksFromText(page.text),
+      };
+    const tables = placeTables(lines, page.tables ?? [], bodySize);
+    tableCount += tables.placed;
+    return {
+      pageNumber: page.pageNumber,
+      blocks: blocksFromGeometry(tables.lines, bodySize, tables.inserts),
+    };
+  });
+  const headingSizes = [
+    ...new Set(
+      pages
+        .flatMap((page) => page.blocks)
+        .flatMap((block) =>
+          block.kind === "heading" ? [headingKey(block.size)] : [],
+        ),
+    ),
+  ].sort((a, b) => b - a);
+  return {
+    pages,
+    headingRank: (size) => Math.max(0, headingSizes.indexOf(headingKey(size))),
+    tableCount,
+    removedLineCount,
+  };
+}
 
 export function extractedTextToMarkdown(
   extracted: PdfToMarkdownInput,
@@ -1085,48 +1272,16 @@ export function extractedTextToMarkdown(
     (options.includePageHeadings ?? DEFAULT_PAGE_HEADINGS) &&
     extracted.pageCount > 1;
 
-  const read = extracted.pages.map((page) =>
-    geoLines(page.lines, page.fontStyles),
-  );
-  const repeated =
-    (options.removeRepeatedLines ?? DEFAULT_REMOVE_REPEATED_LINES)
-      ? repeatedEdgeLines(read)
-      : read.map(() => new Set<number>());
-  const removedLineCount = repeated.reduce((sum, set) => sum + set.size, 0);
-  const geometry = read.map(
-    (lines, p) => lines?.filter((_, i) => !repeated[p]!.has(i)) ?? null,
-  );
-  const bodySize = bodySizeOf(
-    geometry.filter((lines): lines is GeoLine[] => lines !== null),
-  );
-  let tableCount = 0;
-  const pageBlocks = extracted.pages.map((page, index) => {
-    const lines = geometry[index];
-    if (!lines || bodySize === null) return blocksFromText(page.text);
-    const tables = placeTables(lines, page.tables ?? [], bodySize);
-    tableCount += tables.placed;
-    return blocksFromGeometry(tables.lines, bodySize, tables.inserts);
-  });
+  const { pages, headingRank, tableCount, removedLineCount } =
+    readDocumentBlocks(extracted, options.removeRepeatedLines);
 
   // Headings nest under the outline this function already writes: `#` is the
   // document and `##` each page, so a detected heading starts one level below
   // whichever of those is the deepest present — never a second H1, never a
   // collision with `## Page N`. Larger sizes rank higher, document-wide.
   const baseLevel = includePageHeadings ? 3 : 2;
-  const headingSizes = [
-    ...new Set(
-      pageBlocks
-        .flat()
-        .flatMap((block) =>
-          block.kind === "heading" ? [headingKey(block.size)] : [],
-        ),
-    ),
-  ].sort((a, b) => b - a);
   const headingLevel = (size: number) =>
-    Math.min(
-      6,
-      baseLevel + Math.max(0, headingSizes.indexOf(headingKey(size))),
-    );
+    Math.min(6, baseLevel + headingRank(size));
 
   const sections: string[] = [
     `# ${escapeInline(normalizeMarkdownLine(titleFromSource(options.sourceName)))}`,
@@ -1134,7 +1289,11 @@ export function extractedTextToMarkdown(
   let linkCount = 0;
   const rendered = extracted.pages.map((page, index) => {
     const linker = pageLinker(page.links ?? []);
-    const blocks = renderBlocks(pageBlocks[index] ?? [], headingLevel, linker);
+    const blocks = renderBlocks(
+      pages[index]?.blocks ?? [],
+      headingLevel,
+      linker,
+    );
     linkCount += linker.count();
     return blocks;
   });

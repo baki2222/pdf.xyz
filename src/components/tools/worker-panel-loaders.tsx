@@ -22,71 +22,46 @@
  * The property is measured on the build by
  * src/deploy/own-panel-first-load.test.ts, not by this comment; the shared
  * reader (`@/tests/tool-panel-modules`) follows each loader below to the
- * module it loads, so keep them in the `() => import("…").then(({ X }) => X)`
- * shape it reads (anything else is a FATAL error there, not a smaller set).
+ * module it loads, so keep them in the `() => import("…")` shape it reads
+ * (anything it cannot read is a FATAL error there, not a smaller set). Each
+ * takes the module's default export: see `./runner/tool-runner.tsx`.
  */
 import dynamic from "next/dynamic";
 
-export const OcrWorkerPanel = dynamic(() =>
-  import("./ocr-worker-panel").then(({ OcrWorkerPanel }) => OcrWorkerPanel),
+export const OcrWorkerPanel = dynamic(() => import("./ocr-worker-panel"));
+export const PdfSecurityWorkerPanel = dynamic(
+  () => import("./pdf-security-worker-panel"),
 );
-export const PdfSecurityWorkerPanel = dynamic(() =>
-  import("./pdf-security-worker-panel").then(
-    ({ PdfSecurityWorkerPanel }) => PdfSecurityWorkerPanel,
-  ),
+export const PdfStructureWorkerPanel = dynamic(
+  () => import("./pdf-structure-worker-panel"),
 );
-export const PdfStructureWorkerPanel = dynamic(() =>
-  import("./pdf-structure-worker-panel").then(
-    ({ PdfStructureWorkerPanel }) => PdfStructureWorkerPanel,
-  ),
+export const PdfArchiveWorkerPanel = dynamic(
+  () => import("./pdf-archive-worker-panel"),
 );
-export const PdfArchiveWorkerPanel = dynamic(() =>
-  import("./pdf-archive-worker-panel").then(
-    ({ PdfArchiveWorkerPanel }) => PdfArchiveWorkerPanel,
-  ),
+export const HtmlRenderWorkerPanel = dynamic(
+  () => import("./html-render-worker-panel"),
 );
-export const HtmlRenderWorkerPanel = dynamic(() =>
-  import("./html-render-worker-panel").then(
-    ({ HtmlRenderWorkerPanel }) => HtmlRenderWorkerPanel,
-  ),
+export const OfficeConversionWorkerPanel = dynamic(
+  () => import("./office-conversion-worker-panel"),
 );
-export const OfficeConversionWorkerPanel = dynamic(() =>
-  import("./office-conversion-worker-panel").then(
-    ({ OfficeConversionWorkerPanel }) => OfficeConversionWorkerPanel,
-  ),
+export const PdfOfficeExportWorkerPanel = dynamic(
+  () => import("./pdf-office-export-worker-panel"),
 );
-export const PdfOfficeExportWorkerPanel = dynamic(() =>
-  import("./pdf-office-export-worker-panel").then(
-    ({ PdfOfficeExportWorkerPanel }) => PdfOfficeExportWorkerPanel,
-  ),
+export const TableExtractWorkerPanel = dynamic(
+  () => import("./table-extract-worker-panel"),
 );
-export const TableExtractWorkerPanel = dynamic(() =>
-  import("./table-extract-worker-panel").then(
-    ({ TableExtractWorkerPanel }) => TableExtractWorkerPanel,
-  ),
+export const RequestSignaturesWorkerPanel = dynamic(
+  () => import("./request-signatures-worker-panel"),
 );
-export const RequestSignaturesWorkerPanel = dynamic(() =>
-  import("./request-signatures-worker-panel").then(
-    ({ RequestSignaturesWorkerPanel }) => RequestSignaturesWorkerPanel,
-  ),
+export const SummarizeWorkerPanel = dynamic(
+  () => import("./summarize-worker-panel"),
 );
-export const SummarizeWorkerPanel = dynamic(() =>
-  import("./summarize-worker-panel").then(
-    ({ SummarizeWorkerPanel }) => SummarizeWorkerPanel,
-  ),
+export const TranslateWorkerPanel = dynamic(
+  () => import("./translate-worker-panel"),
 );
-export const TranslateWorkerPanel = dynamic(() =>
-  import("./translate-worker-panel").then(
-    ({ TranslateWorkerPanel }) => TranslateWorkerPanel,
-  ),
+export const AiExtractWorkerPanel = dynamic(
+  () => import("./ai-extract-worker-panel"),
 );
-export const AiExtractWorkerPanel = dynamic(() =>
-  import("./ai-extract-worker-panel").then(
-    ({ AiExtractWorkerPanel }) => AiExtractWorkerPanel,
-  ),
-);
-export const ChatWithPdfWorkerPanel = dynamic(() =>
-  import("./chat-with-pdf-worker-panel").then(
-    ({ ChatWithPdfWorkerPanel }) => ChatWithPdfWorkerPanel,
-  ),
+export const ChatWithPdfWorkerPanel = dynamic(
+  () => import("./chat-with-pdf-worker-panel"),
 );

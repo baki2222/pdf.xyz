@@ -114,3 +114,5 @@ async function openViewer(bytes: Uint8Array): Promise<ViewerPdf> {
   const { openViewerPdf } = await import("@/lib/pdf/viewer");
   return openViewerPdf(bytes);
 }
+
+export default ViewerRunner;

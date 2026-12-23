@@ -686,3 +686,5 @@ export function WatermarkEditor({
     </div>
   );
 }
+
+export default WatermarkRunner;

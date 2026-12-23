@@ -114,7 +114,7 @@ function placeholderEditors(): string[] {
   const fileOf = new Map(
     [
       ...dispatcher.matchAll(
-        /const (\w+) = dynamic\(\(\) =>\s*import\("\.\/([\w-]+)"\)/g,
+        /const (\w+) = dynamic\(\s*\(\) =>\s*import\("\.\/([\w-]+)"\)/g,
       ),
     ].map(([, name, file]) => [name!, file!]),
   );

@@ -43,6 +43,31 @@ describe("ocrLanguagesFromBrowser", () => {
       expect(ocrLanguagesFromBrowser([tag]), tag).toEqual([pack, "eng"]);
   });
 
+  it("reads the languages added 2026-12-23, and not a script the pack does not read", () => {
+    const cases: [string, string][] = [
+      ["cs-CZ", "ces"],
+      ["ro-RO", "ron"],
+      ["hu", "hun"],
+      ["da-DK", "dan"],
+      ["nb-NO", "nor"],
+      ["nn-NO", "nor"],
+      ["no", "nor"],
+      ["fi-FI", "fin"],
+      ["kn-IN", "kan"],
+      ["ml-IN", "mal"],
+      ["si-LK", "sin"],
+      ["sr-RS", "srp"],
+      ["uz-UZ", "uzb"],
+      ["ku", "kmr"],
+    ];
+    for (const [tag, pack] of cases)
+      expect(ocrLanguagesFromBrowser([tag]), tag).toEqual([pack, "eng"]);
+    // Serbian in Latin letters, Uzbek in Cyrillic, Kurdish in Arabic script:
+    // each pack reads the other script, so it is not chosen for the reader.
+    for (const tag of ["sr-Latn-RS", "uz-Cyrl-UZ", "ku-Arab-IQ", "kk-Arab"])
+      expect(ocrLanguagesFromBrowser([tag]), tag).toEqual(["eng"]);
+  });
+
   it("keeps English and adds the reader's languages, in their order", () => {
     expect(ocrLanguagesFromBrowser(["bn-BD", "en-US"])).toEqual(["ben", "eng"]);
     expect(ocrLanguagesFromBrowser(["de-DE", "de", "fr"])).toEqual([

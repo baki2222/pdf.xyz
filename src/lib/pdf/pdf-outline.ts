@@ -73,17 +73,45 @@ export async function readPdfOutline(
   }
 }
 
+interface DestinationReader {
+  getDestination(name: string): Promise<unknown>;
+  getPageIndex(ref: never): Promise<number>;
+}
+
 /** Where an outline item's destination opens, 0-based, or null. */
 async function outlinePageIndex(
-  doc: {
-    getDestination(name: string): Promise<unknown>;
-    getPageIndex(ref: never): Promise<number>;
-  },
+  doc: DestinationReader,
   dest: unknown,
   pageCount: number,
 ): Promise<number | null> {
+  return (await placeOfDestination(doc, dest, pageCount))?.pageIndex ?? null;
+}
+
+/** A place in the document: a page, and the point on it when one is named. */
+export interface DestinationPlace {
+  /** 0-based. */
+  pageIndex: number;
+  /** PDF points, y up; null for "the top of the page". */
+  y: number | null;
+  x: number | null;
+}
+
+/** Where the numbers of an explicit destination sit: [x, y] by its kind. */
+const POINT_AT: Record<string, readonly [number | null, number]> = {
+  XYZ: [2, 3],
+  FitH: [null, 2],
+  FitBH: [null, 2],
+  FitR: [2, 5],
+};
+
+/** The page and point a link's or bookmark's destination names, or null. */
+export async function placeOfDestination(
+  doc: DestinationReader,
+  dest: unknown,
+  pageCount: number,
+): Promise<DestinationPlace | null> {
   try {
-    const explicit =
+    const explicit: unknown =
       typeof dest === "string" ? await doc.getDestination(dest) : dest;
     if (!Array.isArray(explicit) || explicit.length === 0) return null;
     const head: unknown = explicit[0];
@@ -93,12 +121,20 @@ async function outlinePageIndex(
         : head && typeof head === "object"
           ? await doc.getPageIndex(head as never)
           : null;
-    return index !== null &&
-      Number.isInteger(index) &&
-      index >= 0 &&
-      index < pageCount
-      ? index
-      : null;
+    if (
+      index === null ||
+      !Number.isInteger(index) ||
+      index < 0 ||
+      index >= pageCount
+    )
+      return null;
+    const kind = (explicit[1] as { name?: unknown } | undefined)?.name;
+    const at = typeof kind === "string" ? POINT_AT[kind] : undefined;
+    const number = (i: number | null | undefined) => {
+      const value: unknown = i == null ? null : explicit[i];
+      return typeof value === "number" && Number.isFinite(value) ? value : null;
+    };
+    return { pageIndex: index, x: number(at?.[0]), y: number(at?.[1]) };
   } catch {
     return null;
   }

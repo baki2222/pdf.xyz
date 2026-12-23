@@ -261,6 +261,7 @@ function heartbeat(malwareScan: boolean): WorkerHeartbeat {
       epubAnchorLinks: true,
       pptExportOptions: true,
       pdfOpenPassword: true,
+      ocrClean: true,
       wordExportOptions: true,
       pptShowAndTemplateInputs: true,
       translateZipPageHeadings: true,
