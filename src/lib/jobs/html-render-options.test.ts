@@ -5,6 +5,7 @@ import {
   HTML_ONE_PAGE_MAX_INCHES,
   HTML_PAGE_SIZES,
   HTML_VIEWPORTS,
+  HTML_WAIT_CHOICES,
   htmlPrintGeometry,
   htmlRenderOptionsBag,
   isDefaultHtmlRenderOptions,
@@ -100,6 +101,35 @@ describe("htmlRenderOptionsBag", () => {
       ok: true,
       value: o,
     });
+  });
+});
+
+describe("the large margin and the wait (audit html-to-pdf#6)", () => {
+  it("large is one inch on every side", () => {
+    expect(htmlPrintGeometry(opts({ margin: "large" })).marginInches).toBe(1);
+  });
+
+  it("offers each whole second from 0 to 5, and parses every one it offers", () => {
+    expect(HTML_WAIT_CHOICES).toEqual([0, 1, 2, 3, 4, 5]);
+    for (const waitSeconds of HTML_WAIT_CHOICES) {
+      const r = parseHtmlRenderOptions(
+        htmlRenderOptionsBag(opts({ waitSeconds })),
+      );
+      expect(r.ok && r.value.waitSeconds).toBe(waitSeconds);
+    }
+    expect(htmlRenderOptionsBag(opts({ waitSeconds: 0 }))).toEqual({});
+  });
+
+  it("refuses a wait outside the range, in part, or as text", () => {
+    for (const waitSeconds of [-1, 6, 1.5, "2", NaN, Infinity, true])
+      expect(
+        field(parseHtmlRenderOptions({ waitSeconds })),
+        String(waitSeconds),
+      ).toBe("options.waitSeconds");
+  });
+
+  it("a wait alone changes when the page is printed, not how", () => {
+    expect(isDefaultHtmlRenderOptions(opts({ waitSeconds: 3 }))).toBe(true);
   });
 });
 

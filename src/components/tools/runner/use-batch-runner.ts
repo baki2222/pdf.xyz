@@ -55,6 +55,8 @@ export interface BatchRunner<R> {
   retryFailed: () => void;
   /** Take a file out of the list; only before anything has run. */
   remove: (id: string) => void;
+  /** Put a file at another place in the list; only before anything has run. */
+  move: (id: string, to: number) => void;
   /**
    * Why the batch stopped by itself (`haltOn`), while it stays stopped: the
    * finished rows are kept, and the files after the failure never ran.
@@ -322,6 +324,10 @@ export function useBatchRunner<R>(
     dispatch({ type: "remove", id });
   }, []);
 
+  const move = useCallback((id: string, to: number) => {
+    dispatch({ type: "move", id, to });
+  }, []);
+
   const continueNow = useCallback(() => {
     const pause = pauseRef.current;
     if (pause && Date.now() >= pause.resumeAt) pause.wake();
@@ -336,10 +342,13 @@ export function useBatchRunner<R>(
     abortRef.current?.abort();
     runningRef.current = false;
     setHalt(null);
+    // In the list's own order, which the reader may have changed (`move`).
+    const order = stateRef.current.items.map((item) => item.id);
     dispatch({
       type: "reset",
       items: unitsRef.current
         .filter((unit) => !removedRef.current.has(unit.id))
+        .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
         .map((unit) => ({ id: unit.id, name: unit.name })),
     });
   }, []);
@@ -354,6 +363,7 @@ export function useBatchRunner<R>(
     reset,
     retryFailed,
     remove,
+    move,
     haltReason: state.phase === "canceled" ? halt : null,
     running: state.phase === "running",
     resumeAt: state.phase === "paused" ? (state.resumeAt ?? null) : null,

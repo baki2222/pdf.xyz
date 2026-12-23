@@ -27,6 +27,8 @@ export type BatchEvent<R> =
   | { type: "retry"; ids: readonly string[] }
   /** Take a file out of the list before anything has run. */
   | { type: "remove"; id: string }
+  /** Put a file at another place in the list before anything has run. */
+  | { type: "move"; id: string; to: number }
   /**
    * A rate limit stopped the running file (batch plan P3): it goes back to
    * the queue — it did not fail, the hour ran out — and the batch waits
@@ -156,6 +158,17 @@ export function batchReducer<R>(
       if (state.phase !== "idle") return state;
       const items = state.items.filter((item) => item.id !== event.id);
       return items.length === state.items.length ? state : { ...state, items };
+    }
+
+    case "move": {
+      // Before Run only, as "remove": the rows run in this order.
+      if (state.phase !== "idle") return state;
+      const from = state.items.findIndex((item) => item.id === event.id);
+      const to = Math.max(0, Math.min(event.to, state.items.length - 1));
+      if (from < 0 || from === to) return state;
+      const items = state.items.slice();
+      items.splice(to, 0, ...items.splice(from, 1));
+      return { ...state, items };
     }
 
     case "pause": {

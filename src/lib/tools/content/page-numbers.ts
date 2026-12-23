@@ -5,6 +5,7 @@ import {
   SETTINGS_BATCH_TOOLS,
   batchLimitsSentence,
 } from "@/lib/batch/tools";
+import { PAGE_NUMBER_BATCH_CONTINUES } from "@/lib/batch/page-sequence";
 import { toolFacts } from "@/lib/tools/tool-facts";
 import {
   BATES_MAX_DIGITS,
@@ -242,11 +243,11 @@ const content: ToolContent = {
     },
     {
       title: "Label exhibits or a document production",
-      body: `The Bates number style, a prefix with a zero-padded number such as ${batesExample}, and a First number that continues from the last batch give every page a unique, fixed-width reference.`,
+      body: `The Bates number style, a prefix with a zero-padded number such as ${batesExample}, and a First number that continues from the last batch give every page a unique, fixed-width reference. Add several PDFs at once and one Bates sequence runs through all of them, in the order you put them in.`,
     },
     {
       title: "Number a set of separate files",
-      body: `Add two or more PDFs and they open as a batch list, with one set of settings for them all: a format preset, a Number style, the position, First number, Leave the cover unnumbered and Facing pages. ${PAGE_NUMBER_BATCH_RESTARTS} Font size and margin are the single-file defaults. Press Number with the number of files and each one is numbered in turn, in your browser, with nothing uploaded. Download a file from its row, or press “Download all” for ${SETTINGS_BATCH_TOOLS["page-numbers"].zipName}. ${batchLimitsSentence()} Front matter in its own style is in the single-file editor only. For numbers that run on from one file to the next, such as Bates numbers across a set, combine the files with Merge PDF first, or number them one at a time and set First number for each.`,
+      body: `Add two or more PDFs and they open as a batch list, with one set of settings for them all: a format preset and Number style or a Bates number, the position, First number, Leave the cover unnumbered (not for Bates numbers) and Facing pages. ${PAGE_NUMBER_BATCH_RESTARTS} With a Bates number, or with Continue from file to file ticked, it is one sequence instead. ${PAGE_NUMBER_BATCH_CONTINUES} Drag a row or press its move buttons to change the order, and each row shows the first and last number it will get before you run. Font size and margin are the single-file defaults. Press Number with the number of files and each one is numbered in turn, in your browser, with nothing uploaded. Download a file from its row, or press “Download all” for ${SETTINGS_BATCH_TOOLS["page-numbers"].zipName}. ${batchLimitsSentence()} Front matter in its own style is in the single-file editor only.`,
     },
   ],
 
@@ -261,7 +262,7 @@ const content: ToolContent = {
     },
     {
       title: "Set placement",
-      body: `The number sits at Bottom center unless you click another of the ${positionCount} cells in the position grid. A position or preset you used last time comes back on your next visit with a note saying so, and Use defaults puts both back. Start on page skips leading pages and First number sets the opening value; both start at 1 for every file. A slider sets Font size, and Margin moves it Small, Medium or Large from the edge. Pages, font and color holds the rest: Pages to number (keep All pages, or choose Selected pages and type a list such as 3-10, 14, so only those pages get a number and the others are counted but left blank), Leave the cover unnumbered, Number the front matter in its own style, Facing pages, Skip last pages, a Font choice with a Bold box (Bold works when the label can be drawn in Helvetica, Times or Courier; a label that needs another font, such as Bengali text, stays regular, and the preview shows it that way), and a Color picker; left closed, the numbers come out as they always have.`,
+      body: `The number sits at Bottom center unless you click another of the ${positionCount} cells in the position grid. A position or preset you used last time comes back on your next visit with a note saying so, and Use defaults puts both back. Start on page skips leading pages and First number sets the opening value. Both start at 1, except that Number more files, under a finished batch, fills in the next First number of that sequence. A slider sets Font size, and Margin moves it Small, Medium or Large from the edge. Pages, font and color holds the rest: Pages to number (keep All pages, or choose Selected pages and type a list such as 3-10, 14, so only those pages get a number and the others are counted but left blank), Leave the cover unnumbered, Number the front matter in its own style, Facing pages, Skip last pages, a Font choice with Bold and Italic boxes (both work when the label can be drawn in Helvetica, Times or Courier; a label that needs another font, such as Bengali text, stays regular and upright, and the preview shows it that way), and a Color picker; left closed, the numbers come out as they always have.`,
     },
     {
       title: "Add page numbers",
@@ -283,8 +284,8 @@ const content: ToolContent = {
       a: `Set Start on page to the page that should carry the first number. Pages before it get no number, and numbering counts from First number on that page, so a document with a cover and a contents page can start at 1 on its third physical page. Number style writes the numbers as ${numeralList}. To number the front matter as well, in its own style, tick Number the front matter in its own style under Pages, font and color, say how many pages it has and pick its style: with ${thesisFront} front pages, they read i to ${thesisLastFront} and the next page starts at First number. {total} counts within each part, so "Page {n} of {total}" reads "${thesisFrontLabel}" in the front matter. Roman numerals stop at ${NUMERAL_MAX.roman} and letters at ${formatNumeral(NUMERAL_MAX.alpha, "alpha")}, and neither has a zero, so the tool tells you before the run if a number would fall outside that. Zero padding such as {n:6} works only with 1, 2, 3.`,
     },
     {
-      q: "Can I do Bates numbering with this?",
-      a: `Yes. Pick Bates number as the Numbering style, type a Prefix such as ACME- and choose how many Digits the number has: with ${DEFAULT_BATES_DIGITS} digits the first page reads ${batesExample}. Set First number to carry on from an earlier batch. In your own template, {n:${DEFAULT_BATES_DIGITS}} pads the number the same way, from 1 to ${BATES_MAX_DIGITS} digits; a number longer than the width is printed in full, never cut short. The number is drawn as real text, so it can be searched and copied.`,
+      q: "Can I do Bates numbering with this, across several files?",
+      a: `Yes. Pick Bates number as the Numbering style, type a Prefix such as ACME- and choose how many Digits the number has: with ${DEFAULT_BATES_DIGITS} digits the first page reads ${batesExample}. Add several PDFs and one sequence runs through them in the order you put them in: each row shows its first and last number before you run, and Number more files carries on from the last number afterwards. A locked or unreadable file takes no numbers, and the page names it before you run. If a file fails during the run, the others keep their numbers, the page says which numbers are in no file, and Retry failed uses those same numbers. In your own template, {n:${DEFAULT_BATES_DIGITS}} pads the number the same way, from 1 to ${BATES_MAX_DIGITS} digits; a number longer than the width is printed in full, never cut short. The number is drawn as real text, so it can be searched and copied.`,
     },
     {
       q: "Will the numbers cover text already on the page?",

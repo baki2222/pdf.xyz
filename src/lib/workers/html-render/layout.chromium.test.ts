@@ -64,7 +64,25 @@ afterAll(() => {
   }
 });
 
-function render(options: Partial<HtmlRenderOptions>) {
+/** Points from page 1's left edge to its leftmost words. */
+async function edge(pdf: Uint8Array): Promise<number> {
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const task = pdfjs.getDocument({ data: new Uint8Array(pdf) });
+  const doc = await task.promise;
+  const page = await doc.getPage(1);
+  const items = (await page.getTextContent()).items as {
+    transform?: number[];
+    str?: string;
+  }[];
+  const xs = items.filter((i) => i.str?.trim()).map((i) => i.transform![4]!);
+  await task.destroy();
+  return Math.min(...xs);
+}
+
+function render(
+  options: Partial<HtmlRenderOptions>,
+  html: Uint8Array = layoutProofHtml(),
+) {
   const runner = createNativeChromiumPdfRunner(
     {
       enabled: true,
@@ -86,7 +104,7 @@ function render(options: Partial<HtmlRenderOptions>) {
       },
     },
   );
-  return runner.renderHtml(layoutProofHtml(), {
+  return runner.renderHtml(html, {
     ...DEFAULT_HTML_RENDER_OPTIONS,
     ...options,
   });
@@ -170,21 +188,6 @@ describe.skipIf(!BIN)(
     }, 120_000);
 
     it("margins: none puts the text nearer the page edge than normal", async () => {
-      const edge = async (pdf: Uint8Array) => {
-        const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-        const task = pdfjs.getDocument({ data: new Uint8Array(pdf) });
-        const doc = await task.promise;
-        const page = await doc.getPage(1);
-        const items = (await page.getTextContent()).items as {
-          transform?: number[];
-          str?: string;
-        }[];
-        const xs = items
-          .filter((i) => i.str?.trim())
-          .map((i) => i.transform![4]!);
-        await task.destroy();
-        return Math.min(...xs);
-      };
       const none = await edge(await render({ pageSize: "A4", margin: "none" }));
       const small = await edge(
         await render({ pageSize: "A4", margin: "small" }),
@@ -196,6 +199,26 @@ describe.skipIf(!BIN)(
       expect(none).toBeLessThan(2);
       expect(Math.abs(small - 14.4)).toBeLessThan(2);
       expect(Math.abs(normal - 28.8)).toBeLessThan(2);
+    }, 120_000);
+
+    /**
+     * What the copy says of every Margins choice
+     * (`HTML_CSS_MARGIN_SENTENCE` and the panel's note on Large): the
+     * page's own @page margin wins. Until 2026-12-23 the note promised an
+     * inch on every side to a page that sets `@page{margin:0}`.
+     */
+    it("margins: a page's own @page margin wins over none and large", async () => {
+      const page = (css: string) =>
+        new TextEncoder().encode(
+          `<!doctype html><style>${css}body{margin:0}</style><p>EDGE</p>`,
+        );
+      const at = async (css: string, margin: "none" | "large") =>
+        edge(await render({ pageSize: "A4", margin }, page(css)));
+      expect(Math.abs((await at("", "large")) - 72)).toBeLessThan(2);
+      expect(await at("@page{margin:0}", "large")).toBeLessThan(2);
+      const two = "@page{margin:2in}";
+      expect(Math.abs((await at(two, "large")) - 144)).toBeLessThan(2);
+      expect(Math.abs((await at(two, "none")) - 144)).toBeLessThan(2);
     }, 120_000);
   },
 );

@@ -50,13 +50,14 @@ import {
   RestrictedGrantRefusal,
   grantAllows,
 } from "./restricted-grant";
+import { lazyPart } from "../lazy-part";
 
 /**
  * Two or more PDFs: the batch (batch plan P1), its own chunk, fetched only
  * when they arrive — never with a visit to this page.
  */
 const RotateBatch = dynamic(
-  () => import("./batch/rotate-batch").then((m) => m.RotateBatch),
+  lazyPart(() => import("./batch/rotate-batch").then((m) => m.RotateBatch)),
   {
     loading: () => (
       <div
@@ -73,11 +74,13 @@ const batch = (props: SinglePdfBatch) => <RotateBatch {...props} />;
  * (`./owner-password-pdf`, over `./owner-password`), fetched only when a
  * refusal draws or the field has opened a file.
  */
-const OwnerPdfRefusal = dynamic(() =>
-  import("./owner-password-pdf").then((m) => m.OwnerPdfRefusal),
+const OwnerPdfRefusal = dynamic(
+  lazyPart(() => import("./owner-password-pdf").then((m) => m.OwnerPdfRefusal)),
+  { loading: () => null },
 );
-const OwnedPdf = dynamic(() =>
-  import("./owner-password-pdf").then((m) => m.OwnedPdf),
+const OwnedPdf = dynamic(
+  lazyPart(() => import("./owner-password-pdf").then((m) => m.OwnedPdf)),
+  { loading: () => null },
 );
 
 /**
@@ -161,7 +164,7 @@ function RotateEditor({
   );
   const anchorRef = useRef<number | null>(null);
   const { busy, error, result, run, reset } = useAsyncRun<Uint8Array>();
-  const { thumbs, rendered, status, capped, eagerCount, requestPage } =
+  const { thumbs, rendered, status, capped, eagerCount, requestPage, retry } =
     usePdfThumbnails(pdf.bytes, pdf.pageCount);
   // The enlarged page is turned as its tile is: as it will come out.
   const [zoom, setZoom] = useState<number | null>(null);
@@ -313,6 +316,7 @@ function RotateEditor({
         status={status}
         capped={capped}
         eager={eagerCount}
+        onRetry={retry}
       />
 
       <div

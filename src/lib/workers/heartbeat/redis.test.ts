@@ -60,6 +60,8 @@ const CAPS: HeartbeatCapabilities = {
   pptxParagraphsAndLinks: true,
   sheetPageSetupAnyFormat: true,
   htmlAdBlock: true,
+  protectLowPrint: true,
+  htmlPrintWait: true,
 };
 
 /** A mutable fake clock. */

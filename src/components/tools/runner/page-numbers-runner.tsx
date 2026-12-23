@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { RunReason } from "@/components/tools/runner/run-reason";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Download, ListOrdered } from "lucide-react";
 import {
   addPageNumbers,
@@ -10,6 +10,7 @@ import {
   batesFormat,
   DEFAULT_BATES_DIGITS,
   DEFAULT_PAGE_NUMBER_FORMAT,
+  FIRST_NUMBER_MAX,
   numberedOutputName,
   numberingPlan,
   NUMBER_STYLES,
@@ -24,6 +25,7 @@ import {
   type PageNumberMargin,
   type PageNumberOptions,
 } from "@/lib/pdf/page-numbers";
+import { keepCarry, numberingCarry } from "@/lib/pdf/page-numbers-carry";
 import {
   hexToRgb,
   INK,
@@ -70,6 +72,7 @@ import {
 } from "./stamp-controls";
 import type { LoadedPdf } from "./use-single-pdf";
 import { PAGE_NUMBER_BOX_HINT } from "./page-number-box-copy";
+import { lazyPart } from "../lazy-part";
 
 /**
  * The offered presets. Exported so the tool page's stated facts can be pinned
@@ -104,7 +107,9 @@ const DEFAULT_BOX_HEX = rgbToHex(PAGE_NUMBER_BOX_COLOR);
  * when they arrive — never with a visit to this page.
  */
 const PageNumbersBatch = dynamic(
-  () => import("./batch/page-numbers-batch").then((m) => m.PageNumbersBatch),
+  lazyPart(() =>
+    import("./batch/page-numbers-batch").then((m) => m.PageNumbersBatch),
+  ),
   {
     loading: () => (
       <div
@@ -124,7 +129,9 @@ const batch = (props: SinglePdfBatch) => <PageNumbersBatch {...props} />;
  * imported, so this chunk does not carry the frame module).
  */
 const PageNumbersPreview = dynamic(
-  () => import("./page-numbers-preview").then((m) => m.PageNumbersPreview),
+  lazyPart(() =>
+    import("./page-numbers-preview").then((m) => m.PageNumbersPreview),
+  ),
   {
     loading: () => (
       <div aria-hidden className="grid grid-cols-2 gap-3">
@@ -180,30 +187,40 @@ export function PageNumbersEditor({
   // format is typed text and is never kept; Start on page and First number
   // belong to one document and are never kept either.
   const [kept] = useState(() => recallOptions("page-numbers"));
+  // "Number more files" under a finished batch: its sequence goes on
+  // here when the next file comes alone.
+  const [carry] = useState(numberingCarry);
+  useEffect(() => keepCarry(null), []);
   const [format, setFormat] = useState<string>(
-    kept.format ?? DEFAULT_PAGE_NUMBER_FORMAT,
+    carry?.format ?? kept.format ?? DEFAULT_PAGE_NUMBER_FORMAT,
   );
   const [position, setPosition] = useState<StampPosition>(
-    kept.position ?? DEFAULT_POSITION,
+    carry?.position ?? kept.position ?? DEFAULT_POSITION,
   );
   const [startPage, setStartPage] = useState(1);
-  const [startAt, setStartAt] = useState(1);
+  const [startAt, setStartAt] = useState(carry?.startAt ?? 1);
   const [fontSize, setFontSize] = useState(11);
   const [margin, setMargin] = useState<PageNumberMargin>("medium");
-  const [moreOpen, setMoreOpen] = useState(false);
-  const [skipCover, setSkipCover] = useState(false);
+  // Open when a setting inside it was carried on, so it is not out of sight.
+  const [moreOpen, setMoreOpen] = useState(
+    Boolean(carry?.facing || carry?.skipCover),
+  );
+  const [skipCover, setSkipCover] = useState(carry?.skipCover ?? false);
   const [skipLast, setSkipLast] = useState(0);
-  const [facing, setFacing] = useState(false);
+  const [facing, setFacing] = useState(carry?.facing ?? false);
   const [font, setFont] = useState<StampFontFamily>("helvetica");
   const [bold, setBold] = useState(false);
+  const [italic, setItalic] = useState(false);
   const [inkHex, setInkHex] = useState(DEFAULT_INK_HEX);
-  const [style, setStyle] = useState<NumberStyle>("pages");
-  const [batesPrefix, setBatesPrefix] = useState("");
-  const [batesDigits, setBatesDigits] = useState(DEFAULT_BATES_DIGITS);
-  const [boxed, setBoxed] = useState(false);
+  const [style, setStyle] = useState<NumberStyle>(carry?.style ?? "pages");
+  const [batesPrefix, setBatesPrefix] = useState(carry?.prefix ?? "");
+  const [batesDigits, setBatesDigits] = useState(
+    carry?.digits ?? DEFAULT_BATES_DIGITS,
+  );
+  const [boxed, setBoxed] = useState(carry?.boxed ?? false);
   const [boxHex, setBoxHex] = useState(DEFAULT_BOX_HEX);
   const [boxOpacity, setBoxOpacity] = useState(100);
-  const [numeral, setNumeral] = useState<Numeral>("arabic");
+  const [numeral, setNumeral] = useState<Numeral>(carry?.numeral ?? "arabic");
   const [frontOn, setFrontOn] = useState(false);
   const [frontPages, setFrontPages] = useState(3);
   const [frontNumeral, setFrontNumeral] = useState<Numeral>("roman");
@@ -215,6 +232,10 @@ export function PageNumbersEditor({
   // What came back from the last visit and is still in use — said on screen,
   // with a way back to the defaults the tool page describes.
   const carried = [
+    carry &&
+      startAt > 1 &&
+      startAt === carry.startAt &&
+      `First number ${startAt}`,
     kept.position && kept.position !== DEFAULT_POSITION
       ? position === kept.position && POSITION_LABELS[position]
       : null,
@@ -227,6 +248,14 @@ export function PageNumbersEditor({
   const useDefaults = () => {
     setPosition(DEFAULT_POSITION);
     setFormat(DEFAULT_PAGE_NUMBER_FORMAT);
+    if (carry) {
+      setStyle("pages");
+      setStartAt(1);
+      setNumeral("arabic");
+      setFacing(false);
+      setSkipCover(false);
+      setBoxed(false);
+    }
   };
 
   // The template actually drawn: the typed or preset one, or the Bates
@@ -341,6 +370,7 @@ export function PageNumbersEditor({
     font,
     // Regular is passed as nothing, so an untouched run is as before.
     ...(bold ? { weight: "bold" as const } : {}),
+    ...(italic ? { italic } : {}),
     ...numbering,
     ...(listed.trim() ? { pageList: listed } : {}),
     // The default ink is passed as nothing at all, so an untouched run
@@ -374,10 +404,36 @@ export function PageNumbersEditor({
   };
 
   if (result) {
+    // A Bates run says where it ended, which numbers inside its range a
+    // page list left out, and what the next file starts at.
+    const bates = (n: number) =>
+      previewPageNumber(template, n, plan.total, "arabic", pdf.pageCount);
+    const range = (from: number, to: number) =>
+      from === to ? bates(from) : `${bates(from)} to ${bates(to)}`;
+    const first = plan.stamps[0]!.n;
+    const missing = plan.total - first + 1 - numberedCount;
+    const gaps = plan.stamps.flatMap(({ n }, i) => {
+      const after = plan.stamps[i - 1]?.n ?? n;
+      return n - after > 1 ? [[after + 1, n - 1] as const] : [];
+    });
+    const left =
+      gaps.length === 0
+        ? ""
+        : gaps.length === 1
+          ? ` (${range(...gaps[0]!)} ${missing === 1 ? "is" : "are"} on no page)`
+          : ` (${missing} numbers between them are on no page)`;
+    const span =
+      style === "bates"
+        ? `${range(first, plan.total)}${left}, next ${bates(plan.total + 1)} · `
+        : "";
     return (
       <ResultPanel
         title="Page numbers added"
-        summary={`${numberedCount} page${numberedCount === 1 ? "" : "s"} numbered · ${formatBytes(result.byteLength)}`}
+        summary={
+          <span className="wrap-anywhere">
+            {`${numberedCount} page${numberedCount === 1 ? "" : "s"} numbered · ${span}${formatBytes(result.byteLength)}`}
+          </span>
+        }
         onReset={onReset}
         output={outputFile(result, numberedOutputName(pdf.file.name))}
         onAdjust={reset}
@@ -420,7 +476,7 @@ export function PageNumbersEditor({
       <RunnerSection
         title="Format"
         aside={
-          <span className="border-line bg-wash text-muted rounded-tag border px-2.5 py-1 text-xs">
+          <span className="border-line bg-wash text-muted rounded-tag border px-2.5 py-1 text-xs wrap-anywhere">
             Preview: <span className="text-accent">{preview || "—"}</span>
           </span>
         }
@@ -504,7 +560,7 @@ export function PageNumbersEditor({
                 label="First number"
                 value={startAt}
                 min={0}
-                max={99999}
+                max={FIRST_NUMBER_MAX}
                 onChange={setStartAt}
               />
             </div>
@@ -658,6 +714,7 @@ export function PageNumbersEditor({
             }))}
           />
           <CheckboxField label="Bold" checked={bold} onChange={setBold} />
+          <CheckboxField label="Italic" checked={italic} onChange={setItalic} />
         </div>
         <ColorField label="Color" value={inkHex} onChange={setInkHex} />
       </MoreOptions>

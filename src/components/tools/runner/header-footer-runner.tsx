@@ -64,6 +64,7 @@ import {
   TokenButtons,
 } from "./stamp-controls";
 import type { LoadedPdf } from "./use-single-pdf";
+import { lazyPart } from "../lazy-part";
 
 /**
  * The three boxes each band offers, in order. Each box's name is its band and
@@ -88,7 +89,9 @@ export const TOKENS = [
  * fetched only when they arrive — never with a visit to this page.
  */
 const HeaderFooterBatch = dynamic(
-  () => import("./batch/header-footer-batch").then((m) => m.HeaderFooterBatch),
+  lazyPart(() =>
+    import("./batch/header-footer-batch").then((m) => m.HeaderFooterBatch),
+  ),
   {
     loading: () => (
       <div
@@ -105,7 +108,9 @@ const batch = (props: SinglePdfBatch) => <HeaderFooterBatch {...props} />;
  * editor, so a visit that never brings a file never downloads it.
  */
 const HeaderFooterPreview = dynamic(
-  () => import("./header-footer-preview").then((m) => m.HeaderFooterPreview),
+  lazyPart(() =>
+    import("./header-footer-preview").then((m) => m.HeaderFooterPreview),
+  ),
   {
     // Nothing while it loads: PreviewRoom below keeps its room.
     loading: () => null,

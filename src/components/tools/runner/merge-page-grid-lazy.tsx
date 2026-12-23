@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import type { MergePageGridProps } from "./merge-page-grid";
+import { lazyPart } from "../lazy-part";
 
 /**
  * Merge PDF's Arrange pages grid as a lazy chunk: the tiles, the thumbnail
@@ -9,7 +10,9 @@ import type { MergePageGridProps } from "./merge-page-grid";
  * page, so a merge of whole files never pays for them.
  */
 export const LazyMergePageGrid = dynamic<MergePageGridProps>(
-  () => import("./merge-page-grid").then(({ MergePageGrid }) => MergePageGrid),
+  lazyPart(() =>
+    import("./merge-page-grid").then(({ MergePageGrid }) => MergePageGrid),
+  ),
   {
     loading: () => (
       <div

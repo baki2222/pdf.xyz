@@ -50,9 +50,13 @@ import { FONT_PACKS, UNSUPPORTED_SCRIPTS } from "@/lib/pdf/font-packs";
  *    WinAnsi is drawn with the form's Helvetica (and asserted so); a field
  *    whose text is not gets a face from embedDrawingFont, its /DA pointed at
  *    that face and the face listed in /DR. A value no shipped face can draw
- *    (right to left, no face, two faces in one field) is "invalid" for THAT
- *    field with the font module's message, and the rest are still filled
- *    (forms-unicode.test.ts renders the saved file). What was true before:
+ *    (right to left, no face) is "invalid" for THAT field with the font
+ *    module's message, and the rest are still filled (forms-unicode.test.ts
+ *    renders the saved file). Two faces in one field were refused too, and
+ *    marks were drawn with no offset, until 2026-12-23: form-field-text.ts
+ *    now sets each run in its own face, every glyph where the shaper puts it
+ *    (form-field-text.test.ts, e2e/fill-forms-mixed-text.spec.ts). No shipped
+ *    face holds an Arabic or Hebrew letter. What was true before that:
  *    assertFormFieldTextDrawable (src/lib/pdf/unicode-font.ts) ran
  *    over every string value sent when "Fill form" is pressed. Since audit #15
  *    (2026-11-06) the runner sends only values the person CHANGED
@@ -175,7 +179,7 @@ const content: ToolContent = {
     },
     {
       q: "Can I type accented letters or other alphabets into the fields?",
-      a: `Yes. Western accented letters such as é, ñ, ü and ß use the form's own font. Other Latin letters such as Polish ł or Czech č, and ${FIELD_SCRIPTS} text, are drawn with a matching Noto font that your browser downloads from pdf.xyz the first time, and the font is saved inside the PDF so the answer shows in other PDF readers too. In scripts that join letters, such as Bengali and Devanagari, some joined letters may be drawn with a mark slightly out of place. ${FIELD_RTL_REFUSED} are refused, because lines are set left to right, and so is a script with no shipped font or one field that mixes two downloaded fonts, such as Bengali with Chinese; that field is listed with the reason and left as it was, and nothing becomes a question mark. The saved font holds only the letters you typed, so if you later change that answer in another PDF reader, it may need its own font for new letters. Only the answers you change are checked, and text the form already held keeps its value. If the form asks readers to redraw its fields, its other answers are drawn as well, so readers show them as drawn here.`,
+      a: `Yes. Western accented letters such as é, ñ, ü and ß use the form's own font. Other Latin letters such as Polish ł or Czech č, and ${FIELD_SCRIPTS} text, are drawn with a matching Noto font that your browser downloads from pdf.xyz the first time, and the font is saved inside the PDF so the answer shows in other PDF readers too. Bengali and Devanagari letters are joined, with their marks in place, and one field can mix alphabets, such as Bengali with Chinese; it then downloads and saves a font for each. ${FIELD_RTL_REFUSED} are refused, because the fonts here have no letters for them, and so is any other script with no shipped font; that field is listed with the reason and left as it was, and nothing becomes a question mark. The saved font holds only the letters you typed, so if you later change that answer in another PDF reader, it may need its own font for new letters. Only the answers you change are checked, and text the form already held keeps its value. If the form asks readers to redraw its fields, its other answers are drawn as well, so readers show them as drawn here.`,
     },
     {
       q: "Does it work with XFA or Adobe LiveCycle forms?",

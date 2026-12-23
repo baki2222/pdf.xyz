@@ -33,6 +33,11 @@ import {
   tiffRasterRgba,
   tiffRefusal,
 } from "../../src/lib/pdf/tiff";
+import {
+  assembleTiff,
+  encodeTiffBilevel,
+  type EncodedTiffPage,
+} from "../../src/lib/pdf/tiff-encode";
 import { tiffFixture, tiffOf } from "../../src/tests/tiff-fixtures";
 import {
   KB,
@@ -1982,6 +1987,60 @@ export const CASES: Record<string, ToolCase> = {
       expect((await pdfPageTexts(buf))[0]).toContain("E2E-EDIT-MARK");
     },
     control: async (ctx) => input(ctx, "revise.pdf"),
+  },
+
+  "pdf-to-tiff": {
+    kind: "pdf-to-tiff",
+    artifact: "tiff",
+    run: async (ctx) => {
+      await uploadTextPdf(ctx, "plate.pdf", { pages: 2 });
+      return runAndDownload(
+        ctx,
+        /convert 2 pages/i,
+        /tiff ready, 2 pages/i,
+        /^download tiff$/i,
+      );
+    },
+    assert: async (buf) => {
+      expectMagic(buf, "tiff");
+      const bytes = new Uint8Array(buf);
+      const pages = readTiffPages("out.tif", bytes);
+      expect(pages, "one TIFF page per page").toHaveLength(2);
+      for (const page of pages) {
+        expect([page.width, page.height, page.dpi?.x]).toEqual([
+          1333, 1000, 300,
+        ]);
+        const rgba = tiffRasterRgba(
+          await decodeTiffPage("out.tif", bytes, page),
+        );
+        let ink = 0;
+        for (let i = 0; i < rgba.length; i += 4) if (rgba[i]! < 128) ink++;
+        expect(ink / (rgba.length / 4), PAGE_DRAWN).toBeGreaterThan(0.1);
+      }
+    },
+    // A TIFF of one page of the two, and two pages with nothing drawn.
+    control: async () => {
+      const sheet = (black: boolean): EncodedTiffPage => {
+        const plane = new Uint8Array(1333 * 1000).fill(255);
+        if (black) plane.fill(0, 0, plane.length / 2);
+        const strip = encodeTiffBilevel(plane, 1333, 1000, 128);
+        return {
+          mode: "bw",
+          width: 1333,
+          height: 1000,
+          dpi: 300,
+          rowsPerStrip: 1000,
+          strips: [strip.byteLength],
+          data: new Blob([strip as BlobPart]),
+        };
+      };
+      const file = async (pages: EncodedTiffPage[]) =>
+        Buffer.from(await assembleTiff(pages).arrayBuffer());
+      return [
+        await file([sheet(true)]),
+        await file([sheet(false), sheet(false)]),
+      ];
+    },
   },
 
   "extract-images": {
@@ -4719,6 +4778,8 @@ export const PROOF_LIMITS: Record<string, string> = {
     "Only the default resolution. The default case renders a single page; the option variant (VARIANTS: pages 1 and 3 of 3, Grayscale) renders a two-image ZIP of one-component JPEGs. Other DPI presets, and colour JPEGs in a ZIP, are not exercised in a real browser. src/components/tools/runner/pdf-to-image-chain.test.tsx drives the same runner and the real rasterizePdf at Print in jsdom, but for PNG output only, so the JPEG encoder at those presets is not exercised anywhere.",
   "pdf-to-png":
     "Only the default resolution, single page — the option variant (VARIANTS: page 2 of 3, Grayscale) is a single page too. Other DPI presets and the multi-page ZIP branch are not exercised in a real browser. src/components/tools/runner/pdf-to-image-chain.test.tsx covers Print in jsdom through the real rasterizePdf: an A2 page and an ARCH D page are capped at 5,000 px and the note names the DPI of the downloaded pixels, while Letter stays at 2550 x 3300 with no note, both as a single PNG and as a ZIP. It uses pdfjs's legacy build, a render that paints nothing, and a stub encoder that writes the canvas size, so it proves pixel dimensions and the note, not pixel content.",
+  "pdf-to-tiff":
+    "Colour at the default resolution, two pages of blocks and text in one TIFF. e2e/pdf-to-tiff.spec.ts compares every pixel of colour, Grayscale and Black & white with the PNG of the same page (text, a photo, a turned page, a cropped page, a wider page), and reads the ZIP of one TIFF per page. Fine and Finest, and a page over the pixel limit, are not exercised in a real browser there.",
   "extract-images":
     "Only a single opaque Flate-coded RGB image. JPEG 2000, JBIG2, CCITT, CMYK and 16-bit images, with a JPEG control, are proven through the served page, on downloaded pixels, in e2e/extract-images-codecs.spec.ts. Transparency (/SMask, /Mask, the PNG's alpha), palette (Indexed) images, inline-image disclosure and the saved-without-transparency caveat are covered only by unit tests — src/lib/pdf/extract-images.test.ts and src/components/tools/runner/extract-images-runner.test.tsx — not by this browser proof.",
   "grayscale-pdf":

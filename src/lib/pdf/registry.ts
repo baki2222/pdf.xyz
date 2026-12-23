@@ -19,6 +19,7 @@ export type RunnerKind =
   | "markdown-to-pdf"
   | "image-to-pdf"
   | "pdf-to-image"
+  | "pdf-to-tiff"
   | "page-numbers"
   | "watermark"
   | "header-footer"
@@ -57,6 +58,9 @@ const RUNNERS: Record<string, RunnerKind> = {
   "png-to-pdf": "image-to-pdf",
   "pdf-to-jpg": "pdf-to-image",
   "pdf-to-png": "pdf-to-image",
+  // Its own kind: one file holds every page, and the writer, limits and
+  // choices are its own (2026-12-23).
+  "pdf-to-tiff": "pdf-to-tiff",
   "page-numbers": "page-numbers",
   "watermark-pdf": "watermark",
   "header-footer": "header-footer",
@@ -116,6 +120,7 @@ export const PDFJS_READER_KINDS: ReadonlySet<RunnerKind> = new Set<RunnerKind>([
   "pdf-to-text",
   "pdf-to-markdown",
   "pdf-to-image",
+  "pdf-to-tiff",
   "view",
 ]);
 

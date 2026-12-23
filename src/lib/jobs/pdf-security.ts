@@ -146,11 +146,11 @@ export interface ProtectPdfOptions {
 
 /**
  * {@link PdfPermissions}, spelled out here so `/privacy`'s options walk (which
- * reads only same-file types) can see that every permission is a boolean and
- * no free text. The two are held equal both ways at compile time below.
+ * reads only same-file types) can see that every permission is a boolean (or,
+ * for printing, the one word "low") and no free text. The two are held equal both ways at compile time below.
  */
 export interface ProtectPdfPermissions {
-  print: boolean;
+  print: boolean | "low";
   copy: boolean;
   modify: boolean;
   annotate: boolean;
@@ -312,7 +312,8 @@ export function parseProtectPdfOptions(
 
 /**
  * Parse `options.permissions`: absent ⇒ all allowed; otherwise an object of
- * known keys with boolean values, missing keys allowed. Two combinations are
+ * known keys with boolean values (printing also takes "low"), missing keys
+ * allowed. Two combinations are
  * refused rather than written as flags no reader applies: accessibility off
  * (qpdf ignores it for AES) and forms off while comments are on (the annotate
  * bit grants form filling). See `./pdf-permissions`.
@@ -334,9 +335,13 @@ function parsePermissions(raw: unknown): ParseResult<PdfPermissions> {
         "options.permissions",
       );
     }
+    if (key === "print" && value === "low") {
+      out.print = "low";
+      continue;
+    }
     if (typeof value !== "boolean") {
       return invalid(
-        `\`options.permissions.${key}\` must be a boolean.`,
+        `\`options.permissions.${key}\` must be a boolean${key === "print" ? ' or "low"' : ""}.`,
         `options.permissions.${key}`,
       );
     }

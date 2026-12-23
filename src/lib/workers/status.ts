@@ -210,6 +210,17 @@ export interface WorkerStatus {
    */
   htmlAdBlock?: boolean;
   /**
+   * Protect PDF writes low quality printing (audit protect-pdf#4): the panel
+   * and the batch offer the choice only while this is true.
+   */
+  protectLowPrint?: boolean;
+  /**
+   * HTML to PDF and Webpage to PDF take the large margin and "Wait before
+   * printing" (audit html-to-pdf#6): the panel offers both only while this
+   * is true.
+   */
+  htmlPrintWait?: boolean;
+  /**
    * PDF to PDF/A carries fields with brackets or accents (audit wave 2
    * pdf-to-pdfa#3): the panel's notes state the wider rule only when true.
    */
@@ -434,6 +445,10 @@ export function buildWorkerStatus(
     workerObserved === true && workerRequestSignatureLabels === true;
   const htmlAdBlock =
     workerObserved === true && workerPanelFlags.htmlAdBlock === true;
+  const protectLowPrint =
+    workerObserved === true && workerPanelFlags.protectLowPrint === true;
+  const htmlPrintWait =
+    workerObserved === true && workerPanelFlags.htmlPrintWait === true;
   const pdfaUnicodeDocInfo =
     workerObserved === true && workerPanelFlags.pdfaUnicodeDocInfo === true;
   const sheetPageSetupAnyFormat =
@@ -474,6 +489,8 @@ export function buildWorkerStatus(
       ocrOwnerPassword,
       requestSignatureLabels,
       htmlAdBlock,
+      protectLowPrint,
+      htmlPrintWait,
       pdfaUnicodeDocInfo,
       sheetPageSetupAnyFormat,
       pptExportOptions,
@@ -508,6 +525,8 @@ export function buildWorkerStatus(
       ocrOwnerPassword,
       requestSignatureLabels,
       htmlAdBlock,
+      protectLowPrint,
+      htmlPrintWait,
       pdfaUnicodeDocInfo,
       sheetPageSetupAnyFormat,
       pptExportOptions,
@@ -544,6 +563,8 @@ export function buildWorkerStatus(
     ocrOwnerPassword,
     requestSignatureLabels,
     htmlAdBlock,
+    protectLowPrint,
+    htmlPrintWait,
     pdfaUnicodeDocInfo,
     sheetPageSetupAnyFormat,
     pptExportOptions,

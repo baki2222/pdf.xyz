@@ -51,7 +51,7 @@ export const HTML_ORIENTATIONS: readonly {
   { id: "landscape", label: "Landscape" },
 ];
 
-export type HtmlMargin = "none" | "small" | "normal";
+export type HtmlMargin = "none" | "small" | "normal" | "large";
 export const HTML_MARGINS: readonly {
   id: HtmlMargin;
   label: string;
@@ -61,7 +61,21 @@ export const HTML_MARGINS: readonly {
   { id: "none", label: "None", inches: 0 },
   { id: "small", label: "Small", inches: 0.2 },
   { id: "normal", label: "Normal", inches: 0.4 },
+  // Audit html-to-pdf#6. An image built before it refuses it with a field
+  // error (`oneOf`), so the panel offers it only on a worker that proves
+  // `htmlPrintWait` (one flag for this and `waitSeconds` below).
+  { id: "large", label: "Large", inches: 1 },
 ];
+
+/** The most seconds "Wait before printing" may ask for (audit html-to-pdf#6). */
+export const HTML_WAIT_MAX_SECONDS = 5;
+/** The wait's own name in the panel. */
+export const HTML_WAIT_LABEL = "Wait before printing";
+/** The waits the panel lists: none, then each whole second. */
+export const HTML_WAIT_CHOICES: readonly number[] = Array.from(
+  { length: HTML_WAIT_MAX_SECONDS + 1 },
+  (_, seconds) => seconds,
+);
 
 /** The screen the page is laid out for. `auto` = the paper's own width. */
 export type HtmlViewport =
@@ -98,6 +112,14 @@ export interface HtmlRenderOptions {
   viewport: HtmlViewport;
   /** One page as tall as the content, instead of paper-sized pages. */
   onePage: boolean;
+  /**
+   * Whole seconds of REAL time the loaded page is left running before it is
+   * measured and printed, 0 to {@link HTML_WAIT_MAX_SECONDS}. A page's own
+   * timers need none of it: the renderer already gives every page ten seconds
+   * on a clock that does not wait. It is for work that takes real time, such
+   * as drawing done frame by frame or in a background worker.
+   */
+  waitSeconds: number;
 }
 
 export const DEFAULT_HTML_RENDER_OPTIONS: HtmlRenderOptions = {
@@ -106,6 +128,7 @@ export const DEFAULT_HTML_RENDER_OPTIONS: HtmlRenderOptions = {
   margin: "normal",
   viewport: "auto",
   onePage: false,
+  waitSeconds: 0,
 };
 
 /**
@@ -123,7 +146,10 @@ export const HTML_START_VIEWPORT: Readonly<
   Record<"file" | "site", HtmlViewport>
 > = { file: "auto", site: "desktop" };
 
-/** True when `options` asks for nothing beyond the job as it always ran. */
+/**
+ * True when `options` asks for nothing beyond the PRINT as it always was.
+ * `waitSeconds` is not read: it changes when the page is printed, never how.
+ */
 export function isDefaultHtmlRenderOptions(
   options: HtmlRenderOptions,
 ): boolean {
@@ -198,6 +224,18 @@ export function parseHtmlRenderOptions(
   const rawOnePage = options.onePage;
   if (rawOnePage !== undefined && typeof rawOnePage !== "boolean")
     return invalid("`options.onePage` must be a boolean.", "options.onePage");
+  const waitSeconds =
+    options.waitSeconds ?? DEFAULT_HTML_RENDER_OPTIONS.waitSeconds;
+  if (
+    typeof waitSeconds !== "number" ||
+    !Number.isInteger(waitSeconds) ||
+    waitSeconds < 0 ||
+    waitSeconds > HTML_WAIT_MAX_SECONDS
+  )
+    return invalid(
+      `\`options.waitSeconds\` must be a whole number from 0 to ${HTML_WAIT_MAX_SECONDS}.`,
+      "options.waitSeconds",
+    );
   return {
     ok: true,
     value: {
@@ -206,6 +244,7 @@ export function parseHtmlRenderOptions(
       margin: margin.value,
       viewport: viewport.value,
       onePage: rawOnePage === true,
+      waitSeconds,
     },
   };
 }
@@ -324,5 +363,7 @@ export function htmlRenderOptionsBag(
   if (options.margin !== d.margin) bag.margin = options.margin;
   if (options.viewport !== d.viewport) bag.viewport = options.viewport;
   if (options.onePage) bag.onePage = true;
+  if (options.waitSeconds !== d.waitSeconds)
+    bag.waitSeconds = options.waitSeconds;
   return bag;
 }

@@ -40,6 +40,7 @@ import {
   TableExtractNoTablesStep,
   tablesReadySentence,
 } from "./table-extract-findings";
+import { lazyPart } from "./lazy-part";
 
 /**
  * The status slot's reserved height (see `WorkerStatusSlot` and
@@ -104,9 +105,12 @@ export function TableExtractWorkerPanel({ tool }: { tool: Tool }) {
  * the browser from the ZIP already downloaded for Download. Its own chunk
  * (JSZip and a CSV reader with it), fetched when a result arrives.
  */
-const TableExtractPreview = dynamic(() => import("./table-extract-preview"), {
-  loading: () => null,
-});
+const TableExtractPreview = dynamic(
+  lazyPart(() => import("./table-extract-preview")),
+  {
+    loading: () => null,
+  },
+);
 
 const RUN_LABEL = "Extract tables";
 

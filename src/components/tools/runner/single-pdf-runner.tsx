@@ -29,10 +29,14 @@ import {
 } from "./use-single-pdf";
 import { useToolRun } from "./tool-context";
 import { useToolHandoff, type ToolHandoff } from "./use-tool-handoff";
+import { lazyPart } from "../lazy-part";
 
 /** The open editor as its page's "replace" target — fetched with the file. */
-const EditorBox = lazy(() =>
-  import("../replace-boxes").then((m) => ({ default: m.EditorBox })),
+const EditorBox = lazy(
+  lazyPart(
+    () => import("../replace-boxes").then((m) => ({ default: m.EditorBox })),
+    () => null,
+  ),
 );
 
 /** What a tool's batch is handed when two or more PDFs arrive. */

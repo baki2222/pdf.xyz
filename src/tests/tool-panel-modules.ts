@@ -114,7 +114,16 @@ function loaderTarget(
       `${where(sf, call)}: a dynamic() loader this reader cannot follow — write it as () => import("…").then(({ X }) => X)`,
     );
   };
-  const loader = call.arguments[0];
+  let loader = call.arguments[0];
+  // `dynamic(lazyPart(loader, …), …)` (tools/lazy-part.tsx, 2026-12-23): the
+  // part keeps its own failure; the module it loads is still the loader's.
+  if (
+    loader &&
+    ts.isCallExpression(loader) &&
+    ts.isIdentifier(loader.expression) &&
+    loader.expression.text === "lazyPart"
+  )
+    loader = loader.arguments[0];
   if (
     !loader ||
     !(ts.isArrowFunction(loader) || ts.isFunctionExpression(loader))

@@ -151,7 +151,9 @@ describe("the discovery of the files that drive pdf.js's browser build", () => {
     // redact-marked-pages tests), and the order test below runs them all.
     // RAISED 12 -> 13 on 2026-12-06: PDF to JPG/PNG Black & white proves its
     // 1-bit PNG pixel for pixel against a real render (raster-bilevel test).
-    expect(drivers.length).toBeLessThanOrEqual(13);
+    // RAISED 13 -> 14 on 2026-12-23: PDF to TIFF compares every pixel of its
+    // pages with a real render (pdf-to-tiff test).
+    expect(drivers.length).toBeLessThanOrEqual(14);
     // Control: it imports the legacy worker too, but mocks "pdfjs-dist".
     const chain = "src/components/tools/runner/pdf-to-image-chain.test.tsx";
     expect(existsSync(join(ROOT, chain))).toBe(true);

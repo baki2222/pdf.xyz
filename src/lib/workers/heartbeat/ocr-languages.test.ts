@@ -67,6 +67,8 @@ const BEAT: WorkerHeartbeat = {
     pptxParagraphsAndLinks: true,
     sheetPageSetupAnyFormat: true,
     htmlAdBlock: true,
+    protectLowPrint: true,
+    htmlPrintWait: true,
   },
   at: 1_700_000_000_000,
 };

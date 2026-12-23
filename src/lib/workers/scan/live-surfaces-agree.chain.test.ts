@@ -267,6 +267,8 @@ function heartbeat(malwareScan: boolean): WorkerHeartbeat {
       pptxParagraphsAndLinks: true,
       sheetPageSetupAnyFormat: true,
       htmlAdBlock: true,
+      protectLowPrint: true,
+      htmlPrintWait: true,
     },
     at: Date.now(),
   });

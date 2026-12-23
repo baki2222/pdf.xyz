@@ -61,7 +61,14 @@ export const PDF_PERMISSIONS: readonly PdfPermissionInfo[] = [
   { key: "assemble", label: "Inserting, rotating or deleting pages" },
 ] as const;
 
+/** The box under Printing, and what it does (audit protect-pdf#4). */
+export const LOW_PRINT_LABEL = "Low quality only";
+export const LOW_PRINT_NOTE =
+  "Readers may print a rough copy, not a sharp one.";
+
 /** The labels of the switches that are off, in list order. */
 export function restrictedLabels(permissions: PdfPermissions): string[] {
-  return PDF_PERMISSIONS.filter((p) => !permissions[p.key]).map((p) => p.label);
+  return PDF_PERMISSIONS.filter((p) => permissions[p.key] !== true).map(
+    (p) => p.label,
+  );
 }

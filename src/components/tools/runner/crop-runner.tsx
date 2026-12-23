@@ -64,6 +64,7 @@ import { CropDisclosure } from "./crop-disclosure";
 import { usePageImage } from "./use-page-image";
 import { evenPages, oddPages } from "./selection";
 import { pagesInText } from "./page-picker-text";
+import { lazyPart } from "../lazy-part";
 
 const START_MARGIN = 24;
 /**
@@ -130,7 +131,7 @@ type AutoState =
  * fetched only when they arrive — never with a visit to this page.
  */
 const CropBatch = dynamic(
-  () => import("./batch/crop-batch").then((m) => m.CropBatch),
+  lazyPart(() => import("./batch/crop-batch").then((m) => m.CropBatch)),
   {
     loading: () => (
       <div

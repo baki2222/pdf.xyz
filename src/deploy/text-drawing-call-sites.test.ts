@@ -289,6 +289,11 @@ describe("text-drawing call sites", () => {
     // 55 since 2026-12-12 (#430): src/lib/pdf/edit.ts left the set when
     // its dead engine was deleted; the editor's export (editor-export.ts)
     // was already a member. Measured on the merge with main at #424.
+    // 56 since 2026-12-23: src/lib/pdf/form-field-text.ts, which draws a form
+    // answer in the downloaded faces `embedDrawingFont` hands it.
+    // 57 the same day: src/tests/deep-kept-pdf.ts, audit compress-pdf#8's
+    // fixture, one of each thing the deep compression step may lose, drawn
+    // through embedDrawingFont. A real member, not a widened scan.
     // 57 since 2026-12-23, two new members from two branches:
     // src/tests/open-password-chain.ts draws the words of the locked page the
     // password tests convert, through embedDrawingFont, and deck-paragraphs.ts
@@ -297,7 +302,8 @@ describe("text-drawing call sites", () => {
     // 58 on the merge with src/lib/workers/isolate/capability.ts, which
     // draws the start-up proof's page through embedDrawingFont. It is the
     // only file the branch adds that matches a TEXT_API pattern.
-    expect(drawing.length).toBeLessThan(59);
+    // MERGED: 60 with all of the above together.
+    expect(drawing.length).toBeLessThan(61);
   });
 
   it("finds the modules that are known to draw text", () => {

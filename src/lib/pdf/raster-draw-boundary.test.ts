@@ -171,9 +171,13 @@ describe("raster images are drawn through drawRasterImage", () => {
     // Measured 2026-09-27: 31 non-test files import pdf-lib or the boundary;
     // 7 of them embed raster images (five engines, two fixture builders).
     // Bounds catch a corpus that collapsed or stopped filtering — both
-    // invisible to the assertions below.
+    // invisible to the assertions below. The upper one was a typed 200 until
+    // 2026-12-23, when the tools had grown to 201 real users: it held the
+    // catalogue's size. A filter that stopped lets every file through, so the
+    // bound is a share of the files read (205 of 1,778 that day, 12%).
     expect(pdfLibUsers.length).toBeGreaterThan(15);
-    expect(pdfLibUsers.length).toBeLessThan(200);
+    expect(files.length).toBeGreaterThan(1000);
+    expect(pdfLibUsers.length).toBeLessThan(files.length / 4);
     expect(pdfLibUsers.map(([f]) => f)).toContain(BOUNDARY);
     expect(embedders.length).toBeGreaterThanOrEqual(5);
     expect(embedders.length).toBeLessThan(40);

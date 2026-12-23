@@ -28,6 +28,7 @@ import {
   type OcrEngineAvailability,
 } from "../ocr";
 import { OCR_REFUSAL_MESSAGES, OcrEngineRefusal } from "../ocr-engine-errors";
+import { countDigitalSignatures } from "@/lib/pdf/digital-signatures";
 import { attemptAbortedJobError, isAttemptAbort } from "../attempt-abort";
 import {
   processorFail,
@@ -222,6 +223,25 @@ export function createOcrProcessor(deps: OcrProcessorDeps = {}): Processor {
             retryable: false,
           });
         }
+      }
+
+      // A digitally signed PDF (audit ocr-pdf#8). The image's OCRmyPDF does
+      // not look: it adds the text and leaves a signature that no longer
+      // verifies. So a searchable copy of one is made only when the person
+      // asked for exactly that. Here, not in the runner, whose other callers
+      // (PDF to Word, Translate) read the text and deliver no such copy. A
+      // later OCRmyPDF that refuses signed input itself needs its override
+      // flag passed when `signedCopy` is set.
+      if (
+        parsed.value.outputMode !== "text" &&
+        parsed.value.signedCopy !== true &&
+        countDigitalSignatures(input.inputs[0]!.bytes) > 0
+      ) {
+        return processorFail({
+          code: "unprocessable_entity",
+          message: OCR_REFUSAL_MESSAGES.signed,
+          retryable: false,
+        });
       }
 
       // A real runner returns artifacts + safe metadata from ACTUAL recognition, or

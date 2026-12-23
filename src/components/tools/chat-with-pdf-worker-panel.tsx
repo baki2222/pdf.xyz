@@ -61,6 +61,8 @@ import {
   WorkerGate,
   WorkerPanelShell,
 } from "./worker-panel-shell";
+import { lazyPart } from "./lazy-part";
+import { NOTE_DIALOG } from "./lazy-part-dialog";
 
 type AiResultViews = typeof import("./ai-result-views");
 
@@ -71,9 +73,26 @@ type AiResultViews = typeof import("./ai-result-views");
  * that module's: this panel can be in its page's first load, and it needs no
  * tile button.
  */
-const PageZoomDialog = dynamic(() =>
-  import("./runner/page-zoom-dialog").then(
-    ({ PageZoomDialog }) => PageZoomDialog,
+const PageZoomDialog = dynamic(
+  lazyPart(
+    () =>
+      import("./runner/page-zoom-dialog").then(
+        ({ PageZoomDialog }) => PageZoomDialog,
+      ),
+    NOTE_DIALOG,
+  ),
+  { ssr: false },
+);
+
+/**
+ * One press to Summarize PDF; its own chunk, fetched with a chosen file. An
+ * extra: if it does not arrive the chat works as before, so nothing is said.
+ */
+const ChatSummarizeHandoff = dynamic(
+  lazyPart(
+    () =>
+      import("./chat-summarize-handoff").then((m) => m.ChatSummarizeHandoff),
+    () => null,
   ),
 );
 
@@ -576,6 +595,9 @@ function ChatBuilder({
           hint="PDF with selectable text to ask about"
         />
       )}
+      {/* Beside the chip, never in it: the chip draws its children again when
+          its drop target arrives, and a press on the first copy is lost. */}
+      {file && <ChatSummarizeHandoff file={file} busy={busy} />}
 
       {/* Always mounted. Gating this on `transcript.length > 0` inserted the live
           region and its first answer in the same commit to the DOM, and a region

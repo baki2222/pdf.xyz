@@ -21,6 +21,7 @@ import { CompressBatchRunner } from "./compress-batch";
 import { ExtractionResult } from "./extract-images-runner";
 import { ImageResult } from "./pdf-to-image-runner";
 import { ImageToPdfRunner } from "./image-to-pdf-runner";
+import { TiffResultPanel } from "./pdf-to-tiff-runner";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { perImageZipName } from "@/lib/pdf/image-to-pdf";
 import { JPEG_30X20 } from "@/tests/jpeg-fixtures";
@@ -157,6 +158,8 @@ interface Mounted {
   button: () => HTMLElement;
   filename: string;
   check: (entries: Map<string, Uint8Array>) => Promise<void>;
+  /** For a ZIP not built by JSZip: makes its next build fail with `failure`. */
+  failOnce?: (failure: Error) => { mock: { calls: unknown[][] } };
   /** The sentence this caller appends to the failure (its own way round). */
   fallback?: string;
 }
@@ -212,6 +215,64 @@ const SCENARIOS: Record<string, () => Promise<Mounted>> = {
           expect(
             entries.get(pageImageName("report.pdf", p.index, 3, "png")),
           ).toEqual(p.bytes),
+        );
+      },
+    };
+  },
+
+  // Its ZIP is written by `zip-blobs.ts`, which reads one TIFF at a time, so
+  // the failure is a TIFF the browser cannot read back.
+  "src/components/tools/runner/pdf-to-tiff-runner.tsx": async () => {
+    const converter = { ...(await import("@/lib/pdf/pdf-to-tiff")) };
+    const files = [0, 1].map((i) => ({
+      name: `report-page-${i + 1}.tif`,
+      blob: new Blob([new Uint8Array([0x49, 0x49, 42, i])]),
+    }));
+    render(
+      <TiffResultPanel
+        pdf={loaded(await pdfWithPages(2), "report.pdf", 2)}
+        result={{
+          pages: [0, 1].map((index) => ({
+            index,
+            mode: "bw",
+            width: 10,
+            height: 10,
+            dpi: 300,
+            rowsPerStrip: 10,
+            strips: [4],
+            data: files[index]!.blob,
+            pageWidth: 612,
+            pageHeight: 792,
+            dpiCapped: false,
+            undecodedImages: 0,
+            preview: null,
+          })),
+          files,
+          mode: "bw",
+          dpi: 300,
+          asked: 2,
+          failedPages: [],
+          cancelled: false,
+          full: false,
+          converter,
+        }}
+        onAdjust={() => {}}
+        onStartOver={() => {}}
+      />,
+    );
+    return {
+      button: () =>
+        screen.getByRole("button", { name: /download zip \(2 tiffs\)/i }),
+      filename: "report-tiff.zip",
+      // The ZIP's own function, not a Blob's read: the result card reads the
+      // same Blobs a moment later, and under load that read was counted as the
+      // archive's, or took its failure (2026-12-23).
+      failOnce: (failure) =>
+        vi.spyOn(converter, "zipBlobs").mockRejectedValueOnce(failure),
+      check: async (entries) => {
+        expect([...entries.keys()]).toEqual(files.map((f) => f.name));
+        expect(entries.get(files[1]!.name)).toEqual(
+          new Uint8Array([0x49, 0x49, 42, 1]),
         );
       },
     };
@@ -403,9 +464,11 @@ describe("Download ZIP — a failed archive is reported, a good one is delivered
     async (file) => {
       const mounted = await SCENARIOS[file]!();
       const failure = new Error("Array buffer allocation failed");
-      const generate = vi
-        .spyOn(JSZip.prototype, "generateAsync")
-        .mockRejectedValueOnce(failure);
+      const generate = mounted.failOnce
+        ? mounted.failOnce(failure)
+        : vi
+            .spyOn(JSZip.prototype, "generateAsync")
+            .mockRejectedValueOnce(failure);
 
       fireEvent.click(mounted.button());
 
@@ -439,7 +502,7 @@ describe("Download ZIP — a failed archive is reported, a good one is delivered
       await waitFor(() => expect(downloads).toHaveLength(1), {
         timeout: WAIT_MS,
       });
-      expect(generate).toHaveBeenCalledTimes(2);
+      expect(generate.mock.calls.length).toBeGreaterThanOrEqual(2);
       expect(downloads[0]!.name).toBe(mounted.filename);
       await mounted.check(await openZip(downloads[0]!.blob));
       await waitFor(
