@@ -16,10 +16,11 @@ import {
 import * as fontkit from "fontkit";
 import { describe, expect, it } from "vitest";
 import { renderPdfPages, type RenderedPage } from "@/tests/pdf-render";
-import { letterClusters } from "./form-field-text";
+import { embedFieldFaces, letterClusters } from "./form-field-text";
 import { applyFormValues } from "./forms";
 import { fontPack } from "./font-packs";
 import { readNotoTtf } from "./noto-source";
+import { embedDrawingFont } from "./unicode-font";
 
 /**
  * Audit fill-forms#6, second half (2026-12-23): one field that mixes the
@@ -184,8 +185,11 @@ interface Shaper {
   };
 }
 const shaperFor = (id: "bengali") =>
-  (fontkit as unknown as { create(b: Uint8Array): Shaper }).create(
-    readNotoTtf(fontPack(id)),
+  Object.assign(
+    (fontkit as unknown as { create(b: Uint8Array): Shaper }).create(
+      readNotoTtf(fontPack(id)),
+    ),
+    { placesGlyphs: true },
   );
 
 describe("the shaper (patches/fontkit@2.0.4.patch)", () => {
@@ -222,6 +226,40 @@ describe("the shaper (patches/fontkit@2.0.4.patch)", () => {
       }),
     );
     expect(got).toEqual(WANT);
+  });
+
+  /**
+   * Review finding (2026-12-23): the patch first applied to every caller. A
+   * tool that stamps text (Watermark, Text to PDF) draws each glyph at its
+   * plain advance, so the mark it split off "certificate" and "party" landed
+   * beside its letter. Only a field's own faces ask for the patched rules; the
+   * ids below are unpatched fontkit 2.0.4's, read from the package itself.
+   */
+  it("leaves the shapes alone for a tool that draws at plain advances", async () => {
+    const PLAIN: Record<string, number[]> = {
+      সার্টিফিকেট: [55, 59, 60, 132, 35, 406, 353, 46, 398, 25, 35],
+      পার্টি: [45, 59, 60, 132, 35, 406],
+      রবীন্দ্রনাথ: [51, 47, 61, 349, 224, 324, 279, 44, 59, 41],
+    };
+    const words = Object.keys(PLAIN);
+    const idsIn = (font: unknown) => {
+      const shaper = (font as { embedder: { font: Shaper } }).embedder.font;
+      return Object.fromEntries(
+        words.map((w) => [w, shaper.layout(w).glyphs.map((g) => g.id)]),
+      );
+    };
+    const stamping = await PDFDocument.create();
+    expect(idsIn(await embedDrawingFont(stamping, words))).toEqual(PLAIN);
+    // Control: a form field's face is asked for the other shapes, alone or
+    // beside a second face.
+    for (const beside of [[], ["王"]]) {
+      const filling = await PDFDocument.create();
+      const faces = await embedFieldFaces(filling, [...words, ...beside]);
+      expect(faces).toHaveLength(1 + beside.length);
+      const bengali = faces.find((f) => f.covers("প"))!;
+      for (const word of words)
+        expect(idsIn(bengali.font)[word], word).not.toEqual(PLAIN[word]);
+    }
   });
 });
 
@@ -487,6 +525,7 @@ describe("choices", () => {
   async function choiceForm(
     kind: "dropdown" | "list",
     prior?: { value: string },
+    options: readonly (readonly [string, string])[] = OPTIONS,
   ): Promise<Uint8Array> {
     const doc = await PDFDocument.create();
     const page = doc.addPage([PAGE.width, PAGE.height]);
@@ -502,7 +541,7 @@ describe("choices", () => {
     field.acroField.dict.set(
       PDFName.of("Opt"),
       doc.context.obj(
-        OPTIONS.map((pair) => pair.map((s) => PDFHexString.fromText(s))),
+        options.map((pair) => pair.map((s) => PDFHexString.fromText(s))),
       ),
     );
     field.acroField.setDefaultAppearance("/Helv 0 Tf 0 g");
@@ -548,4 +587,59 @@ describe("choices", () => {
       .acroField.dict.lookup(PDFName.of("V"));
     expect((v as PDFHexString).decodeText()).toBe("BD");
   });
+
+  /**
+   * Review finding (2026-12-23): the untouched choice was drawn by SELECTING
+   * it again by its name. With two options of one name that stored the first
+   * one's value, and a value outside the list made a fixed dropdown editable
+   * or left a list box's form asking to be redrawn. Drawing changes no data.
+   */
+  const TWINS = [
+    ["101", "Dhaka"],
+    ["102", "Dhaka"],
+    ["103", "Sylhet"],
+  ] as const;
+  const BENGALI_TWINS = [
+    ["101", "ঢাকা"],
+    ["102", "ঢাকা"],
+  ] as const;
+  it.each([
+    ["dropdown", "a name two options share", "102", TWINS],
+    ["list", "a name two options share", "102", TWINS],
+    ["dropdown", "a Bengali name two options share", "102", BENGALI_TWINS],
+    ["list", "a Bengali name two options share", "102", BENGALI_TWINS],
+    ["dropdown", "a value outside its options", "9", TWINS],
+    ["list", "a value outside its options", "9", TWINS],
+  ] as const)(
+    "an untouched %s with %s is drawn and keeps its data",
+    async (kind, _, value, options) => {
+      const form = await choiceForm(kind, { value }, options);
+      const dataOf = async (bytes: Uint8Array) => {
+        const doc = await PDFDocument.load(bytes);
+        const { dict } = doc.getForm().getField("f").acroField;
+        return ["V", "I", "Ff", "Opt"].map((key) =>
+          String(dict.lookup(PDFName.of(key))),
+        );
+      };
+      const before = await dataOf(form);
+      expect(before[0]).toBe(String(PDFHexString.fromText(value)));
+      const { bytes } = await applyFormValues(form, { other: "王" });
+      expect(await dataOf(bytes)).toEqual(before);
+      const doc = await PDFDocument.load(bytes);
+      const normal = doc
+        .getForm()
+        .getField("f")
+        .acroField.getWidgets()[0]!
+        .getAppearances()!.normal as PDFRawStream;
+      const ops = new TextDecoder().decode(decodePDFRawStream(normal).decode());
+      // The name in the form's Helvetica, or in an embedded face's glyph ids.
+      const name = options.find(([v]) => v === value)?.[1] ?? value;
+      const inLatin = Buffer.from(kind === "list" ? options[0][1] : name);
+      if (options === BENGALI_TWINS)
+        expect(ops).toMatch(/<[0-9A-F]+>[^\]]*\] TJ/);
+      else expect(ops).toContain(`<${inLatin.toString("hex").toUpperCase()}>`);
+      const flag = PDFName.of("NeedAppearances");
+      expect(doc.getForm().acroForm.dict.has(flag)).toBe(false);
+    },
+  );
 });

@@ -12,7 +12,7 @@ overrides:
   sharp@<0.35.5: ^0.35.5
 
 patchedDependencies:
-  fontkit@2.0.4: 9bd7ea400963269e8e8e934527a8a97bdd6b54ec2885cce11052ff566b1ce5e8
+  fontkit@2.0.4: 5c138377bba93a4762665ab1a79b348dae5201b1a7124ab6a706d003e933267f
   pdf-lib@1.17.1: 4faa245aaf7ae15992dfc8cae44444e4b35246c84569cca78000bbfc6a73a6c3
 
 importers:
@@ -27,7 +27,7 @@ importers:
         version: 2.1.1
       fontkit:
         specifier: ^2.0.4
-        version: 2.0.4(patch_hash=9bd7ea400963269e8e8e934527a8a97bdd6b54ec2885cce11052ff566b1ce5e8)
+        version: 2.0.4(patch_hash=5c138377bba93a4762665ab1a79b348dae5201b1a7124ab6a706d003e933267f)
       geist:
         specifier: ^1.7.2
         version: 1.7.2(next@16.4.5(@babel/core@7.29.7)(@playwright/test@1.61.1)(@types/node@26.0.1)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))
@@ -4811,7 +4811,7 @@ snapshots:
 
   flatted@3.4.2: {}
 
-  fontkit@2.0.4(patch_hash=9bd7ea400963269e8e8e934527a8a97bdd6b54ec2885cce11052ff566b1ce5e8):
+  fontkit@2.0.4(patch_hash=5c138377bba93a4762665ab1a79b348dae5201b1a7124ab6a706d003e933267f):
     dependencies:
       '@swc/helpers': 0.5.15
       brotli: 1.3.3

@@ -77,6 +77,16 @@ function shaperOf(font: PDFFont): Shaper {
   return (font as unknown as { embedder: { font: Shaper } }).embedder.font;
 }
 
+/**
+ * Ask fontkit for the shapes that need every mark at its offset
+ * (patches/fontkit@2.0.4.patch). Only this module draws the offsets: the tools
+ * that stamp text at plain advances never ask, and keep the shapes they had.
+ */
+function placingGlyphs(font: PDFFont): PDFFont {
+  Object.assign(shaperOf(font), { placesGlyphs: true });
+  return font;
+}
+
 /* ------------------------------------------------------------------ *
  *  Letters that belong together, their script, and their face
  * ------------------------------------------------------------------ */
@@ -171,7 +181,8 @@ export async function embedFieldFaces(
   const always = { covers: () => true, signals: () => false };
   let refusal: unknown;
   try {
-    return [{ font: await embedDrawingFont(doc, rawTexts), ...always }];
+    const font = placingGlyphs(await embedDrawingFont(doc, rawTexts));
+    return [{ font, ...always }];
   } catch (error) {
     refusal = error;
   }
@@ -197,7 +208,11 @@ export async function embedFieldFaces(
     // null is "one of them would come out blank".
     const font = await embedDrawingFont(doc, [own.join("")], "sans", pack);
     if (!font) throw refusal;
-    faces.push({ font, covers: (c) => covers(pack, c), signals });
+    faces.push({
+      font: placingGlyphs(font),
+      covers: (c) => covers(pack, c),
+      signals,
+    });
   }
   return faces;
 }

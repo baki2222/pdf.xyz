@@ -280,6 +280,36 @@ function selectChoices(
 }
 
 /**
+ * Draw a choice field nobody answered from its display texts, `shown`, and
+ * change none of its data. Not through `select()`: that looks the option up
+ * by its name again, so the second of two options of one name came back as
+ * the first (review of audit fill-forms#6, 2026-12-23), a value outside the
+ * list made a fixed dropdown editable, and a list box threw on it. The
+ * appearance code reads `/V`, so `/V` holds the display texts while it draws,
+ * and the very object that was there is put back.
+ */
+function drawUntouchedChoice(
+  field: PDFDropdown | PDFOptionList,
+  shown: readonly string[],
+  ink: FieldInk,
+): void {
+  const { dict } = field.acroField;
+  const key = PDFName.of("V");
+  const stored = dict.get(key);
+  try {
+    if (shown.length > 0)
+      dict.set(
+        key,
+        field.doc.context.obj(shown.map((s) => PDFHexString.fromText(s))),
+      );
+    drawIn(field, ink);
+  } finally {
+    if (stored === undefined) dict.delete(key);
+    else dict.set(key, stored);
+  }
+}
+
+/**
  * The text a supplied value makes pdf-lib draw into the field's appearance:
  * a text field's value, a dropdown's chosen display text, and EVERY option of
  * a list box (its appearance lists them all). Checkboxes and radios draw no
@@ -413,11 +443,8 @@ async function settleNeedAppearances(
   }
   try {
     for (const { field, ink, choices } of plan) {
-      if (
-        choices.length > 0 &&
-        (field instanceof PDFDropdown || field instanceof PDFOptionList)
-      )
-        selectChoices(field, choices, ink);
+      if (field instanceof PDFDropdown || field instanceof PDFOptionList)
+        drawUntouchedChoice(field, choices, ink);
       else drawIn(field, ink);
       if (isFaces(ink)) pointDefaultAppearanceAt(doc, form, field, ink);
     }
