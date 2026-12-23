@@ -47,11 +47,23 @@ services:
       # Native deep compression (optional; lossless always works). auto | off.
       PDFXYZ_NATIVE_COMPRESSION: ${PDFXYZ_NATIVE_COMPRESSION:-auto}
     # Long-running drain-then-poll. For a one-shot backlog drain, override with:
-    #   command: ["pnpm", "worker:daemon", "--drain"]
+    #   command: ["node", "--import", "tsx", "scripts/worker-daemon.ts", "--drain"]
     restart: unless-stopped
+    # On `docker compose stop` or a deploy the daemon finishes the job in hand
+    # and takes no other. Docker waits 10 s unless told; a job that needs longer
+    # than this is cut, and another worker runs it again from the start.
+    stop_grace_period: 30s
     # Presence-only readiness probe (exit 0 = drainable, 2 = not configured).
     healthcheck:
-      test: ["CMD", "pnpm", "worker:daemon", "--dry-run-status"]
+      test:
+        [
+          "CMD",
+          "node",
+          "--import",
+          "tsx",
+          "scripts/worker-daemon.ts",
+          "--dry-run-status",
+        ]
       interval: 1m
       timeout: 30s
       retries: 3

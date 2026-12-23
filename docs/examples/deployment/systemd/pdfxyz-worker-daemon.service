@@ -19,12 +19,17 @@ WorkingDirectory=/opt/pdfxyz
 Environment=NODE_ENV=production
 # Contains only server-side PDFXYZ_* provider values. Never commit the real file.
 EnvironmentFile=/etc/pdfxyz/worker.env
-ExecStart=/usr/bin/env pnpm -s worker:daemon
+# Node itself, not `pnpm worker:daemon`: the main process must be the daemon,
+# or the stop signal ends pnpm while the daemon is still finishing its job.
+ExecStart=/usr/bin/env node --import tsx scripts/worker-daemon.ts
 ExecReload=/bin/kill -TERM $MAINPID
 Restart=always
 RestartSec=10s
 TimeoutStopSec=90s
 KillSignal=SIGTERM
+# The signal goes to the daemon alone. The default sends it to every process of
+# the service, so it would also end the engine the running job is waiting for.
+KillMode=mixed
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict

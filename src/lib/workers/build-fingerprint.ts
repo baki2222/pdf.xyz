@@ -153,3 +153,21 @@ export function computeBuildFingerprint(
   }
   return hash.digest("hex").slice(0, FINGERPRINT_LENGTH);
 }
+
+/**
+ * The version in `package.json`, or undefined where it cannot be read. The
+ * same number a package manager puts in `npm_package_version`; the worker
+ * image starts the daemon without one.
+ */
+export function packageVersion(
+  cwd: string = process.cwd(),
+): string | undefined {
+  try {
+    const { version } = JSON.parse(
+      readFileSync(path.join(cwd, "package.json"), "utf8"),
+    ) as { version?: unknown };
+    return typeof version === "string" ? version : undefined;
+  } catch {
+    return undefined;
+  }
+}

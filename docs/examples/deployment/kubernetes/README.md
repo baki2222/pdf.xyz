@@ -12,7 +12,7 @@ repo, and these manifests were not applied in this environment.
 | `configmap.yaml`         | Non-secret runtime defaults and placeholder public origin.                            |
 | `secret.example.yaml`    | Placeholder-only Secret shape; replace values out-of-band or use your secret manager. |
 | `web-deployment.yaml`    | Public web Deployment + Service. No worker provider secrets.                          |
-| `worker-deployment.yaml` | Private secure-worker Deployment. Runs `pnpm worker:daemon`.                          |
+| `worker-deployment.yaml` | Private secure-worker Deployment. Runs `scripts/worker-daemon.ts`.                    |
 | `ops-check-cronjob.yaml` | CronJob that runs `pnpm worker:ops-check --runtime --json` every 5 minutes.           |
 
 ## Apply sequence

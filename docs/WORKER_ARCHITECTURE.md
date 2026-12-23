@@ -283,7 +283,9 @@ back to content-type-derived names when absent.
 plus `--max-ticks`, `--idle-sleep-ms`, `--lease-ms`. `--once` runs a single job
 (smoke test), `--drain` clears the backlog and exits, `--loop` (default) polls
 forever, sleeping when idle, and `--dry-run-status` reports readiness and claims
-nothing. A SIGINT/SIGTERM drains the current tick and exits cleanly. Logging is
+nothing. A SIGINT/SIGTERM drains the current tick, claims nothing more and exits
+cleanly (`daemon/stop-signal.ts`); an idle daemon wakes from its wait and exits at once.
+In the container the signal comes through `tini`, the image's first process. Logging is
 **content-free structured JSON** — run mode, tick counters, an opaque job id/attempt,
 and an error _code_ only; never a filename, byte, object key, URL, option value, or
 secret.
@@ -309,10 +311,11 @@ open password) run there too.
 - **One process per job.** `runner.ts` is the only module that starts it. It is the
   leader of its own process group and is ended by SIGKILL to the group, so pdftotext
   and qpdf end with it. It is ended after a good answer as well. Its helpers are ended
-  first, while it is there to collect them: the container's first process collects none
-  but its own, and each one left would stay in the process table until a restart. A
-  child that crashes or passes the memory limit cannot do that; `docker run --init`
-  covers it.
+  first, while it is there to collect them, so that nothing depends on the container's
+  first process. A child that crashes or passes the memory limit cannot collect its own.
+  Its helpers are handed to the first process, and the worker image's (`tini`) collects
+  them. Where the first process does not, each one stays in the process table until a
+  restart.
 - **Limits**, all in `limits.ts`: 240 s from the hand-over (the figure the PDF to
   PowerPoint page states), a 2 GB V8 heap, 4 GB of resident memory for the child and
   its helpers together, read from `/proc` every 250 ms, and 30 s to start. Start plus wall ends inside the queue's 300 s lease
@@ -376,7 +379,9 @@ independent final images**:
 
 - **`web`** runs `pnpm start` (Next.js). It installs **no** native PDF or OCR engines and
   its layers never reference the worker daemon.
-- **`worker`** runs `pnpm worker:daemon`. In one apt layer it installs **Ghostscript,
+- **`worker`** starts `tini`, which starts `node --import tsx scripts/worker-daemon.ts`
+  (the file `pnpm worker:daemon` runs): no package manager and no shell stands between the
+  stop signal and the daemon. In one apt layer it installs **Ghostscript,
   qpdf, and `mupdf-tools`** for deep compression **and the OCR stack — `ocrmypdf`,
   `tesseract-ocr`, and `tesseract-ocr-eng`** (the OCR engines plus minimal English
   language data; `tesseract-ocr-eng` is listed explicitly because
