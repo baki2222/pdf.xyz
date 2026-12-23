@@ -70,7 +70,8 @@ function change(shown: WorkerStatus, next: WorkerStatus) {
   };
 }
 
-let asking = false;
+/** The check that is asking now, if any: is it still the page's? */
+let asking: (() => boolean) | null = null;
 
 /**
  * Ask for the worker's status again, quietly, until it has settled. Its own
@@ -97,8 +98,8 @@ export async function recheck(page: {
 }): Promise<void> {
   const first = page.shown();
   if (first) page.take(watched(first));
-  if (asking) return;
-  asking = true;
+  if (asking?.()) return;
+  asking = page.live;
   let held = false;
   try {
     for (let asked = 0; asked < RECHECKS + SLOW_RECHECKS; asked++) {
@@ -131,6 +132,6 @@ export async function recheck(page: {
       page.take(rest);
     }
   } finally {
-    asking = false;
+    if (asking === page.live) asking = null;
   }
 }
