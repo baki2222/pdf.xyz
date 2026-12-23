@@ -206,15 +206,69 @@ export function findAll(el: XmlElement, name: string): XmlElement[] {
 }
 
 /**
- * {@link findAll} without the ones inside another of the same name. For a caller
- * that goes on to read each one's whole content: nested ones would be read once
- * per level, and an element nested in its own kind means nothing in any of the
- * files read here.
+ * {@link findAll} without the ones inside another of the same name, for a caller
+ * that goes on to read each one's WHOLE content: nested ones would be read once
+ * per level. What it leaves out may matter: after a tag nobody closed, every later
+ * sibling is nested in it. A caller that needs those reads {@link textsIn}.
  */
 export function findOutermost(el: XmlElement, name: string): XmlElement[] {
   const out: XmlElement[] = [];
   for (const node of nodesUnder(el, (child) => child.name !== name))
     if (isElement(node) && node.name === name) out.push(node);
+  return out;
+}
+
+/**
+ * {@link findAll} with each one's text as {@link textOf} gives it, up to `max`
+ * characters. The tree is gone over once, however deep they are in one another.
+ */
+export function textsIn(
+  el: XmlElement,
+  name: string,
+  max: number,
+): { el: XmlElement; text: string }[] {
+  const out: { el: XmlElement; text: string }[] = [];
+  // Two more than asked for: a space at each end is not part of the text.
+  const cut = max + 2;
+  const join = (a: string, b: string) =>
+    a.length >= cut || b === ""
+      ? a
+      : (a + (a.endsWith(" ") && b[0] === " " ? b.slice(1) : b)).slice(0, cut);
+  interface Open {
+    node: XmlElement;
+    next: number;
+    text: string;
+    /** Is it, or is it inside, one of this name? Nobody asks for other text. */
+    wanted: boolean;
+    found?: { text: string };
+  }
+  const path: Open[] = [{ node: el, next: 0, text: "", wanted: false }];
+  while (path.length > 0) {
+    const here = path[path.length - 1]!;
+    const child = here.node.children[here.next];
+    here.next += 1;
+    if (child === undefined) {
+      path.pop();
+      if (here.found)
+        here.found.text =
+          here.text.length < cut
+            ? here.text.trim().slice(0, max)
+            : here.text.trimStart().slice(0, max);
+      const parent = path[path.length - 1];
+      if (parent?.wanted) parent.text = join(parent.text, here.text);
+    } else if (isElement(child)) {
+      const found = child.name === name ? { el: child, text: "" } : undefined;
+      if (found) out.push(found);
+      path.push({
+        node: child,
+        next: 0,
+        text: "",
+        wanted: here.wanted || found !== undefined,
+        found,
+      });
+    } else if (here.wanted && here.text.length < cut)
+      here.text = join(here.text, child.replace(/\s+/g, " "));
+  }
   return out;
 }
 

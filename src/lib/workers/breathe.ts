@@ -11,19 +11,28 @@
  * because it grows faster than its input wants a better loop, not more turns.
  */
 
+import { throwIfAttemptAborted } from "./attempt-abort";
+
 /** How long a run of steps may hold the thread before it gives way. */
 export const SLICE_MS = 40;
 
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-/** Run `steps` to the end, giving the event loop a turn every {@link SLICE_MS}. */
-export async function inTurns<T>(steps: Generator<void, T>): Promise<T> {
+/**
+ * Run `steps` to the end, giving the event loop a turn every {@link SLICE_MS}. A
+ * turn is when a cancel arrives: once `signal` has aborted, no more steps are run.
+ */
+export async function inTurns<T>(
+  steps: Generator<void, T>,
+  signal?: AbortSignal,
+): Promise<T> {
   let since = performance.now();
   for (;;) {
     const step = steps.next();
     if (step.done) return step.value;
     if (performance.now() - since < SLICE_MS) continue;
     await turn();
+    throwIfAttemptAborted(signal);
     since = performance.now();
   }
 }

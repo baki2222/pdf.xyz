@@ -32,7 +32,47 @@ import { MAX_ANCHOR_TARGETS } from "./anchor-limit";
 /** At most this many fragments are given a hidden link, book-wide. */
 export { MAX_ANCHOR_TARGETS };
 
-const HREF = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+/** What stands between the name `href` and its value. */
+const EQUALS_QUOTE = /\s*=\s*(["'])/y;
+/** How much of a chapter is searched between two offers of a turn. */
+export const LINK_WINDOW = 256 * 1024;
+/** How many links are read between two offers. */
+const LINKS_PER_STEP = 1_000;
+/** No name in a ZIP is longer than this, in bytes, so no longer link leads to one. */
+const MAX_HREF_CHARS = 65_535;
+
+/**
+ * Each `href="…"` value in `html`, and `null` now and then for a caller that
+ * takes pauses. One expression for the whole link had no place to stop: a long
+ * chapter with no link in it is one search.
+ */
+function* hrefsIn(html: string): Generator<string | null> {
+  const name = /\bhref/gi;
+  // Once a kind of quote has no partner left, no later one has either.
+  const closable: Record<string, boolean> = { '"': true, "'": true };
+  let past = 0;
+  for (let from = 0; from < html.length; from += LINK_WINDOW) {
+    yield null;
+    // With the character before, for `\b`, and what a name begun here needs after.
+    const start = Math.max(0, from - 1);
+    const part = html.slice(start, from + LINK_WINDOW + "ref".length);
+    name.lastIndex = Math.max(from, past) - start;
+    while (name.test(part)) {
+      EQUALS_QUOTE.lastIndex = start + name.lastIndex;
+      const quote = EQUALS_QUOTE.exec(html)?.[1];
+      if (quote === undefined || !closable[quote]) continue;
+      const value = EQUALS_QUOTE.lastIndex;
+      const end = html.indexOf(quote, value);
+      if (end < 0) {
+        closable[quote] = false;
+        continue;
+      }
+      yield html.slice(value, end);
+      past = end + 1;
+      name.lastIndex = past - start;
+    }
+  }
+}
 
 const dirOf = (path: string) => path.slice(0, path.lastIndexOf("/") + 1);
 
@@ -46,7 +86,7 @@ export function anchorTargets(book: EpubBook): Map<string, Set<string>> {
   return atOnce(anchorTargetSteps(book));
 }
 
-/** {@link anchorTargets}, a chapter at a time. */
+/** {@link anchorTargets}, a part of a chapter at a time. */
 export function* anchorTargetSteps(
   book: EpubBook,
 ): Generator<void, Map<string, Set<string>>> {
@@ -67,9 +107,16 @@ export function* anchorTargetSteps(
     yield;
     const served = book.serve(chapterUrl(chapterPath));
     if (!served) continue;
+    yield;
+    // In one go: decoded in parts and joined, a 280 MB chapter took a quarter
+    // more memory at its peak (measured in the worker image).
     const html = decoder.decode(served.body);
-    for (const m of html.matchAll(HREF)) {
-      const href = (m[1] ?? m[2] ?? "").replace(/&amp;/g, "&");
+    let links = 0;
+    for (const written of hrefsIn(html)) {
+      if (written === null || ++links % LINKS_PER_STEP === 0) yield;
+      if (count >= MAX_ANCHOR_TARGETS) break;
+      if (written === null || written.length > MAX_HREF_CHARS) continue;
+      const href = written.replace(/&amp;/g, "&");
       const fragment = fragmentOf(href);
       if (!fragment || href.startsWith("#")) continue;
       const path = resolveInBook(dirOf(chapterPath), href);
