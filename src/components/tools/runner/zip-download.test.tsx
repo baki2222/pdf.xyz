@@ -223,6 +223,7 @@ const SCENARIOS: Record<string, () => Promise<Mounted>> = {
   // Its ZIP is written by `zip-blobs.ts`, which reads one TIFF at a time, so
   // the failure is a TIFF the browser cannot read back.
   "src/components/tools/runner/pdf-to-tiff-runner.tsx": async () => {
+    const converter = { ...(await import("@/lib/pdf/pdf-to-tiff")) };
     const files = [0, 1].map((i) => ({
       name: `report-page-${i + 1}.tif`,
       blob: new Blob([new Uint8Array([0x49, 0x49, 42, i])]),
@@ -253,7 +254,7 @@ const SCENARIOS: Record<string, () => Promise<Mounted>> = {
           failedPages: [],
           cancelled: false,
           full: false,
-          converter: await import("@/lib/pdf/pdf-to-tiff"),
+          converter,
         }}
         onAdjust={() => {}}
         onStartOver={() => {}}
@@ -263,10 +264,11 @@ const SCENARIOS: Record<string, () => Promise<Mounted>> = {
       button: () =>
         screen.getByRole("button", { name: /download zip \(2 tiffs\)/i }),
       filename: "report-tiff.zip",
-      // On this file's own Blob, not the prototype: an earlier test's result
-      // is still counted on a timer, and that read would take the failure.
+      // The ZIP's own function, not a Blob's read: the result card reads the
+      // same Blobs a moment later, and under load that read was counted as the
+      // archive's, or took its failure (2026-12-23).
       failOnce: (failure) =>
-        vi.spyOn(files[0]!.blob, "arrayBuffer").mockRejectedValueOnce(failure),
+        vi.spyOn(converter, "zipBlobs").mockRejectedValueOnce(failure),
       check: async (entries) => {
         expect([...entries.keys()]).toEqual(files.map((f) => f.name));
         expect(entries.get(files[1]!.name)).toEqual(
