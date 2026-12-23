@@ -35,6 +35,12 @@ import { OCR_REFUSAL_MESSAGES } from "@/lib/workers/ocr-engine-errors";
 import type { NativeOcrConfig } from "@/lib/workers/ocr-native-config";
 import { readRestrictedFixture } from "@/tests/restricted-pdf-fixtures";
 import { readyFileInput } from "@/tests/worker-ready";
+import {
+  OCR_SIGNED_COPY_LABEL,
+  OCR_SIGNED_COPY_NOTE,
+  OCR_SIGNED_REDO_NOTE,
+} from "@/lib/pdf/ocr-signed-copy";
+import { makeSignedPdf } from "@/tests/signed-pdf";
 import { OCR_OWNER_HINT } from "./ocr-owner-password";
 import { OcrWorkerPanel } from "./ocr-worker-panel";
 import { observeFor } from "@/tests/time-bound";
@@ -460,4 +466,77 @@ describe("OCR PDF's Owner password field: panel → job → worker", () => {
     await screen.findByText(/OCR complete/, {}, { timeout: 10_000 });
     expect("ownerPassword" in net.sent[0]!).toBe(false);
   }, 20_000);
+});
+
+/**
+ * A digitally signed PDF (audit ocr-pdf#8), through the same real chain: the
+ * panel, the job body, the real processor.
+ */
+describe("OCR PDF's choice for a digitally signed PDF: panel → job → worker", () => {
+  const box = () =>
+    screen.findByRole(
+      "checkbox",
+      { name: OCR_SIGNED_COPY_LABEL },
+      { timeout: 10_000 },
+    );
+  const runOff = () =>
+    waitFor(
+      () => expect(runButton()).toHaveAttribute("aria-disabled", "true"),
+      { timeout: WAIT_MS },
+    );
+  const runOn = () =>
+    waitFor(() => expect(runButton()).not.toHaveAttribute("aria-disabled"), {
+      timeout: WAIT_MS,
+    });
+
+  it("Run waits for the box, and the job then carries the choice", async () => {
+    const signed = await makeSignedPdf();
+    const net = stubNetwork(true, signed);
+    await addFile(signed);
+    expect(await box()).not.toBeChecked();
+    expect(screen.getByText(OCR_SIGNED_COPY_NOTE)).toBeInTheDocument();
+    await runOff();
+    fireEvent.click(runButton());
+    expect(net.sent).toEqual([]);
+    fireEvent.click(await box());
+    await runOn();
+    fireEvent.click(runButton());
+    await screen.findByText(/OCR complete/, {}, { timeout: WAIT_MS });
+    expect(net.sent).toHaveLength(1);
+    expect(net.sent[0]!.signedCopy).toBe(true);
+    expect(net.engineInputs).toHaveLength(1);
+  });
+
+  it("Redo existing OCR holds Run and says why; plain text needs no tick", async () => {
+    const signed = await makeSignedPdf();
+    const net = stubNetwork(true, signed);
+    await addFile(signed);
+    fireEvent.click(await box());
+    await runOn();
+    const redo = screen.getByRole("checkbox", { name: /Redo existing OCR/ });
+    fireEvent.click(redo);
+    await runOff();
+    expect(screen.getByText(OCR_SIGNED_REDO_NOTE)).toBeInTheDocument();
+    fireEvent.click(redo);
+    fireEvent.click(await box());
+    await runOff();
+    fireEvent.click(screen.getByRole("radio", { name: "Text sidecar" }));
+    await runOn();
+    expect(
+      screen.queryByRole("checkbox", { name: OCR_SIGNED_COPY_LABEL }),
+    ).toBeNull();
+    expect(net.sent).toEqual([]);
+  });
+
+  it("CONTROL: an unsigned PDF shows no box and sends no such key", async () => {
+    const net = stubNetwork(true, PLAIN);
+    await addFile(PLAIN);
+    await runOn();
+    expect(
+      screen.queryByRole("checkbox", { name: OCR_SIGNED_COPY_LABEL }),
+    ).toBeNull();
+    fireEvent.click(runButton());
+    await screen.findByText(/OCR complete/, {}, { timeout: WAIT_MS });
+    expect(net.sent[0]).not.toHaveProperty("signedCopy");
+  });
 });

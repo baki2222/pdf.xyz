@@ -48,6 +48,7 @@ import {
 } from "./runner/runner-kit";
 import { ChosenFileTarget } from "./chosen-file-target";
 import type { OcrOwnerState } from "./ocr-owner-password";
+import type { OcrSignedState } from "./ocr-signed-copy";
 import { jobBusyLabel, useWorkerJob, WorkerJobStatus } from "./worker-job";
 import { useStagedHandoff } from "./use-staged-handoff";
 import {
@@ -228,6 +229,17 @@ function OcrBody({
   // restricted. The probe answers for every file, also when it cannot read
   // one (as "not restricted"), so this always ends.
   const ownerPending = ownerOffered && ownerState?.file !== file;
+
+  // A signed PDF (audit ocr-pdf#8): the choice, drawn by its own chunk once
+  // the file is found to be signed. Run waits for that look, as it does for
+  // the owner password's, and then for the box.
+  const pdfChosen = file !== null && !imageChosen;
+  const [signedState, setSignedState] = useState<OcrSignedState | null>(null);
+  const signed = pdfChosen && signedState?.file === file ? signedState : null;
+  const signedBlocked =
+    (pdfChosen && signed === null) ||
+    (signed?.signed === true &&
+      (redoOcr || (outputMode !== "text" && !signed.agreed)));
 
   // Run the free-form options through the real contract validator, so the "what
   // will happen" summary and any submitted job carry exactly the validated value.
@@ -415,11 +427,26 @@ function OcrBody({
       file={file}
       setFile={setFile}
       ownerPassword={ownerPassword}
-      ownerBlocked={ownerPending || (owner !== null && owner.problem !== null)}
+      signedCopy={signed?.signed === true && signed.agreed}
+      ownerBlocked={
+        ownerPending ||
+        (owner !== null && owner.problem !== null) ||
+        signedBlocked
+      }
       ownerField={
-        ownerOffered && file ? (
-          <OcrOwnerPassword file={file} onChange={setOwnerState} />
-        ) : null
+        <>
+          {ownerOffered && file && (
+            <OcrOwnerPassword file={file} onChange={setOwnerState} />
+          )}
+          {pdfChosen && (
+            <OcrSignedCopy
+              file={file}
+              redoOcr={redoOcr}
+              textOnly={outputMode === "text"}
+              onChange={setSignedState}
+            />
+          )}
+        </>
       }
     />
   );
@@ -431,6 +458,12 @@ function OcrBody({
  */
 const OcrOwnerPassword = dynamic(
   () => import("./ocr-owner-password").then((m) => m.OcrOwnerPassword),
+  { loading: () => null },
+);
+
+/** A signed PDF's choice, its own chunk, fetched when a PDF is chosen. */
+const OcrSignedCopy = dynamic(
+  () => import("./ocr-signed-copy").then((m) => m.OcrSignedCopy),
   { loading: () => null },
 );
 
@@ -481,6 +514,7 @@ function OcrRunArea({
   file,
   setFile,
   ownerPassword,
+  signedCopy,
   ownerBlocked,
   ownerField,
 }: {
@@ -498,9 +532,11 @@ function OcrRunArea({
   setFile: (file: File | null) => void;
   /** A restricted PDF's owner password, sent with this file's job only. */
   ownerPassword: string | null;
-  /** The field has not yet said whether the file is restricted, or it is and holds no password it can send. */
+  /** A signed PDF's box is ticked: sent with this file's job only. */
+  signedCopy: boolean;
+  /** The field has not yet said whether the file is restricted, or it is and holds no password it can send; the same for a signed PDF and its box. */
   ownerBlocked: boolean;
-  /** The Owner password field, under the chosen file. */
+  /** The Owner password field and a signed PDF's box, under the chosen file. */
   ownerField: ReactNode;
 }) {
   const { available, status } = useWorkerPanel();
@@ -549,13 +585,17 @@ function OcrRunArea({
       const result = await runWorkerOcr(
         {
           ...upload,
-          options: ownerPassword ? { ...request, ownerPassword } : request,
+          options: {
+            ...request,
+            ...(ownerPassword ? { ownerPassword } : {}),
+            ...(signedCopy ? { signedCopy: true as const } : {}),
+          },
         },
         controls,
       );
       return result;
     });
-  }, [file, request, run, available, ownerPassword]);
+  }, [file, request, run, available, ownerPassword, signedCopy]);
 
   if (batch)
     return (

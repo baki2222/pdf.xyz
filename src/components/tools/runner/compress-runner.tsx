@@ -36,6 +36,7 @@ import {
   removedLine,
   type CleanupExtras,
 } from "@/lib/pdf/compress-cleanup";
+import { DEEP_KEPT_SENTENCES } from "@/lib/pdf/compress-deep-copy";
 import { LOCKED_PDF_COPY } from "@/lib/pdf/encryption";
 import { DEEP_COMPRESSION_PRESETS } from "@/lib/pdf/offered-kinds";
 import { DEEP_COMPRESSION_GRAYSCALE_HINT } from "@/lib/pdf/compress-grayscale";
@@ -1038,6 +1039,9 @@ function WorkerDeepPanel({
             Aggressive image downsampling and re-encoding can&apos;t be done
             reliably in the browser, so it runs on an auto-deleting server. The
             analysis above stays 100% on your device.
+          </p>
+          <p className="text-muted text-xs leading-relaxed">
+            {DEEP_KEPT_SENTENCES}
           </p>
           {signatureCount === null && (
             <p className="text-warn text-xs leading-relaxed">

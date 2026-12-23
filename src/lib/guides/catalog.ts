@@ -3739,7 +3739,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-29",
-    updated: "2026-11-28",
+    updated: "2026-12-23",
   },
   {
     slug: "how-to-extract-images-from-a-pdf",
@@ -6711,7 +6711,7 @@ export const guides: Guide[] = [
         heading: "JavaScript, and what the page has time to do",
         body: [
           "Scripts in the file run before the page is printed, within a fixed budget of time, so a chart or table a script builds can appear. A script that fetches a file by a relative path gets nothing, for the same reason a relative image does.",
-          "Nothing scrolls the page or clicks on it, so content that waits for a scroll, a click or a long timer is not printed.",
+          "Nothing scrolls the page or clicks on it, so content that waits for a scroll or a click is not printed, and content on a long timer usually is not.",
         ],
       },
       {
@@ -6752,7 +6752,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-22",
+    updated: "2026-12-23",
   },
   // Overlay PDF, titled for the task it truly does: lay one PDF on every
   // page of another. Read off overlay.ts and overlay-runner.tsx: the overlay

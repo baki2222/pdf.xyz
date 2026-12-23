@@ -2,7 +2,7 @@
 
 /**
  * HTML to PDF and Webpage to PDF's page layout: page size, orientation,
- * margins, screen width and "one long page". Every value comes from
+ * margins, screen width, "one long page" and the wait before printing. Every value comes from
  * `@/lib/jobs/html-render-options`, the list the job API and the worker
  * validate against, so the menu cannot offer what the worker refuses.
  */
@@ -13,6 +13,8 @@ import {
   HTML_ORIENTATIONS,
   HTML_PAGE_SIZES,
   HTML_VIEWPORTS,
+  HTML_WAIT_CHOICES,
+  HTML_WAIT_LABEL,
   htmlPaperWidthPx,
   htmlPrintGeometry,
   type HtmlMargin,
@@ -46,6 +48,26 @@ function paperWidthQualifier(options: HtmlRenderOptions): string {
   return options.pageSize === "auto" ? ` on ${FALLBACK_PAPER}` : "";
 }
 
+const waitLabel = (seconds: number) =>
+  seconds === 0 ? "None" : `${seconds} second${seconds === 1 ? "" : "s"}`;
+
+/**
+ * What a worker that does not prove `htmlPrintWait` is sent: it would refuse
+ * the large margin and quietly ignore the wait, so neither is offered, and a
+ * choice made before the worker changed goes back to its default.
+ */
+export function layoutForWorker(
+  options: HtmlRenderOptions,
+  waitOffered: boolean,
+): HtmlRenderOptions {
+  if (waitOffered) return options;
+  return {
+    ...options,
+    waitSeconds: 0,
+    margin: options.margin === "large" ? "normal" : options.margin,
+  };
+}
+
 /** The sentence under the controls: what the chosen layout will do. */
 export function htmlLayoutNote(options: HtmlRenderOptions): string | null {
   const notes: string[] = [];
@@ -75,6 +97,12 @@ export function htmlLayoutNote(options: HtmlRenderOptions): string | null {
     notes.push(
       `The paper is ${FALLBACK_PAPER}, whatever page size the page asks for.`,
     );
+  if (options.margin === "large")
+    notes.push(`Large margins are ${g.marginInches} inch on every side.`);
+  if (options.waitSeconds > 0)
+    notes.push(
+      `The page is printed ${waitLabel(options.waitSeconds)} after it has loaded.`,
+    );
   return notes.length > 0 ? notes.join(" ") : null;
 }
 
@@ -82,10 +110,13 @@ export function HtmlRenderLayoutOptions({
   value,
   onChange,
   disabled,
+  waitOffered = false,
 }: {
   value: HtmlRenderOptions;
   onChange: (next: HtmlRenderOptions) => void;
   disabled?: boolean;
+  /** The live worker proves `htmlPrintWait`: the large margin and the wait. */
+  waitOffered?: boolean;
 }) {
   const set = <K extends keyof HtmlRenderOptions>(
     key: K,
@@ -133,11 +164,13 @@ export function HtmlRenderLayoutOptions({
             onChange={(e) => set("margin", e.target.value as HtmlMargin)}
             className={SELECT}
           >
-            {HTML_MARGINS.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
+            {HTML_MARGINS.filter((m) => waitOffered || m.id !== "large").map(
+              (m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ),
+            )}
           </select>
         </label>
         <label className="text-muted flex flex-col gap-1 text-xs">
@@ -156,6 +189,22 @@ export function HtmlRenderLayoutOptions({
             ))}
           </select>
         </label>
+        {waitOffered && (
+          <label className="text-muted flex flex-col gap-1 text-xs">
+            {HTML_WAIT_LABEL}
+            <select
+              value={value.waitSeconds}
+              onChange={(e) => set("waitSeconds", Number(e.target.value))}
+              className={SELECT}
+            >
+              {HTML_WAIT_CHOICES.map((seconds) => (
+                <option key={seconds} value={seconds}>
+                  {waitLabel(seconds)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
       <label className="text-fg flex items-center gap-2 text-sm">
         <input

@@ -20,10 +20,30 @@ import {
 import {
   HtmlRenderLayoutOptions,
   htmlLayoutNote,
+  layoutForWorker,
 } from "./html-render-layout-options";
 import { htmlLayoutAnswer } from "@/lib/tools/html-layout-copy";
 
 afterEach(cleanup);
+
+/**
+ * A choice made while the worker offered it, sent after it stopped (audit
+ * html-to-pdf#6): an older worker refuses the large margin and ignores the
+ * wait, so neither may reach it.
+ */
+describe("layoutForWorker", () => {
+  const chosen = {
+    ...DEFAULT_HTML_RENDER_OPTIONS,
+    margin: "large",
+    waitSeconds: 4,
+  } as const;
+  it("sends neither to a worker that does not prove them, and both to one that does", () => {
+    expect(layoutForWorker(chosen, false)).toEqual(DEFAULT_HTML_RENDER_OPTIONS);
+    expect(layoutForWorker(chosen, true)).toEqual(chosen);
+    const small = { ...chosen, margin: "small" } as const;
+    expect(layoutForWorker(small, false).margin).toBe("small");
+  });
+});
 
 const tablet = HTML_VIEWPORTS.find((v) => v.id === "tablet")!.width!;
 const desktop = HTML_VIEWPORTS.find((v) => v.id === "desktop")!;

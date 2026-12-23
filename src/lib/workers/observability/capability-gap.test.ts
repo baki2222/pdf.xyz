@@ -204,6 +204,8 @@ describe("the 2026-08-12 worker, as it actually was", () => {
         pptxCommonSlideSize: true,
         sheetPageSetupAnyFormat: true,
         htmlAdBlock: true,
+        protectLowPrint: true,
+        htmlPrintWait: true,
       },
     });
     const row = collectWebOperationsSnapshot(DRAINABLE_ENV, {
@@ -340,6 +342,8 @@ describe("the build fingerprint reaches the operator, or says it could not", () 
           pptxCommonSlideSize: chunked,
           sheetPageSetupAnyFormat: chunked,
           htmlAdBlock: chunked,
+          protectLowPrint: chunked,
+          htmlPrintWait: chunked,
           chatRetrieval: chunked,
           summarizePages: chunked,
         },

@@ -104,6 +104,16 @@ const CASES: {
     kind: "prior-text",
   },
   {
+    // Verbatim from OCRmyPDF 14.0.1 (`_pipeline.py`), the live image's.
+    name: "exit 2 — Redo existing OCR on a PDF with a form",
+    error: execError({
+      code: 2,
+      stderr:
+        "This PDF has a user fillable form. --redo-ocr is not currently possible on such files.",
+    }),
+    kind: "form-redo",
+  },
+  {
     name: "exit 2 — an input that is not a readable PDF",
     error: execError({
       code: 2,

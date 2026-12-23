@@ -1,4 +1,5 @@
 import type { ToolContent } from "./types";
+import { HTML_WAIT_LABEL } from "@/lib/jobs/html-render-options";
 import { DEFAULT_RETENTION } from "@/lib/jobs/types";
 import { getToolBySlug } from "@/lib/tools";
 import { toolFileCeiling } from "@/lib/tools/file-ceilings";
@@ -227,7 +228,7 @@ const content: ToolContent = {
     },
     {
       q: "Does JavaScript run before the page is printed?",
-      a: "Yes, within a fixed budget of rendering time, so a chart or table built by script can appear, in pasted code too and, when our server can open ZIP files, in a ZIP's page. Content that waits on a long timer, or on files the upload does not carry, may be missing.",
+      a: `Yes, within a fixed budget of rendering time, so a chart or table built by script can appear, in pasted code too and, when our server can open ZIP files, in a ZIP's page. Content that waits on a long timer, or on files the upload does not carry, may be missing. When our server offers it, the “${HTML_WAIT_LABEL}” menu gives a page that draws late a few seconds more.`,
     },
     {
       q: "Can I choose the page size, margins or orientation?",

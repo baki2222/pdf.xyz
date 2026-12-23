@@ -23,6 +23,7 @@
  *
  * Node-free, so the processor can import it without pulling `child_process`.
  */
+import { OCR_SIGNED_REFUSAL } from "@/lib/pdf/ocr-signed-copy";
 
 /** OCRmyPDF exit statuses that describe the input document. */
 export const OCRMYPDF_EXIT_CODES = {
@@ -40,6 +41,7 @@ export const OCR_REFUSAL_KINDS = [
   "restricted",
   "prior-text",
   "signed",
+  "form-redo",
   "unreadable",
   "wrong-owner-password",
   "restrictions-not-kept",
@@ -91,7 +93,14 @@ export const OCR_REFUSAL_MESSAGES: Record<OcrRefusalKind, string> = {
   "prior-text":
     "This PDF already has a text layer, and the OCR engine would not add a second one. Turn on “Redo existing OCR” to have its pages read again. Nothing was processed.",
   signed:
-    "This PDF is digitally signed. Adding a text layer would invalidate the signature, so OCR was not run. Nothing was processed.",
+    // CHANGED 2026-12-23 (audit ocr-pdf#8): said OCR was not run and named no
+    // next step. The processor gives it now, before OCRmyPDF starts: the
+    // image's 14.0.1 has no such check and broke the signature quietly.
+    OCR_SIGNED_REFUSAL,
+  // Added 2026-12-23: OCRmyPDF 14 refuses --redo-ocr on any PDF with an
+  // AcroForm, exit 2, and the person was told the file may be damaged.
+  "form-redo":
+    "This PDF has fillable fields, and “Redo existing OCR” cannot run on a PDF that has them. Untick it and run OCR again, or remove the fields with Flatten PDF first. Nothing was processed.",
   unreadable:
     "This file could not be read as a PDF — it may be damaged. Try Repair PDF, then run OCR again. Nothing was processed.",
   // Added 2026-11-17 (backlog #11): the typed owner password did not
@@ -126,6 +135,7 @@ export class OcrEngineRefusal extends Error {
 const ARGPARSE_ERROR = /^usage:|: error: (unrecognized arguments|argument )/m;
 const SIGNED = /digital signature/i;
 const TAGGED = /tagged pdf/i;
+const FORM_REDO = /fillable form/i;
 
 /**
  * What the worker read from the uploaded file itself. OCRmyPDF's exit 8 is
@@ -171,6 +181,7 @@ export function classifyOcrmypdfFailure(
       if (ARGPARSE_ERROR.test(text)) return null;
       if (SIGNED.test(text)) return "signed";
       if (TAGGED.test(text)) return "prior-text";
+      if (FORM_REDO.test(text)) return "form-redo";
       return "unreadable";
     default:
       return null;

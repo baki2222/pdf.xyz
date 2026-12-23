@@ -144,6 +144,8 @@ describe("createHeartbeatPublisher", () => {
         pptxCommonSlideSize: true,
         sheetPageSetupAnyFormat: true,
         htmlAdBlock: true,
+        protectLowPrint: true,
+        htmlPrintWait: true,
       },
       deps: { client: fake, now: () => 1_000 },
     });
@@ -211,6 +213,8 @@ describe("createHeartbeatReader / readWorkerHeartbeatLiveness", () => {
             pptxCommonSlideSize: true,
             sheetPageSetupAnyFormat: true,
             htmlAdBlock: true,
+            protectLowPrint: true,
+            htmlPrintWait: true,
           },
           at: now,
         }),

@@ -489,6 +489,43 @@ describe("HtmlRenderWorkerPanel — Webpage to PDF capture options", () => {
     );
   });
 
+  // Audit html-to-pdf#6: an older image ignores the wait and refuses the
+  // margin, so both are offered, and sent, only on a worker that proves them.
+  it("the large margin and the wait are offered only when the worker proves them, and travel when chosen", async () => {
+    await mountUrl({ ...READY, htmlPrintWait: true });
+    fireEvent.change(screen.getByLabelText("Margins"), {
+      target: { value: "large" },
+    });
+    fireEvent.change(screen.getByLabelText("Wait before printing"), {
+      target: { value: "4" },
+    });
+    expect(
+      screen.getByText(/The page is printed 4 seconds after it has loaded\./),
+    ).toBeTruthy();
+    run();
+    await vi.waitFor(() =>
+      expect(sentOptions()).toEqual([
+        {
+          ...REGIONAL_PAPER,
+          margin: "large",
+          waitSeconds: 4,
+          url: "https://example.com/",
+        },
+      ]),
+    );
+  });
+
+  it("CONTROL: without the proof there is no wait and no Large margin", async () => {
+    await mountUrl();
+    expect(screen.queryByLabelText("Wait before printing")).toBeNull();
+    const margins = screen.getByLabelText<HTMLSelectElement>("Margins");
+    expect([...margins.options].map((o) => o.value)).toEqual([
+      "none",
+      "small",
+      "normal",
+    ]);
+  });
+
   it(`CONTROL: without the proof there is no "${WEBPAGE_CAPTURE_LABELS.hideAds}" box`, async () => {
     await mountUrl();
     expect(

@@ -272,7 +272,12 @@ describe("text-drawing call sites", () => {
     // 55 since 2026-12-12 (#430): src/lib/pdf/edit.ts left the set when
     // its dead engine was deleted; the editor's export (editor-export.ts)
     // was already a member. Measured on the merge with main at #424.
-    expect(drawing.length).toBeLessThan(56);
+    // 56 until 2026-12-23, when audit compress-pdf#8's fixture
+    // (src/tests/deep-kept-pdf.ts, one of each thing the deep compression
+    // step may lose, drawn through embedDrawingFont) made exactly 56: the
+    // only new file here that matches TEXT_API. A real member, not a widened
+    // scan.
+    expect(drawing.length).toBeLessThan(57);
   });
 
   it("finds the modules that are known to draw text", () => {

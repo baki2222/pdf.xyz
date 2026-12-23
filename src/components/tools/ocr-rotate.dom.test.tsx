@@ -221,8 +221,14 @@ const deskewBox = () =>
   screen.getByRole("checkbox", { name: /straighten crooked pages/i });
 const redoBox = () =>
   screen.getByRole("checkbox", { name: /redo existing ocr/i });
-const run = () =>
-  fireEvent.click(screen.getByRole("button", { name: /recognize text/i }));
+/** Run waits for the look for a signature, as a reader's press does. */
+const run = async () => {
+  const button = screen.getByRole("button", { name: /recognize text/i });
+  await vi.waitFor(() => expect(button).not.toHaveAttribute("aria-disabled"), {
+    timeout: 10_000,
+  });
+  fireEvent.click(button);
+};
 
 /** `--rotate-pages`, followed by the threshold flag and its value. */
 function expectRotateFlags(args: readonly string[]) {
@@ -257,7 +263,7 @@ describe("OCR PDF: Turn pages upright, panel → job → processor → argv", ()
     const net = stubNetwork("application/pdf");
     await addFile("scan.pdf", "application/pdf");
     expect(rotateBox()).not.toBeChecked();
-    run();
+    await run();
     await screen.findByText(/OCR complete/);
     expect(net.sent).toEqual([expect.objectContaining({ rotatePages: false })]);
     expect(net.argv).toHaveLength(1);
@@ -275,7 +281,7 @@ describe("OCR PDF: Turn pages upright, panel → job → processor → argv", ()
     expect(
       screen.getByText(/turn pages upright$/, { selector: "p" }),
     ).toBeInTheDocument();
-    run();
+    await run();
     await screen.findByText(/OCR complete/);
     expect(net.sent).toEqual([
       expect.objectContaining({ rotatePages: true, redoOcr: false }),
@@ -295,7 +301,7 @@ describe("OCR PDF: Turn pages upright, panel → job → processor → argv", ()
     expect(redoBox()).not.toHaveAttribute("aria-disabled");
     expect(rotateBox()).toBeChecked();
     expect(redoBox()).toBeChecked();
-    run();
+    await run();
     await screen.findByText(/OCR complete/);
     expect(net.sent).toEqual([
       expect.objectContaining({ rotatePages: true, redoOcr: true }),
@@ -312,7 +318,7 @@ describe("OCR PDF: Turn pages upright, panel → job → processor → argv", ()
     expect(rotateBox()).not.toHaveAttribute("aria-disabled");
     expect(deskewBox()).toBeChecked();
     expect(rotateBox()).toBeChecked();
-    run();
+    await run();
     await screen.findByText(/OCR complete/);
     expect(net.sent).toEqual([
       expect.objectContaining({ rotatePages: true, deskew: true }),
@@ -332,7 +338,7 @@ describe("OCR PDF: Turn pages upright, panel → job → processor → argv", ()
     expect(rotateBox()).not.toHaveAttribute("aria-disabled");
     fireEvent.click(rotateBox());
     expect(rotateBox()).toBeChecked();
-    run();
+    await run();
     await screen.findByText(/OCR complete/);
     const reserve = vi
       .mocked(globalThis.fetch)

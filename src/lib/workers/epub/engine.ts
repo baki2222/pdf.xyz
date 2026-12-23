@@ -147,6 +147,7 @@ export function bookDocuments(
     margin: options.margin,
     viewport: "auto",
     onePage: false,
+    waitSeconds: 0,
   }).printParams();
   return book.chapters.map((chapter) => ({
     url: chapterUrl(chapter.path),

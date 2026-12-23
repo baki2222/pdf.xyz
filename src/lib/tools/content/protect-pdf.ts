@@ -15,6 +15,7 @@ import {
   FORMS_FOLLOW_ANNOTATE,
   PDF_PERMISSIONS,
   PERMISSIONS_ARE_FLAGS,
+  LOW_PRINT_LABEL,
 } from "@/lib/jobs/pdf-permission-labels";
 import { getToolBySlug } from "@/lib/tools";
 import { toolFileCeilingMb } from "@/lib/tools/file-ceilings";
@@ -163,7 +164,7 @@ const content: ToolContent = {
     },
     {
       title: "Optional: restrict permissions",
-      body: `Under Permissions, every box starts ticked. Untick what readers may not do, then type an Owner password that differs from the open password, and type it again in Confirm owner password; it is the one that lifts the restrictions later.`,
+      body: `Under Permissions, every box starts ticked. Untick what readers may not do, then type an Owner password that differs from the open password, and type it again in Confirm owner password; it is the one that lifts the restrictions later. To allow only a rough print, tick “${LOW_PRINT_LABEL}” under Printing, when our server offers it.`,
     },
     {
       title: "Encrypt and download",
@@ -181,7 +182,8 @@ const content: ToolContent = {
       // INVERTED 2026-10-24, history kept: this answered "Not with this tool.
       // It sets an open password only…" while the panel had no permissions
       // control. It has one now, and this says what it does and does not do.
-      a: `Yes. Untick “Printing” or “${COPY_LABEL}” under Permissions and set an owner password that differs from the open password. ${PERMISSIONS_ARE_FLAGS} If a passage must not be readable at all, remove it with Redact PDF before protecting.`,
+      // ADDED 2026-12-23 (audit protect-pdf#4): the low-quality level.
+      a: `Yes. Untick “Printing” or “${COPY_LABEL}” under Permissions and set an owner password that differs from the open password. To allow a rough print but not a sharp one, leave Printing ticked and tick “${LOW_PRINT_LABEL}” under it, when our server offers it. ${PERMISSIONS_ARE_FLAGS} If a passage must not be readable at all, remove it with Redact PDF before protecting.`,
     },
     {
       q: "How do I change the password on a PDF that is already protected?",

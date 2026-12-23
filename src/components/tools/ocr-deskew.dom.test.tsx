@@ -234,8 +234,14 @@ const deskewBox = () =>
   screen.getByRole("checkbox", { name: /straighten crooked pages/i });
 const redoBox = () =>
   screen.getByRole("checkbox", { name: /redo existing ocr/i });
-const run = () =>
-  fireEvent.click(screen.getByRole("button", { name: /recognize text/i }));
+/** Run waits for the look for a signature, as a reader's press does. */
+const run = async () => {
+  const button = screen.getByRole("button", { name: /recognize text/i });
+  await vi.waitFor(() => expect(button).not.toHaveAttribute("aria-disabled"), {
+    timeout: 10_000,
+  });
+  fireEvent.click(button);
+};
 
 afterEach(() => {
   resetTelemetry();
@@ -249,7 +255,7 @@ describe("OCR PDF: Straighten crooked pages, panel → job → processor → arg
     const net = stubNetwork("application/pdf");
     await addFile("scan.pdf", "application/pdf");
     expect(deskewBox()).not.toBeChecked();
-    run();
+    await run();
     await screen.findByText(/OCR complete/);
     expect(net.sent).toEqual([expect.objectContaining({ deskew: false })]);
     expect(net.argv).toHaveLength(1);
@@ -265,7 +271,7 @@ describe("OCR PDF: Straighten crooked pages, panel → job → processor → arg
     expect(
       screen.getByText(/straighten crooked pages$/, { selector: "p" }),
     ).toBeInTheDocument();
-    run();
+    await run();
     await screen.findByText(/OCR complete/);
     expect(net.sent).toEqual([
       expect.objectContaining({ deskew: true, redoOcr: false }),
@@ -317,7 +323,7 @@ describe("OCR PDF: Straighten crooked pages, panel → job → processor → arg
     expect(deskewBox()).not.toHaveAttribute("aria-disabled");
     fireEvent.click(deskewBox());
     expect(deskewBox()).toBeChecked();
-    run();
+    await run();
     await screen.findByText(/OCR complete/);
     expect(net.uploaded.contentType).toBe("application/pdf");
     const doc = await PDFDocument.load(net.uploaded.bytes!);
@@ -331,7 +337,7 @@ describe("OCR PDF: Straighten crooked pages, panel → job → processor → arg
     const net = stubNetwork("image/jpeg");
     await addFile("photo.jpg", "image/jpeg", JPEG_30X20);
     expect(deskewBox()).not.toBeChecked();
-    run();
+    await run();
     await screen.findByText(/OCR complete/);
     expect(net.uploaded.contentType).toBe("image/jpeg");
     expect(net.uploaded.bytes).toEqual(JPEG_30X20);

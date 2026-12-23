@@ -42,7 +42,8 @@ const enc = (s: string) => new TextEncoder().encode(s);
 function pFor(perms: PdfPermissions): number {
   let p = -4;
   for (const key of PDF_PERMISSION_KEYS)
-    if (!perms[key])
+    if (key === "print" && perms.print === "low") p &= ~(1 << 11);
+    else if (!perms[key])
       for (const bit of PDF_PERMISSION_BITS[key]) p &= ~(1 << (bit - 1));
   return p;
 }
@@ -638,6 +639,14 @@ describe("runWorkerOptionsProof", { timeout: 60_000 }, () => {
       await runWorkerOptionsProof(
         deps({ pdfSecurity: { qpdf: qpdf(() => -4) } }),
       ),
+    ).toBe(1);
+  });
+
+  it("FAILS a qpdf that gives full printing when asked for low quality only", async () => {
+    const full = (asked: PdfPermissions) =>
+      pFor(asked.print === "low" ? { ...asked, print: true } : asked);
+    expect(
+      await runWorkerOptionsProof(deps({ pdfSecurity: { qpdf: qpdf(full) } })),
     ).toBe(1);
   });
 
