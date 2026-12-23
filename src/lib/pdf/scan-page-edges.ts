@@ -261,7 +261,9 @@ export function suggestCorners(
 
   // Every side must be a sharp step down to the desk. A side with nothing
   // beyond it is the photo's own edge: the page runs on past it, and the two
-  // corners there are not the page's.
+  // corners there are not the page's. Where the desk is a strip too thin to
+  // look `near` px across, the photo's last pixel is read instead, and it must
+  // be darker all along: light anywhere there is the page leaving the photo.
   const step = Math.max(2, Math.max(w, h) / 50);
   const near = step / 2;
   for (let i = 0; i < 4; i += 1) {
@@ -285,8 +287,15 @@ export function suggestCorners(
           : null;
       };
       const inside = at(-near);
-      const outside = at(near);
-      if (inside === null || outside === null) continue;
+      if (inside === null) continue;
+      let outside = at(near);
+      if (outside === null) {
+        const px = Math.floor(Math.min(w - 1, Math.max(0, x + near * nx)));
+        const py = Math.floor(Math.min(h - 1, Math.max(0, y + near * ny)));
+        outside = gray[py * w + px]!;
+        // On a dark line of the page itself there is nothing to compare.
+        if (inside > cut && inside - outside < MIN_STEP / 2) return null;
+      }
       sum += inside - outside;
       n += 1;
     }

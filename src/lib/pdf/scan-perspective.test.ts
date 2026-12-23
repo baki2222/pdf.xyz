@@ -322,6 +322,40 @@ describe("suggestCorners", () => {
     },
   );
 
+  // A strip of desk thinner than the step check looks across was read as no
+  // desk at all, and the whole suggestion was dropped (third review,
+  // 2026-12-23).
+  it.each(["left", "top", "right", "bottom"] as const)(
+    "finds a page with only a thin strip of desk at the photo's %s, and nothing when it is turned across that edge",
+    (side) => {
+      const across = side === "left" || side === "right";
+      const near = side === "left" || side === "top";
+      const cut = (spin: number, strip: number) => {
+        const angle = { tiltX: 0, tiltY: 0, spin, away: 1.15 };
+        const scene = gridScene({ width: 240, height: 320, ...angle });
+        const at = scene.corners.map((p) => (across ? p.x : p.y));
+        const px = strip / (across ? 240 : 320);
+        return cropScene(scene, {
+          [side]: near ? Math.min(...at) - px : Math.max(...at) + px,
+        });
+      };
+      for (const strip of [1, 2, 3, 4]) {
+        const scene = cut(0, strip);
+        const found = suggestFor(scene);
+        expect(found, `${strip} px`).not.toBeNull();
+        // The strip itself may be taken for paper, and no more than it.
+        found!.forEach((p, i) => {
+          const { x, y } = scene.corners[i]!;
+          expect(Math.abs(p.x - x) * scene.width).toBeLessThan(strip + 1);
+          expect(Math.abs(p.y - y) * scene.height).toBeLessThan(strip + 1);
+        });
+      }
+      // Desk along part of the side only: the page leaves the photo there.
+      for (const spin of [-3, 3])
+        expect(suggestFor(cut(spin, -3)), `turned ${spin}`).toBeNull();
+    },
+  );
+
   // Not wanted, but true, and the guide says it: the reader checks.
   it("a soft shadow is not taken for an edge; a hard, dark one is", () => {
     const shaded = (dark: number, soft: number) => {
