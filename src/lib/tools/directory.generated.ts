@@ -222,6 +222,13 @@ export const TOOL_DIRECTORY: readonly ToolEntry[] = [
     outputs: ["PNG", "ZIP"],
   },
   {
+    slug: "pdf-to-tiff",
+    name: "PDF to TIFF",
+    processing: "client",
+    accept: ["PDF"],
+    outputs: ["TIFF", "ZIP"],
+  },
+  {
     slug: "pdf-to-pdfa",
     name: "PDF to PDF/A",
     processing: "server",

@@ -4560,12 +4560,16 @@ export const guides: Guide[] = [
         answer: `It has more than ${TIFF_PAGE_CAP} pages, a page over ${TIFF_PAGE_MP} megapixels, or a page stored in a way the tool cannot read, such as JPEG 2000. The note below the box says which, naming the page where there is one. A ${TIFF} with too many pages can be split into smaller ${TIFF}s first.`,
       },
       {
+        question: `Can I turn a PDF into a ${TIFF}?`,
+        answer: `Yes, with ${nameOf("pdf-to-tiff")}. It makes one multi-page ${TIFF}, or a ${TIFF} for each page, in your browser.`,
+      },
+      {
         question: "Are my files sent to a server?",
         answer: `No. The ${TIFF} is read and the PDF is made in your browser tab; the files are not sent to pdf.xyz.`,
       },
     ],
     published: "2026-11-06",
-    updated: "2026-11-08",
+    updated: "2026-12-23",
   },
   // Added 2026-10-31 with the deep step's Target size. Every label is read
   // from the panel's constants (`compress-target.ts`, `offered-kinds.ts`),

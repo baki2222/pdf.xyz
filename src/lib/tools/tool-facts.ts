@@ -176,6 +176,11 @@ import {
   MAX_TIFF_PAGE_PIXELS,
   TIFF_COMPRESSIONS,
 } from "@/lib/pdf/tiff-limits";
+import {
+  TIFF_MAX_DEVICE_PX,
+  TIFF_RESOLUTIONS,
+  tiffColor,
+} from "@/lib/pdf/pdf-to-tiff-options";
 import { getRunnerKind, type RunnerKind } from "@/lib/pdf/registry";
 import { tools } from "./catalog";
 import { STICKY_STAYS_COMMENT } from "@/lib/pdf/editor/sticky";
@@ -920,6 +925,16 @@ const FACTS: Record<string, readonly ToolFact[]> = {
   ],
   "pdf-to-jpg": [rasterFact("pdf-to-jpg")],
   "pdf-to-png": [rasterFact("pdf-to-png")],
+  "pdf-to-tiff": [
+    {
+      label: "Resolutions",
+      value: `${orJoin(TIFF_RESOLUTIONS.map((r) => `${r.label} (${r.dpi} DPI)`))}, written into the file. No side of a page passes ${TIFF_MAX_DEVICE_PX.toLocaleString("en-US")} pixels.`,
+    },
+    {
+      label: "Compression",
+      value: `${tiffColor("bw").compression} for black and white, ${tiffColor("color").compression} for colour and grayscale. Neither loses a pixel.`,
+    },
+  ],
   "compress-pdf": [
     {
       // Was "Two paths": a count with no list behind it. The value names both.
@@ -1047,6 +1062,7 @@ export const RUNNER_MID_RUN_FETCHES: Readonly<
   "markdown-to-pdf": ["drawing-font"],
   "image-to-pdf": [],
   "pdf-to-image": ["image-decoder", "character-map"],
+  "pdf-to-tiff": ["image-decoder", "character-map"],
   // The page preview renders the page (audit page-numbers#7, 2026-12-06).
   "page-numbers": ["image-decoder", "character-map", "drawing-font"],
   // The live preview renders the page (audit watermark-pdf#1, 2026-11-22).

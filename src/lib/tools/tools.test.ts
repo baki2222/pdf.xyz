@@ -187,7 +187,16 @@ const CORPUS: readonly Row[] = [
   // there. "tiff" kept the unsupported answer's second row until 2026-11-04
   // (INVERTED: JPG / PNG to PDF read TIFF); AVIF holds it now.
   ["webp", { top: ["jpg-to-pdf", "png-to-pdf"], never: NO_WEBPAGE }],
-  ["tiff", { top: ["jpg-to-pdf", "png-to-pdf"], never: NO_WEBPAGE }],
+  // 2026-12-23: PDF to TIFF names the format, so it leads; the two that read
+  // a TIFF follow. Said as a direction, each direction has its own answer.
+  [
+    "tiff",
+    { top: ["pdf-to-tiff", "jpg-to-pdf", "png-to-pdf"], never: NO_WEBPAGE },
+  ],
+  ["pdf to tiff", { first: "pdf-to-tiff" }],
+  ["pdf to tif", { first: "pdf-to-tiff" }],
+  ["pdf to fax", { first: "pdf-to-tiff" }],
+  ["tiff to pdf", { first: "jpg-to-pdf" }],
   ["avif", { unsupported: "AVIF", never: NO_WEBPAGE }],
   // Misspellings: one edit, a swap counting as one.
   ["mrege", { first: "merge-pdf" }],

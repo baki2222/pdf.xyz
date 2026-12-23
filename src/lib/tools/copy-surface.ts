@@ -207,6 +207,8 @@ export function copyFiles(): string[] {
     // PDF to JPG's and PNG's Custom DPI (2026-12-06, audit pdf-to-jpg#4):
     // the box's label and its note. Walked from its first file.
     path.join(ROOT, "src", "lib", "pdf", "raster-custom-dpi.ts"),
+    // PDF to TIFF (2026-12-23): its labels, hints and result notes.
+    path.join(ROOT, "src", "lib", "pdf", "pdf-to-tiff-options.ts"),
     path.join(ROOT, "src", "lib", "jobs", "capabilities.ts"),
     path.join(ROOT, "src", "lib", "jobs", "ocr.ts"),
     // What the OCR language picker starts on (2026-11-07), one sentence the
