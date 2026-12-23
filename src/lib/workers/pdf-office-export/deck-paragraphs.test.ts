@@ -5,14 +5,16 @@
  * keeps a box per line; web links and the document's title, author and subject
  * reach the deck (audit wave 2, pdf-to-powerpoint#5 and #8, 2026-12-23).
  *
- * Every case but the last two goes through the engine and reads the .pptx a
+ * Nearly every case goes through the engine and reads the .pptx a
  * person would download, with a reader that shares nothing with the writer
  * (`@/tests/pptx-deck-read`). Whether PowerPoint breaks the lines where these
  * tests say it will was measured against PowerPoint itself (the box's margins
  * and the faces it was tried with are in `./deck-paragraphs`).
  */
 import {
+  PDFDict,
   PDFDocument,
+  PDFName,
   PDFString,
   StandardFonts,
   TextRenderingMode,
@@ -646,6 +648,200 @@ describe("underlined, highlighted and linked words inside a paragraph", () => {
       title,
       WRAPPED.join(" "),
     ]);
+  });
+});
+
+/**
+ * What the review of the fix above still found (2026-12-23): it measured the
+ * box grown for the picture, half a point past the ink on each side.
+ */
+describe("shapes that touch a letter, or come after one that stays", () => {
+  type Paint =
+    | { text: string; x?: number; y?: number; size?: number }
+    /** From the end of `after` to the end of `to`, in points off the baseline. */
+    | { over: string; after: string; from: number; height: number };
+  /** The slide's order, bottom first: a line's words, or "rule" / "block". */
+  async function orderOf(paints: readonly Paint[], size: number) {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([612, 792]);
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const wide = (t: string) => font.widthOfTextAtSize(t, size);
+    let x = 72;
+    for (const p of paints) {
+      if ("over" in p)
+        page.drawRectangle({
+          // As Chromium moves it to a whole pixel: up to 0.375 points left.
+          x: 72 + wide(p.after) - 0.375,
+          y: 677 + p.from,
+          width: wide(p.over),
+          height: p.height,
+          color: rgb(1, 0.9, 0),
+        });
+      else {
+        const at = p.x ?? x;
+        page.drawText(p.text, {
+          x: at,
+          y: p.y ?? 677,
+          size: p.size ?? size,
+          font,
+        });
+        x = at + font.widthOfTextAtSize(p.text, p.size ?? size);
+      }
+    }
+    const slide = (await deckOf(await doc.save())).slides[0]!;
+    return [
+      ...slide.texts.map((t) => ({ z: t.z, is: t.text })),
+      ...slide.pictures.map((p) => ({
+        z: p.z,
+        is: p.height < size / 2 ? "rule" : "block",
+      })),
+    ]
+      .sort((a, b) => a.z - b.z)
+      .map((e) => e.is);
+  }
+  const block = { from: -3, height: 13 };
+
+  it.each([9, 11, 12])(
+    "a highlight right after a bracket is under its words at %s pt",
+    async (size) => {
+      expect(
+        await orderOf(
+          [
+            { text: "See the notes (" },
+            { over: "like these", after: "See the notes (", ...block },
+            { text: "like these) here" },
+          ],
+          size,
+        ),
+      ).toEqual(["block", "See the notes (like these) here"]);
+    },
+  );
+
+  it("PRIVACY: a bar over the last letter painted stays over it", async () => {
+    expect(
+      await orderOf(
+        [
+          { text: "See the code 7" },
+          { over: "7 and", after: "See the code ", ...block },
+          { text: " and the rest" },
+        ],
+        12,
+      ),
+    ).toEqual(["See the code 7 and the rest", "block"]);
+  });
+
+  it("a highlight after struck words is under its own; one over the strike is not", async () => {
+    const strike = { over: "struck", after: "Old ", from: 3, height: 0.75 };
+    expect(
+      await orderOf(
+        [
+          { text: "Old struck" },
+          strike,
+          { text: " and then " },
+          { over: "marked words", after: "Old struck and then ", ...block },
+          { text: "marked words" },
+        ],
+        12,
+      ),
+    ).toEqual(["block", "Old struck and then marked words", "rule"]);
+    // Under the line it would bring back a shape it covers.
+    const covered = await orderOf(
+      [
+        { text: "Old struck" },
+        { ...strike, over: "struck and then marked" },
+        { text: " and then " },
+        { over: "marked words", after: "Old struck and then ", ...block },
+        { text: "marked words" },
+      ],
+      12,
+    );
+    expect(covered[0]).toBe("Old struck and then marked words");
+  });
+
+  it("a line struck through a price stays over it when a raised sign comes first", async () => {
+    const order = await orderOf(
+      [
+        { text: "$", y: 689, size: 20 },
+        { text: "49", size: 40 },
+        { over: "49", after: "", from: 8, height: 2 },
+      ],
+      40,
+    );
+    expect(order).toEqual(["$49", "rule"]);
+  });
+
+  it.each([9, 10, 11])(
+    "an underline painted after its line does not cut the paragraph at %s pt",
+    async (size) => {
+      const doc = await PDFDocument.create();
+      const page = doc.addPage([612, 792]);
+      const font = await doc.embedFont(StandardFonts.Helvetica);
+      WRAPPED.forEach((text, i) => {
+        const y = 692 - i * size * 1.25;
+        page.drawText(text, { x: 72, y, size, font });
+        if (i !== 1) return;
+        const x = 72 + font.widthOfTextAtSize("it checks the ", size);
+        const width = font.widthOfTextAtSize("dates", size);
+        const height = 0.066 * size;
+        page.drawRectangle({ x, y: y - 0.15 * size, width, height });
+      });
+      const slide = (await deckOf(await doc.save())).slides[0]!;
+      expect(slide.pictures).toHaveLength(1);
+      expect(slide.texts.map((t) => t.text)).toEqual([WRAPPED.join(" ")]);
+    },
+  );
+});
+
+/** Files of a few KB that held the worker without yielding (2026-12-23). */
+describe("pages made to take long", () => {
+  // Read again from each "@", these lines took 64 s; read once, about 2 s.
+  // The time limit is the check: the same lines of "x" take as long.
+  it(
+    "lines of 100,000 at signs are read once",
+    { timeout: 30_000 },
+    async () => {
+      const size = 0.004;
+      const texts = Array.from(
+        { length: 12 },
+        () => "the desk " + "@".repeat(100_000) + " a b",
+      );
+      const pdf = await pageOf(stack(texts, { size }, size * 1.2));
+      const slide = (await deckOf(pdf, false)).slides[0]!;
+      expect(slide.texts.map((t) => t.text.length)).toEqual(
+        texts.map((t) => t.length),
+      );
+    },
+  );
+
+  it("the search for bullets stops, and a line it did not reach is not joined", async () => {
+    const page = (lines: number, shapes: number) =>
+      pageOf([{ text: "x", y: 780 }], (doc) => {
+        const p = doc.getPage(0);
+        const font = p.node.Resources()!.lookup(PDFName.of("Font"), PDFDict);
+        const ops = ["1 g"];
+        for (let i = 0; i < shapes; i++)
+          ops.push(`${300 + i * 0.01} 401 .1 .1 re f`);
+        ops.push(`0 g BT ${font.keys()[0]!.toString()} 0.01 Tf`);
+        for (let i = 0; i < lines; i++)
+          ops.push(`1 0 0 1 ${20 + i * 0.05} ${400 + (i % 3)} Tm (a) Tj`);
+        ops.push("ET");
+        const { context } = doc;
+        p.node.set(
+          PDFName.of("Contents"),
+          context.register(context.flateStream(ops.join("\n"))),
+        );
+      });
+    const marks = async (lines: number, shapes: number) => {
+      const scan = await scanPdfPages(await page(lines, shapes));
+      return scan.pages[0]!.items.flatMap((i) =>
+        i.kind === "text" ? [i.marked === true] : [],
+      );
+    };
+    const long = await marks(5_000, 5_000);
+    expect(long).toHaveLength(5_000);
+    expect([long[0], long.at(-1)]).toEqual([false, true]);
+    // Health: no shape here is a bullet, so a page read to its end marks none.
+    expect(await marks(500, 500)).toEqual(Array(500).fill(false));
   });
 });
 

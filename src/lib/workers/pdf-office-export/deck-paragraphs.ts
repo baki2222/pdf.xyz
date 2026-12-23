@@ -110,9 +110,13 @@ const JOINS_TIGHT = /\S[-\u00ad\u2010\u2014]$/;
 /**
  * An address cut across lines (a space, or none, could break it), or a line
  * ending "1990\u2013" or "and/": the next goes on with no space, and whether
- * an office program breaks a line there was not measured.
+ * an office program breaks a line there was not measured. Only for
+ * {@link lastWord}: over a whole line, "@" and then "anything to the end" read
+ * the rest of the line again at each "@", and lines of 100,000 of them held
+ * the worker for a minute (review of 2026-12-23).
  */
-const CUT = /(?:\/\/|www\.|@)\S*$|\S[\u2012\u2013/]$/i;
+const CUT = /\/\/|www\.|@|\S[\u2012\u2013/]$/i;
+const lastWord = (text: string) => text.split(/\s/).at(-1)!;
 /** The first letter is a small one. */
 const GOES_ON = /^\P{L}*\p{Ll}/u;
 const STARTS = /^[^\p{L}\p{N}]*\p{Lu}/u;
@@ -301,7 +305,8 @@ function paragraphOf(lines: readonly ScannedTextLine[]): Paragraph | null {
   if (widest < MIN_COLUMN_EM * em) return null;
   const texts = lines.map(textOf);
   const joined = texts.slice(0, -1);
-  if (joined.some((t) => !/\S\s+\S/.test(t) || CUT.test(t))) return null;
+  if (joined.some((t) => !/\S\s+\S/.test(t) || CUT.test(lastWord(t))))
+    return null;
   if (!readsAsText(texts)) return null;
   const goesOn = texts.slice(1).filter((t) => GOES_ON.test(t)).length;
   if (goesOn * 2 < joined.length) return null;

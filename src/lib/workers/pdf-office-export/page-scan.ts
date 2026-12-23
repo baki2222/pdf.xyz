@@ -971,11 +971,19 @@ interface TextElement {
    * the words are painted once `op` is done. See {@link drawingUnderWords}.
    */
   painted?: readonly { op: number; right: number }[];
+  /**
+   * With `painted`: the lowest baseline of its glyphs. The line's own is its
+   * FIRST glyph's, which in "$49" with a small raised "$" is halfway up the
+   * digits, so a line struck through them passed for an underline.
+   */
+  lowest?: number;
 }
 interface VectorElement {
   kind: "vector";
   op: number;
+  /** What the picture must show: the ink, and room for its soft edge. */
   box: Box;
+  ink: Box;
 }
 type Element = ImageElement | TextElement | VectorElement;
 
@@ -1117,9 +1125,11 @@ function walkPage(
       ];
     }
   };
-  const vector = (op: number, box: Box | null) => {
+  const vector = (op: number, box: Box | null, soft = 0) => {
     const clipped = box ? intersect(box, st.clip) : st.clip;
-    if (clipped) elements.push({ kind: "vector", op, box: clipped });
+    if (!clipped) return;
+    const ink = box && soft > 0 ? intersect(grow(box, -soft), st.clip) : null;
+    elements.push({ kind: "vector", op, box: clipped, ink: ink ?? clipped });
   };
   /** One picture: the unit square under `m`, seen through the clip. */
   const picture = (
@@ -1515,7 +1525,7 @@ function walkPage(
                 Math.hypot(st.ctm[0], st.ctm[1]) *
                 0.5
               : 0;
-          vector(i, local ? grow(local, stroked + 0.5) : null);
+          vector(i, local ? grow(local, stroked + 0.5) : null, 0.5);
         }
         if (pendingClip) {
           const data = (args[1] as unknown[] | undefined)?.[0];
@@ -1650,7 +1660,13 @@ function walkPage(
         box,
         line: done,
         ...(!expandMerged && done.rotation === 0
-          ? { painted: paintedRight(line) }
+          ? {
+              painted: paintedRight(line),
+              lowest: line.glyphs.reduce(
+                (y, { g }) => (blank(g) ? y : Math.max(y, g.oy)),
+                -Infinity,
+              ),
+            }
           : {}),
       });
     }
@@ -1685,6 +1701,12 @@ function paintedRight(line: LineBuild): { op: number; right: number }[] {
 const UNDERLINE_EM = 0.15;
 /** And no further below the baseline than this. */
 const UNDERLINE_DROP_EM = 0.4;
+/**
+ * A browser moves a highlight's edge to a whole pixel, at most half of one
+ * (0.375 points) onto the letter before it. In small text never more than a
+ * tenth of an em, which hides no letter.
+ */
+const PIXEL_SNAP = 0.4;
 
 /**
  * `elements` with each line's own underlines and highlights moved from above
@@ -1696,47 +1718,65 @@ const UNDERLINE_DROP_EM = 0.4;
  * Only what hides no letter moves: a shape painted before every letter of the
  * line it could touch, or a thin rule below the baseline. A bar over words
  * painted earlier stays over them, and so does a line struck through them. A
- * shape is only looked at while nothing else was painted since its line.
+ * shape is only looked at while nothing but shapes was painted since its
+ * line, and it does not go under one that stayed and that it covers.
+ *
+ * The shapes' own ink is measured, not the box grown for the picture: the
+ * growth put a highlight that starts right after a bracket on that bracket,
+ * and made a rule under 11-point words too thick to be one.
  */
 function drawingUnderWords(elements: readonly Element[]): Element[] {
   const out: Element[] = [];
-  let at = -1;
-  let next = 0;
-  for (const e of elements) {
-    if (e.kind === "text") {
-      at = e.painted ? out.length : -1;
-      next = 0;
-      out.push(e);
+  let i = 0;
+  while (i < elements.length) {
+    const text = elements[i++]!;
+    if (text.kind !== "text" || !text.painted) {
+      out.push(text);
       continue;
     }
-    const text = at < 0 ? undefined : (out[at] as TextElement);
-    const painted = text?.painted;
-    if (e.kind !== "vector" || !text || !painted) {
-      at = -1;
-      out.push(e);
-      continue;
-    }
-    while (next < painted.length && painted[next]!.op < e.op) next++;
-    const { line } = text;
+    const { line, painted, lowest } = text;
     const em = line.runs.reduce((a, r) => Math.max(a, r.size), 0);
-    const [x0, y0, x1, y1] = e.box;
-    const base = line.y + line.baseline;
-    const halfway = next > 0 && next < painted.length;
-    const beforeItsWords =
-      halfway && x0 >= painted[next - 1]!.right - 0.02 * em;
-    const underline =
-      y1 - y0 <= UNDERLINE_EM * em &&
-      y0 >= base - 0.02 * em &&
-      y1 <= base + UNDERLINE_DROP_EM * em &&
-      x0 >= line.x - 0.1 * em &&
-      x1 <= line.x + line.width + 0.1 * em;
-    if (beforeItsWords || underline) {
-      out.splice(at, 0, e);
-      at += 1;
-    } else {
-      at = -1;
-      out.push(e);
+    const touch = Math.max(0.02 * em, Math.min(PIXEL_SNAP, 0.1 * em));
+    const under: Element[] = [];
+    const over: Element[] = [];
+    /** Around every shape that stayed. */
+    let stayed: Box | null = null;
+    let next = 0;
+    for (; i < elements.length; i++) {
+      const e = elements[i]!;
+      if (e.kind !== "vector") break;
+      while (next < painted.length && painted[next]!.op < e.op) next++;
+      const [x0, y0, x1, y1] = e.ink;
+      const beforeItsWords =
+        next > 0 &&
+        next < painted.length &&
+        x0 >= painted[next - 1]!.right - touch;
+      const underline =
+        y1 - y0 <= UNDERLINE_EM * em &&
+        y0 >= lowest! - 0.02 * em &&
+        y1 <= lowest! + UNDERLINE_DROP_EM * em &&
+        x0 >= line.x - 0.1 * em &&
+        x1 <= line.x + line.width + 0.1 * em;
+      if (
+        (beforeItsWords || underline) &&
+        !(stayed && overlaps(stayed, e.ink))
+      ) {
+        under.push(e);
+        continue;
+      }
+      over.push(e);
+      stayed = stayed
+        ? [
+            Math.min(stayed[0], x0),
+            Math.min(stayed[1], y0),
+            Math.max(stayed[2], x1),
+            Math.max(stayed[3], y1),
+          ]
+        : e.ink;
     }
+    for (const e of under) out.push(e);
+    out.push(text);
+    for (const e of over) out.push(e);
   }
   return out;
 }
@@ -1749,6 +1789,13 @@ const MARK_REACH_EM = 3;
 const MARK_BUCKET = 16;
 /** Buckets a page has at most, so the most a line can make the search read. */
 const MARK_BUCKETS = 64;
+
+/**
+ * Shapes compared with lines, per page. It is lines times shapes, and 40,000
+ * of each, a 215 KB file, held the worker for 16 seconds. A line not reached
+ * counts as marked, so it keeps a box of its own.
+ */
+const MARK_CHECKS = 20_000_000;
 
 /**
  * Set `marked` on the lines with a bullet to their left. A browser paints a
@@ -1767,8 +1814,13 @@ function markListLines(elements: readonly Element[], pageHeight: number): void {
     if (bucket) bucket.push(box);
     else middles.set(at, [box]);
   }
+  let checks = 0;
   for (const e of elements) {
     if (e.kind !== "text" || e.line.rotation !== 0) continue;
+    if (checks > MARK_CHECKS) {
+      e.line.marked = true;
+      continue;
+    }
     const { x, y, height, runs } = e.line;
     const em = runs.reduce((a, r) => Math.max(a, r.size), 0);
     const isMark = (b: Box) =>
@@ -1779,8 +1831,12 @@ function markListLines(elements: readonly Element[], pageHeight: number): void {
       (b[1] + b[3]) / 2 > y &&
       (b[1] + b[3]) / 2 < y + height;
     const last = Math.floor(Math.min(y + height, pageHeight) / step);
-    for (let k = Math.floor(Math.max(y, 0) / step); k <= last; k++)
-      if (middles.get(k)?.some(isMark)) e.line.marked = true;
+    for (let k = Math.floor(Math.max(y, 0) / step); k <= last; k++) {
+      const near = middles.get(k);
+      if (!near) continue;
+      checks += near.length;
+      if (near.some(isMark)) e.line.marked = true;
+    }
   }
 }
 
