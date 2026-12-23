@@ -22,7 +22,7 @@ import { fileInput, makePdfBytes, waitForHydration } from "./helpers";
  * draws through `ChipButton`, `SegmentedControl`, the OCR language and
  * output pickers, Split's modes, Sign's source tabs and lettering styles
  * and Protect's encryption strength were 26-30px tall (37 of them on OCR
- * PDF: 34 languages (65 since 2026-12-23) and 3 outputs); A4/A3/A5 41-42px wide; the /tools and
+ * PDF: 34 languages (59 since 2026-12-23) and 3 outputs); A4/A3/A5 41-42px wide; the /tools and
  * home filter chips 36px. This file holds the popular tools' chips and the
  * filter rows; OCR PDF's pickers share the classes but not a test here,
  * since OCR is not a popular tool. (The worker

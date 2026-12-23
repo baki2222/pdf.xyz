@@ -212,21 +212,15 @@ RUN apt-get update \
       tesseract-ocr-uzb \
       tesseract-ocr-tgk \
       tesseract-ocr-kmr \
-      tesseract-ocr-pus \
-      tesseract-ocr-snd \
-      tesseract-ocr-uig \
       tesseract-ocr-asm \
       tesseract-ocr-ori \
       tesseract-ocr-kan \
       tesseract-ocr-mal \
       tesseract-ocr-sin \
-      tesseract-ocr-khm \
-      tesseract-ocr-mya \
       tesseract-ocr-jav \
       tesseract-ocr-sun \
       tesseract-ocr-ceb \
       tesseract-ocr-amh \
-      tesseract-ocr-yor \
       tesseract-ocr-afr \
       tesseract-ocr-hat \
       unpaper \

@@ -56,8 +56,6 @@ describe("ocrLanguagesFromBrowser", () => {
       ["kn-IN", "kan"],
       ["ml-IN", "mal"],
       ["si-LK", "sin"],
-      ["km-KH", "khm"],
-      ["my-MM", "mya"],
       ["sr-RS", "srp"],
       ["uz-UZ", "uzb"],
       ["ku", "kmr"],

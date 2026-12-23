@@ -9,8 +9,8 @@ const found = (query: string) =>
 describe("the OCR language picker's groups", () => {
   it("hold every language of the catalogue exactly once", () => {
     const grouped = OCR_LANGUAGE_GROUPS.flatMap((g) => g.codes);
-    // Bound: 65 on 2026-12-23. An empty catalogue would pass the line below.
-    expect(OCR_LANGUAGE_CODES.length).toBeGreaterThanOrEqual(65);
+    // Bound: 59 on 2026-12-23. An empty catalogue would pass the line below.
+    expect(OCR_LANGUAGE_CODES.length).toBeGreaterThanOrEqual(59);
     expect([...grouped].sort()).toEqual([...OCR_LANGUAGE_CODES].sort());
   });
 
@@ -39,7 +39,6 @@ describe("the search field", () => {
     expect(found("cestina")).toEqual(["ces"]);
     expect(found("FARSI")).toEqual(["fas"]);
     expect(found("oriya")).toEqual(["ori"]);
-    expect(found("myanmar")).toEqual(["mya"]);
     expect(found("chinese (trad")).toEqual(["chi_tra"]);
     expect(found("  ")).toHaveLength(OCR_LANGUAGE_CODES.length);
   });
@@ -68,10 +67,6 @@ describe("the search field", () => {
       azərbaycanca: "aze",
       azerbaycanca: "aze",
       "azərbaycan dili": "aze",
-      ភាសាខ្មែរ: "khm",
-      ខ្មែរ: "khm",
-      မြန်မာဘာသာ: "mya",
-      မြန်မာ: "mya",
       ภาษาไทย: "tha",
       简体中文: "chi_sim",
       繁體中文: "chi_tra",

@@ -130,7 +130,7 @@ const REQUESTED_2026_10_25 = [
 ];
 
 /**
- * Added on 2026-12-23 (audit platform#7): the eleven the audit named, then
+ * Requested on 2026-12-23 (audit platform#7): the eleven the audit named, then
  * every other Debian pack of a language with at least about ten million
  * writers that was not offered. Same rule as the list above.
  */
@@ -180,6 +180,9 @@ const WITHDRAWN_2026_10_25: Record<string, string> = {
   pan: "the OCR engine failed on it in the built image",
 };
 
+/** The same, of the 2026-12-23 list; the reason is beside `OCR_LANGUAGES`. */
+const WITHDRAWN_2026_12_23 = ["pus", "snd", "uig", "khm", "mya", "yor"];
+
 describe("OCR language packs match the languages the product offers", () => {
   it("HEALTH: the parse reads the worker stage's whole install list", () => {
     const all = workerAptPackages(DOCKERFILE);
@@ -187,20 +190,28 @@ describe("OCR language packs match the languages the product offers", () => {
     expect(all).toContain("ocrmypdf");
     // Bounded on both sides: a parse that lost the continuation lines reads
     // a handful of packages, one that read the whole file reads comments.
-    expect(installedLanguagePackages().size).toBeGreaterThanOrEqual(65);
+    expect(installedLanguagePackages().size).toBeGreaterThanOrEqual(59);
     expect(installedLanguagePackages().size).toBeLessThan(130);
   });
 
   it("offers a meaningful number of languages", () => {
-    expect(OCR_LANGUAGES.length).toBeGreaterThanOrEqual(65);
+    expect(OCR_LANGUAGES.length).toBeGreaterThanOrEqual(59);
   });
 
-  it("offers every language added on 2026-12-23, each read back by the image proof", () => {
+  it("offers every language requested on 2026-12-23 except the withdrawn, each read back by the image proof", () => {
     const offered = new Set<string>(OCR_LANGUAGES.map((l) => l.code));
-    expect(REQUESTED_2026_12_23.filter((c) => !offered.has(c))).toEqual([]);
+    expect(REQUESTED_2026_12_23.filter((c) => !offered.has(c)).sort()).toEqual(
+      [...WITHDRAWN_2026_12_23].sort(),
+    );
     // Every one, not one per script: the packs are separate files.
     const read = new Set<string>(OCR_LANGUAGE_SAMPLES.map((s) => s.code));
-    expect(REQUESTED_2026_12_23.filter((c) => !read.has(c))).toEqual([]);
+    expect(
+      REQUESTED_2026_12_23.filter((c) => offered.has(c) && !read.has(c)),
+    ).toEqual([]);
+    for (const code of WITHDRAWN_2026_12_23)
+      expect(installedLanguagePackages().has(packageFor(code)), code).toBe(
+        false,
+      );
   });
 
   it("installs unpaper, which OCRmyPDF starts for “Clean up noisy scans”", () => {

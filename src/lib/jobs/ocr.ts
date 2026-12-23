@@ -107,7 +107,10 @@ export const OCR_LANGUAGES = [
   // its second-language writers; Bulgarian, Catalan and Serbian are the
   // borderline ones, near that figure). `worker:ocr-languages-proof` reads a
   // sentence in each back in the built image; one that fails there is
-  // withdrawn as Punjabi was, never shipped with a note.
+  // withdrawn as Punjabi was, never shipped with a note. Pashto (`pus`),
+  // Sindhi (`snd`), Uyghur (`uig`), Khmer (`khm`), Burmese (`mya`) and Yoruba
+  // (`yor`) were tried on 2026-12-23 in the worker image and did not read
+  // back, so they are not offered.
   { code: "ces", label: "Czech" },
   { code: "ron", label: "Romanian" },
   { code: "hun", label: "Hungarian" },
@@ -122,21 +125,15 @@ export const OCR_LANGUAGES = [
   { code: "uzb", label: "Uzbek" },
   { code: "tgk", label: "Tajik" },
   { code: "kmr", label: "Kurdish (Kurmanji)" },
-  { code: "pus", label: "Pashto" },
-  { code: "snd", label: "Sindhi" },
-  { code: "uig", label: "Uyghur" },
   { code: "asm", label: "Assamese" },
   { code: "ori", label: "Odia" },
   { code: "kan", label: "Kannada" },
   { code: "mal", label: "Malayalam" },
   { code: "sin", label: "Sinhala" },
-  { code: "khm", label: "Khmer" },
-  { code: "mya", label: "Burmese" },
   { code: "jav", label: "Javanese" },
   { code: "sun", label: "Sundanese" },
   { code: "ceb", label: "Cebuano" },
   { code: "amh", label: "Amharic" },
-  { code: "yor", label: "Yoruba" },
   { code: "afr", label: "Afrikaans" },
   { code: "hat", label: "Haitian Creole" },
   // `satisfies` (not an annotation) keeps each `code` a literal type so `OcrLanguage`
@@ -668,9 +665,6 @@ export const RTL_OCR_LANGUAGES: readonly OcrLanguage[] = [
   "heb",
   "fas",
   "urd",
-  "pus",
-  "snd",
-  "uig",
 ];
 
 /**

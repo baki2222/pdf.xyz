@@ -99,8 +99,8 @@ const misread = (text: string, n: number) =>
 describe("a whole sentence (2026-12-23): judged by its letters", () => {
   const sentences = OCR_LANGUAGE_SAMPLES.filter((s) => s.sentence);
 
-  it("covers the 31 languages added that day, one control per new script", () => {
-    expect(sentences).toHaveLength(31);
+  it("covers the 25 languages added that day, one control per new script", () => {
+    expect(sentences).toHaveLength(25);
     // Czech for Latin, Bulgarian for Cyrillic, and each script of its own.
     expect(sentences.filter((s) => s.control).map((s) => s.code)).toEqual([
       "ces",
@@ -109,8 +109,6 @@ describe("a whole sentence (2026-12-23): judged by its letters", () => {
       "kan",
       "mal",
       "sin",
-      "khm",
-      "mya",
       "amh",
     ]);
   });
@@ -158,11 +156,11 @@ describe("a whole sentence (2026-12-23): judged by its letters", () => {
   });
 
   it("fails a right-to-left sentence whose letters came back reversed", () => {
-    for (const code of ["pus", "snd", "uig"])
-      expect(
-        sampleVerdict(sample(code), reversedWords(sample(code).text)).ok,
-        code,
-      ).toBe(false);
+    // Arabic's words judged as a sentence: no right-to-left language has a
+    // sentence sample of its own.
+    const ara = { ...sample("ara"), sentence: true };
+    expect(sampleVerdict(ara, ara.text).ok).toBe(true);
+    expect(sampleVerdict(ara, reversedWords(ara.text)).ok).toBe(false);
   });
 });
 

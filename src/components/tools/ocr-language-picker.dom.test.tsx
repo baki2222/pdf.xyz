@@ -112,7 +112,7 @@ describe("a right-to-left language in a tool that runs OCR first", () => {
   it.each([
     ["arabic", "Arabic"],
     ["اردو", "Urdu"],
-    ["pashto", "Pashto"],
+    ["farsi", "Persian"],
   ])("a search for %s says OCR PDF reads it", async (typed, label) => {
     const p = await mount(["en-US"], "all", "ocr-first");
     p.find(typed);
@@ -140,8 +140,8 @@ describe("a right-to-left language in a tool that runs OCR first", () => {
     // before that every search here ends in "No language here matches".
     p.find("arabic");
     await p.waitFor(() => expect(p.text()).toContain("OCR PDF reads Arabic."));
-    p.find("pashto");
-    expect(p.text()).toContain("No language here matches “pashto”.");
+    p.find("urdu");
+    expect(p.text()).toContain("No language here matches “urdu”.");
     p.find("klingon");
     expect(p.text()).toContain("No language here matches “klingon”.");
   });

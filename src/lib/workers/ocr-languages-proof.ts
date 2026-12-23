@@ -87,9 +87,8 @@ export const OCR_LANGUAGE_SAMPLES: readonly OcrLanguageSample[] = [
   { code: "swa", text: "Habari ya dunia leo" },
   // ── 2026-12-23 (audit platform#7) ──────────────────────────────────────
   // The first article of the Universal Declaration of Human Rights in each
-  // language (its first sentence, punctuation left out; Burmese and Khmer
-  // without spaces, as they are printed). Real sentences, so the letters are
-  // the language's own mix and not a list of its rare ones.
+  // language (its first sentence, punctuation left out). Real sentences, so
+  // the letters are the language's own mix and not a list of its rare ones.
   {
     code: "ces",
     text: "Všichni lidé rodí se svobodní a sobě rovní co do důstojnosti a práv",
@@ -163,24 +162,6 @@ export const OCR_LANGUAGE_SAMPLES: readonly OcrLanguageSample[] = [
     sentence: true,
   },
   {
-    code: "pus",
-    text: "ټول انسانان آزاد نړۍ ته راځي او د حيثيت او حقوقو له پلوه سره برابر دي",
-    sentence: true,
-    rtl: true,
-  },
-  {
-    code: "snd",
-    text: "سڀئي انسان آزاد ۽ عزت ۽ حقن جي حوالي کان برابر پيدا ٿيا آهن",
-    sentence: true,
-    rtl: true,
-  },
-  {
-    code: "uig",
-    text: "ھەممە ئادەم زاتىدىنلا ئەركىن ئىززەت ھۆرمەت ۋە ھوقۇقتا باپباراۋەر بولۇپ تۇغۇلغان",
-    sentence: true,
-    rtl: true,
-  },
-  {
     code: "asm",
     text: "জন্মগতভাৱে সকলো মানুহ মৰ্যদা আৰু অধিকাৰত সমান আৰু স্বতন্ত্ৰ",
     sentence: true,
@@ -210,20 +191,6 @@ export const OCR_LANGUAGE_SAMPLES: readonly OcrLanguageSample[] = [
     control: true,
   },
   {
-    code: "khm",
-    text: "មនុស្សទាំងអស់កើតមកមានសេរីភាពនិងសមភាពក្នុងសេចក្តីថ្លៃថ្នូរនិងសិទ្ធិ",
-    sentence: true,
-    unspaced: true,
-    control: true,
-  },
-  {
-    code: "mya",
-    text: "လူတိုင်းသည်တူညီလွတ်လပ်သောဂုဏ်သိက္ခာဖြင့်လည်းကောင်းမွေးဖွားလာသူများဖြစ်သည်",
-    sentence: true,
-    unspaced: true,
-    control: true,
-  },
-  {
     code: "jav",
     text: "Saben uwong kalairake kanthi mardika lan darbe martabat lan hak kang padha",
     sentence: true,
@@ -243,11 +210,6 @@ export const OCR_LANGUAGE_SAMPLES: readonly OcrLanguageSample[] = [
     text: "የሰው ልጅ ሁሉ ሲወለድ ነጻና በክብርና በመብትም እኩልነት ያለው ነው",
     sentence: true,
     control: true,
-  },
-  {
-    code: "yor",
-    text: "Gbogbo ènìyàn ni a bí ní òmìnira iyì àti ẹ̀tọ́ kọ̀ọ̀kan sì dọ́gba",
-    sentence: true,
   },
   {
     code: "afr",
@@ -443,9 +405,7 @@ function sentenceVerdict(
   const want = letters(folded);
   const got = letters(have);
   const matched = readableInOrder(want, got);
-  const need = Math.ceil(
-    want.length * (sample.unspaced ? UNSPACED_RECALL : LETTER_RECALL),
-  );
+  const need = Math.ceil(want.length * LETTER_RECALL);
   // Own letters count only beside plain ones: in Kannada every letter is.
   const latin = want.some((c) => /[a-z]/.test(c));
   const own = latin ? want.filter((c) => !/[a-z0-9]/.test(c)) : [];
@@ -465,11 +425,7 @@ function sentenceVerdict(
   const facts = [
     `${matched} of ${want.length} letters in order`,
     ...(own.length > 0 ? [`${ownRead} of ${own.length} own letters`] : []),
-    ...(sample.unspaced
-      ? []
-      : [
-          `${words.filter((w) => readWords.has(w)).length} of ${words.length} words exact`,
-        ]),
+    `${words.filter((w) => readWords.has(w)).length} of ${words.length} words exact`,
   ].join(", ");
   const ok = matched >= need && ownRead >= ownNeed;
   return {
@@ -615,7 +571,7 @@ export async function runOcrLanguagesProof(
     `${installed.size} languages listed`,
   );
   check(
-    OCR_LANGUAGE_CODES.length >= 65,
+    OCR_LANGUAGE_CODES.length >= 59,
     "declared set",
     `${OCR_LANGUAGE_CODES.length} languages offered`,
   );
@@ -751,9 +707,9 @@ export async function runOcrLanguagesProof(
       const label = describeOcrLanguage(s.code);
       const scan = controlScans.get(s.code);
       if (!scan) return;
-      // The searchable PDF, not the text file: the English model finds no
-      // letter at all on the Khmer and Burmese pages (measured 2026-12-23),
-      // and a run asked for a text file with nothing in it is an error.
+      // The searchable PDF, not the text file: the English model may find no
+      // letter at all on another script's page, and a run asked for a text
+      // file with nothing in it is an error.
       const wrong = await deps.ocr.process(
         input("ocr-pdf", scan, {
           languages: ["eng"],

@@ -409,7 +409,7 @@ jobs:
       # word for word, in reading order (right-to-left scripts included),
       # through the REAL OCR PDF processor's sidecar and text layer and the
       # REAL PDF to Word processor's DOCX. A Greek scan read as English must
-      # fail the same verdict. Since 2026-12-23 (audit platform#7) the 31
+      # fail the same verdict. Since 2026-12-23 (audit platform#7) the 25
       # languages added that day are each read from a whole sentence, judged
       # by its letters, and one scan per new script must FAIL when English is
       # selected. No user document, secret, queue or store.

@@ -88,8 +88,6 @@ export type WorkerScript =
   | "Kannada"
   | "Malayalam"
   | "Sinhala"
-  | "Khmer"
-  | "Myanmar"
   | "Ethiopic"
   | "Oriya"
   | "Han"
@@ -154,21 +152,15 @@ export const OCR_LANGUAGE_SCRIPT: Record<OcrLanguage, WorkerScript> = {
   uzb: "Latin",
   tgk: "Cyrillic",
   kmr: "Latin",
-  pus: "Arabic",
-  snd: "Arabic",
-  uig: "Arabic",
   asm: "Bengali",
   ori: "Oriya",
   kan: "Kannada",
   mal: "Malayalam",
   sin: "Sinhala",
-  khm: "Khmer",
-  mya: "Myanmar",
   jav: "Latin",
   sun: "Latin",
   ceb: "Latin",
   amh: "Ethiopic",
-  yor: "Latin",
   afr: "Latin",
   hat: "Latin",
 };
@@ -278,7 +270,7 @@ export const SCRIPT_FONTS: Record<WorkerScript, ScriptFont> = {
     lang: "th-TH",
     slot: "cs",
   },
-  // The scripts OCR gained on 2026-12-23. All seven are in fonts-noto-core,
+  // The scripts OCR gained on 2026-12-23. All five are in fonts-noto-core,
   // which the image already had: read in the live image with `fc-list
   // :charset=`, each by a Noto Sans of its own.
   Kannada: {
@@ -300,20 +292,6 @@ export const SCRIPT_FONTS: Record<WorkerScript, ScriptFont> = {
     faceToken: "sinhala",
     sample: "සිංහල පෙළ",
     lang: "si-LK",
-    slot: "cs",
-  },
-  Khmer: {
-    debianPackage: "fonts-noto-core",
-    faceToken: "khmer",
-    sample: "អត្ថបទខ្មែរ",
-    lang: "km-KH",
-    slot: "cs",
-  },
-  Myanmar: {
-    debianPackage: "fonts-noto-core",
-    faceToken: "myanmar",
-    sample: "မြန်မာစာ",
-    lang: "my-MM",
     slot: "cs",
   },
   Ethiopic: {

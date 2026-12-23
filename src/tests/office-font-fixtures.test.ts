@@ -70,8 +70,6 @@ const FIXED_IMAGE_FACES = [
   "NotoSansKannada-Regular",
   "NotoSansMalayalam-Regular",
   "NotoSansSinhala-Regular",
-  "NotoSansKhmer-Regular",
-  "NotoSansMyanmar-Regular",
   "NotoSansEthiopic-Regular",
 ];
 

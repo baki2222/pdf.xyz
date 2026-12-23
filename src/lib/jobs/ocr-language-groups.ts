@@ -22,11 +22,11 @@ export const OCR_LANGUAGE_GROUPS = [
     "Europe",
     "bul cat ces dan nld fin ell hun nor pol ron srp swe tur ukr",
   ),
-  group("Middle East and Central Asia", "aze heb kaz kmr pus fas tgk uig uzb"),
-  group("South Asia", "asm guj kan mal mar nep ori snd sin tam tel urd"),
+  group("Middle East and Central Asia", "aze heb kaz kmr fas tgk uzb"),
+  group("South Asia", "asm guj kan mal mar nep ori sin tam tel urd"),
   group(
     "East and Southeast Asia",
-    "mya ceb chi_tra fil ind jav khm kor msa sun tha vie",
+    "ceb chi_tra fil ind jav kor msa sun tha vie",
   ),
-  group("Africa and the Caribbean", "afr amh hat swa yor"),
+  group("Africa and the Caribbean", "afr amh hat swa"),
 ];
