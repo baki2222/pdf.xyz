@@ -907,6 +907,7 @@ export const GUIDE_META: readonly GuideMeta[] = [
       "draw a signature online",
       "sign a pdf with a photo of my signature",
       "save my signature for next time",
+      "transparent signature png",
     ],
   },
 ];

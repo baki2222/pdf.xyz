@@ -33,7 +33,10 @@ import {
  *    typed name is filled with it; Upload, which keeps the picture's own
  *    colours, does not show them; Upload shows "Remove paper background", ticked, only for a file
  *    with no transparency (`isOpaque`); "Save for next time" (opt-in) and the
- *    "Saved on this device" list with a delete button each; "Use signature".
+ *    "Saved on this device" list with a delete button each; "Use signature";
+ *    "Download as PNG" (signature-download.ts, 2026-12-23): the drawn or
+ *    keyed picture as placed, or the typed name drawn in its previewed face,
+ *    as signature.png with alpha; "Download as JPEG" once the paper is kept.
  *  - drawn: signature-pad.tsx crops each drawing to its ink
  *    (signatureFromPixels, removeBackground false).
  *  - uploaded: decodeImageFile -> signatureFromPixels ->
@@ -190,6 +193,10 @@ const content: ToolContent = {
     {
       q: "Where does a saved signature go?",
       a: `Only into this browser's own storage on this device, and only when you tick Save for next time. It is never uploaded. The signature panel lists up to ${MAX_SAVED_SIGNATURES} saved signatures, each with a button to use it and one to delete it; clearing this site's data in your browser removes them too.`,
+    },
+    {
+      q: "Can I download my signature as a picture?",
+      a: "Yes. Draw it, type it or add a photo of it in the signature panel and press Download as PNG: you get signature.png, cropped to the ink with a transparent background, made in this browser tab. If you untick Remove paper background for a photo, the paper stays in it and the button reads Download as JPEG. You need a PDF open to reach the panel, but you do not have to sign it.",
     },
     {
       q: "Will there be a box around my signature image?",

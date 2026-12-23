@@ -350,3 +350,113 @@ describe("SignaturePanel — Upload takes WebP, and a photo", () => {
     expect(screen.queryByRole("button", { name: "Take a photo" })).toBeNull();
   });
 });
+
+/*
+ * Audit catalogue-missing-tools#11 (2026-12-23): the signature can be taken
+ * away as a picture of its own. What the pixels are (see-through paper, the
+ * ink there) is read in a real browser, e2e/signature-download.spec.ts.
+ */
+describe("SignaturePanel: Download as PNG", () => {
+  function catchDownloads() {
+    const files: { name: string; blob: Blob }[] = [];
+    let last: Blob;
+    vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+      last = blob as Blob;
+      return "blob:signature";
+    });
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      files.push({ name: this.download, blob: last });
+    });
+    return files;
+  }
+  const press = () =>
+    fireEvent.click(screen.getByRole("button", { name: "Download as PNG" }));
+
+  it.each([
+    ["Type", "Type your name first."],
+    ["Draw", "Draw your signature first."],
+    ["Upload", "Choose a picture of your signature first."],
+  ])("on %s with no signature yet, says what is missing", (tab, words) => {
+    const files = catchDownloads();
+    render(<SignaturePanel onReady={() => {}} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("tab", { name: tab }));
+    press();
+    expect(screen.getByRole("alert").textContent).toBe(words);
+    expect(files).toEqual([]);
+  });
+
+  it("a typed name is drawn in the previewed face and the chosen ink, and saved as signature.png", async () => {
+    const files = catchDownloads();
+    const drawn: { text: string; font: string; fill: string }[] = [];
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
+      () =>
+        ({
+          font: "",
+          fillStyle: "",
+          measureText: () => ({ width: 300 }),
+          fillText(this: { font: string; fillStyle: string }, text: string) {
+            drawn.push({ text, font: this.font, fill: this.fillStyle });
+          },
+          getImageData: (_x: number, _y: number, w: number, h: number) => {
+            const data = new Uint8ClampedArray(w * h * 4);
+            data.set([1, 2, 3, 255], (100 * w + 100) * 4);
+            return { data, width: w, height: h };
+          },
+          putImageData() {},
+        }) as unknown as CanvasRenderingContext2D,
+    );
+    vi.stubGlobal("ImageData", class {});
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(
+      (done, type) => done(new Blob(["png"], { type })),
+    );
+    const onReady = vi.fn();
+    render(<SignaturePanel onReady={onReady} onClose={() => {}} />);
+    const blue = SIGNATURE_INKS.find((i) => i.id === "blue")!;
+    fireEvent.click(screen.getByRole("radio", { name: blue.label }));
+    fireEvent.click(screen.getByRole("radio", { name: "Print" }));
+    fireEvent.change(screen.getByLabelText("Your name"), {
+      target: { value: "  Ada Lovelace " },
+    });
+    press();
+    await waitFor(() => expect(files).toHaveLength(1), { timeout: 20_000 });
+    vi.unstubAllGlobals();
+    expect(files[0]!.name).toBe("signature.png");
+    expect(files[0]!.blob.type).toBe("image/png");
+    expect(drawn).toHaveLength(1);
+    expect(drawn[0]).toMatchObject({ text: "Ada Lovelace", fill: blue.hex });
+    expect(drawn[0]!.font).toMatch(/^normal \d+px Helvetica/);
+    // Saving it is not using it: the panel stays, and nothing is placed.
+    expect(onReady).not.toHaveBeenCalled();
+    expect(localStorage.getItem(SAVED_SIGNATURES_KEY)).toBeNull();
+  });
+
+  it("says so when no picture could be made, and saves nothing", async () => {
+    const files = catchDownloads();
+    // A canvas with no ink on it: the name drew nothing.
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
+      () =>
+        ({
+          measureText: () => ({ width: 300 }),
+          fillText() {},
+          getImageData: (_x: number, _y: number, w: number, h: number) => ({
+            data: new Uint8ClampedArray(w * h * 4),
+            width: w,
+            height: h,
+          }),
+        }) as unknown as CanvasRenderingContext2D,
+    );
+    render(<SignaturePanel onReady={() => {}} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("radio", { name: "Print" }));
+    fireEvent.change(screen.getByLabelText("Your name"), {
+      target: { value: "Ada" },
+    });
+    press();
+    expect(
+      (await screen.findByRole("alert", {}, { timeout: 20_000 })).textContent,
+    ).toBe("The picture could not be made. Try again.");
+    expect(files).toEqual([]);
+  });
+});

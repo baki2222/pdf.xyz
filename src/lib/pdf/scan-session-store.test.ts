@@ -9,6 +9,7 @@ import {
   readScanSession,
   syncScanSession,
 } from "./scan-session-store";
+import { SCAN_SESSION_DB_NAME } from "./scan-session-key";
 
 /**
  * Scan to PDF's session safety (audit scan-to-pdf#4): the photos of a scan
@@ -41,6 +42,61 @@ describe("the scan session store", () => {
     expect(await read[0]!.file.text()).toBe("b.jpg");
     await syncScanSession([a], known, factory);
     expect((await readScanSession(factory)).map((p) => p.id)).toEqual(["a"]);
+  });
+
+  // Audit scan-to-pdf#1 (2026-12-23): a page's corners are kept with it.
+  it("keeps a page's corners, and drops them when they are taken off", async () => {
+    const factory = new IDBFactory();
+    const known = new Set<string>();
+    const corners = [
+      { x: 0.1, y: 0.2 },
+      { x: 0.9, y: 0.1 },
+      { x: 0.8, y: 0.9 },
+      { x: 0.2, y: 0.8 },
+    ] as const;
+    const a = { id: "a", file: photo("a.jpg"), turns: 1 as const };
+    const b = { id: "b", file: photo("b.jpg"), turns: 0 as const };
+    await syncScanSession([{ ...a, corners }, b], known, factory);
+    const read = await readScanSession(factory);
+    expect(read.map((p) => p.corners)).toEqual([corners, undefined]);
+    expect(read[0]!.turns).toBe(1);
+    await syncScanSession([a, b], known, factory);
+    expect((await readScanSession(factory))[0]).not.toHaveProperty("corners");
+  });
+
+  it("opens a scan saved before pages had corners", async () => {
+    const factory = new IDBFactory();
+    // The records as the store wrote them until 2026-12-23, put there without
+    // the code under test: database version 1, order entries of id and turns.
+    await new Promise<void>((resolve, reject) => {
+      const open = factory.open(SCAN_SESSION_DB_NAME, 1);
+      open.onerror = () => reject(open.error);
+      open.onupgradeneeded = () => {
+        open.result.createObjectStore("photos", { keyPath: "id" });
+        open.result.createObjectStore("meta");
+      };
+      open.onsuccess = () => {
+        const tx = open.result.transaction(["photos", "meta"], "readwrite");
+        tx.objectStore("photos").put({
+          id: "old",
+          name: "old.jpg",
+          type: "image/jpeg",
+          lastModified: 1000,
+          blob: new Blob(["old"]),
+        });
+        tx.objectStore("meta").put([{ id: "old", turns: 3 }], "order");
+        tx.objectStore("meta").put(5_000, "savedAt");
+        tx.oncomplete = () => {
+          open.result.close();
+          resolve();
+        };
+      };
+    });
+    const read = await readScanSession(factory, 6_000);
+    expect(read).toHaveLength(1);
+    expect(read[0]).toMatchObject({ id: "old", turns: 3 });
+    expect(read[0]!.corners).toBeUndefined();
+    expect(await read[0]!.file.text()).toBe("old");
   });
 
   it("is empty after clearScanSession: nothing of the photos is left", async () => {
