@@ -1,0 +1,528 @@
+diff --git a/dist/browser-module.mjs b/dist/browser-module.mjs
+index 4d0a389de8a3db767f1fef99ed186790431aa844..3dc569a48c5fa6cd98091f03c7cebf08589d6ecf 100644
+--- a/dist/browser-module.mjs
++++ b/dist/browser-module.mjs
+@@ -7844,8 +7844,21 @@ class $85d408632270248b$export$2e2bcd8739ae039 {
+     get cur() {
+         return this.glyphs[this.index] || null;
+     }
++    // pdf.xyz patch: a lookup with the useMarkFilteringSet flag skips every
++    // mark that is not in the GDEF mark glyph set it names. fontkit read the
++    // flag and never used it, so contextual lookups did not match across the
++    // marks they were written to skip, and Bengali conjuncts such as the one
++    // in "Rabindranath" came out with the wrong form or a stray mark.
++    outsideMarkFilteringSet(glyph) {
++        const sets = this.flags.useMarkFilteringSet && glyph.isMark && glyph._font.GDEF && glyph._font.GDEF.markGlyphSetsDef;
++        const coverage = sets && sets.coverage[this.options.markFilteringSet];
++        if (!coverage) return false;
++        return coverage.version === 1
++            ? !coverage.glyphs.includes(glyph.id)
++            : !coverage.rangeRecords.some((r)=>r.start <= glyph.id && glyph.id <= r.end);
++    }
+     shouldIgnore(glyph) {
+-        return this.flags.ignoreMarks && glyph.isMark || this.flags.ignoreBaseGlyphs && glyph.isBase || this.flags.ignoreLigatures && glyph.isLigature || this.markAttachmentType && glyph.isMark && glyph.markAttachmentType !== this.markAttachmentType;
++        return this.outsideMarkFilteringSet(glyph) || this.flags.ignoreMarks && glyph.isMark || this.flags.ignoreBaseGlyphs && glyph.isBase || this.flags.ignoreLigatures && glyph.isLigature || this.markAttachmentType && glyph.isMark && glyph.markAttachmentType !== this.markAttachmentType;
+     }
+     move(dir) {
+         this.index += dir;
+@@ -7891,6 +7904,17 @@ const $a83b9c36aaa94fd3$var$DEFAULT_SCRIPTS = [
+     'dflt',
+     'latn'
+ ];
++// pdf.xyz patch: the flags a lookup hands its glyph iterator, with the mark
++// filtering set they refer to.
++// pdf.xyz patch: OpenType stores the glyphs BEFORE a context nearest first,
++// and they are matched here in the order they stand in the text. fontkit
++// passed them unreversed, so no context of two or more ever matched.
++const nearestLast = (backtrack)=>[
++        ...backtrack
++    ].reverse();
++const withMarkFilteringSet = (lookup)=>Object.assign(lookup.flags, {
++        markFilteringSet: lookup.markFilteringSet
++    });
+ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
+     findScript(script) {
+         if (this.table.scriptList == null) return null;
+@@ -7993,7 +8017,7 @@ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
+         this.glyphIterator = new (0, $85d408632270248b$export$2e2bcd8739ae039)(glyphs);
+         for (let { feature: feature, lookup: lookup } of lookups){
+             this.currentFeature = feature;
+-            this.glyphIterator.reset(lookup.flags);
++            this.glyphIterator.reset(withMarkFilteringSet(lookup));
+             while(this.glyphIterator.index < glyphs.length){
+                 if (!(feature in this.glyphIterator.cur.features)) {
+                     this.glyphIterator.next();
+@@ -8019,7 +8043,7 @@ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
+             this.glyphIterator.increment(lookupRecord.sequenceIndex);
+             // Get the lookup and setup flags for subtables
+             let lookup = this.table.lookupList.get(lookupRecord.lookupListIndex);
+-            this.glyphIterator.reset(lookup.flags, this.glyphIterator.index);
++            this.glyphIterator.reset(withMarkFilteringSet(lookup), this.glyphIterator.index);
+             // Apply lookup subtables until one matches
+             for (let table of lookup.subTables){
+                 if (this.applyLookup(lookup.lookupType, table)) break;
+@@ -8118,7 +8142,7 @@ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
+                 if (index === -1) return false;
+                 let set = table.chainRuleSets[index];
+                 for (let rule of set){
+-                    if (this.sequenceMatches(-rule.backtrack.length, rule.backtrack) && this.sequenceMatches(1, rule.input) && this.sequenceMatches(1 + rule.input.length, rule.lookahead)) return this.applyLookupList(rule.lookupRecords);
++                    if (this.sequenceMatches(-rule.backtrack.length, nearestLast(rule.backtrack)) && this.sequenceMatches(1, rule.input) && this.sequenceMatches(1 + rule.input.length, rule.lookahead)) return this.applyLookupList(rule.lookupRecords);
+                 }
+                 break;
+             case 2:
+@@ -8127,11 +8151,11 @@ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
+                 let rules = table.chainClassSet[index];
+                 if (!rules) return false;
+                 for (let rule of rules){
+-                    if (this.classSequenceMatches(-rule.backtrack.length, rule.backtrack, table.backtrackClassDef) && this.classSequenceMatches(1, rule.input, table.inputClassDef) && this.classSequenceMatches(1 + rule.input.length, rule.lookahead, table.lookaheadClassDef)) return this.applyLookupList(rule.lookupRecords);
++                    if (this.classSequenceMatches(-rule.backtrack.length, nearestLast(rule.backtrack), table.backtrackClassDef) && this.classSequenceMatches(1, rule.input, table.inputClassDef) && this.classSequenceMatches(1 + rule.input.length, rule.lookahead, table.lookaheadClassDef)) return this.applyLookupList(rule.lookupRecords);
+                 }
+                 break;
+             case 3:
+-                if (this.coverageSequenceMatches(-table.backtrackGlyphCount, table.backtrackCoverage) && this.coverageSequenceMatches(0, table.inputCoverage) && this.coverageSequenceMatches(table.inputGlyphCount, table.lookaheadCoverage)) return this.applyLookupList(table.lookupRecords);
++                if (this.coverageSequenceMatches(-table.backtrackGlyphCount, nearestLast(table.backtrackCoverage)) && this.coverageSequenceMatches(0, table.inputCoverage) && this.coverageSequenceMatches(table.inputGlyphCount, table.lookaheadCoverage)) return this.applyLookupList(table.lookupRecords);
+                 break;
+         }
+         return false;
+@@ -9359,7 +9383,7 @@ function $7826f90f6f0cecc9$var$finalReordering(font, glyphs, plan) {
+             }
+         }
+         // Apply 'init' to the Left Matra if it's a word start.
+-        if (glyphs[start].shaperInfo.position === (0, $90a9d3398ee54fe5$export$1a1f61c9c4dd9df0).Pre_M && (!start || !/Cf|Mn/.test((0, $6uUbQ$getCategory)(glyphs[start - 1].codePoints[0])))) glyphs[start].features.init = true;
++        if (glyphs[start].shaperInfo.position === (0, $90a9d3398ee54fe5$export$1a1f61c9c4dd9df0).Pre_M && (!start || !/^(?:C[^c]|L|M)/ /* pdf.xyz patch: any letter or mark before it, as in HarfBuzz; fontkit read the range as its two ends */.test((0, $6uUbQ$getCategory)(glyphs[start - 1].codePoints[0])))) glyphs[start].features.init = true;
+     }
+ }
+ function $7826f90f6f0cecc9$var$nextSyllable(glyphs, start) {
+@@ -9721,7 +9745,10 @@ class $0a876c45f1f7c41c$export$2e2bcd8739ae039 extends (0, $a83b9c36aaa94fd3$exp
+                         //   the new ligature with a component value of 2.
+                         //
+                         //   This in fact happened to a font...  See https://bugzilla.gnome.org/show_bug.cgi?id=437633
+-                        let isMarkLigature = curGlyph.isMark;
++                        // pdf.xyz patch: a base joined with marks only is the same case, as in
++                    // HarfBuzz: it takes no new ligature id either, or the marks
++                    // left beside it no longer count as marks of one letter.
++                    let isMarkLigature = curGlyph.isMark || curGlyph.isBase;
+                         for(let i = 0; i < matched.length && isMarkLigature; i++)isMarkLigature = this.glyphs[matched[i]].isMark;
+                         ligatureGlyph.ligatureID = isMarkLigature ? null : this.ligatureID++;
+                         let lastLigID = curGlyph.ligatureID;
+@@ -9874,7 +9901,7 @@ class $c96c93587d49c14d$export$2e2bcd8739ae039 extends (0, $a83b9c36aaa94fd3$exp
+                     if (markIndex === -1) return false;
+                     // search backward for a base glyph
+                     let baseGlyphIndex = this.glyphIterator.index;
+-                    while(--baseGlyphIndex >= 0 && (this.glyphs[baseGlyphIndex].isMark || this.glyphs[baseGlyphIndex].ligatureComponent > 0));
++                    while(--baseGlyphIndex >= 0 && (this.glyphs[baseGlyphIndex].isMark || this.isLaterPart(baseGlyphIndex) && this.coverageIndex(table.baseCoverage, this.glyphs[baseGlyphIndex].id) === -1));
+                     if (baseGlyphIndex < 0) return false;
+                     let baseIndex = this.coverageIndex(table.baseCoverage, this.glyphs[baseGlyphIndex].id);
+                     if (baseIndex === -1) return false;
+@@ -9937,6 +9964,15 @@ class $c96c93587d49c14d$export$2e2bcd8739ae039 extends (0, $a83b9c36aaa94fd3$exp
+                 throw new Error(`Unsupported GPOS table: ${lookupType}`);
+         }
+     }
++    // pdf.xyz patch: a mark attaches to the FIRST glyph of a sequence one glyph
++    // was split into, but the sequence ends at a mark (HarfBuzz issues 740,
++    // 1020 and 4124) or at a part the font lists as a base. fontkit skipped all.
++    isLaterPart(index) {
++        const glyph = this.glyphs[index];
++        const before = this.glyphs[index - 1];
++        return glyph.isMultiplied && glyph.ligatureComponent > 0 && !!before && !before.isMark
++            && before.ligatureID === glyph.ligatureID && before.ligatureComponent === glyph.ligatureComponent - 1;
++    }
+     applyAnchor(markRecord, baseAnchor, baseGlyphIndex) {
+         let baseCoords = this.getAnchor(baseAnchor);
+         let markCoords = this.getAnchor(markRecord.markAnchor);
+diff --git a/dist/browser.cjs b/dist/browser.cjs
+index a5fa901b5608575f84390e3ef0474a7789e8269a..cce089eb265f5adf6f2f8d52dd80bb2b0b636cb9 100644
+--- a/dist/browser.cjs
++++ b/dist/browser.cjs
+@@ -7861,8 +7861,21 @@ class $d6368085223f631e$export$2e2bcd8739ae039 {
+     get cur() {
+         return this.glyphs[this.index] || null;
+     }
++    // pdf.xyz patch: a lookup with the useMarkFilteringSet flag skips every
++    // mark that is not in the GDEF mark glyph set it names. fontkit read the
++    // flag and never used it, so contextual lookups did not match across the
++    // marks they were written to skip, and Bengali conjuncts such as the one
++    // in "Rabindranath" came out with the wrong form or a stray mark.
++    outsideMarkFilteringSet(glyph) {
++        const sets = this.flags.useMarkFilteringSet && glyph.isMark && glyph._font.GDEF && glyph._font.GDEF.markGlyphSetsDef;
++        const coverage = sets && sets.coverage[this.options.markFilteringSet];
++        if (!coverage) return false;
++        return coverage.version === 1
++            ? !coverage.glyphs.includes(glyph.id)
++            : !coverage.rangeRecords.some((r)=>r.start <= glyph.id && glyph.id <= r.end);
++    }
+     shouldIgnore(glyph) {
+-        return this.flags.ignoreMarks && glyph.isMark || this.flags.ignoreBaseGlyphs && glyph.isBase || this.flags.ignoreLigatures && glyph.isLigature || this.markAttachmentType && glyph.isMark && glyph.markAttachmentType !== this.markAttachmentType;
++        return this.outsideMarkFilteringSet(glyph) || this.flags.ignoreMarks && glyph.isMark || this.flags.ignoreBaseGlyphs && glyph.isBase || this.flags.ignoreLigatures && glyph.isLigature || this.markAttachmentType && glyph.isMark && glyph.markAttachmentType !== this.markAttachmentType;
+     }
+     move(dir) {
+         this.index += dir;
+@@ -7908,6 +7921,17 @@ const $7b226e6bbeadedeb$var$DEFAULT_SCRIPTS = [
+     'dflt',
+     'latn'
+ ];
++// pdf.xyz patch: the flags a lookup hands its glyph iterator, with the mark
++// filtering set they refer to.
++// pdf.xyz patch: OpenType stores the glyphs BEFORE a context nearest first,
++// and they are matched here in the order they stand in the text. fontkit
++// passed them unreversed, so no context of two or more ever matched.
++const nearestLast = (backtrack)=>[
++        ...backtrack
++    ].reverse();
++const withMarkFilteringSet = (lookup)=>Object.assign(lookup.flags, {
++        markFilteringSet: lookup.markFilteringSet
++    });
+ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
+     findScript(script) {
+         if (this.table.scriptList == null) return null;
+@@ -8010,7 +8034,7 @@ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
+         this.glyphIterator = new (0, $d6368085223f631e$export$2e2bcd8739ae039)(glyphs);
+         for (let { feature: feature, lookup: lookup } of lookups){
+             this.currentFeature = feature;
+-            this.glyphIterator.reset(lookup.flags);
++            this.glyphIterator.reset(withMarkFilteringSet(lookup));
+             while(this.glyphIterator.index < glyphs.length){
+                 if (!(feature in this.glyphIterator.cur.features)) {
+                     this.glyphIterator.next();
+@@ -8036,7 +8060,7 @@ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
+             this.glyphIterator.increment(lookupRecord.sequenceIndex);
+             // Get the lookup and setup flags for subtables
+             let lookup = this.table.lookupList.get(lookupRecord.lookupListIndex);
+-            this.glyphIterator.reset(lookup.flags, this.glyphIterator.index);
++            this.glyphIterator.reset(withMarkFilteringSet(lookup), this.glyphIterator.index);
+             // Apply lookup subtables until one matches
+             for (let table of lookup.subTables){
+                 if (this.applyLookup(lookup.lookupType, table)) break;
+@@ -8135,7 +8159,7 @@ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
+                 if (index === -1) return false;
+                 let set = table.chainRuleSets[index];
+                 for (let rule of set){
+-                    if (this.sequenceMatches(-rule.backtrack.length, rule.backtrack) && this.sequenceMatches(1, rule.input) && this.sequenceMatches(1 + rule.input.length, rule.lookahead)) return this.applyLookupList(rule.lookupRecords);
++                    if (this.sequenceMatches(-rule.backtrack.length, nearestLast(rule.backtrack)) && this.sequenceMatches(1, rule.input) && this.sequenceMatches(1 + rule.input.length, rule.lookahead)) return this.applyLookupList(rule.lookupRecords);
+                 }
+                 break;
+             case 2:
+@@ -8144,11 +8168,11 @@ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
+                 let rules = table.chainClassSet[index];
+                 if (!rules) return false;
+                 for (let rule of rules){
+-                    if (this.classSequenceMatches(-rule.backtrack.length, rule.backtrack, table.backtrackClassDef) && this.classSequenceMatches(1, rule.input, table.inputClassDef) && this.classSequenceMatches(1 + rule.input.length, rule.lookahead, table.lookaheadClassDef)) return this.applyLookupList(rule.lookupRecords);
++                    if (this.classSequenceMatches(-rule.backtrack.length, nearestLast(rule.backtrack), table.backtrackClassDef) && this.classSequenceMatches(1, rule.input, table.inputClassDef) && this.classSequenceMatches(1 + rule.input.length, rule.lookahead, table.lookaheadClassDef)) return this.applyLookupList(rule.lookupRecords);
+                 }
+                 break;
+             case 3:
+-                if (this.coverageSequenceMatches(-table.backtrackGlyphCount, table.backtrackCoverage) && this.coverageSequenceMatches(0, table.inputCoverage) && this.coverageSequenceMatches(table.inputGlyphCount, table.lookaheadCoverage)) return this.applyLookupList(table.lookupRecords);
++                if (this.coverageSequenceMatches(-table.backtrackGlyphCount, nearestLast(table.backtrackCoverage)) && this.coverageSequenceMatches(0, table.inputCoverage) && this.coverageSequenceMatches(table.inputGlyphCount, table.lookaheadCoverage)) return this.applyLookupList(table.lookupRecords);
+                 break;
+         }
+         return false;
+@@ -9376,7 +9400,7 @@ function $d203e6b9523d0071$var$finalReordering(font, glyphs, plan) {
+             }
+         }
+         // Apply 'init' to the Left Matra if it's a word start.
+-        if (glyphs[start].shaperInfo.position === (0, $79e3b6f2c331d0bf$export$1a1f61c9c4dd9df0).Pre_M && (!start || !/Cf|Mn/.test((0, $gfJaN$unicodeproperties.getCategory)(glyphs[start - 1].codePoints[0])))) glyphs[start].features.init = true;
++        if (glyphs[start].shaperInfo.position === (0, $79e3b6f2c331d0bf$export$1a1f61c9c4dd9df0).Pre_M && (!start || !/^(?:C[^c]|L|M)/ /* pdf.xyz patch: any letter or mark before it, as in HarfBuzz; fontkit read the range as its two ends */.test((0, $gfJaN$unicodeproperties.getCategory)(glyphs[start - 1].codePoints[0])))) glyphs[start].features.init = true;
+     }
+ }
+ function $d203e6b9523d0071$var$nextSyllable(glyphs, start) {
+@@ -9738,7 +9762,10 @@ class $86bc1883359e094a$export$2e2bcd8739ae039 extends (0, $7b226e6bbeadedeb$exp
+                         //   the new ligature with a component value of 2.
+                         //
+                         //   This in fact happened to a font...  See https://bugzilla.gnome.org/show_bug.cgi?id=437633
+-                        let isMarkLigature = curGlyph.isMark;
++                        // pdf.xyz patch: a base joined with marks only is the same case, as in
++                    // HarfBuzz: it takes no new ligature id either, or the marks
++                    // left beside it no longer count as marks of one letter.
++                    let isMarkLigature = curGlyph.isMark || curGlyph.isBase;
+                         for(let i = 0; i < matched.length && isMarkLigature; i++)isMarkLigature = this.glyphs[matched[i]].isMark;
+                         ligatureGlyph.ligatureID = isMarkLigature ? null : this.ligatureID++;
+                         let lastLigID = curGlyph.ligatureID;
+@@ -9891,7 +9918,7 @@ class $79ea6270f0a90256$export$2e2bcd8739ae039 extends (0, $7b226e6bbeadedeb$exp
+                     if (markIndex === -1) return false;
+                     // search backward for a base glyph
+                     let baseGlyphIndex = this.glyphIterator.index;
+-                    while(--baseGlyphIndex >= 0 && (this.glyphs[baseGlyphIndex].isMark || this.glyphs[baseGlyphIndex].ligatureComponent > 0));
++                    while(--baseGlyphIndex >= 0 && (this.glyphs[baseGlyphIndex].isMark || this.isLaterPart(baseGlyphIndex) && this.coverageIndex(table.baseCoverage, this.glyphs[baseGlyphIndex].id) === -1));
+                     if (baseGlyphIndex < 0) return false;
+                     let baseIndex = this.coverageIndex(table.baseCoverage, this.glyphs[baseGlyphIndex].id);
+                     if (baseIndex === -1) return false;
+@@ -9954,6 +9981,15 @@ class $79ea6270f0a90256$export$2e2bcd8739ae039 extends (0, $7b226e6bbeadedeb$exp
+                 throw new Error(`Unsupported GPOS table: ${lookupType}`);
+         }
+     }
++    // pdf.xyz patch: a mark attaches to the FIRST glyph of a sequence one glyph
++    // was split into, but the sequence ends at a mark (HarfBuzz issues 740,
++    // 1020 and 4124) or at a part the font lists as a base. fontkit skipped all.
++    isLaterPart(index) {
++        const glyph = this.glyphs[index];
++        const before = this.glyphs[index - 1];
++        return glyph.isMultiplied && glyph.ligatureComponent > 0 && !!before && !before.isMark
++            && before.ligatureID === glyph.ligatureID && before.ligatureComponent === glyph.ligatureComponent - 1;
++    }
+     applyAnchor(markRecord, baseAnchor, baseGlyphIndex) {
+         let baseCoords = this.getAnchor(baseAnchor);
+         let markCoords = this.getAnchor(markRecord.markAnchor);
+diff --git a/dist/main.cjs b/dist/main.cjs
+index 851b2d2bbcae17e91f9f2468f61112ee2dc8fbd8..640ab9b348e68a18eb8370c7783832b3320fccd2 100644
+--- a/dist/main.cjs
++++ b/dist/main.cjs
+@@ -7882,8 +7882,21 @@ class $d6368085223f631e$export$2e2bcd8739ae039 {
+     get cur() {
+         return this.glyphs[this.index] || null;
+     }
++    // pdf.xyz patch: a lookup with the useMarkFilteringSet flag skips every
++    // mark that is not in the GDEF mark glyph set it names. fontkit read the
++    // flag and never used it, so contextual lookups did not match across the
++    // marks they were written to skip, and Bengali conjuncts such as the one
++    // in "Rabindranath" came out with the wrong form or a stray mark.
++    outsideMarkFilteringSet(glyph) {
++        const sets = this.flags.useMarkFilteringSet && glyph.isMark && glyph._font.GDEF && glyph._font.GDEF.markGlyphSetsDef;
++        const coverage = sets && sets.coverage[this.options.markFilteringSet];
++        if (!coverage) return false;
++        return coverage.version === 1
++            ? !coverage.glyphs.includes(glyph.id)
++            : !coverage.rangeRecords.some((r)=>r.start <= glyph.id && glyph.id <= r.end);
++    }
+     shouldIgnore(glyph) {
+-        return this.flags.ignoreMarks && glyph.isMark || this.flags.ignoreBaseGlyphs && glyph.isBase || this.flags.ignoreLigatures && glyph.isLigature || this.markAttachmentType && glyph.isMark && glyph.markAttachmentType !== this.markAttachmentType;
++        return this.outsideMarkFilteringSet(glyph) || this.flags.ignoreMarks && glyph.isMark || this.flags.ignoreBaseGlyphs && glyph.isBase || this.flags.ignoreLigatures && glyph.isLigature || this.markAttachmentType && glyph.isMark && glyph.markAttachmentType !== this.markAttachmentType;
+     }
+     move(dir) {
+         this.index += dir;
+@@ -7929,6 +7942,17 @@ const $7b226e6bbeadedeb$var$DEFAULT_SCRIPTS = [
+     'dflt',
+     'latn'
+ ];
++// pdf.xyz patch: the flags a lookup hands its glyph iterator, with the mark
++// filtering set they refer to.
++// pdf.xyz patch: OpenType stores the glyphs BEFORE a context nearest first,
++// and they are matched here in the order they stand in the text. fontkit
++// passed them unreversed, so no context of two or more ever matched.
++const nearestLast = (backtrack)=>[
++        ...backtrack
++    ].reverse();
++const withMarkFilteringSet = (lookup)=>Object.assign(lookup.flags, {
++        markFilteringSet: lookup.markFilteringSet
++    });
+ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
+     findScript(script) {
+         if (this.table.scriptList == null) return null;
+@@ -8031,7 +8055,7 @@ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
+         this.glyphIterator = new (0, $d6368085223f631e$export$2e2bcd8739ae039)(glyphs);
+         for (let { feature: feature, lookup: lookup } of lookups){
+             this.currentFeature = feature;
+-            this.glyphIterator.reset(lookup.flags);
++            this.glyphIterator.reset(withMarkFilteringSet(lookup));
+             while(this.glyphIterator.index < glyphs.length){
+                 if (!(feature in this.glyphIterator.cur.features)) {
+                     this.glyphIterator.next();
+@@ -8057,7 +8081,7 @@ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
+             this.glyphIterator.increment(lookupRecord.sequenceIndex);
+             // Get the lookup and setup flags for subtables
+             let lookup = this.table.lookupList.get(lookupRecord.lookupListIndex);
+-            this.glyphIterator.reset(lookup.flags, this.glyphIterator.index);
++            this.glyphIterator.reset(withMarkFilteringSet(lookup), this.glyphIterator.index);
+             // Apply lookup subtables until one matches
+             for (let table of lookup.subTables){
+                 if (this.applyLookup(lookup.lookupType, table)) break;
+@@ -8156,7 +8180,7 @@ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
+                 if (index === -1) return false;
+                 let set = table.chainRuleSets[index];
+                 for (let rule of set){
+-                    if (this.sequenceMatches(-rule.backtrack.length, rule.backtrack) && this.sequenceMatches(1, rule.input) && this.sequenceMatches(1 + rule.input.length, rule.lookahead)) return this.applyLookupList(rule.lookupRecords);
++                    if (this.sequenceMatches(-rule.backtrack.length, nearestLast(rule.backtrack)) && this.sequenceMatches(1, rule.input) && this.sequenceMatches(1 + rule.input.length, rule.lookahead)) return this.applyLookupList(rule.lookupRecords);
+                 }
+                 break;
+             case 2:
+@@ -8165,11 +8189,11 @@ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
+                 let rules = table.chainClassSet[index];
+                 if (!rules) return false;
+                 for (let rule of rules){
+-                    if (this.classSequenceMatches(-rule.backtrack.length, rule.backtrack, table.backtrackClassDef) && this.classSequenceMatches(1, rule.input, table.inputClassDef) && this.classSequenceMatches(1 + rule.input.length, rule.lookahead, table.lookaheadClassDef)) return this.applyLookupList(rule.lookupRecords);
++                    if (this.classSequenceMatches(-rule.backtrack.length, nearestLast(rule.backtrack), table.backtrackClassDef) && this.classSequenceMatches(1, rule.input, table.inputClassDef) && this.classSequenceMatches(1 + rule.input.length, rule.lookahead, table.lookaheadClassDef)) return this.applyLookupList(rule.lookupRecords);
+                 }
+                 break;
+             case 3:
+-                if (this.coverageSequenceMatches(-table.backtrackGlyphCount, table.backtrackCoverage) && this.coverageSequenceMatches(0, table.inputCoverage) && this.coverageSequenceMatches(table.inputGlyphCount, table.lookaheadCoverage)) return this.applyLookupList(table.lookupRecords);
++                if (this.coverageSequenceMatches(-table.backtrackGlyphCount, nearestLast(table.backtrackCoverage)) && this.coverageSequenceMatches(0, table.inputCoverage) && this.coverageSequenceMatches(table.inputGlyphCount, table.lookaheadCoverage)) return this.applyLookupList(table.lookupRecords);
+                 break;
+         }
+         return false;
+@@ -9397,7 +9421,7 @@ function $d203e6b9523d0071$var$finalReordering(font, glyphs, plan) {
+             }
+         }
+         // Apply 'init' to the Left Matra if it's a word start.
+-        if (glyphs[start].shaperInfo.position === (0, $79e3b6f2c331d0bf$export$1a1f61c9c4dd9df0).Pre_M && (!start || !/Cf|Mn/.test((0, $elh9A$unicodeproperties.getCategory)(glyphs[start - 1].codePoints[0])))) glyphs[start].features.init = true;
++        if (glyphs[start].shaperInfo.position === (0, $79e3b6f2c331d0bf$export$1a1f61c9c4dd9df0).Pre_M && (!start || !/^(?:C[^c]|L|M)/ /* pdf.xyz patch: any letter or mark before it, as in HarfBuzz; fontkit read the range as its two ends */.test((0, $elh9A$unicodeproperties.getCategory)(glyphs[start - 1].codePoints[0])))) glyphs[start].features.init = true;
+     }
+ }
+ function $d203e6b9523d0071$var$nextSyllable(glyphs, start) {
+@@ -9759,7 +9783,10 @@ class $86bc1883359e094a$export$2e2bcd8739ae039 extends (0, $7b226e6bbeadedeb$exp
+                         //   the new ligature with a component value of 2.
+                         //
+                         //   This in fact happened to a font...  See https://bugzilla.gnome.org/show_bug.cgi?id=437633
+-                        let isMarkLigature = curGlyph.isMark;
++                        // pdf.xyz patch: a base joined with marks only is the same case, as in
++                    // HarfBuzz: it takes no new ligature id either, or the marks
++                    // left beside it no longer count as marks of one letter.
++                    let isMarkLigature = curGlyph.isMark || curGlyph.isBase;
+                         for(let i = 0; i < matched.length && isMarkLigature; i++)isMarkLigature = this.glyphs[matched[i]].isMark;
+                         ligatureGlyph.ligatureID = isMarkLigature ? null : this.ligatureID++;
+                         let lastLigID = curGlyph.ligatureID;
+@@ -9912,7 +9939,7 @@ class $79ea6270f0a90256$export$2e2bcd8739ae039 extends (0, $7b226e6bbeadedeb$exp
+                     if (markIndex === -1) return false;
+                     // search backward for a base glyph
+                     let baseGlyphIndex = this.glyphIterator.index;
+-                    while(--baseGlyphIndex >= 0 && (this.glyphs[baseGlyphIndex].isMark || this.glyphs[baseGlyphIndex].ligatureComponent > 0));
++                    while(--baseGlyphIndex >= 0 && (this.glyphs[baseGlyphIndex].isMark || this.isLaterPart(baseGlyphIndex) && this.coverageIndex(table.baseCoverage, this.glyphs[baseGlyphIndex].id) === -1));
+                     if (baseGlyphIndex < 0) return false;
+                     let baseIndex = this.coverageIndex(table.baseCoverage, this.glyphs[baseGlyphIndex].id);
+                     if (baseIndex === -1) return false;
+@@ -9975,6 +10002,15 @@ class $79ea6270f0a90256$export$2e2bcd8739ae039 extends (0, $7b226e6bbeadedeb$exp
+                 throw new Error(`Unsupported GPOS table: ${lookupType}`);
+         }
+     }
++    // pdf.xyz patch: a mark attaches to the FIRST glyph of a sequence one glyph
++    // was split into, but the sequence ends at a mark (HarfBuzz issues 740,
++    // 1020 and 4124) or at a part the font lists as a base. fontkit skipped all.
++    isLaterPart(index) {
++        const glyph = this.glyphs[index];
++        const before = this.glyphs[index - 1];
++        return glyph.isMultiplied && glyph.ligatureComponent > 0 && !!before && !before.isMark
++            && before.ligatureID === glyph.ligatureID && before.ligatureComponent === glyph.ligatureComponent - 1;
++    }
+     applyAnchor(markRecord, baseAnchor, baseGlyphIndex) {
+         let baseCoords = this.getAnchor(baseAnchor);
+         let markCoords = this.getAnchor(markRecord.markAnchor);
+diff --git a/dist/module.mjs b/dist/module.mjs
+index fde88fc3f23e6fff533da842186fee8402cbcde1..b3fd74d901cb848dbd6263f9b5513aaeefb60240 100644
+--- a/dist/module.mjs
++++ b/dist/module.mjs
+@@ -7865,8 +7865,21 @@ class $85d408632270248b$export$2e2bcd8739ae039 {
+     get cur() {
+         return this.glyphs[this.index] || null;
+     }
++    // pdf.xyz patch: a lookup with the useMarkFilteringSet flag skips every
++    // mark that is not in the GDEF mark glyph set it names. fontkit read the
++    // flag and never used it, so contextual lookups did not match across the
++    // marks they were written to skip, and Bengali conjuncts such as the one
++    // in "Rabindranath" came out with the wrong form or a stray mark.
++    outsideMarkFilteringSet(glyph) {
++        const sets = this.flags.useMarkFilteringSet && glyph.isMark && glyph._font.GDEF && glyph._font.GDEF.markGlyphSetsDef;
++        const coverage = sets && sets.coverage[this.options.markFilteringSet];
++        if (!coverage) return false;
++        return coverage.version === 1
++            ? !coverage.glyphs.includes(glyph.id)
++            : !coverage.rangeRecords.some((r)=>r.start <= glyph.id && glyph.id <= r.end);
++    }
+     shouldIgnore(glyph) {
+-        return this.flags.ignoreMarks && glyph.isMark || this.flags.ignoreBaseGlyphs && glyph.isBase || this.flags.ignoreLigatures && glyph.isLigature || this.markAttachmentType && glyph.isMark && glyph.markAttachmentType !== this.markAttachmentType;
++        return this.outsideMarkFilteringSet(glyph) || this.flags.ignoreMarks && glyph.isMark || this.flags.ignoreBaseGlyphs && glyph.isBase || this.flags.ignoreLigatures && glyph.isLigature || this.markAttachmentType && glyph.isMark && glyph.markAttachmentType !== this.markAttachmentType;
+     }
+     move(dir) {
+         this.index += dir;
+@@ -7912,6 +7925,17 @@ const $a83b9c36aaa94fd3$var$DEFAULT_SCRIPTS = [
+     'dflt',
+     'latn'
+ ];
++// pdf.xyz patch: the flags a lookup hands its glyph iterator, with the mark
++// filtering set they refer to.
++// pdf.xyz patch: OpenType stores the glyphs BEFORE a context nearest first,
++// and they are matched here in the order they stand in the text. fontkit
++// passed them unreversed, so no context of two or more ever matched.
++const nearestLast = (backtrack)=>[
++        ...backtrack
++    ].reverse();
++const withMarkFilteringSet = (lookup)=>Object.assign(lookup.flags, {
++        markFilteringSet: lookup.markFilteringSet
++    });
+ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
+     findScript(script) {
+         if (this.table.scriptList == null) return null;
+@@ -8014,7 +8038,7 @@ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
+         this.glyphIterator = new (0, $85d408632270248b$export$2e2bcd8739ae039)(glyphs);
+         for (let { feature: feature, lookup: lookup } of lookups){
+             this.currentFeature = feature;
+-            this.glyphIterator.reset(lookup.flags);
++            this.glyphIterator.reset(withMarkFilteringSet(lookup));
+             while(this.glyphIterator.index < glyphs.length){
+                 if (!(feature in this.glyphIterator.cur.features)) {
+                     this.glyphIterator.next();
+@@ -8040,7 +8064,7 @@ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
+             this.glyphIterator.increment(lookupRecord.sequenceIndex);
+             // Get the lookup and setup flags for subtables
+             let lookup = this.table.lookupList.get(lookupRecord.lookupListIndex);
+-            this.glyphIterator.reset(lookup.flags, this.glyphIterator.index);
++            this.glyphIterator.reset(withMarkFilteringSet(lookup), this.glyphIterator.index);
+             // Apply lookup subtables until one matches
+             for (let table of lookup.subTables){
+                 if (this.applyLookup(lookup.lookupType, table)) break;
+@@ -8139,7 +8163,7 @@ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
+                 if (index === -1) return false;
+                 let set = table.chainRuleSets[index];
+                 for (let rule of set){
+-                    if (this.sequenceMatches(-rule.backtrack.length, rule.backtrack) && this.sequenceMatches(1, rule.input) && this.sequenceMatches(1 + rule.input.length, rule.lookahead)) return this.applyLookupList(rule.lookupRecords);
++                    if (this.sequenceMatches(-rule.backtrack.length, nearestLast(rule.backtrack)) && this.sequenceMatches(1, rule.input) && this.sequenceMatches(1 + rule.input.length, rule.lookahead)) return this.applyLookupList(rule.lookupRecords);
+                 }
+                 break;
+             case 2:
+@@ -8148,11 +8172,11 @@ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
+                 let rules = table.chainClassSet[index];
+                 if (!rules) return false;
+                 for (let rule of rules){
+-                    if (this.classSequenceMatches(-rule.backtrack.length, rule.backtrack, table.backtrackClassDef) && this.classSequenceMatches(1, rule.input, table.inputClassDef) && this.classSequenceMatches(1 + rule.input.length, rule.lookahead, table.lookaheadClassDef)) return this.applyLookupList(rule.lookupRecords);
++                    if (this.classSequenceMatches(-rule.backtrack.length, nearestLast(rule.backtrack), table.backtrackClassDef) && this.classSequenceMatches(1, rule.input, table.inputClassDef) && this.classSequenceMatches(1 + rule.input.length, rule.lookahead, table.lookaheadClassDef)) return this.applyLookupList(rule.lookupRecords);
+                 }
+                 break;
+             case 3:
+-                if (this.coverageSequenceMatches(-table.backtrackGlyphCount, table.backtrackCoverage) && this.coverageSequenceMatches(0, table.inputCoverage) && this.coverageSequenceMatches(table.inputGlyphCount, table.lookaheadCoverage)) return this.applyLookupList(table.lookupRecords);
++                if (this.coverageSequenceMatches(-table.backtrackGlyphCount, nearestLast(table.backtrackCoverage)) && this.coverageSequenceMatches(0, table.inputCoverage) && this.coverageSequenceMatches(table.inputGlyphCount, table.lookaheadCoverage)) return this.applyLookupList(table.lookupRecords);
+                 break;
+         }
+         return false;
+@@ -9380,7 +9404,7 @@ function $7826f90f6f0cecc9$var$finalReordering(font, glyphs, plan) {
+             }
+         }
+         // Apply 'init' to the Left Matra if it's a word start.
+-        if (glyphs[start].shaperInfo.position === (0, $90a9d3398ee54fe5$export$1a1f61c9c4dd9df0).Pre_M && (!start || !/Cf|Mn/.test((0, $52ZIf$getCategory)(glyphs[start - 1].codePoints[0])))) glyphs[start].features.init = true;
++        if (glyphs[start].shaperInfo.position === (0, $90a9d3398ee54fe5$export$1a1f61c9c4dd9df0).Pre_M && (!start || !/^(?:C[^c]|L|M)/ /* pdf.xyz patch: any letter or mark before it, as in HarfBuzz; fontkit read the range as its two ends */.test((0, $52ZIf$getCategory)(glyphs[start - 1].codePoints[0])))) glyphs[start].features.init = true;
+     }
+ }
+ function $7826f90f6f0cecc9$var$nextSyllable(glyphs, start) {
+@@ -9742,7 +9766,10 @@ class $0a876c45f1f7c41c$export$2e2bcd8739ae039 extends (0, $a83b9c36aaa94fd3$exp
+                         //   the new ligature with a component value of 2.
+                         //
+                         //   This in fact happened to a font...  See https://bugzilla.gnome.org/show_bug.cgi?id=437633
+-                        let isMarkLigature = curGlyph.isMark;
++                        // pdf.xyz patch: a base joined with marks only is the same case, as in
++                    // HarfBuzz: it takes no new ligature id either, or the marks
++                    // left beside it no longer count as marks of one letter.
++                    let isMarkLigature = curGlyph.isMark || curGlyph.isBase;
+                         for(let i = 0; i < matched.length && isMarkLigature; i++)isMarkLigature = this.glyphs[matched[i]].isMark;
+                         ligatureGlyph.ligatureID = isMarkLigature ? null : this.ligatureID++;
+                         let lastLigID = curGlyph.ligatureID;
+@@ -9895,7 +9922,7 @@ class $c96c93587d49c14d$export$2e2bcd8739ae039 extends (0, $a83b9c36aaa94fd3$exp
+                     if (markIndex === -1) return false;
+                     // search backward for a base glyph
+                     let baseGlyphIndex = this.glyphIterator.index;
+-                    while(--baseGlyphIndex >= 0 && (this.glyphs[baseGlyphIndex].isMark || this.glyphs[baseGlyphIndex].ligatureComponent > 0));
++                    while(--baseGlyphIndex >= 0 && (this.glyphs[baseGlyphIndex].isMark || this.isLaterPart(baseGlyphIndex) && this.coverageIndex(table.baseCoverage, this.glyphs[baseGlyphIndex].id) === -1));
+                     if (baseGlyphIndex < 0) return false;
+                     let baseIndex = this.coverageIndex(table.baseCoverage, this.glyphs[baseGlyphIndex].id);
+                     if (baseIndex === -1) return false;
+@@ -9958,6 +9985,15 @@ class $c96c93587d49c14d$export$2e2bcd8739ae039 extends (0, $a83b9c36aaa94fd3$exp
+                 throw new Error(`Unsupported GPOS table: ${lookupType}`);
+         }
+     }
++    // pdf.xyz patch: a mark attaches to the FIRST glyph of a sequence one glyph
++    // was split into, but the sequence ends at a mark (HarfBuzz issues 740,
++    // 1020 and 4124) or at a part the font lists as a base. fontkit skipped all.
++    isLaterPart(index) {
++        const glyph = this.glyphs[index];
++        const before = this.glyphs[index - 1];
++        return glyph.isMultiplied && glyph.ligatureComponent > 0 && !!before && !before.isMark
++            && before.ligatureID === glyph.ligatureID && before.ligatureComponent === glyph.ligatureComponent - 1;
++    }
+     applyAnchor(markRecord, baseAnchor, baseGlyphIndex) {
+         let baseCoords = this.getAnchor(baseAnchor);
+         let markCoords = this.getAnchor(markRecord.markAnchor);

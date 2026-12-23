@@ -14,9 +14,14 @@ import {
   type PDFField,
   type PDFFont,
 } from "pdf-lib";
+import {
+  drawFieldText,
+  embedFieldFaces,
+  type FieldFaces,
+} from "./form-field-text";
 import { repairFieldTree } from "./form-tree";
 import { loadPdf, stampProducer } from "./stamp";
-import { assertFormFieldTextDrawable, embedDrawingFont } from "./unicode-font";
+import { assertFormFieldTextDrawable } from "./unicode-font";
 import { allWinAnsi } from "./winansi";
 import type { PDFDocument, PDFForm } from "pdf-lib";
 
@@ -214,6 +219,24 @@ function optionFor(
 }
 
 /**
+ * What a field's answer is drawn with: the form's own font for text inside
+ * the built-in alphabet, or the downloaded faces its letters need.
+ */
+type FieldInk = PDFFont | FieldFaces;
+const isFaces = (ink: FieldInk): ink is FieldFaces => Array.isArray(ink);
+
+/** Draw a field's appearance in `ink`, whatever it showed before. */
+function drawIn(field: PDFField, ink: FieldInk): void {
+  if (!isFaces(ink)) field.defaultUpdateAppearances(ink);
+  else if (
+    field instanceof PDFTextField ||
+    field instanceof PDFDropdown ||
+    field instanceof PDFOptionList
+  )
+    drawFieldText(field, ink);
+}
+
+/**
  * Redraw the appearance of a field THIS fill changed, and only such a field.
  * The save that follows runs with `updateFieldAppearances: false`, because
  * pdf-lib's default regenerates every field it thinks needs it: a read-only
@@ -222,8 +245,8 @@ function optionFor(
  * redrawn in Helvetica over its author's font. The same rule as pdf-lib's
  * `updateFieldAppearances`, scoped to the fields we wrote.
  */
-function redraw(field: PDFField, font: PDFFont): void {
-  if (field.needsAppearancesUpdate()) field.defaultUpdateAppearances(font);
+function redraw(field: PDFField, ink: FieldInk): void {
+  if (field.needsAppearancesUpdate()) drawIn(field, ink);
 }
 
 /**
@@ -236,14 +259,14 @@ function redraw(field: PDFField, font: PDFFont): void {
 function selectChoices(
   field: PDFDropdown | PDFOptionList,
   choices: readonly string[],
-  font: PDFFont,
+  ink: FieldInk,
 ): void {
   const options = choiceOptions(field);
   const picked = choices.map(
     (c) => optionFor(options, c) ?? { value: c, display: c },
   );
   field.select(picked.map((o) => o.display));
-  redraw(field, font);
+  redraw(field, ink);
   // Written straight into `/V`: pdf-lib's `setValues` validates against the
   // display texts and refuses an export value. `/I` (the selected indices)
   // was already set by `select()` and does not change.
@@ -281,28 +304,46 @@ function textsDrawnFor(
 }
 
 /**
- * Point the field's /DA at `font` and list the face in the form's /DR, so a
- * reader that regenerates the field (on editing it, or when the form asks it
- * to) draws it with the same embedded face instead of the form's Helvetica,
- * which has no glyphs for these letters. The size and colour stay as they
- * were.
+ * Point the field's /DA at the first of `faces` and list them all in the
+ * form's /DR, so a reader that regenerates the field (on editing it, or when
+ * the form asks it to) draws it with the same embedded face instead of the
+ * form's Helvetica, which has no glyphs for these letters. The size and
+ * colour stay as they were: a field that sizes its own text (size 0) still
+ * does. A widget that carries a /DA of its own is what a reader follows for
+ * that widget, so it is pointed at the face too.
  */
 function pointDefaultAppearanceAt(
   doc: PDFDocument,
   form: PDFForm,
   field: PDFField,
-  font: PDFFont,
+  faces: FieldFaces,
 ): void {
-  const acro = field.acroField as unknown as {
+  interface HasDefaultAppearance {
     getDefaultAppearance(): string | undefined;
     setDefaultAppearance(da: string): void;
+  }
+  const point = (holder: HasDefaultAppearance, da: string) => {
+    const tf = /\/\S+\s+([\d.]+)\s+Tf/.exec(da);
+    const rest = da.replace(/\/\S+\s+[\d.]+\s+Tf/, "").trim();
+    holder.setDefaultAppearance(
+      `/${faces[0]!.font.name} ${tf?.[1] ?? "0"} Tf ${rest || "0 g"}`.trim(),
+    );
   };
-  const da = safe(() => acro.getDefaultAppearance() ?? "", "");
-  const tf = /\/\S+\s+([\d.]+)\s+Tf/.exec(da);
-  const rest = da.replace(/\/\S+\s+[\d.]+\s+Tf/, "").trim();
-  acro.setDefaultAppearance(
-    `/${font.name} ${tf?.[1] ?? "0"} Tf ${rest || "0 g"}`.trim(),
+  const acro = field.acroField as unknown as HasDefaultAppearance & {
+    getWidgets(): (HasDefaultAppearance & { dict: PDFDict })[];
+  };
+  const own = acro
+    .getWidgets()
+    .filter((w) => w.dict !== field.acroField.dict)
+    .flatMap((w) => {
+      const da = safe(() => w.getDefaultAppearance(), undefined);
+      return da === undefined ? [] : [[w, da] as const];
+    });
+  point(
+    acro,
+    safe(() => acro.getDefaultAppearance() ?? "", ""),
   );
+  for (const [widget, da] of own) point(widget, da);
   const dict = form.acroForm.dict;
   let dr = dict.lookup(PDFName.of("DR"));
   if (!(dr instanceof PDFDict)) {
@@ -314,7 +355,8 @@ function pointDefaultAppearanceAt(
     fonts = doc.context.obj({});
     (dr as PDFDict).set(PDFName.of("Font"), fonts as PDFDict);
   }
-  (fonts as PDFDict).set(PDFName.of(font.name), font.ref);
+  for (const { font } of faces)
+    (fonts as PDFDict).set(PDFName.of(font.name), font.ref);
 }
 
 /**
@@ -340,30 +382,44 @@ async function settleNeedAppearances(
 ): Promise<void> {
   const flag = form.acroForm.dict.lookup(PDFName.of("NeedAppearances"));
   if (!(flag instanceof PDFBool) || !flag.asBoolean()) return;
-  const plan: { field: PDFField; face: PDFFont; embedded: boolean }[] = [];
+  // A choice field is drawn from its DISPLAY text, as a reader shows it, and
+  // its `/V` keeps the export value: drawing `/V` put "BD" on the page where
+  // the reader had shown the country's name.
+  const plan: { field: PDFField; ink: FieldInk; choices: string[] }[] = [];
   for (const field of form.getFields()) {
     if (written.has(field.getName())) continue;
     let texts: string[];
+    let choices: string[] = [];
     if (field instanceof PDFTextField) texts = [field.getText() ?? ""];
-    else if (field instanceof PDFDropdown) texts = field.getSelected();
-    else if (field instanceof PDFOptionList)
-      texts = safe(() => field.getOptions(), []);
-    else continue;
+    else if (field instanceof PDFDropdown || field instanceof PDFOptionList) {
+      const options = safe(() => choiceOptions(field), []);
+      choices = safe(() => field.getSelected(), []).map((v) =>
+        displayFor(options, v),
+      );
+      texts =
+        field instanceof PDFOptionList
+          ? options.map((o) => o.display)
+          : choices;
+    } else continue;
     if (allWinAnsi(texts)) {
-      plan.push({ field, face: font, embedded: false });
+      plan.push({ field, ink: font, choices });
       continue;
     }
     try {
-      const face = await embedDrawingFont(doc, texts);
-      plan.push({ field, face, embedded: true });
+      plan.push({ field, ink: await embedFieldFaces(doc, texts), choices });
     } catch {
       return;
     }
   }
   try {
-    for (const { field, face, embedded } of plan) {
-      field.defaultUpdateAppearances(face);
-      if (embedded) pointDefaultAppearanceAt(doc, form, field, face);
+    for (const { field, ink, choices } of plan) {
+      if (
+        choices.length > 0 &&
+        (field instanceof PDFDropdown || field instanceof PDFOptionList)
+      )
+        selectChoices(field, choices, ink);
+      else drawIn(field, ink);
+      if (isFaces(ink)) pointDefaultAppearanceAt(doc, form, field, ink);
     }
   } catch {
     return;
@@ -492,7 +548,7 @@ function applyToField(
   field: PDFField,
   info: FormFieldInfo,
   value: FieldValue,
-  font: PDFFont,
+  ink: FieldInk,
 ): FieldApplyOutcome {
   const { name, type } = info;
 
@@ -524,7 +580,7 @@ function applyToField(
           };
         }
         (field as PDFTextField).setText(text);
-        redraw(field, font);
+        redraw(field, ink);
         return { name, type, status: "applied" };
       }
       case "checkbox": {
@@ -533,7 +589,7 @@ function applyToField(
           ? () => checkbox.check()
           : () => checkbox.uncheck();
         set();
-        redraw(field, font);
+        redraw(field, ink);
         // Set again once drawn: a widget with no appearance has no on-state
         // name, so the first write left its /AS at Off while /V said checked,
         // and the box showed empty. Now the drawn on-state exists to point at.
@@ -545,7 +601,7 @@ function applyToField(
         const choice = toText(value);
         if (choice === "") {
           group.clear();
-          redraw(field, font);
+          redraw(field, ink);
           return { name, type, status: "applied" };
         }
         if (!options.includes(choice)) {
@@ -557,7 +613,7 @@ function applyToField(
           };
         }
         group.select(choice);
-        redraw(field, font);
+        redraw(field, ink);
         return { name, type, status: "applied" };
       }
       case "dropdown": {
@@ -567,7 +623,7 @@ function applyToField(
           choices = choices.slice(0, 1);
         if (choices.length === 0) {
           dropdown.clear();
-          redraw(field, font);
+          redraw(field, ink);
           return { name, type, status: "applied" };
         }
         // A non-editable dropdown must only take listed options; pdf-lib would
@@ -584,7 +640,7 @@ function applyToField(
             };
           }
         }
-        selectChoices(dropdown, choices, font);
+        selectChoices(dropdown, choices, ink);
         return { name, type, status: "applied" };
       }
       case "optionlist": {
@@ -594,7 +650,7 @@ function applyToField(
           choices = choices.slice(0, 1);
         if (choices.length === 0) {
           list.clear();
-          redraw(field, font);
+          redraw(field, ink);
           return { name, type, status: "applied" };
         }
         const listed = choiceOptions(list);
@@ -607,7 +663,7 @@ function applyToField(
             detail: `Not an option: ${unknown.join(", ")}`,
           };
         }
-        selectChoices(list, choices, font);
+        selectChoices(list, choices, ink);
         return { name, type, status: "applied" };
       }
       default:
@@ -655,7 +711,8 @@ export async function applyFormValues(
   // `doc.save()` with the raw `WinAnsi cannot encode "গ" (0x0997)`. A value
   // no shipped face can draw (right-to-left Arabic, a script with no face) is
   // refused for THAT field, in the font module's words, and left unchanged.
-  const unicodeFaces = new Map<string, PDFFont>();
+  // A value that needs two faces (Bengali beside Chinese) gets both.
+  const unicodeFaces = new Map<string, FieldFaces>();
   const faceProblems = new Map<string, string>();
   const helveticaTexts: string[] = [];
   for (const [name, value] of Object.entries(values)) {
@@ -668,7 +725,7 @@ export async function applyFormValues(
       continue;
     }
     try {
-      unicodeFaces.set(name, await embedDrawingFont(doc, texts));
+      unicodeFaces.set(name, await embedFieldFaces(doc, texts));
     } catch (err) {
       faceProblems.set(
         name,
@@ -704,10 +761,10 @@ export async function applyFormValues(
       });
       continue;
     }
-    const face = unicodeFaces.get(name);
-    const outcome = applyToField(entry.field, entry.info, value, face ?? font);
-    if (face && outcome.status === "applied")
-      pointDefaultAppearanceAt(doc, form, entry.field, face);
+    const faces = unicodeFaces.get(name);
+    const outcome = applyToField(entry.field, entry.info, value, faces ?? font);
+    if (faces && outcome.status === "applied")
+      pointDefaultAppearanceAt(doc, form, entry.field, faces);
     outcomes.push(outcome);
   }
 
