@@ -634,6 +634,10 @@ export function FoundFields<D extends DraftLike>({ f }: { f: Finder<D> }) {
     total: 0,
   });
   const abort = useRef<AbortController | null>(null);
+  // Cancel is on screen before the effect below has started the run (CI
+  // flake F29): a press in that gap has no run to abort, so it is kept here
+  // and the run never starts.
+  const stopped = useRef(false);
   const listRef = useRef<HTMLDivElement | null>(null);
   const summaryRef = useRef<HTMLDivElement | null>(null);
   const focusNext = useRef<string | null>(null);
@@ -645,6 +649,7 @@ export function FoundFields<D extends DraftLike>({ f }: { f: Finder<D> }) {
   });
 
   useEffect(() => {
+    if (stopped.current) return;
     const controller = new AbortController();
     abort.current = controller;
     const at = latest.current;
@@ -790,6 +795,7 @@ export function FoundFields<D extends DraftLike>({ f }: { f: Finder<D> }) {
               type="button"
               className={QUIET_BUTTON}
               onClick={() => {
+                stopped.current = true;
                 abort.current?.abort();
                 setRun({ status: "cancelled" });
               }}

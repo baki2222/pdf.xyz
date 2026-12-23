@@ -17,8 +17,8 @@
  * form-detect.ts), or this page could not be linear.
  *
  * Column 0's words start past the first 40% of each rule, so no rule takes
- * a caption from under it (that search, `titleSize`, reads every text item
- * on the page: quadratic before S4, reported there, not this slice's).
+ * a caption from under it (that search, `titleSize`, read every text item
+ * on the page until 2026-12-23; its own witness is in form-detect.test.ts).
  */
 import { describe, expect, it } from "vitest";
 import { expectRatioBelow } from "@/tests/time-bound";

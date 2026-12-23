@@ -2375,6 +2375,39 @@ describe("labelled-rule", () => {
     // heading test's look under a caption scanning every item (as before
     // review round 4), 149.7 to 158.2 and 146.5 to 163.3. The bound, 56,
     // is 2.3x over the worst fixed and 2.6x under the lowest defect.
+    // The title search's own witness. The captions page below grows its
+    // items under a fixed 200 rules and the ruled grid's bound left room, so
+    // a title search that read the whole page once per captioned rule passed
+    // both (known there until 2026-12-23). Here every rule is captioned, and
+    // rules and items grow together. At 1,600 against 100 (16x): fixed
+    // 17.31; reading `ix.sorted` instead of the band, 115.58, red.
+    it("captioned rules that grow with the text read a band for their title, not the page", () => {
+      const page = (n: number) => {
+        const segs: CardSeg[] = [];
+        const text: CardText[] = [];
+        for (let k = 0; k < n; k++) {
+          const y = 100 + 40 * k;
+          segs.push(hseg(72, 272, y));
+          text.push(txt(`Applicant ${k}`, 72, y - 11, { size: 8, width: 50 }));
+        }
+        return pg({ height: 200 + 40 * n, segs, text });
+      };
+      // Health: the captions are what label the fields, so the title search
+      // ran for these rules.
+      const { proposals } = classifyPage(page(50));
+      expect(proposals.length).toBeGreaterThan(40);
+      expect(
+        proposals.every((p) => /^Applicant \d+$/.test(p.label ?? "")),
+      ).toBe(true);
+      const { workLinear, said } = countedRatio(
+        "captioned rules growing with the text",
+        classifyWork(page(1_600)),
+        classifyWork(page(100)),
+        32,
+      );
+      expect(workLinear, said).toBe(true);
+    });
+
     it("20,000 tiny items as captions under 200 rules are classified in linear time", () => {
       // One string for every tiny item and for the positive control's
       // caption, so a fixture that stops reaching the caption path loses
@@ -2425,15 +2458,15 @@ describe("labelled-rule", () => {
         expect(r.proposals.map((x) => [x.x, x.label])).toEqual([[553, word]]);
       }
       // The witness (see Work), at 625 items against 10,000 (the same 16x).
-      // Measured 2026-12-12: fixed 18.87. Mutant `title ??=` written `title =`
-      // 203.80, red. KNOWN, not fixed here: `titleSize` scans every text item
-      // once per captioned rule, so a page whose rules grow with its text (the
-      // ruled grid below) pays rules x items in reads; cheap in time there.
+      // Measured 2026-12-12: fixed 18.87; `title ??=` written `title =`,
+      // 203.80. Since 2026-12-23 `titleSize` reads a band, not the page, and
+      // the two read 21.74 and 41.68, so the count's bound is 32, not 56: a
+      // count has no noise to leave room for.
       const { workRatio, workLinear, said } = countedRatio(
         "20,000 captions under 200 rules",
         classifyWork(page(10_000)),
         classifyWork(page(625)),
-        56,
+        32,
       );
       expect(workLinear, said).toBe(true);
       expectRatioBelow(
@@ -6010,8 +6043,8 @@ describe("exclusions, each at its boundary", () => {
       expect(small!.got).toMatch(/^R\d+C0$/);
       expect(large!.got).toMatch(/^R\d+C0$/);
       // The witness (see Work), at 10 rows against 80 (the same 8x). Measured
-      // 2026-12-12: fixed 12.10 (18.47 at the timed 25 and 200: `titleSize`, see the
-      // captions test, is rules x items here). Mutant: the unlabelled run's
+      // 2026-12-12: fixed 12.10; 7.74 since 2026-12-23, when `titleSize` stopped
+      // reading the page once per rule. Mutant: the unlabelled run's
       // search reading `p.text.filter(...)` instead of its band, 47.76, red.
       const { workRatio, workLinear, said } = countedRatio(
         "ruled grid of 8,000 runs",
