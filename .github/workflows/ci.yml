@@ -24,6 +24,27 @@ jobs:
     timeout-minutes: 70
     env:
       JOB_TIMEOUT_MINUTES: "70"
+    # The queue's broker, as production runs it: the same two images, by digest
+    # (read off the host on 2026-12-23). The unit tests compare their stand-in
+    # with it (src/lib/workers/queue/redis-real.test.ts). Nothing in it is kept,
+    # and the token opens nothing but this job's own container.
+    services:
+      redis:
+        # redis:7-alpine (7.4.12)
+        image: redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      srh:
+        image: hiett/serverless-redis-http@sha256:5b0bb9239fce53abf87b2018a7a0deb9ec7bd900c5360738fe5fbeeb426f9150
+        env:
+          SRH_MODE: env
+          SRH_TOKEN: placeholder-token
+          SRH_CONNECTION_STRING: redis://redis:6379
+        ports:
+          - 8079:80
     steps:
       - name: Record job start
         run: echo "JOB_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
@@ -65,6 +86,9 @@ jobs:
 
       - name: Unit tests
         run: pnpm test
+        env:
+          PDFXYZ_TEST_REDIS_REST_URL: http://127.0.0.1:8079
+          PDFXYZ_TEST_REDIS_REST_TOKEN: placeholder-token
 
       # Docker-free worker contract: the REAL daemon CLI must refuse to fabricate
       # work with nothing configured (exit 2), reject bad flags (exit 1), and fail

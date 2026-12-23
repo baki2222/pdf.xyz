@@ -107,13 +107,20 @@ export function createFakeRedis(): FakeRedis {
     for (const member of members) if (zset.delete(member)) n++;
     return n;
   };
-  const zrangebyscore = (key: string, min: number, max: number): string[] => {
+  const zrangebyscore = (
+    key: string,
+    min: number,
+    max: number,
+    withScores: boolean,
+  ): string[] => {
     const zset = zsets.get(key);
     if (!zset) return [];
     return [...zset.entries()]
       .filter(([, score]) => score >= min && score <= max)
-      .sort((a, b) => a[1] - b[1])
-      .map(([member]) => member);
+      .sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1))
+      .flatMap(([member, score]) =>
+        withScores ? [member, String(score)] : [member],
+      );
   };
 
   /**
@@ -266,7 +273,12 @@ export function createFakeRedis(): FakeRedis {
           rest[0]!,
           parseScore(rest[1]!),
           parseScore(rest[2]!),
+          rest[3] === "WITHSCORES",
         );
+      case "LRANGE":
+        if (rest[1] !== "0" || rest[2] !== "-1")
+          throw new Error("fake-redis: LRANGE reads the whole list only");
+        return [...(lists.get(rest[0]!) ?? [])];
       case "EVAL": {
         // ["EVAL", script, numkeys, key1.., arg1..] — run the matching twin atomically.
         const script = rest[0]!;
