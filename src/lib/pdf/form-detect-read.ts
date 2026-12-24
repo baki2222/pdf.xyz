@@ -21,7 +21,8 @@ import {
 } from "./form-detect-glyphs";
 import { scanPaths, type ImageBox, type OpsLike } from "./form-detect-paths";
 import { awaitPdfjsDocument, loadPdfjs } from "./pdfjs";
-import { PDFJS_DOCUMENT_DEFAULTS } from "./wasm-assets";
+import { untilAborted } from "./until-aborted";
+import { NO_PICTURES, PDFJS_DOCUMENT_DEFAULTS } from "./wasm-assets";
 
 /**
  * Create Forms field finder: the reader. Opens a PDF with pdf.js, reads each
@@ -373,6 +374,56 @@ export async function detectFormFields(
     ...PDFJS_DOCUMENT_DEFAULTS,
   });
   const doc = await awaitPdfjsDocument(task);
+  const opened = [task];
+  /** The file without its pictures, opened once a page asks for it. */
+  const openBare = async () => {
+    await guard.preflightPdfjsOpen(bytes);
+    if (o.signal?.aborted) throw abortError();
+    const bareTask = pdfjs.getDocument({
+      data: bytes.slice(),
+      ...PDFJS_DOCUMENT_DEFAULTS,
+      ...NO_PICTURES,
+    });
+    opened.push(bareTask);
+    return await awaitPdfjsDocument(bareTask);
+  };
+  let bare: ReturnType<typeof openBare> | null = null;
+
+  // Page content only: existing widgets are read from the annotations, and
+  // their appearance streams are not lines on the page.
+  const listed = {
+    listOnly: true,
+    ...(pdfjs.AnnotationMode
+      ? { annotationMode: pdfjs.AnnotationMode.DISABLE }
+      : {}),
+  };
+  type Page = Awaited<ReturnType<typeof doc.getPage>>;
+  const textAndList = async (page: Page) => {
+    const content = await page.getTextContent({ includeMarkedContent: false });
+    return { content, ops: await page.getOperatorList(listed) };
+  };
+  /**
+   * The list names the pictures and decodes none, but for a stencil: that one
+   * pdf.js decodes to list it. When its decoder does not come, the page's text
+   * and lines are read from the file without pictures. A page with no text is
+   * still refused: whether it is a scan is what the pictures would say.
+   */
+  const readPage = async (page: Page, n: number) => {
+    try {
+      return await textAndList(page);
+    } catch (err) {
+      if (o.signal?.aborted || !guard.isPartMissing(err)) throw err;
+      const plain = await (await (bare ??= openBare())).getPage(n);
+      const read = await textAndList(plain);
+      if (
+        !read.content.items.some((it) =>
+          String((it as RawTextItem).str ?? "").trim(),
+        )
+      )
+        throw err;
+      return read;
+    }
+  };
 
   const pages: PageOutcome[] = [];
   const counts = emptyCounts();
@@ -388,6 +439,7 @@ export async function detectFormFields(
       let page: Awaited<ReturnType<typeof doc.getPage>> | null = null;
       try {
         page = await doc.getPage(n);
+        if (o.signal?.aborted) throw abortError();
         const userUnit =
           typeof (page as { userUnit?: unknown }).userUnit === "number" &&
           (page as { userUnit: number }).userUnit > 0
@@ -403,22 +455,16 @@ export async function detectFormFields(
         const m = cardMatrix(viewport);
         const width = viewport.width;
         const height = viewport.height;
-        const content = await page.getTextContent({
-          includeMarkedContent: false,
-        });
+        const { content, ops } = await untilAborted(
+          readPage(page, n),
+          o.signal,
+        );
         const styles = (content.styles ?? {}) as Record<
           string,
           { fontFamily?: string }
         >;
         const items = content.items as RawTextItem[];
         const turned = items.filter((it) => turnedOnScreen(it, m)).length;
-        // Page content only: existing widgets are read from the annotations
-        // below, and their appearance streams are not lines on the page.
-        const ops = await page.getOperatorList(
-          pdfjs.AnnotationMode
-            ? { annotationMode: pdfjs.AnnotationMode.DISABLE }
-            : {},
-        );
         // Read after the operator list: its glyphs give each character's
         // advance (./form-detect-glyphs).
         const glyphs = glyphTable(ops.fnArray, ops.argsArray, pdfjs.OPS);
@@ -471,7 +517,11 @@ export async function detectFormFields(
             };
           };
           const widgets: Box[] = [];
-          for (const raw of await page.getAnnotations({ intent: "display" })) {
+          const annotations = await untilAborted(
+            page.getAnnotations({ intent: "display" }),
+            o.signal,
+          );
+          for (const raw of annotations) {
             const a = raw as { subtype?: unknown; rect?: unknown };
             if (a.subtype !== "Widget" || !Array.isArray(a.rect)) continue;
             const [x0, y0, x1, y1] = a.rect as number[];
@@ -498,6 +548,7 @@ export async function detectFormFields(
         }
       } catch (err) {
         if ((err as { name?: unknown })?.name === "AbortError") throw err;
+        guard.rethrowPartMissing(err);
         const mapped = guard.pdfjsPageError(err);
         outcome.set(n, {
           page: n,
@@ -600,6 +651,6 @@ export async function detectFormFields(
     } catch {
       // best effort
     }
-    await task.destroy().catch(() => {});
+    for (const one of opened) await one.destroy().catch(() => {});
   }
 }

@@ -1396,7 +1396,7 @@ export const guides: Guide[] = [
       "turn a pdf into word",
     ],
     intro: [
-      "To convert a PDF into an editable Word document, open the PDF to Word tool, upload your PDF, and download the result as a DOCX file. The conversion carries the PDF's selectable text into Word as paragraphs in reading order, each word keeping its bold, italics, size and colour where they can be matched and set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's where its kind can be told, so you edit the words instead of retyping them — the page layout is not rebuilt.",
+      "To convert a PDF into an editable Word document, open the PDF to Word tool, upload your PDF, and download the result as a DOCX file. The conversion carries the PDF's selectable text into Word as paragraphs in reading order, each word keeping its bold, italics, size and colour where they can be matched and set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's where its kind can be told, so you edit the words instead of retyping them — the page layout is not rebuilt. The letters of a table too wide for the Word page can come out smaller.",
       `PDF to Word is a server tool: your PDF travels over an encrypted connection to a secure server, and our server deletes the input when the job finishes. The download link stops working after ${DEFAULT_RETENTION.outputTtlMinutes} minutes, and stored copies are erased by a daily storage rule.`,
       `There is no account to create. Pick a PDF up to ${ceilingMb("pdf-to-word")} MB, let our server convert it, and save the DOCX before the link expires.`,
     ],
@@ -1471,7 +1471,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-17",
-    updated: "2026-11-29",
+    updated: "2026-12-23",
   },
   {
     slug: "how-to-convert-jpg-to-pdf",
@@ -1833,7 +1833,7 @@ export const guides: Guide[] = [
         id: "changing-existing-text",
         heading: "Changing the text that is already there",
         body: [
-          `To rework the wording itself, convert the file with ${nameOf("pdf-to-word")}: it exports the PDF's selectable text as an editable Word document, in reading order, each word keeping its bold, italics, size and colour where our reader matches it, with each picture between the paragraphs. The page layout is not recreated, words are set in standard Office fonts, and only a table with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look.`,
+          `To rework the wording itself, convert the file with ${nameOf("pdf-to-word")}: it exports the PDF's selectable text as an editable Word document, in reading order, each word keeping its bold, italics, size and colour where our reader matches it, with each picture between the paragraphs. The page layout is not recreated, words are set in standard Office fonts, and only a table with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look. The letters of a table too wide for the Word page can come out smaller.`,
         ],
       },
       {
@@ -1880,7 +1880,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-27",
-    updated: "2026-12-06",
+    updated: "2026-12-23",
   },
   {
     slug: "how-to-create-a-fillable-pdf-form",
@@ -2707,7 +2707,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-27",
-    updated: "2026-11-29",
+    updated: "2026-12-24",
   },
   {
     slug: "how-to-repair-a-damaged-pdf",
@@ -3129,7 +3129,7 @@ export const guides: Guide[] = [
         heading: "What Edit text changes in the file",
         body: [
           "Edit text works on the text the PDF really contains. When you apply, the line you retyped is taken out of the page's content and your words are drawn where the line began, so a search or a copy of the saved file finds the new words, not the old ones. Text you did not touch stays as it was, and stays selectable.",
-          "Your words are set in the line's own font when that font has every character you typed. When it does not, the closest standard font is used instead, and the editor tells you which one while you type, so a changed line can look slightly different from its neighbours.",
+          "Your words are set in the line's own font when that font can write every character you typed. When it cannot, the closest standard font is used instead, or a Noto font for other alphabets, and the editor tells you which one while you type, so a changed line can look slightly different from its neighbours.",
           "A retyped line stays one line. Edit text does not reflow a paragraph, so a much longer replacement does not push the lines below it down; keep a replacement close to the length of what it replaces, or split the change across lines.",
         ],
       },
@@ -3147,7 +3147,7 @@ export const guides: Guide[] = [
         body: [
           `A scanned page is a picture of words, so Edit text has nothing to offer there, and the page says it has no editable text. Running ${nameOf("ocr-pdf")} does not change that for this tool: the recognised words are an invisible layer under the picture, and Edit text does not offer that layer, because the words you see are still part of the picture.`,
           `To rework the words of a scan, use ${nameOf("pdf-to-word")} with “${WORD_OCR_LABEL}” ticked: it recognises the text first and gives you a Word document to edit. That tool runs on a secure server rather than in your browser.`,
-          "Text the editor cannot change safely, such as vertical text or text nested deep inside an embedded object, is refused with a message rather than half-changed.",
+          "Text the editor cannot change safely, such as vertical text or text nested deep inside an embedded object, is refused with a message rather than half-changed. So is new text in a script the editor cannot draw, such as Arabic, Hebrew or Thai.",
         ],
       },
     ],
@@ -3160,7 +3160,7 @@ export const guides: Guide[] = [
       {
         question: "Why does my edited line use a different font?",
         answer:
-          "The PDF's own font is used when it has every character you typed. Many PDFs embed only the letters they used, so a new letter can be missing from it; then the closest standard font is used instead, and the editor names it while you type.",
+          "The PDF's own font is used when it can write every character you typed. Many PDFs embed only the letters they used, so a new letter can be missing from it; then the closest standard font is used instead, and the editor names it while you type. A Bengali or Hindi line is always redrawn in a Noto font, because its letters change shape beside each other and the PDF's font table does not say how.",
       },
       {
         question: "Can I edit the text of a scanned PDF?",
@@ -3177,7 +3177,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-29",
-    updated: "2026-10-30",
+    updated: "2026-12-23",
   },
   {
     slug: "how-to-add-a-watermark-to-a-pdf",

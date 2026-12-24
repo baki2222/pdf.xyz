@@ -337,7 +337,24 @@ function chunksPredicate(chunks) {
   throw new Error(`next.config: unknown splitChunks chunks ${String(chunks)}`);
 }
 
+/**
+ * webpack's disk cache is thrown away when the installed packages change.
+ *
+ * It takes a package in `node_modules` to be the same while its version is, so
+ * a new patch of ours (`patches/`, one version, another folder) was not seen:
+ * a build of 2026-12-24 held the fontkit of the patch before, and drew Bengali
+ * wrong. The lockfile carries the hash of every patch.
+ */
+function forgetWhenPackagesChange(config) {
+  if (config.cache?.type === "filesystem")
+    config.cache.buildDependencies = {
+      ...config.cache.buildDependencies,
+      packages: [fileURLToPath(new URL("./pnpm-lock.yaml", import.meta.url))],
+    };
+}
+
 function clientWebpack(config, { isServer, dev }) {
+  forgetWhenPackagesChange(config);
   if (isServer || dev) return config;
   config.plugins.push(utifPakoStub);
   // Eight hex digits of content hash in a client file name, not Next's 16.

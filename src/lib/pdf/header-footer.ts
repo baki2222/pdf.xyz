@@ -362,7 +362,11 @@ export async function headerFooterPreview(
   if (!found) {
     found = import("./page-text-boxes")
       .then(({ pageTextBoxes }) => pageTextBoxes(bytes, at))
-      .catch(() => []);
+      .catch(() => {
+        // Not kept: a part that did not load may load the next time.
+        read.delete(at);
+        return [];
+      });
     read.set(at, found);
   }
   const boxes = await found;

@@ -1,5 +1,6 @@
 import { outputName } from "./files";
-import { PDFJS_DOCUMENT_DEFAULTS } from "./wasm-assets";
+import { NO_PICTURES, PDFJS_DOCUMENT_DEFAULTS } from "./wasm-assets";
+import { untilAborted } from "./until-aborted";
 import { awaitPdfjsDocument, loadPdfjs } from "./pdfjs";
 
 /** One extracted page of selectable PDF text. Page numbers are 1-based. */
@@ -808,6 +809,13 @@ export interface PageReadControl {
    * read bookmarks, link targets and the title here, so the PDF is parsed once.
    */
   afterPages?: (doc: OpenPdfjsDocument, pageCount: number) => Promise<void>;
+  /**
+   * The page's pictures are read too. Without it pdf.js opens the file with
+   * its pictures left out: a page's operator list (font styles) otherwise
+   * waits for the decoder of every stencil on it, and is refused when that
+   * decoder does not come, for a text that needs none.
+   */
+  pictures?: boolean;
 }
 
 /** A document pdf.js has open. */
@@ -830,10 +838,14 @@ async function readPageTextItems<T>(
   await guard.preflightPdfjsOpen(bytes);
   const pdfjs = await loadReader();
   const data = bytes.slice();
-  const loadingTask = pdfjs.getDocument({ data, ...PDFJS_DOCUMENT_DEFAULTS });
+  const loadingTask = pdfjs.getDocument({
+    data,
+    ...PDFJS_DOCUMENT_DEFAULTS,
+    ...(control.pictures ? {} : NO_PICTURES),
+  });
   const doc = await awaitPdfjsDocument(loadingTask);
 
-  try {
+  const read = async () => {
     const pages: T[] = [];
     const pageCount = guard.pdfjsPageCount(doc.numPages);
     // Every page, unless the caller chose some (PDF to Text's range).
@@ -859,7 +871,8 @@ async function readPageTextItems<T>(
         }
       } catch (err) {
         // Without `onPageError` a page's failure is the run's, as always.
-        if (!control.onPageError) throw err;
+        // A part that did not arrive is no page's failure, with or without it.
+        if (!control.onPageError || guard.isPartMissing(err)) throw err;
         control.onPageError(pageNumber, err);
         pages.push(perPage([], pageNumber));
       }
@@ -867,6 +880,9 @@ async function readPageTextItems<T>(
     }
     await control.afterPages?.(doc, pageCount);
     return { pageCount, pages };
+  };
+  try {
+    return await untilAborted(read(), control.signal);
   } finally {
     try {
       doc.cleanup();

@@ -1,3 +1,4 @@
+import { rethrowPartMissing } from "./part-missing";
 import { loadPdfjs } from "./pdfjs";
 import {
   extractedTextToMarkdown,
@@ -205,7 +206,7 @@ function wordsInside(item: TextItemLike, boxes: readonly Rect[]): string[] {
 
 /** What the reader needs of a pdf.js page to learn its fonts' styles. */
 interface FontPageLike {
-  getOperatorList?: () => Promise<unknown>;
+  getOperatorList?: (params?: { listOnly: true }) => Promise<unknown>;
   commonObjs?: { has(id: string): boolean; get(id: string): unknown };
 }
 
@@ -234,8 +235,9 @@ export async function fontStylesOfPage(
   const p = page as FontPageLike;
   if (ids.length < 2 || !p.getOperatorList || !p.commonObjs) return {};
   try {
-    await p.getOperatorList();
-  } catch {
+    await p.getOperatorList({ listOnly: true });
+  } catch (err) {
+    rethrowPartMissing(err);
     return {};
   }
   const styles: Record<string, FontStyle> = {};

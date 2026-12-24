@@ -34,10 +34,11 @@ let browserPdfjs: PdfjsModule | null = null;
  * Load pdfjs once. In a browser that is the main build with our locally
  * bundled worker — ONE worker for the page, which every document opens in
  * (`./pdfjs-worker`: two documents used to fetch and start the 361 KB-gz
- * worker script twice). Where the DOM geometry pdfjs's main build needs at
- * import time is absent — Node (tests, scripts) and jsdom have no `DOMMatrix`
- * — it is the legacy build, which runs there with its own fake worker, and is
- * returned untouched. The legacy import is hidden from the bundlers: the
+ * worker script twice), and with the check that refuses a page whose
+ * character map or decoder did not arrive (`./pdfjs-parts`). Where the DOM
+ * geometry pdfjs's main build needs at import time is absent — Node (tests,
+ * scripts) and jsdom have no `DOMMatrix` — it is the legacy build, which runs
+ * there with its own fake worker, and is returned untouched. The legacy import is hidden from the bundlers: the
  * browser never takes that branch, and it must not become a chunk the browser
  * could fetch.
  */
@@ -48,12 +49,22 @@ export async function loadPdfjs(): Promise<PdfjsModule> {
     )) as PdfjsModule;
   }
   if (browserPdfjs) return browserPdfjs;
-  const pdfjs = await import("pdfjs-dist");
+  // Asked for together: one after the other, each would be a round trip. NOT
+  // through a module of ours that imports pdf.js at its top: the worker's
+  // programs are built into one file each, that import became their first
+  // line, and this build does not start under Node.
+  const [main, { withPartCheck }] = await Promise.all([
+    import("pdfjs-dist"),
+    import("./pdfjs-parts"),
+  ]);
+  // Another caller got here first, while both waited.
+  if (browserPdfjs) return browserPdfjs;
+  const pdfjs = withPartCheck(main);
   pdfjs.GlobalWorkerOptions.workerSrc = new URL(
     "pdfjs-dist/build/pdf.worker.min.mjs",
     import.meta.url,
   ).toString();
-  const shared = browserPdfjs ?? withSharedWorker(pdfjs);
+  const shared = withSharedWorker(pdfjs);
   browserPdfjs = shared;
   // Start the page's worker now, not at the first open: every caller is about
   // to open a document, and `warmPdfjs` (in the runner kit) calls this loader

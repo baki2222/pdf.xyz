@@ -137,8 +137,13 @@ describe("each word is set in an Office family of its kind, through the engine",
     expect(docxPageTexts(body)).toEqual(await popplerText(pdf));
   }, 60_000);
 
-  it("a mixed line 'Total মোট 42': Total and 42 take the face, মোট none — and all three keep their size", async () => {
-    const text = "Total মোট 42";
+  // "টাকা" and not "মোট" since 2026-12-23: the fixture's own font drew "মোট"
+  // unshaped after a Latin word, which is why its letters were stored as typed.
+  // Shaped, its vowel sign was then stored first. The same day the word came to
+  // read back as typed again (`cluster-glyphs.ts`); typefaces are the subject
+  // here, so the word stays one no shaping reorders.
+  it("a mixed line 'Total টাকা 42': Total and 42 take the face, টাকা none — and all three keep their size", async () => {
+    const text = "Total টাকা 42";
     const doc = await PDFDocument.create();
     const font = await embedDrawingFont(doc, [text], "sans");
     doc.addPage([612, 792]).drawText(text, { x: 72, y: 700, size: 14, font });
@@ -146,7 +151,7 @@ describe("each word is set in an Office family of its kind, through the engine",
     const run = await word(pdf);
     const { body, byWord } = await runsOf(run.output);
     const total = one(byWord, "Total");
-    const bengali = one(byWord, "মোট");
+    const bengali = one(byWord, "টাকা");
     const n = one(byWord, "42");
     // The shipped Bengali face is not an Office family: its kind's default.
     expect(faces(total)).toEqual(["Arial", "Arial", "Arial"]);

@@ -69,6 +69,10 @@ export type DocxBodyBlock =
       drawing: boolean;
       /** It holds a `<w:br w:type="page"/>`. */
       pageBreak: boolean;
+      /** `w:jc`, as written ("right"); since 2026-12-23. */
+      jc?: string;
+      /** `w:spacing`: twips, and lines of 240ths when the rule is auto. */
+      spacing?: DocxSpacing;
     }
   | {
       kind: "tbl";
@@ -83,9 +87,21 @@ export type DocxBodyBlock =
       }[];
       /** `w:tblW` in twips, when it is a dxa width. */
       width?: number;
+      /** `w:tblInd` in twips, when written. */
+      indent?: number;
+      /** `w:tblCellMar`'s left and right in twips, each when written. */
+      cellMargins?: { left?: number; right?: number };
       /** `w:tblBorders`, by side ("top", "insideV", …). */
       borders?: Record<string, DocxTableBorder>;
     };
+
+/** A paragraph's `w:spacing`, each attribute when written. */
+export interface DocxSpacing {
+  before?: number;
+  after?: number;
+  line?: number;
+  lineRule?: string;
+}
 
 /** One side of `w:tblBorders`: its style, width in eighths of a point, colour. */
 export interface DocxTableBorder {
@@ -97,6 +113,11 @@ export interface DocxTableBorder {
 /** A .docx's body, its package's parts and their declared content types. */
 export interface DocxStructure {
   blocks: DocxBodyBlock[];
+  /**
+   * The section's text area in twips: the page less its side margins
+   * (`w:pgSz`, `w:pgMar`). Absent when the section does not say.
+   */
+  textWidth?: number;
   parts: string[];
   contentTypes: {
     defaults: Record<string, string>;
@@ -480,6 +501,82 @@ interface ParaState {
   pageBreak: boolean;
 }
 
+/** `CT_PPr`'s children, in the schema's sequence (ECMA-376 §17.3.1.26). */
+export const PPR_ORDER = [
+  "w:pStyle",
+  "w:keepNext",
+  "w:keepLines",
+  "w:pageBreakBefore",
+  "w:framePr",
+  "w:widowControl",
+  "w:numPr",
+  "w:suppressLineNumbers",
+  "w:pBdr",
+  "w:shd",
+  "w:tabs",
+  "w:suppressAutoHyphens",
+  "w:kinsoku",
+  "w:wordWrap",
+  "w:overflowPunct",
+  "w:topLinePunct",
+  "w:autoSpaceDE",
+  "w:autoSpaceDN",
+  "w:bidi",
+  "w:adjustRightInd",
+  "w:snapToGrid",
+  "w:spacing",
+  "w:ind",
+  "w:contextualSpacing",
+  "w:mirrorIndents",
+  "w:suppressOverlap",
+  "w:jc",
+  "w:textDirection",
+  "w:textAlignment",
+  "w:textboxTightWrap",
+  "w:outlineLvl",
+  "w:divId",
+  "w:cnfStyle",
+  "w:rPr",
+  "w:sectPr",
+  "w:pPrChange",
+] as const;
+/** The sides `w:jc` names in a file Word 2007 and later reads. */
+const JC = /^(?:left|center|right|both|start|end|distribute)$/;
+
+/** A paragraph's `w:pPr`: its order, its `w:jc` and its `w:spacing`. */
+function readParagraphProperties(
+  pPr: XmlElement | undefined,
+  problems: string[],
+): { jc?: string; spacing?: DocxSpacing } {
+  if (!pPr) return {};
+  inOrder(pPr, PPR_RANK, problems);
+  const out: { jc?: string; spacing?: DocxSpacing } = {};
+  const jc = childNamed(pPr, "w:jc")?.attrs["w:val"];
+  if (jc !== undefined) {
+    if (!JC.test(jc)) problems.push(`w:jc "${jc}" is not one Word reads`);
+    out.jc = jc;
+  }
+  const spacing = childNamed(pPr, "w:spacing");
+  if (spacing) {
+    const read: DocxSpacing = {};
+    for (const key of ["before", "after", "line"] as const) {
+      const raw = spacing.attrs[`w:${key}`];
+      if (raw === undefined) continue;
+      if (!/^\d+$/.test(raw))
+        problems.push(`w:spacing ${key} "${raw}" is not a whole number`);
+      else read[key] = Number(raw);
+    }
+    const rule = spacing.attrs["w:lineRule"];
+    if (rule !== undefined) {
+      if (!/^(?:auto|exact|atLeast)$/.test(rule))
+        problems.push(`w:spacing lineRule "${rule}" is not one Word reads`);
+      read.lineRule = rule;
+    }
+    out.spacing = read;
+  }
+  return out;
+}
+
 function readParagraph(p: XmlElement, problems: string[]): DocxBodyBlock {
   const state: ParaState = { runs: [], drawing: false, pageBreak: false };
   const walk = (el: XmlElement) => {
@@ -493,7 +590,11 @@ function readParagraph(p: XmlElement, problems: string[]): DocxBodyBlock {
     }
   };
   walk(p);
-  return { kind: "p", ...state };
+  return {
+    kind: "p",
+    ...state,
+    ...readParagraphProperties(childNamed(p, "w:pPr"), problems),
+  };
 }
 
 function readBlocks(
@@ -587,6 +688,16 @@ const BORDER_RANK = new Map<string, number>([
 ]);
 const TBLPR_RANK = rankOf(TBLPR_ORDER);
 const TCPR_RANK = rankOf(TCPR_ORDER);
+const PPR_RANK = rankOf(PPR_ORDER);
+/** `CT_TblCellMar`'s children (start/end are left/right's later names). */
+const CELL_MARGIN_RANK = new Map<string, number>([
+  ["w:top", 0],
+  ["w:left", 1],
+  ["w:start", 1],
+  ["w:bottom", 2],
+  ["w:right", 3],
+  ["w:end", 3],
+]);
 /** `w:sz` of a border: eighths of a point, 2 to 96 (Word's ¼ to 12 points). */
 export const BORDER_EIGHTHS_RANGE = [2, 96] as const;
 
@@ -674,12 +785,28 @@ function readTable(tbl: XmlElement, problems: string[]): DocxBodyBlock {
   const tblPr = childNamed(tbl, "w:tblPr");
   let width: number | undefined;
   let borders: Record<string, DocxTableBorder> | undefined;
+  let indent: number | undefined;
+  let cellMargins: { left?: number; right?: number } | undefined;
   if (tblPr) {
     inOrder(tblPr, TBLPR_RANK, problems);
     width = readWidth(childNamed(tblPr, "w:tblW"), "w:tblW", problems);
     if (width !== undefined && width !== gridSum)
       problems.push(`w:tblW ${width} is not its grid's ${gridSum}`);
     borders = readBorders(childNamed(tblPr, "w:tblBorders"), problems);
+    indent = readWidth(childNamed(tblPr, "w:tblInd"), "w:tblInd", problems);
+    const mar = childNamed(tblPr, "w:tblCellMar");
+    if (mar) {
+      inOrder(mar, CELL_MARGIN_RANK, problems);
+      cellMargins = {};
+      for (const side of ["left", "right"] as const) {
+        const twips = readWidth(
+          childNamed(mar, `w:${side}`),
+          `w:tblCellMar ${side}`,
+          problems,
+        );
+        if (twips !== undefined) cellMargins[side] = twips;
+      }
+    }
   }
   const rows = elements(tbl)
     .filter((r) => r.name === "w:tr")
@@ -733,6 +860,8 @@ function readTable(tbl: XmlElement, problems: string[]): DocxBodyBlock {
     rows,
     ...(width !== undefined ? { width } : {}),
     ...(borders ? { borders } : {}),
+    ...(indent !== undefined ? { indent } : {}),
+    ...(cellMargins ? { cellMargins } : {}),
   };
 }
 
@@ -797,15 +926,24 @@ async function contentTypesOf(
   return out;
 }
 
-function bodyOf(document: string, problems: string[]): DocxBodyBlock[] {
+function bodyOf(
+  document: string,
+  problems: string[],
+): Pick<DocxStructure, "blocks" | "textWidth"> {
   const parsed = parseXml(document);
   for (const p of parsed.problems) problems.push(`word/document.xml: ${p}`);
   const body = parsed.root ? childNamed(parsed.root, "w:body") : undefined;
   if (!body) {
     problems.push("word/document.xml has no <w:body>");
-    return [];
+    return { blocks: [] };
   }
-  return readBlocks(body, problems, "the body");
+  const blocks = readBlocks(body, problems, "the body");
+  const sect = childNamed(body, "w:sectPr");
+  const size = sect && childNamed(sect, "w:pgSz")?.attrs["w:w"];
+  const margins = sect && childNamed(sect, "w:pgMar")?.attrs;
+  const textWidth =
+    Number(size) - Number(margins?.["w:left"]) - Number(margins?.["w:right"]);
+  return { blocks, ...(Number.isFinite(textWidth) ? { textWidth } : {}) };
 }
 
 /**
@@ -820,7 +958,7 @@ export async function readDocxStructure(
   const pkg = await openPackage(bytes);
   const ignored: string[] = [];
   return {
-    blocks: bodyOf(pkg.document, ignored),
+    ...bodyOf(pkg.document, ignored),
     parts: pkg.parts,
     contentTypes: await contentTypesOf(pkg.zip, ignored),
   };
@@ -843,6 +981,8 @@ export async function readDocxStructure(
  *   - every `w:sz`/`w:szCs` is a whole number in {@link HALF_POINTS_RANGE},
  *     every `w:color` six upper-case hex digits;
  *   - each `w:rPr`'s children are known and in `CT_RPr`'s order;
+ *   - (since 2026-12-23) each `w:pPr`'s children are known and in
+ *     {@link PPR_ORDER}, its `w:jc` and `w:spacing` values Word reads;
  *   - every part a relationship names exists and has a content type.
  */
 export async function docxStructureProblems(
@@ -872,7 +1012,7 @@ export async function inspectDocxStructure(bytes: Uint8Array): Promise<{
       problems: [`not a readable DOCX: ${(error as Error).message}`],
     };
   }
-  const blocks = bodyOf(pkg.document, problems);
+  const body = bodyOf(pkg.document, problems);
   const types = await contentTypesOf(pkg.zip, problems);
   const present = new Set(pkg.parts);
   for (const rels of pkg.parts.filter((p) => p.endsWith(".rels"))) {
@@ -888,9 +1028,160 @@ export async function inspectDocxStructure(bytes: Uint8Array): Promise<{
     }
   }
   return {
-    structure: { blocks, parts: pkg.parts, contentTypes: types },
+    structure: { ...body, parts: pkg.parts, contentTypes: types },
     problems: [...new Set(problems)],
   };
+}
+
+/**
+ * The least width of each character a figure is made of, in ems, by family:
+ * a digit's, a point's or comma's, and the narrowest of anything else, in
+ * Arial, Times New Roman and Courier New (regular faces; the bold ones are
+ * as wide or wider). Written out here and not taken from the
+ * writer, which must not be agreed with by its own ruler.
+ */
+const FIGURE_EMS: Record<
+  string,
+  { digit: number; point: number; other: number }
+> = {
+  Arial: { digit: 0.556, point: 0.278, other: 0.19 },
+  "Times New Roman": { digit: 0.5, point: 0.25, other: 0.18 },
+  "Courier New": { digit: 0.6, point: 0.6, other: 0.6 },
+  Aptos: { digit: 0.534, point: 0.27, other: 0.17 },
+};
+/**
+ * Word's size and font for a run that names none, without a styles part, as
+ * Word 16.0.20625 answered through COM on 2026-12-23.
+ */
+const DEFAULT_SZ = 24;
+const DEFAULT_FONT = "Aptos";
+/** A page break or a last paragraph may be this tall, twips: one point. */
+const TINY_LINE = 20;
+
+/**
+ * What in the .docx Word would open and then lay out badly: a figure cut in
+ * the middle, a table without white in its cells or past the margin, a
+ * paragraph nobody reads that can push out a blank page (audit wave 9,
+ * pdf-to-word, 2026-12-23). Empty when none.
+ *
+ *   - every table names the white on the left and right of its cells;
+ *   - every figure (a word with a digit and at most three letters) in a cell
+ *     fits its column less those margins, by {@link FIGURE_EMS}: a lower
+ *     bound, so a figure in a font not listed there is not judged;
+ *   - no table is wider than the section's text area, or starts outside it;
+ *   - every paragraph in a cell has no space before or after it and single
+ *     lines;
+ *   - a paragraph that holds only the page break, and one that holds nothing
+ *     and ends the document, are one exact point tall.
+ *
+ * NOT part of {@link docxStructureProblems}: the engine refuses to deliver a
+ * file with one of those, and a file with one of these is worse, not broken.
+ * A table of 63 columns of long figures cannot fit any page. The start-up
+ * probe (`provesDocxTables`), the image's proof and the tests ask it.
+ * Positions are named by row and column, never by the cell's text.
+ */
+export function docxLayoutProblems(
+  structure: Pick<DocxStructure, "blocks" | "textWidth">,
+): string[] {
+  const problems: string[] = [];
+  const isTiny = (p: Extract<DocxBodyBlock, { kind: "p" }>) =>
+    p.spacing?.before === 0 &&
+    p.spacing.after === 0 &&
+    p.spacing.lineRule === "exact" &&
+    (p.spacing.line ?? Infinity) <= TINY_LINE;
+  const { blocks, textWidth } = structure;
+  blocks.forEach((block, i) => {
+    if (block.kind === "p") {
+      const empty = block.runs.every((r) => r.text === "") && !block.drawing;
+      if (empty && block.pageBreak && !isTiny(block))
+        problems.push("a page break that takes a line of its own");
+      if (
+        empty &&
+        !block.pageBreak &&
+        i === blocks.length - 1 &&
+        blocks[i - 1]?.kind === "tbl" &&
+        !isTiny(block)
+      )
+        problems.push("an empty line after the last table");
+      return;
+    }
+    const { left, right } = block.cellMargins ?? {};
+    if (left === undefined || right === undefined)
+      problems.push("a table that does not name its cells' margins");
+    const total = block.gridCols.reduce((s, w) => s + w, 0);
+    if (textWidth !== undefined && (block.indent ?? 0) + total > textWidth)
+      problems.push(
+        `a table ${(block.indent ?? 0) + total} wide on a text area of ${textWidth}`,
+      );
+    if ((block.indent ?? 0) < 0)
+      problems.push("a table that starts outside the page's margin");
+    block.rows.forEach((row, r) => {
+      let at = 0;
+      row.cells.forEach((cell) => {
+        const column = at;
+        let room = -(left ?? 0) - (right ?? 0);
+        for (let k = 0; k < cell.span; k++) room += block.gridCols[at + k] ?? 0;
+        at += cell.span;
+        for (const p of cell.blocks) {
+          if (p.kind !== "p") continue;
+          const s = p.spacing;
+          if (
+            s?.before !== 0 ||
+            s.after !== 0 ||
+            s.line !== 240 ||
+            s.lineRule !== "auto"
+          )
+            problems.push(
+              `a cell with Word's own spacing (row ${r + 1}, column ${column + 1})`,
+            );
+          if (figureTooWide(p.runs, room))
+            problems.push(
+              `column ${column + 1} is too narrow for the figure in row ${r + 1}`,
+            );
+        }
+      });
+    });
+  });
+  return [...new Set(problems)];
+}
+
+/** Is a figure among these runs' words wider than `room` twips? */
+function figureTooWide(runs: readonly DocxReadRun[], room: number): boolean {
+  let word = "";
+  let twips = 0;
+  let known = true;
+  const judge = () => {
+    const wide =
+      known &&
+      twips > room &&
+      /\d/.test(word) &&
+      (word.match(/\p{L}/gu) ?? []).length <= 3;
+    word = "";
+    twips = 0;
+    known = true;
+    return wide;
+  };
+  for (const run of runs) {
+    const ems = FIGURE_EMS[run.fonts ?? DEFAULT_FONT];
+    for (const ch of run.text) {
+      if (/\s/.test(ch)) {
+        if (judge()) return true;
+        continue;
+      }
+      word += ch;
+      if (!ems) known = false;
+      else
+        twips +=
+          (/\d/.test(ch)
+            ? ems.digit
+            : /[.,]/.test(ch)
+              ? ems.point
+              : ems.other) *
+          (run.sz ?? DEFAULT_SZ) *
+          10;
+    }
+  }
+  return judge();
 }
 
 /**

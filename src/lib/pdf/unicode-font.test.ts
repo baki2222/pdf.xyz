@@ -42,7 +42,7 @@
  * were not smaller — they did not exist, because the tool refused.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, PDFName } from "pdf-lib";
 import { addWatermark } from "./watermark";
 import { addPageNumbers } from "./page-numbers";
 import { addHeaderFooter } from "./header-footer";
@@ -140,32 +140,15 @@ describe("what a reader can select out of the page again", () => {
     }
   }, 30_000);
 
-  it("returns Indic text in VISUAL order, which is not the order it was typed", async () => {
-    // A measured limitation, written down rather than discovered later. The
-    // GLYPHS are correct — "গোপনীয়" renders as "গোপনীয়", verified in Chromium —
-    // but the Indic shaper decomposes ো (U+09CB) into a prepended ে and an
-    // appended া and reorders the i-kar, and pdf-lib's /ToUnicode is built from
-    // the glyph sequence. So the drawn page is right and a copy-paste comes
-    // back rearranged.
-    //
-    // This is asserted rather than merely noted so that the day it is fixed,
-    // this test fails and someone updates the claim instead of the claim
-    // quietly becoming false in the other direction.
+  // INVERTED 2026-12-23: this pinned the opposite, the text read back in the
+  // order the glyphs are drawn (the first half of the vowel before its letter).
+  it("returns Indic text as typed, though the shaper draws a split vowel round its letter", async () => {
     const source = "গোপনীয়";
     const proof = await proveGlyphs(
       await addWatermark(await blankPdf(), source),
     );
     expect(proof.untranslatableIds).toEqual([]);
-    expect(proof.extractedText).not.toBe(source);
-    // Precisely what happens, so the claim is falsifiable rather than vague:
-    // U+09CB (ো) is decomposed by the shaper into U+09C7 (ে), which is drawn
-    // BEFORE its consonant, and U+09BE (া), drawn after. Both appear in the
-    // extracted text and the composed form does not, and the string is one
-    // character longer than it was typed.
-    expect(proof.extractedText).toContain("ে");
-    expect(proof.extractedText).toContain("া");
-    expect(proof.extractedText).not.toContain("ো");
-    expect(proof.extractedText.length).toBe(source.length + 1);
+    expect(proof.extractedText).toBe(source);
   }, 30_000);
 });
 
@@ -189,6 +172,29 @@ describe("the proof can tell a drawn page from a blank one", () => {
     expect(proof.embeddedFonts).toBe(0);
     expect(proof.outlineCommands).toBe(0);
   });
+
+  it("counts a blank glyph that goes on from no letter", async () => {
+    // GRA is three glyphs: one draws all of it, and a hasant and a RA are
+    // blank and only spell it. Without the first, the word is not there.
+    const gra = String.fromCodePoint(0x997, 0x9cd, 0x9b0);
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([200, 200]);
+    const font = await embedDrawingFont(doc, [gra]);
+    page.drawText(gra, { font });
+    const hex = font.encodeText(gra).asString().slice(4);
+    const whole = await proveGlyphs(await doc.save());
+    expect(whole.glyphIds).toHaveLength(3);
+    expect(whole.emptyOutlineIds).toEqual([]);
+
+    page.node.delete(PDFName.of("Contents"));
+    page.node.addContentStream(
+      doc.context.register(doc.context.stream(`BT <${hex}> Tj ET`)),
+    );
+    const rest = await proveGlyphs(await doc.save());
+    expect(rest.embeddedFonts).toBe(1);
+    expect(rest.glyphIds).toHaveLength(2);
+    expect(rest.emptyOutlineIds.length).toBeGreaterThan(0);
+  }, 30_000);
 
   it("goes RED on the real defect, not just on a synthetic one", async () => {
     // The strongest control available: an actual file produced by

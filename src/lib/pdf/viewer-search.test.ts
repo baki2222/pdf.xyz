@@ -106,6 +106,14 @@ describe("the search status says what it found and what it could not search", ()
     );
   });
 
+  it("a page that could not be read is not called a page without text", () => {
+    const s = searchStatus({ ...base, pagesUnread: 1 });
+    expect(s).toContain("A part needed to read 1 page did not load");
+    expect(s).toContain("it was not searched");
+    expect(s).toContain("search again");
+    expect(s).not.toContain("no selectable text");
+  });
+
   it("names the cap, the scanned pages and the pages read in part", () => {
     const s = searchStatus({
       ...base,

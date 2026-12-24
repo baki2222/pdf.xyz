@@ -15,6 +15,10 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { PDFDocument, StandardFonts, degrees } from "pdf-lib";
 import { describe, expect, it } from "vitest";
+// Here and not in the test that reads them: they are the whole catalogue, and
+// on a busy machine loading it took more than the 5 s a test is given.
+import { guides } from "@/lib/guides/catalog";
+import { getToolContent } from "@/lib/tools/content";
 import {
   addHeaderFooter,
   headerFooterPreview,
@@ -232,8 +236,6 @@ describe("what the warning cannot see is said where the warning is promised", ()
     const preview = await headerFooterPreview(await doc.save(), 0, OPTIONS);
     expect(preview.overlaps).toEqual([]);
 
-    const { getToolContent } = await import("@/lib/tools/content");
-    const { guides } = await import("@/lib/guides/catalog");
     // Verify of lane w2 (2026-11-29): this guard first read only the FAQ
     // answers and matched only "(warns|says so) when", so the intro's
     // "warning you when text already on that page sits under a line" shipped

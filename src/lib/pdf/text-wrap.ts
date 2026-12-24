@@ -6,27 +6,7 @@
  * 1 KB gz when the tables arrived (audit backlog #5).
  */
 import type { PDFFont } from "pdf-lib";
-
-function splitLongWord(
-  word: string,
-  font: PDFFont,
-  maxWidth: number,
-  fontSize: number,
-): string[] {
-  const chunks: string[] = [];
-  let current = "";
-  for (const char of word) {
-    const next = current + char;
-    if (current && font.widthOfTextAtSize(next, fontSize) > maxWidth) {
-      chunks.push(current);
-      current = char;
-    } else {
-      current = next;
-    }
-  }
-  if (current) chunks.push(current);
-  return chunks;
-}
+import { breakToFit } from "./break-to-fit";
 
 export function wrapTextLine(
   line: string,
@@ -35,19 +15,17 @@ export function wrapTextLine(
   fontSize: number,
 ): string[] {
   if (line.length === 0) return [""];
+  const measure = (text: string) => font.widthOfTextAtSize(text, fontSize);
   const words = line.split(/(\s+)/).filter((part) => part.length > 0);
   const wrapped: string[] = [];
   let current = "";
 
   for (const part of words) {
-    const candidates =
-      font.widthOfTextAtSize(part, fontSize) > maxWidth
-        ? splitLongWord(part, font, maxWidth, fontSize)
-        : [part];
+    const candidates = breakToFit(part, measure, maxWidth);
 
     for (const piece of candidates) {
       const next = current + piece;
-      if (current && font.widthOfTextAtSize(next, fontSize) > maxWidth) {
+      if (current && measure(next) > maxWidth) {
         wrapped.push(current.trimEnd());
         current = piece.trimStart();
       } else {

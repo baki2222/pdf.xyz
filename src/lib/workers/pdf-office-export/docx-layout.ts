@@ -58,6 +58,13 @@
  */
 import type { FlowBox, PdfFlowText } from "../pdf-text/flow";
 import { runKey, runStylesOf, type DocxRunStyle } from "./docx-run-style";
+import {
+  cellLines,
+  isSideways,
+  scaledStyle,
+  tableLayout,
+  type CellGeometry,
+} from "./docx-table-columns";
 import { mapBox } from "./media-frame";
 import type {
   PdfPageScan,
@@ -127,13 +134,19 @@ export interface DocxPictureBlock {
  * `../pdf-text/flow`), on its grid. `columns` are each grid column's width
  * in twips; each row has one slot per column — null for an empty one (the
  * row has no value there), else the slot's source cells (one, or more when
- * cells chain into one column), each as runs, in xMin order.
+ * cells chain into one column), each as runs, in xMin order. Since
+ * 2026-12-23 the widths, the cell margin and which slots are written
+ * right-aligned are `./docx-table-columns`'s.
  */
 export interface DocxTableBlock {
   kind: "table";
   columns: readonly number[];
+  /** White on each side of a cell's text, twips; Word's usual 108 if absent. */
+  cellMargin?: number;
   rows: readonly {
     slots: readonly (readonly (readonly DocxStyledRun[])[] | null)[];
+    /** One per slot: written right-aligned. Absent when none is. */
+    right?: readonly boolean[];
   }[];
 }
 
@@ -312,25 +325,6 @@ export function scannedPictures(
 }
 
 /**
- * Each grid column's width in twips (#28 slice 2): from one column's start
- * to the next's — the last, its own span — scaled into the page's text area
- * when the table is wider, at least 1. Proportional, never a position: Word
- * may still wrap a cell, since its default font is not the PDF's.
- */
-export function tableColumns(
-  spans: readonly (readonly [number, number])[],
-  page: DocxPage,
-): number[] {
-  const widths = spans.map((span, k) =>
-    k + 1 < spans.length ? spans[k + 1]![0] - span[0] : span[1] - span[0],
-  );
-  let total = 0;
-  for (const w of widths) total += w;
-  const s = Math.min(1, (page.width - 2 * page.margin) / Math.max(total, 1e-9));
-  return widths.map((w) => Math.max(1, Math.round(w * s * 20)));
-}
-
-/**
  * The document: every PDF page's paragraphs in poppler's order, with the
  * page's pictures placed among them by {@link insertionPoints}.
  *
@@ -344,6 +338,10 @@ export function tableColumns(
  * falls between two rows of one table goes after the table's last row: a
  * paragraph cannot stand inside a row. With `tables: false` (the engine's
  * size fallback) every table is written as its tabbed rows and counted.
+ * Since 2026-12-23 a table's columns, margins and right-aligned cells come
+ * from where its cells sit and how wide Word sets them
+ * (`./docx-table-columns`); until then a column was as wide as from its
+ * start to the next one's, the last as wide as its own text.
  * With `typefaces: false` (the size fallback's FIRST step, since #28 slice
  * 4) no word names a font (`./docx-run-style`, `runStylesOf`).
  */
@@ -454,8 +452,39 @@ export function docxDocumentOf(
         return [{ text: cell, style: null }];
       });
     };
+    /** Row i's cells as the PDF draws them, for its table's column widths. */
+    const cellsOf = (i: number, sideways: boolean): CellGeometry[] => {
+      const row = tableAt(i)!;
+      return paragraphs[i]!.map((cell, c) => {
+        const column = row.col[c]!;
+        const pieces = text?.pieces?.[i]?.[c];
+        const [x0, x1] = row.spans[column]!;
+        return {
+          column,
+          text: cell,
+          lines: pieces?.length
+            ? cellLines(pieces, styled?.styles[i]?.[c], sideways)
+            : // Built by hand, without words: as wide as its column.
+              [{ x0, x1, height: 10, width: x1 - x0, word: x1 - x0 }],
+        };
+      });
+    };
+    /** The layout of the table whose first row is paragraph i. */
+    const layoutFrom = (i: number) => {
+      const at = [i];
+      for (let j = i + 1; sameTable(j); j++) at.push(j);
+      const sideways = isSideways(
+        at.flatMap((j) => text?.pieces?.[j]?.flat() ?? []),
+      );
+      const rows = at.map((j) => cellsOf(j, sideways));
+      return tableLayout(tableAt(i)!.spans, rows, page.width - 2 * page.margin);
+    };
     const blocks: DocxBlock[] = [];
-    let table = null as { id: number; block: DocxTableBlock } | null;
+    let table = null as {
+      id: number;
+      block: DocxTableBlock;
+      layout: ReturnType<typeof tableLayout>;
+    } | null;
     for (let i = 0; i <= paragraphs.length; i++) {
       pictures.forEach((p, k) => {
         if (at[k] === i) blocks.push(pictureBlock(page, p.pic));
@@ -466,26 +495,35 @@ export function docxDocumentOf(
         const row = tableAt(i);
         if (row) {
           if (table?.id !== row.table) {
+            const layout = layoutFrom(i);
             table = {
               id: row.table,
               block: {
                 kind: "table",
-                columns: tableColumns(row.spans, page),
+                columns: layout.columns,
+                cellMargin: layout.cellMargin,
                 rows: [],
               },
+              layout,
             };
             blocks.push(table.block);
             tables.written += 1;
           }
+          const { scale } = table.layout;
           const slots: (DocxStyledRun[][] | null)[] = row.spans.map(() => null);
           cells.forEach((cell, c) => {
             const k = row.col[c]!;
-            (slots[k] ??= []).push([
-              ...(runs?.[c] ?? [{ text: cell, style: null }]),
-            ]);
+            (slots[k] ??= []).push(
+              (runs?.[c] ?? [{ text: cell, style: null }]).map((run) => ({
+                ...run,
+                style: scaledStyle(run.style, scale),
+              })),
+            );
           });
+          const right = table.layout.right[table.block.rows.length];
           (table.block.rows as DocxTableBlock["rows"][number][]).push({
             slots,
+            ...(right?.some(Boolean) ? { right } : {}),
           });
           continue;
         }

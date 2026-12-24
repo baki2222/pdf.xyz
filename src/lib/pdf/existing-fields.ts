@@ -521,13 +521,17 @@ async function redrawFields(
     form.markFieldAsDirty(field.ref);
     const texts = formTextsDrawnOnRegeneration([field], lib);
     let font: PDFFont;
+    let redraw: ((field: PDFField, font: PDFFont) => boolean) | undefined;
     try {
       if (allWinAnsi(texts)) {
         // Inside the built-in alphabet by the test above; asserted anyway, so
         // a change to that test cannot leak `WinAnsi cannot encode`.
         assertFormFieldTextDrawable(texts);
         font = form.getDefaultFont();
-      } else font = await embedDrawingFont(doc, texts);
+      } else {
+        font = await embedDrawingFont(doc, texts);
+        redraw = (await import("./form-field-text")).redrawFieldIn;
+      }
     } catch (error) {
       if (
         !(error instanceof PdfEngineError) ||
@@ -540,7 +544,7 @@ async function redrawFields(
           "Keep its old size, on a page turned the same way, or clear its answer first.",
       );
     }
-    field.defaultUpdateAppearances(font);
+    if (!redraw?.(field, font)) field.defaultUpdateAppearances(font);
   }
 }
 

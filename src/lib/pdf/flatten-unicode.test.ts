@@ -201,8 +201,9 @@ describe("Flatten PDF draws non-Latin answers with an embedded font (audit flatt
     );
     expect(result.skipped.map((s) => s.name)).toEqual(["mix"]);
     const reason = result.skipped[0]!.reason;
-    // Positive control: it is the mixed-script refusal, naming both scripts.
-    expect(reason).toMatch(/mixes Bengali and Chinese/);
+    // Positive control: it is the mixed-script refusal, naming both scripts as
+    // typed, and not the "Hello", which every font has.
+    expect(reason).toMatch(/mixes Chinese and Bengali\./);
     expect(reason).not.toMatch(/\bruns?\b|this stops|\?”/);
     expect(reason).toMatch(/retype the answer in one script/i);
   });

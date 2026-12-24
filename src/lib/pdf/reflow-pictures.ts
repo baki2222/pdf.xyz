@@ -11,6 +11,7 @@
  */
 import type { OpsLike as PathOps } from "./form-detect-paths";
 import { AXIS_EPS, concat } from "./page-matrix";
+import { rethrowPartMissing } from "./part-missing";
 import {
   PICTURE_DPI,
   PICTURE_MIN_POINTS,
@@ -294,7 +295,7 @@ export interface Picture extends PicturePlace {
 /** What the walker needs of a pdf.js page. */
 interface PicturePage {
   view: number[];
-  getOperatorList(): Promise<{
+  getOperatorList(params?: { listOnly: true }): Promise<{
     fnArray: ArrayLike<number>;
     argsArray: ArrayLike<unknown>;
   }>;
@@ -314,7 +315,7 @@ export async function picturesOfPage(
 ): Promise<PicturePlace[]> {
   const p = page as PicturePage;
   try {
-    const { fnArray, argsArray } = await p.getOperatorList();
+    const { fnArray, argsArray } = await p.getOperatorList({ listOnly: true });
     const viewport = p.getViewport({ scale: 1 });
     return pagePictures(
       paintedPictures(fnArray, argsArray, OPS),
@@ -335,7 +336,8 @@ export async function picturesOfPage(
         ],
       };
     });
-  } catch {
+  } catch (err) {
+    rethrowPartMissing(err);
     return [];
   }
 }
@@ -518,7 +520,8 @@ export async function cutPictures(
         return true;
       },
     });
-  } catch {
+  } catch (err) {
+    rethrowPartMissing(err);
     // The page budget refused this file's images (`./pdfjs-guard`), or the
     // tab could not hold a page. The text is the document: it is kept, and
     // the result says how many pictures are missing.

@@ -93,6 +93,26 @@ export interface FillState {
 
 const BLACK: FillState = { hex: "#000000", ops: "0 g" };
 
+/** A glyph as pdf.js counts it: see {@link seenAs}. */
+export interface SeenGlyph {
+  x: number;
+  y: number;
+  /**
+   * Whose item it goes in: that of the place it has, that of the last glyph
+   * that had one (a mark or a joiner), or its own place but nobody else's (a
+   * space: pdf.js leaves it out until it sees what comes after). "no width":
+   * marks that are an item by themselves. They share one of these objects.
+   */
+  goes: "by place" | "with the last" | "alone" | "no width";
+  /** Where it is drawn from: `x` and `y` are its centre. */
+  from: { x: number; y: number };
+  /**
+   * The stretch of the page it is in, one object for all of them: pdf.js ends
+   * its item wherever a new stretch starts, so no run has glyphs of two.
+   */
+  stretch: object;
+}
+
 export interface ShownGlyph {
   code: number;
   bytes: number[];
@@ -104,6 +124,13 @@ export interface ShownGlyph {
   /** User-space centre of the glyph cell. */
   cx: number;
   cy: number;
+  /** The same centre where pdf.js believes it is. */
+  seen: SeenGlyph;
+  /**
+   * For a mark that is an item by itself: the letter it is drawn on. No run
+   * that is offered has such a mark, so it goes where that letter goes.
+   */
+  on?: SeenGlyph;
   /** The text matrix before this glyph was painted. */
   tm: Mat;
 }
@@ -165,6 +192,24 @@ export interface StreamAnalysis {
   /** The resources the stream names things in. */
   resources: PDFDict | undefined;
   depth: number;
+}
+
+/**
+ * How pdf.js counts a glyph, by the text it stands for: its own test
+ * (`getCharUnicodeCategory`, 6.2.108), copied as it is.
+ *
+ * A glyph with a nonspacing mark in it, like the Bengali "শ্রী" or "মূ", gets no
+ * width, and a joiner or a soft hyphen is not counted at all. The pen of
+ * `getTextContent` then falls behind the page's: a line of Bengali from Word is
+ * 104 points wide on the page and 75 in pdf.js's item. So a run cannot be
+ * compared with where its glyphs ARE (until 2026-12-24 it was, and Redact
+ * boxed the word before the one that was found). It is compared with where
+ * pdf.js believes they are, which is kept beside it.
+ */
+const COUNTED = /^(\s)|(\p{Mn})|(\p{Cf})$/u;
+function seenAs(unicode: string): "plain" | "space" | "mark" | "skipped" {
+  const [, space, mark, format] = COUNTED.exec(unicode) ?? [];
+  return space ? "space" : mark ? "mark" : format ? "skipped" : "plain";
 }
 
 interface GState {
@@ -241,6 +286,7 @@ export function analyzeStream(
   };
   const fonts = sub("Font");
   const xobjects = sub("XObject");
+  const gStates = sub("ExtGState");
   const colorSpaces = sub("ColorSpace");
 
   let gs: GState = {
@@ -258,6 +304,52 @@ export function analyzeStream(
   const stack: GState[] = [];
   let tm: Mat = IDENTITY;
   let tlm: Mat = IDENTITY;
+  /** `tm` as pdf.js keeps it: it does not move for a mark. */
+  let seen: Mat = IDENTITY;
+  /** What pdf.js last drew with: it starts a new item for another font. */
+  let drawn: Pick<TextShow, "font" | "fs"> | null = null;
+  let stretch = {};
+  /** Is there an item that a mark can go in? */
+  let open = false;
+  /** The marks a new item starts with, until a letter follows them. */
+  let marks: SeenGlyph | null = null;
+  /** pdf.js's pen on the page, and where it was at the end of a letter. */
+  const penAt = () => apply(gs.ctm, seen[4], seen[5]);
+  let end: { x: number; y: number } | null = null;
+  /**
+   * pdf.js ends its item here. Chrome puts nearly every Bengali or Hindi letter
+   * between BDC and EMC, so a mark after one belongs to the letters that
+   * follow, not to the word before (which lost them with it, 2026-12-24).
+   */
+  const endItem = () => {
+    stretch = {};
+    open = false;
+    marks = null;
+  };
+  /** Which item the glyph that pdf.js is about to read goes in. */
+  const seenGlyph = (
+    kind: ReturnType<typeof seenAs>,
+    at: Omit<SeenGlyph, "goes">,
+  ): SeenGlyph => {
+    if (kind === "space") return { ...at, goes: "alone" };
+    if (kind !== "plain") {
+      if (open) return { ...at, goes: "with the last" };
+      if (kind === "skipped") return { ...at, goes: "alone" };
+      return (marks ??= { ...at, goes: "no width" });
+    }
+    if (marks) {
+      // The item has no width yet, and with none pdf.js bears no gap at all
+      // (`compareWithLastPosition`): the letter goes on with it only from the
+      // very place where the letter before ended.
+      const pen = penAt();
+      if (!end || (end.x === pen.x && end.y === pen.y))
+        // It still is what the item is drawn from.
+        Object.assign(marks, at, { goes: "by place", from: marks.from });
+      marks = null;
+    }
+    open = true;
+    return { ...at, goes: "by place" };
+  };
   let fillSpace = "DeviceGray";
   let fillSpaceOps = "";
 
@@ -294,6 +386,7 @@ export function analyzeStream(
   const td = (tx: number, ty: number) => {
     tlm = mul([1, 0, 0, 1, tx, ty], tlm);
     tm = tlm;
+    seen = tlm;
   };
 
   const show = (
@@ -308,11 +401,26 @@ export function analyzeStream(
     const { fs, tc, tw, th, ts } = gs;
     const asc = font?.ascent ?? 0.8;
     const desc = font?.descent ?? -0.2;
+    // By name, as pdf.js does it: Chrome splits one face over several fonts,
+    // and often has a letter in one and its accent in the next. A font the
+    // page does not have is drawn, and named, as Helvetica there.
+    const nameOf = (f: typeof font) => f?.itemName ?? "Helvetica";
+    if (drawn && (drawn.fs !== fs || nameOf(drawn.font) !== nameOf(font)))
+      endItem();
+    drawn = { font, fs };
+    /** The last glyph since the last number, as pdf.js counts it. */
+    let before: ReturnType<typeof seenAs> | null = null;
     for (const el of elements) {
       if (isNum(el)) {
         items.push({ kind: "num", value: el });
         const tx = (-el / 1000) * fs * th;
         tm = mul([1, 0, 0, 1, tx, 0], tm);
+        // pdf.js moves by the number together with the glyph before it, so
+        // one it leaves out (a soft hyphen) loses the number too. With no
+        // glyph before it, it adds the letter spacing once more.
+        if (el !== 0 && before !== "skipped")
+          seen = mul([1, 0, 0, 1, before ? tx : tx + tc * th, 0], seen);
+        if (el !== 0) before = null;
         continue;
       }
       if (!isStr(el)) continue;
@@ -332,18 +440,34 @@ export function analyzeStream(
           apply(trm, w0, asc),
         ];
         const c = apply(trm, w0 / 2, (asc + desc) / 2);
-        const tx = (w0 * fs + tc + (len === 1 && code === 32 ? tw : 0)) * th;
+        const spacing = (tc + (len === 1 && code === 32 ? tw : 0)) * th;
+        const tx = w0 * fs * th + spacing;
+        const unicode = font?.unicode(code) ?? "";
+        const kind = seenAs(unicode);
+        const seenWidth = kind === "plain" || kind === "space" ? w0 : 0;
+        const pen = mul([fs * th, 0, 0, fs, 0, ts], mul(seen, gs.ctm));
+        const at = {
+          ...apply(pen, seenWidth / 2, (asc + desc) / 2),
+          from: apply(pen, 0, 0),
+          stretch,
+        };
+        before = kind;
         glyphs.push({
           code,
           bytes: codeBytes,
-          unicode: font?.unicode(code) ?? "",
+          unicode,
           tx,
           box: boxOf(corners),
           cx: c.x,
           cy: c.y,
+          seen: seenGlyph(kind, at),
           tm,
         });
         tm = mul([1, 0, 0, 1, tx, 0], tm);
+        if (kind === "skipped") continue;
+        seen = mul([1, 0, 0, 1, seenWidth * fs * th, 0], seen);
+        if (kind === "plain" && w0 !== 0) end = penAt();
+        seen = mul([1, 0, 0, 1, spacing, 0], seen);
       }
       items.push({ kind: "glyphs", from, to: glyphs.length });
     }
@@ -380,9 +504,30 @@ export function analyzeStream(
         if (m) gs = { ...gs, ctm: mul(m as Mat, gs.ctm) };
         break;
       }
+      case "BDC":
+      case "BMC":
+      case "EMC":
+        endItem();
+        break;
+      case "gs": {
+        const n = a[a.length - 1];
+        const state = isName(n) && lookup(gStates?.get(PDFName.of(n.v)));
+        const set =
+          state instanceof PDFDict && lookup(state.get(PDFName.of("Font")));
+        if (!(set instanceof PDFArray)) break;
+        endItem();
+        const size = lookup(set.get(1));
+        gs = {
+          ...gs,
+          font: loadFontFrom(lib, context, set.get(0)),
+          fs: size instanceof PDFNumber ? size.asNumber() : gs.fs,
+        };
+        break;
+      }
       case "BT":
         tm = IDENTITY;
         tlm = IDENTITY;
+        seen = IDENTITY;
         break;
       case "Tf": {
         const name = a[a.length - 2];
@@ -431,6 +576,7 @@ export function analyzeStream(
         if (m) {
           tlm = m as Mat;
           tm = tlm;
+          seen = tlm;
         }
         break;
       }
@@ -528,6 +674,7 @@ export function analyzeStream(
         break;
       }
       case "Do": {
+        endItem();
         const n = a[a.length - 1];
         if (!isName(n) || !xobjects) break;
         const raw = xobjects.get(PDFName.of(n.v));
@@ -576,7 +723,51 @@ export function analyzeStream(
         break;
     }
   });
+  hangMarks(out.shows);
   return out;
+}
+
+/** Only marks: "ָ" or "̂", but not "לֹ", which is a letter with one. */
+const ONLY_MARKS = /^\p{Mn}+$/u;
+const LEFTWARDS =
+  /^[\p{Script_Extensions=Hebrew}\p{Script_Extensions=Arabic}]/u;
+/** How many glyphs before or after its letter a mark is looked for. */
+const NEAR = 6;
+
+/**
+ * Finds the letter of each mark that is an item by itself.
+ *
+ * Chrome draws the points of a Hebrew or Arabic letter before the letter, in
+ * operators of their own, and the accent of a letter in another font after it.
+ * Such a mark was in no run that is offered: a deleted word left a row of
+ * points on the page (2026-12-24). Its letter is the one whose cell the middle
+ * of the mark is in, or nearly: a letter after it where the script runs to the
+ * left, else one before it, whose cell the mark may also begin at the end of.
+ */
+function hangMarks(shows: readonly TextShow[]): void {
+  const glyphs = shows.flatMap((s) => s.glyphs.map((g) => ({ g, s })));
+  glyphs.forEach(({ g: mark, s: { ctm } }, i) => {
+    if (mark.seen.goes !== "no width" || !ONLY_MARKS.test(mark.unicode)) return;
+    const leftwards = LEFTWARDS.test(mark.unicode);
+    const places = [{ x: mark.cx, y: mark.cy }];
+    if (!leftwards) places.push(apply(mul(mark.tm, ctm), 0, 0));
+    let nearest = Infinity;
+    for (const side of leftwards ? [1, -1] : [-1, 1])
+      for (let step = 1; step <= NEAR; step++) {
+        const letter = glyphs[i + side * step]?.g;
+        if (!letter || letter.seen.goes !== "by place") continue;
+        const { x0, y0, x1, y1 } = letter.box;
+        if (x0 === x1 || y0 === y1) continue;
+        const off = Math.min(
+          ...places.map(({ x, y }) =>
+            Math.max(x0 - x, x - x1, y0 - y, y - y1, 0),
+          ),
+        );
+        if (off >= nearest || off > (y1 - y0) / 8) continue;
+        nearest = off;
+        mark.on = letter.seen;
+      }
+  });
 }
 
 /** The page's content streams, decoded and joined, and its resources. */
@@ -648,11 +839,78 @@ export function* allGlyphs(page: StreamAnalysis): Generator<GlyphRef> {
   }
 }
 
+/** A mark that takes no room: its ink hangs over the letter before it. */
+const MARK = /^\p{M}/u;
+
+/** Characters a blank glyph can stand for: anything but white space. */
+const NAMES_LETTERS = /[^\s\u00a0]/u;
+
+/**
+ * Every glyph on the page, as {@link allGlyphs}, in the pieces that can only
+ * be taken away whole.
+ *
+ * Text this site draws in a script that joins letters (`cluster-glyphs.ts`)
+ * puts all the ink of a joined letter in ONE glyph. The glyphs after it draw
+ * nothing: they spell the rest of the letter for a reader who copies it. A box
+ * over the right half of such a letter meets only those, so until 2026-12-23
+ * the ink stayed in the file under the black rectangle. A drawn glyph and the
+ * blank ones that name letters after it are one piece here. So are a letter and
+ * the marks of no width after it, which is how Chrome writes "মূ": the mark's
+ * cell is a line at the letter's edge, and no box round the letter crosses it.
+ * Any other glyph is a piece by itself.
+ */
+export function* allLetters(page: StreamAnalysis): Generator<GlyphRef[]> {
+  let letter: GlyphRef[] = [];
+  let inked = false;
+  for (const g of allGlyphs(page)) {
+    const { font, glyphs } = g.show;
+    const { code, unicode, box } = glyphs[g.index]!;
+    const blank = font?.drawsNothing(code) ?? false;
+    const names = blank && inked && NAMES_LETTERS.test(unicode);
+    const hangs =
+      MARK.test(unicode) && (box.x0 === box.x1 || box.y0 === box.y1);
+    const sameShow = letter[0]?.show === g.show;
+    if ((names && sameShow) || (hangs && besideLast(letter, g))) {
+      letter.push(g);
+      continue;
+    }
+    if (letter.length > 0) yield letter;
+    letter = [g];
+    inked = !blank;
+  }
+  if (letter.length > 0) yield letter;
+}
+
 /** A text run as pdf.js reports it: text-space → user matrix (size included) and advance. */
 export interface RunGeometry {
   transform: Mat;
   /** Advance along the baseline, user units. */
   width: number;
+}
+
+/** Does `g`, a mark, stand where the last glyph of `letter` ends? */
+function besideLast(letter: readonly GlyphRef[], g: GlyphRef): boolean {
+  const last = letter[letter.length - 1];
+  if (!last || last.stream !== g.stream) return false;
+  // In an operator of its own the mark may belong anywhere on the page.
+  return boxesOverlap(
+    grown(last.show.glyphs[last.index]!.box),
+    grown(g.show.glyphs[g.index]!.box),
+  );
+}
+
+const grown = (b: Box, by = 0.5): Box => ({
+  x0: b.x0 - by,
+  y0: b.y0 - by,
+  x1: b.x1 + by,
+  y1: b.y1 + by,
+});
+
+/** A point of the page in a run's own frame: ems along the baseline and up. */
+function frameOf(run: RunGeometry) {
+  const [a, b, c, d, e, f] = run.transform;
+  const inv = invert([a, b, c, d, 0, 0]);
+  return inv && ((x: number, y: number) => apply(inv, x - e, y - f));
 }
 
 /**
@@ -661,26 +919,130 @@ export interface RunGeometry {
  * baseline to a little above the cap height.
  */
 export function insideRun(run: RunGeometry, x: number, y: number): boolean {
-  const [a, b, c, d, e, f] = run.transform;
-  const inv = invert([a, b, c, d, 0, 0]);
-  if (!inv) return false;
-  const p = apply(inv, x - e, y - f);
-  const along = Math.hypot(a, b) || 1;
-  const s = run.width / along;
-  return p.x >= -0.1 && p.x <= s + 0.1 && p.y >= -0.35 && p.y <= 0.95;
+  const p = frameOf(run)?.(x, y);
+  return !!p && inBox(p, lengthOf(run));
 }
 
-/** The glyphs a run painted. */
+/** A run's length in ems. */
+const lengthOf = ({ transform: [a, b], width }: RunGeometry) =>
+  width / (Math.hypot(a, b) || 1);
+
+const inBox = (p: { x: number; y: number }, length: number) =>
+  p.x >= -0.1 && p.x <= length + 0.1 && p.y >= -0.35 && p.y <= 0.95;
+
+const CELL = 16;
+
+/** Points by where they are, to look only at those near a run. */
+function byPlace(points: readonly ({ x: number; y: number } | null)[]) {
+  const cells = new Map<string, number[]>();
+  const all: number[] = [];
+  points.forEach((p, i) => {
+    if (!p) return;
+    all.push(i);
+    const key = `${Math.floor(p.x / CELL)} ${Math.floor(p.y / CELL)}`;
+    const cell = cells.get(key);
+    if (cell) cell.push(i);
+    else cells.set(key, [i]);
+  });
+  /** Every point in this part of a run's frame, and others near it. */
+  return (run: RunGeometry, x0: number, y0: number, x1: number, y1: number) => {
+    const [a, b, c, d, e, f] = run.transform;
+    const xs: number[] = [];
+    const ys: number[] = [];
+    for (const u of [x0, x1])
+      for (const v of [y0, y1]) {
+        xs.push(Math.floor((e + u * a + v * c) / CELL));
+        ys.push(Math.floor((f + u * b + v * d) / CELL));
+      }
+    const [left, right] = [Math.min(...xs), Math.max(...xs)];
+    const [low, high] = [Math.min(...ys), Math.max(...ys)];
+    // A run as long as the page is wide, or numbers that are none.
+    if (!((right - left + 1) * (high - low + 1) <= all.length)) return all;
+    const near: number[] = [];
+    for (let x = left; x <= right; x++)
+      for (let y = low; y <= high; y++)
+        for (const i of cells.get(`${x} ${y}`) ?? []) near.push(i);
+    return near;
+  };
+}
+
+/**
+ * Those of `glyphs` that pdf.js made `run` from, in the order drawn.
+ *
+ * Asked at the place pdf.js believes a glyph has ({@link seenAs}). It adds a
+ * mark to the item it is at without a look at the mark's place, even after a
+ * space, so a mark is taken with the glyph before it. Marks that are an item by
+ * themselves are at the place where the run before them ends: only a run of no
+ * width is made of those.
+ *
+ * And only from the stretch the run starts in. An apostrophe after a word in
+ * italics is narrow enough to have its middle within the box of that word, and
+ * was taken away with it: "Titanic's" became "Avatar s" (2026-12-24). All the
+ * stretches that start a glyph there count, because some programs draw a word
+ * twice to make it bold.
+ */
+export function inRun<G>(
+  glyphs: Iterable<G>,
+  run: RunGeometry,
+  seenOf: (glyph: G) => SeenGlyph,
+): G[] {
+  return glyphsByRun(glyphs, seenOf)(run);
+}
+
+/** {@link inRun} for many runs of one page: the glyphs are sorted once. */
+export function glyphsByRun<G>(
+  glyphs: Iterable<G>,
+  seenOf: (glyph: G) => SeenGlyph,
+): (run: RunGeometry) => G[] {
+  const all = [...glyphs];
+  const seen = all.map(seenOf);
+  const starts = byPlace(seen.map((s) => (s.goes === "alone" ? null : s.from)));
+  const places = byPlace(
+    seen.map((s) => (s.goes === "with the last" ? null : s)),
+  );
+  const withIt = new Map<number, number[]>();
+  let last = -1;
+  seen.forEach(({ goes }, i) => {
+    if (goes === "with the last") {
+      const marks = withIt.get(last);
+      if (marks) marks.push(i);
+      else withIt.set(last, [i]);
+    } else if (goes !== "alone") last = i;
+  });
+  return (run) => {
+    const frame = frameOf(run);
+    if (!frame) return [];
+    const length = lengthOf(run);
+    const stretches = new Set<object>();
+    for (const i of starts(run, -0.2, -0.2, 0.2, 0.2)) {
+      const { from, stretch } = seen[i]!;
+      const p = frame(from.x, from.y);
+      if (Math.abs(p.x) <= 0.1 && Math.abs(p.y) <= 0.1) stretches.add(stretch);
+    }
+    const taken: number[] = [];
+    for (const i of places(run, -0.2, -0.45, length + 0.2, 1.05)) {
+      const { x, y, goes, stretch } = seen[i]!;
+      if (goes === "no width" && run.width !== 0) continue;
+      if (stretches.size > 0 && !stretches.has(stretch)) continue;
+      if (!inBox(frame(x, y), length)) continue;
+      taken.push(i);
+      if (goes !== "alone")
+        for (const mark of withIt.get(i) ?? []) taken.push(mark);
+    }
+    return taken.sort((i, j) => i - j).map((i) => all[i]!);
+  };
+}
+
+/** The glyphs a run painted, and the marks that are drawn on its letters. */
 export function glyphsInRun(
   page: StreamAnalysis,
   run: RunGeometry,
 ): GlyphRef[] {
-  const out: GlyphRef[] = [];
-  for (const g of allGlyphs(page)) {
-    const glyph = g.show.glyphs[g.index]!;
-    if (insideRun(run, glyph.cx, glyph.cy)) out.push(g);
-  }
-  return out;
+  const all = [...allGlyphs(page)];
+  const glyph = ({ show, index }: GlyphRef) => show.glyphs[index]!;
+  const own = new Set(inRun(all, run, (g) => glyph(g).seen));
+  const letters = new Set([...own].map((g) => glyph(g).seen));
+  return all.filter((g) => own.has(g) || letters.has(glyph(g).on!));
 }
 
 /** Visible text: render modes 3 (invisible) and 7 (clip only) paint nothing. */

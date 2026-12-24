@@ -696,6 +696,9 @@ export function copyFiles(): string[] {
     // pdf.js's missing bounds (2026-11-08, hostile lane l07): what a file
     // that expands too far, or nests its page content too deeply, is told.
     path.join(ROOT, "src", "lib", "pdf", "pdfjs-guard.ts"),
+    // A character map or a decoder that did not arrive (2026-12-23): the one
+    // sentence every tool that reads a PDF with pdf.js shows for it.
+    path.join(ROOT, "src", "lib", "pdf", "part-missing.ts"),
     // Auto-crop's words for pages it keeps whole (2026-11-14): moved here
     // from crop-runner.tsx so they ride Auto-crop's lazy chunk. Walked, as
     // the ratchet asks; no trailing comments in it.

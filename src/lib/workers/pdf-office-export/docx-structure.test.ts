@@ -9,8 +9,14 @@
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import { wordCorpus, wordCorpusGenerators } from "@/tests/docx-word-corpus";
+import { SURROUNDED_INVOICE_BBOX } from "@/tests/poppler-samples";
+import { flowText } from "../pdf-text/flow";
+import { parseBboxFlow } from "../pdf-text/parse";
+import { docxDocumentOf } from "./docx-layout";
+import { docxPackage, TABLE_END, WORD_PAGE_BREAK } from "./docx-package";
 import {
   docxPageTexts,
+  docxLayoutProblems,
   docxStructureProblems,
   parseXml,
   readDocxStructure,
@@ -521,6 +527,151 @@ describe("tables as PDF to Word writes them (#28 slice 2)", () => {
     );
     expect(docxPageTexts(emptied)).toEqual(["x\n\ny"]);
   });
+});
+
+/**
+ * How Word would lay the file out (audit wave 9, 2026-12-23). The checks
+ * above ask whether Word can OPEN a table; a table whose last column was as
+ * narrow as its text opened, passed all of them, and showed "12,863.0" with
+ * the last "0" below it. The file is the real writer's, and each negative is
+ * one edit to it.
+ */
+describe("docxLayoutProblems: a table Word opens and lays out badly", () => {
+  const real = async () => {
+    const flow = flowText(parseBboxFlow(SURROUNDED_INVOICE_BBOX));
+    const doc = docxDocumentOf(flow, {
+      pageCount: 0,
+      pages: [],
+      undecodedImages: 0,
+      tooLargeImages: 0,
+    });
+    const table = doc.pages[0]!.filter((b) => b.kind === "table");
+    // Two pages, each a table and nothing after it: the page break and the
+    // paragraph after the document's last table are both in the file.
+    return (await docxPackage({ ...doc, pages: [table, table] })).bytes;
+  };
+  const edited = async (edit: (xml: string) => string) => {
+    const zip = await JSZip.loadAsync(await real());
+    const xml = await zip.file("word/document.xml")!.async("string");
+    const changed = edit(xml);
+    if (changed === xml) throw new Error("the edit did not land");
+    zip.file("word/document.xml", changed);
+    return new Uint8Array(await zip.generateAsync({ type: "uint8array" }));
+  };
+  const layoutOf = async (bytes: Uint8Array) =>
+    docxLayoutProblems(await readDocxStructure(bytes));
+
+  it("POSITIVE: the writer's own file has none, and the margins, the indent, the sides and the text area are read", async () => {
+    const structure = await readDocxStructure(await real());
+    expect(docxLayoutProblems(structure)).toEqual([]);
+    const [tbl] = structure.blocks;
+    expect(tbl).toMatchObject({
+      kind: "tbl",
+      indent: 0,
+      cellMargins: { left: 108, right: 108 },
+    });
+    if (tbl!.kind !== "tbl") throw new Error("not a table");
+    const amount = tbl!.rows[1]!.cells[4]!.blocks[0]!;
+    expect(amount).toMatchObject({
+      jc: "right",
+      spacing: { before: 0, after: 0, line: 240, lineRule: "auto" },
+    });
+    expect(structure.textWidth).toBeGreaterThan(8000);
+  });
+
+  it.each([
+    [
+      "the last column as wide as its text",
+      (xml: string) =>
+        xml.replace(
+          /<w:gridCol w:w="\d+"\/><\/w:tblGrid>/,
+          () => '<w:gridCol w:w="900"/></w:tblGrid>',
+        ),
+      /^column 5 is too narrow for the figure in row \d+$/m,
+    ],
+    [
+      "a table without cell margins",
+      (xml: string) => xml.replace(/<w:tblCellMar>.*?<\/w:tblCellMar>/, ""),
+      /does not name its cells' margins/,
+    ],
+    [
+      "one side's margin alone",
+      (xml: string) => xml.replace(/(<w:tblCellMar>)<w:left [^>]*\/>/, "$1"),
+      /does not name its cells' margins/,
+    ],
+    [
+      "a table past the right margin",
+      (xml: string) =>
+        xml.replace(/<w:gridCol w:w="\d+"\/>/, () => '<w:gridCol w:w="9000"/>'),
+      /^a table \d+ wide on a text area of \d+$/m,
+    ],
+    [
+      "a table moved left of the margin",
+      (xml: string) => xml.replace('<w:tblInd w:w="0"', '<w:tblInd w:w="-108"'),
+      /starts outside the page's margin/,
+    ],
+    [
+      "a cell with Word's own spacing",
+      (xml: string) =>
+        xml.replace('w:after="0" w:line="240"', 'w:after="160" w:line="278"'),
+      /^a cell with Word's own spacing \(row 1, column 1\)$/m,
+    ],
+    [
+      "a page break a whole line tall",
+      (xml: string) =>
+        xml.replace(
+          WORD_PAGE_BREAK,
+          '<w:p><w:r><w:br w:type="page"/></w:r></w:p>',
+        ),
+      /a page break that takes a line of its own/,
+    ],
+    [
+      "a last paragraph a whole line tall",
+      (xml: string) =>
+        xml.replace(`${TABLE_END}<w:sectPr>`, "<w:p></w:p><w:sectPr>"),
+      /an empty line after the last table/,
+    ],
+  ])("NEGATIVE: %s", async (_, edit, why) => {
+    const problems = await layoutOf(await edited(edit));
+    expect(problems.join("\n")).toMatch(why);
+  });
+
+  it("is no reason to refuse the file: docxStructureProblems does not ask it", async () => {
+    const bytes = await edited((xml) =>
+      xml.replace(/<w:tblCellMar>.*?<\/w:tblCellMar>/, ""),
+    );
+    expect(await docxStructureProblems(bytes)).toEqual([]);
+  });
+
+  it.each([
+    ["a side Word does not know", '<w:jc w:val="rigth"/>', /w:jc/],
+    [
+      "the side before the spacing",
+      '<w:jc w:val="right"/><w:spacing w:after="0"/>',
+      /schema order at <w:spacing>/,
+    ],
+    [
+      "a line rule Word does not know",
+      '<w:spacing w:line="240" w:lineRule="single"/>',
+      /w:lineRule|w:spacing/,
+    ],
+  ])("NEGATIVE: %s is a problem for Word", async (_, ppr, why) => {
+    const bytes = await docx(
+      `<w:p><w:pPr>${ppr}</w:pPr><w:r><w:t>x</w:t></w:r></w:p>`,
+    );
+    expect((await docxStructureProblems(bytes)).join("\n")).toMatch(why);
+  });
+
+  it("every .docx of the corpus is laid out without a problem", async () => {
+    let tables = 0;
+    for (const entry of await wordCorpus()) {
+      if (!entry.docx) continue;
+      const structure = await readDocxStructure(entry.docx);
+      tables += structure.blocks.filter((b) => b.kind === "tbl").length;
+      expect(docxLayoutProblems(structure), entry.name).toEqual([]);
+    }
+    expect(tables).toBeGreaterThanOrEqual(5);
+  }, 300_000);
 });
 
 describe("w:rFonts as the reader reads it (#28 slice 4, 2026-11-15)", () => {

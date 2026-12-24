@@ -418,12 +418,14 @@ function CropEditor({ pdf, onReset }: { pdf: LoadedPdf; onReset: () => void }) {
       setAuto({ status: "done", plan: found, key });
       const first = found.perPage.findIndex((m) => m !== null);
       setPreviewPage(first >= 0 ? first : 0);
-    } catch {
+    } catch (err) {
       if (controller.signal.aborted) return;
       setAuto({
         status: "error",
         message:
-          "The pages could not be read to find their margins. Set the margins with Uniform or Per side instead.",
+          (err as Error)?.name === "PdfPartMissingError"
+            ? errorMessage(err)
+            : "The pages could not be read to find their margins. Set the margins with Uniform or Per side instead.",
       });
     }
   };

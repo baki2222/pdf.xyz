@@ -111,7 +111,11 @@ export function cappedPixelRatio(
  * walk without end), when pdf.js cannot open it, or when its page count is
  * not one a person can be shown (/Count 0 or -1: the unreadable copy).
  */
-export async function openEditorPdf(bytes: Uint8Array): Promise<EditorPdf> {
+export async function openEditorPdf(
+  bytes: Uint8Array,
+  /** A page could not be drawn, for a part of pdf.js that did not arrive. */
+  onPartMissing?: () => void,
+): Promise<EditorPdf> {
   // ../pdfjs-guard is its own chunk, requested with pdfjs, not after it.
   const guardModule = import("../pdfjs-guard");
   const pdfjsModule = editorPdfjs.load();
@@ -155,6 +159,7 @@ export async function openEditorPdf(bytes: Uint8Array): Promise<EditorPdf> {
     } catch {
       return null;
     }
+    if (signal?.aborted) return null;
     let running: { promise: Promise<void>; cancel: () => void } | null = null;
     const onAbort = () => running?.cancel();
     signal?.addEventListener("abort", onAbort, { once: true });
@@ -184,7 +189,8 @@ export async function openEditorPdf(bytes: Uint8Array): Promise<EditorPdf> {
         return null;
       }
       return canvas;
-    } catch {
+    } catch (err) {
+      if (!signal?.aborted && guard.isPartMissing(err)) onPartMissing?.();
       return null;
     } finally {
       signal?.removeEventListener("abort", onAbort);
@@ -207,7 +213,9 @@ export async function openEditorPdf(bytes: Uint8Array): Promise<EditorPdf> {
         });
       }
       return out;
-    } catch {
+    } catch (err) {
+      // Not "no text": the caller asks again instead of keeping an empty page.
+      guard.rethrowPartMissing(err);
       return [];
     }
   };

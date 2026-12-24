@@ -1,3 +1,4 @@
+import { breakToFit } from "./break-to-fit";
 import { outputName } from "./files";
 
 /**
@@ -101,27 +102,6 @@ export function sanitizeNoteText(text: string): string {
   return out;
 }
 
-/** Break a single over-long word into width-bounded chunks, char by char. */
-function breakWord(
-  word: string,
-  maxWidth: number,
-  measure: (s: string) => number,
-): string[] {
-  const chunks: string[] = [];
-  let current = "";
-  for (const ch of word) {
-    const next = current + ch;
-    if (current && measure(next) > maxWidth) {
-      chunks.push(current);
-      current = ch;
-    } else {
-      current = next;
-    }
-  }
-  if (current) chunks.push(current);
-  return chunks;
-}
-
 /**
  * Greedily wrap `text` into lines no wider than `maxWidth`, measured by
  * `measure`. Explicit newlines always start a new line. A `maxWidth ≤ 0` (or
@@ -148,9 +128,7 @@ export function wrapText(
     const parts = paragraph.split(/(\s+)/).filter((part) => part.length > 0);
     let current = "";
     for (const part of parts) {
-      const pieces =
-        measure(part) > maxWidth ? breakWord(part, maxWidth, measure) : [part];
-      for (const piece of pieces) {
+      for (const piece of breakToFit(part, measure, maxWidth)) {
         const next = current + piece;
         if (current && measure(next) > maxWidth) {
           lines.push(current.trimEnd());

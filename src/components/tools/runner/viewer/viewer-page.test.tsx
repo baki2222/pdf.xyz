@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, waitFor } from "@testing-library/react";
+import { fireEvent, render, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { ViewerPdf } from "@/lib/pdf/viewer";
 import { VIEWER_TEXT_CAPPED_NOTE } from "@/lib/pdf/viewer-copy";
@@ -44,11 +44,15 @@ function fakeDoc(capped = false): ViewerPdf {
 
 function mount(
   hits: SearchMatch[],
-  extra: { capped?: boolean; textCappedNote?: string } = {},
+  extra: {
+    capped?: boolean;
+    textCappedNote?: string;
+    doc?: Partial<ViewerPdf>;
+  } = {},
 ) {
   return render(
     <ViewerPage
-      doc={fakeDoc(extra.capped)}
+      doc={{ ...fakeDoc(extra.capped), ...extra.doc }}
       index={0}
       top={0}
       left={0}
@@ -66,6 +70,38 @@ function mount(
     />,
   );
 }
+
+describe("ViewerPage: a part that did not load", () => {
+  it("Try again reads the page's links too, not only its picture", async () => {
+    let down = true;
+    const doc = {
+      render: async () =>
+        down
+          ? { kind: "failed" }
+          : { kind: "drawn", canvas: document.createElement("canvas") },
+      links: async () =>
+        down
+          ? []
+          : [
+              {
+                kind: "url",
+                href: "https://example.com/",
+                rect: { left: 0, top: 0, width: 0.5, height: 0.1 },
+              },
+            ],
+    } as unknown as Partial<ViewerPdf>;
+    const { container, findByRole } = mount([], { doc });
+    const again = await findByRole("button", { name: "Try again" });
+    expect(container.querySelector("a")).toBeNull();
+    down = false;
+    fireEvent.click(again);
+    await waitFor(() =>
+      expect(container.querySelector("a")?.getAttribute("href")).toBe(
+        "https://example.com/",
+      ),
+    );
+  });
+});
 
 describe("ViewerPage: kinds on marks, and the caller's capped note", () => {
   it("a range with a kind draws a mark carrying it", async () => {

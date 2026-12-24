@@ -645,12 +645,13 @@ const CODEC_NAME: Record<ImageCodec, string> = {
 
 /**
  * The one reason that is about the reader's connection and not the picture:
- * trying again can bring the image back, so it says so. A RELOAD, not only
- * another scan: pdf.js 6.2 keeps a worker that failed to start as failed for
- * as long as the page lives (`PDFWorker`'s static state), which the e2e saw.
+ * trying again can bring the image back, so it says so. Another scan of the
+ * same file is enough: until 2026-12-23 it asked for a reload, because pdf.js
+ * kept a failed worker or decoder for as long as the page lived, and both are
+ * asked for anew now (`./pdfjs-worker`, `./pdfjs-parts`; held by the e2e).
  */
 export const DECODER_NOT_LOADED =
-  "The decoder this image needs did not load: check your connection, reload this page and try again";
+  "The decoder this image needs did not load: check your connection and try again";
 
 type DecodeModule = typeof import("./extract-images-decode");
 /** What an image needs fetched: pdf.js alone, or a codec's own file as well. */

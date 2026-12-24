@@ -338,6 +338,37 @@ describe("fonts: the run's own font when it has the glyphs, a named substitute w
     expect(all).toContain("Puzzle");
     expect(all).not.toContain("Hello");
   });
+
+  // A PDF's own font is asked for one character at a time, so it cannot join
+  // letters; and in a file of ours the glyph that reads GA draws all of GRA.
+  it("a Bengali word the subset has every character of: substituted, as typed", async () => {
+    const s = String.fromCodePoint;
+    const gram = s(0x997, 0x9cd, 0x9b0, 0x9be, 0x9ae);
+    const other = s(0x997, 0x9ae);
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([612, 792]);
+    const font = await embedDrawingFont(doc, [gram]);
+    page.drawText(gram, { x: 72, y: 700, size: 14, font });
+    const base = await doc.save();
+
+    // The page's font reads as every letter of the new word, and is offered
+    // for none of them: `ONE_SHAPE_PER_LETTER` leaves the script out.
+    expect(await joined(base)).toBe(gram);
+    expect([...other].every((ch) => gram.includes(ch))).toBe(true);
+    const edit = await editOf(base, gram, other);
+    const have = edit.kind === "textedit" ? edit.ownChars : null;
+    expect(have).not.toBeNull();
+    expect([...other].filter((ch) => have!.includes(ch))).toEqual([]);
+    const out = await exportEditedPdf(base, [edit]);
+    expect(out.retext.map((r) => r.font)).toEqual(["Noto Sans"]);
+    expect(await joined(out.bytes)).toBe(other);
+    const joins = s(0x9b0, 0x9be, 0x997, 0x9cd, 0x9b0);
+    const again = await exportEditedPdf(base, [
+      await editOf(base, gram, joins),
+    ]);
+    expect(again.retext.map((r) => r.font)).toEqual(["Noto Sans"]);
+    expect(await joined(again.bytes)).toBe(joins);
+  });
 });
 
 describe("text inside a Form XObject (one level)", () => {

@@ -374,8 +374,6 @@ describe("TranslateWorkerPanel: Auto-detect into the document's own language is 
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
   it("health: the fixture's text really comes back out as Bengali", async () => {
-    // Not an exact string: pdf.js returns Bengali vowel signs in visual order, so
-    // "চুক্তির" comes back reordered. The script is what the warning reads.
     const extracted = await realExtract(await bengaliPdf());
     expect(extracted.characterCount).toBeGreaterThan(40);
     expect(scriptOnlyLanguage(extracted.text)).toBe("bn");

@@ -2,14 +2,18 @@ import { PdfEngineError, pdfLoadError } from "./engine";
 import { loadPdfLib } from "./pdf-lib";
 import { loadPdf, stampProducer } from "./stamp";
 import { viewerFrame } from "./page-frame";
+import { pageUnit, scaledRect } from "./redact-unit";
 import { browserJpegDecoder } from "./editor/jpeg-pixels";
 import {
   applyContentEdits,
   pruneUnreachable,
+  silenceStructure,
   type ContentEditOptions,
   type RedactRequest,
 } from "./editor/content-edit";
 import { rectAnchor, viewerRectToContent } from "./editor/geometry";
+import { saidInContent, type TouchedContent } from "./editor/marked-content";
+import type { Box } from "./editor/page-content";
 import type { RedactionFill, RedactionRect } from "./redact-defaults";
 import { REDACT_METHODS } from "./redact-output";
 import { validateRedactions } from "./redact";
@@ -22,6 +26,7 @@ import {
   readRedactText,
   searchPattern,
   type FoundText,
+  type RedactTextIndex,
   type SearchOptions,
 } from "./redact-find";
 import type { PdfTextReader } from "./text";
@@ -57,16 +62,19 @@ import type { PdfLibModule } from "./pdf-lib";
  * from Find text or Detect personal data is searched for again in the
  * OUTPUT's text, and in every string and XMP packet of the OUTPUT's objects
  * ({@link offPageHit}) — a form field's value, a link, an attachment's name —
- * and if any is still there the redaction fails rather than handing back a
+ * and if any is still there, or any word or letter of it, the redaction fails rather than handing back a
  * file that still contains it.
  */
 
 export interface RemovalBox extends RedactionRect {
   /**
-   * Placed from a text match. Its box is the matched glyphs' own cells, so
-   * it is pulled in a hair at each side and a tenth top and bottom: a glyph
-   * on the next line or in the next word that merely touches the box is not
-   * removed with it (removal takes every glyph a box OVERLAPS).
+   * Placed from a text match. Its box is the matched glyphs' own cells, so it
+   * is pulled in a hair at the ends of the words and a tenth on the sides where
+   * the next lines are: what is drawn there is not painted over, and a glyph
+   * that merely touches an estimated box is not removed with it. Which letters
+   * go is not read from that smaller box when the match is `exact`: until
+   * 2026-12-24 it was, a tenth of the HEIGHT of a word that runs up the page is
+   * a letter at each end, and both stayed in the file.
    */
   fromText?: boolean;
 }
@@ -81,7 +89,7 @@ export interface RemovalOptions {
    * whole-word one leaves "Janeway" alone).
    */
   verify?: readonly (Pick<FoundText, "page" | "text" | "match"> &
-    Partial<Pick<FoundText, "source">>)[];
+    Partial<Pick<FoundText, "source" | "key">>)[];
   /** The pdf.js build the verification reads with (tests pass the legacy one). */
   loadReader?: PdfTextReader;
 }
@@ -97,8 +105,10 @@ export interface RemovalResult {
   verified: number;
 }
 
-const INSET_X = 0.1;
-const INSET_Y = 0.1;
+/** At least; more in large text, where cells of a word may overlap by a hair. */
+const INSET_ENDS = 0.1;
+const INSET_ENDS_SHARE = 0.02;
+const INSET_LINES = 0.1;
 
 const FLATTEN_LABEL = REDACT_METHODS.find((m) => m.id === "flatten")!.label;
 
@@ -107,6 +117,97 @@ function countOn(pageText: string, text: string): number {
   const pattern = searchPattern(text, { matchCase: true, wholeWord: false });
   if (!pattern) return 0;
   return [...pageText.matchAll(pattern)].length;
+}
+
+type PageText = RedactTextIndex["pages"][number];
+
+/** A letter to look for: not white space, a joiner or a NUL. */
+const isLetter = (ch: string) => !/[\s\p{Cf}\p{Cc}]/u.test(ch);
+
+const isMark = (ch: string) => /\p{M}/u.test(ch);
+
+/** Each letter of `page` with its index in the text and its cell. */
+function* lettersOn(page: PageText) {
+  let at = 0;
+  for (const ch of page.text) {
+    const run = page.runs[page.owner[at]!];
+    if (isLetter(ch))
+      yield { ch, at, cell: run?.charBoxes?.[page.offset[at]!] ?? null };
+    at += ch.length;
+  }
+}
+
+/** The same place, but for the rounding of numbers in the file. */
+const SAME_CELL = 0.05;
+
+/**
+ * A letter of the chosen matches that is still on `page` of the output, with
+ * the match it is from. A letter that went from beside a match does not stand
+ * in for one of the match: none may be where it was, and those that are left,
+ * in the order they are read, must be a line that the matches are gone from.
+ */
+function letterLeft(
+  had: PageText,
+  has: PageText,
+  verify: NonNullable<RemovalOptions["verify"]>,
+): { letter: string; text: string } | null {
+  // A letter two matches share is taken out once.
+  const places = new Map<number, string>();
+  for (const v of verify) {
+    const [on, start, end] = (v.key ?? "").split(":").map(Number);
+    if (on !== had.page || v.page !== had.page) continue;
+    for (let i = start!; i < end!; i++) places.set(i, v.text);
+  }
+  if (places.size === 0) return null;
+  const before = [...lettersOn(had)];
+  const chosen = before.filter(({ at }) => places.has(at));
+  const names = new Map(chosen.map(({ ch, at }) => [ch, places.get(at)!]));
+  const after = [...lettersOn(has)];
+
+  const key = (ch: string, x: number, y: number) => `${ch} ${x} ${y}`;
+  const cells = new Map<string, Box[]>();
+  for (const { ch, cell } of after) {
+    if (!cell || !names.has(ch)) continue;
+    const k = key(ch, Math.round(cell.x0), Math.round(cell.y0));
+    cells.set(k, [...(cells.get(k) ?? []), cell]);
+  }
+  for (const { ch, at, cell } of chosen) {
+    if (!cell) continue;
+    const [x, y] = [Math.round(cell.x0), Math.round(cell.y0)];
+    for (const dx of [-1, 0, 1])
+      for (const dy of [-1, 0, 1])
+        for (const c of cells.get(key(ch, x + dx, y + dy)) ?? [])
+          if (
+            Math.abs(c.x0 - cell.x0) < SAME_CELL &&
+            Math.abs(c.y0 - cell.y0) < SAME_CELL &&
+            Math.abs(c.x1 - cell.x1) < SAME_CELL &&
+            Math.abs(c.y1 - cell.y1) < SAME_CELL
+          )
+            return { letter: ch, text: places.get(at)! };
+  }
+
+  const left = after.find(({ ch }) => names.has(ch))?.ch;
+  if (left === undefined) return null;
+  // pdf.js may read a mark before or after its letter, by what stands beside
+  // it, and now and then a letter more than the page had: those are only
+  // counted, and the other letters are read in order.
+  const rest = before.filter(({ at }) => !places.has(at)).map(({ ch }) => ch);
+  const spare = new Map<string, number>();
+  for (const ch of rest) spare.set(ch, (spare.get(ch) ?? 0) + 1);
+  for (const { ch } of after) spare.set(ch, (spare.get(ch) ?? 0) - 1);
+  for (const ch of names.keys())
+    if ((spare.get(ch) ?? 0) < 0) return { letter: ch, text: names.get(ch)! };
+  let next = 0;
+  for (const { ch } of after) {
+    if (isMark(ch) || spare.get(ch)! < 0) continue;
+    const at = rest.indexOf(ch, next);
+    if (at < 0) {
+      const letter = names.has(ch) ? ch : left;
+      return { letter, text: names.get(letter)! };
+    }
+    next = at + 1;
+  }
+  return null;
 }
 
 /** What a chosen match is replaced with in a string it is taken out of. */
@@ -125,13 +226,14 @@ interface Chosen {
  */
 function offPagePatterns(chosen: readonly Chosen[]): {
   text: string;
+  match: SearchOptions;
   plain: RegExp;
   xml: RegExp;
 }[] {
   return chosen.flatMap(({ text, match }) => {
     const plain = searchPattern(text, match);
     const xml = searchPattern(text, match, { xml: true });
-    return plain && xml ? [{ text, plain, xml }] : [];
+    return plain && xml ? [{ text, match, plain, xml }] : [];
   });
 }
 
@@ -390,6 +492,9 @@ function attachedFiles(
   return files;
 }
 
+const withoutMarks = (text: string) =>
+  text.normalize("NFKD").replace(/\p{M}/gu, "");
+
 /**
  * Where a chosen string is still in a saved file outside its page text: every
  * string in every object (a form field's value, a link, an attachment's name,
@@ -398,8 +503,9 @@ function attachedFiles(
  * redact-pdf#1 — until then an attachment's bytes were skipped, so a name in
  * an attached notes.txt was saved while the result said it was not in the
  * file). An attached file that cannot be read as text cannot be checked, and
- * is reported as such. Page content streams are not read here — the page
- * text check covers them, through the reader a person would use. Read from
+ * is reported as such. Of the content streams only what they say about their
+ * text is read here (/ActualText and the like): the page text check covers the
+ * rest, through the reader a person would use. Read from
  * the OUTPUT bytes, not from the document that wrote them. Returns the
  * sentence that says why the file was not saved, or `null`.
  */
@@ -407,6 +513,7 @@ async function offPageHit(
   lib: PdfLibModule,
   bytes: Uint8Array,
   chosen: readonly Chosen[],
+  pageTexts: readonly string[],
 ): Promise<string | null> {
   const { PDFDict, PDFArray, PDFName, PDFRawStream } = lib;
   // Not `loadPdf`: its default `updateMetadata` would write pdf-lib's own
@@ -444,13 +551,26 @@ async function offPageHit(
   if (info) roots.push([info, null]);
   const notSaved = `so the file was not saved. Choose “${FLATTEN_LABEL}” instead`;
   const files = attachedFiles(lib, out);
-  for (const { text, plain: pattern, xml } of offPagePatterns(chosen)) {
+  const said = [...saidInContent(lib, out)];
+  for (const { text, match, plain: pattern, xml } of offPagePatterns(chosen)) {
     for (const file of files) {
       if (file.texts === null)
         return `The attached file “${file.name}” could not be checked for “${text}” (only plain ${plainTextAttachmentList("and")} files can be), ${notSaved}, which leaves attached files out.`;
       if (file.texts.some((t) => anyMatch(t, [pattern])))
         return `“${text}” is still in the attached file “${file.name}”, ${notSaved}, which leaves attached files out.`;
     }
+    // What is said about text that was not chosen stays, and the page has that
+    // text: without its marks, which it may join to a letter in another way.
+    const plain = searchPattern(withoutMarks(text), match);
+    if (
+      said.some((t) => anyMatch(t, [pattern])) &&
+      !pageTexts.some(
+        (t) =>
+          anyMatch(t, [pattern]) ||
+          (plain && anyMatch(withoutMarks(t), [plain])),
+      )
+    )
+      return `“${text}” is still in the file outside the page text (in ${where(null)}), ${notSaved}.`;
     const stack = [...roots];
     while (stack.length) {
       const [o, key] = stack.pop()!;
@@ -480,8 +600,7 @@ export async function redactPdfByRemoval(
   options: RemovalOptions,
   editOptions: ContentEditOptions = { decodeJpeg: browserJpegDecoder() },
 ): Promise<RemovalResult> {
-  const rects = options.rects;
-  if (rects.length === 0) {
+  if (options.rects.length === 0) {
     throw new PdfEngineError(
       "Add at least one redaction area before redacting.",
     );
@@ -490,11 +609,18 @@ export async function redactPdfByRemoval(
   const doc = await loadPdf(bytes);
   const pages = doc.getPages();
   const frames = pages.map((page) => viewerFrame(page));
+  // Boxes are in points, as the page's size is shown; the page's content is in
+  // its own unit.
+  const units = pages.map((page) => pageUnit(lib, page));
   const issues = validateRedactions(
-    [...rects],
-    frames.map((f) => ({ width: f.width, height: f.height })),
+    [...options.rects],
+    frames.map((f, i) => ({
+      width: f.width * units[i]!,
+      height: f.height * units[i]!,
+    })),
   );
   if (issues.length > 0) throw new PdfEngineError(issues[0]!.message);
+  const rects = options.rects.map((r) => scaledRect(r, 1 / units[r.page - 1]!));
 
   const loadReader = options.loadReader ?? loadPdfjs;
   const verify = options.verify ?? [];
@@ -507,14 +633,20 @@ export async function redactPdfByRemoval(
   // Viewer frame: top-left origin, y down — the frame Edit PDF's boxes use.
   const boxes = rects.map((r) => {
     const frame = frames[r.page - 1]!;
-    const dx = r.fromText ? Math.min(INSET_X, r.width / 4) : 0;
-    const dy = r.fromText ? r.height * INSET_Y : 0;
+    const share = INSET_ENDS_SHARE * Math.min(r.width, r.height);
+    const hair = (length: number) =>
+      r.fromText ? Math.min(Math.max(INSET_ENDS, share), length / 4) : 0;
+    const tenth = (length: number) => (r.fromText ? length * INSET_LINES : 0);
+    // At a slant the corners of the box are the ends of the words.
+    const dx = (r.runs === "upright" ? tenth : hair)(r.width);
+    const dy = (r.runs ? hair : tenth)(r.height);
     return {
       page: r.page - 1,
       x: r.x + dx,
       y: frame.height - (r.y + r.height) + dy,
       width: r.width - 2 * dx,
       height: r.height - 2 * dy,
+      ...(r.exact ? { exact: r.exact } : {}),
     };
   });
 
@@ -563,6 +695,7 @@ export async function redactPdfByRemoval(
     if (fields instanceof PDFArray) walk(fields, "");
   }
 
+  const touched: TouchedContent[] = [];
   try {
     for (let i = 0; i < pages.length; i++) {
       const redact: RedactRequest[] = boxes
@@ -571,10 +704,24 @@ export async function redactPdfByRemoval(
           id: `redact-${i}-${k}`,
           box: viewerRectToContent(b, frames[i]!),
           fill,
+          ...(b.exact ? { exact: b.exact } : {}),
         }));
       if (redact.length === 0) continue;
-      await applyContentEdits(lib, doc, pages[i]!, i, [], redact, editOptions);
+      touched.push(
+        (
+          await applyContentEdits(
+            lib,
+            doc,
+            pages[i]!,
+            i,
+            [],
+            redact,
+            editOptions,
+          )
+        ).touched,
+      );
     }
+    silenceStructure(lib, doc, touched);
   } catch (err) {
     if (err instanceof PdfEngineError) {
       throw new PdfEngineError(
@@ -625,16 +772,36 @@ export async function redactPdfByRemoval(
     for (const [k, n] of chosen) {
       const [pageText, text] = k.split("\u0000") as [string, string];
       const page = Number(pageText);
-      const had = countOn(before.pages[page - 1]?.text ?? "", text);
-      const has = countOn(after.pages[page - 1]?.text ?? "", text);
-      if (has > Math.max(0, had - n)) {
+      const had = before.pages[page - 1]?.text ?? "";
+      const has = after.pages[page - 1]?.text ?? "";
+      // The match, and each of its words: a box that took "Jane" and left
+      // "Doe" beside it takes the match out of the text too (2026-12-24, a
+      // Bengali line printed by Chrome).
+      for (const part of [text, ...new Set(text.split(/\s+/u))]) {
+        const gone = n * countOn(text, part);
+        if (countOn(has, part) <= Math.max(0, countOn(had, part) - gone))
+          continue;
+        // The box is not where the text is, so painting it would not help.
         throw new PdfEngineError(
-          `“${text}” is still in the text of page ${page} after redaction, so the file was not saved. Choose “${FLATTEN_LABEL}” instead.`,
+          `“${part}” is still in the text of page ${page} after redaction, so the file was not saved. Draw a box over it by hand and choose “${FLATTEN_LABEL}” instead.`,
         );
       }
       verified += n;
     }
-    const hidden = await offPageHit(lib, out, chosenTexts);
+    for (const has of after.pages) {
+      const had = before.pages[has.page - 1];
+      const left = had && letterLeft(had, has, verify);
+      if (left)
+        throw new PdfEngineError(
+          `“${left.letter}” of “${left.text}” is still in the text of page ${has.page} after redaction, so the file was not saved. Draw a box over it by hand and choose “${FLATTEN_LABEL}” instead.`,
+        );
+    }
+    const hidden = await offPageHit(
+      lib,
+      out,
+      chosenTexts,
+      after.pages.map((p) => p.text),
+    );
     if (hidden) throw new PdfEngineError(hidden);
   }
 

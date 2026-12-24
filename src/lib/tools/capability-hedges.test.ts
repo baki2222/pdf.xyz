@@ -2555,6 +2555,8 @@ describe("the docxTables subject (backlog #28 slice 2, 2026-11-15)", () => {
         "pdf-to-word faq[3].answer",
         "pdf-to-word faq[7].answer",
         "ocr-pdf faq[1].answer",
+        // Since 2026-12-23: a table too wide for the page has smaller letters.
+        "guide:how-to-convert-pdf-to-word intro[0]",
         "guide:how-to-convert-pdf-to-word sections[0].body[0]",
         "guide:how-to-convert-pdf-to-word sections[0].body[1]",
         "guide:how-to-convert-pdf-to-word faq[4].answer",

@@ -1,5 +1,5 @@
 diff --git a/dist/browser-module.mjs b/dist/browser-module.mjs
-index 4d0a389de8a3db767f1fef99ed186790431aa844..7bb06a91b96bf30573e593886a175a5d097a715e 100644
+index 4d0a389de8a3db767f1fef99ed186790431aa844..4803d7ff4d17bd6203319f8a88592da65d78d8ad 100644
 --- a/dist/browser-module.mjs
 +++ b/dist/browser-module.mjs
 @@ -7844,8 +7844,21 @@ class $85d408632270248b$export$2e2bcd8739ae039 {
@@ -25,7 +25,7 @@ index 4d0a389de8a3db767f1fef99ed186790431aa844..7bb06a91b96bf30573e593886a175a5d
      }
      move(dir) {
          this.index += dir;
-@@ -7891,6 +7904,22 @@ const $a83b9c36aaa94fd3$var$DEFAULT_SCRIPTS = [
+@@ -7891,6 +7904,27 @@ const $a83b9c36aaa94fd3$var$DEFAULT_SCRIPTS = [
      'dflt',
      'latn'
  ];
@@ -40,6 +40,11 @@ index 4d0a389de8a3db767f1fef99ed186790431aa844..7bb06a91b96bf30573e593886a175a5d
 +const nearestLast = (font, backtrack)=>font.placesGlyphs ? [
 +        ...backtrack
 +    ].reverse() : backtrack;
++// pdf.xyz patch: the features whose rules may look at ONE syllable only, as
++// in HarfBuzz. fontkit let them read on into the next one: the rule that
++// joins a short i with the reph of its own letter ran on into the letter
++// after it, and the reph of the second half of "nirman" stood on the first.
++const PER_SYLLABLE = new Set('locl ccmp nukt akhn rphf rkrf pref blwf abvf half pstf vatu cjct cfar init pres abvs blws psts haln'.split(' '));
 +// pdf.xyz patch: the flags a lookup hands its glyph iterator, with the mark
 +// filtering set they refer to.
 +const withMarkFilteringSet = (lookup)=>Object.assign(lookup.flags, {
@@ -48,7 +53,7 @@ index 4d0a389de8a3db767f1fef99ed186790431aa844..7bb06a91b96bf30573e593886a175a5d
  class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
      findScript(script) {
          if (this.table.scriptList == null) return null;
-@@ -7993,7 +8022,7 @@ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
+@@ -7993,7 +8027,7 @@ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
          this.glyphIterator = new (0, $85d408632270248b$export$2e2bcd8739ae039)(glyphs);
          for (let { feature: feature, lookup: lookup } of lookups){
              this.currentFeature = feature;
@@ -57,7 +62,7 @@ index 4d0a389de8a3db767f1fef99ed186790431aa844..7bb06a91b96bf30573e593886a175a5d
              while(this.glyphIterator.index < glyphs.length){
                  if (!(feature in this.glyphIterator.cur.features)) {
                      this.glyphIterator.next();
-@@ -8019,7 +8048,7 @@ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
+@@ -8019,7 +8053,7 @@ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
              this.glyphIterator.increment(lookupRecord.sequenceIndex);
              // Get the lookup and setup flags for subtables
              let lookup = this.table.lookupList.get(lookupRecord.lookupListIndex);
@@ -66,7 +71,21 @@ index 4d0a389de8a3db767f1fef99ed186790431aa844..7bb06a91b96bf30573e593886a175a5d
              // Apply lookup subtables until one matches
              for (let table of lookup.subTables){
                  if (this.applyLookup(lookup.lookupType, table)) break;
-@@ -8118,7 +8147,7 @@ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
+@@ -8043,9 +8077,12 @@ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
+     }
+     match(sequenceIndex, sequence, fn, matched) {
+         let pos = this.glyphIterator.index;
++        // pdf.xyz patch: see PER_SYLLABLE.
++        let first = this.font.placesGlyphs && PER_SYLLABLE.has(this.currentFeature) && this.glyphs[pos] && this.glyphs[pos].shaperInfo;
++        let elsewhere = (glyph)=>first && glyph.shaperInfo && glyph.shaperInfo.syllable !== first.syllable;
+         let glyph = this.glyphIterator.increment(sequenceIndex);
+         let idx = 0;
+-        while(idx < sequence.length && glyph && fn(sequence[idx], glyph)){
++        while(idx < sequence.length && glyph && !elsewhere(glyph) && fn(sequence[idx], glyph)){
+             if (matched) matched.push(this.glyphIterator.index);
+             idx++;
+             glyph = this.glyphIterator.next();
+@@ -8118,7 +8155,7 @@ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
                  if (index === -1) return false;
                  let set = table.chainRuleSets[index];
                  for (let rule of set){
@@ -75,7 +94,7 @@ index 4d0a389de8a3db767f1fef99ed186790431aa844..7bb06a91b96bf30573e593886a175a5d
                  }
                  break;
              case 2:
-@@ -8127,11 +8156,11 @@ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
+@@ -8127,11 +8164,11 @@ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
                  let rules = table.chainClassSet[index];
                  if (!rules) return false;
                  for (let rule of rules){
@@ -89,7 +108,7 @@ index 4d0a389de8a3db767f1fef99ed186790431aa844..7bb06a91b96bf30573e593886a175a5d
                  break;
          }
          return false;
-@@ -9359,7 +9388,7 @@ function $7826f90f6f0cecc9$var$finalReordering(font, glyphs, plan) {
+@@ -9359,7 +9396,7 @@ function $7826f90f6f0cecc9$var$finalReordering(font, glyphs, plan) {
              }
          }
          // Apply 'init' to the Left Matra if it's a word start.
@@ -98,7 +117,7 @@ index 4d0a389de8a3db767f1fef99ed186790431aa844..7bb06a91b96bf30573e593886a175a5d
      }
  }
  function $7826f90f6f0cecc9$var$nextSyllable(glyphs, start) {
-@@ -9721,7 +9750,10 @@ class $0a876c45f1f7c41c$export$2e2bcd8739ae039 extends (0, $a83b9c36aaa94fd3$exp
+@@ -9721,7 +9758,10 @@ class $0a876c45f1f7c41c$export$2e2bcd8739ae039 extends (0, $a83b9c36aaa94fd3$exp
                          //   the new ligature with a component value of 2.
                          //
                          //   This in fact happened to a font...  See https://bugzilla.gnome.org/show_bug.cgi?id=437633
@@ -110,7 +129,7 @@ index 4d0a389de8a3db767f1fef99ed186790431aa844..7bb06a91b96bf30573e593886a175a5d
                          for(let i = 0; i < matched.length && isMarkLigature; i++)isMarkLigature = this.glyphs[matched[i]].isMark;
                          ligatureGlyph.ligatureID = isMarkLigature ? null : this.ligatureID++;
                          let lastLigID = curGlyph.ligatureID;
-@@ -9874,7 +9906,7 @@ class $c96c93587d49c14d$export$2e2bcd8739ae039 extends (0, $a83b9c36aaa94fd3$exp
+@@ -9874,7 +9914,7 @@ class $c96c93587d49c14d$export$2e2bcd8739ae039 extends (0, $a83b9c36aaa94fd3$exp
                      if (markIndex === -1) return false;
                      // search backward for a base glyph
                      let baseGlyphIndex = this.glyphIterator.index;
@@ -119,7 +138,7 @@ index 4d0a389de8a3db767f1fef99ed186790431aa844..7bb06a91b96bf30573e593886a175a5d
                      if (baseGlyphIndex < 0) return false;
                      let baseIndex = this.coverageIndex(table.baseCoverage, this.glyphs[baseGlyphIndex].id);
                      if (baseIndex === -1) return false;
-@@ -9937,6 +9969,15 @@ class $c96c93587d49c14d$export$2e2bcd8739ae039 extends (0, $a83b9c36aaa94fd3$exp
+@@ -9937,6 +9977,15 @@ class $c96c93587d49c14d$export$2e2bcd8739ae039 extends (0, $a83b9c36aaa94fd3$exp
                  throw new Error(`Unsupported GPOS table: ${lookupType}`);
          }
      }
@@ -136,7 +155,7 @@ index 4d0a389de8a3db767f1fef99ed186790431aa844..7bb06a91b96bf30573e593886a175a5d
          let baseCoords = this.getAnchor(baseAnchor);
          let markCoords = this.getAnchor(markRecord.markAnchor);
 diff --git a/dist/browser.cjs b/dist/browser.cjs
-index a5fa901b5608575f84390e3ef0474a7789e8269a..7d886a0a489bce837bb6f261e9c1e20d6e39cc67 100644
+index a5fa901b5608575f84390e3ef0474a7789e8269a..5ba1bae8a5359b7981393b18a4771398100cd92a 100644
 --- a/dist/browser.cjs
 +++ b/dist/browser.cjs
 @@ -7861,8 +7861,21 @@ class $d6368085223f631e$export$2e2bcd8739ae039 {
@@ -162,7 +181,7 @@ index a5fa901b5608575f84390e3ef0474a7789e8269a..7d886a0a489bce837bb6f261e9c1e20d
      }
      move(dir) {
          this.index += dir;
-@@ -7908,6 +7921,22 @@ const $7b226e6bbeadedeb$var$DEFAULT_SCRIPTS = [
+@@ -7908,6 +7921,27 @@ const $7b226e6bbeadedeb$var$DEFAULT_SCRIPTS = [
      'dflt',
      'latn'
  ];
@@ -177,6 +196,11 @@ index a5fa901b5608575f84390e3ef0474a7789e8269a..7d886a0a489bce837bb6f261e9c1e20d
 +const nearestLast = (font, backtrack)=>font.placesGlyphs ? [
 +        ...backtrack
 +    ].reverse() : backtrack;
++// pdf.xyz patch: the features whose rules may look at ONE syllable only, as
++// in HarfBuzz. fontkit let them read on into the next one: the rule that
++// joins a short i with the reph of its own letter ran on into the letter
++// after it, and the reph of the second half of "nirman" stood on the first.
++const PER_SYLLABLE = new Set('locl ccmp nukt akhn rphf rkrf pref blwf abvf half pstf vatu cjct cfar init pres abvs blws psts haln'.split(' '));
 +// pdf.xyz patch: the flags a lookup hands its glyph iterator, with the mark
 +// filtering set they refer to.
 +const withMarkFilteringSet = (lookup)=>Object.assign(lookup.flags, {
@@ -185,7 +209,7 @@ index a5fa901b5608575f84390e3ef0474a7789e8269a..7d886a0a489bce837bb6f261e9c1e20d
  class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
      findScript(script) {
          if (this.table.scriptList == null) return null;
-@@ -8010,7 +8039,7 @@ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
+@@ -8010,7 +8044,7 @@ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
          this.glyphIterator = new (0, $d6368085223f631e$export$2e2bcd8739ae039)(glyphs);
          for (let { feature: feature, lookup: lookup } of lookups){
              this.currentFeature = feature;
@@ -194,7 +218,7 @@ index a5fa901b5608575f84390e3ef0474a7789e8269a..7d886a0a489bce837bb6f261e9c1e20d
              while(this.glyphIterator.index < glyphs.length){
                  if (!(feature in this.glyphIterator.cur.features)) {
                      this.glyphIterator.next();
-@@ -8036,7 +8065,7 @@ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
+@@ -8036,7 +8070,7 @@ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
              this.glyphIterator.increment(lookupRecord.sequenceIndex);
              // Get the lookup and setup flags for subtables
              let lookup = this.table.lookupList.get(lookupRecord.lookupListIndex);
@@ -203,7 +227,21 @@ index a5fa901b5608575f84390e3ef0474a7789e8269a..7d886a0a489bce837bb6f261e9c1e20d
              // Apply lookup subtables until one matches
              for (let table of lookup.subTables){
                  if (this.applyLookup(lookup.lookupType, table)) break;
-@@ -8135,7 +8164,7 @@ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
+@@ -8060,9 +8094,12 @@ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
+     }
+     match(sequenceIndex, sequence, fn, matched) {
+         let pos = this.glyphIterator.index;
++        // pdf.xyz patch: see PER_SYLLABLE.
++        let first = this.font.placesGlyphs && PER_SYLLABLE.has(this.currentFeature) && this.glyphs[pos] && this.glyphs[pos].shaperInfo;
++        let elsewhere = (glyph)=>first && glyph.shaperInfo && glyph.shaperInfo.syllable !== first.syllable;
+         let glyph = this.glyphIterator.increment(sequenceIndex);
+         let idx = 0;
+-        while(idx < sequence.length && glyph && fn(sequence[idx], glyph)){
++        while(idx < sequence.length && glyph && !elsewhere(glyph) && fn(sequence[idx], glyph)){
+             if (matched) matched.push(this.glyphIterator.index);
+             idx++;
+             glyph = this.glyphIterator.next();
+@@ -8135,7 +8172,7 @@ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
                  if (index === -1) return false;
                  let set = table.chainRuleSets[index];
                  for (let rule of set){
@@ -212,7 +250,7 @@ index a5fa901b5608575f84390e3ef0474a7789e8269a..7d886a0a489bce837bb6f261e9c1e20d
                  }
                  break;
              case 2:
-@@ -8144,11 +8173,11 @@ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
+@@ -8144,11 +8181,11 @@ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
                  let rules = table.chainClassSet[index];
                  if (!rules) return false;
                  for (let rule of rules){
@@ -226,7 +264,7 @@ index a5fa901b5608575f84390e3ef0474a7789e8269a..7d886a0a489bce837bb6f261e9c1e20d
                  break;
          }
          return false;
-@@ -9376,7 +9405,7 @@ function $d203e6b9523d0071$var$finalReordering(font, glyphs, plan) {
+@@ -9376,7 +9413,7 @@ function $d203e6b9523d0071$var$finalReordering(font, glyphs, plan) {
              }
          }
          // Apply 'init' to the Left Matra if it's a word start.
@@ -235,7 +273,7 @@ index a5fa901b5608575f84390e3ef0474a7789e8269a..7d886a0a489bce837bb6f261e9c1e20d
      }
  }
  function $d203e6b9523d0071$var$nextSyllable(glyphs, start) {
-@@ -9738,7 +9767,10 @@ class $86bc1883359e094a$export$2e2bcd8739ae039 extends (0, $7b226e6bbeadedeb$exp
+@@ -9738,7 +9775,10 @@ class $86bc1883359e094a$export$2e2bcd8739ae039 extends (0, $7b226e6bbeadedeb$exp
                          //   the new ligature with a component value of 2.
                          //
                          //   This in fact happened to a font...  See https://bugzilla.gnome.org/show_bug.cgi?id=437633
@@ -247,7 +285,7 @@ index a5fa901b5608575f84390e3ef0474a7789e8269a..7d886a0a489bce837bb6f261e9c1e20d
                          for(let i = 0; i < matched.length && isMarkLigature; i++)isMarkLigature = this.glyphs[matched[i]].isMark;
                          ligatureGlyph.ligatureID = isMarkLigature ? null : this.ligatureID++;
                          let lastLigID = curGlyph.ligatureID;
-@@ -9891,7 +9923,7 @@ class $79ea6270f0a90256$export$2e2bcd8739ae039 extends (0, $7b226e6bbeadedeb$exp
+@@ -9891,7 +9931,7 @@ class $79ea6270f0a90256$export$2e2bcd8739ae039 extends (0, $7b226e6bbeadedeb$exp
                      if (markIndex === -1) return false;
                      // search backward for a base glyph
                      let baseGlyphIndex = this.glyphIterator.index;
@@ -256,7 +294,7 @@ index a5fa901b5608575f84390e3ef0474a7789e8269a..7d886a0a489bce837bb6f261e9c1e20d
                      if (baseGlyphIndex < 0) return false;
                      let baseIndex = this.coverageIndex(table.baseCoverage, this.glyphs[baseGlyphIndex].id);
                      if (baseIndex === -1) return false;
-@@ -9954,6 +9986,15 @@ class $79ea6270f0a90256$export$2e2bcd8739ae039 extends (0, $7b226e6bbeadedeb$exp
+@@ -9954,6 +9994,15 @@ class $79ea6270f0a90256$export$2e2bcd8739ae039 extends (0, $7b226e6bbeadedeb$exp
                  throw new Error(`Unsupported GPOS table: ${lookupType}`);
          }
      }
@@ -273,7 +311,7 @@ index a5fa901b5608575f84390e3ef0474a7789e8269a..7d886a0a489bce837bb6f261e9c1e20d
          let baseCoords = this.getAnchor(baseAnchor);
          let markCoords = this.getAnchor(markRecord.markAnchor);
 diff --git a/dist/main.cjs b/dist/main.cjs
-index 851b2d2bbcae17e91f9f2468f61112ee2dc8fbd8..6f43232e9fc77eac10d7a84f1bde2ace27b6b5dc 100644
+index 851b2d2bbcae17e91f9f2468f61112ee2dc8fbd8..586fbf118643ea92882ad8e5380a7b041952341d 100644
 --- a/dist/main.cjs
 +++ b/dist/main.cjs
 @@ -7882,8 +7882,21 @@ class $d6368085223f631e$export$2e2bcd8739ae039 {
@@ -299,7 +337,7 @@ index 851b2d2bbcae17e91f9f2468f61112ee2dc8fbd8..6f43232e9fc77eac10d7a84f1bde2ace
      }
      move(dir) {
          this.index += dir;
-@@ -7929,6 +7942,22 @@ const $7b226e6bbeadedeb$var$DEFAULT_SCRIPTS = [
+@@ -7929,6 +7942,27 @@ const $7b226e6bbeadedeb$var$DEFAULT_SCRIPTS = [
      'dflt',
      'latn'
  ];
@@ -314,6 +352,11 @@ index 851b2d2bbcae17e91f9f2468f61112ee2dc8fbd8..6f43232e9fc77eac10d7a84f1bde2ace
 +const nearestLast = (font, backtrack)=>font.placesGlyphs ? [
 +        ...backtrack
 +    ].reverse() : backtrack;
++// pdf.xyz patch: the features whose rules may look at ONE syllable only, as
++// in HarfBuzz. fontkit let them read on into the next one: the rule that
++// joins a short i with the reph of its own letter ran on into the letter
++// after it, and the reph of the second half of "nirman" stood on the first.
++const PER_SYLLABLE = new Set('locl ccmp nukt akhn rphf rkrf pref blwf abvf half pstf vatu cjct cfar init pres abvs blws psts haln'.split(' '));
 +// pdf.xyz patch: the flags a lookup hands its glyph iterator, with the mark
 +// filtering set they refer to.
 +const withMarkFilteringSet = (lookup)=>Object.assign(lookup.flags, {
@@ -322,7 +365,7 @@ index 851b2d2bbcae17e91f9f2468f61112ee2dc8fbd8..6f43232e9fc77eac10d7a84f1bde2ace
  class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
      findScript(script) {
          if (this.table.scriptList == null) return null;
-@@ -8031,7 +8060,7 @@ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
+@@ -8031,7 +8065,7 @@ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
          this.glyphIterator = new (0, $d6368085223f631e$export$2e2bcd8739ae039)(glyphs);
          for (let { feature: feature, lookup: lookup } of lookups){
              this.currentFeature = feature;
@@ -331,7 +374,7 @@ index 851b2d2bbcae17e91f9f2468f61112ee2dc8fbd8..6f43232e9fc77eac10d7a84f1bde2ace
              while(this.glyphIterator.index < glyphs.length){
                  if (!(feature in this.glyphIterator.cur.features)) {
                      this.glyphIterator.next();
-@@ -8057,7 +8086,7 @@ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
+@@ -8057,7 +8091,7 @@ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
              this.glyphIterator.increment(lookupRecord.sequenceIndex);
              // Get the lookup and setup flags for subtables
              let lookup = this.table.lookupList.get(lookupRecord.lookupListIndex);
@@ -340,7 +383,21 @@ index 851b2d2bbcae17e91f9f2468f61112ee2dc8fbd8..6f43232e9fc77eac10d7a84f1bde2ace
              // Apply lookup subtables until one matches
              for (let table of lookup.subTables){
                  if (this.applyLookup(lookup.lookupType, table)) break;
-@@ -8156,7 +8185,7 @@ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
+@@ -8081,9 +8115,12 @@ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
+     }
+     match(sequenceIndex, sequence, fn, matched) {
+         let pos = this.glyphIterator.index;
++        // pdf.xyz patch: see PER_SYLLABLE.
++        let first = this.font.placesGlyphs && PER_SYLLABLE.has(this.currentFeature) && this.glyphs[pos] && this.glyphs[pos].shaperInfo;
++        let elsewhere = (glyph)=>first && glyph.shaperInfo && glyph.shaperInfo.syllable !== first.syllable;
+         let glyph = this.glyphIterator.increment(sequenceIndex);
+         let idx = 0;
+-        while(idx < sequence.length && glyph && fn(sequence[idx], glyph)){
++        while(idx < sequence.length && glyph && !elsewhere(glyph) && fn(sequence[idx], glyph)){
+             if (matched) matched.push(this.glyphIterator.index);
+             idx++;
+             glyph = this.glyphIterator.next();
+@@ -8156,7 +8193,7 @@ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
                  if (index === -1) return false;
                  let set = table.chainRuleSets[index];
                  for (let rule of set){
@@ -349,7 +406,7 @@ index 851b2d2bbcae17e91f9f2468f61112ee2dc8fbd8..6f43232e9fc77eac10d7a84f1bde2ace
                  }
                  break;
              case 2:
-@@ -8165,11 +8194,11 @@ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
+@@ -8165,11 +8202,11 @@ class $7b226e6bbeadedeb$export$2e2bcd8739ae039 {
                  let rules = table.chainClassSet[index];
                  if (!rules) return false;
                  for (let rule of rules){
@@ -363,7 +420,7 @@ index 851b2d2bbcae17e91f9f2468f61112ee2dc8fbd8..6f43232e9fc77eac10d7a84f1bde2ace
                  break;
          }
          return false;
-@@ -9397,7 +9426,7 @@ function $d203e6b9523d0071$var$finalReordering(font, glyphs, plan) {
+@@ -9397,7 +9434,7 @@ function $d203e6b9523d0071$var$finalReordering(font, glyphs, plan) {
              }
          }
          // Apply 'init' to the Left Matra if it's a word start.
@@ -372,7 +429,7 @@ index 851b2d2bbcae17e91f9f2468f61112ee2dc8fbd8..6f43232e9fc77eac10d7a84f1bde2ace
      }
  }
  function $d203e6b9523d0071$var$nextSyllable(glyphs, start) {
-@@ -9759,7 +9788,10 @@ class $86bc1883359e094a$export$2e2bcd8739ae039 extends (0, $7b226e6bbeadedeb$exp
+@@ -9759,7 +9796,10 @@ class $86bc1883359e094a$export$2e2bcd8739ae039 extends (0, $7b226e6bbeadedeb$exp
                          //   the new ligature with a component value of 2.
                          //
                          //   This in fact happened to a font...  See https://bugzilla.gnome.org/show_bug.cgi?id=437633
@@ -384,7 +441,7 @@ index 851b2d2bbcae17e91f9f2468f61112ee2dc8fbd8..6f43232e9fc77eac10d7a84f1bde2ace
                          for(let i = 0; i < matched.length && isMarkLigature; i++)isMarkLigature = this.glyphs[matched[i]].isMark;
                          ligatureGlyph.ligatureID = isMarkLigature ? null : this.ligatureID++;
                          let lastLigID = curGlyph.ligatureID;
-@@ -9912,7 +9944,7 @@ class $79ea6270f0a90256$export$2e2bcd8739ae039 extends (0, $7b226e6bbeadedeb$exp
+@@ -9912,7 +9952,7 @@ class $79ea6270f0a90256$export$2e2bcd8739ae039 extends (0, $7b226e6bbeadedeb$exp
                      if (markIndex === -1) return false;
                      // search backward for a base glyph
                      let baseGlyphIndex = this.glyphIterator.index;
@@ -393,7 +450,7 @@ index 851b2d2bbcae17e91f9f2468f61112ee2dc8fbd8..6f43232e9fc77eac10d7a84f1bde2ace
                      if (baseGlyphIndex < 0) return false;
                      let baseIndex = this.coverageIndex(table.baseCoverage, this.glyphs[baseGlyphIndex].id);
                      if (baseIndex === -1) return false;
-@@ -9975,6 +10007,15 @@ class $79ea6270f0a90256$export$2e2bcd8739ae039 extends (0, $7b226e6bbeadedeb$exp
+@@ -9975,6 +10015,15 @@ class $79ea6270f0a90256$export$2e2bcd8739ae039 extends (0, $7b226e6bbeadedeb$exp
                  throw new Error(`Unsupported GPOS table: ${lookupType}`);
          }
      }
@@ -410,7 +467,7 @@ index 851b2d2bbcae17e91f9f2468f61112ee2dc8fbd8..6f43232e9fc77eac10d7a84f1bde2ace
          let baseCoords = this.getAnchor(baseAnchor);
          let markCoords = this.getAnchor(markRecord.markAnchor);
 diff --git a/dist/module.mjs b/dist/module.mjs
-index fde88fc3f23e6fff533da842186fee8402cbcde1..11ed944e503d31405325934f7b74db2d5a5e3777 100644
+index fde88fc3f23e6fff533da842186fee8402cbcde1..a1e06532a5bdc7b626500c5802a46ee8279f738f 100644
 --- a/dist/module.mjs
 +++ b/dist/module.mjs
 @@ -7865,8 +7865,21 @@ class $85d408632270248b$export$2e2bcd8739ae039 {
@@ -436,7 +493,7 @@ index fde88fc3f23e6fff533da842186fee8402cbcde1..11ed944e503d31405325934f7b74db2d
      }
      move(dir) {
          this.index += dir;
-@@ -7912,6 +7925,22 @@ const $a83b9c36aaa94fd3$var$DEFAULT_SCRIPTS = [
+@@ -7912,6 +7925,27 @@ const $a83b9c36aaa94fd3$var$DEFAULT_SCRIPTS = [
      'dflt',
      'latn'
  ];
@@ -451,6 +508,11 @@ index fde88fc3f23e6fff533da842186fee8402cbcde1..11ed944e503d31405325934f7b74db2d
 +const nearestLast = (font, backtrack)=>font.placesGlyphs ? [
 +        ...backtrack
 +    ].reverse() : backtrack;
++// pdf.xyz patch: the features whose rules may look at ONE syllable only, as
++// in HarfBuzz. fontkit let them read on into the next one: the rule that
++// joins a short i with the reph of its own letter ran on into the letter
++// after it, and the reph of the second half of "nirman" stood on the first.
++const PER_SYLLABLE = new Set('locl ccmp nukt akhn rphf rkrf pref blwf abvf half pstf vatu cjct cfar init pres abvs blws psts haln'.split(' '));
 +// pdf.xyz patch: the flags a lookup hands its glyph iterator, with the mark
 +// filtering set they refer to.
 +const withMarkFilteringSet = (lookup)=>Object.assign(lookup.flags, {
@@ -459,7 +521,7 @@ index fde88fc3f23e6fff533da842186fee8402cbcde1..11ed944e503d31405325934f7b74db2d
  class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
      findScript(script) {
          if (this.table.scriptList == null) return null;
-@@ -8014,7 +8043,7 @@ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
+@@ -8014,7 +8048,7 @@ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
          this.glyphIterator = new (0, $85d408632270248b$export$2e2bcd8739ae039)(glyphs);
          for (let { feature: feature, lookup: lookup } of lookups){
              this.currentFeature = feature;
@@ -468,7 +530,7 @@ index fde88fc3f23e6fff533da842186fee8402cbcde1..11ed944e503d31405325934f7b74db2d
              while(this.glyphIterator.index < glyphs.length){
                  if (!(feature in this.glyphIterator.cur.features)) {
                      this.glyphIterator.next();
-@@ -8040,7 +8069,7 @@ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
+@@ -8040,7 +8074,7 @@ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
              this.glyphIterator.increment(lookupRecord.sequenceIndex);
              // Get the lookup and setup flags for subtables
              let lookup = this.table.lookupList.get(lookupRecord.lookupListIndex);
@@ -477,7 +539,21 @@ index fde88fc3f23e6fff533da842186fee8402cbcde1..11ed944e503d31405325934f7b74db2d
              // Apply lookup subtables until one matches
              for (let table of lookup.subTables){
                  if (this.applyLookup(lookup.lookupType, table)) break;
-@@ -8139,7 +8168,7 @@ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
+@@ -8064,9 +8098,12 @@ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
+     }
+     match(sequenceIndex, sequence, fn, matched) {
+         let pos = this.glyphIterator.index;
++        // pdf.xyz patch: see PER_SYLLABLE.
++        let first = this.font.placesGlyphs && PER_SYLLABLE.has(this.currentFeature) && this.glyphs[pos] && this.glyphs[pos].shaperInfo;
++        let elsewhere = (glyph)=>first && glyph.shaperInfo && glyph.shaperInfo.syllable !== first.syllable;
+         let glyph = this.glyphIterator.increment(sequenceIndex);
+         let idx = 0;
+-        while(idx < sequence.length && glyph && fn(sequence[idx], glyph)){
++        while(idx < sequence.length && glyph && !elsewhere(glyph) && fn(sequence[idx], glyph)){
+             if (matched) matched.push(this.glyphIterator.index);
+             idx++;
+             glyph = this.glyphIterator.next();
+@@ -8139,7 +8176,7 @@ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
                  if (index === -1) return false;
                  let set = table.chainRuleSets[index];
                  for (let rule of set){
@@ -486,7 +562,7 @@ index fde88fc3f23e6fff533da842186fee8402cbcde1..11ed944e503d31405325934f7b74db2d
                  }
                  break;
              case 2:
-@@ -8148,11 +8177,11 @@ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
+@@ -8148,11 +8185,11 @@ class $a83b9c36aaa94fd3$export$2e2bcd8739ae039 {
                  let rules = table.chainClassSet[index];
                  if (!rules) return false;
                  for (let rule of rules){
@@ -500,7 +576,7 @@ index fde88fc3f23e6fff533da842186fee8402cbcde1..11ed944e503d31405325934f7b74db2d
                  break;
          }
          return false;
-@@ -9380,7 +9409,7 @@ function $7826f90f6f0cecc9$var$finalReordering(font, glyphs, plan) {
+@@ -9380,7 +9417,7 @@ function $7826f90f6f0cecc9$var$finalReordering(font, glyphs, plan) {
              }
          }
          // Apply 'init' to the Left Matra if it's a word start.
@@ -509,7 +585,7 @@ index fde88fc3f23e6fff533da842186fee8402cbcde1..11ed944e503d31405325934f7b74db2d
      }
  }
  function $7826f90f6f0cecc9$var$nextSyllable(glyphs, start) {
-@@ -9742,7 +9771,10 @@ class $0a876c45f1f7c41c$export$2e2bcd8739ae039 extends (0, $a83b9c36aaa94fd3$exp
+@@ -9742,7 +9779,10 @@ class $0a876c45f1f7c41c$export$2e2bcd8739ae039 extends (0, $a83b9c36aaa94fd3$exp
                          //   the new ligature with a component value of 2.
                          //
                          //   This in fact happened to a font...  See https://bugzilla.gnome.org/show_bug.cgi?id=437633
@@ -521,7 +597,7 @@ index fde88fc3f23e6fff533da842186fee8402cbcde1..11ed944e503d31405325934f7b74db2d
                          for(let i = 0; i < matched.length && isMarkLigature; i++)isMarkLigature = this.glyphs[matched[i]].isMark;
                          ligatureGlyph.ligatureID = isMarkLigature ? null : this.ligatureID++;
                          let lastLigID = curGlyph.ligatureID;
-@@ -9895,7 +9927,7 @@ class $c96c93587d49c14d$export$2e2bcd8739ae039 extends (0, $a83b9c36aaa94fd3$exp
+@@ -9895,7 +9935,7 @@ class $c96c93587d49c14d$export$2e2bcd8739ae039 extends (0, $a83b9c36aaa94fd3$exp
                      if (markIndex === -1) return false;
                      // search backward for a base glyph
                      let baseGlyphIndex = this.glyphIterator.index;
@@ -530,7 +606,7 @@ index fde88fc3f23e6fff533da842186fee8402cbcde1..11ed944e503d31405325934f7b74db2d
                      if (baseGlyphIndex < 0) return false;
                      let baseIndex = this.coverageIndex(table.baseCoverage, this.glyphs[baseGlyphIndex].id);
                      if (baseIndex === -1) return false;
-@@ -9958,6 +9990,15 @@ class $c96c93587d49c14d$export$2e2bcd8739ae039 extends (0, $a83b9c36aaa94fd3$exp
+@@ -9958,6 +9998,15 @@ class $c96c93587d49c14d$export$2e2bcd8739ae039 extends (0, $a83b9c36aaa94fd3$exp
                  throw new Error(`Unsupported GPOS table: ${lookupType}`);
          }
      }

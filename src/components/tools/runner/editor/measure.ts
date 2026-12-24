@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { loadPreviewFace } from "@/lib/pdf/unicode-font";
+import { PdfEngineError } from "@/lib/pdf/engine-errors";
 import type { StandardFace } from "@/lib/pdf/font-packs";
 import {
   NOTE_PADDING,
@@ -52,6 +53,11 @@ export interface TextKit {
   styled(obj: TextBoxObject | NoteObject, text?: string): boolean;
   /** Ask for the face `text` needs; resolves when it can be drawn. */
   request(text: string): void;
+  /**
+   * What no shipped face can write in `text` ("Arabic"): the export refuses
+   * it. Null when one can, undefined until `request` has the answer.
+   */
+  refusal(text: string): string | null | undefined;
   /** Ask for a handwriting face (a typed signature's style). */
   requestFace(style: HandwritingStyle): void;
   /** Text height for `objectBounds`. */
@@ -73,6 +79,7 @@ export function useTextKit(): TextKit | null {
   const [version, setVersion] = useState(0);
   // text → pack id (null = no face can draw it, or not needed)
   const packOf = useRef(new Map<string, string | null>());
+  const refused = useRef(new Map<string, string>());
   const pending = useRef(new Set<string>());
   const faces = useRef(new Set<string>());
   const canvas = useRef<CanvasRenderingContext2D | null>(null);
@@ -107,7 +114,10 @@ export function useTextKit(): TextKit | null {
         }
         packOf.current.set(text, face.pack.id);
       })
-      .catch(() => {
+      .catch((err: unknown) => {
+        // A face that did not download is no refusal: Apply asks again.
+        if (err instanceof PdfEngineError && typeof err.cause === "string")
+          refused.current.set(text, err.cause);
         packOf.current.set(text, null);
       })
       .finally(() => {
@@ -180,6 +190,10 @@ export function useTextKit(): TextKit | null {
       version,
       request,
       requestFace,
+      refusal: (text) =>
+        needsUnicodeFace(text) && !packOf.current.has(text)
+          ? undefined
+          : (refused.current.get(text) ?? null),
       metrics: STANDARD_FACES.map((face) => standard(face)),
       layout,
       height: (obj) => layout(obj).height,

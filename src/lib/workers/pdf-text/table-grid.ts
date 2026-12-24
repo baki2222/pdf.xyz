@@ -37,7 +37,7 @@ export const MAX_TABLE_CELLS = 10_000;
 export const MAX_TABLE_CELLS_PER_PAGE = 20_000;
 /**
  * Grid SLOTS (rows x columns, the empty ones included) one page may write.
- * An empty slot still costs its `w:tc` (about 70 bytes, stored), so a sparse
+ * An empty slot still costs its `w:tc` (about 170 bytes, stored), so a sparse
  * grid is bounded by slots, not by cells.
  *
  * Measured 2026-11-15 on the dev host, medians of 3 alternating with the
@@ -47,6 +47,12 @@ export const MAX_TABLE_CELLS_PER_PAGE = 20_000;
  * — 1.47x the time, far inside #318's exit bound (2x AND +5 s, or 2x AND
  * +300 MB). The file: 2,387,573 bytes against 1,284,055 (document.xml is
  * STORED, #318 Open 5), about 55 bytes more per cell.
+ *
+ * Measured again 2026-12-23, when every cell began to name its spacing and
+ * every column to be measured against its text: one run each, the better of
+ * two, 434 ms against 223 ms, +205 MB against +152 MB, and 4,047,908 bytes
+ * against 1,284,055, about 138 bytes more per cell. A file too large for the
+ * delivery limit is still written with its tables as tabbed rows.
  */
 export const MAX_TABLE_SLOTS_PER_PAGE = 20_000;
 /**

@@ -41,6 +41,7 @@ export function FindPanel({
   onChange,
   count,
   reading,
+  unread = 0,
   onStep,
   onReplace,
   onReplaceAll,
@@ -51,6 +52,8 @@ export function FindPanel({
   count: number;
   /** Pages still being read, or 0 when every page's text is in. */
   reading: number;
+  /** Pages a part did not load for: they may have text, and are not searched. */
+  unread?: number;
   onStep: (dir: 1 | -1) => void;
   onReplace: () => void;
   onReplaceAll: () => void;
@@ -189,6 +192,9 @@ export function FindPanel({
           data-find-status=""
         >
           {status}
+          {state.query.length > 0 &&
+            unread > 0 &&
+            `. A part needed to read ${unread} page${unread === 1 ? "" : "s"} did not load, so ${unread === 1 ? "it was" : "they were"} not searched.`}
         </p>
       </div>
     </section>

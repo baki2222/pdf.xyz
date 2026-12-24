@@ -297,7 +297,9 @@ export function CompareOverlay({
     [left, right],
   );
 
-  // One pair, drawn on both sides; a new page or alignment draws again.
+  // One pair, drawn on both sides; a new page or alignment draws again, and
+  // so does "Try again" after a file that could not be drawn.
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (paired === 0) return;
     const controller = new AbortController();
@@ -317,7 +319,7 @@ export function CompareOverlay({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [left.bytes, right.bytes, k, align, paired]);
+  }, [left.bytes, right.bytes, k, align, paired, attempt]);
 
   // Unmount (Show the list, Start over) stops a running scan.
   useEffect(() => () => scanAbort.current?.abort(), []);
@@ -650,6 +652,19 @@ export function CompareOverlay({
           ))}
           {claim && <li className="text-fg">{claim}</li>}
         </ul>
+      )}
+      {!loading && page?.result.refused && (
+        <button
+          type="button"
+          onClick={() => {
+            setPage(null);
+            setAttempt((n) => n + 1);
+          }}
+          className={VIEW_BUTTON}
+          style={{ alignSelf: "flex-start" }}
+        >
+          Try again
+        </button>
       )}
 
       {checked?.planes && (

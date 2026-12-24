@@ -421,7 +421,15 @@ describe("PDF to Word: the DOCX is the page's sentence", () => {
     expect(await richContentIn(await JSZip.loadAsync(table))).toEqual([
       "<w:tbl",
       "<w:rPr",
+      // Since 2026-12-23: a cell's own spacing and side, in the cell.
+      "<w:pPr",
     ]);
+    // In the cells, and on the empty paragraph after the last table: no
+    // paragraph with words outside a table names a layout of its own.
+    const outside = (
+      await part(await JSZip.loadAsync(table), "word/document.xml")
+    ).replace(/<w:tbl>[\s\S]*?<\/w:tbl>/g, "");
+    expect(outside).not.toMatch(/<w:pPr>(?:(?!<\/w:p>)[\s\S])*<w:t[ >]/);
     expect(PDF_TO_WORD_KEEPS).toContain(
       "Each word keeps its bold, italics, size and color where they can be matched",
     );
@@ -460,6 +468,46 @@ describe("PDF to Word: the DOCX is the page's sentence", () => {
       240, 150,
     ]);
     expect(answer("pdf-to-word", /keep/i)).toContain(PDF_TO_WORD_KEEPS);
+  });
+
+  /*
+   * Since 2026-12-23 a table wider than the Word page has its letters made
+   * smaller (`docx-table-columns.ts`), so "each word keeps its … size" is
+   * true only with that exception beside it. Two guide paragraphs said it
+   * without. The paragraphs are discovered: every string of every guide.
+   */
+  it("every guide paragraph that says words keep their size in Word names the table whose letters come out smaller", () => {
+    const strings = (value: unknown): string[] =>
+      typeof value === "string"
+        ? [value]
+        : value !== null && typeof value === "object"
+          ? Object.values(value).flatMap(strings)
+          : [];
+    const claims = guides
+      .flatMap((guide) => strings(guide))
+      .filter((text) =>
+        /\beach word(?:'s| keeps its| keeping its) bold, italics, size/i.test(
+          text,
+        ),
+      );
+    expect(claims.length).toBeGreaterThanOrEqual(4);
+    for (const text of claims)
+      expect(text).toContain(
+        "The letters of a table too wide for the Word page can come out smaller.",
+      );
+  });
+
+  it("the tables answer claims the right side only for figures in a column of their own: a cell two columns share is not right-aligned", () => {
+    const text = answer("pdf-to-word", /tables/i);
+    expect(text).toContain(
+      "Figures in a column of their own that share a right edge in the PDF are right-aligned in Word, ",
+    );
+    // Both edges line up, and nothing tells which was meant ("figures of one
+    // width, flush at both edges" in docx-table-columns.test.ts).
+    expect(text).toContain(
+      "where they are all of one length, so that their left edges line up too, they can stay left-aligned.",
+    );
+    expect(text).not.toContain("Figures that share a right edge");
   });
 
   /*

@@ -482,7 +482,7 @@ describe("provesDocxTableWraps (#28 slice 3)", () => {
   it("NEGATIVE (i): a file Word could refuse (table properties out of schema order) fails on the STRUCTURE", async () => {
     const disordered = editedAfter((xml) =>
       xml.replace(
-        /<w:tblPr>(<w:tblW [^>]*\/>)(<w:tblBorders>.*?<\/w:tblBorders>)/,
+        /<w:tblPr>(<w:tblW [^>]*\/><w:tblInd [^>]*\/>)(<w:tblBorders>.*?<\/w:tblBorders>)/,
         "<w:tblPr>$2$1",
       ),
     );

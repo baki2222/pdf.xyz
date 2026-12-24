@@ -3,6 +3,7 @@ import { drawRasterImage, embedRasterImage } from "./raster-image";
 import { PdfEngineError, loadPdf } from "./engine";
 import { outputName } from "./files";
 import { displayedPageSize, visiblePageFrame } from "./page-frame";
+import { pageUnit } from "./redact-unit";
 import { parsePageList } from "./ranges";
 // Types only: the rasterizer loads when a redaction runs (below), not with
 // Redact PDF's page.
@@ -301,9 +302,9 @@ export function pageSizeForRaster(
  * box by `canvas / pageWidth` with pdf.js's width. So it reads the page as
  * pdf.js does: the visible frame ({@link visiblePageFrame}: boxes
  * normalized, a zero-area box replaced as pdf.js replaces it, `/Rotate`
- * read as the viewer applies it), times the page's `/UserUnit`, which
- * pdf.js's viewport multiplies in (`scale *= userUnit`; a positive number,
- * else 1 — `Page.userUnit`).
+ * read as the viewer applies it), times the page's `/UserUnit`
+ * ({@link pageUnit}), which pdf.js's viewport multiplies in. Find's boxes and
+ * "Remove text under boxes" are in the same points.
  *
  * HISTORY (hostile matrix CO-04, CO-05): this read pdf-lib's raw CropBox.
  * Under `/UserUnit 2` a whole-page box covered a QUARTER of the raster and
@@ -313,14 +314,12 @@ export function pageSizeForRaster(
 export async function getRedactPageSizes(
   bytes: Uint8Array,
 ): Promise<PageSize[]> {
-  const { PDFName, PDFNumber } = await loadPdfLib();
+  const lib = await loadPdfLib();
   const doc = await loadPdf(bytes);
   return doc.getPages().map((page) => {
     const { width, height } = visiblePageFrame(page);
-    const raw = page.node.lookup(PDFName.of("UserUnit"));
-    const unit = raw instanceof PDFNumber ? raw.asNumber() : 1;
-    const scale = Number.isFinite(unit) && unit > 0 ? unit : 1;
-    return { width: width * scale, height: height * scale };
+    const unit = pageUnit(lib, page);
+    return { width: width * unit, height: height * unit };
   });
 }
 

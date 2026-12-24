@@ -157,6 +157,8 @@ export interface SearchTally {
   total: number;
   /** Pages with no selectable text: not searched, because there is nothing to search. */
   pagesWithoutText: number;
+  /** Pages a part did not load for: they may have text, and were not searched. */
+  pagesUnread?: number;
   /** Pages whose text layer stopped at the item cap (their later text unsearched). */
   pagesCapped: number;
   /** The search stopped at {@link VIEWER_MAX_MATCHES}. */
@@ -192,6 +194,11 @@ export function searchStatus(t: SearchTally): string {
   if (t.pagesWithoutText > 0) {
     parts.push(
       `${plural(t.pagesWithoutText, "page")} ${t.pagesWithoutText === 1 ? "has" : "have"} no selectable text, so ${t.pagesWithoutText === 1 ? "it was" : "they were"} not searched.`,
+    );
+  }
+  if (t.pagesUnread) {
+    parts.push(
+      `A part needed to read ${plural(t.pagesUnread, "page")} did not load, so ${t.pagesUnread === 1 ? "it was" : "they were"} not searched. Check your connection and search again.`,
     );
   }
   if (t.pagesCapped > 0) {

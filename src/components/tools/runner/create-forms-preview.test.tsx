@@ -24,7 +24,7 @@
  */
 import type { ReactNode } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PDFDocument, degrees } from "pdf-lib";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { dropSheetsLive } from "@/tests/drop-sheets-live";
@@ -467,3 +467,23 @@ describe(
     });
   },
 );
+
+it("a page that could not be drawn is drawn by Try again", async () => {
+  const works = pageImageDeps.renderer;
+  pageImageDeps.renderer = async () => {
+    throw new Error("a part of pdf.js did not arrive");
+  };
+  const el = await openBuilder([[612, 792]]);
+  const again = await screen.findByRole("button", { name: "Try again" });
+  expect(again.closest("figcaption")!.textContent).toContain(
+    "The page itself could not be drawn",
+  );
+  expect(el.querySelector("img")).toBeNull();
+  pageImageDeps.renderer = works;
+  again.focus();
+  fireEvent.click(again);
+  await vi.waitFor(() => expect(el.querySelector("img")).not.toBeNull());
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  // The button is gone, and the focus is still at the preview.
+  expect(document.activeElement?.tagName).toBe("FIGCAPTION");
+});

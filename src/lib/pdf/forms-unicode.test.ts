@@ -12,11 +12,15 @@ import {
   decodePDFRawStream,
 } from "pdf-lib";
 import { describe, expect, it } from "vitest";
+import { guides } from "@/lib/guides";
 import { toolContent } from "@/lib/tools/content";
+import { tools } from "@/lib/tools/catalog";
+import { FACTS_SLUGS, toolFacts, toolFaq } from "@/lib/tools/tool-facts";
 import { renderPdfPages, type RenderedPage } from "@/tests/pdf-render";
 import { flattenPdf } from "./flatten";
 import { applyFormValues } from "./forms";
-import { assertFormFieldTextDrawable, embedDrawingFont } from "./unicode-font";
+import { drawnGlyphIds, toUnicodeMap } from "@/tests/unicode-fonts";
+import { assertFormFieldTextDrawable } from "./unicode-font";
 
 /**
  * Audit fill-forms#6 (2026-11-06, re-measured 2026-11-22): a field value
@@ -362,49 +366,98 @@ describe("a form flagged /NeedAppearances (review finding 2)", () => {
 
 /**
  * INVERTED 2026-12-23 (audit fill-forms#6). From 2026-11-28 this pinned a
- * limit: the shaper asks for some Bengali marks to be moved, pdf-lib drew
- * every glyph at its plain advance, and the FAQ said so in words. The engine
- * draws the offsets now, so the relationship is pinned the other way round:
- * the stream carries positioning, and the page no longer states the limit.
- * Where each glyph lands is form-field-text.test.ts's subject.
+ * limit: the shaper asks for some Bengali marks to be moved, and every glyph
+ * was drawn at its plain advance. Fill Forms drew the offsets first, and the
+ * same day Flatten PDF, whose page then said the parts land under the wrong
+ * letter. A joined letter is one glyph now (cluster-glyphs.test.ts), so
+ * neither page states a limit.
  */
-describe("joined letters: the engine draws the offsets the shaper asks for", () => {
-  const SHIPPED =
-    "In scripts that join letters, such as Bengali and Devanagari, some joined letters may be drawn with a mark slightly out of place.";
-  const LIMIT = /mark slightly out of place/;
+describe("joined letters: drawn where the shaper puts them, and no page says otherwise", () => {
+  const SHIPPED = [
+    "In scripts that join letters, such as Bengali and Devanagari, some joined letters may be drawn with a mark slightly out of place.",
+    "In Bengali, parts of some joined letters can land under the wrong letter, so check the result; in Devanagari a mark may sit slightly out of place.",
+  ];
+  /**
+   * The SHAPE of that claim in one sentence: joined letters or their marks,
+   * and a wrong place or form. "In the wrong order" is another claim, about
+   * text copied OUT of other programs' files, and that one is true.
+   */
+  const PARTS = /\b(joined|conjuncts?|vowel signs?|(?<!order )marks?)\b/i;
+  const AMISS =
+    /out of place|misplaced|misdrawn|\bshift(s|ed)?\b|\bwrong(ly)?\b(?! order)|\bincorrect(ly)?\b|\boverlap/i;
+  const LETTERS = /\b(letters?|Bengali|Bangla|Devanagari|Hindi|scripts?)\b/i;
+  const statesLimit = (sentence: string) =>
+    PARTS.test(sentence) && AMISS.test(sentence) && LETTERS.test(sentence);
+  /** Every sentence anywhere in `copy`. */
+  const sentences = (copy: unknown): string[] =>
+    typeof copy === "string"
+      ? copy.split(/(?<=[.!?])\s+/)
+      : copy && typeof copy === "object"
+        ? Object.values(copy).flatMap(sentences)
+        : [];
+  const WORD = String.fromCodePoint(0x997, 0x9cd, 0x9b0, 0x9be, 0x9ae);
 
-  it("the shaper asks for offsets, the stream draws them, and the FAQ states no such limit", async () => {
-    const word = "রবীন্দ্রনাথ";
-    const scratch = await PDFDocument.create();
-    const face = await embedDrawingFont(scratch, [word]);
-    const shaper = (
-      face as unknown as {
-        embedder: {
-          font: {
-            layout(t: string): {
-              positions: { xOffset: number; yOffset: number }[];
-            };
-          };
-        };
-      }
-    ).embedder.font;
-    const offsets = shaper
-      .layout(word)
-      .positions.filter((p) => p.xOffset !== 0 || p.yOffset !== 0);
-    // Health: the shaper really does want a mark moved in this word.
-    expect(offsets.length).toBeGreaterThan(0);
+  /** What the form drawings of a file show, and in how many strings. */
+  async function shown(bytes: Uint8Array) {
+    const doc = await PDFDocument.load(bytes);
+    const unicode = toUnicodeMap(doc);
+    const ops = doc.context
+      .enumerateIndirectObjects()
+      .flatMap(([, object]) =>
+        object instanceof PDFRawStream &&
+        object.dict.get(PDFName.of("Subtype")) === PDFName.of("Form")
+          ? [new TextDecoder().decode(decodePDFRawStream(object).decode())]
+          : [],
+      )
+      .join("\n");
+    return drawnGlyphIds(ops)
+      .map((id) => unicode.get(id) ?? "")
+      .join("");
+  }
 
-    const result = await applyFormValues(await formPdf(), { bengali: word });
-    const doc = await PDFDocument.load(result.bytes);
-    const widget = doc.getForm().getTextField("bengali").acroField;
-    const normal = widget.getWidgets()[0]!.getAppearances()!
-      .normal as PDFRawStream;
-    const ops = new TextDecoder().decode(decodePDFRawStream(normal).decode());
-    // An adjustment between two strings of one TJ array.
-    expect(ops).toMatch(/\[[^\]]*>\s*-?[\d.]+\s*<[^\]]*\]\s*TJ/);
+  it("Fill Forms and Flatten PDF both show the word as typed", async () => {
+    const filled = await applyFormValues(await formPdf(), { bengali: WORD });
+    expect(await shown(filled.bytes)).toContain(WORD);
 
-    expect(SHIPPED).toMatch(LIMIT);
-    expect(JSON.stringify(toolContent["fill-forms"])).not.toMatch(LIMIT);
+    const doc = await PDFDocument.load(await needAppearancesForm(true));
+    doc
+      .getForm()
+      .getTextField("prior")
+      .acroField.dict.set(PDFName.of("V"), PDFHexString.fromText(WORD));
+    const flat = await flattenPdf(
+      await doc.save({ updateFieldAppearances: false }),
+    );
+    expect(flat.skipped).toEqual([]);
+    expect(await shown(flat.bytes)).toContain(WORD);
+  });
+
+  it("no page, fact or guide states the old limit, in any words", () => {
+    for (const sentence of [
+      ...SHIPPED,
+      // Never shipped: the words that walked past the first pattern.
+      "Some joined Bengali letters can be drawn wrong.",
+      "In Hindi a vowel sign may be shifted.",
+    ])
+      expect(statesLimit(sentence), sentence).toBe(true);
+    expect(
+      statesLimit("In some viewers, vowel signs come out in the wrong order."),
+    ).toBe(false);
+    for (const slug of ["fill-forms", "flatten-pdf"] as const)
+      expect(JSON.stringify(toolContent[slug])).toContain("Bengali");
+    const copy = {
+      tools: toolContent,
+      facts: FACTS_SLUGS.map((slug) => toolFacts(slug)),
+      faqs: tools.map((tool) => toolFaq(tool)),
+      guides,
+    };
+    for (const part of Object.values(copy))
+      expect(sentences(part).length).toBeGreaterThan(100);
+    // One sentence is about reading other programs' files, and is true.
+    expect(sentences(copy).filter(statesLimit)).toEqual([
+      expect.stringMatching(
+        /^Many Bangla PDFs, .* store letters in the order they are drawn/,
+      ),
+    ]);
   });
 });
 

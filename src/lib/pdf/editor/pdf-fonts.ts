@@ -24,6 +24,8 @@ import {
 export interface FontInfo {
   /** `/BaseFont` without a subset tag (`ABCDEF+`). */
   baseFont: string;
+  /** What pdf.js calls the font: two of one name draw one piece of text. */
+  itemName: string;
   subset: boolean;
   embedded: boolean;
   type0: boolean;
@@ -41,12 +43,54 @@ export interface FontInfo {
   /** Advance per unit of font size (glyph width ÷ 1000, or via `/FontMatrix`). */
   width(code: number): number;
   unicode(code: number): string | undefined;
-  /** The code that draws `ch`, from the same table, or undefined. */
+  /**
+   * A code the font's TABLE gives for `ch`, or undefined. The table may give
+   * several, and only the page says which one it draws: ask `writableCodes`
+   * (`content-edit.ts`) for the code to write.
+   */
   encodeChar(ch: string): number | undefined;
   /** Bytes a code is written with. */
   codeBytes(code: number): number[];
+  /**
+   * Does the embedded font draw nothing at all for a code? Read from the font
+   * file, for composite TrueType fonts; false for any other.
+   */
+  drawsNothing(code: number): boolean;
   /** The indirect font object, when it is one. */
   ref: PDFRef | undefined;
+}
+
+/**
+ * Which glyphs of a TrueType file have no outline: those whose data is zero
+ * bytes long in `loca`. Undefined for a file that cannot be read so far.
+ */
+function emptyOutlines(
+  file: Uint8Array,
+): ((glyph: number) => boolean) | undefined {
+  const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
+  const tables = new Map<string, { at: number; length: number }>();
+  if (file.length < 12) return undefined;
+  const count = view.getUint16(4);
+  if (file.length < 12 + count * 16) return undefined;
+  for (let i = 0; i < count; i++) {
+    const entry = 12 + i * 16;
+    const tag = String.fromCharCode(...file.subarray(entry, entry + 4));
+    const at = view.getUint32(entry + 8);
+    const length = view.getUint32(entry + 12);
+    if (at + length <= file.length) tables.set(tag, { at, length });
+  }
+  const head = tables.get("head");
+  const loca = tables.get("loca");
+  if (!head || head.length < 52 || !loca || !tables.has("glyf"))
+    return undefined;
+  const wide = view.getInt16(head.at + 50) !== 0;
+  const step = wide ? 4 : 2;
+  const offset = (glyph: number) =>
+    wide
+      ? view.getUint32(loca.at + glyph * step)
+      : view.getUint16(loca.at + glyph * step);
+  return (glyph) =>
+    (glyph + 2) * step <= loca.length && offset(glyph) === offset(glyph + 1);
 }
 
 /** pdf-lib's WinAnsi table, inverted: code → unicode + glyph name. */
@@ -109,6 +153,24 @@ function standardName(base: string): string | null {
   if (n.startsWith("symbol")) return "Symbol";
   if (n.startsWith("zapfdingbats")) return "ZapfDingbats";
   return null;
+}
+
+/**
+ * The name `translateFont` of pdf.js (6.2.108) gives a font. A Type 3 font has
+ * no `/BaseFont`, so all of them are called "Type3" unless a descriptor says
+ * otherwise. For the rest the descriptor's name wins, unless it is the
+ * beginning of the font's own, or a name nobody knows beside one that is known.
+ */
+function nameInPdfjs(
+  type3: boolean,
+  base: string | undefined,
+  described: string | undefined,
+): string {
+  if (type3) return described ?? "Type3";
+  if (!described || base?.startsWith(described)) return base ?? "";
+  return base && !standardName(described) && standardName(base)
+    ? base
+    : described;
 }
 
 /** Decode any stream pdf-lib holds to its bytes. */
@@ -281,6 +343,11 @@ export function loadFontFrom(
   const fontWeight = descriptor
     ? numOf(get(descriptor, "FontWeight"), 400)
     : 400;
+  const itemName = nameInPdfjs(
+    type3,
+    nameOf(get(descriptorOwner, "BaseFont")),
+    descriptor && nameOf(get(descriptor, "FontName")),
+  );
   let ascent = descriptor ? numOf(get(descriptor, "Ascent"), 0) / 1000 : 0;
   let descent = descriptor ? numOf(get(descriptor, "Descent"), 0) / 1000 : 0;
   if (!(ascent > 0.2 && ascent < 2)) ascent = 0.8;
@@ -296,6 +363,7 @@ export function loadFontFrom(
   let width: FontInfo["width"];
   let codeBytes: FontInfo["codeBytes"] = (code) => [code & 0xff];
   let vertical = false;
+  let drawsNothing: FontInfo["drawsNothing"] = () => false;
 
   if (type0) {
     const enc = get(dict, "Encoding");
@@ -357,6 +425,28 @@ export function loadFontFrom(
       }
     }
     width = (code) => (widths.get(cidOf(code)) ?? dw) / 1000;
+    const file = descriptor ? get(descriptor, "FontFile2") : undefined;
+    const map = descendant ? get(descendant, "CIDToGIDMap") : undefined;
+    // Read only when it is asked for: Edit PDF opens a page without it.
+    let empty: ReturnType<typeof emptyOutlines> | null = null;
+    let glyphs: Uint8Array | undefined;
+    if (file instanceof PDFStream)
+      drawsNothing = (code) => {
+        if (empty === null) {
+          try {
+            if (map instanceof PDFStream) glyphs = streamBytes(lib, map);
+            empty = emptyOutlines(streamBytes(lib, file));
+          } catch {
+            // A font file nobody can unpack: nothing is known of its glyphs.
+            empty = undefined;
+          }
+        }
+        const cid = cidOf(code);
+        const glyph = glyphs
+          ? (glyphs[cid * 2] ?? 0) * 256 + (glyphs[cid * 2 + 1] ?? 0)
+          : cid;
+        return empty?.(glyph) ?? false;
+      };
   } else {
     const firstChar = numOf(get(dict, "FirstChar"), 0);
     const widthsObj = get(dict, "Widths");
@@ -420,11 +510,15 @@ export function loadFontFrom(
 
   const reverse = new Map<string, number>();
   for (const [code, text] of unicodeMap) {
+    // Code 0 of a two-byte font is the "no such letter" shape, whatever
+    // character the table names it (Word names it a space).
+    if (type0 && code === 0) continue;
     if (text.length > 0 && !reverse.has(text)) reverse.set(text, code);
   }
 
   const info: FontInfo = {
     baseFont,
+    itemName,
     subset,
     embedded,
     type0,
@@ -440,6 +534,7 @@ export function loadFontFrom(
     unicode: (code) => unicodeMap.get(code),
     encodeChar: (ch) => reverse.get(ch),
     codeBytes,
+    drawsNothing,
     ref,
   };
   fontCache.set(resolved, info);

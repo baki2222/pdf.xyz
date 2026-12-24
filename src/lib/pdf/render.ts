@@ -130,6 +130,7 @@ export async function createThumbnailRenderer(
     } catch {
       return null; // Can't even fetch the page — keep the placeholder.
     }
+    if (signal?.aborted) return null;
 
     let task: { promise: Promise<void>; cancel: () => void } | null = null;
     const onAbort = () => task?.cancel();
@@ -199,6 +200,8 @@ export async function createThumbnailRenderer(
         : { index, url, width, height, note };
     } catch (err) {
       if (signal?.aborted || isRenderingCancelled(pdfjs, err)) return null;
+      // Not this page's fault, and worth another try: the caller says so.
+      guard.rethrowPartMissing(err);
       return null; // Any other per-page failure: fall back to the placeholder.
     } finally {
       if (signal) signal.removeEventListener("abort", onAbort);
@@ -233,6 +236,11 @@ export interface OpenThumbnailsOptions {
   onThumbnail: (thumb: Thumbnail) => void;
   /** Every eager page was tried: one that failed does not hold this back. */
   onEagerDone: () => void;
+  /**
+   * A page is left out because a part did not arrive. Said at once: each page
+   * after it may wait for the part too, a second at a time.
+   */
+  onMissing: () => void;
   /** Opens the document in place of `createThumbnailRenderer`, for a test. */
   open?: typeof createThumbnailRenderer;
 }
@@ -244,7 +252,11 @@ export interface OpenThumbnailsOptions {
  * and not in the hook so that no page's first load carries it.
  *
  * Rejects when the document does not open, with `asked` untouched, so another
- * pass can serve what this one was asked for.
+ * pass can serve what this one was asked for. The drawing itself rejects, after
+ * every page it could draw, when a part pdf.js needs did not arrive: those
+ * pages are asked for again, so calling it once more is the next try. Called
+ * with `again` while it is drawing, it puts them back into that pass, and the
+ * page being drawn too if that one fails: it began before the next try.
  */
 export async function openThumbnails(
   bytes: Uint8Array,
@@ -256,9 +268,10 @@ export async function openThumbnails(
     signal,
     onThumbnail,
     onEagerDone,
+    onMissing,
     open,
   }: OpenThumbnailsOptions,
-): Promise<() => Promise<void>> {
+): Promise<(again?: boolean) => Promise<void>> {
   const nothing = async () => {};
   if (signal.aborted) return nothing;
   const base = {
@@ -281,30 +294,55 @@ export async function openThumbnails(
 
   const claimed = new Set<number>();
   let eager = 0;
-  let drawing = false;
-  return async () => {
-    if (drawing) return;
-    drawing = true;
-    try {
-      while (!signal.aborted && (eager < eagerCount || asked.length > 0)) {
-        const isEager = eager < eagerCount;
-        const index = isEager
-          ? eager++
-          : (newestFirst ? asked.pop() : asked.shift())!;
-        if (!Number.isInteger(index) || index < 0 || index >= total) continue;
-        if (claimed.has(index)) continue;
-        claimed.add(index);
-        const thumb = await renderer.renderPage(index);
-        if (thumb && signal.aborted) URL.revokeObjectURL(thumb.url);
-        else if (thumb) {
-          urls.push(thumb.url);
-          onThumbnail(thumb);
+  let missing: { pages: number[]; error: unknown } | null = null;
+  let current = -1;
+  let stale = -1;
+  const askAgain = () => {
+    asked.push(...(missing?.pages ?? []));
+    missing = null;
+  };
+  const pass = async () => {
+    while (!signal.aborted && (eager < eagerCount || asked.length > 0)) {
+      const isEager = eager < eagerCount;
+      const index = isEager
+        ? eager++
+        : (newestFirst ? asked.pop() : asked.shift())!;
+      if (!Number.isInteger(index) || index < 0 || index >= total) continue;
+      if (claimed.has(index)) continue;
+      claimed.add(index);
+      current = index;
+      const thumb = await renderer.renderPage(index).catch((error: unknown) => {
+        claimed.delete(index);
+        if (stale === index) asked.push(index);
+        else {
+          missing = { pages: [...(missing?.pages ?? []), index], error };
+          if (!signal.aborted) onMissing();
         }
-        if (isEager && eager === eagerCount && !signal.aborted) onEagerDone();
+        return null;
+      });
+      current = stale = -1;
+      if (thumb && signal.aborted) URL.revokeObjectURL(thumb.url);
+      else if (thumb) {
+        urls.push(thumb.url);
+        onThumbnail(thumb);
       }
-    } finally {
-      drawing = false;
+      if (isEager && eager === eagerCount && !signal.aborted && !missing)
+        onEagerDone();
     }
+    const failed = missing as { error: unknown } | null;
+    if (failed && !signal.aborted) {
+      askAgain();
+      throw failed.error;
+    }
+  };
+  // One pass at a time: whoever asks during one waits for its outcome.
+  let drawing: Promise<void> | null = null;
+  return (again) => {
+    if (again) {
+      stale = current;
+      askAgain();
+    }
+    return (drawing ??= pass().finally(() => (drawing = null)));
   };
 }
 
@@ -710,6 +748,9 @@ export async function capturePdfPages<T>(
         // Inside the try: a page object pdf.js cannot read is a failed PAGE,
         // reported like a failed render, not a failed document.
         page = await doc.getPage(i + 1);
+        // Cancelled meanwhile: there was no task yet for `onAbort` to stop,
+        // and one that starts now may wait for a part that never comes.
+        if (signal?.aborted) break;
         // Render at the page's embedded rotation (the default viewport rotation)
         // so the exported image matches the page as it is displayed.
         const base = page.getViewport({ scale: 1 });
@@ -789,6 +830,9 @@ export async function capturePdfPages<T>(
         // skip-and-note branch and the plain-Error wrapping, so a batch's
         // `batchHalt` can see it and stop.
         if (err instanceof RangeError) throw err;
+        // Nor is a map or a decoder that did not arrive: no file is made
+        // with the page left out, and the next run asks for the part again.
+        guard.rethrowPartMissing(err);
         const message = `Page ${i + 1} could not be rendered.`;
         if (!onPageFailed) throw new Error(message);
         onPageFailed({ index: i, message });

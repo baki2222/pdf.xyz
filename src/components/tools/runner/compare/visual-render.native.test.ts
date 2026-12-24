@@ -10,7 +10,11 @@ import {
   rgb,
   type PDFPage,
 } from "pdf-lib";
-import { embedDrawingFont } from "@/lib/pdf/unicode-font";
+import {
+  defaultFontkitModuleSource,
+  embedDrawingFont,
+  setFontkitModuleSource,
+} from "@/lib/pdf/unicode-font";
 import { drawRasterImage, embedRasterImage } from "@/lib/pdf/raster-image";
 import { TOLERANCE, type Plane } from "@/lib/pdf/compare/visual-diff";
 import { extractLegacy } from "@/tests/compare-fixtures";
@@ -464,5 +468,58 @@ describe("the Overlay on real PDFs", { timeout: 30_000 }, () => {
       2000,
     );
     expect(c.right.pageWidth).toBeCloseTo(842, 0);
+  });
+});
+
+/**
+ * The PICTURE of a line that mixes scripts (2026-12-23): "Name: " and a
+ * Bengali word drawn as one text, against the same two drawn as two texts side
+ * by side, where the word is certainly shaped by its own rules.
+ * `fontkit-by-script.test.ts` compares the glyphs; this compares the ink. It
+ * stands here, not in a file of its own, for the pdf.js setup above.
+ */
+describe("a line of two scripts, drawn", { timeout: 30_000 }, () => {
+  afterEach(() => {
+    setFontkitModuleSource(defaultFontkitModuleSource());
+  });
+
+  /** `parts` drawn one after the other on one line. */
+  const lineOf = (parts: readonly string[]) =>
+    onePage(async (doc) => {
+      const font = await embedDrawingFont(doc, parts);
+      const page = doc.addPage([420, 120]);
+      let x = 20;
+      for (const part of parts) {
+        page.drawText(part, { x, y: 50, size: 32, font });
+        x += font.widthOfTextAtSize(part, 32);
+      }
+    });
+
+  const LINES: readonly (readonly [string, string])[] = [
+    ["Name: ", "লিখি নির্দেশ"],
+    ["নির্দেশিকা (", "guide) 5"],
+    ["Name: ", "हिन्दी निर्देश"],
+    ["Имя: ", "मिठाई शर्मि"],
+  ];
+
+  it.each(LINES)("%s%s: the picture of its parts", async (...parts) => {
+    const { o } = await pair(
+      await lineOf([parts.join("")]),
+      await lineOf(parts),
+    );
+    const c = checked(o);
+    expect(inkOf(c.planes!.right)).toBeGreaterThan(500);
+    expect(c.diff.regions).toHaveLength(0);
+  });
+
+  it("control: the package alone draws another picture", async () => {
+    setFontkitModuleSource(() => import("fontkit") as never);
+    for (const parts of LINES.filter(([first]) => first.endsWith(": "))) {
+      const { o } = await pair(
+        await lineOf([parts.join("")]),
+        await lineOf(parts),
+      );
+      expect(checked(o).diff.regions.length, parts.join("")).toBeGreaterThan(0);
+    }
   });
 });

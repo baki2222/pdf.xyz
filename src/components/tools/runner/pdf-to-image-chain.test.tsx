@@ -758,6 +758,30 @@ describe("a failed page without onPageFailed still rejects (Redact, Grayscale)",
     ).rejects.toThrow("Page 3 could not be rendered.");
   }, 30_000);
 
+  it("a Cancel while the page is fetched starts no drawing (it may never end)", async () => {
+    const cancel = new AbortController();
+    const { getPage } = docProto;
+    const render = vi.spyOn(pageProto, "render");
+    vi.spyOn(docProto, "getPage").mockImplementation(async function (
+      this: unknown,
+      number: number,
+    ) {
+      const page = await getPage.call(this, number);
+      cancel.abort();
+      return page;
+    });
+    const { signal } = cancel;
+    const bytes = await fourPages();
+    const pages = await capturePdfPages(bytes, {
+      dpi: 72,
+      capture: captureWidth,
+      signal,
+    });
+    expect(signal.aborted).toBe(true);
+    expect(pages).toEqual([]);
+    expect(render).not.toHaveBeenCalled();
+  }, 30_000);
+
   it("capturePdfPages rejects when page 3's page object cannot be read", async () => {
     failGetPage(3);
     await expect(

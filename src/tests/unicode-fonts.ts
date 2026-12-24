@@ -84,7 +84,7 @@ function rawBytes(stream: PDFRawStream): Uint8Array {
 }
 
 /** Every page content stream in the document, decompressed and concatenated. */
-function contentStreamText(doc: PDFDocument): string {
+export function contentStreamText(doc: PDFDocument): string {
   const chunks: string[] = [];
   for (const page of doc.getPages()) {
     const contents = page.node.get(PDFName.of("Contents"));
@@ -276,6 +276,10 @@ function utf16beToString(hex: string): string {
   return out;
 }
 
+/** "text before|text": a mark after a letter, or a letter after a hasant. */
+const CONTINUES_A_LETTER =
+  /^[^|]*[^\s|]\|[\p{M}\u200c\u200d]|[\u094d\u09cd]\u200d?\|\p{L}/u;
+
 export interface GlyphProof {
   /** Glyph ids referenced by the page content, in order. */
   readonly glyphIds: number[];
@@ -288,7 +292,10 @@ export interface GlyphProof {
   /**
    * Referenced ids with no drawing commands whose `/ToUnicode` text is NOT
    * whitespace — i.e. blanks that should have been letters. A space is
-   * legitimately empty and is not counted here.
+   * legitimately empty and is not counted here. Nor is a glyph that only goes
+   * on spelling a joined letter an earlier glyph drew (`cluster-glyphs.ts`):
+   * its text is a mark, or stands after a hasant. The glyph that opens the
+   * letter is always held to having ink.
    */
   readonly emptyOutlineIds: number[];
   /** Referenced ids absent from `/ToUnicode`: drawn but not copy-pasteable. */
@@ -331,8 +338,11 @@ export async function proveGlyphs(bytes: Uint8Array): Promise<GlyphProof> {
   const emptyOutlineIds: number[] = [];
   const untranslatableIds: number[] = [];
   let outlineCommands = 0;
+  let before = "";
   for (const id of glyphIds) {
     const text = unicode.get(id);
+    const continues = CONTINUES_A_LETTER.test(`${before}|${text ?? ""}`);
+    before = text ?? "";
     if (text === undefined) untranslatableIds.push(id);
     if (id === 0) {
       notdefIds.push(id);
@@ -348,7 +358,8 @@ export async function proveGlyphs(bytes: Uint8Array): Promise<GlyphProof> {
     // A space is legitimately empty. Anything else that draws nothing is a
     // character the reader will not see.
     const isBlankByDesign = text !== undefined && text.trim() === "";
-    if (commands === 0 && !isBlankByDesign) emptyOutlineIds.push(id);
+    if (commands === 0 && !isBlankByDesign && !continues)
+      emptyOutlineIds.push(id);
     outlineCommands += commands;
   }
   return {

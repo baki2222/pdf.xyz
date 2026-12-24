@@ -310,13 +310,25 @@ export function ExtractionResult({
           </div>
         </div>
         {skipped.length > 0 && <SkippedNote skipped={skipped} />}
-        <button
-          type="button"
-          onClick={onStartOver}
-          className="text-muted hover:text-fg inline-flex items-center gap-1.5 self-start text-xs font-medium transition"
-        >
-          Start over
-        </button>
+        <div className="flex flex-wrap items-center gap-4">
+          {/* A decoder that did not load may load now: the same file again. */}
+          {skipped.some((s) => s.reason.includes("did not load")) && (
+            <button
+              type="button"
+              onClick={onReset}
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              Scan again
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onStartOver}
+            className="text-muted hover:text-fg inline-flex items-center gap-1.5 text-xs font-medium transition"
+          >
+            Start over
+          </button>
+        </div>
       </div>
     );
   }

@@ -9,6 +9,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { PreviewStatus } from "./runner-kit";
+import { PdfPartMissingError } from "@/lib/pdf/part-missing";
 import { openThumbnails, type createThumbnailRenderer } from "@/lib/pdf/render";
 import { thumbnailDeps, usePdfThumbnails } from "./use-pdf-thumbnails";
 
@@ -19,7 +20,17 @@ import { thumbnailDeps, usePdfThumbnails } from "./use-pdf-thumbnails";
  * was opened again. The served board is in `e2e/pdfjs-worker.spec.ts`.
  */
 
-const net = { down: true, opened: 0, closed: 0, order: [] as number[] };
+const net = {
+  down: true,
+  /** Pages a part of pdf.js did not arrive for; the document is open. */
+  missing: [] as number[],
+  /** The page from this one on that takes until `go` is called. */
+  slowFrom: Infinity,
+  go: () => {},
+  opened: 0,
+  closed: 0,
+  order: [] as number[],
+};
 
 /** A document that opens or does not, under the real pass over its pages. */
 const open: typeof createThumbnailRenderer = async () => {
@@ -29,6 +40,11 @@ const open: typeof createThumbnailRenderer = async () => {
     numPages: 5,
     renderPage: async (index) => {
       net.order.push(index);
+      // Whether the part is there is settled as the page begins.
+      const missing = net.missing.includes(index);
+      if (index >= net.slowFrom)
+        await new Promise<void>((resolve) => (net.go = resolve));
+      if (missing) throw new PdfPartMissingError();
       return { index, url: `blob:page-${index}`, width: 1, height: 1 };
     },
     destroy: async () => void (net.closed += 1),
@@ -46,6 +62,8 @@ beforeEach(() => {
   net.down = true;
   net.opened = net.closed = 0;
   net.order = [];
+  net.missing = [];
+  net.slowFrom = Infinity;
   revoked.length = 0;
   URL.revokeObjectURL = (url) => void revoked.push(url);
 });
@@ -133,6 +151,55 @@ describe("previews that failed", () => {
     net.down = false;
     fireEvent.click(second);
     await waitFor(() => expect(drawn()).toEqual(Array(5).fill("drawn")));
+  });
+
+  it("a page whose part did not arrive leaves the others drawn, and is drawn by Try again", async () => {
+    net.down = false;
+    net.missing = [1];
+    show(3);
+    const button = await again();
+    // The board does not claim to be complete, and keeps what it has.
+    expect(drawn()).toEqual(["drawn", "blank", "drawn", "blank", "blank"]);
+    net.missing = [];
+    fireEvent.click(button);
+    await waitFor(() => expect(tile(1).textContent).toBe("drawn"));
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    // Same document, and no page a second time.
+    expect(net.opened).toBe(1);
+    expect(net.order).toEqual([0, 1, 2, 1]);
+    expect(revoked).toEqual([]);
+  });
+
+  it("the board says so at the first such page, and Try again then puts it back into the same pass", async () => {
+    net.down = false;
+    net.missing = [0, 1];
+    net.slowFrom = 1;
+    show(3);
+    const button = await again();
+    // The next page is still being drawn.
+    expect(net.order).toEqual([0, 1]);
+    net.missing = [];
+    net.slowFrom = Infinity;
+    fireEvent.click(button);
+    net.go();
+    await waitFor(() =>
+      expect(drawn().slice(0, 3)).toEqual(["drawn", "drawn", "drawn"]),
+    );
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    // The page that was on its way was not held against the new try.
+    expect(net.order).toEqual([0, 1, 2, 0, 1]);
+  });
+
+  it("so does one asked for by scrolling to it", async () => {
+    net.down = false;
+    net.missing = [4];
+    show(1);
+    await waitFor(() => expect(tile(0).textContent).toBe("drawn"));
+    fireEvent.click(tile(4));
+    const button = await again();
+    net.missing = [];
+    fireEvent.click(button);
+    await waitFor(() => expect(tile(4).textContent).toBe("drawn"));
   });
 
   it("are asked for once when the browser is back online, with the pages asked for meanwhile", async () => {

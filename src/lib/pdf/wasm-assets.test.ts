@@ -246,6 +246,26 @@ describe("every document we open asks for the decoders", () => {
     ]);
   });
 
+  /**
+   * The check on missing parts stands between every caller and pdf.js, so its
+   * own calls hand on the caller's options (`src`): what is asked of them is
+   * that they drop none, not that they name the defaults a second time.
+   */
+  const WRAPPER = "src/lib/pdf/pdfjs-parts.ts";
+  const handsOn = (args: string) =>
+    /^\s*(\{\s*\.\.\.src\b|src: object\s*$)/.test(args) &&
+    !/(wasm|cMap)Url/.test(args);
+
+  it("the wrapper hands every caller's options on", () => {
+    const calls = getDocumentArgs(
+      readFileSync(path.join(process.cwd(), WRAPPER), "utf8"),
+    );
+    expect(calls.length).toBeGreaterThanOrEqual(3);
+    expect(calls.filter((args) => !handsOn(args))).toEqual([]);
+    expect(handsOn("{ data: src }")).toBe(false);
+    expect(handsOn("{ ...src, wasmUrl: undefined }")).toBe(false);
+  });
+
   it("has no getDocument call that builds its own options", () => {
     const offenders: string[] = [];
     let callSites = 0;
@@ -253,6 +273,7 @@ describe("every document we open asks for the decoders", () => {
       const source = readFileSync(file, "utf8");
       for (const args of getDocumentArgs(source)) {
         callSites += 1;
+        if (rel(file) === WRAPPER) continue;
         if (!args.includes("PDFJS_DOCUMENT_DEFAULTS")) {
           offenders.push(
             `${rel(file)}: getDocument(${args.trim()}) does not spread ` +

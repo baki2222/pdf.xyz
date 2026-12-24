@@ -1,5 +1,5 @@
 // @native-canvas
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   PDFArray,
   PDFDict,
@@ -13,7 +13,8 @@ import {
 } from "pdf-lib";
 import { renderPdfPages, regionMean } from "@/tests/pdf-render";
 import { PDFJS_DOCUMENT_DEFAULTS } from "./wasm-assets";
-import { awaitPdfjsDocument } from "./pdfjs";
+import { PdfPartMissingError } from "./part-missing";
+import { awaitPdfjsDocument, loadPdfjs } from "./pdfjs";
 import { exportEditedPdf } from "./editor-export";
 import {
   DEFAULT_TEXT_STYLE,
@@ -132,6 +133,46 @@ const mark = (
 // "SNAP THIS LINE" at y 600 from the bottom, size 20: on the displayed page
 // its run spans about y 172..197 (top-left origin), x 100 onward.
 const OVER_LINE = { x: 90, y: 160, width: 120, height: 50 };
+
+describe("a highlight's text cannot be read while the file is written", () => {
+  let asked = 0;
+  /** pdf.js's page, with its text read failing as `error`. */
+  async function exportWith(error: Error) {
+    const bytes = await page(0, "SNAP THIS LINE");
+    // The build the export itself loads here.
+    const task = (await loadPdfjs()).getDocument({ data: bytes.slice() });
+    const proto = Object.getPrototypeOf(await (await task.promise).getPage(1));
+    await task.destroy();
+    const read = vi.spyOn(proto, "getTextContent").mockRejectedValue(error);
+    try {
+      return await exportEditedPdf(
+        bytes,
+        [mark("m", "highlight", OVER_LINE)],
+        undefined,
+        { markups: "comments" },
+      );
+    } finally {
+      asked = read.mock.calls.length;
+      read.mockRestore();
+    }
+  }
+
+  it("a character map that did not arrive: no file is made", async () => {
+    await expect(exportWith(new PdfPartMissingError())).rejects.toThrow(
+      PdfPartMissingError,
+    );
+    expect(asked).toBe(1);
+  });
+
+  it("control: any other failure keeps the box that was drawn", async () => {
+    const [made] = await annotations(
+      (await exportWith(new Error("bad"))).bytes,
+    );
+    expect(asked).toBe(1);
+    expect(made!.quads).toHaveLength(1);
+    expect(made!.quads[0]!.height).toBeCloseTo(OVER_LINE.height, 0);
+  });
+});
 
 describe("text markup saved as comments", () => {
   it.each(TEXT_MARKUPS.filter((m) => m !== "highlight"))(

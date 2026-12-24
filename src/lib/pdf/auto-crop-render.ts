@@ -173,7 +173,7 @@ export async function detectAutoCrop(
         // Keep only the size of the raster, never its pixels.
         pages.push({ ink, raster: { width, height, data: [] } });
       } catch (err) {
-        if (signal?.aborted) throw err;
+        if (signal?.aborted || guard.isPartMissing(err)) throw err;
         // Unreadable page: left uncropped, and named.
         pages.push(null);
       }
