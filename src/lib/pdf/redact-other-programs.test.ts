@@ -48,9 +48,14 @@ function inked(page: RenderedPage): [number, number][] {
   return out;
 }
 
+/**
+ * The page, in pdf.js's own Helvetica. In the computer's fonts a Hebrew line
+ * is whatever shapes that computer picks, and on Linux that can be none.
+ */
 const draw = async (bytes: Uint8Array): Promise<RenderedPage> => {
   const { width } = (await PDFDocument.load(bytes)).getPage(0).getSize();
-  return (await renderPdfPages(bytes, width * SCALE))[0]!;
+  const own = { standardFonts: true };
+  return (await renderPdfPages(bytes, width * SCALE, own))[0]!;
 };
 
 /** Ink of the page that `rects` do not cover, in the columns [from, to]. */
