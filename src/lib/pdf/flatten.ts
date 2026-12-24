@@ -518,6 +518,8 @@ export async function flattenFormFields(
   // Bengali and leak `WinAnsi cannot encode` out of the redraw.
   assertFormFieldTextDrawable(helveticaTexts);
 
+  const redraw =
+    faces.size > 0 ? (await import("./form-field-text")).redrawFieldIn : null;
   const font = form.getDefaultFont();
   const flattened: string[] = [];
   const skipped: FlattenSkip[] = [];
@@ -539,8 +541,11 @@ export async function flattenFormFields(
       continue;
     }
     try {
-      if (!fieldIsUnseen(field) && field.needsAppearancesUpdate())
-        field.defaultUpdateAppearances(faces.get(field) ?? font);
+      if (!fieldIsUnseen(field) && field.needsAppearancesUpdate()) {
+        const face = faces.get(field);
+        if (!face || !redraw?.(field, face))
+          field.defaultUpdateAppearances(face ?? font);
+      }
     } catch {
       skipped.push({ name, reason: SKIP.undrawable });
       continue;

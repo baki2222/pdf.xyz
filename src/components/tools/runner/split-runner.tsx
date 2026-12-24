@@ -758,7 +758,18 @@ export function SplitEditor({
               Reading the PDF&apos;s text…
             </p>
           )}
-          {textError && <ErrorNote message={textError} />}
+          {textError && (
+            <>
+              <ErrorNote message={textError} />
+              <button
+                type="button"
+                onClick={() => setTextError(null)}
+                className="text-fg min-h-11 self-start text-sm font-semibold underline underline-offset-2"
+              >
+                Try again
+              </button>
+            </>
+          )}
           {textPlan && textPlan.noText.length === pdf.pageCount && (
             <NoSelectableTextNote extra="Then split the recognized copy here." />
           )}

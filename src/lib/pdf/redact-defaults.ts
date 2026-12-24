@@ -44,6 +44,17 @@ export interface RedactionRect {
   width: number;
   /** Box height in points. */
   height: number;
+  /**
+   * The box around the cells of the letters that were found, in the page's own
+   * space and not cut at its edge: set when they are known, and not for an
+   * estimate or a box somebody drew (`redact-find.ts` sets it).
+   */
+  exact?: { x0: number; y0: number; x1: number; y1: number };
+  /**
+   * Set on the box of a line that is not level on the displayed page: it goes
+   * up or down, or at a slant. The box is then as high as the words are long.
+   */
+  runs?: "upright" | "slanted";
 }
 
 /**

@@ -45,8 +45,8 @@ import {
   formatDate,
   type DateFormat,
 } from "@/lib/pdf/editor/quick-fields";
-import { ownFontCovers, substituteLabel } from "@/lib/pdf/editor/runs";
 import { needsUnicodeFace } from "@/lib/pdf/editor/text";
+import { textEditNote } from "./text-edit-note";
 import {
   SIGNATURE_STYLE_LABEL,
   type HandwritingStyle,
@@ -248,6 +248,7 @@ export function PropertiesPanel({
   pageIds = [],
   tool,
   className,
+  refusal,
 }: {
   selection: EditorObject[];
   /** The tool's bucket when nothing is selected. */
@@ -267,6 +268,8 @@ export function PropertiesPanel({
   onStack?: (move: StackMove) => void;
   /** The displayed pages' ids, in order — a link's "go to page" choices. */
   pageIds?: readonly string[];
+  /** See `TextKit.refusal`. */
+  refusal?: (text: string) => string | null | undefined;
   className?: string;
 }) {
   const first = selection[0];
@@ -685,7 +688,7 @@ export function PropertiesPanel({
       )}
 
       {first?.kind === "textedit" && selection.length === 1 && (
-        <TextEditInfo obj={first} />
+        <TextEditInfo obj={first} refused={refusal?.(first.text)} />
       )}
 
       {onStack && selection.length > 0 && kind !== "textedit" && (
@@ -1017,8 +1020,15 @@ function FieldFields({
 }
 
 /** What an edit to existing text will be written in, and what it replaces. */
-function TextEditInfo({ obj }: { obj: TextEditObject }) {
-  const own = ownFontCovers(obj.ownChars, obj.text);
+function TextEditInfo({
+  obj,
+  refused,
+}: {
+  obj: TextEditObject;
+  /** See `TextKit.refusal`. */
+  refused: string | null | undefined;
+}) {
+  const note = textEditNote(obj, obj.text, refused);
   return (
     <div className="flex flex-col gap-1.5 text-xs">
       <p className="text-muted">
@@ -1036,9 +1046,7 @@ function TextEditInfo({ obj }: { obj: TextEditObject }) {
           className="text-muted flex gap-1.5 text-[11px] leading-snug"
         >
           <Info className="mt-0.5 size-3 shrink-0" aria-hidden />
-          {own
-            ? `Written in the text's own font (${obj.fontName}).`
-            : `Font substituted: ${substituteLabel(obj, obj.text)}. The text's own font (${obj.fontName}) doesn't include every character you typed.`}
+          {note.panel}
         </p>
       )}
       <p className="text-muted text-[11px] leading-snug">

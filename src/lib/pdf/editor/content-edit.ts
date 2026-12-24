@@ -17,8 +17,10 @@ import {
   spliceOps,
   type OpReplacement,
 } from "./content-stream";
+import { openedAround, silenced, type TouchedContent } from "./marked-content";
 import {
   allGlyphs,
+  allLetters,
   analyzePage,
   apply,
   boxOf,
@@ -26,13 +28,13 @@ import {
   glyphsInRun,
   invert,
   isVisibleShow,
+  mul,
   type Box,
   type FormUse,
   type GlyphRef,
   type ImageUse,
   type Mat,
   type RunGeometry,
-  type ShownGlyph,
   type StreamAnalysis,
   type TextShow,
 } from "./page-content";
@@ -77,6 +79,33 @@ export interface RedactRequest {
   /** User-space box. */
   box: Box;
   fill: RedactFill;
+  /**
+   * The box around the cells of the letters to take out, whole: a letter goes
+   * when its middle is in it, and one beside them that only leans into it
+   * stays. Without this every letter that meets `box` goes.
+   */
+  exact?: Box;
+}
+
+/**
+ * Does the request take `letter` away? An exact one takes what has its middle in it:
+ * in "AV" the cells of the two overlap, and to find "A" is not to ask for the
+ * "V", which stands outside the black box and was gone all the same.
+ */
+function takes(
+  { box, exact }: RedactRequest,
+  letter: readonly GlyphRef[],
+): boolean {
+  const cells = letter.map((g) => g.show.glyphs[g.index]!.box);
+  if (!exact) return cells.some((cell) => boxesOverlap(box, cell));
+  // A mark of no width is a line at the edge of its letter, and the letter
+  // decides for it.
+  const wide = cells.filter((c) => c.x0 < c.x1 && c.y0 < c.y1);
+  return (wide.length > 0 ? wide : cells).some(({ x0, x1, y0, y1 }) => {
+    const x = (x0 + x1) / 2;
+    const y = (y0 + y1) / 2;
+    return exact.x0 <= x && x <= exact.x1 && exact.y0 <= y && y <= exact.y1;
+  });
 }
 
 /** Decode a JPEG to RGBA pixels (the browser's codec; injected in tests). */
@@ -109,6 +138,8 @@ export interface PageEditOutcome {
   removedGlyphs: number;
   imagesRedacted: number;
   annotationsRemoved: number;
+  /** For {@link silenceStructure}, once every page is done. */
+  touched: TouchedContent;
 }
 
 /* ------------------------------ fonts ------------------------------ */
@@ -116,13 +147,26 @@ export interface PageEditOutcome {
 /** Everything the editor needs to show and later write one run. */
 export interface RunDescription {
   glyphCount: number;
+  /** The glyph whose font, size and colour the run is written in. */
+  lead: GlyphRef | null;
+  /**
+   * Where its glyphs begin and end along its baseline, in points from the
+   * run's origin. Not `width`: pdf.js counts none for the marks of Bengali
+   * and like scripts. Null when it has no glyphs.
+   */
+  span: [number, number] | null;
   visible: boolean;
   /** Painted with an invisible render mode (an OCR text layer). */
   invisible: boolean;
   font: FontInfo | null;
   /** The font's name, for the "font substituted" note. */
   fontName: string;
-  /** Characters the run's own font can write back (its glyphs are known to exist). */
+  /**
+   * The characters the run's own font can write back, each with the code the
+   * export writes it with. Empty when the font cannot be written in.
+   */
+  codes: ReadonlyMap<string, number>;
+  /** The characters of `codes`: what the editor promises is what is written. */
   ownChars: string;
   substitute: SubstituteStyle;
   /** `#rrggbb`, or null when the colour is not a device colour. */
@@ -133,56 +177,162 @@ export interface RunDescription {
   refusal: string | null;
 }
 
-/** Codes known to have a glyph in each font: every one drawn on the page. */
+/** Codes drawn → how many times, in the order first drawn. */
+type DrawnCodes = Map<number, number>;
+
+/**
+ * The codes drawn in each font, visibly: known to have a glyph, and to look
+ * the way the page looks.
+ */
 export function observedCodes(
-  page: StreamAnalysis,
-): Map<FontInfo, Set<number>> {
-  const seen = new Map<FontInfo, Set<number>>();
-  for (const g of allGlyphs(page)) {
+  glyphs: Iterable<GlyphRef>,
+): Map<FontInfo, DrawnCodes> {
+  const seen = new Map<FontInfo, DrawnCodes>();
+  for (const g of glyphs) {
     const font = g.show.font;
-    if (!font) continue;
-    let set = seen.get(font);
-    if (!set) seen.set(font, (set = new Set()));
-    set.add(g.show.glyphs[g.index]!.code);
+    if (!font || !isVisibleShow(g.show)) continue;
+    let drawn = seen.get(font);
+    if (!drawn) seen.set(font, (drawn = new Map()));
+    const { code } = g.show.glyphs[g.index]!;
+    drawn.set(code, (drawn.get(code) ?? 0) + 1);
   }
   return seen;
 }
 
-/** Characters `font` can write: any it encodes (full font), or those drawn (subset). */
-function writableChars(
+/**
+ * The scripts a line can be written in one code after another: each letter
+ * has a shape of its own and stands to the right of the one before it.
+ * `Common` is digits, punctuation and symbols, `Inherited` the accents typed
+ * after a letter, `Co` a symbol font's own characters.
+ *
+ * Every other script is left out on purpose. In Bengali, Hindi, Tamil, Thai
+ * or Arabic the shape and place of a letter depend on its neighbours; Hebrew
+ * and Arabic run right to left. This path does neither, and a file's table
+ * does not even say which letter a shape is: Word labels the shapes of a
+ * Bengali syllable in typing order, though it draws them in another. Such a
+ * line goes to `embedDrawingFont`, which shapes it or refuses it.
+ */
+const ONE_SHAPE_PER_LETTER =
+  /^(?![\u1100-\u11ff\ua960-\ua97f\ud7b0-\ud7ff])[\p{Script=Common}\p{Script=Inherited}\p{Co}\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Armenian}\p{Script=Georgian}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Hangul}\p{Script=Ethiopic}\p{Script=Cherokee}\p{Script=Canadian_Aboriginal}]$/u;
+
+/**
+ * Every character `font` can write, with the code to write it with: the ONE
+ * answer to both "does the font have this character" and "which bytes".
+ *
+ * The code comes from the codes drawn on the page, not from the font's table.
+ * A table may give one character to several codes, and Word's gives the space
+ * to code 0 as well, the "no such letter" shape. The advance follows the
+ * code, since a viewer looks it up by the code written.
+ *
+ * When two drawn codes stand for one character, the one the edited run draws
+ * most wins, then the one the page draws most, then the one drawn first.
+ * Unless their widths differ: then they are two shapes, the table is wrong
+ * about one of them (a copy made by Ghostscript calls the "fi" shape "o"),
+ * and nothing here says which. That character is not offered. The space is
+ * the exception: lines of words draw the real one far more often than a
+ * shape mislabelled a space, which Word leaves in Bengali and Tamil files.
+ *
+ * Only a complete font also offers characters the page does not draw, and
+ * only those come from the table.
+ */
+function writableCodes(
   font: FontInfo,
-  observed: Set<number> | undefined,
-): string {
-  const chars = new Set<string>();
-  const codes = observed ?? new Set<number>();
-  for (const code of codes) {
-    const u = font.unicode(code);
-    if (u && [...u].length === 1 && font.encodeChar(u) === code) chars.add(u);
+  onPage: DrawnCodes = new Map(),
+  inRun: DrawnCodes = new Map(),
+): Map<string, number> {
+  const codes = new Map<string, number>();
+  const twoShapes = new Set<string>();
+  for (const [code, count] of onPage) {
+    const ch = font.unicode(code);
+    if (!ch || !ONE_SHAPE_PER_LETTER.test(ch)) continue;
+    const rival = codes.get(ch);
+    if (rival !== undefined) {
+      const differ = Math.abs(font.width(code) - font.width(rival));
+      if (differ > 0.001 && ch !== " ") twoShapes.add(ch);
+      const lead = (inRun.get(code) ?? 0) - (inRun.get(rival) ?? 0);
+      if (lead < 0 || (lead === 0 && count <= onPage.get(rival)!)) continue;
+    }
+    codes.set(ch, code);
   }
   if (!font.subset && !font.type3) {
     // A complete (or viewer-supplied) font draws every code its encoding
-    // maps; probe the printable Latin range through the same table.
+    // maps; probe the printable Latin range through its table.
     for (let cp = 0x20; cp <= 0x24f; cp++) {
       const ch = String.fromCodePoint(cp);
-      if (font.encodeChar(ch) !== undefined) chars.add(ch);
+      const code = codes.has(ch) ? undefined : font.encodeChar(ch);
+      if (code !== undefined) codes.set(ch, code);
     }
   }
-  return [...chars].join("");
+  for (const ch of twoShapes) codes.delete(ch);
+  return codes;
 }
 
 function fontLabel(font: FontInfo | null): string {
   return font?.baseFont.replace(/[,_-]+/g, " ").trim() || "an unnamed font";
 }
 
+/** How far along `run`'s baseline a point of the page is, in points. */
+function along({ transform: [a, b, , , e, f] }: RunGeometry) {
+  const size = Math.hypot(a, b) || 1;
+  return ({ x, y }: { x: number; y: number }) =>
+    ((x - e) * a + (y - f) * b) / size;
+}
+
+/** The pen of a glyph on the page: where it is drawn from. */
+const penOf = ({ show, index }: GlyphRef) =>
+  apply(mul(show.glyphs[index]!.tm, show.ctm), 0, 0);
+
+/**
+ * `lead`'s text matrix, moved to where the line begins: at the glyph that is
+ * first ALONG the line. Not the first in the file: a replacement is written
+ * after the rest of the page, so on a line made longer once before, Word's old
+ * closing space comes first in the file and stands in the middle of the line.
+ * The next change was drawn from there, and off the page (2026-12-24).
+ */
+function startOf(
+  glyphs: readonly GlyphRef[],
+  lead: GlyphRef,
+  run: RunGeometry,
+): Mat {
+  const place = along(run);
+  // A mark may start a hair before the letter it is drawn on.
+  const letters = glyphs.filter((g) => !g.show.glyphs[g.index]!.on);
+  const pens = letters.map(penOf);
+  const start = pens.reduce((p, q) => (place(q) < place(p) ? q : p));
+  const { ctm, glyphs: shown } = lead.show;
+  const back = invert(ctm);
+  const [a, b, c, d, e, f] = shown[lead.index]!.tm;
+  if (!back) return [a, b, c, d, e, f];
+  const at = apply(back, start.x, start.y);
+  return [a, b, c, d, at.x, at.y];
+}
+
+function spanOf(
+  glyphs: readonly GlyphRef[],
+  run: RunGeometry,
+): [number, number] | null {
+  if (glyphs.length === 0) return null;
+  const place = along(run);
+  const ends = glyphs.flatMap((g) => {
+    const { cx, cy } = g.show.glyphs[g.index]!;
+    const pen = place(penOf(g));
+    const centre = place({ x: cx, y: cy });
+    return [pen, 2 * centre - pen];
+  });
+  return [Math.min(...ends), Math.max(...ends)];
+}
+
 /** Describe the run at `run` on an analysed page. */
 export function describeRun(
   page: StreamAnalysis,
   run: RunGeometry,
-  observed: Map<FontInfo, Set<number>> = observedCodes(page),
+  observed: Map<FontInfo, DrawnCodes> = observedCodes(allGlyphs(page)),
 ): RunDescription {
   const all = glyphsInRun(page, run);
   const glyphs = all.filter((g) => isVisibleShow(g.show));
-  const first = glyphs[0];
+  const written = (g: GlyphRef) =>
+    /[^\s\p{M}]/u.test(g.show.glyphs[g.index]!.unicode);
+  const first = glyphs.find(written) ?? glyphs[0];
   const font = first?.show.font ?? null;
   const inForm = glyphs.some((g) => g.form !== null);
   const invisible = all.length > 0 && glyphs.length === 0;
@@ -196,16 +346,20 @@ export function describeRun(
   } else if (glyphs.some((g) => g.show.font?.vertical)) {
     refusal = "Vertical text can't be edited here yet.";
   }
+  const codes =
+    font && font.ref && !font.vertical
+      ? writableCodes(font, observed.get(font), observedCodes(glyphs).get(font))
+      : new Map<string, number>();
   return {
     glyphCount: glyphs.length,
+    lead: first ?? null,
+    span: spanOf(glyphs, run),
     visible: glyphs.length > 0,
     invisible,
     font,
     fontName: fontLabel(font),
-    ownChars:
-      font && font.ref && !font.vertical
-        ? writableChars(font, observed.get(font))
-        : "",
+    codes,
+    ownChars: [...codes.keys()].join(""),
     substitute: substituteFor(font),
     color: first ? first.show.fill.hex : null,
     inForm,
@@ -264,11 +418,14 @@ interface StreamEdit {
   removed: Map<TextShow, Set<number>>;
   /** Do operators to point at a new XObject name. */
   renames: Map<number, string>;
+  /** BDC operators whose property list named what was in them. */
+  silenced: Map<number, string>;
 }
 
 const emptyEdit = (): StreamEdit => ({
   removed: new Map(),
   renames: new Map(),
+  silenced: new Map(),
 });
 
 function markRemoved(edits: Map<StreamAnalysis, StreamEdit>, g: GlyphRef) {
@@ -293,6 +450,8 @@ function rewriteBytes(stream: StreamAnalysis, edit: StreamEdit): Uint8Array {
   for (const [opIndex, name] of edit.renames) {
     replacements.push({ index: opIndex, bytes: asciiBytes(`${name} Do`) });
   }
+  for (const [index, op] of edit.silenced)
+    replacements.push({ index, bytes: asciiBytes(op) });
   return spliceOps(stream.bytes, stream.ops, replacements);
 }
 
@@ -664,7 +823,7 @@ async function redactImageStream(
 
 /* ------------------------------ resources ------------------------------ */
 
-/** A shallow copy of a resources dict with its own XObject (and Font) subdict. */
+/** A shallow copy of a resources dict with its own copy of what is changed. */
 function ownResources(
   lib: PdfLibModule,
   doc: PDFDocument,
@@ -680,6 +839,9 @@ function ownResources(
       sub instanceof PDFDict ? sub.clone(ctx) : ctx.obj({}),
     );
   }
+  const lists = ctx.lookup(copy.get(PDFName.of("Properties")));
+  if (lists instanceof PDFDict)
+    copy.set(PDFName.of("Properties"), lists.clone(ctx));
   return copy;
 }
 
@@ -718,7 +880,7 @@ export async function applyContentEdits(
   const { PDFName, PDFArray, PDFDict, PDFStream, PDFNumber, PDFRef } = lib;
   const ctx = doc.context;
   const analysis = analyzePage(lib, page);
-  const observed = observedCodes(analysis);
+  const observed = observedCodes(allGlyphs(analysis));
   const edits = new Map<StreamAnalysis, StreamEdit>();
   const where = `page ${pageIndex + 1}`;
   let removedGlyphs = 0;
@@ -726,7 +888,7 @@ export async function applyContentEdits(
   // 1. Edit text: the glyphs each run painted.
   const anchors = new Map<
     string,
-    { g: GlyphRef; glyph: ShownGlyph; desc: RunDescription }
+    { lead: GlyphRef; tm: Mat; desc: RunDescription }
   >();
   for (const r of retext) {
     const desc = describeRun(analysis, r.run, observed);
@@ -737,28 +899,24 @@ export async function applyContentEdits(
     );
     for (const g of glyphs) markRemoved(edits, g);
     removedGlyphs += glyphs.length;
-    const first = glyphs[0]!;
-    anchors.set(r.id, {
-      g: first,
-      glyph: first.show.glyphs[first.index]!,
-      desc,
-    });
+    const lead = desc.lead!;
+    anchors.set(r.id, { lead, tm: startOf(glyphs, lead, r.run), desc });
   }
 
   // 2. Redact: glyphs, images and annotations under each box.
   const boxes = redact.map((r) => r.box);
   const fillOf = redact[0]?.fill ?? "black";
   if (boxes.length > 0) {
-    for (const g of allGlyphs(analysis)) {
-      const glyph = g.show.glyphs[g.index]!;
-      if (!boxes.some((b) => boxesOverlap(b, glyph.box))) continue;
-      if (g.show.font?.vertical) {
+    // A joined letter goes whole: its ink is in one glyph, wherever the box is.
+    for (const letter of allLetters(analysis)) {
+      if (!redact.some((r) => takes(r, letter))) continue;
+      if (letter[0]!.show.font?.vertical) {
         throw new PdfEngineError(
           `Vertical text under a redaction box on ${where} can't be removed yet.`,
         );
       }
-      markRemoved(edits, g);
-      removedGlyphs++;
+      for (const g of letter) markRemoved(edits, g);
+      removedGlyphs += letter.length;
     }
     const streams: StreamAnalysis[] = [
       analysis,
@@ -900,6 +1058,20 @@ export async function applyContentEdits(
   };
   for (const [s, e] of edits) dropStaleNames(s, e.renames);
 
+  // What the marked content that lost something said about it goes as well.
+  const touched: TouchedContent = {
+    page: page.ref,
+    mcids: new Set(),
+    forms: [],
+  };
+  const silence = (s: StreamAnalysis, e: StreamEdit, mcids: Set<number>) => {
+    const at = new Set(e.renames.keys());
+    for (const [show, gone] of e.removed) if (gone.size) at.add(show.opIndex);
+    e.silenced = silenced(lib, doc, s, openedAround(s.ops, at), mcids, () =>
+      resFor(s),
+    );
+  };
+
   // Forms whose content changed: a rewritten copy, renamed at its Do.
   for (const form of analysis.forms as FormUse[]) {
     const s = form.analysis;
@@ -908,6 +1080,8 @@ export async function applyContentEdits(
     if (!e || (e.removed.size === 0 && e.renames.size === 0)) continue;
     const src = ctx.lookup(form.ref ?? undefined);
     if (!(src instanceof PDFStream)) continue;
+    const mcids = new Set<number>();
+    silence(s, e, mcids);
     const copy = ctx.flateStream(rewriteBytes(s, e));
     for (const [key, value] of src.dict.entries()) {
       const k = key.decodeText();
@@ -917,6 +1091,7 @@ export async function applyContentEdits(
     const ownRes = formRes.get(s);
     if (ownRes) copy.dict.set(PDFName.of("Resources"), ownRes);
     const copyRef = ctx.register(copy);
+    if (form.ref) touched.forms.push({ form: form.ref, copy: copyRef, mcids });
     const res = resFor(analysis);
     const name = uniqueXObjectName(lib, doc, res, "Edited");
     (ctx.lookup(res.get(PDFName.of("XObject"))) as PDFDict).set(name, copyRef);
@@ -924,6 +1099,7 @@ export async function applyContentEdits(
   }
 
   dropStaleNames(analysis, pageEdit.renames);
+  silence(analysis, pageEdit, touched.mcids);
 
   const pageChanged = pageEdit.removed.size > 0 || pageEdit.renames.size > 0;
   if (pageChanged) {
@@ -967,17 +1143,17 @@ export async function applyContentEdits(
       });
       continue;
     }
-    const show = anchor.g.show;
+    const { show, form } = anchor.lead;
     let key: PDFName;
     let hex: string;
     let used: string;
     const font = show.font;
     if (font && font.ref && ownFontCovers(anchor.desc.ownChars, text)) {
       key = page.node.newFontDictionary("EditF", font.ref);
-      const codes: number[] = [];
-      for (const ch of text)
-        codes.push(...font.codeBytes(font.encodeChar(ch)!));
-      hex = hexString(codes);
+      const { codes } = anchor.desc;
+      hex = hexString(
+        [...text].flatMap((ch) => font.codeBytes(codes.get(ch)!)),
+      );
       used = "own";
     } else {
       const sub = anchor.desc.substitute;
@@ -993,7 +1169,7 @@ export async function applyContentEdits(
       used = substituteLabel(sub, text);
     }
     const fill =
-      anchor.g.form === null && show.fill.ops
+      form === null && show.fill.ops
         ? show.fill.ops
         : show.fill.hex
           ? (() => {
@@ -1007,7 +1183,7 @@ export async function applyContentEdits(
     const m = (x: Mat) => x.map(num).join(" ");
     const tr = show.tr >= 4 ? show.tr - 4 : show.tr;
     lines.push(
-      `q ${m(show.ctm)} cm ${fill} BT ${key.toString()} ${num(show.fs)} Tf ${num(show.th * 100)} Tz ${num(show.tc)} Tc ${num(show.tw)} Tw ${num(show.ts)} Ts ${tr} Tr ${m(anchor.glyph.tm)} Tm ${hex} Tj ET Q`,
+      `q ${m(show.ctm)} cm ${fill} BT ${key.toString()} ${num(show.fs)} Tf ${num(show.th * 100)} Tz ${num(show.tc)} Tc ${num(show.tw)} Tw ${num(show.ts)} Ts ${tr} Tr ${m(anchor.tm)} Tm ${hex} Tj ET Q`,
     );
     outcomes.push({
       id: r.id,
@@ -1027,6 +1203,7 @@ export async function applyContentEdits(
     removedGlyphs,
     imagesRedacted: imageJobs.length,
     annotationsRemoved: doomedAnnots.size,
+    touched,
   };
 }
 
@@ -1038,3 +1215,4 @@ export async function applyContentEdits(
  * `cut` parameter drops a deleted page even where a reference to it remains.
  */
 export { pruneUnreachable } from "../prune-unreachable";
+export { silenceStructure } from "./marked-content";

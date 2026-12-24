@@ -390,6 +390,11 @@ function TranslateBuilder({
             .arrayBuffer()
             .then((buffer) => extractText(new Uint8Array(buffer))),
         };
+        // A failed reading is not kept: the next Run reads again.
+        const mine = extraction.current;
+        mine.result.catch(() => {
+          if (extraction.current === mine) extraction.current = null;
+        });
       }
       return extraction.current.result;
     },

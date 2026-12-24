@@ -26,9 +26,10 @@
  * size too (Word reads the `Cs` property for those scripts). A word with no
  * style has no `w:rPr` at all: Word's default. A tabbed row's cells — since
  * #28 slice 2 only a lone wide-gapped line or a table kept as tabs — are
- * separated by a tab in a run of its own. No paragraph properties (`w:pPr`),
- * and no styles part: Word supplies its built-in defaults for a package
- * without one.
+ * separated by a tab in a run of its own. No styles part: Word supplies its
+ * built-in defaults for a package without one. No paragraph properties
+ * (`w:pPr`) on a paragraph of the text either; since 2026-12-23 a table's
+ * cells and the page break have some (below).
  *
  * THE TYPEFACE (#28 slice 4, since 2026-11-15; until then no run had a
  * `w:rFonts` and every word opened in Word's default font). `w:rFonts`
@@ -44,16 +45,28 @@
  * ── WHAT A TABLE IS IN THE FILE (since #28 slice 2, 2026-11-15) ─────────────
  *
  * A `w:tbl`: `w:tblPr` in `CT_TblPr` order — its width (`w:tblW`, twips, the
- * sum of its columns), thin light-grey single borders on every side and
+ * sum of its columns), its place (`w:tblInd`, since 2026-12-23), thin light-grey single borders on every side and
  * between every cell (sz 4, BFBFBF: the PDF's own rules and shading are not
- * read, so these are added, never matched), and a fixed layout — then
+ * read, so these are added, never matched), a fixed layout, and since
+ * 2026-12-23 the white on each side of a cell's text (`w:tblCellMar`; Word
+ * gives a package without styles half a point) — then
  * `w:tblGrid` and one `w:tr` per row. Each `w:tc` has its width (`w:tcW`)
  * and ONE paragraph: the slot's cells, each as its runs, separated by a tab
- * run; an empty slot is `<w:p></w:p>` with no run at all, never `<w:p/>`
- * (both flat readers once swallowed that form). After a table comes an empty
- * paragraph when the next block is another table or the section (Word needs
- * a paragraph there); a table that ends a page is followed by its page
- * break.
+ * run; an empty slot has no run at all, and is never `<w:p/>`
+ * (both flat readers once swallowed that form). Since 2026-12-23 every one of
+ * them says its own spacing (none before or after, single lines: without it
+ * Word's own default line is taller than the text) and a cell of a
+ * right-aligned column `w:jc` right (`./docx-table-columns`). After a table
+ * comes an empty paragraph when the next block is another table or the
+ * section (Word needs a paragraph there); a table that ends a page is
+ * followed by its page break.
+ *
+ * ── THE PARAGRAPHS NOBODY READS ─────────────────────────────────────────────
+ *
+ * The page break and the empty paragraph after the document's last table
+ * each took a line of text's height until 2026-12-23. On a page that was
+ * full to the foot that line did not fit, went onto the next page, and left
+ * a blank page behind it. Both are one point tall now ({@link TINY}).
  */
 import JSZip from "jszip";
 import { xmlEscape } from "../ooxml/sheet-cells";
@@ -65,6 +78,7 @@ import type {
   DocxTextBlock,
 } from "./docx-layout";
 import type { DocxRunStyle } from "./docx-run-style";
+import { CELL_MARGIN_PT } from "./docx-table-columns";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -76,7 +90,9 @@ const PKG_REL = "http://schemas.openxmlformats.org/package/2006/relationships";
 const CT = "http://schemas.openxmlformats.org/package/2006/content-types";
 const XML_DECL = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`;
 
-export const WORD_PAGE_BREAK = `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
+/** Paragraph properties of a paragraph one point tall (module docblock). */
+const TINY = `<w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr>`;
+export const WORD_PAGE_BREAK = `<w:p>${TINY}<w:r><w:br w:type="page"/></w:r></w:p>`;
 const EMU_PER_POINT = 12_700;
 const TWIPS_PER_POINT = 20;
 
@@ -124,8 +140,15 @@ function textParagraph(block: DocxTextBlock): string {
 }
 
 const TAB_RUN = "<w:r><w:tab/></w:r>";
-/** The paragraph a table needs after it before another table or the section. */
+/** The paragraph a table needs after it before another table. */
 export const TABLE_SEPARATOR = "<w:p></w:p>";
+/** The one the document's last table needs before the section. */
+export const TABLE_END = `<w:p>${TINY}</w:p>`;
+const CELL_SPACING = `<w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>`;
+/** Every cell's paragraph properties: `w:spacing` before `w:jc` (CT_PPr). */
+const CELL_PPR = `<w:pPr>${CELL_SPACING}</w:pPr>`;
+const RIGHT_CELL_PPR = `<w:pPr>${CELL_SPACING}<w:jc w:val="right"/></w:pPr>`;
+const CELL_MARGIN_TWIPS = Math.round(CELL_MARGIN_PT * TWIPS_PER_POINT);
 const BORDER_SIDES = [
   "top",
   "left",
@@ -137,6 +160,13 @@ const BORDER_SIDES = [
 const TABLE_BORDERS = `<w:tblBorders>${BORDER_SIDES.map(
   (side) => `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="BFBFBF"/>`,
 ).join("")}</w:tblBorders>`;
+
+/**
+ * Where the table starts: its first text on the page margin, in line with the
+ * paragraphs around it. Without it Word 16 put a table with its own cell
+ * margins 5.4 points further right (read through COM, 2026-12-23).
+ */
+const TABLE_INDENT = `<w:tblInd w:w="0" w:type="dxa"/>`;
 
 /** One Word table (#28 slice 2); the module docblock says what it holds. */
 function tableXml(block: DocxTableBlock): string {
@@ -159,12 +189,14 @@ function tableXml(block: DocxTableBlock): string {
                   )
                   .join(TAB_RUN)
               : "";
-            return `<w:tc><w:tcPr><w:tcW w:w="${block.columns[k]}" w:type="dxa"/></w:tcPr><w:p>${body}</w:p></w:tc>`;
+            return `<w:tc><w:tcPr><w:tcW w:w="${block.columns[k]}" w:type="dxa"/></w:tcPr><w:p>${row.right?.[k] ? RIGHT_CELL_PPR : CELL_PPR}${body}</w:p></w:tc>`;
           })
           .join("")}</w:tr>`,
     )
     .join("");
-  return `<w:tbl><w:tblPr><w:tblW w:w="${width}" w:type="dxa"/>${TABLE_BORDERS}<w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>${grid}</w:tblGrid>${rows}</w:tbl>`;
+  const margin = block.cellMargin ?? CELL_MARGIN_TWIPS;
+  const margins = `<w:tblCellMar><w:left w:w="${margin}" w:type="dxa"/><w:right w:w="${margin}" w:type="dxa"/></w:tblCellMar>`;
+  return `<w:tbl><w:tblPr><w:tblW w:w="${width}" w:type="dxa"/>${TABLE_INDENT}${TABLE_BORDERS}<w:tblLayout w:type="fixed"/>${margins}</w:tblPr><w:tblGrid>${grid}</w:tblGrid>${rows}</w:tbl>`;
 }
 
 const emu = (pt: number) => Math.max(1, Math.round(pt * EMU_PER_POINT));
@@ -245,7 +277,11 @@ export async function docxPackage(
           const last = n === written.length - 1;
           return (
             tableXml(block) +
-            (next?.kind === "table" || (!next && last) ? TABLE_SEPARATOR : "")
+            (next?.kind === "table"
+              ? TABLE_SEPARATOR
+              : !next && last
+                ? TABLE_END
+                : "")
           );
         }
         let part = media.get(block.media.key);

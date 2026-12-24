@@ -74,12 +74,16 @@ const CHOOSER = new Set(
  * and the chooser's Unicode faces do not. No glyph reaches a PDF, and a letter
  * the standard faces lack leaves its lines unjoined, not lost. The property,
  * not the name, is the permission: the test below holds each of these to
- * drawing, embedding and writing nothing.
+ * drawing, embedding and writing nothing. PDF to Word's table columns
+ * (2026-12-23) measure for the same reason: Word sets the cells in Arial,
+ * Times New Roman or Courier New, and a character those lack takes the width
+ * the PDF gave it.
  */
 const MEASURES_ONLY = new Set(
-  ["src/lib/workers/pdf-office-export/deck-paragraphs.ts"].map((rel) =>
-    path.join(ROOT, rel),
-  ),
+  [
+    "src/lib/workers/pdf-office-export/deck-paragraphs.ts",
+    "src/lib/workers/pdf-office-export/docx-table-columns.ts",
+  ].map((rel) => path.join(ROOT, rel)),
 );
 const PUTS_TEXT_IN_A_PDF =
   /\.drawText\s*\(|\.embed\w*Font\s*\(|\bPDFDocument\b|\.save\s*\(/;
@@ -310,7 +314,9 @@ describe("text-drawing call sites", () => {
     // member, not a widened scan.
     // 62 with src/lib/workers/ocr-clean-proof.ts (2026-12-23), which draws
     // the page its specks go on through embedDrawingFont.
-    expect(drawing.length).toBeLessThan(63);
+    // 63 with PDF to Word's docx-table-columns.ts (2026-12-23), which only
+    // measures (MEASURES_ONLY).
+    expect(drawing.length).toBeLessThan(64);
   });
 
   it("finds the modules that are known to draw text", () => {

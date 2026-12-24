@@ -61,7 +61,11 @@ import { getToolContent } from "@/lib/tools/content";
 import { pageFaq } from "@/lib/tools/page-copy";
 import { compareDocxPictures } from "./docx-fidelity";
 import { A4_PORTRAIT, docxPageOf } from "./docx-layout";
-import { DOCX_PICTURE_OVERHEAD_BYTES, docxPackage } from "./docx-package";
+import {
+  DOCX_PICTURE_OVERHEAD_BYTES,
+  docxPackage,
+  WORD_PAGE_BREAK,
+} from "./docx-package";
 import { handBuiltDocx } from "@/tests/docx-hand-built";
 import { readJpegOrientation } from "@/lib/pdf/jpeg-orientation";
 import { loadNodeCanvas } from "./pdfjs-node";
@@ -457,8 +461,7 @@ describe("PDF to Word does not deliver a .docx that lost what it planned", () =>
     ],
     [
       "a page break lost",
-      async (_: JSZip, xml: string) =>
-        xml.replace('<w:p><w:r><w:br w:type="page"/></w:r></w:p>', ""),
+      async (_: JSZip, xml: string) => xml.replace(WORD_PAGE_BREAK, ""),
       /0 of 1 page breaks/,
     ],
     // 2026-11-15: the text-conservation and structure checks. Before them a

@@ -181,27 +181,39 @@ export function uncoveredCodePoints(
 }
 
 /**
- * Which of our SCRIPT faces each character in `text` belongs to — for a
- * mixed-script message, which names alphabets. The monospace pack is a
- * typeface, not an alphabet, so it never appears here: "this text mixes
- * monospace and Bengali" would describe nothing a user wrote.
+ * The alphabets of the letters in `text`, for a mixed-script message. A face
+ * for several alphabets is named by the one that was typed: until 2026-12-24
+ * "Łódź 中文" was said to mix "Latin, Greek, Cyrillic and Devanagari and
+ * Bengali and Chinese", the Bengali for its space and its plain letters. A
+ * sign is named, as itself, only when the letters are all of one alphabet.
+ * The monospace pack is a typeface, not an alphabet, so it never appears here:
+ * "this text mixes monospace and Bengali" would describe nothing a user wrote.
  */
 export function packLabelsInText(
   coverage: Record<FontPackId, DecodedCoverage>,
   text: string,
 ): string[] {
   const scripts = FONT_PACKS.filter((pack) => pack.role === "script");
+  const several = scripts.find((pack) => pack.id === "latin")!.scripts;
   const labels = new Set<string>();
+  const signs = new Set<string>();
   for (const ch of text) {
-    const cp = ch.codePointAt(0);
-    if (cp === undefined) continue;
-    const signalled = scripts.find((pack) => isSignalCodePoint(pack, cp));
-    if (signalled) {
-      labels.add(signalled.label);
-      continue;
-    }
-    const any = scripts.find((pack) => packCovers(coverage, pack, cp));
-    if (any) labels.add(any.label);
+    const cp = ch.codePointAt(0)!;
+    const has = (pack: FontPack) => packCovers(coverage, pack, cp);
+    // Every face has it, so it is not what one line cannot hold.
+    if (/\p{M}/u.test(ch) || scripts.every(has)) continue;
+    // A digit or a sign of one alphabet ("২", "৳") is written in that alphabet.
+    if (/\p{L}|[^\p{Script=Common}\p{Script=Inherited}]/u.test(ch)) {
+      const label =
+        several.find((name) =>
+          new RegExp(`\\p{Script=${name}}`, "u").test(ch),
+        ) ??
+        (
+          scripts.find((pack) => isSignalCodePoint(pack, cp)) ??
+          scripts.find(has)
+        )?.label;
+      if (label) labels.add(label);
+    } else signs.add(ch);
   }
-  return [...labels];
+  return labels.size > 1 ? [...labels] : [...labels, ...signs];
 }

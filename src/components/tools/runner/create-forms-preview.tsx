@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useRef } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { announceOutcome } from "@/components/a11y/live-region";
 import type { FieldBox } from "@/lib/pdf/field-boxes";
 import {
@@ -11,6 +11,7 @@ import {
   type SheetBox,
   type SheetSize,
 } from "@/lib/pdf/form-preview";
+import { TEXT_BUTTON } from "./runner-kit";
 import { usePageImageState } from "./use-page-image";
 import type { Finder, ProposalAct } from "./create-forms-detect";
 
@@ -167,7 +168,14 @@ export function CreateFormsPreview({
   const selectedProposal = find?.finder.selected ?? null;
   const onProposal = (key: string, act: ProposalAct) =>
     find?.detect.act(find.finder, key, act);
-  const image = usePageImageState(bytes, page - 1, 420);
+  // "Try again" draws the same bytes as a new array: the hook starts anew.
+  const [retry, setRetry] = useState({ of: bytes, bytes });
+  const image = usePageImageState(
+    retry.of === bytes ? retry.bytes : bytes,
+    page - 1,
+    420,
+  );
+  const captionRef = useRef<HTMLElement | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const sayTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // A press on the page itself: the selected field follows the pointer
@@ -378,7 +386,11 @@ export function CreateFormsPreview({
           />
         )}
       </div>
-      <figcaption className="text-muted text-center text-xs leading-relaxed">
+      <figcaption
+        ref={captionRef}
+        tabIndex={-1}
+        className="text-muted text-center text-xs leading-relaxed outline-none"
+      >
         Page {page} of {pageCount}.{" "}
         {selected
           ? `Click the page to move the bottom-left corner of ${selected.name.trim() || "the unnamed field"} there, or drag its box. A selected box also moves with the arrow keys: 1 pt at a time, 10 pt with Shift.`
@@ -390,9 +402,24 @@ export function CreateFormsPreview({
         {proposals.length > 0
           ? " Dotted boxes are suggestions from Find fields: press one to show it in the list, where you add or dismiss it."
           : ""}
-        {image.state === "failed"
-          ? " The page itself could not be drawn, so the boxes are shown on a blank sheet of the same size."
-          : ""}
+        {image.state === "failed" && (
+          <>
+            {" "}
+            The page itself could not be drawn, so the boxes are shown on a
+            blank sheet of the same size.{" "}
+            <button
+              type="button"
+              onClick={() => {
+                // The button goes away while the page is drawn.
+                captionRef.current?.focus({ preventScroll: true });
+                setRetry({ of: bytes, bytes: bytes.subarray() });
+              }}
+              className={TEXT_BUTTON}
+            >
+              Try again
+            </button>
+          </>
+        )}
       </figcaption>
     </figure>
   );

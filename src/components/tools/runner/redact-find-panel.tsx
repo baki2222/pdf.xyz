@@ -400,6 +400,7 @@ export function RedactFindPanel({
                           {KIND_LABEL[f.kind]}
                         </span>
                         Page {f.page}
+                        {f.wide && <span>Covers more of its line</span>}
                         {f.source && (
                           <span>
                             {f.source.kind === "field"

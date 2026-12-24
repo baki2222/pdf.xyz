@@ -33,7 +33,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import JSZip from "jszip";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   PDFArray,
   PDFDict,
@@ -104,7 +104,7 @@ import { applyFormValues, inspectFormFields } from "@/lib/pdf/forms";
 import { createFormFields } from "@/lib/pdf/create-forms";
 import { extractPdfImages } from "@/lib/pdf/extract-images";
 import { CODEC_IMAGES, codecPdf } from "@/tests/codec-image-fixtures";
-import { nodeAssetOptions } from "@/tests/pdf-image-decode";
+import { fileFetch, nodeAssetOptions } from "@/tests/pdf-image-decode";
 import { embedRasterImage } from "@/lib/pdf/raster-image";
 import { compareExtractedPdfText } from "@/components/tools/runner/compare/compare-result";
 import { joinPageTexts, type ExtractedPdfText } from "@/lib/pdf/text";
@@ -2016,6 +2016,8 @@ describe("the remaining in-browser tools answer what their engines do", () => {
       "JPEG 2000, fax-style (CCITT and JBIG2) and CMYK images come out as PNGs",
     );
     const { jpx, g4, jbig2, cmyk } = CODEC_IMAGES;
+    vi.stubGlobal("fetch", fileFetch());
+    onTestFinished(() => void vi.unstubAllGlobals());
     const recovered = await extractPdfImages(
       await codecPdf([jpx, g4, jbig2, cmyk]),
       { assets: nodeAssetOptions() },

@@ -44,7 +44,7 @@ import { formatBytes } from "@/lib/utils";
  * SUPERSEDED, history kept: L09 (20ba6ce) and the monospace pack made most
  * of the 2026-09-27 findings above and below false. Re-run 2026-10-06
  * through parseMarkdownBlocks / markdownToPdf with the shipped font files:
- *  - every block goes through wrapTextLine, whose splitLongWord breaks a word
+ *  - every block goes through wrapTextLine, whose breakToFit cuts a word
  *    wider than the column between characters: a long URL and an unspaced
  *    Chinese paragraph both wrap inside the margins;
  *  - `snake_case_name` and `my_var_x` keep their underscores; "2 * 3 * 4"

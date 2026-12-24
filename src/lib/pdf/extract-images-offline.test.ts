@@ -45,9 +45,7 @@ it("keeps every image that needs no decoder, and says why the rest are missing",
     [3, DECODER_NOT_LOADED],
     [4, DECODER_NOT_LOADED],
   ]);
-  expect(DECODER_NOT_LOADED).toMatch(
-    /check your connection, reload this page and try again$/,
-  );
+  expect(DECODER_NOT_LOADED).toMatch(/check your connection and try again$/);
   // One failure settles the run: a 300-page scan does not wait 300 times.
   expect(opens).toBe(1);
 });

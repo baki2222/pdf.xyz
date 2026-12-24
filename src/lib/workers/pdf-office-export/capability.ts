@@ -78,6 +78,7 @@ import { ProcessorRegistry } from "../processor/registry";
 import { readDocxBody } from "./docx-read";
 import {
   asXmlCarries,
+  docxLayoutProblems,
   docxPageTexts,
   docxStructureProblems,
   readDocxStructure,
@@ -785,9 +786,12 @@ type ReadTable = Extract<
  *      not counted as a check of its own;
  *   5. "cells": a cell's text is not the page's, or the middle row's
  *      quantity is not an EMPTY cell (no run at all);
+ *   6. "layout" (since 2026-12-23): a column too narrow for its figures, a
+ *      table without cell margins or past the page's margin, or a paragraph
+ *      nobody reads that takes a line (`docxLayoutProblems`);
  *   7. "bold": a header run without `w:b` and `w:bCs`, or a body-row run
  *      with `w:b`.
- * There is no check 6 on the wide-gapped line's FORM. Whether poppler keeps
+ * There is no check on the wide-gapped line's FORM. Whether poppler keeps
  * its two halves on one `<line>` (one tabbed paragraph) or splits them into
  * two flows (two paragraphs) is poppler's to decide, the stand-in always
  * joins them, and no capture of THIS probe from the worker image's poppler
@@ -839,6 +843,7 @@ export async function docxTablesProblem(
     }),
   );
   if (!cellsOk) return "cells";
+  if (docxLayoutProblems(body).length > 0) return "layout";
   const header = tbl!.rows[0]!.cells.flatMap((c) => runsOf(c.blocks));
   const rest = tbl!.rows
     .slice(1)

@@ -308,6 +308,8 @@ export const PDF_IMAGE_TOO_LARGE_MESSAGE =
   "This PDF contains an image too large to render in your browser (over 50 megapixels).";
 
 export { pdfjsPageCount };
+/** The guard's callers go on past a page they cannot read, but not past this. */
+export { isPartMissing, rethrowPartMissing } from "./part-missing";
 
 /**
  * The most pages the upload board of a reader:'pdfjs' tool reads: 10,000.

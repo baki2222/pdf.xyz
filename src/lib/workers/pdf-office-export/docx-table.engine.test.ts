@@ -87,7 +87,13 @@ describe("PDF to Word writes recognised tables as Word tables (#28 slice 2)", ()
       ["Gizmo", "5", "3.25"],
     ]);
     expect(tbl!.rows[2]!.cells[1]!.blocks).toEqual([
-      { kind: "p", runs: [], drawing: false, pageBreak: false },
+      {
+        kind: "p",
+        runs: [],
+        drawing: false,
+        pageBreak: false,
+        spacing: { before: 0, after: 0, line: 240, lineRule: "auto" },
+      },
     ]);
   });
 

@@ -263,11 +263,41 @@ describe("provesDocxTables", () => {
   it("NEGATIVE (i): a file Word could refuse (table properties out of schema order) fails on the STRUCTURE", async () => {
     const disordered = editedAfter((xml) =>
       xml.replace(
-        /<w:tblPr>(<w:tblW [^>]*\/>)(<w:tblBorders>.*?<\/w:tblBorders>)/,
+        /<w:tblPr>(<w:tblW [^>]*\/><w:tblInd [^>]*\/>)(<w:tblBorders>.*?<\/w:tblBorders>)/,
         "<w:tblPr>$2$1",
       ),
     );
     await expect(problemOf(disordered)).resolves.toBe("structure");
+  });
+
+  /** Check 6, since 2026-12-23: each is a file Word opens and lays out badly. */
+  it.each([
+    [
+      "the last column as wide as its text was in the PDF",
+      (xml: string) =>
+        xml.replace(/<w:tbl>.*?<\/w:tbl>/, (tbl) => {
+          // The grid, the cells and the total all say so, as they did.
+          const last = /<w:gridCol w:w="(\d+)"\/><\/w:tblGrid>/.exec(tbl)![1]!;
+          const total = /<w:tblW w:w="(\d+)"/.exec(tbl)![1]!;
+          return tbl
+            .replaceAll(`w:w="${last}"`, 'w:w="300"')
+            .replace(
+              `w:w="${total}"`,
+              `w:w="${Number(total) - Number(last) + 300}"`,
+            );
+        }),
+    ],
+    [
+      "no cell margins",
+      (xml: string) => xml.replace(/<w:tblCellMar>.*?<\/w:tblCellMar>/, ""),
+    ],
+    [
+      "Word's own spacing in the cells",
+      (xml: string) =>
+        xml.replace(/(<w:tc>.*?)<w:pPr><w:spacing [^>]*\/><\/w:pPr>/, "$1"),
+    ],
+  ])("NEGATIVE (k): %s fails on the LAYOUT", async (_, edit) => {
+    await expect(problemOf(editedAfter(edit))).resolves.toBe("layout");
   });
 
   it("NEGATIVE (j): a word doubled outside the table after the engine's check fails on the TEXT (the probe reads the text itself)", async () => {

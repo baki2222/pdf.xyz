@@ -1,5 +1,6 @@
 import type { PDFFont, PDFPage, RGB as PdfLibRGB } from "pdf-lib";
 import type { PdfLibModule } from "./pdf-lib";
+import { breakToFit } from "./break-to-fit";
 
 /**
  * Markdown to PDF's styled inline text: runs of bold, italic and code, and
@@ -162,20 +163,16 @@ export function wrapRuns(
         continue;
       }
       // Wider than what is left: break it between characters.
-      let chunk = "";
-      for (const ch of Array.from(piece.text)) {
-        const next = chunk + ch;
-        if (chunk && width + measure(next, piece.font) > maxWidth) {
-          push({ ...piece, text: chunk, width: measure(chunk, piece.font) });
-          endLine();
-          chunk = ch;
-        } else {
-          chunk = next;
-        }
-      }
-      if (chunk) {
-        push({ ...piece, text: chunk, width: measure(chunk, piece.font) });
-      }
+      const chunks = breakToFit(
+        piece.text,
+        (text) => measure(text, piece.font),
+        maxWidth,
+        maxWidth - width,
+      );
+      chunks.forEach((text, i) => {
+        if (i > 0) endLine();
+        push({ ...piece, text, width: measure(text, piece.font) });
+      });
     }
     word = [];
     pendingSpace = null;

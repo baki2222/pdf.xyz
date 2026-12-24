@@ -189,6 +189,7 @@ export async function readForReflow(
     },
     control: {
       signal,
+      pictures: wanted,
       onPage: (done, total) => onProgress?.("reading", done, total),
       // Lookups run one at a time: see `readPdfOutline` (`./pdf-outline`).
       afterPages: async (doc, pageCount) => {

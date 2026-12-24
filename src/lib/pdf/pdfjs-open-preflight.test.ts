@@ -46,6 +46,10 @@ const EXEMPT: Record<string, string> = {
   // callers it forwards for are the opens this guard judges, one by one.
   "src/lib/pdf/pdfjs-worker.ts":
     "withSharedWorker: a forwarder bound to getDocument, not an open",
+  // `withPartCheck` forwards the same way. The one document it opens by itself
+  // is a constant of its own, four lines long: no file reaches it.
+  "src/lib/pdf/pdfjs-parts.ts":
+    "withPartCheck: a forwarder, and an empty constant document",
 };
 
 const walk = (dir: string): string[] =>

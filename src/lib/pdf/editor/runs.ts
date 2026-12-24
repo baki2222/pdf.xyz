@@ -26,6 +26,8 @@ export interface RunStyle {
   italic: boolean;
   ownChars: string;
   fontName: string;
+  /** Where its glyphs begin and end on the baseline (`describeRun`). */
+  span?: [number, number] | null;
   /** Why it cannot be edited, or null. */
   refusal: string | null;
   /** An invisible text layer (OCR): not offered for editing. */
@@ -107,6 +109,33 @@ export function placeRuns(
   return out;
 }
 
+/**
+ * `run` with its box round the glyphs the page draws. `placeRuns` has only
+ * pdf.js's width, which is a third short on a line of Bengali: the old end of
+ * the line stayed in sight beside the new words. What names the run (its
+ * matrix and that width) is left alone.
+ */
+export function runAsDrawn(run: TextRun, { span }: RunStyle): TextRun {
+  if (!span) return run;
+  const [from, to] = span;
+  if (Math.abs(from) < 1 && Math.abs(to - run.width) < 1) return run;
+  const turn = (run.angle * Math.PI) / 180;
+  const [dx, dy] = [Math.cos(turn), Math.sin(turn)];
+  const at = (u: number, v: number) => ({
+    x: run.baseX + u * dx + v * run.size * dy,
+    y: run.baseY + u * dy - v * run.size * dx,
+  });
+  const corners = [from, to].flatMap((u) => [at(u, DESCENT), at(u, ASCENT)]);
+  const xs = corners.map((p) => p.x);
+  const ys = corners.map((p) => p.y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return {
+    ...run,
+    rect: { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y },
+  };
+}
+
 /** A new edit of `run`, showing `text`. */
 export function textEditFromRun(
   id: string,
@@ -118,7 +147,7 @@ export function textEditFromRun(
     id,
     kind: "textedit",
     page: run.page,
-    ...run.rect,
+    ...runAsDrawn(run, style).rect,
     run: { transform: run.transform, width: run.width },
     original: run.str,
     text,

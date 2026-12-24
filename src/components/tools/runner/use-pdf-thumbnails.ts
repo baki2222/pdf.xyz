@@ -106,9 +106,12 @@ export function usePdfThumbnails(
   );
 
   const [attempt, nextAttempt] = useReducer((n: number) => n + 1, 0);
+  // Set while the document is open: draws again what a pass left undrawn.
+  const redraw = useRef<(() => void) | null>(null);
   const retry = useCallback(() => {
     setStatus("rendering");
-    nextAttempt();
+    if (redraw.current) redraw.current();
+    else nextAttempt();
   }, []);
   // Pages asked for and not drawn: a pass that failed leaves them to the next.
   const asked = useRef<number[]>([]);
@@ -127,10 +130,23 @@ export function usePdfThumbnails(
 
     const controller = new AbortController();
     const { signal } = controller;
-    let draw = async () => {};
+    let draw: (again?: boolean) => Promise<void> = async () => {};
+    let failing = false;
+    const failed = () => {
+      if (signal.aborted) return;
+      failing = true;
+      setStatus("error");
+      window.addEventListener("online", retry, { once: true, signal });
+    };
+    /** Draw what is asked for; a part that did not arrive fails the pass. */
+    const pass = (again?: boolean) =>
+      draw(again).then(() => {
+        if (failing && !signal.aborted) setStatus("done");
+        failing = false;
+      }, failed);
     requestRef.current = (index) => {
       asked.current.push(index);
-      void draw();
+      void pass();
     };
 
     (async () => {
@@ -149,18 +165,19 @@ export function usePdfThumbnails(
               return next;
             }),
           onEagerDone: () => setStatus("done"),
+          onMissing: failed,
         });
-        await draw();
+        redraw.current = () => void pass(true);
+        await pass();
       } catch {
-        if (signal.aborted) return;
-        setStatus("error");
-        window.addEventListener("online", retry, { once: true, signal });
+        failed();
       }
     })();
 
     return () => {
       controller.abort();
       requestRef.current = () => {};
+      redraw.current = null;
     };
   }, [bytes, total, eagerCount, enabled, newestFirst, attempt, retry]);
 

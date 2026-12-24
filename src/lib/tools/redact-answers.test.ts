@@ -371,6 +371,8 @@ describe("the removal method's sentences are what a real removal writes", () => 
     // And that is what the page says of this method.
     expect(REDACT_REMOVE_FACT).toMatch(/still selectable and searchable/);
     expect(REDACT_REMOVE_FACT).toMatch(/bookmarks and properties/);
+    // redact-said-text.test.ts: /ActualText, /Alt and /E of removed letters.
+    expect(REDACT_REMOVE_FACT).toContain("for screen readers");
     // Chosen text is scrubbed off the page too (audit #3, 2026-11-06); the
     // removal that does it is proved in redact-find.test.ts.
     expect(REDACT_REMOVE_FACT).toMatch(

@@ -1317,6 +1317,24 @@ const RULES: readonly ClaimRule[] = [
       // PDF's OWN font reaches the file is the "PDF to Word keeps the fonts"
       // rule's question, below.
       const LAYOUT = /<w:(?:cols|framePr|tabs|ind|jc|spacing)\b|<wp:anchor\b/g;
+      // RE-EVALUATED 2026-12-23, when a table's cells began to name their own
+      // spacing and the side their text sits at, and the page break and the
+      // paragraph after the last table became one point tall. A cell's
+      // spacing and side place text inside its CELL, and the cell flows with
+      // its table, as the `tbl` note above says; the two tiny paragraphs hold
+      // no text at all. None of them can license "preserves layout", so
+      // exactly those are taken out before the detector looks. The same
+      // elements on any other paragraph, and an indent, a tab stop or a frame
+      // inside a cell, still count.
+      const { TABLE_END, WORD_PAGE_BREAK } =
+        await import("../workers/pdf-office-export/docx-package");
+      const placedText = (xml: string) =>
+        xml
+          .replaceAll(WORD_PAGE_BREAK, "")
+          .replaceAll(TABLE_END, "")
+          .replace(/<w:tc>[\s\S]*?<\/w:tc>/g, (cell) =>
+            cell.replace(/<w:(?:spacing|jc)\b[^>]*\/>/g, ""),
+          );
       const { quarterlyTablePdf } = await import("@/tests/pdf-office-fixtures");
       const { TABLE_BBOX } = await import("@/tests/poppler-samples");
       const tableRun = await runPdfOfficeExport(
@@ -1350,9 +1368,9 @@ const RULES: readonly ClaimRule[] = [
           throw new Error(`the layout detector counts ${tag} as layout`);
       const STYLED = /styles|fontTable/;
       const detect = (parts: Record<string, string>) => [
-        ...[...(parts["word/document.xml"] ?? "").matchAll(LAYOUT)].map(
-          (m) => m[0],
-        ),
+        ...[
+          ...placedText(parts["word/document.xml"] ?? "").matchAll(LAYOUT),
+        ].map((m) => m[0]),
         ...Object.keys(parts).filter((p) => STYLED.test(p)),
       ];
       // Health: the picture run carries its picture, so the detector reads
@@ -1367,6 +1385,9 @@ const RULES: readonly ClaimRule[] = [
         '<w:p><w:pPr><w:spacing w:after="240"/></w:pPr></w:p>',
         '<w:p><w:pPr><w:framePr w:x="1440" w:y="1440"/></w:pPr></w:p>',
         "<w:drawing><wp:anchor/></w:drawing>",
+        // Since 2026-12-23 (see placedText above).
+        '<w:p><w:pPr><w:jc w:val="right"/></w:pPr></w:p>',
+        '<w:tc><w:p><w:pPr><w:ind w:left="720"/></w:pPr></w:p></w:tc>',
       ])
         if (detect({ "word/document.xml": tag }).length === 0)
           throw new Error(`the layout detector misses ${tag}`);

@@ -146,17 +146,18 @@ export async function decoderLoads(
     },
     assets,
   );
-  return known !== null;
+  return known !== null && known !== "not-loaded";
 }
 
 /**
- * Decode `picture`, or null when pdf.js cannot. Throws only when pdf.js
- * itself did not load, which is not the picture's fault.
+ * Decode `picture`, or null when pdf.js cannot; "not-loaded" when the decoder
+ * did not arrive. Throws only when pdf.js itself did not load. Neither of the
+ * two is the picture's fault.
  */
 export async function decodePicture(
   picture: StoredPicture,
   assets: PdfjsAssets = {},
-): Promise<DecodedPicture | null> {
+): Promise<DecodedPicture | "not-loaded" | null> {
   const [pdfjs, guard] = await Promise.all([
     loadPdfjs(),
     import("./pdfjs-guard"),
@@ -195,8 +196,8 @@ export async function decodePicture(
       page.objs.get(name, resolve as (value: unknown) => void),
     );
     return image?.data ? toPicture(image, image.data) : null;
-  } catch {
-    return null;
+  } catch (err) {
+    return guard.isPartMissing(err) ? "not-loaded" : null;
   } finally {
     await task.destroy().catch(() => {});
   }

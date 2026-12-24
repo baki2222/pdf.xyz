@@ -509,10 +509,9 @@ describe("text in other scripts is drawn with real glyphs", () => {
     const read = await readAsViewer(out.bytes);
     const joined = read.texts.map((t) => t.str).join(" ");
     expect(joined).toContain("Latin beside");
-    // pdf.js extracts the Bengali through /ToUnicode (shaping may reorder
-    // vowel signs, so compare letters as a set).
-    for (const ch of ["আ", "ম", "স", "ন", "ব", "ল"])
-      expect(joined).toContain(ch);
+    // WAS a set of letters: a sign drawn before its letter was read back
+    // before it until 2026-12-23. The words come back as typed now.
+    expect(joined).toContain(words);
   });
 
   it("a Bengali box and a Chinese box on one page each get their own face", async () => {

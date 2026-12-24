@@ -8,6 +8,7 @@
  * `ImageDecoder` and no `OffscreenCanvas`), so what comes back is the decoded
  * pixel array a canvas would have been painted with.
  */
+import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -50,6 +51,18 @@ export function nodeAssetOptions() {
   const dir = dirname(require.resolve("pdfjs-dist/package.json"));
   const dirUrl = (name: string) => `${pathToFileURL(join(dir, name)).href}/`;
   return { wasmUrl: dirUrl("wasm"), cMapUrl: dirUrl("cmaps") };
+}
+
+/**
+ * `fetch` for those addresses. The app's pdf.js gets its parts through
+ * `fetch` (`@/lib/pdf/pdfjs-parts`), and Node's knows no `file:`. Pass it to
+ * `vi.stubGlobal`; any other address goes to the real one.
+ */
+export function fileFetch(real: typeof fetch = fetch): typeof fetch {
+  return async (input, init) =>
+    String(input).startsWith("file:")
+      ? new Response(new Uint8Array(await readFile(new URL(String(input)))))
+      : real(input, init);
 }
 
 export async function decodePageImages(

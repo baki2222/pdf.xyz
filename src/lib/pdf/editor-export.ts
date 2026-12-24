@@ -34,7 +34,9 @@ import {
 import {
   applyContentEdits,
   pruneUnreachable,
+  silenceStructure,
   type ContentEditOptions,
+  type PageEditOutcome,
   type RetextOutcome,
 } from "./editor/content-edit";
 import { browserJpegDecoder } from "./editor/jpeg-pixels";
@@ -221,7 +223,8 @@ async function sourceTextItems(
     } finally {
       await task.destroy().catch(() => {});
     }
-  } catch {
+  } catch (err) {
+    (await import("./part-missing")).rethrowPartMissing(err);
     // Unreadable text: highlights keep their boxes.
   }
   return out;
@@ -456,6 +459,7 @@ async function applyTextAndRedactions(
     }
   }
   const outcomes: RetextOutcome[] = [];
+  const touched: PageEditOutcome["touched"][] = [];
   for (let i = 0; i < pages.length; i++) {
     const retext = edits
       .filter((e) => e.page === i)
@@ -485,7 +489,9 @@ async function applyTextAndRedactions(
       },
     );
     outcomes.push(...done.retext);
+    touched.push(done.touched);
   }
+  silenceStructure(lib, doc, touched);
   pruneUnreachable(lib, doc);
   return outcomes;
 }

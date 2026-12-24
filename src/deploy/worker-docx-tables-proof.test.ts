@@ -111,6 +111,44 @@ describe("the in-image PDF to Word tables proof runs, from the workflow to the c
     expect(file.getFullText()).toMatch(/return ok \? 0 : 1;/);
   });
 
+  /**
+   * Audit wave 9 (2026-12-23): the same step asks how Word would lay the
+   * tables out (`docxLayoutProblems`), and any problem fails it.
+   */
+  it("the same file asks docxLayoutProblems of real exports, and fails when one has a problem", () => {
+    const pkg = JSON.parse(read("package.json")) as {
+      scripts: Record<string, string>;
+    };
+    const target = /^tsx (\S+\.ts)$/.exec(pkg.scripts[SCRIPT] ?? "")![1]!;
+    const file = ts.createSourceFile(
+      target,
+      read(target),
+      ts.ScriptTarget.Latest,
+      true,
+    );
+    let verdict = "";
+    const folded: string[] = [];
+    walk(file, (n) => {
+      if (
+        ts.isVariableDeclaration(n) &&
+        n.initializer &&
+        ts.isCallExpression(n.initializer) &&
+        n.initializer.expression.getText(file) === "docxLayoutProblems"
+      )
+        verdict = n.name.getText(file);
+      if (
+        ts.isBinaryExpression(n) &&
+        n.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandEqualsToken &&
+        n.left.getText(file) === "ok"
+      )
+        folded.push(n.right.getText(file));
+    });
+    expect(verdict).not.toBe("");
+    expect(folded.some((f) => f.includes(`${verdict}.length === 0`))).toBe(
+      true,
+    );
+  });
+
   const PROVERS = ["provesDocxTypefaces", "provesDocxTableWraps"] as const;
   /**
    * #28 slice 4 (2026-11-15): the same step proves the typefaces — the

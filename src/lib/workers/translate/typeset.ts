@@ -13,9 +13,9 @@
  *     (`src/lib/pdf/unicode-font.ts:420-426`) — and it would do so AFTER the
  *     provider calls were paid for. A translation into Japanese routinely
  *     keeps Latin names and numbers.
- *   - `splitLongWord` breaks over-long words per code point
- *     (`src/lib/pdf/text-to-pdf.ts:56-107`), which splits grapheme clusters in
- *     Bengali, Hindi and Thai.
+ *   - An over-long word was broken per code point, which splits a letter from
+ *     its marks in Bengali, Hindi and Thai. (Not since 2026-12-24:
+ *     `src/lib/pdf/break-to-fit.ts`.)
  *   - The worker image ships no `public/fonts` at all (Dockerfile:229-233
  *     copies node_modules, package.json, tsconfig, scripts and src), so the
  *     browser font packs pdf-lib draws with are not on the worker.

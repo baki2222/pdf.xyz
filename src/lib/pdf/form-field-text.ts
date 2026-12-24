@@ -1,6 +1,7 @@
 import {
   PDFArray,
   PDFDict,
+  PDFDropdown,
   PDFHexString,
   PDFName,
   PDFNumber,
@@ -18,7 +19,7 @@ import {
   mergeLines,
   reduceRotation,
   type PDFDocument,
-  type PDFDropdown,
+  type PDFField,
   type PDFFont,
 } from "pdf-lib";
 import { loadCoverage, packCovers } from "./font-coverage";
@@ -28,14 +29,14 @@ import { embedDrawingFont } from "./unicode-font";
 /**
  * Draws a form answer that the form's own Helvetica cannot (audit
  * fill-forms#6): the text of one field, in as many downloaded faces as it
- * needs, every glyph where the shaper puts it.
+ * needs.
  *
- * pdf-lib's own appearance code takes ONE font per field, draws each glyph at
- * its plain advance, and breaks a line only at a space. So Bengali beside
- * Chinese was refused, a Bengali mark could sit beside its letter, a Bengali
- * word after a Latin one was not joined at all (the shaper takes one script
- * for the whole string, from its first letter), and a Chinese paragraph ran
- * off the edge of its box.
+ * pdf-lib's own appearance code takes ONE font per field and breaks a line
+ * only at a space. So Bengali beside Chinese was refused, and a Chinese
+ * paragraph ran off the edge of its box. It also draws each glyph at the
+ * font's own width, so kerning is drawn here, between the strings of a `TJ`.
+ * Joined letters need nothing here: `cluster-glyphs.ts` makes one glyph of
+ * each, for this module and for every tool that draws text.
  *
  * pdf-lib still draws the box: border, background, rotation, colours and
  * clipping are its default providers', called with stand-ins. Each line (or
@@ -79,8 +80,8 @@ function shaperOf(font: PDFFont): Shaper {
 
 /**
  * Ask fontkit for the shapes that need every mark at its offset
- * (patches/fontkit@2.0.4.patch). Only this module draws the offsets: the tools
- * that stamp text at plain advances never ask, and keep the shapes they had.
+ * (patches/fontkit@2.0.4.patch), in every script. A Bengali or Hindi letter
+ * gets them without asking (`fontkit-by-script.ts`).
  */
 function placingGlyphs(font: PDFFont): PDFFont {
   Object.assign(shaperOf(font), { placesGlyphs: true });
@@ -178,11 +179,9 @@ export async function embedFieldFaces(
   doc: PDFDocument,
   rawTexts: readonly string[],
 ): Promise<FieldFaces> {
-  const always = { covers: () => true, signals: () => false };
   let refusal: unknown;
   try {
-    const font = placingGlyphs(await embedDrawingFont(doc, rawTexts));
-    return [{ font, ...always }];
+    return onlyFace(await embedDrawingFont(doc, rawTexts));
   } catch (error) {
     refusal = error;
   }
@@ -216,6 +215,11 @@ export async function embedFieldFaces(
   }
   return faces;
 }
+
+/** One embedded font as a field's only face. */
+const onlyFace = (font: PDFFont): FieldFaces => [
+  { font: placingGlyphs(font), covers: () => true, signals: () => false },
+];
 
 /** One cluster with the face and script it is set in. */
 interface Letter {
@@ -639,6 +643,15 @@ function drawWidget(
     }
   }
 
+  if (!list && !multiline) {
+    // A size that suits Helvetica (many forms state the one that filled the
+    // box) can be too large for stacked letters, and the box cuts what is
+    // outside it. Smaller letters are better than cut ones.
+    const { top, bottom } = setter.ink(lines);
+    if (size * (top - bottom) > room.height)
+      size = wholeSize(room.height / (top - bottom));
+  }
+
   // One private-use character per line. Comb cells are counted in UTF-16
   // units by pdf-lib, so theirs come from the plane where one is one unit.
   const base = comb ? 0xe000 : 0xf0000;
@@ -760,4 +773,22 @@ export function drawFieldText(field: TextChoiceField, faces: FieldFaces): void {
     if (normal instanceof PDFStream)
       addFonts(normal.dict.lookup(PDFName.of("Resources"), PDFDict), used);
   }
+}
+
+/**
+ * Redraw a field that shows text in one downloaded font, for the tools that redraw a form
+ * they did not fill (Flatten PDF, and Create Forms when it resizes a field).
+ * pdf-lib's own layout goes by the height the font states and cut the lowest
+ * marks of a Bengali or Hindi answer. False for any other field, such as a
+ * button, which the caller leaves to pdf-lib.
+ */
+export function redrawFieldIn(field: PDFField, font: PDFFont): boolean {
+  if (!(
+    field instanceof PDFTextField ||
+    field instanceof PDFDropdown ||
+    field instanceof PDFOptionList
+  ))
+    return false;
+  drawFieldText(field, onlyFace(font));
+  return true;
 }

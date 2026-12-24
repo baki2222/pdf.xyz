@@ -400,6 +400,9 @@ function documentLeaves(node: TS.Node): boolean {
   return leaves;
 }
 
+/** Where pdf.js's requests for its parts are sent from. */
+const PDFJS_PART_FETCH = "lib/pdf/pdfjs-parts.ts#fetchPart";
+
 /**
  * The network fetches inside one declaration.
  *
@@ -413,6 +416,10 @@ function documentLeaves(node: TS.Node): boolean {
  * that is evaluated nowhere here but LEAVES the declaration is unclassified.
  */
 function sitesIn(id: NodeId): Site[] {
+  // pdf.js's own requests, made for it since 2026-12-23: the map or decoder a
+  // document opened elsewhere asked for. That `getDocument` is the site, and
+  // carries the class, so this one would say the same thing twice.
+  if (rel(id) === PDFJS_PART_FETCH) return [];
   const node = declOf(id);
   if (!node) return [];
   const found: Site[] = [];
@@ -598,6 +605,12 @@ describe("the fetch-site graph is healthy", () => {
     // (ed6a206) gave extractPdfText and extractPdfLines one shared
     // `getDocument` call; extractPdfText is now a wrapper around it.
     expect(ids).toContain("lib/pdf/text.ts#readPageTextItems");
+    // The one site left out by name is still there, reached, and a fetch.
+    const parts = [...reach(runnerRoot("pdf-to-jpg"))].filter(
+      (id) => rel(id) === PDFJS_PART_FETCH,
+    );
+    expect(parts).toHaveLength(1);
+    expect(declOf(parts[0]!)!.getText()).toMatch(/\bfetch\(url,/);
     expect(ids).toContain("lib/pdf/unicode-font.ts#fetchFromOrigin");
     const classesOf = (id: string) =>
       [...all.values()].filter((s) => rel(s.id) === id)[0]?.classes ?? [];

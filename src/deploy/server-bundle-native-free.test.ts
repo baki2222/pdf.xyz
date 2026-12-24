@@ -368,12 +368,14 @@ function serverGraph(
       const name = packageOf(specifier);
       if (name === null) {
         const next = resolveImport(file, specifier);
-        // Only static edges are followed: what `import()` loads is another
-        // chunk, and a `require` of our own source does not occur.
+        // `import()` edges too since 2026-12-23: webpack parses what they load
+        // for this bundle as well, and pdf.js itself is behind one
+        // (pdfjs.ts). A `require` of our own source does not occur.
         if (
           next === null ||
           chainTo.has(next) ||
-          (how !== "import" && how !== "export from")
+          how === "require" ||
+          how === "resolve"
         )
           continue;
         chainTo.set(next, [...chain, rel(next)]);

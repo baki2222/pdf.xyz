@@ -1,7 +1,7 @@
 import { loadPdf } from "../engine";
 import { loadPdfLib } from "../pdf-lib";
 import { describeRun, observedCodes } from "./content-edit";
-import { analyzePage, type StreamAnalysis } from "./page-content";
+import { allGlyphs, analyzePage, type StreamAnalysis } from "./page-content";
 import type { RunStyle } from "./runs";
 
 /**
@@ -48,7 +48,7 @@ export async function openRunStyles(
       try {
         if (page) {
           const a = analyzePage(lib, page);
-          read = { page: a, observed: observedCodes(a) };
+          read = { page: a, observed: observedCodes(allGlyphs(a)) };
         }
       } catch {
         read = null;
@@ -80,6 +80,7 @@ export async function openRunStyles(
         italic: d.substitute.italic,
         ownChars: d.ownChars,
         fontName: d.fontName,
+        span: d.span,
         refusal: d.refusal,
         invisible: d.invisible,
       };

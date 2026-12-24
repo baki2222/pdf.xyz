@@ -16,13 +16,14 @@ import {
   type DocxDocument,
   type DocxTableBlock,
 } from "./docx-layout";
-import { docxPackage } from "./docx-package";
+import { docxPackage, TABLE_END } from "./docx-package";
 import {
   docxPageTexts,
   docxStructureProblems,
   readDocxStructure,
   type DocxBodyBlock,
 } from "./docx-structure";
+import { CELL_MARGIN_PT, WIDTH_SLACK } from "./docx-table-columns";
 import type { PdfPageScan, ScannedPage, ScannedPicture } from "./page-scan";
 import { encodePngImage } from "./png-encode";
 
@@ -90,20 +91,39 @@ describe("docx-layout: a recognised table is one DocxTableBlock", () => {
     expect(doc.tables).toEqual({ written: 1, asTabs: 0 });
   });
 
-  it("column widths are the spans' starts apart, scaled into the text area, whole twips", () => {
+  /**
+   * INVERTED 2026-12-23 (audit wave 9). Until then this test was "column
+   * widths are the spans' starts apart, scaled into the text area", and the
+   * last column was its own span: 489 twips here, exactly the width of its
+   * text, with no room for a cell's margins. Desktop Word wrote "1410" as
+   * "141" and "0" below it. The columns before the last keep the widths this
+   * test always asked for: they are left-aligned, and their text stays where
+   * it was.
+   */
+  it("left-aligned columns are their spans' starts apart, as before; the last one holds its text, both margins and the slack", () => {
     const doc = docxDocumentOf(flowOf(popplerSamples.TABLE_BBOX), NO_SCAN);
     const table = doc.pages[0]!.find(
       (b): b is DocxTableBlock => b.kind === "table",
     )!;
     // Derived from the flow's own spans, never typed: each column is from
-    // its start to the next one's (the last, its own span), x 20 twips —
-    // the quarterly table is narrower than the text area, so unscaled.
+    // its start to the next one's, x 20 twips — the quarterly table is
+    // narrower than the text area, so unscaled.
     const spans = flowOf(popplerSamples.TABLE_BBOX).pages[0]!.tables![0]!.spans;
     const want = spans.map((s, k) =>
       Math.round(((spans[k + 1]?.[0] ?? s[1]) - s[0]) * 20),
     );
     expect(want.every((w) => w > 0)).toBe(true);
-    expect(table.columns).toEqual(want);
+    expect(table.columns.slice(0, -1)).toEqual(want.slice(0, -1));
+    const [last, before] = [table.columns.at(-1)!, want.at(-1)!];
+    expect(last).toBeGreaterThanOrEqual(
+      Math.floor(before * (1 + WIDTH_SLACK) + 2 * CELL_MARGIN_PT * 20),
+    );
+    // Its words name no font here, so they are measured at Word's own
+    // default size, 12 points, and not at the page's 11: no more than that.
+    expect(last).toBeLessThan(
+      (before * 12) / 11 + 2 * CELL_MARGIN_PT * 20 + 30,
+    );
+    expect(table.rows.some((r) => r.right)).toBe(false);
   });
 
   it("with tables off (the size fallback), every table is tabbed rows and counted", () => {
@@ -125,10 +145,10 @@ describe("docx-package: the Word table as written", () => {
         .map(border)
         .join(
           "",
-        )}</w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>`,
+        )}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>`,
     );
     expect(out.xml).toMatch(
-      /<w:tblPr><w:tblW w:w="\d+" w:type="dxa"\/><w:tblBorders>/,
+      /<w:tblPr><w:tblW w:w="\d+" w:type="dxa"\/><w:tblInd w:w="0" w:type="dxa"\/><w:tblBorders>/,
     );
     const [tbl] = tablesOf(out.structure.blocks);
     expect(tbl!.width).toBe(tbl!.gridCols.reduce((s, w) => s + w, 0));
@@ -152,14 +172,37 @@ describe("docx-package: the Word table as written", () => {
     ]);
     const description = row.cells[2]!.blocks;
     expect(description).toEqual([
-      { kind: "p", runs: [], drawing: false, pageBreak: false },
+      {
+        kind: "p",
+        runs: [],
+        drawing: false,
+        pageBreak: false,
+        spacing: { before: 0, after: 0, line: 240, lineRule: "auto" },
+      },
     ]);
   });
 
-  it("never writes a self-closing <w:p/>: an empty slot is <w:p></w:p>", async () => {
+  it("figures that share a right edge are right-aligned, the words beside them are not", async () => {
+    const out = await written(flowOf(popplerSamples.SURROUNDED_INVOICE_BBOX));
+    const [tbl] = tablesOf(out.structure.blocks);
+    for (const row of tbl!.rows)
+      expect(
+        row.cells.map((c) => (c.blocks[0]!.kind === "p" ? c.blocks[0]!.jc : 0)),
+      ).toEqual([undefined, undefined, undefined, "right", "right"]);
+    // CT_PPr: spacing, then jc. Word can refuse the other order.
+    expect(out.xml).toContain(
+      '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/><w:jc w:val="right"/></w:pPr>',
+    );
+  });
+
+  it("never writes a self-closing <w:p/>: an empty slot is a paragraph with no run", async () => {
     const out = await written(flowOf(popplerSamples.SURROUNDED_INVOICE_BBOX));
     expect(out.xml).not.toMatch(/<w:p\/>|<w:p [^>]*\/>/);
-    expect(out.xml).toContain("<w:p></w:p></w:tc>");
+    // "<w:p></w:p>" until 2026-12-23, when a cell's paragraph began to name
+    // its own spacing (Word's default put 8 points under every row).
+    expect(out.xml).toMatch(
+      /<w:p><w:pPr>[^p]*<w:spacing [^>]*\/><\/w:pPr><\/w:p><\/w:tc>/,
+    );
   });
 
   it("two stacked tables: two w:tbl with an empty paragraph between, and one before the section", async () => {
@@ -169,7 +212,9 @@ describe("docx-package: the Word table as written", () => {
     const tables = tablesOf(out.structure.blocks);
     expect(tables.map((t) => t.gridCols.length)).toEqual([3, 2]);
     expect(out.xml).toContain("</w:tbl><w:p></w:p><w:tbl>");
-    expect(out.xml).toMatch(/<\/w:tbl><w:p><\/w:p><w:sectPr>/);
+    // The last one was a whole empty line until 2026-12-23: after a table
+    // that filled its page, that line made a blank page.
+    expect(out.xml).toContain(`</w:tbl>${TABLE_END}<w:sectPr>`);
   });
 
   it("a header spanning sub-columns: its combined slot is ONE paragraph with a tab run between the cells", async () => {

@@ -481,7 +481,9 @@ function ViewerShell({ pdf, doc }: { pdf: LoadedPdf; doc: ViewerPdf }) {
         const text = await doc.text(i);
         if (run !== searchRun.current) return;
         tally.searched = i + 1;
-        if (!hasSearchableText(text.items)) {
+        if (text.unread) {
+          tally.pagesUnread = (tally.pagesUnread ?? 0) + 1;
+        } else if (!hasSearchableText(text.items)) {
           tally.pagesWithoutText += 1;
         } else {
           if (text.capped) tally.pagesCapped += 1;
@@ -939,7 +941,9 @@ function ViewerShell({ pdf, doc }: { pdf: LoadedPdf; doc: ViewerPdf }) {
                 if (
                   search &&
                   search.query === query &&
-                  search.matchCase === matchCase
+                  search.matchCase === matchCase &&
+                  // Pages a part did not load for are read again.
+                  !search.tally.pagesUnread
                 ) {
                   moveMatch(e.shiftKey ? -1 : 1);
                 } else {

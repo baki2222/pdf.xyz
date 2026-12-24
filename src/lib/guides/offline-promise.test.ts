@@ -49,9 +49,10 @@
  *  - **A reference is not a call.** A function passed around and never invoked
  *    still counts — an over-approximation, the direction that makes this RED.
  *  - **Fetches a library performs from a URL we hand it.** pdf.js fetches CMaps
- *    and decoder wasm from the `cMapUrl`/`wasmUrl` in `wasm-assets.ts`; there is
- *    no `fetch(` of ours on that path, so a tool whose run is pdf.js rendering
- *    is judged fetch-free here. That is a narrowing, stated rather than hidden.
+ *    and decoder wasm from the `cMapUrl`/`wasmUrl` in `wasm-assets.ts`, since
+ *    2026-12-23 through `pdfjs-parts.ts`, whose one `fetch` is left out by
+ *    name; so a tool whose run is pdf.js rendering is judged fetch-free here.
+ *    That is a narrowing, stated rather than hidden.
  *  - **Dynamic `import()`** of a module is an edge to every export of it
  *    (over-approximation). Top-level statements of a module are not followed.
  *  - **Bare identifiers only**, like the spend-probe reachability guard; a
@@ -334,6 +335,10 @@ function resolveLocal(mod: Mod, name: string, depth = 0): string[] {
   return []; // a parameter, a local, or a global — not a top-level binding
 }
 
+/** pdf.js's own requests, sent for it (the header's second bullet). */
+const isPdfjsPartFetch = (key: string) =>
+  key.replace(/\\/g, "/").endsWith("src/lib/pdf/pdfjs-parts.ts#fetchPart");
+
 /** Edges out of one declaration, and whether it calls `fetch` itself. */
 function scan(key: string): { edges: string[]; fetches: boolean } {
   const { file, name } = nodeOf.get(key)!;
@@ -346,6 +351,7 @@ function scan(key: string): { edges: string[]; fetches: boolean } {
       ts.isCallExpression(n) &&
       ts.isIdentifier(n.expression) &&
       n.expression.text === "fetch" &&
+      !isPdfjsPartFetch(key) &&
       !mod.decls.has("fetch") &&
       !mod.imports.has("fetch")
     ) {

@@ -52,7 +52,11 @@ import { markdownToPdf, parseMarkdownBlocks } from "@/lib/pdf/markdown-to-pdf";
 import { wrapTextLine } from "@/lib/pdf/text-to-pdf";
 import { fontPack, MONOSPACE_CLAIMS } from "@/lib/pdf/font-packs";
 import { formatBytes } from "@/lib/utils";
-import { embeddedFaces, useNodeFontSource } from "@/tests/unicode-fonts";
+import {
+  embeddedFaces,
+  proveGlyphs,
+  useNodeFontSource,
+} from "@/tests/unicode-fonts";
 
 const SLUGS = supportedToolSlugs.filter(
   (s) => getRunnerKind(s) === "markdown-to-pdf",
@@ -454,6 +458,52 @@ describe("markdown-to-pdf: the page describes what the renderer draws", () => {
         (w) => w === 3,
       );
       expect(bars.length).toBe(quoteRuns.length);
+    });
+  });
+
+  /*
+   * INVERTED 2026-12-23, the day it was written: the page promised "select,
+   * copy and search it" while a joined Bengali or Hindi word read back in
+   * drawn order, so it named the limit. The word reads back as typed now.
+   */
+  describe("Bengali and Hindi: the promise to copy and search holds for them", () => {
+    let restore: () => void;
+    beforeEach(() => {
+      restore = useNodeFontSource();
+    });
+    afterEach(() => restore());
+
+    const PROMISE = /\bselect, copy and search\b/;
+    const LIMITS =
+      /\bmay not copy or search exactly as typed\b|\bunder the wrong letter\b/;
+    const SHIPPED = [
+      "Bengali and Hindi words are the exception: they may not copy or search exactly as typed.",
+      "In Bengali, parts of some joined letters can land under the wrong letter, so check the PDF before you print it.",
+    ];
+
+    it.each(["কর্মী", "হিসাব", "हिन्दी", "कर्म", "기밀"])(
+      "%s copies back as typed, alone and after Latin (the promise's licence)",
+      async (word) => {
+        for (const source of [word, `Name: ${word}`]) {
+          const proof = await proveGlyphs(await markdownToPdf(source));
+          expect(proof.embeddedFonts).toBe(1);
+          expect(proof.emptyOutlineIds).toEqual([]);
+          expect(proof.extractedText).toContain(source);
+        }
+      },
+    );
+
+    it("the page promises copying, offers Bengali, and names neither old limit", () => {
+      const tool = getToolBySlug(SLUGS[0]!)!;
+      const answers = pageFaq(tool).map((f) => f.answer);
+      const offers = pageUseCases(tool).filter((u) =>
+        /\bBengali\b/.test(u.title),
+      );
+      expect(answers.filter((a) => PROMISE.test(a))).toHaveLength(1);
+      expect(offers).toHaveLength(1);
+      for (const sentence of SHIPPED) expect(sentence).toMatch(LIMITS);
+      for (const text of [...answers, ...offers.map((u) => u.body)])
+        expect(text).not.toMatch(LIMITS);
     });
   });
 

@@ -119,3 +119,9 @@ export const PDFJS_DOCUMENT_DEFAULTS = {
   cMapUrl: PDFJS_CMAP_URL,
   cMapPacked: true,
 } as const;
+
+/**
+ * For a read that wants no picture: pdf.js then leaves every one out of a
+ * page's operator list, and asks for no decoder.
+ */
+export const NO_PICTURES = { maxImageSize: 0 } as const;

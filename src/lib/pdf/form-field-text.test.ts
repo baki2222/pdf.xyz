@@ -180,7 +180,7 @@ const inkOf = async (bytes: Uint8Array) =>
 interface Shaper {
   unitsPerEm: number;
   layout(text: string): {
-    glyphs: { id: number }[];
+    glyphs: { id: number; bbox: { minY: number } }[];
     positions: { xAdvance: number; xOffset: number; yOffset: number }[];
   };
 }
@@ -229,36 +229,40 @@ describe("the shaper (patches/fontkit@2.0.4.patch)", () => {
   });
 
   /**
-   * Review finding (2026-12-23): the patch first applied to every caller. A
-   * tool that stamps text (Watermark, Text to PDF) draws each glyph at its
-   * plain advance, so the mark it split off "certificate" and "party" landed
-   * beside its letter. Only a field's own faces ask for the patched rules; the
-   * ids below are unpatched fontkit 2.0.4's, read from the package itself.
+   * INVERTED 2026-12-23: only a field asked for these shapes, because only a
+   * field drew the offsets they need. A joined letter is one glyph now, with
+   * its parts in place, so a stamp and a field give the same word.
    */
-  it("leaves the shapes alone for a tool that draws at plain advances", async () => {
-    const PLAIN: Record<string, number[]> = {
-      সার্টিফিকেট: [55, 59, 60, 132, 35, 406, 353, 46, 398, 25, 35],
-      পার্টি: [45, 59, 60, 132, 35, 406],
-      রবীন্দ্রনাথ: [51, 47, 61, 349, 224, 324, 279, 44, 59, 41],
-    };
-    const words = Object.keys(PLAIN);
-    const idsIn = (font: unknown) => {
+  it("gives a tool that stamps text the same word as a form field", async () => {
+    const words = ["সার্টিফিকেট", "পার্টি", "রবীন্দ্রনাথ"];
+    type Drawn = Shaper["layout"] extends (text: string) => infer R ? R : never;
+    const partsIn = (font: unknown, word: string) => {
       const shaper = (font as { embedder: { font: Shaper } }).embedder.font;
-      return Object.fromEntries(
-        words.map((w) => [w, shaper.layout(w).glyphs.map((g) => g.id)]),
-      );
+      const { glyphs, positions }: Drawn = shaper.layout(word);
+      return {
+        parts: glyphs.flatMap((g) => {
+          const { parts } = g as { parts?: { glyph: { id: number } }[] };
+          return parts ? parts.map((p) => p.glyph.id) : [g.id];
+        }),
+        advances: positions.map((p) => p.xAdvance),
+      };
     };
-    const stamping = await PDFDocument.create();
-    expect(idsIn(await embedDrawingFont(stamping, words))).toEqual(PLAIN);
-    // Control: a form field's face is asked for the other shapes, alone or
-    // beside a second face.
+    const stamping = await embedDrawingFont(await PDFDocument.create(), words);
     for (const beside of [[], ["王"]]) {
       const filling = await PDFDocument.create();
       const faces = await embedFieldFaces(filling, [...words, ...beside]);
       expect(faces).toHaveLength(1 + beside.length);
       const bengali = faces.find((f) => f.covers("প"))!;
-      for (const word of words)
-        expect(idsIn(bengali.font)[word], word).not.toEqual(PLAIN[word]);
+      for (const word of words) {
+        const stamped = partsIn(stamping, word);
+        expect(partsIn(bengali.font, word), word).toEqual(stamped);
+        // And it is the patched rules' word, not the package's old one. A
+        // glyph with nothing to draw has no part.
+        const { glyphs } = shaperFor("bengali").layout(word);
+        expect(stamped.parts, word).toEqual(
+          glyphs.filter((g) => Number.isFinite(g.bbox.minY)).map((g) => g.id),
+        );
+      }
     }
   });
 });
@@ -314,27 +318,28 @@ describe("one field that mixes two downloaded fonts", () => {
     for (const { face } of shown) expect(dr.has(PDFName.of(face))).toBe(true);
   });
 
-  it("puts every glyph, raised marks too, where the shaper wants it", async () => {
+  /*
+   * Until 2026-12-23 this read a `Ts` and a `TJ` for every moved part. The
+   * parts of a joined letter are inside one glyph now; where they stand in it
+   * is `cluster-glyphs.test.ts`'s subject, and this is where the glyphs do.
+   */
+  it("shows a joined word at the shaper's width, with no part moved by itself", async () => {
     const word = "স্ক্র";
     const size = 20;
     const { shown } = await readBack(
       await fill(await textForm(undefined, { size }), word),
     );
-    const at = shown.flatMap((s) => s.at);
-    const font = shaperFor("bengali");
-    const { glyphs, positions } = font.layout(word);
-    expect(at).toHaveLength(glyphs.length);
-    // Health: this word has marks moved both ways.
+    const { positions } = shaperFor("bengali").layout(word);
+    // Health: the shaper moves parts of this word both ways.
     expect(positions.some((p) => p.xOffset !== 0)).toBe(true);
     expect(positions.some((p) => p.yOffset !== 0)).toBe(true);
-    let pen = 0;
-    positions.forEach((p, i) => {
-      const x = ((pen + p.xOffset) / font.unitsPerEm) * size;
-      const y = (p.yOffset / font.unitsPerEm) * size;
-      expect(at[i]!.x - at[0]!.x).toBeCloseTo(x, 1);
-      expect(at[i]!.y - at[0]!.y).toBeCloseTo(y, 1);
-      pen += p.xAdvance;
-    });
+    const at = shown.flatMap((s) => s.at);
+    expect(new Set(at.map((g) => g.y)).size).toBe(1);
+    const width = positions.reduce((sum, p) => sum + p.xAdvance, 0);
+    expect(shown.reduce((sum, s) => sum + s.width, 0)).toBeCloseTo(
+      (width / 1000) * size,
+      1,
+    );
   });
 
   it("joins a Bengali word that stands after a Latin one", async () => {

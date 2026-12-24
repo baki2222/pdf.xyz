@@ -227,9 +227,9 @@ export function resetFontCache(): void {
   fontkitPromise = null;
 }
 
-const importFontkit = () => import("fontkit");
+const importFontkit = () => import("./fontkit-by-script");
 
-/** Where fontkit comes from: the package, loaded on demand. */
+/** Where fontkit comes from: our front of the package, loaded on demand. */
 export type FontkitModuleSource = typeof importFontkit;
 
 let fontkitModule: FontkitModuleSource = importFontkit;
@@ -266,7 +266,9 @@ let fontkitPromise: Promise<{
 }> | null = null;
 
 /**
- * Upstream fontkit, wrapped so pdf-lib 1.17 can drive it.
+ * Upstream fontkit, wrapped so pdf-lib 1.17 can drive it. It comes through
+ * `fontkit-by-script.ts`, which shapes each script of a line by its own rules;
+ * both faces below are opened there, so our check and the encoder agree.
  *
  * pdf-lib calls `subset.encodeStream()` and listens for `data`/`end`/`error`;
  * fontkit 2 replaced that with a synchronous `encode()`. The adapter is nine
@@ -279,11 +281,7 @@ function loadFontkit() {
   const source = fontkitModule;
   fontkitPromise ??= importedOverNetwork(source)
     .then((mod) => {
-      // Both spellings, because the bundler picks the entry point: the ESM
-      // browser build exposes named exports and the CJS interop hands back a
-      // `default`. Guessing one and casting would have failed in exactly one of
-      // the two environments, which is the half nobody tests.
-      const create = mod.create ?? mod.default?.create;
+      const { create } = mod;
       if (typeof create !== "function") {
         throw new Error("fontkit exposed no create()");
       }
@@ -386,6 +384,7 @@ function refuseUncovered(codePoints: readonly number[]): never {
   throw new PdfEngineError(
     `pdf.xyz can draw ${scriptsWeDraw()}. These characters are in a script it ` +
       `cannot draw yet: ${showCharacters(characters)}.${named} ${NEVER_SUBSTITUTE}`,
+    { cause: [...reasons.keys()].join(" and ") || showCharacters(characters) },
   );
 }
 
@@ -424,6 +423,7 @@ function refuseInvalid(codePoints: readonly number[]): never {
   throw new PdfEngineError(
     `This text holds code points that are not characters any font can draw: ` +
       `${showCharacters(codes)}. Delete them from the text and try again.`,
+    { cause: showCharacters(codes) },
   );
 }
 
@@ -433,6 +433,7 @@ function refuseMixedScripts(labels: readonly string[]): never {
     `This text mixes ${labels.join(" and ")}. pdf.xyz draws each line with a ` +
       "single embedded font, so it can render either of those scripts but not " +
       `both in one piece of text. Split them into separate runs. ${NEVER_SUBSTITUTE}`,
+    { cause: `${labels.join(" and ")} in one line` },
   );
 }
 
@@ -536,21 +537,7 @@ export async function embedDrawingFont(
       );
     }
 
-    const joined = texts.join("");
-    const invalid = invalidCodePoints(joined);
-    if (invalid.length > 0) refuseInvalid(invalid);
-    const coverage = await downloaded(
-      loadCoverage(),
-      "The table of which fonts can draw this text",
-    );
-
-    const uncovered = uncoveredCodePoints(coverage, joined, face);
-    if (uncovered.length > 0) refuseUncovered(uncovered);
-
-    candidates = candidatePacks(coverage, joined, face);
-    if (candidates.length === 0) {
-      refuseMixedScripts(packLabelsInText(coverage, joined));
-    }
+    candidates = await packsFor(texts.join(""), face);
   }
 
   const fontkit = await downloaded(loadFontkit(), "The font engine");
@@ -590,6 +577,24 @@ export async function embedDrawingFont(
     return embedded;
   }
   refuseNotdef(lastBad!.pack, lastBad!.characters);
+}
+
+/**
+ * The shipped faces that have every letter of `text`, best first; at least
+ * one, or the refusal the reader is shown.
+ */
+async function packsFor(text: string, face: StandardFace): Promise<FontPack[]> {
+  const invalid = invalidCodePoints(text);
+  if (invalid.length > 0) refuseInvalid(invalid);
+  const coverage = await downloaded(
+    loadCoverage(),
+    "The table of which fonts can draw this text",
+  );
+  const uncovered = uncoveredCodePoints(coverage, text, face);
+  if (uncovered.length > 0) refuseUncovered(uncovered);
+  const packs = candidatePacks(coverage, text, face);
+  if (packs.length === 0) refuseMixedScripts(packLabelsInText(coverage, text));
+  return packs;
 }
 
 const documentFontCache = new WeakMap<PDFDocument, Map<string, PDFFont>>();
@@ -760,21 +765,15 @@ export function warmDrawingFont(
  * an on-screen preview that must draw with the SAME outlines the export
  * embeds (the editor loads it as a `FontFace`). Shares the byte cache with
  * the embed, so previewing and then exporting downloads the face once. Null
- * for WinAnsi text (a standard face needs no download) and for text no single
- * shipped face covers — the export's refusal is the surface that explains it.
+ * for WinAnsi text (a standard face needs no download). Text no shipped face
+ * covers is refused here in the export's words; the error's `cause` is the
+ * short of it ("Arabic"), for a note beside the text.
  */
 export async function loadPreviewFace(
   rawText: string,
 ): Promise<{ pack: FontPack; bytes: Uint8Array } | null> {
   const text = rawText.replace(/[\r\n\t]+/g, " ");
   if (allWinAnsi([text])) return null;
-  const coverage = await downloaded(
-    loadCoverage(),
-    "The table of which fonts can draw this text",
-  );
-  if (uncoveredCodePoints(coverage, text, "sans").length > 0) return null;
-  const [pack] = candidatePacks(coverage, text, "sans");
-  if (!pack) return null;
-  const bytes = await loadFaceBytes(pack);
-  return { pack, bytes };
+  const pack = (await packsFor(text, "sans"))[0]!;
+  return { pack, bytes: await loadFaceBytes(pack) };
 }

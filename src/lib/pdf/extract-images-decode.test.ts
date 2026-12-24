@@ -19,7 +19,7 @@ import {
   PDFRawStream,
   type PDFContext,
 } from "pdf-lib";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   CODEC_H,
   CODEC_IMAGES,
@@ -40,7 +40,7 @@ import {
   samples,
   type CodecImage,
 } from "@/tests/codec-image-fixtures";
-import { nodeAssetOptions } from "@/tests/pdf-image-decode";
+import { fileFetch, nodeAssetOptions } from "@/tests/pdf-image-decode";
 import { readPng } from "@/tests/read-png";
 import {
   MAX_JPX_SAMPLES,
@@ -51,6 +51,8 @@ import { extractPdfImages } from "./extract-images";
 import { MAX_DECODED_PIXELS } from "./pixel-ceiling";
 
 const assets = nodeAssetOptions();
+beforeAll(() => void vi.stubGlobal("fetch", fileFetch()));
+afterAll(() => void vi.unstubAllGlobals());
 const extract = async (...images: Parameters<typeof codecPdf>[0]) =>
   extractPdfImages(await codecPdf(images), { assets });
 

@@ -67,7 +67,14 @@
  * 11. `provesDocxTextTablesLoose` on the same deps — the heartbeat's
  *     `docxTextTablesLoose` (pdf-to-word#2, second slice): a three-row
  *     staff list and a table with a last column of descriptions are Word
- *     tables — must be true.
+ *     tables — must be true;
+ * 12. how Word lays the tables out (audit wave 9, 2026-12-23): a statement
+ *     whose amounts share a right edge, the quarterly table, the wrapped
+ *     invoice and the bank statement, through the real engine on the
+ *     image's poppler, must have no layout problem (`docxLayoutProblems`: a
+ *     column too narrow for its figure, a table without cell margins or past
+ *     the page's margin, a page break as tall as a line), and every amount
+ *     of the statement must be right-aligned.
  *
  * Exit codes: 0 = proven; 1 = a check failed; 2 = an engine is not
  * available in this image. Run by `.github/workflows/container.yml`; no
@@ -83,7 +90,10 @@ import {
   provesDocxTextTablesLoose,
   provesDocxTypefaces,
 } from "@/lib/workers/pdf-office-export/capability";
-import { readDocxStructure } from "@/lib/workers/pdf-office-export/docx-structure";
+import {
+  docxLayoutProblems,
+  readDocxStructure,
+} from "@/lib/workers/pdf-office-export/docx-structure";
 import {
   PDF_TO_WORD_TOOL,
   runPdfOfficeExport,
@@ -91,8 +101,11 @@ import {
 } from "@/lib/workers/pdf-office-export/engine";
 import { pdfOfficeExportDeps } from "@/lib/workers/pdf-office-export/native";
 import {
+  incomeStatementPdf,
   INLINE_CODE,
   inlineCodePdf,
+  quarterlyTablePdf,
+  STATEMENT_ROWS,
   straddlePdf,
   straddleProblem,
   wrappedCellTablePdf,
@@ -344,6 +357,32 @@ async function main(): Promise<number> {
   const looseTables = await provesDocxTextTablesLoose(deps);
   console.log(`provesDocxTextTablesLoose: ${looseTables}`);
   ok &&= looseTables;
+  // 12. How Word lays the tables out: every figure whole, and at its side.
+  const laidOut = {
+    statement: incomeStatementPdf,
+    quarterly: quarterlyTablePdf,
+    invoice: () => wrappedInvoicePdf(),
+    bank: bankStatementPdf,
+  } as const;
+  for (const name of ["statement", "quarterly", "invoice", "bank"] as const) {
+    const run = await runPdfOfficeExport(
+      PDF_TO_WORD_TOOL,
+      await laidOut[name](),
+      deps,
+    );
+    if (!run.ok) throw new Error(`the layout job failed: ${run.kind}`);
+    const body = await readDocxStructure(run.output);
+    const problems = docxLayoutProblems(body);
+    const tbls = body.blocks.filter((b): b is Tbl => b.kind === "tbl");
+    const right = tbls
+      .flatMap((t) => t.rows.flatMap((r) => r.cells))
+      .filter((c) => c.blocks.some((b) => b.kind === "p" && b.jc === "right"));
+    const want = name === "statement" ? STATEMENT_ROWS.length : 0;
+    console.log(
+      `layout (${name}): columns ${JSON.stringify(tbls.map((t) => t.gridCols))}, ${right.length} cell(s) right-aligned, at least ${want} expected; ${problems.length ? problems.join("; ") : "no layout problem"}`,
+    );
+    ok &&= tbls.length > 0 && problems.length === 0 && right.length >= want;
+  }
   console.log(ok ? "PROVEN" : "FAIL");
   return ok ? 0 : 1;
 }

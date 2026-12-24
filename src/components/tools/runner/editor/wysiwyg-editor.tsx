@@ -91,10 +91,9 @@ import {
 import {
   editIsForRun,
   findMatches,
-  ownFontCovers,
   placeRuns,
+  runAsDrawn,
   replaceAt,
-  substituteLabel,
   textEditFromRun,
   type FindMatch,
   type TextRun,
@@ -126,6 +125,7 @@ import {
 } from "./editor-state";
 import { FindPanel, INITIAL_FIND, type FindState } from "./find-panel";
 import { useTextKit, type TextKit } from "./measure";
+import { textEditNote } from "./text-edit-note";
 import { HitArea, ObjectShape } from "./object-svg";
 import { PageCanvas } from "./page-canvas";
 import { COLUMN_PAD, currentPage, layoutPages, pagesNear } from "./page-layout";
@@ -583,6 +583,13 @@ export function WysiwygEditor({
   const [finding, setFinding] = useState(false);
   const [find, setFind] = useState<FindState>(INITIAL_FIND);
   const [runNotice, setRunNotice] = useState<string | null>(null);
+  // A page could not be drawn or read: a part of pdf.js did not arrive.
+  const [partMissing, setPartMissing] = useState(false);
+  /** The pages whose text could not be read, of this list of pages. */
+  const [unread, setUnread] = useState<{
+    for: typeof pages;
+    pages: ReadonlySet<number>;
+  } | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const pageEls = useRef(new Map<number, HTMLDivElement>());
   const drag = useRef<Drag | null>(null);
@@ -641,7 +648,7 @@ export function WysiwygEditor({
       .catch(
         () => alive && setOpenError("This PDF's pages could not be read."),
       );
-    openEditorPdf(pdf.bytes)
+    openEditorPdf(pdf.bytes, () => alive && setPartMissing(true))
       .then((d) => {
         opened = d;
         if (alive) setDoc(d);
@@ -858,10 +865,22 @@ export function WysiwygEditor({
       // A blank page has no text.
       const items =
         source === null ? Promise.resolve([]) : doc.textContent(source);
-      void items.then((read) => {
-        if (runsAskedFor.current !== list) return;
-        store(i, placeRuns(i, read, frames[i]!));
-      });
+      void items.then(
+        (read) => {
+          if (runsAskedFor.current !== list) return;
+          store(i, placeRuns(i, read, frames[i]!));
+        },
+        () => {
+          // Not "no text": asked for again by "Try again".
+          setPartMissing(true);
+          if (runsAskedFor.current !== list) return;
+          runsAsked.current.delete(i);
+          setUnread((u) => ({
+            for: list,
+            pages: new Set([...(u?.for === list ? u.pages : []), i]),
+          }));
+        },
+      );
     }
   }, [wantRuns, editingText, finding, doc, frames, near, loadStyles, pages]);
 
@@ -873,7 +892,10 @@ export function WysiwygEditor({
       const source = sourceOf(index);
       out[index] =
         styles && source !== null
-          ? list.filter((run) => !styles.style(source, run).invisible)
+          ? list.flatMap((run) => {
+              const style = styles.style(source, run);
+              return style.invisible ? [] : [runAsDrawn(run, style)];
+            })
           : list;
     }
     return out;
@@ -904,8 +926,13 @@ export function WysiwygEditor({
   }, [finding, find.query, find.matchCase, editableRuns, editOfRun]);
   const matchIndex =
     matches.length === 0 ? 0 : Math.min(find.index, matches.length - 1);
+  // Refused, and not read since.
+  const pagesUnread =
+    unread?.for === pages
+      ? [...unread.pages].filter((i) => !(i in runs)).length
+      : 0;
   const pagesReading = finding
-    ? (frames?.length ?? 0) - Object.keys(runs).length
+    ? (frames?.length ?? 0) - Object.keys(runs).length - pagesUnread
     : 0;
 
   const revealMatch = useCallback(
@@ -2306,6 +2333,7 @@ export function WysiwygEditor({
       }
       onStack={stack}
       pageIds={pageIds}
+      refusal={kit?.refusal}
     />
   ) : state.tool === "edittext" ? (
     <p className="text-muted text-xs leading-relaxed" data-edit-text-help="">
@@ -2542,6 +2570,7 @@ export function WysiwygEditor({
             onChange={(patch) => setFind((f) => ({ ...f, ...patch }))}
             count={matches.length}
             reading={Math.max(0, pagesReading)}
+            unread={pagesUnread}
             onStep={stepMatch}
             onReplace={() => {
               const m = matches[matchIndex];
@@ -2559,6 +2588,30 @@ export function WysiwygEditor({
             className="border-line bg-panel rounded-panel text-muted border px-3.5 py-2 text-xs"
           >
             {`${doc.imageTooLarge} ${EDITOR_IMAGES_SKIPPED}`}
+          </p>
+        )}
+
+        {partMissing && (
+          <p
+            role="status"
+            data-part-missing=""
+            className="border-line bg-panel rounded-panel text-muted border px-3.5 py-2 text-xs"
+          >
+            A part needed to show this PDF did not load, so a page may be empty
+            or its text not found. Check your connection.{" "}
+            <button
+              type="button"
+              onClick={() => {
+                setPartMissing(false);
+                setUnread(null);
+                // The same document under a new identity: every page not yet
+                // drawn or read asks for itself again.
+                setDoc((d) => d && { ...d });
+              }}
+              className="tap-y text-fg font-semibold underline underline-offset-2"
+            >
+              Try again
+            </button>
           </p>
         )}
 
@@ -2666,7 +2719,7 @@ export function WysiwygEditor({
                       finding
                         ? matches.flatMap((m, i) => {
                             if (m.page !== slot.index) return [];
-                            const run = runs[slot.index]?.find(
+                            const run = editableRuns[slot.index]?.find(
                               (r) => r.key === m.run,
                             );
                             if (!run) return [];
@@ -3087,6 +3140,13 @@ function PageSheet({
                   "[touch-action:none] outline-none",
                   tool === "select" ? "cursor-move" : undefined,
                 )}
+                // A link's frame lies over its own words: with Edit text on, the
+                // press is for the words.
+                pointerEvents={
+                  tool === "edittext" && obj.kind === "link"
+                    ? "none"
+                    : undefined
+                }
               >
                 <ObjectShape
                   obj={obj}
@@ -3493,12 +3553,7 @@ function RunEditor({
         text,
       )
     : CSS_FONT_STACK[obj.font];
-  const own = text.trim().length > 0 && ownFontCovers(obj.ownChars, text);
-  const note = !text.trim()
-    ? "The text will be deleted"
-    : own
-      ? `Own font: ${obj.fontName}`
-      : `Font substituted: ${substituteLabel(obj, text)}`;
+  const note = textEditNote(obj, text, kit.refusal(text));
   const ascent = obj.size * 0.95;
   const lineBox = obj.size * 1.2;
   const width = Math.max(obj.width, text.length * obj.size * 0.62) + obj.size;
@@ -3517,11 +3572,11 @@ function RunEditor({
     >
       <span
         id={noteId}
-        data-font-note={!text.trim() ? "deleted" : own ? "own" : "substituted"}
+        data-font-note={note.kind}
         className="border-line bg-panel text-fg rounded-tag pointer-events-none absolute left-0 border px-1.5 py-0.5 text-[11px] whitespace-nowrap shadow"
         style={{ bottom: "calc(100% + 4px)" }}
       >
-        {note}
+        {note.tag}
       </span>
       <input
         ref={ref}

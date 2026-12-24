@@ -1478,8 +1478,11 @@ describe("Compare PDF's page view is a chunk of its own", () => {
  * (12.13 KB), one chunk (8000, declared with 414, 1490 and 9109: its copy
  * of render.ts's chunk and two icon chunks it holds whole), loaded by the
  * comparison's chunk alone. Bound 12.13 KB plus 10%.
+ * RAISED 2026-12-23, 13.4 -> 13.6. By then the chunk had grown to 13,663 B
+ * (13.34 KB); its Try again after a part of pdf.js that did not load, and
+ * render.ts refusing such a page, took it to 13,837 B (13.51 KB).
  */
-const COMPARE_OVERLAY_FETCH_GZ_KB = 13.4;
+const COMPARE_OVERLAY_FETCH_GZ_KB = 13.6;
 
 describe("Compare PDF's Overlay is a chunk of its own", () => {
   const built = existsSync(path.join(NEXT_DIR, "server", "app"));
@@ -2017,4 +2020,39 @@ describe("Black & white rides render.ts's grey-output chunk", () => {
       "these chunks open Black & white's code without render.ts",
     ).toEqual([]);
   });
+});
+
+/**
+ * The packages we patch are built with the patch in `patches/`. A build of
+ * 2026-12-24 was not: webpack's cache kept the package of the patch before, and
+ * the served site drew Bengali with it while every unit test, which loads
+ * `node_modules`, was green (`forgetWhenPackagesChange` in next.config.mjs).
+ */
+describe("the built site has our patches in it", () => {
+  const built = existsSync(CHUNKS_DIR);
+  const PATCHES = path.join(ROOT, "patches");
+  /** The longer strings in the code a patch adds: a minifier keeps them. */
+  const stringsIn = (patch: string) => [
+    ...new Set(
+      patch
+        .split("\n")
+        .filter((line) => /^\+(?!\+\+)/.test(line) && !/^\+\s*\/\//.test(line))
+        .flatMap((line) => [...line.matchAll(/'([^'\\]{20,})'/g)])
+        .map((m) => m[1]!),
+    ),
+  ];
+
+  it.each(readdirSync(PATCHES).filter((f) => f.endsWith(".patch")))(
+    "%s",
+    (file) => {
+      if (!built) return;
+      const added = stringsIn(readFileSync(path.join(PATCHES, file), "utf8"));
+      expect(added.length, "nothing in it to look for").toBeGreaterThan(0);
+      const chunks = walkJs(CHUNKS_DIR).map(read);
+      expect(
+        added.filter((s) => !chunks.some((c) => c.includes(s))),
+        "in the patch and not in the build",
+      ).toEqual([]);
+    },
+  );
 });

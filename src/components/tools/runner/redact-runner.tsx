@@ -32,7 +32,7 @@ import {
   type RedactMethod,
 } from "@/lib/pdf/redact-output";
 import type { FoundText } from "@/lib/pdf/redact-find";
-import { PageRangeError } from "@/lib/pdf/ranges";
+import { formatPageNumbers, PageRangeError } from "@/lib/pdf/ranges";
 import { RedactFindPanel } from "./redact-find-panel";
 import { downloadBytes } from "@/lib/pdf/browser";
 import { buttonVariants } from "@/components/ui/button";
@@ -133,10 +133,18 @@ export function RedactEditor({
     () => found.filter((f) => chosen.has(f.key)),
     [found, chosen],
   );
+  // Two matches on a line that is drawn twice have the same boxes: one each.
   const textRects = useMemo(
-    () => chosenFound.flatMap((f) => f.rects),
+    () => [
+      ...new Map(
+        chosenFound
+          .flatMap((f) => f.rects)
+          .map((r) => [[r.page, r.x, r.y, r.width, r.height].join(), r]),
+      ).values(),
+    ],
     [chosenFound],
   );
+  const wide = chosenFound.filter((f) => f.wide);
   const areaCount = boxes.length + textRects.length;
   useUnsavedGuard(areaCount > 0 && !result, "your redaction areas");
   const [formError, setFormError] = useState<string | null>(null);
@@ -306,6 +314,15 @@ export function RedactEditor({
             Removed from the pages without a box, because{" "}
             {result.notDrawn.length === 1 ? "it" : "they"} couldn&apos;t be
             drawn into the page: {result.notDrawn.join("; ")}.
+          </p>
+        )}
+        {wide.length > 0 && (
+          <p className="text-muted text-sm" role="status">
+            The letters of {wide.length} chosen{" "}
+            {wide.length === 1 ? "match" : "matches"} could not be told apart
+            from the text around {wide.length === 1 ? "it" : "them"}, so more of
+            the line is covered than you chose. Pages to look at:{" "}
+            {formatPageNumbers([...new Set(wide.map((f) => f.page))])}.
           </p>
         )}
         {result.verified > 0 && (

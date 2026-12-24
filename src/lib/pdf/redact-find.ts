@@ -2,13 +2,15 @@ import type { PDFDict as PdfDictT, PDFObject, PDFPage } from "pdf-lib";
 import { loadPdf } from "./engine";
 import { loadPdfLib } from "./pdf-lib";
 import { viewerFrame } from "./page-frame";
+import { pageUnit, scaledRect } from "./redact-unit";
 import { contentToViewer, type ExportFrame } from "./editor/geometry";
 import {
-  allGlyphs,
+  allLetters,
   analyzePage,
-  insideRun,
+  glyphsByRun,
   type Box,
   type Mat,
+  type ShownGlyph,
 } from "./editor/page-content";
 import type { RedactionRect } from "./redact-defaults";
 import { extractPdfTextItems, type PdfTextReader } from "./text";
@@ -23,9 +25,14 @@ import { MAX_FOUND, type PiiCategory } from "./redact-categories";
  * A box is placed from the GLYPHS the page draws whenever they can be lined
  * up with pdf.js's string — the same content-stream reading Edit PDF's
  * Redact removes text with (`editor/page-content.ts`), so the box covers
- * exactly the matched glyphs and not their neighbours. Where they cannot be
- * lined up (a font whose characters pdf.js and the content stream count
- * differently), the box is the matched share of the run's width.
+ * exactly the matched glyphs and not their neighbours (a letter joined into
+ * one glyph is boxed whole, even when the match starts inside it). Where they
+ * cannot be lined up (a font whose characters pdf.js and the content stream
+ * count differently), the whole run is boxed and the match says so (`wide`): a
+ * share of the run's width is a guess, and may be at another word.
+ *
+ * A program may draw a line more than once, for weight, a shadow or an outline.
+ * A match is boxed in every such copy.
  *
  * Detection is pattern matching, not understanding: an e-mail address, a
  * phone number, a payment-card number that passes the Luhn check, an IBAN
@@ -78,6 +85,11 @@ export interface FoundText {
    * the removal looks for it off the page (properties, XMP, bookmarks).
    */
   match: SearchOptions;
+  /**
+   * Its letters could not be placed one by one, so its boxes cover the whole
+   * piece of the line that they are in.
+   */
+  wide?: true;
 }
 
 /** A text Find searches that is not page text, and where it came from. */
@@ -98,7 +110,21 @@ interface IndexedRun {
   width: number;
   /** Per character of `str`: the content-space box of its glyph, or null. */
   charBoxes: (Box | null)[] | null;
+  /** The content-space box of all its glyphs, or null when none was found. */
+  drawn: Box | null;
+  /** The same text drawn again next to the same place. */
+  copies: IndexedRun[];
+  /** More of them, in one list for all, when there are more than {@link MANY}. */
+  pile?: Set<IndexedRun>;
 }
+
+/**
+ * No writer draws a line this often to make it heavy. Of more copies than this
+ * not every one is boxed by itself: all of them get one box, whole.
+ */
+const MANY = 60;
+
+type RunPlace = Pick<IndexedRun, "str" | "transform" | "width">;
 
 interface PageIndex {
   /** 1-based. */
@@ -110,6 +136,8 @@ interface PageIndex {
   offset: Int32Array;
   runs: IndexedRun[];
   frame: ExportFrame;
+  /** The page's unit in points: boxes are in points, as its size is shown. */
+  unit: number;
   /** Field values and comment texts appended after the page text. */
   offPage: OffPageRange[];
 }
@@ -141,9 +169,7 @@ const ASCENT = 0.92;
 
 const isSpace = (ch: string) => /\s/u.test(ch);
 
-interface PageGlyph {
-  cx: number;
-  cy: number;
+interface PageGlyph extends Pick<ShownGlyph, "seen"> {
   box: Box;
   chars: string;
 }
@@ -155,14 +181,17 @@ function pageGlyphs(
   try {
     const analysis = analyzePage(lib, page);
     const out: PageGlyph[] = [];
-    for (const g of allGlyphs(analysis)) {
-      const glyph = g.show.glyphs[g.index]!;
-      out.push({
-        cx: glyph.cx,
-        cy: glyph.cy,
-        box: glyph.box,
-        chars: glyph.unicode ?? "",
-      });
+    for (const letter of allLetters(analysis)) {
+      const glyphs = letter.map((g) => g.show.glyphs[g.index]!);
+      // Every part of a joined letter answers with the box of the whole one:
+      // its ink cannot be covered, or taken away, by halves.
+      const box = unionBox(glyphs.map((glyph) => glyph.box));
+      for (const glyph of glyphs)
+        out.push({
+          seen: glyph.seen,
+          box,
+          chars: glyph.unicode ?? "",
+        });
     }
     return out;
   } catch {
@@ -172,41 +201,109 @@ function pageGlyphs(
   }
 }
 
+/** The characters pdf.js leaves out of its string: joiners, soft hyphens. */
+const UNSEEN = /^\p{Cf}$/u;
+
+const isBlank = (text: string) => comparable(text, () => 0).length === 0;
+
+/** `text` as single characters to compare, each with where it came from. */
+function comparable<T>(text: string, from: (index: number) => T) {
+  return [...text].flatMap((ch, i) =>
+    [...ch.normalize("NFKC")]
+      .filter((c) => !isSpace(c) && !UNSEEN.test(c))
+      .map((c) => ({ ch: c, from: from(i) })),
+  );
+}
+
 /**
- * Line a run's characters up with the glyphs inside it, ignoring white
- * space on both sides (pdf.js writes a space where it sees a gap, which the
- * page may not draw as a glyph). Null when the two do not agree exactly.
+ * Line a run's characters up with its glyphs, ignoring white space on both
+ * sides (pdf.js writes a space where it sees a gap, which the page may not
+ * draw as a glyph). Null when the two do not agree exactly.
  */
 function charBoxesFor(
-  run: Omit<IndexedRun, "charBoxes">,
-  glyphs: readonly PageGlyph[] | null,
+  str: string,
+  glyphs: readonly PageGlyph[],
 ): (Box | null)[] | null {
-  if (!glyphs) return null;
-  const geometry = { transform: run.transform, width: run.width };
-  const inside = glyphs.filter((g) => insideRun(geometry, g.cx, g.cy));
-  const glyphChars: { ch: string; box: Box }[] = [];
-  for (const g of inside) {
-    for (const ch of g.chars) {
-      if (!isSpace(ch)) glyphChars.push({ ch, box: g.box });
-    }
-  }
-  const strChars: number[] = [];
-  [...run.str].forEach((ch, i) => {
-    if (!isSpace(ch)) strChars.push(i);
-  });
-  if (strChars.length !== glyphChars.length || strChars.length === 0) {
-    return null;
-  }
-  const chars = [...run.str];
-  const boxes: (Box | null)[] = chars.map(() => null);
-  for (let k = 0; k < strChars.length; k++) {
-    const i = strChars[k]!;
-    if (chars[i]!.normalize("NFKC") !== glyphChars[k]!.ch.normalize("NFKC")) {
-      return null;
-    }
-    boxes[i] = glyphChars[k]!.box;
+  const drawn = glyphs.flatMap((g) => comparable(g.chars, () => g.box));
+  const read = comparable(str, (i) => i);
+  if (read.length !== drawn.length || read.length === 0) return null;
+  const boxes: (Box | null)[] = [...str].map(() => null);
+  for (let k = 0; k < read.length; k++) {
+    const { ch, from } = read[k]!;
+    if (ch !== drawn[k]!.ch) return null;
+    const before = boxes[from];
+    const box = drawn[k]!.from;
+    boxes[from] = before ? unionBox([before, box]) : box;
   }
   return boxes;
+}
+
+interface Spelling {
+  glyphs: readonly PageGlyph[];
+  boxes: (Box | null)[];
+}
+
+/**
+ * The parts of `glyphs`, in the order drawn, that each spell `str` in full:
+ * more than one where the page draws the text again at the same place.
+ */
+function spellings(str: string, glyphs: readonly PageGlyph[]): Spelling[] {
+  const whole = charBoxesFor(str, glyphs);
+  if (whole) return [{ glyphs, boxes: whole }];
+  const read = comparable(str, () => 0).map(({ ch }) => ch);
+  const chars = glyphs.map((g) => comparable(g.chars, () => 0));
+  const out: Spelling[] = [];
+  for (let i = 0; i < glyphs.length && read.length > 0; i++) {
+    let k = 0;
+    let j = i;
+    for (; k < read.length && j < glyphs.length; j++) {
+      if (!chars[j]!.every(({ ch }, n) => ch === read[k + n])) break;
+      k += chars[j]!.length;
+    }
+    if (k !== read.length || chars[i]!.length === 0) continue;
+    const part = glyphs.slice(i, j);
+    const boxes = charBoxesFor(str, part);
+    if (boxes) out.push({ glyphs: part, boxes });
+    i = j - 1;
+  }
+  return out;
+}
+
+/** Is a run the text of `run` again, less than half of it to one side? */
+function copyOf(run: RunPlace): (other: RunPlace) => boolean {
+  const [a, b, c, d, e, f] = run.transform;
+  const em = Math.hypot(a, b);
+  const side = Math.min(em, run.width) / 2;
+  const up = Math.hypot(c, d) / 2;
+  const reach = side + up;
+  return (other) => {
+    const dx = other.transform[4] - e;
+    const dy = other.transform[5] - f;
+    if (Math.abs(dx) > reach || Math.abs(dy) > reach) return false;
+    return (
+      run.str === other.str &&
+      Math.abs(dx * a + dy * b) / em < side &&
+      Math.abs(dy * a - dx * b) / em < up
+    );
+  };
+}
+
+/** `run` is the same text as each of `others`, at the same place. */
+function addCopy(run: IndexedRun, others: readonly IndexedRun[]): void {
+  if (others.length <= MANY) {
+    for (const other of others) {
+      run.copies.push(other);
+      other.copies.push(run);
+    }
+    return;
+  }
+  const pile = others.find((o) => o.pile)?.pile ?? new Set<IndexedRun>();
+  for (const other of others) {
+    if (other.pile === pile) continue;
+    for (const o of [other, ...(other.pile ?? [])]) pile.add(o);
+    other.pile = pile;
+  }
+  run.pile = pile.add(run);
 }
 
 function finiteTransform(t: unknown): Mat | null {
@@ -335,8 +432,18 @@ export async function readRedactText(
     const pdfPage = pdfPages[i];
     if (!pdfPage) return;
     const frame = viewerFrame(pdfPage);
-    let glyphs: PageGlyph[] | null | undefined;
+    const unit = pageUnit(lib, pdfPage);
+    let glyphsOf: ((run: RunPlace) => PageGlyph[]) | undefined;
+    const placed = new Set<ShownGlyph["seen"]>();
     const runs: IndexedRun[] = [];
+    /** Per run: its glyphs, and those of them that spell it. */
+    const own: PageGlyph[][] = [];
+    const spelt: Spelling[][] = [];
+    const sameText = new Map<string, number[]>();
+    /** Runs by text and place: one that is drawn again has the same boxes. */
+    const drawnAt = new Map<string, number>();
+    /** Per run: the first run it is a copy of, or itself. */
+    const first: number[] = [];
     let text = "";
     const owner: number[] = [];
     const offset: number[] = [];
@@ -358,21 +465,87 @@ export async function readRedactText(
         str.trim().length > 0 &&
         transform &&
         Number.isFinite(width) &&
-        width > 0 &&
+        // 0 for "প্র" by itself, which pdf.js counts no width for. It was
+        // left out here until 2026-12-24, and Find had "no match" for it.
+        width >= 0 &&
         Math.hypot(transform[0], transform[1]) > 0
       ) {
-        if (glyphs === undefined) glyphs = pageGlyphs(lib, pdfPage);
-        const base = { str, transform, width };
-        const charBoxes = charBoxesFor(base, glyphs);
-        if (charBoxes) placement.glyphs++;
-        else placement.estimated++;
-        runs.push({ ...base, charBoxes });
-        push(str, runs.length - 1);
+        const n = runs.length;
+        // A copy of a line begins where that line began, so its first word does
+        // not go on from the last one of the line.
+        const begin = (of: number) => {
+          first.push(of);
+          if (of !== n && n > 0 && first[n - 1] !== of - 1) push("\n", -1);
+        };
+        const place = [width, ...transform, str].join(" ");
+        const again = width > 0 ? drawnAt.get(place) : undefined;
+        if (again !== undefined) {
+          begin(first[again]!);
+          runs.push(runs[again]!);
+          own.push(own[again]!);
+          spelt.push(spelt[again]!);
+          push(str, n);
+          if (item.hasEOL === true) push("\n", -1);
+          continue;
+        }
+        drawnAt.set(place, n);
+        glyphsOf ??= glyphsByRun(pageGlyphs(lib, pdfPage) ?? [], (g) => g.seen);
+        let mine = glyphsOf({ str, transform, width });
+        // Two such letters one after the other have the same place. pdf.js
+        // reports them in the order they are drawn.
+        const marks = mine.find(
+          ({ seen }) => seen.goes === "no width" && !placed.has(seen),
+        )?.seen;
+        if (marks) {
+          placed.add(marks);
+          mine = mine.filter((g) => g.seen === marks);
+        }
+        const run: IndexedRun = {
+          str,
+          transform,
+          width,
+          charBoxes: null,
+          drawn: mine.length > 0 ? unionBox(mine.map((g) => g.box)) : null,
+          copies: [],
+        };
+        const same = sameText.get(str) ?? [];
+        const isCopy = copyOf(run);
+        const before = same.filter((k) => isCopy(runs[k]!));
+        addCopy(
+          run,
+          before.map((k) => runs[k]!),
+        );
+        begin(before[0] ?? n);
+        same.push(n);
+        sameText.set(str, same);
+        runs.push(run);
+        own.push(mine);
+        spelt.push(mine.length > MANY * str.length ? [] : spellings(str, mine));
+        push(str, n);
       } else if (str.length > 0) {
         push(str, -1);
       }
       if (item.hasEOL === true) push("\n", -1);
     }
+    // A run is placed when no glyph in it is left over: each spells the run,
+    // or another run that is drawn over it.
+    let spells: Set<PageGlyph> | undefined;
+    const isSpelt = (g: PageGlyph) =>
+      (spells ??= new Set(spelt.flat().flatMap((s) => s.glyphs))).has(g) ||
+      isBlank(g.chars);
+    const settled = new Set<IndexedRun>();
+    runs.forEach((run, n) => {
+      if (!settled.has(run)) {
+        settled.add(run);
+        const parts = spelt[n]!;
+        const [part, ...again] =
+          parts[0]?.glyphs === own[n] || own[n]!.every(isSpelt) ? parts : [];
+        run.charBoxes = part?.boxes ?? null;
+        for (const { boxes } of again)
+          run.copies.push({ ...run, charBoxes: boxes, copies: [] });
+      }
+      placement[run.charBoxes ? "glyphs" : "estimated"]++;
+    });
     if (text.trim().length === 0) pagesWithoutText.push(i + 1);
     const offPage: OffPageRange[] = [];
     for (const extra of offPageTexts[i] ?? []) {
@@ -391,7 +564,7 @@ export async function readRedactText(
       offPage.push({
         start: begin,
         end: text.length,
-        rect,
+        rect: scaledRect(rect, unit),
         source: extra.source,
       });
     }
@@ -402,6 +575,7 @@ export async function readRedactText(
       offset: Int32Array.from(offset),
       runs,
       frame,
+      unit,
       offPage,
     });
   });
@@ -419,24 +593,90 @@ function unionBox(boxes: readonly Box[]): Box {
   };
 }
 
+const COMBINES = /^[\p{M}\u200c\u200d]/u;
+/** The virama of a script that joins the letter after it: Bengali, Hindi... */
+const JOINS_NEXT =
+  /^[\u094d\u09cd\u0a4d\u0acd\u0b4d\u0bcd\u0c4d\u0ccd\u0d4d\u0dca]/u;
+
+/**
+ * [from, to) widened to whole letters: a letter with its marks, a conjunct
+ * with all its parts. Word names the shapes of a syllable in the order it was
+ * typed and draws them in another, so the shape that is called "শ" may be the
+ * vowel sign: which part of a letter is where, the names do not say.
+ */
+function wholeLetters(
+  chars: readonly string[],
+  from: number,
+  to: number,
+): [number, number] {
+  const joined = (i: number) =>
+    i > 0 &&
+    i < chars.length &&
+    !isSpace(chars[i]!) &&
+    !isSpace(chars[i - 1]!) &&
+    (COMBINES.test(chars[i]!) || JOINS_NEXT.test(chars[i - 1]!));
+  while (joined(from)) from--;
+  while (joined(to)) to++;
+  return [from, to];
+}
+
+interface RunSlice {
+  box: Box;
+  exact?: Box;
+  /** The whole run, because its letters could not be told apart. */
+  wide?: true;
+}
+
+/** One box for a run and more copies of it than are told apart. */
+function pileBox(all: readonly IndexedRun[]): RunSlice {
+  const box = unionBox(all.map((run) => run.drawn ?? advanceBox(run)));
+  return {
+    box,
+    ...(all.every((run) => run.drawn) ? { exact: box } : {}),
+    wide: true,
+  };
+}
+
 /** The content-space box of characters [from, to) of a run. */
-function runSliceBox(run: IndexedRun, from: number, to: number): Box | null {
+function runSliceBox(
+  run: IndexedRun,
+  start: number,
+  end: number,
+): RunSlice | null {
   const chars = [...run.str];
+  const [from, to] = wholeLetters(chars, start, end);
   if (run.charBoxes) {
     const boxes: Box[] = [];
     for (let i = from; i < to; i++) {
       const b = run.charBoxes[i];
       if (b) boxes.push(b);
     }
-    if (boxes.length > 0) return unionBox(boxes);
+    if (boxes.length > 0) {
+      const exact = unionBox(boxes);
+      const { x0, x1, y0, y1 } = exact;
+      // A mark that is a piece of text by itself has no width, and a box of no
+      // width is no box: it stayed in the file until 2026-12-24.
+      const x = x0 < x1 ? 0 : 0.5;
+      const y = y0 < y1 ? 0 : 0.5;
+      const box = { x0: x0 - x, y0: y0 - y, x1: x1 + x, y1: y1 + y };
+      return { box, exact };
+    }
     if (chars.slice(from, to).every(isSpace)) return null;
   }
   if (chars.slice(from, to).every(isSpace)) return null;
-  // Estimated: the matched share of the run's advance.
+  if (run.drawn) return { box: run.drawn, exact: run.drawn, wide: true };
+  return { box: advanceBox(run), wide: true };
+}
+
+/**
+ * Where a run is when there is no glyph to go by: along its advance, and an em
+ * more for each mark, because pdf.js counts no width for those.
+ */
+function advanceBox(run: IndexedRun): Box {
   const [a, b, c, d, e, f] = run.transform;
-  const along = run.width / Math.hypot(a, b);
-  const u0 = (from / chars.length) * along;
-  const u1 = (to / chars.length) * along;
+  const marks = [...run.str].filter((ch) => COMBINES.test(ch)).length;
+  const u0 = 0;
+  const u1 = run.width / Math.hypot(a, b) + marks;
   const at = (u: number, v: number) => ({
     x: e + u * a + v * c,
     y: f + u * b + v * d,
@@ -453,6 +693,20 @@ function runSliceBox(run: IndexedRun, from: number, to: number): Box | null {
     x1: Math.max(...pts.map((p) => p.x)),
     y1: Math.max(...pts.map((p) => p.y)),
   };
+}
+
+/** Which way a line goes on the displayed page; nothing for a level one. */
+function directionOf(
+  { transform: [a, b] }: IndexedRun,
+  frame: ExportFrame,
+): RedactionRect["runs"] {
+  const from = contentToViewer(0, 0, frame);
+  const to = contentToViewer(a, b, frame);
+  const across = Math.abs(to.x - from.x);
+  const up = Math.abs(to.y - from.y);
+  // A scan is seldom straight: a degree or two is still level.
+  if (up < across / 20) return undefined;
+  return across < up / 20 ? "upright" : "slanted";
 }
 
 /** A content-space box as a redaction rectangle on the displayed page. */
@@ -489,8 +743,9 @@ function rectsFor(
   page: PageIndex,
   start: number,
   end: number,
-): RedactionRect[] {
-  const out: RedactionRect[] = [];
+): { rects: RedactionRect[]; wide: boolean } {
+  const rects: RedactionRect[] = [];
+  let wide = false;
   let i = start;
   while (i < end) {
     const run = page.owner[i]!;
@@ -503,14 +758,31 @@ function rectsFor(
     // `offset` counts code points within the run; [from, to) in those units.
     const from = page.offset[i]!;
     const to = page.offset[j - 1]! + 1;
-    const box = runSliceBox(page.runs[run]!, from, to);
-    if (box) {
-      const rect = contentBoxToRect(box, page.frame, page.page);
-      if (rect.width > 0 && rect.height > 0) out.push(rect);
+    const whole = page.runs[run]!;
+    const all = [whole, ...(whole.pile ?? []), ...whole.copies];
+    const many = all.length > MANY;
+    for (const drawn of many ? [whole] : all) {
+      const slice = many ? pileBox(all) : runSliceBox(drawn, from, to);
+      if (!slice) continue;
+      const rect = scaledRect(
+        contentBoxToRect(slice.box, page.frame, page.page),
+        page.unit,
+      );
+      if (slice.exact) rect.exact = slice.exact;
+      const runs = directionOf(drawn, page.frame);
+      if (runs) rect.runs = runs;
+      if (rect.width <= 0 || rect.height <= 0) continue;
+      wide ||= slice.wide === true;
+      const same = rects.some((r) =>
+        (["x", "y", "width", "height"] as const).every(
+          (side) => r[side] === rect[side],
+        ),
+      );
+      if (!same) rects.push(rect);
     }
     i = j;
   }
-  return out;
+  return { rects, wide };
 }
 
 const CONTEXT = 28;
@@ -533,7 +805,9 @@ function found(
   const firstExtra = page.offPage[0];
   const hi =
     extra?.end ?? (firstExtra ? firstExtra.start - 1 : page.text.length);
-  const rects = extra ? [extra.rect] : rectsFor(page, start, end);
+  const { rects, wide } = extra
+    ? { rects: [extra.rect], wide: false }
+    : rectsFor(page, start, end);
   if (rects.length === 0) return null;
   return {
     key: `${page.page}:${start}:${end}`,
@@ -547,6 +821,7 @@ function found(
     rects,
     ...(extra ? { source: extra.source } : {}),
     match: { matchCase: match.matchCase, wholeWord: match.wholeWord },
+    ...(wide ? { wide } : {}),
   };
 }
 

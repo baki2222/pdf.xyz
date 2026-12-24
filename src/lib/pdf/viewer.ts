@@ -77,6 +77,8 @@ export interface ViewerText {
   items: SearchItem[];
   /** The page had more items than that; the rest are not read. */
   capped: boolean;
+  /** A part needed to read the page did not load: ask again, it may have text. */
+  unread?: true;
 }
 
 /** A link the viewer draws over a page. */
@@ -348,13 +350,19 @@ export async function openViewerPdf(
     }
   };
 
-  const texts = new Map<number, Promise<PdfjsTextContent | null>>();
-  const rawText = (index: number): Promise<PdfjsTextContent | null> => {
+  type RawText = PdfjsTextContent | "unread" | null;
+  const texts = new Map<number, Promise<RawText>>();
+  const rawText = (index: number): Promise<RawText> => {
     let text = texts.get(index);
     if (!text) {
       text = getPage(index)
         .then((page) => page.getTextContent() as Promise<PdfjsTextContent>)
-        .catch(() => null);
+        .catch((err: unknown) => {
+          if (!guard.isPartMissing(err)) return null;
+          // Not kept: the part may load the next time the text is wanted.
+          texts.delete(index);
+          return "unread";
+        });
       texts.set(index, text);
       // Only a few pages' text is kept: a search walks them all.
       if (texts.size > VIEWER_KEPT_TEXTS) {
@@ -368,6 +376,7 @@ export async function openViewerPdf(
     if (destroyed) return { items: [], capped: false };
     const content = await rawText(index);
     if (!content) return { items: [], capped: false };
+    if (content === "unread") return { items: [], capped: false, unread: true };
     const { items, capped } = stringItems(content);
     return {
       items: items.map((i) => ({ str: i.str, hasEOL: i.hasEOL === true })),
@@ -388,7 +397,7 @@ export async function openViewerPdf(
         getPage(index),
         rawText(index),
       ]);
-      if (!content || signal?.aborted) return null;
+      if (!content || content === "unread" || signal?.aborted) return null;
       const { items, capped } = stringItems(content);
       const viewport = page.getViewport({
         scale,

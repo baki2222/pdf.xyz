@@ -76,6 +76,8 @@ export const ViewerPage = memo(function ViewerPage({
   const [layer, setLayer] = useState<TextLayerHandle | null>(null);
   const [links, setLinks] = useState<ViewerLink[]>([]);
   const revealed = useRef(0);
+  // A page that failed may only have missed a part: "Try again" draws it anew.
+  const [attempt, setAttempt] = useState(0);
 
   // The canvas: drawn while live, at this scale, turn and screen ratio. A
   // zoom keeps the page's last canvas, stretched to the new size, until the
@@ -138,7 +140,7 @@ export const ViewerPage = memo(function ViewerPage({
         setStale(false);
       });
     return () => controller.abort();
-  }, [doc, index, scale, turn, pixelRatio, live]);
+  }, [doc, index, scale, turn, pixelRatio, live, attempt]);
   // Unmounted (scrolled far away): the canvas goes with the sheet.
   useEffect(() => () => drop(), []);
 
@@ -158,7 +160,7 @@ export const ViewerPage = memo(function ViewerPage({
       setLayer(null);
       host.replaceChildren();
     };
-  }, [doc, index, scale, turn, live]);
+  }, [doc, index, scale, turn, live, attempt]);
 
   // Links: read once the page is live, kept for the page's life.
   useEffect(() => {
@@ -170,7 +172,7 @@ export const ViewerPage = memo(function ViewerPage({
     return () => {
       current = false;
     };
-  }, [doc, index, live]);
+  }, [doc, index, live, attempt]);
 
   // Search highlights, inside the text layer's spans, by character.
   useEffect(() => {
@@ -220,12 +222,22 @@ export const ViewerPage = memo(function ViewerPage({
         <div
           role="note"
           data-viewer-page-failed=""
-          className="bg-wash text-fg absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center text-sm"
+          className="bg-wash text-fg absolute inset-0 z-[3] flex flex-col items-center justify-center gap-2 p-4 text-center text-sm"
         >
           <AlertTriangle className="text-warn size-5" aria-hidden />
           <span>
             {VIEWER_PAGE_FAILED} (page {index + 1})
           </span>
+          <button
+            type="button"
+            onClick={() => {
+              setStatus("waiting");
+              setAttempt((n) => n + 1);
+            }}
+            className="tap-y font-semibold underline underline-offset-2"
+          >
+            Try again
+          </button>
         </div>
       )}
       <div ref={textHost} className="textLayer" />
