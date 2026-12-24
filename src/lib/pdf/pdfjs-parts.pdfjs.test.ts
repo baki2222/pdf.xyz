@@ -774,8 +774,12 @@ describe("a font replaced on purpose", () => {
   it("Symbol with no font address is drawn by the computer, not refused", async () => {
     const { PDFDocument, StandardFonts } = await import("pdf-lib");
     const pdf = await PDFDocument.create();
+    const page = pdf.addPage([200, 150]);
     const font = await pdf.embedFont(StandardFonts.ZapfDingbats);
-    pdf.addPage([200, 150]).drawText("✓", { font, x: 50, y: 50, size: 60 });
+    page.drawText("✓", { font, x: 50, y: 50, size: 60 });
+    // Not every computer has a tick to draw: the page's line is what shows
+    // that the page was drawn.
+    page.drawLine({ start: { x: 20, y: 20 }, end: { x: 180, y: 20 } });
     const doc = await open(await pdf.save());
     expect(await ink(doc)).toBeGreaterThan(0);
     expect(asked).toEqual([]);

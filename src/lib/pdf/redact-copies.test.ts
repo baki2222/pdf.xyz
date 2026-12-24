@@ -31,14 +31,27 @@ const COPIES: Record<string, string> = {
 };
 
 const SCALE = 4;
-/** Dark pixels of the page outside `matches`' boxes, by column in points. */
-async function inkOutside(bytes: Uint8Array, matches: readonly FoundText[]) {
-  const [page] = await renderPdfPages(bytes, 400 * SCALE);
-  const { width, height, data } = page!;
+/** The page's pixels, in the font pdf.js brings: the same on every computer. */
+const drawn = async (bytes: Uint8Array) =>
+  (await renderPdfPages(bytes, 400 * SCALE, { standardFonts: true }))[0]!;
+
+/**
+ * Dark pixels of the page outside `matches`' boxes, by column in points: all
+ * of them, or only those that `others` does not have.
+ */
+async function inkOutside(
+  bytes: Uint8Array,
+  matches: readonly FoundText[],
+  others?: Uint8Array,
+) {
+  const { width, height, data } = await drawn(bytes);
+  const expected = others && (await drawn(others)).data;
   const columns = new Map<number, number>();
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
-      if (data[(y * width + x) * 4]! >= 160) continue;
+      const at = (y * width + x) * 4;
+      if (data[at]! >= 160) continue;
+      if (expected && expected[at]! <= data[at]! + 30) continue;
       const px = x / SCALE;
       const py = (height - y) / SCALE;
       const under = matches.some((m) =>
@@ -55,15 +68,24 @@ async function inkOutside(bytes: Uint8Array, matches: readonly FoundText[]) {
   return columns;
 }
 
-/** Where the word stands, measured by drawing the line without it. */
-async function placeOf(query: string) {
+/** The same page with a gap where the word stood in each copy. */
+async function without(query: string, content: string) {
   const { StandardFonts, PDFDocument } = await import("pdf-lib");
   const font = await (
     await PDFDocument.create()
-  ).embedFont(StandardFonts.Helvetica);
-  const from = LINE.indexOf(query);
-  const x = 30 + font.widthOfTextAtSize(LINE.slice(0, from), 12);
-  return [x, x + font.widthOfTextAtSize(query, 12)] as const;
+  ).embedFont(
+    content.includes("/I ")
+      ? StandardFonts.TimesRomanItalic
+      : StandardFonts.Helvetica,
+  );
+  const gap = [...query].reduce(
+    (w, c) => w + font.widthOfTextAtSize(c, 1e3),
+    0,
+  );
+  const [before, after] = LINE.split(query);
+  return redactPage(
+    content.replaceAll(`(${LINE}) Tj`, `[(${before}) ${-gap} (${after})] TJ`),
+  );
 }
 
 describe.each(Object.keys(COPIES))("a line drawn more than once, %s", (how) => {
@@ -75,13 +97,13 @@ describe.each(Object.keys(COPIES))("a line drawn more than once, %s", (how) => {
       expect(matches).toHaveLength(how === "three times" ? 3 : 2);
       expect(matches.every((m) => !m.wide)).toBe(true);
 
-      // What "Flatten every page" paints over: the ink of the word.
-      const left = await inkOutside(bytes, matches);
-      if (how !== "in italics") {
-        const [from, to] = await placeOf(query);
-        for (const x of left.keys())
-          expect(x / SCALE < from + 0.6 || x / SCALE > to - 0.6).toBe(true);
-      }
+      // What "Flatten every page" paints over: the ink of the word. What is
+      // left is what the page has without it.
+      const others = await without(query, COPIES[how]!);
+      expect((await inkOutside(bytes, [], others)).size).toBeGreaterThan(10);
+      expect([...(await inkOutside(bytes, matches, others)).keys()]).toEqual(
+        [],
+      );
 
       const out = await removeFound(bytes, matches);
       const copies = how === "three times" ? 3 : 2;
