@@ -11,7 +11,7 @@ import {
   type PDFPage,
 } from "pdf-lib";
 import { embedDrawingFont } from "@/lib/pdf/unicode-font";
-import { drawRasterImage, embedRasterImage } from "@/lib/pdf/pdf-lib";
+import { drawRasterImage, embedRasterImage } from "@/lib/pdf/raster-image";
 import { TOLERANCE, type Plane } from "@/lib/pdf/compare/visual-diff";
 import { extractLegacy } from "@/tests/compare-fixtures";
 import { packById, useNodeFontSource } from "@/tests/unicode-fonts";

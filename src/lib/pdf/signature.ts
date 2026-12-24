@@ -1,10 +1,10 @@
 import type { isolatePageContent as IsolatePageContent } from "./content-isolation";
+import { loadPdfLib } from "./pdf-lib";
 import {
   drawRasterImage,
   embedRasterImage,
-  loadPdfLib,
   type RasterImageFormat,
-} from "./pdf-lib";
+} from "./raster-image";
 import { PdfEngineError } from "./engine";
 import {
   clamp,

@@ -35,7 +35,7 @@
  */
 import JSZip from "jszip";
 import { PDFDocument } from "pdf-lib";
-import { drawRasterImage, embedRasterImage } from "@/lib/pdf/pdf-lib";
+import { drawRasterImage, embedRasterImage } from "@/lib/pdf/raster-image";
 import { STALE_OCR_TEXT } from "../ocr-redo-proof";
 import {
   DESKEW_SENTINEL,

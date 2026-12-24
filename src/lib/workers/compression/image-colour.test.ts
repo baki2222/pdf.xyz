@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
 import { encodePng } from "@/lib/pdf/extract-images";
-import { drawRasterImage, embedRasterImage } from "@/lib/pdf/pdf-lib";
+import { drawRasterImage, embedRasterImage } from "@/lib/pdf/raster-image";
 import { colourImagePdf } from "@/lib/workers/compression/colour-image-pdf";
 import {
   grayscaleVerdict,

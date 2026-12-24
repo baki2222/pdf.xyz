@@ -1,10 +1,6 @@
 import type { PDFDocument } from "pdf-lib";
-import {
-  drawRasterImage,
-  embedRasterImage,
-  loadPdfLib,
-  type PdfLibModule,
-} from "./pdf-lib";
+import { loadPdfLib, type PdfLibModule } from "./pdf-lib";
+import { drawRasterImage, embedRasterImage } from "./raster-image";
 import { assemblePages } from "./page-copy";
 import { PdfEngineError, loadPdf } from "./engine";
 import { repairFieldTree } from "./form-tree";

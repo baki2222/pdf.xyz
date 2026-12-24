@@ -193,7 +193,7 @@ import {
   MAX_DOCX_PICTURES,
 } from "@/lib/workers/pdf-office-export/picture-limits";
 import { getToolContent } from "./content";
-import { drawRasterImage, embedRasterImage } from "@/lib/pdf/pdf-lib";
+import { drawRasterImage, embedRasterImage } from "@/lib/pdf/raster-image";
 import {
   cellGridPdf,
   ceilingPairPdf,

@@ -18,7 +18,7 @@ import {
 import { readAsViewer } from "@/tests/pdf-viewer-read";
 import { awaitPdfjsDocument } from "@/lib/pdf/pdfjs";
 import { PDFJS_DOCUMENT_DEFAULTS } from "@/lib/pdf/wasm-assets";
-import { drawRasterImage, embedRasterImage } from "../pdf-lib";
+import { drawRasterImage, embedRasterImage } from "../raster-image";
 import { embedDrawingFont } from "../unicode-font";
 import { exportEditedPdf, readExportFrames } from "../editor-export";
 import type { EditorObject } from "./model";

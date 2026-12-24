@@ -25,13 +25,13 @@
  *
  * Loaded on demand by the OCR panel and its batch, never on a first load.
  */
+import { loadPdfLib } from "./pdf-lib";
 import {
   drawRasterImage,
   embedRasterImage,
-  loadPdfLib,
   rasterDisplaySize,
   type RasterImageFormat,
-} from "./pdf-lib";
+} from "./raster-image";
 import { loadPdf } from "./engine";
 import { assemblePages, type PageSource } from "./page-copy";
 import { storedImageDpi } from "./image-density";

@@ -553,6 +553,24 @@ const OUR_LAZY: LazyLibrary[] = [
     why: "it runs when a typed signature is built, in the signature panel or the editor, never before a file is open",
     allowedAtLoad: {},
   },
+  // 2026-12-24: placing a picture in a PDF. It stood in `pdf-lib.ts`, which
+  // every tool page loads up front to be able to fetch pdf-lib, so each of
+  // them paid about 1 KB gz for it before a file was picked.
+  {
+    what: "placing pictures in a PDF",
+    marker: 'newXObject("Image"',
+    why: "only an engine that puts pictures in a PDF needs it, and most tools have none",
+    // Their runner imports their engine with the page, and it places pictures.
+    allowedAtLoad: {
+      "tools/grayscale-pdf.html": "it writes each page back as a picture",
+      "tools/jpg-to-pdf.html": "it makes a PDF of pictures",
+      "tools/merge-pdf.html": "it takes pictures between the PDFs",
+      "tools/png-to-pdf.html": "it makes a PDF of pictures",
+      "tools/redact-pdf.html": "it can write a page back as a picture",
+      "tools/scan-to-pdf.html": "it makes a PDF of pictures",
+      "tools/watermark-pdf.html": "the watermark can be a picture",
+    },
+  },
   // WP-05 review (2026-10-10): the home desk's own island. It IS first-load
   // on the home page, which renders it; the reason it sits behind a
   // `next/dynamic` boundary (`hero-desk-island.tsx`) is that every other

@@ -2,7 +2,6 @@
 
 import { MAX_SOURCE_BYTES, MAX_SOURCE_MB } from "@/lib/tools/limits";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { usePreHydrationText } from "./pre-hydration-text";
 import {
   Download,
   FileText,
@@ -52,10 +51,6 @@ export function MarkdownToPdfRunner() {
     name: "document.md",
     text: "",
   });
-  // Words typed before hydration survive it (pre-hydration-text.ts).
-  usePreHydrationText(boxId, (text) =>
-    setSource((current) => (current.text ? current : { ...current, text })),
-  );
   const [loadError, setLoadError] = useState<string | null>(null);
   const seededRef = useRef(false);
 

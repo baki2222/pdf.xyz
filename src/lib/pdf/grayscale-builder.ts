@@ -1,4 +1,5 @@
-import { drawRasterImage, embedRasterImage, loadPdfLib } from "./pdf-lib";
+import { loadPdfLib } from "./pdf-lib";
+import { drawRasterImage, embedRasterImage } from "./raster-image";
 import { baseName } from "./files";
 import { encodeGrayJpeg } from "./gray-jpeg";
 import { grayJpegCanBeat } from "./gray-jpeg-bound";

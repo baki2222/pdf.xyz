@@ -51,7 +51,10 @@ import {
   IMAGE_PAGE_SIZES,
 } from "../../src/lib/pdf/image-page-layout";
 import { apply, boxOf, drawnImages } from "../../src/tests/drawn-images";
-import { drawRasterImage, embedRasterImage } from "../../src/lib/pdf/pdf-lib";
+import {
+  drawRasterImage,
+  embedRasterImage,
+} from "../../src/lib/pdf/raster-image";
 import {
   createGrayscaleBuilder,
   grayscaleTitle,

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { getPopularTools } from "@/lib/tools";
+import { EarlyFields } from "@/components/tools/early-fields";
 import { Container } from "@/components/ui/container";
 import { buildMetadata } from "@/lib/seo";
 import { buildToolSummaries } from "./presenter";
@@ -45,6 +46,7 @@ export default function WorkspacePage() {
           </p>
         </div>
 
+        <EarlyFields />
         <WorkspaceClient tools={toolSummaries} popular={popularSummaries} />
       </Container>
     </div>

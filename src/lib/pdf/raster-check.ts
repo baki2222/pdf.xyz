@@ -1,8 +1,7 @@
 /**
  * What JPG / PNG to PDF checks about a JPEG or PNG BEFORE anything embeds or
- * decodes it (hostile-input matrix CI-01..CI-05, 2026-11-08). A NEW leaf on
- * purpose: `pdf-lib.ts` is in every tool page's first load, and the checks
- * belong to the image tools alone. `image-to-pdf.ts` (every Create PDF path:
+ * decodes it (hostile-input matrix CI-01..CI-05, 2026-11-08). A leaf of
+ * its own: the checks belong to the image tools alone. `image-to-pdf.ts` (every Create PDF path:
  * one PDF, one PDF per image, the size ladder) and `image-intake.ts` (the
  * add-time check) call it; `png-embed.ts` reads the pixel ceiling here too.
  *

@@ -28,7 +28,7 @@ import {
   readsOnlySelectableText,
 } from "@/lib/jobs/ai-no-text";
 import { extractPdfText, pdfHasSelectableText } from "@/lib/pdf/text";
-import { embedRasterImage } from "@/lib/pdf/pdf-lib";
+import { embedRasterImage } from "@/lib/pdf/raster-image";
 import { runSecurityJob, type FetchLike } from "./pdf-security-client";
 
 const AI_TOOLS = tools

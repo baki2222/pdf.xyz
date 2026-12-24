@@ -23,7 +23,7 @@ import {
   type TextEditObject,
   type TextStyle,
 } from "@/lib/pdf/editor/model";
-import type { RasterImageFormat } from "@/lib/pdf/pdf-lib";
+import type { RasterImageFormat } from "@/lib/pdf/raster-image";
 import {
   HIGHLIGHTER_OPACITY,
   HIGHLIGHTER_WIDTH,

@@ -17,7 +17,7 @@ import {
   jpegComponentCount,
   optimalHuffmanTable,
 } from "./gray-jpeg";
-import { embedRasterImage } from "./pdf-lib";
+import { embedRasterImage } from "./raster-image";
 import { decodePageImages } from "@/tests/pdf-image-decode";
 
 /** A real 3-component (YCbCr) JPEG, the same 1×1 file the other image tests use. */

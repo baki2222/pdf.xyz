@@ -4,7 +4,7 @@ import { BATCH_LIMITS, overCountReason } from "../../src/lib/batch/limits";
 import { batchMaxFilesFor } from "../../src/lib/batch/tools";
 import { attachConsoleGuard, fileInput, waitForHydration } from "../helpers";
 import { captureDownload, downloadBytesOf, zipEntries } from "./artifacts";
-import { embedRasterImage } from "../../src/lib/pdf/pdf-lib";
+import { embedRasterImage } from "../../src/lib/pdf/raster-image";
 import { encodePng } from "./fixtures";
 import {
   countRequests,

@@ -1,4 +1,5 @@
-import { drawRasterImage, embedRasterImage, loadPdfLib } from "./pdf-lib";
+import { loadPdfLib } from "./pdf-lib";
+import { drawRasterImage, embedRasterImage } from "./raster-image";
 import { PdfEngineError } from "./engine";
 import { DYNAMIC_XFA_MESSAGE, inspectForm } from "./flatten";
 import { FLATTEN_IMAGE_FORMAT } from "./flatten-images-options";

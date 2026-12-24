@@ -19,7 +19,7 @@
  */
 import JSZip from "jszip";
 import { PDFDocument, rgb } from "pdf-lib";
-import { drawRasterImage, embedRasterImage } from "@/lib/pdf/pdf-lib";
+import { drawRasterImage, embedRasterImage } from "@/lib/pdf/raster-image";
 import { embedDrawingFont } from "@/lib/pdf/unicode-font";
 import { decodePng } from "@/lib/png-probe";
 import { readDocxBody } from "./docx-read";
