@@ -13,6 +13,7 @@
  */
 import JSZip from "jszip";
 import {
+  MAX_LEFT_OUT_LISTED,
   type LeftOutReason,
   type PdfToSvgResultMeta,
 } from "@/lib/jobs/pdf-to-svg-results";
@@ -233,7 +234,8 @@ export async function runPdfToSvg(
   const leftOut: Record<LeftOutReason, number[]> = {
     tooLarge: [],
     unreadable: [],
-    notReached: chosen.slice(limits.pages),
+    // One past the most a result lists, so its sentence can say "and more".
+    notReached: chosen.slice(limits.pages).slice(0, MAX_LEFT_OUT_LISTED),
   };
   const files: { page: number; svg: string }[] = [];
   const pictureOnly: number[] = [];

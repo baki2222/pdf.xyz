@@ -514,6 +514,7 @@ describe("advertised capabilities — the deploy gap becomes a reported state", 
     protectLowPrint: false,
     htmlPrintWait: false,
     bankStatement: false,
+    pdfToSvg: false,
     ...extra,
   });
 

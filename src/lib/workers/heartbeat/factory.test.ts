@@ -154,6 +154,7 @@ describe("createHeartbeatPublisher", () => {
         protectLowPrint: true,
         htmlPrintWait: true,
         bankStatement: true,
+        pdfToSvg: true,
       },
       deps: { client: fake, now: () => 1_000 },
     });
@@ -231,6 +232,7 @@ describe("createHeartbeatReader / readWorkerHeartbeatLiveness", () => {
             protectLowPrint: true,
             htmlPrintWait: true,
             bankStatement: true,
+            pdfToSvg: true,
           },
           at: now,
         }),

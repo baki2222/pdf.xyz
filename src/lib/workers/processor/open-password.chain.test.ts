@@ -79,8 +79,8 @@ const job = (tool: Tool, bytes: Uint8Array, options = {}) => ({
   ],
 });
 
-it("health: the four tools are the ones under test", () => {
-  expect(PDF_OPEN_PASSWORD_TOOLS).toHaveLength(4);
+it("health: the five tools are the ones under test", () => {
+  expect(PDF_OPEN_PASSWORD_TOOLS).toHaveLength(5);
 });
 
 // A minute, not the 5 s default: each case opens AES-256 files in JavaScript and
@@ -174,7 +174,8 @@ describe.each(PDF_OPEN_PASSWORD_TOOLS)(
       }
     });
 
-    it("OCR first reads the opened copy, and is never handed the password", async () => {
+    // PDF to SVG has no "OCR first": a scan stays a picture, and says so.
+    it.skipIf(tool === "pdf-to-svg")("OCR first reads the opened copy, and is never handed the password", async () => {
       const seen: { encrypted: boolean; options: string }[] = [];
       const ocr: OcrRunner = async (input) => {
         const bytes = input.inputs[0]!.bytes;

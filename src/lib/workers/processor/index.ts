@@ -17,6 +17,7 @@ import type { EpubRenderDeps } from "../epub/engine";
 import type { OfficeConversionDeps } from "../office-conversion/engine";
 import type { PdfOfficeExportDeps } from "../pdf-office-export/engine";
 import type { TableExtractDeps } from "../table-extract/engine";
+import type { PdfToSvgDeps } from "../pdf-to-svg/engine";
 import type { SignatureRequestDeps } from "../request-signatures/engine";
 import type { SummarizeDeps } from "../summarize/engine";
 import type { TranslateDeps } from "../translate/engine";
@@ -33,6 +34,7 @@ import { createEpubRenderProcessor } from "./epub";
 import { createOfficeConversionProcessor } from "./office-conversion";
 import { createPdfOfficeExportProcessor } from "./pdf-office-export";
 import { createTableExtractProcessor } from "./table-extract";
+import { createPdfToSvgProcessor } from "./pdf-to-svg";
 import { createRequestSignaturesProcessor } from "./request-signatures";
 import { createSummarizeProcessor } from "./summarize";
 import { createTranslateProcessor } from "./translate";
@@ -51,6 +53,7 @@ export * from "./epub";
 export * from "./office-conversion";
 export * from "./pdf-office-export";
 export * from "./table-extract";
+export * from "./pdf-to-svg";
 export * from "./request-signatures";
 export * from "./summarize";
 export * from "./translate";
@@ -79,6 +82,8 @@ export interface SecureWorkerProcessorDeps {
   pdfOfficeExport?: PdfOfficeExportDeps;
   /** Table extraction dependencies — pdfjs positioned-text layout + CSV/XLSX packaging. */
   tableExtract?: TableExtractDeps;
+  /** PDF to SVG dependencies: mutool, and the engine that cleans its pages. */
+  pdfToSvg?: PdfToSvgDeps;
   /** Request-signatures dependencies — pdf-lib field preparer + package packaging. */
   requestSignatures?: SignatureRequestDeps;
   /** Summarize dependencies — pdfjs selectable-text extractor + AI provider. */
@@ -110,7 +115,7 @@ export function createProcessorRegistry(
   // its "Recognise text in scans (OCR)" option, so both run the same check.
   const ocr = createOcrProcessor(deps.ocr ?? {});
   registry.register(ocr);
-  // Protect and Unlock's qpdf, handed also to the four conversions that open
+  // Protect and Unlock's qpdf, handed also to the conversions that open
   // a locked PDF with a typed password (`./open-password`).
   const security = deps.pdfSecurity;
   if (deps.pdfSecurity) {
@@ -140,6 +145,9 @@ export function createProcessorRegistry(
     registry.register(
       createTableExtractProcessor(deps.tableExtract, { ocr, security }),
     );
+  }
+  if (deps.pdfToSvg) {
+    registry.register(createPdfToSvgProcessor(deps.pdfToSvg, { security }));
   }
   if (deps.requestSignatures) {
     registry.register(createRequestSignaturesProcessor(deps.requestSignatures));

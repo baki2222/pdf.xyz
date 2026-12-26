@@ -57,6 +57,16 @@ import {
   type TableExtractRun,
 } from "../table-extract/engine";
 import { tableExtractDeps } from "../table-extract/native";
+import {
+  SVG_FAILED,
+  SVG_OUT_OF_MEMORY,
+  SVG_TIMEOUT,
+  svgInputTooLarge,
+  type PdfToSvgDeps,
+  type PdfToSvgRun,
+} from "../pdf-to-svg/engine";
+import { SVG_LIMITS } from "../pdf-to-svg/limits";
+import { pdfToSvgDeps } from "../pdf-to-svg/native";
 import type { TranslateDeps } from "../translate/engine";
 import { translateDeps } from "../translate/native";
 import type { RenderTranslationArgs } from "../translate/pdf-render";
@@ -211,6 +221,37 @@ export function isolatedTableExtractDeps(
       if (outcome.kind === "memory") return TABLES_OUT_OF_MEMORY;
       if (outcome.kind === "crashed") return TABLES_FAILED;
       return engineRun<TableExtractRun>(outcome) ?? TABLES_FAILED;
+    }),
+  };
+}
+
+export function isolatedPdfToSvgDeps(
+  env: Env = process.env,
+  seams: IsolationSeams = {},
+): PdfToSvgDeps {
+  const plain = pdfToSvgDeps(env);
+  const { limits } = plain;
+  if (!isolationAvailable()) return { ...(limits ? { limits } : {}) };
+  return {
+    ...plain,
+    isolated: inChild(async (input, _deps, signal, request) => {
+      const tooLarge = svgInputTooLarge(input, limits?.maxInputBytes);
+      if (tooLarge) return tooLarge;
+      const outcome = await runIsolated(
+        { task: "pdf-to-svg", args: request },
+        input,
+        {
+          ...seams,
+          env,
+          ...(signal ? { signal } : {}),
+          // The engine stops at its own cap; a ZIP adds a name for each file.
+          maxOutputBytes: SVG_LIMITS.jobBytes + 1024 * 1024,
+        },
+      );
+      if (outcome.kind === "timeout") return SVG_TIMEOUT;
+      if (outcome.kind === "memory") return SVG_OUT_OF_MEMORY;
+      if (outcome.kind === "crashed") return SVG_FAILED;
+      return engineRun<PdfToSvgRun>(outcome) ?? SVG_FAILED;
     }),
   };
 }

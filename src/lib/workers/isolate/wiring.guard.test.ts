@@ -248,6 +248,7 @@ describe("the deps the daemon resolves", () => {
       ["compression", "check"],
       ["pdfOfficeExport", "isolated"],
       ["tableExtract", "isolated"],
+      ["pdfToSvg", "isolated"],
       ["requestSignatures", "inspect"],
       ["requestSignatures", "place"],
       ["pdfArchive", "inspectOutput"],
@@ -270,6 +271,7 @@ describe("the deps the daemon resolves", () => {
     for (const one of [
       resolved.pdfOfficeExport,
       resolved.tableExtract,
+      resolved.pdfToSvg,
       resolved.requestSignatures,
       resolved.pdfArchive,
       resolved.epubRender,

@@ -21,6 +21,8 @@ export const PDF_OPEN_PASSWORD_TOOLS = [
   "pdf-to-excel",
   "pdf-to-powerpoint",
   "extract-tables",
+  // Since the tool exists (2026-12-27).
+  "pdf-to-svg",
 ] as const;
 
 /** The field's label, and the name its refusals use. */

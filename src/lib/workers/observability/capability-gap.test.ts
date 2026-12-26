@@ -214,6 +214,7 @@ describe("the 2026-08-12 worker, as it actually was", () => {
         protectLowPrint: true,
         htmlPrintWait: true,
         bankStatement: true,
+        pdfToSvg: true,
       },
     });
     const row = collectWebOperationsSnapshot(DRAINABLE_ENV, {
@@ -360,6 +361,7 @@ describe("the build fingerprint reaches the operator, or says it could not", () 
           protectLowPrint: chunked,
           htmlPrintWait: chunked,
           bankStatement: chunked,
+          pdfToSvg: chunked,
           chatRetrieval: chunked,
           summarizePages: chunked,
         },

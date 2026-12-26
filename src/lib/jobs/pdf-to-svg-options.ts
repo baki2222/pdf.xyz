@@ -26,6 +26,10 @@ export const SVG_LETTERS_HINT: Readonly<Record<SvgLetters, string>> = {
   text: "The words stay words, so you can change them. They look right only where the PDF's font is installed.",
 };
 
+/** What the job route says when no running worker makes SVGs. */
+export const SVG_NOT_RUNNING_MESSAGE =
+  "Our server can't make SVG files right now. PDF to PNG still works. Nothing was processed.";
+
 /** The most characters of a typed page list. */
 export const MAX_SVG_PAGES_TEXT = 200;
 const PAGE_LIST = /^[\d\s,;–—−-]+$/;

@@ -74,6 +74,7 @@ const BEAT: WorkerHeartbeat = {
     protectLowPrint: true,
     htmlPrintWait: true,
     bankStatement: true,
+    pdfToSvg: true,
   },
   at: 1_700_000_000_000,
 };

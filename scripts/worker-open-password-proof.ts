@@ -1,6 +1,6 @@
 /**
  * `pnpm worker:open-password-proof` — PDF to Word, PDF to Excel, PDF to
- * PowerPoint and Extract Tables on a PDF that needs a password to open, with
+ * PowerPoint, Extract Tables and PDF to SVG on a PDF that needs a password to open, with
  * the password in the job (audit wave 2: pdf-to-word#8, pdf-to-powerpoint#7,
  * extract-tables#6), through the built worker image's REAL qpdf, poppler,
  * page reader and OCRmyPDF, wired as the daemon wires them. See
@@ -26,6 +26,7 @@ import {
   nativePdfSecurityDeps,
   probeQpdf,
 } from "@/lib/workers/pdf-security/native";
+import { pdfToSvgDeps } from "@/lib/workers/pdf-to-svg/native";
 import { createProcessorRegistry } from "@/lib/workers/processor";
 import { tableExtractDeps } from "@/lib/workers/table-extract/native";
 import { scanOfFirstPage } from "@/tests/word-ocr-proof-fixtures";
@@ -106,6 +107,7 @@ async function main(): Promise<number> {
     pdfSecurity: nativePdfSecurityDeps(env),
     pdfOfficeExport: pdfOfficeExportDeps(env),
     tableExtract: tableExtractDeps(),
+    pdfToSvg: pdfToSvgDeps(env),
   });
   const plain = await tablePdf();
   const scan = await scanOfFirstPage(plain, 2200);
