@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="960pt" height="540pt" viewBox="0 0 960 540">
+<path transform="matrix(1,0,0,-1,0,540)" d="M200 200V200C255.23 200 300 244.77 300 300 300 355.23 255.23 400 200 400 144.77 400 100 355.23 100 300 100 244.77 144.77 200 200 200Z" fill="#ff0000" fill-opacity=".5"/>
+<path transform="matrix(1,0,0,-1,0,540)" d="M300 200V200C355.23 200 400 244.77 400 300 400 355.23 355.23 400 300 400 244.77 400 200 355.23 200 300 200 244.77 244.77 200 300 200Z" fill="#00ff00" fill-opacity=".5"/>
+<g>
+<path transform="matrix(1,0,0,-1,0,540)" d="M500 150H800V350H500Z" fill="#0000ff" fill-opacity=".5"/>
+<path transform="matrix(1,0,0,-1,0,540)" stroke-width="20" stroke-linecap="butt" stroke-miterlimit="10" stroke-linejoin="miter" fill="none" stroke="#000000" stroke-opacity=".5" d="M500 150H800V350H500Z"/>
+</g>
+</svg>

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="960pt" height="540pt" viewBox="0 0 960 540">
+<path transform="matrix(0,1,1,0,0,0)" d="M0 0H540V960H0Z" fill="#e6f2ff"/>
+<path transform="matrix(0,1,1,0,0,0)" d="M75 600H345C353.2845 600 360 606.7155 360 615V705C360 713.2845 353.2845 720 345 720H75C66.7155 720 60 713.2845 60 705V615C60 606.7155 66.7155 600 75 600Z" fill="#3366cc"/>
+<path transform="matrix(0,1,1,0,0,0)" stroke-width="3" stroke-linecap="butt" stroke-miterlimit="10" stroke-linejoin="miter" fill="none" stroke="#ff0000" d="M60 100 480 400"/>
+<path transform="matrix(0,1,1,0,0,0)" d="M100 450H200L150 540Z" fill="#009900"/>
+<text xml:space="preserve" transform="matrix(0 1 -1 -0 0 0)" font-size="24" font-family="Helvetica"><tspan y="-650" x="90 104.664 118.008 126 139.344 152.68799 166.03199 172.70398 186.04798 199.39197 212.73596">Turned page</tspan></text>
+</svg>
