@@ -614,6 +614,14 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "PDF to Word keeps a clause's number or a form's label on the line of its text, an address on its own lines, and reads columns between a title and a caption to their end",
     proves: provenByFlag,
   },
+  docxDrawnTables: {
+    label: "PDF to Word's drawn tables",
+    promise:
+      // 2026-12-27. The page says so; an image that reads false here finds
+      // tables by their words alone, or makes tables of what is none.
+      "PDF to Word makes a Word table of a table whose cells have drawn borders on all sides, with its merged cells, line colours, column widths and cell colours",
+    proves: provenByFlag,
+  },
   isolatedReading: {
     label: "PDF reading in a process of its own",
     promise:

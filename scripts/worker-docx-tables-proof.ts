@@ -80,7 +80,12 @@
  *     the placement probe where it was drawn, by the image's poppler;
  * 14. `provesDocxReadingOrder` on the same deps, the heartbeat's
  *     `docxReadingOrder` (2026-12-26): clauses with their numbers, an address
- *     and two columns, in the order a person reads them.
+ *     and two columns, in the order a person reads them;
+ * 15. `provesDocxDrawnTables` on the same deps, the heartbeat's
+ *     `docxDrawnTables` (2026-12-27): a drawn grid with a merged heading in
+ *     white on dark blue is one Word table with its own lines, and two
+ *     columns of prose between three level rules are in none. What the check
+ *     found wrong, if anything, and the time it took are printed.
  *
  * Exit codes: 0 = proven; 1 = a check failed; 2 = an engine is not
  * available in this image. Run by `.github/workflows/container.yml`; no
@@ -93,6 +98,7 @@ import {
   provesDocxTables,
   provesDocxTableWraps,
   provesDocxTextTables,
+  provesDocxDrawnTables,
   provesDocxParagraphLayout,
   provesDocxReadingOrder,
   provesDocxTextTablesLoose,
@@ -102,6 +108,10 @@ import {
   docxLayoutProblems,
   readDocxStructure,
 } from "@/lib/workers/pdf-office-export/docx-structure";
+import {
+  docxDrawnTablesProbePdf,
+  docxDrawnTablesProblem,
+} from "@/lib/workers/pdf-office-export/drawn-tables-probe";
 import {
   PDF_TO_WORD_TOOL,
   runPdfOfficeExport,
@@ -373,6 +383,19 @@ async function main(): Promise<number> {
   const inOrder = await provesDocxReadingOrder(deps);
   console.log(`provesDocxReadingOrder: ${inOrder}`);
   ok &&= inOrder;
+  // 15. The heartbeat's docxDrawnTables: the grid is a table, the prose none.
+  const began = performance.now();
+  const drawn = await provesDocxDrawnTables(deps);
+  const took = Math.round(performance.now() - began);
+  const probe = await runPdfOfficeExport(
+    PDF_TO_WORD_TOOL,
+    await docxDrawnTablesProbePdf(),
+    deps,
+  );
+  console.log(
+    `provesDocxDrawnTables: ${drawn} (${took} ms; the check: ${probe.ok ? ((await docxDrawnTablesProblem(probe.output)) ?? "nothing wrong") : `the job failed: ${probe.kind}`})`,
+  );
+  ok &&= drawn;
   // 12. How Word lays the tables out: every figure whole, and at its side.
   const laidOut = {
     statement: incomeStatementPdf,
