@@ -74,7 +74,10 @@
  *     image's poppler, must have no layout problem (`docxLayoutProblems`: a
  *     column too narrow for its figure, a table without cell margins or past
  *     the page's margin, a page break as tall as a line), and every amount
- *     of the statement must be right-aligned.
+ *     of the statement must be right-aligned;
+ * 13. `provesDocxParagraphLayout` on the same deps, the heartbeat's
+ *     `docxParagraphLayout` (2026-12-26): Word would start each paragraph of
+ *     the placement probe where it was drawn, by the image's poppler.
  *
  * Exit codes: 0 = proven; 1 = a check failed; 2 = an engine is not
  * available in this image. Run by `.github/workflows/container.yml`; no
@@ -87,6 +90,7 @@ import {
   provesDocxTables,
   provesDocxTableWraps,
   provesDocxTextTables,
+  provesDocxParagraphLayout,
   provesDocxTextTablesLoose,
   provesDocxTypefaces,
 } from "@/lib/workers/pdf-office-export/capability";
@@ -357,6 +361,10 @@ async function main(): Promise<number> {
   const looseTables = await provesDocxTextTablesLoose(deps);
   console.log(`provesDocxTextTablesLoose: ${looseTables}`);
   ok &&= looseTables;
+  // 13. The heartbeat's docxParagraphLayout: each paragraph in its place.
+  const placed = await provesDocxParagraphLayout(deps);
+  console.log(`provesDocxParagraphLayout: ${placed}`);
+  ok &&= placed;
   // 12. How Word lays the tables out: every figure whole, and at its side.
   const laidOut = {
     statement: incomeStatementPdf,

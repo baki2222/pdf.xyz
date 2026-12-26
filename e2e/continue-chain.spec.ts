@@ -1301,7 +1301,7 @@ test("health: the set of tools with an ending is the registry's, every one has a
   expect([...ENDING_SET, ...VIEW_ONLY].sort()).toEqual(
     [...supportedToolSlugs].sort(),
   );
-  expect(VIEW_ONLY).toEqual(["pdf-viewer"]);
+  expect(VIEW_ONLY).toEqual(["pdf-viewer", "verify-pdf-signatures"]);
   expect(VIEW_ONLY.filter((slug) => !(slug in CASES))).toEqual([]);
 });
 

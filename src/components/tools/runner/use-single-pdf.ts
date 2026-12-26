@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { PdfEngineError, getPageRotations } from "@/lib/pdf/engine";
 import { classifyPdfAccess, type PdfAccess } from "@/lib/pdf/encryption";
 import { readFileBytes } from "@/lib/pdf/browser";
@@ -124,6 +124,18 @@ export async function readPageBoard(
   return { pageCount: rotations.length, rotations };
 }
 
+const keys = new WeakMap<LoadedPdf, number>();
+let opened = 0;
+/**
+ * The key of an open file's editor: one for each time a file is opened. Not
+ * its name, size and date, which another file can have too.
+ */
+export function editorKey(pdf: LoadedPdf): number {
+  let key = keys.get(pdf);
+  if (key === undefined) keys.set(pdf, (key = opened += 1));
+  return key;
+}
+
 /**
  * Loads a single PDF into memory and reads its page count and per-page
  * rotations up front, so runners can render an accurate page board immediately.
@@ -140,8 +152,13 @@ export function useSinglePdf({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<SinglePdfError | null>(null);
 
+  /** Counts the files given; an answer about one before the last is dropped. */
+  const given = useRef(0);
+
   const open = useCallback(
     async (file: File) => {
+      const mine = (given.current += 1);
+      const late = () => given.current !== mine;
       const check = validatePdfFile(file);
       setLocked(null);
       if (!check.ok) {
@@ -152,6 +169,7 @@ export function useSinglePdf({
           file,
         });
         setPdf(null);
+        setLoading(false);
         return;
       }
       setLoading(true);
@@ -164,6 +182,7 @@ export function useSinglePdf({
           preflight ? readPreflight(bytes, preflight) : undefined,
           prepare?.().catch(() => {}),
         ]);
+        if (late()) return;
         setPdf({
           file,
           bytes,
@@ -173,6 +192,7 @@ export function useSinglePdf({
           ...(probe !== undefined ? { probe } : {}),
         });
       } catch (err) {
+        if (late()) return;
         setPdf(null);
         // A restricted file, for a tool that honours its author's grant:
         // opened decrypted (`./open-protected`, its own chunk), or refused
@@ -186,6 +206,7 @@ export function useSinglePdf({
                 .then((m) => m.openProtectedCopy(file, bytes!, reader, prepare))
                 .catch(() => null)
             : null;
+        if (late()) return;
         if (opened) {
           setPdf(opened);
           return;
@@ -197,6 +218,7 @@ export function useSinglePdf({
           err.kind === "encrypted"
             ? await classifyPdfAccess(bytes)
             : null;
+        if (late()) return;
         // "unencrypted" here would contradict pdf-lib's refusal; report the
         // refusal rather than trust either side of a disagreement.
         if (bytes && access && access.kind !== "unencrypted") {
@@ -205,13 +227,15 @@ export function useSinglePdf({
           setError({ message: errorMessage(err), file, ...causeOf(err) });
         }
       } finally {
-        setLoading(false);
+        if (!late()) setLoading(false);
       }
     },
     [classifyLocked, reader, preflight, prepare, openProtected],
   );
 
   const clear = useCallback(() => {
+    given.current += 1;
+    setLoading(false);
     setPdf(null);
     setLocked(null);
     setError(null);

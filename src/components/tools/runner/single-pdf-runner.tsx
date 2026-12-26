@@ -22,6 +22,7 @@ import {
   type Arrival,
 } from "./handoff-notice";
 import {
+  editorKey,
   useSinglePdf,
   type LoadedPdf,
   type PdfReader,
@@ -52,8 +53,9 @@ export interface SinglePdfBatch {
 /**
  * Handles the shared "load one PDF" lifecycle — dropzone, reading state, and
  * errors — then renders an editor for the loaded document. The editor subtree is
- * keyed by the file so a fresh file always gets fresh editor state, which lets
- * each editor initialize its state directly from props (no syncing effects).
+ * keyed by the opened file ({@link editorKey}), so a fresh file always gets
+ * fresh editor state, which lets each editor initialize its state directly
+ * from props (no syncing effects).
  *
  * Handoff-aware: pass `handoffSlug` to let this runner claim a workspace hand-off
  * for that tool and pre-load its first PDF, or pass an already-claimed `handoff`
@@ -213,10 +215,9 @@ export function SinglePdfRunner({
   }
 
   if (pdf) {
-    const key = `${pdf.file.name}:${pdf.file.size}:${pdf.file.lastModified}`;
     return (
       <div
-        key={key}
+        key={editorKey(pdf)}
         ref={editorRef}
         data-single-pdf-runner="loaded"
         data-page-drop-target=""
@@ -312,7 +313,15 @@ export function SignedInputNotice({
         and in it {one ? "that signature" : "those signatures"} will no longer
         verify: Acrobat and other readers show {one ? "it" : "them"} as invalid
         or report the document as altered. Keep the signed original for anything
-        that relies on {one ? "it" : "them"}.
+        that relies on {one ? "it" : "them"}.{" "}
+        <a
+          href="/tools/verify-pdf-signatures"
+          target="_blank"
+          className="font-medium underline underline-offset-2"
+        >
+          Verify PDF Signatures
+        </a>{" "}
+        shows what {one ? "it says" : "they say"} now, in a new tab.
       </span>
     </div>
   );

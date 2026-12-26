@@ -19,6 +19,7 @@ import { drawRasterImage, embedRasterImage } from "@/lib/pdf/raster-image";
 import {
   docxDeploymentVerdict,
   docxProofPdf,
+  placementProblem,
   docxRoundTripVerdict,
   PPTX_PROOF_TEXT,
   pptxDeploymentVerdict,
@@ -32,6 +33,7 @@ import {
   stretchFirstPicture,
 } from "@/tests/docx-hand-built";
 import { docxTextOnly20261017 } from "@/tests/docx-text-only-2026-10-17";
+import { writeWithoutPlacement } from "@/tests/docx-without-placement";
 import { flowStandIn } from "@/tests/poppler-flow-standin";
 import { runPdfOfficeExport } from "./engine";
 import { scanPdfPages } from "./page-scan";
@@ -252,6 +254,61 @@ describe("docxDeploymentVerdict", () => {
   });
 
   // 2026-11-15 (#28 slice 2): the verdict also reads the table.
+  // 2026-12-26: and where each paragraph starts.
+  describe("the places (docxParagraphLayout)", () => {
+    const verdictAfter = async (edit: (xml: string) => string) => {
+      const zip = await JSZip.loadAsync(await engineDocx());
+      const xml = await zip.file("word/document.xml")!.async("string");
+      const changed = edit(xml);
+      if (changed === xml) throw new Error("the edit did not land");
+      zip.file("word/document.xml", changed);
+      return docxDeploymentVerdict(
+        new Uint8Array(await zip.generateAsync({ type: "uint8array" })),
+      );
+    };
+
+    it("health: the engine's .docx passes placementProblem, and the verdict says so", async () => {
+      const docx = await engineDocx();
+      expect(await placementProblem(docx)).toBeNull();
+      expect((await docxDeploymentVerdict(docx)).detail).toMatch(
+        /start where the page has them/,
+      );
+    });
+
+    it("NEGATIVE CONTROL: fails the file of a worker from before it", async () => {
+      const run = await runPdfOfficeExport(
+        "pdf-to-word",
+        await docxProofPdf(),
+        {
+          extractFlow: flowStandIn,
+          scanPages: scanPdfPages,
+          writeDocx: writeWithoutPlacement,
+        },
+      );
+      if (!run.ok) throw new Error(run.message);
+      const verdict = await docxDeploymentVerdict(run.output);
+      expect(verdict).toMatchObject({
+        ok: false,
+        detail: expect.stringMatching(
+          /"The line under the proof picture" starts 72\.0 points .* not 60\.0/,
+        ),
+      });
+    });
+
+    it.each([
+      [
+        "the line at the right",
+        / *<w:jc w:val="right"\/>/g,
+        /Ends at the right/,
+      ],
+      ["the line set in", /<w:ind w:left="\d+"\/>/g, /Starts at two hundred/],
+    ])("NEGATIVE CONTROL: fails %s moved left", async (_name, what, why) => {
+      const verdict = await verdictAfter((xml) => xml.replace(what, ""));
+      expect(verdict.ok).toBe(false);
+      expect(verdict.detail).toMatch(why);
+    });
+  });
+
   describe("the table (docxTables)", () => {
     const writing = async (
       change: (t: DocxTableBlock) => DocxDocument["pages"][number][number][],

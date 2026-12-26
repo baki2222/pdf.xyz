@@ -12,7 +12,7 @@ import { drawRasterImage, embedRasterImage } from "@/lib/pdf/raster-image";
 import * as popplerSamples from "@/tests/poppler-samples";
 import { noPictures } from "@/tests/page-scan-stubs";
 import { flowStandIn } from "@/tests/poppler-flow-standin";
-import { writeWithoutTypefaces } from "@/tests/docx-without-typefaces";
+import { writeWithoutPlacementOrTypefaces } from "@/tests/docx-without-placement";
 import { invoicePdf, TABLE_ROWS } from "@/tests/pdf-office-fixtures";
 import { flowPageText, flowText, type PdfFlowText } from "../pdf-text/flow";
 import { parseBboxFlow } from "../pdf-text/parse";
@@ -176,7 +176,8 @@ describe("PDF to Word writes recognised tables as Word tables (#28 slice 2)", ()
     expect(rowsOf(out.tables[1]!)[0]).toEqual([...TABLE_ROWS[1]!]);
     expect(out.read).toEqual(flow.pages.map(flowPageText));
     const breakAt = out.structure.blocks.findIndex(
-      (b) => b.kind === "p" && b.pageBreak,
+      // `w:br` in a paragraph of its own until 2026-12-26.
+      (b) => b.kind === "p" && b.breakBefore,
     );
     const firstTbl = out.structure.blocks.findIndex((b) => b.kind === "tbl");
     const lastTbl = out.structure.blocks.map((b) => b.kind).lastIndexOf("tbl");
@@ -316,7 +317,7 @@ describe("PDF to Word writes recognised tables as Word tables (#28 slice 2)", ()
     // that half, so the tables stayed. The free file is now measured
     // without its typefaces, the first step's result.
     const faceless = await word(
-      { ...deps, writeDocx: writeWithoutTypefaces },
+      { ...deps, writeDocx: writeWithoutPlacementOrTypefaces },
       pdf,
     );
     const drawings = (o: Awaited<ReturnType<typeof word>>) =>
@@ -364,7 +365,7 @@ describe("PDF to Word writes recognised tables as Word tables (#28 slice 2)", ()
     // alone fitted there and the tables stayed. One byte under the file
     // without its typefaces, the tables must go too.
     const faceless = await word(
-      { ...deps, writeDocx: writeWithoutTypefaces },
+      { ...deps, writeDocx: writeWithoutPlacementOrTypefaces },
       pdf,
     );
     expect(faceless.tables).toHaveLength(1);

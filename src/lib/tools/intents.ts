@@ -104,6 +104,7 @@ export const TASKS: readonly Task[] = [
   { label: "Turn a PDF into a fax TIFF", slug: "pdf-to-tiff" },
   { label: "Turn a PDF into a web page", slug: "pdf-to-html" },
   { label: "Read a PDF on an e-reader", slug: "pdf-to-epub" },
+  { label: "See if a signed PDF was changed", slug: "verify-pdf-signatures" },
   { label: "Save a web page as a PDF", slug: "webpage-to-pdf" },
   { label: "Summarize a long PDF", slug: "summarize-pdf" },
   { label: "Ask a PDF questions", slug: "chat-with-pdf" },

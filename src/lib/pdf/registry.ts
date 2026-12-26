@@ -22,6 +22,7 @@ export type RunnerKind =
   | "pdf-to-tiff"
   | "pdf-to-html"
   | "pdf-to-epub"
+  | "verify-signatures"
   | "page-numbers"
   | "watermark"
   | "header-footer"
@@ -98,6 +99,7 @@ const RUNNERS: Record<string, RunnerKind> = {
   // The one runner that writes nothing: it opens a PDF to read it (the only
   // pdf.js kind that draws every page continuously), so it is its own kind.
   "pdf-viewer": "view",
+  "verify-pdf-signatures": "verify-signatures",
 };
 
 export function getRunnerKind(slug: string): RunnerKind | undefined {
@@ -129,6 +131,7 @@ export const PDFJS_READER_KINDS: ReadonlySet<RunnerKind> = new Set<RunnerKind>([
   "pdf-to-html",
   "pdf-to-epub",
   "view",
+  "verify-signatures",
 ]);
 
 /** Does this tool's in-browser runner open a restricted PDF? */

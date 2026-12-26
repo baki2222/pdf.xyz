@@ -23,6 +23,9 @@
  *  - A signature dictionary cannot sit in a compressed object stream: its
  *    `/ByteRange` names byte offsets in the file and its `/Contents` must be
  *    patched in place at one of them, so both are always literal bytes here.
+ *  - The integrity code of an encrypted PDF 2.0 file (ISO/TS 32004) has a
+ *    `/ByteRange` too, in a dictionary that says what it is and has no
+ *    `/Contents`. Nobody signed it: {@link isIntegrityCode}.
  *  - Placeholders written before signing (`/ByteRange [0 /********** ...]`)
  *    fail the all-integer, even-count shape.
  *
@@ -108,10 +111,38 @@ export function countDigitalSignatures(bytes: Uint8Array): number {
   const latest = new Map<string, string>();
   for (const hit of hits) {
     const place = placeHit(bytes, hit.at);
-    if (place === PAYLOAD) continue;
+    if (place === PAYLOAD || isIntegrityCode(bytes, hit.at)) continue;
     latest.set(place === null ? `array ${hit.ints}` : `obj ${place}`, hit.ints);
   }
   return new Set(latest.values()).size;
+}
+
+/** The code is about 350 bytes, written as twice as many hex digits. */
+const CODE_REACH = 4096;
+
+/**
+ * Does the `/ByteRange` at `at` stand in the dictionary of an integrity code
+ * and not in a signature's? That dictionary must have `/MACLocation` and no
+ * `/Contents`, and be written plainly: with a comment, a text, a `#` in a
+ * name or another dictionary in it, the range counts as a signature's.
+ */
+export function isIntegrityCode(bytes: Uint8Array, at: number): boolean {
+  const from = Math.max(0, at - CODE_REACH);
+  const before = ascii(bytes, from, at);
+  const after = ascii(bytes, at, Math.min(bytes.length, at + CODE_REACH));
+  const open = before.lastIndexOf("<<");
+  const close = after.indexOf(">>");
+  if (open < 0 || close < 0) return false;
+  const line = Math.max(
+    before.lastIndexOf("\n", open),
+    before.lastIndexOf("\r", open),
+  );
+  const dict = before.slice(open + 2) + after.slice(0, close);
+  return (
+    !before.slice(line + 1, open).includes("%") &&
+    !/>>|<<|[()%#]|\/Contents/.test(dict) &&
+    /\/MACLocation\s*\//.test(dict)
+  );
 }
 
 const PAYLOAD = Symbol("payload");

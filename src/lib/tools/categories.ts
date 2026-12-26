@@ -34,7 +34,7 @@ export const categories: ToolCategory[] = [
     id: "sign",
     name: "Sign & Forms",
     short: "Sign",
-    description: "Sign documents, request signatures, and fill forms.",
+    description: "Sign documents, check signatures, and fill forms.",
     icon: "sign",
   },
   {

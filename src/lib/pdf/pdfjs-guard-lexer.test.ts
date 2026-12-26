@@ -30,6 +30,7 @@ import {
   ContentOps,
   MAX_GRAPHICS_STATE_DEPTH,
   PDFJS_CONTENT_COMMANDS,
+  pdfjsScanWork,
   preflightPdfjsBytes,
   scanPdfStreams,
 } from "./pdfjs-guard";
@@ -289,5 +290,41 @@ describe("item 3: a Flate stage behind an ASCII stage is inflated and counted", 
         maxStreamBytes: text.length,
       });
     }
+  });
+});
+
+/**
+ * A small crafted PDF of 3 MB kept a page still for 15 seconds: tens of
+ * thousands of object headers stood in front of one piece of data, and the
+ * scan read it once for each. The stored bytes it reads now have a budget,
+ * whatever number of headers there is. The data of real objects is disjoint.
+ */
+describe("stored data that many headers share", () => {
+  const shared = (headers: number, filter = "") =>
+    new Uint8Array(
+      Buffer.from(
+        `%PDF-1.7\n${`9 0 obj<<${filter}/Length 8 0 R>>stream\n`.repeat(headers)}${"q Q\n".repeat(500)}endstream endobj\n`,
+        "latin1",
+      ),
+    );
+
+  it.each(["", "/Filter/FlateDecode"])(
+    "is read a few times and then refused (%s)",
+    async (filter) => {
+      const pdf = shared(20_000, filter);
+      const before = pdfjsScanWork.inflated;
+      expect((await scanPdfStreams(pdf)).exceeded).toBe("scan-work");
+      expect(pdfjsScanWork.inflated - before).toBeLessThan(6 * pdf.length);
+    },
+  );
+
+  it("positive control: a few headers, and many streams of their own, pass", async () => {
+    const own = Array.from(
+      { length: 5_000 },
+      (_, i) => `${i + 1} 0 obj<</Length 4>>stream\nq Q\nendstream endobj\n`,
+    ).join("");
+    const many = new Uint8Array(Buffer.from(`%PDF-1.7\n${own}`, "latin1"));
+    for (const pdf of [shared(3), many])
+      expect((await scanPdfStreams(pdf)).exceeded).toBeNull();
   });
 });

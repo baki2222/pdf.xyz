@@ -24,7 +24,10 @@ import {
   invoicePdf,
 } from "@/tests/pdf-office-fixtures";
 import { flowStandIn } from "@/tests/poppler-flow-standin";
-import { writeWithoutTypefaces } from "@/tests/docx-without-typefaces";
+import {
+  writeWithoutPlacement,
+  writeWithoutPlacementOrTypefaces,
+} from "@/tests/docx-without-placement";
 import { flowPageText } from "../pdf-text/flow";
 import { DOCX_TYPEFACES_PROBE, docxTypefacesProbePdf } from "./capability";
 import {
@@ -371,16 +374,23 @@ describe("every w:rFonts the engine writes, over the whole generated corpus", ()
 });
 
 /**
- * Over the output limit the typefaces go FIRST (#28 slice 4): they are what
+ * Over the output limit the typefaces go first (#28 slice 4), after the
+ * paragraphs' places since 2026-12-26: they are what
  * this slice added, so a file whose tables and formatting fitted before it
  * keeps them, as the tables did for the formatting (engine.ts). The limit
  * is measured, never typed: between the file with typefaces and the same
  * file without them.
  */
-describe("over the output limit the typefaces go first", () => {
-  /** The engine with every word's typeface stripped before writing. */
+// CHANGED 2026-12-26. HISTORY: "the typefaces go first". The paragraphs' places
+// go before them now (`docx-placement.engine.test.ts`), so both sizes here are
+// measured on the document without those, the first step's result.
+describe("over the output limit the typefaces go next, after the places", () => {
+  const placeless: Partial<PdfOfficeExportDeps> = {
+    writeDocx: writeWithoutPlacement,
+  };
+  /** The engine with every word's typeface stripped too. */
   const noFaces: Partial<PdfOfficeExportDeps> = {
-    writeDocx: writeWithoutTypefaces,
+    writeDocx: writeWithoutPlacementOrTypefaces,
   };
 
   it("the invoice keeps its Word table and its bold, loses its typefaces, and the result says so", async () => {
@@ -394,7 +404,7 @@ describe("over the output limit the typefaces go first", () => {
       if (!out.ok) throw new Error(`${out.kind}: ${out.message}`);
       return out;
     };
-    const free = await run({});
+    const free = await run(placeless);
     const bare = await run(noFaces);
     const freeRead = await runsOf(free.output);
     // Health: the free file has typefaces, a Word table and bold, and the

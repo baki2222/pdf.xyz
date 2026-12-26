@@ -24,6 +24,12 @@
  * paragraphs, not how poppler cuts a hard page into blocks — `flow.test.ts`
  * holds the paragraph rules to poppler's REAL output (`poppler-samples.ts`).
  *
+ * Words turned a quarter on the page are a line and a block of their own, each
+ * word's box above or below the one before it, as poppler 22.12 gives them
+ * (read from the worker image on 2026-12-26; until then they were given the
+ * boxes of upright words, and what they did to a Word file's margins showed
+ * only there).
+ *
  * It refuses as the runner does: a PDF pdf.js cannot open for want of a
  * password throws `PdfTextOpenError("needs-password")`, any other refusal
  * `PdfTextOpenError("unreadable")`.
@@ -78,6 +84,40 @@ async function mediaFrames(
   }
 }
 
+/** An item that reads up the page (`up`) or down it, from `x`, `y`. */
+function turnedLine(
+  str: string,
+  x: number,
+  y: number,
+  up: boolean,
+  size: number,
+  charWidth: number,
+): FlowLine {
+  const xMin = x - (up ? 0.8 : 0.2) * size;
+  const words: FlowLine["words"] = [];
+  let at = 0;
+  for (const word of str.split(/(\s+)/)) {
+    const from = at * charWidth;
+    at += word.length;
+    const to = at * charWidth;
+    if (!word.trim()) continue;
+    words.push({
+      text: word,
+      xMin,
+      xMax: xMin + size,
+      yMin: up ? y - to : y + from,
+      yMax: up ? y - from : y + to,
+    });
+  }
+  return {
+    words,
+    xMin,
+    xMax: xMin + size,
+    yMin: Math.min(...words.map((w) => w.yMin)),
+    yMax: Math.max(...words.map((w) => w.yMax)),
+  };
+}
+
 /** poppler's `-bbox-layout` hierarchy for `pdf`, imitated (see above). */
 export async function popplerFlowStandIn(
   pdf: Uint8Array,
@@ -113,6 +153,7 @@ export async function popplerFlowStandIn(
         Array.from(page.getViewport({ scale: 1 }).transform);
       const content = await page.getTextContent();
       const lines: (FlowLine & { size: number; baseline: number })[] = [];
+      const turned: FlowLine[] = [];
       for (const item of content.items as {
         str?: string;
         transform?: number[];
@@ -124,6 +165,13 @@ export async function popplerFlowStandIn(
         const size = Math.hypot(t[2]!, t[3]!) || 1;
         const [x, baseline] = apply(frame, t[4]!, t[5]!);
         const charWidth = (item.width ?? 0) / Math.max(1, str.length);
+        const [x1, y1] = apply(frame, t[4]! + t[0]!, t[5]! + t[1]!);
+        if (Math.abs(y1 - baseline) > 10 * Math.abs(x1 - x)) {
+          turned.push(
+            turnedLine(str, x, baseline, y1 < baseline, size, charWidth),
+          );
+          continue;
+        }
         const prev = lines[lines.length - 1];
         const line =
           prev &&
@@ -177,6 +225,7 @@ export async function popplerFlowStandIn(
         else blocks.push({ flow: 0, lines: [line] });
         last = line;
       }
+      for (const line of turned) blocks.push({ flow: 0, lines: [line] });
       pages.push({ pageNumber: n, blocks });
       page.cleanup();
     }

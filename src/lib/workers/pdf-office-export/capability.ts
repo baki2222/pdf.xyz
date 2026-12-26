@@ -85,6 +85,10 @@ import {
   type DocxReadRun,
 } from "./docx-structure";
 import { flowPageText } from "../pdf-text/flow";
+import {
+  docxPlacementProbePdf,
+  docxPlacementProblem,
+} from "./docx-placement-probe";
 import { runPdfOfficeExport, type PdfOfficeExportDeps } from "./engine";
 import { scanPdfPages, type PdfPageScanner } from "./page-scan";
 import { inspectPptxPackage } from "./pptx-inspect";
@@ -1578,6 +1582,38 @@ export async function provesDocxTextTablesLoose(
     return (
       (await docxLooseTextTablesProblem(docx, flow.pages.map(flowPageText))) ===
       null
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Does THIS worker image's PDF to Word put each paragraph where the PDF has
+ * it (wave 10, 2026-12-26, key `docxParagraphLayout`)? The placement probe
+ * (`./docx-placement-probe`: a centred title, two halves of a line, a label and its answer, a
+ * justified paragraph with its first line set in, a list, white above the
+ * last line) runs as a real job would, in the executor's order, on the deps
+ * the image's jobs run on: its poppler says where the words are. An image
+ * before this key starts every paragraph an inch from the edge, "place".
+ */
+export async function provesDocxParagraphLayout(
+  deps: PdfOfficeExportDeps,
+  run?: typeof runPdfOfficeExport,
+  gates: ProbeGates = {},
+): Promise<boolean> {
+  try {
+    if (!deps.extractFlow || !deps.scanPages) return false;
+    const { pdf, pieces } = await docxPlacementProbePdf();
+    const docx = await wordThroughExecutor(pdf, deps, run, gates);
+    if (!docx) return false;
+    const flow = await deps.extractFlow(pdf);
+    return (
+      (await docxPlacementProblem(
+        docx,
+        flow.pages.map(flowPageText),
+        pieces,
+      )) === null
     );
   } catch {
     return false;

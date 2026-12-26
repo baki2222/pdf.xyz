@@ -289,6 +289,7 @@ describe("the advertised set and the wire contract agree", () => {
       pdfaUnicodeDocInfo: true,
       docxTextTables: true,
       docxTextTablesLoose: true,
+      docxParagraphLayout: true,
       isolatedReading: true,
       isolatedEditing: true,
       epubAnchorLinks: true,

@@ -47,7 +47,10 @@ import {
 import { blankPages, noPictures } from "@/tests/page-scan-stubs";
 import { noisePagesPdf, notePagesPdf } from "@/tests/docx-picture-fixtures";
 import { flowStandIn } from "@/tests/poppler-flow-standin";
-import { writeWithoutTypefaces } from "@/tests/docx-without-typefaces";
+import {
+  writeWithoutPlacement,
+  writeWithoutPlacementOrTypefaces,
+} from "@/tests/docx-without-placement";
 import {
   docxRunStylesProbePdf,
   docxTypefacesProbePdf,
@@ -679,8 +682,55 @@ describe("PDF to Word panel — tables written as text to fit the size limit", (
 });
 
 /**
+ * 2026-12-26: over the output limit the paragraphs' places go first, and the
+ * note beside the download says so, or the page's words about margins,
+ * indents and alignment would be false of that file. Through the whole
+ * chain, as the fonts below; the limit is measured, never typed.
+ */
+describe("PDF to Word panel — places left out to fit the size limit", () => {
+  const PLACELESS = /too large to keep each paragraph.s place/;
+  const run = async (short: number) => {
+    const pdf = await docxTypefacesProbePdf();
+    const full = await runPdfOfficeExport(PDF_TO_WORD_TOOL, pdf, {
+      extractFlow: flowStandIn,
+      scanPages: scanPdfPages,
+    });
+    if (!full.ok) throw new Error(full.message);
+    stubNetwork(
+      await jobFrom(flowStandIn, pdf, true, scanPdfPages, {
+        maxOutputBytes: full.output.byteLength - short,
+      }),
+    );
+    await exportOnePdf();
+    await screen.findByText(
+      /Your DOCX file is ready/,
+      {},
+      { timeout: WAIT_MS },
+    );
+  };
+
+  it("says the paragraphs start at the left margin, and that the text is all there", async () => {
+    await run(1);
+    expect(
+      screen.getByText(PLACELESS).closest('[role="status"]'),
+    ).toHaveTextContent(
+      /This document was too large to keep each paragraph's place; they all start at the left margin\. All of the text is there\./,
+    );
+    // The fonts fitted, so nothing is said of them.
+    expect(
+      screen.queryByText(/too large to name each word/),
+    ).not.toBeInTheDocument();
+  }, 60_000);
+
+  it("POSITIVE CONTROL: with room for them, the note says nothing", async () => {
+    await run(0);
+    expect(screen.queryByText(PLACELESS)).not.toBeInTheDocument();
+  }, 60_000);
+});
+
+/**
  * #28 slice 4 (2026-11-15): over the output limit each word's font name is
- * the first thing to go, and the note beside the download says the
+ * the first thing to go after the paragraphs' places (2026-12-26), and the note beside the download says the
  * document opens in Word's default font — otherwise the page's "set in a
  * font that comes with Windows or Office" would be false of that download.
  * Through the whole chain: the engine drops and reports, the sanitizer
@@ -690,11 +740,16 @@ describe("PDF to Word panel — fonts left out to fit the size limit", () => {
   const sizes = async () => {
     const pdf = await docxTypefacesProbePdf();
     const deps = { extractFlow: flowStandIn, scanPages: scanPdfPages };
-    const full = await runPdfOfficeExport(PDF_TO_WORD_TOOL, pdf, deps);
-    // The same job, its writer handed every word without its typeface.
+    // CHANGED 2026-12-26: without the paragraphs' places, which go before the
+    // fonts now; until then this was the free file.
+    const full = await runPdfOfficeExport(PDF_TO_WORD_TOOL, pdf, {
+      ...deps,
+      writeDocx: writeWithoutPlacement,
+    });
+    // The same job, its writer handed every word without its typeface too.
     const bare = await runPdfOfficeExport(PDF_TO_WORD_TOOL, pdf, {
       ...deps,
-      writeDocx: writeWithoutTypefaces,
+      writeDocx: writeWithoutPlacementOrTypefaces,
     });
     if (!full.ok) throw new Error(full.message);
     if (!bare.ok) throw new Error(bare.message);

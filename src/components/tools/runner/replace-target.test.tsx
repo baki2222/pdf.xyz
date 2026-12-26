@@ -213,6 +213,32 @@ describe("an open editor is its page's drop target", SLOW, () => {
     });
   });
 
+  it("a second PDF with the same name, size and date gets an editor of its own", async () => {
+    // Until 2026-12-26 the editor was kept, with all that was set in it for
+    // the first file, and in Verify PDF Signatures with its answer.
+    const { container } = await openTool("rotate", "rotate-pdf", "Rotate PDF");
+    const editor = () =>
+      container.querySelector('[data-single-pdf-runner="loaded"]');
+    const page = screen.getByRole("heading", { level: 1 });
+    const bytes = await (await pdfFile("x.pdf")).arrayBuffer();
+    const twin = () =>
+      new File([bytes], "contract.pdf", {
+        type: "application/pdf",
+        lastModified: 1000,
+      });
+    dropOn(page, [twin()]);
+    await waitFor(() => expect(openName(container)).toContain("contract.pdf"), {
+      timeout: 5000,
+    });
+    const before = editor();
+    await waitFor(() => expect(activePageTarget()?.verb).toBe("replace"), {
+      timeout: 5000,
+    });
+    dropOn(page, [twin()]);
+    await waitFor(() => expect(editor()).not.toBe(before), { timeout: 5000 });
+    expect(openName(container)).toContain("contract.pdf");
+  });
+
   it("a file it cannot open leaves the open document where it is", async () => {
     const { container } = await openTool("rotate", "rotate-pdf", "Rotate PDF");
     dropOn(screen.getByRole("heading", { level: 1 }), [png("photo.png")]);

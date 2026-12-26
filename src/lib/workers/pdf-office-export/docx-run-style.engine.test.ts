@@ -11,7 +11,7 @@ import { embedDrawingFont } from "@/lib/pdf/unicode-font";
 import { captionedPicturesPdf } from "@/tests/docx-picture-fixtures";
 import { corpusDeps } from "@/tests/docx-word-corpus";
 import { flowStandIn } from "@/tests/poppler-flow-standin";
-import { writeWithoutTypefaces } from "@/tests/docx-without-typefaces";
+import { writeWithoutPlacementOrTypefaces } from "@/tests/docx-without-placement";
 import { flowPageText } from "../pdf-text/flow";
 import { DOCX_RUN_STYLES_PROBE, docxRunStylesProbePdf } from "./capability";
 import type { DocxDocument } from "./docx-layout";
@@ -182,7 +182,11 @@ describe("each word keeps its formatting, through the engine", () => {
     // the free export; since the typefaces go first over the limit, one
     // byte under it only dropped them and the formatting stayed. It is now
     // the formatted file without its typefaces, the first step's result.
-    const faceless = await word(pdf, { writeDocx: writeWithoutTypefaces });
+    // CHANGED 2026-12-26: the paragraphs' places go before the typefaces, so
+    // the file is measured without either.
+    const faceless = await word(pdf, {
+      writeDocx: writeWithoutPlacementOrTypefaces,
+    });
     expect(styled.output.byteLength).toBeGreaterThan(
       faceless.output.byteLength,
     );

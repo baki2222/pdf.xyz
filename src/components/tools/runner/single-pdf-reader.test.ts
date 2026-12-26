@@ -319,9 +319,36 @@ describe("single-PDF runners read with the library they run on", () => {
     ).toBeGreaterThan(10);
   });
 
+  /**
+   * Consumers that read the bytes with neither library, each with the folder
+   * that holds the reader. openerOf() rightly refuses them ("opens no
+   * document"), so what they may not reach is read from the folder instead.
+   */
+  const OWN_READERS: Record<string, string> = {
+    // Verify PDF Signatures (2026-12-23): a library's parse would hide the
+    // very bytes a signature covers.
+    checkFile: join(process.cwd(), "src/lib/pdf/signature-check"),
+  };
+
+  it("a consumer with its own reader reaches neither library", () => {
+    for (const [name, dir] of Object.entries(OWN_READERS)) {
+      expect(runners.some((r) => r.consumers.includes(name))).toBe(true);
+      const sources = readdirSync(dir)
+        .filter((f) => f.endsWith(".ts") && !f.includes(".test."))
+        .map((f) => readFileSync(join(dir, f), "utf8"));
+      expect(sources.length).toBeGreaterThan(3);
+      for (const source of sources)
+        expect(source).not.toMatch(
+          /(from|import\(?)\s*"[^"]*(pdf-?lib|pdf-?js)/i,
+        );
+    }
+  });
+
   for (const runner of runners) {
     it(`${runner.file}`, () => {
-      const openers = runner.consumers.flatMap(openerOf);
+      const openers = runner.consumers
+        .filter((name) => !(name in OWN_READERS))
+        .flatMap(openerOf);
       if (runner.reader === "pdfjs") {
         // Nothing downstream may reach pdf-lib, and there must BE a downstream.
         expect(runner.consumers.length).toBeGreaterThan(0);
@@ -350,6 +377,9 @@ describe("single-PDF runners read with the library they run on", () => {
       "pdf-to-text-runner.tsx",
       // 2026-12-23: PDF to TIFF, the fifth.
       "pdf-to-tiff-runner.tsx",
+      // 2026-12-23: Verify PDF Signatures, the sixth: its checker reads the
+      // file's own bytes and never reaches pdf-lib.
+      "verify-signatures-runner.tsx",
       // 2026-11-10: PDF Viewer, the fourth (its open, `acquireViewerPdf`,
       // reaches `openViewerPdf` and pdf.js alone).
       "viewer-runner.tsx",

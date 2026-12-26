@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PDFArray, PDFDict, PDFDocument, PDFName } from "pdf-lib";
 import { hashedBytes, signedPdf, signedRanges } from "@/tests/signed-pdf";
-import { countDigitalSignatures } from "./digital-signatures";
+import { countDigitalSignatures, isIntegrityCode } from "./digital-signatures";
 import { signPdf } from "./signature";
 
 /**
@@ -100,6 +100,36 @@ describe("countDigitalSignatures", () => {
     for (const d of pairs) {
       expect(countDigitalSignatures(new Uint8Array(Buffer.from(d))), d).toBe(1);
     }
+  });
+
+  it("does not count an integrity code, which nobody signed", () => {
+    // An encrypted PDF 2.0 file may have one in its trailer. It once read as
+    // a digital signature, and every tool that saves the file warned of it.
+    const file = (body: string, line = "") =>
+      new TextEncoder().encode(
+        `%PDF-2.0\n1 0 obj\n<< >>\nendobj\ntrailer\n<< ${line}/AuthCode << ${body} >> /Root 1 0 R >>\n`,
+      );
+    const range = "/ByteRange [0 10 20 30]";
+    const code = `/MACLocation /Standalone ${range} /MAC <00>`;
+    const none = [code, `${range}/MAC <00>/MACLocation/Standalone`];
+    for (const body of none) expect(countDigitalSignatures(file(body))).toBe(0);
+    const signed = [
+      range,
+      `${code} /Contents <00>`,
+      `${code} /#43ontents <00>`,
+      `${range} /MAC (/MACLocation /Standalone)`,
+      `${range} % /MACLocation /Standalone\n`,
+      `${range} /MAC << /MACLocation /Standalone >>`,
+      `/MACLocation /Standalone /A << /B 1 >> ${range}`,
+      `/MACLocation /Standalone ${" ".repeat(5000)}${range}`,
+    ];
+    for (const body of signed)
+      expect(countDigitalSignatures(file(body))).toBe(1);
+    // The dictionary it seems to stand in is a comment.
+    const bytes = file(code, "/Contents <00> % ");
+    expect(isIntegrityCode(bytes, latin1(bytes).indexOf("/ByteRange"))).toBe(
+      false,
+    );
   });
 
   it("does not count a placeholder written before signing, or a longer name", () => {

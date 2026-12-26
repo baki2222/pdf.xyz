@@ -37,6 +37,9 @@ const PdfToImageRunner = dynamic(() => import("./pdf-to-image-runner"));
 const PdfToTiffRunner = dynamic(() => import("./pdf-to-tiff-runner"));
 const PdfToHtmlRunner = dynamic(() => import("./pdf-to-html-runner"));
 const PdfToEpubRunner = dynamic(() => import("./pdf-to-epub-runner"));
+const VerifySignaturesRunner = dynamic(
+  () => import("./verify-signatures-runner"),
+);
 const PageNumbersRunner = dynamic(() => import("./page-numbers-runner"));
 const WatermarkRunner = dynamic(() => import("./watermark-runner"));
 const HeaderFooterRunner = dynamic(() => import("./header-footer-runner"));
@@ -104,6 +107,8 @@ export function ToolRunner({ kind, slug }: { kind: RunnerKind; slug: string }) {
       return <PdfToHtmlRunner />;
     case "pdf-to-epub":
       return <PdfToEpubRunner />;
+    case "verify-signatures":
+      return <VerifySignaturesRunner />;
     case "page-numbers":
       return <PageNumbersRunner />;
     case "watermark":
