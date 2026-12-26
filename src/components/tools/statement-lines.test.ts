@@ -66,6 +66,10 @@ it("what is text or missing is counted, one or many", () => {
   expect(lines({ linesLeftOut: 1 })[0]).toMatch(
     /^1 line with an amount is not in the sheet, .* Look for it/,
   );
+  // With some of them checked, the match is said of those alone.
+  expect(lines({ linesLeftOut: 1, balanceChecked: 4 })[1]).toBe(
+    "We added up 4 of the 9 payments in the sheet, and they match the balances printed beside them.",
+  );
   const two = lines({
     amountsAsText: 2,
     datesAsText: 2,

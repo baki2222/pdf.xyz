@@ -370,7 +370,10 @@ export async function runTableExtract(
       ),
     );
     const tables: DetectedTable[] = pages.flatMap((page) => page.tables);
-    if (tables.length === 0) {
+    // First: a statement reads its own columns, also where no gap runs down
+    // enough rows to make a table.
+    const statement = options.statement ? statementSheet(pages) : null;
+    if (tables.length === 0 && !statement) {
       return {
         ok: false,
         kind: "no_tables",
@@ -378,7 +381,6 @@ export async function runTableExtract(
           "No table-like structure was detected in this PDF's selectable text.",
       };
     }
-    const statement = options.statement ? statementSheet(pages) : null;
     if (options.statement && !statement) {
       return {
         ok: false,
@@ -388,6 +390,8 @@ export async function runTableExtract(
       };
     }
     const combined = options.combine === true || statement !== null;
+    // A statement is a table, also when the finder saw none in it.
+    const tableCount = Math.max(tables.length, statement ? 1 : 0);
     const output = await (statement
       ? buildStatementZip(statement)
       : buildTablesZip(tables, options));
@@ -410,14 +414,14 @@ export async function runTableExtract(
       meta: {
         engine: EXTRACT_TABLES_ENGINE,
         tool: EXTRACT_TABLES_TOOL,
-        tableCount: tables.length,
+        tableCount,
         pageCount: layout.pageCount,
         combined,
         inputBytes: input.byteLength,
         outputBytes: output.byteLength,
       },
       findings: {
-        tableCount: tables.length,
+        tableCount,
         pageCount: layout.pageCount,
         tablePages: [...new Set(tables.map((t) => t.pageNumber))],
         tablePagesTruncated: false,

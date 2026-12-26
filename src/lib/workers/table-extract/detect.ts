@@ -570,7 +570,7 @@ export function detectTableRegionsOnPage(
 export function placeTablesOnPage(page: PdfLayoutPage): PageTables {
   const { pageNumber } = page;
   const items = page.items.filter((item) => item.text.trim().length > 0);
-  if (items.length < 4) return { pageNumber, lines: [], tables: [] };
+  if (items.length === 0) return { pageNumber, lines: [], tables: [] };
 
   const medianHeight = median(items.map((item) => item.height)) || 10;
   const rowTolerance = Math.max(2, medianHeight * 0.6);
@@ -596,6 +596,10 @@ export function placeTablesOnPage(page: PdfLayoutPage): PageTables {
       ),
     ),
   }));
+
+  // Too few words for a table, but still lines: a statement's last page can
+  // hold one payment of three words.
+  if (items.length < 4) return { pageNumber, lines: rows, tables: [] };
 
   // Candidate regions: every row from the first multi-phrase one down, cut
   // at large vertical gaps, then settled against their own columns — which

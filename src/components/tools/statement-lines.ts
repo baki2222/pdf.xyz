@@ -60,10 +60,12 @@ export function statementLines(
     );
   } else if (found.balanceChecked > 0)
     lines.push(
-      found.linesLeftOut > 0
-        ? "The payments in the sheet match the balances printed beside them."
-        : found.balanceChecked >= found.payments
-          ? "We added up the payments, and they match the balances the statement prints."
+      found.balanceChecked >= found.payments
+        ? found.linesLeftOut > 0
+          ? "The payments in the sheet match the balances printed beside them."
+          : "We added up the payments, and they match the balances the statement prints."
+        : found.linesLeftOut > 0
+          ? `We added up ${found.balanceChecked} of the ${found.payments} payments in the sheet, and they match the balances printed beside them.`
           : `We added up ${found.balanceChecked} of the ${found.payments} payments, and they match the balances the statement prints.`,
     );
   else

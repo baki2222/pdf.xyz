@@ -167,6 +167,40 @@ function cutLeadingDate(cells: readonly Cell[], at: Span): readonly Cell[] {
     : cells;
 }
 
+/**
+ * A balance one space before the text, in most rows: "8,123.16 CARD SHOP".
+ * The text of all of them starts at one place, so it is a column's edge.
+ */
+function cutLeadingAmounts(
+  rows: readonly (readonly Cell[])[],
+): (readonly Cell[])[] {
+  const cut = (cell: Cell): Cell[] => {
+    if (cell.kind === "text")
+      for (let n = Math.min(TYPED_WORDS, cell.words.length - 1); n > 0; n--) {
+        const amount = cellOf(cell.words.slice(0, n));
+        const text = cellOf(cell.words.slice(n));
+        if (amount.kind === "amount" && !amount.nil && text.kind === "text")
+          return [amount, text];
+      }
+    return [];
+  };
+  const starts = rows.flatMap((row) =>
+    row.flatMap((cell) => cut(cell).slice(1)),
+  );
+  const at = middle(starts.map((text) => text.start));
+  const stands = (text: Cell | undefined) =>
+    !!text && Math.abs(text.start - at) <= EDGE;
+  const count = starts.filter(stands).length;
+  if (count < 3 || 2 * count <= rows.filter((r) => r.length > 1).length)
+    return [...rows];
+  return rows.map((row) =>
+    row.flatMap((cell) => {
+      const parts = cut(cell);
+      return stands(parts[1]) ? parts : [cell];
+    }),
+  );
+}
+
 /** An amount that ran into the text before it, cut off under its column. */
 function cutTrailingAmount(
   cell: Cell,
@@ -317,7 +351,9 @@ function columnsOf(
   // A date and an amount printed over each other: no statement's columns.
   if (typed.some((c, i) => i > 0 && typed[i - 1]!.end > c.start)) return [];
   const within = (cell: Span) =>
-    typed.some((c) => cell.start >= c.start - EDGE && cell.start < c.end);
+    typed.some(
+      (c) => cell.start >= c.start - EDGE && cell.start < c.end - EDGE,
+    );
   const spans = [
     ...rows
       .flat()
@@ -374,7 +410,14 @@ function columnOf(columns: readonly GridColumn[], cell: Cell): number {
   if (cell.kind !== "text") {
     for (let i = from; i < to; i++)
       if (columns[i]!.kind === cell.kind) return i;
-  }
+  } else
+    // One long figure can touch the text column beside it.
+    for (let i = from; i < to; i++)
+      if (
+        columns[i]!.kind === "text" &&
+        Math.abs(columns[i]!.start - cell.start) <= EDGE
+      )
+        return i;
   // Text runs over to the right only: its own column is where it starts.
   return from < to && cell.start >= columns[from]!.start - EDGE ? from : -1;
 }
@@ -603,6 +646,7 @@ function readPage(
     null,
   );
   if (dates) cells = cells.map((row) => cutLeadingDate(row, dates));
+  cells = cutLeadingAmounts(cells);
   const dated = (row: readonly Cell[]) =>
     !!dates && row[0]?.kind === "date" && overlap(row[0], dates) > 0;
   const paid = (row: readonly Cell[]) =>
