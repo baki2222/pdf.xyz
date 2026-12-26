@@ -679,12 +679,15 @@ export async function inspectPptxPackage(
     // ── Drawing: what a visitor can recolour and move ──────────────────────
     for (const slide of slides) {
       const slideXml = (await read(slide)) ?? "";
-      for (const sp of slideXml.match(/<p:sp>[\s\S]*?<\/p:sp>/g) ?? [])
+      for (const from of slideXml.split("<p:sp>").slice(1)) {
+        const sp = from.slice(0, Math.max(0, from.indexOf("</p:sp>")));
         if (
+          sp &&
           !sp.includes("<p:txBody>") &&
           elements(sp, "a:hlinkClick").length === 0
         )
           shapes++;
+      }
       connectors += elements(slideXml, "p:cNvCxnSpPr").length;
       backgrounds += elements(slideXml, "p:bgPr").length;
     }
