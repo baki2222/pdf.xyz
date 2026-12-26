@@ -533,6 +533,11 @@ const VERIFY_FAILS = {
   name: "the name in the certificate is shown",
   note: "the name stands with what it is worth",
 };
+/** Why the Signature Maker proof (2026-12-26) rejects a picture. */
+const SIGNATURE_FAILS = {
+  clear: "nothing but the ink is in the picture: its corners are see-through",
+  ink: "the name is written in the ink that was picked",
+} as const;
 const VIEWER_FAILS = {
   ink: "page 1 of the opened PDF is drawn: its canvas carries the heading's ink",
   same: "Download saves the file that was opened, byte for byte",
@@ -2839,6 +2844,74 @@ export const CASES: Record<string, ToolCase> = {
     rejectsBecause: [VIEWER_FAILS.same, VIEWER_FAILS.same],
   },
 
+  "signature-maker": {
+    kind: "signature-maker",
+    artifact: "png",
+    // The one tool that opens no file: a name is typed instead.
+    run: async ({ page }) => {
+      const name = page.getByLabel("Your name");
+      await waitForHydration(name);
+      await name.fill("Ada Lovelace");
+      await page.getByRole("radio", { name: "Blue" }).click();
+      const picture = await captureDownload(
+        page,
+        page.getByRole("button", { name: "Download as PNG" }),
+      );
+      await expect(page.getByText("Signature downloaded")).toBeVisible({
+        timeout: 30_000,
+      });
+      return picture;
+    },
+    assert: async (buf, { page }) => {
+      expectMagic(buf, "png");
+      const stats = await decodeImageInPage(page, buf, "image/png");
+      expect(
+        stats.bluePixels / stats.totalPixels,
+        SIGNATURE_FAILS.ink,
+      ).toBeGreaterThan(0.02);
+      const corners = await page.evaluate(async (b64) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${b64}`;
+        await img.decode();
+        const canvas = document.createElement("canvas");
+        const w = (canvas.width = img.naturalWidth);
+        const h = (canvas.height = img.naturalHeight);
+        const ctx = canvas.getContext("2d")!;
+        ctx.drawImage(img, 0, 0);
+        return [
+          [0, 0],
+          [w - 1, 0],
+          [0, h - 1],
+          [w - 1, h - 1],
+        ].map(([x, y]) => ctx.getImageData(x!, y!, 1, 1).data[3]);
+      }, buf.toString("base64"));
+      expect(corners, SIGNATURE_FAILS.clear).toEqual([0, 0, 0, 0]);
+    },
+    // The same writing on paper, and in black on nothing.
+    control: async ({ page }) =>
+      Promise.all(
+        ["paper", "black"].map(async (kind) =>
+          Buffer.from(
+            await page.evaluate((k) => {
+              const canvas = document.createElement("canvas");
+              canvas.width = 600;
+              canvas.height = 200;
+              const ctx = canvas.getContext("2d")!;
+              if (k === "paper") {
+                ctx.fillStyle = "#ffffff";
+                ctx.fillRect(0, 0, 600, 200);
+              }
+              ctx.fillStyle = k === "paper" ? "#1d4ed8" : "#111111";
+              ctx.fillRect(100, 60, 400, 40);
+              return canvas.toDataURL("image/png").split(",")[1]!;
+            }, kind),
+            "base64",
+          ),
+        ),
+      ),
+    rejectsBecause: [SIGNATURE_FAILS.clear, SIGNATURE_FAILS.ink],
+  },
+
   "verify-pdf-signatures": {
     kind: "verify-signatures",
     artifact: "text",
@@ -4886,6 +4959,8 @@ export const PROOF_LIMITS: Record<string, string> = {
     "Only the defaults: A4, Left edge, Short edge, no margin, back cover off, on six unrotated pages. Long edge (backs turned 180°), the right-edge binding, the back cover, Two pages at full size, margins, /Rotate pages, an inset CropBox and the 1-to-17-page orders are proven in Node by src/lib/pdf/booklet.test.ts, which reads every output side back with pdf.js, not in a real browser.",
   "pdf-viewer":
     "Opens one three-page PDF, reads page 1's ink and the page count, steps to page 2 and downloads: the download must be the opened file's bytes. Search with its highlight over the word's ink (at 100%, at 150% and after Rotate view), the page and web links, the dropped script link, thumbnails, bookmarks and the keys are proved through the page by e2e/pdf-viewer.spec.ts. Print opens the browser's dialog, which no test drives: its page plan is proved in Node by src/lib/pdf/viewer-geometry.test.ts, and the images it prints are drawn by the same pdf.js render as the pages. Full screen is not exercised.",
+  "signature-maker":
+    "A typed name in the style it opens on, in blue. The drawn and the photographed signature, Undo, the kept paper (a JPEG) and Save for next time are proved through the page by e2e/signature-maker.spec.ts, and a finger on the pad by e2e/signature-maker.mobile.spec.ts.",
   "verify-pdf-signatures":
     "One signed file that nobody touched, and the text of its card. The other outcomes, the password field, a PDF with no signature and the requests the page makes are proved through the page by e2e/verify-signatures.spec.ts, and every signed file in src/tests/fixtures/signed-pdf in Node by src/lib/pdf/signature-check/check.test.ts.",
   "split-pdf-pages-in-half":
