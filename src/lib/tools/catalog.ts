@@ -69,7 +69,6 @@ export const tools: Tool[] = [
   {
     slug: "organize-pages",
     name: "Organize Pages",
-    seoTitle: "Organize PDF Pages — Reorder, Rotate & Delete",
     tagline: "Reorder, rotate, and delete pages visually.",
     description:
       "Rearrange, rotate, duplicate, and delete pages, or insert blank ones, on a visual page board, then export a clean PDF.",
@@ -84,7 +83,6 @@ export const tools: Tool[] = [
   {
     slug: "extract-pages",
     name: "Extract Pages",
-    seoTitle: "Extract Pages from a PDF",
     tagline: "Pull specific pages into a new PDF.",
     description:
       "Pick pages by clicking thumbnails or typing a range like 1-3, 5, then export them as a brand-new PDF — right in your browser. The file stays on your device.",
@@ -99,7 +97,6 @@ export const tools: Tool[] = [
   {
     slug: "remove-pages",
     name: "Delete Pages",
-    seoTitle: "Delete Pages from a PDF",
     tagline: "Remove unwanted pages in seconds.",
     description:
       "Delete pages by clicking thumbnails or typing a range like 1-3, 5, then download the trimmed PDF — right in your browser. The file stays on your device.",
@@ -128,7 +125,6 @@ export const tools: Tool[] = [
   {
     slug: "extract-images",
     name: "Extract Images",
-    seoTitle: "Extract Images from a PDF",
     tagline: "Save the images embedded in a PDF.",
     description:
       "Pull the images embedded in a PDF out at their original resolution: JPEGs as stored, scans and most other images as PNG. Anything that can't be read is listed.",
@@ -753,7 +749,6 @@ export const tools: Tool[] = [
   {
     slug: "extract-tables",
     name: "Extract Tables",
-    seoTitle: "Extract Tables from PDF to CSV & Excel",
     tagline: "Detected tables into CSV/Excel.",
     // WAS "Copy the tables in a PDF's text into spreadsheet files.": once
     // every card took the summary (2026-10-23), PDF to Excel's page served it
@@ -795,7 +790,6 @@ export const tools: Tool[] = [
   {
     slug: "bank-statement-to-excel",
     name: "Bank Statement to Excel",
-    seoTitle: "Bank Statement PDF to Excel (XLSX) and CSV",
     tagline: "The payments of a statement on one sheet.",
     cardSummary: "The payments of a statement on one Excel sheet.",
     description:
@@ -817,7 +811,6 @@ export const tools: Tool[] = [
   {
     slug: "edit-pdf",
     name: "Edit PDF",
-    seoTitle: "Edit PDF — Edit Text, Add Images & Shapes",
     tagline: "Edit text, add images and shapes.",
     description:
       "Click a line of the PDF's own text to retype it, find and replace words, redact, or add text, images, signatures, shapes, highlights and notes, all in your browser.",
@@ -849,7 +842,6 @@ export const tools: Tool[] = [
   {
     slug: "pdf-viewer",
     name: "PDF Viewer",
-    seoTitle: "PDF Viewer — View PDF Online, No Upload",
     tagline: "Open and read a PDF in your browser.",
     cardSummary: "Open a PDF to read, search and print it.",
     description:
@@ -888,7 +880,6 @@ export const tools: Tool[] = [
   {
     slug: "page-numbers",
     name: "Add Page Numbers",
-    seoTitle: "Add Page Numbers to a PDF",
     tagline: "Insert page numbers your way.",
     description:
       // Count-free deliberately: the runner ships four presets AND a free-form
@@ -905,7 +896,6 @@ export const tools: Tool[] = [
   {
     slug: "watermark-pdf",
     name: "Add Watermark",
-    seoTitle: "Add a Watermark to a PDF",
     tagline: "Stamp a text or image watermark on your pages.",
     description:
       // Text or a PNG/JPEG, in any of nine cells or tiled, on all or listed
@@ -1084,7 +1074,6 @@ export const tools: Tool[] = [
   {
     slug: "request-signatures",
     name: "Request Signatures",
-    seoTitle: "Request Signatures — Prepare a PDF to Sign",
     // Was "Collect legally-binding e-signatures" and "Send a document to
     // others, track status": the engine prepares a package, and with no
     // e-signature provider wired (workers/request-signatures/native.ts) it
@@ -1105,7 +1094,6 @@ export const tools: Tool[] = [
   {
     slug: "verify-pdf-signatures",
     name: "Verify PDF Signatures",
-    seoTitle: "Verify PDF Signatures: Was the PDF Changed?",
     // Never "who signed it" without "the name in the certificate": the tool
     // cannot know the person (src/lib/pdf/signature-check/copy.ts).
     tagline: "See if a signed PDF was changed.",
@@ -1132,7 +1120,6 @@ export const tools: Tool[] = [
   {
     slug: "signature-maker",
     name: "Signature Maker",
-    seoTitle: "Signature Maker: Transparent PNG, No PDF Needed",
     tagline: "Draw, type or photograph your signature.",
     cardSummary: "Make a picture of your signature.",
     description:
@@ -1157,7 +1144,6 @@ export const tools: Tool[] = [
   {
     slug: "fill-forms",
     name: "Fill Forms",
-    seoTitle: "Fill PDF Forms — Text, Checkboxes & Dropdowns",
     tagline: "Complete a PDF's existing form fields.",
     description:
       "Fill a PDF's existing AcroForm fields — text, checkboxes, radio buttons, dropdowns, and lists — right in your browser.",
@@ -1178,7 +1164,6 @@ export const tools: Tool[] = [
   {
     slug: "create-forms",
     name: "Create Fillable Forms",
-    seoTitle: "Create Fillable PDF Forms",
     tagline: "Turn a PDF into a fillable form.",
     description:
       "Add text fields, checkboxes, dropdowns, radio groups, and lists by position, or check and add suggested ones, to build a fillable AcroForm PDF in your browser.",
@@ -1202,7 +1187,6 @@ export const tools: Tool[] = [
   {
     slug: "protect-pdf",
     name: "Protect PDF",
-    seoTitle: "Password Protect PDF — AES Encryption",
     tagline: "Encrypt with a password.",
     description:
       "Password-protect a PDF with AES encryption, so only people with the password can open it. Encryption runs on an auto-deleting secure server.",
@@ -1260,7 +1244,6 @@ export const tools: Tool[] = [
   {
     slug: "flatten-pdf",
     name: "Flatten PDF",
-    seoTitle: "Flatten PDF Forms — Lock Filled Fields",
     tagline: "Lock fillable form fields into the page.",
     description:
       "Flatten a filled PDF form in your browser, so its answers become part of the page and can't be edited. Comments stay as they are unless you flatten them too.",
@@ -1356,7 +1339,6 @@ export const tools: Tool[] = [
   {
     slug: "ai-extract",
     name: "AI Data Extraction",
-    seoTitle: "Extract Data from PDF to JSON with AI",
     tagline: "Pull structured fields from PDFs.",
     cardSummary:
       "Pull details like totals and dates from invoices and receipts.",
