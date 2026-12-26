@@ -90,15 +90,15 @@ const content: ToolContent = {
     },
     {
       q: "What do CR and DR become?",
-      a: "When every amount in a balance or amount column carries CR or DR, a DR amount becomes a number below zero, and Excel still shows the letters. In a debit or credit column the heading already says which way the money went, so a marked amount there stays text.",
+      a: "When every amount in a balance or amount column carries CR or DR, a DR amount becomes a number below zero, and Excel still shows the letters. In a debit or credit column the heading already says which way the money went, so a marked amount there stays text. When Dr and Cr stand in a column of their own, the amounts stay as printed beside it, and the balance check reads the letters.",
     },
     {
       q: "How does the balance check work?",
-      a: "It starts from a printed balance, adds what came in, takes away what went out, and compares the answer with the next printed balance. It needs a balance column and headings that say which column is money in and which is money out. Without those, the result says that the payments could not be checked. A match covers only the rows in the sheet, and it does not prove that every description is right.",
+      a: "It starts from a printed balance, adds what came in, takes away what went out, and compares the answer with the next printed balance. It needs a balance column and something that says which way each payment goes: headings for money in and money out, a minus, or a column of Dr and Cr. Without those, the result says that the payments could not be checked. A match covers only the rows in the sheet, and it does not prove that every description is right.",
     },
     {
       q: "What does it not do?",
-      a: `It does not sort payments into groups such as food or rent, and it does not make QBO, QFX or OFX files. A table with different headings on a later page starts a new block under its own headings. A table without a date beside each amount goes on a second sheet, “${STATEMENT_OTHER_SHEET_NAME}”, unless it clearly goes on from the payments before it; the payments are on “${STATEMENT_SHEET_NAME}”. If a layout is unusual, some descriptions can stay on rows of their own, and a line of text printed under a payment can join its description. For every table as it is printed, use Extract Tables.`,
+      a: `It does not sort payments into groups such as food or rent, and it does not make QBO, QFX or OFX files. A table with different headings on a later page starts a new block under its own headings. When a page prints no headings and its columns moved, the balances must show which column is which; if they do not, the result counts the lines that are left out. A table without a date beside each amount goes on a second sheet, “${STATEMENT_OTHER_SHEET_NAME}”, unless it clearly goes on from the payments before it; the payments are on “${STATEMENT_SHEET_NAME}”. If a layout is unusual, some descriptions can stay on rows of their own, and a line of text printed under a payment can join its description. For every table as it is printed, use Extract Tables.`,
     },
   ],
 
