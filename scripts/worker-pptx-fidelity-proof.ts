@@ -15,6 +15,7 @@
 import { runPptxFidelityProof } from "@/lib/workers/pdf-office-export/fidelity-proof";
 import {
   provesPptxCommonSlideSize,
+  provesPptxNativeShapes,
   provesPptxParagraphsAndLinks,
 } from "@/lib/workers/pdf-office-export/capability";
 import { pdfOfficeExportDeps } from "@/lib/workers/pdf-office-export/native";
@@ -81,7 +82,12 @@ async function main(): Promise<number> {
   console.log(
     `paragraphs in one box, links and title kept (pptxParagraphsAndLinks): ${paragraphs ? "yes" : "NO"}`,
   );
-  const ok = result.ok && slideSize && paragraphs;
+  // Plain drawing as shapes: a box, a line, a gradient, a page of one colour.
+  const shapes = await provesPptxNativeShapes(exportDeps);
+  console.log(
+    `plain boxes and lines as shapes (pptxNativeShapes): ${shapes ? "yes" : "NO"}`,
+  );
+  const ok = result.ok && slideSize && paragraphs && shapes;
   console.log(ok ? "PROVEN" : "FAIL");
   return ok ? 0 : 1;
 }

@@ -635,3 +635,67 @@ describe("Markdown to PDF scopes its bold and italic faces to Western European t
     }
   });
 });
+
+/* ------------------------------------------------------------------ *
+ *  PDF to PowerPoint: "lines, boxes and backgrounds arrive as pictures"
+ *  stopped being true when plain ones became shapes (2026-12-26)
+ * ------------------------------------------------------------------ */
+
+const PPTX_DRAWING_SHAPES: Record<string, RegExp> = {
+  "boxes are pictures":
+    /\blines, boxes\b[^.]*\b(?:as|are) pictures\b(?! and\b)/i,
+  "drawings are pictures rather than shapes":
+    /(?<!\bmany )\bdrawings arrive as pictures rather than shapes\b/i,
+  "all other drawing is pictures":
+    /\b(?:text boxes at their places|web links kept), (?:and )?other drawing (?:kept )?as pictures\b/i,
+  "editing was not tried at all":
+    /\bediting(?: the slides)? (?:has|have) not been tested\b/i,
+};
+
+/** What shipped until 2026-12-26, verbatim. */
+const PPTX_DRAWING_SHIPPED = [
+  // The tool page.
+  "PDF to PPT, as a .pptx file: each page becomes a slide with its pictures in place, its text in text boxes, web links kept, and other drawing as pictures.",
+  "Lines, boxes, arrows, backgrounds, and stencilled or tiled images come across as pictures of the drawing, stacked in the order the page paints them, so a box drawn over a screenshot stays over it.",
+  "Text is set in fonts matched to the PDF's and drawings arrive as pictures rather than shapes, and editing the slides has not been tested, so keep the PDF open beside you as the reference.",
+  "No download has been opened with a double-click, and editing has not been tested, so pdf.xyz does not promise that PowerPoint opens the file without asking to repair it, or that the slides can be edited there.",
+  "Lines, boxes and backgrounds arrive as pictures, not as shapes.",
+  // Tool facts.
+  "web and email links stay links; and the page's other drawing, such as lines, boxes, backgrounds and stencilled images, comes as pictures.",
+  // The catalogue and the panel.
+  "Turn each PDF page into a slide in a .pptx file: pictures where the page shows them, text in text boxes at their places, other drawing kept as pictures.",
+  "Our server reads each page and builds a real PPTX file: pictures where the page shows them, text in text boxes at their places, other drawing as pictures.",
+  // The guide.
+  "Lines, boxes, backgrounds and other drawing come across as pictures, stacked in the order the page paints them.",
+  "Lines, boxes and backgrounds are pictures, not shapes.",
+  "Opening a downloaded file with a double-click and editing the slides have not been tested, so keep the PDF beside you as the reference while you work on the deck.",
+  "Fonts are matched rather than copied, so a line can come out a little wider or narrower, and lines, boxes and backgrounds arrive as pictures rather than shapes.",
+];
+
+const PPTX_DRAWING_HONEST = [
+  "Many plain boxes, lines and circles become PowerPoint shapes you can recolour and move, and a background of one colour becomes the slide's own. Curves, gradients, shadows, logos, dashed lines and very detailed drawing stay pictures, and so can a box that overlaps them.",
+  "Text is set in fonts matched to the PDF's, many drawings arrive as pictures rather than shapes, and little editing of the slides has been tested.",
+  "Pictures where the page shows them, text in text boxes at their places, many plain boxes and lines as shapes, other drawing as pictures.",
+];
+
+describe("PDF to PowerPoint no longer says every box and line is a picture", () => {
+  it("the shapes catch every sentence that shipped, and no honest one", () => {
+    expectCorpus(
+      PPTX_DRAWING_SHAPES,
+      PPTX_DRAWING_SHIPPED,
+      PPTX_DRAWING_HONEST,
+    );
+  });
+
+  it("no served string or walked file says it, and shapes are promised as many, never all", () => {
+    const promises = SERVED.filter((e) =>
+      /\bplain boxes\b[^.]*\bshapes\b/i.test(e.text),
+    );
+    // Health: the tool page and its guide both say it.
+    expect(promises.some((e) => e.slug === "pdf-to-powerpoint")).toBe(true);
+    expect(promises.some((e) => e.slug.startsWith("guide:"))).toBe(true);
+    for (const { text } of promises)
+      expect(text).toMatch(/\bmany plain boxes\b/i);
+    expect(offenders(PPTX_DRAWING_SHAPES, SERVED, SOURCES)).toEqual([]);
+  });
+});

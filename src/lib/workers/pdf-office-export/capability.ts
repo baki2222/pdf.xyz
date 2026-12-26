@@ -64,7 +64,19 @@
  * `docxPictures`)?
  */
 
-import { PDFDocument, PDFString, rgb } from "pdf-lib";
+import {
+  clip,
+  endPath,
+  PDFDocument,
+  PDFName,
+  PDFOperator,
+  PDFOperatorNames,
+  PDFString,
+  popGraphicsState,
+  pushGraphicsState,
+  rectangle,
+  rgb,
+} from "pdf-lib";
 import { drawRasterImage, embedRasterImage } from "@/lib/pdf/raster-image";
 import { decodePng } from "@/lib/png-probe";
 import { embedDrawingFont } from "@/lib/pdf/unicode-font";
@@ -1776,6 +1788,112 @@ export async function provesPptxParagraphsAndLinks(
     });
     if (!artifact) return false;
     return (await pptxParagraphsProblem(artifact.bytes)) === null;
+  } catch {
+    return false;
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ *  PowerPoint: does THIS image make shapes of plain drawing
+ *  (`pptxNativeShapes`)?
+ * ------------------------------------------------------------------ */
+
+/** What the shapes probe must come out as, each once. */
+export const PPTX_SHAPES_PROBE = {
+  pictures: 1,
+  shapes: 1,
+  connectors: 1,
+  backgrounds: 1,
+} as const;
+
+/** A page with a box, a line and a gradient, and a page of one colour. */
+export async function pptxShapesProbePdf(): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const font = await embedDrawingFont(doc, ["Shapes"], "sans");
+  const page = doc.addPage([480, 270]);
+  page.drawRectangle({
+    ...{ x: 40, y: 150, width: 160, height: 80 },
+    color: rgb(0.2, 0.4, 0.8),
+    borderColor: rgb(0.1, 0.1, 0.3),
+    borderWidth: 2,
+  });
+  page.drawLine({
+    start: { x: 40, y: 40 },
+    end: { x: 200, y: 120 },
+    thickness: 3,
+    color: rgb(0.8, 0.2, 0.1),
+  });
+  page.drawText("Shapes", { x: 60, y: 185, size: 18, font });
+  page.node.normalizedEntries().Resources.set(
+    PDFName.of("Shading"),
+    doc.context.obj({
+      Fade: {
+        ShadingType: 2,
+        ColorSpace: "DeviceRGB",
+        Coords: [260, 0, 440, 0],
+        Function: {
+          FunctionType: 2,
+          Domain: [0, 1],
+          C0: [1, 0.8, 0],
+          C1: [0.6, 0, 0.4],
+          N: 1,
+        },
+      },
+    }),
+  );
+  page.pushOperators(
+    pushGraphicsState(),
+    rectangle(260, 40, 180, 180),
+    clip(),
+    endPath(),
+    PDFOperator.of(PDFOperatorNames.ShadingFill, [PDFName.of("Fade")]),
+    popGraphicsState(),
+  );
+  doc.addPage([480, 270]).drawRectangle({
+    ...{ x: 0, y: 0, width: 480, height: 270 },
+    color: rgb(0.9, 0.95, 0.9),
+  });
+  return doc.save();
+}
+
+/** The first count a deck of the probe PDF has wrong; null when none. */
+export async function pptxShapesProblem(
+  bytes: Uint8Array,
+): Promise<keyof typeof PPTX_SHAPES_PROBE | "package" | null> {
+  const { problems, counts } = await inspectPptxPackage(bytes);
+  if (problems.length > 0) return "package";
+  const parts = Object.keys(
+    PPTX_SHAPES_PROBE,
+  ) as (keyof typeof PPTX_SHAPES_PROBE)[];
+  return parts.find((p) => counts[p] !== PPTX_SHAPES_PROBE[p]) ?? null;
+}
+
+/**
+ * Does THIS worker image's PDF to PowerPoint make shapes of plain drawing, and
+ * keep as a picture what is not (key `pptxNativeShapes`)? The probe PDF runs
+ * in the executor's order on the deps the image's jobs run on; an image before
+ * this key answers "pictures" or "shapes", so `false`.
+ */
+export async function provesPptxNativeShapes(
+  deps: PdfOfficeExportDeps,
+  gates: ProbeGates = {},
+): Promise<boolean> {
+  try {
+    if (!deps.extract || !deps.scanPages) return false;
+    const artifact = await proveThroughExecutorOrder({
+      tool: "pdf-to-powerpoint",
+      input: {
+        bytes: await pptxShapesProbePdf(),
+        filename: "probe.pdf",
+        contentType: "application/pdf",
+      },
+      registry:
+        gates.registry ?? createProcessorRegistry({ pdfOfficeExport: deps }),
+      ...(gates.soundness ? { soundness: gates.soundness } : {}),
+      ...(gates.manifest ? { manifest: gates.manifest } : {}),
+    });
+    if (!artifact) return false;
+    return (await pptxShapesProblem(artifact.bytes)) === null;
   } catch {
     return false;
   }

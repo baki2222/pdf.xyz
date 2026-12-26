@@ -580,7 +580,8 @@ export const tools: Tool[] = [
     description:
       // Since 2026-10-10 each slide carries the page's pictures where they
       // are, its text as positioned text boxes, and its other drawing as
-      // pictures. Until then it said "Text only: images, charts and page
+      // pictures (since 2026-12-26 many plain boxes and lines are shapes).
+      // Until then it said "Text only: images, charts and page
       // layout are not carried over", true of the one-text-box engine; the
       // claims-vs-capability rule is now two-way, decoding the slides: "text
       // only" is required exactly when they carry no pictures.
@@ -589,7 +590,7 @@ export const tools: Tool[] = [
       // PowerPoint check opens the file read-only. That test file's rule
       // "PDF to PowerPoint slides are editable" holds the page and its guides
       // to that, and says what would license the word.
-      "Turn each PDF page into a slide in a .pptx file: pictures where the page shows them, text in text boxes at their places, other drawing kept as pictures.",
+      "Turn each PDF page into a slide in a .pptx file: pictures in place, text in text boxes, many plain boxes and lines as shapes, other drawing as pictures.",
     category: "convert-from",
     icon: "powerpoint",
     processing: "server",
