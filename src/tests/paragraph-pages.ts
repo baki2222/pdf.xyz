@@ -24,6 +24,8 @@ import {
   type NamedRun,
   type Paragraph,
 } from "@/lib/pdf/editor/paragraphs";
+import { openRunStyles } from "@/lib/pdf/editor/run-styles";
+import { placeRuns, textEditFromRun } from "@/lib/pdf/editor/runs";
 import { loadPdfLib } from "@/lib/pdf/pdf-lib";
 import { awaitPdfjsDocument } from "@/lib/pdf/pdfjs";
 import { embedDrawingFont } from "@/lib/pdf/unicode-font";
@@ -197,4 +199,24 @@ export async function retypeEdit(
     p,
     set,
   };
+}
+
+/** Edits of single lines, each named by how it starts, as the editor makes them. */
+export async function lineEdits(
+  bytes: Uint8Array,
+  changes: readonly (readonly [string, (text: string) => string])[],
+): Promise<TextEditObject[]> {
+  const [runs, frames, styles] = await Promise.all([
+    runsOf(bytes),
+    readExportFrames(bytes.slice()),
+    openRunStyles(bytes.slice()),
+  ]);
+  const placed = placeRuns(0, runs[0]!, frames[0]!);
+  return changes.map(([start, change], i) => {
+    const run = placed.find((r) => r.str.startsWith(start));
+    if (!run) throw new Error(`no line starts with "${start}"`);
+    const text = change(run.str);
+    if (text === run.str) throw new Error(`"${start}" was not changed`);
+    return textEditFromRun(`l${i}`, run, styles.style(0, run), text);
+  });
 }

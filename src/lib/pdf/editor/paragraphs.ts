@@ -125,8 +125,11 @@ export interface PageReading {
   paintedNear: (box: Box) => Box[];
   /** What is drawn there was not read. */
   unread: Box[];
-  /** Was it written by Edit text, into a page it had already saved? */
-  retyped: (g: GlyphRef) => boolean;
+  /**
+   * Was it written by Edit text, into a page it had already saved: with its
+   * paragraph, or as a line by itself?
+   */
+  retyped: (g: GlyphRef) => "paragraph" | "line" | null;
   annotations: { box: Box; link: boolean }[];
 }
 
@@ -212,29 +215,29 @@ export function readPage(
   };
 }
 
-/** How the export begins a line or a paragraph that was retyped. */
-const RETYPED = /^BT Tf Tz (?:Tc )?Tw Ts Tr /;
+/** How the export begins a paragraph that was retyped, and a line. */
+const RETYPED = /^BT Tf Tz (Tc )?Tw Ts Tr /;
 
 /**
  * The text that Edit text wrote, known by the operators it begins with. It
  * stands at the end of the page's content, wherever on the page it is.
  */
 function retypedText({ ops, shows }: StreamAnalysis): PageReading["retyped"] {
-  const ours = new Set<GlyphRef["show"]>();
+  const ours = new Map<GlyphRef["show"], "paragraph" | "line">();
   let at = 0;
-  let edit = false;
+  let edit: RegExpExecArray | null = null;
   for (const show of shows) {
     for (; at < show.opIndex; at++)
       if (ops[at]!.op === "BT")
-        edit = RETYPED.test(
+        edit = RETYPED.exec(
           ops
             .slice(at, at + 8)
             .map(({ op }) => `${op} `)
             .join(""),
         );
-    if (edit) ours.add(show);
+    if (edit) ours.set(show, edit[1] ? "line" : "paragraph");
   }
-  return (g) => ours.has(g.show);
+  return (g) => ours.get(g.show) ?? null;
 }
 
 function annotationBoxes(lib: PdfLibModule, page: PDFPage) {
@@ -443,37 +446,106 @@ const isRetyped = (page: PageReading, line: Line<NamedRun>) =>
   line.letters.some((l) => page.retyped(l.g));
 
 /**
+ * Was it edited by itself? Then it is as long as its new words are, and its
+ * right end says nothing about where the text round it wraps.
+ */
+const isByItself = (page: PageReading, line: Line<NamedRun>) =>
+  line.letters.some((l) => page.retyped(l.g) === "line");
+
+/** Asks for every line of `lines` that may be the one above or below another. */
+function neighboursOf<R extends NamedRun>(lines: readonly Line<R>[]) {
+  const near = byPlace(lines, (l) => areaOf([l], [0, 0, 0, 0]));
+  const known = new Map<Line<R>, Line<R>[]>();
+  return (line: Line<R>): readonly Line<R>[] => {
+    let found = known.get(line);
+    if (!found) {
+      const reach = MAX_LEADING_EM * 1.02;
+      found = near(areaOf([line], [0, 0, reach, reach])).filter(
+        (l) => stepBetween(l, line) !== null || stepBetween(line, l) !== null,
+      );
+      known.set(line, found);
+    }
+    return found;
+  };
+}
+
+/**
  * `lines` with those that Edit text wrote put where they stand on the page:
- * each after the line right above it, or else before the one right below.
+ * each after the line right above it or before the one right below, whichever
+ * is nearer.
  * Until 2026-12-26 they were left at the end, where the export draws them, and
  * a saved paragraph came back as two.
+ *
+ * A line is only put beside lines that have their place. One put beside
+ * another that was still waiting stayed at the end when that one moved. And the
+ * nearest line is its neighbour whatever its left edge is: an indented line left
+ * at the end took the reason with it why its paragraph was refused.
  */
 function inPlace<R extends NamedRun>(
   page: PageReading,
   lines: readonly Line<R>[],
 ): Line<R>[] {
-  const out = [...lines];
-  for (const line of lines) {
-    if (!isRetyped(page, line)) continue;
-    let above: Line<R> | null = null;
-    let below: Line<R> | null = null;
-    for (const other of out) {
-      if (other === line || !flushLeft(line, other)) continue;
-      if (
-        stepBetween(other, line) !== null &&
-        (!above || other.base < above.base)
-      )
-        above = other;
-      if (
-        stepBetween(line, other) !== null &&
-        (!below || other.base > below.base)
-      )
-        below = other;
+  const waiting = new Set(lines.filter((l) => isRetyped(page, l)));
+  if (waiting.size === 0) return [...lines];
+  const topDown = [...waiting].sort((a, b) => b.base - a.base);
+  const neighbours = neighboursOf(lines);
+
+  // The order, as links: a list would be searched for every line put into it.
+  const after = new Map<Line<R> | null, Line<R> | null>();
+  const before = new Map<Line<R> | null, Line<R> | null>();
+  const put = (line: Line<R>, prev: Line<R> | null) => {
+    const next = after.get(prev) ?? null;
+    after.set(prev, line).set(line, next);
+    before.set(line, prev).set(next, line);
+    waiting.delete(line);
+  };
+  /**
+   * The nearest placed line on one side. Of the pieces of one printed line, the
+   * one flush with it.
+   */
+  const nearest = (
+    line: Line<R>,
+    stepTo: (other: Line<R>) => number | null,
+  ): { at: Line<R>; step: number } | null => {
+    let best: { at: Line<R>; step: number; rank: number } | null = null;
+    for (const at of neighbours(line)) {
+      const step = waiting.has(at) ? null : stepTo(at);
+      if (step === null) continue;
+      const rank = step - (flushLeft(line, at) ? SAME_LINE_EM * line.size : 0);
+      if (!best || rank < best.rank) best = { at, step, rank };
     }
-    if (!above && !below) continue;
-    out.splice(out.indexOf(line), 1);
-    out.splice(above ? out.indexOf(above) + 1 : out.indexOf(below!), 0, line);
-  }
+    return best;
+  };
+  const place = (line: Line<R>): boolean => {
+    const above = nearest(line, (l) => stepBetween(l, line));
+    const below = nearest(line, (l) => stepBetween(line, l));
+    // Between the two there may be the rest of a printed line that was edited in
+    // part. The nearer one is the one it goes with.
+    if (above && !(below && below.step < above.step)) put(line, above.at);
+    else if (below) put(line, before.get(below.at) ?? null);
+    return Boolean(above ?? below);
+  };
+  /** The lines that waited for this one follow it. */
+  const settle = (line: Line<R>) => {
+    const settled = [line];
+    for (let one = settled.pop(); one; one = settled.pop())
+      for (const l of neighbours(one))
+        if (waiting.has(l) && place(l)) settled.push(l);
+  };
+
+  for (const line of lines)
+    if (!waiting.has(line)) put(line, before.get(null) ?? null);
+  for (const line of topDown)
+    if (waiting.has(line) && place(line)) settle(line);
+  // What is left stands apart from the rest: at the end, from the top down.
+  for (const line of topDown)
+    if (waiting.has(line)) {
+      put(line, before.get(null) ?? null);
+      settle(line);
+    }
+
+  const out: Line<R>[] = [];
+  for (let l = after.get(null); l; l = after.get(l)) out.push(l);
   return out;
 }
 
@@ -914,6 +986,7 @@ export function findParagraphs<R extends NamedRun>(
 ): FoundParagraphs<R> {
   const out: FoundParagraphs<R> = { paragraphs: [], refused: [] };
   const lines = inPlace(page, linesOf(page, runs));
+  const neighbours = neighboursOf(lines);
   // The step to the next line, where the two could be one text. A line belongs
   // to the neighbour it is nearer to: a gap wider than the ones beside it is
   // the space between two paragraphs.
@@ -949,8 +1022,14 @@ export function findParagraphs<R extends NamedRun>(
     chains.push([at, end]);
     at = end;
   }
-  const columnOf = (from: number, to: number) =>
-    lines.slice(from, to).reduce((max, l) => Math.max(max, l.right), -Infinity);
+  const columnOf = (from: number, to: number) => {
+    const all = lines.slice(from, to);
+    const wrapped = all.filter((l) => !isByItself(page, l));
+    return (wrapped.length > 0 ? wrapped : all).reduce(
+      (max, l) => Math.max(max, l.right),
+      -Infinity,
+    );
+  };
   // How this page parts its paragraphs. By a space: the looks that do. With
   // none: some line ends a sentence with room to spare, and the next one goes
   // on below it as if nothing had ended.
@@ -1043,6 +1122,24 @@ export function findParagraphs<R extends NamedRun>(
         : step <= steps[from]! + 0.25 * first.size);
     const above = near(steps[from - 1]) ? lines[from - 1]! : null;
     const below = near(steps[to - 1]) ? lines[to]! : null;
+    // As far from it as its own lines are, flush with them and in their look: one
+    // of them, though other text came nearer to that line, as it does to the
+    // last line of a paragraph that grew, or stands between them in the file.
+    const linkedTo = new Set([
+      linked[from - 1] && lines[from - 1],
+      linked[to - 1] && lines[to],
+    ]);
+    const cutOff = (me: Line<R>, stepTo: (l: Line<R>) => number | null) =>
+      neighbours(me).some((l) => {
+        const step = stepTo(l);
+        return (
+          step !== null &&
+          !linkedTo.has(l) &&
+          flushLeft(me, l) &&
+          shareLook(me, l) &&
+          Math.abs(step - steps[from]!) <= leadingSlack(first.size)
+        );
+      });
     const beside = (l: Line<R> | null, me: Line<R>) =>
       l !== null && shareLook(l, me) && !flushLeft(me, l);
     if (beside(above, first) || beside(below, last))
@@ -1050,15 +1147,26 @@ export function findParagraphs<R extends NamedRun>(
     if (to - from < 2) return "one line";
     if (LIST_MARK.test(first.text) || marked(from)) return "a list";
     // In another font, so not one of these lines: "... from 128 to" / "143".
-    const goesOn = (line: Line<R> | null, next: Line<R> | null) =>
-      line &&
-      next &&
-      (!SENTENCE_ENDS.test(line.text) ||
-        // Retyped from here on, in a font that has the new letters: a sentence
-        // that ends with a full line says nothing.
-        isRetyped(page, line) !== isRetyped(page, next)) &&
-      (GOES_ON.test(next.text) || !ended(line, next, column));
-    if (goesOn(above, first) || goesOn(last, below))
+    const goesOn = (line: Line<R> | null, next: Line<R> | null) => {
+      if (!line || !next) return false;
+      // One of them was edited by itself: how long it is, and with which word it
+      // starts, does not say that the text ended there.
+      const edited = isByItself(page, line) || isByItself(page, next);
+      return (
+        (!SENTENCE_ENDS.test(line.text) ||
+          edited ||
+          // Retyped from here on, in a font that has the new letters: a
+          // sentence that ends with a full line says nothing.
+          isRetyped(page, line) !== isRetyped(page, next)) &&
+        (GOES_ON.test(next.text) || edited || !ended(line, next, column))
+      );
+    };
+    if (
+      goesOn(above, first) ||
+      goesOn(last, below) ||
+      cutOff(first, (l) => stepBetween(l, first)) ||
+      cutOff(last, (l) => stepBetween(last, l))
+    )
       return "goes on above or below";
     const group = lines.slice(from, to);
     const widest = Math.max(...group.map((l) => l.right)) - first.left;
