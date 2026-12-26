@@ -71,6 +71,14 @@ function source(pageOf: PageOf = () => DRAWING, has = Infinity) {
   return { open, runs, times, closed: () => closed };
 }
 
+/** A source whose folder cannot be removed. */
+const stuck =
+  (inner: OpenSvgSource): OpenSvgSource =>
+  async (...args) => ({
+    ...(await inner(...args)),
+    close: () => Promise.reject(new Error("EBUSY")),
+  });
+
 const run = (
   pdf: Uint8Array,
   deps: PdfToSvgDeps,
@@ -91,6 +99,25 @@ async function made(...args: Parameters<typeof run>) {
 }
 
 describe("the download", () => {
+  it("comes, or says it was stopped, when the folder cannot be removed", async () => {
+    const pdf = await pdfOf(1);
+    const { open } = source();
+    expect((await made(pdf, { open: stuck(open) })).filenameExt).toBe("svg");
+    const stop = new AbortController();
+    const stopped = run(
+      pdf,
+      {
+        open: async (...args) => {
+          stop.abort();
+          return stuck(open)(...args);
+        },
+      },
+      {},
+      stop.signal,
+    );
+    await expect(stopped).rejects.toBeInstanceOf(AttemptAbortedError);
+  });
+
   it("is one SVG for one page", async () => {
     const result = await made(await pdfOf(1), source());
     expect(result).toMatchObject({

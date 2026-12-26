@@ -95,6 +95,10 @@ describe("the verdict", () => {
       [(s: string) => s.replace('width="200pt"', 'width="200"'), /200 points/],
       [(s: string) => s.replace("</svg>", ""), /no end/],
       [
+        (s: string) => s.replace(/<path [^>]*>/, ""),
+        /a letter is missing/,
+      ],
+      [
         (s: string) => s.replace("<defs>", "<defs><script/>"),
         /something it may not/,
       ],

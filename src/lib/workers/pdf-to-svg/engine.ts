@@ -290,7 +290,8 @@ export async function runPdfToSvg(
         }
       }
     } finally {
-      await source.close();
+      // A folder that stays must not cost the visitor the finished pages.
+      await source.close().catch(() => {});
     }
   } catch (error) {
     rethrowIfAttemptAbort(error);

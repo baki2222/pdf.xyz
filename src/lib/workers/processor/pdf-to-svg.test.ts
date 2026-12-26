@@ -136,6 +136,23 @@ describe("what a job is refused with", () => {
     );
   });
 
+  it("two files, before either is read", async () => {
+    const file = {
+      fileId: "f",
+      filename: "a.pdf",
+      contentType: "application/pdf",
+      bytes: await svgProofPdf(),
+    };
+    const result = await createProcessorRegistry({
+      pdfToSvg: mutoolProofDeps(),
+    })
+      .resolve("pdf-to-svg")!
+      .process({ tool: "pdf-to-svg", options: {}, inputs: [file, file] });
+    expect(!result.ok && result.error.message).toBe(
+      "PDF to SVG accepts exactly one PDF input.",
+    );
+  });
+
   it("a locked PDF without its password", async () => {
     const bytes = await encryptPdf(await svgProofPdf(), {
       userPassword: "a",

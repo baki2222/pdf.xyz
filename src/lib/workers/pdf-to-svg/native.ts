@@ -118,9 +118,8 @@ export function createSvgOpener(
     throwIfAttemptAborted(signal);
     const home = await mkdtemp(path.join(tmpdir(), "pdfxyz-svg-"));
     const input = path.join(home, "input.pdf");
-    // A folder that stays must not cost the visitor the finished pages.
     const close = () =>
-      rm(home, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
+      rm(home, { recursive: true, force: true, maxRetries: 5 });
     try {
       await writeFile(input, pdf);
     } catch (error) {
