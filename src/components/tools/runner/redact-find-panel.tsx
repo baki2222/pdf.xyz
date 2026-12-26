@@ -437,16 +437,16 @@ export function RedactFindPanel({
 function UnreadNote({ unread }: { unread: RedactTextIndex["unread"] }) {
   const { unnamed, misplaced } = unread;
   if (unnamed.count + misplaced.count === 0) return null;
-  const on = (pages: number[]) =>
-    `on ${pages.length === 1 ? "page" : "pages"} ${formatPageNumbers(pages)}`;
-  const amount = (n: number, what: string) =>
-    `${n.toLocaleString("en-US")} ${what}${n === 1 ? "" : "s"}`;
+  const count = ({ count, pages }: typeof unnamed, what: string) =>
+    `${count.toLocaleString("en-US")} ${what}${count === 1 ? "" : "s"} on ${pages.length === 1 ? "page" : "pages"} ${formatPageNumbers(pages)}`;
+  const oneMark = unnamed.count === 1;
+  const oneWord = misplaced.count === 1;
   return (
-    <p className="text-muted text-xs">
+    <p role="status" className="text-muted text-xs">
       {unnamed.count > 0 &&
-        `${amount(unnamed.count, "letter")} ${on(unnamed.pages)} ${unnamed.count === 1 ? "has" : "have"} no name in this file, so Find and Detect cannot read the words they are in. `}
+        `${count(unnamed, "mark")} ${oneMark ? "has" : "have"} no letter stored in this file, so Find and Detect cannot read the ${oneMark ? "word it is" : "words they are"} in. `}
       {misplaced.count > 0 &&
-        `${amount(misplaced.count, "word")} ${on(misplaced.pages)} ${misplaced.count === 1 ? "has" : "have"} a vowel sign stored before its letter, so Find can miss them. `}
+        `At least ${count(misplaced, "word")} ${oneWord ? "has a vowel sign stored before its letter, so Find can miss it" : "have a vowel sign stored before its letter, so Find can miss them"}. `}
       Look for such words yourself and cover them with areas by position below.
     </p>
   );

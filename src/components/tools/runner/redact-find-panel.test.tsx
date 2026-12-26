@@ -111,6 +111,12 @@ describe("RedactFindPanel says what Find and Detect could not see", () => {
    */
   describe("letters without a name", () => {
     const NOTE = /Look for such words yourself/;
+    /** Said aloud too: without the role a screen reader heard only the count. */
+    const note = () =>
+      screen
+        .getAllByRole("status")
+        .map((el) => el.textContent!)
+        .find((text) => NOTE.test(text));
     const press = async (bytes: Uint8Array, name: RegExp, query?: string) => {
       renderPanel(bytes);
       if (query)
@@ -126,17 +132,27 @@ describe("RedactFindPanel says what Find and Detect could not see", () => {
     };
     const unread = () => pageOf("BT /F 20 Tf 20 50 Td (Report mxx x im) Tj ET");
     const said =
-      "3 letters on page 1 have no name in this file, so Find and Detect cannot read the words they are in. 1 word on page 1 has a vowel sign stored before its letter, so Find can miss them. Look for such words yourself and cover them with areas by position below.";
+      "3 marks on page 1 have no letter stored in this file, so Find and Detect cannot read the words they are in. At least 1 word on page 1 has a vowel sign stored before its letter, so Find can miss it. Look for such words yourself and cover them with areas by position below.";
 
     it("are counted after a Find that found something on that page", async () => {
       await press(await unread(), /^Find$/, "Report");
       expect(handed).toHaveLength(1);
-      expect(screen.getByText(NOTE).textContent).toBe(said);
+      expect(note()).toBe(said);
     }, 30000);
 
     it("and after Detect", async () => {
       await press(await unread(), /^Detect$/);
-      expect(screen.getByText(NOTE).textContent).toBe(said);
+      expect(note()).toBe(said);
+    }, 30000);
+
+    it("one mark, and several words", async () => {
+      await press(
+        await pageOf("BT /F 20 Tf 20 50 Td (x im il) Tj ET"),
+        /^Detect$/,
+      );
+      expect(note()).toBe(
+        "1 mark on page 1 has no letter stored in this file, so Find and Detect cannot read the word it is in. At least 2 words on page 1 have a vowel sign stored before its letter, so Find can miss them. Look for such words yourself and cover them with areas by position below.",
+      );
     }, 30000);
 
     it("a page whose file names them has no such note, and the word is found", async () => {

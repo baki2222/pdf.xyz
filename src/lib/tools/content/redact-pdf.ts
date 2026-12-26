@@ -66,7 +66,8 @@ import { plainTextAttachmentList } from "@/lib/pdf/redact-attachment-formats";
  *    match, or cannot be read as text (redact-attachments.test.ts).
  *    2026-12-26: Find and Detect read a page twice, as drawn and as the file
  *    names its letters (/ActualText, named-letters.ts); what neither has a
- *    letter for is counted by page (UnreadNote in redact-find-panel.tsx;
+ *    letter for is counted by page, and a line with Arabic or Hebrew also from
+ *    its other end (UnreadNote in redact-find-panel.tsx;
  *    redact-named-letters.test.ts, redact-find-panel.test.tsx).
  *  - images pdf.js cannot decode come out blank and the result says so
  *    (UndecodedImagesNotice with `redaction`, which states the count).
@@ -132,7 +133,7 @@ const content: ToolContent = {
     },
     {
       title: "Find or detect what to remove",
-      body: 'Under "Find text to redact", type a word or number and press Find, or tick the kinds of personal data to look for and press Detect. Each match appears in the review list with the words around it and its page; untick any that should stay. A scanned page has no text to search, and the panel names such pages. It also names pages with letters that the file has no text for, as some PDFs in Bengali, Hindi and other joined scripts have: look for the words with such letters yourself.',
+      body: 'Under "Find text to redact", type a word or number and press Find, or tick the kinds of personal data to look for and press Detect. Each match appears in the review list with the words around it and its page; untick any that should stay. A scanned page has no text to search, and the panel names such pages. It also names pages with marks that the file has no letter for, as some PDFs in Bengali, Hindi and other joined scripts have: look for the words with such marks yourself.',
     },
     {
       title: "Enter each redaction area",
@@ -155,7 +156,7 @@ const content: ToolContent = {
     },
     {
       q: "Can it find and redact every instance of a word automatically?",
-      a: `Yes. Type it under Find text to redact and press Find: every place it appears on every page is listed, ticked, and each ticked one is boxed when you redact. The list takes ${MAX_FOUND} at a time; past that, a Find more from page button lists the next ones, until it says that is all of them. Detect personal data does the same for email addresses, phone numbers, card numbers, IBANs and labelled dates of birth. Detection matches patterns and checksums, so it can miss a format it does not know — read the list before you redact. It reads the PDF's own text and the values in its form fields and comments, and a match in a field or comment is boxed over the whole field or comment. A scan with no text layer has nothing to find. In Bengali, Hindi and other scripts that join their letters, Find reads the letters as the page draws them and also, where the file says what a joined letter is, as PDFs printed from Chrome do, by that. Letters that the file has no text for cannot be found: the panel says how many there are and on which pages, so you can cover those words by position. The preview draws boxes on a blank outline of the page, not on its content, so open the downloaded file and check it.`,
+      a: `Yes. Type it under Find text to redact and press Find: every place it appears on every page is listed, ticked, and each ticked one is boxed when you redact. The list takes ${MAX_FOUND} at a time; past that, a Find more from page button lists the next ones, until it says that is all of them. Detect personal data does the same for email addresses, phone numbers, card numbers, IBANs and labelled dates of birth. Detection matches patterns and checksums, so it can miss a format it does not know — read the list before you redact. It reads the PDF's own text and the values in its form fields and comments, and a match in a field or comment is boxed over the whole field or comment. A scan with no text layer has nothing to find. In Bengali, Hindi and other scripts that join their letters, Find reads the letters as the page draws them and also, where the file says what a joined letter is, as PDFs printed from Chrome do, by that. Marks that the file has no letter for cannot be found: the panel says how many there are and on which pages, so you can cover those words by position. That count is only of marks without any letter. A file can also store a wrong letter or another order, above all in Arabic and Hebrew, and then Find can miss a word without a note, so look over such pages yourself. The preview draws boxes on a blank outline of the page, not on its content, so open the downloaded file and check it.`,
     },
     {
       q: "Why can't I select or search text in the redacted PDF?",

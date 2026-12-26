@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { PDFDocument } from "pdf-lib";
 import printed from "@/tests/fixtures/named-letters/lines.json";
 import {
+  moved,
   pageOf,
   rewritten,
   says,
@@ -161,8 +162,17 @@ describe.each(["bengali", "hindi"] as const)("%s from Chrome", (name) => {
       expect(own.all, word.text).toBeGreaterThan(20);
       expect(own.all - own.under, word.text).toBeLessThan(own.all * HAIR);
       for (const next of [words[i - 1], words[i + 1]])
-        if (next && !next.text.includes(word.text))
-          expect(covered(page, next, rects).under, word.text).toBe(0);
+        if (next && !next.text.includes(word.text)) {
+          const onLine = rects.filter((r) => {
+            const middle = page.height - (r.y + r.height / 2) * SCALE;
+            return middle >= next.y[0] && middle <= next.y[1];
+          });
+          expect(covered(page, next, onLine).under, word.text).toBe(0);
+          // From another line, the tip of a sign that comes into the room
+          // between the two (none until the boxes took half of that room).
+          const { all, under } = covered(page, next, rects);
+          expect(under, word.text).toBeLessThanOrEqual(all * HAIR);
+        }
     }
   }, 60_000);
 });
@@ -226,6 +236,205 @@ describe("removing one", () => {
     },
     60_000,
   );
+});
+
+/** The page of `bytes` with only the match of `text` boxed, and saved again. */
+async function removed(bytes: Uint8Array, text: string) {
+  const { matches } = findTextMatches(
+    await readRedactText(bytes, legacy),
+    text,
+    EXACT,
+  );
+  expect(matches, text).not.toHaveLength(0);
+  const out = await redactPdfByRemoval(
+    bytes,
+    {
+      rects: matches.flatMap((m) => m.rects),
+      fill: "white",
+      verify: matches,
+      loadReader: legacy,
+    },
+    { decodeJpeg: null },
+  );
+  return out.bytes;
+}
+
+/**
+ * "Flatten every page" hides only what a box covers. Until the review of
+ * 2026-12-26 the boxes of a turned or slanted line did not meet, and had no
+ * room for the signs above and below it.
+ */
+describe("the boxes cover the ink of a line that is not level", () => {
+  const { width, height } = { width: 480, height: 495 };
+  type Point = [number, number];
+  it.each<[string, number[], Point, (x: number, y: number) => Point]>([
+    [
+      "turned by 90 degrees",
+      [0, 1, -1, 0, height, 0],
+      [height, width],
+      (x, y) => [y, height - x],
+    ],
+    [
+      "slanted, as Chrome does for a font without an italic",
+      [1, 0, 0.2, 1, 0, 0],
+      [width + 100, height],
+      (x, y) => [x - 0.2 * y, y],
+    ],
+  ])(
+    "%s",
+    async (_, matrix, size, back) => {
+      const plain = await draw(fixture("bengali"));
+      expect([plain.width, plain.height].map((n) => n / SCALE)).toEqual([
+        width,
+        height,
+      ]);
+      const words = wordsOn(plain, printed.bengali);
+      const bytes = await moved(fixture("bengali"), matrix, size);
+      const page = await draw(bytes);
+      const index = await readRedactText(bytes, legacy);
+      for (const word of words) {
+        const rects = findTextMatches(index, word.text, EXACT).matches.flatMap(
+          (m) => m.rects,
+        );
+        let all = 0;
+        let bare = 0;
+        for (let py = 0; py < page.height; py++)
+          for (let px = 0; px < page.width; px++) {
+            if (!dark(page, px, py)) continue;
+            const x = (px + 0.5) / SCALE;
+            const y = (page.height - py - 0.5) / SCALE;
+            const [ox, oy] = back(x, y);
+            const on = [ox * SCALE, plain.height - oy * SCALE] as const;
+            if (on[0] < word.x[0] || on[0] > word.x[1]) continue;
+            if (on[1] < word.y[0] || on[1] > word.y[1]) continue;
+            all++;
+            const inside = rects.some(
+              (r) =>
+                x >= r.x &&
+                x <= r.x + r.width &&
+                y >= r.y &&
+                y <= r.y + r.height,
+            );
+            if (!inside) bare++;
+          }
+        expect(all, word.text).toBeGreaterThan(20);
+        expect(bare, word.text).toBeLessThan(all * HAIR);
+      }
+    },
+    60_000,
+  );
+
+  it("a box takes in the signs above and below, and half the way to the next line", async () => {
+    const box = async (content: string) => {
+      const index = await readRedactText(await pageOf(content), legacy);
+      const { matches } = findTextMatches(index, "মূল", EXACT);
+      expect(matches).toHaveLength(1);
+      const [rect] = matches[0]!.rects;
+      return [rect!.y, rect!.y + rect!.height] as const;
+    };
+    const alone = await box("BT /F 20 Tf 20 50 Td (mul) Tj ET");
+    const near = await box(
+      "BT /F 20 Tf 20 50 Td (mul) Tj 0 -22 Td (lll) Tj ET",
+    );
+    // 0.3 em more on each side of a cell that is an em high (46 to 66).
+    expect(alone[0]).toBeCloseTo(40, 0);
+    expect(alone[1]).toBeCloseTo(72, 0);
+    // The next line ends at 44: a point of room, but always the tail of "ূ".
+    expect(near[0]).toBeCloseTo(43.6, 0);
+    expect(near[1]).toBeCloseTo(72, 0);
+    // Letters that have no such signs keep their box.
+    const latin = await readRedactText(
+      await pageOf("BT /F 20 Tf 20 50 Td (Report) Tj ET"),
+      legacy,
+    );
+    const [rect] = findTextMatches(latin, "Report", EXACT).matches[0]!.rects;
+    expect(rect!.height).toBeCloseTo(20, 0);
+  });
+});
+
+/**
+ * Words that stood on the page and had "No matches" in the review of
+ * 2026-12-26, each for another reason.
+ */
+describe("a word that is found however the file writes it", () => {
+  const line = (inside: string) => `BT /F 20 Tf 20 50 Td ${inside} ET`;
+  const find = async (bytes: Uint8Array, query: string) =>
+    findTextMatches(await readRedactText(bytes, legacy), query, EXACT).matches;
+  const YA = ["\u09df", "\u09af\u09bc"] as const;
+
+  it("with letters set so far apart that they read as two words", async () => {
+    // The page has names, and no space is drawn there.
+    const bytes = await pageOf(
+      line(`(mu) Tj 34 0 Td ${says("ল্য")} (x) Tj EMC ( m) Tj`),
+    );
+    const index = await readRedactText(bytes, legacy);
+    expect(index.pages[0]!.named!.text).toBe("মূ ল্য ম");
+    const [match, ...more] = findTextMatches(index, "মূল্য", EXACT).matches;
+    expect(more).toEqual([]);
+    expect(match!.text).toBe("মূল্য");
+    // The gap is covered too: a sign may hang over it.
+    const [first, second] = match!.rects;
+    expect(first!.x + first!.width).toBeCloseTo(second!.x, 1);
+    // A space that is drawn there is one.
+    const drawn = await pageOf(line(`(mu ) Tj ${says("ল্য")} (x) Tj EMC`));
+    expect(await find(drawn, "মূল্য")).toEqual([]);
+  });
+
+  it("with a joiner or without, and it is gone from the page and the title", async () => {
+    for (const [name, query] of [
+      ["র\u200d্যাব", "র্যাব"],
+      ["র্যাব", "র\u200d্যাব"],
+      [`জ${YA[0]}`, `জ${YA[1]}`],
+      [`জ${YA[1]}`, `জ${YA[0]}`],
+    ] as const) {
+      const doc = await PDFDocument.load(
+        await pageOf(line(`(m) Tj ${says(name)} (xx) Tj EMC`)),
+      );
+      doc.setTitle(`About ${query}`);
+      const out = await removed(await doc.save(), query);
+      const { text } = await extractPdfText(out, legacy);
+      expect(text).toBe("ম");
+      const title = (await PDFDocument.load(out)).getTitle()!;
+      expect(title).toMatch(/^About \S+$/);
+      expect(title).not.toContain("র");
+      expect(title).not.toContain("জ");
+    }
+  }, 30_000);
+
+  it("in shapes that have codes of the font's own, when the file names them", async () => {
+    const more = { p: "\ue123", q: "ł" };
+    for (const shape of ["pp", "p", "q"]) {
+      const bytes = await pageOf(
+        line(`(m ) Tj ${says("ল্য")} (${shape}) Tj EMC`),
+        undefined,
+        more,
+      );
+      expect(await find(bytes, "ল্য"), shape).toHaveLength(1);
+    }
+  });
+
+  it("in a line of Arabic, from whichever end it is written", async () => {
+    const more = { a: "ا", b: "ب", s: "س", n: "ن" };
+    // "باب سان", drawn from the left, with marks and without.
+    for (const content of [
+      "/ReversedChars BMC (nas) Tj EMC /ReversedChars BMC ( bab) Tj EMC",
+      "(nas) Tj 60 0 Td (bab) Tj",
+    ]) {
+      const bytes = await pageOf(line(content), undefined, more);
+      expect(await find(bytes, "باب سان"), content).toHaveLength(1);
+      expect(await find(bytes, "باب"), content).toHaveLength(1);
+    }
+  });
+
+  it("in the order it is drawn, when the file does not name its letters", async () => {
+    const more = { k: "ক", b: "ব", r: "র" };
+    const bytes = await pageOf(line("(kibr mul) Tj"), undefined, more);
+    const [match, ...others] = await find(bytes, "কবির");
+    expect(others).toEqual([]);
+    expect(match!.text).toBe("কবির");
+    const out = await removed(bytes, "কবির");
+    expect((await extractPdfText(out, legacy)).text).toBe("মূল");
+  });
 });
 
 describe("a file that names something else than it draws", () => {
@@ -388,6 +597,51 @@ describe("letters that nothing names", () => {
     expect(unread.unnamed).toEqual({ count: nuls, pages: [1] });
     expect(unread.misplaced.count).toBeGreaterThan(0);
     expect(unread.misplaced.pages).toEqual([1]);
+  });
+
+  it("also when the name is no letter, or the shapes have codes of the font's own", async () => {
+    const count = async (inside: string) => {
+      const bytes = await pageOf(
+        `BT /F 20 Tf 20 50 Td (m ) Tj ${inside} ET`,
+        undefined,
+        { p: "\ue123" },
+      );
+      return (await readRedactText(bytes, legacy)).unread.unnamed.count;
+    };
+    for (const name of [".", "\u200b", " "])
+      expect(await count(`${says(name)} (xx) Tj EMC`), name).toBe(2);
+    expect(await count("(pp) Tj")).toBe(2);
+    expect(await count(`${says("ল্য")} (pp) Tj EMC`)).toBe(0);
+    // A bullet or an icon by itself is no letter.
+    expect(await count("( p mul) Tj")).toBe(0);
+  });
+
+  it("no correct word is called one with its vowel sign before its letter", async () => {
+    const words =
+      "স্ত্রী কিছু ড়েফ হৃদয়ে किताब ज़िला फ़िर ਕਿਤਾਬ ਸ਼ਿਵ કિતાબ ଓଡ଼ିଆ ତେଲ தமிழ் கொண்டு ചൈന കേരളം පේනවා කොළඹ ရေ ကျေးဇူး ကြွေ ပြေ ខ្មែរ ប៉េង ស៊េរី ប៉ែត ស្រី เปิด แต่ ไทย";
+    const typed = [...new Set(words)].filter((ch) => ch !== " ");
+    // Each letter as a shape of its own, its codes from "!" on.
+    const code = (i: number) => String.fromCharCode(0x21 + i);
+    expect(typed.length).toBeLessThan(0xff - 0x21);
+    const more = Object.fromEntries(typed.map((ch, i) => [code(i), ch]));
+    const text = [...words].map((ch) =>
+      ch === " " ? " " : code(typed.indexOf(ch)),
+    );
+    const hexed = text
+      .map((ch) => ch.charCodeAt(0).toString(16).padStart(2, "0"))
+      .join("");
+    const count = async (hex: string) => {
+      const bytes = await pageOf(
+        `BT /F 1 Tf 5 50 Td <${hex}> Tj ET`,
+        undefined,
+        more,
+      );
+      return (await readRedactText(bytes, legacy)).unread.misplaced.count;
+    };
+    expect(await count(hexed)).toBe(0);
+    // Control: the sign of "কিছু" first.
+    const at = (ch: string) => (0x21 + typed.indexOf(ch)).toString(16);
+    expect(await count(`${at("ি")}${at("ছ")}`)).toBe(1);
   });
 
   it.each(["bengali", "hindi"])("%s has none", async (name) => {

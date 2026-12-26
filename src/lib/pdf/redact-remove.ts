@@ -24,12 +24,17 @@ import {
 } from "./redact-attachment-formats";
 import {
   readRedactText,
-  searchPattern,
   type FoundText,
   type PageReading,
   type RedactTextIndex,
-  type SearchOptions,
 } from "./redact-find";
+import {
+  lookFor,
+  without,
+  type Look,
+  type Reading,
+  type SearchOptions,
+} from "./redact-match";
 import type { PdfTextReader } from "./text";
 import { loadPdfjs } from "./pdfjs";
 import type {
@@ -113,18 +118,24 @@ const INSET_LINES = 0.1;
 
 const FLATTEN_LABEL = REDACT_METHODS.find((m) => m.id === "flatten")!.label;
 
-/** Occurrences of `text` in a page's text, matched as Find text matches. */
-function countOn(pageText: string, text: string): number {
-  const pattern = searchPattern(text, { matchCase: true, wholeWord: false });
-  if (!pattern) return 0;
-  return [...pageText.matchAll(pattern)].length;
+/** Occurrences of `text` in a reading of a page, as Find text matches it. */
+function countOn(reading: Reading, text: string): number {
+  const look = lookFor(text, { matchCase: true, wholeWord: false });
+  return look ? look(reading).length : 0;
 }
 
 type PageText = RedactTextIndex["pages"][number];
 
-/** Both ways a page reads: as it is drawn, and as the file names its letters. */
-const readingsOf = (page: PageText | undefined): PageReading[] =>
-  page ? [page, page.named ?? page] : [];
+/**
+ * The ways a page reads: as it is drawn, as the file names its letters, and
+ * with its lines begun at the other end. Always three, so that those of two
+ * files stand beside each other.
+ */
+const readingsOf = (page: PageText | undefined): PageReading[] => {
+  if (!page) return [];
+  const named = page.named ?? page;
+  return [page, named, page.back ?? named];
+};
 
 /** A letter to look for: not white space, a joiner or a NUL. */
 const isLetter = (ch: string) => !/[\s\p{Cf}\p{Cc}]/u.test(ch);
@@ -235,19 +246,19 @@ interface Chosen {
 }
 
 /**
- * The patterns a chosen text is looked for with off the page: `plain` for a
- * PDF string, `xml` for the raw text of an XMP packet, where "&" may be
- * written "&amp;" and "'" "&apos;" or "&#39;".
+ * How a chosen text is looked for off the page: `plain` in a PDF string, `xml`
+ * in the raw text of an XMP packet, where "&" may be written "&amp;" and "'"
+ * "&apos;" or "&#39;".
  */
-function offPagePatterns(chosen: readonly Chosen[]): {
+function offPageLooks(chosen: readonly Chosen[]): {
   text: string;
   match: SearchOptions;
-  plain: RegExp;
-  xml: RegExp;
+  plain: Look;
+  xml: Look;
 }[] {
   return chosen.flatMap(({ text, match }) => {
-    const plain = searchPattern(text, match);
-    const xml = searchPattern(text, match, { xml: true });
+    const plain = lookFor(text, match);
+    const xml = lookFor(text, match, { xml: true });
     return plain && xml ? [{ text, match, plain, xml }] : [];
   });
 }
@@ -277,11 +288,9 @@ function stringText(
     : null;
 }
 
-function anyMatch(value: string, patterns: readonly RegExp[]): boolean {
-  return patterns.some((p) => {
-    p.lastIndex = 0;
-    return p.test(value);
-  });
+function anyMatch(value: string | Reading, looks: readonly Look[]): boolean {
+  const reading = typeof value === "string" ? { text: value } : value;
+  return looks.some((look) => look(reading).length > 0);
 }
 
 /**
@@ -299,18 +308,18 @@ function scrubOffPage(
   chosen: readonly Chosen[],
 ): void {
   const { PDFDict, PDFArray, PDFName, PDFHexString, PDFRawStream } = lib;
-  const found = offPagePatterns(chosen);
+  const found = offPageLooks(chosen);
   if (found.length === 0) return;
-  const patterns = found.map((f) => f.plain);
-  const xmlPatterns = found.map((f) => f.xml);
-  const scrubWith = (value: string, ps: readonly RegExp[]) =>
-    ps.reduce((v, p) => v.replace(p, SCRUBBED_TEXT), value);
-  const scrub = (value: string) => scrubWith(value, patterns);
+  const looks = found.map((f) => f.plain);
+  const xmlLooks = found.map((f) => f.xml);
   const scrubEntry = (dict: PdfDict, key: string) => {
     const name = PDFName.of(key);
     const value = stringText(lib, dict.lookup(name));
-    if (value !== null && anyMatch(value, patterns)) {
-      dict.set(name, PDFHexString.fromText(scrub(value)));
+    if (value !== null && anyMatch(value, looks)) {
+      dict.set(
+        name,
+        PDFHexString.fromText(without(value, looks, SCRUBBED_TEXT)),
+      );
     }
   };
   const ctx = doc.context;
@@ -328,11 +337,11 @@ function scrubOffPage(
     // A packet that cannot be decoded is read as stored, and left to the
     // check if that is not text.
     const packet = decodePacket(lib, xmp);
-    if (anyMatch(packet, xmlPatterns)) {
+    if (anyMatch(packet, xmlLooks)) {
       doc.catalog.set(
         xmpName,
         ctx.register(
-          ctx.stream(scrubWith(packet, xmlPatterns), {
+          ctx.stream(without(packet, xmlLooks, SCRUBBED_TEXT), {
             Type: "Metadata",
             Subtype: "XML",
           }),
@@ -367,7 +376,7 @@ function scrubOffPage(
       if (d.get(PDFName.of("Subtype")) === PDFName.of("Widget")) return;
       const carries = ["Contents", "T", "Subj", "RC"].some((k) => {
         const v = stringText(lib, d.lookup(PDFName.of(k)));
-        return v !== null && anyMatch(v, patterns);
+        return v !== null && anyMatch(v, looks);
       });
       if (!carries) return;
       dropped.add(entries[i]!);
@@ -528,7 +537,7 @@ async function offPageHit(
   lib: PdfLibModule,
   bytes: Uint8Array,
   chosen: readonly Chosen[],
-  pageTexts: readonly string[],
+  pageTexts: readonly Reading[],
 ): Promise<string | null> {
   const { PDFDict, PDFArray, PDFName, PDFRawStream } = lib;
   // Not `loadPdf`: its default `updateMetadata` would write pdf-lib's own
@@ -566,24 +575,29 @@ async function offPageHit(
   if (info) roots.push([info, null]);
   const notSaved = `so the file was not saved. Choose “${FLATTEN_LABEL}” instead`;
   const files = attachedFiles(lib, out);
-  const said = [...saidInContent(lib, out)];
-  for (const { text, match, plain: pattern, xml } of offPagePatterns(chosen)) {
+  // Each text once, so that it is brought to its one form once.
+  const readings = new Map<string, Reading>();
+  const readingOf = (text: string): Reading => {
+    let reading = readings.get(text);
+    if (!reading) readings.set(text, (reading = { text }));
+    return reading;
+  };
+  const said = [...new Set(saidInContent(lib, out))].map(readingOf);
+  const bare = pageTexts.map((t) => ({ text: withoutMarks(t.text) }));
+  for (const { text, match, plain: look, xml } of offPageLooks(chosen)) {
     for (const file of files) {
       if (file.texts === null)
         return `The attached file “${file.name}” could not be checked for “${text}” (only plain ${plainTextAttachmentList("and")} files can be), ${notSaved}, which leaves attached files out.`;
-      if (file.texts.some((t) => anyMatch(t, [pattern])))
+      if (file.texts.some((t) => anyMatch(readingOf(t), [look])))
         return `“${text}” is still in the attached file “${file.name}”, ${notSaved}, which leaves attached files out.`;
     }
     // What is said about text that was not chosen stays, and the page has that
     // text: without its marks, which it may join to a letter in another way.
-    const plain = searchPattern(withoutMarks(text), match);
+    const plain = lookFor(withoutMarks(text), match);
     if (
-      said.some((t) => anyMatch(t, [pattern])) &&
-      !pageTexts.some(
-        (t) =>
-          anyMatch(t, [pattern]) ||
-          (plain && anyMatch(withoutMarks(t), [plain])),
-      )
+      said.some((t) => anyMatch(t, [look])) &&
+      !pageTexts.some((t) => anyMatch(t, [look])) &&
+      !(plain && bare.some((t) => anyMatch(t, [plain])))
     )
       return `“${text}” is still in the file outside the page text (in ${where(null)}), ${notSaved}.`;
     const stack = [...roots];
@@ -592,7 +606,7 @@ async function offPageHit(
       if (key !== null && NOT_TEXT.has(key)) continue;
       const value = stringText(lib, o);
       if (value !== null) {
-        if (anyMatch(value, [pattern]))
+        if (anyMatch(readingOf(value), [look]))
           return `“${text}” is still in the file outside the page text (in ${where(key)}), ${notSaved}.`;
       } else if (o instanceof PDFDict) {
         for (const [k, v] of o.entries()) stack.push([v, k.decodeText()]);
@@ -602,7 +616,7 @@ async function offPageHit(
         stack.push([o.dict, null]);
         if (o.dict.get(PDFName.of("Type")) !== PDFName.of("Metadata")) continue;
         const packet = decodePacket(lib, o);
-        if (anyMatch(packet, [xml]))
+        if (anyMatch(readingOf(packet), [xml]))
           return `“${text}” is still in the file outside the page text (in ${where("XMP")}), ${notSaved}.`;
       }
     }
@@ -787,17 +801,18 @@ export async function redactPdfByRemoval(
     for (const [k, n] of chosen) {
       const [pageText, text] = k.split("\u0000") as [string, string];
       const page = Number(pageText);
-      const had = readingsOf(before.pages[page - 1]).map((r) => r.text);
-      const has = readingsOf(after.pages[page - 1]).map((r) => r.text);
+      const had = readingsOf(before.pages[page - 1]);
+      const has = readingsOf(after.pages[page - 1]);
+      const none = { text: "" };
       // The match, and each of its words: a box that took "Jane" and left
       // "Doe" beside it takes the match out of the text too (2026-12-24, a
       // Bengali line printed by Chrome).
       for (const part of [text, ...new Set(text.split(/\s+/u))]) {
-        const gone = n * countOn(text, part);
+        const gone = n * countOn({ text }, part);
         const left = (by: number) =>
-          countOn(has[by] ?? "", part) >
-          Math.max(0, countOn(had[by] ?? "", part) - gone);
-        if (!left(0) && !left(1)) continue;
+          countOn(has[by] ?? none, part) >
+          Math.max(0, countOn(had[by] ?? none, part) - gone);
+        if (!left(0) && !left(1) && !left(2)) continue;
         // The box is not where the text is, so painting it would not help.
         throw new PdfEngineError(
           `“${part}” is still in the text of page ${page} after redaction, so the file was not saved. Draw a box over it by hand and choose “${FLATTEN_LABEL}” instead.`,
@@ -820,7 +835,7 @@ export async function redactPdfByRemoval(
       lib,
       out,
       chosenTexts,
-      after.pages.flatMap((p) => readingsOf(p).map((r) => r.text)),
+      after.pages.flatMap(readingsOf),
     );
     if (hidden) throw new PdfEngineError(hidden);
   }

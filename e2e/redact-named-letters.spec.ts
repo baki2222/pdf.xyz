@@ -31,7 +31,9 @@ for (const method of ["Remove text under boxes", "Flatten every page"]) {
     await find(page, FIXTURE, WORD);
     await expect(page.getByText(/1 of 1 will be redacted/i)).toBeVisible();
     // Every letter of this file is named, so nothing is said to be unread.
-    await expect(page.getByText(/no name in this file/)).toHaveCount(0);
+    await expect(page.getByText(/no letter stored in this file/)).toHaveCount(
+      0,
+    );
 
     await page.getByRole("radio", { name: method }).click();
     await page.getByRole("button", { name: /^redact pdf$/i }).click();
