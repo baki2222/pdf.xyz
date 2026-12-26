@@ -1,0 +1,91 @@
+/**
+ * Client-facing result metadata for `pdf-to-svg`: which pages became an SVG,
+ * which of them are only a picture, and which were left out and why. Page
+ * numbers only, never a word of the document.
+ *
+ * Imported by `./results` (the sanitizer) and by the panel; the sentences built
+ * from it live beside the panel.
+ */
+import { SVG_LETTERS, type SvgLetters } from "./pdf-to-svg-options";
+
+/** One job makes at most this many pages; the rest is named, not hidden. */
+export const MAX_SVG_PAGES = 200;
+
+/** The most page numbers a list of left-out pages holds. */
+export const MAX_LEFT_OUT_LISTED = 2000;
+
+export const LEFT_OUT_REASONS = [
+  /** Its SVG would be too large, or it asked for too much work. */
+  "tooLarge",
+  /** The converter could not draw it. */
+  "unreadable",
+  /** Past the pages, the size or the time of one job. */
+  "notReached",
+] as const;
+export type LeftOutReason = (typeof LEFT_OUT_REASONS)[number];
+
+export interface PdfToSvgResultMeta {
+  /** Pages in the PDF. */
+  pageCount: number;
+  letters: SvgLetters;
+  /** The 1-based pages in the download, ascending. */
+  made: number[];
+  /** Those of them that hold a picture and no line, area or letter. */
+  pictureOnly: number[];
+  /** Chosen pages that are not in the download. */
+  leftOut: Record<LeftOutReason, number[]>;
+}
+
+export function isPdfToSvgResultMeta(
+  value: unknown,
+): value is PdfToSvgResultMeta {
+  const raw = value as PdfToSvgResultMeta | null;
+  return (
+    !!raw &&
+    typeof raw === "object" &&
+    typeof raw.pageCount === "number" &&
+    Array.isArray(raw.made)
+  );
+}
+
+/** Re-bound an untrusted block: pages that exist, once each, in order. */
+export function buildPdfToSvgResultMeta(
+  raw: PdfToSvgResultMeta,
+): PdfToSvgResultMeta {
+  const pageCount =
+    Number.isSafeInteger(raw.pageCount) && raw.pageCount > 0
+      ? raw.pageCount
+      : 0;
+  const pages = (value: unknown, most: number): number[] =>
+    [
+      ...new Set(
+        (Array.isArray(value) ? (value as unknown[]) : []).filter(
+          (n): n is number =>
+            Number.isSafeInteger(n) &&
+            (n as number) >= 1 &&
+            (n as number) <= pageCount,
+        ),
+      ),
+    ]
+      .sort((a, b) => a - b)
+      .slice(0, most);
+  const made = pages(raw.made, MAX_SVG_PAGES);
+  const left = (raw.leftOut ?? {}) as Partial<Record<LeftOutReason, unknown>>;
+  const leftOut = (reason: LeftOutReason) =>
+    pages(left[reason], MAX_LEFT_OUT_LISTED).filter((n) => !made.includes(n));
+  return {
+    pageCount,
+    letters: (SVG_LETTERS as readonly unknown[]).includes(raw.letters)
+      ? raw.letters
+      : "shapes",
+    made,
+    pictureOnly: pages(raw.pictureOnly, MAX_SVG_PAGES).filter((n) =>
+      made.includes(n),
+    ),
+    leftOut: {
+      tooLarge: leftOut("tooLarge"),
+      unreadable: leftOut("unreadable"),
+      notReached: leftOut("notReached"),
+    },
+  };
+}

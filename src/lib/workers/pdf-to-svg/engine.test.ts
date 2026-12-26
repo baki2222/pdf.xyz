@@ -1,0 +1,326 @@
+/**
+ * The engine over a source that behaves the way mutool was seen to behave:
+ * it writes pages in order and stops at the one it cannot draw.
+ */
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import JSZip from "jszip";
+import { PDFDocument } from "pdf-lib";
+import { describe, expect, it } from "vitest";
+import { AttemptAbortedError } from "../attempt-abort";
+import { encryptPdf } from "@/tests/encrypted-pdf";
+import {
+  runPdfToSvg,
+  SVG_FAILED,
+  SVG_TIMEOUT,
+  SVG_UNSUPPORTED,
+  type DrawEnd,
+  type OpenSvgSource,
+  type PdfToSvgDeps,
+  type PdfToSvgRequest,
+} from "./engine";
+
+const fixture = (name: string) =>
+  readFileSync(
+    path.join(process.cwd(), `src/tests/fixtures/pdf-to-svg/${name}.svg`),
+    "utf8",
+  );
+const DRAWING = fixture("even-odd-shapes");
+const SCAN = fixture("scan");
+
+async function pdfOf(pages: number): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  for (let n = 0; n < pages; n++)
+    doc.addPage([960, 540]).drawRectangle({ width: 9, height: 9 });
+  return doc.save();
+}
+
+/** Locked the way today's programs do it, with the page tree locked too. */
+const locked = async (pages: number, userPassword: string) =>
+  encryptPdf(await pdfOf(pages), {
+    userPassword,
+    ownerPassword: "the owner's",
+    objectStreams: true,
+  });
+
+/** What each page does: draws this, or ends the run this way. */
+type PageOf = (page: number) => string | null | Exclude<DrawEnd, "done">;
+
+function source(pageOf: PageOf = () => DRAWING, has = Infinity) {
+  const runs: number[][] = [];
+  const times: number[] = [];
+  let closed = 0;
+  const open: OpenSvgSource = async () => ({
+    async draw(pages, timeoutMs) {
+      runs.push([...pages]);
+      times.push(timeoutMs);
+      const drawn: (string | null)[] = [];
+      for (const page of pages) {
+        if (page > has) break;
+        const one = pageOf(page);
+        if (one === "failed" || one === "timeout" || one === "full")
+          return { pages: drawn, end: one };
+        drawn.push(one);
+      }
+      return { pages: drawn, end: "done" };
+    },
+    async close() {
+      closed++;
+    },
+  });
+  return { open, runs, times, closed: () => closed };
+}
+
+const run = (
+  pdf: Uint8Array,
+  deps: PdfToSvgDeps,
+  request: Partial<PdfToSvgRequest> = {},
+  signal?: AbortSignal,
+) =>
+  runPdfToSvg(pdf, deps, signal, {
+    letters: "shapes",
+    pages: null,
+    stem: "plan",
+    ...request,
+  });
+
+async function made(...args: Parameters<typeof run>) {
+  const result = await run(...args);
+  if (!result.ok) throw new Error(`${result.kind}: ${result.message}`);
+  return result;
+}
+
+describe("the download", () => {
+  it("is one SVG for one page", async () => {
+    const result = await made(await pdfOf(1), source());
+    expect(result).toMatchObject({
+      filenameExt: "svg",
+      contentType: "image/svg+xml",
+      meta: { pageCount: 1, made: 1, outputBytes: result.output.byteLength },
+    });
+    expect(new TextDecoder().decode(result.output)).toMatch(
+      /^<svg [^>]*width="960pt" height="540pt"/,
+    );
+  });
+
+  it("is a ZIP for more, each page under its own number", async () => {
+    const { output, findings, contentType } = await made(
+      await pdfOf(12),
+      source(),
+      { pages: "2-3, 11" },
+    );
+    expect(contentType).toBe("application/zip");
+    const zip = await JSZip.loadAsync(output);
+    expect(Object.keys(zip.files)).toEqual([
+      "plan-page-02.svg",
+      "plan-page-03.svg",
+      "plan-page-11.svg",
+    ]);
+    expect(await zip.file("plan-page-02.svg")!.async("string")).toMatch(
+      /^<svg /,
+    );
+    expect(findings).toMatchObject({ pageCount: 12, made: [2, 3, 11] });
+  });
+
+  it("asks only for the pages chosen, and hands on the choice of letters", async () => {
+    const drawn = source();
+    const asked: string[] = [];
+    await made(
+      await pdfOf(9),
+      {
+        open: (pdf, letters, ...rest) => {
+          asked.push(letters);
+          return drawn.open(pdf, letters, ...rest);
+        },
+      },
+      { pages: "8-", letters: "text" },
+    );
+    expect(drawn.runs).toEqual([[8, 9]]);
+    expect(asked).toEqual(["text"]);
+    expect(drawn.closed()).toBe(1);
+  });
+
+  it("says which pages are only a picture", async () => {
+    const { findings } = await made(
+      await pdfOf(4),
+      source((page) => (page % 2 ? SCAN : DRAWING)),
+    );
+    expect(findings.pictureOnly).toEqual([1, 3]);
+  });
+});
+
+describe("pages that are left out", () => {
+  it("names a page that cannot be drawn and brings the others", async () => {
+    const drawn = source((page) => (page === 3 ? "failed" : DRAWING));
+    const { findings } = await made(await pdfOf(5), drawn);
+    expect(findings.made).toEqual([1, 2, 4, 5]);
+    expect(findings.leftOut).toEqual({
+      tooLarge: [],
+      unreadable: [3],
+      notReached: [],
+    });
+    expect(drawn.runs).toEqual([
+      [1, 2, 3, 4, 5],
+      [3, 4, 5],
+      [4, 5],
+    ]);
+  });
+
+  it("names a page that is too large, too slow or too much for the disk", async () => {
+    const { findings } = await made(
+      await pdfOf(5),
+      source((page) =>
+        page === 2 ? null : page === 3 ? "timeout" : page === 4 ? "full" : SCAN,
+      ),
+    );
+    expect(findings.made).toEqual([1, 5]);
+    expect(findings.leftOut.tooLarge).toEqual([2, 3, 4]);
+  });
+
+  it("does not hand over what the cleaner refused", async () => {
+    const { findings } = await made(
+      await pdfOf(3),
+      source((page) => (page === 2 ? "<svg><a></svg>" : DRAWING)),
+    );
+    expect(findings.made).toEqual([1, 3]);
+    expect(findings.leftOut.unreadable).toEqual([2]);
+    const over = await made(await pdfOf(2), {
+      ...source((page) => (page === 2 ? SCAN : DRAWING)),
+      bounds: { pageBytes: 2000 },
+    });
+    expect(over.findings.leftOut.tooLarge).toEqual([2]);
+  });
+
+  it("stops at the pages, the bytes and the time of one job", async () => {
+    const pages = await made(await pdfOf(5), {
+      ...source(),
+      bounds: { pages: 3 },
+    });
+    expect(pages.findings.made).toEqual([1, 2, 3]);
+    expect(pages.findings.leftOut.notReached).toEqual([4, 5]);
+
+    const one = (await made(await pdfOf(1), source())).output.byteLength;
+    const drawn = source();
+    const bytes = await made(await pdfOf(5), {
+      ...drawn,
+      bounds: { jobBytes: one * 2 + 1, pagesPerRun: 1 },
+    });
+    expect(bytes.findings.made).toEqual([1, 2]);
+    expect(bytes.findings.leftOut.notReached).toEqual([3, 4, 5]);
+    // The page that did not fit was drawn, the ones after it were not.
+    expect(drawn.runs).toEqual([[1], [2], [3]]);
+
+    let clock = 0;
+    const slow = source(() => {
+      clock += 400;
+      return DRAWING;
+    });
+    const time = await made(await pdfOf(5), {
+      open: slow.open,
+      now: () => clock,
+      bounds: { drawMs: 1000, runMs: 600, pagesPerRun: 1 },
+    });
+    expect(time.findings.made).toEqual([1, 2, 3]);
+    expect(time.findings.leftOut.notReached).toEqual([4, 5]);
+    // Each run gets its own time, the last one what the job has left.
+    expect(slow.times).toEqual([600, 600, 200]);
+  });
+
+  it("does not call a page slow that the job had no time for", async () => {
+    const { findings } = await made(await pdfOf(2), {
+      ...source((page) => (page === 2 ? "timeout" : DRAWING)),
+      now: () => 0,
+      bounds: { drawMs: 100, runMs: 600 },
+    });
+    expect(findings.leftOut).toMatchObject({ tooLarge: [], notReached: [2] });
+  });
+
+  it("does not write one page under two numbers when mutool counts fewer", async () => {
+    const drawn = source(() => DRAWING, 2);
+    const { findings } = await made(await pdfOf(4), drawn);
+    expect(findings.made).toEqual([1, 2]);
+    expect(findings.leftOut.unreadable).toEqual([3, 4]);
+    expect(drawn.runs).toHaveLength(1);
+  });
+});
+
+describe("no download", () => {
+  const refused = async (...args: Parameters<typeof run>) => {
+    const result = await run(...args);
+    return result.ok ? "delivered" : result.kind;
+  };
+
+  it("where there is no mutool", async () => {
+    expect(await run(await pdfOf(1), {})).toBe(SVG_UNSUPPORTED);
+  });
+
+  it("for a file that is no PDF, too large, or locked", async () => {
+    const { open, runs } = source();
+    expect(await refused(new Uint8Array([1, 2, 3]), { open })).toBe(
+      "unreadable",
+    );
+    expect(
+      await refused(await pdfOf(1), { open, limits: { maxInputBytes: 10 } }),
+    ).toBe("too_large");
+    expect(await refused(await locked(1, "secret"), { open })).toBe(
+      "password_protected",
+    );
+    expect(runs).toEqual([]);
+  });
+
+  it("but a PDF that opens without a password is drawn, unlocked", async () => {
+    const drawn = source();
+    let bytes: Uint8Array | undefined;
+    const pdf = await locked(3, "");
+    const { findings } = await made(pdf, {
+      open: (given, ...rest) => {
+        bytes = given;
+        return drawn.open(given, ...rest);
+      },
+    });
+    expect(findings.made).toEqual([1, 2, 3]);
+    expect(Buffer.from(bytes!).includes("/Encrypt")).toBe(false);
+    expect(Buffer.from(pdf).includes("/Encrypt")).toBe(true);
+  });
+
+  it("for pages the PDF does not have", async () => {
+    const result = await run(await pdfOf(4), source(), { pages: "3-7" });
+    expect(result).toMatchObject({ ok: false, kind: "bad_pages" });
+    expect(!result.ok && result.message).toContain("This PDF has 4 pages");
+  });
+
+  it("when every page was left out, with the reason", async () => {
+    const pdf = await pdfOf(2);
+    const message = async (end: PageOf) => {
+      const result = await run(pdf, source(end));
+      return result.ok ? "" : result.message;
+    };
+    expect(await message(() => null)).toMatch(/too large or too detailed/);
+    expect(await message(() => "failed")).toMatch(/could not be drawn/);
+    expect(
+      await run(pdf, { ...source(), now: () => 0, bounds: { drawMs: 0 } }),
+    ).toBe(SVG_TIMEOUT);
+  });
+
+  it("when mutool cannot be started, or the attempt lost its job", async () => {
+    const pdf = await pdfOf(1);
+    expect(
+      await run(pdf, { open: () => Promise.reject(new Error("ENOENT")) }),
+    ).toBe(SVG_FAILED);
+    const drawn = source();
+    const stop = new AbortController();
+    const stopped = run(
+      pdf,
+      {
+        open: async (...args) => {
+          stop.abort();
+          return drawn.open(...args);
+        },
+      },
+      {},
+      stop.signal,
+    );
+    await expect(stopped).rejects.toBeInstanceOf(AttemptAbortedError);
+    expect(drawn.closed()).toBe(1);
+  });
+});

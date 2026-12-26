@@ -267,13 +267,11 @@ describe("limits", () => {
       (_, i) =>
         `<g id="n${i}">${`<use xlink:href="#n${i + 1}"/>`.repeat(10)}</g>`,
     ).join("");
-    expect(
-      why(
-        page(
-          `<defs>${chain}<path id="n12" d="M0 0H9V9Z"/></defs><use xlink:href="#n0"/>`,
-        ),
-      ),
-    ).toBe("too_large");
+    // The last one draws, or is not there at all.
+    for (const end of ['<path id="n12" d="M0 0H9V9Z"/>', ""])
+      expect(
+        why(page(`<defs>${chain}${end}</defs><use xlink:href="#n0"/>`)),
+      ).toBe("too_large");
   });
 });
 
