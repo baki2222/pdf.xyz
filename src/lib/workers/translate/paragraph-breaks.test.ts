@@ -310,6 +310,10 @@ const REPLIES: Record<string, [reply: string, want: string]> = {
     "a\n3. x\n9) y\n10) z",
     "a\n\n3. x\n9) y\n10) z",
   ],
+  "dates under a heading are a list anyway": [
+    "# T\n3. a\n5. b",
+    "# T\n\n3. a\n5. b",
+  ],
   "a list from 1 is a list anyway": ["a\n1. x\n5. y", "a\n\n1. x\n5. y"],
   "a list indented by four": ["a\n    - x\n    - y", "a\n    - x\n    - y"],
   "a fence holding the other fence": [

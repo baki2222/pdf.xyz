@@ -328,9 +328,13 @@ describe("page markers through runTranslate, the ZIP and the render input", () =
       // Each page's body is its own sent text, line for line: nothing moved
       // across a page. INVERTED 2026-12-27: it was the sent text byte for
       // byte, which pinned a flow page's paragraphs to single line breaks
-      // that Markdown closes up (`./paragraph-breaks`).
+      // that Markdown closes up (`./paragraph-breaks`). The end of a line is
+      // left out: a table's rows carry Markdown's own break there, two spaces.
       const linesOf = (text: string) =>
-        text.split(NL).filter((line) => line.trim() !== "");
+        text
+          .split(NL)
+          .map((line) => line.trimEnd())
+          .filter((line) => line !== "");
       for (const part of echoPdf.inputs[0]!.parts)
         if (part.kind === "body")
           expect(linesOf(part.text)).toEqual(
