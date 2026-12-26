@@ -298,7 +298,7 @@ export function fontOf(name: string): Font {
   const known = FAMILIES[clean];
   const spaced = clean
     .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .replace(/([A-Z]{2,})([A-Z][a-z])/g, "$1 $2");
+    .replace(/([A-Z])([A-Z][a-z])/g, "$1 $2");
   const family = (known ? [known] : [...new Set([spaced, clean])])
     .filter((one) => one !== "")
     .map((one) => (/^[A-Za-z][A-Za-z -]*$/.test(one) ? one : `'${one}'`))
