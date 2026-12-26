@@ -501,14 +501,22 @@ export function documentFrame(
 /**
  * How wide a table may be, points, whose cells have `cell` of white on each
  * side: its text fills the text area and its borders stand out by that white,
- * as Word's own tables do, but not past the page's least margin.
+ * as Word's own tables do, but not past the page's least margin. Counted in
+ * the whole twips the page is written in: rounded once at the end, one table in
+ * a hundred was a twip too wide.
  */
-export const tableRoom = (margins: DocxMargins, width: number, cell: number) =>
-  width -
-  margins.left -
-  margins.right +
-  cell +
-  Math.min(cell, Math.max(0, margins.right - MIN_MARGIN));
+export function tableRoom(margins: DocxMargins, width: number, cell: number) {
+  const right = twips(margins.right);
+  const white = twips(cell);
+  return (
+    (twips(width) -
+      twips(margins.left) -
+      right +
+      white +
+      Math.min(white, Math.max(0, right - twips(MIN_MARGIN)))) /
+    TWIPS
+  );
+}
 
 /** A strip of the page paragraphs are measured in, poppler's frame. */
 interface Frame {
@@ -846,13 +854,20 @@ function placeProse(
     ((edge !== undefined && Math.abs(own - edge) <= SAME_EDGE) ||
       (edge !== undefined && full.length >= 2) ||
       full.length >= 4);
-  const inset = frame.right - own;
+  // Or most of them end at the frame's edge and the others hang a hyphen or a
+  // comma past it: then the longest line is not where it is set to.
+  const hung =
+    edge !== undefined &&
+    most(full.map((l) => l.x1)) <= edge + HANGS &&
+    full.filter((l) => l.x1 >= edge - SAME_EDGE).length >=
+      MOST_LINES * full.length;
+  const inset = frame.right - (block || !hung ? own : edge);
   return {
     ...(list && first < 0 ? markerGap(p, -first) : {}),
     ...across({
       left,
       first,
-      ...(block
+      ...(block || hung
         ? {
             align: "both",
             right: !frame.column && inset > 2 ? inset : 0,
@@ -925,17 +940,17 @@ function placeLine(from: number, width: number, ctx: PageContext): Across {
 }
 
 /** A list item of one line: its marker hangs, its text at the indent. */
-function placeItem(p: Measured, left: number, ctx: PageContext): Across {
+function placeItem(p: Measured, from: number, ctx: PageContext): Across {
+  const left = Math.max(0, from);
   const pieces = p.pieces[0]!;
-  const at = across({ left: Math.max(0, left) });
+  const at = across({ left });
   const hang = (pieces[1]?.box[0] ?? 0) - pieces[0]!.box[0];
   const set = setWidth(p, 0, p.lines[0]![0]!) * FIT;
-  if (left + set > ctx.area)
-    return placeLine(Math.max(0, left), set / FIT, ctx);
+  if (left + set > ctx.area) return placeLine(left, set / FIT, ctx);
   if (hang < 4 || hang > 48) return left < 2 ? {} : at;
   return {
     ...markerGap(p, hang),
-    ...across({ left: Math.max(0, left) + hang, first: -hang }),
+    ...across({ left: left + hang, first: -hang }),
   };
 }
 

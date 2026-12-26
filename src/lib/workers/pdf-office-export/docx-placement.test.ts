@@ -348,6 +348,19 @@ describe("a paragraph's place across the page", () => {
     expect(at[0]!.right! / 20).toBeGreaterThan(-(72 - 18));
   });
 
+  it("so does a list item of one line", () => {
+    const margins = { left: 90, right: 72, top: 60, bottom: 36 };
+    const line = `- ${RAGGED[0]!} it by the new sea`;
+    const width = wide(line);
+    for (const x of [60, 90]) {
+      const p = across(
+        place([prose(lineAt(line, x, 100))], { margins }).at[0]!,
+      );
+      expect(p.left, String(x)).toBeUndefined();
+      expect(p.right! / 20, String(x)).toBeLessThanOrEqual(595 - 162 - width);
+    }
+  });
+
   it("plain text at the margin gets neither indent nor alignment", () => {
     expect(across(between(text(160)))).toEqual({});
   });
@@ -463,6 +476,24 @@ describe("a paragraph's place across the page", () => {
     expect(sides(3.6)).toEqual([undefined, undefined, undefined]);
     // A hyphen hung in the margin by two points does not make it ragged.
     expect(sides(2)[2]).toBe("both");
+  });
+
+  it("a paragraph with a hyphen or a comma hung in the margin is justified like the others", () => {
+    // Programs that hang them do it by about two points. Until the review of
+    // 2026-12-26 one such line made its own paragraph ragged.
+    const set = (y: number, ...past: number[]) =>
+      prose(
+        ...past.map((by, k) => lineAt(RAGGED[k]!, L, y + 14 * k, R + by)),
+        lineAt("the end", L, y + 14 * past.length),
+      );
+    const sides = (by: number) =>
+      place([set(100, 0, by, 0), set(160, by, 0), set(220, 0, 0, 0)]).at.map(
+        (p) => p.align,
+      );
+    for (const by of [1.7, 2.3, 2.9])
+      expect(sides(by), String(by)).toEqual(["both", "both", "both"]);
+    // NEAR MISS: a line short of the edge by as much hangs from nothing.
+    expect(sides(-2.3)).toEqual([undefined, undefined, "both"]);
   });
 
   it("NEAR MISS: two-line paragraphs, each with a longest line, are ragged", () => {
@@ -694,6 +725,26 @@ describe("how wide a table may be", () => {
     expect(tableRoom(m(72), 595, 5.4)).toBeCloseTo(451 + 10.8, 6);
     expect(tableRoom(m(20), 595, 5.4)).toBeCloseTo(503 + 7.4, 6);
     expect(tableRoom(m(18), 595, 5.4)).toBeCloseTo(505 + 5.4, 6);
+  });
+});
+
+describe("a table that fills its room", () => {
+  it("is not a twip wider than the page's margins as they are written", () => {
+    // The writer rounds each side by itself.
+    const tw = (pt: number) => Math.round(pt * 20);
+    let cut = 0;
+    for (let k = 0; k < 400; k++) {
+      const [left, right] = [70 + k * 0.0137, 71 + k * 0.0091];
+      const width = 595 + k * 0.0233;
+      const m = { left, right, top: 60, bottom: 36 };
+      const written = tw(width) - tw(left) - tw(right) + 2 * tw(5.4);
+      const room = Math.floor(tableRoom(m, width, 5.4) * 20);
+      expect(room, `${left} ${right}`).toBeLessThanOrEqual(written);
+      expect(room).toBeGreaterThanOrEqual(written - 1);
+      if ((width - left - right + 10.8) * 20 >= written + 1) cut += 1;
+    }
+    // POSITIVE CONTROL: some of these sides do round to less.
+    expect(cut).toBeGreaterThan(0);
   });
 });
 
