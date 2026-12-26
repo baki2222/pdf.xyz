@@ -154,6 +154,8 @@ export interface TextShow {
   tr: number;
   ctm: Mat;
   fill: FillState;
+  /** How opaque it is painted, 0 to 1. Null under a soft mask or a blend mode. */
+  alpha: number | null;
   /** `"`'s two numbers, as written. */
   quoteArgs?: [number, number];
 }
@@ -212,9 +214,22 @@ function seenAs(unicode: string): "plain" | "space" | "mark" | "skipped" {
   return space ? "space" : mark ? "mark" : format ? "skipped" : "plain";
 }
 
+/** What `gs` operators say about seeing through what is painted. */
+interface Opacity {
+  /** That of the transparency groups the stream is drawn in. */
+  group: number;
+  /** /ca. */
+  fill: number;
+  /** A soft mask or a blend mode, here or round the stream. */
+  masked: boolean;
+  blended: boolean;
+}
+const OPAQUE: Opacity = { group: 1, fill: 1, masked: false, blended: false };
+
 interface GState {
   ctm: Mat;
   fill: FillState;
+  opacity: Opacity;
   font: FontInfo | null;
   fs: number;
   tc: number;
@@ -255,6 +270,19 @@ function deviceHex(space: string, values: number[]): string | null {
 export const MAX_FORM_DEPTH = 1;
 
 /**
+ * What an analysis may still cost, over a page and all the forms it draws: an
+ * operator is one, a byte of shown text four. With none, it is not counted.
+ */
+export interface PageBudget {
+  left: number;
+}
+
+function spend(budget: PageBudget, cost: number): void {
+  budget.left -= cost;
+  if (budget.left < 0) throw new RangeError("The page is too large to analyse");
+}
+
+/**
  * Interpret `bytes` with `resources`, starting from `baseCtm`. Forms are
  * followed to {@link MAX_FORM_DEPTH}.
  */
@@ -265,9 +293,12 @@ export function analyzeStream(
   resources: PDFDict | undefined,
   baseCtm: Mat = IDENTITY,
   depth = 0,
+  opacity: Opacity = OPAQUE,
+  budget?: PageBudget,
 ): StreamAnalysis {
   const { PDFDict, PDFName, PDFStream, PDFArray, PDFNumber, PDFRef } = lib;
   const ops = parseContent(bytes);
+  if (budget) spend(budget, ops.length);
   const out: StreamAnalysis = {
     bytes,
     ops,
@@ -292,6 +323,7 @@ export function analyzeStream(
   let gs: GState = {
     ctm: baseCtm,
     fill: BLACK,
+    opacity,
     font: null,
     fs: 0,
     tc: 0,
@@ -426,6 +458,7 @@ export function analyzeStream(
       if (!isStr(el)) continue;
       const from = glyphs.length;
       const b = el.bytes;
+      if (budget) spend(budget, b.length * 4);
       for (let i = 0; i < b.length;) {
         const len = font ? Math.max(1, font.codeLength(b, i)) : 1;
         const codeBytes = Array.from(b.subarray(i, i + len));
@@ -485,6 +518,10 @@ export function analyzeStream(
       tr: gs.tr,
       ctm: gs.ctm,
       fill: gs.fill,
+      alpha:
+        gs.opacity.masked || gs.opacity.blended
+          ? null
+          : gs.opacity.group * gs.opacity.fill,
       ...(quoteArgs ? { quoteArgs } : {}),
     });
   };
@@ -512,8 +549,24 @@ export function analyzeStream(
       case "gs": {
         const n = a[a.length - 1];
         const state = isName(n) && lookup(gStates?.get(PDFName.of(n.v)));
-        const set =
-          state instanceof PDFDict && lookup(state.get(PDFName.of("Font")));
+        if (!(state instanceof PDFDict)) break;
+        const said = (key: string) => lookup(state.get(PDFName.of(key)));
+        const ca = said("ca");
+        const mask = said("SMask");
+        const modes = said("BM");
+        const mode = modes instanceof PDFArray ? lookup(modes.get(0)) : modes;
+        gs = {
+          ...gs,
+          opacity: {
+            ...gs.opacity,
+            ...(ca instanceof PDFNumber ? { fill: ca.asNumber() } : {}),
+            ...(mask ? { masked: mask !== PDFName.of("None") } : {}),
+            ...(mode
+              ? { blended: !/^\/(Normal|Compatible)$/.test(String(mode)) }
+              : {}),
+          },
+        };
+        const set = said("Font");
         if (!(set instanceof PDFArray)) break;
         endItem();
         const size = lookup(set.get(1));
@@ -699,6 +752,8 @@ export function analyzeStream(
           let analysis: StreamAnalysis | null = null;
           if (depth < MAX_FORM_DEPTH) {
             const res = lookup(x.dict.get(PDFName.of("Resources")));
+            const { group, fill, masked, blended } = gs.opacity;
+            const isGroup = x.dict.has(PDFName.of("Group"));
             analysis = analyzeStream(
               lib,
               context,
@@ -706,6 +761,10 @@ export function analyzeStream(
               res instanceof PDFDict ? res : resources,
               formCtm,
               depth + 1,
+              isGroup
+                ? { group: group * fill, fill: 1, masked, blended }
+                : gs.opacity,
+              budget,
             );
           }
           out.forms.push({
@@ -727,8 +786,8 @@ export function analyzeStream(
   return out;
 }
 
-/** Only marks: "ָ" or "̂", but not "לֹ", which is a letter with one. */
-const ONLY_MARKS = /^\p{Mn}+$/u;
+/** Not only marks, as "ָ" or "̂" is: "לֹ" is a letter with one. */
+const MORE_THAN_MARKS = /^$|\P{Mn}/u;
 const LEFTWARDS =
   /^[\p{Script_Extensions=Hebrew}\p{Script_Extensions=Arabic}]/u;
 /** How many glyphs before or after its letter a mark is looked for. */
@@ -747,7 +806,8 @@ const NEAR = 6;
 function hangMarks(shows: readonly TextShow[]): void {
   const glyphs = shows.flatMap((s) => s.glyphs.map((g) => ({ g, s })));
   glyphs.forEach(({ g: mark, s: { ctm } }, i) => {
-    if (mark.seen.goes !== "no width" || !ONLY_MARKS.test(mark.unicode)) return;
+    if (mark.seen.goes !== "no width" || MORE_THAN_MARKS.test(mark.unicode))
+      return;
     const leftwards = LEFTWARDS.test(mark.unicode);
     const places = [{ x: mark.cx, y: mark.cy }];
     if (!leftwards) places.push(apply(mul(mark.tm, ctm), 0, 0));
@@ -808,9 +868,23 @@ export function pageContent(
 }
 
 /** Analyse a whole page from its content streams. */
-export function analyzePage(lib: PdfLibModule, page: PDFPage): StreamAnalysis {
+export function analyzePage(
+  lib: PdfLibModule,
+  page: PDFPage,
+  budget?: PageBudget,
+): StreamAnalysis {
   const { bytes, resources } = pageContent(lib, page);
-  return analyzeStream(lib, page.doc.context, bytes, resources);
+  const { context } = page.doc;
+  return analyzeStream(
+    lib,
+    context,
+    bytes,
+    resources,
+    IDENTITY,
+    0,
+    OPAQUE,
+    budget,
+  );
 }
 
 /** Where a glyph lives: the stream (page or form) and its show. */

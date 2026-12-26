@@ -3,7 +3,11 @@
 import type { PdfPermissions } from "@/lib/jobs/pdf-permissions";
 import { readFileBytes } from "@/lib/pdf/browser";
 import { GRAYSCALE_PASSWORD_LABEL } from "@/lib/pdf/grayscale-password-label";
-import { PasswordField, withheldWords } from "./password-field";
+import {
+  PasswordField,
+  withheldWords,
+  type FieldShown,
+} from "./password-field";
 import type { LoadedPdf } from "./use-single-pdf";
 
 /**
@@ -58,7 +62,10 @@ export function GrayscalePassword({
   opensWithoutPassword?: boolean;
   onOpened: (pdf: LoadedPdf) => void;
 }) {
-  const check = async (typed: string): Promise<string | null> => {
+  const check = async (
+    typed: string,
+    shown: FieldShown,
+  ): Promise<string | null> => {
     try {
       const [{ unlockForGrayscale }, bytes] = await Promise.all([
         import("./grayscale-unlock"),
@@ -66,7 +73,7 @@ export function GrayscalePassword({
       ]);
       const result = await unlockForGrayscale(file, bytes, typed);
       if (result.kind === "opened") {
-        onOpened(result.pdf);
+        if (shown.current) onOpened(result.pdf);
         return null;
       }
       return result.kind === "wrong-password"

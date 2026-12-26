@@ -109,6 +109,10 @@ export interface TextEdit {
    * with the text, as one step.
    */
   at?: { x: number; y: number };
+  /** A paragraph: `text` in its lines, as the session laid them out. */
+  laid?: TextEditObject;
+  /** A paragraph: the edits of single lines whose words are in it now. */
+  replaces?: string[];
 }
 
 export interface Defaults {
@@ -315,6 +319,10 @@ export function hasEdits(state: EditorState, pageCount: number): boolean {
   );
 }
 
+/** The state as it would be if what is being typed were finished now. */
+export const withTyped = (state: EditorState): EditorState =>
+  state.editing ? finishEdit(state) : state;
+
 export type EditorAction =
   | { type: "commit"; command: Command; select?: string[]; say?: string }
   | { type: "undo" }
@@ -323,7 +331,14 @@ export type EditorAction =
   | { type: "tool"; tool: Tool }
   | { type: "preview"; objects: Record<string, EditorObject> | null }
   | { type: "startEdit"; edit: TextEdit }
-  | { type: "editText"; text: string; at?: { x: number; y: number } }
+  | {
+      type: "editText";
+      text: string;
+      at?: { x: number; y: number };
+      laid?: TextEditObject;
+    }
+  /** Paragraphs laid out again, their font having come: not an undo step. */
+  | { type: "relaid"; edits: TextEditObject[] }
   | { type: "endEdit" }
   | { type: "pending"; pending: Pending | null }
   | { type: "defaults"; patch: Partial<Defaults> }
@@ -350,7 +365,9 @@ function finishEdit(state: EditorState): EditorState {
   const edit = state.editing;
   if (!edit) return state;
   if (edit.base.kind === "textedit")
-    return finishRetext(state, edit, edit.base);
+    return edit.base.paragraph
+      ? finishParagraph(state, edit, edit.base)
+      : finishRetext(state, edit, edit.base);
   const empty = edit.text.trim().length === 0;
   const current = state.objects.find((o) => o.id === edit.id) as
     TextBoxObject | NoteObject | undefined;
@@ -489,6 +506,81 @@ function finishRetext(
   };
 }
 
+/** Does the edit leave every line of the page as it is? */
+export const changesNothing = ({ text, original, paragraph }: TextEditObject) =>
+  text === original ||
+  (paragraph !== undefined &&
+    paragraph.gone.length === 0 &&
+    paragraph.lines.length === paragraph.kept);
+
+const PARAGRAPH_WARNINGS = {
+  "over text": " It runs over the text below it.",
+  "off the page": " It runs off the page: make it shorter before you apply.",
+};
+
+/**
+ * Finish retyping a paragraph. One command, so one undo: a new edit also takes
+ * the place of the edits of single lines whose words went into it.
+ */
+function finishParagraph(
+  state: EditorState,
+  edit: TextEdit,
+  base: TextEditObject,
+): EditorState {
+  const next: EditorState = { ...state, editing: null };
+  const after = edit.laid;
+  if (!after || after.text === base.text) return next;
+  const { objects } = state;
+  const current = objects.find((o) => o.id === edit.id) ?? null;
+  const back = changesNothing(after);
+  const lines = edit.isNew
+    ? objects.filter((o) => edit.replaces?.includes(o.id))
+    : [];
+  const changes: Command["changes"] = lines
+    .map((o) => ({
+      id: o.id,
+      before: o,
+      after: null,
+      at: objects.indexOf(o),
+    }))
+    .reverse();
+  if (current || !back)
+    changes.push({
+      id: edit.id,
+      before: current,
+      after: back ? null : after,
+      at: current ? objects.indexOf(current) : objects.length - lines.length,
+    });
+  if (changes.length === 0) return next;
+  const words = after.text.trim().length > 0;
+  const done = commit(next.objects, next.history, {
+    label: back
+      ? "Restore paragraph"
+      : words
+        ? "Edit paragraph"
+        : "Delete paragraph",
+    changes,
+  });
+  const { warning, face } = after.paragraph!;
+  const refused =
+    face.kind === "refused"
+      ? ` It can't be written: ${face.label}. Change it before you apply.`
+      : "";
+  return {
+    ...next,
+    ...done,
+    selected: back ? [] : [edit.id],
+    said: say(
+      state,
+      back
+        ? "Original paragraph restored"
+        : words
+          ? `Paragraph edited.${refused}${warning ? PARAGRAPH_WARNINGS[warning] : ""}`
+          : "Paragraph deleted",
+    ),
+  };
+}
+
 export function editorReducer(
   state: EditorState,
   action: EditorAction,
@@ -607,9 +699,17 @@ export function editorReducer(
               ...state.editing,
               text: action.text,
               ...(action.at ? { at: action.at } : {}),
+              ...(action.laid ? { laid: action.laid } : {}),
             },
           }
         : state;
+    case "relaid": {
+      const edits = new Map(action.edits.map((e) => [e.id, e]));
+      return {
+        ...state,
+        objects: state.objects.map((o) => edits.get(o.id) ?? o),
+      };
+    }
     case "endEdit":
       return finishEdit(state);
     case "pending":

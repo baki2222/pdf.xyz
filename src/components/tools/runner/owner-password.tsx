@@ -13,7 +13,11 @@ import {
   OWNER_PASSWORD_LABEL,
   type OwnerPasswordTool,
 } from "@/lib/pdf/owner-password-copy";
-import { PasswordField, withheldWords } from "./password-field";
+import {
+  PasswordField,
+  withheldWords,
+  type FieldShown,
+} from "./password-field";
 import { ErrorNote } from "./runner-kit";
 import type { OwnerOpened } from "./owner-unlock";
 
@@ -146,12 +150,16 @@ export function OwnerPasswordField({
   /** Rotate PDF and Extract Images: the one grant they need (`openForCopy`). */
   grant?: ToolGrant;
   /**
-   * The file opened: the runner reads its page board and takes it. A
-   * rejection is said as {@link OWNER_UNSUPPORTED}.
+   * The file opened: the runner reads its page board and takes it, if the
+   * field is still `shown` by then. A rejection is said as
+   * {@link OWNER_UNSUPPORTED}.
    */
-  onOpened: (opened: OwnerOpened) => Promise<void>;
+  onOpened: (opened: OwnerOpened, shown: FieldShown) => Promise<void>;
 }) {
-  const check = async (typed: string): Promise<string | null> => {
+  const check = async (
+    typed: string,
+    shown: FieldShown,
+  ): Promise<string | null> => {
     try {
       const [{ unlockWithOwnerPassword }, bytes] = await Promise.all([
         import("./owner-unlock"),
@@ -159,7 +167,7 @@ export function OwnerPasswordField({
       ]);
       const result = await unlockWithOwnerPassword(file, bytes, typed, grant);
       if (result.kind === "opened") {
-        await onOpened(result.opened);
+        await onOpened(result.opened, shown);
         return null;
       }
       return result.kind === "wrong-password"
@@ -212,7 +220,7 @@ export function OwnerRefusal({
    * carried a file to Unlock PDF.
    */
   cause?: RemedyInput;
-  onOpened: (opened: OwnerOpened) => Promise<void>;
+  onOpened: (opened: OwnerOpened, shown: FieldShown) => Promise<void>;
   /** Merge PDF: take the refused file off the page. */
   onDismiss?: () => void;
 }) {

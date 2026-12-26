@@ -612,7 +612,8 @@ const BANGLA_PDF_SENTENCE = pairGetsReflowedPdf()
  * reads 116: vowel signs in drawn order or lost, parts of joined letters
  * lost, and stray spaces inside words (19 of 27 words wrong). Hence "may
  * not be exact" and "some PDF viewers". `bangla-guides.test.ts` re-reads the
- * fixture and turns red the day pdf.js gets it right, and holds the fixture
+ * fixture and turns red the day pdf.js gets it right by itself (pdf.xyz's own
+ * tools read the /ActualText since 2026-12-26; other viewers need not), and holds the fixture
  * to an age limit, so this caveat is not left standing.
  */
 const BANGLA_PDF_COPY_SENTENCE = pairGetsReflowedPdf()
@@ -1801,7 +1802,7 @@ export const guides: Guide[] = [
     intro: [
       "To add text to a PDF, open the Edit PDF tool, add your file, choose Text, click on the page where the words should go and type. Pictures, signatures, rectangles, ellipses, lines, arrows, whiteout, highlights, freehand drawing and notes go on the same way: pick the tool, click or drag on the page. When everything is in place, press Apply & download.",
       "Edit PDF runs entirely in your browser, so your PDF stays on your device and no account is needed. New content is written into the page as real text, shapes, and images, and the original pages are kept as they are rather than turned into pictures, so their own text stays selectable.",
-      `One thing to know before you start: Edit PDF adds new content on top of the page, and its Edit text tool retypes the file's own text one line at a time. It does not reflow whole paragraphs. Each PDF can be up to ${ceilingMb("edit-pdf")} MB.`,
+      `One thing to know before you start: Edit PDF adds new content on top of the page, and its Edit text tool retypes the file's own text, by the line or by the paragraph. Text below a retyped paragraph does not move. Each PDF can be up to ${ceilingMb("edit-pdf")} MB.`,
     ],
     steps: [
       "Open the Edit PDF tool.",
@@ -1825,7 +1826,7 @@ export const guides: Guide[] = [
         id: "what-it-changes",
         heading: "What Edit PDF changes, and what it leaves alone",
         body: [
-          "Edit PDF adds, and with Edit text it retypes the PDF's own text a line at a time: a line you retype is removed from the page and written anew, and everything you did not touch stays exactly where it is. It does not reflow a paragraph. The pages are kept, not redrawn, so the original text stays selectable just as it was.",
+          "Edit PDF adds, and with Edit text it retypes the PDF's own text, by the line or by the paragraph: what you retype is removed from the page and written anew, and everything you did not touch stays exactly where it is. A retyped paragraph wraps inside its own width; the text below it does not move. The pages are kept, not redrawn, so the original text stays selectable just as it was.",
           "When you apply your edits, text, pictures, shapes and marks are written into the page itself. In the downloaded file they are part of the page, not a comment or a separate object that someone can move or delete in their PDF viewer. Links and form fields are the exception: they are saved as real links and fillable fields, so a reader can click and fill them.",
           "Highlights, drawings, notes, shapes and lines can be the exception too: choose Save markups as comments beside Apply & download, and each is saved as a standard PDF annotation that other PDF apps list as a comment and let you select, edit or delete. Whiteout and redaction are always written into the page, because a cover saved as a comment could simply be deleted.",
           "The page list beside the pages turns, inserts, deletes and reorders pages; everything placed on a page moves with it. Pages you do not change there keep their order, size and rotation.",
@@ -1838,7 +1839,7 @@ export const guides: Guide[] = [
         id: "changing-existing-text",
         heading: "Changing the text that is already there",
         body: [
-          `To rework the wording itself, convert the file with ${nameOf("pdf-to-word")}: it exports the PDF's selectable text as an editable Word document, in reading order, each word keeping its bold, italics, size and colour where our reader matches it, with each picture between the paragraphs. Drawn lines, shading and columns side by side are not recreated, words are set in standard Office fonts, and only a table with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look. The letters of a table too wide for the Word page can come out smaller.`,
+          `To fix a line or a paragraph, use Edit text. To rework the whole document, convert the file with ${nameOf("pdf-to-word")}: it exports the PDF's selectable text as an editable Word document, in reading order, each word keeping its bold, italics, size and colour where our reader matches it, with each picture between the paragraphs. Drawn lines, shading and columns side by side are not recreated, words are set in standard Office fonts, and only a table with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look. The letters of a table too wide for the Word page can come out smaller.`,
         ],
       },
       {
@@ -1863,7 +1864,7 @@ export const guides: Guide[] = [
     faq: [
       {
         question: "Can I change the existing text in my PDF?",
-        answer: `Yes, a line at a time. In ${nameOf("edit-pdf")}, choose Edit text, click a line and retype it: the old words are removed from the file and yours are written where they stood. A scanned page has no text to edit, and the invisible text ${nameOf("ocr-pdf")} adds is not offered either: to change a scan's words, use ${nameOf("pdf-to-word")} with “Recognise text in scans (OCR)”. To rework whole paragraphs, convert the file with ${nameOf("pdf-to-word")}. A whiteout box only hides something; if the information must really be gone, draw a Redact box, or use ${nameOf("redact-pdf")}.`,
+        answer: `Yes, by the line or by the paragraph. In ${nameOf("edit-pdf")}, choose Edit text, click a line and retype it, or choose Paragraph to retype one that gets a solid outline, which is plain left-aligned text in one style: the old words are removed from the file and yours are written where they stood. A scanned page has no text to edit, and the invisible text ${nameOf("ocr-pdf")} adds is not offered either: to change a scan's words, use ${nameOf("pdf-to-word")} with “Recognise text in scans (OCR)”. To rework a whole document, convert the file with ${nameOf("pdf-to-word")}. A whiteout box only hides something; if the information must really be gone, draw a Redact box, or use ${nameOf("redact-pdf")}.`,
       },
       {
         question: "Can I add an image or a logo to a PDF?",
@@ -3106,11 +3107,12 @@ export const guides: Guide[] = [
     slug: "how-to-edit-text-in-a-pdf",
     title: "How to edit the existing text in a PDF",
     description:
-      "Retype a line of a PDF's own text, or find and replace words on every page, in your browser. The old words are removed from the file, not covered up.",
+      "Retype a line or a paragraph of a PDF, or find and replace words on every page, in your browser. The old words are removed from the file, not covered up.",
     tools: ["edit-pdf", "pdf-to-word", "ocr-pdf"],
     keywords: [
       "how to edit text in a pdf",
       "edit pdf text",
+      "edit a paragraph in a pdf",
       "change text in pdf",
       "find and replace in pdf",
       "replace a word in a pdf",
@@ -3119,12 +3121,12 @@ export const guides: Guide[] = [
     intro: [
       `To edit the text in a PDF, open ${nameOf("edit-pdf")}, add your file, choose Edit text and click the line you want to change. Retype it, press Apply & download, and the old words are removed from the page and yours are written where they stood.`,
       "To change the same word or name everywhere at once, use Find & replace (Ctrl+F): it searches the text of every page and replaces through the same edit, so the old words leave the file rather than being hidden under a box.",
-      `${nameOf("edit-pdf")} runs in your browser tab, so your PDF stays on your device and there is no account to create. Files up to ${ceilingMb("edit-pdf")} MB open. Edit text changes one line at a time and does not reflow a paragraph; for rewriting whole paragraphs, ${nameOf("pdf-to-word")} is the better tool.`,
+      `${nameOf("edit-pdf")} runs in your browser tab, so your PDF stays on your device and there is no account to create. Files up to ${ceilingMb("edit-pdf")} MB open. Edit text changes one line at a time, or one paragraph at a time when you choose Paragraph; for rewriting a whole document, ${nameOf("pdf-to-word")} is the better tool.`,
     ],
     steps: [
       `Open the ${nameOf("edit-pdf")} tool and add your PDF. Its pages appear in your browser, and the file stays on your device.`,
       "Choose Edit text in the toolbar. The PDF's own text is outlined on the page.",
-      "Click the line you want to change and retype it. While you type, the editor names the font your words will be written in.",
+      "Click the line you want to change and retype it. To retype a paragraph, choose Paragraph above the pages, or above the toolbar on a phone, and click one with a solid outline. While you type, the editor names the font your words will be written in.",
       "To change a word everywhere, open Find & replace with Ctrl+F, type the words in Find and the new ones in Replace with, then press Replace or Replace all.",
       "Press Apply & download. The edited copy downloads with -edited before the .pdf.",
     ],
@@ -3133,9 +3135,19 @@ export const guides: Guide[] = [
         id: "what-edit-text-changes",
         heading: "What Edit text changes in the file",
         body: [
-          "Edit text works on the text the PDF really contains. When you apply, the line you retyped is taken out of the page's content and your words are drawn where the line began, so a search or a copy of the saved file finds the new words, not the old ones. Text you did not touch stays as it was, and stays selectable.",
-          "Your words are set in the line's own font when that font can write every character you typed. When it cannot, the closest standard font is used instead, or a Noto font for other alphabets, and the editor tells you which one while you type, so a changed line can look slightly different from its neighbours.",
-          "A retyped line stays one line. Edit text does not reflow a paragraph, so a much longer replacement does not push the lines below it down; keep a replacement close to the length of what it replaces, or split the change across lines.",
+          "Edit text works on the text the PDF really contains. When you apply, the line or paragraph you retyped is taken out of the page's content and your words are drawn where it began, so a search or a copy of the saved file finds the new words, not the old ones. Text you did not touch stays as it was, and stays selectable.",
+          "Your words are set in the text's own font when that font can write every character you typed. When it cannot, the closest standard font is used instead, or a Noto font for other alphabets, and the editor tells you which one while you type, so changed text can look slightly different from its neighbours.",
+          "A retyped line stays one line, so keep it close to the length of what it replaces, or retype the paragraph instead.",
+        ],
+      },
+      {
+        id: "retype-a-paragraph",
+        heading: "Retyping a whole paragraph",
+        body: [
+          "With Edit text chosen, switch from Line to Paragraph. Paragraphs that can be retyped as a whole get a solid outline. Click one, and all of its text opens in a box as wide as the paragraph is. Your text wraps inside that width; Enter starts a new line, and Esc or a click outside the box finishes. The lines you then see on the page break where the lines of the saved file break.",
+          "The lines above the first one that changes are left as they are in the file. From there on the paragraph is written anew. If its own font can't write everything you typed, all of those new lines are set in the closest standard font, or a Noto font for other alphabets. A paragraph that is only partly in such a font, or that had one line changed by itself, may not be offered whole when you open the saved file again. Its lines still are.",
+          "The text below does not move. A paragraph that gets longer uses the free space under it, and the editor warns you when it runs over the text below. A paragraph that would run off the page is refused when you apply, until you make it shorter.",
+          "Only plain left-aligned paragraphs in one style, one size and one colour can be retyped as a whole. A justified or centred paragraph, a list item, and a paragraph with an indented first line, a line that ends in a hyphen, a bold word or a link in it keep the dashed outlines of their lines. So does a paragraph where the editor can't be sure which lines belong to it. You retype those lines one by one.",
         ],
       },
       {
@@ -3182,7 +3194,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-29",
-    updated: "2026-12-23",
+    updated: "2026-12-26",
   },
   {
     slug: "how-to-add-a-watermark-to-a-pdf",
@@ -5113,7 +5125,7 @@ export const guides: Guide[] = [
       "copy bangla text from pdf",
     ],
     intro: [
-      `To get the text out of a Bangla PDF, first check what kind of PDF it is: open it in a PDF viewer, select a few words and paste them somewhere. If they paste as Bangla letters, the text is stored in the file, and ${nameOf("pdf-to-text")} can save it as a .txt file in your browser, but read the result: with Bangla, vowel signs often come out in the wrong order and joined letters can go missing, and then making the pages pictures and reading them with OCR works better. If nothing can be selected, the pages are scans, and ${nameOf("ocr-pdf")} reads the letters with ${BANGLA_SCAN_PACK.label} OCR. If they paste as Latin letters, the PDF uses an older Bangla font, and the last section of this guide is for you.`,
+      `To get the text out of a Bangla PDF, first check what kind of PDF it is: open it in a PDF viewer, select a few words and paste them somewhere. If they paste as Bangla letters, the text is stored in the file, and ${nameOf("pdf-to-text")} can save it as a .txt file in your browser. A PDF saved from Chrome says what its joined letters are, and they come out as you read them. Other PDFs may not, so read the result: vowel signs can come out in the wrong order and joined letters can go missing, and then making the pages pictures and reading them with OCR works better. If nothing can be selected, the pages are scans, and ${nameOf("ocr-pdf")} reads the letters with ${BANGLA_SCAN_PACK.label} OCR. If they paste as Latin letters, the PDF uses an older Bangla font, and the last section of this guide is for you.`,
       `${nameOf("pdf-to-text")} reads the PDF in your browser tab, so the file stays on your device. ${nameOf("ocr-pdf")} runs on our secure server rather than in your browser, because the recognition engine does: the file travels over an encrypted connection and is deleted when the job ends.`,
     ],
     steps: [
@@ -5129,7 +5141,7 @@ export const guides: Guide[] = [
         heading: "When the Bangla words can be selected",
         body: [
           `${nameOf("pdf-to-text")} takes out the text the PDF stores, in your browser, and saves it as a UTF-8 .txt file. It has no settings. A line break is made where the text drops down the page, and pages are separated by a blank line; fonts, pictures and table lines are left behind.`,
-          `With Bangla, read the preview before you download. Many Bangla PDFs, including ones saved from a web browser, store letters in the order they are drawn rather than the order they are read, so a vowel sign can come out in the wrong order, before or after the wrong letter, and a joined letter can come out missing. When the PDF has no letter stored for a mark, the result says some letters could not be read. If the text is jumbled, make the pages pictures and read them with OCR, as the last section describes; the OCR text is in reading order, though a small mark can still be dropped.`,
+          `With Bangla, read the preview before you download. A PDF stores letters as shapes in the order they are drawn, which is not always the order they are read. Chrome also writes down what each joined letter is, and then the text comes out in reading order. When a PDF does not say it, a vowel sign can come out in the wrong order, before or after the wrong letter, and a joined letter can come out missing. When the PDF has no letter stored for a mark, the result says some letters could not be read. If the text is jumbled, make the pages pictures and read them with OCR, as the last section describes; the OCR text is in reading order, though a small mark can still be dropped.`,
           `If a page or two give nothing, a note names them: those pages are scans inside an otherwise typed PDF, and ${nameOf("ocr-pdf")} can read them.`,
           "To see the Bangla in the .txt file, open it in an editor such as Notepad or TextEdit. If the letters show as empty boxes, no Bengali font is installed on that computer. The boxes come from the missing font, and they say nothing about whether the letters came out in the right order.",
         ],
@@ -5172,7 +5184,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-11-29",
-    updated: "2026-11-29",
+    updated: "2026-12-26",
   },
   {
     slug: "how-to-convert-excel-to-pdf",

@@ -286,6 +286,7 @@ export const GUIDE_META: readonly GuideMeta[] = [
     keywords: [
       "how to edit text in a pdf",
       "edit pdf text",
+      "edit a paragraph in a pdf",
       "change text in pdf",
       "find and replace in pdf",
       "replace a word in a pdf",

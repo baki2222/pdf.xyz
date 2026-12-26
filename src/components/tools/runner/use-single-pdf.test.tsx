@@ -133,4 +133,14 @@ describe("the key of an open file's editor", () => {
     }
     expect(keys[0]).not.toBe(keys[1]);
   });
+
+  it("and the password field's, for each file refused", () => {
+    const refusal = () => ({
+      message: "This PDF is encrypted.",
+      file: new File(["x"], "contract.pdf", { lastModified: 1000 }),
+    });
+    const [one, two] = [refusal(), refusal()];
+    expect(editorKey(one)).toBe(editorKey(one));
+    expect(editorKey(one)).not.toBe(editorKey(two));
+  });
 });

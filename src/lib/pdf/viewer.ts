@@ -12,6 +12,8 @@ import {
 import { safeExternalHref, walkOutline } from "./viewer-links";
 import { KEPT_IMAGE_PIXELS, pageKeeper } from "./kept-pages";
 import type { SearchItem } from "./viewer-search";
+import { namedLettersOf } from "./shaped-text";
+import type { TextItemLike } from "./text";
 
 /**
  * pdf.js, held open for the PDF Viewer: one parse, then any page drawn on
@@ -352,11 +354,18 @@ export async function openViewerPdf(
 
   type RawText = PdfjsTextContent | "unread" | null;
   const texts = new Map<number, Promise<RawText>>();
+  const namedLetters = namedLettersOf(bytes);
   const rawText = (index: number): Promise<RawText> => {
     let text = texts.get(index);
     if (!text) {
       text = getPage(index)
-        .then((page) => page.getTextContent() as Promise<PdfjsTextContent>)
+        .then(async (page) => {
+          const content = (await page.getTextContent()) as PdfjsTextContent;
+          // The letters the file names, so that they are found and copied.
+          const drawn = content.items as TextItemLike[];
+          const named = await namedLetters(page, index + 1, drawn);
+          return named ? { ...content, items: named.items } : content;
+        })
         .catch((err: unknown) => {
           if (!guard.isPartMissing(err)) return null;
           // Not kept: the part may load the next time the text is wanted.

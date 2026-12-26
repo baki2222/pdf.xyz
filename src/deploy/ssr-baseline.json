@@ -5211,7 +5211,7 @@
     },
     "guides/how-to-edit-text-in-a-pdf.html": {
       "title": "How to edit the existing text in a PDF — pdf.xyz",
-      "description": "Retype a line of a PDF's own text, or find and replace words on every page, in your browser. The old words are removed from the file, not covered up.",
+      "description": "Retype a line or a paragraph of a PDF, or find and replace words on every page, in your browser. The old words are removed from the file, not covered up.",
       "canonical": "https://pdf.xyz/guides/how-to-edit-text-in-a-pdf",
       "robots": "index, follow",
       "h1": ["How to edit the existing text in a PDF"],
@@ -5219,6 +5219,7 @@
         "Common questions",
         "Find and replace across every page",
         "Related guides",
+        "Retyping a whole paragraph",
         "Scans and text it cannot edit",
         "Step by step",
         "Tools used in this guide",

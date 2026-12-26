@@ -1,11 +1,13 @@
 // @vitest-environment node
 // @native-canvas
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { PDFJS_DOCUMENT_DEFAULTS } from "./wasm-assets";
 import { UNREADABLE_PDF_MESSAGE } from "./engine-errors";
 import { PDF_NESTED_TOO_DEEPLY_MESSAGE } from "./pdfjs-guard";
 import { VIEWER_MAX_TEXT_ITEMS } from "./viewer-geometry";
 import { findInItems, viewerSearchPattern } from "./viewer-search";
+import printed from "@/tests/fixtures/named-letters/lines.json";
 import { openViewerPdf, viewerPdfjs } from "./viewer";
 import { imageHugeDimsPdf } from "@/tests/hostile/conversion-out.fixtures";
 import {
@@ -57,6 +59,28 @@ async function withSpy<T>(
 }
 
 describe("openViewerPdf reads what the viewer shows", () => {
+  it("Bengali from Chrome: every printed word is found, and nothing where there is none", async () => {
+    // Until 2026-12-26 the viewer searched pdf.js's own text, where a joined
+    // letter is missing and a vowel sign stands before its letter.
+    const doc = await openViewerPdf(
+      new Uint8Array(
+        readFileSync("src/tests/fixtures/named-letters/bengali.pdf"),
+      ),
+    );
+    try {
+      const { items } = await doc.text(0);
+      const found = (word: string) =>
+        findInItems(items, viewerSearchPattern(word, { matchCase: true })!)
+          .length;
+      const words = printed.bengali.join(" ").split(" ");
+      expect(words.length).toBeGreaterThan(30);
+      expect(words.filter((word) => found(word) === 0)).toEqual([]);
+      expect(found("মূর্তি")).toBe(0);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
   it("a multi-page PDF: count, sizes, text, links (the script link dropped) and bookmarks", async () => {
     const doc = await openViewerPdf(viewerProofPdf());
     try {

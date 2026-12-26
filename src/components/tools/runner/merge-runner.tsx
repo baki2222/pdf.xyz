@@ -155,6 +155,11 @@ const OwnerOpenedNote = dynamic(
 export function MergeRunner() {
   const [items, setItems] = useState<MergeItem[]>([]);
   const [rejections, setRejections] = useState<Rejection[]>([]);
+  // The refusals on the page now, for a password whose check ends later.
+  const refused = useRef(rejections);
+  useEffect(() => {
+    refused.current = rejections;
+  }, [rejections]);
   // The field opened a file: say how, and what the merged PDF keeps. `n`
   // draws the note afresh, so it takes the focus each time.
   const [opened, setOpened] = useState<{ n: number; owner: boolean } | null>(
@@ -349,6 +354,8 @@ export function MergeRunner() {
       // The same one parse as a plain file's add path: the page count, and
       // each page's rotation for Arrange pages (merged with #357, 11-17).
       const rotations = await getPageRotations(plain);
+      // Taken off the page while its password was being checked.
+      if (!refused.current.includes(rejected)) return;
       const pageCount = rotations.length;
       const id = `f${idRef.current++}`;
       setRejections((prev) => prev.filter((r) => r !== rejected));
