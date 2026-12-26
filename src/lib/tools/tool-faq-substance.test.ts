@@ -68,6 +68,7 @@ import {
   summarizeAnalysis,
 } from "@/lib/pdf/analyze";
 import { exportEditedPdf } from "@/lib/pdf/editor-export";
+import { plainPage, retypeEdit, runsOf } from "@/tests/paragraph-pages";
 import { DEFAULT_TEXT_STYLE, type EditorObject } from "@/lib/pdf/editor/model";
 import { typedSignatureObject } from "@/lib/pdf/editor/typed-signature";
 import { addWatermark } from "@/lib/pdf/watermark";
@@ -853,9 +854,9 @@ describe("sign, edit and annotate answer what they draw", () => {
     // already in my PDF?" was "No. … It cannot retype, move or delete the
     // existing text", pinned here by `toMatch(/^No\./)` — true until Edit
     // text began removing a run's glyphs from the content stream. It now says
-    // "Yes, a line at a time", and that is held to the ENGINE: an Edit-text
-    // export of this very page drops the old words from what the page draws
-    // and draws the new ones.
+    // "Yes", and that is held to the ENGINE: an Edit-text export of this very
+    // page drops the old words from what the page draws and draws the new
+    // ones.
     const font = await (
       await PDFDocument.create()
     ).embedFont(StandardFonts.Helvetica);
@@ -889,9 +890,37 @@ describe("sign, edit and annotate answer what they draw", () => {
     const words = drawnText(await PDFDocument.load(retyped), 0);
     expect(words).not.toContain("Page 1");
     expect(words).toContain("Retyped");
+    // INVERTED 2026-12-26. "Yes, a line at a time", pinned here, was true
+    // until a paragraph could be retyped as a whole. What the answer says of
+    // it now is held to an export: the words wrap in the paragraph's own
+    // width, and the text below stays where it was.
+    const page = await plainPage([
+      "The garden gate is open on the first Sunday of the",
+      "month, and the tea room is open with it.",
+      { text: "Parking is free", size: 16, y: 540 },
+    ]);
+    const { edit, p } = await retypeEdit(
+      page,
+      "The garden",
+      (text) => `${text} Dogs are welcome on a lead, and so are children.`,
+    );
+    const { bytes: wrapped } = await exportEditedPdf(page.slice(), [edit]);
+    const was = (await runsOf(page))[0]!;
+    const now = (await runsOf(wrapped))[0]!;
+    const lines = now.filter((r) => r.str !== "Parking is free");
+    expect(lines.length).toBe(3);
+    for (const line of lines)
+      expect(line.width).toBeLessThanOrEqual(p.width + 0.01);
+    const below = (runs: typeof now) =>
+      runs.find((r) => r.str === "Parking is free");
+    expect(below(now)).toBeDefined();
+    expect(below(now)).toEqual(below(was));
     for (const tool of mounting("edit")) {
       const change = answer(tool.slug, /change the text already/);
-      expect(change).toMatch(/^Yes, a line at a time/);
+      expect(change).toMatch(/^Yes, by the line or by the paragraph/);
+      expect(change).toMatch(
+        /left-aligned paragraph in one style, which wraps inside its own width and does not move the text below/,
+      );
       expect(change).toMatch(/removed from the file/);
       for (const k of EDITOR_KINDS) {
         if (k !== "textedit") expect(change).toContain(EDITOR_KIND_FACT[k]);
