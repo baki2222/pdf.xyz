@@ -219,6 +219,12 @@ export interface PptxPackageInspection {
     readonly pictures: number;
     /** Links (`a:hlinkClick`) on the listed slides that open an address. */
     readonly links: number;
+    /** Drawn shapes (`p:sp` with no words, and no link's area). */
+    readonly shapes: number;
+    /** Drawn lines (`p:cxnSp`). */
+    readonly connectors: number;
+    /** Slides with a background of their own (`p:bg`). */
+    readonly backgrounds: number;
   };
 }
 
@@ -332,6 +338,9 @@ export async function inspectPptxPackage(
         slides: 0,
         pictures: 0,
         links: 0,
+        shapes: 0,
+        connectors: 0,
+        backgrounds: 0,
       },
     };
   }
@@ -468,6 +477,9 @@ export async function inspectPptxPackage(
   const slides: string[] = [];
   let pictures = 0;
   let links = 0;
+  let shapes = 0;
+  let connectors = 0;
+  let backgrounds = 0;
   const presentationXml =
     presentation !== undefined && names.has(presentation)
       ? await read(presentation)
@@ -664,6 +676,19 @@ export async function inspectPptxPackage(
       }
     }
 
+    // ── Drawing: what a visitor can recolour and move ──────────────────────
+    for (const slide of slides) {
+      const slideXml = (await read(slide)) ?? "";
+      for (const sp of slideXml.match(/<p:sp>[\s\S]*?<\/p:sp>/g) ?? [])
+        if (
+          !sp.includes("<p:txBody>") &&
+          elements(sp, "a:hlinkClick").length === 0
+        )
+          shapes++;
+      connectors += elements(slideXml, "p:cNvCxnSpPr").length;
+      backgrounds += elements(slideXml, "p:bgPr").length;
+    }
+
     // ── Links: each one an external hyperlink to an allowed address ────────
     for (const slide of slides) {
       const slideXml = (await read(slide)) ?? "";
@@ -741,6 +766,9 @@ export async function inspectPptxPackage(
       slides: slides.length,
       pictures,
       links,
+      shapes,
+      connectors,
+      backgrounds,
     },
   };
 }

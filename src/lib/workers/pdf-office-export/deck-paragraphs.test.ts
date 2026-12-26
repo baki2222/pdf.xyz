@@ -573,8 +573,11 @@ describe("underlined, highlighted and linked words inside a paragraph", () => {
     if (when === "after the line") shape();
     text(WRAPPED[2]!, 72, 662);
     const slide = (await deckOf(await doc.save())).slides[0]!;
-    expect(slide.pictures).toHaveLength(1);
-    return { ...slide, picture: slide.pictures[0]! };
+    // A plain box was a picture until 2026-12-26 and is a shape now; what
+    // these ask is the same: is it under its words, or over them?
+    expect(slide.pictures).toEqual([]);
+    expect(slide.shapes).toHaveLength(1);
+    return { ...slide, drawn: slide.shapes[0]! };
   }
   const rule = (at: { x: number; width: number; y: number }) => ({
     x: at.x,
@@ -594,34 +597,34 @@ describe("underlined, highlighted and linked words inside a paragraph", () => {
     ["an underline painted after its line", rule, "after the line"],
     ["a highlight", block, "before the words"],
   ] as const)("%s is under one box", async (_, draw, when) => {
-    const { texts, picture } = await halfway(draw, when);
+    const { texts, drawn } = await halfway(draw, when);
     expect(texts.map((t) => [t.text, t.wraps])).toEqual([
       [WRAPPED.join(" "), true],
     ]);
     // Under the words: a highlight above them hides them.
-    expect(picture.z).toBeLessThan(texts[0]!.z);
+    expect(drawn.z).toBeLessThan(texts[0]!.z);
   });
 
   it("PRIVACY: a bar over words already painted stays over them", async () => {
-    const { texts, picture } = await halfway(block, "after the line");
+    const { texts, drawn } = await halfway(block, "after the line");
     const covered = texts.find((t) => t.text.includes(WORDS))!;
-    expect(picture.z).toBeGreaterThan(covered.z);
+    expect(drawn.z).toBeGreaterThan(covered.z);
     // The same bar painted in the middle of the line, over its first words.
     const early = await halfway(
       (at) => ({ ...block(at), x: 72, width: at.x + at.width - 72 }),
       "before the words",
     );
     const under = early.texts.find((t) => t.text.includes(BEFORE))!;
-    expect(early.picture.z).toBeGreaterThan(under.z);
+    expect(early.drawn.z).toBeGreaterThan(under.z);
   });
 
   it("a line struck through words stays over them", async () => {
-    const { texts, picture } = await halfway(
+    const { texts, drawn } = await halfway(
       (at) => ({ ...rule(at), y: at.y + 3 }),
       "after the line",
     );
     const struck = texts.find((t) => t.text.includes(WORDS))!;
-    expect(picture.z).toBeGreaterThan(struck.z);
+    expect(drawn.z).toBeGreaterThan(struck.z);
   });
 
   it("a link that fills a whole line does not cut the paragraph; a linked title is not joined", async () => {
@@ -696,7 +699,8 @@ describe("shapes that touch a letter, or come after one that stays", () => {
     const slide = (await deckOf(await doc.save())).slides[0]!;
     return [
       ...slide.texts.map((t) => ({ z: t.z, is: t.text })),
-      ...slide.pictures.map((p) => ({
+      // Pictures until 2026-12-26, shapes since.
+      ...[...slide.pictures, ...slide.shapes].map((p) => ({
         z: p.z,
         is: p.height < size / 2 ? "rule" : "block",
       })),
@@ -791,7 +795,7 @@ describe("shapes that touch a letter, or come after one that stays", () => {
         page.drawRectangle({ x, y: y - 0.15 * size, width, height });
       });
       const slide = (await deckOf(await doc.save())).slides[0]!;
-      expect(slide.pictures).toHaveLength(1);
+      expect(slide.shapes).toHaveLength(1);
       expect(slide.texts.map((t) => t.text)).toEqual([WRAPPED.join(" ")]);
     },
   );

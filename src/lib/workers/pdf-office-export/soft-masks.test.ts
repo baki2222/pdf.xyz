@@ -440,7 +440,19 @@ describe("PDF to PowerPoint: what is painted through a mask, as the page shows i
     const { page, pics } = await slide(shadowPage(CARD, SHADOW, 12));
     expect(page.flattened).toBe(false);
     expect(pics.map((p) => p.role)).toEqual(["layer"]);
-    const at = reader(pics[0]!);
+    // The page's own colour is a shape under the picture since 2026-12-26.
+    expect(page.items[0]).toMatchObject({
+      kind: "shape",
+      fill: { color: "99CCFF", alpha: 1 },
+      ...{ x: 0, y: 0, width: WIDTH, height: HEIGHT },
+    });
+    const ink = reader(pics[0]!);
+    const at = (x: number, y: number) => {
+      const [r, g, b, a] = ink(x, y);
+      const over = (c: number, under: number) =>
+        Math.round((c * a! + under * (255 - a!)) / 255);
+      return [over(r!, 0x99), over(g!, 0xcc), over(b!, 0xff)] as const;
+    };
     const inside = ([x, y, w, h]: Box, px: number, py: number) =>
       px >= x && px < x + w && py >= y && py < y + h;
     let offShadow = 0;

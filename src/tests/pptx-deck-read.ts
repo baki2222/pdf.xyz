@@ -79,10 +79,26 @@ export interface DeckLink extends DeckBox {
   href?: string;
 }
 
+/** A drawn shape or line (`p:sp` with a geometry, or `p:cxnSp`). */
+export interface DeckShape extends DeckBox {
+  kind: "shape";
+  z: number;
+  /** `prst`: "rect", "roundRect", "ellipse", "line". */
+  geometry: string;
+  connector: boolean;
+  /** "RRGGBB" and 0 to 1; null when it has none. */
+  fill: { color: string; alpha: number } | null;
+  /** `width` in points. */
+  line: { color: string; alpha: number; width: number } | null;
+}
+
 export interface DeckSlide {
   pictures: DeckPicture[];
   texts: DeckText[];
   links: DeckLink[];
+  shapes: DeckShape[];
+  /** The slide's own background, "RRGGBB". */
+  background?: string;
 }
 
 export interface Deck {
@@ -201,6 +217,32 @@ function boxOf(spPr: Element | undefined): DeckBox {
   };
 }
 
+/** The solid fill directly under `el`, or null. */
+function solidOf(el: Element | undefined) {
+  const fill = el ? child(el, A, "solidFill") : undefined;
+  const clr = fill ? child(fill, A, "srgbClr") : undefined;
+  if (!clr) return null;
+  const alpha = child(clr, A, "alpha");
+  return {
+    color: clr.getAttribute("val") ?? "",
+    alpha: alpha ? num(alpha, "val") / 100_000 : 1,
+  };
+}
+
+function shapeOf(spPr: Element | undefined, connector: boolean) {
+  const line = spPr ? child(spPr, A, "ln") : undefined;
+  const pen = solidOf(line);
+  const geometry = spPr ? child(spPr, A, "prstGeom") : undefined;
+  return {
+    kind: "shape" as const,
+    geometry: geometry?.getAttribute("prst") ?? "",
+    connector,
+    fill: solidOf(spPr),
+    line: pen && { ...pen, width: num(line, "w") / EMU_PER_PT },
+    ...boxOf(spPr),
+  };
+}
+
 /** Read every slide, in presentation order. */
 export async function readDeck(bytes: Uint8Array): Promise<Deck> {
   const zip = await JSZip.loadAsync(bytes);
@@ -244,7 +286,14 @@ export async function readDeck(bytes: Uint8Array): Promise<Deck> {
     const doc = parseXml(await zip.file(slidePart)!.async("string"));
     const slideRels = await rels(zip, slidePart);
     const tree = doc.getElementsByTagNameNS(P, "spTree")[0]!;
-    const slide: DeckSlide = { pictures: [], texts: [], links: [] };
+    const bg = doc.getElementsByTagNameNS(P, "bgPr")[0];
+    const slide: DeckSlide = {
+      pictures: [],
+      texts: [],
+      links: [],
+      shapes: [],
+      background: solidOf(bg)?.color,
+    };
     /** Where the `a:hlinkClick` child of `el` goes, if it has one. */
     const hrefOf = (el: Element | undefined): string | undefined => {
       const click = el ? child(el, A, "hlinkClick") : undefined;
@@ -286,12 +335,16 @@ export async function readDeck(bytes: Uint8Array): Promise<Deck> {
         const body = child(shape, P, "txBody");
         if (!body) {
           const nv = child(shape, P, "nvSpPr");
-          slide.links.push({
-            kind: "link",
-            z: z++,
-            ...boxOf(child(shape, P, "spPr")),
-            href: hrefOf(nv ? child(nv, P, "cNvPr") : undefined),
-          });
+          const spPr = child(shape, P, "spPr");
+          const named = nv ? child(nv, P, "cNvPr") : undefined;
+          if (named && child(named, A, "hlinkClick"))
+            slide.links.push({
+              kind: "link",
+              z: z++,
+              ...boxOf(spPr),
+              href: hrefOf(named),
+            });
+          else slide.shapes.push({ z: z++, ...shapeOf(spPr, false) });
           continue;
         }
         const runs: DeckRun[] = [];
@@ -324,7 +377,12 @@ export async function readDeck(bytes: Uint8Array): Promise<Deck> {
           wraps: child(body, A, "bodyPr")?.getAttribute("wrap") === "square",
           lineSpacing: spcPts ? num(spcPts, "val") / 100 : undefined,
         });
-      } else z++;
+      } else if (shape.localName === "cxnSp")
+        slide.shapes.push({
+          z: z++,
+          ...shapeOf(child(shape, P, "spPr"), true),
+        });
+      else z++;
     }
     slides.push(slide);
   }

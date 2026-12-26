@@ -43,6 +43,7 @@ import {
   type PdfPageScan,
   type ScannedPicture,
   type ScannedRun,
+  type ScannedShape,
   type ScannedTextLine,
 } from "./page-scan";
 import {
@@ -245,6 +246,62 @@ function pictureShape(
   };
 }
 
+function drawingShape(
+  s: ScannedShape,
+  index: number,
+  scale: number,
+  place: (x: number, y: number, w: number, h: number) => Xfrm,
+): PptxShape {
+  return {
+    kind: "drawing",
+    name: `${s.geom === "line" ? "Line" : "Shape"} ${index}`,
+    geom: s.geom,
+    xfrm: {
+      ...place(s.x, s.y, s.width, s.height),
+      ...(s.rising ? { flipV: true } : {}),
+    },
+    ...(s.radius !== undefined
+      ? { corner: s.radius / Math.min(s.width, s.height) }
+      : {}),
+    fill: s.fill,
+    stroke: s.stroke && { ...s.stroke, width: s.stroke.width * scale },
+  };
+}
+
+/** A page a hair larger than what is painted over it is still all painted. */
+const EDGE = 0.5;
+
+/**
+ * A page that begins with a fill all over it, in one opaque colour, is a slide
+ * with that background: how many of its first items say so, and the colour of
+ * the last. Only on a page that fills its slide: the bars beside a page of
+ * another shape are not the page's.
+ */
+function backgroundOf(page: PdfPageScan["pages"][number]): {
+  items: number;
+  color?: string;
+} {
+  let items = 0;
+  let color: string | undefined;
+  for (const s of page.items) {
+    if (
+      s.kind !== "shape" ||
+      s.geom !== "rect" ||
+      s.stroke ||
+      !s.fill ||
+      s.fill.alpha <= 0.999 ||
+      s.x > EDGE ||
+      s.y > EDGE ||
+      s.x + s.width < page.width - EDGE ||
+      s.y + s.height < page.height - EDGE
+    )
+      break;
+    color = s.fill.color;
+    items++;
+  }
+  return { items, ...(color ? { color } : {}) };
+}
+
 /**
  * The page whose size the deck's slides take (audit wave 2
  * pdf-to-powerpoint#3): the size MOST pages share, sizes counted to the
@@ -292,12 +349,18 @@ export function deckFromScan(scan: PdfPageScan): PptxDeck {
       cx: w * k,
       cy: h * k,
     });
-    const shapes = withParagraphs(page.items).map((item, i) =>
-      item.kind === "paragraph"
-        ? paragraphShape(item, i + 1, fit.scale, place)
-        : item.kind === "text"
-          ? textShape(item, i + 1, fit.scale, place)
-          : pictureShape(item, i + 1, place),
+    const fills =
+      Math.max(fit.offsetX, fit.offsetY) < (EDGE / 2) * EMU_PER_POINT;
+    const background = fills ? backgroundOf(page) : { items: 0 };
+    const shapes = withParagraphs(page.items.slice(background.items)).map(
+      (item, i) =>
+        item.kind === "paragraph"
+          ? paragraphShape(item, i + 1, fit.scale, place)
+          : item.kind === "text"
+            ? textShape(item, i + 1, fit.scale, place)
+            : item.kind === "shape"
+              ? drawingShape(item, i + 1, fit.scale, place)
+              : pictureShape(item, i + 1, place),
     );
     // On top, as a viewer keeps the PDF's own.
     for (const { href, ...at } of page.linkAreas ?? [])
@@ -307,7 +370,11 @@ export function deckFromScan(scan: PdfPageScan): PptxDeck {
         href,
         xfrm: place(at.x, at.y, at.width, at.height),
       });
-    return { name: `Page ${page.pageNumber}`, shapes };
+    return {
+      name: `Page ${page.pageNumber}`,
+      ...(background.color ? { background: background.color } : {}),
+      shapes,
+    };
   });
   return {
     width: size.width,

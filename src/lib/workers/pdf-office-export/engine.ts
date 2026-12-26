@@ -867,18 +867,27 @@ async function renderWord(
  * the same inspector the worker's start-up probe runs, which needs nothing the
  * image lacks — over the bytes about to be delivered, and requires one slide
  * per page and every picture the deck was planned with (each one a `p:pic`
- * whose blip resolves to an image part), and since 2026-12-23 every link. A
+ * whose blip resolves to an image part), since 2026-12-23 every link, and since
+ * 2026-12-26 every drawn shape, line and background. A
  * pass is necessary, not sufficient: PowerPoint itself is the only instrument
  * for "it opens" (`scripts/prove-pptx-opens.ts`).
  */
+const DECK_PARTS = [
+  "slides",
+  "pictures",
+  "links",
+  "shapes",
+  "connectors",
+  "backgrounds",
+] as const;
+type DeckPart = (typeof DECK_PARTS)[number];
+
 async function undeliverablePptx(
   output: Uint8Array,
-  planned: { slides: number; pictures: number; links: number },
+  planned: Record<DeckPart, number>,
 ): Promise<Failure | null> {
   const { problems, counts } = await inspectPptxPackage(output);
-  const short = (["slides", "pictures", "links"] as const).find(
-    (part) => counts[part] !== planned[part],
-  );
+  const short = DECK_PARTS.find((part) => counts[part] !== planned[part]);
   if (problems.length === 0 && !short) return null;
   const failed = [...new Set(problems.map((p) => p.check))];
   return {
@@ -911,15 +920,16 @@ async function renderExcel(
 }
 
 /**
- * Which slides carry their page only as pictures: no text was found on the
- * page, and something was drawn on it. Measured from the scan the deck was
+ * Which slides carry their page without words: no text was found on the page,
+ * and something was drawn on it, as pictures or (since 2026-12-26) as shapes.
+ * A page of nothing but boxes is still one to name. Measured from the scan the deck was
  * written from, never re-extracted.
  */
 function picturePages(scan: PdfPageScan): number[] {
   return scan.pages
     .filter(
       (page) =>
-        page.items.length > 0 && page.items.every((i) => i.kind === "picture"),
+        page.items.length > 0 && page.items.every((i) => i.kind !== "text"),
     )
     .map((page) => page.pageNumber);
 }
@@ -989,9 +999,13 @@ async function renderPowerPoint(
   const deck = deckFromScan(scan);
   const output = await (deps.writePptx ?? pptxPackage)(deck);
   const shapes = deck.slides.flatMap((slide) => slide.shapes);
+  const drawn = shapes.flatMap((s) => (s.kind === "drawing" ? [s] : []));
   const refused = await undeliverablePptx(output, {
     slides: scan.pageCount,
     pictures: shapes.filter((s) => s.kind === "picture").length,
+    shapes: drawn.filter((s) => s.geom !== "line").length,
+    connectors: drawn.filter((s) => s.geom === "line").length,
+    backgrounds: deck.slides.filter((s) => s.background).length,
     links: shapes.reduce(
       (n, s) =>
         n +

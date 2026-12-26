@@ -326,13 +326,29 @@ describe("text: a line on its own is a box, at the line, in its size, weight and
   });
 });
 
-describe("vector art is kept, as pictures, where it was", () => {
-  it("every shape of the vector page lies inside a drawn picture", async () => {
+/**
+ * INVERTED 2026-12-26: this read "every shape of the vector page lies inside a
+ * drawn picture", which pinned what visitors could not change. A plain box or
+ * oval is now a shape of the slide; an arrow of seven corners is still drawn.
+ */
+describe("vector art is kept where it was, plain shapes as shapes", () => {
+  it("the boxes and the oval are shapes, and the arrow alone is a picture", async () => {
     const fixture = await vectorShapesPdf();
-    const deck = await deckOf(fixture);
+    const run = await exportFixture(fixture);
+    const deck = await readDeck(run.output);
     const page = fixture.pages[0]!;
-    const drawn = deck.slides[0]!.pictures;
-    expect(drawn.length).toBeGreaterThan(0);
+    const { shapes, pictures } = deck.slides[0]!;
+    expect(shapes.map((s) => s.geometry)).toEqual([
+      "rect",
+      "rect",
+      "rect",
+      "ellipse",
+    ]);
+    expect(shapes[0]!.fill?.color).toBe("F2D140");
+    expect(shapes[0]!.line).toBeNull();
+    expect(shapes[1]!.line?.color).toBe("0D1A4C");
+    expect(pictures).toHaveLength(1);
+    const drawn = [...shapes, ...pictures];
     for (const shape of page.shapes) {
       const want = onSlide(page.displayed, deck, shape.box);
       expect(
@@ -369,7 +385,7 @@ describe("paint order is kept: nothing hidden in the PDF is shown in the deck", 
     )!;
     for (const shape of page.shapes.filter((s) => s.overPicture)) {
       const want = onSlide(page.displayed, deck, shape.box);
-      const over = slide.pictures.filter(
+      const over = [...slide.pictures, ...slide.shapes].filter(
         (p) => p.z > photo.z && contains(p, want, 3),
       );
       expect(
@@ -1037,15 +1053,37 @@ describe("a page that would need too many layers is drawn once", () => {
     expect(MAX_LAYERS_PER_PAGE).toBe(K);
   }, 60_000);
 
-  it("CONTROL: 30 such cells stay as layers, in paint order", async () => {
-    const fixture = await cellGridPdf(30);
-    const run = await exportFixture(fixture);
-    const deck = await readDeck(run.output);
-    expect(deck.slides[0]!.pictures.length).toBe(30);
-    expect(deck.slides[0]!.texts.every((t) => !t.runs[0]!.invisible)).toBe(
-      true,
-    );
+  // INVERTED 2026-12-26: plain borders were 30 pictures here. Dashed ones,
+  // which no shape of ours carries, still are.
+  it.each([
+    ["dashed", 30, 0],
+    ["plain", 0, 30],
+  ] as const)(
+    "CONTROL: 30 cells with %s borders are %i pictures and %i shapes, in paint order",
+    async (border, pictures, shapes) => {
+      const fixture = await cellGridPdf(30, { dashed: border === "dashed" });
+      const run = await exportFixture(fixture);
+      const deck = await readDeck(run.output);
+      const slide = deck.slides[0]!;
+      expect(slide.pictures).toHaveLength(pictures);
+      expect(slide.shapes).toHaveLength(shapes);
+      expect(slide.texts.every((t) => !t.runs[0]!.invisible)).toBe(true);
+      expect(run.coverage).toMatchObject({ flattenedPageCount: 0 });
+    },
+  );
+
+  it("48 cells with plain borders need no layers, so the page keeps its words", async () => {
+    // Past K layers this page was one picture with its words made invisible
+    // over it, until plain borders became shapes (2026-12-26).
+    const run = await exportFixture(await cellGridPdf(48));
+    const slide = (await readDeck(run.output)).slides[0]!;
+    expect(slide.pictures).toEqual([]);
+    expect(slide.shapes).toHaveLength(48);
+    expect(slide.texts.every((t) => !t.runs[0]!.invisible)).toBe(true);
     expect(run.coverage).toMatchObject({ flattenedPageCount: 0 });
+    // CONTROL: the same page with borders no shape carries is still drawn once.
+    const dashed = await exportFixture(await cellGridPdf(48, { dashed: true }));
+    expect(dashed.coverage).toMatchObject({ flattenedPageCount: 1 });
   });
 });
 

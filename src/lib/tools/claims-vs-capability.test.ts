@@ -2855,7 +2855,9 @@ describe("PDF to PowerPoint: the picture and font sentences hold of the engine",
     const deckFor = async (cells: number) => {
       const run = await runPdfOfficeExport(
         PDF_TO_POWERPOINT_TOOL,
-        (await cellGridPdf(cells)).pdf,
+        // Dashed: a plain border is a shape since 2026-12-26 and needs no
+        // picture.
+        (await cellGridPdf(cells, { dashed: true })).pdf,
         { extract: stubExtract(["0"]), scanPages: scanPdfPages },
       );
       if (!run.ok) throw new Error(run.message);
