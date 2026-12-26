@@ -843,7 +843,16 @@ const BUDGETS = [
     name: "the workspace",
     html: "workspace.html",
     kb: 738,
-    gzKb: withNext1645(229.2, "workspace.html"),
+    // RAISED on 2026-12-26 by 0.17 KB (232.24 -> 232.41), FOR THE OWNER TO
+    // CONFIRM, for one new tool: Signature Maker. /workspace lists every
+    // tool, so it carries the tool's catalogue row and search words (+163 B),
+    // its hand-off row (+27 B) and the runtime's chunk map (+35 B with the
+    // shared chunk). 237,610 -> 237,835 B (gzip -9, first-load chunks), 6071d7b5
+    // against the branch, both built from an empty .next in ONE tree. None of
+    // the tool's own code is in it: it borrows an icon the page already had,
+    // and its search words were cut from five phrases to three first.
+    // Before it the row had 0.06 KB beyond the redesign's remainder.
+    gzKb: withNext1645(229.2 + 0.17, "workspace.html"),
   },
   // ADDED 2026-10-23. The status page had no row, and that is how it carried
   // pdf-lib and the tool catalogue unnoticed: 1,193 KB raw / 418.5 KB gz on
