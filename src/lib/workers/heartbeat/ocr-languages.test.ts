@@ -68,6 +68,7 @@ const BEAT: WorkerHeartbeat = {
     translateZipPageHeadings: true,
     pptxCommonSlideSize: true,
     pptxParagraphsAndLinks: true,
+    pptxNativeShapes: true,
     sheetPageSetupAnyFormat: true,
     htmlAdBlock: true,
     protectLowPrint: true,

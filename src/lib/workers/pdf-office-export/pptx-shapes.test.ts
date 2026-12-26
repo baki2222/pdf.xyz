@@ -19,9 +19,14 @@ import {
 import { describe, expect, it } from "vitest";
 import { pdftotextStandIn } from "@/tests/pptx-fidelity-fixtures";
 import { readDeck } from "@/tests/pptx-deck-read";
+import {
+  pptxShapesProbePdf,
+  pptxShapesProblem,
+  provesPptxNativeShapes,
+} from "./capability";
 import { runPdfOfficeExport } from "./engine";
 import { pdfOfficeExportDeps } from "./native";
-import { scanPdfPages } from "./page-scan";
+import { scanPdfPages, type ScannedItem } from "./page-scan";
 import { inspectPptxPackage } from "./pptx-inspect";
 
 const [WIDTH, HEIGHT] = [480, 270];
@@ -325,5 +330,60 @@ describe("the picture that is left is cut only at white", () => {
     expect(pictures).toHaveLength(1);
     expect(pictures[0]!.z).toBeLessThan(shapes[0]!.z);
     expect(pictures[0]!.x + pictures[0]!.width).toBeCloseTo(301, 0);
+  });
+});
+
+describe("provesPptxNativeShapes (heartbeat pptxNativeShapes)", () => {
+  const extraction = {
+    pageCount: 2,
+    pages: [
+      { pageNumber: 1, text: "Shapes", characterCount: 6 },
+      { pageNumber: 2, text: "", characterCount: 0 },
+    ],
+    text: "Shapes",
+    characterCount: 6,
+    hasText: true,
+  };
+  const deps = { extract: async () => extraction, scanPages: scanPdfPages };
+
+  it("is true for the engine in this tree", async () => {
+    await expect(provesPptxNativeShapes(deps)).resolves.toBe(true);
+  });
+
+  it("NEGATIVE: no page reader answers false", async () => {
+    await expect(
+      provesPptxNativeShapes({ ...deps, scanPages: undefined }),
+    ).resolves.toBe(false);
+  });
+
+  it("NEGATIVE: a deck with a shape, the line, the background or the picture missing fails by name", async () => {
+    const without = async (drop: (i: ScannedItem) => boolean) => {
+      const run = await runPdfOfficeExport(
+        "pdf-to-powerpoint",
+        await pptxShapesProbePdf(),
+        {
+          ...deps,
+          scanPages: async (bytes, options) => {
+            const scan = await scanPdfPages(bytes, options);
+            return {
+              ...scan,
+              pages: scan.pages.map((p) => ({
+                ...p,
+                items: p.items.filter((i) => !drop(i)),
+              })),
+            };
+          },
+        },
+      );
+      if (!run.ok) throw new Error(run.message);
+      return pptxShapesProblem(run.output);
+    };
+    const shape = (test: (width: number, geom: string) => boolean) =>
+      without((i) => i.kind === "shape" && test(i.width, i.geom));
+    expect(await shape(() => false)).toBeNull();
+    expect(await shape((w, geom) => geom === "rect" && w < 400)).toBe("shapes");
+    expect(await shape((_, geom) => geom === "line")).toBe("connectors");
+    expect(await shape((w) => w > 400)).toBe("backgrounds");
+    expect(await without((i) => i.kind === "picture")).toBe("pictures");
   });
 });

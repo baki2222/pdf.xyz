@@ -3451,7 +3451,7 @@ export const guides: Guide[] = [
     ],
     intro: [
       `To convert a PDF to PowerPoint, open ${nameOf("pdf-to-powerpoint")}, add your PDF, press Export PPTX, and download the .pptx file. Each page becomes one slide, in page order, and the slides take the size and shape most of the pages share.`,
-      "On each slide, a photo or screenshot from the page sits where the page shows it, as a picture of its own. Selectable text becomes text boxes at their places, in its size, weight and colour, set in a font matched to the PDF's. Lines, boxes, backgrounds and other drawing come across as pictures, stacked in the order the page paints them.",
+      "On each slide, a photo or screenshot from the page sits where the page shows it, as a picture of its own. Selectable text becomes text boxes at their places, in its size, weight and colour, set in a font matched to the PDF's. Many plain boxes, lines and circles, and one-colour backgrounds, become PowerPoint shapes you can recolour and move. Curves, gradients, shadows, logos, dashed lines and very detailed drawing stay pictures, and so can a box that overlaps them. Everything is stacked in the order the page paints it.",
       `${nameOf("pdf-to-powerpoint")} runs on a secure server rather than in your browser. Your PDF, up to ${ceilingMb("pdf-to-powerpoint")} MB, travels over an encrypted connection, and our server deletes it when the job finishes. The download link stops working after ${DEFAULT_RETENTION.outputTtlMinutes} minutes.`,
     ],
     steps: [
@@ -3467,7 +3467,7 @@ export const guides: Guide[] = [
         heading: "What each slide holds",
         body: [
           "Pictures arrive as separate pictures where the page shows them, cut to the shape the page shows them through. A paragraph becomes one text box that wraps where the page does, when its lines clearly belong together. Other lines, such as most list items and table cells, have a text box each, and a page set in two columns keeps its columns apart.",
-          "Fonts are matched, not copied. A font that comes with Windows or Office keeps its name; others become a close standard font by style, so a line can run a little longer or shorter than on the page. Lines, boxes and backgrounds are pictures, not shapes. Links to web pages and email addresses stay links; links from one page of the PDF to another do not come across.",
+          "Fonts are matched, not copied. A font that comes with Windows or Office keeps its name; others become a close standard font by style, so a line can run a little longer or shorter than on the page. Many plain boxes, lines and circles, and one-colour backgrounds, are PowerPoint shapes; other drawing is pictures. Links to web pages and email addresses stay links; links from one page of the PDF to another do not come across.",
           "A page whose drawing is too intricate to stack in order becomes one picture of the page, with its text in invisible text boxes over it: you can select and search that text, but not see or restyle it.",
         ],
       },
@@ -3482,7 +3482,7 @@ export const guides: Guide[] = [
         id: "what-has-been-checked",
         heading: "What has been checked",
         body: [
-          "Decks made by this tool's export code were opened read-only by PowerPoint for Windows and saved back to PDF, and every page matched its source closely. Opening a downloaded file with a double-click and editing the slides have not been tested, so keep the PDF beside you as the reference while you work on the deck.",
+          "Decks made by this tool's export code were opened read-only by PowerPoint for Windows and saved back to PDF, and every page matched its source closely. On 26 December 2026 PowerPoint also recoloured and moved boxes and changed a background in one test deck. Other editing, and opening a downloaded file with a double-click, have not been tested, so keep the PDF beside you as the reference while you work on the deck.",
           `Going the other way, ${nameOf("powerpoint-to-pdf")} turns a .pptx, .ppt, .odp, .ppsx, .pps, .potx or .pot into a PDF, one slide per page, on the same kind of secure server.`,
         ],
       },
@@ -3491,7 +3491,7 @@ export const guides: Guide[] = [
       {
         question: "Will the slides look like my PDF?",
         answer:
-          "Closely, in layout and pictures: each picture sits where the page shows it, and text is in text boxes at their places. Fonts are matched rather than copied, so a line can come out a little wider or narrower, and lines, boxes and backgrounds arrive as pictures rather than shapes.",
+          "Closely, in layout and pictures: each picture sits where the page shows it, and text is in text boxes at their places. Fonts are matched rather than copied, so a line can come out a little wider or narrower, and curves, gradients, shadows and logos arrive as pictures rather than shapes.",
       },
       {
         question: "What happens to a scanned PDF?",
@@ -3515,7 +3515,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-29",
-    updated: "2026-12-23",
+    updated: "2026-12-26",
   },
   {
     slug: "how-to-convert-word-to-pdf",

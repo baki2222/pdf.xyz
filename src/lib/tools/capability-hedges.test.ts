@@ -776,6 +776,15 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     subject: /\bparagraph\b[^.]*\bone text box\b/i,
     catalogueCopy: true,
   },
+  pptxNativeShapes: {
+    // Added 2026-12-26 with the key. The sentences that promise shapes:
+    // "plain boxes, lines and circles … PowerPoint shapes", the words the
+    // page, tool facts and guide use.
+    // TRUE: stated with no hedge (the publish workflow ships the worker
+    // image with the page).
+    subject: /\bplain boxes, lines and circles\b[^.]*\bshapes\b/i,
+    catalogueCopy: true,
+  },
   translateZipPageHeadings: {
     // Added 2026-11-29 with the key (audit wave 2 translate-pdf#5). The
     // sentence about the ZIP's page headings: translation.md and

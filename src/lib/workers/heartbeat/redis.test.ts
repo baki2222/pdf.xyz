@@ -61,6 +61,7 @@ const CAPS: HeartbeatCapabilities = {
   translateZipPageHeadings: true,
   pptxCommonSlideSize: true,
   pptxParagraphsAndLinks: true,
+  pptxNativeShapes: true,
   sheetPageSetupAnyFormat: true,
   htmlAdBlock: true,
   protectLowPrint: true,
