@@ -1,0 +1,397 @@
+// @native-canvas
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { PDFDocument } from "pdf-lib";
+import printed from "@/tests/fixtures/named-letters/lines.json";
+import {
+  pageOf,
+  rewritten,
+  says,
+  withoutNames,
+} from "@/tests/named-letters-page";
+import { renderPdfPages, type RenderedPage } from "@/tests/pdf-render";
+import type { RedactionRect } from "./redact-defaults";
+import {
+  detectPersonalData,
+  findTextMatches,
+  readRedactText,
+} from "./redact-find";
+import { redactPdfByRemoval } from "./redact-remove";
+import { extractPdfText, type PdfTextReader } from "./text";
+
+/**
+ * Find and Detect on Bengali and Hindi from Chrome, judged by the ink.
+ *
+ * Until 2026-12-26 Find looked only at what pdf.js gives for each shape. A
+ * joined letter gives nothing, and "মূল্য" had "No matches" while it stood on
+ * the page. What the letters are is in the file, beside the shapes.
+ */
+const legacy = (() =>
+  import("pdfjs-dist/legacy/build/pdf.mjs")) as unknown as PdfTextReader;
+const fixture = (name: string) =>
+  new Uint8Array(readFileSync(`src/tests/fixtures/named-letters/${name}.pdf`));
+
+const SCALE = 3;
+type Rect = { x: number; y: number; width: number; height: number };
+type Span = [number, number];
+
+const draw = async (bytes: Uint8Array): Promise<RenderedPage> => {
+  const { width, height } = (await PDFDocument.load(bytes))
+    .getPage(0)
+    .getSize();
+  const side = Math.max(width, height) * SCALE;
+  return (await renderPdfPages(bytes, side, { standardFonts: true }))[0]!;
+};
+const dark = (page: RenderedPage, x: number, y: number) =>
+  page.data[(y * page.width + x) * 4]! < 160;
+
+/** Runs of `size` places that have ink, with the widest `parts` - 1 gaps out. */
+function spans(size: number, ink: (at: number) => boolean, parts: number) {
+  const runs: Span[] = [];
+  for (let at = 0; at < size; at++) {
+    if (!ink(at)) continue;
+    const last = runs.at(-1);
+    if (last && last[1] === at) last[1]++;
+    else runs.push([at, at + 1]);
+  }
+  const gaps = runs.slice(1).map((r, i) => r[0] - runs[i]![1]);
+  const least = [...gaps].sort((a, b) => b - a)[parts - 2] ?? Infinity;
+  const out: Span[] = [];
+  runs.forEach((run, i) => {
+    if (i === 0 || gaps[i - 1]! >= least) out.push([...run]);
+    else out.at(-1)![1] = run[1];
+  });
+  return out;
+}
+
+interface Word {
+  text: string;
+  x: Span;
+  y: Span;
+}
+
+/** Every word of `lines` and where its ink is, in pixels. */
+function wordsOn(page: RenderedPage, lines: readonly string[]): Word[] {
+  const { width, height } = page;
+  const some = (n: number, is: (i: number) => boolean) => {
+    for (let i = 0; i < n; i++) if (is(i)) return true;
+    return false;
+  };
+  const rows = spans(
+    height,
+    (y) => some(width, (x) => dark(page, x, y)),
+    lines.length,
+  );
+  expect(rows).toHaveLength(lines.length);
+  return lines.flatMap((line, i) => {
+    const [top, bottom] = rows[i]!;
+    const texts = line.split(" ");
+    const columns = spans(
+      width,
+      (x) => some(bottom - top, (y) => dark(page, x, top + y)),
+      texts.length,
+    );
+    expect(columns, line).toHaveLength(texts.length);
+    return texts.map((text, k) => ({ text, x: columns[k]!, y: rows[i]! }));
+  });
+}
+
+/** Of a word's ink: how much there is, and how much of it `rects` cover. */
+function covered(page: RenderedPage, { x, y }: Word, rects: readonly Rect[]) {
+  let all = 0;
+  let under = 0;
+  for (let py = y[0]; py < y[1]; py++)
+    for (let px = x[0]; px < x[1]; px++) {
+      if (!dark(page, px, py)) continue;
+      all++;
+      const at = [
+        (px + 0.5) / SCALE,
+        (page.height - py - 0.5) / SCALE,
+      ] as const;
+      if (
+        rects.some(
+          (r) =>
+            at[0] >= r.x &&
+            at[0] <= r.x + r.width &&
+            at[1] >= r.y &&
+            at[1] <= r.y + r.height,
+        )
+      )
+        under++;
+    }
+  return { all, under };
+}
+
+const EXACT = { matchCase: true, wholeWord: false };
+/** A stroke may lean over the box by a hair: one pixel in fifty. */
+const HAIR = 0.02;
+
+describe.each(["bengali", "hindi"] as const)("%s from Chrome", (name) => {
+  const lines = printed[name];
+
+  it("every word is found, and its boxes cover all of it and nothing of the words beside it", async () => {
+    const bytes = fixture(name);
+    const page = await draw(bytes);
+    const words = wordsOn(page, lines);
+    expect(words.length).toBeGreaterThan(20);
+    const index = await readRedactText(bytes, legacy);
+    // What Find saw until now: many of these were not found at all.
+    const before = {
+      ...index,
+      pages: index.pages.map((p) => ({ ...p, named: undefined })),
+    };
+    const missed = words.filter(
+      ({ text }) => findTextMatches(before, text, EXACT).matches.length === 0,
+    );
+    expect(missed.length).toBeGreaterThan(words.length / 3);
+
+    for (const [i, word] of words.entries()) {
+      const { matches } = findTextMatches(index, word.text, EXACT);
+      const places = words.filter(({ text }) => text.includes(word.text));
+      expect(matches, word.text).toHaveLength(
+        places.reduce((n, p) => n + p.text.split(word.text).length - 1, 0),
+      );
+      expect(
+        matches.some((m) => m.wide),
+        word.text,
+      ).toBe(false);
+      for (const m of matches) expect(m.text).toBe(word.text);
+      const rects = matches.flatMap((m) => m.rects);
+      const own = covered(page, word, rects);
+      expect(own.all, word.text).toBeGreaterThan(20);
+      expect(own.all - own.under, word.text).toBeLessThan(own.all * HAIR);
+      for (const next of [words[i - 1], words[i + 1]])
+        if (next && !next.text.includes(word.text))
+          expect(covered(page, next, rects).under, word.text).toBe(0);
+    }
+  }, 60_000);
+});
+
+describe("removing one", () => {
+  it.each([
+    ["bengali", "মূল্য:"],
+    ["bengali", "পরীক্ষা"],
+    ["bengali", "স্কুলে"],
+    ["hindi", "किताब"],
+    ["hindi", "राष्ट्रीय"],
+  ] as const)(
+    "%s: %s goes, all other ink stays",
+    async (name, query) => {
+      const bytes = fixture(name);
+      const before = await draw(bytes);
+      const words = wordsOn(before, printed[name]);
+      const index = await readRedactText(bytes, legacy);
+      const { matches } = findTextMatches(index, query, EXACT);
+      expect(matches).toHaveLength(1);
+      const out = await redactPdfByRemoval(
+        bytes,
+        {
+          rects: matches[0]!.rects.map((r) => ({ ...r, fromText: true })),
+          fill: "white",
+          verify: matches,
+          loadReader: legacy,
+        },
+        { decodeJpeg: null },
+      );
+      expect(out.verified).toBe(1);
+      const after = await draw(out.bytes);
+      for (const word of words) {
+        const everywhere = [{ x: 0, y: 0, width: 9999, height: 9999 }];
+        const had = covered(before, word, everywhere).under;
+        const has = covered(after, word, everywhere).under;
+        if (word.text === query)
+          expect(has, word.text).toBeLessThan(had * HAIR);
+        else expect(has, word.text).toBe(had);
+      }
+      // With the box somewhere else the word is still there, and nothing is
+      // saved. (pdf.js's own text never had it.)
+      expect(index.pages[0]!.text).not.toContain(query);
+      await expect(
+        redactPdfByRemoval(
+          bytes,
+          {
+            rects: [{ page: 1, x: 1, y: 1, width: 3, height: 3 }],
+            fill: "white",
+            verify: matches,
+            loadReader: legacy,
+          },
+          { decodeJpeg: null },
+        ),
+      ).rejects.toThrow(/still/);
+      // Neither the shapes nor what the file says of them.
+      const { text } = await extractPdfText(out.bytes, legacy);
+      const left = printed[name].join(" ").split(" ").length - 1;
+      expect(text.split(/\s+/).filter(Boolean)).toHaveLength(left);
+      expect(text).not.toContain(query);
+    },
+    60_000,
+  );
+});
+
+describe("a file that names something else than it draws", () => {
+  // Every cluster of the page says "ক".
+  const lying = () =>
+    rewritten(
+      fixture("bengali"),
+      /\/ActualText\s*(<[0-9A-Fa-f]*>|\((?:\\[\s\S]|[^\\)])*\))/g,
+      "/ActualText <FEFF0995>",
+    );
+
+  it("does not hide a word that is found by its shapes", async () => {
+    const honest = await readRedactText(fixture("bengali"), legacy);
+    const index = await readRedactText(await lying(), legacy);
+    // Health: the page does read otherwise.
+    expect(index.pages[0]!.named!.text).not.toBe(honest.pages[0]!.named!.text);
+    expect(index.pages[0]!.text).toBe(honest.pages[0]!.text);
+    const drawn = honest.pages[0]!.text.split(/\s+/).filter(
+      (w) => w && !w.includes("\0"),
+    );
+    expect(drawn.length).toBeGreaterThan(10);
+    for (const word of drawn) {
+      const { matches } = findTextMatches(index, word, EXACT);
+      expect(matches.length, word).toBeGreaterThan(0);
+    }
+  });
+
+  it("and it is removed only when neither reading has it any more", async () => {
+    const bytes = await lying();
+    const index = await readRedactText(bytes, legacy);
+    const { matches } = findTextMatches(index, "টাকা", EXACT);
+    expect(matches).toHaveLength(1);
+    const run = (rects: Rect[]) =>
+      redactPdfByRemoval(
+        bytes,
+        {
+          rects: rects.map((r) => ({ ...r, page: 1, fromText: true })),
+          fill: "white",
+          verify: matches,
+          loadReader: legacy,
+        },
+        { decodeJpeg: null },
+      );
+    expect((await run(matches[0]!.rects)).verified).toBe(1);
+    // A box somewhere else leaves it, and nothing is saved.
+    await expect(run([{ x: 1, y: 1, width: 3, height: 3 }])).rejects.toThrow();
+  }, 30_000);
+});
+
+describe("a word of shapes that have no letters at all", () => {
+  it("is found, and is not called removed while it stands there", async () => {
+    const bytes = await pageOf(
+      `BT /F 20 Tf 20 50 Td (m ) Tj ${says("মূল্য")} (xx) Tj EMC ET`,
+    );
+    const index = await readRedactText(bytes, legacy);
+    // The shapes alone say nothing, before and after.
+    expect(index.pages[0]!.text).toBe("ম \0\0");
+    const { matches } = findTextMatches(index, "মূল্য", EXACT);
+    expect(matches).toHaveLength(1);
+    expect(matches[0]!.wide).toBeFalsy();
+    const run = (rects: RedactionRect[]) =>
+      redactPdfByRemoval(
+        bytes,
+        { rects, fill: "white", verify: matches, loadReader: legacy },
+        { decodeJpeg: null },
+      );
+    await expect(
+      run([{ page: 1, x: 200, y: 5, width: 9, height: 9 }]),
+    ).rejects.toThrow(/still in the text of page 1/);
+    const { bytes: out } = await run(matches[0]!.rects);
+    expect((await extractPdfText(out, legacy)).text).toBe("ম");
+  }, 30_000);
+});
+
+describe("one match for one place", () => {
+  it("a word of joined letters is not said to cover more of its line", async () => {
+    const dir = "src/tests/fixtures/bangla-text";
+    const bytes = new Uint8Array(
+      readFileSync(`${dir}/chromium-noto-bengali.pdf`),
+    );
+    const index = await readRedactText(bytes, legacy);
+    const words = (
+      JSON.parse(readFileSync(`${dir}/lines.json`, "utf8")) as string[]
+    ).flatMap((line) => line.split(" "));
+    const matches = words.map(
+      (word) => findTextMatches(index, word, EXACT).matches,
+    );
+    expect(words.filter((_, i) => matches[i]!.length === 0)).toEqual([]);
+    expect(matches.flat().filter((match) => match.wide)).toEqual([]);
+  });
+
+  it("a word that is drawn again beside itself is still a word by itself", async () => {
+    const word = `(mu) Tj ${says("ল্য")} (x) Tj EMC`;
+    const bytes = await pageOf(
+      `BT /F 20 Tf 1 0 0 1 20 50 Tm ${word} 1 0 0 1 20.3 50 Tm ${word} ET`,
+    );
+    const index = await readRedactText(bytes, legacy);
+    const whole = { matchCase: true, wholeWord: true };
+    const { matches } = findTextMatches(index, "মূল্য", whole);
+    expect(matches.length).toBeGreaterThan(0);
+  });
+
+  it("a page that is drawn twice, to look heavier, is one page", async () => {
+    const twice = await rewritten(fixture("bengali"), /^[\s\S]*$/, "q $& Q $&");
+    const index = await readRedactText(twice, legacy);
+    const once = await readRedactText(fixture("bengali"), legacy);
+    for (const word of ["মূল্য:", "রক্তচাপ", "শুক্রবার"]) {
+      const look = (at: typeof index) =>
+        findTextMatches(at, word, { matchCase: true, wholeWord: true }).matches;
+      expect(look(once), word).toHaveLength(1);
+      expect(look(index).length, word).toBeGreaterThan(0);
+    }
+  });
+
+  it("a word that both readings have is listed once, with the whole cluster", async () => {
+    const index = await readRedactText(fixture("bengali"), legacy);
+    // No reordered or joined letter in it: both readings say "আমি" or part.
+    for (const word of ["Dhaka", "University", "নম্বর", "টাকা"]) {
+      const { matches } = findTextMatches(index, word, EXACT);
+      expect(matches, word).toHaveLength(1);
+    }
+    const [cluster] = findTextMatches(index, "ক্ষ", EXACT).matches;
+    const [word] = findTextMatches(index, "পরীক্ষা", EXACT).matches;
+    const right = (m: typeof word) =>
+      Math.max(...m!.rects.map((r) => r.x + r.width));
+    // "ক্ষা" is one cluster, and half of it cannot be covered.
+    expect(right(cluster)).toBeCloseTo(right(word), 0);
+  });
+
+  it("the lists come in steps, and each match in one of them", async () => {
+    const index = await readRedactText(fixture("bengali"), legacy);
+    const all = findTextMatches(index, "র", EXACT).matches;
+    expect(all.length).toBeGreaterThan(5);
+    expect(new Set(all.map((m) => m.key)).size).toBe(all.length);
+    const starts = all.map((m) => Number(m.key.split(":")[1]));
+    expect(starts).toEqual([...starts].sort((a, b) => a - b));
+    // Going on from the third gives the third and those after it.
+    const from = { page: 1, offset: starts[2]! };
+    expect(
+      findTextMatches(index, "র", EXACT, from).matches.map((m) => m.key),
+    ).toEqual(all.slice(2).map((m) => m.key));
+  });
+
+  it("Detect lists an address on such a page once", async () => {
+    const index = await readRedactText(fixture("bengali"), legacy);
+    const { matches } = detectPersonalData(index, ["email"]);
+    expect(matches.map((m) => [m.text, m.before])).toEqual([
+      ["rahim@example.test", expect.stringContaining("যোগাযোগ করুন:")],
+    ]);
+  });
+});
+
+describe("letters that nothing names", () => {
+  it("are counted by page, and so are words in the order they are drawn", async () => {
+    // The same page from a program that says nothing beside its shapes.
+    const mute = await withoutNames(fixture("bengali"));
+    const { unread, pages } = await readRedactText(mute, legacy);
+    const nuls = pages[0]!.text.split("\0").length - 1;
+    expect(nuls).toBeGreaterThan(5);
+    expect(unread.unnamed).toEqual({ count: nuls, pages: [1] });
+    expect(unread.misplaced.count).toBeGreaterThan(0);
+    expect(unread.misplaced.pages).toEqual([1]);
+  });
+
+  it.each(["bengali", "hindi"])("%s has none", async (name) => {
+    const { unread } = await readRedactText(fixture(name), legacy);
+    expect(unread.unnamed.count + unread.misplaced.count).toBe(0);
+  });
+});

@@ -14,6 +14,7 @@ import { PDFDocument, PDFName, PDFString, StandardFonts } from "pdf-lib";
 import { afterEach, describe, expect, it } from "vitest";
 import { MAX_FOUND } from "@/lib/pdf/redact-categories";
 import type { FoundText } from "@/lib/pdf/redact-find";
+import { pageOf, says } from "@/tests/named-letters-page";
 import { RedactFindPanel } from "./redact-find-panel";
 
 afterEach(cleanup);
@@ -103,6 +104,50 @@ describe("RedactFindPanel says what Find and Detect could not see", () => {
     ).toBeTruthy();
     expect(screen.queryByText(/could not place on the page/)).toBeNull();
   }, 30000);
+
+  /**
+   * 2026-12-26. A joined letter that the file has no text for was a silence:
+   * "No matches", with the word on the page.
+   */
+  describe("letters without a name", () => {
+    const NOTE = /Look for such words yourself/;
+    const press = async (bytes: Uint8Array, name: RegExp, query?: string) => {
+      renderPanel(bytes);
+      if (query)
+        fireEvent.change(screen.getByLabelText("Search the text"), {
+          target: { value: query },
+        });
+      fireEvent.click(screen.getByRole("button", { name }));
+      await screen.findByText(
+        query ? /match(es)? for/ : /found|Nothing/i,
+        {},
+        { timeout: 15000 },
+      );
+    };
+    const unread = () => pageOf("BT /F 20 Tf 20 50 Td (Report mxx x im) Tj ET");
+    const said =
+      "3 letters on page 1 have no name in this file, so Find and Detect cannot read the words they are in. 1 word on page 1 has a vowel sign stored before its letter, so Find can miss them. Look for such words yourself and cover them with areas by position below.";
+
+    it("are counted after a Find that found something on that page", async () => {
+      await press(await unread(), /^Find$/, "Report");
+      expect(handed).toHaveLength(1);
+      expect(screen.getByText(NOTE).textContent).toBe(said);
+    }, 30000);
+
+    it("and after Detect", async () => {
+      await press(await unread(), /^Detect$/);
+      expect(screen.getByText(NOTE).textContent).toBe(said);
+    }, 30000);
+
+    it("a page whose file names them has no such note, and the word is found", async () => {
+      const bytes = await pageOf(
+        `BT /F 20 Tf 20 50 Td (mu) Tj ${says("ল্য")} (x) Tj EMC ET`,
+      );
+      await press(bytes, /^Find$/, "মূল্য");
+      expect(handed.map((f) => f.text)).toEqual(["মূল্য"]);
+      expect(screen.queryByText(NOTE)).toBeNull();
+    }, 30000);
+  });
 
   it("Detect says when it stopped at the cap, and on which page", async () => {
     const doc = await PDFDocument.create();

@@ -26,6 +26,7 @@ import {
   readRedactText,
   searchPattern,
   type FoundText,
+  type PageReading,
   type RedactTextIndex,
   type SearchOptions,
 } from "./redact-find";
@@ -121,18 +122,28 @@ function countOn(pageText: string, text: string): number {
 
 type PageText = RedactTextIndex["pages"][number];
 
+/** Both ways a page reads: as it is drawn, and as the file names its letters. */
+const readingsOf = (page: PageText | undefined): PageReading[] =>
+  page ? [page, page.named ?? page] : [];
+
 /** A letter to look for: not white space, a joiner or a NUL. */
 const isLetter = (ch: string) => !/[\s\p{Cf}\p{Cc}]/u.test(ch);
 
 const isMark = (ch: string) => /\p{M}/u.test(ch);
 
 /** Each letter of `page` with its index in the text and its cell. */
-function* lettersOn(page: PageText) {
+function* lettersOn(page: PageText, { text, thing }: PageReading) {
   let at = 0;
-  for (const ch of page.text) {
-    const run = page.runs[page.owner[at]!];
+  for (const ch of text) {
+    // A part of a cluster of shapes has the cell of all of it.
+    const drawn = page.places[thing[at]!]?.start ?? -1;
+    const run = page.runs[page.owner[drawn]!];
     if (isLetter(ch))
-      yield { ch, at, cell: run?.charBoxes?.[page.offset[at]!] ?? null };
+      yield {
+        ch,
+        thing: thing[at]!,
+        cell: run?.charBoxes?.[page.offset[drawn]!] ?? null,
+      };
     at += ch.length;
   }
 }
@@ -141,8 +152,8 @@ function* lettersOn(page: PageText) {
 const SAME_CELL = 0.05;
 
 /**
- * A letter of the chosen matches that is still on `page` of the output, with
- * the match it is from. A letter that went from beside a match does not stand
+ * A letter of the chosen matches that is still on a page of the output, with
+ * the match it is from, in one of the two ways to read it (`by`). A letter that went from beside a match does not stand
  * in for one of the match: none may be where it was, and those that are left,
  * in the order they are read, must be a line that the matches are gone from.
  */
@@ -150,19 +161,21 @@ function letterLeft(
   had: PageText,
   has: PageText,
   verify: NonNullable<RemovalOptions["verify"]>,
+  by: 0 | 1,
 ): { letter: string; text: string } | null {
   // A letter two matches share is taken out once.
-  const places = new Map<number, string>();
+  const things = new Map<number, string>();
   for (const v of verify) {
     const [on, start, end] = (v.key ?? "").split(":").map(Number);
     if (on !== had.page || v.page !== had.page) continue;
-    for (let i = start!; i < end!; i++) places.set(i, v.text);
+    for (let i = start!; i < end!; i++)
+      if (had.thing[i]! >= 0) things.set(had.thing[i]!, v.text);
   }
-  if (places.size === 0) return null;
-  const before = [...lettersOn(had)];
-  const chosen = before.filter(({ at }) => places.has(at));
-  const names = new Map(chosen.map(({ ch, at }) => [ch, places.get(at)!]));
-  const after = [...lettersOn(has)];
+  if (things.size === 0) return null;
+  const before = [...lettersOn(had, readingsOf(had)[by]!)];
+  const chosen = before.filter(({ thing }) => things.has(thing));
+  const names = new Map(chosen.map((c) => [c.ch, things.get(c.thing)!]));
+  const after = [...lettersOn(has, readingsOf(has)[by]!)];
 
   const key = (ch: string, x: number, y: number) => `${ch} ${x} ${y}`;
   const cells = new Map<string, Box[]>();
@@ -171,7 +184,7 @@ function letterLeft(
     const k = key(ch, Math.round(cell.x0), Math.round(cell.y0));
     cells.set(k, [...(cells.get(k) ?? []), cell]);
   }
-  for (const { ch, at, cell } of chosen) {
+  for (const { ch, thing, cell } of chosen) {
     if (!cell) continue;
     const [x, y] = [Math.round(cell.x0), Math.round(cell.y0)];
     for (const dx of [-1, 0, 1])
@@ -183,7 +196,7 @@ function letterLeft(
             Math.abs(c.x1 - cell.x1) < SAME_CELL &&
             Math.abs(c.y1 - cell.y1) < SAME_CELL
           )
-            return { letter: ch, text: places.get(at)! };
+            return { letter: ch, text: things.get(thing)! };
   }
 
   const left = after.find(({ ch }) => names.has(ch))?.ch;
@@ -191,7 +204,9 @@ function letterLeft(
   // pdf.js may read a mark before or after its letter, by what stands beside
   // it, and now and then a letter more than the page had: those are only
   // counted, and the other letters are read in order.
-  const rest = before.filter(({ at }) => !places.has(at)).map(({ ch }) => ch);
+  const rest = before
+    .filter(({ thing }) => !things.has(thing))
+    .map(({ ch }) => ch);
   const spare = new Map<string, number>();
   for (const ch of rest) spare.set(ch, (spare.get(ch) ?? 0) + 1);
   for (const { ch } of after) spare.set(ch, (spare.get(ch) ?? 0) - 1);
@@ -772,15 +787,17 @@ export async function redactPdfByRemoval(
     for (const [k, n] of chosen) {
       const [pageText, text] = k.split("\u0000") as [string, string];
       const page = Number(pageText);
-      const had = before.pages[page - 1]?.text ?? "";
-      const has = after.pages[page - 1]?.text ?? "";
+      const had = readingsOf(before.pages[page - 1]).map((r) => r.text);
+      const has = readingsOf(after.pages[page - 1]).map((r) => r.text);
       // The match, and each of its words: a box that took "Jane" and left
       // "Doe" beside it takes the match out of the text too (2026-12-24, a
       // Bengali line printed by Chrome).
       for (const part of [text, ...new Set(text.split(/\s+/u))]) {
         const gone = n * countOn(text, part);
-        if (countOn(has, part) <= Math.max(0, countOn(had, part) - gone))
-          continue;
+        const left = (by: number) =>
+          countOn(has[by] ?? "", part) >
+          Math.max(0, countOn(had[by] ?? "", part) - gone);
+        if (!left(0) && !left(1)) continue;
         // The box is not where the text is, so painting it would not help.
         throw new PdfEngineError(
           `“${part}” is still in the text of page ${page} after redaction, so the file was not saved. Draw a box over it by hand and choose “${FLATTEN_LABEL}” instead.`,
@@ -790,7 +807,10 @@ export async function redactPdfByRemoval(
     }
     for (const has of after.pages) {
       const had = before.pages[has.page - 1];
-      const left = had && letterLeft(had, has, verify);
+      const left =
+        had &&
+        (letterLeft(had, has, verify, 0) ??
+          (had.named || has.named ? letterLeft(had, has, verify, 1) : null));
       if (left)
         throw new PdfEngineError(
           `“${left.letter}” of “${left.text}” is still in the text of page ${has.page} after redaction, so the file was not saved. Draw a box over it by hand and choose “${FLATTEN_LABEL}” instead.`,
@@ -800,7 +820,7 @@ export async function redactPdfByRemoval(
       lib,
       out,
       chosenTexts,
-      after.pages.map((p) => p.text),
+      after.pages.flatMap((p) => readingsOf(p).map((r) => r.text)),
     );
     if (hidden) throw new PdfEngineError(hidden);
   }
