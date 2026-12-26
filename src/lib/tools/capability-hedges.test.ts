@@ -836,6 +836,14 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     subject: /\bshort description of up to\b|\bin its last column\b/i,
     catalogueCopy: true,
   },
+  docxParagraphLayout: {
+    // Added 2026-12-26 with the key. The sentences about a paragraph's
+    // place: "its indent, its alignment" (PDF_TO_WORD_PLACES) and "indents
+    // and alignment" (the catalogue and the guides). TRUE: stated with no
+    // hedge (the publish workflow ships the worker image with the page).
+    subject: /\bits indent, its alignment\b|\bindents and alignment\b/i,
+    catalogueCopy: true,
+  },
 };
 
 /* ------------------------------------------------------------------ *

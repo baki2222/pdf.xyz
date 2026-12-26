@@ -132,6 +132,8 @@ export interface DocxStructure {
    * (`w:pgSz`, `w:pgMar`). Absent when the section does not say.
    */
   textWidth?: number;
+  /** The section's left margin (`w:pgMar`), twips, when it says one. */
+  textLeft?: number;
   parts: string[];
   contentTypes: {
     defaults: Record<string, string>;
@@ -1001,7 +1003,7 @@ async function contentTypesOf(
 function bodyOf(
   document: string,
   problems: string[],
-): Pick<DocxStructure, "blocks" | "textWidth"> {
+): Pick<DocxStructure, "blocks" | "textWidth" | "textLeft"> {
   const parsed = parseXml(document);
   for (const p of parsed.problems) problems.push(`word/document.xml: ${p}`);
   const body = parsed.root ? childNamed(parsed.root, "w:body") : undefined;
@@ -1015,7 +1017,12 @@ function bodyOf(
   const margins = sect && childNamed(sect, "w:pgMar")?.attrs;
   const textWidth =
     Number(size) - Number(margins?.["w:left"]) - Number(margins?.["w:right"]);
-  return { blocks, ...(Number.isFinite(textWidth) ? { textWidth } : {}) };
+  const textLeft = Number(margins?.["w:left"] ?? NaN);
+  return {
+    blocks,
+    ...(Number.isFinite(textWidth) ? { textWidth } : {}),
+    ...(Number.isFinite(textLeft) ? { textLeft } : {}),
+  };
 }
 
 /**

@@ -356,6 +356,16 @@ export function copyFiles(): string[] {
     // reason options-proof.ts is. They moved out of
     // reading-order-capability.ts into ./probe-pdf in slice 4.
     path.join(ROOT, "src", "lib", "workers", "translate", "probe-pdf.ts"),
+    // PDF to Word's placement probe page (2026-12-26): its printed notice,
+    // walked for the reason options-proof.ts is.
+    path.join(
+      ROOT,
+      "src",
+      "lib",
+      "workers",
+      "pdf-office-export",
+      "docx-placement-probe.ts",
+    ),
     // EPUB to PDF's anchors probe book (2026-11-29, audit wave 2
     // epub-to-pdf#2): its printed marks and filler lines, walked for the
     // reason options-proof.ts is.

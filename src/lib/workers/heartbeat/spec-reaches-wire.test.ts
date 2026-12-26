@@ -92,6 +92,7 @@ const SPEC = {
     pdfaUnicodeDocInfo: true,
     docxTextTables: true,
     docxTextTablesLoose: true,
+    docxParagraphLayout: true,
     isolatedReading: true,
     isolatedEditing: true,
     epubAnchorLinks: true,

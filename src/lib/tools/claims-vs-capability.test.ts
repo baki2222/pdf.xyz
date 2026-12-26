@@ -1316,25 +1316,23 @@ const RULES: readonly ClaimRule[] = [
       // "preserves layout", and `rFonts` leaves the detector. Whether the
       // PDF's OWN font reaches the file is the "PDF to Word keeps the fonts"
       // rule's question, below.
-      const LAYOUT = /<w:(?:cols|framePr|tabs|ind|jc|spacing)\b|<wp:anchor\b/g;
       // RE-EVALUATED 2026-12-23, when a table's cells began to name their own
-      // spacing and the side their text sits at, and the page break and the
-      // paragraph after the last table became one point tall. A cell's
-      // spacing and side place text inside its CELL, and the cell flows with
-      // its table, as the `tbl` note above says; the two tiny paragraphs hold
-      // no text at all. None of them can license "preserves layout", so
-      // exactly those are taken out before the detector looks. The same
-      // elements on any other paragraph, and an indent, a tab stop or a frame
-      // inside a cell, still count.
-      const { TABLE_END, WORD_PAGE_BREAK } =
-        await import("../workers/pdf-office-export/docx-package");
-      const placedText = (xml: string) =>
-        xml
-          .replaceAll(WORD_PAGE_BREAK, "")
-          .replaceAll(TABLE_END, "")
-          .replace(/<w:tc>[\s\S]*?<\/w:tc>/g, (cell) =>
-            cell.replace(/<w:(?:spacing|jc)\b[^>]*\/>/g, ""),
-          );
+      // spacing and side: placed inside a cell, not on the page, so exactly
+      // those were taken out before the detector looked.
+      // RE-EVALUATED 2026-12-26, when each paragraph began to keep its place
+      // (`docxParagraphLayout`: `w:ind`, `w:jc`, `w:tabs`, `w:spacing`).
+      // Here is why four of the detector's members leave it. They say where a
+      // paragraph STARTS in a text that still flows: Word breaks its lines
+      // anew, columns printed side by side come one after the other, and the
+      // lines and shading a page draws are not there. So their presence
+      // cannot license "preserves layout" or "looks like your original",
+      // which stay banned. What would is a page whose parts stand where they
+      // stood: Word columns, frames, text boxes and anchored pictures, and a
+      // styles or font table part. Those stay in the detector, inside a
+      // table's cell too, and the 2026-12-23 exception went with the members
+      // it was made for. What the page may say of a paragraph's place is held
+      // to the engine by "the sentences about places", below.
+      const LAYOUT = /<w:(?:cols|framePr|txbxContent)\b|<wp:anchor\b/g;
       const { quarterlyTablePdf } = await import("@/tests/pdf-office-fixtures");
       const { TABLE_BBOX } = await import("@/tests/poppler-samples");
       const tableRun = await runPdfOfficeExport(
@@ -1363,31 +1361,53 @@ const RULES: readonly ClaimRule[] = [
         "<w:tab/>",
         // Since 2026-11-15 (see LAYOUT above): a word's typeface.
         '<w:rFonts w:ascii="Arial"/>',
+        // Since 2026-12-26: a paragraph's place. Until then the first four
+        // were in the list the detector must see, below.
+        '<w:ind w:left="720"/>',
+        '<w:spacing w:after="240"/>',
+        '<w:jc w:val="right"/>',
+        '<w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs>',
       ])
         if ([...tag.matchAll(LAYOUT)].length > 0)
           throw new Error(`the layout detector counts ${tag} as layout`);
       const STYLED = /styles|fontTable/;
       const detect = (parts: Record<string, string>) => [
-        ...[
-          ...placedText(parts["word/document.xml"] ?? "").matchAll(LAYOUT),
-        ].map((m) => m[0]),
+        ...[...(parts["word/document.xml"] ?? "").matchAll(LAYOUT)].map(
+          (m) => m[0],
+        ),
         ...Object.keys(parts).filter((p) => STYLED.test(p)),
       ];
+      // Health: a fourth export, the placement probe, has every property that left the
+      // detector, so they are in what it reads.
+      const { docxPlacementProbePdf } =
+        await import("../workers/pdf-office-export/docx-placement-probe");
+      const cv = await runPdfOfficeExport(
+        PDF_TO_WORD_TOOL,
+        (await docxPlacementProbePdf()).pdf,
+        { extractFlow: flowStandIn, scanPages: scanPdfPages },
+      );
+      if (!cv.ok) throw new Error(cv.message);
+      const placed = {
+        "word/document.xml": await (
+          await JSZip.loadAsync(cv.output)
+        )
+          .file("word/document.xml")!
+          .async("string"),
+      };
+      for (const property of ["ind", "jc", "tabs", "spacing"])
+        if (!placed["word/document.xml"].includes(`<w:${property}`))
+          throw new Error(`the placement probe's .docx has no w:${property}`);
       // Health: the picture run carries its picture, so the detector reads
       // the markup the change added; and the detector sees each layout
       // element, through the same function, in a body that has one.
       if (!/<w:drawing>/.test(pictured["word/document.xml"] ?? ""))
         throw new Error("the picture probe's .docx carries no picture");
       for (const tag of [
-        // "<w:tbl><w:tr/></w:tbl>" until 2026-11-15 (see LAYOUT above).
-        '<w:p><w:pPr><w:ind w:left="720"/></w:pPr></w:p>',
-        // Was a `<w:sz>` run until 2026-11-15 (see LAYOUT above).
-        '<w:p><w:pPr><w:spacing w:after="240"/></w:pPr></w:p>',
+        '<w:sectPr><w:cols w:num="2"/></w:sectPr>',
+        "<w:r><w:pict><w:txbxContent/></w:pict></w:r>",
         '<w:p><w:pPr><w:framePr w:x="1440" w:y="1440"/></w:pPr></w:p>',
         "<w:drawing><wp:anchor/></w:drawing>",
-        // Since 2026-12-23 (see placedText above).
-        '<w:p><w:pPr><w:jc w:val="right"/></w:pPr></w:p>',
-        '<w:tc><w:p><w:pPr><w:ind w:left="720"/></w:pPr></w:p></w:tc>',
+        '<w:tc><w:p><w:pPr><w:framePr w:x="1"/></w:pPr></w:p></w:tc>',
       ])
         if (detect({ "word/document.xml": tag }).length === 0)
           throw new Error(`the layout detector misses ${tag}`);
@@ -1395,10 +1415,11 @@ const RULES: readonly ClaimRule[] = [
         ...detect(columns),
         ...detect(pictured),
         ...detect(tabled),
+        ...detect(placed),
       ];
       return {
         present: found.length > 0,
-        evidence: `layout elements and parts in three real exports: [${found.join(", ")}]`,
+        evidence: `layout elements and parts in four real exports: [${found.join(", ")}]`,
       };
     },
   },
@@ -1467,8 +1488,8 @@ const RULES: readonly ClaimRule[] = [
       "The PDF's font files are not copied into the document.",
       "Words in other alphabets, such as Greek, Bengali or Chinese, and symbols carry no font name, so Word picks one, and text recognised by OCR comes through in Word's default style.",
       "Words are set in fonts that come with Windows or Office, a substitute of the same kind as the PDF's font (serif, sans-serif or monospaced) wherever its name or the PDF says which kind it is, and otherwise in Word's default font; the PDF's font files are not copied into the document.",
-      "Each word keeps its bold, italics, size and color where they can be matched, and such a word in the Latin alphabet is set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's font where our reader can tell its kind; drawings made of lines and shapes elsewhere on the page, and the page layout, are not carried over.",
-      "Turn PDF text and pictures into editable Word (DOCX) in reading order and Office fonts.",
+      "Each word keeps its bold, italics, size and color where they can be matched, and such a word in the Latin alphabet is set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's font where our reader can tell its kind; drawings made of lines and shapes elsewhere on the page, and shading, are not carried over.",
+      "Turn PDF text and pictures into editable Word (DOCX) in reading order and Office fonts, with indents and alignment.",
       "Open the downloaded DOCX in Word and finish the formatting — the words arrive as paragraphs in reading order, with their bold, italics, sizes and colours where they could be matched, each set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's where its kind can be told.",
     ],
     probe: async () => {
@@ -3069,7 +3090,7 @@ describe("PDF to Word: the picture sentences hold of the engine", () => {
     // Until 2026-11-15 (#28 slice 4) this said "the typeface, link targets
     // and drawings …" — no longer the page's: each word is set in an Office
     // font of its kind now.
-    "Words keep their bold, italics, size and colour where our reader matches them, and a table whose cells each fit on one line, with a column of figures or at least three rows and three columns of short entries, comes through as a Word table; link targets and drawings made of lines and shapes stay behind, and the page's positions, indentation and spacing are not kept.",
+    "Words keep their bold, italics, size and colour where our reader matches them, and a table whose cells each fit on one line, with a column of figures or at least three rows and three columns of short entries, comes through as a Word table, with smaller letters if it is too wide for the Word page; link targets, shading and drawings made of lines and shapes stay behind.",
     "The pictures sit on lines of their own between the paragraphs, and a picture painted over another, or over text, comes through on its own line instead of on top.",
     // Until 2026-11-15 (#28 slice 2) also the sentence before this one with
     // "tables as tables" / "tables," in its list — no longer the page's:
@@ -3272,13 +3293,13 @@ describe("PDF to Word: the picture sentences hold of the engine", () => {
       // Until 2026-11-15 (#28 slice 4) this said "the typeface, link targets
       // and drawings …" — no longer the page's: each word is set in an Office
       // font of its kind now.
-      "Words keep their bold, italics, size and colour where our reader matches them, and a table whose cells each fit on one line, with a column of figures or at least three rows and three columns of short entries, comes through as a Word table; link targets and drawings made of lines and shapes stay behind, and the page's positions, indentation and spacing are not kept.",
+      "Words keep their bold, italics, size and colour where our reader matches them, and a table whose cells each fit on one line, with a column of figures or at least three rows and three columns of short entries, comes through as a Word table, with smaller letters if it is too wide for the Word page; link targets, shading and drawings made of lines and shapes stay behind.",
       // Until 2026-11-15 (#28 slice 2) also the sentence before this one with
       // "tables as tables" / "tables," in its list — no longer the page's:
       // a table whose cells fit on one line is a Word table now.
       // Until 2026-11-15 (#28 slice 4) this said "…where they can be matched;
       // the typeface, drawings made of lines and shapes …" — no longer the page's.
-      "Each word keeps its bold, italics, size and color where they can be matched, and such a word in the Latin alphabet is set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's font where our reader can tell its kind; drawings made of lines and shapes elsewhere on the page, and the page layout, are not carried over.",
+      "Each word keeps its bold, italics, size and color where they can be matched, and such a word in the Latin alphabet is set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's font where our reader can tell its kind; drawings made of lines and shapes elsewhere on the page, and shading, are not carried over.",
       // Until 2026-11-15 (#28 slice 4) this ended "…, in Word's default
       // typeface." — no longer the guide's.
       "Open the downloaded DOCX in Word and finish the formatting — the words arrive as paragraphs in reading order, with their bold, italics, sizes and colours where they could be matched, each set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's where its kind can be told.",
@@ -3973,7 +3994,7 @@ describe("PDF to Word: the table sentences hold of the engine", () => {
     // Until 2026-11-15 (#28 slice 4) this said "the typeface, link targets
     // and drawings …" — no longer the page's: each word is set in an Office
     // font of its kind now.
-    "Words keep their bold, italics, size and colour where our reader matches them, and a table whose cells each fit on one line, with a column of figures or at least three rows and three columns of short entries, comes through as a Word table; link targets and drawings made of lines and shapes stay behind, and the page's positions, indentation and spacing are not kept.",
+    "Words keep their bold, italics, size and colour where our reader matches them, and a table whose cells each fit on one line, with a column of figures or at least three rows and three columns of short entries, comes through as a Word table, with smaller letters if it is too wide for the Word page; link targets, shading and drawings made of lines and shapes stay behind.",
     "A table comes through as a Word table when each of its cells fits on one line and it has either at least three rows and a column of figures such as amounts, quantities or dates, or at least three rows and three columns of short entries of up to three words each, such as a staff list of names, cities and roles, whose last column may also hold a short description of up to twelve words: each value stays in the column it sits under, an empty cell stays empty, and the words keep their formatting.",
     "Where one heading spans two columns, the values under it can share a cell, separated by a tab.",
     "Thin grey borders are added, since the PDF's own lines and shading are not read.",
@@ -3999,7 +4020,7 @@ describe("PDF to Word: the table sentences hold of the engine", () => {
     "Headings keep their bold and size but not a Word heading style, lists arrive as lines of text, and a table comes through as a Word table only when it has at least three rows and one of its columns holds figures, or at least three rows and three columns of short entries such as names, places and roles; in such a table a cell that wraps onto further lines may stay in its row as one paragraph or come through as a row or a line of its own, as it does in the table's first column, where the wrap ends the table, so expect to restyle the document: the conversion saves you the retyping, not all of the formatting.",
     // Until 2026-11-15 (#28 slice 4) this began "The typeface and page
     // layout are not recreated" — no longer the guide's.
-    "The page layout is not recreated, words are set in standard Office fonts, and only a table with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look.",
+    "Drawn lines, shading and columns side by side are not recreated, words are set in standard Office fonts, and only a table with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look.",
     "Each scanned page comes through as its picture, followed by the text read from it, as plain paragraphs you can edit, search and copy; a table read from a scan may come through as a Word table or as lines of text.",
   ];
   const OVERCLAIMS: Record<string, RegExp> = {
@@ -4243,6 +4264,155 @@ describe("PDF to Word: the table sentences hold of the engine", () => {
  * and one. A stand-in run is kept beside it as a labelled stand-in pin.
  */
 /**
+ * Wave 10 (2026-12-26): each paragraph keeps its place (heartbeat
+ * `docxParagraphLayout`). Until then every PDF to Word surface said the
+ * layout, the positions or the indentation are not kept, true of the engine;
+ * those sentences are now DENIALS of what it writes, kept verbatim below, and
+ * none may be served while the engine places the probe's paragraphs. The
+ * sentences that name what is NOT kept are held to the engine as well: each
+ * is an export in which exactly that is missing.
+ */
+describe("PDF to Word: the sentences about places", () => {
+  const DENIES_PLACES: Record<string, RegExp> = {
+    "the layout is not kept":
+      /\blayout,? (?:is|are) not (?:kept|recreated|rebuilt|carried)\b/i,
+    "indentation is not kept": /\bindentation\b[^.;]{0,30}\bnot kept\b/i,
+    "without the layout": /\bwithout the original[’']s layout\b/i,
+    "not its layout": /\bnot its layout\b/i,
+  };
+  const CLAIMS_PLACES: Record<string, RegExp> = {
+    "keeps its place": /\bparagraph keeps its place\b/i,
+    "keep their indents": /\bparagraphs keep their indents\b/i,
+    "with indents": /\bwith indents and alignment\b/i,
+  };
+  /** Served until 2026-12-26: the page, the FAQ, the guides, the catalogue. */
+  const SHIPPED = [
+    "Words keep their bold, italics, size and colour where our reader matches them; link targets and drawings made of lines and shapes stay behind, and the page's positions, indentation and spacing are not kept.",
+    "Check the result against the original, since the converted text starts out in standard Office fonts and without the original's layout.",
+    "Drawings made of lines and shapes elsewhere on the page, and the page layout, are not carried over.",
+    "So you edit the words instead of retyping them — the page layout is not rebuilt.",
+    "Partly. It holds the PDF's words and pictures and each word's bold, italics, size and colour where they can be matched, in standard Office fonts, not its layout.",
+    "The page layout is not recreated, words are set in standard Office fonts.",
+    "Layout is not kept; for a scan, tick “Recognise text in scans (OCR)”.",
+  ];
+  /** Served since; whole sentences, each found on a surface below. */
+  const HONEST = [
+    "Each paragraph keeps its place where our reader can measure it: the page's margins, its indent, its alignment (left, right, centre or justified), its tab stops and the space above it.",
+    "Paragraphs keep their indents and alignment where they can be measured.",
+    "Turn PDF text and pictures into editable Word (DOCX) in reading order and Office fonts, with indents and alignment.",
+    "Columns printed side by side come one after the other.",
+    "Paragraphs start at the left margin instead on a page whose text was recognised by OCR, on a page of another size than the first, in a PDF whose first page is landscape or larger than Word allows, and in Arabic or Hebrew.",
+  ];
+  const denies = (t: string) =>
+    Object.values(DENIES_PLACES).some((re) => re.test(t));
+  const claims = (t: string) =>
+    Object.values(CLAIMS_PLACES).some((re) => re.test(t));
+
+  async function served(): Promise<string[]> {
+    const out: string[] = [];
+    for (const container of await containersFor(PDF_TO_WORD_TOOL))
+      for (const { sentence } of attributedTo(container, PDF_TO_WORD_TOOL))
+        out.push(sentence);
+    return out;
+  }
+
+  it("both ways: every shape catches a sentence, every sentence is caught, and the honest ones pass", () => {
+    for (const [name, re] of Object.entries(DENIES_PLACES))
+      expect(
+        SHIPPED.some((c) => re.test(c)),
+        `${name} catches nothing`,
+      ).toBe(true);
+    expect(SHIPPED.filter((c) => !denies(c))).toEqual([]);
+    expect(HONEST.filter(denies)).toEqual([]);
+    for (const [name, re] of Object.entries(CLAIMS_PLACES))
+      expect(
+        HONEST.some((c) => re.test(c)),
+        `${name} catches nothing`,
+      ).toBe(true);
+    expect(SHIPPED.filter(claims)).toEqual([]);
+  });
+
+  it("the page claims places exactly when Word would start the probe's paragraphs where they were drawn", async () => {
+    const { docxPlacementProbePdf, docxPlacementProblem } =
+      await import("../workers/pdf-office-export/docx-placement-probe");
+    const { flowPageText } = await import("../workers/pdf-text/flow");
+    const { pdf, pieces } = await docxPlacementProbePdf();
+    const run = await runPdfOfficeExport(PDF_TO_WORD_TOOL, pdf, {
+      extractFlow: flowStandIn,
+      scanPages: scanPdfPages,
+    });
+    if (!run.ok) throw new Error(run.message);
+    const problem = await docxPlacementProblem(
+      run.output,
+      (await flowStandIn(pdf)).pages.map(flowPageText),
+      pieces,
+    );
+    const sentences = await served();
+    expect(sentences.some(claims)).toBe(problem === null);
+    expect(sentences.filter(denies).length > 0).toBe(problem !== null);
+    for (const honest of HONEST)
+      expect(
+        sentences.some((s) => s.includes(honest)),
+        `not served: ${honest}`,
+      ).toBe(true);
+  }, 60_000);
+
+  it("what the page says is not kept is not kept: columns, OCR text, other sizes, a landscape first page", async () => {
+    const fixtures = await import("@/tests/pdf-office-fixtures");
+    const { ocrdScanPdf } = await import("@/tests/docx-picture-fixtures");
+    const exported = async (pdf: Uint8Array) => {
+      const run = await runPdfOfficeExport(PDF_TO_WORD_TOOL, pdf, {
+        extractFlow: flowStandIn,
+        scanPages: scanPdfPages,
+      });
+      if (!run.ok) throw new Error(run.message);
+      return (await JSZip.loadAsync(run.output))
+        .file("word/document.xml")!
+        .async("string");
+    };
+    const PLACES = /<w:(?:ind|jc|tabs)\b/;
+    const page = async (sizes: [number, number][]) => {
+      const doc = await PDFDocument.create();
+      for (const [n, size] of sizes.entries()) {
+        const p = doc.addPage(size);
+        p.drawText(`Far in on page ${n + 1}`, { x: 220, y: 200, size: 11 });
+        p.drawText(`At the edge of page ${n + 1}`, { x: 60, y: 260, size: 11 });
+      }
+      return doc.save();
+    };
+    // Health: the same page upright, and alike, has its places.
+    const alike = await exported(
+      await page([
+        [595, 842],
+        [595, 842],
+      ]),
+    );
+    expect(alike.match(/<w:ind w:left="3200"\/>/g)).toHaveLength(2);
+    const mixed = await exported(
+      await page([
+        [595, 842],
+        [420, 595],
+      ]),
+    );
+    expect(mixed.match(/<w:ind w:left="3200"\/>/g)).toHaveLength(1);
+    expect(mixed.slice(mixed.indexOf("page 2"))).not.toMatch(PLACES);
+    expect(await exported(await page([[842, 595]]))).not.toMatch(PLACES);
+    expect(await exported(await page([[1700, 1800]]))).not.toMatch(PLACES);
+    expect(await exported((await ocrdScanPdf()).pdf)).not.toMatch(PLACES);
+
+    // Side by side: the right column's paragraphs all come after the left's.
+    const columns = await exported(await fixtures.columnListsPdf());
+    const indents = [...columns.matchAll(/<w:pPr>.*?<\/w:pPr>/g)].map((m) =>
+      Number(/w:left="(\d+)"/.exec(m[0])?.[1] ?? 0),
+    );
+    const firstRight = indents.findIndex((x) => x > 4000);
+    expect(firstRight).toBeGreaterThan(0);
+    expect(indents.slice(0, firstRight).every((x) => x < 2000)).toBe(true);
+    expect(columns).not.toMatch(/<w:cols\b/);
+  }, 60_000);
+});
+
+/**
  * Audit wave 2 pdf-to-word#2 (2026-11-28): a table with no column of figures
  * — a staff list of three columns or more — comes through as a Word table
  * when it has at least four rows and three columns of short entries (`isTextTable`; three rows since 2026-11-29). Until
@@ -4273,7 +4443,7 @@ describe("PDF to Word: tables without figures (pdf-to-word#2)", () => {
   /** What the surfaces say since; neither shape may catch them. */
   const HONEST = [
     "Headings keep their bold and size but not a Word heading style, lists arrive as lines of text, and a table comes through as a Word table only when it has at least three rows and one of its columns holds figures, or at least three rows and three columns of short entries such as names, places and roles; in such a table a cell that wraps onto further lines may stay in its row as one paragraph or come through as a row or a line of its own, as it does in the table's first column, where the wrap ends the table, so expect to restyle the document: the conversion saves you the retyping, not all of the formatting.",
-    "The page layout is not recreated, words are set in standard Office fonts, and only a table with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look.",
+    "Drawn lines, shading and columns side by side are not recreated, words are set in standard Office fonts, and only a table with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look.",
   ];
   const denies = (t: string) =>
     Object.values(DENIES_TEXT_TABLES).some((re) => re.test(t));
@@ -4396,7 +4566,7 @@ describe("PDF to Word: the wrapped-cell sentences hold of the engine", () => {
     WRAPS_SHORT,
     ...WRAPS_LIST_SENTENCES,
     "Headings keep their bold and size but not a Word heading style, lists arrive as lines of text, and a table comes through as a Word table only when it has at least three rows and one of its columns holds figures, or at least three rows and three columns of short entries such as names, places and roles; in such a table a cell that wraps onto further lines may stay in its row as one paragraph or come through as a row or a line of its own, as it does in the table's first column, where the wrap ends the table, so expect to restyle the document: the conversion saves you the retyping, not all of the formatting.",
-    "The page layout is not recreated, words are set in standard Office fonts, and only a table with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look.",
+    "Drawn lines, shading and columns side by side are not recreated, words are set in standard Office fonts, and only a table with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look.",
   ];
   const OVERCLAIMS_WRAPS: Record<string, RegExp> = {
     "every wrapped cell stays in its row":
@@ -5154,20 +5324,20 @@ describe("PDF to Word: the typeface sentences hold of the engine", () => {
    */
   const HONEST_TYPEFACE = [
     "A word it matches is also set in a font that comes with Windows or Office, when our reader can tell which: the PDF's own font when it is one of those, such as Arial or Georgia, the one a free look-alike such as Liberation Sans or Carlito was drawn to match, and otherwise Arial, Times New Roman or Courier New, a substitute of the same kind as the PDF's font (sans-serif, serif or monospaced), judged by the font's name or by how the PDF marks it. A word whose font shows neither keeps Word's default font.",
-    "Check the result against the original, since the converted text starts out in standard Office fonts and without the original's layout.",
+    "Check the result against the original, since the converted text starts out in standard Office fonts and Word breaks its lines anew.",
     "Words are set in fonts that come with Windows or Office, a substitute of the same kind as the PDF's font (serif, sans-serif or monospaced) wherever its name or the PDF says which kind it is, and otherwise in Word's default font; the PDF's font files are not copied into the document.",
-    "Each word keeps its bold, italics, size and color where they can be matched, and such a word in the Latin alphabet is set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's font where our reader can tell its kind; drawings made of lines and shapes elsewhere on the page, and the page layout, are not carried over.",
-    "The conversion carries the PDF's selectable text into Word as paragraphs in reading order, each word keeping its bold, italics, size and colour where they can be matched and set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's where its kind can be told, so you edit the words instead of retyping them — the page layout is not rebuilt.",
+    "Each word keeps its bold, italics, size and color where they can be matched, and such a word in the Latin alphabet is set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's font where our reader can tell its kind; drawings made of lines and shapes elsewhere on the page, and shading, are not carried over.",
+    "The conversion carries the PDF's selectable text into Word as paragraphs in reading order, each word keeping its bold, italics, size and colour where they can be matched and set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's where its kind can be told, so you edit the words instead of retyping them.",
     "Open the downloaded DOCX in Word and finish the formatting — the words arrive as paragraphs in reading order, with their bold, italics, sizes and colours where they could be matched, each set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's where its kind can be told.",
-    "Partly. It holds the PDF's words and pictures and each word's bold, italics, size and colour where they can be matched, in standard Office fonts, not its layout.",
+    "Partly. It holds the PDF's words and pictures and each word's bold, italics, size and colour where they can be matched, in standard Office fonts.",
     // Until 2026-11-16 (#28 slice 3, wraps) this said "only a table whose
     // cells each fit on one line, with a column of figures, comes through
     // as a Word table" — now a denial (the wrapped-cell describe above).
     // Until 2026-11-16 (#28 slice 3, wraps; PR-2) the parenthesis read
     // "(one whose cells wrap onto further lines may come through whole, in
     // part or as lines of text)" — now a denial (the wrapped-cell describe).
-    "The page layout is not recreated, words are set in standard Office fonts, and only a table with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look.",
-    "Turn PDF text and pictures into editable Word (DOCX) in reading order and Office fonts.",
+    "Drawn lines, shading and columns side by side are not recreated, words are set in standard Office fonts, and only a table with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look.",
+    "Turn PDF text and pictures into editable Word (DOCX) in reading order and Office fonts, with indents and alignment.",
   ];
   /**
    * TRUE, and deliberately caught by neither side: the scanned-PDF guide's
