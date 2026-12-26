@@ -56,8 +56,6 @@ function against(want: readonly string[], got: readonly string[]) {
  * before), and:
  *  - `invoice-halves`: made half by half, printed row by row. It is read row
  *    by row, as it was.
- *  - `paper-headings-level`: made section by section over a page of two
- *    columns. It is read column by column.
  *  - `paper-bengali`: one word whose letters poppler orders otherwise.
  */
 const PAGES: Record<string, [before: string, now: string]> = {
@@ -77,7 +75,7 @@ const PAGES: Record<string, [before: string, now: string]> = {
   "paper-abstract": ["12 of 13, 0", "12 of 13, 0"],
   "paper-bengali": ["6 of 7, 1", "6 of 7, 1"],
   "paper-figure-middle": ["7 of 8, 9", "7 of 8, 0"],
-  "paper-headings-level": ["11 of 11, 8", "11 of 11, 3"],
+  "paper-headings-level": ["11 of 11, 8", "11 of 11, 0"],
   "paper-title": ["14 of 15, 0", "14 of 15, 0"],
   poem: ["2 of 14, 0", "14 of 14, 0"],
   "prose-one-column": ["7 of 7, 0", "7 of 7, 0"],
@@ -278,6 +276,76 @@ describe("a label belongs to the line it stands on", () => {
     ]);
   });
 
+  it("NOT when one stands beside the middle of a paragraph", () => {
+    // Between two lines of it, level with neither.
+    expect(
+      read({
+        blocks: [
+          block(["1907"], 60, 100),
+          block(["1908"], 60, 121),
+          block(PROSE, 120, 100),
+        ],
+      }),
+    ).toEqual(["1907", "1908", one(PROSE)]);
+    // The last a little lower than a line that has no other label.
+    expect(
+      read({
+        blocks: [
+          block(PROSE, 120, 100),
+          block(MORE, 120, 180),
+          block(["the road"], 120, 260),
+          ...[100, 180, 267].map((y, i) => block([`190${i}`], 60, y)),
+        ],
+      }),
+    ).toEqual(["1900", "1901", "1902", one(PROSE), one(MORE), "the road"]);
+  });
+
+  it("totals beside a note: each with its amount, and none on the note's line", () => {
+    const totals = [
+      ["Subtotal", "424.00"],
+      ["Tax", "63.60"],
+      ["Total", "487.60"],
+    ] as const;
+    expect(
+      read({
+        blocks: [
+          block(PROSE.slice(0, 3), 60, 96),
+          ...totals.flatMap(([a, b], i) => [
+            block([a], 380, 96 + i * 20),
+            block([b], 480, 96 + i * 20),
+          ]),
+        ],
+      }),
+    ).toEqual([one(PROSE.slice(0, 3)), ...totals.map((t) => t.join("\t"))]);
+  });
+
+  it("two level lines poppler put in one block are one line, but not where the next two are level too", () => {
+    const row = (a: string, b: string, y: number, x = 320) => [
+      drawn(a, 60, y),
+      drawn(b, x, y),
+    ];
+    expect(
+      read({
+        blocks: [
+          [...row("Site engineer", "2021", 100), ...block(PROSE, 60, 114)],
+        ],
+      }),
+    ).toEqual(["Site engineer\t2021", one(PROSE)]);
+    const tabs = (lines: string[]) =>
+      read({ blocks: [lines] }).filter((p) => p.includes("\t"));
+    // Two columns' lines, given in turn.
+    expect(
+      tabs(PROSE.flatMap((l, i) => row(l, MORE[i]!, 100 + i * 14))),
+    ).toEqual([]);
+    // A word apart, not a tab.
+    expect(
+      tabs([
+        ...row("Site engineer", "2021", 100, 130),
+        ...block(PROSE, 60, 114),
+      ]),
+    ).toEqual([]);
+  });
+
   it("a list's marker is the item's first word, with a space", () => {
     expect(
       read({
@@ -289,6 +357,208 @@ describe("a label belongs to the line it stands on", () => {
         ],
       }),
     ).toEqual([`a) ${one(PROSE)}`, `b) ${one(MORE)}`]);
+  });
+});
+
+describe("what stands at the far end of a line", () => {
+  const TITLE = "Teacher at the school";
+  /** Three jobs, the text of each a block with its title, the dates apart. */
+  const jobs = (dates: (i: number) => string, title = TITLE, x = 420) => ({
+    blocks: [0, 1, 2].flatMap((i) => [
+      block([title, ...PROSE], 60, 100 + i * 90),
+      block([dates(i)], x, 100 + i * 90),
+    ]),
+  });
+
+  it("a job's dates stay on the line of its title, though each is a block", () => {
+    // Until later on 2026-12-26 all the dates came after the last job.
+    expect(read(jobs((i) => `201${i} to 201${i + 2}`))).toEqual(
+      [0, 1, 2].flatMap((i) => [
+        `${TITLE}\t201${i} to 201${i + 2}`,
+        one(PROSE),
+      ]),
+    );
+  });
+
+  it("and a total under a paragraph", () => {
+    expect(
+      read({
+        blocks: [
+          block(PROSE, 60, 100),
+          block(["Total"], 60, 180),
+          block(["1,204.00"], 420, 180),
+        ],
+      }),
+    ).toEqual([one(PROSE), "Total\t1,204.00"]);
+  });
+
+  const apart = (got: string[]) => got.filter((l) => l.includes("\t"));
+  it("NOT a year beside a paragraph, which would be cut after its first line", () => {
+    const got = read({
+      blocks: [0, 1].flatMap((i) => [
+        block(PROSE, 60, 100 + i * 90),
+        block([`190${i}`], 420, 100 + i * 90),
+      ]),
+    });
+    expect(got).toEqual([one(PROSE), one(PROSE), "1900", "1901"]);
+  });
+
+  it("NOT beside a short line inside a paragraph", () => {
+    const broken = [PROSE[0]!, "seven and", ...PROSE.slice(2)];
+    const got = read({
+      blocks: [block(broken, 60, 100), block(["1907"], 420, 114)],
+    });
+    expect(got).toEqual([one(broken), "1907"]);
+  });
+
+  it("NOT the first of two texts on the line, when the second stands nearer", () => {
+    const got = read({
+      blocks: [
+        block([TITLE, ...PROSE], 60, 100),
+        block(["Port Ellen", ...PROSE], 300, 100),
+        block(["2010"], 540, 100),
+      ],
+    });
+    expect(got).toHaveLength(3);
+    expect(apart(got)).toEqual([]);
+  });
+
+  it("NOT words, which may be a column's; NOT beside the middle of a paragraph; NOT an item of a list", () => {
+    expect(apart(read(jobs(() => "Contact")))).toEqual([]);
+    expect(apart(read(jobs((i) => `${i + 1}. The boat`)))).toEqual([]);
+    expect(
+      apart(read(jobs((i) => `the school of 190${i} and its boats`))),
+    ).toEqual([]);
+    const second = jobs((i) => `201${i}`).blocks;
+    second[1] = block(["2010"], 420, 128);
+    expect(apart(read({ blocks: second }))).toEqual([]);
+  });
+});
+
+describe("lists side by side", () => {
+  const list = (items: string[], x: number) =>
+    items.map((t, i) => block([t], x, 100 + i * 20));
+  const pages: [string, string[], string[]][] = [
+    [
+      "numbered",
+      ["1. Close the gate", "2. Lamp off", "3. Feed the cat"],
+      ["4. Water plants", "5. Take the post", "10. Empty bins"],
+    ],
+    [
+      "with bullets",
+      ["• Fast crossing for every farmer and driver", "• Cheap tickets"],
+      ["• Noise at night", "• Loss of trees"],
+    ],
+  ];
+  it.each(pages)("%s: each is read to its end", (_, left, right) => {
+    expect(read({ blocks: [...list(left, 60), ...list(right, 320)] })).toEqual([
+      ...left,
+      ...right,
+    ]);
+  });
+
+  it("NOT a numbered label beside a list of another kind: they are a line", () => {
+    expect(
+      read({
+        blocks: [
+          ...list(["1. The boat", "2. The pier"], 60),
+          ...list(["(a) its oars", "(b) its lamps"], 320),
+        ],
+      }),
+    ).toEqual(["1. The boat\t(a) its oars", "2. The pier\t(b) its lamps"]);
+  });
+
+  it("a marker beside an item that has its own keeps a tab before it, and so does a label with a marker", () => {
+    const item = ["1. The boat and all that is in it, down to its", ...PROSE];
+    const page = (label: string) =>
+      read({ blocks: [block([label], 60, 100), block(item, 150, 100)] });
+    expect(page("a)")).toEqual([`a)\t${one(item)}`]);
+    expect(
+      read({ blocks: [block(["1. Boat"], 60, 100), block(PROSE, 150, 100)] }),
+    ).toEqual([`1. Boat\t${one(PROSE)}`]);
+  });
+});
+
+describe("a grid is read row by row", () => {
+  const TITLE = "How to fold a boat from one sheet of paper, in a few steps";
+  const cell = (n: number, lines: readonly string[]) => [
+    `Step ${n}. ${lines[0]!.slice(9)}`,
+    ...lines.slice(1),
+  ];
+  const texts = [PROSE, MORE, THIRD, FOURTH, PROSE, MORE];
+  /** Steps in two columns, `lines[k]` lines in step k. */
+  const steps = (lines: number[], pitch = 80) => {
+    const cells = lines.map((n, k) => cell(k + 1, texts[k]!.slice(0, n)));
+    return {
+      cells: cells.map(one),
+      blocks: [
+        block([TITLE], 80, 60),
+        ...cells.map((c, k) =>
+          block(c, k % 2 ? 320 : 60, 100 + Math.floor(k / 2) * pitch),
+        ),
+      ],
+    };
+  };
+  const down = <T>(xs: T[]) => [
+    ...xs.filter((_, k) => k % 2 === 0),
+    ...xs.filter((_, k) => k % 2 === 1),
+  ];
+
+  it("with uneven white under its cells", () => {
+    const { cells, blocks } = steps([4, 3, 4, 4]);
+    expect(read({ blocks })).toEqual([TITLE, ...cells]);
+  });
+
+  it("with three rows that are all level", () => {
+    const { cells, blocks } = steps([4, 4, 4, 4, 4, 4]);
+    expect(read({ blocks })).toEqual([TITLE, ...cells]);
+  });
+
+  it("with room for a picture over each row", () => {
+    const { cells, blocks } = steps([4, 4, 4, 4], 150);
+    expect(read({ blocks })).toEqual([TITLE, ...cells]);
+  });
+
+  it("NOT two level paragraphs in each of two columns: nothing decides, and columns are read down", () => {
+    const { cells, blocks } = steps([4, 4, 4, 4]);
+    expect(read({ blocks })).toEqual([TITLE, ...down(cells)]);
+  });
+
+  it("NOT columns whose second paragraphs start on other lines", () => {
+    const { cells, blocks } = steps([4, 2, 4, 4]);
+    blocks[4] = blocks[4]!.map((l) => {
+      const [y0, y1] = l.split("|")[0]!.split(" ").map(Number);
+      return `${y0! - 7} ${y1! - 7}${l.slice(l.indexOf("|"))}`;
+    });
+    expect(read({ blocks })).toEqual([TITLE, ...down(cells)]);
+  });
+
+  it("NOT for a heading beside a paragraph, with more white above it", () => {
+    const got = read({
+      blocks: [
+        block([TITLE], 80, 60),
+        block(PROSE, 60, 100),
+        block(MORE.slice(0, 3), 320, 100),
+        block(THIRD, 60, 162),
+        block(["Weather"], 320, 160, 14),
+        block(FOURTH, 320, 236),
+      ],
+    });
+    expect(got.slice(0, 3)).toEqual([TITLE, one(PROSE), one(THIRD)]);
+  });
+
+  it("a table of prose under its two heads, as captured but for its headings", () => {
+    const { blocks } = live["paper-headings-level"]!;
+    const cells = blocks.filter((b) => !/\|\S+ \S+ \d\.\|/.test(b[0]!));
+    expect(cells).toHaveLength(blocks.length - 4);
+    const got = read({ blocks: cells }).map((p) => p.split(" ")[0]);
+    expect(got.slice(1)).toEqual(
+      ["40", "49", "45", "54", "58", "63"].map((n) => `Item${n}`),
+    );
+    // With them, each section is read under its own.
+    expect(read(live["paper-headings-level"]!).map(plain)).toEqual(
+      live["paper-headings-level"]!.paragraphs,
+    );
   });
 });
 
@@ -357,10 +627,169 @@ describe("columns are read to their end", () => {
     ]);
   });
 
+  it("a total under a table comes before the note under it, whatever its columns look like", () => {
+    // Its second column would pass for the labels of its third.
+    expect(
+      read({
+        blocks: [
+          ...[
+            ["Item", "Qty", "Price"],
+            ["Hinge", "2", "2.40"],
+            ["Handle", "1", "11.90"],
+            ["Brush", "3", "3.10"],
+          ].flatMap((row, i) =>
+            row.map((t, c) => block([t], [60, 300, 420][c]!, 100 + i * 18)),
+          ),
+          block(["Total due: 17.40"], 380, 190),
+          block(["Payment is due in March"], 48, 230),
+        ],
+      }).slice(4),
+    ).toEqual(["Total due: 17.40", "Payment is due in March"]);
+  });
+
   it("a taller title above the right column only comes first", () => {
     expect(
       read({ blocks: [...columns(100), block(["Harbour"], 320, 50, 20)] })[0],
     ).toBe("Harbour");
+  });
+
+  it("a heading at the top of the right column beside a picture stays with its text", () => {
+    // As captured, but for the left column's heading and first paragraph:
+    // the space of a picture. Until later on 2026-12-26 "2. Method" was read
+    // before the left column.
+    const { blocks } = live["two-columns-no-title"]!;
+    const text = (b: string[]) =>
+      b[0]!
+        .split("|")
+        .slice(1)
+        .map((w) => w.split(" ")[2])
+        .join(" ");
+    const rest = blocks.filter((b) => !/^1\. Intro|^Item125/.test(text(b)));
+    expect(rest).toHaveLength(blocks.length - 2);
+    const heading = rest.findIndex((b) => text(b) === "2. Method");
+    const got = (change: (line: string) => string) =>
+      read({
+        blocks: rest.map((b, i) => (i === heading ? b.map(change) : b)),
+      }).map((p) => p.split(" ").slice(0, 2).join(" ").slice(0, 9));
+    const [y0, y1] = rest[heading]![0]!.split("|")[0]!.split(" ").map(Number);
+    const words = (l: string) => l.slice(l.indexOf("|"));
+    const taller = (l: string) => `${y1! - 1.2 * (y1! - y0!)} ${y1}${words(l)}`;
+    const setIn = (l: string) =>
+      `${y0} ${y1}${words(l).replace(
+        /\|(\S+) (\S+) /g,
+        (_, a: string, b: string) => `|${+a + 14} ${+b + 14} `,
+      )}`;
+    for (const change of [(l: string) => l, taller, setIn]) {
+      const read = got(change);
+      expect(read[0]).toMatch(/^Item131/);
+      expect(read[1]).toBe("2. Method");
+    }
+  });
+
+  it("a title and who wrote it, all over the right column, come first", () => {
+    const got = read({
+      blocks: [
+        ...columns(130),
+        block(["Harbour"], 320, 50, 20),
+        block(["by Karim Ahmed"], 350, 80),
+        block(["in March"], 370, 100),
+      ],
+    });
+    expect(got).toEqual(["Harbour", "by Karim Ahmed", "in March", ...READ]);
+  });
+
+  it("a page number under the left column comes last; a number close under it is the column's", () => {
+    const page = (y: number, x = 60) =>
+      read({ blocks: [...columns(100), block(["12"], x, y)] });
+    const [a, b, c, d] = READ;
+    // `columns` ends at 222.
+    expect(page(300)).toEqual([a, b, c, d, "12"]);
+    expect(page(236)).toEqual([a, b, "12", c, d]);
+    // In the white between the columns, as a page number often is.
+    expect(page(300, 290)).toEqual([a, b, c, d, "12"]);
+  });
+
+  const TITLE =
+    "The harbour and the road, a report on both of them for the year";
+  it("the longer column's rest is read with it, a short line under them after them", () => {
+    const under = (lines: readonly string[]) =>
+      read({
+        blocks: [
+          block([TITLE], 100, 60),
+          ...columns(100),
+          block(lines, 60, 240),
+        ],
+      }).slice(1);
+    const [a, b, c, d] = READ;
+    expect(under(PROSE)).toEqual([a, b, one(PROSE), c, d]);
+    expect(under(["Signed in March"])).toEqual([a, b, c, d, "Signed in March"]);
+  });
+
+  it("a list set in from the column's edge is the column's; a block far from it is not", () => {
+    const set = (x: number) =>
+      read({
+        blocks: [
+          block([TITLE], 100, 60),
+          block(PROSE, 60, 100),
+          block(MORE, 320, 100),
+          block(
+            THIRD.map((l) => l.slice(0, 26).trim()),
+            60 + x,
+            170,
+          ),
+          block(FOURTH, 320, 170),
+        ],
+      }).findIndex((p) => p === one(MORE));
+    expect(set(18)).toBe(3);
+    expect(set(60)).toBe(2);
+  });
+
+  it("a table under the columns comes after both", () => {
+    const got = read({
+      blocks: [
+        block([TITLE], 100, 60),
+        // On lines of their own: level ones run into the table's rows.
+        block(PROSE, 60, 100),
+        block(MORE, 320, 107),
+        block(THIRD, 60, 170),
+        block(FOURTH, 320, 177),
+        block(["Item", "Hinge", "Handle", "Brush"], 60, 262),
+        block(["Price", "2.40", "11.90", "3.10"], 320, 262),
+      ],
+    });
+    expect(got).toEqual([
+      TITLE,
+      ...READ,
+      "Item\tPrice",
+      "Hinge\t2.40",
+      "Handle\t11.90",
+      "Brush\t3.10",
+    ]);
+  });
+
+  it("nine columns are a table's, eight may be text", () => {
+    const four = [
+      "the old pier",
+      "was built by",
+      "hand in one",
+      "great winter",
+    ];
+    const page = (n: number) => {
+      const wide = "a title over all of them ".repeat(12).trim();
+      return read({
+        blocks: [
+          block([wide], 20, 40),
+          ...Array.from({ length: n }, (_, c) => [
+            block([`${c}a ${four[0]}`, ...four.slice(1)], 20 + c * 100, 80),
+            block([`${c}b ${four[0]}`, ...four.slice(1)], 20 + c * 100, 150),
+          ]).flat(),
+        ],
+      })
+        .slice(1, 4)
+        .map((p) => p.slice(0, 2));
+    };
+    expect(page(8)).toEqual(["0a", "0b", "1a"]);
+    expect(page(9)).toEqual(["0a", "1a", "2a"]);
   });
 
   it("NOT an invoice's halves: no column of running text, read row by row", () => {
@@ -476,6 +905,106 @@ describe("a line that ended", () => {
       }).slice(0, -1);
     expect(got(ADDRESS.slice(0, 2))).toEqual(["Karim Ahmed 44 Lake Street"]);
     expect(got(ADDRESS)).toEqual(ADDRESS);
+  });
+
+  /** Lines above running text, and whether they stay apart. */
+  const CUT = (lines: string[], size = 10) =>
+    read({ blocks: [block(lines, 60, 60, size), block(PROSE, 60, 160)] })
+      .length > 2;
+
+  it.each<[string, string[]]>([
+    [
+      "an address, its first line the widest",
+      ["Harbour Office", "12 Pier Road", "Port Ellen"],
+    ],
+    [
+      "an address with a small word",
+      ["Office of the Registrar", "University Road", "Dhaka 1000"],
+    ],
+    ["a name and what he is", ["Nadia Rahman", "Head teacher"]],
+    ["two things to buy", ["200 g red lentils", "1 onion"]],
+  ])("%s stays apart", (_, lines) => {
+    expect(CUT(lines)).toBe(true);
+  });
+
+  // Each of these was cut until later on 2026-12-26: set in a box as narrow as
+  // their picture or their heading, not in the width of the text.
+  it.each<[string, string[]]>([
+    [
+      "a caption that wrapped before a year",
+      ["Market day, Dhaka, May", "1964"],
+    ],
+    ["a caption with its label", ["Abbildung 3: Die", "Brücke im Winter"]],
+    [
+      "a caption with its label, in capitals",
+      ["Figure 2. Boats", "North Pier 2026"],
+    ],
+    [
+      "a heading broken after a small word",
+      ["Terms and Conditions of", "Carriage For Passengers"],
+    ],
+    [
+      "a heading with one word on its second line",
+      ["Rules For All Boats", "Ferries"],
+    ],
+    [
+      "a line that ends in a comma",
+      ["Lake School, Port Ellen,", "Isle Of Islay Harbour"],
+    ],
+    [
+      "a title in capitals on four full lines",
+      ["Annual General", "Meeting Of The", "Harbour Office", "Commissioners"],
+    ],
+    [
+      "a German sentence beside a picture",
+      ["Die Schule am", "Hafen hat im", "Winter Fenster", "Türen Dächer"],
+    ],
+    [
+      "Bengali, which has no capitals",
+      ["আমাদের গ্রামের পাশে নদী", "আর পুরনো নৌকার ঘাট"],
+    ],
+    ["Korean", ["강 옆에 있는 마을과", "오래된 나루터의 모습", "그리고 다리"]],
+  ])("NOT %s", (_, lines) => {
+    expect(CUT(lines)).toBe(false);
+  });
+
+  it("NOT in letters a little taller than the text's: a heading", () => {
+    const heading = ["The New Pier", "Bridge Report 2026", "Port Ellen"];
+    expect(CUT(heading)).toBe(true);
+    expect(CUT(heading, 12)).toBe(false);
+  });
+
+  it("NOT when the next word would only just have fitted", () => {
+    const names = [
+      "Karim rows the boat over to the pier at seven",
+      "Nadia ties it up and goes to open the market",
+      "Tomas mends the nets in the yard until it is",
+      "Anna reads to them all from the paper",
+    ];
+    const needs = Math.max(
+      ...names
+        .slice(1)
+        .map((l, i) => width(names[i]!) + 2.5 + 5 * l.split(" ")[0]!.length),
+    );
+    const got = (room: number) => {
+      const wide = PROSE.map((l, i) => {
+        const y = 160 + i * 14;
+        const words = drawn(l, 60, y).split("|").slice(0, -1);
+        return [...words, `255 ${60 + needs + room} end`].join("|");
+      });
+      return read({ blocks: [block(names, 60, 60), wide] }).length - 1;
+    };
+    expect(got(3)).toBe(1);
+    expect(got(8)).toBe(4);
+  });
+
+  it("NOT lines that nearly reach the white before the next column", () => {
+    const got = (x: number) =>
+      read({
+        blocks: [block(ADDRESS, 60, 100), block(PROSE.slice(0, 2), x, 106)],
+      }).length - 1;
+    expect(got(206)).toBe(3);
+    expect(got(195)).toBe(1);
   });
 
   it("NOT a line that nearly fills the width", () => {

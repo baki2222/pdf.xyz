@@ -668,6 +668,20 @@ describe("a label on the first line of its paragraph", () => {
     expect(across(at[1]!)).toEqual({});
   });
 
+  it("clauses set to both edges are justified, by the lines of their text", () => {
+    const set = (label: string, y: number): Para => [
+      [lineAt(label, L, y)],
+      RAGGED.map((w, k) =>
+        lineAt(w, L + 30, y + 14 * k, k < RAGGED.length - 1 ? R : undefined),
+      ),
+    ];
+    const all = [100, 180, 260].map((y, i) => set(`${i + 1}.`, y));
+    for (const p of place(all).at) expect(p.align).toBe("both");
+    // Near miss: the same clauses, ragged.
+    const ragged = [100, 180, 260].map((y, i) => clause(`${i + 1}.`, L, y));
+    for (const p of place(ragged).at) expect(p.align).toBeUndefined();
+  });
+
   it("the lines' own distance is the text's, not the label's one line", () => {
     const { at } = place([text(100), clause("1.", L, 160)]);
     expect(at[1]).toMatchObject({ line: near(14), lineRule: "atLeast" });

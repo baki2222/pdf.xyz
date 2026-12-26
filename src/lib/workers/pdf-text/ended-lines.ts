@@ -14,14 +14,18 @@
  * sentence that ends inside a line, and then be one of two things:
  *
  *  - SHORT: at most {@link SHORT_WORDS} words each, two thirds of the width at most,
- *    in letters no larger than the text's (a title set on two lines is one);
+ *    in letters no larger than the text's (a title set on two lines is one),
+ *    and not WRAPPED in a box of their own: a caption is as wide as its
+ *    picture, a heading is set narrow. Lines that wrapped are all full: no
+ *    next word would have fitted in the widest of them ({@link mayBeWrapped});
  *  - VERSE: {@link VERSE_LINES} lines or more that all start with a capital,
  *    where the other words have so few that chance would not do it
  *    ({@link BY_CHANCE}).
  *    On a page without running text it takes {@link PAGE_OF_VERSE} such lines.
  *
- * Left as they were: verse whose lines start in small letters, and longer
- * lines in a script without capitals.
+ * Left as they were: lines that start in small letters, a line of more words
+ * between short ones, and every line in a script without capitals, where
+ * nothing tells a new line from the next word.
  */
 import type { FlowBlock, FlowLine } from "./parse";
 import {
@@ -40,13 +44,16 @@ const BY_CHANCE = 0.01;
 const PAGE_OF_VERSE = 8;
 const EDGE_EMS = 0.5;
 /** Letters this much taller than the text's are a title's. */
-const TITLE_HEIGHT = 1.3;
+const TITLE_HEIGHT = 1.1;
 /** So many widths of running text are kept; a page has a few. */
 const MAX_MEASURES = 32;
 
-/** A capital, a digit or a sign before one; or a letter of neither case. */
+/** A capital, a digit or a sign before one. */
 const STARTS_ANEW = /^["'“‘«(+#]*[\p{Lu}\p{Lt}\p{N}]/u;
-const STARTS_CASELESS = /^\p{Lo}/u;
+/** A figure's or a table's label opens a caption: "Figure 3:", "Abb. 2." */
+const CAPTION = /^\p{L}+\.?\s\p{N}+(?:[.-]\p{N}+)*[.:]\s/u;
+const STARTS_FIGURE = /^\p{N}/u;
+const SMALL = /^["'“‘(]*\p{Ll}/u;
 const RTL = /[\p{Script=Arabic}\p{Script=Hebrew}]/u;
 /** One word with a dot or an at sign inside it. */
 const WEB_ADDRESS = /^[^\s.@]+[.@]\S*[^\s.]$/u;
@@ -95,8 +102,6 @@ function startAnew(lines: readonly FlowLine[]): boolean {
         by / 2,
       ));
   if (!sameEdge) return false;
-  let words = 0;
-  for (const l of lines) words += l.words.length;
   return lines.every((line, i) => {
     const text = lineText(line);
     if (RTL.test(text)) return false;
@@ -107,18 +112,42 @@ function startAnew(lines: readonly FlowLine[]): boolean {
         .some((w) => ENDS_INSIDE.test(w.text) && w.text.length > 4)
     )
       return false;
-    return (
-      i === 0 ||
-      STARTS_ANEW.test(text) ||
-      WEB_ADDRESS.test(text) ||
-      // One word a line: a script written without spaces.
-      (STARTS_CASELESS.test(text) && words >= 1.5 * lines.length)
-    );
+    return i === 0 || STARTS_ANEW.test(text) || WEB_ADDRESS.test(text);
   });
 }
 
 function isShort(lines: readonly FlowLine[]): boolean {
-  return lines.every((l) => l.words.length <= SHORT_WORDS);
+  return (
+    lines.every((l) => l.words.length <= SHORT_WORDS) &&
+    !CAPTION.test(lineText(lines[0]!)) &&
+    !mayBeWrapped(lines)
+  );
+}
+
+/**
+ * Were these lines one text, wrapped in a box as wide as the widest of them?
+ * Not when a next word would have fitted there. Four full lines are taken for
+ * wrapped. Two or three are too when a line leaves its text open: it ends in
+ * a word in small letters and no figure follows ("Rules for Boats and"), or,
+ * of two, in a comma, or the second is a single word ("1964").
+ */
+function mayBeWrapped(lines: readonly FlowLine[]): boolean {
+  let widest = 0;
+  for (const l of lines) widest = Math.max(widest, lineWidth(l));
+  if (lines.some((l, i) => i > 0 && endedEarly(lines[i - 1]!, l, widest)))
+    return false;
+  if (lines.length > 3) return true;
+  const two = lines.length === 2;
+  if (two && lines[1]!.words.length === 1) return true;
+  return lines.slice(0, -1).some((l, i) => {
+    const end = l.words[l.words.length - 1]!.text;
+    if (two && end.endsWith(",")) return true;
+    return (
+      SMALL.test(end) &&
+      !WEB_ADDRESS.test(end) &&
+      !STARTS_FIGURE.test(lineText(lines[i + 1]!))
+    );
+  });
 }
 
 function isVerse(lines: readonly FlowLine[]): boolean {
@@ -128,7 +157,7 @@ function isVerse(lines: readonly FlowLine[]): boolean {
   for (const l of lines)
     for (const w of l.words.slice(1)) {
       inside += 1;
-      if (/^["'“‘(]*\p{Ll}/u.test(w.text)) small += 1;
+      if (SMALL.test(w.text)) small += 1;
     }
   // How likely lines broken anywhere would all start like this: German nouns
   // have capitals too.

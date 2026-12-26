@@ -366,7 +366,8 @@ describe("INV-0: absorption off equals slice 2's frozen output", () => {
    * them to slice 2's output. Each was compared with its page: rows that came
    * out column by column are read across, and a note, a caption or a
    * subheading between two rows stands between them. What each gives is
-   * written out, a tab between two cells.
+   * written out, a tab between two cells, with the hash of all that slice 2's
+   * own output is held to: boxes, pieces and which rows are a table's too.
    */
   const REORDERED = JSON.parse(
     readFileSync(
@@ -375,7 +376,7 @@ describe("INV-0: absorption off equals slice 2's frozen output", () => {
       ),
       "utf8",
     ),
-  ) as Record<string, string[]>;
+  ) as Record<string, { output: string; paragraphs: string[] }>;
 
   it("every sample: the same input, and OFF gives exactly slice 2's paragraphs, boxes, pieces, tables and tablesAsTabs, or the page as it is read since", () => {
     const byKey = new Map(golden.samples.map((s) => [s.key, s]));
@@ -384,12 +385,16 @@ describe("INV-0: absorption off equals slice 2's frozen output", () => {
       const g = byKey.get(key)!;
       expect(sha(xhtml), `${key} input`).toBe(g.input);
       const pages = off(xhtml);
-      if (sha(JSON.stringify(project(pages))) === g.output) continue;
+      const output = sha(JSON.stringify(project(pages)));
+      if (output === g.output) continue;
       changed.push(key);
       expect(
         pages.flatMap((p) => p.paragraphs.map((cells) => cells.join("\t"))),
         key,
-      ).toEqual(REORDERED[key]);
+      ).toEqual(REORDERED[key]?.paragraphs);
+      expect(output, `${key} boxes, pieces, tables`).toBe(
+        REORDERED[key]!.output,
+      );
     }
     // All of them, and no more: a page that is slice 2's again leaves the file.
     expect(changed.sort()).toEqual(Object.keys(REORDERED).sort());

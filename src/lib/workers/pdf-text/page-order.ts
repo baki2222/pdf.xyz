@@ -17,12 +17,17 @@
  *    of a paragraph's first line on the right, or beside nothing at all, and
  *    the side is one line a block or half as WIDE as the right one. Then label,
  *    paragraph, label, paragraph, and a label is joined to its paragraph
- *    ({@link OrderedBlock.beside}).
+ *    ({@link OrderedBlock.beside}). Two lists side by side, whose items open
+ *    with one KIND of marker, are two lists.
+ *  - THE FAR END of a line. When each line of the last strip is short, holds a
+ *    FIGURE and is level with a line on the left that is a paragraph of its own
+ *    (a job's title and its dates), each is joined to that line.
  *  - ABOVE AND BELOW COLUMNS. A short block that is alone at the top, above
  *    ALL the columns, is read before them when its LETTERS are well taller
  *    than those of the column under it, or it does not start at that column's
- *    left edge. A number, or a line on the middle of the page, alone under
- *    all of them is read after them.
+ *    left edge, and the columns START TOGETHER under it: beside a picture it
+ *    is the heading of its own column. A number, or a line on the middle of
+ *    the page, alone and well CLEAR under all of them is read after them.
  *  - A TABLE with rows on both sides of a strip crosses it, as a title does:
  *    the page is cut across, so what is left and right above the table stays
  *    above it.
@@ -32,7 +37,9 @@
  *    column only when two of its columns hold a block of {@link COLUMN_LINES}
  *    lines and one of them running text ({@link isRunningText}), and no line
  *    of a table; anything else (an invoice's halves, a grid of short entries)
- *    is read band by band, as before.
+ *    is read band by band, as before. So is a GRID of prose, whose cells start
+ *    level in every band and leave uneven white ({@link gridRows}), and white
+ *    as high as a picture ends a region.
  */
 import type { FlowBlock, FlowLine } from "./parse";
 
@@ -60,6 +67,14 @@ const SAME_EDGE_EMS = 0.5;
 const SET_IN_EMS = 2;
 /** A column has a block of this many lines; a header's half does not. */
 const COLUMN_LINES = 4;
+/** White uneven by this much of a line, or more, is a row's, not a column's. */
+const UNEVEN = 0.75;
+/** White right across all columns this high, in line heights, ends them. */
+const APART_EMS = 5;
+/** Columns that start within this many lines of each other start together. */
+const TOGETHER_EMS = 2;
+/** A page number stands this far, in line heights, under the text. */
+const FOOT_EMS = 2;
 /** More strips of white than this side by side are a table's. */
 const MAX_COLUMNS = 8;
 /** White kept free between a column's text and the next one, line heights. */
@@ -70,6 +85,15 @@ const MAX_DEPTH = 64;
 const ENDS_SENTENCE = /[.!?:]["'”’»)\]]*$/u;
 const STARTS_LOWER = /^\p{Ll}/u;
 const NUMBER = /^\p{N}{1,4}$/u;
+const HAS_FIGURE = /\p{N}/u;
+/** A list's marker with its item: "• Fast", "2. The town", "(b) A school". */
+const MARKED =
+  /^([•◦▪▫‣⁃∙·●○■□*–—-]|\(?(?:\p{N}{1,3}|\p{L}|[ivx]{1,4})[.)]|\p{N}{1,3}(?:\.\p{N}{1,3})+[.)]?)\s+\S/u;
+/** Which kind of marker opens the line, or null: "2." and "11." are one. */
+const markerKind = (line: FlowLine): string | null =>
+  MARKED.exec(lineText(line))?.[1]!
+    .replace(/\p{N}+/gu, "1")
+    .replace(/\p{L}+/gu, "a") ?? null;
 
 /**
  * Would the first word of `next` have fitted after `line`, in lines that may
@@ -199,6 +223,17 @@ function isWrapped(b: OrderedBlock): boolean {
   );
 }
 
+/** The block cut before each of the lines `at`, in order. */
+function cutAt(b: OrderedBlock, at?: readonly number[]): OrderedBlock[] {
+  if (!at) return [b];
+  const edges = [0, ...at, b.block.lines.length];
+  return edges.slice(1).flatMap((to, i) => {
+    const lines = b.block.lines.slice(edges[i]!, to);
+    if (lines.length === 0) return [];
+    return [{ ...placedBlock({ ...b.block, lines }, b.index), limit: b.limit }];
+  });
+}
+
 interface LabelRow {
   label: OrderedBlock;
   /** The text on the label's line, first, and what follows down to the next. */
@@ -257,6 +292,9 @@ function labelRows(
         Math.min(own.words.length, at.line.words.length) > LABEL_WORDS
       )
         return null;
+      // Two lists side by side, each read to its end.
+      const kind = markerKind(own);
+      if (kind !== null && kind === markerKind(at.line)) return null;
       if (at.i > 0) {
         const { lines: ls } = at.b.block;
         const starting =
@@ -282,21 +320,7 @@ function labelRows(
     starts.push(null);
   }
   if (paired === 0 || paired * 2 < labels.length) return null;
-  const atoms = right.flatMap((b) => {
-    const at = cuts.get(b);
-    if (!at) return [b];
-    const edges = [0, ...at, b.block.lines.length];
-    return edges.slice(1).flatMap((to, i) => {
-      const part = b.block.lines.slice(edges[i]!, to);
-      if (part.length === 0) return [];
-      return [
-        {
-          ...placedBlock({ ...b.block, lines: part }, b.index),
-          limit: b.limit,
-        },
-      ];
-    });
-  });
+  const atoms = right.flatMap((b) => cutAt(b, cuts.get(b)));
   atoms.sort((a, b) => centre(first(a)) - centre(first(b)));
   const before: OrderedBlock[] = [];
   const rows: LabelRow[] = labels.map((label) => ({ label, text: [] }));
@@ -317,6 +341,71 @@ function labelRows(
     r.label.beside = starts[i] !== null;
   });
   return { before, rows };
+}
+
+/**
+ * What stands at the far end of a line: a job's dates, a total. Every line of
+ * the last strip is short, holds a figure and is level with a line on the
+ * left that is a paragraph of its own: it starts one and ended early, so no
+ * paragraph is cut for it. Null when one of them is not.
+ */
+function farEnds(
+  left: readonly OrderedBlock[],
+  right: readonly OrderedBlock[],
+  page: Page,
+): { left: OrderedBlock[]; ends: Map<FlowLine, OrderedBlock> } | null {
+  const far = right.flatMap((b) =>
+    b.block.lines.map((line) => ({
+      ...placedBlock({ ...b.block, lines: [line] }, b.index),
+      limit: b.limit,
+    })),
+  );
+  if (
+    far.some((f) => {
+      const line = first(f);
+      return (
+        line.words.length > LABEL_WORDS ||
+        !HAS_FIGURE.test(lineText(line)) ||
+        markerKind(line) !== null
+      );
+    })
+  )
+    return null;
+  far.sort((a, b) => a.yMin - b.yMin);
+  const all = left
+    .flatMap((b) => b.block.lines.map((line, i) => ({ b, i, line })))
+    .sort((a, b) => centre(a.line) - centre(b.line));
+  const ends = new Map<FlowLine, OrderedBlock>();
+  const cuts = new Map<OrderedBlock, number[]>();
+  let k = 0;
+  for (const f of far) {
+    const own = first(f);
+    while (k < all.length && centre(all[k]!.line) < centre(own)) {
+      if (isLevel(all[k]!.line, own)) break;
+      k += 1;
+    }
+    const at = all[k];
+    if (!at || !isLevel(at.line, own)) return null;
+    // Two lines on the left on this line: which one is it the end of?
+    const beyond = all[k + 1];
+    if (beyond && isLevel(beyond.line, own)) return null;
+    const { lines } = at.b.block;
+    const above = lines[at.i - 1];
+    const starts =
+      !above ||
+      page.startsParagraph(lines, at.i) ||
+      (ENDS_SENTENCE.test(lineText(above)) &&
+        !STARTS_LOWER.test(lineText(at.line)));
+    const below = lines[at.i + 1];
+    const ended = !below || endedEarly(at.line, below, at.b.xMax - at.b.xMin);
+    if (!starts || !ended || ends.has(at.line)) return null;
+    ends.set(at.line, f);
+    const known = cuts.get(at.b);
+    if (known) known.push(at.i, at.i + 1);
+    else cuts.set(at.b, [at.i, at.i + 1]);
+    k += 1;
+  }
+  return { left: left.flatMap((b) => cutAt(b, cuts.get(b))), ends };
 }
 
 const middle = (b: { lo: number; hi: number }) => (b.lo + b.hi) / 2;
@@ -363,8 +452,22 @@ function apart(
     seen.add(c);
     top = i + 1;
   }
-  // In the first column it is read first wherever it is counted.
-  if ([...seen].every((c) => c === 0)) top = 0;
+  // In the first column it is read first wherever it is counted. In a later
+  // one it is above ALL the columns only where they start together under it:
+  // beside a picture it is the start of its own column.
+  const last = Math.max(0, ...seen);
+  if (top > 0) {
+    const from = columns
+      .slice(0, last + 1)
+      .map(({ blocks }) =>
+        blocks.reduce(
+          (y, b) => (b.yMin >= bands[top - 1]!.hi ? Math.min(y, b.yMin) : y),
+          Infinity,
+        ),
+      );
+    const by = TOGETHER_EMS * usualHeight(columns[last]!.blocks);
+    if (last === 0 || Math.max(...from) - Math.min(...from) > by) top = 0;
+  }
   let foot = 0;
   const whole = { lo: columns[0]!.lo, hi: columns[columns.length - 1]!.hi };
   for (let i = bands.length - 1; i > top; i--) {
@@ -376,6 +479,8 @@ function apart(
     const central =
       Math.abs((b.xMin + b.xMax) / 2 - middle(whole)) <= SAME_EDGE_EMS * height;
     if (!central && !NUMBER.test(lineText(first(b)))) break;
+    // Close under a column it is the column's own.
+    if (bands[i]!.lo - bands[i - 1]!.hi < FOOT_EMS * height) break;
     foot += 1;
   }
   return { top, foot };
@@ -479,6 +584,83 @@ function areHeadings(band: Group, next: Group | undefined): boolean {
 
 const blocksOf = (groups: readonly Group[]) => groups.flatMap((g) => g.blocks);
 
+/** Each column's text in a band: null for one that has none. */
+function cellsOf(
+  band: Group,
+  columns: Region["columns"],
+): (OrderedBlock | null)[] {
+  const own = columns.map((): FlowLine[] => []);
+  const byTop = [...band.blocks].sort((a, b) => a.yMin - b.yMin);
+  for (const b of byTop) {
+    const c = columns.findIndex(({ hi }) => b.xMin < hi);
+    for (const line of b.block.lines) own[c]!.push(line);
+  }
+  return own.map((lines) =>
+    lines.length > 0 ? placedBlock({ flow: 0, lines }, 0) : null,
+  );
+}
+
+/**
+ * The rows of a grid: a table of prose, numbered steps, captions under their
+ * pictures. Null for columns of text, and when nothing decides.
+ *
+ * In every band the columns start on ONE baseline. Columns of text do that
+ * too where their paragraphs happen to end level, but then the white under
+ * them is even: a grid shows itself by the white under a shorter cell, or by
+ * three rows of several lines that are all level.
+ *
+ * Where headings stand over the rows (a line a column, with less than half as
+ * much white under it as above it) a row runs from one of them to the next,
+ * and each of its cells is read to its end. Else a band is a row.
+ */
+function gridRows(region: Region): Group[][] | null {
+  const { bands, columns } = region;
+  const rows = bands.map((band) => cellsOf(band, columns));
+  const full = rows.flatMap((cells, i) =>
+    cells.every((c) => c !== null)
+      ? [{ i, cells: cells as OrderedBlock[] }]
+      : [],
+  );
+  if (
+    full.some(({ cells }) =>
+      cells.some((c) => !isLevel(first(c), first(cells[0]!))),
+    )
+  )
+    return null;
+  const tall = (cells: readonly OrderedBlock[]) =>
+    cells.every((c) => c.block.lines.length > 1);
+  let uneven = false;
+  for (const [k, { cells }] of full.entries()) {
+    const next = full[k + 1];
+    if (!next || !tall(cells)) continue;
+    const heights = next.cells.map((c) => lineHeight(first(c)));
+    // A heading beside a paragraph has more white above it in any column.
+    if (Math.max(...heights) > 1.1 * Math.min(...heights)) continue;
+    const under = cells.map((c, j) => next.cells[j]!.yMin - c.yMax);
+    uneven ||=
+      Math.max(...under) - Math.min(...under) >=
+      UNEVEN * lineHeight(first(cells[0]!));
+  }
+  if (!uneven && full.filter(({ cells }) => tall(cells)).length < 3)
+    return null;
+  const heads = rows.flatMap((cells, i) => {
+    const above = i > 0 ? bands[i]!.lo - bands[i - 1]!.hi : 0;
+    const under =
+      i + 1 < bands.length ? bands[i + 1]!.lo - bands[i]!.hi : above;
+    return cells.every((c) => c?.block.lines.length === 1) && 2 * under <= above
+      ? [i]
+      : [];
+  });
+  if (heads.length === 0) return bands.map((band) => [band]);
+  const start = rows[0]!.every((c) => c?.block.lines.length === 1);
+  return [
+    ...(start
+      ? [bands.slice(0, heads[0])]
+      : bands.slice(0, heads[0]).map((band) => [band])),
+    ...heads.map((from, k) => bands.slice(from, heads[k + 1])),
+  ];
+}
+
 /** The bands of a page no strip of white runs down, in regions. */
 function regions(bands: readonly Group[], page: Page): Group[][] {
   const out: Group[][] = [];
@@ -506,13 +688,19 @@ function regions(bands: readonly Group[], page: Page): Group[][] {
     }
     const kept = { ...region, bands: region.bands.slice(0, end) };
     if (isColumnsOfText(kept)) {
-      out.push(kept.bands);
+      for (const row of gridRows(kept) ?? [kept.bands]) out.push(row);
       for (const band of region.bands.slice(end)) out.push([band]);
     } else for (const band of region.bands) out.push([band]);
   };
   let region: Region | null = null;
+  let bottom = Infinity;
   for (const band of bands) {
-    const next: Region | null = region && joined(region, band, page);
+    // A picture right across them ends the columns above it.
+    const cutOff =
+      band.lo - bottom > APART_EMS * lineHeight(first(band.blocks[0]!));
+    bottom = band.hi;
+    const next: Region | null =
+      region && !cutOff ? joined(region, band, page) : null;
     if (next) {
       region = next;
       continue;
@@ -566,10 +754,19 @@ function order(
   };
   const columns = strips(blocks);
   if (columns.length > 1) {
-    const rest = columns.slice(1).flatMap((c) => c.blocks);
-    const labelled = labels && labelRows(columns[0]!.blocks, rest, page);
+    // The first strip that is labels: "Subtotal" may stand beside a note.
+    const crossed = isCrossedByTable(columns, page);
+    const strip = crossed ? 1 : Math.min(columns.length - 1, MAX_COLUMNS);
+    const most = labels ? strip : 0;
+    let labelled: ReturnType<typeof labelRows> = null;
+    let at = 0;
+    for (; at < most && !labelled; at++) {
+      const rest = columns.slice(at + 1).flatMap((c) => c.blocks);
+      labelled = labelRows(columns[at]!.blocks, rest, page);
+    }
     if (labelled) {
-      const out = within(labelled.before);
+      const out = columns.slice(0, at - 1).flatMap((c) => within(c.blocks));
+      for (const b of within(labelled.before)) out.push(b);
       for (const { label, text } of labelled.rows) {
         const read = within(text);
         // Its line must be what comes next, or the label stands alone.
@@ -582,8 +779,16 @@ function order(
       return out;
     }
     const bands = bandsOf(blocks);
-    if (bands.length > 1 && isCrossedByTable(columns, page))
-      return bandByBand(bands);
+    if (bands.length > 1 && crossed) return bandByBand(bands);
+    const last = columns[columns.length - 1]!.blocks;
+    const far = farEnds(blocksOf(columns.slice(0, -1)), last, page);
+    if (far)
+      return within(far.left).flatMap((b) => {
+        const end = far.ends.get(first(b));
+        if (!end) return [b];
+        b.beside = true;
+        return [b, end];
+      });
     const { top, foot } = apart(columns, bands);
     if (top + foot > 0)
       return [

@@ -736,7 +736,11 @@ function withLabel(
     Math.max(a[3], b[3]),
   ];
   const item = `${label.cells[0]} ${text.cells[0]}`;
-  if (!isListItem(item) || isListItem(text.cells[0]!))
+  if (
+    !isListItem(item) ||
+    isListItem(label.cells[0]!) ||
+    isListItem(text.cells[0]!)
+  )
     return {
       cells: [...label.cells, ...text.cells],
       box,
