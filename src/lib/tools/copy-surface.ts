@@ -215,6 +215,9 @@ export function copyFiles(): string[] {
     // edit-pdf#4): off the page, or lines the editor did not show. Walked
     // from its first file.
     path.join(ROOT, "src", "lib", "pdf", "editor", "paragraph-export.ts"),
+    // Edit PDF's Find fields (2026-12-26, audit edit-pdf#5): what a search
+    // did, page by page, and the words of a row. Walked from its first file.
+    path.join(ROOT, "src", "lib", "pdf", "editor", "found-fields.ts"),
     // PDF to JPG's and PNG's Custom DPI (2026-12-06, audit pdf-to-jpg#4):
     // the box's label and its note. Walked from its first file.
     path.join(ROOT, "src", "lib", "pdf", "raster-custom-dpi.ts"),

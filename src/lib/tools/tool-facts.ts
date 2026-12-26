@@ -1769,7 +1769,7 @@ function runnerFaq(tool: Tool): ToolFaqEntry[] {
           question: `Can ${tool.name} add a signature field?`,
           answer: `No. It adds ${listed(
             NEW_FIELD_TYPES.map((t) => FIELD_TYPE_FACT[t]),
-          )}. ${toolName("edit-pdf")} can: drag out a signature field, or any of those fields, onto the page with the tools in its ${EDITOR_FORMS_GROUP} group, in your browser, ready for someone to sign. To sign a document yourself, use ${toolName("sign-pdf")}.`,
+          )}. ${toolName("edit-pdf")} can: drag out a signature field onto the page with the tools in its ${EDITOR_FORMS_GROUP} group, or press Find fields there and check what it suggests, in your browser, ready for someone to sign. To sign a document yourself, use ${toolName("sign-pdf")}.`,
         },
         {
           question: "How do I place a field?",
