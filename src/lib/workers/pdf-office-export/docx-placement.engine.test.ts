@@ -139,7 +139,9 @@ const within = (xs: readonly number[]) => xs.filter((x) => x <= 3).length;
  * the PDF's until 2026-12-26, and how many are. The letter's sender is three
  * lines, each a paragraph (until later that day they were joined into one,
  * and the letter had 8 starts, 7 of them right); the book's odd pages have their own
- * margin, 20 points further in, which a Word section has only once.
+ * margin, 20 points further in, which a Word section has only once. (It had 12
+ * starts until later that day: on each odd page a paragraph told from the one
+ * above it by its indent alone was joined to it.)
  */
 const PLACED: Record<string, [starts: number, before: number, now: number]> = {
   letter: [10, 6, 10],
@@ -147,7 +149,7 @@ const PLACED: Record<string, [starts: number, before: number, now: number]> = {
   cv: [14, 0, 14],
   form: [12, 6, 12],
   report: [18, 0, 18],
-  book: [12, 0, 5],
+  book: [14, 0, 5],
   turned: [5, 3, 5],
   bengali: [4, 2, 4],
 };
@@ -190,7 +192,7 @@ describe("a paragraph starts in Word where the PDF has it", () => {
       (await word(pdf)).structure.blocks.filter(
         (b) => b.kind === "p" && b.jc === "both",
       ).length;
-    expect(await sides(await fixture("book"))).toBe(11);
+    expect(await sides(await fixture("book"))).toBe(13);
     expect(await sides(await fixture("letter"))).toBe(0);
   }, 60_000);
 

@@ -9,7 +9,9 @@
  *    reads them: they do not come from the code under test.
  *  - `standIn`: 9 pages made to be read wrong, read with
  *    `poppler-flow-standin`. `paragraphs` are what the code gave on the day,
- *    each page compared with its print.
+ *    each page compared with its print. (`price-list` had an item cut in two,
+ *    its price in the middle, until its wrapped line was put under it later
+ *    that day: the item is whole now, and its price a line of its own.)
  *
  * Only what `parseBboxFlow` hands on is kept: each block as
  * its lines, "top bottom|left right word|left right word", in points. A

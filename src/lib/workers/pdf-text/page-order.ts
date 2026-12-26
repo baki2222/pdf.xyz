@@ -120,7 +120,9 @@ export function endedEarly(
 
 /**
  * Running text: three lines or more, of three words or more on average, and
- * at most one line in four that ended before the block's own right edge.
+ * at most one line in four that ended before the block's own right edge. A
+ * first line set in has that much less room (until 2026-12-26 it counted as
+ * ended, so a paragraph of four lines with an indent was no running text).
  */
 export function isRunningText(lines: readonly FlowLine[]): boolean {
   if (lines.length < 3) return false;
@@ -131,9 +133,12 @@ export function isRunningText(lines: readonly FlowLine[]): boolean {
     widest = Math.max(widest, lineWidth(l));
   }
   if (words < 3 * lines.length) return false;
+  const indent = Math.max(0, lines[0]!.xMin - lines[1]!.xMin);
   let ended = 0;
-  for (let i = 1; i < lines.length; i++)
-    if (endedEarly(lines[i - 1]!, lines[i]!, widest)) ended += 1;
+  for (let i = 1; i < lines.length; i++) {
+    const room = i === 1 ? widest - indent : widest;
+    if (endedEarly(lines[i - 1]!, lines[i]!, room)) ended += 1;
+  }
   return ended * 4 <= lines.length - 1;
 }
 

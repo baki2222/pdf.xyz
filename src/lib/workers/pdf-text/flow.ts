@@ -162,9 +162,15 @@
  *    and ends a sentence or clause (`.`, `!`, `?`, `:`, `;` or a salutation's
  *    `,`): only a paragraph's last line stops short of the measure, and a full
  *    line ending in a full stop is the middle of a justified paragraph;
+ *  - A ends a sentence and B stands on another left edge ({@link leavesEdge}):
+ *    an indent, a quote, the text after a quote (since 2026-12-26; until then
+ *    a full last line joined an indented paragraph to the next);
  *  - A is a heading or a line of its own — under {@link HEADING_LINE_RATIO}
  *    of the widest, with no closing punctuation; or B is one, after a line
  *    that ends a sentence and before a line that does not continue it.
+ *
+ * Lines set further apart than poppler joins (1.5, double) come here put
+ * together already, paragraph by paragraph: `./wide-lines`.
  *
  * Lines are joined with a space. A line that ends in a hyphen is joined to a
  * lowercase continuation WITHOUT a space and WITH its hyphen: removing it
@@ -220,7 +226,10 @@ import {
   wordTableDoubt,
   type TableGrid,
 } from "./table-grid";
+import { joinWideLines } from "./wide-lines";
 
+/** Lines whose left edges differ by this much of a line are not on one edge. */
+const INDENT_EMS = 0.8;
 /** Gap between words, in line heights, beyond which a line splits into cells. */
 export const CELL_GAP_EMS = 2;
 /**
@@ -257,10 +266,12 @@ export function isListItem(text: string): boolean {
   return LIST_MARKER.test(text);
 }
 
-/** Ends a sentence or a clause: `.` `!` `?` `:` `;` `,`, then any closers. */
-const ENDS_CLAUSE = /[.!?:;,]["'”’»)\]]*$/u;
-/** Ends a sentence: `.` `!` `?` `:`, then any closers. */
-const ENDS_SENTENCE = /[.!?:]["'”’»)\]]*$/u;
+/** Ends a sentence or a clause: `.` `!` `?` `:` `;` `,` `।`, then any closers. */
+const ENDS_CLAUSE = /[.!?:;,।॥]["'”’»)\]]*$/u;
+/** Ends a sentence: `.` `!` `?` `:` `।`, then any closers. */
+const ENDS_SENTENCE = /[.!?:।॥]["'”’»)\]]*$/u;
+/** Its lines start at the right: the left edge says nothing. */
+const RTL = /[\p{Script=Arabic}\p{Script=Hebrew}]/u;
 /** Ends in a letter or digit — no closing punctuation at all. */
 const ENDS_BARE = /[\p{L}\p{N}]$/u;
 const STARTS_LOWER = /^\p{Ll}/u;
@@ -583,6 +594,47 @@ function standsAlone(line: FlowLine, measure: BlockMeasure): boolean {
 }
 
 /**
+ * Is line `b` on another left edge than the paragraph `a` ends? After its
+ * first line a paragraph has ONE edge, so of two lines `before` and `a` on
+ * one edge neither a line set in from them (an indent, a quote) nor one set
+ * out (what follows a quote) is the next. Nor is a line that the next one,
+ * `c`, runs on from further left; nor one set in from a list item's own text.
+ */
+function leavesEdge(
+  before: FlowLine | undefined,
+  a: FlowLine,
+  b: FlowLine,
+  c: FlowLine | undefined,
+): boolean {
+  if (RTL.test(lineText(a)) || RTL.test(lineText(b))) return false;
+  const by = INDENT_EMS * lineHeight(b);
+  const moved = b.xMin - a.xMin;
+  // Lines set on one middle have no left edge.
+  const centred = (p: FlowLine, q: FlowLine) =>
+    Math.abs(p.xMin + p.xMax - q.xMin - q.xMax) < Math.abs(p.xMin - q.xMin) / 2;
+  // A quote set in from both sides is on it too, but its lines have an edge.
+  const edge = c !== undefined && Math.abs(c.xMin - b.xMin) < by / 2;
+  if (centred(a, b) && !edge) return false;
+  if (
+    c !== undefined &&
+    b.xMin - c.xMin >= by &&
+    !centred(b, c) &&
+    STARTS_LOWER.test(lineText(c))
+  )
+    return true;
+  if (isListItem(lineText(a)))
+    return (
+      moved <= -by ||
+      (a.words[1] !== undefined && b.xMin - a.words[1].xMin >= by)
+    );
+  return (
+    before !== undefined &&
+    Math.abs(before.xMin - a.xMin) < by / 2 &&
+    Math.abs(moved) >= by
+  );
+}
+
+/**
  * Does line `i` of a block start a new paragraph after line `i - 1`? The
  * rules, and why, are in this module's docblock under PARAGRAPHS.
  */
@@ -610,6 +662,8 @@ function startsParagraph(
     return true;
   if (standsAlone(a, measure)) return true;
   const c = lines[i + 1];
+  if (ENDS_SENTENCE.test(textA) && leavesEdge(lines[i - 2], a, b, c))
+    return true;
   return (
     ENDS_SENTENCE.test(textA) &&
     standsAlone(b, measure) &&
@@ -852,8 +906,14 @@ function placedPage(
   tablesAsTabs: number;
   wrapLines: number;
 } {
+  // Lines set too far apart for poppler are put together first: the tables,
+  // the order and the paragraphs are all read from whole blocks.
+  const { blocks, continued } = joinWideLines(
+    page.blocks,
+    (line) => lineCells(line).length === 1,
+  );
   const placed = new Map<FlowLine, PlacedLine>();
-  for (const block of page.blocks)
+  for (const block of blocks)
     block.lines.forEach((line, i) =>
       placed.set(line, {
         line,
@@ -1185,7 +1245,20 @@ function placedPage(
     if (!measure) measures.set(lines, (measure = measureBlock(lines)));
     return measure;
   };
-  const ends = lineEnds(page.blocks);
+  const starts = (lines: readonly FlowLine[], i: number) =>
+    !continued.has(lines[i]!) && startsParagraph(lines, i, measureOf(lines));
+  // How wide the text runs is read from paragraphs: a letter in one block, its
+  // address above it, is no running text as a whole.
+  const ends = lineEnds(
+    blocks.flatMap((block) => {
+      const parts: FlowLine[][] = [];
+      block.lines.forEach((line, i) => {
+        if (i === 0 || starts(block.lines, i)) parts.push([line]);
+        else parts[parts.length - 1]!.push(line);
+      });
+      return parts.map((lines) => ({ ...block, lines }));
+    }),
+  );
   /** Labels whose text comes next ({@link orderBlocks}). */
   let labels: PlacedParagraph[] = [];
   /** A paragraph or a tabbed line, with the labels that stand before it. */
@@ -1200,13 +1273,12 @@ function placedPage(
     for (const label of labels) paragraphs.push(label);
     labels = [];
   };
-  const ordered = orderBlocks(page.blocks, {
+  const ordered = orderBlocks(blocks, {
     tableOf: (line) => tableOf.get(line),
-    startsParagraph: (lines, i) => startsParagraph(lines, i, measureOf(lines)),
+    startsParagraph: starts,
   });
   for (const { block, limit, beside } of ordered) {
     const { lines } = block;
-    const measure = measureOf(lines);
     const paragraphOf = (part: readonly FlowLine[]): PlacedParagraph => ({
       cells: [joinLines(part.map((l) => cellsOf(l)[0]!.text))],
       box: boxOfLines(part),
@@ -1221,7 +1293,10 @@ function placedPage(
     }
     let prose: FlowLine[] = [];
     const flush = () => {
-      if (areEndedLines(prose, ends, limit, lines.length))
+      if (
+        !prose.some((l) => continued.has(l)) &&
+        areEndedLines(prose, ends, limit, lines.length)
+      )
         for (const line of prose) push(paragraphOf([line]));
       else if (prose.length) push(paragraphOf(prose));
       prose = [];
@@ -1261,7 +1336,7 @@ function placedPage(
         });
         continue;
       }
-      if (prose.length && startsParagraph(lines, i, measure)) flush();
+      if (prose.length && starts(lines, i)) flush();
       prose.push(line);
     }
     flush();
