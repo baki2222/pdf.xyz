@@ -638,6 +638,116 @@ describe("filled cells propose nothing", () => {
     });
   });
 
+  // Word fills the place where two borders meet as a square dot of its own.
+  // Past 1 pt wide it broke the border over the form into one piece a cell:
+  // no table was found, and a label cell got a field ("Last name").
+  describe("a 1.5 pt border, drawn as bars with a dot where they meet", () => {
+    const W = 1.5;
+    const XS4 = [72, 190, 307, 424, 540];
+    const YS = [616, 642, 668, 694];
+    const bar = (x0: number, y0: number, x1: number, y1: number): CardRect => ({
+      ...rect(x0, y0, x1 - x0, y1 - y0),
+      stroked: false,
+      filled: true,
+    });
+    const LABELS = ["First name", "Last name", "City", "ZIP code", "A", "B"];
+    const CELLS = LABELS.flatMap((l) => [l, ""]);
+    /** `low`: how far a dot reaches under its bars (Word's do, by 0.12). */
+    const bordered = (dots: boolean, words = CELLS, low = 0) =>
+      pg({
+        rects: [
+          ...YS.flatMap((y) =>
+            XS4.slice(1).map((x, k) => bar(XS4[k]! + W, y, x, y + W)),
+          ),
+          ...XS4.flatMap((x) =>
+            YS.slice(1).map((y, i) => bar(x, YS[i]! + W, x + W, y)),
+          ),
+          ...(dots
+            ? YS.flatMap((y) => XS4.map((x) => bar(x, y - low, x + W, y + W)))
+            : []),
+        ],
+        text: words.flatMap((s, i) =>
+          s ? [txt(s, XS4[i % 4]! + 4, 676 - 26 * Math.floor(i / 4))] : [],
+        ),
+      });
+
+    it("is one table, every answer in its own cell", () => {
+      const { proposals } = run(bordered(true));
+      expect(proposals.map((x) => [x.rule, x.label])).toEqual(
+        LABELS.map((l) => ["table-cell", l]),
+      );
+    });
+
+    it("a dot reaching a hair under its bars joins them all the same", () => {
+      expect(
+        run(bordered(true, CELLS, 0.12)).proposals.map((x) => x.label),
+      ).toEqual(LABELS);
+    });
+
+    it("the column lines are joined too: a table under heads is read", () => {
+      const heads = ["Item", "Quantity", "Price", "Total"];
+      const { proposals } = run(
+        bordered(true, [...heads, ...Array.from({ length: 8 }, () => "")]),
+      );
+      expect(proposals.map((x) => [x.rule, x.label])).toEqual(
+        [1, 2].flatMap((n) =>
+          heads.map((h) => ["header-cell", `${h} row ${n}`]),
+        ),
+      );
+    });
+
+    it("a dot is not counted twice: a line with thin dots in it keeps its field", () => {
+      const thin = (x0: number, x1: number) => bar(x0, 600, x1, 600.48);
+      // Two dots a hair taller than wide read as plumb lines; four would
+      // make the line a table's (GRID_TOUCHES).
+      const p = pg({
+        rects: [
+          thin(72, 200),
+          bar(200, 600, 200.48, 600.49),
+          thin(200.48, 300),
+          bar(300, 600, 300.48, 600.49),
+          thin(300.48, 400),
+        ],
+        text: [txt("Name:", 40, 601, { width: 25 })],
+      });
+      expect(run(p).proposals.map((x) => x.label)).toEqual(["Name"]);
+    });
+
+    it("the dots alone do that, and a row of dots is no line", () => {
+      // Control: without them the bars stay apart, as gaps drawn on purpose.
+      expect(
+        run(bordered(false)).proposals.filter((x) => x.rule === "table-cell"),
+      ).toEqual([]);
+      const dotted = pg({
+        rects: Array.from({ length: 80 }, (_, i) =>
+          bar(120 + 3 * i, 600, 121.5 + 3 * i, 601.5),
+        ),
+        text: [txt("Name", 90, 602)],
+      });
+      expect(run(dotted).proposals).toEqual([]);
+    });
+  });
+
+  // On a page turned by /Rotate the matrix leaves pieces of one rule a hair
+  // apart in height, so they came out of x order and stayed two rules: the
+  // table was lost and its title's cell got a field.
+  it("pieces of one rule a hair apart in height are one rule, whatever their order", () => {
+    const at = (dy: number) =>
+      pg({
+        segs: [
+          hseg(400, 540, 700 - dy),
+          hseg(72, 200, 700),
+          hseg(200, 400, 700 + dy),
+        ],
+        text: [txt("Name:", 40, 701, { width: 25 })],
+      });
+    for (const dy of [0, 1e-9, 1e-4, -1e-4])
+      expect(
+        run(at(dy)).proposals.map((x) => [x.x, x.width]),
+        String(dy),
+      ).toEqual([[73, 466]]);
+  });
+
   it("a square in a cell is not an empty cell", () => {
     const p = headed(1, () => "", XS, HEAD);
     const sq = { ...p, rects: [rect(320, 665, 10, 10)] };

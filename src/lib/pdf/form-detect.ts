@@ -131,6 +131,8 @@ export const DETECT = {
   RULE_MIN_LEN: 36,
   /** A line counts as level within this rise. */
   RULE_MAX_DY: 0.5,
+  /** Heights this close are one: rounding, never a drawn distance. */
+  SAME_Y: 0.001,
   /** A stroked line no wider than this, or a filled bar no taller, is a rule. */
   RULE_MAX_WIDTH: 2,
   /** Collinear pieces this close are one line. */
@@ -1224,6 +1226,67 @@ function onceEach(rects: CardRect[]): CardRect[] {
   return kept;
 }
 
+/**
+ * Where two borders meet, Word fills the crossing as a dot of its own, as
+ * wide as the border is heavy. A dot is as much level as plumb, so it was
+ * neither, and past RULE_MERGE_GAP it broke a 1.5 pt border into one piece a
+ * cell. A dot that fills the whole gap between two bars in line (within
+ * JOIN_EPS, along and across) is part of their line; any other dot is left
+ * as it was. It takes the bar's own height, so the pieces stay in x order.
+ * Bars are looked up by their ends, and an end crowded past JOIN_CROWD is
+ * not looked through, so the cost stays linear.
+ */
+function bridgeDots(
+  dots: readonly CardRect[],
+  raw: Line[],
+  verticals: PageLines["verticals"],
+): void {
+  if (dots.length === 0) return;
+  const eps = DETECT.JOIN_EPS;
+  const key = (a: number, b: number) => `${Math.round(a)}|${Math.round(b)}`;
+  type End = [along: number, at: number];
+  const index = (ends: readonly End[]) => {
+    const m = new Map<string, End[]>();
+    for (const e of ends) {
+      const list = m.get(key(...e));
+      if (list) list.push(e);
+      else m.set(key(...e), [e]);
+    }
+    /** Where the bar that ends there runs, or undefined. */
+    return (along: number, at: number): number | undefined => {
+      const near: End[] = [];
+      for (const da of [-1, 0, 1])
+        for (const db of [-1, 0, 1]) {
+          const list = m.get(key(along + da, at + db)) ?? [];
+          if (near.length + list.length > DETECT.JOIN_CROWD) return undefined;
+          near.push(...list);
+        }
+      return near.find(
+        (e) => Math.abs(e[0] - along) <= eps && Math.abs(e[1] - at) <= eps,
+      )?.[1];
+    };
+  };
+  // Only bars longer than any dot: a dot half a point wide would find its
+  // own two ends within JOIN_EPS, and be counted twice.
+  const long = DETECT.RULE_MAX_WIDTH;
+  const bars = raw.filter((l) => l.x1 - l.x0 > long);
+  const posts = verticals.filter((v) => v.y1 - v.y0 > long);
+  const barEnds = index(bars.map((l): End => [l.x1, l.y]));
+  const barStarts = index(bars.map((l): End => [l.x0, l.y]));
+  const postEnds = index(posts.map((v): End => [v.y1, v.x]));
+  const postStarts = index(posts.map((v): End => [v.y0, v.x]));
+  for (const d of dots) {
+    const x = (d.x0 + d.x1) / 2;
+    const y = (d.y0 + d.y1) / 2;
+    const level = barEnds(d.x0, y);
+    if (level !== undefined && barStarts(d.x1, y) !== undefined)
+      raw.push({ x0: d.x0, x1: d.x1, y: level, w: d.y1 - d.y0 });
+    const plumb = postEnds(d.y0, x);
+    if (plumb !== undefined && postStarts(d.y1, x) !== undefined)
+      verticals.push({ x: plumb, y0: d.y0, y1: d.y1 });
+  }
+}
+
 /** The page's level rules, plumb lines and squares. */
 function readLines(p: CardPage): PageLines {
   const raw: Line[] = [];
@@ -1250,9 +1313,11 @@ function readLines(p: CardPage): PageLines {
       });
     }
   }
+  const dots: CardRect[] = [];
   for (const r of onceEach([...p.rects, ...joined.rects])) {
     const w = r.x1 - r.x0;
     const h = r.y1 - r.y0;
+    if (r.filled && Math.max(w, h) <= DETECT.RULE_MAX_WIDTH) dots.push(r);
     if (isSquare(r)) {
       squares.push(r);
     } else if (r.filled && h <= DETECT.RULE_MAX_WIDTH && w > h) {
@@ -1283,7 +1348,14 @@ function readLines(p: CardPage): PageLines {
       );
     }
   }
+  bridgeDots(dots, raw, verticals);
   // Merge collinear pieces.
+  raw.sort((a, b) => a.y - b.y);
+  // Pieces drawn at one height read a hair apart on a turned page (the
+  // matrix arithmetic): put at one height, or they would not be in x order
+  // below, and a rule in pieces would stay two.
+  for (let i = 1; i < raw.length; i++)
+    if (raw[i]!.y - raw[i - 1]!.y <= DETECT.SAME_Y) raw[i]!.y = raw[i - 1]!.y;
   raw.sort((a, b) => a.y - b.y || a.x0 - b.x0);
   const rules: Line[] = [];
   // Merged rules keep their first piece's y, so those with a finite y are

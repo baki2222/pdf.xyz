@@ -597,6 +597,7 @@ describe("rule tables", () => {
       MIN_FIELD_W: 24,
       RULE_MIN_LEN: 36,
       RULE_MAX_DY: 0.5,
+      SAME_Y: 0.001,
       RULE_MAX_WIDTH: 2,
       RULE_MERGE_GAP: 1,
       LABEL_LEFT_GAP_RULE: 36,
