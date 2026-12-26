@@ -33,6 +33,22 @@ import {
   MAX_BALANCE_ROWS_LISTED,
   type StatementResultMeta,
 } from "@/lib/jobs/table-extract-results";
+import {
+  type Choose,
+  type GridPage,
+  type GridTable,
+  statementGrid,
+} from "./statement-grid";
+import {
+  bareAmount,
+  COMMA_CENTS,
+  looksLikeAmount,
+  looksLikeDate,
+  NIL,
+  POINT_CENTS,
+  SYMBOL,
+  type Bare,
+} from "./statement-shapes";
 import type {
   DetectedTable,
   PageRow,
@@ -46,72 +62,9 @@ type Role = "out" | "in" | "balance" | "amount";
 
 // ───────────────────────────────── cells ────────────────────────────────────
 
-const SYMBOL = "[$£€¥₹৳]";
-const SPACES = /[\u00A0\u202F\u2009]/g;
-/** A mark after an amount that says which side it is on. */
-const SIDE = /^(.*\d)(\s?)(CR|DR|Cr|Dr|cr|dr|C|D|H|S)\.?$/;
-/** A plus after an amount: `1.950,00+`. It changes nothing. */
-const PLUS = /^(.*\d)\s?\+$/;
-/** Two decimals after a comma can be nothing but cents: `1.234,56`, `19,99`. */
-const COMMA_CENTS = /^(?:\d{1,3}(?:([.'’ ])\d{3})(?:\1\d{3})*|\d+),\d{2}$/;
-const POINT_CENTS =
-  /^(?:\d{1,3}(?:[,'’ ]\d{3})+|\d{1,2}(?:,\d{2})+,\d{3}|\d+)\.\d{2}$/;
-const WHOLE = /^(?:\d{1,3}(?:[.,'’ ]\d{3})+|\d+)(?:\.\d+)?$/;
-
-/** An amount's marks taken off: what is left, and what each mark was. */
-interface Bare {
-  digits: string;
-  /** The same text with only its side mark (`Cr`) removed. */
-  unsided: string;
-  side: string;
-}
-
-function bareAmount(cell: string): Bare | null {
-  const text = cell.replace(SPACES, " ").trim();
-  const sided = SIDE.exec(text);
-  const unsided = (sided?.[1] ?? PLUS.exec(text)?.[1] ?? text).trim();
-  const digits = unsided
-    .replace(/^\((.+)\)$/, "$1")
-    .replace(/^[-−–+]\s?|\s?[-−]$/g, "")
-    .replace(new RegExp(`^${SYMBOL}\\s?|\\s?${SYMBOL}$`, "gu"), "")
-    .replace(/^[-−–]/, "")
-    .trim();
-  if (
-    !COMMA_CENTS.test(digits) &&
-    !POINT_CENTS.test(digits) &&
-    !WHOLE.test(digits)
-  )
-    return null;
-  return { digits, unsided, side: sided?.[3] ?? "" };
-}
-
-/** Cents, or thousands set apart: an amount, where `771204` may be a code. */
-function looksLikeAmount(cell: string): boolean {
-  const bare = bareAmount(cell);
-  return (
-    !!bare &&
-    (COMMA_CENTS.test(bare.digits) ||
-      POINT_CENTS.test(bare.digits) ||
-      /^\d{1,3}(?:[.,]\d{3})+$/.test(bare.digits))
-  );
-}
-
 /** Text that ends in an amount: two printed cells that ran together. */
 const endsInAmount = (cell: string) =>
   /\s/.test(cell.trim()) && looksLikeAmount(cell.trim().split(/\s+/).at(-1)!);
-
-const MONTH = "(?:jan|feb|m[aä]r|apr|ma[iy]|jun|jul|aug|sep|o[ck]t|nov|de[cz])";
-const DATE_SHAPES = [
-  /^\d{1,2}([/-])\d{1,2}(?:\1(?:\d{2}|\d{4}))?$/,
-  /^\d{1,2}\.\d{1,2}\.(?:\d{2}|\d{4})?$/,
-  /^\d{4}([-/.])\d{2}\1\d{2}$/,
-  new RegExp(`^\\d{1,2}[ ./-]?${MONTH}\\p{L}*\\.?(?:[ ./-]?\\d{2,4})?$`, "iu"),
-  new RegExp(`^${MONTH}\\p{L}*\\.? \\d{1,2}(?:,? \\d{4})?$`, "iu"),
-];
-const looksLikeDate = (cell: string) => {
-  const text = cell.replace(SPACES, " ").trim();
-  return DATE_SHAPES.some((shape) => shape.test(text));
-};
 
 /** `05/01/2026` and its like: figures that name no order of their own. */
 const FIGURE_DATE = /^(\d{1,2})([/.-])(\d{1,2})\2(\d{4})$/;
@@ -237,8 +190,6 @@ const withMark = (format: string, mark: string) =>
 // ───────────────────────────────── tables ───────────────────────────────────
 
 const filled = (cell: string | undefined) => !!cell;
-/** A dash printed where an amount would stand: nothing moved. */
-const NIL = /^[-–—−]+$/;
 const holds = (cell: string | undefined) => !!cell && !NIL.test(cell);
 
 function kindsOf(rows: readonly (readonly string[])[]): Kind[] {
@@ -311,13 +262,13 @@ const ROLE_WORDS: readonly [Role, RegExp][] = [
   ["balance", /\bbalance\b|saldo|kontostand|\bsolde\b/i],
   [
     "out",
-    /\b(?:debits?|dr)\b|withdraw|\b(?:money|paid|payments?) out\b|\bsoll\b|lastschrift|belastung|\bd[ée]bit|\bcargos?\b|^(?:out|charges|dare|af)$/i,
+    /\b(?:debits?|dr)\b|withdraw|\b(?:money|paid|payments?) out\b|\bsoll\b|lastschrift|belastung|\bd[ée]bit|\bcargos?\b|addebit|\buscite\b|^(?:out|charges|dare|af)$/i,
   ],
   [
     "in",
-    /\b(?:credits?|cr)\b|deposit|\b(?:money|paid|payments?) in\b|\bhaben\b|gutschrift|\bcr[ée]dit|\babonos?\b|^(?:in|avere|bij)$/i,
+    /\b(?:credits?|cr)\b|deposit|\b(?:money|paid|payments?) in\b|\bhaben\b|gutschrift|\bcr[ée]dit|\babonos?\b|accredit|\bentrate\b|^(?:in|avere|bij)$/i,
   ],
-  ["amount", /\bamount\b|betrag|umsatz|\bmontant\b|\bimporte\b/i],
+  ["amount", /\bamount\b|betrag|umsatz|\bmontant\b|\bimport[eo]\b|\bbedrag\b/i],
 ];
 /** "Balance (Dr/Cr)" says that the amounts carry a side, not which one. */
 const BOTH_SIDES = /\(?\b(?:dr\s?\/\s?cr|cr\s?\/\s?dr)\b\)?/i;
@@ -364,10 +315,13 @@ const BALANCE_LINE = new RegExp(
   "i",
 );
 /** A sum of rows above it, when no date stands beside it. */
-const TOTAL_LINE = /^(?:sub)?totals?\b|turnover|^summe\b/i;
+const TOTAL_LINE = /^(?:sub)?tota(?:ls?|le|al|ux)\b|turnover|^sum(?:me|a)\b/i;
 /** With a date: "TOTAL WINE" is a shop, and only a bare "Total" is a sum. */
 const BARE_TOTAL =
-  /^(?:sub)?totals?(?: (?:debits?|credits?|payments|withdrawals|deposits|in|out))*:?$/i;
+  /^(?:(?:sub)?tota(?:ls?|le|al|ux)|sum(?:me|a))(?: (?:debits?|credits?|payments|withdrawals|deposits|in|out))*:?$/i;
+/** A column beside the amounts that holds only the side each is on. */
+const OUT_MARK = /^(?:dr?|db|debit|s|soll|af|[-−–])\.?$/i;
+const IN_MARK = /^(?:cr?|credit|h|haben|a|bij|\+)\.?$/i;
 /** What a page says of the next one is no part of the payment above it. */
 const PAGE_TURN =
   /^(?:continued|please turn over|(?:see )?overleaf|page \d+ (?:of|\/) \d+|fortsetzung)\b/i;
@@ -376,12 +330,16 @@ const PAGE_TURN =
 interface Part {
   page: number;
   rows: string[][];
+  /** Where each row is printed, from the foot of the page up. */
+  ys: number[];
   columns: Span[];
   /** The printed lines above it, nearest first, up to the part before it. */
   above: PageRow[];
   /** Another part comes before it on its page. */
   follows: boolean;
   pitch: number;
+  /** Its columns are, one for one, those of the part before it. */
+  carried: boolean;
 }
 
 /** How many lines above a page's first part may name it. */
@@ -437,10 +395,33 @@ function underColumns(
   };
 }
 
+const isCarried = (table: PlacedTable | GridTable) =>
+  "carried" in table && table.carried;
+
 const isPaymentLine = ({ phrases }: PageRow) =>
   phrases.length >= 2 &&
   looksLikeDate(phrases[0]!.text) &&
   phrases.slice(1).some((p) => looksLikeAmount(p.text));
+
+/**
+ * Beside a page's payments, another table with dates and figures is payments
+ * too when its heading names an amount as one, or when it stands under the
+ * same columns with no heading. "Rate from | Gross rate" is neither, and its
+ * "1.50" must not be weighed with the statement's "1.234,56".
+ */
+function isAlsoPayments(
+  table: PlacedTable,
+  columns: readonly Span[] | null,
+): boolean {
+  const n = headingLines(table.rows);
+  const kinds = kindsOf(table.rows.slice(n));
+  return n > 0
+    ? table.rows
+        .slice(0, n)
+        .reduce(mergeCells)
+        .some((label, c) => kinds[c] === "amount" && roleOf(label) !== null)
+    : !!columns && sameColumns(columns, table.columns);
+}
 
 /** What a line with no date is, once a statement's columns are known. */
 type Undated = "fits" | "misses" | null;
@@ -458,7 +439,7 @@ type Undated = "fits" | "misses" | null;
  * list: counted, so that the reader looks. (2026-12-26: until then all of
  * these left the sheet without a word.)
  */
-function partsOf(pages: readonly PageTables[]) {
+function partsOf(pages: readonly GridPage[]) {
   const parts: Part[] = [];
   const other: DetectedTable[] = [];
   let leftOut = 0;
@@ -491,8 +472,14 @@ function partsOf(pages: readonly PageTables[]) {
     return TOTAL_LINE.test(label) || BALANCE_LINE.test(label) ? null : "misses";
   };
 
-  for (const { pageNumber: page, lines, tables } of pages) {
-    const mine = tables.filter((t) => isStatement(kindsOf(t.rows)));
+  for (const { pageNumber: page, lines, tables, unplaced = 0 } of pages) {
+    leftOut += unplaced;
+    const read = tables.some((t) => "carried" in t);
+    const mine = tables.filter(
+      (t) =>
+        isStatement(kindsOf(t.rows)) &&
+        (!read || "carried" in t || isAlsoPayments(t, columns)),
+    );
     if (!columns && mine[0]) {
       columns = mine[0].columns;
       money = kindsOf(mine[0].rows).map((kind) => kind === "amount");
@@ -511,6 +498,7 @@ function partsOf(pages: readonly PageTables[]) {
       rows: string[][],
       cols: Span[],
       height: number,
+      carried = false,
     ) => {
       const n = headingLines(rows);
       if (n > 0) heading = rows.slice(0, n).reduce(mergeCells);
@@ -523,28 +511,31 @@ function partsOf(pages: readonly PageTables[]) {
       parts.push({
         page,
         rows,
+        ys: lines.slice(from, to + 1).map(({ y }) => y),
         columns: cols,
         above: lines
           .slice(done < 0 ? Math.max(0, from - LINES_ABOVE) : done + 1, from)
           .reverse(),
         follows: done >= 0,
         pitch: height,
+        carried: carried && parts.length > 0,
       });
       done = to;
       columns = cols;
       pitch = height;
     };
     /** A table with no dates, as rows of the statement's columns, or null. */
-    const undatedTable = (table: PlacedTable) => {
+    const undatedTable = (table: PlacedTable | GridTable) => {
       const last = parts.at(-1);
       if (!columns || !last || page - last.page > 1) return null;
-      const fitted = underColumns(table, columns);
+      const fitted = isCarried(table) ? table : underColumns(table, columns);
       if (
-        fitted.columns.length !== columns.length ||
-        !fitted.columns.every((c, i) => {
-          const at = over(columns!, c.start, c.end);
-          return at.length === 1 && at[0] === i;
-        })
+        !isCarried(table) &&
+        (fitted.columns.length !== columns.length ||
+          !fitted.columns.every((c, i) => {
+            const at = over(columns!, c.start, c.end);
+            return at.length === 1 && at[0] === i;
+          }))
       )
         return null;
       const n = headingLines(fitted.rows);
@@ -572,7 +563,9 @@ function partsOf(pages: readonly PageTables[]) {
       const table = tables.find((t) => i >= t.from && i <= t.to);
       if (table) {
         const part = mine.includes(table)
-          ? underColumns(table, columns)
+          ? isCarried(table)
+            ? table
+            : underColumns(table, columns)
           : undatedTable(table);
         if (part)
           add(
@@ -580,7 +573,15 @@ function partsOf(pages: readonly PageTables[]) {
             table.to,
             part.rows,
             part.columns,
-            Math.max(1, (table.top - table.bottom) / (table.rows.length - 1)),
+            table.rows.length > 1
+              ? Math.max(
+                  1,
+                  (table.top - table.bottom) / (table.rows.length - 1),
+                )
+              : "pitch" in table
+                ? table.pitch
+                : pitch,
+            isCarried(table),
           );
         else other.push({ pageNumber: page, rows: table.rows });
         i = table.to;
@@ -630,6 +631,8 @@ interface Block {
   columns: Span[];
   /** One list per page: a page's end is not a place to join two rows. */
   pages: string[][][];
+  /** Where each of those rows is printed. */
+  ys: number[][];
   lastPage: number;
 }
 
@@ -643,6 +646,7 @@ function aboveOf(part: Part, repeated: ReadonlySet<string>) {
   let title = "";
   let heading: string[] | null = null;
   const text: string[][] = [];
+  const ys: number[] = [];
   let y: number | null = null;
   for (const line of part.above) {
     if (y !== null && line.y - y > 2.5 * part.pitch) break;
@@ -664,6 +668,7 @@ function aboveOf(part: Part, repeated: ReadonlySet<string>) {
     const from = columns.findIndex((c) => first.x0 < c.end);
     if (follows && from > 0 && !title) {
       text.unshift(columns.map((_, c) => (c === from ? first.text : "")));
+      ys.unshift(line.y);
       continue;
     }
     if (title || text.length > 0) break;
@@ -674,7 +679,7 @@ function aboveOf(part: Part, repeated: ReadonlySet<string>) {
       break;
     title = first.text;
   }
-  return { title, heading, text };
+  return { title, heading, text, ys };
 }
 
 function blocksOf(parts: readonly Part[]): Block[] {
@@ -696,9 +701,13 @@ function blocksOf(parts: readonly Part[]): Block[] {
       ? part.rows.slice(0, n).reduce(mergeCells)
       : above.heading;
     const last = blocks[blocks.length - 1];
-    const fits = !!last && sameColumns(last.columns, part.columns);
+    const fits =
+      !!last &&
+      last.columns.length === part.columns.length &&
+      (part.carried || sameColumns(last.columns, part.columns));
     const heading = printed ?? (fits ? last.heading : null);
     const body = [...above.text, ...part.rows.slice(n)];
+    const ys = [...above.ys, ...part.ys.slice(n)];
     const sameTitle =
       above.title === "" ||
       withoutContinued(above.title) === withoutContinued(last?.title ?? "");
@@ -711,8 +720,13 @@ function blocksOf(parts: readonly Part[]): Block[] {
           sameCells(last.heading, printed)
         : fits && part.page - last.lastPage <= 1);
     if (joins) {
-      if (part.page === last.lastPage) last.pages.at(-1)!.push(...body);
-      else last.pages.push(body);
+      if (part.page === last.lastPage) {
+        last.pages.at(-1)!.push(...body);
+        last.ys.at(-1)!.push(...ys);
+      } else {
+        last.pages.push(body);
+        last.ys.push(ys);
+      }
       last.lastPage = part.page;
       last.columns = last.columns.map((c, i) => ({
         start: Math.min(c.start, part.columns[i]!.start),
@@ -725,6 +739,7 @@ function blocksOf(parts: readonly Part[]): Block[] {
         kinds: [],
         columns: part.columns,
         pages: [body],
+        ys: [ys],
         lastPage: part.page,
       });
   }
@@ -746,7 +761,50 @@ function blocksOf(parts: readonly Part[]): Block[] {
 // ───────────────────────────────── payments ─────────────────────────────────
 
 /**
- * Join the lines of one payment. A line of text alone (no date, no amount)
+ * Which rows of a page are lines of one payment, by the space between them:
+ * `true` where a row follows the one above it more closely than two payments
+ * follow each other. Null when every line stands equally far from the next, or
+ * when that would put two amounts in one payment.
+ */
+function closeRows(
+  shape: readonly string[],
+  ys: readonly (readonly number[])[],
+): boolean[][] | null {
+  if (shape.some((s, p) => s.length !== ys[p]!.length)) return null;
+  const gaps = ys.map((page) => page.map((y, i) => (i ? page[i - 1]! - y : 0)));
+  const between = (of: RegExp) =>
+    gaps.flatMap((page, p) =>
+      page.filter((_, i) => i > 0 && of.test(shape[p]!.slice(i - 1, i + 1))),
+    );
+  // Two amounts one under the other are two payments; with none such in the
+  // document, the closest lines are of one payment and the others tell.
+  const apart = between(/[PA]{2}/);
+  const beside = between(/T/);
+  if (beside.length === 0) return null;
+  const least = beside.reduce((a, b) => Math.min(a, b));
+  const limit =
+    apart.length > 0
+      ? 0.9 * apart.reduce((a, b) => Math.min(a, b))
+      : 1.1 * least;
+  if (least >= limit || !gaps.flat().some((gap) => gap > limit)) return null;
+  const close = gaps.map((page) => page.map((gap, i) => i > 0 && gap < limit));
+  const single = shape.every((s, p) => {
+    let amounts = 0;
+    let dates = 0;
+    return [...s].every((letter, i) => {
+      if (!close[p]![i]) amounts = dates = 0;
+      if (/[PA]/.test(letter)) amounts++;
+      if (/[PD]/.test(letter)) dates++;
+      return amounts < 2 && dates < 2;
+    });
+  });
+  return single ? close : null;
+}
+
+/**
+ * Join the lines of one payment. Where the page sets two payments further
+ * apart than the lines of one ({@link closeRows}), that settles it, and lines
+ * above the amounts belong to them as much as those below. Otherwise a line of text alone (no date, no amount)
  * continues a payment, and the document shows which way round it prints them:
  *
  *  - amounts beside the FIRST line, the usual way: the text belongs to the
@@ -769,6 +827,22 @@ function joinPayments(block: Block): string[][] {
   const shape = block.pages.map((rows) =>
     rows.map((row) => type(row).replace("DA", "P")).join(""),
   );
+  const close = closeRows(shape, block.ys);
+  if (close)
+    return block.pages.flatMap((rows, p) => {
+      const out: string[][] = [];
+      const alone = (row: readonly string[]) =>
+        row.some(
+          (c, k) =>
+            kinds[k] === "text" && (BALANCE_LINE.test(c) || PAGE_TURN.test(c)),
+        );
+      rows.forEach((row, i) => {
+        if (close[p]![i] && !alone(row) && !alone(rows[i - 1]!))
+          out.push(mergeCells(out.pop()!, row));
+        else out.push(row);
+      });
+      return out;
+    });
   const opens = shape.some((s) => /DT*A/.test(s));
   const follows = shape.some((s) => /[PA]T+(?:[PD]|$)/.test(s));
   if (opens && follows) return block.pages.flat();
@@ -823,9 +897,21 @@ interface Step {
   balance: Move;
   /** A dated row with no amount to be seen: a new balance is unexplained. */
   bare: boolean;
+  /** A payment printed without its date. */
+  undated: boolean;
   /** It reads as a sum of other rows: it moves the balance only if that shows. */
   total: boolean;
 }
+
+/** Whether a row prints what the payments above it add up to. */
+const isSumOf = (
+  sums: { out: number; plus: number },
+  out: Move,
+  plus: Move,
+): boolean =>
+  (out !== null || plus !== null) &&
+  (out === null || Math.abs(Number(out)) === Math.abs(sums.out)) &&
+  (plus === null || plus === sums.plus);
 
 /** What a row moves, under one reading of the columns' signs. */
 type Reading = (out: number, plus: number) => number;
@@ -860,16 +946,21 @@ function followBalance(steps: readonly Step[], reading: Reading): Followed {
     const flow = read ? reading(out ?? 0, plus ?? 0) : 0;
     if (total) {
       if (!read || flow === 0) continue;
-      if (balance === null) totals.push({ at, flow });
-      else if (
-        known &&
-        previous !== null &&
-        previous + moved + flow === balance
-      ) {
-        checked += rows + 1;
-        paid.push(at);
+      totals.push({ at, flow });
+      if (typeof balance !== "number") continue;
+      // It moves the balance alone, or with the totals waiting above it.
+      const moving = [[totals.at(-1)!], totals].find(
+        (some) =>
+          known &&
+          previous !== null &&
+          previous + moved + some.reduce((sum, t) => sum + t.flow, 0) ===
+            balance,
+      );
+      if (moving) {
+        checked += rows + moving.length;
+        paid.push(...moving.map((t) => t.at));
         settle(balance);
-      }
+      } else totals.pop();
       continue;
     }
     if (!read) known = false;
@@ -919,8 +1010,8 @@ function bestReading(steps: readonly Step[]): Followed {
       .reduce((a, b) => (b.wrong.length < a.wrong.length ? b : a));
   let best = under((out, plus) => plus - out);
   if (best.wrong.length === 0) return best;
-  const outs = steps.flatMap(({ out }) =>
-    out && out !== "unread" ? [out] : [],
+  const outs = steps.flatMap(({ out, total }) =>
+    out && out !== "unread" && !total ? [out] : [],
   );
   if (outs.every((out) => out < 0)) {
     const printed = under((out, plus) => plus + out);
@@ -949,6 +1040,30 @@ const textCell = (text: string): ReadCell => ({ text, number: null });
 export function statementSheet(
   pages: readonly PageTables[],
 ): StatementSheet | null {
+  return sheetOf(statementGrid(pages, byBalance));
+}
+
+/**
+ * A page that lacks a column and has no heading can leave open whether its
+ * amounts are money out or money in. Its balances settle it: one reading adds
+ * them up and no other does. Anything less, and nobody has shown it.
+ */
+const byBalance: Choose = (shown, choices) => {
+  const follow = (pages: readonly GridPage[]) =>
+    sheetOf(pages.map((page, i) => ({ ...page, pageNumber: i + 1 })))?.found;
+  const without = follow(shown);
+  const right = choices.flatMap((choice, i) => {
+    const found = follow([...shown, choice]);
+    return found &&
+      found.balanceWrong === (without?.balanceWrong ?? 0) &&
+      found.balanceChecked > (without?.balanceChecked ?? 0)
+      ? [i]
+      : [];
+  });
+  return right.length === 1 ? right[0]! : -1;
+};
+
+function sheetOf(pages: readonly GridPage[]): StatementSheet | null {
   const { parts, other, leftOut } = partsOf(pages);
   if (parts.length === 0) return null;
   const blocks = blocksOf(parts).map((block) => ({
@@ -1008,7 +1123,22 @@ export function statementSheet(
         marks.every((b) => b.side !== "")
       );
     });
+    // A column that says "Dr" or "Cr" beside each amount: the amounts stay as
+    // printed, and the balance is followed by their sides.
+    const marks = kinds.findIndex((kind, c) => {
+      const cells = body.map((row) => row[c]).filter(filled);
+      return (
+        kind === "text" &&
+        cells.length > 1 &&
+        cells.every((cell) => OUT_MARK.test(cell!) || IN_MARK.test(cell!)) &&
+        cells.some((cell) => !NIL.test(cell!) && cell !== "+")
+      );
+    });
     const steps: Step[] = [];
+    /** What the payments so far add up to: a sum of them is no payment. */
+    let sums = { out: 0, plus: 0, rows: 0 };
+    /** Undated lines that begin with "Total" and are no sum of these. */
+    let named = 0;
     for (const row of body) {
       const cells = row.map((text, c): ReadCell => {
         const number =
@@ -1043,7 +1173,14 @@ export function statementSheet(
         )
         .join(" ")
         .trim();
-      const total = (dated ? BARE_TOTAL : TOTAL_LINE).test(label);
+      const plus =
+        into === "unread" || amount === "unread"
+          ? "unread"
+          : into === null && amount === null
+            ? null
+            : (into ?? 0) + (amount ?? 0);
+      const adds = !dated && sums.rows > 1 && isSumOf(sums, out, plus);
+      const total = adds || (dated ? BARE_TOTAL : TOTAL_LINE).test(label);
       const isBalance =
         out === null && into === null && BALANCE_LINE.test(label);
       const moved = row.some(
@@ -1062,17 +1199,28 @@ export function statementSheet(
         row.some((cell, c) => kinds[c] === "text" && endsInAmount(cell));
       if (fused) amountsAsText++;
       if ((moved && !total && !isBalance) || fused) payments++;
-      const plus =
-        into === "unread" || amount === "unread"
-          ? "unread"
-          : into === null && amount === null
-            ? null
-            : (into ?? 0) + (amount ?? 0);
+      if (total && moved && !adds && !BARE_TOTAL.test(label)) named++;
+      if (adds) sums = { out: 0, plus: 0, rows: 0 };
+      else if (moved && !total && !isBalance)
+        sums = {
+          out: sums.out + (Number(out) || 0),
+          plus: sums.plus + (Number(plus) || 0),
+          rows: sums.rows + 1,
+        };
+      const mark = marks < 0 ? "" : (row[marks] ?? "");
+      const side = OUT_MARK.test(mark) ? -1 : IN_MARK.test(mark) ? 1 : null;
       steps.push({
         at: rows.length,
         out: fused ? "unread" : out,
-        plus: isBalance ? null : plus,
+        plus: isBalance
+          ? null
+          : marks < 0 || typeof plus !== "number"
+            ? plus
+            : side === null || plus < 0
+              ? "unread"
+              : side * plus,
         balance: at("balance"),
+        undated: !dated && moved && !total && !isBalance,
         bare: dated && !moved && !fused && !isBalance,
         total,
       });
@@ -1083,11 +1231,16 @@ export function statementSheet(
     const amountAt = roles.indexOf("amount");
     const signed =
       oneOf("amount") &&
-      rows
-        .slice(-body.length)
-        .some((row) => row[amountAt]?.number?.value.startsWith("-"));
-    if (!oneOf("balance") || !(signed || (oneOf("in") && oneOf("out"))))
+      (marks >= 0 ||
+        rows
+          .slice(-body.length)
+          .some((row) => row[amountAt]?.number?.value.startsWith("-")));
+    if (!oneOf("balance") || !(signed || (oneOf("in") && oneOf("out")))) {
+      // Nothing to follow: in a list that prints a date once for several
+      // payments, "TOTAL ENERGIES" with no date is one more of them.
+      if (steps.some((step) => step.undated)) payments += named;
       continue;
+    }
     const best = bestReading(steps);
     checked += best.checked;
     payments += best.paid.length;

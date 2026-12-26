@@ -115,6 +115,8 @@ export interface Phrase {
 export interface PageRow {
   y: number;
   phrases: Phrase[];
+  /** The words the phrases were joined from, left to right. */
+  words?: readonly PositionedTextItem[];
 }
 
 export interface Span {
@@ -586,6 +588,7 @@ export function placeTablesOnPage(page: PdfLayoutPage): PageTables {
   const wordRows = rowItems.map((its) => wordRowOf(its, medianHeight));
   const rows: PageRow[] = rowAnchors.map((y, r) => ({
     y,
+    words: wordRows[r]!.words,
     phrases: phrasesOf(
       wordRows[r]!,
       [wordRows[r - 1], wordRows[r + 1]].filter(
