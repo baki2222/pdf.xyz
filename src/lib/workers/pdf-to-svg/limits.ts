@@ -20,7 +20,12 @@ export const SVG_LIMITS = {
   jobBytes: 150 * MB,
   /** One mutool's time: a page that is slower than this is left out. */
   runMs: 60_000,
-  /** All drawing together, so that cleaning and packing still fit. */
+  /** Writing one page anew: past this it is too detailed for an SVG. */
+  cleanMs: 30_000,
+  /**
+   * All drawing together. What is drawn by then may be written anew for one
+   * `cleanMs` more, and packing still fits.
+   */
   drawMs: 150_000,
 } as const;
 export type SvgLimits = { -readonly [K in keyof typeof SVG_LIMITS]: number };

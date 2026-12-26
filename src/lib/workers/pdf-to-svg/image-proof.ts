@@ -24,6 +24,12 @@ import {
   svgProofPdf,
   svgProofProblem,
 } from "./proof";
+import {
+  clipsPdf,
+  clipsProblem,
+  jpegPicturesPdf,
+  jpegPicturesProblem,
+} from "./proof-pictures";
 
 const green = rgb(10 / 255, 125 / 255, 50 / 255);
 
@@ -185,6 +191,20 @@ export async function runSvgImageProof(
     { letters: "shapes" },
     "proof.svg",
     oddLayerProblem,
+  );
+  await check(
+    "JPEGs keep the colours and the side up the PDF gives them",
+    await jpegPicturesPdf(),
+    { letters: "shapes" },
+    "proof.svg",
+    jpegPicturesProblem,
+  );
+  await check(
+    "a clip to everything, and one with a hole",
+    await clipsPdf(),
+    { letters: "shapes" },
+    "proof.svg",
+    clipsProblem,
   );
   await check(
     "control: another page is refused",

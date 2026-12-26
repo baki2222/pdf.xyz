@@ -253,6 +253,32 @@ describe("pages that are left out", () => {
     expect(slow.times).toEqual([600, 600, 200]);
   });
 
+  it("gives writing a page its own time, and keeps the pages it has", async () => {
+    // A page whose writing reads the clock: enough shapes for a few looks.
+    const heavy = DRAWING.replace(
+      "</svg>",
+      `${'<path d="M0 0H9V9Z"/>'.repeat(30_000)}</svg>`,
+    );
+    const job = async (cleanMs: number, drawMs: number) => {
+      let clock = 0;
+      const { findings } = await made(await pdfOf(4), {
+        ...source((page) => (page === 2 ? heavy : DRAWING)),
+        now: () => clock++,
+        bounds: { cleanMs, drawMs },
+      });
+      return [
+        findings.made,
+        findings.leftOut.tooLarge,
+        findings.leftOut.notReached,
+      ];
+    };
+    expect(await job(1000, 1000)).toEqual([[1, 2, 3, 4], [], []]);
+    // It is slower than one page may be: it is named, the others still come.
+    expect(await job(3, 1000)).toEqual([[1, 3, 4], [2], []]);
+    // Its own time was not up, the job's was: it can be asked for again.
+    expect(await job(5, 2)).toEqual([[1], [], [2, 3, 4]]);
+  });
+
   it("does not call a page slow that the job had no time for", async () => {
     const { findings } = await made(await pdfOf(2), {
       ...source((page) => (page === 2 ? "timeout" : DRAWING)),

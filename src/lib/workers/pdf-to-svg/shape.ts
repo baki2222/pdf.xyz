@@ -27,16 +27,23 @@ const NUMBER = /[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi;
 export const numbersOf = (list: string): number[] =>
   (list.match(NUMBER) ?? []).map(Number);
 
-/** Points further away than this are no page's. */
-const FAR = 1e7;
-const isPlace = (n: number) => Number.isFinite(n) && Math.abs(n) < FAR;
+/**
+ * A point further away than this is put here. PDFs do have such points: a clip
+ * "to everything", a band drawn from one end of the world to the other. The
+ * page is drawn as it was, for what is seen of them is a straight edge.
+ */
+const FAR = 1e12;
+function place(n: number): number {
+  if (Number.isNaN(n)) throw new PageRefusedError("unreadable");
+  return Math.min(FAR, Math.max(-FAR, n));
+}
 
 /** `matrix(a,b,c,d,e,f)`; absent is no change, anything else refuses. */
 export function matrixOf(value: string | undefined): Matrix {
   if (value === undefined) return IDENTITY;
   const inside = /^matrix\(([-+.,\s\de]*)\)$/i.exec(value);
   const numbers = inside ? numbersOf(inside[1]!) : [];
-  if (numbers.length !== 6 || !numbers.every(isPlace))
+  if (numbers.length !== 6 || !numbers.every(Number.isFinite))
     throw new PageRefusedError("unreadable");
   return numbers as unknown as Matrix;
 }
@@ -71,10 +78,9 @@ export function outlineOf(d: string): Outline {
   let startX = 0;
   let startY = 0;
   const push = (px: number, py: number) => {
-    if (!isPlace(px) || !isPlace(py)) throw new PageRefusedError("unreadable");
-    points.push(px, py);
-    x = px;
-    y = py;
+    x = place(px);
+    y = place(py);
+    points.push(x, y);
   };
   let at = 0;
   while (at < d.length) {
@@ -133,10 +139,8 @@ export function moved({ ops, points }: Outline, m: Matrix): Outline {
   for (let i = 0; i < points.length; i += 2) {
     const x = points[i]!;
     const y = points[i + 1]!;
-    out[i] = m[0] * x + m[2] * y + m[4];
-    out[i + 1] = m[1] * x + m[3] * y + m[5];
-    if (!isPlace(out[i]!) || !isPlace(out[i + 1]!))
-      throw new PageRefusedError("unreadable");
+    out[i] = place(m[0] * x + m[2] * y + m[4]);
+    out[i + 1] = place(m[1] * x + m[3] * y + m[5]);
   }
   return { ops, points: out };
 }
@@ -227,8 +231,16 @@ function trim(n: number): string {
   return text.replace(/^(-?)0\./, "$1.");
 }
 
+/**
+ * A program that adds up steps in short numbers is a thousandth of a point off
+ * at this distance, and at a million times it by a whole page.
+ */
+const STEPS_UP_TO = 1e4;
+
 /** `d`, each point told from the one before: about half as long. */
 export function pathData({ ops, points }: Outline): string {
+  if (points.some((n) => Math.abs(n) > STEPS_UP_TO))
+    return farPathData({ ops, points });
   const parts: string[] = [];
   // In thousandths, so that what is rounded away never adds up.
   let x = 0;
@@ -274,4 +286,18 @@ export function pathData({ ops, points }: Outline): string {
     i += 2 * POINTS[op]!;
   }
   return parts.join("");
+}
+
+/** The same with every point told from the page's corner. */
+function farPathData({ ops, points }: Outline): string {
+  let i = 0;
+  return Array.from(ops, (op) => {
+    const n = 2 * POINTS[op]!;
+    const part = points
+      .slice(i, i + n)
+      .map(short)
+      .join(" ");
+    i += n;
+    return op + part;
+  }).join("");
 }

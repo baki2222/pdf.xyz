@@ -34,10 +34,11 @@
  * And one fault of mutool 1.21.1 is put right: an even-odd clip comes with
  * `fill-rule`, which means nothing in a clip, so the hole in it was filled.
  *
- * Nothing here touches Node. It runs in the process that reads the PDF
- * (`../isolate/child-entry`), never in the daemon.
+ * It runs in the process that reads the PDF (`../isolate/child-entry`), never
+ * in the daemon.
  */
-import { PageRefusedError, readPageSvg, type SvgNode } from "./scan";
+import { plainJpeg } from "./jpeg";
+import { isXmlChar, PageRefusedError, readPageSvg, type SvgNode } from "./scan";
 import {
   boxOf,
   fine,
@@ -116,7 +117,10 @@ export const WRITTEN_ATTRIBUTES = [
 
 export interface PageSvg {
   svg: string;
-  /** Lines, areas and letters on the page. */
+  /**
+   * Lines, areas and letters on the page. A picture seen through an outline
+   * counts here: the outline is in the file, as with a logo in a gradient.
+   */
   shapes: number;
   /** Pictures on the page: photos, scans, and colour gradients. */
   pictures: number;
@@ -125,6 +129,13 @@ export interface PageSvg {
 /** Work one page may ask for, before its bytes are counted. */
 const MAX_STEPS = 2_000_000;
 const MAX_POINT_NUMBERS = 16_000_000;
+/** The clock is read once for this many points and items. */
+const LOOK_EVERY = 20_000;
+/**
+ * A line of no width is the thinnest a printer can draw; in an SVG it is not
+ * there at all. A quarter of a point is a tenth of a millimetre.
+ */
+const THINNEST = 0.25;
 /** A Type 3 letter may draw with letters; a chain of them is no document. */
 const MAX_USE_DEPTH = 16;
 
@@ -187,6 +198,8 @@ interface Clip {
   box: Box | null;
   /** Set when the clip is one upright rectangle. */
   upright: Box | null;
+  /** Its name in the file, once something needed it. */
+  id: string | null;
 }
 
 const COLOR = /^#[0-9a-f]{6}$/i;
@@ -237,30 +250,64 @@ const shareOf = (value: string | undefined) =>
 const oneOf = (value: string | undefined, allowed: readonly string[]) =>
   value !== undefined && allowed.includes(value) ? value : allowed[0]!;
 
+/** A character no XML file may hold becomes a space, as in `./scan`. */
+const xmlText = (text: string) =>
+  Array.from(text, (char) =>
+    isXmlChar(char.codePointAt(0)!) ? char : " ",
+  ).join("");
 const escapeText = (text: string) =>
-  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  xmlText(text)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
 
-/** PostScript names Windows and macOS list under another one. */
+/** PostScript names whose family is not the same words with spaces. */
 const FAMILIES: Readonly<Record<string, string>> = {
   ArialMT: "Arial",
+  SymbolMT: "Symbol",
   TimesNewRomanPSMT: "Times New Roman",
   TimesNewRomanPS: "Times New Roman",
   CourierNewPSMT: "Courier New",
   CourierNewPS: "Courier New",
+  DejaVuSans: "DejaVu Sans",
+  DejaVuSerif: "DejaVu Serif",
+  DejaVuSansMono: "DejaVu Sans Mono",
 };
 
-/** A font's name with letters, figures, spaces, `-`, `_` and `.` only. */
-export function familyOf(name: string): string {
-  const clean = name
+export interface Font {
+  /** For `font-family`: the name a computer lists it under, then the PDF's. */
+  family: string;
+  bold: boolean;
+  italic: boolean;
+}
+
+/**
+ * A PDF names a font `NirmalaUI` or `Aptos,Bold`; a computer has it as
+ * "Nirmala UI" and "Aptos", and finds nothing under the PDF's spelling. What is
+ * written holds letters, figures, spaces, `-`, `_` and `.` only.
+ */
+export function fontOf(name: string): Font {
+  const style = /[,-] ?((?:bold|italic|oblique|regular)+)(?:mt|psmt)?$/i.exec(
+    name.slice(0, 200),
+  );
+  const base = style ? name.slice(0, style.index) : name;
+  const clean = base
     .replace(/[^\p{L}\p{M}\p{N} _.-]/gu, "")
     .trim()
     .slice(0, 80);
-  const family = FAMILIES[clean] ?? clean;
-  return /^[A-Za-z][A-Za-z0-9 -]*$/.test(family)
-    ? family
-    : family === ""
-      ? "sans-serif"
-      : `'${family}'`;
+  const known = FAMILIES[clean];
+  const spaced = clean
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]{2,})([A-Z][a-z])/g, "$1 $2");
+  const family = (known ? [known] : [...new Set([spaced, clean])])
+    .filter((one) => one !== "")
+    .map((one) => (/^[A-Za-z][A-Za-z -]*$/.test(one) ? one : `'${one}'`))
+    .join(", ");
+  return {
+    family: family || "sans-serif",
+    bold: /bold/i.test(style?.[1] ?? ""),
+    italic: /italic|oblique/i.test(style?.[1] ?? ""),
+  };
 }
 
 const matrixText = (m: Matrix) =>
@@ -272,9 +319,15 @@ class Page {
   private readonly written = new Map<string, string>();
   /** The masks that are a picture and nothing else. */
   private readonly pictureMasks = new Set<string>();
+  /** The clips that are an outline and not an upright rectangle. */
+  private readonly outlineClips = new Set<string>();
+  /** What was read once and is needed again: letters, and their pictures. */
+  private readonly outlines = new Map<SvgNode, Outline>();
+  private readonly hrefs = new Map<SvgNode, string>();
   private readonly defs: string[] = [];
   private steps = 0;
   private pointNumbers = 0;
+  private sinceLook = 0;
   private bytes = 0;
   private blended = false;
   private pictured = false;
@@ -282,6 +335,7 @@ class Page {
   constructor(
     private readonly root: SvgNode,
     private readonly maxBytes: number,
+    private readonly late: () => boolean,
   ) {
     const index = (node: SvgNode) => {
       const id = node.attrs.get("id");
@@ -306,17 +360,21 @@ class Page {
     let shapes = 0;
     let pictures = 0;
     // A black and white scan is a rectangle seen through a picture of it.
-    const count = (list: readonly Item[], through: boolean) => {
+    const count = (list: readonly Item[], through: boolean, cut: boolean) => {
       for (const item of list)
         if (item.kind === "group")
           count(
             item.children,
             through || (item.mask !== null && this.pictureMasks.has(item.mask)),
+            cut || (item.clip !== null && this.outlineClips.has(item.clip)),
           );
-        else if (through || item.kind === "image") pictures++;
-        else shapes++;
+        else {
+          const picture = through || item.kind === "image";
+          if (picture) pictures++;
+          if (!picture || cut) shapes++;
+        }
     };
-    count(items, false);
+    count(items, false, false);
 
     const body = this.lines(items);
     const size = `width="${fine(width)}pt" height="${fine(height)}pt" viewBox="0 0 ${fine(width)} ${fine(height)}"`;
@@ -331,6 +389,29 @@ class Page {
     ].join("\n");
     if (svg.length > this.maxBytes) throw tooLarge();
     return { svg, shapes, pictures };
+  }
+
+  /** So much work is done: the page's own share of time may be over. */
+  private work(amount: number): void {
+    this.sinceLook += amount;
+    if (this.sinceLook < LOOK_EVERY) return;
+    this.sinceLook = 0;
+    if (this.late()) throw new PageRefusedError("too_slow");
+  }
+
+  private points(amount: number): void {
+    this.pointNumbers += amount;
+    if (this.pointNumbers > MAX_POINT_NUMBERS) throw tooLarge();
+    this.work(amount);
+  }
+
+  /** A path's outline; `again` when it may be asked for more than once. */
+  private outline(node: SvgNode, again: boolean): Outline {
+    const known = this.outlines.get(node);
+    if (known) return known;
+    const outline = outlineOf(node.attrs.get("d") ?? "");
+    if (again) this.outlines.set(node, outline);
+    return outline;
   }
 
   /* ---------------------------- reading ---------------------------- */
@@ -350,6 +431,7 @@ class Page {
     const out: Item[] = [];
     for (const node of nodes) {
       if (++this.steps > MAX_STEPS) throw tooLarge();
+      this.work(1);
       const at = () => times(ctm, matrixOf(node.attrs.get("transform")));
       switch (node.name) {
         case "g":
@@ -357,7 +439,7 @@ class Page {
             out.push(item);
           break;
         case "path": {
-          const outline = outlineOf(node.attrs.get("d") ?? "");
+          const outline = this.outline(node, paint !== null);
           this.addPath(out, node, outline, at(), paint, page, depth);
           break;
         }
@@ -434,7 +516,8 @@ class Page {
     if (opacity === 0) return [];
     let items = this.walk(node.children, ctm, paint, page, depth);
     const clip = this.reference(node.attrs.get("clip-path"));
-    if (clip) items = this.clipped(items, clip, ctm, page);
+    if (clip && items.length > 0)
+      items = this.clipped(items, clip, ctm, page, paint !== null);
     const blend =
       /^mix-blend-mode:([a-z-]+)$/.exec(node.attrs.get("style") ?? "")?.[1] ??
       null;
@@ -504,8 +587,7 @@ class Page {
   ): void {
     const paint = this.paintOf(node, given);
     if (outline.points.length === 0) return;
-    this.pointNumbers += outline.points.length;
-    if (this.pointNumbers > MAX_POINT_NUMBERS) throw tooLarge();
+    this.points(outline.points.length);
     if (paint.fill?.startsWith("url(")) {
       const tile = this.reference(paint.fill);
       paint.fill = tile && this.pattern(tile, ctm, depth);
@@ -519,7 +601,8 @@ class Page {
     let kept: Matrix | null = null;
     if (paint.stroke) {
       const scale = scaleOf(ctm);
-      const widest = scale ?? Math.max(...ctm.slice(0, 4).map(Math.abs)) * 2;
+      const widest =
+        scale ?? (Math.max(...ctm.slice(0, 4).map(Math.abs)) * 2 || 1);
       // A corner may reach out by its miter limit, a square end by the root
       // of two.
       const reach =
@@ -535,6 +618,8 @@ class Page {
         paint.stroke.offset *= scale;
         paint.stroke.dash = paint.stroke.dash.map((n) => n * scale);
       }
+      if (paint.stroke.width === 0)
+        paint.stroke.width = kept ? THINNEST / widest : THINNEST;
     }
     const item: PathItem = {
       kind: "path",
@@ -560,8 +645,8 @@ class Page {
   }
 
   private image(node: SvgNode, matrix: Matrix): ImageItem {
-    const picture = PICTURE.exec(node.attrs.get("xlink:href") ?? "");
-    if (!picture) throw unreadable();
+    const href = this.hrefs.get(node) ?? pictureOf(node);
+    this.hrefs.set(node, href);
     const x = numberOf(node.attrs.get("x"), 0);
     const y = numberOf(node.attrs.get("y"), 0);
     const width = numberOf(node.attrs.get("width"), 0);
@@ -573,7 +658,7 @@ class Page {
       y,
       width,
       height,
-      href: `data:image/${picture[1]};base64,${picture[2]!.replace(/\s+/g, "")}`,
+      href,
       matrix,
       box: boxOf(
         moved(rectangle([x, y, x + width, y + height]), matrix).points,
@@ -592,8 +677,7 @@ class Page {
     const places: number[] = [];
     for (const span of node.children) {
       if (span.name !== "tspan" || span.text.trim() === "") continue;
-      this.pointNumbers += span.text.length;
-      if (this.pointNumbers > MAX_POINT_NUMBERS) throw tooLarge();
+      this.points(span.text.length);
       const xs = numbersOf(span.attrs.get("x") ?? "");
       const ys = numbersOf(span.attrs.get("y") ?? "");
       if (xs.length === 0 || ys.length === 0) throw unreadable();
@@ -609,13 +693,14 @@ class Page {
     const paint = this.paintOf(node, given);
     if (paint.fillOpacity === 0) paint.fill = null;
     if (spans.length === 0 || (!paint.fill && !paint.stroke)) return null;
+    const font = fontOf(node.attrs.get("font-family") ?? "");
     const attrs = [
-      `font-family="${familyOf(node.attrs.get("font-family") ?? "")}"`,
+      `font-family="${font.family}"`,
       `font-size="${fine(size)}"`,
-      ...(node.attrs.get("font-weight") === "bold"
+      ...(font.bold || node.attrs.get("font-weight") === "bold"
         ? ['font-weight="bold"']
         : []),
-      ...(node.attrs.get("font-style") === "italic"
+      ...(font.italic || node.attrs.get("font-style") === "italic"
         ? ['font-style="italic"']
         : []),
       ...(down ? ['writing-mode="tb"'] : []),
@@ -690,14 +775,20 @@ class Page {
     node: SvgNode,
     ctm: Matrix,
     page: Box | null,
+    again: boolean,
   ): Item[] {
     const parts = node.children
       .filter((child) => child.name === "path")
       .map((child) => {
         const m = times(ctm, matrixOf(child.attrs.get("transform")));
+        const own = this.outline(child, again);
+        this.points(own.points.length);
         return {
-          outline: moved(outlineOf(child.attrs.get("d") ?? ""), m),
-          evenOdd: child.attrs.get("fill-rule") === "evenodd",
+          outline: moved(own, m),
+          // The first is what 1.21.1 writes, the second what is right.
+          evenOdd: ["fill-rule", "clip-rule"].some(
+            (rule) => child.attrs.get(rule) === "evenodd",
+          ),
         };
       });
     const outline: Outline = {
@@ -709,6 +800,7 @@ class Page {
       evenOdd: parts.some((p) => p.evenOdd),
       box: boxOf(outline.points),
       upright: rectangleOf(outline),
+      id: null,
     };
     if (!clip.box) return [];
     return this.within(items, clip.box, clip, page);
@@ -747,6 +839,7 @@ class Page {
       run = [];
     };
     for (const item of items) {
+      this.work(1);
       if (item.kind === "group") {
         const children = this.within(item.children, box, clip, page);
         if (children.length === 0) continue;
@@ -794,12 +887,15 @@ class Page {
     return out;
   }
 
-  private clip({ outline, evenOdd }: Clip): string {
-    const d = pathData(outline);
-    const rule = evenOdd ? ' clip-rule="evenodd"' : "";
-    return this.define("c", `c ${rule} ${d}`, (id) => [
+  private clip(clip: Clip): string {
+    if (clip.id !== null) return clip.id;
+    const d = pathData(clip.outline);
+    const rule = clip.evenOdd ? ' clip-rule="evenodd"' : "";
+    clip.id = this.define("c", `c ${rule} ${d}`, (id) => [
       `<clipPath id="${id}"><path d="${d}"${rule}/></clipPath>`,
     ]);
+    if (!clip.upright) this.outlineClips.add(clip.id);
+    return clip.id;
   }
 
   /* ---------------------------- writing ---------------------------- */
@@ -852,6 +948,16 @@ class Page {
     items.forEach(write);
     return out;
   }
+}
+
+/** An image's own bytes as they may leave (`./jpeg`), and no other address. */
+function pictureOf(node: SvgNode): string {
+  const [, kind, data] = PICTURE.exec(node.attrs.get("xlink:href") ?? "") ?? [];
+  if (!kind || !data) throw unreadable();
+  const bytes = data.replace(/\s+/g, "");
+  const plain = kind === "jpeg" ? plainJpeg(bytes) : bytes;
+  if (plain === null) throw unreadable();
+  return `data:image/${kind};base64,${plain}`;
 }
 
 /** The outer places of a long list, without spreading all of it. */
@@ -917,8 +1023,12 @@ function isSheet(item: Item | undefined, page: Box): boolean {
 /**
  * One page, ready to hand over. Throws {@link PageRefusedError}: `unreadable`
  * when it is not a page mutool writes, `too_large` past `maxBytes` or past the
- * work one page may ask for.
+ * work one page may ask for, `too_slow` once `late` says its time is over.
  */
-export function cleanPageSvg(raw: string, maxBytes: number): PageSvg {
-  return new Page(readPageSvg(raw), maxBytes).write();
+export function cleanPageSvg(
+  raw: string,
+  maxBytes: number,
+  late: () => boolean = () => false,
+): PageSvg {
+  return new Page(readPageSvg(raw), maxBytes, late).write();
 }

@@ -2,8 +2,8 @@
  * `pnpm worker:svg-proof` — PDF to SVG inside the built worker image: real
  * jobs through the real processor and the image's own mutool, each file read
  * back (`src/lib/workers/pdf-to-svg/image-proof.ts`): letters as shapes and as
- * text, a ZIP of two chosen pages, a turned page, a layer with an odd name,
- * and a control that the verdict must refuse. Then the question the heartbeat
+ * text, a ZIP of two chosen pages, a turned page, a layer with an odd name, JPEGs
+ * whose colours only the PDF knows, two clips, and a control that the verdict must refuse. Then the question the heartbeat
  * publishes as `pdfToSvg`, asked the same way the daemon asks it.
  *
  * Exit codes: 0 = proven; 1 = a check failed; 2 = this image has no mutool.

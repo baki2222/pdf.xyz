@@ -11,14 +11,18 @@
  * MUTOOL 1.21.1 WRITES THREE THINGS THAT ARE NOT XML, all allowed for here:
  *  - a layer's name and a font's name go into an attribute as they stand in the
  *    PDF, with their quotes and brackets (`data-name`, `font-family`), so where
- *    those two end is read from what mutool writes after them;
+ *    those two end is read from what mutool writes after them. A layer named
+ *    `x">` and then a new line therefore ends early, and what follows in the
+ *    name is read as part of the page. It can add a shape or make the page
+ *    unreadable, no more: the writer copies nothing
+ *    (`page-svg.test.ts`, "a layer's name that ends its own quotes");
  *  - a control character is written as `&#x0001;`, which no XML file may hold;
  *  - a soft mask ends with a stray `"/>`. It is text, and text outside a
  *    `<tspan>` is dropped.
  */
 
 /** Why a page has no SVG of ours. */
-export type PageRefusal = "unreadable" | "too_large";
+export type PageRefusal = "unreadable" | "too_large" | "too_slow";
 
 export class PageRefusedError extends Error {
   constructor(readonly why: PageRefusal) {

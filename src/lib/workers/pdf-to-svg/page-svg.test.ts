@@ -11,10 +11,11 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   cleanPageSvg,
-  familyOf,
+  fontOf,
   WRITTEN_ATTRIBUTES,
   WRITTEN_ELEMENTS,
 } from "./page-svg";
+import { FOUR_INKS_JPEG, QUARTER_TURN_JPEG } from "./proof-pictures";
 import { MAX_DEPTH, PageRefusedError, readPageSvg } from "./scan";
 
 const DIR = path.join(process.cwd(), "src/tests/fixtures/pdf-to-svg");
@@ -178,7 +179,31 @@ describe("what may leave", () => {
     }
   });
 
+  it("a layer's name that ends its own quotes adds a known shape or no page, never more", () => {
+    // What 1.21.1 writes for a layer named so (`./scan` says why it ends early).
+    const named = (name: string) =>
+      page(
+        `<g id="layer_1" data-name="${name}">\n<path d="M20 20H30V30Z"/>\n</g>`,
+      );
+    const odd = [
+      'x">\n<script>1</script><g data-name="y',
+      'x">\n<path d="M0 0H9V9Z" onclick="1"/><g data-name="y',
+      'x">\n<a xlink:href="javascript:1"><path d="M0 0H9V9Z"/></a>',
+      'x">\n</g>',
+    ];
+    const answers = odd.map((name) => why(named(name)));
+    // Both answers are among them, so neither half of this proves nothing.
+    expect(new Set(answers)).toEqual(new Set(["delivered", "unreadable"]));
+    odd.forEach((name, n) => {
+      if (answers[n] !== "delivered") return;
+      const svg = clean(named(name));
+      expect(unsafe(svg), name).toEqual([]);
+      expect(svg, name).not.toMatch(/script|onclick/);
+    });
+  });
+
   it("writes a font's name with letters and figures only", () => {
+    const familyOf = (name: string) => fontOf(name).family;
     expect(familyOf("ArialMT")).toBe("Arial");
     expect(familyOf("Noto Sans Bengali")).toBe("Noto Sans Bengali");
     expect(familyOf("সোলাইমান")).toBe("'সোলাইমান'");
@@ -201,6 +226,45 @@ describe("what may leave", () => {
     }
   });
 
+  it("names a font as a computer lists it, then as the PDF does", () => {
+    // Every spelling the recorded pages have, and what PDFs of Word write.
+    const plain = { bold: false, italic: false };
+    for (const [name, font] of [
+      ["Aptos", { family: "Aptos", ...plain }],
+      ["Aptos Display", { family: "Aptos Display", ...plain }],
+      ["Aptos,Bold", { family: "Aptos", bold: true, italic: false }],
+      ["Calibri,BoldItalic", { family: "Calibri", bold: true, italic: true }],
+      ["Georgia-Italic", { family: "Georgia", bold: false, italic: true }],
+      ["Arial-BoldMT", { family: "Arial", bold: true, italic: false }],
+      ["NirmalaUI", { family: "Nirmala UI, NirmalaUI", ...plain }],
+      ["ArialNarrow", { family: "Arial Narrow, ArialNarrow", ...plain }],
+      ["NotoSans", { family: "Noto Sans, NotoSans", ...plain }],
+      [
+        "NotoSansBengali",
+        { family: "Noto Sans Bengali, NotoSansBengali", ...plain },
+      ],
+      [
+        "LiberationSerif",
+        { family: "Liberation Serif, LiberationSerif", ...plain },
+      ],
+      ["PTSans", { family: "PT Sans, PTSans", ...plain }],
+      ["TimesNewRomanPSMT", { family: "Times New Roman", ...plain }],
+      ["SymbolMT", { family: "Symbol", ...plain }],
+      ["DejaVuSans", { family: "DejaVu Sans", ...plain }],
+      // A word of its own, not a style.
+      ["Bold", { family: "Bold", ...plain }],
+    ] as const)
+      expect(fontOf(name), name).toEqual(font);
+    const svg = clean(
+      page(
+        '<text font-size="9" font-family="Aptos,Bold"><tspan y="50" x="10">A</tspan></text>',
+      ),
+    );
+    expect(svg).toContain(
+      'font-family="Aptos" font-size="9" font-weight="bold"',
+    );
+  });
+
   it("keeps the text a person typed as text", () => {
     const text = (inside: string) =>
       new DOMParser()
@@ -219,6 +283,9 @@ describe("what may leave", () => {
     // No XML file may hold these: a space keeps the letters' places.
     expect(text("a&#x0001;b&#xffff;c")).toBe("a b c");
     expect(text("&#x0986;&#x1f600;")).toBe("আ😀");
+    // Nor when they stand there as they are.
+    const raw = [1, 0xfffe, 0xd800].map((code) => String.fromCharCode(code));
+    expect(text(raw.join("x"))).toBe(" x x ");
   });
 
   it("refuses a page that is not what mutool writes", () => {
@@ -251,6 +318,44 @@ describe("limits", () => {
     const { svg } = cleanPageSvg(raw, LIMIT);
     expect(why(raw, svg.length)).toBe("delivered");
     expect(why(raw, svg.length - 1)).toBe("too_large");
+  });
+
+  /** A letter with a clip of `points`, used `uses` times over the page. */
+  const clippedLetter = (points: number, uses: number) =>
+    page(
+      `<defs><g id="a"><clipPath id="c"><path d="M0 0${"L9 1L1 9".repeat(points / 2)}Z"/></clipPath><g clip-path="url(#c)"><path d="M0 0H9V9Z"/></g></g></defs>${'<use xlink:href="#a"/>'.repeat(uses)}`,
+    );
+
+  it("counts a clip's points as work, each time it is used", () => {
+    expect(why(clippedLetter(20, 50))).toBe("delivered");
+    // 20,000 points 500 times: 20 million numbers from a small file.
+    expect(why(clippedLetter(20_000, 500))).toBe("too_large");
+  });
+
+  it("asks the time while it works, and ends the page when it is over", () => {
+    const asked = (raw: string) => {
+      let looks = 0;
+      let answer = "delivered";
+      try {
+        cleanPageSvg(raw, LIMIT, () => ++looks > 3);
+      } catch (error) {
+        answer = (error as PageRefusedError).why;
+      }
+      return [answer, looks];
+    };
+    // Points of clips, plain shapes, and shapes inside many clips.
+    const shapes = '<path d="M0 0H9V9Z"/>'.repeat(12_000);
+    const open = '<g clip-path="url(#c)">'.repeat(12);
+    for (const raw of [
+      clippedLetter(20_000, 20),
+      page(shapes),
+      page(
+        `<clipPath id="c"><path d="M0 0L99 1L50 99Z"/></clipPath>${open}${'<path d="M9 9H10V10Z"/>'.repeat(5000)}${"</g>".repeat(12)}`,
+      ),
+    ])
+      expect(asked(raw)).toEqual(["too_slow", 4]);
+    // A small page is done before anybody looks.
+    expect(asked(recorded("letters-as-shapes"))).toEqual(["delivered", 0]);
   });
 
   it("stops at a letter that draws with itself, and at letters in a chain", () => {
@@ -328,6 +433,51 @@ describe("what a cutter or a design program gets", () => {
     );
   });
 
+  it("draws what reaches to the end of the world, as the PDF does", async () => {
+    const box = '<path d="M40 40H60V60H40Z" fill="#cc0000"/>';
+    for (const far of ["100000000", "1e+15", "3e+38"]) {
+      const { svg, shapes } = cleanPageSvg(
+        page(
+          `<clipPath id="c"><path d="M-${far}-${far}H${far}V${far}H-${far}Z"/></clipPath><g clip-path="url(#c)">${box}</g>`,
+        ),
+        LIMIT,
+      );
+      // The clip hides nothing, so it is not in the file.
+      expect([shapes, svg.includes("clip")], far).toEqual([1, false]);
+    }
+    // A band that crosses the page, straight and aslant, beside a near shape.
+    for (const band of [
+      "M-20000000 20H20000000V30H-20000000Z",
+      // From far away back to a place on the page: it is that place still.
+      "M-100000001 70L50.5 70L50.5 90Z",
+      "M-20000000-20000000L20000000 20000000L20000010 20000000L-19999990-20000000Z",
+    ]) {
+      const raw = page(`<path d="${band}" fill="#0000cc"/>${box}`);
+      const { differ, ink } = await compare(raw, clean(raw));
+      expect(ink, band).toBeGreaterThan(500);
+      expect(differ, band).toBe(0);
+    }
+    // No number at all is still no page.
+    expect(why(page('<path d="M0 0H1e999V9Z"/>'))).toBe("delivered");
+    expect(
+      why(page('<path transform="matrix(1,0,0,1,1e999,0)" d="M0 0H9V9Z"/>')),
+    ).toBe("unreadable");
+  });
+
+  it("gives a line of no width the thinnest one", () => {
+    const line = (more: string) =>
+      /stroke-width="([^"]+)"/.exec(
+        clean(
+          page(
+            `<path d="M10 10H90" fill="none" stroke="#000000" stroke-width="0" ${more}/>`,
+          ),
+        ),
+      )?.[1];
+    expect(line("")).toBe(".25");
+    // The width is the same whatever the line was made larger by.
+    expect(line('transform="matrix(.1,0,0,.1,0,0)"')).toBe(".25");
+  });
+
   it("leaves out a white sheet under the page, and no other white shape", () => {
     const sheet = '<path d="M0 0H100V100H0Z" fill="#ffffff"/>';
     const word = '<path d="M10 10L20 20L10 20Z"/>';
@@ -357,6 +507,44 @@ describe("what a cutter or a design program gets", () => {
     );
     expect([shapes, pictures]).toEqual([0, 1]);
     expect(cleanPageSvg(recorded("even-odd-shapes"), LIMIT).pictures).toBe(0);
+  });
+
+  it("does not call a shape in a gradient a picture, as a scan is", () => {
+    const image =
+      '<image width="90" height="90" xlink:href="data:image/png;base64,AA=="/>';
+    const under = (d: string) =>
+      cleanPageSvg(
+        page(
+          `<clipPath id="c"><path d="${d}"/></clipPath><g clip-path="url(#c)">${image}</g>`,
+        ),
+        LIMIT,
+      );
+    // A logo's outline with a gradient in it: the outline is in the file.
+    expect(under("M50 10L90 90L10 90Z")).toMatchObject({
+      shapes: 1,
+      pictures: 1,
+    });
+    // A photo cut to a rectangle is a photo.
+    expect(under("M10 10H50V50H10Z")).toMatchObject({ shapes: 0, pictures: 1 });
+  });
+
+  it("writes a photo without what a browser would turn it by", () => {
+    const image = (bytes: Uint8Array) =>
+      page(
+        `<image width="16" height="16" xlink:href="data:image/jpeg;base64,\n${Buffer.from(bytes).toString("base64")}"/>`,
+      );
+    expect(Buffer.from(QUARTER_TURN_JPEG).includes("Exif")).toBe(true);
+    const out = clean(image(QUARTER_TURN_JPEG));
+    const bytes = Buffer.from(/base64,([^"]+)/.exec(out)![1]!, "base64");
+    expect(bytes.includes("Exif")).toBe(false);
+    // The pixels are the same bytes: from the first table to the end.
+    const pixels = (from: Uint8Array) => {
+      const all = Buffer.from(from);
+      return all.subarray(all.indexOf(Buffer.from([0xff, 0xdb])));
+    };
+    expect(pixels(bytes).equals(pixels(QUARTER_TURN_JPEG))).toBe(true);
+    // Four inks look like anything in a browser: no page rather than a wrong one.
+    expect(why(image(FOUR_INKS_JPEG))).toBe("unreadable");
   });
 
   it("writes text as text when asked, letter by letter in its place", () => {
@@ -428,20 +616,26 @@ describe("drawn beside the page mutool wrote", () => {
     expect(differ).toBeGreaterThan(20);
   });
 
-  it("keeps the hole in an even-odd clip open", async () => {
-    const svg = clean(
-      page(
-        `<clipPath id="c"><path d="M10 10H90V90H10ZM30 30H70V70H30Z" fill-rule="evenodd"/></clipPath><g clip-path="url(#c)"><path d="M0 0H100V100H0Z" fill="#cc0000"/></g>`,
-      ),
-    );
-    const { width, height, data } = await drawn(svg);
-    const red = (x: number, y: number) =>
-      data[(Math.floor(y * height) * width + Math.floor(x * width)) * 4 + 1]! <
-      100;
-    expect(red(0.2, 0.2)).toBe(true);
-    expect(red(0.5, 0.5)).toBe(false);
-    expect(red(0.05, 0.05)).toBe(false);
-  });
+  // 1.21.1 writes the first name, which means nothing there; newer ones the
+  // right one.
+  it.each(["fill-rule", "clip-rule"])(
+    "keeps the hole in an even-odd clip open (%s)",
+    async (rule) => {
+      const svg = clean(
+        page(
+          `<clipPath id="c"><path d="M10 10H90V90H10ZM30 30H70V70H30Z" ${rule}="evenodd"/></clipPath><g clip-path="url(#c)"><path d="M0 0H100V100H0Z" fill="#cc0000"/></g>`,
+        ),
+      );
+      const { width, height, data } = await drawn(svg);
+      const red = (x: number, y: number) =>
+        data[
+          (Math.floor(y * height) * width + Math.floor(x * width)) * 4 + 1
+        ]! < 100;
+      expect(red(0.2, 0.2)).toBe(true);
+      expect(red(0.5, 0.5)).toBe(false);
+      expect(red(0.05, 0.05)).toBe(false);
+    },
+  );
 });
 
 it("reads the names of the page's layers without ending there", () => {

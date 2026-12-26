@@ -30,6 +30,7 @@ import { rethrowIfAttemptAbort, throwIfAttemptAborted } from "../attempt-abort";
 import { hasEncryptEntry } from "../pdf-text/errors";
 import { SVG_LIMITS, type SvgLimits } from "./limits";
 import { cleanPageSvg } from "./page-svg";
+import { withPlainPictures } from "./plain-pictures";
 import { PageRefusedError } from "./scan";
 
 export const PDF_TO_SVG_ENGINE = "mutool-svg" as const;
@@ -242,14 +243,27 @@ export async function runPdfToSvg(
   let room = limits.jobBytes;
   let queue = chosen.slice(0, limits.pages);
 
-  const take = (page: number, raw: string | null) => {
+  const take = (page: number, raw: string | null, last: number) => {
     if (raw === null) return void leftOut.tooLarge.push(page);
+    const from = now();
+    // Drawn, but the job has no time or room left to write it anew.
+    if (from >= last || room < 0) return void leftOut.notReached.push(page);
+    const own = from + limits.cleanMs;
     let made;
     try {
-      made = cleanPageSvg(raw, limits.pageBytes);
+      made = cleanPageSvg(
+        raw,
+        limits.pageBytes,
+        () => now() > Math.min(own, last),
+      );
     } catch (error) {
       if (!(error instanceof PageRefusedError)) throw error;
-      const why = error.why === "too_large" ? "tooLarge" : "unreadable";
+      const why =
+        error.why === "unreadable"
+          ? "unreadable"
+          : error.why === "too_slow" && last < own
+            ? "notReached"
+            : "tooLarge";
       return void leftOut[why].push(page);
     }
     // The first page past the job's room is not in it, nor is any after it.
@@ -261,7 +275,12 @@ export async function runPdfToSvg(
 
   try {
     throwIfAttemptAborted(signal);
-    const source = await deps.open(pdf, request.letters, limits, signal);
+    const source = await deps.open(
+      await withPlainPictures(pdf),
+      request.letters,
+      limits,
+      signal,
+    );
     try {
       const end = now() + limits.drawMs;
       while (queue.length > 0) {
@@ -273,7 +292,9 @@ export async function runPdfToSvg(
         const asked = queue.slice(0, limits.pagesPerRun);
         const drawn = await source.draw(asked, Math.min(left, limits.runMs));
         throwIfAttemptAborted(signal);
-        drawn.pages.forEach((raw, index) => take(asked[index]!, raw));
+        drawn.pages.forEach((raw, index) =>
+          take(asked[index]!, raw, end + limits.cleanMs),
+        );
         queue = queue.slice(drawn.pages.length);
         if (drawn.end === "done") {
           // mutool found fewer pages in the file than its page tree names.
