@@ -1,0 +1,245 @@
+// @vitest-environment node
+// @native-canvas
+/**
+ * The lines PDF to Word reads off a page for its tables (`./page-rules`), on
+ * pages drawn the way the programs that print tables draw them. Every page is
+ * read by the real page reader; no test looks at ink.
+ */
+import { PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
+import { describe, expect, it } from "vitest";
+import { drawnPdf, strokedGrid, words } from "@/tests/drawn-page";
+import { popplerFlowStandIn } from "@/tests/poppler-flow-standin";
+import type { DrawnLine } from "../pdf-text/ruled";
+import { scanPdfPages } from "./page-scan";
+
+type Page = Parameters<typeof drawnPdf>[0];
+const rulesOf = async (page: Page) =>
+  (await scanPdfPages(await drawnPdf(page), { picturesOnly: true })).pages[0]!
+    .rules;
+
+const isLevel = ({ box }: DrawnLine) => box[2] - box[0] > box[3] - box[1];
+/** Where the lines stand, each place once, to a tenth of a point. */
+const places = (lines: readonly DrawnLine[]) => {
+  const at = (level: boolean) =>
+    [
+      ...new Set(
+        lines
+          .filter((l) => isLevel(l) === level)
+          .map((l) => Math.round(5 * (l.box[+level]! + l.box[2 + +level]!))),
+      ),
+    ]
+      .map((v) => v / 10)
+      .sort((a, b) => a - b);
+  return { xs: at(false), ys: at(true) };
+};
+const XS = [100, 200, 300];
+/** From the bottom of a 792 point page, and from its top as poppler has it. */
+const YS = [600, 650, 700];
+const TOP = [92, 142, 192];
+const GRID = strokedGrid(XS, YS);
+
+describe("the lines a page draws, as PDF to Word's tables need them", () => {
+  it("strokes, in the frame poppler reports words in", async () => {
+    const rules = await rulesOf({ content: `2 w 1 0 0 RG\n${GRID}` });
+    expect(places(rules!.lines)).toEqual({ xs: XS, ys: TOP });
+    expect(rules!.lines).toHaveLength(6);
+    expect(new Set(rules!.lines.map((l) => `${l.width} ${l.color}`))).toEqual(
+      new Set(["2 FF0000"]),
+    );
+    expect(rules!.marks).toEqual([]);
+  });
+
+  it("Word's borders: a thin filled rectangle for every cell and corner", async () => {
+    const parts: string[] = [];
+    for (const y of YS)
+      for (const x of XS) {
+        parts.push(`${x} ${y} 0.48 0.48 re f*`);
+        if (x < 300) parts.push(`${x + 0.48} ${y} 99.52 0.48 re f*`);
+        if (y < 700) parts.push(`${x} ${y + 0.48} 0.48 49.52 re f*`);
+      }
+    const rules = await rulesOf({ content: `0 g\n${parts.join("\n")}` });
+    const { xs, ys } = places(
+      rules!.lines.filter((l) => l.box[2] - l.box[0] > 1 || !isLevel(l)),
+    );
+    expect(xs).toEqual(XS.map((x) => x + 0.2));
+    expect(ys).toEqual(TOP.map((y) => y - 0.2));
+    expect(rules!.lines[0]!.width).toBeCloseTo(0.48, 2);
+  });
+
+  it("a browser's borders: rectangles a pixel wide under a scale", async () => {
+    const parts: string[] = [];
+    for (const y of [80, 120, 160]) parts.push(`40 ${y} 161 1 re f`);
+    for (const x of [40, 120, 200]) parts.push(`${x} 80 1 81 re f`);
+    const rules = await rulesOf({
+      content: `q .75 0 0 -.75 0 792 cm .5 g\n${parts.join("\n")}\nQ`,
+    });
+    expect(places(rules!.lines)).toEqual({
+      xs: [30.4, 90.4, 150.4],
+      ys: [60.4, 90.4, 120.4],
+    });
+    expect(new Set(rules!.lines.map((l) => l.color))).toEqual(
+      new Set(["808080"]),
+    );
+    expect(rules!.lines[0]!.width).toBeCloseTo(0.75, 2);
+  });
+
+  it("Excel's: a hairline stroke with a thin rectangle over it, in a clip", async () => {
+    const parts = XS.map(
+      (x) => `${x} 700 m ${x} 600 l S ${x} 600 .96 100 re f*`,
+    ).concat(YS.map((y) => `100 ${y} m 300 ${y} l S 100 ${y} 200 .96 re f*`));
+    const rules = await rulesOf({
+      content: `q 99 599 150 200 re W* n .14 w 0 G 0 g\n${parts.join("\n")}\nQ`,
+    });
+    expect(rules!.lines.some((l) => l.box[0] > 249.5)).toBe(false);
+    expect(Math.max(...rules!.lines.map((l) => l.box[2]))).toBeCloseTo(249, 0);
+  });
+
+  it("the edges of stroked rectangles, one beside the other", async () => {
+    const rules = await rulesOf({
+      content: "100 600 100 50 re S 200 600 100 50 re S 100 650 200 50 re S",
+    });
+    expect(places(rules!.lines)).toEqual({ xs: XS, ys: TOP });
+  });
+
+  it.each([0, 90, 180, 270] as const)(
+    "land on the words of a page turned by %i, cut, its corner not at 0 0",
+    async (rotate) => {
+      const page: Page = {
+        rotate,
+        mediaBox: [-40, 30, 500, 730],
+        cropBox: [20, 70, 460, 720],
+        content: `${GRID}\n${words(130, 620, "Inside")}`,
+      };
+      const rules = await rulesOf(page);
+      const flow = await popplerFlowStandIn(await drawnPdf(page));
+      const word = flow.pages[0]!.blocks[0]!.lines[0]!.words[0]!;
+      const { xs, ys } = places(rules!.lines);
+      const between = (at: number[], lo: number, hi: number) =>
+        at.filter((v) => v <= lo).length * 10 +
+        at.filter((v) => v >= hi).length;
+      // One line on one side of it and two on the other, both ways: in the
+      // corner cell it was drawn in.
+      expect([12, 21]).toContain(between(xs, word.xMin, word.xMax));
+      expect([12, 21]).toContain(between(ys, word.yMin, word.yMax));
+    },
+  );
+
+  it("not what stands on a layer that is off", async () => {
+    const hidden = `/OC /Off BDC\n${strokedGrid([150, 250], [620, 680])}\nEMC`;
+    const rules = await rulesOf({ content: `${hidden}\n${GRID}` });
+    expect(places(rules!.lines)).toEqual({ xs: XS, ys: TOP });
+    expect(
+      await rulesOf({ content: `/OC /Off BDC\n${GRID}\nEMC` }),
+    ).toBeUndefined();
+  });
+
+  it("in the colour they are seen in: black at 20% is CCCCCC", async () => {
+    const colors = (rules: Awaited<ReturnType<typeof rulesOf>>) => [
+      ...new Set(rules!.lines.map((l) => l.color)),
+    ];
+    expect(colors(await rulesOf({ content: `/G20 gs\n${GRID}` }))).toEqual([
+      "CCCCCC",
+    ]);
+    // Full strength inside a group that is painted at 30%.
+    expect(
+      colors(
+        await rulesOf({
+          content: `/G30 gs /Group Do`,
+          group: `/G100 gs\n${GRID}`,
+        }),
+      ),
+    ).toEqual(["B3B3B3"]);
+  });
+
+  it("none too light to see, and none where too few are drawn", async () => {
+    expect(await rulesOf({ content: `.97 G\n${GRID}` })).toBeUndefined();
+    expect(await rulesOf({ content: `.9 G\n${GRID}` })).toBeDefined();
+    expect(
+      await rulesOf({ content: strokedGrid(XS, [600, 650]) }),
+    ).toBeUndefined();
+  });
+
+  it("the rest of the drawing apart: fills, curves, slanted strokes", async () => {
+    const drawn = [
+      "1 0 0 rg 110 610 40 30 re f",
+      "/G20 gs 210 610 40 30 re f /G100 gs",
+      "110 660 m 150 700 190 660 150 640 c S",
+      "210 660 m 290 690 l S",
+    ].join("\n");
+    const rules = await rulesOf({ content: `${GRID}\n${drawn}` });
+    expect(rules!.lines).toHaveLength(6);
+    expect(rules!.marks.map((m) => m.solid ?? false).sort()).toEqual([
+      false,
+      false,
+      false,
+      true,
+    ]);
+    const solid = rules!.marks.find((m) => m.solid)!;
+    expect(solid.box.map(Math.round)).toEqual([110, 152, 150, 182]);
+    // The slanted stroke: its box, with the room its ink takes.
+    const slanted = rules!.marks.at(-1)!;
+    expect(slanted.box[0]).toBeCloseTo(209, 0);
+    expect(slanted.box[2]).toBeCloseTo(291, 0);
+    // Painted after the lines, and said so.
+    expect(solid.op).toBeGreaterThan(
+      Math.max(...rules!.lines.map((l) => l.op)),
+    );
+  });
+
+  it("a white rectangle as well: it can hide what is under it", async () => {
+    const rules = await rulesOf({
+      content: `${GRID}\n1 g 50 550 400 200 re f`,
+    });
+    expect(rules!.lines).toHaveLength(6);
+    expect(rules!.marks).toHaveLength(1);
+    expect(rules!.marks[0]).toMatchObject({ solid: true });
+  });
+
+  it("none on a page with more paths than are read", async () => {
+    const many = (n: number) =>
+      Array.from({ length: n }, (_, i) => `10 ${i % 700} 5 5 re f`).join("\n");
+    expect(await rulesOf({ content: `${GRID}\n${many(100)}` })).toBeDefined();
+    expect(
+      await rulesOf({ content: `${GRID}\n${many(20_100)}` }),
+    ).toBeUndefined();
+  });
+
+  it("not what a comment draws over the page", async () => {
+    const stamped = async (content: string) => {
+      const doc = await PDFDocument.load(await drawnPdf({ content }));
+      const form = doc.context.register(
+        PDFRawStream.of(
+          doc.context.obj({
+            Type: "XObject",
+            Subtype: "Form",
+            BBox: [0, 0, 612, 792],
+          }),
+          new TextEncoder().encode(strokedGrid([120, 220], [610, 690])),
+        ),
+      );
+      doc.getPage(0).node.set(
+        PDFName.of("Annots"),
+        doc.context.obj([
+          {
+            Type: "Annot",
+            Subtype: "Stamp",
+            F: 4,
+            Rect: [0, 0, 612, 792],
+            AP: { N: form },
+          },
+        ]),
+      );
+      const bytes = await doc.save({ useObjectStreams: false });
+      const scan = await scanPdfPages(bytes, { picturesOnly: true });
+      return scan.pages[0]!.rules;
+    };
+    expect(places((await stamped(GRID))!.lines)).toEqual({ xs: XS, ys: TOP });
+    expect(await stamped("")).toBeUndefined();
+  });
+
+  it("PowerPoint's reading has none of it", async () => {
+    const scan = await scanPdfPages(await drawnPdf({ content: GRID }));
+    expect(scan.pages[0]!.rules).toBeUndefined();
+    expect(scan.pages[0]!.items.length).toBeGreaterThan(0);
+  });
+});

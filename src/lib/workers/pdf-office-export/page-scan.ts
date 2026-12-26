@@ -131,6 +131,8 @@ import {
   type LineJoin,
   type NativeShape,
 } from "./native-shapes";
+import { pageRules, type PathPaint } from "./page-rules";
+import type { PageRules } from "../pdf-text/ruled";
 import { encodePngImage } from "./png-encode";
 import {
   applyClipCoverage,
@@ -311,6 +313,11 @@ export interface ScannedPage {
    * not be read, and then taken as the identity.
    */
   mediaFrame?: [number, number, number, number, number, number];
+  /**
+   * PDF to Word only: the lines the page draws, for its tables, in the frame
+   * poppler reports in (`./page-rules`). Absent where too few are drawn.
+   */
+  rules?: PageRules;
   /**
    * PDF to Word only (`picturesOnly`): the page was not given to pdf.js —
    * past the decode budget, the deadline or the picture count — so its
@@ -662,6 +669,12 @@ interface State {
   stroke: string | null;
   fillAlpha: number;
   strokeAlpha: number;
+  /**
+   * The same two as the painter has them, and the opacity of the groups
+   * around: a group is painted at the alpha set before it, and starts at 1
+   * itself. PDF to Word's lines are read by these (`./page-rules`).
+   */
+  own: { fill: number; stroke: number; group: number };
   lineWidth: number;
   cap: LineCap;
   join: LineJoin;
@@ -700,6 +713,7 @@ function initialState(base: Matrix, page: Box): State {
     stroke: "000000",
     fillAlpha: 1,
     strokeAlpha: 1,
+    own: { fill: 1, stroke: 1, group: 1 },
     lineWidth: 1,
     cap: "flat",
     join: "miter",
@@ -1060,6 +1074,8 @@ interface VectorElement {
   ink: Box;
   /** PowerPoint's scan only: what of it a shape could be. */
   drawn?: Ink;
+  /** PDF to Word's scan only: what a path of the page's own is painted in. */
+  paint?: PathPaint;
   /** As on {@link ImageElement}. */
   masked?: true;
 }
@@ -1312,6 +1328,7 @@ function walkPage(
   /** Levels of `marked` that are hidden: any hides what is inside. */
   let hidden = 0;
   let visible = true;
+  let inAnnotation = false;
   let pendingClip: "nonzero" | "evenodd" | null = null;
   const save = () => {
     stack.push(st);
@@ -1349,6 +1366,7 @@ function walkPage(
     box: Box | null,
     soft = 0,
     drawn?: (seen: Box) => Ink,
+    paint?: PathPaint,
   ) => {
     if (inMaskAt(op)) return;
     const clipped = box ? intersect(box, st.clip) : st.clip;
@@ -1362,7 +1380,7 @@ function walkPage(
       box: clipped,
       ink,
       ...(expandMerged
-        ? {}
+        ? paint && { paint }
         : {
             drawn: {
               ...(drawn?.(ink) ?? pictureInk(ink, null)),
@@ -1729,6 +1747,7 @@ function walkPage(
           !!masks?.through.has(i);
         st.groupMixes ||= !st.normalBlend;
         st.normalBlend = true;
+        st.own = { fill: 1, stroke: 1, group: st.own.group * st.own.fill };
         if (group.bbox)
           clipToBox(
             group.matrix ? mul(st.ctm, group.matrix) : st.ctm,
@@ -1752,9 +1771,11 @@ function walkPage(
         ];
         if (rect) st.clip = intersect(pageBox, boxOf(base, rect)) ?? pageBox;
         st.ctm = mul(mul(base, transform ?? IDENTITY), matrix ?? IDENTITY);
+        inAnnotation = true;
         break;
       }
       case OPS.endAnnotation:
+        inAnnotation = false;
         break;
       case OPS.beginMarkedContent:
         marked.push(true);
@@ -1770,10 +1791,13 @@ function walkPage(
         break;
       case OPS.setGState:
         for (const [key, value] of (args[0] ?? []) as [string, unknown][]) {
-          if (key === "ca" && typeof value === "number") st.fillAlpha = value;
-          else if (key === "CA" && typeof value === "number")
+          if (key === "ca" && typeof value === "number") {
+            st.fillAlpha = value;
+            st.own = { ...st.own, fill: value };
+          } else if (key === "CA" && typeof value === "number") {
             st.strokeAlpha = value;
-          else if (key === "LW" && typeof value === "number")
+            st.own = { ...st.own, stroke: value };
+          } else if (key === "LW" && typeof value === "number")
             st.lineWidth = value;
           else if (key === "LC") st.cap = LINE_CAPS[Number(value)] ?? "flat";
           else if (key === "LJ") st.join = LINE_JOINS[Number(value)] ?? "miter";
@@ -1856,6 +1880,14 @@ function walkPage(
             0.5,
             local
               ? drawnPath(i, paintOp, (args[1] as unknown[] | undefined)?.[0])
+              : undefined,
+            expandMerged && !inAnnotation
+              ? {
+                  fill: st.fill,
+                  fillAlpha: st.own.fill * st.own.group,
+                  stroke: st.stroke,
+                  strokeAlpha: st.own.stroke * st.own.group,
+                }
               : undefined,
           );
         }
@@ -3217,6 +3249,9 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
         links,
         masks,
       );
+      const rules = bestEffort
+        ? pageRules(ol, pdfjs.OPS, elements, base, frames?.[n - 1])
+        : undefined;
       const scale = Math.min(
         LAYER_DPI / 72,
         MAX_PICTURE_SIDE / Math.max(viewport.width, viewport.height),
@@ -3453,6 +3488,7 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
         picturesUnverified: planFor(n).unverified,
         ...(bestEffort ? { picturesOverBudget: overBudgetHere } : {}),
         flattened,
+        ...(rules ? { rules } : {}),
         ...(frames?.[n - 1] ? { mediaFrame: frames[n - 1]! } : {}),
         ...(linkAreas.length > 0 ? { linkAreas } : {}),
       });
