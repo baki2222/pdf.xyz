@@ -484,6 +484,37 @@ describe("sanitizeJobResults — the PDF/A block", () => {
 });
 
 describe("sanitizeJobResults — Extract Tables' findings (audit extract-tables#4)", () => {
+  it("keeps a statement's counts bounded, and no other field (2026-12-26)", () => {
+    const tables = {
+      tableCount: 1,
+      pageCount: 1,
+      tablePages: [1],
+      tablePagesTruncated: false,
+      combined: true,
+    };
+    const statement = {
+      payments: 12,
+      amountsAsText: -4,
+      datesAsText: 2,
+      balanceChecked: 11,
+      balanceWrong: 30,
+      balanceWrongRows: Array.from({ length: 30 }, (_, i) => i + 2),
+      otherTables: 1,
+      linesLeftOut: 0,
+      cell: "RENT 14 MILL LANE",
+    };
+    const kept = sanitizeJobResults({
+      tables: { ...tables, statement },
+    } as never)?.tables?.statement;
+    expect(kept).toMatchObject({ payments: 12, amountsAsText: 0 });
+    expect(kept!.balanceWrongRows).toHaveLength(20);
+    expect(JSON.stringify(kept)).not.toContain("MILL LANE");
+    // Extract Tables' own record has no such block.
+    expect(sanitizeJobResults({ tables } as never)?.tables).not.toHaveProperty(
+      "statement",
+    );
+  });
+
   it("keeps the counts and the pages tables came from", () => {
     const clean = sanitizeJobResults({
       tables: {

@@ -104,7 +104,7 @@ function nearestIndex(anchors: number[], value: number): number {
 }
 
 /** Words of one row that sit close enough together to be one cell's text. */
-interface Phrase {
+export interface Phrase {
   text: string;
   x0: number;
   x1: number;
@@ -112,12 +112,12 @@ interface Phrase {
 }
 
 /** One printed row of the page: its phrases, left to right. */
-interface PageRow {
+export interface PageRow {
   y: number;
   phrases: Phrase[];
 }
 
-interface Span {
+export interface Span {
   start: number;
   end: number;
 }
@@ -324,7 +324,7 @@ function fitsAsCell(columns: readonly Span[], row: PageRow): boolean {
  * one row together, so it cannot merge data; and it needs the heading row,
  * so two lines of runs that share no column — a staircase — stay apart.
  */
-function joinComplementaryColumns(cells: string[][][]): string[][][] {
+function joinComplementaryColumns(cells: Phrase[][][]): Phrase[][][] {
   let out = cells;
   let c = 0;
   while (c + 1 < (out[0]?.length ?? 0)) {
@@ -533,6 +533,22 @@ export interface DetectedTableRegion extends DetectedTable {
   bottom: number;
 }
 
+/** A detected table, its columns and its place among the page's rows. */
+export interface PlacedTable extends DetectedTableRegion {
+  /** Where each column of `rows` is printed, left to right. */
+  columns: Span[];
+  /** Its first and last row, as indexes into {@link PageTables.lines}. */
+  from: number;
+  to: number;
+}
+
+/** A page's printed rows, and the tables found among them. */
+export interface PageTables {
+  pageNumber: number;
+  lines: PageRow[];
+  tables: PlacedTable[];
+}
+
 /**
  * {@link detectTablesOnPage}, with each table's vertical extent — what PDF to
  * Markdown needs to put the table where its lines were. The tables are the
@@ -541,8 +557,18 @@ export interface DetectedTableRegion extends DetectedTable {
 export function detectTableRegionsOnPage(
   page: PdfLayoutPage,
 ): DetectedTableRegion[] {
+  return placeTablesOnPage(page).tables;
+}
+
+/**
+ * The tables of a page together with the rows around them: what a statement
+ * needs (`./statement`), whose section names, and payments that stand alone
+ * between two of them, are in no table.
+ */
+export function placeTablesOnPage(page: PdfLayoutPage): PageTables {
+  const { pageNumber } = page;
   const items = page.items.filter((item) => item.text.trim().length > 0);
-  if (items.length < 4) return [];
+  if (items.length < 4) return { pageNumber, lines: [], tables: [] };
 
   const medianHeight = median(items.map((item) => item.height)) || 10;
   const rowTolerance = Math.max(2, medianHeight * 0.6);
@@ -583,7 +609,7 @@ export function detectTableRegionsOnPage(
   // TABLE_BREAK_PITCHES of the table's pitch (a page number under a column),
   // and at a row that does not fit as a cell (a note spanning columns, a
   // mark past the right edge).
-  const tables: DetectedTableRegion[] = [];
+  const tables: PlacedTable[] = [];
   for (const region of regions) {
     const pitch = median(
       region.rows.slice(1).map((row, i) => region.rows[i]!.y - row.y),
@@ -601,21 +627,31 @@ export function detectTableRegionsOnPage(
     }
 
     const placed = region.rows.map((row) => {
-      const cells: string[][] = region.columns.map(() => []);
+      const cells: Phrase[][] = region.columns.map(() => []);
       for (const phrase of row.phrases)
-        cells[columnFor(region.columns, phrase)]!.push(phrase.text);
+        cells[columnFor(region.columns, phrase)]!.push(phrase);
       return cells;
     });
-    const grid = joinComplementaryColumns(placed).map((cells) =>
-      cells.map((texts) => texts.join(" ")),
+    const joined = joinComplementaryColumns(placed);
+    const grid = joined.map((cells) =>
+      cells.map((phrases) => phrases.map((p) => p.text).join(" ")),
     );
     if (isTableGrid(grid, grid[0]?.length ?? 0, region.rows.map(isMulti)))
       tables.push({
-        pageNumber: page.pageNumber,
+        pageNumber,
         rows: grid,
         top: region.rows[0]!.y,
         bottom: region.rows[region.rows.length - 1]!.y,
+        columns: joined[0]!.map((_, c) => {
+          const phrases = joined.flatMap((cells) => cells[c]!);
+          return {
+            start: Math.min(...phrases.map((p) => p.x0)),
+            end: Math.max(...phrases.map((p) => p.x1)),
+          };
+        }),
+        from: at - region.rows.length + 1,
+        to: at,
       });
   }
-  return tables;
+  return { pageNumber, lines: rows, tables };
 }

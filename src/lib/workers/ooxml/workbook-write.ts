@@ -3,6 +3,7 @@ import {
   SheetStyles,
   STYLES_CONTENT_TYPE_OVERRIDE,
   stylesRelationship,
+  type ReadCell,
   worksheetXml,
   xmlEscape,
 } from "./sheet-cells";
@@ -23,7 +24,10 @@ import {
 /** One worksheet of the workbook: its tab name and its rows. */
 export interface WorkbookSheet {
   name: string;
-  rows: string[][];
+  /** A string is read by the shared rules; a {@link ReadCell} already was. */
+  rows: readonly (readonly (string | ReadCell)[])[];
+  /** Widen a column for its text too, not only for its numbers. */
+  fitText?: boolean;
 }
 
 /** Build a single XLSX workbook, one worksheet per entry of `sheets`. */
@@ -34,7 +38,9 @@ export async function buildWorkbook(
   // see `./sheet-cells`. Sheets first: they register the formats that
   // `xl/styles.xml` must declare.
   const styles = new SheetStyles();
-  const sheets = sheetsIn.map((sheet) => worksheetXml(sheet.rows, styles));
+  const sheets = sheetsIn.map((sheet) =>
+    worksheetXml(sheet.rows, styles, sheet),
+  );
   const zip = new JSZip();
   const sheetOverrides = sheetsIn
     .map(

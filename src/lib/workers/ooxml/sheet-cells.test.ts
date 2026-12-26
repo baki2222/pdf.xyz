@@ -402,6 +402,36 @@ describe("parseSheetNumber — a number only when the WHOLE text is one", () => 
     );
   });
 
+  it("a cell its caller has read keeps that reading, text included (2026-12-26)", () => {
+    const styles = new SheetStyles();
+    const xml = worksheetXml(
+      [
+        [
+          { text: "1.234,56-", number: { value: "-1234.56", format: "0.00" } },
+          { text: "771204", number: null },
+          "771204",
+        ],
+      ],
+      styles,
+    );
+    expect(xml).toContain("<v>-1234.56</v>");
+    // The same digits: text where the caller says so, a number where the
+    // shared reader decides.
+    expect(xml.match(/771204/g)).toHaveLength(2);
+    expect(xml.match(/<v>771204<\/v>/g)).toHaveLength(1);
+  });
+
+  it("widens a column for its text only when asked (2026-12-26)", () => {
+    const rows = [["a".repeat(40), "b"], ["x".repeat(200), "b"], ["title"]];
+    const widths = (fitText: boolean) =>
+      worksheetXml(rows, new SheetStyles(), { fitText }).match(
+        /width="[\d.]+"/g,
+      );
+    expect(widths(false)).toBeNull();
+    // Up to a bound: one long line does not push the amounts off the screen.
+    expect(widths(true)).toContain('width="60"');
+  });
+
   it("drops characters XML cannot carry instead of writing a file Excel refuses", () => {
     const xml = worksheetXml([["a\u0001b\u000Cc"]], new SheetStyles());
     expect(xml).toContain(">abc<");

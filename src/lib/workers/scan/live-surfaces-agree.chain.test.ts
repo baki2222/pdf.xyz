@@ -272,6 +272,7 @@ function heartbeat(malwareScan: boolean): WorkerHeartbeat {
       htmlAdBlock: true,
       protectLowPrint: true,
       htmlPrintWait: true,
+      bankStatement: true,
     },
     at: Date.now(),
   });

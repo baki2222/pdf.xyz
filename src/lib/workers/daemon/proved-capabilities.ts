@@ -92,7 +92,11 @@ import {
   provesPptxPictures,
   provesPptxPresentationChain,
 } from "@/lib/workers/pdf-office-export/capability";
-import { isolatedPdfOfficeExportDeps } from "@/lib/workers/isolate/deps";
+import {
+  isolatedPdfOfficeExportDeps,
+  isolatedTableExtractDeps,
+} from "@/lib/workers/isolate/deps";
+import { provesBankStatement } from "@/lib/workers/table-extract/statement-capability";
 import { provesIsolatedReading } from "@/lib/workers/isolate/capability";
 import { provesIsolatedEditing } from "@/lib/workers/isolate/editing-capability";
 import { provesPptShowAndTemplateInputs } from "@/lib/workers/office-conversion/slide-inputs-capability";
@@ -259,6 +263,12 @@ export const PROVED_CAPABILITIES = defineProvers({
   // Audit html-to-pdf#6: the large margin and the wait reach the renderer
   // through the daemon's own registry. A stub Chromium; pure, in-process.
   htmlPrintWait: { prove: () => provesHtmlPrintWait(), parse: bool },
+  // Audit catalogue-missing-tools#11: one bank statement page through the
+  // executor on the image's own extractor, its workbook read back.
+  bankStatement: {
+    prove: (env) => provesBankStatement(isolatedTableExtractDeps(env), env),
+    parse: bool,
+  },
   // Audit wave 2 pdf-to-pdfa#3: one real PDF/A job with this image's own
   // Ghostscript, its Info and XMP read back for a bracket and accents.
   pdfaUnicodeDocInfo: {

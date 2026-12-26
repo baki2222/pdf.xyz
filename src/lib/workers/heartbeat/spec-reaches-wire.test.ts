@@ -108,6 +108,7 @@ const SPEC = {
     htmlAdBlock: true,
     protectLowPrint: true,
     htmlPrintWait: true,
+    bankStatement: true,
     chatRetrieval: true,
     summarizePages: true,
   },

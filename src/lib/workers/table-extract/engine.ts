@@ -4,6 +4,8 @@ import { buildWorkbook } from "../ooxml/workbook-write";
 import {
   COMBINED_SHEET_NAME,
   COMBINED_ZIP_FILES,
+  STATEMENT_OTHER_SHEET_NAME,
+  STATEMENT_SHEET_NAME,
 } from "@/lib/jobs/extract-tables-options";
 import type { TableExtractResultMeta } from "@/lib/jobs/table-extract-results";
 import { classifyPdfTextFailure } from "../pdf-office-export/encryption";
@@ -14,7 +16,7 @@ import {
   type RunControl,
 } from "../attempt-abort";
 import {
-  detectTablesOnPage,
+  placeTablesOnPage,
   type DetectedTable,
   type PdfLayoutPage,
 } from "./detect";
@@ -22,6 +24,7 @@ import {
   restoreTesseractWordWidths,
   tesseractLayerPages,
 } from "./ocr-geometry";
+import { statementSheet, type StatementSheet } from "./statement";
 
 // Detection lives in `./detect` (moved 2026-11-08) so PDF to Markdown's
 // in-browser reader can use the same detector without this module's ZIP and
@@ -135,6 +138,8 @@ export type TableExtractRun =
         | "unsupported"
         | "no_text"
         | "no_tables"
+        /** Tables, but none that reads as a statement's transactions. */
+        | "no_statement"
         | "too_large"
         | "password_protected"
         | "unreadable"
@@ -229,6 +234,41 @@ export function combineTables(tables: readonly DetectedTable[]): string[][] {
 export interface TablesZipOptions {
   /** One CSV and one sheet for every table together ({@link combineTables}). */
   combine?: boolean;
+  /** Read the tables as one bank statement (`./statement`). */
+  statement?: boolean;
+}
+
+/**
+ * A statement's archive: `tables.csv` with the transactions as printed, and
+ * `tables.xlsx` with the same rows, their amounts and dates as values, and a
+ * second sheet for every other table of the PDF when it has one.
+ */
+export async function buildStatementZip(
+  sheet: StatementSheet,
+): Promise<Uint8Array> {
+  const zip = new JSZip();
+  zip.file(
+    COMBINED_ZIP_FILES.csv,
+    CSV_BOM + toCsv(sheet.rows.map((row) => row.map((cell) => cell.text))),
+  );
+  zip.file(
+    "tables.xlsx",
+    await buildWorkbook([
+      { name: STATEMENT_SHEET_NAME, rows: sheet.rows, fitText: true },
+      ...(sheet.other.length > 0
+        ? [
+            {
+              name: STATEMENT_OTHER_SHEET_NAME,
+              rows: sheet.other.flatMap((table, i) =>
+                i > 0 ? [[], ...table.rows] : table.rows,
+              ),
+              fitText: true,
+            },
+          ]
+        : []),
+    ]),
+  );
+  return new Uint8Array(await zip.generateAsync({ type: "uint8array" }));
 }
 
 /**
@@ -319,11 +359,12 @@ export async function runTableExtract(
     // every word space of a scanned letter wide enough to be a gutter and
     // two of its lines a table (2026-11-08). Restored before detection.
     const ocrPages = await (deps.tesseractPages ?? tesseractLayerPages)(input);
-    const tables = layout.pages.flatMap((page) =>
-      detectTablesOnPage(
+    const pages = layout.pages.map((page) =>
+      placeTablesOnPage(
         ocrPages.has(page.pageNumber) ? restoreTesseractWordWidths(page) : page,
       ),
     );
+    const tables: DetectedTable[] = pages.flatMap((page) => page.tables);
     if (tables.length === 0) {
       return {
         ok: false,
@@ -332,7 +373,19 @@ export async function runTableExtract(
           "No table-like structure was detected in this PDF's selectable text.",
       };
     }
-    const output = await buildTablesZip(tables, options);
+    const statement = options.statement ? statementSheet(pages) : null;
+    if (options.statement && !statement) {
+      return {
+        ok: false,
+        kind: "no_statement",
+        message:
+          "This PDF has tables, but none with a column of dates and a column of amounts, so there are no transactions to list.",
+      };
+    }
+    const combined = options.combine === true || statement !== null;
+    const output = await (statement
+      ? buildStatementZip(statement)
+      : buildTablesZip(tables, options));
     const maxOutput = deps.limits?.maxOutputBytes;
     if (maxOutput !== undefined && output.byteLength > maxOutput) {
       // Deterministic: the same PDF builds the same archive on every attempt,
@@ -354,7 +407,7 @@ export async function runTableExtract(
         tool: EXTRACT_TABLES_TOOL,
         tableCount: tables.length,
         pageCount: layout.pageCount,
-        combined: options.combine === true,
+        combined,
         inputBytes: input.byteLength,
         outputBytes: output.byteLength,
       },
@@ -363,7 +416,8 @@ export async function runTableExtract(
         pageCount: layout.pageCount,
         tablePages: [...new Set(tables.map((t) => t.pageNumber))],
         tablePagesTruncated: false,
-        combined: options.combine === true,
+        combined,
+        ...(statement ? { statement: statement.found } : {}),
       },
     };
   } catch (error) {

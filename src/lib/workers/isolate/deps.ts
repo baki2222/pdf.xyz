@@ -192,7 +192,10 @@ export function isolatedTableExtractDeps(
       const outcome = await runIsolated(
         {
           task: "table-extract",
-          args: { combine: options?.combine === true },
+          args: {
+            combine: options?.combine === true,
+            statement: options?.statement === true,
+          },
         },
         input,
         {

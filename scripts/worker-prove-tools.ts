@@ -244,6 +244,10 @@ import {
   SCAN_WITHOUT_OCR_FAILURE,
 } from "@/lib/workers/table-extract/options-proof";
 import {
+  statementProofPdf,
+  statementVerdict,
+} from "@/lib/workers/table-extract/statement-proof";
+import {
   MALFORMED_BAG_FAILURE,
   MALFORMED_BAG_OPTIONS,
   ocrSheetPerPageVerdict,
@@ -2768,6 +2772,19 @@ const SPECS: ProofSpec[] = [
     expect: isZipContainer,
     want: "the header once, pages 1+2 joined, page 4 apart",
     verify: (bytes, job) => combinedHeaderVerdict(bytes, job.results),
+  },
+  // Bank Statement to Excel (2026-12-26): the image before it ignored the
+  // setting and returned `table-1.csv`, which this verdict refuses.
+  {
+    tool: "extract-tables",
+    label: "extract-tables (bank statement)",
+    make: async () => Buffer.from(await statementProofPdf()),
+    name: "statement.pdf",
+    type: PDF_MIME,
+    options: { statement: true },
+    expect: isZipContainer,
+    want: "one sheet of 3 payments, amounts and dates as values",
+    verify: (bytes, job) => statementVerdict(bytes, job.results),
   },
   {
     tool: "extract-tables",

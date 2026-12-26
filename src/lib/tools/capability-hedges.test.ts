@@ -725,6 +725,13 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     subject: /\bWait before printing\b/i,
     catalogueCopy: true,
   },
+  bankStatement: {
+    // Added 2026-12-26 with the key (audit catalogue-missing-tools#11). TRUE:
+    // the page Bank Statement to Excel says what the sheet holds, with no
+    // hedge (its panel runs only on a worker that proves it).
+    subject: /\bBank Statement to Excel\b/i,
+    catalogueCopy: true,
+  },
   pdfaUnicodeDocInfo: {
     // Added 2026-11-22 with the key (audit wave 2 pdf-to-pdfa#3). The
     // sentences about a PDF/A copy's carried document properties: the
