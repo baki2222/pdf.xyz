@@ -284,9 +284,10 @@ function restore(block: MarkdownBlock): MarkdownBlock {
 function blocksOf(text: string): MarkdownBlock[] | null {
   try {
     if (text.includes(LT_STANDIN) || text.includes(TAB_STANDIN))
-      return parseMarkdownBlocks(text);
+      return parseMarkdownBlocks(text, true);
     return parseMarkdownBlocks(
       keepCellGaps(text).split("<").join(LT_STANDIN),
+      true,
     ).map(restore);
   } catch {
     return null;
@@ -304,9 +305,11 @@ function blockHtml(block: MarkdownBlock, w: Writer): string {
       return `<p>${w.text(block.text)}</p>`;
     case "list-item": {
       const indent = `margin-inline-start: ${(block.depth + 1) * 1.2}em`;
+      // The number the text holds, never Markdown's count: `3. Mai` over
+      // `15. Juni` are two dates, and a clause's number is the clause.
       const marker = block.continued
         ? ""
-        : `<span class="mk">${w.text(block.ordered ? `${block.index ?? 1}.` : "•")}</span>`;
+        : `<span class="mk">${w.text(block.ordered ? (block.typed ?? `${block.index ?? 1}.`) : "•")}</span>`;
       return `<p class="li" style="${indent}">${marker}${w.text(block.text)}</p>`;
     }
     case "quote": {

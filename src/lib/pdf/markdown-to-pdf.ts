@@ -59,6 +59,8 @@ export type MarkdownBlock =
       kind: "list-item";
       ordered: boolean;
       index?: number;
+      /** The marker as typed (`15.`, `2)`), when that is not `index.`. */
+      typed?: string;
       /** 0 for a top-level item, 1 for its children, and so on. */
       depth: number;
       /** A later paragraph of the item above: drawn under its text, no marker. */
@@ -184,6 +186,8 @@ interface InlineContext {
   links: Map<string, string>;
   notes: Map<string, string>;
   noteNumbers: Map<string, number>;
+  /** A list in a quote prints the numbers typed, not Markdown's count. */
+  typedNumbers?: boolean;
 }
 
 const emptyContext = (): InlineContext => ({
@@ -1376,7 +1380,11 @@ const ALERT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:[ \n]+|$)/i;
  * drawn as a quote line. Until audit #11 the content was flattened into one
  * run of text: "> - alpha\n> - beta" printed "- alpha - beta".
  */
-function quoteBlocks(inner: MarkdownBlock[], depth: number): MarkdownBlock[] {
+function quoteBlocks(
+  inner: MarkdownBlock[],
+  depth: number,
+  typedNumbers = false,
+): MarkdownBlock[] {
   const out: MarkdownBlock[] = [];
   const quote = (text: string, level = depth, runs?: InlineRun[]) => {
     if (text) {
@@ -1394,7 +1402,7 @@ function quoteBlocks(inner: MarkdownBlock[], depth: number): MarkdownBlock[] {
         quote(block.text, depth + (block.depth ?? 1), BLOCK_RUNS.get(block));
         return;
       case "list-item": {
-        const prefix = `${"  ".repeat(block.depth)}${block.continued ? "  " : `${listMarker(block)} `}`;
+        const prefix = `${"  ".repeat(block.depth)}${block.continued ? "  " : `${(typedNumbers && block.typed) || listMarker(block)} `}`;
         const runs = BLOCK_RUNS.get(block);
         quote(
           `${prefix}${block.text}`,
@@ -1450,7 +1458,10 @@ function quoteBlocks(inner: MarkdownBlock[], depth: number): MarkdownBlock[] {
   return out;
 }
 
-export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
+export function parseMarkdownBlocks(
+  markdown: string,
+  typedNumbers = false,
+): MarkdownBlock[] {
   const normalized = markdown.replace(/\r\n?/g, "\n").replace(/\t/g, "    ");
   const lines = normalized.split("\n");
   const blocks: MarkdownBlock[] = [];
@@ -1471,7 +1482,7 @@ export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
     }
   }
 
-  const context = emptyContext();
+  const context = { ...emptyContext(), typedNumbers };
   const definitions = collectDefinitions(lines, start, context);
   for (const block of parseBlocks(lines, start, context, definitions, 1)) {
     blocks.push(block);
@@ -1547,7 +1558,8 @@ function parseBlocks(
       return;
     }
     const inner = parseBlocks(source, 0, context, new Set(), quoteDepth + 1);
-    for (const block of quoteBlocks(inner, 1)) blocks.push(block);
+    for (const block of quoteBlocks(inner, 1, context.typedNumbers))
+      blocks.push(block);
   };
   const flushItem = () => {
     if (!item) return;
@@ -1827,6 +1839,7 @@ function parseBlocks(
         ordered && sibling?.ordered && sibling.delimiter === delimiter
           ? sibling.index + 1
           : Number(ordered?.[1] ?? 0);
+      const marker = ordered ? ordered[1]! + ordered[2]! : "";
       list.push({
         indent,
         content: indent + markerWidth + (gap > 4 ? 1 : gap),
@@ -1845,6 +1858,7 @@ function parseBlocks(
             kind: "list-item",
             ordered: true,
             index,
+            ...(marker !== `${index}.` && { typed: marker }),
             depth: list.length - 1,
             text: "",
           };
