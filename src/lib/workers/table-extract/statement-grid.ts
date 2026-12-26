@@ -126,7 +126,20 @@ function cellsOf(words: readonly PositionedTextItem[], space: number): Cell[] {
       groups.at(-1)!.push(word);
     else groups.push([word]);
   });
-  return groups.map(cellOf);
+  return groups.map(cellOf).flatMap(cutPair);
+}
+
+/** Two figures in two columns a space apart: "01/01/26 436.33". */
+function cutPair(cell: Cell): Cell[] {
+  if (cell.kind !== "text" || cell.words.length > 2 * TYPED_WORDS)
+    return [cell];
+  for (let n = 1; n < cell.words.length; n++) {
+    const a = cellOf(cell.words.slice(0, n));
+    const b = cellOf(cell.words.slice(n));
+    if (a.kind !== "text" && b.kind === "amount" && !a.nil && !b.nil)
+      return [a, b];
+  }
+  return [cell];
 }
 
 /** How many words a date or an amount can have: "1 234 567,89 CR". */
@@ -136,16 +149,22 @@ const TYPED_WORDS = 5;
  * The date a row begins with, cut from the text it ran into: a column as wide
  * as its dates leaves one space beside them.
  */
+function leadingDate(first: Cell | undefined): readonly Cell[] {
+  if (first?.kind === "date") return [first];
+  if (first?.kind === "text")
+    for (let n = Math.min(3, first.words.length - 1); n > 0; n--) {
+      const date = cellOf(first.words.slice(0, n));
+      if (date.kind === "date") return [date, cellOf(first.words.slice(n))];
+    }
+  return [];
+}
+
 function cutLeadingDate(cells: readonly Cell[], at: Span): readonly Cell[] {
   const [first, ...rest] = cells;
-  if (first?.kind !== "text" || Math.abs(first.start - at.start) > EDGE)
-    return cells;
-  for (let n = Math.min(3, first.words.length - 1); n > 0; n--) {
-    const date = cellOf(first.words.slice(0, n));
-    if (date.kind === "date" && overlap(date, at) > 0)
-      return [date, cellOf(first.words.slice(n)), ...rest];
-  }
-  return cells;
+  const cut = leadingDate(first);
+  return cut.length > 1 && Math.abs(first!.start - at.start) <= EDGE
+    ? [...cut, ...rest]
+    : cells;
 }
 
 /** An amount that ran into the text before it, cut off under its column. */
@@ -156,7 +175,8 @@ function cutTrailingAmount(
   const last = cell.words.length - 1;
   if (cell.kind !== "text" || last < 1) return [cell];
   const under = columns.find(
-    (c) => c.kind === "amount" && Math.abs(c.end - cell.end) <= EDGE,
+    (c) =>
+      c.kind === "amount" && c.start < cell.end && cell.end <= c.end + EDGE,
   );
   if (!under) return [cell];
   for (let n = Math.max(1, last + 1 - TYPED_WORDS); n <= last; n++) {
@@ -172,18 +192,31 @@ function cutTrailingAmount(
  * "Debit Credit" over two columns is two labels.
  */
 function cutLabels(label: Cell, columns: readonly GridColumn[]): Cell[] {
-  const [from, to] = range(columns, label);
-  if (to - from < 2) return [label];
+  const last = label.words.length - 1;
+  if (last > 0 && SIDES.test(label.words[last]!.text.trim()))
+    return [
+      ...cutLabels(cellOf(label.words.slice(0, last)), columns),
+      cellOf(label.words.slice(last)),
+    ];
   const groups: { at: number; words: PositionedTextItem[] }[] = [];
   for (const word of label.words) {
-    const [a, b] = range(columns, { start: word.x, end: right(word) });
-    if (b - a > 1) return [label];
-    const last = groups.at(-1);
-    if (last && (b === a || last.at === a)) last.words.push(word);
-    else groups.push({ at: a, words: [word] });
+    const at = labelled(columns, cellOf([word]));
+    const before = groups.at(-1);
+    if (before && (at < 0 || before.at < 0 || before.at === at)) {
+      before.words.push(word);
+      before.at = Math.max(before.at, at);
+    } else groups.push({ at, words: [word] });
   }
-  return groups.map(({ words }) => cellOf(words));
+  return groups.length > 1 && isAscending(groups.map((g) => g.at))
+    ? groups.map(({ words }) => cellOf(words))
+    : [label];
 }
+
+const isAscending = (at: readonly number[]) =>
+  at.every((a, i) => i === 0 || a > at[i - 1]!);
+
+/** "Dr/Cr", "D/H", "S/H": the label over the side of each amount. */
+const SIDES = /^\p{L}{1,2}\/\p{L}{1,2}$/u;
 
 /** "244,24 D" under two labels, "Importe" and "D/H", is two cells. */
 function cutSide(cell: Cell, labels: readonly Cell[]): readonly Cell[] {
@@ -261,7 +294,7 @@ const clipped = (cell: Span, typed: readonly Span[]): Span => {
  */
 function columnsOf(
   rows: readonly (readonly Cell[])[],
-  heading: readonly Cell[],
+  heading: readonly Span[],
 ): GridColumn[] {
   const dates = typedColumns(rows, "date");
   const amounts = typedColumns(rows, "amount");
@@ -306,13 +339,14 @@ function columnsOf(
   const labels = heading.filter((h) => !touches(columns, h));
   const bare = (c: GridColumn | undefined) =>
     !!c && !heading.some((h) => overlap(h, c) > 0);
-  for (const { start, end } of labels) {
+  // From the right: the label nearest to an amount is its own.
+  for (const { start, end } of labels.reverse()) {
     const next = columns.findIndex((c) => c.start > start);
     const right = next < 0 ? undefined : columns[next];
     const left = columns[(next < 0 ? columns.length : next) - 1];
     const own = bare(right)
       ? right
-      : bare(left) && left?.kind === "text"
+      : bare(left) && left?.kind !== "amount"
         ? left
         : undefined;
     if (own) {
@@ -346,7 +380,7 @@ function columnOf(columns: readonly GridColumn[], cell: Cell): number {
 }
 
 /** The column a heading's label names: the one it stands over most. */
-function labelled(columns: readonly GridColumn[], label: Cell): number {
+function labelled(columns: readonly GridColumn[], label: Span): number {
   const [from, to] = range(columns, label);
   let best = from < to ? from : -1;
   for (let i = from; i < to; i++) {
@@ -396,10 +430,31 @@ function headingOf(
   const cells = columns.map(() => "");
   for (const label of line) {
     const c = labelled(columns, label);
-    if (c < 0 || cells[c]) return null;
-    cells[c] = label.text;
+    // Two labels over one column of text: it holds two that ran together.
+    if (c < 0 || (cells[c] && columns[c]!.kind !== "text")) return null;
+    cells[c] = cells[c] ? `${cells[c]} ${label.text}` : label.text;
   }
   return { cells, kind: "heading" };
+}
+
+/** The columns, each as wide as its label too, as far as its neighbours. */
+function underLabels(
+  columns: readonly GridColumn[],
+  labels: readonly Span[],
+): GridColumn[] {
+  const wide = columns.map((c) => ({ ...c }));
+  for (const label of labels) {
+    const c = labelled(columns, label);
+    if (c < 0) continue;
+    const column = wide[c]!;
+    const [from, to] = [wide[c - 1]?.end, wide[c + 1]?.start];
+    column.start = Math.min(
+      column.start,
+      Math.max(label.start, from ?? -Infinity),
+    );
+    column.end = Math.max(column.end, Math.min(label.end, to ?? Infinity));
+  }
+  return wide;
 }
 
 const isHeadingLine = (line: readonly Cell[]) =>
@@ -441,6 +496,9 @@ function placesOf(
   columns: readonly GridColumn[],
   before: readonly GridColumn[],
 ): { at: number[]; clear: boolean }[] {
+  const described = (all: readonly GridColumn[]) =>
+    all.find((c, i) => c.kind === "text" && all[i - 1]?.kind === "date")?.start;
+  const moved = Math.abs((described(columns) ?? 0) - (described(before) ?? 0));
   const ways = (kind: Kind) => {
     const edge = (c: Span) => (kind === "date" ? c.start : c.end);
     const mine = columns.flatMap((c, i) => (c.kind === kind ? [i] : []));
@@ -458,9 +516,12 @@ function placesOf(
       })
       .sort((a, b) => a.off - b.off);
     const [least, next] = all;
+    // A page set anew with a column fewer moves the others anywhere.
+    const same = mine.length === theirs.length || moved <= 3 * EDGE;
     const clear =
       !!least &&
-      least.off <= SHIFT &&
+      same &&
+      least.off <= (mine.length === theirs.length ? SHIFT : 3 * EDGE) &&
       (!next || next.off >= 2 * least.off + EDGE);
     return { all, clear };
   };
@@ -535,7 +596,7 @@ function readPage(
   // The dates that stand under each other at the left, and the first of them
   // with an amount beside it, or under it before the next date.
   const starts = clusters(
-    cells.flatMap((row) => (row[0]?.kind === "date" ? [row[0]] : [])),
+    cells.flatMap((row) => leadingDate(row[0]).slice(0, 1)),
   );
   const dates = starts.reduce<(Span & { count: number }) | null>(
     (best, c) => (!best || c.count > best.count ? c : best),
@@ -554,23 +615,35 @@ function readPage(
     }
     return false;
   });
-  // A page that prints no date goes on from the page before: its amounts end
-  // where that page's do.
-  if (first < 0 && before)
-    first = cells.findIndex(
-      (row) =>
+  // A page that goes on from the page before may begin with a payment of the
+  // same day, whose date is not printed again, or print no date at all: its
+  // amounts end where that page's do.
+  if (before) {
+    const goesOn = cells.findIndex(
+      (row, i) =>
+        (first < 0 || i < first) &&
         paid(row) &&
         row.every(
-          (c, i) =>
-            i === 0 ||
+          (c, k) =>
+            k === 0 ||
             c.kind !== "amount" ||
             before.some(
               (b) => b.kind === "amount" && Math.abs(b.end - c.end) <= SHIFT,
             ),
         ),
     );
+    if (
+      goesOn >= 0 &&
+      (first < 0 || !cells.slice(goesOn, first).some(isHeadingLine))
+    )
+      first = goesOn;
+  }
   if (first < 0) return [];
   const typedRow = (row: readonly Cell[]) => dated(row) || paid(row);
+  // What stands under the dates and is none: "Up to 1,000", "Closing balance".
+  const under = dates ?? before?.find((c) => c.kind === "date");
+  const notDated = (row: readonly Cell[]) =>
+    !!under && row[0]!.start < under.end && !dated(row);
 
   // The heading: the nearest line above with two labels and no figure.
   let heading = -1;
@@ -590,12 +663,33 @@ function readPage(
       labelsOf(row) !== names &&
       !!cells[i + 1]?.some(
         (c, k) =>
-          k > 0 && c.kind === "amount" && row.some((l) => overlap(l, c) > 0),
+          k > 0 &&
+          c.kind === "amount" &&
+          (row.some((l) => overlap(l, c) > 0) || notDated(cells[i + 1]!)),
       ),
   );
   const end = other < 0 ? cells.length : other;
   const body = () => cells.slice(first, end).filter(typedRow);
-  const read = () => columnsOf(body(), heading < 0 ? [] : cells[heading]!);
+  const wordsOnly = (row: readonly Cell[]) =>
+    row.every((c) => c.kind === "text" && !/\d/.test(c.text));
+  /** Whether line `i` is printed right under the line before it. */
+  const close = (i: number) =>
+    lines[i - 1]!.y - lines[i]!.y <=
+    WRAP_HEIGHTS * (words[i]![0]?.height ?? 10);
+  // "Money | Money" over "out | in" are two labels, not four.
+  const labelSpans = () => {
+    if (heading < 0) return [];
+    let top = heading;
+    while (
+      top > 0 &&
+      heading - top < 2 &&
+      isHeadingLine(cells[top - 1]!) &&
+      close(top)
+    )
+      top--;
+    return clusters(cells.slice(top, heading + 1).flat());
+  };
+  const read = () => columnsOf(body(), labelSpans());
   let columns = read();
   // An amount that ran into the text beside it hid that text's column.
   cells = cells.map((row) =>
@@ -623,7 +717,8 @@ function readPage(
   );
 
   if (heading >= 0) {
-    const top = headingOf(cells[heading]!, columns);
+    const wide = underLabels(columns, labelSpans());
+    const top = headingOf(cells[heading]!, wide);
     const over = top?.cells.some((c, i) => c && columns[i]!.kind !== "text");
     if (!top || !over) heading = -1;
     else {
@@ -633,14 +728,13 @@ function readPage(
         const line = cells[heading - 1]!;
         const more =
           line.length > 0 &&
-          line.every((c) => c.kind === "text" && !/\d/.test(c.text)) &&
+          wordsOnly(line) &&
           line.every((c) => {
-            const [from, to] = range(columns, c);
+            const [from, to] = range(wide, c);
             return to - from === 1;
           }) &&
-          lines[heading - 1]!.y - lines[heading]!.y <=
-            WRAP_HEIGHTS * (words[heading]![0]?.height ?? 10)
-            ? headingOf(line, columns)
+          close(heading)
+            ? headingOf(line, wide)
             : null;
         if (!more) break;
         rows[--heading] = more;
@@ -650,14 +744,20 @@ function readPage(
   if (heading >= 0) {
     rows.fill(null, 0, heading);
     // Its further lines: "Closing" over "Balance". One label alone goes on
-    // from the heading only over amounts; elsewhere it names a section.
+    // from the heading over amounts, or where it stands nearer to the heading
+    // than to the line below ("Posting" over "date"); else it names a section.
     for (let i = heading + 1; i < first; i++) {
       const line = cells[i]!;
-      if (line.some((c) => c.kind !== "text" || /\d/.test(c.text))) break;
+      if (!wordsOnly(line)) break;
       const over = line.map((c) => columns[labelled(columns, c)]?.kind);
       if (
         !over.includes("amount") &&
-        !(line.length > 1 && over.includes("date"))
+        !(
+          over.includes("date") &&
+          (line.length > 1 ||
+            lines[i - 1]!.y - lines[i]!.y <
+              0.8 * (lines[i]!.y - lines[i + 1]!.y))
+        )
       )
         break;
       const more = headingOf(line, columns);
@@ -767,7 +867,8 @@ function laidOut(
   });
   // One payment on a page with no date may be a line of a price list:
   // `./statement` looks at it as a line.
-  const alone = typedAt.length === 1 && !dated;
+  const alone =
+    typedAt.length === 1 && !dated && !rows.some((r) => r?.kind === "heading");
   const kept = runs.filter(
     (run) => !alone && run.some((i) => rows[i]!.kind === "typed"),
   );

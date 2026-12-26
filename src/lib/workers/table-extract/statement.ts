@@ -405,7 +405,7 @@ const isPaymentLine = ({ phrases }: PageRow) =>
 
 /**
  * Beside a page's payments, another table with dates and figures is payments
- * too when its heading names an amount as one, or when it stands under the
+ * too when its heading names money in, out or an amount, or when it stands under the
  * same columns with no heading. "Rate from | Gross rate" is neither, and its
  * "1.50" must not be weighed with the statement's "1.234,56".
  */
@@ -419,7 +419,10 @@ function isAlsoPayments(
     ? table.rows
         .slice(0, n)
         .reduce(mergeCells)
-        .some((label, c) => kinds[c] === "amount" && roleOf(label) !== null)
+        .some(
+          (label, c) =>
+            kinds[c] === "amount" && !["balance", null].includes(roleOf(label)),
+        )
     : !!columns && sameColumns(columns, table.columns);
 }
 
@@ -448,6 +451,7 @@ function partsOf(pages: readonly GridPage[]) {
   /** Which columns hold amounts, by their cells or by their heading. */
   let money: boolean[] = [];
   let pitch = 0;
+  const read = pages.some((p) => p.tables.some((t) => "carried" in t));
 
   const amountsIn = (row: readonly string[]) =>
     row.filter((cell, c) => money[c] && looksLikeAmount(cell)).length;
@@ -474,7 +478,6 @@ function partsOf(pages: readonly GridPage[]) {
 
   for (const { pageNumber: page, lines, tables, unplaced = 0 } of pages) {
     leftOut += unplaced;
-    const read = tables.some((t) => "carried" in t);
     const mine = tables.filter(
       (t) =>
         isStatement(kindsOf(t.rows)) &&
@@ -820,8 +823,11 @@ function joinPayments(block: Block): string[][] {
   const { kinds } = block;
   const has = (row: readonly string[], kind: Kind) =>
     row.some((cell, c) => kinds[c] === kind && holds(cell));
+  // A value date that wraps ("01 JAN" over "2026") begins no payment.
+  const dates = kinds.indexOf("date");
   const type = (row: readonly string[]) =>
-    (has(row, "date") ? "D" : "") + (has(row, "amount") ? "A" : "") || "T";
+    (holds(row[dates] ?? "") ? "D" : "") + (has(row, "amount") ? "A" : "") ||
+    "T";
   // One letter a row: P a whole payment, D a date with no amount, A an amount
   // with no date, T text alone.
   const shape = block.pages.map((rows) =>
