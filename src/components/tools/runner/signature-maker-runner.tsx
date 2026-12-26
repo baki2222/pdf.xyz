@@ -105,11 +105,11 @@ function Made({
       />
       {/* Above the buttons, so Share comes right after Download. */}
       {made.notice && (
-        <p role="status" className="text-warn text-sm sm:basis-full">
+        <p role="status" className="text-warn w-full text-sm">
           {made.notice}
         </p>
       )}
-      <p className="text-muted text-sm sm:basis-full">
+      <p className="text-muted w-full text-sm">
         To put it on a PDF, open{" "}
         <Link
           href="/tools/sign-pdf"

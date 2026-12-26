@@ -112,7 +112,7 @@ export function ShareResult({ output }: { output: RunOutput }) {
         {files.length > 1 ? `Share ${files.length} files` : "Share"}
       </button>
       {failed === files[0] && (
-        <p role="alert" className="text-warn text-xs leading-5 sm:basis-full">
+        <p role="alert" className="text-warn w-full text-xs leading-5">
           Your device didn&apos;t share {files.length > 1 ? "these" : "this"}.
           Download{" "}
           {files.length > 1 ? "them, then send them" : "it, then send it"} from
