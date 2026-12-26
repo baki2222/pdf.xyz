@@ -570,6 +570,19 @@ export interface HeartbeatCapabilities {
    */
   readonly htmlPrintWait: boolean;
   /**
+   * This image reads a PDF's tables as one bank statement when a job asks for
+   * it (`statement: true`, audit catalogue-missing-tools#11). An older image
+   * IGNORES the option and returns Extract Tables' own ZIP, so Bank Statement
+   * to Excel runs, and the job route admits the option, only while a fresh
+   * beat carries this.
+   *
+   * PROVEN AT START-UP (`table-extract/statement-capability.ts`,
+   * `provesBankStatement`): one real job in the executor's order on this
+   * image's own extractor, its workbook read back cell by cell. The absence
+   * parses as `false`.
+   */
+  readonly bankStatement: boolean;
+  /**
    * This image's PDF to PDF/A carries a Title, Author, Subject or Keywords
    * that Ghostscript 10.00.0 drops — a round bracket, a backslash, an accent,
    * another script — into the copy's Info dictionary AND its XMP packet,
@@ -772,6 +785,18 @@ export interface HeartbeatCapabilities {
    * The absence parses as `false`.
    */
   readonly docxParagraphLayout: boolean;
+  /**
+   * This image's PDF to Word reads a page in its writer's order: columns to
+   * their end, a clause's number or a form's label on the line of its text,
+   * the lines of an address apart (wave 10, 2026-12-26,
+   * `pdf-text/page-order.ts`, `pdf-text/ended-lines.ts`).
+   *
+   * PROVEN AT START-UP (`pdf-office-export/capability.ts`,
+   * `provesDocxReadingOrder`): three generated pages through the executor's
+   * order on `isolatedPdfOfficeExportDeps(env)`; true only when the .docx has
+   * exactly their paragraphs in their order. The absence parses as `false`.
+   */
+  readonly docxReadingOrder: boolean;
   /**
    * This image reads a visitor's PDF for PDF to Word, Excel, PowerPoint and
    * Extract Tables in a process of its own, which it ends at a time or a

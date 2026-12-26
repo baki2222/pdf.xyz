@@ -469,6 +469,8 @@ export function pageMarkerClause(first: number): string {
 function mapProviderFailure(
   result: Extract<AiCompletionResult, { ok: false }>,
   carry: SpendCarry,
+  /** The pages of the call that failed; empty when the text has no pages. */
+  pages: readonly number[],
 ): Extract<TranslateRun, { ok: false }> {
   // A provider CALL happened, so both travel with every branch below: the spend
   // is real even though the run failed.
@@ -504,6 +506,23 @@ function mapProviderFailure(
         retryable: false,
         message:
           "This document is too large for the AI model's context window. Try a shorter PDF or split it first.",
+        ...carry,
+      };
+    case "incomplete_output":
+      // Not retryable: the same text is cut off the same way. A translation is
+      // as long as its source, so only less text at a time helps, and one page
+      // is the least a call holds. Read only
+      // when no page was translated: otherwise the finished pages are
+      // delivered and the rest are named in the package.
+      return {
+        ok: false,
+        kind: "failed",
+        retryable: false,
+        message: `The translation reached the AI model's output limit before it finished, so nothing was delivered rather than a translation missing its end. ${
+          pages.length === 1
+            ? `Page ${pages[0]} is too long for one run on its own. If the PDF has other pages, translate those without it.`
+            : "A translation is about as long as its source, so translate fewer pages at a time."
+        }`,
         ...carry,
       };
     case "timeout":
@@ -971,7 +990,11 @@ export async function runTranslate(
       // every call this job made, not only the one that failed.
       usage.add(completion.usage);
       if (segment.marked) pageMap.unanswered += 1;
-      interruption = mapProviderFailure(completion, spentSoFar());
+      interruption = mapProviderFailure(
+        completion,
+        spentSoFar(),
+        segment.pages,
+      );
       interruptedPages = segments.slice(i).flatMap((s) => [...s.pages]);
       break;
     }

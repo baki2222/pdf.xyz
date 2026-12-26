@@ -17,7 +17,10 @@ import {
 } from "@/lib/pdf/pdf-to-tiff-options";
 import { BOARD_PAGE_LIMIT_SENTENCE } from "@/lib/pdf/pdfjs-board-limit";
 import { getRunnerKind } from "@/lib/pdf/registry";
-import { RUNNER_FILE_CEILINGS } from "@/lib/tools/file-ceilings";
+import {
+  type FileRunnerKind,
+  RUNNER_FILE_CEILINGS,
+} from "@/lib/tools/file-ceilings";
 
 /*
  * Every figure and label is read from the module the runner draws from.
@@ -30,7 +33,8 @@ import { RUNNER_FILE_CEILINGS } from "@/lib/tools/file-ceilings";
  * light grey scan and the very dark one are rows in the same file.
  */
 const ceilingMb = Math.round(
-  RUNNER_FILE_CEILINGS[getRunnerKind("pdf-to-tiff")!] / (1024 * 1024),
+  RUNNER_FILE_CEILINGS[getRunnerKind("pdf-to-tiff") as FileRunnerKind] /
+    (1024 * 1024),
 );
 const label = (id: (typeof TIFF_COLORS)[number]["id"]) => tiffColor(id).label;
 const COLOUR = label("color");

@@ -651,7 +651,7 @@ export function RequestBuilder({
                 <Trash2 className="size-4" aria-hidden />
               </button>
               {problem && (
-                <p id={errorId} className="text-warn basis-full pl-8 text-xs">
+                <p id={errorId} className="text-warn w-full pl-8 text-xs">
                   Signer {index + 1}: {problem.message}
                 </p>
               )}

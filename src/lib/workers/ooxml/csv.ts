@@ -32,8 +32,8 @@ const FORMULA_LEAD = new Set<string>([...CSV_FORMULA_LEADS, "\t", "\r"]);
  * and both stay exactly as printed. tables.xlsx needs none of this, since its
  * text cells are inline strings.
  */
-function csvCell(value: string): string {
-  const neutralised = formulaLed(value);
+function csvCell(value: string, isValue = false): string {
+  const neutralised = !isValue && formulaLed(value);
   const text = neutralised ? `'${value}` : value;
   return neutralised || /[",\r\n]/.test(text)
     ? `"${text.replace(/"/g, '""')}"`
@@ -67,9 +67,20 @@ function tsvCell(value: string): string {
  * Serialize rows to an RFC-4180 CSV string: CRLF row separators, no trailing
  * CRLF, formula-leading cells neutralised. The file's byte-order mark is added
  * by {@link buildTablesZip}, not here.
+ *
+ * `isValue` names the cells the caller has read as a number or a date by a
+ * rule wider than {@link parseSheetNumber} (a bank statement's `-250,00`):
+ * those are written as printed.
  */
-export function toCsv(rows: string[][]): string {
-  return rows.map((row) => row.map(csvCell).join(",")).join("\r\n");
+export function toCsv(
+  rows: string[][],
+  isValue: (row: number, column: number) => boolean = () => false,
+): string {
+  return rows
+    .map((row, r) =>
+      row.map((cell, c) => csvCell(cell, isValue(r, c))).join(","),
+    )
+    .join("\r\n");
 }
 
 /**

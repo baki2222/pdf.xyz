@@ -319,11 +319,28 @@ function buildSystemPrompt(
   return parts.join("\n");
 }
 
+/**
+ * What to do when the answer ran past the output limit. An extraction's
+ * answer grows with the fields asked for and the rows it lists, not with the
+ * length of the PDF (audit ai-extract#6), so a shorter document alone does
+ * not help: fewer fields do, or fewer rows at a time.
+ */
+function incompleteOutputAdvice(options: ExtractOptions): string {
+  const parts =
+    "split the PDF so that each part holds fewer rows, and extract one part at a time.";
+  if (options.mode === "prompt")
+    return `Ask for fewer fields in your prompt. If it asks for a long table or list, ${parts}`;
+  return (options.schema?.length ?? 0) > 1
+    ? `Remove the fields you do not need. If one of them lists many rows, ${parts}`
+    : `If the field lists many rows, ${parts}`;
+}
+
 /** Map a provider completion failure to an honest, typed run failure. */
 function mapProviderFailure(
   result: Extract<AiCompletionResult, { ok: false }>,
   window: TruncationWindow,
   model: string,
+  options: ExtractOptions,
 ): Extract<AiExtractRun, { ok: false }> {
   // A provider CALL happened, so both travel with every branch below: the spend
   // is real even though the run failed. Built ONCE and spread — five copies
@@ -368,6 +385,15 @@ function mapProviderFailure(
         retryable: false,
         message:
           "This document is too large for the AI model's context window. Try a shorter PDF or split it first.",
+        ...carry,
+      };
+    case "incomplete_output":
+      // Not retryable: the same request is cut off the same way.
+      return {
+        ok: false,
+        kind: "failed",
+        retryable: false,
+        message: `The extraction reached the AI model's output limit before it finished, so nothing was delivered rather than a result with values missing. ${incompleteOutputAdvice(options)}`,
         ...carry,
       };
     case "timeout":
@@ -522,7 +548,7 @@ export async function runAiExtract(
   });
 
   if (!completion.ok)
-    return mapProviderFailure(completion, window, provider.model);
+    return mapProviderFailure(completion, window, provider.model, options);
 
   // The call is PAID from here on, so every failure below carries what it
   // spent and what the model saw — the success arm is not the only one that

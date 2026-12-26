@@ -47,7 +47,10 @@ export function firstVisitSuite(size: {
         const where = await surface(page);
         // Health: each was found.
         expect(where.panel, "no panel").not.toBeNull();
-        expect(where.target, "no drop area or address field").not.toBeNull();
+        expect(
+          where.target,
+          "no drop area, address field or name field",
+        ).not.toBeNull();
         expect(where.panel!, `panel top at ${width}`).toBeLessThan(
           height * 0.6,
         );
@@ -154,7 +157,8 @@ async function surface(page: Page) {
     const root = document.querySelector("[data-tool-panel]");
     const target =
       root?.querySelector(
-        '[data-page-drop-target], input[type="url"], textarea',
+        // Signature Maker opens no file: its name field stands there.
+        '[data-page-drop-target], input[type="url"], textarea, #editor-sign-name',
       ) ?? null;
     const run =
       root?.querySelector('[data-slot="worker-status"] button') ?? null;

@@ -589,6 +589,9 @@ export const WORKER_PANEL_FLAGS = [
   "htmlAdBlock",
   "protectLowPrint",
   "htmlPrintWait",
+  // Audit catalogue-missing-tools#11: the page Bank Statement to Excel, and
+  // the job route's gate.
+  "bankStatement",
   "pdfaUnicodeDocInfo",
   "sheetPageSetupAnyFormat",
   // Audit wave 2 powerpoint-to-pdf#3: the Office panel's two PowerPoint boxes.

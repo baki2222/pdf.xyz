@@ -7,7 +7,10 @@ import {
   PICTURES_MAX_MB,
 } from "@/lib/pdf/reflow-options";
 import { getToolBySlug } from "@/lib/tools";
-import { RUNNER_FILE_CEILINGS } from "@/lib/tools/file-ceilings";
+import {
+  type FileRunnerKind,
+  RUNNER_FILE_CEILINGS,
+} from "@/lib/tools/file-ceilings";
 
 /*
  * What the book holds is read back from a real PDF in reflow.test.ts, and
@@ -16,7 +19,8 @@ import { RUNNER_FILE_CEILINGS } from "@/lib/tools/file-ceilings";
  * list when somebody has.
  */
 const ceilingMb = Math.round(
-  RUNNER_FILE_CEILINGS[getRunnerKind("pdf-to-epub")!] / (1024 * 1024),
+  RUNNER_FILE_CEILINGS[getRunnerKind("pdf-to-epub") as FileRunnerKind] /
+    (1024 * 1024),
 );
 const name = (slug: string) => getToolBySlug(slug)!.name;
 

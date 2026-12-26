@@ -197,6 +197,7 @@ describe("the 2026-08-12 worker, as it actually was", () => {
         docxTextTables: true,
         docxTextTablesLoose: true,
         docxParagraphLayout: true,
+        docxReadingOrder: true,
         isolatedReading: true,
         isolatedEditing: true,
         epubAnchorLinks: true,
@@ -212,6 +213,7 @@ describe("the 2026-08-12 worker, as it actually was", () => {
         htmlAdBlock: true,
         protectLowPrint: true,
         htmlPrintWait: true,
+        bankStatement: true,
       },
     });
     const row = collectWebOperationsSnapshot(DRAINABLE_ENV, {
@@ -341,6 +343,7 @@ describe("the build fingerprint reaches the operator, or says it could not", () 
           docxTextTables: chunked,
           docxTextTablesLoose: chunked,
           docxParagraphLayout: chunked,
+          docxReadingOrder: chunked,
           isolatedReading: chunked,
           isolatedEditing: chunked,
           epubAnchorLinks: chunked,
@@ -356,6 +359,7 @@ describe("the build fingerprint reaches the operator, or says it could not", () 
           htmlAdBlock: chunked,
           protectLowPrint: chunked,
           htmlPrintWait: chunked,
+          bankStatement: chunked,
           chatRetrieval: chunked,
           summarizePages: chunked,
         },

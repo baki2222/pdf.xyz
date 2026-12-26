@@ -92,7 +92,7 @@ export const WORKER_PANEL_ROUTES: readonly WorkerPanelRoute[] = [
     boundary: "pdf-office-export-worker-panel",
   },
   {
-    slugs: ["extract-tables"],
+    slugs: ["extract-tables", "bank-statement-to-excel"],
     Panel: TableExtractWorkerPanel,
     boundary: "table-extract-worker-panel",
   },

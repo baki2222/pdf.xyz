@@ -351,9 +351,10 @@ function mapProviderFailure(
       // wrong answer, not a short one), and `carry` travels because this is
       // the failure that burned the most budget (CLAUDE.md rule 3).
       //
-      // Not the adapter's words. Those say "a briefer output", the opposite
-      // of what someone who chose Detailed for a long report wants, and
-      // "a shorter document", which they cannot make without splitting.
+      // Not the adapter's words. Until 2026-12-26 those said "a briefer
+      // output", the opposite of what someone who chose Detailed for a long
+      // report wants, and "a shorter document", which they cannot make
+      // without splitting; now they give no advice at all.
       return {
         ok: false,
         kind: "failed",

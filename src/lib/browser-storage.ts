@@ -90,7 +90,7 @@ export const BROWSER_STORAGE: readonly BrowserStore[] = [
     perTool: false,
     area: "localStorage",
     holds:
-      "Signatures you chose to keep with “Save for next time” in Sign PDF, Edit PDF or Annotate PDF: a typed name and its style, or a picture of a signature you drew or picked. It is written only when you tick that box, and it is never uploaded.",
+      "Signatures you chose to keep with “Save for next time” in Signature Maker, Sign PDF, Edit PDF or Annotate PDF: a typed name and its style, or a picture of a signature you drew or picked. It is written only when you tick that box, and it is never uploaded.",
     lasts:
       "Until you delete it in the signature panel or clear this site's data. Only the most recent few are kept.",
   },

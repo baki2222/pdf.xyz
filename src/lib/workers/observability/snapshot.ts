@@ -471,6 +471,14 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "HTML to PDF and Webpage to PDF print with a one inch margin when Large is chosen and wait the chosen seconds before printing, instead of refusing the margin and ignoring the wait",
     proves: provenByFlag,
   },
+  bankStatement: {
+    label: "Bank Statement to Excel",
+    promise:
+      // Audit catalogue-missing-tools#11. The page runs only while this reads
+      // true on a fresh heartbeat; an older image ignores the option.
+      "Bank Statement to Excel writes one sheet of transactions, with a payment printed over several lines as one row, instead of a sheet for every table",
+    proves: provenByFlag,
+  },
   pdfaUnicodeDocInfo: {
     label: "PDF to PDF/A's titles with brackets or accents",
     promise:
@@ -587,6 +595,15 @@ const WORKER_CAPABILITY_PROMISES: Record<
       // are kept; an image that reads false here starts every paragraph at
       // the left.
       "PDF to Word gives each paragraph the page's margins and its own indent, alignment, tab stops and space above, instead of starting every one at the left",
+    proves: provenByFlag,
+  },
+  docxReadingOrder: {
+    label: "PDF to Word's reading order",
+    promise:
+      // 2026-12-26. The page says so; an image that reads false here gets at
+      // least one of the three wrong: a clause's number, an address's lines or
+      // the order of columns.
+      "PDF to Word keeps a clause's number or a form's label on the line of its text, an address on its own lines, and reads columns between a title and a caption to their end",
     proves: provenByFlag,
   },
   isolatedReading: {

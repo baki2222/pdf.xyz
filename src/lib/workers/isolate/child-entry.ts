@@ -66,7 +66,7 @@ const TASKS: Required<IsolatedTasks> = {
       ),
     );
   },
-  "table-extract": async (input, { combine }) => {
+  "table-extract": async (input, { combine, statement }) => {
     const [{ tableExtractDeps }, { runTableExtract }] = await Promise.all([
       import("../table-extract/native"),
       import("../table-extract/engine"),
@@ -74,6 +74,7 @@ const TASKS: Required<IsolatedTasks> = {
     return apart(
       await runTableExtract(input(), tableExtractDeps(process.env), undefined, {
         combine,
+        statement,
       }),
     );
   },

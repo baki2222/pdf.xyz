@@ -1,0 +1,255 @@
+{
+  "poppler-samples-image:IMAGE_ACADEMIC_HEADER_WRAP_BBOX": {
+    "output": "9552eb9c8fa3a49c6696edbe7d23887a242e0fec27d88a0e20cb9d87c220a34e",
+    "paragraphs": [
+      "Term\tTreasury yield (%)\tSpread\tVolume",
+      "1-year\t4.12\t35\t1,200",
+      "2-year\t3.98\t41\t980",
+      "5-year\t3.85\t52\t1,450",
+      "10-year\t4.05\t60\t2,100"
+    ]
+  },
+  "poppler-samples-image:IMAGE_ACADEMIC_HEADER_WRAP_FIGURE_BBOX": {
+    "output": "db68ea76ed3c945488cedf714a8487ba5677326e4d72e9fc4e52bec4c8574b52",
+    "paragraphs": [
+      "Term\tTreasury rate\tSpread\tAmount (USD)",
+      "1-year\t4.12\t35\t1,200",
+      "2-year\t3.98\t41\t980",
+      "5-year\t3.85\t52\t1,450",
+      "10-year\t4.05\t60\t2,100"
+    ]
+  },
+  "poppler-samples-image:IMAGE_BANK_STATEMENT_BBOX": {
+    "output": "7b946b0e1e7de5721b68dd4f5aae659645641458cdfb186ff079e0d92cf80914",
+    "paragraphs": [
+      "Date\tDescription\tDebit\tCredit\tBalance",
+      "01/03\tCard payment Tesco Stores REF 88231 CARD 4421",
+      "42.10\t1,957.90",
+      "02/03\tSalary ACME Ltd REF 10045 BACS",
+      "2,400.00\t4,357.90",
+      "04/03\tDirect debit Council Tax REF 55120 DD",
+      "130.00\t4,227.90",
+      "05/03\tTransfer to savings\t500.00\t3,727.90",
+      "07/03\tRefund Amazon Marketplace REF 77310 CARD 4421",
+      "18.99\t3,746.89"
+    ]
+  },
+  "poppler-samples-image:IMAGE_DOCX_TABLE_WRAPS_PROBE_BBOX": {
+    "output": "0026425a58645c1e5eab7a482f58545f23a343035c4640dcfffff83460513407",
+    "paragraphs": [
+      "Item\tDescription\tAmount",
+      "A-100\tFilter cartridge\t12.50",
+      "B-200\tReplacement pump and housing assembly for model X",
+      "48.00",
+      "C-300\tService visit\t95.00",
+      "Labour and parts Callout fee included",
+      "D-400\tGasket\t3.25",
+      "158.75"
+    ]
+  },
+  "poppler-samples-image:IMAGE_FORM_TABLE_BBOX": {
+    "output": "c5ac13c00492eaa529684f6c2413f4499b4c9b1847acd19d476c108d26cd11f3",
+    "paragraphs": [
+      "Field\tEntry",
+      "Name:\tJane Doe",
+      "Address:\t12 Market Street,",
+      "Leeds LS1 4AB",
+      "Occupation:\tSenior research engineer",
+      "Notes:\tPrefers contact by email after five"
+    ]
+  },
+  "poppler-samples-image:IMAGE_OCR_WRAPPED_INVOICE_BBOX": {
+    "output": "d8c3619db63c2bf56ad7e8e9348ada82507ea626290f96999250511932504050",
+    "paragraphs": [
+      "Item\tDescription\tQty\tUnit\tAmount",
+      "P-101\tInsulated stainless steel bottle with a bamboo lid",
+      "2\t18.00\t36.00",
+      "P-102\tCotton tote bag",
+      "Natural colour",
+      "Recycled fabric",
+      "5\t6.50\t32.50",
+      "P-103\tCoffee dripper, stain-\t1\t24.00\t24.00",
+      "less steel, two cups",
+      "P-104\tWater filter car-\t3\t4.20\t12.60",
+      "tridges for jugs",
+      "P-105\tGasket\t10\t0.40\t4.00",
+      "Subtotal\t109.10",
+      "VAT 20%\t21.82",
+      "Total\t130.92",
+      "130.92"
+    ]
+  },
+  "poppler-samples-image:IMAGE_TABLE_INTERRUPT_BLANKFIRST_BBOX": {
+    "output": "ad40240eb92fb27ca87fd2dde3d9f9781a68da15f3c5cdb0d856e7a49516ddd4",
+    "paragraphs": [
+      "Date\tDescription\tAmount",
+      "02-01\tOpening balance\t100.00",
+      "02-02\tCard payment\t12.50",
+      "Interest credited",
+      "02-03\tTransfer in\t250.00",
+      "02-04\tStanding order\t40.00",
+      "02-05\tCard payment\t8.99"
+    ]
+  },
+  "poppler-samples-image:IMAGE_TABLE_INTERRUPT_MIDNOTE_BBOX": {
+    "output": "d3604c34a8c03deeb87bdbca91c279c6fa9248cc4ffba58ce23ebc8f3b31a441",
+    "paragraphs": [
+      "Item\tDescription\tAmount",
+      "A-100\tFilter cartridge\t12.50",
+      "B-200\tService visit\t95.00",
+      "C-300\tGasket\t3.25",
+      "Prices exclude VAT",
+      "Total\t110.75",
+      "Paid\t110.75",
+      "Due\t0.00"
+    ]
+  },
+  "poppler-samples-image:IMAGE_TABLE_INTERRUPT_SUBHEADING_BBOX": {
+    "output": "8fca7fee89c63e20529ffbd6e7851c483fd3fa979ef5b5bf25f195fe46f2c2c7",
+    "paragraphs": [
+      "Item\tDescription\tAmount",
+      "A-100\tFilter cartridge\t12.50",
+      "B-200\tService visit\t95.00",
+      "Spare parts",
+      "C-300\tGasket\t3.25",
+      "D-400\tHose clamp\t1.75",
+      "E-500\tPressure valve\t22.40"
+    ]
+  },
+  "poppler-samples-image:IMAGE_TABLE_NOTE_CAPTION_BBOX": {
+    "output": "8fe141aeb838fcd716e1ea31c25fb7ae31ec7d6c7edac3506a0ec52d0bf0e6d5",
+    "paragraphs": [
+      "Item\tDescription\tAmount",
+      "A-100\tFilter cartridge\t12.50",
+      "B-200\tService visit\t95.00",
+      "C-300\tGasket\t3.25",
+      "Table 2",
+      "Item\tDescription\tAmount",
+      "E-500\tHose clamp\t1.75",
+      "F-600\tPressure valve\t22.40"
+    ]
+  },
+  "poppler-samples-image:IMAGE_WRAPPED_BENGALI_TABLE_BBOX": {
+    "output": "596616f926aca1383484a45715a519da9ba332e88ad51b7eeb66c63e9b01715c",
+    "paragraphs": [
+      "Item\tিববরণ\tAmount",
+      "A-100\tসবুজ চােয়র পাতা\t120.00",
+      "B-200\tমািটর ৈতির পািনর\t350.00",
+      "েবাতল ও টাকনা",
+      "C-300\tহােত েবানা কাপেড়র ব্যাগ",
+      "480.00",
+      "D-400\tমধু\t95.00"
+    ]
+  },
+  "poppler-samples-image:IMAGE_WRAPPED_INVOICE_AMOUNT_NOTE_BBOX": {
+    "output": "cc3c9ddfdd873a1ee7d2013c9b2935e36d934e5cff69529975994d95217da502",
+    "paragraphs": [
+      "Item\tDescription\tQty\tUnit\tAmount",
+      "P-101\tInsulated stainless steel bottle with a bamboo lid",
+      "2\t18.00\t36.00",
+      "P-102\tCotton tote bag\t5\t6.50\t32.50",
+      "Natural colour\tincl. VAT",
+      "Recycled fabric",
+      "P-103\tCoffee dripper, stain-less steel, two cups",
+      "1\t24.00\t24.00",
+      "P-104\tWater filter car-tridges for jugs\t3\t4.20\t12.60",
+      "P-105\tGasket\t10\t0.40\t4.00",
+      "Subtotal\t109.10",
+      "VAT 20%\t21.82",
+      "Total\t130.92",
+      "130.92"
+    ]
+  },
+  "poppler-samples-image:IMAGE_WRAPPED_INVOICE_BBOX": {
+    "output": "f0bdfdec7d550b1e2487d508029cee365431492745285238b58dc6232a227cdc",
+    "paragraphs": [
+      "Item\tDescription\tQty\tUnit\tAmount",
+      "P-101\tInsulated stainless steel bottle with a bamboo lid",
+      "2\t18.00\t36.00",
+      "P-102\tCotton tote bag Natural colour Recycled fabric\t5\t6.50\t32.50",
+      "P-103\tCoffee dripper, stain-less steel, two cups",
+      "1\t24.00\t24.00",
+      "P-104\tWater filter car-tridges for jugs\t3\t4.20\t12.60",
+      "P-105\tGasket\t10\t0.40\t4.00",
+      "Subtotal\t109.10",
+      "VAT 20%\t21.82",
+      "Total\t130.92",
+      "130.92"
+    ]
+  },
+  "poppler-samples-image:IMAGE_WRAPPED_INVOICE_EMBEDDED_BBOX": {
+    "output": "34c122d7dc9dc960e098cf38a1f6f9141d38092f78c3e624041451c11123163a",
+    "paragraphs": [
+      "Item\tDescription\tQty\tUnit\tAmount",
+      "P-101\tInsulated stainless steel bottle with a bamboo lid",
+      "2\t18.00\t36.00",
+      "P-102\tCotton tote bag Natural colour Recycled fabric\t5\t6.50\t32.50",
+      "P-103\tCoffee dripper, stain-less steel, two cups",
+      "1\t24.00\t24.00",
+      "P-104\tWater filter car tridges for jugs\t3\t4.20\t12.60",
+      "P-105\tGasket\t10\t0.40\t4.00",
+      "Subtotal\t109.10",
+      "VAT 20%\t21.82",
+      "Total\t130.92",
+      "130.92"
+    ]
+  },
+  "poppler-samples-image:IMAGE_WRAPPED_INVOICE_EVERY_ROW_BBOX": {
+    "output": "077638b7d844f864a8678daf8a7fc3b5fe1de670b2544d5a377e1f68d9c5d2c4",
+    "paragraphs": [
+      "Item\tDescription\tQty\tUnit\tAmount",
+      "P-101\tInsulated bottle\t2\t18.00\t36.00",
+      "Stainless steel Bamboo lid",
+      "P-102\tCotton tote bag Natural colour Recycled fabric\t5\t6.50\t32.50",
+      "P-103\tCoffee dripper Ceramic body Two cups\t1\t24.00\t24.00",
+      "P-104\tWater filter Cartridge pack Fits most jugs\t3\t4.20\t12.60",
+      "P-105\tGasket set Rubber seals Assorted sizes\t10\t0.40\t4.00",
+      "Subtotal\t109.10",
+      "VAT 20%\t21.82",
+      "Total\t130.92",
+      "130.92"
+    ]
+  },
+  "poppler-samples-image:IMAGE_WRAPPED_INVOICE_STRAY_NUMBER_BBOX": {
+    "output": "c38af9bb022774d45dd3cca112982f58ebae86d3bc6fc09d81ca9fd62600fe46",
+    "paragraphs": [
+      "Item\tDescription\tQty\tUnit\tAmount",
+      "P-101\tInsulated stainless steel bottle with a bamboo lid",
+      "2\t18.00\t36.00",
+      "P-102\tCotton tote bag Natural colour Recycled fabric\t5\t6.50\t32.50",
+      "P-103\tCoffee dripper, stain-less steel, two cups",
+      "1\t24.00\t24.00",
+      "P-104\tWater filter car-tridges for jugs\t3\t4.20\t12.60",
+      "P-105\tGasket\t10\t0.40\t4.00",
+      "12",
+      "Subtotal\t109.10",
+      "VAT 20%\t21.82",
+      "Total\t130.92",
+      "130.92"
+    ]
+  },
+  "poppler-samples-image:IMAGE_WRAPPED_LONG_BBOX": {
+    "output": "6b2a91813c034e158d2b8adf108d0d53ccccf84bc4200c8dc747926c2aa9b962",
+    "paragraphs": [
+      "Item",
+      "A-1",
+      "B-2",
+      "C-3\tok\t3",
+      "D-4\tfine\t4",
+      "Note short this note is long and continues here",
+      "Qty 1",
+      "2"
+    ]
+  },
+  "poppler-samples-image:IMAGE_WRAPPED_SHORT_BBOX": {
+    "output": "2ed20b86ad648c10d211b7884ddda5e34afb25ea970dbf47d240b9e823586aae",
+    "paragraphs": [
+      "Office\tCity\tStaff",
+      "North\tLeeds\t1",
+      "East\tNew York\t2",
+      "City",
+      "South\tHull\t3",
+      "West\tBath\t4"
+    ]
+  }
+}

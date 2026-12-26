@@ -12,6 +12,7 @@ import { rc4EncryptedPdf } from "@/tests/pdf-office-fixtures";
 import {
   COMBINED_CSV_NAME,
   EXTRACT_TABLES_NO_TABLES_CODE,
+  NO_STATEMENT_CODE,
 } from "@/lib/jobs/extract-tables-options";
 import { sanitizeJobResults } from "@/lib/jobs/results";
 
@@ -307,12 +308,25 @@ describe("table-extract processor — “Combine tables into one sheet” (audit
     expect(result.meta).toMatchObject({ combined: false });
   });
 
-  it("a non-boolean `combine` is refused, not guessed", async () => {
-    const result = await job({ combine: "yes" });
+  it.each(["combine", "statement"])(
+    "a non-boolean `%s` is refused, not guessed",
+    async (key) => {
+      const result = await job({ [key]: "yes" });
+      expect(result.ok).toBe(false);
+      if (!result.ok)
+        expect(result.error).toMatchObject({
+          code: "invalid_request",
+          retryable: false,
+        });
+    },
+  );
+
+  it("`statement: true` on tables that are no statement fails with its own code (2026-12-26)", async () => {
+    const result = await job({ statement: true });
     expect(result.ok).toBe(false);
     if (!result.ok)
       expect(result.error).toMatchObject({
-        code: "invalid_request",
+        code: NO_STATEMENT_CODE,
         retryable: false,
       });
   });

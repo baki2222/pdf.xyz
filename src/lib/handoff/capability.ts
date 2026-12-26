@@ -29,7 +29,8 @@
  *               browser, and is uploaded only when the reader presses Run
  *               (WP-10).
  *  - `none`   : nothing to carry into — an unknown slug, or a tool that
- *               takes no file at all (webpage-to-pdf takes a URL).
+ *               takes no file at all (webpage-to-pdf takes a URL, Signature
+ *               Maker a hand).
  */
 
 import { getRunnerKind, type RunnerKind } from "@/lib/pdf/registry";
@@ -97,6 +98,8 @@ const MODE_BY_KIND: Record<RunnerKind, HandoffMode> = {
   "split-half": "batch",
   view: "single",
   "verify-signatures": "single",
+  // It opens no file: a photo of a signature is picked in its Upload tab.
+  "signature-maker": "none",
 };
 
 /**

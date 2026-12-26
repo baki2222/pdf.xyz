@@ -37,7 +37,7 @@ import {
  *    "Download as PNG" (signature-download.ts, 2026-12-23): the drawn or
  *    keyed picture as placed, or the typed name drawn in its previewed face,
  *    as signature.png with alpha; "Download as JPEG" once the paper is kept.
- *  - drawn: signature-pad.tsx crops each drawing to its ink
+ *  - drawn: signature-pad.tsx has Undo and Clear, and crops each drawing to its ink
  *    (signatureFromPixels, removeBackground false).
  *  - uploaded: decodeImageFile -> signatureFromPixels ->
  *    prepareSignatureBitmap crops to the ink and keys out the paper of an
@@ -173,7 +173,7 @@ const content: ToolContent = {
     },
     {
       title: "Create the signature",
-      body: `The panel opens on Type: write your name under Your name and pick a style. ${defaultStyle} is picked until you change it. Each style shows your name: ${handwritingStyles} in the very handwriting face the signed PDF embeds, while ${scriptLabel} and ${printLabel} use your browser's lookalikes of Times and Helvetica, so those two only approximate the final lettering. A handwriting face that lacks a letter of your name says which one, and the name is then set as ${scriptLabel} sets it. Draw gives a pad with a Clear chip, and the third tab takes a PNG, JPEG or WebP from your device, or, on a phone or tablet, a photo taken there. For a drawn or typed signature, pick the ink: ${inks}, with ${SIGNATURE_INKS[0].label} chosen until you change it; a picture of your signature keeps its own colours. Tick Save for next time to keep it in this browser for later, then press Use signature.`,
+      body: `The panel opens on Type: write your name under Your name and pick a style. ${defaultStyle} is picked until you change it. Each style shows your name: ${handwritingStyles} in the very handwriting face the signed PDF embeds, while ${scriptLabel} and ${printLabel} use your browser's lookalikes of Times and Helvetica, so those two only approximate the final lettering. A handwriting face that lacks a letter of your name says which one, and the name is then set as ${scriptLabel} sets it. Draw gives a pad where Undo takes back the last stroke and Clear starts again, and the third tab takes a PNG, JPEG or WebP from your device, or, on a phone or tablet, a photo taken there. For a drawn or typed signature, pick the ink: ${inks}, with ${SIGNATURE_INKS[0].label} chosen until you change it; a picture of your signature keeps its own colours. Tick Save for next time to keep it in this browser for later, then press Use signature.`,
     },
     {
       title: "Place it",
@@ -196,7 +196,7 @@ const content: ToolContent = {
     },
     {
       q: "Can I download my signature as a picture?",
-      a: "Yes. Draw it, type it or add a photo of it in the signature panel and press Download as PNG: you get signature.png, cropped to the ink with a transparent background, made in this browser tab. If you untick Remove paper background for a photo, the paper stays in it and the button reads Download as JPEG. You need a PDF open to reach the panel, but you do not have to sign it.",
+      a: "Yes. Draw it, type it or add a photo of it in the signature panel and press Download as PNG: you get signature.png, cropped to the ink with a transparent background, made in this browser tab. If you untick Remove paper background for a photo, the paper stays in it and the button reads Download as JPEG. If the picture is all you need, Signature Maker has the same panel and needs no PDF.",
     },
     {
       q: "Will there be a box around my signature image?",

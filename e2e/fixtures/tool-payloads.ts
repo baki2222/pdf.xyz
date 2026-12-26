@@ -124,8 +124,13 @@ export const REFUSED: Payload = {
   buffer: Buffer.from("not a document"),
 };
 
-/** Every catalogue tool whose formats are files: all but the URL tools. */
-export const FILE_TOOLS = tools.filter((t) => !t.accept.includes("URL"));
+/**
+ * Every catalogue tool whose formats are files: all but the URL tools and the
+ * ones that need no file (Signature Maker, whose own specs load its page).
+ */
+export const FILE_TOOLS = tools.filter(
+  (t) => t.accept.length > 0 && !t.accept.includes("URL"),
+);
 
 /**
  * The file a tool takes: the first of its formats a fixture is made for.

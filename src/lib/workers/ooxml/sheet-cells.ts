@@ -216,7 +216,7 @@ function parseSheetDate(printed: string): SheetNumber | null {
 }
 
 /** The serial of a day that exists and that Excel counts correctly. */
-function dateCell(
+export function dateCell(
   year: number,
   month: number,
   day: number,
@@ -392,26 +392,43 @@ function columnsXml(widths: ReadonlyMap<number, number>): string {
 }
 
 /**
+ * A cell whose value its caller has already read: a number or a date, or, with
+ * `number: null`, text that must stay text. A plain string is read here.
+ */
+export interface ReadCell {
+  text: string;
+  number: SheetNumber | null;
+}
+
+/** The widest a column is made for its text, in digits of the sheet's font. */
+const MAX_TEXT_WIDTH = 60;
+
+/**
  * A worksheet from rows of cells. An empty or missing cell writes nothing, so
  * it stays empty IN ITS OWN COLUMN — the index in the row is the column. A
- * column that holds a number too wide for the default gets its own width.
+ * column that holds a number too wide for the default gets its own width; with
+ * `fitText`, so does one that holds long text, up to {@link MAX_TEXT_WIDTH}.
  */
 export function worksheetXml(
-  rows: readonly (readonly (string | null | undefined)[])[],
+  rows: readonly (readonly (string | ReadCell | null | undefined)[])[],
   styles: SheetStyles,
+  { fitText = false }: { fitText?: boolean } = {},
 ): string {
   const widths = new Map<number, number>();
   const sheetData = rows
     .map((row, ri) => {
       const cells = row
-        .map((text, ci) => {
-          if (!text) return "";
-          const number = parseSheetNumber(text);
-          if (number)
-            widths.set(
-              ci,
-              Math.max(widths.get(ci) ?? 0, numberWidth(text, number)),
-            );
+        .map((cell, ci) => {
+          const text = typeof cell === "string" ? cell : cell?.text;
+          if (!cell || !text) return "";
+          const number =
+            typeof cell === "string" ? parseSheetNumber(cell) : cell.number;
+          const width = number
+            ? numberWidth(text, number)
+            : fitText && row.length > 1
+              ? Math.min(text.length + 2, MAX_TEXT_WIDTH)
+              : 0;
+          widths.set(ci, Math.max(widths.get(ci) ?? 0, width));
           return sheetCell(`${columnRef(ci)}${ri + 1}`, text, number, styles);
         })
         .join("");

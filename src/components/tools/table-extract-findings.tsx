@@ -6,6 +6,7 @@ import type { TableExtractResultMeta } from "@/lib/jobs/table-extract-results";
 import {
   COMBINED_SHEET_NAME,
   EXTRACT_TABLES_NO_TABLES_CODE,
+  NO_STATEMENT_CODE,
 } from "@/lib/jobs/extract-tables-options";
 
 /*
@@ -145,5 +146,18 @@ export function TableExtractNoTablesStep({
         )}
       </div>
     </div>
+  );
+}
+
+/** The file has tables, but no payments: Extract Tables takes them as they are. */
+export function NoStatementStep({ code }: { code: string | undefined }) {
+  if (code !== NO_STATEMENT_CODE) return null;
+  return (
+    <Link
+      href="/tools/extract-tables"
+      className="text-fg text-sm font-medium underline underline-offset-4"
+    >
+      Open Extract Tables
+    </Link>
   );
 }

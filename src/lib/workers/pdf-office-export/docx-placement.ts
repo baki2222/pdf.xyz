@@ -44,6 +44,10 @@
  * another (the right half of an invoice's header) is measured in the page and
  * keeps its place at the right ({@link columnsOf}).
  *
+ * A label on the first line of its paragraph (a clause's number) stands where
+ * the PDF has it, and the paragraph's other lines hang under its first word
+ * ({@link placeLabelled}).
+ *
  * ── THE SPACE ABOVE ─────────────────────────────────────────────────────────
  *
  * From baseline to baseline: the PDF's distance, less what Word's own lines
@@ -327,9 +331,15 @@ export function pageExtent(page: PlacementPage): PageExtent | null {
   const [pageLeft, pageTop, pageRight, pageBottom] = page.box;
   for (const cells of page.pieces) {
     if (isTurned(cells)) continue;
-    // One cell: its lines. More: one row, from its first word to its last.
-    const lines = cells.length === 1 ? printedLines(cells[0]!) : [];
-    if (cells.length > 1) {
+    // One cell: its lines. A label and its text: the text's, from where the
+    // label starts. More: one row, from its first word to its last.
+    const body = printedLines(cells[cells.length - 1] ?? []);
+    const labelled = cells.length > 1 && body.length > 1;
+    const lines = cells.length === 1 || labelled ? body : [];
+    if (labelled) {
+      const x0 = least(cells.flat().map(({ box }) => box[0]));
+      for (const line of lines) line.x0 = x0;
+    } else if (cells.length > 1) {
       let x0 = Infinity;
       let x1 = -Infinity;
       let y0 = Infinity;
@@ -345,7 +355,7 @@ export function pageExtent(page: PlacementPage): PageExtent | null {
     const x0 = lines.length ? least(lines.map((l) => l.x0)) : 0;
     const x1 = lines.length ? most(lines.map((l) => l.x1)) : 0;
     const wide = x1 - x0 >= PROSE_WIDTH * (pageRight - pageLeft);
-    const several = cells.length === 1 && lines.length > 1;
+    const several = lines.length > 1;
     if (several && !wide) narrow.push(lines);
     else for (const line of lines) ends.push(line.x1);
     for (const line of lines) {
@@ -761,6 +771,9 @@ function setWidth(p: ToPlace, cell: number, line: PlacedTextLine): number {
   return line.x1 - line.x0 + Math.max(0, extra);
 }
 
+/** A word space, as a share of a line's height. */
+const SPACE = 0.25;
+
 /** How far a line set to an edge may hang past it, points. */
 const HANGS = 3;
 
@@ -1007,6 +1020,58 @@ function placeItem(p: Measured, from: number, ctx: PageContext): Across {
   };
 }
 
+/** A label's lines as the one line Word makes of them. */
+function asOneRun(p: Measured, cell: number): PlacedTextLine {
+  const lines = p.lines[cell]!;
+  const run = { ...lines[0]!, to: lines[lines.length - 1]!.to };
+  for (const l of lines.slice(1)) run.x1 += l.x1 - l.x0 + SPACE * (l.y1 - l.y0);
+  return run;
+}
+
+/**
+ * A label and its text of several lines: the text as it would stand alone,
+ * the label hung out before its first line, a stop where the text starts. A
+ * label too wide for that starts the paragraph, and the text comes after it.
+ */
+function placeLabelled(p: Measured, ctx: PageContext): Across {
+  const n = p.cells.length;
+  const { frame } = p;
+  const last = <T>(xs: readonly T[] | undefined) => xs && [xs[n - 1]!];
+  const body: Measured = {
+    ...p,
+    cells: last(p.cells)!,
+    pieces: last(p.pieces)!,
+    styles: last(p.styles),
+    lines: last(p.lines)!,
+  };
+  const at = withRoom(placeProse(body, [], ctx), body, ctx);
+  if (at.align === "center" || at.align === "right") return {};
+  const label = Math.max(0, p.lines[0]![0]!.x0 - frame.left);
+  const { left = 0, right } = at;
+  const align = at.align === undefined ? {} : { align: at.align };
+  const rest = { ...align, ...(right === undefined ? {} : { right }) };
+  const tabs: { pos: number; kind: "left" | "right" }[] = [];
+  let end = label;
+  for (let k = 0; k < n; k++) {
+    const line = k < n - 1 ? asOneRun(p, k) : p.lines[k]![0]!;
+    const start = k === n - 1 ? left / TWIPS : line.x0 - frame.left;
+    if (k > 0) {
+      if (start < end + 1)
+        return { ...rest, ...across({ left: label < 2 ? 0 : label }) };
+      tabs.push({ pos: twips(start), kind: "left" });
+      end = start;
+    }
+    if (k < n - 1) end += setWidth(p, k, line) * FIT;
+  }
+  const first = twips(label) - left;
+  return {
+    ...rest,
+    ...(left > 0 ? { left } : {}),
+    ...(first !== 0 ? { firstLine: first } : {}),
+    tabs,
+  };
+}
+
 /**
  * A line of pieces that stand apart: a stop where each piece starts, or ends
  * when that is the edge it keeps.
@@ -1017,8 +1082,9 @@ function placeTabs(
   ctx: PageContext,
 ): Across {
   const n = p.cells.length;
-  if (n > MAX_TABS || p.lines.some((l) => l.length !== 1)) return {};
-  const cells = p.lines.map((l) => l[0]!);
+  if (n > MAX_TABS) return {};
+  if (p.lines[n - 1]!.length > 1) return placeLabelled(p, ctx);
+  const cells = p.lines.map((_, k) => asOneRun(p, k));
   if (cells.some((c, k) => k > 0 && c.x0 <= cells[k - 1]!.x1)) return {};
   const { frame } = p;
   const { area } = ctx;
@@ -1056,8 +1122,8 @@ function placeTabs(
 function justifiedEdges(page: readonly Measured[]): Map<Frame, number> {
   const ends = new Map<Frame, number[]>();
   for (const p of page) {
-    if (p.inTable || p.cells.length !== 1) continue;
-    const full = p.lines[0]!.slice(0, -1).map((l) => l.x1);
+    if (p.inTable) continue;
+    const full = p.lines[p.lines.length - 1]!.slice(0, -1).map((l) => l.x1);
     if (full.length === 0) continue;
     const known = ends.get(p.frame);
     if (known) for (const x of full) known.push(x);
@@ -1072,7 +1138,10 @@ function justifiedEdges(page: readonly Measured[]): Map<Frame, number> {
     // and they run past what looks like one. A hyphen a program hangs in the
     // margin does by a point or two, and one line in twenty may not fit.
     const past = xs.filter((x) => x > edge + HANGS).length;
-    if (at >= 3 && at >= 0.6 * xs.length && past * 20 <= xs.length)
+    // Three ragged lines may end this close by chance, not on one point.
+    const three = at === 3 ? 0.5 : SAME_EDGE;
+    const alike = xs.filter((x) => Math.abs(x - edge) <= three).length;
+    if (alike >= 3 && at >= 0.6 * xs.length && past * 20 <= xs.length)
       out.set(frame, edge);
   }
   return out;
@@ -1120,8 +1189,14 @@ function lineSpacing(
   p: Measured,
   area: number,
 ): Pick<DocxPlacement, "line" | "lineRule"> & Extent {
-  const lines = p.lines.flat();
-  const set = p.lines.flatMap((ls, c) => ls.map((l) => wordLine(p, c, l)));
+  // A label and its text take the lines of the text.
+  const n = p.lines.length;
+  const prose = p.lines[n - 1]!.length > 1 ? p.lines[n - 1]! : [];
+  const lines = prose.length > 0 ? prose : p.lines.flat();
+  const set =
+    prose.length > 0
+      ? prose.map((l) => wordLine(p, n - 1, l))
+      : p.lines.flatMap((ls, c) => ls.map((l) => wordLine(p, c, l)));
   // Of its lines, not of its tallest: one bigger word is no measure of the
   // others, and Word applies a multiple to each line's own height.
   const natural = pick(
@@ -1137,7 +1212,6 @@ function lineSpacing(
   let count = 1;
   let line = 240;
   let lineRule: DocxPlacement["lineRule"] = "auto";
-  const prose = p.cells.length === 1 ? p.lines[0]! : [];
   if (prose.length > 1) {
     const steps = prose
       .slice(1)
@@ -1430,7 +1504,7 @@ export function placePage(
   // The page's first paragraph, nobody's text, is one point tall.
   const running = items.flatMap((item, k) =>
     item.kind === "text" &&
-    (measured.paragraphs[item.index]!.lines[0]?.length ?? 0) > 1
+    (measured.paragraphs[item.index]!.lines.at(-1)?.length ?? 0) > 1
       ? [spacing[k]!.above + spacing[k]!.below]
       : [],
   );
