@@ -90,7 +90,7 @@ const content: ToolContent = {
     },
     {
       q: "What do CR and DR become?",
-      a: "When every amount in a balance or amount column carries CR or DR, a DR amount becomes a number below zero, and Excel still shows the letters. In a debit or credit column the heading already says which way the money went, so a marked amount there stays text. When Dr and Cr stand in a column of their own, the amounts stay as printed beside it, and the balance check reads the letters.",
+      a: "When every amount in a balance or amount column carries CR or DR, a DR amount becomes a number below zero, and Excel still shows the letters. A balance marked OD, for overdrawn, also becomes a number below zero, even when the other balances carry no mark. In a debit or credit column the heading already says which way the money went, so a marked amount there stays text. When Dr and Cr stand in a column of their own, the amounts stay as printed beside it, and the balance check reads the letters.",
     },
     {
       q: "How does the balance check work?",

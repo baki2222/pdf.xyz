@@ -49,6 +49,8 @@ import {
   POINT_CENTS,
   SYMBOL,
   TOTAL_LINE,
+  YEAR,
+  figureIn,
   type Bare,
 } from "./statement-shapes";
 import type {
@@ -63,6 +65,9 @@ type Kind = "date" | "amount" | "text";
 type Role = "out" | "in" | "balance" | "amount";
 
 // ───────────────────────────────── cells ────────────────────────────────────
+
+/** An overdrawn balance, whatever the other balances carry. */
+const OVERDRAWN = /\d\s?O\/?D\.?$/;
 
 /** Text that ends in an amount: two printed cells that ran together. */
 const endsInAmount = (cell: string) =>
@@ -170,7 +175,7 @@ function readAmount(
           : amount,
   );
   if (!read || !side) return read;
-  const debit = /^[ds]/i.test(side);
+  const debit = /^[dso]/i.test(side);
   const mark = `"${/\s\S+$/.test(cell.trim()) ? " " : ""}${side}"`;
   if (!debit) return { value: read.value, format: withMark(read.format, mark) };
   // The reader's own format for the negative: one section, whatever the
@@ -389,6 +394,12 @@ const isPaymentLine = ({ phrases }: PageRow) =>
   looksLikeDate(phrases[0]!.text) &&
   phrases.slice(1).some((p) => looksLikeAmount(p.text));
 
+/** A line that begins with a date, also where its text follows one space on. */
+function beginsDated({ phrases }: PageRow): boolean {
+  const words = phrases[0]?.text.split(" ") ?? [];
+  return [1, 2, 3].some((n) => looksLikeDate(words.slice(0, n).join(" ")));
+}
+
 /**
  * Beside a page's payments, another table with dates and figures is payments
  * too when its heading names money in, out or an amount, or when it stands under the
@@ -468,8 +479,9 @@ function partsOf(pages: readonly GridPage[]) {
       other.push({ pageNumber: page, rows });
     const mine = tables.filter(
       (t) =>
-        isStatement(kindsOf(t.rows)) &&
-        (!read || "carried" in t || isAlsoPayments(t, columns)),
+        ("paid" in t && t.paid) ||
+        (isStatement(kindsOf(t.rows)) &&
+          (!read || "carried" in t || isAlsoPayments(t, columns))),
     );
     if (!columns && mine[0]) {
       columns = mine[0].columns;
@@ -515,6 +527,26 @@ function partsOf(pages: readonly GridPage[]) {
       columns = cols;
       pitch = height;
     };
+    /** Whether more of the page's payments stand below line `i`. */
+    const between = (i: number) => done >= 0 && mine.some((t) => t.from > i);
+    /**
+     * A figure right where the amounts end, in a line that is no row and that
+     * no other rule counts: "204" beside a date, or among the payments.
+     */
+    const maybePaid = (line: PageRow, i: number) =>
+      !!columns &&
+      parts.length > 0 &&
+      (looksLikeDate(line.phrases[0]?.text ?? "") || between(i)) &&
+      !TOTAL_LINE.test(line.phrases[0]!.text) &&
+      !BALANCE_LINE.test(line.phrases[0]!.text) &&
+      line.phrases
+        .slice(1)
+        .some(
+          (p) =>
+            figureIn(p.text) &&
+            columns!.some((c, k) => money[k] && Math.abs(c.end - p.x1) <= 3),
+        );
+    const paidLater = (line: PageRow) => parts.length > 0 && beginsDated(line);
     /** A table with no dates, as rows of the statement's columns, or null. */
     const undatedTable = (table: PlacedTable | GridTable) => {
       const last = parts.at(-1);
@@ -585,8 +617,14 @@ function partsOf(pages: readonly GridPage[]) {
         const near = goesOn(i);
         // Above a page's own statement table stand its letterhead and sums.
         const alone = mine.length === 0 && parts.length > 0 && done < 0;
-        if (what === null || !(near || alone)) continue;
-        if (what === "misses" && !near) continue;
+        if (what === null || !(near || alone)) {
+          if (what ? between(i) : maybePaid(line, i)) leftOut++;
+          continue;
+        }
+        if (what === "misses" && !near) {
+          if (between(i) || paidLater(line)) leftOut++;
+          continue;
+        }
         const fitted = what === "fits" ? asRow(line, columns!) : null;
         if (fitted && (near || amountsIn(fitted) > 1)) row = fitted;
         else if (
@@ -627,6 +665,23 @@ interface Block {
   lastPage: number;
 }
 
+/** A line's phrases; two that stand no further apart than words are one. */
+function closePhrases({ phrases, words }: PageRow): PageRow["phrases"] {
+  const space = 0.7 * (words?.[0]?.height ?? 0);
+  const out: PageRow["phrases"][number][] = [];
+  for (const phrase of phrases) {
+    const last = out.at(-1);
+    if (last && phrase.x0 - last.x1 <= space)
+      out[out.length - 1] = {
+        ...last,
+        x1: phrase.x1,
+        text: `${last.text} ${phrase.text}`,
+      };
+    else out.push(phrase);
+  }
+  return out;
+}
+
 /**
  * What the lines above a part say about it: a section's name right above it,
  * a heading row above that which the detector left out because one row alone
@@ -642,22 +697,25 @@ function aboveOf(part: Part, repeated: ReadonlySet<string>) {
   for (const line of part.above) {
     if (y !== null && line.y - y > 2.5 * part.pitch) break;
     y = line.y;
-    const [first, ...rest] = line.phrases;
+    const [first, ...rest] = closePhrases(line);
     if (!first) continue;
     if (rest.length > 0) {
-      const row = asRow(line, columns);
+      const row: string[] | null = heading ? null : asRow(line, columns);
       if (
         row &&
         !row.some((cell) => /\d/.test(cell)) &&
         row.some((cell) => roleOf(cell))
-      )
+      ) {
         heading = row;
+        continue;
+      }
       break;
     }
+    // Over a heading stands a section's name, whatever its indent.
     // Between two parts of one page, a line that starts right of the first
     // column is a description too wide for its column, not a section's name.
     const from = columns.findIndex((c) => first.x0 < c.end);
-    if (follows && from > 0 && !title) {
+    if (follows && from > 0 && !title && !heading) {
       text.unshift(columns.map((_, c) => (c === from ? first.text : "")));
       ys.unshift(line.y);
       continue;
@@ -672,6 +730,10 @@ function aboveOf(part: Part, repeated: ReadonlySet<string>) {
   }
   return { title, heading, text, ys };
 }
+
+const isAmounts = (cells: readonly string[]) =>
+  cells.some(looksLikeAmount) ||
+  (cells.length > 0 && cells.every((cell) => bareAmount(cell)));
 
 function blocksOf(parts: readonly Part[]): Block[] {
   const seen = new Map<string, Set<number>>();
@@ -736,12 +798,12 @@ function blocksOf(parts: readonly Part[]): Block[] {
   }
   for (const block of blocks) {
     const body = block.pages.flat();
-    // A column of a few words and one amount holds amounts if its heading
-    // says so.
+    // A column of a few words and one amount, or of whole numbers, holds
+    // amounts if its heading says so.
     block.kinds = kindsOf(body).map((kind, c) =>
       kind === "text" &&
       roleOf(block.heading?.[c] ?? "") &&
-      body.some((row) => looksLikeAmount(row[c] ?? ""))
+      isAmounts(body.map((row) => row[c] ?? "").filter(holds))
         ? "amount"
         : kind,
     );
@@ -811,11 +873,34 @@ function joinPayments(block: Block): string[][] {
   const { kinds } = block;
   const has = (row: readonly string[], kind: Kind) =>
     row.some((cell, c) => kinds[c] === kind && holds(cell));
+  // "02.01." over "2026" is one date. Under a date with its year, "2026" is a
+  // word of the line it stands in.
+  const words = kinds.indexOf("text");
+  const worded = (a: readonly string[], b: readonly string[]) =>
+    b.map((cell, c) => {
+      const twice = (k: number) =>
+        kinds[k] === "date" &&
+        YEAR.test(b[k] ?? "") &&
+        /(?:19|20)\d{2}/.test(a[k] ?? "");
+      if (words >= 0 && twice(c)) return "";
+      const years = b.filter((_, k) => c === words && twice(k));
+      return [...years, cell].filter(Boolean).join(" ");
+    });
+  const join = (a: readonly string[], below: readonly string[]) => {
+    const b = worded(a, below);
+    return mergeCells(a, b).map((cell, c) =>
+      kinds[c] === "date" &&
+      YEAR.test(b[c] ?? "") &&
+      /\d[./-]$/.test(a[c] ?? "")
+        ? `${a[c]}${b[c]}`
+        : cell,
+    );
+  };
   // A value date that wraps ("01 JAN" over "2026") begins no payment.
   const dates = kinds.indexOf("date");
   const type = (row: readonly string[]) =>
-    (holds(row[dates] ?? "") ? "D" : "") + (has(row, "amount") ? "A" : "") ||
-    "T";
+    (holds(row[dates] ?? "") && !YEAR.test(row[dates]!) ? "D" : "") +
+      (has(row, "amount") ? "A" : "") || "T";
   // One letter a row: P a whole payment, D a date with no amount, A an amount
   // with no date, T text alone.
   const shape = block.pages.map((rows) =>
@@ -832,7 +917,7 @@ function joinPayments(block: Block): string[][] {
         );
       rows.forEach((row, i) => {
         if (close[p]![i] && !alone(row) && !alone(rows[i - 1]!))
-          out.push(mergeCells(out.pop()!, row));
+          out.push(join(out.pop()!, row));
         else out.push(row);
       });
       return out;
@@ -851,7 +936,7 @@ function joinPayments(block: Block): string[][] {
         if (letters[i] === "D") to++;
         while (letters[to] === "T") to++;
         if (to > i && letters[to] === "A")
-          out.push(rows.slice(i, ++to).reduce(mergeCells));
+          out.push(rows.slice(i, ++to).reduce(join));
         else out.push(...rows.slice(i, (to = Math.max(to, i + 1))));
         i = to;
       }
@@ -866,7 +951,7 @@ function joinPayments(block: Block): string[][] {
       } else if (row.some((c) => PAGE_TURN.test(c))) {
         out.push(row);
         open = false;
-      } else if (open) out.push(mergeCells(out.pop()!, row));
+      } else if (open) out.push(join(out.pop()!, row));
       else out.push(row);
     });
     return out;
@@ -1139,7 +1224,11 @@ function sheetOf(pages: readonly GridPage[]): StatementSheet | null {
           kinds[c] === "date"
             ? readDate(text, evidence)
             : kinds[c] === "amount"
-              ? readAmount(text, evidence, sided[c]!)
+              ? readAmount(
+                  text,
+                  evidence,
+                  sided[c]! || (roles[c] === "balance" && OVERDRAWN.test(text)),
+                )
               : null;
         // "Total deposits" under the dates is no date, and a dash no amount.
         if (!number && /\d/.test(text)) {

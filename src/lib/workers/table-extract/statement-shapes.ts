@@ -7,7 +7,7 @@
 export const SYMBOL = "[$£€¥₹৳]";
 const SPACES = /[\u00A0\u202F\u2009]/g;
 /** A mark after an amount that says which side it is on. */
-const SIDE = /^(.*\d)(\s?)(CR|DR|Cr|Dr|cr|dr|C|D|H|S)\.?$/;
+const SIDE = /^(.*\d)(\s?)(CR|DR|Cr|Dr|cr|dr|OD|O\/D|C|D|H|S)\.?$/;
 /** A plus after an amount: `1.950,00+`. It changes nothing. */
 const PLUS = /^(.*\d)\s?\+$/;
 /** Two decimals after a comma can be nothing but cents: `1.234,56`, `19,99`. */
@@ -54,6 +54,27 @@ export function looksLikeAmount(cell: string): boolean {
       /^\d{1,3}(?:[.,]\d{3})+$/.test(bare.digits))
   );
 }
+
+/**
+ * One figure and at most a few signs around it that are not part of an amount
+ * as this module reads it: "204.1", "287.23*", "Rs.204.13", "204.13 GBP".
+ * `after` counts the signs behind it. A code ("ABC-12", "A/C 1234") is none,
+ * nor is a word with a whole number ("REF 4455").
+ */
+export function figureIn(
+  cell: string,
+): { cents: boolean; after: number } | null {
+  const text = cell.replace(SPACES, " ").trim();
+  const m = /^([^\d/]{0,5})(\d(?:[\d.,'’ ]*\d)?)([^\d%]{0,5})$/.exec(text);
+  if (!m) return null;
+  const [, before, figure, after] = m as unknown as string[];
+  const cents = /[.,]\d{1,3}$/.test(figure!);
+  if (!cents && /\p{L}/u.test(before! + after!)) return null;
+  return { cents, after: after!.trim().length };
+}
+
+/** The year of a date, printed under it. */
+export const YEAR = /^(?:19|20)\d{2}$/;
 
 const MONTH = "(?:jan|feb|m[aä]r|apr|ma[iy]|jun|jul|aug|sep|o[ck]t|nov|de[cz])";
 const DATE_SHAPES = [

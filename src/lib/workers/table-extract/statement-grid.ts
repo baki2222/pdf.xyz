@@ -33,10 +33,12 @@ import {
 } from "./detect";
 import {
   BALANCE_LINE,
+  figureIn,
   looksLikeAmount,
   looksLikeDate,
   NIL,
   TOTAL_LINE,
+  YEAR,
 } from "./statement-shapes";
 
 type Kind = "date" | "amount" | "text";
@@ -60,6 +62,8 @@ export interface GridTable extends PlacedTable {
   carried: boolean;
   /** How far apart its page prints two payments, in points. */
   pitch: number;
+  /** One of its rows has a date and something in a column of amounts. */
+  paid: boolean;
 }
 
 export interface GridPage extends PageTables {
@@ -75,6 +79,8 @@ const CLOSE_SPACES = 1.25;
 const EDGE = 2;
 /** A line of text this many line heights under a payment is not part of it. */
 const WRAP_HEIGHTS = 2.2;
+/** Under a page's last payment, a line from the left edge must be closer. */
+const FOOT_HEIGHTS = 1.7;
 /** A gap this many row pitches wide ends the statement's table. */
 const END_PITCHES = 3;
 /** A heading row stands at most this many lines above the first date. */
@@ -205,6 +211,67 @@ function cutLeadingAmounts(
     row.flatMap((cell) => {
       const parts = cut(cell);
       return stands(parts[1]) ? parts : [cell];
+    }),
+  );
+}
+
+/**
+ * Amounts that are not printed like the others: "204" or "204.1" among
+ * "204.13", "287.23*", "131.82 OD". Alone they could be anything. What tells
+ * is the place: they end where amounts of the page end, or of the page before.
+ * A whole number needs a date or "Carried forward" beside it, or a page number and the "4455" of a
+ * reference would be amounts. On a page that prints a date once for several
+ * payments any text will do, but not where a page's balances end: a figure
+ * there alone is no payment.
+ */
+function withOddAmounts(
+  rows: readonly (readonly Cell[])[],
+  before: readonly GridColumn[] | null,
+): (readonly Cell[])[] {
+  const ends = new Set(
+    [
+      ...rows.flat().filter((c) => c.kind === "amount" && !c.nil),
+      ...(before ?? []).filter((c) => c.kind === "amount"),
+    ].map((c) => Math.round(c.end)),
+  );
+  const last = Math.max(0, ...ends);
+  const balances = rows.some(
+    (row) => row.filter((c) => c.kind === "amount" && !c.nil).length > 1,
+  );
+  const left = Math.max(
+    0,
+    ...rows.flatMap((row) => (row[0]?.kind === "date" ? [row[0].start] : [])),
+  );
+  const undated = rows.some(
+    (row) =>
+      row[0]?.kind === "text" &&
+      row[0].start > left + 4 * EDGE &&
+      !TOTAL_LINE.test(row[0].text) &&
+      !BALANCE_LINE.test(row[0].text) &&
+      row.some((c) => c.kind === "amount" && !c.nil),
+  );
+  return rows.map((row) =>
+    row.map((cell, i) => {
+      const beside =
+        i > 0 &&
+        (row[0]!.kind === "date" ||
+          BALANCE_LINE.test(row[0]!.text) ||
+          (undated && !(balances && cell.end > last - 2 * EDGE)));
+      const figure = cell.kind === "text" ? figureIn(cell.text) : null;
+      // "N/C" beside a date, in the column that the page before has there.
+      if (
+        i > 1 &&
+        cell.kind === "text" &&
+        row[0]!.kind === "date" &&
+        endsUnder(before ?? [], cell) >= 0
+      )
+        return { ...cell, kind: "amount" as const };
+      if (!figure || (!figure.cents && !beside)) return cell;
+      // A mark can hang over the edge that the figures end at.
+      const over = 0.7 * (cell.words[0]!.height || 10) * figure.after + EDGE;
+      for (let e = Math.floor(cell.end - over); e <= cell.end + EDGE; e++)
+        if (ends.has(e)) return { ...cell, kind: "amount" as const };
+      return cell;
     }),
   );
 }
@@ -362,10 +429,12 @@ function columnsOf(
     typed.some(
       (c) => cell.start >= c.start - EDGE && cell.start < c.end - EDGE,
     );
+  // "Pending" or "N/C" where the amounts end is in their column.
+  const flush = (cell: Span) => endsUnder(typed, cell) >= 0;
   const spans = [
     ...rows
       .flat()
-      .filter((c) => c.kind === "text" && !within(c))
+      .filter((c) => c.kind === "text" && !within(c) && !flush(c))
       .map((c) => clipped(c, typed)),
   ];
   const text = clusters(spans).filter(
@@ -412,6 +481,16 @@ const touches = (columns: readonly Span[], cell: Span) => {
   return to > from;
 };
 
+/** The amount column whose right edge a short text ends at, or -1. */
+const endsUnder = (columns: readonly GridColumn[], cell: Span): number =>
+  columns.findIndex(
+    (c, i) =>
+      c.kind === "amount" &&
+      Math.abs(c.end - cell.end) <= EDGE &&
+      cell.end - cell.start <= 2 * (c.end - c.start) &&
+      cell.start >= (columns[i - 1]?.end ?? -Infinity) - EDGE,
+  );
+
 /** The column a cell belongs to, or -1. */
 function columnOf(columns: readonly GridColumn[], cell: Cell): number {
   const [from, to] = range(columns, cell);
@@ -427,7 +506,8 @@ function columnOf(columns: readonly GridColumn[], cell: Cell): number {
       )
         return i;
   // Text runs over to the right only: its own column is where it starts.
-  return from < to && cell.start >= columns[from]!.start - EDGE ? from : -1;
+  if (from < to && cell.start >= columns[from]!.start - EDGE) return from;
+  return cell.kind === "text" ? endsUnder(columns, cell) : -1;
 }
 
 /** The column a heading's label names: the one it stands over most. */
@@ -446,32 +526,128 @@ function labelled(columns: readonly GridColumn[], label: Span): number {
   return best;
 }
 
-type Row = { cells: string[]; kind: "heading" | "typed" | "text" };
+interface Row {
+  cells: string[];
+  kind: "heading" | "typed" | "text";
+  /** It has a date, and something under the amounts. */
+  paid?: boolean;
+  /** A text line that begins under the first column, like a page's foot. */
+  foot?: boolean;
+  /** One phrase from the first column on: a section's name, or a second line. */
+  name?: boolean;
+}
 
-/** A printed line as a row of these columns; null when it is not one. */
+/**
+ * "10:42 UTR 6001" under a date and its description, one space apart: two
+ * cells, where a word starts right under the descriptions. A section's name
+ * has no figure in its first words.
+ */
+function cutUnderDate(
+  cell: Cell,
+  columns: readonly GridColumn[],
+): readonly Cell[] {
+  const text = columns[1];
+  if (columns[0]?.kind !== "date" || text?.kind !== "text") return [cell];
+  const n = cell.words.findIndex((w) => Math.abs(w.x - text.start) <= EDGE);
+  const head = cell.words.slice(0, Math.max(n, 0));
+  return /\d/.test(textOf(head))
+    ? [cellOf(head), cellOf(cell.words.slice(n))]
+    : [cell];
+}
+
+/** The column of the descriptions: the widest that holds text. */
+function widestText(columns: readonly GridColumn[]): number {
+  const width = (i: number) =>
+    columns[i] ? columns[i].end - columns[i].start : -1;
+  return columns.reduce(
+    (best, c, i) => (c.kind === "text" && width(i) > width(best) ? i : best),
+    -1,
+  );
+}
+
+/**
+ * A printed line as a row of these columns; null when it is not one.
+ *
+ * What does not fit a column is not a reason to leave the line out: until
+ * 2026-12-26 it was, and a payment of "204", or the reference printed beside a
+ * time under the date, left the sheet without a word. A payment keeps such a
+ * cell in the column it stands in, as text. A line of text under a payment
+ * joins its cells to the description, except a year under a date.
+ */
 function rowOf(
-  line: readonly Cell[],
+  printed: readonly Cell[],
   columns: readonly GridColumn[],
 ): Row | null {
+  const line =
+    printed.length === 1 ? cutUnderDate(printed[0]!, columns) : printed;
   const cells = columns.map(() => "");
-  let typed = false;
-  for (const cell of line) {
-    const c = columnOf(columns, cell);
-    if (c < 0) return null;
-    const column = columns[c]!;
-    if (column.kind !== "text" && cells[c]) return null;
-    if (column.kind === "amount" && cell.kind !== "amount") return null;
-    if (column.kind !== "text" && column.kind === cell.kind) typed = true;
+  const at = line.map((cell) => columnOf(columns, cell));
+  const typed = line.some(
+    (cell, i) => cell.kind !== "text" && columns[at[i]!]?.kind === cell.kind,
+  );
+  const dated = line.some(
+    (cell, i) => cell.kind === "date" && columns[at[i]!]?.kind === "date",
+  );
+  const put = (c: number, cell: Cell) => {
     cells[c] = cells[c] ? `${cells[c]} ${cell.text}` : cell.text;
+  };
+  if (!typed) {
+    // A heading's words, or one line over the first column: a section's name.
+    const kinds = at.map((c) => columns[c]?.kind);
+    if (
+      isHeadingLine(line) &&
+      kinds.includes("date") &&
+      kinds.includes("amount")
+    )
+      return null;
+    // Cut close beside its date, a description's next line starts in the dates.
+    if (line.length === 1 && at[0]! <= 0) {
+      const text = columns.findIndex((c) => c.kind === "text");
+      if (text !== 1 || line[0]!.start < columns[1]!.start - 4 * EDGE) {
+        const c = widestText(columns);
+        if (c < 0 || !/\d/.test(line[0]!.text)) return null;
+        put(c, line[0]!);
+        return { cells, kind: "text", name: true };
+      }
+      at[0] = 1;
+    }
+    // One word under the amounts ("Carried over") is the page's.
+    if (line.length === 1 && kinds[0] !== "text" && !/\d/.test(line[0]!.text))
+      return null;
   }
-  // Text under the dates is a label only beside an amount ("Total deposits").
-  const label = columns.findIndex((c) => c.kind === "date");
-  if (!typed)
-    return line.every((cell) => columnOf(columns, cell) > 0) &&
-      (label < 0 || !cells[label])
-      ? { cells, kind: "text" }
-      : null;
-  return { cells, kind: "typed" };
+  const own = at.find((c) => columns[c]?.kind === "text");
+  for (const [i, cell] of line.entries()) {
+    const c = at[i]!;
+    const column = columns[c];
+    if (column?.kind === "text") {
+      put(c, cell);
+      continue;
+    }
+    const fits = column && column.kind === cell.kind;
+    // Text under the dates of a payment is a label ("Total deposits"); text
+    // under the amounts beside a date stands for an amount ("N/C").
+    const kept =
+      typed &&
+      column &&
+      (column.kind === "date" || (dated && !/\d ?%/.test(cell.text)));
+    const year = column?.kind === "date" && YEAR.test(cell.text);
+    if ((fits || kept || year) && !cells[c]) {
+      put(c, cell);
+      continue;
+    }
+    const text = own ?? widestText(columns);
+    // A rate ("4.50%") under the amounts: the line is of another table.
+    const rate = column?.kind === "amount" && /\d ?%/.test(cell.text);
+    if (cell.kind === "amount" || rate || text < 0) return null;
+    put(text, cell);
+  }
+  // Years alone say nothing.
+  if (!typed && !columns.some((c, i) => c.kind === "text" && cells[i]))
+    return null;
+  const paid =
+    dated && columns.some((c, i) => c.kind === "amount" && !!cells[i]);
+  const foot = !typed && line.length > 1 && at[0] === 0;
+  return { cells, kind: typed ? "typed" : "text", paid, foot };
 }
 
 function headingOf(
@@ -655,7 +831,7 @@ function readPage(
     null,
   );
   if (dates) cells = cells.map((row) => cutLeadingDate(row, dates));
-  cells = cutLeadingAmounts(cells);
+  cells = withOddAmounts(cutLeadingAmounts(cells), before);
   const dated = (row: readonly Cell[]) =>
     !!dates && row[0]?.kind === "date" && overlap(row[0], dates) > 0;
   const paid = (row: readonly Cell[]) =>
@@ -707,13 +883,39 @@ function readPage(
     }
   // Another heading, over amounts of its own, begins another table: rates,
   // or fees. The same heading again is the same table, after a section.
-  const labelsOf = (row: readonly Cell[]) => row.map((c) => c.text).join("|");
+  const labelsOf = (row: readonly Cell[]) => row.map((c) => c.text).join(" ");
   const names = heading < 0 ? "" : labelsOf(cells[heading]!);
+  // Two words under a payment ("CARD | via app") are no heading, when the next
+  // payment stands right under them in the same places.
+  const ends = cells
+    .slice(first)
+    .find((row) => dated(row) && paid(row))
+    ?.filter((c) => c.kind === "amount");
+  const step = middle(
+    lines.slice(first + 1).map((line, i) => lines[first + i]!.y - line.y),
+  );
+  const isUnderPayment = (i: number): boolean => {
+    const next = cells[i + 1];
+    return (
+      !!next &&
+      cells[i]!.length === 2 &&
+      lines[i - 1]!.y - lines[i]!.y <= 1.2 * step &&
+      lines[i]!.y - lines[i + 1]!.y <= 1.2 * step &&
+      typedRow(cells[i - 1]!) &&
+      dated(next) &&
+      next.some(
+        (c) =>
+          c.kind === "amount" &&
+          ends?.some((e) => Math.abs(e.end - c.end) <= EDGE),
+      )
+    );
+  };
   const other = cells.findIndex(
     (row, i) =>
       i > first &&
       isHeadingLine(row) &&
       labelsOf(row) !== names &&
+      !isUnderPayment(i) &&
       !!cells[i + 1]?.some(
         (c, k) =>
           k > 0 &&
@@ -818,6 +1020,20 @@ function readPage(
       rows[i] = more;
     }
   }
+  // The same heading further down the page begins the next section or account.
+  if (heading >= 0) {
+    const texts = cells.map(labelsOf);
+    let last = heading;
+    while (rows[last + 1]?.kind === "heading") last++;
+    for (let i = first + 1; i < end; i++)
+      for (let n = last; n >= heading; n--)
+        if (
+          texts[i + n - last] === texts[n] &&
+          (n === last || rows[i]?.kind === "heading")
+        )
+          rows[i + n - last] = rows[n]!;
+        else break;
+  }
   // One line with a date and an amount is a letter's, not a statement's.
   if (
     !before &&
@@ -854,7 +1070,7 @@ function readPage(
     rows: rows.map(
       (row) =>
         row && {
-          kind: row.kind,
+          ...row,
           cells: before.map((_, b) =>
             row.cells.filter((cell, i) => cell && at[i] === b).join(" "),
           ),
@@ -896,8 +1112,9 @@ const isAlone = (rows: readonly (Row | null)[]) =>
 /** The page with its statement's tables in these columns; null for none. */
 function laidOut(
   page: PageTables,
-  { columns, carried, dated, rows }: Reading,
+  { columns, carried, dated, rows: read }: Reading,
 ): GridPage | null {
+  let rows = read;
   const { lines } = page;
   const heights = lines.map((l) => l.words?.[0]?.height ?? 10);
   const typedAt = rows.flatMap((r, i) => (r?.kind === "typed" ? [i] : []));
@@ -906,6 +1123,36 @@ function laidOut(
     middle(
       typedAt.slice(1).map((at, i) => lines[typedAt[i]!]!.y - lines[at]!.y),
     ) || 1.5 * heights[typedAt[0]!]!;
+  // "Overdraft limit 500.00" a little below the payments is not one of them.
+  const date = columns.findIndex((c) => c.kind === "date");
+  rows = rows.map((row, i) => {
+    const label = date < 0 ? "" : row?.cells[date];
+    return row?.kind === "typed" &&
+      i > 0 &&
+      lines[i - 1]!.y - lines[i]!.y > 1.2 * pitch &&
+      label &&
+      !looksLikeDate(label) &&
+      !TOTAL_LINE.test(label) &&
+      !BALANCE_LINE.test(label) &&
+      row.cells.filter(looksLikeAmount).length === 1
+      ? null
+      : row;
+  });
+  // One phrase with a figure, from the left edge on: "10:42 ref 6001" printed
+  // closer to the payment above it than to what is below, or a section's name.
+  // Under the last payment it could be the page's foot, unless others had one.
+  let named = false;
+  const typedLast = rows.map((row) => row?.kind).lastIndexOf("typed");
+  rows = rows.map((row, i) => {
+    if (!row?.name) return row;
+    const above = i > 0 ? lines[i - 1]!.y - lines[i]!.y : Infinity;
+    const under =
+      !!rows[i - 1] &&
+      above <= FOOT_HEIGHTS * heights[i]! &&
+      (i > typedLast ? named : above < 0.8 * (lines[i]!.y - lines[i + 1]!.y));
+    named ||= under;
+    return under ? row : null;
+  });
   // Runs of rows that follow each other, less text at either end that
   // stands apart from its payment.
   const runs: number[][] = [];
@@ -915,9 +1162,12 @@ function laidOut(
     const gap = i > 0 ? lines[i - 1]!.y - lines[i]!.y : 0;
     const near =
       run?.at(-1) === i - 1 &&
+      !(row.kind === "heading" && rows[i - 1]!.kind !== "heading") &&
       gap <=
         (row.kind === "text"
-          ? Math.max(WRAP_HEIGHTS * heights[i]!, 1.2 * pitch)
+          ? row.foot && i > typedAt.at(-1)!
+            ? FOOT_HEIGHTS * heights[i]!
+            : Math.max(WRAP_HEIGHTS * heights[i]!, 1.2 * pitch)
           : Math.max(END_PITCHES * pitch, WRAP_HEIGHTS * heights[i]!));
     if (near) run!.push(i);
     else runs.push([i]);
@@ -945,6 +1195,7 @@ function laidOut(
     to: run.at(-1)!,
     carried,
     pitch,
+    paid: run.some((i) => rows[i]!.paid),
   }));
   let from = 0;
   for (const run of [...kept, [lines.length]]) {
