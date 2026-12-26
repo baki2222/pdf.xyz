@@ -320,7 +320,8 @@ describe("text-drawing call sites", () => {
     // start-up proof's page of paragraphs through embedDrawingFont, and
     // src/tests/word-placement-fixtures.ts, the pages its tests measure. Real
     // members, not a widened scan.
-    expect(drawing.length).toBeLessThan(66);
+    // 66 since the same day with its reading-order-probe.ts, the same way.
+    expect(drawing.length).toBeLessThan(67);
   });
 
   it("finds the modules that are known to draw text", () => {

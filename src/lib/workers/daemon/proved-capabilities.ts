@@ -85,6 +85,7 @@ import {
   provesDocxTableWraps,
   provesDocxTextTables,
   provesDocxParagraphLayout,
+  provesDocxReadingOrder,
   provesDocxTextTablesLoose,
   provesDocxTypefaces,
   provesPptxCommonSlideSize,
@@ -338,6 +339,12 @@ export const PROVED_CAPABILITIES = defineProvers({
   // the executor on the image's own extractor and page reader.
   docxParagraphLayout: {
     prove: (env) => provesDocxParagraphLayout(isolatedPdfOfficeExportDeps(env)),
+    parse: bool,
+  },
+  // The same day: clauses with their numbers, an address and two columns
+  // between a title and a caption, in the order a person reads them.
+  docxReadingOrder: {
+    prove: (env) => provesDocxReadingOrder(isolatedPdfOfficeExportDeps(env)),
     parse: bool,
   },
   // 2026-12-23: PDF to Excel and Extract Tables jobs read in a process of

@@ -257,6 +257,7 @@ function heartbeat(malwareScan: boolean): WorkerHeartbeat {
       docxTextTables: true,
       docxTextTablesLoose: true,
       docxParagraphLayout: true,
+      docxReadingOrder: true,
       isolatedReading: true,
       isolatedEditing: true,
       epubAnchorLinks: true,

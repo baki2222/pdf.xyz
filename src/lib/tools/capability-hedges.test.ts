@@ -844,6 +844,13 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     subject: /\bits indent, its alignment\b|\bindents and alignment\b/i,
     catalogueCopy: true,
   },
+  docxReadingOrder: {
+    // Added 2026-12-26 with the key. The FAQ's sentence about what stands on
+    // one line and which lines stay apart. TRUE: stated with no hedge (the
+    // publish workflow ships the worker image with the page).
+    subject: /\ba clause['’]s number\b/i,
+    catalogueCopy: true,
+  },
 };
 
 /* ------------------------------------------------------------------ *

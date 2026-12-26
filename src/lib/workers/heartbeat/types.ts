@@ -773,6 +773,18 @@ export interface HeartbeatCapabilities {
    */
   readonly docxParagraphLayout: boolean;
   /**
+   * This image's PDF to Word reads a page in its writer's order: columns to
+   * their end, a clause's number or a form's label on the line of its text,
+   * the lines of an address apart (wave 10, 2026-12-26,
+   * `pdf-text/page-order.ts`, `pdf-text/ended-lines.ts`).
+   *
+   * PROVEN AT START-UP (`pdf-office-export/capability.ts`,
+   * `provesDocxReadingOrder`): two generated pages through the executor's
+   * order on `isolatedPdfOfficeExportDeps(env)`; true only when the .docx has
+   * exactly their paragraphs in their order. The absence parses as `false`.
+   */
+  readonly docxReadingOrder: boolean;
+  /**
    * This image reads a visitor's PDF for PDF to Word, Excel, PowerPoint and
    * Extract Tables in a process of its own, which it ends at a time or a
    * memory limit (`../isolate/runner`). An older image reads it on the

@@ -50,6 +50,7 @@ const CAPS: HeartbeatCapabilities = {
   docxTextTables: true,
   docxTextTablesLoose: true,
   docxParagraphLayout: true,
+  docxReadingOrder: true,
   isolatedReading: true,
   isolatedEditing: true,
   epubAnchorLinks: true,

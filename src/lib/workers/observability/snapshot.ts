@@ -589,6 +589,14 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "PDF to Word gives each paragraph the page's margins and its own indent, alignment, tab stops and space above, instead of starting every one at the left",
     proves: provenByFlag,
   },
+  docxReadingOrder: {
+    label: "PDF to Word's reading order",
+    promise:
+      // 2026-12-26. The page says so; an image that reads false here writes a
+      // contract's numbers before its clauses, and an address on one line.
+      "PDF to Word keeps a clause's number or a form's label on the line of its text, an address on its own lines, and reads columns between a title and a caption to their end",
+    proves: provenByFlag,
+  },
   isolatedReading: {
     label: "PDF reading in a process of its own",
     promise:
