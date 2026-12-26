@@ -554,6 +554,27 @@ describe("the file", () => {
     });
   });
 
+  it("the CSV writes an amount it has read as printed, and no formula", async () => {
+    const done = await run(
+      [
+        page([
+          HEAD,
+          ["15.01.2026", "MIETE", "-250,00", "", "750,00"],
+          ["16.01.2026", '=HYPERLINK("x")', "", "+1.250,00", "2.000,00"],
+          ["17.01.2026", "@KIOSK", "-1,00", "", "1.999,00"],
+        ]),
+      ],
+      true,
+    );
+    if (!done.ok) throw new Error(done.kind);
+    const zip = await JSZip.loadAsync(done.output);
+    const csv = parseCsvGrid(await zip.file("tables.csv")!.async("string"));
+    expect(csv[1]).toEqual(["15.01.2026", "MIETE", "-250,00", "", "750,00"]);
+    expect(csv[2]![3]).toBe("+1.250,00");
+    // The control: text that could run stays neutralised.
+    expect([csv[2]![1], csv[3]![1]]).toEqual(['\'=HYPERLINK("x")', "'@KIOSK"]);
+  });
+
   it("fails with its own reason when no table is a statement", async () => {
     const pages = [
       page([
@@ -568,5 +589,382 @@ describe("the file", () => {
     });
     // The control: the same pages without the setting give a file.
     expect(await run(pages, false)).toMatchObject({ ok: true });
+  });
+});
+
+/*
+ * What two readers of this module found on statements of their own
+ * (2026-12-26): payments that went to the wrong column or left the sheet
+ * without a word, and a card that then said the payments match.
+ */
+describe("a page that begins with the rest of a payment", () => {
+  const SIX = ["Date", "Type", "Description", "Paid out", "Paid in", "Balance"];
+  const grid = { edges: [40, 120, 200, 400, 480, 560], right: [3, 4, 5] };
+  const first = page(
+    [
+      SIX,
+      ["01 Jan 2026", "", "Opening balance", "", "", "900.00"],
+      ["02 Jan 2026", "Card", "SHOP ONE", "100.00", "", "800.00"],
+      ["03 Jan 2026", "Card", "SHOP TWO", "50.00", "", "750.00"],
+    ],
+    grid,
+  );
+  const second = (top: string[]) =>
+    page(
+      [
+        top,
+        ["04 Jan 2026", "Card", "REFUND", "", "25.00", "775.00"],
+        ["05 Jan 2026", "Card", "GIFT", "", "25.00", "800.00"],
+      ],
+      { ...grid, pageNumber: 2 },
+    );
+
+  it("keeps its amounts under the columns of the page before", () => {
+    const sheet = read([first, second(["", "Payment", "LEEDS GB"])])!;
+    expect(texts(sheet).slice(4)).toEqual([
+      ["", "Payment", "LEEDS GB", "", "", ""],
+      ["04 Jan 2026", "Card", "REFUND", "", "25.00", "775.00"],
+      ["05 Jan 2026", "Card", "GIFT", "", "25.00", "800.00"],
+    ]);
+    expect(sheet.found).toMatchObject({ payments: 4, balanceChecked: 4 });
+  });
+
+  it("control: a heading row in another language is still a heading", () => {
+    const sheet = read([
+      first,
+      second(["Data", "Typ", "Opis", "Wyplaty", "Wplaty", "Stan"]),
+    ])!;
+    expect(texts(sheet)[4]).toEqual([]);
+    expect(texts(sheet)[5]![0]).toBe("Data");
+    // Its columns say nothing this module knows: counted, and not checked.
+    expect(sheet.found).toMatchObject({ payments: 4, balanceChecked: 2 });
+  });
+});
+
+describe("payments with no date of their own", () => {
+  const top = page([
+    HEAD,
+    ["01 Jan 2026", "Opening balance", "", "", "1000.00"],
+    ["02 Jan 2026", "RENT", "500.00", "", "500.00"],
+    ["", "SHOP", "20.00", "", "480.00"],
+  ]);
+  const next = (...rows: string[][]) =>
+    page(["Example Bank account 0417", "", ...rows], { pageNumber: 2 });
+
+  it("a whole page of them goes on from the page before", () => {
+    const sheet = read([
+      top,
+      next(
+        ["", "BUS", "5.00", "", "475.00"],
+        ["", "TRAM", "5.00", "", "470.00"],
+      ),
+    ])!;
+    expect(
+      texts(sheet)
+        .slice(-2)
+        .map((r) => r[1]),
+    ).toEqual(["BUS", "TRAM"]);
+    expect(sheet.found).toMatchObject({
+      payments: 4,
+      balanceChecked: 4,
+      otherTables: 0,
+    });
+  });
+
+  it("so does one alone on a page, with its balance", () => {
+    const sheet = read([top, next(["", "BUS", "5.00", "", "475.00"])])!;
+    expect(sheet.found).toMatchObject({ payments: 3, linesLeftOut: 0 });
+  });
+
+  it("one alone on a page with one amount is counted, not guessed", () => {
+    const sheet = read([top, next(["", "BUS", "5.00"])])!;
+    expect(sheet.found).toMatchObject({ payments: 2, linesLeftOut: 1 });
+    // The control: words and a balance line of the bank are no payment.
+    const words = read([top, next(["", "Closing balance", "480.00"])])!;
+    expect(words.found.linesLeftOut).toBe(0);
+  });
+
+  it("a fee under its section's name is a row under that name", () => {
+    const sheet = one(
+      ["01 Jan 2026", "SHOP", "10.00"],
+      ["02 Jan 2026", "CAFE", "10.00"],
+      "Fees",
+      ["", "LATE FEE", "12.00"],
+      "Interest",
+      ["", "INTEREST CHARGED", "3.40"],
+    )!;
+    expect(texts(sheet).filter((r) => r.length === 1)).toEqual([
+      ["Fees"],
+      ["Interest"],
+    ]);
+    expect(value(sheet, "3.40")).toBe("3.40");
+    expect(sheet.found.payments).toBe(4);
+  });
+
+  it("control: a table of rates or limits is not taken for payments", () => {
+    const limits = next(
+      ["Credit limit", "", "5,000.00"],
+      ["Available credit", "", "4,200.00"],
+    );
+    const rates = next(["", "Purchases", "1.20"], ["", "Cash", "2.40"]);
+    for (const other of [limits, rates])
+      expect(read([top, other])!.found).toMatchObject({
+        payments: 2,
+        otherTables: 1,
+      });
+    // Right under the payments too: its labels start at the margin.
+    const under = (name: string, ...rows: string[][]) =>
+      one(
+        ["01 Jan 2026", "SHOP", "10.00"],
+        ["02 Jan 2026", "CAFE", "10.00"],
+        name,
+        ...rows,
+      )!.found;
+    const kept = { payments: 2, otherTables: 1 };
+    expect(
+      under(
+        "Limits",
+        ["Credit limit", "", "5,000.00"],
+        ["Available", "", "4,200.00"],
+      ),
+    ).toMatchObject(kept);
+    expect(
+      under(
+        "Rates",
+        ["Purchases", "Standard", "1.20"],
+        ["Cash", "Standard", "2.40"],
+      ),
+    ).toMatchObject(kept);
+  });
+});
+
+describe("cells that are no amount, and amounts in odd company", () => {
+  it("a dash in an empty cell is not an amount, and does not make text of the one beside it", () => {
+    const sheet = one(
+      ["01 Jan 2026", "Opening balance", "-", "-", "1000.00"],
+      ["02 Jan 2026", "RENT", "500.00", "-", "500.00"],
+      ["03 Jan 2026", "SHOP", "20.00", "\u2013", "480.00"],
+      ["04 Jan 2026", "BUS", "5.00", "-", "475.00"],
+      ["05 Jan 2026", "PAY", "-", "1950.00", "2425.00"],
+    )!;
+    expect(value(sheet, "1950.00")).toBe("1950.00");
+    expect(sheet.found).toMatchObject({
+      payments: 4,
+      amountsAsText: 0,
+      balanceChecked: 4,
+      balanceWrong: 0,
+    });
+  });
+
+  it("an en dash before the figures is a minus", () => {
+    const sheet = one(
+      ["01 Jan 2026", "SHOP", "\u20139.50"],
+      ["02 Jan 2026", "CAFE", "\u2013 4.50"],
+      ["03 Jan 2026", "BUS", "\u2013$2.00"],
+    );
+    expect(value(sheet, "\u20139.50")).toBe("-9.50");
+    expect(value(sheet, "\u2013 4.50")).toBe("-4.50");
+    expect(value(sheet, "\u2013$2.00")).toBe("-2.00");
+  });
+
+  it("an amount that ran into its description is a payment left as text", () => {
+    const sheet = one(
+      ["01 Jan 2026", "Opening balance", "", "", "100.00"],
+      ["02 Jan 2026", "SHOP", "10.00", "", "90.00"],
+      ["03 Jan 2026", "CAFE 5.00", "", "", "85.00"],
+      ["04 Jan 2026", "BUS", "5.00", "", "80.00"],
+    )!;
+    expect(sheet.found).toMatchObject({
+      payments: 3,
+      amountsAsText: 1,
+      balanceChecked: 2,
+      balanceWrong: 0,
+    });
+  });
+
+  it("a balance that changes on a dated row with no amount is wrong", () => {
+    const rows = (balance: string) =>
+      one(
+        ["01 Jan 2026", "Opening balance", "", "", "100.00"],
+        ["02 Jan 2026", "SHOP", "10.00", "", "90.00"],
+        ["03 Jan 2026", "CAFE", "", "", balance],
+        ["04 Jan 2026", "BUS", "5.00", "", (+balance - 5).toFixed(2)],
+      )!.found.balanceWrongRows;
+    expect(rows("85.00")).toEqual([4]);
+    // The control: a note that moves nothing.
+    expect(rows("90.00")).toEqual([]);
+  });
+
+  it("a heading over two or three lines in one column is one heading", () => {
+    const sheet = read([
+      page([
+        [...HEAD.slice(0, 4), "Running"],
+        ["", "", "", "", "balance"],
+        ["01 Jan 2026", "Opening balance", "", "", "100.00"],
+        ["02 Jan 2026", "SHOP", "10.00", "", "90.00"],
+        ["03 Jan 2026", "CAFE", "5.00", "", "85.00"],
+      ]),
+    ])!;
+    expect(texts(sheet)[0]![4]).toBe("Running balance");
+    expect(sheet.found).toMatchObject({ amountsAsText: 0, balanceChecked: 2 });
+  });
+});
+
+describe("how many payments, whatever the headings and the shops are called", () => {
+  const body = [
+    ["01 Jan 2026", "Opening", "", "", "100.00"],
+    ["02 Jan 2026", "SHOP", "10.00", "", "90.00"],
+    ["03 Jan 2026", "PAY", "", "50.00", "140.00"],
+    ["04 Jan 2026", "CAFE", "4.00", "", "136.00"],
+  ];
+  const HEADINGS = [
+    ["Dr", "Cr", "Balance (Dr/Cr)"],
+    ["Out", "In", "Balance"],
+    ["\u00A3Out", "\u00A3In", "\u00A3Balance"],
+    ["Charges", "Credits", "Balance"],
+    ["Belastung", "Gutschrift", "Saldo"],
+    ["Cargos", "Abonos", "Saldo"],
+    ["Dare", "Avere", "Saldo"],
+    ["Af", "Bij", "Saldo"],
+  ];
+  it.each(HEADINGS)("%s, %s, %s: three, and checked", (...names) => {
+    const sheet = read([page([["Date", "Text", ...names], ...body])])!;
+    expect(sheet.found).toMatchObject({
+      payments: 3,
+      balanceChecked: 3,
+      balanceWrong: 0,
+    });
+  });
+
+  it("three under headings nobody knows, and under none", () => {
+    const unknown = read([
+      page([["Foo", "Bar", "Baz", "Qux", "Zap"], ...body]),
+    ]);
+    for (const sheet of [unknown, read([page(body)])])
+      expect(sheet!.found).toMatchObject({ payments: 3, balanceChecked: 0 });
+  });
+
+  it("a shop named Total or New Balance is a payment, and its next row is right", () => {
+    const sheet = one(
+      ["01 Jan 2026", "Opening balance", "", "", "100.00"],
+      ["02 Jan 2026", "TOTAL ENERGIES", "10.00", "", "90.00"],
+      ["", "TOTAL WINE", "5.00", "", "85.00"],
+      ["03 Jan 2026", "NEW BALANCE STORE", "20.00", "", "65.00"],
+      ["", "LEEDS GB"],
+      ["04 Jan 2026", "BUS", "5.00", "", "60.00"],
+    )!;
+    expect(sheet.found).toMatchObject({
+      payments: 4,
+      balanceChecked: 4,
+      balanceWrong: 0,
+    });
+    expect(texts(sheet)[4]![1]).toBe("NEW BALANCE STORE LEEDS GB");
+  });
+
+  it("nor does such a name need a balance to be counted", () => {
+    const named = (...names: string[]) =>
+      read([
+        page([
+          ["Date", "Description", "Amount"],
+          ...names.map((name, i) => [`0${i + 1} Jan 2026`, name, "10.00"]),
+        ]),
+      ])!.found.payments;
+    expect(named("TOTAL WINE", "NEW BALANCE SHOES", "CAFE")).toBe(3);
+    // The control: the bank's own words.
+    expect(named("Total", "Closing balance", "CAFE")).toBe(1);
+  });
+
+  it("a total under the dates is no payment and no date", () => {
+    const sheet = read([
+      page([
+        ["Date", "Description", "Amount"],
+        ["01 Jan 2026", "PAY", "20.00"],
+        ["02 Jan 2026", "PAY", "20.00"],
+        ["Total deposits", "", "40.00"],
+      ]),
+    ])!;
+    expect(sheet.found).toMatchObject({ payments: 2, datesAsText: 0 });
+  });
+
+  it("a line about the next page is not part of the payment above it", () => {
+    const sheet = one(
+      ["01 Jan 2026", "SHOP", "10.00", "", "90.00"],
+      ["02 Jan 2026", "CAFE", "5.00", "", "85.00"],
+      ["", "Continued on next page"],
+    )!;
+    expect(
+      texts(sheet)
+        .slice(2)
+        .map((r) => r[1]),
+    ).toEqual(["CAFE", "Continued on next page"]);
+  });
+});
+
+describe("which way the balance goes", () => {
+  /** A statement of these moves, with money out printed by `out`. */
+  const moves = (
+    list: readonly number[],
+    out: (n: number) => string,
+    owed = false,
+  ) => {
+    let balance = 1000;
+    return one(
+      ["01 Jan 2026", "Opening balance", "", "", "1000.00"],
+      ...list.map((move, i) => {
+        balance += owed ? -move : move;
+        const amount = Math.abs(move).toFixed(2);
+        return [
+          `0${i + 2} Jan 2026`,
+          `T${i}`,
+          move < 0 ? out(-move) : "",
+          move > 0 ? amount : "",
+          balance.toFixed(2),
+        ];
+      }),
+    )!.found;
+  };
+  const minus = (n: number) => `-${n.toFixed(2)}`;
+  const plain = (n: number) => n.toFixed(2);
+
+  it.each([
+    ["mostly money in", [100, 50, -20, 30, 70, -15]],
+    ["mostly money out", [-100, -50, -20, 30, -70, -15]],
+  ])("a minus printed under Money out as well, %s", (_, list) => {
+    for (const out of [minus, plain])
+      expect(moves(list, out)).toMatchObject({
+        payments: 6,
+        balanceChecked: 6,
+        balanceWrong: 0,
+      });
+  });
+
+  it("one minus among plain amounts is a payment given back", () => {
+    const sheet = one(
+      ["01 Jan 2026", "Opening balance", "", "", "100.00"],
+      ["02 Jan 2026", "SHOP", "25.00", "", "75.00"],
+      ["03 Jan 2026", "GIVEN BACK", "-5.00", "", "80.00"],
+      ["04 Jan 2026", "CAFE", "5.00", "", "75.00"],
+    )!;
+    expect(sheet.found).toMatchObject({ balanceChecked: 3, balanceWrong: 0 });
+  });
+
+  it("a balance that is owed goes up with a debit", () => {
+    expect(moves([-100, 50, -20], plain, true)).toMatchObject({
+      balanceChecked: 3,
+      balanceWrong: 0,
+    });
+  });
+
+  it("a short statement with one misread balance names its rows", () => {
+    const sheet = one(
+      ["01 Jan 2026", "Opening balance", "", "", "1000.00"],
+      ["02 Jan 2026", "RENT", "500.00", "", "500.00"],
+      ["03 Jan 2026", "SHOP", "20.00", "", "430.00"],
+      ["04 Jan 2026", "CAFE", "5.00", "", "475.00"],
+    )!;
+    expect(sheet.found).toMatchObject({
+      balanceChecked: 3,
+      balanceWrongRows: [4, 5],
+    });
   });
 });

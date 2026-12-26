@@ -49,9 +49,9 @@ export interface StatementResultMeta {
   /** Printed balances that do not follow, and their rows in the sheet. */
   balanceWrong: number;
   balanceWrongRows: number[];
-  /** Tables that are not transactions, on a sheet of their own. */
+  /** Tables not read as transactions, on a sheet of their own. */
   otherTables: number;
-  /** Printed lines with a date and an amount that no column took. */
+  /** Printed lines with an amount that are not in the sheet. */
   linesLeftOut: number;
 }
 

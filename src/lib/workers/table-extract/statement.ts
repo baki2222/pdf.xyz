@@ -32,7 +32,13 @@ import {
   MAX_BALANCE_ROWS_LISTED,
   type StatementResultMeta,
 } from "@/lib/jobs/table-extract-results";
-import type { DetectedTable, PageRow, PageTables, Span } from "./detect";
+import type {
+  DetectedTable,
+  PageRow,
+  PageTables,
+  PlacedTable,
+  Span,
+} from "./detect";
 
 type Kind = "date" | "amount" | "text";
 type Role = "out" | "in" | "balance" | "amount";
@@ -65,9 +71,9 @@ function bareAmount(cell: string): Bare | null {
   const unsided = (sided?.[1] ?? PLUS.exec(text)?.[1] ?? text).trim();
   const digits = unsided
     .replace(/^\((.+)\)$/, "$1")
-    .replace(/^[-−+]\s?|\s?[-−]$/g, "")
+    .replace(/^[-−–+]\s?|\s?[-−]$/g, "")
     .replace(new RegExp(`^${SYMBOL}\\s?|\\s?${SYMBOL}$`, "gu"), "")
-    .replace(/^[-−]/, "")
+    .replace(/^[-−–]/, "")
     .trim();
   if (
     !COMMA_CENTS.test(digits) &&
@@ -88,6 +94,10 @@ function looksLikeAmount(cell: string): boolean {
       /^\d{1,3}(?:[.,]\d{3})+$/.test(bare.digits))
   );
 }
+
+/** Text that ends in an amount: two printed cells that ran together. */
+const endsInAmount = (cell: string) =>
+  /\s/.test(cell.trim()) && looksLikeAmount(cell.trim().split(/\s+/).at(-1)!);
 
 const MONTH = "(?:jan|feb|m[aä]r|apr|ma[iy]|jun|jul|aug|sep|o[ck]t|nov|de[cz])";
 const DATE_SHAPES = [
@@ -189,7 +199,7 @@ function readAmount(
   // A symbol after the amount goes to the front, where the reader wants it.
   const symbol = new RegExp(SYMBOL, "u").exec(unsided)?.[0] ?? "";
   const amount = symbol + (fraction ? `${plain}.${fraction}` : plain);
-  const minus = /[-−]/.test(unsided);
+  const minus = /[-−–]/.test(unsided);
   const brackets = unsided.startsWith("(");
   if (side && (minus || brackets)) return null;
   const read = parseSheetNumber(
@@ -226,10 +236,13 @@ const withMark = (format: string, mark: string) =>
 // ───────────────────────────────── tables ───────────────────────────────────
 
 const filled = (cell: string | undefined) => !!cell;
+/** A dash printed where an amount would stand: nothing moved. */
+const NIL = /^[-–—−]+$/;
+const holds = (cell: string | undefined) => !!cell && !NIL.test(cell);
 
 function kindsOf(rows: readonly (readonly string[])[]): Kind[] {
   return (rows[0] ?? []).map((_, c) => {
-    const cells = rows.map((row) => row[c] ?? "").filter(filled);
+    const cells = rows.map((row) => row[c] ?? "").filter(holds);
     const dates = cells.filter(looksLikeDate).length;
     const amounts = cells.filter(looksLikeAmount).length;
     // A heading cell or two is neither, so half of the cells is enough; a
@@ -246,16 +259,36 @@ const isStatement = (kinds: readonly Kind[]) => {
 };
 
 /**
- * How many rows at the top are headings: no date and no amount in any of
- * them. A second or third heading line fills two or more cells; one cell of
- * text there is a section's name or the first line of a payment.
+ * How many rows at the top are headings: no figure in any of them, and text
+ * over the dates or the amounts of the rows below. A page can also begin with
+ * the rest of a payment ("Payment | LEEDS GB"), which fills the text columns
+ * only; taken as a heading, it cut the page off from the columns before it.
+ *
+ * One cell alone goes on from the heading above it where it stands over
+ * amounts ("Closing" / "Balance"); elsewhere it is a section's name or the
+ * first line of a payment.
  */
 function headingLines(rows: readonly (readonly string[])[]): number {
+  const kinds = kindsOf(
+    rows.slice(
+      Math.max(
+        0,
+        rows.findIndex((row) => /\d/.test(row.join(""))),
+      ),
+    ),
+  );
+  const names = (row: readonly string[], ...of: Kind[]) =>
+    row.some((cell, c) => holds(cell) && of.includes(kinds[c]!));
   let n = 0;
-  while (n < 3 && n < rows.length) {
-    const cells = rows[n]!.filter(filled);
-    if (cells.length < 2 || cells.some((c) => /\d/.test(c))) break;
-    n++;
+  for (let i = 0; i < 3 && i < rows.length; i++) {
+    const row = rows[i]!;
+    if (/\d/.test(row.join(""))) break;
+    if (
+      row.filter(filled).length < 2 &&
+      !(n === i && n > 0 && names(row, "amount"))
+    )
+      break;
+    if (names(row, "date", "amount")) n = i + 1;
   }
   return n;
 }
@@ -277,18 +310,26 @@ const ROLE_WORDS: readonly [Role, RegExp][] = [
   ["balance", /\bbalance\b|saldo|kontostand|\bsolde\b/i],
   [
     "out",
-    /\bdebits?\b|withdraw|\b(?:money|paid|payments?) out\b|\bsoll\b|lastschrift|\bd[ée]bit/i,
+    /\b(?:debits?|dr)\b|withdraw|\b(?:money|paid|payments?) out\b|\bsoll\b|lastschrift|belastung|\bd[ée]bit|\bcargos?\b|^(?:out|charges|dare|af)$/i,
   ],
   [
     "in",
-    /\bcredits?\b|deposit|\b(?:money|paid|payments?) in\b|\bhaben\b|gutschrift|\bcr[ée]dit/i,
+    /\b(?:credits?|cr)\b|deposit|\b(?:money|paid|payments?) in\b|\bhaben\b|gutschrift|\bcr[ée]dit|\babonos?\b|^(?:in|avere|bij)$/i,
   ],
   ["amount", /\bamount\b|betrag|umsatz|\bmontant\b|\bimporte\b/i],
 ];
+/** "Balance (Dr/Cr)" says that the amounts carry a side, not which one. */
+const BOTH_SIDES = /\(?\b(?:dr\s?\/\s?cr|cr\s?\/\s?dr)\b\)?/i;
+/** The currency beside a heading: "£ Out", "In (EUR)". */
+const HEADING_CURRENCY = new RegExp(`${SYMBOL}|\\(\\p{Lu}{3}\\)`, "gu");
 
 /** What an amount column is, by its heading; null when it says two things. */
 function roleOf(heading: string): Role | null {
-  const roles = ROLE_WORDS.filter(([, words]) => words.test(heading)).map(
+  const words = heading
+    .replace(BOTH_SIDES, "")
+    .replace(HEADING_CURRENCY, "")
+    .trim();
+  const roles = ROLE_WORDS.filter(([, of]) => of.test(words)).map(
     ([role]) => role,
   );
   // "Withdrawal Amount" is a withdrawal.
@@ -298,8 +339,37 @@ function roleOf(heading: string): Role | null {
 
 /** Text that a page repeats with other figures is the same line. */
 const lineKey = (text: string) => text.replace(/\d+/g, "#").toLowerCase();
-const withoutContinued = (title: string) =>
-  title.replace(/[\s,(-]*\bcont(?:inued|'?d|\.)?\)?\.?$/i, "").trim();
+/** "Fees (continued)" → "Fees". Cut by hand: a title can be long. */
+function withoutContinued(title: string): string {
+  const mark = /\bcont(?:inued|'?d|\.)?\)?\.?$/i.exec(title);
+  if (!mark) return title.trim();
+  let end = mark.index;
+  while (end > 0 && /[\s,(-]/.test(title[end - 1]!)) end--;
+  return title.slice(0, end).trim();
+}
+
+/**
+ * A balance the bank prints among the payments, by the phrases banks use.
+ * "NEW BALANCE LEEDS" is a shop and "Balance transfer" a payment.
+ */
+const BALANCE_LINE = new RegExp(
+  [
+    "(?:brought|carried) forward|balance forward|kontostand",
+    "^(?:opening|closing|previous|starting|ending|beginning|start|end) balance\\b",
+    "\\bbalance\\s*(?:$|[:,(])",
+    "\\bbalance (?:on|as|at|from|of|for|due|[bc]\\/?[fd]|\\d{1,2}(?:[ ./-]|st|nd|rd|th))",
+    "^(?:(?:alter|neuer|letzter|nuevo|ancien|nouveau) )?(?:(?:anfangs|end|schluss)?saldo|solde)\\b",
+  ].join("|"),
+  "i",
+);
+/** A sum of rows above it, when no date stands beside it. */
+const TOTAL_LINE = /^(?:sub)?totals?\b|turnover|^summe\b/i;
+/** With a date: "TOTAL WINE" is a shop, and only a bare "Total" is a sum. */
+const BARE_TOTAL =
+  /^(?:sub)?totals?(?: (?:debits?|credits?|payments|withdrawals|deposits|in|out))*:?$/i;
+/** What a page says of the next one is no part of the payment above it. */
+const PAGE_TURN =
+  /^(?:continued|please turn over|(?:see )?overleaf|page \d+ (?:of|\/) \d+|fortsetzung)\b/i;
 
 /** One piece of the statement: a table, or a payment that stood alone. */
 interface Part {
@@ -371,25 +441,69 @@ const isPaymentLine = ({ phrases }: PageRow) =>
   looksLikeDate(phrases[0]!.text) &&
   phrases.slice(1).some((p) => looksLikeAmount(p.text));
 
+/** What a line with no date is, once a statement's columns are known. */
+type Undated = "fits" | "misses" | null;
+
 /**
  * The statement's tables in printed order, and with them every payment the
  * detector left out: one line between two section names is no table, but it is
- * a payment. A line with a date and an amount that stands under none of the
- * columns is counted, never guessed into one.
+ * a payment. A line with an amount that stands under none of the columns is
+ * counted, never guessed into one.
+ *
+ * Banks print a date once for several payments, so a line or a table with no
+ * date can be payments too. It is taken where the page shows it: right under
+ * the part before it, or with its amount and its balance both under theirs.
+ * One alone on a new page, with one amount, may as well be a line of a price
+ * list: counted, so that the reader looks. (2026-12-26: until then all of
+ * these left the sheet without a word.)
  */
 function partsOf(pages: readonly PageTables[]) {
   const parts: Part[] = [];
   const other: DetectedTable[] = [];
   let leftOut = 0;
   let columns: Span[] | null = null;
+  let heading: string[] | null = null;
+  /** Which columns hold amounts, by their cells or by their heading. */
+  let money: boolean[] = [];
   let pitch = 0;
+
+  const amountsIn = (row: readonly string[]) =>
+    row.filter((cell, c) => money[c] && looksLikeAmount(cell)).length;
+  /** Text beside an amount, and nothing that a payment does not have. */
+  const undatedRow = (row: readonly string[]) =>
+    amountsIn(row) > 0 &&
+    row.every(
+      (cell, c) => !holds(cell) || !money[c] || looksLikeAmount(cell),
+    ) &&
+    row.some((cell, c) => c > 0 && !money[c] && holds(cell)) &&
+    !row[0];
+  const undatedLine = (line: PageRow): Undated => {
+    if (
+      !columns ||
+      line.phrases.length < 2 ||
+      !line.phrases.slice(1).some((p) => looksLikeAmount(p.text))
+    )
+      return null;
+    const label = line.phrases[0]!.text;
+    const row = asRow(line, columns);
+    if (row && undatedRow(row)) return "fits";
+    return TOTAL_LINE.test(label) || BALANCE_LINE.test(label) ? null : "misses";
+  };
+
   for (const { pageNumber: page, lines, tables } of pages) {
     const mine = tables.filter((t) => isStatement(kindsOf(t.rows)));
-    for (const table of tables)
-      if (!mine.includes(table))
-        other.push({ pageNumber: page, rows: table.rows });
-    columns ??= mine[0]?.columns ?? null;
+    if (!columns && mine[0]) {
+      columns = mine[0].columns;
+      money = kindsOf(mine[0].rows).map((kind) => kind === "amount");
+    }
     let done = -1;
+    /** No gap and no more than a few lines since the part before it. */
+    const goesOn = (from: number) =>
+      done >= 0 &&
+      from - done <= LINES_ABOVE + 1 &&
+      lines
+        .slice(done, from)
+        .every((line, i) => line.y - lines[done + i + 1]!.y <= 2.5 * pitch);
     const add = (
       from: number,
       to: number,
@@ -397,6 +511,14 @@ function partsOf(pages: readonly PageTables[]) {
       cols: Span[],
       height: number,
     ) => {
+      const n = headingLines(rows);
+      if (n > 0) heading = rows.slice(0, n).reduce(mergeCells);
+      const kinds = kindsOf(rows.slice(n));
+      money = cols.map(
+        (_, c) =>
+          kinds[c] === "amount" ||
+          (n > 0 ? roleOf(heading![c]!) !== null : money[c] === true),
+      );
       parts.push({
         page,
         rows,
@@ -411,38 +533,89 @@ function partsOf(pages: readonly PageTables[]) {
       columns = cols;
       pitch = height;
     };
+    /** A table with no dates, as rows of the statement's columns, or null. */
+    const undatedTable = (table: PlacedTable) => {
+      const last = parts.at(-1);
+      if (!columns || !last || page - last.page > 1) return null;
+      const fitted = underColumns(table, columns);
+      if (
+        fitted.columns.length !== columns.length ||
+        !fitted.columns.every((c, i) => {
+          const at = over(columns!, c.start, c.end);
+          return at.length === 1 && at[0] === i;
+        })
+      )
+        return null;
+      const n = headingLines(fitted.rows);
+      if (
+        n > 0 &&
+        !(
+          heading &&
+          sameCells(heading, fitted.rows.slice(0, n).reduce(mergeCells))
+        )
+      )
+        return null;
+      const body = fitted.rows.slice(n);
+      const fits =
+        body.some(undatedRow) &&
+        body.every(
+          (row) =>
+            undatedRow(row) || row.every((cell, c) => !cell || !money[c]),
+        );
+      const shown =
+        n > 0 || goesOn(table.from) || body.some((row) => amountsIn(row) > 1);
+      return fits && shown ? fitted : null;
+    };
     for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]!;
       const table = tables.find((t) => i >= t.from && i <= t.to);
       if (table) {
-        if (mine.includes(table)) {
-          const { rows, columns: own } = underColumns(table, columns);
+        const part = mine.includes(table)
+          ? underColumns(table, columns)
+          : undatedTable(table);
+        if (part)
           add(
             table.from,
             table.to,
-            rows,
-            own,
+            part.rows,
+            part.columns,
             Math.max(1, (table.top - table.bottom) / (table.rows.length - 1)),
           );
-        }
+        else other.push({ pageNumber: page, rows: table.rows });
         i = table.to;
-      } else if (isPaymentLine(lines[i]!)) {
-        const row = columns && asRow(lines[i]!, columns);
-        if (!row) {
-          leftOut++;
-          continue;
-        }
-        // Its own further lines, which no table carries either.
-        const rows = [row];
-        let to = i;
-        for (let next = lines[i + 1]; next; next = lines[to + 1]) {
-          const more = next.phrases.length === 1 && asRow(next, columns!);
-          if (!more || more[0] || lines[to]!.y - next.y > 2 * pitch) break;
-          rows.push(more);
-          to++;
-        }
-        add(i, to, rows, columns!, pitch);
-        i = to;
+        continue;
       }
+      let row: string[] | null = null;
+      if (isPaymentLine(line)) row = columns && asRow(line, columns);
+      else {
+        const what = undatedLine(line);
+        const near = goesOn(i);
+        // Above a page's own statement table stand its letterhead and sums.
+        const alone = mine.length === 0 && parts.length > 0 && done < 0;
+        if (what === null || !(near || alone)) continue;
+        if (what === "misses" && !near) continue;
+        const fitted = what === "fits" ? asRow(line, columns!) : null;
+        if (fitted && (near || amountsIn(fitted) > 1)) row = fitted;
+        else if (
+          fitted?.some((c) => TOTAL_LINE.test(c) || BALANCE_LINE.test(c))
+        )
+          continue;
+      }
+      if (!row) {
+        leftOut++;
+        continue;
+      }
+      // Its own further lines, which no table carries either.
+      const rows = [row];
+      let to = i;
+      for (let next = lines[i + 1]; next; next = lines[to + 1]) {
+        const more = next.phrases.length === 1 && asRow(next, columns!);
+        if (!more || more[0] || lines[to]!.y - next.y > 2 * pitch) break;
+        rows.push(more);
+        to++;
+      }
+      add(i, to, rows, columns!, pitch);
+      i = to;
     }
   }
   return { parts, other, leftOut };
@@ -554,15 +727,22 @@ function blocksOf(parts: readonly Part[]): Block[] {
         lastPage: part.page,
       });
   }
-  for (const block of blocks) block.kinds = kindsOf(block.pages.flat());
+  for (const block of blocks) {
+    const body = block.pages.flat();
+    // A column of a few words and one amount holds amounts if its heading
+    // says so.
+    block.kinds = kindsOf(body).map((kind, c) =>
+      kind === "text" &&
+      roleOf(block.heading?.[c] ?? "") &&
+      body.some((row) => looksLikeAmount(row[c] ?? ""))
+        ? "amount"
+        : kind,
+    );
+  }
   return blocks;
 }
 
 // ───────────────────────────────── payments ─────────────────────────────────
-
-/** A balance the bank prints between payments: no description goes on it. */
-const BALANCE_LINE =
-  /balance|brought forward|carried forward|saldo|kontostand|\bsolde\b/i;
 
 /**
  * Join the lines of one payment. A line of text alone (no date, no amount)
@@ -575,11 +755,12 @@ const BALANCE_LINE =
  *
  * A document that shows both keeps every line as printed. So does a line of
  * text with nothing to belong to: at the top of a page, or under a balance.
+ * What a page says of the next ("Continued on next page") is no payment's.
  */
 function joinPayments(block: Block): string[][] {
   const { kinds } = block;
   const has = (row: readonly string[], kind: Kind) =>
-    row.some((cell, c) => kinds[c] === kind && filled(cell));
+    row.some((cell, c) => kinds[c] === kind && holds(cell));
   const type = (row: readonly string[]) =>
     (has(row, "date") ? "D" : "") + (has(row, "amount") ? "A" : "") || "T";
   // One letter a row: P a whole payment, D a date with no amount, A an amount
@@ -592,9 +773,19 @@ function joinPayments(block: Block): string[][] {
   if (opens && follows) return block.pages.flat();
   return block.pages.flatMap((rows, p) => {
     if (opens) {
+      // A date or text, any text after it and the amount that closes them are
+      // one payment; everything else is a row of its own. One pass.
       const out: string[][] = [];
-      for (const m of shape[p]!.matchAll(/DT*A|T+A|./g))
-        out.push(rows.slice(m.index, m.index + m[0].length).reduce(mergeCells));
+      const letters = shape[p]!;
+      for (let i = 0; i < rows.length;) {
+        let to = i;
+        if (letters[i] === "D") to++;
+        while (letters[to] === "T") to++;
+        if (to > i && letters[to] === "A")
+          out.push(rows.slice(i, ++to).reduce(mergeCells));
+        else out.push(...rows.slice(i, (to = Math.max(to, i + 1))));
+        i = to;
+      }
       return out;
     }
     const out: string[][] = [];
@@ -603,6 +794,9 @@ function joinPayments(block: Block): string[][] {
       if (shape[p]![i] !== "T") {
         out.push(row);
         open = !row.some((c, k) => kinds[k] === "text" && BALANCE_LINE.test(c));
+      } else if (row.some((c) => PAGE_TURN.test(c))) {
+        out.push(row);
+        open = false;
       } else if (open) out.push(mergeCells(out.pop()!, row));
       else out.push(row);
     });
@@ -614,43 +808,125 @@ function joinPayments(block: Block): string[][] {
 
 /** Hundredths, exactly: the values are digits this module read. */
 const cents = (value: string) => Math.round(Number(value) * 100);
-const TOTAL_LINE = /^(?:sub)?totals?\b|turnover|^summe\b/i;
+
+/** What one printed amount moves: hundredths, or a cell nobody could read. */
+type Move = number | "unread" | null;
 
 /** One row for the sum: its sheet row, what it moves, the balance after it. */
 interface Step {
   at: number;
-  flow: number | "unread" | null;
-  balance: number | "unread" | null;
+  /** Under a "money out" heading, as printed. */
+  out: Move;
+  /** Under "money in", or a signed amount. */
+  plus: Move;
+  balance: Move;
+  /** A dated row with no amount to be seen: a new balance is unexplained. */
+  bare: boolean;
+  /** It reads as a sum of other rows: it moves the balance only if that shows. */
+  total: boolean;
+}
+
+/** What a row moves, under one reading of the columns' signs. */
+type Reading = (out: number, plus: number) => number;
+
+interface Followed {
+  checked: number;
+  /** Sheet rows whose balance does not follow. */
+  wrong: number[];
+  /** Rows that read as a total and are a payment ("TOTAL ENERGIES"). */
+  paid: number[];
 }
 
 /** Whether each printed balance follows from the one before it. */
-function followBalance(steps: readonly Step[]) {
+function followBalance(steps: readonly Step[], reading: Reading): Followed {
   let previous: number | null = null;
   let moved = 0;
   let rows = 0;
   let known = true;
   let checked = 0;
+  let totals: { at: number; flow: number }[] = [];
   const wrong: number[] = [];
-  for (const { at, flow, balance } of steps) {
-    if (flow === "unread") known = false;
-    else if (flow !== null) {
+  const paid: number[] = [];
+  const settle = (balance: number | null) => {
+    previous = balance;
+    moved = 0;
+    rows = 0;
+    known = true;
+    totals = [];
+  };
+  for (const { at, out, plus, balance, bare, total } of steps) {
+    const read = out !== "unread" && plus !== "unread";
+    const flow = read ? reading(out ?? 0, plus ?? 0) : 0;
+    if (total) {
+      if (!read || flow === 0) continue;
+      if (balance === null) totals.push({ at, flow });
+      else if (
+        known &&
+        previous !== null &&
+        previous + moved + flow === balance
+      ) {
+        checked += rows + 1;
+        paid.push(at);
+        settle(balance);
+      }
+      continue;
+    }
+    if (!read) known = false;
+    else if (out !== null || plus !== null) {
       moved += flow;
       rows++;
     }
     if (balance === null) continue;
-    if (balance === "unread") previous = null;
-    else {
-      if (previous !== null && known && rows > 0) {
-        checked += rows;
-        if (previous + moved !== balance) wrong.push(at);
-      }
-      previous = balance;
+    if (balance === "unread") {
+      settle(null);
+      continue;
     }
-    moved = 0;
-    rows = 0;
-    known = true;
+    if (bare && rows === 0 && previous !== null && previous !== balance) {
+      checked++;
+      wrong.push(at);
+    } else if (previous !== null && known && rows > 0) {
+      checked += rows;
+      const extra = totals.reduce((sum, t) => sum + t.flow, 0);
+      if (previous + moved !== balance) {
+        if (extra !== 0 && previous + moved + extra === balance) {
+          checked += totals.length;
+          paid.push(...totals.map((t) => t.at));
+        } else wrong.push(at);
+      }
+    }
+    settle(balance);
   }
-  return { checked, wrong };
+  return { checked, wrong, paid };
+}
+
+/**
+ * The reading of the columns under which the balances follow best. The usual
+ * one first: "out" lowers the balance, with its amounts printed plain. Then
+ *
+ *  - a bank that prints the minus as well (`-20.00` under Money out), which
+ *    counts only where every amount of that column has one, since one minus
+ *    among plain amounts is a payment given back;
+ *  - a loan or a card, whose balance is what is owed: a debit raises it. That
+ *    is believed only when every balance follows, and more than one.
+ */
+function bestReading(steps: readonly Step[]): Followed {
+  // Some banks print the newest payment first.
+  const orders = [steps, [...steps].reverse()];
+  const under = (reading: Reading) =>
+    orders
+      .map((order) => followBalance(order, reading))
+      .reduce((a, b) => (b.wrong.length < a.wrong.length ? b : a));
+  let best = under((out, plus) => plus - out);
+  if (best.wrong.length === 0) return best;
+  const outs = steps.flatMap(({ out }) =>
+    out && out !== "unread" ? [out] : [],
+  );
+  if (outs.every((out) => out < 0)) {
+    const printed = under((out, plus) => plus + out);
+    if (printed.wrong.length < best.wrong.length) best = printed;
+  }
+  const owed = under((out, plus) => out - plus);
+  return owed.wrong.length === 0 && owed.checked > 1 ? owed : best;
 }
 
 // ───────────────────────────────── the sheet ────────────────────────────────
@@ -699,10 +975,29 @@ export function statementSheet(
     if (heading) rows.push(heading.map(textCell));
     // A month with no payment in leaves its column empty: still a role.
     const roles = kinds.map((kind, c) =>
-      kind === "amount" || !body.some((row) => row[c])
+      kind === "amount" || !body.some((row) => holds(row[c]))
         ? roleOf(heading?.[c] ?? "")
         : null,
     );
+    /**
+     * With no heading that says "balance", the last amount column is taken
+     * for one when a row fills it beside another amount: money out and money
+     * in never stand on one row.
+     */
+    const lastAmount = kinds.lastIndexOf("amount");
+    const guessed =
+      !roles.includes("balance") &&
+      lastAmount >= 0 &&
+      roles[lastAmount] === null &&
+      body.some(
+        (row) =>
+          holds(row[lastAmount]) &&
+          row.some(
+            (cell, c) => c < lastAmount && kinds[c] === "amount" && holds(cell),
+          ),
+      )
+        ? lastAmount
+        : -1;
     const sided = kinds.map((_, c) => {
       const marks = body
         .map((row) => bareAmount(row[c] ?? ""))
@@ -721,44 +1016,64 @@ export function statementSheet(
             : kinds[c] === "amount"
               ? readAmount(text, evidence, sided[c]!)
               : null;
-        if (text && !number && kinds[c] === "date") datesAsText++;
-        if (text && !number && kinds[c] === "amount") amountsAsText++;
+        // "Total deposits" under the dates is no date, and a dash no amount.
+        if (!number && /\d/.test(text)) {
+          if (kinds[c] === "date") datesAsText++;
+          if (kinds[c] === "amount") amountsAsText++;
+        }
         return { text, number };
       });
       rows.push(cells);
-      const at = (role: Role): number | "unread" | null => {
+      const at = (role: Role): Move => {
         const c = roles.indexOf(role);
         const cell = c < 0 ? undefined : cells[c];
-        if (!cell?.text) return null;
-        return cell.number ? cents(cell.number.value) : "unread";
+        if (!holds(cell?.text)) return null;
+        return cell!.number ? cents(cell!.number.value) : "unread";
       };
       const [out, into, amount] = [at("out"), at("in"), at("amount")];
-      const label = row.filter((_, c) => kinds[c] === "text").join(" ");
-      const moves = [out, into, amount].filter((v) => v !== null);
-      const total = TOTAL_LINE.test(label.trim());
-      const moved = row.some(
-        (cell, c) => cell && kinds[c] === "amount" && roles[c] !== "balance",
+      const dated = row.some(
+        (cell, c) => kinds[c] === "date" && looksLikeDate(cell),
       );
-      if (
-        moved &&
-        !total &&
-        !(
-          moves.length === 0 ||
-          (out === null && into === null && BALANCE_LINE.test(label))
+      // The label can stand under the dates: "Total deposits".
+      const label = row
+        .filter(
+          (cell, c) =>
+            kinds[c] !== "amount" && holds(cell) && !looksLikeDate(cell),
         )
-      )
-        payments++;
-      if (total) continue;
+        .join(" ")
+        .trim();
+      const total = (dated ? BARE_TOTAL : TOTAL_LINE).test(label);
+      const isBalance =
+        out === null && into === null && BALANCE_LINE.test(label);
+      const moved = row.some(
+        (cell, c) =>
+          holds(cell) &&
+          kinds[c] === "amount" &&
+          roles[c] !== "balance" &&
+          c !== guessed,
+      );
+      // "CAFE 5.00": the amount ran into the text beside it, so no column has
+      // it. It is a payment all the same, with an amount left as text.
+      const fused =
+        dated &&
+        !moved &&
+        !isBalance &&
+        row.some((cell, c) => kinds[c] === "text" && endsInAmount(cell));
+      if (fused) amountsAsText++;
+      if ((moved && !total && !isBalance) || fused) payments++;
+      const plus =
+        into === "unread" || amount === "unread"
+          ? "unread"
+          : into === null && amount === null
+            ? null
+            : (into ?? 0) + (amount ?? 0);
       steps.push({
         at: rows.length,
-        flow: moves.includes("unread")
-          ? "unread"
-          : moves.length === 0
-            ? null
-            : ((into ?? 0) as number) +
-              ((amount ?? 0) as number) -
-              ((out ?? 0) as number),
+        out: fused ? "unread" : out,
+        plus: isBalance ? null : plus,
         balance: at("balance"),
+        bare: dated && !moved && !fused && !isBalance,
+        total,
       });
     }
     // Two columns, or one whose amounts carry their sign: otherwise nothing
@@ -772,13 +1087,9 @@ export function statementSheet(
         .some((row) => row[amountAt]?.number?.value.startsWith("-"));
     if (!oneOf("balance") || !(signed || (oneOf("in") && oneOf("out"))))
       continue;
-    // Some banks print the newest payment first.
-    const [down, up] = [steps, [...steps].reverse()].map(followBalance);
-    const best = up!.wrong.length < down!.wrong.length ? up! : down!;
-    // More wrong than right is a statement this sum does not describe (a
-    // loan, where a debit raises the balance), not a list of mistakes.
-    if (2 * best.wrong.length > best.checked) continue;
+    const best = bestReading(steps);
     checked += best.checked;
+    payments += best.paid.length;
     wrong.push(...best.wrong);
   }
   wrong.sort((a, b) => a - b);

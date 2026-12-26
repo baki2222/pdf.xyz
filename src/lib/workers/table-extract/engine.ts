@@ -249,7 +249,12 @@ export async function buildStatementZip(
   const zip = new JSZip();
   zip.file(
     COMBINED_ZIP_FILES.csv,
-    CSV_BOM + toCsv(sheet.rows.map((row) => row.map((cell) => cell.text))),
+    CSV_BOM +
+      toCsv(
+        sheet.rows.map((row) => row.map((cell) => cell.text)),
+        // Read as an amount or a date, so `-250,00` is no formula.
+        (r, c) => sheet.rows[r]![c]!.number !== null,
+      ),
   );
   zip.file(
     "tables.xlsx",
