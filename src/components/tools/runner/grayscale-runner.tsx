@@ -45,7 +45,7 @@ import {
 } from "./single-pdf-runner";
 import { GRAYSCALE_OPENED_NOTE, GrayscalePassword } from "./grayscale-password";
 import { PrivacyLine, SegmentedControl } from "./stamp-controls";
-import type { LoadedPdf } from "./use-single-pdf";
+import { editorKey, type LoadedPdf } from "./use-single-pdf";
 import { lazyPart } from "../lazy-part";
 
 /**
@@ -108,7 +108,7 @@ export function GrayscaleRunner() {
           <>
             <ErrorNote message={error.message} cause={error} />
             <GrayscalePassword
-              key={`${error.file.name}:${error.file.size}:${error.file.lastModified}`}
+              key={editorKey(error)}
               file={error.file}
               opensWithoutPassword={error.verdict === "opens-without-password"}
               onOpened={setUnlocked}

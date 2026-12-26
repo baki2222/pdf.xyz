@@ -8,8 +8,13 @@
  * The fixture is three lines of Unicode Bangla printed by Chromium in Noto
  * Sans Bengali (src/tests/fixtures/bangla-text/make.mjs). pdf.js gives a
  * NUL (U+0000) for each joined letter it has no letter for, and those NULs
- * went into the downloaded file. They are dropped now, and the panel says
+ * went into the downloaded file. They are dropped, and the panel says
  * letters are missing, because the file no longer shows it.
+ *
+ * INVERTED 2026-12-26: this file says beside its shapes what they are, and
+ * that is read now, so its three lines come back whole and nothing is
+ * missing. The note stays for a PDF that says nothing, which is the same
+ * page with those names taken out.
  *
  * pdfjs's browser build needs DOMMatrix, which jsdom lacks; its legacy build
  * is the same parser, passed in as the reader through the runner's
@@ -23,11 +28,14 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { extractPdfText } from "@/lib/pdf/text";
 import { withoutUnmappedGlyphs } from "@/lib/pdf/text-unmapped";
+import printedLines from "@/tests/fixtures/bangla-text/lines.json";
+import { withoutNames } from "@/tests/named-letters-page";
 import { PdfToTextRunner } from "./pdf-to-text-runner";
 
 const FIXTURE = path.resolve(
   "src/tests/fixtures/bangla-text/chromium-noto-bengali.pdf",
 );
+const bangla = () => new Uint8Array(readFileSync(FIXTURE));
 const NUL = String.fromCharCode(0);
 const WAIT_MS = 15_000;
 const legacyReader = () => import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -99,7 +107,7 @@ async function run(bytes: Uint8Array) {
 
 describe("PDF to Text on a Bangla PDF printed by Chromium", () => {
   it("health: the extraction itself carries NULs, so the checks below can fail", async () => {
-    const raw = await extract(new Uint8Array(readFileSync(FIXTURE)));
+    const raw = await extract(await withoutNames(bangla()));
     expect(raw.hasText).toBe(true);
     expect(nuls(raw.text)).toBeGreaterThan(5);
     const clean = withoutUnmappedGlyphs(raw);
@@ -111,8 +119,15 @@ describe("PDF to Text on a Bangla PDF printed by Chromium", () => {
     );
   }, 30_000);
 
-  it("the downloaded .txt holds no NUL, and the panel says letters are missing", async () => {
-    const { txt, panel } = await run(new Uint8Array(readFileSync(FIXTURE)));
+  it("the downloaded .txt holds every line as it was printed, and no such note is shown", async () => {
+    const { txt, panel } = await run(bangla());
+    const lines = txt.normalize("NFC").split("\n").filter(Boolean);
+    expect(lines).toEqual(printedLines.map((line) => line.normalize("NFC")));
+    expect(panel).not.toMatch(/Some letters could not be read/);
+  }, 60_000);
+
+  it("without the names: the .txt holds no NUL, and the panel says letters are missing", async () => {
+    const { txt, panel } = await run(await withoutNames(bangla()));
     expect(txt.length).toBeGreaterThan(40);
     expect(nuls(txt)).toBe(0);
     expect(panel).not.toContain(NUL);

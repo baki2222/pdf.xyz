@@ -2,6 +2,8 @@ import { outputName } from "./files";
 import { NO_PICTURES, PDFJS_DOCUMENT_DEFAULTS } from "./wasm-assets";
 import { untilAborted } from "./until-aborted";
 import { awaitPdfjsDocument, loadPdfjs } from "./pdfjs";
+import type { NamedPage } from "./named-letters";
+import { namedLettersOf } from "./shaped-text";
 
 /** One extracted page of selectable PDF text. Page numbers are 1-based. */
 export interface ExtractedTextPage {
@@ -816,6 +818,8 @@ export interface PageReadControl {
    * decoder does not come, for a text that needs none.
    */
   pictures?: boolean;
+  /** See `namedLettersOf`: pages without marks too. */
+  everyNamedPage?: boolean;
 }
 
 /** A document pdf.js has open. */
@@ -824,10 +828,19 @@ export type OpenPdfjsDocument = import("pdfjs-dist").PDFDocumentProxy;
 /**
  * Open a PDF with pdfjs and hand each page's text items to `perPage`. The one
  * `getDocument` call both extractors share, so they cannot drift in options.
+ *
+ * The items carry the letters the file itself names, where pdf.js gives none
+ * or gives them in the order they are drawn (`./named-letters`): `named` has
+ * that reading beside pdf.js's own, for a caller that needs both.
  */
 async function readPageTextItems<T>(
   bytes: Uint8Array,
-  perPage: (items: TextItemLike[], pageNumber: number) => T,
+  perPage: (
+    items: TextItemLike[],
+    pageNumber: number,
+    drawn: TextItemLike[],
+    named: NamedPage | null,
+  ) => T,
   loadReader: PdfTextReader = loadPdfjs,
   alsoRead?: PageAlsoRead,
   control: PageReadControl = {},
@@ -844,6 +857,9 @@ async function readPageTextItems<T>(
     ...(control.pictures ? {} : NO_PICTURES),
   });
   const doc = await awaitPdfjsDocument(loadingTask);
+  const namedLetters = namedLettersOf(bytes, {
+    everyPage: control.everyNamedPage,
+  });
 
   const read = async () => {
     const pages: T[] = [];
@@ -863,8 +879,10 @@ async function readPageTextItems<T>(
           const content = await page
             .getTextContent({ includeMarkedContent: false })
             .catch((err: unknown) => Promise.reject(guard.pdfjsPageError(err)));
-          const items = content.items as TextItemLike[];
-          pages.push(perPage(items, pageNumber));
+          const drawn = content.items as TextItemLike[];
+          const named = await namedLetters(page, pageNumber, drawn);
+          const items = named?.items ?? drawn;
+          pages.push(perPage(items, pageNumber, drawn, named));
           await alsoRead?.(page, items, pageNumber);
         } finally {
           page.cleanup();
@@ -874,7 +892,7 @@ async function readPageTextItems<T>(
         // A part that did not arrive is no page's failure, with or without it.
         if (!control.onPageError || guard.isPartMissing(err)) throw err;
         control.onPageError(pageNumber, err);
-        pages.push(perPage([], pageNumber));
+        pages.push(perPage([], pageNumber, [], null));
       }
       control.onPage?.(done + 1, numbers.length);
     }
@@ -963,14 +981,24 @@ export async function extractPdfText(
 /**
  * Every page's raw pdf.js text items, positions included — what Redact PDF's
  * search and detection place their boxes from. The same `getDocument` call
- * as the extractors above, so the items are the ones they read.
+ * as the extractors above. `named` has the letters the file names, per page:
+ * Redact searches both, because a file can name a letter that it does not draw.
  */
 export async function extractPdfTextItems(
   bytes: Uint8Array,
   /** See {@link PdfTextReader}; tests pass pdfjs's legacy build. */
   loadReader: PdfTextReader = loadPdfjs,
-): Promise<{ pageCount: number; pages: TextItemLike[][] }> {
-  return readPageTextItems(bytes, (items) => items, loadReader);
+): Promise<{
+  pageCount: number;
+  pages: { drawn: TextItemLike[]; named: NamedPage | null }[];
+}> {
+  return readPageTextItems(
+    bytes,
+    (_, __, drawn, named) => ({ drawn, named }),
+    loadReader,
+    undefined,
+    { everyNamedPage: true },
+  );
 }
 
 /**

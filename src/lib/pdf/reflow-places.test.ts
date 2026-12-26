@@ -8,6 +8,7 @@
 import { readFileSync } from "node:fs";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { expect, it, describe } from "vitest";
+import { withoutNames } from "@/tests/named-letters-page";
 import { chaptersOf } from "./pdf-to-epub";
 import { pdfToHtml } from "./pdf-to-html";
 import { pdfToMarkdown } from "./pdf-to-markdown-read";
@@ -299,10 +300,21 @@ describe("lines that count the pages", () => {
 });
 
 describe("what is missing is said", () => {
+  const BANGLA = "src/tests/fixtures/bangla-text/chromium-noto-bengali.pdf";
+  // INVERTED 2026-12-26, history kept. Until then this file from Chromium lost
+  // 17 marks: what they are stands in the file, and it is read now.
+  it("letters that the PDF names are not lost", async () => {
+    const { losses } = await readPdf(new Uint8Array(readFileSync(BANGLA)));
+    // (There is text: enough of it to be warned about the script.)
+    expect(losses).toEqual({
+      unreadLetters: 0,
+      orderInDoubt: true,
+      formAnswers: 0,
+    });
+  });
+
   it("letters with no letter in the PDF are counted", async () => {
-    const bangla = new Uint8Array(
-      readFileSync("src/tests/fixtures/bangla-text/chromium-noto-bengali.pdf"),
-    );
+    const bangla = await withoutNames(new Uint8Array(readFileSync(BANGLA)));
     const { losses } = await readPdf(bangla);
     expect(losses).toEqual({
       unreadLetters: 17,

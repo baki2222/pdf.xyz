@@ -7,6 +7,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ErrorNote, Spinner } from "./runner-kit";
 import { SinglePdfRunner } from "./single-pdf-runner";
+import { editorKey } from "./use-single-pdf";
 import { lazyPart } from "../lazy-part";
 
 /** The report and its sentences come with the first file, not the page. */
@@ -56,7 +57,7 @@ export function VerifySignaturesRunner() {
       errorAside={(error) =>
         error.kind === "encrypted" ? (
           <PasswordHost
-            key={`${error.file.name}:${error.file.size}:${error.file.lastModified}`}
+            key={editorKey(error)}
             file={error.file}
             message={error.message}
             onChecked={(result) => setUnlocked({ file: error.file, result })}

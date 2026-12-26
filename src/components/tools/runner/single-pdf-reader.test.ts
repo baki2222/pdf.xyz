@@ -32,6 +32,24 @@ const PDF_DIR = join(__dirname, "..", "..", "..", "lib", "pdf");
 const PDFJS_OPEN = /\b(loadPdfjs|awaitPdfjsDocument|readPagesWithPdfjs)\s*\(/;
 const PDF_LIB_OPEN = /\b(loadPdf|loadPdfLib|load|PDFDocument\.load)\s*\(/;
 
+/**
+ * A second look with pdf-lib that a refusal does not stop: the letters a file
+ * names beside its shapes (`namedLettersReader`, 2026-12-26). A file that
+ * pdf-lib refuses is read as pdf.js reads it, which named-letters.test.ts holds
+ * on a restricted one, so the visitor is never refused at Run. The library
+ * itself is loaded for it, which opens nothing.
+ *
+ * For that one function and no other, and not if it throws: a second runner
+ * that swallows a refusal is a new question (review of 2026-12-26; until then
+ * any body with such a line was let through).
+ */
+const LOOK = /\bloadPdf\(\w+\)\.catch\(\(\) => null\)/;
+const LOOKER = "named-letters.ts#namedLettersReader";
+const withoutLook = (body: string, at: string) =>
+  at.endsWith(LOOKER) && LOOK.test(body) && !/\bthrow\b/.test(body)
+    ? body.replace(LOOK, "").replace(/\bloadPdfLib\(\)/, "")
+    : body;
+
 const SEARCH_DIRS = [PDF_DIR, RUNNER_DIR];
 
 /** Every non-test source file in SEARCH_DIRS, read once per run. */
@@ -172,7 +190,7 @@ function openersOf(
   const key = `${definition.file}#${name}`;
   if (seen.has(key)) return found;
   seen.add(key);
-  const { body } = definition;
+  const body = withoutLook(definition.body, key);
   if (PDFJS_OPEN.test(body)) found.add("pdfjs");
   if (PDF_LIB_OPEN.test(body)) found.add("pdf-lib");
   for (const [, callee] of body.matchAll(/\b([A-Za-z_]\w*)\s*\(/g)) {
@@ -270,6 +288,21 @@ describe("single-PDF runners read with the library they run on", () => {
     expect(openerOf("extractPdfText")).toEqual(["pdfjs"]);
     expect(openerOf("usePdfThumbnails")).toEqual(["pdfjs"]);
     expect(() => openerOf("noSuchFunction")).toThrow(/no definition/);
+    // A look that a refusal does not stop, and one that it does.
+    const look = "const lib = await loadPdfLib(); loadPdf(b).catch(() => null)";
+    const opens = (body: string, at = `/lib/pdf/${LOOKER}`) =>
+      PDF_LIB_OPEN.test(withoutLook(body, at));
+    expect(opens(look)).toBe(false);
+    expect(opens(`${look}; loadPdf(b)`)).toBe(true);
+    expect(opens("loadPdf(b)")).toBe(true);
+    expect(opens(`${look}; if (!doc) throw new Error()`)).toBe(true);
+    expect(opens(look, "/lib/pdf/other.ts#namedLettersReader")).toBe(true);
+    // The one place it is written, so that nothing else asks for the same.
+    expect(
+      searchSources()
+        .filter(({ text }) => LOOK.test(text))
+        .map(({ file }) => file.split(/[\\/]/).pop()),
+    ).toEqual(["named-letters.ts"]);
     // The refusal path is derived, in both directions: pdf-lib's refusal
     // classifier runs only in a catch; the loader it explains does not.
     expect(refusalOnlyFunctions().has("pdfLoadError")).toBe(true);
