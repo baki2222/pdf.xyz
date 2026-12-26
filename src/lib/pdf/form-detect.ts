@@ -24,8 +24,8 @@ import type { Rect, Seg } from "./form-detect-paths";
  * cell, by the cell to its left), a straight line with a label near it
  * (beside it, under it, at the top of the strip it closes, or on the
  * labelled line it continues), a small empty square (labelled beside it,
- * or by its row and the head of its column), the empty right cells of
- * a two-column table whose left cells each hold one label line, a row of
+ * or by its row and the head of its column), the empty cells of
+ * a table of label and answer columns in turn, each label one line, a row of
  * dots typed after a label that leads to nothing on its line, and an empty
  * box symbol (U+2610, U+25A1) typed beside its label. Box glyphs of symbol
  * fonts that pdf.js does not read as those code points (ZapfDingbats'
@@ -131,6 +131,8 @@ export const DETECT = {
   RULE_MIN_LEN: 36,
   /** A line counts as level within this rise. */
   RULE_MAX_DY: 0.5,
+  /** Heights this close are one: rounding, never a drawn distance. */
+  SAME_Y: 0.001,
   /** A stroked line no wider than this, or a filled bar no taller, is a rule. */
   RULE_MAX_WIDTH: 2,
   /** Collinear pieces this close are one line. */
@@ -317,8 +319,9 @@ export const DETECT = {
   GRID_HEAD_ABOVE: 20,
   /**
    * A LABEL TABLE (a Word-exported "label | answer" table; the owner's
-   * decision in review round 4): a ruled grid of exactly two columns and
-   * at least CELL_ROWS_MIN rows, every left cell holding one upright label
+   * decision in review round 4): a ruled grid of exactly two columns
+   * (or, since 2026-12-26, of 2 to DETECT_TABLES.PAIRS_MAX pairs of them)
+   * and at least CELL_ROWS_MIN rows (cells may be joined across a row), every left cell holding one upright label
    * line of at most CELL_LABEL_MAX characters (after `cleanLabel`) inside
    * it, every right cell empty. Each right cell becomes a field. The same
    * one-line left cell labels an underscore run typed alone in its cell.
@@ -505,6 +508,19 @@ export const DETECT_TABLES = {
    * chart's bar). Review round 1 of S5, false-positives HIGH.
    */
   TINT_MIN_LUM: 0.75,
+  /**
+   * A LABEL TABLE has one pair of columns (label | answer) up to this many
+   * ("Employee name | ____ | Employee number | ____"). Four pairs in a row
+   * leave no room for an answer on a page; a grid that wide is a chart.
+   */
+  PAIRS_MAX: 3,
+  /**
+   * Two tints this close in luminance are one colour. The answer cells of a
+   * table of pairs, or of one with joined cells, must all be tinted alike
+   * (beside their labels): a colour key's swatches, a heat map and a chart's
+   * bars have no text, and the colour is what they say.
+   */
+  TINT_EPS: 0.004,
 } as const;
 
 /**
@@ -1217,6 +1233,67 @@ function onceEach(rects: CardRect[]): CardRect[] {
   return kept;
 }
 
+/**
+ * Where two borders meet, Word fills the crossing as a dot of its own, as
+ * wide as the border is heavy. A dot is as much level as plumb, so it was
+ * neither, and past RULE_MERGE_GAP it broke a 1.5 pt border into one piece a
+ * cell. A dot that fills the whole gap between two bars in line (within
+ * JOIN_EPS, along and across) is part of their line; any other dot is left
+ * as it was. It takes the bar's own height, so the pieces stay in x order.
+ * Bars are looked up by their ends, and an end crowded past JOIN_CROWD is
+ * not looked through, so the cost stays linear.
+ */
+function bridgeDots(
+  dots: readonly CardRect[],
+  raw: Line[],
+  verticals: PageLines["verticals"],
+): void {
+  if (dots.length === 0) return;
+  const eps = DETECT.JOIN_EPS;
+  const key = (a: number, b: number) => `${Math.round(a)}|${Math.round(b)}`;
+  type End = [along: number, at: number];
+  const index = (ends: readonly End[]) => {
+    const m = new Map<string, End[]>();
+    for (const e of ends) {
+      const list = m.get(key(...e));
+      if (list) list.push(e);
+      else m.set(key(...e), [e]);
+    }
+    /** Where the bar that ends there runs, or undefined. */
+    return (along: number, at: number): number | undefined => {
+      const near: End[] = [];
+      for (const da of [-1, 0, 1])
+        for (const db of [-1, 0, 1]) {
+          const list = m.get(key(along + da, at + db)) ?? [];
+          if (near.length + list.length > DETECT.JOIN_CROWD) return undefined;
+          near.push(...list);
+        }
+      return near.find(
+        (e) => Math.abs(e[0] - along) <= eps && Math.abs(e[1] - at) <= eps,
+      )?.[1];
+    };
+  };
+  // Only bars longer than any dot: a dot half a point wide would find its
+  // own two ends within JOIN_EPS, and be counted twice.
+  const long = DETECT.RULE_MAX_WIDTH;
+  const bars = raw.filter((l) => l.x1 - l.x0 > long);
+  const posts = verticals.filter((v) => v.y1 - v.y0 > long);
+  const barEnds = index(bars.map((l): End => [l.x1, l.y]));
+  const barStarts = index(bars.map((l): End => [l.x0, l.y]));
+  const postEnds = index(posts.map((v): End => [v.y1, v.x]));
+  const postStarts = index(posts.map((v): End => [v.y0, v.x]));
+  for (const d of dots) {
+    const x = (d.x0 + d.x1) / 2;
+    const y = (d.y0 + d.y1) / 2;
+    const level = barEnds(d.x0, y);
+    if (level !== undefined && barStarts(d.x1, y) !== undefined)
+      raw.push({ x0: d.x0, x1: d.x1, y: level, w: d.y1 - d.y0 });
+    const plumb = postEnds(d.y0, x);
+    if (plumb !== undefined && postStarts(d.y1, x) !== undefined)
+      verticals.push({ x: plumb, y0: d.y0, y1: d.y1 });
+  }
+}
+
 /** The page's level rules, plumb lines and squares. */
 function readLines(p: CardPage): PageLines {
   const raw: Line[] = [];
@@ -1243,9 +1320,11 @@ function readLines(p: CardPage): PageLines {
       });
     }
   }
+  const dots: CardRect[] = [];
   for (const r of onceEach([...p.rects, ...joined.rects])) {
     const w = r.x1 - r.x0;
     const h = r.y1 - r.y0;
+    if (r.filled && Math.max(w, h) <= DETECT.RULE_MAX_WIDTH) dots.push(r);
     if (isSquare(r)) {
       squares.push(r);
     } else if (r.filled && h <= DETECT.RULE_MAX_WIDTH && w > h) {
@@ -1276,7 +1355,14 @@ function readLines(p: CardPage): PageLines {
       );
     }
   }
+  bridgeDots(dots, raw, verticals);
   // Merge collinear pieces.
+  raw.sort((a, b) => a.y - b.y);
+  // Pieces drawn at one height read a hair apart on a turned page (the
+  // matrix arithmetic): put at one height, or they would not be in x order
+  // below, and a rule in pieces would stay two.
+  for (let i = 1; i < raw.length; i++)
+    if (raw[i]!.y - raw[i - 1]!.y <= DETECT.SAME_Y) raw[i]!.y = raw[i - 1]!.y;
   raw.sort((a, b) => a.y - b.y || a.x0 - b.x0);
   const rules: Line[] = [];
   // Merged rules keep their first piece's y, so those with a finite y are
@@ -1376,6 +1462,8 @@ interface Candidate {
   /** The run's own piece, which may not block its own field. */
   ownPiece: Piece | null;
   order: number;
+  /** A label table's answer: its cell between the printed lines. */
+  cell?: Edges;
   /** A square labelled by its checkbox grid ({@link gridLabels}): no comb. */
   gridCell?: boolean;
   /**
@@ -2236,6 +2324,11 @@ interface Paint {
    */
   painted(r: Edges): "mark" | "dark" | null;
   /**
+   * The luminance of the topmost fill over the whole of a table cell, or
+   * null when none covers it. (A fill of nearly white never reaches here.)
+   */
+  tint(r: Edges): number | null;
+  /**
    * Whether level and plumb strokes enclose it on all four sides, each
    * more than BORDER_EPS and at most DOUBLE_GAP outside its edge: the inner
    * box of a double frame (a certificate's border), decoration.
@@ -2380,6 +2473,20 @@ function paintedIndex(p: CardPage): Paint {
       };
       if (each(inner, (k) => (cells.get(k) ?? []).some(mark))) return "mark";
       return dark ? "dark" : null;
+    },
+    tint(r) {
+      // A fill over the whole cell is filed under the cell's middle too.
+      const k = `${cell((r.x0 + r.x1) / 2)}|${cell((r.y0 + r.y1) / 2)}`;
+      let top: number | null = null;
+      for (const f of fills.get(k) ?? [])
+        if (
+          f.x0 <= r.x0 + e &&
+          f.x1 >= r.x1 - e &&
+          f.y0 <= r.y0 + e &&
+          f.y1 >= r.y1 - e
+        )
+          top = f.lum;
+      return top;
     },
     framed(r) {
       const g = DETECT_BOXES.DOUBLE_GAP;
@@ -3846,10 +3953,17 @@ function gridLines(values: number[]): { at: number[]; spread: number } {
   };
 }
 
+/**
+ * A stack of rules closed at both ends as a grid's is, some column line of
+ * which does not run its whole height: a table with cells joined across a
+ * row (Word's "Merge Cells"). Read row by row, by {@link joinedLabelTable}.
+ */
+type JoinedStack = Omit<Grid, "xs"> & { x0: number; x1: number };
+
 function ruledGrids(
   lines: PageLines,
   plumbs: ReturnType<typeof plumbBands>,
-): Grid[] {
+): { grids: Grid[]; joined: JoinedStack[] } {
   const eps = DETECT.GRID_ROW_EPS;
   const tEps = DETECT.GRID_TOUCH_EPS;
   // Every rule by height, for the stray-rule question of each part.
@@ -3875,6 +3989,7 @@ function ruledGrids(
   }
   const seen = new Set<Line>();
   const out: Grid[] = [];
+  const joinedStacks: JoinedStack[] = [];
   for (const seed of long) {
     if (seen.has(seed)) continue;
     const near: Line[] = [];
@@ -3919,10 +4034,12 @@ function ruledGrids(
       const cols = gridLines(inside.map((v) => v.x));
       const xs = cols.at;
       // The part's outer plumb lines are among them (it was split where
-      // they break); every column line between must run its whole height.
+      // they break); every column line between runs its whole height, or
+      // the part is no grid but may be a table with joined cells.
       if (xs.length < 3) continue;
-      if (xs.slice(1, -1).some((x) => !plumbCovers(inside, x, lo, hi)))
-        continue;
+      const whole = xs
+        .slice(1, -1)
+        .every((x) => plumbCovers(inside, x, lo, hi));
       const own = new Set(part);
       // (A rule with a y that is not finite was never inside a part.)
       let stray = false;
@@ -3941,14 +4058,13 @@ function ruledGrids(
       const rows = gridLines(part.map((r) => r.y));
       if (rows.at.length < 2) continue;
       const w = Math.max(0, ...part.map((r) => r.w ?? 0));
-      out.push({
-        xs,
-        ys: rows.at,
-        ink: w / 2 + Math.max(cols.spread, rows.spread),
-      });
+      const ys = rows.at;
+      const ink = w / 2 + Math.max(cols.spread, rows.spread);
+      if (whole) out.push({ xs, ys, ink });
+      else joinedStacks.push({ x0: xs[0]!, x1: xs[xs.length - 1]!, ys, ink });
     }
   }
-  return out;
+  return { grids: out, joined: joinedStacks };
 }
 
 /**
@@ -3983,7 +4099,7 @@ const cellShut = (paint: () => Paint, c: Edges) =>
  * to whole points, so the saved widget (which pdf-lib draws half its 1 pt
  * border wider each side) clears a heavy or fractional rule: rounded
  * outward, it lay 0.65 pt over a 1.5 pt rule (S5 review round 1,
- * geometry). The label table's cells (S1) keep the plain inset.
+ * geometry). A label table of one pair of columns (S1) keeps the plain inset.
  */
 const cellField = (c: Edges, ink?: number): Edges => {
   const e = DETECT.FIELD_INSET;
@@ -4014,13 +4130,84 @@ const textCell = (box: Edges, label: string): Candidate => ({
 });
 
 /**
- * The fields of a LABEL TABLE ({@link DETECT.CELL_ROWS_MIN}): a ruled grid
- * of exactly two columns. Every row's left cell must hold one label line
- * ({@link cellLabel}) and every right cell nothing at all: no text (an
- * underscore run included), no square. Null for anything else (a header
- * row, a value column, a left cell of two lines or none), which
- * {@link headedCells} may read instead or leave to `table-grid` (corpus
- * N4; N39 has a header row).
+ * One row of a LABEL TABLE, its cells between the column lines `xs`: label
+ * and answer in turn, one pair up to {@link DETECT_TABLES.PAIRS_MAX}. Each
+ * label cell holds one label line ({@link cellLabel}) and each answer cell
+ * nothing at all: no text (an underscore run included), no square. Null for
+ * anything else.
+ *
+ * `strict`, for a table that says less than one of two plain columns: a
+ * label has a letter in it (a card of numbers is no form), an answer cell is
+ * as wide as an entry box (a narrower one is a gutter). Such a table's
+ * `last` row may run out of labels ("Remarks | ____ |  | "): its blank pairs
+ * get no field, and the row is not `full`. A label on more than one line is
+ * read too ({@link cellWords}), as a field but not as evidence: its row is
+ * not `full` either, so the plain rows must make the table by themselves.
+ *
+ * `tints` is each answer cell's colour where it is not its label's too (a
+ * shaded row is behind both), for {@link oneTint}.
+ */
+function labelRow(
+  ix: TextIndex,
+  lines: PageLines,
+  paint: () => Paint,
+  row: { xs: readonly number[]; y0: number; y1: number },
+  o: { strict: boolean; last: boolean; ink: number },
+): { found: Candidate[]; full: boolean; tints: (number | null)[] } | null {
+  const { xs, y0, y1 } = row;
+  const pairs = (xs.length - 1) / 2;
+  if (!Number.isInteger(pairs) || pairs < 1 || pairs > DETECT_TABLES.PAIRS_MAX)
+    return null;
+  const found: Candidate[] = [];
+  const tints: (number | null)[] = [];
+  let oneLine = true;
+  for (let k = 0; k < pairs; k++) {
+    const mid = xs[2 * k + 1]!;
+    const at = { x0: xs[2 * k]!, x1: mid, y0, y1 };
+    const cell = { x0: mid, x1: xs[2 * k + 2]!, y0, y1 };
+    if (!cellEmpty(ix, lines, paint, cell) || cellShut(paint, cell))
+      return null;
+    let label = cellLabel(ix, at);
+    if (o.strict) {
+      if (!label && (label = cellWords(ix, at))) oneLine = false;
+      if (cell.x1 - mid < DETECT_BOXES.ENTRY_MIN_W) return null;
+      if (label && !LETTER.test(label)) return null;
+      if (o.last && k > 0 && cellEmpty(ix, lines, paint, at)) continue;
+    }
+    // No label, or one after a blank pair.
+    if (!label || found.length < k) return null;
+    if (o.strict) {
+      const own = paint().tint(cell);
+      const behind = paint().tint(at);
+      tints.push(sameTint(own, behind) ? null : own);
+    }
+    const plain = cellField(cell);
+    const clear = cellField(cell, o.ink);
+    // Clear of a heavy or doubled border, where that leaves room to type.
+    const heavy =
+      o.strict &&
+      o.ink >= DETECT.FIELD_INSET / 2 &&
+      clear.y1 - clear.y0 >= DETECT.MIN_FIELD_H;
+    found.push({ ...textCell(heavy ? clear : plain, label), cell });
+  }
+  return { found, full: oneLine && found.length === pairs, tints };
+}
+
+const sameTint = (a: number | null, b: number | null) =>
+  a === null || b === null
+    ? a === b
+    : Math.abs(a - b) <= DETECT_TABLES.TINT_EPS;
+
+/** Whether answer cells are all tinted alike ({@link DETECT_TABLES.TINT_EPS}). */
+const oneTint = (tints: readonly (number | null)[]) =>
+  tints.every((t) => sameTint(t, tints[0]!));
+
+/**
+ * The fields of a LABEL TABLE ({@link DETECT.CELL_ROWS_MIN}) that is a ruled
+ * grid: every row a {@link labelRow}, at least CELL_ROWS_MIN of them full.
+ * Null for anything else (a header row, a value column, a label of two lines
+ * or none), which {@link headedCells} may read instead or leave to
+ * `table-grid` (corpus N4; N39 has a header row; N96 is data with gaps).
  */
 function labelTable(
   ix: TextIndex,
@@ -4028,19 +4215,72 @@ function labelTable(
   paint: () => Paint,
   g: Grid,
 ): Candidate[] | null {
-  if (g.xs.length !== 3 || g.ys.length - 1 < DETECT.CELL_ROWS_MIN) return null;
-  const [x0, mid, x1] = g.xs as [number, number, number];
-  const rows: Candidate[] = [];
+  if (g.ys.length - 1 < DETECT.CELL_ROWS_MIN) return null;
+  const strict = g.xs.length > 3;
+  const found: Candidate[] = [];
+  const tints: (number | null)[] = [];
+  let full = 0;
+  // From the last row up: `ys` ascends.
+  for (let i = 1; i < g.ys.length; i++) {
+    const row = { xs: g.xs, y0: g.ys[i - 1]!, y1: g.ys[i]! };
+    const read = labelRow(ix, lines, paint, row, {
+      strict,
+      last: i === 1,
+      ink: g.ink,
+    });
+    if (!read) return null;
+    found.push(...read.found);
+    tints.push(...read.tints);
+    if (read.full) full++;
+  }
+  return full >= DETECT.CELL_ROWS_MIN && oneTint(tints) ? found : null;
+}
+
+/**
+ * The fields of a LABEL TABLE with joined cells ({@link JoinedStack}): each
+ * row, by its own column lines, is a {@link labelRow} or one wide cell (a
+ * heading, a question with its boxes, room for remarks: passed over, whatever
+ * it holds), and at least CELL_ROWS_MIN are full label rows. One row that is
+ * neither leaves the whole table alone: nothing here says "form" but that all
+ * of it reads as one.
+ */
+function joinedLabelTable(
+  ix: TextIndex,
+  lines: PageLines,
+  paint: () => Paint,
+  plumbs: ReturnType<typeof plumbBands>,
+  g: JoinedStack,
+): Candidate[] {
+  const eps = DETECT.GRID_TOUCH_EPS;
+  const found: Candidate[] = [];
+  const tints: (number | null)[] = [];
+  let full = 0;
   for (let i = 1; i < g.ys.length; i++) {
     const y0 = g.ys[i - 1]!;
     const y1 = g.ys[i]!;
-    const label = cellLabel(ix, { x0, x1: mid, y0, y1 });
-    const cell = { x0: mid, x1, y0, y1 };
-    if (!label || !cellEmpty(ix, lines, paint, cell) || cellShut(paint, cell))
-      return null;
-    rows.push(textCell(cellField(cell), label));
+    const inside = plumbs(y0, y1).filter(
+      (v) =>
+        v.x >= g.x0 - eps &&
+        v.x <= g.x1 + eps &&
+        v.y1 > y0 + eps &&
+        v.y0 < y1 - eps,
+    );
+    const xs = gridLines(inside.map((v) => v.x)).at;
+    // A column line that ends inside the row makes no cells.
+    if (!xs.every((x) => plumbCovers(inside, x, y0, y1))) return [];
+    if (xs.length === 2) continue;
+    const row = { xs, y0, y1 };
+    const read = labelRow(ix, lines, paint, row, {
+      strict: true,
+      last: i === 1,
+      ink: g.ink,
+    });
+    if (!read) return [];
+    found.push(...read.found);
+    tints.push(...read.tints);
+    if (read.full) full++;
   }
-  return rows;
+  return full >= DETECT.CELL_ROWS_MIN && oneTint(tints) ? found : [];
 }
 
 /**
@@ -4109,7 +4349,8 @@ interface TableRead {
  * The tables a page's ruled grids make ({@link DETECT_TABLES}), each grid
  * read by the first that takes it:
  *
- *  1. a LABEL TABLE ({@link labelTable}): `table-cell`, as before S5;
+ *  1. a LABEL TABLE ({@link labelTable}): `table-cell`, as before S5 (one
+ *     with joined cells is no grid: {@link joinedLabelTable});
  *  2. a SINGLE ROW of STRIP_MIN_CELLS to STRIP_MAX_CELLS touching boxes
  *     (an address's City | State | ZIP), each holding one caption in its
  *     top-left with room under it (the test an outlined box's caption
@@ -4151,7 +4392,10 @@ function tables(
   on: (id: ExclusionRuleId) => boolean,
 ): TableRead {
   const read: TableRead = { cells: [], filled: [], large: [] };
-  for (const g of ruledGrids(lines, plumbs)) {
+  const { grids, joined } = ruledGrids(lines, plumbs);
+  for (const g of joined)
+    read.cells.push(...joinedLabelTable(ix, lines, paint, plumbs, g));
+  for (const g of grids) {
     const label = labelTable(ix, lines, paint, g);
     if (label) {
       read.cells.push(...label);
@@ -5375,7 +5619,8 @@ function roundEdges(e: Edges): Edges {
  *
  *  1. the shape itself (`short-run`)
  *  2. the label search
- *  3. `signature`
+ *  3. `signature` (a rule bordering a table's signing cell is `table-grid`:
+ *     the cell is the signing place, counted once)
  *  0. what the table read passed over (`large-table`, `filled-cells`:
  *     see {@link tables}), recorded before any candidate
  *  4. `toc-leader` (rows of dots), `ticked-box`, `comb` and `bullet` (box
@@ -5534,6 +5779,22 @@ export function classifyPage(
     return false;
   };
 
+  // A signing cell of a label table is one signing place. The rules over and
+  // under its row take the same words as a caption, and are its borders.
+  const signingCells = tableRead.cells.filter(
+    (c) => c.cell && c.label && DETECT.SIGNATURE_RE.test(c.label),
+  );
+  const bordersSigningCell = ({ line, label }: Candidate) =>
+    line !== null &&
+    label !== null &&
+    signingCells.some(
+      ({ cell, label: own }) =>
+        own!.includes(label) &&
+        Math.min(Math.abs(line.y - cell!.y0), Math.abs(line.y - cell!.y1)) <=
+          DETECT.GRID_TOUCH_EPS &&
+        overlap(line.x0, line.x1, cell!.x0, cell!.x1) > 0,
+    );
+
   type Survivor = { c: Candidate; box: Edges };
   const survivors: Survivor[] = [];
   for (const c of cands) {
@@ -5543,7 +5804,10 @@ export function classifyPage(
       ((c.label && DETECT.SIGNATURE_RE.test(c.label)) ||
         underSignOff(tix, c, signOffLines))
     ) {
-      exclude("signature", c.box);
+      exclude(
+        on("table-grid") && bordersSigningCell(c) ? "table-grid" : "signature",
+        c.box,
+      );
       continue;
     }
     // 4. Shapes that are not fields: dots that lead to an entry, a box

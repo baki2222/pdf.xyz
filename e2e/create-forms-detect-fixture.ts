@@ -185,13 +185,13 @@ export async function flatForm(): Promise<Buffer> {
  * untouched starter card (x 72..272, y 700..724 on page 1, makeDraft), and
  * a second line well clear of it (review round 7's "starter card shadow").
  */
-export async function starterShadowForm(): Promise<Buffer> {
+export async function starterShadowForm(second = 600): Promise<Buffer> {
   const doc = await PDFDocument.create();
   const page = doc.addPage(LETTER);
   const font = await doc.embedFont(StandardFonts.Helvetica);
   for (const [label, y] of [
     ["Full name:", 704],
-    ["Email:", 600],
+    ["Email:", second],
   ] as const) {
     page.drawText(label, { x: 72, y, size: SIZE, font, color: rgb(0, 0, 0) });
     page.drawLine({

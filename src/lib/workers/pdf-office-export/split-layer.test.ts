@@ -715,12 +715,14 @@ describe("a page stays one people can work on, and is read in bounded time", () 
       (k) => boxInk(k % 7, k % 5, 300, 200, k % 2 ? "111111" : "222222"),
     ],
     ["in steps", (k) => boxInk(k, k, 300, 200, k % 2 ? "111111" : "222222")],
-  ])("3,000 boxes %s take no more than pairs do", (_, make) => {
-    const [small, large] = [reads(1_000, make), reads(3_000, make)];
+  ])("three times as many boxes, %s, take no more than pairs do", (_, make) => {
+    // Half of what a page may have (`MAX_SPLIT_THINGS`): with all 3,000 the
+    // counting alone took CI 4.6 to 5.5 s of the 5 s a test has.
+    const [small, large] = [reads(500, make), reads(1_500, make)];
     expect(small).toBeGreaterThan(1_000);
     // Three times as many boxes are nine times as many pairs.
     expect(large / small).toBeLessThan(12);
-    expect(large).toBeLessThan(200_000_000);
+    expect(large).toBeLessThan(50_000_000);
   });
 
   it("whether a page's layers hide each other is asked in order, and not past the bound", () => {

@@ -121,7 +121,6 @@ function servedPage(t: Tool): string {
 
 function pageTexts(t: Tool): string[] {
   return [
-    ...(t.seoTitle ? [t.seoTitle] : []),
     t.tagline,
     t.description,
     ...howToSteps(t),
@@ -629,9 +628,9 @@ function unbackedTitleWords(t: Tool, seoTitle: string): string[] {
   return [...new Set(words(seoTitle))].filter((w) => !backed.has(w));
 }
 
-/** The search title a tool has, authored or catalogue, if any. */
+/** The authored search title a tool has, if any. */
 const seoTitleOf = (t: Tool): string | undefined =>
-  pageCopy.pageContent(t)?.seoTitle ?? t.seoTitle;
+  pageCopy.pageContent(t)?.seoTitle;
 
 /** A slug no content file or table keys, for controls that need a bare tool. */
 const NO_CONTENT = "⟦no-content⟧";
@@ -677,20 +676,17 @@ describe("the served <title> carries the head term", () => {
   it("controls: the checks see a bare name, an overlong title and an invented promise", () => {
     const edit = tool("edit-pdf");
     // The shipped title of AI Data Extraction, before seoTitle — on a slug no
-    // authored content keys, so no search title of either kind stands in.
+    // authored content keys, so no search title stands in.
     const bare = {
       ...tool("ai-extract"),
       slug: NO_CONTENT,
-      seoTitle: undefined,
     };
     expect(/\bPDF\b/.test(title(bare))).toBe(false);
     expect(
-      // Both fields, so the control holds whichever one the page reads.
       title({
         ...edit,
         slug: NO_CONTENT,
         name: "x".repeat(TITLE_BUDGET),
-        seoTitle: "x".repeat(TITLE_BUDGET),
       }).length,
     ).toBeGreaterThan(TITLE_BUDGET);
     expect(
