@@ -1187,8 +1187,13 @@ describe("no tool page loads a table of every tool", () => {
  * E:/pdf.xyz-worktrees/w10-small), after its search words were cut from five
  * phrases to three. The new bound leaves 60 B over this reading. Not measured
  * on CI.
+ *
+ * LOWERED on 2026-12-26, 35.54 -> 35.26 KB (36,393 -> 36,106 B): 18 search
+ * titles nothing read are gone from the catalogue. The eight counted chunks
+ * read 36,049 B on this machine (fresh .next, E:/pdf.xyz-worktrees/w11-design).
+ * The new bound leaves 57 B over this reading. Not measured on CI.
  */
-const TICKET_FETCH_GZ_KB = 35.54;
+const TICKET_FETCH_GZ_KB = 35.26;
 
 describe("the ticket's on-demand fetch is bounded", () => {
   const built = existsSync(path.join(NEXT_DIR, "server", "app"));
@@ -1743,14 +1748,22 @@ describe("Compare PDF's redline is a chunk of its own", () => {
  * compress worse than one, and the finder now answers about signature lines
  * and turned pages, which only the editor asks. Inside the bound, so the
  * bound stays.
+ *
+ * RAISED the same evening, 31.1 -> 33.4 KB: the finder reads Word's form
+ * tables of four and six columns, tables with a 1.5 pt border and labels on
+ * two lines, and leaves colour keys alone. 26,651 -> 27,615 B; the press
+ * fetches 4,922 + 27,615 = 32,537 B gz (31.77 KB), plus 5%, the rule above.
+ * First load is unchanged.
  */
-const FIND_FIELDS_FETCH_GZ_KB = 31.1;
+const FIND_FIELDS_FETCH_GZ_KB = 33.4;
 /**
  * Edit PDF's press, measured 2026-12-26: its panel 5,251 B and the finder
  * 26,643 B, 31,894 B gz (31.15 KB), plus 5%. After its review, the same day:
- * 5,752 + 26,651 = 32,403 B gz (31.64 KB), inside it.
+ * 5,752 + 26,651 = 32,403 B gz (31.64 KB), inside it. RAISED that evening,
+ * 32.7 -> 34.2 KB, with the bound above and for the same finder: 5,752 +
+ * 27,615 = 33,367 B gz (32.58 KB), plus 5%.
  */
-const EDITOR_FIND_FIELDS_FETCH_GZ_KB = 32.7;
+const EDITOR_FIND_FIELDS_FETCH_GZ_KB = 34.2;
 /*
  * HISTORY (review rounds 7 and 8, 2026-11-19). Round 7 added a bound here
  * for the press on a page whose preview chunk never arrived: every chunk

@@ -843,20 +843,16 @@ const BUDGETS = [
     name: "the workspace",
     html: "workspace.html",
     kb: 738,
-    // RAISED on 2026-12-26 by 0.17 KB (232.24 -> 232.41), FOR THE OWNER TO
-    // CONFIRM, for one new tool: Signature Maker. /workspace lists every
-    // tool, so it carries the tool's catalogue row and search words (+163 B),
-    // its hand-off row (+27 B) and the runtime's chunk map (+35 B with the
-    // shared chunk). 237,610 -> 237,835 B (gzip -9, first-load chunks), 6071d7b5
-    // against the branch, both built from an empty .next in ONE tree. None of
-    // the tool's own code is in it: it borrows an icon the page already had,
-    // and its search words were cut from five phrases to three first.
-    // Before it the row had 0.06 KB beyond the redesign's remainder.
-    // RAISED again the same day by 0.2 KB, FOR THE OWNER TO CONFIRM, for Bank
-    // Statement to Excel: 237,835 -> 238,000 B, its catalogue row and search
-    // words, the latter cut from five phrases to three first. The row then
-    // lacked 0.15 KB of the redesign's remainder; 0.05 KB is over again.
-    gzKb: withNext1645(229.2 + 0.17 + 0.2, "workspace.html"),
+    // LOWERED on 2026-12-26 by 0.26 KB. It was raised twice that day, for two
+    // new tools (Signature Maker +0.17, Bank Statement to Excel +0.2), because
+    // this page lists every tool and carries each one's catalogue row. The
+    // same evening 18 search titles left the catalogue: every one had stood
+    // behind a page's own since the tools got their copy, so nothing read
+    // them. 238,000 -> 237,768 B with both tools in it (gzip -9, first-load
+    // chunks, built from an empty .next). What is left of the two raises,
+    // 0.11 KB, is the redesign's remainder for the layout (0.14 KB), which
+    // this row has to be able to take.
+    gzKb: withNext1645(229.2 + 0.11, "workspace.html"),
   },
   // ADDED 2026-10-23. The status page had no row, and that is how it carried
   // pdf-lib and the tool catalogue unnoticed: 1,193 KB raw / 418.5 KB gz on
