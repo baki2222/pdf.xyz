@@ -70,3 +70,21 @@ export const looksLikeDate = (cell: string) => {
 
 /** A dash printed where an amount would stand: nothing moved. */
 export const NIL = /^[-–—−]+$/;
+
+/**
+ * A balance the bank prints among the payments, by the phrases banks use.
+ * "NEW BALANCE LEEDS" is a shop and "Balance transfer" a payment.
+ */
+export const BALANCE_LINE = new RegExp(
+  [
+    "(?:brought|carried) forward|balance forward|kontostand",
+    "^(?:opening|closing|previous|starting|ending|beginning|start|end) balance\\b",
+    "\\bbalance\\s*(?:$|[:,(])",
+    "\\bbalance (?:on|as|at|from|of|for|due|[bc]\\/?[fd]|\\d{1,2}(?:[ ./-]|st|nd|rd|th))",
+    "^(?:(?:alter|neuer|letzter|nuevo|ancien|nouveau) )?(?:(?:anfangs|end|schluss)?saldo|solde)\\b",
+  ].join("|"),
+  "i",
+);
+/** A sum of rows above it, when no date stands beside it. */
+export const TOTAL_LINE =
+  /^(?:sub)?tota(?:ls?|le|al|ux)\b|turnover|^sum(?:me|a)\b/i;

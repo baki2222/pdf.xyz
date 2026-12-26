@@ -31,7 +31,13 @@ import {
   type PositionedTextItem,
   type Span,
 } from "./detect";
-import { looksLikeAmount, looksLikeDate, NIL } from "./statement-shapes";
+import {
+  BALANCE_LINE,
+  looksLikeAmount,
+  looksLikeDate,
+  NIL,
+  TOTAL_LINE,
+} from "./statement-shapes";
 
 type Kind = "date" | "amount" | "text";
 
@@ -60,6 +66,8 @@ export interface GridPage extends PageTables {
   tables: (PlacedTable | GridTable)[];
   /** Payments of a page that does not show which columns its amounts are in. */
   unplaced?: number;
+  /** Its tables that are not of the statement, when its payments are not read. */
+  aside?: PlacedTable[];
 }
 
 const CLOSE_SPACES = 1.25;
@@ -538,6 +546,7 @@ function placings(n: number, m: number, from = 0): number[][] {
 function placesOf(
   columns: readonly GridColumn[],
   before: readonly GridColumn[],
+  alone: boolean,
 ): { at: number[]; clear: boolean }[] {
   const described = (all: readonly GridColumn[]) =>
     all.find((c, i) => c.kind === "text" && all[i - 1]?.kind === "date")?.start;
@@ -569,7 +578,7 @@ function placesOf(
     return { all, clear };
   };
   const dates = ways("date");
-  if (dates.all.length === 0 || !dates.clear) return [];
+  if (dates.all.length === 0 || !(dates.clear || alone)) return [];
   const amounts = ways("amount");
   return amounts.all.flatMap(({ places }) => {
     const at = columns.map(() => -1);
@@ -828,7 +837,7 @@ function readPage(
   if (!before || (heading >= 0 && own.dated)) return [own];
   const places =
     heading < 0
-      ? placesOf(columns, before)
+      ? placesOf(columns, before, !own.dated && isAlone(rows))
       : columns.length === before.length &&
           columns.every(
             (c, i) => c.kind !== "amount" || before[i]!.kind === "amount",
@@ -880,6 +889,10 @@ function placedAmong(
   });
 }
 
+/** One payment and no other: with no date, it may be a line of a price list. */
+const isAlone = (rows: readonly (Row | null)[]) =>
+  rows.filter((row) => row?.kind === "typed").length === 1;
+
 /** The page with its statement's tables in these columns; null for none. */
 function laidOut(
   page: PageTables,
@@ -909,14 +922,19 @@ function laidOut(
     if (near) run!.push(i);
     else runs.push([i]);
   });
-  // One payment on a page with no date may be a line of a price list:
-  // `./statement` looks at it as a line.
-  const alone =
-    typedAt.length === 1 && !dated && !rows.some((r) => r?.kind === "heading");
-  const kept = runs.filter(
-    (run) => !alone && run.some((i) => rows[i]!.kind === "typed"),
-  );
+  const kept = runs.filter((run) => run.some((i) => rows[i]!.kind === "typed"));
   if (kept.length === 0) return null;
+  // One line on a page with no date may be a sum. Any other follows the
+  // balance or is counted (see `statementGrid`).
+  if (
+    isAlone(rows) &&
+    !dated &&
+    !rows.some((r) => r?.kind === "heading") &&
+    rows[typedAt[0]!]!.cells.some(
+      (c) => TOTAL_LINE.test(c) || BALANCE_LINE.test(c),
+    )
+  )
+    return null;
   const tables: (PlacedTable | GridTable)[] = kept.map((run): GridTable => ({
     pageNumber: page.pageNumber,
     rows: run.map((i) => rows[i]!.cells),
@@ -973,7 +991,13 @@ export function statementGrid(
         const unplaced = laid[0]!.reading.rows.filter((row) =>
           row?.cells.some((cell) => looksLikeAmount(cell)),
         ).length;
-        return { pageNumber: page.pageNumber, lines: [], tables: [], unplaced };
+        return {
+          pageNumber: page.pageNumber,
+          lines: [],
+          tables: [],
+          unplaced,
+          aside: laid[0]!.grid.tables.filter((t) => !("carried" in t)),
+        };
       }
     }
     const { reading, grid } = laid[at]!;

@@ -40,6 +40,7 @@ import {
   statementGrid,
 } from "./statement-grid";
 import {
+  BALANCE_LINE,
   bareAmount,
   COMMA_CENTS,
   looksLikeAmount,
@@ -47,6 +48,7 @@ import {
   NIL,
   POINT_CENTS,
   SYMBOL,
+  TOTAL_LINE,
   type Bare,
 } from "./statement-shapes";
 import type {
@@ -300,22 +302,6 @@ function withoutContinued(title: string): string {
   return title.slice(0, end).trim();
 }
 
-/**
- * A balance the bank prints among the payments, by the phrases banks use.
- * "NEW BALANCE LEEDS" is a shop and "Balance transfer" a payment.
- */
-const BALANCE_LINE = new RegExp(
-  [
-    "(?:brought|carried) forward|balance forward|kontostand",
-    "^(?:opening|closing|previous|starting|ending|beginning|start|end) balance\\b",
-    "\\bbalance\\s*(?:$|[:,(])",
-    "\\bbalance (?:on|as|at|from|of|for|due|[bc]\\/?[fd]|\\d{1,2}(?:[ ./-]|st|nd|rd|th))",
-    "^(?:(?:alter|neuer|letzter|nuevo|ancien|nouveau) )?(?:(?:anfangs|end|schluss)?saldo|solde)\\b",
-  ].join("|"),
-  "i",
-);
-/** A sum of rows above it, when no date stands beside it. */
-const TOTAL_LINE = /^(?:sub)?tota(?:ls?|le|al|ux)\b|turnover|^sum(?:me|a)\b/i;
 /** With a date: "TOTAL WINE" is a shop, and only a bare "Total" is a sum. */
 const BARE_TOTAL =
   /^(?:(?:sub)?tota(?:ls?|le|al|ux)|sum(?:me|a))(?: (?:debits?|credits?|payments|withdrawals|deposits|in|out))*:?$/i;
@@ -476,8 +462,10 @@ function partsOf(pages: readonly GridPage[]) {
     return TOTAL_LINE.test(label) || BALANCE_LINE.test(label) ? null : "misses";
   };
 
-  for (const { pageNumber: page, lines, tables, unplaced = 0 } of pages) {
-    leftOut += unplaced;
+  for (const { pageNumber: page, lines, tables, ...unread } of pages) {
+    leftOut += unread.unplaced ?? 0;
+    for (const { rows } of unread.aside ?? [])
+      other.push({ pageNumber: page, rows });
     const mine = tables.filter(
       (t) =>
         isStatement(kindsOf(t.rows)) &&

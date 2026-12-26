@@ -431,6 +431,78 @@ describe("a page that goes on without a heading", () => {
     });
   });
 
+  it("one undated payment alone on a page follows the balance, or is counted", () => {
+    const last = (balance: string, name = "FEE") =>
+      read(
+        first,
+        sheetOfPaper(
+          [
+            row("", name, "5.00", "", balance),
+            [
+              [40, "Lake Bank registered office"],
+              [230, "Page 2"],
+            ],
+          ],
+          { pageNumber: 2 },
+        ),
+      )!.found;
+    expect(last("70.00")).toMatchObject({
+      payments: 4,
+      balanceChecked: 3,
+      linesLeftOut: 0,
+    });
+    // The control: a sum is no payment that is left out.
+    expect(last("99.00", "Total")).toMatchObject({
+      payments: 3,
+      linesLeftOut: 0,
+    });
+    // A payment before it is missing: nothing says that all was added up.
+    expect(last("60.00")).toMatchObject({ payments: 3, linesLeftOut: 1 });
+    // One amount, in a column that moved.
+    const fee: Printed[] = [
+      [130, "FEE"],
+      [[345], "5.00"],
+    ];
+    expect(
+      read(first, sheetOfPaper([fee], { pageNumber: 2 }))!.found,
+    ).toMatchObject({ payments: 3, linesLeftOut: 1 });
+  });
+
+  it("a page with the closing balance alone keeps the rates under it apart", () => {
+    const sheet = read(
+      first,
+      sheetOfPaper(
+        [
+          HEAD,
+          row("", "Closing balance", "", "", "75.00"),
+          { gap: 25 },
+          [
+            [40, "Balance"],
+            [130, "Rate from"],
+            [[380], "Gross rate"],
+          ],
+          [
+            [40, "Up to 1,000"],
+            [130, "01/01/2026"],
+            [[380], "1.50"],
+          ],
+          [
+            [40, "Above"],
+            [130, "01/02/2026"],
+            [[380], "2.25"],
+          ],
+        ],
+        { pageNumber: 2 },
+      ),
+    )!;
+    expect(sheet.found).toMatchObject({
+      payments: 3,
+      balanceChecked: 2,
+      otherTables: 1,
+      linesLeftOut: 0,
+    });
+  });
+
   it("an undated first payment shows a column that no other row fills", () => {
     const moved = (
       date: string,
