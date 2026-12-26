@@ -12,15 +12,19 @@
  *  1. A later thing hides an earlier one when it is at least half opaque, or
  *     when several clear ones together are.
  *  2. An earlier plain outline has nothing to tell when the points that say
- *     what it is can be seen, when hardly any of it is hidden, or when what
- *     lies on it lies wholly inside it. Otherwise it and all that hide it
- *     stay in the picture ({@link tells}).
+ *     what it is can be seen, or half of them and the rest lie under things
+ *     that lie wholly on it and can be told from what is round it: the
+ *     heading of a card, the filled part of a meter. Otherwise it and all
+ *     that hide it stay in the picture ({@link tells}).
  *  3. Letters, curves, masks and patterns always stay, and so does anything
- *     that hides a part of them.
+ *     that hides a part of them, however thin it is.
  *  4. A shape that touches ink of its own colour that stays, stays too: an
  *     arrow's line with its head, and a black box with the black letters on
  *     it, which a clear picture would show.
  *  5. A shape with ink of the picture under it and over it stays.
+ *
+ * A plain shape wholly under later opaque ones, and a white one on the bare
+ * slide, are in no picture and no shape: they are left out.
  *
  * No rule asks what is hidden: a bar over a word drawn as outlines, as sticks
  * or as blocks is the same case (`split-layer.test.ts`).
@@ -45,18 +49,20 @@ const SMALL_BESIDE = 5;
 const ROUNDS = 12;
 /** Pairs looked at, per page, before every layer left stays one picture. */
 const PAIR_CHECKS = 60_000_000;
+/** Cutting a cover out of a box costs about as much as this many pairs. */
+const CUT_COST = 40;
 
 /** At least this opaque, a thing hides what is under it. */
 const HIDES = 0.5;
-/** Hiding a part of a drawing this thick, in points, hides something. */
-const THICK = 1.5;
-/** Up to this share of a thing may be hidden and nothing is. */
-const HARDLY = 0.1;
+/** A drawing reaching this far under a thing's edge, in points, is not hidden. */
+const EDGE = 1.5;
+/** A gap this wide on each side of a point, in points, shows nothing. */
+const HAIR = 0.25;
 /**
  * How far past a rounded corner a thing may reach and still lie on the shape:
  * a square corner on one of five points tells nothing, on a circle it would.
  */
-const CORNER = 2;
+const CORNER = 3;
 /** How far inside a shape its telling points are looked for, in points. */
 const PULL = 3;
 
@@ -74,7 +80,6 @@ interface Thing extends Ink {
   stays: boolean;
 }
 
-const areaOf = (b: Box) => (b[2] - b[0]) * (b[3] - b[1]);
 const thinSide = (b: Box) => Math.min(b[2] - b[0], b[3] - b[1]);
 const apart = (a: Box, b: Box, by: number) =>
   a[0] >= b[2] + by ||
@@ -102,14 +107,18 @@ function opacity(a: Ink): number {
   return Math.max(a.shape.fill?.alpha ?? 0, a.shape.stroke?.alpha ?? 0);
 }
 
-/** Is there paint of `a` at `p`? */
-function paintsAt(a: Ink, p: Point): boolean {
+/** Is there paint of `a` within `by` of `p`? */
+function paintsAt(a: Ink, p: Point, by: number): boolean {
   if (!a.outline)
     return a.parts.some(
-      (b) => p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3],
+      (b) =>
+        p[0] >= b[0] - by &&
+        p[0] <= b[2] + by &&
+        p[1] >= b[1] - by &&
+        p[1] <= b[3] + by,
     );
   const d = distanceTo(a.outline, p);
-  return a.filled ? d <= a.pen : Math.abs(d) <= a.pen;
+  return (a.filled ? d : Math.abs(d)) <= a.pen + by;
 }
 
 /** Points round everything `a` paints. */
@@ -153,12 +162,13 @@ function rimOf(a: Ink): Point[] {
       ),
     );
   }
-  return [
-    [x0, y0],
-    [x1, y0],
-    [x0, y1],
-    [x1, y1],
-  ];
+  // Drawing that is no plain outline is only known by its pieces.
+  return (o ? [a.box] : a.parts).flatMap(([l, t, r, b]): Point[] => [
+    [l, t],
+    [r, t],
+    [l, b],
+    [r, b],
+  ]);
 }
 
 /** Does `b` lie wholly inside the plain outline of `a`, pen included? */
@@ -193,76 +203,68 @@ function telling(o: Outline): Point[] {
     ];
   }
   const { x, y, width: w, height: h } = o;
-  const pull = Math.min(PULL, w / 4, h / 4);
+  const [px, py] = [Math.min(PULL, w / 4), Math.min(PULL, h / 4)];
   if (o.geom === "ellipse")
     return [
-      [x + pull, y + h / 2],
-      [x + w - pull, y + h / 2],
-      [x + w / 2, y + pull],
-      [x + w / 2, y + h - pull],
+      [x + px, y + h / 2],
+      [x + w - px, y + h / 2],
+      [x + w / 2, y + py],
+      [x + w / 2, y + h - py],
     ];
   // A rounded corner's middle is 0.29 r in from the corner of the box.
-  const d = Math.max(
-    pull,
-    Math.min((o.radius ?? 0) * 0.3 + pull / 2, w / 2, h / 2),
-  );
+  const round = (pull: number, side: number) =>
+    Math.max(pull, Math.min((o.radius ?? 0) * 0.3 + pull / 2, side / 2));
+  const [dx, dy] = [round(px, w), round(py, h)];
   return [
-    [x + d, y + d],
-    [x + w - d, y + d],
-    [x + d, y + h - d],
-    [x + w - d, y + h - d],
+    [x + dx, y + dy],
+    [x + w - dx, y + dy],
+    [x + dx, y + h - dy],
+    [x + w - dx, y + h - dy],
   ];
-}
-
-/** How much of `a` lies under `b`, as a share of all its parts. */
-function shareUnder(a: Ink, b: Ink): number {
-  let all = 0;
-  let under = 0;
-  for (const p of a.parts) {
-    all += areaOf(p);
-    for (const q of b.parts) {
-      const w = Math.min(p[2], q[2]) - Math.max(p[0], q[0]);
-      const h = Math.min(p[3], q[3]) - Math.max(p[1], q[1]);
-      if (w > 0 && h > 0) under += w * h;
-    }
-  }
-  return all > 0 ? under / all : 0;
-}
-
-/** Is a part of the drawing `a` under `b`, and not just along its edge? */
-function buries(b: Ink, a: Ink): boolean {
-  return b.parts.some((q) => {
-    const side = thinSide(q);
-    const deep = side < THICK ? null : Math.min(THICK, side / 4);
-    return a.parts.some((p) => {
-      const w = Math.min(p[2], q[2]) - Math.max(p[0], q[0]);
-      const h = Math.min(p[3], q[3]) - Math.max(p[1], q[1]);
-      if (w <= 0 || h <= 0) return false;
-      return (
-        (w >= THICK && h >= THICK) || (deep !== null && !apart(p, q, -deep))
-      );
-    });
-  });
 }
 
 /**
  * Which of the `later` things on `a` have to stay on it, because taking them
- * away would tell something: none, some, or all that hide it.
+ * away would tell something: none, some, or all that hide it. `ground`: the
+ * colours round `a`; a thing on it in one of these looks like its end and not
+ * like a thing on it. Null: they are not known.
  */
-function tells(a: Ink, later: readonly Ink[]): Ink[] {
+function tells(
+  a: Ink,
+  later: readonly Ink[],
+  ground: readonly string[] | null,
+): readonly Ink[] {
   const clear = later.filter((b) => opacity(b) < HIDES);
   const together =
     1 - clear.reduce((left, b) => left * (1 - opacity(b)), 1) >= HIDES;
-  const on = later.filter(
-    (b) => (together || opacity(b) >= HIDES) && !inside(b, a, 0.5, CORNER),
+  const on = together ? later : later.filter((b) => opacity(b) >= HIDES);
+  if (!a.outline) return on.filter((b) => buries(b, a));
+  const points = telling(a.outline).map((p) =>
+    on.filter((b) => paintsAt(b, p, HAIR)),
   );
-  if (on.length === 0) return [];
-  const share = on.reduce((t, b) => t + shareUnder(a, b), 0);
-  const { outline } = a;
-  if (!outline) return share > HARDLY ? on : on.filter((b) => buries(b, a));
-  if (share <= HARDLY) return [];
-  return telling(outline).some((p) => on.some((b) => paintsAt(b, p))) ? on : [];
+  const seen = points.filter((covers) => covers.length === 0).length;
+  // Three of a box's corners say where the fourth is.
+  const box = a.outline.geom === "rect" || a.outline.geom === "roundRect";
+  if (seen >= (box ? 3 : points.length)) return [];
+  const mark = (b: Ink) =>
+    !!ground &&
+    !!b.colors &&
+    !alike(b.colors, ground, 8) &&
+    inside(b, a, 1, CORNER);
+  return 2 * seen >= points.length && points.every((c) => c.every(mark))
+    ? []
+    : on;
 }
+
+/**
+ * Is a part of the drawing `a` under `b`, and not just along its edge, as the
+ * end of a connector is under the box it leads to?
+ */
+const buries = (b: Ink, a: Ink) =>
+  b.parts.some((q) => {
+    const edge = Math.min(EDGE, thinSide(q) / 4);
+    return a.parts.some((p) => !apart(p, q, -edge));
+  });
 
 /** Colours a reader cannot tell apart, by up to `by` of 255 levels. */
 function alike(a: readonly string[], b: readonly string[], by: number) {
@@ -340,11 +342,16 @@ class TooManyPairs extends Error {}
 
 /**
  * The layer's things: a fill and the border painted right after it are one,
- * rectangles of one colour that make one rectangle are one, and so is what is
- * painted on a shape in that shape's own colour, which nobody can see.
- * Nothing painted between two of them may touch the later one.
+ * what is one thing on the page is one ({@link joined}), and what nobody can
+ * see is left out. Joining and leaving out go on until neither finds more:
+ * boxes painted out in the colour of their panel are first gone, and then
+ * what painted them out is part of the panel.
  */
-function thingsOf(layer: readonly Ink[], count: (n: number) => void): Thing[] {
+function thingsOf(
+  layer: readonly Ink[],
+  onBare: boolean,
+  count: (n: number) => void,
+): Thing[] {
   const bordered: Thing[] = [];
   layer.forEach((ink, k) => {
     const last = bordered.at(-1);
@@ -365,8 +372,23 @@ function thingsOf(layer: readonly Ink[], count: (n: number) => void): Thing[] {
     }
     bordered.push({ ...ink, from: [k], stays: !ink.shape });
   });
+  for (let things = bordered; ;) {
+    const one = joined(things, count);
+    const seen = withoutPaintedOver(one, count);
+    if (seen.length === one.length)
+      return onBare ? withoutWhiteOnWhite(seen, count) : seen;
+    things = seen;
+  }
+}
+
+/**
+ * Rectangles of one colour that make one rectangle are one, and so is what is
+ * painted on a shape in that shape's own colour, which nobody can see.
+ * Nothing painted between two of them may touch the later one.
+ */
+function joined(things: readonly Thing[], count: (n: number) => void): Thing[] {
   const out: Thing[] = [];
-  for (const thing of bordered) {
+  for (const thing of things) {
     let now = thing;
     out.push(now);
     let at = out.length - 1;
@@ -398,8 +420,80 @@ function thingsOf(layer: readonly Ink[], count: (n: number) => void): Thing[] {
         out.splice(at, 1);
         break;
       }
+      if (apart(under.box, now.box, 0)) continue;
+      count(under.parts.length * now.parts.length);
       if (meet(under, now)) break;
     }
+  }
+  return out;
+}
+
+/** Opaque all over, its border too. */
+const solid = (a: Thing) =>
+  !!a.shape?.fill &&
+  a.shape.fill.alpha > 0.999 &&
+  (a.shape.stroke?.alpha ?? 1) > 0.999;
+
+/** What of `left` is not under `cover`, in boxes. Slivers are not kept. */
+function uncovered(left: readonly Box[], cover: Box): Box[] {
+  const some = (b: Box) => (thinSide(b) > 0.05 ? [b] : []);
+  return left.flatMap((b) => {
+    if (apart(b, cover, 0)) return [b];
+    const [x0, y0, x1, y1] = b;
+    const [top, bottom] = [Math.max(y0, cover[1]), Math.min(y1, cover[3])];
+    return [
+      ...some([x0, y0, x1, top]),
+      ...some([x0, bottom, x1, y1]),
+      ...some([x0, top, cover[0], bottom]),
+      ...some([cover[2], top, x1, bottom]),
+    ];
+  });
+}
+
+/**
+ * Without the plain shapes that lie wholly under later opaque ones. Nobody
+ * sees them on the page, so they are not in the file: a cell painted twice, a
+ * panel under tiles, a word of blocks painted out block by block.
+ */
+function withoutPaintedOver(
+  things: readonly Thing[],
+  count: (n: number) => void,
+): Thing[] {
+  const covers = things.flatMap((cover, at) =>
+    solid(cover) ? [{ cover, at, box: [...cover.box] as Box }] : [],
+  );
+  count(things.length * covers.length);
+  return things.filter((t, k) => {
+    if (!t.shape) return true;
+    const box = [...t.box] as Box;
+    let left = [box];
+    for (const { cover, at, box: over } of covers) {
+      if (at <= k || apart(box, over, -0.05)) continue;
+      if (inside(t, cover, 0.05)) return false;
+      if (cover.shape!.geom !== "rect") continue;
+      count(CUT_COST * left.length);
+      left = uncovered(left, over);
+      if (left.length === 0) return false;
+    }
+    return true;
+  });
+}
+
+/**
+ * Without the white boxes that lie on the bare slide, wherever they are in the
+ * paint order: nobody sees them until the slide gets another colour.
+ */
+function withoutWhiteOnWhite(
+  things: readonly Thing[],
+  count: (n: number) => void,
+): Thing[] {
+  const out: Thing[] = [];
+  for (const t of things) {
+    if (t.shape && !t.shape.stroke && t.shape.fill?.color === "FFFFFF") {
+      count(out.length);
+      if (out.every((b) => apart(t.box, b.box, -0.05))) continue;
+    }
+    out.push(t);
   }
   return out;
 }
@@ -411,6 +505,7 @@ function thingsOf(layer: readonly Ink[], count: (n: number) => void): Thing[] {
 /** Marks what stays in the picture; returns, for the rest, which is above. */
 function settle(
   things: readonly Thing[],
+  before: readonly Thing[],
   count: (n: number) => void,
 ): ReadonlySet<Thing> {
   const above = new Set<Thing>();
@@ -439,8 +534,22 @@ function settle(
     if (later) later.push(things[j]!);
     else on.set(i, [things[j]!]);
   }
+  /** The colours a thing lies on, and white when it is on the bare slide. */
+  const groundOf = (i: number) => {
+    const a = things[i]!;
+    if (!a.outline) return null;
+    const under = [...before, ...things.slice(0, i)].filter(
+      (b) => !apart(a.box, b.box, 0),
+    );
+    count(before.length + i);
+    const bare = !under.some((b) => inside(a, b, 0.5, CORNER));
+    return [
+      ...(bare ? ["FFFFFF"] : []),
+      ...under.flatMap((b) => b.colors ?? []),
+    ];
+  };
   for (const [i, later] of on) {
-    const covers = tells(things[i]!, later) as Thing[];
+    const covers = tells(things[i]!, later, groundOf(i)) as readonly Thing[];
     if (covers.length === 0) continue;
     things[i]!.stays = true;
     for (const c of covers) c.stays = true;
@@ -469,8 +578,12 @@ function settle(
 /**
  * The page's layers, each taken apart. A layer with more things than this can
  * look at, and every layer once the page is past its pairs, comes back whole.
+ * `onBare`: nothing is on the slide before the first of them.
  */
-export function splitLayers(layers: readonly (readonly Ink[])[]): SplitLayer[] {
+export function splitLayers(
+  layers: readonly (readonly Ink[])[],
+  onBare = false,
+): SplitLayer[] {
   let checks = 0;
   const count = (n: number) => {
     checks += n;
@@ -489,10 +602,10 @@ export function splitLayers(layers: readonly (readonly Ink[])[]): SplitLayer[] {
       throw error;
     }
   };
-  const things = layers.map((layer) =>
+  const things = layers.map((layer, n) =>
     layer.length > MAX_SPLIT_THINGS || layer.every((i) => !i.shape)
       ? null
-      : bounded(() => thingsOf(layer, count)),
+      : bounded(() => thingsOf(layer, onBare && n === 0, count)),
   );
   const size = (t: Thing) => Math.max(t.box[2] - t.box[0], t.box[3] - t.box[1]);
   const free = things.flatMap((t) => (t ?? []).filter((x) => !x.stays));
@@ -503,7 +616,15 @@ export function splitLayers(layers: readonly (readonly Ink[])[]): SplitLayer[] {
   }
   return layers.map((layer, n) => {
     const all = things[n];
-    const above = all ? bounded(() => settle(all, count)) : null;
+    const above = all
+      ? bounded(() =>
+          settle(
+            all,
+            things.slice(0, n).flatMap((t) => t ?? []),
+            count,
+          ),
+        )
+      : null;
     if (!all || !above) return whole(layer);
     const shapes = (over: boolean) =>
       all.flatMap((t) => (!t.stays && above.has(t) === over ? [t.shape!] : []));
@@ -523,11 +644,16 @@ export function splitLayers(layers: readonly (readonly Ink[])[]): SplitLayer[] {
 export function layersHide(steps: readonly (readonly Ink[])[]): boolean {
   const all = steps.flatMap((step, n) => step.map((ink) => ({ ink, n })));
   if (all.length > MAX_SPLIT_THINGS) return true;
+  let checks = 0;
   return all.some(({ ink, n }, k) => {
-    const later = all
-      .slice(k + 1)
-      .filter((o) => o.n > n && meet(ink, o.ink))
-      .map((o) => o.ink);
-    return later.length > 0 && tells(ink, later).length > 0;
+    const later: Ink[] = [];
+    for (let j = k + 1; j < all.length; j++) {
+      const over = all[j]!;
+      if (over.n === n || apart(ink.box, over.ink.box, 0)) continue;
+      checks += ink.parts.length * over.ink.parts.length;
+      if (checks > PAIR_CHECKS) return true;
+      if (meet(ink, over.ink)) later.push(over.ink);
+    }
+    return tells(ink, later, null).length > 0;
   });
 }

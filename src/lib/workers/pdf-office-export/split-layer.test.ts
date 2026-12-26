@@ -132,15 +132,31 @@ describe("PRIVACY: what a cover hides stays in one picture with its cover", () =
   const cases = Object.keys(HIDDEN).flatMap((hidden) =>
     Object.keys(COVERS).map((cover) => [hidden, cover] as const),
   );
+  // Plain boxes and lines wholly under ONE opaque thing are not in the file at
+  // all since 2026-12-26, and then the cover may be a shape. The first version
+  // of this asked for the picture in these cases too.
+  const PLAIN = ["blocks", "sticks"];
+  const ONE_COVER = [
+    "one box",
+    "a rounded box",
+    "two boxes, half each",
+    "eight strips",
+    "a clear highlight, then a box",
+  ];
   it.each(cases)("%s under %s", async (hidden, cover) => {
     const { shapes, pictures } = await slideOf(
       `${INK}\n${HIDDEN[hidden as keyof typeof HIDDEN]}`,
       `${PAINT}\n${COVERS[cover as keyof typeof COVERS]}`,
     );
-    expect(
-      shapes.filter((s) => s.x < 160 && s.x + s.width > 95),
-      "a shape lies where something is hidden",
-    ).toEqual([]);
+    const there = shapes.filter((s) => s.x < 160 && s.x + s.width > 95);
+    if (PLAIN.includes(hidden) && ONE_COVER.includes(cover) && there.length) {
+      const colours = there.map((s) => s.fill?.color ?? s.stroke?.color);
+      expect(colours, "what is hidden is a shape").not.toContain("000000");
+      expect(colours).toContain("991A1A");
+      expect(pictures, "what is hidden is in a picture").toEqual([]);
+      return;
+    }
+    expect(there, "a shape lies where something is hidden").toEqual([]);
     expect(pictures).toHaveLength(1);
     const at = reader(pictures[0]!);
     for (const p of [...MARK_POINTS, ...GAP_POINTS]) {
@@ -224,9 +240,10 @@ describe("PRIVACY: what a cover hides stays in one picture with its cover", () =
       `0 0 0 RG 1 w 60 40 m 300 40 l S`,
     );
     expect(shapes.map((s) => s.geom)).toEqual(["line"]);
-    expect(reader(pictures[0]!)(110, HEIGHT - 150)).toEqual([
-      255, 255, 255, 255,
-    ]);
+    // White there, or cut away with the bare slide: not the bar's blue.
+    const [r, , , a] = reader(pictures[0]!)(110, HEIGHT - 150);
+    expect(a === 0 || r === 255).toBe(true);
+    expect(reader(pictures[0]!)(110, HEIGHT - 60)).toEqual([51, 102, 204, 255]);
   });
 
   it("a page past its layers is not taken apart when a later layer hides an earlier one", async () => {
@@ -251,6 +268,199 @@ describe("PRIVACY: what a cover hides stays in one picture with its cover", () =
     );
     expect(covered.page.flattened).toBe(true);
     expect(covered.shapes).toEqual([]);
+  });
+
+  it("nor when it hides words: they would be a text box under a box", async () => {
+    const cells = Array.from({ length: 40 }, (_, k) => {
+      const [x, y] = [30 + (k % 8) * 50, 30 + Math.floor(k / 8) * 30];
+      return [
+        { text: "cell", x: x + 5, y: y + 9 },
+        `0 0 0 RG 1 w ${x} ${y} 50 30 re S`,
+      ];
+    }).flat();
+    const words = { text: "covered words", x: 100, y: 230 };
+    const wordsOf = (page: { items: readonly ScannedItem[] }) =>
+      page.items.flatMap((i) =>
+        i.kind === "text" && i.runs.some((r) => r.text.startsWith("covered"))
+          ? i.runs
+          : [],
+      );
+    for (const colour of ["0 0 0", "1 1 1"]) {
+      const { page } = await slideOf(
+        ...cells,
+        words,
+        `${colour} rg 95 224 100 20 re f`,
+      );
+      expect(page.flattened).toBe(true);
+      expect(wordsOf(page).every((r) => r.invisible)).toBe(true);
+    }
+    // CONTROL: beside the words the box covers nothing.
+    const { page } = await slideOf(
+      ...cells,
+      words,
+      "0 0 0 rg 300 224 90 20 re f",
+    );
+    expect(page.flattened).toBe(false);
+    expect(wordsOf(page).some((r) => !r.invisible)).toBe(true);
+  });
+});
+
+/** A rounded box or, with `r` half its side, a circle. */
+const round = (x: number, y: number, w: number, h: number, r: number) => {
+  const k = r * 0.5523;
+  const [a, b] = [x + w, y + h];
+  return `${x + r} ${y} m ${a - r} ${y} l ${a - r + k} ${y} ${a} ${y + r - k} ${a} ${y + r} c ${a} ${b - r} l ${a} ${b - r + k} ${a - r + k} ${b} ${a - r} ${b} c ${x + r} ${b} l ${x + r - k} ${b} ${x} ${b - r + k} ${x} ${b - r} c ${x} ${y + r} l ${x} ${y + r - k} ${x + r - k} ${y} ${x + r} ${y} c h f`;
+};
+
+describe("PRIVACY: what is painted out by things of its own size", () => {
+  // Found 2026-12-26: a thing that lay "wholly on" another could always be a
+  // shape of its own, and a repaint of the same size lies wholly on it too.
+  const RED = "0.8 0 0 rg";
+  const GREEN = "0 0.6 0 rg";
+  const colours = (shapes: readonly ScannedShape[]) =>
+    shapes.map((s) => s.fill?.color);
+
+  it.each<[string, string, string]>([
+    ["a box", "60 60 80 30 re f", "60 60 80 30 re f"],
+    ["a box, a little larger", "60 60 80 30 re f", "59.6 59.6 80.8 30.8 re f"],
+    ["a circle", round(60, 60, 40, 40, 20), round(60, 60, 40, 40, 20)],
+    ["a rounded box", round(60, 60, 80, 40, 8), round(60, 60, 80, 40, 8)],
+    [
+      "a box by three",
+      "60 60 90 30 re f",
+      "60 60 30 30 re f 90 60 30 30 re f 120 60 30 30 re f",
+    ],
+  ])("%s is gone, and what is on it is one shape", async (_, under, over) => {
+    const { shapes, pictures } = await slideOf(
+      `${RED} ${under}`,
+      `${GREEN} ${over}`,
+    );
+    expect(pictures).toEqual([]);
+    expect(colours(shapes)).toEqual(["009900"]);
+    // CONTROL: the other way round, or half as wide, both are there to see.
+    const seen = await slideOf(`${RED} ${under}`, `${GREEN} 70 65 20 20 re f`);
+    expect(colours(seen.shapes)).toEqual(["CC0000", "009900"]);
+  });
+
+  it("a box repainted a little smaller stays in one picture with it", async () => {
+    const { shapes, pictures } = await slideOf(
+      `${RED} 60 60 80 30 re f`,
+      `${GREEN} 60.3 60.3 79.4 29.4 re f`,
+    );
+    expect(shapes).toEqual([]);
+    expect(pictures).toHaveLength(1);
+    const [r, g] = reader(pictures[0]!)(100, HEIGHT - 75);
+    expect([r, g]).toEqual([0, 153]);
+  });
+
+  it.each([
+    ["the bare slide", "", "1 1 1 rg", []],
+    ["a panel", `0.8 0.9 1 rg 40 100 200 70 re f`, "0.8 0.9 1 rg", ["CCE6FF"]],
+  ])(
+    "a word of blocks painted out block by block on %s leaves nothing to read",
+    async (_, panel, paint, left) => {
+      const { shapes, pictures } = await slideOf(
+        `${panel}\n${INK}\n${HIDDEN.blocks}`,
+        `${paint} ${HIDDEN.blocks}`,
+      );
+      expect(pictures).toEqual([]);
+      // Not the blocks, and not what painted them out.
+      expect(colours(shapes)).toEqual(left);
+    },
+  );
+
+  it("the end of a bar painted out flush stays; a heading flush on its card is a shape", async () => {
+    const bar = "0.2 0.4 0.8 rg 60 100 300 20 re f";
+    // White on the white slide looks like the end of the bar.
+    const cut = await slideOf(bar, "1 1 1 rg 320 100 40 20 re f");
+    expect(cut.shapes).toEqual([]);
+    expect(reader(cut.pictures[0]!)(340, HEIGHT - 110)[0]).not.toBe(51);
+    expect(reader(cut.pictures[0]!)(200, HEIGHT - 110)[0]).toBe(51);
+    // On a panel, the panel's own colour does.
+    const onPanel = await slideOf(
+      "0.8 0.9 1 rg 40 80 400 60 re f",
+      bar,
+      "0.8 0.9 1 rg 320 100 40 20 re f",
+    );
+    expect(onPanel.shapes).toEqual([]);
+    const heading = await slideOf(
+      "0.9 0.9 0.9 rg 60 60 200 100 re f",
+      "0.2 0.4 0.8 rg 60 130 200 30 re f",
+    );
+    expect(colours(heading.shapes)).toEqual(["E6E6E6", "3366CC"]);
+    // A heading and a foot: what lies between could be anything's middle.
+    const both = await slideOf(
+      "0.9 0.9 0.9 rg 60 60 200 100 re f",
+      "0.2 0.4 0.8 rg 60 130 200 30 re f 60 60 200 30 re f",
+    );
+    expect(both.shapes).toEqual([]);
+  });
+
+  it("tiles that cover all of a panel leave only the tiles; with a gap, all stay", async () => {
+    const panel = "0.9 0.9 0.9 rg 60 60 200 100 re f";
+    const tiles = (gap: number) =>
+      [0, 1, 2, 3]
+        .map(
+          (k) =>
+            `0.${k + 1} 0.3 0.7 rg ${60 + 50 * k} 60 ${k < 3 ? 50 - gap : 50} 100 re f`,
+        )
+        .join(" ");
+    const whole = await slideOf(panel, tiles(0));
+    expect(whole.pictures).toEqual([]);
+    expect(whole.shapes).toHaveLength(4);
+    expect(colours(whole.shapes)).not.toContain("E6E6E6");
+    const gaps = await slideOf(panel, tiles(4));
+    expect(colours(gaps.shapes)).toEqual([]);
+    expect(reader(gaps.pictures[0]!)(108, HEIGHT - 100)[0]).toBe(230);
+  });
+
+  it("a badge on one corner of a card hides nothing; on two corners it does", async () => {
+    const card = "0.9 0.9 0.9 rg 60 60 200 100 re f";
+    const one = await slideOf(card, `${RED} 220 120 60 60 re f`);
+    expect(colours(one.shapes)).toEqual(["E6E6E6", "CC0000"]);
+    const two = await slideOf(card, `${RED} 220 50 60 120 re f`);
+    expect(two.shapes).toEqual([]);
+  });
+});
+
+describe("PRIVACY: covers that are thin one by one", () => {
+  // One outline of 65 letters, as a page of outlined text is written, and a
+  // few of them under thin things: under a tenth of it is hidden.
+  const letter = (x: number, y: number) =>
+    `${x} ${y} m ${x + 6} ${y} l ${x + 6} ${y + 10} l ${x + 9} ${y + 10} l ${x + 9} ${y + 14} l ${x + 6} ${y + 14} l ${x + 6} ${y + 24} l ${x} ${y + 24} l h`;
+  const page = Array.from({ length: 65 }, (_, k) =>
+    letter(30 + 14 * (k % 13), 30 + 40 * Math.floor(k / 13)),
+  ).join(" ");
+  const NAME = [33, 47, 61, 75].map((x) => [x, HEIGHT - 42] as const);
+  const COVERS_OF = {
+    lines: `0.6 0.1 0.1 RG 1.4 w ${Array.from({ length: 20 }, (_, k) => `26 ${29 + 1.3 * k} m 84 ${29 + 1.3 * k} l S`).join(" ")}`,
+    strips: Array.from(
+      { length: 22 },
+      (_, k) =>
+        `${k % 2 ? "0.6 0.1 0.1" : "0.61 0.1 0.1"} rg 26 ${28.5 + 1.2 * k} 58 1.2 re f`,
+    ).join(" "),
+  };
+  it.each(Object.entries(COVERS_OF))(
+    "letters of a large outline under thin %s",
+    async (_, covers) => {
+      const { pictures } = await slideOf(`${INK} ${page} f`, covers);
+      expect(pictures).toHaveLength(1);
+      const at = reader(pictures[0]!);
+      for (const p of NAME) expect(at(...p)[0], `at ${p}`).toBeGreaterThan(140);
+      // CONTROL: the picture holds the other letters, and is not all covers.
+      expect(at(33, HEIGHT - 82)).toEqual([0, 0, 0, 255]);
+    },
+  );
+
+  it("a connector ending under the edge of a box leaves the box a shape", async () => {
+    const elbow = "0.4 0.4 0.4 RG 1.5 w 100 100 m 100 130 l 200 130 l S";
+    const { shapes, pictures } = await slideOf(
+      elbow,
+      "0.9 0.7 0.2 rg 60 60 80 40 re f",
+    );
+    expect([shapes.length, pictures.length]).toEqual([1, 1]);
+    const under = await slideOf(elbow, "0.9 0.7 0.2 rg 60 60 80 50 re f");
+    expect(under.shapes).toEqual([]);
   });
 });
 
@@ -341,6 +551,49 @@ describe("what may leave the picture, and what goes back with its neighbours", (
     );
     expect(on.shapes.map((s) => s.fill?.color)).toEqual(["334C66", "FFFFFF"]);
   });
+
+  it("white on the bare slide is left out wherever it is in the paint order", async () => {
+    // Until 2026-12-26 it was left out only when it came first.
+    const blue = "0.2 0.4 0.8 rg 300 40 80 50 re f";
+    const white = (what: string) => `1 1 1 rg 1 1 1 RG ${what}`;
+    for (const what of [HIDDEN.blocks, HIDDEN.letters])
+      for (const order of [
+        [blue, white(what)],
+        [white(what), blue],
+      ]) {
+        const { shapes, pictures } = await slideOf(...order);
+        expect(pictures).toEqual([]);
+        expect(shapes.map((s) => s.fill?.color)).toEqual(["3366CC"]);
+      }
+    // CONTROL: on the blue box the same white is there, as shapes or picture.
+    const at = "1 0 0 1 210 -70 cm";
+    const on = await slideOf(blue, `q ${at} ${white(HIDDEN.letters)} Q`);
+    expect(on.pictures).toHaveLength(1);
+    // And a white line between two cells is seen, though it is mostly beside them.
+    const cells = await slideOf(
+      "0.2 0.4 0.8 rg 60 60 50 30 re f 0.8 0.4 0.2 rg 110 60 50 30 re f",
+      "1 1 1 rg 109.8 60 0.4 30 re f",
+    );
+    expect(cells.shapes).toHaveLength(3);
+  });
+
+  it("a page of the palest grey stays grey when its white cards are no plain boxes", async () => {
+    const card = (x: number) =>
+      `1 1 1 rg ${x} 60 m ${x + 90} 60 l ${x + 90} 160 l ${x + 20} 160 l ${x} 140 l h f`;
+    const { page, shapes, pictures } = await slideOf(
+      `0.973 0.98 0.988 rg 0 0 ${WIDTH} ${HEIGHT} re f`,
+      [40, 180, 320].map(card).join(" "),
+    );
+    expect(page.items.length).toBeGreaterThan(0);
+    const shown = shownBy([...shapes, ...pictures]);
+    expect(shown(10, 10)).toEqual([248, 250, 252]);
+    expect(shown(100, HEIGHT - 100)).toEqual([255, 255, 255]);
+    // CONTROL: a layer without any plain shape is cropped as it always was.
+    const curve = await slideOf(
+      `0.98 0.98 0.98 rg 20 20 m 200 30 l 220 200 l 10 180 l h f`,
+    );
+    expect(curve.pictures).toEqual([]);
+  });
 });
 
 /* ------------------------------------------------------------------ *
@@ -388,6 +641,40 @@ describe("a page stays one people can work on, and is read in bounded time", () 
     const half = MAX_PAGE_SHAPES / 2;
     const two = splitLayers([spread(half), spread(half + 1, half)]);
     expect(two.flatMap((s) => s.below)).toEqual([]);
+  });
+
+  it("parallel lines whose boxes overlap are counted by their pieces", () => {
+    // Long lines side by side: a pair is one, its pieces a quarter million.
+    // Counting pairs alone, 700 of them in 16 KB took a minute and a half
+    // (2026-12-26).
+    const line = (k: number) =>
+      inkOfShape({
+        geom: "line",
+        x: 9 * k,
+        y: 0,
+        width: 4_000,
+        height: 4_000,
+        fill: null,
+        stroke: {
+          color: "000000",
+          alpha: 1,
+          width: 0.3,
+          cap: "flat",
+          join: "miter",
+          miterLimit: 10,
+        },
+      });
+    expect(line(0).parts.length).toBeGreaterThan(400);
+    const lines = Array.from({ length: 300 }, (_, k) => line(k));
+    // The page's bound is reached, so its next layer comes back whole too.
+    const box = boxInk(0, 0, 90, 60);
+    const next = (n: number) => splitLayers([lines.slice(0, n), [box]])[1]!;
+    expect(next(10).below).toHaveLength(1);
+    expect(next(300)).toEqual({ below: [], ink: [0], above: [] });
+    // Past the bound a flattened page stays flattened.
+    const one = (ink: Ink) => [ink];
+    expect(layersHide(lines.map(one))).toBe(true);
+    expect(layersHide(lines.slice(0, 10).map(one))).toBe(false);
   });
 
   /**

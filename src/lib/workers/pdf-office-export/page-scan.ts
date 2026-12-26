@@ -125,6 +125,7 @@ import {
 } from "./picture-limits";
 import {
   inkOfPath,
+  inkOfShape,
   type Ink,
   type LineCap,
   type LineJoin,
@@ -2271,9 +2272,21 @@ function pictureInk(box: Box, colour: string | null): Ink {
   };
 }
 
+/**
+ * Where a line of text has its letters: its box without the room above and
+ * below them, which a cell's border runs through.
+ */
+function lettersOf([x0, y0, x1, y1]: Box): Ink {
+  const level = x1 - x0 >= y1 - y0;
+  const along = (side: number) => Math.min(1, side / 4);
+  const dx = level ? along(x1 - x0) : (x1 - x0) / 4;
+  const dy = level ? (y1 - y0) / 4 : along(y1 - y0);
+  return pictureInk([x0 + dx, y0 + dy, x1 - dx, y1 - dy], null);
+}
+
 type DrawStep =
   | Exclude<PlanStep, { kind: "layer" }>
-  | { kind: "layer"; ops: number[]; apart: boolean }
+  | { kind: "layer"; ops: number[]; pale?: number }
   | { kind: "shapes"; shapes: NativeShape[] };
 
 /**
@@ -2292,7 +2305,10 @@ function takeApart(
     return (e.kind === "vector" && e.drawn) || pictureInk(e.box, null);
   };
   const layers = steps.flatMap((s) => (s.kind === "layer" ? [s] : []));
-  const split = splitLayers(layers.map((s) => s.ops.map(inkOf)));
+  const split = splitLayers(
+    layers.map((s) => s.ops.map(inkOf)),
+    steps[0]?.kind === "layer",
+  );
   const pictures = split.filter((s) => s.ink.length > 0).length;
   const flattened =
     pictures > MAX_LAYERS_PER_PAGE ||
@@ -2303,9 +2319,14 @@ function takeApart(
             ? s.ops.map(inkOf)
             : s.kind === "image"
               ? [inkOf(s.element)]
-              : [],
+              : [lettersOf(elements[s.element]!.box)],
         ),
       ));
+  /** A shape, in the picture or not, or a shadow: see {@link inkBox}. */
+  const isPale = (k: number) => {
+    const e = elements[k]!;
+    return e.kind === "vector" && (!!e.drawn?.shape || !!e.masked);
+  };
   let next = 0;
   const plan = steps.flatMap((s): DrawStep[] => {
     if (s.kind !== "layer") return [s];
@@ -2319,7 +2340,7 @@ function takeApart(
             {
               kind: "layer" as const,
               ops: ink.map((k) => s.ops[k]!),
-              apart: ink.length < s.ops.length,
+              ...(s.ops.some(isPale) ? { pale: 2 } : {}),
             },
           ]
         : []),
@@ -2564,19 +2585,23 @@ async function encodePicture(
 
 /**
  * The ink of a rendered layer: its bounding box in pixels, or null when blank.
- * At the bottom of the slide a pixel counts only if it would show over white
- * (a full-page white fill is how many PDFs start, and it is invisible); above
- * a picture any painted pixel counts, white included — a white box over a
- * name in a screenshot is exactly what must not be lost. `pale`: how many
- * levels from white still count as white. 8 for a whole layer; a layer whose
- * shapes were taken out is often what is left of a pale gradient, and showed
- * where it was cut (2026-12-26).
+ * `under`: where something is on the slide already. Outside it a pixel counts
+ * only if it would show over white (a full-page white fill is how many PDFs
+ * start, and it is invisible); on top of something any painted pixel counts,
+ * white included — a white box over a name in a screenshot is exactly what
+ * must not be lost. Null: anything may be anywhere, so all of it counts.
+ *
+ * `pale`: how many levels from white still count as white, 8 as a rule. A
+ * layer that shapes were taken from, that wanted to give one, or that holds a
+ * shadow, is often what is left of something pale: it showed where it was
+ * cut, and a page of the palest grey with white cards came out white
+ * (2026-12-26).
  */
 export function inkBox(
   data: Uint8ClampedArray,
   width: number,
   height: number,
-  overWhite: boolean,
+  under: readonly Box[] | null,
   pale = 8,
 ): [number, number, number, number] | null {
   const least = pale * 255;
@@ -2586,6 +2611,7 @@ export function inkBox(
   let y1 = -1;
   for (let y = 0; y < height; y++) {
     let p = y * width * 4;
+    const row = under?.filter((b) => b[1] <= y + 1 && b[3] >= y);
     for (let x = 0; x < width; x++, p += 4) {
       const a = data[p + 3]!;
       if (a <= 8) continue;
@@ -2593,10 +2619,11 @@ export function inkBox(
       // composited it is c·a + 255·(1 − a), which stays above 255 − pale
       // exactly when (255 − c)·a stays under pale·255 for every channel.
       if (
-        overWhite &&
+        row &&
         (255 - data[p]!) * a < least &&
         (255 - data[p + 1]!) * a < least &&
-        (255 - data[p + 2]!) * a < least
+        (255 - data[p + 2]!) * a < least &&
+        !row.some((b) => b[0] <= x + 1 && b[2] >= x)
       )
         continue;
       if (x < x0) x0 = x;
@@ -3329,7 +3356,7 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
             keep,
             scale,
             pageBox,
-            true,
+            [],
             `flat:${n}`,
             addMedia,
           );
@@ -3345,22 +3372,21 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
                 })),
               });
         } else {
-          let firstLayer = true;
+          // Where something is on the slide; null once that is words or a
+          // picture, which may be larger than their boxes or not have come.
+          let under: Box[] | null = [];
           for (const step of plan) {
             checkDeadline(options.deadline);
             if (step.kind === "shapes") {
               for (const shape of step.shapes) {
-                // White on the bare slide is no ink, as for a picture of it.
-                const bare =
-                  items.length === 0 &&
-                  !shape.stroke &&
-                  shape.fill?.color === "FFFFFF";
-                if (!bare) items.push({ kind: "shape", ...shape });
+                items.push({ kind: "shape", ...shape });
+                under?.push(inkOfShape(shape).box);
               }
               continue;
             }
             if (step.kind === "text") {
               items.push((elements[step.element] as TextElement).line);
+              under = null;
               continue;
             }
             if (step.kind === "image") {
@@ -3368,7 +3394,7 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
               const pic = await placeImage(page, el, n, tools, raw, addMedia);
               if (pic === "undecoded") undecoded.add(el.objId ?? `op:${el.op}`);
               else if (pic) items.push(pic);
-              firstLayer = false;
+              under = null;
               continue;
             }
             const keep = new Set<number>();
@@ -3377,8 +3403,6 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
               if (unpaintable.has(op)) tooLargeHere++;
               else keep.add(op);
             }
-            const overWhite = firstLayer && items.length === 0;
-            firstLayer = false;
             if (keep.size === 0) continue;
             const region = step.ops
               .map((k) => elements[k]!.box)
@@ -3397,12 +3421,20 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
               keep,
               scale,
               grow(region, 1),
-              overWhite,
+              under,
               `layer:${n}:${items.length}`,
               addMedia,
-              step.apart ? 2 : undefined,
+              step.pale,
             );
-            if (picture) items.push(picture);
+            if (picture) {
+              items.push(picture);
+              under?.push([
+                picture.x,
+                picture.y,
+                picture.x + picture.width,
+                picture.y + picture.height,
+              ]);
+            }
             // pdf.js runs a render to its end in microtasks: let the daemon's
             // own timers (its heartbeat) run between layers.
             await yieldToLoop();
@@ -3446,8 +3478,8 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
 
 /**
  * Render the ops in `keep` (with every state op) over `region`, find the ink,
- * and make it a picture; null when nothing shows. `overWhite`: at the bottom
- * of the slide, where white on white is no ink.
+ * and make it a picture; null when nothing shows. `under` and `pale` are
+ * {@link inkBox}'s, in page points.
  */
 async function layerPicture(
   pdfjs: NodePdfjs,
@@ -3458,7 +3490,7 @@ async function layerPicture(
   keep: Set<number>,
   scale: number,
   region: Box,
-  overWhite: boolean,
+  under: readonly Box[] | null,
   key: string,
   addMedia: (m: ScannedMedia) => ScannedMedia,
   pale?: number,
@@ -3478,7 +3510,13 @@ async function layerPicture(
       layer.data,
       layer.width,
       layer.height,
-      overWhite,
+      under &&
+        under.map((b): Box => [
+          b[0] * scale - layer.originX,
+          b[1] * scale - layer.originY,
+          b[2] * scale - layer.originX,
+          b[3] * scale - layer.originY,
+        ]),
       pale,
     );
     if (!local) return null;
@@ -3722,7 +3760,7 @@ async function paintedPicture(
       pw,
       ph,
     );
-    if (!inkBox(ink, pw, ph, false)) return "as-placed";
+    if (!inkBox(ink, pw, ph, null)) return "as-placed";
   }
   const shown = placementOf(el.m);
   const density = Math.max(
@@ -3750,7 +3788,7 @@ async function paintedPicture(
     w,
     h,
   );
-  if (!inkBox(rgba, w, h, false)) return null;
+  if (!inkBox(rgba, w, h, null)) return null;
   const encoded = await encodePicture(
     tools,
     { width: w, height: h, kind: 3, data: rgba },

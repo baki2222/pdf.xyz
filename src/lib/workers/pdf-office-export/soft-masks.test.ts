@@ -389,6 +389,21 @@ describe("PDF to PowerPoint: what is painted through a mask, as the page shows i
     );
   });
 
+  it("a shadow fades to the white of the page, and is not cut where it is pale", async () => {
+    const box: Box = [100, 60, 200, 120];
+    const { pics } = await slide({
+      // Black at a tenth in the middle, fading over 60 of its 120 points.
+      masks: [{ picture: shadowPicture(100, 60, 30), box }],
+      content: `q /M0 gs 0.9 g ${rect(box)} Q`,
+    });
+    expect(pics).toHaveLength(1);
+    // Cut at 8 of 255 levels, as a whole layer is, 18 points a side were gone.
+    expect(pics[0]!.x).toBeLessThan(box[0] + 9);
+    expect(pics[0]!.height).toBeGreaterThan(box[3] - 18);
+    const [, , , edge] = reader(pics[0]!)(200, pics[0]!.y + 0.5);
+    expect(edge).toBeLessThan(40);
+  });
+
   it("a mask's drawing under many photos does not flatten the page", async () => {
     const photos = Array.from({ length: 40 }, (_, k): Box => [
       10 + (k % 10) * 30,
