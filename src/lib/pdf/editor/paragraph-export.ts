@@ -2,7 +2,7 @@ import type { PDFDocument, PDFFont, PDFPage } from "pdf-lib";
 import { PdfEngineError } from "../engine";
 import type { PdfLibModule } from "../pdf-lib";
 import type { embedDrawingFont } from "../unicode-font";
-import { fillOps } from "./content-edit";
+import { fillOps, opacityOps } from "./content-edit";
 import { hexString, num } from "./content-stream";
 import {
   apply,
@@ -222,7 +222,7 @@ function operators(
       : ownLetters(p, line.text);
     return `${num(between / unit)} Tc ${tm.map(num).join(" ")} Tm ${shown}`;
   });
-  return `q ${show.ctm.map(num).join(" ")} cm ${fillOps(p.lead)} BT ${key.toString()} ${num(show.fs)} Tf ${num(show.th * 100)} Tz 0 Tw ${num(show.ts)} Ts 0 Tr ${out.join(" ")} ET Q`;
+  return `q ${show.ctm.map(num).join(" ")} cm ${opacityOps(page, show)}${fillOps(p.lead)} BT ${key.toString()} ${num(show.fs)} Tf ${num(show.th * 100)} Tz 0 Tw ${num(show.ts)} Ts 0 Tr ${out.join(" ")} ET Q`;
 }
 
 /** The page's own codes, with its kerning where a pair has its own. */

@@ -15,7 +15,7 @@ import {
   type RunGeometry,
   type StreamAnalysis,
 } from "./page-content";
-import { paintedBoxes } from "./painted";
+import { byPlace, paintedBoxes, unreadBoxes } from "./painted";
 import {
   breaksAsDrawn,
   firstPiece,
@@ -43,7 +43,10 @@ import type { RunStyle } from "./runs";
  *    from the left with a space between words;
  *  - no link, underline, highlight or picture touches it, and no other words
  *    stand among its lines or right beside them;
- *  - it reads as running text, not as items, an address or a poem;
+ *  - it reads as running text, not as items, an address or a poem, and where
+ *    a full line ends a sentence, the page parts its paragraphs by a space, so
+ *    that the next line is no new one;
+ *  - no line ends in a hyphen that may be the program's own;
  *  - the spaces are as wide as the font makes them: stretched ones are
  *    justified text;
  *  - its own words, laid out again, break where the page breaks them
@@ -102,7 +105,10 @@ export type NotOffered =
   | "hidden or special text"
   | "letters it cannot write"
   | "breaks elsewhere"
-  | "too narrow";
+  | "too narrow"
+  | "hyphenated"
+  | "may be two"
+  | "an object over it";
 
 export interface FoundParagraphs<R extends NamedRun> {
   paragraphs: Paragraph<R>[];
@@ -111,10 +117,14 @@ export interface FoundParagraphs<R extends NamedRun> {
 
 /** A page read once, for every question about its paragraphs. */
 export interface PageReading {
-  glyphs: GlyphRef[];
   byRun: (run: RunGeometry) => GlyphRef[];
+  /** The glyphs that may have their middle in a box. */
+  glyphsNear: (box: Box) => GlyphRef[];
   observed: ReturnType<typeof observedCodes>;
-  painted: Box[];
+  /** The drawings and pictures that may touch a box. */
+  paintedNear: (box: Box) => Box[];
+  /** What is drawn there was not read. */
+  unread: Box[];
   annotations: { box: Box; link: boolean }[];
 }
 
@@ -132,7 +142,10 @@ const LEFT_EDGE_EM = 0.06;
  */
 const leadingSlack = (size: number) => Math.max(0.04 * size, 0.8);
 const MIN_LEADING_EM = 0.9;
-const MAX_LEADING_EM = 2.2;
+/** Word's double spacing is 2.3 ems in Arial and 2.7 in some faces. */
+const MAX_LEADING_EM = 2.75;
+/** Lines this far apart may as well be paragraphs of one line each. */
+const WIDE_LEADING_EM = 2.2;
 /** A column narrower than this is a label or a table cell. */
 const MIN_COLUMN_EM = 10;
 /** Lines this long are running text; those of a poem or a menu are not. */
@@ -153,7 +166,7 @@ const DESCENT_EM = 0.22;
 const WRAPS_AT_SPACES =
   /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{M}\P{L}]*$/u;
 const LIST_MARK =
-  /^(?:[^\p{L}\p{N}\s"'“‘«„(¿¡$€£[]|\(?(?:\p{N}{1,3}|\p{L}|[ivxlc]{1,5})[.)](?:\s|$))/iu;
+  /^(?:[^\p{L}\p{N}\s"'“‘«„(¿¡$€£[&]|\(?(?:\p{N}{1,3}|\p{L}|[ivxlc]{1,5})[.)](?:\s|$))/iu;
 const GOES_ON = /^\P{L}*\p{Ll}/u;
 const STARTS = /^[^\p{L}\p{N}]*\p{Lu}/u;
 const SENTENCE_ENDS = /[.!?:…]["'”’»)\]]*$/;
@@ -166,6 +179,11 @@ const ITEM_ENDS = /[,;]$/;
 const LEADERS = /[._]{4,}|(?:\. ){4,}/;
 /** A hyphen or dash the next line's word follows with no space. */
 const JOINS_TIGHT = /[\p{L}\p{N}][-\u2010\u2013\u2014]$/u;
+/**
+ * A hyphen that the program may have put there to break a word: Word writes
+ * "wait-ing" as it writes "long-standing". No program breaks after one letter.
+ */
+const CUT_BEFORE = /(\p{Ll}\p{Ll}|\p{Lu}\p{Lu}|\p{Lu}\p{Ll})[-\u2010]$/u;
 /** "short- and long-term": this hyphen does not join two halves of a word. */
 const NOT_JOINED = /^(?:and|or|to|nor|und|oder|bis|et|ou|y|o|e|en|of|och|og) /i;
 /** An address cut across lines: a space, or none, would change it. */
@@ -179,10 +197,14 @@ export function readPage(
 ): PageReading {
   const glyphs = [...allGlyphs(analysis)];
   return {
-    glyphs,
-    byRun: glyphsByRun(glyphs, (g) => g.show.glyphs[g.index]!.seen),
+    byRun: glyphsByRun(glyphs, (g) => shown(g).seen),
+    glyphsNear: byPlace(glyphs, (g) => {
+      const { cx, cy } = shown(g);
+      return { x0: cx, y0: cy, x1: cx, y1: cy };
+    }),
     observed: observedCodes(glyphs),
-    painted: paintedBoxes(analysis),
+    paintedNear: byPlace(paintedBoxes(analysis), (box) => box),
+    unread: unreadBoxes(lib, page, analysis),
     annotations: annotationBoxes(lib, page),
   };
 }
@@ -257,6 +279,7 @@ function look({ show, form }: GlyphRef, size: number): string {
     id,
     size.toFixed(1),
     show.fill.hex ?? show.fill.ops,
+    show.alpha?.toFixed(3),
     show.th.toFixed(3),
     show.ts.toFixed(2),
     show.tr,
@@ -276,7 +299,11 @@ function lineOf<R extends NamedRun>(page: PageReading, run: R): Line<R> | null {
   const up = -m[2] * along.y + m[3] * along.x;
   const size = Math.abs(show.fs * up);
   let problem: NotOffered | null = null;
-  if (glyphs.some((g) => g.show.tr !== 0 || !g.show.font || !g.show.font.ref))
+  if (
+    glyphs.some(
+      ({ show: { tr, font, alpha } }) => tr !== 0 || !font?.ref || !alpha,
+    )
+  )
     problem = "hidden or special text";
   else if (show.fs * up <= 0 || show.th * show.fs <= 0) problem = "turned";
   else if (Math.min(Math.abs(along.x), Math.abs(along.y)) > 0.001)
@@ -336,20 +363,22 @@ function extend<R extends NamedRun>(line: Line<R>, next: Line<R>): boolean {
   return true;
 }
 
+/** Is there room for a space between two letters of a line? */
+const apart = (a: Placed, b: Placed, size: number) =>
+  b.from - a.to > SPACE_GAP_EM * size;
+
 /** The words of a line, read from its letters, and a check of that reading. */
 function readWords(line: Line<NamedRun>): void {
   let text = "";
   let end: Placed | null = null;
   for (const l of line.letters) {
-    if (end) {
-      const gap = l.from - end.to;
-      if (
-        gap > SPACE_GAP_EM * line.size &&
-        !/\s$/.test(text) &&
-        !BLANK.test(l.text)
-      )
-        text += " ";
-    }
+    if (
+      end &&
+      apart(end, l, line.size) &&
+      !/\s$/.test(text) &&
+      !BLANK.test(l.text)
+    )
+      text += " ";
     text += l.text;
     end = l;
   }
@@ -450,16 +479,22 @@ function isJustified(
  * dense as the lines above them and wrap where the program would have wrapped
  * them. `spacing` is for two letters that do not stand together here: what
  * most pairs have.
+ *
+ * A gap that is read as a space is no kerning. Where a page only leaves room
+ * for the space, "a long" would teach that "al" stand 0.6 ems apart, and
+ * "several" was written "severa l" (2026-12-26).
  */
 function kerningOf(
   lines: readonly Line<NamedRun>[],
   advances: ReadonlyMap<string, number>,
 ): Pick<ParagraphText, "pairs" | "spacing"> {
   const seen = new Map<string, { sum: number; count: number }>();
-  for (const { letters } of lines)
-    letters.forEach(({ text, from }, i) => {
+  for (const { letters, size } of lines)
+    letters.forEach((letter, i) => {
+      const { text, from } = letter;
       const next = letters[i + 1];
       if (!next || !advances.has(text) || !advances.has(next.text)) return;
+      if (apart(letter, next, size)) return;
       const by = next.from - from - advances.get(text)!;
       const pair = seen.get(text + next.text) ?? { sum: 0, count: 0 };
       pair.sum += by;
@@ -498,15 +533,21 @@ function paragraphOf<R extends NamedRun>(
     return "not from one left edge";
   if (new Set(lines.flatMap((l) => l.looks)).size > 1) return "mixed styles";
 
+  if (lines.some((l, i) => mayBeCut(l, lines[i + 1]))) return "hyphenated";
+
   // What else is there. A box round all of it is its background.
   const inner = areaOf(lines, [0, 0, 0.7, 0.25]);
   const links = page.annotations.filter((a) => boxesOverlap(a.box, inner));
   if (links.some((a) => a.link)) return "a link";
   if (
     links.length > 0 ||
-    page.painted.some((box) => boxesOverlap(box, inner) && !covers(box, inner))
+    page
+      .paintedNear(inner)
+      .some((box) => boxesOverlap(box, inner) && !covers(box, inner))
   )
     return "a drawing on it";
+  if (page.unread.some((box) => boxesOverlap(box, inner)))
+    return "an object over it";
   const own = new Set(lines.flatMap((l) => l.letters.map((x) => x.g)));
   const near = [
     areaOf(lines, [0, 0, 0.7, 0]),
@@ -514,7 +555,7 @@ function paragraphOf<R extends NamedRun>(
   ];
   const round = areaOf(lines, [1, BESIDE_EM, 0.7, 0]);
   const closing: GlyphRef[] = [];
-  for (const g of page.glyphs) {
+  for (const g of page.glyphsNear(round)) {
     if (own.has(g)) continue;
     const { cx, cy, unicode } = shown(g);
     if (!holds(round, cx, cy) || !near.some((box) => holds(box, cx, cy)))
@@ -698,6 +739,19 @@ function joint(
   return blank ? " " : "";
 }
 
+/** Does the line end in half a word, by a hyphen that may not be the word's? */
+function mayBeCut(
+  line: Line<NamedRun>,
+  next: Line<NamedRun> | undefined,
+): boolean {
+  const before = CUT_BEFORE.exec(line.text)?.[1];
+  if (!next || !before || NOT_JOINED.test(next.text)) return false;
+  // "Anglo-American" was typed: half a word does not begin with a capital.
+  return /^\p{Lu}+$/u.test(before)
+    ? /^\p{Lu}/u.test(next.text)
+    : /^\p{Ll}/u.test(next.text);
+}
+
 /**
  * The paragraph that these runs of the page are, or why they are none.
  * `lines` has the runs of each line.
@@ -781,7 +835,14 @@ export function findParagraphs<R extends NamedRun>(
   const flush = (i: number) =>
     Math.abs(lines[i]!.left - lines[i + 1]!.left) <=
     Math.max(LEFT_EDGE_EM * lines[i]!.size, 0.3);
+  /** The next word would have fitted: the line was ended, not wrapped. */
+  const ended = (line: Line<R>, next: Line<R>, column: number) =>
+    line.right + 0.22 * line.size + pieceWidth(next) <= column;
+  /** A sentence ends with the line, and the next line may begin another. */
+  const stops = (line: Line<R>, next: Line<R>) =>
+    SENTENCE_ENDS.test(line.text) && !GOES_ON.test(next.text);
 
+  const chains: [number, number][] = [];
   for (let at = 0; at < lines.length;) {
     let end = at + 1;
     while (
@@ -792,40 +853,93 @@ export function findParagraphs<R extends NamedRun>(
       Math.abs(steps[end - 1]! - steps[at]!) <= leadingSlack(lines[at]!.size)
     )
       end++;
-    split(at, end);
+    chains.push([at, end]);
     at = end;
   }
+  const columnOf = (from: number, to: number) =>
+    lines.slice(from, to).reduce((max, l) => Math.max(max, l.right), -Infinity);
+  // How this page parts its paragraphs. By a space: the looks that do. With
+  // none: some line ends a sentence with room to spare, and the next one goes
+  // on below it as if nothing had ended.
+  const spaced = new Set<string>();
+  // The looks of lines set closer than double spacing. Elsewhere on the page
+  // such lines that far apart are paragraphs, with the space between them.
+  const close = new Set<string>();
+  let unspaced = false;
+  for (const [from, to] of chains) {
+    const column = columnOf(from, to);
+    for (let i = from; i + 1 < to && !unspaced; i++)
+      unspaced =
+        stops(lines[i]!, lines[i + 1]!) &&
+        ended(lines[i]!, lines[i + 1]!, column);
+    const last = lines[to - 1]!;
+    const next = lines[to];
+    if (to - from < 2) continue;
+    if (steps[from]! <= WIDE_LEADING_EM * last.size)
+      for (const l of last.looks) close.add(l);
+    if (!next) continue;
+    const step = last.base - next.base;
+    if (
+      sameWay(last, next) &&
+      flush(to - 1) &&
+      stops(last, next) &&
+      step > steps[from]! + leadingSlack(last.size) &&
+      step < steps[from]! + 2 * last.size
+    )
+      for (const l of last.looks) if (next.looks.includes(l)) spaced.add(l);
+  }
+  for (const [from, to] of chains) split(from, to);
   return out;
 
   /** Lines at one left edge may be several paragraphs with no space between. */
   function split(from: number, to: number) {
-    const column = Math.max(...lines.slice(from, to).map((l) => l.right));
+    const column = columnOf(from, to);
     let start = from;
+    const first = lines[from]!;
+    const wide =
+      to - from > 1 &&
+      steps[from]! > WIDE_LEADING_EM * first.size &&
+      first.looks.some((l) => close.has(l));
+    const unsure = wide ? "may be two" : null;
+    let doubt: NotOffered | null = unsure;
     for (let i = from; i < to; i++) {
       const line = lines[i]!;
       const next = i + 1 < to ? lines[i + 1]! : null;
-      const space = 0.22 * line.size;
-      // The next word would have fitted: this line was ended, not wrapped.
-      const ended =
-        !next ||
-        LIST_MARK.test(next.text) ||
-        line.right + space + pieceWidth(next) <= column;
-      if (!ended) continue;
-      offer(start, i + 1);
+      if (next && !ended(line, next, column)) {
+        // A full line, and nothing on the page says what the next one is: an
+        // item, or a wrapped "143. The fee", "A. B. Carter"; a new paragraph,
+        // or the next sentence. The lines stay together and are not offered.
+        if (LIST_MARK.test(next.text)) doubt ??= "a list";
+        else if (
+          stops(line, next) &&
+          (unspaced || !line.looks.some((l) => spaced.has(l)))
+        )
+          doubt ??= "may be two";
+        continue;
+      }
+      offer(start, i + 1, column, doubt);
       start = i + 1;
+      doubt = unsure;
     }
   }
 
-  function offer(from: number, to: number) {
+  function offer(
+    from: number,
+    to: number,
+    column: number,
+    doubt: NotOffered | null,
+  ) {
     const group = lines.slice(from, to);
-    const found = whole(from, to) ?? paragraphOf(page, group);
+    let found = whole(from, to, column) ?? paragraphOf(page, group);
+    // Last: the other reasons say more.
+    if (typeof found !== "string") found = doubt ?? found;
     if (typeof found === "string")
       out.refused.push({ runs: group.flatMap((l) => l.runs), reason: found });
     else out.paragraphs.push(found);
   }
 
   /** What only the lines round it can say against it. */
-  function whole(from: number, to: number): NotOffered | null {
+  function whole(from: number, to: number, column: number): NotOffered | null {
     const first = lines[from]!;
     const last = lines[to - 1]!;
     // As near as the lines of the paragraph are to each other, or nearly.
@@ -844,16 +958,20 @@ export function findParagraphs<R extends NamedRun>(
       return "not from one left edge";
     if (to - from < 2) return "one line";
     if (LIST_MARK.test(first.text) || marked(from)) return "a list";
-    if (
-      (above && GOES_ON.test(first.text) && !SENTENCE_ENDS.test(above.text)) ||
-      (below && GOES_ON.test(below.text) && !SENTENCE_ENDS.test(last.text))
-    )
+    // In another font, so not one of these lines: "... from 128 to" / "143".
+    const goesOn = (line: Line<R> | null, next: Line<R> | null) =>
+      line &&
+      next &&
+      !SENTENCE_ENDS.test(line.text) &&
+      (GOES_ON.test(next.text) || !ended(line, next, column));
+    if (goesOn(above, first) || goesOn(last, below))
       return "goes on above or below";
     const group = lines.slice(from, to);
     const widest = Math.max(...group.map((l) => l.right)) - first.left;
     return readsAsText(
       group.map((l) => l.text),
-      widest >= LONG_LINE_EM * first.size,
+      widest >= LONG_LINE_EM * first.size &&
+        steps[from]! <= WIDE_LEADING_EM * first.size,
     )
       ? null
       : "not running text";
@@ -865,7 +983,7 @@ export function findParagraphs<R extends NamedRun>(
     // Chrome draws the bullet: a small shape, beside the line.
     const side = areaOf([me], [3, 0, 0.9, 0.1]);
     if (
-      page.painted.some(({ x0, y0, x1, y1 }) => {
+      page.paintedNear(side).some(({ x0, y0, x1, y1 }) => {
         const [x, y] = [(x0 + x1) / 2, (y0 + y1) / 2];
         const u = x * me.along.x + y * me.along.y;
         return (

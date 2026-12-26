@@ -1,11 +1,20 @@
 // @native-canvas
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type PDFPage, PDFString, rgb, StandardFonts } from "pdf-lib";
+import {
+  type PDFPage,
+  type PDFRef,
+  PDFString,
+  rgb,
+  StandardFonts,
+} from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import {
+  drawRaw,
   paragraphsOf,
   plainPage,
+  rawForm,
+  rawLines,
   runsOf,
   type PlainLine,
 } from "@/tests/paragraph-pages";
@@ -13,7 +22,12 @@ import { useNodeFontSource } from "@/tests/unicode-fonts";
 import { loadPdf } from "../engine";
 import { loadPdfLib } from "../pdf-lib";
 import { embedDrawingFont } from "../unicode-font";
-import { readPage, readParagraph, type NamedRun } from "./paragraphs";
+import {
+  findParagraphs,
+  readPage,
+  readParagraph,
+  type NamedRun,
+} from "./paragraphs";
 import { breaksAsDrawn, ownWidth } from "./paragraph-layout";
 
 const FIXTURES = "src/tests/fixtures";
@@ -143,8 +157,14 @@ describe("over pages from Chrome and Word", () => {
         [...new Set(pages.flatMap((p) => p.refused.map((r) => r.reason)))],
       ];
     };
-    expect(await count("word-export/aptos-left.pdf")).toEqual([1, []]);
-    expect(await count("word-export/cambria-left-tagged.pdf")).toEqual([1, []]);
+    // One paragraph and nothing else on the page, with a full line that ends a
+    // sentence. Until 2026-12-26 it was offered; but so were two paragraphs
+    // with no space between them, and such a page does not tell the two apart.
+    for (const file of ["aptos-left", "cambria-left-tagged"])
+      expect(await count(`word-export/${file}.pdf`)).toEqual([
+        0,
+        ["may be two"],
+      ]);
     for (const file of ["calibri-justified", "times-justified-tagged"])
       expect(await count(`word-export/${file}.pdf`)).toEqual([
         0,
@@ -153,7 +173,7 @@ describe("over pages from Chrome and Word", () => {
     expect(await count("legit-corpus/lo-writer-long.pdf")).toEqual([400, []]);
   }, 60_000);
 
-  it("reads the words, a hyphen at the end of a line among them", async () => {
+  it("reads the words as they were written", async () => {
     const pages = await Promise.all(
       MAKERS.map(async (m) => paragraphsOf(read(`paragraphs/${m}-report.pdf`))),
     );
@@ -381,17 +401,266 @@ describe("on small pages", () => {
     expect((await verdict(text)).offered).toEqual([text.join(" ")]);
   });
 
-  it("joins a word cut at its hyphen, and not two words", async () => {
-    const lines = [
-      "The garden on the hill has been looked after by a long-",
-      "standing group of friends who meet there every week.",
-    ];
-    expect((await verdict(lines)).offered).toEqual([lines.join("")]);
+  it("leaves out a word cut at a hyphen that may be the program's", async () => {
+    useNodeFontSource();
+    // Offered until 2026-12-26, joined with the hyphen. Word writes the hyphen
+    // of "wait-ing" the same way, and that was printed inside a line.
+    for (const [first, second] of [
+      ["by a long-", "standing group of friends who meet there every week."],
+      ["by a long\u2010", "standing group of friends who meet there weekly."],
+      ["by a LONG-", "STANDING group of friends who meet there weekly."],
+    ] as const) {
+      const lines = [
+        `The garden on the hill has been looked after ${first}`,
+        second,
+      ];
+      const page = await verdict([], async (p, doc) => {
+        const font = await embedDrawingFont(doc, lines, "sans");
+        lines.forEach((text, i) =>
+          p.drawText(text, { x: 60, y: 620 - 14 * i, size: 11, font }),
+        );
+      });
+      expect(page).toEqual({ offered: [], why: ["hyphenated"] });
+    }
+    // No program puts these there.
+    for (const [first, second] of [
+      ["by an Anglo-", "American group of friends who meet there weekly."],
+      ["with the T-", "shaped spade of the friends who meet there weekly."],
+    ] as const) {
+      const lines = [
+        `The garden on the hill has been looked after ${first}`,
+        second,
+      ];
+      expect((await verdict(lines)).offered).toEqual([lines.join("")]);
+    }
+  });
+
+  it("does not join two words at a hyphen", async () => {
     const two = [
       "The garden on the hill needs help from people, both short-",
       "and long-term, who can come to it every week.",
     ];
     expect((await verdict(two)).offered).toEqual([two.join(" ")]);
+  });
+
+  it("takes a line that starts with a number or an initial as neither", async () => {
+    // The first lines were offered as a whole paragraph (2026-12-26), and the
+    // words added to them were printed over the rest of it.
+    for (const lines of [
+      [
+        "In 2024 the club had 128 members, and 96 of them paid",
+        "by the end of March. By 2025 that number had grown to",
+        "143. The fee stays at 24 pounds a year.",
+      ],
+      [
+        "The committee spoke about the water supply with Ms.",
+        "A. B. Carter, who will write to the council, and will let",
+        "all of the members know what it says.",
+      ],
+    ])
+      expect(await verdict(lines)).toEqual({ offered: [], why: ["a list"] });
+    // The same in another font is not one of the lines, but it goes on too.
+    const [a, b, c] = [
+      "The committee met in June. It spoke about the well with",
+      "all of the people in the street, and then also with the",
+      "Anna Karenina Reading Circle.",
+    ];
+    expect((await verdict([a, b])).offered).toEqual([`${a} ${b}`]);
+    const other = await verdict([a, b], async (page, doc) => {
+      const font = await doc.embedFont(StandardFonts.HelveticaBold);
+      page.drawText(c, { x: 60, y: 592, size: 11, font });
+    });
+    expect(other.offered).toEqual([]);
+    expect(other.why).toContain("goes on above or below");
+    const and = [
+      "The committee asked for a price, and a letter from Smith",
+      "& Jones arrived before the end of the month, and it was",
+      "read to everyone.",
+    ];
+    expect((await verdict(and)).offered).toEqual([and.join(" ")]);
+  });
+
+  it("does not take two paragraphs with no space between for one", async () => {
+    const full = [
+      "The committee will offer the free places there to the",
+      "families who have been the longest on the waiting list.",
+      "The kitchen was repaired in June, and a new tap that",
+      "was fitted there works.",
+    ];
+    expect(await verdict(full)).toEqual({ offered: [], why: ["may be two"] });
+    // A page that parts its paragraphs by a space says that this is one.
+    const more = at(["Dogs are welcome on a lead.", "The gate is"], 60, 554);
+    const spaced = [...at(full, 60), ...more];
+    expect((await verdict(spaced)).offered).toEqual([full.join(" ")]);
+    // Unless it has two with none as well.
+    const both = [...spaced, ...at([TEXT[1]!, TEXT[2]!, TEXT[0]!], 60, 480)];
+    const { offered: some, why } = await verdict(both);
+    expect(some).not.toContain(full.join(" "));
+    expect(why).toContain("may be two");
+  });
+
+  it("offers lines set at double spacing, and not lines that stand alone", async () => {
+    // Word's double spacing: 2.3 ems in Arial, more in Calibri.
+    for (const step of [25.3, 26.9, 29.5]) {
+      const wide = (texts: readonly string[]) =>
+        texts.map((text, i) => ({ text, y: 620 - step * i }));
+      expect(await verdict(wide(TEXT))).toEqual(offered);
+      for (const lines of [
+        // Paragraphs or headings of one line, as long as the column is wide.
+        [
+          "The garden is open to everyone every day from May to September",
+          "Dogs are welcome on a short lead in all parts of the garden too",
+          "Bring stout shoes because the paths may be wet after the rain.",
+        ],
+        [
+          "The garden is open every day from May to September.",
+          "Dogs are welcome on a lead in all parts of the garden.",
+          "Bring stout shoes because the paths may be wet there.",
+        ],
+        ["Rowan Allotment Society", "Mill Lane", "Oakham", "England."],
+      ])
+        expect((await verdict(wide(lines))).offered).toEqual([]);
+      // The same lines under a paragraph that is set closer.
+      const lower = wide(TEXT).map((l) => ({ ...l, y: l.y - 90 }));
+      expect((await verdict([...TEXT, ...lower])).offered).toEqual([
+        TEXT.join(" "),
+      ]);
+    }
+  });
+
+  it("leaves out text in two ways to see through, or in no plain one", async () => {
+    const page = (...states: Record<string, unknown>[]) =>
+      verdict([], (p) => {
+        const refs = Object.fromEntries(
+          states.map((s, i): [string, PDFRef] => [
+            `G${i}`,
+            p.doc.context.register(p.doc.context.obj(s as never)),
+          ]),
+        );
+        drawRaw(
+          p,
+          TEXT.map((text, i) =>
+            rawLines([text], {
+              y: 620 - 14 * i,
+              before: `/G${Math.min(i, states.length - 1)} gs`,
+            }),
+          ).join(""),
+          { ExtGState: refs },
+        );
+      });
+    expect(await page({ ca: 0.4 })).toEqual(offered);
+    expect(await page({ BM: "Normal", SMask: "None" })).toEqual(offered);
+    expect((await page({ ca: 1 }, { ca: 0.4 })).offered).toEqual([]);
+    for (const special of [{ ca: 0 }, { BM: "Multiply" }, { SMask: {} }])
+      expect(await page(special)).toEqual({
+        offered: [],
+        why: ["hidden or special text"],
+      });
+  });
+
+  it("leaves out text under an object that it did not read", async () => {
+    // A form in a form: the shadow of the words may be in there.
+    const under = (box: number[]) =>
+      verdict(TEXT, (page) => {
+        const deep = rawForm(page, rawLines(TEXT, { x: 61, y: 619 }), {
+          BBox: box,
+        });
+        const form = rawForm(page, "/Deep Do", { XObject: { Deep: deep } });
+        drawRaw(page, "/Outer Do", { XObject: { Outer: form } });
+      });
+    for (const box of [[0, 0, 500, 700], []]) {
+      const { offered: some, why } = await under(box);
+      expect(some).toEqual([]);
+      expect(why).toContain("an object over it");
+    }
+    expect((await under([0, 0, 500, 300])).offered).toContain(TEXT.join(" "));
+  });
+
+  it("leaves out what is hidden, in two inks, or drawn on from a form", async () => {
+    const raw = (
+      before: readonly string[],
+      after = "",
+      make: (page: PDFPage) => Record<string, PDFRef> = () => ({}),
+    ) =>
+      verdict([], (page) =>
+        drawRaw(
+          page,
+          TEXT.map((text, i) =>
+            rawLines([text], { y: 620 - 14 * i, before: before[i] }),
+          ).join("") + after,
+          { XObject: make(page) },
+        ),
+      );
+    expect(await raw(["0 g", "0 g", "0 g"])).toEqual(offered);
+    // An OCR layer, which paints nothing.
+    expect(await raw(["3 Tr", "3 Tr", "3 Tr"])).toEqual({
+      offered: [],
+      why: ["hidden or special text"],
+    });
+    // Two spot colours: neither has a value on screen, and they differ.
+    const ink = (name: string) => `/${name} cs 1 scn`;
+    expect(await raw([ink("A"), ink("A"), ink("A")])).toEqual(offered);
+    const two = await raw([ink("A"), ink("B"), ink("B")]);
+    expect(two.offered).toEqual([]);
+    const line = (page: PDFPage) => ({
+      Line: rawForm(page, "80 618 60 0.6 re f"),
+    });
+    expect((await raw([], "/Line Do", line)).why).toEqual(["a drawing on it"]);
+    const picture = (page: PDFPage) => ({
+      Pic: page.doc.context.register(
+        page.doc.context.stream(new Uint8Array([128]), {
+          Type: "XObject",
+          Subtype: "Image",
+          Width: 1,
+          Height: 1,
+          ColorSpace: "DeviceGray",
+          BitsPerComponent: 8,
+        }),
+      ),
+    });
+    const drawn = (y: number) => `q 40 0 0 10 80 ${y} cm /Pic Do Q`;
+    expect((await raw([], drawn(618), picture)).why).toEqual([
+      "a drawing on it",
+    ]);
+    expect(await raw([], drawn(300), picture)).toEqual(offered);
+  });
+
+  it("asks of the page only what is near each paragraph", async () => {
+    // Every glyph of the page was looked at for every paragraph: 8.6 seconds
+    // for 2000 paragraphs, where reading the page took 0.3.
+    const texts = Array.from({ length: 40 }, (_, i) =>
+      at(["The garden is open every day", "until the end of May."], 40, 4000)
+        .map((l) => ({ ...l, x: 40 + 220 * (i % 2) }))
+        .map((l) => ({ ...l, y: l.y! - 45 * (i >> 1) })),
+    ).flat();
+    const bytes = await plainPage(texts, (page) => {
+      page.setSize(500, 4100);
+      for (let i = 0; i < 400; i++)
+        page.drawRectangle({ x: 480, y: 10 * i, width: 2, height: 2 });
+    });
+    const doc = await loadPdf(bytes.slice());
+    const page = readPage(await loadPdfLib(), doc.getPage(0));
+    let handed = 0;
+    const count =
+      <T>(ask: (box: Parameters<typeof page.glyphsNear>[0]) => T[]) =>
+      (box: Parameters<typeof page.glyphsNear>[0]) => {
+        const got = ask(box);
+        handed += got.length;
+        return got;
+      };
+    const { paragraphs } = findParagraphs(
+      {
+        ...page,
+        glyphsNear: count(page.glyphsNear),
+        paintedNear: count(page.paintedNear),
+      },
+      (await runsOf(bytes))[0]!,
+    );
+    expect(paragraphs).toHaveLength(40);
+    // Its own 50 letters, those of its neighbours, and a few of the drawings.
+    // All of the page would be 2400 for each.
+    expect(handed).toBeGreaterThan(40 * 50);
+    expect(handed).toBeLessThan(40 * 400);
   });
 
   it("leaves out a script that is not written like Latin", async () => {

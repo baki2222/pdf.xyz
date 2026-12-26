@@ -279,6 +279,17 @@ export function fillOps({ show, form }: GlyphRef): string {
   return `${num(c[0]!)} ${num(c[1]!)} ${num(c[2]!)} rg`;
 }
 
+/**
+ * The operator that makes text as see-through as `show`, or nothing for text
+ * that is opaque, and for text under a soft mask or a blend mode, which a
+ * number cannot say.
+ */
+export function opacityOps(page: PDFPage, { alpha }: TextShow): string {
+  if (alpha === null || alpha >= 1) return "";
+  const state = page.doc.context.obj({ Type: "ExtGState", ca: alpha });
+  return `${page.node.newExtGState("EditGS", state).toString()} gs `;
+}
+
 function fontLabel(font: FontInfo | null): string {
   return font?.baseFont.replace(/[,_-]+/g, " ").trim() || "an unnamed font";
 }
@@ -1232,7 +1243,7 @@ export async function applyContentEdits(
     const m = (x: Mat) => x.map(num).join(" ");
     const tr = show.tr >= 4 ? show.tr - 4 : show.tr;
     lines.push(
-      `q ${m(show.ctm)} cm ${fill} BT ${key.toString()} ${num(show.fs)} Tf ${num(show.th * 100)} Tz ${num(show.tc)} Tc ${num(show.tw)} Tw ${num(show.ts)} Ts ${tr} Tr ${m(anchor.tm)} Tm ${hex} Tj ET Q`,
+      `q ${m(show.ctm)} cm ${opacityOps(page, show)}${fill} BT ${key.toString()} ${num(show.fs)} Tf ${num(show.th * 100)} Tz ${num(show.tc)} Tc ${num(show.tw)} Tw ${num(show.ts)} Ts ${tr} Tr ${m(anchor.tm)} Tm ${hex} Tj ET Q`,
     );
     outcomes.push({
       id: r.id,

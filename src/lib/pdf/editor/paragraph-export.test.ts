@@ -4,8 +4,11 @@ import { join } from "node:path";
 import { degrees, PDFDocument, type PDFPage } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import {
+  drawRaw,
   paragraphsOf,
   plainPage,
+  rawForm,
+  rawLines,
   retypeEdit,
   runsOf,
 } from "@/tests/paragraph-pages";
@@ -336,6 +339,98 @@ describe("on small pages", () => {
       const { shows } = await contentOf(await save(bytes, edit));
       expect(shows[shows.length - 1]!.tc).toBeCloseTo(0.9, 2);
     }
+  });
+});
+
+describe("a space that is only a gap", () => {
+  // The gap was counted as the kerning of the two letters beside it, by the
+  // editor and the export alike, so only the saved file shows it (2026-12-26).
+  it("does not come back inside a word", async () => {
+    const gaps = await plainPage([], (page) =>
+      drawRaw(
+        page,
+        rawLines([
+          TEXT[0]!,
+          TEXT[1]!,
+          "[(of the paths) -278 (are steep and wet after rain.)]",
+        ]),
+      ),
+    );
+    const { edit, set, p } = await retypeEdit(gaps, "The garden", (t) =>
+      t.replace(
+        "Bring stout shoes, because",
+        "All the sad messages say that it is safe and the same, because",
+      ),
+    );
+    expect(p.text).toBe(TEXT.join(" "));
+    expect(set.font).toBe("own");
+    const strs = (await runsOf(await save(gaps, edit)))[0]!.map((r) => r.str);
+    expect(strs).toEqual(expect.arrayContaining(set.layout.lines));
+    expect(set.layout.lines.join(" ")).toContain("sad messages say");
+  });
+
+  it("does not come back in a page from LibreOffice", async () => {
+    const bytes = read("legit-corpus/lo-writer-long.pdf");
+    const { edit, set } = await retypeEdit(bytes, "Line 1 of", (t) =>
+      t.replace("written", "other notes as far as several others"),
+    );
+    const [runs] = await runsOf(await save(bytes, edit));
+    const all = runs!.map((r) => r.str).join(" ");
+    expect(set.layout.written.length).toBeGreaterThan(0);
+    for (const { text } of set.layout.written) expect(all).toContain(text);
+    expect(set.layout.lines.join(" ")).toContain("as far as several");
+  });
+});
+
+describe("text that is seen through", () => {
+  const page = (inForm: boolean) =>
+    plainPage([], (p) => {
+      const { context } = p.doc;
+      const state = context.register(context.obj({ ca: 0.4 }));
+      const half = context.register(context.obj({ ca: 0.5 }));
+      if (!inForm)
+        return drawRaw(p, rawLines(TEXT, { before: "/Pale gs" }), {
+          ExtGState: { Pale: state },
+        });
+      // A group half opaque, and pale text in it: 0.2 in all.
+      const form = rawForm(p, rawLines(TEXT, { before: "/Pale gs" }), {
+        Group: { S: "Transparency" },
+        ExtGState: { Pale: state },
+      });
+      drawRaw(p, "q /Half gs /Group Do Q", {
+        ExtGState: { Half: half },
+        XObject: { Group: form },
+      });
+    });
+  /** How opaque each piece of text is that the saved page draws. */
+  const alphas = async (bytes: Uint8Array) => {
+    const { shows, forms } = await contentOf(bytes);
+    return [...shows, ...forms.flatMap((f) => f.analysis!.shows)]
+      .filter((s) => s.glyphs.length > 0)
+      .map((s) => s.alpha);
+  };
+
+  it.each([
+    [false, 0.4],
+    [true, 0.2],
+  ])("stays so in new lines (in a form: %s)", async (inForm, alpha) => {
+    const bytes = await page(inForm);
+    expect(await alphas(bytes)).toEqual([alpha, alpha, alpha]);
+    const { edit, set } = await retypeEdit(bytes, "The garden", LONGER);
+    expect(set.layout.kept).toBeGreaterThan(0);
+    const after = await alphas(await save(bytes, edit));
+    expect(after).toHaveLength(set.layout.lines.length);
+    expect(new Set(after)).toEqual(new Set([alpha]));
+  });
+
+  it("stays so in a line edited by itself", async () => {
+    const bytes = await page(false);
+    const frames = await readExportFrames(bytes);
+    const styles = await openRunStyles(bytes);
+    const items = (await runsOf(bytes))[0]!.map((r) => ({ ...r, height: 11 }));
+    const [run] = placeRuns(0, items, frames[0]!);
+    const line = textEditFromRun("l", run!, styles.style(0, run!), "New words");
+    expect(await alphas(await save(bytes, line))).toEqual([0.4, 0.4, 0.4]);
   });
 });
 

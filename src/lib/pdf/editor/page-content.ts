@@ -154,6 +154,8 @@ export interface TextShow {
   tr: number;
   ctm: Mat;
   fill: FillState;
+  /** How opaque it is painted, 0 to 1. Null under a soft mask or a blend mode. */
+  alpha: number | null;
   /** `"`'s two numbers, as written. */
   quoteArgs?: [number, number];
 }
@@ -212,9 +214,22 @@ function seenAs(unicode: string): "plain" | "space" | "mark" | "skipped" {
   return space ? "space" : mark ? "mark" : format ? "skipped" : "plain";
 }
 
+/** What `gs` operators say about seeing through what is painted. */
+interface Opacity {
+  /** That of the transparency groups the stream is drawn in. */
+  group: number;
+  /** /ca. */
+  fill: number;
+  /** A soft mask or a blend mode, here or round the stream. */
+  masked: boolean;
+  blended: boolean;
+}
+const OPAQUE: Opacity = { group: 1, fill: 1, masked: false, blended: false };
+
 interface GState {
   ctm: Mat;
   fill: FillState;
+  opacity: Opacity;
   font: FontInfo | null;
   fs: number;
   tc: number;
@@ -265,6 +280,7 @@ export function analyzeStream(
   resources: PDFDict | undefined,
   baseCtm: Mat = IDENTITY,
   depth = 0,
+  opacity: Opacity = OPAQUE,
 ): StreamAnalysis {
   const { PDFDict, PDFName, PDFStream, PDFArray, PDFNumber, PDFRef } = lib;
   const ops = parseContent(bytes);
@@ -292,6 +308,7 @@ export function analyzeStream(
   let gs: GState = {
     ctm: baseCtm,
     fill: BLACK,
+    opacity,
     font: null,
     fs: 0,
     tc: 0,
@@ -485,6 +502,10 @@ export function analyzeStream(
       tr: gs.tr,
       ctm: gs.ctm,
       fill: gs.fill,
+      alpha:
+        gs.opacity.masked || gs.opacity.blended
+          ? null
+          : gs.opacity.group * gs.opacity.fill,
       ...(quoteArgs ? { quoteArgs } : {}),
     });
   };
@@ -512,8 +533,24 @@ export function analyzeStream(
       case "gs": {
         const n = a[a.length - 1];
         const state = isName(n) && lookup(gStates?.get(PDFName.of(n.v)));
-        const set =
-          state instanceof PDFDict && lookup(state.get(PDFName.of("Font")));
+        if (!(state instanceof PDFDict)) break;
+        const said = (key: string) => lookup(state.get(PDFName.of(key)));
+        const ca = said("ca");
+        const mask = said("SMask");
+        const modes = said("BM");
+        const mode = modes instanceof PDFArray ? lookup(modes.get(0)) : modes;
+        gs = {
+          ...gs,
+          opacity: {
+            ...gs.opacity,
+            ...(ca instanceof PDFNumber ? { fill: ca.asNumber() } : {}),
+            ...(mask ? { masked: mask !== PDFName.of("None") } : {}),
+            ...(mode
+              ? { blended: !/^\/(Normal|Compatible)$/.test(String(mode)) }
+              : {}),
+          },
+        };
+        const set = said("Font");
         if (!(set instanceof PDFArray)) break;
         endItem();
         const size = lookup(set.get(1));
@@ -699,6 +736,8 @@ export function analyzeStream(
           let analysis: StreamAnalysis | null = null;
           if (depth < MAX_FORM_DEPTH) {
             const res = lookup(x.dict.get(PDFName.of("Resources")));
+            const { group, fill, masked, blended } = gs.opacity;
+            const isGroup = x.dict.has(PDFName.of("Group"));
             analysis = analyzeStream(
               lib,
               context,
@@ -706,6 +745,9 @@ export function analyzeStream(
               res instanceof PDFDict ? res : resources,
               formCtm,
               depth + 1,
+              isGroup
+                ? { group: group * fill, fill: 1, masked, blended }
+                : gs.opacity,
             );
           }
           out.forms.push({

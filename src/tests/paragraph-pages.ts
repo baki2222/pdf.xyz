@@ -1,6 +1,14 @@
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { degrees, PDFDocument, type PDFFont, type PDFPage } from "pdf-lib";
+import {
+  degrees,
+  type PDFContext,
+  PDFDocument,
+  type PDFFont,
+  PDFName,
+  type PDFPage,
+  type PDFRef,
+} from "pdf-lib";
 import { loadPdf } from "@/lib/pdf/engine";
 import { readExportFrames } from "@/lib/pdf/editor-export";
 import type { TextEditObject } from "@/lib/pdf/editor/model";
@@ -20,6 +28,8 @@ import { loadPdfLib } from "@/lib/pdf/pdf-lib";
 import { awaitPdfjsDocument } from "@/lib/pdf/pdfjs";
 import { embedDrawingFont } from "@/lib/pdf/unicode-font";
 import { PDFJS_DOCUMENT_DEFAULTS } from "@/lib/pdf/wasm-assets";
+
+type LiteralObject = Record<string, unknown>;
 
 /** Pages read as Edit PDF reads them, and small pages to read. */
 
@@ -110,6 +120,57 @@ export async function plainPage(
   await more?.(page, doc);
   return doc.save();
 }
+
+/** Adds `content` to the page as it is written. `/F` in it is Helvetica. */
+export function drawRaw(
+  page: PDFPage,
+  content: string,
+  resources: Record<string, Record<string, PDFRef>> = {},
+): void {
+  const { context } = page.doc;
+  const { Font, ExtGState, XObject } = page.node.normalizedEntries();
+  Font.set(PDFName.of("F"), context.register(context.obj(HELVETICA)));
+  for (const [kind, names] of Object.entries(resources))
+    for (const [name, ref] of Object.entries(names))
+      (kind === "XObject" ? XObject : ExtGState).set(PDFName.of(name), ref);
+  page.node.addContentStream(context.register(context.stream(content)));
+}
+
+const HELVETICA = {
+  Type: "Font",
+  Subtype: "Type1",
+  BaseFont: "Helvetica",
+};
+
+/** A form that `content` draws, in the page's space. `/F` is Helvetica. */
+export function rawForm(
+  { doc: { context } }: PDFPage,
+  content: string,
+  { XObject = {}, ExtGState = {}, ...entries }: LiteralObject = {},
+): PDFRef {
+  const helvetica = context.register(context.obj(HELVETICA));
+  return context.register(
+    context.stream(content, {
+      Type: "XObject",
+      Subtype: "Form",
+      BBox: [0, 0, 500, 700],
+      Resources: { Font: { F: helvetica }, XObject, ExtGState },
+      ...entries,
+    } as Parameters<PDFContext["stream"]>[1]),
+  );
+}
+
+/** The operators that show `lines` in Helvetica 11, 14 points apart. */
+export const rawLines = (
+  lines: readonly string[],
+  { x = 60, y = 620, gap = 14, before = "" } = {},
+) =>
+  `q ${before} BT /F 11 Tf ${lines
+    .map((line, i) => {
+      const show = line.startsWith("[") ? `${line} TJ` : `(${line}) Tj`;
+      return `1 0 0 1 ${x} ${y - gap * i} Tm ${show}`;
+    })
+    .join(" ")} ET Q\n`;
 
 /**
  * An edit of the paragraph that starts with `start`, as the editor makes it:

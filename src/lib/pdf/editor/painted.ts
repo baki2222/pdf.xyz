@@ -1,3 +1,5 @@
+import type { PDFPage } from "pdf-lib";
+import type { PdfLibModule } from "../pdf-lib";
 import { isNum } from "./content-stream";
 import {
   apply,
@@ -25,6 +27,91 @@ export function paintedBoxes(page: StreamAnalysis): Box[] {
   for (const { analysis, ctm } of page.forms)
     if (analysis) for (const box of drawnIn(analysis, ctm)) out.push(box);
   return out;
+}
+
+/**
+ * Where the page draws an object that `page-content.ts` did not read: a form
+ * in a form. Nothing says what is in there, so nothing may rest on it.
+ */
+export function unreadBoxes(
+  lib: PdfLibModule,
+  page: PDFPage,
+  analysis: StreamAnalysis,
+): Box[] {
+  const { PDFArray, PDFName, PDFNumber, PDFStream } = lib;
+  const ctx = page.doc.context;
+  const unread = [analysis, ...analysis.forms.map((f) => f.analysis)]
+    .flatMap((stream) => stream?.forms ?? [])
+    .filter((f) => !f.analysis);
+  return unread.map(({ ref, ctm }) => {
+    const form = ref && ctx.lookup(ref);
+    const box =
+      form instanceof PDFStream
+        ? ctx.lookup(form.dict.get(PDFName.of("BBox")))
+        : undefined;
+    const n =
+      box instanceof PDFArray
+        ? box.asArray().map((v) => {
+            const side = ctx.lookup(v);
+            return side instanceof PDFNumber ? side.asNumber() : NaN;
+          })
+        : [];
+    if (n.length !== 4 || n.some(Number.isNaN))
+      return { x0: -Infinity, y0: -Infinity, x1: Infinity, y1: Infinity };
+    const [x0, y0, x1, y1] = n as [number, number, number, number];
+    return boxOf([
+      apply(ctm, x0, y0),
+      apply(ctm, x1, y0),
+      apply(ctm, x0, y1),
+      apply(ctm, x1, y1),
+    ]);
+  });
+}
+
+const CELL = 32;
+/** A box over more cells than this is looked at for every question. */
+const MANY_CELLS = 64;
+
+/** Things of a page by where they are: those that may touch a box, in order. */
+export function byPlace<T>(
+  items: readonly T[],
+  place: (item: T) => Box,
+): (box: Box) => T[] {
+  const cells = new Map<string, number[]>();
+  const large: number[] = [];
+  const span = ({ x0, y0, x1, y1 }: Box) =>
+    [x0, y0, x1, y1].map((v) => Math.floor(v / CELL)) as [
+      number,
+      number,
+      number,
+      number,
+    ];
+  const count = ([x0, y0, x1, y1]: ReturnType<typeof span>) =>
+    (x1 - x0 + 1) * (y1 - y0 + 1);
+  items.forEach((item, i) => {
+    const at = span(place(item));
+    // Written so that a number that is none counts as large.
+    if (!(count(at) <= MANY_CELLS)) {
+      large.push(i);
+      return;
+    }
+    for (let x = at[0]; x <= at[2]; x++)
+      for (let y = at[1]; y <= at[3]; y++) {
+        const key = `${x} ${y}`;
+        const cell = cells.get(key);
+        if (cell) cell.push(i);
+        else cells.set(key, [i]);
+      }
+  });
+  return (box) => {
+    const at = span(box);
+    if (!(count(at) <= cells.size + MANY_CELLS)) return [...items];
+    const found = new Set(large);
+    for (let x = at[0]; x <= at[2]; x++)
+      for (let y = at[1]; y <= at[3]; y++)
+        for (const i of cells.get(`${x} ${y}`) ?? []) found.add(i);
+    return [...found].sort((a, b) => a - b).map((i) => items[i]!);
+  };
 }
 
 const STROKES = new Set(["S", "s", "B", "B*", "b", "b*"]);
