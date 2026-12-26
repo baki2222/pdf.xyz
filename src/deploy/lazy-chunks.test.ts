@@ -1813,6 +1813,9 @@ describe("Edit PDF's Find fields is a chunk of its own", () => {
       path.basename(editor),
     ]);
     // Asked for in one go: a chain of two would cost a second round trip.
+    // The rules can be there and the reader not, so a panel that fetches
+    // anything of its own is the chain too.
+    expect(loadersOf(panels)).toEqual([]);
     for (const panel of panels)
       expect(
         loadersOf(all)
