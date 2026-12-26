@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   createNativePdfLayoutExtractor,
+  createNativePdfFlowExtractor,
   createNativePdfTextExtractor,
   nativePdfOfficeExportDeps,
   nativeTableExtractDeps,
@@ -369,6 +370,28 @@ describe("deps wiring — readiness must reflect the host, not the wiring", () =
     expect(
       nativePdfOfficeExportDeps({}, { resolveOnPath: () => false }).extract,
     ).toBeUndefined();
+  });
+
+  it("gives PDF to Word a flow that can read drawn tables, Translate's cannot (2026-12-27)", async () => {
+    const own = seams(
+      `<doc><page width="100" height="100"><flow><block><line><word xMin="1" yMin="1" xMax="9" yMax="9">hi</word></line></block></flow></page></doc>`,
+    );
+    const { extractFlow } = nativePdfOfficeExportDeps(
+      {},
+      { ...own, resolveOnPath: () => true },
+    );
+    const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
+    const word = await extractFlow!(pdf);
+    expect(word.pages[0]!.paragraphs).toEqual([["hi"]]);
+    expect(await word.readTables!(new Map())).toMatchObject({
+      pages: word.pages,
+    });
+    const translate = createNativePdfFlowExtractor(
+      "pdftotext",
+      resolveNativePdfTextConfig({}),
+      own,
+    );
+    expect(await translate(pdf)).not.toHaveProperty("readTables");
   });
 
   it("injects extractFlow only when pdftotext is present", () => {

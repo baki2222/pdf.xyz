@@ -8,6 +8,7 @@ import {
   type OfficeExportResultMeta,
 } from "@/lib/jobs/office-export-results";
 import { flowPageText, type PdfFlowText } from "../pdf-text/flow";
+import type { FlowWithTables } from "../pdf-text/ruled-flow";
 import {
   SheetStyles,
   STYLES_CONTENT_TYPE_OVERRIDE,
@@ -94,7 +95,7 @@ export type PdfTextExtractor = (
 export type PdfFlowExtractor = (
   bytes: Uint8Array,
   run?: RunControl,
-) => Promise<PdfFlowText>;
+) => Promise<FlowWithTables>;
 export interface PdfOfficeExportDeps {
   /** The page's visual arrangement (`-layout`) — Excel and PowerPoint. */
   extract?: PdfTextExtractor;
@@ -590,6 +591,18 @@ function withoutPictures(scan: PdfPageScan): PdfPageScan {
   };
 }
 
+/** A flow without the way to read it again, and all that holds on to. */
+const wordsAlone = ({ pageCount, pages }: PdfFlowText): PdfFlowText => ({
+  pageCount,
+  pages,
+});
+
+/** Whether a table of `doc` has the borders the PDF draws. */
+const drawsBorders = (doc: DocxDocument): boolean =>
+  doc.pages.some((blocks) =>
+    blocks.some((b) => b.kind === "table" && b.drawn !== undefined),
+  );
+
 /** Whether any word of `doc` names a typeface (`w:rFonts`). */
 function namesTypefaces(doc: DocxDocument): boolean {
   const named = (runs: readonly DocxStyledRun[] | undefined) =>
@@ -635,7 +648,8 @@ async function renderWord(
   scanPages: PdfPageScanner,
   deps: PdfOfficeExportDeps,
 ): Promise<Rendered | Failure | null> {
-  let flow = await extractFlow(input);
+  let extracted = await extractFlow(input);
+  let flow = wordsAlone(extracted);
   const hasText = (f: PdfFlowText) =>
     f.pages.some((page) => flowPageText(page).trim().length > 0);
   if (!hasText(flow)) return null;
@@ -671,7 +685,21 @@ async function renderWord(
   let { scan } = scanned;
   const { rebuilt } = scanned;
   // The rebuilt copy is what the pictures came from, so the text does too.
-  if (rebuilt) flow = await extractFlow(rebuilt);
+  if (rebuilt) {
+    extracted = await extractFlow(rebuilt);
+    flow = wordsAlone(extracted);
+  }
+  // The tables the pages draw (2026-12-27): the words are put in their cells
+  // only now, since the lines come from the page reader. `words` stays the
+  // reading without them, for the size fallback's tabbed rows.
+  const words = flow;
+  const rules = new Map(
+    scan.pages.flatMap((p) => (p.rules ? [[p.pageNumber, p.rules]] : [])),
+  );
+  if (rules.size > 0 && extracted.readTables)
+    flow = await extracted.readTables(rules);
+  // Nothing below asks again.
+  extracted = words;
   let doc = docxDocumentOf(flow, scan);
   let { bytes: output, plan } = await write(doc);
   // Where each paragraph stands (`./docx-placement`, 2026-12-26) costs bytes
@@ -704,10 +732,21 @@ async function renderWord(
     doc = docxDocumentOf(flow, scan, { ...noPlacement, typefaces: false });
     ({ bytes: output, plan } = await write(doc));
   }
-  const dropped = {
+  const dropped: NonNullable<Parameters<typeof docxDocumentOf>[2]> = {
     ...noPlacement,
     ...(typefacesForSize ? { typefaces: false } : {}),
   };
+  // A drawn table's own borders go before the table does (2026-12-27): it
+  // keeps its cells, and all of its lines are the same.
+  if (
+    maxOutput !== undefined &&
+    output.byteLength > maxOutput &&
+    drawsBorders(doc)
+  ) {
+    dropped.borders = false;
+    doc = docxDocumentOf(flow, scan, dropped);
+    ({ bytes: output, plan } = await write(doc));
+  }
   // Word tables the size fallback below wrote as tabbed rows: reported, and
   // named in the note beside the download (`tablesAsTextForSize`).
   let tablesForSize = 0;
@@ -725,6 +764,9 @@ async function renderWord(
     // and then its tables too. Counted, and the note says so: until then
     // the count (`tables.asTabs`) was written and nothing read it.
     tablesForSize = doc.tables!.written;
+    // The rows the words alone make: a drawn cell of several paragraphs is
+    // no line of tabbed text.
+    flow = words;
     doc = docxDocumentOf(flow, scan, { ...dropped, tables: false });
     ({ bytes: output, plan } = await write(doc));
   }

@@ -1,0 +1,360 @@
+// @vitest-environment node
+// @native-canvas
+/**
+ * Tables with drawn lines through the whole PDF to Word engine (2026-12-27):
+ * the page's drawing, poppler's words, the writer, and the engine's own check
+ * before delivery, every file read back with `./docx-structure`.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  drawnPdf,
+  strokedGrid,
+  words,
+  type DrawnPage,
+} from "@/tests/drawn-page";
+import { flowStandIn } from "@/tests/poppler-flow-standin";
+import JSZip from "jszip";
+import {
+  docxLayoutProblems,
+  docxPageTexts,
+  docxStructureProblems,
+  readDocxStructure,
+  type DocxBodyBlock,
+} from "./docx-structure";
+import {
+  PDF_TO_WORD_TOOL,
+  runPdfOfficeExport,
+  type PdfOfficeExportDeps,
+} from "./engine";
+import { PageScanUnreadableError, scanPdfPages } from "./page-scan";
+
+type Tbl = Extract<DocxBodyBlock, { kind: "tbl" }>;
+
+async function word(
+  page: DrawnPage | Uint8Array,
+  deps: Partial<PdfOfficeExportDeps> = {},
+) {
+  const pdf = page instanceof Uint8Array ? page : await drawnPdf(page);
+  const run = await runPdfOfficeExport(PDF_TO_WORD_TOOL, pdf, {
+    extractFlow: flowStandIn,
+    scanPages: scanPdfPages,
+    ...deps,
+  });
+  if (!run.ok) throw new Error(`${run.kind}: ${run.message}`);
+  const structure = await readDocxStructure(run.output);
+  expect(await docxStructureProblems(run.output)).toEqual([]);
+  expect(docxLayoutProblems(structure)).toEqual([]);
+  const zip = await JSZip.loadAsync(run.output);
+  return {
+    run,
+    xml: await zip.file("word/document.xml")!.async("string"),
+    structure,
+    tables: structure.blocks.filter((b): b is Tbl => b.kind === "tbl"),
+    text: docxPageTexts(structure).join("\n"),
+  };
+}
+/** The engine as it was: an extractor that reads no drawn table. */
+const wordsAlone = {
+  extractFlow: async (pdf: Uint8Array) => {
+    const { pageCount, pages } = await flowStandIn(pdf);
+    return { pageCount, pages };
+  },
+};
+const cellLines = ({ blocks }: Tbl["rows"][number]["cells"][number]) =>
+  blocks.map((b) =>
+    b.kind === "p" ? b.runs.map((r) => r.text).join("") : "TABLE",
+  );
+const rowsOf = (t: Tbl) => t.rows.map((r) => r.cells.map(cellLines));
+const sorted = (text: string) => text.split(/\s+/).filter(Boolean).sort();
+
+const XS = [100, 200, 300, 400];
+const YS = [600, 630, 660, 690];
+const FORM = [
+  words(106, 676, "1 Name"),
+  words(106, 664, "Anna Petrova"),
+  words(306, 676, "2 Town"),
+  words(306, 664, "Northport"),
+  words(106, 646, "3 Kind"),
+  words(206, 646, "4 Wages"),
+  words(306, 646, "12,300"),
+  words(206, 616, "5 Tax"),
+  words(306, 616, "2,100"),
+].join("\n");
+/** The first row's cell is over two columns, the first column's over two rows. */
+const FORM_LINES = [
+  "1 w 0 0 1 RG",
+  "100 690 m 400 690 l S 100 660 m 400 660 l S 100 600 m 400 600 l S",
+  "200 630 m 400 630 l S",
+  "100 600 m 100 690 l S 200 600 m 200 660 l S 300 600 m 300 690 l S",
+  "2 w 1 0 0 RG 400 600 m 400 690 l S",
+].join("\n");
+
+describe("PDF to Word, a table the page draws", () => {
+  it("has its merged cells, its paragraphs, its widths, heights and lines", async () => {
+    const { tables } = await word({ content: `${FORM_LINES}\n${FORM}` });
+    expect(tables).toHaveLength(1);
+    const [table] = tables;
+    expect(rowsOf(table!)).toEqual([
+      [
+        ["1 Name", "Anna Petrova"],
+        ["2 Town", "Northport"],
+      ],
+      [["3 Kind"], ["4 Wages"], ["12,300"]],
+      [[""], ["5 Tax"], ["2,100"]],
+    ]);
+    expect(table!.rows.map((r) => r.cells.map((c) => c.span))).toEqual([
+      [2, 1],
+      [1, 1, 1],
+      [1, 1, 1],
+    ]);
+    expect(table!.rows.map((r) => r.cells[0]!.merge)).toEqual([
+      undefined,
+      "start",
+      "on",
+    ]);
+    expect(table!.gridCols).toEqual([2000, 2000, 2000]);
+    expect(table!.borders!.top).toEqual({
+      val: "single",
+      sz: 8,
+      color: "0000FF",
+    });
+    // Only the cells at the thick red line say a side of their own.
+    expect(table!.rows.map((r) => r.cells.map((c) => c.borders))).toEqual(
+      [2, 3, 3].map((n) =>
+        Array.from({ length: n }, (_, k) =>
+          k === n - 1
+            ? { right: { val: "single", sz: 16, color: "FF0000" } }
+            : undefined,
+        ),
+      ),
+    );
+    // 30 points, less Word's own line and upper margin.
+    for (const r of table!.rows) expect(r.height).toBeLessThanOrEqual(580);
+  });
+
+  it("was no table by its words alone, and has not one word more or less", async () => {
+    const page = { content: `${FORM_LINES}\n${FORM}` };
+    const before = await word(page, wordsAlone);
+    const after = await word(page);
+    expect(before.tables).toHaveLength(0);
+    expect(sorted(after.text)).toEqual(sorted(before.text));
+  });
+
+  it("leaves out a side the page does not draw", async () => {
+    // A slot's two sides at the left are missing: the table is open there.
+    const lines = strokedGrid(XS, YS).replace(/^100 600 m 100 690 l S$/m, "");
+    expect(lines).not.toBe(strokedGrid(XS, YS));
+    const { tables } = await word({
+      content: `${lines}\n${FORM.replace("1 Name", "Name")}`,
+    });
+    expect(tables[0]!.rows.map((r) => r.cells[0]!.borders)).toEqual(
+      [0, 1, 2].map(() => ({ left: { val: "nil", sz: 0, color: "" } })),
+    );
+  });
+
+  it("comes from the rebuilt copy's own reading, when the file had to be rebuilt", async () => {
+    const pdf = await drawnPdf({ content: `${FORM_LINES}\n${FORM}` });
+    const damaged = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
+    // The damaged file's own words must not come back with the tables.
+    const old = await drawnPdf({ content: words(100, 700, "Other words") });
+    const { tables, text } = await word(damaged, {
+      extractFlow: (bytes) =>
+        flowStandIn(bytes.length === damaged.length ? old.slice() : bytes),
+      scanPages: async (bytes, options) => {
+        if (bytes.length === damaged.length)
+          throw new PageScanUnreadableError("damaged");
+        return scanPdfPages(bytes, options);
+      },
+      repairPdf: async () => pdf.slice(),
+    });
+    expect(tables).toHaveLength(1);
+    expect(text).toContain("Anna Petrova");
+    expect(text).not.toContain("Other");
+  });
+
+  it("goes as far right as it is drawn, not as its words do", async () => {
+    const xs = [100, 200, 300, 480];
+    const ys = [500, 530, 560, 590, 620, 650, 680];
+    const content = [
+      strokedGrid(xs, ys),
+      ...ys
+        .slice(1)
+        .flatMap((y, r) =>
+          xs.slice(1).map((_, c) => words(xs[c]! + 6, y - 18, `r${r}c${c}`)),
+        ),
+    ].join("\n");
+    // The same on a page of which 60 points at the left are cut away.
+    for (const cropBox of [undefined, [60, 0, 612, 792] as const]) {
+      const { tables, structure } = await word({
+        content,
+        ...(cropBox ? { cropBox } : {}),
+      });
+      expect(tables[0]!.gridCols).toEqual([2000, 2000, 3600]);
+      // 132 points beside the table's last line.
+      expect(Math.round(structure.textRight! / 20)).toBe(132);
+    }
+  });
+
+  it("takes the place it has on the page, its merged cells too", async () => {
+    // Four lines in the cell over the two lower rows: 48 points in 60.
+    const merged = [58, 46, 34, 22].map((y, k) =>
+      words(106, 590 + y, `line ${"abcd"[k]} of the text`),
+    );
+    const { xml } = await word({
+      content: [
+        FORM_LINES,
+        FORM.replace("(3 Kind)", "( )"),
+        ...merged,
+        words(100, 720, "Above the table"),
+        words(100, 560, "Under the table, and a good deal of text after it"),
+      ].join("\n"),
+    });
+    const before = [...xml.split("</w:tbl>")[1]!.matchAll(/w:before="(\d+)"/g)];
+    // Its letters start 30 points under the last line of the table.
+    expect(Number(before[0]![1])).toBeGreaterThan(550);
+    expect(Number(before[0]![1])).toBeLessThan(700);
+  });
+
+  it("takes no more room than it is drawn in: a cell over two rows makes none of them higher", async () => {
+    // 40 lines beside a row of 30 points and one of 520, on a page they fill.
+    const ys = [150, 670, 700];
+    const { xml, tables } = await word({
+      content: [
+        strokedGrid([200, 300, 400], ys),
+        "100 150 m 100 700 l S 100 150 m 200 150 l S 100 700 m 200 700 l S",
+        ...Array.from({ length: 40 }, (_, k) =>
+          words(106, 688 - 13 * k, `line ${k} of it`),
+        ),
+        words(206, 680, "One"),
+        words(306, 680, "Two"),
+        words(206, 400, "Three"),
+        words(306, 400, "Four"),
+        words(100, 110, "Under the table"),
+      ].join("\n"),
+    });
+    expect(tables[0]!.rows.map((r) => r.cells[0]!.merge)).toEqual([
+      "start",
+      "on",
+    ]);
+    const under = /w:before="(\d+)"/.exec(xml.split("</w:tbl>")[1]!)!;
+    expect(Number(under[1])).toBeGreaterThan(500);
+  });
+
+  it("is asked for once, by the number of the page that draws it", async () => {
+    let asked = 0;
+    const { tables } = await word(
+      { content: `${FORM_LINES}\n${FORM}` },
+      {
+        extractFlow: async (pdf) => {
+          const flow = await flowStandIn(pdf);
+          return {
+            ...flow,
+            readTables: (rules) => {
+              asked += 1;
+              expect([...rules.keys()]).toEqual([1]);
+              return flow.readTables!(rules);
+            },
+          };
+        },
+      },
+    );
+    expect([asked, tables.length]).toEqual([1, 1]);
+  });
+});
+
+describe("PDF to Word, a page whose lines are no table", () => {
+  const prose = (x: number, top: number, n: number) =>
+    Array.from({ length: n }, (_, k) =>
+      words(x, top - 12 * k, "one two three four five six", 8),
+    ).join("\n");
+  const pages: [string, string, boolean][] = [
+    [
+      "a frame around two columns",
+      `${strokedGrid([90, 250, 410], [400, 670, 690])}\n${prose(100, 650, 14)}\n${prose(260, 650, 14)}\n${words(100, 676, "Left")}\n${words(260, 676, "Right")}`,
+      true,
+    ],
+    [
+      "a chart",
+      `${strokedGrid(XS, YS)}\n0 0 1 rg 130 600 30 75 re f 230 600 30 45 re f\n${words(106, 676, "High")}\n${words(106, 646, "Low")}\n${words(206, 676, "Low")}`,
+      true,
+    ],
+    [
+      "an empty grid with a caption",
+      `${strokedGrid(XS, YS)}\n${words(100, 580, "Nothing in it")}`,
+      true,
+    ],
+    [
+      "rules between rows only",
+      `${YS.map((y) => `100 ${y} m 400 ${y} l S`).join("\n")}\n${FORM}`,
+      false,
+    ],
+  ];
+  it.each(pages)(
+    "%s: the file is the one it was",
+    async (_, content, lined) => {
+      const pdf = await drawnPdf({ content });
+      // The page reader did see lines, so it was the finder that refused.
+      const scan = await scanPdfPages(pdf.slice(), { picturesOnly: true });
+      expect(scan.pages[0]!.rules !== undefined).toBe(lined);
+      expect((await word(pdf)).xml).toBe((await word(pdf, wordsAlone)).xml);
+    },
+  );
+});
+
+describe("PDF to Word, a drawn table over the size limit", () => {
+  // Lines of many colours cost the most: 30 rows, each of its own.
+  const ys = Array.from({ length: 31 }, (_, k) => 720 - 20 * k);
+  const content = [
+    ...ys.map(
+      (y, k) => `${(k % 10) / 10} ${(k % 7) / 10} 0 RG 100 ${y} m 400 ${y} l S`,
+    ),
+    ...XS.map((x) => `0 G ${x} ${ys.at(-1)} m ${x} ${ys[0]} l S`),
+    ...ys
+      .slice(1)
+      .flatMap((y, r) =>
+        XS.slice(1).map((_, c) => words(XS[c]! + 6, y + 6, `r${r}c${c}`)),
+      ),
+  ].join("\n");
+  const limited = async (maxOutputBytes: number) =>
+    word({ content }, { limits: { maxOutputBytes } });
+
+  it("loses its own lines first, then the table, never a word", async () => {
+    const free = await word({ content });
+    const inks = (t: Tbl) =>
+      t.rows.flatMap((r) => r.cells.flatMap((c) => (c.borders ? [1] : [])));
+    expect(inks(free.tables[0]!).length).toBeGreaterThan(50);
+    const seen: string[] = [];
+    let size = free.run.output.byteLength;
+    for (let k = 0; k < 6 && !seen.includes("tabs"); k++) {
+      const { run, tables, text } = await limited(size - 1);
+      expect(run.output.byteLength).toBeLessThan(size);
+      expect(sorted(text)).toEqual(sorted(free.text));
+      size = run.output.byteLength;
+      const step =
+        tables.length === 0
+          ? "tabs"
+          : inks(tables[0]!).length > 0
+            ? "lines"
+            : "plain";
+      if (seen.at(-1) !== step) seen.push(step);
+      if (step === "plain") {
+        expect(tables[0]!.rows).toHaveLength(30);
+        expect(tables[0]!.borders!.top!.color).toBe("BFBFBF");
+      }
+    }
+    expect(seen).toEqual(["lines", "plain", "tabs"]);
+    // The last step writes what the words alone give, as it did before.
+    const tabbed = await limited(size);
+    // Also where a drawn cell has a paragraph of its own under another.
+    const form = { content: `${FORM_LINES}\n${FORM}` };
+    const whole = await word(form);
+    let after = whole;
+    for (let k = 0; k < 6 && after.tables.length > 0; k++)
+      after = await word(form, {
+        limits: { maxOutputBytes: after.run.output.byteLength - 1 },
+      });
+    expect(after.text).toBe((await word(form, wordsAlone)).text);
+    expect(after.text).not.toBe(whole.text);
+    expect(tabbed.text).toContain("r0c0\tr0c1\tr0c2");
+  });
+});
