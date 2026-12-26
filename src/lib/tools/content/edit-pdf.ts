@@ -170,7 +170,7 @@ const content: ToolContent = {
     },
     {
       title: "Reword a paragraph",
-      body: "Choose Edit text, then Paragraph above the pages, and click a paragraph with a solid outline. Its lines break again as you type, inside the width it has now. If the new text runs over what is below it, or off the page, the editor says so before you finish.",
+      body: "Choose Edit text, then Paragraph above the pages, and click a paragraph with a solid outline. Its lines break again as you type, inside the width it has now. If the new text runs over the text below it, or off the page, the editor says so before you finish.",
     },
     {
       title: "Take a name or an account number out before sharing",
