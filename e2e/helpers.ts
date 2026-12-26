@@ -138,17 +138,29 @@ export async function waitForHydration(target: Locator): Promise<void> {
 }
 
 /**
- * What a page that stayed inert was waiting for, for the log. Seen once in CI
- * (pdf-viewer, 2026-12-23) and in none of 520 runs made to see it again, with
- * nothing in the log to say which script had not come. A script the page
- * asked for and has no finished request for is the one it waits on.
+ * What a page that stayed inert was waiting for, for the log. Seen in CI
+ * (pdf-viewer, 2026-12-23) and here (merge-pdf, 2026-12-26).
+ *
+ * `failed` is the one to read first. The browser keeps a timing entry for a
+ * request that FAILED too, with no bytes in it, so the first version of this
+ * line, which asked only whether an entry was there, answered "unfinished: []"
+ * for the very page whose script had not come. The page asks again for such a
+ * script (`components/layout/script-retry.tsx`); one that is still in the list
+ * failed every time. `next` and `root` tell a page whose scripts never ran
+ * from one that React began and did not finish; `hidden` a page that the
+ * browser held back.
  */
 async function loadingState(target: Locator): Promise<string> {
   return target
     .evaluate(() => {
-      const done = new Set(
-        performance.getEntriesByType("resource").map((entry) => entry.name),
+      const entries = performance.getEntriesByType(
+        "resource",
+      ) as PerformanceResourceTiming[];
+      const done = new Set(entries.map((entry) => entry.name));
+      const came = new Set(
+        entries.filter((e) => e.decodedBodySize > 0).map((e) => e.name),
       );
+      const path = (url: string) => new URL(url).pathname;
       const asked = [...document.querySelectorAll("script")]
         .filter((script) => script.src && !script.noModule)
         .map((script) => script.src);
@@ -156,9 +168,15 @@ async function loadingState(target: Locator): Promise<string> {
         at: Math.round(performance.now()),
         readyState: document.readyState,
         scripts: asked.length,
-        unfinished: asked
-          .filter((src) => !done.has(src))
-          .map((src) => new URL(src).pathname),
+        unfinished: asked.filter((src) => !done.has(src)).map(path),
+        failed: [...done]
+          .filter((name) => /\.js($|\?)/.test(name) && !came.has(name))
+          .map(path),
+        next: "next" in window,
+        root: Object.keys(document).some((k) =>
+          k.startsWith("__reactContainer$"),
+        ),
+        hidden: document.hidden,
       });
     })
     .catch((error: Error) => `unknown: ${error.message.split("\n")[0]}`);
