@@ -11,7 +11,7 @@
  */
 import { PDFDocument, rgb } from "pdf-lib";
 import type { SvgLetters } from "@/lib/jobs/pdf-to-svg-options";
-import { embedRasterImage } from "@/lib/pdf/raster-image";
+import { drawRasterImage, embedRasterImage } from "@/lib/pdf/raster-image";
 import { embedDrawingFont } from "@/lib/pdf/unicode-font";
 import { decodePng } from "@/lib/png-probe";
 import { encodePngImage } from "../pdf-office-export/png-encode";
@@ -47,7 +47,7 @@ export async function svgProofPdf(pages = 1): Promise<Uint8Array> {
       height: 60,
       color: rgb(10 / 255, 125 / 255, 50 / 255),
     });
-    page.drawImage(image, {
+    await drawRasterImage(page, image, {
       x: SPOT.x,
       y: PAGE - SPOT.y - SPOT.side,
       width: SPOT.side,
