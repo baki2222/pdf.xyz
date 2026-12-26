@@ -48,7 +48,13 @@ export function SignaturePad({
   className,
   ink = SIGNATURE_INKS[0].hex,
 }: {
-  onChange: (signature: ImageSignature | null) => void;
+  /**
+   * Called the moment the drawing changes, with the picture being made of it
+   * (null: nothing is drawn). A promise and not the picture: a button pressed
+   * right after the last stroke waits for that stroke. Until 2026-12-26 it
+   * took the picture before it, one stroke short.
+   */
+  onChange: (signature: Promise<ImageSignature | null> | null) => void;
   className?: string;
   ink?: string;
 }) {
@@ -57,9 +63,6 @@ export function SignaturePad({
   const drawingRef = useRef<{ pointer: number } | null>(null);
   // What is drawn, stroke by stroke, so the last one can be taken back.
   const strokesRef = useRef<Point[][]>([]);
-  // Exports are async; only the latest one may report, or a slow encode of an
-  // earlier stroke could overwrite the finished drawing.
-  const exportSeq = useRef(0);
   const [hasInk, setHasInk] = useState(false);
 
   const context = useCallback((): CanvasRenderingContext2D | null => {
@@ -94,21 +97,15 @@ export function SignaturePad({
   }, []);
 
   const exportInk = useCallback(() => {
-    const seq = ++exportSeq.current;
     const canvas = canvasRef.current;
     const pixels =
       canvas && strokesRef.current.length > 0 ? canvasPixels(canvas) : null;
-    if (!pixels) {
-      onChange(null);
-      return;
-    }
-    void signatureFromPixels(tintInk(pixels, inkRef.current), {
-      removeBackground: false,
-    })
-      .catch(() => null)
-      .then((signature) => {
-        if (seq === exportSeq.current) onChange(signature);
-      });
+    onChange(
+      pixels &&
+        signatureFromPixels(tintInk(pixels, inkRef.current), {
+          removeBackground: false,
+        }).catch(() => null),
+    );
   }, [onChange]);
 
   // A new ink: new strokes take it, and what is drawn is recoloured in place
@@ -216,8 +213,8 @@ export function SignaturePad({
           </span>
         )}
       </div>
-      <div className="flex items-center justify-end gap-2">
-        <p className="text-muted mr-auto text-xs">
+      <div className="flex items-center gap-2">
+        <p className="text-muted flex-1 text-xs">
           With a keyboard, use Type instead.
         </p>
         <ChipButton

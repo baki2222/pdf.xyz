@@ -19,7 +19,10 @@ import {
 } from "@/lib/pdf/pdf-to-image";
 import { LARGE_RASTER_PAGES, defaultResolution } from "@/lib/intent/defaults";
 import { getRunnerKind } from "@/lib/pdf/registry";
-import { RUNNER_FILE_CEILINGS } from "@/lib/tools/file-ceilings";
+import {
+  type FileRunnerKind,
+  RUNNER_FILE_CEILINGS,
+} from "@/lib/tools/file-ceilings";
 import {
   IMAGE_BATCH_FOLDERS,
   IMAGE_BATCH_TOOLS,
@@ -89,7 +92,9 @@ if (!runner) {
   );
 }
 const MIB = 1024 * 1024;
-const ceilingMb = Math.round(RUNNER_FILE_CEILINGS[runner] / MIB);
+const ceilingMb = Math.round(
+  RUNNER_FILE_CEILINGS[runner as FileRunnerKind] / MIB,
+);
 
 const presets = RASTER_RESOLUTIONS;
 const lowest = presets[0]!;

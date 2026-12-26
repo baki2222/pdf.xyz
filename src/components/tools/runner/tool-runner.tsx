@@ -40,6 +40,7 @@ const PdfToEpubRunner = dynamic(() => import("./pdf-to-epub-runner"));
 const VerifySignaturesRunner = dynamic(
   () => import("./verify-signatures-runner"),
 );
+const SignatureMakerRunner = dynamic(() => import("./signature-maker-runner"));
 const PageNumbersRunner = dynamic(() => import("./page-numbers-runner"));
 const WatermarkRunner = dynamic(() => import("./watermark-runner"));
 const HeaderFooterRunner = dynamic(() => import("./header-footer-runner"));
@@ -109,6 +110,8 @@ export function ToolRunner({ kind, slug }: { kind: RunnerKind; slug: string }) {
       return <PdfToEpubRunner />;
     case "verify-signatures":
       return <VerifySignaturesRunner />;
+    case "signature-maker":
+      return <SignatureMakerRunner />;
     case "page-numbers":
       return <PageNumbersRunner />;
     case "watermark":

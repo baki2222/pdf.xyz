@@ -376,6 +376,13 @@ export const TOOL_DIRECTORY: readonly ToolEntry[] = [
     outputs: [],
   },
   {
+    slug: "signature-maker",
+    name: "Signature Maker",
+    processing: "client",
+    accept: [],
+    outputs: ["PNG"],
+  },
+  {
     slug: "fill-forms",
     name: "Fill Forms",
     processing: "client",

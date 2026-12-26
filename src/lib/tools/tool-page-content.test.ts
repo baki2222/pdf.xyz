@@ -472,6 +472,9 @@ const NAMES_WITHOUT_HEAD_TERM = [
   "remove-annotations",
   "remove-pages",
   "request-signatures",
+  // Added 2026-12-26: "signature maker" is the search, and a picture is what
+  // it makes. Its seoTitle says that no PDF is needed.
+  "signature-maker",
   "watermark-pdf",
 ];
 

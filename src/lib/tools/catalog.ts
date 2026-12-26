@@ -1051,7 +1051,7 @@ export const tools: Tool[] = [
     accept: ["PDF"],
     outputs: ["PDF"],
     keywords: ["sign pdf", "esign", "signature", "e-signature", "self sign"],
-    related: ["request-signatures", "verify-pdf-signatures", "fill-forms"],
+    related: ["request-signatures", "verify-pdf-signatures", "signature-maker"],
   },
   {
     slug: "request-signatures",
@@ -1100,6 +1100,31 @@ export const tools: Tool[] = [
     ],
     related: ["sign-pdf", "pdf-viewer", "compare-pdf"],
     next: ["pdf-viewer", "sign-pdf"],
+  },
+  {
+    slug: "signature-maker",
+    name: "Signature Maker",
+    seoTitle: "Signature Maker: Transparent PNG, No PDF Needed",
+    tagline: "Draw, type or photograph your signature.",
+    cardSummary: "Make a picture of your signature.",
+    description:
+      "Draw your signature, type it in a handwriting font or use a photo, then download a PNG with a transparent background. No PDF needed, no upload.",
+    category: "sign",
+    // A pen on a line. One of the icons every page already has.
+    icon: "edit",
+    processing: "client",
+    badge: "new",
+    // It needs no file. The photo of a signature is a choice in its panel.
+    accept: [],
+    outputs: ["PNG"],
+    keywords: [
+      "signature maker",
+      "signature generator",
+      "create signature online",
+      "handwritten signature png",
+      "draw transparent signature",
+    ],
+    related: ["sign-pdf", "request-signatures", "fill-forms"],
   },
   {
     slug: "fill-forms",

@@ -3,13 +3,17 @@ import {
   BOOKMARK_EDIT_MAX,
   BOOKMARK_TITLE_MAX,
 } from "@/lib/pdf/bookmark-labels";
-import { RUNNER_FILE_CEILINGS } from "@/lib/tools/file-ceilings";
+import {
+  type FileRunnerKind,
+  RUNNER_FILE_CEILINGS,
+} from "@/lib/tools/file-ceilings";
 import { getRunnerKind } from "@/lib/pdf/registry";
 
 // The byte ceiling of the runner kind this tool mounts (`metadata`), read
 // through the registry, so a move to another kind moves the number.
 const MAX_MB = Math.round(
-  RUNNER_FILE_CEILINGS[getRunnerKind("edit-pdf-bookmarks")!] / (1024 * 1024),
+  RUNNER_FILE_CEILINGS[getRunnerKind("edit-pdf-bookmarks") as FileRunnerKind] /
+    (1024 * 1024),
 );
 const MAX = BOOKMARK_EDIT_MAX.toLocaleString("en-US");
 // The control labels quoted below are written BY HAND: what holds them to

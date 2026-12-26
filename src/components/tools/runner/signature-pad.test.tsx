@@ -80,7 +80,8 @@ describe("SignaturePad", () => {
       },
     );
 
-    const onChange = vi.fn<(s: ImageSignature | null) => void>();
+    const onChange =
+      vi.fn<(s: Promise<ImageSignature | null> | null) => void>();
     render(<SignaturePad onChange={onChange} />);
     const canvas = screen.getByLabelText("Signature drawing area");
     // Health: the stand-in really is the pad's full backing store.
@@ -94,7 +95,7 @@ describe("SignaturePad", () => {
     fireEvent.pointerUp(canvas);
 
     await vi.waitFor(() => expect(onChange).toHaveBeenCalled());
-    const signature = onChange.mock.calls.at(-1)![0];
+    const signature = await onChange.mock.calls.at(-1)![0];
     expect(signature).toMatchObject({ kind: "image", format: "png" });
     // What was encoded is the ink plus its small pad — 3 % of 160 px is 5 px.
     expect(encoded).toEqual([
@@ -217,7 +218,8 @@ describe("SignaturePad ink", () => {
     const { encoded, pixelsOf } = canvasStandIn();
     const blue = ink("Blue").hex;
     const red = ink("Red").hex;
-    const onChange = vi.fn<(s: ImageSignature | null) => void>();
+    const onChange =
+      vi.fn<(s: Promise<ImageSignature | null> | null) => void>();
     const { rerender } = render(
       <SignaturePad onChange={onChange} ink={blue} />,
     );
@@ -240,9 +242,9 @@ describe("SignaturePad ink", () => {
     expect(encoded[0]!.some((v, i) => i % 4 === 3 && v > 0 && v < 255)).toBe(
       true,
     );
-    await vi.waitFor(() =>
-      expect(onChange.mock.calls.at(-1)?.[0]).toMatchObject({ kind: "image" }),
-    );
+    expect(await onChange.mock.calls.at(-1)?.[0]).toMatchObject({
+      kind: "image",
+    });
     const calls = onChange.mock.calls.length;
 
     // A new ink: what is drawn turns red, and is exported again in red.
@@ -253,7 +255,9 @@ describe("SignaturePad ink", () => {
     await vi.waitFor(() =>
       expect(onChange.mock.calls.length).toBeGreaterThan(calls),
     );
-    expect(onChange.mock.calls.at(-1)![0]).toMatchObject({ kind: "image" });
+    expect(await onChange.mock.calls.at(-1)![0]).toMatchObject({
+      kind: "image",
+    });
 
     // And the next stroke is drawn in the new ink, not the old one.
     fireEvent.pointerDown(canvas, { clientX: 10, clientY: 10 });
@@ -303,7 +307,8 @@ describe("SignaturePad strokes", () => {
       HTMLCanvasElement.prototype,
       "getBoundingClientRect",
     ).mockReturnValue({ left: 0, top: 0, width: 312, height: 108 } as DOMRect);
-    const onChange = vi.fn<(s: ImageSignature | null) => void>();
+    const onChange =
+      vi.fn<(s: Promise<ImageSignature | null> | null) => void>();
     render(<SignaturePad onChange={onChange} />);
     const canvas = screen.getByLabelText("Signature drawing area");
     const at_ = (x: number, y: number, pointerId = 1, more = {}) => ({
@@ -338,9 +343,31 @@ describe("SignaturePad strokes", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]!.to[0]! - lines[0]!.from[0]!).toBeGreaterThan(0);
     expect(lines[0]!.to[0]! - lines[0]!.from[0]!).toBeLessThan(1);
-    await vi.waitFor(() =>
-      expect(onChange.mock.calls.at(-1)?.[0]).toMatchObject({ kind: "image" }),
+    expect(await onChange.mock.calls.at(-1)?.[0]).toMatchObject({
+      kind: "image",
+    });
+  });
+
+  // The page's own test found it: a press right after the last stroke
+  // downloaded the drawing without that stroke.
+  it("hands the drawing on as the stroke ends, before the picture is made", async () => {
+    const { onChange, canvas, at } = linesOnPad();
+    let encoded: BlobCallback | undefined;
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(
+      (done) => void (encoded = done),
     );
+    fireEvent.pointerDown(canvas, at(40, 40));
+    fireEvent.pointerUp(canvas, at(40, 40));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    let made: ImageSignature | null | undefined;
+    const making = onChange.mock.calls[0]![0]!.then((s) => (made = s));
+    await vi.waitFor(() => expect(encoded).toBeDefined());
+    expect(made).toBeUndefined();
+    encoded!(
+      new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }),
+    );
+    await making;
+    expect(made).toMatchObject({ kind: "image", format: "png" });
   });
 
   it("Undo takes the last stroke back and leaves the others; Clear takes all", async () => {
@@ -357,9 +384,9 @@ describe("SignaturePad strokes", () => {
     expect(lines.length).toBe(first.length * 2);
     fireEvent.click(button("Undo"));
     expect(lines).toEqual(first);
-    await vi.waitFor(() =>
-      expect(onChange.mock.calls.at(-1)?.[0]).toMatchObject({ kind: "image" }),
-    );
+    expect(await onChange.mock.calls.at(-1)?.[0]).toMatchObject({
+      kind: "image",
+    });
     fireEvent.click(button("Undo"));
     expect(lines).toEqual([]);
     expect(onChange.mock.calls.at(-1)).toEqual([null]);

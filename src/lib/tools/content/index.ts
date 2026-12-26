@@ -46,6 +46,7 @@ import pdfToMarkdown from "./pdf-to-markdown";
 import pdfToPdfa from "./pdf-to-pdfa";
 import pdfToPng from "./pdf-to-png";
 import pdfToTiff from "./pdf-to-tiff";
+import signatureMaker from "./signature-maker";
 import verifyPdfSignatures from "./verify-pdf-signatures";
 import pdfToPowerpoint from "./pdf-to-powerpoint";
 import pdfToText from "./pdf-to-text";
@@ -117,6 +118,7 @@ export const toolContent: Readonly<Record<string, ToolContent>> =
       pdfToPdfa,
       pdfToPng,
       pdfToTiff,
+      signatureMaker,
       verifyPdfSignatures,
       pdfToPowerpoint,
       pdfToText,

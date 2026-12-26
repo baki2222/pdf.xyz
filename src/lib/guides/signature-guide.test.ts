@@ -198,7 +198,8 @@ const SIGNED_PDF_SITES: readonly string[] = [
 
 /** The signature on its own, as a picture (2026-12-23). */
 const SIGNATURE_SITES: readonly string[] = [
-  'src/components/tools/runner/editor/signature-panel.tsx: downloadSignature( source === "type" ? { kind: "typed", text',
+  // The argument has a name since 2026-12-26: a drawing is waited for first.
+  "src/components/tools/runner/editor/signature-panel.tsx: downloadSignature(what)",
   "src/components/tools/runner/editor/signature-panel.tsx: download()",
   "src/components/tools/runner/editor/signature-download.ts: anchor.download = `signature.${picture.format}`",
 ];

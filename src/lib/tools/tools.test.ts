@@ -242,6 +242,11 @@ const CORPUS: readonly Row[] = [
   ["signature", { first: "sign-pdf" }],
   // 2026-12-23: looking at a signature, not making one.
   ["verify signature", { first: "verify-pdf-signatures" }],
+  // 2026-12-26: the picture of a signature, with no PDF to sign.
+  ["signature maker", { first: "signature-maker" }],
+  ["create signature online", { first: "signature-maker" }],
+  ["handwritten signature png", { first: "signature-maker" }],
+  ["signature generator", { first: "signature-maker" }],
   ["check digital signature", { first: "verify-pdf-signatures" }],
   ["validate pdf signature", { first: "verify-pdf-signatures" }],
   ["who signed this pdf", { first: "verify-pdf-signatures" }],

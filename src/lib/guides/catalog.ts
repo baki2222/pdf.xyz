@@ -7249,7 +7249,7 @@ export const guides: Guide[] = [
     title: "Make an electronic signature: draw, type or use a photo",
     description:
       "Draw or type your signature, or use a photo of it with the paper made see-through, then place it on a PDF or download it as a transparent PNG.",
-    tools: ["sign-pdf", "request-signatures"],
+    tools: ["sign-pdf", "signature-maker", "request-signatures"],
     keywords: [
       "make an electronic signature",
       "create a signature online",
@@ -7262,11 +7262,11 @@ export const guides: Guide[] = [
     intro: [
       `To make an electronic signature, open ${nameOf("sign-pdf")} and add the PDF you want to sign; the signature panel opens above the pages. Draw your signature with a mouse, a pen or a fingertip, type your name and pick a style, or pick a photo or scan of the signature you already use. Then press “Use signature” and click where it goes on the page.`,
       "It all happens in your browser tab: neither the PDF nor the signature you make is sent to pdf.xyz.",
-      "What you make is your signature as it looks, placed into the PDF. You can also download it on its own as a PNG with a see-through background. It is not a certificate-based digital signature; the last section says what that means.",
+      `What you make is your signature as it looks, placed into the PDF. You can also download it on its own as a PNG with a see-through background; ${nameOf("signature-maker")} does that without a PDF. It is not a certificate-based digital signature; the last section says what that means.`,
     ],
     steps: [
       `Open the ${nameOf("sign-pdf")} tool and drop your PDF on the box, or click it to pick one. The pages appear with the signature panel above them.`,
-      `To draw, choose “${SIGNATURE_SOURCE_LABEL.draw}” and sign on the pad with a mouse, a pen or your fingertip. Clear starts again.`,
+      `To draw, choose “${SIGNATURE_SOURCE_LABEL.draw}” and sign on the pad with a mouse, a pen or your fingertip. Undo takes back the last stroke, and Clear starts again.`,
       `To type, choose “${SIGNATURE_SOURCE_LABEL.type}”, write your name and pick a style: ${signatureStyles}. For a drawn or typed signature, pick the ink: ${signatureInks}.`,
       `To use the signature you sign with on paper, write it in dark ink on plain white paper, take a photo or scan of it, choose the tab after “${SIGNATURE_SOURCE_LABEL.type}” and drop the image on the “Drop a signature image” box. Leave “Remove paper background” ticked, so only the ink lands on the page.`,
       "Tick “Save for next time” to keep the signature in this browser, then press “Use signature”.",
@@ -7304,7 +7304,7 @@ export const guides: Guide[] = [
         body: [
           "Press “Download as PNG” in the signature panel and the signature is saved as signature.png, cropped to the ink with nothing behind it, so you can put it in a Word document, a slide or an email. The picture is made in your browser tab and is not sent to pdf.xyz.",
           `A photo of your signature is saved this way while “Remove paper background” is ticked. Untick it and the paper stays, and the button reads “Download as JPEG”. A name in a handwriting style is drawn in the same font the PDF gets; ${SIGNATURE_STYLE_LABEL.signature} and ${SIGNATURE_STYLE_LABEL.print} use your browser's own version of theirs.`,
-          `You add a PDF first, because the signature panel is part of ${nameOf("sign-pdf")}; any PDF will do, and you do not have to sign it.`,
+          `If the picture is all you need, open ${nameOf("signature-maker")} instead: it has the same panel and needs no PDF. A signature saved there with “Save for next time” is also in ${nameOf("sign-pdf")}.`,
         ],
       },
       {
@@ -7345,7 +7345,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-12-06",
-    updated: "2026-12-23",
+    updated: "2026-12-26",
   },
   // Added 2026-12-23 with Verify PDF Signatures. It never says that a check
   // shows who signed: the tool cannot know (signature-check/copy.ts).

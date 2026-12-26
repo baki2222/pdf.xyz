@@ -23,6 +23,7 @@ export type RunnerKind =
   | "pdf-to-html"
   | "pdf-to-epub"
   | "verify-signatures"
+  | "signature-maker"
   | "page-numbers"
   | "watermark"
   | "header-footer"
@@ -100,6 +101,8 @@ const RUNNERS: Record<string, RunnerKind> = {
   // pdf.js kind that draws every page continuously), so it is its own kind.
   "pdf-viewer": "view",
   "verify-pdf-signatures": "verify-signatures",
+  // The one runner that opens no file: Sign PDF's signature panel by itself.
+  "signature-maker": "signature-maker",
 };
 
 export function getRunnerKind(slug: string): RunnerKind | undefined {

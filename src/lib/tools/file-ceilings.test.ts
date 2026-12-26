@@ -119,6 +119,7 @@ import { MAX_IMAGE_BYTES, MAX_SOURCE_BYTES } from "./limits";
 import {
   ENGINE_INPUT_CEILINGS,
   RUNNER_FILE_CEILINGS,
+  type FileRunnerKind,
   WORKER_FILE_CEILING,
   stagingHint,
   toolFileCeiling,
@@ -677,9 +678,18 @@ describe("the derived sets are alive", () => {
   it("the runner dispatch yields a real component for every declared kind", () => {
     // Implausibly small in either direction is a broken walk, not a strict one.
     expect(dispatch.size).toBeGreaterThanOrEqual(20);
-    expect([...dispatch.keys()].sort()).toEqual(
+    // All but the one that opens no file (2026-12-26). Its panel's photo
+    // picker compares a file with no limit; the day it does, that limit is a
+    // ceiling the page has to state, and this is red.
+    const fileless = "signature-maker";
+    expect([...dispatch.keys()].filter((k) => k !== fileless).sort()).toEqual(
       [...Object.keys(RUNNER_FILE_CEILINGS)].sort(),
     );
+    const own = closure(dispatch.get(fileless)!, true);
+    expect(own.map(rel)).toContain(
+      "src/components/tools/runner/editor/signature-panel.tsx",
+    );
+    expect([...gateConstantsIn(own)]).toEqual([]);
     for (const [kind, file] of dispatch) {
       expect(
         () => read(file),
@@ -697,6 +707,7 @@ describe("the derived sets are alive", () => {
         .filter((kind): kind is RunnerKind => Boolean(kind)),
     );
     expect(used.size).toBeGreaterThanOrEqual(20);
+    expect(used.delete("signature-maker"), "opens no file").toBe(true);
     for (const kind of used) {
       expect(
         Object.hasOwn(RUNNER_FILE_CEILINGS, kind),
@@ -720,7 +731,7 @@ describe("the derived sets are alive", () => {
         CEILING_CONSTANTS[name],
         `${kind} is declared as ${name}, which this guard cannot value`,
       ).toBeDefined();
-      expect(RUNNER_FILE_CEILINGS[kind as RunnerKind]).toBe(
+      expect(RUNNER_FILE_CEILINGS[kind as FileRunnerKind]).toBe(
         CEILING_CONSTANTS[name],
       );
     }
