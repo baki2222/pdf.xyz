@@ -960,6 +960,17 @@ const FACTS: Record<string, readonly ToolFact[]> = {
       value: `${tiffColor("bw").compression} for black and white, ${tiffColor("color").compression} for colour and grayscale. Neither loses a pixel.`,
     },
   ],
+  "pdf-to-svg": [
+    {
+      label: "Output",
+      value:
+        "One .svg file for each page, at the size of the page. It has no scripts and loads nothing from the internet.",
+    },
+    {
+      label: "Not kept",
+      value: `Links, bookmarks, form fields and layers. A scanned page stays a picture. For pixels, use ${toolName("pdf-to-png")}.`,
+    },
+  ],
   "verify-pdf-signatures": [
     {
       label: "Signature types",

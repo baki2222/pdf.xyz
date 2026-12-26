@@ -121,6 +121,7 @@ const DRIVERS: Record<
   OfficeConversionWorkerPanel: { run: /^convert to pdf$/i },
   PdfOfficeExportWorkerPanel: { slug: "pdf-to-word", run: /export docx/i },
   TableExtractWorkerPanel: { run: /extract tables/i },
+  PdfToSvgWorkerPanel: { run: /convert to svg/i },
   RequestSignaturesWorkerPanel: {
     prepare: async () => {
       fireEvent.change(

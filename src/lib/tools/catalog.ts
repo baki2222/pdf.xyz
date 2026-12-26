@@ -612,7 +612,7 @@ export const tools: Tool[] = [
     accept: ["PDF"],
     outputs: ["JPG", "ZIP"],
     keywords: ["pdf to jpg", "pdf to image", "pdf to jpeg", "convert pages"],
-    related: ["jpg-to-pdf", "pdf-to-png", "extract-images"],
+    related: ["jpg-to-pdf", "pdf-to-png", "pdf-to-svg", "extract-images"],
   },
   {
     slug: "pdf-to-png",
@@ -641,7 +641,7 @@ export const tools: Tool[] = [
     accept: ["PDF"],
     outputs: ["PNG", "ZIP"],
     keywords: ["pdf to png", "pdf to image", "lossless png", "convert pages"],
-    related: ["png-to-pdf", "pdf-to-jpg", "pdf-to-tiff", "extract-images"],
+    related: ["png-to-pdf", "pdf-to-jpg", "pdf-to-tiff", "pdf-to-svg"],
   },
   {
     slug: "pdf-to-tiff",
@@ -664,6 +664,22 @@ export const tools: Tool[] = [
       "group 4 tiff",
     ],
     related: ["pdf-to-png", "pdf-to-jpg", "jpg-to-pdf", "pdf-to-pdfa"],
+  },
+  // Added 2026-12-27 (audit catalogue-missing-tools#4, search-demand#9).
+  {
+    slug: "pdf-to-svg",
+    name: "PDF to SVG",
+    tagline: "Turn each page into an SVG drawing.",
+    description:
+      "Turn each page of a PDF into an SVG drawing. Keep the letters as shapes for logos and cutting machines, or as text you can still change.",
+    category: "convert-from",
+    icon: "edit",
+    processing: "server",
+    badge: "new",
+    accept: ["PDF"],
+    outputs: ["SVG", "ZIP"],
+    keywords: ["vector", "svg cut file"],
+    related: ["pdf-to-png", "pdf-to-jpg", "extract-images", "unlock-pdf"],
   },
   {
     slug: "pdf-to-pdfa",

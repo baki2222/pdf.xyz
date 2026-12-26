@@ -664,6 +664,11 @@ export function copyFiles(): string[] {
     path.join(ROOT, "src", "lib", "workers", "epub", "engine.ts"),
     path.join(ROOT, "src", "lib", "jobs", "epub-render-options.ts"),
     path.join(ROOT, "src", "lib", "workers", "processor", "epub.ts"),
+    // PDF to SVG (2026-12-27): the letters setting and its hints, the
+    // engine's refusals and its processor's sentence.
+    path.join(ROOT, "src", "lib", "jobs", "pdf-to-svg-options.ts"),
+    path.join(ROOT, "src", "lib", "workers", "pdf-to-svg", "engine.ts"),
+    path.join(ROOT, "src", "lib", "workers", "processor", "pdf-to-svg.ts"),
     // The sentence an upload that did not reach storage ends with
     // (2026-10-29): the kind, the HTTP status and the next step. New phrase
     // code beside the upload engine, so walked, like read-error.ts.

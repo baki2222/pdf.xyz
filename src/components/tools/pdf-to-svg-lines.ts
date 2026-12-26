@@ -1,0 +1,58 @@
+import type { PdfToSvgResultMeta } from "@/lib/jobs/pdf-to-svg-results";
+import {
+  MAX_LEFT_OUT_LISTED,
+  MAX_SVG_PAGES,
+} from "@/lib/jobs/pdf-to-svg-results";
+import { pagePhrase } from "./table-extract-findings";
+
+/*
+ * What PDF to SVG says on its result card, from `job.results.svg` and nothing
+ * else. Without the block it says nothing but that the file is ready.
+ */
+
+export function svgReadySentence(found: PdfToSvgResultMeta | undefined) {
+  const n = found?.made.length ?? 0;
+  return n > 1
+    ? `${n} SVG files are ready, in one ZIP.`
+    : "Your SVG is ready to download.";
+}
+
+const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+export function svgResultLines(
+  found: PdfToSvgResultMeta | undefined,
+): string[] {
+  if (!found) return [];
+  const lines: string[] = [];
+  const { pictureOnly, leftOut, made, pageCount } = found;
+  if (pictureOnly.length > 0) {
+    const one = pictureOnly.length === 1;
+    const which =
+      made.length === 1 && pageCount === 1
+        ? "This page"
+        : upper(pagePhrase(pictureOnly));
+    lines.push(
+      `${which} ${one ? "is only a picture" : "are only pictures"} in the PDF, as a scan is. The SVG ${one ? "file holds that picture" : "files hold those pictures"}, with no lines or letters to change.`,
+    );
+  }
+  const missing = (pages: readonly number[], why: string) => {
+    if (pages.length === 0) return;
+    const more = pages.length >= MAX_LEFT_OUT_LISTED ? ", and more," : "";
+    lines.push(
+      `${upper(pagePhrase(pages))}${more} ${pages.length === 1 ? "is" : "are"} not in the download. ${why}`,
+    );
+  };
+  missing(
+    leftOut.tooLarge,
+    `The drawing on ${leftOut.tooLarge.length === 1 ? "it" : "each"} is too large for an SVG. PDF to PNG can make a picture of it.`,
+  );
+  missing(
+    leftOut.unreadable,
+    `Our server could not draw ${leftOut.unreadable.length === 1 ? "it" : "them"}. Repair PDF may help.`,
+  );
+  missing(
+    leftOut.notReached,
+    `One run stops at ${MAX_SVG_PAGES} pages, or earlier when the files get large or take long. Type these pages in the Pages field and run it again.`,
+  );
+  return lines;
+}

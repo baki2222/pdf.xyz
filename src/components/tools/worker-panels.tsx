@@ -10,6 +10,7 @@ import {
   PdfOfficeExportWorkerPanel,
   PdfSecurityWorkerPanel,
   PdfStructureWorkerPanel,
+  PdfToSvgWorkerPanel,
   RequestSignaturesWorkerPanel,
   SummarizeWorkerPanel,
   TableExtractWorkerPanel,
@@ -95,6 +96,11 @@ export const WORKER_PANEL_ROUTES: readonly WorkerPanelRoute[] = [
     slugs: ["extract-tables", "bank-statement-to-excel"],
     Panel: TableExtractWorkerPanel,
     boundary: "table-extract-worker-panel",
+  },
+  {
+    slugs: ["pdf-to-svg"],
+    Panel: PdfToSvgWorkerPanel,
+    boundary: "pdf-to-svg-worker-panel",
   },
   {
     slugs: ["request-signatures"],
