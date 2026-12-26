@@ -25,6 +25,7 @@ import type {
   DrawnMark,
   PageRules,
 } from "../pdf-text/ruled";
+import { rulesOfGrids } from "../pdf-text/ruled";
 import { mapBox } from "./media-frame";
 
 /** What a path is painted in, its groups' transparency included. */
@@ -63,7 +64,8 @@ interface PageElement {
 /**
  * The page's lines and its other drawing, or undefined when it has too few
  * lines for a table or more paths than are read. `base` maps the PDF's own
- * points to the page as shown, `frame` that to poppler's.
+ * points to the page as shown, `frame` that to poppler's, and `page` is the
+ * page as shown: of what is drawn past its edge nobody sees anything.
  */
 export function pageRules(
   ol: { fnArray: ArrayLike<number>; argsArray: ArrayLike<unknown> },
@@ -71,6 +73,7 @@ export function pageRules(
   elements: readonly PageElement[],
   base: readonly number[],
   frame: readonly number[] | undefined,
+  page: DrawnBox,
 ): PageRules | undefined {
   const {
     constructPath: path,
@@ -101,8 +104,9 @@ export function pageRules(
   const marks: DrawnMark[] = [];
   const place = (x0: number, y0: number, x1: number, y1: number) =>
     mapBox(frame, mapBox(base, [x0, y0, x1, y1]));
+  const shown = mapBox(frame, page);
   const line = (
-    box: DrawnBox,
+    whole: DrawnBox,
     width: number,
     color: string | null,
     alpha: number,
@@ -110,6 +114,13 @@ export function pageRules(
   ) => {
     const seen = mixed(color ?? UNKNOWN_COLOR, alpha, "FFFFFF");
     if (colourLum([seen]) >= NEAR_WHITE_LUM) return;
+    const box = [
+      Math.max(whole[0], shown[0]),
+      Math.max(whole[1], shown[1]),
+      Math.min(whole[2], shown[2]),
+      Math.min(whole[3], shown[3]),
+    ] as const;
+    if (box[0] > box[2] || box[1] > box[3]) return;
     lines.push({ box, width: width * scale, color: seen, op });
   };
   /** Strokes cover nothing of what is inside them. */
@@ -207,5 +218,5 @@ export function pageRules(
     marks.push({ box: mapBox(frame, el.box), op: el.op, ...outline(el.op) });
   for (const el of pictures)
     marks.push({ box: mapBox(frame, el.box), op: el.op, picture: true });
-  return { lines, marks };
+  return rulesOfGrids({ lines, marks, page: shown });
 }

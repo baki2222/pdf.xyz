@@ -84,14 +84,28 @@ describe("the lines a page draws, as PDF to Word's tables need them", () => {
   });
 
   it("Excel's: a hairline stroke with a thin rectangle over it, in a clip", async () => {
-    const parts = XS.map(
-      (x) => `${x} 700 m ${x} 600 l S ${x} 600 .96 100 re f*`,
-    ).concat(YS.map((y) => `100 ${y} m 300 ${y} l S 100 ${y} 200 .96 re f*`));
+    const parts = [100, 150, 200, 300]
+      .map((x) => `${x} 700 m ${x} 600 l S ${x} 600 .96 100 re f*`)
+      .concat(YS.map((y) => `100 ${y} m 300 ${y} l S 100 ${y} 200 .96 re f*`));
     const rules = await rulesOf({
       content: `q 99 599 150 200 re W* n .14 w 0 G 0 g\n${parts.join("\n")}\nQ`,
     });
     expect(rules!.lines.some((l) => l.box[0] > 249.5)).toBe(false);
     expect(Math.max(...rules!.lines.map((l) => l.box[2]))).toBeCloseTo(249, 0);
+  });
+
+  it("only as far as the page goes, and none past it", async () => {
+    // Until 2026-12-27 a table drawn off the page was as wide in the file.
+    const rules = await rulesOf({
+      content: `${strokedGrid([-50, 100, 200, 300, 900], [600, 650, 700, 950])}`,
+      cropBox: [0, 0, 500, 720],
+    });
+    const { xs, ys } = places(rules!.lines);
+    expect(xs).toEqual(XS);
+    expect(ys).toEqual(TOP);
+    const ends = rules!.lines.filter(isLevel).map((l) => [l.box[0], l.box[2]]);
+    expect(new Set(ends.map(String))).toEqual(new Set(["0,500"]));
+    expect(rules!.page).toEqual([0, 72, 500, 792]);
   });
 
   it("the edges of stroked rectangles, one beside the other", async () => {

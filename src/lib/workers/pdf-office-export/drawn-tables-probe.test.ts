@@ -100,7 +100,15 @@ describe("provesDocxDrawnTables", () => {
       "prose",
       readingLines((rules) => ({
         ...rules,
-        lines: [...rules.lines, ...[54, 312, 558].map(upright)],
+        lines: [
+          ...rules.lines,
+          ...[54, 312, 558].map(upright),
+          // The rules there are dropped by the reader: they cross nothing.
+          ...[230, 254, 312].map((y) => ({
+            ...upright(54),
+            box: [54, y, 558, y] as const,
+          })),
+        ],
       })),
     ],
   ])(

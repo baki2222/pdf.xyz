@@ -3253,7 +3253,7 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
         masks,
       );
       const rules = bestEffort
-        ? pageRules(ol, pdfjs.OPS, elements, base, frames?.[n - 1])
+        ? pageRules(ol, pdfjs.OPS, elements, base, frames?.[n - 1], pageBox)
         : undefined;
       const scale = Math.min(
         LAYER_DPI / 72,

@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { cellFills } from "./cell-fills";
 import {
+  PAGE_WORK,
   ruledTables,
   type DrawnBox,
   type DrawnLine,
@@ -176,6 +177,7 @@ describe("the colour of a cell", () => {
           },
         ],
         () => [0],
+        { left: PAGE_WORK },
       )[0];
     expect(fill(1)).toBe(BLUE);
     expect(fill(3)).toBeNull();
@@ -195,13 +197,14 @@ describe("the colour of a cell", () => {
           asked += 1;
           return [0, 0, 0];
         },
+        { left: PAGE_WORK },
       );
     expect(fills(1_000)).toEqual([null]);
     expect(asked).toBe(1_000);
     asked = 0;
     fills(200_000);
     expect(asked).toBeGreaterThan(1_000);
-    expect(asked).toBeLessThan(100_000);
+    expect(asked).toBeLessThan(20_000);
   });
 });
 

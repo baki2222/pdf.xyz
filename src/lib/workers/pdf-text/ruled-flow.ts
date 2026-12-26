@@ -28,12 +28,17 @@ import {
   holds,
   lineWith,
   middleOf,
+  PAGE_WORK,
   ruledTables,
   type DrawnBox,
   type PageRules,
   type RuledTable,
   type WordRow,
+  wordsInside,
 } from "./ruled";
+
+/** What a document's tables may cost to look at, as {@link PAGE_WORK}. */
+const DOCUMENT_WORK = 20 * PAGE_WORK;
 
 /** A document's flow, and how to read it once more with its drawn tables. */
 export interface FlowWithTables extends PdfFlowText {
@@ -165,12 +170,13 @@ function withTables(page: FlowPage, tables: readonly RuledTable[]) {
   for (const block of page.blocks) {
     const touched = new Set<(typeof waiting)[number]>();
     const lines = block.lines.flatMap((line) => {
-      const words = line.words.filter((word) => {
-        const [x, y] = middleOf(word);
-        const table = waiting.find((t) => holds(t.box, x, y));
-        if (table) touched.add(table);
-        return !table;
-      });
+      const inside = new Set<FlowLine["words"][number]>();
+      for (const t of waiting)
+        for (const word of wordsInside(t.box, line)) {
+          inside.add(word);
+          touched.add(t);
+        }
+      const words = line.words.filter((word) => !inside.has(word));
       return words.length > 0 ? [lineWith(line, words)] : [];
     });
     // Where the first of its words were, for the order poppler reads in.
@@ -200,11 +206,15 @@ export function* ruledFlowSteps(
   rules: ReadonlyMap<number, PageRules>,
 ): Generator<void, PdfFlowText> {
   let found = false;
+  let left = DOCUMENT_WORK;
   const pages: PdfFlowTextPage[] = [];
   for (const [i, page] of layout.pages.entries()) {
     const known = flow.pages[i]!;
     const drawn = rules.get(page.pageNumber);
-    const tables = drawn ? ruledTables(drawn, page, wordRows(known)) : [];
+    const work = { left: Math.min(left, PAGE_WORK) };
+    left -= work.left;
+    const tables = drawn ? ruledTables(drawn, page, wordRows(known), work) : [];
+    left += Math.max(0, work.left);
     if (tables.length === 0) {
       pages.push(known);
     } else {

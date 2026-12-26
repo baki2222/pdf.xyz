@@ -10,7 +10,9 @@ import { atOnce } from "../breathe";
 import { flowPageText, flowText } from "./flow";
 import { ruledFlowSteps } from "./ruled-flow";
 import {
+  PAGE_WORK,
   ruledTables,
+  rulesOfGrids,
   type DrawnLine,
   type DrawnMark,
   type PageRules,
@@ -115,8 +117,10 @@ describe("the grid", () => {
       upright(200, 145 + gap / 2, 190),
     ];
     expect(textsOf(find(split(2))[0]!)).toHaveLength(9);
-    // Half of the middle side is gone: its two slots are one cell.
-    expect(textsOf(find(split(24))[0]!)).toHaveLength(8);
+    // Half of the middle side is gone: its two slots are one cell, unless its
+    // words stand in both.
+    const words = wordEach().filter((_, k) => k !== 4);
+    expect(textsOf(find(split(24), words)[0]!)).toHaveLength(8);
   });
 
   it("reads a dashed line whose dashes are 3 points apart, not dots further apart", () => {
@@ -150,10 +154,120 @@ describe("the grid", () => {
       upright(300, 130, 190),
       upright(400, 100, 190),
     ];
-    const cells = textsOf(find(lines)[0]!);
-    expect(cells).toContainEqual([0, 1, 1, 2, "r0c1 r0c2"]);
+    const heading = [
+      ...wordEach().filter((_, k) => k !== 1 && k !== 2),
+      block(270, 105, "one text over both"),
+    ];
+    const cells = textsOf(find(lines, heading)[0]!);
+    expect(cells).toContainEqual([0, 1, 1, 2, "one text over both"]);
     expect(cells).toContainEqual([1, 0, 2, 1, "r1c0 r2c0"]);
     expect(cells).toHaveLength(7);
+  });
+
+  describe("a heading without upright lines in it", () => {
+    // The heading's three cells have no line between them.
+    const lines = gridLines(XS, YS).map((l) =>
+      l.box[0] === 199.5 || l.box[0] === 299.5
+        ? upright(l.box[0] + 0.5, 130, 190)
+        : l,
+    );
+    const head = (...own: FlowBlock[]) =>
+      find(lines, [...own, ...wordEach().slice(3)])[0]!;
+
+    it("keeps its texts in the columns they stand in", () => {
+      // Until 2026-12-27 it was one cell with three texts under each other.
+      const table = head(...wordEach().slice(0, 3));
+      expect(textsOf(table).slice(0, 3)).toEqual([
+        [0, 0, 1, 1, "r0c0"],
+        [0, 1, 1, 1, "r0c1"],
+        [0, 2, 1, 1, "r0c2"],
+      ]);
+      const [a, b, c] = table.grid.cells;
+      expect([a!.left, a!.right, b!.left, b!.right, c!.left]).toEqual([
+        { width: 1, color: "000000" },
+        null,
+        null,
+        null,
+        null,
+      ]);
+      expect(c!.right).not.toBeNull();
+      expect(b!.top).not.toBeNull();
+    });
+
+    it("and is one cell when they are one text, or two in one column", () => {
+      const merged = [0, 0, 1, 3];
+      const sizes = (t: RuledTable) => textsOf(t)[0]!.slice(0, 4);
+      expect(sizes(head(block(150, 105, "a title over two of them")))).toEqual(
+        merged,
+      );
+      expect(sizes(head(block(105, 105, "a"), block(140, 105, "b")))).toEqual(
+        merged,
+      );
+    });
+
+    it("leaves a column without a word empty, and a total over the rest whole", () => {
+      const table = head(
+        block(105, 105, "Total of all of them"),
+        block(340, 105, "12"),
+      );
+      expect(textsOf(table).slice(0, 2)).toEqual([
+        [0, 0, 1, 2, "Total of all of them"],
+        [0, 2, 1, 1, "12"],
+      ]);
+      const gap = head(block(105, 105, "Total"), block(340, 105, "12"));
+      expect(textsOf(gap).slice(0, 3)).toEqual([
+        [0, 0, 1, 1, "Total"],
+        [0, 1, 1, 1, ""],
+        [0, 2, 1, 1, "12"],
+      ]);
+    });
+  });
+
+  it("has no column for lines that only run off the page", () => {
+    const xs = [100, 200, 300, 400];
+    const lines = [
+      ...YS.map((y) => level(y, 0, 500)),
+      ...xs.map((x) => upright(x, 100, 190)),
+    ];
+    const at = (width: number, ...more: FlowBlock[]) =>
+      sizeOf(
+        ruledTables(
+          { lines, marks: [], page: [0, 0, width, 700] },
+          pageOf([...wordEach(), ...more]),
+          [],
+        )[0]!,
+      );
+    expect(at(500)).toEqual([3, 3]);
+    // Words there make it a column, and so does an end before the page's.
+    expect(at(500, block(410, 105, "word"))).toEqual([3, 4]);
+    expect(at(600)).toEqual([3, 4]);
+  });
+
+  describe("of several lines at one place", () => {
+    const over = (width: number, color: string, op: number): DrawnLine => ({
+      box: [100, 99.5, 400, 100.5],
+      width,
+      color,
+      op,
+    });
+    const top = (...lines: DrawnLine[]) =>
+      find([...gridLines(XS, YS), ...lines])[0]!.grid.cells[0]!.top;
+
+    it("shows the widest, then the one painted last", () => {
+      const thick = over(3, "003366", 0);
+      expect(top(thick)).toEqual({ width: 3, color: "003366" });
+      const red = { width: 1, color: "FF0000" };
+      expect(top(over(1, "FF0000", 9))).toEqual(red);
+      expect(top(over(1, "FF0000", 0))).toEqual({ width: 1, color: "000000" });
+    });
+
+    it("but not one along a small part of the side", () => {
+      const short: DrawnLine = {
+        ...over(3, "003366", 9),
+        box: [100, 99.5, 120, 100.5],
+      };
+      expect(top(short)).toEqual({ width: 1, color: "000000" });
+    });
   });
 
   it("is open at the sides when the outer lines are not drawn", () => {
@@ -251,6 +365,30 @@ describe("a drawing that is no table", () => {
     expect(
       find(heading, [...wordEach().slice(3), block(150, 105, "aWideHeading")]),
     ).toHaveLength(1);
+  });
+
+  it("does not cut a text that runs out of the table", () => {
+    // Words of a usual space apart, a quarter of the line's height.
+    let at = 305;
+    const words = "a long title that runs out".split(" ").map((text) => {
+      const xMin = at;
+      at += 5 * text.length + 2.5;
+      return { text, xMin, xMax: at - 2.5, yMin: 105, yMax: 115 };
+    });
+    const title = { xMin: 305, xMax: at, yMin: 105, yMax: 115, words };
+    expect(at).toBeGreaterThan(410);
+    const blocks = [
+      ...wordEach().filter((_, k) => k !== 2),
+      { flow: 0, lines: [title] },
+    ];
+    const [table] = find(gridLines(XS, YS), blocks);
+    expect(textsOf(table!)[2]![4]).toBe("a long title that runs out");
+    // A text beside the table is not of it.
+    const beside = find(gridLines(XS, YS), [
+      ...wordEach(),
+      block(402, 105, "beside it"),
+    ]);
+    expect(textsOf(beside[0]!)[2]![4]).toBe("r0c2");
   });
 
   it("is nearly empty (rule 3), unless its labels are in the first column", () => {
@@ -395,6 +533,74 @@ it("a mark of no width beside text does not stop the page's reading", () => {
   ]);
   expect(read).toContain("Harbour");
   expect(read).toContain("\u0301");
+});
+
+it("takes bounded work for all grids of a page together", () => {
+  // Each grid alone is cheap; until 2026-12-27 each had a budget of its own.
+  const at = Array.from({ length: 150 }, (_, k) => [
+    20 + 60 * (k % 10),
+    20 + 50 * Math.floor(k / 10),
+  ]);
+  const grids = at.map(([x, y]) => ({
+    xs: [x!, x! + 25, x! + 50],
+    ys: [y!, y! + 15, y! + 30],
+  }));
+  const lines = grids.flatMap(({ xs, ys }) => gridLines(xs, ys));
+  const words = at.map(([x, y]) => block(x! + 2, y! + 2, "abc"));
+  const page = pageOf([
+    ...words,
+    ...at.map(([x, y]) => block(x! + 2, y! + 17, "def")),
+  ]);
+  const looked = (marks: number) => {
+    const work = { left: PAGE_WORK };
+    const rules = {
+      lines,
+      marks: Array.from({ length: marks }, () => ({
+        box: [0, 0, 620, 800] as const,
+        color: "FFEEDD",
+        op: 0,
+      })),
+    };
+    return { found: ruledTables(rules, page, [], work).length, work };
+  };
+  const few = looked(3);
+  expect(few.found).toBe(150);
+  const many = looked(5_000);
+  expect(many.found).toBe(0);
+  // It stopped there, and did not look at the other grids.
+  expect(many.work.left).toBeGreaterThan(-20_000);
+});
+
+describe("what is kept of a page's drawing", () => {
+  const mark = (...box: [number, number, number, number]) => ({ box, op: 0 });
+
+  it("is the lines near its grids, and what is painted over them", () => {
+    const grid = gridLines(XS, YS);
+    const kept = rulesOfGrids({
+      lines: [...grid, level(500, 100, 400)],
+      marks: [mark(110, 110, 120, 120), mark(110, 510, 120, 520)],
+    })!;
+    expect(kept.lines).toEqual(grid);
+    expect(kept.marks).toHaveLength(1);
+    expect(ruledTables(kept, pageOf(wordEach()), [])).toHaveLength(1);
+  });
+
+  it("is nothing without a grid, or of a drawing", () => {
+    const rules = (lines: DrawnLine[]) => rulesOfGrids({ lines, marks: [] });
+    expect(rules(YS.map((y) => level(y, 100, 400)))).toBeUndefined();
+    const ticks = Array.from({ length: 4_100 }, (_, k) =>
+      level(400 + 2 * Math.floor(k / 40), 20 * (k % 40), 20 * (k % 40) + 10),
+    );
+    expect(rules([...gridLines(XS, YS), ...ticks])).toBeUndefined();
+    // Too many grids are a drawing as well.
+    const many = (n: number) =>
+      Array.from({ length: n }, (_, k) => {
+        const [x, y] = [40 * (k % 20), 40 * Math.floor(k / 20)];
+        return gridLines([x, x + 15, x + 30], [y, y + 15, y + 30]);
+      }).flat();
+    expect(rules(many(200))).toBeDefined();
+    expect(rules(many(201))).toBeUndefined();
+  });
 });
 
 describe("the text of a page with a drawn table", () => {

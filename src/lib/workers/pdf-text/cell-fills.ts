@@ -12,7 +12,7 @@
  * What cannot be said in one colour (a gradient, a picture, a curve's shape)
  * makes the places it may cover unknown, until something solid covers them.
  */
-import type { DrawnBox, DrawnMark } from "./ruled";
+import type { DrawnBox, DrawnMark, Work } from "./ruled";
 
 const PAPER = "FFFFFF";
 /** Places looked at in a cell, each way. */
@@ -23,8 +23,6 @@ const MOST = 0.85;
 const RIM = 1.5;
 /** ... and at most this share of it, for a very small cell. */
 const RIM_SHARE = 0.1;
-/** More looks than this on one page are a drawing. */
-const MAX_LOOKS = 4_000_000;
 
 /** What is seen: a colour, or null for something with no one colour. */
 type Seen = string | null;
@@ -53,19 +51,20 @@ function placesIn(lo: number, hi: number): number[] {
 
 /**
  * Each cell's colour: RRGGBB, undefined for white paper, null when it has no
- * one colour. `cellsUnder` says which cells a box may reach; it may name a
- * cell more than once.
+ * one colour. `marks` are in the order they are painted. `cellsUnder` says
+ * which cells a box may reach; it may name a cell more than once. Every look is
+ * taken from `work`, and no cell has a colour when nothing is left of it.
  */
 export function cellFills(
   cells: readonly DrawnBox[],
   marks: readonly DrawnMark[],
   cellsUnder: (box: DrawnBox) => Iterable<number>,
+  work: Work,
 ): (string | null | undefined)[] {
   /** One colour, or one for each place, row by row. */
   const seen: (Seen | Seen[])[] = cells.map(() => PAPER);
   const places = new Map<number, readonly [number[], number[]]>();
-  let looks = 0;
-  for (const mark of [...marks].sort((a, b) => a.op - b.op)) {
+  for (const mark of marks) {
     // A line drawn around something covers none of it.
     if (mark.outline) continue;
     const { color, alpha = 1, hole } = mark;
@@ -80,8 +79,8 @@ export function cellFills(
       x > x0 && x < x1 && y > y0 && y < y1;
     const done = new Set<number>();
     for (const k of cellsUnder(mark.box)) {
-      looks += 1;
-      if (looks > MAX_LOOKS) return cells.map(() => null);
+      work.left -= 1;
+      if (work.left < 0) return cells.map(() => null);
       if (done.has(k)) continue;
       done.add(k);
       const known = seen[k]!;
@@ -105,7 +104,7 @@ export function cellFills(
         seen[k] = over(Array.isArray(known) ? null : known);
         continue;
       }
-      looks += ACROSS * ACROSS;
+      work.left -= ACROSS * ACROSS;
       seen[k] = ys.flatMap((y, r) =>
         xs.map((x, c) => {
           const under = Array.isArray(known) ? known[r * ACROSS + c]! : known;
