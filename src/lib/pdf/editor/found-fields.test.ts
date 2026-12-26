@@ -104,9 +104,11 @@ describe("where a suggestion lands", () => {
     expect(at(proposal({ x: 412.3 }), 1)).toHaveLength(1);
   });
 
-  it("the finder is told each file page's turn, and none for one deleted", () => {
+  // INVERTED 2026-12-26: a deleted page was "no turn", 0, so it was read all
+  // the same and used up the search's limits. It is null now: not read.
+  it("the finder is told each file page's turn, and null for one deleted", () => {
     const turn = turnsOf([src(2, 90), BLANK, src(0, 270)]);
-    expect([1, 2, 3].map(turn)).toEqual([270, 0, 90]);
+    expect([1, 2, 3].map(turn)).toEqual([270, null, 90]);
   });
 
   it("a page reads from the top down, whatever order the rules ran in", () => {

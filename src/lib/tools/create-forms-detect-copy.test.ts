@@ -56,8 +56,10 @@ import {
   FOUND_MISSES,
   PAGES_CHANGED,
   addWords,
+  filledWords,
   foundWords,
   rowWords,
+  waitingWords,
   type FoundField,
 } from "@/lib/pdf/editor/found-fields";
 import { sourcePages } from "@/lib/pdf/editor/pages";
@@ -69,8 +71,10 @@ import {
   summarize,
 } from "@/components/tools/runner/create-forms-detect";
 import { proposalLabel } from "@/components/tools/runner/create-forms-preview";
+import { getToolContent } from "@/lib/tools/content";
 import {
   createFormsCorpus,
+  namedTexts,
   sentences,
   type Said,
 } from "@/tests/create-forms-copy-corpus";
@@ -198,7 +202,11 @@ function editorRendered(): Said[] {
   add("editor panel", FOUND_MISSES);
   add("editor panel", PAGES_CHANGED);
   add("editor panel", rowWords(EDITOR_ROW));
-  add("editor panel", addWords(1));
+  for (const n of [1, 2]) {
+    add("editor panel", addWords(n));
+    add("editor panel", filledWords(n));
+    add("editor panel", waitingWords(n));
+  }
   return out;
 }
 
@@ -271,6 +279,9 @@ const OVERCLAIMS = [
   "Signature lines are never suggested, so add a signature field by hand.",
   "Find fields never suggests a signature line, so add one with Edit PDF.",
   "It skips every signature line; add those by hand.",
+  // 2026-12-26: written into Edit PDF's paragraph about the button, three
+  // sentences after its name, and every guard passed it.
+  "It finds every blank on the form and adds the right field for you.",
 ];
 
 const banned = (s: string) =>
@@ -301,6 +312,8 @@ const NOT_A_CLAIM = [
   // FAQ questions: the answer under each says check and add.
   "Can it find the fields for me?",
   "Why did it find nothing?",
+  // Fill Forms' question (read since 2026-12-26 with the answer under it).
+  "Why does Fill Forms find no fields in my PDF?",
   // The control's own name, on its button, and while its chunk loads.
   "Find fields",
   "Loading Find fields…",
@@ -443,6 +456,40 @@ describe(
     });
   },
 );
+
+describe("Find fields copy: another tool's text about it is read whole", () => {
+  it("every sentence of a text that names the button is in the corpus", () => {
+    const said = new Set(
+      createFormsCorpus()
+        .filter((s) => s.source === "faq edit-pdf")
+        .map((s) => s.text),
+    );
+    const about = getToolContent("edit-pdf")!.useCases.filter((u) =>
+      u.body.includes("Find fields"),
+    );
+    expect(about.length).toBeGreaterThanOrEqual(2);
+    const all = about.flatMap((u) => sentences(u.body));
+    // Health: most of them do not name it.
+    expect(
+      all.filter((s) => !s.includes("Find fields")).length,
+    ).toBeGreaterThan(5);
+    expect(all.filter((s) => !said.has(s))).toEqual([]);
+  });
+
+  it("control: one text of an object has the name, and an unrelated one is left out", () => {
+    expect(
+      namedTexts([
+        { q: "Can it do that?", a: "Press Find fields. It looks." },
+        { q: "Is it free?", a: "Yes." },
+        { deep: { title: "Other", list: ["No.", "Find fields does."] } },
+      ]),
+    ).toEqual([
+      "Can it do that?",
+      "Press Find fields. It looks.",
+      "Find fields does.",
+    ]);
+  });
+});
 
 describe(
   "Find fields copy: every sentence that says found or suggested says check or add",

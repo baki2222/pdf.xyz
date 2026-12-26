@@ -34,6 +34,19 @@ export const row = (page: Page, name: string) =>
 export const outlines = (page: Page) => page.locator("[data-found-field]");
 export const add = (page: Page) =>
   panel(page).getByRole("button", { name: /^Add \d+ fields?$/ });
+/**
+ * Is the place seen where the visitor is asked to check it: in the window,
+ * with nothing (the header, the list, the dock) over its middle?
+ */
+export const isSeen = (place: Locator) =>
+  place.evaluate((el) => {
+    const b = el.getBoundingClientRect();
+    return (
+      document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2) === el
+    );
+  });
+/** The line by the Apply button about places that are not fields yet. */
+export const waiting = (page: Page) => page.locator("[data-found-waiting]");
 /** Fields the editor has placed, on the pages that are drawn. */
 export const placed = (page: Page): Locator =>
   page.locator("[data-wysiwyg-editor]").getByText(/\d+ items? placed/);

@@ -265,6 +265,80 @@ describe("R3: what is placed already is not suggested over", () => {
   });
 });
 
+describe("a page deleted in the editor takes no share of the search", () => {
+  /** Pages of labelled lines, 30 to a column. */
+  const form = async (pages: number, perPage: number) => {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    for (let k = 0; k < pages; k++) {
+      const page = doc.addPage([612, 792]);
+      for (let i = 0; i < perPage; i++) {
+        const label = `Item ${k + 1} ${i + 1}:`;
+        const x = 40 + Math.floor(i / 30) * 280;
+        // A line at one height on every page is a running header.
+        const y = 750 - (i % 30) * 24 - (perPage === 1 ? (k * 13) % 600 : 0);
+        page.drawText(label, { x, y, size: 10, font });
+        page.drawLine({
+          start: { x: x + font.widthOfTextAtSize(label, 10) + 6, y },
+          end: { x: x + 250, y },
+          thickness: 0.75,
+        });
+      }
+    }
+    return doc.save();
+  };
+
+  // Until 2026-12-26 the five deleted pages used up the 300 fields of a
+  // search, and the page that was left got 20 of its own.
+  it("the page that is left gets all it would get alone, and no false reason", async () => {
+    const bytes = await form(6, 58);
+    const all = sourcePages(6);
+    const whole = await find(bytes, all);
+    // Control: with nothing deleted, the last page is the one cut short.
+    const onLast = whole.list.filter((f) => f.page === 5).length;
+    const onFirst = whole.list.filter((f) => f.page === 0).length;
+    expect(onLast).toBeLessThan(onFirst);
+
+    const left = [all[5]!];
+    const { list, report } = await find(bytes, left);
+    const alone = await PDFDocument.create();
+    const [only] = await alone.copyPages(await PDFDocument.load(bytes), [5]);
+    alone.addPage(only);
+    const own = await find(await alone.save(), sourcePages(1));
+    expect(own.list.length).toBeGreaterThan(50);
+    expect(list.map((f) => [f.label, f.rect])).toEqual(
+      own.list.map((f) => [f.label, f.rect]),
+    );
+    expect(list.every((f) => f.label!.startsWith("Item 6"))).toBe(true);
+    expect(report.pages.map((p) => p.page)).toEqual([6]);
+    expect(foundWords(report, left, list).join(" ")).not.toContain("left out");
+  });
+
+  it("the 50 pages that are searched are pages that are still there", async () => {
+    const bytes = await form(53, 1);
+    const all = sourcePages(53);
+    const seen: number[] = [];
+    const left = all.slice(50);
+    const report = await detectFormFields(bytes, {
+      loadReader: legacyPdfjs,
+      turn: turnsOf(left),
+      onPage: (_, total) => seen.push(total),
+    });
+    expect(report.pages.map((p) => [p.page, p.outcome])).toEqual([
+      [51, "found"],
+      [52, "found"],
+      [53, "found"],
+    ]);
+    // "Looking at page 1 of 3".
+    expect(seen).toEqual([3, 3, 3]);
+    // Control: nothing deleted, and the last three are past the limit.
+    const { report: whole, list } = await find(bytes, all);
+    expect(foundWords(whole, all, list).join(" ")).toContain(
+      "At most 50 pages are searched, so pages 51 to 53 were not",
+    );
+  });
+});
+
 describe("R2: the `turn` option of the reader", () => {
   it.each([90, 180, 270] as const)(
     "a page saved %i degrees round and turned back reads as the upright one",

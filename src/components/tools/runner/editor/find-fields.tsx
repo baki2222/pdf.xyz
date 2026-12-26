@@ -8,6 +8,7 @@ import {
   FOUND_MISSES,
   PAGES_CHANGED,
   addWords,
+  filledWords,
   foundWords,
   namesSignature,
   placedDrafts,
@@ -16,6 +17,7 @@ import {
   suggestionsFrom,
   toFieldObjects,
   turnsOf,
+  waitingWords,
   type FoundField,
 } from "@/lib/pdf/editor/found-fields";
 import type { ExportFrame } from "@/lib/pdf/editor/geometry";
@@ -53,12 +55,13 @@ export interface Found {
   off: ReadonlySet<string>;
   /** The row last looked at. */
   at: string | null;
+  /** Drawn by the editor, which does not load this module by itself. */
   Outlines: typeof FoundOutlines;
+  Waiting: typeof FoundWaiting;
 }
 
 type Run =
   | { status: "running"; done: number; total: number }
-  | { status: "stopped" }
   | { status: "failed"; message: string }
   | { status: "done" };
 
@@ -75,6 +78,27 @@ const flip = (off: ReadonlySet<string>, keys: string[], on: boolean) => {
   return next;
 };
 
+/**
+ * How tall it can be. Written as styles: the site's stylesheet has a ceiling,
+ * and nothing else asks for these.
+ */
+const MAX_HEIGHT = {
+  // Less of a low screen, or of one with the cookie note on it: the place a
+  // row speaks of needs a strip of the page above the dock.
+  dock: "max(10rem, min(45dvh, 100dvh - 20.5rem - var(--sf-bottom-inset, 0px)))",
+  // It stays in view above the pages (the editor's `sticky`), and on a short
+  // screen takes a little more, for a few rows.
+  above: "max(45dvh, min(14rem, 100dvh - 11rem))",
+  // As tall as the pages it stands beside.
+  beside: "min(76vh, 1100px)",
+} as const;
+
+/** Bring the panel into the window, clear of the site's header. */
+const seen = (panel: HTMLElement | null, place: string) =>
+  // A phone's dock is on the screen already.
+  place !== "dock" &&
+  panel?.scrollIntoView?.({ block: "nearest", behavior: "instant" });
+
 export function FindFields({
   place,
   bytes,
@@ -85,6 +109,9 @@ export function FindFields({
   takenNames,
   found,
   onFound,
+  halted,
+  onHalt,
+  onSay,
   onShow,
   onAdd,
   onClose,
@@ -100,6 +127,15 @@ export function FindFields({
   takenNames: () => ReadonlySet<string>;
   found: Found | null;
   onFound: (found: Found | null) => void;
+  /**
+   * The search was stopped before its end, by Cancel or by a change of the
+   * pages. The editor's to hold: this panel is mounted again when the window
+   * changes its place, and must not begin a cancelled search anew.
+   */
+  halted: boolean;
+  onHalt: (halted: boolean) => void;
+  /** Read out: the search ended while the focus was elsewhere. */
+  onSay: (words: string) => void;
   /** Bring this place into view. */
   onShow: (field: FoundField) => void;
   onAdd: (fields: FieldObject[]) => void;
@@ -118,12 +154,23 @@ export function FindFields({
   });
   const stop = useRef<AbortController | null>(null);
   // Cancel can be pressed before the effect below has started the search.
-  const stopped = useRef(kept);
+  const stopped = useRef(kept || halted);
   const root = useRef<HTMLElement>(null);
   const summary = useRef<HTMLDivElement>(null);
-  const latest = useRef({ pages, frames, objects, boundsOf, onFound });
+  const list = useMemo(
+    () =>
+      found && found.for === pages
+        ? stillFree(found.list, objects, boundsOf)
+        : [],
+    [found, pages, objects, boundsOf],
+  );
+  const now = {
+    ...{ pages, frames, objects, boundsOf, onFound, onHalt },
+    ...{ onSay, onShow, place, found, list },
+  };
+  const latest = useRef(now);
   useEffect(() => {
-    latest.current = { pages, frames, objects, boundsOf, onFound };
+    latest.current = now;
   });
 
   useEffect(() => {
@@ -154,6 +201,7 @@ export function FindFields({
             off: new Set(),
             at: null,
             Outlines: FoundOutlines,
+            Waiting: FoundWaiting,
           });
         },
         (err: unknown) => {
@@ -165,40 +213,54 @@ export function FindFields({
   }, [bytes, search]);
 
   // The pages moved under it: what it reads, or has read, is of the old list.
+  // Undo can put the old list back, so a search it stopped is over for good.
   const stale = search.pages !== pages;
+  const running = run.status === "running" && !halted;
   useEffect(() => {
-    if (stale) stop.current?.abort();
-  }, [stale]);
+    if (!stale || !running) return;
+    stopped.current = true;
+    stop.current?.abort();
+    latest.current.onHalt(true);
+  }, [stale, running]);
+
+  // Pressed on a short screen, it opens below the last line that shows.
+  useEffect(() => {
+    if (!kept) seen(root.current, latest.current.place);
+  }, [kept]);
 
   // The end of a search is read out from its first line, unless the visitor
   // went on to do something else meanwhile.
-  const ended = stale || run.status !== "running";
+  const ended = stale || !running;
   useEffect(() => {
     if (!ended) return;
+    const { found, list, place, onSay, onShow } = latest.current;
     const active = document.activeElement;
-    if (
+    const here =
       !active ||
       active === document.body ||
       root.current?.contains(active) ||
-      active.closest("[data-find-fields-button]")
-    )
-      summary.current?.focus({ preventScroll: true });
-  }, [ended]);
+      active.closest("[data-find-fields-button]");
+    // Under a phone's other sheet it waits to be asked for.
+    if (!here || root.current?.closest("[hidden]")) {
+      if (!kept && found) onSay(found.words[0]!);
+      return;
+    }
+    summary.current?.focus({ preventScroll: true });
+    if (kept) return;
+    seen(root.current, place);
+    // Here the list takes the pages' room: "check each one" with none in view.
+    if (place !== "beside" && list[0]) onShow(list[0]);
+  }, [ended, kept]);
 
   const again = () => {
     stopped.current = false;
+    onHalt(false);
     onFound(null);
     setRun({ status: "running", done: 0, total: 0 });
     setSearch((s) => ({ n: s.n + 1, pages }));
   };
 
-  const list = useMemo(
-    () =>
-      found && found.for === pages
-        ? stillFree(found.list, objects, boundsOf)
-        : [],
-    [found, pages, objects, boundsOf],
-  );
+  const filled = found && !stale ? found.list.length - list.length : 0;
   const chosen = list.filter((f) => !found!.off.has(f.key));
   const byPage = new Map<number, FoundField[]>();
   for (const f of list) byPage.set(f.page, [...(byPage.get(f.page) ?? []), f]);
@@ -218,13 +280,10 @@ export function FindFields({
       className={cn(
         "border-line bg-panel flex flex-col gap-2 border p-3",
         place === "dock"
-          ? "rounded-t-panel mx-1 max-h-[45dvh] border-b-0 shadow-lg"
-          : "rounded-panel max-h-[45dvh]",
+          ? "rounded-t-panel mx-1 border-b-0 shadow-lg"
+          : "rounded-panel",
       )}
-      // Beside the pages it is as tall as they are.
-      style={
-        place === "beside" ? { maxHeight: "min(76vh, 1100px)" } : undefined
-      }
+      style={{ maxHeight: MAX_HEIGHT[place] }}
       onKeyDown={(e) => {
         if (e.key !== "Escape") return;
         e.preventDefault();
@@ -233,7 +292,8 @@ export function FindFields({
       }}
     >
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-fg text-sm font-semibold">Find fields</h3>
+        {/* The region has the name; a heading here would skip a level. */}
+        <p className="text-fg text-sm font-semibold">Find fields</p>
         <button
           type="button"
           aria-label="Close Find fields"
@@ -245,7 +305,11 @@ export function FindFields({
         </button>
       </div>
 
-      <div className="flex min-h-0 flex-col gap-2 overflow-y-auto">
+      <div
+        className="flex min-h-0 flex-col gap-2 overflow-y-auto"
+        // A row the keyboard comes to stops clear of the button over them.
+        style={{ scrollPadding: "3.5rem 0 0.5rem" }}
+      >
         <div
           ref={summary}
           // With no tick box below, this is what the keyboard scrolls by.
@@ -258,6 +322,8 @@ export function FindFields({
         >
           {stale ? (
             <p>{PAGES_CHANGED}</p>
+          ) : halted ? (
+            <p>Stopped. Nothing was added.</p>
           ) : run.status === "running" ? (
             <p className="flex items-center gap-2">
               <Spinner />
@@ -265,14 +331,67 @@ export function FindFields({
                 ? `Looking at page ${Math.min(run.done + 1, run.total)} of ${run.total}…`
                 : "Looking at the pages…"}
             </p>
-          ) : run.status === "stopped" ? (
-            <p>Stopped. Nothing was added.</p>
           ) : run.status === "failed" ? (
             <p className="text-err">{run.message}</p>
           ) : (
-            [...(found?.words ?? []), FOUND_MISSES].map((line) => (
-              <p key={line}>{line}</p>
-            ))
+            [
+              ...(found?.words.slice(0, 1) ?? []),
+              ...(filled > 0 ? [filledWords(filled)] : []),
+              ...(found?.words.slice(1) ?? []),
+              FOUND_MISSES,
+            ].map((line) => <p key={line}>{line}</p>)
+          )}
+        </div>
+
+        {/* Before the rows, so Tab does not go through 280 of them to reach
+            it, and in view wherever they are scrolled to. */}
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-2",
+            list.length > 0 && "bg-panel sticky top-0 z-10 py-1",
+          )}
+          style={{ bottom: 0 }}
+        >
+          {!stale && running ? (
+            <button
+              key="cancel"
+              type="button"
+              onClick={() => {
+                stopped.current = true;
+                stop.current?.abort();
+                onHalt(true);
+              }}
+              className={buttonVariants({ variant: "secondary", size: "sm" })}
+            >
+              Cancel
+            </button>
+          ) : stale || halted || run.status === "failed" ? (
+            <button
+              key="again"
+              type="button"
+              onClick={again}
+              className={buttonVariants({ variant: "secondary", size: "sm" })}
+            >
+              {run.status === "failed" && !stale
+                ? "Try again"
+                : "Find fields again"}
+            </button>
+          ) : (
+            list.length > 0 && (
+              // Its own key: a press begun on Cancel must not end on it.
+              <button
+                key="add"
+                type="button"
+                aria-disabled={chosen.length === 0 || undefined}
+                onClick={() => {
+                  if (chosen.length > 0)
+                    onAdd(toFieldObjects(chosen, takenNames(), newObjectId));
+                }}
+                className={buttonVariants({ variant: "primary", size: "sm" })}
+              >
+                {addWords(chosen.length)}
+              </button>
+            )
           )}
         </div>
 
@@ -346,46 +465,6 @@ export function FindFields({
           );
         })}
       </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        {!stale && run.status === "running" ? (
-          <button
-            type="button"
-            onClick={() => {
-              stopped.current = true;
-              stop.current?.abort();
-              setRun({ status: "stopped" });
-            }}
-            className={buttonVariants({ variant: "secondary", size: "sm" })}
-          >
-            Cancel
-          </button>
-        ) : stale || run.status === "stopped" || run.status === "failed" ? (
-          <button
-            type="button"
-            onClick={again}
-            className={buttonVariants({ variant: "secondary", size: "sm" })}
-          >
-            {run.status === "failed" && !stale
-              ? "Try again"
-              : "Find fields again"}
-          </button>
-        ) : (
-          list.length > 0 && (
-            <button
-              type="button"
-              aria-disabled={chosen.length === 0 || undefined}
-              onClick={() => {
-                if (chosen.length > 0)
-                  onAdd(toFieldObjects(chosen, takenNames(), newObjectId));
-              }}
-              className={buttonVariants({ variant: "primary", size: "sm" })}
-            >
-              {addWords(chosen.length)}
-            </button>
-          )
-        )}
-      </div>
     </section>
   );
 }
@@ -452,4 +531,29 @@ export function FoundOutlines({
       })}
     </g>
   );
+}
+
+/**
+ * By the Apply button: what is ticked is not in the file yet, and Apply does
+ * not add it. The dotted outlines look placed to whoever is about to save.
+ */
+export function FoundWaiting({
+  found,
+  objects,
+  boundsOf,
+  className,
+}: {
+  found: Found;
+  objects: readonly EditorObject[];
+  boundsOf: BoundsOf;
+  className?: string;
+}) {
+  const n = stillFree(found.list, objects, boundsOf).filter(
+    (f) => !found.off.has(f.key),
+  ).length;
+  return n > 0 ? (
+    <p data-found-waiting="" className={cn("text-muted text-xs", className)}>
+      {waitingWords(n)}
+    </p>
+  ) : null;
 }

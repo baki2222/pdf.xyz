@@ -611,6 +611,8 @@ export function WysiwygEditor({
   /** Find fields: its panel is open, and what it found. */
   const [seeking, setSeeking] = useState(false);
   const [found, setFound] = useState<Found | null>(null);
+  /** Its search was cancelled, or stopped by a change of the pages. */
+  const [seekHalted, setSeekHalted] = useState(false);
   const [runNotice, setRunNotice] = useState<string | null>(null);
   /** What Edit text picks up: a line, or a whole paragraph where it can. */
   const [unit, setUnit] = useState<TextUnit>("line");
@@ -1370,19 +1372,33 @@ export function WysiwygEditor({
 
   /* --------------------------- found fields --------------------------- */
 
+  // On a phone the Pages and Properties sheets stand in its place. It keeps
+  // its search and its ticks under them.
+  const seekCovered = narrow && (pagesOpen || hasSelection);
   const toggleSeeking = useCallback(
     (open: boolean) => {
       setSeeking(open);
       setFound(null);
-      // Its outlines are pressed with Select.
-      if (open) dispatch({ type: "tool", tool: "select" });
-      else
+      setSeekHalted(false);
+      if (open) {
+        // Its outlines are pressed with Select.
+        dispatch({ type: "tool", tool: "select" });
+        dispatch({ type: "say", message: "Looking for blanks on the pages" });
+      } else
         editorRoot.current
           ?.querySelector<HTMLElement>("[data-find-fields-button]")
           ?.focus({ preventScroll: true });
     },
     [dispatch],
   );
+
+  /** The button: what it opens is seen, and only what is seen is closed. */
+  const pressFindFields = () => {
+    if (seeking && !seekCovered) return toggleSeeking(false);
+    if (narrow) dispatch({ type: "select", ids: [] });
+    setPagesOpen(false);
+    if (!seeking) toggleSeeking(true);
+  };
 
   /** The ticked suggestions become fields, as ONE undoable step. */
   const addFound = useCallback(
@@ -1410,6 +1426,7 @@ export function WysiwygEditor({
 
   /** Scroll the pages until `rect` can be seen, if it cannot be now. */
   const dockRef = useRef<HTMLDivElement>(null);
+  const seekRef = useRef<HTMLDivElement>(null);
   const reveal = useCallback(
     ({ page, rect }: { page: number; rect: Rect }) => {
       const el = viewport.current;
@@ -1419,21 +1436,32 @@ export function WysiwygEditor({
       const seen = top - el.scrollTop;
       if (seen < 0 || seen + rect.height * scale > el.clientHeight * 0.9)
         el.scrollTo({ top: Math.max(0, top - el.clientHeight * 0.2) });
-      // On a phone the dock stands over the page view, and the site's header
-      // over the top of the screen: the rest is the window's to scroll.
-      const dock = dockRef.current?.getBoundingClientRect();
-      if (!dock) return;
-      const header = 56;
+      // The rest is the window's to scroll. The site's header stands over its
+      // top, and under that the list, where it is above the pages; a phone's
+      // dock stands over its bottom.
+      const gap = 12;
+      const px = (at: Element, side: "scrollPaddingTop" | "bottom") =>
+        parseFloat(getComputedStyle(at)[side]) || 0;
+      const header = px(document.documentElement, "scrollPaddingTop");
+      const above = narrow || wide ? 0 : (seekRef.current?.offsetHeight ?? 0);
+      const from = header + above + gap;
+      // Where the dock stands once it is docked: with the editor's top low
+      // on the screen it is still on its way up.
+      const dock = dockRef.current;
+      const under = dock ? px(dock, "bottom") + dock.offsetHeight : 0;
+      const to = innerHeight - under - gap;
       const at = el.getBoundingClientRect().top + top - el.scrollTop;
-      if (at < header + 8 || at + rect.height * scale > dock.top - 8)
+      const past = at + rect.height * scale - to;
+      if (at < from || past > 0)
         window.scrollBy({
-          top: at - (header + dock.top) / 2,
+          // Of a place too tall for the room, its top.
+          top: at < from ? at - from : Math.min(past, at - from),
           // With the page view, which jumps: a glide moves the place away
           // from a finger that is already on its way to it.
           behavior: "instant",
         });
     },
-    [layout, scale],
+    [layout, scale, narrow, wide],
   );
 
   /* ------------------------------ pages ------------------------------ */
@@ -2430,6 +2458,7 @@ export function WysiwygEditor({
         }
         if (s.tool !== "select") chooseTool("select");
         else if (s.selected.length) dispatch({ type: "select", ids: [] });
+        else if (seeking && !signing) toggleSeeking(false);
         setSigning(false);
         return;
       }
@@ -2486,6 +2515,9 @@ export function WysiwygEditor({
     finding,
     nudge,
     pasteObjects,
+    seeking,
+    signing,
+    toggleSeeking,
   ]);
 
   /* ------------------------------ render ------------------------------ */
@@ -2621,8 +2653,8 @@ export function WysiwygEditor({
       onFit={fitNow}
       finding={finding}
       onFind={() => setFinding((f) => !f)}
-      seeking={seeking}
-      onFindFields={() => toggleSeeking(!seeking)}
+      seeking={seeking && !seekCovered}
+      onFindFields={pressFindFields}
       onPages={wide ? undefined : () => setPagesOpen((o) => !o)}
       pagesOpen={pagesOpen}
       lock={state.lock}
@@ -2631,14 +2663,19 @@ export function WysiwygEditor({
 
   const findFields =
     seeking && ready ? (
-      // Under another sheet it keeps its search and its ticks.
       <div
-        className={wide ? "mb-3" : undefined}
-        hidden={narrow && (pagesOpen || selection.length > 0)}
+        ref={seekRef}
+        // Above the pages it stays in view while they are scrolled to a place.
+        className={wide ? "mb-3" : narrow ? undefined : "sticky z-10"}
+        style={{ top: "calc(var(--sf-header-h) + 0.5rem)" }}
+        hidden={seekCovered}
       >
         <Suspense
           fallback={
-            <p className="border-line bg-panel rounded-panel text-muted flex items-center gap-2 border p-3 text-xs">
+            <p
+              role="status"
+              className="border-line bg-panel rounded-panel text-muted flex items-center gap-2 border p-3 text-xs"
+            >
               <Spinner /> Loading Find fields…
             </p>
           }
@@ -2653,6 +2690,9 @@ export function WysiwygEditor({
             takenNames={takenNames}
             found={found}
             onFound={setFound}
+            halted={seekHalted}
+            onHalt={setSeekHalted}
+            onSay={(message) => dispatch({ type: "say", message })}
             onShow={reveal}
             onAdd={addFound}
             onClose={() => toggleSeeking(false)}
@@ -2660,6 +2700,17 @@ export function WysiwygEditor({
         </Suspense>
       </div>
     ) : null;
+
+  const waiting = found?.for === pages && (
+    <found.Waiting
+      found={found}
+      objects={state.objects}
+      boundsOf={boundsOf}
+      className={
+        narrow ? "border-line bg-panel border-t px-3 pt-2" : "text-right"
+      }
+    />
+  );
 
   const pagesSheet =
     !wide && pagesOpen && ready ? (
@@ -3121,12 +3172,16 @@ export function WysiwygEditor({
           <div className="border-line bg-panel min-w-0 overflow-x-clip border-t px-1">
             {toolbar}
           </div>
+          {waiting}
           <div className="[&_[data-run-dock]]:mx-0 [&_[data-run-dock]]:shadow-none">
             {runBar}
           </div>
         </div>
       ) : (
-        runBar
+        <>
+          {waiting}
+          {runBar}
+        </>
       )}
       {footer}
     </div>

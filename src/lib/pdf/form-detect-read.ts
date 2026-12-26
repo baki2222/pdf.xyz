@@ -114,9 +114,11 @@ export interface DetectOptions {
   /**
    * Edit PDF: the quarter turn a visitor gave this page (1-based, clockwise,
    * added to its /Rotate). The page is then read as it shows now, and every
-   * result is in that frame. Without it the file's own /Rotate stands.
+   * result is in that frame. Without it the file's own /Rotate stands. Null
+   * is a page the visitor deleted: it is not read, not reported, and takes
+   * no share of the page and field limits.
    */
-  turn?: (page: number) => 0 | 90 | 180 | 270;
+  turn?: (page: number) => 0 | 90 | 180 | 270 | null;
   /**
    * Edit PDF, which has signature fields: is this the label of a line to sign
    * on? A page that passed over a signature line is then judged once more
@@ -464,11 +466,13 @@ export async function detectFormFields(
   };
   try {
     const total = guard.pdfjsPageCount(doc.numPages);
-    const toRead = Math.min(total, DETECT.CAPS.pages);
+    const shown: number[] = [];
+    for (let n = 1; n <= total; n++) if (o.turn?.(n) !== null) shown.push(n);
+    const toRead = shown.slice(0, DETECT.CAPS.pages);
     const read: ReadPage[] = [];
     const outcome = new Map<number, PageOutcome>();
 
-    for (let n = 1; n <= toRead; n++) {
+    for (const [done, n] of toRead.entries()) {
       if (o.signal?.aborted) throw abortError();
       let page: Awaited<ReturnType<typeof doc.getPage>> | null = null;
       try {
@@ -483,7 +487,7 @@ export async function detectFormFields(
         // pdf.js's /UserUnit scaling of the viewport.
         const viewport = page.getViewport({
           scale: 1 / userUnit,
-          ...(o.turn ? { rotation: (page.rotate + o.turn(n)) % 360 } : {}),
+          ...(o.turn ? { rotation: (page.rotate + o.turn(n)!) % 360 } : {}),
         });
         // Everything is classified in the card frame, the page as the
         // reader sees it (crop applied, /Rotate turned): "upright" and
@@ -595,7 +599,7 @@ export async function detectFormFields(
       } finally {
         page?.cleanup();
       }
-      o.onPage?.(n, toRead);
+      o.onPage?.(done + 1, toRead.length);
       await macrotask();
     }
 
@@ -675,11 +679,10 @@ export async function detectFormFields(
       );
     }
 
-    for (let n = 1; n <= total; n++) {
-      if (n > toRead) {
-        pages.push({ page: n, outcome: "skipped", reason: "page-cap" });
-      } else pages.push(outcome.get(n)!);
-    }
+    for (const page of shown)
+      pages.push(
+        outcome.get(page) ?? { page, outcome: "skipped", reason: "page-cap" },
+      );
     counts.pagesNotSearched = pages.filter(
       (p) => p.outcome === "skipped",
     ).length;

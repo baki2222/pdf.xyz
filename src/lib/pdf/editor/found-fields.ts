@@ -1,4 +1,5 @@
 import {
+  DETECT,
   DETECT_COMBS,
   nameFor,
   overlapsExisting,
@@ -45,14 +46,17 @@ export interface FoundField {
 
 type BoundsOf = (obj: EditorObject) => Rect;
 
-/** What the finder is told of the pages: the turn each one was given here. */
+/**
+ * What the finder is told of the pages: the turn each one was given here, or
+ * null for a page that was deleted, which it then leaves alone.
+ */
 export function turnsOf(
   pages: readonly PageRef[],
-): (page: number) => QuarterTurn {
+): (page: number) => QuarterTurn | null {
   const turns = new Map(
     pages.flatMap((p) => (p.source === null ? [] : [[p.source + 1, p.rotate]])),
   );
-  return (page) => turns.get(page) ?? 0;
+  return (page) => turns.get(page) ?? null;
 }
 
 /**
@@ -292,6 +296,14 @@ export function pagesWord(pages: readonly number[]): string {
   }`;
 }
 
+/** Since the search, something was placed on `n` of the places it found. */
+export const filledWords = (n: number) =>
+  `${plural(n, "place now has", "places now have")} something you put on ${n === 1 ? "it, so it is" : "them, so they are"} off the list.`;
+
+/** By the Apply button: `n` places are ticked, and no field is added yet. */
+export const waitingWords = (n: number) =>
+  `${plural(n, "suggested field is", "suggested fields are")} not added yet: check ${n === 1 ? "it" : "them"}, then press “${addWords(n)}”.`;
+
 export const FOUND_MISSES =
   "It can miss a field or suggest a wrong one, so check each page and add what is missing from Forms.";
 export const PAGES_CHANGED = "The pages changed. Press Find fields again.";
@@ -374,7 +386,7 @@ export function foundWords(
   const late = on((p) => p.outcome === "skipped" && p.reason === "page-cap");
   if (late.length > 0)
     lines.push(
-      `Only the file's first ${report.pages.filter((p) => !(p.outcome === "skipped" && p.reason === "page-cap")).length} pages are searched, so ${pagesWord(late)} ${late.length === 1 ? "was" : "were"} not: add ${late.length === 1 ? "its" : "their"} fields by hand.`,
+      `At most ${DETECT.CAPS.pages} pages are searched, so ${pagesWord(late)} ${late.length === 1 ? "was" : "were"} not: add ${late.length === 1 ? "its" : "their"} fields by hand.`,
     );
   const taken = passed("existing-field", "existing-draft") + signedAlready;
   if (taken > 0)

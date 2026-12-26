@@ -6,7 +6,9 @@ import {
   add,
   expectOnThePrintedForm,
   findButton,
+  isSeen,
   openInEditor,
+  outlines,
   panel,
   placed,
   row,
@@ -35,6 +37,48 @@ test("the last place on a page that ends the file is seen above the list", async
       return !!at && !!over && at.y > 56 && at.y + at.height < over.y;
     })
     .toBe(true);
+});
+
+// 2026-12-26: both sheets stand where the panel does. With one of them open
+// the button lit up and nothing was seen, and a second press closed the
+// panel, ticks and all, still unseen.
+test("the button brings the list up over a selected item and over the Pages sheet", async ({
+  page,
+}) => {
+  await refuseConsent(page);
+  await openInEditor(page, await flatForm());
+  const tools = page.getByRole("toolbar", { name: "Editor tools" });
+  const check = tools.getByRole("button", { name: "Check", exact: true });
+  await check.scrollIntoViewIfNeeded();
+  await check.tap();
+  await page
+    .locator('[data-editor-page="0"]')
+    .tap({ position: { x: 20, y: 20 } });
+  const properties = page.locator("[data-properties-sheet]");
+  await expect(properties).toBeVisible();
+  await findButton(page).scrollIntoViewIfNeeded();
+  await findButton(page).tap();
+  await expect(add(page)).toHaveText("Add 9 fields", { timeout: 30_000 });
+  await expect(panel(page)).toBeVisible();
+  await expect(properties).toHaveCount(0);
+  // The first place is above the sheet: there is something to check.
+  await expect.poll(() => isSeen(outlines(page).first())).toBe(true);
+
+  await row(page, "Text field, Email, page 1").uncheck();
+  const pages = tools.getByRole("button", { name: "Pages" });
+  await pages.scrollIntoViewIfNeeded();
+  await pages.tap();
+  await expect(page.getByRole("region", { name: "Pages" })).toBeVisible();
+  await expect(panel(page)).toBeHidden();
+  await expect(findButton(page)).toHaveAttribute("aria-pressed", "false");
+  await findButton(page).scrollIntoViewIfNeeded();
+  await findButton(page).tap();
+  await expect(panel(page)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Pages" })).toHaveCount(0);
+  await expect(add(page)).toHaveText("Add 8 fields");
+  // Seen, the next press closes it.
+  await findButton(page).tap();
+  await expect(panel(page)).toHaveCount(0);
 });
 
 test("find, untick on the page, add and save on a phone", async ({ page }) => {

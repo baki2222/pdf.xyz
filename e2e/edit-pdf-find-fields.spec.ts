@@ -6,12 +6,14 @@ import {
   add,
   expectOnThePrintedForm,
   findButton,
+  isSeen,
   openInEditor,
   outlines,
   panel,
   placed,
   row,
   summary,
+  waiting,
 } from "./edit-pdf-find-fields-steps";
 import { makePdfBytes } from "./helpers";
 
@@ -53,7 +55,10 @@ test("keyboard only: find, untick one, add, undo, redo, save", async ({
   await expect(placed(page)).toContainText("0 items placed");
   expect(await axeViolations(page)).toEqual([]);
 
-  // Tab: the page's own tick, then its rows from the top down.
+  // Tab: Add, before any row (since 2026-12-26: it came after the last of
+  // them), then the page's own tick, then its rows from the top down.
+  await page.keyboard.press("Tab");
+  await expect(add(page)).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(
     panel(page).getByRole("checkbox", { name: "Page 1: 5 of 5 ticked" }),
@@ -126,6 +131,107 @@ test("an outline is ticked and unticked where it is, and the pages keep the rest
   );
   await expect(outlines(page)).toHaveCount(0);
   await page.keyboard.press("Escape");
+});
+
+// 2026-12-26: the panel opened below the last line on the screen, and took
+// the keyboard's focus there without scrolling.
+for (const [width, height] of [
+  [1280, 720],
+  [1024, 600],
+  [640, 400],
+] as const)
+  test(`at ${width} x ${height} the press shows what was found`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await openInEditor(page, await flatForm());
+    await findButton(page).focus();
+    await page.keyboard.press("Enter");
+    await expect(add(page)).toHaveText("Add 9 fields", { timeout: 30_000 });
+    await expect(summary(page)).toBeFocused();
+    await expect(summary(page).locator("p").first()).toBeInViewport({
+      ratio: 1,
+    });
+    await expect(add(page)).toBeInViewport({ ratio: 1 });
+  });
+
+// 2026-12-26: between a phone and a wide screen the list is above the pages,
+// and only the pages' own box was scrolled: no row's place was on the screen.
+for (const [width, height] of [
+  [820, 1100],
+  [640, 400],
+  [1024, 600],
+] as const)
+  test(`at ${width} x ${height} a row and its place are seen together`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await openInEditor(page, await flatForm());
+    await findButton(page).click();
+    await expect(add(page)).toHaveText("Add 9 fields", { timeout: 30_000 });
+    for (const [name, on] of [
+      ["Text field, Full name, page 1", 0],
+      ["Signature field, Signature, page 3", 2],
+      ["Text field, Phone, page 1", 0],
+    ] as const) {
+      await row(page, name).focus();
+      const place = page
+        .locator(`[data-editor-page="${on}"] [data-found-field]`)
+        .nth(name.includes("Phone") ? 2 : 0);
+      await expect.poll(() => isSeen(place), `the place of ${name}`).toBe(true);
+      await expect(row(page, name)).toBeInViewport({ ratio: 1 });
+    }
+  });
+
+test("by the Apply button it says what is ticked and not added, until it is", async ({
+  page,
+}) => {
+  await openInEditor(page, await flatForm());
+  await expect(waiting(page)).toHaveCount(0);
+  await findButton(page).click();
+  const line = (n: number) =>
+    `${n} suggested fields are not added yet: check them, then press “Add ${n} fields”.`;
+  // Nothing else was done, and Apply is off.
+  await expect(waiting(page)).toHaveText(line(9), { timeout: 30_000 });
+  await row(page, "Text field, Email, page 1").uncheck();
+  await expect(waiting(page)).toHaveText(line(8));
+
+  // With an edit made, Apply would save the file without them.
+  await page
+    .getByRole("toolbar", { name: "Editor tools" })
+    .getByRole("button", { name: "Check", exact: true })
+    .click();
+  await page
+    .locator('[data-editor-page="0"]')
+    .click({ position: { x: 20, y: 20 } });
+  await expect(placed(page)).toContainText("1 item placed");
+  await expect(
+    page.getByRole("button", { name: /apply & download/i }),
+  ).toBeEnabled();
+  await expect(waiting(page)).toHaveText(line(8));
+  await add(page).click();
+  await expect(waiting(page)).toHaveCount(0);
+  await expect(placed(page)).toContainText("9 items placed");
+});
+
+test("Escape closes it from the pages too, after what is selected there", async ({
+  page,
+}) => {
+  await openInEditor(page, await flatForm());
+  await findButton(page).click();
+  await expect(add(page)).toHaveText("Add 9 fields", { timeout: 30_000 });
+  await page
+    .locator('[data-editor-page="0"] [data-found-field]')
+    .first()
+    .click();
+  await expect(page.getByRole("region", { name: "Page view" })).toBeFocused();
+  // Its first press is for the tool that is chosen.
+  await page.keyboard.press("t");
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toHaveCount(0);
+  await expect(findButton(page)).toBeFocused();
 });
 
 test("a file with nothing to suggest says so", async ({ page }) => {
