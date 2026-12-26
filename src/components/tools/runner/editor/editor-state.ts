@@ -319,6 +319,10 @@ export function hasEdits(state: EditorState, pageCount: number): boolean {
   );
 }
 
+/** The state as it would be if what is being typed were finished now. */
+export const withTyped = (state: EditorState): EditorState =>
+  state.editing ? finishEdit(state) : state;
+
 export type EditorAction =
   | { type: "commit"; command: Command; select?: string[]; say?: string }
   | { type: "undo" }
@@ -557,7 +561,11 @@ function finishParagraph(
         : "Delete paragraph",
     changes,
   });
-  const warning = after.paragraph?.warning;
+  const { warning, face } = after.paragraph!;
+  const refused =
+    face.kind === "refused"
+      ? ` It can't be written: ${face.label}. Change it before you apply.`
+      : "";
   return {
     ...next,
     ...done,
@@ -567,7 +575,7 @@ function finishParagraph(
       back
         ? "Original paragraph restored"
         : words
-          ? `Paragraph edited.${warning ? PARAGRAPH_WARNINGS[warning] : ""}`
+          ? `Paragraph edited.${refused}${warning ? PARAGRAPH_WARNINGS[warning] : ""}`
           : "Paragraph deleted",
     ),
   };

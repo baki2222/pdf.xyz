@@ -129,8 +129,9 @@ import { FindPanel, INITIAL_FIND, type FindState } from "./find-panel";
 import { useTextKit, type TextKit } from "./measure";
 import {
   ParagraphBox,
-  ParagraphOutlines,
+  ParagraphOutlineBox,
   TextUnitChoice,
+  inReadingOrder,
   isParagraph,
   useParagraphs,
   writtenWords,
@@ -841,10 +842,17 @@ export function WysiwygEditor({
   /* --------------------------- text on the page --------------------------- */
 
   const loadStyles = useCallback(() => {
-    stylesPromise.current ??= openRunStyles(pdf.bytes).then((reader) => {
-      setStyles(reader);
-      return reader;
-    });
+    stylesPromise.current ??= openRunStyles(pdf.bytes).then(
+      (reader) => {
+        setStyles(reader);
+        return reader;
+      },
+      (err: unknown) => {
+        // A part that did not arrive may arrive when it is asked for again.
+        stylesPromise.current = null;
+        throw err;
+      },
+    );
     return stylesPromise.current;
   }, [pdf.bytes]);
 
@@ -2438,8 +2446,13 @@ export function WysiwygEditor({
     state.tool === "edittext" && !state.lock ? (
       <TextUnitChoice
         unit={unit}
-        onUnit={setUnit}
+        onUnit={(to) => {
+          setUnit(to);
+          if (to === "paragraph") paragraphs.retry();
+        }}
         count={paragraphs.found[current]?.length ?? null}
+        failed={paragraphs.failed}
+        empty={editableRuns[current]?.length === 0}
       />
     ) : null;
 
@@ -3193,43 +3206,47 @@ function PageSheet({
               : undefined
           }
         >
-          {runs?.map((run) => (
-            <rect
-              key={run.key}
-              data-run-key={run.key}
-              role="button"
-              tabIndex={0}
-              aria-label={`Edit text “${run.str.trim().slice(0, 60)}”`}
-              x={run.rect.x}
-              y={run.rect.y}
-              width={Math.max(run.rect.width, 1)}
-              height={Math.max(run.rect.height, 1)}
-              fill="#2563eb"
-              fillOpacity={hot === run.key ? 0.1 : 0}
-              stroke="#2563eb"
-              strokeOpacity={hot === run.key ? 1 : 0.5}
-              strokeDasharray={`${3 / scale} ${2 / scale}`}
-              strokeWidth={1 / scale}
-              className="outline-none"
-              style={{ cursor: "text" }}
-              onPointerEnter={() => setHot(run.key)}
-              onPointerLeave={() => setHot((k) => (k === run.key ? null : k))}
-              onFocus={() => setHot(run.key)}
-              onBlur={() => setHot((k) => (k === run.key ? null : k))}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  onRunActivate(run);
-                }
-              }}
-            />
-          ))}
-          <ParagraphOutlines
-            outlines={paragraphs}
-            scale={scale}
-            onStart={onParagraphStart}
-          />
+          {inReadingOrder(runs ?? [], paragraphs).map((run) =>
+            "p" in run ? (
+              <ParagraphOutlineBox
+                key={run.key}
+                outline={run}
+                scale={scale}
+                onStart={onParagraphStart}
+              />
+            ) : (
+              <rect
+                key={run.key}
+                data-run-key={run.key}
+                role="button"
+                tabIndex={0}
+                aria-label={`Edit text “${run.str.trim().slice(0, 60)}”`}
+                x={run.rect.x}
+                y={run.rect.y}
+                width={Math.max(run.rect.width, 1)}
+                height={Math.max(run.rect.height, 1)}
+                fill="#2563eb"
+                fillOpacity={hot === run.key ? 0.1 : 0}
+                stroke="#2563eb"
+                strokeOpacity={hot === run.key ? 1 : 0.5}
+                strokeDasharray={`${3 / scale} ${2 / scale}`}
+                strokeWidth={1 / scale}
+                className="outline-none"
+                style={{ cursor: "text" }}
+                onPointerEnter={() => setHot(run.key)}
+                onPointerLeave={() => setHot((k) => (k === run.key ? null : k))}
+                onFocus={() => setHot(run.key)}
+                onBlur={() => setHot((k) => (k === run.key ? null : k))}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onRunActivate(run);
+                  }
+                }}
+              />
+            ),
+          )}
           {drawn.map((obj) => {
             const isSel = selected.includes(obj.id);
             return (
@@ -3460,6 +3477,7 @@ function PageSheet({
             kit={kit}
             scale={scale}
             pageWidth={width}
+            viewWidth={containerWidth}
             onChange={onEditText}
             onDone={onEndEdit}
           />
@@ -3710,6 +3728,7 @@ function RunEditor({
     >
       <span
         id={noteId}
+        role="status"
         data-font-note={note.kind}
         className="border-line bg-panel text-fg rounded-tag pointer-events-none absolute left-0 border px-1.5 py-0.5 text-[11px] whitespace-nowrap shadow"
         style={{ bottom: "calc(100% + 4px)" }}

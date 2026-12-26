@@ -4,7 +4,7 @@ import type { StandardFace } from "../font-packs";
 import { embedDrawingFont } from "../unicode-font";
 import type { ExportFrame } from "./geometry";
 import type { Rect, RetypedParagraph, TextEditObject } from "./model";
-import { isVisibleShow } from "./page-content";
+import { isVisibleShow, type GlyphRef } from "./page-content";
 import { runsOffPage, setInFace, substituteFace } from "./paragraph-export";
 import {
   changedPart,
@@ -70,6 +70,8 @@ export interface LayTarget {
   /** The page as displayed, and its frame. */
   page: number;
   frame: ExportFrame;
+  /** The other edits of the page's own text. What they take away is gone. */
+  others: readonly TextEditObject[];
 }
 
 /** What came of asking for a face: the face, or why there is none. */
@@ -109,6 +111,18 @@ export function openParagraphs(
     return read;
   }
 
+  function readAt(source: number, runs: readonly NamedRun[]) {
+    const key = `${source}|${runs.map((r) => r.transform.slice(4)).join()}`;
+    let p = known.get(key);
+    if (p === undefined) {
+      const at = pageAt(source);
+      const read = at && readParagraph(at.reading, runs);
+      p = read && typeof read !== "string" ? read : null;
+      known.set(key, p);
+    }
+    return p;
+  }
+
   /** The face for the changed words. Null: the page's own. */
   function faceOf(source: number, p: Paragraph, rest: string): Face | null {
     const name = substituteFace(p, rest);
@@ -141,11 +155,27 @@ export function openParagraphs(
     return "asking";
   }
 
+  /** Letters that other edits take away with nothing in their place. */
+  function cleared(
+    source: number,
+    { byRun }: PageReading,
+    others: readonly TextEditObject[],
+  ): Set<GlyphRef> {
+    return new Set(
+      others.flatMap(({ paragraph, text, run }) => {
+        if (!paragraph) return text.trim() ? [] : byRun(run);
+        const lines = readAt(source, paragraph.runs)?.glyphs ?? [];
+        return lines.filter((_, i) => !paragraph.lines[i]?.text).flat();
+      }),
+    );
+  }
+
   /** Do the lines under the old ones stand on other text of the page? */
   function runsOverText(
     { glyphsNear }: PageReading,
     p: Paragraph,
     { written }: ParagraphLayout,
+    gone: ReadonlySet<GlyphRef>,
   ): boolean {
     const own = new Set(p.glyphs.flat());
     const last = p.lines[p.lines.length - 1]!.down;
@@ -167,6 +197,7 @@ export function openParagraphs(
         const { cx, cy, unicode } = g.show.glyphs[g.index]!;
         return (
           !own.has(g) &&
+          !gone.has(g) &&
           isVisibleShow(g.show) &&
           unicode.trim() !== "" &&
           cx > area.x0 &&
@@ -188,18 +219,8 @@ export function openParagraphs(
       }
       return list as Paragraph<R>[];
     },
-    read(source, runs) {
-      const key = `${source}|${runs.map((r) => r.transform.slice(4)).join()}`;
-      let p = known.get(key);
-      if (p === undefined) {
-        const at = pageAt(source);
-        const read = at && readParagraph(at.reading, runs);
-        p = read && typeof read !== "string" ? read : null;
-        known.set(key, p);
-      }
-      return p;
-    },
-    lay(source, p, typed, { id, page, frame }) {
+    read: readAt,
+    lay(source, p, typed, { id, page, frame, others }) {
       const text = cleanText(typed);
       const { rest } = changedPart(p, text);
       const face = faceOf(source, p, rest);
@@ -212,7 +233,12 @@ export function openParagraphs(
           ? null
           : runsOffPage(at.page, p, layout)
             ? "off the page"
-            : runsOverText(at.reading, p, layout)
+            : runsOverText(
+                  at.reading,
+                  p,
+                  layout,
+                  cleared(source, at.reading, others),
+                )
               ? "over text"
               : null;
         return textEditFromParagraph(

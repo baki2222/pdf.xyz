@@ -53,6 +53,10 @@ export interface ParagraphOutline {
   p: Paragraph<TextRun>;
 }
 
+/** Is the font it is written in known? */
+const isSettled = ({ paragraph }: RetypedText) =>
+  paragraph.face.kind !== "asking";
+
 /** The words that the export writes, as opposed to those it leaves. */
 export const writtenWords = ({ paragraph: { lines, kept } }: RetypedText) =>
   lines
@@ -84,6 +88,8 @@ export function useParagraphs({
   const [session, setSession] = useState<ParagraphSession | null>(null);
   // A font came: what was laid out without it is laid out again.
   const [facesIn, setFacesIn] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const { objects, editing, pages } = state;
   const wanted = on || objects.some(isParagraph);
   useEffect(() => {
@@ -95,13 +101,17 @@ export function useParagraphs({
           setSession(openParagraphs(styles, () => setFacesIn((n) => n + 1)));
       })
       .catch(() => {
-        if (alive)
-          onNotice("This PDF's paragraphs could not be read. Edit by line.");
+        if (alive) setFailed(true);
       });
     return () => {
       alive = false;
     };
-  }, [wanted, session, loadStyles, onNotice]);
+  }, [wanted, session, loadStyles, attempt]);
+  /** Paragraph was chosen (again): what did not arrive is asked for again. */
+  const retry = useCallback(() => {
+    setFailed(false);
+    setAttempt((n) => n + 1);
+  }, []);
 
   const found = useMemo(() => {
     const out: Record<number, ParagraphOutline[]> = {};
@@ -109,6 +119,8 @@ export function useParagraphs({
     for (const page of near) {
       const source = pages[page]?.source;
       const frame = frames[page];
+      // An inserted page has no text to look through.
+      if (source === null) out[page] = [];
       if (source == null || !runs[page] || !frame) continue;
       out[page] = session.find(source, runs[page]).map((p) => ({
         key: `g${p.runs[0]![0]!.key}`,
@@ -134,6 +146,10 @@ export function useParagraphs({
           id: edit.id,
           page: edit.page,
           frame,
+          others: objects.filter(
+            (o): o is TextEditObject =>
+              o.kind === "textedit" && o.page === edit.page && o.id !== edit.id,
+          ),
         }) as RetypedText;
       return {
         ...edit,
@@ -144,24 +160,35 @@ export function useParagraphs({
         },
       };
     },
-    [session, pages, frames],
+    [session, pages, frames, objects],
   );
 
+  // What was laid out while a font was on its way is laid out again when it
+  // comes, and what is said of the text below follows the other edits: that
+  // text may have been deleted, or be back.
   useEffect(() => {
     if (!session) return;
-    const settled = (e: RetypedText) => e.paragraph.face.kind !== "asking";
-    const edits = objects
-      .filter(isParagraph)
-      .filter((o) => !settled(o))
-      .map((o) => relay(o, o.text))
-      .filter(settled);
+    const edits = objects.filter(isParagraph).flatMap((o) => {
+      const now = relay(o, o.text);
+      return isSettled(now) &&
+        (!isSettled(o) || now.paragraph.warning !== o.paragraph.warning)
+        ? [now]
+        : [];
+    });
     if (edits.length > 0) dispatch({ type: "relaid", edits });
-    if (editing?.laid && isParagraph(editing.laid) && !settled(editing.laid)) {
+  }, [session, facesIn, objects, relay, dispatch]);
+  useEffect(() => {
+    if (!session) return;
+    if (
+      editing?.laid &&
+      isParagraph(editing.laid) &&
+      !isSettled(editing.laid)
+    ) {
       const laid = relay(editing.laid, editing.laid.text);
-      if (settled(laid))
+      if (isSettled(laid))
         dispatch({ type: "editText", text: editing.text, laid });
     }
-  }, [session, facesIn, objects, editing, relay, dispatch]);
+  }, [session, facesIn, editing, relay, dispatch]);
 
   const start = useCallback(
     ({ p, page }: ParagraphOutline) => {
@@ -188,7 +215,12 @@ export function useParagraphs({
       onNotice(null);
       session.warm(source, p);
       const id = newObjectId();
-      const base = session.lay(source, p, text, { id, page, frame });
+      const base = session.lay(source, p, text, {
+        id,
+        page,
+        frame,
+        others: [],
+      });
       dispatch({
         type: "startEdit",
         edit: {
@@ -213,7 +245,7 @@ export function useParagraphs({
     [editing, relay, dispatch],
   );
 
-  return { found, reading: on && !session, start, type, relay };
+  return { found, failed, retry, start, type, relay };
 }
 
 /* ------------------------------ the choice ------------------------------ */
@@ -228,23 +260,40 @@ export function TextUnitChoice({
   unit,
   onUnit,
   count,
+  failed = false,
+  empty = false,
 }: {
   unit: TextUnit;
   onUnit: (unit: TextUnit) => void;
   /** Whole paragraphs on the page in view, or null while they are looked for. */
   count: number | null;
+  /** The code that looks for them did not arrive. */
+  failed?: boolean;
+  /** The page in view was read, and has no text that can be changed. */
+  empty?: boolean;
 }) {
   const hintId = useId();
+  const hint = empty
+    ? "This page has no text to retype."
+    : unit === "line"
+      ? "Tap or click a line to retype it."
+      : failed
+        ? "Paragraphs could not be loaded. Choose Paragraph again to retry, or edit by line."
+        : count === null
+          ? "Looking for paragraphs…"
+          : count === 0
+            ? "No paragraph on this page can be retyped as a whole. You can still retype its lines."
+            : "A solid outline is a whole paragraph: its text wraps when you retype it. A dashed outline is one line.";
   return (
     <div
       data-text-unit=""
-      className="border-line bg-panel rounded-panel flex flex-wrap items-center gap-2 border px-3.5 py-2 text-xs"
+      className="border-line bg-panel rounded-panel flex flex-wrap items-center gap-2 border px-3.5 py-1 text-xs sm:py-2"
     >
       <div
         role="radiogroup"
         aria-label="Edit text by"
         aria-describedby={hintId}
-        className="border-line bg-canvas rounded-ctl inline-flex max-w-full border p-1"
+        className="border-line bg-canvas rounded-ctl inline-flex max-w-full border sm:p-1"
       >
         {UNITS.map(([value, label], at) => (
           <button
@@ -277,13 +326,7 @@ export function TextUnitChoice({
         ))}
       </div>
       <p id={hintId} role="status" className="text-muted min-w-0 flex-1">
-        {unit === "line"
-          ? "Tap or click a line to retype it."
-          : count === null
-            ? "Looking for paragraphs…"
-            : count === 0
-              ? "No paragraph on this page can be retyped as a whole. You can still retype its lines."
-              : "A solid outline is a whole paragraph: its text wraps when you retype it. A dashed outline is one line."}
+        {hint}
       </p>
     </div>
   );
@@ -291,53 +334,63 @@ export function TextUnitChoice({
 
 /* ------------------------------ on the page ------------------------------ */
 
-export function ParagraphOutlines({
-  outlines,
+export function ParagraphOutlineBox({
+  outline,
   scale,
   onStart,
 }: {
-  outlines: readonly ParagraphOutline[];
+  outline: ParagraphOutline;
   scale: number;
   onStart: (outline: ParagraphOutline) => void;
 }) {
-  const [hot, setHot] = useState<string | null>(null);
-  return outlines.map((o) => {
-    const { key, rect, p } = o;
-    // Clear of the letters, which reach the paragraph's own box.
-    const gap = 2 / scale;
-    const leave = () => setHot((k) => (k === key ? null : k));
-    return (
-      <rect
-        key={key}
-        data-paragraph-key={key}
-        role="button"
-        tabIndex={0}
-        aria-label={`Edit paragraph “${p.text.slice(0, 60).trim()}”`}
-        x={rect.x - gap}
-        y={rect.y - gap}
-        width={rect.width + gap * 2}
-        height={rect.height + gap * 2}
-        fill="#2563eb"
-        fillOpacity={hot === key ? 0.1 : 0.03}
-        stroke="#2563eb"
-        strokeOpacity={hot === key ? 1 : 0.7}
-        strokeWidth={(hot === key ? 2 : 1.25) / scale}
-        className="outline-none"
-        style={{ cursor: "text" }}
-        onPointerEnter={() => setHot(key)}
-        onPointerLeave={leave}
-        onFocus={() => setHot(key)}
-        onBlur={leave}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            e.stopPropagation();
-            onStart(o);
-          }
-        }}
-      />
-    );
-  });
+  const [hot, setHot] = useState(false);
+  const { key, rect, p } = outline;
+  // Clear of the letters, which reach the paragraph's own box.
+  const gap = 2 / scale;
+  return (
+    <rect
+      data-paragraph-key={key}
+      role="button"
+      tabIndex={0}
+      aria-label={`Edit paragraph “${p.text.slice(0, 60).trim()}”`}
+      x={rect.x - gap}
+      y={rect.y - gap}
+      width={rect.width + gap * 2}
+      height={rect.height + gap * 2}
+      fill="#2563eb"
+      fillOpacity={hot ? 0.1 : 0.03}
+      stroke="#2563eb"
+      strokeOpacity={hot ? 1 : 0.7}
+      strokeWidth={(hot ? 2 : 1.25) / scale}
+      className="outline-none"
+      style={{ cursor: "text" }}
+      onPointerEnter={() => setHot(true)}
+      onPointerLeave={() => setHot(false)}
+      onFocus={() => setHot(true)}
+      onBlur={() => setHot(false)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          e.stopPropagation();
+          onStart(outline);
+        }
+      }}
+    />
+  );
+}
+
+/**
+ * The lines and the paragraphs of a page in the order it is read in, which is
+ * the order Tab goes in. Until 2026-12-26 every line came before the first
+ * paragraph: 38 stops of a report with a table.
+ */
+export function inReadingOrder(
+  runs: readonly TextRun[],
+  paragraphs: readonly ParagraphOutline[],
+): (TextRun | ParagraphOutline)[] {
+  const at = (o: TextRun | ParagraphOutline) =>
+    "p" in o ? o.p.runs[0]![0]!.index : o.index;
+  return [...runs, ...paragraphs].sort((a, b) => at(a) - at(b));
 }
 
 /** White, or dark behind pale words, which nobody could read on white. */
@@ -386,6 +439,8 @@ export function ParagraphWords({
     kit,
   );
   const pad = Math.max(0.5, obj.size * 0.06);
+  // The last letter may reach past its own width, and past a whole pixel.
+  const after = Math.max(2, obj.size * 0.2);
   return (
     <g transform={turned(obj)}>
       {gone.map(({ width, down }) => (
@@ -394,7 +449,7 @@ export function ParagraphWords({
           data-cover=""
           x={obj.baseX - pad}
           y={obj.baseY + down - obj.size * 0.92 - pad}
-          width={width + pad * 2}
+          width={width + pad + after}
           height={obj.size * 1.14 + pad * 2}
           fill={paperFor(obj.color)}
         />
@@ -460,7 +515,9 @@ const WARNINGS = {
 export function paragraphNote(obj: RetypedText): TextEditNote {
   const { face, kept } = obj.paragraph;
   const above =
-    kept > 0 ? " The lines above your first change stay as they are." : "";
+    kept > 0
+      ? " The lines above the first one that changes stay as they are."
+      : "";
   if (!obj.text.trim())
     return { kind: "deleted", tag: "The paragraph will be deleted", panel: "" };
   switch (face.kind) {
@@ -510,6 +567,8 @@ const MIDDLE_TO_BASE = { helvetica: 0.35, times: 0.34, courier: 0.27 };
 /** The note's room above the box, in pixels. Near the page's top it goes under. */
 const NOTE_PX = 84;
 const NOTE_MIN_PX = 200;
+/** Between the note and the edge of the view, of a page wider than the view. */
+const NOTE_EDGE_PX = 8;
 
 /**
  * Typing over a whole paragraph: a box as wide as the paragraph is, with its
@@ -521,6 +580,7 @@ export function ParagraphBox({
   kit,
   scale,
   pageWidth,
+  viewWidth,
   onChange,
   onDone,
 }: {
@@ -530,6 +590,8 @@ export function ParagraphBox({
   scale: number;
   /** Of the page on screen, in pixels. */
   pageWidth: number;
+  /** Of the view the page scrolls in. */
+  viewWidth: number;
   onChange: (text: string) => void;
   onDone: () => void;
 }) {
@@ -574,7 +636,11 @@ export function ParagraphBox({
   const left = Math.min(...corners.map((c) => c.x));
   const top = Math.min(...corners.map((c) => c.y));
   const bottom = Math.max(...corners.map((c) => c.y));
-  const noteWidth = Math.min(Math.max(wide, NOTE_MIN_PX), pageWidth);
+  const noteWidth = Math.min(
+    Math.max(wide, NOTE_MIN_PX),
+    pageWidth,
+    viewWidth - 2 * NOTE_EDGE_PX,
+  );
   const note = paragraphNote(obj);
 
   /** Finished by a key: the keyboard goes on from the edited paragraph. */
@@ -638,27 +704,37 @@ export function ParagraphBox({
           }}
         />
       </div>
+      {/* As wide as the page, so that the note stays in the view when a page
+          wider than it is scrolled sideways. */}
       <div
-        data-paragraph-note=""
-        className="border-line bg-panel text-fg rounded-tag pointer-events-none absolute flex w-max scroll-my-20 flex-col gap-0.5 border px-2 py-1 text-[11px] leading-snug shadow"
-        ref={noteRef}
-        style={{
-          left: Math.max(0, Math.min(left, pageWidth - noteWidth)),
-          maxWidth: noteWidth,
-          ...(top < NOTE_PX
+        className="pointer-events-none absolute inset-x-0 flex"
+        style={
+          top < NOTE_PX
             ? { top: bottom + 6 }
-            : { top: top - 6, transform: "translateY(-100%)" }),
-        }}
+            : { top: top - 6, transform: "translateY(-100%)" }
+        }
       >
-        <span id={noteId} data-font-note={note.kind}>
-          {note.tag}
-        </span>
-        <span role="status">
-          <Warning warning={warning} />
-        </span>
-        <span id={`${noteId}-help`} className="text-muted">
-          Enter starts a new line. To finish, press Esc or outside the box.
-        </span>
+        <div
+          data-paragraph-note=""
+          className="border-line bg-panel text-fg rounded-tag sticky flex w-max scroll-my-20 flex-col gap-0.5 border px-2 py-1 text-[11px] leading-snug shadow"
+          ref={noteRef}
+          style={{
+            left: NOTE_EDGE_PX,
+            right: NOTE_EDGE_PX,
+            marginLeft: Math.max(0, Math.min(left, pageWidth - noteWidth)),
+            maxWidth: noteWidth,
+          }}
+        >
+          <span role="status" className="flex flex-col gap-0.5">
+            <span id={noteId} data-font-note={note.kind}>
+              {note.tag}
+            </span>
+            <Warning warning={warning} />
+          </span>
+          <span id={`${noteId}-help`} className="text-muted">
+            Enter starts a new line. To finish, press Esc or outside the box.
+          </span>
+        </div>
       </div>
     </>
   );

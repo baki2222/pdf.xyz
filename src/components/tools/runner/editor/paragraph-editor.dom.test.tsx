@@ -63,9 +63,18 @@ afterEach(cleanup);
 const kit = { family: () => "Noto" } as unknown as TextKit;
 
 describe("Line or Paragraph", () => {
-  function Choice({ count = null }: { count?: number | null }) {
+  function Choice({
+    count = null,
+    ...more
+  }: {
+    count?: number | null;
+    failed?: boolean;
+    empty?: boolean;
+  }) {
     const [unit, setUnit] = useState<TextUnit>("line");
-    return <TextUnitChoice unit={unit} onUnit={setUnit} count={count} />;
+    return (
+      <TextUnitChoice unit={unit} onUnit={setUnit} count={count} {...more} />
+    );
   }
 
   it("is one stop for the keyboard, and the arrows choose", () => {
@@ -98,6 +107,27 @@ describe("Line or Paragraph", () => {
     rerender(<Choice count={2} />);
     expect(screen.getByRole("status").textContent).toMatch(/solid outline/);
   });
+
+  it("says when they did not arrive, and when there is nothing to look in", () => {
+    const { rerender } = render(<Choice failed />);
+    const hint = () => screen.getByRole("status").textContent;
+    expect(hint()).toMatch(/^Tap or click a line/);
+    fireEvent.click(screen.getByRole("radio", { name: "Paragraph" }));
+    expect(hint()).toMatch(/could not be loaded.*again/);
+    rerender(<Choice />);
+    expect(hint()).toMatch(/Looking for/);
+    rerender(<Choice empty />);
+    expect(hint()).toMatch(/no text/);
+  });
+
+  it("chosen again, asks again", () => {
+    const onUnit = vi.fn();
+    render(
+      <TextUnitChoice unit="paragraph" onUnit={onUnit} count={null} failed />,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Paragraph" }));
+    expect(onUnit).toHaveBeenCalledWith("paragraph");
+  });
 });
 
 describe("the finished view", () => {
@@ -122,6 +152,11 @@ describe("the finished view", () => {
     expect(covers).toHaveLength(1);
     // Clear of the line above, which the page still shows.
     expect(Number(covers[0]!.getAttribute("y"))).toBeGreaterThan(200);
+    // And past the last letter, which reaches further than its own width.
+    const right =
+      Number(covers[0]!.getAttribute("x")) +
+      Number(covers[0]!.getAttribute("width"));
+    expect(right).toBeGreaterThanOrEqual(20 + 65 + 2);
   });
 });
 
@@ -150,7 +185,7 @@ describe("the note", () => {
 });
 
 describe("the box", () => {
-  const open = (o: RetypedText) => {
+  const open = (o: RetypedText, viewWidth = 400) => {
     const onDone = vi.fn();
     render(
       <ParagraphBox
@@ -159,6 +194,7 @@ describe("the box", () => {
         kit={kit}
         scale={1}
         pageWidth={300}
+        viewWidth={viewWidth}
         onChange={() => {}}
         onDone={onDone}
       />,
@@ -196,13 +232,30 @@ describe("the box", () => {
         "[data-paragraph-note]",
       )!;
       expect(box.parentElement!.contains(note)).toBe(false);
-      expect(note.style.transform).toBe("");
-      expect(parseFloat(note.style.top)).toBeCloseTo(bottom + 6);
+      const place = note.parentElement!.style;
+      expect(place.transform).toBe("");
+      expect(parseFloat(place.top)).toBeCloseTo(bottom + 6);
     },
   );
 
+  it.each([
+    ["substituted", "Helvetica", /Font substituted: Helvetica/],
+    ["refused", "Hebrew", /Can't be written: Hebrew/],
+  ] as const)("says it to a screen reader: %s", (kind, label, words) => {
+    // Until 2026-12-26 only the warnings were live, and the note was not.
+    open(obj("x", { face: { kind, label } }));
+    expect(screen.getByRole("status").textContent).toMatch(words);
+  });
+
+  it("its note is no wider than the view", () => {
+    open(obj("x"), 150);
+    const note = document.querySelector<HTMLElement>("[data-paragraph-note]")!;
+    expect(parseFloat(note.style.maxWidth)).toBeLessThan(150);
+    expect(note.className).toContain("sticky");
+  });
+
   it("has no warning when there is nothing to warn of", () => {
     open(obj("x"));
-    expect(screen.getByRole("status").textContent).toBe("");
+    expect(screen.getByRole("status").textContent).toBe("Own font: Aptos");
   });
 });

@@ -41,8 +41,8 @@ async function open(bytes: Uint8Array, start = START) {
   const session = openParagraphs(styles, () => came());
   const p = session.find(0, runs).find((q) => q.text.startsWith(start))!;
   expect(p).toBeDefined();
-  const lay = (text: string) =>
-    session.lay(0, p, text, { id: "p1", page: 0, frame });
+  const lay = (text: string, others: TextEditObject[] = [], of = p) =>
+    session.lay(0, of, text, { id: "p1", page: 0, frame, others });
   return {
     session,
     p,
@@ -134,6 +134,36 @@ describe("what is said before Apply", () => {
     expect(tight.lay(tight.p.text + LONG).paragraph!.warning).toBe("over text");
     // One more line has room above it.
     expect(tight.lay(`${tight.p.text} Do come.`).paragraph!.warning).toBeNull();
+  });
+
+  it("text that another edit takes away is not run over", async () => {
+    const below = TEXT.map((text, i) => ({
+      text: text.replace("garden", "back"),
+      y: 562 - 14 * i,
+    }));
+    const { session, p, runs, lay } = await open(
+      await plainPage([...TEXT, ...below]),
+    );
+    const other = session
+      .find(0, runs)
+      .find((q) => q.text.startsWith("The back"))!;
+    expect(lay(p.text + LONG).paragraph!.warning).toBe("over text");
+    const over = (text: string) =>
+      lay(p.text + LONG, [lay(text, [], other)]).paragraph!.warning;
+    expect(over("")).toBeNull();
+    // Shorter, its first line is still there. And unchanged, all of it.
+    expect(over("The back gate is shut.")).toBe("over text");
+    expect(over(other.text)).toBe("over text");
+    // A line deleted by itself is gone too; one retyped is not.
+    const lines = (text: string) =>
+      runs.slice(3).map((run): TextEditObject => {
+        const { paragraph: _, ...line } = lay(other.text, [], other);
+        return { ...line, run, original: run.str, text };
+      });
+    expect(lay(p.text + LONG, lines("")).paragraph!.warning).toBeNull();
+    expect(lay(p.text + LONG, lines("New")).paragraph!.warning).toBe(
+      "over text",
+    );
   });
 
   it("off the page is said exactly when Apply refuses", async () => {
