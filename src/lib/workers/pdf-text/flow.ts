@@ -21,13 +21,12 @@
  * the blocks are read in, which rows of the page are table rows, and where
  * inside a block one paragraph ends and the next begins.
  *
- * ORDER. poppler's reading order is followed only where the page gives it
- * nothing better: blocks are ordered by cutting the page along whitespace
- * that runs its full height (a gutter: left group first) or its full width
- * (top group first), recursively, and only a group that cannot be cut keeps
- * poppler's order. poppler cuts ACROSS first — measured, poppler 25.07,
- * `columnHeadingsPdf`: headings aligned across a two-column page came out
- * between the two columns' paragraphs, "Outlook", "Summary", then the left
+ * ORDER. `./page-order` says in which order the blocks are read and which of
+ * them are a label standing on the first line of the paragraph after it (a
+ * clause's number, "Name:"); poppler's own order is followed only where the
+ * page gives nothing better. poppler cuts ACROSS first — measured, poppler
+ * 25.07, `columnHeadingsPdf`: headings aligned across a two-column page came
+ * out between the two columns' paragraphs, "Outlook", "Summary", then the left
  * column's body, so every heading was detached from the text under it.
  *
  * TABLES. The rules, each with its reason:
@@ -173,8 +172,12 @@
  * document contains is a worse failure than keeping one it did not need. A
  * soft hyphen (U+00AD) is only ever a line-break artefact, so it goes.
  *
- * Known limit: a block of short lines with no markers and no gaps — an
- * address on its own — has no line shorter than its widest, and is joined.
+ * Lines that ended where their writer ended them (an address, a verse) are a
+ * paragraph each: `./ended-lines` says when, and what it leaves joined.
+ *
+ * A label and its paragraph are one paragraph of two cells, which PDF to Word
+ * sets with a tab and a hanging indent; a list marker is joined to its item as
+ * the item's own first word, with a space.
  *
  * A paragraph is a list of cells: one cell is a prose paragraph, two or more is
  * a table row. Since #28 slice 2 (2026-11-15) a row of a recognised table also
@@ -190,7 +193,15 @@
  * them; the gap that starts a new segment is measured from a row's LAST line.
  */
 import { atOnce } from "../breathe";
-import type { FlowBlock, FlowLine, FlowPage, PdfFlowLayout } from "./parse";
+import { areEndedLines, lineEnds } from "./ended-lines";
+import {
+  isLevel,
+  lineHeight,
+  lineText,
+  lineWidth,
+  orderBlocks,
+} from "./page-order";
+import type { FlowLine, FlowPage, PdfFlowLayout } from "./parse";
 import {
   chainColumns,
   figureColumns,
@@ -463,10 +474,6 @@ function extent(xs: readonly number[]): [number, number] {
   return [lo, hi];
 }
 
-const lineText = (line: FlowLine) => joinWords(line.words);
-const lineWidth = (line: FlowLine) => line.xMax - line.xMin;
-const lineHeight = (line: FlowLine) => Math.max(1, line.yMax - line.yMin);
-
 /** Every cell of `column` on one left, right or centre edge (rule 3). */
 function sharesAnEdge(column: readonly Cell[], tolerance: number): boolean {
   // A loop, not Math.max(...xs): a column of 10^5 cells overflowed the
@@ -547,65 +554,6 @@ function isTable(
         wrapsInto(l.line, l.next) && !(l.next !== null && held.has(l.next)),
     ),
   );
-}
-
-interface OrderedBlock {
-  block: FlowBlock;
-  /** poppler's position for this block — the order of last resort. */
-  index: number;
-  xMin: number;
-  xMax: number;
-  yMin: number;
-  yMax: number;
-}
-
-/**
- * Split `blocks` wherever nothing spans the whitespace between two of them
- * along one axis — `lo`/`hi` read that axis — in order along it.
- */
-function cut(
-  blocks: readonly OrderedBlock[],
-  lo: (b: OrderedBlock) => number,
-  hi: (b: OrderedBlock) => number,
-): OrderedBlock[][] {
-  const sorted = [...blocks].sort((a, b) => lo(a) - lo(b));
-  const groups: OrderedBlock[][] = [];
-  let reach = -Infinity;
-  for (const block of sorted) {
-    if (groups.length && lo(block) < reach)
-      groups[groups.length - 1]!.push(block);
-    else groups.push([block]);
-    reach = Math.max(reach, hi(block));
-  }
-  return groups;
-}
-
-/** Reading order: gutters first, then whitespace across, then poppler's. */
-function xyCut(blocks: readonly OrderedBlock[]): OrderedBlock[] {
-  if (blocks.length <= 1) return [...blocks];
-  const across = cut(
-    blocks,
-    (b) => b.xMin,
-    (b) => b.xMax,
-  );
-  if (across.length > 1) return across.flatMap(xyCut);
-  const down = cut(
-    blocks,
-    (b) => b.yMin,
-    (b) => b.yMax,
-  );
-  if (down.length > 1) return down.flatMap(xyCut);
-  return [...blocks].sort((a, b) => a.index - b.index);
-}
-
-/** The page's blocks in column-by-column reading order. */
-function readingOrder(blocks: readonly FlowBlock[]): FlowBlock[] {
-  return xyCut(
-    blocks.map((block, index) => {
-      const [x0, y0, x1, y1] = boxOfLines(block.lines);
-      return { block, index, xMin: x0, xMax: x1, yMin: y0, yMax: y1 };
-    }),
-  ).map((b) => b.block);
 }
 
 /** What {@link startsParagraph} knows about the block it reads. */
@@ -747,6 +695,66 @@ export interface PlacedParagraph {
   pieces: FlowPiece[][];
   /** Its Word-table row (#28 slice 2); absent for everything else. */
   row?: FlowTableRow;
+}
+
+/**
+ * Line `i` and the next of a block side by side, with a table's gap between
+ * them, and no other such pair next to them: a job's title and its dates,
+ * which poppler gives as two lines (measured, poppler 22.12, `cv-dates`).
+ */
+function standsBesideNext(
+  lines: readonly FlowLine[],
+  i: number,
+  tableOf: ReadonlyMap<FlowLine, unknown>,
+): boolean {
+  const pair = (k: number) => {
+    const a = lines[k];
+    const b = lines[k + 1];
+    return a !== undefined && b !== undefined && isLevel(a, b);
+  };
+  if (!pair(i) || pair(i - 2) || pair(i - 1) || pair(i + 1) || pair(i + 2))
+    return false;
+  const a = lines[i]!;
+  const b = lines[i + 1]!;
+  return !tableOf.has(b) && b.xMin - a.xMax > CELL_GAP_EMS * lineHeight(a);
+}
+
+/**
+ * `text` with the label that stands before its first line. A list's marker
+ * is the item's own first word, as in a list poppler reads as one line; any
+ * other label is a piece of its own, a tab before the text.
+ */
+function withLabel(
+  label: PlacedParagraph,
+  text: PlacedParagraph,
+): PlacedParagraph {
+  const [a, b] = [label.box, text.box];
+  const box: FlowBox = [
+    Math.min(a[0], b[0]),
+    Math.min(a[1], b[1]),
+    Math.max(a[2], b[2]),
+    Math.max(a[3], b[3]),
+  ];
+  const item = `${label.cells[0]} ${text.cells[0]}`;
+  if (!isListItem(item) || isListItem(text.cells[0]!))
+    return {
+      cells: [...label.cells, ...text.cells],
+      box,
+      pieces: [...label.pieces, ...text.pieces],
+    };
+  const [head, ...rest] = text.pieces[0]!;
+  return {
+    cells: [item, ...text.cells.slice(1)],
+    box,
+    pieces: [
+      [
+        ...label.pieces[0]!,
+        ...(head ? [{ ...head, text: ` ${head.text}` }] : []),
+        ...rest,
+      ],
+      ...text.pieces.slice(1),
+    ],
+  };
 }
 
 /**
@@ -1166,52 +1174,95 @@ function placedPage(
 
   const paragraphs: PlacedParagraph[] = [];
   const emitted = new Set<PlacedParagraph[]>();
-  for (const block of readingOrder(page.blocks)) {
-    const measure = measureBlock(block.lines);
+  const cellsOf = (line: FlowLine) => placed.get(line)!.cells;
+  const measures = new Map<readonly FlowLine[], BlockMeasure>();
+  const measureOf = (lines: readonly FlowLine[]) => {
+    let measure = measures.get(lines);
+    if (!measure) measures.set(lines, (measure = measureBlock(lines)));
+    return measure;
+  };
+  const ends = lineEnds(page.blocks);
+  /** Labels whose text comes next ({@link orderBlocks}). */
+  let labels: PlacedParagraph[] = [];
+  /** A paragraph or a tabbed line, with the labels that stand before it. */
+  const push = (p: PlacedParagraph) => {
+    let joined = p;
+    for (const label of labels.reverse()) joined = withLabel(label, joined);
+    labels = [];
+    paragraphs.push(joined);
+  };
+  /** They stand beside a table's row, or beside nothing. */
+  const pushLabels = () => {
+    for (const label of labels) paragraphs.push(label);
+    labels = [];
+  };
+  const ordered = orderBlocks(page.blocks, {
+    inTable: (line) => tableOf.has(line),
+    startsParagraph: (lines, i) => startsParagraph(lines, i, measureOf(lines)),
+  });
+  for (const { block, limit, beside } of ordered) {
+    const { lines } = block;
+    const measure = measureOf(lines);
+    const paragraphOf = (part: readonly FlowLine[]): PlacedParagraph => ({
+      cells: [joinLines(part.map((l) => cellsOf(l)[0]!.text))],
+      box: boxOfLines(part),
+      pieces: [joinPieces(part.map((l) => cellsOf(l)[0]!.pieces))],
+    });
+    if (
+      beside &&
+      lines.every((l) => cellsOf(l).length === 1 && !tableOf.has(l))
+    ) {
+      labels.push(paragraphOf(lines));
+      continue;
+    }
     let prose: FlowLine[] = [];
     const flush = () => {
-      if (prose.length)
-        paragraphs.push({
-          cells: [joinLines(prose.map((l) => placed.get(l)!.cells[0]!.text))],
-          box: boxOfLines(prose),
-          pieces: [
-            joinPieces(prose.map((l) => placed.get(l)!.cells[0]!.pieces)),
-          ],
-        });
+      if (areEndedLines(prose, ends, limit, lines.length))
+        for (const line of prose) push(paragraphOf([line]));
+      else if (prose.length) push(paragraphOf(prose));
       prose = [];
     };
-    block.lines.forEach((line, i) => {
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]!;
       const table = tableOf.get(line);
       if (table) {
         flush();
+        pushLabels();
         if (!emitted.has(table)) {
           emitted.add(table);
           // A loop, not push(...table): a table of 10^5 rows overflowed the
           // argument list (#28 slice 2, `docx-table-measure.ts spread`).
           for (const row of table) paragraphs.push(row);
         }
-        return;
+        continue;
       }
-      const cells = placed.get(line)!.cells;
+      let row = [line];
+      let cells = cellsOf(line);
+      if (cells.length === 1 && standsBesideNext(lines, i, tableOf)) {
+        i += 1;
+        row = [line, lines[i]!];
+        cells = row.flatMap(cellsOf);
+      }
       if (cells.length > 1) {
-        // A lone wide-gapped line — a header's left and right halves, say — is
-        // kept as one tabbed row rather than run into the prose around it:
-        // still a tabbed paragraph, not a Word table (#28 slice 2): one line
-        // is as likely a header's halves as a row; two such lines in a row
-        // are a run and are judged by isTable.
+        // A lone wide-gapped line — a header's left and right halves, a job's
+        // title and its dates — is kept as one tabbed row rather than run
+        // into the prose around it: still a tabbed paragraph, not a Word
+        // table (#28 slice 2): one line is as likely a header's halves as a
+        // row; two such lines in a row are a run and are judged by isTable.
         flush();
-        paragraphs.push({
+        push({
           cells: cells.map((c) => c.text),
-          box: boxOfLines([line]),
+          box: boxOfLines(row),
           pieces: cells.map((c) => c.pieces),
         });
-        return;
+        continue;
       }
-      if (prose.length && startsParagraph(block.lines, i, measure)) flush();
+      if (prose.length && startsParagraph(lines, i, measure)) flush();
       prose.push(line);
-    });
+    }
     flush();
   }
+  pushLabels();
   return { paragraphs, tablesAsTabs, wrapLines };
 }
 

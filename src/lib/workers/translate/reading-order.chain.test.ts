@@ -25,7 +25,12 @@ import {
   pageTextChunks,
   type ExtractedPdfText,
 } from "@/lib/pdf/text";
-import type { PdfFlowText } from "../pdf-text/flow";
+import {
+  capturedPage,
+  capturedPages,
+  type CapturedPage,
+} from "@/tests/captured-pages";
+import { flowPageText, flowText, type PdfFlowText } from "../pdf-text/flow";
 import { discoverReadingOrderPairs } from "@/tests/reading-order-pairs";
 import { TRANSLATE_MAX_INPUT_CHARS } from "@/lib/jobs/translate-limits";
 import {
@@ -567,4 +572,41 @@ describe("the text-page set cannot change", () => {
     expect(pageTextChunks(out.pages)).toEqual(pageTextChunks(lay.pages));
     expect(tally.flowPages).toBe(2);
   });
+});
+
+/**
+ * Since 2026-12-26 a clause's number, a margin note and a form's label are
+ * read with their text (`../pdf-text/page-order`). Until then the model was
+ * sent "1.1 2.1 3.1", then the title, then clauses without a number.
+ */
+describe("what stands on one line is sent on one line", () => {
+  /** The page as `-layout` prints it: row by row, across. */
+  const printed = (page: CapturedPage) => {
+    const lines = capturedPage(page)
+      .pages[0]!.blocks.flatMap((b) => b.lines)
+      .sort((a, b) => a.yMin - b.yMin || a.xMin - b.xMin);
+    return lines.map((l) => l.words.map((w) => w.text).join(" ")).join("\n");
+  };
+  const { live } = capturedPages();
+
+  it.each(["contract-numbers", "margin-notes", "form-answers", "cv-dates"])(
+    "%s: every paragraph whole and in order, and no page heavier for it",
+    (name) => {
+      const page = live[name]!;
+      const text = printed(page);
+      const send = flowPageText(flowText(capturedPage(page)).pages[0]!);
+      const { blocks, tally } = translatePageBlocks([
+        { pageNumber: 1, text, send },
+      ]);
+      expect(tally).toEqual({
+        flowPages: 1,
+        layoutPages: 0,
+        fellBack: { ink: 0, longer: 0, rtl: 0 },
+      });
+      const [chunk] = planTranslateChunks(blocks, CEILING).chunks;
+      const sent = chunk!.text.split("\n").map((l) => l.replace(/\s+/g, " "));
+      expect(sent.filter((l) => l !== "")).toEqual(page.paragraphs);
+      expect(chunk!.text.length).toBeLessThanOrEqual(text.length);
+    },
+  );
 });
