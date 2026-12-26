@@ -215,7 +215,11 @@ import {
 } from "@/tests/docx-picture-fixtures";
 import { flowStandIn } from "@/tests/poppler-flow-standin";
 import { readDocxBody } from "@/lib/workers/pdf-office-export/docx-read";
-import { SPANNING_TABLE_BBOX, TWO_COLUMN_BBOX } from "@/tests/poppler-samples";
+import {
+  NEWSLETTER_BBOX,
+  SPANNING_TABLE_BBOX,
+  TWO_COLUMN_BBOX,
+} from "@/tests/poppler-samples";
 import { runWorkerHtmlToPdf } from "@/lib/workers/html-render-client";
 import type { FetchLike } from "@/lib/workers/pdf-security-client";
 import { resetUploadedThisSessionForTests } from "@/lib/uploads/session-uploads";
@@ -4297,11 +4301,16 @@ describe("PDF to Word: the sentences about places", () => {
   ];
   /** Served since; whole sentences, each found on a surface below. */
   const HONEST = [
-    "Each paragraph keeps its place where our reader can measure it: the page's margins, its indent, its alignment (left, right, centre or justified), its tab stops and the space above it.",
+    "Each paragraph keeps its place where our reader can measure it: the page's left, right and top margins, its indent, its alignment (left, right, centre or justified), its tab stops and the space above it.",
     "Paragraphs keep their indents and alignment where they can be measured.",
     "Turn PDF text and pictures into editable Word (DOCX) in reading order and Office fonts, with indents and alignment.",
     "Columns printed side by side come one after the other.",
-    "Paragraphs start at the left margin instead on a page whose text was recognised by OCR, on a page of another size than the first, in a PDF whose first page is landscape or larger than Word allows, and in Arabic or Hebrew.",
+    // Until the review of 2026-12-26: "Columns printed side by side come one
+    // after the other, each at its own distance from the edge."; running text
+    // takes the whole width.
+    "Columns of running text printed side by side come one after the other, each over the full width of the text; a short block beside another, such as the right half of a letterhead, keeps its distance from the edge.",
+    "The two ends of one line, such as a job title and its dates, can come out as two lines, and short lines under each other, such as an address, can be joined and broken at other words.",
+    "Paragraphs start at the left margin instead on a page whose text was recognised by OCR, on a page where our reader cannot match most of the words, such as one of turned text, on a page of another size than the first, in a PDF whose first page is landscape or larger than Word allows, and in Arabic or Hebrew.",
   ];
   const denies = (t: string) =>
     Object.values(DENIES_PLACES).some((re) => re.test(t));
@@ -4357,12 +4366,16 @@ describe("PDF to Word: the sentences about places", () => {
       ).toBe(true);
   }, 60_000);
 
-  it("what the page says is not kept is not kept: columns, OCR text, other sizes, a landscape first page", async () => {
+  it("what the page says is not kept is not kept: columns, OCR text, turned text, other sizes, a landscape first page, Hebrew", async () => {
     const fixtures = await import("@/tests/pdf-office-fixtures");
-    const { ocrdScanPdf } = await import("@/tests/docx-picture-fixtures");
-    const exported = async (pdf: Uint8Array) => {
+    const { redactPage, hebrew } = await import("@/tests/redact-page");
+    const { flowText } = await import("../workers/pdf-text/flow");
+    const { parseBboxFlow } = await import("../workers/pdf-text/parse");
+    const exported = async (pdf: Uint8Array, bbox?: string) => {
       const run = await runPdfOfficeExport(PDF_TO_WORD_TOOL, pdf, {
-        extractFlow: flowStandIn,
+        extractFlow: bbox
+          ? async () => flowText(parseBboxFlow(bbox))
+          : flowStandIn,
         scanPages: scanPdfPages,
       });
       if (!run.ok) throw new Error(run.message);
@@ -4398,7 +4411,43 @@ describe("PDF to Word: the sentences about places", () => {
     expect(mixed.slice(mixed.indexOf("page 2"))).not.toMatch(PLACES);
     expect(await exported(await page([[842, 595]]))).not.toMatch(PLACES);
     expect(await exported(await page([[1700, 1800]]))).not.toMatch(PLACES);
-    expect(await exported((await ocrdScanPdf()).pdf)).not.toMatch(PLACES);
+
+    // One page each way: seen it has its places, and an OCR layer (the same
+    // words, invisible), turned text and Hebrew have none. The page with an
+    // OCR layer that stood here until the review of 2026-12-26 had all its
+    // lines at the edge, where a place cannot be told from none.
+    const drawn = (
+      font: string,
+      mode: number,
+      matrix: string,
+      at: number[][],
+    ) =>
+      redactPage(
+        at
+          .map(
+            ([x, y], k) =>
+              `BT /${font} 11 Tf ${mode} Tr ${matrix} ${x} ${y} Tm (${["abcd dcba", "dcba abcd"][k]}) Tj ET`,
+          )
+          .join("\n"),
+        { size: [595, 842], resources: hebrew },
+      );
+    const apart = [
+      [60, 700],
+      [220, 640],
+    ];
+    const seen = await exported(await drawn("F", 0, "1 0 0 1", apart));
+    expect(seen).toMatch(/<w:ind w:left="3200"\/>/);
+    const without = {
+      ocr: await drawn("F", 3, "1 0 0 1", apart),
+      turned: await drawn("F", 0, "0 1 -1 0", apart),
+      hebrew: await drawn("H", 0, "1 0 0 1", apart),
+    };
+    for (const [name, pdf] of Object.entries(without)) {
+      const xml = await exported(pdf);
+      expect(xml, name).toMatch(/<w:t [^>]*>[^<]{4}/);
+      expect(xml, name).not.toMatch(/<w:ind\b[^>]*w:left="[1-9]/);
+      expect(xml, name).not.toMatch(/<w:jc w:val="(?:right|center)"/);
+    }
 
     // Side by side: the right column's paragraphs all come after the left's.
     const columns = await exported(await fixtures.columnListsPdf());
@@ -4409,6 +4458,34 @@ describe("PDF to Word: the sentences about places", () => {
     expect(firstRight).toBeGreaterThan(0);
     expect(indents.slice(0, firstRight).every((x) => x < 2000)).toBe(true);
     expect(columns).not.toMatch(/<w:cols\b/);
+
+    // Running text in columns: every paragraph over the whole width, on the
+    // boxes poppler gave for two pages.
+    for (const [pdf, bbox, right] of [
+      [await fixtures.twoColumnReportPdf(), TWO_COLUMN_BBOX, 1],
+      [await fixtures.newsletterPdf(), NEWSLETTER_BBOX, 3],
+    ] as const) {
+      const xml = await exported(pdf, bbox);
+      const lefts = [...xml.matchAll(/<w:p>.*?<\/w:p>/g)]
+        .filter((m) => /<w:t /.test(m[0]))
+        .map((m) => Number(/<w:ind w:left="(\d+)"/.exec(m[0])?.[1] ?? 0));
+      expect(lefts.length).toBeGreaterThan(right);
+      expect(new Set(lefts)).toEqual(new Set([0]));
+      // Health: the page has its places.
+      expect(xml).not.toMatch(/<w:pgMar[^>]*w:left="1440"/);
+    }
+    // The right half of a letterhead keeps its distance.
+    const letterhead = await exported(
+      await (
+        await import("@/tests/word-placement-fixtures")
+      ).placedInvoicePdf(),
+    );
+    const half = [...letterhead.matchAll(/<w:p>.*?<\/w:p>/g)]
+      .map((m) => m[0])
+      .find((p) => p.includes("INVOICE"))!;
+    expect(half).toMatch(
+      /<w:tab w:val="right" w:pos="10\d{3}"\/>|<w:jc w:val="right"\/>/,
+    );
   }, 60_000);
 });
 

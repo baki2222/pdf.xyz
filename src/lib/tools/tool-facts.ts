@@ -1873,7 +1873,7 @@ export const PDF_TO_WORD_TABLES_QUESTION =
  * worker rolled back past that key makes it false.
  */
 export const PDF_TO_WORD_PLACES =
-  "Each paragraph keeps its place where our reader can measure it: the page's margins, its indent, its alignment (left, right, centre or justified), its tab stops and the space above it.";
+  "Each paragraph keeps its place where our reader can measure it: the page's left, right and top margins, its indent, its alignment (left, right, centre or justified), its tab stops and the space above it.";
 
 /**
  * Audit wave 2 pdf-to-word#2 (2026-11-28): the tables WITHOUT a column of
