@@ -18,8 +18,9 @@ import { getToolBySlug, tools } from "@/lib/tools";
  *    that no OTHER tool's runner loads: the shared kits are not this
  *    tool's words, a helper only this builder loads is (review round 7:
  *    the set was a filename pattern, so `find-fields-hint.tsx` was unseen);
- *  - every OTHER tool's content, FAQ or fact sentence that names Find
- *    fields (a cross-link, such as Fill Forms' "find no fields" answer);
+ *  - every OTHER tool's use case, FAQ answer or fact that names Find
+ *    fields, whole (a cross-link, such as Fill Forms' "find no fields"
+ *    answer, and since 2026-12-26 Edit PDF's own button);
  *  - every other source file under src/ that names Find fields, for the
  *    sentences that name it (a file nothing imports yet, a guide that does
  *    not list the slug).
@@ -40,6 +41,27 @@ export function strings(value: unknown, out: string[] = []): string[] {
   else if (Array.isArray(value)) for (const v of value) strings(v, out);
   else if (value && typeof value === "object")
     for (const v of Object.values(value)) strings(v, out);
+  return out;
+}
+
+/**
+ * The texts that stand with the name: an object (a use case, a question and
+ * its answer) that has {@link NAMES_IT} in one of its texts gives all of
+ * them, WHOLE. Until 2026-12-26 only the sentence with the name was read, so
+ * of Edit PDF's paragraph about the button six sentences were judged by no
+ * rule, and "It finds every blank on the form" passed there.
+ */
+export function namedTexts(value: unknown, out: string[] = []): string[] {
+  if (typeof value === "string") {
+    if (NAMES_IT.test(value)) out.push(value);
+  } else if (Array.isArray(value)) {
+    for (const v of value) namedTexts(v, out);
+  } else if (value && typeof value === "object") {
+    const all = Object.values(value);
+    const own = all.filter((v): v is string => typeof v === "string");
+    if (own.some((s) => NAMES_IT.test(s))) out.push(...own);
+    for (const v of all) if (typeof v !== "string") namedTexts(v, out);
+  }
   return out;
 }
 
@@ -269,14 +291,12 @@ export function createFormsCorpus(
   add("catalog", [tool.tagline, tool.description]);
   add("faq", strings([toolFaq(tool), modeFaq(tool), toolFacts(SLUG)]));
   for (const other of tools.filter((t) => t.slug !== SLUG)) {
-    const said = strings([
+    const said = namedTexts([
       getToolContent(other.slug),
       toolFaq(other),
       modeFaq(other),
       toolFacts(other.slug),
-    ])
-      .flatMap(sentences)
-      .filter((s) => NAMES_IT.test(s));
+    ]);
     add(`faq ${other.slug}`, said);
   }
   for (const guide of guides.filter((g) => g.tools.includes(SLUG)))

@@ -597,6 +597,7 @@ describe("rule tables", () => {
       MIN_FIELD_W: 24,
       RULE_MIN_LEN: 36,
       RULE_MAX_DY: 0.5,
+      SAME_Y: 0.001,
       RULE_MAX_WIDTH: 2,
       RULE_MERGE_GAP: 1,
       LABEL_LEFT_GAP_RULE: 36,
@@ -3978,11 +3979,18 @@ describe("table-cell: a two-column table of labels and empty cells", () => {
     expect(props(table({ segs: [hseg(200, 380, 564)] }))).toEqual([]);
   });
 
-  it("the middle plumb line must run the whole height of the grid", () => {
-    const short = table({
-      plumbs: [vseg(72, 504, 600), vseg(180, 528, 600), vseg(400, 504, 600)],
-    });
-    expect(props(short)).toEqual([]);
+  // INVERTED on 2026-12-26. This read "the middle plumb line must run the
+  // whole height of the grid" and asserted no proposal: a table whose cells
+  // are joined in some rows is now read row by row (form-detect-tables.test.ts,
+  // "joined cells"), so the last row here is one wide cell and the rest a form.
+  // A middle line that ends INSIDE a row still leaves it no table.
+  it("a middle plumb line that stops at a rule leaves one wide cell; inside a row, no table", () => {
+    const to = (y: number) =>
+      table({
+        plumbs: [vseg(72, 504, 600), vseg(180, y, 600), vseg(400, 504, 600)],
+      });
+    expect(cells(to(528))).toEqual(["Name", "Address", "Telephone"]);
+    expect(props(to(516))).toEqual([]);
   });
 
   it("plumb lines drawn cell by cell (one piece a row) are one line", () => {

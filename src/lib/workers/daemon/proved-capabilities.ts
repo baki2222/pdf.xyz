@@ -89,6 +89,7 @@ import {
   provesDocxTextTablesLoose,
   provesDocxTypefaces,
   provesPptxCommonSlideSize,
+  provesPptxNativeShapes,
   provesPptxParagraphsAndLinks,
   provesPptxPictures,
   provesPptxPresentationChain,
@@ -310,6 +311,13 @@ export const PROVED_CAPABILITIES = defineProvers({
   pptxParagraphsAndLinks: {
     prove: (env) =>
       provesPptxParagraphsAndLinks(isolatedPdfOfficeExportDeps(env)),
+    parse: bool,
+  },
+  // PDF to PowerPoint's shapes: a page with a box, a line and a gradient, and
+  // a page of one colour, through the executor on the image's own extractor and page
+  // reader.
+  pptxNativeShapes: {
+    prove: (env) => provesPptxNativeShapes(isolatedPdfOfficeExportDeps(env)),
     parse: bool,
   },
   // Audit wave 2 translate-pdf#5: the page-map probe's two arms with no

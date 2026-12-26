@@ -39,6 +39,7 @@ import { TABLE_PREVIEW_CHUNK } from "@/components/tools/table-extract-preview";
 import { REQUEST_FIELD_EDITOR_CHUNK } from "@/components/tools/request-field-editor";
 import { CREATE_FORMS_PREVIEW_CHUNK } from "@/components/tools/runner/create-forms-preview";
 import { CREATE_FORMS_DETECT_CHUNK } from "@/components/tools/runner/create-forms-detect";
+import { FIND_FIELDS_CHUNK } from "@/components/tools/runner/editor/find-fields";
 import { PAGE_STAMP_PREVIEW_CHUNK } from "@/components/tools/runner/page-stamp-preview";
 import { HEADER_FOOTER_PREVIEW_CHUNK } from "@/components/tools/runner/header-footer-preview";
 import { OVERLAY_PREVIEW_CHUNK } from "@/components/tools/runner/overlay-preview";
@@ -454,6 +455,15 @@ const OUR_LAZY: LazyLibrary[] = [
     what: "Create Fillable Forms' Find fields",
     marker: CREATE_FORMS_DETECT_CHUNK,
     why: "fetched when Find fields is pressed on Create Fillable Forms; a visit that never presses it never downloads it",
+    allowedAtLoad: {},
+  },
+  // Edit PDF's Find fields (audit edit-pdf#5, 2026-12-26): its panel, its
+  // outlines and its words. The finder is the one above, in a chunk both
+  // panels ask for beside their own.
+  {
+    what: "Edit PDF's Find fields",
+    marker: FIND_FIELDS_CHUNK,
+    why: "fetched when Find fields is pressed in the editor; a visit that never presses it never downloads it",
     allowedAtLoad: {},
   },
   // Lane w2's previews and one copy per name (audits header-footer#6,
@@ -1177,8 +1187,13 @@ describe("no tool page loads a table of every tool", () => {
  * E:/pdf.xyz-worktrees/w10-small), after its search words were cut from five
  * phrases to three. The new bound leaves 60 B over this reading. Not measured
  * on CI.
+ *
+ * LOWERED on 2026-12-26, 35.54 -> 35.26 KB (36,393 -> 36,106 B): 18 search
+ * titles nothing read are gone from the catalogue. The eight counted chunks
+ * read 36,049 B on this machine (fresh .next, E:/pdf.xyz-worktrees/w11-design).
+ * The new bound leaves 57 B over this reading. Not measured on CI.
  */
-const TICKET_FETCH_GZ_KB = 35.54;
+const TICKET_FETCH_GZ_KB = 35.26;
 
 describe("the ticket's on-demand fetch is bounded", () => {
   const built = existsSync(path.join(NEXT_DIR, "server", "app"));
@@ -1725,8 +1740,30 @@ describe("Compare PDF's redline is a chunk of its own", () => {
  * (the latest measurement plus 5%), and the next change of any size would
  * trip it for no reason. The bound is 30,358 B + 5% = 31.1. The chunk still
  * loads only when someone presses Find fields; first load is unchanged.
+ *
+ * Edit PDF has the finder too since 2026-12-26 (audit edit-pdf#5), so
+ * webpack keeps it in a chunk of its own that both panels ask for, and the
+ * press here fetches two chunks at once: 4,922 + 26,643 = 31,565 B gz
+ * (30.83 KB), 743 B over the one chunk it was (30,822 B): two files
+ * compress worse than one, and the finder now answers about signature lines
+ * and turned pages, which only the editor asks. Inside the bound, so the
+ * bound stays.
+ *
+ * RAISED the same evening, 31.1 -> 33.4 KB: the finder reads Word's form
+ * tables of four and six columns, tables with a 1.5 pt border and labels on
+ * two lines, and leaves colour keys alone. 26,651 -> 27,615 B; the press
+ * fetches 4,922 + 27,615 = 32,537 B gz (31.77 KB), plus 5%, the rule above.
+ * First load is unchanged.
  */
-const FIND_FIELDS_FETCH_GZ_KB = 31.1;
+const FIND_FIELDS_FETCH_GZ_KB = 33.4;
+/**
+ * Edit PDF's press, measured 2026-12-26: its panel 5,251 B and the finder
+ * 26,643 B, 31,894 B gz (31.15 KB), plus 5%. After its review, the same day:
+ * 5,752 + 26,651 = 32,403 B gz (31.64 KB), inside it. RAISED that evening,
+ * 32.7 -> 34.2 KB, with the bound above and for the same finder: 5,752 +
+ * 27,615 = 33,367 B gz (32.58 KB), plus 5%.
+ */
+const EDITOR_FIND_FIELDS_FETCH_GZ_KB = 34.2;
 /*
  * HISTORY (review rounds 7 and 8, 2026-11-19). Round 7 added a bound here
  * for the press on a page whose preview chunk never arrived: every chunk
@@ -1738,8 +1775,8 @@ const FIND_FIELDS_FETCH_GZ_KB = 31.1;
  * counted a chunk the press never fetched and, one hop deep, missed what
  * that chunk loads in turn: wrong both ways (house rule 4). That case is
  * now held where it happens, in e2e/create-forms-detect.spec.ts ("with the
- * preview's chunk refused, the press fetches the finder's chunk and nothing
- * else"), and the finder's chunk is the one the bound below measures.
+ * preview's chunk refused, the press fetches the panel and the finder, at
+ * once, and nothing else"), and those are what the bound below measures.
  */
 
 describe("Create Fillable Forms' Find fields is a chunk of its own", () => {
@@ -1787,6 +1824,56 @@ describe("Create Fillable Forms' Find fields is a chunk of its own", () => {
       fetch.gz,
       `Find fields' fetch is ${fetch.gz.toFixed(2)} KB gz over ${fetch.counted.map((f) => path.basename(f)).join(", ")}`,
     ).toBeLessThanOrEqual(FIND_FIELDS_FETCH_GZ_KB);
+  });
+});
+
+describe("Edit PDF's Find fields is a chunk of its own", () => {
+  const built = existsSync(path.join(NEXT_DIR, "server", "app"));
+  const PAGE = "tools/edit-pdf.html";
+  /** A rule's own name: only the finder's code holds it. */
+  const RULES = "full-width-divider";
+
+  it("only the editor loads it, and both tools ask for one finder beside their panel", () => {
+    if (!built) return;
+    const all = walkJs(CHUNKS_DIR);
+    const idOf = (f: string) => /^(\d+)[-.]/.exec(path.basename(f))?.[1];
+    const only = (marker: string) => {
+      const found = all.filter((f) => read(f).includes(marker));
+      expect(found, `exactly one chunk carries ${marker}`).toHaveLength(1);
+      return found[0]!;
+    };
+    const editor = only("data-wysiwyg-editor");
+    const finder = only(RULES);
+    const panels = [FIND_FIELDS_CHUNK, CREATE_FORMS_DETECT_CHUNK].map(only);
+    // Four files: neither panel carries the finder, nor the editor either.
+    expect(new Set([editor, finder, ...panels]).size).toBe(4);
+    const importers = all.filter((f) =>
+      loadersOf([f]).some((ids) => ids.includes(idOf(panels[0]!)!)),
+    );
+    expect(importers.map((f) => path.basename(f))).toEqual([
+      path.basename(editor),
+    ]);
+    // Asked for in one go: a chain of two would cost a second round trip.
+    // The rules can be there and the reader not, so a panel that fetches
+    // anything of its own is the chain too.
+    expect(loadersOf(panels)).toEqual([]);
+    for (const panel of panels)
+      expect(
+        loadersOf(all)
+          .filter((ids) => ids.includes(idOf(panel)!))
+          .map((ids) => ids.includes(idOf(finder)!)),
+        path.basename(panel),
+      ).toEqual([true]);
+  });
+
+  it(`pressing it fetches at most ${EDITOR_FIND_FIELDS_FETCH_GZ_KB} KB gz`, () => {
+    if (!built) return;
+    const fetch = onDemandFetch(FIND_FIELDS_CHUNK, PAGE);
+    expect(fetch.counted).toHaveLength(2);
+    expect(
+      fetch.gz,
+      `Find fields' fetch is ${fetch.gz.toFixed(2)} KB gz over ${fetch.counted.map((f) => path.basename(f)).join(", ")}`,
+    ).toBeLessThanOrEqual(EDITOR_FIND_FIELDS_FETCH_GZ_KB);
   });
 });
 

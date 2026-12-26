@@ -96,6 +96,7 @@ export function emptyCapabilities(): HeartbeatCapabilities {
     translateZipPageHeadings: false,
     pptxCommonSlideSize: false,
     pptxParagraphsAndLinks: false,
+    pptxNativeShapes: false,
     sheetPageSetupAnyFormat: false,
     htmlAdBlock: false,
     protectLowPrint: false,

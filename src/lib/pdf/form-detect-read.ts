@@ -90,6 +90,12 @@ export interface DetectReport {
   counts: DetectCounts;
   /** Every shape passed over and the rule that decided it, in the card frame. */
   excluded: Excluded[];
+  /** Asked for with {@link DetectOptions.signatures}: apart from `pages`. */
+  signatures?: {
+    offered: FieldProposal[];
+    /** Lines the signature rule passed over that have a field or card on them. */
+    taken: Excluded[];
+  };
 }
 
 /** The part of pdf.js the reader uses. */
@@ -105,6 +111,21 @@ export interface DetectOptions {
   /** Cards already in the builder, in the card frame. */
   drafts?: readonly Placement[];
   disable?: ReadonlySet<ExclusionRuleId>;
+  /**
+   * Edit PDF: the quarter turn a visitor gave this page (1-based, clockwise,
+   * added to its /Rotate). The page is then read as it shows now, and every
+   * result is in that frame. Without it the file's own /Rotate stands. Null
+   * is a page the visitor deleted: it is not read, not reported, and takes
+   * no share of the page and field limits.
+   */
+  turn?: (page: number) => 0 | 90 | 180 | 270 | null;
+  /**
+   * Edit PDF, which has signature fields: is this the label of a line to sign
+   * on? A page that passed over a signature line is then judged once more
+   * without that rule, and what is new there, a text field, and named so is
+   * handed back in `signatures`. Nothing else in the report changes.
+   */
+  signatures?: (label: string | null) => boolean;
   /** pdf.js loader; tests pass the legacy build. */
   loadReader?: () => Promise<PdfjsLike>;
 }
@@ -346,6 +367,17 @@ interface ReadPage {
   turned: number;
 }
 
+/** A proposal on whole points, both edges rounded, and the key that names it. */
+function wholePoints(p: FieldProposal): FieldProposal {
+  const b: Box = p;
+  const x = Math.round(b.x);
+  const y = Math.round(b.y);
+  const width = Math.round(b.x + b.width) - x;
+  const height = Math.round(b.y + b.height) - y;
+  const key = `${p.page}:${p.rule}:${x}:${y}`;
+  return { ...p, key, x, y, width, height };
+}
+
 const macrotask = () => new Promise<void>((r) => setTimeout(r, 0));
 
 function abortError(): Error {
@@ -428,13 +460,19 @@ export async function detectFormFields(
   const pages: PageOutcome[] = [];
   const counts = emptyCounts();
   const excluded: Excluded[] = [];
+  const signatures: NonNullable<DetectReport["signatures"]> = {
+    offered: [],
+    taken: [],
+  };
   try {
     const total = guard.pdfjsPageCount(doc.numPages);
-    const toRead = Math.min(total, DETECT.CAPS.pages);
+    const shown: number[] = [];
+    for (let n = 1; n <= total; n++) if (o.turn?.(n) !== null) shown.push(n);
+    const toRead = shown.slice(0, DETECT.CAPS.pages);
     const read: ReadPage[] = [];
     const outcome = new Map<number, PageOutcome>();
 
-    for (let n = 1; n <= toRead; n++) {
+    for (const [done, n] of toRead.entries()) {
       if (o.signal?.aborted) throw abortError();
       let page: Awaited<ReturnType<typeof doc.getPage>> | null = null;
       try {
@@ -447,7 +485,10 @@ export async function detectFormFields(
             : 1;
         // The builder's points are the PDF's default user space: undo
         // pdf.js's /UserUnit scaling of the viewport.
-        const viewport = page.getViewport({ scale: 1 / userUnit });
+        const viewport = page.getViewport({
+          scale: 1 / userUnit,
+          ...(o.turn ? { rotation: (page.rotate + o.turn(n)!) % 360 } : {}),
+        });
         // Everything is classified in the card frame, the page as the
         // reader sees it (crop applied, /Rotate turned): "upright" and
         // "beside" then mean what they mean on screen, and a proposal
@@ -558,7 +599,7 @@ export async function detectFormFields(
       } finally {
         page?.cleanup();
       }
-      o.onPage?.(n, toRead);
+      o.onPage?.(done + 1, toRead.length);
       await macrotask();
     }
 
@@ -581,31 +622,33 @@ export async function detectFormFields(
       }
       // Cards are in the card frame already, as the page is.
       const drafts = (o.drafts ?? []).filter((d) => d.page === r.page);
-      const result = classifyPage(card, {
+      const how = {
         disable: o.disable,
         drafts,
         repeatsAcrossPages: read
           .filter((x) => x.page !== r.page)
           .map((x) => lines.get(x.page)!),
-      });
+      };
+      const result = classifyPage(card, how);
       for (const key of Object.keys(counts) as (keyof DetectCounts)[])
         counts[key] += result.counts[key];
       for (const e of result.excluded) excluded.push(e);
-      let proposals = result.proposals.map((p) => {
-        const b: Box = p;
-        const x = Math.round(b.x);
-        const y = Math.round(b.y);
-        const width = Math.round(b.x + b.width) - x;
-        const height = Math.round(b.y + b.height) - y;
-        return {
-          ...p,
-          key: `${p.page}:${p.rule}:${x}:${y}`,
-          x,
-          y,
-          width,
-          height,
-        };
-      });
+      let proposals = result.proposals.map(wholePoints);
+      const names = o.signatures;
+      if (names && result.excluded.some((e) => e.rule === "signature")) {
+        const known = new Set(proposals.map((p) => p.key));
+        const again = classifyPage(card, {
+          ...how,
+          disable: new Set([...(o.disable ?? []), "signature" as const]),
+        });
+        for (const p of again.proposals.map(wholePoints))
+          if (!known.has(p.key) && p.type === "text" && names(p.label))
+            signatures.offered.push(p);
+        const said = new Set(result.excluded.map((e) => JSON.stringify(e)));
+        for (const e of again.excluded)
+          if (/^existing-/.test(e.rule) && !said.has(JSON.stringify(e)))
+            signatures.taken.push(e);
+      }
       const room = DETECT.CAPS.perRun - runTotal;
       let leftOut = result.counts.capped;
       if (proposals.length > room) {
@@ -636,15 +679,19 @@ export async function detectFormFields(
       );
     }
 
-    for (let n = 1; n <= total; n++) {
-      if (n > toRead) {
-        pages.push({ page: n, outcome: "skipped", reason: "page-cap" });
-      } else pages.push(outcome.get(n)!);
-    }
+    for (const page of shown)
+      pages.push(
+        outcome.get(page) ?? { page, outcome: "skipped", reason: "page-cap" },
+      );
     counts.pagesNotSearched = pages.filter(
       (p) => p.outcome === "skipped",
     ).length;
-    return { pages, counts, excluded };
+    return {
+      pages,
+      counts,
+      excluded,
+      ...(o.signatures ? { signatures } : {}),
+    };
   } finally {
     try {
       doc.cleanup();

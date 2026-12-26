@@ -669,6 +669,19 @@ export interface HeartbeatCapabilities {
    */
   readonly pptxParagraphsAndLinks: boolean;
   /**
+   * This image's PDF to PowerPoint writes plain boxes, ovals and lines as
+   * shapes and a page of one colour as the slide's background
+   * (`native-shapes.ts`, `split-layer.ts`). An older image puts all drawing on
+   * the slide as pictures.
+   *
+   * PROVEN AT START-UP (`pdf-office-export/capability.ts`,
+   * `provesPptxNativeShapes`): a page with a box, a line and a gradient, and
+   * a page of one colour, through the executor's order on
+   * `isolatedPdfOfficeExportDeps(env)` must give one background, one
+   * rectangle, one connector and one picture. The absence parses as `false`.
+   */
+  readonly pptxNativeShapes: boolean;
+  /**
    * This image's Translate PDF writes translation.md and translation.txt
    * with a heading above each passage naming its source pages ("Page 2",
    * or "Pages 1–3" where the page markers did not verify), as the PDF does

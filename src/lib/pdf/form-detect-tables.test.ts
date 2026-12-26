@@ -181,6 +181,8 @@ describe("S5 tables", () => {
       STRIP_MIN_CELLS: 2,
       STRIP_MAX_CELLS: 4,
       TINT_MIN_LUM: 0.75,
+      PAIRS_MAX: 3,
+      TINT_EPS: 0.004,
     });
   });
 
@@ -392,6 +394,562 @@ describe("filled cells propose nothing", () => {
       ["table-cell", "Address"],
       ["table-cell", "Email"],
     ]);
+  });
+
+  // 2026-12-26: Word's other form table, "Employee name | ____ | Employee
+  // number | ____". Until then only a table of exactly two columns was a
+  // label table, and this one got no suggestion at all.
+  describe("a label table of two or three pairs of columns", () => {
+    const PAIRS = [72, 170, 300, 390, 540];
+    const FORM = [
+      ["Employee name", "", "Employee number", ""],
+      ["Department", "", "Manager", ""],
+      ["Date of trip", "", "Place", ""],
+    ];
+    const of = (
+      rows: readonly (readonly string[])[],
+      xs: readonly number[] = PAIRS,
+      more?: Partial<CardPage>,
+    ) => table(xs, rows.length, (r, k) => rows[r]![k] ?? "", { more });
+    const got = (p: CardPage) =>
+      run(p).proposals.map((x) => [x.rule, x.label] as const);
+
+    it("each empty cell is a field in its own cell, named by the label at its left", () => {
+      const { proposals } = run(of(FORM));
+      expect(proposals.map((x) => [x.rule, x.label, x.x, x.y])).toEqual([
+        ["table-cell", "Employee name", 171, 681],
+        ["table-cell", "Employee number", 391, 681],
+        ["table-cell", "Department", 171, 661],
+        ["table-cell", "Manager", 391, 661],
+        ["table-cell", "Date of trip", 171, 641],
+        ["table-cell", "Place", 391, 641],
+      ]);
+      for (const x of proposals)
+        expect([x.width, x.height]).toEqual([x.x === 171 ? 128 : 148, 18]);
+    });
+
+    it("PAIRS_MAX: three pairs are a form, four are not", () => {
+      const xs = (n: number) =>
+        Array.from({ length: n + 1 }, (_, i) => 40 + 64 * i);
+      const rows = (pairs: number) =>
+        [0, 1].map((r) =>
+          Array.from({ length: pairs }, (_, i) => [
+            `Label ${"abcdefgh"[r * pairs + i]!}`,
+            "",
+          ]).flat(),
+        );
+      expect(got(of(rows(3), xs(6)))).toHaveLength(6);
+      expect(got(of(rows(4), xs(8)))).toEqual([]);
+    });
+
+    it("the last row may run out of labels: its blank pair gets no field", () => {
+      const odd = [...FORM.slice(0, 2), ["Remarks", "", "", ""]];
+      expect(got(of(odd)).map(([, l]) => l)).toEqual([
+        "Employee name",
+        "Employee number",
+        "Department",
+        "Manager",
+        "Remarks",
+      ]);
+    });
+
+    it("a blank pair in any other row, or a last row that starts blank, keeps it a table", () => {
+      const gap = [FORM[0]!, ["Department", "", "", ""], FORM[2]!];
+      const late = [...FORM.slice(0, 2), ["", "", "Place", ""]];
+      const blank = [...FORM.slice(0, 2), ["", "", "", ""]];
+      for (const rows of [gap, late, blank]) expect(got(of(rows))).toEqual([]);
+      // Of three pairs, the labels may stop but not skip one.
+      const three = (last: string[]) =>
+        got(
+          of(
+            [["A", "", "B", "", "C", ""], ["D", "", "E", "", "F", ""], last],
+            [40, 100, 180, 240, 320, 380, 460],
+          ),
+        );
+      expect(three(["G", "", "", "", "", ""])).toHaveLength(7);
+      expect(three(["G", "", "", "", "H", ""])).toEqual([]);
+      // One full row above a short one is too little to show the pairs.
+      expect(got(of([FORM[0]!, ["Remarks", "", "", ""]]))).toEqual([]);
+    });
+
+    it("one answer already there makes it data: no field", () => {
+      for (const [r, k] of [
+        [1, 1],
+        [2, 3],
+      ] as const) {
+        const rows = FORM.map((row) => [...row]);
+        rows[r]![k] = "Lisbon";
+        expect(got(of(rows)), `${r},${k}`).toEqual([]);
+      }
+    });
+
+    it("a label needs a letter: a card of numbers is no form", () => {
+      const card = [
+        ["1", "", "2", ""],
+        ["3", "", "4", ""],
+      ];
+      expect(got(of(card))).toEqual([]);
+    });
+
+    it("an answer column narrower than an entry box is a gutter", () => {
+      const at = (w: number) => [72, 170, 170 + w, 390, 540];
+      expect(got(of(FORM, at(40)))).toHaveLength(6);
+      expect(got(of(FORM, at(39)))).toEqual([]);
+    });
+
+    it("paint in an answer cell, or a dark fill over it, keeps it a table", () => {
+      const fill = (lum: number, x0: number, x1: number): CardRect => ({
+        ...rect(x0, 660, x1 - x0, 20),
+        stroked: false,
+        filled: true,
+        lum,
+      });
+      expect(got(of(FORM, PAIRS, { rects: [fill(0.2, 170, 300)] }))).toEqual(
+        [],
+      );
+      expect(got(of(FORM, PAIRS, { rects: [fill(0.2, 180, 240)] }))).toEqual(
+        [],
+      );
+      // Control: the label cells' light shading is behind the form.
+      expect(
+        got(of(FORM, PAIRS, { rects: [fill(0.9, 72, 170)] })),
+      ).toHaveLength(6);
+    });
+
+    // A colour key's swatches, a heat map and a chart's light bars have no
+    // text in them either: the colour is the answer.
+    it("answer cells of different light tints are a colour key, not blanks", () => {
+      const cells = (lum: (r: number, k: number) => number | null) =>
+        [0, 1, 2].flatMap((r) =>
+          [0, 1, 2, 3].flatMap((k) => {
+            const l = lum(r, k);
+            if (l === null) return [];
+            const [x0, x1] = [PAIRS[k]!, PAIRS[k + 1]!];
+            return [
+              {
+                ...rect(x0, 680 - 20 * r, x1 - x0, 20),
+                stroked: false,
+                filled: true,
+                lum: l,
+              },
+            ];
+          }),
+        );
+      const n = (lum: Parameters<typeof cells>[0]) =>
+        got(of(FORM, PAIRS, { rects: cells(lum) })).length;
+      const answer = (k: number) => k % 2 === 1;
+      expect(
+        n((r, k) => (answer(k) ? 0.8 + 0.02 * r : null)),
+        "key",
+      ).toBe(0);
+      expect(
+        n((r, k) => (r === 1 && k === 3 ? 0.9 : null)),
+        "a bar",
+      ).toBe(0);
+      expect(
+        n((r, k) => (r === 1 && k === 3 ? 0.905 : 0.9)),
+        "TINT_EPS",
+      ).toBe(0);
+      expect(
+        n((r, k) => (r === 1 && k === 3 ? 0.903 : 0.9)),
+        "TINT_EPS",
+      ).toBe(6);
+      // Controls: every answer tinted alike, and every second row shaded.
+      expect(
+        n((_, k) => (answer(k) ? 0.9 : null)),
+        "entry boxes",
+      ).toBe(6);
+      expect(
+        n((r) => (r % 2 ? 0.9 : null)),
+        "zebra",
+      ).toBe(6);
+      // The fill on top is the one that shows.
+      const under = cells((r, k) => (answer(k) ? 0.8 + 0.02 * r : null));
+      const over = cells((_, k) => (answer(k) ? 0.9 : null));
+      const both = (rects: CardRect[]) =>
+        got(of(FORM, PAIRS, { rects })).length;
+      expect(both([...under, ...over])).toBe(6);
+      expect(both([...over, ...under])).toBe(0);
+    });
+
+    it("a label on two lines is read, but two plain rows must make the table", () => {
+      const two = (rows: readonly (readonly string[])[], y: number) => {
+        const p = of(rows);
+        return { ...p, text: [...p.text, txt("(day)", 75, y, { size: 6 })] };
+      };
+      // "Date of trip" sits at 645, in the last row.
+      expect(got(two(FORM, 641)).map(([, l]) => l)).toEqual([
+        "Employee name",
+        "Employee number",
+        "Department",
+        "Manager",
+        "Date of trip (day)",
+        "Place",
+      ]);
+      // Two rows, one of them with the long label: too little to show it.
+      expect(got(of(FORM.slice(0, 2)))).toHaveLength(4);
+      expect(got(two(FORM.slice(0, 2), 661))).toEqual([]);
+      // Over CELL_LABEL_MAX characters it is a sentence, not a label.
+      const long = of(FORM);
+      long.text.push(txt("x".repeat(28), 75, 641, { width: 60 }));
+      expect(got(long)).toEqual([]);
+      long.text.pop();
+      long.text.push(txt("x".repeat(27), 75, 641, { width: 60 }));
+      expect(got(long)).toHaveLength(6);
+    });
+
+    it("a second label that cannot be read is no blank pair, even in the last row", () => {
+      const rows = [...FORM.slice(0, 2), ["Date of trip", "", "", ""]];
+      expect(got(of(rows))).toHaveLength(5);
+      const p = of(rows);
+      const turned = txt("Place", 310, 645, { upright: false });
+      expect(got({ ...p, text: [...p.text, turned] })).toEqual([]);
+    });
+
+    it("a field clears a heavy or doubled border; a light one keeps the plain inset", () => {
+      const at = (width: number) => {
+        const p = of(FORM);
+        return run({ ...p, segs: p.segs.map((s) => ({ ...s, width })) })
+          .proposals[0]!;
+      };
+      // The widget is drawn half a point wider: 172 - 0.5 clears 170 + 1.
+      expect(at(2)).toMatchObject({ x: 172, y: 682, width: 126, height: 16 });
+      expect(at(0.75)).toMatchObject({ x: 171, y: 681, width: 128 });
+      // A row with no height to spare keeps its field.
+      const low = table(PAIRS, 3, (r, k) => FORM[r]![k] ?? "", { h: 13 });
+      const n = (width: number) =>
+        got({ ...low, segs: low.segs.map((s) => ({ ...s, width })) }).length;
+      expect([n(0.75), n(2)]).toEqual([6, 6]);
+    });
+  });
+
+  // 2026-12-26: Word's joined cells ("Merge Cells"): a title over the form,
+  // a long answer across the rest of a row. No column line runs the whole
+  // height then, so the grid finder saw no grid and nothing was suggested.
+  describe("joined cells: a label table read row by row", () => {
+    /** Rows from 700 down, 20 pt each, every row with its own column lines. */
+    const joined = (
+      rows: readonly { xs: readonly number[]; text: readonly string[] }[],
+      more: Partial<CardPage> = {},
+    ) => {
+      const y = (r: number) => 700 - 20 * r;
+      return pg({
+        segs: [
+          ...Array.from({ length: rows.length + 1 }, (_, r) =>
+            hseg(72, 540, y(r)),
+          ),
+          ...rows.flatMap(({ xs }, r) =>
+            xs.map((x) => vseg(x, y(r + 1), y(r))),
+          ),
+          ...(more.segs ?? []),
+        ],
+        text: rows.flatMap(({ xs, text }, r) =>
+          text.flatMap((s, k) => (s ? [txt(s, xs[k]! + 3, y(r + 1) + 5)] : [])),
+        ),
+        rects: more.rects ?? [],
+      });
+    };
+    const four = (...text: string[]) => ({
+      xs: [72, 170, 300, 390, 540],
+      text,
+    });
+    const two = (...text: string[]) => ({ xs: [72, 170, 540], text });
+    const one = (...text: string[]) => ({ xs: [72, 540], text });
+    const NAMES = four("First name", "", "Last name", "");
+    const CITY = four("City", "", "ZIP code", "");
+    const got = (p: CardPage) =>
+      run(p).proposals.map((x) => [x.rule, x.label, x.x, x.y, x.width]);
+
+    it("a title over it, a section heading in it, and one answer across the row", () => {
+      const p = joined([
+        one("Personal details"),
+        NAMES,
+        two("Address", ""),
+        one("Travel"),
+        CITY,
+      ]);
+      expect(got(p)).toEqual([
+        ["table-cell", "First name", 171, 661, 128],
+        ["table-cell", "Last name", 391, 661, 148],
+        ["table-cell", "Address", 171, 641, 368],
+        ["table-cell", "City", 171, 601, 128],
+        ["table-cell", "ZIP code", 391, 601, 148],
+      ]);
+    });
+
+    it("a title over a table of two columns", () => {
+      const p = joined([
+        one("Personal details"),
+        two("Name", ""),
+        two("Email", ""),
+      ]);
+      expect(got(p).map((x) => x[1])).toEqual(["Name", "Email"]);
+    });
+
+    it("one row that is neither wide nor labels and empty cells keeps it all a table", () => {
+      const got3 = (row: { xs: readonly number[]; text: readonly string[] }) =>
+        got(joined([one("Details"), NAMES, CITY, row, CITY]));
+      for (const [why, row] of Object.entries({
+        "an answer already there": four("Room", "12", "Floor", ""),
+        "a label missing": four("", "", "Floor", ""),
+        "a blank pair, not in the last row": four("Room", "", "", ""),
+        "three cells": { xs: [72, 170, 300, 540], text: ["Room", "", ""] },
+        "a label without a letter": four("1", "", "2", ""),
+        "an answer cell 39 pt wide": { xs: [72, 501, 540], text: ["Room", ""] },
+      }))
+        expect(got3(row), why).toEqual([]);
+      // Controls: the same table with a row that fits.
+      expect(got3(two("Room", ""))).toHaveLength(7);
+      expect(got3({ xs: [72, 500, 540], text: ["Room", ""] })).toHaveLength(7);
+    });
+
+    it("three cells, the third with a label, is no label row", () => {
+      const xs = [72, 170, 300, 540];
+      const p = (text: string[]) =>
+        joined([one("Details"), NAMES, CITY, { xs, text }, CITY]);
+      expect(got(p(["Room", "", "Floor"]))).toEqual([]);
+    });
+
+    it("column lines drawn a hair into the next row are that row's no more", () => {
+      const p = joined([one("Details"), NAMES, two("Address", ""), CITY]);
+      const over = {
+        ...p,
+        segs: p.segs.map((s) =>
+          s.x0 === s.x1 ? { ...s, y0: s.y0 - 0.4, y1: s.y1 + 0.4 } : s,
+        ),
+      };
+      expect(got(over)).toEqual(got(p));
+      expect(got(over)).toHaveLength(5);
+    });
+
+    it("lines standing at the left and the right of it are not its columns", () => {
+      const p = joined([one("Details"), NAMES, CITY]);
+      const beside = (x: number) => ({
+        ...p,
+        segs: [...p.segs, vseg(x, 645, 695)],
+      });
+      expect(got(p)).toHaveLength(4);
+      for (const x of [40, 60, 560, 580])
+        expect(got(beside(x)), String(x)).toEqual(got(p));
+      // Control: the same line inside it is one.
+      expect(got(beside(240))).toEqual([]);
+    });
+
+    it("a rule across part of a row keeps it all a table", () => {
+      const p = joined([one("Details"), NAMES, CITY]);
+      const cut = { ...p, segs: [...p.segs, hseg(300, 540, 652)] };
+      expect(got(cut).filter((x) => x[0] === "table-cell")).toEqual([]);
+    });
+
+    it("a title over a colour key does not make it a form", () => {
+      const p = (lums: number[]) =>
+        joined(
+          [one("Status key"), two("Done", ""), two("Late", ""), two("Due", "")],
+          {
+            rects: lums.map((lum, i) => ({
+              ...rect(170, 660 - 20 * i, 370, 20),
+              stroked: false,
+              filled: true,
+              lum,
+            })),
+          },
+        );
+      expect(got(p([0.9, 0.84, 0.92]))).toEqual([]);
+      expect(got(p([0.9, 0.9, 0.9]))).toHaveLength(3);
+    });
+
+    it("a wide cell to sign in, under a signing cell, is still said to be left out", () => {
+      const p = (last: string) => {
+        const t = joined([
+          one(""), // (with a title, each caption would label the rule under it)
+          NAMES,
+          CITY,
+          two("Signature", ""),
+          one(last),
+          CITY,
+          CITY,
+        ]);
+        // The outer lines in one piece, taller than an entry box: a row's
+        // four sides drawn as a box take no caption.
+        const inner = t.segs.filter((q) => q.x0 !== 72 || q.x1 !== 72);
+        return { ...t, segs: [...inner, vseg(72, 560, 700)] };
+      };
+      // The rule between the two takes the lower cell's words.
+      expect(run(p("Remarks")).counts.signatureLines).toBe(1);
+      expect(run(p("Signed for the school")).counts.signatureLines).toBe(2);
+    });
+
+    it("its last row may run out of labels too", () => {
+      const p = joined([one("Details"), NAMES, CITY, four("Room", "", "", "")]);
+      expect(got(p).map((x) => x[1])).toEqual([
+        "First name",
+        "Last name",
+        "City",
+        "ZIP code",
+        "Room",
+      ]);
+    });
+
+    it("headings alone, or one row of labels under a heading, are no form", () => {
+      expect(got(joined([one("Rules"), NAMES]))).toEqual([]);
+      expect(got(joined([one("Rules"), one("No smoking"), NAMES]))).toEqual([]);
+      expect(got(joined([one("Rules"), NAMES, CITY]))).toHaveLength(4);
+    });
+
+    it("a wide cell is passed over, whatever it holds: a question with its box, room for remarks", () => {
+      const p = joined(
+        [NAMES, one("Do you smoke?"), CITY, one("Remarks"), one("")],
+        { rects: [rect(160, 665, 10, 10)] },
+      );
+      expect(
+        run(p)
+          .proposals.filter((x) => x.rule === "table-cell")
+          .map((x) => x.label),
+      ).toEqual(["First name", "Last name", "City", "ZIP code"]);
+    });
+
+    it("cells joined DOWN a column, a rule stopping short of the side, are not read", () => {
+      const p = joined([NAMES, CITY, two("Address", "")]);
+      const cut = {
+        ...p,
+        segs: p.segs.map((s) =>
+          s.y0 === s.y1 && s.y0 === 680 ? { ...s, x0: 170 } : s,
+        ),
+      };
+      expect(got(p)).toHaveLength(5);
+      expect(got(cut)).toEqual([]);
+    });
+  });
+
+  // The kept side of "strict": one pair of columns reads as it always did.
+  it("a table of two columns takes labels of numbers, and swatches", () => {
+    const p = table([72, 200, 400], 3, (r, k) => (k ? "" : String(r + 1)));
+    expect(run(p).proposals.map((x) => x.label)).toEqual(["1", "2", "3"]);
+    const keyed = {
+      ...p,
+      rects: [0.8, 0.85, 0.9].map((lum, i) => ({
+        ...rect(200, 680 - 20 * i, 200, 20),
+        stroked: false,
+        filled: true,
+        lum,
+      })),
+    };
+    expect(run(keyed).proposals).toHaveLength(3);
+  });
+
+  // Word fills the place where two borders meet as a square dot of its own.
+  // Past 1 pt wide it broke the border over the form into one piece a cell:
+  // no table was found, and a label cell got a field ("Last name").
+  describe("a 1.5 pt border, drawn as bars with a dot where they meet", () => {
+    const W = 1.5;
+    const XS4 = [72, 190, 307, 424, 540];
+    const YS = [616, 642, 668, 694];
+    const bar = (x0: number, y0: number, x1: number, y1: number): CardRect => ({
+      ...rect(x0, y0, x1 - x0, y1 - y0),
+      stroked: false,
+      filled: true,
+    });
+    const LABELS = ["First name", "Last name", "City", "ZIP code", "A", "B"];
+    const CELLS = LABELS.flatMap((l) => [l, ""]);
+    /** `low`: how far a dot reaches under its bars (Word's do, by 0.12). */
+    const bordered = (dots: boolean, words = CELLS, low = 0) =>
+      pg({
+        rects: [
+          ...YS.flatMap((y) =>
+            XS4.slice(1).map((x, k) => bar(XS4[k]! + W, y, x, y + W)),
+          ),
+          ...XS4.flatMap((x) =>
+            YS.slice(1).map((y, i) => bar(x, YS[i]! + W, x + W, y)),
+          ),
+          ...(dots
+            ? YS.flatMap((y) => XS4.map((x) => bar(x, y - low, x + W, y + W)))
+            : []),
+        ],
+        text: words.flatMap((s, i) =>
+          s ? [txt(s, XS4[i % 4]! + 4, 676 - 26 * Math.floor(i / 4))] : [],
+        ),
+      });
+
+    it("is one table, every answer in its own cell", () => {
+      const { proposals } = run(bordered(true));
+      expect(proposals.map((x) => [x.rule, x.label])).toEqual(
+        LABELS.map((l) => ["table-cell", l]),
+      );
+      for (const [i, x] of proposals.entries()) {
+        const x0 = XS4[i % 2 ? 3 : 1]!;
+        expect(x.x - 0.5, x.label!).toBeGreaterThanOrEqual(x0 + W);
+        expect(x.x + x.width + 0.5).toBeLessThanOrEqual(i % 2 ? 540 : 307);
+      }
+    });
+
+    it("a dot reaching a hair under its bars joins them all the same", () => {
+      expect(
+        run(bordered(true, CELLS, 0.12)).proposals.map((x) => x.label),
+      ).toEqual(LABELS);
+    });
+
+    it("the column lines are joined too: a table under heads is read", () => {
+      const heads = ["Item", "Quantity", "Price", "Total"];
+      const { proposals } = run(
+        bordered(true, [...heads, ...Array.from({ length: 8 }, () => "")]),
+      );
+      expect(proposals.map((x) => [x.rule, x.label])).toEqual(
+        [1, 2].flatMap((n) =>
+          heads.map((h) => ["header-cell", `${h} row ${n}`]),
+        ),
+      );
+    });
+
+    it("a dot is not counted twice: a line with thin dots in it keeps its field", () => {
+      const thin = (x0: number, x1: number) => bar(x0, 600, x1, 600.48);
+      // Two dots a hair taller than wide read as plumb lines; four would
+      // make the line a table's (GRID_TOUCHES).
+      const p = pg({
+        rects: [
+          thin(72, 200),
+          bar(200, 600, 200.48, 600.49),
+          thin(200.48, 300),
+          bar(300, 600, 300.48, 600.49),
+          thin(300.48, 400),
+        ],
+        text: [txt("Name:", 40, 601, { width: 25 })],
+      });
+      expect(run(p).proposals.map((x) => x.label)).toEqual(["Name"]);
+    });
+
+    it("the dots alone do that, and a row of dots is no line", () => {
+      // Control: without them the bars stay apart, as gaps drawn on purpose.
+      expect(
+        run(bordered(false)).proposals.filter((x) => x.rule === "table-cell"),
+      ).toEqual([]);
+      const dotted = pg({
+        rects: Array.from({ length: 80 }, (_, i) =>
+          bar(120 + 3 * i, 600, 121.5 + 3 * i, 601.5),
+        ),
+        text: [txt("Name", 90, 602)],
+      });
+      expect(run(dotted).proposals).toEqual([]);
+    });
+  });
+
+  // On a page turned by /Rotate the matrix leaves pieces of one rule a hair
+  // apart in height, so they came out of x order and stayed two rules: the
+  // table was lost and its title's cell got a field.
+  it("pieces of one rule a hair apart in height are one rule, whatever their order", () => {
+    const at = (dy: number) =>
+      pg({
+        segs: [
+          hseg(400, 540, 700 - dy),
+          hseg(72, 200, 700),
+          hseg(200, 400, 700 + dy),
+        ],
+        text: [txt("Name:", 40, 701, { width: 25 })],
+      });
+    for (const dy of [0, 1e-9, 1e-4, -1e-4])
+      expect(
+        run(at(dy)).proposals.map((x) => [x.x, x.width]),
+        String(dy),
+      ).toEqual([[73, 466]]);
   });
 
   it("a square in a cell is not an empty cell", () => {
@@ -1038,9 +1596,10 @@ beforeAll(async () => {
 describe("the S5 corpus, through the real reader", () => {
   it("health: the corpus is the size it was written at, both ways", () => {
     const n = (k: string) => TABLE_CASES.filter((c) => c.kind === k).length;
-    // 8 + 7 written with S5; review round 1 added P86-P89 and N86-N90.
-    expect(n("positive")).toBe(12);
-    expect(n("negative")).toBe(12);
+    // 8 + 7 written with S5; review round 1 added P86-P89 and N86-N90;
+    // P110 and N96 (pairs of columns) added on 2026-12-26.
+    expect(n("positive")).toBe(13);
+    expect(n("negative")).toBe(13);
     expect(RUNS.size).toBe(TABLE_CASES.length);
   });
 
@@ -1144,6 +1703,7 @@ describe("composed chain: detect -> proposal -> Add -> Create form -> pdf.js rea
   const ids = Object.keys(PRINTED_CELLS);
   it("health: the chain runs over every printed case", () => {
     expect(ids.sort()).toEqual([
+      "P110",
       "P78",
       "P79",
       "P80",

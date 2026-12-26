@@ -529,6 +529,14 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "PDF to PowerPoint puts a paragraph's lines in one text box, and keeps web links and the PDF's title and author",
     proves: provenByFlag,
   },
+  pptxNativeShapes: {
+    label: "PDF to PowerPoint's shapes",
+    promise:
+      // Added 2026-12-26. An image that reads false here puts every box and
+      // line on the slide as a picture.
+      "PDF to PowerPoint makes shapes of many plain boxes, lines and circles, and a slide background of a page's one colour",
+    proves: provenByFlag,
+  },
   translateZipPageHeadings: {
     label: "Translate PDF's page headings in the ZIP",
     promise:

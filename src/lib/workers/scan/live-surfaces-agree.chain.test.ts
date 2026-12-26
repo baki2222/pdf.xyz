@@ -269,6 +269,7 @@ function heartbeat(malwareScan: boolean): WorkerHeartbeat {
       translateZipPageHeadings: true,
       pptxCommonSlideSize: true,
       pptxParagraphsAndLinks: true,
+      pptxNativeShapes: true,
       sheetPageSetupAnyFormat: true,
       htmlAdBlock: true,
       protectLowPrint: true,

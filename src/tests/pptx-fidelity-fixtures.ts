@@ -1306,7 +1306,11 @@ export async function bigPhotosPdf(
  * 17 s on one page before layers were capped. The record holds the first
  * three cells' text.
  */
-export async function cellGridPdf(cells: number): Promise<PptxFixture> {
+export async function cellGridPdf(
+  cells: number,
+  /** Dashed borders are drawing PowerPoint's shapes do not carry. */
+  { dashed = false }: { dashed?: boolean } = {},
+): Promise<PptxFixture> {
   const doc = await PDFDocument.create();
   const f = await fonts(doc, ["0123456789"]);
   const cols = Math.ceil(Math.sqrt(cells * 1.5));
@@ -1334,6 +1338,7 @@ export async function cellGridPdf(cells: number): Promise<PptxFixture> {
       height: ch,
       borderColor: rgb(0.2, 0.2, 0.2),
       borderWidth: 1,
+      ...(dashed ? { borderDashArray: [3, 2] } : {}),
     });
     if (k < 3)
       rec.texts.push({
