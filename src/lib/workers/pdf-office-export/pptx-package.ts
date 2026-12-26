@@ -17,7 +17,9 @@
  * as `src/tests/pptx-text-only-2026-10-10.ts`, the fidelity instrument's
  * negative control). Since 2026-10-10 a slide is a list of shapes: pictures
  * (`p:pic`, each its own media part, deduplicated by key) and positioned text
- * boxes (`p:sp`, with each line's font, size and colour). The slide size is
+ * boxes (`p:sp`, with each line's font, size and colour). Since 2026-12-26 plain
+ * drawing is shapes too (`p:sp` with a fill and a border, `p:cxnSp` for a
+ * line), and a page's one-colour background is the slide's. The slide size is
  * the deck's, chosen by the caller (`./deck-from-scan`). Until 2026-12-23
  * every box held one line; since then a box may hold a paragraph that wraps
  * (`PptxTextBox.wrap`), a run or an area may carry a web link (an external
@@ -135,11 +137,39 @@ export interface PptxLinkArea {
   xfrm: Xfrm;
 }
 
-export type PptxShape = PptxPicture | PptxTextBox | PptxLinkArea;
+/** A box, an oval or a line: what a visitor recolours and moves. */
+export interface PptxDrawing {
+  kind: "drawing";
+  name: string;
+  /** A line runs from corner to corner of its box: `flipV` when it rises. */
+  geom: "rect" | "roundRect" | "ellipse" | "line";
+  xfrm: Xfrm;
+  /** `roundRect`: the corners' radius as a share of the short side, 0 to 0.5. */
+  corner?: number;
+  fill: PptxPaint | null;
+  stroke: PptxPen | null;
+}
+export interface PptxPaint {
+  /** "RRGGBB". */
+  color: string;
+  /** 0 to 1. */
+  alpha: number;
+}
+export interface PptxPen extends PptxPaint {
+  /** In points. */
+  width: number;
+  cap: "flat" | "round" | "square";
+  join: "miter" | "round" | "bevel";
+  miterLimit: number;
+}
+
+export type PptxShape = PptxPicture | PptxTextBox | PptxLinkArea | PptxDrawing;
 
 export interface PptxSlide {
   /** Shown in PowerPoint's selection pane as the slide's first shape names. */
   name: string;
+  /** "RRGGBB"; absent, the slide is the theme's white. */
+  background?: string;
   /** Bottom first: the order the page painted them. */
   shapes: readonly PptxShape[];
 }
@@ -220,6 +250,45 @@ function textBoxXml(box: PptxTextBox, id: number, link: LinkRel): string {
 /** Filled, wholly transparent: PowerPoint does not click an unfilled shape. */
 function linkAreaXml(area: PptxLinkArea, id: number, link: LinkRel): string {
   return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${xmlEscape(area.name)}" descr="${xmlEscape(area.href)}"><a:hlinkClick r:id="${link(area.href)}"/></p:cNvPr><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${xfrmXml(area.xfrm)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FFFFFF"><a:alpha val="0"/></a:srgbClr></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr></p:sp>`;
+}
+
+const paintXml = ({ color, alpha }: PptxPaint) =>
+  `<a:solidFill><a:srgbClr val="${color}">${
+    alpha < 0.999 ? `<a:alpha val="${int(alpha * 100_000)}"/>` : ""
+  }</a:srgbClr></a:solidFill>`;
+
+/** `ST_LineWidth`: up to 1584 points. */
+const MAX_LINE_EMU = 20_116_800;
+
+function penXml(pen: PptxPen): string {
+  const width = Math.min(MAX_LINE_EMU, int(pen.width * EMU_PER_POINT));
+  const cap = { flat: "flat", round: "rnd", square: "sq" }[pen.cap];
+  const join =
+    pen.join === "miter"
+      ? `<a:miter lim="${int(Math.min(pen.miterLimit, 1_000) * 100_000)}"/>`
+      : `<a:${pen.join}/>`;
+  return `<a:ln w="${width}" cap="${cap}">${paintXml(pen)}<a:prstDash val="solid"/>${join}</a:ln>`;
+}
+
+function drawingXml(d: PptxDrawing, id: number): string {
+  const corner =
+    d.corner === undefined
+      ? ""
+      : `<a:gd name="adj" fmla="val ${int(Math.min(0.5, d.corner) * 100_000)}"/>`;
+  const line = d.stroke ? penXml(d.stroke) : "<a:ln><a:noFill/></a:ln>";
+  const fill =
+    d.geom === "line" ? "" : d.fill ? paintXml(d.fill) : "<a:noFill/>";
+  const look = `<p:spPr>${xfrmXml(d.xfrm)}<a:prstGeom prst="${d.geom}"><a:avLst>${corner}</a:avLst></a:prstGeom>${fill}${line}</p:spPr>`;
+  const name = `<p:cNvPr id="${id}" name="${xmlEscape(d.name)}"/>`;
+  return d.geom === "line"
+    ? `<p:cxnSp><p:nvCxnSpPr>${name}<p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr>${look}</p:cxnSp>`
+    : `<p:sp><p:nvSpPr>${name}<p:cNvSpPr/><p:nvPr/></p:nvSpPr>${look}</p:sp>`;
+}
+
+function backgroundXml(color: string | undefined): string {
+  return color
+    ? `<p:bg><p:bgPr>${paintXml({ color, alpha: 1 })}<a:effectLst/></p:bgPr></p:bg>`
+    : "";
 }
 
 function pictureXml(pic: PptxPicture, id: number, rel: string): string {
@@ -419,6 +488,7 @@ export async function pptxPackage(deck: PptxDeck): Promise<Uint8Array> {
         id += 1;
         if (shape.kind === "text") return textBoxXml(shape, id, link);
         if (shape.kind === "link") return linkAreaXml(shape, id, link);
+        if (shape.kind === "drawing") return drawingXml(shape, id);
         let rel = relFor.get(shape.media.key);
         if (!rel) {
           rel = `rId${rels.length + 1}`;
@@ -434,7 +504,7 @@ export async function pptxPackage(deck: PptxDeck): Promise<Uint8Array> {
       .join("");
     zip.file(
       `ppt/slides/slide${k}.xml`,
-      `${XML_DECL}<p:sld ${NS}><p:cSld name="${xmlEscape(slide.name)}"><p:spTree>${groupProperties()}${shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`,
+      `${XML_DECL}<p:sld ${NS}><p:cSld name="${xmlEscape(slide.name)}">${backgroundXml(slide.background)}<p:spTree>${groupProperties()}${shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`,
     );
     zip.file(`ppt/slides/_rels/slide${k}.xml.rels`, relationships(rels));
   });

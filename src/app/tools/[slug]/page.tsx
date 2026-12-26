@@ -99,9 +99,9 @@ export async function generateMetadata({
   }
   return buildMetadata({
     // The authored, search-facing title and description
-    // (`@/lib/tools/content`), keyword-first and unique per tool; the
-    // catalogue's `seoTitle`, then the name, where a tool has none. The H1
-    // stays the tool's name, and the canonical is unchanged.
+    // (`@/lib/tools/content`), keyword-first and unique per tool; the name
+    // where a tool has none. The H1 stays the tool's name, and the canonical
+    // is unchanged.
     title: pageTitle(tool),
     description: pageDescription(tool),
     path: `/tools/${tool.slug}`,

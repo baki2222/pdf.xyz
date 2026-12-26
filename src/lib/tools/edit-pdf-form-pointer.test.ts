@@ -1,20 +1,24 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { NEW_FIELD_TYPES } from "@/lib/pdf/create-forms";
+import { EDITOR_FIELD_LABEL } from "@/lib/pdf/editor/model";
 import { DETECTION_RULES } from "@/lib/pdf/form-detect";
 import { toolContent } from "@/lib/tools/content";
 import { getRelatedTools, getToolBySlug } from "@/lib/tools";
 
 /**
- * Audit edit-pdf#5 (2026-11-06, re-measured 2026-11-29): Edit PDF could only
- * have fields dragged out one at a time, and never said that Create Fillable
- * Forms finds the blanks on a flat form for you. Now its page says so, links
- * the tool (a Related tools card, which the page renders as a link), and says
- * plainly that a scanned form is not searched.
+ * Audit edit-pdf#5. Until 2026-12-26 Edit PDF had no finder: its page said
+ * "Edit PDF does not look for the blanks on a form" and sent a visitor with a
+ * flat form to Create Fillable Forms (2026-11-29), and this file held that.
+ * Edit PDF has Find fields itself now, so what was pinned is INVERTED: the
+ * page says so, and names the other tool only for what its own fields lack.
  *
  * Each claim is bound to the thing that makes it true: the button label to
- * the runner that renders it, the examples to the detector's own rules, the
- * link to what `getRelatedTools` hands the page. The served HTML is read in
- * `e2e/edit-pdf-form-pointer.spec.ts`.
+ * the toolbar that renders it, the examples to the detector's own rules, what
+ * is lacking to both tools' field lists, the link to what `getRelatedTools`
+ * hands the page. The served HTML is read in
+ * `e2e/edit-pdf-form-pointer.spec.ts`, and the button pressed in
+ * `e2e/edit-pdf-find-fields.spec.ts`.
  */
 
 const editPdf = toolContent["edit-pdf"]!;
@@ -25,15 +29,39 @@ const copy = [
   ...editPdf.faqs.map((f) => `${f.q} ${f.a}`),
 ].join(" ");
 
-describe("Edit PDF points flat forms to Create Fillable Forms' Find fields (audit edit-pdf#5)", () => {
-  it("names the tool and its button, and the button is the one that runner renders", () => {
-    expect(copy).toContain(createForms.name);
-    expect(copy).toContain("“Find fields”");
-    const runner = readFileSync(
-      "src/components/tools/runner/create-forms-runner.tsx",
+const flat = editPdf.useCases.find((u) => /flat form/i.test(u.title))!.body;
+
+describe("Edit PDF's page says what its Find fields does for a flat form (audit edit-pdf#5)", () => {
+  // INVERTED 2026-12-26: this read the label from Create Fillable Forms'
+  // runner, and the page said Edit PDF had no such button.
+  it("names the button, which the editor's Forms group renders", () => {
+    expect(flat).toContain("Under Forms, press “Find fields”");
+    expect(copy).not.toMatch(/does not look for the blanks/);
+    const toolbar = readFileSync(
+      "src/components/tools/runner/editor/toolbar.tsx",
       "utf8",
     );
-    expect(runner).toMatch(/>\s*Find fields\s*</);
+    expect(toolbar).toContain('FIND_FIELDS_LABEL = "Find fields"');
+    expect(toolbar).toMatch(
+      /group\.name === "Forms" && \([^)]*label=\{FIND_FIELDS_LABEL\}/,
+    );
+  });
+
+  it("sends a visitor to Create Fillable Forms for what the editor's fields lack", () => {
+    expect(flat).toContain(
+      `For character limits, list fields or sizes typed as numbers, use ${createForms.name}.`,
+    );
+    expect(NEW_FIELD_TYPES).toContain("optionlist");
+    expect(Object.keys(EDITOR_FIELD_LABEL)).not.toContain("optionlist");
+    const model = readFileSync("src/lib/pdf/editor/model.ts", "utf8");
+    expect(model).not.toContain("maxLength");
+  });
+
+  it("says a signature line becomes a signature field, and that it can be wrong", () => {
+    expect(flat).toMatch(
+      /labelled Signature is suggested as a signature field/,
+    );
+    expect(flat).toMatch(/can miss a blank or suggest a wrong one/);
   });
 
   it("each example of a blank is one the detector really looks for", () => {
@@ -56,15 +84,12 @@ describe("Edit PDF points flat forms to Create Fillable Forms' Find fields (audi
   // check and add" and then "suggests fields for you to check and add" in
   // the next sentence.
   it("says what Find fields does once, not twice", () => {
-    const pointer = editPdf.useCases.find((u) =>
-      u.body.includes("“Find fields”"),
-    );
-    expect(pointer, "the pointer use case").toBeTruthy();
-    expect(pointer!.body.match(/check and add/g)).toHaveLength(1);
+    expect(flat.match(/“Find fields”/g)).toHaveLength(1);
+    expect(flat.match(/fields suggested/g)).toHaveLength(1);
   });
 
-  it("says a scanned form is not searched", () => {
-    expect(copy).toMatch(/scanned form[^.]*is not searched/);
+  it("says a page that is only a picture is not searched", () => {
+    expect(flat).toMatch(/only a picture is not searched/);
   });
 
   it("the page renders a link to Create Fillable Forms in its Related tools", () => {

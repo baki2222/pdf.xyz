@@ -309,7 +309,10 @@ describe("PDF to Word keeps the pictures", () => {
     // carry, so a Word reading that flattened would lose the page's own
     // pictures with it. Found by the mutation check of 2026-10-17, which
     // turned `picturesOnly` off for flattening and stayed green.
-    const grid = await cellGridPdf(MAX_LAYERS_PER_PAGE + 1);
+    const grid = await cellGridPdf(MAX_LAYERS_PER_PAGE + 1, {
+      // Plain borders are shapes since 2026-12-26 and need no layer.
+      dashed: true,
+    });
     const doc = await PDFDocument.load(grid.pdf);
     const page = doc.getPage(0);
     const badge = encodePngImage(

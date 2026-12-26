@@ -107,15 +107,19 @@ describe("corpus health (FATAL when it fails)", () => {
       // P107-P109 added by S6's verify round (2026-11-22).
       ...range("P", 90, 109),
       ...range("N", 91, 95),
+      // A label table of two pairs of columns, and the same grid with some
+      // answers in it (2026-12-26), from form-detect-tables-fixtures.ts.
+      "P110",
+      "N96",
       // O8 and O9 added in review round 7 (2026-11-19): a page the reader
       // sees sideways, and a scan with an OCR text layer.
       ...range("O", 1, 9),
     ];
-    expect(expected).toHaveLength(215);
+    expect(expected).toHaveLength(217);
     expect([...DETECT_CASES.map((c) => c.id)].sort()).toEqual(expected.sort());
     for (const [k, n] of [
-      ["positive", 119],
-      ["negative", 87],
+      ["positive", 120],
+      ["negative", 88],
       ["outcome", 9],
     ] as const)
       expect(kind(k).length, k).toBe(n);

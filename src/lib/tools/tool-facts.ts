@@ -1790,7 +1790,7 @@ function runnerFaq(tool: Tool): ToolFaqEntry[] {
           question: `Can ${tool.name} add a signature field?`,
           answer: `No. It adds ${listed(
             NEW_FIELD_TYPES.map((t) => FIELD_TYPE_FACT[t]),
-          )}. ${toolName("edit-pdf")} can: drag out a signature field, or any of those fields, onto the page with the tools in its ${EDITOR_FORMS_GROUP} group, in your browser, ready for someone to sign. To sign a document yourself, use ${toolName("sign-pdf")}.`,
+          )}. ${toolName("edit-pdf")} can: drag out a signature field onto the page with the tools in its ${EDITOR_FORMS_GROUP} group, or press Find fields there and check what it suggests, in your browser, ready for someone to sign. To sign a document yourself, use ${toolName("sign-pdf")}.`,
         },
         {
           question: "How do I place a field?",
@@ -2154,10 +2154,13 @@ function workerFaq(tool: Tool): ToolFaqEntry[] {
       // held to the page budget, so the note's exception names neither
       // encrypted files nor a size: a page the worker cannot read before
       // it is drawn, as in a damaged PDF.
+      // CHANGED 2026-12-26: "the page's other drawing, such as lines, boxes,
+      // backgrounds and stencilled images, comes as pictures", before plain
+      // boxes and lines were shapes.
       return [
         {
           question: "What goes on each slide?",
-          answer: `One slide per PDF page, in the same order, each the shape most of the pages share. A photo or screenshot on the page is a picture of its own on the slide, where the page shows it; selectable text is in text boxes at their places, in its size, weight and colour, with its font matched rather than copied, a paragraph in one text box when its lines clearly belong together and any other line in its own; web and email links stay links; and the page's other drawing, such as lines, boxes, backgrounds and stencilled images, comes as pictures. A page whose drawing would take more than ${MAX_LAYERS_PER_PAGE.toLocaleString("en-US")} such pictures to stack in order becomes one picture of the page instead, with its text in invisible text boxes over it, selectable but not shown. A picture too large for our server, or one it cannot decode, is left out, and the note beside the download names its page, except on a page our server cannot read before it is drawn, as in a damaged PDF, where a picture can be left out with no note. A page with nothing on it becomes an empty slide.`,
+          answer: `One slide per PDF page, in the same order, each the shape most of the pages share. A photo or screenshot on the page is a picture of its own on the slide, where the page shows it; selectable text is in text boxes at their places, in its size, weight and colour, with its font matched rather than copied, a paragraph in one text box when its lines clearly belong together and any other line in its own; web and email links stay links; many plain boxes, lines and circles become shapes; and a background of one colour becomes the slide's own. The page's other drawing, such as curves, gradients, logos and stencilled images, comes as pictures. A page whose drawing would take more than ${MAX_LAYERS_PER_PAGE.toLocaleString("en-US")} such pictures to stack in order becomes one picture of the page instead, with its text in invisible text boxes over it, selectable but not shown. A picture too large for our server, or one it cannot decode, is left out, and the note beside the download names its page, except on a page our server cannot read before it is drawn, as in a damaged PDF, where a picture can be left out with no note. A page with nothing on it becomes an empty slide.`,
         },
         {
           question: `Can ${tool.name} convert a scanned PDF?`,
