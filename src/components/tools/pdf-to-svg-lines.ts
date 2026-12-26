@@ -3,7 +3,7 @@ import {
   MAX_LEFT_OUT_LISTED,
   MAX_SVG_PAGES,
 } from "@/lib/jobs/pdf-to-svg-results";
-import { pagePhrase } from "./table-extract-findings";
+import { pagesIn, pagesPhrase, pageSpans } from "@/lib/pdf/page-spans";
 
 /*
  * What PDF to SVG says on its result card, from `job.results.svg` and nothing
@@ -17,7 +17,16 @@ export function svgReadySentence(found: PdfToSvgResultMeta | undefined) {
     : "Your SVG is ready to download.";
 }
 
-const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+/** The most runs of pages a sentence lists. */
+const MOST_RUNS = 12;
+
+/** "Page 4", "Pages 3–5 and 9", "Pages 1, 3 and 5 and 20 more". */
+function pagesNamed(pages: readonly number[]): string {
+  const shown = pageSpans(pages).slice(0, MOST_RUNS);
+  const rest = pages.length - pagesIn(shown);
+  const text = pagesPhrase(shown) + (rest > 0 ? ` and ${rest} more` : "");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
 
 export function svgResultLines(
   found: PdfToSvgResultMeta | undefined,
@@ -30,7 +39,7 @@ export function svgResultLines(
     const which =
       made.length === 1 && pageCount === 1
         ? "This page"
-        : upper(pagePhrase(pictureOnly));
+        : pagesNamed(pictureOnly);
     lines.push(
       `${which} ${one ? "is only a picture" : "are only pictures"} in the PDF, as a scan is. The SVG ${one ? "file holds that picture" : "files hold those pictures"}, with no lines or letters to change.`,
     );
@@ -39,7 +48,7 @@ export function svgResultLines(
     if (pages.length === 0) return;
     const more = pages.length >= MAX_LEFT_OUT_LISTED ? ", and more," : "";
     lines.push(
-      `${upper(pagePhrase(pages))}${more} ${pages.length === 1 ? "is" : "are"} not in the download. ${why}`,
+      `${pagesNamed(pages)}${more} ${pages.length === 1 ? "is" : "are"} not in the download. ${why}`,
     );
   };
   missing(

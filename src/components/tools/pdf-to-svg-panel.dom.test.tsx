@@ -305,6 +305,13 @@ describe("what the card says", () => {
     );
   });
 
+  it("lists no more than twelve runs of pages", () => {
+    const odd = Array.from({ length: 20 }, (_, i) => 2 * i + 1);
+    expect(say({ pictureOnly: odd })[0]).toMatch(
+      /^Pages 1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21 and 23 and 8 more are only/,
+    );
+  });
+
   it("gives each reason its own line, and says when there are more", () => {
     const many = Array.from({ length: MAX_LEFT_OUT_LISTED }, (_, i) => i + 201);
     const lines = say({
