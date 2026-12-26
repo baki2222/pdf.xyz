@@ -177,6 +177,43 @@ export interface RunGeometryData {
  * character (`ownChars`), else in the closest standard face (`font`, `bold`,
  * `italic`). Empty `text` deletes the run.
  */
+/** A line of a paragraph: its width, and its place under the first baseline. */
+export interface ParagraphRow {
+  width: number;
+  down: number;
+}
+
+export interface RetypedParagraph {
+  runs: (RunGeometryData & { str: string })[];
+  /**
+   * The lines of `text` as the editor draws them. The export lays them out
+   * itself and refuses when it gets others (`paragraph-export.ts`).
+   */
+  lines: (ParagraphRow & { text: string })[];
+  /**
+   * What the changed lines are written in, as the export will do it. While it
+   * is "asking", `lines` are a guess: they are drawn faintly, and the export
+   * is not held to them.
+   */
+  face: {
+    kind: "own" | "substituted" | "refused" | "asking";
+    /** The font's name, or what no font can write. */
+    label: string;
+  };
+  /** How many of the page's lines stay as they are, from the top. */
+  kept: number;
+  /** The page's lines under those, which the export takes out. */
+  gone: ParagraphRow[];
+  /** Its widest line as the page has it: no new line is wider. */
+  width: number;
+  /** From baseline to baseline. */
+  leading: number;
+  /** What is wrong with where the new lines end up. */
+  warning: "over text" | "off the page" | null;
+  /** How opaque the page draws it, 0 to 1. */
+  opacity: number;
+}
+
 export interface TextEditObject extends Base, Boxed {
   kind: "textedit";
   run: RunGeometryData;
@@ -185,9 +222,16 @@ export interface TextEditObject extends Base, Boxed {
   /** Font size as displayed, viewer points. */
   size: number;
   color: string;
+  /** How opaque the page draws the line, 0 to 1. A paragraph has its own. */
+  opacity?: number;
   font: EditorFont;
   bold: boolean;
   italic: boolean;
+  /**
+   * A whole paragraph retyped (`paragraph-session.ts`). `run` is its first
+   * run, and the box is round the old lines and the new.
+   */
+  paragraph?: RetypedParagraph;
   /** Characters the run's own font can write back. */
   ownChars: string;
   /** The run's own font, by name. */
@@ -761,7 +805,7 @@ export function describeObject(obj: EditorObject): string {
     case "textedit": {
       const words = obj.text.trim().slice(0, 40);
       return words
-        ? `${EDITOR_OBJECT_LABEL.textedit} “${words}” on ${page}`
+        ? `${obj.paragraph ? "Edited paragraph" : EDITOR_OBJECT_LABEL.textedit} “${words}” on ${page}`
         : `Deleted text “${obj.original.trim().slice(0, 40)}” on ${page}`;
     }
     case "shape":

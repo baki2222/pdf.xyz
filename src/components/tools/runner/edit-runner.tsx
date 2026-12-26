@@ -48,7 +48,7 @@ function EditorFooter() {
         <InfoTile
           icon={Layers}
           title="Edits the page itself"
-          body="Retyped lines replace the old words in the page content. Text, pictures, signatures, shapes, highlights, drawings and notes are written in as real text, vector and image content — the page is kept, not turned into a picture."
+          body="Retyped text replaces the old words in the page content. Text, pictures, signatures, shapes, highlights, drawings and notes are written in as real text, vector and image content — the page is kept, not turned into a picture."
         />
         <InfoTile
           icon={Lock}
@@ -106,6 +106,9 @@ function ToolLink({ slug }: { slug: keyof typeof EDIT_RUNNER_LINKED_TOOLS }) {
  * Until 2026-11-06 (audit #32) it sent a scan to OCR PDF "first" — a dead
  * end, since Edit text refuses OCR PDF's invisible text layer. It now gives
  * the intro's way out, and `tool-page-content.test.ts` pins the two together.
+ *
+ * Until 2026-12-26 it called PDF to Word "the way to rework whole
+ * paragraphs". A plain left-aligned paragraph can be retyped here now.
  */
 export function HonestScopeNote() {
   return (
@@ -113,11 +116,13 @@ export function HonestScopeNote() {
       <Info className="text-info mt-0.5 size-4 shrink-0" aria-hidden />
       <p className="leading-relaxed">
         <span className="font-semibold">Edit text</span> retypes a line of the
-        PDF&apos;s own text in place: the old words are removed from the file. A
-        scanned page has no text to edit; to change a scan&apos;s words, use{" "}
-        <ToolLink slug="pdf-to-word" /> with its OCR option ticked — it is also
-        the way to rework whole paragraphs. Text inside some embedded objects is
-        refused. Whiteout only covers what is under it; Redact removes it.
+        PDF&apos;s own text in place, or, with Paragraph chosen, a whole
+        paragraph that gets a solid outline: the old words are removed from the
+        file. A scanned page has no text to edit; to change a scan&apos;s words,
+        use <ToolLink slug="pdf-to-word" /> with its OCR option ticked — it is
+        also the way to rework a whole document. Text inside some embedded
+        objects is refused. Whiteout only covers what is under it; Redact
+        removes it.
       </p>
     </div>
   );

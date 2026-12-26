@@ -320,7 +320,11 @@ describe("text-drawing call sites", () => {
     // start-up proof's page of paragraphs through embedDrawingFont, and
     // src/tests/word-placement-fixtures.ts, the pages its tests measure. Real
     // members, not a widened scan.
-    expect(drawing.length).toBeLessThan(66);
+    // 67 on 2026-12-26 with Edit PDF's retyped paragraphs (edit-pdf#4):
+    // src/lib/pdf/editor/paragraph-export.ts writes the new lines in the face
+    // `embedDrawingFont` gives it, and src/tests/paragraph-pages.ts draws the
+    // small pages its tests read. Real members, not a widened scan.
+    expect(drawing.length).toBeLessThan(68);
   });
 
   it("finds the modules that are known to draw text", () => {

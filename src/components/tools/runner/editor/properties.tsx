@@ -46,6 +46,7 @@ import {
   type DateFormat,
 } from "@/lib/pdf/editor/quick-fields";
 import { needsUnicodeFace } from "@/lib/pdf/editor/text";
+import { ParagraphInfo, isParagraph } from "./paragraph-editor";
 import { textEditNote } from "./text-edit-note";
 import {
   SIGNATURE_STYLE_LABEL,
@@ -687,9 +688,13 @@ export function PropertiesPanel({
         <FieldFields key={first.id} obj={first} onPatch={set} />
       )}
 
-      {first?.kind === "textedit" && selection.length === 1 && (
-        <TextEditInfo obj={first} refused={refusal?.(first.text)} />
-      )}
+      {first?.kind === "textedit" &&
+        selection.length === 1 &&
+        (isParagraph(first) ? (
+          <ParagraphInfo obj={first} />
+        ) : (
+          <TextEditInfo obj={first} refused={refusal?.(first.text)} />
+        ))}
 
       {onStack && selection.length > 0 && kind !== "textedit" && (
         <div

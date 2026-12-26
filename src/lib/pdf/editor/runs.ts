@@ -1,5 +1,10 @@
 import { contentToViewer, type ExportFrame } from "./geometry";
-import type { EditorFont, Rect, TextEditObject } from "./model";
+import type {
+  EditorFont,
+  Rect,
+  RetypedParagraph,
+  TextEditObject,
+} from "./model";
 import { needsUnicodeFace } from "./text";
 
 /**
@@ -21,6 +26,8 @@ export interface PdfjsTextItem {
 /** How a run looks, from the content-stream reading (`describeRun`). */
 export interface RunStyle {
   color: string | null;
+  /** 0 to 1. */
+  opacity: number;
   font: EditorFont;
   bold: boolean;
   italic: boolean;
@@ -136,6 +143,14 @@ export function runAsDrawn(run: TextRun, { span }: RunStyle): TextRun {
   };
 }
 
+/**
+ * What was typed over `original`, without the soft hyphens that words copied
+ * from a web page have in them. A browser shows none, and the file would have
+ * a hyphen for each. A line that has some of its own keeps them.
+ */
+export const typedOver = (original: string, text: string): string =>
+  original.includes("\u00ad") ? text : text.replaceAll("\u00ad", "");
+
 /** A new edit of `run`, showing `text`. */
 export function textEditFromRun(
   id: string,
@@ -150,9 +165,10 @@ export function textEditFromRun(
     ...runAsDrawn(run, style).rect,
     run: { transform: run.transform, width: run.width },
     original: run.str,
-    text,
+    text: typedOver(run.str, text),
     size: run.size,
     color: style.color ?? "#000000",
+    opacity: style.opacity,
     font: style.font,
     bold: style.bold,
     italic: style.italic,
@@ -164,14 +180,20 @@ export function textEditFromRun(
   };
 }
 
-/** Is this edit about this run? Same page and the same baseline origin. */
+/**
+ * Is this edit about this run? Same page and the same baseline origin. An
+ * edited paragraph is about each of its runs.
+ */
 export function editIsForRun(edit: TextEditObject, run: TextRun): boolean {
-  const [, , , , e, f] = edit.run.transform;
+  const runs = edit.paragraph?.runs ?? [{ ...edit.run, str: edit.original }];
   return (
     edit.page === run.page &&
-    Math.abs(e - run.transform[4]) < 0.01 &&
-    Math.abs(f - run.transform[5]) < 0.01 &&
-    edit.original === run.str
+    runs.some(
+      ({ transform: [, , , , e, f], str }) =>
+        Math.abs(e - run.transform[4]) < 0.01 &&
+        Math.abs(f - run.transform[5]) < 0.01 &&
+        str === run.str,
+    )
   );
 }
 
@@ -245,4 +267,71 @@ export function substituteLabel(
     .filter(Boolean)
     .join(" ");
   return variant ? `${base} ${variant}` : base;
+}
+
+/** The box round `from` to `to` along the line `down` under the first one. */
+function rowBox(
+  {
+    size,
+    baseX,
+    baseY,
+    angle,
+  }: Pick<TextEditObject, "size" | "baseX" | "baseY" | "angle">,
+  down: number,
+  from: number,
+  to: number,
+): Rect {
+  const turn = (angle * Math.PI) / 180;
+  const [dx, dy] = [Math.cos(turn), Math.sin(turn)];
+  const corners = [from, to].flatMap((u) =>
+    [down - ASCENT * size, down - DESCENT * size].map((v) => ({
+      x: baseX + u * dx - v * dy,
+      y: baseY + u * dy + v * dx,
+    })),
+  );
+  const xs = corners.map((p) => p.x);
+  const ys = corners.map((p) => p.y);
+  const [x, y] = [Math.min(...xs), Math.min(...ys)];
+  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+}
+
+/**
+ * Where an edit takes words out and writes new ones, in viewer points. The
+ * lines of a paragraph above its first changed one are the page's own, and are
+ * not in it. While a font is on its way its lines are a guess, and it is all of
+ * the paragraph.
+ */
+export function rewrittenBoxes(edit: TextEditObject): Rect[] {
+  const { paragraph } = edit;
+  if (!paragraph || paragraph.face.kind === "asking") return [edit];
+  return [
+    ...paragraph.gone,
+    ...paragraph.lines.slice(paragraph.kept).filter((l) => l.text),
+  ].map(({ width, down }) => rowBox(edit, down, 0, width));
+}
+
+/**
+ * The boxes round `start` to `end` of an edited paragraph's text, one for each
+ * line they are on, in viewer points. Within a line, letters count alike.
+ */
+export function boxesInParagraph(
+  edit: Pick<TextEditObject, "text" | "size" | "baseX" | "baseY" | "angle"> & {
+    paragraph: Pick<RetypedParagraph, "lines">;
+  },
+  { start, end }: Pick<FindMatch, "start" | "end">,
+): Rect[] {
+  const { text } = edit;
+  const out: Rect[] = [];
+  let from = 0;
+  for (const line of edit.paragraph.lines) {
+    const at = text.indexOf(line.text, from);
+    if (at < 0) continue;
+    from = at + line.text.length;
+    const a = Math.max(start, at) - at;
+    const b = Math.min(end, from) - at;
+    if (b <= a) continue;
+    const each = line.width / line.text.length;
+    out.push(rowBox(edit, line.down, a * each, b * each));
+  }
+  return out;
 }
