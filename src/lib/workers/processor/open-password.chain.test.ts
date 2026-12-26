@@ -175,41 +175,44 @@ describe.each(PDF_OPEN_PASSWORD_TOOLS)(
     });
 
     // PDF to SVG has no "OCR first": a scan stays a picture, and says so.
-    it.skipIf(tool === "pdf-to-svg")("OCR first reads the opened copy, and is never handed the password", async () => {
-      const seen: { encrypted: boolean; options: string }[] = [];
-      const ocr: OcrRunner = async (input) => {
-        const bytes = input.inputs[0]!.bytes;
-        seen.push({
-          encrypted: hasEncryptEntry(bytes),
-          options: JSON.stringify(input.options),
-        });
-        return {
-          artifacts: [
-            { filename: "o.pdf", contentType: "application/pdf", bytes },
-          ],
-          meta: buildOcrResultMeta({
-            engine: "ocrmypdf",
-            languages: input.options.languages,
-            outputMode: input.options.outputMode,
-            producedSearchablePdf: true,
-            producedTextSidecar: false,
-            pageCount: 1,
-          }),
+    it.skipIf(tool === "pdf-to-svg")(
+      "OCR first reads the opened copy, and is never handed the password",
+      async () => {
+        const seen: { encrypted: boolean; options: string }[] = [];
+        const ocr: OcrRunner = async (input) => {
+          const bytes = input.inputs[0]!.bytes;
+          seen.push({
+            encrypted: hasEncryptEntry(bytes),
+            options: JSON.stringify(input.options),
+          });
+          return {
+            artifacts: [
+              { filename: "o.pdf", contentType: "application/pdf", bytes },
+            ],
+            meta: buildOcrResultMeta({
+              engine: "ocrmypdf",
+              languages: input.options.languages,
+              outputMode: input.options.outputMode,
+              producedSearchablePdf: true,
+              producedTextSidecar: false,
+              pageCount: 1,
+            }),
+          };
         };
-      };
-      const { reg, calls } = registry({ ocr });
-      const result = await reg.resolve(tool)!.process(
-        job(tool, locked, {
-          password: PASSWORD,
-          ocr: true,
-          languages: ["eng"],
-        }),
-      );
-      expect(result.ok, JSON.stringify(result)).toBe(true);
-      expect(seen).toHaveLength(1);
-      expect(seen[0]!.encrypted).toBe(false);
-      expect(seen[0]!.options).not.toContain(PASSWORD);
-      expect(calls).toEqual(["unlock"]);
-    });
+        const { reg, calls } = registry({ ocr });
+        const result = await reg.resolve(tool)!.process(
+          job(tool, locked, {
+            password: PASSWORD,
+            ocr: true,
+            languages: ["eng"],
+          }),
+        );
+        expect(result.ok, JSON.stringify(result)).toBe(true);
+        expect(seen).toHaveLength(1);
+        expect(seen[0]!.encrypted).toBe(false);
+        expect(seen[0]!.options).not.toContain(PASSWORD);
+        expect(calls).toEqual(["unlock"]);
+      },
+    );
   },
 );
