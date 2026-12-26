@@ -714,6 +714,13 @@ export function ParagraphBox({
             : { top: top - 6, transform: "translateY(-100%)" }
         }
       >
+        {/* Room and not a margin, which a sticky box may not go into. */}
+        <span
+          className="shrink-0"
+          style={{
+            width: Math.max(0, Math.min(left, pageWidth - noteWidth)),
+          }}
+        />
         <div
           data-paragraph-note=""
           className="border-line bg-panel text-fg rounded-tag sticky flex w-max scroll-my-20 flex-col gap-0.5 border px-2 py-1 text-[11px] leading-snug shadow"
@@ -721,7 +728,6 @@ export function ParagraphBox({
           style={{
             left: NOTE_EDGE_PX,
             right: NOTE_EDGE_PX,
-            marginLeft: Math.max(0, Math.min(left, pageWidth - noteWidth)),
             maxWidth: noteWidth,
           }}
         >

@@ -1858,7 +1858,7 @@ export const guides: Guide[] = [
     faq: [
       {
         question: "Can I change the existing text in my PDF?",
-        answer: `Yes, by the line or by the paragraph. In ${nameOf("edit-pdf")}, choose Edit text, click a line and retype it, or choose Paragraph to retype a left-aligned paragraph in one style: the old words are removed from the file and yours are written where they stood. A scanned page has no text to edit, and the invisible text ${nameOf("ocr-pdf")} adds is not offered either: to change a scan's words, use ${nameOf("pdf-to-word")} with “Recognise text in scans (OCR)”. To rework a whole document, convert the file with ${nameOf("pdf-to-word")}. A whiteout box only hides something; if the information must really be gone, draw a Redact box, or use ${nameOf("redact-pdf")}.`,
+        answer: `Yes, by the line or by the paragraph. In ${nameOf("edit-pdf")}, choose Edit text, click a line and retype it, or choose Paragraph to retype one that gets a solid outline, which is plain left-aligned text in one style: the old words are removed from the file and yours are written where they stood. A scanned page has no text to edit, and the invisible text ${nameOf("ocr-pdf")} adds is not offered either: to change a scan's words, use ${nameOf("pdf-to-word")} with “Recognise text in scans (OCR)”. To rework a whole document, convert the file with ${nameOf("pdf-to-word")}. A whiteout box only hides something; if the information must really be gone, draw a Redact box, or use ${nameOf("redact-pdf")}.`,
       },
       {
         question: "Can I add an image or a logo to a PDF?",
@@ -3139,9 +3139,9 @@ export const guides: Guide[] = [
         heading: "Retyping a whole paragraph",
         body: [
           "With Edit text chosen, switch from Line to Paragraph. Paragraphs that can be retyped as a whole get a solid outline. Click one, and all of its text opens in a box as wide as the paragraph is. Your text wraps inside that width; Enter starts a new line, and Esc or a click outside the box finishes. The lines you then see on the page break where the lines of the saved file break.",
-          "The lines above your first change are left as they are in the file. From there on the paragraph is written anew. If its own font can't write everything you typed, all of those new lines are set in the closest standard font, or a Noto font for other alphabets.",
+          "The lines above the first one that changes are left as they are in the file. From there on the paragraph is written anew. If its own font can't write everything you typed, all of those new lines are set in the closest standard font, or a Noto font for other alphabets.",
           "The text below does not move. A paragraph that gets longer uses the free space under it, and the editor warns you when it runs over the text below. A paragraph that would run off the page is refused when you apply, until you make it shorter.",
-          "Only left-aligned paragraphs in one style, one size and one colour can be retyped as a whole. A justified or centred paragraph, or one with a bold word or a link in it, keeps the dashed outlines of its lines, and you retype those one by one.",
+          "Only plain left-aligned paragraphs in one style, one size and one colour can be retyped as a whole. A justified or centred paragraph, a list item, and a paragraph with an indented first line, a line that ends in a hyphen, a bold word or a link in it keep the dashed outlines of their lines. So does a paragraph where the editor can't be sure which lines belong to it. You retype those lines one by one.",
         ],
       },
       {

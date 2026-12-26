@@ -150,6 +150,120 @@ test("a paragraph is opened, retyped, left and undone from the keyboard", async 
   await expect(edited).toHaveCount(1);
 });
 
+test("Tab goes down the page, through its lines and its paragraphs", async ({
+  page,
+}) => {
+  await openForEditing(page, "chrome-report.pdf");
+  await unit(page, "Paragraph").click();
+  await expect(outline(page, "The roof")).toBeAttached({ timeout: 20_000 });
+  await page.locator("[data-editor-viewport]").focus();
+  const stops: (string | null)[] = [];
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press("Tab");
+    stops.push(
+      await page.evaluate(
+        () => document.activeElement?.getAttribute("aria-label") ?? null,
+      ),
+    );
+  }
+  expect(stops.map((s) => s?.replace(/^(.{34}).*$/, "$1"))).toEqual([
+    "Edit text “Library roof repairs”",
+    "Edit paragraph “The roof of the re",
+    "Edit text “What we found”",
+    "Edit paragraph “Eleven slates are ",
+  ]);
+});
+
+test("the downloaded file opens with the edited paragraph whole", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await openForEditing(page, "word-report.pdf");
+  await unit(page, "Paragraph").click();
+  await outline(page, "The roof").click();
+  const old = await box(page).inputValue();
+  const text = old.replace("what we suggest", "what we found out");
+  expect(text).not.toBe(old);
+  await box(page).fill(text);
+  await box(page).press("Escape");
+  const buf = await applied(page);
+  // Leaving the first file is not a question: it was applied.
+  await openForEditing(page, buf);
+  await unit(page, "Paragraph").click();
+  await outline(page, "The roof").click();
+  await expect(box(page)).toHaveValue(text);
+});
+
+for (const [name, open, editor] of [
+  ["paragraph", "Paragraph", "[data-paragraph-editor]"],
+  ["line", "Line", "[data-run-editor]"],
+] as const)
+  test(`a ${name} still being typed is not lost by a reload without a question`, async ({
+    page,
+  }) => {
+    await openForEditing(page, "chrome-letter.pdf");
+    await unit(page, open).click();
+    await (
+      open === "Line"
+        ? page.locator("[data-run-key]").nth(3)
+        : outline(page, "We still need")
+    ).click();
+    const typing = page.locator(editor);
+    await expect(typing).toBeFocused();
+    /** Would the browser ask before the page is left? */
+    const leave = () =>
+      page.evaluate(
+        () =>
+          !window.dispatchEvent(
+            new Event("beforeunload", { cancelable: true }),
+          ),
+      );
+    // Opened, and nothing typed: nothing to lose.
+    expect(await leave()).toBe(false);
+    await typing.pressSequentially(" Unsaved.");
+    await expect(typing).toBeFocused();
+    expect(await leave()).toBe(true);
+    // And the browser's own question, on a real reload.
+    const asked = page.waitForEvent("dialog");
+    await page.evaluate(() => void setTimeout(() => location.reload()));
+    const dialog = await asked;
+    expect(dialog.type()).toBe("beforeunload");
+    await dialog.dismiss();
+    await expect(typing).toHaveValue(/Unsaved\.$/);
+  });
+
+test("a page put in has no text, and the hint says so", async ({ page }) => {
+  await openForEditing(page, "chrome-letter.pdf");
+  await unit(page, "Paragraph").click();
+  const hint = page.locator("[data-text-unit]");
+  await expect(hint).toContainText("A solid outline", { timeout: 20_000 });
+  await page
+    .getByRole("button", { name: "Insert a blank page after page 1" })
+    .click();
+  await page
+    .locator("[data-editor-viewport]")
+    .evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+  await expect(hint).toContainText("This page has no text to retype.");
+});
+
+test("paragraphs that do not arrive are named, and come when asked for again", async ({
+  page,
+}) => {
+  await openForEditing(page, "chrome-letter.pdf");
+  await expect(page.locator("[data-run-key]").first()).toBeAttached();
+  await page.route(/\.js(\?|$)/, (route) => route.abort());
+  await unit(page, "Paragraph").click();
+  const hint = page.locator("[data-text-unit]");
+  await expect(hint).toContainText("Paragraphs could not be loaded.");
+  await expect(hint).not.toContainText("Looking");
+  await expect(page.locator("[data-run-notice]")).toHaveCount(0);
+  await page.unroute(/\.js(\?|$)/);
+  await unit(page, "Paragraph").click();
+  await expect(outline(page, "We still need")).toBeAttached();
+  await expect(hint).toContainText("A solid outline");
+  await expect(hint).not.toContainText("could not");
+});
+
 test("Find & replace, and a line edited first, go with the paragraph", async ({
   page,
 }) => {

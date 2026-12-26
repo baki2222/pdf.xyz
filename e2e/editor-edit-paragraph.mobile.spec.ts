@@ -65,3 +65,40 @@ test("choose Paragraph, tap one, retype it, download", async ({ page }) => {
   expectSameLines(drawn.slice(0, 2), after);
   expect(after.map((l) => l.text).join("")).toContain("Westillneedhelp");
 });
+
+test("zoomed in and scrolled sideways, the note is still in the view", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await openForEditing(page, "chrome-letter.pdf");
+  await unit(page, "Paragraph").tap();
+  const still = outline(page, "We still need");
+  await expect(still).toBeAttached({ timeout: 20_000 });
+  const view = page.locator("[data-editor-viewport]");
+  const wide = () => view.evaluate((el) => el.scrollWidth / el.clientWidth);
+  while ((await wide()) < 2)
+    await page.getByRole("button", { name: "Zoom in" }).tap();
+  await still.focus();
+  await page.keyboard.press("Enter");
+  await expect(box(page)).toBeFocused();
+  const note = page.locator("[data-paragraph-note]");
+  const tag = page.locator("[data-paragraph-note] [data-font-note]");
+  await box(page).fill("We need help. ¥900 QX.");
+  await expect(tag).toHaveText(/^Font substituted/);
+  const lefts: number[] = [];
+  for (const share of [0, 0.5, 1]) {
+    await view.evaluate((el, at) => {
+      el.scrollLeft = (el.scrollWidth - el.clientWidth) * at;
+    }, share);
+    lefts.push(await view.evaluate((el) => el.scrollLeft));
+    const at = (await view.boundingBox())!;
+    for (const part of [note, tag]) {
+      const seen = (await part.boundingBox())!;
+      expect(seen.x).toBeGreaterThanOrEqual(at.x);
+      expect(seen.x + seen.width).toBeLessThanOrEqual(at.x + at.width);
+    }
+  }
+  expect(lefts[2]).toBeGreaterThan(300);
+  expect(lefts[1]).toBeGreaterThan(lefts[0]!);
+  await shot(page, "phone-zoomed");
+});

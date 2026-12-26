@@ -919,7 +919,7 @@ describe("sign, edit and annotate answer what they draw", () => {
       const change = answer(tool.slug, /change the text already/);
       expect(change).toMatch(/^Yes, by the line or by the paragraph/);
       expect(change).toMatch(
-        /left-aligned paragraph in one style, which wraps inside its own width and does not move the text below/,
+        /one that gets a solid outline \(plain left-aligned text in one style\), which wraps inside its own width and does not move the text below/,
       );
       expect(change).toMatch(/removed from the file/);
       for (const k of EDITOR_KINDS) {
