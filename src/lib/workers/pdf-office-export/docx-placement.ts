@@ -59,8 +59,10 @@
  * alone is longer than the Word page.
  */
 import { isListItem, type FlowBox, type FlowPiece } from "../pdf-text/flow";
+import type { RuledGrid } from "../pdf-text/ruled";
 import type { DocxRunStyle } from "./docx-run-style";
 import {
+  CELL_MARGIN_PT,
   isSideways,
   WORD_DEFAULT_HALF_POINTS,
   wordWidth,
@@ -575,6 +577,21 @@ export function tableRoom(margins: DocxMargins, width: number, cell: number) {
       Math.min(white, Math.max(0, right - twips(MIN_MARGIN)))) /
     TWIPS
   );
+}
+
+/**
+ * The right margin of a document with a drawn table that ends at `to`: the
+ * words of a table say nothing of how far its last column goes on, and a
+ * table alone on its page would be squeezed to its longest row.
+ */
+export function marginBeside(
+  { right }: Pick<DocxMargins, "right">,
+  width: number,
+  to: number,
+): number {
+  const beside = width - to;
+  // Within a cell's white the table's own lines stand out into the margin.
+  return beside < right - CELL_MARGIN_PT ? Math.max(MIN_MARGIN, beside) : right;
 }
 
 /** A strip of the page paragraphs are measured in, poppler's frame. */
@@ -1266,7 +1283,15 @@ export type PageItem =
   /** Its edges in the PDF, and what it takes in Word: points. */
   | { kind: "picture"; top: number; bottom: number; height: number }
   /** A Word table, by its rows' paragraphs. */
-  | { kind: "table"; rows: readonly number[] };
+  | {
+      kind: "table";
+      rows: readonly number[];
+      /**
+       * The grid the PDF draws for it, one row to each of `rows`, and the
+       * columns each row's cells start in.
+       */
+      drawn?: { grid: RuledGrid; cols: readonly (readonly number[])[] };
+    };
 
 /** Under a picture's own line, which Word stands on the baseline. */
 const PICTURE_BELOW = 3;
@@ -1298,6 +1323,36 @@ function tableExtent(rows: readonly Measured[]): Extent {
     height += row + ROW_BORDER;
   });
   return { height, above, below, first, last, table: true };
+}
+
+/** What a drawn table takes: each row as high as it is drawn, or its text. */
+function drawnExtent(
+  {
+    grid: { ys, cells },
+    cols,
+  }: { grid: RuledGrid; cols: readonly (readonly number[])[] },
+  rows: readonly Measured[],
+): Extent {
+  const heights = ys.slice(1).map((y, r) => y - ys[r]!);
+  // A cell over several rows makes none of them higher.
+  const merged = new Set(
+    cells.filter((c) => c.rows > 1).map((c) => `${c.row} ${c.col}`),
+  );
+  rows.forEach((p, r) => {
+    p.lines.forEach((lines, c) => {
+      if (merged.has(`${r} ${cols[r]?.[c]}`)) return;
+      const text = lines.reduce((h, l) => h + wordLine(p, c, l).height, 0);
+      heights[r] = Math.max(heights[r]!, text);
+    });
+  });
+  return {
+    height: heights.reduce((s, h) => s + h, 0),
+    above: 0,
+    below: 0,
+    first: ys[0]!,
+    last: ys[ys.length - 1]!,
+    table: true,
+  };
 }
 
 /**
@@ -1484,11 +1539,13 @@ export function placePage(
 ): PagePlacement {
   const plain = { line: 240, lineRule: "auto" as const };
   const spacing = items.map((item): ReturnType<typeof lineSpacing> => {
-    if (item.kind === "table")
+    if (item.kind === "table") {
+      const rows = item.rows.map((i) => measured.paragraphs[i]!);
       return {
         ...plain,
-        ...tableExtent(item.rows.map((i) => measured.paragraphs[i]!)),
+        ...(item.drawn ? drawnExtent(item.drawn, rows) : tableExtent(rows)),
       };
+    }
     if (item.kind === "picture")
       return {
         ...plain,

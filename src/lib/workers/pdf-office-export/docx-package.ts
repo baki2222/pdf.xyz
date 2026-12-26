@@ -52,6 +52,9 @@
  *
  * ── WHAT A TABLE IS IN THE FILE (since #28 slice 2, 2026-11-15) ─────────────
  *
+ * A table whose lines the PDF draws has the PDF's own (`drawnTableXml`, since
+ * 2026-12-27). What follows is the other kind, read from its words alone.
+ *
  * A `w:tbl`: `w:tblPr` in `CT_TblPr` order — its width (`w:tblW`, twips, the
  * sum of its columns), its place (`w:tblInd`, since 2026-12-23), thin light-grey single borders on every side and
  * between every cell (sz 4, BFBFBF: the PDF's own rules and shading are not
@@ -94,6 +97,9 @@ import type {
 import type { DocxRunStyle } from "./docx-run-style";
 import { marginsOf } from "./docx-layout";
 import type { DocxPlacement } from "./docx-placement";
+import type { CellSide } from "../pdf-text/ruled";
+import { sidesOf, type DrawnCell, type DrawnTable } from "./docx-drawn-table";
+import { BORDER_EIGHTHS_RANGE } from "./docx-structure";
 import { CELL_MARGIN_PT } from "./docx-table-columns";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -239,8 +245,99 @@ const TABLE_BORDERS = `<w:tblBorders>${BORDER_SIDES.map(
  */
 const tableIndent = (twips = 0) => `<w:tblInd w:w="${twips}" w:type="dxa"/>`;
 
+/** One line of a table as `w:sz` has it, eighths of a point, and its colour. */
+function sideXml(name: string, side: CellSide | null): string {
+  if (!side) return `<w:${name} w:val="nil"/>`;
+  const [least, most] = BORDER_EIGHTHS_RANGE;
+  const eighths = Math.min(most, Math.max(least, Math.round(side.width * 8)));
+  return `<w:${name} w:val="single" w:sz="${eighths}" w:space="0" w:color="${side.color}"/>`;
+}
+
+/** A cell's paragraphs: a line feed ends one, a tab is Word's own. */
+function cellParagraphs(
+  runs: readonly DocxStyledRun[],
+  align: DrawnCell["align"],
+): string {
+  const paragraphs = [""];
+  for (const run of runs)
+    for (const part of run.text.split(/([\n\t])/)) {
+      if (part === "\n") paragraphs.push("");
+      else if (part !== "")
+        paragraphs[paragraphs.length - 1] +=
+          part === "\t" ? TAB_RUN : runXml({ text: part, style: run.style });
+    }
+  const jc = align ? `<w:jc w:val="${align}"/>` : "";
+  return paragraphs
+    .map((p) => `<w:p><w:pPr>${CELL_SPACING}${jc}</w:pPr>${p}</w:p>`)
+    .join("");
+}
+
+/**
+ * A table with the PDF's own grid (`./docx-drawn-table`). The line that most
+ * sides have is the table's, and a cell names only a side that differs: a
+ * page of Word's own borders costs a third of what it did with every side
+ * written out.
+ */
+function drawnTableXml(block: DocxTableBlock, drawn: DrawnTable): string {
+  const { columns } = block;
+  const counts = new Map<string, number>();
+  for (const cell of drawn.cells.flat())
+    for (const side of sidesOf(cell)) {
+      const xml = sideXml("_", side);
+      counts.set(xml, (counts.get(xml) ?? 0) + 1);
+    }
+  let common: string | null = null;
+  for (const [xml, n] of counts)
+    if (common === null || n > counts.get(common)!) common = xml;
+  const own = ({ sides }: DrawnCell) => {
+    if (!sides) return "";
+    const xml = (["top", "left", "bottom", "right"] as const)
+      .filter((name) => sideXml("_", sides[name]) !== common)
+      .map((name) => sideXml(name, sides[name]))
+      .join("");
+    return xml && `<w:tcBorders>${xml}</w:tcBorders>`;
+  };
+  const borders =
+    common === null
+      ? TABLE_BORDERS
+      : `<w:tblBorders>${BORDER_SIDES.map((side) =>
+          common.replace("<w:_", `<w:${side}`),
+        ).join("")}</w:tblBorders>`;
+  const rows = drawn.cells
+    .map((cells, r) => {
+      const { slots } = block.rows[r]!;
+      const xml = cells.map((cell) => {
+        let width = 0;
+        for (let k = cell.col; k < cell.col + cell.cols; k++)
+          width += columns[k]!;
+        const span = cell.cols > 1 ? `<w:gridSpan w:val="${cell.cols}"/>` : "";
+        const merge =
+          cell.merge === "start"
+            ? `<w:vMerge w:val="restart"/>`
+            : cell.merge
+              ? "<w:vMerge/>"
+              : "";
+        const vertical = cell.vertical
+          ? `<w:vAlign w:val="${cell.vertical}"/>`
+          : "";
+        const runs = cell.merge === "on" ? [] : (slots[cell.col]?.flat() ?? []);
+        return `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/>${span}${merge}${own(cell)}${vertical}</w:tcPr>${cellParagraphs(runs, cell.align)}</w:tc>`;
+      });
+      return `<w:tr><w:trPr><w:trHeight w:val="${drawn.heights[r]}" w:hRule="atLeast"/></w:trPr>${xml.join("")}</w:tr>`;
+    })
+    .join("");
+  const total = columns.reduce((s, w) => s + w, 0);
+  const margin = (side: string, twips: number) =>
+    `<w:${side} w:w="${twips}" w:type="dxa"/>`;
+  const beside = block.cellMargin ?? CELL_MARGIN_TWIPS;
+  const margins = `<w:tblCellMar>${margin("top", drawn.marginTop)}${margin("left", beside)}${margin("right", beside)}</w:tblCellMar>`;
+  const grid = columns.map((w) => `<w:gridCol w:w="${w}"/>`).join("");
+  return `<w:tbl><w:tblPr><w:tblW w:w="${total}" w:type="dxa"/>${tableIndent(block.indent)}${borders}<w:tblLayout w:type="fixed"/>${margins}</w:tblPr><w:tblGrid>${grid}</w:tblGrid>${rows}</w:tbl>`;
+}
+
 /** One Word table (#28 slice 2); the module docblock says what it holds. */
 function tableXml(block: DocxTableBlock): string {
+  if (block.drawn) return drawnTableXml(block, block.drawn);
   let width = 0;
   for (const w of block.columns) width += w;
   const grid = block.columns.map((w) => `<w:gridCol w:w="${w}"/>`).join("");

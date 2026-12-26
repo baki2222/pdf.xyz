@@ -66,10 +66,12 @@ import {
   scaledStyle,
   tableLayout,
   type CellGeometry,
+  type TableLayout,
 } from "./docx-table-columns";
 import {
   documentFrame,
   isPlaceable,
+  marginBeside,
   measurePage,
   pageExtent,
   placePage,
@@ -80,6 +82,8 @@ import {
   type PageItem,
   type PlacementPage,
 } from "./docx-placement";
+import { drawnTableLayout, type DrawnTable } from "./docx-drawn-table";
+import type { RuledGrid } from "../pdf-text/ruled";
 import { mapBox } from "./media-frame";
 import type {
   PdfPageScan,
@@ -175,6 +179,12 @@ export interface DocxTableBlock {
     /** One per slot: written right-aligned. Absent when none is. */
     right?: readonly boolean[];
   }[];
+  /**
+   * The grid the PDF draws, when the table was read from its lines
+   * (`./docx-drawn-table`, 2026-12-27). A slot then holds the cell that
+   * STARTS there, and in its text a line feed ends a paragraph.
+   */
+  drawn?: DrawnTable;
 }
 
 export type DocxBlock =
@@ -411,7 +421,13 @@ const placedPictures = (page: ScannedPage | undefined) =>
 export function docxDocumentOf(
   flow: PdfFlowText,
   scan: PdfPageScan,
-  options: { tables?: boolean; typefaces?: boolean; placement?: boolean } = {},
+  options: {
+    tables?: boolean;
+    /** False: every line of a drawn table is the same thin one. */
+    borders?: boolean;
+    typefaces?: boolean;
+    placement?: boolean;
+  } = {},
 ): DocxDocument {
   const first = scan.pages[0];
   const page = docxPageOf(first?.width ?? 612, first?.height ?? 792);
@@ -428,6 +444,8 @@ export function docxDocumentOf(
   const styledPages = new Map<number, ReturnType<typeof runStylesOf>>();
   const placeable = new Map<number, PlacementPage>();
   const extents: PageExtent[] = [];
+  /** How far right a drawn table goes, points. */
+  let drawnTo = 0;
   // A page A4 stands in for, or one made smaller, has no place to keep.
   const ownSize =
     options.placement !== false &&
@@ -462,8 +480,15 @@ export function docxDocumentOf(
     if (!extent) continue;
     placeable.set(n, at);
     extents.push(extent);
+    for (const row of text.tables ?? [])
+      if (row?.ruled)
+        drawnTo = Math.max(drawnTo, row.ruled.grid.xs.at(-1)! - at.box[0]);
   }
-  const margins = documentFrame(extents, page.width, page.height);
+  const frame = documentFrame(extents, page.width, page.height);
+  const margins = frame && {
+    ...frame,
+    right: marginBeside(frame, page.width, drawnTo),
+  };
   if (margins) page.margins = margins;
   const area = marginsOf(page);
   const textWidth = page.width - area.left - area.right;
@@ -565,6 +590,18 @@ export function docxDocumentOf(
         };
       });
     };
+    /** The layout of the drawn table whose first row is paragraph i. */
+    const drawnFrom = (i: number, grid: RuledGrid) =>
+      drawnTableLayout(
+        grid,
+        grid.ys.slice(1).map((_, r) => ({
+          col: tableAt(i + r)!.col,
+          pieces: text!.pieces![i + r]!,
+          ...(styled ? { styles: styled.styles[i + r]! } : {}),
+        })),
+        roomFor,
+        options.borders !== false,
+      );
     /** The layout of the table whose first row is paragraph i. */
     const layoutFrom = (i: number) => {
       const at = [i];
@@ -603,7 +640,8 @@ export function docxDocumentOf(
     let table = null as {
       id: number;
       block: DocxTableBlock;
-      layout: ReturnType<typeof tableLayout>;
+      layout: Pick<TableLayout, "columns" | "cellMargin" | "scale"> &
+        Partial<Pick<TableLayout, "right">>;
     } | null;
     for (let i = 0; i <= paragraphs.length; i++) {
       pictures.forEach((p, k) => {
@@ -620,7 +658,9 @@ export function docxDocumentOf(
         const row = tableAt(i);
         if (row) {
           if (table?.id !== row.table) {
-            const layout = layoutFrom(i);
+            const grid = row.ruled?.grid;
+            const drawn = grid && drawnFrom(i, grid);
+            const layout = drawn ?? layoutFrom(i);
             table = {
               id: row.table,
               block: {
@@ -628,21 +668,32 @@ export function docxDocumentOf(
                 columns: layout.columns,
                 cellMargin: layout.cellMargin,
                 rows: [],
+                ...(drawn ? { drawn: drawn.drawn } : {}),
               },
               layout,
             };
             if (measured)
               table.block.indent = measured.tableAt(
-                row.spans[0]![0],
+                // A drawn column starts at its line, the others at their text.
+                row.spans[0]![0] + (grid ? layout.cellMargin / 20 : 0),
                 layout.columns,
                 roomFor(layout.cellMargin / 20),
               );
             blocks.push(table.block);
-            items.push({ kind: "table", rows: [] });
+            items.push({
+              kind: "table",
+              rows: [],
+              ...(grid ? { drawn: { grid, cols: [] } } : {}),
+            });
             tables.written += 1;
           }
           const item = items[items.length - 1]!;
-          if (item.kind === "table") (item.rows as number[]).push(i);
+          if (item.kind === "table") {
+            (item.rows as number[]).push(i);
+            (item.drawn?.cols as (readonly number[])[] | undefined)?.push(
+              row.col,
+            );
+          }
           const { scale } = table.layout;
           const slots: (DocxStyledRun[][] | null)[] = row.spans.map(() => null);
           cells.forEach((cell, c) => {
@@ -654,7 +705,7 @@ export function docxDocumentOf(
               })),
             );
           });
-          const right = table.layout.right[table.block.rows.length];
+          const right = table.layout.right?.[table.block.rows.length];
           (table.block.rows as DocxTableBlock["rows"][number][]).push({
             slots,
             ...(right?.some(Boolean) ? { right } : {}),

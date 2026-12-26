@@ -91,7 +91,15 @@ export type DocxBodyBlock =
           blocks: DocxBodyBlock[];
           /** `w:tcW` in twips, when it is a dxa width (#28 slice 2). */
           width?: number;
+          /** `w:vMerge`: it starts a merged cell, or goes on with one. */
+          merge?: "start" | "on";
+          /** `w:tcBorders`, by side, as written. */
+          borders?: Record<string, DocxTableBorder>;
+          /** `w:vAlign`, as written. */
+          vertical?: string;
         }[];
+        /** `w:trHeight` in twips; at least so high. */
+        height?: number;
       }[];
       /** `w:tblW` in twips, when it is a dxa width. */
       width?: number;
@@ -781,6 +789,9 @@ const CELL_MARGIN_RANK = new Map<string, number>([
 /** `w:sz` of a border: eighths of a point, 2 to 96 (Word's ¼ to 12 points). */
 export const BORDER_EIGHTHS_RANGE = [2, 96] as const;
 
+/** The most white beside a drawn table's words, twips (Word's own 5.4 points). */
+const DRAWN_WHITE = 108;
+
 /** A whole number of at least 1, or a problem naming `what`. */
 function wholeAtLeastOne(
   raw: string | undefined,
@@ -840,6 +851,43 @@ function readBorders(
   return out;
 }
 
+/**
+ * The merge of a cell over columns `at` to `at + span`. `open` holds the
+ * merged cells of the row above, by first column, with their spans: one that
+ * goes on must have its start, as wide, right over it, and no text, which
+ * Word would hide.
+ */
+function readMerge(
+  tcPr: XmlElement | undefined,
+  { at, span, text }: { at: number; span: number; text: boolean },
+  open: ReadonlyMap<number, number>,
+  problems: string[],
+): "start" | "on" | undefined {
+  const el = tcPr && childNamed(tcPr, "w:vMerge");
+  if (!el) return undefined;
+  const val = el.attrs["w:val"] ?? "continue";
+  if (val === "restart") return "start";
+  if (val !== "continue")
+    problems.push(`w:vMerge "${val}" is not one Word reads`);
+  if (open.get(at) !== span)
+    problems.push(`a merged cell goes on at column ${at + 1} with no start`);
+  if (text) problems.push(`text in the hidden part of a merged cell`);
+  return "on";
+}
+
+/** A row's `w:trHeight`, twips. */
+function readRowHeight(tr: XmlElement, problems: string[]): number | undefined {
+  const trPr = childNamed(tr, "w:trPr");
+  const el = trPr && childNamed(trPr, "w:trHeight");
+  if (!el) return undefined;
+  const rule = el.attrs["w:hRule"] ?? "auto";
+  // An exact height would hide the words that do not fit.
+  if (rule !== "atLeast") problems.push(`w:trHeight hRule "${rule}"`);
+  return (
+    wholeAtLeastOne(el.attrs["w:val"], "w:trHeight", problems) ?? undefined
+  );
+}
+
 function readTable(tbl: XmlElement, problems: string[]): DocxBodyBlock {
   const grid = childNamed(tbl, "w:tblGrid");
   const gridCols = grid
@@ -888,10 +936,13 @@ function readTable(tbl: XmlElement, problems: string[]): DocxBodyBlock {
       }
     }
   }
+  let open = new Map<number, number>();
   const rows = elements(tbl)
     .filter((r) => r.name === "w:tr")
     .map((tr, rowIndex) => {
       let at = 0;
+      const height = readRowHeight(tr, problems);
+      const going = new Map<number, number>();
       const cells = elements(tr)
         .filter((c) => c.name === "w:tc")
         .map((tc) => {
@@ -916,6 +967,22 @@ function readTable(tbl: XmlElement, problems: string[]): DocxBodyBlock {
                 `w:tcW ${cellWidth} is not its grid columns' ${spanned} (row ${rowIndex + 1})`,
               );
           }
+          const blocks = readBlocks(tc, problems, "a table cell");
+          const text = blocks.some((b) => b.kind !== "p" || b.runs.length > 0);
+          const merge = readMerge(tcPr, { at, span, text }, open, problems);
+          if (merge) going.set(at, span);
+          const sides = readBorders(
+            tcPr ? childNamed(tcPr, "w:tcBorders") : undefined,
+            problems,
+          );
+          const vertical = tcPr
+            ? childNamed(tcPr, "w:vAlign")?.attrs["w:val"]
+            : undefined;
+          if (
+            vertical !== undefined &&
+            !/^(?:top|center|bottom)$/.test(vertical)
+          )
+            problems.push(`w:vAlign "${vertical}" is not one Word reads`);
           at += span;
           if (!elements(tc).some((c) => c.name === "w:p"))
             problems.push(
@@ -923,16 +990,20 @@ function readTable(tbl: XmlElement, problems: string[]): DocxBodyBlock {
             );
           return {
             span,
-            blocks: readBlocks(tc, problems, "a table cell"),
+            blocks,
             ...(cellWidth !== undefined ? { width: cellWidth } : {}),
+            ...(merge ? { merge } : {}),
+            ...(sides ? { borders: sides } : {}),
+            ...(vertical !== undefined ? { vertical } : {}),
           };
         });
+      open = going;
       const spanned = cells.reduce((s, c) => s + c.span, 0);
       if (spanned !== gridCols.length)
         problems.push(
           `row ${rowIndex + 1} spans ${spanned} of ${gridCols.length} grid columns`,
         );
-      return { cells };
+      return { cells, ...(height !== undefined ? { height } : {}) };
     });
   return {
     kind: "tbl",
@@ -1065,6 +1136,9 @@ export async function readDocxStructure(
  *     `w:tcW`/`w:tblW` has a type Word reads and a whole width, and a dxa
  *     one equals the grid columns it covers; `w:tblBorders` sides are in
  *     order, each single/nil/none, {@link BORDER_EIGHTHS_RANGE} wide, RRGGBB;
+ *   - (since 2026-12-27) so are `w:tcBorders`; a `w:vMerge` that goes on has
+ *     its start right above, as wide, and no text of its own; a `w:trHeight`
+ *     is a least height;
  *   - every `w:sz`/`w:szCs` is a whole number in {@link HALF_POINTS_RANGE},
  *     every `w:color` six upper-case hex digits;
  *   - each `w:rPr`'s children are known and in `CT_RPr`'s order;
@@ -1221,7 +1295,13 @@ export function docxLayoutProblems(
     const total = block.gridCols.reduce((s, w) => s + w, 0);
     // Its first text stands at the indent, its left border one margin before.
     const end = (block.indent ?? 0) + total - (left ?? 0);
-    const out = Math.min(right ?? 0, Math.max(0, textRight - LEAST_MARGIN));
+    // A drawn table (its rows say their height) may take the text area and
+    // the white on both sides of it, also when a tight column has made the
+    // white beside its words smaller.
+    const white = block.rows.some((r) => r.height !== undefined)
+      ? 2 * DRAWN_WHITE - (left ?? 0)
+      : (right ?? 0);
+    const out = Math.min(white, Math.max(0, textRight - LEAST_MARGIN));
     if (textWidth !== undefined && end > textWidth + out)
       problems.push(
         `a table ${(block.indent ?? 0) + total} wide on a text area of ${textWidth}`,
