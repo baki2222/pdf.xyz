@@ -10,6 +10,14 @@ const PAGE_JOB_TOOL: Readonly<Record<string, string>> = {
   [STATEMENT_SLUG]: "extract-tables",
 };
 
+/** Every page whose job runs as `tool`: its own, and those above. */
+export function pagesOfJobTool(tool: string): string[] {
+  return [
+    tool,
+    ...Object.keys(PAGE_JOB_TOOL).filter((slug) => jobToolOf(slug) === tool),
+  ];
+}
+
 /** The tool name the worker is asked for by the page at `slug`. */
 export function jobToolOf(slug: string): string {
   return PAGE_JOB_TOOL[slug] ?? slug;
