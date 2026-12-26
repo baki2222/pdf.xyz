@@ -1,11 +1,20 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { useState } from "react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { useState, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RetypedParagraph } from "@/lib/pdf/editor/model";
 import type { TextKit } from "./measure";
+import { ObjectShape } from "./object-svg";
 import {
   ParagraphBox,
+  ParagraphOutlineBox,
   ParagraphWords,
   TextUnitChoice,
   paragraphNote,
@@ -160,6 +169,26 @@ describe("the finished view", () => {
   });
 });
 
+it("a line edited by itself is as faint on the page as in the file", () => {
+  // Black on the page and 0.3 in the file until 2026-12-26.
+  const { paragraph: _, ...line } = obj("New words");
+  const shape = (opacity?: number) => {
+    const { container } = render(
+      <svg>
+        <ObjectShape obj={{ ...line, opacity }} kit={kit} />
+      </svg>,
+    );
+    const [cover, words] = ["[data-cover]", "text"].map((q) =>
+      container.querySelector(q)!,
+    );
+    cleanup();
+    return [cover!.getAttribute("opacity"), words!.getAttribute("opacity")];
+  };
+  // The cover over the old words is not.
+  expect(shape(0.3)).toEqual([null, "0.3"]);
+  expect(shape()).toEqual([null, null]);
+});
+
 describe("the note", () => {
   const text = (o: RetypedText) => paragraphNote(o).tag;
   it("names the font, or why there is none", () => {
@@ -211,6 +240,77 @@ describe("the box", () => {
     expect(onDone).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(box, { key: "Escape" });
     expect(onDone).toHaveBeenCalledTimes(2);
+  });
+
+  it("finished with nothing changed gives the focus to the outline it is again", async () => {
+    // It fell to the document: the edited paragraph it was opened from is gone.
+    const outline = (text: string) => ({
+      key: text,
+      page: 0,
+      rect: { x: 0, y: 0, width: 10, height: 10 },
+      p: { text } as never,
+    });
+    const page = (inside: ReactNode) => (
+      <div data-editor-viewport="" tabIndex={0}>
+        <div data-editor-page="0">{inside}</div>
+      </div>
+    );
+    const shown = obj("x");
+    const boxOf = (
+      <ParagraphBox
+        obj={shown}
+        text="x"
+        kit={kit}
+        scale={1}
+        pageWidth={300}
+        viewWidth={400}
+        onChange={() => {}}
+        onDone={() => act(() => rerender(page(after)))}
+      />
+    );
+    let after: ReactNode = null;
+    const { rerender, container } = render(page(<button>was it</button>));
+    const open = () => {
+      act(() => rerender(page(<button>was it</button>)));
+      screen.getByText("was it").focus();
+      act(() =>
+        rerender(
+          page(
+            <>
+              <button>was it</button>
+              {boxOf}
+            </>,
+          ),
+        ),
+      );
+      fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
+    };
+    after = (
+      <svg>
+        {["Another one", shown.original].map((text) => (
+          <ParagraphOutlineBox
+            key={text}
+            outline={outline(text)}
+            scale={1}
+            onStart={() => {}}
+          />
+        ))}
+      </svg>
+    );
+    open();
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute("data-paragraph-key")).toBe(
+        shown.original,
+      ),
+    );
+    // By line, there are no outlines: the pages have it.
+    after = null;
+    open();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        container.querySelector("[data-editor-viewport]"),
+      ),
+    );
   });
 
   it.each([

@@ -150,6 +150,58 @@ test("a paragraph is opened, retyped, left and undone from the keyboard", async 
   await expect(edited).toHaveCount(1);
 });
 
+test("Enter on a button presses it while an edited paragraph is selected", async ({
+  page,
+}) => {
+  // It opened the paragraph again: on "Apply & download" nothing came down.
+  test.setTimeout(60_000);
+  await openForEditing(page, "chrome-letter.pdf");
+  await unit(page, "Paragraph").click();
+  const still = outline(page, "We still need");
+  await expect(still).toBeAttached({ timeout: 20_000 });
+  await still.focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type(" See you there.");
+  await page.keyboard.press("Escape");
+  const edited = page.getByRole("button", { name: /^Edited paragraph “We st/ });
+  await expect(edited).toBeFocused();
+  await expect(edited).toHaveAttribute("aria-pressed", "true");
+  const apply = page.getByRole("button", { name: /apply & download/i });
+  for (let i = 0; i < 60; i++) {
+    if (await apply.evaluate((el) => el === document.activeElement)) break;
+    await page.keyboard.press("Tab");
+  }
+  await expect(apply).toBeFocused();
+  await expect(edited).toHaveAttribute("aria-pressed", "true");
+  const [download] = await Promise.all([
+    page.waitForEvent("download", { timeout: 20_000 }),
+    page.keyboard.press("Enter"),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/\.pdf$/);
+  await expect(box(page)).toHaveCount(0);
+});
+
+test("Enter opens a text that was picked with the mouse, and undo keeps the keyboard in the pages", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await openForEditing(page, "chrome-letter.pdf");
+  await unit(page, "Paragraph").click();
+  await outline(page, "We still need").click();
+  await page.keyboard.type(" See you there.");
+  await page.keyboard.press("Escape");
+  const edited = page.getByRole("button", { name: /^Edited paragraph “We st/ });
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await edited.click();
+  await page.keyboard.press("Enter");
+  await expect(box(page)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(edited).toBeFocused();
+  await page.keyboard.press("Control+z");
+  await expect(edited).toHaveCount(0);
+  await expect(page.locator("[data-editor-viewport]")).toBeFocused();
+});
+
 test("Tab goes down the page, through its lines and its paragraphs", async ({
   page,
 }) => {

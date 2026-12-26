@@ -96,6 +96,7 @@ import {
   runAsDrawn,
   replaceAt,
   textEditFromRun,
+  typedOver,
   type FindMatch,
   type TextRun,
 } from "@/lib/pdf/editor/runs";
@@ -1039,7 +1040,7 @@ export function WysiwygEditor({
         if (existing) {
           const after = isParagraph(existing)
             ? relayParagraph(existing, next)
-            : { ...existing, text: next };
+            : { ...existing, text: typedOver(existing.original, next) };
           changes.push(
             changeOf(s.objects, existing, changesNothing(after) ? null : after),
           );
@@ -2264,6 +2265,14 @@ export function WysiwygEditor({
       ) {
         return;
       }
+      const item = active?.closest("[data-object-id]");
+      if (item)
+        // An item with the focus may go: undone, or deleted. The keyboard goes
+        // on from the pages then, and not from the top of the document.
+        requestAnimationFrame(() => {
+          if (!item.isConnected && document.activeElement === document.body)
+            viewport.current?.focus({ preventScroll: true });
+        });
       const s = stateRef.current;
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
@@ -2347,7 +2356,13 @@ export function WysiwygEditor({
         nudge(...arrows[e.key]!);
         return;
       }
-      if (e.key === "Enter" && s.selected.length === 1) {
+      // A selected item stays so while Tab goes on to the buttons, and Enter on
+      // one of those is for the button: on "Apply & download" it opened the
+      // text again (2026-12-26).
+      const elsewhere =
+        active?.closest("button, a, [role]") &&
+        !active.closest("[data-object-id], [data-editor-viewport]");
+      if (e.key === "Enter" && s.selected.length === 1 && !elsewhere) {
         const obj = s.objects.find((o) => o.id === s.selected[0]);
         if (
           obj &&
@@ -3743,7 +3758,7 @@ function RunEditor({
         aria-describedby={noteId}
         value={text}
         spellCheck
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => onChange(typedOver(obj.original, e.target.value))}
         onBlur={onDone}
         onKeyDown={(e) => {
           if (e.key === "Escape" || e.key === "Enter") {

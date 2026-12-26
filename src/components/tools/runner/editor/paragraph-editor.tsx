@@ -334,6 +334,9 @@ export function TextUnitChoice({
 
 /* ------------------------------ on the page ------------------------------ */
 
+const outlineLabel = (text: string) =>
+  `Edit paragraph “${text.slice(0, 60).trim()}”`;
+
 export function ParagraphOutlineBox({
   outline,
   scale,
@@ -352,7 +355,7 @@ export function ParagraphOutlineBox({
       data-paragraph-key={key}
       role="button"
       tabIndex={0}
-      aria-label={`Edit paragraph “${p.text.slice(0, 60).trim()}”`}
+      aria-label={outlineLabel(p.text)}
       x={rect.x - gap}
       y={rect.y - gap}
       width={rect.width + gap * 2}
@@ -646,13 +649,22 @@ export function ParagraphBox({
   /** Finished by a key: the keyboard goes on from the edited paragraph. */
   const finish = () => {
     const page = ref.current?.closest("[data-editor-page]");
+    const view = page?.closest<HTMLElement>("[data-editor-viewport]");
     onDone();
-    requestAnimationFrame(() =>
-      (
+    requestAnimationFrame(() => {
+      const from = opener.current as SVGElement | null;
+      // Typed back to what it was, an edited paragraph is an outline again.
+      const target =
         page?.querySelector<SVGElement>(`[data-object-id="${obj.id}"]`) ??
-        (opener.current as SVGElement | null)
-      )?.focus({ preventScroll: true }),
-    );
+        (from?.isConnected ? from : null) ??
+        [
+          ...(page?.querySelectorAll<SVGElement>("[data-paragraph-key]") ?? []),
+        ].find(
+          (el) => el.getAttribute("aria-label") === outlineLabel(obj.original),
+        ) ??
+        view;
+      target?.focus({ preventScroll: true });
+    });
   };
 
   return (
