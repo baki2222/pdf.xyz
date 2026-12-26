@@ -211,6 +211,10 @@ export function copyFiles(): string[] {
     // or WebP (2026-12-06, audit edit-pdf#7). New phrase code, walked from
     // its first file.
     path.join(ROOT, "src", "lib", "pdf", "editor", "picture-reencode.ts"),
+    // Edit PDF's refusals of a retyped paragraph (2026-12-26, audit
+    // edit-pdf#4): off the page, or lines the editor did not show. Walked
+    // from its first file.
+    path.join(ROOT, "src", "lib", "pdf", "editor", "paragraph-export.ts"),
     // PDF to JPG's and PNG's Custom DPI (2026-12-06, audit pdf-to-jpg#4):
     // the box's label and its note. Walked from its first file.
     path.join(ROOT, "src", "lib", "pdf", "raster-custom-dpi.ts"),

@@ -188,6 +188,13 @@ export interface TextEditObject extends Base, Boxed {
   font: EditorFont;
   bold: boolean;
   italic: boolean;
+  /**
+   * A whole paragraph retyped: its runs, and the lines of `text` as the
+   * editor drew them. The export lays them out itself and refuses when it gets
+   * others (`paragraph-export.ts`). `run` is its first run, and the box is
+   * round the old lines and the new.
+   */
+  paragraph?: { runs: (RunGeometryData & { str: string })[]; lines: string[] };
   /** Characters the run's own font can write back. */
   ownChars: string;
   /** The run's own font, by name. */

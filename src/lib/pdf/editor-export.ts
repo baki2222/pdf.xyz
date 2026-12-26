@@ -467,6 +467,7 @@ async function applyTextAndRedactions(
         id: e.id,
         run: { transform: e.run.transform, width: e.run.width },
         text: e.text,
+        ...(e.paragraph && { paragraph: e.paragraph }),
       }));
     const redact = boxes
       .filter((b) => b.page === i)

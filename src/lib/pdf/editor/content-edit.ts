@@ -10,6 +10,7 @@ import type {
 import { PdfEngineError } from "../engine";
 import type { PdfLibModule } from "../pdf-lib";
 import type { embedDrawingFont } from "../unicode-font";
+import type { ParagraphPlan, ParagraphRequest } from "./paragraph-export";
 import {
   asciiBytes,
   hexString,
@@ -72,6 +73,8 @@ export interface RetextRequest {
   run: RunGeometry;
   /** The replacement: drawn where the run began. Empty removes the run. */
   text: string;
+  /** `text` is a whole paragraph's (`paragraph-export.ts`), `run` its first. */
+  paragraph?: ParagraphRequest;
 }
 
 export interface RedactRequest {
@@ -265,6 +268,15 @@ export function writableCodes(
   }
   for (const ch of twoShapes) codes.delete(ch);
   return codes;
+}
+
+/** The operators that set the colour a glyph is drawn in. */
+export function fillOps({ show, form }: GlyphRef): string {
+  if (form === null && show.fill.ops) return show.fill.ops;
+  const { hex } = show.fill;
+  if (!hex) return "0 g";
+  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  return `${num(c[0]!)} ${num(c[1]!)} ${num(c[2]!)} rg`;
 }
 
 function fontLabel(font: FontInfo | null): string {
@@ -891,6 +903,7 @@ export async function applyContentEdits(
     { lead: GlyphRef; tm: Mat; desc: RunDescription }
   >();
   for (const r of retext) {
+    if (r.paragraph) continue;
     const desc = describeRun(analysis, r.run, observed);
     if (desc.refusal)
       throw new PdfEngineError(`Text on ${where}: ${desc.refusal}`);
@@ -901,6 +914,42 @@ export async function applyContentEdits(
     removedGlyphs += glyphs.length;
     const lead = desc.lead!;
     anchors.set(r.id, { lead, tm: startOf(glyphs, lead, r.run), desc });
+  }
+
+  // Whole paragraphs: every line from the first that changed.
+  const plans = new Map<string, ParagraphPlan>();
+  // What other edits have taken: the letters of every run edited by line.
+  const claimed = new Map<StreamAnalysis, StreamEdit>();
+  if (retext.some((r) => r.paragraph))
+    for (const [stream, { removed }] of edits)
+      for (const [show, gone] of removed)
+        for (const index of gone)
+          markRemoved(claimed, { stream, show, index, form: null });
+  for (const { id, text, paragraph } of retext) {
+    if (!paragraph) continue;
+    const { planParagraph } = await import("./paragraph-export");
+    const plan = await planParagraph(
+      lib,
+      doc,
+      page,
+      analysis,
+      where,
+      paragraph,
+      text,
+      options.embedFont!,
+    );
+    if (
+      plan.all.some((g) =>
+        claimed.get(g.stream)?.removed.get(g.show)?.has(g.index),
+      )
+    )
+      throw new PdfEngineError(
+        `A paragraph on ${where} was edited twice, as a whole and by line. Undo one of the two edits.`,
+      );
+    for (const g of plan.all) markRemoved(claimed, g);
+    for (const g of plan.gone) markRemoved(edits, g);
+    removedGlyphs += plan.gone.length;
+    plans.set(id, plan);
   }
 
   // 2. Redact: glyphs, images and annotations under each box.
@@ -1131,6 +1180,17 @@ export async function applyContentEdits(
   const outcomes: RetextOutcome[] = [];
   const lines: string[] = [];
   for (const r of retext) {
+    const plan = plans.get(r.id);
+    if (plan) {
+      const drawn = plan.write(page);
+      if (drawn) lines.push(drawn);
+      outcomes.push({
+        id: r.id,
+        font: plan.font,
+        removedGlyphs: plan.gone.length,
+      });
+      continue;
+    }
     const anchor = anchors.get(r.id)!;
     const text = r.text
       .replace(/[\r\n\t]+/g, " ")
@@ -1143,7 +1203,7 @@ export async function applyContentEdits(
       });
       continue;
     }
-    const { show, form } = anchor.lead;
+    const { show } = anchor.lead;
     let key: PDFName;
     let hex: string;
     let used: string;
@@ -1168,18 +1228,7 @@ export async function applyContentEdits(
       hex = embedded.encodeText(text).toString();
       used = substituteLabel(sub, text);
     }
-    const fill =
-      form === null && show.fill.ops
-        ? show.fill.ops
-        : show.fill.hex
-          ? (() => {
-              const h = show.fill.hex!;
-              const c = [1, 3, 5].map(
-                (i) => parseInt(h.slice(i, i + 2), 16) / 255,
-              );
-              return `${num(c[0]!)} ${num(c[1]!)} ${num(c[2]!)} rg`;
-            })()
-          : "0 g";
+    const fill = fillOps(anchor.lead);
     const m = (x: Mat) => x.map(num).join(" ");
     const tr = show.tr >= 4 ? show.tr - 4 : show.tr;
     lines.push(

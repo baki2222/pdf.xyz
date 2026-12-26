@@ -1,6 +1,7 @@
 import type { PDFPage } from "pdf-lib";
 import type { PdfLibModule } from "../pdf-lib";
 import { observedCodes, writableCodes } from "./content-edit";
+import { contentToViewer, type ExportFrame } from "./geometry";
 import {
   allGlyphs,
   analyzePage,
@@ -19,10 +20,12 @@ import {
   breaksAsDrawn,
   firstPiece,
   ownWidth,
+  type ParagraphLayout,
   type ParagraphLine,
   type ParagraphText,
   type TextWidth,
 } from "./paragraph-layout";
+import type { TextEditObject } from "./model";
 import { substituteFor, type FontInfo } from "./pdf-fonts";
 import type { RunStyle } from "./runs";
 
@@ -67,6 +70,8 @@ export interface Paragraph<
   runs: R[][];
   /** The glyphs of each line, with the blanks that close it. */
   glyphs: GlyphRef[][];
+  /** Its first letter: new lines are set as this one is. */
+  lead: GlyphRef;
   font: FontInfo;
   codes: ReadonlyMap<string, number>;
   /** Where the first baseline begins, in the page's user space. */
@@ -140,6 +145,10 @@ const JUSTIFIED_EM = 0.06;
 const FLUSH_JUSTIFIED_EM = 0.015;
 /** Letter widths may exceed the drawn width by this much. */
 const MAX_TIGHTEN = 0.01;
+
+/** From the baseline to the top and the bottom of a letter. */
+const ASCENT_EM = 0.92;
+const DESCENT_EM = 0.22;
 
 const WRAPS_AT_SPACES =
   /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{M}\P{L}]*$/u;
@@ -514,14 +523,15 @@ function paragraphOf<R extends NamedRun>(
     if (isVisibleShow(g.show)) closing.push(g);
   }
 
-  const { show } = first.letters[0]!.g;
+  const lead = first.letters.find((l) => !BLANK.test(l.text))!.g;
+  const { show } = lead;
   const font = show.font!;
   const codes = writableCodes(
     font,
     page.observed.get(font),
     observedCodes(own).get(font),
   );
-  const scale = Math.hypot(...axisOf(first.letters[0]!.g));
+  const scale = Math.hypot(...axisOf(lead));
   const advances = new Map(
     [...codes].map(([ch, code]) => [
       ch,
@@ -564,6 +574,7 @@ function paragraphOf<R extends NamedRun>(
         return holds(areaOf([l], [1, BESIDE_EM, 0.7, 0]), cx, cy);
       }),
     ]),
+    lead,
     font,
     codes,
     origin: {
@@ -587,6 +598,80 @@ function paragraphOf<R extends NamedRun>(
     return "breaks elsewhere";
   if (!breaksAsDrawn(p)) return "breaks elsewhere";
   return p;
+}
+
+/** The part of the page that a line of the paragraph takes, or would. */
+export function lineArea(
+  p: Pick<Paragraph, "along" | "origin" | "size">,
+  { width, down }: { width: number; down: number },
+): Box {
+  const { along, origin, size } = p;
+  return boxOf(
+    [0, width].flatMap((u) =>
+      [ASCENT_EM * size - down, -DESCENT_EM * size - down].map((v) => ({
+        x: origin.x + u * along.x - v * along.y,
+        y: origin.y + u * along.y + v * along.x,
+      })),
+    ),
+  );
+}
+
+/** An edit of the whole paragraph, showing `text` in the lines of `layout`. */
+export function textEditFromParagraph(
+  id: string,
+  page: number,
+  p: Paragraph,
+  text: string,
+  layout: ParagraphLayout,
+  frame: ExportFrame,
+): TextEditObject {
+  const boxes = [...p.lines, ...layout.written].map((l) => lineArea(p, l));
+  const corners = [
+    contentToViewer(
+      Math.min(...boxes.map((b) => b.x0)),
+      Math.min(...boxes.map((b) => b.y0)),
+      frame,
+    ),
+    contentToViewer(
+      Math.max(...boxes.map((b) => b.x1)),
+      Math.max(...boxes.map((b) => b.y1)),
+      frame,
+    ),
+  ] as const;
+  const base = contentToViewer(p.origin.x, p.origin.y, frame);
+  const ahead = contentToViewer(
+    p.origin.x + p.along.x,
+    p.origin.y + p.along.y,
+    frame,
+  );
+  const runs = p.runs.flat().map(({ transform, width, str }) => ({
+    transform,
+    width,
+    str,
+  }));
+  return {
+    id,
+    kind: "textedit",
+    page,
+    x: Math.min(corners[0].x, corners[1].x),
+    y: Math.min(corners[0].y, corners[1].y),
+    width: Math.abs(corners[1].x - corners[0].x),
+    height: Math.abs(corners[1].y - corners[0].y),
+    run: { transform: runs[0]!.transform, width: runs[0]!.width },
+    paragraph: { runs, lines: layout.lines },
+    original: p.text,
+    text,
+    size: p.size,
+    color: p.style.color ?? "#000000",
+    font: p.style.font,
+    bold: p.style.bold,
+    italic: p.style.italic,
+    ownChars: [...p.codes.keys()].join(""),
+    fontName: p.style.fontName,
+    baseX: base.x,
+    baseY: base.y,
+    angle: (Math.atan2(ahead.y - base.y, ahead.x - base.x) * 180) / Math.PI,
+  };
 }
 
 /** The text's x axis on the page. */
