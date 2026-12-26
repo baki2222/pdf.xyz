@@ -136,6 +136,17 @@ describe.each<[string, (output: RunOutput) => ReactElement]>([
   });
 });
 
+it("a canShare that throws costs the Share button, never the result", () => {
+  device();
+  canShare.mockImplementation(() => {
+    throw new TypeError("Illegal invocation");
+  });
+  render(panel(pdf()));
+  expect(canShare).toHaveBeenCalled();
+  expect(button()).toBeNull();
+  expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
+});
+
 it("a result that outwaited its ending gets Share under the Download row, never inside it", async () => {
   device();
   // A kit whose ending has not come yet: a fresh copy of the module.

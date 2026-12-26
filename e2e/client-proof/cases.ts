@@ -22,6 +22,7 @@ import {
   VIEWER_PROOF_PAGES,
   viewerProofPdf,
 } from "../../src/tests/viewer-fixtures";
+import { readPicture } from "../signature-maker-fixture";
 import { BATCH_VARIANTS } from "./batch-cases";
 import { IMAGE_TEXT_BATCH_VARIANTS } from "./image-batch-cases";
 import { PAGE_TOOL_VARIANTS } from "./page-tool-cases";
@@ -2869,22 +2870,7 @@ export const CASES: Record<string, ToolCase> = {
         stats.bluePixels / stats.totalPixels,
         SIGNATURE_FAILS.ink,
       ).toBeGreaterThan(0.02);
-      const corners = await page.evaluate(async (b64) => {
-        const img = new Image();
-        img.src = `data:image/png;base64,${b64}`;
-        await img.decode();
-        const canvas = document.createElement("canvas");
-        const w = (canvas.width = img.naturalWidth);
-        const h = (canvas.height = img.naturalHeight);
-        const ctx = canvas.getContext("2d")!;
-        ctx.drawImage(img, 0, 0);
-        return [
-          [0, 0],
-          [w - 1, 0],
-          [0, h - 1],
-          [w - 1, h - 1],
-        ].map(([x, y]) => ctx.getImageData(x!, y!, 1, 1).data[3]);
-      }, buf.toString("base64"));
+      const { corners } = await readPicture(page, buf);
       expect(corners, SIGNATURE_FAILS.clear).toEqual([0, 0, 0, 0]);
     },
     // The same writing on paper, and in black on nothing.

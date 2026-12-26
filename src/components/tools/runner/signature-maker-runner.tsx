@@ -47,6 +47,15 @@ export function SignatureMakerRunner() {
           onReset={() => {
             setRound((n) => n + 1);
             reset();
+            // The button that was pressed goes with the result: the focus
+            // goes to the new panel, not to nothing.
+            requestAnimationFrame(() =>
+              panel.current
+                ?.querySelector<HTMLElement>(
+                  '[role="tab"][aria-selected="true"]',
+                )
+                ?.focus(),
+            );
           }}
         />
       )}
@@ -94,9 +103,7 @@ function Made({
         className="border-line rounded-ctl max-w-full border object-contain p-2"
         style={{ backgroundColor: "#ffffff", height: "6rem", width: "auto" }}
       />
-      <DownloadCta onClick={() => downloadBytes(bytes, name, type)}>
-        Download again
-      </DownloadCta>
+      {/* Above the buttons, so Share comes right after Download. */}
       {made.notice && (
         <p role="status" className="text-warn text-sm sm:basis-full">
           {made.notice}
@@ -114,6 +121,9 @@ function Made({
           ? ". The signature is there under Saved on this device."
           : `, choose Upload and pick ${name}.`}
       </p>
+      <DownloadCta onClick={() => downloadBytes(bytes, name, type)}>
+        Download again
+      </DownloadCta>
     </ResultPanel>
   );
 }

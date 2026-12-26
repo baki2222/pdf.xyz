@@ -19,7 +19,15 @@ export async function saveSignature(
     page.getByRole("button", { name }).click(),
   ]);
   const bytes = readFileSync((await download.path())!);
-  const read = await page.evaluate(async (b64) => {
+  return {
+    file: download.suggestedFilename(),
+    ...(await readPicture(page, bytes)),
+  };
+}
+
+/** A PNG's size, its corners' alphas and its ink, read by the page. */
+export function readPicture(page: Page, bytes: Buffer) {
+  return page.evaluate(async (b64) => {
     const bitmap = await createImageBitmap(
       new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))]),
     );
@@ -50,7 +58,6 @@ export async function saveSignature(
       colour: sum.map((v) => Math.round(v / Math.max(1, solid))),
     };
   }, bytes.toString("base64"));
-  return { file: download.suggestedFilename(), ...read };
 }
 
 /** How much of the pad has ink on it, 0 to 1, for each side of it. */

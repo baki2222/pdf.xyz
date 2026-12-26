@@ -135,6 +135,12 @@ describe("SignatureMakerRunner", () => {
     const link = screen.getByRole("link", { name: "Sign PDF" });
     expect(link.getAttribute("href")).toBe("/tools/sign-pdf");
     expect(link.parentElement!.textContent).toContain("choose Upload");
+    // Above the buttons: Share, on a phone, comes right after Download.
+    const again = button("Download again");
+    expect(
+      link.compareDocumentPosition(again) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(again.nextElementSibling?.textContent).toBe("Back to adjust");
     expect(readSavedSignatures()).toEqual([]);
 
     fireEvent.click(button("Download again"));
@@ -164,8 +170,14 @@ describe("SignatureMakerRunner", () => {
     expect(nameField().value).toBe("Ada Lovelace");
     fireEvent.click(button("Download as PNG"));
     await heading();
+    button("Start over").focus();
     fireEvent.click(button("Start over"));
     expect(nameField().value).toBe("");
+    // The pressed button is gone; the focus goes to the new panel's tabs.
+    await waitFor(
+      () => expect(document.activeElement?.getAttribute("role")).toBe("tab"),
+      WAIT,
+    );
   });
 
   it("Save for next time keeps it as it is downloaded, for Sign PDF too, and says so", async () => {

@@ -55,9 +55,15 @@ function canOffer(files: readonly OutputFile[]): boolean {
   // Asked with empty stand-ins of the same names and types: the real File is
   // a second copy of the bytes (`run-output.ts`), made only on a press. The
   // press asks again with the real ones.
-  return navigator.canShare({
-    files: files.map((f) => new File([], f.name, { type: bareType(f.type) })),
-  });
+  // This runs while the result is drawn, so a `canShare` that throws (an
+  // app's own browser, an extension) must not take Download away with it.
+  try {
+    return navigator.canShare({
+      files: files.map((f) => new File([], f.name, { type: bareType(f.type) })),
+    });
+  } catch {
+    return false;
+  }
 }
 
 /** The file to hand over: the output's own, under its bare type. */
