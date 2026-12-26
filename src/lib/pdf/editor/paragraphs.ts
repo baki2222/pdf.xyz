@@ -125,6 +125,8 @@ export interface PageReading {
   paintedNear: (box: Box) => Box[];
   /** What is drawn there was not read. */
   unread: Box[];
+  /** Was it written by Edit text, into a page it had already saved? */
+  retyped: (g: GlyphRef) => boolean;
   annotations: { box: Box; link: boolean }[];
 }
 
@@ -205,8 +207,34 @@ export function readPage(
     observed: observedCodes(glyphs),
     paintedNear: byPlace(paintedBoxes(analysis), (box) => box),
     unread: unreadBoxes(lib, page, analysis),
+    retyped: retypedText(analysis),
     annotations: annotationBoxes(lib, page),
   };
+}
+
+/** How the export begins a line or a paragraph that was retyped. */
+const RETYPED = /^BT Tf Tz (?:Tc )?Tw Ts Tr /;
+
+/**
+ * The text that Edit text wrote, known by the operators it begins with. It
+ * stands at the end of the page's content, wherever on the page it is.
+ */
+function retypedText({ ops, shows }: StreamAnalysis): PageReading["retyped"] {
+  const ours = new Set<GlyphRef["show"]>();
+  let at = 0;
+  let edit = false;
+  for (const show of shows) {
+    for (; at < show.opIndex; at++)
+      if (ops[at]!.op === "BT")
+        edit = RETYPED.test(
+          ops
+            .slice(at, at + 8)
+            .map(({ op }) => `${op} `)
+            .join(""),
+        );
+    if (edit) ours.add(show);
+  }
+  return (g) => ours.has(g.show);
 }
 
 function annotationBoxes(lib: PdfLibModule, page: PDFPage) {
@@ -404,6 +432,48 @@ function linesOf<R extends NamedRun>(
     if (!last || !extend(last, next)) out.push(next);
   }
   for (const line of out) readWords(line);
+  return out;
+}
+
+/** Do two lines start at one left edge? */
+const flushLeft = (a: Line<NamedRun>, b: Line<NamedRun>) =>
+  Math.abs(a.left - b.left) <= Math.max(LEFT_EDGE_EM * a.size, 0.3);
+
+const isRetyped = (page: PageReading, line: Line<NamedRun>) =>
+  line.letters.some((l) => page.retyped(l.g));
+
+/**
+ * `lines` with those that Edit text wrote put where they stand on the page:
+ * each after the line right above it, or else before the one right below.
+ * Until 2026-12-26 they were left at the end, where the export draws them, and
+ * a saved paragraph came back as two.
+ */
+function inPlace<R extends NamedRun>(
+  page: PageReading,
+  lines: readonly Line<R>[],
+): Line<R>[] {
+  const out = [...lines];
+  for (const line of lines) {
+    if (!isRetyped(page, line)) continue;
+    let above: Line<R> | null = null;
+    let below: Line<R> | null = null;
+    for (const other of out) {
+      if (other === line || !flushLeft(line, other)) continue;
+      if (
+        stepBetween(other, line) !== null &&
+        (!above || other.base < above.base)
+      )
+        above = other;
+      if (
+        stepBetween(line, other) !== null &&
+        (!below || other.base > below.base)
+      )
+        below = other;
+    }
+    if (!above && !below) continue;
+    out.splice(out.indexOf(line), 1);
+    out.splice(above ? out.indexOf(above) + 1 : out.indexOf(below!), 0, line);
+  }
   return out;
 }
 
@@ -843,7 +913,7 @@ export function findParagraphs<R extends NamedRun>(
   runs: readonly R[],
 ): FoundParagraphs<R> {
   const out: FoundParagraphs<R> = { paragraphs: [], refused: [] };
-  const lines = linesOf(page, runs);
+  const lines = inPlace(page, linesOf(page, runs));
   // The step to the next line, where the two could be one text. A line belongs
   // to the neighbour it is nearer to: a gap wider than the ones beside it is
   // the space between two paragraphs.
@@ -857,9 +927,7 @@ export function findParagraphs<R extends NamedRun>(
       (other) => other == null || step <= other + slack,
     );
   });
-  const flush = (i: number) =>
-    Math.abs(lines[i]!.left - lines[i + 1]!.left) <=
-    Math.max(LEFT_EDGE_EM * lines[i]!.size, 0.3);
+  const flush = (i: number) => flushLeft(lines[i]!, lines[i + 1]!);
   /** The next word would have fitted: the line was ended, not wrapped. */
   const ended = (line: Line<R>, next: Line<R>, column: number) =>
     line.right + 0.22 * line.size + pieceWidth(next) <= column;
@@ -976,9 +1044,7 @@ export function findParagraphs<R extends NamedRun>(
     const above = near(steps[from - 1]) ? lines[from - 1]! : null;
     const below = near(steps[to - 1]) ? lines[to]! : null;
     const beside = (l: Line<R> | null, me: Line<R>) =>
-      l !== null &&
-      shareLook(l, me) &&
-      Math.abs(l.left - me.left) > Math.max(LEFT_EDGE_EM * me.size, 0.3);
+      l !== null && shareLook(l, me) && !flushLeft(me, l);
     if (beside(above, first) || beside(below, last))
       return "not from one left edge";
     if (to - from < 2) return "one line";
@@ -987,7 +1053,10 @@ export function findParagraphs<R extends NamedRun>(
     const goesOn = (line: Line<R> | null, next: Line<R> | null) =>
       line &&
       next &&
-      !SENTENCE_ENDS.test(line.text) &&
+      (!SENTENCE_ENDS.test(line.text) ||
+        // Retyped from here on, in a font that has the new letters: a sentence
+        // that ends with a full line says nothing.
+        isRetyped(page, line) !== isRetyped(page, next)) &&
       (GOES_ON.test(next.text) || !ended(line, next, column));
     if (goesOn(above, first) || goesOn(last, below))
       return "goes on above or below";

@@ -489,3 +489,98 @@ it("writes a line edited by itself as it always has", async () => {
     "q 1 0 0 1 0 0 cm 0 g BT /EditF-N 11.04 Tf 100 Tz 0 Tc 0 Tw 0 Ts 0 Tr 1 0 0 1 72.024 662.38 Tm <0017000b0004001300060012000b000200120008000b001a> Tj ET Q",
   );
 });
+
+/**
+ * The export leaves the kept lines where they are in the content and draws the
+ * new ones at its end. Until 2026-12-26 the finder read the lines in that order
+ * only, so the saved paragraph came back in two, and one part was outlined as
+ * "a whole paragraph" (5 of 5 files, whenever its first line was kept).
+ */
+describe("the saved file, opened again", () => {
+  /** `text` with one more word in each of its lines in turn. */
+  const inEachLine = (lines: readonly { text: string }[]) =>
+    lines.map((_, at) =>
+      lines
+        .map(({ text }, i) =>
+          i === at ? text.replace(/ (?=\S+$)/, " it ") : text,
+        )
+        .join(" "),
+    );
+  const offeredIn = async (bytes: Uint8Array) =>
+    (await paragraphsOf(bytes))[0]!.paragraphs.map((p) => squeeze(p.text));
+  /** The offered paragraphs that are only a part of `text`. */
+  const partsOf = (text: string, offered: readonly string[]) =>
+    offered.filter((t) => t !== squeeze(text) && squeeze(text).includes(t));
+
+  it.each(SOURCES)(
+    "%s: is one paragraph, whichever line changed",
+    async (file) => {
+      const bytes = read(file);
+      const before = await offeredIn(bytes);
+      const { p } = await retypeEdit(bytes, startIn(file), (t) => t);
+      const texts = inEachLine(p.lines);
+      expect(texts.length).toBeGreaterThan(2);
+      for (const text of texts) {
+        const { edit, set } = await retypeEdit(
+          bytes,
+          startIn(file),
+          () => text,
+        );
+        expect(set.font).toBe("own");
+        const out = await save(bytes, edit);
+        const offered = await offeredIn(out);
+        expect(offered, text).toContain(squeeze(text));
+        expect(partsOf(text, offered)).toEqual([]);
+        expect(offered).toHaveLength(before.length);
+        // And it can be retyped as one, with nothing left under the new lines.
+        const again = await retypeEdit(
+          out,
+          startIn(file),
+          (t) => `${t} It is.`,
+        );
+        const twice = await save(out, again.edit);
+        expect(await offeredIn(twice)).toContain(squeeze(`${text} It is.`));
+      }
+    },
+    60_000,
+  );
+
+  it.each(SOURCES)(
+    "%s: is not offered in part where its lines are in two fonts",
+    async (file) => {
+      const bytes = read(file);
+      const { p } = await retypeEdit(bytes, startIn(file), (t) => t);
+      let mixed = 0;
+      for (const text of inEachLine(p.lines)) {
+        const { edit, set } = await retypeEdit(bytes, startIn(file), () =>
+          text.replace(" it ", " \u00a5\u00f7\u00a7 "),
+        );
+        expect(set.font).not.toBe("own");
+        if (set.layout.kept > 0) mixed++;
+        const offered = await offeredIn(await save(bytes, edit));
+        // The others are offered as before.
+        expect(offered.length).toBeGreaterThan(2);
+        expect(partsOf(edit.text, offered)).toEqual([]);
+      }
+      expect(mixed).toBeGreaterThan(1);
+    },
+    60_000,
+  );
+
+  it("is one paragraph after a line in it was edited by itself", async () => {
+    const bytes = await plainPage(TEXT);
+    const styles = await openRunStyles(bytes);
+    const frames = await readExportFrames(bytes);
+    const items = (await runsOf(bytes))[0]!.map((r) => ({ ...r, height: 11 }));
+    const runs = placeRuns(0, items, frames[0]!);
+    expect(runs).toHaveLength(3);
+    for (const [i, run] of runs.entries()) {
+      const text = run.str.replace("the ", "a ").replace("steep", "damp");
+      const edit = textEditFromRun("l", run, styles.style(0, run), text);
+      const out = await save(bytes, edit);
+      expect((await runsOf(out))[0]!.at(-1)!.str).toBe(text);
+      const all = TEXT.map((t, k) => (k === i ? text : t)).join(" ");
+      expect(await offeredIn(out)).toEqual([squeeze(all)]);
+    }
+  });
+});
