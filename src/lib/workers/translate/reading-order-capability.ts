@@ -39,6 +39,9 @@
  *    text the model literally received;
  *  - `order_delivered`: it holds on `translation.txt` unzipped from the
  *    delivered artifact (the reader's copy, not the author's);
+ *  - `paragraphs_delivered`: in that same file a blank line stands between the
+ *    two columns' paragraphs, as Markdown needs to print them apart (one
+ *    line break is only a space there: `./paragraph-breaks`);
  *  - `source`: the job record's `results.ai.readingOrder` says the flow run
  *    happened and at least one page was sent as flow;
  *  - `control`: the SAME extraction's `-layout` text FAILS the predicate. If
@@ -123,12 +126,29 @@ export function columnsSentInOrder(
   );
 }
 
+/**
+ * Are the two columns' sentences whole, and in DIFFERENT paragraphs as
+ * Markdown counts them, with a blank line between?
+ */
+export function columnsStandApart(
+  text: string,
+  columns: ProbeColumns = READING_ORDER_PROBE_COLUMNS,
+): boolean {
+  const paragraphs = text.split(/\n[ \t]*\n/);
+  const holding = (lines: readonly string[]) =>
+    paragraphs.findIndex((p) => p.includes(lines.join(" ")));
+  const left = holding(columns.left);
+  const right = holding(columns.right);
+  return left >= 0 && right >= 0 && left !== right;
+}
+
 /** One check of the probe; `throw` is the whole probe throwing. */
 export type ReadingOrderCheck =
   | "stage"
   | "health"
   | "order_sent"
   | "order_delivered"
+  | "paragraphs_delivered"
   | "source"
   | "control"
   | "throw";
@@ -247,6 +267,8 @@ export async function probeTranslateReadingOrder(
       : null;
     if (translation === null || !columnsSentInOrder(translation, columns))
       failed.push("order_delivered");
+    if (translation === null || !columnsStandApart(translation, columns))
+      failed.push("paragraphs_delivered");
 
     const readingOrder = delivered?.result.results?.ai?.readingOrder;
     if (

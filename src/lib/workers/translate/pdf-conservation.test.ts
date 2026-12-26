@@ -186,10 +186,20 @@ describe("MARKDOWN_SYNTAX is exactly what the corpus strips (both directions)", 
 });
 
 describe("markdownContent removes only syntax-only spans", () => {
-  it("ordered-list numbers, footnote labels and fence lines", () => {
-    expect(markdownContent("1. un\n  12) deux\n> 3. trois")).toBe(
-      " un\n   deux\n>  trois",
-    );
+  // INVERTED on 2026-12-27: the numbers were taken out here because the
+  // typesetter counted anew, so a PDF with `3. Mai` over `4. Juni` for
+  // `15. Juni` passed. It prints them as typed now, and they are checked.
+  it("an ordered-list number is content", () => {
+    const text = "1. un\n  12) deux\n> 3. trois";
+    expect(markdownContent(text)).toBe(text);
+    const input = inputOf("3. Mai\n15. Juni");
+    const good = typesetText(input);
+    expect(good).toContain("15.");
+    expect(carriesTranslation(input, good)).toBe(true);
+    expect(carriesTranslation(input, good.replace("15.", "4."))).toBe(false);
+  });
+
+  it("footnote labels and fence lines", () => {
     expect(markdownContent("a[^note] b\n\n[^note]: c")).toBe("a b\n\n: c");
     expect(markdownContent("```js\nx\n```")).toBe("\nx\n");
   });

@@ -1599,6 +1599,16 @@ describe("raw HTML, entities, references, breaks and containers (audit #11)", ()
     expect(index("1. a\n1. b\n\npara\n\n1. c")).toEqual([1, 2, null, 1]);
     expect(index("1. a\n- b\n1. c")).toEqual([1, null, 1]);
   });
+
+  it("an item also says what was typed, when that is not what is counted", () => {
+    const typed = (markdown: string) =>
+      parseMarkdownBlocks(markdown).map((b) =>
+        b.kind === "list-item" ? b.typed : null,
+      );
+    expect(typed("1. a\n1. b\n3. c")).toEqual([undefined, "1.", undefined]);
+    expect(typed("3. a\n15. b\n016) c")).toEqual([undefined, "15.", "016)"]);
+    expect(typed("- a")).toEqual([undefined]);
+  });
 });
 
 /* ------------------------------------------------------------------ *
