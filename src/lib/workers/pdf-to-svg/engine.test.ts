@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import JSZip from "jszip";
-import { PDFDocument, PDFName, type PDFContext } from "pdf-lib";
+import { PDFDocument, PDFName, PDFRawStream, type PDFContext } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { AttemptAbortedError } from "../attempt-abort";
 import { encryptPdf } from "@/tests/encrypted-pdf";
@@ -178,6 +178,7 @@ describe("the download", () => {
 });
 
 describe("colours made for print", () => {
+  const COLOURS = PDFName.of("ColorSpace");
   /** Three pages; the second has a JPEG in four inks. */
   async function printed() {
     const doc = await PDFDocument.load(await pdfOf(3));
@@ -230,6 +231,18 @@ describe("colours made for print", () => {
         time = timeoutMs;
         const doc = await PDFDocument.load(pdf);
         doc.catalog.set(PDFName.of("Screened"), PDFName.of("Yes"));
+        // Still a JPEG that needs the filter, with the look of a screen.
+        for (const [, one] of doc.context.enumerateIndirectObjects())
+          if (one instanceof PDFRawStream && one.dict.has(COLOURS))
+            one.dict.set(
+              COLOURS,
+              doc.context.obj([
+                "DeviceN",
+                ["A", "B", "C", "D"],
+                "DeviceRGB",
+                {},
+              ]),
+            );
         return doc.save({ useObjectStreams: false });
       },
     });

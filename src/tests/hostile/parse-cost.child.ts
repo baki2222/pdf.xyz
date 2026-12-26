@@ -245,7 +245,17 @@ const ENTRIES: Readonly<Record<string, Entry>> = {
   ),
   "a page's paint": reads(
     (t) => paintsWithInks(bytes(t)),
-    ["k ", "1 0 0 0 k ", "(1 0 0 0 k ) Tj ", "BI ", "ID ", "/CMYK gs ", "[ "],
+    [
+      "k ",
+      "%k ",
+      "EI k ",
+      "1 0 0 0 k ",
+      "(1 0 0 0 k ) Tj ",
+      "BI ",
+      "ID ",
+      "/CMYK gs ",
+      "[ ",
+    ],
   ),
   "an engine's report": reads((t) =>
     sanitizeNativeDiagnostics(t, ["/tmp/pdfxyz-a/in.pdf"]),

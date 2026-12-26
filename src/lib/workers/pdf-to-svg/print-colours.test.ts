@@ -81,6 +81,19 @@ describe("colours made for print are found", () => {
     ["k", { content: "0 0 0 1 k 0 0 9 9 re f" }],
     ["K", { content: "q\n.1 1 0 0 K\n0 0 9 9 re S Q" }],
     ["k, parted from its numbers", { content: ["0 1 1 0", "k 0 0 9 9 re f"] }],
+    ["k after a comment", { content: "1 0 0 0 % cyan\nk 0 0 9 9 re f" }],
+    [
+      "k, its numbers parted by a comment",
+      { content: "1 0 % cyan\n0 0 k 0 0 9 9 re f" },
+    ],
+    ["k, far from its numbers", { content: `1 0 0 0${" ".repeat(300)}k` }],
+    [
+      "k after an inline picture whose end touches its bytes",
+      {
+        content:
+          "BI /W 4 /H 1 /BPC 8 /CS /G ID abcdEI Q\n1 0 0 0 k 0 0 9 9 re f",
+      },
+    ],
     ["cs", { content: "/DeviceCMYK cs 0 1 1 0 sc 0 0 9 9 re f" }],
     [
       "an inline picture",
@@ -249,7 +262,7 @@ describe("a PDF without them is left alone", () => {
     ],
     [
       "a k in an inline picture's bytes",
-      { content: "BI /W 9 /H 1 /BPC 8 /CS /G ID 1 0 0 0 k EI" },
+      { content: "BI /W 9 /H 1 /BPC 8 /CS /G ID abc 1 0 0 0 k EI" },
     ],
     [
       "profiles, spots and palettes for screens",
@@ -270,6 +283,19 @@ describe("a PDF without them is left alone", () => {
     ],
   ])("%s", async (_, made) => {
     expect(await seen(made)).toBe("no");
+  });
+
+  it("reads content that many pages share once", async () => {
+    const doc = await PDFDocument.create();
+    const shared = doc.context.register(
+      doc.context.flateStream("0 0 9 9 re f\n".repeat(100)),
+    );
+    for (let n = 0; n < 5; n++)
+      doc.addPage([9, 9]).node.set(PDFName.of("Contents"), shared);
+    const bytes = await doc.save();
+    const room = { bytes: 2000 };
+    expect(await printColoursIn(bytes, [1, 2, 3, 4, 5], room)).toBe("no");
+    expect(await printColoursIn(bytes, [1], { bytes: 1000 })).toBe("unknown");
   });
 
   it("asks only the pages that will be drawn", async () => {
@@ -440,6 +466,28 @@ describe("inScreenColours", () => {
         )
       ).printColours,
     ).toBe("kept");
+  });
+
+  it("knows a page whose box is written from another corner", async () => {
+    const good = await sized([[100, 200]]);
+    for (const box of [
+      [100, 200, 0, 0],
+      [0, 200, 100, 0],
+    ]) {
+      const given = await pdf({
+        content: "0 0 0 1 k",
+        page: () => ({ MediaBox: box }),
+      });
+      const out = await inScreenColours(given, [1], 1, async () => good);
+      expect(out).toEqual({ pdf: good });
+    }
+  });
+
+  it("names print colours that are still there afterwards", async () => {
+    const still = await pdf({ content: "1 0 0 0 k 0 0 9 9 re f" });
+    expect(
+      await inScreenColours(await print(), [1], 1, async () => still),
+    ).toEqual({ pdf: still, printColours: "kept" });
   });
 
   it("does not run it blind, and passes a lost attempt on", async () => {

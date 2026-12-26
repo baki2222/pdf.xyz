@@ -50,8 +50,12 @@ const NUMBERS_BEFORE = /(?:^|[\0\s\])>])(?:[-+.\d]+[\0\s]+){4}$/;
 const isWhite = (byte: number | undefined) =>
   byte === undefined || byte === 0 || (byte >= 9 && byte <= 13) || byte === 32;
 
-/** Four numbers and a `k`, anywhere: also in words and in a picture's bytes. */
-function mayPaint(content: Buffer, late: () => void): boolean {
+/**
+ * Could a `k` in here be the operator? It may as well stand in words or in a
+ * picture's bytes. `strict`: with its four numbers right before it. Otherwise a
+ * number or a comment before it will do, because the parser has the last word.
+ */
+function mayPaint(content: Buffer, late: () => void, strict: boolean): boolean {
   if (content.includes("CMYK")) return true;
   for (const letter of [0x6b, 0x4b]) {
     let looked = 0;
@@ -65,11 +69,29 @@ function mayPaint(content: Buffer, late: () => void): boolean {
       if (!isWhite(content[at - 1])) continue;
       if (!isWhite(next) && !"/[(<%".includes(String.fromCharCode(next!)))
         continue;
-      const before = content.toString("latin1", Math.max(0, at - 160), at);
-      if (NUMBERS_BEFORE.test(before)) return true;
+      const near = content.subarray(Math.max(0, at - 160), at);
+      if (strict) {
+        if (NUMBERS_BEFORE.test(near.toString("latin1"))) return true;
+        continue;
+      }
+      let last = at - 1;
+      while (last >= 0 && isWhite(content[last])) last--;
+      if (/[\d.]/.test(String.fromCharCode(content[last] ?? 0))) return true;
+      if (near.includes("%")) return true;
     }
   }
   return false;
+}
+
+/**
+ * A program may write `EI` right after a picture's bytes, and the parser then
+ * takes all up to the next one that stands alone for the picture.
+ */
+function paintsAfterPicture(bytes: Buffer, late: () => void): boolean {
+  let end = bytes.indexOf("EI");
+  while (end !== -1 && !isWhite(bytes[end + 2]))
+    end = bytes.indexOf("EI", end + 1);
+  return end !== -1 && mayPaint(bytes.subarray(end + 2), late, true);
 }
 
 /** Does this content paint with inks by its own operators? */
@@ -77,8 +99,9 @@ export function paintsWithInks(
   content: Buffer,
   late: () => void = () => {},
 ): boolean {
-  if (!mayPaint(content, late)) return false;
-  if (content.length > PARSED_BYTES) return true;
+  const parsed = content.length <= PARSED_BYTES;
+  if (!mayPaint(content, late, !parsed)) return false;
+  if (!parsed) return true;
   late();
   let ops;
   try {
@@ -87,8 +110,13 @@ export function paintsWithInks(
     // Nested past what the parser can follow.
     return true;
   }
-  return ops.some(({ op, args, inline }) => {
+  return ops.some(({ op, args, inline, data }) => {
     if (op === "k" || op === "K") return true;
+    if (
+      data &&
+      paintsAfterPicture(content.subarray(data.start, data.end), late)
+    )
+      return true;
     const space =
       op === "cs" || op === "CS"
         ? args[0]
@@ -124,6 +152,7 @@ function readPages(
   const seen = new Set<PDFObject>();
   /** Read last: a colour that is declared is found without unpacking any. */
   const contents: PDFRawStream[][] = [];
+  const read = new Set<PDFObject>();
 
   const real = (value: PDFObject | undefined) => context.lookup(value);
   const dictOf = (value: PDFObject | undefined) => {
@@ -177,6 +206,9 @@ function readPages(
 
   const content = (value: PDFObject | undefined) => {
     const one = real(value);
+    // Pages can share their content; it is read, and counted, once.
+    if (!one || read.has(one)) return;
+    read.add(one);
     const parts = one instanceof PDFArray ? one.asArray().map(real) : [one];
     const streams = parts.filter((part) => part instanceof PDFRawStream);
     if (streams.length > 0) contents.push(streams);
@@ -293,7 +325,11 @@ export async function printColoursIn(
 
 async function opened(lib: Lib, pdf: Uint8Array): Promise<PDFDocument> {
   const { settlePageTree } = await import("@/lib/pdf/page-tree");
-  const doc = await lib.PDFDocument.load(pdf, { updateMetadata: false });
+  const doc = await lib.PDFDocument.load(pdf, {
+    updateMetadata: false,
+    // No pause after every hundred objects: nothing else runs in this process.
+    parseSpeed: lib.ParseSpeeds.Fastest,
+  });
   settlePageTree(lib, doc);
   return doc;
 }
@@ -302,9 +338,16 @@ async function opened(lib: Lib, pdf: Uint8Array): Promise<PDFDocument> {
 function shownSize(lib: Lib, page: PDFPage): [number, number] {
   const media = page.getMediaBox();
   const crop = page.getCropBox();
-  const side = (at: "x" | "y", by: "width" | "height") =>
-    Math.min(media[at] + media[by], crop[at] + crop[by]) -
-    Math.max(media[at], crop[at]);
+  const side = (at: "x" | "y", by: "width" | "height") => {
+    // A box may be written from any of its corners.
+    const ends = [media, crop].map((box) =>
+      [box[at], box[at] + box[by]].sort((a, b) => a - b),
+    );
+    return (
+      Math.min(ends[0]![1]!, ends[1]![1]!) -
+      Math.max(ends[0]![0]!, ends[1]![0]!)
+    );
+  };
   const unit = page.node.lookup(lib.PDFName.of("UserUnit"));
   const scale = unit instanceof lib.PDFNumber ? unit.asNumber() : 1;
   const size = [side("x", "width") * scale, side("y", "height") * scale];
@@ -350,7 +393,11 @@ export async function inScreenColours(
   try {
     if (convert && timeoutMs > 0) {
       const changed = await convert(pdf, timeoutMs, signal);
-      if (await samePages(pdf, changed, pages)) return { pdf: changed };
+      if (await samePages(pdf, changed, pages))
+        // Asked again: Ghostscript ends well too when some colour stayed.
+        return (await printColoursIn(changed, pages)) === "yes"
+          ? { pdf: changed, printColours: "kept" }
+          : { pdf: changed };
     }
   } catch (error) {
     rethrowIfAttemptAbort(error);
