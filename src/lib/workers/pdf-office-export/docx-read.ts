@@ -119,6 +119,9 @@ export async function readDocxBody(bytes: Uint8Array): Promise<DocxBody> {
   )) {
     const body = p[1] ?? "";
     const index = paragraphs.length;
+    // The break before a paragraph comes before all of it; one inside it, after
+    // what stands before it.
+    if (body.includes("<w:pageBreakBefore/>")) segment += 1;
     const startSegment = segment;
     let text = "";
     for (const t of body.matchAll(TOKEN)) {

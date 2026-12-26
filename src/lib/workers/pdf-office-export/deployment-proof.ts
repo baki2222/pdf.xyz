@@ -18,7 +18,7 @@
  * the package PowerPoint refused.
  */
 import JSZip from "jszip";
-import { PDFDocument, rgb } from "pdf-lib";
+import { PDFDocument, rgb, type PDFFont } from "pdf-lib";
 import { drawRasterImage, embedRasterImage } from "@/lib/pdf/raster-image";
 import { embedDrawingFont } from "@/lib/pdf/unicode-font";
 import { decodePng } from "@/lib/png-probe";
@@ -28,6 +28,7 @@ import {
   readDocxStructure,
   type DocxReadRun,
 } from "./docx-structure";
+import { misplacedPiece, type DrawnPiece } from "./docx-placement-probe";
 import { inventoryPages } from "./page-inventory";
 import { encodePngImage } from "./png-encode";
 import { pptxProofVerdict } from "./validate-ooxml";
@@ -294,7 +295,65 @@ export async function docxProofPdf(): Promise<Uint8Array> {
     size: 12,
     font: await embedDrawingFont(doc, faceTexts, "mono"),
   });
+  // Since 2026-12-26: two lines away from the left (`docxParagraphLayout`),
+  // under all the rest for the same reason.
+  const placed = Object.values(DOCX_PROOF_PLACED);
+  const pFont = await embedDrawingFont(
+    doc,
+    placed.map((l) => l.text),
+    "sans",
+  );
+  for (const line of docxProofPieces(pFont))
+    page.drawText(line.text, {
+      x: line.x,
+      y: lastRow - (line.text === DOCX_PROOF_PLACED.right.text ? 165 : 130),
+      size: 12,
+      font: pFont,
+    });
   return doc.save();
+}
+
+/**
+ * The Word proof's placed lines (since 2026-12-26, `docxParagraphLayout`):
+ * one that ends near the right side of the page, one set far in. Until
+ * that day both started where every paragraph did, an inch from the edge.
+ */
+export const DOCX_PROOF_PLACED = {
+  right: { text: "Ends at the right", end: 535 },
+  inset: { text: "Starts at two hundred", start: 200 },
+} as const;
+
+/** Where the placed lines, and the line under the picture, start. */
+function docxProofPieces(font: PDFFont): DrawnPiece[] {
+  const { right, inset } = DOCX_PROOF_PLACED;
+  const width = (text: string) => font.widthOfTextAtSize(text, 12);
+  return [
+    {
+      text: right.text,
+      x: right.end - width(right.text),
+      width: width(right.text),
+    },
+    { text: inset.text, x: inset.start, width: width(inset.text) },
+  ];
+}
+
+/**
+ * Whether the deployed worker's file starts the proof's paragraphs where the
+ * page has them (`./docx-placement-probe`). Null when it does; otherwise
+ * which words stand elsewhere, and where.
+ */
+export async function placementProblem(
+  bytes: Uint8Array,
+): Promise<string | null> {
+  const font = await embedDrawingFont(
+    await PDFDocument.create(),
+    Object.values(DOCX_PROOF_PLACED).map((l) => l.text),
+    "sans",
+  );
+  return misplacedPiece(await readDocxStructure(bytes), [
+    { text: DOCX_PROOF_BELOW, x: 60, width: 0 },
+    ...docxProofPieces(font),
+  ]);
 }
 
 /**
@@ -555,9 +614,12 @@ export async function docxDeploymentVerdict(
   // Since 2026-11-15 (#28 slice 4): each word's typeface (`docxTypefaces`).
   const faces = await typefaceProblem(bytes);
   if (faces) return { ok: false, detail: faces };
+  // Since 2026-12-26: each paragraph's place (`docxParagraphLayout`).
+  const place = await placementProblem(bytes);
+  if (place) return { ok: false, detail: place };
   return {
     ok: true,
-    detail: `${body.paragraphs.length} paragraph(s), fixture text found; the page's picture is between its words and the line under it, at ${box.width} × ${box.height} pt, its ${box.pixelWidth} × ${box.pixelHeight} px and colours decoded; the styled line's bold, red and 18 pt words each carry exactly their own run properties; the table is one 3 × 4 Word table, each value in its column, the empty cell empty, the header bold; the styled words are in Arial, the Times line in Times New Roman and the Courier line in Courier New, no eastAsia`,
+    detail: `${body.paragraphs.length} paragraph(s), fixture text found; the page's picture is between its words and the line under it, at ${box.width} × ${box.height} pt, its ${box.pixelWidth} × ${box.pixelHeight} px and colours decoded; the styled line's bold, red and 18 pt words each carry exactly their own run properties; the table is one 3 × 4 Word table, each value in its column, the empty cell empty, the header bold; the styled words are in Arial, the Times line in Times New Roman and the Courier line in Courier New, no eastAsia; the line under the picture, the line at the right and the line set in start where the page has them`,
   };
 }
 

@@ -49,7 +49,8 @@
  * taller than the Word page's text area ({@link docxPageOf}), in which case
  * it is scaled down — both sides by one factor — until it fits. The page is
  * the PDF's first page when that page is portrait, with an inch of margin
- * (a tenth of the shorter side on a page under five inches); a LANDSCAPE
+ * (a tenth of the shorter side on a page under five inches), or since
+ * 2026-12-26 the margins the PDF's own words have; a LANDSCAPE
  * first page — a slide, a printout — gets A4 portrait instead. A Word
  * document flows down its page, and on a landscape one each slide's picture
  * and the text under it break across pages: measured 2026-10-17 in Word 16
@@ -59,12 +60,26 @@
 import type { FlowBox, PdfFlowText } from "../pdf-text/flow";
 import { runKey, runStylesOf, type DocxRunStyle } from "./docx-run-style";
 import {
+  CELL_MARGIN_PT,
   cellLines,
   isSideways,
   scaledStyle,
   tableLayout,
   type CellGeometry,
 } from "./docx-table-columns";
+import {
+  documentFrame,
+  isPlaceable,
+  measurePage,
+  pageExtent,
+  placePage,
+  tableRoom,
+  type DocxMargins,
+  type DocxPlacement,
+  type PageExtent,
+  type PageItem,
+  type PlacementPage,
+} from "./docx-placement";
 import { mapBox } from "./media-frame";
 import type {
   PdfPageScan,
@@ -94,6 +109,8 @@ export interface DocxTextBlock {
   bold?: true;
   /** Every line of it is drawn in an italic face. */
   italic?: true;
+  /** Where it stands (`./docx-placement`); absent is Word's plain paragraph. */
+  placement?: DocxPlacement;
 }
 
 /** A run of text in one formatting; null is Word's default style. */
@@ -127,6 +144,14 @@ export interface DocxPictureBlock {
   rotation: number;
   flipH: boolean;
   flipV: boolean;
+  /** Where its line stands (`./docx-placement`). */
+  placement?: DocxPlacement;
+}
+
+/** White at the top of a page, in twips, where Word drops a space above. */
+export interface DocxSpaceBlock {
+  kind: "space";
+  height: number;
 }
 
 /**
@@ -143,6 +168,8 @@ export interface DocxTableBlock {
   columns: readonly number[];
   /** White on each side of a cell's text, twips; Word's usual 108 if absent. */
   cellMargin?: number;
+  /** How far in from the page margin its first text starts, twips. */
+  indent?: number;
   rows: readonly {
     slots: readonly (readonly (readonly DocxStyledRun[])[] | null)[];
     /** One per slot: written right-aligned. Absent when none is. */
@@ -150,13 +177,22 @@ export interface DocxTableBlock {
   }[];
 }
 
-export type DocxBlock = DocxTextBlock | DocxPictureBlock | DocxTableBlock;
+export type DocxBlock =
+  DocxTextBlock | DocxPictureBlock | DocxTableBlock | DocxSpaceBlock;
 
 /** The Word page: its size and its text area, points. */
 export interface DocxPage {
   width: number;
   height: number;
   margin: number;
+  /** The PDF's own margins, where its words say them; else `margin` all round. */
+  margins?: DocxMargins;
+}
+
+/** The page's margins, side by side. */
+export function marginsOf(page: DocxPage): DocxMargins {
+  const m = page.margin;
+  return page.margins ?? { left: m, right: m, top: m, bottom: m };
 }
 
 export interface DocxDocument {
@@ -172,6 +208,8 @@ export interface DocxDocument {
    * tests and logs; no result note reads it yet.
    */
   tables?: { written: number; asTabs: number };
+  /** Pages whose paragraphs carry their place (`./docx-placement`). */
+  placedPages?: number;
 }
 
 /** Word's own page-size limits: 0.1 to 22 inches a side. */
@@ -212,14 +250,22 @@ export function docxPageOf(width: number, height: number): DocxPage {
   };
 }
 
+/**
+ * What a picture's page holds beside it, points: the point the page starts
+ * with, and what Word leaves under a picture that stands on a line. A picture
+ * as tall as the text area would go to the next page and leave its own blank.
+ */
+const PICTURE_LINE_PT = 5;
+
 /** The factor that fits `width` × `height` inside the text area, at most 1. */
 export function fitToText(
   page: DocxPage,
   width: number,
   height: number,
 ): number {
-  const textW = page.width - 2 * page.margin;
-  const textH = page.height - 2 * page.margin;
+  const m = marginsOf(page);
+  const textW = page.width - m.left - m.right;
+  const textH = Math.max(1, page.height - m.top - m.bottom - PICTURE_LINE_PT);
   return Math.min(
     1,
     textW / Math.max(width, 1e-9),
@@ -324,6 +370,18 @@ export function scannedPictures(
   );
 }
 
+/** Each of them with its box in poppler's frame. */
+const placedPictures = (page: ScannedPage | undefined) =>
+  scannedPictures(page).map((pic) => ({
+    pic,
+    box: mapBox(page?.mediaFrame, [
+      pic.x,
+      pic.y,
+      pic.x + pic.width,
+      pic.y + pic.height,
+    ]),
+  }));
+
 /**
  * The document: every PDF page's paragraphs in poppler's order, with the
  * page's pictures placed among them by {@link insertionPoints}.
@@ -342,13 +400,18 @@ export function scannedPictures(
  * from where its cells sit and how wide Word sets them
  * (`./docx-table-columns`); until then a column was as wide as from its
  * start to the next one's, the last as wide as its own text.
- * With `typefaces: false` (the size fallback's FIRST step, since #28 slice
+ * With `typefaces: false` (the size fallback's second step, since #28 slice
  * 4) no word names a font (`./docx-run-style`, `runStylesOf`).
+ *
+ * Since 2026-12-26 the page has the PDF's margins, and each paragraph,
+ * picture and table its place in it (`./docx-placement`), on every page that
+ * says enough of it; `placement: false` (the size fallback's FIRST step)
+ * writes the document without any of it, as before that day.
  */
 export function docxDocumentOf(
   flow: PdfFlowText,
   scan: PdfPageScan,
-  options: { tables?: boolean; typefaces?: boolean } = {},
+  options: { tables?: boolean; typefaces?: boolean; placement?: boolean } = {},
 ): DocxDocument {
   const first = scan.pages[0];
   const page = docxPageOf(first?.width ?? 612, first?.height ?? 792);
@@ -361,17 +424,58 @@ export function docxDocumentOf(
   const formatting: DocxFormatting = { pages: [], runsDropped: 0 };
   let worded = false;
   const tables = { written: 0, asTabs: 0 };
+  // The page's margins come from every page's words, so those are read first.
+  const styledPages = new Map<number, ReturnType<typeof runStylesOf>>();
+  const placeable = new Map<number, PlacementPage>();
+  const extents: PageExtent[] = [];
+  // A page A4 stands in for, or one made smaller, has no place to keep.
+  const ownSize =
+    options.placement !== false &&
+    first !== undefined &&
+    page.width === first.width &&
+    page.height === first.height;
+  for (let n = 1; n <= count; n++) {
+    const text = flowPages.get(n);
+    const scanned = scanPages.get(n);
+    if (!text?.pieces) continue;
+    const styled = runStylesOf(
+      text,
+      scanned,
+      options.typefaces === false ? { typefaces: false } : {},
+    );
+    styledPages.set(n, styled);
+    if (
+      !ownSize ||
+      !scanned ||
+      Math.abs(scanned.width - page.width) > 1 ||
+      Math.abs(scanned.height - page.height) > 1
+    )
+      continue;
+    const at: PlacementPage = {
+      box: mapBox(scanned.mediaFrame, [0, 0, scanned.width, scanned.height]),
+      pieces: text.pieces,
+      pictures: placedPictures(scanned).map((p) => p.box),
+    };
+    const extent = isPlaceable(at, styled.matched, styled.total)
+      ? pageExtent(at)
+      : null;
+    if (!extent) continue;
+    placeable.set(n, at);
+    extents.push(extent);
+  }
+  const margins = documentFrame(extents, page.width, page.height);
+  if (margins) page.margins = margins;
+  const area = marginsOf(page);
+  const textWidth = page.width - area.left - area.right;
+  /** How wide a table may be: on the PDF's own margins its borders stand out. */
+  const roomFor = (cell: number) =>
+    margins ? tableRoom(margins, page.width, cell) : textWidth;
+  let placedPages = 0;
   for (let n = 1; n <= count; n++) {
     const text = flowPages.get(n);
     const scanned = scanPages.get(n);
     const paragraphs = text?.paragraphs ?? [];
-    const styled = text?.pieces
-      ? runStylesOf(
-          text,
-          scanned,
-          options.typefaces === false ? { typefaces: false } : {},
-        )
-      : null;
+    const styled = styledPages.get(n) ?? null;
     if (styled) {
       worded = true;
       formatting.pages.push({
@@ -383,17 +487,9 @@ export function docxDocumentOf(
       });
     }
     const boxes = paragraphs.map((_, i) => text?.boxes?.[i]);
-    const pictures = scannedPictures(scanned)
-      .map((pic) => ({
-        pic,
-        box: mapBox(scanned?.mediaFrame, [
-          pic.x,
-          pic.y,
-          pic.x + pic.width,
-          pic.y + pic.height,
-        ]),
-      }))
-      .sort((a, b) => a.box[1] - b.box[1] || a.box[0] - b.box[0]);
+    const pictures = placedPictures(scanned).sort(
+      (a, b) => a.box[1] - b.box[1] || a.box[0] - b.box[0],
+    );
     // The table rows this page writes as Word tables: by id, only where its
     // rows are consecutive (true by construction; otherwise tabbed rows,
     // counted, never a throw).
@@ -477,9 +573,33 @@ export function docxDocumentOf(
         at.flatMap((j) => text?.pieces?.[j]?.flat() ?? []),
       );
       const rows = at.map((j) => cellsOf(j, sideways));
-      return tableLayout(tableAt(i)!.spans, rows, page.width - 2 * page.margin);
+      const { spans } = tableAt(i)!;
+      const layout = tableLayout(spans, rows, roomFor(CELL_MARGIN_PT));
+      // Squeezed until its cells' white gave way, it stands out by less.
+      return layout.cellMargin === twipsOf(CELL_MARGIN_PT)
+        ? layout
+        : tableLayout(spans, rows, textWidth);
     };
+    const at0 = placeable.get(n);
+    const measured =
+      at0 && styled && margins
+        ? measurePage(
+            at0,
+            paragraphs.map((cells, i) => ({
+              cells,
+              pieces: at0.pieces[i]!,
+              styles: styled.styles[i],
+              inTable: tableAt(i) !== undefined,
+            })),
+            margins,
+            page.width,
+          )
+        : null;
+    /** What each block is, for its space above; parallel to `blocks`. */
+    const items: PageItem[] = [];
     const blocks: DocxBlock[] = [];
+    /** The pictures in the order they are written. */
+    const shownPictures: typeof pictures = [];
     let table = null as {
       id: number;
       block: DocxTableBlock;
@@ -487,7 +607,12 @@ export function docxDocumentOf(
     } | null;
     for (let i = 0; i <= paragraphs.length; i++) {
       pictures.forEach((p, k) => {
-        if (at[k] === i) blocks.push(pictureBlock(page, p.pic));
+        if (at[k] !== i) return;
+        const block = pictureBlock(page, p.pic);
+        blocks.push(block);
+        shownPictures.push(p);
+        const [, top, , bottom] = p.box;
+        items.push({ kind: "picture", top, bottom, height: block.height });
       });
       if (i < paragraphs.length) {
         const cells = paragraphs[i]!;
@@ -506,9 +631,18 @@ export function docxDocumentOf(
               },
               layout,
             };
+            if (measured)
+              table.block.indent = measured.tableAt(
+                row.spans[0]![0],
+                layout.columns,
+                roomFor(layout.cellMargin / 20),
+              );
             blocks.push(table.block);
+            items.push({ kind: "table", rows: [] });
             tables.written += 1;
           }
+          const item = items[items.length - 1]!;
+          if (item.kind === "table") (item.rows as number[]).push(i);
           const { scale } = table.layout;
           const slots: (DocxStyledRun[][] | null)[] = row.spans.map(() => null);
           cells.forEach((cell, c) => {
@@ -528,6 +662,7 @@ export function docxDocumentOf(
           continue;
         }
         table = null;
+        items.push({ kind: "text", index: i });
         if (runs) blocks.push({ kind: "text", cells, runs });
         else
           blocks.push({
@@ -537,15 +672,46 @@ export function docxDocumentOf(
           });
       }
     }
+    if (measured && blocks.length > 0) {
+      const place = placePage(measured, items, {
+        top: at0!.box[1] + area.top,
+        room: page.height - area.top - area.bottom,
+        area: textWidth,
+      });
+      placedPages += 1;
+      let shown = 0;
+      blocks.forEach((block, k) => {
+        const where = place.items[k];
+        if (!where || block.kind === "table" || block.kind === "space") return;
+        block.placement = where;
+        if (block.kind !== "picture") return;
+        const p = shownPictures[shown++]!;
+        block.placement = {
+          ...where,
+          ...measured.boxAt(p.box[0], p.box[2], block.width),
+        };
+      });
+      const lead = blocks[0]!;
+      if (!pages.some((p) => p.length > 0) && lead.kind !== "table") {
+        if (lead.kind !== "space" && lead.placement)
+          lead.placement = { ...lead.placement, before: place.start };
+      } else if (place.start >= LEAST_START)
+        blocks.unshift({ kind: "space", height: place.start });
+    }
     pages.push(blocks);
   }
   return {
     page,
     pages,
+    ...(placedPages > 0 ? { placedPages } : {}),
     ...(worded ? { formatting } : {}),
     ...(tables.written > 0 || tables.asTabs > 0 ? { tables } : {}),
   };
 }
+
+const twipsOf = (pt: number) => Math.round(pt * 20);
+/** The least white at the top of a page worth a line of its own, twips. */
+const LEAST_START = 120;
 
 /** Adjacent runs of one style, as one run. */
 function coalesce(runs: readonly DocxStyledRun[]): DocxStyledRun[] {

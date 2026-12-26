@@ -27,9 +27,17 @@
  * style has no `w:rPr` at all: Word's default. A tabbed row's cells — since
  * #28 slice 2 only a lone wide-gapped line or a table kept as tabs — are
  * separated by a tab in a run of its own. No styles part: Word supplies its
- * built-in defaults for a package without one. No paragraph properties
- * (`w:pPr`) on a paragraph of the text either; since 2026-12-23 a table's
- * cells and the page break have some (below).
+ * built-in defaults for a package without one.
+ *
+ * WHERE A PARAGRAPH STANDS (since 2026-12-26; until then a paragraph of the
+ * text had no `w:pPr` at all, and the page an inch of margin). A placed block
+ * carries what `./docx-placement` measured: `w:tabs`, `w:spacing`, `w:ind` and
+ * `w:jc`, in that order (CT_PPr), and the section the PDF's own margins. A
+ * list item's marker is followed by its one space, as before, that space a
+ * run of its own with `w:spacing` to make it as wide as the PDF's gap. White
+ * at the top of a later page is an empty paragraph of that height, because
+ * Word drops a space above the first paragraph after a page break (read from
+ * Word 16 that day). A block without a placement is written as it was.
  *
  * THE TYPEFACE (#28 slice 4, since 2026-11-15; until then no run had a
  * `w:rFonts` and every word opened in Word's default font). `w:rFonts`
@@ -59,14 +67,20 @@
  * right-aligned column `w:jc` right (`./docx-table-columns`). After a table
  * comes an empty paragraph when the next block is another table or the
  * section (Word needs a paragraph there); a table that ends a page is
- * followed by its page break.
+ * followed by the paragraph the next page starts with.
  *
  * ── THE PARAGRAPHS NOBODY READS ─────────────────────────────────────────────
  *
- * The page break and the empty paragraph after the document's last table
- * each took a line of text's height until 2026-12-23. On a page that was
- * full to the foot that line did not fit, went onto the next page, and left
- * a blank page behind it. Both are one point tall now ({@link TINY}).
+ * A page after the first starts with an empty paragraph that has
+ * `w:pageBreakBefore`: its white when it starts lower than the others, else
+ * one point ({@link WORD_PAGE_BREAK}). Until 2026-12-26 the break
+ * (`w:br`) was a paragraph of its own at the FOOT of the page before. On a
+ * page full to the foot that paragraph did not fit, went onto the next page and
+ * left it blank: a line tall until 2026-12-23, and one point tall it still did
+ * (a full page of a two-page contract came out as three). The property is not on the
+ * page's first line of text, because Word copies it to the next paragraph when
+ * somebody presses Enter there. The empty paragraph after the document's last
+ * table is one point tall too ({@link TABLE_END}).
  */
 import JSZip from "jszip";
 import { xmlEscape } from "../ooxml/sheet-cells";
@@ -78,6 +92,8 @@ import type {
   DocxTextBlock,
 } from "./docx-layout";
 import type { DocxRunStyle } from "./docx-run-style";
+import { marginsOf } from "./docx-layout";
+import type { DocxPlacement } from "./docx-placement";
 import { CELL_MARGIN_PT } from "./docx-table-columns";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -90,15 +106,20 @@ const PKG_REL = "http://schemas.openxmlformats.org/package/2006/relationships";
 const CT = "http://schemas.openxmlformats.org/package/2006/content-types";
 const XML_DECL = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`;
 
-/** Paragraph properties of a paragraph one point tall (module docblock). */
-const TINY = `<w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr>`;
-export const WORD_PAGE_BREAK = `<w:p>${TINY}<w:r><w:br w:type="page"/></w:r></w:p>`;
+/** An empty paragraph `height` twips tall; `newPage`: it starts a page. */
+const emptyParagraph = (height: number, newPage = false) =>
+  `<w:p><w:pPr>${newPage ? "<w:pageBreakBefore/>" : ""}<w:spacing w:before="0" w:after="0" w:line="${height}" w:lineRule="exact"/></w:pPr></w:p>`;
+/** One point: the height of a paragraph nobody reads (module docblock). */
+const TINY = 20;
+/** What a page after the first starts with, unless it starts with white. */
+export const WORD_PAGE_BREAK = emptyParagraph(TINY, true);
 const EMU_PER_POINT = 12_700;
 const TWIPS_PER_POINT = 20;
 
 /** `w:rPr` for a style, children in `CT_RPr` order; "" for Word's default. */
-function runProperties(style: DocxRunStyle | null): string {
-  if (!style) return "";
+function runProperties(style: DocxRunStyle | null, wider = 0): string {
+  if (!style)
+    return wider ? `<w:rPr><w:spacing w:val="${wider}"/></w:rPr>` : "";
   // `w:rFonts` first (CT_RPr: rStyle, rFonts, b, …), its attributes in
   // CT_Fonts order (hint, ascii, hAnsi, eastAsia, cs): never eastAsia, a
   // hint or a theme font (module docblock).
@@ -110,6 +131,7 @@ function runProperties(style: DocxRunStyle | null): string {
     (style.bold ? "<w:b/><w:bCs/>" : "") +
     (style.italic ? "<w:i/><w:iCs/>" : "") +
     (style.color ? `<w:color w:val="${style.color}"/>` : "") +
+    (wider ? `<w:spacing w:val="${wider}"/>` : "") +
     (style.halfPoints !== undefined
       ? `<w:sz w:val="${style.halfPoints}"/><w:szCs w:val="${style.halfPoints}"/>`
       : "");
@@ -117,8 +139,53 @@ function runProperties(style: DocxRunStyle | null): string {
 }
 
 /** One run. The shared escape also drops what XML 1.0 cannot carry. */
-const runXml = (run: DocxStyledRun) =>
-  `<w:r>${runProperties(run.style)}<w:t xml:space="preserve">${xmlEscape(run.text)}</w:t></w:r>`;
+const runXml = (run: DocxStyledRun, wider = 0) =>
+  `<w:r>${runProperties(run.style, wider)}<w:t xml:space="preserve">${xmlEscape(run.text)}</w:t></w:r>`;
+
+/**
+ * A paragraph's place (`./docx-placement`) as `w:pPr`, children in `CT_PPr`
+ * order (tabs, spacing, ind, jc); "" for a paragraph without one.
+ */
+function paragraphProperties(place: DocxPlacement | undefined): string {
+  if (!place) return "";
+  const { left, right, firstLine, tabs, align } = place;
+  const stops = tabs?.length
+    ? `<w:tabs>${tabs
+        .map((t) => `<w:tab w:val="${t.kind}" w:pos="${t.pos}"/>`)
+        .join("")}</w:tabs>`
+    : "";
+  const ind =
+    (left ? ` w:left="${left}"` : "") +
+    (right ? ` w:right="${right}"` : "") +
+    (firstLine
+      ? firstLine > 0
+        ? ` w:firstLine="${firstLine}"`
+        : ` w:hanging="${-firstLine}"`
+      : "");
+  return `<w:pPr>${stops}<w:spacing w:before="${place.before}" w:after="${place.after}" w:line="${place.line}" w:lineRule="${place.lineRule}"/>${ind ? `<w:ind${ind}/>` : ""}${align ? `<w:jc w:val="${align}"/>` : ""}</w:pPr>`;
+}
+
+/**
+ * A list item's runs, the space after its marker `gap` twips wider: that
+ * space is a run of its own, and the text is the same.
+ */
+function listItemRuns(runs: readonly DocxStyledRun[], gap: number): string {
+  let found = false;
+  return runs
+    .map((run) => {
+      const at = found ? -1 : run.text.search(/\s/);
+      if (at < 0) return runXml(run);
+      found = true;
+      const part = (text: string, wider = 0) =>
+        text ? runXml({ text, style: run.style }, wider) : "";
+      return (
+        part(run.text.slice(0, at)) +
+        part(run.text.slice(at, at + 1), gap) +
+        part(run.text.slice(at + 1))
+      );
+    })
+    .join("");
+}
 
 /** One paragraph: a prose cell, or a table row whose cells are tab-separated. */
 function textParagraph(block: DocxTextBlock): string {
@@ -134,8 +201,12 @@ function textParagraph(block: DocxTextBlock): string {
   const cells = block.cells.map(
     (cell, c) => block.runs?.[c] ?? [{ text: cell, style: whole }],
   );
-  return `<w:p>${cells
-    .map((runs) => runs.map(runXml).join(""))
+  return `<w:p>${paragraphProperties(block.placement)}${cells
+    .map((runs, c) =>
+      c === 0 && block.placement?.markerGap
+        ? listItemRuns(runs, block.placement.markerGap)
+        : runs.map((run) => runXml(run)).join(""),
+    )
     .join(TAB_RUN)}</w:p>`;
 }
 
@@ -143,7 +214,7 @@ const TAB_RUN = "<w:r><w:tab/></w:r>";
 /** The paragraph a table needs after it before another table. */
 export const TABLE_SEPARATOR = "<w:p></w:p>";
 /** The one the document's last table needs before the section. */
-export const TABLE_END = `<w:p>${TINY}</w:p>`;
+export const TABLE_END = emptyParagraph(TINY);
 const CELL_SPACING = `<w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>`;
 /** Every cell's paragraph properties: `w:spacing` before `w:jc` (CT_PPr). */
 const CELL_PPR = `<w:pPr>${CELL_SPACING}</w:pPr>`;
@@ -163,10 +234,10 @@ const TABLE_BORDERS = `<w:tblBorders>${BORDER_SIDES.map(
 
 /**
  * Where the table starts: its first text on the page margin, in line with the
- * paragraphs around it. Without it Word 16 put a table with its own cell
+ * paragraphs around it, or as far in from it as the PDF has it. Without it Word 16 put a table with its own cell
  * margins 5.4 points further right (read through COM, 2026-12-23).
  */
-const TABLE_INDENT = `<w:tblInd w:w="0" w:type="dxa"/>`;
+const tableIndent = (twips = 0) => `<w:tblInd w:w="${twips}" w:type="dxa"/>`;
 
 /** One Word table (#28 slice 2); the module docblock says what it holds. */
 function tableXml(block: DocxTableBlock): string {
@@ -184,7 +255,7 @@ function tableXml(block: DocxTableBlock): string {
                     // A real cell always has a run, so it is never read as
                     // an empty slot — even when its text is empty.
                     (runs.length ? runs : [{ text: "", style: null }])
-                      .map(runXml)
+                      .map((run) => runXml(run))
                       .join(""),
                   )
                   .join(TAB_RUN)
@@ -196,7 +267,7 @@ function tableXml(block: DocxTableBlock): string {
     .join("");
   const margin = block.cellMargin ?? CELL_MARGIN_TWIPS;
   const margins = `<w:tblCellMar><w:left w:w="${margin}" w:type="dxa"/><w:right w:w="${margin}" w:type="dxa"/></w:tblCellMar>`;
-  return `<w:tbl><w:tblPr><w:tblW w:w="${width}" w:type="dxa"/>${TABLE_INDENT}${TABLE_BORDERS}<w:tblLayout w:type="fixed"/>${margins}</w:tblPr><w:tblGrid>${grid}</w:tblGrid>${rows}</w:tbl>`;
+  return `<w:tbl><w:tblPr><w:tblW w:w="${width}" w:type="dxa"/>${tableIndent(block.indent)}${TABLE_BORDERS}<w:tblLayout w:type="fixed"/>${margins}</w:tblPr><w:tblGrid>${grid}</w:tblGrid>${rows}</w:tbl>`;
 }
 
 const emu = (pt: number) => Math.max(1, Math.round(pt * EMU_PER_POINT));
@@ -220,7 +291,7 @@ function pictureParagraph(
   ].join("");
   const name = `Picture ${id}`;
   return (
-    `<w:p><w:r><w:drawing>` +
+    `<w:p>${paragraphProperties(pic.placement)}<w:r><w:drawing>` +
     `<wp:inline distT="0" distB="0" distL="0" distR="0">` +
     `<wp:extent cx="${cx}" cy="${cy}"/>` +
     `<wp:effectExtent l="0" t="0" r="0" b="0"/>` +
@@ -266,13 +337,16 @@ export async function docxPackage(
   >();
   let pictures = 0;
   const written = doc.pages.filter((blocks) => blocks.length > 0);
-  const pageXml = written.map((blocks, n) =>
-    blocks
+  const pageXml = written.map((blocks, n) => {
+    const breaks = n > 0 && blocks[0]!.kind !== "space" ? WORD_PAGE_BREAK : "";
+    const body = blocks
       .map((block, b) => {
         if (block.kind === "text") return textParagraph(block);
+        if (block.kind === "space")
+          return emptyParagraph(block.height, n > 0 && b === 0);
         if (block.kind === "table") {
           // Word needs a paragraph between a table and the next table, and
-          // between a table and the section; a page break already is one.
+          // between a table and the section; the next page starts with one.
           const next = blocks[b + 1];
           const last = n === written.length - 1;
           return (
@@ -297,15 +371,19 @@ export async function docxPackage(
         pictures += 1;
         return pictureParagraph(block, pictures, part.rel);
       })
-      .join(""),
-  );
+      .join("");
+    return breaks + body;
+  });
   const twips = (pt: number) => Math.round(pt * TWIPS_PER_POINT);
   const { page } = doc;
-  const margin = twips(page.margin);
+  const m = marginsOf(page);
+  const [top, right, bottom, left] = [m.top, m.right, m.bottom, m.left].map(
+    twips,
+  );
   const sect =
     `<w:sectPr><w:pgSz w:w="${twips(page.width)}" w:h="${twips(page.height)}"` +
     `${page.width > page.height ? ` w:orient="landscape"` : ""}/>` +
-    `<w:pgMar w:top="${margin}" w:right="${margin}" w:bottom="${margin}" w:left="${margin}" w:header="${Math.round(margin / 2)}" w:footer="${Math.round(margin / 2)}" w:gutter="0"/>` +
+    `<w:pgMar w:top="${top}" w:right="${right}" w:bottom="${bottom}" w:left="${left}" w:header="${Math.round(top! / 2)}" w:footer="${Math.round(bottom! / 2)}" w:gutter="0"/>` +
     `</w:sectPr>`;
   const exts = [
     ...new Set([...media.values()].map((m) => m.part.split(".").pop()!)),
@@ -338,7 +416,7 @@ export async function docxPackage(
   for (const m of media.values()) zip.file(`word/${m.part}`, m.bytes);
   zip.file(
     "word/document.xml",
-    `${XML_DECL}<w:document xmlns:w="${W}" xmlns:r="${R}" xmlns:wp="${WP}" xmlns:a="${A}" xmlns:pic="${PIC}"><w:body>${pageXml.join(WORD_PAGE_BREAK)}${sect}</w:body></w:document>`,
+    `${XML_DECL}<w:document xmlns:w="${W}" xmlns:r="${R}" xmlns:wp="${WP}" xmlns:a="${A}" xmlns:pic="${PIC}"><w:body>${pageXml.join("")}${sect}</w:body></w:document>`,
   );
   return {
     bytes: new Uint8Array(await zip.generateAsync({ type: "uint8array" })),
