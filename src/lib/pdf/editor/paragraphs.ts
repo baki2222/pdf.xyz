@@ -25,7 +25,7 @@ import {
   type ParagraphText,
   type TextWidth,
 } from "./paragraph-layout";
-import type { TextEditObject } from "./model";
+import type { Rect, RetypedParagraph, TextEditObject } from "./model";
 import { substituteFor, type FontInfo } from "./pdf-fonts";
 import type { RunStyle } from "./runs";
 
@@ -657,16 +657,13 @@ export function lineArea(
   );
 }
 
-/** An edit of the whole paragraph, showing `text` in the lines of `layout`. */
-export function textEditFromParagraph(
-  id: string,
-  page: number,
+/** The box round lines of the paragraph, as a viewer sees the page. */
+export function paragraphRect(
   p: Paragraph,
-  text: string,
-  layout: ParagraphLayout,
+  lines: readonly { width: number; down: number }[],
   frame: ExportFrame,
-): TextEditObject {
-  const boxes = [...p.lines, ...layout.written].map((l) => lineArea(p, l));
+): Rect {
+  const boxes = lines.map((l) => lineArea(p, l));
   const corners = [
     contentToViewer(
       Math.min(...boxes.map((b) => b.x0)),
@@ -679,6 +676,25 @@ export function textEditFromParagraph(
       frame,
     ),
   ] as const;
+  return {
+    x: Math.min(corners[0].x, corners[1].x),
+    y: Math.min(corners[0].y, corners[1].y),
+    width: Math.abs(corners[1].x - corners[0].x),
+    height: Math.abs(corners[1].y - corners[0].y),
+  };
+}
+
+/** An edit of the whole paragraph, showing `text` in the lines of `layout`. */
+export function textEditFromParagraph(
+  id: string,
+  page: number,
+  p: Paragraph,
+  text: string,
+  { kept, written }: ParagraphLayout,
+  frame: ExportFrame,
+  face: RetypedParagraph["face"],
+  warning: RetypedParagraph["warning"] = null,
+): TextEditObject {
   const base = contentToViewer(p.origin.x, p.origin.y, frame);
   const ahead = contentToViewer(
     p.origin.x + p.along.x,
@@ -694,12 +710,21 @@ export function textEditFromParagraph(
     id,
     kind: "textedit",
     page,
-    x: Math.min(corners[0].x, corners[1].x),
-    y: Math.min(corners[0].y, corners[1].y),
-    width: Math.abs(corners[1].x - corners[0].x),
-    height: Math.abs(corners[1].y - corners[0].y),
+    ...paragraphRect(p, [...p.lines, ...written], frame),
     run: { transform: runs[0]!.transform, width: runs[0]!.width },
-    paragraph: { runs, lines: layout.lines },
+    paragraph: {
+      runs,
+      lines: [...p.lines.slice(0, kept), ...written].map(
+        ({ text: words, width, down }) => ({ text: words, width, down }),
+      ),
+      face,
+      kept,
+      gone: p.lines.slice(kept).map(({ width, down }) => ({ width, down })),
+      width: p.width,
+      leading: p.leading,
+      warning,
+      opacity: p.lead.show.alpha ?? 1,
+    },
     original: p.text,
     text,
     size: p.size,

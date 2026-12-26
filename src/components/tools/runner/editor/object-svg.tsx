@@ -22,6 +22,7 @@ import {
 import { markupOf, markupStroke } from "@/lib/pdf/editor/markup";
 import { STICKY_ICON, stickyPopupOrigin } from "@/lib/pdf/editor/sticky";
 import type { TextKit } from "./measure";
+import { ParagraphWords, isParagraph } from "./paragraph-editor";
 
 /**
  * One object, drawn in page points inside the page's `<svg viewBox>` — the
@@ -294,7 +295,11 @@ export function ObjectShape({
         />
       );
     case "textedit":
-      return <EditedText obj={obj} kit={kit} hideWords={hideWords} />;
+      return isParagraph(obj) ? (
+        <ParagraphWords obj={obj} kit={kit} hideWords={hideWords} />
+      ) : (
+        <EditedText obj={obj} kit={kit} hideWords={hideWords} />
+      );
     case "redact":
       return (
         <rect

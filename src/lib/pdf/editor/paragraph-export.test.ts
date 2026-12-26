@@ -257,7 +257,7 @@ describe("on small pages", () => {
     const bytes = await plainPage(TEXT);
     const { edit } = await retypeEdit(bytes, "The garden", LONGER);
     const lines = [...edit.paragraph!.lines];
-    lines[3] = `${lines[3]} `;
+    lines[3] = { ...lines[3]!, text: `${lines[3]!.text} ` };
     const other: TextEditObject = {
       ...edit,
       paragraph: { ...edit.paragraph!, lines },

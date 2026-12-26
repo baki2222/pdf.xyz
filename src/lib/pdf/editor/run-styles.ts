@@ -1,5 +1,6 @@
 import { loadPdf } from "../engine";
-import { loadPdfLib } from "../pdf-lib";
+import type { PDFPage } from "pdf-lib";
+import { loadPdfLib, type PdfLibModule } from "../pdf-lib";
 import { describeRun, observedCodes } from "./content-edit";
 import { allGlyphs, analyzePage, type StreamAnalysis } from "./page-content";
 import type { RunStyle } from "./runs";
@@ -15,6 +16,14 @@ export interface RunStyleReader {
     page: number,
     run: { transform: readonly number[]; width: number },
   ): RunStyle;
+  /** The page as it was read, or null when it could not be. */
+  page(index: number): ReadStyledPage | null;
+}
+
+export interface ReadStyledPage {
+  lib: PdfLibModule;
+  page: PDFPage;
+  analysis: StreamAnalysis;
 }
 
 const UNREADABLE: RunStyle = {
@@ -58,6 +67,10 @@ export async function openRunStyles(
     return cache.get(index)!;
   };
   return {
+    page(index) {
+      const read = analysis(index);
+      return read && { lib, page: pages[index]!, analysis: read.page };
+    },
     style(page, run) {
       const key = `${page}:${run.transform.join(",")}:${run.width}`;
       const known = styles.get(key);

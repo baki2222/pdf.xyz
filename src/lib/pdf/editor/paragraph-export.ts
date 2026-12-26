@@ -27,8 +27,9 @@ import {
   type NamedRun,
   type Paragraph,
 } from "./paragraphs";
+import type { StandardFace } from "../font-packs";
 import { substituteLabel } from "./runs";
-import { needsUnicodeFace, standardFontKey } from "./text";
+import { faceFor, needsUnicodeFace } from "./text";
 
 /**
  * Write a retyped paragraph into its page.
@@ -48,8 +49,11 @@ import { needsUnicodeFace, standardFontKey } from "./text";
 export interface ParagraphRequest {
   /** The runs of the paragraph, in the order of the page. */
   runs: readonly NamedRun[];
-  /** Every line of the new paragraph, as the editor drew them. */
-  lines: readonly string[];
+  /**
+   * Every line of the new paragraph, as the editor drew them. Null when it
+   * showed none for certain, its font still on the way.
+   */
+  lines: readonly string[] | null;
 }
 
 export interface ParagraphPlan {
@@ -79,6 +83,12 @@ const MEANT_SPACING_EM = 0.03;
 /** Letters may touch the edge of the page, not cross it. */
 const EDGE = 0.5;
 
+/** What to embed for the changed words `rest`; null for the page's own font. */
+export const substituteFace = (
+  p: Paragraph,
+  rest: string,
+): StandardFace | null => (ownCovers(p, rest) ? null : faceFor(rest, p.style));
+
 /** Choose the face for the changed words and lay the paragraph out with it. */
 export async function setParagraph(
   doc: PDFDocument,
@@ -87,7 +97,20 @@ export async function setParagraph(
   embedFont: typeof embedDrawingFont,
 ): Promise<SetParagraph> {
   const { rest } = changedPart(p, text);
-  if (ownCovers(p, rest)) {
+  const face = substituteFace(p, rest);
+  return setInFace(p, text, face && (await embedFont(doc, [rest], face)));
+}
+
+/**
+ * Lay the paragraph out in `face`, which is {@link substituteFace}'s. The editor
+ * draws what this returns, and the export writes it.
+ */
+export function setInFace(
+  p: Paragraph,
+  text: string,
+  face: PDFFont | null,
+): SetParagraph {
+  if (!face) {
     const widthOf = ownWidth(p);
     return {
       layout: layoutParagraph(p, text, widthOf),
@@ -97,13 +120,8 @@ export async function setParagraph(
       font: "own",
     };
   }
-  const { style } = p;
+  const { rest } = changedPart(p, text);
   const unicode = needsUnicodeFace(rest);
-  const face = await embedFont(
-    doc,
-    [rest],
-    unicode ? "sans" : standardFontKey(style.font, style.bold, style.italic),
-  );
   const { show } = p.lead;
   const size = show.fs * show.th * p.scale;
   const spacing =
@@ -124,7 +142,7 @@ export async function setParagraph(
     face,
     widthOf,
     spacing,
-    font: substituteLabel(style, rest),
+    font: substituteLabel(p.style, rest),
   };
 }
 
@@ -146,35 +164,44 @@ export async function planParagraph(
   const set = await setParagraph(doc, p, text, embedFont);
   const { layout, font } = set;
   if (
-    layout.lines.length !== lines.length ||
-    layout.lines.some((line, i) => line !== lines[i])
+    lines &&
+    (layout.lines.length !== lines.length ||
+      layout.lines.some((line, i) => line !== lines[i]))
   )
     throw new PdfEngineError(
       `The lines of a paragraph on ${where} would break in other places than the editor showed. Undo that edit and type it again.`,
     );
   const drawn = layout.written.filter((line) => line.text);
-  const { x, y, width, height } = visibleBox(page);
-  for (const line of drawn) {
-    const box = lineArea(p, line);
-    if (
-      box.x0 < x - EDGE ||
-      box.y0 < y - EDGE ||
-      box.x1 > x + width + EDGE ||
-      box.y1 > y + height + EDGE
-    ) {
-      // A line the page already had there may stand as near the edge as it did.
-      if (p.lines.some((l) => l.down === line.down)) continue;
-      throw new PdfEngineError(
-        `A paragraph on ${where} runs off the page. Make it shorter.`,
-      );
-    }
-  }
+  if (runsOffPage(page, p, layout))
+    throw new PdfEngineError(
+      `A paragraph on ${where} runs off the page. Make it shorter.`,
+    );
   return {
     gone: p.glyphs.slice(layout.kept).flat(),
     all: p.glyphs.flat(),
     font,
     write: (target) => (drawn.length ? operators(target, p, set, drawn) : null),
   };
+}
+
+/** Does a new line cross the edge of what a viewer shows of the page? */
+export function runsOffPage(
+  page: PDFPage,
+  p: Paragraph,
+  { written }: ParagraphLayout,
+): boolean {
+  const { x, y, width, height } = visibleBox(page);
+  return written.some((line) => {
+    // A line the page already had there may stand as near the edge as it did.
+    if (!line.text || p.lines.some((l) => l.down === line.down)) return false;
+    const box = lineArea(p, line);
+    return (
+      box.x0 < x - EDGE ||
+      box.y0 < y - EDGE ||
+      box.x1 > x + width + EDGE ||
+      box.y1 > y + height + EDGE
+    );
+  });
 }
 
 /** What a viewer shows of the page. */

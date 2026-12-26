@@ -1,5 +1,10 @@
 import { contentToViewer, type ExportFrame } from "./geometry";
-import type { EditorFont, Rect, TextEditObject } from "./model";
+import type {
+  EditorFont,
+  Rect,
+  RetypedParagraph,
+  TextEditObject,
+} from "./model";
 import { needsUnicodeFace } from "./text";
 
 /**
@@ -164,14 +169,20 @@ export function textEditFromRun(
   };
 }
 
-/** Is this edit about this run? Same page and the same baseline origin. */
+/**
+ * Is this edit about this run? Same page and the same baseline origin. An
+ * edited paragraph is about each of its runs.
+ */
 export function editIsForRun(edit: TextEditObject, run: TextRun): boolean {
-  const [, , , , e, f] = edit.run.transform;
+  const runs = edit.paragraph?.runs ?? [{ ...edit.run, str: edit.original }];
   return (
     edit.page === run.page &&
-    Math.abs(e - run.transform[4]) < 0.01 &&
-    Math.abs(f - run.transform[5]) < 0.01 &&
-    edit.original === run.str
+    runs.some(
+      ({ transform: [, , , , e, f], str }) =>
+        Math.abs(e - run.transform[4]) < 0.01 &&
+        Math.abs(f - run.transform[5]) < 0.01 &&
+        str === run.str,
+    )
   );
 }
 
@@ -245,4 +256,46 @@ export function substituteLabel(
     .filter(Boolean)
     .join(" ");
   return variant ? `${base} ${variant}` : base;
+}
+
+/**
+ * The boxes round `start` to `end` of an edited paragraph's text, one for each
+ * line they are on, in viewer points. Within a line, letters count alike.
+ */
+export function boxesInParagraph(
+  edit: Pick<TextEditObject, "text" | "size" | "baseX" | "baseY" | "angle"> & {
+    paragraph: Pick<RetypedParagraph, "lines">;
+  },
+  { start, end }: Pick<FindMatch, "start" | "end">,
+): Rect[] {
+  const { text, size, baseX, baseY, angle } = edit;
+  const turn = (angle * Math.PI) / 180;
+  const [dx, dy] = [Math.cos(turn), Math.sin(turn)];
+  const out: Rect[] = [];
+  let from = 0;
+  for (const line of edit.paragraph.lines) {
+    const at = text.indexOf(line.text, from);
+    if (at < 0) continue;
+    from = at + line.text.length;
+    const a = Math.max(start, at) - at;
+    const b = Math.min(end, from) - at;
+    if (b <= a) continue;
+    const each = line.width / line.text.length;
+    const corners = [a * each, b * each].flatMap((u) =>
+      [line.down - ASCENT * size, line.down - DESCENT * size].map((v) => ({
+        x: baseX + u * dx - v * dy,
+        y: baseY + u * dy + v * dx,
+      })),
+    );
+    const xs = corners.map((p) => p.x);
+    const ys = corners.map((p) => p.y);
+    const [x, y] = [Math.min(...xs), Math.min(...ys)];
+    out.push({
+      x,
+      y,
+      width: Math.max(...xs) - x,
+      height: Math.max(...ys) - y,
+    });
+  }
+  return out;
 }

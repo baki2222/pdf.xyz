@@ -190,7 +190,10 @@ export async function retypeEdit(
   const set = await setParagraph(scratch, p, text, embedDrawingFont);
   const frame = (await readExportFrames(bytes.slice()))[page]!;
   return {
-    edit: textEditFromParagraph("p1", page, p, text, set.layout, frame),
+    edit: textEditFromParagraph("p1", page, p, text, set.layout, frame, {
+      kind: set.font === "own" ? "own" : "substituted",
+      label: set.font,
+    }),
     p,
     set,
   };
