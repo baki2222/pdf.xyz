@@ -1008,6 +1008,13 @@ export async function runTranslate(
       ? readPageMarkers(completion.text, segment.pages)
       : null;
     const reply = reading ? reading.text : completion.text.trim();
+    // The document's own text in this call, without our marker lines.
+    const given = segment.marked
+      ? segment.pages.reduce(
+          (sent, page) => sent.split(markerFor(page)).join(""),
+          segment.text,
+        )
+      : segment.text;
     // A PAGE SENT AS FLOW HOLDS ONE PARAGRAPH PER LINE, and so does its reply:
     // written here, once, as Markdown paragraphs, so the PDF and both files in
     // the ZIP read the same text (`./paragraph-breaks`). Page by page where
@@ -1017,14 +1024,14 @@ export async function runTranslate(
       reading?.verdict === "verified"
         ? reading.pieces?.map((piece) =>
             sentAsFlow(readingOutcomes, [piece.page])
-              ? { ...piece, text: breakParagraphs(piece.text) }
+              ? { ...piece, text: breakParagraphs(piece.text, given) }
               : piece,
           )
         : undefined;
     const text = pieces
       ? pieces.map((piece) => piece.text).join(PAGE_JOIN)
       : sentAsFlow(readingOutcomes, segment.pages)
-        ? breakParagraphs(reply)
+        ? breakParagraphs(reply, given)
         : reply;
     if (reading) {
       if (text.length === 0) pageMap.unanswered += 1;

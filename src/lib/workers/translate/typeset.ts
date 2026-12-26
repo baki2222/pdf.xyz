@@ -224,8 +224,8 @@ const LT_STANDIN = String.fromCharCode(0xfdd0);
 const TAB_STANDIN = String.fromCharCode(0xfdd1);
 /** Two em spaces: whitespace to every reader, and not closed up in HTML. */
 const CELL_GAP = String.fromCharCode(0x2003).repeat(2);
-/** A line's opening Markdown sign, where a tab is part of the sign. */
-const LINE_SIGN = /^\s*(?:[-*+>]|#{1,6}|\d{1,9}[.)])$/;
+/** A line's indentation and opening Markdown sign, whose tabs are the parser's. */
+const LINE_OPENING = /^\s*(?:(?:[-*+>]|#{1,6}|\d{1,9}[.)])\s+)?/;
 
 /** `text` with every tab between two words of a line kept through the parse. */
 function keepCellGaps(text: string): string {
@@ -235,13 +235,24 @@ function keepCellGaps(text: string): string {
     .map((line) => {
       // A Markdown table has its own cells, and its tabs are only padding.
       if (!line.includes("\t") || line.trimStart().startsWith("|")) return line;
-      const [first, ...cells] = line.split("\t");
-      let head = first!;
-      while (cells.length > 0 && (head.trim() === "" || LINE_SIGN.test(head)))
-        head += `\t${cells.shift()!}`;
-      return [head, ...cells.filter((cell) => cell.trim() !== "")].join(
-        ` ${TAB_STANDIN} `,
-      );
+      const opening = LINE_OPENING.exec(line)![0];
+      const cells = line
+        .slice(opening.length)
+        .split("\t")
+        .filter((cell) => cell.trim() !== "");
+      const kept = cells
+        .map((cell, i) => {
+          if (i === 0) return cell;
+          // Beside a bar a tab is padding too: a table without outer bars.
+          const bar =
+            cells[i - 1]!.trimEnd().endsWith("|") ||
+            cell.trimStart().startsWith("|");
+          return bar ? `\t${cell}` : ` ${TAB_STANDIN} ${cell}`;
+        })
+        .join("");
+      // The two spaces of a line break may stand after an empty last cell.
+      const end = line.endsWith("  ") && !kept.endsWith("  ") ? "  " : "";
+      return opening + kept + end;
     })
     .join("\n");
 }
