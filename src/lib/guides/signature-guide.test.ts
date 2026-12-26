@@ -181,12 +181,14 @@ function downloadSites(fileName: string, text: string): string[] {
 /**
  * The download sites the Sign PDF page has today, each the SIGNED PDF: the
  * editor's two `downloadBytes` calls (its result, named by
- * `signatureOutputName`), the helper they go through, and `DownloadCta`'s
- * anchor attribute. Every entry must still be found (an entry nothing
+ * `signatureOutputName`), the helper they go through, `DownloadCta`'s
+ * anchor attribute, and the result's Share on a phone (2026-12-26), which is
+ * given the same output (held by the Share test below). Every entry must still be found (an entry nothing
  * matches is decoration), and any site NOT here turns the probe red, so a
  * new way to take the signature away is reviewed against the copy.
  */
 const SIGNED_PDF_SITES: readonly string[] = [
+  "src/components/intent/share-result.tsx: navigator.share({ files: shared })",
   "src/components/tools/runner/editor/editor-session.tsx: downloadBytes(out.bytes, name)",
   "src/components/tools/runner/editor/editor-session.tsx: downloadBytes(result.bytes, name)",
   "src/components/tools/runner/runner-kit.tsx: download={download}",
@@ -243,6 +245,55 @@ describe("signature guides promise the image the page gives, and no certificate"
     // Both directions: every known site is still there, and nothing else.
     expect(KNOWN_SITES.filter((s) => !sites.includes(s))).toEqual([]);
     expect(sites.filter((s) => !KNOWN_SITES.includes(s))).toEqual([]);
+  });
+
+  // The site above is in a shared module, so its presence says nothing of
+  // WHAT is shared here. Every Share the page draws is a result's own output,
+  // and the one result of the Sign PDF editor is the signed PDF.
+  it("Share on the Sign PDF page is given the signed PDF, never the signature", () => {
+    const drawn = (file: string, name: RegExp, attribute: string) => {
+      const source = ts.createSourceFile(
+        file,
+        readFileSync(path.join(REPO_ROOT, file), "utf8"),
+        ts.ScriptTarget.Latest,
+        true,
+        ts.ScriptKind.TSX,
+      );
+      const found: string[] = [];
+      const visit = (node: TS.Node): void => {
+        if (
+          (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) &&
+          name.test(node.tagName.getText(source))
+        )
+          found.push(
+            node.attributes.properties
+              .filter((p) => p.name?.getText(source) === attribute)
+              .map((p) => p.getText(source))
+              .join() || "(none)",
+          );
+        ts.forEachChild(node, visit);
+      };
+      visit(source);
+      return found;
+    };
+    const { graph } = signPdfDownloadSites();
+    const shares = graph.flatMap((file) =>
+      file.endsWith(".tsx")
+        ? drawn(file, /(?:^|\.)ShareResult$/, "output").map(
+            (output) => `${file}: ${output}`,
+          )
+        : [],
+    );
+    expect(shares.sort()).toEqual([
+      "src/components/tools/runner/runner-kit.tsx: output={made}",
+      "src/components/tools/runner/runner-kit.tsx: output={output}",
+    ]);
+    const results = graph
+      .filter((f) => f.includes("/runner/editor/") && f.endsWith(".tsx"))
+      .flatMap((f) =>
+        drawn(f, /^(?:ResultPanel|ResultCard|RunEnding)$/, "output"),
+      );
+    expect(results).toEqual(["output={outputFile(result.bytes, name)}"]);
   });
 
   it("the two Sign PDF guides do not share a title search, and link each other", () => {

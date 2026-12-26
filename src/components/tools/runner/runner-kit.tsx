@@ -1080,6 +1080,8 @@ export function ResultPanel({
       mismatch={false}
     />
   );
+  // Beside Download, where the device can share the file; late, under it.
+  const share = ending && made && <ending.ShareResult output={made} />;
   const backToAdjust = () => {
     if (!adjust) return;
     // Found before the panel unmounts: the tool's panel, then its Run.
@@ -1145,6 +1147,7 @@ export function ResultPanel({
       {!late && receipt}
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
         {children}
+        {!late && share}
         {adjust && (
           <button
             type="button"
@@ -1156,6 +1159,7 @@ export function ResultPanel({
           </button>
         )}
       </div>
+      {late && share}
       {late && receipt}
       {/* After the count, so never above Download. */}
       {ending && made && (
@@ -1237,7 +1241,7 @@ export function ResultCard({
 }
 
 /**
- * The receipt and "Continue with" for a result that is not a
+ * Share, the receipt and "Continue with" for a result that is not a
  * {@link ResultPanel} — Compress PDF's analysis and its batch, the worker
  * result card — from the same on-demand chunk, drawn once it is here.
  */
@@ -1257,6 +1261,7 @@ export function RunEnding({
   if (!ending) return null;
   return (
     <div className={cn("flex flex-col gap-4", className)} data-motion-ui="">
+      <ending.ShareResult output={output} />
       <ending.OutputFacts
         output={output}
         inputBytes={inputBytes}
