@@ -1,9 +1,12 @@
 /**
  * Does THIS worker image read a page in the order its writer meant (wave 10,
- * 2026-12-26, heartbeat key `docxReadingOrder`)? Three generated pages for the
+ * 2026-12-26, heartbeat key `docxReadingOrder`)? Four generated pages for the
  * start-up proof (`provesDocxReadingOrder`): an address over running text, two
- * columns between a title and a caption that both cross them, and a contract,
- * its clauses' numbers out at the left under a short title. An image before
+ * columns between a title and a caption that both cross them, a contract,
+ * its clauses' numbers out at the left under a short title, and an essay in
+ * double spacing. Every line of the four stands further from the next than
+ * poppler joins (1.5 times its letters' size), so an image that does not put
+ * such lines together answers no on all of them. An image before
  * this key writes the address on one line, the columns in slices, and "1.1",
  * "1.2" and "1.3" before the contract's title.
  */
@@ -35,6 +38,15 @@ const RIGHT_BELOW = [
   "day late, which is no trouble to those who read it, as",
   "hardly anything in it is about them or cannot wait.",
 ] as const;
+/** An essay's first page: who wrote it, a title, paragraphs with an indent. */
+const ESSAY = {
+  head: ["Mina Berg", "Professor Dahl", "History 101", "12 March 2026"],
+  title: "The Harbour",
+  paragraphs: [
+    [LEFT[0], LEFT[1], "and the boats can be washed."],
+    [RIGHT[0], RIGHT[1], "there, with a cart."],
+  ],
+} as const;
 const ACROSS = LEFT.map((l, i) => `${l} ${RIGHT[i]!.toLowerCase()}`);
 
 export const DOCX_READING_ORDER_PROBE = {
@@ -56,9 +68,12 @@ export const DOCX_READING_ORDER_PROBE = {
     [LEFT_BELOW, RIGHT_BELOW],
   ],
   caption: "The pier in winter, seen from the market, with the ferry beside it",
+  essay: ESSAY,
 } as const;
 
 const PITCH = 14;
+/** Double spacing for letters of 11 points. */
+const DOUBLE = 26;
 
 export async function docxReadingOrderProbePdf(): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
@@ -76,6 +91,9 @@ export async function docxReadingOrderProbePdf(): Promise<Uint8Array> {
       p.contract,
       p.title,
       p.caption,
+      ...p.essay.head,
+      p.essay.title,
+      ...p.essay.paragraphs.flat(),
     ],
     "sans",
   );
@@ -102,10 +120,17 @@ export async function docxReadingOrderProbePdf(): Promise<Uint8Array> {
     third([label], 54, 100 + i * 52);
     third(text, 90, 100 + i * 52);
   });
+  const fourth = sheet();
+  p.essay.head.forEach((line, i) => fourth([line], 54, 60 + i * DOUBLE, 11));
+  fourth([p.essay.title], 270, 60 + 4 * DOUBLE, 11);
+  p.essay.paragraphs.flat().forEach((line, i) => {
+    const indent = i % p.essay.paragraphs[0].length === 0 ? 36 : 0;
+    fourth([line], 54 + indent, 60 + (5 + i) * DOUBLE, 11);
+  });
   return doc.save();
 }
 
-/** What the three pages read as, a paragraph a line. */
+/** What the four pages read as, a paragraph a line. */
 export function docxReadingOrderProbeText(): string[][] {
   const p = DOCX_READING_ORDER_PROBE;
   const one = (lines: readonly string[]) => lines.join(" ");
@@ -117,6 +142,7 @@ export function docxReadingOrderProbeText(): string[][] {
       p.caption,
     ],
     [p.contract, ...p.clauses.map(([label, text]) => `${label} ${one(text)}`)],
+    [...p.essay.head, p.essay.title, ...p.essay.paragraphs.map(one)],
   ];
 }
 

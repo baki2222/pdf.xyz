@@ -19,7 +19,7 @@ const TIMEOUT_MS = 30_000;
 const reading = (edit: (paragraphs: string[][]) => string[][]) => ({
   scanPages: scanPdfPages,
   extractFlow: async (): Promise<PdfFlowText> => ({
-    pageCount: 3,
+    pageCount: docxReadingOrderProbeText().length,
     pages: docxReadingOrderProbeText().map((page, i) => ({
       pageNumber: i + 1,
       paragraphs: edit(page.map((p) => [p])),
@@ -60,6 +60,22 @@ describe("provesDocxReadingOrder", () => {
       (p) =>
         p[0]![0] === "Harbour Office"
           ? [[p.slice(0, 3).join(" ")], ...p.slice(3)]
+          : p,
+    ],
+    [
+      "NEGATIVE: the essay a paragraph a line",
+      false,
+      (p) =>
+        p[0]![0] === "Mina Berg"
+          ? p.flatMap(([t]) => t!.split(/ (?=and|from|there)/).map((l) => [l]))
+          : p,
+    ],
+    [
+      "NEGATIVE: the essay's first four lines on one",
+      false,
+      (p) =>
+        p[0]![0] === "Mina Berg"
+          ? [[p.slice(0, 4).join(" ")], ...p.slice(4)]
           : p,
     ],
     [
