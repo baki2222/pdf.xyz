@@ -277,7 +277,7 @@ export const tools: Tool[] = [
     slug: "word-to-pdf",
     name: "Word to PDF",
     tagline: "DOCX, DOC, ODT and RTF into a shareable PDF.",
-    cardSummary: "Turn Word documents into a PDF that's easy to share.",
+    cardSummary: "Turn Word documents into a PDF.",
     description:
       // LibreOffice lays the document out, not Word. Since the wave-1 L03
       // merge the worker image installs metric clones of Calibri, Cambria,
@@ -796,7 +796,7 @@ export const tools: Tool[] = [
     slug: "bank-statement-to-excel",
     name: "Bank Statement to Excel",
     seoTitle: "Bank Statement PDF to Excel (XLSX) and CSV",
-    tagline: "The payments of a statement on one sheet.",
+    tagline: "A statement's payments on one sheet.",
     description:
       "Turn a bank statement PDF into one Excel sheet of payments, with the pages joined and the amounts as numbers. For a scan, tick “Recognise text in scans (OCR)”.",
     category: "convert-from",
