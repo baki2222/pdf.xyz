@@ -312,7 +312,15 @@ export function SignedInputNotice({
         and in it {one ? "that signature" : "those signatures"} will no longer
         verify: Acrobat and other readers show {one ? "it" : "them"} as invalid
         or report the document as altered. Keep the signed original for anything
-        that relies on {one ? "it" : "them"}.
+        that relies on {one ? "it" : "them"}.{" "}
+        <a
+          href="/tools/verify-pdf-signatures"
+          target="_blank"
+          className="font-medium underline underline-offset-2"
+        >
+          Verify PDF Signatures
+        </a>{" "}
+        shows what {one ? "it says" : "they say"} now, in a new tab.
       </span>
     </div>
   );

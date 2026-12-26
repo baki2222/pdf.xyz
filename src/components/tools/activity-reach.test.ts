@@ -56,6 +56,10 @@ const EXEMPT: Record<string, string> = {
   // long step, and the viewer says it in its own status line.
   "src/components/tools/runner/viewer-runner.tsx":
     "a viewer: opens a file to read it, no run; print's preparation is said in the viewer's own status line",
+  // Verify PDF Signatures (2026-12-23): it checks as the file opens, with no
+  // Run, and the report is announced and takes focus.
+  "src/components/tools/runner/verify-signatures-runner.tsx":
+    "a reader: checks as the file opens, no run; the report says it is there",
 };
 
 const abs = (file: string) => path.join(ROOT, file);

@@ -262,6 +262,8 @@ const NEEDS_MORE_THAN_A_FILE: Readonly<Record<string, string>> = {
   "rotate-pdf": "Rotate at least one page first.",
   "edit-pdf": "Change or add something on a page first.",
   "pdf-viewer": "no run button: a viewer has nothing to run",
+  "verify-pdf-signatures":
+    "no run button: it checks as the file opens (its report: verify-signatures.mobile.spec.ts)",
   "annotate-pdf": "Add a highlight, ..., drawing or note to a page first.",
   "overlay-pdf": "Add the PDF to lay over the pages first.",
   // Greyed out with no reason shown: the fixture has no annotations, so there

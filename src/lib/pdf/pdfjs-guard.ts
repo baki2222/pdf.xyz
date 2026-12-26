@@ -39,6 +39,7 @@ import {
   type OpHook,
   type PageScanTools,
 } from "./pdf-page-images";
+import { Pace } from "./pace";
 import { MAX_DECODED_PIXELS } from "./pixel-ceiling";
 import { pdfjsPageCount } from "./pdfjs-num-pages";
 import { PDFJS_BOARD_MAX_PAGES } from "./pdfjs-board-limit";
@@ -1431,6 +1432,16 @@ function ascii85Decoder(): TransformStream<Uint8Array, Uint8Array> {
 }
 
 /**
+ * How much the scan reads before the page gets a turn, in bytes, and what an
+ * object and a stream take beside their bytes. A 20 MB Excel export is about
+ * 1.5 s of work and a file of 60,000 small streams 2.3 s, all of it in one
+ * go before: the browser gives no turn between two chunks it unpacks.
+ */
+const SCAN_TURN_BYTES = 2_000_000;
+const OBJECT_COST = 100;
+const STREAM_COST = 3_000;
+
+/**
  * Decode `data` through `stages` (Flate, ASCIIHex, ASCII85; identity stages
  * already dropped), counting the output and feeding it to `onChunk`, and stop
  * once it passes `limit` bytes. Nothing is kept. Returns the bytes produced
@@ -1442,6 +1453,7 @@ async function decodeCounting(
   stages: readonly Stage[],
   limit: number,
   onChunk: ((chunk: Uint8Array) => void) | null,
+  pace: Pace,
   report?: { broken: boolean },
 ): Promise<number> {
   // A plain ReadableStream, not `Blob.stream()`: jsdom's Blob has no stream.
@@ -1472,6 +1484,7 @@ async function decodeCounting(
       total += value.length;
       onChunk?.(value);
       if (total > limit) break;
+      if (pace.due(value.length)) await pace.rest();
     }
   } catch {
     // Not zlib, truncated, or a bad checksum: count what came out.
@@ -1737,7 +1750,9 @@ async function scanStreamsWith(
   const streamPixels = new Map<number, number | null>();
   let unnumberedStreams = 0;
   let opaqueObjectStreams = 0;
+  const pace = new Pace(SCAN_TURN_BYTES);
   const headers = findObjectHeaders(bytes);
+  if (pace.due(bytes.length)) await pace.rest();
   let numeric: Map<number, number> | null = null;
   const numberObject = (num: number) =>
     (numeric ??= numericObjects(bytes)).get(num);
@@ -1772,6 +1787,11 @@ async function scanStreamsWith(
   // under the file's size; only overlapping `<<` soups pass it.
   let dictBytes = 0;
   const dictBudget = 2 * bytes.length + DICT_SEARCH_WINDOW;
+  // Stored stream data read as content. That of real objects is disjoint
+  // too; many headers in front of one long piece of data would have it read
+  // once for each of them, in one go.
+  let storedBytes = 0;
+  const storedBudget = 4 * bytes.length + DICT_SEARCH_WINDOW;
 
   // Every object the file declares, parsed as pdf.js parses it: the `stream`
   // keyword each dictionary really ends at, with every header that reaches it.
@@ -1786,6 +1806,7 @@ async function scanStreamsWith(
       scan.exceeded = "scan-work";
       return scan;
     }
+    if (pace.due(o.cost + OBJECT_COST)) await pace.rest();
     if (o.streamKw === -1) continue;
     const list = parsed.get(o.streamKw) ?? [];
     list.push({
@@ -1797,6 +1818,7 @@ async function scanStreamsWith(
   }
   const encryptedFile = encryptedTrailer(bytes, parsed);
   scan.encrypted = encryptedFile;
+  if (pace.due(bytes.length)) await pace.rest();
 
   /** q counts of streams labelled as not content, until /Contents is known. */
   const heldBack: ReadRecord[] = [];
@@ -1819,9 +1841,10 @@ async function scanStreamsWith(
   ): Promise<number> => {
     const data = bytes.subarray(s.start, s.end);
     if (decoding.length > 0) {
-      return decodeCounting(data, decoding, limit, sink, report);
+      return decodeCounting(data, decoding, limit, sink, pace, report);
     }
     if (decodable) sink(data);
+    if (pace.due(data.length)) await pace.rest();
     return data.length;
   };
   /** Decode and q-count one stream that pdf.js may read as content. */
@@ -1829,6 +1852,11 @@ async function scanStreamsWith(
     s: FoundStream,
     labelled = s.labelledNotContent,
   ): Promise<void> => {
+    storedBytes += s.end - s.start;
+    if (storedBytes > storedBudget) {
+      scan.exceeded = "scan-work";
+      return;
+    }
     const { entries } = s;
     const stages = filtersOf(entries).map(stageOf);
     let known = 0;
@@ -1988,6 +2016,7 @@ async function scanStreamsWith(
   ): Promise<number> => {
     const dictText = latin1.decode(bytes.subarray(dictStart, dictEnd));
     const entries = dictEntries(dictText);
+    if (pace.due(STREAM_COST)) await pace.rest();
     scan.streams += 1;
     if (num !== null) streamNums.add(num);
     let start = kw + STREAM.length;
@@ -2122,6 +2151,7 @@ async function scanStreamsWith(
   kids.reset();
   kids.feed(bytes);
   kids.reset();
+  if (pace.due(bytes.length)) await pace.rest();
   scan.pageTreeNodes = kids.nodes;
   scan.pageTreeEntries =
     kids.unbounded || opaqueObjectStreams > 0
@@ -2159,6 +2189,7 @@ async function scanStreamsWith(
   contents.reset();
   contents.feed(bytes);
   contents.reset();
+  if (pace.due(bytes.length)) await pace.rest();
   const named = new Set<number>(contents.arrays);
   /** Streams a /Contents ARRAY lists: pdf.js reads them joined. */
   const inArrays = new Set<number>(contents.arrays);

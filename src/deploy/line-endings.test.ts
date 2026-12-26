@@ -29,6 +29,8 @@ const KNOWN_CRLF = new Set([".gitignore"]);
 
 interface EolEntry {
   index: string;
+  /** `.gitattributes` calls it binary (`*.pdf`): its bytes are never line endings. */
+  binary: boolean;
   path: string;
 }
 
@@ -39,8 +41,12 @@ function parseEol(output: string): EolEntry[] {
     .filter(Boolean)
     .map((entry) => {
       const tab = entry.indexOf("\t");
-      const index = entry.slice(0, tab).split(/\s+/)[0] ?? "";
-      return { index, path: entry.slice(tab + 1) };
+      const [index = "", , attr] = entry.slice(0, tab).split(/\s+/);
+      return {
+        index,
+        binary: attr === "attr/-text",
+        path: entry.slice(tab + 1),
+      };
     });
 }
 
@@ -54,6 +60,10 @@ describe("tracked text files are stored with LF", () => {
   it("reads the real index, so an empty listing cannot vacuous-pass", () => {
     const entries = trackedEol();
     expect(entries.length).toBeGreaterThan(1000);
+    // Only the PDFs are left out as binary, and by git's own word for it.
+    const binary = entries.filter((e) => e.binary);
+    expect(binary.length).toBeGreaterThan(10);
+    expect(binary.filter((e) => !e.path.endsWith(".pdf"))).toEqual([]);
     // Every entry parsed into a known index classification.
     const kinds = new Set(entries.map((e) => e.index));
     expect(
@@ -67,17 +77,20 @@ describe("tracked text files are stored with LF", () => {
 
   it("positive control: the parser sees a CRLF entry as CRLF", () => {
     const parsed = parseEol(
-      "i/crlf  w/crlf  attr/                 \t.env.worker.example\0i/lf    w/lf    attr/                 \ta b.ts\0",
+      "i/crlf  w/crlf  attr/                 \t.env.worker.example\0i/lf    w/lf    attr/                 \ta b.ts\0i/mixed w/mixed attr/-text            \tc.pdf\0",
     );
     expect(parsed).toEqual([
-      { index: "i/crlf", path: ".env.worker.example" },
-      { index: "i/lf", path: "a b.ts" },
+      { index: "i/crlf", binary: false, path: ".env.worker.example" },
+      { index: "i/lf", binary: false, path: "a b.ts" },
+      { index: "i/mixed", binary: true, path: "c.pdf" },
     ]);
   });
 
   it("no tracked text file holds a CR line ending, except the shrinking known set", () => {
     const crlf = trackedEol()
-      .filter((e) => e.index === "i/crlf" || e.index === "i/mixed")
+      .filter(
+        (e) => !e.binary && (e.index === "i/crlf" || e.index === "i/mixed"),
+      )
       .map((e) => `${e.index} ${e.path}`)
       .sort();
     expect(

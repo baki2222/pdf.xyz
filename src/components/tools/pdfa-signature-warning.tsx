@@ -56,7 +56,15 @@ export function PdfASignatureWarning({
             : "they will not survive as valid signatures"}
           : the copy cannot prove who signed it or that it is unchanged. Keep
           the signed original, and archive it beside the PDF/A copy if the{" "}
-          {noun} matter.
+          {noun} matter.{" "}
+          <a
+            href="/tools/verify-pdf-signatures"
+            target="_blank"
+            className="font-medium underline underline-offset-2"
+          >
+            Verify PDF Signatures
+          </a>{" "}
+          shows what {one ? "it says" : "they say"} now, in a new tab.
         </span>
       </p>
       <label

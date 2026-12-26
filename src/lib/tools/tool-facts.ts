@@ -958,6 +958,18 @@ const FACTS: Record<string, readonly ToolFact[]> = {
       value: `${tiffColor("bw").compression} for black and white, ${tiffColor("color").compression} for colour and grayscale. Neither loses a pixel.`,
     },
   ],
+  "verify-pdf-signatures": [
+    {
+      label: "Signature types",
+      value:
+        "RSA, ECDSA on P-256, P-384 and P-521, and Ed25519 where the browser has it, with SHA-256, SHA-384 or SHA-512. Older SHA-1 signatures are read, but a match is not taken as proof.",
+    },
+    {
+      label: "What it does not check",
+      value:
+        "Whether the person is real, whether the issuer is to be trusted, and whether the certificate was cancelled.",
+    },
+  ],
   "compress-pdf": [
     {
       // Was "Two paths": a count with no list behind it. The value names both.
@@ -1140,6 +1152,8 @@ export const RUNNER_MID_RUN_FETCHES: Readonly<
   // (2026-11-10): pdf.js fetches an image decoder or a character map when
   // a page needs one.
   view: ["image-decoder", "character-map"],
+  // pdf.js opens the file and draws no page of it.
+  "verify-signatures": [],
 };
 
 /** The document-dependent fetches the tool behind `slug` can make mid-run. */

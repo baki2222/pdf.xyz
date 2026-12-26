@@ -432,6 +432,7 @@ import {
   DEFAULT_HTML_RENDER_OPTIONS,
   HTML_MARGINS,
 } from "@/lib/jobs/html-render-options";
+import { OUTCOME_LABEL as SIGNATURE_OUTCOME } from "@/lib/pdf/signature-check/copy";
 import { STATEMENT_TEXT_CELLS } from "./statement-cells";
 import type { Guide } from "./types";
 
@@ -440,6 +441,10 @@ import type { Guide } from "./types";
  * "five ways to make a signature", counting the typed signature once per font
  * style and naming a "print-and-scan style" the runner does not have.
  */
+/** Verify PDF Signatures' answers, as its cards word them. */
+const signatureAnswers = new Intl.ListFormat("en", {
+  type: "disjunction",
+}).format(Object.values(SIGNATURE_OUTCOME).map((label) => `“${label}”`));
 const signatureWays = countWord(SIGNATURE_SOURCES.length);
 /** Sign PDF's ink swatches, as the panel names them (audit sign-pdf#2). */
 const signatureInks = new Intl.ListFormat("en", { type: "disjunction" }).format(
@@ -7307,6 +7312,7 @@ export const guides: Guide[] = [
         body: [
           `${nameOf("sign-pdf")} makes a visual electronic signature: your drawn, typed or pictured signature placed on the page, with no certificate, no digital ID and no seal that shows later changes.`,
           "If a form or an organisation asks for a certificate-based digital signature, this does not make one.",
+          `If someone sent you a PDF with a certificate-based signature, ${nameOf("verify-pdf-signatures")} shows whether it was changed after signing.`,
           `When someone else needs to sign, ${nameOf("request-signatures")} prepares the PDF with a named field for each signer, for you to send yourself.`,
         ],
       },
@@ -7338,6 +7344,81 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-12-06",
-    updated: "2026-12-22",
+    updated: "2026-12-23",
+  },
+  // Added 2026-12-23 with Verify PDF Signatures. It never says that a check
+  // shows who signed: the tool cannot know (signature-check/copy.ts).
+  {
+    slug: "how-to-check-if-a-signed-pdf-was-changed",
+    title: "How to check if a signed PDF was changed",
+    description:
+      "Open a digitally signed PDF in your browser to see if it was changed after signing, what the name in the certificate means, and what to ask next.",
+    tools: ["verify-pdf-signatures", "compare-pdf"],
+    keywords: [
+      "check if a signed pdf was changed",
+      "verify a digital signature in a pdf",
+      "pdf signature could not be verified",
+      "is this pdf signature real",
+      "check a signed contract",
+    ],
+    intro: [
+      `To check a signed PDF, open ${nameOf("verify-pdf-signatures")} and drop the file on the box. Each digital signature gets its own answer: ${signatureAnswers}. The reason is written under it.`,
+      "The check happens in your browser tab, and the PDF is not sent to pdf.xyz.",
+      "This works for digital signatures, the kind made with a certificate. A picture of a signature is only part of the page, and nothing can be checked about it.",
+    ],
+    steps: [
+      `Open the ${nameOf("verify-pdf-signatures")} tool and drop the signed PDF on the box, or click it to pick the file. Use the file you were sent, not a printed or scanned copy.`,
+      "If the PDF needs a password to open, type it in the field that appears.",
+      "Read the answer on each card, and the reason under it.",
+      `If the answer is “${SIGNATURE_OUTCOME.added}”, press “Save the signed version”. You get the PDF without what stands after the signed part.`,
+      `Compare the two files with ${nameOf("compare-pdf")} and press “Overlay pages”, or open them side by side. The list of text changes does not show an added stamp, a comment or a filled-in field.`,
+      "Check the name another way: ask the signer on a phone number or address you already have.",
+    ],
+    sections: [
+      {
+        id: "what-the-answers-mean",
+        heading: "What the four answers mean",
+        body: [
+          `“${SIGNATURE_OUTCOME.intact}” means that the signature covers every byte of the file except itself, and that none of those bytes has changed. No signature can cover itself, so the tool does not speak for that one place, or for what a page shows from it.`,
+          `“${SIGNATURE_OUTCOME.added}” means that the signed part is still in the file unchanged, but the file goes on after it. This is usual when a second person signs, and some signing programs add certificates or a timestamp after signing. It can also be a comment, or a new price over the old one, and the tool does not guess which. The pages you see now may differ from what was signed, so save the signed version and compare the two.`,
+          `“${SIGNATURE_OUTCOME.changed}” means that the signature does not fit the file. Something is different from what was signed, the file was saved again as a new one, or something was put in front of it. Ask for the file as it was signed.`,
+          `“${SIGNATURE_OUTCOME.unchecked}” means that the tool cannot give an answer it is sure of. It is neither good news nor bad news. The card says why. Many older PDFs get it because they were signed with SHA-1, which is too weak today.`,
+        ],
+      },
+      {
+        id: "the-name-is-not-proof",
+        heading: "The name is not proof",
+        body: [
+          "A certificate is a small file with a name in it, and anyone can make one with any name. The first answer only tells you that the signed part is as it was. It does not tell you that the name is true.",
+          "To find out who signed, ask the person, on a number or address you had before the file arrived. You can also open the PDF in Adobe Acrobat Reader, which compares the company that issued the certificate with a list of trusted issuers.",
+          "Neither step is done here. Asking the issuer whether a certificate was cancelled would tell it that somebody is checking this signer's certificate. So this tool does not ask, and sends nothing about the file or the signature.",
+        ],
+      },
+      {
+        id: "keep-the-signed-file",
+        heading: "Keep the signed file as it is",
+        body: [
+          "Most changes to a signed PDF end its signature: compressing it, merging it or converting it writes a new file. Keep the file you were sent, and make changes in a copy.",
+        ],
+      },
+    ],
+    faq: [
+      {
+        question: "Why does another program give a different answer?",
+        answer:
+          "Programs answer different questions. Some say that a signature is good when the signed part is intact, even if more was saved into the file later. This tool says when there is more in the file than what was signed. Acrobat also looks at who issued the certificate.",
+      },
+      {
+        question: "The PDF looks signed, but the tool finds no signature. Why?",
+        answer:
+          "What you see is probably a picture, or the file was printed or saved again by a program that dropped the signature. Ask for the original file.",
+      },
+      {
+        question: "How large can the PDF be?",
+        answer: `Up to ${ceilingMb("verify-pdf-signatures")} MB.`,
+      },
+    ],
+    published: "2026-12-23",
+    updated: "2026-12-26",
   },
 ];

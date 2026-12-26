@@ -219,6 +219,8 @@ export function copyFiles(): string[] {
     // PDF to HTML and PDF to EPUB (2026-12-23): their hints and notes.
     path.join(ROOT, "src", "lib", "pdf", "reflow-options.ts"),
     path.join(ROOT, "src", "lib", "pdf", "pdf-to-html.ts"),
+    // Verify PDF Signatures (2026-12-23): every sentence of its report.
+    path.join(ROOT, "src", "lib", "pdf", "signature-check", "copy.ts"),
     path.join(ROOT, "src", "lib", "jobs", "capabilities.ts"),
     path.join(ROOT, "src", "lib", "jobs", "ocr.ts"),
     // What the OCR language picker starts on (2026-11-07), one sentence the

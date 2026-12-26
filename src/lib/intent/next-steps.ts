@@ -150,7 +150,7 @@ const formatsOf = (labels: readonly string[]): string[] =>
 
 /**
  * Runner kinds that WRITE nothing: the runner opens a file to look at it
- * (the PDF Viewer's `view`), so its catalogue row lists no outputs, and the
+ * (the PDF Viewer's `view`, Verify PDF Signatures' check), so its catalogue row lists no outputs, and the
  * format rule above would offer nothing after it. What such a tool hands
  * on is the file it opened, unchanged, so "Continue with" offers the tools
  * that take its INPUT — never an output it did not make.
@@ -161,7 +161,7 @@ const formatsOf = (labels: readonly string[]): string[] =>
  * control that the viewer's `next` does not resolve without it.
  */
 export const WRITES_NOTHING_KINDS: ReadonlySet<RunnerKind> =
-  new Set<RunnerKind>(["view"]);
+  new Set<RunnerKind>(["view", "verify-signatures"]);
 
 /**
  * Does `tool` write nothing — hand on the file it opened, unchanged? The

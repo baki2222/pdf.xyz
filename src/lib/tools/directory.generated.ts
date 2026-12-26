@@ -369,6 +369,13 @@ export const TOOL_DIRECTORY: readonly ToolEntry[] = [
     outputs: ["PDF", "JSON", "ZIP"],
   },
   {
+    slug: "verify-pdf-signatures",
+    name: "Verify PDF Signatures",
+    processing: "client",
+    accept: ["PDF"],
+    outputs: [],
+  },
+  {
     slug: "fill-forms",
     name: "Fill Forms",
     processing: "client",

@@ -468,6 +468,7 @@ const RUNNER_OPENS: Record<
   "n-up": isLikelyPdf,
   "split-half": isLikelyPdf,
   view: isLikelyPdf,
+  "verify-signatures": isLikelyPdf,
   "pdf-to-tiff": isLikelyPdf,
   "pdf-to-html": isLikelyPdf,
   "pdf-to-epub": isLikelyPdf,

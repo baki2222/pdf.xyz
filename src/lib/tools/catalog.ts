@@ -1051,7 +1051,7 @@ export const tools: Tool[] = [
     accept: ["PDF"],
     outputs: ["PDF"],
     keywords: ["sign pdf", "esign", "signature", "e-signature", "self sign"],
-    related: ["request-signatures", "fill-forms", "annotate-pdf"],
+    related: ["request-signatures", "verify-pdf-signatures", "fill-forms"],
   },
   {
     slug: "request-signatures",
@@ -1072,7 +1072,34 @@ export const tools: Tool[] = [
     accept: ["PDF"],
     outputs: ["PDF", "JSON", "ZIP"],
     keywords: ["request signature", "prepare pdf for signing", "sign request"],
-    related: ["sign-pdf", "fill-forms", "create-forms"],
+    related: ["sign-pdf", "verify-pdf-signatures", "fill-forms"],
+  },
+  {
+    slug: "verify-pdf-signatures",
+    name: "Verify PDF Signatures",
+    seoTitle: "Verify PDF Signatures: Was the PDF Changed?",
+    // Never "who signed it" without "the name in the certificate": the tool
+    // cannot know the person (src/lib/pdf/signature-check/copy.ts).
+    tagline: "See if a signed PDF was changed.",
+    cardSummary: "See if a signed PDF was changed after signing.",
+    description:
+      "Open a signed PDF to see if it was changed after signing, the name in each certificate and the signing time. It is checked in your browser, with no upload.",
+    category: "sign",
+    icon: "verifySign",
+    processing: "client",
+    badge: "new",
+    accept: ["PDF"],
+    outputs: [],
+    keywords: [
+      "verify pdf signature",
+      "check digital signature pdf",
+      "validate pdf signature",
+      "pdf signature checker",
+      "who signed this pdf",
+      "was a signed pdf changed",
+    ],
+    related: ["sign-pdf", "pdf-viewer", "compare-pdf"],
+    next: ["pdf-viewer", "sign-pdf"],
   },
   {
     slug: "fill-forms",

@@ -276,7 +276,11 @@
     "updated": "2026-12-23"
   },
   "how-to-make-an-electronic-signature": {
-    "contentHash": "d421f92db52efc7603fb5754e948951fc5f260f86331fb633aea960b37ff78da",
-    "updated": "2026-12-22"
+    "contentHash": "eb493f12af5af56bd5068314cb53fdcc3c66f8e8f357d8408a22934f0440e90c",
+    "updated": "2026-12-23"
+  },
+  "how-to-check-if-a-signed-pdf-was-changed": {
+    "contentHash": "2bf17c52aed7646abcef92b2a924c86339e40967b48929024527ce55c8216da5",
+    "updated": "2026-12-26"
   }
 }
