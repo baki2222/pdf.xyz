@@ -818,6 +818,8 @@ export interface PageReadControl {
    * decoder does not come, for a text that needs none.
    */
   pictures?: boolean;
+  /** See `namedLettersOf`: pages without marks too. */
+  everyNamedPage?: boolean;
 }
 
 /** A document pdf.js has open. */
@@ -855,7 +857,9 @@ async function readPageTextItems<T>(
     ...(control.pictures ? {} : NO_PICTURES),
   });
   const doc = await awaitPdfjsDocument(loadingTask);
-  const namedLetters = namedLettersOf(bytes);
+  const namedLetters = namedLettersOf(bytes, {
+    everyPage: control.everyNamedPage,
+  });
 
   const read = async () => {
     const pages: T[] = [];
@@ -992,6 +996,8 @@ export async function extractPdfTextItems(
     bytes,
     (_, __, drawn, named) => ({ drawn, named }),
     loadReader,
+    undefined,
+    { everyNamedPage: true },
   );
 }
 

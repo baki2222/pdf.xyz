@@ -1,7 +1,8 @@
 // Makes the PDFs in this folder: the lines of lines.json, printed by Chromium
-// (page.pdf) in the Noto Sans fonts this repository already has.
+// (page.pdf) in free fonts that node_modules already has.
 //
-// Run from the repository root: node src/tests/fixtures/named-letters/make.mjs
+// Run from the repository root, for all of them or for those named:
+//   node src/tests/fixtures/named-letters/make.mjs [bengali] [hindi] [hebrew]
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,18 +11,22 @@ import { chromium } from "@playwright/test";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const lines = JSON.parse(readFileSync(path.join(here, "lines.json"), "utf8"));
 const FONTS = {
-  bengali: "noto-sans-bengali/400Regular/NotoSansBengali_400Regular.ttf",
-  hindi: "noto-sans/400Regular/NotoSans_400Regular.ttf",
+  bengali:
+    "@expo-google-fonts/noto-sans-bengali/400Regular/NotoSansBengali_400Regular.ttf",
+  hindi: "@expo-google-fonts/noto-sans/400Regular/NotoSans_400Regular.ttf",
+  hebrew: "pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf",
 };
+const only = process.argv.slice(2);
 const browser = await chromium.launch();
 try {
   for (const [name, file] of Object.entries(FONTS)) {
-    const font = readFileSync(`node_modules/@expo-google-fonts/${file}`);
+    if (only.length > 0 && !only.includes(name)) continue;
+    const font = readFileSync(`node_modules/${file}`);
     const page = await browser.newPage();
     await page.setContent(`<style>
 @font-face { font-family: Noto; src: url(data:font/ttf;base64,${font.toString("base64")}) }
 body { margin: 20px; font: 20px Noto }
-</style>${lines[name].map((line) => `<p>${line}</p>`).join("")}`);
+</style>${name === "hebrew" ? "<html dir=rtl>" : ""}${lines[name].map((line) => `<p>${line}</p>`).join("")}`);
     await page.evaluate(() => document.fonts.ready);
     const height = `${60 + 60 * lines[name].length}px`;
     // One with the marks of a tagged PDF and one without.

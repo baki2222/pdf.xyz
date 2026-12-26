@@ -10,6 +10,20 @@ import type { TextItemLike } from "./text";
 export const SHAPED =
   /[\u0000\u0590-\u109f\u1780-\u17ff\ufb1d-\ufdff\ufe70-\ufefc]/u;
 
+/**
+ * Shapes that a font has under codes of its own, as text: beside one of the
+ * letters above, or two in a row. One alone is a bullet or an icon, as most
+ * files from Word and many web pages have, and so are those of the symbol
+ * fonts (U+F000 to U+F0FF).
+ */
+export const PRIVATE_TEXT =
+  /(?<=[\u0590-\u109f\u1780-\u17ff])[\ue000-\uefff\uf100-\uf8ff]|[\ue000-\uefff\uf100-\uf8ff](?=[\u0590-\u109f\u1780-\u17ff\ue000-\uefff\uf100-\uf8ff])/u;
+/** One of them, whatever is beside it. */
+export const PRIVATE = /[\ue000-\uefff\uf100-\uf8ff]/u;
+
+/** What pdf.js counts no width for. */
+const SIGN = /\p{Mn}/u;
+
 interface OpenPage {
   getTextContent(options: {
     includeMarkedContent: boolean;
@@ -18,14 +32,30 @@ interface OpenPage {
 
 /**
  * Reads the letters that a PDF names beside its shapes, for one document at a
- * time. A page without a {@link SHAPED} letter costs one look at its text; the
- * second parser is loaded for the first page that has marks to read.
+ * time. A page without a {@link SHAPED} letter or {@link PRIVATE_TEXT} costs one
+ * look at its text. One that has some is read again with its marks, and the
+ * second parser is loaded for it when it has any mark, whatever that says (that
+ * it names nothing is known only after the parser has read it), or when a
+ * letter has a sign over it or under it: pdf.js counts no width for those, and
+ * puts spaces and line ends where the page has none.
+ *
+ * With `everyPage` it is loaded for all such pages: Redact, which has the
+ * parser anyway, wants to know which spaces are not drawn.
  */
 export function namedLettersOf(
   bytes: Uint8Array,
-  loadPart: () => Promise<
-    Pick<typeof import("./named-letters"), "namedLettersReader">
-  > = () => import("./named-letters"),
+  {
+    everyPage = false,
+    loadPart = () => import("./named-letters"),
+  }: {
+    everyPage?: boolean;
+    loadPart?: () => Promise<
+      Pick<
+        typeof import("./named-letters"),
+        "namedLettersReader" | "loadNamedLettersParts"
+      >
+    >;
+  } = {},
 ) {
   let reader:
     | Promise<ReturnType<typeof import("./named-letters").namedLettersReader>>
@@ -36,12 +66,20 @@ export function namedLettersOf(
     items: readonly TextItemLike[],
   ): Promise<NamedPage | null> => {
     const shaped = ({ str }: TextItemLike) =>
-      typeof str === "string" && SHAPED.test(str);
+      typeof str === "string" && (SHAPED.test(str) || PRIVATE_TEXT.test(str));
     if (!items.some(shaped)) return null;
     const { items: marked } = await page.getTextContent({
       includeMarkedContent: true,
     });
-    reader ??= loadPart().then((m) => m.namedLettersReader(bytes));
+    const isMark = (item: unknown) =>
+      typeof (item as { type?: unknown }).type === "string";
+    const signs = ({ str }: TextItemLike) =>
+      typeof str === "string" && SIGN.test(str);
+    if (!everyPage && !marked.some(isMark) && !items.some(signs)) return null;
+    reader ??= loadPart().then(async (m) => {
+      await m.loadNamedLettersParts();
+      return m.namedLettersReader(bytes);
+    });
     let read;
     try {
       read = await reader;

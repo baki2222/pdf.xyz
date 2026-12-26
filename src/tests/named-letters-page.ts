@@ -10,7 +10,7 @@ import {
 /**
  * A page in Helvetica whose letters have the names in `NAMES`: m, u, l and y
  * are the shapes of "মূল্য", i is a vowel sign that is drawn before its letter,
- * and x is a shape without a letter.
+ * and x is a shape without a letter. A test may give others (`more`).
  */
 const NAMES: Record<string, string> = {
   m: "ম",
@@ -27,10 +27,11 @@ export const says = (text: string) =>
 export async function pageOf(
   content: string,
   form?: string,
+  more: Record<string, string> = {},
 ): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const { context } = doc;
-  const list = Object.entries(NAMES).map(
+  const list = Object.entries({ ...NAMES, ...more }).map(
     ([letter, name]) => `<${hex(letter).slice(2)}> <${hex(name)}>`,
   );
   const ToUnicode = context.register(
@@ -96,6 +97,19 @@ export async function rewritten(bytes: Uint8Array, from: RegExp, to: string) {
     PDFName.of("Contents"),
     doc.context.register(doc.context.stream(content)),
   );
+  return doc.save();
+}
+
+/** A PDF of one page with that page's content moved by `matrix`. */
+export async function moved(
+  bytes: Uint8Array,
+  matrix: readonly number[],
+  size: readonly [number, number],
+) {
+  const doc = await PDFDocument.load(
+    await rewritten(bytes, /^[\s\S]*$/, `q ${matrix.join(" ")} cm $& Q`),
+  );
+  doc.getPage(0).setSize(...size);
   return doc.save();
 }
 

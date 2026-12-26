@@ -93,7 +93,7 @@ const content: ToolContent = {
     },
     {
       q: "What can be missing or wrong in the text?",
-      a: `Two things, and the result warns you when it finds them. Answers typed or ticked in a fillable form belong to the form, not to the page, so they are not in the web page. ${name("flatten-pdf")} makes typed answers part of the page, but they can land away from their question, and ticks stay missing. Arabic, Hebrew, Bengali and Hindi come out as they read when the PDF says what its joined letters are, as one printed from Chrome does. Other PDFs can store only the shapes, and then letters or words can come out in the wrong order or be missing.`,
+      a: `Two things, and the result warns you when it finds them. Answers typed or ticked in a fillable form belong to the form, not to the page, so they are not in the web page. ${name("flatten-pdf")} makes typed answers part of the page, but they can land away from their question, and ticks stay missing. Bengali and Hindi come out as they read when the PDF says what its joined letters are, as one printed from Chrome does. In other PDFs their letters can come out in the wrong order or be missing. In Arabic and Hebrew the words of a line often come out in the wrong order, most of all beside a number or a word in Latin letters. The note about the order comes up whenever the text has more than a few words in these scripts, also when it is right.`,
     },
   ],
 

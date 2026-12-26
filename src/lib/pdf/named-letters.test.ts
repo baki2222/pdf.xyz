@@ -7,6 +7,7 @@ import banglaLines from "@/tests/fixtures/bangla-text/lines.json";
 import printed from "@/tests/fixtures/named-letters/lines.json";
 import { pageOf, says } from "@/tests/named-letters-page";
 import { awaitPdfjsDocument } from "./pdfjs";
+import { PAGE_BUDGET } from "./named-letters";
 import { namedLettersOf, SHAPED } from "./shaped-text";
 import {
   extractPdfText,
@@ -138,8 +139,11 @@ describe("over every fixture", () => {
   }, 120_000);
 });
 
-const textOf = async (content: string, form?: string) =>
-  (await extractPdfText(await pageOf(content, form), legacy)).text;
+const textOf = async (
+  content: string,
+  form?: string,
+  more?: Record<string, string>,
+) => (await extractPdfText(await pageOf(content, form, more), legacy)).text;
 const line = (inside: string) => `BT /F 20 Tf 20 50 Td ${inside} ET`;
 
 describe("a span that names its shapes", () => {
@@ -167,6 +171,10 @@ describe("a span that names its shapes", () => {
     ["a space", " "],
     ["a control character", "\u0001"],
     ["the sign for an unknown letter", "\ufffd"],
+    // Until the review of 2026-12-26 these two took the note on unread letters
+    // away and gave nothing for it.
+    ["a full stop", "."],
+    ["a space of no width", "\u200b"],
   ])("is not used when it says %s", async (_, said) => {
     expect(await textOf(line(`(m) Tj ${says(said)} (x) Tj EMC`))).toBe("ম\0");
   });
@@ -275,4 +283,138 @@ describe("spaces", () => {
     // Moved on instead of a space that is drawn.
     expect(await textOf(line("(mu) Tj 1 0 0 1 54 50 Tm (l) Tj"))).toBe("মূ ল");
   });
+
+  // Until the review of 2026-12-26 one drawn space on the page, in any font,
+  // was enough to take these out: a page number did it to a whole page.
+  it("a program that only moves on between words keeps them, beside a page number", async () => {
+    const words = "[(mul) -330 (lum) -330 (mul)] TJ";
+    const foot = "0 -30 Td (Page 1 of 9) Tj";
+    expect(await textOf(line(words))).toBe("মূল লূম মূল");
+    expect(await textOf(line(`${words} ${foot}`))).toBe(
+      "মূল লূম মূল\nPage 1 of 9",
+    );
+  });
+
+  it("on a page with names it is the font of the word that says how wide one is", async () => {
+    const mark = `${says("ল্য")} (x) Tj EMC`;
+    const words = "0 -24 Td [(mul) -200 (lum)] TJ";
+    // Helvetica's own space is wider than this gap. A page number in it says
+    // nothing of the words; a line of them with such a space does.
+    expect(await textOf(line(`${mark} ${words} 0 -20 Td (1 of 9) Tj`))).toBe(
+      "ল্য\nমূল লূম\n1 of 9",
+    );
+    expect(await textOf(line(`${mark} ${words} 0 -20 Td (m l) Tj`))).toBe(
+      "ল্য\nমূললূম\nম ল",
+    );
+  });
+
+  /** A shape with a mark in it: pdf.js does not look at what is before it. */
+  const KU = { k: "কু" };
+
+  it("a word of one cluster at the start of a line is a word by itself", async () => {
+    const one = `${says("ক্রু")} (k) Tj EMC`;
+    const lines = `(mul) Tj 0 -24 Td ${one} ( mul) Tj 0 -24 Td ${one} ( lum) Tj`;
+    expect(await textOf(line(lines), undefined, KU)).toBe(
+      "মূল\nক্রু মূল\nক্রু লূম",
+    );
+  });
+
+  it("the cells of a table are two words, and letters set apart are one", async () => {
+    // "mul" is 1.61 em wide: 0.7 em between the two, and 0.3.
+    const cells = (dx: number) =>
+      textOf(line(`(mul) Tj ${dx} 0 Td /P BMC (k) Tj EMC`), undefined, KU);
+    expect(await cells(46)).toBe("মূল কু");
+    expect(await cells(38)).toBe("মূলকু");
+  });
+});
+
+describe("a line that is read from the right", () => {
+  const F = "src/tests/fixtures/named-letters/hebrew.pdf";
+
+  it("Hebrew from Chrome: the letters of each word are in order, and the words are not", async () => {
+    const { text } = await extractPdfText(read(F), legacy);
+    // What a visitor gets, which is why PDF to HTML and EPUB promise nothing
+    // for Arabic and Hebrew: a line without marks comes out from its far end.
+    expect(text.normalize("NFC").split("\n")).toEqual(
+      printed.hebrew.map((l) => l.split(" ").reverse().join(" ")).map(LATIN),
+    );
+    const { pages } = await extractPdfTextItems(read(F), legacy);
+    expect(right(printed.hebrew.join(" "), text)).toBe(13);
+    // pdf.js alone has the vowel points at the wrong letters.
+    expect(
+      right(printed.hebrew.join(" "), textItemsToPlainText(pages[0]!.drawn)),
+    ).toBe(8);
+  });
+
+  /** "(Tel Aviv)" keeps its own order inside such a line. */
+  const LATIN = (l: string) =>
+    l.replace("Aviv) (Tel", "(Tel Aviv)").normalize("NFC");
+
+  // Chrome draws the last letter first: "سلام" is given as m, a, l, s.
+  const ARABIC = { s: "س", L: "ل", a: "ا", M: "م", b: "ب", d: "َ" };
+  const run = (inside: string) => `/ReversedChars BMC ${inside} EMC`;
+  const arabic = (content: string) => textOf(line(content), undefined, ARABIC);
+  // "سَلام": the first letter has a sign, and the file names the two together.
+  const marked = `(MaL) Tj ${says("سَ")} (x) Tj EMC`;
+
+  it("a word with signs is put together from its end", async () => {
+    expect(await arabic(run(marked))).toBe("سَلام");
+  });
+
+  it("the space before a word on the page is after it in the text", async () => {
+    // "باب سَلام", drawn from the left: the second word, a space, the first.
+    expect(await arabic(run(`${marked} ( bab) Tj`))).toBe("باب سَلام");
+    // And one that is only moved over, inside the name's own marks.
+    const inside = `(bab) Tj ${says("سَ")} 48 0 Td (d) Tj EMC`;
+    expect(await arabic(run(inside))).toBe("سَ باب");
+  });
+
+  it("a space that the page does not have goes, and the one beside it stays", async () => {
+    // Before "s" the pen is put where it is: pdf.js counts no width for "d".
+    const inside = "(Md) Tj 1 0 0 1 43.32 50 Tm [(sb) -330 (a)] TJ";
+    expect(await arabic(run(inside))).toBe("ا بسَم");
+  });
+});
+
+describe("a small file cannot make it do much work", () => {
+  it("a long text beside every shape is not read for each of them", async () => {
+    const long = "ক".repeat(20_000);
+    const { text } = await extractPdfText(
+      await pageOf(line(`(m) Tj ${`${says(long)} (x) Tj EMC `.repeat(3)}`)),
+      legacy,
+    );
+    expect(text).toBe("ম\0\0\0");
+    // Control: one that its shapes can stand for is.
+    const short = "ক".repeat(20);
+    expect(await textOf(line(`(m) Tj ${says(short)} (x) Tj EMC`))).toBe(
+      `ম${short}`,
+    );
+  });
+
+  it("a page past its budget keeps pdf.js's text, and one within it does not", async () => {
+    const letters = 2_000;
+    const form = `${line(`${says("ল্য")} (x) Tj EMC`)} BT /F 1 Tf (${"m".repeat(letters)}) Tj ET`;
+    const drawn = (times: number) => textOf("/X Do ".repeat(times), form);
+    // A letter counts for four.
+    const most = Math.ceil(PAGE_BUDGET / (letters * 4));
+    expect(await drawn(2)).toContain("ল্য");
+    expect(await drawn(most + 1)).not.toContain("ল্য");
+  }, 60_000);
+});
+
+it("what is loaded beforehand is what loadPdf loads", () => {
+  // If they part, a chunk that does not arrive looks like a file that cannot
+  // be read, and Redact would say "No matches".
+  const source = (file: string) => readFileSync(`src/lib/pdf/${file}`, "utf8");
+  const imports = (text: string) =>
+    [...text.matchAll(/import\("([^"]+)"\)/g)].map((m) => m[1]).sort();
+  const loadPdf = /export async function loadPdf\([\s\S]*?\n}\n/.exec(
+    source("engine.ts"),
+  )![0];
+  const parts = /export const loadNamedLettersParts[\s\S]*?\]\);\n/.exec(
+    source("named-letters.ts"),
+  )![0];
+  expect(imports(loadPdf).length).toBeGreaterThan(1);
+  expect(imports(parts)).toEqual(imports(loadPdf));
+  for (const text of [loadPdf, parts]) expect(text).toContain("loadPdfLib()");
 });

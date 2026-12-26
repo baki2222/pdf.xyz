@@ -1,11 +1,14 @@
-# Bengali and Hindi printed by Chrome
+# Bengali, Hindi and Hebrew printed by Chrome
 
 `lines.json` holds what is printed, one line each; `make.mjs` prints it with
-Playwright's Chromium in the Noto Sans fonts this repository already has.
+Playwright's Chromium in free fonts that `node_modules` already has: Noto Sans,
+Noto Sans Bengali, and for Hebrew the Liberation Sans that comes with pdf.js.
+All three have the SIL Open Font License. No author, title or company is in the
+files. Printed 2026-12-26.
 `hindi.pdf` is a tagged PDF and `bengali.pdf` is not: the marks round the
 letters are not the same in the two. Remake them from the repository root with:
 
-    node src/tests/fixtures/named-letters/make.mjs
+    node src/tests/fixtures/named-letters/make.mjs [bengali] [hindi] [hebrew]
 
 Chromium draws a joined letter as shapes that have no letter of their own, and
 says what they are in an `/ActualText` beside them.
@@ -17,3 +20,6 @@ The words are chosen for what they broke while this was built: "স্কুল�
 with a gap in it, the end of "ক্ত" hangs over what follows, a line that begins
 with "হু" or "স্না" was read as part of the line above, and every shape of
 "প্রযুক্তি" but two is without a letter.
+
+`hebrew.pdf` holds what comes out of a line that is read from the right: the
+letters of each word in order, and the words from the far end of the line.
