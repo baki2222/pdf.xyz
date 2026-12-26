@@ -287,13 +287,13 @@ export function TextUnitChoice({
   return (
     <div
       data-text-unit=""
-      className="border-line bg-panel rounded-panel flex flex-wrap items-center gap-2 border px-3.5 py-1 text-xs sm:py-2"
+      className="border-line bg-panel rounded-panel flex flex-wrap items-center gap-2 border px-3.5 py-1 text-xs"
     >
       <div
         role="radiogroup"
         aria-label="Edit text by"
         aria-describedby={hintId}
-        className="border-line bg-canvas rounded-ctl inline-flex max-w-full border sm:p-1"
+        className="border-line bg-canvas rounded-ctl inline-flex max-w-full border"
       >
         {UNITS.map(([value, label], at) => (
           <button
