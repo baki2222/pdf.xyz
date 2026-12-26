@@ -23,7 +23,7 @@ import {
   isAttemptAbort,
   throwIfAttemptAborted,
 } from "../attempt-abort";
-import { resolveOnPath as onPath } from "../pdf-text/native";
+import { resolveOnPath as onPath } from "../pdf-structure/native";
 import type {
   DrawEnd,
   DrawnPages,
@@ -118,7 +118,9 @@ export function createSvgOpener(
     throwIfAttemptAborted(signal);
     const home = await mkdtemp(path.join(tmpdir(), "pdfxyz-svg-"));
     const input = path.join(home, "input.pdf");
-    const close = () => rm(home, { recursive: true, force: true });
+    // A folder that stays must not cost the visitor the finished pages.
+    const close = () =>
+      rm(home, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
     try {
       await writeFile(input, pdf);
     } catch (error) {

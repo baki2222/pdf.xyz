@@ -88,6 +88,8 @@ const ALLOWED = new Set(
     "src/lib/workers/pdf-text/native.ts",
     "src/lib/workers/pdf-office-export/native.ts",
     "src/lib/workers/table-extract/native.ts",
+    // PDF to SVG's mutool runner (2026-12-27).
+    "src/lib/workers/pdf-to-svg/native.ts",
     // The four AI engines read a PDF's selectable text before prompting a model,
     // so they take the same native extractor rather than the browser-only pdfjs one.
     "src/lib/workers/summarize/native.ts",

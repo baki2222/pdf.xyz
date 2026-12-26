@@ -485,7 +485,7 @@ jobs:
       - name: Worker image OCR owner-password proof — a restricted PDF keeps its restrictions (inside the built worker image)
         run: docker run --rm pdfxyz-worker:ci pnpm worker:ocr-owner-proof
 
-      # PDF to Word, Excel and PowerPoint and Extract Tables on a PDF that
+      # PDF to Word, Excel, PowerPoint and SVG and Extract Tables on a PDF that
       # needs a password to open (audit wave 2 pdf-to-word#8,
       # pdf-to-powerpoint#7, extract-tables#6), through the image's REAL
       # qpdf, poppler, page reader and OCRmyPDF: inputs locked by the image's
@@ -495,6 +495,13 @@ jobs:
       # unlocked original is the control.
       - name: Worker image open-password proof — a locked PDF converts with its typed password (inside the built worker image)
         run: docker run --rm pdfxyz-worker:ci pnpm worker:open-password-proof
+
+      # PDF to SVG (2026-12-27): real jobs through the image's own mutool,
+      # each file read back: letters as shapes and as text, two chosen pages
+      # in a ZIP, a turned page, a layer with an odd name, a control the
+      # verdict must refuse, and the start-up proof behind `pdfToSvg`.
+      - name: Worker image PDF to SVG proof (inside the built worker image)
+        run: docker run --rm pdfxyz-worker:ci pnpm worker:svg-proof
 
       # The container HEALTHCHECK / readiness probe must honestly report
       # not-configured (exit 2) when nothing is wired — it claims no job.

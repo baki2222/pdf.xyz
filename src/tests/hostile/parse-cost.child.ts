@@ -40,6 +40,7 @@ import {
   parseBboxLayout,
   parseLayoutText,
 } from "../../lib/workers/pdf-text/parse";
+import { cleanPageSvg } from "../../lib/workers/pdf-to-svg/page-svg";
 
 import { PIECES } from "../hostile-pieces";
 import { openStepMeter } from "../step-meter";
@@ -216,6 +217,29 @@ const ENTRIES: Readonly<Record<string, Entry>> = {
       '<line><word xMin="1" yMin="2" xMax="3" yMax="4">a</word></line>',
       "<block>",
       "<page>",
+    ],
+  ),
+  "a page mutool drew": reads(
+    (t) => {
+      try {
+        return cleanPageSvg(
+          `<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="9pt" height="9pt" viewBox="0 0 9 9">\n${t}\n</svg>\n`,
+          1 << 20,
+        );
+      } catch {
+        // A page that is no SVG is refused where it stops being one.
+        return null;
+      }
+    },
+    [
+      "<g>",
+      "</g>",
+      '<path d="M0 0H1" fill="#000000"/>\n',
+      '<text font-family="',
+      '<g inkscape:label="',
+      '">\n',
+      "&#x0001;",
+      "M0 0",
     ],
   ),
   "an engine's report": reads((t) =>

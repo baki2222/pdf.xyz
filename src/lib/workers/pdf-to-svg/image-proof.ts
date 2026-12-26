@@ -1,0 +1,198 @@
+/**
+ * The in-image proof of PDF to SVG (`pnpm worker:svg-proof`): jobs through the
+ * registry and the executor's order, on the reader the caller gives. The
+ * script gives it the image's own mutool; `image-proof.test.ts` a played one,
+ * to prove that this judge can say no.
+ */
+import JSZip from "jszip";
+import { PDFDocument, PDFName, PDFString, degrees, rgb } from "pdf-lib";
+import {
+  PDF_TO_SVG_TOOL,
+  SVG_LETTERS,
+  type SvgLetters,
+} from "@/lib/jobs/pdf-to-svg-options";
+import { svgPageFileName, svgZipName } from "@/lib/pdf/svg-file-names";
+import { embedDrawingFont } from "@/lib/pdf/unicode-font";
+import { resolveWorkerArtifactManifest } from "../artifacts";
+import { runThroughExecutorOrder } from "../capability-chain";
+import { createProcessorRegistry } from "../processor";
+import { resolveWorkerSoundness } from "../soundness";
+import type { PdfToSvgDeps } from "./engine";
+import {
+  SVG_PROOF_BOX,
+  SVG_PROOF_WORD,
+  svgProofPdf,
+  svgProofProblem,
+} from "./proof";
+
+const green = rgb(10 / 255, 125 / 255, 50 / 255);
+
+/** A 200 by 300 page that is shown turned, so 300 wide and 200 high. */
+export async function turnedPdf(): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const font = await embedDrawingFont(doc, [SVG_PROOF_WORD], "sans");
+  const page = doc.addPage([200, 300]);
+  page.setRotation(degrees(90));
+  page.drawText(SVG_PROOF_WORD, {
+    x: 60,
+    y: 40,
+    size: 20,
+    font,
+    rotate: degrees(90),
+  });
+  return doc.save();
+}
+
+/** A layer whose name has the characters that mean something in markup. */
+export async function oddLayerPdf(): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([200, 200]);
+  const layer = doc.context.register(
+    doc.context.obj({
+      Type: "OCG",
+      Name: PDFString.of('Plan "A" <b onclick="1">&'),
+    }),
+  );
+  doc.catalog.set(
+    PDFName.of("OCProperties"),
+    doc.context.obj({ OCGs: [layer], D: { ON: [layer], Order: [layer] } }),
+  );
+  page.drawRectangle({ x: 20, y: 40, width: 60, height: 60, color: green });
+  page.node.normalize();
+  page.node
+    .Resources()!
+    .set(PDFName.of("Properties"), doc.context.obj({ MC0: layer }));
+  const contents = page.node.Contents()!;
+  const mark = (text: string) => doc.context.register(doc.context.stream(text));
+  page.node.set(
+    PDFName.of("Contents"),
+    doc.context.obj([
+      mark("/OC /MC0 BDC\n"),
+      ...("asArray" in contents ? contents.asArray() : [contents]),
+      mark("\nEMC\n"),
+    ]),
+  );
+  return doc.save();
+}
+
+/** What is wrong with the ZIP of pages 1 and 3 of `svgProofPdf(3)`, or null. */
+export async function svgZipProblem(
+  bytes: Uint8Array,
+  letters: SvgLetters,
+  stem: string,
+): Promise<string | null> {
+  const zip = await JSZip.loadAsync(bytes);
+  const names = Object.keys(zip.files);
+  const want = [1, 3].map((page) => svgPageFileName(stem, page, 3));
+  if (names.join() !== want.join()) return `its files are ${names.join(", ")}`;
+  for (const name of names) {
+    const problem = svgProofProblem(
+      await zip.file(name)!.async("uint8array"),
+      letters,
+    );
+    if (problem) return `${name}: ${problem}`;
+  }
+  return null;
+}
+
+const turnedProblem = (bytes: Uint8Array): string | null => {
+  const svg = new TextDecoder().decode(bytes);
+  if (!/^<svg [^>]*\bwidth="300pt" height="200pt"/.test(svg))
+    return "the page is not turned";
+  return svg.includes(SVG_PROOF_WORD) ? null : "the word is missing";
+};
+
+const oddLayerProblem = (bytes: Uint8Array): string | null => {
+  const svg = new TextDecoder().decode(bytes);
+  if (/onclick|<b\b|Plan/i.test(svg)) return "the layer's name is in it";
+  return svg.includes(`fill="${SVG_PROOF_BOX}"`) ? null : "the box is missing";
+};
+
+export async function runSvgImageProof(
+  deps: PdfToSvgDeps,
+  env: Record<string, string | undefined> = process.env,
+): Promise<{ ok: boolean; lines: string[] }> {
+  const lines: string[] = [];
+  let ok = true;
+  const check = async (
+    name: string,
+    pdf: Uint8Array,
+    options: Record<string, unknown>,
+    file: string,
+    problemOf: (bytes: Uint8Array) => string | null | Promise<string | null>,
+    /** The control: the judge must refuse this one. */
+    refused = false,
+  ) => {
+    let problem: string | null;
+    try {
+      const ran = await runThroughExecutorOrder({
+        tool: PDF_TO_SVG_TOOL,
+        input: {
+          bytes: pdf,
+          filename: "proof.pdf",
+          contentType: "application/pdf",
+        },
+        options,
+        registry: createProcessorRegistry({ pdfToSvg: deps }),
+        soundness: resolveWorkerSoundness(env),
+        manifest: resolveWorkerArtifactManifest(env),
+      });
+      if (ran.stage !== "delivered") {
+        problem = `the job ended as ${ran.stage}`;
+        refused = false;
+      } else if (ran.artifact.filename !== file)
+        problem = `the file is called ${ran.artifact.filename}`;
+      else problem = await problemOf(ran.artifact.bytes);
+    } catch (error) {
+      problem = (error as Error).message.split("\n")[0]!;
+      refused = false;
+    }
+    const good = refused ? problem !== null : problem === null;
+    if (!good) ok = false;
+    lines.push(
+      `${good ? "ok  " : "FAIL"} ${name}${problem ? `: ${problem}` : ""}`,
+    );
+  };
+
+  const one = await svgProofPdf();
+  const three = await svgProofPdf(3);
+  for (const letters of SVG_LETTERS) {
+    await check(
+      `one page, letters as ${letters}`,
+      one,
+      { letters },
+      "proof.svg",
+      (bytes) => svgProofProblem(bytes, letters),
+    );
+    await check(
+      `pages 1 and 3 of 3 in a ZIP, letters as ${letters}`,
+      three,
+      { letters, pages: "1,3" },
+      svgZipName("proof"),
+      (bytes) => svgZipProblem(bytes, letters, "proof"),
+    );
+  }
+  await check(
+    "a turned page stands upright",
+    await turnedPdf(),
+    { letters: "text" },
+    "proof.svg",
+    turnedProblem,
+  );
+  await check(
+    "a layer's name stays out of the file",
+    await oddLayerPdf(),
+    { letters: "shapes" },
+    "proof.svg",
+    oddLayerProblem,
+  );
+  await check(
+    "control: another page is refused",
+    await turnedPdf(),
+    { letters: "shapes" },
+    "proof.svg",
+    (bytes) => svgProofProblem(bytes, "shapes"),
+    true,
+  );
+  return { ok, lines };
+}

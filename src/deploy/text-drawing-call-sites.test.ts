@@ -330,7 +330,9 @@ describe("text-drawing call sites", () => {
     // both through embedDrawingFont. Real members, not a widened scan.
     // 70 since the same day with PDF to Word's reading-order-probe.ts, whose
     // start-up pages are drawn the same way.
-    expect(drawing.length).toBeLessThan(71);
+    // 72 on 2026-12-27 with PDF to SVG's proof pages (pdf-to-svg/proof.ts and
+    // image-proof.ts), both through embedDrawingFont.
+    expect(drawing.length).toBeLessThan(73);
   });
 
   it("finds the modules that are known to draw text", () => {

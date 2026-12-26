@@ -1,0 +1,40 @@
+/**
+ * `pnpm worker:svg-proof` — PDF to SVG inside the built worker image: real
+ * jobs through the real processor and the image's own mutool, each file read
+ * back (`src/lib/workers/pdf-to-svg/image-proof.ts`): letters as shapes and as
+ * text, a ZIP of two chosen pages, a turned page, a layer with an odd name,
+ * and a control that the verdict must refuse. Then the question the heartbeat
+ * publishes as `pdfToSvg`, asked the same way the daemon asks it.
+ *
+ * Exit codes: 0 = proven; 1 = a check failed; 2 = this image has no mutool.
+ * Run by `.github/workflows/container.yml`; no secret, queue, store or user
+ * document is touched.
+ */
+import { spawnSync } from "node:child_process";
+import { provesPdfToSvg } from "@/lib/workers/pdf-to-svg/capability";
+import { runSvgImageProof } from "@/lib/workers/pdf-to-svg/image-proof";
+import { pdfToSvgDeps } from "@/lib/workers/pdf-to-svg/native";
+
+async function main(): Promise<number> {
+  const version = spawnSync("mutool", ["-v"], { encoding: "utf8" });
+  if (version.error) {
+    console.log("CANNOT CONCLUDE — mutool is not available in this image.");
+    return 2;
+  }
+  console.log(`${version.stderr}${version.stdout}`.trim());
+  const deps = pdfToSvgDeps(process.env);
+  const { ok, lines } = await runSvgImageProof(deps);
+  for (const line of lines) console.log(line);
+  const capability = await provesPdfToSvg(deps);
+  console.log(`the start-up proof (pdfToSvg): ${capability ? "yes" : "NO"}`);
+  console.log(ok && capability ? "PROVEN" : "FAIL");
+  return ok && capability ? 0 : 1;
+}
+
+main().then(
+  (code) => process.exit(code),
+  (error: unknown) => {
+    console.log(`FAIL — ${(error as Error).message.split("\n")[0]}`);
+    process.exit(1);
+  },
+);
