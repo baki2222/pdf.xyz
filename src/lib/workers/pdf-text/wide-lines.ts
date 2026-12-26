@@ -19,7 +19,12 @@
  *    it. Only where such lines mostly follow a FULL line is the text known to
  *    be wrapped; a poem in small letters shows the opposite, and an address or
  *    a page of verse shows nothing. Scripts without letter case are judged on
- *    all their lines.
+ *    all their lines. Lines of much the same length are "full" by chance, so
+ *    a stretch must show that it is running text ({@link findRuns}), and one
+ *    pair of lines is not enough.
+ *  - THE LINES THEMSELVES. An item, a form's line, a link under a link, a
+ *    speaker's name start anew however full the line above is
+ *    (`./line-signs`), and so does what opens a table's row.
  *  - PITCH. The distance between the lines that are known to continue is the
  *    text's own. A wider step is a gap between paragraphs.
  *  - SHAPE. After its first line a paragraph has one left edge. A line set in
@@ -27,9 +32,17 @@
  *    (a list's item, a list of sources).
  *
  * What cannot be known: with neither an indent nor a gap, a paragraph whose
- * last line is full is joined to the next one.
+ * last line is full is joined to the next one. A list or a quote that starts
+ * in a small letter and shows no sentence's end is left as its lines.
  */
-import { endedEarly, lineHeight, lineText } from "./page-order";
+import {
+  ENDS_SENTENCE,
+  hasSentenceInside,
+  lineSigns,
+  startsAnew,
+  type LineSigns,
+} from "./line-signs";
+import { endedEarly, isLevel, lineHeight } from "./page-order";
 import type { FlowBlock, FlowLine } from "./parse";
 
 /** Lines closer than this, in line heights, are poppler's to join. */
@@ -49,29 +62,26 @@ const MAX_INDENT = 5;
 const MIN_WIDTH = 10;
 /** Fewer lines than this in four end early where text wraps. */
 const FULL_SHARE = 0.75;
+/** The widest line is full by its own measure: one pair proves nothing. */
+const MIN_FULL = 2;
+/** So many lines in small letters, most ended early, are a poem or a list. */
+const MIN_LIST = 3;
+/** So many lines, each with a capital and no sentence's end, are verse. */
+const MIN_VERSE = 4;
+/** The last line of a paragraph, when it is shorter than this, says so. */
+const SHORT_LAST = 0.7;
 /** So many texts of their own width and size are told apart; a page has few. */
 const MAX_TEXTS = 64;
 /** Lines looked at for one line's room, and for the one under it. */
 const MAX_LOOK = 400;
 
-const STARTS_LOWER = /^["'“‘«(]*\p{Ll}/u;
-const HAS_LETTER = /\p{L}/u;
-const HAS_LOWER = /\p{Ll}/u;
-const ENDS_SENTENCE = /[.!?:।॥。؟]["'”’»)\]]*$/u;
 /** Scripts written without spaces: a line can end after any letter. */
 const NO_SPACES =
   /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 const RTL = /[\p{Script=Arabic}\p{Script=Hebrew}]/u;
-/** A list's item, or a clause: "2. The", "(b) a", "• Fast"; "2.1 The". */
-const ITEM =
-  /^(?:[•◦▪▫‣⁃∙·●○■□*–—-]|[([]?(?:\p{N}{1,3}|\p{L}|[ivx]{1,4})[.)\]])\s+\S/u;
-const CLAUSE = /^\p{N}{1,3}(?:\.\p{N}{1,3})+[.)]?\s+\p{Lu}/u;
-const MARKER =
-  /^(?:[•◦▪▫‣⁃∙·●○■□*–—-]|[([]?(?:\p{N}{1,3}|\p{L}|[ivx]{1,4})[.)\]]|\p{N}{1,3}(?:\.\p{N}{1,3})+[.)]?)$/u;
-
 interface Line {
   line: FlowLine;
-  text: string;
+  signs: LineSigns;
   /** Where it starts and ends in its own direction of reading. */
   start: number;
   end: number;
@@ -86,6 +96,10 @@ interface Line {
   /** Where the next column starts. */
   cap: number;
   room: number;
+  /** The lines on its own baseline. */
+  beside: Line[];
+  /** With no line near it, but others set at its edge beside the text. */
+  lone: boolean;
 }
 
 const pitch = (a: Line, b: Line) => b.line.yMin - a.line.yMin;
@@ -95,10 +109,6 @@ const sameEdge = (a: Line, b: Line) =>
   Math.abs(a.start - b.start) <= SAME_EDGE * a.height;
 const samePitch = (a: number, b: number, height: number) =>
   Math.abs(a - b) <= SAME_PITCH * height;
-/** Letters that cannot tell a new sentence from the next word. */
-const isCaseless = (text: string) =>
-  HAS_LETTER.test(text) && !HAS_LOWER.test(text);
-
 /** Did `a` end where it did because the next word had no room? */
 function isFull(a: Line, b: Line, room: number): boolean {
   const word = b.line.words[0];
@@ -114,20 +124,19 @@ function isFull(a: Line, b: Line, room: number): boolean {
 function firstLine(a: Line): Line {
   const { over } = a;
   if (!over || over.block !== a.block) return a;
-  const opens =
-    MARKER.test(a.line.words[0]!.text) ||
-    (over.start < a.start && !sameEdge(over, a));
+  const opens = a.signs.marker || (over.start < a.start && !sameEdge(over, a));
   return opens ? a : over;
 }
 
 function placedLines(blocks: readonly FlowBlock[]): Line[] {
+  const signs = lineSigns(blocks.flatMap((b) => b.lines));
   return blocks.flatMap(({ lines }, block) =>
     lines.map((line, i): Line => {
-      const text = lineText(line);
-      const rtl = RTL.test(text);
+      const own = signs.get(line)!;
+      const rtl = RTL.test(own.text);
       return {
         line,
-        text,
+        signs: own,
         start: rtl ? -line.xMax : line.xMin,
         end: rtl ? -line.xMin : line.xMax,
         height: lineHeight(line),
@@ -138,6 +147,8 @@ function placedLines(blocks: readonly FlowBlock[]): Line[] {
         over: null,
         cap: Infinity,
         room: 0,
+        beside: [],
+        lone: false,
       };
     }),
   );
@@ -190,6 +201,49 @@ function link(lines: readonly Line[], free: (line: FlowLine) => boolean): void {
     if (a.over && a.over.end <= a.cap) a.over.cap = Math.min(a.over.cap, a.cap);
 }
 
+/** Find the lines that stand side by side. */
+function level(lines: readonly Line[]): void {
+  const down = [...lines].sort((a, b) => a.line.yMin - b.line.yMin);
+  down.forEach((a, i) => {
+    for (let k = i + 1; k < Math.min(down.length, i + MAX_LOOK); k++) {
+      const b = down[k]!;
+      if (b.line.yMin >= a.line.yMax) return;
+      if (!isLevel(a.line, b.line)) continue;
+      a.beside.push(b);
+      b.beside.push(a);
+    }
+  });
+  // The names of a table whose cells wrap stand far apart.
+  const edges = new Map<number, Line[]>();
+  for (const a of lines) {
+    if (a.over || a.under || a.beside.length === 0 || !isNarrow(a)) continue;
+    const edge = Math.round(a.start);
+    const group = edges.get(edge);
+    if (group) group.push(a);
+    else edges.set(edge, [a]);
+  }
+  for (const group of edges.values())
+    if (group.length > 1) for (const a of group) a.lone = true;
+}
+
+const isNarrow = (a: Pick<Line, "start" | "end" | "height">) =>
+  a.end - a.start < MIN_WIDTH * a.height;
+/**
+ * A table's cell, a label or a line's number: narrow, in a column of such
+ * lines; alone, only with a colon or with others at its edge. A paragraph's last line stands under a wide one, and a
+ * heading over one.
+ */
+function isCell({ over, under, ...a }: Line): boolean {
+  if (!isNarrow(a)) return false;
+  if (over === null && under === null)
+    return a.lone || a.signs.text.endsWith(":");
+  if (over === null) return under !== null && isNarrow(under);
+  return isNarrow(over) || (under !== null && isNarrow(under));
+}
+/** Starts as a sentence or a name does, in letters that would show it. */
+const startsBig = (a: Line) =>
+  !a.signs.small &&
+  (a.signs.letters === "cased" || a.signs.letters === "capitals");
 /** How far a line that starts where `a` does may run. */
 function measureRoom(lines: readonly Line[]): void {
   const far = [...lines].sort((a, b) => b.end - a.end);
@@ -219,7 +273,185 @@ interface Evidence {
   height: number;
   full: number;
   early: number;
+  /** One of them stands in text that shows a sentence's end. */
+  said: boolean;
   pitches: number[];
+}
+
+/** Does nothing stand over `a`? `down` is the page's lines from the top. */
+function opensPage(a: Line, down: readonly Line[]): boolean {
+  for (let i = 0; i < down.length; i++) {
+    const { line } = down[i]!;
+    if (line.yMax > a.line.yMin + 0.5 * a.height) return true;
+    if (i >= MAX_LOOK) return false;
+    if (line.xMin < a.line.xMax && line.xMax > a.line.xMin) return false;
+  }
+  return true;
+}
+
+/** Does a column of text run on past the cells beside these lines? */
+function goesOn(lines: readonly Line[]): boolean {
+  let a = lines[lines.length - 1]!;
+  if (a.over === null) return false;
+  const step = pitch(a.over, a);
+  let looked = 0;
+  for (let b = a.under; b && looked < MAX_LOOK; a = b, b = b.under) {
+    looked += 1;
+    if (!sameEdge(a, b) || !samePitch(pitch(a, b), step, a.height)) break;
+    if (!besideCell(b)) return !isNarrow(b);
+  }
+  return false;
+}
+
+/** Lines that would be one paragraph if each but the last were full. */
+interface Run {
+  lines: Line[];
+  /** It shows that it is running text, so that its line ends are evidence. */
+  proves: boolean;
+  /** A sentence ends inside one of its lines, or on its last one alone. */
+  said: boolean;
+  /** Most of its lines ended early: a poem in small letters, a list. */
+  list: boolean;
+  /** Its lines are a table's cells, each in a row of its own. */
+  rows: boolean;
+}
+
+/** Next to a table's cell; a list's marker belongs to what is right of it. */
+function besideCell(a: Line): boolean {
+  let left: Line | null = null;
+  let right: Line | null = null;
+  for (const b of a.beside)
+    if (b.start >= a.end) {
+      if (right === null || b.start < right.start) right = b;
+    } else if (left === null || b.end > left.end) left = b;
+  return (
+    (left !== null && isCell(left)) ||
+    (right !== null && !right.signs.marker && isCell(right))
+  );
+}
+
+/**
+ * Every line's run: a first line, and those under it that start in a small
+ * letter, or in a script that has none. Room alone would make running text of
+ * any list whose items are much of a length, so a run is believed only when
+ * its first line starts as a sentence does, or when a sentence ends inside
+ * one of its lines, or on a short last one and on no other.
+ */
+function findRuns(
+  down: readonly Line[],
+  full: (a: Line, b: Line) => boolean,
+): ReadonlyMap<Line, Run> {
+  const runs = new Map<Line, Run>();
+  const all: Run[] = [];
+  for (const b of down) {
+    const a = b.over;
+    const { small, letters } = b.signs;
+    const next =
+      a !== null &&
+      (small || letters === "caseless") &&
+      !startsAnew(a.signs, a.line, b.signs, b.line) &&
+      (full(a, b) || !ENDS_SENTENCE.test(a.signs.text));
+    let run = next ? runs.get(a) : undefined;
+    if (!run) {
+      run = { lines: [], proves: false, said: false, list: false, rows: false };
+      all.push(run);
+    }
+    run.lines.push(b);
+    runs.set(b, run);
+  }
+  for (const run of all) {
+    const { lines } = run;
+    const said = (run.said = lines.some((l) =>
+      hasSentenceInside(l.signs.text),
+    ));
+    // Names beside a column of text are met once, and it runs on under them;
+    // a table's cells open row after row.
+    const under = lines.slice(1);
+    const opened = under.filter(
+      (l, i) => besideCell(l) && !besideCell(lines[i]!),
+    ).length;
+    run.rows =
+      opened > 1 || (!said && under.every(besideCell) && !goesOn(lines));
+    const pairs = lines.length - 1;
+    if (run.rows || pairs === 0) continue;
+    let filled = 0;
+    for (let i = 1; i <= pairs; i++)
+      if (full(lines[i - 1]!, lines[i]!)) filled += 1;
+    run.list = pairs >= MIN_LIST && filled < FULL_SHARE * pairs;
+    if (run.list) continue;
+    const { signs } = lines[0]!;
+    // One sentence, from its capital to its end on the last line.
+    if (
+      startsBig(lines[0]!) &&
+      lines.every((l, i) => ENDS_SENTENCE.test(l.signs.text) === (i === pairs))
+    )
+      run.said = true;
+    if (said) run.proves = true;
+    else if (signs.small || signs.letters === "caseless") {
+      const last = lines[pairs]!;
+      run.proves =
+        filled >= MIN_FULL &&
+        ENDS_SENTENCE.test(last.signs.text) &&
+        // "rope, / nails; and / a net."
+        !lines.slice(0, -1).every((l) => /[,;]$/u.test(l.signs.text)) &&
+        lines
+          .slice(0, -1)
+          .every(
+            (l) =>
+              !ENDS_SENTENCE.test(l.signs.text) &&
+              last.end - last.start < SHORT_LAST * (l.end - l.start),
+          );
+    } else
+      run.proves =
+        signs.letters !== "capitals" &&
+        (filled === pairs || !under.some(besideCell)) &&
+        // "We sell:" over a list in small letters.
+        !signs.text.endsWith(":");
+  }
+  return runs;
+}
+
+/**
+ * Does `b` open a row of a table? A cell stands beside it, and `a` is no
+ * line of text that such cells stand beside by chance.
+ */
+function opensRow(a: Line, b: Line, runs: ReadonlyMap<Line, Run>): boolean {
+  if (!besideCell(b)) return false;
+  const run = runs.get(a)!;
+  return run.rows || (run !== runs.get(b) && !besideCell(a));
+}
+
+/**
+ * Lines of verse: four or more, one under the other, that all start with a
+ * capital though none but the last ends a sentence, and one had room for
+ * more. Running text breaks before a name now and then, not line after line.
+ */
+function findVerse(down: readonly Line[]): ReadonlySet<Line> {
+  const verse = new Set<Line>();
+  const seen = new Set<Line>();
+  for (const top of down) {
+    if (seen.has(top)) continue;
+    const run = [top];
+    let early = false;
+    for (let a = top, b = a.under; b; a = b, b = a.under) {
+      if (
+        !startsBig(a) ||
+        !startsBig(b) ||
+        isNarrow(a) ||
+        isNarrow(b) ||
+        ENDS_SENTENCE.test(a.signs.text) ||
+        !sameEdge(a, b)
+      )
+        break;
+      early ||= !isFull(a, b, a.room);
+      run.push(b);
+    }
+    for (const l of run) {
+      seen.add(l);
+      if (early && run.length >= MIN_VERSE) verse.add(l);
+    }
+  }
+  return verse;
 }
 
 /**
@@ -255,6 +487,11 @@ export function joinWideLines(
   if (!lines.some((a) => isPair(a, a.under)))
     return { blocks: [...blocks], continued };
   measureRoom(lines);
+  level(lines);
+
+  /** Does the page itself say that `b` is not `a`'s next line? */
+  const apart = (a: Line, b: Line) =>
+    startsAnew(a.signs, a.line, b.signs, b.line) || opensRow(a, b, runs);
 
   // The room of a text set in from both sides: its own lines'.
   const box = new Map<Line, { room: number; running: boolean }>();
@@ -269,22 +506,33 @@ export function joinWideLines(
     if (under && sameEdge(b, under) && pitch(b, under) < most) return null;
     return b;
   };
-  for (const top of [...lines].sort((p, q) => p.line.yMin - q.line.yMin)) {
+  const down = [...lines].sort((p, q) => p.line.yMin - q.line.yMin);
+  const stretches: Line[][] = [];
+  for (const top of down) {
     if (box.has(top)) continue;
     const run = [top];
     for (let l = beneath(top); l; l = beneath(l)) run.push(l);
     let room = -Infinity;
     for (const l of run) room = Math.max(room, l.end);
-    let small = 0;
-    let full = 0;
-    run.slice(1).forEach((b, i) => {
-      if (!STARTS_LOWER.test(b.text)) return;
-      small += 1;
-      if (isFull(run[i]!, b, room)) full += 1;
-    });
-    const known = { room, running: small > 1 && full === small };
+    const known = { room, running: false };
     for (const l of run) box.set(l, known);
+    stretches.push(run);
   }
+  const full = (a: Line, b: Line) =>
+    isFull(a, b, a.room) || isFull(a, b, box.get(a)!.room);
+
+  const runs = findRuns(down, full);
+  for (const run of stretches) {
+    const known = box.get(run[0]!)!;
+    let small = 0;
+    known.running = run.slice(1).every((b, i) => {
+      if (!b.signs.small) return true;
+      small += 1;
+      return runs.get(b)!.proves && isFull(run[i]!, b, known.room);
+    });
+    known.running &&= small >= MIN_FULL;
+  }
+  const verse = findVerse(down);
 
   const texts: Evidence[] = [];
   const of = (a: Line): Evidence => {
@@ -295,7 +543,14 @@ export function joinWideLines(
         Math.max(t.height, height) <= SAME_HEIGHT * Math.min(t.height, height),
     );
     if (!e) {
-      e = { room, height, full: 0, early: 0, pitches: [] };
+      e = {
+        room,
+        height,
+        full: 0,
+        early: 0,
+        said: false,
+        pitches: [],
+      };
       if (texts.length < MAX_TEXTS) texts.push(e);
     }
     return e;
@@ -306,43 +561,47 @@ export function joinWideLines(
     const b = a.under;
     if (!isPair(a, b)) continue;
     const setIn = b.start - a.start > SAME_EDGE * a.height;
-    if (
-      a.end - a.start < MIN_WIDTH * a.height ||
-      ITEM.test(b.text) ||
-      MARKER.test(b.text)
-    )
-      continue;
-    const caseless = isCaseless(b.text);
-    if (!STARTS_LOWER.test(b.text) && !caseless) {
-      if (setIn && !isFull(a, b, a.room)) indents += 1;
+    if (isNarrow(a) || apart(a, b)) continue;
+    const caseless = b.signs.letters === "caseless";
+    if (!b.signs.small && !caseless) {
+      if (setIn && startsBig(b) && !isFull(a, b, a.room)) indents += 1;
       continue;
     }
-    const full = isFull(a, b, a.room) || isFull(a, b, box.get(a)!.room);
-    if (caseless && ENDS_SENTENCE.test(a.text)) continue;
+    const run = runs.get(b)!;
+    if (run.list) continue;
+    if (run !== runs.get(a) && ENDS_SENTENCE.test(a.signs.text)) continue;
     const e = of(a);
-    if (!full) {
+    if (!full(a, b)) {
       e.early += 1;
       continue;
     }
+    if (!run.proves || run !== runs.get(a)) continue;
+    e.said ||= run.said;
     e.full += 1;
     e.pitches.push(pitch(a, b));
-    if (setIn && !MARKER.test(a.line.words[0]!.text)) hangs += 1;
+    if (setIn && !a.signs.marker) hangs += 1;
   }
 
   const continues = (first: Line, a: Line, b: Line): boolean => {
+    if (isNarrow(a) || apart(a, b)) return false;
     const e = of(a);
-    if (e.full < FULL_SHARE * (e.full + e.early) || e.full === 0) return false;
+    if (
+      (e.full < MIN_FULL && !e.said) ||
+      e.full === 0 ||
+      e.full < FULL_SHARE * (e.full + e.early)
+    )
+      return false;
+    const run = runs.get(b)!;
+    if (run.list || (verse.has(a) && verse.has(b))) return false;
+    // Text goes on from the page before in a small letter; anywhere else what
+    // starts in one, and shows nothing more, is a list.
+    if (b.signs.small && !run.proves && !opensPage(run.lines[0]!, down))
+      return false;
     const step = pitch(a, b);
     if (!e.pitches.some((p) => samePitch(p, step, a.height))) return false;
     if (first !== a && !samePitch(pitch(a.over!, a), step, a.height))
       return false;
-    const small = STARTS_LOWER.test(b.text);
-    if (ITEM.test(b.text) || MARKER.test(b.text)) return false;
-    if (
-      ENDS_SENTENCE.test(a.text) &&
-      (CLAUSE.test(b.text) || !HAS_LETTER.test(b.text))
-    )
-      return false;
+    const { small } = b.signs;
     // Shape.
     const by = SAME_EDGE * a.height;
     const centred =
@@ -352,23 +611,22 @@ export function joinWideLines(
     } else if (b.start - a.start > by && !centred && !small) {
       const words = a.line.words;
       const hanging =
-        MARKER.test(words[0]!.text) &&
+        a.signs.marker &&
         words[1] !== undefined &&
         Math.abs(words[1].xMin - b.line.xMin) <= by;
       if (!hanging && hangs <= indents) return false;
     }
     // Room.
-    if (a.end - a.start < MIN_WIDTH * a.height) return false;
     if (isFull(a, b, a.room)) return true;
     const own = box.get(a)!;
-    return (small || own.running) && isFull(a, b, own.room);
+    return (own.running || (small && run.proves)) && isFull(a, b, own.room);
   };
 
   // A block's lines, and after them those of the blocks that continue it.
   const next = new Map<number, number>();
   const taken = new Set<number>();
   const firstOf = new Map<Line, Line>();
-  for (const a of [...lines].sort((p, q) => p.line.yMin - q.line.yMin)) {
+  for (const a of down) {
     const first = firstOf.get(a) ?? firstLine(a);
     const b = a.under;
     if (!isPair(a, b) || taken.has(b.block) || !continues(first, a, b))

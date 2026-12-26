@@ -672,21 +672,32 @@ function startsParagraph(
   );
 }
 
+/**
+ * As much of a text's end as the joins look at. Looking at the whole text at
+ * every line made a paragraph of n lines cost n squared.
+ */
+const TAIL = 4;
+
 /** Join a paragraph's lines, mending line-break hyphenation. */
 function joinLines(texts: readonly string[]): string {
-  let out = "";
+  const out: string[] = [];
+  let tail = "";
   for (const text of texts) {
-    if (out.length === 0) {
-      out = text;
-    } else if (out.endsWith(SOFT_HYPHEN)) {
-      out = out.slice(0, -1) + text;
-    } else if (/\p{L}-$/u.test(out) && STARTS_LOWER.test(text)) {
-      out += text;
-    } else {
-      out += ` ${text}`;
+    let head = "";
+    if (tail.endsWith(SOFT_HYPHEN)) {
+      out.push(out.pop()!.slice(0, -1));
+      tail = tail.slice(0, -1);
+    } else if (
+      tail.length > 0 &&
+      !(/\p{L}-$/u.test(tail) && STARTS_LOWER.test(text))
+    ) {
+      head = " ";
     }
+    if (head + text === "") continue;
+    out.push(head + text);
+    tail = (tail + head + text).slice(-TAIL);
   }
-  return out;
+  return out.join("");
 }
 
 /**
@@ -698,29 +709,29 @@ function joinLines(texts: readonly string[]): string {
  */
 function joinPieces(lines: readonly (readonly FlowPiece[])[]): FlowPiece[] {
   const out: FlowPiece[] = [];
-  let joined = "";
+  let tail = "";
   for (const line of lines) {
     const text = line.map((p) => p.text).join("");
-    if (out.length === 0 && joined.length === 0) {
+    if (out.length === 0 && tail.length === 0) {
       for (const piece of line) out.push(piece);
-      joined = text;
+      tail = text.slice(-TAIL);
       continue;
     }
-    if (joined.endsWith(SOFT_HYPHEN)) {
+    if (tail.endsWith(SOFT_HYPHEN)) {
       const last = out[out.length - 1]!;
       const cut = last.text.slice(0, -1);
       if (cut.length > 0) out[out.length - 1] = { ...last, text: cut };
       else out.pop();
-      joined = joined.slice(0, -1);
+      tail = tail.slice(0, -1);
       for (const piece of line) out.push(piece);
-      joined += text;
-    } else if (/\p{L}-$/u.test(joined) && STARTS_LOWER.test(text)) {
+      tail = (tail + text).slice(-TAIL);
+    } else if (/\p{L}-$/u.test(tail) && STARTS_LOWER.test(text)) {
       for (const piece of line) out.push(piece);
-      joined += text;
+      tail = (tail + text).slice(-TAIL);
     } else {
       const [first, ...rest] = line;
       if (first) out.push({ ...first, text: ` ${first.text}` }, ...rest);
-      joined += ` ${text}`;
+      tail = `${tail} ${text}`.slice(-TAIL);
     }
   }
   return out;
