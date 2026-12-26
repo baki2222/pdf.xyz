@@ -214,8 +214,48 @@ class Writer {
  */
 const LT_STANDIN = String.fromCharCode(0xfdd0);
 
+/**
+ * The same for a tab INSIDE a line: what stands between two cells of a row
+ * (`flowPageText` joins them with it). The parser and HTML both close it up
+ * to one space, which printed "Deposit 6000" for a label and its amount, so
+ * it is kept through the parse and printed as {@link CELL_GAP}. It has a
+ * space either side so that bold text beside it still ends there.
+ */
+const TAB_STANDIN = String.fromCharCode(0xfdd1);
+/** Two em spaces: whitespace to every reader, and not closed up in HTML. */
+const CELL_GAP = String.fromCharCode(0x2003).repeat(2);
+/** A line's opening Markdown sign, where a tab is part of the sign. */
+const LINE_SIGN = /^\s*(?:[-*+>]|#{1,6}|\d{1,9}[.)])$/;
+
+/** `text` with every tab between two words of a line kept through the parse. */
+function keepCellGaps(text: string): string {
+  if (!text.includes("\t")) return text;
+  return text
+    .split("\n")
+    .map((line) => {
+      // A Markdown table has its own cells, and its tabs are only padding.
+      if (!line.includes("\t") || line.trimStart().startsWith("|")) return line;
+      const [first, ...cells] = line.split("\t");
+      let head = first!;
+      while (cells.length > 0 && (head.trim() === "" || LINE_SIGN.test(head)))
+        head += `\t${cells.shift()!}`;
+      return [head, ...cells.filter((cell) => cell.trim() !== "")].join(
+        ` ${TAB_STANDIN} `,
+      );
+    })
+    .join("\n");
+}
+
 function restore(block: MarkdownBlock): MarkdownBlock {
-  const back = (t: string) => t.split(LT_STANDIN).join("<");
+  const gap = block.kind === "code" ? "    " : CELL_GAP;
+  const back = (t: string) =>
+    t
+      .split(LT_STANDIN)
+      .join("<")
+      .split(` ${TAB_STANDIN} `)
+      .join(gap)
+      .split(TAB_STANDIN)
+      .join(gap);
   switch (block.kind) {
     case "rule":
       return block;
@@ -232,8 +272,11 @@ function restore(block: MarkdownBlock): MarkdownBlock {
 
 function blocksOf(text: string): MarkdownBlock[] | null {
   try {
-    if (text.includes(LT_STANDIN)) return parseMarkdownBlocks(text);
-    return parseMarkdownBlocks(text.split("<").join(LT_STANDIN)).map(restore);
+    if (text.includes(LT_STANDIN) || text.includes(TAB_STANDIN))
+      return parseMarkdownBlocks(text);
+    return parseMarkdownBlocks(
+      keepCellGaps(text).split("<").join(LT_STANDIN),
+    ).map(restore);
   } catch {
     return null;
   }

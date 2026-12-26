@@ -35,6 +35,7 @@ import {
   separatorOverhead,
 } from "./page-markers";
 import { readPageMarkers, type PagePiece } from "./page-map";
+import { breakParagraphs, sentAsFlow } from "./paragraph-breaks";
 import {
   assembleParts,
   partsToMarkdown,
@@ -1006,7 +1007,25 @@ export async function runTranslate(
     const reading = segment.marked
       ? readPageMarkers(completion.text, segment.pages)
       : null;
-    const text = reading ? reading.text : completion.text.trim();
+    const reply = reading ? reading.text : completion.text.trim();
+    // A PAGE SENT AS FLOW HOLDS ONE PARAGRAPH PER LINE, and so does its reply:
+    // written here, once, as Markdown paragraphs, so the PDF and both files in
+    // the ZIP read the same text (`./paragraph-breaks`). Page by page where
+    // the markers verified; otherwise only when every page of the call was
+    // sent as flow, since a `-layout` page's line break is a wrapped line.
+    const pieces =
+      reading?.verdict === "verified"
+        ? reading.pieces?.map((piece) =>
+            sentAsFlow(readingOutcomes, [piece.page])
+              ? { ...piece, text: breakParagraphs(piece.text) }
+              : piece,
+          )
+        : undefined;
+    const text = pieces
+      ? pieces.map((piece) => piece.text).join(PAGE_JOIN)
+      : sentAsFlow(readingOutcomes, segment.pages)
+        ? breakParagraphs(reply)
+        : reply;
     if (reading) {
       if (text.length === 0) pageMap.unanswered += 1;
       else if (reading.verdict === "verified") pageMap.verified += 1;
@@ -1016,9 +1035,7 @@ export async function runTranslate(
       parts.push({
         text,
         pages: segment.pages,
-        ...(reading?.verdict === "verified" && reading.pieces
-          ? { pieces: reading.pieces }
-          : {}),
+        ...(pieces ? { pieces } : {}),
       });
       translatedPages.push(...segment.pages);
     } else if (!many) {

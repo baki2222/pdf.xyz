@@ -49,6 +49,7 @@ import { translateDeps } from "./native";
 import { composeReadingOrderExtractor } from "./reading-order";
 import {
   columnsSentInOrder,
+  columnsStandApart,
   probeTranslateReadingOrder,
   proofCorpusShortfall,
   provesTranslateReadingOrder,
@@ -112,6 +113,12 @@ describe("columnsSentInOrder — held equal to the suite's columnsReadInOrder", 
   it("the flow shape passes both", () => {
     expect(columnsReadInOrder(flowShape)).toBe(true);
     expect(columnsSentInOrder(flowShape.join("\n"), TWO_COLUMN)).toBe(true);
+  });
+
+  it("columnsStandApart needs the blank line Markdown needs", () => {
+    expect(columnsStandApart(flowShape.join("\n\n"), TWO_COLUMN)).toBe(true);
+    expect(columnsStandApart(flowShape.join("\n"), TWO_COLUMN)).toBe(false);
+    expect(columnsStandApart(oldShape.join("\n\n"), TWO_COLUMN)).toBe(false);
   });
 
   it("the old -layout shape fails both", () => {

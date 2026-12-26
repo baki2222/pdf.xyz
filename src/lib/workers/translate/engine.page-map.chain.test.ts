@@ -325,10 +325,17 @@ describe("page markers through runTranslate, the ZIP and the render input", () =
       expect(headings(stripPdf.inputs[0]!)).toEqual(
         chunks.map((c) => pageRangeLabel(c.pages, null)),
       );
-      // Each page's body is its own sent text: nothing moved across a page.
+      // Each page's body is its own sent text, line for line: nothing moved
+      // across a page. INVERTED 2026-12-27: it was the sent text byte for
+      // byte, which pinned a flow page's paragraphs to single line breaks
+      // that Markdown closes up (`./paragraph-breaks`).
+      const linesOf = (text: string) =>
+        text.split(NL).filter((line) => line.trim() !== "");
       for (const part of echoPdf.inputs[0]!.parts)
         if (part.kind === "body")
-          expect(part.text).toBe(plan.sent.get(part.pages[0]!));
+          expect(linesOf(part.text)).toEqual(
+            linesOf(plan.sent.get(part.pages[0]!)!),
+          );
       expect(
         echoPdf.inputs[0]!.parts.filter((p) => p.kind === "gap").length,
       ).toBe(plan.capped.withheldPages.length > 0 ? 1 : 0);
@@ -374,11 +381,12 @@ describe("page markers through runTranslate, the ZIP and the render input", () =
         txt
           .split(NL + NL)
           .filter(
-            (block) => !(/^Pages? [0-9]/.test(block) && !block.includes(NL)),
+            // A label and nothing more: one page prints "Page 1 of 1".
+            (block) => !/^Pages? [0-9]+(?:[^0-9a-z]+[0-9]+)*$/.test(block),
           )
           .join(NL + NL);
-      expect(unheaded(a.txt)).toBe(mainShape(plan));
-      expect(unheaded(b.txt)).toBe(mainShape(plan));
+      expect(linesOf(unheaded(a.txt))).toEqual(linesOf(mainShape(plan)));
+      expect(linesOf(unheaded(b.txt))).toEqual(linesOf(mainShape(plan)));
 
       // P5 (this document holds no "pdfxyz"): no reader sees a marker.
       for (const text of [
