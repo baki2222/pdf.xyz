@@ -168,6 +168,9 @@ describe("the lines a page draws, as PDF to Word's tables need them", () => {
   it("none too light to see, and none where too few are drawn", async () => {
     expect(await rulesOf({ content: `.97 G\n${GRID}` })).toBeUndefined();
     expect(await rulesOf({ content: `.9 G\n${GRID}` })).toBeDefined();
+    // F3F4F6, the palest border web pages are given (from 2026-12-27).
+    const pale = await rulesOf({ content: `.953 .957 .965 RG\n${GRID}` });
+    expect(pale!.lines[0]!.color).toBe("F3F4F6");
     expect(
       await rulesOf({ content: strokedGrid(XS, [600, 650]) }),
     ).toBeUndefined();

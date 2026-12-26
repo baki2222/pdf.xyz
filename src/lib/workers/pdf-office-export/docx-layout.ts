@@ -71,10 +71,11 @@ import {
 import {
   documentFrame,
   isPlaceable,
-  marginBeside,
   measurePage,
   pageExtent,
   placePage,
+  marginToTable,
+  MIN_MARGIN,
   tableRoom,
   type DocxMargins,
   type DocxPlacement,
@@ -442,7 +443,10 @@ export function docxDocumentOf(
   const tables = { written: 0, asTabs: 0 };
   // The page's margins come from every page's words, so those are read first.
   const styledPages = new Map<number, ReturnType<typeof runStylesOf>>();
-  const placeable = new Map<number, PlacementPage>();
+  const placeable = new Map<
+    number,
+    { at: PlacementPage; extent: PageExtent }
+  >();
   const extents: PageExtent[] = [];
   /** How far right a drawn table goes, points. */
   let drawnTo = 0;
@@ -474,21 +478,34 @@ export function docxDocumentOf(
       pieces: text.pieces,
       pictures: placedPictures(scanned).map((p) => p.box),
     };
-    const extent = isPlaceable(at, styled.matched, styled.total)
-      ? pageExtent(at)
+    // A table with lines stands where it is drawn, and says nothing of the
+    // edges of the running text beside it.
+    const prose = text.tables?.some((row) => row?.ruled)
+      ? pageExtent({
+          ...at,
+          pieces: at.pieces.filter((_, i) => !text.tables?.[i]?.ruled),
+        })
       : null;
+    const extent = !isPlaceable(at, styled.matched, styled.total)
+      ? null
+      : prose?.prose
+        ? prose
+        : pageExtent(at);
     if (!extent) continue;
-    placeable.set(n, at);
+    placeable.set(n, { at, extent });
+    // Down the page a drawn table goes as far as its lines, not its words.
+    for (const row of text.tables ?? []) {
+      if (row?.ruled?.row !== 0) continue;
+      const { xs, ys } = row.ruled.grid;
+      drawnTo = Math.max(drawnTo, xs.at(-1)! - at.box[0]);
+      extent.top = Math.min(extent.top, ys[0]! - at.box[1]);
+      extent.bottom = Math.max(extent.bottom, ys.at(-1)! - at.box[1] + 6);
+    }
     extents.push(extent);
-    for (const row of text.tables ?? [])
-      if (row?.ruled)
-        drawnTo = Math.max(drawnTo, row.ruled.grid.xs.at(-1)! - at.box[0]);
   }
-  const frame = documentFrame(extents, page.width, page.height);
-  const margins = frame && {
-    ...frame,
-    right: marginBeside(frame, page.width, drawnTo),
-  };
+  const margins = documentFrame(extents, page.width, page.height);
+  if (margins)
+    margins.right = marginToTable(margins.right, page.width - drawnTo);
   if (margins) page.margins = margins;
   const area = marginsOf(page);
   const textWidth = page.width - area.left - area.right;
@@ -599,8 +616,15 @@ export function docxDocumentOf(
           pieces: text!.pieces![i + r]!,
           ...(styled ? { styles: styled.styles[i + r]! } : {}),
         })),
-        roomFor,
-        options.borders !== false,
+        // Placed, it stands out into the margins as far as it is drawn.
+        measured
+          ? () => Math.floor(20 * (page.width - 2 * MIN_MARGIN)) / 20
+          : roomFor,
+        {
+          sides: options.borders !== false,
+          // A larger page than Word has is made smaller, its rows too.
+          down: Math.min(1, page.height / (scanned?.height ?? page.height)),
+        },
       );
     /** The layout of the table whose first row is paragraph i. */
     const layoutFrom = (i: number) => {
@@ -617,7 +641,7 @@ export function docxDocumentOf(
         ? layout
         : tableLayout(spans, rows, textWidth);
     };
-    const at0 = placeable.get(n);
+    const { at: at0, extent } = placeable.get(n) ?? {};
     const measured =
       at0 && styled && margins
         ? measurePage(
@@ -630,6 +654,7 @@ export function docxDocumentOf(
             })),
             margins,
             page.width,
+            extent,
           )
         : null;
     /** What each block is, for its space above; parallel to `blocks`. */
@@ -684,26 +709,31 @@ export function docxDocumentOf(
                 : {}),
             };
             if (measured)
-              table.block.indent = measured.tableAt(
-                // A drawn column starts at its line, the others at their text.
-                row.spans[0]![0] + (grid ? layout.cellMargin / 20 : 0),
-                layout.columns,
-                roomFor(layout.cellMargin / 20),
-              );
+              table.block.indent = grid
+                ? measured.drawnAt(
+                    grid.xs[0]!,
+                    grid.xs.at(-1)!,
+                    layout.columns,
+                    layout.cellMargin,
+                  )
+                : measured.tableAt(
+                    row.spans[0]![0],
+                    layout.columns,
+                    roomFor(layout.cellMargin / 20),
+                  );
             blocks.push(table.block);
             items.push({
               kind: "table",
               rows: [],
-              ...(grid ? { drawn: { grid, cols: [] } } : {}),
+              ...(drawn
+                ? { drawn: { ys: grid!.ys, height: drawn.height } }
+                : {}),
             });
             tables.written += 1;
           }
           const item = items[items.length - 1]!;
           if (item.kind === "table") {
             (item.rows as number[]).push(i);
-            (item.drawn?.cols as (readonly number[])[] | undefined)?.push(
-              row.col,
-            );
           }
           const { scale } = table.layout;
           const slots: (DocxStyledRun[][] | null)[] = row.spans.map(() => null);

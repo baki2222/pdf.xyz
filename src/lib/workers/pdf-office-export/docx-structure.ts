@@ -902,9 +902,11 @@ function readRowHeight(tr: XmlElement, problems: string[]): number | undefined {
   const rule = el.attrs["w:hRule"] ?? "auto";
   // An exact height would hide the words that do not fit.
   if (rule !== "atLeast") problems.push(`w:trHeight hRule "${rule}"`);
-  return (
-    wholeAtLeastOne(el.attrs["w:val"], "w:trHeight", problems) ?? undefined
-  );
+  const height =
+    wholeAtLeastOne(el.attrs["w:val"], "w:trHeight", problems) ?? undefined;
+  if (height !== undefined && height > MAX_TWIPS)
+    problems.push(`w:trHeight ${height} is higher than Word takes`);
+  return height;
 }
 
 function readTable(tbl: XmlElement, problems: string[]): DocxBodyBlock {
@@ -1003,6 +1005,11 @@ function readTable(tbl: XmlElement, problems: string[]): DocxBodyBlock {
             !/^(?:top|center|bottom)$/.test(vertical)
           )
             problems.push(`w:vAlign "${vertical}" is not one Word reads`);
+          const turned = tcPr
+            ? childNamed(tcPr, "w:textDirection")?.attrs["w:val"]
+            : undefined;
+          if (turned !== undefined && !/^(?:btLr|tbRl)$/.test(turned))
+            problems.push(`w:textDirection "${turned}" is not one written`);
           at += span;
           if (!elements(tc).some((c) => c.name === "w:p"))
             problems.push(
@@ -1256,7 +1263,7 @@ const TINY_LINE = 20;
  *     it may be wider by its two cell margins, as Word's own are, when that
  *     leaves {@link LEAST_MARGIN} of the page (2026-12-26; until then by none);
  *   - every paragraph in a cell has no space before or after it and single
- *     lines;
+ *     lines; in a drawn table it says its own, no tighter than 0.8 lines;
  *   - no paragraph holds only a page break: at the foot of a full page it goes
  *     onto the next one and leaves it blank, however low it is (2026-12-26;
  *     until then one of a point was accepted). A page starts with
@@ -1272,7 +1279,10 @@ const TINY_LINE = 20;
  * Positions are named by row and column, never by the cell's text.
  */
 export function docxLayoutProblems(
-  structure: Pick<DocxStructure, "blocks" | "textWidth" | "textRight">,
+  structure: Pick<
+    DocxStructure,
+    "blocks" | "textWidth" | "textLeft" | "textRight"
+  >,
 ): string[] {
   const problems: string[] = [];
   const isTiny = (p: Extract<DocxBodyBlock, { kind: "p" }>) =>
@@ -1280,7 +1290,7 @@ export function docxLayoutProblems(
     p.spacing.after === 0 &&
     p.spacing.lineRule === "exact" &&
     (p.spacing.line ?? Infinity) <= TINY_LINE;
-  const { blocks, textWidth, textRight = 0 } = structure;
+  const { blocks, textWidth, textLeft, textRight = 0 } = structure;
   blocks.forEach((block, i) => {
     if (block.kind === "p") {
       const empty = block.runs.every((r) => r.text === "") && !block.drawing;
@@ -1316,18 +1326,18 @@ export function docxLayoutProblems(
     const total = block.gridCols.reduce((s, w) => s + w, 0);
     // Its first text stands at the indent, its left border one margin before.
     const end = (block.indent ?? 0) + total - (left ?? 0);
-    // A drawn table (its rows say their height) may take the text area and
-    // the white on both sides of it, also when a tight column has made the
-    // white beside its words smaller.
-    const white = block.rows.some((r) => r.height !== undefined)
-      ? 2 * DRAWN_WHITE - (left ?? 0)
-      : (right ?? 0);
-    const out = Math.min(white, Math.max(0, textRight - LEAST_MARGIN));
+    // A drawn table (its rows say their height) stands where it is drawn, in
+    // the margins of the text too: only the page's edge is too near for it.
+    const drawn = block.rows.some((r) => r.height !== undefined);
+    const start = (block.indent ?? 0) - (drawn ? (left ?? 0) : 0);
+    const beside = (margin: number) => Math.max(0, margin - LEAST_MARGIN);
+    const white = drawn ? Math.max(DRAWN_WHITE, textRight) : (right ?? 0);
+    const out = Math.min(white, beside(textRight));
     if (textWidth !== undefined && end > textWidth + out)
       problems.push(
         `a table ${(block.indent ?? 0) + total} wide on a text area of ${textWidth}`,
       );
-    if ((block.indent ?? 0) < 0)
+    if (start < (drawn ? -Math.max(left ?? 0, beside(textLeft ?? 0)) : 0))
       problems.push("a table that starts outside the page's margin");
     block.rows.forEach((row, r) => {
       let at = 0;
@@ -1339,12 +1349,17 @@ export function docxLayoutProblems(
         for (const p of cell.blocks) {
           if (p.kind !== "p") continue;
           const s = p.spacing;
-          if (
-            s?.before !== 0 ||
-            s.after !== 0 ||
-            s.line !== 240 ||
-            s.lineRule !== "auto"
-          )
+          // A drawn table's cells have the PDF's own spacing, written out.
+          const known = drawn
+            ? s?.before !== undefined &&
+              s.after === 0 &&
+              s.lineRule === "auto" &&
+              (s.line ?? 0) >= 192
+            : s?.before === 0 &&
+              s.after === 0 &&
+              s.line === 240 &&
+              s.lineRule === "auto";
+          if (!known)
             problems.push(
               `a cell with Word's own spacing (row ${r + 1}, column ${column + 1})`,
             );

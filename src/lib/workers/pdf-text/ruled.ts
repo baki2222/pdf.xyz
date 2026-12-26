@@ -136,7 +136,7 @@ const SHADED_SHARE = 0.85;
 /** So many words may stand across a line: a table is not refused for one. */
 const MAX_ACROSS_SHARE = 0.02;
 /** Words of one line no further apart, in heights of it, are one text. */
-const WORD_SPACE = 0.35;
+const WORD_SPACE = 0.5;
 /** White this wide, in heights of a line, is between two columns. */
 const COLUMN_SPACE = 1;
 

@@ -108,10 +108,7 @@ import {
   docxLayoutProblems,
   readDocxStructure,
 } from "@/lib/workers/pdf-office-export/docx-structure";
-import {
-  docxDrawnTablesProbePdf,
-  docxDrawnTablesProblem,
-} from "@/lib/workers/pdf-office-export/drawn-tables-probe";
+import { docxDrawnTablesProblem } from "@/lib/workers/pdf-office-export/drawn-tables-probe";
 import {
   PDF_TO_WORD_TOOL,
   runPdfOfficeExport,
@@ -385,15 +382,15 @@ async function main(): Promise<number> {
   ok &&= inOrder;
   // 15. The heartbeat's docxDrawnTables: the grid is a table, the prose none.
   const began = performance.now();
-  const drawn = await provesDocxDrawnTables(deps);
+  // The reason is read off the very run the verdict is made of.
+  let probe: Awaited<ReturnType<typeof runPdfOfficeExport>> | undefined;
+  const drawn = await provesDocxDrawnTables(deps, async (...job) => {
+    probe = await runPdfOfficeExport(...job);
+    return probe;
+  });
   const took = Math.round(performance.now() - began);
-  const probe = await runPdfOfficeExport(
-    PDF_TO_WORD_TOOL,
-    await docxDrawnTablesProbePdf(),
-    deps,
-  );
   console.log(
-    `provesDocxDrawnTables: ${drawn} (${took} ms; the check: ${probe.ok ? ((await docxDrawnTablesProblem(probe.output)) ?? "nothing wrong") : `the job failed: ${probe.kind}`})`,
+    `provesDocxDrawnTables: ${drawn} (${took} ms; the check: ${!probe ? "it never ran" : probe.ok ? ((await docxDrawnTablesProblem(probe.output)) ?? "nothing wrong") : `the job failed: ${probe.kind}`})`,
   );
   ok &&= drawn;
   // 12. How Word lays the tables out: every figure whole, and at its side.

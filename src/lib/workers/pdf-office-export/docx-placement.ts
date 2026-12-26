@@ -59,7 +59,6 @@
  * alone is longer than the Word page.
  */
 import { isListItem, type FlowBox, type FlowPiece } from "../pdf-text/flow";
-import type { RuledGrid } from "../pdf-text/ruled";
 import type { DocxRunStyle } from "./docx-run-style";
 import {
   CELL_MARGIN_PT,
@@ -134,10 +133,12 @@ const TURNED = 1.5;
  * fewer of them all may happen to end early.
  */
 const ENOUGH_RAGGED = 8;
+/** Ragged lines end this much early, for the next word: points. */
+const A_WORD = 36;
 /** How much earlier they must all end than the text area, points. */
 const WELL_SHORT = 12;
 /** The narrowest margin written: printers cut nearer to the edge. */
-const MIN_MARGIN = 18;
+export const MIN_MARGIN = 18;
 /** The foot of a page: room for a line more than the PDF has. */
 const BOTTOM_MARGIN = 36;
 /** A margin wider than this share of the page is not one. */
@@ -199,12 +200,12 @@ export const LINE_HEIGHTS: Readonly<Record<string, number>> = {
 };
 const OTHER_LINE_HEIGHT = 1.22;
 /** The part of a line under its baseline, in ems (Arial's and Times'). */
-const BELOW_BASELINE = 0.22;
+export const BELOW_BASELINE = 0.22;
 /**
  * Where the baseline is in a word's box: 0.776 of its height in poppler's
  * boxes for Helvetica, 0.8 in the tests' stand-in's.
  */
-const BASELINE_SHARE = 0.78;
+export const BASELINE_SHARE = 0.78;
 
 const RTL = /[\p{Script=Arabic}\p{Script=Hebrew}]/u;
 
@@ -580,19 +581,16 @@ export function tableRoom(margins: DocxMargins, width: number, cell: number) {
 }
 
 /**
- * The right margin of a document with a drawn table that ends at `to`: the
- * words of a table say nothing of how far its last column goes on, and a
- * table alone on its page would be squeezed to its longest row.
+ * The right margin beside drawn tables that end `beside` points from the page's
+ * edge. Lines that end early for want of room say only that the text goes no
+ * less far, and a table a little further out shows where it does. One much
+ * further out stands in the margin, and until the review of 2026-12-27 took all
+ * other text there too.
  */
-export function marginBeside(
-  { right }: Pick<DocxMargins, "right">,
-  width: number,
-  to: number,
-): number {
-  const beside = width - to;
-  // Within a cell's white the table's own lines stand out into the margin.
-  return beside < right - CELL_MARGIN_PT ? Math.max(MIN_MARGIN, beside) : right;
-}
+export const marginToTable = (right: number, beside: number): number =>
+  beside >= right || right - beside > A_WORD
+    ? right
+    : Math.max(MIN_MARGIN, beside);
 
 /** A strip of the page paragraphs are measured in, poppler's frame. */
 interface Frame {
@@ -1186,12 +1184,15 @@ interface Extent {
 const baseline = (l: PlacedTextLine) => l.y0 + BASELINE_SHARE * (l.y1 - l.y0);
 
 /** The line Word gives a line's words: size and height, points. */
-function wordLine(p: ToPlace, cell: number, line: PlacedTextLine) {
+export function lineOf(
+  styles: readonly (DocxRunStyle | null)[] | undefined,
+  line: PlacedTextLine,
+) {
   let height = 0;
   let size = 0;
   let known = true;
   for (let k = line.from; k < line.to; k++) {
-    const style = p.styles?.[cell]?.[k];
+    const style = styles?.[k];
     const pt = (style?.halfPoints ?? WORD_DEFAULT_HALF_POINTS) / 2;
     const ems = LINE_HEIGHTS[style?.typeface ?? ""];
     if (ems === undefined) known = false;
@@ -1200,6 +1201,9 @@ function wordLine(p: ToPlace, cell: number, line: PlacedTextLine) {
   }
   return { height, size, known };
 }
+
+const wordLine = (p: ToPlace, cell: number, line: PlacedTextLine) =>
+  lineOf(p.styles?.[cell], line);
 
 /** The line spacing of a paragraph, and what it takes. */
 function lineSpacing(
@@ -1286,11 +1290,8 @@ export type PageItem =
   | {
       kind: "table";
       rows: readonly number[];
-      /**
-       * The grid the PDF draws for it, one row to each of `rows`, and the
-       * columns each row's cells start in.
-       */
-      drawn?: { grid: RuledGrid; cols: readonly (readonly number[])[] };
+      /** Where the PDF draws its rows, and what they take in Word, points. */
+      drawn?: { ys: readonly number[]; height: number };
     };
 
 /** Under a picture's own line, which Word stands on the baseline. */
@@ -1325,35 +1326,15 @@ function tableExtent(rows: readonly Measured[]): Extent {
   return { height, above, below, first, last, table: true };
 }
 
-/** What a drawn table takes: each row as high as it is drawn, or its text. */
-function drawnExtent(
-  {
-    grid: { ys, cells },
-    cols,
-  }: { grid: RuledGrid; cols: readonly (readonly number[])[] },
-  rows: readonly Measured[],
-): Extent {
-  const heights = ys.slice(1).map((y, r) => y - ys[r]!);
-  // A cell over several rows makes none of them higher.
-  const merged = new Set(
-    cells.filter((c) => c.rows > 1).map((c) => `${c.row} ${c.col}`),
-  );
-  rows.forEach((p, r) => {
-    p.lines.forEach((lines, c) => {
-      if (merged.has(`${r} ${cols[r]?.[c]}`)) return;
-      const text = lines.reduce((h, l) => h + wordLine(p, c, l).height, 0);
-      heights[r] = Math.max(heights[r]!, text);
-    });
-  });
-  return {
-    height: heights.reduce((s, h) => s + h, 0),
-    above: 0,
-    below: 0,
-    first: ys[0]!,
-    last: ys[ys.length - 1]!,
-    table: true,
-  };
-}
+/** What a drawn table takes: `height` is what its rows do in Word. */
+const drawnExtent = (ys: readonly number[], height: number): Extent => ({
+  height,
+  above: 0,
+  below: 0,
+  first: ys[0]!,
+  last: ys[ys.length - 1]!,
+  table: true,
+});
 
 /**
  * The space above each block, points: the PDF's distance less what Word's own
@@ -1424,6 +1405,17 @@ export interface MeasuredPage {
    * `room` points wide ({@link tableRoom}).
    */
   tableAt: (x: number, columns: readonly number[], room: number) => number;
+  /**
+   * The same for a table drawn from `x0` to `x1`, whose cells have `white`
+   * twips beside their text. It stands where it is drawn, in the margins of
+   * the text too, but no nearer to the page's edge than {@link MIN_MARGIN}.
+   */
+  drawnAt: (
+    x0: number,
+    x1: number,
+    columns: readonly number[],
+    white: number,
+  ) => number;
 }
 
 /** Turned words as the one upright line Word makes of them. */
@@ -1454,8 +1446,8 @@ export function measurePage(
   toPlace: readonly ToPlace[],
   margins: DocumentFrame,
   width: number,
+  extent = pageExtent(page),
 ): MeasuredPage | null {
-  const extent = pageExtent(page);
   if (!extent) return null;
   const area = width - margins.left - margins.right;
   const frame = pageFrame(page, extent, margins, width);
@@ -1522,6 +1514,15 @@ export function measurePage(
       const spare = Math.floor(room * TWIPS) - total;
       return Math.max(0, Math.min(twips(x - frameOf(x, x).left), spare));
     },
+    drawnAt: (x0, x1, widths, white) => {
+      const total = widths.reduce((s, w) => s + w, 0);
+      const f = frameOf(x0, x1);
+      const at = twips(x0 - f.left) + white;
+      const least = twips(MIN_MARGIN) - twips(margins.left) + white;
+      const most = least + twips(width) - 2 * twips(MIN_MARGIN) - total;
+      // In a column of text its place is the column's own.
+      return Math.max(least, Math.min(f.column ? Math.max(0, at) : at, most));
+    },
   };
 }
 
@@ -1543,7 +1544,9 @@ export function placePage(
       const rows = item.rows.map((i) => measured.paragraphs[i]!);
       return {
         ...plain,
-        ...(item.drawn ? drawnExtent(item.drawn, rows) : tableExtent(rows)),
+        ...(item.drawn
+          ? drawnExtent(item.drawn.ys, item.drawn.height)
+          : tableExtent(rows)),
       };
     }
     if (item.kind === "picture")

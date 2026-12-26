@@ -12,7 +12,6 @@
  * page's own drawing, and are left out.
  */
 import {
-  NEAR_WHITE_LUM,
   scanPaths,
   colourLum,
   type OpsLike,
@@ -48,6 +47,11 @@ const MAX_LINE_WIDTH = 4;
 const STRAIGHT = 0.5;
 /** A table takes three lines each way (`../pdf-text/ruled`). */
 const MIN_LINES_EACH_WAY = 3;
+/**
+ * A line this light cannot be seen on white paper. The palest border web pages
+ * are given, F3F4F6, is just under it; form fields' own limit was over it.
+ */
+const UNSEEN_LUM = 0.965;
 /** The colour of a line drawn in a gradient or a pattern. */
 const UNKNOWN_COLOR = "000000";
 
@@ -113,7 +117,7 @@ export function pageRules(
     op: number,
   ) => {
     const seen = mixed(color ?? UNKNOWN_COLOR, alpha, "FFFFFF");
-    if (colourLum([seen]) >= NEAR_WHITE_LUM) return;
+    if (colourLum([seen]) >= UNSEEN_LUM) return;
     const box = [
       Math.max(whole[0], shown[0]),
       Math.max(whole[1], shown[1]),

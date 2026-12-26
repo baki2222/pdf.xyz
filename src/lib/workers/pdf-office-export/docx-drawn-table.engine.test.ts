@@ -20,6 +20,7 @@ import {
   docxStructureProblems,
   readDocxStructure,
   type DocxBodyBlock,
+  type DocxStructure,
 } from "./docx-structure";
 import {
   PDF_TO_WORD_TOOL,
@@ -174,10 +175,9 @@ describe("PDF to Word, a table the page draws", () => {
     expect(text).not.toContain("Other");
   });
 
-  it("goes as far right as it is drawn, not as its words do", async () => {
-    const xs = [100, 200, 300, 480];
-    const ys = [500, 530, 560, 590, 620, 650, 680];
-    const content = [
+  /** Each cell with a short word at its left. */
+  const filledGrid = (xs: number[], ys: number[]) =>
+    [
       strokedGrid(xs, ys),
       ...ys
         .slice(1)
@@ -185,16 +185,93 @@ describe("PDF to Word, a table the page draws", () => {
           xs.slice(1).map((_, c) => words(xs[c]! + 6, y - 18, `r${r}c${c}`)),
         ),
     ].join("\n");
-    // The same on a page of which 60 points at the left are cut away.
-    for (const cropBox of [undefined, [60, 0, 612, 792] as const]) {
+  /** Where its first line stands, points from the left of the page. */
+  const startOf = (s: DocxStructure, t: Tbl) =>
+    (s.textLeft! + t.indent! - t.cellMargins!.left!) / 20;
+
+  it("goes as far right as it is drawn, not as its words do", async () => {
+    // Until the review of 2026-12-27 the page's margin was moved out to the
+    // table's end (132 points), and all other text ran as far as the table.
+    const content = filledGrid(
+      [100, 200, 300, 480],
+      [500, 530, 560, 590, 620, 650, 680],
+    );
+    for (const [cropBox, left] of [
+      [undefined, 100],
+      // The same on a page of which 60 points at the left are cut away.
+      [[60, 0, 612, 792] as const, 40],
+    ] as const) {
       const { tables, structure } = await word({
         content,
         ...(cropBox ? { cropBox } : {}),
       });
       expect(tables[0]!.gridCols).toEqual([2000, 2000, 3600]);
-      // 132 points beside the table's last line.
-      expect(Math.round(structure.textRight! / 20)).toBe(132);
+      expect(startOf(structure, tables[0]!)).toBeCloseTo(left, 0);
+      expect(structure.textRight! / 20).toBeGreaterThan(200);
     }
+  });
+
+  it("stands out into both margins, and leaves the other text its own", async () => {
+    const prose = [
+      "The ferry leaves the harbour every morning at seven and comes back",
+      "at noon, when the tide is at its lowest and the boats can be washed",
+      "on the stones of the pier. Nobody on the island owns a car, and the",
+      "narrow road from the pier to the village is walked by all who live",
+      "there, with a cart for whatever is too heavy to carry.",
+    ]
+      .map((line, k) => words(130, 480 - 12 * k, line))
+      .join("\n");
+    const table = filledGrid([40, 220, 400, 572], [520, 560, 600, 640]);
+    const { tables, structure } = await word({ content: `${table}\n${prose}` });
+    const plain = await word({ content: prose });
+    expect(startOf(structure, tables[0]!)).toBeCloseTo(40, 0);
+    expect(tables[0]!.gridCols).toEqual([3600, 3600, 3440]);
+    expect(structure.textRight).toBe(plain.structure.textRight);
+  });
+
+  it("a little past ragged lines it shows how far they may go", async () => {
+    const line = "The ferry leaves the harbour every morning at seven and";
+    const prose = (["", " so", " back", " on"] as const)
+      .flatMap((end) => [end, end, end])
+      .map((end, k) => words(100, 480 - 12 * k, line + end))
+      .join("\n");
+    const right = async (end: number) =>
+      612 -
+      (
+        await word({
+          content: `${filledGrid([100, 200, 300, end], [520, 560, 600])}\n${prose}`,
+        })
+      ).structure.textRight! /
+        20;
+    const own =
+      612 - (await word({ content: prose })).structure.textRight! / 20;
+    expect(await right(Math.round(own) + 20)).toBeCloseTo(own + 20, 0);
+    expect(await right(Math.round(own) + 60)).toBeCloseTo(own, 0);
+  });
+
+  it("keeps 18 points of the page free on both sides", async () => {
+    const { tables, structure } = await word({
+      content: filledGrid([4, 200, 400, 608], [520, 560, 600]),
+    });
+    const width = tables[0]!.gridCols.reduce((a, b) => a + b, 0) / 20;
+    expect(startOf(structure, tables[0]!)).toBeCloseTo(18, 1);
+    expect(width).toBeCloseTo(612 - 36, 1);
+  });
+
+  it("a page of rows as high as their text stays one page high", async () => {
+    // 60 rows of 12 points, half of their cells empty: 720 of 792 points.
+    const ys = Array.from({ length: 61 }, (_, k) => 36 + 12 * k);
+    const { tables, structure } = await word({
+      content: [
+        strokedGrid(XS, ys),
+        ...ys.slice(1).map((y, r) => words(106, y - 9.5, `row ${r}`, 9)),
+      ].join("\n"),
+    });
+    const [table] = tables;
+    expect(table!.rows).toHaveLength(60);
+    const xml = structure.blocks.filter((b) => b.kind === "tbl");
+    expect(xml).toHaveLength(1);
+    for (const row of table!.rows) expect(row.height).toBeLessThanOrEqual(240);
   });
 
   it("takes the place it has on the page, its merged cells too", async () => {

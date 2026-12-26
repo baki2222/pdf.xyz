@@ -256,7 +256,7 @@ function sideXml(name: string, side: CellSide | null): string {
 /** A cell's paragraphs: a line feed ends one, a tab is Word's own. */
 function cellParagraphs(
   runs: readonly DocxStyledRun[],
-  align: DrawnCell["align"],
+  { align, paragraphs: set, halfPoints }: DrawnCell,
 ): string {
   const paragraphs = [""];
   for (const run of runs)
@@ -266,9 +266,19 @@ function cellParagraphs(
         paragraphs[paragraphs.length - 1] +=
           part === "\t" ? TAB_RUN : runXml({ text: part, style: run.style });
     }
-  const jc = align ? `<w:jc w:val="${align}"/>` : "";
+  const mark = halfPoints
+    ? `<w:rPr><w:sz w:val="${halfPoints}"/><w:szCs w:val="${halfPoints}"/></w:rPr>`
+    : "";
   return paragraphs
-    .map((p) => `<w:p><w:pPr>${CELL_SPACING}${jc}</w:pPr>${p}</w:p>`)
+    .map((p, k) => {
+      const own = set?.[k];
+      const spacing = own
+        ? `<w:spacing w:before="${own.before}" w:after="0" w:line="${own.line}" w:lineRule="auto"/>`
+        : CELL_SPACING;
+      const to = align ?? (own?.both ? "both" : undefined);
+      const jc = to ? `<w:jc w:val="${to}"/>` : "";
+      return `<w:p><w:pPr>${spacing}${jc}${mark}</w:pPr>${p}</w:p>`;
+    })
     .join("");
 }
 
@@ -320,11 +330,14 @@ function drawnTableXml(block: DocxTableBlock, drawn: DrawnTable): string {
         const vertical = cell.vertical
           ? `<w:vAlign w:val="${cell.vertical}"/>`
           : "";
+        const turned = cell.turned
+          ? `<w:textDirection w:val="${cell.turned}"/>`
+          : "";
         const shade = cell.fill
           ? `<w:shd w:val="clear" w:color="auto" w:fill="${cell.fill}"/>`
           : "";
         const runs = cell.merge === "on" ? [] : (slots[cell.col]?.flat() ?? []);
-        return `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/>${span}${merge}${own(cell)}${shade}${vertical}</w:tcPr>${cellParagraphs(runs, cell.align)}</w:tc>`;
+        return `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/>${span}${merge}${own(cell)}${shade}${turned}${vertical}</w:tcPr>${cellParagraphs(runs, cell)}</w:tc>`;
       });
       return `<w:tr><w:trPr><w:trHeight w:val="${drawn.heights[r]}" w:hRule="atLeast"/></w:trPr>${xml.join("")}</w:tr>`;
     })
