@@ -13,8 +13,11 @@
  * writes their tags above it, though, and a request refused within a few
  * milliseconds was over before the browser had read this far (4 of 800 loads
  * with one request in ten refused). So once the page has loaded it also looks
- * for a file whose timing entry says that no byte of it came. A browser that
- * does not tell the size is left alone: webpack's own file must not run twice.
+ * for a file whose timing entry says that no good answer came. A browser that
+ * does not tell the answer (Safari) is left alone: webpack's own file must not
+ * run twice. The first version asked for the size, which Safari's engine gives
+ * as 0 for a file from its cache too, so that a second visit ran all of them
+ * again.
  *
  * The listener is on the way down, so a failure is kept from webpack until the
  * last try: webpack may already wait on the failed tag, or find it by its
@@ -66,7 +69,7 @@ b.textContent="${FIRST_LOAD_RELOAD}";b.onclick=()=>location.reload();
 m.append("${FIRST_LOAD_NOTE} ",b);d.body.append(m)};
 addEventListener("error",e=>{o(e.target)&&f(e.target)&&e.stopImmediatePropagation()},true);
 addEventListener("load",()=>{for(let s of [...d.scripts]){let r=performance.getEntriesByName(s.src);
-o(s)&&!n[s.src]&&r.length&&r.every(x=>x.decodedBodySize===0)&&f(s)}})})()`;
+o(s)&&!n[s.src]&&r.length&&r.every(x=>x.responseStatus===0||x.responseStatus>399)&&f(s)}})})()`;
 
 export function ScriptRetry() {
   return <script dangerouslySetInnerHTML={{ __html: SCRIPT_RETRY }} />;

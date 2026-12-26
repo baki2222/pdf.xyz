@@ -3,9 +3,10 @@
  *
  * Until 2026-12-27 that left a page that looked finished and did nothing: the
  * browser asks for a `<script async>` once, webpack waits for it for ever, and
- * nobody is told. Seen as a hydration wait that failed once in hundreds of
- * loads (CI 2026-12-23, a local run 2026-12-26), and caught with its cause on
- * the third day: `net::ERR_NO_BUFFER_SPACE` on one file of ten.
+ * nobody is told. Caught once in some 5,000 loads, on 2026-12-27:
+ * `net::ERR_NO_BUFFER_SPACE` on one file of ten. A hydration wait had failed
+ * twice before (CI 2026-12-23, a local run 2026-12-26); those two may have been
+ * this, but what they logged fits other causes as well.
  *
  * The scripts are read from the served HTML, so a new one is held to this too.
  */

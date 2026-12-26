@@ -106,17 +106,32 @@ describe("a script of the first load that did not arrive", () => {
   });
 
   it.each([
-    ["no byte of it came", [0], true],
-    ["it came at the second request", [0, 512], false],
-    ["the browser does not tell the size", [undefined], false],
+    ["no answer came", [[0, 0]], true],
+    ["the answer was an error", [[0, 503]], true],
+    [
+      "it came at the second request",
+      [
+        [0, 0],
+        [512, 200],
+      ],
+      false,
+    ],
+    // Safari's engine, of a file it took from its own cache (2026-12-27). Until
+    // then the size alone was asked, and every second visit ran all ten files
+    // again: a second webpack and a second React on a page that had worked.
+    ["no size, and the browser does not tell the answer", [[0]], false],
+    ["no size, but the answer was good", [[0, 200]], false],
     ["the browser knows nothing of it", [], false],
-  ])(
+  ] as [string, [size: number, status?: number][], boolean][])(
     "a failure from before the script was there, seen at the load: %s",
-    (_, sizes, again) => {
+    (_, entries, again) => {
       vi.stubGlobal("performance", {
         getEntriesByName: (name: string) =>
           name === new URL(SRC, location.href).href
-            ? sizes.map((decodedBodySize) => ({ decodedBodySize }))
+            ? entries.map(([decodedBodySize, responseStatus]) => ({
+                decodedBodySize,
+                responseStatus,
+              }))
             : [],
       });
       const first = put(SRC);

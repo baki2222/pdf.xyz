@@ -146,7 +146,8 @@ export async function waitForHydration(target: Locator): Promise<void> {
  * line, which asked only whether an entry was there, answered "unfinished: []"
  * for the very page whose script had not come. The page asks again for such a
  * script (`components/layout/script-retry.tsx`); one that is still in the list
- * failed every time. `next` and `root` tell a page whose scripts never ran
+ * failed every time. The number behind it is the server's answer, 0 for none.
+ * `next` and `root` tell a page whose scripts never ran
  * from one that React began and did not finish; `hidden` a page that the
  * browser held back.
  */
@@ -171,7 +172,10 @@ async function loadingState(target: Locator): Promise<string> {
         unfinished: asked.filter((src) => !done.has(src)).map(path),
         failed: [...done]
           .filter((name) => /\.js($|\?)/.test(name) && !came.has(name))
-          .map(path),
+          .map((name) => {
+            const last = entries.filter((e) => e.name === name).at(-1);
+            return `${path(name)} ${last?.responseStatus}`;
+          }),
         next: "next" in window,
         root: Object.keys(document).some((k) =>
           k.startsWith("__reactContainer$"),
