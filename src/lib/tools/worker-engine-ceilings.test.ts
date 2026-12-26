@@ -52,6 +52,7 @@ import { describe, expect, it } from "vitest";
 import { ACCEPTED_KINDS } from "@/components/upload/accepted-kinds";
 import { Hero } from "@/components/sections/hero";
 import { declaredContentTypeFor } from "@/lib/jobs/mime-by-format";
+import { jobToolOf } from "@/lib/jobs/page-job-tool";
 import { parseCreateUploadSessionRequest } from "@/lib/jobs/validation";
 import { resolveProcessorDeps } from "@/lib/workers/daemon/runtime";
 import {
@@ -136,8 +137,10 @@ function engineCeiling(key: DepsKey): number {
   return limit;
 }
 
+/** The engine behind a page: the one its JOB's tool is routed to. */
 function ownerOf(slug: string): DepsKey | undefined {
-  for (const [key, owned] of OWNED) if (owned.includes(slug)) return key;
+  const tool = jobToolOf(slug);
+  for (const [key, owned] of OWNED) if (owned.includes(tool)) return key;
   return undefined;
 }
 
@@ -250,11 +253,11 @@ async function runAt(
   const inject = WITH_FAKE_BINARY[key];
   if (!inject) throw new Error(`no run probe for the ${key} engine`);
   const registry = createProcessorRegistry(inject(resolved));
-  const processor = registry.resolve(tool.slug);
+  const processor = registry.resolve(jobToolOf(tool.slug));
   if (!processor) throw new Error(`${tool.slug} is not routed with ${key}`);
   const filename = filenameFor(tool);
   return processor.process({
-    tool: tool.slug,
+    tool: jobToolOf(tool.slug),
     options: {},
     inputs: [
       {

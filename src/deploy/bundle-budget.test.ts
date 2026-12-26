@@ -852,7 +852,11 @@ const BUDGETS = [
     // the tool's own code is in it: it borrows an icon the page already had,
     // and its search words were cut from five phrases to three first.
     // Before it the row had 0.06 KB beyond the redesign's remainder.
-    gzKb: withNext1645(229.2 + 0.17, "workspace.html"),
+    // RAISED again the same day by 0.2 KB, FOR THE OWNER TO CONFIRM, for Bank
+    // Statement to Excel: 237,835 -> 238,000 B, its catalogue row and search
+    // words, the latter cut from five phrases to three first. The row then
+    // lacked 0.15 KB of the redesign's remainder; 0.05 KB is over again.
+    gzKb: withNext1645(229.2 + 0.17 + 0.2, "workspace.html"),
   },
   // ADDED 2026-10-23. The status page had no row, and that is how it carried
   // pdf-lib and the tool catalogue unnoticed: 1,193 KB raw / 418.5 KB gz on

@@ -110,6 +110,10 @@ export const TASKS: readonly Task[] = [
   { label: "Summarize a long PDF", slug: "summarize-pdf" },
   { label: "Ask a PDF questions", slug: "chat-with-pdf" },
   { label: "Get tables into a spreadsheet", slug: "extract-tables" },
+  {
+    label: "Turn a bank statement into Excel",
+    slug: "bank-statement-to-excel",
+  },
   { label: "Pull data out of invoices", slug: "ai-extract" },
   { label: "Print in black and white", slug: "grayscale-pdf" },
   { label: "Trim the margins", slug: "crop-pdf" },

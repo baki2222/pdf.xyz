@@ -10,7 +10,8 @@
  * `table-1.csv`, so "is it a ZIP" would pass on it; this reads the cells.
  */
 import JSZip from "jszip";
-import { PDFDocument, StandardFonts } from "pdf-lib";
+import { PDFDocument } from "pdf-lib";
+import { embedDrawingFont } from "@/lib/pdf/unicode-font";
 import {
   COMBINED_CSV_NAME,
   STATEMENT_SHEET_NAME,
@@ -39,7 +40,7 @@ const STORED: readonly (readonly string[])[] = [
 
 export async function statementProofPdf(): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const font = await embedDrawingFont(doc, PRINTED.flat(), "sans");
   const page = doc.addPage([595, 842]);
   PRINTED.forEach((row, r) =>
     row.forEach((text, c) => {

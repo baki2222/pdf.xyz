@@ -782,7 +782,35 @@ export const tools: Tool[] = [
       "table to csv",
       "table to excel",
     ],
-    related: ["pdf-to-excel", "ocr-pdf", "ai-extract", "pdf-to-markdown"],
+    related: [
+      "pdf-to-excel",
+      "bank-statement-to-excel",
+      "ocr-pdf",
+      "ai-extract",
+    ],
+  },
+  // Added 2026-12-26 (audit catalogue-missing-tools#11): Extract Tables' job
+  // with one setting, which its page has no box for. What it does that
+  // Extract Tables does not is in `workers/table-extract/statement.ts`.
+  {
+    slug: "bank-statement-to-excel",
+    name: "Bank Statement to Excel",
+    seoTitle: "Bank Statement PDF to Excel (XLSX) and CSV",
+    tagline: "The payments of a statement on one sheet.",
+    cardSummary: "The payments of a statement on one Excel sheet.",
+    description:
+      "Turn a bank statement PDF into one Excel sheet of payments, with the pages joined and the amounts as numbers. For a scan, tick “Recognise text in scans (OCR)”.",
+    category: "convert-from",
+    icon: "excel",
+    processing: "server",
+    accept: ["PDF"],
+    outputs: ["XLSX", "CSV"],
+    keywords: [
+      "bank statement converter",
+      "bank statement to csv",
+      "credit card statement",
+    ],
+    related: ["extract-tables", "pdf-to-excel", "unlock-pdf", "ocr-pdf"],
   },
 
   // ─────────────────────────────── Edit & Annotate ────────────────────────

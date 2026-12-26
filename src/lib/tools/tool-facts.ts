@@ -2296,6 +2296,13 @@ function workerFaq(tool: Tool): ToolFaqEntry[] {
           answer: `Yes, with “${WORD_OCR_LABEL}” turned on. On its own a scanned page is a picture with no selectable text, so the job stops and says so rather than guessing. With the switch on, our server runs ${toolName("ocr-pdf")}'s engine first, in the languages you pick, and looks for tables in the recognised text in the same job. Check the figures against the scan, since recognition can misread them.`,
         },
       ];
+    case "bank-statement-to-excel":
+      return [
+        {
+          question: `Can ${tool.name} read a scanned PDF?`,
+          answer: `Yes, with “${WORD_OCR_LABEL}” turned on. A scan is a picture with no text, so without it the job stops and says so. Check every amount against the scan, since recognition can misread one.`,
+        },
+      ];
     case "summarize-pdf":
       return [
         {

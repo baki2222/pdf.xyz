@@ -1170,8 +1170,15 @@ describe("no tool page loads a table of every tool", () => {
  * The eight counted chunks read 36,140 B on this machine (fresh .next,
  * E:/pdf.xyz-worktrees/w10-small), 167 B over the old bound. The new bound
  * leaves 58 B over this reading. Not measured on CI.
+ *
+ * RAISED on 2026-12-26, 35.35 -> 35.54 KB (36,198 -> 36,393 B), FOR THE OWNER
+ * TO CONFIRM, for one new tool: Bank Statement to Excel, by the same rows as
+ * above. The eight counted chunks read 36,333 B on this machine (fresh .next,
+ * E:/pdf.xyz-worktrees/w10-small), after its search words were cut from five
+ * phrases to three. The new bound leaves 60 B over this reading. Not measured
+ * on CI.
  */
-const TICKET_FETCH_GZ_KB = 35.35;
+const TICKET_FETCH_GZ_KB = 35.54;
 
 describe("the ticket's on-demand fetch is bounded", () => {
   const built = existsSync(path.join(NEXT_DIR, "server", "app"));
@@ -1795,21 +1802,30 @@ describe("Extract Tables' preview is a chunk of its own", () => {
     const idOf = (f: string) => /^(\d+)[-.]/.exec(path.basename(f))?.[1];
     const preview = all.filter((f) => read(f).includes(TABLE_PREVIEW_CHUNK));
     const panel = all.filter((f) => read(f).includes(PANEL));
-    // Health: each is found, once.
-    expect(preview).toHaveLength(1);
+    // Health: each is found. The preview is in two chunks since 2026-12-26:
+    // its own, and Bank Statement to Excel's result card, which draws the
+    // same table. Both are the panel's, fetched when a result arrives.
+    const STATEMENT = "We added up the payments";
+    expect(
+      preview.map((f) => read(f).includes(STATEMENT)).sort(),
+      preview.map((f) => path.basename(f)).join(", "),
+    ).toEqual([false, true]);
     expect(panel).toHaveLength(1);
-    expect(path.resolve(preview[0]!)).not.toBe(path.resolve(panel[0]!));
+    expect(read(panel[0]!).includes(STATEMENT)).toBe(false);
     expect(read(panel[0]!).includes(JSZIP)).toBe(false);
     // Positive control for the JSZip marker: some chunk carries it.
     expect(all.some((f) => read(f).includes(JSZIP))).toBe(true);
-    const id = idOf(preview[0]!)!;
-    expect(id).toBeTruthy();
-    const importers = all.filter((f) =>
-      loadersOf([f]).some((ids) => ids.includes(id)),
-    );
-    expect(importers.map((f) => path.basename(f))).toEqual([
-      path.basename(panel[0]!),
-    ]);
+    for (const chunk of preview) {
+      expect(path.resolve(chunk)).not.toBe(path.resolve(panel[0]!));
+      const id = idOf(chunk)!;
+      expect(id).toBeTruthy();
+      const importers = all.filter((f) =>
+        loadersOf([f]).some((ids) => ids.includes(id)),
+      );
+      expect(importers.map((f) => path.basename(f))).toEqual([
+        path.basename(panel[0]!),
+      ]);
+    }
   });
 });
 

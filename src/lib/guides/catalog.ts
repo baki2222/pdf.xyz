@@ -7150,7 +7150,7 @@ export const guides: Guide[] = [
     title: "How to convert a bank statement PDF to Excel",
     description:
       "Turn a bank statement PDF's transactions into an Excel sheet and CSV files with Extract Tables. It runs on our secure server, which deletes your file after the job.",
-    tools: ["extract-tables", "pdf-to-excel", "unlock-pdf"],
+    tools: ["extract-tables", "bank-statement-to-excel", "unlock-pdf"],
     keywords: [
       "bank statement pdf to excel",
       "convert bank statement to excel",
@@ -7189,6 +7189,14 @@ export const guides: Guide[] = [
         body: [
           "Each page is read on its own, so by default you get one table, one CSV file and one sheet for each page, each starting with the header row its page prints.",
           `Tick ${COMBINE_TABLES_LABEL} before you press Extract tables to get one sheet, ${COMBINED_SHEET_NAME}, and one ${COMBINED_CSV_NAME}: page 2 and every later page are joined under page 1 when they start with the same header row, and that repeated header is left out. If a page has no table, or prints a different header row, the part after it stays separate.`,
+        ],
+      },
+      {
+        id: "one-step",
+        heading: "The page made for statements",
+        body: [
+          `${nameOf("bank-statement-to-excel")} does the tidying for you. It joins the pages without a box to tick, puts a description of several lines back in one cell, and gives you the Excel file itself, not a ZIP.`,
+          "It also adds up the payments and names the rows that do not match the balance the statement prints, when the statement has a column for it. It is stricter with what it cannot be sure of, so read its note about the cells that stayed text.",
         ],
       },
       {
@@ -7231,7 +7239,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-12-06",
-    updated: "2026-12-23",
+    updated: "2026-12-26",
   },
   // Added 2026-12-06 (audit catalogue-missing-tools#11): a "make an
   // electronic signature" page on Sign PDF's own signature panel. Its title

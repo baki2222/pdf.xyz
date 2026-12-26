@@ -320,7 +320,11 @@ describe("text-drawing call sites", () => {
     // start-up proof's page of paragraphs through embedDrawingFont, and
     // src/tests/word-placement-fixtures.ts, the pages its tests measure. Real
     // members, not a widened scan.
-    expect(drawing.length).toBeLessThan(66);
+    // 67 since 2026-12-26 with Bank Statement to Excel's two: its start-up
+    // proof's page (src/lib/workers/table-extract/statement-proof.ts) and
+    // the statements its tests read (src/tests/fixtures/statement-layouts.ts),
+    // both through embedDrawingFont. Real members, not a widened scan.
+    expect(drawing.length).toBeLessThan(68);
   });
 
   it("finds the modules that are known to draw text", () => {

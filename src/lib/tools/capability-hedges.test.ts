@@ -1485,6 +1485,7 @@ describe("catalogue copy may not hedge a worker capability", () => {
         .filter(([, pages]) => pages.length > 0),
     );
     expect(owners).toEqual({
+      bankStatement: ["bank-statement-to-excel"],
       ocr: ["ocr-pdf"],
       pptxPresentationChain: ["pdf-to-powerpoint"],
     });

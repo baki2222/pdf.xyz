@@ -13,8 +13,10 @@ import { readXlsxSheet } from "@/lib/workers/ooxml/sheet-read";
 import { readWorkbookSheets } from "@/lib/workers/ooxml/workbook-read";
 import {
   capturedHtmlSha256,
+  CHAR,
   STATEMENT_DRAWN,
   STATEMENT_HTML,
+  gridPage as page,
   type StatementLayout,
   statementPages,
 } from "@/tests/fixtures/statement-layouts";
@@ -42,34 +44,6 @@ const value = (sheet: StatementSheet | null, text: string) => {
   return cells[0]!.number?.value ?? "text";
 };
 
-const CHAR = 5;
-/**
- * A page of rows printed on a grid: a column starting with `>` in `heads` is
- * set flush right. A row of one string is a line at the left edge.
- */
-function page(
-  rows: readonly (readonly string[] | string)[],
-  { pageNumber = 1, right = [2, 3, 4], edges = [40, 130, 380, 460, 560] } = {},
-): PdfLayoutPage {
-  const items = rows.flatMap((row, r) =>
-    (typeof row === "string" ? [row] : row).flatMap((text, c) => {
-      const flush = typeof row !== "string" && right.includes(c);
-      let x = flush ? edges[c]! - text.length * CHAR : edges[c]!;
-      return text.split(" ").flatMap((word) => {
-        const item = {
-          text: word,
-          x,
-          y: 760 - 14 * r,
-          width: word.length * CHAR,
-          height: 9,
-        };
-        x += (word.length + 0.6) * CHAR;
-        return word ? [item] : [];
-      });
-    }),
-  );
-  return { pageNumber, width: 612, height: 792, items };
-}
 const HEAD = ["Date", "Description", "Debit", "Credit", "Balance"];
 const one = (...rows: (readonly string[] | string)[]) =>
   read([page([HEAD, ...rows])]);

@@ -22,6 +22,7 @@ import excelToPdf from "./excel-to-pdf";
 import extractImages from "./extract-images";
 import extractPages from "./extract-pages";
 import extractTables from "./extract-tables";
+import bankStatementToExcel from "./bank-statement-to-excel";
 import fillForms from "./fill-forms";
 import flattenPdf from "./flatten-pdf";
 import grayscalePdf from "./grayscale-pdf";
@@ -95,6 +96,7 @@ export const toolContent: Readonly<Record<string, ToolContent>> =
       extractImages,
       extractPages,
       extractTables,
+      bankStatementToExcel,
       fillForms,
       flattenPdf,
       grayscalePdf,

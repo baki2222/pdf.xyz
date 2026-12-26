@@ -492,3 +492,33 @@ export async function statementPages(
 /** The SHA-256 of the HTML each capture was printed from. */
 export const capturedHtmlSha256 = (name: keyof typeof STATEMENT_HTML) =>
   words[name].htmlSha256;
+
+/** The width of one character on a {@link gridPage}. */
+export const CHAR = 5;
+/**
+ * A page of rows printed on a grid: a column starting with `>` in `heads` is
+ * set flush right. A row of one string is a line at the left edge.
+ */
+export function gridPage(
+  rows: readonly (readonly string[] | string)[],
+  { pageNumber = 1, right = [2, 3, 4], edges = [40, 130, 380, 460, 560] } = {},
+): PdfLayoutPage {
+  const items = rows.flatMap((row, r) =>
+    (typeof row === "string" ? [row] : row).flatMap((text, c) => {
+      const flush = typeof row !== "string" && right.includes(c);
+      let x = flush ? edges[c]! - text.length * CHAR : edges[c]!;
+      return text.split(" ").flatMap((word) => {
+        const item = {
+          text: word,
+          x,
+          y: 760 - 14 * r,
+          width: word.length * CHAR,
+          height: 9,
+        };
+        x += (word.length + 0.6) * CHAR;
+        return word ? [item] : [];
+      });
+    }),
+  );
+  return { pageNumber, width: 612, height: 792, items };
+}
