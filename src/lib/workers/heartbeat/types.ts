@@ -779,7 +779,7 @@ export interface HeartbeatCapabilities {
    * `pdf-text/page-order.ts`, `pdf-text/ended-lines.ts`).
    *
    * PROVEN AT START-UP (`pdf-office-export/capability.ts`,
-   * `provesDocxReadingOrder`): two generated pages through the executor's
+   * `provesDocxReadingOrder`): three generated pages through the executor's
    * order on `isolatedPdfOfficeExportDeps(env)`; true only when the .docx has
    * exactly their paragraphs in their order. The absence parses as `false`.
    */

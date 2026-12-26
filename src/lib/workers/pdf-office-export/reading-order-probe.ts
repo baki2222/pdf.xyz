@@ -1,10 +1,11 @@
 /**
  * Does THIS worker image read a page in the order its writer meant (wave 10,
- * 2026-12-26, heartbeat key `docxReadingOrder`)? Two generated pages for the
- * start-up proof (`provesDocxReadingOrder`): an address over clauses whose
- * numbers stand out at the left, and two columns between a title and a caption
- * that both cross them. An image before this key writes the address on one
- * line, the numbers before the clauses and the columns in slices.
+ * 2026-12-26, heartbeat key `docxReadingOrder`)? Three generated pages for the
+ * start-up proof (`provesDocxReadingOrder`): an address over running text, two
+ * columns between a title and a caption that both cross them, and a contract,
+ * its clauses' numbers out at the left under a short title. An image before
+ * this key writes the address on one line, the columns in slices, and "1.1",
+ * "1.2" and "1.3" before the contract's title.
  */
 import { PDFDocument } from "pdf-lib";
 import { embedDrawingFont } from "@/lib/pdf/unicode-font";
@@ -39,6 +40,7 @@ const ACROSS = LEFT.map((l, i) => `${l} ${RIGHT[i]!.toLowerCase()}`);
 export const DOCX_READING_ORDER_PROBE = {
   address: ["Harbour Office", "12 Pier Road", "Port Ellen"],
   across: ACROSS,
+  contract: "Agreement",
   clauses: [
     ["1.1", LEFT],
     ["1.2", RIGHT],
@@ -71,6 +73,7 @@ export async function docxReadingOrderProbePdf(): Promise<Uint8Array> {
       ...LEFT_BELOW,
       ...RIGHT_BELOW,
       ...p.clauses.map(([n]) => n),
+      p.contract,
       p.title,
       p.caption,
     ],
@@ -86,10 +89,6 @@ export async function docxReadingOrderProbePdf(): Promise<Uint8Array> {
   const first = sheet();
   first(p.address, 54, 80);
   first(p.across, 54, 150);
-  p.clauses.forEach(([label, text], i) => {
-    first([label], 54, 230 + i * 70);
-    first(text, 90, 230 + i * 70);
-  });
   const second = sheet();
   second([p.title], 100, 80, 12);
   p.columns.forEach(([left, right], i) => {
@@ -97,24 +96,27 @@ export async function docxReadingOrderProbePdf(): Promise<Uint8Array> {
     second(right, 318, 120 + i * 70);
   });
   second([p.caption], 100, 280);
+  const third = sheet();
+  third([p.contract], 270, 60, 16);
+  p.clauses.forEach(([label, text], i) => {
+    third([label], 54, 100 + i * 52);
+    third(text, 90, 100 + i * 52);
+  });
   return doc.save();
 }
 
-/** What the two pages read as, a paragraph a line. */
+/** What the three pages read as, a paragraph a line. */
 export function docxReadingOrderProbeText(): string[][] {
   const p = DOCX_READING_ORDER_PROBE;
   const one = (lines: readonly string[]) => lines.join(" ");
   return [
-    [
-      ...p.address,
-      one(p.across),
-      ...p.clauses.map(([label, text]) => `${label} ${one(text)}`),
-    ],
+    [...p.address, one(p.across)],
     [
       p.title,
       ...[0, 1].flatMap((side) => p.columns.map((row) => one(row[side]!))),
       p.caption,
     ],
+    [p.contract, ...p.clauses.map(([label, text]) => `${label} ${one(text)}`)],
   ];
 }
 

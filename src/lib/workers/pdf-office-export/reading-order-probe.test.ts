@@ -19,7 +19,7 @@ const TIMEOUT_MS = 30_000;
 const reading = (edit: (paragraphs: string[][]) => string[][]) => ({
   scanPages: scanPdfPages,
   extractFlow: async (): Promise<PdfFlowText> => ({
-    pageCount: 2,
+    pageCount: 3,
     pages: docxReadingOrderProbeText().map((page, i) => ({
       pageNumber: i + 1,
       paragraphs: edit(page.map((p) => [p])),

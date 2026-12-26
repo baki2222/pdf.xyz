@@ -592,8 +592,9 @@ const WORKER_CAPABILITY_PROMISES: Record<
   docxReadingOrder: {
     label: "PDF to Word's reading order",
     promise:
-      // 2026-12-26. The page says so; an image that reads false here writes a
-      // contract's numbers before its clauses, and an address on one line.
+      // 2026-12-26. The page says so; an image that reads false here gets at
+      // least one of the three wrong: a clause's number, an address's lines or
+      // the order of columns.
       "PDF to Word keeps a clause's number or a form's label on the line of its text, an address on its own lines, and reads columns between a title and a caption to their end",
     proves: provenByFlag,
   },
