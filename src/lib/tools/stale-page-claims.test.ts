@@ -673,7 +673,7 @@ const PPTX_DRAWING_SHIPPED = [
 ];
 
 const PPTX_DRAWING_HONEST = [
-  "Many plain boxes, lines and circles, and one-colour backgrounds, become PowerPoint shapes you can recolour and move. Curves, gradients, shadows, logos, dashed lines and very detailed drawing stay pictures, and so can a box that overlaps them.",
+  "Many plain boxes, lines and circles become PowerPoint shapes you can recolour and move, and a background of one colour becomes the slide's own. Curves, gradients, shadows, logos, dashed lines and very detailed drawing stay pictures, and so can a box that overlaps them.",
   "Text is set in fonts matched to the PDF's, many drawings arrive as pictures rather than shapes, and little editing of the slides has been tested.",
   "Pictures where the page shows them, text in text boxes at their places, many plain boxes and lines as shapes, other drawing as pictures.",
 ];
