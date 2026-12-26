@@ -24,8 +24,8 @@ import type { Rect, Seg } from "./form-detect-paths";
  * cell, by the cell to its left), a straight line with a label near it
  * (beside it, under it, at the top of the strip it closes, or on the
  * labelled line it continues), a small empty square (labelled beside it,
- * or by its row and the head of its column), the empty right cells of
- * a two-column table whose left cells each hold one label line, a row of
+ * or by its row and the head of its column), the empty cells of
+ * a table of label and answer columns in turn, each label one line, a row of
  * dots typed after a label that leads to nothing on its line, and an empty
  * box symbol (U+2610, U+25A1) typed beside its label. Box glyphs of symbol
  * fonts that pdf.js does not read as those code points (ZapfDingbats'
@@ -317,8 +317,9 @@ export const DETECT = {
   GRID_HEAD_ABOVE: 20,
   /**
    * A LABEL TABLE (a Word-exported "label | answer" table; the owner's
-   * decision in review round 4): a ruled grid of exactly two columns and
-   * at least CELL_ROWS_MIN rows, every left cell holding one upright label
+   * decision in review round 4): a ruled grid of exactly two columns
+   * (or, since 2026-12-26, of 2 to DETECT_TABLES.PAIRS_MAX pairs of them)
+   * and at least CELL_ROWS_MIN rows (cells may be joined across a row), every left cell holding one upright label
    * line of at most CELL_LABEL_MAX characters (after `cleanLabel`) inside
    * it, every right cell empty. Each right cell becomes a field. The same
    * one-line left cell labels an underscore run typed alone in its cell.
@@ -505,6 +506,12 @@ export const DETECT_TABLES = {
    * chart's bar). Review round 1 of S5, false-positives HIGH.
    */
   TINT_MIN_LUM: 0.75,
+  /**
+   * A LABEL TABLE has one pair of columns (label | answer) up to this many
+   * ("Employee name | ____ | Employee number | ____"). Four pairs in a row
+   * leave no room for an answer on a page; a grid that wide is a chart.
+   */
+  PAIRS_MAX: 3,
 } as const;
 
 /**
@@ -3846,10 +3853,17 @@ function gridLines(values: number[]): { at: number[]; spread: number } {
   };
 }
 
+/**
+ * A stack of rules closed at both ends as a grid's is, some column line of
+ * which does not run its whole height: a table with cells joined across a
+ * row (Word's "Merge Cells"). Read row by row, by {@link joinedLabelTable}.
+ */
+type JoinedStack = Omit<Grid, "xs"> & { x0: number; x1: number };
+
 function ruledGrids(
   lines: PageLines,
   plumbs: ReturnType<typeof plumbBands>,
-): Grid[] {
+): { grids: Grid[]; joined: JoinedStack[] } {
   const eps = DETECT.GRID_ROW_EPS;
   const tEps = DETECT.GRID_TOUCH_EPS;
   // Every rule by height, for the stray-rule question of each part.
@@ -3875,6 +3889,7 @@ function ruledGrids(
   }
   const seen = new Set<Line>();
   const out: Grid[] = [];
+  const joinedStacks: JoinedStack[] = [];
   for (const seed of long) {
     if (seen.has(seed)) continue;
     const near: Line[] = [];
@@ -3919,10 +3934,12 @@ function ruledGrids(
       const cols = gridLines(inside.map((v) => v.x));
       const xs = cols.at;
       // The part's outer plumb lines are among them (it was split where
-      // they break); every column line between must run its whole height.
+      // they break); every column line between runs its whole height, or
+      // the part is no grid but may be a table with joined cells.
       if (xs.length < 3) continue;
-      if (xs.slice(1, -1).some((x) => !plumbCovers(inside, x, lo, hi)))
-        continue;
+      const whole = xs
+        .slice(1, -1)
+        .every((x) => plumbCovers(inside, x, lo, hi));
       const own = new Set(part);
       // (A rule with a y that is not finite was never inside a part.)
       let stray = false;
@@ -3941,14 +3958,13 @@ function ruledGrids(
       const rows = gridLines(part.map((r) => r.y));
       if (rows.at.length < 2) continue;
       const w = Math.max(0, ...part.map((r) => r.w ?? 0));
-      out.push({
-        xs,
-        ys: rows.at,
-        ink: w / 2 + Math.max(cols.spread, rows.spread),
-      });
+      const ys = rows.at;
+      const ink = w / 2 + Math.max(cols.spread, rows.spread);
+      if (whole) out.push({ xs, ys, ink });
+      else joinedStacks.push({ x0: xs[0]!, x1: xs[xs.length - 1]!, ys, ink });
     }
   }
-  return out;
+  return { grids: out, joined: joinedStacks };
 }
 
 /**
@@ -4014,13 +4030,55 @@ const textCell = (box: Edges, label: string): Candidate => ({
 });
 
 /**
- * The fields of a LABEL TABLE ({@link DETECT.CELL_ROWS_MIN}): a ruled grid
- * of exactly two columns. Every row's left cell must hold one label line
- * ({@link cellLabel}) and every right cell nothing at all: no text (an
- * underscore run included), no square. Null for anything else (a header
- * row, a value column, a left cell of two lines or none), which
- * {@link headedCells} may read instead or leave to `table-grid` (corpus
- * N4; N39 has a header row).
+ * One row of a LABEL TABLE, its cells between the column lines `xs`: label
+ * and answer in turn, one pair up to {@link DETECT_TABLES.PAIRS_MAX}. Each
+ * label cell holds one label line ({@link cellLabel}) and each answer cell
+ * nothing at all: no text (an underscore run included), no square. Null for
+ * anything else.
+ *
+ * `strict`, for a table that says less than one of two plain columns: a
+ * label has a letter in it (a card of numbers is no form), an answer cell is
+ * as wide as an entry box (a narrower one is a gutter). Such a table's
+ * `last` row may run out of labels ("Remarks | ____ |  | "): its blank pairs
+ * get no field, and the row is not `full`.
+ */
+function labelRow(
+  ix: TextIndex,
+  lines: PageLines,
+  paint: () => Paint,
+  row: { xs: readonly number[]; y0: number; y1: number },
+  o: { strict: boolean; last: boolean },
+): { found: Candidate[]; full: boolean } | null {
+  const { xs, y0, y1 } = row;
+  const pairs = (xs.length - 1) / 2;
+  if (!Number.isInteger(pairs) || pairs < 1 || pairs > DETECT_TABLES.PAIRS_MAX)
+    return null;
+  const found: Candidate[] = [];
+  for (let k = 0; k < pairs; k++) {
+    const mid = xs[2 * k + 1]!;
+    const at = { x0: xs[2 * k]!, x1: mid, y0, y1 };
+    const cell = { x0: mid, x1: xs[2 * k + 2]!, y0, y1 };
+    if (!cellEmpty(ix, lines, paint, cell) || cellShut(paint, cell))
+      return null;
+    const label = cellLabel(ix, at);
+    if (o.strict) {
+      if (cell.x1 - mid < DETECT_BOXES.ENTRY_MIN_W) return null;
+      if (label && !LETTER.test(label)) return null;
+      if (o.last && k > 0 && cellEmpty(ix, lines, paint, at)) continue;
+    }
+    // No label, or one after a blank pair.
+    if (!label || found.length < k) return null;
+    found.push(textCell(cellField(cell), label));
+  }
+  return { found, full: found.length === pairs };
+}
+
+/**
+ * The fields of a LABEL TABLE ({@link DETECT.CELL_ROWS_MIN}) that is a ruled
+ * grid: every row a {@link labelRow}, at least CELL_ROWS_MIN of them full.
+ * Null for anything else (a header row, a value column, a label of two lines
+ * or none), which {@link headedCells} may read instead or leave to
+ * `table-grid` (corpus N4; N39 has a header row; N96 is data with gaps).
  */
 function labelTable(
   ix: TextIndex,
@@ -4028,19 +4086,63 @@ function labelTable(
   paint: () => Paint,
   g: Grid,
 ): Candidate[] | null {
-  if (g.xs.length !== 3 || g.ys.length - 1 < DETECT.CELL_ROWS_MIN) return null;
-  const [x0, mid, x1] = g.xs as [number, number, number];
-  const rows: Candidate[] = [];
+  if (g.ys.length - 1 < DETECT.CELL_ROWS_MIN) return null;
+  const strict = g.xs.length > 3;
+  const found: Candidate[] = [];
+  let full = 0;
+  // From the last row up: `ys` ascends.
+  for (let i = 1; i < g.ys.length; i++) {
+    const row = { xs: g.xs, y0: g.ys[i - 1]!, y1: g.ys[i]! };
+    const read = labelRow(ix, lines, paint, row, { strict, last: i === 1 });
+    if (!read) return null;
+    found.push(...read.found);
+    if (read.full) full++;
+  }
+  return full >= DETECT.CELL_ROWS_MIN ? found : null;
+}
+
+/**
+ * The fields of a LABEL TABLE with joined cells ({@link JoinedStack}): each
+ * row, by its own column lines, is a {@link labelRow} or one wide cell (a
+ * heading, a question with its boxes, room for remarks: passed over, whatever
+ * it holds), and at least CELL_ROWS_MIN are full label rows. One row that is
+ * neither leaves the whole table alone: nothing here says "form" but that all
+ * of it reads as one.
+ */
+function joinedLabelTable(
+  ix: TextIndex,
+  lines: PageLines,
+  paint: () => Paint,
+  plumbs: ReturnType<typeof plumbBands>,
+  g: JoinedStack,
+): Candidate[] {
+  const eps = DETECT.GRID_TOUCH_EPS;
+  const found: Candidate[] = [];
+  let full = 0;
   for (let i = 1; i < g.ys.length; i++) {
     const y0 = g.ys[i - 1]!;
     const y1 = g.ys[i]!;
-    const label = cellLabel(ix, { x0, x1: mid, y0, y1 });
-    const cell = { x0: mid, x1, y0, y1 };
-    if (!label || !cellEmpty(ix, lines, paint, cell) || cellShut(paint, cell))
-      return null;
-    rows.push(textCell(cellField(cell), label));
+    const inside = plumbs(y0, y1).filter(
+      (v) =>
+        v.x >= g.x0 - eps &&
+        v.x <= g.x1 + eps &&
+        v.y1 > y0 + eps &&
+        v.y0 < y1 - eps,
+    );
+    const xs = gridLines(inside.map((v) => v.x)).at;
+    // A column line that ends inside the row makes no cells.
+    if (!xs.every((x) => plumbCovers(inside, x, y0, y1))) return [];
+    if (xs.length === 2) continue;
+    const row = { xs, y0, y1 };
+    const read = labelRow(ix, lines, paint, row, {
+      strict: true,
+      last: i === 1,
+    });
+    if (!read) return [];
+    found.push(...read.found);
+    if (read.full) full++;
   }
-  return rows;
+  return full >= DETECT.CELL_ROWS_MIN ? found : [];
 }
 
 /**
@@ -4109,7 +4211,8 @@ interface TableRead {
  * The tables a page's ruled grids make ({@link DETECT_TABLES}), each grid
  * read by the first that takes it:
  *
- *  1. a LABEL TABLE ({@link labelTable}): `table-cell`, as before S5;
+ *  1. a LABEL TABLE ({@link labelTable}): `table-cell`, as before S5 (one
+ *     with joined cells is no grid: {@link joinedLabelTable});
  *  2. a SINGLE ROW of STRIP_MIN_CELLS to STRIP_MAX_CELLS touching boxes
  *     (an address's City | State | ZIP), each holding one caption in its
  *     top-left with room under it (the test an outlined box's caption
@@ -4151,7 +4254,10 @@ function tables(
   on: (id: ExclusionRuleId) => boolean,
 ): TableRead {
   const read: TableRead = { cells: [], filled: [], large: [] };
-  for (const g of ruledGrids(lines, plumbs)) {
+  const { grids, joined } = ruledGrids(lines, plumbs);
+  for (const g of joined)
+    read.cells.push(...joinedLabelTable(ix, lines, paint, plumbs, g));
+  for (const g of grids) {
     const label = labelTable(ix, lines, paint, g);
     if (label) {
       read.cells.push(...label);
