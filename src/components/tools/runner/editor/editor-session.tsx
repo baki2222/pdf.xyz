@@ -44,6 +44,7 @@ import {
 import {
   editorReducer,
   hasEdits,
+  withTyped,
   initialEditorState,
   removedLinks,
   type Tool,
@@ -241,7 +242,9 @@ function EditorSession({
   const { busy, error, result, run, reset, setError } =
     useAsyncRun<SessionResult>();
   const name = config.outputName(pdf.file.name);
-  const edited = hasEdits(state, pdf.pageCount);
+  // With what is being typed: until 2026-12-26 a reload with the box still
+  // open lost a whole retyped paragraph without a question.
+  const edited = hasEdits(withTyped(state), pdf.pageCount);
   // Placed but not yet applied, the edits are lost by leaving; applied,
   // they are in the result.
   useUnsavedGuard(edited && !result, "your edits");

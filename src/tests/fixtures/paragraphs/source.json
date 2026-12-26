@@ -1,0 +1,135 @@
+{
+  "letter": {
+    "align": "left",
+    "blocks": [
+      { "kind": "text", "text": "Rowan Allotment Society" },
+      { "kind": "text", "text": "14 April 2026" },
+      { "kind": "text", "text": "Dear members," },
+      {
+        "kind": "text",
+        "text": "The annual open day is on Saturday 16 May, from 10 in the morning until 4 in the afternoon. Last year about 230 people came, and we ran out of tea before lunch. This time we would like two teams in the kitchen, one for each half of the day."
+      },
+      {
+        "kind": "text",
+        "text": "Please have your plot ready by the Thursday before. The council’s inspector will walk round at noon, and she has asked us to keep the main path clear of hoses, barrows and netting. If you can’t be there yourself, leave a note in the shed and somebody will tidy up for you."
+      },
+      {
+        "kind": "text",
+        "text": "We still need help with the plant stall. Seedlings should be in pots of 9 cm or larger, labelled with the name of the plant and the date it was sown. Prices will be the same as last year: 50p for herbs, £1 for vegetables and £2.50 for anything in flower."
+      },
+      {
+        "kind": "text",
+        "text": "Parking is limited, so do walk or cycle if you are able to. There is room for twelve cars behind the water tank."
+      },
+      {
+        "kind": "text",
+        "text": "Thank you for all the work you have put in over a very wet winter. The committee is proud of what you have made of the place, and we look forward to showing it to the town."
+      },
+      { "kind": "text", "text": "With best wishes," },
+      { "kind": "text", "text": "The committee" }
+    ]
+  },
+  "report": {
+    "align": "left",
+    "blocks": [
+      { "kind": "heading", "text": "Library roof repairs" },
+      {
+        "kind": "text",
+        "text": "The roof of the reading room has leaked since the storms of last November. Water comes in above the north wall after about two hours of steady rain, and the ceiling plaster there has begun to lift. This report sets out what we found and what we suggest."
+      },
+      { "kind": "heading", "text": "What we found" },
+      {
+        "kind": "text",
+        "text": "Eleven slates are missing and another thirty are cracked. The lead in the valley gutter has split along a length of nearly four metres, which is where most of the water gets in."
+      },
+      {
+        "kind": "text",
+        "mixed": true,
+        "text": "The timbers underneath are dry apart from **one rafter near the chimney**, which should be replaced while the slates are off. Our surveyor marked it with yellow tape."
+      },
+      {
+        "kind": "text",
+        "text": "A long-standing problem is access. The only ladder point is above the children’s entrance, so any work during term-time means closing that door. We asked the school whether the first week of the summer holiday would suit, and it does."
+      },
+      { "kind": "heading", "text": "What it would cost" },
+      {
+        "kind": "text",
+        "mixed": true,
+        "text": "We asked three firms for a price. The full quotations are on the [project page](https://example.com/roof) and include scaffolding, but not the repainting of the ceiling afterwards."
+      },
+      {
+        "kind": "table",
+        "rows": [
+          ["Firm", "Price", "Weeks"],
+          ["Hill and Daughters", "£18,400", "3"],
+          ["Marsh Roofing", "£21,150", "2"],
+          ["Northgate Slate", "£19,900", "4"]
+        ]
+      },
+      {
+        "kind": "text",
+        "text": "The first firm is the cheapest and can start in July. The second would finish sooner, but it could only offer a date in October, when the weather may already have turned."
+      },
+      { "kind": "heading", "text": "What we suggest" },
+      {
+        "kind": "list",
+        "items": [
+          "Accept the price from Hill and Daughters.",
+          "Order the slates now, because the quarry needs eight weeks to cut them and closes for a fortnight at the end of June.",
+          "Ask the school to confirm the dates."
+        ]
+      },
+      {
+        "kind": "text",
+        "text": "If the trustees agree at the meeting on 3 June, the scaffolding can go up on 20 July and the reading room can open again by the middle of August."
+      }
+    ]
+  },
+  "minutes": {
+    "align": "justify",
+    "blocks": [
+      { "kind": "heading", "text": "Minutes of the spring meeting" },
+      {
+        "kind": "text",
+        "text": "The chair opened the meeting at half past seven and welcomed two new members. The minutes of the last meeting were read and agreed. There were no matters arising that were not already on the list for the evening."
+      },
+      {
+        "kind": "text",
+        "text": "The treasurer reported that the balance stood at £3,412 at the end of March. Hall hire had gone up by a tenth, but the winter concert had brought in more than expected. She suggested that the ticket price stay as it is for the coming season."
+      },
+      {
+        "kind": "text",
+        "text": "Members then talked about the summer tour. A coach for forty people would cost less for each person than cars, provided that at least thirty seats are taken. The secretary will write to everybody and collect the names by the end of April."
+      }
+    ]
+  },
+  "shapes": {
+    "align": "left",
+    "blocks": [
+      {
+        "kind": "text",
+        "align": "center",
+        "text": "The museum is closed on Mondays except in August. Groups of more than ten people should book at least a week ahead, by telephone or at the front desk."
+      },
+      {
+        "kind": "text",
+        "align": "right",
+        "text": "The museum is closed on Mondays except in August. Groups of more than ten people should book at least a week ahead, by telephone or at the front desk."
+      },
+      {
+        "kind": "text",
+        "indent": true,
+        "text": "The museum is closed on Mondays except in August. Groups of more than ten people should book at least a week ahead, by telephone or at the front desk. Schools pay nothing on weekdays."
+      },
+      {
+        "kind": "text",
+        "mixed": true,
+        "text": "The museum is closed on Mondays __except in August__. Groups of more than ten people should book at least a week ahead, by telephone or at the front desk."
+      },
+      {
+        "kind": "text",
+        "text": "The museum is closed on Mondays except in August. Groups of more than ten people should book at least a week ahead, by telephone or at the front desk."
+      }
+    ]
+  }
+}

@@ -89,12 +89,14 @@ import {
   type RunStyleReader,
 } from "@/lib/pdf/editor/run-styles";
 import {
+  boxesInParagraph,
   editIsForRun,
   findMatches,
   placeRuns,
   runAsDrawn,
   replaceAt,
   textEditFromRun,
+  typedOver,
   type FindMatch,
   type TextRun,
 } from "@/lib/pdf/editor/runs";
@@ -120,11 +122,23 @@ import {
   type Defaults,
   type EditorAction,
   type EditorState,
+  changesNothing,
   type PendingImage,
   type Tool,
 } from "./editor-state";
 import { FindPanel, INITIAL_FIND, type FindState } from "./find-panel";
 import { useTextKit, type TextKit } from "./measure";
+import {
+  ParagraphBox,
+  ParagraphOutlineBox,
+  TextUnitChoice,
+  inReadingOrder,
+  isParagraph,
+  useParagraphs,
+  writtenWords,
+  type ParagraphOutline,
+  type TextUnit,
+} from "./paragraph-editor";
 import { textEditNote } from "./text-edit-note";
 import { HitArea, ObjectShape } from "./object-svg";
 import { PageCanvas } from "./page-canvas";
@@ -583,6 +597,8 @@ export function WysiwygEditor({
   const [finding, setFinding] = useState(false);
   const [find, setFind] = useState<FindState>(INITIAL_FIND);
   const [runNotice, setRunNotice] = useState<string | null>(null);
+  /** What Edit text picks up: a line, or a whole paragraph where it can. */
+  const [unit, setUnit] = useState<TextUnit>("line");
   // A page could not be drawn or read: a part of pdf.js did not arrive.
   const [partMissing, setPartMissing] = useState(false);
   /** The pages whose text could not be read, of this list of pages. */
@@ -827,10 +843,17 @@ export function WysiwygEditor({
   /* --------------------------- text on the page --------------------------- */
 
   const loadStyles = useCallback(() => {
-    stylesPromise.current ??= openRunStyles(pdf.bytes).then((reader) => {
-      setStyles(reader);
-      return reader;
-    });
+    stylesPromise.current ??= openRunStyles(pdf.bytes).then(
+      (reader) => {
+        setStyles(reader);
+        return reader;
+      },
+      (err: unknown) => {
+        // A part that did not arrive may arrive when it is asked for again.
+        stylesPromise.current = null;
+        throw err;
+      },
+    );
     return stylesPromise.current;
   }, [pdf.bytes]);
 
@@ -884,6 +907,18 @@ export function WysiwygEditor({
     }
   }, [wantRuns, editingText, finding, doc, frames, near, loadStyles, pages]);
 
+  const paragraphs = useParagraphs({
+    on: state.tool === "edittext" && unit === "paragraph",
+    state,
+    dispatch,
+    runs,
+    frames,
+    near,
+    loadStyles,
+    onNotice: setRunNotice,
+  });
+  const { relay: relayParagraph, start: startParagraph } = paragraphs;
+
   // Runs a person can edit: an invisible OCR layer is not offered.
   const editableRuns = useMemo(() => {
     const out: Record<number, TextRun[]> = {};
@@ -906,22 +941,28 @@ export function WysiwygEditor({
     const map = new Map<string, TextEditObject>();
     for (const o of state.objects) {
       if (o.kind !== "textedit") continue;
-      const run = editableRuns[o.page]?.find((r) => editIsForRun(o, r));
-      if (run) map.set(run.key, o);
+      for (const run of editableRuns[o.page] ?? [])
+        if (editIsForRun(o, run)) {
+          map.set(run.key, o);
+          if (!o.paragraph) break;
+        }
     }
     return map;
   }, [state.objects, editableRuns]);
 
   const matches = useMemo<FindMatch[]>(() => {
     if (!finding || find.query.length === 0) return [];
+    const seen = new Set<TextEditObject>();
     const list = Object.values(editableRuns)
       .flat()
       .sort((a, b) => a.page - b.page || a.index - b.index)
-      .map((r) => ({
-        key: r.key,
-        page: r.page,
-        text: editOfRun.get(r.key)?.text ?? r.str,
-      }));
+      .flatMap((r) => {
+        const edit = editOfRun.get(r.key);
+        // A retyped paragraph is searched once, as the text it is now.
+        if (edit && seen.has(edit)) return [];
+        if (edit) seen.add(edit);
+        return [{ key: r.key, page: r.page, text: edit?.text ?? r.str }];
+      });
     return findMatches(list, find.query, find.matchCase);
   }, [finding, find.query, find.matchCase, editableRuns, editOfRun]);
   const matchIndex =
@@ -942,12 +983,15 @@ export function WysiwygEditor({
       const run = m
         ? runsRef.current[m.page]?.find((r) => r.key === m.run)
         : undefined;
-      if (!el || !slot || !run) return;
+      if (!m || !el || !slot || !run) return;
+      const edit = editOfRun.get(run.key);
+      const box =
+        (edit && isParagraph(edit) && boxesInParagraph(edit, m)[0]) || run.rect;
       el.scrollTo({
-        top: Math.max(0, slot.top + run.rect.y * scale - el.clientHeight / 3),
+        top: Math.max(0, slot.top + box.y * scale - el.clientHeight / 3),
       });
     },
-    [layout, scale],
+    [editOfRun, layout, scale],
   );
 
   const stepMatch = useCallback(
@@ -994,12 +1038,11 @@ export function WysiwygEditor({
           find.replacement,
         );
         if (existing) {
+          const after = isParagraph(existing)
+            ? relayParagraph(existing, next)
+            : { ...existing, text: typedOver(existing.original, next) };
           changes.push(
-            changeOf(
-              s.objects,
-              existing,
-              next === existing.original ? null : { ...existing, text: next },
-            ),
+            changeOf(s.objects, existing, changesNothing(after) ? null : after),
           );
         } else {
           const style = reader.style(sourceOf(page) ?? -1, run);
@@ -1024,7 +1067,14 @@ export function WysiwygEditor({
         say: `${replaced} replaced`,
       });
     },
-    [dispatch, find.query, find.replacement, loadStyles, sourceOf],
+    [
+      dispatch,
+      find.query,
+      find.replacement,
+      loadStyles,
+      relayParagraph,
+      sourceOf,
+    ],
   );
 
   /* ------------------------------ objects ------------------------------ */
@@ -1034,7 +1084,7 @@ export function WysiwygEditor({
     if (p) return p;
     if (state.editing?.id === obj.id) {
       return {
-        ...(obj as TextBoxObject),
+        ...((state.editing.laid ?? obj) as TextBoxObject),
         text: state.editing.text,
         ...state.editing.at,
       };
@@ -1059,10 +1109,12 @@ export function WysiwygEditor({
    * the place goes with the edit and is committed with the text. A box
    * bigger than its page cannot be fitted: the export refuses that one.
    */
+  const typeParagraph = paragraphs.type;
   const editText = useCallback(
     (text: string) => {
       const s = stateRef.current;
       const e = s.editing;
+      if (e && isParagraph(e.base)) return typeParagraph(text);
       let at: { x: number; y: number } | undefined;
       if (
         e &&
@@ -1082,7 +1134,7 @@ export function WysiwygEditor({
       }
       dispatch({ type: "editText", text, ...(at ? { at } : {}) });
     },
-    [dispatch, frames, boundsOf],
+    [dispatch, frames, boundsOf, typeParagraph],
   );
 
   /**
@@ -1679,6 +1731,15 @@ export function WysiwygEditor({
     [scale],
   );
 
+  /**
+   * A press that picks an item prevents its default, and with it the focus that
+   * the pages would get. The tool button kept it, and Enter was for the button.
+   */
+  const focusPages = useCallback(() => {
+    if (!viewport.current?.contains(document.activeElement))
+      viewport.current?.focus({ preventScroll: true });
+  }, []);
+
   const onPagePointerDown = useCallback(
     (e: Press, page: number) => {
       if (e.button !== 0) return;
@@ -1724,6 +1785,7 @@ export function WysiwygEditor({
         };
         const timer = window.setTimeout(() => {
           longPress.current = null;
+          focusPages();
           dispatch({ type: "tool", tool: "select" });
           dispatch({ type: "select", ids: [hit.id] });
           dispatch({
@@ -1738,6 +1800,23 @@ export function WysiwygEditor({
 
       if (s.tool === "edittext") {
         e.preventDefault();
+        const outlines = paragraphs.found[page] ?? [];
+        const whole =
+          hit?.kind === "textedit" && !hit.paragraph
+            ? // A line edited by itself, in a paragraph.
+              outlines.find((o) =>
+                o.p.runs.flat().some((r) => editIsForRun(hit, r)),
+              )
+            : outlines.find(
+                (o) =>
+                  o.key ===
+                  target.closest<SVGElement>("[data-paragraph-key]")?.dataset
+                    .paragraphKey,
+              );
+        if (whole) {
+          startParagraph(whole);
+          return;
+        }
         if (hit && hit.kind === "textedit") {
           editExisting(hit);
           return;
@@ -1783,6 +1862,7 @@ export function WysiwygEditor({
         }
         if (hit) {
           e.preventDefault();
+          focusPages();
           let selected = s.selected;
           if (e.shiftKey) {
             selected = selected.includes(hit.id)
@@ -1835,6 +1915,7 @@ export function WysiwygEditor({
       if (QUICK.has(s.tool)) {
         if (hit && hit.kind !== "textedit" && !e.replay) {
           // A click on something placed picks it up instead.
+          focusPages();
           dispatch({ type: "tool", tool: "select" });
           dispatch({ type: "select", ids: [hit.id] });
           return;
@@ -1887,8 +1968,11 @@ export function WysiwygEditor({
       placePending,
       placeQuick,
       pointIn,
+      paragraphs.found,
+      startParagraph,
       startRetext,
       startText,
+      focusPages,
     ],
   );
 
@@ -2194,6 +2278,14 @@ export function WysiwygEditor({
       ) {
         return;
       }
+      const item = active?.closest("[data-object-id]");
+      if (item)
+        // An item with the focus may go: undone, or deleted. The keyboard goes
+        // on from the pages then, and not from the top of the document.
+        requestAnimationFrame(() => {
+          if (!item.isConnected && document.activeElement === document.body)
+            viewport.current?.focus({ preventScroll: true });
+        });
       const s = stateRef.current;
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
@@ -2277,7 +2369,14 @@ export function WysiwygEditor({
         nudge(...arrows[e.key]!);
         return;
       }
-      if (e.key === "Enter" && s.selected.length === 1) {
+      // A selected item stays so while Tab goes on to the buttons, and Enter on
+      // one of those is for the button: on "Apply & download" it opened the
+      // text again (2026-12-26). A press that picks an item takes the
+      // focus off the button: `focusPages`.
+      const elsewhere =
+        active?.closest("button, a, [role]") &&
+        !active.closest("[data-object-id], [data-editor-viewport]");
+      if (e.key === "Enter" && s.selected.length === 1 && !elsewhere) {
         const obj = s.objects.find((o) => o.id === s.selected[0]);
         if (
           obj &&
@@ -2308,7 +2407,10 @@ export function WysiwygEditor({
 
   /* ------------------------------ render ------------------------------ */
 
-  const selection = state.objects.filter((o) => state.selected.includes(o.id));
+  const selection = state.objects
+    .filter((o) => state.selected.includes(o.id))
+    // A paragraph being retyped is shown as it is now.
+    .map((o) => (state.editing?.laid?.id === o.id ? state.editing.laid : o));
   const ready = !!frames && !!kit;
   const panelBucket = bucketOfTool(state.tool);
   const showPanel = selection.length > 0 || panelBucket !== null;
@@ -2356,6 +2458,32 @@ export function WysiwygEditor({
       it, resize it from its handles, or change its style here.
     </p>
   );
+
+  // A paragraph that was retyped is an object now, and has no outline.
+  const outlined = Object.fromEntries(
+    Object.entries(paragraphs.found).map(([page, list]) => [
+      page,
+      list.filter((o) => !editOfRun.get(o.p.runs[0]![0]!.key)?.paragraph),
+    ]),
+  );
+  const inParagraph = new Set(
+    Object.values(outlined).flatMap((list) =>
+      list.flatMap((o) => o.p.runs.flat().map((r) => r.key)),
+    ),
+  );
+  const unitChoice =
+    state.tool === "edittext" && !state.lock ? (
+      <TextUnitChoice
+        unit={unit}
+        onUnit={(to) => {
+          setUnit(to);
+          if (to === "paragraph") paragraphs.retry();
+        }}
+        count={paragraphs.found[current]?.length ?? null}
+        failed={paragraphs.failed}
+        empty={editableRuns[current]?.length === 0}
+      />
+    ) : null;
 
   const railPages: RailPage[] = pages.map((p, i) => ({
     key: p.id,
@@ -2525,6 +2653,7 @@ export function WysiwygEditor({
           </form>
         )}
 
+        {!narrow && unitChoice}
         {!narrow && pagesSheet}
 
         {!signing &&
@@ -2696,12 +2825,17 @@ export function WysiwygEditor({
                     doc={doc}
                     near={near.has(slot.index)}
                     kit={kit!}
-                    objects={state.objects.filter((o) => o.page === slot.index)}
+                    objects={state.objects.filter(
+                      (o) =>
+                        o.page === slot.index &&
+                        // Its words are in the paragraph being typed.
+                        !state.editing?.replaces?.includes(o.id),
+                    )}
                     pendingNew={
                       state.editing?.isNew &&
                       state.editing.base.page === slot.index
                         ? {
-                            ...state.editing.base,
+                            ...(state.editing.laid ?? state.editing.base),
                             text: state.editing.text,
                             ...state.editing.at,
                           }
@@ -2711,10 +2845,17 @@ export function WysiwygEditor({
                     runs={
                       state.tool === "edittext"
                         ? (editableRuns[slot.index]?.filter(
-                            (r) => !editOfRun.has(r.key),
+                            (r) =>
+                              !editOfRun.has(r.key) && !inParagraph.has(r.key),
                           ) ?? null)
                         : null
                     }
+                    noText={
+                      state.tool === "edittext" &&
+                      editableRuns[slot.index]?.length === 0
+                    }
+                    paragraphs={outlined[slot.index] ?? []}
+                    onParagraphStart={startParagraph}
                     findHits={
                       finding
                         ? matches.flatMap((m, i) => {
@@ -2723,8 +2864,13 @@ export function WysiwygEditor({
                               (r) => r.key === m.run,
                             );
                             if (!run) return [];
-                            const text =
-                              editOfRun.get(run.key)?.text ?? run.str;
+                            const edit = editOfRun.get(run.key);
+                            if (edit && isParagraph(edit))
+                              return boxesInParagraph(edit, m).map((rect) => ({
+                                rect,
+                                current: i === matchIndex,
+                              }));
+                            const text = edit?.text ?? run.str;
                             const len = Math.max(1, text.length);
                             const r = run.rect;
                             const flat = Math.abs(run.angle) < 1;
@@ -2834,6 +2980,7 @@ export function WysiwygEditor({
               {panel}
             </section>
           )}
+          {selection.length === 0 && !state.editing && !pagesOpen && unitChoice}
           <div className="border-line bg-panel min-w-0 overflow-x-clip border-t px-1">
             {toolbar}
           </div>
@@ -2935,6 +3082,9 @@ function PageSheet({
   pendingNew,
   runs,
   runsRead,
+  noText,
+  paragraphs,
+  onParagraphStart,
   findHits,
   onRunActivate,
   previewNew,
@@ -2976,6 +3126,11 @@ function PageSheet({
   pendingNew: TextBoxObject | NoteObject | TextEditObject | null;
   /** Edit text: the runs to outline (null when the tool is not active). */
   runs: TextRun[] | null;
+  /** Edit text, and the page has nothing it can change. */
+  noText: boolean;
+  /** Edit text by the paragraph: those to outline. */
+  paragraphs: ParagraphOutline[];
+  onParagraphStart: (outline: ParagraphOutline) => void;
   /** How many text runs have been read on this page, or null (not read). */
   runsRead: number | null;
   findHits: { rect: Rect; current: boolean }[];
@@ -3008,7 +3163,7 @@ function PageSheet({
       (o): o is TextBoxObject | NoteObject | TextEditObject =>
         o.kind === "text" || o.kind === "note" || o.kind === "textedit",
     )
-    .map((o) => o.text);
+    .map((o) => (isParagraph(o) ? writtenWords(o) : o.text));
   const handsToLoad = drawn.flatMap((o) =>
     o.kind === "text" && o.hand ? [o.hand] : [],
   );
@@ -3074,55 +3229,53 @@ function PageSheet({
           width={width}
           height={height}
           viewBox={`0 0 ${frame.width} ${frame.height}`}
-          aria-hidden={drawn.length === 0 && !runs?.length ? true : undefined}
+          aria-hidden={
+            drawn.length === 0 && !runs?.length && paragraphs.length === 0
+              ? true
+              : undefined
+          }
         >
-          {findHits.map((h, i) => (
-            <rect
-              key={`find-${i}`}
-              data-find-hit={h.current ? "current" : ""}
-              x={h.rect.x}
-              y={h.rect.y}
-              width={h.rect.width}
-              height={h.rect.height}
-              fill="#facc15"
-              fillOpacity={h.current ? 0.55 : 0.3}
-              stroke={h.current ? "#ea580c" : "none"}
-              strokeWidth={1.5 / scale}
-              pointerEvents="none"
-            />
-          ))}
-          {runs?.map((run) => (
-            <rect
-              key={run.key}
-              data-run-key={run.key}
-              role="button"
-              tabIndex={0}
-              aria-label={`Edit text “${run.str.trim().slice(0, 60)}”`}
-              x={run.rect.x}
-              y={run.rect.y}
-              width={Math.max(run.rect.width, 1)}
-              height={Math.max(run.rect.height, 1)}
-              fill="#2563eb"
-              fillOpacity={hot === run.key ? 0.1 : 0}
-              stroke="#2563eb"
-              strokeOpacity={hot === run.key ? 1 : 0.5}
-              strokeDasharray={`${3 / scale} ${2 / scale}`}
-              strokeWidth={1 / scale}
-              className="outline-none"
-              style={{ cursor: "text" }}
-              onPointerEnter={() => setHot(run.key)}
-              onPointerLeave={() => setHot((k) => (k === run.key ? null : k))}
-              onFocus={() => setHot(run.key)}
-              onBlur={() => setHot((k) => (k === run.key ? null : k))}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  onRunActivate(run);
-                }
-              }}
-            />
-          ))}
+          {inReadingOrder(runs ?? [], paragraphs).map((run) =>
+            "p" in run ? (
+              <ParagraphOutlineBox
+                key={run.key}
+                outline={run}
+                scale={scale}
+                onStart={onParagraphStart}
+              />
+            ) : (
+              <rect
+                key={run.key}
+                data-run-key={run.key}
+                role="button"
+                tabIndex={0}
+                aria-label={`Edit text “${run.str.trim().slice(0, 60)}”`}
+                x={run.rect.x}
+                y={run.rect.y}
+                width={Math.max(run.rect.width, 1)}
+                height={Math.max(run.rect.height, 1)}
+                fill="#2563eb"
+                fillOpacity={hot === run.key ? 0.1 : 0}
+                stroke="#2563eb"
+                strokeOpacity={hot === run.key ? 1 : 0.5}
+                strokeDasharray={`${3 / scale} ${2 / scale}`}
+                strokeWidth={1 / scale}
+                className="outline-none"
+                style={{ cursor: "text" }}
+                onPointerEnter={() => setHot(run.key)}
+                onPointerLeave={() => setHot((k) => (k === run.key ? null : k))}
+                onFocus={() => setHot(run.key)}
+                onBlur={() => setHot((k) => (k === run.key ? null : k))}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onRunActivate(run);
+                  }
+                }}
+              />
+            ),
+          )}
           {drawn.map((obj) => {
             const isSel = selected.includes(obj.id);
             return (
@@ -3183,6 +3336,23 @@ function PageSheet({
               </g>
             );
           })}
+          {/* Over the edited words, whose cover would hide it. */}
+          {findHits.map((h, i) => (
+            <rect
+              key={`find-${i}`}
+              data-find-hit={h.current ? "current" : ""}
+              x={h.rect.x}
+              y={h.rect.y}
+              width={h.rect.width}
+              height={h.rect.height}
+              fill="#facc15"
+              fillOpacity={h.current ? 0.55 : 0.3}
+              stroke={h.current ? "#ea580c" : "none"}
+              strokeWidth={1.5 / scale}
+              pointerEvents="none"
+              style={{ mixBlendMode: "multiply" }}
+            />
+          ))}
 
           {drawn
             .filter((o) => selected.includes(o.id) && editing?.id !== o.id)
@@ -3313,7 +3483,7 @@ function PageSheet({
         />
       )}
 
-      {runs && runs.length === 0 && (
+      {noText && (
         <p
           data-no-text=""
           className="bg-panel text-muted border-line rounded-ctl absolute border px-3 py-2 text-xs shadow-sm"
@@ -3325,16 +3495,31 @@ function PageSheet({
         </p>
       )}
 
-      {editingObj && editing && editingObj.kind === "textedit" && (
-        <RunEditor
-          obj={editingObj}
-          text={editing.text}
-          kit={kit}
-          scale={scale}
-          onChange={onEditText}
-          onDone={onEndEdit}
-        />
-      )}
+      {editingObj &&
+        editing &&
+        editingObj.kind === "textedit" &&
+        (isParagraph(editingObj) ? (
+          <ParagraphBox
+            key={editingObj.id}
+            obj={editingObj}
+            text={editing.text}
+            kit={kit}
+            scale={scale}
+            pageWidth={width}
+            viewWidth={containerWidth}
+            onChange={onEditText}
+            onDone={onEndEdit}
+          />
+        ) : (
+          <RunEditor
+            obj={editingObj}
+            text={editing.text}
+            kit={kit}
+            scale={scale}
+            onChange={onEditText}
+            onDone={onEndEdit}
+          />
+        ))}
       {editingObj && editing && editingObj.kind !== "textedit" && (
         <TextEditor
           obj={
@@ -3572,6 +3757,7 @@ function RunEditor({
     >
       <span
         id={noteId}
+        role="status"
         data-font-note={note.kind}
         className="border-line bg-panel text-fg rounded-tag pointer-events-none absolute left-0 border px-1.5 py-0.5 text-[11px] whitespace-nowrap shadow"
         style={{ bottom: "calc(100% + 4px)" }}
@@ -3586,7 +3772,7 @@ function RunEditor({
         aria-describedby={noteId}
         value={text}
         spellCheck
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => onChange(typedOver(obj.original, e.target.value))}
         onBlur={onDone}
         onKeyDown={(e) => {
           if (e.key === "Escape" || e.key === "Enter") {

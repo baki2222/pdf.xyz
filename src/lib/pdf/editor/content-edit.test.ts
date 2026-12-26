@@ -28,6 +28,7 @@ import {
   placeRuns,
   replaceAt,
   textEditFromRun,
+  typedOver,
   type PdfjsTextItem,
   type TextRun,
 } from "./runs";
@@ -422,6 +423,13 @@ describe("what Edit text refuses", () => {
     expect(style.invisible).toBe(false);
     expect(style.refusal).toBeNull();
   });
+});
+
+it("leaves out the soft hyphens of pasted words, but not the line's own", () => {
+  // The page showed "neighbour" and the file had "neigh-bour".
+  const pasted = "the neigh\u00adbour\u00adhood";
+  expect(typedOver("the street", pasted)).toBe("the neighbourhood");
+  expect(typedOver("the co\u00adop", pasted)).toBe(pasted);
 });
 
 describe("Find & replace", () => {
