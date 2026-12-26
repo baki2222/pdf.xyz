@@ -137,11 +137,12 @@ const within = (xs: readonly number[]) => xs.filter((x) => x <= 3).length;
 /**
  * For each page made for this: its starts, how many were within 3 points of
  * the PDF's until 2026-12-26, and how many are. The letter's sender is three
- * lines poppler's order joins into one; the book's odd pages have their own
+ * lines, each a paragraph (until later that day they were joined into one,
+ * and the letter had 8 starts, 7 of them right); the book's odd pages have their own
  * margin, 20 points further in, which a Word section has only once.
  */
 const PLACED: Record<string, [starts: number, before: number, now: number]> = {
-  letter: [8, 6, 7],
+  letter: [10, 6, 10],
   invoice: [8, 0, 8],
   cv: [14, 0, 14],
   form: [12, 6, 12],
