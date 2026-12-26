@@ -282,9 +282,11 @@ function ToolButton({
       }}
       className={cn(
         "rounded-ctl inline-flex shrink-0 items-center transition aria-disabled:cursor-not-allowed aria-disabled:opacity-40",
-        // Phone: icon over a tiny name. Wider: icon beside the name.
-        "h-11 min-w-14 flex-col justify-center gap-0.5 px-0.5 py-1 text-[10px] leading-none",
-        "sm:h-9 sm:min-w-0 sm:flex-row sm:gap-1.5 sm:px-2.5 sm:text-xs sm:font-medium",
+        // Phone: icon over a tiny name. Wider: icon beside the name. A long
+        // name gets the width it needs: "Signature field" ran into the next.
+        label.length > 12 ? "w-fit" : "w-14",
+        "h-11 flex-col justify-center gap-0.5 px-1.5 py-1 text-[10px] leading-none",
+        "sm:h-9 sm:w-auto sm:flex-row sm:gap-1.5 sm:px-2.5 sm:text-xs sm:font-medium",
         pressed
           ? "bg-accent/15 text-accent ring-accent/40 ring-1"
           : "text-muted hover:bg-wash hover:text-fg",

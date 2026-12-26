@@ -119,6 +119,14 @@ const EXEMPT: Exemption[] = [
       "the phone Properties sheet: it opens with a Done button and holds the selection's fields",
   },
   {
+    file: `${R}editor/find-fields.tsx`,
+    match: "flex min-h-0 flex-col gap-2 overflow-y-auto",
+    kind: "children",
+    via: "input",
+    reason:
+      "Edit PDF's Find fields list: a tick box per page and per field; with no field in it, its summary is the tab stop",
+  },
+  {
     file: `${R}editor/toolbar.tsx`,
     match: "overflow-x-auto px-1 py-1",
     kind: "children",

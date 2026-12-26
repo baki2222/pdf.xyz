@@ -1409,6 +1409,7 @@ export function WysiwygEditor({
   );
 
   /** Scroll the pages until `rect` can be seen, if it cannot be now. */
+  const dockRef = useRef<HTMLDivElement>(null);
   const reveal = useCallback(
     ({ page, rect }: { page: number; rect: Rect }) => {
       const el = viewport.current;
@@ -1416,9 +1417,21 @@ export function WysiwygEditor({
       if (!el || !slot) return;
       const top = slot.top + rect.y * scale;
       const seen = top - el.scrollTop;
-      // The panel stands over the lower half of a phone's page view.
-      if (seen < 0 || seen + rect.height * scale > el.clientHeight * 0.45)
+      if (seen < 0 || seen + rect.height * scale > el.clientHeight * 0.9)
         el.scrollTo({ top: Math.max(0, top - el.clientHeight * 0.2) });
+      // On a phone the dock stands over the page view, and the site's header
+      // over the top of the screen: the rest is the window's to scroll.
+      const dock = dockRef.current?.getBoundingClientRect();
+      if (!dock) return;
+      const header = 56;
+      const at = el.getBoundingClientRect().top + top - el.scrollTop;
+      if (at < header + 8 || at + rect.height * scale > dock.top - 8)
+        window.scrollBy({
+          top: at - (header + dock.top) / 2,
+          // With the page view, which jumps: a glide moves the place away
+          // from a finger that is already on its way to it.
+          behavior: "instant",
+        });
     },
     [layout, scale],
   );
@@ -2619,7 +2632,10 @@ export function WysiwygEditor({
   const findFields =
     seeking && ready ? (
       // Under another sheet it keeps its search and its ticks.
-      <div hidden={narrow && (pagesOpen || selection.length > 0)}>
+      <div
+        className={wide ? "mb-3" : undefined}
+        hidden={narrow && (pagesOpen || selection.length > 0)}
+      >
         <Suspense
           fallback={
             <p className="border-line bg-panel rounded-panel text-muted flex items-center gap-2 border p-3 text-xs">
@@ -2628,6 +2644,7 @@ export function WysiwygEditor({
           }
         >
           <FindFields
+            place={narrow ? "dock" : wide ? "beside" : "above"}
             bytes={pdf.bytes}
             pages={pages}
             frames={frames}
@@ -3044,7 +3061,7 @@ export function WysiwygEditor({
             )}
           </div>
 
-          <div className="hidden h-fit min-w-0 flex-col gap-3 lg:flex">
+          <div className="hidden h-fit min-w-0 lg:block">
             {/* Beside the pages, so a row and its outline are seen at once. */}
             {wide && findFields}
             <aside className="border-line bg-panel rounded-panel border p-3">
@@ -3074,6 +3091,7 @@ export function WysiwygEditor({
         // and the Apply bar are ONE bar docked at the bottom of the screen,
         // so the page view is never scrolled away to pick a tool.
         <div
+          ref={dockRef}
           data-editor-dock=""
           className="sticky bottom-[calc(env(safe-area-inset-bottom)+var(--sf-bottom-inset,0px))] z-20 -mx-5 flex flex-col overflow-x-clip"
         >

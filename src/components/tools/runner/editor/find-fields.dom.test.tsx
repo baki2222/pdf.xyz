@@ -80,6 +80,7 @@ function Host({
   return (
     <FindFields
       key={place}
+      place="beside"
       bytes={bytes}
       pages={pages}
       frames={[frame, frame]}
@@ -114,14 +115,14 @@ describe("the editor's Find fields", () => {
     detects(async () => REPORT);
     render(<Host />);
     await screen.findByRole("button", { name: "Add 3 fields" });
-    expect(box("Text field, Full name").checked).toBe(true);
+    expect(box("Text field, Full name, page 1").checked).toBe(true);
     expect(added).toEqual([]);
     // It reads the first line out.
     expect(document.activeElement?.textContent).toContain(
       "Found 3 possible fields on 2 of 2 pages",
     );
 
-    fireEvent.click(box("Text field, Full name"));
+    fireEvent.click(box("Text field, Full name, page 1"));
     expect(box("Page 1: 1 of 2 ticked").indeterminate).toBe(true);
     press("Add 2 fields");
     expect(added).toHaveLength(1);
@@ -131,6 +132,25 @@ describe("the editor's Find fields", () => {
     ]);
     // "email" is a name of the form's already.
     expect(added[0]!.map((f) => f.name)).not.toContain("email");
+  });
+
+  it("with no field in it, the list's words are the tab stop that scrolls it", async () => {
+    detects(async () => REPORT);
+    const { unmount } = render(<Host />);
+    await screen.findByRole("button", { name: "Add 3 fields" });
+    const words = () => document.querySelector("[data-find-fields-summary]")!;
+    expect(words().getAttribute("tabindex")).toBe("-1");
+    unmount();
+    detects(async () => ({
+      ...REPORT,
+      pages: [1, 2].map((page) => ({
+        page,
+        outcome: "no-candidates" as const,
+      })),
+    }));
+    render(<Host />);
+    await screen.findByText(/Found nothing to suggest/);
+    expect(words().getAttribute("tabindex")).toBe("0");
   });
 
   it("a page's tick takes its rows with it, and none ticked adds nothing", async () => {
@@ -151,8 +171,11 @@ describe("the editor's Find fields", () => {
     detects(async () => REPORT);
     render(<Host />);
     await screen.findByRole("button", { name: "Add 3 fields" });
-    press("Text field, Email");
-    act(() => box("Text field, Town").focus());
+    // The words are the pointer's; the tick box beside them has the name.
+    fireEvent.click(
+      screen.getByText("Text field, Email", { selector: "button" }),
+    );
+    act(() => box("Text field, Town, page 2").focus());
     expect(shown).toEqual(["Email", "Town"]);
   });
 
@@ -172,7 +195,7 @@ describe("the editor's Find fields", () => {
     rerender(<Host objects={[answer]} />);
     screen.getByRole("button", { name: "Add 2 fields" });
     expect(
-      screen.queryByRole("checkbox", { name: "Text field, Full name" }),
+      screen.queryByRole("checkbox", { name: "Text field, Full name, page 1" }),
     ).toBeNull();
   });
 
@@ -232,10 +255,10 @@ describe("the editor's Find fields", () => {
     detects(async () => REPORT);
     const { rerender } = render(<Host />);
     await screen.findByRole("button", { name: "Add 3 fields" });
-    fireEvent.click(box("Text field, Email"));
+    fireEvent.click(box("Text field, Email, page 1"));
     rerender(<Host place="b" />);
     screen.getByRole("button", { name: "Add 2 fields" });
-    expect(box("Text field, Email").checked).toBe(false);
+    expect(box("Text field, Email, page 1").checked).toBe(false);
     expect(calls).toHaveLength(1);
     screen.getByText(/Found 3 possible fields/);
   });

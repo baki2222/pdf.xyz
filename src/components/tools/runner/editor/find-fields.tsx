@@ -76,6 +76,7 @@ const flip = (off: ReadonlySet<string>, keys: string[], on: boolean) => {
 };
 
 export function FindFields({
+  place,
   bytes,
   pages,
   frames,
@@ -88,6 +89,8 @@ export function FindFields({
   onAdd,
   onClose,
 }: {
+  /** In a phone's dock, above the pages, or in the column beside them. */
+  place: "dock" | "above" | "beside";
   bytes: Uint8Array;
   pages: readonly PageRef[];
   frames: readonly ExportFrame[];
@@ -212,7 +215,16 @@ export function FindFields({
       role="region"
       aria-label="Find fields"
       data-find-fields={FIND_FIELDS_CHUNK}
-      className="border-line bg-panel rounded-t-panel sm:rounded-panel mx-1 flex max-h-[45dvh] flex-col gap-2 border border-b-0 p-3 shadow-lg sm:mx-0 sm:border-b sm:shadow-none lg:max-h-[min(76vh,1100px)]"
+      className={cn(
+        "border-line bg-panel flex flex-col gap-2 border p-3",
+        place === "dock"
+          ? "rounded-t-panel mx-1 max-h-[45dvh] border-b-0 shadow-lg"
+          : "rounded-panel max-h-[45dvh]",
+      )}
+      // Beside the pages it is as tall as they are.
+      style={
+        place === "beside" ? { maxHeight: "min(76vh, 1100px)" } : undefined
+      }
       onKeyDown={(e) => {
         if (e.key !== "Escape") return;
         e.preventDefault();
@@ -227,7 +239,7 @@ export function FindFields({
           aria-label="Close Find fields"
           title="Close (Esc)"
           onClick={onClose}
-          className="text-muted hover:text-fg rounded-ctl inline-flex size-9 shrink-0 items-center justify-center"
+          className="text-muted hover:text-fg rounded-ctl tap inline-flex size-9 shrink-0 items-center justify-center"
         >
           <X className="size-4" aria-hidden />
         </button>
@@ -236,9 +248,13 @@ export function FindFields({
       <div className="flex min-h-0 flex-col gap-2 overflow-y-auto">
         <div
           ref={summary}
-          tabIndex={-1}
+          // With no tick box below, this is what the keyboard scrolls by.
+          tabIndex={list.length > 0 ? -1 : 0}
           data-find-fields-summary=""
-          className="text-muted flex flex-col gap-1 text-xs leading-relaxed outline-none"
+          className={cn(
+            "text-muted flex flex-col gap-1 text-xs leading-relaxed",
+            list.length > 0 && "outline-none",
+          )}
         >
           {stale ? (
             <p>{PAGES_CHANGED}</p>
@@ -269,7 +285,7 @@ export function FindFields({
               aria-label={`Page ${page + 1}`}
               className="flex flex-col gap-1"
             >
-              <label className="text-fg tap-row flex items-center gap-2 text-xs font-semibold">
+              <label className="text-fg tap-row flex min-h-6 items-center gap-2 text-xs font-semibold">
                 <input
                   type="checkbox"
                   checked={on === rows.length}
@@ -285,28 +301,38 @@ export function FindFields({
                 />
                 Page {page + 1}: {on} of {rows.length} ticked
               </label>
-              <ul className="grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-x-3">
+              <ul
+                className={cn(
+                  "grid gap-x-3",
+                  place === "above" && "sm:grid-cols-2",
+                )}
+              >
                 {rows.map((f) => (
                   <li
                     key={f.key}
                     data-found-row={f.key}
                     className={cn(
-                      "rounded-ctl flex min-w-0 items-center gap-2 px-1 sm:py-1",
+                      "rounded-ctl flex min-h-6 min-w-0 items-center gap-2 px-1",
                       f.key === found!.at && "bg-wash",
                     )}
                   >
-                    <input
-                      type="checkbox"
-                      aria-label={rowWords(f)}
-                      checked={!found!.off.has(f.key)}
-                      onFocus={() => show(f)}
-                      onChange={(e) => tick([f.key], e.target.checked)}
-                    />
+                    <label className="tap-row flex items-center">
+                      <input
+                        type="checkbox"
+                        checked={!found!.off.has(f.key)}
+                        onFocus={() => show(f)}
+                        onChange={(e) => tick([f.key], e.target.checked)}
+                      />
+                      <span className="sr-only">
+                        {rowWords(f)}, page {page + 1}
+                      </span>
+                    </label>
                     {/* For the pointer: the tick box shows the place too,
                         when the keyboard comes to it. */}
                     <button
                       type="button"
                       tabIndex={-1}
+                      aria-hidden
                       title="Show it on the page"
                       onClick={() => show(f)}
                       className="text-muted hover:text-fg tap-row min-w-0 flex-1 text-left text-xs"
