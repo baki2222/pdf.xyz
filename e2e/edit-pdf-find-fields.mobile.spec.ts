@@ -90,6 +90,9 @@ test("find, untick on the page, add and save on a phone", async ({ page }) => {
   await expect(summary(page)).toContainText("Found 9 possible fields", {
     timeout: 30_000,
   });
+  // Straight from the opened file, with the editor's top still low on the
+  // screen: the first place is above the sheet, not behind it.
+  await expect.poll(() => isSeen(outlines(page).first())).toBe(true);
   const sheet = (await panel(page).boundingBox())!;
   expect(sheet.height).toBeLessThanOrEqual(844 * 0.45 + 1);
   expect(sheet.x).toBeGreaterThanOrEqual(0);

@@ -1720,7 +1720,8 @@ describe("Compare PDF's redline is a chunk of its own", () => {
 const FIND_FIELDS_FETCH_GZ_KB = 31.1;
 /**
  * Edit PDF's press, measured 2026-12-26: its panel 5,251 B and the finder
- * 26,643 B, 31,894 B gz (31.15 KB), plus 5%.
+ * 26,643 B, 31,894 B gz (31.15 KB), plus 5%. After its review, the same day:
+ * 5,752 + 26,651 = 32,403 B gz (31.64 KB), inside it.
  */
 const EDITOR_FIND_FIELDS_FETCH_GZ_KB = 32.7;
 /*

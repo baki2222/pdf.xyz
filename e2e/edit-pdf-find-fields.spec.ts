@@ -181,6 +181,24 @@ for (const [width, height] of [
       await expect.poll(() => isSeen(place), `the place of ${name}`).toBe(true);
       await expect(row(page, name)).toBeInViewport({ ratio: 1 });
     }
+
+    // From lower down: the pages' top edge is under the header, so the first
+    // place is on the screen but behind whatever stands there.
+    await add(page).focus();
+    await page.getByRole("region", { name: "Page view" }).evaluate((el) =>
+      window.scrollBy({
+        top: el.getBoundingClientRect().top - 60,
+        behavior: "instant",
+      }),
+    );
+    await row(page, "Text field, Full name, page 1").focus();
+    await expect
+      .poll(() =>
+        isSeen(
+          page.locator('[data-editor-page="0"] [data-found-field]').first(),
+        ),
+      )
+      .toBe(true);
   });
 
 test("by the Apply button it says what is ticked and not added, until it is", async ({
