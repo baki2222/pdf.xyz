@@ -428,7 +428,7 @@ export async function readRedactText(
   const offPageTexts = pdfPages.map((page) => pageOffPageTexts(lib, page));
   const placement = { glyphs: 0, estimated: 0 };
 
-  items.forEach((pageItems, i) => {
+  items.forEach(({ drawn: pageItems }, i) => {
     const pdfPage = pdfPages[i];
     if (!pdfPage) return;
     const frame = viewerFrame(pdfPage);

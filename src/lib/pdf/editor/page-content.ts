@@ -727,8 +727,8 @@ export function analyzeStream(
   return out;
 }
 
-/** Only marks: "ָ" or "̂", but not "לֹ", which is a letter with one. */
-const ONLY_MARKS = /^\p{Mn}+$/u;
+/** Not only marks, as "ָ" or "̂" is: "לֹ" is a letter with one. */
+const MORE_THAN_MARKS = /^$|\P{Mn}/u;
 const LEFTWARDS =
   /^[\p{Script_Extensions=Hebrew}\p{Script_Extensions=Arabic}]/u;
 /** How many glyphs before or after its letter a mark is looked for. */
@@ -747,7 +747,8 @@ const NEAR = 6;
 function hangMarks(shows: readonly TextShow[]): void {
   const glyphs = shows.flatMap((s) => s.glyphs.map((g) => ({ g, s })));
   glyphs.forEach(({ g: mark, s: { ctm } }, i) => {
-    if (mark.seen.goes !== "no width" || !ONLY_MARKS.test(mark.unicode)) return;
+    if (mark.seen.goes !== "no width" || MORE_THAN_MARKS.test(mark.unicode))
+      return;
     const leftwards = LEFTWARDS.test(mark.unicode);
     const places = [{ x: mark.cx, y: mark.cy }];
     if (!leftwards) places.push(apply(mul(mark.tm, ctm), 0, 0));

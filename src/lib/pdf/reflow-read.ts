@@ -70,9 +70,9 @@ const MAX_PLACE_LINKS = 20_000;
 const NO_LETTER = /\u0000/g;
 /**
  * Scripts whose letters a PDF often stores in another order than they are
- * read. In PDFs printed by Chromium, Arabic, Persian, Urdu, Hebrew, Hindi
- * and Bengali all came out with some out of order (2026-12-23), and most of
- * those had no unread letter to warn by.
+ * read. Chromium says what its letters are, and those come out right since
+ * 2026-12-26 (`./named-letters`); a PDF from another program may say nothing,
+ * and most of those have no unread letter to warn by.
  */
 const REORDERED =
   /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}]/gu;
