@@ -1492,7 +1492,7 @@ const RULES: readonly ClaimRule[] = [
       "The PDF's font files are not copied into the document.",
       "Words in other alphabets, such as Greek, Bengali or Chinese, and symbols carry no font name, so Word picks one, and text recognised by OCR comes through in Word's default style.",
       "Words are set in fonts that come with Windows or Office, a substitute of the same kind as the PDF's font (serif, sans-serif or monospaced) wherever its name or the PDF says which kind it is, and otherwise in Word's default font; the PDF's font files are not copied into the document.",
-      "Each word keeps its bold, italics, size and color where they can be matched, and such a word in the Latin alphabet is set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's font where our reader can tell its kind; drawings made of lines and shapes elsewhere on the page, and shading, are not carried over.",
+      "Each word keeps its bold, italics, size and color where they can be matched, and such a word in the Latin alphabet is set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's font where our reader can tell its kind.",
       "Turn PDF text and pictures into editable Word (DOCX) in reading order and Office fonts, with indents and alignment.",
       "Open the downloaded DOCX in Word and finish the formatting — the words arrive as paragraphs in reading order, with their bold, italics, sizes and colours where they could be matched, each set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's where its kind can be told.",
     ],
@@ -3096,7 +3096,7 @@ describe("PDF to Word: the picture sentences hold of the engine", () => {
     // Until 2026-11-15 (#28 slice 4) this said "the typeface, link targets
     // and drawings …" — no longer the page's: each word is set in an Office
     // font of its kind now.
-    "Words keep their bold, italics, size and colour where our reader matches them, and a table whose cells each fit on one line, with a column of figures or at least three rows and three columns of short entries, comes through as a Word table, with smaller letters if it is too wide for the Word page; link targets, shading and drawings made of lines and shapes stay behind.",
+    "Words keep their bold, italics, size and colour where our reader matches them, and a table whose cells each fit on one line, with a column of figures or at least three rows and three columns of short entries, comes through as a Word table, with smaller letters if it is too wide for the Word page.",
     "The pictures sit on lines of their own between the paragraphs, and a picture painted over another, or over text, comes through on its own line instead of on top.",
     // Until 2026-11-15 (#28 slice 2) also the sentence before this one with
     // "tables as tables" / "tables," in its list — no longer the page's:
@@ -3104,7 +3104,7 @@ describe("PDF to Word: the picture sentences hold of the engine", () => {
     // Until 2026-11-15 (#28 slice 4) also "The typeface and drawings made
     // of lines and shapes are not carried across, and text recognised by OCR
     // comes through in Word's default style." — no longer the page's.
-    "Drawings made of lines and shapes are not carried across.",
+    "Apart from the borders of a table that has them on all sides of its cells, drawings made of lines and shapes are not carried across.",
   ];
   const denies = (text: string) =>
     Object.values(DENIES).some((re) => re.test(text));
@@ -3299,13 +3299,13 @@ describe("PDF to Word: the picture sentences hold of the engine", () => {
       // Until 2026-11-15 (#28 slice 4) this said "the typeface, link targets
       // and drawings …" — no longer the page's: each word is set in an Office
       // font of its kind now.
-      "Words keep their bold, italics, size and colour where our reader matches them, and a table whose cells each fit on one line, with a column of figures or at least three rows and three columns of short entries, comes through as a Word table, with smaller letters if it is too wide for the Word page; link targets, shading and drawings made of lines and shapes stay behind.",
+      "Words keep their bold, italics, size and colour where our reader matches them, and a table whose cells each fit on one line, with a column of figures or at least three rows and three columns of short entries, comes through as a Word table, with smaller letters if it is too wide for the Word page.",
       // Until 2026-11-15 (#28 slice 2) also the sentence before this one with
       // "tables as tables" / "tables," in its list — no longer the page's:
       // a table whose cells fit on one line is a Word table now.
       // Until 2026-11-15 (#28 slice 4) this said "…where they can be matched;
       // the typeface, drawings made of lines and shapes …" — no longer the page's.
-      "Each word keeps its bold, italics, size and color where they can be matched, and such a word in the Latin alphabet is set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's font where our reader can tell its kind; drawings made of lines and shapes elsewhere on the page, and shading, are not carried over.",
+      "Each word keeps its bold, italics, size and color where they can be matched, and such a word in the Latin alphabet is set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's font where our reader can tell its kind.",
       // Until 2026-11-15 (#28 slice 4) this ended "…, in Word's default
       // typeface." — no longer the guide's.
       "Open the downloaded DOCX in Word and finish the formatting — the words arrive as paragraphs in reading order, with their bold, italics, sizes and colours where they could be matched, each set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's where its kind can be told.",
@@ -3905,7 +3905,8 @@ const WRAPS_DEFINITE_ONE_SENTENCE =
 const OPEN_QUOTE = String.fromCodePoint(0x201c);
 const CLOSE_QUOTE = String.fromCodePoint(0x201d);
 const WRAPS_TABLES_QUESTION = "How are tables and multi-column pages handled?";
-const WRAPS_SHORT = `A cell whose text wraps onto further lines on the same page stays in its row as one paragraph, except in the layouts listed in the answer to ${OPEN_QUOTE}${WRAPS_TABLES_QUESTION}${CLOSE_QUOTE} in the PDF to Word FAQ.`;
+/** "Without drawn borders," since 2026-12-27; until then "A cell whose text …". */
+const WRAPS_SHORT = `Without drawn borders, a cell whose text wraps onto further lines on the same page stays in its row as one paragraph, except in the layouts listed in the answer to ${OPEN_QUOTE}${WRAPS_TABLES_QUESTION}${CLOSE_QUOTE} in the PDF to Word FAQ.`;
 const WRAPS_LIST_SENTENCES = [
   "A cell whose text wraps onto further lines on the same page stays in its row as one paragraph, except in the layouts below.",
   "A wrap in a table's first column ends the table; under a column of figures, only a heading's wrap is kept; a heading whose first line sits above the rest of its row has that line come through outside the table; and two cells that wrap onto the same line become a row of their own.",
@@ -3972,7 +3973,7 @@ describe("PDF to Word: the table sentences hold of the engine", () => {
     // Until 2026-11-15 (#28 slice 4) also "The typeface and drawings made
     // of lines and shapes are not carried across, and text recognised by OCR
     // comes through in Word's default style." — no longer the page's.
-    "Drawings made of lines and shapes are not carried across.",
+    "Apart from the borders of a table that has them on all sides of its cells, drawings made of lines and shapes are not carried across.",
     "The extractor follows the page's reading order: a page set in two columns is read one column at a time.",
     // Until 2026-11-16 (#28 slice 3, wraps) this ended "and a table whose
     // cells wrap onto a second line is not laid out as one Word table: the
@@ -4000,10 +4001,10 @@ describe("PDF to Word: the table sentences hold of the engine", () => {
     // Until 2026-11-15 (#28 slice 4) this said "the typeface, link targets
     // and drawings …" — no longer the page's: each word is set in an Office
     // font of its kind now.
-    "Words keep their bold, italics, size and colour where our reader matches them, and a table whose cells each fit on one line, with a column of figures or at least three rows and three columns of short entries, comes through as a Word table, with smaller letters if it is too wide for the Word page; link targets, shading and drawings made of lines and shapes stay behind.",
+    "Words keep their bold, italics, size and colour where our reader matches them, and a table whose cells each fit on one line, with a column of figures or at least three rows and three columns of short entries, comes through as a Word table, with smaller letters if it is too wide for the Word page.",
     "A table comes through as a Word table when each of its cells fits on one line and it has either at least three rows and a column of figures such as amounts, quantities or dates, or at least three rows and three columns of short entries of up to three words each, such as a staff list of names, cities and roles, whose last column may also hold a short description of up to twelve words: each value stays in the column it sits under, an empty cell stays empty, and the words keep their formatting.",
     "Where one heading spans two columns, the values under it can share a cell, separated by a tab.",
-    "Thin grey borders are added, since the PDF's own lines and shading are not read.",
+    "The table gets thin grey borders and no shading.",
     "A table we are less sure of comes through one row per paragraph with its cells separated by tabs instead: one with no column of figures that has fewer than three rows or three columns, an entry of more than three words (twelve in its last column, for a language written with capital letters), a figure in its first row when it has only three rows, a gap in its first column or a first column of list numbers or bullets, one with a column of sentences beside it, one whose heading does not sit over its values, one of more than 63 columns (Word's limit) or more than 10,000 cells, the tables of a page past its first 20,000 cells (empty ones counted), and every table of a document that would otherwise be too large to deliver, which the note beside the download then says.",
     // Plainer since the 2026-11-29 review (pdf-to-word#2 nit); the line
     // above shipped until then and is kept, still honest.
@@ -4023,10 +4024,10 @@ describe("PDF to Word: the table sentences hold of the engine", () => {
     // onto further lines may come through whole, in part or as lines of
     // text" — now DENIALS, in the wrapped-cell describe's SHIPPED.
     "Other tables come through as lines of text, their cells separated by tabs.",
-    "Headings keep their bold and size but not a Word heading style, lists arrive as lines of text, and a table comes through as a Word table only when it has at least three rows and one of its columns holds figures, or at least three rows and three columns of short entries such as names, places and roles; in such a table a cell that wraps onto further lines may stay in its row as one paragraph or come through as a row or a line of its own, as it does in the table's first column, where the wrap ends the table, so expect to restyle the document: the conversion saves you the retyping, not all of the formatting.",
+    "Headings keep their bold and size but not a Word heading style, lists arrive as lines of text, and a table comes through as a Word table when its cells have drawn borders on all sides, and otherwise only when it has at least three rows and one of its columns holds figures, or at least three rows and three columns of short entries such as names, places and roles; in a table without those borders a cell that wraps onto further lines may stay in its row as one paragraph or come through as a row or a line of its own, as it does in the table's first column, where the wrap ends the table, so expect to restyle the document: the conversion saves you the retyping, not all of the formatting.",
     // Until 2026-11-15 (#28 slice 4) this began "The typeface and page
     // layout are not recreated" — no longer the guide's.
-    "Drawn lines, shading and columns side by side are not recreated, words are set in standard Office fonts, and only a table with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look.",
+    "Words are set in standard Office fonts, and of the tables without such borders only one with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look.",
     "Each scanned page comes through as its picture, followed by the text read from it, as plain paragraphs you can edit, search and copy; a table read from a scan may come through as a Word table or as lines of text.",
   ];
   const OVERCLAIMS: Record<string, RegExp> = {
@@ -4627,6 +4628,271 @@ describe("PDF to Word: the sentences about places", () => {
 });
 
 /**
+ * 2026-12-27 (heartbeat `docxDrawnTables`): a table whose cells have drawn
+ * borders on all sides is a Word table with its merged cells, lines, widths
+ * and cell colours. Until then every PDF to Word surface said that the page's
+ * lines and shading are not read, or stay behind, or that only a table with
+ * figures or short entries is one: true of the engine then, DENIALS now, kept
+ * verbatim below. What the tables FAQ says does NOT come through is held to
+ * the engine too, each clause by a page where exactly that is so.
+ */
+describe("PDF to Word: tables with drawn borders", () => {
+  const DENIES_DRAWN: Record<string, RegExp> = {
+    "the page's lines are not read":
+      /\blines and shading are not (?:read|kept)\b/i,
+    "shading and drawings stay behind, with no exception":
+      /^(?!.*\bno part of such a table\b).*\bshading\b[^.;]{0,60}\bstays? behind\b/i,
+    "shading and drawings are not carried, with no exception":
+      /^(?!.*\bapart from the (?:borders|lines)\b).*\bdrawings made of lines and shapes\b[^.;]{0,60}\bnot carried (?:over|across)\b/i,
+    "drawn lines are not recreated, with no exception":
+      /(?<!\bother )\bdrawn lines, (?:other )?shading\b[^.;]{0,40}\bnot recreated\b/i,
+    "only figures or short entries make a table":
+      /^(?!.*\bborders\b).*\b(?:Word table only when|only a table with)\b/i,
+  };
+  const CLAIMS_DRAWN: Record<string, RegExp> = {
+    "drawn borders on all sides":
+      /\bdrawn borders on all sides\b[^.;]{0,60}\bWord table\b|\bWord table when its cells have drawn borders on all sides\b|\bSo does a table whose cells have drawn borders\b/i,
+    "with its merged cells": /\bWord table with its merged cells\b/i,
+  };
+  /** What a rewrite would reach for, each false of the engine (see below). */
+  const OVERCLAIMS_DRAWN: Record<string, RegExp> = {
+    "every drawn table":
+      /\b(?:all|every|any) (?:drawn |ruled |bordered )?tables?\b[^.;]{0,60}\b(?:as|become) (?:a )?Word tables?\b/i,
+    "it looks the same": /\btables?\b[^.;]{0,60}\blooks? the same\b/i,
+    "a kind of document whose tables have no such borders":
+      /\b(?:bank statements?|invoices?|web ?pages?)\b[^.;]{0,80}\b(?:borders|merged cells)\b/i,
+    "one table over two pages":
+      /\b(?:goes on|continues?|runs) (?:over|onto)\b[^.;]{0,60}\bas one table(?! per page)\b/i,
+    "pictures stay in their cells":
+      /\bpictures\b[^.;]{0,30}\b(?:stay|are kept) in (?:their|its) cells?\b/i,
+  };
+  /** Served until 2026-12-27. */
+  const SHIPPED = [
+    "Drawings made of lines and shapes are not carried across.",
+    "Thin grey borders are added, since the PDF's own lines and shading are not read.",
+    "Words keep their bold, italics, size and colour where our reader matches them, and a table whose cells each fit on one line, with a column of figures or at least three rows and three columns of short entries, comes through as a Word table, with smaller letters if it is too wide for the Word page; link targets, shading and drawings made of lines and shapes stay behind.",
+    "Each word keeps its bold, italics, size and color where they can be matched, and such a word in the Latin alphabet is set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's font where our reader can tell its kind; drawings made of lines and shapes elsewhere on the page, and shading, are not carried over.",
+    "Headings keep their bold and size but not a Word heading style, lists arrive as lines of text, and a table comes through as a Word table only when it has at least three rows and one of its columns holds figures, or at least three rows and three columns of short entries such as names, places and roles; in such a table a cell that wraps onto further lines may stay in its row as one paragraph or come through as a row or a line of its own, as it does in the table's first column, where the wrap ends the table, so expect to restyle the document: the conversion saves you the retyping, not all of the formatting.",
+    "Drawn lines, shading and columns side by side are not recreated, words are set in standard Office fonts, and only a table with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look.",
+  ];
+  const OVERCLAIMED = [
+    "All tables come through as Word tables.",
+    "A bordered table looks the same in Word.",
+    "Bank statements come through with their borders and merged cells.",
+    "A table that goes on over a page comes through as one table.",
+    "Pictures stay in their cells.",
+  ];
+  /** Served since; whole sentences, each found on a surface below. */
+  const HONEST = [
+    "A table whose cells have drawn borders on all sides comes through as a Word table with its merged cells, line colours, column widths and cell colours.",
+    "A page or chart drawn like such a grid can come through as one too.",
+    "Apart from the borders of a table that has them on all sides of its cells, drawings made of lines and shapes are not carried across.",
+    "Apart from the lines and cell colours of a table with drawn borders, drawings made of lines and shapes elsewhere on the page, and shading, are not carried over.",
+    "So does a table whose cells have drawn borders on all sides, with those borders and the colours of its cells.",
+    "Link targets stay behind, and so do shading and drawings made of lines and shapes that are no part of such a table.",
+    "Its lines come through as single lines, dashed and double ones too, and a cell with more than one colour behind it gets none.",
+    "One that goes on over a page comes through as one table per page.",
+    "Pictures in its cells follow the table, and a table inside a cell comes through as text in that cell.",
+    "In a document that would otherwise be too large to deliver, its lines become thin and grey first, and then it comes through as lines of text.",
+    "The rules below are for the other tables, which are found by where their words stand: those with lines in one direction only or none, those of one row or one column, a grid with hardly anything written in it, and a table on a scan, whose lines are part of the picture.",
+    "The table gets thin grey borders and no shading.",
+    "A table whose cells have drawn borders on all sides comes through as a Word table with its lines and cell colours; other drawn lines, other shading and columns side by side are not recreated.",
+  ];
+  const hit = (shapes: Record<string, RegExp>, t: string) =>
+    Object.values(shapes).some((re) => re.test(t));
+
+  async function served(): Promise<string[]> {
+    const out: string[] = [];
+    for (const container of await containersFor(PDF_TO_WORD_TOOL))
+      for (const { sentence } of attributedTo(container, PDF_TO_WORD_TOOL))
+        out.push(sentence);
+    return out;
+  }
+
+  it("both ways: every shape catches a sentence, every sentence is caught, and the honest ones pass", () => {
+    for (const [shapes, corpus] of [
+      [DENIES_DRAWN, SHIPPED],
+      [CLAIMS_DRAWN, HONEST],
+      [OVERCLAIMS_DRAWN, OVERCLAIMED],
+    ] as const) {
+      for (const [name, re] of Object.entries(shapes))
+        expect(
+          corpus.some((c) => re.test(c)),
+          `${name} catches nothing`,
+        ).toBe(true);
+    }
+    expect(SHIPPED.filter((c) => !hit(DENIES_DRAWN, c))).toEqual([]);
+    expect(OVERCLAIMED.filter((c) => !hit(OVERCLAIMS_DRAWN, c))).toEqual([]);
+    expect(HONEST.filter((c) => hit(DENIES_DRAWN, c))).toEqual([]);
+    expect(HONEST.filter((c) => hit(OVERCLAIMS_DRAWN, c))).toEqual([]);
+    expect(SHIPPED.filter((c) => hit(CLAIMS_DRAWN, c))).toEqual([]);
+  });
+
+  it("the page claims drawn tables exactly when the engine makes the probe's grid one, as drawn", async () => {
+    const { docxDrawnTablesProbePdf, docxDrawnTablesProblem } =
+      await import("../workers/pdf-office-export/drawn-tables-probe");
+    const run = await runPdfOfficeExport(
+      PDF_TO_WORD_TOOL,
+      await docxDrawnTablesProbePdf(),
+      { extractFlow: flowStandIn, scanPages: scanPdfPages },
+    );
+    if (!run.ok) throw new Error(run.message);
+    const holds = (await docxDrawnTablesProblem(run.output)) === null;
+    const sentences = await served();
+    // Health: the walk reads the tool's surfaces, not nothing.
+    expect(sentences.length).toBeGreaterThan(50);
+    expect(sentences.some((s) => hit(CLAIMS_DRAWN, s))).toBe(holds);
+    expect(sentences.filter((s) => hit(DENIES_DRAWN, s)).length > 0).toBe(
+      !holds,
+    );
+    expect(sentences.filter((s) => hit(OVERCLAIMS_DRAWN, s))).toEqual([]);
+    for (const honest of HONEST)
+      expect(
+        sentences.some((s) => s.includes(honest)),
+        `not served: ${honest}`,
+      ).toBe(true);
+  }, 60_000);
+
+  it("what the FAQ says does not come through does not", async () => {
+    const { drawnPdf, strokedGrid, words } = await import("@/tests/drawn-page");
+    const { PDFDocument } = await import("pdf-lib");
+    const { encodePngImage } =
+      await import("../workers/pdf-office-export/png-encode");
+    type Block = Awaited<
+      ReturnType<typeof readDocxStructure>
+    >["blocks"][number];
+    const text = (blocks: readonly Block[]): string =>
+      blocks
+        .map((b) =>
+          b.kind === "p" ? b.runs.map((r) => r.text).join("") : "TABLE",
+        )
+        .join("\n");
+    const blocksOf = async (pdf: Uint8Array) => {
+      const run = await runPdfOfficeExport(PDF_TO_WORD_TOOL, pdf, {
+        extractFlow: flowStandIn,
+        scanPages: scanPdfPages,
+      });
+      if (!run.ok) throw new Error(run.message);
+      return (await readDocxStructure(run.output)).blocks;
+    };
+    const tablesIn = (blocks: readonly Block[]) =>
+      blocks.filter(
+        (b): b is Extract<Block, { kind: "tbl" }> => b.kind === "tbl",
+      );
+    const XS = [100, 200, 300];
+    const YS = [600, 630, 660];
+    const CELLS = [
+      words(106, 640, "Harbour"),
+      words(206, 640, "Open"),
+      words(106, 610, "Market"),
+      words(206, 610, "Closed"),
+    ].join("\n");
+    const grid = `${strokedGrid(XS, YS)}\n${CELLS}`;
+    const page = (content: string) => drawnPdf({ content });
+
+    // Health: with borders on all sides it is one, of two rows.
+    const whole = tablesIn(await blocksOf(await page(grid)));
+    expect(whole.map((t) => t.rows.length)).toEqual([2]);
+
+    // Lines in one direction only, or none; one row; one column; next to
+    // nothing in it.
+    const level = YS.map((y) => `100 ${y} m 300 ${y} l S`).join("\n");
+    for (const [name, content] of [
+      ["level lines only", `${level}\n${CELLS}`],
+      ["no lines", CELLS],
+      ["one row", `${strokedGrid(XS, [630, 660])}\n${CELLS}`],
+      ["one column", `${strokedGrid([100, 300], YS)}\n${CELLS}`],
+      ["one word in it", `${strokedGrid(XS, YS)}\n${words(206, 610, "x")}`],
+    ] as const)
+      expect(tablesIn(await blocksOf(await page(content))), name).toEqual([]);
+
+    // Over a page: one table per page.
+    const two = await PDFDocument.load(await page(grid));
+    const [again] = await two.copyPages(
+      await PDFDocument.load(await page(grid)),
+      [0],
+    );
+    two.addPage(again!);
+    expect(tablesIn(await blocksOf(await two.save()))).toHaveLength(2);
+
+    // Double and dashed lines are single ones.
+    const doubled = strokedGrid([100, 101.5, 200, 201.5, 300, 301.5], YS);
+    for (const lines of [doubled, `[4 2] 0 d ${strokedGrid(XS, YS)} [] 0 d`]) {
+      const [table] = tablesIn(
+        await blocksOf(await page(`${lines}\n${CELLS}`)),
+      );
+      expect(table!.gridCols).toHaveLength(2);
+      expect(table!.borders!.left!.val).toBe("single");
+    }
+
+    // Two colours behind one cell: it gets none, its neighbour keeps its own.
+    const [coloured] = tablesIn(
+      await blocksOf(
+        await page(
+          `1 0 0 rg 100 630 50 30 re f 0 0 1 rg 150 630 50 30 re f 0 1 0 rg 200 630 100 30 re f 0 g\n${grid}`,
+        ),
+      ),
+    );
+    expect(coloured!.rows[0]!.cells.map((c) => c.fill)).toEqual([
+      undefined,
+      "00FF00",
+    ]);
+
+    // A picture in a cell follows the table.
+    const pictured = await PDFDocument.load(await page(grid));
+    const { drawRasterImage, embedRasterImage } =
+      await import("@/lib/pdf/raster-image");
+    const png = await embedRasterImage(
+      pictured,
+      encodePngImage(8, 8, "rgb8", new Uint8Array(8 * 8 * 3).fill(90)),
+      "png",
+    );
+    await drawRasterImage(pictured.getPage(0), png, {
+      x: 260,
+      y: 604,
+      width: 20,
+      height: 20,
+    });
+    const order = (await blocksOf(await pictured.save())).flatMap((b) =>
+      b.kind === "tbl" ? ["table"] : b.drawing ? ["picture"] : [],
+    );
+    expect(order).toEqual(["table", "picture"]);
+
+    // A table inside a cell is text in that cell.
+    const nested = tablesIn(
+      await blocksOf(
+        await page(
+          [
+            strokedGrid([100, 300, 400], [500, 600, 660]),
+            strokedGrid([120, 180, 240], [520, 550, 580]),
+            words(306, 640, "Open"),
+            words(106, 640, "Harbour"),
+            words(126, 560, "one"),
+            words(186, 560, "two"),
+            words(126, 530, "three"),
+            words(186, 530, "four"),
+          ].join("\n"),
+        ),
+      ),
+    );
+    expect(nested).toHaveLength(1);
+    const inner = text(nested[0]!.rows[1]!.cells[0]!.blocks);
+    for (const word of ["one", "two", "three", "four"])
+      expect(inner).toContain(word);
+    expect(inner).not.toContain("TABLE");
+
+    // A chart in a grid can come through as one.
+    const dots = [
+      [150, 645],
+      [250, 615],
+    ].map(([x, y]) => `0 0 1 rg ${x} ${y} 6 6 re f`);
+    expect(
+      tablesIn(await blocksOf(await page(`${dots.join("\n")}\n0 g\n${grid}`))),
+    ).toHaveLength(1);
+  }, 120_000);
+});
+
+/**
  * Audit wave 2 pdf-to-word#2 (2026-11-28): a table with no column of figures
  * — a staff list of three columns or more — comes through as a Word table
  * when it has at least four rows and three columns of short entries (`isTextTable`; three rows since 2026-11-29). Until
@@ -4656,8 +4922,8 @@ describe("PDF to Word: tables without figures (pdf-to-word#2)", () => {
   ];
   /** What the surfaces say since; neither shape may catch them. */
   const HONEST = [
-    "Headings keep their bold and size but not a Word heading style, lists arrive as lines of text, and a table comes through as a Word table only when it has at least three rows and one of its columns holds figures, or at least three rows and three columns of short entries such as names, places and roles; in such a table a cell that wraps onto further lines may stay in its row as one paragraph or come through as a row or a line of its own, as it does in the table's first column, where the wrap ends the table, so expect to restyle the document: the conversion saves you the retyping, not all of the formatting.",
-    "Drawn lines, shading and columns side by side are not recreated, words are set in standard Office fonts, and only a table with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look.",
+    "Headings keep their bold and size but not a Word heading style, lists arrive as lines of text, and a table comes through as a Word table when its cells have drawn borders on all sides, and otherwise only when it has at least three rows and one of its columns holds figures, or at least three rows and three columns of short entries such as names, places and roles; in a table without those borders a cell that wraps onto further lines may stay in its row as one paragraph or come through as a row or a line of its own, as it does in the table's first column, where the wrap ends the table, so expect to restyle the document: the conversion saves you the retyping, not all of the formatting.",
+    "Words are set in standard Office fonts, and of the tables without such borders only one with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look.",
   ];
   const denies = (t: string) =>
     Object.values(DENIES_TEXT_TABLES).some((re) => re.test(t));
@@ -4779,8 +5045,8 @@ describe("PDF to Word: the wrapped-cell sentences hold of the engine", () => {
     // the tables FAQ's list.
     WRAPS_SHORT,
     ...WRAPS_LIST_SENTENCES,
-    "Headings keep their bold and size but not a Word heading style, lists arrive as lines of text, and a table comes through as a Word table only when it has at least three rows and one of its columns holds figures, or at least three rows and three columns of short entries such as names, places and roles; in such a table a cell that wraps onto further lines may stay in its row as one paragraph or come through as a row or a line of its own, as it does in the table's first column, where the wrap ends the table, so expect to restyle the document: the conversion saves you the retyping, not all of the formatting.",
-    "Drawn lines, shading and columns side by side are not recreated, words are set in standard Office fonts, and only a table with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look.",
+    "Headings keep their bold and size but not a Word heading style, lists arrive as lines of text, and a table comes through as a Word table when its cells have drawn borders on all sides, and otherwise only when it has at least three rows and one of its columns holds figures, or at least three rows and three columns of short entries such as names, places and roles; in a table without those borders a cell that wraps onto further lines may stay in its row as one paragraph or come through as a row or a line of its own, as it does in the table's first column, where the wrap ends the table, so expect to restyle the document: the conversion saves you the retyping, not all of the formatting.",
+    "Words are set in standard Office fonts, and of the tables without such borders only one with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look.",
   ];
   const OVERCLAIMS_WRAPS: Record<string, RegExp> = {
     "every wrapped cell stays in its row":
@@ -5540,7 +5806,7 @@ describe("PDF to Word: the typeface sentences hold of the engine", () => {
     "A word it matches is also set in a font that comes with Windows or Office, when our reader can tell which: the PDF's own font when it is one of those, such as Arial or Georgia, the one a free look-alike such as Liberation Sans or Carlito was drawn to match, and otherwise Arial, Times New Roman or Courier New, a substitute of the same kind as the PDF's font (sans-serif, serif or monospaced), judged by the font's name or by how the PDF marks it. A word whose font shows neither keeps Word's default font.",
     "Check the result against the original, since the converted text starts out in standard Office fonts and Word breaks its lines anew.",
     "Words are set in fonts that come with Windows or Office, a substitute of the same kind as the PDF's font (serif, sans-serif or monospaced) wherever its name or the PDF says which kind it is, and otherwise in Word's default font; the PDF's font files are not copied into the document.",
-    "Each word keeps its bold, italics, size and color where they can be matched, and such a word in the Latin alphabet is set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's font where our reader can tell its kind; drawings made of lines and shapes elsewhere on the page, and shading, are not carried over.",
+    "Each word keeps its bold, italics, size and color where they can be matched, and such a word in the Latin alphabet is set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's font where our reader can tell its kind.",
     "The conversion carries the PDF's selectable text into Word as paragraphs in reading order, each word keeping its bold, italics, size and colour where they can be matched and set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's where its kind can be told, so you edit the words instead of retyping them.",
     "Open the downloaded DOCX in Word and finish the formatting — the words arrive as paragraphs in reading order, with their bold, italics, sizes and colours where they could be matched, each set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's where its kind can be told.",
     "Partly. It holds the PDF's words and pictures and each word's bold, italics, size and colour where they can be matched, in standard Office fonts.",
@@ -5550,7 +5816,7 @@ describe("PDF to Word: the typeface sentences hold of the engine", () => {
     // Until 2026-11-16 (#28 slice 3, wraps; PR-2) the parenthesis read
     // "(one whose cells wrap onto further lines may come through whole, in
     // part or as lines of text)" — now a denial (the wrapped-cell describe).
-    "Drawn lines, shading and columns side by side are not recreated, words are set in standard Office fonts, and only a table with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look.",
+    "Words are set in standard Office fonts, and of the tables without such borders only one with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look.",
     "Turn PDF text and pictures into editable Word (DOCX) in reading order and Office fonts, with indents and alignment.",
   ];
   /**
