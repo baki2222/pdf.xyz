@@ -284,7 +284,7 @@ test("Find fields: a line under the untouched starter card is suggested, and Add
   ).toEqual(["email", "full_name"]);
 });
 
-test("Find fields: with the preview's chunk refused, the press fetches the finder's chunk and nothing else", async ({
+test("Find fields: with the preview's chunk refused, the press fetches the panel and the finder, at once, and nothing else", async ({
   page,
 }) => {
   // Review round 8: lazy-chunks.test.ts bounded this case STATICALLY, from
@@ -295,8 +295,18 @@ test("Find fields: with the preview's chunk refused, the press fetches the finde
   // open guard loads in turn (house rule 4, both ways). So the case is held
   // here, where it happens: the chunk carrying the preview's marker is
   // refused, and what the press fetches is read off the wire.
+  //
+  // CHANGED 2026-12-26: Edit PDF has the finder too (audit edit-pdf#5), so
+  // webpack keeps it in a chunk the two share, and the press fetches two
+  // where it fetched one. They must be asked for together: the first answer
+  // is held until both were asked for, so a chain of two round trips would
+  // never show a summary.
   const PREVIEW = "pdfxyz:lazy:create-forms-preview";
   const DETECT = "pdfxyz:lazy:create-forms-detect";
+  // A rule's own name: only the finder's code holds it.
+  const RULES = "full-width-divider";
+  let bothAsked = () => {};
+  const both = new Promise<void>((resolve) => (bothAsked = resolve));
   const carries = new Map<string, string>();
   let refused = 0;
   await page.route("**/_next/static/chunks/**/*.js", async (route) => {
@@ -306,7 +316,13 @@ test("Find fields: with the preview's chunk refused, the press fetches the finde
       refused += 1;
       return route.abort();
     }
-    carries.set(route.request().url(), body.includes(DETECT) ? DETECT : "");
+    const marker = [DETECT, RULES].find((m) => body.includes(m)) ?? "";
+    carries.set(route.request().url(), marker);
+    if (marker) {
+      const asked = [...carries.values()];
+      if (asked.includes(DETECT) && asked.includes(RULES)) bothAsked();
+      await both;
+    }
     return route.fulfill({ response, body });
   });
   await page.addInitScript((key) => {
@@ -329,7 +345,7 @@ test("Find fields: with the preview's chunk refused, the press fetches the finde
   const before = new Set(carries.keys());
   // Health: the file open fetched chunks of its own, so "before" is real.
   expect(before.size).toBeGreaterThan(3);
-  expect([...carries.values()]).not.toContain(DETECT);
+  expect([...carries.values()].filter(Boolean)).toEqual([]);
   await page.getByRole("button", { name: "Find fields" }).click();
   await expect(page.getByTestId("find-fields-summary")).toContainText(
     "Found 8 possible fields on 2 of 4 pages: check each one, as nothing is added until you add it.",
@@ -337,6 +353,8 @@ test("Find fields: with the preview's chunk refused, the press fetches the finde
   );
   await page.waitForLoadState("networkidle");
   const pressed = [...carries.entries()].filter(([url]) => !before.has(url));
-  // The finder's chunk, whose size lazy-chunks.test.ts bounds, and no other.
-  expect(pressed.map(([, marker]) => marker)).toEqual([DETECT]);
+  // The two, whose size together lazy-chunks.test.ts bounds, and no other.
+  expect(pressed.map(([, marker]) => marker).sort()).toEqual(
+    [DETECT, RULES].sort(),
+  );
 });

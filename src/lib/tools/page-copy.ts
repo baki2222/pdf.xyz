@@ -163,14 +163,16 @@ export function pageRelatedGuideSlugs(tool: Tool): readonly string[] {
 }
 
 /**
- * The <title> the page serves: the authored search title, else the
- * catalogue's `seoTitle`, else the name. The H1, cards and nav keep `name`.
+ * The <title> the page serves: the authored search title, else the name. The
+ * H1, cards and nav keep `name`. (Until 2026-12-26 the catalogue had a title
+ * of its own between the two. Every tool had an authored one by then, so
+ * nothing read it, and every page that loads the catalogue carried it.)
  * `tool-page-content.test.ts` evaluates the page's own title expression and
  * holds what this returns to the head term, the width budget and the tool's
  * own words.
  */
 export function pageTitle(tool: Tool): string {
-  return pageContent(tool)?.seoTitle ?? tool.seoTitle ?? tool.name;
+  return pageContent(tool)?.seoTitle ?? tool.name;
 }
 
 /** The meta description: the authored one, else the catalogue's. */

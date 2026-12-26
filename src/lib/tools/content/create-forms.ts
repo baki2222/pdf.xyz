@@ -80,7 +80,9 @@ import { DATE_PATTERNS, FIELD_FONT_SIZES } from "@/lib/pdf/field-properties";
  * bound to the reader by the copy guard: cases O1 and O9); a page whose
  * writing shows sideways is said; pages past 50, and suggestions past 60 a
  * page or 300 a run, are counted and said by page. It misses fields (S1's
- * known misses: tables beyond two columns, labels too far from their line;
+ * known misses: labels too far from their line, a table with an answer in
+ * it already or cells joined down a column, a table of one label column
+ * with a label of two lines;
  * since S6, 2026-11-22, a comb shorter than four boxes, with no label or
  * under a rating scale's heads, and option boxes not stacked at the
  * builder's radio gap, under words asking for more than one answer, or
