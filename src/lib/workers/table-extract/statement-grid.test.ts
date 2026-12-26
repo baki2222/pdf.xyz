@@ -468,6 +468,58 @@ describe("a page that goes on without a heading", () => {
     ).toMatchObject({ payments: 3, linesLeftOut: 1 });
   });
 
+  it("several undated payments on a page set anew follow the balance, or are a table", () => {
+    // The page before printed the day once; this one has no room for a date.
+    const anew = (balances: readonly string[]) =>
+      sheetOfPaper(
+        balances.map((balance, i) => [
+          [70, `${["FEE", "GIFT", "RENT"][i]} LAKE`],
+          [[350], "5.00"],
+          [[560], balance],
+        ]),
+        { pageNumber: 2 },
+      );
+    const sheet = read(first, anew(["70.00", "65.00", "60.00"]))!;
+    expect(sheet.found).toMatchObject({
+      payments: 6,
+      balanceChecked: 5,
+      balanceWrong: 0,
+      linesLeftOut: 0,
+      otherTables: 0,
+    });
+    expect(cells(sheet).slice(-3)).toEqual([
+      ["", "FEE LAKE", "5.00", "", "70.00"],
+      ["", "GIFT LAKE", "5.00", "", "65.00"],
+      ["", "RENT LAKE", "5.00", "", "60.00"],
+    ]);
+    // The control: one balance does not follow, so nothing says what they are.
+    const apart = read(first, anew(["70.00", "61.00", "60.00"]))!;
+    expect(apart.found).toMatchObject({ payments: 3, otherTables: 1 });
+    expect(JSON.stringify(apart.other)).toContain("GIFT LAKE");
+    // Not even where every amount column of the page before is there.
+    const full = (balance: string) =>
+      read(
+        first,
+        sheetOfPaper(
+          [
+            [
+              [70, "FEE LAKE"],
+              [[380], "5.00"],
+              [[560], "70.00"],
+            ],
+            [
+              [70, "GIFT LAKE"],
+              [[460], "7.00"],
+              [[560], balance],
+            ],
+          ],
+          { pageNumber: 2 },
+        ),
+      )!.found;
+    expect(full("77.00")).toMatchObject({ payments: 5, balanceChecked: 4 });
+    expect(full("99.00")).toMatchObject({ payments: 3, otherTables: 1 });
+  });
+
   it("a page with the closing balance alone keeps the rates under it apart", () => {
     const sheet = read(
       first,

@@ -695,6 +695,8 @@ interface Reading {
   clear: boolean;
   /** Some payment of the page has its date beside it. */
   dated: boolean;
+  /** Payments without a date, printed anew: these only if the balance follows. */
+  unsure?: boolean;
   rows: (Row | null)[];
 }
 
@@ -1051,9 +1053,15 @@ function readPage(
   // A page with a heading names its own columns, unless it prints no date:
   // then its heading has as many labels as the page before has columns.
   if (!before || (heading >= 0 && own.dated)) return [own];
+  // With no date on the page, the balance says whether these are payments of
+  // the same day. One alone is counted if it does not; more are a table.
+  const unsure = heading < 0 && !own.dated && !isAlone(rows);
+  const settled = unsure ? placesOf(columns, before, false) : [];
   const places =
     heading < 0
-      ? placesOf(columns, before, !own.dated && isAlone(rows))
+      ? settled.length > 0
+        ? settled
+        : placesOf(columns, before, !own.dated)
       : columns.length === before.length &&
           columns.every(
             (c, i) => c.kind !== "amount" || before[i]!.kind === "amount",
@@ -1062,9 +1070,11 @@ function readPage(
         : [];
   if (places.length === 0)
     return own.dated && columns.length >= before.length ? [own] : [];
+  const byBalance = unsure && settled.length === 0;
   return places.map(({ at, clear }) => ({
     ...own,
-    clear,
+    clear: clear && !byBalance,
+    unsure: byBalance,
     columns: placed(columns, before, at),
     carried: true,
     rows: rows.map(
@@ -1238,6 +1248,7 @@ export function statementGrid(
         laid.map(({ grid }) => grid),
       );
       if (at < 0 && laid[0]!.reading.clear) at = 0;
+      if (at < 0 && laid[0]!.reading.unsure) return page;
       if (at < 0) {
         const unplaced = laid[0]!.reading.rows.filter((row) =>
           row?.cells.some((cell) => looksLikeAmount(cell)),
