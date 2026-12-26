@@ -134,7 +134,7 @@ export const tools: Tool[] = [
     accept: ["PDF"],
     outputs: ["JPG", "PNG", "ZIP"],
     keywords: ["extract images", "save images", "pdf images", "get pictures"],
-    related: ["pdf-to-jpg", "pdf-to-png", "compress-pdf"],
+    related: ["pdf-to-jpg", "pdf-to-png", "pdf-to-svg", "compress-pdf"],
   },
   {
     slug: "n-up-pdf",
@@ -641,7 +641,7 @@ export const tools: Tool[] = [
     accept: ["PDF"],
     outputs: ["PNG", "ZIP"],
     keywords: ["pdf to png", "pdf to image", "lossless png", "convert pages"],
-    related: ["png-to-pdf", "pdf-to-jpg", "pdf-to-tiff", "pdf-to-svg"],
+    related: ["pdf-to-jpg", "pdf-to-svg", "pdf-to-tiff", "png-to-pdf"],
   },
   {
     slug: "pdf-to-tiff",
@@ -678,7 +678,16 @@ export const tools: Tool[] = [
     badge: "new",
     accept: ["PDF"],
     outputs: ["SVG", "ZIP"],
-    keywords: ["vector", "svg cut file"],
+    keywords: [
+      "vector",
+      "vectorize",
+      "svg cut file",
+      "cricut",
+      "silhouette",
+      "laser cutter",
+      "illustrator",
+      "inkscape",
+    ],
     related: ["pdf-to-png", "pdf-to-jpg", "extract-images", "unlock-pdf"],
   },
   {

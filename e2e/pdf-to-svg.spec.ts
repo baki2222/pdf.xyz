@@ -230,16 +230,41 @@ test("a page the PDF does not have is refused before the upload", async ({
   expect(sent).toEqual([]);
 });
 
+test("a changed choice takes the finished file away", async ({ page }) => {
+  await mockWorker(page);
+  await choose(page, 1);
+  await convert(page);
+  const download = page.getByRole("button", { name: "Download plan.svg" });
+  await expect(download).toBeVisible();
+  await page.getByRole("radio", { name: "As text" }).check();
+  await expect(download).toBeHidden();
+});
+
+test("the search for it leads to it", async ({ page }) => {
+  for (const query of ["pdf to svg", "svg", "cricut"]) {
+    await page.goto(`/tools?q=${encodeURIComponent(query)}`);
+    const matches = page.locator("[data-chunk] a[href^='/tools/']");
+    await expect(matches.first()).toHaveAttribute("href", "/tools/pdf-to-svg");
+    await expect(page.getByText(/No tool here opens/)).toHaveCount(0);
+  }
+});
+
 test("with a server that cannot make SVGs, the page says so and does not run", async ({
   page,
 }) => {
   await mockWorker(page, { proven: false });
   await page.goto("/tools/pdf-to-svg");
-  await expect(
-    page.getByText(
-      "Our server cannot make SVG files right now. PDF to PNG still works, in your browser.",
-    ),
-  ).toBeAttached();
+  // The reason is one press away, as on every tool that needs our server.
+  const reason = page.getByText(
+    "Our server cannot make SVG files right now. PDF to PNG still works, in your browser.",
+  );
+  await expect(reason).toBeHidden();
+  await page.getByRole("button", { name: /^Why\?/ }).click();
+  await expect(reason).toBeVisible();
+  await expect(reason.getByRole("link")).toHaveAttribute(
+    "href",
+    "/tools/pdf-to-png",
+  );
   await expect(
     page.getByRole("button", { name: "Convert to SVG" }),
   ).toBeDisabled();

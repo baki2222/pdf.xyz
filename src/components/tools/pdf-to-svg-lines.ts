@@ -41,7 +41,8 @@ export function svgResultLines(
         ? "This page"
         : pagesNamed(pictureOnly);
     lines.push(
-      `${which} ${one ? "is only a picture" : "are only pictures"} in the PDF, as a scan is. The SVG ${one ? "file holds that picture" : "files hold those pictures"}, with no lines or letters to change.`,
+      // Not "in the PDF": a coloured fade is a drawing there and a picture here.
+      `${which} ${one ? "is only a picture in its SVG file" : "are only pictures in their SVG files"}, as a scan is. There are no lines or letters to change.`,
     );
   }
   const missing = (pages: readonly number[], why: string) => {

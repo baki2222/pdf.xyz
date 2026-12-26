@@ -23,7 +23,7 @@ export const SVG_LETTERS_LABEL: Readonly<Record<SvgLetters, string>> = {
 export const SVG_LETTERS_HINT: Readonly<Record<SvgLetters, string>> = {
   shapes:
     "Every letter becomes an outline. It looks the same on every computer, and it is what a cutting machine or a logo needs. You can't retype it.",
-  text: "The words stay words, so you can change them. They look right only where the PDF's font is installed.",
+  text: "The words stay words, so you can change them. They look right only where the PDF's font is installed, and each letter keeps its own place.",
 };
 
 /** What the job route says when no running worker makes SVGs. */

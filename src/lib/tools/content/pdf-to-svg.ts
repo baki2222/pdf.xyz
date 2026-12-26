@@ -42,7 +42,7 @@ const content: ToolContent = {
     },
     {
       title: "Cut a shape with a machine",
-      body: "Programs for cutters and engravers read outlines. Every letter is an outline of its own in the file, and parts outside the page are left out. Check the size before you cut.",
+      body: "Programs for cutters and engravers read outlines. Every letter is an outline of its own in the file. A part that lies wholly outside the page is left out, but a shape that crosses the page's edge is kept whole. Check the size and the edges before you cut.",
     },
     {
       title: "Put a chart on a web page",
@@ -50,7 +50,7 @@ const content: ToolContent = {
     },
     {
       title: "Change a drawing",
-      body: `Open the SVG in a drawing program and move, recolour or delete its parts. Choose ${TEXT} to change the words too.`,
+      body: `Open the SVG in a drawing program and move, recolour or delete its parts. Choose ${TEXT} to change the words too, and set the spacing of a changed word again.`,
     },
   ],
 
@@ -76,7 +76,7 @@ const content: ToolContent = {
   faqs: [
     {
       q: "Should I choose shapes or text?",
-      a: `${SHAPES} is right for most files. Each letter is a drawing, so the page looks the same on every computer, but you can't retype a word. ${TEXT} keeps the words. They look right only where the PDF's fonts are installed; another computer uses a different font. In some PDFs, often in scripts such as Bengali, the font does not say which letter a shape stands for, and ${TEXT} then loses that letter. ${SHAPES} keeps it.`,
+      a: `${SHAPES} is right for most files. Each letter is a drawing, so the page looks the same on every computer, but you can't retype a word. ${TEXT} keeps the words. They look right only where the PDF's fonts are installed; another computer uses a different font. Each letter keeps the place it had in the PDF, so a word you change needs its letter spacing set again, or typing as new text. In some PDFs, often in scripts such as Bengali, the font does not say which letter a shape stands for, and ${TEXT} then loses that letter. ${SHAPES} keeps it.`,
     },
     {
       q: "Can it turn a scan into lines?",
@@ -84,11 +84,11 @@ const content: ToolContent = {
     },
     {
       q: "Will the SVG open in the program for my cutting machine?",
-      a: "Programs differ in what they read from an SVG. This file is kept plain for them: each letter is a path of its own, there are no links and no styles, and a part is clipped only where the clip hides something. The size is written in points, as in the PDF. Open one page first, and check its size and its shapes before you cut.",
+      a: "Programs differ in what they read from an SVG. This file is kept plain for them: each letter is a path of its own, there are no links and no style sheet, and most clips that hide nothing are removed. The size is written in points, as in the PDF. Open one page first, and check its size and its shapes before you cut.",
     },
     {
       q: "What does not come along?",
-      a: "Links, bookmarks and form fields you can fill are left behind, and the PDF's layers are not kept as layers. A colour gradient becomes a picture. Some clipped or see-through parts stay clips and masks in the SVG, and a simple program can ignore those.",
+      a: "Links, bookmarks and form fields you can fill are left behind, and the PDF's layers are not kept as layers. A colour gradient becomes a picture. The white of the paper is not in the file, so the background is see-through: on a dark web page, put a white area behind it. Some clipped or see-through parts stay clips and masks in the SVG, and a simple program can ignore those.",
     },
     {
       q: "How many pages can I convert at once?",

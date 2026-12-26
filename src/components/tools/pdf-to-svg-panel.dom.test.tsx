@@ -234,6 +234,21 @@ describe("PDF to SVG through its panel", TEST, () => {
     expect(await zip.file("plan-page-3.svg")!.async("text")).toContain("<text");
   });
 
+  it("a finished file goes when a choice it was made with changes", async () => {
+    stubNetwork("proof");
+    await show(3);
+    const pages = screen.getByLabelText(/^Pages \(optional\)/);
+    for (const change of [
+      () => fireEvent.click(screen.getByRole("radio", { name: "As text" })),
+      () => fireEvent.change(pages, { target: { value: "2" } }),
+    ]) {
+      await press();
+      await screen.findByRole("button", { name: /^Download plan/ }, WAIT);
+      change();
+      expect(screen.queryByRole("button", { name: /^Download/ })).toBeNull();
+    }
+  });
+
   it("a page the PDF does not have is refused before anything uploads", async () => {
     const sent = stubNetwork("proof");
     await show(2);
@@ -255,7 +270,7 @@ describe("PDF to SVG through its panel", TEST, () => {
     await show(3);
     await press();
     const done = await card("2 SVG files are ready, in one ZIP.");
-    expect(done).toHaveTextContent(/Page 2 is only a picture in the PDF/);
+    expect(done).toHaveTextContent(/Page 2 is only a picture in its SVG file/);
     expect(done).toHaveTextContent(/Page 3 is not in the download\./);
     expect(done).toHaveTextContent(/too large for an SVG/);
   });
@@ -268,13 +283,15 @@ describe("PDF to SVG through its panel", TEST, () => {
         <PdfToSvgWorkerPanel tool={tool} />
       </InToolPage>,
     );
-    expect(
-      await screen.findByText(
-        "Our server cannot make SVG files right now. PDF to PNG still works, in your browser.",
-        {},
-        WAIT,
-      ),
-    ).toBeInTheDocument();
+    const png = await screen.findByRole(
+      "link",
+      { name: "PDF to PNG", hidden: true },
+      WAIT,
+    );
+    expect(png).toHaveAttribute("href", "/tools/pdf-to-png");
+    expect(png.parentElement).toHaveTextContent(
+      "Our server cannot make SVG files right now. PDF to PNG still works, in your browser.",
+    );
     expect(readyFileInput()).toBeNull();
   });
 });
@@ -298,10 +315,10 @@ describe("what the card says", () => {
 
   it("counts right for one page and for several", () => {
     expect(say({ pageCount: 1, made: [1], pictureOnly: [1] })[0]).toBe(
-      "This page is only a picture in the PDF, as a scan is. The SVG file holds that picture, with no lines or letters to change.",
+      "This page is only a picture in its SVG file, as a scan is. There are no lines or letters to change.",
     );
     expect(say({ pictureOnly: [1, 2] })[0]).toBe(
-      "Pages 1–2 are only pictures in the PDF, as a scan is. The SVG files hold those pictures, with no lines or letters to change.",
+      "Pages 1–2 are only pictures in their SVG files, as a scan is. There are no lines or letters to change.",
     );
   });
 

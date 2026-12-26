@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useId, useState } from "react";
 import { Download, PenLine, ShieldCheck, Timer } from "lucide-react";
 import {
@@ -181,7 +182,10 @@ function PdfToSvgRunArea({
                   checked={letters === choice}
                   // Guarded, never `disabled`: focus stays put mid-run (#46).
                   onChange={() => {
-                    if (!busy) setLetters(choice);
+                    if (busy) return;
+                    // A finished file was made with the other choice.
+                    setOutcome(null);
+                    setLetters(choice);
                   }}
                   aria-disabled={busy || undefined}
                   aria-describedby={`${id}-${choice}`}
@@ -205,8 +209,9 @@ function PdfToSvgRunArea({
             inputMode="text"
             value={pages}
             onChange={(event) => {
-              if (!busy)
-                setPages(event.target.value.slice(0, MAX_SVG_PAGES_TEXT));
+              if (busy) return;
+              setOutcome(null);
+              setPages(event.target.value.slice(0, MAX_SVG_PAGES_TEXT));
             }}
             maxLength={MAX_SVG_PAGES_TEXT}
             placeholder="e.g. 1-3, 8"
@@ -258,8 +263,14 @@ function PdfToSvgRunArea({
         }
         off={
           <p className="text-muted text-sm leading-relaxed">
-            Our server cannot make SVG files right now. PDF to PNG still works,
-            in your browser.
+            Our server cannot make SVG files right now.{" "}
+            <Link
+              href="/tools/pdf-to-png"
+              className="text-accent underline underline-offset-4"
+            >
+              PDF to PNG
+            </Link>{" "}
+            still works, in your browser.
           </p>
         }
       />
