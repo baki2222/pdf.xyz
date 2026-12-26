@@ -151,5 +151,7 @@ it("measures with the spacing the page gives each pair", () => {
 
 it("lays out what a visitor can type or paste", () => {
   const bell = String.fromCharCode(7);
+  // Words copied from a web page. The file would have hyphens for these.
+  expect(cleanText("co\u00adoperate self-made")).toBe("cooperate self-made");
   expect(cleanText(`a\r\nb\tc${bell}d \n\n`)).toBe("a\nb cd");
 });

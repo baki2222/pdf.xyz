@@ -129,6 +129,7 @@ function EditedText({
           fontWeight={!unicode && obj.bold ? 700 : 400}
           fontStyle={!unicode && obj.italic ? "italic" : "normal"}
           fill={obj.color}
+          opacity={obj.opacity}
           style={{ whiteSpace: "pre", fontKerning: "none" }}
         >
           {obj.text}

@@ -222,6 +222,8 @@ export interface TextEditObject extends Base, Boxed {
   /** Font size as displayed, viewer points. */
   size: number;
   color: string;
+  /** How opaque the page draws the line, 0 to 1. A paragraph has its own. */
+  opacity?: number;
   font: EditorFont;
   bold: boolean;
   italic: boolean;

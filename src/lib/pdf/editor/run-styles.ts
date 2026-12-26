@@ -28,6 +28,7 @@ export interface ReadStyledPage {
 
 const UNREADABLE: RunStyle = {
   color: null,
+  opacity: 1,
   font: "helvetica",
   bold: false,
   italic: false,
@@ -88,6 +89,7 @@ export async function openRunStyles(
       );
       const style: RunStyle = {
         color: d.color,
+        opacity: d.opacity,
         font: d.substitute.font,
         bold: d.substitute.bold,
         italic: d.substitute.italic,

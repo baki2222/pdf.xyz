@@ -80,12 +80,16 @@ const trimEnd = (text: string) => text.replace(/ +$/, "");
 export const firstPiece = (text: string): string =>
   trimEnd(text.split(PIECES, 1)[0] ?? "");
 
-/** What a visitor typed, as it is laid out and written. */
+/**
+ * What a visitor typed, as it is laid out and written. Words copied from a web
+ * page may have soft hyphens in them: a browser shows none, and the file would
+ * have a hyphen for each.
+ */
 export function cleanText(text: string): string {
   return text
     .replace(/\r\n?/g, "\n")
     .replace(/\t/g, " ")
-    .replace(/[\u0000-\u0009\u000b-\u001f]/g, "")
+    .replace(/[\u0000-\u0009\u000b-\u001f\u00ad]/g, "")
     .replace(/[ \n]+$/, "");
 }
 

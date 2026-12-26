@@ -159,7 +159,7 @@ export interface RunDescription {
    */
   span: [number, number] | null;
   visible: boolean;
-  /** Painted with an invisible render mode (an OCR text layer). */
+  /** Painted with an invisible render mode (an OCR text layer), or clear. */
   invisible: boolean;
   font: FontInfo | null;
   /** The font's name, for the "font substituted" note. */
@@ -174,6 +174,8 @@ export interface RunDescription {
   substitute: SubstituteStyle;
   /** `#rrggbb`, or null when the colour is not a device colour. */
   color: string | null;
+  /** How opaque the replacement is written: as the page draws the run, 0 to 1. */
+  opacity: number;
   /** In a Form XObject rather than the page's own stream. */
   inForm: boolean;
   /** A reason this run cannot be edited, or null. */
@@ -358,9 +360,15 @@ export function describeRun(
   const first = glyphs.find(written) ?? glyphs[0];
   const font = first?.show.font ?? null;
   const inForm = glyphs.some((g) => g.form !== null);
-  const invisible = all.length > 0 && glyphs.length === 0;
+  const opacity = first?.show.alpha ?? 1;
+  // New words in its place would be as clear as it is.
+  const clear = opacity === 0;
+  const invisible = clear || (all.length > 0 && glyphs.length === 0);
   let refusal: string | null = null;
-  if (invisible) {
+  if (clear) {
+    refusal =
+      "This text is fully transparent, so new words in its place could not be seen. It can't be edited as text.";
+  } else if (invisible) {
     refusal =
       "This text is an invisible layer (a scanned page's OCR text). The words you see are part of the page's picture, so they can't be edited as text.";
   } else if (glyphs.length === 0) {
@@ -385,6 +393,7 @@ export function describeRun(
     ownChars: [...codes.keys()].join(""),
     substitute: substituteFor(font),
     color: first ? first.show.fill.hex : null,
+    opacity,
     inForm,
     refusal,
   };

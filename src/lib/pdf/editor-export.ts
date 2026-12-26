@@ -56,7 +56,12 @@ import {
   type CommentObject,
   type MarkupMode,
 } from "./editor/comments";
-import { placeRuns, type PdfjsTextItem, type TextRun } from "./editor/runs";
+import {
+  placeRuns,
+  rewrittenBoxes,
+  type PdfjsTextItem,
+  type TextRun,
+} from "./editor/runs";
 import { markupOf, markupStroke } from "./editor/markup";
 import {
   layoutText,
@@ -452,7 +457,13 @@ async function applyTextAndRedactions(
   const boxes = list.filter((o): o is RedactObject => o.kind === "redact");
   if (edits.length === 0 && boxes.length === 0) return [];
   for (const e of edits) {
-    if (boxes.some((b) => b.page === e.page && rectsIntersect(b, e))) {
+    const rewritten = rewrittenBoxes(e);
+    if (
+      boxes.some(
+        (b) =>
+          b.page === e.page && rewritten.some((row) => rectsIntersect(b, row)),
+      )
+    ) {
       throw new PdfEngineError(
         `Text you edited on page ${e.page + 1} sits under a redaction box. Remove the edit or the box first.`,
       );

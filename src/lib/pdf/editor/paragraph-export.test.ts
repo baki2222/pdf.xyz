@@ -225,15 +225,78 @@ describe("on small pages", () => {
           id: "r",
           kind: "redact",
           page: 0,
+          // Its corner alone was enough until 2026-12-26, when it was the free
+          // room beside a short line.
           x: edit.x,
           y: edit.y,
-          width: 5,
-          height: 5,
+          width: edit.width,
+          height: edit.height,
           fill: "black",
         }),
       ).rejects.toThrow("sits under a redaction box");
     },
   );
+
+  describe("under a redaction box", () => {
+    const redact = (x: number, y: number, width: number) =>
+      ({
+        id: "r",
+        kind: "redact",
+        page: 0,
+        // 700 is the height of the page; from the top of a line to its foot.
+        ...{ x, y: 700 - y - 9, width, height: 11 },
+        fill: "black",
+      }) as const;
+    const words = async (bytes: Uint8Array) =>
+      (await runsOf(bytes))[0]!.map((r) => r.str).join(" ");
+
+    it("a line that was not changed is redacted, and the rest is written", async () => {
+      // Refused until 2026-12-26 with "Text you edited sits under a redaction
+      // box", which that line was not.
+      const bytes = await plainPage(TEXT);
+      const { edit, set } = await retypeEdit(bytes, "The garden", LONGER);
+      expect(set.layout.kept).toBeGreaterThan(0);
+      const out = await save(bytes, edit, redact(60, 620, 60));
+      const text = await words(out);
+      expect(text).not.toContain("The garden");
+      for (const line of set.layout.lines.slice(1))
+        expect(text).toContain(line);
+      // And its letters are in no stream of the file.
+      const { bytes: content } = await contentOf(out);
+      expect(Buffer.from(content).toString("latin1")).not.toContain(
+        Buffer.from("The garden").toString("hex"),
+      );
+    });
+
+    it("a line that went or that is new is refused, each by itself", async () => {
+      const bytes = await plainPage(TEXT);
+      const { edit, set, p } = await retypeEdit(bytes, "The garden", LONGER);
+      const { kept, lines } = set.layout;
+      expect(lines.length).toBeGreaterThan(p.lines.length);
+      for (let i = kept; i < lines.length; i++)
+        await expect(
+          save(bytes, edit, redact(62, 620 - 14 * i, 4)),
+          lines[i],
+        ).rejects.toThrow("sits under a redaction box");
+      const { edit: gone } = await retypeEdit(bytes, "The garden", () => "");
+      for (const i of [0, 1, 2])
+        await expect(
+          save(bytes, gone, redact(62, 620 - 14 * i, 4)),
+        ).rejects.toThrow("sits under a redaction box");
+    });
+
+    it("all of it counts while its lines are a guess", async () => {
+      const bytes = await plainPage(TEXT);
+      const { edit } = await retypeEdit(bytes, "The garden", LONGER);
+      const guess: TextEditObject = {
+        ...edit,
+        paragraph: { ...edit.paragraph!, face: { kind: "asking", label: "" } },
+      };
+      await expect(save(bytes, guess, redact(60, 620, 60))).rejects.toThrow(
+        "sits under a redaction box",
+      );
+    });
+  });
 
   it("refuses new lines past the edge of the page", async () => {
     const low = TEXT.map((text, i) => ({ text, y: 40 - 14 * i }));
@@ -430,7 +493,33 @@ describe("text that is seen through", () => {
     const items = (await runsOf(bytes))[0]!.map((r) => ({ ...r, height: 11 }));
     const [run] = placeRuns(0, items, frames[0]!);
     const line = textEditFromRun("l", run!, styles.style(0, run!), "New words");
+    // What the editor draws it with, so that the page looks as the file will.
+    expect(line.opacity).toBe(0.4);
     expect(await alphas(await save(bytes, line))).toEqual([0.4, 0.4, 0.4]);
+  });
+
+  it("is not offered by the line where nothing of it is seen", async () => {
+    // New words were drawn black on the page and written as clear as the old.
+    const styleOf = async (ca: number) => {
+      const bytes = await plainPage([], (p) => {
+        const { context } = p.doc;
+        drawRaw(p, rawLines(TEXT, { before: "/Clear gs" }), {
+          ExtGState: { Clear: context.register(context.obj({ ca })) },
+        });
+      });
+      const frames = await readExportFrames(bytes);
+      const [run] = placeRuns(0, (await runsOf(bytes))[0]!, frames[0]!);
+      return (await openRunStyles(bytes)).style(0, run!);
+    };
+    const clear = await styleOf(0);
+    expect(clear.invisible).toBe(true);
+    expect(clear.refusal).toMatch(/fully transparent/);
+    const pale = await styleOf(0.1);
+    expect([pale.invisible, pale.refusal, pale.opacity]).toEqual([
+      false,
+      null,
+      0.1,
+    ]);
   });
 });
 
