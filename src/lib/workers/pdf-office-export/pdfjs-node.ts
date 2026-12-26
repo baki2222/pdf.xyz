@@ -236,10 +236,75 @@ export async function openNodePdf(
     maxImageSize,
   });
   const doc = await awaitPdfjsDocument(loadingTask);
+  putPixelsInPlace(factoryOf(doc));
   return {
     pdfjs,
     doc,
     close: () => loadingTask.destroy().catch(() => {}),
+  };
+}
+
+/** The factory pdf.js draws `doc` with, main canvas and scratch ones alike. */
+function factoryOf(doc: NodePdfDocument): NodeCanvasFactory | undefined {
+  return (doc as unknown as { canvasFactory?: NodeCanvasFactory })
+    .canvasFactory;
+}
+
+/** What {@link putPixelsInPlace} needs of a context, beyond what callers do. */
+interface PutContext {
+  save(): void;
+  restore(): void;
+  setTransform(
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+  ): void;
+  putImageData(...args: unknown[]): void;
+}
+
+/** The factories {@link putPixelsInPlace} has already changed. */
+const inPlace = new WeakSet<NodeCanvasFactory>();
+
+/**
+ * Make every canvas `factory` creates put pixels where it is told to.
+ *
+ * The canvas standard says `putImageData` ignores the transform.
+ * `@napi-rs/canvas` 1.0.2 obeys it when they were read from the canvas just
+ * before, under that transform: put back under a scale of 2, they land twice
+ * as far out and twice as large. pdf.js does just that to turn a group grey,
+ * with the page's own transform set, so a grey soft mask was scaled and
+ * turned over a second time, and what it shows moved or was gone
+ * (2026-12-26).
+ *
+ * The context pdf.js is handed is changed, not the package: other code in the
+ * process may count on the package as it is. The methods are taken before
+ * pdf.js sees the context, because pdf.js replaces `save` and `restore` with
+ * ones that also act on a second canvas. Asked twice, it does nothing twice.
+ */
+function putPixelsInPlace(factory: NodeCanvasFactory | undefined): void {
+  if (!factory || inPlace.has(factory)) return;
+  inPlace.add(factory);
+  const create = factory.create.bind(factory);
+  factory.create = (width, height) => {
+    const made = create(width, height);
+    const context = made.context as unknown as PutContext;
+    const save = context.save.bind(context);
+    const restore = context.restore.bind(context);
+    const setTransform = context.setTransform.bind(context);
+    const put = context.putImageData.bind(context);
+    context.putImageData = (...args) => {
+      save();
+      setTransform(1, 0, 0, 1, 0, 0);
+      try {
+        put(...args);
+      } finally {
+        restore();
+      }
+    };
+    return made;
   };
 }
 
@@ -249,10 +314,10 @@ export async function openNodePdf(
  * which is the convenient direction for a defect to hide in.
  */
 export function canvasFactoryOf(doc: NodePdfDocument): NodeCanvasFactory {
-  const factory = (doc as unknown as { canvasFactory?: NodeCanvasFactory })
-    .canvasFactory;
+  const factory = factoryOf(doc);
   if (!factory || typeof factory.create !== "function")
     // For the log: the engine reports its own sentence for any throw here.
     throw new Error("pdf.js has no canvas factory here: nothing can be drawn");
+  putPixelsInPlace(factory);
   return factory;
 }

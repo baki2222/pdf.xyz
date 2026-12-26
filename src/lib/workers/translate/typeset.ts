@@ -214,8 +214,59 @@ class Writer {
  */
 const LT_STANDIN = String.fromCharCode(0xfdd0);
 
+/**
+ * The same for a tab INSIDE a line: what stands between two cells of a row
+ * (`flowPageText` joins them with it). The parser and HTML both close it up
+ * to one space, which printed "Deposit 6000" for a label and its amount, so
+ * it is kept through the parse and printed as {@link CELL_GAP}. It has a
+ * space either side so that bold text beside it still ends there.
+ */
+const TAB_STANDIN = String.fromCharCode(0xfdd1);
+/** Two em spaces: whitespace to every reader, and not closed up in HTML. */
+const CELL_GAP = String.fromCharCode(0x2003).repeat(2);
+/** A line's indentation and opening Markdown sign, whose tabs are the parser's. */
+const LINE_OPENING = /^\s*(?:(?:[-*+>]|#{1,6}|\d{1,9}[.)])\s+)?/;
+
+/** `text` with every tab between two words of a line kept through the parse. */
+function keepCellGaps(text: string): string {
+  if (!text.includes("\t")) return text;
+  return text
+    .split("\n")
+    .map((line) => {
+      // A Markdown table has its own cells, and its tabs are only padding.
+      if (!line.includes("\t") || line.trimStart().startsWith("|")) return line;
+      const opening = LINE_OPENING.exec(line)![0];
+      const cells = line
+        .slice(opening.length)
+        .split("\t")
+        .filter((cell) => cell.trim() !== "");
+      const kept = cells
+        .map((cell, i) => {
+          if (i === 0) return cell;
+          // Beside a bar a tab is padding too: a table without outer bars.
+          const bar =
+            cells[i - 1]!.trimEnd().endsWith("|") ||
+            cell.trimStart().startsWith("|");
+          return bar ? `\t${cell}` : ` ${TAB_STANDIN} ${cell}`;
+        })
+        .join("");
+      // The two spaces of a line break may stand after an empty last cell.
+      const end = line.endsWith("  ") && !kept.endsWith("  ") ? "  " : "";
+      return opening + kept + end;
+    })
+    .join("\n");
+}
+
 function restore(block: MarkdownBlock): MarkdownBlock {
-  const back = (t: string) => t.split(LT_STANDIN).join("<");
+  const gap = block.kind === "code" ? "    " : CELL_GAP;
+  const back = (t: string) =>
+    t
+      .split(LT_STANDIN)
+      .join("<")
+      .split(` ${TAB_STANDIN} `)
+      .join(gap)
+      .split(TAB_STANDIN)
+      .join(gap);
   switch (block.kind) {
     case "rule":
       return block;
@@ -232,8 +283,12 @@ function restore(block: MarkdownBlock): MarkdownBlock {
 
 function blocksOf(text: string): MarkdownBlock[] | null {
   try {
-    if (text.includes(LT_STANDIN)) return parseMarkdownBlocks(text);
-    return parseMarkdownBlocks(text.split("<").join(LT_STANDIN)).map(restore);
+    if (text.includes(LT_STANDIN) || text.includes(TAB_STANDIN))
+      return parseMarkdownBlocks(text, true);
+    return parseMarkdownBlocks(
+      keepCellGaps(text).split("<").join(LT_STANDIN),
+      true,
+    ).map(restore);
   } catch {
     return null;
   }
@@ -250,9 +305,11 @@ function blockHtml(block: MarkdownBlock, w: Writer): string {
       return `<p>${w.text(block.text)}</p>`;
     case "list-item": {
       const indent = `margin-inline-start: ${(block.depth + 1) * 1.2}em`;
+      // The number the text holds, never Markdown's count: `3. Mai` over
+      // `15. Juni` are two dates, and a clause's number is the clause.
       const marker = block.continued
         ? ""
-        : `<span class="mk">${w.text(block.ordered ? `${block.index ?? 1}.` : "•")}</span>`;
+        : `<span class="mk">${w.text(block.ordered ? (block.typed ?? `${block.index ?? 1}.`) : "•")}</span>`;
       return `<p class="li" style="${indent}">${marker}${w.text(block.text)}</p>`;
     }
     case "quote": {

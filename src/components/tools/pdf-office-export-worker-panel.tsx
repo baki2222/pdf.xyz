@@ -125,7 +125,7 @@ const EXPORT_COPY: Record<
   "pdf-to-powerpoint": {
     badge: "Pages to slides",
     summary:
-      "Our server reads each page and builds a real PPTX file: pictures where the page shows them, text in text boxes at their places, other drawing as pictures. A scanned page comes through as a picture; turn on OCR below to have its words in invisible text boxes over it.",
+      "Our server reads each page and builds a real PPTX file: pictures where the page shows them, text in text boxes at their places, many plain boxes and lines as shapes, other drawing as pictures. A scanned page comes through as a picture; turn on OCR below to have its words in invisible text boxes over it.",
     note: "Running this uses a private secure-server job. A scanned page comes through as a picture on its slide; with the OCR switch on, its words come too.",
     hint: "One or more PDFs",
   },

@@ -431,6 +431,22 @@ const gapCell = (r: number, k: number): [number, number, number, number] => {
 /** P88's ink reach: half the 0.75 stroke, plus half the 1 pt gap. */
 const GAP_INK = 0.375 + 0.5;
 
+/** P110's expense claim, two pairs of label and answer columns; N96's data. */
+const PAIRS = {
+  xs: [72, 180, 306, 414, 540],
+  ys: [524, 548, 572, 596],
+  form: [
+    ["Employee name", "", "Employee number", ""],
+    ["Department", "", "Manager", ""],
+    ["Date of trip", "", "Place", ""],
+  ],
+  data: [
+    ["Berlin", "3.6", "Hamburg", ""],
+    ["Munich", "", "Cologne", "1.1"],
+    ["Leipzig", "0.6", "Essen", ""],
+  ],
+} as const;
+
 /** Where each review-round case drew the cells it expects fields in. */
 export const PRINTED_CELLS_R: Record<
   string,
@@ -459,6 +475,7 @@ export const PRINTED_CELLS_R: Record<
       }),
     ),
     P89: cells(S5R.P89.xs, S5R.P89.ys, [1, 2], [0, 1], 0.75),
+    P110: cells(PAIRS.xs, PAIRS.ys, [0, 1, 2], [1, 3]),
   };
 })();
 
@@ -962,8 +979,47 @@ const TABLE_CASES_S5: readonly DetectCase[] = [
   },
 ];
 
-/** Slice S5's cases, then review round 1's. */
+const drawPairs = (rows: readonly (readonly string[])[]) =>
+  onePage(async (page) => {
+    grid(page, PAIRS.xs, PAIRS.ys);
+    for (const [r, row] of rows.entries())
+      for (const [k, s] of row.entries())
+        if (s) await text(page, s, PAIRS.xs[k]! + 4, PAIRS.ys[2 - r]! + 8);
+  });
+
+/** A label table of pairs of columns (2026-12-26). */
+const TABLE_PAIR_CASES: readonly DetectCase[] = [
+  {
+    id: "P110",
+    kind: "positive",
+    note: 'a Word-style expense claim of four columns, "Employee name | empty | Employee number | empty" and two rows like it: each empty cell a field, named by the label at its left',
+    build: () => drawPairs(PAIRS.form),
+    expect: PAIRS.form.flatMap((row, r) =>
+      [1, 3].map((k) => ({
+        rule: "table-cell" as const,
+        type: "text" as const,
+        label: row[k - 1]!,
+        page: 1,
+        box: cellField(...cellOf(PAIRS.xs, PAIRS.ys, r, k)),
+      })),
+    ),
+  },
+  {
+    id: "N96",
+    kind: "negative",
+    note: "the same grid holding towns and their figures, three figures missing: a gap in data is no blank to fill in, so no field",
+    build: () => drawPairs(PAIRS.data),
+    expect: "none",
+    decidedBy: "table-grid",
+    at: { page: 1, x: 350, y: 549 },
+    // With the grid off, the text on its rules decides next.
+    seamAlsoDisable: ["unlabelled", "no-clearance"],
+  },
+];
+
+/** Slice S5's cases, then review round 1's, then the pairs of columns. */
 export const TABLE_CASES: readonly DetectCase[] = [
   ...TABLE_CASES_S5,
   ...TABLE_REVIEW_CASES,
+  ...TABLE_PAIR_CASES,
 ];

@@ -28,6 +28,7 @@
  *  - `order_delivered` (4) always passes: the control's `failed` lost
  *    "order_delivered" and went red.
  */
+import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import { collapseLayoutPadding, type ExtractedPdfText } from "@/lib/pdf/text";
 import {
@@ -49,6 +50,7 @@ import { translateDeps } from "./native";
 import { composeReadingOrderExtractor } from "./reading-order";
 import {
   columnsSentInOrder,
+  columnsStandApart,
   probeTranslateReadingOrder,
   proofCorpusShortfall,
   provesTranslateReadingOrder,
@@ -112,6 +114,12 @@ describe("columnsSentInOrder — held equal to the suite's columnsReadInOrder", 
   it("the flow shape passes both", () => {
     expect(columnsReadInOrder(flowShape)).toBe(true);
     expect(columnsSentInOrder(flowShape.join("\n"), TWO_COLUMN)).toBe(true);
+  });
+
+  it("columnsStandApart needs the blank line Markdown needs", () => {
+    expect(columnsStandApart(flowShape.join("\n\n"), TWO_COLUMN)).toBe(true);
+    expect(columnsStandApart(flowShape.join("\n"), TWO_COLUMN)).toBe(false);
+    expect(columnsStandApart(oldShape.join("\n\n"), TWO_COLUMN)).toBe(false);
   });
 
   it("the old -layout shape fails both", () => {
@@ -239,6 +247,38 @@ describe("probeTranslateReadingOrder — the verdict", () => {
       columns: TWO_COLUMN,
     });
     expect(verdict).toEqual({ ok: false, failed: ["control"] });
+  });
+
+  it("columns delivered in order but with no blank line between them fail on that alone", async () => {
+    // The real job, then its file rewritten the way it was before 2026-12-27.
+    let joined = 0;
+    const verdict = await probeTranslateReadingOrder({
+      extract: composite(),
+      columns: TWO_COLUMN,
+      registry: (deps) => {
+        const real = createTranslateProcessor(deps);
+        return new ProcessorRegistry().register({
+          ...real,
+          process: async (input) => {
+            const result = await real.process(input);
+            if (!result.ok) return result;
+            const artifacts = await Promise.all(
+              result.artifacts.map(async (artifact) => {
+                const zip = await JSZip.loadAsync(artifact.bytes);
+                const text = await zip.file("translation.txt")!.async("string");
+                joined += text.split("\n\n").length - 1;
+                zip.file("translation.txt", text.replace(/\n\n/g, "\n"));
+                const bytes = await zip.generateAsync({ type: "uint8array" });
+                return { ...artifact, bytes };
+              }),
+            );
+            return { ...result, artifacts };
+          },
+        });
+      },
+    });
+    expect(joined).toBeGreaterThan(0);
+    expect(verdict).toEqual({ ok: false, failed: ["paragraphs_delivered"] });
   });
 
   it("a provider that is never called fails health (and order_sent)", async () => {

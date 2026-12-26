@@ -186,7 +186,6 @@ function catalogueCopy(): CopyEntry[] {
     const at = (where: string, text: string) =>
       out.push({ slug: tool.slug, where, text });
     at("name", tool.name);
-    if (tool.seoTitle) at("seoTitle", tool.seoTitle);
     at("tagline", tool.tagline);
     if (tool.cardSummary) at("cardSummary", cardSummary(tool));
     at("description", tool.description);
@@ -781,6 +780,15 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     // TRUE: stated with no hedge (the publish workflow ships the worker
     // image with the page).
     subject: /\bparagraph\b[^.]*\bone text box\b/i,
+    catalogueCopy: true,
+  },
+  pptxNativeShapes: {
+    // Added 2026-12-26 with the key. The sentences that promise shapes:
+    // "plain boxes, lines and circles … PowerPoint shapes", the words the
+    // page, tool facts and guide use.
+    // TRUE: stated with no hedge (the publish workflow ships the worker
+    // image with the page).
+    subject: /\bplain boxes, lines and circles\b[^.]*\bshapes\b/i,
     catalogueCopy: true,
   },
   translateZipPageHeadings: {

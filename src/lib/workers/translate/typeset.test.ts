@@ -11,6 +11,7 @@ import {
   translationHtml,
   typesetText,
 } from "./typeset";
+import { carriesTranslation } from "./pdf-render";
 
 const HOSTILE = [
   "Avant <script>alert(1)</script> après.",
@@ -166,5 +167,51 @@ describe("section headings equal the parts' page ranges", () => {
     });
     expect(html).not.toMatch(/<h2>/);
     expect(html).toContain("<p>Bonjour.</p>");
+  });
+});
+
+/**
+ * A list's number is part of the page: a date, a year, a clause. Markdown
+ * counts on from the first item, so until 2026-12-27 `3. Mai` over
+ * `15. Juni` printed 3. and 4. in the PDF, with nothing to say so, while the
+ * ZIP's text had them right.
+ */
+describe("a list item prints the number that was typed", () => {
+  const markers = (text: string) =>
+    [
+      ...translationHtml({
+        parts: [{ kind: "body", pages: [], text, chosen: null }],
+        target: "de",
+        sourceName: "a.pdf",
+      }).matchAll(/<span class="mk">([^<]*)<\/span>/g),
+    ].map((m) => m[1]);
+
+  it.each([
+    ["dates", "3. Mai 2024\n15. Juni 2024", ["3.", "15."]],
+    ["years", "1986. Start\n1990. Umzug", ["1986.", "1990."]],
+    ["clauses, two left out", "4. Preis\n7. Haftung", ["4.", "7."]],
+    ["the same day twice", "15. Juni\n15. Juni", ["15.", "15."]],
+    ["a leading zero and a bracket", "01) a\n02) b", ["01)", "02)"]],
+    ["in order", "1. a\n2. b\n- c", ["1.", "2.", "•"]],
+  ])("%s", (_, text, expected) => {
+    expect(markers(text)).toEqual(expected);
+  });
+
+  it("in a quote too, where the number is part of the quote's text", () => {
+    const input = {
+      parts: [
+        {
+          kind: "body" as const,
+          pages: [],
+          text: "> 2. a\n> 9. b",
+          chosen: null,
+        },
+      ],
+      target: "de" as const,
+      sourceName: "a.pdf",
+    };
+    expect(typesetText(input)).toContain("2. a");
+    expect(typesetText(input)).toContain("9. b");
+    expect(carriesTranslation(input, typesetText(input))).toBe(true);
   });
 });

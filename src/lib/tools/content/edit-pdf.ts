@@ -70,6 +70,11 @@ import {
  *    face from `fontPackUrl` (`loadPreviewFace` for the on-screen preview,
  *    the same cached bytes for the export); none of those requests carries
  *    document data.
+ *  - Find fields (audit edit-pdf#5, 2026-12-26) is `editor/find-fields.tsx`
+ *    over Create Fillable Forms' own finder: nothing is an object until Add,
+ *    which is one command (`addFound`), and a page with no text to read is
+ *    not searched (`no-text-layer`). Until then this page said "Edit PDF
+ *    does not look for the blanks on a form" and sent people to that tool.
  *  - Control names are the toolbar's (`TOOL_BUTTONS` in `editor/toolbar.tsx`:
  *    Select, Text, Image, Sign, Rectangle, Ellipse, Line, Arrow, Whiteout,
  *    Redact, Highlight, Underline, Strikethrough, Draw, Highlighter, Note,
@@ -121,7 +126,7 @@ const styleChoices = (() => {
   return `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
 })();
 
-/** Create Fillable Forms, named and linked from the flat-form use case. */
+/** Create Fillable Forms, named and linked for what Edit PDF's fields lack. */
 const CREATE_FORMS = getToolBySlug("create-forms");
 if (!CREATE_FORMS)
   throw new Error(
@@ -150,11 +155,11 @@ const content: ToolContent = {
     },
     {
       title: "Make a form others can fill in",
-      body: "Under Forms, drag out a text field, checkbox, dropdown, radio group or signature field and name it in the panel. They are saved as real form fields, so anyone can fill them in in a PDF reader; only a radio group's option names are written beside its buttons as page text. Field names and choices use the standard PDF alphabet, so Latin letters only.",
+      body: "Under Forms, drag out a text field, checkbox, dropdown, radio group or signature field and name it in the panel, or press “Find fields” and check what it suggests. They are saved as real form fields, so anyone can fill them in in a PDF reader; only a radio group's option names are written beside its buttons as page text. Field names and choices use the standard PDF alphabet, so Latin letters only.",
     },
     {
       title: "Turn a flat form into a fillable one",
-      body: `Edit PDF does not look for the blanks on a form; you drag each field out yourself. Instead, open ${CREATE_FORMS.name} and press “Find fields” for fields to check and add; nothing is added until you add it. It looks for blanks such as underscores, empty boxes and empty table cells. A scanned form, where each page is only a picture, is not searched, so place those fields by hand.`,
+      body: `Under Forms, press “Find fields” to have fields suggested for you to check: each one is outlined on the page and listed, already ticked. Untick what is wrong and add the rest; one Undo takes them all back. It looks for blanks such as underscores, empty boxes and empty table cells. A line labelled Signature is suggested as a signature field, so check that too. It can miss a blank or suggest a wrong one, so check each page. A page that is only a picture is not searched, so place its fields by hand. For character limits, list fields or sizes typed as numbers, use ${CREATE_FORMS.name}.`,
     },
     {
       title: "Link to a website or another page",

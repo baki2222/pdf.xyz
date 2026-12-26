@@ -282,20 +282,17 @@ export const MARKDOWN_SYNTAX: ReadonlySet<string> = new Set(
 );
 
 /**
- * A body's text with the three syntax-only SPANS removed — spans whose
- * letters or digits the typesetter replaces rather than prints:
+ * A body's text with the two syntax-only SPANS removed — spans whose letters
+ * or digits the typesetter replaces rather than prints:
  *
- * - an ordered-list number at the start of a line (`3.`, `12)`): the
- *   typesetter prints its own marker, renumbered from the list's start;
  * - a footnote label (`[^note]`): printed as its reference number;
  * - a code fence line (```` ```js ````): the fence and its info string.
  *
- * Everything else — a reference definition `[1]: 山田太郎` included — is
- * content the PDF must carry.
+ * Everything else — a reference definition `[1]: 山田太郎` and the number of a
+ * list item included — is content the PDF must carry.
  */
 export function markdownContent(text: string): string {
   return text
-    .replace(/^([ \t]*(?:>[ \t]*)*)\d{1,9}[.)](?=[ \t]|$)/gm, "$1")
     .replace(/\[\^[^\]\s]+\]/g, "")
     .replace(/^[ \t]*(?:`{3,}|~{3,}).*$/gm, "");
 }
