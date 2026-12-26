@@ -2,7 +2,7 @@
 // @native-canvas
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import banglaLines from "@/tests/fixtures/bangla-text/lines.json";
 import printed from "@/tests/fixtures/named-letters/lines.json";
 import { pageOf, says } from "@/tests/named-letters-page";
@@ -319,6 +319,17 @@ describe("spaces", () => {
     );
   });
 
+  it("a line that is one word of one cluster does not join the line above", async () => {
+    // pdf.js sees no new line before it, and none after it that is too late.
+    const one = "0 -24 Td /P BMC (k) Tj EMC";
+    expect(await textOf(line(`(mul) Tj ${one}`), undefined, KU)).toBe(
+      "মূল\nকু",
+    );
+    expect(await textOf(line(`(mul) Tj ${one} ${one}`), undefined, KU)).toBe(
+      "মূল\nকু\nকু",
+    );
+  });
+
   it("the cells of a table are two words, and letters set apart are one", async () => {
     // "mul" is 1.61 em wide: 0.7 em between the two, and 0.3.
     const cells = (dx: number) =>
@@ -351,7 +362,7 @@ describe("a line that is read from the right", () => {
     l.replace("Aviv) (Tel", "(Tel Aviv)").normalize("NFC");
 
   // Chrome draws the last letter first: "سلام" is given as m, a, l, s.
-  const ARABIC = { s: "س", L: "ل", a: "ا", M: "م", b: "ب", d: "َ" };
+  const ARABIC = { s: "س", L: "ل", a: "ا", M: "م", b: "ب", d: "َ", ",": "،" };
   const run = (inside: string) => `/ReversedChars BMC ${inside} EMC`;
   const arabic = (content: string) => textOf(line(content), undefined, ARABIC);
   // "سَلام": the first letter has a sign, and the file names the two together.
@@ -359,6 +370,18 @@ describe("a line that is read from the right", () => {
 
   it("a word with signs is put together from its end", async () => {
     expect(await arabic(run(marked))).toBe("سَلام");
+  });
+
+  it("also when a comma stands in it by itself", async () => {
+    // pdf.js calls a piece of signs alone one that runs to the right, and that
+    // left every letter of the line in the order it is drawn.
+    const piece = (letter: string) => `/P BMC (${letter}) Tj EMC`;
+    const inside = ["b", "a", "b", " ", ",", "M", "a", "L", "s"].map(piece);
+    expect(await arabic(run(inside.join(" ")))).toBe("سلام، باب");
+    // Beside one piece of letters it stays: "(Tel Aviv)" keeps its brackets.
+    expect(await arabic(run("/P BMC (bab) Tj EMC /P BMC (,) Tj EMC"))).toBe(
+      "باب،",
+    );
   });
 
   it("the space before a word on the page is after it in the text", async () => {
@@ -390,6 +413,39 @@ describe("a small file cannot make it do much work", () => {
       `ম${short}`,
     );
   });
+
+  it("many short pieces of text, on a page without marks, are each read once", async () => {
+    // How many items every walk over a list has before it, added up: the same
+    // number on a busy machine. (The page has one line drawn over and over.)
+    const walks = ["filter", "map", "flatMap", "forEach", "some"] as const;
+    const walked = async (pieces: number) => {
+      const content = "(mul) Tj 1 0 0 1 20 50 Tm ".repeat(pieces);
+      const bytes = await pageOf(`BT /F 1 Tf 20 50 Td ${content} ET`);
+      let items = 0;
+      const spies = walks.map((name) => {
+        const walk = Array.prototype[name] as (...a: unknown[]) => unknown;
+        return vi
+          .spyOn(Array.prototype, name as "filter")
+          .mockImplementation(function (this: unknown[], ...args: unknown[]) {
+            items += this.length;
+            return walk.apply(this, args) as never;
+          });
+      });
+      try {
+        const { text } = await extractPdfText(bytes, legacy);
+        expect(text.match(/মূল/g)).toHaveLength(pieces);
+      } finally {
+        for (const spy of spies) spy.mockRestore();
+      }
+      return items;
+    };
+    const few = await walked(100);
+    expect(few).toBeGreaterThan(100);
+    // Eight times the pieces, and not 64 times the work.
+    const ratio = (await walked(800)) / few;
+    expect(ratio).toBeGreaterThan(6);
+    expect(ratio).toBeLessThan(12);
+  }, 60_000);
 
   it("a page past its budget keeps pdf.js's text, and one within it does not", async () => {
     const letters = 2_000;

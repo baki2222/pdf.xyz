@@ -798,11 +798,25 @@ export async function redactPdfByRemoval(
       const k = `${v.page}\u0000${v.text}`;
       chosen.set(k, (chosen.get(k) ?? 0) + 1);
     }
+    /** Per page: how it read, and how it reads now. */
+    const compared = new Map<number, { had: Reading[]; has: Reading[] }>();
+    const readingsOn = (page: number) => {
+      let both = compared.get(page);
+      if (!both) {
+        const had = readingsOf(before.pages[page - 1]);
+        // In the order that was found before: what is left may not show it.
+        const has = readingsOf(after.pages[page - 1]).map((reading, by) => ({
+          ...reading,
+          drawnOrder: had[by]?.drawnOrder,
+        }));
+        compared.set(page, (both = { had, has }));
+      }
+      return both;
+    };
     for (const [k, n] of chosen) {
       const [pageText, text] = k.split("\u0000") as [string, string];
       const page = Number(pageText);
-      const had = readingsOf(before.pages[page - 1]);
-      const has = readingsOf(after.pages[page - 1]);
+      const { had, has } = readingsOn(page);
       const none = { text: "" };
       // The match, and each of its words: a box that took "Jane" and left
       // "Doe" beside it takes the match out of the text too (2026-12-24, a

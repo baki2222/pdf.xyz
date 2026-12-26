@@ -474,6 +474,32 @@ const UNNAMED = /[\u0000-\u0008\u000e-\u001f\u007f-\u009f\ufffd]/u;
 const MISPLACED =
   /(?:^|[^\p{L}\u093c\u09bc\u0a3c\u0abc\u0b3c\u103b-\u103e\u17c9\u17ca\u17cc\u17cd])[\u093f\u09bf\u09c7\u09c8\u0a3f\u0abf\u0b47\u0b48\u0bc6-\u0bc8\u0d46-\u0d48\u0dd9-\u0ddb\u1031\u17c1-\u17c3]/u;
 
+/** The words of `text` with such a sign where it cannot be read. */
+const misplacedIn = (text: string) =>
+  text
+    .replace(/\p{Cf}/gu, "")
+    .split(/\s+/u)
+    .filter((word) => MISPLACED.test(word));
+
+/** One of those signs with no letter after it: the end of a word. */
+const SIGN_LAST =
+  /[\u093f\u09bf\u09c7\u09c8\u0a3f\u0abf\u0b47\u0b48\u0bc6-\u0bc8\u0d46-\u0d48\u0dd9-\u0ddb\u1031\u17c1-\u17c3](?=[\s\p{P}\p{N}]|$)/gu;
+
+/**
+ * May the letters of a page that names none stand in the order they are drawn?
+ * There such a sign always has its letter after it, so one that ends a word, as
+ * in "আমি", is read after it. Word writes its PDFs that way, and "িমল", which is
+ * "মিল" as it is drawn, is a part of the name "বিমল" in them: until later on
+ * 2026-12-26 a search for the first took the second away.
+ */
+function maybeAsDrawn(text: string, guessed: ReadonlySet<number>): boolean {
+  if (misplacedIn(text).length > 0) return true;
+  for (const { index } of text.matchAll(SIGN_LAST))
+    // A gap after a sign is no end of a word.
+    if (!guessed.has(index + 1)) return false;
+  return true;
+}
+
 /** Adds what no reading of a page has a letter for to `unread`. */
 function countUnread(unread: Unread, page: number, text: string): void {
   const add = (to: UnreadLetters, count: number) => {
@@ -486,11 +512,7 @@ function countUnread(unread: Unread, page: number, text: string): void {
     ? (ch: string) => UNNAMED.test(ch) || PRIVATE.test(ch)
     : (ch: string) => UNNAMED.test(ch);
   add(unread.unnamed, [...text].filter(isShape).length);
-  const words = text
-    .replace(/\p{Cf}/gu, "")
-    .split(/\s+/u)
-    .filter((word) => MISPLACED.test(word));
-  add(unread.misplaced, words.length);
+  add(unread.misplaced, misplacedIn(text).length);
 }
 
 /** Between page text and each off-page text: no query or pattern crosses it. */
@@ -685,8 +707,7 @@ export async function readRedactText(
       placement[run.charBoxes ? "glyphs" : "estimated"]++;
     });
     if (text.trim().length === 0) pagesWithoutText.push(i + 1);
-    // Without a name for any of them, letters stand in the order drawn.
-    const drawnOrder = !named?.clusters.length;
+    const drawnOrder = !named?.clusters.length && maybeAsDrawn(text, guessed);
     /** The items in the order they are read, for the other readings. */
     const items = (named?.items ?? pageItems).map((item, k) => ({
       str: typeof item.str === "string" ? item.str : "",
@@ -732,12 +753,18 @@ export async function readRedactText(
     if (back) {
       let line: (typeof items)[] = [];
       const endLine = () => {
-        for (const run of line.reverse()) {
-          for (const item of run) sayItem(back, item);
-          // A space may stand at the wrong end of a number between two runs.
-          back.guessed.add(back.text.length);
-          say(back, " ", () => -1);
-        }
+        // A line without such a letter has one way to be read. Turned round too,
+        // "Doe" at one end and "Jane" of the next line were a "Doe Jane", and
+        // both lines were covered (2026-12-26).
+        if (!line.some((run) => run.some(({ str }) => LEFTWARD.test(str))))
+          for (const item of line.flat()) sayItem(back, item);
+        else
+          for (const run of line.reverse()) {
+            for (const item of run) sayItem(back, item);
+            // A space may stand at the wrong end of a number between two runs.
+            back.guessed.add(back.text.length);
+            say(back, " ", () => -1);
+          }
         say(back, "\n", () => -1);
         line = [];
       };

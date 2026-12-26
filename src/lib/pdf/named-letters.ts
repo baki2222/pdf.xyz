@@ -46,7 +46,8 @@ import type { TextItemLike } from "./text";
  *    counts no width for a mark, so it sees a gap after "মূ" where the next
  *    letter follows at once. A gap that is there stays a space;
  *  - a line end that pdf.js puts inside a line goes to the end of the line
- *    above. Between two words a space stays in its place;
+ *    above. Between two words a space stays in its place. Where it sees none
+ *    and the next piece is a line further, there is one;
  *  - pieces of a right-to-left run (`/ReversedChars`), which are drawn from
  *    left to right, are put in the order they are read.
  */
@@ -327,6 +328,9 @@ function spaceBefore(
  */
 const APART = 0.6;
 
+/** And this far below the last piece, in its own heights, is another line. */
+const NEW_LINE = 0.9;
+
 /** The letters of `text` as they are compared: no spaces, no joiners. */
 const lettersOf = (text: string) => [
   ...text.normalize("NFKC").replace(/[\s\p{Cf}]/gu, ""),
@@ -396,9 +400,12 @@ function spacesOf(piece: Piece): { all: Spaced[]; kept: Spaced[] } {
       char.is = at === undefined ? "unknown" : spaceBefore(all, at, to, gap);
     }
   }
+  // In one walk: a page without marks is one piece of all its strings.
+  const perString = strings.map((): typeof chars => []);
+  for (const char of chars) perString[char.n]!.push(char);
   const said = (keep: (is: (typeof chars)[number]["is"]) => boolean) =>
-    strings.map((_, n) => {
-      const own = chars.filter((char) => char.n === n && keep(char.is));
+    perString.map((letters, n) => {
+      const own = letters.filter((char) => keep(char.is));
       if (turned[n]) own.reverse();
       const guessed: number[] = [];
       let str = "";
@@ -668,20 +675,28 @@ function withLineEnds(
     const [before, after] = [seen[k - 1]!, seen[k]!];
     if (broken.has(before.i)) first = k - 1;
     const gap = between(before.end, after.first);
-    if (!(gap.y < 0.5 && Math.abs(gap.x) < NEAR)) {
-      first = k;
-      continue;
-    }
     const pieces = out.slice(before.i, after.i);
     const ends = pieces.some((item) => item.hasEOL);
     // A piece that is drawn again is before the last one, and so is the next
     // word of a line that goes to the left.
     const leftward = drawn[after.i]!.dir === "rtl";
+    const side = leftward ? "end" : "start";
+    if (!(gap.y < 0.5 && Math.abs(gap.x) < NEAR)) {
+      first = k;
+      // A line that is one such word: "কি" above "শ্রী" was "কিশ্রী".
+      if (
+        gap.y >= NEW_LINE &&
+        !ends &&
+        (before.shaped || after.shaped) &&
+        textBetween(pieces, out[after.i]!.str, side) === ""
+      )
+        pieces[0]!.hasEOL = true;
+      continue;
+    }
     if (!ends && (leftward ? Math.abs(gap.x) : gap.x) < APART) continue;
     if (!before.shaped && (ends || !after.shaped)) continue;
     for (const item of pieces) item.hasEOL = false;
     const next = out[after.i]!;
-    const side = leftward ? "end" : "start";
     if (!/\s/u.test(textBetween(pieces, next.str, side)))
       next.str = side === "end" ? `${next.str} ` : ` ${next.str}`;
     if (!ends || first === 0 || broken.has(seen[first]!.i)) continue;
@@ -726,11 +741,16 @@ function readOrder(
         // So does a space there: it is what parts this run from the one before.
         while (inside.length > 0 && strOf(drawn[inside[0]!]!).trim() === "")
           inside.shift();
-        const pieces = inside.every(
-          (i) =>
-            strOf(drawn[i]!).trim() === "" ||
-            (drawn[i]!.dir === "rtl" && drawn[i]!.hasEOL !== true),
-        );
+        const leftward = (i: number) => drawn[i]!.dir === "rtl";
+        // A comma by itself has no direction of its own. Beside one piece of
+        // letters it stays where it is: that may be the bracket of "(Tel Aviv)".
+        const several = inside.filter(leftward).length > 1;
+        const pieces = inside.every((i) => {
+          const str = strOf(drawn[i]!);
+          if (str.trim() === "") return true;
+          if (drawn[i]!.hasEOL === true) return false;
+          return leftward(i) || (several && !/[\p{L}\p{N}]/u.test(str));
+        });
         if (pieces) {
           const back = [...inside].reverse();
           inside.forEach((i, k) => {

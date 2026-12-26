@@ -437,6 +437,74 @@ describe("a word that is found however the file writes it", () => {
   });
 });
 
+/**
+ * What the search for a sign before its letter, and the one of each line from
+ * its other end, took with them until later on 2026-12-26.
+ */
+describe("a word that was not asked for stays", () => {
+  const line = (inside: string) => `BT /F 20 Tf 20 50 Td ${inside} ET`;
+
+  it("where the letters stand in the order they are read, as Word writes them", async () => {
+    // "বিমল মিল নামি": "মিল" as it is drawn is "িমল", and "বিমল" has that.
+    const more = { b: "ব", n: "ন", a: "া" };
+    const bytes = await pageOf(line("(biml mil nami) Tj"), undefined, more);
+    const index = await readRedactText(bytes, legacy);
+    const { matches } = findTextMatches(index, "মিল", EXACT);
+    expect(matches.map((m) => [m.before, m.text])).toEqual([["বিমল ", "মিল"]]);
+    // With the last word gone nothing tells the order any more, and "বিমল"
+    // must not pass for a "মিল" that stayed.
+    const both = [...matches, ...findTextMatches(index, "নামি", EXACT).matches];
+    const out = await redactPdfByRemoval(
+      bytes,
+      {
+        rects: both.flatMap((m) =>
+          m.rects.map((r) => ({ ...r, fromText: true })),
+        ),
+        fill: "white",
+        verify: both,
+        loadReader: legacy,
+      },
+      { decodeJpeg: null },
+    );
+    expect(out.verified).toBe(2);
+    expect((await extractPdfText(out.bytes, legacy)).text).toBe("বিমল");
+  });
+
+  it("in the page that Word itself saved", async () => {
+    const bytes = new Uint8Array(
+      readFileSync("src/tests/fixtures/bengali-lines/word.pdf"),
+    );
+    const [page] = (await readRedactText(bytes, legacy)).pages;
+    expect(page!.text).toContain("আমি");
+    expect(page!.drawnOrder).toBe(false);
+  });
+
+  it("but a sign after a space that is not drawn, or one word that begins with one, is an order as drawn", async () => {
+    const more = { k: "ক", b: "ব", r: "র" };
+    for (const text of [
+      // A gap after the sign, which is no end of a word.
+      "(ki) Tj 20 0 Td (br mul) Tj",
+      "(ki il kibr) Tj",
+    ]) {
+      const bytes = await pageOf(line(text), undefined, more);
+      const [page] = (await readRedactText(bytes, legacy)).pages;
+      expect(page!.drawnOrder, page!.text).toBe(true);
+    }
+  });
+
+  it("in lines of Latin on a page that has a word of Hebrew", async () => {
+    const more = { A: "א", B: "ב", C: "ג" };
+    const words = (last: string) =>
+      `BT /F 12 Tf 20 80 Td (Fred Doe) Tj 60 0 Td (says yes) Tj -60 -20 Td (they are) Tj 80 0 Td (Jane) Tj -80 -20 Td (${last}) Tj ET`;
+    const bytes = await pageOf(words("ABC"), undefined, more);
+    const index = await readRedactText(bytes, legacy);
+    // Health: the page is searched from the other end as well.
+    expect(index.pages[0]!.back).toBeDefined();
+    expect(findTextMatches(index, "Doe Jane", EXACT).matches).toEqual([]);
+    expect(findTextMatches(index, "yes they", EXACT).matches).toHaveLength(1);
+  });
+});
+
 describe("a file that names something else than it draws", () => {
   // Every cluster of the page says "ক".
   const lying = () =>
