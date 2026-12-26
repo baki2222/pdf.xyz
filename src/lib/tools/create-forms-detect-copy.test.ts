@@ -16,6 +16,10 @@
  * the Find fields summary, rendered by `summarize` for every page outcome
  * and count, singular and plural, and the panel's own sentences.
  *
+ * Since 2026-12-26 Edit PDF has the finder too (audit edit-pdf#5), with a
+ * panel and sentences of its own: every one it can show is rendered here as
+ * well ({@link editorRendered}).
+ *
  * Four properties, each run both ways (house rules 1 and 2):
  *  1. no over-claim: each banned shape catches one of {@link OVERCLAIMS},
  *     each over-claim is caught, and nothing served is;
@@ -43,7 +47,20 @@
  * passed; SCAN_REWORDINGS now holds every spelling it knows, both ways.
  */
 import { describe, expect, it } from "vitest";
-import { DETECTION_RULES, emptyCounts } from "@/lib/pdf/form-detect";
+import {
+  DETECTION_RULES,
+  EXCLUSION_RULES,
+  emptyCounts,
+} from "@/lib/pdf/form-detect";
+import {
+  FOUND_MISSES,
+  PAGES_CHANGED,
+  addWords,
+  foundWords,
+  rowWords,
+  type FoundField,
+} from "@/lib/pdf/editor/found-fields";
+import { sourcePages } from "@/lib/pdf/editor/pages";
 import type { DetectReport, PageOutcome } from "@/lib/pdf/form-detect-read";
 import {
   FIND_FIELDS_MISSES,
@@ -145,10 +162,58 @@ function rendered(): Said[] {
   return out;
 }
 
+/** One of each note a row of the editor's list can carry. */
+const EDITOR_ROW: FoundField = {
+  key: "1",
+  page: 0,
+  rect: { x: 0, y: 0, width: 1, height: 1 },
+  fieldType: "text",
+  label: "Name",
+  multiline: false,
+  notes: ["choice", "no-limit", "no-name"],
+};
+
+/** What Edit PDF's panel says: every outcome, every rule, one and two of each. */
+function editorRendered(): Said[] {
+  const out: Said[] = [];
+  const add = (source: string, text: string) => {
+    for (const s of sentences(text)) out.push({ source, text: s });
+  };
+  for (const n of [1, 2] as const) {
+    const report: DetectReport = {
+      ...everything(n),
+      excluded: EXCLUSION_RULES.flatMap(({ id }) =>
+        Array.from({ length: n }, () => ({
+          rule: id,
+          page: 1,
+          box: EDITOR_ROW.rect,
+        })),
+      ),
+    };
+    const pages = sourcePages(report.pages.length);
+    for (const found of [[], [EDITOR_ROW]])
+      for (const line of foundWords(report, pages, found))
+        add("editor summary", line);
+  }
+  add("editor panel", FOUND_MISSES);
+  add("editor panel", PAGES_CHANGED);
+  add("editor panel", rowWords(EDITOR_ROW));
+  add("editor panel", addWords(1));
+  return out;
+}
+
 /** Source files read whole (a banned shape in a comment counts too). */
-const corpus = () => [...createFormsCorpus(), ...rendered()];
+const corpus = () => [
+  ...createFormsCorpus(),
+  ...rendered(),
+  ...editorRendered(),
+];
 /** Source files read for what they can show (rule 2 judges claims, not code). */
-const shown = () => [...createFormsCorpus({ source: "shown" }), ...rendered()];
+const shown = () => [
+  ...createFormsCorpus({ source: "shown" }),
+  ...rendered(),
+  ...editorRendered(),
+];
 
 /* ------------------------------------------------------------------ *
  *  1. Over-claims
@@ -240,6 +305,11 @@ const NOT_A_CLAIM = [
   "Find fields",
   "Loading Find fields…",
   "Find fields didn't load.",
+  // The same in Edit PDF (2026-12-26): its panel's close button, and the
+  // button that searches again after the pages changed.
+  "Close Find fields",
+  "Find fields again",
+  "Press Find fields again.",
 ];
 
 const unchecked = (s: string) =>
@@ -363,6 +433,8 @@ describe(
         "create-forms-detect.tsx",
         "summary",
         "panel",
+        "editor summary",
+        "editor panel",
         "faq fill-forms",
       ])
         expect(sources.has(s), `source ${s}`).toBe(true);
@@ -423,6 +495,8 @@ describe(
         "content",
         "faq",
         "summary",
+        "editor summary",
+        "editor panel",
         "create-forms-detect.tsx",
       ])
         expect(
@@ -523,7 +597,7 @@ describe(
       expect(ocr.report.pages[0]!.outcome).toBe("found");
       const said = corpus().filter((s) => saysScansSkipped(s.text));
       // Health: the intro, the FAQ, the guide and the summary all say it.
-      for (const source of ["content", "summary"])
+      for (const source of ["content", "summary", "editor summary"])
         expect(
           said.some((s) => s.source === source),
           source,
@@ -567,6 +641,14 @@ describe(
           "1 line labelled as a signature was skipped: Edit PDF adds a signature field, and Sign PDF signs the PDF.",
         ),
       ).toBe(false);
+    });
+
+    it("the editor's summary has a sentence for all that can happen", () => {
+      // 14 kinds of line on 2026-12-26; "nothing found" takes one's place.
+      const lines = editorRendered().filter(
+        (s) => s.source === "editor summary",
+      );
+      expect(new Set(lines.map((s) => s.text)).size).toBeGreaterThan(24);
     });
 
     it("the summary's outcomes are the reader's whole union", () => {

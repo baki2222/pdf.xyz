@@ -1,0 +1,328 @@
+// @native-canvas
+import { describe, expect, it } from "vitest";
+import {
+  PDFDocument,
+  StandardFonts,
+  degrees,
+  type PDFFont,
+  type PDFPage,
+} from "pdf-lib";
+import { legacyPdfjs } from "@/tests/form-detect-fixtures";
+import { exportEditedPdf, readExportFrames } from "../editor-export";
+import { detectFormFields } from "../form-detect-read";
+import {
+  placedDrafts,
+  stillFree,
+  suggestionsFrom,
+  toFieldObjects,
+  turnsOf,
+} from "./found-fields";
+import { EMPTY_HISTORY, commit, redo, undo } from "./history";
+import { objectBounds, type EditorObject, type Rect } from "./model";
+import { displayFrames, sourcePages, type PageRef } from "./pages";
+
+/**
+ * Edit PDF's Find fields as one chain: a real file, a page list a visitor
+ * rearranged, the real reader, the editor's objects, the real export, and
+ * the widgets read back by pdf.js. Each printed line's place is written down
+ * from the drawing, never read from the finder. Two boundaries can each pass
+ * their own tests while the path through them puts every field on the wrong
+ * page.
+ */
+
+const SIZE = 12;
+interface Printed {
+  /** Points from the page's visible bottom-left, as drawn. */
+  x0: number;
+  x1: number;
+  y: number;
+}
+
+/** Labelled lines at `ys`, moved by (dx, dy) for a page whose box is inset. */
+function lines(
+  page: PDFPage,
+  font: PDFFont,
+  labels: string[],
+  ys: number[],
+  [dx, dy] = [0, 0],
+): Printed[] {
+  return labels.map((label, i) => {
+    const y = ys[i]!;
+    page.drawText(label, { x: 72 + dx, y: y + dy, size: SIZE, font });
+    const x0 = 72 + font.widthOfTextAtSize(label, SIZE) + 6;
+    page.drawLine({
+      start: { x: x0 + dx, y: y + dy },
+      end: { x: 400 + dx, y: y + dy },
+      thickness: 0.75,
+    });
+    return { x0, x1: 400, y };
+  });
+}
+
+/** Four forms: upright, saved sideways, cropped, and one to delete. */
+async function file() {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const upright = doc.addPage([612, 792]);
+  const a = lines(upright, font, ["Full name:", "Email:"], [650, 610]);
+  // Drawn upright and saved with a quarter turn: it shows sideways, until
+  // the visitor turns it back in the editor.
+  const sideways = doc.addPage([612, 792]);
+  sideways.setRotation(degrees(90));
+  const b = lines(
+    sideways,
+    font,
+    ["Street:", "Town:", "Phone:"],
+    [500, 460, 420],
+  );
+  const inset = doc.addPage([612, 792]);
+  inset.setCropBox(40, 30, 540, 700);
+  const c = lines(inset, font, ["Company:"], [300], [40, 30]);
+  const gone = doc.addPage([612, 792]);
+  lines(gone, font, ["Reference:"], [200]);
+  return { bytes: await doc.save(), a, b, c };
+}
+
+const S = sourcePages(4);
+/** Displayed: the inset page, a blank one, the sideways one put upright, the first. */
+const PAGES: PageRef[] = [
+  S[2]!,
+  { id: "blank", source: null, rotate: 0, size: { width: 595, height: 842 } },
+  { ...S[1]!, rotate: 270 },
+  S[0]!,
+];
+
+let n = 0;
+const newId = () => `f${++n}`;
+// One line of 14 pt text; no font is measured here.
+const boundsOf = (o: EditorObject): Rect => objectBounds(o, () => 16.8);
+
+async function find(
+  bytes: Uint8Array,
+  pages: PageRef[],
+  objects: EditorObject[] = [],
+) {
+  const frames = displayFrames(pages, await readExportFrames(bytes));
+  const report = await detectFormFields(bytes, {
+    loadReader: legacyPdfjs,
+    turn: turnsOf(pages),
+    drafts: placedDrafts(objects, pages, frames, boundsOf),
+  });
+  return { report, frames, list: suggestionsFrom(report, pages, frames) };
+}
+
+/** Every widget as a reader shows it: bottom-left points of the shown page. */
+async function widgets(bytes: Uint8Array) {
+  const pdfjs = (await legacyPdfjs()) as unknown as typeof import("pdfjs-dist");
+  const task = pdfjs.getDocument({ data: bytes.slice(), verbosity: 0 });
+  const doc = await task.promise;
+  const out: { x0: number; x1: number; y0: number; y1: number }[][] = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const page = await doc.getPage(i);
+    const vp = page.getViewport({ scale: 1 });
+    const own = (await page.getAnnotations()) as {
+      subtype: string;
+      rect: number[];
+    }[];
+    out.push(
+      own
+        .filter((w) => w.subtype === "Widget")
+        .map(({ rect: [l, b, r, t] }) => {
+          const [xa, ya] = vp.convertToViewportPoint(l!, b!) as number[];
+          const [xb, yb] = vp.convertToViewportPoint(r!, t!) as number[];
+          return {
+            x0: Math.min(xa!, xb!),
+            x1: Math.max(xa!, xb!),
+            y0: vp.height - Math.max(ya!, yb!),
+            y1: vp.height - Math.min(ya!, yb!),
+          };
+        })
+        .sort((p, q) => q.y0 - p.y0),
+    );
+  }
+  await task.destroy();
+  return out;
+}
+
+/** On its line: from its start to its end, and standing on it. */
+function onTheLine(
+  w: Awaited<ReturnType<typeof widgets>>[number],
+  p: Printed[],
+) {
+  expect(w).toHaveLength(p.length);
+  w.forEach((f, i) => {
+    const l = p[i]!;
+    expect(Math.abs(f.x0 - l.x0), "its left end").toBeLessThanOrEqual(6);
+    expect(Math.abs(f.x1 - l.x1), "its right end").toBeLessThanOrEqual(6);
+    expect(f.y0 - l.y, "it stands on the line").toBeGreaterThan(-4);
+    expect(f.y0 - l.y).toBeLessThan(4);
+    expect(f.y1 - f.y0).toBeGreaterThan(8);
+  });
+}
+
+describe("Find fields, from the file to the saved file", () => {
+  it("each field is on its printed line, on a page that was moved, turned or cropped", async () => {
+    const { bytes, a, b, c } = await file();
+    const { list } = await find(bytes, PAGES);
+    expect(list.map((f) => [f.page, f.label])).toEqual([
+      [0, "Company"],
+      [2, "Street"],
+      [2, "Town"],
+      [2, "Phone"],
+      [3, "Full name"],
+      [3, "Email"],
+    ]);
+    const out = await exportEditedPdf(
+      bytes,
+      toFieldObjects(list, [], newId),
+      undefined,
+      { pages: PAGES },
+    );
+    const [inset, blank, sideways, upright] = await widgets(out.bytes);
+    onTheLine(inset!, c);
+    expect(blank).toEqual([]);
+    onTheLine(sideways!, b);
+    onTheLine(upright!, a);
+  });
+
+  it("control: the same sideways page, not turned back, gives nothing", async () => {
+    const { bytes } = await file();
+    const { report, list } = await find(bytes, S);
+    expect(report.pages[1]!.outcome).toBe("turned-content");
+    expect(list.filter((f) => f.page === 1)).toEqual([]);
+  });
+
+  it("R1: finding changes nothing, and one undo takes all of them back", async () => {
+    const { bytes } = await file();
+    const before = { objects: [] as EditorObject[], history: EMPTY_HISTORY };
+    const copy = bytes.slice();
+    const { list } = await find(bytes, PAGES);
+    expect(bytes).toEqual(copy);
+    const fields = toFieldObjects(list, [], newId);
+    const added = commit(before.objects, before.history, {
+      label: "Add",
+      changes: fields.map((after, at) => ({
+        id: after.id,
+        before: null,
+        after,
+        at,
+      })),
+    });
+    expect(added.objects).toEqual(fields);
+    const back = undo(added.objects, added.history);
+    expect(back.objects).toEqual([]);
+    expect(back.history.past).toEqual([]);
+    expect(redo(back.objects, back.history).objects).toEqual(fields);
+  });
+});
+
+describe("R3: what is placed already is not suggested over", () => {
+  const text = (over: Partial<EditorObject>) =>
+    ({
+      id: "t",
+      kind: "text",
+      page: 0,
+      x: 145,
+      y: 792 - 650 - 14,
+      width: 90,
+      text: "Ada",
+      font: "helvetica",
+      size: 14,
+      bold: false,
+      italic: false,
+      underline: false,
+      align: "left",
+      color: "#000000",
+      lineHeight: 1.2,
+      ...over,
+    }) as unknown as EditorObject;
+
+  it("a typed answer hides its own line, and the next is still offered", async () => {
+    const { bytes } = await file();
+    const labels = async (o: EditorObject[]) =>
+      (await find(bytes, [S[0]!], o)).list.map((f) => f.label);
+    expect(await labels([])).toEqual(["Full name", "Email"]);
+    expect(await labels([text({})])).toEqual(["Email"]);
+    // Placed after the search: the same answer from the list on screen.
+    const { list } = await find(bytes, [S[0]!]);
+    expect(stillFree(list, [text({})], boundsOf).map((f) => f.label)).toEqual([
+      "Email",
+    ]);
+    // A frame drawn round the section is not an answer.
+    const frame = {
+      id: "s",
+      kind: "shape",
+      page: 0,
+      x: 60,
+      y: 100,
+      width: 400,
+      height: 120,
+    } as unknown as EditorObject;
+    expect(await labels([frame])).toEqual(["Full name", "Email"]);
+  });
+});
+
+describe("R2: the `turn` option of the reader", () => {
+  it.each([90, 180, 270] as const)(
+    "a page saved %i degrees round and turned back reads as the upright one",
+    async (r) => {
+      const make = async (turn: number) => {
+        const doc = await PDFDocument.create();
+        const font = await doc.embedFont(StandardFonts.Helvetica);
+        const page = doc.addPage([612, 792]);
+        page.setRotation(degrees(turn));
+        lines(page, font, ["Full name:", "Email:"], [650, 610]);
+        return doc.save();
+      };
+      const read = async (bytes: Uint8Array, turn?: 0 | 90 | 180 | 270) =>
+        (
+          await detectFormFields(bytes, {
+            loadReader: legacyPdfjs,
+            ...(turn === undefined ? {} : { turn: () => turn }),
+          })
+        ).pages[0]!;
+      const upright = await read(await make(0));
+      expect(upright.outcome).toBe("found");
+      const saved = await make(r);
+      expect(await read(saved, (360 - r) as 90 | 180 | 270)).toEqual(upright);
+      expect((await read(saved)).outcome).not.toBe("found");
+      expect(await read(saved)).toEqual(await read(saved, 0));
+    },
+  );
+
+  it("without it pdf.js is asked as before: no rotation is named", async () => {
+    const asked: object[] = [];
+    const spying = async () => {
+      const real = await legacyPdfjs();
+      return {
+        ...real,
+        OPS: real.OPS,
+        getDocument: (src: never) => {
+          const task = real.getDocument(src) as unknown as {
+            promise: Promise<{ getPage: (n: number) => Promise<unknown> }>;
+          };
+          void task.promise.then((doc) => {
+            const getPage = doc.getPage.bind(doc);
+            doc.getPage = async (i) => {
+              const page = (await getPage(i)) as {
+                getViewport: (v: object) => unknown;
+              };
+              const own = page.getViewport.bind(page);
+              page.getViewport = (v) => (asked.push(v), own(v));
+              return page;
+            };
+          });
+          return task;
+        },
+      } as unknown as Awaited<ReturnType<typeof legacyPdfjs>>;
+    };
+    const { bytes } = await file();
+    await detectFormFields(bytes, { loadReader: spying });
+    expect(asked.length).toBeGreaterThanOrEqual(4);
+    for (const v of asked) expect(v).not.toHaveProperty("rotation");
+    // Control: the spy sees it when it is asked for.
+    asked.length = 0;
+    await detectFormFields(bytes, { loadReader: spying, turn: () => 0 });
+    expect(asked.some((v) => "rotation" in v)).toBe(true);
+  });
+});

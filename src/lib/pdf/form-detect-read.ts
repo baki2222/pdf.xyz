@@ -105,6 +105,12 @@ export interface DetectOptions {
   /** Cards already in the builder, in the card frame. */
   drafts?: readonly Placement[];
   disable?: ReadonlySet<ExclusionRuleId>;
+  /**
+   * Edit PDF: the quarter turn a visitor gave this page (1-based, clockwise,
+   * added to its /Rotate). The page is then read as it shows now, and every
+   * result is in that frame. Without it the file's own /Rotate stands.
+   */
+  turn?: (page: number) => 0 | 90 | 180 | 270;
   /** pdf.js loader; tests pass the legacy build. */
   loadReader?: () => Promise<PdfjsLike>;
 }
@@ -447,7 +453,10 @@ export async function detectFormFields(
             : 1;
         // The builder's points are the PDF's default user space: undo
         // pdf.js's /UserUnit scaling of the viewport.
-        const viewport = page.getViewport({ scale: 1 / userUnit });
+        const viewport = page.getViewport({
+          scale: 1 / userUnit,
+          ...(o.turn ? { rotation: (page.rotate + o.turn(n)) % 360 } : {}),
+        });
         // Everything is classified in the card frame, the page as the
         // reader sees it (crop applied, /Rotate turned): "upright" and
         // "beside" then mean what they mean on screen, and a proposal

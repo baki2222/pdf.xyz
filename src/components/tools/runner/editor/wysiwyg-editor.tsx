@@ -1,6 +1,8 @@
 "use client";
 
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useId,
@@ -71,6 +73,7 @@ import {
   NUDGE_PT,
   type EditorFieldType,
   type EditorObject,
+  type FieldObject,
   type Handle,
   type LineObject,
   type NoteObject,
@@ -113,7 +116,8 @@ import {
   stickyPopupOrigin,
 } from "@/lib/pdf/editor/sticky";
 import { cn } from "@/lib/utils";
-import { ErrorNote, useAnnouncer } from "../runner-kit";
+import { lazyPart } from "../../lazy-part";
+import { ErrorNote, Spinner, useAnnouncer } from "../runner-kit";
 import { PagePreviewPlaceholder } from "../page-preview-placeholder";
 import { FileHeader } from "../single-pdf-runner";
 import type { LoadedPdf } from "../use-single-pdf";
@@ -126,6 +130,7 @@ import {
   type PendingImage,
   type Tool,
 } from "./editor-state";
+import type { Found } from "./find-fields";
 import { FindPanel, INITIAL_FIND, type FindState } from "./find-panel";
 import { useTextKit, type TextKit } from "./measure";
 import {
@@ -165,6 +170,13 @@ import {
  * in page points, and an export that writes those objects where they were
  * drawn (`@/lib/pdf/editor-export`). Nothing leaves the browser.
  */
+
+/** The panel and the finder, fetched on the press (`find-fields.tsx`). */
+const FindFields = lazy(
+  lazyPart(() =>
+    import("./find-fields").then((m) => ({ default: m.FindFields })),
+  ),
+);
 
 type Pt = { x: number; y: number };
 
@@ -596,6 +608,9 @@ export function WysiwygEditor({
   const stylesPromise = useRef<Promise<RunStyleReader> | null>(null);
   const [finding, setFinding] = useState(false);
   const [find, setFind] = useState<FindState>(INITIAL_FIND);
+  /** Find fields: its panel is open, and what it found. */
+  const [seeking, setSeeking] = useState(false);
+  const [found, setFound] = useState<Found | null>(null);
   const [runNotice, setRunNotice] = useState<string | null>(null);
   /** What Edit text picks up: a line, or a whole paragraph where it can. */
   const [unit, setUnit] = useState<TextUnit>("line");
@@ -1351,6 +1366,61 @@ export function WysiwygEditor({
       dispatch({ type: "commit", command: { label, changes }, say: label });
     },
     [dispatch],
+  );
+
+  /* --------------------------- found fields --------------------------- */
+
+  const toggleSeeking = useCallback(
+    (open: boolean) => {
+      setSeeking(open);
+      setFound(null);
+      // Its outlines are pressed with Select.
+      if (open) dispatch({ type: "tool", tool: "select" });
+      else
+        editorRoot.current
+          ?.querySelector<HTMLElement>("[data-find-fields-button]")
+          ?.focus({ preventScroll: true });
+    },
+    [dispatch],
+  );
+
+  /** The ticked suggestions become fields, as ONE undoable step. */
+  const addFound = useCallback(
+    (fields: FieldObject[]) => {
+      const n = `${fields.length} field${fields.length === 1 ? "" : "s"}`;
+      const at = stateRef.current.objects.length;
+      dispatch({
+        type: "commit",
+        command: {
+          label: `Add ${n}`,
+          changes: fields.map((after, i) => ({
+            id: after.id,
+            before: null,
+            after,
+            at: at + i,
+          })),
+        },
+        select: [],
+        say: `${n} added`,
+      });
+      toggleSeeking(false);
+    },
+    [dispatch, toggleSeeking],
+  );
+
+  /** Scroll the pages until `rect` can be seen, if it cannot be now. */
+  const reveal = useCallback(
+    ({ page, rect }: { page: number; rect: Rect }) => {
+      const el = viewport.current;
+      const slot = layout.slots[page];
+      if (!el || !slot) return;
+      const top = slot.top + rect.y * scale;
+      const seen = top - el.scrollTop;
+      // The panel stands over the lower half of a phone's page view.
+      if (seen < 0 || seen + rect.height * scale > el.clientHeight * 0.45)
+        el.scrollTo({ top: Math.max(0, top - el.clientHeight * 0.2) });
+    },
+    [layout, scale],
   );
 
   /* ------------------------------ pages ------------------------------ */
@@ -2538,11 +2608,41 @@ export function WysiwygEditor({
       onFit={fitNow}
       finding={finding}
       onFind={() => setFinding((f) => !f)}
+      seeking={seeking}
+      onFindFields={() => toggleSeeking(!seeking)}
       onPages={wide ? undefined : () => setPagesOpen((o) => !o)}
       pagesOpen={pagesOpen}
       lock={state.lock}
     />
   );
+
+  const findFields =
+    seeking && ready ? (
+      // Under another sheet it keeps its search and its ticks.
+      <div hidden={narrow && (pagesOpen || selection.length > 0)}>
+        <Suspense
+          fallback={
+            <p className="border-line bg-panel rounded-panel text-muted flex items-center gap-2 border p-3 text-xs">
+              <Spinner /> Loading Find fields…
+            </p>
+          }
+        >
+          <FindFields
+            bytes={pdf.bytes}
+            pages={pages}
+            frames={frames}
+            objects={state.objects}
+            boundsOf={boundsOf}
+            takenNames={takenNames}
+            found={found}
+            onFound={setFound}
+            onShow={reveal}
+            onAdd={addFound}
+            onClose={() => toggleSeeking(false)}
+          />
+        </Suspense>
+      </div>
+    ) : null;
 
   const pagesSheet =
     !wide && pagesOpen && ready ? (
@@ -2655,6 +2755,7 @@ export function WysiwygEditor({
 
         {!narrow && unitChoice}
         {!narrow && pagesSheet}
+        {!narrow && !wide && findFields}
 
         {!signing &&
           state.tool === "signature" &&
@@ -2856,6 +2957,19 @@ export function WysiwygEditor({
                     }
                     paragraphs={outlined[slot.index] ?? []}
                     onParagraphStart={startParagraph}
+                    outlines={
+                      found?.for === pages && (
+                        <found.Outlines
+                          found={found}
+                          page={slot.index}
+                          objects={state.objects}
+                          boundsOf={boundsOf}
+                          scale={scale}
+                          live={state.tool === "select"}
+                          onFound={setFound}
+                        />
+                      )
+                    }
                     findHits={
                       finding
                         ? matches.flatMap((m, i) => {
@@ -2930,11 +3044,15 @@ export function WysiwygEditor({
             )}
           </div>
 
-          <aside className="border-line bg-panel rounded-panel hidden h-fit border p-3 lg:block">
-            {/* One panel in the DOM at a time: two copies had two of every
-                control (and two "Link address" fields each taking focus). */}
-            {wide && panel}
-          </aside>
+          <div className="hidden h-fit min-w-0 flex-col gap-3 lg:flex">
+            {/* Beside the pages, so a row and its outline are seen at once. */}
+            {wide && findFields}
+            <aside className="border-line bg-panel rounded-panel border p-3">
+              {/* One panel in the DOM at a time: two copies had two of every
+                  control (and two "Link address" fields each taking focus). */}
+              {wide && panel}
+            </aside>
+          </div>
         </div>
 
         {!narrow && !wide && (
@@ -2960,6 +3078,7 @@ export function WysiwygEditor({
           className="sticky bottom-[calc(env(safe-area-inset-bottom)+var(--sf-bottom-inset,0px))] z-20 -mx-5 flex flex-col overflow-x-clip"
         >
           {pagesSheet}
+          {findFields}
           {selection.length > 0 && !pagesOpen && (
             <section
               ref={sheetRef}
@@ -3085,6 +3204,7 @@ function PageSheet({
   noText,
   paragraphs,
   onParagraphStart,
+  outlines,
   findHits,
   onRunActivate,
   previewNew,
@@ -3131,6 +3251,8 @@ function PageSheet({
   /** Edit text by the paragraph: those to outline. */
   paragraphs: ParagraphOutline[];
   onParagraphStart: (outline: ParagraphOutline) => void;
+  /** Find fields: this page's suggestions. */
+  outlines: ReactNode;
   /** How many text runs have been read on this page, or null (not read). */
   runsRead: number | null;
   findHits: { rect: Rect; current: boolean }[];
@@ -3336,6 +3458,7 @@ function PageSheet({
               </g>
             );
           })}
+          {outlines}
           {/* Over the edited words, whose cover would hide it. */}
           {findHits.map((h, i) => (
             <rect

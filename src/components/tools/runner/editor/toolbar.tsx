@@ -10,6 +10,7 @@ import {
   CircleDot,
   Files,
   FormInput,
+  ScanSearch,
   Link2,
   PenLine,
   SquareCheck,
@@ -231,6 +232,9 @@ export function lockedCommentHelp(): string {
   return `${list} are saved as comments, which this PDF's author allows, and the form fields on the page can be filled in. Then Apply & download: the author's restrictions stay in the downloaded file; the other tools need the owner password.`;
 }
 
+/** The button at the end of the Forms group (`find-fields.tsx`). */
+export const FIND_FIELDS_LABEL = "Find fields";
+
 /** Why every tool but Select is off on a restricted PDF (its tooltip). */
 export const LOCKED_TOOL_REASON =
   "Locked by the PDF's author: enter the owner password to use this tool";
@@ -244,8 +248,11 @@ function ToolButton({
   icon: Icon,
   showLabel = true,
   reason,
+  marker,
 }: {
   label: string;
+  /** Names the button for the code that gives it the focus back. */
+  marker?: { "data-find-fields-button": string };
   shortcut?: string;
   pressed?: boolean;
   disabled?: boolean;
@@ -258,6 +265,7 @@ function ToolButton({
   return (
     <button
       type="button"
+      {...marker}
       aria-label={showLabel ? undefined : label}
       aria-pressed={pressed}
       aria-keyshortcuts={shortcut}
@@ -275,8 +283,8 @@ function ToolButton({
       className={cn(
         "rounded-ctl inline-flex shrink-0 items-center transition aria-disabled:cursor-not-allowed aria-disabled:opacity-40",
         // Phone: icon over a tiny name. Wider: icon beside the name.
-        "h-11 w-14 flex-col justify-center gap-0.5 px-1.5 py-1 text-[10px] leading-none",
-        "sm:h-9 sm:w-auto sm:flex-row sm:gap-1.5 sm:px-2.5 sm:text-xs sm:font-medium",
+        "h-11 min-w-14 flex-col justify-center gap-0.5 px-0.5 py-1 text-[10px] leading-none",
+        "sm:h-9 sm:min-w-0 sm:flex-row sm:gap-1.5 sm:px-2.5 sm:text-xs sm:font-medium",
         pressed
           ? "bg-accent/15 text-accent ring-accent/40 ring-1"
           : "text-muted hover:bg-wash hover:text-fg",
@@ -385,6 +393,8 @@ export function EditorToolbar({
   onFit,
   finding,
   onFind,
+  seeking,
+  onFindFields,
   onPages,
   pagesOpen = false,
   lock = null,
@@ -396,6 +406,9 @@ export function EditorToolbar({
   lock?: EditorLock | null;
   finding: boolean;
   onFind: () => void;
+  /** Find fields' panel is open. */
+  seeking: boolean;
+  onFindFields: () => void;
   /** Phones: open the Pages sheet (wider screens have the rail). */
   onPages?: () => void;
   pagesOpen?: boolean;
@@ -441,6 +454,18 @@ export function EditorToolbar({
                 />
               );
             })}
+            {group.name === "Forms" && (
+              // An action on the whole file, not a tool: nothing to place.
+              <ToolButton
+                label={FIND_FIELDS_LABEL}
+                icon={ScanSearch}
+                pressed={seeking}
+                disabled={lock !== null}
+                reason={LOCKED_TOOL_REASON}
+                onClick={onFindFields}
+                marker={{ "data-find-fields-button": "" }}
+              />
+            )}
           </Group>
         </div>
       ))}
