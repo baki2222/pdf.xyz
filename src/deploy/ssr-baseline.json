@@ -15103,7 +15103,7 @@
     },
     "tools/pdf-to-powerpoint.html": {
       "title": "PDF to PPT (PPTX): Slides with Pictures and Text — pdf.xyz",
-      "description": "PDF to PPT, as a .pptx file: each page becomes a slide with its pictures in place, its text in text boxes, web links kept, and other drawing as pictures.",
+      "description": "PDF to PPT, as a .pptx file: each page becomes a slide with its pictures, text boxes and web links, and many plain boxes and lines as shapes.",
       "canonical": "https://pdf.xyz/tools/pdf-to-powerpoint",
       "robots": "index, follow",
       "h1": ["PDF to PowerPoint (PPTX)"],

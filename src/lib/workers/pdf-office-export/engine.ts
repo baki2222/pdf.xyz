@@ -858,20 +858,7 @@ async function renderWord(
   };
 }
 
-/**
- * The deck, inspected before anyone downloads it.
- *
- * Every deck this tool shipped until 2026-09-27 was refused by PowerPoint, and
- * both checks that passed it ran somewhere other than here: a unit test on
- * `main` and a deployment proof after the fact. This runs `./pptx-inspect` —
- * the same inspector the worker's start-up probe runs, which needs nothing the
- * image lacks — over the bytes about to be delivered, and requires one slide
- * per page and every picture the deck was planned with (each one a `p:pic`
- * whose blip resolves to an image part), since 2026-12-23 every link, and since
- * 2026-12-26 every drawn shape, line and background. A
- * pass is necessary, not sufficient: PowerPoint itself is the only instrument
- * for "it opens" (`scripts/prove-pptx-opens.ts`).
- */
+/** What a deck is counted for before it is delivered. */
 const DECK_PARTS = [
   "slides",
   "pictures",
@@ -882,6 +869,20 @@ const DECK_PARTS = [
 ] as const;
 type DeckPart = (typeof DECK_PARTS)[number];
 
+/**
+ * The deck, inspected before anyone downloads it.
+ *
+ * Every deck this tool shipped until 2026-09-27 was refused by PowerPoint, and
+ * both checks that passed it ran somewhere other than here: a unit test on
+ * `main` and a deployment proof after the fact. This runs `./pptx-inspect` —
+ * the same inspector the worker's start-up probe runs, which needs nothing the
+ * image lacks — over the bytes about to be delivered, and requires one slide
+ * per page and every picture the deck was planned with (each one a `p:pic`
+ * whose blip resolves to an image part), since 2026-12-23 every link, and since
+ * 2026-12-26 every drawn shape, line and background. A pass is necessary, not
+ * sufficient: PowerPoint itself is the only instrument for "it opens"
+ * (`scripts/prove-pptx-opens.ts`).
+ */
 async function undeliverablePptx(
   output: Uint8Array,
   planned: Record<DeckPart, number>,
