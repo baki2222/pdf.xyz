@@ -48,6 +48,9 @@ const PLAIN = new Uint8Array(
   readFileSync(path.join(RESTRICTED_FIXTURE_DIR, "grant-base.pdf")),
 );
 
+// No page is looked at here, so the browser build is not needed.
+vi.mock("pdfjs-dist", async () => import("pdfjs-dist/legacy/build/pdf.mjs"));
+
 beforeEach(async () => {
   await import("pdfjs-dist/legacy/build/pdf.mjs");
   const worker: unknown = await import(
