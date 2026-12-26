@@ -84,6 +84,7 @@ import {
   provesDocxTables,
   provesDocxTableWraps,
   provesDocxTextTables,
+  provesDocxParagraphLayout,
   provesDocxTextTablesLoose,
   provesDocxTypefaces,
   provesPptxCommonSlideSize,
@@ -331,6 +332,12 @@ export const PROVED_CAPABILITIES = defineProvers({
   // image's own extractor and page reader.
   docxTextTablesLoose: {
     prove: (env) => provesDocxTextTablesLoose(isolatedPdfOfficeExportDeps(env)),
+    parse: bool,
+  },
+  // 2026-12-26: a page of paragraphs that stand in different places, through
+  // the executor on the image's own extractor and page reader.
+  docxParagraphLayout: {
+    prove: (env) => provesDocxParagraphLayout(isolatedPdfOfficeExportDeps(env)),
     parse: bool,
   },
   // 2026-12-23: PDF to Excel and Extract Tables jobs read in a process of

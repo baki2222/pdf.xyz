@@ -6,14 +6,21 @@ import { fileInput, waitForHydration } from "./helpers";
 
 /**
  * PDF to Text on an ordinary Bangla PDF printed by Chromium, through the
- * served page: the .txt the browser is handed holds no NUL (U+0000), and
- * the panel says letters are missing (review of audit search-demand#10,
- * 2026-11-29). Before, pdf.js's NUL for each joined letter went into the
- * downloaded file, 17 of them in these three lines.
+ * served page: the .txt the browser is handed holds the three lines as they
+ * were printed.
+ *
+ * History: pdf.js's NUL for each joined letter went into the file, 17 of them
+ * (review of audit search-demand#10, 2026-11-29), and then they were dropped
+ * and the panel said that letters are missing. INVERTED 2026-12-26: the file
+ * says what they are, and that is read now. The note, for a PDF that does not
+ * say it, is held by pdf-to-text-bangla.test.tsx.
  */
 const FIXTURE = path.resolve(
   "src/tests/fixtures/bangla-text/chromium-noto-bengali.pdf",
 );
+const printed = JSON.parse(
+  readFileSync("src/tests/fixtures/bangla-text/lines.json", "utf8"),
+) as string[];
 const RESULT_MS = 30_000;
 const DOWNLOAD_MS = 15_000;
 
@@ -23,7 +30,7 @@ test.beforeEach(async ({ page }) => {
   }, CONSENT_STORAGE_KEY);
 });
 
-test("a Bangla PDF: the downloaded TXT has no NUL, and the panel says some letters could not be read", async ({
+test("a Bangla PDF: the downloaded TXT holds every line as it was printed, and nothing is called missing", async ({
   page,
 }, info) => {
   await page.goto("/tools/pdf-to-text");
@@ -38,11 +45,7 @@ test("a Bangla PDF: the downloaded TXT has no NUL, and the panel says some lette
   await expect(page.getByText("Text extracted", { exact: true })).toBeVisible({
     timeout: RESULT_MS,
   });
-  await expect(
-    page
-      .getByRole("status")
-      .filter({ hasText: "Some letters could not be read" }),
-  ).toBeVisible({ timeout: RESULT_MS });
+  await expect(page.getByText("Some letters could not be read")).toHaveCount(0);
   const [download] = await Promise.all([
     page.waitForEvent("download", { timeout: DOWNLOAD_MS }),
     page.getByRole("button", { name: /Download TXT/ }).click(),
@@ -50,10 +53,6 @@ test("a Bangla PDF: the downloaded TXT has no NUL, and the panel says some lette
   const file = info.outputPath("bangla.txt");
   await download.saveAs(file);
   const txt = readFileSync(file, "utf8");
-  // Health: Bengali script came through at all, so "no NUL" is not vacuous.
-  const bengali = new RegExp(
-    `[${String.fromCharCode(0x980)}-${String.fromCharCode(0x9ff)}]{3}`,
-  );
-  expect(txt).toMatch(bengali);
-  expect(txt.split(String.fromCharCode(0)).length - 1).toBe(0);
+  const lines = txt.normalize("NFC").split(/\r?\n/).filter(Boolean);
+  expect(lines).toEqual(printed.map((line) => line.normalize("NFC")));
 });

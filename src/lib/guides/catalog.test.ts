@@ -158,7 +158,12 @@ describe("the guides catalogue is structurally sound", () => {
     // reading a synthetic two-page statement; signature-guide.test.ts,
     // against the signature panel). Search-demand#2's per-size pages were
     // again NOT added (see above); its titles now name 2 MB instead.
-    expect(slugs.length).toBeLessThanOrEqual(70);
+    //
+    // 2026-12-23 (audit catalogue-missing-tools#6): "How to check if a signed
+    // PDF was changed" (70 -> 71), with Verify PDF Signatures. No guide is
+    // about a signature someone else made; copy.test.ts in
+    // lib/pdf/signature-check holds what it may not say.
+    expect(slugs.length).toBeLessThanOrEqual(71);
     for (const guide of guides) {
       expect(
         copyStrings(guide).length,

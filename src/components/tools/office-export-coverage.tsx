@@ -1,7 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { ImageOff, ScanText, Table2, Type, Wrench } from "lucide-react";
+import {
+  AlignLeft,
+  ImageOff,
+  ScanText,
+  Table2,
+  Type,
+  Wrench,
+} from "lucide-react";
 import type { Job } from "@/lib/jobs/types";
 import { LITTLE_TEXT_CHARS } from "@/lib/jobs/office-export-results";
 import { MAX_DOCX_PICTURES } from "@/lib/workers/pdf-office-export/picture-limits";
@@ -112,6 +119,10 @@ export function OfficeExportCoverageNotice({
   // thing the worker drops. Without this line the page's "set in a font
   // that comes with Windows or Office" would be false of that download.
   const typefaceless = word && report.typefacesDroppedForSize === true;
+  // Word, since 2026-12-26: the paragraphs' places left out for the same
+  // reason, now the first thing to go. Without this line the page's margins,
+  // indents and alignment would be false of that download.
+  const unplaced = word && report.placementDroppedForSize === true;
   if (
     missing <= 0 &&
     little <= 0 &&
@@ -120,7 +131,8 @@ export function OfficeExportCoverageNotice({
     !rebuilt &&
     unformatted <= 0 &&
     tabbed <= 0 &&
-    !typefaceless
+    !typefaceless &&
+    !unplaced
   )
     return null;
   const pictures =
@@ -190,6 +202,15 @@ export function OfficeExportCoverageNotice({
             colour changes partway through, say, or text drawn turned, right to
             left, or over other text) and left it plain rather than guess. All
             of the text is there.
+          </span>
+        </p>
+      )}
+      {unplaced && (
+        <p className="flex items-start gap-2">
+          <AlignLeft className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>
+            This document was too large to keep each paragraph&apos;s place;
+            they all start at the left margin. All of the text is there.
           </span>
         </p>
       )}

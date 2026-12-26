@@ -39,7 +39,7 @@ afterAll(() => restore());
 
 async function runsOf(bytes: Uint8Array): Promise<TextRun[]> {
   const { pages } = await extractPdfTextItems(bytes, legacy);
-  const items = pages[0]!.map((item) => ({
+  const items = pages[0]!.drawn.map((item) => ({
     str: String(item.str ?? ""),
     transform: item.transform as number[],
     width: item.width as number,

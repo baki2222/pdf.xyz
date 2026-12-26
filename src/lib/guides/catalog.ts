@@ -432,6 +432,7 @@ import {
   DEFAULT_HTML_RENDER_OPTIONS,
   HTML_MARGINS,
 } from "@/lib/jobs/html-render-options";
+import { OUTCOME_LABEL as SIGNATURE_OUTCOME } from "@/lib/pdf/signature-check/copy";
 import { STATEMENT_TEXT_CELLS } from "./statement-cells";
 import type { Guide } from "./types";
 
@@ -440,6 +441,10 @@ import type { Guide } from "./types";
  * "five ways to make a signature", counting the typed signature once per font
  * style and naming a "print-and-scan style" the runner does not have.
  */
+/** Verify PDF Signatures' answers, as its cards word them. */
+const signatureAnswers = new Intl.ListFormat("en", {
+  type: "disjunction",
+}).format(Object.values(SIGNATURE_OUTCOME).map((label) => `“${label}”`));
 const signatureWays = countWord(SIGNATURE_SOURCES.length);
 /** Sign PDF's ink swatches, as the panel names them (audit sign-pdf#2). */
 const signatureInks = new Intl.ListFormat("en", { type: "disjunction" }).format(
@@ -607,7 +612,8 @@ const BANGLA_PDF_SENTENCE = pairGetsReflowedPdf()
  * reads 116: vowel signs in drawn order or lost, parts of joined letters
  * lost, and stray spaces inside words (19 of 27 words wrong). Hence "may
  * not be exact" and "some PDF viewers". `bangla-guides.test.ts` re-reads the
- * fixture and turns red the day pdf.js gets it right, and holds the fixture
+ * fixture and turns red the day pdf.js gets it right by itself (pdf.xyz's own
+ * tools read the /ActualText since 2026-12-26; other viewers need not), and holds the fixture
  * to an age limit, so this caveat is not left standing.
  */
 const BANGLA_PDF_COPY_SENTENCE = pairGetsReflowedPdf()
@@ -1396,7 +1402,7 @@ export const guides: Guide[] = [
       "turn a pdf into word",
     ],
     intro: [
-      "To convert a PDF into an editable Word document, open the PDF to Word tool, upload your PDF, and download the result as a DOCX file. The conversion carries the PDF's selectable text into Word as paragraphs in reading order, each word keeping its bold, italics, size and colour where they can be matched and set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's where its kind can be told, so you edit the words instead of retyping them — the page layout is not rebuilt. The letters of a table too wide for the Word page can come out smaller.",
+      "To convert a PDF into an editable Word document, open the PDF to Word tool, upload your PDF, and download the result as a DOCX file. The conversion carries the PDF's selectable text into Word as paragraphs in reading order, each word keeping its bold, italics, size and colour where they can be matched and set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's where its kind can be told, so you edit the words instead of retyping them. Paragraphs keep their indents and alignment where they can be measured. The letters of a table too wide for the Word page can come out smaller.",
       `PDF to Word is a server tool: your PDF travels over an encrypted connection to a secure server, and our server deletes the input when the job finishes. The download link stops working after ${DEFAULT_RETENTION.outputTtlMinutes} minutes, and stored copies are erased by a daily storage rule.`,
       `There is no account to create. Pick a PDF up to ${ceilingMb("pdf-to-word")} MB, let our server convert it, and save the DOCX before the link expires.`,
     ],
@@ -1467,11 +1473,11 @@ export const guides: Guide[] = [
       },
       {
         question: "Will the Word document look like my original PDF?",
-        answer: `Partly. It holds the PDF's words and pictures and each word's bold, italics, size and colour where they can be matched, in standard Office fonts, not its layout. ${PDF_TO_WORD_KEEPS} If your PDF is a scanned image rather than typed text, tick “${WORD_OCR_LABEL}” so there is recognised text to convert.`,
+        answer: `Partly. It holds the PDF's words and pictures and each word's bold, italics, size and colour where they can be matched, in standard Office fonts. ${PDF_TO_WORD_KEEPS} If your PDF is a scanned image rather than typed text, tick “${WORD_OCR_LABEL}” so there is recognised text to convert.`,
       },
     ],
     published: "2026-09-17",
-    updated: "2026-12-23",
+    updated: "2026-12-26",
   },
   {
     slug: "how-to-convert-jpg-to-pdf",
@@ -1833,7 +1839,7 @@ export const guides: Guide[] = [
         id: "changing-existing-text",
         heading: "Changing the text that is already there",
         body: [
-          `To fix a line or a paragraph, use Edit text. To rework the whole document, convert the file with ${nameOf("pdf-to-word")}: it exports the PDF's selectable text as an editable Word document, in reading order, each word keeping its bold, italics, size and colour where our reader matches it, with each picture between the paragraphs. The page layout is not recreated, words are set in standard Office fonts, and only a table with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look. The letters of a table too wide for the Word page can come out smaller.`,
+          `To fix a line or a paragraph, use Edit text. To rework the whole document, convert the file with ${nameOf("pdf-to-word")}: it exports the PDF's selectable text as an editable Word document, in reading order, each word keeping its bold, italics, size and colour where our reader matches it, with each picture between the paragraphs. Drawn lines, shading and columns side by side are not recreated, words are set in standard Office fonts, and only a table with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look. The letters of a table too wide for the Word page can come out smaller.`,
         ],
       },
       {
@@ -5119,7 +5125,7 @@ export const guides: Guide[] = [
       "copy bangla text from pdf",
     ],
     intro: [
-      `To get the text out of a Bangla PDF, first check what kind of PDF it is: open it in a PDF viewer, select a few words and paste them somewhere. If they paste as Bangla letters, the text is stored in the file, and ${nameOf("pdf-to-text")} can save it as a .txt file in your browser, but read the result: with Bangla, vowel signs often come out in the wrong order and joined letters can go missing, and then making the pages pictures and reading them with OCR works better. If nothing can be selected, the pages are scans, and ${nameOf("ocr-pdf")} reads the letters with ${BANGLA_SCAN_PACK.label} OCR. If they paste as Latin letters, the PDF uses an older Bangla font, and the last section of this guide is for you.`,
+      `To get the text out of a Bangla PDF, first check what kind of PDF it is: open it in a PDF viewer, select a few words and paste them somewhere. If they paste as Bangla letters, the text is stored in the file, and ${nameOf("pdf-to-text")} can save it as a .txt file in your browser. A PDF saved from Chrome says what its joined letters are, and they come out as you read them. Other PDFs may not, so read the result: vowel signs can come out in the wrong order and joined letters can go missing, and then making the pages pictures and reading them with OCR works better. If nothing can be selected, the pages are scans, and ${nameOf("ocr-pdf")} reads the letters with ${BANGLA_SCAN_PACK.label} OCR. If they paste as Latin letters, the PDF uses an older Bangla font, and the last section of this guide is for you.`,
       `${nameOf("pdf-to-text")} reads the PDF in your browser tab, so the file stays on your device. ${nameOf("ocr-pdf")} runs on our secure server rather than in your browser, because the recognition engine does: the file travels over an encrypted connection and is deleted when the job ends.`,
     ],
     steps: [
@@ -5135,7 +5141,7 @@ export const guides: Guide[] = [
         heading: "When the Bangla words can be selected",
         body: [
           `${nameOf("pdf-to-text")} takes out the text the PDF stores, in your browser, and saves it as a UTF-8 .txt file. It has no settings. A line break is made where the text drops down the page, and pages are separated by a blank line; fonts, pictures and table lines are left behind.`,
-          `With Bangla, read the preview before you download. Many Bangla PDFs, including ones saved from a web browser, store letters in the order they are drawn rather than the order they are read, so a vowel sign can come out in the wrong order, before or after the wrong letter, and a joined letter can come out missing. When the PDF has no letter stored for a mark, the result says some letters could not be read. If the text is jumbled, make the pages pictures and read them with OCR, as the last section describes; the OCR text is in reading order, though a small mark can still be dropped.`,
+          `With Bangla, read the preview before you download. A PDF stores letters as shapes in the order they are drawn, which is not always the order they are read. Chrome also writes down what each joined letter is, and then the text comes out in reading order. When a PDF does not say it, a vowel sign can come out in the wrong order, before or after the wrong letter, and a joined letter can come out missing. When the PDF has no letter stored for a mark, the result says some letters could not be read. If the text is jumbled, make the pages pictures and read them with OCR, as the last section describes; the OCR text is in reading order, though a small mark can still be dropped.`,
           `If a page or two give nothing, a note names them: those pages are scans inside an otherwise typed PDF, and ${nameOf("ocr-pdf")} can read them.`,
           "To see the Bangla in the .txt file, open it in an editor such as Notepad or TextEdit. If the letters show as empty boxes, no Bengali font is installed on that computer. The boxes come from the missing font, and they say nothing about whether the letters came out in the right order.",
         ],
@@ -5178,7 +5184,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-11-29",
-    updated: "2026-11-29",
+    updated: "2026-12-26",
   },
   {
     slug: "how-to-convert-excel-to-pdf",
@@ -7318,6 +7324,7 @@ export const guides: Guide[] = [
         body: [
           `${nameOf("sign-pdf")} makes a visual electronic signature: your drawn, typed or pictured signature placed on the page, with no certificate, no digital ID and no seal that shows later changes.`,
           "If a form or an organisation asks for a certificate-based digital signature, this does not make one.",
+          `If someone sent you a PDF with a certificate-based signature, ${nameOf("verify-pdf-signatures")} shows whether it was changed after signing.`,
           `When someone else needs to sign, ${nameOf("request-signatures")} prepares the PDF with a named field for each signer, for you to send yourself.`,
         ],
       },
@@ -7349,6 +7356,81 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-12-06",
-    updated: "2026-12-22",
+    updated: "2026-12-23",
+  },
+  // Added 2026-12-23 with Verify PDF Signatures. It never says that a check
+  // shows who signed: the tool cannot know (signature-check/copy.ts).
+  {
+    slug: "how-to-check-if-a-signed-pdf-was-changed",
+    title: "How to check if a signed PDF was changed",
+    description:
+      "Open a digitally signed PDF in your browser to see if it was changed after signing, what the name in the certificate means, and what to ask next.",
+    tools: ["verify-pdf-signatures", "compare-pdf"],
+    keywords: [
+      "check if a signed pdf was changed",
+      "verify a digital signature in a pdf",
+      "pdf signature could not be verified",
+      "is this pdf signature real",
+      "check a signed contract",
+    ],
+    intro: [
+      `To check a signed PDF, open ${nameOf("verify-pdf-signatures")} and drop the file on the box. Each digital signature gets its own answer: ${signatureAnswers}. The reason is written under it.`,
+      "The check happens in your browser tab, and the PDF is not sent to pdf.xyz.",
+      "This works for digital signatures, the kind made with a certificate. A picture of a signature is only part of the page, and nothing can be checked about it.",
+    ],
+    steps: [
+      `Open the ${nameOf("verify-pdf-signatures")} tool and drop the signed PDF on the box, or click it to pick the file. Use the file you were sent, not a printed or scanned copy.`,
+      "If the PDF needs a password to open, type it in the field that appears.",
+      "Read the answer on each card, and the reason under it.",
+      `If the answer is “${SIGNATURE_OUTCOME.added}”, press “Save the signed version”. You get the PDF without what stands after the signed part.`,
+      `Compare the two files with ${nameOf("compare-pdf")} and press “Overlay pages”, or open them side by side. The list of text changes does not show an added stamp, a comment or a filled-in field.`,
+      "Check the name another way: ask the signer on a phone number or address you already have.",
+    ],
+    sections: [
+      {
+        id: "what-the-answers-mean",
+        heading: "What the four answers mean",
+        body: [
+          `“${SIGNATURE_OUTCOME.intact}” means that the signature covers every byte of the file except itself, and that none of those bytes has changed. No signature can cover itself, so the tool does not speak for that one place, or for what a page shows from it.`,
+          `“${SIGNATURE_OUTCOME.added}” means that the signed part is still in the file unchanged, but the file goes on after it. This is usual when a second person signs, and some signing programs add certificates or a timestamp after signing. It can also be a comment, or a new price over the old one, and the tool does not guess which. The pages you see now may differ from what was signed, so save the signed version and compare the two.`,
+          `“${SIGNATURE_OUTCOME.changed}” means that the signature does not fit the file. Something is different from what was signed, the file was saved again as a new one, or something was put in front of it. Ask for the file as it was signed.`,
+          `“${SIGNATURE_OUTCOME.unchecked}” means that the tool cannot give an answer it is sure of. It is neither good news nor bad news. The card says why. Many older PDFs get it because they were signed with SHA-1, which is too weak today.`,
+        ],
+      },
+      {
+        id: "the-name-is-not-proof",
+        heading: "The name is not proof",
+        body: [
+          "A certificate is a small file with a name in it, and anyone can make one with any name. The first answer only tells you that the signed part is as it was. It does not tell you that the name is true.",
+          "To find out who signed, ask the person, on a number or address you had before the file arrived. You can also open the PDF in Adobe Acrobat Reader, which compares the company that issued the certificate with a list of trusted issuers.",
+          "Neither step is done here. Asking the issuer whether a certificate was cancelled would tell it that somebody is checking this signer's certificate. So this tool does not ask, and sends nothing about the file or the signature.",
+        ],
+      },
+      {
+        id: "keep-the-signed-file",
+        heading: "Keep the signed file as it is",
+        body: [
+          "Most changes to a signed PDF end its signature: compressing it, merging it or converting it writes a new file. Keep the file you were sent, and make changes in a copy.",
+        ],
+      },
+    ],
+    faq: [
+      {
+        question: "Why does another program give a different answer?",
+        answer:
+          "Programs answer different questions. Some say that a signature is good when the signed part is intact, even if more was saved into the file later. This tool says when there is more in the file than what was signed. Acrobat also looks at who issued the certificate.",
+      },
+      {
+        question: "The PDF looks signed, but the tool finds no signature. Why?",
+        answer:
+          "What you see is probably a picture, or the file was printed or saved again by a program that dropped the signature. Ask for the original file.",
+      },
+      {
+        question: "How large can the PDF be?",
+        answer: `Up to ${ceilingMb("verify-pdf-signatures")} MB.`,
+      },
+    ],
+    published: "2026-12-23",
+    updated: "2026-12-26",
   },
 ];

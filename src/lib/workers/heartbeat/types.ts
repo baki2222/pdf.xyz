@@ -760,6 +760,19 @@ export interface HeartbeatCapabilities {
    */
   readonly docxTextTablesLoose: boolean;
   /**
+   * This image's PDF to Word gives each paragraph its place: the PDF's
+   * margins, and the paragraph's indents, side, tab stops and the space
+   * above it (wave 10, 2026-12-26, `pdf-office-export/docx-placement.ts`).
+   * An older image starts every paragraph at the left, an inch from the edge.
+   *
+   * PROVEN AT START-UP (`pdf-office-export/capability.ts`,
+   * `provesDocxParagraphLayout`): the placement probe through the executor's
+   * order on `isolatedPdfOfficeExportDeps(env)`; true only when Word would
+   * start every paragraph of it within three points of where it was drawn.
+   * The absence parses as `false`.
+   */
+  readonly docxParagraphLayout: boolean;
+  /**
    * This image reads a visitor's PDF for PDF to Word, Excel, PowerPoint and
    * Extract Tables in a process of its own, which it ends at a time or a
    * memory limit (`../isolate/runner`). An older image reads it on the

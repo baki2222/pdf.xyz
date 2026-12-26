@@ -1,6 +1,13 @@
 "use client";
 
-import { useId, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from "react";
 import { LockOpen } from "lucide-react";
 import type { PdfPermissions } from "@/lib/jobs/pdf-permissions";
 import { restrictedLabels } from "@/lib/jobs/pdf-permission-labels";
@@ -16,9 +23,18 @@ import { ErrorNote, Spinner } from "./runner-kit";
  *
  * the password is held in this component's state only while it is typed,
  * CLEARED before the check returns, and handed to `check` once; it goes to
- * no storage, log or request (`owner-password-runners.test.tsx` checks). `check` returns the problem to show, or null when
- * the file opened (the caller has moved on).
+ * no storage, log or request (`owner-password-runners.test.tsx` checks).
+ * `check` returns the problem to show, or null when the file opened (the
+ * caller has moved on).
+ *
+ * `shown` is false once the field is gone: another file was chosen while the
+ * password was being checked, and the old one must not open over it
+ * (`late-password.dom.test.tsx`). Who opens the file asks, as the last thing
+ * before it does. Merge PDF asks its list instead: there the field can be drawn
+ * afresh for a file that is still wanted.
  */
+export type FieldShown = Readonly<RefObject<boolean>>;
+
 export function PasswordField({
   label,
   hint,
@@ -30,7 +46,7 @@ export function PasswordField({
   hint: string;
   /** The submit button's words. */
   button: string;
-  check: (password: string) => Promise<string | null>;
+  check: (password: string, shown: FieldShown) => Promise<string | null>;
   /** The form's data attribute, e.g. "data-grayscale-password". */
   marker: `data-${string}`;
 }) {
@@ -38,6 +54,13 @@ export function PasswordField({
   const [password, setPassword] = useState("");
   const [checking, setChecking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -48,7 +71,7 @@ export function PasswordField({
     setChecking(true);
     setProblem(null);
     try {
-      setProblem(await check(typed));
+      setProblem(await check(typed, shown));
     } finally {
       setChecking(false);
     }

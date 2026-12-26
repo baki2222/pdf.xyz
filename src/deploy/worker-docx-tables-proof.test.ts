@@ -112,6 +112,30 @@ describe("the in-image PDF to Word tables proof runs, from the workflow to the c
   });
 
   /**
+   * 2026-12-26, with `provesDocxParagraphLayout`: every start-up proof the
+   * script imports is run on the worker's own deps, and a false one fails the
+   * step. Read from the imports, so the next proof is held to it on arrival.
+   */
+  it("every proof it imports is asked of the worker's deps, and folded into the exit code", () => {
+    const source = read("scripts/worker-docx-tables-proof.ts");
+    const code = source.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "");
+    const imported = [
+      ...(/import \{([^}]*)\} from "@\/lib\/workers\/pdf-office-export\/capability"/
+        .exec(code)?.[1]
+        ?.matchAll(/\bproves\w+/g) ?? []),
+    ].map((m) => m[0]);
+    expect(imported).toContain("provesDocxParagraphLayout");
+    expect(imported.length).toBeGreaterThanOrEqual(5);
+    for (const name of imported) {
+      const held = new RegExp(`const (\\w+) = await ${name}\\(deps\\)`).exec(
+        code,
+      )?.[1];
+      expect(held, `${name} is not run on deps`).toBeDefined();
+      expect(code).toMatch(new RegExp(`ok &&= ${held};`));
+    }
+  });
+
+  /**
    * Audit wave 9 (2026-12-23): the same step asks how Word would lay the
    * tables out (`docxLayoutProblems`), and any problem fails it.
    */

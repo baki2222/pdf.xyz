@@ -10,7 +10,9 @@ const NUL = /\u0000/g;
  * printed by Chromium (src/tests/fixtures/bangla-text) came out of PDF to
  * Text with a NUL wherever a joined letter was drawn, 17 in three lines,
  * and those NULs went into the downloaded .txt, which some editors and
- * scripts refuse or cut short. They carry no text, so they are dropped, and
+ * scripts refuse or cut short. That file says beside its shapes what they
+ * are, and since 2026-12-26 they are read (`./named-letters`); a PDF that
+ * says nothing still gives a NUL for each. They carry no text, so they are dropped, and
  * the count is kept so the panel can say letters are missing instead of
  * handing over a file that looks complete.
  *

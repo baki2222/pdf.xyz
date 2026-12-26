@@ -15,6 +15,7 @@ import {
   FileImage,
   FileInput,
   FileOutput,
+  FileSearch,
   FileSpreadsheet,
   FileText,
   FileType,
@@ -118,6 +119,8 @@ export const ICONS = {
   // sign
   sign: Signature,
   requestSign: Send,
+  // A page looked at. Never a tick: the tool does not vouch for anyone.
+  verifySign: FileSearch,
   fillForm: FormInput,
   createForm: ListChecks,
   // security

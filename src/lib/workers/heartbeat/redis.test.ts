@@ -49,6 +49,7 @@ const CAPS: HeartbeatCapabilities = {
   pdfaUnicodeDocInfo: true,
   docxTextTables: true,
   docxTextTablesLoose: true,
+  docxParagraphLayout: true,
   isolatedReading: true,
   isolatedEditing: true,
   epubAnchorLinks: true,

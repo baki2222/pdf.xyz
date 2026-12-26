@@ -276,3 +276,33 @@ describe("sanitizeJobResults — fonts left out for size", () => {
     ).not.toHaveProperty("typefacesDroppedForSize");
   });
 });
+
+describe("sanitizeJobResults — paragraphs' places left out for size (2026-12-26)", () => {
+  const base = measureOfficeExportPages(1, [
+    { pageNumber: 1, text: "a sentence that is comfortably long enough" },
+  ]);
+
+  it("carries `placementDroppedForSize: true` to the job record", () => {
+    expect(
+      sanitizeJobResults({
+        officeExport: { ...base, placementDroppedForSize: true },
+      })?.officeExport?.placementDroppedForSize,
+    ).toBe(true);
+  });
+
+  it("drops any other value, and adds nothing where the worker said nothing", () => {
+    for (const value of [false, 1, "true", null])
+      expect(
+        sanitizeJobResults({
+          officeExport: {
+            ...base,
+            placementDroppedForSize: value,
+          } as unknown as OfficeExportResultMeta,
+        })?.officeExport,
+        String(value),
+      ).not.toHaveProperty("placementDroppedForSize");
+    expect(
+      sanitizeJobResults({ officeExport: base })?.officeExport,
+    ).not.toHaveProperty("placementDroppedForSize");
+  });
+});

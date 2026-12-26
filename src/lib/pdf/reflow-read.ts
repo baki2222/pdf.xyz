@@ -69,10 +69,12 @@ const MAX_PLACE_LINKS = 20_000;
 /** U+0000 is what pdf.js gives for a glyph with no letter (`./text-unmapped`). */
 const NO_LETTER = /\u0000/g;
 /**
- * Scripts whose letters a PDF often stores in another order than they are
- * read. In PDFs printed by Chromium, Arabic, Persian, Urdu, Hebrew, Hindi
- * and Bengali all came out with some out of order (2026-12-23), and most of
- * those had no unread letter to warn by.
+ * Scripts whose letters or words a PDF often stores in another order than they
+ * are read. Chromium says what its letters are, and Bengali and Hindi from it
+ * come out right since 2026-12-26 (`./named-letters`); of Arabic and Hebrew the
+ * letters of a word do, and the words of a line do not
+ * (named-letters.test.ts). A PDF from another program may say nothing, and most
+ * of those have no unread letter to warn by. So the note is for all of them.
  */
 const REORDERED =
   /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}]/gu;

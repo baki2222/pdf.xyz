@@ -958,6 +958,18 @@ const FACTS: Record<string, readonly ToolFact[]> = {
       value: `${tiffColor("bw").compression} for black and white, ${tiffColor("color").compression} for colour and grayscale. Neither loses a pixel.`,
     },
   ],
+  "verify-pdf-signatures": [
+    {
+      label: "Signature types",
+      value:
+        "RSA, ECDSA on P-256, P-384 and P-521, and Ed25519 where the browser has it, with SHA-256, SHA-384 or SHA-512. Older SHA-1 signatures are read, but a match is not taken as proof.",
+    },
+    {
+      label: "What it does not check",
+      value:
+        "Whether the person is real, whether the issuer is to be trusted, and whether the certificate was cancelled.",
+    },
+  ],
   "compress-pdf": [
     {
       // Was "Two paths": a count with no list behind it. The value names both.
@@ -1140,6 +1152,8 @@ export const RUNNER_MID_RUN_FETCHES: Readonly<
   // (2026-11-10): pdf.js fetches an image decoder or a character map when
   // a page needs one.
   view: ["image-decoder", "character-map"],
+  // pdf.js opens the file and draws no page of it.
+  "verify-signatures": [],
 };
 
 /** The document-dependent fetches the tool behind `slug` can make mid-run. */
@@ -1864,6 +1878,18 @@ export const PDF_TO_WORD_TABLES_QUESTION =
   "How are tables and multi-column pages handled?";
 
 /**
+ * What a paragraph of PDF to Word keeps of its place (2026-12-26, heartbeat
+ * `docxParagraphLayout`; `workers/pdf-office-export/docx-placement.ts`),
+ * served by the page's intro and FAQ and by `PDF_TO_WORD_KEEPS`. The FAQ
+ * names where it is not kept. Held to the engine by
+ * claims-vs-capability.test.ts ("the sentences about places"). The publish
+ * workflow ships the worker image with the page, so it is stated plainly; a
+ * worker rolled back past that key makes it false.
+ */
+export const PDF_TO_WORD_PLACES =
+  "Each paragraph keeps its place where our reader can measure it: the page's left, right and top margins, its indent, its alignment (left, right, centre or justified), its tab stops and the space above it.";
+
+/**
  * Audit wave 2 pdf-to-word#2 (2026-11-28): the tables WITHOUT a column of
  * figures that PDF to Word writes as Word tables (`isTextTable` in
  * `workers/pdf-text/table-grid.ts`; heartbeat `docxTextTables`). Its
@@ -1984,8 +2010,14 @@ export const PDF_TO_WORD_WRAPS = `A cell whose text wraps onto further lines on 
  * as a staff list of three columns, is now one too
  * (`PDF_TO_WORD_TEXT_TABLE`, heartbeat `docxTextTables`); a rollback to an
  * image without that key makes this sentence false — revert it with it.
+ *
+ * CHANGED 2026-12-26 (wave 10, heartbeat `docxParagraphLayout`): it said
+ * "drawings made of lines and shapes elsewhere on the page, and the page
+ * layout, are not carried over", true until then of every paragraph. The
+ * places are kept now (`PDF_TO_WORD_PLACES`); what is left of the layout
+ * that is not is named: shading, and columns side by side.
  */
-export const PDF_TO_WORD_KEEPS = `The text arrives as paragraphs in reading order: lines that wrap in the PDF are joined into one paragraph, a page set in two columns is read one column at a time, and a table whose cells each fit on one line comes through as a Word table, each value in the column it sits under, when it has a column of figures such as amounts or dates, or ${PDF_TO_WORD_TEXT_TABLE}. Each picture on a page, such as a photo, a screenshot or a scan, comes through on a line of its own between the paragraphs above and below it, at the size the page shows it, scaled down if it is wider or taller than the Word page, with anything the page draws over it, such as a box or an arrow, drawn into it. Past ${MAX_DOCX_PICTURES.toLocaleString("en-US")} pictures, or past the size of one file or the time one conversion may take, a document's remaining pictures are left out and counted in the note beside the download; the text still comes through whole. Each word keeps its bold, italics, size and color where they can be matched, and such a word in the Latin alphabet is set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's font where our reader can tell its kind; drawings made of lines and shapes elsewhere on the page, and the page layout, are not carried over. ${PDF_TO_WORD_WRAPS} The letters of a table too wide for the Word page can come out smaller. Other tables come through as lines of text, their cells separated by tabs. The result is a document ready to edit — not a copy of the page.`;
+export const PDF_TO_WORD_KEEPS = `The text arrives as paragraphs in reading order: lines that wrap in the PDF are joined into one paragraph, a page set in two columns is read one column at a time, and a table whose cells each fit on one line comes through as a Word table, each value in the column it sits under, when it has a column of figures such as amounts or dates, or ${PDF_TO_WORD_TEXT_TABLE}. Each picture on a page, such as a photo, a screenshot or a scan, comes through on a line of its own between the paragraphs above and below it, at the size the page shows it, scaled down if it is wider or taller than the Word page, with anything the page draws over it, such as a box or an arrow, drawn into it. Past ${MAX_DOCX_PICTURES.toLocaleString("en-US")} pictures, or past the size of one file or the time one conversion may take, a document's remaining pictures are left out and counted in the note beside the download; the text still comes through whole. Each word keeps its bold, italics, size and color where they can be matched, and such a word in the Latin alphabet is set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's font where our reader can tell its kind; drawings made of lines and shapes elsewhere on the page, and shading, are not carried over. ${PDF_TO_WORD_PLACES} Columns printed side by side come one after the other. ${PDF_TO_WORD_WRAPS} The letters of a table too wide for the Word page can come out smaller. Other tables come through as lines of text, their cells separated by tabs. The result is a document ready to edit — not a copy of the page.`;
 
 /** Every language Translate PDF offers, named, from the list its panel renders. */
 export const TRANSLATE_LANGUAGES_ANSWER = `${TRANSLATE_LANGUAGES.length} languages: ${listed(

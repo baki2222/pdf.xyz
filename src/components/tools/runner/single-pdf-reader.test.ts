@@ -32,6 +32,24 @@ const PDF_DIR = join(__dirname, "..", "..", "..", "lib", "pdf");
 const PDFJS_OPEN = /\b(loadPdfjs|awaitPdfjsDocument|readPagesWithPdfjs)\s*\(/;
 const PDF_LIB_OPEN = /\b(loadPdf|loadPdfLib|load|PDFDocument\.load)\s*\(/;
 
+/**
+ * A second look with pdf-lib that a refusal does not stop: the letters a file
+ * names beside its shapes (`namedLettersReader`, 2026-12-26). A file that
+ * pdf-lib refuses is read as pdf.js reads it, which named-letters.test.ts holds
+ * on a restricted one, so the visitor is never refused at Run. The library
+ * itself is loaded for it, which opens nothing.
+ *
+ * For that one function and no other, and not if it throws: a second runner
+ * that swallows a refusal is a new question (review of 2026-12-26; until then
+ * any body with such a line was let through).
+ */
+const LOOK = /\bloadPdf\(\w+\)\.catch\(\(\) => null\)/;
+const LOOKER = "named-letters.ts#namedLettersReader";
+const withoutLook = (body: string, at: string) =>
+  at.endsWith(LOOKER) && LOOK.test(body) && !/\bthrow\b/.test(body)
+    ? body.replace(LOOK, "").replace(/\bloadPdfLib\(\)/, "")
+    : body;
+
 const SEARCH_DIRS = [PDF_DIR, RUNNER_DIR];
 
 /** Every non-test source file in SEARCH_DIRS, read once per run. */
@@ -172,7 +190,7 @@ function openersOf(
   const key = `${definition.file}#${name}`;
   if (seen.has(key)) return found;
   seen.add(key);
-  const { body } = definition;
+  const body = withoutLook(definition.body, key);
   if (PDFJS_OPEN.test(body)) found.add("pdfjs");
   if (PDF_LIB_OPEN.test(body)) found.add("pdf-lib");
   for (const [, callee] of body.matchAll(/\b([A-Za-z_]\w*)\s*\(/g)) {
@@ -270,6 +288,21 @@ describe("single-PDF runners read with the library they run on", () => {
     expect(openerOf("extractPdfText")).toEqual(["pdfjs"]);
     expect(openerOf("usePdfThumbnails")).toEqual(["pdfjs"]);
     expect(() => openerOf("noSuchFunction")).toThrow(/no definition/);
+    // A look that a refusal does not stop, and one that it does.
+    const look = "const lib = await loadPdfLib(); loadPdf(b).catch(() => null)";
+    const opens = (body: string, at = `/lib/pdf/${LOOKER}`) =>
+      PDF_LIB_OPEN.test(withoutLook(body, at));
+    expect(opens(look)).toBe(false);
+    expect(opens(`${look}; loadPdf(b)`)).toBe(true);
+    expect(opens("loadPdf(b)")).toBe(true);
+    expect(opens(`${look}; if (!doc) throw new Error()`)).toBe(true);
+    expect(opens(look, "/lib/pdf/other.ts#namedLettersReader")).toBe(true);
+    // The one place it is written, so that nothing else asks for the same.
+    expect(
+      searchSources()
+        .filter(({ text }) => LOOK.test(text))
+        .map(({ file }) => file.split(/[\\/]/).pop()),
+    ).toEqual(["named-letters.ts"]);
     // The refusal path is derived, in both directions: pdf-lib's refusal
     // classifier runs only in a catch; the loader it explains does not.
     expect(refusalOnlyFunctions().has("pdfLoadError")).toBe(true);
@@ -319,9 +352,36 @@ describe("single-PDF runners read with the library they run on", () => {
     ).toBeGreaterThan(10);
   });
 
+  /**
+   * Consumers that read the bytes with neither library, each with the folder
+   * that holds the reader. openerOf() rightly refuses them ("opens no
+   * document"), so what they may not reach is read from the folder instead.
+   */
+  const OWN_READERS: Record<string, string> = {
+    // Verify PDF Signatures (2026-12-23): a library's parse would hide the
+    // very bytes a signature covers.
+    checkFile: join(process.cwd(), "src/lib/pdf/signature-check"),
+  };
+
+  it("a consumer with its own reader reaches neither library", () => {
+    for (const [name, dir] of Object.entries(OWN_READERS)) {
+      expect(runners.some((r) => r.consumers.includes(name))).toBe(true);
+      const sources = readdirSync(dir)
+        .filter((f) => f.endsWith(".ts") && !f.includes(".test."))
+        .map((f) => readFileSync(join(dir, f), "utf8"));
+      expect(sources.length).toBeGreaterThan(3);
+      for (const source of sources)
+        expect(source).not.toMatch(
+          /(from|import\(?)\s*"[^"]*(pdf-?lib|pdf-?js)/i,
+        );
+    }
+  });
+
   for (const runner of runners) {
     it(`${runner.file}`, () => {
-      const openers = runner.consumers.flatMap(openerOf);
+      const openers = runner.consumers
+        .filter((name) => !(name in OWN_READERS))
+        .flatMap(openerOf);
       if (runner.reader === "pdfjs") {
         // Nothing downstream may reach pdf-lib, and there must BE a downstream.
         expect(runner.consumers.length).toBeGreaterThan(0);
@@ -350,6 +410,9 @@ describe("single-PDF runners read with the library they run on", () => {
       "pdf-to-text-runner.tsx",
       // 2026-12-23: PDF to TIFF, the fifth.
       "pdf-to-tiff-runner.tsx",
+      // 2026-12-23: Verify PDF Signatures, the sixth: its checker reads the
+      // file's own bytes and never reaches pdf-lib.
+      "verify-signatures-runner.tsx",
       // 2026-11-10: PDF Viewer, the fourth (its open, `acquireViewerPdf`,
       // reaches `openViewerPdf` and pdf.js alone).
       "viewer-runner.tsx",

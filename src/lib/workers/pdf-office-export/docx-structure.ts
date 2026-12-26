@@ -57,6 +57,8 @@ export interface DocxReadRun {
   fontsHAnsi?: string;
   fontsCs?: string;
   fontsEastAsia?: string;
+  /** `w:spacing`: twips added after each character; since 2026-12-26. */
+  spacing?: number;
   /** Every other attribute `w:rFonts` carries (`w:asciiTheme`, `w:hint`…). */
   fontsOther?: string[];
 }
@@ -69,10 +71,16 @@ export type DocxBodyBlock =
       drawing: boolean;
       /** It holds a `<w:br w:type="page"/>`. */
       pageBreak: boolean;
+      /** It has `w:pageBreakBefore`: a page starts with it; since 2026-12-26. */
+      breakBefore?: true;
       /** `w:jc`, as written ("right"); since 2026-12-23. */
       jc?: string;
       /** `w:spacing`: twips, and lines of 240ths when the rule is auto. */
       spacing?: DocxSpacing;
+      /** `w:ind`, twips, each attribute when written; since 2026-12-26. */
+      indents?: DocxIndents;
+      /** `w:tabs`' stops, as written; since 2026-12-26. */
+      tabs?: { kind: string; pos: number }[];
     }
   | {
       kind: "tbl";
@@ -94,6 +102,14 @@ export type DocxBodyBlock =
       /** `w:tblBorders`, by side ("top", "insideV", …). */
       borders?: Record<string, DocxTableBorder>;
     };
+
+/** A paragraph's `w:ind`, each attribute when written. */
+export interface DocxIndents {
+  left?: number;
+  right?: number;
+  firstLine?: number;
+  hanging?: number;
+}
 
 /** A paragraph's `w:spacing`, each attribute when written. */
 export interface DocxSpacing {
@@ -118,6 +134,9 @@ export interface DocxStructure {
    * (`w:pgSz`, `w:pgMar`). Absent when the section does not say.
    */
   textWidth?: number;
+  /** The section's left and right margins (`w:pgMar`), twips, when it says one. */
+  textLeft?: number;
+  textRight?: number;
   parts: string[];
   contentTypes: {
     defaults: Record<string, string>;
@@ -461,6 +480,13 @@ function readRun(r: XmlElement, problems: string[], into: ParaState): void {
             problems.push(`w:color "${raw}" is not RRGGBB`);
           else run.color = raw;
         }
+        const spacing = get("w:spacing");
+        if (spacing) {
+          const raw = spacing.attrs["w:val"] ?? "";
+          if (!/^-?\d+$/.test(raw) || Math.abs(Number(raw)) > MAX_TWIPS)
+            problems.push(`w:spacing "${raw}" in a run`);
+          else run.spacing = Number(raw);
+        }
         const fonts = get("w:rFonts");
         if (fonts) {
           run.fonts = fonts.attrs["w:ascii"] ?? "";
@@ -543,14 +569,68 @@ export const PPR_ORDER = [
 /** The sides `w:jc` names in a file Word 2007 and later reads. */
 const JC = /^(?:left|center|right|both|start|end|distribute)$/;
 
-/** A paragraph's `w:pPr`: its order, its `w:jc` and its `w:spacing`. */
+/** Word's limit on an indent, a tab stop or a space: 22 inches, in twips. */
+export const MAX_TWIPS = 31_680;
+/** Word's limit on a paragraph's tab stops. */
+const MAX_TAB_STOPS = 64;
+
+type ParagraphProperties = Pick<
+  Extract<DocxBodyBlock, { kind: "p" }>,
+  "jc" | "spacing" | "indents" | "tabs" | "breakBefore"
+>;
+
+/**
+ * A paragraph's `w:pPr`: its order, its `w:jc` and its `w:spacing`, and since
+ * 2026-12-26 its `w:ind` and `w:tabs`.
+ */
 function readParagraphProperties(
   pPr: XmlElement | undefined,
   problems: string[],
-): { jc?: string; spacing?: DocxSpacing } {
+): ParagraphProperties {
   if (!pPr) return {};
   inOrder(pPr, PPR_RANK, problems);
-  const out: { jc?: string; spacing?: DocxSpacing } = {};
+  const out: ParagraphProperties = {};
+  const before = childNamed(pPr, "w:pageBreakBefore");
+  if (before && !/^(?:0|false|off)$/.test(before.attrs["w:val"] ?? ""))
+    out.breakBefore = true;
+  const ind = childNamed(pPr, "w:ind");
+  if (ind) {
+    const read: DocxIndents = {};
+    for (const key of ["left", "right", "firstLine", "hanging"] as const) {
+      const raw = ind.attrs[`w:${key}`];
+      if (raw === undefined) continue;
+      const signed = key === "left" || key === "right";
+      if (
+        !(signed ? /^-?\d+$/ : /^\d+$/).test(raw) ||
+        Math.abs(Number(raw)) > MAX_TWIPS
+      )
+        problems.push(`w:ind ${key} "${raw}" is not an indent Word accepts`);
+      else read[key] = Number(raw);
+    }
+    // Word reads the hanging one and drops the other.
+    if (read.firstLine !== undefined && read.hanging !== undefined)
+      problems.push("w:ind with both firstLine and hanging");
+    out.indents = read;
+  }
+  const tabs = childNamed(pPr, "w:tabs");
+  if (tabs) {
+    out.tabs = [];
+    let last = -Infinity;
+    for (const t of elements(tabs)) {
+      const kind = t.attrs["w:val"] ?? "";
+      const raw = t.attrs["w:pos"] ?? "";
+      if (t.name !== "w:tab") problems.push(`<${t.name}> inside <w:tabs>`);
+      if (!/^(?:left|center|right|decimal)$/.test(kind))
+        problems.push(`a tab stop of kind "${kind}"`);
+      if (!/^\d+$/.test(raw) || Number(raw) > MAX_TWIPS)
+        problems.push(`a tab stop at "${raw}"`);
+      else if (Number(raw) <= last) problems.push("tab stops out of order");
+      last = Number(raw);
+      out.tabs.push({ kind, pos: Number(raw) });
+    }
+    if (out.tabs.length === 0 || out.tabs.length > MAX_TAB_STOPS)
+      problems.push(`${out.tabs.length} tab stops in a paragraph`);
+  }
   const jc = childNamed(pPr, "w:jc")?.attrs["w:val"];
   if (jc !== undefined) {
     if (!JC.test(jc)) problems.push(`w:jc "${jc}" is not one Word reads`);
@@ -929,7 +1009,7 @@ async function contentTypesOf(
 function bodyOf(
   document: string,
   problems: string[],
-): Pick<DocxStructure, "blocks" | "textWidth"> {
+): Pick<DocxStructure, "blocks" | "textWidth" | "textLeft" | "textRight"> {
   const parsed = parseXml(document);
   for (const p of parsed.problems) problems.push(`word/document.xml: ${p}`);
   const body = parsed.root ? childNamed(parsed.root, "w:body") : undefined;
@@ -943,7 +1023,14 @@ function bodyOf(
   const margins = sect && childNamed(sect, "w:pgMar")?.attrs;
   const textWidth =
     Number(size) - Number(margins?.["w:left"]) - Number(margins?.["w:right"]);
-  return { blocks, ...(Number.isFinite(textWidth) ? { textWidth } : {}) };
+  const textLeft = Number(margins?.["w:left"] ?? NaN);
+  const textRight = Number(margins?.["w:right"] ?? NaN);
+  return {
+    blocks,
+    ...(Number.isFinite(textWidth) ? { textWidth } : {}),
+    ...(Number.isFinite(textLeft) ? { textLeft } : {}),
+    ...(Number.isFinite(textRight) ? { textRight } : {}),
+  };
 }
 
 /**
@@ -982,7 +1069,7 @@ export async function readDocxStructure(
  *     every `w:color` six upper-case hex digits;
  *   - each `w:rPr`'s children are known and in `CT_RPr`'s order;
  *   - (since 2026-12-23) each `w:pPr`'s children are known and in
- *     {@link PPR_ORDER}, its `w:jc` and `w:spacing` values Word reads;
+ *     {@link PPR_ORDER}, its `w:jc`, `w:spacing`, `w:ind` and `w:tabs` values Word reads;
  *   - every part a relationship names exists and has a content type.
  */
 export async function docxStructureProblems(
@@ -1055,7 +1142,9 @@ const FIGURE_EMS: Record<
  */
 const DEFAULT_SZ = 24;
 const DEFAULT_FONT = "Aptos";
-/** A page break or a last paragraph may be this tall, twips: one point. */
+/** The least margin a table leaves at the right of the page, twips. */
+const LEAST_MARGIN = 360;
+/** An empty last paragraph may be this tall, twips: one point. */
 const TINY_LINE = 20;
 
 /**
@@ -1068,11 +1157,18 @@ const TINY_LINE = 20;
  *   - every figure (a word with a digit and at most three letters) in a cell
  *     fits its column less those margins, by {@link FIGURE_EMS}: a lower
  *     bound, so a figure in a font not listed there is not judged;
- *   - no table is wider than the section's text area, or starts outside it;
+ *   - no table starts outside the section's text area, or has text past it:
+ *     it may be wider by its two cell margins, as Word's own are, when that
+ *     leaves {@link LEAST_MARGIN} of the page (2026-12-26; until then by none);
  *   - every paragraph in a cell has no space before or after it and single
  *     lines;
- *   - a paragraph that holds only the page break, and one that holds nothing
- *     and ends the document, are one exact point tall.
+ *   - no paragraph holds only a page break: at the foot of a full page it goes
+ *     onto the next one and leaves it blank, however low it is (2026-12-26;
+ *     until then one of a point was accepted). A page starts with
+ *     `w:pageBreakBefore` instead;
+ *   - the empty paragraph that ends the document is one exact point tall;
+ *   - no paragraph starts left of the page's margin, has no width
+ *     left for its words, or has a tab stop past the right margin (2026-12-26).
  *
  * NOT part of {@link docxStructureProblems}: the engine refuses to deliver a
  * file with one of those, and a file with one of these is worse, not broken.
@@ -1081,7 +1177,7 @@ const TINY_LINE = 20;
  * Positions are named by row and column, never by the cell's text.
  */
 export function docxLayoutProblems(
-  structure: Pick<DocxStructure, "blocks" | "textWidth">,
+  structure: Pick<DocxStructure, "blocks" | "textWidth" | "textRight">,
 ): string[] {
   const problems: string[] = [];
   const isTiny = (p: Extract<DocxBodyBlock, { kind: "p" }>) =>
@@ -1089,12 +1185,12 @@ export function docxLayoutProblems(
     p.spacing.after === 0 &&
     p.spacing.lineRule === "exact" &&
     (p.spacing.line ?? Infinity) <= TINY_LINE;
-  const { blocks, textWidth } = structure;
+  const { blocks, textWidth, textRight = 0 } = structure;
   blocks.forEach((block, i) => {
     if (block.kind === "p") {
       const empty = block.runs.every((r) => r.text === "") && !block.drawing;
-      if (empty && block.pageBreak && !isTiny(block))
-        problems.push("a page break that takes a line of its own");
+      if (empty && block.pageBreak)
+        problems.push("a page break in a paragraph of its own");
       if (
         empty &&
         !block.pageBreak &&
@@ -1103,13 +1199,30 @@ export function docxLayoutProblems(
         !isTiny(block)
       )
         problems.push("an empty line after the last table");
+      const {
+        left = 0,
+        right = 0,
+        firstLine = 0,
+        hanging = 0,
+      } = block.indents ?? {};
+      if (left < 0 || left < hanging)
+        problems.push("a paragraph that starts outside the page's margin");
+      if (textWidth !== undefined) {
+        if (left + Math.max(0, right) + firstLine >= textWidth)
+          problems.push("a paragraph with no room for its words");
+        if ((block.tabs ?? []).some((t) => t.pos > textWidth))
+          problems.push("a tab stop past the page's margin");
+      }
       return;
     }
     const { left, right } = block.cellMargins ?? {};
     if (left === undefined || right === undefined)
       problems.push("a table that does not name its cells' margins");
     const total = block.gridCols.reduce((s, w) => s + w, 0);
-    if (textWidth !== undefined && (block.indent ?? 0) + total > textWidth)
+    // Its first text stands at the indent, its left border one margin before.
+    const end = (block.indent ?? 0) + total - (left ?? 0);
+    const out = Math.min(right ?? 0, Math.max(0, textRight - LEAST_MARGIN));
+    if (textWidth !== undefined && end > textWidth + out)
       problems.push(
         `a table ${(block.indent ?? 0) + total} wide on a text area of ${textWidth}`,
       );
@@ -1186,7 +1299,7 @@ function figureTooWide(runs: readonly DocxReadRun[], room: number): boolean {
 
 /**
  * The text a reader of the .docx sees, page by page: the body split at each
- * page-break paragraph; within a page each paragraph's runs joined, and the
+ * page-break paragraph and before each one with `w:pageBreakBefore`; within a page each paragraph's runs joined, and the
  * paragraphs joined by "\n". A paragraph holding only a picture (or nothing
  * but the break) adds no line. A table row reads as its cells joined by
  * tabs. A body with nothing in it has no pages. This is the read-back side
@@ -1227,7 +1340,9 @@ export function docxPageTexts(body: Pick<DocxStructure, "blocks">): string[] {
         b.kind === "p" ? paragraphText(b) : b.rows.map(rowText).join("\n"),
       )
       .join("\n");
-  for (const block of body.blocks) {
+  for (const [k, block] of body.blocks.entries()) {
+    // Before the document's first paragraph there is no page to end.
+    if (k > 0 && block.kind === "p" && block.breakBefore) pages.push([]);
     const page = pages[pages.length - 1]!;
     if (block.kind === "tbl") {
       for (const row of block.rows) page.push(rowText(row));

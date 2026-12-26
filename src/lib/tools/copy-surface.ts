@@ -223,6 +223,8 @@ export function copyFiles(): string[] {
     // PDF to HTML and PDF to EPUB (2026-12-23): their hints and notes.
     path.join(ROOT, "src", "lib", "pdf", "reflow-options.ts"),
     path.join(ROOT, "src", "lib", "pdf", "pdf-to-html.ts"),
+    // Verify PDF Signatures (2026-12-23): every sentence of its report.
+    path.join(ROOT, "src", "lib", "pdf", "signature-check", "copy.ts"),
     path.join(ROOT, "src", "lib", "jobs", "capabilities.ts"),
     path.join(ROOT, "src", "lib", "jobs", "ocr.ts"),
     // What the OCR language picker starts on (2026-11-07), one sentence the
@@ -360,6 +362,16 @@ export function copyFiles(): string[] {
     // reason options-proof.ts is. They moved out of
     // reading-order-capability.ts into ./probe-pdf in slice 4.
     path.join(ROOT, "src", "lib", "workers", "translate", "probe-pdf.ts"),
+    // PDF to Word's placement probe page (2026-12-26): its printed notice,
+    // walked for the reason options-proof.ts is.
+    path.join(
+      ROOT,
+      "src",
+      "lib",
+      "workers",
+      "pdf-office-export",
+      "docx-placement-probe.ts",
+    ),
     // EPUB to PDF's anchors probe book (2026-11-29, audit wave 2
     // epub-to-pdf#2): its printed marks and filler lines, walked for the
     // reason options-proof.ts is.

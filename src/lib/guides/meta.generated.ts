@@ -911,4 +911,16 @@ export const GUIDE_META: readonly GuideMeta[] = [
       "transparent signature png",
     ],
   },
+  {
+    slug: "how-to-check-if-a-signed-pdf-was-changed",
+    title: "How to check if a signed PDF was changed",
+    primary: "verify-pdf-signatures",
+    keywords: [
+      "check if a signed pdf was changed",
+      "verify a digital signature in a pdf",
+      "pdf signature could not be verified",
+      "is this pdf signature real",
+      "check a signed contract",
+    ],
+  },
 ];

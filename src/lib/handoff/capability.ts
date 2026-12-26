@@ -96,6 +96,7 @@ const MODE_BY_KIND: Record<RunnerKind, HandoffMode> = {
   "n-up": "batch",
   "split-half": "batch",
   view: "single",
+  "verify-signatures": "single",
 };
 
 /**

@@ -674,11 +674,25 @@ async function renderWord(
   if (rebuilt) flow = await extractFlow(rebuilt);
   let doc = docxDocumentOf(flow, scan);
   let { bytes: output, plan } = await write(doc);
+  // Where each paragraph stands (`./docx-placement`, 2026-12-26) costs bytes
+  // too, and it is what this engine added last: over the limit it goes FIRST,
+  // so a document that kept its fonts, tables and pictures still keeps them.
+  let placementForSize = false;
+  if (
+    maxOutput !== undefined &&
+    output.byteLength > maxOutput &&
+    doc.placedPages
+  ) {
+    placementForSize = true;
+    doc = docxDocumentOf(flow, scan, { placement: false });
+    ({ bytes: output, plan } = await write(doc));
+  }
+  const noPlacement = placementForSize ? { placement: false } : {};
   // #28 slice 4 (typefaces, 2026-11-15): each word's `w:rFonts` costs bytes
   // the pictures' budget never saw (it was measured on the plain text).
-  // Over the limit the typefaces go FIRST — before the tables, the
-  // formatting and the pictures main delivered — since they are what this
-  // slice added, and the note says the document opens in Word's default
+  // Over the limit the typefaces go next (first, until 2026-12-26) — before
+  // the tables, the formatting and the pictures main delivered — since they
+  // are what this slice added, and the note says the document opens in Word's default
   // font (`typefacesDroppedForSize`). Every later step keeps them dropped.
   let typefacesForSize = false;
   if (
@@ -687,10 +701,13 @@ async function renderWord(
     namesTypefaces(doc)
   ) {
     typefacesForSize = true;
-    doc = docxDocumentOf(flow, scan, { typefaces: false });
+    doc = docxDocumentOf(flow, scan, { ...noPlacement, typefaces: false });
     ({ bytes: output, plan } = await write(doc));
   }
-  const noTypefaces = typefacesForSize ? { typefaces: false } : {};
+  const dropped = {
+    ...noPlacement,
+    ...(typefacesForSize ? { typefaces: false } : {}),
+  };
   // Word tables the size fallback below wrote as tabbed rows: reported, and
   // named in the note beside the download (`tablesAsTextForSize`).
   let tablesForSize = 0;
@@ -708,7 +725,7 @@ async function renderWord(
     // and then its tables too. Counted, and the note says so: until then
     // the count (`tables.asTabs`) was written and nothing read it.
     tablesForSize = doc.tables!.written;
-    doc = docxDocumentOf(flow, scan, { ...noTypefaces, tables: false });
+    doc = docxDocumentOf(flow, scan, { ...dropped, tables: false });
     ({ bytes: output, plan } = await write(doc));
   }
   if (
@@ -728,7 +745,7 @@ async function renderWord(
       pages: scan.pages.map((p) => ({ ...p, textUnread: true as const })),
     };
     doc = docxDocumentOf(flow, scan, {
-      ...noTypefaces,
+      ...dropped,
       ...(tablesForSize > 0 ? { tables: false } : {}),
     });
     ({ bytes: output, plan } = await write(doc));
@@ -745,7 +762,7 @@ async function renderWord(
     // refusal of the text.
     scan = withoutPictures(scan);
     doc = docxDocumentOf(flow, scan, {
-      ...noTypefaces,
+      ...dropped,
       ...(tablesForSize > 0 ? { tables: false } : {}),
     });
     ({ bytes: output, plan } = await write(doc));
@@ -835,6 +852,7 @@ async function renderWord(
         : {}),
       tablesAsTextForSize: tablesForSize,
       ...(typefacesForSize ? { typefacesDroppedForSize: true as const } : {}),
+      ...(placementForSize ? { placementDroppedForSize: true as const } : {}),
       ...(rebuilt ? { repairedBeforeConversion: true as const } : {}),
     }),
   };

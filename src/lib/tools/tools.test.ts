@@ -240,6 +240,11 @@ const CORPUS: readonly Row[] = [
   ["photos to pdf", { first: "jpg-to-pdf" }],
   ["chat with pdf", { first: "chat-with-pdf" }],
   ["signature", { first: "sign-pdf" }],
+  // 2026-12-23: looking at a signature, not making one.
+  ["verify signature", { first: "verify-pdf-signatures" }],
+  ["check digital signature", { first: "verify-pdf-signatures" }],
+  ["validate pdf signature", { first: "verify-pdf-signatures" }],
+  ["who signed this pdf", { first: "verify-pdf-signatures" }],
   ["sign", { first: "sign-pdf" }],
   ["ocr", { first: "ocr-pdf" }],
   ["excel to pdf", { first: "excel-to-pdf" }],

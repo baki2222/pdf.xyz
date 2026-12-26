@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { inflateSync } from "node:zlib";
 import JSZip from "jszip";
 import { openEpub } from "../../src/lib/workers/epub/package";
@@ -34,6 +36,10 @@ import {
   tiffRasterRgba,
   tiffRefusal,
 } from "../../src/lib/pdf/tiff";
+import {
+  NAME_NOTE,
+  OUTCOME_LABEL,
+} from "../../src/lib/pdf/signature-check/copy";
 import {
   assembleTiff,
   encodeTiffBilevel,
@@ -522,6 +528,11 @@ const BOOKLET_FAILS = {
     "the sides read blank|1, 2|blank, 6|3, 4|5 — booklet order, padded to 8",
 } as const;
 /** Why the PDF Viewer proof (2026-11-10) rejects an artifact. */
+const VERIFY_FAILS = {
+  outcome: "what was signed in the untouched file is said to be unchanged",
+  name: "the name in the certificate is shown",
+  note: "the name stands with what it is worth",
+};
 const VIEWER_FAILS = {
   ink: "page 1 of the opened PDF is drawn: its canvas carries the heading's ink",
   same: "Download saves the file that was opened, byte for byte",
@@ -2828,6 +2839,41 @@ export const CASES: Record<string, ToolCase> = {
     rejectsBecause: [VIEWER_FAILS.same, VIEWER_FAILS.same],
   },
 
+  "verify-pdf-signatures": {
+    kind: "verify-signatures",
+    artifact: "text",
+    // It writes no file: what it makes is the report, so the report's own
+    // words are the artifact. The altered and added-to files are in
+    // e2e/verify-signatures.spec.ts.
+    run: async (ctx) => {
+      await uploadPayloads(ctx.page, [
+        {
+          name: "contract.pdf",
+          mimeType: "application/pdf",
+          buffer: readFileSync(
+            path.join("src/tests/fixtures/signed-pdf", "rsa-sha256.pdf"),
+          ),
+        },
+      ]);
+      const card = ctx.page.getByRole("article");
+      await expect(card).toHaveCount(1, { timeout: 30_000 });
+      return Buffer.from(await card.innerText());
+    },
+    assert: async (buf) => {
+      const text = buf.toString("utf8");
+      expect(text, VERIFY_FAILS.outcome).toContain(OUTCOME_LABEL.intact);
+      expect(text, VERIFY_FAILS.name).toContain("Rahima Akter");
+      expect(text, VERIFY_FAILS.note).toContain(NAME_NOTE);
+    },
+    control: async () =>
+      [
+        `${OUTCOME_LABEL.changed} Rahima Akter ${NAME_NOTE}`,
+        `${OUTCOME_LABEL.intact} ${NAME_NOTE}`,
+        `${OUTCOME_LABEL.intact} Rahima Akter`,
+      ].map((text) => Buffer.from(text)),
+    rejectsBecause: Object.values(VERIFY_FAILS),
+  },
+
   "split-pdf-pages-in-half": {
     kind: "split-half",
     artifact: "pdf",
@@ -4840,6 +4886,8 @@ export const PROOF_LIMITS: Record<string, string> = {
     "Only the defaults: A4, Left edge, Short edge, no margin, back cover off, on six unrotated pages. Long edge (backs turned 180°), the right-edge binding, the back cover, Two pages at full size, margins, /Rotate pages, an inset CropBox and the 1-to-17-page orders are proven in Node by src/lib/pdf/booklet.test.ts, which reads every output side back with pdf.js, not in a real browser.",
   "pdf-viewer":
     "Opens one three-page PDF, reads page 1's ink and the page count, steps to page 2 and downloads: the download must be the opened file's bytes. Search with its highlight over the word's ink (at 100%, at 150% and after Rotate view), the page and web links, the dropped script link, thumbnails, bookmarks and the keys are proved through the page by e2e/pdf-viewer.spec.ts. Print opens the browser's dialog, which no test drives: its page plan is proved in Node by src/lib/pdf/viewer-geometry.test.ts, and the images it prints are drawn by the same pdf.js render as the pages. Full screen is not exercised.",
+  "verify-pdf-signatures":
+    "One signed file that nobody touched, and the text of its card. The other outcomes, the password field, a PDF with no signature and the requests the page makes are proved through the page by e2e/verify-signatures.spec.ts, and every signed file in src/tests/fixtures/signed-pdf in Node by src/lib/pdf/signature-check/check.test.ts.",
   "split-pdf-pages-in-half":
     "The defaults (Left and right, Left page first, every page, on unrotated pages), and three option variants (VARIANTS: the cut moved to 40%, Booklet scan order, Only split pages wider than tall on a page carrying /Rotate 90). Right page first, Top and bottom, Selected pages, the two cover checkboxes and an existing CropBox are proven in Node by src/lib/pdf/split-half.test.ts, which renders every output half through pdf.js against the source page's own render, not in a real browser. The cut line dragged by pointer is proven only in jsdom, by src/components/tools/runner/split-half-runner.test.tsx, with synthetic pointer events and a sheet box given by the test; no real browser drags it.",
   "sign-pdf":

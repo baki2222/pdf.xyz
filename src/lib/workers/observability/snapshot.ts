@@ -580,6 +580,15 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "PDF to Word writes a table of three rows of short entries, or one whose last column holds short descriptions, as a Word table, instead of tabbed rows",
     proves: provenByFlag,
   },
+  docxParagraphLayout: {
+    label: "PDF to Word's paragraph places",
+    promise:
+      // 2026-12-26. The page says margins, indents, alignment and tab stops
+      // are kept; an image that reads false here starts every paragraph at
+      // the left.
+      "PDF to Word gives each paragraph the page's margins and its own indent, alignment, tab stops and space above, instead of starting every one at the left",
+    proves: provenByFlag,
+  },
   isolatedReading: {
     label: "PDF reading in a process of its own",
     promise:

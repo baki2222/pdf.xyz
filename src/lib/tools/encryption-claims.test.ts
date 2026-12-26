@@ -246,6 +246,8 @@ describe("encryption claims on tool pages match the runner's reader", () => {
       // 2026-12-23: PDF to TIFF draws its pages with pdf.js.
       "pdf-to-tiff",
       "pdf-viewer",
+      // 2026-12-23: opens a restricted file, and asks for an open password.
+      "verify-pdf-signatures",
     ]);
     expect(by("offers-worker")).toEqual(["compress-pdf"]);
     // 2026-10-29: the two tools that fill a restricted file's form; on

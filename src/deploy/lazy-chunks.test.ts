@@ -1144,8 +1144,14 @@ describe("no tool page loads a table of every tool", () => {
  * (fresh .next, E:/pdf.xyz-worktrees/w8-tools), 239 B over the old bound; one
  * new tool took 170 and 166 B above. The new bound leaves 57 B over this
  * reading, as the precedents do. Not measured on CI.
+ *
+ * RAISED on 2026-12-26, 34.87 -> 35.13 KB (35,706 -> 35,973 B), FOR THE OWNER
+ * TO CONFIRM, for one new tool: Verify PDF Signatures, by the same rows as
+ * above. The merged build's eight counted chunks read 35,918 B on this
+ * machine (fresh .next, E:/pdf.xyz-worktrees/w8-verify), 212 B over the old
+ * bound. The new bound leaves 55 B over this reading. Not measured on CI.
  */
-const TICKET_FETCH_GZ_KB = 34.87;
+const TICKET_FETCH_GZ_KB = 35.13;
 
 describe("the ticket's on-demand fetch is bounded", () => {
   const built = existsSync(path.join(NEXT_DIR, "server", "app"));
