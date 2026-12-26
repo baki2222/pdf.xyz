@@ -372,7 +372,7 @@ export function copyFiles(): string[] {
       "pdf-office-export",
       "docx-placement-probe.ts",
     ),
-    // And its reading-order probe's three pages, for the same reason.
+    // And its reading-order probe's pages, for the same reason.
     path.join(
       ROOT,
       "src",
