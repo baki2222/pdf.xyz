@@ -157,6 +157,18 @@ const MORE = [
   "who live there, in the rain as well as in the",
   "sun, with a cart for whatever is too heavy.",
 ];
+const THIRD = [
+  "when the wind is from the north the boats are",
+  "kept in, and the men who mend the nets sit in",
+  "the hall with the door shut and tell the same",
+  "old stories to the children, who know them all.",
+];
+const FOURTH = [
+  "the paper is printed on the mainland and gets",
+  "here a day late, which is no trouble to those",
+  "who read it, since hardly anything it says is",
+  "about them and none of it cannot wait a while.",
+];
 const one = (lines: readonly string[]) => lines.join(" ");
 
 describe("a label belongs to the line it stands on", () => {
@@ -285,10 +297,11 @@ describe("columns are read to their end", () => {
   const columns = (y: number) => [
     block(PROSE, 60, y),
     block(MORE, 320, y),
-    block(MORE, 60, y + 70),
-    block(PROSE, 320, y + 70),
+    block(THIRD, 60, y + 70),
+    block(FOURTH, 320, y + 70),
   ];
-  const READ = [one(PROSE), one(MORE), one(MORE), one(PROSE)];
+  // Four texts: with two, slices and columns would read the same.
+  const READ = [one(PROSE), one(THIRD), one(MORE), one(FOURTH)];
 
   it("under a title that crosses them, and above a line that does", () => {
     const wide =
@@ -319,6 +332,28 @@ describe("columns are read to their end", () => {
     expect(read({ blocks: [block(across, 60, 230), ...columns(60)] })).toEqual([
       ...READ,
       one(across),
+    ]);
+  });
+
+  it("a table under the two halves of a line does not come between them", () => {
+    expect(
+      read({
+        blocks: [
+          block(["Invoice 1042"], 60, 60),
+          // A block a column, as poppler gives a table.
+          block(["Order details"], 60, 90),
+          block(["Item", "Hinge", "Handle", "Brush"], 60, 120),
+          block(["Price", "2.40", "11.90", "3.10"], 320, 120),
+          block(["Due in 30 days"], 320, 60),
+        ],
+      }),
+    ).toEqual([
+      "Invoice 1042\tDue in 30 days",
+      "Order details",
+      "Item\tPrice",
+      "Hinge\t2.40",
+      "Handle\t11.90",
+      "Brush\t3.10",
     ]);
   });
 
@@ -500,7 +535,7 @@ describe("a page of many words", () => {
         blocks.push({ flow: blocks.length, lines: [line] });
       }
     const got = orderBlocks(blocks, {
-      inTable: () => false,
+      tableOf: () => undefined,
       startsParagraph: () => true,
     });
     expect(got).toHaveLength(blocks.length);

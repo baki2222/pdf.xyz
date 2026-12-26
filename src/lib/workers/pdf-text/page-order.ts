@@ -23,6 +23,9 @@
  *    than those of the column under it, or it does not start at that column's
  *    left edge. A number, or a line on the middle of the page, alone under
  *    all of them is read after them.
+ *  - A TABLE with rows on both sides of a strip crosses it, as a title does:
+ *    the page is cut across, so what is left and right above the table stays
+ *    above it.
  *  - ONE COLUMN TO ITS END. Bands one under the other are one region of
  *    columns while no block of theirs CROSSES the strip and each starts at its
  *    column's left edge, or on its middle. The region is read column by
@@ -120,8 +123,8 @@ export interface OrderedBlock {
 
 /** What a page's blocks are ordered with. */
 interface Page {
-  /** Lines read as rows of a table, whatever the order. */
-  inTable: (line: FlowLine) => boolean;
+  /** The table a line is read in, whatever the order; undefined for none. */
+  tableOf: (line: FlowLine) => unknown;
   /** Does line `i` of a block start a paragraph? */
   startsParagraph: (lines: readonly FlowLine[], i: number) => boolean;
 }
@@ -391,7 +394,7 @@ function joined(region: Region, band: Group, page: Page): Region | null {
   const own = strips(band.blocks);
   if (own.length > MAX_COLUMNS || region.columns.length > MAX_COLUMNS)
     return null;
-  if (band.blocks.some((b) => b.block.lines.some(page.inTable))) return null;
+  if (band.blocks.some((b) => b.block.lines.some(page.tableOf))) return null;
   const height = lineHeight(first(band.blocks[0]!));
   const columns = region.columns.map((c) => ({ ...c }));
   const taken = new Set<number>();
@@ -516,13 +519,28 @@ function regions(bands: readonly Group[], page: Page): Group[][] {
     }
     if (region) close(region);
     region = start(band);
-    if (band.blocks.some((b) => b.block.lines.some(page.inTable))) {
+    if (band.blocks.some((b) => b.block.lines.some(page.tableOf))) {
       out.push([band]);
       region = null;
     }
   }
   if (region) close(region);
   return out;
+}
+
+/** Does a table have rows on both sides of a strip? Then it crosses it. */
+function isCrossedByTable(columns: readonly Group[], page: Page): boolean {
+  const seen = new Map<unknown, number>();
+  return columns.some(({ blocks }, i) =>
+    blocks.some((b) =>
+      b.block.lines.some((l) => {
+        const table = page.tableOf(l);
+        if (table === undefined) return false;
+        if (!seen.has(table)) seen.set(table, i);
+        return seen.get(table) !== i;
+      }),
+    ),
+  );
 }
 
 function order(
@@ -537,6 +555,15 @@ function order(
   if (depth > MAX_DEPTH) return popplers();
   const within = (part: readonly OrderedBlock[]) =>
     order(part, page, depth + 1);
+  const bandByBand = (bands: readonly Group[]) => {
+    let at = 0;
+    return regions(bands, page).flatMap((r) => {
+      at += r.length;
+      const next = bands[at];
+      const heads = r.length === 1 && areHeadings(r[0]!, next);
+      return order(blocksOf(r), page, depth + 1, !heads);
+    });
+  };
   const columns = strips(blocks);
   if (columns.length > 1) {
     const rest = columns.slice(1).flatMap((c) => c.blocks);
@@ -555,6 +582,8 @@ function order(
       return out;
     }
     const bands = bandsOf(blocks);
+    if (bands.length > 1 && isCrossedByTable(columns, page))
+      return bandByBand(bands);
     const { top, foot } = apart(columns, bands);
     if (top + foot > 0)
       return [
@@ -574,15 +603,7 @@ function order(
     return columns.flatMap((c) => within(c.blocks));
   }
   const bands = bandsOf(blocks);
-  let at = 0;
-  if (bands.length > 1)
-    return regions(bands, page).flatMap((r) => {
-      at += r.length;
-      const next = bands[at];
-      const heads = r.length === 1 && areHeadings(r[0]!, next);
-      return order(blocksOf(r), page, depth + 1, !heads);
-    });
-  return popplers();
+  return bands.length > 1 ? bandByBand(bands) : popplers();
 }
 
 /** The page's blocks in reading order. A label may cut a block in two. */

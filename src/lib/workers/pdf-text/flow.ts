@@ -1197,7 +1197,7 @@ function placedPage(
     labels = [];
   };
   const ordered = orderBlocks(page.blocks, {
-    inTable: (line) => tableOf.has(line),
+    tableOf: (line) => tableOf.get(line),
     startsParagraph: (lines, i) => startsParagraph(lines, i, measureOf(lines)),
   });
   for (const { block, limit, beside } of ordered) {
