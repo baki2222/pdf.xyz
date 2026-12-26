@@ -514,6 +514,13 @@ export const DETECT_TABLES = {
    * leave no room for an answer on a page; a grid that wide is a chart.
    */
   PAIRS_MAX: 3,
+  /**
+   * Two tints this close in luminance are one colour. The answer cells of a
+   * table of pairs, or of one with joined cells, must all be tinted alike
+   * (beside their labels): a colour key's swatches, a heat map and a chart's
+   * bars have no text, and the colour is what they say.
+   */
+  TINT_EPS: 0.004,
 } as const;
 
 /**
@@ -1455,6 +1462,8 @@ interface Candidate {
   /** The run's own piece, which may not block its own field. */
   ownPiece: Piece | null;
   order: number;
+  /** A label table's answer: its cell between the printed lines. */
+  cell?: Edges;
   /** A square labelled by its checkbox grid ({@link gridLabels}): no comb. */
   gridCell?: boolean;
   /**
@@ -2315,6 +2324,11 @@ interface Paint {
    */
   painted(r: Edges): "mark" | "dark" | null;
   /**
+   * The luminance of the topmost fill over the whole of a table cell, or
+   * null when none covers it. (A fill of nearly white never reaches here.)
+   */
+  tint(r: Edges): number | null;
+  /**
    * Whether level and plumb strokes enclose it on all four sides, each
    * more than BORDER_EPS and at most DOUBLE_GAP outside its edge: the inner
    * box of a double frame (a certificate's border), decoration.
@@ -2459,6 +2473,20 @@ function paintedIndex(p: CardPage): Paint {
       };
       if (each(inner, (k) => (cells.get(k) ?? []).some(mark))) return "mark";
       return dark ? "dark" : null;
+    },
+    tint(r) {
+      // A fill over the whole cell is filed under the cell's middle too.
+      const k = `${cell((r.x0 + r.x1) / 2)}|${cell((r.y0 + r.y1) / 2)}`;
+      let top: number | null = null;
+      for (const f of fills.get(k) ?? [])
+        if (
+          f.x0 <= r.x0 + e &&
+          f.x1 >= r.x1 - e &&
+          f.y0 <= r.y0 + e &&
+          f.y1 >= r.y1 - e
+        )
+          top = f.lum;
+      return top;
     },
     framed(r) {
       const g = DETECT_BOXES.DOUBLE_GAP;
@@ -4071,7 +4099,7 @@ const cellShut = (paint: () => Paint, c: Edges) =>
  * to whole points, so the saved widget (which pdf-lib draws half its 1 pt
  * border wider each side) clears a heavy or fractional rule: rounded
  * outward, it lay 0.65 pt over a 1.5 pt rule (S5 review round 1,
- * geometry). The label table's cells (S1) keep the plain inset.
+ * geometry). A label table of one pair of columns (S1) keeps the plain inset.
  */
 const cellField = (c: Edges, ink?: number): Edges => {
   const e = DETECT.FIELD_INSET;
@@ -4112,38 +4140,67 @@ const textCell = (box: Edges, label: string): Candidate => ({
  * label has a letter in it (a card of numbers is no form), an answer cell is
  * as wide as an entry box (a narrower one is a gutter). Such a table's
  * `last` row may run out of labels ("Remarks | ____ |  | "): its blank pairs
- * get no field, and the row is not `full`.
+ * get no field, and the row is not `full`. A label on more than one line is
+ * read too ({@link cellWords}), as a field but not as evidence: its row is
+ * not `full` either, so the plain rows must make the table by themselves.
+ *
+ * `tints` is each answer cell's colour where it is not its label's too (a
+ * shaded row is behind both), for {@link oneTint}.
  */
 function labelRow(
   ix: TextIndex,
   lines: PageLines,
   paint: () => Paint,
   row: { xs: readonly number[]; y0: number; y1: number },
-  o: { strict: boolean; last: boolean },
-): { found: Candidate[]; full: boolean } | null {
+  o: { strict: boolean; last: boolean; ink: number },
+): { found: Candidate[]; full: boolean; tints: (number | null)[] } | null {
   const { xs, y0, y1 } = row;
   const pairs = (xs.length - 1) / 2;
   if (!Number.isInteger(pairs) || pairs < 1 || pairs > DETECT_TABLES.PAIRS_MAX)
     return null;
   const found: Candidate[] = [];
+  const tints: (number | null)[] = [];
+  let oneLine = true;
   for (let k = 0; k < pairs; k++) {
     const mid = xs[2 * k + 1]!;
     const at = { x0: xs[2 * k]!, x1: mid, y0, y1 };
     const cell = { x0: mid, x1: xs[2 * k + 2]!, y0, y1 };
     if (!cellEmpty(ix, lines, paint, cell) || cellShut(paint, cell))
       return null;
-    const label = cellLabel(ix, at);
+    let label = cellLabel(ix, at);
     if (o.strict) {
+      if (!label && (label = cellWords(ix, at))) oneLine = false;
       if (cell.x1 - mid < DETECT_BOXES.ENTRY_MIN_W) return null;
       if (label && !LETTER.test(label)) return null;
       if (o.last && k > 0 && cellEmpty(ix, lines, paint, at)) continue;
     }
     // No label, or one after a blank pair.
     if (!label || found.length < k) return null;
-    found.push(textCell(cellField(cell), label));
+    if (o.strict) {
+      const own = paint().tint(cell);
+      const behind = paint().tint(at);
+      tints.push(sameTint(own, behind) ? null : own);
+    }
+    const plain = cellField(cell);
+    const clear = cellField(cell, o.ink);
+    // Clear of a heavy or doubled border, where that leaves room to type.
+    const heavy =
+      o.strict &&
+      o.ink >= DETECT.FIELD_INSET / 2 &&
+      clear.y1 - clear.y0 >= DETECT.MIN_FIELD_H;
+    found.push({ ...textCell(heavy ? clear : plain, label), cell });
   }
-  return { found, full: found.length === pairs };
+  return { found, full: oneLine && found.length === pairs, tints };
 }
+
+const sameTint = (a: number | null, b: number | null) =>
+  a === null || b === null
+    ? a === b
+    : Math.abs(a - b) <= DETECT_TABLES.TINT_EPS;
+
+/** Whether answer cells are all tinted alike ({@link DETECT_TABLES.TINT_EPS}). */
+const oneTint = (tints: readonly (number | null)[]) =>
+  tints.every((t) => sameTint(t, tints[0]!));
 
 /**
  * The fields of a LABEL TABLE ({@link DETECT.CELL_ROWS_MIN}) that is a ruled
@@ -4161,16 +4218,22 @@ function labelTable(
   if (g.ys.length - 1 < DETECT.CELL_ROWS_MIN) return null;
   const strict = g.xs.length > 3;
   const found: Candidate[] = [];
+  const tints: (number | null)[] = [];
   let full = 0;
   // From the last row up: `ys` ascends.
   for (let i = 1; i < g.ys.length; i++) {
     const row = { xs: g.xs, y0: g.ys[i - 1]!, y1: g.ys[i]! };
-    const read = labelRow(ix, lines, paint, row, { strict, last: i === 1 });
+    const read = labelRow(ix, lines, paint, row, {
+      strict,
+      last: i === 1,
+      ink: g.ink,
+    });
     if (!read) return null;
     found.push(...read.found);
+    tints.push(...read.tints);
     if (read.full) full++;
   }
-  return full >= DETECT.CELL_ROWS_MIN ? found : null;
+  return full >= DETECT.CELL_ROWS_MIN && oneTint(tints) ? found : null;
 }
 
 /**
@@ -4190,6 +4253,7 @@ function joinedLabelTable(
 ): Candidate[] {
   const eps = DETECT.GRID_TOUCH_EPS;
   const found: Candidate[] = [];
+  const tints: (number | null)[] = [];
   let full = 0;
   for (let i = 1; i < g.ys.length; i++) {
     const y0 = g.ys[i - 1]!;
@@ -4209,12 +4273,14 @@ function joinedLabelTable(
     const read = labelRow(ix, lines, paint, row, {
       strict: true,
       last: i === 1,
+      ink: g.ink,
     });
     if (!read) return [];
     found.push(...read.found);
+    tints.push(...read.tints);
     if (read.full) full++;
   }
-  return full >= DETECT.CELL_ROWS_MIN ? found : [];
+  return full >= DETECT.CELL_ROWS_MIN && oneTint(tints) ? found : [];
 }
 
 /**
@@ -5553,7 +5619,8 @@ function roundEdges(e: Edges): Edges {
  *
  *  1. the shape itself (`short-run`)
  *  2. the label search
- *  3. `signature`
+ *  3. `signature` (a rule bordering a table's signing cell is `table-grid`:
+ *     the cell is the signing place, counted once)
  *  0. what the table read passed over (`large-table`, `filled-cells`:
  *     see {@link tables}), recorded before any candidate
  *  4. `toc-leader` (rows of dots), `ticked-box`, `comb` and `bullet` (box
@@ -5712,6 +5779,22 @@ export function classifyPage(
     return false;
   };
 
+  // A signing cell of a label table is one signing place. The rules over and
+  // under its row take the same words as a caption, and are its borders.
+  const signingCells = tableRead.cells.filter(
+    (c) => c.cell && c.label && DETECT.SIGNATURE_RE.test(c.label),
+  );
+  const bordersSigningCell = ({ line, label }: Candidate) =>
+    line !== null &&
+    label !== null &&
+    signingCells.some(
+      ({ cell, label: own }) =>
+        own!.includes(label) &&
+        Math.min(Math.abs(line.y - cell!.y0), Math.abs(line.y - cell!.y1)) <=
+          DETECT.GRID_TOUCH_EPS &&
+        overlap(line.x0, line.x1, cell!.x0, cell!.x1) > 0,
+    );
+
   type Survivor = { c: Candidate; box: Edges };
   const survivors: Survivor[] = [];
   for (const c of cands) {
@@ -5721,7 +5804,10 @@ export function classifyPage(
       ((c.label && DETECT.SIGNATURE_RE.test(c.label)) ||
         underSignOff(tix, c, signOffLines))
     ) {
-      exclude("signature", c.box);
+      exclude(
+        on("table-grid") && bordersSigningCell(c) ? "table-grid" : "signature",
+        c.box,
+      );
       continue;
     }
     // 4. Shapes that are not fields: dots that lead to an entry, a box

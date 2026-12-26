@@ -486,6 +486,72 @@ describe("R4: a line to sign on becomes a signature field", () => {
     expect(reopened.says).not.toContain("signing");
   });
 
+  // A table's signing cell was counted twice, once as the cell and once as
+  // the rule of the row, which takes the cell's word as its caption: the
+  // field was offered and the panel said the same line had been left out.
+  it("a signing cell of a table is offered, and not also said to be left out", async () => {
+    const name = ["Name", "Position"];
+    const sign = ["Signature", "Date"];
+    const place = ["Room", "Floor"];
+    const form = async (rows: string[][], pairs: 1 | 2, title: boolean) => {
+      const doc = await PDFDocument.create();
+      const page = doc.addPage([612, 792]);
+      const font = await doc.embedFont(StandardFonts.Helvetica);
+      const xs = pairs === 1 ? [72, 300, 540] : [72, 180, 306, 414, 540];
+      const n = rows.length + (title ? 1 : 0);
+      const H = 40;
+      const line = (x0: number, y0: number, x1: number, y1: number) =>
+        page.drawLine({
+          start: { x: x0, y: y0 },
+          end: { x: x1, y: y1 },
+          thickness: 0.5,
+        });
+      for (let r = 0; r <= n; r++) line(72, 700 - H * r, 540, 700 - H * r);
+      // Each column line in one piece, and the table taller than an entry
+      // box: four sides read as a box take no caption, and the fault does
+      // not show.
+      for (const x of xs)
+        line(x, title && x > 72 && x < 540 ? 700 - H : 700, x, 700 - H * n);
+      const put = (s: string, x: number, r: number) =>
+        page.drawText(s, { x: x + 4, y: 687 - H * r, size: 10, font });
+      if (title) put("Approval", 72, 0);
+      rows.forEach((row, r) =>
+        row
+          .slice(0, pairs)
+          .forEach((s, k) => put(s, xs[2 * k]!, r + (title ? 1 : 0))),
+      );
+      return doc.save();
+    };
+    for (const [why, rows, signing] of [
+      ["in the middle", [name, sign, place], 1],
+      ["in the last row", [name, place, sign], 1],
+      ["twice", [name, sign, ["Manager signature", "Date"], place], 2],
+    ] as const)
+      for (const pairs of [1, 2] as const)
+        for (const title of [false, true]) {
+          const at = `${why}, ${pairs}, ${title}`;
+          const { report, frames, list } = await find(
+            await form(
+              rows.map((r) => [...r]),
+              pairs,
+              title,
+            ),
+            ONE,
+          );
+          expect(list, at).toHaveLength(rows.length * pairs);
+          expect(
+            list.filter((f) => f.fieldType === "signature"),
+            at,
+          ).toHaveLength(signing);
+          expect(foundWords(report, ONE, list).join(" "), at).not.toContain(
+            "left out",
+          );
+          // Create Fillable Forms counts the same places.
+          expect(report.counts.signatureLines, at).toBe(signing);
+          expect(frames).toHaveLength(1);
+        }
+  });
+
   it("asking for them changes nothing else, on every case of the finder's corpus", async () => {
     const offered: string[] = [];
     let checked = 0;
