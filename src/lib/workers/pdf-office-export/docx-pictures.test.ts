@@ -454,7 +454,9 @@ describe("PDF to Word does not deliver a .docx that lost what it planned", () =>
       "a picture left out of the body",
       async (_: JSZip, xml: string) =>
         xml.replace(
-          /<w:p><w:r><w:drawing>[\s\S]*?<\/w:drawing><\/w:r><\/w:p>/,
+          // The paragraph says where it stands since 2026-12-26 (`w:pPr`);
+          // until then this edit looked for one without.
+          /<w:p>(?:<w:pPr>(?:(?!<\/w:pPr>).)*<\/w:pPr>)?<w:r><w:drawing>[\s\S]*?<\/w:drawing><\/w:r><\/w:p>/,
           "",
         ),
       /2 of 3 pictures/,

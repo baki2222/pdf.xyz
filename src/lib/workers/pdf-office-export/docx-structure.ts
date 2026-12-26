@@ -57,6 +57,8 @@ export interface DocxReadRun {
   fontsHAnsi?: string;
   fontsCs?: string;
   fontsEastAsia?: string;
+  /** `w:spacing`: twips added after each character; since 2026-12-26. */
+  spacing?: number;
   /** Every other attribute `w:rFonts` carries (`w:asciiTheme`, `w:hint`…). */
   fontsOther?: string[];
 }
@@ -73,6 +75,10 @@ export type DocxBodyBlock =
       jc?: string;
       /** `w:spacing`: twips, and lines of 240ths when the rule is auto. */
       spacing?: DocxSpacing;
+      /** `w:ind`, twips, each attribute when written; since 2026-12-26. */
+      indents?: DocxIndents;
+      /** `w:tabs`' stops, as written; since 2026-12-26. */
+      tabs?: { kind: string; pos: number }[];
     }
   | {
       kind: "tbl";
@@ -94,6 +100,14 @@ export type DocxBodyBlock =
       /** `w:tblBorders`, by side ("top", "insideV", …). */
       borders?: Record<string, DocxTableBorder>;
     };
+
+/** A paragraph's `w:ind`, each attribute when written. */
+export interface DocxIndents {
+  left?: number;
+  right?: number;
+  firstLine?: number;
+  hanging?: number;
+}
 
 /** A paragraph's `w:spacing`, each attribute when written. */
 export interface DocxSpacing {
@@ -461,6 +475,13 @@ function readRun(r: XmlElement, problems: string[], into: ParaState): void {
             problems.push(`w:color "${raw}" is not RRGGBB`);
           else run.color = raw;
         }
+        const spacing = get("w:spacing");
+        if (spacing) {
+          const raw = spacing.attrs["w:val"] ?? "";
+          if (!/^-?\d+$/.test(raw) || Math.abs(Number(raw)) > MAX_TWIPS)
+            problems.push(`w:spacing "${raw}" in a run`);
+          else run.spacing = Number(raw);
+        }
         const fonts = get("w:rFonts");
         if (fonts) {
           run.fonts = fonts.attrs["w:ascii"] ?? "";
@@ -543,14 +564,65 @@ export const PPR_ORDER = [
 /** The sides `w:jc` names in a file Word 2007 and later reads. */
 const JC = /^(?:left|center|right|both|start|end|distribute)$/;
 
-/** A paragraph's `w:pPr`: its order, its `w:jc` and its `w:spacing`. */
+/** Word's limit on an indent, a tab stop or a space: 22 inches, in twips. */
+export const MAX_TWIPS = 31_680;
+/** Word's limit on a paragraph's tab stops. */
+const MAX_TAB_STOPS = 64;
+
+type ParagraphProperties = Pick<
+  Extract<DocxBodyBlock, { kind: "p" }>,
+  "jc" | "spacing" | "indents" | "tabs"
+>;
+
+/**
+ * A paragraph's `w:pPr`: its order, its `w:jc` and its `w:spacing`, and since
+ * 2026-12-26 its `w:ind` and `w:tabs`.
+ */
 function readParagraphProperties(
   pPr: XmlElement | undefined,
   problems: string[],
-): { jc?: string; spacing?: DocxSpacing } {
+): ParagraphProperties {
   if (!pPr) return {};
   inOrder(pPr, PPR_RANK, problems);
-  const out: { jc?: string; spacing?: DocxSpacing } = {};
+  const out: ParagraphProperties = {};
+  const ind = childNamed(pPr, "w:ind");
+  if (ind) {
+    const read: DocxIndents = {};
+    for (const key of ["left", "right", "firstLine", "hanging"] as const) {
+      const raw = ind.attrs[`w:${key}`];
+      if (raw === undefined) continue;
+      const signed = key === "left" || key === "right";
+      if (
+        !(signed ? /^-?\d+$/ : /^\d+$/).test(raw) ||
+        Math.abs(Number(raw)) > MAX_TWIPS
+      )
+        problems.push(`w:ind ${key} "${raw}" is not an indent Word accepts`);
+      else read[key] = Number(raw);
+    }
+    // Word reads the hanging one and drops the other.
+    if (read.firstLine !== undefined && read.hanging !== undefined)
+      problems.push("w:ind with both firstLine and hanging");
+    out.indents = read;
+  }
+  const tabs = childNamed(pPr, "w:tabs");
+  if (tabs) {
+    out.tabs = [];
+    let last = -Infinity;
+    for (const t of elements(tabs)) {
+      const kind = t.attrs["w:val"] ?? "";
+      const raw = t.attrs["w:pos"] ?? "";
+      if (t.name !== "w:tab") problems.push(`<${t.name}> inside <w:tabs>`);
+      if (!/^(?:left|center|right|decimal)$/.test(kind))
+        problems.push(`a tab stop of kind "${kind}"`);
+      if (!/^\d+$/.test(raw) || Number(raw) > MAX_TWIPS)
+        problems.push(`a tab stop at "${raw}"`);
+      else if (Number(raw) <= last) problems.push("tab stops out of order");
+      last = Number(raw);
+      out.tabs.push({ kind, pos: Number(raw) });
+    }
+    if (out.tabs.length === 0 || out.tabs.length > MAX_TAB_STOPS)
+      problems.push(`${out.tabs.length} tab stops in a paragraph`);
+  }
   const jc = childNamed(pPr, "w:jc")?.attrs["w:val"];
   if (jc !== undefined) {
     if (!JC.test(jc)) problems.push(`w:jc "${jc}" is not one Word reads`);
@@ -982,7 +1054,7 @@ export async function readDocxStructure(
  *     every `w:color` six upper-case hex digits;
  *   - each `w:rPr`'s children are known and in `CT_RPr`'s order;
  *   - (since 2026-12-23) each `w:pPr`'s children are known and in
- *     {@link PPR_ORDER}, its `w:jc` and `w:spacing` values Word reads;
+ *     {@link PPR_ORDER}, its `w:jc`, `w:spacing`, `w:ind` and `w:tabs` values Word reads;
  *   - every part a relationship names exists and has a content type.
  */
 export async function docxStructureProblems(
@@ -1072,7 +1144,9 @@ const TINY_LINE = 20;
  *   - every paragraph in a cell has no space before or after it and single
  *     lines;
  *   - a paragraph that holds only the page break, and one that holds nothing
- *     and ends the document, are one exact point tall.
+ *     and ends the document, are one exact point tall;
+ *   - no paragraph starts left of the page's margin, has no width
+ *     left for its words, or has a tab stop past the right margin (2026-12-26).
  *
  * NOT part of {@link docxStructureProblems}: the engine refuses to deliver a
  * file with one of those, and a file with one of these is worse, not broken.
@@ -1103,6 +1177,20 @@ export function docxLayoutProblems(
         !isTiny(block)
       )
         problems.push("an empty line after the last table");
+      const {
+        left = 0,
+        right = 0,
+        firstLine = 0,
+        hanging = 0,
+      } = block.indents ?? {};
+      if (left < 0 || left < hanging)
+        problems.push("a paragraph that starts outside the page's margin");
+      if (textWidth !== undefined) {
+        if (left + Math.max(0, right) + firstLine >= textWidth)
+          problems.push("a paragraph with no room for its words");
+        if ((block.tabs ?? []).some((t) => t.pos > textWidth))
+          problems.push("a tab stop past the page's margin");
+      }
       return;
     }
     const { left, right } = block.cellMargins ?? {};

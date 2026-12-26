@@ -27,9 +27,17 @@
  * style has no `w:rPr` at all: Word's default. A tabbed row's cells — since
  * #28 slice 2 only a lone wide-gapped line or a table kept as tabs — are
  * separated by a tab in a run of its own. No styles part: Word supplies its
- * built-in defaults for a package without one. No paragraph properties
- * (`w:pPr`) on a paragraph of the text either; since 2026-12-23 a table's
- * cells and the page break have some (below).
+ * built-in defaults for a package without one.
+ *
+ * WHERE A PARAGRAPH STANDS (since 2026-12-26; until then a paragraph of the
+ * text had no `w:pPr` at all, and the page an inch of margin). A placed block
+ * carries what `./docx-placement` measured: `w:tabs`, `w:spacing`, `w:ind` and
+ * `w:jc`, in that order (CT_PPr), and the section the PDF's own margins. A
+ * list item's marker is followed by its one space, as before, that space a
+ * run of its own with `w:spacing` to make it as wide as the PDF's gap. White
+ * at the top of a later page is an empty paragraph of that height, because
+ * Word drops a space above the first paragraph after a page break (read from
+ * Word 16 that day). A block without a placement is written as it was.
  *
  * THE TYPEFACE (#28 slice 4, since 2026-11-15; until then no run had a
  * `w:rFonts` and every word opened in Word's default font). `w:rFonts`
@@ -78,6 +86,8 @@ import type {
   DocxTextBlock,
 } from "./docx-layout";
 import type { DocxRunStyle } from "./docx-run-style";
+import { marginsOf } from "./docx-layout";
+import type { DocxPlacement } from "./docx-placement";
 import { CELL_MARGIN_PT } from "./docx-table-columns";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -97,8 +107,9 @@ const EMU_PER_POINT = 12_700;
 const TWIPS_PER_POINT = 20;
 
 /** `w:rPr` for a style, children in `CT_RPr` order; "" for Word's default. */
-function runProperties(style: DocxRunStyle | null): string {
-  if (!style) return "";
+function runProperties(style: DocxRunStyle | null, wider = 0): string {
+  if (!style)
+    return wider ? `<w:rPr><w:spacing w:val="${wider}"/></w:rPr>` : "";
   // `w:rFonts` first (CT_RPr: rStyle, rFonts, b, …), its attributes in
   // CT_Fonts order (hint, ascii, hAnsi, eastAsia, cs): never eastAsia, a
   // hint or a theme font (module docblock).
@@ -110,6 +121,7 @@ function runProperties(style: DocxRunStyle | null): string {
     (style.bold ? "<w:b/><w:bCs/>" : "") +
     (style.italic ? "<w:i/><w:iCs/>" : "") +
     (style.color ? `<w:color w:val="${style.color}"/>` : "") +
+    (wider ? `<w:spacing w:val="${wider}"/>` : "") +
     (style.halfPoints !== undefined
       ? `<w:sz w:val="${style.halfPoints}"/><w:szCs w:val="${style.halfPoints}"/>`
       : "");
@@ -117,8 +129,57 @@ function runProperties(style: DocxRunStyle | null): string {
 }
 
 /** One run. The shared escape also drops what XML 1.0 cannot carry. */
-const runXml = (run: DocxStyledRun) =>
-  `<w:r>${runProperties(run.style)}<w:t xml:space="preserve">${xmlEscape(run.text)}</w:t></w:r>`;
+const runXml = (run: DocxStyledRun, wider = 0) =>
+  `<w:r>${runProperties(run.style, wider)}<w:t xml:space="preserve">${xmlEscape(run.text)}</w:t></w:r>`;
+
+/**
+ * A paragraph's place (`./docx-placement`) as `w:pPr`, children in `CT_PPr`
+ * order (tabs, spacing, ind, jc); "" for a paragraph without one.
+ */
+function paragraphProperties(place: DocxPlacement | undefined): string {
+  if (!place) return "";
+  const { left, right, firstLine, tabs, align } = place;
+  const stops = tabs?.length
+    ? `<w:tabs>${tabs
+        .map((t) => `<w:tab w:val="${t.kind}" w:pos="${t.pos}"/>`)
+        .join("")}</w:tabs>`
+    : "";
+  const ind =
+    (left ? ` w:left="${left}"` : "") +
+    (right ? ` w:right="${right}"` : "") +
+    (firstLine
+      ? firstLine > 0
+        ? ` w:firstLine="${firstLine}"`
+        : ` w:hanging="${-firstLine}"`
+      : "");
+  return `<w:pPr>${stops}<w:spacing w:before="${place.before}" w:after="${place.after}" w:line="${place.line}" w:lineRule="${place.lineRule}"/>${ind ? `<w:ind${ind}/>` : ""}${align ? `<w:jc w:val="${align}"/>` : ""}</w:pPr>`;
+}
+
+/**
+ * A list item's runs, the space after its marker `gap` twips wider: that
+ * space is a run of its own, and the text is the same.
+ */
+function listItemRuns(runs: readonly DocxStyledRun[], gap: number): string {
+  let found = false;
+  return runs
+    .map((run) => {
+      const at = found ? -1 : run.text.search(/\s/);
+      if (at < 0) return runXml(run);
+      found = true;
+      const part = (text: string, wider = 0) =>
+        text ? runXml({ text, style: run.style }, wider) : "";
+      return (
+        part(run.text.slice(0, at)) +
+        part(run.text.slice(at, at + 1), gap) +
+        part(run.text.slice(at + 1))
+      );
+    })
+    .join("");
+}
+
+/** An empty paragraph `height` twips tall: white at the top of a page. */
+const spaceParagraph = (height: number) =>
+  `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="${height}" w:lineRule="exact"/></w:pPr></w:p>`;
 
 /** One paragraph: a prose cell, or a table row whose cells are tab-separated. */
 function textParagraph(block: DocxTextBlock): string {
@@ -134,8 +195,12 @@ function textParagraph(block: DocxTextBlock): string {
   const cells = block.cells.map(
     (cell, c) => block.runs?.[c] ?? [{ text: cell, style: whole }],
   );
-  return `<w:p>${cells
-    .map((runs) => runs.map(runXml).join(""))
+  return `<w:p>${paragraphProperties(block.placement)}${cells
+    .map((runs, c) =>
+      c === 0 && block.placement?.markerGap
+        ? listItemRuns(runs, block.placement.markerGap)
+        : runs.map((run) => runXml(run)).join(""),
+    )
     .join(TAB_RUN)}</w:p>`;
 }
 
@@ -163,10 +228,10 @@ const TABLE_BORDERS = `<w:tblBorders>${BORDER_SIDES.map(
 
 /**
  * Where the table starts: its first text on the page margin, in line with the
- * paragraphs around it. Without it Word 16 put a table with its own cell
+ * paragraphs around it, or as far in from it as the PDF has it. Without it Word 16 put a table with its own cell
  * margins 5.4 points further right (read through COM, 2026-12-23).
  */
-const TABLE_INDENT = `<w:tblInd w:w="0" w:type="dxa"/>`;
+const tableIndent = (twips = 0) => `<w:tblInd w:w="${twips}" w:type="dxa"/>`;
 
 /** One Word table (#28 slice 2); the module docblock says what it holds. */
 function tableXml(block: DocxTableBlock): string {
@@ -184,7 +249,7 @@ function tableXml(block: DocxTableBlock): string {
                     // A real cell always has a run, so it is never read as
                     // an empty slot — even when its text is empty.
                     (runs.length ? runs : [{ text: "", style: null }])
-                      .map(runXml)
+                      .map((run) => runXml(run))
                       .join(""),
                   )
                   .join(TAB_RUN)
@@ -196,7 +261,7 @@ function tableXml(block: DocxTableBlock): string {
     .join("");
   const margin = block.cellMargin ?? CELL_MARGIN_TWIPS;
   const margins = `<w:tblCellMar><w:left w:w="${margin}" w:type="dxa"/><w:right w:w="${margin}" w:type="dxa"/></w:tblCellMar>`;
-  return `<w:tbl><w:tblPr><w:tblW w:w="${width}" w:type="dxa"/>${TABLE_INDENT}${TABLE_BORDERS}<w:tblLayout w:type="fixed"/>${margins}</w:tblPr><w:tblGrid>${grid}</w:tblGrid>${rows}</w:tbl>`;
+  return `<w:tbl><w:tblPr><w:tblW w:w="${width}" w:type="dxa"/>${tableIndent(block.indent)}${TABLE_BORDERS}<w:tblLayout w:type="fixed"/>${margins}</w:tblPr><w:tblGrid>${grid}</w:tblGrid>${rows}</w:tbl>`;
 }
 
 const emu = (pt: number) => Math.max(1, Math.round(pt * EMU_PER_POINT));
@@ -220,7 +285,7 @@ function pictureParagraph(
   ].join("");
   const name = `Picture ${id}`;
   return (
-    `<w:p><w:r><w:drawing>` +
+    `<w:p>${paragraphProperties(pic.placement)}<w:r><w:drawing>` +
     `<wp:inline distT="0" distB="0" distL="0" distR="0">` +
     `<wp:extent cx="${cx}" cy="${cy}"/>` +
     `<wp:effectExtent l="0" t="0" r="0" b="0"/>` +
@@ -270,6 +335,7 @@ export async function docxPackage(
     blocks
       .map((block, b) => {
         if (block.kind === "text") return textParagraph(block);
+        if (block.kind === "space") return spaceParagraph(block.height);
         if (block.kind === "table") {
           // Word needs a paragraph between a table and the next table, and
           // between a table and the section; a page break already is one.
@@ -301,11 +367,14 @@ export async function docxPackage(
   );
   const twips = (pt: number) => Math.round(pt * TWIPS_PER_POINT);
   const { page } = doc;
-  const margin = twips(page.margin);
+  const m = marginsOf(page);
+  const [top, right, bottom, left] = [m.top, m.right, m.bottom, m.left].map(
+    twips,
+  );
   const sect =
     `<w:sectPr><w:pgSz w:w="${twips(page.width)}" w:h="${twips(page.height)}"` +
     `${page.width > page.height ? ` w:orient="landscape"` : ""}/>` +
-    `<w:pgMar w:top="${margin}" w:right="${margin}" w:bottom="${margin}" w:left="${margin}" w:header="${Math.round(margin / 2)}" w:footer="${Math.round(margin / 2)}" w:gutter="0"/>` +
+    `<w:pgMar w:top="${top}" w:right="${right}" w:bottom="${bottom}" w:left="${left}" w:header="${Math.round(top! / 2)}" w:footer="${Math.round(bottom! / 2)}" w:gutter="0"/>` +
     `</w:sectPr>`;
   const exts = [
     ...new Set([...media.values()].map((m) => m.part.split(".").pop()!)),

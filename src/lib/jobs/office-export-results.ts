@@ -134,6 +134,14 @@ export interface OfficeExportResultMeta {
    */
   typefacesDroppedForSize?: true;
   /**
+   * PDF to Word only, since 2026-12-26: the document with each paragraph's
+   * place in it was over the size one conversion delivers, so no paragraph
+   * has one: each starts at the left of an ordinary page. Now the first thing
+   * to go, before the fonts. Present only as `true`; absent from older
+   * results (that engine wrote no places) and whenever they were kept.
+   */
+  placementDroppedForSize?: true;
+  /**
    * PDF to Word only, since 2026-11-15: words, over the whole document,
    * written in Word's default style because the page reader's runs did not
    * say for certain how they were drawn. A measurement, not shown to the
@@ -253,6 +261,9 @@ export function buildOfficeExportResultMeta(
     // Only `true` is a claim; anything else is dropped, not coerced.
     ...(raw.typefacesDroppedForSize === true
       ? { typefacesDroppedForSize: true as const }
+      : {}),
+    ...(raw.placementDroppedForSize === true
+      ? { placementDroppedForSize: true as const }
       : {}),
     // Only `true` is a claim; anything else is dropped, not coerced.
     ...(raw.repairedBeforeConversion === true

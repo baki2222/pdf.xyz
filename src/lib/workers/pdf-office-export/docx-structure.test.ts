@@ -655,11 +655,86 @@ describe("docxLayoutProblems: a table Word opens and lays out badly", () => {
       '<w:spacing w:line="240" w:lineRule="single"/>',
       /w:lineRule|w:spacing/,
     ],
+    // 2026-12-26: the indents and tab stops of a placed paragraph.
+    ["an indent in points", '<w:ind w:left="36.5"/>', /w:ind left "36.5"/],
+    ["an indent past Word's limit", '<w:ind w:left="31681"/>', /w:ind left/],
+    ["a negative hang", '<w:ind w:hanging="-20"/>', /w:ind hanging/],
+    [
+      "a first line set in and hung out",
+      '<w:ind w:firstLine="20" w:hanging="20"/>',
+      /both firstLine and hanging/,
+    ],
+    [
+      "a tab stop of no kind",
+      '<w:tabs><w:tab w:pos="720"/></w:tabs>',
+      /a tab stop of kind ""/,
+    ],
+    [
+      "a tab stop nowhere",
+      '<w:tabs><w:tab w:val="left"/></w:tabs>',
+      /a tab stop at ""/,
+    ],
+    [
+      "tab stops out of order",
+      '<w:tabs><w:tab w:val="left" w:pos="900"/><w:tab w:val="left" w:pos="720"/></w:tabs>',
+      /tab stops out of order/,
+    ],
+    ["no tab stop in w:tabs", "<w:tabs></w:tabs>", /0 tab stops/],
+    [
+      "the indent before the tab stops",
+      '<w:ind w:left="20"/><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs>',
+      /schema order at <w:tabs>/,
+    ],
   ])("NEGATIVE: %s is a problem for Word", async (_, ppr, why) => {
     const bytes = await docx(
       `<w:p><w:pPr>${ppr}</w:pPr><w:r><w:t>x</w:t></w:r></w:p>`,
     );
     expect((await docxStructureProblems(bytes)).join("\n")).toMatch(why);
+  });
+
+  it("a paragraph's place is read as written (2026-12-26)", async () => {
+    const bytes = await docx(
+      '<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/><w:tab w:val="right" w:pos="9000"/></w:tabs><w:spacing w:before="40" w:after="0" w:line="280" w:lineRule="atLeast"/><w:ind w:left="360" w:right="-20" w:hanging="360"/><w:jc w:val="both"/></w:pPr><w:r><w:rPr><w:spacing w:val="120"/></w:rPr><w:t>x</w:t></w:r></w:p>',
+    );
+    expect(await docxStructureProblems(bytes)).toEqual([]);
+    expect((await readDocxStructure(bytes)).blocks[0]).toMatchObject({
+      jc: "both",
+      spacing: { before: 40, after: 0, line: 280, lineRule: "atLeast" },
+      indents: { left: 360, right: -20, hanging: 360 },
+      tabs: [
+        { kind: "left", pos: 720 },
+        { kind: "right", pos: 9000 },
+      ],
+      runs: [{ text: "x", spacing: 120 }],
+    });
+    const run = await docx(P("x", '<w:spacing w:val="wide"/>'));
+    expect((await docxStructureProblems(run)).join()).toMatch(
+      /w:spacing "wide"/,
+    );
+  });
+
+  it.each([
+    [{ left: 360, hanging: 720 }, [], /outside the page's margin/],
+    [{ left: -20 }, [], /outside the page's margin/],
+    [{ left: 5000, right: 4000 }, [], /no room for its words/],
+    [{}, [{ kind: "left", pos: 9001 }], /tab stop past/],
+    [{ left: 360, hanging: 360 }, [{ kind: "right", pos: 9000 }], null],
+  ])("NEGATIVE: a paragraph placed badly: %j %j", (indents, tabs, why) => {
+    const problems = docxLayoutProblems({
+      textWidth: 9000,
+      blocks: [
+        {
+          kind: "p",
+          runs: [{ text: "x" }],
+          drawing: false,
+          pageBreak: false,
+          indents,
+          tabs,
+        },
+      ],
+    });
+    if (why) expect(problems.join()).toMatch(why);
+    else expect(problems).toEqual([]);
   });
 
   it("every .docx of the corpus is laid out without a problem", async () => {
