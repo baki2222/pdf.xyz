@@ -167,6 +167,7 @@ const HEADER_LINES = 8;
  */
 export const LINE_HEIGHTS: Readonly<Record<string, number>> = {
   Aptos: 1.22,
+  "Aptos Narrow": 1.222,
   Arial: 1.15,
   "Arial Black": 1.41,
   "Arial Narrow": 1.147,

@@ -199,6 +199,11 @@ export interface ScannedRun {
    * letters are not as wide as the family's own (`./deck-paragraphs`).
    */
   otherCut?: true;
+  /**
+   * That cut is the narrow one ("Aptos Narrow", Excel's own since 2023): a
+   * family by itself in Word, which `family` does not say.
+   */
+  narrow?: true;
 }
 
 /** Page-point geometry, origin top-left of the page as displayed. */
@@ -1585,6 +1590,9 @@ function walkPage(
       invisible,
       spacing: 0,
       ...(OTHER_CUT.test(font.name ?? "") ? { otherCut: true as const } : {}),
+      ...(/narrow(?![a-z])/i.test(font.name ?? "")
+        ? { narrow: true as const }
+        : {}),
     };
     // Finite, not merely present: pdf.js gives a non-embedded standard Times
     // or Courier face an ascent of NaN, and `Math.max(NaN, 0.5)` is NaN —

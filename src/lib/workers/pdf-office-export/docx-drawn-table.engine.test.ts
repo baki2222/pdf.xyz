@@ -258,6 +258,24 @@ describe("PDF to Word, a table the page draws", () => {
     expect(width).toBeCloseTo(612 - 36, 1);
   });
 
+  it("keeps the narrow cut of a face that has one, so that its words fit", async () => {
+    // Read as "Aptos" until 2026-12-27, Excel's own dates were cut in two.
+    const faces = async (name: string) => {
+      const { xml } = await word({
+        content: `${FORM_LINES}\n${FORM}`,
+        baseFont: name,
+      });
+      return [
+        ...new Set([...xml.matchAll(/w:ascii="([^"]+)"/g)].map((m) => m[1])),
+      ];
+    };
+    expect(await faces("AptosNarrow")).toEqual(["Aptos Narrow"]);
+    expect(await faces("ArialNarrow-Bold")).toEqual(["Arial Narrow"]);
+    expect(await faces("Aptos")).toEqual(["Aptos"]);
+    // A narrow cut that is no family of its own.
+    expect(await faces("VerdanaNarrow")).toEqual(["Verdana"]);
+  });
+
   it("a page of rows as high as their text stays one page high", async () => {
     // 60 rows of 12 points, half of their cells empty: 720 of 792 points.
     const ys = Array.from({ length: 61 }, (_, k) => 36 + 12 * k);

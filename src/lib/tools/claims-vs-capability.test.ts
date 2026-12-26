@@ -2554,6 +2554,7 @@ describe("the replacement copy states what the output actually is", () => {
  */
 const WINDOWS_OR_OFFICE = new Set([
   "Aptos",
+  "Aptos Narrow",
   "Arial",
   "Arial Black",
   "Arial Narrow",

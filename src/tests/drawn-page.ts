@@ -14,6 +14,8 @@ export interface DrawnPage {
   rotate?: 0 | 90 | 180 | 270;
   /** A transparency group's own operators, `/Group Do` in `content`. */
   group?: string;
+  /** The name of `F`; Helvetica unless said. */
+  baseFont?: string;
 }
 
 export async function drawnPdf(page: DrawnPage): Promise<Uint8Array> {
@@ -43,7 +45,13 @@ export async function drawnPdf(page: DrawnPage): Promise<Uint8Array> {
     } as never),
   );
   const resources = {
-    Font: { F: { Type: "Font", Subtype: "Type1", BaseFont: "Helvetica" } },
+    Font: {
+      F: {
+        Type: "Font",
+        Subtype: "Type1",
+        BaseFont: page.baseFont ?? "Helvetica",
+      },
+    },
     ExtGState: {
       G20: { Type: "ExtGState", CA: 0.2, ca: 0.2 },
       G30: { Type: "ExtGState", CA: 0.3, ca: 0.3 },
