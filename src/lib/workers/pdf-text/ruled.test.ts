@@ -377,6 +377,26 @@ describe("a drawing that is no table", () => {
   });
 });
 
+it("a mark of no width beside text does not stop the page's reading", () => {
+  // An accent of its own, where a letter with no width was drawn.
+  const accent = (x: number, y: number): FlowBlock => {
+    const box = { xMin: x, xMax: x, yMin: y, yMax: y + 10 };
+    return {
+      flow: 0,
+      lines: [{ ...box, words: [{ ...box, text: "\u0301" }] }],
+    };
+  };
+  const text = (blocks: FlowBlock[]) =>
+    flowPageText(flowText({ pageCount: 1, pages: [pageOf(blocks)] }).pages[0]!);
+  const read = text([
+    block(100, 100, "Harbour"),
+    accent(150, 111),
+    block(60, 260, "one two three four five six seven eight nine ten eleven"),
+  ]);
+  expect(read).toContain("Harbour");
+  expect(read).toContain("\u0301");
+});
+
 describe("the text of a page with a drawn table", () => {
   const read = (lines: readonly DrawnLine[], blocks: FlowBlock[]) => {
     const layout = { pageCount: 1, pages: [pageOf(blocks)] };

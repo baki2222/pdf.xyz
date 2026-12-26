@@ -27,6 +27,8 @@ import {
   type PdfOfficeExportDeps,
 } from "./engine";
 import { PageScanUnreadableError, scanPdfPages } from "./page-scan";
+import { AttemptAbortedError } from "../attempt-abort";
+import type { PageRules } from "../pdf-text/ruled";
 
 type Tbl = Extract<DocxBodyBlock, { kind: "tbl" }>;
 
@@ -262,6 +264,67 @@ describe("PDF to Word, a table the page draws", () => {
   });
 });
 
+describe("PDF to Word, when something is wrong with a drawn table", () => {
+  const page = { content: `${FORM_LINES}\n${FORM}` };
+
+  it.each([
+    [
+      "reading it fails",
+      () => {
+        throw new TypeError("a fault in the reading");
+      },
+    ],
+    [
+      "the file would fail the check before delivery",
+      async (
+        rules: ReadonlyMap<number, PageRules>,
+        flow: Awaited<ReturnType<typeof flowStandIn>>,
+      ) => {
+        const read = await flow.readTables!(rules);
+        // A row whose cell stands in a column the table does not have.
+        return {
+          ...read,
+          pages: read.pages.map((p) => ({
+            ...p,
+            tables: p.tables!.map((row) =>
+              row?.ruled?.row === 1 ? { ...row, col: [0, 0, 2] } : row,
+            ),
+          })),
+        };
+      },
+    ],
+  ])("%s: the file is the one the words alone make", async (_, broken) => {
+    let asked = 0;
+    const { xml } = await word(page, {
+      extractFlow: async (pdf) => {
+        const flow = await flowStandIn(pdf);
+        return {
+          ...flow,
+          readTables: async (rules) => {
+            asked += 1;
+            return broken(rules, flow);
+          },
+        };
+      },
+    });
+    expect(asked).toBe(1);
+    expect(xml).toBe((await word(page, wordsAlone)).xml);
+    // The control: unbroken, it is another file.
+    expect(xml).not.toBe((await word(page)).xml);
+  });
+
+  it("an attempt that was stopped stays stopped", async () => {
+    await expect(
+      word(page, {
+        extractFlow: async (pdf) => ({
+          ...(await flowStandIn(pdf)),
+          readTables: () => Promise.reject(new AttemptAbortedError()),
+        }),
+      }),
+    ).rejects.toThrow(AttemptAbortedError);
+  });
+});
+
 describe("PDF to Word, the colours of a drawn table's cells", () => {
   /** What fills the first row, under white words; the lines stand over it. */
   const headed = (fill: string) => ({
@@ -385,49 +448,60 @@ describe("PDF to Word, a drawn table over the size limit", () => {
   const limited = async (maxOutputBytes: number) =>
     word({ content }, { limits: { maxOutputBytes } });
 
-  it("loses its own lines first, then the table, never a word", async () => {
+  it("loses its own lines first, then all that was added for it, never a word", async () => {
+    // Until the review of 2026-12-27 the places and the typefaces of the
+    // whole document went before the table did, and did not come back when
+    // the table went as well.
     const free = await word({ content });
     const inks = (t: Tbl) =>
       t.rows.flatMap((r) => r.cells.flatMap((c) => (c.borders ? [1] : [])));
     expect(inks(free.tables[0]!).length).toBeGreaterThan(50);
     const seen: string[] = [];
     let size = free.run.output.byteLength;
-    for (let k = 0; k < 6 && !seen.includes("tabs"); k++) {
-      const { run, tables, text } = await limited(size - 1);
+    for (let k = 0; k < 8 && !seen.includes("tabs"); k++) {
+      const { run, tables, text, xml } = await limited(size - 1);
       expect(run.output.byteLength).toBeLessThan(size);
       expect(sorted(text)).toEqual(sorted(free.text));
-      size = run.output.byteLength;
-      const step =
-        tables.length === 0
-          ? "tabs"
-          : inks(tables[0]!).length > 0
-            ? "lines"
-            : "plain";
-      if (seen.at(-1) !== step) seen.push(step);
+      const [table] = tables;
+      const step = !table
+        ? "tabs"
+        : table.rows[0]!.height === undefined
+          ? "words"
+          : "plain";
       if (step === "plain") {
-        expect(tables[0]!.rows).toHaveLength(30);
-        expect(tables[0]!.borders!.top!.color).toBe("BFBFBF");
+        expect(inks(table!)).toEqual([]);
+        expect(table!.rows).toHaveLength(30);
+        expect(table!.borders!.top!.color).toBe("BFBFBF");
         // The colours of its cells stay: white words may stand on them.
-        expect(tables[0]!.rows[0]!.cells.map((c) => c.fill)).toEqual([
+        expect(table!.rows[0]!.cells.map((c) => c.fill)).toEqual([
           "003366",
           "003366",
           "003366",
         ]);
+      } else {
+        const without = await word(
+          { content },
+          { ...wordsAlone, limits: { maxOutputBytes: size - 1 } },
+        );
+        expect(xml).toBe(without.xml);
       }
+      size = run.output.byteLength;
+      if (seen.at(-1) !== step) seen.push(step);
     }
-    expect(seen).toEqual(["lines", "plain", "tabs"]);
-    // The last step writes what the words alone give, as it did before.
-    const tabbed = await limited(size);
-    // Also where a drawn cell has a paragraph of its own under another.
+    expect(seen).toEqual(["plain", "words", "tabs"]);
+  });
+
+  it("says so when a table came as lines of text", async () => {
+    // No table by its words alone, so all of it is lost with its lines.
     const form = { content: `${FORM_LINES}\n${FORM}` };
     const whole = await word(form);
+    expect(whole.run.coverage.tablesAsTextForSize).toBe(0);
     let after = whole;
     for (let k = 0; k < 6 && after.tables.length > 0; k++)
       after = await word(form, {
         limits: { maxOutputBytes: after.run.output.byteLength - 1 },
       });
-    expect(after.text).toBe((await word(form, wordsAlone)).text);
-    expect(after.text).not.toBe(whole.text);
-    expect(tabbed.text).toContain("r0c0\tr0c1\tr0c2");
+    expect(after.xml).toBe((await word(form, wordsAlone)).xml);
+    expect(after.run.coverage.tablesAsTextForSize).toBe(1);
   });
 });

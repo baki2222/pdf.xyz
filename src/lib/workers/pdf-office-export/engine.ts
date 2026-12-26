@@ -597,12 +597,6 @@ const wordsAlone = ({ pageCount, pages }: PdfFlowText): PdfFlowText => ({
   pages,
 });
 
-/** Whether a table of `doc` has the borders the PDF draws. */
-const drawsBorders = (doc: DocxDocument): boolean =>
-  doc.pages.some((blocks) =>
-    blocks.some((b) => b.kind === "table" && b.drawn !== undefined),
-  );
-
 /** Whether any word of `doc` names a typeface (`w:rFonts`). */
 function namesTypefaces(doc: DocxDocument): boolean {
   const named = (runs: readonly DocxStyledRun[] | undefined) =>
@@ -616,6 +610,191 @@ function namesTypefaces(doc: DocxDocument): boolean {
           : false,
     ),
   );
+}
+
+type DocxWriter = NonNullable<PdfOfficeExportDeps["writeDocx"]>;
+
+/** A document as it is delivered, and what it left out for its size. */
+interface WrittenWord {
+  /** What it was made from. */
+  flow: PdfFlowText;
+  scan: PdfPageScan;
+  doc: DocxDocument;
+  output: Uint8Array;
+  plan: { pictures: number; pageBreaks: number };
+  placementForSize: boolean;
+  typefacesForSize: boolean;
+  /** Word tables written as tabbed rows (`tablesAsTextForSize`). */
+  tablesForSize: number;
+}
+
+/**
+ * The document with the tables the pages draw, or why there is none. They
+ * were added last, so nothing else pays for them: whatever goes wrong with
+ * them, and a file they make too large, gives the document the words alone
+ * make, whole. Until the review of 2026-12-27 a table that could not be
+ * written refused the job, and one over the limit took the places and the
+ * typefaces of the whole document with it.
+ */
+async function wordWithDrawnTables(
+  { readTables, ...words }: PdfFlowText & Pick<FlowWithTables, "readTables">,
+  scan: PdfPageScan,
+  write: DocxWriter,
+  maxOutput: number | undefined,
+): Promise<{ written: WrittenWord } | { tooLarge: number } | { none: true }> {
+  const rules = new Map(
+    scan.pages.flatMap((p) => (p.rules ? [[p.pageNumber, p.rules]] : [])),
+  );
+  if (rules.size === 0 || !readTables) return { none: true };
+  try {
+    const flow = await readTables(rules);
+    const count = flow.pages.reduce(
+      (n, { tables }) =>
+        n + (tables ?? []).filter((row) => row?.ruled?.row === 0).length,
+      0,
+    );
+    if (count === 0) return { none: true };
+    let doc = docxDocumentOf(flow, scan);
+    let { bytes: output, plan } = await write(doc);
+    // Its own borders go before the table does: it keeps its cells, and all
+    // of its lines are the same.
+    if (maxOutput !== undefined && output.byteLength > maxOutput) {
+      doc = docxDocumentOf(flow, scan, { borders: false });
+      ({ bytes: output, plan } = await write(doc));
+      if (output.byteLength > maxOutput) return { tooLarge: count };
+    }
+    if (await undeliverableDocx(output, plan, writtenPageTexts(doc, flow)))
+      return { none: true };
+    return {
+      written: {
+        flow,
+        scan,
+        doc,
+        output,
+        plan,
+        placementForSize: false,
+        typefacesForSize: false,
+        tablesForSize: 0,
+      },
+    };
+  } catch (error) {
+    rethrowIfAttemptAbort(error);
+    return { none: true };
+  }
+}
+
+/** The document of the words alone, what does not fit left out step by step. */
+async function wordOfWords(
+  flow: PdfFlowText,
+  scan: PdfPageScan,
+  write: DocxWriter,
+  maxOutput: number | undefined,
+): Promise<WrittenWord> {
+  let doc = docxDocumentOf(flow, scan);
+  let { bytes: output, plan } = await write(doc);
+  // Where each paragraph stands (`./docx-placement`, 2026-12-26) costs bytes
+  // too, and it is what this engine added last: over the limit it goes FIRST,
+  // so a document that kept its fonts, tables and pictures still keeps them.
+  let placementForSize = false;
+  if (
+    maxOutput !== undefined &&
+    output.byteLength > maxOutput &&
+    doc.placedPages
+  ) {
+    placementForSize = true;
+    doc = docxDocumentOf(flow, scan, { placement: false });
+    ({ bytes: output, plan } = await write(doc));
+  }
+  const noPlacement = placementForSize ? { placement: false } : {};
+  // #28 slice 4 (typefaces, 2026-11-15): each word's `w:rFonts` costs bytes
+  // the pictures' budget never saw (it was measured on the plain text).
+  // Over the limit the typefaces go next (first, until 2026-12-26) — before
+  // the tables, the formatting and the pictures main delivered — since they
+  // are what this slice added, and the note says the document opens in Word's default
+  // font (`typefacesDroppedForSize`). Every later step keeps them dropped.
+  let typefacesForSize = false;
+  if (
+    maxOutput !== undefined &&
+    output.byteLength > maxOutput &&
+    namesTypefaces(doc)
+  ) {
+    typefacesForSize = true;
+    doc = docxDocumentOf(flow, scan, { ...noPlacement, typefaces: false });
+    ({ bytes: output, plan } = await write(doc));
+  }
+  const dropped: NonNullable<Parameters<typeof docxDocumentOf>[2]> = {
+    ...noPlacement,
+    ...(typefacesForSize ? { typefaces: false } : {}),
+  };
+  // Word tables the size fallback below wrote as tabbed rows: reported, and
+  // named in the note beside the download (`tablesAsTextForSize`).
+  let tablesForSize = 0;
+  if (
+    maxOutput !== undefined &&
+    output.byteLength > maxOutput &&
+    (doc.tables?.written ?? 0) > 0
+  ) {
+    // #28 slice 2 (tables): a Word table costs more bytes than its tabbed
+    // rows (each cell's `w:tc` and width, every empty slot). Over the limit
+    // the tables go FIRST — before the formatting and the pictures main
+    // delivered, since they are what this slice added — back to the tabbed
+    // rows main wrote. Reordered 2026-11-15 (review round 2): they went
+    // last, so a file whose formatting fitted on main lost its formatting,
+    // and then its tables too. Counted, and the note says so: until then
+    // the count (`tables.asTabs`) was written and nothing read it.
+    tablesForSize = doc.tables!.written;
+    doc = docxDocumentOf(flow, scan, { ...dropped, tables: false });
+    ({ bytes: output, plan } = await write(doc));
+  }
+  if (
+    maxOutput !== undefined &&
+    output.byteLength > maxOutput &&
+    (doc.formatting?.pages ?? []).some((p) => p.matched > 0)
+  ) {
+    // Formatting costs bytes the pictures' budget never saw: it was measured
+    // on the PLAIN text, before the page reader ran. Over the limit, the
+    // formatting goes first — plain text and these pictures fit by
+    // construction, as they did before words kept their formatting — and
+    // every page is named as unformatted. Added 2026-11-15 (review round 1
+    // follow-up): without it, a PDF whose pictures fit on main lost them all
+    // here to its own formatting.
+    scan = {
+      ...scan,
+      pages: scan.pages.map((p) => ({ ...p, textUnread: true as const })),
+    };
+    doc = docxDocumentOf(flow, scan, {
+      ...dropped,
+      ...(tablesForSize > 0 ? { tables: false } : {}),
+    });
+    ({ bytes: output, plan } = await write(doc));
+  }
+  if (
+    maxOutput !== undefined &&
+    output.byteLength > maxOutput &&
+    plan.pictures > 0
+  ) {
+    // The budget is a bound, so this should not happen; if the file comes
+    // out over the limit anyway (a rebuilt copy's text is longer, say), the
+    // document goes out with its text and no picture, every one counted —
+    // what this engine delivered before it carried pictures, never a
+    // refusal of the text.
+    scan = withoutPictures(scan);
+    doc = docxDocumentOf(flow, scan, {
+      ...dropped,
+      ...(tablesForSize > 0 ? { tables: false } : {}),
+    });
+    ({ bytes: output, plan } = await write(doc));
+  }
+  return {
+    flow,
+    scan,
+    doc,
+    output,
+    plan,
+    placementForSize,
+    typefacesForSize,
+    tablesForSize,
+  };
 }
 
 /**
@@ -690,131 +869,28 @@ async function renderWord(
     flow = wordsAlone(extracted);
   }
   // The tables the pages draw (2026-12-27): the words are put in their cells
-  // only now, since the lines come from the page reader. `words` stays the
-  // reading without them, for the size fallback's tabbed rows.
-  const words = flow;
-  const rules = new Map(
-    scan.pages.flatMap((p) => (p.rules ? [[p.pageNumber, p.rules]] : [])),
-  );
-  if (rules.size > 0 && extracted.readTables)
-    flow = await extracted.readTables(rules);
+  // only now, since the lines come from the page reader.
+  const drawn = await wordWithDrawnTables(extracted, scan, write, maxOutput);
   // Nothing below asks again.
-  extracted = words;
-  let doc = docxDocumentOf(flow, scan);
-  let { bytes: output, plan } = await write(doc);
-  // Where each paragraph stands (`./docx-placement`, 2026-12-26) costs bytes
-  // too, and it is what this engine added last: over the limit it goes FIRST,
-  // so a document that kept its fonts, tables and pictures still keeps them.
-  let placementForSize = false;
-  if (
-    maxOutput !== undefined &&
-    output.byteLength > maxOutput &&
-    doc.placedPages
-  ) {
-    placementForSize = true;
-    doc = docxDocumentOf(flow, scan, { placement: false });
-    ({ bytes: output, plan } = await write(doc));
+  extracted = flow;
+  let made = "written" in drawn ? drawn.written : null;
+  if (!made) {
+    made = await wordOfWords(flow, scan, write, maxOutput);
+    if ("tooLarge" in drawn)
+      made.tablesForSize = Math.max(
+        made.tablesForSize,
+        drawn.tooLarge - (made.doc.tables?.written ?? 0),
+      );
+    const refused = await undeliverableDocx(
+      made.output,
+      made.plan,
+      writtenPageTexts(made.doc, made.flow),
+    );
+    if (refused) return refused;
   }
-  const noPlacement = placementForSize ? { placement: false } : {};
-  // #28 slice 4 (typefaces, 2026-11-15): each word's `w:rFonts` costs bytes
-  // the pictures' budget never saw (it was measured on the plain text).
-  // Over the limit the typefaces go next (first, until 2026-12-26) — before
-  // the tables, the formatting and the pictures main delivered — since they
-  // are what this slice added, and the note says the document opens in Word's default
-  // font (`typefacesDroppedForSize`). Every later step keeps them dropped.
-  let typefacesForSize = false;
-  if (
-    maxOutput !== undefined &&
-    output.byteLength > maxOutput &&
-    namesTypefaces(doc)
-  ) {
-    typefacesForSize = true;
-    doc = docxDocumentOf(flow, scan, { ...noPlacement, typefaces: false });
-    ({ bytes: output, plan } = await write(doc));
-  }
-  const dropped: NonNullable<Parameters<typeof docxDocumentOf>[2]> = {
-    ...noPlacement,
-    ...(typefacesForSize ? { typefaces: false } : {}),
-  };
-  // A drawn table's own borders go before the table does (2026-12-27): it
-  // keeps its cells, and all of its lines are the same.
-  if (
-    maxOutput !== undefined &&
-    output.byteLength > maxOutput &&
-    drawsBorders(doc)
-  ) {
-    dropped.borders = false;
-    doc = docxDocumentOf(flow, scan, dropped);
-    ({ bytes: output, plan } = await write(doc));
-  }
-  // Word tables the size fallback below wrote as tabbed rows: reported, and
-  // named in the note beside the download (`tablesAsTextForSize`).
-  let tablesForSize = 0;
-  if (
-    maxOutput !== undefined &&
-    output.byteLength > maxOutput &&
-    (doc.tables?.written ?? 0) > 0
-  ) {
-    // #28 slice 2 (tables): a Word table costs more bytes than its tabbed
-    // rows (each cell's `w:tc` and width, every empty slot). Over the limit
-    // the tables go FIRST — before the formatting and the pictures main
-    // delivered, since they are what this slice added — back to the tabbed
-    // rows main wrote. Reordered 2026-11-15 (review round 2): they went
-    // last, so a file whose formatting fitted on main lost its formatting,
-    // and then its tables too. Counted, and the note says so: until then
-    // the count (`tables.asTabs`) was written and nothing read it.
-    tablesForSize = doc.tables!.written;
-    // The rows the words alone make: a drawn cell of several paragraphs is
-    // no line of tabbed text.
-    flow = words;
-    doc = docxDocumentOf(flow, scan, { ...dropped, tables: false });
-    ({ bytes: output, plan } = await write(doc));
-  }
-  if (
-    maxOutput !== undefined &&
-    output.byteLength > maxOutput &&
-    (doc.formatting?.pages ?? []).some((p) => p.matched > 0)
-  ) {
-    // Formatting costs bytes the pictures' budget never saw: it was measured
-    // on the PLAIN text, before the page reader ran. Over the limit, the
-    // formatting goes first — plain text and these pictures fit by
-    // construction, as they did before words kept their formatting — and
-    // every page is named as unformatted. Added 2026-11-15 (review round 1
-    // follow-up): without it, a PDF whose pictures fit on main lost them all
-    // here to its own formatting.
-    scan = {
-      ...scan,
-      pages: scan.pages.map((p) => ({ ...p, textUnread: true as const })),
-    };
-    doc = docxDocumentOf(flow, scan, {
-      ...dropped,
-      ...(tablesForSize > 0 ? { tables: false } : {}),
-    });
-    ({ bytes: output, plan } = await write(doc));
-  }
-  if (
-    maxOutput !== undefined &&
-    output.byteLength > maxOutput &&
-    plan.pictures > 0
-  ) {
-    // The budget is a bound, so this should not happen; if the file comes
-    // out over the limit anyway (a rebuilt copy's text is longer, say), the
-    // document goes out with its text and no picture, every one counted —
-    // what this engine delivered before it carried pictures, never a
-    // refusal of the text.
-    scan = withoutPictures(scan);
-    doc = docxDocumentOf(flow, scan, {
-      ...dropped,
-      ...(tablesForSize > 0 ? { tables: false } : {}),
-    });
-    ({ bytes: output, plan } = await write(doc));
-  }
-  const refused = await undeliverableDocx(
-    output,
-    plan,
-    writtenPageTexts(doc, flow),
-  );
-  if (refused) return refused;
+  const { doc, output, placementForSize, typefacesForSize, tablesForSize } =
+    made;
+  ({ flow, scan } = made);
   const pageCount = doc.pages.length;
   // The same per-page text the DOCX is written from — measured, not
   // re-extracted, so the coverage notice cannot name a different page.

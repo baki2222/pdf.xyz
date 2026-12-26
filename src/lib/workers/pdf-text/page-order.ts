@@ -560,6 +560,15 @@ function joined(region: Region, band: Group, page: Page): Region | null {
 }
 
 /**
+ * The column of a block that starts at `xMin`. A block may have no width (an
+ * accent alone), and a column of nothing else then has none either.
+ */
+function columnAt(columns: Region["columns"], xMin: number): number {
+  const c = columns.findIndex(({ lo, hi }) => xMin < hi || xMin <= lo);
+  return c < 0 ? columns.length - 1 : c;
+}
+
+/**
  * Are these columns of text: two of some length, one of them running? A
  * column whose lines poppler gave one by one is taken as they stand.
  */
@@ -569,7 +578,7 @@ function isColumnsOfText(region: Region): boolean {
   const stacks = region.columns.map((): FlowLine[] => []);
   let running = false;
   for (const { block, xMin } of blocksOf(region.bands)) {
-    const c = region.columns.findIndex(({ hi }) => xMin < hi);
+    const c = columnAt(region.columns, xMin);
     for (const l of block.lines) stacks[c]!.push(l);
     if (block.lines.length < COLUMN_LINES) continue;
     long.add(c);
@@ -611,7 +620,7 @@ function cellsOf(
   const own = columns.map((): FlowLine[] => []);
   const byTop = [...band.blocks].sort((a, b) => a.yMin - b.yMin);
   for (const b of byTop) {
-    const c = columns.findIndex(({ hi }) => b.xMin < hi);
+    const c = columnAt(columns, b.xMin);
     for (const line of b.block.lines) own[c]!.push(line);
   }
   return own.map((lines) =>
