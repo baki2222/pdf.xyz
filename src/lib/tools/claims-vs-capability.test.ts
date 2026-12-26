@@ -4316,6 +4316,7 @@ describe("PDF to Word: the sentences about places", () => {
     "What stands beside the first line of a paragraph, such as a clause's number, a form's label or the dates of a job, stays on that line, and the lines of an address or a verse stay apart, wherever our reader can measure that they belong so.",
     "Short lines can still be joined, for example where one of them has more than four words or starts in a small letter, in a script without capitals, or on a page without running text, and a paragraph that runs on in the next column comes out as two.",
     "The lines of one paragraph are joined in 1.5 and double line spacing too.",
+    "Text in such spacing that is all in capitals, or whose lines are numbered in the margin, as in some court papers, can still come out in pieces.",
     "An indent, a wider space or a short last line tells our reader where a paragraph ends; where a page shows none of these, two paragraphs can come out as one.",
     "Paragraphs start at the left margin instead on a page whose text was recognised by OCR, on a page where our reader cannot match most of the words, such as one of turned text, on a page of another size than the first, in a PDF whose first page is landscape or larger than Word allows, and in Arabic or Hebrew.",
   ];
@@ -4454,6 +4455,19 @@ describe("PDF to Word: the sentences about places", () => {
       read([[...at(60, 60, full), ...at(60, 102 + space, next)]]);
     expect(both(10)).toHaveLength(2);
     expect(both(0)).toHaveLength(1);
+    // In double spacing: whole, and line by line in capitals or beside
+    // numbers.
+    const wide = (lines: readonly string[]) =>
+      read(lines.map((l, i) => at(60, 60 + 24 * i, [l])));
+    expect(wide(running)).toHaveLength(1);
+    expect(wide(running.map((l) => l.toUpperCase()))).toHaveLength(
+      running.length,
+    );
+    const numbered = running.flatMap((l, i) => [
+      at(40, 60 + 24 * i, [`${i + 1}`]),
+      at(72, 60 + 24 * i, [l]),
+    ]);
+    expect(read(numbered)).toHaveLength(running.length);
     // A job's dates past the end of its text, each a block of its own.
     const job = (i: number) => [
       at(60, 160 + i * 80, [`Teacher at school ${i}`, ...running.slice(1, 3)]),
