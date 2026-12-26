@@ -38,7 +38,9 @@
  *    on evidence: a token that matches half the index or more ("pdf") is no
  *    evidence on its own. Nothing left is "empty".
  *  - A token that names a format nothing here opens (HEIC, WebP, ZIP…) is
- *    reported as `unsupported`, so the caller can answer it.
+ *    reported as `unsupported`, so the caller can answer it. Not when the
+ *    query asks to MAKE that format and a tool does ("pdf to svg", "svg"):
+ *    {@link asksToMake}.
  */
 import { SYNONYM_GROUPS, TASKS, type Task } from "@/lib/tools/intents";
 import {
@@ -320,6 +322,27 @@ const SYNONYM_FIELDS: ReadonlySet<Field> = new Set<Field>([
   "keywords",
 ]);
 
+/** What people do with a file they already have. */
+const HAVE_ONE = new Set(
+  "open view read edit import convert converter compress merge".split(" "),
+);
+
+/**
+ * Is `word`, a format's name, what the visitor wants to GET? It is after "to",
+ * and it is not before it. With no "to", the order of two formats says it
+ * ("pdf svg", "svg pdf"), and for one alone a word for something done with a
+ * file they have ("open svg") says no.
+ */
+function asksToMake(all: readonly string[], word: string): boolean {
+  const at = all.indexOf(word);
+  const to = all.findIndex((w) => w === "to" || w === "into" || w === "as");
+  if (to !== -1) return to < at;
+  const names = (words: readonly string[]) =>
+    words.some((w) => formatForToken(w) !== null);
+  if (names(all.slice(at + 1))) return false;
+  return names(all.slice(0, at)) || !all.some((w) => HAVE_ONE.has(w));
+}
+
 interface TokenMatches {
   /** The word itself, a word it begins, or one edit away: any text field. */
   readonly general: Map<string, number>;
@@ -384,12 +407,21 @@ export function search<D extends SearchDoc>(
   }
   const meaningful = all.filter((word) => !STOPWORDS.has(word));
   const typed = meaningful.length > 0 ? meaningful : all;
+  /** Some tool's name says it makes this: "PDF to SVG". */
+  const isMade = (word: string) =>
+    index.entries.some(({ doc, name }) => {
+      const to = name.indexOf("to");
+      return doc.kind === "tool" && to !== -1 && name.indexOf(word, to) !== -1;
+    });
+  const refused = typed.find((word) =>
+    (UNSUPPORTED_FORMATS as readonly string[]).includes(
+      formatForToken(word) ?? "",
+    ),
+  );
   const unsupported =
-    (typed
-      .map(formatForToken)
-      .find((format) =>
-        (UNSUPPORTED_FORMATS as readonly string[]).includes(format ?? ""),
-      ) as UnsupportedFormat | undefined) ?? null;
+    refused !== undefined && !(asksToMake(all, refused) && isMade(refused))
+      ? (formatForToken(refused) as UnsupportedFormat)
+      : null;
   const tokens = [...new Set(collapsePhrases(typed, index.synonyms))];
   const lastToken = tokens[tokens.length - 1];
 
