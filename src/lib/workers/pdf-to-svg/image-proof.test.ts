@@ -14,6 +14,7 @@ import {
 import { encodePngImage } from "../pdf-office-export/png-encode";
 import type { PdfToSvgDeps } from "./engine";
 import { runSvgImageProof } from "./image-proof";
+import { INK_TOLERANCE, printColoursProblem } from "./proof-print";
 import {
   jpegPicturesPdf,
   jpegPicturesProblem,
@@ -79,30 +80,96 @@ function picturesPage(doc: PDFDocument): string | null {
   );
 }
 
+const SCREENED = PDFName.of("Screened");
+/** Ghostscript, played: the same file, with a mark that it was here. */
+const playedGhostscript = async (pdf: Uint8Array) => {
+  const doc = await PDFDocument.load(pdf);
+  doc.catalog.set(SCREENED, PDFName.of("Yes"));
+  return doc.save();
+};
+
+interface PrintFaults {
+  /** Ghostscript draws the layer that is off. */
+  layerShown?: boolean;
+  /** Ghostscript names the font anew. */
+  otherFont?: boolean;
+  /** The field is lost. */
+  noField?: boolean;
+}
+
+type Three = [number, number, number];
+const code = (colour: Three) =>
+  `#${colour.map((n) => n.toString(16).padStart(2, "0")).join("")}`;
+/** Four areas and a picture, in these colours. */
+function printBoxes(cyan: Three, blue: Three, red: Three) {
+  const picture = encodePngImage(
+    16,
+    16,
+    "rgb8",
+    Array.from({ length: 256 }, (_, n) => (n < 128 ? red : blue)).flat(),
+  );
+  return frame(`${[cyan, blue, red, cyan]
+    .map(
+      (fill, n) =>
+        `<path transform="matrix(1,0,0,-1,0,200)" d="M${10 + 45 * n} 140H${50 + 45 * n}V180H${10 + 45 * n}Z" fill="${code(fill)}"/>`,
+    )
+    .join("\n")}
+<g transform="matrix(5,0,0,5,60,100)">
+<image id="image_1" width="16" height="16" xlink:href="data:image/png;base64,${Buffer.from(picture).toString("base64")}"/>
+</g>`);
+}
+const SCREEN: [Three, Three, Three] = [
+  [0, 174, 239],
+  [46, 49, 146],
+  [237, 28, 36],
+];
+/** What the image's mutool made of pure inks by itself (2026-12-27). */
+const PLAIN_SUMS: [Three, Three, Three] = [
+  [0, 255, 255],
+  [0, 0, 255],
+  [255, 0, 0],
+];
+
+/** The turned page with a field, after a look at what Ghostscript left of it. */
+const printPage = (screened: boolean, faults: PrintFaults) =>
+  TURNED.replace(
+    /<text[\s\S]*<\/text>/,
+    `<text xml:space="preserve" transform="matrix(1 0 -0 1 0 0)" font-size="20" font-family="${screened && faults.otherFont ? "Nimbus Sans" : "Noto Sans"}"><tspan y="60" x="40 51 62 73 84 95">Фонарь</tspan></text>
+${screened && faults.noField ? "" : '<text xml:space="preserve" transform="matrix(1 0 -0 1 0 0)" font-size="12" font-family="Helvetica"><tspan y="120" x="40 51 62 73">Paid</tspan></text>'}
+<path d="M180 140H220V180H180Z" fill="#00aeef"/>
+${screened && faults.layerShown ? '<path d="M80 140H120V180H80Z" fill="#cc0000"/>' : ""}`,
+  );
+
 /** Answers for the page it is given: a turned one, a named layer, the proof. */
 function played(
   faults: ProofPageFaults & {
     notTurned?: boolean;
     /** The JPEGs as they were before the engine changed the PDF. */
     jpegsAsTheyWere?: boolean;
-  } = {},
+  } & PrintFaults = {},
 ): PdfToSvgDeps {
   const { open } = mutoolProofDeps(faults);
   return {
+    toScreenColours: playedGhostscript,
     open: async (pdf, letters, limits, signal) => {
       const source = await open!(pdf, letters, limits, signal);
       const doc = await PDFDocument.load(pdf);
       const inside = Buffer.from(
         (doc.getPage(0).node.Contents() as PDFRawStream).contents ?? [],
       ).toString("latin1");
+      const screened = doc.catalog.has(SCREENED);
       const own = inside.includes("-100000000")
         ? CLIPS
-        : picturesPage(doc) &&
-          picturesPage(
-            faults.jpegsAsTheyWere
-              ? await PDFDocument.load(await jpegPicturesPdf())
-              : doc,
-          );
+        : inside.includes("/Gloss")
+          ? printBoxes(...(screened ? SCREEN : PLAIN_SUMS))
+          : doc.catalog.has(PDFName.of("AcroForm"))
+            ? printPage(screened, faults)
+            : picturesPage(doc) &&
+              picturesPage(
+                faults.jpegsAsTheyWere
+                  ? await PDFDocument.load(await jpegPicturesPdf())
+                  : doc,
+              );
       if (own)
         return {
           ...source,
@@ -133,7 +200,7 @@ describe("runSvgImageProof", () => {
     const { ok, lines } = await runSvgImageProof(played(), {});
     expect(lines.filter((line) => line.startsWith("FAIL"))).toEqual([]);
     expect(ok).toBe(true);
-    expect(lines).toHaveLength(9);
+    expect(lines).toHaveLength(13);
     expect(lines.at(-1)).toMatch(/^ok {3}control: another page is refused: ./);
   });
 
@@ -150,7 +217,7 @@ describe("runSvgImageProof", () => {
   });
 
   it("says no when nothing can draw, the control included", async () => {
-    expect(await failed({})).toHaveLength(9);
+    expect(await failed({})).toHaveLength(13);
   });
 
   it("names a JPEG that came with the colours of its file", async () => {
@@ -185,6 +252,40 @@ describe("runSvgImageProof", () => {
     expect(
       jpegPicturesProblem(svg([right, right, one("jpeg", QUARTER_TURN_JPEG)])),
     ).toMatch(/turn the last picture/);
+  });
+
+  it("names print colours that came as plain sums", async () => {
+    const bad = await failed({ ...played(), toScreenColours: undefined });
+    expect(bad).toEqual([
+      "FAIL colours made for print look as they do on a screen: cyan is 00ffff, not near 00aeef",
+    ]);
+    // Each ink by itself, and the picture: no plain sum is within the bound.
+    const said = (...colours: [Three, Three, Three]) =>
+      printColoursProblem(new TextEncoder().encode(printBoxes(...colours)));
+    const [cyan, blue, red] = SCREEN;
+    expect(said(cyan, blue, red)).toBeNull();
+    expect(said(cyan, PLAIN_SUMS[1], red)).toMatch(/^blue is 0000ff/);
+    expect(said(cyan, blue, PLAIN_SUMS[2])).toMatch(/^red is ff0000/);
+    // The same inks through a European profile (FOGRA39) are let through.
+    expect(said([0, 158, 227], [45, 46, 131], [227, 6, 19])).toBeNull();
+    expect(INK_TOLERANCE).toBeLessThan(36);
+    const picture = printBoxes(...SCREEN).replace(
+      /data:image[^"]+/,
+      /data:image[^"]+/.exec(printBoxes(...PLAIN_SUMS))![0],
+    );
+    expect(printColoursProblem(new TextEncoder().encode(picture))).toMatch(
+      /^the picture has ff0000/,
+    );
+  });
+
+  it("names what a page in print colours lost on its way", async () => {
+    const said = async (faults: PrintFaults) =>
+      (await failed(played(faults))).join();
+    expect(await said({ layerShown: true })).toMatch(/layer that is off/);
+    expect(await said({ otherFont: true })).toMatch(
+      /font is .*Nimbus Sans.*, not .*Noto Sans/,
+    );
+    expect(await said({ noField: true })).toMatch(/what the field says/);
   });
 
   it("names a layer whose name reached the file", async () => {

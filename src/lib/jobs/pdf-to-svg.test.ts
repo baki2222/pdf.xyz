@@ -57,6 +57,16 @@ describe("the result block", () => {
     expect(kept(good)).toEqual(good);
   });
 
+  it("print colours are one of two words, or not there", () => {
+    for (const printColours of ["kept", "unchecked"] as const)
+      expect(kept({ ...good, printColours })).toEqual({
+        ...good,
+        printColours,
+      });
+    for (const printColours of ["salary", 1, null, ["kept"]])
+      expect(kept({ ...good, printColours })).toEqual(good);
+  });
+
   it("a block that is not one is dropped", () => {
     for (const bad of [null, "x", {}, { pageCount: 3 }, { made: [1] }])
       expect(kept(bad)).toBeUndefined();

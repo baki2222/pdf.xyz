@@ -23,6 +23,13 @@ export const SVG_LIMITS = {
   /** Writing one page anew: past this it is too detailed for an SVG. */
   cleanMs: 30_000,
   /**
+   * Turning print colours into screen colours, once and for the whole file
+   * (`./print-colours`). It is taken out of `drawMs`.
+   */
+  screenColoursMs: 60_000,
+  /** The PDF that comes out of it. */
+  screenColoursBytes: 200 * MB,
+  /**
    * All drawing together. What is drawn by then may be written anew for one
    * `cleanMs` more, and packing still fits.
    */

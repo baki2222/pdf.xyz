@@ -45,6 +45,15 @@ export function svgResultLines(
       `${which} ${one ? "is only a picture in its SVG file" : "are only pictures in their SVG files"}, as a scan is. There are no lines or letters to change.`,
     );
   }
+  // Without Ghostscript's profiles mutool adds the inks up by plain sums.
+  if (found.printColours === "kept")
+    lines.push(
+      "This PDF has colours made for print, and our server could not turn them into screen colours. They may look brighter in the SVG than in the PDF.",
+    );
+  if (found.printColours === "unchecked")
+    lines.push(
+      "Our server could not check this PDF for colours made for print. If it has any, they may look brighter in the SVG than in the PDF.",
+    );
   const missing = (pages: readonly number[], why: string) => {
     if (pages.length === 0) return;
     const more = pages.length >= MAX_LEFT_OUT_LISTED ? ", and more," : "";

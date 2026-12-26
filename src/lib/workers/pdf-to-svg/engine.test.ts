@@ -5,10 +5,11 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import JSZip from "jszip";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, PDFName, type PDFContext } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { AttemptAbortedError } from "../attempt-abort";
 import { encryptPdf } from "@/tests/encrypted-pdf";
+import { FOUR_INKS_JPEG } from "./proof-pictures";
 import {
   runPdfToSvg,
   SVG_FAILED,
@@ -173,6 +174,102 @@ describe("the download", () => {
       source((page) => (page % 2 ? SCAN : DRAWING)),
     );
     expect(findings.pictureOnly).toEqual([1, 3]);
+  });
+});
+
+describe("colours made for print", () => {
+  /** Three pages; the second has a JPEG in four inks. */
+  async function printed() {
+    const doc = await PDFDocument.load(await pdfOf(3));
+    const { context }: { context: PDFContext } = doc;
+    const X = context.register(
+      context.stream(FOUR_INKS_JPEG, {
+        Type: "XObject",
+        Subtype: "Image",
+        Width: 16,
+        Height: 16,
+        BitsPerComponent: 8,
+        ColorSpace: "DeviceCMYK",
+        Filter: "DCTDecode",
+      }),
+    );
+    doc
+      .getPage(1)
+      .node.set(PDFName.of("Resources"), context.obj({ XObject: { X } }));
+    return doc.save({ useObjectStreams: false });
+  }
+  const has = (bytes: Uint8Array | undefined, what: string) =>
+    Buffer.from(bytes!).includes(what);
+
+  async function drawn(
+    deps: Partial<PdfToSvgDeps>,
+    pages: string | null = null,
+  ) {
+    let opened: Uint8Array | undefined;
+    const { open } = source();
+    const { findings } = await made(
+      await printed(),
+      {
+        open: (pdf, ...rest) => {
+          opened = pdf;
+          return open(pdf, ...rest);
+        },
+        ...deps,
+      },
+      { pages },
+    );
+    return { opened, printColours: findings.printColours };
+  }
+
+  it("go through Ghostscript first, before any picture is changed", async () => {
+    let given: Uint8Array | undefined;
+    let time = 0;
+    const { opened, printColours } = await drawn({
+      toScreenColours: async (pdf, timeoutMs) => {
+        given = pdf;
+        time = timeoutMs;
+        const doc = await PDFDocument.load(pdf);
+        doc.catalog.set(PDFName.of("Screened"), PDFName.of("Yes"));
+        return doc.save({ useObjectStreams: false });
+      },
+    });
+    expect(has(given, "/DCTDecode")).toBe(true);
+    expect(has(given, "/Crypt")).toBe(false);
+    expect(has(opened, "/Screened")).toBe(true);
+    expect(has(opened, "/Crypt")).toBe(true);
+    expect(time).toBe(60_000);
+    expect(printColours).toBeUndefined();
+  });
+
+  it("are named, and the pages still come, when that fails", async () => {
+    const failing = await drawn({
+      toScreenColours: () => Promise.reject(new Error("timeout")),
+    });
+    expect(failing.printColours).toBe("kept");
+    expect(has(failing.opened, "/Crypt")).toBe(true);
+    expect((await drawn({})).printColours).toBe("kept");
+  });
+
+  it("are not looked for on a page that nobody chose", async () => {
+    const never = () => Promise.reject(new Error("asked"));
+    const other = await drawn({ toScreenColours: never }, "1, 3");
+    expect(other.printColours).toBeUndefined();
+  });
+
+  it("use the job's time, not more of it", async () => {
+    let clock = 0;
+    const slow = source();
+    await made(await printed(), {
+      open: slow.open,
+      now: () => clock,
+      bounds: { drawMs: 1000, runMs: 900 },
+      toScreenColours: async (pdf, ms) => {
+        expect(ms).toBe(1000);
+        clock += 600;
+        return pdf;
+      },
+    });
+    expect(slow.times).toEqual([400]);
   });
 });
 

@@ -329,6 +329,15 @@ describe("what the card says", () => {
     );
   });
 
+  it("says when print colours stayed as they were, and when nobody could look", () => {
+    expect(say({ printColours: "kept" })).toEqual([
+      "This PDF has colours made for print, and our server could not turn them into screen colours. They may look brighter in the SVG than in the PDF.",
+    ]);
+    expect(say({ printColours: "unchecked" })).toEqual([
+      "Our server could not check this PDF for colours made for print. If it has any, they may look brighter in the SVG than in the PDF.",
+    ]);
+  });
+
   it("gives each reason its own line, and says when there are more", () => {
     const many = Array.from({ length: MAX_LEFT_OUT_LISTED }, (_, i) => i + 201);
     const lines = say({

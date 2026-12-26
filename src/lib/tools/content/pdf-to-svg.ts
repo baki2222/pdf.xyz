@@ -11,6 +11,7 @@ import { toolFileCeilingMb } from "@/lib/tools/file-ceilings";
  * What an SVG holds was read from 57 pages drawn by the worker image's MuPDF
  * and cleaned by `workers/pdf-to-svg/page-svg.ts` (2026-12-26); its tests hold
  * the sentences about letters, clips, links and size on recorded pages.
+ * The one about print and spot colours is held by `worker:svg-proof`, in the image.
  */
 const tool = getToolBySlug("pdf-to-svg");
 if (!tool) throw new Error("pdf-to-svg content has no catalogue tool");
@@ -88,7 +89,7 @@ const content: ToolContent = {
     },
     {
       q: "What does not come along?",
-      a: "Links, bookmarks and form fields you can fill are left behind, and the PDF's layers are not kept as layers. A colour gradient becomes a picture. The white of the paper is not in the file, so the background is see-through: on a dark web page, put a white area behind it. Some clipped or see-through parts stay clips and masks in the SVG, and a simple program can ignore those.",
+      a: "Links, bookmarks and form fields you can fill are left behind, and the PDF's layers are not kept as layers. Colours made for print are turned into screen colours, and a spot colour comes as its screen look, so they can differ a little from what your PDF program shows. A colour gradient becomes a picture. The white of the paper is not in the file, so the background is see-through: on a dark web page, put a white area behind it. Some clipped or see-through parts stay clips and masks in the SVG, and a simple program can ignore those.",
     },
     {
       q: "How many pages can I convert at once?",

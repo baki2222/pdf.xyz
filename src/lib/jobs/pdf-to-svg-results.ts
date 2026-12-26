@@ -24,6 +24,14 @@ export const LEFT_OUT_REASONS = [
 ] as const;
 export type LeftOutReason = (typeof LEFT_OUT_REASONS)[number];
 
+export const PRINT_COLOURS = [
+  /** Found, and not turned into screen colours. */
+  "kept",
+  /** The file could not be read far enough to say whether it has any. */
+  "unchecked",
+] as const;
+export type PrintColours = (typeof PRINT_COLOURS)[number];
+
 export interface PdfToSvgResultMeta {
   /** Pages in the PDF. */
   pageCount: number;
@@ -34,6 +42,8 @@ export interface PdfToSvgResultMeta {
   pictureOnly: number[];
   /** Chosen pages that are not in the download. */
   leftOut: Record<LeftOutReason, number[]>;
+  /** Colours made for print that may look wrong; absent when there are none. */
+  printColours?: PrintColours;
 }
 
 export function isPdfToSvgResultMeta(
@@ -87,5 +97,8 @@ export function buildPdfToSvgResultMeta(
       unreadable: leftOut("unreadable"),
       notReached: leftOut("notReached"),
     },
+    ...(raw.printColours && PRINT_COLOURS.includes(raw.printColours)
+      ? { printColours: raw.printColours }
+      : {}),
   };
 }

@@ -9,6 +9,11 @@
  * registry and this image's own mutool: letters as shapes and letters as text,
  * each file read back (`./proof`). No mutool, any throw, or a run past the
  * timeout is false.
+ *
+ * NO PRINT COLOURS IN THIS PAGE, on purpose. Without Ghostscript the tool still
+ * makes every SVG and names a file whose colours it could not change; a proof
+ * that asked for them would switch all of it off. `worker:svg-proof` asks for
+ * them, before an image is shipped.
  */
 import type { SvgLetters } from "@/lib/jobs/pdf-to-svg-options";
 import { PDF_TO_SVG_TOOL, SVG_LETTERS } from "@/lib/jobs/pdf-to-svg-options";

@@ -41,6 +41,7 @@ import {
   parseLayoutText,
 } from "../../lib/workers/pdf-text/parse";
 import { cleanPageSvg } from "../../lib/workers/pdf-to-svg/page-svg";
+import { paintsWithInks } from "../../lib/workers/pdf-to-svg/print-colours";
 
 import { PIECES } from "../hostile-pieces";
 import { openStepMeter } from "../step-meter";
@@ -241,6 +242,10 @@ const ENTRIES: Readonly<Record<string, Entry>> = {
       "&#x0001;",
       "M0 0",
     ],
+  ),
+  "a page's paint": reads(
+    (t) => paintsWithInks(bytes(t)),
+    ["k ", "1 0 0 0 k ", "(1 0 0 0 k ) Tj ", "BI ", "ID ", "/CMYK gs ", "[ "],
   ),
   "an engine's report": reads((t) =>
     sanitizeNativeDiagnostics(t, ["/tmp/pdfxyz-a/in.pdf"]),

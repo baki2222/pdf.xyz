@@ -30,6 +30,13 @@ import {
   jpegPicturesPdf,
   jpegPicturesProblem,
 } from "./proof-pictures";
+import {
+  printColoursPdf,
+  printColoursProblem,
+  printPagePdf,
+  printPageProblem,
+  printWordFont,
+} from "./proof-print";
 
 const green = rgb(10 / 255, 125 / 255, 50 / 255);
 
@@ -128,6 +135,7 @@ export async function runSvgImageProof(
     problemOf: (bytes: Uint8Array) => string | null | Promise<string | null>,
     /** The control: the judge must refuse this one. */
     refused = false,
+    engine: PdfToSvgDeps = deps,
   ) => {
     let problem: string | null;
     try {
@@ -139,7 +147,7 @@ export async function runSvgImageProof(
           contentType: "application/pdf",
         },
         options,
-        registry: createProcessorRegistry({ pdfToSvg: deps }),
+        registry: createProcessorRegistry({ pdfToSvg: engine }),
         soundness: resolveWorkerSoundness(env),
         manifest: resolveWorkerArtifactManifest(env),
       });
@@ -205,6 +213,41 @@ export async function runSvgImageProof(
     { letters: "shapes" },
     "proof.svg",
     clipsProblem,
+  );
+  await check(
+    "colours made for print look as they do on a screen",
+    await printColoursPdf(),
+    { letters: "shapes" },
+    "proof.svg",
+    printColoursProblem,
+  );
+  // The same page twice: what Ghostscript may not change is read from the one
+  // it never touched.
+  let font: string | undefined;
+  const sameButColours = (bytes: Uint8Array) =>
+    printPageProblem(bytes, (font ??= printWordFont(bytes)));
+  await check(
+    "a turned and cut page with a field and a layer, in screen colours",
+    await printPagePdf(false),
+    { letters: "text" },
+    "proof.svg",
+    sameButColours,
+  );
+  await check(
+    "the same page in print colours: nothing but those has changed",
+    await printPagePdf(true),
+    { letters: "text" },
+    "proof.svg",
+    sameButColours,
+  );
+  await check(
+    "control: without Ghostscript the print colours are refused",
+    await printColoursPdf(),
+    { letters: "shapes" },
+    "proof.svg",
+    printColoursProblem,
+    true,
+    { ...deps, toScreenColours: undefined },
   );
   await check(
     "control: another page is refused",

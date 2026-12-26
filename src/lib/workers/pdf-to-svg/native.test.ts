@@ -1,12 +1,15 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import type { GhostscriptExec } from "../pdf-archive/native";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { AttemptAbortedError } from "../attempt-abort";
 import { SVG_LIMITS } from "./limits";
 import {
   createSvgOpener,
+  createToScreenColours,
   mutoolSvgArgs,
   pdfToSvgDeps,
+  screenColourArgs,
   type SvgExec,
 } from "./native";
 import { resolvePdfToSvgConfig } from "./native-config";
@@ -132,6 +135,102 @@ describe("how it ended", () => {
   });
 });
 
+describe("Ghostscript, for print colours", () => {
+  const MADE = new TextEncoder().encode("%PDF-1.7 in screen colours");
+  type Ends = (signal: AbortSignal) => ReturnType<GhostscriptExec>;
+  function ghostscript(made: Uint8Array | null, ends?: Ends) {
+    const calls: { command: string; args: string[]; timeout: number }[] = [];
+    const exec: GhostscriptExec = async (command, args, options) => {
+      calls.push({ command, args: [...args], timeout: options.timeout });
+      const [input, output] = [args.at(-1)!, args.at(-2)!.split("=")[1]!];
+      expect(readFileSync(input)).toEqual(Buffer.from(PDF));
+      if (made) writeFileSync(output, made);
+      return ends ? ends(options.signal!) : { code: 0, timedOut: false };
+    };
+    const convert = (signal?: AbortSignal, most?: number) =>
+      createToScreenColours("gs", { ghostscript: exec, watchMs: 1 }, most)(
+        PDF,
+        1234.5,
+        signal,
+      );
+    const gone = () =>
+      calls.length === 1 && !existsSync(path.dirname(calls[0]!.args.at(-1)!));
+    return { calls, convert, gone };
+  }
+
+  it("is asked for screen colours, in its safe mode, and leaves no file", async () => {
+    const gs = ghostscript(MADE);
+    expect(await gs.convert()).toEqual(MADE);
+    const [{ command, args, timeout }] = gs.calls as [(typeof gs.calls)[0]];
+    expect([command, timeout]).toEqual(["gs", 1235]);
+    expect(args).toEqual(
+      screenColourArgs(args.at(-1)!, args.at(-2)!.split("=")[1]!),
+    );
+    for (const needed of [
+      "-dSAFER",
+      "-dBATCH",
+      "-dNOPAUSE",
+      "-dPrinted=false",
+      "-dAutoRotatePages=/None",
+      "-sColorConversionStrategy=RGB",
+      "-dColorImageFilter=/FlateEncode",
+    ])
+      expect(args).toContain(needed);
+    expect(gs.gone()).toBe(true);
+  });
+
+  it.each<[string, Uint8Array | null, Ends | undefined]>([
+    ["an error", MADE, async () => ({ code: 1, timedOut: false })],
+    ["its time", MADE, async () => ({ code: -1, timedOut: true })],
+    [
+      "no start",
+      null,
+      async () => ({ code: -1, timedOut: false, spawnError: "ENOENT" }),
+    ],
+    [
+      "a white page for a file it cannot read",
+      MADE,
+      async () => ({
+        code: 0,
+        timedOut: false,
+        diagnostics: "No pages will be processed (FirstPage > LastPage).",
+      }),
+    ],
+    ["no file", null, undefined],
+  ])("hands nothing on after %s", async (_, made, ends) => {
+    const gs = ghostscript(made, ends);
+    await expect(gs.convert()).rejects.toThrow();
+    expect(gs.gone()).toBe(true);
+  });
+
+  const untilStopped: Ends = (signal) =>
+    new Promise((_, reject) =>
+      signal.addEventListener("abort", () => reject(new AttemptAbortedError())),
+    );
+
+  it("is stopped when it fills the disk, which is no lost attempt", async () => {
+    const gs = ghostscript(MADE, untilStopped);
+    const error = await gs.convert(undefined, 5).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(AttemptAbortedError);
+    expect(gs.gone()).toBe(true);
+    await expect(ghostscript(MADE).convert(undefined, 5)).rejects.toThrow();
+  });
+
+  it("passes on an attempt that lost its job", async () => {
+    const stop = new AbortController();
+    const gs = ghostscript(MADE, (signal) => {
+      const ended = untilStopped(signal);
+      stop.abort();
+      return ended;
+    });
+    await expect(gs.convert(stop.signal)).rejects.toBeInstanceOf(
+      AttemptAbortedError,
+    );
+    expect(gs.gone()).toBe(true);
+  });
+});
+
 describe("whether there is one", () => {
   const has = (env: Record<string, string>, there = true) =>
     pdfToSvgDeps(env, { resolveOnPath: () => there, fileExists: () => there })
@@ -146,11 +245,29 @@ describe("whether there is one", () => {
     );
   });
 
+  it("draws without Ghostscript, and uses the one it is told", () => {
+    const deps = (env: Record<string, string>, names: string[]) => {
+      const there = (binary: string) => names.includes(binary);
+      const { open, toScreenColours } = pdfToSvgDeps(env, {
+        resolveOnPath: there,
+        fileExists: there,
+      });
+      return [open !== undefined, toScreenColours !== undefined];
+    };
+    expect(deps({}, ["mutool", "gs"])).toEqual([true, true]);
+    expect(deps({}, ["mutool"])).toEqual([true, false]);
+    expect(deps({}, ["gs"])).toEqual([false, false]);
+    const env = { PDFXYZ_GHOSTSCRIPT_BIN: "/opt/gs" };
+    expect(deps(env, ["mutool", "/opt/gs"])).toEqual([true, true]);
+    expect(deps(env, ["mutool", "gs"])).toEqual([true, false]);
+  });
+
   it("reads its settings", () => {
     expect(resolvePdfToSvgConfig({})).toEqual({
       enabled: true,
       binary: "mutool",
       overridden: false,
+      ghostscript: "gs",
       maxInputBytes: 100 * 1024 * 1024,
     });
     expect(

@@ -31,6 +31,7 @@ import { hasEncryptEntry } from "../pdf-text/errors";
 import { SVG_LIMITS, type SvgLimits } from "./limits";
 import { cleanPageSvg } from "./page-svg";
 import { withPlainPictures } from "./plain-pictures";
+import { inScreenColours, type ToScreenColours } from "./print-colours";
 import { PageRefusedError } from "./scan";
 
 export const PDF_TO_SVG_ENGINE = "mutool-svg" as const;
@@ -72,6 +73,11 @@ export interface PdfToSvgRequest extends PdfToSvgOptions {
 export interface PdfToSvgDeps {
   /** mutool, where it is installed. */
   open?: OpenSvgSource;
+  /**
+   * Ghostscript, where it is installed: print colours become screen colours.
+   * Without it the tool still runs, and names a file that has them.
+   */
+  toScreenColours?: ToScreenColours;
   /** This engine in a process of its own (`../isolate/deps`). */
   isolated?: typeof runPdfToSvg;
   limits?: { maxInputBytes?: number };
@@ -240,6 +246,7 @@ export async function runPdfToSvg(
   };
   const files: { page: number; svg: string }[] = [];
   const pictureOnly: number[] = [];
+  let printColours: PdfToSvgResultMeta["printColours"];
   let room = limits.jobBytes;
   let queue = chosen.slice(0, limits.pages);
 
@@ -275,14 +282,25 @@ export async function runPdfToSvg(
 
   try {
     throwIfAttemptAborted(signal);
+    const end = now() + limits.drawMs;
+    // First the colours, on the PDF as it came: Ghostscript drops a picture
+    // that has the filter `withPlainPictures` gives it.
+    const screen = await inScreenColours(
+      pdf,
+      queue,
+      Math.min(limits.screenColoursMs, limits.drawMs),
+      deps.toScreenColours,
+      signal,
+    );
+    printColours = screen.printColours;
+    throwIfAttemptAborted(signal);
     const source = await deps.open(
-      await withPlainPictures(pdf),
+      await withPlainPictures(screen.pdf),
       request.letters,
       limits,
       signal,
     );
     try {
-      const end = now() + limits.drawMs;
       while (queue.length > 0) {
         const left = end - now();
         if (left <= 0 || room < 0) {
@@ -345,6 +363,7 @@ export async function runPdfToSvg(
       made: files.map((file) => file.page),
       pictureOnly,
       leftOut,
+      ...(printColours ? { printColours } : {}),
     },
   };
 }

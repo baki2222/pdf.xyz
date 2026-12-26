@@ -1,5 +1,6 @@
 /**
- * Runs `mutool convert` for PDF to SVG. The only module here that touches Node.
+ * Runs `mutool convert` for PDF to SVG, and Ghostscript before it for a PDF in
+ * print colours. The only module here that touches Node.
  *
  * WHAT mutool GETS: a fixed list of arguments, never a shell; the PDF under a
  * fixed name in a folder of its own, removed at the end; page numbers this
@@ -14,7 +15,15 @@
  * `</svg>` is a whole page, and the first without one is where it stopped.
  */
 import { execFile } from "node:child_process";
-import { open, readdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import {
+  open,
+  readdir,
+  readFile,
+  mkdtemp,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { existsSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -23,6 +32,12 @@ import {
   isAttemptAbort,
   throwIfAttemptAborted,
 } from "../attempt-abort";
+import {
+  defaultGhostscriptExec,
+  GHOSTSCRIPT_EXIT_OK,
+  NO_PAGES_PROCESSED,
+  type GhostscriptExec,
+} from "../pdf-archive/native";
 import { resolveOnPath as onPath } from "../pdf-structure/native";
 import type {
   DrawEnd,
@@ -30,7 +45,9 @@ import type {
   OpenSvgSource,
   PdfToSvgDeps,
 } from "./engine";
+import { SVG_LIMITS } from "./limits";
 import { resolvePdfToSvgConfig } from "./native-config";
+import type { ToScreenColours } from "./print-colours";
 
 type Env = Record<string, string | undefined>;
 
@@ -45,6 +62,7 @@ export interface PdfToSvgSeams {
   resolveOnPath?: (binary: string) => boolean;
   fileExists?: (file: string) => boolean;
   exec?: SvgExec;
+  ghostscript?: GhostscriptExec;
   /** How often the folder's size is read. */
   watchMs?: number;
 }
@@ -109,6 +127,102 @@ async function folderBytes(dir: string): Promise<number> {
   return sizes.reduce((sum, size) => sum + size, 0);
 }
 
+/** Aborts when the folder holds more than `most`; `stop` ends the watching. */
+function watchFolder(dir: string, most: number, everyMs = 250) {
+  const full = new AbortController();
+  const watch = setInterval(() => {
+    void folderBytes(dir).then(
+      (bytes) => bytes > most && full.abort(),
+      () => {},
+    );
+  }, everyMs);
+  return { signal: full.signal, stop: () => clearInterval(watch) };
+}
+
+/**
+ * Every colour as RGB, and nothing else changed that can be left: no page is
+ * turned, no picture made smaller or squeezed again, and a JPEG in screen
+ * colours stays the JPEG it is. Measured on 77 pages in the image
+ * (Ghostscript 10.00.0). `-dPrinted=false` asks for the layers and notes a
+ * screen shows, which are the ones mutool draws; writing to a file would
+ * otherwise ask for the printed ones.
+ */
+export const screenColourArgs = (input: string, output: string): string[] => [
+  "-dQUIET",
+  "-dSAFER",
+  "-dNOPAUSE",
+  "-dBATCH",
+  "-dPrinted=false",
+  "-sDEVICE=pdfwrite",
+  "-dAutoRotatePages=/None",
+  "-dDownsampleColorImages=false",
+  "-dDownsampleGrayImages=false",
+  "-dDownsampleMonoImages=false",
+  "-dAutoFilterColorImages=false",
+  // Not /FlateDecode: Ghostscript refuses that name here.
+  "-dColorImageFilter=/FlateEncode",
+  "-dPassThroughJPEGImages=true",
+  "-dCompatibilityLevel=1.7",
+  "-sColorConversionStrategy=RGB",
+  "-dProcessColorModel=/DeviceRGB",
+  `-sOutputFile=${output}`,
+  input,
+];
+
+/** Ghostscript as `./print-colours` asks for it: the changed PDF, or a throw. */
+export function createToScreenColours(
+  binary: string,
+  seams: PdfToSvgSeams = {},
+  mostBytes: number = SVG_LIMITS.screenColoursBytes,
+): ToScreenColours {
+  const exec = seams.ghostscript ?? defaultGhostscriptExec;
+  return async (pdf, timeoutMs, signal) => {
+    throwIfAttemptAborted(signal);
+    const home = await mkdtemp(path.join(tmpdir(), "pdfxyz-svg-gs-"));
+    try {
+      const input = path.join(home, "input.pdf");
+      const output = path.join(home, "output.pdf");
+      await writeFile(input, pdf);
+      const watch = watchFolder(
+        home,
+        pdf.byteLength + mostBytes,
+        seams.watchMs,
+      );
+      let ran;
+      try {
+        ran = await exec(binary, screenColourArgs(input, output), {
+          timeout: Math.ceil(timeoutMs),
+          maxBuffer: 16 * 1024 * 1024,
+          windowsHide: true,
+          signal: signal
+            ? AbortSignal.any([signal, watch.signal])
+            : watch.signal,
+        });
+      } catch (error) {
+        if (signal?.aborted) throw new AttemptAbortedError();
+        throw new Error("ghostscript: stopped", {
+          cause: isAttemptAbort(error) ? undefined : error,
+        });
+      } finally {
+        watch.stop();
+      }
+      if (
+        ran.code !== GHOSTSCRIPT_EXIT_OK ||
+        // It then writes one white page and calls that a success.
+        NO_PAGES_PROCESSED.test(ran.diagnostics ?? "") ||
+        (await stat(output)).size > mostBytes
+      )
+        throw new Error("ghostscript: no usable output");
+      return new Uint8Array(await readFile(output));
+    } finally {
+      // A folder that stays must not cost the visitor the changed PDF.
+      await rm(home, { recursive: true, force: true, maxRetries: 5 }).catch(
+        () => {},
+      );
+    }
+  };
+}
+
 export function createSvgOpener(
   binary: string,
   seams: PdfToSvgSeams = {},
@@ -130,21 +244,18 @@ export function createSvgOpener(
       close,
       async draw(pages, timeoutMs): Promise<DrawnPages> {
         throwIfAttemptAborted(signal);
-        const most = pdf.byteLength + limits.runBytes;
-        const full = new AbortController();
-        const watch = setInterval(() => {
-          void folderBytes(home).then(
-            (bytes) => bytes > most && full.abort(),
-            () => {},
-          );
-        }, seams.watchMs ?? 250);
+        const watch = watchFolder(
+          home,
+          pdf.byteLength + limits.runBytes,
+          seams.watchMs,
+        );
         let end: DrawEnd = "done";
         try {
           await exec(binary, mutoolSvgArgs(letters, pages), {
             timeout: timeoutMs,
             signal: signal
-              ? AbortSignal.any([signal, full.signal])
-              : full.signal,
+              ? AbortSignal.any([signal, watch.signal])
+              : watch.signal,
             cwd: home,
           });
         } catch (error) {
@@ -161,7 +272,7 @@ export function createSvgOpener(
               ? "timeout"
               : "failed";
         } finally {
-          clearInterval(watch);
+          watch.stop();
         }
         const drawn: (string | null)[] = [];
         let whole = true;
@@ -188,13 +299,16 @@ export function pdfToSvgDeps(
   seams: PdfToSvgSeams = {},
 ): PdfToSvgDeps {
   const config = resolvePdfToSvgConfig(env);
-  const there =
-    config.enabled &&
-    (config.overridden
-      ? (seams.fileExists ?? isFile)(config.binary)
-      : (seams.resolveOnPath ?? onPath)(config.binary));
+  const has = (binary: string) =>
+    binary.startsWith("/")
+      ? (seams.fileExists ?? isFile)(binary)
+      : (seams.resolveOnPath ?? onPath)(binary);
+  const there = config.enabled && has(config.binary);
   return {
     ...(there ? { open: createSvgOpener(config.binary, seams) } : {}),
+    ...(there && has(config.ghostscript)
+      ? { toScreenColours: createToScreenColours(config.ghostscript, seams) }
+      : {}),
     limits: { maxInputBytes: config.maxInputBytes },
   };
 }
