@@ -235,7 +235,7 @@ const ONE_SHAPE_PER_LETTER =
  * Only a complete font also offers characters the page does not draw, and
  * only those come from the table.
  */
-function writableCodes(
+export function writableCodes(
   font: FontInfo,
   onPage: DrawnCodes = new Map(),
   inRun: DrawnCodes = new Map(),
