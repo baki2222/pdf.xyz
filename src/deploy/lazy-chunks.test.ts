@@ -1192,8 +1192,14 @@ describe("no tool page loads a table of every tool", () => {
  * titles nothing read are gone from the catalogue. The eight counted chunks
  * read 36,049 B on this machine (fresh .next, E:/pdf.xyz-worktrees/w11-design).
  * The new bound leaves 57 B over this reading. Not measured on CI.
+ *
+ * RAISED on 2026-12-27, 35.26 -> 35.45 KB (36,106 -> 36,300 B), FOR THE OWNER
+ * TO CONFIRM, for one new tool: PDF to SVG, by the same rows as above. The
+ * eight counted chunks read 36,239 B on this machine (fresh .next,
+ * E:/pdf.xyz-worktrees/w11-svg). The new bound leaves 61 B over this reading.
+ * Not measured on CI.
  */
-const TICKET_FETCH_GZ_KB = 35.26;
+const TICKET_FETCH_GZ_KB = 35.45;
 
 describe("the ticket's on-demand fetch is bounded", () => {
   const built = existsSync(path.join(NEXT_DIR, "server", "app"));
