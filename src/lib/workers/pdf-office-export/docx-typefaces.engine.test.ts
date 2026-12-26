@@ -374,7 +374,8 @@ describe("every w:rFonts the engine writes, over the whole generated corpus", ()
 });
 
 /**
- * Over the output limit the typefaces go FIRST (#28 slice 4): they are what
+ * Over the output limit the typefaces go first (#28 slice 4), after the
+ * paragraphs' places since 2026-12-26: they are what
  * this slice added, so a file whose tables and formatting fitted before it
  * keeps them, as the tables did for the formatting (engine.ts). The limit
  * is measured, never typed: between the file with typefaces and the same

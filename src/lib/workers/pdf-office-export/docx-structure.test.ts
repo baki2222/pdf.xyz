@@ -20,6 +20,7 @@ import {
   docxStructureProblems,
   parseXml,
   readDocxStructure,
+  type DocxBodyBlock,
 } from "./docx-structure";
 import { xmlProblems } from "./validate-ooxml";
 
@@ -561,6 +562,30 @@ describe("docxLayoutProblems: a table Word opens and lays out badly", () => {
   const layoutOf = async (bytes: Uint8Array) =>
     docxLayoutProblems(await readDocxStructure(bytes));
 
+  it("a table may stand out by its cells' white, and no further (2026-12-26)", () => {
+    const table = (width: number, indent = 0): DocxBodyBlock => ({
+      kind: "tbl",
+      gridCols: [width],
+      rows: [],
+      indent,
+      cellMargins: { left: 108, right: 108 },
+    });
+    const of = (textRight: number, width: number, indent?: number) =>
+      docxLayoutProblems({
+        textWidth: 9000,
+        textRight,
+        blocks: [table(width, indent)],
+      });
+    expect(of(1440, 9216)).toEqual([]);
+    expect(of(1440, 9217)).toHaveLength(1);
+    expect(of(1440, 9116, 100)).toEqual([]);
+    expect(of(1440, 9117, 100)).toHaveLength(1);
+    // Its border at least 18 points from the page's edge.
+    expect(of(400, 9148)).toEqual([]);
+    expect(of(400, 9149)).toHaveLength(1);
+    expect(of(360, 9109)).toHaveLength(1);
+  });
+
   it("POSITIVE: the writer's own file has none, and the margins, the indent, the sides and the text area are read", async () => {
     const structure = await readDocxStructure(await real());
     expect(docxLayoutProblems(structure)).toEqual([]);
@@ -623,7 +648,18 @@ describe("docxLayoutProblems: a table Word opens and lays out badly", () => {
           WORD_PAGE_BREAK,
           '<w:p><w:r><w:br w:type="page"/></w:r></w:p>',
         ),
-      /a page break that takes a line of its own/,
+      /a page break in a paragraph of its own/,
+    ],
+    [
+      // ACCEPTED until 2026-12-26: a full page of a contract pushed it onto the
+      // next page all the same, and left that one blank (read in desktop Word).
+      "a page break one point tall",
+      (xml: string) =>
+        xml.replace(
+          WORD_PAGE_BREAK,
+          '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr><w:r><w:br w:type="page"/></w:r></w:p>',
+        ),
+      /a page break in a paragraph of its own/,
     ],
     [
       "a last paragraph a whole line tall",
@@ -690,6 +726,21 @@ describe("docxLayoutProblems: a table Word opens and lays out badly", () => {
       `<w:p><w:pPr>${ppr}</w:pPr><w:r><w:t>x</w:t></w:r></w:p>`,
     );
     expect((await docxStructureProblems(bytes)).join("\n")).toMatch(why);
+  });
+
+  it("w:pageBreakBefore starts a page, but not before the document's first paragraph, and not when it is off", async () => {
+    const page = (ppr: string, text: string) =>
+      `<w:p><w:pPr>${ppr}</w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
+    const bytes = await docx(
+      page("<w:pageBreakBefore/>", "one") +
+        page('<w:pageBreakBefore w:val="0"/>', "still one") +
+        page("<w:pageBreakBefore/>", "two") +
+        '<w:p><w:r><w:br w:type="page"/></w:r></w:p>' +
+        P("three"),
+    );
+    expect(await docxStructureProblems(bytes)).toEqual([]);
+    const body = await readDocxStructure(bytes);
+    expect(docxPageTexts(body)).toEqual(["one\nstill one", "two", "three"]);
   });
 
   it("a paragraph's place is read as written (2026-12-26)", async () => {

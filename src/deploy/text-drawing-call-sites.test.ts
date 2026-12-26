@@ -317,8 +317,9 @@ describe("text-drawing call sites", () => {
     // 63 with PDF to Word's docx-table-columns.ts (2026-12-23), which only
     // measures (MEASURES_ONLY).
     // 65 since 2026-12-26 with its docx-placement-probe.ts, which draws the
-    // start-up proof's page of paragraphs through embedDrawingFont. A real
-    // member, not a widened scan.
+    // start-up proof's page of paragraphs through embedDrawingFont, and
+    // src/tests/word-placement-fixtures.ts, the pages its tests measure. Real
+    // members, not a widened scan.
     expect(drawing.length).toBeLessThan(66);
   });
 

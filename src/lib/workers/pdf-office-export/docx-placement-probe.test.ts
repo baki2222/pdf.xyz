@@ -119,6 +119,41 @@ describe("provesDocxParagraphLayout", () => {
       (x) => x.replace(/w:(before|after)="\d+"/g, 'w:$1="0"'),
       /^space$/,
     ],
+    // Each of these passed until the review of 2026-12-26.
+    [
+      "a list's words close to the marker",
+      (x) => x.replace(/<w:spacing w:val="\d+"\/>/g, ""),
+      /^marker$/,
+    ],
+    [
+      "a justified paragraph half as wide",
+      (x) => x.replace(/(<w:ind) (w:firstLine="\d+")/, '$1 w:right="4000" $2'),
+      /^justified$/,
+    ],
+    [
+      "lines twice as far apart",
+      (x) => x.replace(/w:line="280"/g, 'w:line="560"'),
+      /^lines$/,
+    ],
+    [
+      "lines as close as Word sets them",
+      (x) =>
+        x.replace(
+          /w:line="280" w:lineRule="atLeast"/g,
+          'w:line="240" w:lineRule="auto"',
+        ),
+      /^lines$/,
+    ],
+    [
+      "a title far down the page",
+      (x) => x.replace('w:before="0"', 'w:before="2000"'),
+      /^white: "Placement probe"/,
+    ],
+    [
+      "no white above the lines in the middle",
+      (x) => x.replace(/w:before="(3|4|5)\d\d"/g, 'w:before="0"'),
+      /^white: "Harbour office"/,
+    ],
     ["other words", (x) => x.replace("without charge", "for a fee"), /^text$/],
   ])(
     "NEGATIVE: %s",

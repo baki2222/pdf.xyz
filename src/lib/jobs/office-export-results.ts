@@ -128,8 +128,8 @@ export interface OfficeExportResultMeta {
    * PDF to Word only, since 2026-11-15 (#28 slice 4, typeface by kind): the
    * document with each word's font named was over the size one conversion
    * delivers, so no word names a font and the whole document opens in
-   * Word's default font — the first thing to go, before tables, formatting
-   * and pictures. Present only as `true`; absent from older results (that
+   * Word's default font — the first thing to go after the paragraphs' places
+   * (since 2026-12-26), before tables, formatting and pictures. Present only as `true`; absent from older results (that
    * engine named no fonts) and whenever the fonts were kept.
    */
   typefacesDroppedForSize?: true;

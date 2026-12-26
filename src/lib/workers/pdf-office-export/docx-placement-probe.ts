@@ -101,6 +101,24 @@ export const DOCX_PLACEMENT_PROBE = {
 } as const;
 /** How far below the last item the last line stands, points. */
 const WHITE = 90;
+/** From one line of a paragraph to the next, points. */
+const PITCH = 14;
+/** How far a list item's words stand from its marker, points. */
+const MARKER_TO_WORDS = 86 - 72;
+/** Arial's bullet and space, of its size (11): what Word gives the marker. */
+const MARKER_WIDTH = (0.35 + 0.278) * 11;
+/**
+ * The white Word needs above each of these, points: what is between the lines
+ * of the page less what Word's own lines take of it.
+ */
+const WHITE_ABOVE = [
+  [DOCX_PLACEMENT_PROBE.title, 0],
+  [DOCX_PLACEMENT_PROBE.left, 26],
+  [DOCX_PLACEMENT_PROBE.label, 17],
+  ["The tide tables", 20],
+] as const;
+/** How far off it may be: another reader's boxes are a little different. */
+const WHITE_SLACK = 5;
 
 /** The probe's PDF, and where each of its paragraphs starts. */
 export async function docxPlacementProbePdf(): Promise<{
@@ -142,7 +160,7 @@ export async function docxPlacementProbePdf(): Promise<{
           at += width(w) + gap;
         }
       } else draw(words.join(" "), at);
-      y += 14;
+      y += PITCH;
       at = x;
     };
     for (const word of text.split(" ")) {
@@ -194,8 +212,12 @@ export async function docxPlacementProbePdf(): Promise<{
  *   2. "text": the words read back are not poppler's;
  *   3. "place: …": a paragraph starts somewhere else than on the page;
  *   4. "hang": a list item's later lines do not start under its words;
- *   5. "justified": the paragraph with two straight edges has not got them;
- *   6. "space": the white above the last line is gone.
+ *   5. "marker": a list item's first words do not start where its later lines do;
+ *   6. "justified": the paragraph with two straight edges has not got them, or
+ *      its right one is not the page's;
+ *   7. "lines": its lines are closer together, or further apart;
+ *   8. "space": the white above the last line is gone;
+ *   9. "white: …": the white above another paragraph is not the page's.
  */
 export async function docxPlacementProblem(
   docx: Uint8Array,
@@ -219,13 +241,34 @@ export async function docxPlacementProblem(
   const item = holding(p.items[0].slice(0, 20));
   const under = ((body.textLeft ?? 0) + (item?.indents?.left ?? 0)) / 20;
   if (Math.abs(under - 86) > PLACE_SLACK) return "hang";
-  if (holding(p.justified.slice(0, 20))?.jc !== "both") return "justified";
-  const last = body.blocks.indexOf(holding(p.last)!);
-  const above = body.blocks[last - 1];
-  const white =
-    (body.blocks[last] as Paragraph).spacing?.before ??
-    (above?.kind === "p" ? above.spacing?.after : 0) ??
-    0;
+  // A tab takes the words to the hanging indent; a space needs its own width.
+  const words = item?.runs.findIndex((r) => r.text.includes("Report")) ?? 0;
+  const between = item?.runs.slice(0, words) ?? [];
+  if (!between.some((r) => r.text.includes("\t"))) {
+    const added = between.reduce((s, r) => s + (r.spacing ?? 0), 0) / 20;
+    if (Math.abs(MARKER_WIDTH + added - MARKER_TO_WORDS) > PLACE_SLACK)
+      return "marker";
+  }
+  const justified = holding(p.justified.slice(0, 20));
+  if (justified?.jc !== "both") return "justified";
+  if ((justified.indents?.right ?? 0) / 20 > PLACE_SLACK) return "justified";
+  const { line = 0, lineRule } = justified.spacing ?? {};
+  if (lineRule !== "atLeast" || Math.abs(line / 20 - PITCH) > 0.75)
+    return "lines";
+  const whiteAbove = (text: string) => {
+    const at = body.blocks.indexOf(holding(text)!);
+    const above = body.blocks[at - 1];
+    return (
+      ((body.blocks[at] as Paragraph).spacing?.before ??
+        (above?.kind === "p" ? above.spacing?.after : 0) ??
+        0) / 20
+    );
+  };
   // The white between the lines, less what the lines themselves hold of it.
-  return white / 20 > WHITE * 0.75 && white / 20 < WHITE * 1.1 ? null : "space";
+  const white = whiteAbove(p.last);
+  if (white < WHITE * 0.75 || white > WHITE * 1.1) return "space";
+  for (const [text, want] of WHITE_ABOVE)
+    if (Math.abs(whiteAbove(text) - want) > WHITE_SLACK)
+      return `white: "${text}" has ${whiteAbove(text).toFixed(1)} points above it, not ${want}`;
+  return null;
 }

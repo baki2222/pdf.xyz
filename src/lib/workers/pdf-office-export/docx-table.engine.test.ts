@@ -176,7 +176,8 @@ describe("PDF to Word writes recognised tables as Word tables (#28 slice 2)", ()
     expect(rowsOf(out.tables[1]!)[0]).toEqual([...TABLE_ROWS[1]!]);
     expect(out.read).toEqual(flow.pages.map(flowPageText));
     const breakAt = out.structure.blocks.findIndex(
-      (b) => b.kind === "p" && b.pageBreak,
+      // `w:br` in a paragraph of its own until 2026-12-26.
+      (b) => b.kind === "p" && b.breakBefore,
     );
     const firstTbl = out.structure.blocks.findIndex((b) => b.kind === "tbl");
     const lastTbl = out.structure.blocks.map((b) => b.kind).lastIndexOf("tbl");

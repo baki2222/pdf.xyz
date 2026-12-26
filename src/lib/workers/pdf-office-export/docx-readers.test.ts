@@ -24,6 +24,28 @@ async function docxOf(body: string): Promise<Uint8Array> {
 
 const BODY = `<w:p/><w:p><w:r><w:t>x</w:t></w:r></w:p>`;
 
+describe("a page that starts with w:pageBreakBefore (since 2026-12-26)", () => {
+  // The old form is still read: files made until that day have it.
+  it.each([
+    [
+      "the new form",
+      "<w:p><w:r><w:t>one</w:t></w:r></w:p><w:p><w:pPr><w:pageBreakBefore/></w:pPr></w:p><w:p><w:r><w:t>two</w:t></w:r></w:p>",
+      [0, 1, 1],
+    ],
+    [
+      "the old form",
+      '<w:p><w:r><w:t>one</w:t></w:r></w:p><w:p><w:r><w:br w:type="page"/></w:r></w:p><w:p><w:r><w:t>two</w:t></w:r></w:p>',
+      [0, 0, 1],
+    ],
+  ])("both readers see the break: %s", async (_, xml, segments) => {
+    const bytes = await docxOf(xml);
+    expect(await readDocxParagraphs(bytes)).toEqual(["one", "\f", "two"]);
+    const body = await readDocxBody(bytes);
+    expect(body.paragraphs.map((p) => p.text)).toEqual(["one", "", "two"]);
+    expect(body.paragraphs.map((p) => p.segment)).toEqual(segments);
+  });
+});
+
 describe("an empty paragraph written self-closing", () => {
   it("docx-read reads <w:p/> then a paragraph as two paragraphs", async () => {
     const body = await readDocxBody(await docxOf(BODY));

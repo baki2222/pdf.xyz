@@ -7,11 +7,12 @@
  * column-scrambled DOCX this tool shipped for months passed too. Tests and the
  * proof harness read the file through this instead, so both assert on the text
  * inside `word/document.xml`, as Word would show it: one string per `<w:p>`,
- * `<w:tab/>` as a tab, a page break as its own marker.
+ * `<w:tab/>` as a tab, a page break as its own marker: `<w:br/>` where it
+ * stands, `<w:pageBreakBefore/>` before the paragraph's text.
  */
 import JSZip from "jszip";
 
-/** What a `<w:br w:type="page"/>` paragraph reads as. */
+/** What a `<w:br w:type="page"/>` or a `<w:pageBreakBefore/>` reads as. */
 export const DOCX_PAGE_BREAK = "\f";
 
 const XML_ENTITIES: Record<string, string> = {
@@ -42,10 +43,10 @@ export async function readDocxParagraphs(bytes: Uint8Array): Promise<string[]> {
   )) {
     let text = "";
     for (const piece of (p[1] ?? "").matchAll(
-      /<w:t\b[^>]*>([\s\S]*?)<\/w:t>|<w:tab\/>|<w:br w:type="page"\/>/g,
+      /<w:t\b[^>]*>([\s\S]*?)<\/w:t>|<w:tab\/>|<w:br w:type="page"\/>|<w:pageBreakBefore\/>/g,
     )) {
       if (piece[0].startsWith("<w:tab")) text += "\t";
-      else if (piece[0].startsWith("<w:br")) text += DOCX_PAGE_BREAK;
+      else if (/^<w:(?:br|page)/.test(piece[0])) text += DOCX_PAGE_BREAK;
       else text += decode(piece[1] ?? "");
     }
     paragraphs.push(text);

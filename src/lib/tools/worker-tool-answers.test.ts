@@ -1607,7 +1607,8 @@ describe("no PDF to Word surface describes the replaced line-per-paragraph engin
     );
     expect(lastLeft).toBeLessThan(paragraphs.findIndex(hasRight));
   };
-  const PAGE_BREAK = '<w:br w:type="page"/>';
+  // '<w:br w:type="page"/>' until 2026-12-26.
+  const PAGE_BREAK = "<w:pageBreakBefore/>";
   const pageBreaks = async () => {
     const breaks = async (pagesText: readonly string[]) =>
       (

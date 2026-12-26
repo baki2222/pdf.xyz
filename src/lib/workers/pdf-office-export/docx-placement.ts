@@ -31,8 +31,9 @@
  * ── THE FRAME A PARAGRAPH IS MEASURED IN ────────────────────────────────────
  *
  * The page's text area, from the page's own words ({@link documentFrame}). A
- * book's odd and even pages, whose two edges both stand the same distance to
- * one side, are each measured from their own edges ({@link pageFrame}).
+ * book's odd and even pages, whose text is as wide and stands the same
+ * distance to one side, are each measured from their own edges
+ * ({@link bookShifts}).
  *
  * Where text stands side by side, the document has it one after the other.
  * A column of running text is then measured in its own column, so that it
@@ -47,7 +48,8 @@
  * gets the PDF's line pitch, "at least", so that a larger size does not clip
  * when the text is edited; one set tighter than Word's single lines gets a
  * fraction of them. When a page would come out longer than the Word page the
- * spaces shrink together ({@link placeDown}): they never add a page.
+ * spaces shrink together until it fits ({@link placeDown}), unless its text
+ * alone is longer than the Word page.
  */
 import { isListItem, type FlowBox, type FlowPiece } from "../pdf-text/flow";
 import type { DocxRunStyle } from "./docx-run-style";
@@ -99,6 +101,8 @@ const twips = (pt: number) => Math.round(pt * TWIPS);
 
 /** Two edges this close are one edge, points. */
 const SAME_EDGE = 1.5;
+/** Two pages whose text starts or is as wide within this are alike. */
+const SAME_FRAME = 3;
 /** An edge this close to the frame's is at it. */
 const AT_FRAME = 2.5;
 /** The share of a page's words that must carry their size. */
@@ -108,6 +112,10 @@ export const MIN_STYLED = 0.8;
  * lines that happen to end alike do not make the margin.
  */
 const HARD_EDGE = 0.4;
+/** A paragraph this wide, as a share of the page, is its running text. */
+const PROSE_WIDTH = 0.3;
+/** A picture this tall, as a share of the page, is behind it, or all of it. */
+const WHOLE_PAGE = 0.8;
 /** The narrowest margin written: printers cut nearer to the edge. */
 const MIN_MARGIN = 18;
 /** The foot of a page: room for a line more than the PDF has. */
@@ -225,6 +233,16 @@ export interface PlacementPage {
   box: FlowBox;
   /** Each paragraph's cells as words. */
   pieces: readonly (readonly (readonly FlowPiece[])[])[];
+  /** The pictures it shows, in the same frame. */
+  pictures?: readonly FlowBox[];
+}
+
+/** Where a page's paragraphs of several lines stand. */
+export interface ProseExtent {
+  left: number;
+  right: number;
+  /** Enough of their full lines end at the right edge ({@link HARD_EDGE}). */
+  hard: boolean;
 }
 
 /** A page's own text area, from its words. */
@@ -235,17 +253,44 @@ export interface PageExtent {
   hard: boolean;
   /** Enough lines start at the left edge. */
   sure: boolean;
+  /** Its running text; absent on a page without any (a form, a price list). */
+  prose?: ProseExtent;
   top: number;
   bottom: number;
 }
 
+/**
+ * The leftmost edge several lines share: one line standing out in the margin
+ * (a line number, a stamp) does not set the margin. Null without one.
+ */
+function sharedLeft(starts: readonly number[]): number | null {
+  const sorted = [...starts].sort((a, b) => a - b);
+  const enough = Math.max(2, Math.ceil(sorted.length / 10));
+  for (let i = 0; i < sorted.length;) {
+    let j = i + 1;
+    while (j < sorted.length && sorted[j]! - sorted[i]! <= SAME_EDGE) j += 1;
+    if (j - i >= enough) return sorted[i]!;
+    i = j;
+  }
+  return null;
+}
+
+/** Do enough of these lines end at the rightmost one's end? */
+const isHard = (ends: readonly number[], right: number) =>
+  ends.filter((x) => right - x <= SAME_EDGE).length >=
+  Math.max(3, HARD_EDGE * ends.length);
+
 /** The text area of a page `box`, or null when it says nothing of one. */
 export function pageExtent(page: PlacementPage): PageExtent | null {
   const starts: number[] = [];
-  let right = -Infinity;
   let top = Infinity;
   let bottom = -Infinity;
   const ends: number[] = [];
+  /** Narrow blocks of several lines: x-ranges, for the notes among them. */
+  const narrow: PlacedTextLine[][] = [];
+  const proseStarts: number[] = [];
+  const proseEnds: number[] = [];
+  const [pageLeft, pageTop, pageRight, pageBottom] = page.box;
   for (const cells of page.pieces) {
     // One cell: its lines. More: one row, from its first word to its last.
     const lines = cells.length === 1 ? printedLines(cells[0]!) : [];
@@ -262,50 +307,120 @@ export function pageExtent(page: PlacementPage): PageExtent | null {
       }
       if (x1 > x0) lines.push({ x0, x1, y0, y1, from: 0, to: 0 });
     }
+    const x0 = lines.length ? least(lines.map((l) => l.x0)) : 0;
+    const x1 = lines.length ? most(lines.map((l) => l.x1)) : 0;
+    const wide = x1 - x0 >= PROSE_WIDTH * (pageRight - pageLeft);
+    const several = cells.length === 1 && lines.length > 1;
+    if (several && !wide) narrow.push(lines);
+    else for (const line of lines) ends.push(line.x1);
     for (const line of lines) {
       starts.push(line.x0);
-      ends.push(line.x1);
-      right = Math.max(right, line.x1);
       top = Math.min(top, line.y0);
       bottom = Math.max(bottom, line.y1);
     }
+    // A note in the margin, or an address, is not the page's running text.
+    if (!several || !wide) continue;
+    for (const line of lines) proseStarts.push(line.x0);
+    for (const line of lines.slice(0, -1)) proseEnds.push(line.x1);
   }
   if (starts.length === 0) return null;
-  starts.sort((a, b) => a - b);
-  // The leftmost edge several lines share: one line standing out in the
-  // margin (a line number, a stamp) does not set the margin.
-  const enough = Math.max(2, Math.ceil(starts.length / 10));
-  let left = starts[0]!;
-  let sure = false;
-  for (let i = 0; i < starts.length && !sure;) {
-    let j = i + 1;
-    while (j < starts.length && starts[j]! - starts[i]! <= SAME_EDGE) j += 1;
-    if (j - i >= enough) {
-      left = starts[i]!;
-      sure = true;
-    }
-    i = j;
+  for (const [, y0, , y1] of page.pictures ?? []) {
+    // One behind the whole page is its paper.
+    if (y1 - y0 >= WHOLE_PAGE * (pageBottom - pageTop)) continue;
+    top = Math.min(top, Math.max(pageTop, y0));
+    bottom = Math.max(bottom, Math.min(pageBottom, y1));
   }
-  const atEdge = ends.filter((x) => right - x <= SAME_EDGE).length;
+  const shared = sharedLeft(starts);
+  const prose = proseEnds.length > 0 ? most(proseEnds) : 0;
+  // A note right of the running text stands in the margin and does not set it.
+  for (const lines of narrow)
+    if (proseEnds.length === 0 || lines.some((l) => l.x0 < prose))
+      for (const line of lines) ends.push(line.x1);
+  const right = most(ends);
   return {
-    left: left - page.box[0],
-    right: right - page.box[0],
-    hard: atEdge >= Math.max(3, HARD_EDGE * ends.length),
-    sure,
-    top: top - page.box[1],
-    bottom: bottom - page.box[1],
+    left: (shared ?? least(starts)) - pageLeft,
+    right: right - pageLeft,
+    hard: isHard(ends, right),
+    sure: shared !== null,
+    ...(proseEnds.length > 0
+      ? {
+          prose: {
+            left: (sharedLeft(proseStarts) ?? least(proseStarts)) - pageLeft,
+            right: prose - pageLeft,
+            hard: isHard(proseEnds, prose),
+          },
+        }
+      : {}),
+    top: top - pageTop,
+    bottom: bottom - pageTop,
   };
 }
 
-/** The document's text area: margins, points, for a page `width` × `height`. */
+/** The document's margins, and how far a book's other pages stand off. */
+export interface DocumentFrame extends DocxMargins {
+  /**
+   * Where the running text of most pages starts, and by how much that of the
+   * others, as wide, is moved: a book's left and right pages. Absent when no
+   * page is.
+   */
+  book?: { left: number; shifts: readonly number[] };
+}
+
+/** The value `share` of the way up the sorted `xs`. */
+const pick = (xs: readonly number[], share: number) =>
+  [...xs].sort((a, b) => a - b)[Math.floor((xs.length - 1) * share)]!;
+/** The same from the other end: the largest of a few pages. */
+const pickHigh = (xs: readonly number[]) =>
+  -pick(
+    xs.map((x) => -x),
+    0.1,
+  );
+
+/**
+ * How far each page's running text stands off from `left`, where at least a
+ * quarter of the pages with straight edges do by the same distance and are as
+ * wide as the others. One page set in, or one with a wide table, is not that.
+ */
+function bookShifts(prose: readonly ProseExtent[], left: number): number[] {
+  const hard = prose.filter((p) => p.hard);
+  if (hard.length < 2) return [];
+  const width = pick(
+    hard.map((p) => p.right - p.left),
+    0.5,
+  );
+  const out: number[] = [];
+  const off = hard
+    .filter((p) => Math.abs(p.right - p.left - width) <= SAME_FRAME)
+    .map((p) => p.left - left)
+    .filter((d) => Math.abs(d) > SAME_FRAME);
+  while (off.length > 0) {
+    const d = off[0]!;
+    const same = off.filter((x) => Math.abs(x - d) <= SAME_FRAME);
+    if (same.length * 4 >= prose.length) out.push(d);
+    for (const x of same) off.splice(off.indexOf(x), 1);
+  }
+  return out;
+}
+
+/** The shift of a page whose running text starts at `left`; 0 for none. */
+const shiftOf = (left: number, book: DocumentFrame["book"]) =>
+  book?.shifts.find((d) => Math.abs(left - book.left - d) <= SAME_FRAME) ?? 0;
+
+/**
+ * The document's text area: margins, points, for a page `width` × `height`.
+ *
+ * The right edge is the furthest any page's running text runs, so that no page's lines
+ * have less room than they had (until the review of 2026-12-26 it was the
+ * middle page's, and one page of a price list could set it for a document of
+ * prose). The top is the highest a tenth of the pages start: one that starts
+ * lower gets white, one that starts higher has nothing to give.
+ */
 export function documentFrame(
   extents: readonly PageExtent[],
   width: number,
   height: number,
-): DocxMargins | null {
+): DocumentFrame | null {
   if (extents.length === 0) return null;
-  const pick = (xs: readonly number[], share: number) =>
-    [...xs].sort((a, b) => a - b)[Math.floor((xs.length - 1) * share)]!;
   const sure = extents.filter((e) => e.sure);
   let left = sure.length
     ? pick(
@@ -315,24 +430,46 @@ export function documentFrame(
     : Math.min(72, least(extents.map((e) => e.left)));
   left = Math.max(MIN_MARGIN, left);
   if (left > width * MAX_MARGIN_SHARE) left = Math.min(72, width / 8);
+  const prose = extents.flatMap((e) => (e.prose ? [e.prose] : []));
+  let book: DocumentFrame["book"];
+  if (prose.length > 0) {
+    const from = pick(
+      prose.map((p) => p.left),
+      0.2,
+    );
+    const shifts = bookShifts(prose, from);
+    if (shifts.length > 0) book = { left: from, shifts };
+  }
   // The right margin as wide as the left one, unless the text says another:
   // it runs further, or its lines end at an edge.
+  const running = prose.length
+    ? most(prose.map((p) => p.right - shiftOf(p.left, book)))
+    : -Infinity;
   const hard = sure.filter((e) => e.hard);
   let right = width - left;
-  if (hard.length * 3 >= sure.length && hard.length > 0)
-    right =
+  if (hard.length * 3 >= sure.length && hard.length > 0) {
+    const edge =
       left +
       pick(
         hard.map((e) => e.right - e.left),
         0.5,
       );
-  else
+    // Where running text goes past it, it is the edge of a table's rows, or of
+    // narrower pages: ragged text then ends where its margin does.
+    if (running <= edge + SAME_FRAME) right = edge;
+    else if (prose.some((p) => p.hard && running - p.right <= SAME_FRAME))
+      right = running;
+    else right = Math.max(right, running);
+  } else
     right = Math.max(
       right,
-      pick(
-        extents.map((e) => e.right),
-        0.5,
-      ),
+      running,
+      prose.length
+        ? pick(
+            extents.map((e) => e.right),
+            0.5,
+          )
+        : pickHigh(extents.map((e) => e.right)),
     );
   right = Math.min(width - MIN_MARGIN, right);
   if (right - left < width * MAX_MARGIN_SHARE) right = width - left;
@@ -342,7 +479,7 @@ export function documentFrame(
       MIN_MARGIN,
       pick(
         extents.map((e) => e.top),
-        0.5,
+        0.1,
       ),
     ),
   );
@@ -357,8 +494,21 @@ export function documentFrame(
     right: width - right,
     top,
     bottom: Math.max(MIN_MARGIN, Math.min(BOTTOM_MARGIN, under - 6)),
+    ...(book ? { book } : {}),
   };
 }
+
+/**
+ * How wide a table may be, points, whose cells have `cell` of white on each
+ * side: its text fills the text area and its borders stand out by that white,
+ * as Word's own tables do, but not past the page's least margin.
+ */
+export const tableRoom = (margins: DocxMargins, width: number, cell: number) =>
+  width -
+  margins.left -
+  margins.right +
+  cell +
+  Math.min(cell, Math.max(0, margins.right - MIN_MARGIN));
 
 /** A strip of the page paragraphs are measured in, poppler's frame. */
 interface Frame {
@@ -372,16 +522,13 @@ interface Frame {
 export function pageFrame(
   page: PlacementPage,
   extent: PageExtent,
-  margins: DocxMargins,
+  margins: DocumentFrame,
   width: number,
 ): Frame {
   const area = width - margins.left - margins.right;
-  // A book's other side: both of its edges stand off by the same distance.
-  const mirrored =
-    extent.sure &&
-    extent.hard &&
-    Math.abs(extent.right - extent.left - area) <= 2 * SAME_EDGE;
-  const left = page.box[0] + (mirrored ? extent.left : margins.left);
+  // A book's other side is measured from its own edges.
+  const shift = extent.prose ? shiftOf(extent.prose.left, margins.book) : 0;
+  const left = page.box[0] + margins.left + shift;
   return { left, right: left + area, column: false };
 }
 
@@ -449,6 +596,8 @@ export function columnsOf(
   const frames: Frame[] = linesOf.map(() => page);
   const columns: Frame[] = [];
   const alone: number[] = [];
+  /** Short text beside other text. */
+  const short: number[] = [];
   const close = (band: readonly number[]) => {
     const strips: Strip[] = [];
     for (const i of [...band].sort((a, b) => boxes[a]!.x0 - boxes[b]!.x0)) {
@@ -464,7 +613,10 @@ export function columnsOf(
       return;
     }
     for (const strip of strips) {
-      if (!isRunningText(strip, linesOf)) continue;
+      if (!isRunningText(strip, linesOf)) {
+        short.push(...strip.members);
+        continue;
+      }
       const near = NEAR_WHOLE * (page.right - page.left);
       if (strip.x0 - page.left <= near && page.right - strip.x1 <= near)
         continue;
@@ -495,6 +647,23 @@ export function columnsOf(
     const column = columns.find((c) => x0 >= c.left - 2 && x1 <= c.right + 2);
     if (column) frames[i] = column;
   }
+  // Two columns' headings can share a line: each is its column's when it
+  // stands at the column's own edge or middle AND reads on into its text, or
+  // from it. The right half of a letterhead above a column does neither.
+  const join = (i: number, beside: number) => {
+    const { x0, x1 } = boxes[i]!;
+    const column = frames[beside];
+    if (frames[i] !== page || !column?.column) return;
+    const middle = Math.abs(x0 + x1 - column.left - column.right) / 2;
+    if (
+      x1 <= column.right + 2 &&
+      (Math.abs(x0 - column.left) <= 2 || (middle <= 2 && x0 >= column.left))
+    )
+      frames[i] = column;
+  };
+  short.sort((a, b) => a - b);
+  for (let k = short.length - 1; k >= 0; k--) join(short[k]!, short[k]! + 1);
+  for (const i of short) join(i, i - 1);
   return frames;
 }
 
@@ -532,6 +701,9 @@ function setWidth(p: ToPlace, cell: number, line: PlacedTextLine): number {
   }
   return line.x1 - line.x0 + Math.max(0, extra);
 }
+
+/** How far a line set to an edge may hang past it, points. */
+const HANGS = 3;
 
 /** What rounding to half points and twips can add to a line. */
 const FIT = 1.004;
@@ -609,6 +781,14 @@ function placeProse(
   const insets = x0s.map((x) => x - frame.left);
   const ends = lines.map((l) => frame.right - l.x1);
   const inmost = least(insets);
+  // Set beside the text area, not in it: a note in the page's margin.
+  const from = least(x0s);
+  const to = most(lines.map((l) => l.x1));
+  if (
+    lines.length > 1 &&
+    Math.min(to, frame.right) - Math.max(from, frame.left) < (to - from) / 2
+  )
+    return {};
   if (lines.length === 1) {
     const line = lines[0]!;
     const left = insets[0]!;
@@ -700,8 +880,40 @@ function markerGap(p: Measured, hang: number): Across {
   return gap >= 10 && gap <= 48 * TWIPS ? { markerGap: gap } : {};
 }
 
+/**
+ * `a`, its two sides made smaller where they leave a paragraph less than its own
+ * longest line in the PDF: first the right one, then the left.
+ */
+function withRoom(a: Across, p: Measured, ctx: PageContext): Across {
+  const { left = 0, right = 0, firstLine = 0 } = a;
+  if (left === 0 && right <= 0) return a;
+  const area = twips(ctx.area);
+  // Two points are what one edge may be off.
+  const short = most(
+    p.lines[0]!.map(
+      (l, k) =>
+        Math.min(area, twips(l.x1 - l.x0 - 2)) -
+        (area - left - Math.max(0, right) - (k === 0 ? firstLine : 0)),
+    ),
+  );
+  if (short <= 0) return a;
+  const out = { ...a };
+  const fromRight = Math.min(Math.max(0, right), short);
+  const indent = Math.max(0, left - (short - fromRight));
+  if (right > 0) out.right = right - fromRight;
+  if (!out.right) delete out.right;
+  if (left > 0) out.left = indent;
+  if (!out.left) delete out.left;
+  if (firstLine < -indent) out.firstLine = -indent;
+  if (!out.firstLine) delete out.firstLine;
+  return out;
+}
+
 /** One line at `left`, moved back as far as it needs to stay one line. */
-function placeLine(left: number, width: number, ctx: PageContext): Across {
+function placeLine(from: number, width: number, ctx: PageContext): Across {
+  // Left of the text area there is no room to give (until the review of
+  // 2026-12-26 such a line, too wide for the area, was left to wrap).
+  const left = Math.max(0, from);
   const set = width * FIT;
   const room = ctx.area - set;
   if (room >= left) return across({ left: left < 2 ? 0 : left });
@@ -788,8 +1000,12 @@ function justifiedEdges(page: readonly Measured[]): Map<Frame, number> {
     if (xs.length < 3) continue;
     const edge = [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
     const at = xs.filter((x) => Math.abs(x - edge) <= SAME_EDGE).length;
-    // A quotation set in may keep an edge of its own; ragged lines do not.
-    if (at >= 3 && at >= 0.6 * xs.length) out.set(frame, edge);
+    // A quotation set in may keep an edge of its own; ragged lines do not,
+    // and they run past what looks like one. A hyphen a program hangs in the
+    // margin does by a point or two, and one line in twenty may not fit.
+    const past = xs.filter((x) => x > edge + HANGS).length;
+    if (at >= 3 && at >= 0.6 * xs.length && past * 20 <= xs.length)
+      out.set(frame, edge);
   }
   return out;
 }
@@ -836,8 +1052,12 @@ function lineSpacing(
 ): Pick<DocxPlacement, "line" | "lineRule"> & Extent {
   const lines = p.lines.flat();
   const set = p.lines.flatMap((ls, c) => ls.map((l) => wordLine(p, c, l)));
-  const natural = most(set.map((s) => s.height));
-  const size = most(set.map((s) => s.size));
+  // Of its lines, not of its tallest: one bigger word is no measure of the
+  // others, and Word applies a multiple to each line's own height.
+  const natural = pick(
+    set.map((s) => s.height),
+    0.5,
+  );
   let first = Infinity;
   let last = -Infinity;
   for (const l of lines) {
@@ -845,7 +1065,6 @@ function lineSpacing(
     last = Math.max(last, baseline(l));
   }
   let count = 1;
-  let pitch = natural;
   let line = 240;
   let lineRule: DocxPlacement["lineRule"] = "auto";
   const prose = p.cells.length === 1 ? p.lines[0]! : [];
@@ -856,13 +1075,16 @@ function lineSpacing(
       .sort((a, b) => a - b);
     const step = steps[Math.floor((steps.length - 1) / 2)]!;
     if (step > natural * 1.01 && step <= natural * 3) {
-      pitch = step;
       line = twips(step);
       lineRule = "atLeast";
-    } else if (step < natural * 0.99 && set.every((s) => s.known)) {
-      pitch = Math.max(step, 0.8 * natural);
-      line = Math.round((240 * pitch) / natural);
-    }
+    } else if (
+      step < natural * 0.99 &&
+      set.every((s) => s.known) &&
+      set.filter((s) => Math.abs(s.height - natural) <= 0.02 * natural)
+        .length >=
+        MOST_LINES * set.length
+    )
+      line = Math.round(240 * Math.max(step / natural, 0.8));
     // A column over the whole width has fewer lines than the PDF's.
     count = p.frame.column
       ? Math.ceil(
@@ -870,15 +1092,25 @@ function lineSpacing(
         )
       : prose.length;
   }
-  const below = BELOW_BASELINE * size;
+  /** What Word gives a line of this height. */
+  const taken = (h: number) =>
+    lineRule === "auto" ? (h * line) / 240 : Math.max(h, line / TWIPS);
+  const heights = set.map((s) => taken(s.height));
+  const sum = heights.reduce((a, b) => a + b, 0);
+  // The cells of a row stand on one line, as tall as its tallest.
+  const one = prose.length < 2;
+  const tallest = most(heights);
+  const size = most(set.map((s) => s.size));
   return {
     line,
     lineRule,
     first,
     last,
-    above: pitch - below,
-    below,
-    height: count * pitch,
+    above:
+      (one ? tallest : heights[0]!) -
+      BELOW_BASELINE * (one ? size : set[0]!.size),
+    below: BELOW_BASELINE * (one ? size : set[set.length - 1]!.size),
+    height: one ? tallest : (sum * count) / prose.length,
     table: false,
   };
 }
@@ -926,12 +1158,15 @@ function tableExtent(rows: readonly Measured[]): Extent {
 /**
  * The space above each block, points: the PDF's distance less what Word's own
  * lines take, all of them made smaller together when the page would not hold
- * them. The first is the distance from the top margin.
+ * them. The first is the distance from the top margin. `reserve` is kept free
+ * at the foot of a page that needs it: Word breaks lines anew, and one more
+ * of them would take the page's last line onto a page of its own.
  */
 function placeDown(
   extents: readonly Extent[],
   top: number,
   room: number,
+  reserve: number,
 ): number[] {
   const gaps = extents.map((e, k) => {
     const prev = extents[k - 1];
@@ -944,11 +1179,12 @@ function placeDown(
   const sum = (xs: readonly number[]) => xs.reduce((s, x) => s + x, 0);
   const blocks = sum(extents.map((e) => e.height));
   const wanted = sum(gaps);
-  if (blocks + wanted <= room || wanted === 0) return gaps;
+  if (blocks + wanted + reserve <= room || wanted === 0) return gaps;
   // Longer than a page with no space at all: small ones, as a page that
   // runs on has.
   if (blocks >= room) return gaps.map((g) => Math.min(g, 2 * UNKNOWN_GAP));
-  return gaps.map((g) => (g * (room - blocks)) / wanted);
+  const left = Math.max((room - blocks) / 2, room - blocks - reserve);
+  return gaps.map((g) => (g * left) / wanted);
 }
 
 /* ------------------------------------------------------------------ *
@@ -972,8 +1208,11 @@ export interface MeasuredPage {
   across: Across[];
   /** Where a box of `width` points at `x0`..`x1` stands in the text area. */
   boxAt: (x0: number, x1: number, width: number) => Across;
-  /** Where a table whose first text is at `x` starts, twips. */
-  tableAt: (x: number, columns: readonly number[]) => number;
+  /**
+   * Where a table whose first text is at `x` starts, twips, when it may be
+   * `room` points wide ({@link tableRoom}).
+   */
+  tableAt: (x: number, columns: readonly number[], room: number) => number;
 }
 
 /** Are these words fit to be placed: upright, and most of a known size? */
@@ -989,7 +1228,7 @@ export function isPlaceable(
 export function measurePage(
   page: PlacementPage,
   toPlace: readonly ToPlace[],
-  margins: DocxMargins,
+  margins: DocumentFrame,
   width: number,
 ): MeasuredPage | null {
   const extent = pageExtent(page);
@@ -1029,7 +1268,7 @@ export function measurePage(
         (q) => q && !q.inTable,
       );
       return p.cells.length === 1
-        ? placeProse(p, beside, ctx)
+        ? withRoom(placeProse(p, beside, ctx), p, ctx)
         : placeTabs(p, beside, ctx);
     }),
     boxAt: (x0, x1, boxWidth) => {
@@ -1044,9 +1283,9 @@ export function measurePage(
       if (right <= AT_FRAME && left > 36) return across({ align: "right" });
       return across({ left: left < 2 ? 0 : Math.min(left, room) });
     },
-    tableAt: (x, widths) => {
+    tableAt: (x, widths, room) => {
       const total = widths.reduce((s, w) => s + w, 0);
-      const spare = Math.floor(area * TWIPS) - total;
+      const spare = Math.floor(room * TWIPS) - total;
       return Math.max(0, Math.min(twips(x - frameOf(x, x).left), spare));
     },
   };
@@ -1083,7 +1322,15 @@ export function placePage(
       };
     return lineSpacing(measured.paragraphs[item.index]!, o.area);
   });
-  const gaps = placeDown(spacing, o.top, o.room).map(twips);
+  // The page's first paragraph, nobody's text, is one point tall.
+  const running = items.flatMap((item, k) =>
+    item.kind === "text" &&
+    (measured.paragraphs[item.index]!.lines[0]?.length ?? 0) > 1
+      ? [spacing[k]!.above + spacing[k]!.below]
+      : [],
+  );
+  const reserve = running.length > 0 ? pick(running, 0.5) : 0;
+  const gaps = placeDown(spacing, o.top, o.room - 1, reserve).map(twips);
   return {
     start: gaps[0] ?? 0,
     items: items.map((item, k) => {

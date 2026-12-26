@@ -730,7 +730,7 @@ describe("PDF to Word panel — places left out to fit the size limit", () => {
 
 /**
  * #28 slice 4 (2026-11-15): over the output limit each word's font name is
- * the first thing to go, and the note beside the download says the
+ * the first thing to go after the paragraphs' places (2026-12-26), and the note beside the download says the
  * document opens in Word's default font — otherwise the page's "set in a
  * font that comes with Windows or Office" would be false of that download.
  * Through the whole chain: the engine drops and reports, the sanitizer

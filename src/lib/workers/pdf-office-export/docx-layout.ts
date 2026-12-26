@@ -60,6 +60,7 @@
 import type { FlowBox, PdfFlowText } from "../pdf-text/flow";
 import { runKey, runStylesOf, type DocxRunStyle } from "./docx-run-style";
 import {
+  CELL_MARGIN_PT,
   cellLines,
   isSideways,
   scaledStyle,
@@ -72,6 +73,7 @@ import {
   measurePage,
   pageExtent,
   placePage,
+  tableRoom,
   type DocxMargins,
   type DocxPlacement,
   type PageExtent,
@@ -248,6 +250,13 @@ export function docxPageOf(width: number, height: number): DocxPage {
   };
 }
 
+/**
+ * What a picture's page holds beside it, points: the point the page starts
+ * with, and what Word leaves under a picture that stands on a line. A picture
+ * as tall as the text area would go to the next page and leave its own blank.
+ */
+const PICTURE_LINE_PT = 5;
+
 /** The factor that fits `width` × `height` inside the text area, at most 1. */
 export function fitToText(
   page: DocxPage,
@@ -256,7 +265,7 @@ export function fitToText(
 ): number {
   const m = marginsOf(page);
   const textW = page.width - m.left - m.right;
-  const textH = page.height - m.top - m.bottom;
+  const textH = Math.max(1, page.height - m.top - m.bottom - PICTURE_LINE_PT);
   return Math.min(
     1,
     textW / Math.max(width, 1e-9),
@@ -361,6 +370,18 @@ export function scannedPictures(
   );
 }
 
+/** Each of them with its box in poppler's frame. */
+const placedPictures = (page: ScannedPage | undefined) =>
+  scannedPictures(page).map((pic) => ({
+    pic,
+    box: mapBox(page?.mediaFrame, [
+      pic.x,
+      pic.y,
+      pic.x + pic.width,
+      pic.y + pic.height,
+    ]),
+  }));
+
 /**
  * The document: every PDF page's paragraphs in poppler's order, with the
  * page's pictures placed among them by {@link insertionPoints}.
@@ -433,6 +454,7 @@ export function docxDocumentOf(
     const at: PlacementPage = {
       box: mapBox(scanned.mediaFrame, [0, 0, scanned.width, scanned.height]),
       pieces: text.pieces,
+      pictures: placedPictures(scanned).map((p) => p.box),
     };
     const extent = isPlaceable(at, styled.matched, styled.total)
       ? pageExtent(at)
@@ -445,6 +467,9 @@ export function docxDocumentOf(
   if (margins) page.margins = margins;
   const area = marginsOf(page);
   const textWidth = page.width - area.left - area.right;
+  /** How wide a table may be: on the PDF's own margins its borders stand out. */
+  const roomFor = (cell: number) =>
+    margins ? tableRoom(margins, page.width, cell) : textWidth;
   let placedPages = 0;
   for (let n = 1; n <= count; n++) {
     const text = flowPages.get(n);
@@ -462,17 +487,9 @@ export function docxDocumentOf(
       });
     }
     const boxes = paragraphs.map((_, i) => text?.boxes?.[i]);
-    const pictures = scannedPictures(scanned)
-      .map((pic) => ({
-        pic,
-        box: mapBox(scanned?.mediaFrame, [
-          pic.x,
-          pic.y,
-          pic.x + pic.width,
-          pic.y + pic.height,
-        ]),
-      }))
-      .sort((a, b) => a.box[1] - b.box[1] || a.box[0] - b.box[0]);
+    const pictures = placedPictures(scanned).sort(
+      (a, b) => a.box[1] - b.box[1] || a.box[0] - b.box[0],
+    );
     // The table rows this page writes as Word tables: by id, only where its
     // rows are consecutive (true by construction; otherwise tabbed rows,
     // counted, never a throw).
@@ -556,7 +573,12 @@ export function docxDocumentOf(
         at.flatMap((j) => text?.pieces?.[j]?.flat() ?? []),
       );
       const rows = at.map((j) => cellsOf(j, sideways));
-      return tableLayout(tableAt(i)!.spans, rows, textWidth);
+      const { spans } = tableAt(i)!;
+      const layout = tableLayout(spans, rows, roomFor(CELL_MARGIN_PT));
+      // Squeezed until its cells' white gave way, it stands out by less.
+      return layout.cellMargin === twipsOf(CELL_MARGIN_PT)
+        ? layout
+        : tableLayout(spans, rows, textWidth);
     };
     const at0 = placeable.get(n);
     const measured =
@@ -613,6 +635,7 @@ export function docxDocumentOf(
               table.block.indent = measured.tableAt(
                 row.spans[0]![0],
                 layout.columns,
+                roomFor(layout.cellMargin / 20),
               );
             blocks.push(table.block);
             items.push({ kind: "table", rows: [] });
@@ -686,6 +709,7 @@ export function docxDocumentOf(
   };
 }
 
+const twipsOf = (pt: number) => Math.round(pt * 20);
 /** The least white at the top of a page worth a line of its own, twips. */
 const LEAST_START = 120;
 

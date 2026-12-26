@@ -9,7 +9,9 @@
  * desktop Word that the lane's report holds.
  */
 import { degrees, PDFDocument, type PDFFont, type PDFPage } from "pdf-lib";
+import { drawRasterImage, embedRasterImage } from "@/lib/pdf/raster-image";
 import { embedDrawingFont } from "@/lib/pdf/unicode-font";
+import { encodePngImage } from "@/lib/workers/pdf-office-export/png-encode";
 
 interface Fonts {
   r: PDFFont;
@@ -365,4 +367,111 @@ export const PLACEMENT_FIXTURES: Readonly<
   book: placedBookPdf,
   turned: placedTurnedPdf,
   bengali: placedBengaliPdf,
+};
+
+/** `n` words of the prose, from its `from`th: no two paragraphs alike. */
+const WORDS = [...PROSE, ...PROSE, ...PROSE, ...PROSE].join(" ").split(" ");
+const words = (from: number, n: number) => {
+  const at = (from * 7) % 100;
+  return WORDS.slice(at, at + n).join(" ");
+};
+
+/** Paragraphs down to `foot`; the last one stops there. */
+function fill(
+  p: Pen,
+  k: number,
+  foot: number,
+  x: number,
+  edge: number,
+  o: { size?: number; pitch?: number; justified?: boolean } = {},
+) {
+  for (let i = k; p.y + 4 * (o.pitch ?? 14) <= foot; i++) {
+    p.prose(words(i, 38 + ((i * 13) % 17)), x, edge, o);
+    p.y += 8;
+  }
+}
+
+/** Two pages of prose, then four of a tall picture and its caption. */
+export async function figurePagesPdf(): Promise<Uint8Array> {
+  const { doc, fonts } = await newDoc("sans");
+  for (let n = 0; n < 2; n++)
+    fill(new Pen(doc.addPage([...A4]), fonts, 84), n, 765, 72, 523);
+  const [w, h] = [40, 52];
+  const rgb = Uint8Array.from({ length: w * h * 3 }, (_, i) => (i * 37) % 251);
+  const picture = await embedRasterImage(
+    doc,
+    encodePngImage(w, h, "rgb8", rgb),
+    "png",
+  );
+  for (let n = 0; n < 4; n++) {
+    const p = new Pen(doc.addPage([...A4]), fonts, 712);
+    await drawRasterImage(p.page, picture, {
+      x: 80,
+      y: 152,
+      width: 435,
+      height: 600,
+    });
+    p.at(`Figure ${n + 1}. The reading room, seen from the gallery.`, 72, 10);
+  }
+  return doc.save();
+}
+
+/** A book set well in, with a justified note in one page's margin. */
+export async function marginNotePdf(): Promise<Uint8Array> {
+  const { doc, fonts } = await newDoc("serif");
+  for (let n = 0; n < 7; n++) {
+    const page = doc.addPage([...A4]);
+    fill(new Pen(page, fonts, 84), n, 765, 190, 525, { justified: true });
+    if (n === 3)
+      new Pen(page, fonts, 300).prose(words(3, 19), 60, 118, {
+        size: 9,
+        pitch: 11,
+        justified: true,
+      });
+  }
+  return doc.save();
+}
+
+/** A price list whose amounts end in the middle, before pages of prose. */
+export async function priceListPdf(): Promise<Uint8Array> {
+  const { doc, fonts } = await newDoc("sans");
+  const p = new Pen(doc.addPage([...A4]), fonts, 110);
+  for (let k = 0; k < 30; k++) {
+    p.at(`${["Oak shelf", "Reading lamp", "Desk chair"][k % 3]!} ${k}`, 72);
+    p.right(`${k * 7 + 12}.50`, 360);
+    p.y += 20;
+  }
+  for (let n = 0; n < 2; n++)
+    fill(new Pen(doc.addPage([...A4]), fonts, 84), n, 765, 72, 523);
+  return doc.save();
+}
+
+/**
+ * Ragged text to the foot of each page, with a header and a footer; the second page has
+ * the longest line.
+ */
+export async function raggedReportPdf(): Promise<Uint8Array> {
+  const { doc, fonts } = await newDoc("sans");
+  for (let n = 0; n < 3; n++) {
+    const p = new Pen(doc.addPage([...A4]), fonts, 40);
+    p.at("Quarterly report of the reading society", 57, 9);
+    p.y = 70;
+    fill(p, n, 790, 57, [529, 541, 533][n]!, { size: 10, pitch: 12 });
+    p.y = 818;
+    p.at(`Page ${n + 1} of 3`, 57, 9);
+  }
+  return doc.save();
+}
+
+/**
+ * Pages whose first drafts came out badly in Word (review of 2026-12-26):
+ * blank pages, text one letter wide, twice the pages. Each has its own test.
+ */
+export const PLACEMENT_TRAPS: Readonly<
+  Record<string, () => Promise<Uint8Array>>
+> = {
+  figurePages: figurePagesPdf,
+  marginNote: marginNotePdf,
+  priceList: priceListPdf,
+  raggedReport: raggedReportPdf,
 };

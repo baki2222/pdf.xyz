@@ -67,14 +67,20 @@
  * right-aligned column `w:jc` right (`./docx-table-columns`). After a table
  * comes an empty paragraph when the next block is another table or the
  * section (Word needs a paragraph there); a table that ends a page is
- * followed by its page break.
+ * followed by the paragraph the next page starts with.
  *
  * ── THE PARAGRAPHS NOBODY READS ─────────────────────────────────────────────
  *
- * The page break and the empty paragraph after the document's last table
- * each took a line of text's height until 2026-12-23. On a page that was
- * full to the foot that line did not fit, went onto the next page, and left
- * a blank page behind it. Both are one point tall now ({@link TINY}).
+ * A page after the first starts with an empty paragraph that has
+ * `w:pageBreakBefore`: its white when it starts lower than the others, else
+ * one point ({@link WORD_PAGE_BREAK}). Until 2026-12-26 the break
+ * (`w:br`) was a paragraph of its own at the FOOT of the page before. On a
+ * page full to the foot that paragraph did not fit, went onto the next page and
+ * left it blank: a line tall until 2026-12-23, and one point tall it still did
+ * (a full page of a two-page contract came out as three). The property is not on the
+ * page's first line of text, because Word copies it to the next paragraph when
+ * somebody presses Enter there. The empty paragraph after the document's last
+ * table is one point tall too ({@link TABLE_END}).
  */
 import JSZip from "jszip";
 import { xmlEscape } from "../ooxml/sheet-cells";
@@ -100,9 +106,13 @@ const PKG_REL = "http://schemas.openxmlformats.org/package/2006/relationships";
 const CT = "http://schemas.openxmlformats.org/package/2006/content-types";
 const XML_DECL = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`;
 
-/** Paragraph properties of a paragraph one point tall (module docblock). */
-const TINY = `<w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr>`;
-export const WORD_PAGE_BREAK = `<w:p>${TINY}<w:r><w:br w:type="page"/></w:r></w:p>`;
+/** An empty paragraph `height` twips tall; `newPage`: it starts a page. */
+const emptyParagraph = (height: number, newPage = false) =>
+  `<w:p><w:pPr>${newPage ? "<w:pageBreakBefore/>" : ""}<w:spacing w:before="0" w:after="0" w:line="${height}" w:lineRule="exact"/></w:pPr></w:p>`;
+/** One point: the height of a paragraph nobody reads (module docblock). */
+const TINY = 20;
+/** What a page after the first starts with, unless it starts with white. */
+export const WORD_PAGE_BREAK = emptyParagraph(TINY, true);
 const EMU_PER_POINT = 12_700;
 const TWIPS_PER_POINT = 20;
 
@@ -177,10 +187,6 @@ function listItemRuns(runs: readonly DocxStyledRun[], gap: number): string {
     .join("");
 }
 
-/** An empty paragraph `height` twips tall: white at the top of a page. */
-const spaceParagraph = (height: number) =>
-  `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="${height}" w:lineRule="exact"/></w:pPr></w:p>`;
-
 /** One paragraph: a prose cell, or a table row whose cells are tab-separated. */
 function textParagraph(block: DocxTextBlock): string {
   // Without poppler's words (a page built by hand) a cell is one run, in
@@ -208,7 +214,7 @@ const TAB_RUN = "<w:r><w:tab/></w:r>";
 /** The paragraph a table needs after it before another table. */
 export const TABLE_SEPARATOR = "<w:p></w:p>";
 /** The one the document's last table needs before the section. */
-export const TABLE_END = `<w:p>${TINY}</w:p>`;
+export const TABLE_END = emptyParagraph(TINY);
 const CELL_SPACING = `<w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>`;
 /** Every cell's paragraph properties: `w:spacing` before `w:jc` (CT_PPr). */
 const CELL_PPR = `<w:pPr>${CELL_SPACING}</w:pPr>`;
@@ -331,14 +337,16 @@ export async function docxPackage(
   >();
   let pictures = 0;
   const written = doc.pages.filter((blocks) => blocks.length > 0);
-  const pageXml = written.map((blocks, n) =>
-    blocks
+  const pageXml = written.map((blocks, n) => {
+    const breaks = n > 0 && blocks[0]!.kind !== "space" ? WORD_PAGE_BREAK : "";
+    const body = blocks
       .map((block, b) => {
         if (block.kind === "text") return textParagraph(block);
-        if (block.kind === "space") return spaceParagraph(block.height);
+        if (block.kind === "space")
+          return emptyParagraph(block.height, n > 0 && b === 0);
         if (block.kind === "table") {
           // Word needs a paragraph between a table and the next table, and
-          // between a table and the section; a page break already is one.
+          // between a table and the section; the next page starts with one.
           const next = blocks[b + 1];
           const last = n === written.length - 1;
           return (
@@ -363,8 +371,9 @@ export async function docxPackage(
         pictures += 1;
         return pictureParagraph(block, pictures, part.rel);
       })
-      .join(""),
-  );
+      .join("");
+    return breaks + body;
+  });
   const twips = (pt: number) => Math.round(pt * TWIPS_PER_POINT);
   const { page } = doc;
   const m = marginsOf(page);
@@ -407,7 +416,7 @@ export async function docxPackage(
   for (const m of media.values()) zip.file(`word/${m.part}`, m.bytes);
   zip.file(
     "word/document.xml",
-    `${XML_DECL}<w:document xmlns:w="${W}" xmlns:r="${R}" xmlns:wp="${WP}" xmlns:a="${A}" xmlns:pic="${PIC}"><w:body>${pageXml.join(WORD_PAGE_BREAK)}${sect}</w:body></w:document>`,
+    `${XML_DECL}<w:document xmlns:w="${W}" xmlns:r="${R}" xmlns:wp="${WP}" xmlns:a="${A}" xmlns:pic="${PIC}"><w:body>${pageXml.join("")}${sect}</w:body></w:document>`,
   );
   return {
     bytes: new Uint8Array(await zip.generateAsync({ type: "uint8array" })),

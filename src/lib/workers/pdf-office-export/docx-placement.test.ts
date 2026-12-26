@@ -15,6 +15,7 @@ import {
   pageExtent,
   placePage,
   printedLines,
+  tableRoom,
   type DocxPlacement,
   type PageExtent,
   type PageItem,
@@ -173,6 +174,94 @@ describe("the page's margins", () => {
     expect(Math.min(edge.left, edge.right, edge.top, edge.bottom)).toBe(18);
   });
 
+  /** The margins of a document of these pages. */
+  const marginsOf = (...pages: (Para[] | PlacementPage)[]) =>
+    documentFrame(
+      pages.map((p) => pageExtent(Array.isArray(p) ? pageOf(p) : p)!),
+      595,
+      842,
+    )!;
+  const upTo = (y: number, edge: number, x = L) =>
+    prose(...RAGGED.map((w, k) => lineAt(w, x, y + 14 * k, edge)));
+
+  it("leave ragged text the longest line of ANY page, not the middle page's", () => {
+    const reach = (edge: number) => [
+      prose(
+        lineAt(RAGGED[0]!, L, 100, edge),
+        lineAt(RAGGED[1]!, L, 114, edge - 30),
+        lineAt("the end", L, 128),
+      ),
+    ];
+    const { right } = marginsOf(reach(530), reach(541), reach(535));
+    expect(595 - right).toBeCloseTo(541, 1);
+    // A note out in the margin is no line of it.
+    const note = [
+      ...reach(530),
+      prose(lineAt("See the", 545, 300), lineAt("map", 545, 311)),
+    ];
+    expect(595 - marginsOf(note).right).toBeCloseTo(530, 1);
+  });
+
+  it("are not set by the straight edge of one page's rows", () => {
+    const rows = Array.from({ length: 12 }, (_, k) =>
+      row(
+        lineAt("Oak shelf", L, 100 + 20 * k),
+        rightOf("12.50", 360, 100 + 20 * k),
+      ),
+    );
+    const text3 = [text(100), text(160, L, [RAGGED[1]!, RAGGED[2]!, "end"])];
+    expect(595 - marginsOf(rows, text3, text3).right).toBeCloseTo(523, 0);
+    // POSITIVE CONTROL: on their own the rows are what there is.
+    expect(595 - marginsOf(rows).right).toBeCloseTo(360, 1);
+  });
+
+  it("take a table's left edge and the text's own right one, not the width of either", () => {
+    const set = [upTo(100, 479, 134), upTo(160, 479, 134)];
+    const wideTable = Array.from({ length: 6 }, (_, k) =>
+      row(
+        lineAt("Hill", 86, 300 + 14 * k),
+        rightOf("4,310", 520, 300 + 14 * k),
+      ),
+    );
+    const margins = marginsOf(set, [...set, ...wideTable], set);
+    expect(margins.left).toBeCloseTo(86, 1);
+    expect(595 - margins.right).toBeCloseTo(479, 1);
+    expect(margins.book).toBeUndefined();
+    // Both pages' text where it is, over the whole of its own width.
+    for (const page of [set, [...set, ...wideTable]])
+      expect(across(place(page, { margins }).at[0]!)).toEqual({
+        align: "both",
+        left: near(134 - 86),
+      });
+  });
+
+  it("start at the highest page, pictures included, and not at the middle one", () => {
+    const low = prose(lineAt("Figure 4. The reading room", L, 712));
+    const figure: PlacementPage = {
+      ...pageOf([low]),
+      pictures: [[80, 152, 515, 690]],
+    };
+    const lowOnly = pageOf([low]);
+    const top = (...pages: PlacementPage[]) => marginsOf(...pages).top;
+    const first = 100 - 0.78 * SIZE;
+    expect(top(pageOf([text(100)]), lowOnly, lowOnly, lowOnly)).toBeCloseTo(
+      first,
+      1,
+    );
+    expect(top(figure, figure, figure)).toBeCloseTo(152, 1);
+    // A picture behind the whole page is its paper.
+    expect(
+      top({ ...pageOf([text(100)]), pictures: [[0, 0, 595, 842]] }),
+    ).toBeCloseTo(first, 1);
+    // One page of twenty that starts higher does not move the others.
+    expect(
+      top(
+        pageOf([text(40)]),
+        ...Array.from({ length: 19 }, () => pageOf([text(100)])),
+      ),
+    ).toBeCloseTo(first, 1);
+  });
+
   it("a book's other side is measured from its own edges", () => {
     const set = (x: number, to: number) => [
       prose(...RAGGED.map((w, k) => lineAt(w, x, 100 + 14 * k, to))),
@@ -189,8 +278,75 @@ describe("the page's margins", () => {
   });
 });
 
+/** Three lines set to both edges of a narrow text area. */
+const upTo190 = (y: number) =>
+  prose(...RAGGED.map((w, k) => lineAt(w.slice(0, 50), 190, y + 14 * k, 525)));
+
 describe("a paragraph's place across the page", () => {
   const between = (p: Para) => place([text(100), p, text(220)]).at[1]!;
+
+  it("a justified note in the page's own margin takes the whole width, on either side", () => {
+    const margins = { left: 190, right: 70, top: 60, bottom: 36 };
+    const words = [
+      "The frames and",
+      "the glass and",
+      "two visits by",
+      "our man",
+    ];
+    const note = (x: number) =>
+      prose(
+        ...words.map((w, k) =>
+          lineAt(w, x, 300 + 11 * k, k < 3 ? x + 80 : undefined),
+        ),
+      );
+    const body = [upTo190(100), upTo190(160), upTo190(220)];
+    for (const x of [60, 530, -5000]) {
+      const p = place([...body, note(x)], { margins }).at[3]!;
+      expect(across(p), String(x)).toEqual({});
+    }
+    // POSITIVE CONTROL: inside the text area it keeps its place.
+    expect(
+      across(place([...body, note(260)], { margins }).at[3]!).left,
+    ).toEqual(near(70));
+  });
+
+  it("no paragraph is left less room than its longest line had", () => {
+    // Set to both edges, and reaching past the text area at the left.
+    const margins = { left: 120, right: 70, top: 60, bottom: 36 };
+    const area = 595 - 190;
+    const lines = [400, 414, 428, 442, 456].map((y, k) =>
+      lineAt(
+        k < 4 ? "The frames, the glass and two visits" : "end",
+        80,
+        y,
+        k < 4 ? 300 : undefined,
+      ),
+    );
+    const p = across(place([prose(...lines)], { margins }).at[0]!);
+    expect(p.align).toBe("both");
+    const room = area - ((p.left ?? 0) + (p.right ?? 0)) / 20;
+    expect(room).toBeGreaterThanOrEqual(300 - 80 - 2);
+  });
+
+  it("NEAR MISS: a list item whose first line fills the text area keeps its indent", () => {
+    const p = between(
+      prose(
+        lineAt("Led the survey of the reading rooms", L, 160, R),
+        lineAt("and halls", L + 12, 174),
+      ),
+    );
+    expect(across(p)).toMatchObject({ left: near(12), firstLine: near(-12) });
+  });
+
+  it("a line that starts left of the text area and is wider than it reaches into the margin instead of wrapping", () => {
+    const margins = { left: 90, right: 72, top: 60, bottom: 36 };
+    const line = `${RAGGED[0]!} it by the new sea`;
+    const width = wide(line);
+    expect(width).toBeGreaterThan(595 - 90 - 72);
+    const { at } = place([prose(lineAt(line, 60, 100))], { margins });
+    expect(at[0]!.right! / 20).toBeLessThanOrEqual(595 - 162 - width);
+    expect(at[0]!.right! / 20).toBeGreaterThan(-(72 - 18));
+  });
 
   it("plain text at the margin gets neither indent nor alignment", () => {
     expect(across(between(text(160)))).toEqual({});
@@ -289,6 +445,24 @@ describe("a paragraph's place across the page", () => {
     expect(
       place([text(100), text(160), text(220)]).at.map((p) => p.align),
     ).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("NEAR MISS: ragged lines that happen to end near one place, and two past it, are not justified", () => {
+    // The ends of a real page: 533.6 529.3 | 528.1 530.0 | 530.6 (2026-12-26).
+    const ends = (y: number, ...xs: number[]) =>
+      prose(
+        ...xs.map((x, k) => lineAt(RAGGED[k]!, L, y + 14 * k, x)),
+        lineAt("the end", L, y + 14 * xs.length),
+      );
+    const sides = (extra: number) =>
+      place([
+        ends(100, 530 + extra, 529.3),
+        ends(160, 529.5, 530),
+        ends(220, 530.6, 530.2),
+      ]).at.map((p) => p.align);
+    expect(sides(3.6)).toEqual([undefined, undefined, undefined]);
+    // A hyphen hung in the margin by two points does not make it ragged.
+    expect(sides(2)[2]).toBe("both");
   });
 
   it("NEAR MISS: two-line paragraphs, each with a longest line, are ragged", () => {
@@ -432,6 +606,66 @@ describe("text side by side", () => {
     expect(at.slice(0, 2).map(across)).toEqual([{}, {}]);
   });
 
+  it("a heading in the right column goes with its column, on one line with the left one's or not", () => {
+    const { at } = place([
+      text(100, L, COLUMN),
+      prose(lineAt("Next steps", L, 150)),
+      text(170, L, COLUMN),
+      text(100, 320, COLUMN),
+      prose(lineAt("Open issues", 320, 150)),
+      text(170, 320, COLUMN),
+      text(260),
+      text(320),
+    ]);
+    expect(at.slice(0, 6).map((p) => across(p))).toEqual([
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+    ]);
+  });
+
+  it("a short first or last paragraph of the right column goes with its column", () => {
+    const { at } = place([
+      prose(lineAt("Next steps", L, 80)),
+      text(100, L, COLUMN),
+      prose(lineAt("A. Khan", L, 160)),
+      prose(lineAt("Open issues", 320, 80)),
+      text(100, 320, COLUMN),
+      prose(lineAt("T. Berg", 320, 160)),
+      text(260),
+      text(320),
+    ]);
+    expect(across(at[3]!)).toEqual({});
+    expect(across(at[5]!)).toEqual({});
+  });
+
+  it("NEAR MISS: a short block beside a column's text, not at its edge, keeps its place", () => {
+    const { at } = place([
+      prose(lineAt("Bill to", L, 60)),
+      text(100, L, COLUMN),
+      prose(lineAt("Invoice 114", 420, 60)),
+      text(100, 320, COLUMN),
+      text(200),
+      text(260),
+    ]);
+    expect(across(at[2]!)).toEqual({ left: near(420 - L) });
+  });
+
+  it("NEAR MISS: the right half of a letterhead over a right column keeps its place", () => {
+    const { at } = place([
+      prose(lineAt("Bill to", L, 60)),
+      prose(lineAt("Invoice 114", 320, 60)),
+      text(100, L, COLUMN),
+      text(100, 320, COLUMN),
+      text(200),
+      text(260),
+    ]);
+    expect(across(at[1]!)).toEqual({ left: near(320 - L) });
+  });
+
   it("NEAR MISS: the short right half of a header keeps its place", () => {
     const { at } = place([
       prose(lineAt("Bill to", L, 100)),
@@ -454,6 +688,15 @@ describe("text side by side", () => {
   });
 });
 
+describe("how wide a table may be", () => {
+  it("is the text area and its cells' white, never past the page's least margin", () => {
+    const m = (right: number) => ({ left: 72, right, top: 60, bottom: 36 });
+    expect(tableRoom(m(72), 595, 5.4)).toBeCloseTo(451 + 10.8, 6);
+    expect(tableRoom(m(20), 595, 5.4)).toBeCloseTo(503 + 7.4, 6);
+    expect(tableRoom(m(18), 595, 5.4)).toBeCloseTo(505 + 5.4, 6);
+  });
+});
+
 describe("the space above a paragraph", () => {
   it("is the PDF's distance less what Word's own lines take", () => {
     const { at } = place([text(100), text(170)]);
@@ -467,6 +710,75 @@ describe("the space above a paragraph", () => {
     const { at } = place([tight]);
     expect(at[0]!.lineRule).toBe("auto");
     expect(at[0]!.line).toBe(Math.round((240 * 11) / (1.15 * SIZE)));
+  });
+
+  it("one bigger word leaves the other lines their distance", () => {
+    const big = { typeface: "Arial", halfPoints: 30 } as const;
+    const spacing = (size: number, bigAt: readonly number[], pitch: number) => {
+      const lines = [0, 1, 2, 3, 4, 5].map((k) =>
+        lineAt(RAGGED[k % 3]!, L, 100 + pitch * k),
+      );
+      const page = pageOf([prose(...lines)]);
+      const margins = documentFrame([pageExtent(page)!], 595, 842)!;
+      const normal = { typeface: "Arial", halfPoints: size } as const;
+      const cell = page.pieces[0]![0]!;
+      const lineOf = (y1: number) =>
+        lines.findIndex((l) => Math.abs(l.y + 0.22 * SIZE - y1) < 1);
+      const measured = measurePage(
+        page,
+        [
+          {
+            cells: ["words"],
+            pieces: page.pieces[0]!,
+            styles: [
+              cell.map(({ box }, k) =>
+                bigAt.includes(lineOf(box[3])) &&
+                lineOf(cell[k - 1]?.box[3] ?? 0) !== lineOf(box[3])
+                  ? big
+                  : normal,
+              ),
+            ],
+            inTable: false,
+          },
+        ],
+        margins,
+        595,
+      )!;
+      return placePage(measured, [{ kind: "text", index: 0 }], {
+        top: margins.top,
+        room: 700,
+        area: 451,
+      }).items[0]!;
+    };
+    // 10.5 points at 13: a little more than Word's own 12.1, big word or not.
+    for (const at of [[], [2]])
+      expect(spacing(21, at, 13)).toMatchObject({
+        line: 260,
+        lineRule: "atLeast",
+      });
+    // Set tight, the multiple is of an ordinary line.
+    for (const at of [[], [2]])
+      expect(spacing(24, at, 12)).toMatchObject({
+        line: Math.round((240 * 12) / (1.15 * 12)),
+        lineRule: "auto",
+      });
+    // Half the lines taller: no multiple is right for all of them.
+    expect(spacing(24, [0, 2, 4], 12)).toMatchObject({
+      line: 240,
+      lineRule: "auto",
+    });
+  });
+
+  it("keeps a line free at the foot of a full page of running text", () => {
+    const paras = [text(100), text(400), text(700)];
+    const used = (room: number) =>
+      place(paras, { room }).at.reduce((s, p) => s + p.before / 20, 0) + 9 * 14;
+    // The page needs 642 points; a point is the paragraph it starts with.
+    expect(used(900)).toBeCloseTo(642, 0);
+    for (const room of [644, 640, 500]) {
+      expect(used(room)).toBeLessThanOrEqual(room - 1 - 13.9);
+      expect(used(room)).toBeGreaterThan(room - 1 - 15);
+    }
   });
 
   it("shrinks where the page would not hold it, and never below nothing", () => {
