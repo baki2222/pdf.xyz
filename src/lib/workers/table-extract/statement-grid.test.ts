@@ -403,6 +403,65 @@ describe("a page that goes on without a heading", () => {
       linesLeftOut: 0,
     });
   });
+
+  it("nor by where they end, on a page whose text moved", () => {
+    const bare = (page: PdfLayoutPage) => ({
+      ...page,
+      items: page.items.filter((i) => i.x < 480),
+    });
+    const line = (x: number) =>
+      sheetOfPaper(
+        [
+          [
+            [40, "08/01/2026"],
+            [x, "FEE"],
+            [[460], "5.00"],
+          ],
+        ],
+        { pageNumber: 2 },
+      );
+    // The one amount column of a page set anew can end anywhere.
+    expect(read(bare(first), line(160))!.found).toMatchObject({
+      payments: 3,
+      linesLeftOut: 1,
+    });
+    expect(read(bare(first), line(130))!.found).toMatchObject({
+      payments: 4,
+      linesLeftOut: 0,
+    });
+  });
+
+  it("an undated first payment shows a column that no other row fills", () => {
+    const moved = (
+      date: string,
+      out: string,
+      into: string,
+      balance: string,
+    ): Printed[] => [
+      ...(date ? ([[40, date]] as Printed[]) : []),
+      [130, "PAYMENT"],
+      ...(out ? ([[[345], out]] as Printed[]) : []),
+      ...(into ? ([[[430], into]] as Printed[]) : []),
+      [[560], balance],
+    ];
+    const sheet = read(
+      first,
+      sheetOfPaper(
+        [
+          moved("", "5.00", "", "70.00"),
+          moved("09/01/2026", "", "7.00", "77.00"),
+          moved("10/01/2026", "", "3.00", "80.00"),
+        ],
+        { pageNumber: 2 },
+      ),
+    );
+    expect(sheet!.found).toMatchObject({
+      payments: 6,
+      balanceChecked: 5,
+      balanceWrong: 0,
+      linesLeftOut: 0,
+    });
+  });
 });
 
 describe("which lines are one payment, by the space between them", () => {
