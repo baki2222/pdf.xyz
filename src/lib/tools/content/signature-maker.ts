@@ -93,7 +93,7 @@ const content: ToolContent = {
     },
     {
       q: "How large is the picture?",
-      a: `Its longer side is ${maxEdge} pixels at most, on a phone and on a computer. A small drawing or a small photo gives a smaller picture, because it is never enlarged. For a sharp result, write large on the pad.`,
+      a: `Its longer side is ${maxEdge} pixels at most, on a phone and on a computer. A small drawing or a small photo gives a smaller picture, because it is never enlarged. A short typed name gives a smaller picture too. For a sharp result, write large on the pad.`,
     },
     {
       q: "Is my signature uploaded or kept?",

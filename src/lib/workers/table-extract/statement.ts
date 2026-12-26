@@ -19,8 +19,9 @@
  * only when an amount in the document can be nothing else and none
  * contradicts it, a day comes before the month only when some date proves it,
  * and Cr/Dr give a sign only in a column where every amount carries one.
- * Otherwise the cell keeps its text. No printed cell is dropped but a heading
- * row that repeats, and none is added.
+ * Otherwise the cell keeps its text. No cell of a table is dropped but a
+ * heading row that repeats, and none is added. A line outside every table
+ * that may be a payment is a row, or it is counted in `linesLeftOut`.
  */
 import {
   dateCell,
