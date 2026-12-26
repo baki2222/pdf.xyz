@@ -393,6 +393,9 @@ describe("inspectPptxPackage", () => {
       slides: 1,
       pictures: 0,
       links: 0,
+      shapes: 0,
+      connectors: 0,
+      backgrounds: 0,
     });
   });
 
@@ -421,6 +424,9 @@ describe("inspectPptxPackage", () => {
       slides: 1,
       pictures: 0,
       links: 0,
+      shapes: 0,
+      connectors: 0,
+      backgrounds: 0,
     });
   });
 

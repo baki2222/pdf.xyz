@@ -34,6 +34,8 @@
  *               for byte); turned, or under any other clip, CUT to the
  *               clip's shape (`./picture-pixels`); anything not copied is
  *               re-encoded from pdf.js's decoded pixels, capped in size
+ *   shapes      drawing PowerPoint has a shape for (`./native-shapes`), where
+ *               nothing hidden comes loose by it (`./split-layer`)
  *   other ink   every remaining painting op, rendered by pdf.js into
  *               transparent layers, omitted when blank
  *
@@ -121,6 +123,14 @@ import {
   MAX_LAYERS_PER_PAGE,
   MAX_PICTURE_SIDE,
 } from "./picture-limits";
+import {
+  inkOfPath,
+  inkOfShape,
+  type Ink,
+  type LineCap,
+  type LineJoin,
+  type NativeShape,
+} from "./native-shapes";
 import { encodePngImage } from "./png-encode";
 import {
   applyClipCoverage,
@@ -136,6 +146,7 @@ import {
   type ClipShape,
   type DecodedImage,
 } from "./picture-pixels";
+import { layersHide, splitLayers } from "./split-layer";
 
 /* ------------------------------------------------------------------ *
  *  What a scan returns
@@ -246,7 +257,12 @@ export interface ScannedPicture extends Placement {
   crop?: { left: number; top: number; right: number; bottom: number };
 }
 
-export type ScannedItem = ScannedTextLine | ScannedPicture;
+/** Drawing PowerPoint has a shape for, in page points. PowerPoint's scan only. */
+export interface ScannedShape extends NativeShape {
+  kind: "shape";
+}
+
+export type ScannedItem = ScannedTextLine | ScannedPicture | ScannedShape;
 
 export interface ScannedPage {
   pageNumber: number;
@@ -647,6 +663,18 @@ interface State {
   fillAlpha: number;
   strokeAlpha: number;
   lineWidth: number;
+  cap: LineCap;
+  join: LineJoin;
+  miterLimit: number;
+  dash: readonly number[];
+  normalBlend: boolean;
+  /** In a group painted as a whole with some opacity, blend mode or mask. */
+  inGroup: boolean;
+  /** In a group painted as a whole with a blend mode. */
+  groupMixes: boolean;
+  /** Not a colour or a plain gradient: it can hold detail of its own. */
+  fillPatterned: boolean;
+  strokePatterned: boolean;
   font: FontLike | null;
   fontSize: number;
   fontDirection: number;
@@ -673,6 +701,15 @@ function initialState(base: Matrix, page: Box): State {
     fillAlpha: 1,
     strokeAlpha: 1,
     lineWidth: 1,
+    cap: "flat",
+    join: "miter",
+    miterLimit: 10,
+    dash: [],
+    normalBlend: true,
+    inGroup: false,
+    groupMixes: false,
+    fillPatterned: false,
+    strokePatterned: false,
     font: null,
     fontSize: 0,
     fontDirection: 1,
@@ -689,6 +726,9 @@ function initialState(base: Matrix, page: Box): State {
     lineY: 0,
   };
 }
+
+const LINE_CAPS: readonly LineCap[] = ["flat", "round", "square"];
+const LINE_JOINS: readonly LineJoin[] = ["miter", "round", "bevel"];
 
 /** "#rrggbb" (pdf.js's colour arg) → "RRGGBB", or null. */
 function hexColor(value: unknown): string | null {
@@ -988,6 +1028,10 @@ interface ImageElement {
    * pixel size, for the resolution it is painted at.
    */
   stencil?: { width: number; height: number };
+  /** The soft mask it is part of (PDF to Word only; {@link softMasksOf}). */
+  inMask?: true;
+  /** Painted THROUGH a soft mask: it may hide less than its box says. */
+  masked?: true;
 }
 interface TextElement {
   kind: "text";
@@ -1005,6 +1049,8 @@ interface TextElement {
    * digits, so a line struck through them passed for an underline.
    */
   lowest?: number;
+  /** As on {@link ImageElement}. */
+  masked?: true;
 }
 interface VectorElement {
   kind: "vector";
@@ -1012,6 +1058,10 @@ interface VectorElement {
   /** What the picture must show: the ink, and room for its soft edge. */
   box: Box;
   ink: Box;
+  /** PowerPoint's scan only: what of it a shape could be. */
+  drawn?: Ink;
+  /** As on {@link ImageElement}. */
+  masked?: true;
 }
 type Element = ImageElement | TextElement | VectorElement;
 
@@ -1021,6 +1071,12 @@ interface OpTables {
   VECTOR_IMAGE: Set<number>;
   PATH_PAINT: Set<number>;
   PAINT_OP_IN_PATH: Set<number>;
+}
+/** The op tables, and what one page adds to them. */
+interface PageTables extends OpTables {
+  MASKS: SoftMasks;
+  /** Pictures past the paint budget: in no drawing, a mask's included. */
+  NEVER: ReadonlySet<number>;
 }
 
 function opTables(OPS: NodePdfjs["OPS"]): OpTables {
@@ -1086,6 +1142,129 @@ function atlasPart(
   return { width: e.w, height: e.h, kind: RGBA_32BPP, data };
 }
 
+/** A soft mask something is painted through, and the one around that. */
+interface MaskChain {
+  mask: number;
+  outer: MaskChain | null;
+}
+interface SoftMasks {
+  /** The ops that draw each mask, by the mask's number. */
+  ops: number[][];
+  /** Every op that is part of a mask. */
+  inside: ReadonlySet<number>;
+  /** The masks an op is painted through; absent for most. */
+  through: ReadonlyMap<number, MaskChain>;
+}
+
+/**
+ * The page's soft masks. The ops that draw one put no ink on the page: they
+ * make the pattern a later op is painted through, so they belong to that op
+ * as its colour does. Until 2026-12-26 they were read as drawing of their
+ * own: the grey picture inside a browser's soft shadow became a black box
+ * round the card, and the mask, drawn without it, was empty.
+ *
+ * Follows pdf.js: a graphics state that sets a mask takes the one drawn last,
+ * and a group is painted, as a whole, through the mask in force around it.
+ */
+function softMasksOf(OPS: NodePdfjs["OPS"], ol: OpList): SoftMasks {
+  const ops: number[][] = [];
+  const inside = new Set<number>();
+  const through = new Map<number, MaskChain>();
+  interface MaskState {
+    /** Around the group being painted, and with this state's own on top. */
+    outer: MaskChain | null;
+    chain: MaskChain | null;
+  }
+  let st: MaskState = { outer: null, chain: null };
+  let stack: MaskState[] = [];
+  const back = () => {
+    st = stack.pop() ?? st;
+  };
+  /** Groups open inside the mask being read; 0 when none is. */
+  let depth = 0;
+  let last: number | null = null;
+  for (let i = 0; i < ol.fnArray.length; i++) {
+    const fn = ol.fnArray[i]!;
+    const arg = ol.argsArray[i]?.[0] as unknown;
+    if (depth > 0) {
+      if (fn === OPS.beginGroup) depth++;
+      else if (fn === OPS.endGroup) depth--;
+      if (depth === 0) continue;
+      inside.add(i);
+      ops[last!]!.push(i);
+      continue;
+    }
+    if (st.chain) through.set(i, st.chain);
+    switch (fn) {
+      case OPS.beginGroup:
+        if ((arg as { smask?: unknown } | undefined)?.smask) {
+          last = ops.push([]) - 1;
+          depth = 1;
+          break;
+        }
+        stack.push(st);
+        st = { outer: st.chain, chain: st.chain };
+        break;
+      case OPS.save:
+      case OPS.paintFormXObjectBegin:
+        stack.push(st);
+        break;
+      case OPS.restore:
+      case OPS.paintFormXObjectEnd:
+      case OPS.endGroup:
+        back();
+        break;
+      case OPS.beginAnnotation:
+        stack = [];
+        st = { outer: null, chain: null };
+        break;
+      case OPS.setGState:
+        for (const [key, value] of (arg ?? []) as [string, unknown][])
+          if (key === "SMask") {
+            st = {
+              outer: st.outer,
+              chain:
+                value && last !== null
+                  ? { mask: last, outer: st.outer }
+                  : st.outer,
+            };
+            last = null;
+          }
+        break;
+    }
+  }
+  return { ops, inside, through };
+}
+
+/**
+ * `keep`, and what draws the masks it is painted through: without those ops a
+ * mask is empty, and what is painted through it is gone. Only those: a page of
+ * a hundred shadows does not draw a hundred masks for each picture on it.
+ */
+function withTheirMasks(
+  t: PageTables,
+  keep: ReadonlySet<number>,
+): ReadonlySet<number> {
+  const { ops, through } = t.MASKS;
+  if (ops.length === 0) return keep;
+  const seen = new Set<MaskChain>();
+  const masks = new Set<number>();
+  for (const i of keep)
+    for (
+      let c = through.get(i) ?? null;
+      c !== null && !seen.has(c);
+      c = c.outer
+    ) {
+      seen.add(c);
+      masks.add(c.mask);
+    }
+  if (masks.size === 0) return keep;
+  const all = new Set(keep);
+  for (const m of masks)
+    for (const i of ops[m]!) if (!t.NEVER.has(i)) all.add(i);
+  return all;
+}
+
 /** Is op `i` one that puts ink on the page (as opposed to setting state)? */
 function isPaint(t: OpTables, OPS: NodePdfjs["OPS"], ol: OpList, i: number) {
   const fn = ol.fnArray[i]!;
@@ -1113,6 +1292,12 @@ function walkPage(
   expandMerged = false,
   /** The page's links: visible words inside one carry its address. */
   links: readonly PageLink[] = [],
+  /**
+   * What is painted into one makes no element. PDF to Word keeps the
+   * pictures among it, marked: it carries no drawing, so a signature painted
+   * through one would otherwise be gone without a word.
+   */
+  masks?: SoftMasks,
 ): Element[] {
   const { OPS } = pdfjs;
   const commonObjs = page.commonObjs as unknown as {
@@ -1155,11 +1340,72 @@ function walkPage(
       };
     }
   };
-  const vector = (op: number, box: Box | null, soft = 0) => {
+  const inMaskAt = (op: number) => !!masks?.inside.has(op);
+  const through = (op: number): { masked?: true } =>
+    masks?.through.has(op) ? { masked: true } : {};
+  /** `drawn`: the ink in the box it is given; without it, a picture's. */
+  const vector = (
+    op: number,
+    box: Box | null,
+    soft = 0,
+    drawn?: (seen: Box) => Ink,
+  ) => {
+    if (inMaskAt(op)) return;
     const clipped = box ? intersect(box, st.clip) : st.clip;
     if (!clipped) return;
-    const ink = box && soft > 0 ? intersect(grow(box, -soft), st.clip) : null;
-    elements.push({ kind: "vector", op, box: clipped, ink: ink ?? clipped });
+    const ink =
+      (box && soft > 0 ? intersect(grow(box, -soft), st.clip) : null) ??
+      clipped;
+    elements.push({
+      kind: "vector",
+      op,
+      box: clipped,
+      ink,
+      ...(expandMerged
+        ? {}
+        : {
+            drawn: {
+              ...(drawn?.(ink) ?? pictureInk(ink, null)),
+              ...(st.normalBlend && !st.groupMixes ? {} : { mixes: true }),
+            },
+          }),
+      ...through(op),
+    });
+  };
+  /** A fill or stroke of `setFillColorN`: anything but a plain gradient. */
+  const isPatterned = (args: readonly unknown[]): boolean => {
+    if (args[0] !== "Shading") return true;
+    const id = String(args[1]);
+    const pool = poolOf(page, id);
+    const shading = pool.has(id) ? pool.get(id) : null;
+    return !Array.isArray(shading) || shading[0] !== "RadialAxial";
+  };
+  const drawnPath = (op: number, paintOp: number, path: unknown) => {
+    const data = path as ArrayLike<number> | null | undefined;
+    if (expandMerged || typeof data?.length !== "number") return undefined;
+    const paint = {
+      fills: paintOp !== OPS.stroke && paintOp !== OPS.closeStroke,
+      strokes: paintOp !== OPS.fill && paintOp !== OPS.eoFill,
+      closes:
+        paintOp === OPS.closeStroke ||
+        paintOp === OPS.closeFillStroke ||
+        paintOp === OPS.closeEOFillStroke,
+      minPen: 72 / LAYER_DPI,
+    };
+    return (seen: Box) =>
+      inkOfPath(
+        data,
+        paint,
+        {
+          ...st,
+          clipShapes: clipShapesOf(st.clipShapes),
+          indirect: st.inGroup || !!masks?.through.has(op),
+          patterned:
+            (paint.fills && st.fillPatterned) ||
+            (paint.strokes && st.strokePatterned),
+        },
+        seen,
+      );
   };
   /** One picture: the unit square under `m`, seen through the clip. */
   const picture = (
@@ -1168,6 +1414,8 @@ function walkPage(
     m: Matrix,
     source: Pick<ImageElement, "objId" | "inline" | "stencil">,
   ) => {
+    const inMask = inMaskAt(op);
+    if (inMask && !expandMerged) return;
     const box = intersect(boxOf(m, [0, 0, 1, 1]), st.clip);
     if (!box) return;
     elements.push({
@@ -1179,6 +1427,8 @@ function walkPage(
       clipShapes: st.clipShapes,
       box,
       ...source,
+      ...(inMask ? { inMask } : {}),
+      ...through(op),
     });
   };
   const dims = (v: unknown) => {
@@ -1305,6 +1555,7 @@ function walkPage(
     const mode = st.renderMode & 3;
     const invisible = mode === 3;
     const color = mode === 1 ? st.stroke : st.fill;
+    const inMask = inMaskAt(op);
     const run: Omit<ScannedRun, "text"> = {
       family: familyOf(font.name ?? font.loadedName ?? "Arial"),
       fontClass: fontClassOf(font),
@@ -1409,7 +1660,11 @@ function walkPage(
         end = apply(t, st.x + (x + width) * hScale, st.y + st.rise);
       }
       const unicode = typeof g.unicode === "string" ? g.unicode : "";
-      if (unicode.length > 0 && glyphSeen(start, end, dx, dy, ascent, descent))
+      if (
+        !inMask &&
+        unicode.length > 0 &&
+        glyphSeen(start, end, dx, dy, ascent, descent)
+      )
         glyphs.push({
           op,
           ox: start[0],
@@ -1462,7 +1717,18 @@ function walkPage(
         const group = (args[0] ?? {}) as {
           bbox?: number[];
           matrix?: number[];
+          smask?: unknown;
+          knockout?: boolean;
         };
+        st.inGroup ||=
+          st.fillAlpha !== 1 ||
+          st.strokeAlpha !== 1 ||
+          !st.normalBlend ||
+          !!group.smask ||
+          !!group.knockout ||
+          !!masks?.through.has(i);
+        st.groupMixes ||= !st.normalBlend;
+        st.normalBlend = true;
         if (group.bbox)
           clipToBox(
             group.matrix ? mul(st.ctm, group.matrix) : st.ctm,
@@ -1509,6 +1775,12 @@ function walkPage(
             st.strokeAlpha = value;
           else if (key === "LW" && typeof value === "number")
             st.lineWidth = value;
+          else if (key === "LC") st.cap = LINE_CAPS[Number(value)] ?? "flat";
+          else if (key === "LJ") st.join = LINE_JOINS[Number(value)] ?? "miter";
+          else if (key === "ML") st.miterLimit = Number(value) || 10;
+          else if (key === "D")
+            st.dash = Array.from((value as [number[]] | null)?.[0] ?? []);
+          else if (key === "BM") st.normalBlend = value === "source-over";
           else if (key === "Font" && Array.isArray(value)) {
             st.font = fontObject(String(value[0]));
             st.fontSize = Math.abs(Number(value[1]) || 0);
@@ -1519,19 +1791,41 @@ function walkPage(
       case OPS.setLineWidth:
         st.lineWidth = Number(args[0]) || 0;
         break;
+      case OPS.setLineCap:
+        st.cap = LINE_CAPS[Number(args[0])] ?? "flat";
+        break;
+      case OPS.setLineJoin:
+        st.join = LINE_JOINS[Number(args[0])] ?? "miter";
+        break;
+      case OPS.setMiterLimit:
+        st.miterLimit = Number(args[0]) || 10;
+        break;
+      case OPS.setDash:
+        st.dash = Array.from((args[0] ?? []) as ArrayLike<number>);
+        break;
       case OPS.setFillRGBColor:
         st.fill = hexColor(args[0]);
+        st.fillPatterned = false;
         break;
       case OPS.setStrokeRGBColor:
         st.stroke = hexColor(args[0]);
+        st.strokePatterned = false;
         break;
       case OPS.setFillColorN:
+        st.fill = null;
+        st.fillPatterned = isPatterned(args);
+        break;
       case OPS.setFillTransparent:
         st.fill = null;
+        st.fillPatterned = false;
         break;
       case OPS.setStrokeColorN:
+        st.stroke = null;
+        st.strokePatterned = isPatterned(args);
+        break;
       case OPS.setStrokeTransparent:
         st.stroke = null;
+        st.strokePatterned = false;
         break;
       case OPS.clip:
         pendingClip = "nonzero";
@@ -1556,7 +1850,14 @@ function walkPage(
                 Math.hypot(st.ctm[0], st.ctm[1]) *
                 0.5
               : 0;
-          vector(i, local ? grow(local, stroked + 0.5) : null, 0.5);
+          vector(
+            i,
+            local ? grow(local, stroked + 0.5) : null,
+            0.5,
+            local
+              ? drawnPath(i, paintOp, (args[1] as unknown[] | undefined)?.[0])
+              : undefined,
+          );
         }
         if (pendingClip) {
           const data = (args[1] as unknown[] | undefined)?.[0];
@@ -1665,7 +1966,9 @@ function walkPage(
             fn === OPS.paintSolidColorImageMask
               ? boxOf(st.ctm, [0, 0, 1, 1])
               : null;
-          vector(i, unit);
+          // A stencil is painted in the fill's colour.
+          const colour = unit && st.fill;
+          vector(i, unit, 0, (seen) => pictureInk(seen, colour));
         }
         break;
     }
@@ -1690,6 +1993,7 @@ function walkPage(
         op: line.op,
         box,
         line: done,
+        ...through(line.op),
         ...(!expandMerged && done.rotation === 0
           ? {
               painted: paintedRight(line),
@@ -1955,6 +2259,97 @@ export function planLayers(
   return steps;
 }
 
+/** Something only a picture can show, as `./split-layer` looks at it. */
+function pictureInk(box: Box, colour: string | null): Ink {
+  return {
+    shape: null,
+    outline: null,
+    pen: 0,
+    filled: true,
+    box,
+    parts: [box],
+    colors: colour === null ? null : [colour],
+  };
+}
+
+/**
+ * Where a line of text has its letters: its box without the room above and
+ * below them, which a cell's border runs through.
+ */
+function lettersOf([x0, y0, x1, y1]: Box): Ink {
+  const level = x1 - x0 >= y1 - y0;
+  const along = (side: number) => Math.min(1, side / 4);
+  const dx = level ? along(x1 - x0) : (x1 - x0) / 4;
+  const dy = level ? (y1 - y0) / 4 : along(y1 - y0);
+  return pictureInk([x0 + dx, y0 + dy, x1 - dx, y1 - dy], null);
+}
+
+type DrawStep =
+  | Exclude<PlanStep, { kind: "layer" }>
+  | { kind: "layer"; ops: number[]; pale?: number }
+  | { kind: "shapes"; shapes: NativeShape[] };
+
+/**
+ * The plan with each layer taken apart (`./split-layer`), and whether the
+ * page is drawn as one picture after all. A layer gives at most one picture,
+ * so a page never has more of them than its plan had layers; and a page that
+ * its layers alone would flatten is taken apart only when that shows nothing
+ * the one picture hides.
+ */
+function takeApart(
+  steps: readonly PlanStep[],
+  elements: readonly Element[],
+): { plan: DrawStep[]; flattened: boolean } {
+  const inkOf = (k: number): Ink => {
+    const e = elements[k]!;
+    return (e.kind === "vector" && e.drawn) || pictureInk(e.box, null);
+  };
+  const layers = steps.flatMap((s) => (s.kind === "layer" ? [s] : []));
+  const split = splitLayers(
+    layers.map((s) => s.ops.map(inkOf)),
+    steps[0]?.kind === "layer",
+  );
+  const pictures = split.filter((s) => s.ink.length > 0).length;
+  const flattened =
+    pictures > MAX_LAYERS_PER_PAGE ||
+    (layers.length > MAX_LAYERS_PER_PAGE &&
+      layersHide(
+        steps.map((s) =>
+          s.kind === "layer"
+            ? s.ops.map(inkOf)
+            : s.kind === "image"
+              ? [inkOf(s.element)]
+              : [lettersOf(elements[s.element]!.box)],
+        ),
+      ));
+  /** A shape, in the picture or not, or a shadow: see {@link inkBox}. */
+  const isPale = (k: number) => {
+    const e = elements[k]!;
+    return e.kind === "vector" && (!!e.drawn?.shape || !!e.masked);
+  };
+  let next = 0;
+  const plan = steps.flatMap((s): DrawStep[] => {
+    if (s.kind !== "layer") return [s];
+    const { below, ink, above } = split[next++]!;
+    const shapes = (of: NativeShape[]): DrawStep[] =>
+      of.length > 0 ? [{ kind: "shapes", shapes: of }] : [];
+    return [
+      ...shapes(below),
+      ...(ink.length > 0
+        ? [
+            {
+              kind: "layer" as const,
+              ops: ink.map((k) => s.ops[k]!),
+              ...(s.ops.some(isPale) ? { pale: 2 } : {}),
+            },
+          ]
+        : []),
+      ...shapes(above),
+    ];
+  });
+  return { plan, flattened };
+}
+
 /* ------------------------------------------------------------------ *
  *  Pictures: pixels to media
  * ------------------------------------------------------------------ */
@@ -2190,34 +2585,45 @@ async function encodePicture(
 
 /**
  * The ink of a rendered layer: its bounding box in pixels, or null when blank.
- * At the bottom of the slide a pixel counts only if it would show over white
- * (a full-page white fill is how many PDFs start, and it is invisible); above
- * a picture any painted pixel counts, white included — a white box over a
- * name in a screenshot is exactly what must not be lost.
+ * `under`: where something is on the slide already. Outside it a pixel counts
+ * only if it would show over white (a full-page white fill is how many PDFs
+ * start, and it is invisible); on top of something any painted pixel counts,
+ * white included — a white box over a name in a screenshot is exactly what
+ * must not be lost. Null: anything may be anywhere, so all of it counts.
+ *
+ * `pale`: how many levels from white still count as white, 8 as a rule. A
+ * layer that shapes were taken from, that wanted to give one, or that holds a
+ * shadow, is often what is left of something pale: it showed where it was
+ * cut, and a page of the palest grey with white cards came out white
+ * (2026-12-26).
  */
 export function inkBox(
   data: Uint8ClampedArray,
   width: number,
   height: number,
-  overWhite: boolean,
+  under: readonly Box[] | null,
+  pale = 8,
 ): [number, number, number, number] | null {
+  const least = pale * 255;
   let x0 = width;
   let y0 = height;
   let x1 = -1;
   let y1 = -1;
   for (let y = 0; y < height; y++) {
     let p = y * width * 4;
+    const row = under?.filter((b) => b[1] <= y + 1 && b[3] >= y);
     for (let x = 0; x < width; x++, p += 4) {
       const a = data[p + 3]!;
       if (a <= 8) continue;
-      // Over white, a pixel within 8 levels of white is not ink: composited
-      // it is c·a + 255·(1 − a), which stays above 247 exactly when
-      // (255 − c)·a stays under 8·255 for every channel.
+      // Over white, a pixel within `pale` levels of white is not ink:
+      // composited it is c·a + 255·(1 − a), which stays above 255 − pale
+      // exactly when (255 − c)·a stays under pale·255 for every channel.
       if (
-        overWhite &&
-        (255 - data[p]!) * a < 2040 &&
-        (255 - data[p + 1]!) * a < 2040 &&
-        (255 - data[p + 2]!) * a < 2040
+        row &&
+        (255 - data[p]!) * a < least &&
+        (255 - data[p + 1]!) * a < least &&
+        (255 - data[p + 2]!) * a < least &&
+        !row.some((b) => b[0] <= x + 1 && b[2] >= x)
       )
         continue;
       if (x < x0) x0 = x;
@@ -2278,7 +2684,7 @@ async function renderLayer(
   page: NodePdfPage,
   factory: NodeCanvasFactory,
   ol: OpList,
-  tables: OpTables,
+  tables: PageTables,
   keep: Set<number>,
   scale: number,
   region: Box,
@@ -2304,6 +2710,7 @@ async function renderLayer(
       originY,
   );
   const cc = factory.create(width, height);
+  const run = withTheirMasks(tables, keep);
   const task = page.render({
     canvas: cc.canvas as unknown as HTMLCanvasElement,
     canvasContext: cc.context as unknown as CanvasRenderingContext2D,
@@ -2311,7 +2718,7 @@ async function renderLayer(
     transform: [1, 0, 0, 1, -originX, -originY],
     background: "rgba(0,0,0,0)",
     operationsFilter: (i: number) =>
-      keep.has(i) || !isPaint(tables, pdfjs.OPS, ol, i),
+      run.has(i) || !isPaint(tables, pdfjs.OPS, ol, i),
   });
   await task.promise;
   return {
@@ -2738,7 +3145,7 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
     options.maxPictures !== undefined && placed >= options.maxPictures;
   try {
     const raw = rawImageSource(loadLib);
-    const tables = opTables(pdfjs.OPS);
+    const opKinds = opTables(pdfjs.OPS);
     const visibility = new Map<Opened, (props: unknown) => boolean>();
     const isVisibleIn = async (o: Opened) => {
       const known = visibility.get(o);
@@ -2794,9 +3201,10 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
       const pageBox: Box = [0, 0, viewport.width, viewport.height];
       const ol = await painterOpList(pdfjs, page, factory);
       const links =
-        bestEffort || !linksReadable(lib, n, ol, tables)
+        bestEffort || !linksReadable(lib, n, ol, opKinds)
           ? []
           : await pageLinks(page, base, pageBox);
+      const masks = softMasksOf(pdfjs.OPS, ol);
       const elements = walkPage(
         pdfjs,
         page,
@@ -2804,9 +3212,10 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
         base,
         pageBox,
         await isVisibleIn(opened),
-        tables,
+        opKinds,
         bestEffort,
         links,
+        masks,
       );
       const scale = Math.min(
         LAYER_DPI / 72,
@@ -2827,6 +3236,11 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
         const lost = undecodedAt(pdfjs, page, ol, i);
         if (lost) undecoded.add(lost);
       }
+      const tables: PageTables = {
+        ...opKinds,
+        MASKS: masks,
+        NEVER: unpaintable,
+      };
       const items: ScannedItem[] = [];
       let tooLargeHere = planFor(n).tooLarge;
       let overBudgetHere = 0;
@@ -2856,6 +3270,19 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
             );
           let pic: ScannedPicture | "undecoded" | null;
           try {
+            if (
+              el.inMask &&
+              (await shadowUnderCover(
+                pdfjs,
+                page,
+                factory,
+                ol,
+                tables,
+                el,
+                over.filter((o) => !unpaintable.has(o.op)),
+              ))
+            )
+              continue;
             if (el.stencil || over.length > 0) {
               // Painted by pdf.js; what it cannot paint is not delivered
               // uncovered: it is left out, and counted.
@@ -2905,9 +3332,12 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
           }
         }
       } else {
-        const plan = planLayers(elements);
-        const layers = plan.filter((step) => step.kind === "layer").length;
-        flattened = layers > MAX_LAYERS_PER_PAGE;
+        const apart = takeApart(planLayers(elements), elements);
+        const { plan } = apart;
+        flattened = apart.flattened;
+        // Drawing painted through a mask that is not drawn is not there.
+        if (!flattened)
+          for (const i of masks.inside) if (unpaintable.has(i)) tooLargeHere++;
         if (flattened) {
           // One pass over the whole page, in its own paint order: what the page
           // hides stays hidden by construction, and the cost is one render.
@@ -2926,7 +3356,7 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
             keep,
             scale,
             pageBox,
-            true,
+            [],
             `flat:${n}`,
             addMedia,
           );
@@ -2942,11 +3372,21 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
                 })),
               });
         } else {
-          let firstLayer = true;
+          // Where something is on the slide; null once that is words or a
+          // picture, which may be larger than their boxes or not have come.
+          let under: Box[] | null = [];
           for (const step of plan) {
             checkDeadline(options.deadline);
+            if (step.kind === "shapes") {
+              for (const shape of step.shapes) {
+                items.push({ kind: "shape", ...shape });
+                under?.push(inkOfShape(shape).box);
+              }
+              continue;
+            }
             if (step.kind === "text") {
               items.push((elements[step.element] as TextElement).line);
+              under = null;
               continue;
             }
             if (step.kind === "image") {
@@ -2954,7 +3394,7 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
               const pic = await placeImage(page, el, n, tools, raw, addMedia);
               if (pic === "undecoded") undecoded.add(el.objId ?? `op:${el.op}`);
               else if (pic) items.push(pic);
-              firstLayer = false;
+              under = null;
               continue;
             }
             const keep = new Set<number>();
@@ -2963,8 +3403,6 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
               if (unpaintable.has(op)) tooLargeHere++;
               else keep.add(op);
             }
-            const overWhite = firstLayer && items.length === 0;
-            firstLayer = false;
             if (keep.size === 0) continue;
             const region = step.ops
               .map((k) => elements[k]!.box)
@@ -2983,11 +3421,20 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
               keep,
               scale,
               grow(region, 1),
-              overWhite,
+              under,
               `layer:${n}:${items.length}`,
               addMedia,
+              step.pale,
             );
-            if (picture) items.push(picture);
+            if (picture) {
+              items.push(picture);
+              under?.push([
+                picture.x,
+                picture.y,
+                picture.x + picture.width,
+                picture.y + picture.height,
+              ]);
+            }
             // pdf.js runs a render to its end in microtasks: let the daemon's
             // own timers (its heartbeat) run between layers.
             await yieldToLoop();
@@ -3031,21 +3478,22 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
 
 /**
  * Render the ops in `keep` (with every state op) over `region`, find the ink,
- * and make it a picture; null when nothing shows. `overWhite`: at the bottom
- * of the slide, where white on white is no ink.
+ * and make it a picture; null when nothing shows. `under` and `pale` are
+ * {@link inkBox}'s, in page points.
  */
 async function layerPicture(
   pdfjs: NodePdfjs,
   page: NodePdfPage,
   factory: NodeCanvasFactory,
   ol: OpList,
-  tables: OpTables,
+  tables: PageTables,
   keep: Set<number>,
   scale: number,
   region: Box,
-  overWhite: boolean,
+  under: readonly Box[] | null,
   key: string,
   addMedia: (m: ScannedMedia) => ScannedMedia,
+  pale?: number,
 ): Promise<ScannedPicture | null> {
   const layer = await renderLayer(
     pdfjs,
@@ -3058,7 +3506,19 @@ async function layerPicture(
     region,
   );
   try {
-    const local = inkBox(layer.data, layer.width, layer.height, overWhite);
+    const local = inkBox(
+      layer.data,
+      layer.width,
+      layer.height,
+      under &&
+        under.map((b): Box => [
+          b[0] * scale - layer.originX,
+          b[1] * scale - layer.originY,
+          b[2] * scale - layer.originX,
+          b[3] * scale - layer.originY,
+        ]),
+      pale,
+    );
     if (!local) return null;
     const ink: [number, number, number, number] = [
       local[0] + layer.originX,
@@ -3113,7 +3573,7 @@ async function renderBox(
   page: NodePdfPage,
   factory: NodeCanvasFactory,
   ol: OpList,
-  tables: OpTables,
+  tables: PageTables,
   keep: ReadonlySet<number>,
   box: Box,
   width: number,
@@ -3122,6 +3582,7 @@ async function renderBox(
   const sx = width / (box[2] - box[0]);
   const sy = height / (box[3] - box[1]);
   const cc = factory.create(width, height);
+  const run = withTheirMasks(tables, keep);
   try {
     await page.render({
       canvas: cc.canvas as unknown as HTMLCanvasElement,
@@ -3130,12 +3591,95 @@ async function renderBox(
       transform: [sx, 0, 0, sy, -box[0] * sx, -box[1] * sy],
       background: "rgba(0,0,0,0)",
       operationsFilter: (i: number) =>
-        keep.has(i) || !isPaint(tables, pdfjs.OPS, ol, i),
+        run.has(i) || !isPaint(tables, pdfjs.OPS, ol, i),
     }).promise;
     return cc.context.getImageData(0, 0, width, height).data;
   } finally {
     factory.destroy(cc);
   }
+}
+
+/** The long side, in pixels, a covered mask is looked at in. */
+const COVER_LOOK_SIDE = 64;
+/** A mask's picture is a shadow when this share of what it lets by is hidden. */
+const SHADOW_COVERED = 0.5;
+
+/**
+ * PDF to Word: is `el`, a picture inside a soft mask, the shadow of something
+ * on top of it? Then it is no picture of the page's, and is left out: a
+ * card's shadow arrived in Word as a black box where the card is, with the
+ * card's own words painted into it (until 2026-12-26). It is one when half or
+ * more of what the mask lets by lies under drawing and pictures that come
+ * `later` and go through no mask themselves. A signature or a logo is what is
+ * painted THROUGH its mask, so that does not count as a cover, and it stays.
+ *
+ * What the mask lets by is measured, not the picture's box: a small card with
+ * a wide shadow covers a third of that box, and most of the shadow. Nor what
+ * is painted through it: a browser cuts the card's own shape out of that.
+ */
+async function shadowUnderCover(
+  pdfjs: NodePdfjs,
+  page: NodePdfPage,
+  factory: NodeCanvasFactory,
+  ol: OpList,
+  tables: PageTables,
+  el: ImageElement,
+  later: readonly Element[],
+): Promise<boolean> {
+  const cover = later.filter((o) => o.kind !== "text" && !o.masked);
+  if (cover.length === 0) return false;
+  const [x0, y0, x1, y1] = el.box;
+  const scale = COVER_LOOK_SIDE / Math.max(x1 - x0, y1 - y0);
+  const w = Math.max(1, Math.round((x1 - x0) * scale));
+  const h = Math.max(1, Math.round((y1 - y0) * scale));
+  const over = await renderBox(
+    pdfjs,
+    page,
+    factory,
+    ol,
+    tables,
+    new Set(cover.map((o) => o.op)),
+    el.box,
+    w,
+    h,
+  );
+  const lets = maskStrength(page, el);
+  let all = 0;
+  let hidden = 0;
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const by = lets(x0 + (x + 0.5) / scale, y0 + (y + 0.5) / scale);
+      all += by;
+      if (over[(y * w + x) * 4 + 3]! >= 250) hidden += by;
+    }
+  return all > 0 && hidden >= SHADOW_COVERED * all;
+}
+
+/**
+ * How much of what is painted through it a mask's picture lets by at a point
+ * of the page, from its own pixels: their brightness, or their opacity in a
+ * picture that is black throughout. 1 everywhere for a stencil.
+ */
+function maskStrength(
+  page: NodePdfPage,
+  el: ImageElement,
+): (x: number, y: number) => number {
+  const pool = el.objId ? poolOf(page, el.objId) : null;
+  const img = pool ? pool.has(el.objId!) && pool.get(el.objId!) : el.inline;
+  const inverse = invert(el.m);
+  if (el.stencil || !inverse || !isDecodedImage(img)) return () => 1;
+  const [w, h] = fitWithin(img.width, img.height, COVER_LOOK_SIDE);
+  const rgba = resampleImage(img, [0, 0, img.width, img.height], w, h);
+  let bright = 0;
+  for (let q = 0; q < rgba.length; q += 4)
+    bright += Math.max(rgba[q]!, rgba[q + 1]!, rgba[q + 2]!) * rgba[q + 3]!;
+  return (x, y) => {
+    const [u, v] = apply(inverse, x, y);
+    if (u < 0 || u >= 1 || v <= 0 || v > 1) return 0;
+    const q = (Math.floor((1 - v) * h) * w + Math.floor(u * w)) * 4;
+    const c = Math.max(rgba[q]!, rgba[q + 1]!, rgba[q + 2]!);
+    return (bright > 0 ? c : 255) * rgba[q + 3]!;
+  };
 }
 
 /** The least resolution a picture painted with what covers it gets. */
@@ -3163,7 +3707,7 @@ async function paintedPicture(
   page: NodePdfPage,
   factory: NodeCanvasFactory,
   ol: OpList,
-  tables: OpTables,
+  tables: PageTables,
   el: ImageElement,
   covered: boolean,
   unpaintable: ReadonlySet<number>,
@@ -3195,7 +3739,11 @@ async function paintedPicture(
   const later = new Set<number>();
   if (covered)
     for (let i = el.op + 1; i < ol.fnArray.length; i++)
-      if (!unpaintable.has(i) && isPaint(tables, pdfjs.OPS, ol, i))
+      if (
+        !unpaintable.has(i) &&
+        !tables.MASKS.inside.has(i) &&
+        isPaint(tables, pdfjs.OPS, ol, i)
+      )
         later.add(i);
   if (covered && !el.stencil) {
     const [pw, ph] = size(
@@ -3212,7 +3760,7 @@ async function paintedPicture(
       pw,
       ph,
     );
-    if (!inkBox(ink, pw, ph, false)) return "as-placed";
+    if (!inkBox(ink, pw, ph, null)) return "as-placed";
   }
   const shown = placementOf(el.m);
   const density = Math.max(
@@ -3240,7 +3788,7 @@ async function paintedPicture(
     w,
     h,
   );
-  if (!inkBox(rgba, w, h, false)) return null;
+  if (!inkBox(rgba, w, h, null)) return null;
   const encoded = await encodePicture(
     tools,
     { width: w, height: h, kind: 3, data: rgba },
