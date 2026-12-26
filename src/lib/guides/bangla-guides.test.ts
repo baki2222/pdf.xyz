@@ -18,9 +18,15 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { OCR_OUTPUT_MODES } from "@/lib/jobs/ocr";
-import { extractPdfText } from "@/lib/pdf/text";
+import {
+  extractPdfText,
+  extractPdfTextItems,
+  textItemsToPlainText,
+  type PdfTextReader,
+} from "@/lib/pdf/text";
 import { withoutUnmappedGlyphs } from "@/lib/pdf/text-unmapped";
 import { embedDrawingFont } from "@/lib/pdf/unicode-font";
+import { withoutNames } from "@/tests/named-letters-page";
 import printedLines from "@/tests/fixtures/bangla-text/lines.json";
 import {
   TRANSLATE_OCR_SCOPE,
@@ -181,6 +187,14 @@ describe("the extract-text guide states what each tool does with Bangla", () => 
  * back, the guide must say so and point to the picture route, and must not
  * promise Bangla comes through; the day they do come back, this goes red so
  * the warning is not left standing on a tool that was fixed.
+ *
+ * That day was 2026-12-26: Chromium writes what its letters are beside the
+ * shapes, and PDF to Text reads it. So the check is INVERTED in one half: the
+ * printed lines come back, and the guide says so of such a file. The other half
+ * stands, on the same page with those names taken out: a PDF that does not say
+ * what its letters are still comes out wrong, the guide must still say so and
+ * point to the picture route, and must still not promise that Bangla comes
+ * through whatever the file is.
  */
 describe("the extract-text guide says what PDF to Text really gives for Bangla", () => {
   const FIXTURE = path.resolve(
@@ -253,11 +267,9 @@ describe("the extract-text guide says what PDF to Text really gives for Bangla",
   ).join("\n");
   const steps = strings(g?.steps ?? null).join("\n");
 
-  async function linesBack(): Promise<boolean[]> {
-    const got = await extractPdfText(
-      new Uint8Array(readFileSync(FIXTURE)),
-      legacyReader,
-    );
+  const printedPdf = () => new Uint8Array(readFileSync(FIXTURE));
+  async function linesBack(bytes: Uint8Array): Promise<boolean[]> {
+    const got = await extractPdfText(bytes, legacyReader);
     // Health: the fixture is a typed PDF, not a scan, so a miss below is
     // the text coming back wrong and not "no text".
     expect(got.hasText).toBe(true);
@@ -307,12 +319,22 @@ describe("the extract-text guide says what PDF to Text really gives for Bangla",
       if (p.trueIn) expect(guide(p.trueIn), p.trueIn).toBeDefined();
   });
 
-  it("while PDF to Text gets the printed Bangla wrong, the guide says so, points to the picture route, and promises nothing", async () => {
-    const back = await linesBack();
+  it("PDF to Text returns the printed Bangla whole, and the guide says so of a PDF from Chrome", async () => {
+    expect(await linesBack(printedPdf())).toEqual([true, true, true]);
+    expect(typed).toMatch(
+      /Chrome also writes down what each joined letter is, and then the text comes out in reading order/,
+    );
+    expect(g?.intro.join("\n")).toMatch(
+      /A PDF saved from Chrome says what its joined letters are, and they come out as you read them/,
+    );
+  }, 30_000);
+
+  it("while it gets Bangla wrong that the file does not name, the guide says so, points to the picture route, and promises nothing", async () => {
+    const back = await linesBack(await withoutNames(printedPdf()));
     // The exit condition is the PROPERTY: every printed line comes back.
     expect(
       back.every(Boolean),
-      "PDF to Text now returns the printed Bangla: rewrite the guide's warning (typed-bangla section, step 2, intro) and this test",
+      "PDF to Text now returns Bangla that the PDF does not name: rewrite the guide's warning (typed-bangla section, step 2, intro) and this test",
     ).toBe(false);
     // The set is DISCOVERED, not named (CLAUDE.md rule 4): it named EXTRACT
     // and BANGLA_WORD, and the translate guide shipped "the text in the file
@@ -411,15 +433,21 @@ describe("the translate guide says copying Bangla from its PDF may not be exact,
       text,
     );
 
-  /** Bengali characters pdf.js gives back, through PDF to Text's own chain. */
+  /**
+   * Bengali characters pdf.js itself gives back, as other viewers copy them.
+   * Until 2026-12-26 that was PDF to Text's own chain, which now reads the
+   * /ActualText: the sentence is about other people's viewers, not about us.
+   */
   async function readBack(bytes: Uint8Array): Promise<string> {
-    const got = await extractPdfText(
+    const { pages } = await extractPdfTextItems(
       bytes,
-      () => import("pdfjs-dist/legacy/build/pdf.mjs"),
+      () =>
+        import("pdfjs-dist/legacy/build/pdf.mjs") as ReturnType<PdfTextReader>,
     );
+    const text = pages.map((p) => textItemsToPlainText(p.drawn)).join("\n");
     // Health: the file is typed text, not a scan.
-    expect(got.hasText).toBe(true);
-    return bengaliRun(withoutUnmappedGlyphs(got).text);
+    expect(text.trim()).not.toBe("");
+    return bengaliRun(text.replaceAll("\0", ""));
   }
   const jobPdf = () =>
     new Uint8Array(readFileSync(path.join(DIR, "translate-job-bn.pdf")));

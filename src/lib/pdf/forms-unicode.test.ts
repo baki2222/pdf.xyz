@@ -455,7 +455,7 @@ describe("joined letters: drawn where the shaper puts them, and no page says oth
     // One sentence is about reading other programs' files, and is true.
     expect(sentences(copy).filter(statesLimit)).toEqual([
       expect.stringMatching(
-        /^Many Bangla PDFs, .* store letters in the order they are drawn/,
+        /^When a PDF does not say it, a vowel sign can come out in the wrong order/,
       ),
     ]);
   });

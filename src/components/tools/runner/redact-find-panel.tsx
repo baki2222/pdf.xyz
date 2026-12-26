@@ -349,6 +349,7 @@ export function RedactFindPanel({
           </p>
         )}
 
+        {index && <UnreadNote unread={index.unread} />}
         {index && <NotSearchedNote notSearched={index.notSearched} />}
 
         {found.length > 0 && (
@@ -425,6 +426,29 @@ export function RedactFindPanel({
         )}
       </div>
     </RunnerSection>
+  );
+}
+
+/**
+ * Letters that the page shows and its file has no text for. "No matches" says
+ * nothing about the words they are in, so their pages are named, also when
+ * other words on them were found.
+ */
+function UnreadNote({ unread }: { unread: RedactTextIndex["unread"] }) {
+  const { unnamed, misplaced } = unread;
+  if (unnamed.count + misplaced.count === 0) return null;
+  const count = ({ count, pages }: typeof unnamed, what: string) =>
+    `${count.toLocaleString("en-US")} ${what}${count === 1 ? "" : "s"} on ${pages.length === 1 ? "page" : "pages"} ${formatPageNumbers(pages)}`;
+  const oneMark = unnamed.count === 1;
+  const oneWord = misplaced.count === 1;
+  return (
+    <p role="status" className="text-muted text-xs">
+      {unnamed.count > 0 &&
+        `${count(unnamed, "mark")} ${oneMark ? "has" : "have"} no letter stored in this file, so Find and Detect cannot read the ${oneMark ? "word it is" : "words they are"} in. `}
+      {misplaced.count > 0 &&
+        `At least ${count(misplaced, "word")} ${oneWord ? "has a vowel sign stored before its letter, so Find can miss it" : "have a vowel sign stored before its letter, so Find can miss them"}. `}
+      Look for such words yourself and cover them with areas by position below.
+    </p>
   );
 }
 

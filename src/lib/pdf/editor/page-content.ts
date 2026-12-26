@@ -255,6 +255,19 @@ function deviceHex(space: string, values: number[]): string | null {
 export const MAX_FORM_DEPTH = 1;
 
 /**
+ * What an analysis may still cost, over a page and all the forms it draws: an
+ * operator is one, a byte of shown text four. With none, it is not counted.
+ */
+export interface PageBudget {
+  left: number;
+}
+
+function spend(budget: PageBudget, cost: number): void {
+  budget.left -= cost;
+  if (budget.left < 0) throw new RangeError("The page is too large to analyse");
+}
+
+/**
  * Interpret `bytes` with `resources`, starting from `baseCtm`. Forms are
  * followed to {@link MAX_FORM_DEPTH}.
  */
@@ -265,9 +278,11 @@ export function analyzeStream(
   resources: PDFDict | undefined,
   baseCtm: Mat = IDENTITY,
   depth = 0,
+  budget?: PageBudget,
 ): StreamAnalysis {
   const { PDFDict, PDFName, PDFStream, PDFArray, PDFNumber, PDFRef } = lib;
   const ops = parseContent(bytes);
+  if (budget) spend(budget, ops.length);
   const out: StreamAnalysis = {
     bytes,
     ops,
@@ -426,6 +441,7 @@ export function analyzeStream(
       if (!isStr(el)) continue;
       const from = glyphs.length;
       const b = el.bytes;
+      if (budget) spend(budget, b.length * 4);
       for (let i = 0; i < b.length;) {
         const len = font ? Math.max(1, font.codeLength(b, i)) : 1;
         const codeBytes = Array.from(b.subarray(i, i + len));
@@ -706,6 +722,7 @@ export function analyzeStream(
               res instanceof PDFDict ? res : resources,
               formCtm,
               depth + 1,
+              budget,
             );
           }
           out.forms.push({
@@ -727,8 +744,8 @@ export function analyzeStream(
   return out;
 }
 
-/** Only marks: "ָ" or "̂", but not "לֹ", which is a letter with one. */
-const ONLY_MARKS = /^\p{Mn}+$/u;
+/** Not only marks, as "ָ" or "̂" is: "לֹ" is a letter with one. */
+const MORE_THAN_MARKS = /^$|\P{Mn}/u;
 const LEFTWARDS =
   /^[\p{Script_Extensions=Hebrew}\p{Script_Extensions=Arabic}]/u;
 /** How many glyphs before or after its letter a mark is looked for. */
@@ -747,7 +764,8 @@ const NEAR = 6;
 function hangMarks(shows: readonly TextShow[]): void {
   const glyphs = shows.flatMap((s) => s.glyphs.map((g) => ({ g, s })));
   glyphs.forEach(({ g: mark, s: { ctm } }, i) => {
-    if (mark.seen.goes !== "no width" || !ONLY_MARKS.test(mark.unicode)) return;
+    if (mark.seen.goes !== "no width" || MORE_THAN_MARKS.test(mark.unicode))
+      return;
     const leftwards = LEFTWARDS.test(mark.unicode);
     const places = [{ x: mark.cx, y: mark.cy }];
     if (!leftwards) places.push(apply(mul(mark.tm, ctm), 0, 0));
@@ -808,9 +826,14 @@ export function pageContent(
 }
 
 /** Analyse a whole page from its content streams. */
-export function analyzePage(lib: PdfLibModule, page: PDFPage): StreamAnalysis {
+export function analyzePage(
+  lib: PdfLibModule,
+  page: PDFPage,
+  budget?: PageBudget,
+): StreamAnalysis {
   const { bytes, resources } = pageContent(lib, page);
-  return analyzeStream(lib, page.doc.context, bytes, resources);
+  const { context } = page.doc;
+  return analyzeStream(lib, context, bytes, resources, IDENTITY, 0, budget);
 }
 
 /** Where a glyph lives: the stream (page or form) and its show. */

@@ -1,12 +1,17 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { PDFDocument, StandardFonts } from "pdf-lib";
+import { withoutNames } from "../src/tests/named-letters-page";
 import { fileInput, waitForHydration } from "./helpers";
 
 /**
  * PDF to HTML and PDF to EPUB say beside the file what is not in it: letters
  * the PDF does not name, and the answers of a filled form. On a 375 px phone,
  * where the boxes have the least room.
+ *
+ * Until 2026-12-26 the Bangla page was used as Chromium printed it, and 17
+ * marks were missing. INVERTED for that file: it says what they are, and they
+ * are read. The note is for the same page with those names taken out.
  */
 test.use({ viewport: { width: 375, height: 812 } });
 
@@ -48,10 +53,15 @@ for (const { slug, run, ready } of [
     );
     const answers = page.getByText(/^1 answer filled in on this form is not/);
 
-    await convert(
+    const bangla = new Uint8Array(
       readFileSync("src/tests/fixtures/bangla-text/chromium-noto-bengali.pdf"),
     );
+    await convert(await withoutNames(bangla));
     await expect(letters).toBeVisible();
+    await expect(answers).toHaveCount(0);
+
+    await convert(bangla);
+    await expect(page.getByText(/could not be read/)).toHaveCount(0);
     await expect(answers).toHaveCount(0);
 
     await convert(await filledForm());
