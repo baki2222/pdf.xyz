@@ -1731,6 +1731,15 @@ export function WysiwygEditor({
     [scale],
   );
 
+  /**
+   * A press that picks an item prevents its default, and with it the focus that
+   * the pages would get. The tool button kept it, and Enter was for the button.
+   */
+  const focusPages = useCallback(() => {
+    if (!viewport.current?.contains(document.activeElement))
+      viewport.current?.focus({ preventScroll: true });
+  }, []);
+
   const onPagePointerDown = useCallback(
     (e: Press, page: number) => {
       if (e.button !== 0) return;
@@ -1776,6 +1785,7 @@ export function WysiwygEditor({
         };
         const timer = window.setTimeout(() => {
           longPress.current = null;
+          focusPages();
           dispatch({ type: "tool", tool: "select" });
           dispatch({ type: "select", ids: [hit.id] });
           dispatch({
@@ -1852,6 +1862,7 @@ export function WysiwygEditor({
         }
         if (hit) {
           e.preventDefault();
+          focusPages();
           let selected = s.selected;
           if (e.shiftKey) {
             selected = selected.includes(hit.id)
@@ -1904,6 +1915,7 @@ export function WysiwygEditor({
       if (QUICK.has(s.tool)) {
         if (hit && hit.kind !== "textedit" && !e.replay) {
           // A click on something placed picks it up instead.
+          focusPages();
           dispatch({ type: "tool", tool: "select" });
           dispatch({ type: "select", ids: [hit.id] });
           return;
@@ -1960,6 +1972,7 @@ export function WysiwygEditor({
       startParagraph,
       startRetext,
       startText,
+      focusPages,
     ],
   );
 
@@ -2358,7 +2371,8 @@ export function WysiwygEditor({
       }
       // A selected item stays so while Tab goes on to the buttons, and Enter on
       // one of those is for the button: on "Apply & download" it opened the
-      // text again (2026-12-26).
+      // text again (2026-12-26). A press that picks an item takes the
+      // focus off the button: `focusPages`.
       const elsewhere =
         active?.closest("button, a, [role]") &&
         !active.closest("[data-object-id], [data-editor-viewport]");
