@@ -4283,6 +4283,8 @@ describe("PDF to Word: the sentences about places", () => {
     "indentation is not kept": /\bindentation\b[^.;]{0,30}\bnot kept\b/i,
     "without the layout": /\bwithout the original[’']s layout\b/i,
     "not its layout": /\bnot its layout\b/i,
+    "the ends of a line come apart": /\bcan come out as two lines\b/i,
+    "an address is joined": /\ban address, can be joined\b/i,
   };
   const CLAIMS_PLACES: Record<string, RegExp> = {
     "keeps its place": /\bparagraph keeps its place\b/i,
@@ -4298,6 +4300,8 @@ describe("PDF to Word: the sentences about places", () => {
     "Partly. It holds the PDF's words and pictures and each word's bold, italics, size and colour where they can be matched, in standard Office fonts, not its layout.",
     "The page layout is not recreated, words are set in standard Office fonts.",
     "Layout is not kept; for a scan, tick “Recognise text in scans (OCR)”.",
+    // Until later the same day (heartbeat `docxReadingOrder`).
+    "The two ends of one line, such as a job title and its dates, can come out as two lines, and short lines under each other, such as an address, can be joined and broken at other words.",
   ];
   /** Served since; whole sentences, each found on a surface below. */
   const HONEST = [
@@ -4309,7 +4313,8 @@ describe("PDF to Word: the sentences about places", () => {
     // after the other, each at its own distance from the edge."; running text
     // takes the whole width.
     "Columns of running text printed side by side come one after the other, each over the full width of the text; a short block beside another, such as the right half of a letterhead, keeps its distance from the edge.",
-    "The two ends of one line, such as a job title and its dates, can come out as two lines, and short lines under each other, such as an address, can be joined and broken at other words.",
+    "What stands beside the first line of a paragraph, such as a clause's number, a form's label or the dates of a job, stays on that line, and the lines of an address or a verse stay apart, wherever our reader can measure that they belong so.",
+    "Short lines on a page without running text, and a verse whose lines start in small letters, can still be joined, and a paragraph that runs on in the next column comes out as two.",
     "Paragraphs start at the left margin instead on a page whose text was recognised by OCR, on a page where our reader cannot match most of the words, such as one of turned text, on a page of another size than the first, in a PDF whose first page is landscape or larger than Word allows, and in Arabic or Hebrew.",
   ];
   const denies = (t: string) =>
@@ -4364,6 +4369,68 @@ describe("PDF to Word: the sentences about places", () => {
         sentences.some((s) => s.includes(honest)),
         `not served: ${honest}`,
       ).toBe(true);
+  }, 60_000);
+
+  it("what stands on one line stays on it, and what is still joined or cut is", async () => {
+    const { docxReadingOrderProbePdf, docxReadingOrderProblem } =
+      await import("../workers/pdf-office-export/reading-order-probe");
+    const run = await runPdfOfficeExport(
+      PDF_TO_WORD_TOOL,
+      await docxReadingOrderProbePdf(),
+      { extractFlow: flowStandIn, scanPages: scanPdfPages },
+    );
+    if (!run.ok) throw new Error(run.message);
+    const problem = await docxReadingOrderProblem(run.output);
+    expect((await served()).some((s) => /\ba clause's number\b/.test(s))).toBe(
+      problem === null,
+    );
+
+    const { flowText } = await import("../workers/pdf-text/flow");
+    const { capturedPage, capturedPages } =
+      await import("@/tests/captured-pages");
+    const read = (blocks: string[][]) =>
+      flowText(capturedPage({ blocks })).pages[0]!.paragraphs.map((p) =>
+        p.join("\t"),
+      );
+    // No running text on the page.
+    const address = [
+      "60 70|60 85 Karim|88 113 Ahmed",
+      "74 84|60 70 44|73 93 Lake|96 126 Street",
+    ];
+    expect(read([address])).toEqual(["Karim Ahmed 44 Lake Street"]);
+    // A verse, and the same one in small letters.
+    const { poem } = capturedPages().live;
+    const small = poem!.blocks.map((b) => b.map((line) => line.toLowerCase()));
+    expect(read(poem!.blocks).length).toBe(poem!.paragraphs.length);
+    expect(read(small).length).toBeLessThan(poem!.paragraphs.length / 2);
+    // A paragraph that runs on in the next column.
+    const line = (x: number, y: number, words: string) => {
+      let at = x;
+      return `${y} ${y + 10}|${words
+        .split(" ")
+        .map((w) => {
+          const from = at;
+          at += w.length * 5 + 3;
+          return `${from} ${at - 3} ${w}`;
+        })
+        .join("|")}`;
+    };
+    const left = [
+      "the ferry leaves the harbour every morning at",
+      "seven and comes back at noon when the tide is",
+      "low, so that the market can open in the yard",
+    ];
+    const right = [
+      "behind the school and the boats can be washed",
+      "on the stones of the pier before it is evening",
+      "and the men go home to eat with the children.",
+    ];
+    expect(
+      read([
+        left.map((l, i) => line(60, 60 + i * 14, l)),
+        right.map((l, i) => line(330, 60 + i * 14, l)),
+      ]),
+    ).toEqual([left.join(" "), right.join(" ")]);
   }, 60_000);
 
   it("what the page says is not kept is not kept: columns, OCR text, turned text, other sizes, a landscape first page, Hebrew", async () => {
