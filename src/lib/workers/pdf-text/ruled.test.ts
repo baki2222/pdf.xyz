@@ -331,17 +331,18 @@ describe("a drawing that is no table", () => {
   });
 
   it("is painted over (rule 7)", () => {
-    const cover = (op: number, solid: boolean, x0 = 90) =>
+    const cover = (op: number, more: Partial<DrawnMark> = {}, x0 = 90) =>
       find(gridLines(XS, YS), wordEach(), {
-        marks: [
-          { box: [x0, 90, 410, 200], op, ...(solid ? { solid: true } : {}) },
-        ],
+        marks: [{ box: [x0, 90, 410, 200], op, color: "FFFFFF", ...more }],
       });
-    expect(cover(2, true)).toEqual([]);
-    // Painted before the lines, seen through, or beside a part of them.
-    expect(cover(0, true)).toHaveLength(1);
-    expect(cover(2, false)).toHaveLength(1);
-    expect(cover(2, true, 105)).toHaveLength(1);
+    expect(cover(2)).toEqual([]);
+    // Painted before the lines, seen through, a frame around them, of no one
+    // colour, or beside a part of them.
+    expect(cover(0)).toHaveLength(1);
+    expect(cover(2, { alpha: 0.5 })).toHaveLength(1);
+    expect(cover(2, { hole: [95, 95, 405, 195] })).toHaveLength(1);
+    expect(cover(2, { color: undefined })).toHaveLength(1);
+    expect(cover(2, {}, 105)).toHaveLength(1);
   });
 
   it("is over a limit (rule 8)", () => {

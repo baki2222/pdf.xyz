@@ -1887,6 +1887,9 @@ function walkPage(
                   fillAlpha: st.own.fill * st.own.group,
                   stroke: st.stroke,
                   strokeAlpha: st.own.stroke * st.own.group,
+                  ...(!st.normalBlend || st.groupMixes || st.clipShapes
+                    ? { odd: true as const }
+                    : {}),
                 }
               : undefined,
           );

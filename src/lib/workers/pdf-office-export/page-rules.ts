@@ -16,7 +16,9 @@ import {
   scanPaths,
   colourLum,
   type OpsLike,
+  type Rect,
 } from "@/lib/pdf/form-detect-paths";
+import { mixed } from "../pdf-text/cell-fills";
 import type {
   DrawnBox,
   DrawnLine,
@@ -27,6 +29,11 @@ import { mapBox } from "./media-frame";
 
 /** What a path is painted in, its groups' transparency included. */
 export interface PathPaint {
+  /**
+   * It is not simply laid over what is there: it is mixed with it in some
+   * other way (a blend mode), or cut to a shape that is no rectangle.
+   */
+  odd?: true;
   /** RRGGBB; null for a gradient or a pattern. */
   fill: string | null;
   fillAlpha: number;
@@ -43,20 +50,6 @@ const MIN_LINES_EACH_WAY = 3;
 /** The colour of a line drawn in a gradient or a pattern. */
 const UNKNOWN_COLOR = "000000";
 
-/** `color` at `alpha` on white paper. */
-function onWhite(color: string, alpha: number): string {
-  if (alpha >= 1) return color.toUpperCase();
-  return [0, 2, 4]
-    .map((i) => {
-      const level = parseInt(color.slice(i, i + 2), 16);
-      return Math.round(255 + (level - 255) * Math.max(0, alpha))
-        .toString(16)
-        .padStart(2, "0");
-    })
-    .join("")
-    .toUpperCase();
-}
-
 /** An element of the page reader's, as much of it as is asked for here. */
 interface PageElement {
   kind: "image" | "text" | "vector";
@@ -64,6 +57,7 @@ interface PageElement {
   box: DrawnBox;
   paint?: PathPaint;
   masked?: true;
+  inMask?: true;
 }
 
 /**
@@ -78,10 +72,16 @@ export function pageRules(
   base: readonly number[],
   frame: readonly number[] | undefined,
 ): PageRules | undefined {
-  const path = (OPS as { constructPath: number }).constructPath;
+  const {
+    constructPath: path,
+    stroke,
+    closeStroke,
+  } = OPS as Record<string, number>;
   const painted = new Map<number, PageElement>();
   const others: PageElement[] = [];
+  const pictures: PageElement[] = [];
   for (const el of elements) {
+    if (el.kind === "image" && !el.inMask) pictures.push(el);
     if (el.kind !== "vector") continue;
     if (ol.fnArray[el.op] !== path) others.push(el);
     else if (el.paint) painted.set(el.op, el);
@@ -108,9 +108,16 @@ export function pageRules(
     alpha: number,
     op: number,
   ) => {
-    const seen = onWhite(color ?? UNKNOWN_COLOR, alpha);
+    const seen = mixed(color ?? UNKNOWN_COLOR, alpha, "FFFFFF");
     if (colourLum([seen]) >= NEAR_WHITE_LUM) return;
     lines.push({ box, width: width * scale, color: seen, op });
+  };
+  /** Strokes cover nothing of what is inside them. */
+  const outline = (op: number) => {
+    const how = (ol.argsArray[op] as unknown[] | undefined)?.[0];
+    return how === stroke || how === closeStroke
+      ? { outline: true as const }
+      : {};
   };
   /** Operators with ink that is neither a line nor a rectangle. */
   const crooked = new Set<number>();
@@ -130,7 +137,22 @@ export function pageRules(
         s.op!,
       );
   }
-  for (const r of rects) {
+  /**
+   * A browser draws a cell's border as one shape, a rectangle with another
+   * one cut out of it. (Two that lie in each other and are both filled would
+   * look like the outer one alone, and nothing is drawn so.)
+   */
+  const isHoleIn = (a: Rect | undefined, b: Rect | undefined) =>
+    a !== undefined &&
+    b !== undefined &&
+    a.op === b.op &&
+    a.filled &&
+    a.x0 >= b.x0 &&
+    a.y0 >= b.y0 &&
+    a.x1 <= b.x1 &&
+    a.y1 <= b.y1 &&
+    (a.x1 - a.x0) * (a.y1 - a.y0) < (b.x1 - b.x0) * (b.y1 - b.y0);
+  for (const [k, r] of rects.entries()) {
     const el = painted.get(r.op!);
     const paint = el?.paint;
     if (!el || !paint) continue;
@@ -145,11 +167,16 @@ export function pageRules(
       continue;
     }
     if (r.filled && paint.fillAlpha > 0) {
-      const solid = paint.fill !== null && paint.fillAlpha >= 1 && !el.masked;
+      const beside = [rects[k - 1], rects[k + 1]];
+      if (beside.some((o) => isHoleIn(r, o))) continue;
+      const hole = beside.find((o) => isHoleIn(o, r));
+      const plain = paint.fill !== null && !paint.odd && !el.masked;
       marks.push({
         box: place(x0, y0, x1, y1),
         op: r.op!,
-        ...(solid ? { solid } : {}),
+        ...(plain ? { color: paint.fill! } : {}),
+        ...(plain && paint.fillAlpha < 1 ? { alpha: paint.fillAlpha } : {}),
+        ...(hole ? { hole: place(hole.x0, hole.y0, hole.x1, hole.y1) } : {}),
       });
     }
     if (!r.stroked) continue;
@@ -169,10 +196,16 @@ export function pageRules(
 
   for (const c of curves)
     if (painted.has(c.op!))
-      marks.push({ box: place(c.x0, c.y0, c.x1, c.y1), op: c.op! });
+      marks.push({
+        box: place(c.x0, c.y0, c.x1, c.y1),
+        op: c.op!,
+        ...outline(c.op!),
+      });
   // Their boxes are on the page as shown already.
   for (const op of crooked) others.push(painted.get(op)!);
   for (const el of others)
-    marks.push({ box: mapBox(frame, el.box), op: el.op });
+    marks.push({ box: mapBox(frame, el.box), op: el.op, ...outline(el.op) });
+  for (const el of pictures)
+    marks.push({ box: mapBox(frame, el.box), op: el.op, picture: true });
   return { lines, marks };
 }

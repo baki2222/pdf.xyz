@@ -363,7 +363,7 @@ describe("tables as PDF to Word writes them (#28 slice 2)", () => {
       `<w:tbl><w:tblGrid><w:gridCol w:w="1000"/><w:gridCol w:w="2000"/></w:tblGrid>` +
       `<w:tr><w:trPr>${opts.tr ?? '<w:trHeight w:val="600" w:hRule="atLeast"/>'}</w:trPr>${side(
         opts.start ??
-          `<w:vMerge w:val="restart"/><w:tcBorders>${BORDER("top", 'w:val="nil"')}</w:tcBorders><w:vAlign w:val="center"/>`,
+          `<w:vMerge w:val="restart"/><w:tcBorders>${BORDER("top", 'w:val="nil"')}</w:tcBorders><w:shd w:val="clear" w:color="auto" w:fill="4472C4"/><w:vAlign w:val="center"/>`,
       )}${TC(2000, P("b"))}</w:tr>` +
       `<w:tr>${opts.on ?? TC(1000, opts.inner ?? "<w:p></w:p>", "<w:vMerge/>") + TC(2000, P("c"))}</w:tr></w:tbl><w:p></w:p>`
     );
@@ -382,6 +382,7 @@ describe("tables as PDF to Word writes them (#28 slice 2)", () => {
               merge: "start",
               vertical: "center",
               borders: { top: { val: "nil" } },
+              fill: "4472C4",
             },
             {},
           ],
@@ -434,6 +435,29 @@ describe("tables as PDF to Word writes them (#28 slice 2)", () => {
         start: `<w:vMerge w:val="restart"/><w:tcBorders><w:top w:val="single" w:sz="4" w:color="red"/></w:tcBorders>`,
       }),
       /border top color "red"/,
+    ],
+    [
+      "a shade in no colour",
+      MERGED({
+        start:
+          '<w:vMerge w:val="restart"/><w:shd w:val="clear" w:color="auto" w:fill="blue"/>',
+      }),
+      /w:shd fill "blue"/,
+    ],
+    [
+      "a shade under a pattern",
+      MERGED({
+        start:
+          '<w:vMerge w:val="restart"/><w:shd w:val="pct50" w:color="auto" w:fill="4472C4"/>',
+      }),
+      /w:shd "pct50" "auto" is not a plain colour/,
+    ],
+    [
+      "a shade before the cell's sides",
+      MERGED({
+        start: `<w:vMerge w:val="restart"/><w:shd w:val="clear" w:color="auto" w:fill="4472C4"/><w:tcBorders>${BORDER("top")}</w:tcBorders>`,
+      }),
+      /<w:tcPr> children out of schema order at <w:tcBorders>/,
     ],
     [
       "a place Word does not know",

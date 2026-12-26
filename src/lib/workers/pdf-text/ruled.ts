@@ -17,6 +17,7 @@
  *
  * Everything is in poppler's `-bbox-layout` frame, as the words are.
  */
+import { cellFills } from "./cell-fills";
 import type { FlowBlock, FlowLine, FlowPage } from "./parse";
 import {
   MAX_TABLE_CELLS,
@@ -43,8 +44,16 @@ export interface DrawnLine {
 export interface DrawnMark {
   box: DrawnBox;
   op: number;
-  /** A rectangle in one solid colour: nothing under it is seen. */
-  solid?: true;
+  /** RRGGBB, for a rectangle filled with one colour and laid on plainly. */
+  color?: string;
+  /** How much of it shows, 0 to 1; absent for all: nothing under it is seen. */
+  alpha?: number;
+  /** The part of `box` that is left open: a border drawn as one shape. */
+  hole?: DrawnBox;
+  /** Strokes only: it covers nothing. */
+  outline?: true;
+  /** A picture. It makes no chart, but no one knows its colours. */
+  picture?: true;
 }
 
 export interface PageRules {
@@ -67,6 +76,8 @@ export interface RuledCell {
   left: CellSide | null;
   bottom: CellSide | null;
   right: CellSide | null;
+  /** RRGGBB; absent for white, null for what is no one colour. */
+  fill?: string | null;
 }
 
 /** Column k runs from `xs[k]` to `xs[k + 1]`, row r from `ys[r]`. */
@@ -510,21 +521,39 @@ function isFramedPage(grid: Grid, blocks: readonly FlowBlock[][]): boolean {
   );
 }
 
+/** Where a cell stands. */
+const cellBox = (
+  { xs, ys }: RuledGrid,
+  { row, col, rows, cols }: RuledCell,
+): DrawnBox => [xs[col]!, ys[row]!, xs[col + cols]!, ys[row + rows]!];
+
+/** The slots `box` may reach, each as the cell it is a part of. */
+function* slotsUnder(
+  { xs, ys, slots, box }: Grid,
+  [x0, y0, x1, y1]: DrawnBox,
+): Generator<number> {
+  if (x0 >= box[2] || x1 <= box[0] || y0 >= box[3] || y1 <= box[1]) return;
+  const nx = xs.length - 1;
+  for (let r = partOf(ys, y0); r <= partOf(ys, y1); r++)
+    for (let c = partOf(xs, x0); c <= partOf(xs, x1); c++)
+      yield slots[r * nx + c]!;
+}
+
 /**
  * A chart, or a grid that is painted over. A bar or a curve lies partly in
  * two cells or more; a cell's shading fills its cell, and a tick or a drawing
  * in a cell stays inside it.
  */
 function isDrawnOver(grid: Grid, marks: readonly DrawnMark[]): boolean {
-  const { xs, ys, cells, slots, box } = grid;
-  const nx = xs.length - 1;
+  const { cells, box } = grid;
   let looked = 0;
   return marks.some((mark) => {
+    if (mark.picture) return false;
     const [x0, y0, x1, y1] = mark.box;
-    if (x0 >= box[2] || x1 <= box[0] || y0 >= box[3] || y1 <= box[1])
-      return false;
     if (
-      mark.solid &&
+      mark.color !== undefined &&
+      mark.alpha === undefined &&
+      !mark.hole &&
       mark.op > grid.op &&
       x0 <= box[0] + 1 &&
       y0 <= box[1] + 1 &&
@@ -534,26 +563,22 @@ function isDrawnOver(grid: Grid, marks: readonly DrawnMark[]): boolean {
       return true;
     const partly = new Set<number>();
     const seen = new Set<number>();
-    for (let r = partOf(ys, y0); r <= partOf(ys, y1); r++)
-      for (let c = partOf(xs, x0); c <= partOf(xs, x1); c++) {
-        const k = slots[r * nx + c]!;
-        looked += 1;
-        if (looked > MAX_LOOKED) return true;
-        if (seen.has(k)) continue;
-        seen.add(k);
-        const cell = cells[k]!;
-        const [left, right] = [xs[cell.col]!, xs[cell.col + cell.cols]!];
-        const [top, bottom] = [ys[cell.row]!, ys[cell.row + cell.rows]!];
-        const wide = Math.min(x1, right) - Math.max(x0, left);
-        const tall = Math.min(y1, bottom) - Math.max(y0, top);
-        if (
-          wide > NEAR &&
-          tall > NEAR &&
-          wide * tall < SHADED_SHARE * (right - left) * (bottom - top)
-        )
-          partly.add(k);
-        if (partly.size > 1) return true;
-      }
+    for (const k of slotsUnder(grid, mark.box)) {
+      looked += 1;
+      if (looked > MAX_LOOKED) return true;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const [left, top, right, bottom] = cellBox(grid, cells[k]!);
+      const wide = Math.min(x1, right) - Math.max(x0, left);
+      const tall = Math.min(y1, bottom) - Math.max(y0, top);
+      if (
+        wide > NEAR &&
+        tall > NEAR &&
+        wide * tall < SHADED_SHARE * (right - left) * (bottom - top)
+      )
+        partly.add(k);
+      if (partly.size > 1) return true;
+    }
     return false;
   });
 }
@@ -605,6 +630,15 @@ export function ruledTables(
       continue;
     slots += grid.slots.length;
     cells += grid.cells.length;
+    const fills = cellFills(
+      grid.cells.map((c) => cellBox(grid, c)),
+      rules.marks,
+      (box) => slotsUnder(grid, box),
+    );
+    grid.cells.forEach((cell, k) => {
+      const fill = fills[k];
+      if (fill !== undefined) cell.fill = fill;
+    });
     found.push({ grid, blocks });
   }
   return found

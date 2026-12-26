@@ -1,6 +1,6 @@
 /**
  * One-page PDFs made of content operators, for what PDF to Word reads of a
- * page's drawing: `F` is Helvetica, `G20` paints at 20%, `G100` at full, and
+ * page's drawing: `F` is Helvetica, `G20` paints at 20%, `G100` at full, `Multiply` mixes, and
  * `Off` is a layer that is switched off. `group` is a form painted as one.
  */
 import { PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
@@ -48,6 +48,7 @@ export async function drawnPdf(page: DrawnPage): Promise<Uint8Array> {
       G20: { Type: "ExtGState", CA: 0.2, ca: 0.2 },
       G30: { Type: "ExtGState", CA: 0.3, ca: 0.3 },
       G100: { Type: "ExtGState", CA: 1, ca: 1 },
+      Multiply: { Type: "ExtGState", BM: "Multiply" },
     },
     Properties: { Off: layer },
   };

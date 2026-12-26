@@ -168,14 +168,16 @@ describe("the lines a page draws, as PDF to Word's tables need them", () => {
     ].join("\n");
     const rules = await rulesOf({ content: `${GRID}\n${drawn}` });
     expect(rules!.lines).toHaveLength(6);
-    expect(rules!.marks.map((m) => m.solid ?? false).sort()).toEqual([
-      false,
+    expect(rules!.marks).toHaveLength(4);
+    const solid = rules!.marks.find((m) => m.color && !m.alpha)!;
+    expect(solid.box.map(Math.round)).toEqual([110, 152, 150, 182]);
+    // Strokes cover nothing, whatever stands inside them.
+    expect(rules!.marks.map((m) => m.outline ?? false)).toEqual([
       false,
       false,
       true,
+      true,
     ]);
-    const solid = rules!.marks.find((m) => m.solid)!;
-    expect(solid.box.map(Math.round)).toEqual([110, 152, 150, 182]);
     // The slanted stroke: its box, with the room its ink takes.
     const slanted = rules!.marks.at(-1)!;
     expect(slanted.box[0]).toBeCloseTo(209, 0);
@@ -192,7 +194,77 @@ describe("the lines a page draws, as PDF to Word's tables need them", () => {
     });
     expect(rules!.lines).toHaveLength(6);
     expect(rules!.marks).toHaveLength(1);
-    expect(rules!.marks[0]).toMatchObject({ solid: true });
+    expect(rules!.marks[0]).toMatchObject({ color: "FFFFFF" });
+    expect(rules!.marks[0]!.alpha).toBeUndefined();
+  });
+
+  describe("what a cell may be filled with", () => {
+    const FILL = "0 .2 .4 rg 110 610 40 30 re f";
+    const marksOf = async (content: string, group?: string) =>
+      (await rulesOf({ content: `${GRID}\n${content}`, group }))!.marks;
+    const box = [110, 152, 150, 182];
+
+    it("a rectangle in one colour, and how much of it shows", async () => {
+      const [plain, ...none] = await marksOf(FILL);
+      expect(none).toEqual([]);
+      expect(plain!.box.map(Math.round)).toEqual(box);
+      expect([plain!.color, plain!.alpha]).toEqual(["003366", undefined]);
+      const [pale] = await marksOf(`/G20 gs ${FILL}`);
+      expect(pale).toMatchObject({ color: "003366", alpha: 0.2 });
+      // The group's own opacity and the one inside it.
+      const [both] = await marksOf("/G30 gs /Group Do", `/G20 gs ${FILL}`);
+      expect(both!.color).toBe("003366");
+      expect(both!.alpha).toBeCloseTo(0.06, 5);
+    });
+
+    it("no colour where it is mixed in, or cut to a shape", async () => {
+      const [mixed] = await marksOf(`q /Multiply gs ${FILL} Q`);
+      expect(mixed!.box.map(Math.round)).toEqual(box);
+      expect(mixed!.color).toBeUndefined();
+      const [mixedGroup] = await marksOf("/Multiply gs /Group Do", FILL);
+      expect(mixedGroup!.box.map(Math.round)).toEqual(box);
+      expect(mixedGroup!.color).toBeUndefined();
+      const [cut] = await marksOf(
+        `q 110 610 m 150 610 l 130 640 l h W n ${FILL} Q`,
+      );
+      expect(cut!.color).toBeUndefined();
+      // Cut to a rectangle it is one still.
+      const [part] = await marksOf(`q 100 600 30 90 re W n ${FILL} Q`);
+      expect(part!.color).toBe("003366");
+      expect(part!.box.map(Math.round)).toEqual([110, 152, 130, 182]);
+    });
+
+    it("a border drawn as one shape is open inside", async () => {
+      for (const content of [
+        "110 610 40 30 re 111 611 38 28 re f*",
+        "111 611 38 28 re 110 610 40 30 re f*",
+      ]) {
+        const marks = await marksOf(content);
+        const outer = marks.find((m) => m.hole)!;
+        expect(outer.box.map(Math.round)).toEqual(box);
+        expect(outer.hole!.map(Math.round)).toEqual([111, 153, 149, 181]);
+        // What is cut out is painted in no colour.
+        expect(marks).toHaveLength(1);
+      }
+      // Two beside each other are two, and so are two paths.
+      for (const content of [
+        "110 610 20 30 re 130 610 20 30 re f*",
+        "110 610 40 30 re f 111 611 38 28 re f",
+      ]) {
+        const marks = await marksOf(content);
+        expect(marks.map((m) => m.hole)).toEqual([undefined, undefined]);
+      }
+    });
+
+    it("a picture, which is neither a line nor a colour", async () => {
+      const marks = await marksOf(
+        "q 40 0 0 30 110 610 cm BI /W 1 /H 1 /CS /G /BPC 8 ID x EI Q",
+      );
+      expect(marks).toHaveLength(1);
+      expect(marks[0]!.picture).toBe(true);
+      expect(marks[0]!.color).toBeUndefined();
+      expect(marks[0]!.box.map(Math.round)).toEqual(box);
+    });
   });
 
   it("none on a page with more paths than are read", async () => {

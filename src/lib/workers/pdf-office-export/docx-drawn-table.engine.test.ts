@@ -262,6 +262,72 @@ describe("PDF to Word, a table the page draws", () => {
   });
 });
 
+describe("PDF to Word, the colours of a drawn table's cells", () => {
+  /** What fills the first row, under white words; the lines stand over it. */
+  const headed = (fill: string) => ({
+    content: [
+      fill,
+      `0 G ${strokedGrid(XS, YS)}`,
+      `1 g ${words(106, 676, "Name")} ${words(206, 676, "Town")} ${words(306, 676, "Wages")} 0 g`,
+      ...[0, 1].flatMap((r) =>
+        XS.slice(1).map((_, c) =>
+          words(XS[c]! + 6, 646 - 30 * r, `r${r}c${c}`),
+        ),
+      ),
+    ].join("\n"),
+  });
+  const DARK = "0 .2 .4 rg 100 660 300 30 re f";
+  const fills = (t: Tbl) => t.rows.map((r) => r.cells.map((c) => c.fill));
+  const NONE = [undefined, undefined, undefined];
+  /** The colours the words of a row are written in, "auto" for Word's own. */
+  const inks = (t: Tbl, row: number) =>
+    t.rows[row]!.cells.flatMap((c) =>
+      c.blocks.flatMap((b) =>
+        b.kind === "p" ? b.runs.map((r) => r.color ?? "auto") : [],
+      ),
+    );
+
+  it("keeps white words on their dark heading", async () => {
+    const { tables } = await word(headed(DARK));
+    expect(fills(tables[0]!)).toEqual([
+      ["003366", "003366", "003366"],
+      NONE,
+      NONE,
+    ]);
+    expect(inks(tables[0]!, 0)).toEqual(["FFFFFF", "FFFFFF", "FFFFFF"]);
+    expect(inks(tables[0]!, 1)).toEqual(["auto", "auto", "auto"]);
+  });
+
+  it("writes white words in Word's own colour where no one colour is behind them", async () => {
+    // Half of each cell is dark: nothing can be written for it.
+    const halves = XS.slice(1)
+      .map((_, c) => `0 .2 .4 rg ${XS[c]} 660 50 30 re f`)
+      .join("\n");
+    const { tables } = await word(headed(halves));
+    expect(fills(tables[0]!)).toEqual([NONE, NONE, NONE]);
+    expect(inks(tables[0]!, 0)).toEqual(["auto", "auto", "auto"]);
+    // White words on white paper are not seen in the PDF either: as they are.
+    const paper = await word(headed("1 g 100 660 300 30 re f"));
+    expect(fills(paper.tables[0]!)).toEqual([NONE, NONE, NONE]);
+    expect(inks(paper.tables[0]!, 0)).toEqual(["FFFFFF", "FFFFFF", "FFFFFF"]);
+  });
+
+  it("fills every row of a merged cell", async () => {
+    const { tables } = await word({
+      content: `.9 .95 1 rg 100 600 100 60 re f 0 g\n${FORM_LINES}\n${FORM}`,
+    });
+    const own = tables[0]!.rows.map((r) => [
+      r.cells[0]!.merge,
+      r.cells[0]!.fill,
+    ]);
+    expect(own).toEqual([
+      [undefined, undefined],
+      ["start", "E6F2FF"],
+      ["on", "E6F2FF"],
+    ]);
+  });
+});
+
 describe("PDF to Word, a page whose lines are no table", () => {
   const prose = (x: number, top: number, n: number) =>
     Array.from({ length: n }, (_, k) =>
@@ -305,6 +371,7 @@ describe("PDF to Word, a drawn table over the size limit", () => {
   // Lines of many colours cost the most: 30 rows, each of its own.
   const ys = Array.from({ length: 31 }, (_, k) => 720 - 20 * k);
   const content = [
+    "0 .2 .4 rg 100 700 300 20 re f 0 g",
     ...ys.map(
       (y, k) => `${(k % 10) / 10} ${(k % 7) / 10} 0 RG 100 ${y} m 400 ${y} l S`,
     ),
@@ -340,6 +407,12 @@ describe("PDF to Word, a drawn table over the size limit", () => {
       if (step === "plain") {
         expect(tables[0]!.rows).toHaveLength(30);
         expect(tables[0]!.borders!.top!.color).toBe("BFBFBF");
+        // The colours of its cells stay: white words may stand on them.
+        expect(tables[0]!.rows[0]!.cells.map((c) => c.fill)).toEqual([
+          "003366",
+          "003366",
+          "003366",
+        ]);
       }
     }
     expect(seen).toEqual(["lines", "plain", "tabs"]);

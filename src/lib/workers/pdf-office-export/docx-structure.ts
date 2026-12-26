@@ -95,6 +95,8 @@ export type DocxBodyBlock =
           merge?: "start" | "on";
           /** `w:tcBorders`, by side, as written. */
           borders?: Record<string, DocxTableBorder>;
+          /** `w:shd`'s `w:fill`: RRGGBB. */
+          fill?: string;
           /** `w:vAlign`, as written. */
           vertical?: string;
         }[];
@@ -875,6 +877,23 @@ function readMerge(
   return "on";
 }
 
+/** The colour of a cell's `w:shd`: a plain one, under no pattern. */
+function readShade(
+  tcPr: XmlElement | undefined,
+  problems: string[],
+): string | undefined {
+  const el = tcPr && childNamed(tcPr, "w:shd");
+  if (!el) return undefined;
+  const val = el.attrs["w:val"] ?? "";
+  const color = el.attrs["w:color"] ?? "auto";
+  const fill = el.attrs["w:fill"] ?? "";
+  if (val !== "clear" || color !== "auto")
+    problems.push(`w:shd "${val}" "${color}" is not a plain colour`);
+  if (!/^[0-9A-F]{6}$/.test(fill))
+    problems.push(`w:shd fill "${fill}" is not RRGGBB`);
+  return fill;
+}
+
 /** A row's `w:trHeight`, twips. */
 function readRowHeight(tr: XmlElement, problems: string[]): number | undefined {
   const trPr = childNamed(tr, "w:trPr");
@@ -975,6 +994,7 @@ function readTable(tbl: XmlElement, problems: string[]): DocxBodyBlock {
             tcPr ? childNamed(tcPr, "w:tcBorders") : undefined,
             problems,
           );
+          const fill = readShade(tcPr, problems);
           const vertical = tcPr
             ? childNamed(tcPr, "w:vAlign")?.attrs["w:val"]
             : undefined;
@@ -994,6 +1014,7 @@ function readTable(tbl: XmlElement, problems: string[]): DocxBodyBlock {
             ...(cellWidth !== undefined ? { width: cellWidth } : {}),
             ...(merge ? { merge } : {}),
             ...(sides ? { borders: sides } : {}),
+            ...(fill !== undefined ? { fill } : {}),
             ...(vertical !== undefined ? { vertical } : {}),
           };
         });
@@ -1138,7 +1159,7 @@ export async function readDocxStructure(
  *     order, each single/nil/none, {@link BORDER_EIGHTHS_RANGE} wide, RRGGBB;
  *   - (since 2026-12-27) so are `w:tcBorders`; a `w:vMerge` that goes on has
  *     its start right above, as wide, and no text of its own; a `w:trHeight`
- *     is a least height;
+ *     is a least height; a cell's `w:shd` is one plain RRGGBB;
  *   - every `w:sz`/`w:szCs` is a whole number in {@link HALF_POINTS_RANGE},
  *     every `w:color` six upper-case hex digits;
  *   - each `w:rPr`'s children are known and in `CT_RPr`'s order;

@@ -82,7 +82,7 @@ import {
   type PageItem,
   type PlacementPage,
 } from "./docx-placement";
-import { drawnTableLayout, type DrawnTable } from "./docx-drawn-table";
+import { drawnTableLayout, onPaper, type DrawnTable } from "./docx-drawn-table";
 import type { RuledGrid } from "../pdf-text/ruled";
 import { mapBox } from "./media-frame";
 import type {
@@ -642,6 +642,8 @@ export function docxDocumentOf(
       block: DocxTableBlock;
       layout: Pick<TableLayout, "columns" | "cellMargin" | "scale"> &
         Partial<Pick<TableLayout, "right">>;
+      /** The drawn cells, by row and column, that are filled in no one colour. */
+      unknown?: ReadonlySet<string>;
     } | null;
     for (let i = 0; i <= paragraphs.length; i++) {
       pictures.forEach((p, k) => {
@@ -671,6 +673,15 @@ export function docxDocumentOf(
                 ...(drawn ? { drawn: drawn.drawn } : {}),
               },
               layout,
+              ...(grid
+                ? {
+                    unknown: new Set(
+                      grid.cells
+                        .filter((c) => c.fill === null)
+                        .map((c) => `${c.row} ${c.col}`),
+                    ),
+                  }
+                : {}),
             };
             if (measured)
               table.block.indent = measured.tableAt(
@@ -696,12 +707,14 @@ export function docxDocumentOf(
           }
           const { scale } = table.layout;
           const slots: (DocxStyledRun[][] | null)[] = row.spans.map(() => null);
+          const { ruled } = row;
           cells.forEach((cell, c) => {
             const k = row.col[c]!;
+            const unknown = table!.unknown?.has(`${ruled?.row} ${k}`);
             (slots[k] ??= []).push(
               (runs?.[c] ?? [{ text: cell, style: null }]).map((run) => ({
                 ...run,
-                style: scaledStyle(run.style, scale),
+                style: onPaper(scaledStyle(run.style, scale), !unknown),
               })),
             );
           });

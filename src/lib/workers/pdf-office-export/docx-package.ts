@@ -320,8 +320,11 @@ function drawnTableXml(block: DocxTableBlock, drawn: DrawnTable): string {
         const vertical = cell.vertical
           ? `<w:vAlign w:val="${cell.vertical}"/>`
           : "";
+        const shade = cell.fill
+          ? `<w:shd w:val="clear" w:color="auto" w:fill="${cell.fill}"/>`
+          : "";
         const runs = cell.merge === "on" ? [] : (slots[cell.col]?.flat() ?? []);
-        return `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/>${span}${merge}${own(cell)}${vertical}</w:tcPr>${cellParagraphs(runs, cell.align)}</w:tc>`;
+        return `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/>${span}${merge}${own(cell)}${shade}${vertical}</w:tcPr>${cellParagraphs(runs, cell.align)}</w:tc>`;
       });
       return `<w:tr><w:trPr><w:trHeight w:val="${drawn.heights[r]}" w:hRule="atLeast"/></w:trPr>${xml.join("")}</w:tr>`;
     })

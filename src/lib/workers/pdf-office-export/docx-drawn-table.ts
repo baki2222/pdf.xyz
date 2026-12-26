@@ -16,7 +16,11 @@
  *    for the place: at the right or in the middle when every line of the cell
  *    does, else at the left; in the middle or at the foot of a tall cell. The
  *    white over the text is the least the table has anywhere.
+ *  - SHADING is the cell's one colour, where it has one. White words in a cell
+ *    that has none (a gradient, a picture behind them) take Word's own black:
+ *    on a white page no one would see them.
  */
+import { colourLum, NEAR_WHITE_LUM } from "@/lib/pdf/form-detect-paths";
 import type { FlowPiece } from "../pdf-text/flow";
 import type { CellSide, RuledCell, RuledGrid } from "../pdf-text/ruled";
 import type { DocxRunStyle } from "./docx-run-style";
@@ -41,6 +45,8 @@ export interface DrawnCell {
   vertical?: "center" | "bottom";
   /** What is drawn on each side; absent in the plain grid. */
   sides?: Pick<RuledCell, "top" | "left" | "bottom" | "right">;
+  /** RRGGBB, for a cell that is not white. */
+  fill?: string;
 }
 
 /** What a table has besides its columns and its runs. */
@@ -335,6 +341,7 @@ export function drawnTableLayout(
         ...(align ? { align } : {}),
         ...(vertical ? { vertical } : {}),
         ...(sides ? { sides: cell } : {}),
+        ...(cell.fill ? { fill: cell.fill } : {}),
       });
   }
   for (const row of cells) row.sort((a, b) => a.col - b.col);
@@ -356,6 +363,17 @@ export function drawnTableLayout(
       cells,
     },
   };
+}
+
+/** The style of a cell's word; `known`: what is behind it is written too. */
+export function onPaper(
+  style: DocxRunStyle | null,
+  known: boolean,
+): DocxRunStyle | null {
+  if (known || !style?.color) return style;
+  if (colourLum([style.color]) < NEAR_WHITE_LUM) return style;
+  const { color: _, ...rest } = style;
+  return rest;
 }
 
 /** Each side of the table's cells, for the most common one. */
