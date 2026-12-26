@@ -4,6 +4,7 @@ import type { DetectReport, PageOutcome } from "../form-detect-read";
 import {
   addWords,
   foundWords,
+  namesSignature,
   pagesWord,
   placedDrafts,
   rowWords,
@@ -191,6 +192,42 @@ describe("what a suggestion becomes", () => {
   });
 });
 
+describe("which labels ask for a signature", () => {
+  // Wordings tried in the design of 2026-12-26. The last one of YES is wrong,
+  // and known: an e-mail signature is not signed by hand.
+  const YES = [
+    "Signature:",
+    "Signature of applicant",
+    "Parent or guardian's signature",
+    "Customer signature (required)",
+    "Signature of parent or guardian",
+    "Signed:",
+    "Sign here",
+    "Witness signature",
+    "Signatures",
+    "Email signature",
+  ];
+  const NO = [
+    "Date of signature",
+    "Place of signature",
+    "Signature date",
+    "Date signed",
+    "Signed by",
+    "Name of signatory",
+    "Signed in the presence of",
+    "Initials",
+    "Print name under signature",
+    "Signature and date",
+    "Design signed off by",
+    "Vital signs",
+    "Sign in time",
+    "",
+  ];
+  it.each(YES)("%s", (label) => expect(namesSignature(label)).toBe(true));
+  it.each(NO)("not: %s", (label) => expect(namesSignature(label)).toBe(false));
+  it("not: no label at all", () => expect(namesSignature(null)).toBe(false));
+});
+
 describe("what is placed already", () => {
   const pages = [src(1), src(0)];
   const box = { page: 1, x: 100, y: 176, width: 60, height: 14 };
@@ -287,6 +324,31 @@ describe("what it says", () => {
     const both = say([src(0), src(1)], r);
     expect(both).toContain("2 lines that mention signing were left out");
     expect(both).toContain("1 blank already has a field or something you");
+  });
+
+  it("a line that is suggested is not also said to be left out", () => {
+    const r: DetectReport = {
+      ...report(
+        [{ page: 1, outcome: "no-candidates" }],
+        [
+          { rule: "signature", page: 1, box },
+          { rule: "signature", page: 1, box },
+        ],
+      ),
+      signatures: { offered: [proposal({ label: "Signature" })], taken: [] },
+    };
+    const text = say([src(0)], r);
+    expect(text).toContain("Found 1 possible field:");
+    expect(text).toContain("1 line that mentions signing was left out");
+    expect(text).not.toContain("Nothing was suggested");
+
+    // ...nor is one that has its signature field already.
+    r.signatures = {
+      offered: r.signatures!.offered,
+      taken: [{ rule: "existing-draft", page: 1, box }],
+    };
+    expect(say([src(0)], r)).not.toContain("signing");
+    expect(say([src(0)], r)).toContain("1 blank already has a field");
   });
 
   it("nothing found: says so once, and what to do", () => {

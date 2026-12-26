@@ -9,6 +9,7 @@ import {
   PAGES_CHANGED,
   addWords,
   foundWords,
+  namesSignature,
   placedDrafts,
   rowWords,
   stillFree,
@@ -132,6 +133,7 @@ export function FindFields({
       .detect(bytes, {
         signal,
         turn: turnsOf(at.pages),
+        signatures: namesSignature,
         drafts: placedDrafts(at.objects, at.pages, at.frames, at.boundsOf),
         onPage: (done, total) => {
           if (!signal.aborted) setRun({ status: "running", done, total });

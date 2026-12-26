@@ -7,10 +7,12 @@ import {
   type PDFFont,
   type PDFPage,
 } from "pdf-lib";
-import { legacyPdfjs } from "@/tests/form-detect-fixtures";
+import { DETECT_CASES, legacyPdfjs } from "@/tests/form-detect-fixtures";
 import { exportEditedPdf, readExportFrames } from "../editor-export";
 import { detectFormFields } from "../form-detect-read";
 import {
+  foundWords,
+  namesSignature,
   placedDrafts,
   stillFree,
   suggestionsFrom,
@@ -106,6 +108,7 @@ async function find(
   const report = await detectFormFields(bytes, {
     loadReader: legacyPdfjs,
     turn: turnsOf(pages),
+    signatures: namesSignature,
     drafts: placedDrafts(objects, pages, frames, boundsOf),
   });
   return { report, frames, list: suggestionsFrom(report, pages, frames) };
@@ -325,4 +328,115 @@ describe("R2: the `turn` option of the reader", () => {
     await detectFormFields(bytes, { loadReader: spying, turn: () => 0 });
     expect(asked.some((v) => "rotation" in v)).toBe(true);
   });
+});
+
+describe("R4: a line to sign on becomes a signature field", () => {
+  /** One page of labelled lines, 40 pt apart from the top. */
+  const form = async (labels: string[], more?: (page: PDFPage) => void) => {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const page = doc.addPage([612, 792]);
+    lines(
+      page,
+      font,
+      labels,
+      labels.map((_, i) => 720 - 40 * i),
+    );
+    more?.(page);
+    return doc.save();
+  };
+  const ONE = sourcePages(1);
+  const rows = async (bytes: Uint8Array, objects: EditorObject[] = []) => {
+    const { list, report, frames } = await find(bytes, ONE, objects);
+    return {
+      rows: list.map((f) => `${f.fieldType}: ${f.label}`),
+      list,
+      frames,
+      says: foundWords(report, ONE, list).join(" "),
+    };
+  };
+
+  it("of the lines that mention signing, only the one that asks for a signature", async () => {
+    const release = await rows(
+      await form([
+        "Signature:",
+        "Date signed:",
+        "Place signed:",
+        "Initials:",
+        "Name of person who signed:",
+      ]),
+    );
+    expect(release.rows.filter((r) => /^signature/.test(r))).toEqual([
+      "signature: Signature",
+    ]);
+    expect(release.says).toMatch(/\d lines that mention signing were left out/);
+
+    // Words with "sign" in them that ask for no signature.
+    const clinic = await rows(
+      await form(["Vital signs:", "Sign in time:", "Road sign number:"]),
+    );
+    expect(clinic.rows.filter((r) => /^signature/.test(r))).toEqual([]);
+  });
+
+  it("a sign-off under a letter, with no label of its own, is not offered", async () => {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const page = doc.addPage([612, 792]);
+    page.drawText("Yours sincerely,", { x: 72, y: 600, size: 12, font });
+    page.drawLine({ start: { x: 72, y: 540 }, end: { x: 270, y: 540 } });
+    page.drawText("Jane Penn, Director", { x: 72, y: 526, size: 12, font });
+    expect((await rows(await doc.save())).rows).toEqual([]);
+  });
+
+  it("not where a field or a placed signature is already, nor said again", async () => {
+    const bytes = await form(["Full name:", "Applicant signature:"]);
+    const first = await rows(bytes);
+    expect(first.rows).toEqual([
+      "text: Full name",
+      "signature: Applicant signature",
+    ]);
+    expect(first.says).not.toContain("signing");
+    const fields = toFieldObjects(first.list, [], newId);
+    expect(fields[1]!.name).toBe("applicant_signature");
+    const again = await rows(bytes, [fields[1]!]);
+    expect(again.rows).toEqual(["text: Full name"]);
+    expect(again.says).not.toContain("signing");
+    expect(again.says).toContain("1 blank already has a field");
+
+    // Written into the file: the reader sees its widget.
+    const saved = await exportEditedPdf(bytes, [fields[1]!], undefined, {
+      pages: ONE,
+    });
+    const reopened = await rows(saved.bytes);
+    expect(reopened.rows).toEqual(["text: Full name"]);
+    expect(reopened.says).not.toContain("signing");
+  });
+
+  it("asking for them changes nothing else, on every case of the finder's corpus", async () => {
+    const offered: string[] = [];
+    let checked = 0;
+    for (const c of DETECT_CASES) {
+      const bytes = await c.build();
+      const o = {
+        loadReader: legacyPdfjs,
+        drafts: c.drafts,
+        disable: new Set(c.disable),
+      };
+      const plain = await detectFormFields(bytes, o);
+      const { signatures, ...rest } = await detectFormFields(bytes, {
+        ...o,
+        signatures: namesSignature,
+      });
+      expect(rest, c.id).toEqual(plain);
+      checked++;
+      for (const p of signatures!.offered) offered.push(`${c.id}: ${p.label}`);
+    }
+    expect(checked).toBeGreaterThan(200);
+    expect(offered).toEqual([
+      "N7: Signature",
+      "P42: Signature",
+      "P47: Signature of applicant",
+      "N75: Signatures",
+    ]);
+  }, 240_000);
 });

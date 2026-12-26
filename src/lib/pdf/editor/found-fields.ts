@@ -79,6 +79,34 @@ function takesPlace(obj: EditorObject): boolean {
   }
 }
 
+/** Where a label stops naming the thing: "Signature OF applicant". */
+const PREPOSITIONS = new Set(
+  "of by for on in at to from with under over above below before after".split(
+    " ",
+  ),
+);
+
+/**
+ * Is this the label of a line to sign on? Its head noun is "signature":
+ * "Applicant's signature", "Signature of parent". "Date of signature",
+ * "Signature date" and "Signed by" are not: a date and a name go there. Of 20
+ * wordings tried it is wrong on one, "Email signature". What it does not
+ * know is left out and said, never guessed at with one more word.
+ */
+export function namesSignature(label: string | null): boolean {
+  const words = (label ?? "")
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/[^\p{L}\p{M}' ’-]+/gu, " ")
+    .trim()
+    .split(/\s+/);
+  const all = words.join(" ");
+  if (all === "signed" || all === "sign here") return true;
+  const cut = words.findIndex((w) => PREPOSITIONS.has(w));
+  const head = words[(cut < 0 ? words.length : cut) - 1];
+  return head === "signature" || head === "signatures";
+}
+
 /** What is placed already, as the finder takes it: the file's page, y up. */
 export function placedDrafts(
   objects: readonly EditorObject[],
@@ -161,6 +189,7 @@ export function suggestionsFrom(
     if (p.outcome === "found")
       for (const q of p.proposals)
         add(q, q.type === "text" ? "text" : "checkbox");
+  for (const p of report.signatures?.offered ?? []) add(p, "signature");
   // As a reader goes down the page, page after page as displayed.
   return out.sort(
     (a, b) => a.page - b.page || a.rect.y - b.rect.y || a.rect.x - b.rect.x,
@@ -285,9 +314,12 @@ export function foundWords(
       const shown = shownAs.get(p.page);
       return shown !== undefined && test(p) ? [shown] : [];
     });
+  const shown = (e: { page: number }) => shownAs.has(e.page);
   const passed = (...rules: string[]) =>
-    report.excluded.filter((e) => rules.includes(e.rule) && shownAs.has(e.page))
-      .length;
+    report.excluded.filter((e) => rules.includes(e.rule) && shown(e)).length;
+  // Both are among the lines the signature rule counted as passed over.
+  const { offered = [], taken: signed = [] } = report.signatures ?? {};
+  const signedAlready = signed.filter(shown).length;
   const lines: string[] = [];
 
   const withFields = new Set(found.map((f) => f.page)).size;
@@ -301,7 +333,11 @@ export function foundWords(
         pages.length > 1 ? ` on ${withFields} of ${pages.length} pages` : ""
       }: check each one, untick what is wrong, then press Add.`,
     );
-  const quiet = on((p) => p.outcome === "no-candidates");
+  // A signature field is suggested apart from the page's outcome.
+  const suggestedOn = new Set(found.map((f) => pages[f.page]?.source));
+  const quiet = on(
+    (p) => p.outcome === "no-candidates" && !suggestedOn.has(p.page - 1),
+  );
   if (quiet.length > 0 && found.length > 0)
     lines.push(
       `Nothing was suggested on ${pagesWord(quiet)}: check ${quiet.length === 1 ? "it" : "them"} and add any field by hand.`,
@@ -340,12 +376,13 @@ export function foundWords(
     lines.push(
       `Only the file's first ${report.pages.filter((p) => !(p.outcome === "skipped" && p.reason === "page-cap")).length} pages are searched, so ${pagesWord(late)} ${late.length === 1 ? "was" : "were"} not: add ${late.length === 1 ? "its" : "their"} fields by hand.`,
     );
-  const taken = passed("existing-field", "existing-draft");
+  const taken = passed("existing-field", "existing-draft") + signedAlready;
   if (taken > 0)
     lines.push(
       `${plural(taken, "blank already has", "blanks already have")} a field or something you placed on ${taken === 1 ? "it, so it was" : "them, so they were"} left alone.`,
     );
-  const signing = passed("signature");
+  const signing =
+    passed("signature") - offered.filter(shown).length - signedAlready;
   if (signing > 0)
     lines.push(
       `${plural(signing, "line that mentions signing was", "lines that mention signing were")} left out: add a signature field from Forms if you need one.`,
