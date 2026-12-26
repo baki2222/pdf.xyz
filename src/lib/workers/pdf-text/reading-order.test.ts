@@ -392,6 +392,12 @@ describe("what stands at the far end of a line", () => {
     ).toEqual([one(PROSE), "Total\t1,204.00"]);
   });
 
+  it("and a day written with a dot", () => {
+    expect(read(jobs((i) => `${i + 1}. Mai 2026`))).toEqual(
+      [0, 1, 2].flatMap((i) => [`${TITLE}\t${i + 1}. Mai 2026`, one(PROSE)]),
+    );
+  });
+
   const apart = (got: string[]) => got.filter((l) => l.includes("\t"));
   it("NOT a year beside a paragraph, which would be cut after its first line", () => {
     const got = read({
@@ -466,6 +472,21 @@ describe("lists side by side", () => {
         ],
       }),
     ).toEqual(["1. The boat\t(a) its oars", "2. The pier\t(b) its lamps"]);
+  });
+
+  it("NOT a day beside a numbered label: 12. Mai 2026 is no item", () => {
+    const labels = ["1. Name des Kindes", "2. Geboren am"];
+    const answers = ["Anna Berg vom Hafen", "12. Mai 2026"];
+    expect(
+      read({ blocks: [...list(labels, 60), ...list(answers, 320)] }),
+    ).toEqual(labels.map((l, i) => `${l}\t${answers[i]}`));
+    // Near miss: two lists whose items all look like days.
+    const plans = ["1. Budget 2026", "2. Bericht 2025"];
+    const more = ["3. Plan 2027", "4. Bericht 2026"];
+    expect(read({ blocks: [...list(plans, 60), ...list(more, 320)] })).toEqual([
+      ...plans,
+      ...more,
+    ]);
   });
 
   it("a marker beside an item that has its own keeps a tab before it, and so does a label with a marker", () => {
@@ -595,6 +616,96 @@ describe("columns are read to their end", () => {
         blocks: [...columns(60), block([caption], 60, 230), ...columns(270)],
       }),
     ).toEqual([...READ, caption, ...READ]);
+  });
+
+  describe("a short heading under which both start again", () => {
+    // Word balances the columns of a section, so both end on one line.
+    const title =
+      "The harbour and the road, a report on both of them for the year";
+    const page = (under: string[][], top = title, x = 60) =>
+      read({
+        blocks: [
+          block([top], 100, 30),
+          block(PROSE, 60, 60),
+          block(MORE, 320, 60),
+          block(["Part two"], x, 136),
+          ...under,
+        ],
+      }).slice(1);
+    const left = [one(PROSE), "Part two", one(THIRD)];
+
+    it("ends the columns above it", () => {
+      expect(page([block(THIRD, 60, 154), block(FOURTH, 320, 154)])).toEqual([
+        one(PROSE),
+        one(MORE),
+        "Part two",
+        one(THIRD),
+        one(FOURTH),
+      ]);
+    });
+
+    it("NOT when it is the column's own: the next one starts elsewhere, or is over", () => {
+      expect(page([block(THIRD, 60, 154), block(FOURTH, 320, 168)])).toEqual([
+        ...left,
+        one(MORE),
+        one(FOURTH),
+      ]);
+      expect(page([block(THIRD, 60, 154)])).toEqual([...left, one(MORE)]);
+    });
+
+    // The right column's next text: level with a line, a little above it, and
+    // level again where the lines are set far apart.
+    it.each([
+      [14, 0],
+      [14, -3],
+      [24, 0],
+    ])(
+      "NOT a line of columns poppler gave line by line, %i apart (%i)",
+      (step, by) => {
+        const lines = (text: string[], x: number, from: number, up = 0) =>
+          text.map((l, i) => block([l], x, 60 + (from + i) * step + up));
+        const blocks = [
+          block([title], 100, 30),
+          ...lines([...PROSE, ...THIRD, ...PROSE], 60, 0),
+          ...lines(MORE, 320, 0),
+          ...lines([...FOURTH, ...MORE.slice(0, 3)], 320, 5, by),
+        ];
+        const got = read({ blocks }).join(" ");
+        expect(got.indexOf(THIRD[3]!)).toBeGreaterThan(0);
+        expect(got.indexOf(THIRD[3]!)).toBeLessThan(got.indexOf(MORE[0]!));
+      },
+    );
+
+    it("NOT in the right column", () => {
+      const under = [block(THIRD, 60, 154), block(FOURTH, 320, 154)];
+      expect(page(under, title, 320)).toEqual([
+        one(PROSE),
+        one(THIRD),
+        one(MORE),
+        "Part two",
+        one(FOURTH),
+      ]);
+    });
+
+    it("NOT a line closer to the text above it than to the text below", () => {
+      expect(page([block(THIRD, 60, 180), block(FOURTH, 320, 180)])).toEqual([
+        ...left,
+        one(MORE),
+        one(FOURTH),
+      ]);
+    });
+
+    it("a third column that only starts under it is read too", () => {
+      const got = page(
+        [
+          block(THIRD, 60, 154),
+          block(FOURTH, 320, 154),
+          block(["Lamp oil", "Rope"], 570, 154),
+        ],
+        `${title} ${title}`,
+      );
+      expect(got.join(" ")).toContain("Lamp oil");
+    });
   });
 
   it("and so does a paragraph across them", () => {

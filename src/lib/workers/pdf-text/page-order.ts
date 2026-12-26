@@ -38,8 +38,9 @@
  *    lines and one of them running text ({@link isRunningText}), and no line
  *    of a table; anything else (an invoice's halves, a grid of short entries)
  *    is read band by band, as before. So is a GRID of prose, whose cells start
- *    level in every band and leave uneven white ({@link gridRows}), and white
- *    as high as a picture ends a region.
+ *    level in every band and leave uneven white ({@link gridRows}). White as
+ *    high as a picture ends a region, and so does a short heading at the left
+ *    under which ALL the columns start again ({@link startsSection}).
  */
 import type { FlowBlock, FlowLine } from "./parse";
 
@@ -69,6 +70,8 @@ const SET_IN_EMS = 2;
 const COLUMN_LINES = 4;
 /** White uneven by this much of a line, or more, is a row's, not a column's. */
 const UNEVEN = 0.75;
+/** A heading has at least this much white above it, in line heights. */
+const HEAD_EMS = 0.75;
 /** White right across all columns this high, in line heights, ends them. */
 const APART_EMS = 5;
 /** Columns that start within this many lines of each other start together. */
@@ -89,6 +92,9 @@ const HAS_FIGURE = /\p{N}/u;
 /** A list's marker with its item: "• Fast", "2. The town", "(b) A school". */
 const MARKED =
   /^([•◦▪▫‣⁃∙·●○■□*–—-]|\(?(?:\p{N}{1,3}|\p{L}|[ivx]{1,4})[.)]|\p{N}{1,3}(?:\.\p{N}{1,3})+[.)]?)\s+\S/u;
+/** "12. Mai 2026", "3. juni 2021": a day, no item of a list. */
+const DAY = /^\p{N}{1,2}\.\s\p{L}+\.?\s\p{N}{4}(?!\p{N})/u;
+const isDay = (line: FlowLine) => DAY.test(lineText(line));
 /** Which kind of marker opens the line, or null: "2." and "11." are one. */
 const markerKind = (line: FlowLine): string | null =>
   MARKED.exec(lineText(line))?.[1]!
@@ -294,7 +300,12 @@ function labelRows(
         return null;
       // Two lists side by side, each read to its end.
       const kind = markerKind(own);
-      if (kind !== null && kind === markerKind(at.line)) return null;
+      if (
+        kind !== null &&
+        kind === markerKind(at.line) &&
+        (isDay(own) || !isDay(at.line))
+      )
+        return null;
       if (at.i > 0) {
         const { lines: ls } = at.b.block;
         const starting =
@@ -366,7 +377,7 @@ function farEnds(
       return (
         line.words.length > LABEL_WORDS ||
         !HAS_FIGURE.test(lineText(line)) ||
-        markerKind(line) !== null
+        (markerKind(line) !== null && !isDay(line))
       );
     })
   )
@@ -386,6 +397,9 @@ function farEnds(
     }
     const at = all[k];
     if (!at || !isLevel(at.line, own)) return null;
+    // A day, or an item of the list beside it: "3. Plan 2027".
+    const kind = markerKind(own);
+    if (kind !== null && kind === markerKind(at.line)) return null;
     // Two lines on the left on this line: which one is it the end of?
     const beyond = all[k + 1];
     if (beyond && isLevel(beyond.line, own)) return null;
@@ -661,6 +675,39 @@ function gridRows(region: Region): Group[][] | null {
   ];
 }
 
+/**
+ * Is `band` the heading of a new section, set over columns that start again
+ * under it? One line, alone at the left, no closer to what is above it, and
+ * the next band has a text in EVERY column, all on one baseline. A heading
+ * inside the first column has the next column's text beside it instead. In
+ * columns that poppler gave line by line every line is alone, with as much
+ * white above it as below, and hardly any: there it takes more above.
+ */
+function startsSection(
+  region: Region,
+  band: Group,
+  above: number,
+  next: Group | undefined,
+): boolean {
+  if (!next || region.columns.length < 2 || band.blocks.length > 1)
+    return false;
+  const [head] = band.blocks;
+  if (head!.block.lines.length > 1 || head!.xMin >= region.columns[0]!.hi)
+    return false;
+  const below = next.lo - band.hi;
+  if (above < below || above < HEAD_EMS * lineHeight(first(head!)))
+    return false;
+  const { hi } = region.columns[region.columns.length - 1]!;
+  if (next.blocks.some((b) => b.xMin >= hi)) return false;
+  const cells = cellsOf(next, region.columns);
+  return cells.every(
+    (c) =>
+      c !== null &&
+      isLevel(first(c), first(cells[0]!)) &&
+      (above > 1.25 * below || c.block.lines.length > 1),
+  );
+}
+
 /** The bands of a page no strip of white runs down, in regions. */
 function regions(bands: readonly Group[], page: Page): Group[][] {
   const out: Group[][] = [];
@@ -694,10 +741,17 @@ function regions(bands: readonly Group[], page: Page): Group[][] {
   };
   let region: Region | null = null;
   let bottom = Infinity;
-  for (const band of bands) {
+  for (const [i, band] of bands.entries()) {
     // A picture right across them ends the columns above it.
     const cutOff =
       band.lo - bottom > APART_EMS * lineHeight(first(band.blocks[0]!));
+    if (region && startsSection(region, band, band.lo - bottom, bands[i + 1])) {
+      close(region);
+      out.push([band]);
+      region = null;
+      bottom = band.hi;
+      continue;
+    }
     bottom = band.hi;
     const next: Region | null =
       region && !cutOff ? joined(region, band, page) : null;
