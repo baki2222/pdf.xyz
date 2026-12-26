@@ -463,6 +463,40 @@ export async function raggedReportPdf(): Promise<Uint8Array> {
   return doc.save();
 }
 
+/** A page of a preprint: ragged prose, and a stamp up the left margin. */
+export async function stampedPdf(): Promise<Uint8Array> {
+  const { doc, fonts } = await newDoc("serif");
+  const page = doc.addPage([...A4]);
+  page.drawText("arXiv:2101.00001v1 [cs.CL] 5 Jan 2021", {
+    x: 32,
+    y: 280,
+    size: 18,
+    font: fonts.r,
+    rotate: degrees(90),
+  });
+  fill(new Pen(page, fonts, 110), 1, 765, 108, 500);
+  return doc.save();
+}
+
+/** Ragged prose, and on the second page a table that stands out further. */
+export async function outstandingTablePdf(): Promise<Uint8Array> {
+  const { doc, fonts } = await newDoc("sans");
+  for (let n = 0; n < 2; n++) {
+    const p = new Pen(doc.addPage([...A4]), fonts, 84);
+    if (n === 1) {
+      for (let k = 0; k < 25; k++) {
+        p.at(["Oak shelf", "Reading lamp", "Desk chair"][k % 3]!, 72);
+        p.at(`${k * 40 + 75}.00`, 300);
+        p.right(`${k * 7 + 12}.50`, 560);
+        p.y += 18;
+      }
+      p.y += 14;
+    }
+    fill(p, n, 765, 72, 523);
+  }
+  return doc.save();
+}
+
 /**
  * Pages whose first drafts came out badly in Word (review of 2026-12-26):
  * blank pages, text one letter wide, twice the pages. Each has its own test.
@@ -474,4 +508,6 @@ export const PLACEMENT_TRAPS: Readonly<
   marginNote: marginNotePdf,
   priceList: priceListPdf,
   raggedReport: raggedReportPdf,
+  stamped: stampedPdf,
+  outstandingTable: outstandingTablePdf,
 };

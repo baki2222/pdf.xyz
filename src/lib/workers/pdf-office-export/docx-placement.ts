@@ -26,7 +26,10 @@
  *    gets its spacing and nothing else;
  *  - a paragraph with Arabic or Hebrew letters gets its spacing only: Word
  *    would need to be told its direction first;
- *  - a tab stop the words before it would run past is not written.
+ *  - a tab stop the words before it would run past is not written;
+ *  - words turned a quarter on an upright page (a stamp up the margin, the name
+ *    of a chart's axis) say nothing of the margins, the columns or the space
+ *    around them, and get no place of their own ({@link isTurned}).
  *
  * ── THE FRAME A PARAGRAPH IS MEASURED IN ────────────────────────────────────
  *
@@ -116,6 +119,17 @@ const HARD_EDGE = 0.4;
 const PROSE_WIDTH = 0.3;
 /** A picture this tall, as a share of the page, is behind it, or all of it. */
 const WHOLE_PAGE = 0.8;
+/** Words of fewer letters than this may be taller than wide as they stand. */
+const TURNED_LETTERS = 4;
+/** How much taller than wide such words are together when they are turned. */
+const TURNED = 1.5;
+/**
+ * Ragged lines whose longest tells where the next word no longer fitted: with
+ * fewer of them all may happen to end early.
+ */
+const ENOUGH_RAGGED = 8;
+/** How much earlier they must all end than the text area, points. */
+const WELL_SHORT = 12;
 /** The narrowest margin written: printers cut nearer to the edge. */
 const MIN_MARGIN = 18;
 /** The foot of a page: room for a line more than the PDF has. */
@@ -223,6 +237,24 @@ export function printedLines(pieces: readonly FlowPiece[]): PlacedTextLine[] {
   return out;
 }
 
+/**
+ * Are these words turned a quarter: together well taller than wide? Poppler
+ * says so by their boxes alone, one above the other. Found by the worker
+ * image's own poppler on 2026-12-26: the stamp up the side of a preprint made
+ * the left margin of every page 20 points, and the page two.
+ */
+export function isTurned(cells: readonly (readonly FlowPiece[])[]): boolean {
+  let high = 0;
+  let wide = 0;
+  for (const pieces of cells)
+    for (const { text, box } of pieces) {
+      if ([...text.trim()].length < TURNED_LETTERS) continue;
+      high += box[3] - box[1];
+      wide += box[2] - box[0];
+    }
+  return high > TURNED * wide;
+}
+
 /* ------------------------------------------------------------------ *
  *  The page's text area
  * ------------------------------------------------------------------ */
@@ -243,6 +275,8 @@ export interface ProseExtent {
   right: number;
   /** Enough of their full lines end at the right edge ({@link HARD_EDGE}). */
   hard: boolean;
+  /** How many full lines say so. */
+  full: number;
 }
 
 /** A page's own text area, from its words. */
@@ -292,6 +326,7 @@ export function pageExtent(page: PlacementPage): PageExtent | null {
   const proseEnds: number[] = [];
   const [pageLeft, pageTop, pageRight, pageBottom] = page.box;
   for (const cells of page.pieces) {
+    if (isTurned(cells)) continue;
     // One cell: its lines. More: one row, from its first word to its last.
     const lines = cells.length === 1 ? printedLines(cells[0]!) : [];
     if (cells.length > 1) {
@@ -348,6 +383,7 @@ export function pageExtent(page: PlacementPage): PageExtent | null {
             left: (sharedLeft(proseStarts) ?? least(proseStarts)) - pageLeft,
             right: prose - pageLeft,
             hard: isHard(proseEnds, prose),
+            full: proseEnds.length,
           },
         }
       : {}),
@@ -364,6 +400,13 @@ export interface DocumentFrame extends DocxMargins {
    * page is.
    */
   book?: { left: number; shifts: readonly number[] };
+  /**
+   * How much earlier than the text area the running text ends, points, where
+   * all of many ragged lines do (a table that stands out further set the area,
+   * or the right margin is wider than the left one): ragged paragraphs are set
+   * in by that, or a word more would fit on their lines than in the PDF.
+   */
+  ragged?: number;
 }
 
 /** The value `share` of the way up the sorted `xs`. */
@@ -473,6 +516,10 @@ export function documentFrame(
     );
   right = Math.min(width - MIN_MARGIN, right);
   if (right - left < width * MAX_MARGIN_SHARE) right = width - left;
+  const short = right - running;
+  const ragged =
+    short > WELL_SHORT &&
+    prose.reduce((n, p) => n + p.full, 0) >= ENOUGH_RAGGED;
   const top = Math.min(
     height / 4,
     Math.max(
@@ -495,6 +542,8 @@ export function documentFrame(
     top,
     bottom: Math.max(MIN_MARGIN, Math.min(BOTTOM_MARGIN, under - 6)),
     ...(book ? { book } : {}),
+    // A little less: a line more in Word is worse than a word more on one.
+    ...(ragged ? { ragged: short - SAME_FRAME } : {}),
   };
 }
 
@@ -697,6 +746,8 @@ export interface ToPlace {
 interface Measured extends ToPlace {
   lines: PlacedTextLine[][];
   frame: Frame;
+  /** Its words are turned on the page ({@link isTurned}). */
+  turned: boolean;
 }
 
 /** How wide Word sets one line, points: at least as wide as the PDF does. */
@@ -757,6 +808,8 @@ interface PageContext {
   middle: number;
   /** The right edges running text is set to, by frame. */
   justified: ReadonlyMap<Frame, number>;
+  /** {@link DocumentFrame.ragged}. */
+  ragged: number;
 }
 
 /** The middle a paragraph is centred on, in the area, or null. */
@@ -872,7 +925,7 @@ function placeProse(
             align: "both",
             right: !frame.column && inset > 2 ? inset : 0,
           }
-        : {}),
+        : { right: ctx.ragged }),
     }),
   };
 }
@@ -1040,6 +1093,8 @@ interface Extent {
   height: number;
   /** A table cannot carry the space above it. */
   table: boolean;
+  /** Where it stands in the PDF says nothing of the blocks around it. */
+  loose?: boolean;
 }
 
 const baseline = (l: PlacedTextLine) => l.y0 + BASELINE_SHARE * (l.y1 - l.y0);
@@ -1127,6 +1182,7 @@ function lineSpacing(
     below: BELOW_BASELINE * (one ? size : set[set.length - 1]!.size),
     height: one ? tallest : (sum * count) / prose.length,
     table: false,
+    ...(p.turned ? { loose: true } : {}),
   };
 }
 
@@ -1183,13 +1239,24 @@ function placeDown(
   room: number,
   reserve: number,
 ): number[] {
+  let prev: Extent | undefined;
+  /** What the loose ones since `prev` take. */
+  let between = 0;
   const gaps = extents.map((e, k) => {
-    const prev = extents[k - 1];
-    if (!prev) return Math.max(0, e.first - e.above - top);
-    const step = e.first - prev.last;
+    if (e.loose) {
+      const gap = k === 0 ? 0 : UNKNOWN_GAP;
+      between += gap + e.height;
+      return gap;
+    }
+    const over = prev;
+    const taken = between;
+    prev = e;
+    between = 0;
+    if (!over) return Math.max(0, e.first - e.above - top - taken);
+    const step = e.first - over.last;
     // Back up the page, to the next column or the other half of a header.
     if (step < -2) return UNKNOWN_GAP;
-    return Math.max(0, step - prev.below - e.above);
+    return Math.max(0, step - over.below - e.above - taken);
   });
   const sum = (xs: readonly number[]) => xs.reduce((s, x) => s + x, 0);
   const blocks = sum(extents.map((e) => e.height));
@@ -1230,6 +1297,19 @@ export interface MeasuredPage {
   tableAt: (x: number, columns: readonly number[], room: number) => number;
 }
 
+/** Turned words as the one upright line Word makes of them. */
+function asOneLine(pieces: readonly FlowPiece[]): PlacedTextLine {
+  const boxes = pieces.map((p) => p.box);
+  return {
+    x0: least(boxes.map((b) => b[0])),
+    x1: most(boxes.map((b) => b[2])),
+    y0: least(boxes.map((b) => b[1])),
+    y1: most(boxes.map((b) => b[3])),
+    from: 0,
+    to: pieces.length,
+  };
+}
+
 /** Are these words fit to be placed: upright, and most of a known size? */
 export function isPlaceable(
   page: PlacementPage,
@@ -1250,21 +1330,30 @@ export function measurePage(
   if (!extent) return null;
   const area = width - margins.left - margins.right;
   const frame = pageFrame(page, extent, margins, width);
-  const lines = toPlace.map((p) => p.pieces.map(printedLines));
+  const turned = toPlace.map((p) => !p.inTable && isTurned(p.pieces));
+  const lines = toPlace.map((p, i) =>
+    p.pieces.map((pieces) =>
+      turned[i] && pieces.length > 0
+        ? [asOneLine(pieces)]
+        : printedLines(pieces),
+    ),
+  );
   const frames = columnsOf(
-    lines.map((cells) => cells.flat()),
+    lines.map((cells, i) => (turned[i] ? [] : cells.flat())),
     frame,
   );
   const paragraphs = toPlace.map((p, i): Measured => ({
     ...p,
     lines: lines[i]!,
     frame: frames[i]!,
+    turned: turned[i]!,
   }));
   const ctx: PageContext = {
     area,
     marginRight: margins.right,
     middle: (page.box[0] + page.box[2]) / 2,
     justified: justifiedEdges(paragraphs),
+    ragged: margins.ragged ?? 0,
   };
   const columns = [...new Set(frames)].filter((f) => f.column);
   const frameOf = (x0: number, x1: number) =>
@@ -1275,6 +1364,7 @@ export function measurePage(
     across: paragraphs.map((p, i) => {
       if (
         p.inTable ||
+        p.turned ||
         p.lines.some((l) => l.length === 0) ||
         p.cells.some((c) => RTL.test(c))
       )

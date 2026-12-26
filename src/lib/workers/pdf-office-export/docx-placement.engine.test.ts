@@ -365,6 +365,50 @@ describe("pages that came out badly in Word in the first drafts (2026-12-26)", (
     expect(left + area).toBeGreaterThanOrEqual(Math.max(...ends) - 0.05);
   }, 60_000);
 
+  it("a stamp up the margin is not the text's left edge, and gets a plain line", async () => {
+    const pdf = await PLACEMENT_TRAPS.stamped!();
+    // Health: the stand-in gives it the boxes the worker image's poppler
+    // does, the words one above the other (19.7 to 35.9 across there).
+    const flow = (await flowStandIn(pdf)).pages[0]!;
+    const stamp = flow.pieces!.flat(2).filter((w) => w.box[0] < 60);
+    expect(stamp).toHaveLength(5);
+    for (const { box } of stamp) expect(box[2] - box[0]).toBeCloseTo(18, 1);
+    expect(stamp[0]!.box[3]).toBeCloseTo(842 - 280, 0);
+    expect(stamp[1]!.box[3]).toBeLessThan(stamp[0]!.box[1]);
+
+    const { structure, left } = await word(pdf);
+    expect(left).toBeCloseTo(108, 0);
+    const paragraphs = structure.blocks.filter(
+      (b): b is Paragraph => b.kind === "p" && b.runs.length > 0,
+    );
+    const at = paragraphs.findIndex((p) =>
+      p.runs.some((r) => r.text.startsWith("arXiv")),
+    );
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(paragraphs[at]!.indents).toBeUndefined();
+    expect(paragraphs[at]!.spacing?.before ?? 0).toBeLessThanOrEqual(120);
+    for (const [k, p] of paragraphs.entries())
+      if (k !== at) expect(p.indents?.left ?? 0).toBe(0);
+  }, 60_000);
+
+  it("ragged text beside a table that stands out further keeps its own width", async () => {
+    const { structure, left, area } = await word(
+      await PLACEMENT_TRAPS.outstandingTable!(),
+    );
+    expect(left + area).toBeCloseTo(560, 0);
+    const prose = structure.blocks.filter(
+      (b): b is Paragraph =>
+        b.kind === "p" && b.runs.map((r) => r.text).join("").length > 100,
+    );
+    expect(prose.length).toBeGreaterThan(10);
+    for (const p of prose) {
+      const edge = left + area - (p.indents?.right ?? 0) / 20;
+      expect(edge).toBeGreaterThan(505);
+      expect(edge).toBeLessThanOrEqual(523 + 3.3);
+    }
+    expect(structure.blocks.some((b) => b.kind === "tbl")).toBe(true);
+  }, 60_000);
+
   it("a table at the right edge of the text keeps its figures there", async () => {
     const pdf = await invoicePdf();
     const { structure, left, area } = await word(pdf);

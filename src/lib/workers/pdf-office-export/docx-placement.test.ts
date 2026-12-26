@@ -10,6 +10,7 @@ import type { FlowBox, FlowPiece } from "../pdf-text/flow";
 import {
   documentFrame,
   isPlaceable,
+  isTurned,
   LINE_HEIGHTS,
   measurePage,
   pageExtent,
@@ -38,6 +39,8 @@ interface Line {
   y: number;
   /** Stretched to end here, as a justified line is. */
   to?: number;
+  /** Turned a quarter: it reads up the page from `y`, its baseline at `x`. */
+  up?: boolean;
 }
 const lineAt = (text: string, x: number, y: number, to?: number): Line => ({
   text,
@@ -51,13 +54,21 @@ const centredOn = (text: string, middle: number, y: number) =>
   lineAt(text, middle - wide(text) / 2, y);
 
 function pieces(lines: readonly Line[]): FlowPiece[] {
-  return lines.flatMap(({ text, x, y, to }) => {
+  return lines.flatMap(({ text, x, y, to, up }) => {
     const words = text.split(" ");
     const ink = words.reduce((s, w) => s + wide(w), 0);
     const gap =
       to === undefined ? wide(" ") : (to - x - ink) / (words.length - 1);
     let at = x;
     return words.map((word): FlowPiece => {
+      if (up) {
+        const foot = y - (at - x);
+        at += wide(word) + gap;
+        return {
+          text: word,
+          box: [x - 0.78 * SIZE, foot - wide(word), x + 0.22 * SIZE, foot],
+        };
+      }
       const box: FlowBox = [
         at,
         y - 0.78 * SIZE,
@@ -130,6 +141,13 @@ const RAGGED = [
 const text = (y: number, x = L, words: readonly string[] = RAGGED) =>
   prose(...words.map((w, k) => lineAt(w, x, y + 14 * k)));
 
+const marginsOf = (...pages: (Para[] | PlacementPage)[]) =>
+  documentFrame(
+    pages.map((p) => pageExtent(Array.isArray(p) ? pageOf(p) : p)!),
+    595,
+    842,
+  )!;
+
 describe("the page's margins", () => {
   it("are where its lines start, and as wide at the right", () => {
     const { margins } = place([text(100), text(160), text(220)]);
@@ -175,12 +193,6 @@ describe("the page's margins", () => {
   });
 
   /** The margins of a document of these pages. */
-  const marginsOf = (...pages: (Para[] | PlacementPage)[]) =>
-    documentFrame(
-      pages.map((p) => pageExtent(Array.isArray(p) ? pageOf(p) : p)!),
-      595,
-      842,
-    )!;
   const upTo = (y: number, edge: number, x = L) =>
     prose(...RAGGED.map((w, k) => lineAt(w, x, y + 14 * k, edge)));
 
@@ -200,6 +212,55 @@ describe("the page's margins", () => {
       prose(lineAt("See the", 545, 300), lineAt("map", 545, 311)),
     ];
     expect(595 - marginsOf(note).right).toBeCloseTo(530, 1);
+  });
+
+  it("are not set by words turned up the side of the page", () => {
+    const stamp = prose({
+      ...lineAt("arXiv:2101.00001v1 [cs.CL] 5 Jan 2021", 30, 560),
+      up: true,
+    });
+    const under = prose({ ...lineAt("Downloaded in May", 570, 820), up: true });
+    const plain = marginsOf([text(100), text(160)]);
+    expect(plain.left).toBeCloseTo(L, 1);
+    expect(marginsOf([stamp, text(100), text(160), under, prose()])).toEqual(
+      plain,
+    );
+    // NEAR MISS: a narrow word that stands upright is one of its lines.
+    expect(
+      marginsOf([prose(lineAt("fill", L, 60)), text(100)]).top,
+    ).toBeCloseTo(60 - 0.78 * SIZE, 1);
+  });
+
+  it("say how much earlier ragged text ends than the rows that set the edge", () => {
+    const rows = [0, 1, 2, 3].map((k) =>
+      row(lineAt("Oak", L, 400 + 20 * k), rightOf("12.50", 560, 400 + 20 * k)),
+    );
+    const ragged = (count: number, edge: number) =>
+      Array.from({ length: count }, (_, n) =>
+        prose(
+          lineAt(RAGGED[0]!, L, 100 + 50 * n, edge),
+          lineAt(RAGGED[1]!, L, 114 + 50 * n, edge - 25),
+          lineAt("the end", L, 128 + 50 * n),
+        ),
+      );
+    const margins = marginsOf([...ragged(4, 520), ...rows]);
+    expect(595 - margins.right).toBeCloseTo(560, 1);
+    expect(margins.ragged).toBeCloseTo(40 - 3, 1);
+    const at = place([...ragged(4, 520), ...rows], { margins }).at;
+    expect(across(at[0]!)).toEqual({ right: near(37) });
+    // Rows, and one line, have the whole width.
+    expect(at[4]).not.toHaveProperty("right");
+    expect(
+      across(
+        place([...ragged(4, 520), prose(lineAt("Prices", L, 380)), ...rows])
+          .at[4]!,
+      ),
+    ).toEqual({});
+    // So does a page whose right margin is wider than its left one.
+    expect(marginsOf(ragged(4, 480)).ragged).toBeCloseTo(43 - 3, 1);
+    // NEAR MISS: too few lines to tell, and lines that end about there.
+    expect(marginsOf([...ragged(3, 520), ...rows]).ragged).toBeUndefined();
+    expect(marginsOf([...ragged(4, 549), ...rows]).ragged).toBeUndefined();
   });
 
   it("are not set by the straight edge of one page's rows", () => {
@@ -658,6 +719,20 @@ describe("text side by side", () => {
     ]);
   });
 
+  it("words turned up the page beside a paragraph do not make it a column", () => {
+    const set = text(
+      200,
+      200,
+      RAGGED.map((w) => w.slice(0, 55)),
+    );
+    const label = lineAt("Visitors in thousands", 90, 240);
+    const at = (p: Para) =>
+      across(place([text(100), p, set, text(300)]).at[2]!);
+    expect(at(prose({ ...label, up: true }))).toEqual({ left: near(128) });
+    // POSITIVE CONTROL: upright ones do.
+    expect(at(prose({ ...label, y: 214 }))).toEqual({});
+  });
+
   it("a short first or last paragraph of the right column goes with its column", () => {
     const { at } = place([
       prose(lineAt("Next steps", L, 80)),
@@ -845,6 +920,34 @@ describe("the space above a paragraph", () => {
       expect(p.before).toBeLessThanOrEqual(240);
   });
 
+  it("is not measured from words turned on the page, wherever they are read", () => {
+    const up = prose({
+      ...lineAt("Visitors in thousands", 300, 640),
+      up: true,
+    });
+    const paras = [text(100), text(400), text(700)];
+    const margins = marginsOf(paras);
+    const plain = place(paras, { margins });
+    const total = (at: readonly DocxPlacement[]) =>
+      at.reduce((s, p) => s + p.before, 0);
+    for (const k of [0, 1, 3]) {
+      const { start, at } = place(
+        [...paras.slice(0, k), up, ...paras.slice(k)],
+        { margins },
+      );
+      expect(across(at[k]!)).toEqual({});
+      expect(at[k]).toMatchObject({ line: 240, lineRule: "auto" });
+      expect(at[k]!.before).toBe(k === 0 ? 0 : 120);
+      expect(start).toBe(plain.start);
+      // What it takes, a line of 11 points, comes out of the space there was.
+      const rest = at.filter((_, i) => i !== k);
+      expect(rest.map(across)).toEqual(plain.at.map(across));
+      const line = 1.15 * SIZE * 20;
+      if (k === 1) expect(total(at) + line).toBeCloseTo(total(plain.at), -1);
+      expect(rest.at(-1)!.before).toBe(plain.at.at(-1)!.before);
+    }
+  });
+
   it("a page that starts lower than the others says by how much", () => {
     const margins = { left: 72, right: 72, top: 60, bottom: 36 };
     const { start, at } = place([text(160)], { margins });
@@ -876,6 +979,18 @@ describe("what is placed at all", () => {
       ),
     };
     expect(isPlaceable(up, words, words)).toBe(false);
+  });
+
+  it("a paragraph is turned by its longer words together, not by one narrow one", () => {
+    const up = pieces([{ ...lineAt("5 Jan 2021 [cs.CL]", 30, 500), up: true }]);
+    expect(isTurned([up])).toBe(true);
+    for (const word of ["fill", "III", "1", "ill 1", "Illi"])
+      expect(isTurned([pieces([lineAt(word, L, 100)])]), word).toBe(false);
+    // One turned word in a line does not turn the line.
+    expect(isTurned([[...pieces([lineAt(RAGGED[0]!, L, 100)]), up[0]!]])).toBe(
+      false,
+    );
+    expect(isTurned([])).toBe(false);
   });
 
   it("an Arabic line's words, right to left, are one line", () => {
