@@ -797,7 +797,6 @@ export const tools: Tool[] = [
     name: "Bank Statement to Excel",
     seoTitle: "Bank Statement PDF to Excel (XLSX) and CSV",
     tagline: "The payments of a statement on one sheet.",
-    cardSummary: "The payments of a statement on one Excel sheet.",
     description:
       "Turn a bank statement PDF into one Excel sheet of payments, with the pages joined and the amounts as numbers. For a scan, tick “Recognise text in scans (OCR)”.",
     category: "convert-from",
@@ -1010,7 +1009,7 @@ export const tools: Tool[] = [
   {
     slug: "edit-pdf-metadata",
     name: "Edit PDF Metadata",
-    tagline: "Change or remove a PDF's title, author and dates.",
+    tagline: "Change a PDF's title, author and dates.",
     description:
       "View and edit a PDF's title, author, subject, keywords and dates, or remove them all, XMP included. Runs in your browser.",
     category: "edit",
@@ -1109,7 +1108,6 @@ export const tools: Tool[] = [
     // Never "who signed it" without "the name in the certificate": the tool
     // cannot know the person (src/lib/pdf/signature-check/copy.ts).
     tagline: "See if a signed PDF was changed.",
-    cardSummary: "See if a signed PDF was changed after signing.",
     description:
       "Open a signed PDF to see if it was changed after signing, the name in each certificate and the signing time. It is checked in your browser, with no upload.",
     category: "sign",
