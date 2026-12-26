@@ -4315,6 +4315,8 @@ describe("PDF to Word: the sentences about places", () => {
     "Columns of running text printed side by side come one after the other, each over the full width of the text; a short block beside another, such as the right half of a letterhead, keeps its distance from the edge.",
     "What stands beside the first line of a paragraph, such as a clause's number, a form's label or the dates of a job, stays on that line, and the lines of an address or a verse stay apart, wherever our reader can measure that they belong so.",
     "Short lines can still be joined, for example where one of them has more than four words or starts in a small letter, in a script without capitals, or on a page without running text, and a paragraph that runs on in the next column comes out as two.",
+    "The lines of one paragraph are joined in 1.5 and double line spacing too.",
+    "An indent, a wider space or a short last line tells our reader where a paragraph ends; where a page shows none of these, two paragraphs can come out as one.",
     "Paragraphs start at the left margin instead on a page whose text was recognised by OCR, on a page where our reader cannot match most of the words, such as one of turned text, on a page of another size than the first, in a PDF whose first page is landscape or larger than Word allows, and in Arabic or Hebrew.",
   ];
   const denies = (t: string) =>
@@ -4381,9 +4383,12 @@ describe("PDF to Word: the sentences about places", () => {
     );
     if (!run.ok) throw new Error(run.message);
     const problem = await docxReadingOrderProblem(run.output);
-    expect((await served()).some((s) => /\ba clause's number\b/.test(s))).toBe(
-      problem === null,
-    );
+    // The probe's last page is an essay in double spacing.
+    for (const claim of [/\ba clause's number\b/, /\bdouble line spacing\b/])
+      expect(
+        (await served()).some((s) => claim.test(s)),
+        `${claim}`,
+      ).toBe(problem === null);
 
     const { flowText } = await import("../workers/pdf-text/flow");
     const { capturedPage, capturedPages } =
@@ -4438,6 +4443,17 @@ describe("PDF to Word: the sentences about places", () => {
       ["রহিমা খাতুন", "লেক রোড", "চট্টগ্রাম শহর"],
     ])
       expect(above(joined), joined[0]).toBe(1);
+    // Two paragraphs, the first one's last line full: with a wider space
+    // between them they are two, with nothing between them one.
+    const full = [
+      ...running.slice(0, 2),
+      "yard behind the school and all the boats lie on the stones.",
+    ];
+    const next = running.map((l, i) => (i === 0 ? l.replace("the", "The") : l));
+    const both = (space: number) =>
+      read([[...at(60, 60, full), ...at(60, 102 + space, next)]]);
+    expect(both(10)).toHaveLength(2);
+    expect(both(0)).toHaveLength(1);
     // A job's dates past the end of its text, each a block of its own.
     const job = (i: number) => [
       at(60, 160 + i * 80, [`Teacher at school ${i}`, ...running.slice(1, 3)]),
