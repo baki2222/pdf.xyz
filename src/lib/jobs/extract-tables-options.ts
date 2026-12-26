@@ -34,8 +34,18 @@ export const COMBINED_CSV_NAME = COMBINED_ZIP_FILES.csv;
 /** What the option does, under its label and on the page. */
 export const COMBINE_TABLES_HINT = `Every table goes on one sheet, “${COMBINED_SHEET_NAME}”, and into one ${COMBINED_CSV_NAME}, in page order with an empty row between tables. A table that carries on onto the next page under the same header row is joined into one, and the repeated header is left out.`;
 
+/** The two sheets Bank Statement to Excel writes. */
+export const STATEMENT_SHEET_NAME = "Transactions";
+export const STATEMENT_OTHER_SHEET_NAME = "Other tables";
+
 export interface ExtractTablesOptions {
   combine: boolean;
+  /**
+   * Read the tables as one bank statement (Bank Statement to Excel,
+   * 2026-12-26). An image older than that ignores the key, so the page sends
+   * it only to a worker that proves `bankStatement`.
+   */
+  statement: boolean;
 }
 
 /**
@@ -45,17 +55,24 @@ export interface ExtractTablesOptions {
 export function parseExtractTablesOptions(
   options: Record<string, unknown>,
 ): ParseResult<ExtractTablesOptions> {
-  const raw = options.combine;
-  if (raw !== undefined && typeof raw !== "boolean") {
-    const message = "`options.combine` must be a boolean.";
+  for (const key of ["combine", "statement"] as const) {
+    const raw = options[key];
+    if (raw === undefined || typeof raw === "boolean") continue;
+    const message = `\`options.${key}\` must be a boolean.`;
     return {
       ok: false,
       error: apiError("invalid_request", message, [
-        { field: "options.combine", message },
+        { field: `options.${key}`, message },
       ]),
     };
   }
-  return { ok: true, value: { combine: raw === true } };
+  return {
+    ok: true,
+    value: {
+      combine: options.combine === true,
+      statement: options.statement === true,
+    },
+  };
 }
 
 /**
@@ -65,3 +82,9 @@ export function parseExtractTablesOptions(
  * OCR PDF links on this code, never on the message text.
  */
 export const EXTRACT_TABLES_NO_TABLES_CODE = "pdf_no_tables";
+/** Tables, but none with a column of dates and a column of amounts. */
+export const NO_STATEMENT_CODE = "pdf_no_statement";
+
+/** The job route's answer while the running worker does not prove the setting. */
+export const STATEMENT_NOT_RUNNING_MESSAGE =
+  "Our server can't read bank statements right now. Extract Tables still works. Nothing was processed.";

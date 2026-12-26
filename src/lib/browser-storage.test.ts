@@ -442,3 +442,37 @@ describe("what /privacy says about each store", () => {
     expect(tags).toContain("HandoffSweep");
   });
 });
+
+/**
+ * The saved signatures' row names the tools that can keep one. Its subjects
+ * are the modules that draw the signature panel, found in the tree: Signature
+ * Maker began to on 2026-12-26 and the row still named three.
+ */
+describe("the saved signatures' row names every tool that keeps one", () => {
+  const TOOLS_OF: Readonly<Record<string, readonly string[]>> = {
+    "src/components/tools/runner/editor/wysiwyg-editor.tsx": [
+      "Sign PDF",
+      "Edit PDF",
+      "Annotate PDF",
+    ],
+    "src/components/tools/runner/signature-maker-runner.tsx": [
+      "Signature Maker",
+    ],
+  };
+  const drawing = sources()
+    .filter((file) =>
+      /<SignaturePanel\b/.test(withoutComments(readFileSync(file, "utf8"))),
+    )
+    .map(rel);
+
+  it("every module that draws the panel has its tools here", () => {
+    expect(drawing.sort()).toEqual(Object.keys(TOOLS_OF).sort());
+  });
+  it("and the row names each", () => {
+    const row = BROWSER_STORAGE.find((entry) => /signatures/.test(entry.key))!;
+    const missing = Object.values(TOOLS_OF)
+      .flat()
+      .filter((name) => !row.holds.includes(name));
+    expect(missing).toEqual([]);
+  });
+});

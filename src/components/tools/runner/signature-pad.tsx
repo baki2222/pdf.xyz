@@ -7,7 +7,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { Eraser } from "lucide-react";
+import { Eraser, Undo2 } from "lucide-react";
 import type { ImageSignature } from "@/lib/pdf/signature";
 import { ChipButton } from "./runner-kit";
 import { canvasPixels, signatureFromPixels } from "./signature-bitmap";
@@ -25,26 +25,44 @@ import { cn } from "@/lib/utils";
  * `ink` (audit sign-pdf#2) is the stroke colour. The exported pixels are
  * tinted to it (`tintInk`), and a change of ink recolours what is already
  * drawn, on screen and in the export alike.
+ *
+ * One finger draws at a time (a palm laid down beside it adds nothing), a tap
+ * leaves a dot (the dot of an i left no ink until 2026-12-26), and a stroke
+ * that runs off the pad goes on when it comes back.
  */
 
-const BACKING_WIDTH = 520;
-const BACKING_HEIGHT = 180;
+/**
+ * The pad's own pixels: the same on a phone and on a computer, however wide it
+ * is shown. Three times the 520 x 180 it had until 2026-12-26, when a
+ * signature that went into a document or was downloaded came out a few hundred
+ * pixels wide and blurred on a phone's screen or on paper.
+ */
+export const PAD_WIDTH = 1560;
+export const PAD_HEIGHT = 540;
+const STROKE_WIDTH = 7.5;
+
+type Point = { x: number; y: number };
 
 export function SignaturePad({
   onChange,
   className,
   ink = SIGNATURE_INKS[0].hex,
 }: {
-  onChange: (signature: ImageSignature | null) => void;
+  /**
+   * Called the moment the drawing changes, with the picture being made of it
+   * (null: nothing is drawn). A promise and not the picture: a button pressed
+   * right after the last stroke waits for that stroke. Until 2026-12-26 it
+   * took the picture before it, one stroke short.
+   */
+  onChange: (signature: Promise<ImageSignature | null> | null) => void;
   className?: string;
   ink?: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const drawingRef = useRef(false);
-  const inkedRef = useRef(false);
-  // Exports are async; only the latest one may report, or a slow encode of an
-  // earlier stroke could overwrite the finished drawing.
-  const exportSeq = useRef(0);
+  // The pointer that is drawing: any other is ignored until it is lifted.
+  const drawingRef = useRef<{ pointer: number } | null>(null);
+  // What is drawn, stroke by stroke, so the last one can be taken back.
+  const strokesRef = useRef<Point[][]>([]);
   const [hasInk, setHasInk] = useState(false);
 
   const context = useCallback((): CanvasRenderingContext2D | null => {
@@ -59,14 +77,14 @@ export function SignaturePad({
     const ctx = context();
     if (!ctx) return;
     ctx.strokeStyle = inkRef.current;
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = STROKE_WIDTH;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
   }, [context]);
 
   // Map a pointer event to backing-store coordinates — the canvas renders
   // responsively, so the CSS box and the fixed backing size differ.
-  const pointOf = useCallback((event: ReactPointerEvent<HTMLCanvasElement>) => {
+  const pointOf = useCallback((event: { clientX: number; clientY: number }) => {
     const canvas = canvasRef.current;
     if (!canvas) return { x: 0, y: 0 };
     const rect = canvas.getBoundingClientRect();
@@ -79,20 +97,15 @@ export function SignaturePad({
   }, []);
 
   const exportInk = useCallback(() => {
-    const seq = ++exportSeq.current;
     const canvas = canvasRef.current;
-    const pixels = canvas && inkedRef.current ? canvasPixels(canvas) : null;
-    if (!pixels) {
-      onChange(null);
-      return;
-    }
-    void signatureFromPixels(tintInk(pixels, inkRef.current), {
-      removeBackground: false,
-    })
-      .catch(() => null)
-      .then((signature) => {
-        if (seq === exportSeq.current) onChange(signature);
-      });
+    const pixels =
+      canvas && strokesRef.current.length > 0 ? canvasPixels(canvas) : null;
+    onChange(
+      pixels &&
+        signatureFromPixels(tintInk(pixels, inkRef.current), {
+          removeBackground: false,
+        }).catch(() => null),
+    );
   }, [onChange]);
 
   // A new ink: new strokes take it, and what is drawn is recoloured in place
@@ -104,7 +117,7 @@ export function SignaturePad({
     const ctx = context();
     if (!canvas || !ctx) return;
     ctx.strokeStyle = ink;
-    if (!inkedRef.current) return;
+    if (strokesRef.current.length === 0) return;
     ctx.save();
     ctx.globalCompositeOperation = "source-in";
     ctx.fillStyle = ink;
@@ -113,44 +126,66 @@ export function SignaturePad({
     exportInk();
   }, [ink, context, exportInk]);
 
+  /** Ink from one point to the next; a point on itself is a dot. */
+  const line = (ctx: CanvasRenderingContext2D, from: Point, to: Point) => {
+    ctx.beginPath();
+    ctx.moveTo(from.x, from.y);
+    // A canvas draws nothing for a line of no length.
+    ctx.lineTo(to.x === from.x ? to.x + 0.01 : to.x, to.y);
+    ctx.stroke();
+  };
+
   const startStroke = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     const ctx = context();
-    if (!ctx) return;
+    // Another finger, or a mouse button that is not the main one.
+    if (!ctx || drawingRef.current || event.button > 0) return;
     event.preventDefault();
-    drawingRef.current = true;
-    const { x, y } = pointOf(event);
-    ctx.beginPath();
-    ctx.moveTo(x, y);
+    drawingRef.current = { pointer: event.pointerId };
+    // A mouse that leaves the pad keeps drawing, as a finger does by itself.
+    try {
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    } catch {
+      // The pointer is gone already: the stroke ends with its next event.
+    }
+    const at = pointOf(event);
+    strokesRef.current.push([at]);
+    line(ctx, at, at);
+    setHasInk(true);
   };
 
   const extendStroke = (event: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (!drawingRef.current) return;
+    if (drawingRef.current?.pointer !== event.pointerId) return;
     const ctx = context();
-    if (!ctx) return;
-    const { x, y } = pointOf(event);
-    ctx.lineTo(x, y);
-    ctx.stroke();
-    if (!inkedRef.current) {
-      inkedRef.current = true;
-      setHasInk(true);
+    const stroke = strokesRef.current.at(-1);
+    if (!ctx || !stroke) return;
+    // Every place the pointer was at since the last event: a quick stroke is
+    // a curve and not a few straight lines.
+    const seen = event.nativeEvent.getCoalescedEvents?.() ?? [];
+    for (const each of seen.length > 0 ? seen : [event]) {
+      const to = pointOf(each);
+      line(ctx, stroke.at(-1)!, to);
+      stroke.push(to);
     }
   };
 
-  const endStroke = () => {
-    if (!drawingRef.current) return;
-    drawingRef.current = false;
+  const endStroke = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (drawingRef.current?.pointer !== event.pointerId) return;
+    drawingRef.current = null;
     exportInk();
   };
 
-  const clear = () => {
+  /** Keep the first `count` strokes, on screen and in what is handed on. */
+  const keepStrokes = (count: number) => {
     const canvas = canvasRef.current;
     const ctx = context();
-    if (canvas && ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
-    drawingRef.current = false;
-    inkedRef.current = false;
-    exportSeq.current += 1;
-    setHasInk(false);
-    onChange(null);
+    if (!canvas || !ctx) return;
+    drawingRef.current = null;
+    strokesRef.current = strokesRef.current.slice(0, count);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    for (const stroke of strokesRef.current)
+      stroke.forEach((to, i) => line(ctx, stroke[Math.max(0, i - 1)]!, to));
+    setHasInk(count > 0);
+    exportInk();
   };
 
   return (
@@ -158,14 +193,15 @@ export function SignaturePad({
       <div className="border-line rounded-panel relative overflow-hidden border bg-white">
         <canvas
           ref={canvasRef}
-          width={BACKING_WIDTH}
-          height={BACKING_HEIGHT}
+          width={PAD_WIDTH}
+          height={PAD_HEIGHT}
           aria-label="Signature drawing area"
           onPointerDown={startStroke}
           onPointerMove={extendStroke}
           onPointerUp={endStroke}
+          onPointerCancel={endStroke}
           onPointerLeave={endStroke}
-          className="block aspect-[26/9] w-full cursor-crosshair [touch-action:none] select-none"
+          className="block aspect-[26/9] w-full cursor-crosshair touch-none select-none"
         />
         <span
           className="pointer-events-none absolute inset-x-8 bottom-10 h-px bg-slate-300"
@@ -177,8 +213,23 @@ export function SignaturePad({
           </span>
         )}
       </div>
-      <div className="flex justify-end">
-        <ChipButton onClick={clear} disabled={!hasInk} title="Clear signature">
+      <div className="flex items-center gap-2">
+        <p className="text-muted flex-1 text-xs">
+          With a keyboard, use Type instead.
+        </p>
+        <ChipButton
+          onClick={() => keepStrokes(strokesRef.current.length - 1)}
+          disabled={!hasInk}
+          title="Undo the last stroke"
+        >
+          <Undo2 className="size-3.5" aria-hidden />
+          Undo
+        </ChipButton>
+        <ChipButton
+          onClick={() => keepStrokes(0)}
+          disabled={!hasInk}
+          title="Clear signature"
+        >
           <Eraser className="size-3.5" aria-hidden />
           Clear
         </ChipButton>

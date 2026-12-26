@@ -48,6 +48,7 @@ const CAPS: HeartbeatCapabilities = {
   docxTextTables: true,
   docxTextTablesLoose: true,
   docxParagraphLayout: true,
+  docxReadingOrder: true,
   isolatedReading: true,
   isolatedEditing: true,
   epubAnchorLinks: true,
@@ -64,6 +65,7 @@ const CAPS: HeartbeatCapabilities = {
   htmlAdBlock: true,
   protectLowPrint: true,
   htmlPrintWait: true,
+  bankStatement: true,
 };
 
 describe("coarseRelease", () => {
@@ -146,6 +148,7 @@ describe("buildHeartbeat / serialize / parse", () => {
       docxTextTables: false,
       docxTextTablesLoose: false,
       docxParagraphLayout: false,
+      docxReadingOrder: false,
       isolatedReading: false,
       isolatedEditing: false,
       epubAnchorLinks: false,
@@ -162,6 +165,7 @@ describe("buildHeartbeat / serialize / parse", () => {
       htmlAdBlock: false,
       protectLowPrint: false,
       htmlPrintWait: false,
+      bankStatement: false,
     });
     expect(JSON.stringify(hb)).not.toContain("evil.example.com");
     expect(JSON.stringify(hb)).not.toContain("secretEndpoint");
@@ -328,6 +332,7 @@ describe("buildHeartbeat / serialize / parse", () => {
         docxTextTables: false,
         docxTextTablesLoose: false,
         docxParagraphLayout: false,
+        docxReadingOrder: false,
         isolatedReading: false,
         isolatedEditing: false,
         epubAnchorLinks: false,
@@ -344,6 +349,7 @@ describe("buildHeartbeat / serialize / parse", () => {
         htmlAdBlock: false,
         protectLowPrint: false,
         htmlPrintWait: false,
+        bankStatement: false,
       },
       at: 1234,
     });

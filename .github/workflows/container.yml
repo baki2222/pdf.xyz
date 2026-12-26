@@ -201,8 +201,10 @@ jobs:
       # docxTextTablesLoose) must be true too: a three-row staff list and a
       # table with a last column of descriptions are Word tables. Since
       # 2026-12-26 provesDocxParagraphLayout (docxParagraphLayout) must be
-      # true: each paragraph of a page stands where the PDF has it. No user
-      # document, secret, queue or store.
+      # true: each paragraph of a page stands where the PDF has it, and so
+      # must provesDocxReadingOrder (docxReadingOrder): clauses with their
+      # numbers, an address and two columns are read in a person's order. No
+      # user document, secret, queue or store.
       - name: Worker image PDF to Word tables, wraps and typefaces proof (inside the built worker image)
         run: docker run --rm pdfxyz-worker:ci pnpm worker:docx-tables-proof
 

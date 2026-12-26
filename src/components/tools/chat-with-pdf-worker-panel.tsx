@@ -677,6 +677,7 @@ function ChatBuilder({
         <ContextNote
           context={context}
           unreadable={transcript.length - carryable.length}
+          fileBytes={file?.size}
         />
       )}
 
@@ -848,9 +849,12 @@ function Transcript({
 function ContextNote({
   context,
   unreadable,
+  fileBytes,
 }: {
   context: ReturnType<typeof buildChatContext>;
   unreadable: number;
+  /** What the next question uploads: the whole file, every time. */
+  fileBytes: number | undefined;
 }) {
   const exchanges = context.turns.length / 2;
   const notes: string[] = [];
@@ -878,8 +882,11 @@ function ContextNote({
       {notes.length > 0
         ? ` To stay within the request limits, ${notes.join(", and ")}.`
         : ""}{" "}
-      The PDF is re-sent and re-read each time — our server does not link one
-      question to the next.
+      The PDF is re-sent and re-read each time
+      {fileBytes === undefined
+        ? ""
+        : `, an upload of ${formatBytes(fileBytes)} per question`}
+      . Our server does not link one question to the next.
     </p>
   );
 }

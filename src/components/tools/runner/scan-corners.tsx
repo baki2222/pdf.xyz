@@ -244,7 +244,7 @@ export function ScanCorners({
                 height={photo.height}
                 alt={`The photo of ${page}`}
                 draggable={false}
-                className="block h-auto w-auto max-w-full select-none"
+                className="block w-auto max-w-full select-none"
                 style={{ maxHeight: "max(9rem, calc(100dvh - 23rem))" }}
               />
               <svg

@@ -13,7 +13,8 @@ import {
   PDF_OPEN_PASSWORD_LABEL,
   PDF_OPEN_PASSWORD_TOOLS,
 } from "@/lib/jobs/pdf-open-password";
-import { getToolBySlug } from "@/lib/tools";
+import { jobToolOf } from "@/lib/jobs/page-job-tool";
+import { getToolBySlug, tools } from "@/lib/tools";
 import excel from "./content/pdf-to-excel";
 import powerpoint from "./content/pdf-to-powerpoint";
 import tables from "./content/extract-tables";
@@ -42,9 +43,18 @@ describe.each(PDF_OPEN_PASSWORD_TOOLS)("%s takes a PDF password", (slug) => {
     expect(faq?.a).toMatch(/ha(?:s|ve) no password\./);
     expect(faq?.a).toContain("Unlock PDF");
   });
+});
 
-  it.each(["privacy", "security"])("/%s names it", (route) => {
-    expect(names(source(route), getToolBySlug(slug)!.name)).toBe(true);
+/** Every PAGE whose job is one of those tools, from the catalogue. */
+const pages = tools.filter((t) =>
+  (PDF_OPEN_PASSWORD_TOOLS as readonly string[]).includes(jobToolOf(t.slug)),
+);
+describe.each(["privacy", "security"])("/%s names", (route) => {
+  it.each(pages.map((t) => t.name))("%s", (name) => {
+    expect(names(source(route), name)).toBe(true);
+  });
+  it("one page more than there are job tools (health)", () => {
+    expect(pages.length).toBeGreaterThan(PDF_OPEN_PASSWORD_TOOLS.length);
   });
 });
 

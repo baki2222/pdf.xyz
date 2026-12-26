@@ -457,6 +457,9 @@ describe("a tool that takes several files describes them in its own steps", () =
  */
 const NAMES_WITHOUT_HEAD_TERM = [
   "ai-extract",
+  // Added 2026-12-26: "bank statement to excel" is the search; its seoTitle
+  // says "Bank Statement PDF to Excel".
+  "bank-statement-to-excel",
   "create-forms",
   "extract-images",
   "extract-pages",
@@ -472,6 +475,9 @@ const NAMES_WITHOUT_HEAD_TERM = [
   "remove-annotations",
   "remove-pages",
   "request-signatures",
+  // Added 2026-12-26: "signature maker" is the search, and a picture is what
+  // it makes. Its seoTitle says that no PDF is needed.
+  "signature-maker",
   "watermark-pdf",
 ];
 

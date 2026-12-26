@@ -472,6 +472,17 @@ function mapProviderFailure(
           "This document is too large for the AI model's context window. Try a shorter PDF or split it first.",
         ...carry,
       };
+    case "incomplete_output":
+      // Not retryable: the same question is cut off the same way. The answer's
+      // length follows the question, not the document.
+      return {
+        ok: false,
+        kind: "failed",
+        retryable: false,
+        message:
+          "The answer reached the AI model's output limit before it finished, so nothing was shown rather than an answer missing its end. Ask for a shorter answer, or ask about one part at a time.",
+        ...carry,
+      };
     case "timeout":
     case "invalid_response":
     case "provider_error":

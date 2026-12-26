@@ -169,6 +169,11 @@ const WAVE3_CASES: Record<string, { make: string; judge: string }> = {
     make: "repeatedHeaderPdf",
     judge: "combinedHeaderVerdict",
   },
+  // Bank Statement to Excel (2026-12-26): the setting an older image ignores.
+  "extract-tables (bank statement)": {
+    make: "statementProofPdf",
+    judge: "statementVerdict",
+  },
   "extract-tables (no tables)": {
     make: "letterPdf",
     judge: "NO_TABLES_FAILURE",

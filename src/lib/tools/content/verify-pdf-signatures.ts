@@ -3,7 +3,10 @@ import { MAX_SIGNATURES } from "@/lib/pdf/signature-check/check";
 import { OUTCOME_LABEL } from "@/lib/pdf/signature-check/copy";
 import { BOARD_PAGE_LIMIT_SENTENCE } from "@/lib/pdf/pdfjs-board-limit";
 import { getRunnerKind } from "@/lib/pdf/registry";
-import { RUNNER_FILE_CEILINGS } from "@/lib/tools/file-ceilings";
+import {
+  type FileRunnerKind,
+  RUNNER_FILE_CEILINGS,
+} from "@/lib/tools/file-ceilings";
 
 /*
  * What the tool says about each signed fixture, made with openssl, pypdf and
@@ -12,7 +15,10 @@ import { RUNNER_FILE_CEILINGS } from "@/lib/tools/file-ceilings";
  * signature is valid or that a person signed: `signature-check/copy.ts`.
  */
 const ceilingMb = Math.round(
-  RUNNER_FILE_CEILINGS[getRunnerKind("verify-pdf-signatures")!] / (1024 * 1024),
+  RUNNER_FILE_CEILINGS[
+    getRunnerKind("verify-pdf-signatures") as FileRunnerKind
+  ] /
+    (1024 * 1024),
 );
 
 const content: ToolContent = {

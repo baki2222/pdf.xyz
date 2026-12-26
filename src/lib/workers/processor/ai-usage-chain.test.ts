@@ -27,6 +27,7 @@ import { describe, expect, it } from "vitest";
 import type { ExtractedPdfText } from "@/lib/pdf/text";
 import { sanitizeJobResults } from "@/lib/jobs/results";
 import { createAnthropicProvider } from "../ai/anthropic";
+import { createOpenAiProvider } from "../ai/openai";
 import type { AiProvider } from "../ai/provider";
 import type { ProcessorInput } from "./types";
 import { createTranslateProcessor } from "./translate";
@@ -199,6 +200,128 @@ describe("provider token usage reaches the job record", () => {
       ).toBeUndefined();
     },
   );
+});
+
+/**
+ * Audit ai-extract#6 (2026-12-26): both adapters used to end this failure with
+ * "Try a shorter document or a briefer output" for every tool. An extraction's
+ * answer grows with its fields and rows, a chat answer with its question, so
+ * a shorter document helps neither. The adapters now give no advice, and each
+ * tool says what helps there.
+ */
+describe("an answer cut at the output limit says what helps in THAT tool", () => {
+  const HELPS: Record<string, RegExp> = {
+    "translate-pdf": /translate fewer pages at a time/,
+    "summarize-pdf": /Try \w+ length, or split the PDF/,
+    "ai-extract": /fewer fields in your prompt.*fewer rows/,
+    "chat-with-pdf": /shorter answer, or ask about one part/,
+  };
+  const cutOff = {
+    anthropic: () =>
+      createAnthropicProvider(
+        { model: "m", apiKey: "test-key", timeoutMs: 1_000 },
+        {
+          fetch: (async () =>
+            Response.json({
+              content: [{ type: "text", text: "half" }],
+              stop_reason: "max_tokens",
+            })) as unknown as typeof fetch,
+        },
+      ),
+    openai: () =>
+      createOpenAiProvider(
+        { model: "m", apiKey: "test-key", timeoutMs: 1_000 },
+        {
+          fetch: (async () =>
+            Response.json({
+              choices: [
+                { finish_reason: "length", message: { content: "half" } },
+              ],
+            })) as unknown as typeof fetch,
+        },
+      ),
+  };
+
+  it("covers every tool that has a chain here (health)", () => {
+    expect(Object.keys(HELPS).sort()).toEqual(TOOLS.map((t) => t.name).sort());
+  });
+
+  describe.each(Object.entries(cutOff))("on %s", (_, make) => {
+    it("the adapter itself advises nothing", async () => {
+      const result = await make().complete({
+        messages: [{ role: "user", content: "x" }],
+        maxOutputTokens: 10,
+      });
+      expect(result).toMatchObject({ ok: false, kind: "incomplete_output" });
+      if (!result.ok) expect(result.message).not.toMatch(/\btry\b/i);
+    });
+
+    it.each(TOOLS.map((t) => [t.name, t] as const))(
+      "%s",
+      async (name, tool) => {
+        const result = await tool
+          .make(make())
+          .process({ ...tool.input, inputs: [file] } as ProcessorInput);
+        expect(result.ok).toBe(false);
+        if (result.ok) return;
+        expect(result.error.message).toMatch(/output limit/);
+        expect(result.error.message).toMatch(HELPS[name]!);
+        expect(result.error.message).not.toMatch(
+          /briefer output|shorter document/i,
+        );
+        expect(result.error.retryable).toBe(false);
+      },
+    );
+  });
+
+  const messageFor = async (
+    processor: ReturnType<(typeof TOOLS)[number]["make"]>,
+    tool: string,
+    options: unknown,
+  ) => {
+    const result = await processor.process({
+      tool,
+      options,
+      inputs: [file],
+    } as unknown as ProcessorInput);
+    return result.ok ? "" : result.error.message;
+  };
+
+  it("AI Extract does not tell a one-field schema to remove fields", async () => {
+    const run = (names: string[]) =>
+      messageFor(
+        createAiExtractProcessor({ extract, provider: cutOff.openai() }),
+        "ai-extract",
+        { mode: "schema", schema: names.map((name) => ({ name })) },
+      );
+    expect(await run(["total", "rows"])).toMatch(
+      /Remove the fields you do not need.*fewer rows/,
+    );
+    const one = await run(["rows"]);
+    expect(one).toMatch(/If the field lists many rows, split the PDF/);
+    expect(one).not.toMatch(/Remove/);
+  });
+
+  it("Translate does not advise fewer pages when one page was the whole call", async () => {
+    const message = await messageFor(
+      createTranslateProcessor({
+        extract: async () => ({
+          pageCount: 1,
+          pages: [
+            { pageNumber: 1, text: SOURCE, characterCount: SOURCE.length },
+          ],
+          text: SOURCE,
+          characterCount: SOURCE.length,
+          hasText: true,
+        }),
+        provider: cutOff.openai(),
+      }),
+      "translate-pdf",
+      { targetLanguage: "fr" },
+    );
+    expect(message).toMatch(/Page 1 is too long for one run on its own/);
+    expect(message).not.toMatch(/fewer pages/);
+  });
 });
 
 /**

@@ -60,6 +60,7 @@ import {
   CAPABILITY_DESCRIPTORS,
   capabilityForMode,
 } from "@/lib/jobs/capabilities";
+import { jobToolOf } from "@/lib/jobs/page-job-tool";
 import { createProcessorRegistry } from "@/lib/workers/processor";
 import type { ToolCapability } from "@/lib/jobs/types";
 
@@ -135,7 +136,7 @@ function processorClaimedSlugs(): Set<string> {
 function implementedSlugs(): string[] {
   const claimed = processorClaimedSlugs();
   return getAllToolSlugs().filter(
-    (slug) => isToolSupported(slug) || claimed.has(slug),
+    (slug) => isToolSupported(slug) || claimed.has(jobToolOf(slug)),
   );
 }
 

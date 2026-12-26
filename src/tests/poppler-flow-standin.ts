@@ -19,7 +19,12 @@
  * The GROUPING is simpler than poppler's: a text item joins the line before
  * it when it shares its baseline and follows it; a line joins the block
  * above it when it is the same size, starts at the same left edge, and sits
- * within a line's gap of it. One flow per page. That is enough for the
+ * closer than 1.5 times the letter size under it (until later on 2026-12-26:
+ * 1.8 times, so no test saw that every line of a text set wider is a block of
+ * its own, and the reader's start-up proof was true here and false in the
+ * image), also when a line of another column stands between
+ * the two (since 2026-12-26; until then each line of two columns side by side
+ * was a block). One flow per page. That is enough for the
  * picture-order tests it serves, which ask where a picture lands among
  * paragraphs, not how poppler cuts a hard page into blocks — `flow.test.ts`
  * holds the paragraph rules to poppler's REAL output (`poppler-samples.ts`).
@@ -54,6 +59,13 @@ import {
   loadNodePdfjs,
   nodePdfjsAssetDirs,
 } from "@/lib/workers/pdf-office-export/pdfjs-node";
+
+/**
+ * Lines of one block are at most this many letter sizes apart, baseline to
+ * baseline (`maxLineSpacingDelta` in poppler's TextOutputDev.cc is 1.5; at
+ * exactly 1.5 the real one goes either way, with the rounding of the file).
+ */
+const BLOCK_PITCH = 1.5;
 
 type Matrix = number[];
 const apply = (m: Matrix, x: number, y: number): [number, number] => [
@@ -210,20 +222,32 @@ export async function popplerFlowStandIn(
         }
       }
       const blocks: FlowBlock[] = [];
-      let last: (typeof lines)[number] | null = null;
+      // The last line of each block still being filled, the newest first.
+      let open: { last: (typeof lines)[number]; block: FlowBlock }[] = [];
       for (const line of [...lines]
         .filter((l) => l.words.length)
         .sort((a, b) => a.yMin - b.yMin || a.xMin - b.xMin)) {
         const height = line.yMax - line.yMin;
-        const joins =
-          last !== null &&
-          Math.abs(last.size - line.size) < 0.5 &&
-          Math.abs(last.xMin - line.xMin) < 2 * line.size &&
-          line.yMin - last.yMax >= -0.5 * height &&
-          line.yMin - last.yMax < 0.8 * height;
-        if (joins) blocks[blocks.length - 1]!.lines.push(line);
-        else blocks.push({ flow: 0, lines: [line] });
-        last = line;
+        const under = open.find(
+          ({ last }) =>
+            Math.abs(last.size - line.size) < 0.5 &&
+            Math.abs(last.xMin - line.xMin) < 2 * line.size &&
+            line.yMin - last.yMax >= -0.5 * height &&
+            line.baseline - last.baseline < BLOCK_PITCH * line.size,
+        );
+        if (under) {
+          under.block.lines.push(line);
+          under.last = line;
+          continue;
+        }
+        const block: FlowBlock = { flow: 0, lines: [line] };
+        blocks.push(block);
+        open = [
+          { last: line, block },
+          ...open.filter(
+            (o) => line.baseline - o.last.baseline < BLOCK_PITCH * line.size,
+          ),
+        ];
       }
       for (const line of turned) blocks.push({ flow: 0, lines: [line] });
       pages.push({ pageNumber: n, blocks });
