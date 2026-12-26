@@ -190,6 +190,7 @@ function capabilitiesOf(value: unknown): HeartbeatCapabilities {
     docxTextTables: boolOf(src.docxTextTables),
     docxTextTablesLoose: boolOf(src.docxTextTablesLoose),
     docxParagraphLayout: boolOf(src.docxParagraphLayout),
+    docxReadingOrder: boolOf(src.docxReadingOrder),
     isolatedReading: boolOf(src.isolatedReading),
     isolatedEditing: boolOf(src.isolatedEditing),
     epubAnchorLinks: boolOf(src.epubAnchorLinks),
@@ -205,6 +206,7 @@ function capabilitiesOf(value: unknown): HeartbeatCapabilities {
     htmlAdBlock: boolOf(src.htmlAdBlock),
     protectLowPrint: boolOf(src.protectLowPrint),
     htmlPrintWait: boolOf(src.htmlPrintWait),
+    bankStatement: boolOf(src.bankStatement),
   };
 }
 
@@ -320,6 +322,7 @@ export function serializeHeartbeat(hb: WorkerHeartbeat): string {
       docxTextTables: hb.capabilities.docxTextTables,
       docxTextTablesLoose: hb.capabilities.docxTextTablesLoose,
       docxParagraphLayout: hb.capabilities.docxParagraphLayout,
+      docxReadingOrder: hb.capabilities.docxReadingOrder,
       isolatedReading: hb.capabilities.isolatedReading,
       isolatedEditing: hb.capabilities.isolatedEditing,
       epubAnchorLinks: hb.capabilities.epubAnchorLinks,
@@ -335,6 +338,7 @@ export function serializeHeartbeat(hb: WorkerHeartbeat): string {
       htmlAdBlock: hb.capabilities.htmlAdBlock,
       protectLowPrint: hb.capabilities.protectLowPrint,
       htmlPrintWait: hb.capabilities.htmlPrintWait,
+      bankStatement: hb.capabilities.bankStatement,
     },
     ...(hb.pending?.length ? { pending: hb.pending } : {}),
     ...(hb.failed?.length ? { failed: hb.failed } : {}),

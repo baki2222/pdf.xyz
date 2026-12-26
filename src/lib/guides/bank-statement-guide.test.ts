@@ -614,6 +614,36 @@ const CLAIMS: readonly Claim[] = [
       ...tablesMismatches(combined.tables, [STATEMENT_COMBINED_TABLE]),
     ],
   },
+  {
+    // Added 2026-12-26, with the page. The same capture through the setting
+    // that page sends; a wrong figure in the last row must be named.
+    id: "Bank Statement to Excel adds up the payments against the printed balance",
+    states:
+      /\badds up the payments\b[^.]*\bnames the rows that do not match the balance\b/i,
+    holds: async () => {
+      const found = async (edit: (text: string) => string) => {
+        const layout = parseBboxLayout(edit(IMAGE_BANK_STATEMENT_2P_BBOX));
+        const run = await runTableExtract(
+          await bankStatementTwoPagePdf(),
+          { extractLayout: async () => layout },
+          undefined,
+          { combine: false, statement: true },
+        );
+        return run.ok ? run.findings.statement : undefined;
+      };
+      const right = await found((text) => text);
+      const last = STATEMENT_AMOUNTS.at(-1)!;
+      const wrong = await found((text) => text.replace(last, "1.11"));
+      return [
+        ...(right?.balanceChecked && right.balanceWrong === 0
+          ? []
+          : [`the statement gives ${JSON.stringify(right)}`]),
+        ...(wrong && wrong.balanceWrong > 0
+          ? []
+          : [`a changed figure gives ${JSON.stringify(wrong)}`]),
+      ];
+    },
+  },
 ];
 
 /**

@@ -169,6 +169,8 @@ import {
   MARKDOWN_BLOCK_KINDS,
   type MarkdownBlockKind,
 } from "@/lib/pdf/markdown-blocks";
+import { SIGNATURE_MAX_EDGE } from "@/lib/pdf/signature-image";
+import { SIGNATURE_INKS } from "@/lib/pdf/editor/signature-ink";
 import { HEADING_SIZE_RATIO } from "@/lib/pdf/pdf-to-markdown";
 import { PDF_LINK_SCHEMES } from "@/lib/pdf/markdown-runs";
 import {
@@ -970,6 +972,16 @@ const FACTS: Record<string, readonly ToolFact[]> = {
         "Whether the person is real, whether the issuer is to be trusted, and whether the certificate was cancelled.",
     },
   ],
+  "signature-maker": [
+    {
+      label: "Picture size",
+      value: `Cropped to the ink, up to ${SIGNATURE_MAX_EDGE.toLocaleString("en-US")} pixels on its longer side. A small drawing or photo gives a smaller picture: it is never enlarged.`,
+    },
+    {
+      label: "Ink colours",
+      value: `${SIGNATURE_INKS.map((ink) => ink.label).join(", ")}, for a drawn or typed signature. A photo keeps the ink it has.`,
+    },
+  ],
   "compress-pdf": [
     {
       // Was "Two paths": a count with no list behind it. The value names both.
@@ -1059,11 +1071,18 @@ export interface ToolFaqEntry {
  * directions, and a runner that reaches an unclassified fetch fails loudly.
  */
 export type MidRunFetch =
-  "drawing-font" | "image-decoder" | "picture-decoder" | "character-map";
+  | "drawing-font"
+  | "handwriting-font"
+  | "image-decoder"
+  | "picture-decoder"
+  | "character-map";
 
 export const MID_RUN_FETCH_SENTENCE: Readonly<Record<MidRunFetch, string>> = {
   "drawing-font":
     "Drawing text in a script outside the Western European alphabet downloads a matching font from our site the first time it is needed, and that step needs a connection.",
+  // Signature Maker (2026-12-26): it draws a typed name and no other text.
+  "handwriting-font":
+    "Typing a name downloads the handwriting fonts from our site the first time they are needed, and that step needs a connection.",
   "image-decoder":
     "Rendering a page that holds a JPEG 2000 or JBIG2 image, as scanned documents often do, downloads an image decoder from our site the first time it is needed, and that step needs a connection.",
   // The same decoders for a tool that renders no page (2026-12-23).
@@ -1154,6 +1173,8 @@ export const RUNNER_MID_RUN_FETCHES: Readonly<
   view: ["image-decoder", "character-map"],
   // pdf.js opens the file and draws no page of it.
   "verify-signatures": [],
+  // The panel's own fonts and nothing else: no page is drawn.
+  "signature-maker": ["handwriting-font"],
 };
 
 /** The document-dependent fetches the tool behind `slug` can make mid-run. */
@@ -2273,6 +2294,13 @@ function workerFaq(tool: Tool): ToolFaqEntry[] {
           // through OCR PDF first, then extract from the result." — true until
           // the panel could run OCR in the same job.
           answer: `Yes, with “${WORD_OCR_LABEL}” turned on. On its own a scanned page is a picture with no selectable text, so the job stops and says so rather than guessing. With the switch on, our server runs ${toolName("ocr-pdf")}'s engine first, in the languages you pick, and looks for tables in the recognised text in the same job. Check the figures against the scan, since recognition can misread them.`,
+        },
+      ];
+    case "bank-statement-to-excel":
+      return [
+        {
+          question: `Can ${tool.name} read a scanned PDF?`,
+          answer: `Yes, with “${WORD_OCR_LABEL}” turned on. A scan is a picture with no text, so without it the job stops and says so. Check every amount against the scan, since recognition can misread one.`,
         },
       ];
     case "summarize-pdf":

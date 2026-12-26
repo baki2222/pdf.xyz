@@ -4283,6 +4283,8 @@ describe("PDF to Word: the sentences about places", () => {
     "indentation is not kept": /\bindentation\b[^.;]{0,30}\bnot kept\b/i,
     "without the layout": /\bwithout the original[’']s layout\b/i,
     "not its layout": /\bnot its layout\b/i,
+    "the ends of a line come apart": /\bcan come out as two lines\b/i,
+    "an address is joined": /\ban address, can be joined\b/i,
   };
   const CLAIMS_PLACES: Record<string, RegExp> = {
     "keeps its place": /\bparagraph keeps its place\b/i,
@@ -4298,6 +4300,8 @@ describe("PDF to Word: the sentences about places", () => {
     "Partly. It holds the PDF's words and pictures and each word's bold, italics, size and colour where they can be matched, in standard Office fonts, not its layout.",
     "The page layout is not recreated, words are set in standard Office fonts.",
     "Layout is not kept; for a scan, tick “Recognise text in scans (OCR)”.",
+    // Until later the same day (heartbeat `docxReadingOrder`).
+    "The two ends of one line, such as a job title and its dates, can come out as two lines, and short lines under each other, such as an address, can be joined and broken at other words.",
   ];
   /** Served since; whole sentences, each found on a surface below. */
   const HONEST = [
@@ -4309,7 +4313,11 @@ describe("PDF to Word: the sentences about places", () => {
     // after the other, each at its own distance from the edge."; running text
     // takes the whole width.
     "Columns of running text printed side by side come one after the other, each over the full width of the text; a short block beside another, such as the right half of a letterhead, keeps its distance from the edge.",
-    "The two ends of one line, such as a job title and its dates, can come out as two lines, and short lines under each other, such as an address, can be joined and broken at other words.",
+    "What stands beside the first line of a paragraph, such as a clause's number, a form's label or the dates of a job, stays on that line, and the lines of an address or a verse stay apart, wherever our reader can measure that they belong so.",
+    "Short lines can still be joined, for example where one of them has more than four words or starts in a small letter, in a script without capitals, or on a page without running text, and a paragraph that runs on in the next column comes out as two.",
+    "The lines of one paragraph are joined in 1.5 and double line spacing too.",
+    "Text in such spacing that is all in capitals, or whose lines are numbered in the margin, as in some court papers, can still come out in pieces.",
+    "An indent, a wider space or a short last line tells our reader where a paragraph ends; where a page shows none of these, two paragraphs can come out as one.",
     "Paragraphs start at the left margin instead on a page whose text was recognised by OCR, on a page where our reader cannot match most of the words, such as one of turned text, on a page of another size than the first, in a PDF whose first page is landscape or larger than Word allows, and in Arabic or Hebrew.",
   ];
   const denies = (t: string) =>
@@ -4364,6 +4372,133 @@ describe("PDF to Word: the sentences about places", () => {
         sentences.some((s) => s.includes(honest)),
         `not served: ${honest}`,
       ).toBe(true);
+  }, 60_000);
+
+  it("what stands on one line stays on it, and what is still joined or cut is", async () => {
+    const { docxReadingOrderProbePdf, docxReadingOrderProblem } =
+      await import("../workers/pdf-office-export/reading-order-probe");
+    const run = await runPdfOfficeExport(
+      PDF_TO_WORD_TOOL,
+      await docxReadingOrderProbePdf(),
+      { extractFlow: flowStandIn, scanPages: scanPdfPages },
+    );
+    if (!run.ok) throw new Error(run.message);
+    const problem = await docxReadingOrderProblem(run.output);
+    // The probe's last page is an essay in double spacing.
+    for (const claim of [/\ba clause's number\b/, /\bdouble line spacing\b/])
+      expect(
+        (await served()).some((s) => claim.test(s)),
+        `${claim}`,
+      ).toBe(problem === null);
+
+    const { flowText } = await import("../workers/pdf-text/flow");
+    const { capturedPage, capturedPages } =
+      await import("@/tests/captured-pages");
+    const read = (blocks: string[][]) =>
+      flowText(capturedPage({ blocks })).pages[0]!.paragraphs.map((p) =>
+        p.join("\t"),
+      );
+    // No running text on the page.
+    const address = [
+      "60 70|60 85 Karim|88 113 Ahmed",
+      "74 84|60 70 44|73 93 Lake|96 126 Street",
+    ];
+    expect(read([address])).toEqual(["Karim Ahmed 44 Lake Street"]);
+    // Above running text: an address stays apart, one with a longer line, a
+    // list in small letters and lines in a script without capitals do not.
+    const line = (x: number, y: number, words: string) => {
+      let at = x;
+      return `${y} ${y + 10}|${words
+        .split(" ")
+        .map((w) => {
+          const from = at;
+          at += w.length * 5 + 3;
+          return `${from} ${at - 3} ${w}`;
+        })
+        .join("|")}`;
+    };
+    const at = (x: number, y: number, lines: string[]) =>
+      lines.map((l, i) => line(x, y + i * 14, l));
+    const running = [
+      "the ferry leaves the harbour every morning at seven and comes back",
+      "at noon when the tide is low, so that the market can open in the",
+      "yard behind the school and the boats can be washed on the stones",
+      "of the pier before it is evening.",
+    ];
+    const above = (lines: string[]) =>
+      read([at(60, 60, lines), at(60, 160, running)]).length - 1;
+    expect(above(["Karim Ahmed", "44 Lake Street", "Port Ellen"])).toBe(3);
+    for (const joined of [
+      [
+        "Harbour Joinery Limited",
+        "Suite 400, 1200 Harbour Avenue West",
+        "Port Ellen PA42 7AB",
+      ],
+      [
+        "Karim Ahmed",
+        "tel. 031 555 0134",
+        "karim@lake.example",
+        "www.lake.example",
+      ],
+      ["two hinges", "a brush", "one tin of paint"],
+      ["রহিমা খাতুন", "লেক রোড", "চট্টগ্রাম শহর"],
+    ])
+      expect(above(joined), joined[0]).toBe(1);
+    // Two paragraphs, the first one's last line full: with a wider space
+    // between them they are two, with nothing between them one.
+    const full = [
+      ...running.slice(0, 2),
+      "yard behind the school and all the boats lie on the stones.",
+    ];
+    const next = running.map((l, i) => (i === 0 ? l.replace("the", "The") : l));
+    const both = (space: number) =>
+      read([[...at(60, 60, full), ...at(60, 102 + space, next)]]);
+    expect(both(10)).toHaveLength(2);
+    expect(both(0)).toHaveLength(1);
+    // In double spacing: whole, and line by line in capitals or beside
+    // numbers.
+    const wide = (lines: readonly string[]) =>
+      read(lines.map((l, i) => at(60, 60 + 24 * i, [l])));
+    expect(wide(running)).toHaveLength(1);
+    expect(wide(running.map((l) => l.toUpperCase()))).toHaveLength(
+      running.length,
+    );
+    const numbered = running.flatMap((l, i) => [
+      at(40, 60 + 24 * i, [`${i + 1}`]),
+      at(72, 60 + 24 * i, [l]),
+    ]);
+    expect(read(numbered)).toHaveLength(running.length);
+    // A job's dates past the end of its text, each a block of its own.
+    const job = (i: number) => [
+      at(60, 160 + i * 80, [`Teacher at school ${i}`, ...running.slice(1, 3)]),
+      at(480, 160 + i * 80, [`201${i} to 201${i + 2}`]),
+    ];
+    expect(read([0, 1].flatMap(job))).toEqual(
+      [0, 1].flatMap((i) => [
+        `Teacher at school ${i}\t201${i} to 201${i + 2}`,
+        running.slice(1, 3).join(" "),
+      ]),
+    );
+    // A verse, and the same one in small letters.
+    const { poem } = capturedPages().live;
+    const small = poem!.blocks.map((b) => b.map((line) => line.toLowerCase()));
+    expect(read(poem!.blocks).length).toBe(poem!.paragraphs.length);
+    expect(read(small).length).toBeLessThan(poem!.paragraphs.length / 2);
+    // A paragraph that runs on in the next column.
+    const left = [
+      "the ferry leaves the harbour every morning at",
+      "seven and comes back at noon when the tide is",
+      "low, so that the market can open in the yard",
+    ];
+    const right = [
+      "behind the school and the boats can be washed",
+      "on the stones of the pier before it is evening",
+      "and the men go home to eat with the children.",
+    ];
+    expect(read([at(60, 60, left), at(330, 60, right)])).toEqual([
+      left.join(" "),
+      right.join(" "),
+    ]);
   }, 60_000);
 
   it("what the page says is not kept is not kept: columns, OCR text, turned text, other sizes, a landscape first page, Hebrew", async () => {

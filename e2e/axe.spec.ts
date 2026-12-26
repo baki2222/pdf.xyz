@@ -502,18 +502,24 @@ test.describe("accessibility: axe after a file is loaded, and on client results"
   test("health: the post-upload set is every tool that takes a file, and the result candidates hold pdf-to-markdown", () => {
     const members = FILE_TOOLS.map((t) => t.slug).join(", ");
     expect(FILE_TOOLS.length, members).toBeGreaterThanOrEqual(50);
-    // Only URL tools are left out.
+    // Only URL tools, and the one that needs no file, are left out. Axe reads
+    // Signature Maker's panel and result in signature-maker.mobile.spec.ts.
     const left = tools.filter((t) => !FILE_TOOLS.includes(t));
     expect(
-      left.every((t) => t.accept.join() === "URL"),
+      left.every((t) => ["", "URL"].includes(t.accept.join())),
       left.map((t) => t.slug).join(", "),
     ).toBe(true);
     const candidates = CLIENT_FILE_TOOLS.map((t) => t.slug);
     expect(candidates.length, candidates.join(", ")).toBeGreaterThanOrEqual(10);
     expect(candidates).toContain("pdf-to-markdown");
-    // A second, independent count: every client tool takes a file, so the
-    // candidates are ALL of them. A filter that drops one is red here.
-    expect(candidates.length, candidates.join(", ")).toBe(CLIENT_SLUGS.size);
+    // A second, independent count: every client tool but Signature Maker
+    // (2026-12-26) takes a file, so the candidates are ALL the others. A
+    // filter that drops one is red here.
+    const fileless = [...CLIENT_SLUGS].filter((s) => !candidates.includes(s));
+    expect(fileless).toEqual(["signature-maker"]);
+    expect(candidates.length, candidates.join(", ")).toBe(
+      CLIENT_SLUGS.size - fileless.length,
+    );
     // Every pinned no-run tool is a candidate, or its pin passes over nothing.
     for (const slug of Object.keys(NEEDS_MORE_THAN_A_FILE))
       expect(candidates, slug).toContain(slug);

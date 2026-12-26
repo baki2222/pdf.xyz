@@ -66,10 +66,13 @@ export type SignatureToDownload =
       ink: string;
     };
 
-/** Save it as signature.png (or .jpg). False when there was no ink to save. */
+/**
+ * Save it as signature.png (or .jpg), and hand back the picture that was
+ * saved. Null when there was no ink to save.
+ */
 export async function downloadSignature(
   signature: SignatureToDownload,
-): Promise<boolean> {
+): Promise<ImageSignature | null> {
   const picture =
     signature.kind === "typed"
       ? await typedPicture(
@@ -79,7 +82,7 @@ export async function downloadSignature(
           signature.ink,
         )
       : signature;
-  if (!picture) return false;
+  if (!picture) return null;
   // Not `downloadBytes`: that marks the result on screen as kept, and a
   // signature is not the signed PDF.
   const url = URL.createObjectURL(
@@ -94,5 +97,5 @@ export async function downloadSignature(
   anchor.click();
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  return true;
+  return picture;
 }

@@ -24,6 +24,7 @@
  *
  * Copy: walked by `copyFiles()` (`src/lib/privacy`).
  */
+import { pagesOfJobTool } from "@/lib/jobs/page-job-tool";
 import { PDF_OPEN_PASSWORD_TOOLS } from "@/lib/jobs/pdf-open-password";
 import { MAX_REQUEST_SIGNERS } from "@/lib/jobs/request-signatures";
 import { getToolEntry } from "@/lib/tools/directory";
@@ -64,7 +65,8 @@ export const ASKED_FOR: readonly AskedFor[] = [
   // Missing until 2026-12-23, under "This is all of it": the four tools that
   // take a locked PDF's password, and OCR PDF's owner password (2026-11-17).
   entry(
-    PDF_OPEN_PASSWORD_TOOLS,
+    // By PAGE: Bank Statement to Excel sends its password in Extract Tables' job.
+    PDF_OPEN_PASSWORD_TOOLS.flatMap(pagesOfJobTool),
     "take the PDF's password, only when the file you choose needs one to open. The same paragraph covers it.",
   ),
   entry(

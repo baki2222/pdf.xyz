@@ -630,6 +630,64 @@ describe("a paragraph's place across the page", () => {
   });
 });
 
+describe("a label on the first line of its paragraph", () => {
+  /** A clause: its number at `x`, its text from `x + 30`. */
+  const clause = (
+    label: string,
+    x: number,
+    y: number,
+    words = RAGGED,
+  ): Para => [
+    [lineAt(label, x, y)],
+    words.map((w, k) => lineAt(w, x + 30, y + 14 * k)),
+  ];
+
+  it("stands where the PDF has it, and the other lines hang under the text", () => {
+    const { at, margins } = place([clause("1.", L, 100), clause("2.", L, 160)]);
+    // The margin is the number's edge, not the text's.
+    expect(margins.left).toBeCloseTo(L, 0);
+    for (const p of at)
+      expect(across(p)).toEqual({
+        left: near(30),
+        firstLine: near(-30),
+        tabs: [{ pos: near(30), kind: "left" }],
+      });
+  });
+
+  it("set in under another clause, it keeps its own distance too", () => {
+    const { at } = place([text(100), clause("(a)", L + 30, 160)]);
+    expect(across(at[1]!)).toEqual({
+      left: near(60),
+      firstLine: near(-30),
+      tabs: [{ pos: near(60), kind: "left" }],
+    });
+  });
+
+  it("NEAR MISS: a label that would run into the text gets no stop", () => {
+    const { at } = place([text(100), clause("Mooring", L, 160)]);
+    expect(across(at[1]!)).toEqual({});
+  });
+
+  it("clauses set to both edges are justified, by the lines of their text", () => {
+    const set = (label: string, y: number): Para => [
+      [lineAt(label, L, y)],
+      RAGGED.map((w, k) =>
+        lineAt(w, L + 30, y + 14 * k, k < RAGGED.length - 1 ? R : undefined),
+      ),
+    ];
+    const all = [100, 180, 260].map((y, i) => set(`${i + 1}.`, y));
+    for (const p of place(all).at) expect(p.align).toBe("both");
+    // Near miss: the same clauses, ragged.
+    const ragged = [100, 180, 260].map((y, i) => clause(`${i + 1}.`, L, y));
+    for (const p of place(ragged).at) expect(p.align).toBeUndefined();
+  });
+
+  it("the lines' own distance is the text's, not the label's one line", () => {
+    const { at } = place([text(100), clause("1.", L, 160)]);
+    expect(at[1]).toMatchObject({ line: near(14), lineRule: "atLeast" });
+  });
+});
+
 describe("the pieces of one line", () => {
   const between = (...ps: Para[]) =>
     place([text(100), ...ps, text(300)]).at.slice(1, 1 + ps.length);

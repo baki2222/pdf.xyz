@@ -290,6 +290,7 @@ describe("the advertised set and the wire contract agree", () => {
       docxTextTables: true,
       docxTextTablesLoose: true,
       docxParagraphLayout: true,
+      docxReadingOrder: true,
       isolatedReading: true,
       isolatedEditing: true,
       epubAnchorLinks: true,
@@ -305,6 +306,7 @@ describe("the advertised set and the wire contract agree", () => {
       htmlAdBlock: true,
       protectLowPrint: true,
       htmlPrintWait: true,
+      bankStatement: true,
     };
     expect(Object.keys(proven).sort()).toEqual(
       ADVERTISED_WORKER_CAPABILITIES.map((c) => c.key).sort(),

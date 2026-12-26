@@ -66,6 +66,9 @@ import type { Tool } from "./types";
  *    file away.
  */
 
+/** Every runner that opens a file: all but Signature Maker. */
+export type FileRunnerKind = Exclude<RunnerKind, "signature-maker">;
+
 /**
  * Per-runner input ceiling: the constant that runner's own file gate compares
  * against, and the one its rejection message quotes.
@@ -74,7 +77,7 @@ import type { Tool } from "./types";
  * `RUNNERS` map in `@/lib/pdf/registry`, so adding a runner without a ceiling
  * is a type error rather than a page quietly stating someone else's number.
  */
-export const RUNNER_FILE_CEILINGS: Record<RunnerKind, number> = {
+export const RUNNER_FILE_CEILINGS: Record<FileRunnerKind, number> = {
   merge: MAX_PDF_BYTES,
   split: MAX_PDF_BYTES,
   rotate: MAX_PDF_BYTES,
@@ -184,7 +187,7 @@ export const ENGINE_INPUT_CEILINGS: Readonly<
 export type ToolFileCeiling =
   | {
       readonly tier: "in-browser";
-      readonly runner: RunnerKind;
+      readonly runner: FileRunnerKind;
       readonly bytes: number;
     }
   | {
@@ -202,6 +205,10 @@ export function toolFileCeiling(tool: Tool): ToolFileCeiling {
     return { tier: "no-file-input", bytes: null };
   }
   const runner = getRunnerKind(tool.slug);
+  // Signature Maker needs no file. The photo its Upload tab takes meets no
+  // byte limit: it is decoded small, whatever its size.
+  if (runner === "signature-maker")
+    return { tier: "no-file-input", bytes: null };
   if (runner) {
     return { tier: "in-browser", runner, bytes: RUNNER_FILE_CEILINGS[runner] };
   }

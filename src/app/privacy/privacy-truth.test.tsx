@@ -75,6 +75,7 @@ import {
 } from "@/lib/workers/deploy/guardrails";
 import { PASSWORD_QUEUE_LIFETIME } from "@/lib/jobs/pdf-security";
 import { RETENTION_WINDOWS } from "@/lib/retention-windows";
+import { jobToolOf } from "@/lib/jobs/page-job-tool";
 import { PDF_OPEN_PASSWORD_TOOLS } from "@/lib/jobs/pdf-open-password";
 import { ASKED_FOR as ASKED_FOR_COPY } from "@/lib/privacy/asked-for";
 import { CSP_ALLOWS_INLINE_SCRIPTS } from "@/lib/privacy/site-security";
@@ -858,11 +859,21 @@ describe("/privacy says what each tool asks for beyond the file (rows 5, 15)", (
     // walk does not see: its tools come from the list the server reads.
     const typed = new Set([
       ...Object.values(ASKED_FOR).flatMap((t) => t.tools),
-      ...PDF_OPEN_PASSWORD_TOOLS,
+      // By page, from the catalogue: until 2026-12-26 this was the list of
+      // JOB names, which left out Bank Statement to Excel.
+      ...tools
+        .map((t) => t.slug)
+        .filter((slug) =>
+          (PDF_OPEN_PASSWORD_TOOLS as readonly string[]).includes(
+            jobToolOf(slug),
+          ),
+        ),
       ...tools
         .filter((t) => getToolInputKind(t.slug) === "url")
         .map((t) => t.slug),
     ]);
+    expect(typed.size).toBeGreaterThan(PDF_OPEN_PASSWORD_TOOLS.length);
+    expect([...typed]).toContain("bank-statement-to-excel");
     const nameOf = (slug: string) => tools.find((t) => t.slug === slug)!.name;
     // Whole names: "PDF to Word" is not found inside another tool's name.
     const listed = leads.flatMap((lead) => lead.split(/, | and /));

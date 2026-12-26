@@ -84,6 +84,7 @@ export function emptyCapabilities(): HeartbeatCapabilities {
     docxTextTables: false,
     docxTextTablesLoose: false,
     docxParagraphLayout: false,
+    docxReadingOrder: false,
     isolatedReading: false,
     isolatedEditing: false,
     epubAnchorLinks: false,
@@ -99,5 +100,6 @@ export function emptyCapabilities(): HeartbeatCapabilities {
     htmlAdBlock: false,
     protectLowPrint: false,
     htmlPrintWait: false,
+    bankStatement: false,
   };
 }

@@ -20,6 +20,7 @@ import { InToolPage } from "@/tests/in-tool-page";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { getToolBySlug } from "@/lib/tools";
+import { formatBytes } from "@/lib/utils";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { extractPdfText, type ExtractedPdfText } from "@/lib/pdf/text";
 import type { WorkerStatus } from "@/lib/workers/status";
@@ -298,6 +299,14 @@ describe("ChatWithPdfWorkerPanel — follow-up questions", () => {
       screen.getByText(/our server does not link one question to the next/i),
     ).toBeInTheDocument();
     expect(screen.queryByText(/keeps nothing/i)).toBeNull();
+    // How large that upload is (audit chat-with-pdf#7): the held file's size,
+    // as the page writes sizes. On a phone plan it is what a question costs.
+    expect(
+      screen.getByText(
+        `re-sent and re-read each time, an upload of ${formatBytes(3)} per question.`,
+        { exact: false },
+      ),
+    ).toBeInTheDocument();
   });
 
   it("keeps an unreadable answer out of context instead of guessing what the model said", async () => {

@@ -25,6 +25,7 @@ import {
 import { pdfOfficeExportDeps } from "../pdf-office-export/native";
 import { runTableExtract } from "../table-extract/engine";
 import { tableExtractDeps } from "../table-extract/native";
+import { statementProofPdf } from "../table-extract/statement-proof";
 import { isolatedPdfOfficeExportDeps, isolatedTableExtractDeps } from "./deps";
 import { ISOLATED_ENTRY, startIsolation, stopIsolation } from "./runner";
 import { comparable } from "./same-answers";
@@ -99,6 +100,33 @@ describe.runIf(POPPLER)("the same answer in a process of its own", () => {
       },
       60_000,
     );
+});
+
+describe.skipIf(!POPPLER)("Extract Tables' settings reach the child", () => {
+  // With a setting dropped on the way, both sides still make a ZIP: the
+  // control is that the two settings and none give three different files.
+  it("combine and bank statement, each on the same page", async () => {
+    const bytes = await statementProofPdf();
+    const isolated = isolatedTableExtractDeps(env);
+    const seen = new Set<string>();
+    for (const options of [{}, { combine: true }, { statement: true }]) {
+      const there = await comparable(
+        await isolated.isolated!(bytes, isolated, undefined, options),
+      );
+      expect(there).toEqual(
+        await comparable(
+          await runTableExtract(
+            bytes,
+            tableExtractDeps(env),
+            undefined,
+            options,
+          ),
+        ),
+      );
+      seen.add(JSON.stringify(there));
+    }
+    expect(seen.size).toBe(3);
+  }, 60_000);
 });
 
 describe("the limit on the upload's size is asked before a child is started", () => {

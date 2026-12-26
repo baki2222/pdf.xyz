@@ -216,6 +216,14 @@ describe("heavy libraries are not first-load on any page", () => {
 });
 
 /**
+ * Signature Maker (2026-12-26) opens no file: the signature panel IS its
+ * page, so what the panel is made of comes with it. A chunk of its own would
+ * be asked for at once by every visit, one round trip later.
+ */
+const SIGNATURE_MAKER_AT_LOAD =
+  "the page is the signature panel, and Type is its first tab";
+
+/**
  * Our own on-demand modules stay on demand.
  *
  * A library is found by a string its own code carries; our modules carry no
@@ -549,19 +557,25 @@ const OUR_LAZY: LazyLibrary[] = [
     what: "the handwriting face table and coverage",
     marker: "DancingScript_400Regular.ttf",
     why: "the editor and its export read it once a file is open; the signature panel, a placed typed signature and the export are its only readers",
-    allowedAtLoad: {},
+    allowedAtLoad: {
+      "tools/signature-maker.html": SIGNATURE_MAKER_AT_LOAD,
+    },
   },
   {
     what: "the handwriting faces on screen",
     marker: "pdfxyz-hand-",
     why: "the signature panel's previews and a placed typed signature register the faces, both inside the editor, which loads once a file is open",
-    allowedAtLoad: {},
+    allowedAtLoad: {
+      "tools/signature-maker.html": SIGNATURE_MAKER_AT_LOAD,
+    },
   },
   {
     what: "the typed signature's name normalisation",
     marker: 'normalize("NFC").replace(/\\p{Zs}/gu,',
     why: "it runs when a typed signature is built, in the signature panel or the editor, never before a file is open",
-    allowedAtLoad: {},
+    allowedAtLoad: {
+      "tools/signature-maker.html": SIGNATURE_MAKER_AT_LOAD,
+    },
   },
   // 2026-12-24: placing a picture in a PDF. It stood in `pdf-lib.ts`, which
   // every tool page loads up front to be able to fetch pdf-lib, so each of
@@ -1160,8 +1174,21 @@ describe("no tool page loads a table of every tool", () => {
  * above. The merged build's eight counted chunks read 35,918 B on this
  * machine (fresh .next, E:/pdf.xyz-worktrees/w8-verify), 212 B over the old
  * bound. The new bound leaves 55 B over this reading. Not measured on CI.
+ *
+ * RAISED on 2026-12-26, 35.13 -> 35.35 KB (35,973 -> 36,198 B), FOR THE OWNER
+ * TO CONFIRM, for one new tool: Signature Maker, by the same rows as above.
+ * The eight counted chunks read 36,140 B on this machine (fresh .next,
+ * E:/pdf.xyz-worktrees/w10-small), 167 B over the old bound. The new bound
+ * leaves 58 B over this reading. Not measured on CI.
+ *
+ * RAISED on 2026-12-26, 35.35 -> 35.54 KB (36,198 -> 36,393 B), FOR THE OWNER
+ * TO CONFIRM, for one new tool: Bank Statement to Excel, by the same rows as
+ * above. The eight counted chunks read 36,333 B on this machine (fresh .next,
+ * E:/pdf.xyz-worktrees/w10-small), after its search words were cut from five
+ * phrases to three. The new bound leaves 60 B over this reading. Not measured
+ * on CI.
  */
-const TICKET_FETCH_GZ_KB = 35.13;
+const TICKET_FETCH_GZ_KB = 35.54;
 
 describe("the ticket's on-demand fetch is bounded", () => {
   const built = existsSync(path.join(NEXT_DIR, "server", "app"));
@@ -1849,21 +1876,30 @@ describe("Extract Tables' preview is a chunk of its own", () => {
     const idOf = (f: string) => /^(\d+)[-.]/.exec(path.basename(f))?.[1];
     const preview = all.filter((f) => read(f).includes(TABLE_PREVIEW_CHUNK));
     const panel = all.filter((f) => read(f).includes(PANEL));
-    // Health: each is found, once.
-    expect(preview).toHaveLength(1);
+    // Health: each is found. The preview is in two chunks since 2026-12-26:
+    // its own, and Bank Statement to Excel's result card, which draws the
+    // same table. Both are the panel's, fetched when a result arrives.
+    const STATEMENT = "We added up the payments";
+    expect(
+      preview.map((f) => read(f).includes(STATEMENT)).sort(),
+      preview.map((f) => path.basename(f)).join(", "),
+    ).toEqual([false, true]);
     expect(panel).toHaveLength(1);
-    expect(path.resolve(preview[0]!)).not.toBe(path.resolve(panel[0]!));
+    expect(read(panel[0]!).includes(STATEMENT)).toBe(false);
     expect(read(panel[0]!).includes(JSZIP)).toBe(false);
     // Positive control for the JSZip marker: some chunk carries it.
     expect(all.some((f) => read(f).includes(JSZIP))).toBe(true);
-    const id = idOf(preview[0]!)!;
-    expect(id).toBeTruthy();
-    const importers = all.filter((f) =>
-      loadersOf([f]).some((ids) => ids.includes(id)),
-    );
-    expect(importers.map((f) => path.basename(f))).toEqual([
-      path.basename(panel[0]!),
-    ]);
+    for (const chunk of preview) {
+      expect(path.resolve(chunk)).not.toBe(path.resolve(panel[0]!));
+      const id = idOf(chunk)!;
+      expect(id).toBeTruthy();
+      const importers = all.filter((f) =>
+        loadersOf([f]).some((ids) => ids.includes(id)),
+      );
+      expect(importers.map((f) => path.basename(f))).toEqual([
+        path.basename(panel[0]!),
+      ]);
+    }
   });
 });
 

@@ -338,9 +338,11 @@ describe("a tool page's first load carries its own panel, and no other tool's", 
     const without = runnerPages
       .filter((p) => !read(path.join(APP_DIR, p.html)).includes('type="file"'))
       .map((p) => p.html);
-    expect(without, "runner pages with no server-rendered file input").toEqual(
-      [],
-    );
+    // Signature Maker (2026-12-26) opens no file: it starts on a name field,
+    // and its photo picker is on the third tab.
+    expect(without, "runner pages with no server-rendered file input").toEqual([
+      "tools/signature-maker.html",
+    ]);
   });
 });
 

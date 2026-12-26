@@ -137,16 +137,19 @@ const within = (xs: readonly number[]) => xs.filter((x) => x <= 3).length;
 /**
  * For each page made for this: its starts, how many were within 3 points of
  * the PDF's until 2026-12-26, and how many are. The letter's sender is three
- * lines poppler's order joins into one; the book's odd pages have their own
- * margin, 20 points further in, which a Word section has only once.
+ * lines, each a paragraph (until later that day they were joined into one,
+ * and the letter had 8 starts, 7 of them right); the book's odd pages have their own
+ * margin, 20 points further in, which a Word section has only once. (It had 12
+ * starts until later that day: on each odd page a paragraph told from the one
+ * above it by its indent alone was joined to it.)
  */
 const PLACED: Record<string, [starts: number, before: number, now: number]> = {
-  letter: [8, 6, 7],
+  letter: [10, 6, 10],
   invoice: [8, 0, 8],
   cv: [14, 0, 14],
   form: [12, 6, 12],
   report: [18, 0, 18],
-  book: [12, 0, 5],
+  book: [14, 0, 5],
   turned: [5, 3, 5],
   bengali: [4, 2, 4],
 };
@@ -189,7 +192,7 @@ describe("a paragraph starts in Word where the PDF has it", () => {
       (await word(pdf)).structure.blocks.filter(
         (b) => b.kind === "p" && b.jc === "both",
       ).length;
-    expect(await sides(await fixture("book"))).toBe(11);
+    expect(await sides(await fixture("book"))).toBe(13);
     expect(await sides(await fixture("letter"))).toBe(0);
   }, 60_000);
 
@@ -297,7 +300,7 @@ describe("pages that came out badly in Word in the first drafts (2026-12-26)", (
   it("a justified note in the margin is not squeezed", async () => {
     const pdf = await PLACEMENT_TRAPS.marginNote!();
     // poppler gives the note as one paragraph, before the text beside it; the
-    // stand-in reads across the page, so its lines are put together here.
+    // stand-in reads across the page, so its parts are put together here.
     const flow = await flowStandIn(pdf);
     let notes = 0;
     const pages = flow.pages.map((page) => {
@@ -306,7 +309,7 @@ describe("pages that came out badly in Word in the first drafts (2026-12-26)", (
       const lines = at.filter(isNote);
       if (lines.length === 0) return page;
       notes += 1;
-      expect(lines.length).toBeGreaterThan(2);
+      expect(lines.length).toBeGreaterThan(0);
       const order = at.filter((i) => !isNote(i));
       const boxes = lines.map((i) => page.boxes![i]!);
       return {

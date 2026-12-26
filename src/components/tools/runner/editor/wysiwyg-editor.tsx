@@ -2924,7 +2924,7 @@ export function WysiwygEditor({
         )}
 
         <div className="grid gap-3 lg:grid-cols-[9rem_minmax(0,1fr)_15rem]">
-          <div className="hidden h-[min(76vh,1100px)] min-h-[420px] lg:block">
+          <div className="hidden sm:h-[min(76vh,1100px)] sm:min-h-[420px] lg:block">
             {ready && wide && (
               <ThumbnailRail
                 doc={doc}
@@ -3394,7 +3394,7 @@ function PageSheet({
         tool === "edittext"
           ? undefined
           : placing
-            ? "cursor-crosshair [touch-action:none]"
+            ? "cursor-crosshair touch-none"
             : "cursor-default",
       )}
       style={{
@@ -3485,7 +3485,7 @@ function PageSheet({
                 onFocus={() => onFocusObject(obj.id)}
                 onDoubleClick={() => onDoubleClickObject(obj)}
                 className={cn(
-                  "[touch-action:none] outline-none",
+                  "touch-none outline-none",
                   tool === "select" ? "cursor-move" : undefined,
                 )}
                 // A link's frame lies over its own words: with Edit text on, the

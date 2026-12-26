@@ -1,0 +1,744 @@
+{
+  "word-onehalf-indent": {
+    "size": 12,
+    "blocks": [
+      ["72.49 85.77|72.02 97.36 Mina|100.36 123.38 Berg"],
+      ["93.13 106.41|72.02 117.26 Professor|120.26 143.51 Dahl"],
+      ["113.89 127.17|72.02 108.05 History|111.05 129.01 101"],
+      ["134.53 147.81|72.02 84.02 12|87.02 118.22 March|121.22 145.22 2026"],
+      [
+        "155.29 168.57|238.85 257.51 The|260.45 300.43 Harbour|302.68 323.34 And|326.19 344.85 The|347.79 373.21 Road"
+      ],
+      [
+        "175.93 189.21|108.02 126.68 The|129.62 152.92 ferry|155.92 185.86 leaves|188.86 203.53 the|206.53 243.97 harbour|246.97 273.49 every|276.49 317.22 morning|320.22 328.88 at|331.88 359.23 seven|362.23 379.51 and|382.51 413.12 comes|416.12 438.78 back|441.78 450.39 at|453.39 480.52 noon,|483.52 509.44 when|512.44 527.11 the"
+      ],
+      [
+        "196.69 209.97|72.02 90.06 tide|93.01 101.02 is|104.02 112.68 at|115.68 127.04 its|130.04 161.35 lowest|164.35 181.68 and|184.68 199.34 the|202.31 227.59 boats|230.59 247.19 can|250.19 261.62 be|264.58 300.56 washed|303.56 315.56 on|318.67 333.34 the|336.34 366.3 stones|369.3 379.3 of|382.3 396.96 the|399.91 421.03 pier,|424.14 434.09 as|437.09 457.75 they|460.75 483.35 have|486.3 508.97 been|511.97 525.96 for"
+      ],
+      [
+        "217.33 230.61|72.02 102.68 longer|105.62 126.29 than|129.29 170.54 anybody|173.54 185.54 on|188.54 203.34 the|206.29 234.96 island|237.96 254.52 can|257.52 308.51 remember.|311.39 340.72 Those|343.67 364.33 who|367.33 389.36 miss|392.36 399.04 it|402.08 422.68 wait|425.71 439.79 for|442.79 457.45 the|460.39 481.01 next|484.01 503.59 day,|506.59 516.59 or|519.59 535.5 ask"
+      ],
+      [
+        "238.12 251.4|72.02 89.35 one|92.3 102.3 of|105.3 119.96 the|122.9 173.89 fishermen."
+      ],
+      [
+        "258.76 272.04|108.02 146.68 Nobody|149.68 161.68 on|164.68 179.35 the|182.3 210.97 island|213.97 239.38 owns|242.38 247.71 a|250.68 267.72 car,|270.82 288.1 and|291.1 305.77 the|308.77 342.72 narrow|345.8 367.15 road|370.15 393.4 from|396.4 411.1 the|414.06 432.72 pier|435.66 444.99 to|447.99 462.69 the|465.64 498.45 village|501.38 509.38 is"
+      ],
+      [
+        "279.52 292.8|72.02 106.61 walked|109.61 121.61 by|124.61 136.54 all|139.57 160.24 who|163.24 181.24 live|184.24 211.2 there,|214.2 235.54 with|238.54 243.86 a|246.95 264.84 cart|267.84 281.89 for|284.89 328.91 whatever|331.91 339.91 is|342.91 358.25 too|361.25 389.83 heavy|392.83 402.17 to|405.17 432.06 carry,|435.17 452.45 and|455.45 476.78 with|479.78 485.11 a|488.11 512.06 lamp"
+      ],
+      [
+        "300.16 313.44|72.02 97.94 when|100.94 115.61 the|118.61 161.26 evenings|164.28 178.88 are|181.8 206.29 dark."
+      ],
+      [
+        "320.92 334.2|108.02 126.68 The|129.62 156.28 paper|159.28 167.29 is|170.29 204.24 printed|207.24 219.24 on|222.24 236.9 the|239.9 287.5 mainland."
+      ],
+      [
+        "341.56 354.84|108.02 146.68 Nobody|149.68 161.68 on|164.68 179.35 the|182.3 210.97 island|213.97 239.38 owns|242.38 247.71 a|250.68 267.72 car,|270.82 288.1 and|291.1 305.77 the|308.77 342.72 narrow|345.8 367.15 road|370.15 393.4 from|396.4 411.1 the|414.06 432.72 pier|435.66 444.99 to|447.99 462.69 the|465.64 498.45 village|501.38 509.38 is"
+      ],
+      [
+        "362.32 375.6|72.02 106.61 walked|109.61 121.61 by|124.61 136.54 all|139.57 160.24 who|163.24 181.24 live|184.24 211.2 there,|214.2 235.54 with|238.54 243.86 a|246.95 264.84 cart|267.84 281.89 for|284.89 328.91 whatever|331.91 339.91 is|342.91 358.25 too|361.25 389.83 heavy|392.83 402.17 to|405.17 432.06 carry,|435.17 452.45 and|455.45 476.78 with|479.78 485.11 a|488.11 512.06 lamp"
+      ],
+      [
+        "382.96 396.24|72.02 97.94 when|100.94 115.61 the|118.61 161.26 evenings|164.28 178.88 are|181.8 206.29 dark."
+      ],
+      [
+        "403.74 417.02|72.02 100.73 What|103.45 123.52 The|126.47 153.8 Road|156.8 166.16 Is|169.16 187.82 For"
+      ],
+      [
+        "424.38 437.66|108.02 126.68 The|129.62 152.92 ferry|155.92 185.86 leaves|188.86 203.53 the|206.53 243.97 harbour|246.97 273.49 every|276.49 317.22 morning|320.22 328.88 at|331.88 359.23 seven|362.23 379.51 and|382.51 413.12 comes|416.12 438.78 back|441.78 450.39 at|453.39 480.52 noon,|483.52 509.44 when|512.44 527.11 the"
+      ],
+      [
+        "445.14 458.42|72.02 90.06 tide|93.01 101.02 is|104.02 112.68 at|115.68 127.04 its|130.04 161.35 lowest|164.35 181.68 and|184.68 199.34 the|202.31 227.59 boats|230.59 247.19 can|250.19 261.62 be|264.58 300.56 washed|303.56 315.56 on|318.67 333.34 the|336.34 366.3 stones|369.3 379.3 of|382.3 396.96 the|399.91 421.03 pier,|424.14 434.09 as|437.09 457.75 they|460.75 483.35 have|486.3 508.97 been|511.97 525.96 for"
+      ],
+      [
+        "465.78 479.06|72.02 102.68 longer|105.62 126.29 than|129.29 170.54 anybody|173.54 185.54 on|188.54 203.34 the|206.29 234.96 island|237.96 254.52 can|257.52 308.51 remember.|311.39 340.72 Those|343.67 364.33 who|367.33 389.36 miss|392.36 399.04 it|402.08 422.68 wait|425.71 439.79 for|442.79 457.45 the|460.39 481.01 next|484.01 503.59 day,|506.59 516.59 or|519.59 535.5 ask"
+      ],
+      [
+        "486.54 499.82|72.02 89.35 one|92.3 102.3 of|105.3 119.96 the|122.9 173.89 fishermen."
+      ],
+      [
+        "507.18 520.46|108.02 126.68 The|129.62 156.28 paper|159.28 167.29 is|170.29 204.24 printed|207.24 219.24 on|222.24 236.9 the|239.9 287.5 mainland."
+      ]
+    ],
+    "paragraphs": [
+      "Mina Berg",
+      "Professor Dahl",
+      "History 101",
+      "12 March 2026",
+      "The Harbour And The Road",
+      "The ferry leaves the harbour every morning at seven and comes back at noon, when the tide is at its lowest and the boats can be washed on the stones of the pier, as they have been for longer than anybody on the island can remember. Those who miss it wait for the next day, or ask one of the fishermen.",
+      "Nobody on the island owns a car, and the narrow road from the pier to the village is walked by all who live there, with a cart for whatever is too heavy to carry, and with a lamp when the evenings are dark.",
+      "The paper is printed on the mainland.",
+      "Nobody on the island owns a car, and the narrow road from the pier to the village is walked by all who live there, with a cart for whatever is too heavy to carry, and with a lamp when the evenings are dark.",
+      "What The Road Is For",
+      "The ferry leaves the harbour every morning at seven and comes back at noon, when the tide is at its lowest and the boats can be washed on the stones of the pier, as they have been for longer than anybody on the island can remember. Those who miss it wait for the next day, or ask one of the fishermen.",
+      "The paper is printed on the mainland."
+    ]
+  },
+  "word-onehalf-gap": {
+    "size": 12,
+    "blocks": [
+      ["72.44 85.82|72.02 97.99 Mina|101.39 126.82 Berg"],
+      ["101.12 114.5|72.02 123.5 Professor|126.84 151.44 Dahl"],
+      ["129.8 143.18|72.02 109.37 History|112.7 132.78 101"],
+      ["158.48 171.86|72.02 85.4 12|88.78 122.14 March|125.39 152.08 2026"],
+      [
+        "187.28 200.66|232.37 253.07 The|256.44 299.79 Harbour|302.39 323.8 And|326.95 347.53 The|350.81 379.55 Road"
+      ],
+      [
+        "215.96 229.34|72.02 92.72 The|96.1 120.1 ferry|123.43 158.11 leaves|161.45 178.09 the|181.37 222.77 harbour|226.1 255.38 every|258.72 302.08 morning|305.35 315.4 at|318.64 350.75 seven|354.01 374.02 and|377.39 412.79 comes|416 441.32 back|444.66 454.73 at|458.1 488.05 noon,|491.42 520.04 when"
+      ],
+      [
+        "236.63 250.01|72.02 88.76 the|92.14 111.41 tide|114.78 123.44 is|126.68 136.73 at|140.1 152.1 its|155.44 189.38 lowest|192.65 212.74 and|216.01 232.75 the|236.02 265.39 boats|268.76 288.04 can|291.41 304.7 be|307.98 349.43 washed|352.69 366.1 on|369.37 386.11 the|389.38 424.76 stones|428 438.05 of|441.42 458.05 the|461.42 484.08 pier,|487.34 500.05 as|503.39 526.07 they"
+      ],
+      [
+        "257.39 270.77|72.02 98.11 have|101.39 128.08 been|131.45 145.42 for|148.75 182.1 longer|185.44 208.75 than|212.03 257.46 anybody|260.7 274.08 on|277.36 294.1 the|297.36 328.76 island|332.14 351.42 can|354.79 412.1 remember.|415.25 448.43 Those|451.8 473.74 who|477.11 501.73 miss|505.07 511.07 it|514.44 535.78 wait"
+      ],
+      [
+        "278.03 291.41|72.02 86.09 for|89.42 106.15 the|109.42 132.07 next|135.44 157.25 day,|160.51 171.22 or|174.55 193.25 ask|196.46 216.58 one|219.84 229.91 of|233.17 249.91 the|253.18 309.18 fishermen."
+      ],
+      [
+        "306.71 320.09|72.02 113.51 Nobody|116.72 130.13 on|133.4 150.14 the|153.41 184.81 island|188.08 216.04 owns|219.41 226.08 a|229.45 248.77 car,|252.14 272.12 and|275.4 292.14 the|295.4 332.02 narrow|335.35 359.41 road|362.69 386.71 from|390.01 406.66 the|410.03 430.09 pier|433.43 443.35 to|446.72 463.37 the|466.74 500.77 village|504.14 512.81 is"
+      ],
+      [
+        "327.47 340.85|72.02 109.4 walked|112.78 125.51 by|128.72 140.78 all|144.07 166.12 who|169.49 187.49 live|190.73 221.41 there,|224.8 246.08 with|249.37 256.04 a|259.44 279.38 cart|282.72 296.8 for|300.13 348.84 whatever|352.18 360.8 is|364.14 380.78 too|384.06 416.08 heavy|419.41 429.46 to|432.62 461.75 carry,|465.12 485.1 and|488.47 509.81 with|513.08 519.76 a"
+      ],
+      [
+        "348.11 361.49|72.02 98.03 lamp|101.41 130.15 when|133.42 150.06 the|153.43 201.41 evenings|204.74 222.14 are|225.4 252.14 dark."
+      ],
+      [
+        "376.79 390.17|72.02 92.72 The|96.1 126.84 paper|130.18 138.8 is|142.04 178.69 printed|182.06 195.36 on|198.73 215.38 the|218.75 270.79 mainland."
+      ],
+      [
+        "405.61 418.99|72.02 113.51 Nobody|116.72 130.13 on|133.4 150.14 the|153.41 184.81 island|188.08 216.04 owns|219.41 226.08 a|229.45 248.77 car,|252.14 272.12 and|275.4 292.14 the|295.4 332.02 narrow|335.35 359.41 road|362.69 386.71 from|390.01 406.66 the|410.03 430.09 pier|433.43 443.35 to|446.72 463.37 the|466.74 500.77 village|504.14 512.81 is"
+      ],
+      [
+        "426.25 439.63|72.02 109.4 walked|112.78 125.51 by|128.72 140.78 all|144.07 166.12 who|169.49 187.49 live|190.73 221.41 there,|224.8 246.08 with|249.37 256.04 a|259.44 279.38 cart|282.72 296.8 for|300.13 348.84 whatever|352.18 360.8 is|364.14 380.78 too|384.06 416.08 heavy|419.41 429.46 to|432.62 461.75 carry,|465.12 485.1 and|488.47 509.81 with|513.08 519.76 a"
+      ],
+      [
+        "447.01 460.39|72.02 98.03 lamp|101.41 130.15 when|133.42 150.06 the|153.43 201.41 evenings|204.74 222.14 are|225.4 252.14 dark."
+      ],
+      [
+        "475.69 489.07|72.02 101.33 What|104.66 126 The|129.36 159.36 Road|162.7 172.7 Is|176.11 195.32 For"
+      ],
+      [
+        "504.37 517.75|72.02 92.72 The|96.1 120.1 ferry|123.43 158.11 leaves|161.45 178.09 the|181.37 222.77 harbour|226.1 255.38 every|258.72 302.08 morning|305.35 315.4 at|318.64 350.75 seven|354.01 374.02 and|377.39 412.79 comes|416 441.32 back|444.66 454.73 at|458.1 488.05 noon,|491.42 520.04 when"
+      ],
+      [
+        "525.01 538.39|72.02 88.76 the|92.14 111.41 tide|114.78 123.44 is|126.68 136.73 at|140.1 152.1 its|155.44 189.38 lowest|192.65 212.74 and|216.01 232.75 the|236.02 265.39 boats|268.76 288.04 can|291.41 304.7 be|307.98 349.43 washed|352.69 366.1 on|369.37 386.11 the|389.38 424.76 stones|428 438.05 of|441.42 458.05 the|461.42 484.08 pier,|487.34 500.05 as|503.39 526.07 they"
+      ],
+      [
+        "545.77 559.15|72.02 98.11 have|101.39 128.08 been|131.45 145.42 for|148.75 182.1 longer|185.44 208.75 than|212.03 257.46 anybody|260.7 274.08 on|277.36 294.1 the|297.36 328.76 island|332.14 351.42 can|354.79 412.1 remember.|415.25 448.43 Those|451.8 473.74 who|477.11 501.73 miss|505.07 511.07 it|514.44 535.78 wait"
+      ],
+      [
+        "566.41 579.79|72.02 86.09 for|89.42 106.15 the|109.42 132.07 next|135.44 157.25 day,|160.51 171.22 or|174.55 193.25 ask|196.46 216.58 one|219.84 229.91 of|233.17 249.91 the|253.18 309.18 fishermen."
+      ],
+      [
+        "595.24 608.62|72.02 92.72 The|96.1 126.84 paper|130.18 138.8 is|142.04 178.69 printed|182.06 195.36 on|198.73 215.38 the|218.75 270.79 mainland."
+      ]
+    ],
+    "paragraphs": [
+      "Mina Berg",
+      "Professor Dahl",
+      "History 101",
+      "12 March 2026",
+      "The Harbour And The Road",
+      "The ferry leaves the harbour every morning at seven and comes back at noon, when the tide is at its lowest and the boats can be washed on the stones of the pier, as they have been for longer than anybody on the island can remember. Those who miss it wait for the next day, or ask one of the fishermen.",
+      "Nobody on the island owns a car, and the narrow road from the pier to the village is walked by all who live there, with a cart for whatever is too heavy to carry, and with a lamp when the evenings are dark.",
+      "The paper is printed on the mainland.",
+      "Nobody on the island owns a car, and the narrow road from the pier to the village is walked by all who live there, with a cart for whatever is too heavy to carry, and with a lamp when the evenings are dark.",
+      "What The Road Is For",
+      "The ferry leaves the harbour every morning at seven and comes back at noon, when the tide is at its lowest and the boats can be washed on the stones of the pier, as they have been for longer than anybody on the island can remember. Those who miss it wait for the next day, or ask one of the fishermen.",
+      "The paper is printed on the mainland."
+    ]
+  },
+  "word-multiple-1.15-indent": {
+    "size": 12,
+    "blocks": [
+      [
+        "72.44 85.82|72.02 97.99 Mina|101.39 126.82 Berg",
+        "88.28 101.66|72.02 123.5 Professor|126.84 151.44 Dahl",
+        "104.12 117.5|72.02 109.37 History|112.7 132.78 101",
+        "120.08 133.46|72.02 85.4 12|88.78 122.14 March|125.39 152.08 2026"
+      ],
+      [
+        "135.92 149.3|232.37 253.07 The|256.44 299.79 Harbour|302.39 323.8 And|326.95 347.53 The|350.81 379.55 Road",
+        "151.76 165.14|108.02 128.72 The|132.09 156.09 ferry|159.43 194.11 leaves|197.44 214.09 the|217.36 258.76 harbour|262.1 291.38 every|294.72 338.07 morning|341.35 351.39 at|354.63 386.74 seven|390.01 410.01 and|413.38 448.78 comes|452 477.32 back|480.66 490.72 at|494.1 524.05 noon,",
+        "167.6 180.98|72.02 100.76 when|104.14 120.78 the|124.06 143.44 tide|146.81 155.47 is|158.71 168.76 at|172.13 184.13 its|187.46 221.39 lowest|224.76 244.76 and|248.04 264.78 the|268.04 297.42 boats|300.79 320.05 can|323.42 336.72 be|340.09 381.44 washed|384.72 398.1 on|401.38 418.12 the|421.38 456.77 stones|459.98 470.05 of|473.32 490.06 the|493.32 515.99 pier,|519.36 532.07 as",
+        "183.56 196.94|72.02 94.8 they|98.04 124.13 have|127.39 154.1 been|157.48 171.44 for|174.78 208.13 longer|211.46 234.79 than|238.07 283.5 anybody|286.74 300.12 on|303.4 320.03 the|323.4 354.8 island|358.07 377.47 can|380.84 438.04 remember.|441.18 474.59 Those|477.96 499.88 who|503.26 527.88 miss|531.22 537.22 it",
+        "199.4 212.78|72.02 93.36 wait|96.73 110.8 for|114.14 130.76 the|134.13 156.8 next|160.06 181.86 day,|185.23 195.82 or|199.16 217.86 ask|221.19 241.2 one|244.57 254.64 of|257.88 274.52 the|277.89 333.88 fishermen.",
+        "215.24 228.62|108.02 149.5 Nobody|152.72 166.12 on|169.4 186.14 the|189.4 220.81 island|224.07 252.03 owns|255.4 262.08 a|265.45 284.77 car,|288.14 308.12 and|311.4 328.14 the|331.4 368.01 narrow|371.35 395.41 road|398.68 422.71 from|426.01 442.65 the|446.02 466.09 pier|469.42 479.35 to|482.72 499.36 the|502.74 536.77 village",
+        "231.08 244.46|72.02 80.69 is|84.02 121.4 walked|124.78 137.51 by|140.75 152.78 all|156.07 178.12 who|181.49 199.34 live|202.72 233.4 there,|236.78 258.07 with|261.37 268.04 a|271.42 291.48 cart|294.68 308.76 for|311.96 360.68 whatever|364.02 372.65 is|375.98 392.74 too|396 428.04 heavy|431.38 441.31 to|444.68 473.83 carry,|477.1 497.18 and|500.45 521.78 with|525.16 531.83 a",
+        "247.07 260.45|72.02 98.03 lamp|101.41 130.15 when|133.42 150.06 the|153.43 201.41 evenings|204.74 222.14 are|225.4 252.14 dark.",
+        "262.91 276.29|108.02 128.72 The|132.09 162.84 paper|166.17 174.8 is|178.04 214.69 printed|218.06 231.36 on|234.73 251.37 the|254.74 306.79 mainland.",
+        "278.75 292.13|108.02 149.5 Nobody|152.72 166.12 on|169.4 186.14 the|189.4 220.81 island|224.07 252.03 owns|255.4 262.08 a|265.45 284.77 car,|288.14 308.12 and|311.4 328.14 the|331.4 368.01 narrow|371.35 395.41 road|398.68 422.71 from|426.01 442.65 the|446.02 466.09 pier|469.42 479.35 to|482.72 499.36 the|502.74 536.77 village",
+        "294.59 307.97|72.02 80.69 is|84.02 121.4 walked|124.78 137.51 by|140.75 152.78 all|156.07 178.12 who|181.49 199.34 live|202.72 233.4 there,|236.78 258.07 with|261.37 268.04 a|271.42 291.48 cart|294.68 308.76 for|311.96 360.68 whatever|364.02 372.65 is|375.98 392.74 too|396 428.04 heavy|431.38 441.31 to|444.68 473.83 carry,|477.1 497.18 and|500.45 521.78 with|525.16 531.83 a",
+        "310.55 323.93|72.02 98.03 lamp|101.41 130.15 when|133.42 150.06 the|153.43 201.41 evenings|204.74 222.14 are|225.4 252.14 dark.",
+        "326.39 339.77|72.02 101.33 What|104.66 126 The|129.36 159.36 Road|162.7 172.7 Is|176.11 195.32 For",
+        "342.23 355.61|108.02 128.72 The|132.09 156.09 ferry|159.43 194.11 leaves|197.44 214.09 the|217.36 258.76 harbour|262.1 291.38 every|294.72 338.07 morning|341.35 351.39 at|354.63 386.74 seven|390.01 410.01 and|413.38 448.78 comes|452 477.32 back|480.66 490.72 at|494.1 524.05 noon,",
+        "358.07 371.45|72.02 100.76 when|104.14 120.78 the|124.06 143.44 tide|146.81 155.47 is|158.71 168.76 at|172.13 184.13 its|187.46 221.39 lowest|224.76 244.76 and|248.04 264.78 the|268.04 297.42 boats|300.79 320.05 can|323.42 336.72 be|340.09 381.44 washed|384.72 398.1 on|401.38 418.12 the|421.38 456.77 stones|459.98 470.05 of|473.32 490.06 the|493.32 515.99 pier,|519.36 532.07 as",
+        "374.03 387.41|72.02 94.8 they|98.04 124.13 have|127.39 154.1 been|157.48 171.44 for|174.78 208.13 longer|211.46 234.79 than|238.07 283.5 anybody|286.74 300.12 on|303.4 320.03 the|323.4 354.8 island|358.07 377.47 can|380.84 438.04 remember.|441.18 474.59 Those|477.96 499.88 who|503.26 527.88 miss|531.22 537.22 it",
+        "389.87 403.25|72.02 93.36 wait|96.73 110.8 for|114.14 130.76 the|134.13 156.8 next|160.06 181.86 day,|185.23 195.82 or|199.16 217.86 ask|221.19 241.2 one|244.57 254.64 of|257.88 274.52 the|277.89 333.88 fishermen.",
+        "405.73 419.11|108.02 128.72 The|132.09 162.84 paper|166.17 174.8 is|178.04 214.69 printed|218.06 231.36 on|234.73 251.37 the|254.74 306.79 mainland."
+      ]
+    ],
+    "paragraphs": [
+      "Mina Berg",
+      "Professor Dahl",
+      "History 101",
+      "12 March 2026",
+      "The Harbour And The Road",
+      "The ferry leaves the harbour every morning at seven and comes back at noon, when the tide is at its lowest and the boats can be washed on the stones of the pier, as they have been for longer than anybody on the island can remember. Those who miss it wait for the next day, or ask one of the fishermen.",
+      "Nobody on the island owns a car, and the narrow road from the pier to the village is walked by all who live there, with a cart for whatever is too heavy to carry, and with a lamp when the evenings are dark.",
+      "The paper is printed on the mainland.",
+      "Nobody on the island owns a car, and the narrow road from the pier to the village is walked by all who live there, with a cart for whatever is too heavy to carry, and with a lamp when the evenings are dark.",
+      "What The Road Is For",
+      "The ferry leaves the harbour every morning at seven and comes back at noon, when the tide is at its lowest and the boats can be washed on the stones of the pier, as they have been for longer than anybody on the island can remember. Those who miss it wait for the next day, or ask one of the fishermen.",
+      "The paper is printed on the mainland."
+    ]
+  },
+  "table-and-items": {
+    "size": 12,
+    "blocks": [
+      [
+        "58.14 71.54|108 142.68 Hursel|146.71 159.39 as|163.42 187.42 ferry|191.46 212.14 four|216.18 242.85 them|246.89 281.57 winter,|285.61 312.96 there|317 353.69 trouble|357.73 393.08 stones|397.12 433.81 trouble|437.85 443.85 it|447.88 478.56 which|482.6 501.95 day|505.99 515.99 of",
+        "76.14 89.54|108 134.7 open|138.03 150.04 all|153.37 186.73 paper.|190.07 212.08 Low|215.41 246.77 island|250.1 276.77 carry|280.1 321.46 washed|324.8 344.82 and|348.15 372.15 ferry|375.49 402.84 road."
+      ],
+      [
+        "100.14 113.54|72 111.36 Dornop|115.34 135.36 and|139.34 157.34 low|161.32 190.68 those|194.66 228.68 before|232.66 267.34 winter,|271.32 307.35 cannot|311.33 350.7 nobody|354.68 386.69 winter|390.67 410.69 one|414.67 449.36 leaves|453.34 492.03 stones.|496.01 526.68 Every|530.66 552 with",
+        "118.14 131.54|72 98.7 noon|102.9 119.57 car|123.77 145.11 with|149.32 173.34 here|177.54 183.54 it|187.74 233.11 evening.|237.32 276.01 Leaves|280.22 304.23 here|308.44 327.79 tide|331.99 341.33 in|345.54 386.9 harbour|391.1 423.11 winter|427.31 464.67 before.|468.88 497.57 Read|501.77 527.78 lamp|531.98 551.99 pier",
+        "136.14 149.54|72 98.67 carry|103.65 130.99 twice|135.98 173.33 walked|178.31 210.99 letters|215.98 225.98 of|230.97 276.34 anything|281.32 289.99 is|294.97 326.32 week.|331.3 343.97 Of|348.96 394.33 anything|399.31 417.32 live|422.3 471 mainland|475.98 488.66 as|493.64 523.67 about|528.66 552 yard",
+        "154.14 167.54|72 106.69 island."
+      ],
+      [
+        "181.14 194.54|76 104.02 Koga",
+        "199.14 212.54|76 106.69 Selga",
+        "217.14 230.54|76 110.01 Muhur",
+        "235.14 248.54|76 109.35 Gahur",
+        "253.14 266.54|76 122.04 Lanbako",
+        "271.14 284.54|76 116.02 Bakoko"
+      ],
+      [
+        "181.14 194.54|257.67 281.67 ferry",
+        "199.14 212.54|257.67 284.34 carry",
+        "217.14 230.54|257.67 271.02 no",
+        "235.14 248.54|257.67 287.7 about",
+        "253.14 266.54|257.67 293.7 cannot",
+        "271.14 284.54|257.67 271.02 on"
+      ],
+      [
+        "181.14 194.54|511.3 548 431.42",
+        "199.14 212.54|511.3 548 277.53",
+        "217.14 230.54|511.3 548 457.50",
+        "235.14 248.54|511.3 548 864.17",
+        "253.14 266.54|511.3 548 572.59",
+        "271.14 284.54|512.19 548 832.11"
+      ],
+      [
+        "301.14 314.54|80 84.21 •|96 131.8 Vikoko|135.13 154.48 tide|157.82 181.83 here|185.17 211.85 them|215.18 257.2 children|260.54 293.9 paper,|297.23 342.6 anything|345.94 382.63 printed|385.96 409.31 yard|412.64 438.66 have|442 468.68 after.|472.01 493.35 Day|496.69 505.35 is|508.69 544.72 cannot",
+        "319.14 332.54|96 119.34 men|122.68 174.04 whatever.",
+        "337.14 350.54|80 84.21 •|96 126.67 Ririko|130 173.36 morning|176.69 196.04 can|199.37 220.71 with|224.04 255.4 island|258.73 278.74 pier|282.08 314.76 hardly|318.09 348.12 about|351.46 400.15 whatever|403.48 432.83 every|436.16 465.52 boats|468.85 496.19 twice|499.52 526.22 noon|529.55 551.57 who",
+        "355.14 368.54|96 138.02 children|141.36 176.71 stones|180.05 207.4 here."
+      ]
+    ],
+    "paragraphs": [
+      "Hursel as ferry four them winter, there trouble stones trouble it which day of open all paper. Low island carry washed and ferry road.",
+      "Dornop and low those before winter, cannot nobody winter one leaves stones. Every with noon car with here it evening. Leaves here tide in harbour winter before. Read lamp pier carry twice walked letters of anything is week. Of anything live mainland as about yard island.",
+      "Koga ferry 431.42",
+      "Selga carry 277.53",
+      "Muhur no 457.50",
+      "Gahur about 864.17",
+      "Lanbako cannot 572.59",
+      "Bakoko on 832.11",
+      "• Vikoko tide here them children paper, anything printed yard have after. Day is cannot men whatever.",
+      "• Ririko morning can with island pier hardly about whatever every boats twice noon who children stones here."
+    ]
+  },
+  "essay-head-and-bullets": {
+    "size": 11,
+    "blocks": [
+      ["52.92 65.41|72 105.05 Gakori|107.71 141.83 Lanriri"],
+      ["71.67 84.16|72 117.96 Professor|120.61 157.08 Bamuri"],
+      ["91.17 103.66|72 106.28 Vimuri|108.94 125.13 101"],
+      ["110.67 123.16|72 84.36 26|87.02 118.65 March|121.3 146.55 2026"],
+      [
+        "129.42 141.91|145.97 173.5 Four|176.29 228.7 whatever|231.49 283.9 whatever|286.69 298.16 in|300.96 312.27 of|315.06 356.75 trouble|359.54 389.54 carry|392.34 442.31 anything|445.1 478.01 Riteri"
+      ],
+      ["157.17 169.66|80 84.32 •"],
+      [
+        "157.17 169.66|96 133.48 Nopteri|136.13 147.96 all|150.62 158.59 is|161.24 180.07 cart|182.73 190.7 is|193.35 215.02 read|217.67 234.7 can|237.36 256.82 gets|259.47 274.86 no.|277.51 299.51 Men|302.17 326.79 week|329.44 353.46 open|356.12 373.26 live|375.91 398.63 have|401.28 411.96 so|414.61 446.05 winter|448.7 469.4 one.|472.05 481.09 Is|483.74 514.41 comes|517.06 534.33 day"
+      ],
+      [
+        "175.92 188.41|96 128.29 waited|130.94 140.28 at|142.93 173.73 before|176.38 201.23 noon|203.88 232.04 them.|234.69 267.71 Leaves|270.36 291.97 tide."
+      ],
+      ["195.42 207.91|80 84.32 •"],
+      [
+        "195.42 207.91|96 131.03 Telanri|133.68 148.33 eat|150.98 166.63 too|169.28 187.08 late|189.73 217.86 heavy|220.51 242.01 men|244.66 275.8 school|278.45 309.77 hardly|312.42 344.71 waited|347.37 378.07 about.|380.73 414.02 Village|416.67 444.42 about|447.07 474.82 about|477.47 502.8 there|505.45 528.17 have|530.82 550.28 gets"
+      ],
+      [
+        "214.92 227.41|96 103.02 it|105.67 119.68 for|122.33 131.83 of|134.48 152.28 late|154.93 178.23 four."
+      ],
+      ["233.67 246.16|80 84.32 •"],
+      [
+        "233.67 246.16|96 138.7 Hurlanri|141.35 166.68 there|169.33 179.62 as|182.27 193.8 go|196.45 219.18 after|221.84 252.13 home,|254.78 294.14 harbour|296.79 324.53 about|327.18 362.25 needed|364.9 390.91 every|393.56 424.88 hardly|427.53 455.34 noon."
+      ],
+      ["253.17 265.66|80 84.32 •"],
+      [
+        "253.17 265.66|96 139.14 Dordorri|141.79 167.12 there|169.77 191.3 here|193.96 235.89 morning|238.54 266.66 heavy|269.32 295.49 boats|298.14 325.89 about|328.54 340.11 by|342.76 369.08 when|371.73 391.72 can.|394.37 414.12 Pier|416.77 441.72 carry|444.38 467.69 ferry|470.34 489.8 gets|492.45 510.19 one|512.84 530.64 late|533.29 548.94 too"
+      ],
+      ["272.67 285.16|96 128.08 which."],
+      ["291.42 303.91|72 101.97 Koviri|104.62 121.65 can"],
+      [
+        "310.92 323.41|72 103.04 Selviri|105.69 135.22 leaves|137.87 153.52 too"
+      ],
+      [
+        "330.42 342.91|72 109.46 Muselri|112.11 130.75 tide|133.41 161.15 about|163.8 199.73 printed|202.38 233.82 winter"
+      ],
+      [
+        "368.67 381.16|96 130.45 Gaselri|133.1 161.03 paper|163.68 201.58 evening|204.23 230.42 those|233.07 241.04 is|243.7 268.98 owns|271.63 304.88 cannot|307.53 326.18 tide|328.83 340.4 by|343.05 355.73 in.|358.38 374.9 Eat|377.55 399.09 here|401.74 434.99 cannot|437.64 479.57 morning|482.22 490.19 is|492.85 519.16 when|521.81 537.32 the"
+      ],
+      [
+        "388.17 400.66|72 92.43 who|95.09 112.26 low|114.92 124.42 of|127.07 153.39 when|156.04 196.43 children|199.08 209.37 as|212.03 223.55 go|226.2 244.82 too.|247.47 262.15 On|264.8 290.97 boats|293.62 329.83 cannot."
+      ]
+    ],
+    "paragraphs": [
+      "Gakori Lanriri",
+      "Professor Bamuri",
+      "Vimuri 101",
+      "26 March 2026",
+      "Four whatever whatever in of trouble carry anything Riteri",
+      "• Nopteri all is cart is read can gets no. Men week open live have so winter one. Is comes day waited at before noon them. Leaves tide.",
+      "• Telanri eat too late heavy men school hardly waited about. Village about about there have gets it for of late four.",
+      "• Hurlanri there as go after home, harbour about needed every hardly noon.",
+      "• Dordorri there here morning heavy boats about by when can. Pier carry ferry gets one late too which.",
+      "Koviri can",
+      "Selviri leaves too",
+      "Muselri tide about printed winter",
+      "Gaselri paper evening those is owns cannot tide by in. Eat here cannot morning is when the who low of when children as go too. On boats cannot."
+    ]
+  },
+  "items-and-quote": {
+    "size": 11,
+    "blocks": [
+      [
+        "64.3 76.58|49.99 65.28 1.1|68.33 111.69 Morning|114.74 156.29 evening|159.35 169.72 to|172.78 213.71 Bavihur"
+      ],
+      [
+        "81.55 93.83|58 67.17 1.|73.99 107.4 Vivihur|110.46 119.01 in|122.07 137.35 eat|140.41 172.19 waited|175.24 208.86 trouble|211.92 225.97 all,|229.03 273.64 whatever|276.7 298.7 read|301.76 320.09 cart|323.14 335.37 no|338.42 364.09 week|367.15 379.38 no|382.43 398.93 low|401.98 420.32 pier|423.37 445.38 road|448.43 470.44 road|473.49 499.16 week|502.22 510.16 is"
+      ],
+      [
+        "99.55 111.83|73.99 96 read|99.05 126.55 them.|129.61 162.41 Village|165.47 194.81 heavy|197.86 222.91 twice|225.97 243.7 day|246.75 278.53 leaves|281.59 310.92 winter|313.97 332.92 four|335.97 374.28 nobody."
+      ],
+      [
+        "116.8 129.08|58 67.17 2.|73.99 114.32 Riselhur|117.38 155.27 harbour|158.33 190.11 leaves|193.17 220.05 every|223.11 251.83 island|254.89 273.83 low,|276.89 289.12 no|292.17 316.62 them|319.67 331.28 by|334.34 364.28 letters|367.33 400.35 behind|403.41 423.37 day.|426.23 454.33 Them|457.39 469 so|472.06 480 is|483.05 510.57 about"
+      ],
+      [
+        "134.8 147.08|73.99 103.33 heavy|106.39 125.33 four|128.39 136.33 is|139.38 148.55 to|151.61 160.78 of|163.83 190.73 have."
+      ],
+      [
+        "152.05 164.33|58 67.17 3.|73.99 124.11 Nopselhur|127.16 165.06 harbour|168.12 199.9 waited|202.95 236.57 trouble|239.63 273.23 market|276.28 316.03 needed,|319.08 352.1 behind|355.15 367.38 on|370.44 379.61 to|382.66 400.39 tide|403.44 415.06 by|418.11 442.57 open|445.63 463.35 late|466.41 490.24 lamp|493.29 502.46 to"
+      ],
+      [
+        "169.3 181.58|73.99 108.83 school.|111.88 147.34 Cannot|150.39 182.18 school|185.23 212.13 boats|215.18 256.13 washed."
+      ],
+      [
+        "187.3 199.58|58 67.17 4.|73.99 119.84 Tenophur|122.9 151.02 paper|154.07 173.02 four|176.07 201.13 there|204.19 237.2 behind|240.26 251.87 by|254.93 263.48 in|266.54 308.11 evening.|311.16 336.83 Have|339.89 364.32 carry|367.37 388.15 gets|391.21 425.43 walked|428.49 440.1 as|443.16 471.27 which|474.32 499.37 twice|502.43 517.71 the"
+      ],
+      [
+        "204.55 216.83|73.99 89.28 too|92.33 129.61 walked.|132.67 154.66 With|157.71 184.6 every|187.65 225.96 nobody."
+      ],
+      [
+        "222.55 234.83|85.99 137.94 Hurnophur|142.55 154.17 by|158.77 197.28 children|201.89 209.83 is|214.43 232.76 cart|237.37 255.7 cart|260.31 290.25 hardly|294.86 316.87 road|321.48 348.37 have.|352.98 365.81 By|370.42 379.59 at|384.2 401.93 can|406.54 415.09 in|419.7 464.32 mainland|468.93 493.99 there"
+      ],
+      [
+        "239.8 252.08|85.99 122.67 trouble.|127.07 140.52 So|144.93 171.81 come|176.22 205.56 heavy|209.97 235.02 twice|239.43 277.94 evening|282.35 309.23 come|313.64 358.26 mainland|362.67 387.11 them|391.52 403.13 so|407.54 435.05 about|439.46 451.07 by|455.48 493.98 children"
+      ],
+      [
+        "257.8 270.08|85.99 133.05 whatever.|135.5 158.72 After|161.78 183.78 road|186.84 204.56 day|207.62 238.79 village|241.84 283.41 evening."
+      ],
+      [
+        "281.05 293.33|58 67.17 1.|73.99 119.83 Dorgahur|122.88 132.05 at|135.11 147.94 for|150.99 169.32 cart|172.38 184.61 on|187.66 215.78 paper|218.84 231.07 go|234.12 247.97 by."
+      ],
+      [
+        "299.05 311.33|58 67.17 2.|73.99 119.22 Kohurhur|122.28 154.67 stones|157.73 202.34 whatever|205.4 231.06 week|234.12 243.29 of|246.34 262.84 low|265.89 277.51 so|280.56 295.84 car|298.89 343.5 whatever|346.56 367.94 cart."
+      ],
+      [
+        "316.3 328.58|58 67.17 3.|73.99 121.67 Selhurhur|124.72 164.44 morning|167.5 195 home|198.06 242.68 mainland|245.73 272.62 every|275.67 294.02 and|297.07 306.24 to|309.29 342.91 printed|345.97 364.91 four|367.97 396.08 there."
+      ],
+      [
+        "334.3 346.58|58 67.17 4.|73.99 125.34 Mubabako|128.39 143.68 the|146.73 155.9 of|158.96 200.53 anything|203.58 228.63 twice|231.69 252.47 gets|255.52 284.25 island|287.3 305.65 and|308.7 330.09 men|333.15 364.93 island."
+      ],
+      [
+        "351.55 363.83|58 67.17 1.|73.99 124.73 Gababako|127.79 145.51 day|148.57 157.13 in|160.18 189.52 heavy|192.57 213.36 gets|216.41 240.87 open|243.93 265.31 yard|268.37 287.92 wait|290.98 327.05 nobody|330.1 366.79 needed|369.85 379.02 of|382.07 405.3 who.|407.74 450.53 Anything|453.59 471.92 pier|474.98 496.98 read"
+      ],
+      [
+        "369.55 381.83|73.99 118.61 whatever|121.66 146.12 open|149.17 193.79 whatever|196.84 224.36 open.|227.41 256.74 Home|259.8 290.97 before|294.03 315.41 yard|318.47 336.8 pier|339.86 358.19 pier|361.25 379.58 cart|382.63 410.74 which|413.8 438.86 road.|441.91 459.63 On."
+      ],
+      [
+        "390.55 402.83|58 67.17 2.|73.99 127.79 Lankobako|130.85 152.85 read|155.91 195.63 morning|198.68 204.18 it|207.24 216.41 of|219.46 247.58 paper|250.64 283.03 stones|286.09 317.26 village|320.31 328.25 is|331.31 342.92 by|345.97 375.92 hardly|378.97 394.26 too|397.31 416.26 four|419.31 431.54 on|434.6 463.72 every.|466.78 472.89 It|475.94 494.27 cart"
+      ],
+      [
+        "408.55 420.83|73.99 107.61 printed|110.67 144.89 walked|147.95 174.84 boats|177.9 190.13 no|193.18 217.01 lamp|220.07 237.79 day|240.85 280.59 needed."
+      ],
+      [
+        "430.3 442.58|58 67.17 3.|73.99 117.39 Baribako|120.44 144.87 carry|147.93 174.83 those|177.88 216.38 children|219.44 254.89 stones."
+      ],
+      [
+        "451.3 463.58|73.99 113.52 Viribako|118.63 145.51 come|150.62 165.91 eat|171.02 196.07 twice|201.18 226.24 there|231.35 269.86 children|274.97 301.85 every|306.96 325.3 pier|330.41 348.14 can|353.25 361.19 is|366.3 385.85 with|390.96 417.85 every|422.96 450.47 about|455.59 479.42 lamp|484.53 512.04 about|517.15 529.98 for"
+      ],
+      [
+        "469.3 481.58|49.99 81.16 village|85.49 133.16 mainland.|137.49 157.66 Can|161.99 177.27 car|181.59 220.11 evening|224.44 232.38 is|236.71 248.32 so|252.65 274.65 road|278.98 297.31 pier|301.64 343.21 anything|347.54 358.54 all|362.87 387.93 there|392.26 414.27 road|418.59 443.05 open|447.38 473.05 owns|477.38 504.27 boats|508.6 529.99 yard"
+      ],
+      [
+        "486.55 498.83|49.99 83.01 behind|88.53 96.47 is|101.99 128.87 lamp.|134.39 169.23 Printed|174.75 195.53 gets|201.05 234.65 market|240.17 263.39 back|268.91 309.86 washed,|315.38 347.76 comes|353.28 380.17 every|385.69 411.36 week|416.87 461.49 whatever|467.01 482.28 for.|487.2 529.98 Anything"
+      ],
+      [
+        "504.55 516.83|49.99 91.56 anything|94.89 115.06 who|118.4 150.18 waited|153.51 192.01 children|195.35 213.68 pier|217.01 250.63 printed|253.96 280.85 every|284.18 301.91 day|305.24 333.97 island|337.3 364.81 open.|368.14 403.6 Cannot|406.93 425.88 four|429.21 458.54 winter|461.87 488.75 every|492.09 529.98 washed"
+      ],
+      [
+        "521.8 534.08|49.99 75.66 owns|80.56 125.18 whatever|130.08 159.41 winter|164.32 195.49 village|200.39 215.68 the|220.58 240.13 with|245.04 252.98 is|257.88 279.27 yard|284.18 308.64 noon|313.54 353.26 morning|358.17 384.45 when|389.36 411.36 here|416.27 454.16 harbour|459.07 480.46 four.|485.37 529.99 Mainland"
+      ],
+      [
+        "539.8 552.08|49.99 87.89 harbour|90.94 110.5 wait|113.55 147.78 walked|150.83 183.22 comes|186.27 198.5 on|201.55 213.78 to."
+      ]
+    ],
+    "paragraphs": [
+      "1.1 Morning evening to Bavihur",
+      "1. Vivihur in eat waited trouble all, whatever read cart no week no low pier road road week is read them. Village heavy twice day leaves winter four nobody.",
+      "2. Riselhur harbour leaves every island low, no them by letters behind day. Them so is about heavy four is to of have.",
+      "3. Nopselhur harbour waited trouble market needed, behind on to tide by open late lamp to school. Cannot school boats washed.",
+      "4. Tenophur paper four there behind by in evening. Have carry gets walked as which twice the too walked. With every nobody.",
+      "Hurnophur by children is cart cart hardly road have. By at can in mainland there trouble. So come heavy twice evening come mainland them so about by children whatever. After road day village evening.",
+      "1. Dorgahur at for cart on paper go by.",
+      "2. Kohurhur stones whatever week of low so car whatever cart.",
+      "3. Selhurhur morning home mainland every and to printed four there.",
+      "4. Mubabako the of anything twice gets island and men island.",
+      "1. Gababako day in heavy gets open yard wait nobody needed of who. Anything pier read whatever open whatever open. Home before yard pier pier cart which road. On.",
+      "2. Lankobako read morning it of paper stones village is by hardly too four on every. It cart printed walked boats no lamp day needed.",
+      "3. Baribako carry those children stones.",
+      "Viribako come eat twice there children every pier can is with every about lamp about for village mainland. Can car evening is so road pier anything all there road open owns boats yard behind is lamp. Printed gets market back washed, comes every week whatever for. Anything anything who waited children pier printed every day island open. Cannot four winter every washed owns whatever winter village the with is yard noon morning when here harbour four. Mainland harbour wait walked comes on to."
+    ]
+  },
+  "quote-in-indented-text": {
+    "size": 11,
+    "blocks": [
+      [
+        "52.45 64.63|108 162.97 Komunopko|166.71 176.49 so|180.22 204.65 about|208.39 223.65 can|227.38 255.47 winter|259.21 289.13 behind|292.87 319.73 letters|323.47 336.29 for|340.03 377.29 morning|381.02 399.95 men|403.69 437.88 harbour|441.62 465.43 come|469.17 500.31 printed|504.05 511.98 at"
+      ],
+      [
+        "69.7 81.88|72 84.82 for|88.33 96.27 at|99.78 121.77 lamp|125.28 162.54 morning|166.05 182.54 low|186.05 212.62 when.|216.13 231.4 For|234.92 261.17 heavy|264.68 275.68 go|279.19 307.28 winter|310.79 334.6 twice|338.11 360.69 carry|364.21 387.41 week|390.92 423.89 washed|427.4 438.4 on|441.91 470 comes|473.51 511.99 anything"
+      ],
+      [
+        "87.7 99.88|72 98.26 island|101.59 123.57 them|126.9 145.52 late.|148.84 171.43 Back|174.76 187.58 for|190.91 204.34 the|207.66 222.92 can|226.25 236.02 so|239.35 258.89 road|262.21 292.13 village|295.46 319.87 paper|323.2 354.34 trouble|357.67 382.1 home|385.42 416.26 comes.|418.98 429.97 At|433.3 446.11 eat|449.44 480.57 needed|483.9 511.99 winter"
+      ],
+      [
+        "104.95 117.13|72 90.92 here|93.67 111.99 four|114.73 144.04 waited|146.79 172.75 those.|175.5 190.15 Eat|192.9 203.89 go|206.64 237.77 needed|240.52 262.51 lamp|265.26 276.25 on|279 293.05 too|295.8 304.35 to|307.1 330.91 when|333.66 349.54 and|352.29 362.06 so|364.81 380.68 late|383.43 409.68 heavy|412.43 440.51 before|443.26 462.19 who|464.94 475.63 at."
+      ],
+      [
+        "136.03 151.53|72 82.5 2.|85.99 96.1 It|99.6 120.59 live|124.08 198.75 Selmunopko"
+      ],
+      [
+        "161.2 173.38|108 158.7 Mutenopko|162.02 175.45 car|178.77 192.2 the|195.53 223 leaves|226.33 237.33 no|240.65 249.21 to|252.53 269.01 cart|272.34 298.29 boats.|301.42 322.97 With|326.29 341.55 can|344.88 376.63 walked|379.96 406.21 heavy|409.54 431.52 them|434.85 442.18 is|445.51 466.87 ferry|470.2 493.4 week|496.72 511.98 can"
+      ],
+      [
+        "178.45 190.63|72 93.99 noon|97.35 120.56 those|123.92 150.79 letters|154.15 182.23 before|185.59 213.68 winter|217.04 240.25 boats|243.61 268.35 them.|271.51 293.06 With|296.42 326.34 village|329.7 347.41 gets|350.77 359.33 in|362.69 384.67 them|388.04 419.17 needed|422.53 439.62 pier|442.99 469.85 letters|473.21 484.21 on|487.57 511.99 paper"
+      ],
+      [
+        "196.45 208.63|72 96.42 every|99.17 115.65 live|118.4 139.76 ferry|142.51 155.54 by.|158.29 181.5 Road|184.25 195.24 all|197.99 220.57 carry|223.32 251.4 hardly|254.15 285.3 printed|288.04 305.76 gets|308.5 338.12 which."
+      ],
+      [
+        "213.7 225.88|108 156.24 Gatenopko|162.36 178.23 and|184.35 215.49 printed|221.61 242.97 ferry|249.09 258.25 as|264.37 305.59 anything,|311.71 334.29 carry|340.41 380.7 whatever|386.81 410.62 twice|416.74 438.72 them|444.84 475.99 trouble"
+      ],
+      [
+        "231.7 243.88|108 148.91 mainland|153.44 176.65 boats|181.17 214.14 washed|218.67 240.65 them|245.18 264.72 with|269.25 293.98 them.|298.31 327.61 Which|332.14 359.61 leaves|364.13 383.05 here|387.57 416.88 waited|421.41 440.34 men|444.86 475.99 needed"
+      ],
+      [
+        "248.95 261.13|108 126.62 and.|132.81 158.44 There|164.83 187.41 carry|193.79 234.7 mainland|241.09 265.51 home|271.9 281.98 is,|288.36 319.49 needed|325.88 360.07 harbour|366.45 387.82 open|394.21 429.01 evening|435.39 458.6 those|464.99 475.98 on"
+      ],
+      ["266.95 279.13|108 148.01 morning."],
+      [
+        "296.2 308.38|108 166.01 Lanlannopko|169.14 185.63 tide|188.76 219.89 needed|223.02 251.73 school|254.86 267.67 eat|270.8 296.76 those,|299.89 307.82 at|310.95 340.88 behind|344 382.48 anything|385.61 410.03 paper|413.16 447.05 trouble.|450.18 464.83 Eat|467.96 484.43 cart|487.56 511.99 about"
+      ],
+      [
+        "313.45 325.63|72 90.92 here|93.67 128.47 evening|131.22 162.37 trouble|165.11 188.32 those|191.07 212.75 men.|215.5 246.02 Letters|248.77 273.19 every|275.94 307.07 needed|309.82 331.79 there|334.54 341.88 is|344.63 368.02 ferry."
+      ]
+    ],
+    "paragraphs": [
+      "Komunopko so about can winter behind letters for morning men harbour come printed at for at lamp morning low when. For heavy go winter twice carry week washed on comes anything island them late. Back for the can so road village paper trouble home comes. At eat needed winter here four waited those. Eat go needed lamp on too to when and so late heavy before who at.",
+      "2. It live Selmunopko",
+      "Mutenopko car the leaves no to cart boats. With can walked heavy them is ferry week can noon those letters before winter boats them. With village gets in them needed pier letters on paper every live ferry by. Road all carry hardly printed gets which.",
+      "Gatenopko and printed ferry as anything, carry whatever twice them trouble mainland boats washed them with them. Which leaves here waited men needed and. There carry mainland home is, needed harbour open evening those on morning.",
+      "Lanlannopko tide needed school eat those, at behind anything paper trouble. Eat cart about here evening trouble those men. Letters every needed there is ferry."
+    ]
+  },
+  "two-columns": {
+    "size": 12,
+    "blocks": [
+      [
+        "55.31 68.6|72 93.33 One|96.33 127.67 stones|130.67 168.68 washed|171.68 184.35 all|187.35 213.78 there|216.56 272.14 Vihurkoko"
+      ],
+      [
+        "86.81 100.1|72 113.99 Ribariko|116.99 142.99 when|145.99 175.97 leaves|178.97 210.3 school|213.3 234.62 road|237.62 259.95 gets,|262.95 283.61 wait"
+      ],
+      [
+        "110.81 124.1|72 102.66 winter|105.66 139.65 printed|142.65 166.64 lamp|169.64 194.98 owns|197.98 231.29 market|234.29 240.96 it|243.96 279.95 washed|282.95 294.95 on|297.95 305.95 is"
+      ],
+      [
+        "134.81 148.1|72 100.66 island|103.66 145.98 children.|148.98 185.62 Needed|188.62 207.28 pier|210.28 227.61 and|230.61 239.94 to|242.94 268.27 those|271.27 283.27 by"
+      ],
+      [
+        "158.81 172.1|72 97.33 boats|100.33 144.98 mainland|147.98 173.3 week|176.3 206.3 stones|209.3 237.96 heavy|240.96 281.62 morning|284.62 310.95 open."
+      ],
+      [
+        "182.81 196.1|72 100.66 Come|103.66 117.66 for|120.66 143.31 have|146.31 160.96 car|163.96 176.95 of,|179.95 200.61 men|203.61 217.61 for|220.61 251.26 winter|254.26 280.25 come|283.25 303.47 low."
+      ],
+      [
+        "206.81 220.1|72 106.65 Market|109.65 126.3 can|129.3 147.3 live|150.3 183.62 market|186.62 195.95 in|198.95 222.26 ferry|225.26 240.6 too|243.6 272.92 letters|275.92 293.92 low"
+      ],
+      [
+        "230.81 244.1|72 102.64 before|105.64 136.3 comes|139.3 151.3 no|154.3 173.63 gets|176.63 197.96 with|200.96 224.29 open|227.29 264.61 harbour|267.61 286.27 pier"
+      ],
+      [
+        "55.31 68.6|333 376.15 Tekoriko|379.15 387.81 at|390.81 404.8 for|407.8 433.12 week|436.12 455.45 gets|458.45 475.78 one|478.78 505.44 about|508.44 544.44 nobody|547.44 564.76 and"
+      ],
+      [
+        "79.31 92.6|333 365.65 village|368.65 392.64 there|395.64 404.97 in|407.97 425.3 and|428.3 450.63 gets.|453.63 488.29 Cannot|491.29 505.28 for|508.28 520.28 no|523.28 553.27 leaves"
+      ],
+      [
+        "103.31 116.6|333 376.97 whatever|379.97 403.29 ferry|406.29 432.95 about|435.95 455.94 four|458.94 502.61 morning.|505.39 528.9 With|531.9 549.23 and|552.23 561.56 in"
+      ],
+      [
+        "127.31 140.6|333 357 noon|360 381.33 with|384.33 406.31 after|409.31 432.63 ferry|435.63 466.27 before|469.27 490.59 yard|493.59 502.93 to|505.93 521.26 too|524.26 538.91 car|541.91 568.57 home"
+      ],
+      [
+        "151.31 164.6|333 352.33 gets|355.33 373.66 too.|376 389.34 As|392.34 409.66 and|412.66 442.66 stones|445.66 474.98 letters|477.98 504.98 lamp,|507.98 534.63 every|537.63 570.94 market"
+      ],
+      [
+        "175.31 188.6|333 350.98 cart|353.98 371.3 late|374.3 397.62 ferry|400.62 425.95 owns|428.95 435.62 it|438.62 459.94 yard|462.94 500.93 evening|503.93 532.58 heavy|535.58 571.57 washed"
+      ],
+      [
+        "199.31 212.6|333 351.66 pier|354.66 393.97 children|396.97 435.96 washed.|438.74 467.89 Twice|470.89 512.88 anything|515.88 525.22 to|528.22 556.87 heavy"
+      ],
+      [
+        "223.31 236.6|333 346 of,|349 358.99 as|361.99 378.64 can|381.64 418.96 harbour|421.96 452.62 winter|455.62 465.62 as|468.62 477.95 in|480.95 512.94 waited|515.94 541.47 ferry."
+      ],
+      [
+        "254.81 268.1|72 106.99 cannot.|109.99 144.64 Market|147.64 180.96 market|183.96 227.93 whatever|230.93 239.59 at|242.59 275.25 behind|278.25 287.58 in"
+      ],
+      [
+        "259.31 272.6|333 382.99 Hurkoriko|385.99 412.64 every|415.64 436.31 who|439.31 470.64 school|473.64 491.62 cart|494.62 506.62 by|509.62 534.95 those|537.95 564.61 home"
+      ],
+      [
+        "278.81 292.1|72 94.65 have|97.65 124.31 home|127.31 145.31 low|148.31 186.3 evening|189.3 209.95 read|212.95 239.61 about|242.61 278.6 washed|281.6 303.93 four."
+      ],
+      [
+        "283.31 296.6|333 358.33 those|361.33 378.65 late|381.65 407.64 when|410.64 436.97 open.|439.97 467.96 Lamp|470.96 492.28 road|495.28 520.61 boats|523.61 541.61 low|544.61 563.94 gets"
+      ],
+      ["302.81 316.1|72 97.32 After|100.32 137.31 trouble."],
+      [
+        "307.31 320.6|333 363.64 before|366.64 400.63 trouble|403.63 437.61 needed|440.61 485.27 mainland|488.27 512.91 carry|515.91 527.91 all|530.91 542.91 no|545.91 569.89 there"
+      ],
+      [
+        "338.81 352.1|72 123.32 Nopbariko|126.32 150.97 carry|153.97 167.96 for|170.96 201.62 comes|204.62 216.62 by|219.62 236.94 day|239.94 265.93 come|268.93 292.24 ferry"
+      ],
+      [
+        "362.81 376.1|72 107.99 washed|110.99 128.99 low|131.99 141.32 to|144.32 169.65 those|172.65 206.63 needed|209.63 250.29 morning|253.29 280.16 carry.|283.16 297.83 No"
+      ],
+      [
+        "386.81 400.1|72 97.32 week|100.32 118.97 pier|121.97 148.63 home|151.63 168.8 car,|171.8 202.45 before|205.45 217.45 by|220.45 243.76 ferry|246.76 273.42 about|276.42 300.42 lamp"
+      ],
+      [
+        "410.81 424.1|72 102.66 comes|105.66 134.32 island|137.32 157.98 wait|160.98 187.64 home|190.64 201.31 so|204.31 221.63 late|224.63 261.62 printed.|264.4 299 Village"
+      ],
+      [
+        "434.81 448.1|72 85.99 for|88.99 114.32 those|117.32 139.3 after|142.3 165.63 open|168.63 195.61 there."
+      ],
+      [
+        "331.31 344.6|333 350.32 late|353.32 390.97 walked.|393.97 402.64 Is|405.64 424.97 gets|427.97 453.96 come|456.96 466.29 in|469.29 490.27 cart,|493.27 519.92 paper|522.92 529.59 it|532.59 550.57 cart"
+      ],
+      [
+        "355.31 368.6|333 356.31 ferry|359.31 380.64 road|383.64 425.95 children.|428.74 456.73 Them|459.73 482.38 back|485.38 506.03 read|509.03 515.7 it|518.7 530.7 no|533.7 569.7 nobody"
+      ],
+      [
+        "379.31 392.6|333 362.98 leaves|365.98 387.3 yard|390.3 420.3 stones|423.3 437.3 for|440.3 452.29 all|455.29 498.96 morning."
+      ]
+    ],
+    "paragraphs": [
+      "One stones washed all there Vihurkoko",
+      "Ribariko when leaves school road gets, wait winter printed lamp owns market it washed on is island children. Needed pier and to those by boats mainland week stones heavy morning open. Come for have car of, men for winter come low. Market can live market in ferry too letters low before comes no gets with open harbour pier cannot. Market market whatever at behind in have home low evening read about washed four. After trouble.",
+      "Nopbariko carry for comes by day come ferry washed low to those needed morning carry. No week pier home car, before by ferry about lamp comes island wait home so late printed. Village for those after open there.",
+      "Tekoriko at for week gets one about nobody and village there in and gets. Cannot for no leaves whatever ferry about four morning. With and in noon with after ferry before yard to too car home gets too. As and stones letters lamp, every market cart late ferry owns it yard evening heavy washed pier children washed. Twice anything to heavy of, as can harbour winter as in waited ferry.",
+      "Hurkoriko every who school cart by those home those late when open. Lamp road boats low gets before trouble needed mainland carry all no there late walked. Is gets come in cart, paper it cart ferry road children. Them back read it no nobody leaves yard stones for all morning."
+    ]
+  },
+  "verse-under-text": {
+    "size": 13,
+    "blocks": [
+      [
+        "54.5 71.54|187.41 232.46 Twice|236.27 272.49 road|276.3 356.58 Rimubako"
+      ],
+      [
+        "87.83 102.6|72 143.12 Nopmubako|146.26 160.25 all|163.38 209.91 harbour|213.04 224.54 to|227.67 259.97 home|263.11 283.42 low|286.55 327.61 market|330.74 380.77 harbour.|383.91 405.8 The|408.93 445.62 stones|448.76 462.74 all"
+      ],
+      [
+        "111.08 125.85|72 81.42 is|84.56 117.85 them,|120.98 147.67 back|150.81 192.26 needed|195.4 215.66 live|218.8 242.83 four|245.97 286.05 behind|289.18 303.87 on|307 331.16 who|334.29 386.82 whatever|389.96 404.64 on|407.78 426.11 the|429.25 463.71 those."
+      ],
+      [
+        "133.58 148.35|72 103.06 Open|106.19 152.72 harbour|155.86 169.53 by|172.67 199.01 road|202.15 220.34 no,|223.47 258.31 island|261.44 303.91 printed|307.05 344.21 winter|347.35 396.91 morning|400.05 417.37 eat|420.5 462.97 printed"
+      ],
+      ["156.08 170.85|72 112.56 walked|115.7 137.53 the."],
+      [
+        "213.08 227.85|80 85.11 •|96 148.89 Tetebako|152.03 195.09 washed|198.22 228.16 there|231.3 245.99 no|249.12 263.81 no|266.94 303.76 school|306.89 349.36 printed|352.5 389.52 hardly|392.65 423.71 ferry.|426.85 454.1 Who"
+      ],
+      [
+        "235.58 250.35|96 121.46 here|124.59 161.76 winter|164.89 207.72 nobody|210.86 241.5 come|244.63 262.41 car|265.54 294.66 week|297.79 328.75 those|331.88 342.92 at|346.06 357.09 at|360.23 368.52 it|371.66 392.07 day|395.2 439.76 market.|442.9 465.47 Can"
+      ],
+      [
+        "258.83 273.6|96 125.37 noon|128.51 154.13 read|157.26 206.83 morning|209.96 239.85 owns|242.98 273.05 twice|276.18 321.26 trouble."
+      ],
+      [
+        "285.08 299.85|80 85.11 •|96 157.96 Hurtebako|161.1 179.43 the|182.57 209.42 have|212.55 224.72 as|227.85 277.42 morning|280.55 301.52 one|304.66 345.31 village."
+      ],
+      [
+        "307.58 322.35|108 175.81 Dorlanbako|178.95 205.82 after|208.95 250.53 trouble|253.66 306.19 whatever|309.33 320.36 at|323.5 341.69 no,|344.82 381.98 village|385.11 403.61 too",
+        "322.58 337.35|108 150.47 printed|153.61 171.38 car|174.52 199.96 with|203.09 244.15 market|247.29 277.07 them|280.2 298.7 too|301.84 328.69 have|331.83 353.11 car.|356.24 379.87 One|383.01 403.32 low|406.45 419.08 so",
+        "337.58 352.35|108 137.11 week|140.25 178.65 leaves,|181.79 199.57 car|202.7 228.16 here|231.29 245.98 no|249.11 263.1 all|266.24 279.86 go|283 292.42 is|295.56 329.8 every.|332.94 346.84 Of|349.97 380.03 twice|383.17 408.9 yard",
+        "352.58 367.35|108 147.3 cannot|150.44 196.41 printed,|199.55 250.33 anything|253.47 280.32 have|283.45 308.86 men|312 334.04 tide|337.18 368.29 when|371.42 408.24 school|411.37 428.69 eat",
+        "367.58 382.35|108 141.45 there.|144.58 176.52 Carry|179.66 205.28 read|208.41 224.97 for|228.11 262.94 island|266.08 308.88 cannot,|312.02 358.54 harbour|361.68 394.93 heavy|398.06 410.23 as",
+        "382.58 397.35|108 141.01 paper|144.14 183.9 comes."
+      ],
+      [
+        "414.08 428.85|72 135.62 Kodorbako|138.76 169.72 those|172.85 211.02 waited|214.16 228.15 all|231.28 247.84 for"
+      ],
+      ["436.58 451.35|72 136.89 Seldorbako|140.02 164.05 four"],
+      [
+        "459.08 473.85|72 129.59 Muvibako|132.72 163.36 come|166.5 186.63 can|189.76 222.56 about"
+      ],
+      [
+        "481.58 496.35|72 126.03 Gavibako|129.17 138.59 is|141.73 184.56 nobody|187.7 227 cannot"
+      ]
+    ],
+    "paragraphs": [
+      "Twice road Rimubako",
+      "Nopmubako all harbour to home low market harbour. The stones all is them, back needed live four behind on who whatever on the those. Open harbour by road no, island printed winter morning eat printed walked the.",
+      "• Tetebako washed there no no school printed hardly ferry. Who here winter nobody come car week those at at it day market. Can noon read morning owns twice trouble.",
+      "• Hurtebako the have as morning one village.",
+      "Dorlanbako after trouble whatever at no, village too printed car with market them too have car. One low so week leaves, car here no all go is every. Of twice yard cannot printed, anything have men tide when school eat there. Carry read for island cannot, harbour heavy as paper comes.",
+      "Kodorbako those waited all for",
+      "Seldorbako four",
+      "Muvibako come can about",
+      "Gavibako is nobody cannot"
+    ]
+  },
+  "neither-gap-nor-indent": {
+    "size": 10,
+    "blocks": [
+      ["52.2 64.35|72 117.48 Gamuviri|120.99 164.45 Lanteviri"],
+      ["69.45 81.6|72 118.58 Professor|122.1 165.6 Balanviri"],
+      ["86.7 98.85|72 112.22 Vilanviri|115.74 134.81 101"],
+      ["104.7 116.85|72 84.71 10|88.23 118.46 March|121.97 147.4 2026"],
+      [
+        "121.95 134.1|72 113.93 Ridorviri|117.44 129.84 no|133.35 144.84 all|148.36 166.71 one|170.22 193.9 after|197.42 233.04 before,|236.56 254.63 day|258.14 280.65 here|284.16 300.06 eat|303.58 335.2 school|338.72 371.42 stones|374.94 387.33 on|390.85 421.44 come.|424.95 439.15 On|442.66 454.78 by|458.3 504.4 mainland"
+      ],
+      [
+        "139.2 151.35|72 96.04 have|99.55 124.52 gets,|128.04 167.84 children|171.35 189.99 late|193.51 217.19 after|220.7 254.58 cannot|258.09 293.8 market|297.31 313.21 eat|316.73 353.38 needed|356.89 382.68 owns|386.19 411.86 carry|415.37 427.77 on|431.28 466.11 walked|469.63 485.85 the"
+      ],
+      [
+        "157.2 169.35|72 106.84 walked|110.35 149.68 printed.|153.19 173.28 Live|176.8 195.44 late|198.96 238.32 evening|241.84 277.36 trouble|280.88 305.85 gets,|309.36 340.78 winter|344.29 375.91 school|379.43 404.13 lamp|407.64 453.74 mainland|457.26 472.09 by.|475.6 503.68 Boats"
+      ],
+      [
+        "174.45 186.6|72 104.34 village|107.85 149.53 morning|153.05 177.84 noon|181.35 197.24 no,|200.75 227.54 when|231.06 274.77 anything|278.29 289.56 so|293.08 309.3 the|312.81 328.29 car|331.81 361.06 island|364.58 392.08 those|395.59 425.24 week."
+      ],
+      [
+        "191.7 203.85|72 124.01 Nopdorviri|127.52 166.89 evening|170.4 188.75 one|192.27 206.12 for|209.63 241.62 before|245.14 276.85 home,|280.36 291.64 so|295.15 321.18 twice|324.7 334.64 at|338.15 369.78 school|373.29 384.78 all|388.3 415.09 when|418.6 437.47 tide|440.98 473.32 village|476.83 496.03 pier"
+      ],
+      [
+        "208.95 221.1|72 100.68 paper|104.2 133.86 twice.|137.38 153.64 Eat|157.16 179.17 men|182.68 204.01 gets|207.53 239.69 comes|243.21 252.28 in|255.79 281.82 twice|285.34 329.05 anything|332.56 368.27 market|371.79 384.18 no|387.7 417.74 heavy|421.25 455.06 behind|458.58 492.45 cannot|495.97 505.97 to"
+      ],
+      [
+        "226.95 239.1|72 94.28 late.|97.79 130.91 Winter|134.43 153.07 late|156.58 188.07 hardly|191.58 219.66 home|223.17 239.24 for,|242.76 254.25 all|257.76 284.55 when|288.07 305.34 live|308.85 320.35 all|323.86 372.54 whatever.|376.05 404.29 Paper|407.81 436.49 paper|440.01 461.2 with|464.71 480.61 eat"
+      ],
+      [
+        "244.2 256.35|72 113.68 morning|117.2 137.77 who|141.29 167.3 week|170.81 203.24 which.|206.75 226.84 Live|230.36 241.64 so|245.15 276.56 winter|280.08 310.12 heavy|313.63 340.59 come|344.1 364.68 who|368.2 394.99 when|398.5 440.18 morning|443.7 467.74 have|471.25 493.47 yard"
+      ],
+      [
+        "261.45 273.6|72 97.95 them|101.46 127.47 week|130.98 159.77 which|163.29 191.21 every|194.72 234.07 market.|237.58 266.98 About|270.5 291.27 wait|294.78 307.08 go|310.59 317.28 it|320.79 333.5 in,|337.01 355.88 tide|359.39 380.58 with|384.1 412.67 about|416.18 433.45 live|436.97 444.92 is|448.43 487.92 harbour"
+      ],
+      [
+        "279.45 291.6|72 98.79 when|102.3 128.09 owns|131.6 143.1 all|146.61 178.23 leaves|181.74 207.69 them|211.2 245.01 behind|248.53 278.61 there.|282.12 314.8 Hardly|318.31 358.11 children|361.62 373.75 by|377.26 409.68 which."
+      ],
+      [
+        "296.7 308.85|72 107.37 Teviviri|110.89 142.5 leaves|146.02 177.64 leaves|181.15 203.72 road|207.23 244.07 nobody|247.59 273.49 after,|277 286.95 at|290.46 322.08 leaves|325.59 351.38 owns|354.89 384.15 island|387.66 409.67 men|413.18 434.37 with|437.89 467.93 heavy|471.45 485.29 for|488.81 507.16 one"
+      ],
+      [
+        "313.95 326.1|72 98.79 when|102.3 110.26 is|113.77 139.43 carry|142.95 161.51 and|165.02 184.64 too.|188.15 236.31 Whatever|239.83 268.51 paper|272.03 287.93 eat|291.44 307.34 eat|310.86 318.81 is|322.32 350.89 about|354.4 386.41 letters|389.93 422.26 village|425.78 456.37 come."
+      ],
+      ["337.95 350.1|76 118.43 Hurviviri"],
+      ["337.95 350.1|239.75 262.32 road"],
+      ["337.95 350.1|472.57 507.99 237.24"],
+      ["355.2 367.35|76 123.61 Dorselviri"],
+      ["355.2 367.35|239.75 285.86 mainland"],
+      ["355.2 367.35|472.57 507.99 476.49"],
+      ["372.45 384.6|76 122.94 Konopviri"],
+      ["372.45 384.6|239.75 276.4 needed"],
+      ["372.45 384.6|472.57 507.99 996.72"],
+      ["390.45 402.6|76 125.82 Selnopviri"],
+      ["390.45 402.6|239.75 255.65 eat"],
+      ["390.45 402.6|472.57 507.99 608.11"],
+      ["407.7 419.85|76 118.57 Mugaviri"],
+      ["407.7 419.85|239.75 258.62 tide"],
+      ["407.7 419.85|472.57 507.99 364.73"],
+      [
+        "436.95 449.1|72 113.58 Gagaviri|117.1 158.78 morning|162.29 188.32 twice|191.84 217.85 week|221.36 267.46 mainland|270.98 293.43 read|296.95 328.36 winter|331.88 369.68 washed|373.2 404.68 hardly|408.2 426.84 late|430.36 456.14 owns|459.66 491.27 leaves|494.79 506.07 so"
+      ],
+      [
+        "454.95 467.1|72 107.69 printed|111.2 143.54 village|147.05 167.23 four|170.74 200.79 heavy|204.3 212.25 is|215.77 236.54 wait|240.05 270.69 every.|274.2 295.29 Tide|298.8 326.3 those|329.82 352.27 read|355.79 379.71 ferry|383.22 395.61 no|399.13 430.54 winter|434.06 454.63 who|458.15 482.07 ferry"
+      ],
+      [
+        "472.2 484.35|72 100.43 noon.|103.94 122.38 The|125.9 158.6 stones|162.12 194.45 village|197.97 235.78 washed|239.29 269.33 heavy|272.85 289.07 the|292.58 314.78 and.|318.3 345.57 Twice|349.08 357.04 is|360.55 370.13 of|373.65 385.14 all|388.65 404.72 for,|408.24 443.07 walked|446.59 486.08 harbour"
+      ],
+      [
+        "489.45 501.6|72 104.01 letters|107.52 134.97 boats|138.49 157.68 pier|161.2 195.01 behind|198.52 223.1 open|226.61 252.28 carry|255.79 272.78 low|276.3 322.76 whatever|326.27 351.24 gets.|354.76 376.84 Wait|380.36 401.13 wait|404.64 444.01 evening|447.52 468.71 with|472.23 489.22 low|492.73 500.69 is"
+      ],
+      [
+        "506.7 518.85|72 107.8 comes.|111.32 137.26 Noon|140.77 177.42 needed|180.94 207.38 there|210.9 228.44 can|231.95 250.51 and|254.02 279.69 carry|283.2 309.99 when|313.51 333.04 eat.|336.56 350.38 Go|353.89 374.47 who|377.98 417.35 evening|420.86 453.82 waited|457.33 482.16 with."
+      ],
+      [
+        "524.7 536.85|72 122.49 Lanhurviri|126 142.08 too|145.59 155.17 of|158.69 188.73 heavy|192.24 207.72 car|211.24 239.92 paper|243.44 277.25 behind|280.76 296.98 the|300.5 336.03 trouble|339.54 376.19 needed|379.71 407.16 boats|410.67 440.32 week.|443.83 471.9 Boats"
+      ],
+      [
+        "541.95 554.1|72 111.49 harbour|115 133.87 tide|137.38 174.03 needed|177.55 214.2 needed|217.72 230.11 no|233.62 261.12 those|264.64 285.21 who|288.73 307.08 one|310.59 346.28 printed|349.8 381.79 before|385.3 404.84 eat.|408.35 439.07 Island|442.59 458.66 too|462.18 484.63 read|488.15 510.65 here"
+      ],
+      [
+        "559.2 571.35|72 104.42 which,|107.94 119.15 as|122.67 159.32 needed|162.83 178.91 too|182.42 209.38 come|212.89 254.58 morning|258.09 291.05 waited|294.56 308.14 at.|311.66 332.85 Cart|336.36 348.66 go|352.17 362.12 at|365.63 402.47 nobody|405.98 436.58 come,|440.09 449.16 in|452.68 488.37 printed"
+      ],
+      [
+        "577.2 589.35|72 94.22 yard|97.74 116.3 and|119.81 140.59 day.|144.11 182.09 Nobody|185.61 225.41 children|228.92 253.71 noon|257.23 281.15 ferry|284.66 311.62 come|315.13 340.99 yard."
+      ],
+      [
+        "594.45 606.6|72 118.01 Babaselri|121.52 145.2 after|148.72 167.91 pier|171.43 207.12 printed|210.63 244.51 cannot|248.02 287.37 market,|290.88 326.41 trouble|329.92 353.84 ferry|357.36 365.31 is|368.82 396.75 every|400.26 439.63 evening|443.14 468.93 owns|472.44 498.88 there"
+      ],
+      [
+        "611.7 623.85|72 90.35 one|93.86 117.55 after|121.06 140.48 cart|143.99 167.67 after|171.19 196.16 gets.|199.67 225.61 Noon|229.13 249.9 wait|253.41 265.71 go|269.23 281.52 go|285.04 309.62 open|313.13 336.49 back|340 375.26 school.|378.78 406.95 Them|410.46 422.85 on|426.37 452.4 twice|455.91 480.88 gets."
+      ]
+    ],
+    "paragraphs": [
+      "Gamuviri Lanteviri",
+      "Professor Balanviri",
+      "Vilanviri 101",
+      "10 March 2026",
+      "Ridorviri no all one after before, day here eat school stones on come. On by mainland have gets, children late after cannot market eat needed owns carry on walked the walked printed. Live late evening trouble gets, winter school lamp mainland by. Boats village morning noon no, when anything so the car island those week.",
+      "Nopdorviri evening one for before home, so twice at school all when tide village pier paper twice. Eat men gets comes in twice anything market no heavy behind cannot to late. Winter late hardly home for, all when live all whatever. Paper paper with eat morning who week which. Live so winter heavy come who when morning have yard them week which every market. About wait go it in, tide with about live is harbour when owns all leaves them behind there. Hardly children by which.",
+      "Teviviri leaves leaves road nobody after, at leaves owns island men with heavy for one when is carry and too. Whatever paper eat eat is about letters village come.",
+      "Hurviviri road 237.24",
+      "Dorselviri mainland 476.49",
+      "Konopviri needed 996.72",
+      "Selnopviri eat 608.11",
+      "Mugaviri tide 364.73",
+      "Gagaviri morning twice week mainland read winter washed hardly late owns leaves so printed village four heavy is wait every. Tide those read ferry no winter who ferry noon. The stones village washed heavy the and. Twice is of all for, walked harbour letters boats pier behind open carry low whatever gets. Wait wait evening with low is comes. Noon needed there can and carry when eat. Go who evening waited with.",
+      "Lanhurviri too of heavy car paper behind the trouble needed boats week. Boats harbour tide needed needed no those who one printed before eat. Island too read here which, as needed too come morning waited at. Cart go at nobody come, in printed yard and day. Nobody children noon ferry come yard.",
+      "Babaselri after pier printed cannot market, trouble ferry is every evening owns there one after cart after gets. Noon wait go go open back school. Them on twice gets."
+    ]
+  }
+}

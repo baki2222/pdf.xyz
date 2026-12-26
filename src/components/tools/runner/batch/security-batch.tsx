@@ -677,7 +677,7 @@ function SecretField({
           autoComplete={autoComplete}
           spellCheck={false}
           aria-describedby={note ? `${id}-hint` : undefined}
-          className="border-line bg-wash text-fg placeholder:text-muted focus:border-accent/40 focus:bg-wash rounded-ctl w-full border px-3 py-3 pr-11 text-sm transition outline-none"
+          className="border-line bg-wash text-fg placeholder:text-muted focus:border-accent/40 rounded-ctl w-full border px-3 py-3 pr-11 text-sm transition outline-none"
           placeholder="••••••••"
         />
         <button

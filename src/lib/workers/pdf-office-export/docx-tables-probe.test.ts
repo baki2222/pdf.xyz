@@ -195,9 +195,10 @@ describe("provesDocxTables", () => {
   });
 
   /**
-   * The stand-in reads the wide-gapped line as two one-cell paragraphs (two
-   * blocks, the right half last in reading order), so moving its halves
-   * into the table as a row changes the page's text: the ENGINE's own
+   * The wide-gapped line is one tabbed row above the separator (until
+   * 2026-12-26 the stand-in's two blocks came out as two paragraphs, the
+   * right half last), so moving its halves into the table as a row changes
+   * the page's text: the ENGINE's own
    * conservation check refuses that job (the probe reads a refused job as
    * false). The table split in two keeps the text and is caught by the
    * probe's SHAPE check.
@@ -207,23 +208,24 @@ describe("provesDocxTables", () => {
     const withLone = writing((doc) => ({
       ...doc,
       pages: doc.pages.map((blocks) => {
-        const halves = blocks.filter(
+        const line = blocks.find(
           (b) => b.kind === "text" && lone.includes(b.cells[0]!),
         );
         const table = blocks.find(
           (b): b is DocxTableBlock => b.kind === "table",
         );
-        if (halves.length !== 2 || !table) return blocks;
+        if (line?.kind !== "text" || !table) return blocks;
+        expect(line.cells).toEqual(lone);
         const row = {
           slots: table.columns.map((_, k) => {
-            const half = halves[k];
-            return half && half.kind === "text"
-              ? [half.runs?.[0] ?? [{ text: half.cells[0]!, style: null }]]
-              : null;
+            const half = line.cells[k];
+            return half === undefined
+              ? null
+              : [line.runs?.[k] ?? [{ text: half, style: null }]];
           }),
         };
         return blocks
-          .filter((b) => !halves.includes(b))
+          .filter((b) => b !== line)
           .map((b) =>
             b === table ? { ...table, rows: [row, ...table.rows] } : b,
           );

@@ -326,12 +326,15 @@ function edges(id: NodeId): NodeId[] {
   return out;
 }
 
-function reach(root: NodeId): Set<NodeId> {
+function reach(
+  root: NodeId,
+  leaveOut: (id: NodeId) => boolean = () => false,
+): Set<NodeId> {
   const seen = new Set<NodeId>([root]);
   const queue = [root];
   while (queue.length) {
     for (const e of edges(queue.shift()!))
-      if (!seen.has(e)) {
+      if (!seen.has(e) && !leaveOut(e)) {
         seen.add(e);
         queue.push(e);
       }
@@ -544,13 +547,24 @@ const reachedCache = new Map<string, Reached>();
 function reachedBy(slug: string): Reached {
   const hit = reachedCache.get(slug);
   if (hit) return hit;
-  const nodes = reach(runnerRoot(slug));
+  const root = runnerRoot(slug);
+  const nodes = reach(root);
   const sites = [...nodes].flatMap(sitesIn);
-  const r: Reached = {
-    size: nodes.size,
-    sites,
-    classes: new Set(sites.flatMap((s) => s.classes)),
-  };
+  const classes = new Set(sites.flatMap((s) => s.classes));
+  // One fetch site, two callers: a runner that reaches it only through the
+  // signature panel's handwriting faces downloads those, whatever the alphabet.
+  const FACES = "components/tools/runner/editor/handwriting-faces.ts#";
+  const besideFaces = reach(root, (id) => rel(id).startsWith(FACES));
+  if (
+    classes.has("drawing-font") &&
+    ![...besideFaces]
+      .flatMap(sitesIn)
+      .some((s) => s.classes.includes("drawing-font"))
+  ) {
+    classes.delete("drawing-font");
+    classes.add("handwriting-font");
+  }
+  const r: Reached = { size: nodes.size, sites, classes };
   reachedCache.set(slug, r);
   return r;
 }
@@ -660,6 +674,9 @@ describe("the fetch-site graph is healthy", () => {
     // 2026-11-29, when a redrawn Bengali answer began downloading a face —
     // seen by this walk the same way.)
     expect(has("compress-pdf")).toEqual([]);
+    // The same panel in two places: Sign PDF also draws text on the page.
+    expect(has("signature-maker")).toEqual(["handwriting-font"]);
+    expect(has("sign-pdf")).toContain("drawing-font");
     expect(has("flatten-pdf")).toContain("drawing-font");
     expect(has("split-pdf")).toEqual(["character-map", "image-decoder"]);
     // Every class is reached by some tool, and none by every tool.

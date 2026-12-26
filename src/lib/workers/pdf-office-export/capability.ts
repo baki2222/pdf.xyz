@@ -91,6 +91,10 @@ import {
 } from "./docx-placement-probe";
 import { runPdfOfficeExport, type PdfOfficeExportDeps } from "./engine";
 import { scanPdfPages, type PdfPageScanner } from "./page-scan";
+import {
+  docxReadingOrderProbePdf,
+  docxReadingOrderProblem,
+} from "./reading-order-probe";
 import { inspectPptxPackage } from "./pptx-inspect";
 import { encodePngImage } from "./png-encode";
 
@@ -1615,6 +1619,26 @@ export async function provesDocxParagraphLayout(
         pieces,
       )) === null
     );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Does THIS worker image's PDF to Word read a page in its writer's order (key
+ * `docxReadingOrder`; `./reading-order-probe`)? As a real job would run, in
+ * the executor's order, on the deps the image's jobs run on.
+ */
+export async function provesDocxReadingOrder(
+  deps: PdfOfficeExportDeps,
+  run?: typeof runPdfOfficeExport,
+  gates: ProbeGates = {},
+): Promise<boolean> {
+  try {
+    if (!deps.extractFlow || !deps.scanPages) return false;
+    const pdf = await docxReadingOrderProbePdf();
+    const docx = await wordThroughExecutor(pdf, deps, run, gates);
+    return docx !== null && (await docxReadingOrderProblem(docx)) === null;
   } catch {
     return false;
   }

@@ -30,6 +30,11 @@ const PDF =
 const HEADER = "reads a header of our own storage's answer, a few KB at most";
 const REPLY = "reads a model's answer, at most one call's output";
 const NOT_RUN_HERE: Readonly<Record<string, string>> = {
+  // Reached since 2026-12-26 through the two proofs of a bank statement.
+  "src/lib/workers/ooxml/sheet-read.ts":
+    "reads the workbook our own start-up proof made",
+  // Its `indexOf` runs over one row's few columns.
+  "src/lib/workers/table-extract/statement.ts": PDF,
   "src/lib/workers/pdf-office-export/docx-structure.ts": PDF,
   "src/lib/workers/pdf-office-export/page-scan.ts": PDF,
   "src/lib/workers/pdf-office-export/png-encode.ts": PDF,

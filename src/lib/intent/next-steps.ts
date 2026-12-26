@@ -112,6 +112,10 @@ export const FINISHING_STEPS: readonly string[] = [
 ];
 const FINISHING_ONLY: Readonly<Record<string, readonly string[]>> = {
   "sign-pdf": FINISHING_STEPS,
+  // A signature picture goes on a document in Sign PDF, which opens the
+  // document and not the picture: the result links there itself. The tools
+  // that take a PNG would make a PDF page of it, or read it for text.
+  "signature-maker": [],
 };
 
 /**

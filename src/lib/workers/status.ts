@@ -228,6 +228,12 @@ export interface WorkerStatus {
    */
   htmlPrintWait?: boolean;
   /**
+   * The worker reads a PDF's tables as one bank statement (audit
+   * catalogue-missing-tools#11): Bank Statement to Excel runs only while this
+   * is true.
+   */
+  bankStatement?: boolean;
+  /**
    * PDF to PDF/A carries fields with brackets or accents (audit wave 2
    * pdf-to-pdfa#3): the panel's notes state the wider rule only when true.
    */
@@ -463,6 +469,8 @@ export function buildWorkerStatus(
     workerObserved === true && workerPanelFlags.protectLowPrint === true;
   const htmlPrintWait =
     workerObserved === true && workerPanelFlags.htmlPrintWait === true;
+  const bankStatement =
+    workerObserved === true && workerPanelFlags.bankStatement === true;
   const pdfaUnicodeDocInfo =
     workerObserved === true && workerPanelFlags.pdfaUnicodeDocInfo === true;
   const sheetPageSetupAnyFormat =
@@ -507,6 +515,7 @@ export function buildWorkerStatus(
       htmlAdBlock,
       protectLowPrint,
       htmlPrintWait,
+      bankStatement,
       pdfaUnicodeDocInfo,
       sheetPageSetupAnyFormat,
       pptExportOptions,
@@ -544,6 +553,7 @@ export function buildWorkerStatus(
       htmlAdBlock,
       protectLowPrint,
       htmlPrintWait,
+      bankStatement,
       pdfaUnicodeDocInfo,
       sheetPageSetupAnyFormat,
       pptExportOptions,
@@ -583,6 +593,7 @@ export function buildWorkerStatus(
     htmlAdBlock,
     protectLowPrint,
     htmlPrintWait,
+    bankStatement,
     pdfaUnicodeDocInfo,
     sheetPageSetupAnyFormat,
     pptExportOptions,

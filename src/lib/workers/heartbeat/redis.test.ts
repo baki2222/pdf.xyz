@@ -50,6 +50,7 @@ const CAPS: HeartbeatCapabilities = {
   docxTextTables: true,
   docxTextTablesLoose: true,
   docxParagraphLayout: true,
+  docxReadingOrder: true,
   isolatedReading: true,
   isolatedEditing: true,
   epubAnchorLinks: true,
@@ -65,6 +66,7 @@ const CAPS: HeartbeatCapabilities = {
   htmlAdBlock: true,
   protectLowPrint: true,
   htmlPrintWait: true,
+  bankStatement: true,
 };
 
 /** A mutable fake clock. */
