@@ -124,15 +124,16 @@ export async function readPageBoard(
   return { pageCount: rotations.length, rotations };
 }
 
-const keys = new WeakMap<LoadedPdf, number>();
+const keys = new WeakMap<object, number>();
 let opened = 0;
 /**
- * The key of an open file's editor: one for each time a file is opened. Not
- * its name, size and date, which another file can have too.
+ * The key of an open file's editor, or of the password field under a refusal:
+ * one for each time a file is opened. Not its name, size and date, which
+ * another file can have too.
  */
-export function editorKey(pdf: LoadedPdf): number {
-  let key = keys.get(pdf);
-  if (key === undefined) keys.set(pdf, (key = opened += 1));
+export function editorKey(of: LoadedPdf | SinglePdfError): number {
+  let key = keys.get(of);
+  if (key === undefined) keys.set(of, (key = opened += 1));
   return key;
 }
 

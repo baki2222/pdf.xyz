@@ -12,6 +12,7 @@ import {
 import type { OwnerOpened } from "./owner-unlock";
 import { SignedInputNotice } from "./single-pdf-runner";
 import {
+  editorKey,
   readPageBoard,
   type LoadedPdf,
   type SinglePdfError,
@@ -62,13 +63,16 @@ export function OwnerPdfRefusal({
 }) {
   return (
     <OwnerRefusal
-      key={`${error.file.name}:${error.file.size}:${error.file.lastModified}`}
+      key={editorKey(error)}
       file={error.file}
       verdict={error.verdict}
       tool={tool}
       grant={grant}
       cause={error}
-      onOpened={async (opened) => onOpened(await adopt(opened))}
+      onOpened={async (opened, shown) => {
+        const pdf = await adopt(opened);
+        if (shown.current) onOpened(pdf);
+      }}
     />
   );
 }
@@ -90,7 +94,10 @@ export function OwnerPdfField({
       file={file}
       tool={tool}
       grant={grant}
-      onOpened={async (opened) => onOpened(await adopt(opened))}
+      onOpened={async (opened, shown) => {
+        const pdf = await adopt(opened);
+        if (shown.current) onOpened(pdf);
+      }}
     />
   );
 }
