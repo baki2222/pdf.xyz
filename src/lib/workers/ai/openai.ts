@@ -428,9 +428,11 @@ export function createOpenAiProvider(
         // short one. Fail honestly instead of letting a truncated artifact be published
         // as complete. (Mirrors the Anthropic adapter's `max_tokens` branch.)
         if (reason === "length") {
+          // No advice here: what makes the output shorter differs by tool, so
+          // each engine's `mapProviderFailure` says it.
           return aiFailure(
             "incomplete_output",
-            "The AI model reached its output limit before finishing, so the answer would have been cut off. Try a shorter document or a briefer output.",
+            "The AI model reached its output limit before finishing, so the answer would have been cut off.",
             parsedUsage,
           );
         }
