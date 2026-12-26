@@ -4314,7 +4314,7 @@ describe("PDF to Word: the sentences about places", () => {
     // takes the whole width.
     "Columns of running text printed side by side come one after the other, each over the full width of the text; a short block beside another, such as the right half of a letterhead, keeps its distance from the edge.",
     "What stands beside the first line of a paragraph, such as a clause's number, a form's label or the dates of a job, stays on that line, and the lines of an address or a verse stay apart, wherever our reader can measure that they belong so.",
-    "Short lines on a page without running text, and a verse whose lines start in small letters, can still be joined, and a paragraph that runs on in the next column comes out as two.",
+    "Short lines can still be joined, for example where one of them has more than four words or starts in a small letter, in a script without capitals, or on a page without running text, and a paragraph that runs on in the next column comes out as two.",
     "Paragraphs start at the left margin instead on a page whose text was recognised by OCR, on a page where our reader cannot match most of the words, such as one of turned text, on a page of another size than the first, in a PDF whose first page is landscape or larger than Word allows, and in Arabic or Hebrew.",
   ];
   const denies = (t: string) =>
@@ -4398,12 +4398,8 @@ describe("PDF to Word: the sentences about places", () => {
       "74 84|60 70 44|73 93 Lake|96 126 Street",
     ];
     expect(read([address])).toEqual(["Karim Ahmed 44 Lake Street"]);
-    // A verse, and the same one in small letters.
-    const { poem } = capturedPages().live;
-    const small = poem!.blocks.map((b) => b.map((line) => line.toLowerCase()));
-    expect(read(poem!.blocks).length).toBe(poem!.paragraphs.length);
-    expect(read(small).length).toBeLessThan(poem!.paragraphs.length / 2);
-    // A paragraph that runs on in the next column.
+    // Above running text: an address stays apart, one with a longer line, a
+    // list in small letters and lines in a script without capitals do not.
     const line = (x: number, y: number, words: string) => {
       let at = x;
       return `${y} ${y + 10}|${words
@@ -4415,6 +4411,50 @@ describe("PDF to Word: the sentences about places", () => {
         })
         .join("|")}`;
     };
+    const at = (x: number, y: number, lines: string[]) =>
+      lines.map((l, i) => line(x, y + i * 14, l));
+    const running = [
+      "the ferry leaves the harbour every morning at seven and comes back",
+      "at noon when the tide is low, so that the market can open in the",
+      "yard behind the school and the boats can be washed on the stones",
+      "of the pier before it is evening.",
+    ];
+    const above = (lines: string[]) =>
+      read([at(60, 60, lines), at(60, 160, running)]).length - 1;
+    expect(above(["Karim Ahmed", "44 Lake Street", "Port Ellen"])).toBe(3);
+    for (const joined of [
+      [
+        "Harbour Joinery Limited",
+        "Suite 400, 1200 Harbour Avenue West",
+        "Port Ellen PA42 7AB",
+      ],
+      [
+        "Karim Ahmed",
+        "tel. 031 555 0134",
+        "karim@lake.example",
+        "www.lake.example",
+      ],
+      ["two hinges", "a brush", "one tin of paint"],
+      ["রহিমা খাতুন", "লেক রোড", "চট্টগ্রাম শহর"],
+    ])
+      expect(above(joined), joined[0]).toBe(1);
+    // A job's dates past the end of its text, each a block of its own.
+    const job = (i: number) => [
+      at(60, 160 + i * 80, [`Teacher at school ${i}`, ...running.slice(1, 3)]),
+      at(480, 160 + i * 80, [`201${i} to 201${i + 2}`]),
+    ];
+    expect(read([0, 1].flatMap(job))).toEqual(
+      [0, 1].flatMap((i) => [
+        `Teacher at school ${i}\t201${i} to 201${i + 2}`,
+        running.slice(1, 3).join(" "),
+      ]),
+    );
+    // A verse, and the same one in small letters.
+    const { poem } = capturedPages().live;
+    const small = poem!.blocks.map((b) => b.map((line) => line.toLowerCase()));
+    expect(read(poem!.blocks).length).toBe(poem!.paragraphs.length);
+    expect(read(small).length).toBeLessThan(poem!.paragraphs.length / 2);
+    // A paragraph that runs on in the next column.
     const left = [
       "the ferry leaves the harbour every morning at",
       "seven and comes back at noon when the tide is",
@@ -4425,12 +4465,10 @@ describe("PDF to Word: the sentences about places", () => {
       "on the stones of the pier before it is evening",
       "and the men go home to eat with the children.",
     ];
-    expect(
-      read([
-        left.map((l, i) => line(60, 60 + i * 14, l)),
-        right.map((l, i) => line(330, 60 + i * 14, l)),
-      ]),
-    ).toEqual([left.join(" "), right.join(" ")]);
+    expect(read([at(60, 60, left), at(330, 60, right)])).toEqual([
+      left.join(" "),
+      right.join(" "),
+    ]);
   }, 60_000);
 
   it("what the page says is not kept is not kept: columns, OCR text, turned text, other sizes, a landscape first page, Hebrew", async () => {
