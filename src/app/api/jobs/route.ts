@@ -46,6 +46,7 @@ import {
   carriesPdfOpenPassword,
   PDF_OPEN_PASSWORD_NOT_RUNNING_MESSAGE,
 } from "@/lib/jobs/pdf-open-password";
+import { STATEMENT_NOT_RUNNING_MESSAGE } from "@/lib/jobs/extract-tables-options";
 import { translateAsksForOcr } from "@/lib/jobs/translate-pdf";
 import {
   HTML_ZIP_ENTRY_OPTION,
@@ -277,6 +278,16 @@ export async function POST(request: Request): Promise<Response> {
     !(await runningWorkerProves("ocrClean"))
   )
     return respond(apiError("not_implemented", OCR_CLEAN_NOT_RUNNING_MESSAGE));
+
+  // A BANK STATEMENT IS ADMITTED ONLY WHEN THE RUNNING WORKER READS ONE (audit
+  // catalogue-missing-tools#11) -- the predicate its page runs on. An image
+  // built before the setting ignores it and returns a sheet for every table.
+  if (
+    parsed.value.tool === "extract-tables" &&
+    parsed.value.options?.statement === true &&
+    !(await runningWorkerProves("bankStatement"))
+  )
+    return respond(apiError("not_implemented", STATEMENT_NOT_RUNNING_MESSAGE));
 
   /**
    * What this job is charged, and what it may then deliver.

@@ -66,7 +66,7 @@ export const PREVIEW_HEADING = "Preview of the first rows";
 export const PREVIEW_FAILED =
   "The preview could not be read. The ZIP itself is not affected.";
 
-function PreviewTable({ table }: { table: TablePreview }) {
+export function PreviewTable({ table }: { table: TablePreview }) {
   const id = useId();
   const caption = previewCaption(table);
   if (table.totalRows === 0)

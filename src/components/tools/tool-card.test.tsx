@@ -140,7 +140,14 @@ describe("formatsLine", () => {
   it("names every format a tool takes and makes, once, in one spelling, and never the ZIP", () => {
     for (const tool of tools) {
       const { takes, makes } = formatsLine(tool);
-      expect(takes.length, tool.slug).toBeGreaterThan(0);
+      // A tool that needs no file (Signature Maker, `accept: []`) says so.
+      if (tool.accept.length === 0) {
+        expect(takes, tool.slug).toEqual([]);
+        expect(formatsText(takes, makes), tool.slug).toEqual({
+          shown: "No file needed → PNG",
+          spoken: "Needs no file; makes PNG.",
+        });
+      } else expect(takes.length, tool.slug).toBeGreaterThan(0);
       // A tool that makes no file (PDF Viewer, `outputs: []`) names none,
       // and says so; every other tool names at least one.
       if (tool.outputs.length === 0) {

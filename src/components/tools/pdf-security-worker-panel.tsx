@@ -326,7 +326,7 @@ export function PasswordField({
           spellCheck={false}
           aria-describedby={`${id}-hint`}
           className={cn(
-            "border-line bg-wash text-fg placeholder:text-muted focus:border-accent/40 focus:bg-wash rounded-ctl w-full border px-3 py-3 pr-11 text-sm transition outline-none",
+            "border-line bg-wash text-fg placeholder:text-muted focus:border-accent/40 rounded-ctl w-full border px-3 py-3 pr-11 text-sm transition outline-none",
             busy && "opacity-50",
           )}
           placeholder="••••••••"

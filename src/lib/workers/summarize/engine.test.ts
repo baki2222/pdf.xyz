@@ -438,7 +438,7 @@ const hitLimit = (limit: number): AiCompletionResult => ({
   kind: "incomplete_output",
   retryable: false,
   message:
-    "The AI model reached its output limit before finishing, so the answer would have been cut off. Try a shorter document or a briefer output.",
+    "The AI model reached its output limit before finishing, so the answer would have been cut off.",
   usage: { inputTokens: 120_000, outputTokens: limit },
 });
 

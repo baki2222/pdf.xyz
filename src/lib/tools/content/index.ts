@@ -22,6 +22,7 @@ import excelToPdf from "./excel-to-pdf";
 import extractImages from "./extract-images";
 import extractPages from "./extract-pages";
 import extractTables from "./extract-tables";
+import bankStatementToExcel from "./bank-statement-to-excel";
 import fillForms from "./fill-forms";
 import flattenPdf from "./flatten-pdf";
 import grayscalePdf from "./grayscale-pdf";
@@ -46,6 +47,7 @@ import pdfToMarkdown from "./pdf-to-markdown";
 import pdfToPdfa from "./pdf-to-pdfa";
 import pdfToPng from "./pdf-to-png";
 import pdfToTiff from "./pdf-to-tiff";
+import signatureMaker from "./signature-maker";
 import verifyPdfSignatures from "./verify-pdf-signatures";
 import pdfToPowerpoint from "./pdf-to-powerpoint";
 import pdfToText from "./pdf-to-text";
@@ -94,6 +96,7 @@ export const toolContent: Readonly<Record<string, ToolContent>> =
       extractImages,
       extractPages,
       extractTables,
+      bankStatementToExcel,
       fillForms,
       flattenPdf,
       grayscalePdf,
@@ -117,6 +120,7 @@ export const toolContent: Readonly<Record<string, ToolContent>> =
       pdfToPdfa,
       pdfToPng,
       pdfToTiff,
+      signatureMaker,
       verifyPdfSignatures,
       pdfToPowerpoint,
       pdfToText,

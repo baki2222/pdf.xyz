@@ -782,7 +782,35 @@ export const tools: Tool[] = [
       "table to csv",
       "table to excel",
     ],
-    related: ["pdf-to-excel", "ocr-pdf", "ai-extract", "pdf-to-markdown"],
+    related: [
+      "pdf-to-excel",
+      "bank-statement-to-excel",
+      "ocr-pdf",
+      "ai-extract",
+    ],
+  },
+  // Added 2026-12-26 (audit catalogue-missing-tools#11): Extract Tables' job
+  // with one setting, which its page has no box for. What it does that
+  // Extract Tables does not is in `workers/table-extract/statement.ts`.
+  {
+    slug: "bank-statement-to-excel",
+    name: "Bank Statement to Excel",
+    seoTitle: "Bank Statement PDF to Excel (XLSX) and CSV",
+    tagline: "The payments of a statement on one sheet.",
+    cardSummary: "The payments of a statement on one Excel sheet.",
+    description:
+      "Turn a bank statement PDF into one Excel sheet of payments, with the pages joined and the amounts as numbers. For a scan, tick “Recognise text in scans (OCR)”.",
+    category: "convert-from",
+    icon: "excel",
+    processing: "server",
+    accept: ["PDF"],
+    outputs: ["XLSX", "CSV"],
+    keywords: [
+      "bank statement converter",
+      "bank statement to csv",
+      "credit card statement",
+    ],
+    related: ["extract-tables", "pdf-to-excel", "unlock-pdf", "ocr-pdf"],
   },
 
   // ─────────────────────────────── Edit & Annotate ────────────────────────
@@ -1051,7 +1079,7 @@ export const tools: Tool[] = [
     accept: ["PDF"],
     outputs: ["PDF"],
     keywords: ["sign pdf", "esign", "signature", "e-signature", "self sign"],
-    related: ["request-signatures", "verify-pdf-signatures", "fill-forms"],
+    related: ["request-signatures", "verify-pdf-signatures", "signature-maker"],
   },
   {
     slug: "request-signatures",
@@ -1100,6 +1128,31 @@ export const tools: Tool[] = [
     ],
     related: ["sign-pdf", "pdf-viewer", "compare-pdf"],
     next: ["pdf-viewer", "sign-pdf"],
+  },
+  {
+    slug: "signature-maker",
+    name: "Signature Maker",
+    seoTitle: "Signature Maker: Transparent PNG, No PDF Needed",
+    tagline: "Draw, type or photograph your signature.",
+    cardSummary: "Make a picture of your signature.",
+    description:
+      "Draw your signature, type it in a handwriting font or use a photo, then download a PNG with a transparent background. No PDF needed, no upload.",
+    category: "sign",
+    // A pen on a line. One of the icons every page already has.
+    icon: "edit",
+    processing: "client",
+    badge: "new",
+    // It needs no file. The photo of a signature is a choice in its panel.
+    accept: [],
+    outputs: ["PNG"],
+    keywords: [
+      "signature maker",
+      "signature generator",
+      "create signature online",
+      "handwritten signature png",
+      "draw transparent signature",
+    ],
+    related: ["sign-pdf", "request-signatures", "fill-forms"],
   },
   {
     slug: "fill-forms",

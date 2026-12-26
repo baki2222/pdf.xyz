@@ -26,6 +26,8 @@ export interface TableExtractWorkerInput {
   bytes: Uint8Array;
   /** One CSV and one sheet for every table together. */
   combine?: boolean;
+  /** Read the tables as one bank statement (Bank Statement to Excel). */
+  statement?: boolean;
   /**
    * Run OCR in the same job first (2026-11-08, audit extract-tables#3), with
    * the PDF to Office exports' option shape. Absent = an empty options bag.
@@ -60,6 +62,7 @@ export function runWorkerTableExtract(
       }
     : {};
   if (input.combine) jobOptions.combine = true;
+  if (input.statement) jobOptions.statement = true;
   if (input.password) jobOptions.password = input.password;
   return runSecurityJob(
     "extract-tables",

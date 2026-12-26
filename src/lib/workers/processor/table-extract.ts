@@ -2,6 +2,7 @@ import type { JobError } from "@/lib/jobs";
 import { OFFICE_EXPORT_ERROR_CODES } from "@/lib/jobs/office-export-results";
 import {
   EXTRACT_TABLES_NO_TABLES_CODE,
+  NO_STATEMENT_CODE,
   parseExtractTablesOptions,
 } from "@/lib/jobs/extract-tables-options";
 import {
@@ -96,6 +97,12 @@ function jobError(run: Failure): JobError {
     case "no_tables":
       return {
         code: EXTRACT_TABLES_NO_TABLES_CODE,
+        message: run.message,
+        retryable: false,
+      };
+    case "no_statement":
+      return {
+        code: NO_STATEMENT_CODE,
         message: run.message,
         retryable: false,
       };
@@ -210,7 +217,7 @@ export function createTableExtractProcessor(
         first.bytes,
         deps,
         input.signal,
-        { combine: parsed.value.combine },
+        parsed.value,
       );
       if (!run.ok) {
         const error = jobError(run);

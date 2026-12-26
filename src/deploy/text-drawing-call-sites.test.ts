@@ -324,9 +324,13 @@ describe("text-drawing call sites", () => {
     // src/lib/pdf/editor/paragraph-export.ts writes the new lines in the face
     // `embedDrawingFont` gives it, and src/tests/paragraph-pages.ts draws the
     // small pages its tests read. Real members, not a widened scan.
-    // 68 since the same day with PDF to Word's reading-order-probe.ts, whose
-    // start-up page is drawn the same way.
-    expect(drawing.length).toBeLessThan(69);
+    // 69 since 2026-12-26 with Bank Statement to Excel's two: its start-up
+    // proof's page (src/lib/workers/table-extract/statement-proof.ts) and
+    // the statements its tests read (src/tests/fixtures/statement-layouts.ts),
+    // both through embedDrawingFont. Real members, not a widened scan.
+    // 70 since the same day with PDF to Word's reading-order-probe.ts, whose
+    // start-up pages are drawn the same way.
+    expect(drawing.length).toBeLessThan(71);
   });
 
   it("finds the modules that are known to draw text", () => {

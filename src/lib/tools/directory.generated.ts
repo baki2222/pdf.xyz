@@ -271,6 +271,13 @@ export const TOOL_DIRECTORY: readonly ToolEntry[] = [
     outputs: ["CSV", "XLSX", "ZIP"],
   },
   {
+    slug: "bank-statement-to-excel",
+    name: "Bank Statement to Excel",
+    processing: "server",
+    accept: ["PDF"],
+    outputs: ["XLSX", "CSV"],
+  },
+  {
     slug: "edit-pdf",
     name: "Edit PDF",
     processing: "client",
@@ -374,6 +381,13 @@ export const TOOL_DIRECTORY: readonly ToolEntry[] = [
     processing: "client",
     accept: ["PDF"],
     outputs: [],
+  },
+  {
+    slug: "signature-maker",
+    name: "Signature Maker",
+    processing: "client",
+    accept: [],
+    outputs: ["PNG"],
   },
   {
     slug: "fill-forms",

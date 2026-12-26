@@ -471,6 +471,14 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "HTML to PDF and Webpage to PDF print with a one inch margin when Large is chosen and wait the chosen seconds before printing, instead of refusing the margin and ignoring the wait",
     proves: provenByFlag,
   },
+  bankStatement: {
+    label: "Bank Statement to Excel",
+    promise:
+      // Audit catalogue-missing-tools#11. The page runs only while this reads
+      // true on a fresh heartbeat; an older image ignores the option.
+      "Bank Statement to Excel writes one sheet of transactions, with a payment printed over several lines as one row, instead of a sheet for every table",
+    proves: provenByFlag,
+  },
   pdfaUnicodeDocInfo: {
     label: "PDF to PDF/A's titles with brackets or accents",
     promise:

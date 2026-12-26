@@ -30,7 +30,33 @@ export interface TableExtractResultMeta {
   tablePagesTruncated: boolean;
   /** True when the tables were written as one sheet and one CSV. */
   combined: boolean;
+  /** What a bank statement's sheet holds: Bank Statement to Excel only. */
+  statement?: StatementResultMeta;
 }
+
+/**
+ * What Bank Statement to Excel made of the statement: counts and sheet row
+ * numbers, never a cell (2026-12-26).
+ */
+export interface StatementResultMeta {
+  /** Rows that hold a payment. */
+  payments: number;
+  /** Amounts and dates whose printed text did not settle one value. */
+  amountsAsText: number;
+  datesAsText: number;
+  /** Payments whose balance could be worked out from the one before. */
+  balanceChecked: number;
+  /** Printed balances that do not follow, and their rows in the sheet. */
+  balanceWrong: number;
+  balanceWrongRows: number[];
+  /** Tables not read as transactions, on a sheet of their own. */
+  otherTables: number;
+  /** Printed lines with an amount that are not in the sheet. */
+  linesLeftOut: number;
+}
+
+/** The most sheet rows a block names. */
+export const MAX_BALANCE_ROWS_LISTED = 20;
 
 /** True when a value plausibly came from the real contract. */
 export function isTableExtractResultMeta(
@@ -48,6 +74,24 @@ function count(value: unknown): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0
     ? value
     : 0;
+}
+
+function statementMeta(raw: StatementResultMeta): StatementResultMeta {
+  return {
+    payments: count(raw.payments),
+    amountsAsText: count(raw.amountsAsText),
+    datesAsText: count(raw.datesAsText),
+    balanceChecked: count(raw.balanceChecked),
+    balanceWrong: count(raw.balanceWrong),
+    balanceWrongRows: (Array.isArray(raw.balanceWrongRows)
+      ? raw.balanceWrongRows
+      : []
+    )
+      .filter((row) => count(row) > 0)
+      .slice(0, MAX_BALANCE_ROWS_LISTED),
+    otherTables: count(raw.otherTables),
+    linesLeftOut: count(raw.linesLeftOut),
+  };
 }
 
 /**
@@ -76,5 +120,8 @@ export function buildTableExtractResultMeta(
     tablePagesTruncated:
       raw.tablePagesTruncated === true || pages.length > MAX_TABLE_PAGES_LISTED,
     combined: raw.combined === true,
+    ...(raw.statement && typeof raw.statement === "object"
+      ? { statement: statementMeta(raw.statement) }
+      : {}),
   };
 }

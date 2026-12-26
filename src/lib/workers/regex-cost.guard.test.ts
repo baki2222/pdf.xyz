@@ -64,6 +64,10 @@ const MAY_BE_SLOW: Readonly<Record<string, [count: number, why: string]>> = {
     "trims a number this module has just written, four decimals long",
   ],
   "src/lib/workers/ooxml/sheet-cells.ts": [1, CHILD],
+  // Reached since 2026-12-26 by Bank Statement to Excel's start-up proof,
+  // which reads back the workbook of its own one-page PDF.
+  "src/lib/workers/ooxml/sheet-read.ts": [7, OWN_FILE],
+  "src/lib/workers/ooxml/workbook-read.ts": [2, OWN_FILE],
   "src/lib/workers/translate/page-map.ts": [1, REPLY],
   "src/lib/workers/chat-with-pdf/retrieval-capability.ts": [1, OWN_FILE],
   "src/lib/workers/office-conversion/sheet-setup-capability.ts": [2, OWN_FILE],

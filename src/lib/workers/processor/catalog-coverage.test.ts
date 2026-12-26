@@ -17,6 +17,7 @@
 import { describe, expect, it } from "vitest";
 import { getAllToolSlugs, getToolBySlug } from "@/lib/tools";
 import { capabilityForMode, usesWorkerBackend } from "@/lib/jobs/capabilities";
+import { jobToolOf, STATEMENT_SLUG } from "@/lib/jobs/page-job-tool";
 import { createProcessorRegistry } from "./index";
 
 /** Catalog slugs whose declared processing mode implies a worker backend. */
@@ -57,11 +58,16 @@ describe("catalog ↔ processor registry coverage", () => {
 
   it("every worker-backed catalog tool resolves to a processor", () => {
     const orphans = workerBackedSlugs().filter(
-      (slug) => !registry.resolve(slug),
+      // A page may run its job as another tool's (`@/lib/jobs/page-job-tool`).
+      (slug) => !registry.resolve(jobToolOf(slug)),
     );
     // An orphan means the site accepts an upload for a job that can only ever
     // fail. Either register a processor, or mark the tool `processing: "client"`.
     expect(orphans).toEqual([]);
+    // Control: the one page that does is an orphan by its own name.
+    expect(
+      workerBackedSlugs().filter((slug) => !registry.resolve(slug)),
+    ).toEqual([STATEMENT_SLUG]);
   });
 
   it("no processor claims a tool the catalog does not have", () => {

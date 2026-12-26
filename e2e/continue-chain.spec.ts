@@ -1223,7 +1223,10 @@ async function runToEnding(page: Page, slug: string, screen: Screen) {
   await page.setViewportSize(screen);
   const late = await lateEnding(page);
   await page.goto(`/tools/${slug}`);
-  await waitForHydration(fileInput(page));
+  // Signature Maker opens no file: its name field says the page is live.
+  await waitForHydration(
+    slug === "signature-maker" ? page.getByLabel("Your name") : fileInput(page),
+  );
   await page.evaluate(() => document.fonts.ready);
   await startFrames(page, {
     tops: { about: ABOUT },

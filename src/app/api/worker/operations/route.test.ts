@@ -226,6 +226,7 @@ describe("GET /api/worker/operations — daemon liveness heartbeat (Phase 30)", 
           htmlAdBlock: true,
           protectLowPrint: true,
           htmlPrintWait: true,
+          bankStatement: true,
         },
         at: Date.now() - 10 * 60 * 1000, // 10 minutes old ⇒ far past the fresh window
       }),

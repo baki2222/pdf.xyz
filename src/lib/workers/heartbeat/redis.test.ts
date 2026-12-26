@@ -66,6 +66,7 @@ const CAPS: HeartbeatCapabilities = {
   htmlAdBlock: true,
   protectLowPrint: true,
   htmlPrintWait: true,
+  bankStatement: true,
 };
 
 /** A mutable fake clock. */

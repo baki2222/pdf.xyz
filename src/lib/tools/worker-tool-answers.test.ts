@@ -40,6 +40,10 @@ import { PDFDocument, PDFTextField } from "pdf-lib";
 import { tools, getToolBySlug } from "@/lib/tools";
 import { capabilityForMode } from "@/lib/jobs/capabilities";
 import {
+  STATEMENT_OTHER_SHEET_NAME,
+  STATEMENT_SHEET_NAME,
+} from "@/lib/jobs/extract-tables-options";
+import {
   XLSX_CELL_BREAK_PHRASE,
   XLSX_NUMBER_EXAMPLES,
   XLSX_SHEET_NAME,
@@ -2559,7 +2563,13 @@ describe("every label a worker page quotes exists in the panel it mounts", () =>
   it("each quoted label is in the panel's source, or is a name the engine writes", () => {
     const panels = workerPanelSources();
     /** Quoted names that are OUTPUT, verified above by decoding the file. */
-    const ENGINE_NAMES = new Set<string>([XLSX_SHEET_NAME]);
+    const ENGINE_NAMES = new Set<string>([
+      XLSX_SHEET_NAME,
+      // Bank Statement to Excel's two, decoded from the workbook by
+      // `bank-statement-copy.test.ts`.
+      STATEMENT_SHEET_NAME,
+      STATEMENT_OTHER_SHEET_NAME,
+    ]);
     const missing: string[] = [];
     let checked = 0;
     for (const tool of tools) {

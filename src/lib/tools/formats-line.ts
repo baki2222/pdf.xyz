@@ -40,12 +40,19 @@ export function formatsLine(tool: Pick<Tool, "accept" | "outputs">): {
  * The formats as the eye reads them ("JPG, PNG → PDF") and as assistive
  * tech hears them ("Takes JPG, PNG; makes PDF."). A tool that makes no file
  * (PDF Viewer: `outputs: []`) is said to: "PDF · view only", "Takes PDF;
- * makes no file." — never an arrow pointing at nothing.
+ * makes no file." — never an arrow pointing at nothing. One that needs no
+ * file (Signature Maker: `accept: []`) says that instead of an empty side.
  */
 export function formatsText(
   takes: readonly string[],
   makes: readonly string[],
 ): { shown: string; spoken: string } {
+  if (takes.every((label) => label === "")) {
+    return {
+      shown: `No file needed → ${makes.join(", ")}`,
+      spoken: `Needs no file; makes ${makes.join(", ")}.`,
+    };
+  }
   if (makes.length === 0) {
     return {
       shown: `${takes.join(", ")} · view only`,

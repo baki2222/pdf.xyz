@@ -51,7 +51,7 @@ export type IsolatedRequest =
       task: "office-export";
       args: { tool: PdfOfficeExportTool; sheetPerPage: boolean };
     }
-  | { task: "table-extract"; args: { combine: boolean } }
+  | { task: "table-extract"; args: { combine: boolean; statement: boolean } }
   /** OCR's Redo pre-pass (`../strip-invisible-text`). */
   | { task: "strip-invisible-text"; args: Record<string, never> }
   | { task: "count-pages"; args: { maxBytes: number } }

@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -34,13 +35,11 @@ import {
   loadHandwritingFamily,
   loadHandwritingMeasure,
 } from "./handwriting-faces";
-import {
-  SIGNATURE_INKS,
-  type SignatureInk,
-} from "@/lib/pdf/editor/signature-ink";
+import { SIGNATURE_INKS } from "@/lib/pdf/editor/signature-ink";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { Dropzone } from "../runner-kit";
+import { RunBar } from "../run-bar";
+import { Dropzone, RunButton } from "../runner-kit";
 import { SignaturePad } from "../signature-pad";
 import { decodeImageFile, signatureFromPixels } from "../signature-bitmap";
 import type { Pending } from "./editor-state";
@@ -100,7 +99,50 @@ import {
  *
  * "Save for next time" is opt-in and keeps the signature in this browser's
  * storage only (`./saved-signatures`); nothing is ever sent anywhere.
+ *
+ * TWO PLACES since 2026-12-26: Sign PDF's editor, where the signature is
+ * placed on a page (`onReady`), and Signature Maker, a page of its own with no
+ * PDF (`maker`), where the picture is the result. There the panel has nothing
+ * to close or place: Download is its one button, "Save for next time" keeps
+ * the signature as it is downloaded, and a saved one is opened again.
  */
+
+/** Signature Maker's run: the picture that was downloaded, and its pixels. */
+export interface MadeSignature {
+  picture: ImageSignature;
+  size: { width: number; height: number } | null;
+  /** It is in this browser now, under "Saved on this device". */
+  kept: boolean;
+  /** Why it was not kept, when that was asked for. */
+  notice?: string;
+}
+
+type PanelProps =
+  | {
+      /**
+       * `notice`: said with the signature when "Save for next time" was ticked
+       * and the browser did not keep it (audit #50). The panel closes on use,
+       * so the editor is where the reader can be told.
+       */
+      onReady: (pending: Pending, notice?: string) => void;
+      onClose: () => void;
+      maker?: undefined;
+    }
+  | {
+      onReady?: undefined;
+      onClose?: undefined;
+      maker: {
+        busy: boolean;
+        error: string | null;
+        make: (task: () => Promise<MadeSignature>) => void;
+      };
+    };
+
+const UNREADABLE_SAVED =
+  "That saved signature could not be read; it was removed.";
+
+/** Said when no picture came out: the font or the code did not load. */
+const NOT_MADE = "The picture could not be made. Try again.";
 
 /** Said when a button needs a signature and there is none yet. */
 const NO_SIGNATURE: Record<(typeof SIGNATURE_SOURCES)[number], string> = {
@@ -193,7 +235,7 @@ export function handwritingFallbackNote(
 
 function sizeOf(
   sig: ImageSignature,
-): Promise<{ width: number; height: number }> {
+): Promise<{ width: number; height: number } | null> {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(
       new Blob([new Uint8Array(sig.bytes).buffer], {
@@ -206,7 +248,7 @@ function sizeOf(
       URL.revokeObjectURL(url);
     };
     img.onerror = () => {
-      resolve({ width: 3, height: 1 });
+      resolve(null);
       URL.revokeObjectURL(url);
     };
     img.src = url;
@@ -214,7 +256,7 @@ function sizeOf(
 }
 
 async function pendingOf(sig: ImageSignature): Promise<Pending> {
-  const size = await sizeOf(sig);
+  const size = (await sizeOf(sig)) ?? { width: 3, height: 1 };
   return { kind: "signature", format: sig.format, bytes: sig.bytes, ...size };
 }
 
@@ -238,7 +280,12 @@ function SavedThumb({ saved }: { saved: SavedSignature }) {
   return (
     // A data URL held in this browser: a thumbnail, not a page image.
     // eslint-disable-next-line @next/next/no-img-element
-    <img src={saved.dataUrl} alt="" className="h-8 max-w-full object-contain" />
+    <img
+      src={saved.dataUrl}
+      alt=""
+      className="h-8 max-w-full object-contain"
+      style={ON_PAPER}
+    />
   );
 }
 
@@ -339,23 +386,18 @@ function StylePicker({
   );
 }
 
-export function SignaturePanel({
-  onReady,
-  onClose,
-}: {
-  /**
-   * `notice`: said with the signature when "Save for next time" was ticked
-   * and the browser did not keep it (audit #50). The panel closes on use, so
-   * the editor is where the reader can be told.
-   */
-  onReady: (pending: Pending, notice?: string) => void;
-  onClose: () => void;
-}) {
+const noChange = () => () => {};
+
+export function SignaturePanel({ onReady, onClose, maker }: PanelProps) {
   // Opens on Type, as Sign PDF always has, so signing works without a
   // pointer.
   const [source, setSource] =
     useState<(typeof SIGNATURE_SOURCES)[number]>("type");
-  const [drawn, setDrawn] = useState<ImageSignature | null>(null);
+  // The picture being made of the drawing, as the pad last handed it on.
+  const drawn = useRef<Promise<ImageSignature | null> | null>(null);
+  const setDrawn = useCallback((next: typeof drawn.current) => {
+    drawn.current = next;
+  }, []);
   const [name, setName] = useState("");
   const [style, setStyle] = useState<SignatureStyle>(DEFAULT_SIGNATURE_STYLE);
   // Set once the reader types a name or reaches for the Style options: from
@@ -364,16 +406,26 @@ export function SignaturePanel({
   const [reachedStyles, setReachedStyles] = useState(false);
   // Bumped as each handwriting face arrives, so the previews redraw in it.
   const [, setFacesLoaded] = useState(0);
-  const [ink, setInk] = useState<SignatureInk["hex"]>(SIGNATURE_INKS[0].hex);
+  const [ink, setInk] = useState<string>(SIGNATURE_INKS[0].hex);
   const [uploadPixels, setUploadPixels] = useState<RgbaImage | null>(null);
   const [uploadIsPhoto, setUploadIsPhoto] = useState(false);
   const [removeBackground, setRemoveBackground] = useState(true);
   const [uploaded, setUploaded] = useState<ImageSignature | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [remember, setRemember] = useState(false);
-  const [saved, setSaved] = useState<SavedSignature[]>(() =>
-    readSavedSignatures(),
+  // The server draws Signature Maker's panel and knows no saved signature: the
+  // list comes with the first render after it, not as a page that differs.
+  const inBrowser = useSyncExternalStore(
+    noChange,
+    () => true,
+    () => false,
   );
+  const stored = useMemo(
+    () => (inBrowser ? readSavedSignatures() : []),
+    [inBrowser],
+  );
+  const [changed, setSaved] = useState<SavedSignature[] | null>(null);
+  const saved = changed ?? stored;
   const prepareSeq = useRef(0);
   const cameraInput = useRef<HTMLInputElement>(null);
   // Take a photo only where `capture` opens a camera: on a computer it
@@ -480,6 +532,23 @@ export function SignaturePanel({
     return result.kept ? undefined : SIGNATURE_NOT_SAVED_MESSAGE[result.reason];
   };
 
+  /** Keep it when "Save for next time" is ticked; what to say if it was not. */
+  const remembered = (sig: ImageSignature | null): string | undefined => {
+    if (!remember) return undefined;
+    return keep(
+      saveSignature(
+        source === "type"
+          ? {
+              kind: "typed",
+              text: typedSignatureText(name.trim()),
+              style,
+              color: ink,
+            }
+          : { kind: "image", sig: sig! },
+      ),
+    );
+  };
+
   const use = async () => {
     setError(null);
     if (source === "type") {
@@ -501,41 +570,78 @@ export function SignaturePanel({
           );
         }
       }
-      const notice = remember
-        ? keep(saveSignature({ kind: "typed", text, style, color: ink }))
-        : undefined;
-      onReady({ kind: "typed", text, style, color: ink }, notice);
+      const notice = remembered(null);
+      onReady?.({ kind: "typed", text, style, color: ink }, notice);
       return;
     }
-    const sig = source === "draw" ? drawn : uploaded;
+    const sig = source === "draw" ? await drawn.current : uploaded;
     if (!sig) return setError(NO_SIGNATURE[source]);
-    const notice = remember
-      ? keep(saveSignature({ kind: "image", sig }))
-      : undefined;
-    onReady(await pendingOf(sig), notice);
+    const notice = remembered(sig);
+    onReady?.(await pendingOf(sig), notice);
   };
 
   const download = async () => {
     setError(null);
     const text = typedSignatureText(name.trim());
-    const picture = source === "draw" ? drawn : uploaded;
+    const picture = source === "draw" ? drawn.current : uploaded;
     if (source === "type" ? !text : !picture)
       return setError(NO_SIGNATURE[source]);
-    try {
-      const { downloadSignature } = await import("./signature-download");
-      const done = await downloadSignature(
+    const made = async (): Promise<ImageSignature> => {
+      const what =
         source === "type"
-          ? { kind: "typed", text, style, font: previewFont(style, text), ink }
-          : picture!,
-      );
-      if (done) return;
-    } catch {
-      // Said below: the font or the code could not be fetched, or drawn.
+          ? {
+              kind: "typed" as const,
+              text,
+              style,
+              font: previewFont(style, text),
+              ink,
+            }
+          : await picture;
+      const { downloadSignature } = await import("./signature-download");
+      const done = what && (await downloadSignature(what));
+      if (!done) throw new Error(NOT_MADE);
+      return done;
+    };
+    if (!maker) return void (await made().catch(() => setError(NOT_MADE)));
+    maker.make(async () => {
+      const taken = await made().catch(() => {
+        throw new Error(NOT_MADE);
+      });
+      const notice = remembered(taken);
+      return {
+        picture: taken,
+        size: await sizeOf(taken),
+        kept: remember && notice === undefined,
+        ...(notice ? { notice } : {}),
+      };
+    });
+  };
+
+  /** Signature Maker: a saved signature back in the panel, as it was made. */
+  const reopen = (s: SavedSignature) => {
+    setError(null);
+    if (s.kind === "typed") {
+      setSource("type");
+      setName(s.text);
+      setStyle(s.style);
+      setInk(s.color ?? SIGNATURE_INKS[0].hex);
+      setReachedStyles(true);
+      return;
     }
-    setError("The picture could not be made. Try again.");
+    const bytes = bytesOfDataUrl(s.dataUrl);
+    if (!bytes) {
+      setSaved(forgetSignature(s.id));
+      return setError(UNREADABLE_SAVED);
+    }
+    prepareSeq.current += 1;
+    setSource("upload");
+    setUploadPixels(null);
+    setUploadIsPhoto(false);
+    setUploaded({ kind: "image", format: s.format, bytes });
   };
 
   const reuse = async (s: SavedSignature) => {
+    if (!onReady) return reopen(s);
     if (s.kind === "typed") {
       if (
         isHandwritingStyle(s.style) &&
@@ -562,18 +668,31 @@ export function SignaturePanel({
     const bytes = bytesOfDataUrl(s.dataUrl);
     if (!bytes) {
       setSaved(forgetSignature(s.id));
-      return setError(
-        "That saved signature could not be read; it was removed.",
-      );
+      return setError(UNREADABLE_SAVED);
     }
     onReady(await pendingOf({ kind: "image", format: s.format, bytes }));
   };
+
+  const downloadLabel = (
+    <>
+      <Download className="size-4" aria-hidden />
+      {source === "upload" && uploaded?.format === "jpg"
+        ? "Download as JPEG"
+        : "Download as PNG"}
+    </>
+  );
 
   return (
     <div
       role="region"
       aria-label="Create a signature"
-      className="border-line bg-panel rounded-panel flex flex-col gap-3 border p-4 shadow-lg"
+      // On its own page the runner's card is around it already, and a pad as
+      // wide as the page is taller than a small window.
+      className={cn(
+        "flex flex-col gap-3",
+        !maker && "border-line bg-panel rounded-panel border p-4 shadow-lg",
+      )}
+      style={maker && { width: "100%", maxWidth: "44rem", margin: "0 auto" }}
     >
       <div className="flex items-center justify-between gap-2">
         <div
@@ -599,14 +718,16 @@ export function SignaturePanel({
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close signature panel"
-          className="text-muted hover:text-fg rounded-ctl grid h-11 w-11 place-items-center"
-        >
-          <X className="size-4" aria-hidden />
-        </button>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close signature panel"
+            className="text-muted hover:text-fg rounded-ctl grid h-11 w-11 place-items-center"
+          >
+            <X className="size-4" aria-hidden />
+          </button>
+        )}
       </div>
 
       {saved.length > 0 && (
@@ -696,7 +817,11 @@ export function SignaturePanel({
               <span
                 aria-hidden
                 className="size-5 rounded-full"
-                style={{ backgroundColor: i.hex }}
+                // The white edge is what shows black ink on a dark page.
+                style={{
+                  backgroundColor: i.hex,
+                  boxShadow: "0 0 0 2px #ffffff",
+                }}
               />
             </button>
           ))}
@@ -755,7 +880,7 @@ export function SignaturePanel({
             multiple={false}
             compact
             title="Drop a signature image, or"
-            hint="PNG, JPEG or WebP · cropped to the ink and placed locally"
+            hint="PNG, JPEG or WebP · cropped to the ink on your device"
           />
           {/* The camera is its OWN input: `capture` on the picker above would
               take the gallery away on Android (audit edit-pdf#7). Its accept
@@ -795,6 +920,7 @@ export function SignaturePanel({
               src={uploadedUrl}
               alt="Signature preview"
               className="border-line rounded-ctl h-16 w-fit max-w-full border object-contain p-1"
+              style={{ backgroundColor: ON_PAPER.backgroundColor }}
             />
           )}
           {uploadIsPhoto && (
@@ -823,30 +949,39 @@ export function SignaturePanel({
         uploaded, and you can delete them here.
       </p>
 
-      {error && (
+      {(error ?? maker?.error) && (
         <p role="alert" className="text-err text-xs">
-          {error}
+          {error ?? maker?.error}
         </p>
       )}
-      <div className="flex flex-wrap justify-end gap-2">
-        <button
-          type="button"
-          onClick={() => void download()}
-          className={buttonVariants({ variant: "secondary", size: "md" })}
-        >
-          <Download className="size-4" aria-hidden />
-          {source === "upload" && uploaded?.format === "jpg"
-            ? "Download as JPEG"
-            : "Download as PNG"}
-        </button>
-        <button
-          type="button"
-          onClick={() => void use()}
-          className={buttonVariants({ variant: "primary", size: "md" })}
-        >
-          Use signature
-        </button>
-      </div>
+      {maker ? (
+        <RunBar className="flex justify-end">
+          <RunButton
+            onClick={() => void download()}
+            busy={maker.busy}
+            busyLabel="Making the picture"
+          >
+            {downloadLabel}
+          </RunButton>
+        </RunBar>
+      ) : (
+        <div className="flex flex-wrap justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => void download()}
+            className={buttonVariants({ variant: "secondary", size: "md" })}
+          >
+            {downloadLabel}
+          </button>
+          <button
+            type="button"
+            onClick={() => void use()}
+            className={buttonVariants({ variant: "primary", size: "md" })}
+          >
+            Use signature
+          </button>
+        </div>
+      )}
     </div>
   );
 }

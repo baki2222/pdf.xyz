@@ -472,6 +472,8 @@ const RUNNER_OPENS: Record<
   "pdf-to-tiff": isLikelyPdf,
   "pdf-to-html": isLikelyPdf,
   "pdf-to-epub": isLikelyPdf,
+  // It takes no file from anywhere: `accept` is empty.
+  "signature-maker": () => false,
 };
 
 const carried = (slug: string, file: { name: string; type: string }) =>
@@ -502,7 +504,9 @@ describe("eligibility is derived from the catalogue's accept row", () => {
     const starved = supportedToolSlugs.filter(
       (slug) => !CORPUS.some((file) => carried(slug, file)),
     );
-    expect(starved).toEqual([]);
+    // Signature Maker (2026-12-26) opens no file, and its row says so.
+    expect(starved).toEqual(["signature-maker"]);
+    expect(getToolBySlug("signature-maker")!.accept).toEqual([]);
     // And refuses from: no tool takes everything.
     const greedy = supportedToolSlugs.filter((slug) =>
       CORPUS.every((file) => carried(slug, file)),

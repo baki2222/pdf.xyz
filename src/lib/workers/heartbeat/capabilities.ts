@@ -100,5 +100,6 @@ export function emptyCapabilities(): HeartbeatCapabilities {
     htmlAdBlock: false,
     protectLowPrint: false,
     htmlPrintWait: false,
+    bankStatement: false,
   };
 }

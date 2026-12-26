@@ -564,10 +564,10 @@ async function widest(page: Page) {
   return worst;
 }
 
-test("health: the long-name set is every tool that takes a file — at least 45, and only URL tools left out", () => {
+test("health: the long-name set is every tool that takes a file — at least 45, and only URL tools and the fileless one left out", () => {
   expect(FILE_TOOLS.length).toBeGreaterThanOrEqual(45);
   const left = tools.filter((t) => !FILE_TOOLS.includes(t));
-  expect(left.every((t) => t.accept.join() === "URL")).toBe(true);
+  expect(left.every((t) => ["", "URL"].includes(t.accept.join()))).toBe(true);
   expect(left.length).toBeLessThanOrEqual(2);
 });
 
