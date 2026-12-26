@@ -128,10 +128,10 @@ const CLAIMS: readonly {
     },
   },
   {
-    says: "A date with no year, such as 03.01. or 02 JAN, stays text.",
+    says: "A date with no year or a year of two figures, such as 03.01. or 05/01/26, stays text.",
     holds: () => {
       expect(dates("03.01.", "04.01.")).toEqual(["text", "text"]);
-      expect(dates("02 JAN", "03 JAN")).toEqual(["text", "text"]);
+      expect(dates("05/01/26", "16/01/26")).toEqual(["text", "text"]);
     },
   },
   {
@@ -155,6 +155,47 @@ const CLAIMS: readonly {
     },
   },
   {
+    says: "the CSV file holds them as printed, such as 1.234,56- or 1,234.56 CR.",
+    holds: async () => {
+      const csv = async (amount: string, balance: string) => {
+        const run = await runTableExtract(
+          new Uint8Array([1]),
+          {
+            extractLayout: async () => ({
+              pageCount: 1,
+              pages: [
+                gridPage([
+                  HEAD,
+                  ["01 Jan 2026", "SHOP", amount, "", balance],
+                  ["02 Jan 2026", "CAFE", amount, "", balance],
+                ]),
+              ],
+            }),
+            tesseractPages: async () => new Set<number>(),
+          },
+          undefined,
+          { statement: true },
+        );
+        if (!run.ok) throw new Error(run.kind);
+        const zip = await JSZip.loadAsync(run.output);
+        return zip.file("tables.csv")!.async("string");
+      };
+      expect(await csv("1.234,56-", "10,00")).toContain('"1.234,56-"');
+      expect(await csv("1.00", "1,234.56 CR")).toContain('"1,234.56 CR"');
+    },
+  },
+  {
+    says: "and a line of text printed under a payment can join its description.",
+    holds: () => {
+      const sheet = one(
+        ["01 Jan 2026", "SHOP", "10.00", "", "90.00"],
+        ["", "Direct debits"],
+        ["02 Jan 2026", "GYM", "5.00", "", "85.00"],
+      );
+      expect(sheet.rows[1]![1]!.text).toBe("SHOP Direct debits");
+    },
+  },
+  {
     says: "In a debit or credit column the heading already says which way the money went, so a marked amount there stays text.",
     holds: () => {
       expect(debit("10.00 DR", "11.00 DR")).toBe("text");
@@ -170,7 +211,7 @@ const CLAIMS: readonly {
     },
   },
   {
-    says: `Tables that hold no payments go on a second sheet, “${STATEMENT_OTHER_SHEET_NAME}”; the payments are on “${STATEMENT_SHEET_NAME}”.`,
+    says: `A table without a date beside each amount goes on a second sheet, “${STATEMENT_OTHER_SHEET_NAME}”, unless it clearly goes on from the payments before it; the payments are on “${STATEMENT_SHEET_NAME}”.`,
     holds: async () => {
       const pages = [
         gridPage([
@@ -203,6 +244,17 @@ const CLAIMS: readonly {
         STATEMENT_SHEET_NAME,
         STATEMENT_OTHER_SHEET_NAME,
       ]);
+      const on = read([
+        pages[0]!,
+        gridPage(
+          [
+            ["", "BUS", "5.00", "", "81.00"],
+            ["", "TRAM", "5.00", "", "76.00"],
+          ],
+          { pageNumber: 2 },
+        ),
+      ]);
+      expect(on.found).toMatchObject({ payments: 4, otherTables: 0 });
     },
   },
 ];
@@ -219,7 +271,7 @@ describe("Bank Statement to Excel's page", () => {
   it("every amount and date the page shows as an example is in a claim", () => {
     // The other direction: an example nobody runs could be wrong for ever.
     const example =
-      /\(\d[\d.,]*\)|\d[\d.,]*[.,]\d\d(?:-| [CD]R)?|\d\d\/\d\d\/\d{4}|\d\d\.\d\d\.|\d\d JAN/g;
+      /\(\d[\d.,]*\)|\d[\d.,]*[.,]\d\d(?:-| [CD]R)?|\d\d\/\d\d\/(?:\d{4}|\d\d)|\d\d\.\d\d\.|\d\d JAN/g;
     const shown = [...PAGE.matchAll(example)].map((m) => m[0]);
     expect(new Set(shown).size).toBeGreaterThanOrEqual(8);
     const run = CLAIMS.map((c) => c.says).join("\n");

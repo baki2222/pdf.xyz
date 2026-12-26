@@ -71,7 +71,7 @@ const content: ToolContent = {
     },
     {
       title: "Read the note, then download",
-      body: `The result says how many payments were found and if they match the printed balances. It also names what stayed text. Under the two Download buttons you see the first ${TABLE_PREVIEW_ROWS} rows. Compare some rows with the PDF before you rely on the sheet.`,
+      body: `The result says how many payments were found and if they match the printed balances. It also counts what stayed text. The Excel file holds amounts and dates as values; the CSV file holds them as printed, such as 1.234,56- or 1,234.56 CR. Under the two Download buttons you see the first ${TABLE_PREVIEW_ROWS} rows. Compare some rows with the PDF before you rely on the sheet.`,
     },
   ],
 
@@ -86,7 +86,7 @@ const content: ToolContent = {
     },
     {
       q: "Why did some amounts or dates stay text?",
-      a: "A wrong amount is worse than one left as text, so the tool does not guess. A date with no year, such as 03.01. or 02 JAN, stays text. So does 05/01/2026, unless another date in the statement shows if the day or the month comes first. An amount stays text when the statement writes amounts in two ways that do not fit together, or when only some amounts in a column carry CR or DR. The result says how many stayed text.",
+      a: "A wrong amount is worse than one left as text, so the tool does not guess. A date with no year or a year of two figures, such as 03.01. or 05/01/26, stays text. So does 05/01/2026, unless another date in the statement shows if the day or the month comes first. An amount stays text when the statement writes amounts in two ways that do not fit together, or when only some amounts in a column carry CR or DR. The result says how many stayed text.",
     },
     {
       q: "What do CR and DR become?",
@@ -94,11 +94,11 @@ const content: ToolContent = {
     },
     {
       q: "How does the balance check work?",
-      a: "It starts from a printed balance, adds what came in, takes away what went out, and compares the answer with the next printed balance. It needs a balance column and headings that say which column is money in and which is money out. Without those, the result says that the payments could not be checked. A match does not prove that every description is right.",
+      a: "It starts from a printed balance, adds what came in, takes away what went out, and compares the answer with the next printed balance. It needs a balance column and headings that say which column is money in and which is money out. Without those, the result says that the payments could not be checked. A match covers only the rows in the sheet, and it does not prove that every description is right.",
     },
     {
       q: "What does it not do?",
-      a: `It does not sort payments into groups such as food or rent, and it does not make QBO, QFX or OFX files. A table with different headings on a later page starts a new block under its own headings. Tables that hold no payments go on a second sheet, “${STATEMENT_OTHER_SHEET_NAME}”; the payments are on “${STATEMENT_SHEET_NAME}”. If a layout is unusual, some descriptions can stay on rows of their own. For every table as it is printed, use Extract Tables.`,
+      a: `It does not sort payments into groups such as food or rent, and it does not make QBO, QFX or OFX files. A table with different headings on a later page starts a new block under its own headings. A table without a date beside each amount goes on a second sheet, “${STATEMENT_OTHER_SHEET_NAME}”, unless it clearly goes on from the payments before it; the payments are on “${STATEMENT_SHEET_NAME}”. If a layout is unusual, some descriptions can stay on rows of their own, and a line of text printed under a payment can join its description. For every table as it is printed, use Extract Tables.`,
     },
   ],
 
