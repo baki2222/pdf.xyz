@@ -5,12 +5,7 @@
  */
 import { execFile, spawnSync } from "node:child_process";
 import path from "node:path";
-
-export interface LightCheck {
-  name: string;
-  ok: boolean;
-  detail: string;
-}
+import type { LightCheck } from "@/lib/workers/ocr-light/light-proof";
 
 export const LIGHT_CHECKS = path.join(
   process.cwd(),

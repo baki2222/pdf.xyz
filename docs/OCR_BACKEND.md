@@ -227,6 +227,18 @@ inside the freshly built image with nothing wired and processing no document:
   proven, `1` a failed check, `2` an engine missing. Its verdicts are unit-tested on the
   real fixture with a played engine in `src/lib/workers/ocr-clean-proof.test.ts`.
 
+- **`pnpm worker:ocr-light-proof`** (2026-12-27) — the **uneven-light** proof. Every
+  OCRmyPDF run gets `--plugin src/lib/workers/ocr-light/even_light.py`, which evens the
+  light in the copy Tesseract reads. The file's own checks run first, on the image's Python
+  and Pillow; a vitest run without Pillow skips them, so this is the run that counts. Then a
+  page in a shadow must be read with the step and lose words without it (the control), beside
+  Redo, Clean up, Straighten and Turn upright and through PDF to Word; the page in the file
+  must be the one that was sent; and a step that does not load, or breaks on a page, must
+  cost no job, while the start-up proof `ocrUnevenLight` says no. `--rotate-pages` judges
+  which way up a page is on a preview no plugin is given, so it still sees the shadow; the
+  proof prints that case and does not judge it. Exit `0` proven, `1` a failed check, `2` an
+  engine missing.
+
 - **`pnpm worker:ocr-rotate-proof`** (2026-11-01) — the **rotate** proof for OCR PDF's
   "Turn pages upright" (`rotatePages` → OCRmyPDF `--rotate-pages --rotate-pages-threshold 5`;
   at OCRmyPDF's default threshold of 14 the flag turned no page in the live image, see

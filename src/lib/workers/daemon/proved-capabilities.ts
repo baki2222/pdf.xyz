@@ -56,6 +56,7 @@ import {
   provesChunkedTranslate,
   provesDeliveryCap,
 } from "@/lib/workers/translate/capability";
+import { provesOcrUnevenLight } from "@/lib/workers/ocr-light/light-capability";
 import { provesPicturesKept } from "@/lib/workers/page-pictures/pictures-capability";
 import { provesLettersKept } from "@/lib/workers/text-layer/letters-capability";
 import { provesTranslateOcr } from "@/lib/workers/translate/ocr-capability";
@@ -398,6 +399,12 @@ export const PROVED_CAPABILITIES = defineProvers({
   // tools, and two good files pass.
   picturesKept: {
     prove: (env) => provesPicturesKept(env),
+    parse: bool,
+  },
+  // 2026-12-27: a page in a shadow is read whole by this image's own OCRmyPDF
+  // with the step for uneven light, and is not without it.
+  ocrUnevenLight: {
+    prove: (env) => provesOcrUnevenLight(env),
     parse: bool,
   },
   // Last, so that nothing waits for them: 21 real prints, half the time of all
