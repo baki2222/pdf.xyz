@@ -89,7 +89,7 @@ import {
   STAMP_FONT_LABELS,
 } from "@/lib/pdf/stamp";
 import { guides } from "@/lib/guides/catalog";
-import { TEXT_STAYS_TEXT } from "@/lib/pdf/letters-kept-copy";
+import { TEXT_STAYS_SELECTABLE } from "@/lib/pdf/letters-kept-copy";
 import { ADVERTISED_WORKER_CAPABILITIES } from "@/lib/workers/observability/snapshot";
 import { numberingPlan } from "@/lib/pdf/page-plan";
 import { cropPdf } from "@/lib/pdf/crop";
@@ -658,21 +658,25 @@ describe("compress answers what each of its two paths does", () => {
   // text, and the property claims are banned. The ban list is checked both
   // ways: each pattern catches one of the sentences that shipped.
   //
-  // INVERTED 2026-12-27. That test held "until a real output proves it", and
-  // real outputs did the opposite: of 366 files, Ghostscript broke the text of
-  // 131. The worker now puts the letters back, and its start-up proof reads
-  // them (`lettersKept`), so the promise is made and the advice to check it is
-  // what is banned. The first line of SHIPPED is the page's, the others the
-  // guide's, as they were served.
-  it("the Grayscale route is said to keep its text, on the page and in the guide, and the worker is asked for it", async () => {
+  // CHANGED 2026-12-27. Real outputs were read, and did the opposite of what
+  // the banned sentences say: of 366 files, Ghostscript broke the text of 131.
+  // The worker now puts the letters back and proves it at start-up
+  // (`lettersKept`), so the pages say what is true of every output, that text
+  // stays selectable. The promise without a condition stays banned (a font it
+  // is not certain of keeps Ghostscript's letters), and so the advice to try
+  // the copy stays, in other words. The last line of SHIPPED was written with
+  // the repair and never served.
+  it("the Grayscale route is said to keep text selectable, with the advice to try it, on the page and in the guide", async () => {
     const BANNED = [
-      /check that the (?:result|copy) still\b/i,
-      /before you rely on it\. That step/i,
+      /text you can select(?:,| and) search/i,
+      /text (normally )?stays text/i,
+      /gray with its text kept/i,
     ];
     const SHIPPED = [
-      "check that the result still lets you select the text before you rely on it. That step also makes images smaller",
-      "check that the result still lets you select the text. That step also makes images smaller",
-      "check that the result still lets you select the text. OCR PDF can add a recognised text layer",
+      "so text normally stays text you can select and search.",
+      "instead of turning each page into a picture, so text normally stays text.",
+      "Compress PDF can turn a PDF gray with its text kept, through the Grayscale switch",
+      "so its text stays text you can select, search and copy.",
     ];
     for (const re of BANNED)
       expect(
@@ -684,6 +688,9 @@ describe("compress answers what each of its two paths does", () => {
         BANNED.some((re) => re.test(line)),
         line,
       ).toBe(true);
+    expect(TEXT_STAYS_SELECTABLE).toMatch(
+      /stays selectable\. .*try a few words/,
+    );
     const page = answer("grayscale-pdf", /select or search the text/);
     const { guides } = await import("@/lib/guides/catalog");
     const guide = guides.find(
@@ -698,10 +705,10 @@ describe("compress answers what each of its two paths does", () => {
     const corpus = { page, guideFaq: guideFaq.answer, guideSection };
     for (const [where, text] of Object.entries(corpus)) {
       expect(text, where).toContain("Grayscale switch");
-      expect(text, where).toContain(TEXT_STAYS_TEXT);
+      expect(text, where).toContain(TEXT_STAYS_SELECTABLE);
       for (const re of BANNED) expect(text, where).not.toMatch(re);
     }
-    // The promise stands on a running worker, not on this sentence.
+    // That the letters are right too stands on a running worker.
     expect(ADVERTISED_WORKER_CAPABILITIES.map((c) => c.key)).toContain(
       "lettersKept",
     );

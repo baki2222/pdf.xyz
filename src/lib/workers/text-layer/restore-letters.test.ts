@@ -7,6 +7,7 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { deflateSync } from "node:zlib";
 import {
   decodePDFRawStream,
   PDFDict,
@@ -18,6 +19,7 @@ import { describe, expect, it } from "vitest";
 import {
   ghostscriptPdf,
   originalPdf,
+  stream,
   utf16,
   type FontSpec,
 } from "@/tests/gs-written-pdf";
@@ -256,6 +258,203 @@ describe("which original a font is", () => {
   });
 });
 
+describe("joined files: many fonts of one name", () => {
+  /** In ranges, KA and JHA come out of Ghostscript as one value. */
+  const [ka, ma, jha] = ["ক", "ম", "ঝ"];
+
+  it("one letter put right does not speak against the original it came from", async () => {
+    // B has no code 1, so it always fits it. Until 2026-12-27 A's repaired
+    // code 1 was taken for Ghostscript's, A was dropped, and A's code 2
+    // became B's letter: fluent, and wrong.
+    const a: FontSpec = {
+      name: "Face",
+      ranges: true,
+      letters: { 1: ma, 2: ka },
+      widths: { 1: 500, 2: 400 },
+    };
+    const b: FontSpec = {
+      name: "Face",
+      ranges: true,
+      letters: { 2: jha },
+      widths: { 2: 700 },
+    };
+    const damaged = [ka, jha].map((letter) =>
+      ghostscriptLetters([...Buffer.from(utf16(letter), "hex")], "range"),
+    );
+    expect(damaged[0]).toBe(damaged[1]);
+    for (const fonts of [
+      [a, b],
+      [b, a],
+    ])
+      expect((await restoredFrom(fonts)).letters).toEqual(
+        fonts.map((f) => f.letters),
+      );
+    // With one width for both, nothing tells them apart: it stays.
+    const alike = [a, b].map((f) => ({ ...f, widths: { 1: 500, 2: 500 } }));
+    const { letters } = await restoredFrom(alike);
+    expect(letters[0]![1]).toBe(ma);
+    expect(letters[0]![2]).not.toBe(jha);
+    expect(letters[1]![2]).not.toBe(ka);
+  });
+
+  it("a hundred copies of one report, and seventy reports of their own", async () => {
+    const copies = Array.from({ length: 100 }, () => ({
+      name: "Face",
+      letters: { 1: "ক্ষ", 2: "স্ত" },
+    }));
+    // Two letters each: some become one value, so widths decide.
+    const own = Array.from({ length: 70 }, (_, n) => ({
+      name: "Face",
+      letters: {
+        1: "ক্ষ",
+        2: String.fromCharCode(0x995 + (n % 20), 0x9cd, 0x995 + n),
+      },
+      widths: { 1: 500, 2: 400 + 3 * n },
+    }));
+    for (const fonts of [copies, own]) {
+      const { letters, report, given } = await restoredFrom(fonts);
+      expect(await lettersIn(given)).not.toEqual(letters);
+      expect(letters).toEqual(fonts.map((f) => f.letters));
+      expect(report).toMatchObject({ unsure: 0, skipped: 0 });
+    }
+  });
+
+  it("at the limit on the work, what is certain is kept and the rest stays", async () => {
+    const fonts = Array.from({ length: 6 }, () => ({
+      name: "Face",
+      letters: { 1: "ক্ষ", 2: "স্ত" },
+    }));
+    const given = ghostscriptPdf(fonts);
+    const { bytes, report } = await restoreLetters(
+      originalPdf(fonts),
+      given,
+      5,
+    );
+    // Six copies count as one: two comparisons a font.
+    expect(report).toMatchObject({ restored: 4, skipped: 4 });
+    const damaged = await lettersIn(given);
+    expect(await lettersIn(bytes!)).toEqual(
+      fonts.map((f, n) => (n < 2 ? f.letters : damaged[n])),
+    );
+  });
+
+  it("a one-byte font of the name is another font", async () => {
+    const composite = { name: "Face", ranges: true, letters: { 1: ka } };
+    const simple = { ...composite, letters: { 1: jha }, simple: true };
+    const { letters } = await restoredFrom([composite, simple]);
+    expect(letters).toEqual([composite.letters]);
+    // Control: as a composite one, it leaves both without an answer.
+    const { report } = await restoredFrom([
+      composite,
+      { ...simple, simple: false },
+    ]);
+    expect(report).toMatchObject({ restored: 0, unsure: 2 });
+  });
+
+  it("two fonts of the copy with one table: put right when both agree", async () => {
+    const face = { name: "Face", letters: { 1: "ক্ষ" } };
+    const other = { name: "Other", letters: { 1: "ক্ষ" } };
+    const pair = [face, { ...other, shares: true }];
+    expect((await restoredFrom([face, other], pair)).letters).toEqual([
+      face.letters,
+      face.letters,
+    ]);
+    // Of one that has no original by its name, nothing is known.
+    expect((await restoredFrom([face], pair)).bytes).toBeNull();
+    expect(
+      (await restoredFrom([face], [other, { ...face, shares: true }])).bytes,
+    ).toBeNull();
+  });
+});
+
+describe("an original whose table is stored another way", () => {
+  // Damaged, KA and JHA are one value, so B's table answers for A's font as
+  // soon as A's own is passed over.
+  const a: FontSpec = { name: "Face", ranges: true, letters: { 1: "ক" } };
+  const b: FontSpec = { name: "Face", ranges: true, letters: { 1: "ঝ" } };
+  const wide: FontSpec = { ...b, widths: { 1: 900 } };
+  const hex = (data: string) =>
+    `${Buffer.from(data, "latin1").toString("hex")}>`;
+  const flate = (data: string) =>
+    deflateSync(Buffer.from(data, "latin1")).toString("latin1");
+  const run = async (first: FontSpec, second: FontSpec) =>
+    (await restoredFrom([first, second])).letters;
+
+  it.each<[string, (table: string) => string]>([
+    ["hex", (t) => stream(hex(t), "/Filter /ASCIIHexDecode")],
+    [
+      "hex over Flate",
+      (t) => stream(hex(flate(t)), "/Filter [/ASCIIHexDecode /FlateDecode]"),
+    ],
+    [
+      "Flate that names no predictor",
+      (t) =>
+        stream(
+          flate(t),
+          "/Filter /FlateDecode /DecodeParms << /Predictor 1 >>",
+        ),
+    ],
+  ])("%s: read", async (_name, stored) => {
+    expect((await restoredFrom([{ ...a, stored }])).letters).toEqual([
+      a.letters,
+    ]);
+    expect(await run({ ...a, stored }, wide)).toEqual([a.letters, b.letters]);
+  });
+
+  it.each<[string, Partial<FontSpec>]>([
+    ["a filter not known here", { stored: (t) => stream(t, "/Filter /Other") }],
+    [
+      "a predictor",
+      {
+        stored: (t) =>
+          stream(
+            flate(t),
+            "/Filter /FlateDecode /DecodeParms << /Predictor 12 >>",
+          ),
+      },
+    ],
+    [
+      "a table that grows past the limit",
+      {
+        stored: (t) =>
+          stream(flate(t + " ".repeat(5_000_000)), "/Filter /FlateDecode"),
+      },
+    ],
+    [
+      "and one that does so through two filters",
+      {
+        stored: (t) =>
+          stream(
+            hex(flate(t + " ".repeat(5_000_000))),
+            "/Filter [/ASCIIHexDecode /FlateDecode]",
+          ),
+      },
+    ],
+    [
+      "a table built on another",
+      { table: "/Base usecmap 1 beginbfchar <0009> <0041> endbfchar endcmap" },
+    ],
+    [
+      "a value far too long",
+      {
+        table: `1 beginbfchar <0001> <${"0995".repeat(200)}> endbfchar endcmap`,
+      },
+    ],
+    ["a table cut off", { table: "1 beginbfchar <0009> <0041> endbfchar" }],
+    ["a glyph's name", { table: "1 beginbfchar <0001> /ka endbfchar endcmap" }],
+  ])("%s: not read, and no namesake answers for it", async (_name, how) => {
+    // Both keep Ghostscript's: which font is the namesake's cannot be told.
+    const kept = (await lettersIn(ghostscriptPdf([a, b])))[0]!;
+    expect(kept[1]).not.toBe(a.letters![1]);
+    expect(await run({ ...a, ...how }, b)).toEqual([kept, kept]);
+    // Nor is it half believed when it is the only one.
+    expect((await restoredFrom([{ ...a, ...how }])).bytes).toBeNull();
+    // Control: a namesake of another width answers for itself alone.
+    const apart = await run({ ...a, ...how }, wide);
+    expect(apart[1]).toEqual(b.letters);
+  });
+});
+
 describe("a font that lost its table", () => {
   const face = { name: "Face", letters: { 1: "ক", 2: "ক্ষ" } };
   const restored = async (originals: FontSpec[], written: FontSpec[]) => {
@@ -283,6 +482,49 @@ describe("a font that lost its table", () => {
     expect(await restored([face, bare], [face])).toBeNull();
   });
 
+  it("nor for a code that one of its name has no letters for", async () => {
+    // Two monospaced subsets, each with a glyph its table leaves out.
+    const widths = { 1: 600, 2: 600, 3: 600 };
+    const one = { name: "Face", widths, letters: { 1: "ক", 2: "ম" } };
+    const two = { name: "Face", widths, letters: { 1: "ক", 3: "ট" } };
+    const drawn = { name: "Face", letters: { 1: "x", 2: "x", 3: "x" }, widths };
+    for (const font of [one, two])
+      (font as FontSpec).table = `2 beginbfchar ${Object.entries(font.letters)
+        .map(([n, text]) => `<000${n}> <${utf16(text)}>`)
+        .join(" ")} endbfchar endcmap`;
+    const originals = [one, two].map((f) => ({
+      ...f,
+      letters: drawn.letters,
+    }));
+    expect(await restored(originals, [drawn, drawn])).toEqual([
+      { 1: "ক" },
+      { 1: "ক" },
+    ]);
+    // Control: alone, each gives what it has.
+    expect(await restored([originals[0]!], [drawn])).toEqual([one.letters]);
+  });
+
+  it("gets none from a table that is only half read", async () => {
+    const half = {
+      ...face,
+      table: "/Base usecmap 1 beginbfchar <0001> <0995> endbfchar endcmap",
+    };
+    expect(await restored([half], [face])).toBeNull();
+  });
+
+  it("gets none when a code is not a glyph's number, in either file", async () => {
+    const renumbered = { ...face, encoding: "UniGB-UCS2-H" };
+    expect(await restored([renumbered], [face])).toBeNull();
+    expect(await restored([face], [renumbered])).toBeNull();
+    // Control: with glyph numbers in both it does.
+    expect(await restored([face], [face])).toEqual([face.letters]);
+  });
+
+  it("gets nothing for code 0, the missing glyph", async () => {
+    const zero = { name: "Face", letters: { 0: " ", 1: "ক" } };
+    expect(await restored([zero], [zero])).toEqual([{ 1: "ক" }]);
+  });
+
   it("gets none when the widths are other glyphs'", async () => {
     expect(
       await restored([face], [{ ...face, widths: { 1: 500, 2: 620 } }]),
@@ -291,34 +533,54 @@ describe("a font that lost its table", () => {
 });
 
 describe("no code gets a letter from nowhere", () => {
-  it("holds over many made files with fonts of one name", async () => {
-    // A fixed sequence: the same files on every run.
+  // A fixed sequence: the same files on every run.
+  const random = () => {
     let state = 7;
-    const next = (n: number) => (state = (state * 48271) % 2147483647) % n;
+    return (n: number) => (state = (state * 48271) % 2147483647) % n;
+  };
+
+  // The second kind is Word's: values in ranges, where many letters become
+  // one, and tables with gaps. The first alone cannot see a witness spoiled
+  // by its own repairs.
+  it.each([
+    { name: "for each code, no gaps", ranges: false, gaps: 0, codes: 4 },
+    { name: "in ranges, with gaps", ranges: true, gaps: 15, codes: 45 },
+  ])("holds over many made files: $name", async ({ ranges, gaps, codes }) => {
+    const next = random();
     const word = () =>
-      Array.from({ length: 1 + next(3) }, () =>
+      Array.from({ length: ranges ? 1 : 1 + next(3) }, () =>
         String.fromCharCode(0x985 + next(24)),
       ).join("");
     let restored = 0;
+    let alike = 0;
     for (let round = 0; round < 60; round += 1) {
-      const fonts = Array.from({ length: 1 + next(4) }, () => ({
-        name: "Face",
-        letters: Object.fromEntries(
-          Array.from({ length: 1 + next(4) }, (_, i) => [i + 1, word()]),
-        ),
-      }));
+      const fonts: FontSpec[] = Array.from({ length: 1 + next(4) }, () => {
+        const last = 1 + next(codes);
+        const letters: Record<number, string> = {};
+        const widths: Record<number, number> = {};
+        for (let code = 1; code <= last; code += 1) {
+          // Few widths, so that they seldom decide alone.
+          widths[code] = 400 + 100 * next(3);
+          if (code === last || next(100) >= gaps) letters[code] = word();
+        }
+        return { name: "Face", ranges, letters, widths };
+      });
       const { letters, report, given } = await restoredFrom(fonts);
       restored += report.restored;
       const wrong = await lettersIn(given);
       letters.forEach((font, i) => {
-        for (const [code, text] of Object.entries(font))
-          expect([
+        for (const [code, text] of Object.entries(font)) {
+          const [was, right] = [
             wrong[i]![Number(code)],
-            fonts[i]!.letters[Number(code)],
-          ]).toContain(text);
+            fonts[i]!.letters![Number(code)],
+          ];
+          expect([was, right]).toContain(text);
+          if (was !== right && text === right) alike += 1;
+        }
       });
     }
     expect(restored).toBeGreaterThan(100);
+    expect(alike).toBe(restored);
   });
 });
 

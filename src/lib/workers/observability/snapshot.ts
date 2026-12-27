@@ -633,10 +633,11 @@ const WORKER_CAPABILITY_PROMISES: Record<
   lettersKept: {
     label: "Text kept by Compress PDF and PDF to PDF/A",
     promise:
-      // 2026-12-27. The pages say the text can still be selected, searched
-      // and copied; an image that reads false here gives a file that looks
-      // right and copies as other letters.
-      "Compress PDF, Grayscale PDF and PDF to PDF/A keep the letters of the original's text for selecting, searching and copying, instead of wrong ones for ligatures and other alphabets",
+      // 2026-12-27. The Grayscale PDF page and its guide say the text of a
+      // copy made with Compress PDF's Grayscale switch can still be selected;
+      // an image that reads false here gives a file that looks right and
+      // copies as other letters.
+      "Compress PDF's secure-server step, its Grayscale switch included, and PDF to PDF/A keep the letters of the original's text for searching and copying, instead of wrong ones for ligatures and other alphabets",
     proves: provenByFlag,
   },
 };

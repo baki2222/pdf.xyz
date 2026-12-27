@@ -23,8 +23,16 @@ export interface FontSpec {
   widths?: Record<number, number>;
   /** Another encoding than Identity-H, whose codes are not glyph numbers. */
   encoding?: string;
+  /** The table gives each code as a range of one, as Word's does. */
+  ranges?: boolean;
   /** Give the letters as this table, whatever `letters` says. */
   table?: string;
+  /** The stream object that holds the table: another filter, say. */
+  stored?: (table: string) => string;
+  /** It has the table of the font before it, the same object. */
+  shares?: boolean;
+  /** A font of one-byte codes, not a composite one. */
+  simple?: boolean;
 }
 
 export const utf16 = (text: string) =>
@@ -34,14 +42,15 @@ export const utf16 = (text: string) =>
 const code = (n: number) => n.toString(16).padStart(4, "0");
 const bytesOf = (hex: string) => [...Buffer.from(hex, "hex")];
 
-function table(entries: [number, string][]): string {
+function table(entries: [number, string][], ranges = false): string {
+  const block = ranges ? "bfrange" : "bfchar";
   return `/CIDInit /ProcSet findresource begin 12 dict begin begincmap
 1 begincodespacerange
 <0000><ffff>
 endcodespacerange
-${entries.length} beginbfchar
-${entries.map(([n, hex]) => `<${code(n)}><${hex}>`).join("\n")}
-endbfchar
+${entries.length} begin${block}
+${entries.map(([n, hex]) => `<${code(n)}>${ranges ? `<${code(n)}>` : ""}<${hex}>`).join("\n")}
+end${block}
 endcmap end end`;
 }
 
@@ -58,8 +67,9 @@ function pdf(objects: string[]): Uint8Array {
   return new Uint8Array(Buffer.from(text, "latin1"));
 }
 
-const stream = (text: string) =>
-  `<< /Length ${text.length} >>stream\n${text}\nendstream`;
+/** A stream object of `data`, one character a byte. */
+export const stream = (data: string, entries = "") =>
+  `<< ${entries} /Length ${data.length} >>stream\n${data}\nendstream`;
 
 /** A page whose resources name every font; `render` says how tables look. */
 function document(
@@ -71,15 +81,22 @@ function document(
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
     "",
   ];
+  let table = 0;
   const refs = fonts.map((font, i) => {
     const codes = Object.keys(font.letters ?? font.widths ?? {}).map(Number);
     const w = codes.map((n) => `${n} [${font.widths?.[n] ?? 500}]`).join(" ");
-    const name = `ABCDE${String.fromCharCode(70 + i)}+${font.name}`;
+    const letter = (n: number) => String.fromCharCode(65 + (n % 26));
+    const name = `ABCD${letter(i / 26)}${letter(i)}+${font.name}`;
     const text = render(font);
-    if (text !== null) objects.push(stream(text));
-    const pointer = text === null ? "" : `/ToUnicode ${objects.length} 0 R `;
+    if (text !== null && !font.shares) {
+      objects.push((font.stored ?? stream)(text));
+      table = objects.length;
+    }
+    const pointer = text === null ? "" : `/ToUnicode ${table} 0 R `;
     objects.push(
-      `<< ${pointer}/Type /Font /Subtype /Type0 /BaseFont /${name} /Encoding /${font.encoding ?? "Identity-H"} /DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${name} /W [${w}] >>] >>`,
+      font.simple
+        ? `<< ${pointer}/Type /Font /Subtype /TrueType /BaseFont /${name} /FirstChar ${codes[0]} /Widths [${codes.map((n) => font.widths?.[n] ?? 500).join(" ")}] >>`
+        : `<< ${pointer}/Type /Font /Subtype /Type0 /BaseFont /${name} /Encoding /${font.encoding ?? "Identity-H"} /DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${name} /W [${w}] >>] >>`,
     );
     return `/F${i} ${objects.length} 0 R`;
   });
@@ -97,25 +114,28 @@ const lettersOf = (font: FontSpec) =>
 export const originalPdf = (fonts: readonly FontSpec[]) =>
   document(
     fonts,
-    (font) => font.table ?? (font.letters ? table(lettersOf(font)) : null),
+    (font) =>
+      font.table ?? (font.letters ? table(lettersOf(font), font.ranges) : null),
   );
 
 /** What Ghostscript makes of it; `lose` leaves the tables out. */
 export const ghostscriptPdf = (fonts: readonly FontSpec[], lose = false) =>
-  document(fonts, (font) =>
-    lose || !font.letters
-      ? null
-      : table(
-          lettersOf(font).map(([n, hex]) => [
-            n,
-            ghostscriptLetters(bytesOf(hex), "char"),
-          ]),
-        ),
+  document(
+    fonts.map((font) => ({ ...font, stored: undefined })),
+    (font) =>
+      lose || !font.letters
+        ? null
+        : table(
+            lettersOf(font).map(([n, hex]) => [
+              n,
+              ghostscriptLetters(bytesOf(hex), font.ranges ? "range" : "char"),
+            ]),
+          ),
   );
 
 /**
  * A real PDF's copy as Ghostscript would leave its letters: the same objects,
- * every `/ToUnicode` damaged, in the file shape above. A stand-in for the
+ * every `/ToUnicode` damaged or left out, in the file shape above. A stand-in for the
  * engine where there is none.
  */
 export async function ghostscriptCopy(pdf: Uint8Array): Promise<Uint8Array> {
@@ -127,10 +147,16 @@ export async function ghostscriptCopy(pdf: Uint8Array): Promise<Uint8Array> {
     const pointer = object.get(PDFName.of("ToUnicode"));
     const stream = object.lookup(PDFName.of("ToUnicode"));
     if (!pointer || !(stream instanceof PDFRawStream)) continue;
-    const { entries, codeBytes } = readToUnicode(
-      decodePDFRawStream(stream).decode(),
-      { left: 1_000_000 },
-    );
+    const given = decodePDFRawStream(stream).decode();
+    // A block of more than a hundred lines: no table in the copy at all.
+    const blocks = Buffer.from(given)
+      .toString("latin1")
+      .matchAll(/(\d+)\s+beginbf(?:char|range)/g);
+    if ([...blocks].some(([, lines]) => Number(lines) > 100)) {
+      object.delete(PDFName.of("ToUnicode"));
+      continue;
+    }
+    const { entries, codeBytes } = readToUnicode(given, { left: 1_000_000 });
     const digits = codeBytes * 2;
     const lines = [...entries].map(
       ([n, { damaged }]) =>

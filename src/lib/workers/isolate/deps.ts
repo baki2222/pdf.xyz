@@ -61,7 +61,7 @@ import type { TranslateDeps } from "../translate/engine";
 import { translateDeps } from "../translate/native";
 import type { RenderTranslationArgs } from "../translate/pdf-render";
 import { encryptionFromWire } from "./encryption-wire";
-import { HELPER_WALL_MS, ISOLATED_START_MS } from "./limits";
+import { HELPER_WALL_MS } from "./limits";
 import type { IsolatedRequest, Refused } from "./protocol";
 import {
   isolationAvailable,
@@ -353,8 +353,8 @@ const isolatedLetters = (env: Env, seams: IsolationSeams) =>
         { task: "restore-letters", args: {} },
         [original, written],
         {
-          wallMs: Math.min(timeoutMs, HELPER_WALL_MS.restoreLetters),
-          startMs: Math.min(timeoutMs, ISOLATED_START_MS),
+          wallMs: HELPER_WALL_MS.restoreLetters,
+          totalMs: timeoutMs,
           ...run(env, seams, signal),
         },
       );

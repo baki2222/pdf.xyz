@@ -162,6 +162,13 @@ describe("the image proofs read the letters back, with the step and without", ()
     });
     // The jobs' own deps, then a control with the reader taken out.
     expect(asked).toEqual([1, 2]);
+    // Said and counted: a control that broke one page only is no control.
+    let judged = 0;
+    walk(file, (n) => {
+      if (ts.isCallExpression(n) && calleeName(n) === "controlHolds")
+        judged += 1;
+    });
+    expect(judged).toBe(2);
     expect(file.getText()).toMatch(/readLetters: async \(\) => null/);
   });
 });

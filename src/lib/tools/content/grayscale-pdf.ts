@@ -12,7 +12,7 @@ import {
   grayToneResult,
 } from "@/components/tools/runner/grayscale-tone";
 import { BW_THRESHOLD } from "@/lib/pdf/grayscale-bitonal";
-import { TEXT_STAYS_TEXT } from "@/lib/pdf/letters-kept-copy";
+import { TEXT_STAYS_SELECTABLE } from "@/lib/pdf/letters-kept-copy";
 import { DEEP_COMPRESSION_PRESETS } from "@/lib/pdf/offered-kinds";
 import { RASTER_MAX_DEVICE_PX } from "@/lib/pdf/pdf-to-image";
 import { getToolBySlug } from "@/lib/tools";
@@ -207,7 +207,7 @@ const content: ToolContent = {
     },
     {
       q: "Can I still select or search the text after converting?",
-      a: `No. Each page is stored as one image, so the text is part of the picture. If you need the original text kept, ${COMPRESS} turns a PDF gray another way: its optional secure-server step has a Grayscale switch, and there Ghostscript rewrites the PDF with every colour turned to gray instead of turning each page into a picture, ${TEXT_STAYS_TEXT}. That step also makes images smaller, even at its sharpest setting, ${DEEP_TOP.label}, which keeps images up to ${DEEP_TOP.dpi} DPI, so it is not only a colour change. Or keep this tool's copy and run it through ${OCR}, which adds a recognized text layer; the ${PRINT.label} setting gives it more pixels to read. Unlike this tool, ${COMPRESS}'s secure-server step and ${OCR} upload the file over TLS to pdf.xyz's secure server; there the input is deleted when the job finishes, the result's download link expires after ${OUTPUT_TTL} minutes, and a daily storage rule erases the stored copy after that.`,
+      a: `No. Each page is stored as one image, so the text is part of the picture. If you need the original text kept, ${COMPRESS} turns a PDF gray another way: its optional secure-server step has a Grayscale switch, and there Ghostscript rewrites the PDF with every colour turned to gray instead of turning each page into a picture, ${TEXT_STAYS_SELECTABLE}. The secure-server step also makes images smaller, even at its sharpest setting, ${DEEP_TOP.label}, which keeps images up to ${DEEP_TOP.dpi} DPI, so it is not only a colour change. Or keep this tool's copy and run it through ${OCR}, which adds a recognized text layer; the ${PRINT.label} setting gives it more pixels to read. Unlike this tool, ${COMPRESS}'s secure-server step and ${OCR} upload the file over TLS to pdf.xyz's secure server; there the input is deleted when the job finishes, the result's download link expires after ${OUTPUT_TTL} minutes, and a daily storage rule erases the stored copy after that.`,
     },
     {
       q: `What is the difference between ${SCREEN.label}, ${PRINT.label} and ${FINE.label}?`,

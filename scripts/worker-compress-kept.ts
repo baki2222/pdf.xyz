@@ -7,7 +7,7 @@
  * poppler, not by the reader that counts the rest. No secret, queue, store or
  * user document is touched. Whether the letters of the original come back
  * (`lettersKept`) is said on stderr, with the step and without it, which must
- * lose one. Exit 1 when either fails, 2 without Ghostscript.
+ * lose one on each page Ghostscript breaks. Exit 1 when either fails, 2 without Ghostscript.
  */
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -16,7 +16,10 @@ import path from "node:path";
 import { createProcessorRegistry } from "@/lib/workers/processor";
 import { proveThroughExecutorOrder } from "@/lib/workers/capability-chain";
 import { nativeCompressionDeps } from "@/lib/workers/compression/native";
-import { compressLettersProblem } from "@/lib/workers/text-layer/letters-capability";
+import {
+  compressLettersProblem,
+  controlHolds,
+} from "@/lib/workers/text-layer/letters-capability";
 import { deepKeptFixture, readDeepKept } from "@/tests/deep-kept-pdf";
 
 /** The page's words as poppler reads them, one entry a line. */
@@ -67,9 +70,9 @@ async function main(): Promise<number> {
   });
   console.error(`letters of the original: ${problem ?? "ok"}`);
   console.error(
-    `CONTROL, without the step: ${control ?? "FAIL, nothing lost"}`,
+    `CONTROL, without the step: ${controlHolds(control) ? "" : "FAIL, only "}${control ?? "nothing lost"}`,
   );
-  return problem === null && control ? 0 : 1;
+  return problem === null && controlHolds(control) ? 0 : 1;
 }
 
 void main().then((code) => process.exit(code));

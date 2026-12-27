@@ -22,7 +22,11 @@ export interface ToUnicodeTable {
   entries: Map<number, TableEntry>;
   /** Bytes in a code: 1 or 2. */
   codeBytes: 1 | 2;
-  /** Built on another table (`usecmap`), which is not read here. */
+  /**
+   * Some of it is not read here: the table it is built on (`usecmap`), a
+   * value that is a glyph's name, one far too long for a glyph's letters, or
+   * what came after the place where the stream was cut off.
+   */
   partial: boolean;
 }
 
@@ -133,6 +137,7 @@ export function readToUnicode(
   const entries = new Map<number, TableEntry>();
   let codeBytes = 0;
   let partial = false;
+  let ended = false;
   let section: "bfchar" | "bfrange" | "space" | null = null;
   let operands: number[][] = [];
   let list: number[][] | null = null;
@@ -144,6 +149,7 @@ export function readToUnicode(
     offset: number,
   ) => {
     if ((budget.left -= 1) < 0) throw new TableTooLargeError();
+    if (value.length > MAX_VALUE_BYTES) partial = true;
     if (code > 0xffff || value.length > MAX_VALUE_BYTES) return;
     const damaged = ghostscriptLetters(value, how, offset);
     const before = entries.get(code)?.damaged ?? [];
@@ -165,7 +171,10 @@ export function readToUnicode(
       else if (text === "begincodespacerange") section = "space";
       else if (text.startsWith("end")) section = null;
       else if (text === "usecmap") partial = true;
+      if (text === "endcmap") ended = true;
       // A glyph's name in the place of a value: that code is not read.
+      if (section && text[0] === "/" && (operands.length || list))
+        partial = true;
       operands = [];
       list = null;
       continue;
@@ -199,7 +208,11 @@ export function readToUnicode(
       }
     }
   }
-  return { entries, codeBytes: codeBytes === 1 ? 1 : 2, partial };
+  return {
+    entries,
+    codeBytes: codeBytes === 1 ? 1 : 2,
+    partial: partial || !ended,
+  };
 }
 
 /** The most lines one block of a table may have (Adobe TN 5014). */

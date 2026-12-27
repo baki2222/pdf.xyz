@@ -28,7 +28,10 @@ import {
 import { runRepair } from "@/lib/workers/pdf-structure/engine";
 import { nativePdfStructureDeps } from "@/lib/workers/pdf-structure/native";
 import { qpdfWroteOutput } from "@/lib/workers/qpdf-exit";
-import { pdfaLettersProblem } from "@/lib/workers/text-layer/letters-capability";
+import {
+  controlHolds,
+  pdfaLettersProblem,
+} from "@/lib/workers/text-layer/letters-capability";
 import { provesPdfaUnicodeDocInfo } from "@/lib/workers/pdf-archive/docinfo-capability";
 
 /**
@@ -232,9 +235,11 @@ proofInputWithText()
     });
     console.log(`letters of the original: ${problem ?? "ok"}`);
     console.log(
-      `CONTROL, without the step: ${control ?? "FAIL, nothing lost"}`,
+      `CONTROL, without the step: ${controlHolds(control) ? "" : "FAIL, only "}${control ?? "nothing lost"}`,
     );
-    return code === 0 && !(problem === null && control) ? 1 : code;
+    return code === 0 && !(problem === null && controlHolds(control))
+      ? 1
+      : code;
   })
   .then(async (code) => {
     const route = await repairRoute();

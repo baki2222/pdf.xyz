@@ -7,6 +7,13 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import {
+  decodePDFRawStream,
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  PDFRawStream,
+} from "pdf-lib";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { encryptPdf, type EncryptCipher } from "@/tests/encrypted-pdf";
 import { ghostscriptCopy } from "@/tests/gs-written-pdf";
@@ -19,6 +26,7 @@ import {
   isolatedGhostscriptSeams,
   readsInChild,
 } from "../isolate/deps";
+import { ISOLATED_START_MS } from "../isolate/limits";
 import { startIsolation, stopIsolation } from "../isolate/runner";
 import { createNativeGhostscriptPdfARunner } from "../pdf-archive/native";
 import { resolveNativePdfArchiveConfig } from "../pdf-archive/native-config";
@@ -30,10 +38,12 @@ import {
 } from "./after-ghostscript";
 import {
   compressLettersProblem,
+  controlHolds,
   LETTERS_PROBE_WORDS,
   lettersProbePdf,
-  missingWord,
+  missingWords,
   pdfaLettersProblem,
+  PAGES_GHOSTSCRIPT_BREAKS,
   provesLettersKept,
 } from "./letters-capability";
 
@@ -236,14 +246,75 @@ describe("it can only help", () => {
     expect(read).not.toHaveBeenCalled();
   });
 
-  it("it gets what Ghostscript left of the job's time", async () => {
-    const asked: number[] = [];
-    await compressor(written, async (_a, _b, { timeoutMs }) => {
-      asked.push(timeoutMs);
-      return null;
-    })(original, { ...deep, timeoutMs: 5000 });
-    expect(asked[0]).toBeGreaterThan(0);
-    expect(asked[0]).toBeLessThanOrEqual(5000);
+  it("it gets what Ghostscript left of the job's time, in both tools", async () => {
+    let clock = 0;
+    const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
+    try {
+      const asked: number[] = [];
+      const readLetters: LettersReader = async (_a, _b, { timeoutMs }) => {
+        asked.push(timeoutMs);
+        return null;
+      };
+      // Ghostscript takes 1,500 of the 5,000.
+      const compression = resolveNativeCompressionConfig({});
+      await createNativeCompressor(compression, {
+        exec: async () => {
+          clock += 1500;
+        },
+        fs: disk(written),
+        readLetters,
+      })(original, { ...deep, timeoutMs: 5000 });
+      await createNativeGhostscriptPdfARunner(
+        { ...resolveNativePdfArchiveConfig({}), timeoutMs: 5000 },
+        {
+          exec: async () => {
+            clock += 1500;
+            return { code: 0, timedOut: false };
+          },
+          fs: disk(archived),
+          resolveOnPath: () => false,
+          readLetters,
+        },
+      ).convertToPdfA(original, { standard: "PDF/A-2b" });
+      expect(asked).toEqual([3500, 3500]);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("each tool's own size limit holds for the file with its letters", async () => {
+    const compress = (maxOutputBytes: number) =>
+      createNativeCompressor(
+        { ...resolveNativeCompressionConfig({}), maxOutputBytes },
+        { exec: async () => {}, fs: disk(written) },
+      )(original, deep);
+    const archive = async (maxOutputBytes: number) =>
+      (
+        await createNativeGhostscriptPdfARunner(
+          { ...resolveNativePdfArchiveConfig({}), maxOutputBytes },
+          {
+            exec: async () => ({ code: 0, timedOut: false }),
+            fs: disk(archived),
+            resolveOnPath: () => false,
+          },
+        ).convertToPdfA(original, { standard: "PDF/A-2b" })
+      ).bytes;
+    expect(await compress(written.length)).toEqual(written);
+    expect(await archive(archived.length)).toEqual(archived);
+    // Control: with room, the letters are put back.
+    expect(await compress(1e6)).not.toEqual(written);
+    expect(await archive(1e6)).not.toEqual(archived);
+  });
+
+  it("a copy whose only table was left out is read too", async () => {
+    const copy = fixture("lost-table.deep.pdf");
+    expect(Buffer.from(copy).includes("/ToUnicode")).toBe(false);
+    const read = vi.fn(untouched);
+    await withOriginalLetters(fixture("lost-table.pdf"), copy, {
+      ...options,
+      read,
+    });
+    expect(read).toHaveBeenCalledOnce();
   });
 
   it("a lost attempt is not swallowed", async () => {
@@ -281,6 +352,38 @@ describe("in a process of its own", () => {
     }
   }, 60_000);
 
+  it.each([
+    { left: 40_000, limits: [ISOLATED_START_MS, 25_000] },
+    { left: 20_000, limits: [20_000, 5_000] },
+  ])(
+    "a slow start comes out of the $left ms left, not on top of them",
+    async ({ left, limits }) => {
+      const { readLetters } = isolatedCompressionSeams();
+      // A clock of its own: the start takes 15,000 of it.
+      let clock = 0;
+      const armed: number[] = [];
+      const real = globalThis.setTimeout;
+      const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
+      const timers = vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+        run: () => void,
+        ms = 0,
+        ...rest: []
+      ) => {
+        if (ms > 1000 && armed.push(ms) === 1) clock += 15_000;
+        return real(run, ms, ...rest);
+      }) as never);
+      try {
+        await readLetters(original, written, { timeoutMs: left });
+      } finally {
+        timers.mockRestore();
+        now.mockRestore();
+      }
+      // The start's limit, then the job's: what is left.
+      expect(armed).toEqual(limits);
+    },
+    60_000,
+  );
+
   it("is ended at its limit, and Ghostscript's file stays", async () => {
     const { readLetters } = isolatedCompressionSeams(process.env, {
       entry: path.resolve(__dirname, "../../../tests/isolate/bad.child.ts"),
@@ -303,6 +406,7 @@ describe("in a process of its own", () => {
 });
 
 describe("the start-up proof", () => {
+  const BREAKS: readonly number[] = PAGES_GHOSTSCRIPT_BREAKS;
   const PDFA = {
     ok: true,
     problems: [],
@@ -324,9 +428,9 @@ describe("the start-up proof", () => {
     };
   };
 
-  it("health: the probe has each word, and Ghostscript's copy breaks one on three pages", async () => {
+  it("health: the probe has each word, and Ghostscript's copy breaks one on every page it is said to", async () => {
     const text = await textOf(lettersProbePdf());
-    expect(missingWord(text)).toBeNull();
+    expect(missingWords(text)).toBeNull();
     const broken = (
       await textOf(await ghostscriptCopy(lettersProbePdf()))
     ).split("\f");
@@ -334,7 +438,37 @@ describe("the start-up proof", () => {
       LETTERS_PROBE_WORDS.map((words, n) =>
         words.every((word) => broken[n]!.includes(word)),
       ),
-    ).toEqual([false, false, true, false]);
+    ).toEqual([1, 2, 3, 4, 5].map((n) => !BREAKS.includes(n)));
+    expect(BREAKS).toHaveLength(4);
+  });
+
+  it("the last page's table is one Ghostscript leaves out, the others' are not", async () => {
+    // More than a hundred lines in one block, as in the 24 recorded fonts
+    // that came back with none; the page would read right otherwise.
+    const doc = await PDFDocument.load(lettersProbePdf());
+    const blocks = doc.getPages().map((page) => {
+      const fonts = page.node.Resources()!.lookup(PDFName.of("Font"), PDFDict);
+      return Math.max(
+        ...fonts.values().flatMap((ref) => {
+          const font = doc.context.lookup(ref, PDFDict);
+          const table = font.lookup(PDFName.of("ToUnicode"));
+          if (!(table instanceof PDFRawStream)) return [0];
+          const text = Buffer.from(decodePDFRawStream(table).decode()).toString(
+            "latin1",
+          );
+          return [...text.matchAll(/(\d+)\s+beginbf/g)].map((m) =>
+            Number(m[1]),
+          );
+        }),
+      );
+    });
+    expect(blocks.map((lines) => lines > 100)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      true,
+    ]);
   });
 
   it("passes with the step, through both tools", async () => {
@@ -344,20 +478,28 @@ describe("the start-up proof", () => {
     expect(await provesLettersKept({}, given)).toBe(true);
   });
 
-  it("CONTROL: fails without it, naming the word, in each tool alone", async () => {
+  it("CONTROL: fails without it, naming each page's word, in each tool alone", async () => {
     const bare = await seams(untouched);
     const good = await seams();
     expect(await compressLettersProblem({}, bare)).toMatch(
-      /^Compress PDF lost .* on page 1$/,
+      /^Compress PDF lost .* on page 1, .* on page 5$/,
     );
     expect(await pdfaLettersProblem({}, bare)).toMatch(
-      /^PDF to PDF\/A lost .* on page 1$/,
+      /^PDF to PDF\/A lost .* on page 1, .* on page 5$/,
     );
     for (const mixed of [
       { ...good, compression: bare.compression },
       { ...good, pdfArchive: bare.pdfArchive },
     ])
       expect(await provesLettersKept({}, mixed)).toBe(false);
+  });
+
+  it("the image's control holds only when every one of those pages is broken", () => {
+    const all = "lost a on page 1, b on page 2, c on page 4, d on page 5";
+    expect(controlHolds(all)).toBe(true);
+    for (const n of BREAKS)
+      expect(controlHolds(all.replace(`page ${n}`, "page 9"))).toBe(false);
+    expect(controlHolds(null)).toBe(false);
   });
 
   it("is false where there is no Ghostscript, and past its time", async () => {
