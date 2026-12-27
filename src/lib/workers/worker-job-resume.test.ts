@@ -50,6 +50,8 @@ const INPUT = {
   tool: "word-to-pdf",
   options: { languages: ["eng"], outputMode: "pdf", redoOcr: false },
   password: "pw",
+  letters: "shapes",
+  pages: "",
   length: "brief",
   format: "paragraph",
   targetLanguage: "es",

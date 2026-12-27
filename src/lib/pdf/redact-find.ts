@@ -12,7 +12,8 @@ import {
   type Mat,
   type ShownGlyph,
 } from "./editor/page-content";
-import type { NamedCluster } from "./named-letters";
+import { baseOf, level, lineAlong, type OnLine } from "./drawn-spaces";
+import type { NamedCluster, UnsaidLetter } from "./named-letters";
 import { PRIVATE, PRIVATE_TEXT, SHAPED } from "./shaped-text";
 import {
   distinct,
@@ -24,6 +25,7 @@ import {
 import type { RedactionRect } from "./redact-defaults";
 import { extractPdfTextItems, type PdfTextReader } from "./text";
 import { loadPdfjs } from "./pdfjs";
+import { misplacedIn, UNNAMED } from "./misread";
 import { MAX_FOUND, type PiiCategory } from "./redact-categories";
 
 /**
@@ -129,18 +131,27 @@ interface OffPageRange {
   source: OffPageSource;
 }
 
+/** The box of a letter, and more about it. */
+interface Cell extends Box {
+  /**
+   * Its baseline. The upright box of a slanted letter is a third of an em too
+   * wide, and that far a letter of the next word begins.
+   */
+  base: Box;
+  /** A shape of it has no width: ink hangs over what follows. */
+  hangs: boolean;
+}
+
 interface IndexedRun {
   str: string;
   transform: Mat;
   width: number;
   /** Per character of `str`: the content-space box of its glyph, or null. */
-  charBoxes: (Box | null)[] | null;
+  charBoxes: (Cell | null)[] | null;
   /** The content-space box of all its glyphs, or null when none was found. */
   drawn: Box | null;
   /** The same text drawn again next to the same place. */
   copies: IndexedRun[];
-  /** It is a cluster that {@link NamedCluster.hangs}. */
-  hangs?: boolean;
   /** Nor can its words be told apart: {@link NamedCluster.wide}. */
   wide?: true;
   /** More of them, in one list for all, when there are more than {@link MANY}. */
@@ -183,6 +194,8 @@ interface PageIndex extends PageReading {
   unit: number;
   /** Field values and comment texts appended after the page text. */
   offPage: OffPageRange[];
+  /** Where letters stand that the file calls spaces: in no reading. */
+  unsaid: readonly UnsaidPart[];
 }
 
 /**
@@ -228,7 +241,7 @@ const ASCENT = 0.92;
 const isSpace = (ch: string) => /\s/u.test(ch);
 
 interface PageGlyph extends Pick<ShownGlyph, "seen"> {
-  box: Box;
+  box: Cell;
   chars: string;
 }
 
@@ -243,7 +256,13 @@ function pageGlyphs(
       const glyphs = letter.map((g) => g.show.glyphs[g.index]!);
       // Every part of a joined letter answers with the box of the whole one:
       // its ink cannot be covered, or taken away, by halves.
-      const box = unionBox(glyphs.map((glyph) => glyph.box));
+      const box = {
+        ...unionBox(glyphs.map((glyph) => glyph.box)),
+        base: unionBox(
+          letter.map((g) => baseOf(g.show, g.show.glyphs[g.index]!)),
+        ),
+        hangs: glyphs.some((glyph) => glyph.tx === 0),
+      };
       for (const glyph of glyphs)
         out.push({
           seen: glyph.seen,
@@ -276,29 +295,34 @@ function comparable<T>(text: string, from: (index: number) => T) {
 /**
  * Line a run's characters up with its glyphs, ignoring white space on both
  * sides (pdf.js writes a space where it sees a gap, which the page may not
- * draw as a glyph). Null when the two do not agree exactly.
+ * draw as a glyph). Null when the two do not agree exactly. A glyph without a
+ * letter is one character there, whichever.
  */
 function charBoxesFor(
   str: string,
   glyphs: readonly PageGlyph[],
-): (Box | null)[] | null {
-  const drawn = glyphs.flatMap((g) => comparable(g.chars, () => g.box));
+): (Cell | null)[] | null {
+  const drawn = glyphs.flatMap((g) =>
+    g.chars === ""
+      ? [{ ch: "", from: g.box }]
+      : comparable(g.chars, () => g.box),
+  );
   const read = comparable(str, (i) => i);
   if (read.length !== drawn.length || read.length === 0) return null;
-  const boxes: (Box | null)[] = [...str].map(() => null);
+  const boxes: (Cell | null)[] = [...str].map(() => null);
   for (let k = 0; k < read.length; k++) {
     const { ch, from } = read[k]!;
-    if (ch !== drawn[k]!.ch) return null;
+    if (drawn[k]!.ch !== "" && ch !== drawn[k]!.ch) return null;
     const before = boxes[from];
     const box = drawn[k]!.from;
-    boxes[from] = before ? unionBox([before, box]) : box;
+    boxes[from] = before ? unionCell(before, box) : box;
   }
   return boxes;
 }
 
 interface Spelling {
   glyphs: readonly PageGlyph[];
-  boxes: (Box | null)[];
+  boxes: (Cell | null)[];
 }
 
 /**
@@ -462,25 +486,6 @@ function pageOffPageTexts(
   return out;
 }
 
-/** What pdf.js gives for a shape without a letter. */
-const UNNAMED = /[\u0000-\u0008\u000e-\u001f\u007f-\u009f\ufffd]/u;
-
-/**
- * A vowel sign that is drawn to the left of its letter and read after it, where
- * it cannot be read: at the start of a word or after another sign. Before it
- * may stand a letter, its nukta, a Burmese medial, or one of the Khmer signs
- * that are written between a letter and its vowel ("ប៉េង").
- */
-const MISPLACED =
-  /(?:^|[^\p{L}\u093c\u09bc\u0a3c\u0abc\u0b3c\u103b-\u103e\u17c9\u17ca\u17cc\u17cd])[\u093f\u09bf\u09c7\u09c8\u0a3f\u0abf\u0b47\u0b48\u0bc6-\u0bc8\u0d46-\u0d48\u0dd9-\u0ddb\u1031\u17c1-\u17c3]/u;
-
-/** The words of `text` with such a sign where it cannot be read. */
-const misplacedIn = (text: string) =>
-  text
-    .replace(/\p{Cf}/gu, "")
-    .split(/\s+/u)
-    .filter((word) => MISPLACED.test(word));
-
 /** One of those signs with no letter after it: the end of a word. */
 const SIGN_LAST =
   /[\u093f\u09bf\u09c7\u09c8\u0a3f\u0abf\u0b47\u0b48\u0bc6-\u0bc8\u0d46-\u0d48\u0dd9-\u0ddb\u1031\u17c1-\u17c3](?=[\s\p{P}\p{N}]|$)/gu;
@@ -640,7 +645,11 @@ export async function readRedactText(
           continue;
         }
         drawnAt.set(place, n);
-        glyphsOf ??= glyphsByRun(pageGlyphs(lib, pdfPage) ?? [], (g) => g.seen);
+        glyphsOf ??= glyphsByRun(
+          pageGlyphs(lib, pdfPage) ?? [],
+          (g) => g.seen,
+          (g) => g.chars,
+        );
         let mine = glyphsOf({ str, transform, width });
         // Two such letters one after the other have the same place. pdf.js
         // reports them in the order they are drawn.
@@ -699,8 +708,7 @@ export async function readRedactText(
         // Which shape of a cluster is which letter, nothing says.
         const whole = clustered.get(run);
         if (whole) {
-          run.charBoxes = [...run.str].map(() => whole.box);
-          run.hangs = whole.hangs;
+          run.charBoxes = [...run.str].map(() => whole);
           if (whole.wide) run.wide = true;
         }
       }
@@ -833,6 +841,7 @@ export async function readRedactText(
       frame,
       unit,
       offPage,
+      unsaid: unsaidParts(named?.unsaid ?? []),
     });
   });
   return {
@@ -846,6 +855,12 @@ export async function readRedactText(
 }
 
 /* ----------------------------- boxes ----------------------------- */
+
+const unionCell = (a: Cell, b: Cell): Cell => ({
+  ...unionBox([a, b]),
+  base: unionBox([a.base, b.base]),
+  hangs: a.hangs || b.hangs,
+});
 
 function unionBox(boxes: readonly Box[]): Box {
   return {
@@ -945,6 +960,8 @@ function withSigns(page: PageIndex, run: IndexedRun, box: Box): Box {
 interface RunSlice {
   box: Box;
   exact?: Box;
+  /** The baseline of its letters, where that is known. */
+  base?: Box;
   /** The whole run, because its letters could not be told apart. */
   wide?: true;
 }
@@ -965,48 +982,56 @@ function runSliceBox(
   run: IndexedRun,
   start: number,
   end: number,
+  shaped: boolean,
 ): RunSlice | null {
   const chars = [...run.str];
   const [from, to] = wholeLetters(chars, start, end);
   if (run.charBoxes) {
-    const boxes: Box[] = [];
+    const boxes: Cell[] = [];
     for (let i = from; i < to; i++) {
       const b = run.charBoxes[i];
       if (b) boxes.push(b);
     }
     if (boxes.length > 0) {
       const exact = unionBox(boxes);
-      const wide = run.wide && { wide: run.wide };
+      const more = {
+        exact,
+        base: unionBox(boxes.map((b) => b.base)),
+        ...(run.wide && { wide: run.wide }),
+      };
       const { x0, x1, y0, y1 } = exact;
       // A mark that is a piece of text by itself has no width, and a box of no
       // width is no box: it stayed in the file until 2026-12-24.
       const x = x0 < x1 ? 0 : 0.5;
       const y = y0 < y1 ? 0 : 0.5;
       const box = { x0: x0 - x, y0: y0 - y, x1: x1 + x, y1: y1 + y };
-      if (!chars.slice(from, to).some((ch) => SHAPED.test(ch)))
-        return { box, exact, ...wide };
-      return { box: withSigns(page, run, box), exact, ...wide };
+      return { box: shaped ? withSigns(page, run, box) : box, ...more };
     }
     if (chars.slice(from, to).every(isSpace)) return null;
   }
   if (chars.slice(from, to).every(isSpace)) return null;
   const whole = run.drawn ?? advanceBox(run);
   return {
-    box: SHAPED.test(run.str) ? withSigns(page, run, whole) : whole,
+    box: shaped || SHAPED.test(run.str) ? withSigns(page, run, whole) : whole,
     ...(run.drawn ? { exact: run.drawn } : {}),
     wide: true,
   };
 }
 
 /**
- * Where a run is when there is no glyph to go by: along its advance, and an em
- * more for each mark, because pdf.js counts no width for those.
+ * Where a run is when there is no glyph to go by: along its advance, and two em
+ * more for each mark. pdf.js counts no width for a glyph that holds one, and
+ * "జూ" is one of 1.45 em.
  */
 function advanceBox(run: IndexedRun): Box {
-  const [a, b, c, d, e, f] = run.transform;
+  const [a, b] = run.transform;
   const marks = [...run.str].filter((ch) => COMBINES.test(ch)).length;
-  const u0 = 0;
-  const u1 = run.width / Math.hypot(a, b) + marks;
+  return boxAlong(run, 0, run.width / Math.hypot(a, b) + 2 * marks);
+}
+
+/** The box of a run's line from `u0` to `u1`, in ems from where it begins. */
+function boxAlong({ transform }: IndexedRun, u0: number, u1: number): Box {
+  const [a, b, c, d, e, f] = transform;
   const at = (u: number, v: number) => ({
     x: e + u * a + v * c,
     y: f + u * b + v * d,
@@ -1070,12 +1095,15 @@ export function contentBoxToRect(
 
 /**
  * How far the end of a letter may hang over what follows, in ems: that of "ক্ত"
- * does, in the middle of "ডাক্তার" and after "শক্তি", and "క్ష్మి" by more. At
+ * does, in the middle of "ডাক্তার" and after "শক্তি", and "స్సు" by 0.6. At
  * the end of a word a box goes that far, or to the next word.
  */
-const HANG = 0.4;
-/** The most, in ems, that is between two letters of a word that is spaced out. */
-const SPREAD = 0.7;
+const HANG = 0.7;
+/**
+ * The most, in ems, that is between two letters of a word that is spaced out, or
+ * whose signs hang: 0.73 in "నివసిస్తున్నారు" from Word.
+ */
+const SPREAD = 1;
 
 /** The sides of a rect along a line that goes this way on the page, and across. */
 function sidesOf(rect: RedactionRect, [dx, dy]: readonly [number, number]) {
@@ -1121,14 +1149,15 @@ function lengthen(
 
 /**
  * Makes the boxes of a line meet where only a hanging letter is between them,
- * and lets the last one take such an end in when there is one: up to the `next`
- * letter's box, which is null when none is known. `way` is
- * where the line goes on the page, an em long. (Until 2026-12-26 only of a level line.)
+ * and lets the last one take such an end in, `room` ems long. `spread` is the
+ * most that is between two of them, in ems, and `way` is where the line goes on
+ * the page, an em long. (Until 2026-12-26 only of a level line.)
  */
 function closeGaps(
   rects: RedactionRect[],
   way: readonly [number, number],
-  next: RedactionRect | null | undefined,
+  room: number,
+  spread: number,
 ): void {
   if (rects.length === 0) return;
   const em = Math.hypot(...way);
@@ -1139,49 +1168,196 @@ function closeGaps(
       const [a, b] = [sidesOf(last, way), sidesOf(rect, way)];
       const beside = Math.abs(b.low - a.low) < a.size / 2;
       const gap = b.from - a.to;
-      if (beside && gap > 0 && gap < em * SPREAD) lengthen(last, way, gap);
+      if (beside && gap > 0 && gap < em * spread) lengthen(last, way, gap);
       // A mark may end before the letter that it is on.
       if (!beside || b.to > a.to) last = rect;
     }
   else last = rects[rects.length - 1]!;
-  if (next === undefined) return;
-  // The box of a slanted letter takes most of it in, and says nothing of where
-  // the next one is.
-  const slanted = last.runs === "slanted";
-  let room = slanted ? (HANG * em) / 2 : HANG * em;
-  if (next && !slanted) {
-    const [a, b] = [sidesOf(last, way), sidesOf(next, way)];
-    const beside = Math.abs(b.low - a.low) < a.size / 2;
-    // A little before it, where its own ink may begin.
-    if (beside && b.to > a.to) room = Math.min(room, b.from - a.to - em / 25);
+  lengthen(last, way, room * em);
+}
+
+const lettersByWay = new WeakMap<PageIndex, Map<string, OnLine[]>>();
+
+/**
+ * Every letter of a page along a line that goes the way of `transform`, the
+ * lowest line first. Kept for the page: a search looks at them for each match,
+ * and a dense page has 15,000.
+ */
+function lettersAlong(page: PageIndex, transform: Mat): OnLine[] {
+  let ways = lettersByWay.get(page);
+  if (!ways) lettersByWay.set(page, (ways = new Map()));
+  const long = Math.hypot(transform[0], transform[1]) || 1;
+  const way = `${transform[0] / long} ${transform[1] / long}`;
+  let letters = ways.get(way);
+  if (!letters) {
+    letters = page.runs
+      .flatMap(({ charBoxes }) => charBoxes ?? [])
+      .flatMap((cell) => (cell ? [lineAlong(transform, cell.base)] : []))
+      .sort((a, b) => a.off - b.off);
+    ways.set(way, letters);
   }
-  if (room > 0) lengthen(last, way, room);
+  return letters;
+}
+
+/** The first of `letters` that is above `off`. */
+function firstFrom(letters: readonly OnLine[], off: number): number {
+  let low = 0;
+  let high = letters.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (letters[middle]!.off > off) high = middle;
+    else low = middle + 1;
+  }
+  return low;
 }
 
 /**
- * Where the ink of a word that ends with character `i` must stop if it hangs
- * over its cell: at the next letter, or null when none is near in the text.
+ * How far the ink of a word that ends with character `i` may hang over the end
+ * of its last piece, in ems: up to the next letter, and not at all when every
+ * shape of that character has a width.
  */
-function hangsTo(page: PageIndex, i: number): RedactionRect | null | undefined {
-  const cellAt = (at: number) =>
-    page.runs[page.owner[at]!]?.charBoxes?.[page.offset[at]!];
-  if (/\S/u.test(page.text[i + 1] ?? "")) return undefined;
+function roomAfter(page: PageIndex, i: number, pieces: readonly Piece[]) {
   const run = page.runs[page.owner[i]!];
-  const cell = cellAt(i);
-  if (!(run?.hangs ?? (cell ? cell.x1 - cell.x0 === 0 : false)))
-    return undefined;
-  const near = page.text.slice(i + 1, i + 5).search(/\S/u);
-  const next = near < 0 ? undefined : cellAt(i + 1 + near);
-  if (!next) return null;
-  const runs = directionOf(run!, page.frame);
-  return {
-    ...scaledRect(contentBoxToRect(next, page.frame, page.page), page.unit),
-    ...(runs ? { runs } : {}),
-  };
+  const cell = run?.charBoxes?.[page.offset[i]!];
+  if (!run || !cell?.hangs) return 0;
+  const own = lineAlong(run.transform, cell.base);
+  // The corner of an upright box on a slanted line is past its letter, and not
+  // over what hangs there.
+  const slanted = directionOf(run, page.frame) === "slanted";
+  /** How far the boxes go already: that of an italic letter leans over. */
+  let covered = own.to;
+  for (const { base, box } of pieces) {
+    const line = lineAlong(run.transform, base);
+    if (!level(line, own)) continue;
+    own.to = Math.max(own.to, line.to);
+    covered = Math.max(
+      covered,
+      slanted ? own.to : lineAlong(run.transform, box).to,
+    );
+  }
+  const em = Math.hypot(run.transform[0], run.transform[1]);
+  // A little before the next letter, where its own ink may begin.
+  const hair = em / 25;
+  let room = HANG * em;
+  const letters = lettersAlong(page, run.transform);
+  let k = firstFrom(letters, own.off - em / 2);
+  for (; k < letters.length && letters[k]!.off < own.off + em / 2; k++) {
+    const { from, to } = letters[k]!;
+    if (to > own.to + hair) room = Math.min(room, from - own.to - hair);
+  }
+  return Math.max(0, own.to + room - covered) / em;
 }
+
+/**
+ * What is between two pieces of a slanted line where a letter hangs over it, as
+ * {@link closeGaps} does it for one that is level.
+ */
+function slantedGaps(page: PageIndex, pieces: readonly Piece[]): Box[] {
+  return pieces.slice(1).flatMap((piece, i) => {
+    const { run, base } = pieces[i]!;
+    if (directionOf(run, page.frame) !== "slanted") return [];
+    const [a, b, , , e, f] = run.transform;
+    const em = Math.hypot(a, b);
+    const [own, next] = [base, piece.base].map((box) =>
+      lineAlong(run.transform, box),
+    );
+    const gap = next!.from - own!.to;
+    if (!level(own!, next!) || gap <= 0 || gap > SPREAD * em) return [];
+    const begin = (e * a + f * b) / em;
+    return [
+      boxAlong(run, (own!.to - begin) / em, (next!.from - begin) / em),
+    ].map((box) => withSigns(page, run, box));
+  });
+}
+
+/**
+ * What a box takes out that is only painted: nothing. The upright box around a
+ * piece of a line that leans by 30 degrees has letters of the next words in it.
+ */
+const NO_LETTER: Box = { x0: 1, y0: 1, x1: 0, y1: 0 };
 
 /** Scripts whose words end on the left. */
 const LEFTWARD = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/u;
+
+/** A box on the page and the run whose line it is on. */
+interface Piece {
+  box: Box;
+  base: Box;
+  run: IndexedRun;
+}
+
+/** Nearer than this to the end of a letter, in ems, is a part of its word. */
+const TOUCHES = 0.1;
+
+/**
+ * Letters that the file calls spaces and that touch each other, as one. By
+ * itself each made the search look at every other one again, and a page may
+ * have a thousand of them at one place.
+ */
+interface UnsaidPart extends OnLine {
+  /** The highest of its letters beside the line, and `off` is the lowest. */
+  top: number;
+  box: Box;
+  base: Box;
+}
+
+const clamp = (at: number, low: number, high: number) =>
+  Math.max(low, Math.min(high, at));
+
+function unsaidParts(letters: readonly UnsaidLetter[]): UnsaidPart[] {
+  const sorted = [...letters].sort(
+    (a, b) => a.line.turn - b.line.turn || a.line.off - b.line.off,
+  );
+  const out: UnsaidPart[] = [];
+  let row: UnsaidLetter[] = [];
+  const endRow = () => {
+    let last: UnsaidPart | undefined;
+    for (const { box, base, line } of row.sort(
+      (a, b) => a.line.from - b.line.from,
+    ))
+      if (last && line.from < last.to + TOUCHES * line.em) {
+        last.box = unionBox([last.box, box]);
+        last.base = unionBox([last.base, base]);
+        last.to = Math.max(last.to, line.to);
+        last.off = Math.min(last.off, line.off);
+        last.top = Math.max(last.top, line.off);
+      } else out.push((last = { ...line, top: line.off, box, base }));
+    row = [];
+  };
+  for (const letter of sorted) {
+    if (row.length > 0 && !level(row[0]!.line, letter.line)) endRow();
+    row.push(letter);
+  }
+  endRow();
+  return out;
+}
+
+/**
+ * The letters of the matched word that the file calls a space, each a piece of
+ * its own. Word names "কো" on the first of its shapes and calls the others so.
+ * Such a letter touches the one before it, or is between two of the match.
+ */
+function unsaidIn(page: PageIndex, pieces: readonly Piece[]): Piece[] {
+  if (page.unsaid.length === 0) return [];
+  const out = new Map<UnsaidPart, Piece>();
+  const lines = pieces.map(({ base, run }) => lineAlong(run.transform, base));
+  pieces.forEach(({ run }, i) => {
+    const own = lines[i]!;
+    const next = lines[i + 1];
+    const near = TOUCHES * own.em;
+    const until = next && level(next, own) ? next.from : -Infinity;
+    for (const part of page.unsaid) {
+      const middle = (part.from + part.to) / 2;
+      if (
+        ((middle > own.to - near && part.from < own.to + near) ||
+          (middle > own.to && middle < until)) &&
+        level({ ...part, off: clamp(own.off, part.off, part.top) }, own)
+      )
+        out.set(part, { box: part.box, base: part.base, run });
+    }
+  });
+  return [...out.values()];
+}
 
 /** The boxes covering characters [start, end) of a page's text. */
 function rectsFor(
@@ -1190,7 +1366,34 @@ function rectsFor(
   end: number,
 ): { rects: RedactionRect[]; wide: boolean } {
   const rects: RedactionRect[] = [];
+  const pieces: Piece[] = [];
   let wide = false;
+  /** Nothing says where a letter of it is, or how far it goes. */
+  let loose = false;
+  // Of the word, not of each letter: Writer calls the "দ" of "নদীর" a "+", and
+  // the sign after it goes as far over that as over any letter.
+  const said = page.text.slice(start, end);
+  const shaped = SHAPED.test(said);
+  const add = (
+    { box, run }: Pick<Piece, "box" | "run">,
+    exact: Box | undefined,
+  ): boolean => {
+    const rect = scaledRect(
+      contentBoxToRect(box, page.frame, page.page),
+      page.unit,
+    );
+    if (exact) rect.exact = exact;
+    const runs = directionOf(run, page.frame);
+    if (runs) rect.runs = runs;
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    const same = rects.some((r) =>
+      (["x", "y", "width", "height"] as const).every(
+        (side) => r[side] === rect[side],
+      ),
+    );
+    if (!same) rects.push(rect);
+    return true;
+  };
   let i = start;
   while (i < end) {
     const run = page.owner[i]!;
@@ -1207,29 +1410,20 @@ function rectsFor(
     const all = [whole, ...(whole.pile ?? []), ...whole.copies];
     const many = all.length > MANY;
     for (const drawn of many ? [whole] : all) {
-      const slice = many ? pileBox(all) : runSliceBox(page, drawn, from, to);
+      const slice = many
+        ? pileBox(all)
+        : runSliceBox(page, drawn, from, to, shaped);
       if (!slice) continue;
-      const rect = scaledRect(
-        contentBoxToRect(slice.box, page.frame, page.page),
-        page.unit,
-      );
-      if (slice.exact) rect.exact = slice.exact;
-      const runs = directionOf(drawn, page.frame);
-      if (runs) rect.runs = runs;
-      if (rect.width <= 0 || rect.height <= 0) continue;
+      if (!add({ box: slice.box, run: drawn }, slice.exact)) continue;
+      const box = slice.exact ?? slice.box;
+      pieces.push({ box, base: slice.base ?? box, run: drawn });
+      loose ||= !drawn.drawn;
       wide ||= slice.wide === true;
-      const same = rects.some((r) =>
-        (["x", "y", "width", "height"] as const).every(
-          (side) => r[side] === rect[side],
-        ),
-      );
-      if (!same) rects.push(rect);
     }
     i = j;
   }
-  const said = page.text.slice(start, end);
   const run = page.runs[page.owner.subarray(start, end).find((n) => n >= 0)!];
-  if (run && SHAPED.test(said) && !LEFTWARD.test(said)) {
+  if (run && shaped && !LEFTWARD.test(said)) {
     const [from, to] = [0, 1].map((n) =>
       contentToViewer(run.transform[0] * n, run.transform[1] * n, page.frame),
     );
@@ -1237,7 +1431,29 @@ function rectsFor(
       (to!.x - from!.x) * page.unit,
       (to!.y - from!.y) * page.unit,
     ] as const;
-    closeGaps(rects, way, hangsTo(page, end - 1));
+    const more = unsaidIn(page, pieces);
+    for (const piece of more) {
+      const signs = withSigns(page, piece.run, piece.box);
+      const count = rects.length;
+      add({ ...piece, box: signs }, piece.box);
+      if (rects.length === count) continue;
+      // In its place on the line, for the gaps on both sides of it.
+      const own = rects.pop()!;
+      const { from, low, size } = sidesOf(own, way);
+      let at = rects.length;
+      for (; at > 0; at--) {
+        const before = sidesOf(rects[at - 1]!, way);
+        if (before.from <= from && Math.abs(before.low - low) < size / 2) break;
+      }
+      rects.splice(at || count, 0, own);
+    }
+    closeGaps(
+      rects,
+      way,
+      roomAfter(page, end - 1, [...pieces, ...more]),
+      loose ? Infinity : SPREAD,
+    );
+    for (const box of slantedGaps(page, pieces)) add({ box, run }, NO_LETTER);
   }
   return { rects, wide };
 }

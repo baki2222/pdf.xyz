@@ -82,12 +82,17 @@ const ALLOWED = new Set(
     "src/lib/workers/epub/native.ts",
     "src/lib/workers/office-conversion/native.ts",
     "src/lib/workers/ocr-native.ts",
+    // Poppler's recorded answers through the worker's own deps, for tests of
+    // Extract Tables and PDF to Excel; nothing in it starts a process.
+    "src/tests/left-to-right-table-pins.ts",
     // The `pdftotext` subprocess runner and every deps builder that wires it.
     // The web path must keep using the pdfjs extractors in `@/lib/pdf/*`; these
     // are reached only through `daemon/runtime` and the lazy local-dev adapter.
     "src/lib/workers/pdf-text/native.ts",
     "src/lib/workers/pdf-office-export/native.ts",
     "src/lib/workers/table-extract/native.ts",
+    // PDF to SVG's mutool runner (2026-12-27).
+    "src/lib/workers/pdf-to-svg/native.ts",
     // The four AI engines read a PDF's selectable text before prompting a model,
     // so they take the same native extractor rather than the browser-only pdfjs one.
     "src/lib/workers/summarize/native.ts",
@@ -175,8 +180,13 @@ const ALLOWED = new Set(
     // the daemon's proved-capability table, the two in-image proof scripts
     // and tests.
     "src/lib/workers/text-layer/letters-capability.ts",
+    // PDF to SVG's image proof (2026-12-27), which asks for the same words on
+    // the same pages. Reached only by `scripts/worker-svg-proof.ts`,
+    // `scripts/worker-prove-tools.ts` and tests.
+    "src/lib/workers/pdf-to-svg/proof-letters.ts",
+    "src/lib/workers/pdf-to-svg/image-proof.ts",
     // The check for a picture Ghostscript left out (2026-12-27): it runs
-    // poppler. Reached only by the two Ghostscript runners.
+    // poppler. Reached only by the three Ghostscript runners.
     "src/lib/workers/page-pictures/after-ghostscript.ts",
     "src/lib/workers/page-pictures/pictures-capability.ts",
     "src/lib/workers/local-dev.ts",
@@ -247,6 +257,12 @@ const ALLOWED = new Set(
     // its own `*.test.ts`; nothing on a route, a component or a barrel
     // reaches it. (Added 2026-10-11, when this check named it on first run.)
     "src/tests/powershell-json.ts",
+    // Reads the poppler recordings and runs PDF to Word's writer on them, on
+    // production's settings (`pdf-text/native-config`). Imported by the pin
+    // tests of left-to-right pages and the script that writes the pins, never
+    // by a route, component or barrel (2026-12-27).
+    "src/tests/flow-recordings.ts",
+    "src/tests/left-to-right-pins.ts",
     // The wall-clock guard's corpus: spawns `playwright test --list` to
     // derive the e2e set. Imported by the audit and the debt writer, which
     // only `wall-clock-bounds.test.ts` imports. (Added 2026-11-21, when this

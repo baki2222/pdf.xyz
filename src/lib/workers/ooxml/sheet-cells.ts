@@ -255,11 +255,15 @@ export function dateCell(
  *  - more than 15 significant digits stays text (an account number would
  *    otherwise lose its tail);
  *  - one leading currency symbol OR one trailing `%`, never both; ranges
- *    and anything else stay text.
+ *    and anything else stay text;
+ *  - Arabic and Persian digits are read by the same rules
+ *    ({@link nativeAmount}); a date in them stays text.
  */
 export function parseSheetNumber(text: string): SheetNumber | null {
-  const date = parseSheetDate(text);
-  if (date) return date;
+  return parseSheetDate(text) ?? amountCell(text) ?? nativeAmount(text);
+}
+
+function amountCell(text: string): SheetNumber | null {
   const bracketed = /^\((.+)\)$/.exec(text);
   const trailing = bracketed ? null : /^(.+)-$/.exec(text);
   const wrapped = bracketed ?? trailing;
@@ -282,6 +286,42 @@ export function parseSheetNumber(text: string): SheetNumber | null {
         ? lakhFormat(symbol, decimals)
         : amount.positive,
   };
+}
+
+/** Arabic and Persian digits: their zero, and the code that shows them. */
+const NATIVE_DIGITS = [
+  { digit: /[\u0660-\u0669]/g, zero: 0x0660, shown: "[$-2000000]" },
+  { digit: /[\u06F0-\u06F9]/g, zero: 0x06f0, shown: "[$-3000000]" },
+];
+/** The Arabic decimal and thousands separators and percent sign. */
+const NATIVE_SIGNS: Record<string, string> = {
+  "\u066B": ".",
+  "\u066C": ",",
+  "\u066A": "%",
+};
+
+/**
+ * An amount in Arabic or Persian digits, or with the Arabic separators, read
+ * by the rules of every other (2026-12-27). Its digits are shown as printed;
+ * the separators are those of the reader's Excel, as they are for any number.
+ * Digits of two kinds in one cell are no number, nor is the Arabic comma,
+ * which stands for a decimal point in one place and for thousands in another.
+ */
+function nativeAmount(text: string): SheetNumber | null {
+  const plain = text.replace(/[\u066A-\u066C]/g, (sign) => NATIVE_SIGNS[sign]!);
+  for (const { digit, zero, shown } of NATIVE_DIGITS) {
+    const read = plain.replace(digit, (d) => String(d.charCodeAt(0) - zero));
+    if (read === plain) continue;
+    if (/\d/.test(plain)) return null;
+    const number = amountCell(read);
+    return (
+      number && {
+        value: number.value,
+        format: number.format.replace(/(^|;)(?!$)/g, `$1${shown}`),
+      }
+    );
+  }
+  return plain === text ? null : amountCell(plain);
 }
 
 /** Excel's built-in number formats this writer can use without declaring. */
@@ -400,6 +440,32 @@ export interface ReadCell {
   number: SheetNumber | null;
 }
 
+/** A sheet that opens with its first column at the right. */
+const RIGHT_TO_LEFT_VIEW = `<sheetViews><sheetView rightToLeft="1" workbookViewId="0"/></sheetViews>`;
+/** The window such a view names; a workbook without one needs none. */
+export const rightToLeftBookView = (
+  sheets: readonly { rightToLeft?: boolean }[],
+) =>
+  sheets.some((sheet) => sheet.rightToLeft)
+    ? "<bookViews><workbookView/></bookViews>"
+    : "";
+
+/**
+ * Does a sheet of several parts start at the right? The side is the whole
+ * sheet's, so it is that of most of its filled rows.
+ */
+export function mostFromRight(
+  parts: readonly {
+    rows: readonly (readonly unknown[])[];
+    rightToLeft?: boolean;
+  }[],
+): boolean {
+  let more = 0;
+  for (const { rows, rightToLeft } of parts)
+    more += (rightToLeft ? 1 : -1) * rows.filter((r) => r.length > 0).length;
+  return more > 0;
+}
+
 /** The widest a column is made for its text, in digits of the sheet's font. */
 const MAX_TEXT_WIDTH = 60;
 
@@ -408,11 +474,15 @@ const MAX_TEXT_WIDTH = 60;
  * it stays empty IN ITS OWN COLUMN — the index in the row is the column. A
  * column that holds a number too wide for the default gets its own width; with
  * `fitText`, so does one that holds long text, up to {@link MAX_TEXT_WIDTH}.
+ * With `rightToLeft` its column A is at the right, as the page's first is.
  */
 export function worksheetXml(
   rows: readonly (readonly (string | ReadCell | null | undefined)[])[],
   styles: SheetStyles,
-  { fitText = false }: { fitText?: boolean } = {},
+  {
+    fitText = false,
+    rightToLeft = false,
+  }: { fitText?: boolean; rightToLeft?: boolean } = {},
 ): string {
   const widths = new Map<number, number>();
   const sheetData = rows
@@ -435,5 +505,5 @@ export function worksheetXml(
       return `<row r="${ri + 1}">${cells}</row>`;
     })
     .join("");
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="${SHEET_MAIN_NS}">${columnsXml(widths)}<sheetData>${sheetData}</sheetData></worksheet>`;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="${SHEET_MAIN_NS}">${rightToLeft ? RIGHT_TO_LEFT_VIEW : ""}${columnsXml(widths)}<sheetData>${sheetData}</sheetData></worksheet>`;
 }

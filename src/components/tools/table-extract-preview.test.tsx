@@ -29,6 +29,26 @@ afterEach(() => {
 });
 
 describe("TableExtractPreview", () => {
+  it("a table whose sheet opens from the right is laid out from the right, another is not", async () => {
+    const rows = [
+      ["a", "b"],
+      ["c", "d"],
+    ];
+    const zip = await buildTablesZip([
+      { pageNumber: 1, rows },
+      { pageNumber: 2, rows, rightToLeft: true },
+    ]);
+    render(<TableExtractPreview zip={zip} ocrRan={false} />);
+    const right = await screen.findByRole("table", { name: /^Table 2/ });
+    expect(right.closest("[dir]")!.getAttribute("dir")).toBe("rtl");
+    expect(right.querySelector("thead tr")!.className).toBe("text-right");
+    // Its figures too, which have no side of their own.
+    expect(right.className).toContain("text-right");
+    const left = screen.getByRole("table", { name: /^Table 1/ });
+    expect(left.closest("[dir]")).toBeNull();
+    expect(left.querySelector("thead tr")!.className).toBe("text-left");
+  });
+
   it("draws text cells: an empty header named for a reader, Bengali and CJK as written, a wide table whole", async () => {
     const zip = await buildTablesZip([
       {

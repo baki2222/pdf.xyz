@@ -20,11 +20,9 @@
  *    has less white over it, then tighter lines (`./docx-cell-text`), and an
  *    empty cell a letter size that fits it.
  *  - TURNED words, a narrow column's heading, are turned in Word.
- *  - SHADING is the cell's one colour, where it has one. White words in a cell
- *    that has none (a gradient, a picture behind them) take Word's own black:
- *    on a white page no one would see them.
+ *  - SHADING is the cell's one colour, where it has one. What becomes of white
+ *    words in a cell that has none is `./docx-shades`'s.
  */
-import { colourLum, NEAR_WHITE_LUM } from "@/lib/pdf/form-detect-paths";
 import type { FlowPiece } from "../pdf-text/flow";
 import type { CellSide, RuledCell, RuledGrid } from "../pdf-text/ruled";
 import type { DocxRunStyle } from "./docx-run-style";
@@ -527,17 +525,6 @@ function commonSize(filled: readonly Filled[]): number {
   let most = 0;
   for (const [size, n] of counts) if (n > most) [common, most] = [size, n];
   return common;
-}
-
-/** The style of a cell's word; `known`: what is behind it is written too. */
-export function onPaper(
-  style: DocxRunStyle | null,
-  known: boolean,
-): DocxRunStyle | null {
-  if (known || !style?.color) return style;
-  if (colourLum([style.color]) < NEAR_WHITE_LUM) return style;
-  const { color: _, ...rest } = style;
-  return rest;
 }
 
 /** Each side of the table's cells, for the most common one. */

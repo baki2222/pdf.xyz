@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="960pt" height="540pt" viewBox="0 0 960 540">
+<path transform="matrix(1,0,0,-1,0,540)" d="M100 100H300V300H100ZM150 150H250V250H150Z" fill="#cc3333" fill-rule="evenodd"/>
+<path transform="matrix(1,0,0,-1,0,540)" d="M400 100H600V300H400ZM450 150H550V250H450Z" fill="#cc3333"/>
+<path transform="matrix(1,0,0,-1,0,540)" d="M700 100 900 300H700L900 100Z" fill="#cc3333"/>
+<path transform="matrix(1,0,0,-1,0,540)" d="M100 400H200L150 500Z" fill="#008000"/>
+<path transform="matrix(1,0,0,-1,0,540)" stroke-width="6" stroke-linecap="butt" stroke-miterlimit="10" stroke-linejoin="miter" fill="none" stroke="#000000" d="M100 400H200L150 500Z"/>
+</svg>

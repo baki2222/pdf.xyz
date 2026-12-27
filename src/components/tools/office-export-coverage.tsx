@@ -210,7 +210,7 @@ export function OfficeExportCoverageNotice({
           <AlignLeft className="mt-0.5 size-4 shrink-0" aria-hidden />
           <span>
             This document was too large to keep each paragraph&apos;s place;
-            they all start at the left margin. All of the text is there.
+            they all start at the margin. All of the text is there.
           </span>
         </p>
       )}

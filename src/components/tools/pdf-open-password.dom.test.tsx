@@ -51,6 +51,7 @@ import {
 import { READY_WORKER_STATUS } from "@/tests/ready-worker-status";
 import { readyFileInput } from "@/tests/worker-ready";
 import { PdfOfficeExportWorkerPanel } from "./pdf-office-export-worker-panel";
+import { PdfToSvgWorkerPanel } from "./pdf-to-svg-worker-panel";
 import { TableExtractWorkerPanel } from "./table-extract-worker-panel";
 import {
   fieldChunk,
@@ -74,6 +75,11 @@ const RUN: Record<Slug, string> = {
   "pdf-to-excel": "Export XLSX",
   "pdf-to-powerpoint": "Export PPTX",
   "extract-tables": "Extract tables",
+  "pdf-to-svg": "Convert to SVG",
+};
+/** What a page sends with no option touched, beside the password. */
+const SENDS: Partial<Record<Slug, Record<string, unknown>>> = {
+  "pdf-to-svg": { letters: "shapes" },
 };
 
 let files: Awaited<ReturnType<typeof lockedPdfSet>>;
@@ -177,6 +183,8 @@ async function addFile(slug: Slug, bytes: Uint8Array) {
     <InToolPage tool={tool}>
       {slug === "extract-tables" ? (
         <TableExtractWorkerPanel tool={tool} />
+      ) : slug === "pdf-to-svg" ? (
+        <PdfToSvgWorkerPanel tool={tool} />
       ) : (
         <PdfOfficeExportWorkerPanel tool={tool} />
       )}
@@ -256,7 +264,7 @@ describe.each(PDF_OPEN_PASSWORD_TOOLS)(
         WAIT,
       );
       fireEvent.click(download);
-      expect(sent).toEqual([{ password: LOCKED_PASSWORD }]);
+      expect(sent).toEqual([{ ...SENDS[slug], password: LOCKED_PASSWORD }]);
       expect(saved).toHaveLength(1);
       const text = await packageParts(
         new Uint8Array(await saved[0]!.arrayBuffer()),
@@ -298,7 +306,7 @@ describe.each(PDF_OPEN_PASSWORD_TOOLS)(
       fireEvent.change(input, { target: { value: LOCKED_PASSWORD } });
       fireEvent.click(run);
       await screen.findByRole("button", { name: /^Download ledger/ }, WAIT);
-      expect(sent).toEqual([{ password: LOCKED_PASSWORD }]);
+      expect(sent).toEqual([{ ...SENDS[slug], password: LOCKED_PASSWORD }]);
     });
 
     it("a mistyped password is caught in the browser: nothing uploads, and the right one then runs", async () => {
@@ -329,7 +337,7 @@ describe.each(PDF_OPEN_PASSWORD_TOOLS)(
       expect(
         await screen.findByText(PDF_WRONG_PASSWORD_MESSAGE, {}, WAIT),
       ).toBeInTheDocument();
-      expect(sent).toEqual([{ password: typed }]);
+      expect(sent).toEqual([{ ...SENDS[slug], password: typed }]);
       // Unlock PDF would ask for the same password: no link to it.
       expect(screen.queryByRole("link", { name: /Unlock PDF$/ })).toBeNull();
     });
@@ -343,7 +351,7 @@ describe.each(PDF_OPEN_PASSWORD_TOOLS)(
       expect(await screen.findByRole("alert", {}, WAIT)).toHaveTextContent(
         /password-protected/,
       );
-      expect(sent).toEqual([{}]);
+      expect(sent).toEqual([{ ...SENDS[slug] }]);
     });
 
     it("a PDF that opens without a password shows no field and sends no key", async () => {
@@ -354,7 +362,7 @@ describe.each(PDF_OPEN_PASSWORD_TOOLS)(
         expect(field()).toBeNull();
         fireEvent.click(run);
         await screen.findByRole("button", { name: /^Download ledger/ }, WAIT);
-        expect(sent).toEqual([{}]);
+        expect(sent).toEqual([{ ...SENDS[slug] }]);
         document.body.innerHTML = "";
         vi.unstubAllGlobals();
       }
@@ -370,7 +378,7 @@ describe.each(PDF_OPEN_PASSWORD_TOOLS)(
       expect(load).toHaveBeenCalledTimes(1);
       fireEvent.click(run);
       await screen.findByRole("button", { name: /^Download ledger/ }, WAIT);
-      expect(sent).toEqual([{}]);
+      expect(sent).toEqual([{ ...SENDS[slug] }]);
       fireEvent.click(screen.getByRole("button", { name: "Remove" }));
       fireEvent.change(readyFileInput()!, {
         target: {
@@ -405,7 +413,7 @@ describe.each(PDF_OPEN_PASSWORD_TOOLS)(
       expect(await screen.findByRole("alert", {}, WAIT)).toHaveTextContent(
         /password-protected/,
       );
-      expect(sent).toEqual([{}]);
+      expect(sent).toEqual([{ ...SENDS[slug] }]);
     });
   },
 );
@@ -435,7 +443,7 @@ describe.each(["pdf-to-word", "extract-tables"] as const)(
       expect(sent).toEqual([]);
       check.answer();
       await download();
-      expect(sent).toEqual([{}]);
+      expect(sent).toEqual([{ ...SENDS[slug] }]);
       expect(urls.filter((u) => u === "/api/uploads")).toHaveLength(1);
       expect(field()).toBeNull();
     });
@@ -451,7 +459,7 @@ describe.each(["pdf-to-word", "extract-tables"] as const)(
       expect(screen.getByText(PDF_CHECKING_LINE)).toBeVisible();
       expect(sent).toEqual([]);
       await download();
-      expect(sent).toEqual([{}]);
+      expect(sent).toEqual([{ ...SENDS[slug] }]);
       fireEvent.click(run);
       expect(screen.queryByText(PDF_CHECKING_LINE)).toBeNull();
       await waitFor(() => expect(sent).toHaveLength(2), WAIT);
@@ -469,7 +477,7 @@ describe.each(["pdf-to-word", "extract-tables"] as const)(
       expect(sent).toEqual([]);
       fail();
       await download();
-      expect(sent).toEqual([{}]);
+      expect(sent).toEqual([{ ...SENDS[slug] }]);
     });
 
     // The next three use a locked PDF: its field on screen says the check has
@@ -491,7 +499,7 @@ describe.each(["pdf-to-word", "extract-tables"] as const)(
       fireEvent.change(input, { target: { value: LOCKED_PASSWORD } });
       fireEvent.click(run);
       await download();
-      expect(sent).toEqual([{ password: LOCKED_PASSWORD }]);
+      expect(sent).toEqual([{ ...SENDS[slug], password: LOCKED_PASSWORD }]);
     });
 
     it("another file drops it: the press was not for that one", async () => {
@@ -659,7 +667,7 @@ describe.each(["pdf-to-word", "extract-tables"] as const)(
       fireEvent.click(run);
       read();
       await download();
-      expect(sent).toEqual([{ password: LOCKED_PASSWORD }]);
+      expect(sent).toEqual([{ ...SENDS[slug], password: LOCKED_PASSWORD }]);
     });
 
     it("Cancel drops the press and not the earlier job, and says so", async () => {

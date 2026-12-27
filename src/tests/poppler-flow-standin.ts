@@ -43,10 +43,8 @@ import { PDFDocument } from "pdf-lib";
 import { PdfEncryptedError } from "@/lib/pdf/engine";
 import { awaitPdfjsDocument } from "@/lib/pdf/pdfjs";
 import { PDFJS_DOCUMENT_DEFAULTS } from "@/lib/pdf/wasm-assets";
-import {
-  flowWithTables,
-  type FlowWithTables,
-} from "@/lib/workers/pdf-text/ruled-flow";
+import { flowInReadingOrder } from "@/lib/workers/pdf-text/reading-flow";
+import type { FlowWithTables } from "@/lib/workers/pdf-text/ruled-flow";
 import type {
   FlowBlock,
   FlowLine,
@@ -196,7 +194,7 @@ export async function popplerFlowStandIn(
             ? prev
             : (() => {
                 const fresh = {
-                  words: [],
+                  words: [] as FlowLine["words"],
                   xMin: Infinity,
                   yMin: baseline - 0.8 * size,
                   xMax: -Infinity,
@@ -267,5 +265,5 @@ export async function popplerFlowStandIn(
  * 2026-12-27 it reads drawn tables too, as the worker's own does.
  */
 export async function flowStandIn(pdf: Uint8Array): Promise<FlowWithTables> {
-  return flowWithTables(await popplerFlowStandIn(pdf));
+  return flowInReadingOrder(await popplerFlowStandIn(pdf));
 }

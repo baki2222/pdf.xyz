@@ -24,6 +24,8 @@ import {
   headerFooterPreview,
   type HeaderFooterOptions,
 } from "./header-footer";
+import { cellsOf, indicFile } from "@/tests/indic-lines";
+import { pageTextBoxes } from "./page-text-boxes";
 
 const require = createRequire(import.meta.url);
 type Pdfjs = typeof import("pdfjs-dist");
@@ -127,6 +129,31 @@ describe("existing text under a band is found before the run", () => {
       OPTIONS,
     );
     expect(preview.overlaps).toEqual(["header"]);
+  });
+
+  it("knows the place of every letter of a page in Telugu", async () => {
+    const bytes = indicFile("word-telugu");
+    const boxes = await pageTextBoxes(bytes, 0);
+    const cells = await cellsOf(bytes);
+    expect(cells.length).toBeGreaterThan(100);
+    const bare = cells.filter(
+      ({ x0, x1, y0, y1 }) =>
+        !boxes.some(
+          (b) =>
+            x0 >= b.x - 0.1 &&
+            x1 <= b.x + b.width + 0.1 &&
+            792 - y1 >= b.y - 0.1 &&
+            792 - y0 <= b.y + b.height + 0.1,
+        ),
+    );
+    expect(bare).toEqual([]);
+    // A header between the first word and the end of the line runs into it.
+    const { overlaps } = await headerFooterPreview(bytes, 0, {
+      header: { left: "A" },
+      fontSize: 6,
+      margin: 74,
+    });
+    expect(overlaps).toEqual(["header"]);
   });
 
   it("says nothing on a clean page, or with text in the middle (positive control)", async () => {

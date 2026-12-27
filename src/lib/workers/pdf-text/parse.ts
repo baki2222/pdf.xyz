@@ -257,6 +257,17 @@ export interface FlowWord {
   yMin: number;
   xMax: number;
   yMax: number;
+  /** Only on a page read from the right (`./reading-side`). */
+  drawn?: DrawnWord;
+}
+
+/** A word whose box or letters are not as the page draws them. */
+export interface DrawnWord {
+  /** Its letters from left to right, and where they are. */
+  text: string;
+  box: readonly [number, number, number, number];
+  /** Its line reads from right to left. */
+  fromRight: boolean;
 }
 
 /** One printed line: its words, left to right, as poppler grouped them. */
@@ -266,6 +277,11 @@ export interface FlowLine {
   yMin: number;
   xMax: number;
   yMax: number;
+  /**
+   * Put into the order it is read in (`./reading-side`): its first word is at
+   * the left whatever its script. Absent from a line as poppler gives it.
+   */
+  ordered?: true;
 }
 
 /** One poppler text block — the unit it lays out as a paragraph. */

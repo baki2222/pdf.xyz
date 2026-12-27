@@ -90,6 +90,19 @@ describe("readExtractionCsv — a field schema is one row, in your order", () =>
 });
 
 describe("readExtractionCsv — a prompt's reply", () => {
+  it("a negative amount in Arabic digits is an amount, not a formula; a word after a minus is still held back", async () => {
+    // Until 2026-12-27 the first came out with an apostrophe before it.
+    const zip = await packageFor(SCHEMA, {
+      invoice_number: "-\u0634\u0631\u062d",
+      total: "-\u0661\u0662\u0660",
+      items: [],
+      due_date: null,
+    });
+    expect((await readExtractionCsv(zip))!.split("\r\n")[1]).toBe(
+      `"'-\u0634\u0631\u062d",-\u0661\u0662\u0660,,`,
+    );
+  });
+
   it("a list of objects is one row per object, every key in the order first seen", async () => {
     const output = await packageFor(
       { mode: "prompt", prompt: "List every line item." },

@@ -36,6 +36,7 @@ import type {
 import type {
   PdfFlowExtractor,
   PdfOfficeExportDeps,
+  PdfSheetsExtractor,
   PdfTextExtractor,
 } from "@/lib/workers/pdf-office-export/engine";
 import {
@@ -45,7 +46,7 @@ import {
   PdfTextOpenError,
 } from "./errors";
 import { flowTextSteps, type PdfFlowText } from "./flow";
-import { flowWithTables } from "./ruled-flow";
+import { flowInReadingOrder } from "./reading-flow";
 import {
   AttemptAbortedError,
   isAttemptAbort,
@@ -55,6 +56,8 @@ import {
 } from "../attempt-abort";
 import { inTurns } from "../breathe";
 import { bboxFlowSteps, layoutTextSteps, parseBboxLayout } from "./parse";
+import { RIGHT_TO_LEFT, withoutHiddenMarks } from "./reading-letters";
+import { sheetLines, turnedItems, turnedPages } from "./reading-tables";
 import {
   resolveNativePdfTextConfig,
   type NativePdfTextConfig,
@@ -297,8 +300,9 @@ export function createNativePdfFlowExtractor(
 
 /**
  * {@link createNativePdfFlowExtractor} for PDF to Word, whose answer can read
- * the tables the pages draw as well (`./ruled-flow`, 2026-12-27). Translate
- * keeps the one above: it never asks, and need not hold the whole reading.
+ * the tables the pages draw as well (`./ruled-flow`, 2026-12-27), and has
+ * right-to-left pages in reading order (`./reading-flow`). Translate keeps the
+ * one above: it never asks, and need not hold the whole reading.
  */
 export function createNativePdfTablesExtractor(
   binary: string,
@@ -306,7 +310,7 @@ export function createNativePdfTablesExtractor(
   seams: PdfTextSeams = {},
 ): PdfFlowExtractor {
   return async (bytes, run) =>
-    flowWithTables(
+    flowInReadingOrder(
       await inTurns(
         bboxFlowSteps(
           await runPdfText(binary, config, seams, "bbox", bytes, run),
@@ -315,15 +319,80 @@ export function createNativePdfTablesExtractor(
     );
 }
 
+/**
+ * PDF to Excel's text: `-layout`, its padding kept, as before. Only a PDF with
+ * a right-to-left letter is read a second time, for the words with their
+ * boxes, and its pages that read from the right are turned
+ * (`./reading-tables`). No sign of direction is left on the others.
+ */
+export function createNativePdfSheetsExtractor(
+  binary: string,
+  config: NativePdfTextConfig,
+  seams: PdfTextSeams = {},
+): PdfSheetsExtractor {
+  const read = createNativePdfTextExtractor(binary, config, "keep", seams);
+  return async (bytes, run) => {
+    const plain = await read(bytes, run);
+    if (!RIGHT_TO_LEFT.test(plain.text)) return plain;
+    const turned = await inTurns(
+      turnedPages(
+        await inTurns(
+          bboxFlowSteps(
+            await runPdfText(binary, config, seams, "bbox", bytes, run),
+          ),
+        ),
+      ),
+    );
+    return {
+      ...plain,
+      pages: plain.pages.map((page) => {
+        const own = turned.get(page.pageNumber);
+        return own
+          ? {
+              ...page,
+              turned: {
+                lines: sheetLines(own.page),
+                rightToLeft: own.rightToLeft,
+              },
+            }
+          : { ...page, text: withoutHiddenMarks(page.text) };
+      }),
+    };
+  };
+}
+
 export function createNativePdfLayoutExtractor(
   binary: string,
   config: NativePdfTextConfig,
   seams: PdfTextSeams = {},
 ): PdfLayoutExtractor {
-  return async (bytes: Uint8Array, run?: RunControl): Promise<PdfLayout> =>
-    parseBboxLayout(
-      await runPdfText(binary, config, seams, "bbox", bytes, run),
+  return async (bytes: Uint8Array, run?: RunControl): Promise<PdfLayout> => {
+    const xhtml = await runPdfText(binary, config, seams, "bbox", bytes, run);
+    const drawn = parseBboxLayout(xhtml);
+    if (!RIGHT_TO_LEFT.test(xhtml)) return drawn;
+    const turned = await inTurns(
+      turnedPages(await inTurns(bboxFlowSteps(xhtml))),
     );
+    return {
+      ...drawn,
+      pages: drawn.pages.map((page) => {
+        const own = turned.get(page.pageNumber);
+        return own
+          ? {
+              ...page,
+              items: turnedItems(own.page, page.height),
+              rightToLeft: own.rightToLeft,
+            }
+          : {
+              ...page,
+              items: page.items.map((item) => ({
+                ...item,
+                text: withoutHiddenMarks(item.text),
+              })),
+            };
+      }),
+    };
+  };
 }
 
 /**
@@ -376,9 +445,10 @@ export function resolveNativePdfTextExtractor(
  * PDF→Office export deps for this host. `extract` and `extractFlow` are present
  * only when pdftotext really is — otherwise the engine reports `unsupported` (an
  * honest "this worker cannot do it") instead of accepting jobs it will always
- * fail. They are two extractors because the tools need opposite things: Excel
- * and PowerPoint read the page's visual arrangement (`-layout`, padding kept),
- * Word reads its reading order (`-bbox-layout` flows and blocks).
+ * fail. They differ because the tools need opposite things: Excel
+ * (`extractSheets`) and PowerPoint read the page's visual arrangement
+ * (`-layout`, padding kept), Word reads its reading order (`-bbox-layout`
+ * flows and blocks).
  */
 export function nativePdfOfficeExportDeps(
   env: Record<string, string | undefined> = process.env,
@@ -390,6 +460,7 @@ export function nativePdfOfficeExportDeps(
     ...(binary
       ? {
           extract: createNativePdfTextExtractor(binary, config, "keep", seams),
+          extractSheets: createNativePdfSheetsExtractor(binary, config, seams),
           extractFlow: createNativePdfTablesExtractor(binary, config, seams),
         }
       : {}),

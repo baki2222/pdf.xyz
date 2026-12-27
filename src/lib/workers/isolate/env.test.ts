@@ -20,9 +20,9 @@ const namesIn = (file: string) =>
     ),
   ].map((m) => m[1]!);
 
-/** What the child's own engines read: pdftotext's and qpdf's config modules. */
+/** What the child's own engines read: pdftotext's, qpdf's and mutool's config modules. */
 const ENGINE_SETTINGS = new Set(
-  ["pdf-text", "pdf-structure"].flatMap((dir) =>
+  ["pdf-text", "pdf-structure", "pdf-to-svg"].flatMap((dir) =>
     namesIn(path.join(WORKERS, dir, "native-config.ts")),
   ),
 );

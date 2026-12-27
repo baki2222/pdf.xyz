@@ -45,6 +45,7 @@ import { getRunnerKind, supportedToolSlugs } from "@/lib/pdf/registry";
 import { REQUEST_PACKAGE_FILES } from "@/lib/jobs/request-signatures";
 import { SUMMARY_PACKAGE_FILES } from "@/lib/workers/summarize-package";
 import { AI_EXTRACT_PACKAGE_FILES } from "@/lib/workers/ai-extract-package";
+import { svgPageFileName } from "@/lib/pdf/svg-file-names";
 import { COMBINED_ZIP_FILES } from "@/lib/jobs/extract-tables-options";
 import { runnerModuleOf } from "@/tests/tool-panel-modules";
 import { slugHostsOf } from "@/tests/runner-slug-hosts";
@@ -66,6 +67,7 @@ const BUNDLE_TOOLS: readonly { slug: string; engine: string }[] = [
     engine: "src/lib/workers/request-signatures/engine.ts",
   },
   { slug: "extract-tables", engine: "src/lib/workers/table-extract/engine.ts" },
+  { slug: "pdf-to-svg", engine: "src/lib/workers/pdf-to-svg/engine.ts" },
 ];
 
 /**
@@ -91,6 +93,11 @@ function bundledFormats(engineFile: string): Set<string> {
     const literal = /^[`"']([^`"']+)[`"']$/.exec(arg);
     if (literal) {
       add(literal[1]!);
+      continue;
+    }
+    // A name the engine shares with its tool page as a function of the page.
+    if (arg.startsWith("svgPageFileName(")) {
+      add(svgPageFileName("page", 1, 2));
       continue;
     }
     const member = /^([A-Z][A-Z0-9_]*)\.(\w+)$/.exec(arg);

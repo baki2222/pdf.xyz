@@ -247,7 +247,7 @@ const content: ToolContent = {
     },
     {
       q: "Is JPG the right format for text-heavy pages?",
-      a: `JPEG is lossy and suits photos and scans best; around sharp black-on-white edges it can leave faint smudges even at ${qualityDefault.label} (${quality}). PDF to PNG renders the same pages at the same resolutions losslessly, keeping type and line art crisp.`,
+      a: `JPEG is lossy and suits photos and scans best; around sharp black-on-white edges it can leave faint smudges even at ${qualityDefault.label} (${quality}). PDF to PNG renders the same pages at the same resolutions losslessly, keeping type and line art crisp. PDF to SVG, on our secure server, keeps lines and letters as shapes that stay sharp at any size.`,
     },
     {
       q: "What does the warning about images that could not be decoded mean?",

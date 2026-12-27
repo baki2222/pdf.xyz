@@ -158,8 +158,8 @@ describe("the daemon's own thread", () => {
     );
   }, 120_000);
 
-  it("CONTROL: letters read in the daemon after Ghostscript are seen, for both tools", () => {
-    for (const file of ["compression", "pdf-archive"])
+  it("CONTROL: letters read in the daemon after Ghostscript are seen, for each tool", () => {
+    for (const file of ["compression", "pdf-archive", "pdf-to-svg"])
       expect(
         problems(
           reach(
@@ -174,8 +174,8 @@ describe("the daemon's own thread", () => {
       ).toMatch(/from .*text-layer\/restore-letters\.ts/);
   }, 120_000);
 
-  it("CONTROL: a picture repaired in the daemon before Ghostscript is seen, for both tools", () => {
-    for (const file of ["compression", "pdf-archive"])
+  it("CONTROL: a picture repaired in the daemon before Ghostscript is seen, for each tool", () => {
+    for (const file of ["compression", "pdf-archive", "pdf-to-svg"])
       expect(
         problems(
           reach(
@@ -280,6 +280,7 @@ describe("the deps the daemon resolves", () => {
       ["compression", "check"],
       ["pdfOfficeExport", "isolated"],
       ["tableExtract", "isolated"],
+      ["pdfToSvg", "isolated"],
       ["requestSignatures", "inspect"],
       ["requestSignatures", "place"],
       ["pdfArchive", "inspectOutput"],
@@ -302,6 +303,7 @@ describe("the deps the daemon resolves", () => {
     for (const one of [
       resolved.pdfOfficeExport,
       resolved.tableExtract,
+      resolved.pdfToSvg,
       resolved.requestSignatures,
       resolved.pdfArchive,
       resolved.epubRender,

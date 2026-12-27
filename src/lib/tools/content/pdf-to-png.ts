@@ -232,7 +232,7 @@ const content: ToolContent = {
     },
     {
       q: "Should I pick PNG or JPG for PDF pages?",
-      a: "PNG is lossless, which suits text, line drawings and flat colour. JPEG is built for photographs and usually makes smaller files from photo-heavy pages; PDF to JPG offers the same resolution choices. Neither keeps text selectable.",
+      a: "PNG is lossless, which suits text, line drawings and flat colour. JPEG is built for photographs and usually makes smaller files from photo-heavy pages; PDF to JPG offers the same resolution choices. Neither keeps text selectable. For a logo or a chart that must stay sharp at every size, PDF to SVG makes shapes instead of pixels, on our secure server.",
     },
   ],
 

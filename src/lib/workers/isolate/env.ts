@@ -56,6 +56,12 @@ const SETTING_NAMES = [
   "PDFXYZ_PDF_STRUCTURE_TIMEOUT_MS",
   "PDFXYZ_PDF_STRUCTURE_MAX_INPUT_BYTES",
   "PDFXYZ_PDF_STRUCTURE_MAX_OUTPUT_BYTES",
+  // mutool's, for PDF to SVG (`../pdf-to-svg/native-config`).
+  "PDFXYZ_PDF_TO_SVG",
+  "PDFXYZ_PDF_TO_SVG_MUTOOL_BIN",
+  "PDFXYZ_PDF_TO_SVG_MAX_INPUT_BYTES",
+  // Ghostscript's, for the same tool's print colours.
+  "PDFXYZ_GHOSTSCRIPT_BIN",
 ] as const;
 
 export const CHILD_ENV_NAMES = [...HOST_NAMES, ...SETTING_NAMES] as const;

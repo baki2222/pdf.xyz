@@ -1,0 +1,56 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd"><html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title></title>
+</head>
+<body>
+<doc>
+  <page width="595.919980" height="842.880000">
+    <flow>
+      <block xMin="417.808576" yMin="33.974376" xMax="545.647071" yMax="85.762064">
+        <line xMin="417.808576" yMin="33.974376" xMax="545.647071" yMax="51.262066">
+          <word xMin="417.808576" yMin="33.974376" xMax="452.536227" yMax="51.262066">دادرارق</word>
+          <word xMin="456.096569" yMin="33.974376" xMax="482.148675" yMax="51.262066">تدم</word>
+          <word xMin="485.709014" yMin="33.974376" xMax="504.805426" yMax="51.262066">:کی</word>
+          <word xMin="508.365774" yMin="33.974376" xMax="532.247394" yMax="51.262066">هدام</word>
+          <word xMin="535.814232" yMin="33.974376" xMax="545.647071" yMax="51.262066">.1</word>
+        </line>
+        <line xMin="433.007798" yMin="51.224375" xMax="545.647071" yMax="68.512065">
+          <word xMin="433.007798" yMin="51.224375" xMax="457.968303" yMax="68.512065">هراجا</word>
+          <word xMin="461.528648" yMin="51.224375" xMax="485.410280" yMax="68.512065">غلبم</word>
+          <word xMin="488.970618" yMin="51.224375" xMax="504.811306" yMax="68.512065">:ود</word>
+          <word xMin="508.371648" yMin="51.224375" xMax="532.253268" yMax="68.512065">هدام</word>
+          <word xMin="535.814232" yMin="51.224375" xMax="545.647071" yMax="68.512065">.2</word>
+        </line>
+        <line xMin="428.648423" yMin="68.474375" xMax="545.647071" yMax="85.762064">
+          <word xMin="428.648423" yMin="68.474375" xMax="442.765331" yMax="85.762064">٪۹</word>
+          <word xMin="446.329861" yMin="68.474375" xMax="481.063890" yMax="85.762064">تایلام</word>
+          <word xMin="484.624228" yMin="68.474375" xMax="504.805879" yMax="85.762064">:هس</word>
+          <word xMin="508.366220" yMin="68.474375" xMax="532.247840" yMax="85.762064">هدام</word>
+          <word xMin="535.814232" yMin="68.474375" xMax="545.647071" yMax="85.762064">.3</word>
+        </line>
+      </block>
+      <block xMin="417.808576" yMin="98.474373" xMax="532.253268" yMax="150.262062">
+        <line xMin="417.808576" yMin="98.474373" xMax="532.247394" yMax="115.762063">
+          <word xMin="417.808576" yMin="98.474373" xMax="452.536227" yMax="115.762063">دادرارق</word>
+          <word xMin="456.096569" yMin="98.474373" xMax="482.148675" yMax="115.762063">تدم</word>
+          <word xMin="485.709014" yMin="98.474373" xMax="504.805426" yMax="115.762063">:کی</word>
+          <word xMin="508.365774" yMin="98.474373" xMax="532.247394" yMax="115.762063">هدام</word>
+        </line>
+        <line xMin="433.007798" yMin="115.724373" xMax="532.253268" yMax="133.012062">
+          <word xMin="433.007798" yMin="115.724373" xMax="457.968303" yMax="133.012062">هراجا</word>
+          <word xMin="461.528648" yMin="115.724373" xMax="485.410280" yMax="133.012062">غلبم</word>
+          <word xMin="488.970618" yMin="115.724373" xMax="504.811306" yMax="133.012062">:ود</word>
+          <word xMin="508.371648" yMin="115.724373" xMax="532.253268" yMax="133.012062">هدام</word>
+        </line>
+        <line xMin="428.648423" yMin="132.974372" xMax="532.247840" yMax="150.262062">
+          <word xMin="428.648423" yMin="132.974372" xMax="442.765331" yMax="150.262062">٪۹</word>
+          <word xMin="446.329861" yMin="132.974372" xMax="481.063890" yMax="150.262062">تایلام</word>
+          <word xMin="484.624228" yMin="132.974372" xMax="504.805879" yMax="150.262062">:هس</word>
+          <word xMin="508.366220" yMin="132.974372" xMax="532.247840" yMax="150.262062">هدام</word>
+        </line>
+      </block>
+    </flow>
+  </page>
+</doc>
+</body>
+</html>

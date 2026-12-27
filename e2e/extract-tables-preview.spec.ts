@@ -333,6 +333,37 @@ for (const viewport of [null, { width: 375, height: 812 }] as const) {
   });
 }
 
+test("a wide table that reads from the right opens at its first column, at 375x812", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const rows = Array.from({ length: 2 }, (_, r) =>
+    Array.from({ length: 12 }, (_, c) => `Cell ${r}x${c} value`),
+  );
+  await mockWorker(
+    page,
+    await buildTablesZip([{ pageNumber: 1, rows, rightToLeft: true }]),
+    { tableCount: 1, tablePages: [1] },
+  );
+  await (await runOnce(page)).click();
+  const box = page.locator('[data-table-preview="table-1.csv"]');
+  const first = box.getByRole("columnheader", { name: "Cell 0x0 value" });
+  await expect(first).toBeInViewport({ timeout: 15_000 });
+  const at = await box.evaluate((el) => {
+    const edge = (n: number) =>
+      el.querySelector(`thead th:nth-child(${n})`)!.getBoundingClientRect()
+        .left;
+    return {
+      first: edge(1),
+      second: edge(2),
+      wider: el.scrollWidth > el.clientWidth,
+    };
+  });
+  expect(at.wider).toBe(true);
+  expect(at.first).toBeGreaterThan(at.second);
+  expect(await pageScrollsSideways(page)).toBe(false);
+});
+
 test("a ZIP with no table: the preview says so and offers the OCR switch and PDF to Excel", async ({
   page,
 }) => {

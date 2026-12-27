@@ -1,6 +1,8 @@
+import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import {
   columnRef,
+  mostFromRight,
   parseSheetNumber,
   SheetStyles,
   worksheetXml,
@@ -435,5 +437,74 @@ describe("parseSheetNumber — a number only when the WHOLE text is one", () => 
   it("drops characters XML cannot carry instead of writing a file Excel refuses", () => {
     const xml = worksheetXml([["a\u0001b\u000Cc"]], new SheetStyles());
     expect(xml).toContain(">abc<");
+  });
+});
+
+describe("Arabic and Persian digits (2026-12-27)", () => {
+  const ARABIC = "[$-2000000]";
+  const PERSIAN = "[$-3000000]";
+  it.each([
+    ["٩٨٠٫٧٥", "980.75", `${ARABIC}0.00`],
+    ["١٬٥٠٠", "1500", `${ARABIC}#,##0`],
+    ["۱٬۵۰۰", "1500", `${PERSIAN}#,##0`],
+    ["۹٪", "0.09", `${PERSIAN}0%`],
+    ["-٥", "-5", `${ARABIC}0`],
+    ["٠", "0", `${ARABIC}0`],
+    ["$٥", "5", `${ARABIC}"$"0`],
+    // Every part of a format of several says which digits it shows.
+    ["(١٬٥٠٠)", "-1500", `${ARABIC}#,##0;${ARABIC}(#,##0)`],
+    ["١٬٢٣٤٫٥٠-", "-1234.50", `${ARABIC}#,##0.00;${ARABIC}#,##0.00-`],
+    // The Arabic separators between other digits.
+    ["1٬500٫25", "1500.25", "#,##0.00"],
+  ])("%s is the number %s", (text, value, format) => {
+    expect(parseSheetNumber(text)).toEqual({ value, format });
+  });
+
+  it.each([
+    ["a leading zero: a code or a phone number", "٠١٢٣"],
+    ["a phone number", "+٩٦٦ ١١ ٢٣٤ ٥٦٧٨"],
+    ["more digits than Excel keeps", "١٢٣٤٥٦٧٨٩٠١٢٣٤٥٦"],
+    ["digits of two kinds", "١2"],
+    ["digits of two kinds, both of these", "١۲"],
+    ["the Arabic comma: a decimal point or thousands", "٣،٥"],
+    ["a Persian date", "۱۴۰۵/۱۰/۲۵"],
+    ["a date with the year first", "٢٠٢٦-٠١-٠٥"],
+    ["a mark in brackets", "(٣)"],
+    ["no digit at all", "٪"],
+  ])("%s stays text: %s", (_, text) => {
+    expect(parseSheetNumber(text)).toBeNull();
+  });
+});
+
+describe("a sheet that opens from the right", () => {
+  it("says so before its columns, in the order Excel wants, and names a window", async () => {
+    const zip = await JSZip.loadAsync(
+      await buildWorkbook([
+        { name: "a", rows: [["1"]], rightToLeft: true },
+        { name: "b", rows: [["1"]] },
+      ]),
+    );
+    const part = (name: string) => zip.file(name)!.async("string");
+    expect(await part("xl/worksheets/sheet1.xml")).toMatch(
+      /<worksheet[^>]*><sheetViews><sheetView rightToLeft="1" workbookViewId="0"\/><\/sheetViews>(?:<cols>.*<\/cols>)?<sheetData>/,
+    );
+    expect(await part("xl/worksheets/sheet2.xml")).not.toContain("sheetView");
+    expect(await part("xl/workbook.xml")).toContain(
+      "<bookViews><workbookView/></bookViews><sheets>",
+    );
+  });
+
+  it("one sheet of several parts takes the side of most rows, the left when equal", () => {
+    const part = (rows: number, rightToLeft: boolean) => ({
+      rows: [...Array.from({ length: rows }, () => ["x"]), [], [], []],
+      rightToLeft,
+    });
+    expect(mostFromRight([part(3, true), part(2, false)])).toBe(true);
+    expect(mostFromRight([part(2, true), part(3, false)])).toBe(false);
+    expect(mostFromRight([part(2, true), part(2, false)])).toBe(false);
+    expect(mostFromRight([])).toBe(false);
+    // An empty row is no row of either.
+    const blank = { rows: Array(9).fill([]), rightToLeft: false };
+    expect(mostFromRight([part(2, true), blank])).toBe(true);
   });
 });

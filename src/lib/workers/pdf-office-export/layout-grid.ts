@@ -59,7 +59,17 @@
  * now keeps that indent; parse.test.ts runs the header through this grid.
  */
 
-interface Segment {
+import { headingPairs } from "../pdf-text/heading-columns";
+
+/**
+ * More places than this for each run of text, and the lines are a scatter, not
+ * a table. `-layout` text cannot hold a large one, for it writes the empty
+ * places out; the words of a page can, and each place takes memory.
+ */
+const MAX_CELLS_A_RUN = 50;
+
+/** A text run and where it stands, in characters or in any other whole steps. */
+export interface Segment {
   start: number;
   end: number;
   text: string;
@@ -75,8 +85,7 @@ interface Group {
   last: number;
   /** The last line the group places: `last`, or a one-run line below it. */
   end: number;
-  /** Line indexes of the rows that define the columns. */
-  rows: number[];
+  /** What the rows that define them cover. */
   columns: Span[];
 }
 
@@ -92,18 +101,13 @@ function segmentsOf(line: string): Segment[] {
   return segments;
 }
 
-/** The maximal character spans covered by any segment of the given lines. */
-function columnsOf(lines: readonly Segment[][]): Span[] {
-  const covered: boolean[] = [];
-  for (const segments of lines)
-    for (const s of segments)
-      for (let i = s.start; i < s.end; i++) covered[i] = true;
+/** The maximal spans that `parts` cover together; two that touch are one. */
+function columnsOf(parts: readonly Span[]): Span[] {
   const spans: Span[] = [];
-  for (let i = 0; i < covered.length; i++) {
-    if (!covered[i]) continue;
-    const start = i;
-    while (covered[i + 1]) i++;
-    spans.push({ start, end: i + 1 });
+  for (const { start, end } of [...parts].sort((a, b) => a.start - b.start)) {
+    const last = spans[spans.length - 1];
+    if (last && start <= last.end) last.end = Math.max(last.end, end);
+    else spans.push({ start, end });
   }
   return spans;
 }
@@ -130,9 +134,19 @@ function columnFor(columns: readonly Span[], start: number): number {
  * `null` where that row has nothing in that column.
  */
 export function layoutGrid(pageText: string): (string | null)[][] {
-  const lines = pageText.split("\n");
-  const segments = lines.map(segmentsOf);
+  return gridOf(pageText.split("\n").map(segmentsOf));
+}
 
+/**
+ * {@link layoutGrid} of lines whose text runs are known; an empty one is blank.
+ * `turned`: the page reads from the right. A heading that stands clear of its
+ * values is then put over them (`../pdf-text/heading-columns`), and lines that
+ * leave nearly every column empty ({@link MAX_CELLS_A_RUN}) are no table.
+ */
+export function gridOf(
+  segments: readonly (readonly Segment[])[],
+  turned = false,
+): (string | null)[][] {
   // Blocks: runs of CONSECUTIVE multi-segment lines. A blank line ends one
   // as surely as a one-run line does: poppler prints a blank line between
   // widely spaced rows, but also between a table and the page footer or the
@@ -167,21 +181,19 @@ export function layoutGrid(pageText: string): (string | null)[][] {
   // would number its cells in order and move every value after the long one
   // under the wrong heading; or a page footer, whose runs land in the
   // columns they start in, the table untouched.
-  const groups: Group[] = [];
+  let groups: Group[] = [];
   const blankBetween = (from: number, to: number) =>
     segments.slice(from + 1, to).every((segs) => segs.length === 0);
   for (const block of blocks) {
-    const columns = columnsOf(block.map((i) => segments[i]!));
+    const columns = columnsOf(block.flatMap((i) => segments[i]!));
     const prev = groups[groups.length - 1];
     if (prev) {
-      const rows = [...prev.rows, ...block];
-      const union = columnsOf(rows.map((i) => segments[i]!));
+      const union = columnsOf([...prev.columns, ...columns]);
       const larger = prev.columns.length - columns.length;
       if (
         (larger < 0 || keepsApart(union, prev.columns)) &&
         (larger > 0 || keepsApart(union, columns))
       ) {
-        prev.rows = rows;
         prev.columns = union;
         prev.last = prev.end = block[block.length - 1]!;
         continue;
@@ -199,7 +211,6 @@ export function layoutGrid(pageText: string): (string | null)[][] {
       first: block[0]!,
       last: block[block.length - 1]!,
       end: block[block.length - 1]!,
-      rows: block,
       columns,
     });
   }
@@ -225,6 +236,27 @@ export function layoutGrid(pageText: string): (string | null)[][] {
     }
   });
 
+  if (turned)
+    groups = groups.filter(({ first, end, columns }) => {
+      const lines = segments.slice(first, end + 1);
+      const runs = lines.reduce((n, segs) => n + segs.length, 0);
+      return lines.length * columns.length <= MAX_CELLS_A_RUN * runs;
+    });
+
+  const cellOf = ({ columns }: Group, s: Segment) =>
+    columnFor(columns, s.start);
+  const joined = groups.map((group) => {
+    if (!turned) return undefined;
+    const rows = segments
+      .slice(group.first, group.end + 1)
+      .filter((segs) => segs.length > 0)
+      .map((segs) => {
+        const at = new Set(segs.map((s) => cellOf(group, s)));
+        return group.columns.map((_, c) => at.has(c));
+      });
+    return headingPairs(rows);
+  });
+
   const grid: (string | null)[][] = [];
   let g = 0;
   segments.forEach((segs, i) => {
@@ -241,7 +273,8 @@ export function layoutGrid(pageText: string): (string | null)[][] {
       () => null,
     );
     for (const s of segs) {
-      const c = columnFor(group.columns, s.start);
+      const own = cellOf(group, s);
+      const c = joined[g]?.[own] ?? own;
       row[c] = row[c] === null ? s.text : `${row[c]} ${s.text}`;
     }
     while (row.length > 0 && row[row.length - 1] === null) row.pop();

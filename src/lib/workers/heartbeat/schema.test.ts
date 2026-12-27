@@ -50,6 +50,9 @@ const CAPS: HeartbeatCapabilities = {
   docxParagraphLayout: true,
   docxReadingOrder: true,
   docxDrawnTables: true,
+  docxRightToLeft: true,
+  excelRightToLeft: true,
+  tablesRightToLeft: true,
   isolatedReading: true,
   isolatedEditing: true,
   lettersKept: true,
@@ -69,6 +72,7 @@ const CAPS: HeartbeatCapabilities = {
   protectLowPrint: true,
   htmlPrintWait: true,
   bankStatement: true,
+  pdfToSvg: true,
 };
 
 describe("coarseRelease", () => {
@@ -153,6 +157,9 @@ describe("buildHeartbeat / serialize / parse", () => {
       docxParagraphLayout: false,
       docxReadingOrder: false,
       docxDrawnTables: false,
+      docxRightToLeft: false,
+      excelRightToLeft: false,
+      tablesRightToLeft: false,
       isolatedReading: false,
       isolatedEditing: false,
       lettersKept: false,
@@ -172,6 +179,7 @@ describe("buildHeartbeat / serialize / parse", () => {
       protectLowPrint: false,
       htmlPrintWait: false,
       bankStatement: false,
+      pdfToSvg: false,
     });
     expect(JSON.stringify(hb)).not.toContain("evil.example.com");
     expect(JSON.stringify(hb)).not.toContain("secretEndpoint");
@@ -340,6 +348,9 @@ describe("buildHeartbeat / serialize / parse", () => {
         docxParagraphLayout: false,
         docxReadingOrder: false,
         docxDrawnTables: false,
+        docxRightToLeft: false,
+        excelRightToLeft: false,
+        tablesRightToLeft: false,
         isolatedReading: false,
         isolatedEditing: false,
         lettersKept: false,
@@ -359,6 +370,7 @@ describe("buildHeartbeat / serialize / parse", () => {
         protectLowPrint: false,
         htmlPrintWait: false,
         bankStatement: false,
+        pdfToSvg: false,
       },
       at: 1234,
     });

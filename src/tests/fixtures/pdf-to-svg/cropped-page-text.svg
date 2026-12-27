@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="760pt" height="340pt" viewBox="0 0 760 340">
+<path transform="matrix(1,0,0,-1,-100,440)" d="M0 0H960V540H0Z" fill="#f2e6cc"/>
+<path transform="matrix(1,0,0,-1,-100,440)" d="M50 200H350V300H50Z" fill="#3366cc"/>
+<path transform="matrix(1,0,0,-1,-100,440)" stroke-width="4" stroke-linecap="butt" stroke-miterlimit="10" stroke-linejoin="miter" fill="none" stroke="#000000" d="M80 380H900"/>
+<path transform="matrix(1,0,0,-1,-100,440)" d="M520 150H730C741.046 150 750 158.954 750 170V250C750 261.046 741.046 270 730 270H520C508.954 270 500 261.046 500 250V170C500 158.954 508.954 150 520 150Z" fill="#cc3333"/>
+<text xml:space="preserve" transform="matrix(1 0 -0 1 -100 440)" font-size="24" font-family="Helvetica"><tspan y="-240" x="130 147.328 155.32 168.664 182.008 195.35199 208.69599">Cropped</tspan></text>
+</svg>

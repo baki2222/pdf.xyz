@@ -38,6 +38,8 @@ export interface DrawnLine {
   color: string;
   /** Its place in the order of painting. */
   op: number;
+  /** It cannot be seen on white, but on the colour it is drawn on. */
+  pale?: true;
 }
 
 /** Drawing that is no such line: a fill, a curve, a slanted stroke. */
@@ -338,6 +340,8 @@ interface Grid extends RuledGrid {
   box: DrawnBox;
   /** The last operator that paints a line of it. */
   op: number;
+  /** Some of its lines may be pale ones ({@link DrawnLine.pale}). */
+  pale?: true;
 }
 
 const spanOf = (rules: readonly Rule[]) =>
@@ -542,7 +546,10 @@ function isEmpty(grid: Grid, blocks: readonly FlowBlock[][]): boolean {
 /**
  * Do the words alone say more than the lines? Two nearly full rows of theirs
  * inside one drawn row: only some of the rows are ruled. Or a table of theirs
- * that goes on outside the grid, which would cut it in two.
+ * that goes on outside the grid, which would cut it in two. Of a grid with
+ * pale lines, a row of theirs with more columns, too: white lines between
+ * dark cells are often drawn in some places only, and the rest is a seam
+ * between two fills, which nobody drew.
  */
 function saysLessThanWords(
   grid: Grid,
@@ -565,6 +572,7 @@ function saysLessThanWords(
     }
     inside.add(table);
     const r = partOf(ys, y);
+    if (grid.pale && columns > filled[r]!) return true;
     if (columns * 3 >= filled[r]! * 2) fullIn.set(r, (fullIn.get(r) ?? 0) + 1);
   }
   return (
@@ -832,10 +840,19 @@ export function ruledTables(
   const middles = page.blocks.flatMap((b) =>
     b.lines.flatMap((l) => l.words.map(middleOf)),
   );
-  const grids = candidates(drawing)
-    .map((g) => gridOf(g, rules.page, middles))
-    .filter((g) => g !== null)
-    .sort((a, b) => area(b.box) - area(a.box));
+  const gridsOf = (from: Drawing | null) =>
+    (from ? candidates(from) : [])
+      .map((g) => gridOf(g, rules.page, middles))
+      .filter((g) => g !== null)
+      .sort((a, b) => area(b.box) - area(a.box));
+  let grids = gridsOf(drawing);
+  const inked = rules.lines.filter((l) => !l.pale);
+  // Where the pale lines make no table, the others still may.
+  if (inked.length < rules.lines.length)
+    grids = [
+      ...grids.map((g) => ({ ...g, pale: true as const })),
+      ...gridsOf(drawingOf(inked)),
+    ];
   const painted = [...rules.marks].sort((a, b) => a.op - b.op);
   const found: (RuledTable & { box: DrawnBox })[] = [];
   let slots = 0;

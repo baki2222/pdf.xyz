@@ -64,6 +64,7 @@ describe("resolveWorkerRuntime — gating", () => {
       "pdf-office-export",
       "pdf-security",
       "pdf-structure",
+      "pdf-to-svg",
       "request-signatures",
       "summarize",
       "table-extract",

@@ -6,7 +6,8 @@
  * The unit and chain tests play qpdf; this runs whatever registry it is
  * given, and `scripts/worker-open-password-proof.ts` gives it the image's own
  * (real qpdf, poppler, page reader and OCRmyPDF), with input encrypted by the
- * image's own qpdf. For each of the four tools:
+ * image's own qpdf. For each of the tools (PDF to SVG since 2026-12-27, with
+ * its letters as text and without the scan, whose words are pixels):
  *
  *   - each accepted password (the open one and the owner one): every word of
  *     the page is in the downloaded file's parts, and the password is in
@@ -22,6 +23,7 @@ import {
   PDF_OPEN_PASSWORD_TOOLS,
   PDF_WRONG_PASSWORD_CODE,
 } from "@/lib/jobs/pdf-open-password";
+import { PDF_TO_SVG_TOOL } from "@/lib/jobs/pdf-to-svg-options";
 import type { ProcessorRegistry } from "./processor/registry";
 import type { ProcessorResult } from "./processor/types";
 
@@ -37,8 +39,11 @@ export interface OpenPasswordInput {
   readonly options?: Record<string, unknown>;
 }
 
-/** The text of every XML and CSV part, or null when it is no package. */
+/** The text of every XML and CSV part, or of an SVG; null when it is neither. */
 async function packageText(bytes: Uint8Array): Promise<string | null> {
+  const start = new TextDecoder().decode(bytes.subarray(0, 5));
+  if (start === "<svg ")
+    return new TextDecoder().decode(bytes).replace(/<[^>]*>/g, "");
   try {
     const zip = await JSZip.loadAsync(bytes);
     const names = Object.keys(zip.files).filter((n) => /\.(xml|csv)$/.test(n));
@@ -65,6 +70,7 @@ export async function runOpenPasswordProof(
   };
   for (const input of inputs)
     for (const tool of PDF_OPEN_PASSWORD_TOOLS) {
+      if (tool === PDF_TO_SVG_TOOL && input.options) continue;
       const run = async (
         bytes: Uint8Array,
         password?: string,
@@ -72,7 +78,7 @@ export async function runOpenPasswordProof(
         (await registry.resolve(tool)?.process({
           tool,
           options: {
-            ...input.options,
+            ...(tool === PDF_TO_SVG_TOOL ? { letters: "text" } : input.options),
             ...(password === undefined ? {} : { password }),
           },
           inputs: [

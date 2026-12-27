@@ -1,16 +1,16 @@
 /**
  * The start-up proof, published on the heartbeat as `pdfOpenPassword`, that
- * THIS image's PDF to Word, PDF to Excel, PDF to PowerPoint and Extract Tables
- * open a locked PDF with the password the job carries (audit wave 2:
+ * THIS image's PDF to Word, PDF to Excel, PDF to PowerPoint, Extract Tables
+ * and (since 2026-12-27) PDF to SVG open a locked PDF with the password the job carries (audit wave 2:
  * pdf-to-word#8, pdf-to-powerpoint#7, extract-tables#6, 2026-12-23).
  *
  * WHY A PROOF AND NOT A FLAG. The worker image ships separately from the web
  * tier (CLAUDE.md rule 5), and an image built before the option IGNORES
- * `password` on these four tools (their parsers are lenient to unknown keys)
+ * `password` on these tools (their parsers are lenient to unknown keys)
  * and refuses the file as locked. An image built before this module publishes
  * no key, which the reader parses as `false`.
  *
- * WHAT IT RUNS. Jobs of all four tools through the executor's order
+ * WHAT IT RUNS. Jobs of all of them through the executor's order
  * (`./capability-chain`) on the registry the daemon builds, with the image's
  * OWN qpdf runner (`createNativeQpdfRunner`). The input is a real encrypted
  * PDF built in code. The qpdf PROCESS is a stand-in over an in-memory disk,
@@ -18,7 +18,7 @@
  * launches nothing: like the real ones, the readers refuse a file that still
  * carries /Encrypt.
  *
- * PASS requires, for EVERY one of the four tools:
+ * PASS requires, for EVERY one of the tools:
  *   (1) the right password: delivered; every reader saw a file with NO
  *       /Encrypt; the password is on no command line (only as
  *       `--password=` in the at-file qpdf reads);
@@ -36,6 +36,7 @@ import {
   PDF_OPEN_PASSWORD_TOOLS,
   PDF_WRONG_PASSWORD_CODE,
 } from "@/lib/jobs/pdf-open-password";
+import { PDF_NEEDS_PASSWORD_MESSAGE } from "@/lib/pdf/encryption";
 import {
   resolveWorkerArtifactManifest,
   type ArtifactManifestGate,
@@ -51,6 +52,7 @@ import {
 } from "./pdf-security/native";
 import { resolveNativePdfSecurityConfig } from "./pdf-security/native-config";
 import { hasEncryptEntry, PdfTextOpenError } from "./pdf-text/errors";
+import { PDF_TO_SVG_ENGINE, type PdfToSvgRun } from "./pdf-to-svg/engine";
 import { createProcessorRegistry } from "./processor";
 import { resolveWorkerSoundness, type SoundnessGate } from "./soundness";
 
@@ -195,6 +197,45 @@ export function readerStandIns() {
         };
       },
     },
+    pdfToSvg: {
+      open: async () => {
+        throw new Error("the pages are drawn by the stand-in below");
+      },
+      isolated: async (bytes: Uint8Array): Promise<PdfToSvgRun> => {
+        try {
+          open(bytes);
+        } catch {
+          return {
+            ok: false,
+            kind: "password_protected",
+            message: PDF_NEEDS_PASSWORD_MESSAGE,
+          };
+        }
+        const output = new TextEncoder().encode(
+          '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+        );
+        return {
+          ok: true,
+          output,
+          filenameExt: "svg",
+          contentType: "image/svg+xml",
+          meta: {
+            engine: PDF_TO_SVG_ENGINE,
+            pageCount: 1,
+            made: 1,
+            inputBytes: bytes.length,
+            outputBytes: output.length,
+          },
+          findings: {
+            pageCount: 1,
+            letters: "shapes",
+            made: [1],
+            pictureOnly: [],
+            leftOut: { tooLarge: [], unreadable: [], notReached: [] },
+          },
+        };
+      },
+    },
     tableExtract: {
       extractLayout: async (bytes: Uint8Array) => {
         open(bytes);
@@ -229,7 +270,7 @@ export interface OpenPasswordProbeOptions {
   readonly qpdfPresent?: () => boolean;
 }
 
-/** True when this image's four conversions open a locked PDF with its password. */
+/** True when this image's conversions open a locked PDF with its password. */
 export async function provesPdfOpenPassword(
   options: OpenPasswordProbeOptions = {},
 ): Promise<boolean> {
@@ -253,6 +294,7 @@ export async function provesPdfOpenPassword(
         },
         pdfOfficeExport: readers.pdfOfficeExport,
         tableExtract: readers.tableExtract,
+        pdfToSvg: readers.pdfToSvg,
       });
       const outcome = await runThroughExecutorOrder({
         tool,

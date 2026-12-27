@@ -24,6 +24,7 @@ import {
   hasEncryptEntry,
   PdfTextOpenError,
 } from "@/lib/workers/pdf-text/errors";
+import type { PdfToSvgDeps } from "@/lib/workers/pdf-to-svg/engine";
 import type { TableExtractDeps } from "@/lib/workers/table-extract/engine";
 import { encryptPdf } from "./encrypted-pdf";
 
@@ -97,10 +98,11 @@ export function playedQpdf(calls: string[] = []): PdfSecurityDeps {
   return { qpdf };
 }
 
-/** The four conversions' readers, for `createProcessorRegistry`. */
+/** The conversions' readers, for `createProcessorRegistry`. */
 export function playedReaders(): {
   pdfOfficeExport: PdfOfficeExportDeps;
   tableExtract: TableExtractDeps;
+  pdfToSvg: PdfToSvgDeps;
 } {
   return {
     pdfOfficeExport: {
@@ -125,6 +127,23 @@ export function playedReaders(): {
       }),
       scanPages: scanPdfPages,
     },
+    // mutool, played: the page's words as text, one drawing for each page.
+    pdfToSvg: {
+      open: async (bytes) => {
+        const words = await read(bytes);
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="400pt" height="300pt" viewBox="0 0 400 300">\n${words
+          .map(
+            (w) =>
+              `<text xml:space="preserve" transform="matrix(12 0 0 12 0 0)" font-size="1" font-family="Noto Sans"><tspan y="${w.y / 12}" x="${w.x / 12}">${w.text}</tspan></text>\n`,
+          )
+          .join("")}</svg>\n`;
+        return {
+          draw: async (pages) => ({ pages: pages.map(() => svg), end: "done" }),
+          blank: async (_original, asked) => [...asked],
+          close: async () => {},
+        };
+      },
+    },
     tableExtract: {
       extractLayout: async (bytes) => ({
         pageCount: 1,
@@ -147,8 +166,10 @@ export function playedReaders(): {
   };
 }
 
-/** Every XML and CSV part of a produced package; throws when there is none. */
+/** Every XML and CSV part of a produced package, or a whole SVG; else a throw. */
 export async function packageParts(bytes: Uint8Array): Promise<string> {
+  const start = new TextDecoder().decode(bytes.subarray(0, 5));
+  if (start === "<svg ") return new TextDecoder().decode(bytes);
   const zip = await JSZip.loadAsync(bytes);
   const names = Object.keys(zip.files).filter((n) => /\.(xml|csv)$/.test(n));
   if (names.length === 0) throw new Error("no XML or CSV part to read");
