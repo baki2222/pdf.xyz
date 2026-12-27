@@ -1,9 +1,10 @@
+import type { PDFPage } from "pdf-lib";
 import { PdfEngineError, loadPdf } from "./engine";
 import { outputName } from "./files";
 import { IMAGE_MARGINS, IMAGE_PAGE_SIZES } from "./image-page-layout";
 import { placeOverlay } from "./overlay";
 import { visiblePageFrame, type Box } from "./page-frame";
-import { loadPdfLib } from "./pdf-lib";
+import { loadPdfLib, type PdfLibModule } from "./pdf-lib";
 import { embedSourcePages } from "./sheet-embed";
 import { stampProducer } from "./stamp";
 
@@ -311,6 +312,66 @@ export async function nUpPdf(
       `Choose ${N_UP_COUNTS.slice(0, -1).join(", ")} or ${N_UP_COUNTS.at(-1)} pages per sheet.`,
     );
   }
+  const { orientation, grid, ...laid } = await layPagesOut(
+    bytes,
+    (frames) => {
+      const orientation = chooseSheetOrientation(
+        options,
+        representativePageSize(frames),
+        frames[0]!,
+      );
+      const landscape = orientation === "landscape";
+      const size = orientedSheet(
+        nUpSheetSize(options.sheet, frames[0]!),
+        landscape,
+      );
+      const grid = nUpGrid(options.perSheet, landscape);
+      const cells = nUpCells(
+        size,
+        grid,
+        options.order,
+        marginPoints(options.margin),
+        options.rtl,
+      );
+      return { orientation, grid, size, cells };
+    },
+    options.borders,
+  );
+  return {
+    bytes: laid.bytes,
+    sourcePages: laid.sourcePages,
+    sheets: laid.sheets,
+    orientation,
+    grid,
+    undrawnFields: laid.undrawnFields,
+  };
+}
+
+/** One sheet's paper and the places on it, in the order pages fill them. */
+export interface SheetPlan {
+  size: Size;
+  cells: Box[];
+}
+
+/**
+ * Every page of `bytes` drawn in the places `plan` gives, as many to a sheet
+ * as there are places. `plan` sees each page's displayed size, in order.
+ * `onSheet` draws what else belongs on a sheet, told how many of its places
+ * are filled: the ruled lines of a slide handout (`./deck-handout`).
+ */
+export async function layPagesOut<P extends SheetPlan>(
+  bytes: Uint8Array,
+  plan: (frames: readonly Size[]) => P,
+  borders: boolean,
+  onSheet?: (
+    lib: PdfLibModule,
+    sheet: PDFPage,
+    filled: number,
+    plan: P,
+  ) => void,
+): Promise<
+  P & Pick<NUpResult, "bytes" | "sourcePages" | "sheets" | "undrawnFields">
+> {
   // The field-tree repair `drawFieldValues` runs, requested WITH the parse:
   // a chained await is a round trip of its own. A failed load never awaits
   // it, so its rejection is marked handled here.
@@ -325,25 +386,9 @@ export async function nUpPdf(
     throw new PdfEngineError("This PDF has no pages to lay out.");
   }
 
-  const firstFrame = visiblePageFrame(pages[0]!);
-  const orientation = chooseSheetOrientation(
-    options,
-    representativePageSize(pages.map(visiblePageFrame)),
-    firstFrame,
-  );
-  const landscape = orientation === "landscape";
-  const sheetSize = orientedSheet(
-    nUpSheetSize(options.sheet, firstFrame),
-    landscape,
-  );
-  const grid = nUpGrid(options.perSheet, landscape);
-  const cells = nUpCells(
-    sheetSize,
-    grid,
-    options.order,
-    marginPoints(options.margin),
-    options.rtl,
-  );
+  const planned = plan(pages.map(visiblePageFrame));
+  const { size, cells } = planned;
+  const perSheet = cells.length;
 
   const out = await lib.PDFDocument.create();
   const { byIndex, undrawnFields } = await embedSourcePages(
@@ -354,13 +399,13 @@ export async function nUpPdf(
     N_UP_LAYOUT_REFUSAL,
   );
 
-  const sheets = Math.ceil(pages.length / options.perSheet);
+  const sheets = Math.ceil(pages.length / perSheet);
   const sheetRefs = [];
   for (let s = 0; s < sheets; s += 1) {
-    const sheet = out.addPage([sheetSize.width, sheetSize.height]);
+    const sheet = out.addPage([size.width, size.height]);
     sheetRefs.push(sheet.ref);
-    for (let slot = 0; slot < options.perSheet; slot += 1) {
-      const index = s * options.perSheet + slot;
+    for (let slot = 0; slot < perSheet; slot += 1) {
+      const index = s * perSheet + slot;
       const page = pages[index];
       if (!page) break;
       const cell = cells[slot]!;
@@ -383,7 +428,7 @@ export async function nUpPdf(
           rotate: lib.degrees(place.rotate),
         });
       }
-      if (options.borders) {
+      if (borders) {
         const scale = fitScale(frame, cell);
         const w = frame.width * scale;
         const h = frame.height * scale;
@@ -397,6 +442,12 @@ export async function nUpPdf(
         });
       }
     }
+    onSheet?.(
+      lib,
+      sheet,
+      Math.min(perSheet, pages.length - s * perSheet),
+      planned,
+    );
   }
 
   // Title, author, subject, keywords, /Lang and the bookmarks, each opening
@@ -407,15 +458,14 @@ export async function nUpPdf(
     out,
     sheetRefs,
     cells,
-    options.perSheet,
+    perSheet,
   );
   stampProducer(out);
   return {
+    ...planned,
     bytes: await out.save(),
     sourcePages: pages.length,
     sheets,
-    orientation,
-    grid,
     undrawnFields,
   };
 }

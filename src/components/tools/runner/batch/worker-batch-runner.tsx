@@ -103,6 +103,13 @@ export interface WorkerBatchRunnerProps {
   /** A sentence of the tool's own about a finished file, on its row. */
   rowNote?: (result: WorkerBatchSuccess) => string | undefined;
   /**
+   * What the panel does in the browser with each finished job's file before
+   * it becomes a row (PowerPoint to PDF's handout). It runs on every way a
+   * job ends well: at once, waited for again, or downloaded by Retry failed.
+   * It must not reject: the job is spent, so its file is always kept.
+   */
+  finish?: (result: WorkerBatchSuccess) => Promise<WorkerBatchSuccess>;
+  /**
    * Each job makes several files (OCR PDF's "PDF + text"): every row's
    * files sit in a folder of "Download all" named after its input, and a
    * row downloads its own as one ZIP.
@@ -195,6 +202,7 @@ export function WorkerBatchRunner({
   retry,
   resume,
   rowNote,
+  finish,
   bundleRows = false,
   combine,
 }: WorkerBatchRunnerProps) {
@@ -275,7 +283,8 @@ export function WorkerBatchRunner({
       signal: AbortSignal,
     ): Promise<WorkerBatchRow | NotedResult<WorkerBatchRow>> => {
       setJobPhase(null);
-      const result = await one(file, signal);
+      const job = await one(file, signal);
+      const result = finish ? await finish(job) : job;
       const row: WorkerBatchRow = {
         name: result.artifact.filename,
         blob: new Blob([result.output as BlobPart], {
@@ -294,10 +303,11 @@ export function WorkerBatchRunner({
             }
           : {}),
       };
-      const note = qpdfRowNote(slug, result) ?? rowNote?.(result);
+      const note =
+        qpdfRowNote(slug, result) ?? rowNote?.(result) ?? result.note;
       return note ? withNote(row, note) : row;
     };
-  }, [run, resume, rowNote, slug, signedVerb, finished, preflight]);
+  }, [run, resume, rowNote, finish, slug, signedVerb, finished, preflight]);
 
   const runner = useBatchRunner<WorkerBatchRow>(units, process, {
     // One outcome per FILE is reported by the adapter (`report` above): a
