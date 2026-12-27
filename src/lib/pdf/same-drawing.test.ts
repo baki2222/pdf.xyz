@@ -29,6 +29,7 @@ describe("sameDrawing", () => {
     ["\u1ec7", "\u1eb9\0"],
     ["\u0456\u0301", "\0\u0301"],
     ["due", "d\0e"],
+    ["\u1ec7", "e\0\0"],
   ])("%j is what %j looks like", (says, drawn) => {
     expect(sameDrawing(says, drawn)).toBe(true);
   });
@@ -44,6 +45,7 @@ describe("sameDrawing", () => {
     // A dot is seen.
     ["i", "\u0131"],
     ["\u0131", "i"],
+    ["\u1ecb", "\u0131\u0323"],
     // Others that only look a little like each other.
     ["2", "\u00b2"],
     ["o", "\u00f8"],
@@ -61,6 +63,13 @@ describe("sameDrawing", () => {
   ])("%j is not what %j looks like", (says, drawn) => {
     expect(sameDrawing(says, drawn)).toBe(false);
   });
+});
+
+it("a long text with a shape that has no letter is not compared", () => {
+  const isSame = (letters: number) =>
+    sameDrawing(`i${"a".repeat(letters)}`, `\0${"a".repeat(letters)}`);
+  expect(isSame(300)).toBe(true);
+  expect(isSame(3_000_000)).toBe(false);
 });
 
 describe("cyrillicSchwas", () => {

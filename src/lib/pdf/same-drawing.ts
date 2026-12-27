@@ -32,9 +32,19 @@ export function bareLetters(text: string): string {
     .normalize("NFC");
 }
 
-/** An i with something over it has no dot, in Latin and in Cyrillic. */
-const DOTLESS =
-  /[i\u0456](?=\p{M}*[\u0300-\u0315\u033d-\u0344\u0346\u034a-\u034c\u0350-\u0352\u0357\u035b])/gu;
+/** The accents that stand over a letter. */
+const OVER =
+  /[\u0300-\u0315\u033d-\u0344\u0346\u034a-\u034c\u0350-\u0352\u0357\u035b]/u;
+
+/** A letter with its accents, as it is drawn. */
+const accented = (unit: string) =>
+  /^t/i.test(unit)
+    ? // The cedilla of a t is drawn as a comma.
+      unit.replace(/\u0327/g, "\u0326")
+    : // An i with something over it has no dot, in Latin and in Cyrillic.
+      OVER.test(unit)
+      ? `\u0131${unit.slice(1)}`
+      : unit;
 
 /** What `text` looks like: its letters and its accents. */
 const looksOf = (text: string) =>
@@ -42,22 +52,36 @@ const looksOf = (text: string) =>
     .trim()
     .replace(/[\ufb00-\ufb06]/g, (l) => l.normalize("NFKD"))
     .normalize("NFD")
-    .replace(DOTLESS, "\u0131")
-    // The cedilla of a t is drawn as a comma.
-    .replace(/(?<=t\p{M}*)\u0327/giu, "\u0326")
+    .replace(/[i\u0456tT]\p{M}+/gu, accented)
     .replace(/\u00b5/g, "\u03bc")
     .replace(/[\u04d9\u04d8]/g, (l) => LATIN[l]!);
 
 /** A shape that the font has no letter for. */
-const UNKNOWN = /[\0\ue000-\uefff\uf100-\uf8ff]+/u;
+const UNKNOWN = /[\0\ue000-\uefff\uf100-\uf8ff]/u;
 
-/** The letters of `text`, each with its accents. */
-const unitsOf = (text: string) => looksOf(text).match(/\P{M}\p{M}*/gu) ?? [];
+/** A letter with its accents, and what it is without them. */
+interface Unit {
+  accents: readonly string[];
+  bare: string;
+}
+
+/** The letters of `text`. */
+const unitsOf = (text: string) =>
+  (looksOf(text).match(/\P{M}\p{M}*/gu) ?? []).map((unit): Unit => ({
+    accents: [...unit].slice(1),
+    bare: bareLetters(unit),
+  }));
 
 /** Is the letter `drawn` in `said`, which may have more accents? */
-const isIn = (said: string, drawn: string) =>
-  bareLetters(said) === bareLetters(drawn) &&
-  [...drawn.slice(1)].every((accent) => said.includes(accent));
+const isIn = (said: Unit | undefined, drawn: Unit) =>
+  said?.bare === drawn.bare &&
+  drawn.accents.every((accent) => said.accents.includes(accent));
+
+/**
+ * With a shape that has no letter, no longer texts than this are compared: each
+ * place in the one is tried for each part of the other. A line has fewer.
+ */
+const LONGEST = 512;
 
 /**
  * Would `says` look like `drawn`? With a shape in it that has no letter, only
@@ -69,12 +93,12 @@ export function sameDrawing(says: string, drawn: string): boolean {
   const parts = drawn.trim().split(UNKNOWN);
   if (parts.length === 1)
     return !/\s/u.test(says.trim()) && looksOf(says) === looksOf(drawn);
+  if (Math.max(says.length, drawn.length) > LONGEST) return false;
   const said = unitsOf(says.trim());
   let at = 0;
   return parts.every((part, i) => {
     const own = unitsOf(part);
-    const isAt = (k: number) =>
-      own.every((unit, n) => isIn(said[k + n] ?? "", unit));
+    const isAt = (k: number) => own.every((unit, n) => isIn(said[k + n], unit));
     const end = said.length - own.length;
     // The first stands at the start, the last at the end.
     let k = i === parts.length - 1 ? Math.max(at, end) : at;
@@ -95,7 +119,7 @@ const WORD = /[\p{L}\p{M}]+/gu;
 export function cyrillicSchwas(text: string): string {
   return text.replace(WORD, (word) => {
     const others = word.replace(/[\u0259\u018f\p{M}]/gu, "");
-    return others !== "" && /^\p{Script=Cyrillic}+$/u.test(others)
+    return others !== "" && !/\P{Script=Cyrillic}/u.test(others)
       ? word.replace(/[\u0259\u018f]/g, (l) => twinOf(l)!)
       : word;
   });
