@@ -85,6 +85,7 @@ import {
   provesDocxTableWraps,
   provesDocxTextTables,
   provesDocxDrawnTables,
+  provesDocxRightToLeft,
   provesDocxParagraphLayout,
   provesDocxReadingOrder,
   provesDocxTextTablesLoose,
@@ -370,6 +371,12 @@ export const PROVED_CAPABILITIES = defineProvers({
   // that is no table, through the executor on the image's own readers.
   docxDrawnTables: {
     prove: (env) => provesDocxDrawnTables(isolatedPdfOfficeExportDeps(env)),
+    parse: bool,
+  },
+  // 2026-12-27: an Arabic sentence with a date, and a table whose first column
+  // is the rightmost, through the executor on the image's own readers.
+  docxRightToLeft: {
+    prove: (env) => provesDocxRightToLeft(isolatedPdfOfficeExportDeps(env)),
     parse: bool,
   },
   // 2026-12-23: PDF to Excel and Extract Tables jobs read in a process of

@@ -622,6 +622,14 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "PDF to Word makes a Word table of a table whose cells have drawn borders on all sides, with its merged cells, line colours, column widths and cell colours",
     proves: provenByFlag,
   },
+  docxRightToLeft: {
+    label: "PDF to Word's right-to-left text",
+    promise:
+      // 2026-12-27. The page says so; an image that reads false here gives
+      // each word and line of these languages back to front.
+      "PDF to Word puts Arabic, Hebrew, Persian and Urdu text in reading order, from right to left",
+    proves: provenByFlag,
+  },
   isolatedReading: {
     label: "PDF reading in a process of its own",
     promise:

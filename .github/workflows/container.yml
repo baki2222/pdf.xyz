@@ -206,7 +206,9 @@ jobs:
       # numbers, an address and two columns are read in a person's order.
       # Since 2026-12-27 provesDocxDrawnTables (docxDrawnTables) must be true:
       # a drawn grid with a merged, coloured heading is a Word table and prose
-      # between level rules is none. No user document, secret, queue or store.
+      # between level rules is none. So must provesDocxRightToLeft
+      # (docxRightToLeft): Arabic is read in order and starts at the right. No
+      # user document, secret, queue or store.
       - name: Worker image PDF to Word tables, wraps and typefaces proof (inside the built worker image)
         run: docker run --rm pdfxyz-worker:ci pnpm worker:docx-tables-proof
 

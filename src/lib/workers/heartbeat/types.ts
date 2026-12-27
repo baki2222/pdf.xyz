@@ -824,6 +824,18 @@ export interface HeartbeatCapabilities {
    */
   readonly docxDrawnTables: boolean;
   /**
+   * This image's PDF to Word reads Arabic, Hebrew, Persian and Urdu in order,
+   * and its file says which paragraphs, words and tables run from the right
+   * (2026-12-27, `pdf-text/reading-side.ts`, `pdf-office-export/docx-direction.ts`).
+   * An older image gives each word and line back to front.
+   *
+   * PROVEN AT START-UP (`pdf-office-export/capability.ts`,
+   * `provesDocxRightToLeft`): one generated page through the executor's order
+   * on `isolatedPdfOfficeExportDeps(env)`, with a font of its own, so it does
+   * not depend on the image's. The absence parses as `false`.
+   */
+  readonly docxRightToLeft: boolean;
+  /**
    * This image reads a visitor's PDF for PDF to Word, Excel, PowerPoint and
    * Extract Tables in a process of its own, which it ends at a time or a
    * memory limit (`../isolate/runner`). An older image reads it on the
