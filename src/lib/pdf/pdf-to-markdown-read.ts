@@ -1,4 +1,4 @@
-import { rethrowPartMissing } from "./part-missing";
+import { PdfPartMissingError, rethrowPartMissing } from "./part-missing";
 import { loadPdfjs } from "./pdfjs";
 import {
   extractedTextToMarkdown,
@@ -204,6 +204,30 @@ function wordsInside(item: TextItemLike, boxes: readonly Rect[]): string[] {
   return words;
 }
 
+/** A Type 3 font's weight and slant, given its page's operators. */
+type OwnStyle = (font: object, ops: unknown) => Promise<FontStyle | null>;
+
+/**
+ * {@link OwnStyle} for the file `bytes`. The part that reads such fonts is
+ * loaded when the first one is met: most files have none.
+ */
+function ownStyleIn(bytes: Uint8Array, loadReader: PdfTextReader): OwnStyle {
+  let reader: Promise<OwnStyle> | undefined;
+  return async (font, ops) => {
+    const missing = (cause: unknown): never => {
+      throw new PdfPartMissingError({ cause });
+    };
+    reader ??= import("./named-letters").then(
+      (m) =>
+        m.ownStyles(bytes, loadReader, () =>
+          m.loadNamedLettersParts().catch(missing),
+        ),
+      missing,
+    );
+    return (await reader)(font, ops);
+  };
+}
+
 /** What the reader needs of a pdf.js page to learn its fonts' styles. */
 interface FontPageLike {
   getOperatorList?: (params?: { listOnly: true }) => Promise<unknown>;
@@ -216,10 +240,14 @@ interface FontPageLike {
  * the page's operator list, so that is built here — and only on a page whose
  * text uses two or more fonts, since one font alone has nothing to set apart.
  * A page that cannot be read this way gets no styles, never a failure.
+ *
+ * `ownStyle` is asked about a Type 3 font. Chrome writes one for every bold it
+ * makes itself, and its name does not say so (`./own-unit-styles`).
  */
 export async function fontStylesOfPage(
   page: unknown,
   items: readonly TextItemLike[],
+  ownStyle?: OwnStyle,
 ): Promise<Record<string, FontStyle>> {
   const ids = [
     ...new Set(
@@ -234,8 +262,9 @@ export async function fontStylesOfPage(
   ];
   const p = page as FontPageLike;
   if (ids.length < 2 || !p.getOperatorList || !p.commonObjs) return {};
+  let ops: unknown;
   try {
-    await p.getOperatorList({ listOnly: true });
+    ops = await p.getOperatorList({ listOnly: true });
   } catch (err) {
     rethrowPartMissing(err);
     return {};
@@ -243,11 +272,17 @@ export async function fontStylesOfPage(
   const styles: Record<string, FontStyle> = {};
   for (const id of ids) {
     try {
-      if (p.commonObjs.has(id))
-        styles[id] = fontStyleOf(
-          p.commonObjs.get(id) as Parameters<typeof fontStyleOf>[0],
-        );
-    } catch {
+      if (!p.commonObjs.has(id)) continue;
+      const font = p.commonObjs.get(id) as Parameters<typeof fontStyleOf>[0] & {
+        isType3Font?: boolean;
+      };
+      const named = fontStyleOf(font);
+      const own = font.isType3Font && (await ownStyle?.(font, ops));
+      styles[id] = own
+        ? { bold: named.bold || own.bold, italic: named.italic || own.italic }
+        : named;
+    } catch (err) {
+      rethrowPartMissing(err);
       // An unresolved font has no style to read.
     }
   }
@@ -278,6 +313,7 @@ export async function readPdfForMarkdown(
   const links: MarkdownLink[][] = [];
   const tables: MarkdownTable[][] = [];
   const fontStyles: Record<string, FontStyle>[] = [];
+  const ownStyle = ownStyleIn(bytes, loadReader);
   const extracted = await extractPdfLines(
     bytes,
     async (page, items, pageNumber) => {
@@ -286,7 +322,11 @@ export async function readPdfForMarkdown(
       })) as AnnotationLike[];
       tables[pageNumber - 1] = tablesOfPage(items, pageNumber);
       links[pageNumber - 1] = linksFromPage(items, annotations);
-      fontStyles[pageNumber - 1] = await fontStylesOfPage(page, items);
+      fontStyles[pageNumber - 1] = await fontStylesOfPage(
+        page,
+        items,
+        ownStyle,
+      );
       await extra.page?.(page, items, pageNumber, annotations);
     },
     loadReader,

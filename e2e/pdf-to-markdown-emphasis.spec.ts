@@ -10,6 +10,7 @@ import {
 } from "pdf-lib";
 import { fileInput, waitForHydration } from "./helpers";
 import { denyConsent } from "./markdown-preview-fixture";
+import { chromeFont, ownUnitPdf } from "../src/tests/own-unit-pdfs";
 
 /**
  * Audit wave 2, pdf-to-markdown#7, through the SERVED page and read from the
@@ -113,6 +114,36 @@ test("CONTROL: the same PDF in regular type only comes out with no markup", asyn
   expect(md).not.toContain("**");
   expect(md).not.toMatch(/^## Late Payment$/m);
   expect(md).toContain("The payment is due within thirty days");
+});
+
+test("a bold that Chrome made itself, and one only the font's own entry states, stay bold", async ({
+  page,
+}) => {
+  const printed = await downloadMarkdown(
+    page,
+    await readFile("src/tests/fixtures/paragraphs/chrome-report.pdf"),
+  );
+  expect(printed).toContain("apart from **one rafter near the chimney**,");
+  const font = (name: string, weight: number) =>
+    chromeFont({ says: { name, weight } });
+  const plain = font("BAAAAA+Sample", 400);
+  const stated = await downloadMarkdown(
+    page,
+    Buffer.from(
+      await ownUnitPdf([
+        { text: "Hamburg and", font: plain, size: 12, x: 60, y: 700 },
+        {
+          text: "Bremen",
+          font: font("AAAAAA+Sample", 700),
+          size: 12,
+          x: 130,
+          y: 700,
+        },
+        { text: "are open today", font: plain, size: 12, x: 180, y: 700 },
+      ]),
+    ),
+  );
+  expect(stated).toContain("Hamburg and **Bremen** are open today");
 });
 
 /**
