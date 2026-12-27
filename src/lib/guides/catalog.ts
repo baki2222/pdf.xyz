@@ -2199,6 +2199,7 @@ export const guides: Guide[] = [
         body: [
           "A page fed through the scanner at a slight angle, or scanned sideways or upside down, is read badly or not at all. Two boxes in the tool fix that in the same run: tick “Straighten crooked pages” to level pages that went in at an angle, and “Turn pages upright” to turn pages that face the wrong way. Both work on PDF pages that have no text yet, and on a JPG or PNG, which your browser first puts on a PDF page.",
           "A scan covered in specks needs a third box: tick “Clean up noisy scans” and our server reads the words from a cleaned copy of each page. The page in your file keeps every mark as it was scanned.",
+          "A PDF page with a shadow, dark corners or a stain needs no box. Our server evens the light in the copy it reads, and leaves the page in your file as it was. Blurred or very small print is not helped by this, so scan such a page again if you can.",
         ],
       },
       {
@@ -2250,7 +2251,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-17",
-    updated: "2026-12-23",
+    updated: "2026-12-27",
   },
   {
     slug: "how-to-password-protect-a-pdf",
@@ -4882,7 +4883,7 @@ export const guides: Guide[] = [
         heading: "Getting a good result",
         body: [
           "OCR reads printed and typed text: letters, forms, contracts, book pages and office documents. It is not made for handwriting, which usually comes back as nonsense or not at all.",
-          "The clearer the scan, the fewer mistakes. Scan in your scanner's document or text setting rather than a low-resolution preview, keep the page straight and flat, and avoid shadows, glare and blur when you photograph a page with a phone.",
+          "The clearer the scan, the fewer mistakes. Scan in your scanner's document or text setting rather than a low-resolution preview, keep the page straight and flat, and avoid glare and blur when you photograph a page with a phone. A shadow across a page of the PDF does less harm: our server evens the light in the copy it reads.",
         ],
       },
       {
@@ -4918,7 +4919,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-11-07",
-    updated: "2026-12-23",
+    updated: "2026-12-27",
   },
   // Added 2026-10-31 for the "Bangla PDF to Word" search family. Written
   // only after production read a Bengali page back, measured: the proof is
@@ -4971,7 +4972,7 @@ export const guides: Guide[] = [
         heading: "Getting a good result",
         body: [
           `OCR reads printed and typed ${BN}: books, letters, forms, office documents and newspaper pages. It is not made for handwriting, which usually comes back as nonsense or not at all.`,
-          "The clearer the scan, the fewer mistakes. Scan in your scanner's document or text setting rather than a low-resolution preview, keep the page straight and flat, and avoid shadows, glare and blur if you photograph it with a phone.",
+          "The clearer the scan, the fewer mistakes. Scan in your scanner's document or text setting rather than a low-resolution preview, keep the page straight and flat, and avoid shadows, glare and blur if you photograph it with a phone. For a page with a shadow that is already in a PDF, our server evens the light in the copy it reads.",
           "Even on a clean scan, read the result through. A misread usually changes one letter cluster, not a whole word: a vowel sign or a small mark such as the chandrabindu (ঁ) can be dropped, or a conjunct read as a similar one.",
         ],
       },
@@ -5014,7 +5015,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-29",
+    updated: "2026-12-27",
   },
   // Added 2026-11-29 (audit search-demand#10) for "translate pdf english to
   // bangla", the first completion for "translate pdf" in the locale the
