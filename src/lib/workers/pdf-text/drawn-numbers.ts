@@ -9,6 +9,8 @@
  * the parts follow each other from the right.
  */
 
+import { readsFromRight } from "./reading-letters";
+
 /** A letter that a number with signs may hold. */
 const OF_NUMBER = /^[-+\u2212\u2010.,:/$€£₪%\u066a\u066b\u066c#±\p{Nd}]$/u;
 const DIGIT = /\p{Nd}/u;
@@ -31,13 +33,17 @@ export interface DrawnNumber {
   parts: NumberPart[];
 }
 
+const isEnd = (letter: string) => DIGIT.test(letter) || TURNS.test(letter);
+/** "INV-204" is one word from the left, and no number of ours. */
+const hasLatin = (word: string) =>
+  [...word].some((l) => /\p{L}/u.test(l) && !readsFromRight(l));
+
 /** The number in a word, without a bracket or a full stop beside it. */
 export function numberIn(word: string): { from: number; to: number } | null {
   let from = 0;
   let to = word.length;
-  while (from < to && !OF_NUMBER.test(word[from]!)) from += 1;
-  while (to > from && !(DIGIT.test(word[to - 1]!) || TURNS.test(word[to - 1]!)))
-    to -= 1;
+  while (from < to && !isEnd(word[from]!)) from += 1;
+  while (to > from && !isEnd(word[to - 1]!)) to -= 1;
   if (to - from > LONGEST) return null;
   const letters = [...word.slice(from, to)];
   return letters.every((l) => OF_NUMBER.test(l)) &&
@@ -54,6 +60,7 @@ export function numberIn(word: string): { from: number; to: number } | null {
  */
 export function drawnNumber(word: string, drawn: string): DrawnNumber | null {
   if (word.length > 2 * LONGEST || drawn.length > 2 * LONGEST) return null;
+  if (hasLatin(word)) return null;
   const own = numberIn(word);
   const seen = numberIn(drawn);
   if (!own || !seen) return null;
