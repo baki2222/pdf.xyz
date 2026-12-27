@@ -413,17 +413,19 @@ function OcrBody({
         offered={cleanOffered}
       />
       {/* Nothing here whitens the page itself. Only this order keeps the
-          words: Grayscale PDF makes each page a picture. */}
-      <p className="text-muted text-xs leading-relaxed">
-        <Link
-          href="/tools/grayscale-pdf"
-          className="text-accent underline underline-offset-4"
-        >
-          Grayscale PDF
-        </Link>{" "}
-        with Black and white whitens yellow or gray paper. Run it first: after
-        OCR, it removes the searchable text.
-      </p>
+          words: Grayscale PDF makes each page a picture. It takes no photo. */}
+      {!imageChosen && (
+        <p className="text-muted text-xs leading-relaxed">
+          <Link
+            href="/tools/grayscale-pdf"
+            className="text-accent underline underline-offset-4"
+          >
+            Grayscale PDF
+          </Link>{" "}
+          with Black and white whitens yellow or gray paper. Run it first: after
+          OCR, it removes the searchable text.
+        </p>
+      )}
       {imageChosen && (deskew || rotatePages || cleanScan) && <OcrNote />}
 
       <p className="border-line bg-wash text-muted rounded-ctl border px-3 py-2 text-xs">

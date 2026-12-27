@@ -143,6 +143,18 @@ export function readPagePicture(bytes: Uint8Array): PagePicture | null {
 }
 
 /**
+ * How long this many pixels are on Tesseract's page. The page's size is
+ * written there to two decimals, and the picture at the whole number of dots
+ * an inch it was read with, to six figures (5.3.0: a page 836.72 wide, its
+ * picture 836.716). Drawn at the page's size instead, a photo came out a hair
+ * apart from Tesseract's own page at 200 dpi, in one pixel of eight.
+ */
+function drawnLength(pixels: number, page: number): number {
+  const exact = (pixels * 72) / Math.round((pixels * 72) / page);
+  return Math.abs(exact - page) <= 0.0051 ? Number(exact.toPrecision(6)) : page;
+}
+
+/**
  * Tesseract's page of words with the picture under them, over the whole page
  * as Tesseract itself draws it. Throws when the page is not the picture's
  * shape, or anything else is not as Tesseract writes it. The daemon runs it in
@@ -181,8 +193,12 @@ export async function onPagePicture(
         : [];
   if (written.length === 0) throw new Error("the page has no words on it");
   const name = node.newXObject("Picture", image);
+  const [across, up] = [
+    drawnLength(picture.width, width),
+    drawnLength(picture.height, height),
+  ];
   const drawn = context.register(
-    context.stream(`q ${width} 0 0 ${height} 0 0 cm ${name} Do Q\n`),
+    context.stream(`q ${across} 0 0 ${up} 0 0 cm ${name} Do Q\n`),
   );
   node.set(Contents, context.obj([drawn, ...written]));
   return doc.save({ useObjectStreams: false, addDefaultPage: false });

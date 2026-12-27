@@ -566,4 +566,23 @@ describe("what is read of a picture file", () => {
     );
     expect(out.getPage(0).node.Resources()!.has(PDFName.of("Font"))).toBe(true);
   });
+
+  // The worker image, 2026-12-27: Tesseract's page of a JPG of 1104 by 640
+  // pixels at 95 dpi is 836.72 wide and draws the picture 836.716 wide. Ours
+  // was drawn 836.72 wide, and one pixel in eight came out another shade.
+  it.each([
+    ["at Tesseract's own dots an inch", 836.72, 485.05, "836.716 0 0 485.053"],
+    ["without a stated dpi", 1135.54, 658.29, "1135.54 0 0 658.286"],
+    ["on a page of no whole dpi", 830, 481.16, "830 0 0 481.16"],
+  ])("the picture is as large as Tesseract draws it, %s", async (...given) => {
+    const [, width, height, drawn] = given;
+    const out = await onPagePicture(await wordsPage(width, height, "words"), {
+      ...readPagePicture(lightProbePng())!,
+      width: 1104,
+      height: 640,
+    });
+    expect(Buffer.from(out).toString("latin1")).toContain(
+      `q ${drawn} 0 0 cm /Picture`,
+    );
+  });
 });

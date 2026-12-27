@@ -68,7 +68,8 @@ export async function samePageDrawn(
         ["-r", String(LIGHT_PROBE_DPI), "-f", "1", "-l", "1", file],
         {
           timeout: 20_000,
-          maxBuffer: 8 * 1024 * 1024,
+          // A picture that says no dpi is a page over twice as wide and high.
+          maxBuffer: 64 * 1024 * 1024,
           windowsHide: true,
           encoding: "buffer",
         },
