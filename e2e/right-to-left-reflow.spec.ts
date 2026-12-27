@@ -36,7 +36,12 @@ test("a table from the right, with each number as it is read", async ({
   const pdf = await rightToLeftPdf([
     [
       ...linesFromRight(["המחירים של כל הפריטים במחסן הראשי"], { y: 780 }),
-      ...tableFromRight(rows, { y: 720 }),
+      // Each number in one piece, as a program writes it.
+      ...tableFromRight(rows, { y: 720 }).map((cell) =>
+        NUMBERS.includes(cell.text)
+          ? { ...cell, right: cell.right - 90, fromLeft: true }
+          : cell,
+      ),
     ],
   ]);
   await page.goto("/tools/pdf-to-html");
