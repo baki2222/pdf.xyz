@@ -36,20 +36,26 @@
  *    so the hole in it was filled;
  *  - a pattern's tile is laid only to one side, and by steps on the page and
  *    not in the tile, so parts of it were missing (`pattern`);
- *  - as text, a letter's outline comes as a letter filled with the outline's
- *    colour (`./letter-outlines`).
+ *  - a letter's outline is as wide as if the page had never been made larger or
+ *    smaller, and as text it comes as a letter filled with the outline's colour
+ *    (`./letter-outlines`).
  *
  * It runs in the process that reads the PDF (`../isolate/child-entry`), never
  * in the daemon.
  */
 import { plainJpeg } from "./jpeg";
 import { isXmlChar, PageRefusedError, readPageSvg, type SvgNode } from "./scan";
-import type { LetterPaint, LetterPaints } from "./letter-outlines";
+import {
+  LetterPaints,
+  LetterScales,
+  type LetterPaint,
+} from "./letter-outlines";
 import {
   boxOf,
   fine,
   holds,
   IDENTITY,
+  isStretched,
   matrixOf,
   moved,
   numbersOf,
@@ -134,8 +140,8 @@ export interface PageSvg {
   pictures: number;
   /** Is a repeating pattern on it? */
   patterned: boolean;
-  /** May a letter's outline be missing from it? Never without `letters`. */
-  outlinesLost: boolean;
+  /** May the line around a letter be missing, or not be as the PDF has it? */
+  outlinesUnsure: boolean;
 }
 
 /** Work one page may ask for, before its bytes are counted. */
@@ -167,6 +173,15 @@ interface Paint {
   fillOpacity: number;
   evenOdd: boolean;
   stroke: Stroke | null;
+}
+/** What a letter gets from the `<use>` that places it. */
+interface Given {
+  attrs: ReadonlyMap<string, string>;
+  /**
+   * For a letter with a line whose page scale is known: what the line's width
+   * and its dashes are times this, in points.
+   */
+  line: { width: number; dash: number } | null;
 }
 interface PathItem {
   kind: "path";
@@ -371,7 +386,7 @@ class Page {
   private blended = false;
   private pictured = false;
   private patterned = false;
-  private outlinesLost = false;
+  private outlinesUnsure = false;
   /** In a mask or a tile, whose letters `letters` does not know. */
   private aside = false;
 
@@ -381,7 +396,7 @@ class Page {
     private readonly tag: string,
     private readonly maxBytes: number,
     private readonly late: () => boolean,
-    private readonly letters: LetterPaints | null,
+    private readonly letters: LetterPaints | LetterScales | null,
   ) {
     const index = (node: SvgNode) => {
       const id = node.attrs.get("id");
@@ -439,7 +454,9 @@ class Page {
       shapes,
       pictures,
       patterned: this.patterned,
-      outlinesLost: this.outlinesLost || this.letters?.aside === true,
+      outlinesUnsure:
+        this.outlinesUnsure ||
+        (this.letters instanceof LetterPaints && this.letters.aside),
     };
   }
 
@@ -476,7 +493,7 @@ class Page {
   private walk(
     nodes: readonly SvgNode[],
     ctm: Matrix,
-    paint: ReadonlyMap<string, string> | null,
+    paint: Given | null,
     page: Box | null,
     depth: number,
   ): Item[] {
@@ -525,12 +542,13 @@ class Page {
         }
         case "use": {
           if (depth >= MAX_USE_DEPTH) throw unreadable();
+          const { line, unsure } = this.lineOf(node, at(), paint !== null);
           const target = this.byId.get(
             /^#(\w+)$/.exec(node.attrs.get("xlink:href") ?? "")?.[1] ?? "",
           );
           // A letter with no outline, and one mutool did not define.
           if (!target) break;
-          const passed = new Map(paint ?? []);
+          const passed = new Map(paint?.attrs);
           for (const name of PAINT_ATTRIBUTES) {
             const value = node.attrs.get(name);
             if (value !== undefined) passed.set(name, value);
@@ -543,14 +561,16 @@ class Page {
             numberOf(node.attrs.get("x"), 0),
             numberOf(node.attrs.get("y"), 0),
           ]);
-          for (const item of this.walk(
+          const drawn = this.walk(
             [target],
             placed,
-            passed,
+            { attrs: passed, line },
             page,
             depth + 1,
-          ))
-            out.push(item);
+          );
+          // A space has no outline, and so no line to lose.
+          if (unsure && drawn.length > 0) this.outlinesUnsure = true;
+          for (const item of drawn) out.push(item);
           break;
         }
         // `defs` and what is in them are read where they are used, and
@@ -560,10 +580,40 @@ class Page {
     return out;
   }
 
+  /**
+   * The line of a letter as shapes, on the page. Every letter is asked for, so
+   * that the next one in its place gets the next. `inside`: another letter's
+   * part, which the drawing as text does not have.
+   */
+  private lineOf(
+    node: SvgNode,
+    at: Matrix,
+    inside: boolean,
+  ): { line: Given["line"]; unsure: boolean } {
+    const stroke = node.attrs.get("stroke") ?? "none";
+    const outlined = stroke !== "none";
+    const size = sizeOf(at);
+    const page =
+      this.letters instanceof LetterScales && !this.aside && !inside
+        ? this.letters.next(
+            at[4],
+            at[5],
+            outlined ? stroke : (node.attrs.get("fill") ?? "#000000"),
+            size,
+          )
+        : undefined;
+    return outlined
+      ? {
+          line: page ? { width: size * page.scale, dash: page.scale } : null,
+          unsure: !page || page.stretched,
+        }
+      : { line: null, unsure: false };
+  }
+
   private group(
     node: SvgNode,
     ctm: Matrix,
-    paint: ReadonlyMap<string, string> | null,
+    paint: Given | null,
     page: Box | null,
     depth: number,
   ): Item[] {
@@ -599,11 +649,9 @@ class Page {
     return (id !== undefined && this.byId.get(id)) || null;
   }
 
-  private paintOf(
-    node: SvgNode,
-    given: ReadonlyMap<string, string> | null,
-  ): Paint {
-    const get = (name: string) => node.attrs.get(name) ?? given?.get(name);
+  private paintOf(node: SvgNode, given: Given | null): Paint {
+    const get = (name: string) =>
+      node.attrs.get(name) ?? given?.attrs.get(name);
     const fill = get("fill") ?? "#000000";
     if (fill !== "none" && !COLOR.test(fill) && !TILE.test(fill))
       throw unreadable();
@@ -636,7 +684,7 @@ class Page {
     node: SvgNode,
     outline: Outline,
     ctm: Matrix,
-    given: ReadonlyMap<string, string> | null,
+    given: Given | null,
     page: Box | null,
     depth: number,
   ): void {
@@ -655,7 +703,11 @@ class Page {
     let box = boxOf(inPlace.points)!;
     let kept: Matrix | null = null;
     if (paint.stroke) {
-      const scale = scaleOf(ctm);
+      const line = given?.line;
+      // One width in every direction: where the letters are narrow or slanted,
+      // their line is not.
+      const scale = line ? 1 : scaleOf(ctm);
+      if (line) toPage(paint.stroke, line.width, line.dash);
       const widest =
         scale ?? (Math.max(...ctm.slice(0, 4).map(Math.abs)) * 2 || 1);
       // A corner may reach out by its miter limit, a square end by the root
@@ -668,11 +720,7 @@ class Page {
           : 1.5);
       box = [box[0] - reach, box[1] - reach, box[2] + reach, box[3] + reach];
       if (scale === null) kept = ctm;
-      else {
-        paint.stroke.width *= scale;
-        paint.stroke.offset *= scale;
-        paint.stroke.dash = paint.stroke.dash.map((n) => n * scale);
-      }
+      else toPage(paint.stroke, scale, scale);
       if (paint.stroke.width === 0)
         paint.stroke.width = kept ? THINNEST / widest : THINNEST;
     }
@@ -724,14 +772,19 @@ class Page {
   private text(
     node: SvgNode,
     matrix: Matrix,
-    given: ReadonlyMap<string, string> | null,
+    given: Given | null,
   ): TextItem | null {
     const size = numberOf(node.attrs.get("font-size"), 1);
     const down = node.attrs.get("writing-mode") === "tb";
     const spans: string[] = [];
     const places: number[] = [];
     let painted: LetterPaint | undefined;
-    const asks = !this.aside && this.letters?.outlined ? this.letters : null;
+    const asks =
+      this.letters instanceof LetterPaints &&
+      this.letters.outlined &&
+      !this.aside
+        ? this.letters
+        : null;
     for (const span of node.children) {
       if (span.name !== "tspan" || span.text.trim() === "") continue;
       this.points(span.text.length);
@@ -763,15 +816,16 @@ class Page {
     }
     let paint = this.paintOf(node, given);
     const line = painted === "fill" ? undefined : painted;
-    const scale = line ? line.scale / sizeOf(matrix) : 0;
-    if (line && scale > 0 && Number.isFinite(scale)) {
+    const pageSize = sizeOf(matrix);
+    if (line && line.size > 0 && pageSize > 0) {
       paint = this.paintOf(line.node, null);
-      const stroke = paint.stroke!;
-      stroke.width = stroke.width * scale || THINNEST;
-      stroke.offset *= scale;
-      stroke.dash = stroke.dash.map((n) => n * scale);
+      // `transform` is the page's scale, so the dashes are right as they are.
+      toPage(paint.stroke!, line.size, 1);
+      paint.stroke!.width ||= THINNEST / pageSize;
+      // The line is stretched as the letters are.
+      if (isStretched(matrix)) this.outlinesUnsure = true;
     } else if (asks && painted !== "fill" && spans.length > 0)
-      this.outlinesLost = true;
+      this.outlinesUnsure = true;
     // mutool cuts a pattern by the letters; it never fills them with one.
     if (paint.fill?.startsWith("url(")) throw unreadable();
     if (paint.fillOpacity === 0) paint.fill = null;
@@ -1120,6 +1174,13 @@ const few = (numbers: readonly number[]): number[] => {
   return [low, high];
 };
 
+/** A line of the drawing in the units it is written in. */
+function toPage(stroke: Stroke, width: number, dash: number): void {
+  stroke.width *= width;
+  stroke.offset *= dash;
+  stroke.dash = stroke.dash.map((n) => n * dash);
+}
+
 function paintText({ fill, fillOpacity, stroke }: Paint): string {
   const parts: string[] = [];
   // Black is what a shape without a colour gets.
@@ -1204,13 +1265,14 @@ function isSheet(item: Item | undefined, page: Box): boolean {
  * One page, ready to hand over. Throws {@link PageRefusedError}: `unreadable`
  * when it is not a page mutool writes, `too_large` past `maxBytes` or past the
  * work one page may ask for, `too_slow` once `late` says its time is over.
- * `letters`, for a page with letters as text: how each of them was painted.
+ * `letters`, from the page's other drawing: how each letter was painted for one
+ * with letters as text, how large the page is at each for one with shapes.
  */
 export function cleanPageSvg(
   raw: string,
   maxBytes: number,
   late: () => boolean = () => false,
-  letters: LetterPaints | null = null,
+  letters: LetterPaints | LetterScales | null = null,
 ): PageSvg {
   return new Page(
     readPageSvg(raw),

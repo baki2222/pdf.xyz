@@ -250,13 +250,14 @@ export async function runSvgImageProof(
     "proof.svg",
     tilesProblem,
   );
-  await check(
-    "letters as text keep their outline",
-    await outlinesPdf(),
-    { letters: "text" },
-    "proof.svg",
-    outlinesProblem,
-  );
+  for (const letters of SVG_LETTERS)
+    await check(
+      `letters as ${letters} keep their outline, its width and its dashes`,
+      await outlinesPdf(),
+      { letters },
+      svgZipName("proof"),
+      (bytes, found) => outlinesProblem(bytes, letters, found?.compare),
+    );
   // "Blank" is said of the PDF's page, not of our file.
   const blankPdf = await PDFDocument.create();
   blankPdf.addPage([200, 200]);

@@ -767,7 +767,9 @@ describe("letters as text with an outline", () => {
   const glyph = (x: number, paint: string) =>
     `<use data-text="x" xlink:href="#f" transform="matrix(20,0,0,-20,${x},80)" ${paint}/>`;
   const line = (colour: string) =>
-    `stroke-width=".1" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke="${colour}"`;
+    // A line of 1 in the PDF, over the 20 of the letter (`letter-outlines.test.ts`
+    // has mutool's own).
+    `stroke-width=".05" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke="${colour}"`;
   const made = (text: string, shapes: string) =>
     cleanPageSvg(
       page(text),
@@ -816,25 +818,9 @@ describe("letters as text with an outline", () => {
     ).toEqual([expect.stringContaining('fill="none" stroke="#ff0000"')]);
   });
 
-  // `Tz` makes letters narrow: until 2026-12-27 the whole page was refused.
-  it("keep their line when they are narrower than they are high", () => {
-    const narrow = (tag: string) =>
-      tag
-        .replace("matrix(2 0 0 2 0 0)", "matrix(1 0 0 2 0 0)")
-        .replace("matrix(20,0,0,-20,", "matrix(10,0,0,-20,");
-    expect(
-      made(
-        narrow(letter("A", "#ff0000", "20")),
-        narrow(glyph(20, line("#ff0000"))),
-      ),
-    ).toEqual([
-      ' font-size="10" fill="none" stroke="#ff0000" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">',
-    ]);
-  });
-
   const lost = (text: string, shapes: string) =>
     cleanPageSvg(page(text), LIMIT, undefined, new LetterPaints(page(shapes)))
-      .outlinesLost;
+      .outlinesUnsure;
 
   it("that are not in the second drawing are said to be lost", () => {
     const known = letter("A", "#ff0000", "10");
@@ -859,7 +845,7 @@ describe("letters as text with an outline", () => {
   // Letters cut a colour gradient, and are drawn again with a line around them.
   it("are not taken for the same letters in a mask", () => {
     const mask = `<mask id="m">${letter("A", "#ffffff", "10")}</mask><g mask="url(#m)"><path d="M0 0H90V90H0Z" fill="#00ff00"/></g>`;
-    const { svg, outlinesLost } = cleanPageSvg(
+    const { svg, outlinesUnsure } = cleanPageSvg(
       page(mask + letter("A", "#ff0000", "10")),
       LIMIT,
       undefined,
@@ -869,7 +855,7 @@ describe("letters as text with an outline", () => {
       ' fill="#ffffff">',
       'stroke="#ff0000"',
     ]);
-    expect(outlinesLost).toBe(false);
+    expect(outlinesUnsure).toBe(false);
   });
 
   it("in a mask or a pattern's tile are said to be lost", () => {

@@ -40,7 +40,11 @@ import {
   parseBboxLayout,
   parseLayoutText,
 } from "../../lib/workers/pdf-text/parse";
-import { LetterPaints } from "../../lib/workers/pdf-to-svg/letter-outlines";
+import {
+  hasOutlinedLetters,
+  LetterPaints,
+  LetterScales,
+} from "../../lib/workers/pdf-to-svg/letter-outlines";
 import { cleanPageSvg } from "../../lib/workers/pdf-to-svg/page-svg";
 import {
   outlinesLetters,
@@ -277,6 +281,34 @@ const ENTRIES: Readonly<Record<string, Entry>> = {
       };
     },
   },
+  "a page's letters as text": reads(
+    (t) => {
+      try {
+        return new LetterScales(
+          `<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="9pt" height="9pt" viewBox="0 0 9 9">\n${t}\n</svg>\n`,
+        );
+      } catch {
+        // As a page that is no SVG, above.
+        return null;
+      }
+    },
+    [
+      "<text ",
+      '<text fill="#000000"><tspan x="1" y="1">a</tspan></text>\n',
+      '<text transform="matrix(1 0 0 1 1 1)">',
+      '<text><tspan y="1" x="',
+      "1 ",
+      ">",
+    ],
+  ),
+  "a page's outlined letters": reads(hasOutlinedLetters, [
+    "<use ",
+    "<use a",
+    ' stroke="',
+    ' stroke="# ',
+    "<",
+    " ",
+  ]),
   "a page's letters as lines": reads(
     (t) => outlinesLetters(bytes(t)),
     ["Tr", "0 Tr ", "7", "7 ", "\0 Tr", "/Tr "],

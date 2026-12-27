@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import { AttemptAbortedError } from "../attempt-abort";
 import { encryptPdf } from "@/tests/encrypted-pdf";
 import { mutoolTiles } from "@/tests/mutool-tile";
+import recordings from "@/tests/fixtures/pdf-to-svg/outlined-letters.json";
 import { FOUR_INKS_JPEG } from "./proof-pictures";
 import { PROOF_TILES, tilesPdf } from "./proof-tiles";
 import {
@@ -21,6 +22,7 @@ import {
   type OpenSvgSource,
   type PdfToSvgDeps,
   type PdfToSvgRequest,
+  type SvgSource,
 } from "./engine";
 
 const fixture = (name: string) =>
@@ -286,7 +288,7 @@ describe("letters with an outline", () => {
       line: true,
       compare: undefined,
     });
-    // Nobody pays for it without such letters, or without letters as text.
+    // Nobody pays for it without such letters.
     expect((await drawn("BT 0 Tr (A) Tj 3 Tr ET")).asked).toEqual(["text"]);
     expect((await drawn("BT 2 Tr (A) Tj ET", "shapes")).asked).toEqual([
       "shapes",
@@ -315,6 +317,90 @@ describe("letters with an outline", () => {
         )
       ).compare,
     ).toBeUndefined();
+  });
+});
+
+it("asks nothing more about a page that is too large", async () => {
+  const doc = await PDFDocument.load(await pdfOf(2));
+  const stream = doc.context.register(doc.context.stream("BT 2 Tr (A) Tj ET"));
+  doc.getPage(0).node.set(PDFName.of("Contents"), stream);
+  const drawn = source((page) => (page === 1 ? null : DRAWING));
+  await made(await doc.save(), drawn, { letters: "text" });
+  expect(drawn.runs).toEqual([[1, 2], [2]]);
+});
+
+describe("letters as shapes with an outline", () => {
+  const { shapes, text } = recordings.s2;
+  /** Pages 1 and 3 have such letters. */
+  async function drawn(other: Awaited<ReturnType<SvgSource["draw"]>>) {
+    const asked: [string, number[]][] = [];
+    const { open } = source((page) => (page === 2 ? DRAWING : shapes));
+    const { output, findings } = await made(await pdfOf(3), {
+      open: async (...args) => {
+        const inner = await open(...args);
+        return {
+          ...inner,
+          draw: async (pages, ms, as = args[1]) => {
+            asked.push([as, [...pages]]);
+            return as === "text" ? other : inner.draw(pages, ms);
+          },
+        };
+      },
+    });
+    const zip = await JSZip.loadAsync(output);
+    const widths = await Promise.all(
+      [1, 3].map(
+        async (n) =>
+          / stroke="#ff00ff" stroke-width="([^"]*)"/.exec(
+            await zip.file(`plan-page-${n}.svg`)!.async("string"),
+          )?.[1],
+      ),
+    );
+    return { asked, widths, compare: findings.compare };
+  }
+
+  // The PDF alone does not say it: the first drawing does.
+  it("are drawn a second time as text, on the pages that have them", async () => {
+    expect(await drawn({ pages: [text, text], end: "done" })).toEqual({
+      asked: [
+        ["shapes", [1, 2, 3]],
+        ["text", [1, 3]],
+      ],
+      widths: ["2", "2"],
+      compare: undefined,
+    });
+  });
+
+  it("are named when that drawing does not come", async () => {
+    const compares = async (pages: (string | null)[], end: DrawEnd) =>
+      (await drawn({ pages, end })).compare;
+    expect(await compares([], "failed")).toEqual([1, 3]);
+    expect(await compares([text], "timeout")).toEqual([3]);
+    expect(await compares([null, text], "done")).toEqual([1]);
+    expect(await compares([text, "<svg>"], "done")).toEqual([3]);
+  });
+
+  it("are drawn once when the job's time is over, and named", async () => {
+    let asked = 0;
+    const { open } = source(() => shapes);
+    let clock = 0;
+    const { findings } = await made(await pdfOf(1), {
+      now: () => clock,
+      bounds: { drawMs: 100 },
+      open: async (...args) => {
+        const inner = await open(...args);
+        return {
+          ...inner,
+          draw: async (pages, ms) => {
+            asked++;
+            clock += 100;
+            return inner.draw(pages, ms);
+          },
+        };
+      },
+    });
+    expect(asked).toBe(1);
+    expect(findings).toMatchObject({ made: [1], compare: [1] });
   });
 });
 

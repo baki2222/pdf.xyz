@@ -47,9 +47,9 @@ export interface PdfToSvgResultMeta {
   empty?: number[];
   /**
    * Those with a repeating pattern or an outlined letter that may have come out
-   * wrong: the step that puts it right could not run, or did not find the
-   * letter. Absent when there are
-   * none.
+   * wrong: the step that puts it right could not run, did not find the letter,
+   * or could not tell a stretched page from stretched letters. Absent when
+   * there are none.
    */
   compare?: number[];
   /** Chosen pages that are not in the download. */

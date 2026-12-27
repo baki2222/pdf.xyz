@@ -29,7 +29,11 @@ import { PageRangeError, parsePageList } from "@/lib/pdf/ranges";
 import { rethrowIfAttemptAbort, throwIfAttemptAborted } from "../attempt-abort";
 import { hasEncryptEntry } from "../pdf-text/errors";
 import { readyForMutool } from "./for-mutool";
-import { LetterPaints } from "./letter-outlines";
+import {
+  hasOutlinedLetters,
+  LetterPaints,
+  LetterScales,
+} from "./letter-outlines";
 import { SVG_LIMITS, type SvgLimits } from "./limits";
 import { cleanPageSvg } from "./page-svg";
 import { inScreenColours, type ToScreenColours } from "./print-colours";
@@ -224,31 +228,58 @@ async function packed(
   };
 }
 
+/** A page's other drawing, "unknown" when it did not come, null for no need. */
+type OtherDrawing = { svg: string } | "unknown" | null;
+
 /**
- * How the letters of these pages were painted, from a second drawing of them as
- * shapes; "unknown" where that did not come, null where nobody has to ask.
+ * These pages with the other kind of letters: neither drawing says all about a
+ * letter with a line (`./letter-outlines`). As shapes the first drawing shows
+ * which pages have one; as text it cannot, so `outlines` says whether to ask.
  */
-async function paintsOfLetters(
+async function otherDrawings(
   source: SvgSource,
-  asked: boolean,
-  pages: readonly number[],
+  letters: SvgLetters,
+  outlines: boolean,
+  drawn: readonly (readonly [page: number, svg: string | null])[],
   timeoutMs: number,
-): Promise<(LetterPaints | "unknown" | null)[]> {
-  if (!asked) return pages.map(() => null);
-  const drawn =
-    pages.length > 0 && timeoutMs > 0
-      ? (await source.draw(pages, timeoutMs, "shapes")).pages
+): Promise<OtherDrawing[]> {
+  const asked = drawn.flatMap(([page, svg]) =>
+    svg !== null && (letters === "text" ? outlines : hasOutlinedLetters(svg))
+      ? [page]
+      : [],
+  );
+  const other =
+    asked.length > 0 && timeoutMs > 0
+      ? (
+          await source.draw(
+            asked,
+            timeoutMs,
+            letters === "text" ? "shapes" : "text",
+          )
+        ).pages
       : [];
-  return pages.map((_, index) => {
-    const shapes = drawn[index];
-    if (!shapes) return "unknown";
-    try {
-      return new LetterPaints(shapes);
-    } catch (error) {
-      if (error instanceof PageRefusedError) return "unknown";
-      throw error;
-    }
+  return drawn.map(([page]) => {
+    const n = asked.indexOf(page);
+    if (n === -1) return null;
+    const svg = other[n];
+    return svg ? { svg } : "unknown";
   });
+}
+
+/** What the other drawing says, read when its page is written. */
+function lettersFrom(
+  other: OtherDrawing,
+  letters: SvgLetters,
+): LetterPaints | LetterScales | null {
+  if (other === null || other === "unknown") return null;
+  try {
+    return letters === "text"
+      ? new LetterPaints(other.svg)
+      : new LetterScales(other.svg);
+  } catch (error) {
+    if (error instanceof PageRefusedError) return null;
+    throw error;
+  }
 }
 
 export async function runPdfToSvg(
@@ -299,20 +330,21 @@ export async function runPdfToSvg(
     raw: string | null,
     last: number,
     tilesCut: boolean,
-    letters: LetterPaints | "unknown" | null,
+    other: OtherDrawing,
   ) => {
     if (raw === null) return void leftOut.tooLarge.push(page);
     const from = now();
     // Drawn, but the job has no time or room left to write it anew.
     if (from >= last || room < 0) return void leftOut.notReached.push(page);
     const own = from + limits.cleanMs;
+    const letters = lettersFrom(other, request.letters);
     let made;
     try {
       made = cleanPageSvg(
         raw,
         limits.pageBytes,
         () => now() > Math.min(own, last),
-        letters === "unknown" ? null : letters,
+        letters,
       );
     } catch (error) {
       if (!(error instanceof PageRefusedError)) throw error;
@@ -328,8 +360,10 @@ export async function runPdfToSvg(
     room -= made.svg.length;
     if (room < 0) return void leftOut.notReached.push(page);
     files.push({ page, svg: made.svg });
-    const unasked = letters === "unknown" && made.svg.includes("<text ");
-    if ((made.patterned && !tilesCut) || unasked || made.outlinesLost)
+    // As text the drawing alone does not show that a letter has a line.
+    const unasked =
+      other !== null && letters === null && made.svg.includes("<text ");
+    if ((made.patterned && !tilesCut) || unasked || made.outlinesUnsure)
       compare.push(page);
     if (made.shapes === 0) (made.pictures > 0 ? pictureOnly : empty).push(page);
   };
@@ -360,10 +394,11 @@ export async function runPdfToSvg(
         const asked = queue.slice(0, limits.pagesPerRun);
         const drawn = await source.draw(asked, Math.min(left, limits.runMs));
         throwIfAttemptAborted(signal);
-        const letters = await paintsOfLetters(
+        const others = await otherDrawings(
           source,
-          request.letters === "text" && screen.outlines,
-          asked.slice(0, drawn.pages.length),
+          request.letters,
+          screen.outlines,
+          drawn.pages.map((svg, index) => [asked[index]!, svg]),
           Math.min(end - now(), limits.runMs),
         );
         throwIfAttemptAborted(signal);
@@ -373,7 +408,7 @@ export async function runPdfToSvg(
             raw,
             end + limits.cleanMs,
             ready.tilesCut,
-            letters[index]!,
+            others[index]!,
           ),
         );
         queue = queue.slice(drawn.pages.length);

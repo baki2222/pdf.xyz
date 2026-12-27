@@ -27,6 +27,7 @@ import type { LettersReader } from "../text-layer/after-ghostscript";
 import { LETTERS_PROBE_WORDS } from "../text-layer/letters-capability";
 import type { SvgLetters } from "@/lib/jobs/pdf-to-svg-options";
 import { mutoolTiles } from "@/tests/mutool-tile";
+import recordings from "@/tests/fixtures/pdf-to-svg/outlined-letters.json";
 import type { PdfToSvgDeps, SvgSource } from "./engine";
 import { runSvgImageProof } from "./image-proof";
 import { createToScreenColours } from "./native";
@@ -171,45 +172,12 @@ function layerPage(doc: PDFDocument): string | null {
 </g>`);
 }
 
-/** The words of `outlinesPdf`, each painting of one on its own. */
-function outlinesPage(letters: SvgLetters): string {
-  const paint = (
-    word: string,
-    left: number,
-    y: number,
-    colour: string,
-    line: number,
-    [wide, high]: readonly [number, number] = [40, 40],
-    zoom = 1,
-  ) => {
-    const xs = [...word].map((_, n) => left + 24 * n);
-    const size = Math.sqrt(wide * high);
-    const [sx, sy] = [(zoom * wide) / size, (zoom * high) / size];
-    return letters === "text"
-      ? `<text fill="${colour}" xml:space="preserve" transform="matrix(${sx} 0 -0 ${sy} 0 200)" font-size="${size / zoom}" font-family="Helvetica"><tspan y="${(y - 200) / sy}" x="${xs.map((x) => x / sx).join(" ")}">${word}</tspan></text>`
-      : xs
-          .map(
-            (x) =>
-              `<use data-text="x" xlink:href="#font_1_1" transform="matrix(${wide},0,0,-${high},${x},${y})" ${line ? `stroke-width="${line / size}" stroke-linecap="butt" stroke-linejoin="miter" fill="none" stroke="${colour}"` : `fill="${colour}"`}/>`,
-          )
-          .join("\n");
-  };
-  return frame(
-    [
-      `<defs><mask id="mask_9">${paint("Cut", 120, 60, "#ffffff", 0)}</mask></defs><g mask="url(#mask_9)"><path d="M100 0H200V100H100Z" fill="#00ffff"/></g>`,
-      paint("Cut", 120, 60, "#000000", 1),
-      paint("Slim", 120, 110, "#00ffff", 2, [20, 40]),
-      paint("Twin", 120, 160, "#ff00ff", 2, [20, 20], 2),
-      paint("Edge", 20, 60, "#ffff00", 0),
-      paint("Edge", 20, 60, "#ff0000", 3),
-      paint("Line", 20, 110, "#0000ff", 1),
-      paint("Full", 20, 160, "#00ff00", 0),
-    ].join("\n"),
-  ).replace(
-    "\n",
-    '\n<defs>\n<path id="font_1_1" d="M.1 0V.7H.2V0Z"/>\n</defs>\n',
-  );
-}
+/** The pages of `outlinesPdf`, as mutool drew them. */
+const OUTLINES = [
+  recordings["proof-page"],
+  recordings.dash,
+  recordings.fillstroke,
+];
 
 /** Does every pattern hand its drawing to a form? */
 const tilesInForms = (doc: PDFDocument) =>
@@ -297,8 +265,8 @@ function played(
     jpegsAsTheyWere?: boolean;
     /** The tiles as they were before the engine changed the PDF. */
     tilesAsTheyWere?: boolean;
-    /** The second drawing of outlined letters has no lines. */
-    noLines?: boolean;
+    /** The second drawing of outlined letters is as the first when it is this. */
+    noOther?: SvgLetters;
     /** Every page is called blank when asked. */
     blind?: boolean;
     /** What mutool draws for the column. */
@@ -324,7 +292,9 @@ function played(
         return {
           ...source,
           draw: async (pages, _ms, as = letters) => ({
-            pages: pages.map(() => outlinesPage(faults.noLines ? "text" : as)),
+            pages: pages.map(
+              (n) => OUTLINES[n - 1]![as === faults.noOther ? letters : as],
+            ),
             end: "done",
           }),
         };
@@ -415,7 +385,7 @@ describe("runSvgImageProof", () => {
     );
     expect(lines.filter((line) => line.startsWith("FAIL"))).toEqual([]);
     expect(ok).toBe(true);
-    expect(lines).toHaveLength(22);
+    expect(lines).toHaveLength(23);
     expect(lines.at(-1)).toMatch(/^ok {3}control: another page is refused: ./);
   });
 
@@ -443,16 +413,30 @@ describe("runSvgImageProof", () => {
   });
 
   it("says no when nothing can draw, the control included", async () => {
-    expect(await failed({}, { withoutLetters: {} })).toHaveLength(22);
+    expect(await failed({}, { withoutLetters: {} })).toHaveLength(23);
   });
 
   it("names a tile that is not cut, a lost outline and a page wrongly called blank", async () => {
-    for (const [fault, said] of [
-      ["tilesAsTheyWere", /^FAIL a repeating pattern .* is #00ff00 at /],
-      ["noLines", /^FAIL letters as text keep .* Edge: #ffff00 - -, Edge: #ff/],
-      ["blind", /^FAIL a page of which nothing came is not called blank: no/],
+    for (const [fault, value, said] of [
+      ["tilesAsTheyWere", true, /^FAIL a repeating pattern .* is #00ff00 at /],
+      // The bare numbers of the first drawing: right on a page of its own size.
+      [
+        "noOther",
+        "shapes",
+        /^FAIL letters as text keep .*page 1 has .* Edge: #ffff00 -, Edge: #ff/,
+      ],
+      [
+        "noOther",
+        "text",
+        /^FAIL letters as shapes keep .*page 1 has .* none #ff00ff 1,/,
+      ],
+      [
+        "blind",
+        true,
+        /^FAIL a page of which nothing came is not called blank: no/,
+      ],
     ] as const) {
-      const bad = await failed(played({ [fault]: true }));
+      const bad = await failed(played({ [fault]: value }));
       expect(bad).toHaveLength(1);
       expect(bad[0]).toMatch(said);
     }

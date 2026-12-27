@@ -65,6 +65,13 @@ export function scaleOf([a, b, c, d]: Matrix): number | null {
 export const sizeOf = ([a, b, c, d]: Matrix): number =>
   Math.sqrt(Math.abs(a * d - b * c));
 
+/** Half as long again in one direction as in another, or more. */
+const STRETCHED = 1.5;
+/** Does a matrix make lengths much longer in one direction than in another? */
+export const isStretched = ([a, b, c, d]: Matrix): boolean =>
+  a * a + b * b + c * c + d * d >
+  (STRETCHED + 1 / STRETCHED) * Math.abs(a * d - b * c);
+
 /** An outline: absolute commands, and their points one after the other. */
 export interface Outline {
   readonly ops: string;
