@@ -142,6 +142,9 @@ export const signedAlone = (drawn: string): "asDrawn" | "signFirst" | null =>
 const SPACE = 0.1;
 /** A line narrower than this, in ems, is not one that filled its paragraph. */
 const FULL_LINE = 20;
+/** One in a narrow column is, where more lines say so. */
+const NARROW_LINE = 12;
+const LINES_TO_A_COLUMN = 3;
 
 /**
  * Does the paragraph go on from the line drawn from `x0` to `x1` into the next
@@ -152,7 +155,8 @@ export const goesOn = (
   { x0, x1, em }: { x0: number; x1: number; em: number },
   word: number,
   edge: number,
-) => x1 - x0 >= FULL_LINE * em && x0 - edge < word + SPACE * em;
+  full = FULL_LINE,
+) => x1 - x0 >= full * em && x0 - edge < word + SPACE * em;
 
 /** A line that starts at the right, as {@link paragraphPlaces} takes it. */
 export interface PlacedLine {
@@ -163,6 +167,8 @@ export interface PlacedLine {
   em: number;
   /** How wide its first word is, the one furthest to the right. */
   word: number;
+  /** That word has a digit. */
+  isNumbered: boolean;
 }
 
 /** Lines of one paragraph are no further apart than this, in ems. */
@@ -176,7 +182,9 @@ const SAME_EM = 0.05;
  * Which of a page's lines starts a paragraph and which goes on below, in the
  * order they were given. A reader has the lines of one paragraph in several
  * blocks or in one, so this looks at where they stand alone: one below the
- * other, starting at one edge, in one size. `spend` counts the looks.
+ * other, starting at one edge, in one size. In a narrow column a list of dates
+ * looks like a paragraph, but for the number that every line of it starts
+ * with. `spend` counts the looks.
  */
 export function paragraphPlaces(
   lines: readonly PlacedLine[],
@@ -187,13 +195,13 @@ export function paragraphPlaces(
   down.sort((a, b) => lines[a]!.base - lines[b]!.base);
   const above = new Map<number, number>();
   /** How far left the lines go that stand one below the other. */
-  const edges = new Map<number, { x0: number }>();
+  const edges = new Map<number, { x0: number; lines: number }>();
   /** The last line so far that starts at each point across the page. */
   const last = new Map<number, number>();
   for (const i of down) {
     const { x0, x1, base, em } = lines[i]!;
     const room = SAME_EDGE_EM * em;
-    edges.set(i, { x0 });
+    edges.set(i, { x0, lines: 1 });
     for (let x = Math.round(x1 - room); x <= Math.round(x1 + room); x++) {
       spend(1);
       const k = last.get(x);
@@ -204,6 +212,7 @@ export function paragraphPlaces(
       if (apart < em / 2 || apart > NEXT_LINE_EM * em) continue;
       const edge = edges.get(k)!;
       edge.x0 = Math.min(edge.x0, x0);
+      edge.lines += 1;
       edges.set(i, edge);
       above.set(i, k);
       break;
@@ -211,7 +220,10 @@ export function paragraphPlaces(
     last.set(Math.round(x1), i);
   }
   for (const [i, k] of above) {
-    if (!goesOn(lines[k]!, lines[i]!.word, edges.get(i)!.x0)) continue;
+    const edge = edges.get(i)!;
+    const isColumn = edge.lines >= LINES_TO_A_COLUMN && !lines[k]!.isNumbered;
+    const full = isColumn ? NARROW_LINE : FULL_LINE;
+    if (!goesOn(lines[k]!, lines[i]!.word, edge.x0, full)) continue;
     out[i]!.starts = false;
     out[k]!.wraps = true;
   }

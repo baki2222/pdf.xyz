@@ -421,6 +421,7 @@ function placesOf(blocks: readonly SidedBlock[], work: Work) {
         base: line.yMax,
         em: heightOf(line) / LINE_EMS,
         word: first.xMax - first.xMin,
+        isNumbered: /\p{Nd}/u.test(first.text),
       };
     }),
     (steps) => work.spend(steps),

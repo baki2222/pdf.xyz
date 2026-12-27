@@ -1136,7 +1136,9 @@ function paragraphLines<G>(
       let from = drawn.length - 1;
       while (from > 0 && drawn[from - 1]!.kind !== "space") from -= 1;
       const { x1 } = drawn.at(-1)!;
-      return { x0: drawn[0]!.x0, x1, base, em, word: x1 - drawn[from]!.x0 };
+      const isNumbered = drawn.slice(from).some((l) => l.kind === "digit");
+      const word = x1 - drawn[from]!.x0;
+      return { x0: drawn[0]!.x0, x1, base, em, word, isNumbered };
     }),
     (steps) => work.spend(steps),
   );
