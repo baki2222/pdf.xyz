@@ -6656,7 +6656,7 @@ describe("PDF to Word: text that reads from the right", () => {
   const CLAIM =
     "Arabic, Hebrew, Persian and Urdu text comes through in reading order, from right to left.";
   const LIMITS = [
-    "In some fonts a few letters of a word can change places, most often lam and alef in Arabic, and in text with vowel signs a sign can stand on the wrong letter or a word can come out in two parts.",
+    "In some fonts a few letters of a word can change places, most often lam and alef in Arabic, and in text with vowel signs a sign often stands on the wrong letter or a word comes out in two parts.",
     "On a line that mixes these languages with English or numbers, a part can stand in the wrong place.",
   ];
   /** What a rewrite would reach for, each false of the engine. */
@@ -6818,7 +6818,7 @@ describe("PDF to Word: text that reads from the right", () => {
  */
 describe("PDF to Excel and Extract Tables: pages that read from the right", () => {
   const LIMITS = [
-    "In some fonts a few letters of a word can change places, most often lam and alef in Arabic, and in text with vowel signs a sign can stand on the wrong letter or a word can come out in two parts.",
+    "In some fonts a few letters of a word can change places, most often lam and alef in Arabic, and in text with vowel signs a sign often stands on the wrong letter or a word comes out in two parts.",
     "On a line that mixes these languages with English or numbers, a part can stand in the wrong place.",
   ];
   const CLAIMS = {
