@@ -17,6 +17,14 @@ export const SVG_DEFAULT_MAX_INPUT_BYTES = 20 * MIB;
 /** The most the drawings of one job may hold together, unpacked. */
 export const SVG_MAX_UNPACKED_BYTES = 50 * MIB;
 
+/**
+ * The most parts one drawing may have once every copy in it is counted: what
+ * the browser would hold at the same time. Measured 2026-12-28 on Windows:
+ * about 2 KB each, so 2 GB at this number and 12 to 20 seconds; the worker
+ * host has 12 GB for everything.
+ */
+export const MAX_DRAWING_PARTS = 1_000_000;
+
 export interface NativeSvgToPdfConfig {
   maxInputBytes: number;
 }

@@ -99,6 +99,8 @@ export { HTML_DOCUMENT_URL };
 export { htmlDocumentContentType };
 
 export interface ChromiumProcess {
+  /** Its number; none when it did not start. */
+  pid?: number;
   pipe: CdpPipe;
   kill(): void;
   /** Settles when the process has exited (or failed to start). */
@@ -168,6 +170,7 @@ export const defaultChromiumLaunch: ChromiumLaunch = (
     child.once("error", () => resolve());
   });
   return {
+    ...(child.pid === undefined ? {} : { pid: child.pid }),
     pipe: {
       write: (message) => {
         input.write(message);

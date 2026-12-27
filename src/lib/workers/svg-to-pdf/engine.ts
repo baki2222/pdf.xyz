@@ -33,7 +33,7 @@ import {
   type PageInk,
 } from "./join";
 import { layOut } from "./layout";
-import { SVG_MAX_UNPACKED_BYTES } from "./native-config";
+import { MAX_DRAWING_PARTS, SVG_MAX_UNPACKED_BYTES } from "./native-config";
 import type { DrawingPrinter, DrawingRun, PrintedDrawing } from "./render";
 
 export { SVG_TO_PDF_TOOL, SVG_TO_PDF_TOOLS } from "./tools";
@@ -125,6 +125,10 @@ export function drawingRefusalMessage(
     case "no_size":
       return say(
         "says it is zero wide or zero high, so there is nothing to print. Give the drawing a size and save it again.",
+      );
+    case "too_many_parts":
+      return say(
+        `draws ${refusal.parts > 1e9 ? "more than a billion" : Math.round(refusal.parts).toLocaleString("en-US")} parts once every copy in it is counted, and the most is ${MAX_DRAWING_PARTS.toLocaleString("en-US")}. Save a simpler version, with fewer copies, and try again.`,
       );
     case "out_of_memory":
       return say(

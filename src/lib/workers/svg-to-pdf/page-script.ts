@@ -5,6 +5,7 @@
  *
  * Text, not functions: a compiler's helpers do not exist over there.
  */
+import { MAX_DRAWING_PARTS } from "./native-config";
 
 /** What {@link INSPECT} answers. */
 export type Inspection =
@@ -18,6 +19,8 @@ export type Inspection =
   | { ok: false; reason: "web_page" }
   | { ok: false; reason: "other_xml"; root: string }
   | { ok: false; reason: "no_size" }
+  /** More than {@link MAX_DRAWING_PARTS}, counted before any of it is drawn. */
+  | { ok: false; reason: "too_many_parts"; parts: number }
   | {
       ok: true;
       /** The drawing to print, when it is not the text that was sent. */
@@ -146,6 +149,76 @@ export const INSPECT = `function (text) {
   if (root.localName !== "svg" || root.namespaceURI !== SVG)
     return { ok: false, reason: "other_xml", root: root.localName.slice(0, 40) };
 
+  // How much the browser would hold to draw it: every element, those a <use>
+  // copies counted for each copy. A letter with a place of its own and a sign
+  // on a line's corner weigh like an element, a text about like five
+  // (measured, see MAX_DRAWING_PARTS). Counted here, where nothing is copied
+  // yet: a small crafted file can hold more copies than a computer has memory.
+  const byId = new Map();
+  for (const el of root.querySelectorAll("[id]"))
+    if (!byId.has(el.id)) byId.set(el.id, el);
+  const target = (el) => {
+    if (el.localName !== "use" || el.namespaceURI !== SVG) return null;
+    const address = (el.getAttribute("href") ?? el.getAttributeNS(XLINK, "href") ?? "").trim();
+    if (address[0] !== "#") return null;
+    let id = address.slice(1);
+    if (!byId.has(id))
+      try {
+        id = decodeURIComponent(id);
+      } catch {}
+    return byId.get(id) || null;
+  };
+  const numbers = (value) => (value ? value.split(/[\\s,]+/).length : 0);
+  const TEXT = new Set(["text", "tspan", "textPath"]);
+  const weight = (el) => {
+    if (!TEXT.has(el.localName)) return 1;
+    let letters = 0;
+    for (const child of el.childNodes)
+      if (child.nodeType === 3 || child.nodeType === 4) letters += child.data.length;
+    if (letters === 0) return 1;
+    const placed = el.localName === "textPath"
+      ? letters
+      : Math.max(...["x", "y", "dx", "dy", "rotate"].map((name) => numbers(el.getAttribute(name))));
+    return 5 + Math.min(letters, placed);
+  };
+  const signs = new Map();
+  // Without a function that calls itself: a drawing can be nested very deep.
+  const partsOf = (whole) => {
+    const known = new Map();
+    const open = [whole];
+    while (open.length > 0) {
+      const el = open[open.length - 1];
+      const before = known.get(el);
+      if (before !== undefined && before >= 0) {
+        open.pop();
+        continue;
+      }
+      const copied = target(el);
+      if (before === undefined) {
+        known.set(el, -1);
+        for (let child = el.firstElementChild; child; child = child.nextElementSibling)
+          if (!known.has(child)) open.push(child);
+        if (copied && !known.has(copied)) open.push(copied);
+        continue;
+      }
+      // Below zero: a copy of what it is in, which a browser does not draw.
+      let sum = weight(el) + (signs.get(el) || 0);
+      for (let child = el.firstElementChild; child; child = child.nextElementSibling)
+        sum += Math.max(0, known.get(child));
+      if (copied) sum += Math.max(0, known.get(copied));
+      known.set(el, Math.min(sum, 1e15));
+      open.pop();
+    }
+    return known;
+  };
+  const tooMany = (known) =>
+    known.get(root) > ${MAX_DRAWING_PARTS}
+      ? { ok: false, reason: "too_many_parts", parts: known.get(root) }
+      : null;
+  const parts = partsOf(root);
+  const refused = tooMany(parts);
+  if (refused) return refused;
+
   // What it links to.
   const links = { pictures: new Set(), drawings: new Set(), stylesheets: new Set(), pages: new Set() };
   const outside = (address) => {
@@ -241,6 +314,17 @@ export const INSPECT = `function (text) {
   const hasPatterns = root.querySelector("pattern") !== null;
   let patterns = false;
   let effects = root.querySelector("filter,mask") !== null;
+  const hasMarkers = root.querySelector("marker") !== null;
+  /** How many corners a line has, at most. */
+  const corners = (el) => {
+    const d = el.getAttribute("d");
+    if (d === null) return numbers(el.getAttribute("points")) / 2 || 2;
+    const each = { c: 6, s: 4, q: 4, a: 7, h: 1, v: 1 };
+    let sum = 0;
+    for (const [, letter, values] of d.matchAll(/([a-df-z])([^a-df-z]*)/gi))
+      sum += Math.max(1, (values.match(/[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?/gi) || []).length / (each[letter.toLowerCase()] || 2));
+    return sum;
+  };
   const isPattern = (paint) => {
     const id = /^url\\(["']?#([^"')]+)["']?\\)/.exec(paint);
     if (!id) return false;
@@ -259,6 +343,15 @@ export const INSPECT = `function (text) {
     if (!effects && style.filter && style.filter !== "none") effects = true;
     if (hasPatterns && !patterns && (isPattern(style.fill) || isPattern(style.stroke)))
       patterns = true;
+    if (hasMarkers && /^(path|line|polyline|polygon)$/.test(el.localName)) {
+      let most = 0;
+      for (const [value, places] of [[style.markerStart, 1], [style.markerMid, 0], [style.markerEnd, 1]]) {
+        const id = /^url\\(["']?#([^"')]+)["']?\\)/.exec(value);
+        const sign = id && byId.get(id[1]);
+        if (sign) most += (parts.get(sign) || 0) * (places || corners(el));
+      }
+      if (most > 0) signs.set(el, most);
+    }
     if (words === "") continue;
     const list = style.fontFamily.match(/"[^"]*"|'[^']*'|[^,]+/g) || [];
     const first = cssName(list[0] || "");
@@ -266,6 +359,14 @@ export const INSPECT = `function (text) {
     if (!wanted.has(first)) {
       if (wanted.size >= ${MAX_FONTS_PROBED}) continue;
       wanted.set(first, { stack: style.fontFamily, words: words.slice(0, 60) });
+    }
+  }
+
+  if (signs.size > 0) {
+    const refused = tooMany(partsOf(root));
+    if (refused) {
+      host.remove();
+      return refused;
     }
   }
 

@@ -8,7 +8,10 @@ import {
 import { DEFAULT_RETENTION } from "@/lib/jobs/types";
 import { getToolBySlug } from "@/lib/tools";
 import { toolFileCeilingMb } from "@/lib/tools/file-ceilings";
-import { SVG_MAX_UNPACKED_BYTES } from "@/lib/workers/svg-to-pdf/native-config";
+import {
+  MAX_DRAWING_PARTS,
+  SVG_MAX_UNPACKED_BYTES,
+} from "@/lib/workers/svg-to-pdf/native-config";
 
 /*
  * Read off the engine (`src/lib/workers/svg-to-pdf`) and measured with real
@@ -100,7 +103,7 @@ const content: ToolContent = {
     },
     {
       q: "How large can my files be?",
-      a: `Up to ${CEILING_MB} MB for each file, and ${MAX_DRAWINGS} files at a time. A .svgz file is unpacked first. The drawings of one PDF can hold ${TOGETHER_MB} MB together after that.`,
+      a: `Up to ${CEILING_MB} MB for each file, and ${MAX_DRAWINGS} files at a time. A .svgz file is unpacked first. The drawings of one PDF can hold ${TOGETHER_MB} MB together after that. One drawing can have about ${MAX_DRAWING_PARTS / 1_000_000} million parts, with every copy inside it counted.`,
     },
   ],
 

@@ -6,6 +6,7 @@
 import type { ChromiumWorkRunner } from "../html-render/native";
 import { loadNodeCanvas, loadNodePdfjs } from "../pdf-office-export/pdfjs-node";
 import { readdirSync, readFileSync } from "node:fs";
+import { PDFJS_DOCUMENT_DEFAULTS } from "@/lib/pdf/wasm-assets";
 import { decodeDrawing } from "./decode";
 import { runSvgToPdf, type SvgToPdfDeps } from "./engine";
 import { MAX_DRAWINGS } from "@/lib/jobs/svg-to-pdf-options";
@@ -100,7 +101,11 @@ export async function differences(
     createCanvas: (w: number, h: number) => HTMLCanvasElement;
     loadImage: (b: Buffer) => Promise<HTMLImageElement>;
   };
-  const task = getDocument({ data: new Uint8Array(pdf), verbosity: 0 });
+  const task = getDocument({
+    ...PDFJS_DOCUMENT_DEFAULTS,
+    data: new Uint8Array(pdf),
+    verbosity: 0,
+  });
   const doc = await task.promise;
   const out: number[] = [];
   const white = (w: number, h: number) => {
@@ -214,22 +219,35 @@ export async function proveDrawings(
   return { ok, lines };
 }
 
-/** A small crafted file; each level takes ten times as long to draw. */
-export const manyCopies = (levels: number) =>
-  `<svg xmlns="${SVG_NS}" width="200" height="100"><defs><path id="a0" d="M9 9h9v9z"/>${Array.from({ length: levels }, (_, i) => `<g id="a${i + 1}">${`<use href="#a${i}"/>`.repeat(10)}</g>`).join("")}</defs><use href="#a${levels}"/></svg>`;
+/** A small crafted file; each level holds ten times as many parts. */
+export const manyCopies = (levels: number, times = 1) =>
+  `<svg xmlns="${SVG_NS}" width="200" height="100"><defs><path id="a0" d="M9 9h9v9z"/>${Array.from({ length: levels }, (_, i) => `<g id="a${i + 1}">${`<use href="#a${i}"/>`.repeat(10)}</g>`).join("")}</defs>${`<use href="#a${levels}"/>`.repeat(times)}</svg>`;
 
-/** Browser processes on this computer; null where they cannot be counted. */
-function browserProcesses(): number | null {
+/** A small crafted file that takes minutes to draw, and little memory. */
+export const slowDrawing = () =>
+  `<svg xmlns="${SVG_NS}" width="200" height="100"><defs>${Array.from({ length: 7 }, (_, i) => `<mask id="a${i + 1}">${`<path d="M9 9h99v9z"${i > 0 ? ` mask="url(#a${i})"` : ""}/>`.repeat(10)}</mask>`).join("")}</defs><path d="M9 9h99v9z" mask="url(#a7)"/></svg>`;
+
+/**
+ * The most memory each browser process on this computer has held, in MB; null
+ * where the processes cannot be read.
+ */
+function browserProcesses(): number[] | null {
   if (process.platform !== "linux") return null;
-  return readdirSync("/proc").filter((id) => {
-    if (!/^\d+$/.test(id)) return false;
+  return readdirSync("/proc").flatMap((id) => {
+    if (!/^\d+$/.test(id)) return [];
     try {
-      return /chrom/i.test(readFileSync(`/proc/${id}/cmdline`, "latin1"));
+      if (!/chrom/i.test(readFileSync(`/proc/${id}/cmdline`, "latin1")))
+        return [];
+      const status = readFileSync(`/proc/${id}/status`, "latin1");
+      return [Number(/^VmHWM:\s*(\d+)/m.exec(status)?.[1] ?? 0) / 1024];
     } catch {
-      return false; // It ended while we looked.
+      return []; // It ended while we looked.
     }
-  }).length;
+  });
 }
+
+/** What one browser process may hold: as much as the reader of a PDF may. */
+const MOST_MEMORY_MB = 4096;
 
 /** What must be refused, and the words that must be in the reason. */
 const REFUSALS: Readonly<Record<string, readonly [string, RegExp]>> = {
@@ -239,6 +257,7 @@ const REFUSALS: Readonly<Record<string, readonly [string, RegExp]>> = {
     /links to.*a\.png/,
   ],
   "broken.svg": [`<svg xmlns="${SVG_NS}">\n<g>\n</svg>`, /error on line 3/],
+  "copies.svg": [manyCopies(9), /draws more than a billion parts/],
   "page.svg": ["<!doctype html><html><p>Hi</html>", /web page/],
 };
 
@@ -292,25 +311,40 @@ export async function runDrawingImageProof({
   }
   if (short) {
     const slow = await runSvgToPdf(
-      [{ name: "copies.svg", bytes: bytesOf(manyCopies(9)) }],
+      [{ name: "slow.svg", bytes: bytesOf(slowDrawing()) }],
       short,
     );
     checks.push([
       "a small crafted file is refused in time",
-      !slow.ok &&
-        /still being drawn after|needs more memory/.test(slow.message),
+      !slow.ok && /still being drawn after/.test(slow.message),
     ]);
     let left = browserProcesses();
     // The browser is stopped; its other processes end a moment later.
-    for (let look = 0; left && look < 20; look++) {
+    for (let look = 0; left?.length && look < 20; look++) {
       await new Promise((resolve) => setTimeout(resolve, 250));
       left = browserProcesses();
     }
     if (left !== null)
       checks.push([
-        `no browser is left running after it (${left})`,
-        left === 0,
+        `no browser is left running after it (${left.length})`,
+        left.length === 0,
       ]);
+  }
+  if (short && browserProcesses()) {
+    // 914,000 parts, a little under the most one drawing may have.
+    let most = 0;
+    const watch = setInterval(() => {
+      most = Math.max(most, ...(browserProcesses() ?? []));
+    }, 50);
+    const large = await runSvgToPdf(
+      [{ name: "large.svg", bytes: bytesOf(manyCopies(5, 3)) }],
+      deps,
+    );
+    clearInterval(watch);
+    checks.push([
+      `the largest drawing it takes is drawn, and a browser process held ${Math.round(most)} MB, under ${MOST_MEMORY_MB}`,
+      large.ok && most > 0 && most < MOST_MEMORY_MB,
+    ]);
   }
   const cut = await problemsOf(
     PROOF_DRAWING.replace("M10 20H110", "M10 20H109.9"),

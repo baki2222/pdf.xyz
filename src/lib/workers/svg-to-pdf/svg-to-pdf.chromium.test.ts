@@ -8,7 +8,7 @@
  * none does.
  */
 import { gzipSync } from "node:zlib";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import {
   DEFAULT_SVG_TO_PDF_OPTIONS,
   PAPER_POINTS,
@@ -23,6 +23,7 @@ import {
   quartersSvg,
   svgBytes,
 } from "@/tests/svg-corpus";
+import { trackedBrowsers } from "@/tests/tracked-browsers";
 import {
   createNativeChromiumPdfRunner,
   resolveOnPath,
@@ -31,13 +32,19 @@ import { resolveNativeHtmlRenderConfig } from "../html-render/native-config";
 import { findChromium } from "../html-render/test-chromium";
 import { provesSvgToPdf } from "./capability";
 import { runSvgToPdf, type SvgToPdfRun } from "./engine";
-import { manyCopies, runDrawingImageProof } from "./image-proof";
+import { manyCopies, runDrawingImageProof, slowDrawing } from "./image-proof";
 import { nativeSvgToPdfDeps } from "./native";
+import { MAX_DRAWING_PARTS } from "./native-config";
 import { PROOF_DRAWING, PROOF_WORD, readDrawnPdf } from "./proof";
 
 const BIN = findChromium(resolveOnPath);
 const ENV = { PDFXYZ_CHROMIUM_BIN: BIN ?? "" };
-const FOUND = { fileExists: () => true, resolveOnPath: () => true };
+const browsers = trackedBrowsers();
+const FOUND = {
+  fileExists: () => true,
+  resolveOnPath: () => true,
+  launch: browsers.launch,
+};
 const asked: string[] = [];
 const deps = () =>
   nativeSvgToPdfDeps(ENV, {
@@ -68,6 +75,12 @@ describe.skipIf(!BIN)(
   "SVG to PDF through the real Chromium",
   { timeout: 180_000 },
   () => {
+    // Whatever the tests above did: a busy page can outlive its browser.
+    afterAll(async () => {
+      expect(browsers.started()).toBeGreaterThan(0);
+      expect(await browsers.left()).toEqual([]);
+    }, 60_000);
+
     it("holds the whole in-image proof: more than forty drawings, the ruler, the refusals and the controls", async () => {
       asked.length = 0;
       const { ok, lines } = await runDrawingImageProof({
@@ -284,17 +297,55 @@ describe.skipIf(!BIN)(
       expect((await readDrawnPdf(run.output))[0]!.size).toEqual([525, 300]);
     });
 
-    // One that also comes to its own end, so nothing stays behind on a PC.
-    it("answers a drawing that takes too long, or ends the browser's page", async () => {
+    it("refuses more parts than a computer has memory for, before it draws one", async () => {
+      // The number it names is the number of elements, every copy counted.
+      const group = (level: number): number =>
+        level === 0 ? 1 : 1 + 10 * (1 + group(level - 1));
+      const held = [...Array(7).keys()].reduce((n, l) => n + group(l), 0);
+      const copies = await convert({ "copies.svg": manyCopies(6) });
+      expect(refusal(copies)).toContain(
+        `copies.svg draws ${(3 + held + group(6)).toLocaleString("en-US")} parts once every copy in it is counted, and the most is ${MAX_DRAWING_PARTS.toLocaleString("en-US")}.`,
+      );
+      const long = "h1h-1".repeat(6_000);
+      const many: Record<string, string> = {
+        "billions.svg": manyCopies(12),
+        "signs.svg": svg(
+          `<marker id="m">${'<path d="M0 0h1v1z"/>'.repeat(99)}</marker><g style="marker:url(#m)"><path d="M0 0${long}"/></g>`,
+        ),
+        "places.svg": svg(
+          `<text id="t" x="${"1 ".repeat(20_000)}">${"a".repeat(20_000)}</text>${'<use href="#t"/>'.repeat(50)}`,
+        ),
+        // Longer than calls can go into each other.
+        "chain.svg": svg(
+          `${INK}<defs><path id="c0" d="M9 9h9v9z"/>${Array.from({ length: 30_000 }, (_, i) => `<use id="c${i + 1}" href="#c${i}"/>`).join("")}</defs>`,
+        ),
+      };
+      for (const [name, file] of Object.entries(many))
+        expect
+          .soft(refusal(await convert({ [name]: file })), name)
+          .toMatch(/ draws (more than a billion|[1-9]\d*,\d{3},\d{3}) parts /);
+      // The controls: many, and fewer than that; signs that are not used; a
+      // drawing that copies itself.
+      const fine = {
+        "some.svg": manyCopies(4),
+        "unused.svg": svg(
+          `<marker id="m">${'<path d="M0 0h1v1z"/>'.repeat(99)}</marker><path d="M0 0${long}v9z"/>`,
+        ),
+        "itself.svg": svg(`${INK}<g id="g"><use href="#g"/>${INK}</g>`),
+      };
+      expect(refusal(await convert(fine))).toBe("it was converted");
+    });
+
+    it("answers a drawing that takes too long", async () => {
       const run = await runSvgToPdf(
-        [{ name: "copies.svg", bytes: svgBytes(manyCopies(6)) }],
+        [{ name: "slow.svg", bytes: svgBytes(slowDrawing()) }],
         nativeSvgToPdfDeps(
           { ...ENV, PDFXYZ_HTML_RENDER_TIMEOUT_MS: "4000" },
           FOUND,
         ),
       );
       expect(refusal(run)).toMatch(
-        /^refused: copies\.svg (was still being drawn after 4 seconds|needs more memory)/,
+        /^refused: slow\.svg was still being drawn after 4 seconds/,
       );
     });
   },
