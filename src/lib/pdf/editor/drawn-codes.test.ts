@@ -417,7 +417,9 @@ describe("a character the page does not draw, in a complete font", () => {
  * from the file was right. Seen on PDFs made with desktop Word.
  *
  * The page draws both letters and a space, so nothing is missing from the
- * font: only the script decides.
+ * font: only the script decides. (Letters without a sign: since 2026-12-27 a
+ * line with a vowel sign after a space is not offered at all, see
+ * shaped-runs.test.ts.)
  */
 describe("a line whose letters join, stack or run right to left", () => {
   let restore: () => void;
@@ -441,8 +443,8 @@ describe("a line whose letters join, stack or run right to left", () => {
   };
 
   it.each([
-    ["Bengali", "ক", "ি"],
-    ["Devanagari", "क", "ि"],
+    ["Bengali", "ক", "ম"],
+    ["Devanagari", "क", "म"],
   ] as const)("%s is drawn in Noto", async (_, a, b) => {
     const { style, text, save } = await swap([a, b]);
     expect(ownFontCovers(style.ownChars, text)).toBe(false);
@@ -452,7 +454,7 @@ describe("a line whose letters join, stack or run right to left", () => {
   it.each([
     ["Hebrew", "ה", "ל"],
     ["Arabic", "ا", "ل"],
-    ["Tamil", "க", "ி"],
+    ["Tamil", "க", "ம"],
     ["Thai", "ท", "ี"],
   ] as const)("%s is refused, and no file is made", async (name, a, b) => {
     const { style, text, save } = await swap([a, b]);

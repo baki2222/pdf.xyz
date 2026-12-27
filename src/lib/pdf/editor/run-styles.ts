@@ -2,8 +2,14 @@ import { loadPdf } from "../engine";
 import type { PDFPage } from "pdf-lib";
 import { loadPdfLib, type PdfLibModule } from "../pdf-lib";
 import { describeRun, observedCodes } from "./content-edit";
-import { allGlyphs, analyzePage, type StreamAnalysis } from "./page-content";
+import {
+  allGlyphs,
+  analyzePage,
+  type RunGeometry,
+  type StreamAnalysis,
+} from "./page-content";
 import type { RunStyle } from "./runs";
+import { shapedRefusal } from "./shaped-runs";
 
 /**
  * How each run on a page looks and what it can be rewritten in, read from
@@ -14,7 +20,7 @@ import type { RunStyle } from "./runs";
 export interface RunStyleReader {
   style(
     page: number,
-    run: { transform: readonly number[]; width: number },
+    run: { transform: readonly number[]; width: number; str?: string },
   ): RunStyle;
   /** The page as it was read, or null when it could not be. */
   page(index: number): ReadStyledPage | null;
@@ -73,20 +79,18 @@ export async function openRunStyles(
       return read && { lib, page: pages[index]!, analysis: read.page };
     },
     style(page, run) {
-      const key = `${page}:${run.transform.join(",")}:${run.width}`;
+      const key = `${page}:${run.transform.join(",")}:${run.width}:${run.str}`;
       const known = styles.get(key);
       if (known) return known;
       const a = analysis(page);
       if (!a) return UNREADABLE;
       const t = run.transform;
-      const d = describeRun(
-        a.page,
-        {
-          transform: [t[0]!, t[1]!, t[2]!, t[3]!, t[4]!, t[5]!],
-          width: run.width,
-        },
-        a.observed,
-      );
+      const geometry: RunGeometry = {
+        transform: [t[0]!, t[1]!, t[2]!, t[3]!, t[4]!, t[5]!],
+        width: run.width,
+        str: run.str,
+      };
+      const d = describeRun(a.page, geometry, a.observed);
       const style: RunStyle = {
         color: d.color,
         opacity: d.opacity,
@@ -96,7 +100,7 @@ export async function openRunStyles(
         ownChars: d.ownChars,
         fontName: d.fontName,
         span: d.span,
-        refusal: d.refusal,
+        refusal: d.refusal ?? shapedRefusal(lib, a.page, geometry),
         invisible: d.invisible,
       };
       styles.set(key, style);
