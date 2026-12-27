@@ -21,6 +21,7 @@ import {
   type OnLine,
 } from "./drawn-spaces";
 import { stretchesOf, usable, type Stretch } from "./marked-stretches";
+import { cyrillicSchwas, sameDrawing } from "./same-drawing";
 import { PRIVATE, SHAPED } from "./shaped-text";
 import type { TextItemLike } from "./text";
 
@@ -50,6 +51,10 @@ export { ownStyles } from "./own-unit-styles";
  *    or reorders its letters gets the text the file names. One that reads as
  *    plain Latin stays as it is drawn: a file can say something else than the
  *    page shows;
+ *  - of any other script a cluster gets its name when both would look the same
+ *    (`./same-drawing`, 2026-12-27): "и" and an accent that has no letter is
+ *    "й", and "ə" may be the Cyrillic "ә". That one needs no name in a word
+ *    whose other letters are Cyrillic;
  *  - a space next to such a letter goes when the page has no gap there. pdf.js
  *    counts no width for a mark, so it sees a gap after "মূ" where the next
  *    letter follows at once. A gap that is there stays a space;
@@ -82,6 +87,8 @@ export interface NamedPage {
   guessed: { items: number[][]; drawn: number[][] };
   /** Per item of `items`: those of one right-to-left run have one number. */
   run: number[];
+  /** It has a cluster whose name is more than what looks the same as it. */
+  shaped: boolean;
 }
 
 /** A letter that the file calls a space: its box, its baseline and its line. */
@@ -396,10 +403,31 @@ function placeOver(item: TextItemLike, glyphs: readonly Glyph[]) {
 /** Shapes that read as plain Latin are not spoken for. */
 const PLAIN = /^[ -~]*$/;
 
-/** Is `text` what these shapes are, going by what they read as themselves? */
+/** {@link SHAPED} without U+0000: that is a shape of whatever script. */
+const JOINED = new RegExp(SHAPED.source.replace("\\u0000", ""), "u");
+/** Letters whose font has none for them. */
+const NAMELESS = /\0/;
+
+/** Is `drawn` a text of letters that need no name to be read? */
+const isPlainText = (drawn: string) =>
+  !NAMELESS.test(drawn) && !JOINED.test(drawn) && !PRIVATE.test(drawn);
+
+/**
+ * Is `text` what these shapes are, going by what they read as themselves?
+ * Until 2026-12-27 one without a letter was enough for any name, of any script.
+ */
 export const speaksFor = (text: string, drawn: string) =>
   !PLAIN.test(drawn) &&
-  (SHAPED.test(drawn) || PRIVATE.test(drawn) || SHAPED.test(text));
+  (JOINED.test(drawn) || JOINED.test(text) || sameDrawing(text, drawn));
+
+/** What to write for a cluster that is `drawn`, when that is not `drawn`. */
+export function spokenName(text: string | null, drawn: string): string | null {
+  if (text === null || !speaksFor(text, drawn)) return null;
+  if (JOINED.test(drawn) || JOINED.test(text)) return text;
+  // Chrome says "e" and an accent for a "\u00e9" that was typed so.
+  const name = text.normalize("NFC");
+  return name.trim() === drawn.trim() ? null : name;
+}
 
 /** A letter of a script that runs to the left. */
 const LEFTWARD = /[\p{Script=Hebrew}\p{Script=Arabic}]/u;
@@ -488,12 +516,17 @@ function nameLetters(
     if (nameless !== null) return nameless;
     const shapes = visible.map((i) => lined[i]!.str).join("");
     if (PLAIN.test(shapes) || shapes.includes("\n")) return null;
-    const text = usable(says(glyphs.length));
-    return text !== null && speaksFor(text, shapes) ? text : null;
+    return spokenName(usable(says(glyphs.length)), shapes);
   });
-  const gap = names.some((name) => name !== null)
-    ? namedGap(stretches.flatMap((s) => s.glyphs))
-    : GAP;
+  /** Per stretch: its name only looks like what its letters say. */
+  const looks = names.map(
+    (name, s) =>
+      name !== null &&
+      !JOINED.test(name) &&
+      isPlainText(groups[s]!.map((i) => lined[i]!.str).join("")),
+  );
+  const shaped = names.some((name, s) => name !== null && !looks[s]);
+  const gap = shaped ? namedGap(stretches.flatMap((s) => s.glyphs)) : GAP;
   const guessed: NamedPage["guessed"] = {
     items: drawn.map(() => []),
     drawn: drawn.map(() => []),
@@ -554,8 +587,12 @@ function nameLetters(
       });
     }
     for (const i of group) last = [...out[i]!.str.trimEnd()].pop() ?? last;
+    // An accent that is drawn apart has a width, which pdf.js takes for a
+    // space: "Tiế ng" in Georgia.
+    if (text !== null && !JOINED.test(text)) last = "\0";
   });
 
+  spellSchwas(out);
   const { order: from, run } = readOrder(out, stretches, groups);
   const same = (i: number) =>
     out[i]!.str === strOf(drawn[i]!) &&
@@ -589,8 +626,42 @@ function nameLetters(
         clusters,
         guessed: { ...guessed, items: from.map((i) => guessed.items[i]!) },
         run,
+        shaped,
       }
     : null;
+}
+
+/** Writes the Cyrillic schwas of a page, whose words may go over its items. */
+function spellSchwas(items: { str: string; hasEOL?: unknown }[]): void {
+  const line = ({ str, hasEOL }: (typeof items)[number]) =>
+    hasEOL === true ? `${str}\n` : str;
+  const text = cyrillicSchwas(items.map(line).join(""));
+  let at = 0;
+  for (const item of items) {
+    const from = at;
+    at += line(item).length;
+    item.str = text.slice(from, from + item.str.length);
+  }
+}
+
+/** A page that says nothing beside its letters, or that cannot be followed. */
+function onlySchwas(drawn: readonly TextItemLike[]): NamedPage | null {
+  const said = drawn.map((item) => ({ ...item, str: strOf(item) }));
+  spellSchwas(said);
+  const isSame = (i: number) => said[i]!.str === strOf(drawn[i]!);
+  if (said.every((_, i) => isSame(i))) return null;
+  const none = () => drawn.map((): number[] => []);
+  const from = drawn.map((_, i) => i);
+  return {
+    items: drawn.map((item, i) => (isSame(i) ? item : said[i]!)),
+    from,
+    drawn: [...drawn],
+    unsaid: [],
+    clusters: [],
+    guessed: { items: none(), drawn: none() },
+    run: from,
+    shaped: false,
+  };
 }
 
 /** `x` from the origin of a glyph on the page, with the axes of its text: ems. */
@@ -881,16 +952,18 @@ export function namedLettersReader(bytes: Uint8Array) {
     const lib = await loadPdfLib();
     doc ??= loadPdf(bytes).catch(() => null);
     const page = (await doc)?.getPages()[pageNumber - 1];
-    if (!page) return null;
+    let named: NamedPage | null = null;
     try {
-      return nameLetters(
-        lib,
-        analyzePage(lib, page, { left: PAGE_BUDGET }),
-        drawn,
-        items,
-      );
+      if (page)
+        named = nameLetters(
+          lib,
+          analyzePage(lib, page, { left: PAGE_BUDGET }),
+          drawn,
+          items,
+        );
     } catch {
-      return null;
+      // A page that this cannot follow.
     }
+    return named ?? onlySchwas(drawn);
   };
 }

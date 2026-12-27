@@ -21,6 +21,16 @@ export const PRIVATE_TEXT =
 /** One of them, whatever is beside it. */
 export const PRIVATE = /[\ue000-\uefff\uf100-\uf8ff]/u;
 
+/**
+ * A letter whose accent is drawn apart, or one that shares its drawing with
+ * another: a page with one may say beside it which it is (`./same-drawing`).
+ * An English page has none, nor has one in French or Polish from most fonts.
+ */
+const APART = /[\u0300-\u036f\u0162\u0163]/;
+/** The Latin schwa: between Cyrillic letters it is the Cyrillic one. */
+const SCHWA = /[\u0259\u018f]/;
+const CYRILLIC = /[\u0400-\u052f]/;
+
 /** What pdf.js counts no width for. */
 const SIGN = /\p{Mn}/u;
 
@@ -61,6 +71,10 @@ interface OpenPage {
  * letter has a sign over it or under it: pdf.js counts no width for those, and
  * puts spaces and line ends where the page has none.
  *
+ * A page with a letter of {@link APART} is read again too, and the parser is
+ * loaded only when a mark on it has properties, where such a name would be. One
+ * with a Latin schwa and Cyrillic letters needs no mark.
+ *
  * With `everyPage` it is loaded for all such pages: Redact, which has the
  * parser anyway, wants to know which spaces are not drawn.
  */
@@ -89,15 +103,21 @@ export function namedLettersOf(
   ): Promise<NamedPage | null> => {
     const shaped = ({ str }: TextItemLike) =>
       typeof str === "string" && (SHAPED.test(str) || PRIVATE_TEXT.test(str));
-    if (!items.some(shaped)) return null;
+    const has = (letters: RegExp) =>
+      items.some(({ str }) => typeof str === "string" && letters.test(str));
+    const isShaped = items.some(shaped);
+    const schwa = has(SCHWA) && has(CYRILLIC);
+    if (!isShaped && !schwa && !has(APART)) return null;
     const { items: marked } = await page.getTextContent({
       includeMarkedContent: true,
     });
     const isMark = (item: unknown) =>
       typeof (item as { type?: unknown }).type === "string";
-    const signs = ({ str }: TextItemLike) =>
-      typeof str === "string" && SIGN.test(str);
-    if (!everyPage && !marked.some(isMark) && !items.some(signs)) return null;
+    const isNaming = (item: unknown) =>
+      (item as { type?: unknown }).type === "beginMarkedContentProps";
+    if (isShaped) {
+      if (!everyPage && !marked.some(isMark) && !has(SIGN)) return null;
+    } else if (!schwa && !marked.some(isNaming)) return null;
     reader ??= loadPart().then(async (m) => {
       await m.loadNamedLettersParts();
       return m.namedLettersReader(bytes);

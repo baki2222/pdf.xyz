@@ -2,7 +2,7 @@
 // (page.pdf) in free fonts that node_modules already has.
 //
 // Run from the repository root, for all of them or for those named:
-//   node src/tests/fixtures/named-letters/make.mjs [bengali] [hindi] [hebrew]
+//   node src/tests/fixtures/named-letters/make.mjs [bengali] [hindi] [hebrew] [accents]
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,6 +15,10 @@ const FONTS = {
     "@expo-google-fonts/noto-sans-bengali/400Regular/NotoSansBengali_400Regular.ttf",
   hindi: "@expo-google-fonts/noto-sans/400Regular/NotoSans_400Regular.ttf",
   hebrew: "pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf",
+  // It has "\u00ea" and an accent, and no "\u1ebf": the two are drawn apart. And
+  // no bold, so Chromium makes one.
+  accents:
+    "@expo-google-fonts/noto-sans-bengali/400Regular/NotoSansBengali_400Regular.ttf",
 };
 const only = process.argv.slice(2);
 const browser = await chromium.launch();
