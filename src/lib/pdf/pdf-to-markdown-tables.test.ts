@@ -1,5 +1,9 @@
+// @native-canvas
 import { describe, expect, it } from "vitest";
+import { INDIC_LINES, indicFile, type IndicFile } from "@/tests/indic-lines";
+import { legacyReader } from "@/tests/redact-page";
 import { isMarkerList, tablesOfPage } from "./pdf-to-markdown-tables";
+import { extractPdfTextItems } from "./text";
 
 const table = (...rows: string[][]) => ({ rows });
 
@@ -86,4 +90,53 @@ describe("a word in two parts, with a letter that was called a space between", (
     const row = ["নাম", "মোট"];
     expect(rows(items)).toEqual([[row, row, row]]);
   });
+
+  it("and a letter without a width goes with the piece beside it", () => {
+    const items = [700, 680, 660].flatMap((y) => [
+      item("ক", 50, 9, y),
+      item("ো", 59, 0, y),
+      item("ন", 200, 0, y),
+      item("মোট", 350, 20, y),
+    ]);
+    const row = ["কো", "ন", "মোট"];
+    expect(rows(items)).toEqual([[row, row, row]]);
+  });
+
+  it("nor to a column on its left that is drawn after it", () => {
+    const items = [700, 680, 660].flatMap((y) => [
+      item("মোট", 350, 20, y),
+      item("", 370, 9, y),
+      item("কোন", 50, 20, y),
+      item("নাম", 200, 20, y),
+    ]);
+    const row = ["কোন", "নাম", "মোট"];
+    expect(rows(items)).toEqual([[row, row, row]]);
+  });
+
+  const tablesIn = async (name: IndicFile) => {
+    const { pages } = await extractPdfTextItems(indicFile(name), legacyReader);
+    return tablesOfPage(pages[0]!.named?.items ?? pages[0]!.drawn, 1);
+  };
+
+  it("a word that is drawn in three parts from right to left is in its order", async () => {
+    const cells = (await tablesIn("word-kannada-names")).flatMap((t) =>
+      t.rows.flat(),
+    );
+    expect(cells).toContain("ವಿದ್ಯಾರ್ಥಿಗಳು");
+  });
+
+  it("lines of Telugu are no table", async () => {
+    expect(await tablesIn("word-telugu")).toEqual([]);
+  });
+
+  it.each(["word-table-hindi", "word-table-sinhala"] as const)(
+    "%s: a table from Word has its words in its cells",
+    async (name) => {
+      const [table, ...more] = await tablesIn(name);
+      expect(more).toEqual([]);
+      expect(table!.rows).toEqual(
+        INDIC_LINES[name].map((line) => line.split(" ")),
+      );
+    },
+  );
 });

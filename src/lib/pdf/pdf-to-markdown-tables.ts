@@ -65,31 +65,102 @@ export function wordsOfItem(item: TextItemLike): PositionedTextItem[] {
   return words;
 }
 
+/** Nearer than this to the end of a piece, in ems, is at its end. */
+const AT_END = 0.1;
+/** A letter is no wider than this, in ems, and a gap between columns is. */
+const WIDEST = 1.5;
+
+interface Placed {
+  line: number;
+  from: number;
+  to: number;
+  em: number;
+}
+
+/** Where a level item is on its line, or null. */
+function placedAt({
+  transform: t,
+  width,
+  height,
+}: TextItemLike): Placed | null {
+  if (!Array.isArray(t) || t[1] !== 0 || t[2] !== 0) return null;
+  const from = Number(t[4]);
+  return {
+    line: Number(t[5]),
+    from,
+    to: from + (Number(width) || 0),
+    em: Number(height) || Math.abs(Number(t[3])),
+  };
+}
+
 /**
  * The items of a page with each word in one piece. Where `./named-letters`
  * takes out a "space" that is a letter, an item without text but with a width
  * stands between two parts of a word: to the detector that was a wide gap, and
  * two lines of Bengali from Word were a table with half a word in each column.
+ *
+ * pdf.js gives the gap between two columns in the same way, and may give it
+ * after the first letter of the next cell: "ज्ञ", the gap, "ान". So such an item
+ * joins two parts only from the end of the one to the start of the other. And a
+ * letter that pdf.js counts no width for goes with the piece beside it, or gets
+ * a width by estimate: the detector leaves out what has none.
  */
 function inOnePiece(items: readonly TextItemLike[]): TextItemLike[] {
-  const lineOf = ({ transform }: TextItemLike) =>
-    Array.isArray(transform) ? transform[5] : null;
-  const out: TextItemLike[] = [];
-  let open = false;
-  for (const item of items) {
-    const last = out.at(-1);
-    const beside = last !== undefined && lineOf(last) === lineOf(item);
-    const bridge = item.str === "" && Number(item.width) > 0;
-    if (beside && (bridge || open))
-      out[out.length - 1] = {
-        ...last,
-        str: `${last.str ?? ""}${item.str ?? ""}`,
-        width: Number(last.width) + Number(item.width),
-      };
-    else out.push(item);
-    open = bridge;
+  interface Piece extends Placed {
+    item: TextItemLike;
+    str: string;
+    /** Its last part has no width of its own: nothing says where that ends. */
+    open: boolean;
+    /** Was it put together, or has it such a part? */
+    changed: boolean;
   }
-  return out;
+  const out: (TextItemLike | Piece)[] = [];
+  let last: Piece | null = null;
+  /** Is there an item without text after the last piece, and from its end? */
+  let letter: "from its end" | "elsewhere" | null = null;
+  for (const item of items) {
+    const at = placedAt(item);
+    const str = typeof item.str === "string" ? item.str : "";
+    if (!at) {
+      out.push(item);
+      last = letter = null;
+      continue;
+    }
+    const near = (x: number) => Math.abs(at.from - x) < AT_END * at.em;
+    const wide = at.to - at.from;
+    if (str === "") {
+      if (last?.line === at.line && wide > 0)
+        letter = near(last.to) ? "from its end" : (letter ?? "elsewhere");
+      continue;
+    }
+    const isSame: boolean =
+      last?.line === at.line &&
+      !/\s$/u.test(last.str) &&
+      !/^\s/u.test(str) &&
+      at.from > last.from - WIDEST * at.em &&
+      (letter === "from its end" ||
+        (letter !== null && last.open) ||
+        (last.open && at.from < last.to + WIDEST * at.em) ||
+        ((wide === 0 || last.changed) && near(last.to)));
+    if (last && isSame) {
+      // A space before a letter without a width is not in its place.
+      last.str = `${last.from === last.to ? last.str.trimStart() : last.str}${str}`;
+      last.to = Math.max(last.to, at.to);
+      last.open = wide === 0;
+      last.changed = true;
+    } else {
+      last = { ...at, item, str, open: wide === 0, changed: wide === 0 };
+      out.push(last);
+    }
+    letter = null;
+  }
+  return out.map((piece) => {
+    if (!("item" in piece)) return piece;
+    const { item, str, from, to, em, changed } = piece as Piece;
+    if (!changed) return item;
+    const some = to > from ? to - from : [...str.trim()].length * em * 0.5;
+    return { ...item, str, width: some };
+  });
 }
 
 /** The tables the detector finds on one page, with where they sit. */
