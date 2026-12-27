@@ -65,6 +65,33 @@ export function wordsOfItem(item: TextItemLike): PositionedTextItem[] {
   return words;
 }
 
+/**
+ * The items of a page with each word in one piece. Where `./named-letters`
+ * takes out a "space" that is a letter, an item without text but with a width
+ * stands between two parts of a word: to the detector that was a wide gap, and
+ * two lines of Bengali from Word were a table with half a word in each column.
+ */
+function inOnePiece(items: readonly TextItemLike[]): TextItemLike[] {
+  const lineOf = ({ transform }: TextItemLike) =>
+    Array.isArray(transform) ? transform[5] : null;
+  const out: TextItemLike[] = [];
+  let open = false;
+  for (const item of items) {
+    const last = out.at(-1);
+    const beside = last !== undefined && lineOf(last) === lineOf(item);
+    const bridge = item.str === "" && Number(item.width) > 0;
+    if (beside && (bridge || open))
+      out[out.length - 1] = {
+        ...last,
+        str: `${last.str ?? ""}${item.str ?? ""}`,
+        width: Number(last.width) + Number(item.width),
+      };
+    else out.push(item);
+    open = bridge;
+  }
+  return out;
+}
+
 /** The tables the detector finds on one page, with where they sit. */
 export function tablesOfPage(
   items: readonly TextItemLike[],
@@ -75,7 +102,7 @@ export function tablesOfPage(
     // The detector reads only the words' boxes, never the page's size.
     width: 0,
     height: 0,
-    items: items.flatMap(wordsOfItem),
+    items: inOnePiece(items).flatMap(wordsOfItem),
   })
     .map(({ rows, top, bottom }) => ({ rows, top, bottom }))
     .filter((table) => !isMarkerList(table));

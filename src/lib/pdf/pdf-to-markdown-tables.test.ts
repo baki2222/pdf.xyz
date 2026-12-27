@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isMarkerList } from "./pdf-to-markdown-tables";
+import { isMarkerList, tablesOfPage } from "./pdf-to-markdown-tables";
 
 const table = (...rows: string[][]) => ({ rows });
 
@@ -44,5 +44,46 @@ describe("isMarkerList: a list the detector read as two columns", () => {
     expect(isMarkerList(table(["•", "x"], ["Total", "9"]))).toBe(false);
     // An empty first column is not a list either (nothing marks an item).
     expect(isMarkerList(table(["", "a"], ["", "b"]))).toBe(false);
+  });
+});
+
+/** Three columns on three lines; the first cell is one word in two parts. */
+describe("a word in two parts, with a letter that was called a space between", () => {
+  const item = (str: string, x: number, width: number, y: number) => ({
+    str,
+    width,
+    height: str ? 10 : 0,
+    transform: [10, 0, 0, 10, x, y],
+  });
+  const page = (bridge: string) =>
+    [700, 680, 660].flatMap((y) => [
+      item("ক", 50, 5, y),
+      item(bridge, 55, 14, y),
+      item("োন", 69, 10, y),
+      item("নাম", 200, 20, y),
+      item("মোট", 350, 20, y),
+      // The end of the line, which has no width in pdf.js.
+      item("", 50, 0, y - 20),
+    ]);
+  const rows = (items: ReturnType<typeof page>) =>
+    tablesOfPage(items, 1).map((table) => table.rows);
+
+  it("is one word in one cell", () => {
+    const row = ["কোন", "নাম", "মোট"];
+    expect(rows(page(""))).toEqual([[row, row, row]]);
+  });
+
+  it("but a space is a space", () => {
+    expect(rows(page(" "))[0]![0]!.join("|")).not.toContain("কোন");
+  });
+
+  it("and the last letter of a line is not joined to the next line", () => {
+    const items = [700, 680, 660].flatMap((y) => [
+      item("নাম", 50, 20, y),
+      item("মোট", 200, 20, y),
+      item("", 220, 5, y),
+    ]);
+    const row = ["নাম", "মোট"];
+    expect(rows(items)).toEqual([[row, row, row]]);
   });
 });
