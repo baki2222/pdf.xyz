@@ -55,6 +55,8 @@ for (const [name, word, count] of [
   ["word-bengali", "কোন", 1],
   ["word-bengali", "শোক", 1],
   ["writer-bengali", "গাছগুলো", 3],
+  ["word-telugu-names", "లక్ష్మి", 1],
+  ["word-brackets", "(কোন)", 1],
 ] as const)
   test(`Redact PDF: ${word} is found in ${name}`, async ({ page }) => {
     await open(page, "redact-pdf", name);

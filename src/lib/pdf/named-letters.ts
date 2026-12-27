@@ -10,6 +10,7 @@ import {
   type StreamAnalysis,
 } from "./editor/page-content";
 import {
+  baseOf,
   calledSpaces,
   drawnSpaces,
   INDIC,
@@ -17,6 +18,7 @@ import {
   level,
   type DrawnSpaces,
   type Glyph,
+  type OnLine,
 } from "./drawn-spaces";
 import { stretchesOf, usable, type Stretch } from "./marked-stretches";
 import { PRIVATE, SHAPED } from "./shaped-text";
@@ -65,7 +67,7 @@ export interface NamedPage {
    */
   drawn: TextItemLike[];
   /** Where a letter stands that the file calls a space. */
-  unsaid: Box[];
+  unsaid: UnsaidLetter[];
   /** The clusters that got their text from the file. */
   clusters: NamedCluster[];
   /**
@@ -78,11 +80,19 @@ export interface NamedPage {
   run: number[];
 }
 
-export interface NamedCluster {
+/** A letter that the file calls a space: its box, its baseline and its line. */
+export interface UnsaidLetter {
+  box: Box;
+  base: Box;
+  line: OnLine;
+}
+
+/** Its box is that of every shape of it, in the page's space. */
+export interface NamedCluster extends Box {
   /** Its items, by their place in `drawn`. */
   drawn: number[];
-  /** Every shape of it, in the page's space. */
-  box: Box;
+  /** The baseline of its shapes. */
+  base: Box;
   /** Its last shape has no width: its ink hangs over what follows. */
   hangs: boolean;
   /** Its name is more than one word: which part is where, nothing says. */
@@ -237,7 +247,9 @@ function spaceBefore(
   const on = (x: number) => line.from + x * em;
   if (start > end && spaces.between(on(end), { ...line, from: on(start) }))
     return "drawn";
-  return start - end >= gap ? "gap" : "nothing";
+  // The "(" of "(কোন)" stands 0.108 before its word.
+  const least = word[0] && spaces.isInk(word[0]) ? Math.max(gap, NARROW) : gap;
+  return start - end >= least ? "gap" : "nothing";
 }
 
 /**
@@ -339,8 +351,7 @@ function spacesOf(piece: Piece): { all: Spaced[]; kept: Spaced[] } {
   return { all: said(() => true), kept: said((is) => is !== "nothing") };
 }
 
-function boxOver(glyphs: readonly Glyph[]): Box {
-  const boxes = glyphs.map((g) => g.glyph.box);
+function boxOver(boxes: readonly Box[]): Box {
   return {
     x0: Math.min(...boxes.map((b) => b.x0)),
     y0: Math.min(...boxes.map((b) => b.y0)),
@@ -532,8 +543,9 @@ function nameLetters(
       const inked = glyphs.filter((g) => !isCalledSpace(g));
       clusters.push({
         drawn: visible,
-        box: boxOver(inked),
-        hangs: inked[inked.length - 1]?.glyph.tx === 0,
+        ...boxOver(inked.map((g) => g.glyph.box)),
+        base: boxOver(inked.map((g) => baseOf(g.show, g.glyph))),
+        hangs: inked.at(-1)?.glyph.tx === 0,
         ...(/\s/u.test(word) ? { wide: true as const } : {}),
       });
     }
@@ -551,7 +563,13 @@ function nameLetters(
   );
   const unsaid = stretches.flatMap(({ glyphs }, s) =>
     names[s] === null
-      ? glyphs.filter((g) => letters.has(g.glyph)).map((g) => g.glyph.box)
+      ? glyphs
+          .filter((g) => letters.has(g.glyph))
+          .map((g) => ({
+            box: g.glyph.box,
+            base: baseOf(g.show, g.glyph),
+            line: spaces.onLine(g),
+          }))
       : [],
   );
   const changed =

@@ -1,5 +1,8 @@
 import {
+  apply,
+  boxOf,
   mul,
+  type Box,
   type Mat,
   type ShownGlyph,
   type TextShow,
@@ -54,11 +57,41 @@ export interface OnLine {
 
 /** Are two glyphs on one line? */
 export const level = (a: OnLine, b: OnLine) =>
-  a.turn === b.turn && Math.abs(a.off - b.off) < LEVEL * b.em;
+  // A direction of half a degree may be rounded up for one and down for the other.
+  [0, 1, 359].includes(Math.abs(a.turn - b.turn)) &&
+  Math.abs(a.off - b.off) < LEVEL * b.em;
+
+/** From where a glyph is drawn to where it ends, as the box of that line. */
+export function baseOf(
+  { ctm }: Pick<TextShow, "ctm">,
+  { tm, tx }: Pick<ShownGlyph, "tm" | "tx">,
+): Box {
+  const m = mul(tm, ctm);
+  return boxOf([apply(m, 0, 0), apply(m, tx, 0)]);
+}
+
+/** A piece of baseline on a line that goes the way of `transform`. */
+export function lineAlong([a, b, c, d]: Mat, { x0, y0, x1, y1 }: Box): OnLine {
+  const along = Math.hypot(a, b) || 1;
+  const at = (x: number, y: number) => (x * a + y * b) / along;
+  const first = [a < 0 ? x1 : x0, b < 0 ? y1 : y0] as const;
+  return {
+    turn: turnOf(a, b),
+    off: (first[1] * a - first[0] * b) / along,
+    from: at(...first),
+    to: at(a < 0 ? x0 : x1, b < 0 ? y0 : y1),
+    em: Math.hypot(c, d),
+  };
+}
+
+const turnOf = (a: number, b: number) =>
+  (Math.round((Math.atan2(b, a) * 180) / Math.PI) + 360) % 360;
 
 export interface DrawnSpaces {
   /** Is `g` a space? A letter that is only named so is none. */
   isSpace(g: Glyph): boolean;
+  /** Is `g` the ink of a bracket or a quote that is a blank by itself? */
+  isInk(g: Glyph): boolean;
   /**
    * How far `g` goes from where it is drawn, in text space. Letter spacing that
    * pulls the next glyph back does not make this one narrower.
@@ -70,6 +103,16 @@ export interface DrawnSpaces {
   /** Is there an Indic letter on the page at all? */
   indic: boolean;
 }
+
+/**
+ * Is `g` the ink of the mark before it? Before an Indic word Word writes "(" as
+ * two glyphs: a blank one that has its name, and its shape, called a space.
+ */
+const inkOf = (mark: Glyph, g: Glyph) =>
+  /^\p{P}$/u.test(mark.glyph.unicode) &&
+  mark.show.font === g.show.font &&
+  !!mark.show.font?.drawsNothing(mark.glyph.code) &&
+  !mark.show.font.drawsNothing(g.glyph.code);
 
 const rowOf = (turn: number, off: number) => `${turn} ${off}`;
 
@@ -86,9 +129,8 @@ export function drawnSpaces(all: readonly Glyph[]): DrawnSpaces {
     const [a, b, c, d, e, f]: Mat = mul(g.glyph.tm, g.show.ctm);
     const along = Math.hypot(a, b) || 1;
     const from = (e * a + f * b) / along;
-    const degrees = Math.round((Math.atan2(b, a) * 180) / Math.PI);
     return {
-      turn: (degrees + 360) % 360,
+      turn: turnOf(a, b),
       off: (f * a - e * b) / along,
       from,
       to: from + endOf(g) * along,
@@ -98,6 +140,7 @@ export function drawnSpaces(all: readonly Glyph[]): DrawnSpaces {
   if (!indic)
     return {
       isSpace: isCalledSpace,
+      isInk: () => false,
       endOf,
       onLine,
       between: () => false,
@@ -118,12 +161,17 @@ export function drawnSpaces(all: readonly Glyph[]): DrawnSpaces {
     space: string | null;
   }
   const rows = new Map<string, Placed[]>();
+  /** Shapes that are the ink of a bracket or a quote: see {@link inkOf}. */
+  const inks = new Set<string>();
+  let before: Glyph | undefined;
   for (const g of all) {
     const place = {
       ...onLine(g),
       g,
       space: isCalledSpace(g) ? shapeOf(g) : null,
     };
+    if (place.space && before && inkOf(before, g)) inks.add(place.space);
+    before = g;
     const key = rowOf(place.turn, Math.round(place.off));
     const row = rows.get(key);
     if (row) row.push(place);
@@ -154,7 +202,8 @@ export function drawnSpaces(all: readonly Glyph[]): DrawnSpaces {
   for (const row of rows.values()) {
     row.sort((p, q) => p.from - q.from);
     row.forEach(({ space }, i) => {
-      if (space && !real.has(space) && isReal(row, i)) real.add(space);
+      if (space && !real.has(space) && !inks.has(space) && isReal(row, i))
+        real.add(space);
     });
   }
 
@@ -171,6 +220,7 @@ export function drawnSpaces(all: readonly Glyph[]): DrawnSpaces {
   }
   return {
     isSpace: (g) => isCalledSpace(g) && real.has(shapeOf(g)),
+    isInk: (g) => isCalledSpace(g) && inks.has(shapeOf(g)),
     endOf,
     onLine,
     between(end, next) {

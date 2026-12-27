@@ -29,6 +29,12 @@ What they are for:
 - `writer-bengali` has shapes that no table gives a letter.
 - `word-reph` and `chrome-reph` have the sign over a letter that is written
   before it.
+- `*-telugu-names` and `word-kannada-names` have words whose last shapes have no
+  width and hang over the end of the word, by up to 0.6 em.
+- `word-brackets` has brackets and quotes beside Bengali: Word writes each as a
+  blank glyph with its name and a second one, called a space, with its shape.
+- `word-table-*` are tables. In the Hindi one pdf.js reads the gap between two
+  columns after the first letter of the next cell.
 - `*-south` hold one line each in Telugu, Kannada, Malayalam, Gujarati and
   Punjabi. With them there is a file for every program and language that the
   pages name (`src/lib/tools/joined-scripts-copy.test.ts`).

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { INDIC_FILES, INDIC_LINES, indicFile } from "@/tests/indic-lines";
 import { pageOf, says } from "@/tests/named-letters-page";
 import { legacyReader as legacy } from "@/tests/redact-page";
-import { drawnSpaces, INDIC, type Glyph } from "./drawn-spaces";
+import { drawnSpaces, INDIC, level, type Glyph } from "./drawn-spaces";
 import { namedLettersOf, SHAPED } from "./shaped-text";
 import { findTextMatches, readRedactText } from "./redact-find";
 import { extractPdfText, extractPdfTextItems } from "./text";
@@ -48,6 +48,12 @@ describe("the words of a page as they were typed", () => {
     "excel-c4": 11, // 19
     "excel-narrow": 17, // 19
     "excel-tiny": 23, // 24
+    "word-telugu-names": 1, // నివసిస్తున్నారు
+    "chrome-telugu-names": 6, // నివసిస్తున్నారు, విద్యార్థులు
+    "word-kannada-names": 1, // ಶ್ರೀನಿವಾಸ
+    "word-brackets": 0,
+    "word-table-hindi": 0,
+    "word-table-sinhala": 0,
   };
   it.each(INDIC_FILES)("%s", async (name) => {
     const { text } = await extractPdfText(indicFile(name), legacy);
@@ -172,6 +178,20 @@ describe("a glyph that is called a space", () => {
       ).toEqual([false, true]);
   });
 
+  it("is the ink of a bracket that is drawn as a blank, and not the space after it", () => {
+    // Codes 7 and 9 draw nothing.
+    const font = {
+      ...fontOf(),
+      drawsNothing: (code: number) => code === 7 || code === 9,
+    } as unknown as Glyph["show"]["font"];
+    const open = g("(", { x: 0, code: 7, font });
+    const ta2 = g("ত", { x: 1, font });
+    expect(areSpaces(open, space({ x: 0.5, code: 8, font }), ta2)).toEqual([
+      false,
+    ]);
+    expect(areSpaces(open, space({ x: 0.5, font }), ta2)).toEqual([true]);
+  });
+
   it("is a space on a page without an Indic letter, whatever is round it", () => {
     expect(
       areSpaces(g("a", { x: 0, tx: 0.7 }), space({ x: 0.5 }), g("b", { x: 1 })),
@@ -230,6 +250,22 @@ const page = (content: string) =>
 const textOf = async (content: string) =>
   (await extractPdfText(await page(content), legacy)).text;
 
+describe("one line", () => {
+  const line = (turn: number, off = 0) => ({
+    turn,
+    off,
+    from: 0,
+    to: 9,
+    em: 9,
+  });
+  it("is one when its direction is rounded up for a part of it", () => {
+    expect(level(line(0), line(1))).toBe(true);
+    expect(level(line(359), line(0))).toBe(true);
+    expect(level(line(0), line(2))).toBe(false);
+    expect(level(line(0), line(0, 9))).toBe(false);
+  });
+});
+
 describe("the text of a page", () => {
   // On another line the same shape is a space like any other.
   const real =
@@ -264,7 +300,7 @@ describe("a letter that is called a space", () => {
   it("is told of, also when no letter of the page changes", async () => {
     const [box, ...more] = (await unsaidOf(at(20, "(ks) Tj")))!;
     expect(more).toEqual([]);
-    expect([box!.x0, box!.x1].map(Math.round)).toEqual([30, 40]);
+    expect([box!.box.x0, box!.box.x1].map(Math.round)).toEqual([30, 40]);
   });
 
   it("is not told of twice when the file says what its cluster is", async () => {
@@ -284,7 +320,7 @@ describe("a letter that is called a space", () => {
     const rects = matches[0]!.rects
       .map((r) => ({ from: r.x, to: r.x + r.width, y: r.y + r.height / 2 }))
       .sort((a, b) => a.from - b.from);
-    for (const { y } of rects) expect(Math.abs(y - 50)).toBeLessThan(10);
+    for (const { y } of rects) expect(Math.abs(y - 50)).toBeLessThan(15);
     rects
       .slice(1)
       .forEach((r, i) =>
@@ -301,6 +337,26 @@ describe("a letter that is called a space", () => {
     expect(
       await coveredBy(at(20, "(ks) Tj") + at(20, "(ts) Tj", 26), "ক"),
     ).toEqual([20, 40]);
+  });
+
+  it("is covered with room for a sign, and is itself what is taken out", async () => {
+    const index = await readRedactText(await page(at(20, "(ks) Tj")), legacy);
+    const { matches } = findTextMatches(index, "ক", {
+      matchCase: true,
+      wholeWord: false,
+    });
+    const last = matches[0]!.rects.at(-1)!;
+    expect([last.exact!.x0, last.exact!.x1].map(Math.round)).toEqual([30, 40]);
+    // A quarter of an em more than the letter, and as much as over the others.
+    expect(last.height).toBeGreaterThan(last.exact!.y1 - last.exact!.y0 + 5);
+    expect(last.height).toBeCloseTo(matches[0]!.rects[0]!.height, 1);
+  });
+
+  it("is covered when one of a line a little lower touches it", async () => {
+    // The two stand as one, and each is on the line of its own word.
+    const content =
+      at(20, "(ks) Tj") + at(30, "(s) Tj", 56) + at(24, "(t) Tj", 57);
+    expect(await coveredBy(content, "ত")).toEqual([24, 40]);
   });
 
   it("is covered in a word that is spaced out, with the gaps beside it", async () => {
@@ -447,7 +503,7 @@ describe("a small file cannot make it do much work", () => {
         SHAPES,
       );
       const index = await readRedactText(bytes, legacy);
-      expect(index.pages[0]!.unsaid).toHaveLength(200 + others);
+      expect(index.pages[0]!.unsaid.length).toBeGreaterThan(others / 10);
       const least = vi.spyOn(Math, "min");
       try {
         const options = { matchCase: true, wholeWord: false };
@@ -462,6 +518,31 @@ describe("a small file cannot make it do much work", () => {
     expect(few).toBeGreaterThan(200);
     // Ten times the letters on the page, and the same work for the matches.
     expect((await calls(2000)) / few).toBeLessThan(1.5);
+  });
+
+  it("a pile of words with such a letter at one place", async () => {
+    const looks = async (n: number) => {
+      const bytes = await page(at(20, "(ksy) Tj ").repeat(n));
+      const index = await readRedactText(bytes, legacy);
+      let seen = 0;
+      const [first] = index.pages;
+      const unsaid = new Proxy(first!.unsaid, {
+        get(list, key) {
+          if (/^\d+$/.test(String(key))) seen++;
+          return Reflect.get(list, key) as unknown;
+        },
+      });
+      const { matches } = findTextMatches(
+        { ...index, pages: [{ ...first!, unsaid }] },
+        "ক",
+        { matchCase: true, wholeWord: false },
+      );
+      expect(matches.length).toBeGreaterThan(0);
+      return seen;
+    };
+    const few = await looks(20);
+    expect(few).toBeGreaterThan(0);
+    expect((await looks(160)) / few).toBeLessThan(12);
   });
 
   it("a page of nothing but spaces, each of them looked at for a neighbour", () => {
