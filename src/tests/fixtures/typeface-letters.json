@@ -1,0 +1,111 @@
+{
+  "_about": [
+    "The letters the typefaces of Windows 11 and Office have, read on 2026-12-27 from the font files on one computer: the character map (cmap) of every cut of a family, and of those only what all its cuts have.",
+    "'upright' is regular and bold; 'italic' is given only where the italic cuts differ. Hexadecimal code points, in these blocks alone: marks, Greek, Cyrillic, Hebrew, Arabic and their presentation forms.",
+    "Held against src/lib/workers/pdf-office-export/typeface-letters.ts by typeface-letters.test.ts."
+  ],
+  "families": {
+    "Arial": {
+      "upright": "b5 2bc 300-377 37a-37f 384-38a 38c 38e-3a1 3a3-52f 591-5c7 5d0-5ea 5ef-5f4 600-6ff 750-77f 8a0-8b4 8b6-8bd 8d4-8ff 1f00-1f15 1f18-1f1d 1f20-1f45 1f48-1f4d 1f50-1f57 1f59 1f5b 1f5d 1f5f-1f7d 1f80-1fb4 1fb6-1fc4 1fc6-1fd3 1fd6-1fdb 1fdd-1fef 1ff2-1ff4 1ff6-1ffe 2126 fb1d-fb36 fb38-fb3c fb3e fb40-fb41 fb43-fb44 fb46-fbc1 fbd3-fbff fc5e-fc63 fcf2-fcf4 fd3c-fd3f fdf2 fdf4 fdfa-fdfd fe70-fe74 fe76-fefc",
+      "italic": "b5 2bc 300-377 37a-37f 384-38a 38c 38e-3a1 3a3-52f 591-5c7 5d0-5ea 5ef-5f4 1f00-1f15 1f18-1f1d 1f20-1f45 1f48-1f4d 1f50-1f57 1f59 1f5b 1f5d 1f5f-1f7d 1f80-1fb4 1fb6-1fc4 1fc6-1fd3 1fd6-1fdb 1fdd-1fef 1ff2-1ff4 1ff6-1ffe 2126 fb1d-fb36 fb38-fb3c fb3e fb40-fb41 fb43-fb44 fb46-fb4f"
+    },
+    "Arial Black": {
+      "upright": "b5 37e 384-38a 38c 38e-3a1 3a3-3ce 401-40c 40e-44f 451-45c 45e-45f 490-491 2126"
+    },
+    "Arial Narrow": {
+      "upright": "b5 37e 384-38a 38c 38e-3a1 3a3-3ce 401-40c 40e-44f 451-45c 45e-45f 490-491 2126"
+    },
+    "Aptos": {
+      "upright": "b5 300-304 306-30c 312 31b 323 326-328 335-336 345 370-377 37a-37f 384-38a 38c 38e-3a1 3a3-4ff 51a-51d 524-525 60b 2126 fdfc"
+    },
+    "Aptos Narrow": {
+      "upright": "b5 300-304 306-30c 312 31b 323 326-328 335-336 345 370-377 37a-37f 384-38a 38c 38e-3a1 3a3-4ff 51a-51d 524-525 60b 2126 fdfc"
+    },
+    "Bahnschrift": {
+      "upright": "b5 2bc 300-304 306-30c 31b 323 326-328 335 345 370-377 37a-37f 384-38a 38c 38e-3a1 3a3-4ff 51a-51d 524-525"
+    },
+    "Book Antiqua": {
+      "upright": "b5 37e 384-38a 38c 38e-3a1 3a3-3ce 401-40c 40e-44f 451-45c 45e-45f 490-491 2126"
+    },
+    "Bookman Old Style": {
+      "upright": "b5 37e 384-38a 38c 38e-3a1 3a3-3ce 401-40c 40e-44f 451-45c 45e-45f 490-491 2126"
+    },
+    "Calibri": {
+      "upright": "b5 2bc 300-377 37a-37f 384-38a 38c 38e-3a1 3a3-52f 591-5c7 5d0-5ea 5ef-5f4 600-61c 61e-6ff 750-77f 8a0-8b4 8b6-8bd 8d4-8ff 1f00-1f15 1f18-1f1d 1f20-1f45 1f48-1f4d 1f50-1f57 1f59 1f5b 1f5d 1f5f-1f7d 1f80-1fb4 1fb6-1fc4 1fc6-1fd3 1fd6-1fdb 1fdd-1fef 1ff2-1ff4 1ff6-1ffe 2126 fb1d-fb36 fb38-fb3c fb3e fb40-fb41 fb43-fb44 fb46-fbc1 fbd3-fbff fc5e-fc63 fcf2-fcf4 fd3c-fd3f fdf2 fdf4 fdfa-fdfd fe70-fe74 fe76-fe81 fe83-fefc",
+      "italic": "b5 2bc 300-377 37a-37f 384-38a 38c 38e-3a1 3a3-52f 591-5c7 5d0-5ea 5ef-5f4 61c 1f00-1f15 1f18-1f1d 1f20-1f45 1f48-1f4d 1f50-1f57 1f59 1f5b 1f5d 1f5f-1f7d 1f80-1fb4 1fb6-1fc4 1fc6-1fd3 1fd6-1fdb 1fdd-1fef 1ff2-1ff4 1ff6-1ffe 2126 fb1d-fb36 fb38-fb3c fb3e fb40-fb41 fb43-fb44 fb46-fb4f"
+    },
+    "Calibri Light": {
+      "upright": "b5 2bc 300-377 37a-37f 384-38a 38c 38e-3a1 3a3-52f 591-5c7 5d0-5ea 5ef-5f4 600-61c 61e-6ff 750-77f 8a0-8b4 8b6-8bd 8d4-8ff 1f00-1f15 1f18-1f1d 1f20-1f45 1f48-1f4d 1f50-1f57 1f59 1f5b 1f5d 1f5f-1f7d 1f80-1fb4 1fb6-1fc4 1fc6-1fd3 1fd6-1fdb 1fdd-1fef 1ff2-1ff4 1ff6-1ffe 2126 fb1d-fb36 fb38-fb3c fb3e fb40-fb41 fb43-fb44 fb46-fbc1 fbd3-fbff fc5e-fc63 fcf2-fcf4 fd3c-fd3f fdf2 fdf4 fdfa-fdfd fe70-fe74 fe76-fe80 fe83-fefc",
+      "italic": "b5 2bc 300-377 37a-37f 384-38a 38c 38e-3a1 3a3-52f 591-5c7 5d0-5ea 5ef-5f4 61c 1f00-1f15 1f18-1f1d 1f20-1f45 1f48-1f4d 1f50-1f57 1f59 1f5b 1f5d 1f5f-1f7d 1f80-1fb4 1fb6-1fc4 1fc6-1fd3 1fd6-1fdb 1fdd-1fef 1ff2-1ff4 1ff6-1ffe 2126 fb1d-fb36 fb38-fb3c fb3e fb40-fb41 fb43-fb44 fb46-fb4f"
+    },
+    "Cambria": {
+      "upright": "b5 2bc 300-377 37a-37f 384-38a 38c 38e-3a1 3a3-52f 1f00-1f15 1f18-1f1d 1f20-1f45 1f48-1f4d 1f50-1f57 1f59 1f5b 1f5d 1f5f-1f7d 1f80-1fb4 1fb6-1fc4 1fc6-1fd3 1fd6-1fdb 1fdd-1fef 1ff2-1ff4 1ff6-1ffe 2126"
+    },
+    "Candara": {
+      "upright": "b5 2bc 300-304 306-30c 312 315 323 326-328 344 374-375 37e 384-38a 38c 38e-3a1 3a3-3ce 3de-3e1 3f0-3f1 400-45f 462-463 472-475 490-493 496-497 49a-49b 4b0-4b3 4b6-4b7 51a-51d 60b 2126 fdfc"
+    },
+    "Century": {
+      "upright": "b5 37e 384-38a 38c 38e-3a1 3a3-3ce 401-40c 40e-44f 451-45c 45e-45f 490-491 2126"
+    },
+    "Century Gothic": {
+      "upright": "b5 37e 384-38a 38c 38e-3a1 3a3-3ce 401-40c 40e-44f 451-45c 45e-45f 490-491 2126"
+    },
+    "Comic Sans MS": {
+      "upright": "b5 37e 384-38a 38c 38e-3a1 3a3-3ce 401-40c 40e-44f 451-45c 45e-45f 490-491 2126"
+    },
+    "Consolas": {
+      "upright": "b5 2bc 300-377 37a-37f 384-38a 38c 38e-3a1 3a3-52f 1f00-1f15 1f18-1f1d 1f20-1f45 1f48-1f4d 1f50-1f57 1f59 1f5b 1f5d 1f5f-1f7d 1f80-1fb4 1fb6-1fc4 1fc6-1fd3 1fd6-1fdb 1fdd-1fef 1ff2-1ff4 1ff6-1ffe 2126"
+    },
+    "Constantia": {
+      "upright": "b5 300-304 306-30c 312 315 31b 323 326-328 344 374-375 37e 384-38a 38c 38e-3a1 3a3-3ce 3de-3df 400-45f 462-463 472-475 490-491 2126"
+    },
+    "Corbel": {
+      "upright": "b5 2bc 300-304 306-30c 312 315 323 326-328 344 374-375 37e 384-38a 38c 38e-3a1 3a3-3ce 3de-3e1 3f0-3f1 400-45f 462-463 472-475 490-493 496-497 49a-49b 4b0-4b3 4b6-4b7 51a-51d 60b 2126 fdfc"
+    },
+    "Courier New": {
+      "upright": "b5 2bc 300-377 37a-37f 384-38a 38c 38e-3a1 3a3-52f 591-5c7 5d0-5ea 5f0-5f4 600-6ff 750-77f 8a0-8b4 8b6-8bd 8d4-8ff 1f00-1f15 1f18-1f1d 1f20-1f45 1f48-1f4d 1f50-1f57 1f59 1f5b 1f5d 1f5f-1f7d 1f80-1fb4 1fb6-1fc4 1fc6-1fd3 1fd6-1fdb 1fdd-1fef 1ff2-1ff4 1ff6-1ffe 2126 fb1d-fb36 fb38-fb3c fb3e fb40-fb41 fb43-fb44 fb46-fbc1 fbd3-fbff fc08-fc09 fc0e fc12 fc31-fc32 fc3f-fc44 fc4e-fc4f fc58-fc59 fc5e-fc63 fc6a fc6d-fc70 fc73-fc75 fc8e-fc8f fc91 fc94 fc9c-fca6 fca8 fcaa fcac fcb0 fcc9-fcd6 fcd8 fcda-fcdd fcf2-fcf4 fd30 fd3c-fd3f fd88 fdf2 fdf4 fdfa-fdfc fe70-fe74 fe76-fefc",
+      "italic": "b5 2bc 300-377 37a-37f 384-38a 38c 38e-3a1 3a3-52f 591-5c7 5d0-5ea 5f0-5f4 1f00-1f15 1f18-1f1d 1f20-1f45 1f48-1f4d 1f50-1f57 1f59 1f5b 1f5d 1f5f-1f7d 1f80-1fb4 1fb6-1fc4 1fc6-1fd3 1fd6-1fdb 1fdd-1fef 1ff2-1ff4 1ff6-1ffe 2126 fb1d-fb36 fb38-fb3c fb3e fb40-fb41 fb43-fb44 fb46-fb4f"
+    },
+    "Franklin Gothic Medium": {
+      "upright": "b5 37e 384-38a 38c 38e-3a1 3a3-3ce 401-40c 40e-44f 451-45c 45e-45f 490-491 2126"
+    },
+    "Garamond": {
+      "upright": "b5 37e 384-38a 38c 38e-3a1 3a3-3ce 401-40c 40e-44f 451-45c 45e-45f 490-491 2126"
+    },
+    "Georgia": {
+      "upright": "b5 300-302 306 308 30b-30c 326 37e 384-38a 38c 38e-3a1 3a3-3ce 401-40c 40e-44f 451-45c 45e-45f 490-491 2126"
+    },
+    "Gill Sans MT": {
+      "upright": "b5 3c0 2126"
+    },
+    "Impact": {
+      "upright": "b5 37e 384-38a 38c 38e-3a1 3a3-3ce 401-40c 40e-44f 451-45c 45e-45f 490-491 2126"
+    },
+    "Lucida Console": {
+      "upright": "b5 37e 384-38a 38c 38e-3a1 3a3-3ce 401-40c 40e-44f 451-45c 45e-45f 490-491 2126"
+    },
+    "Lucida Sans Unicode": {
+      "upright": "b5 2bc 300-341 344-345 374-375 37a 37e 384-386 388-38a 38c 38e-3a1 3a3-3ce 3d0-3d6 3da 3dc 3de 3e0 3ee-3f2 401-40c 40e-44f 451-45c 45e-45f 462-463 46a-46b 490-4c4 4c7-4c8 4cb-4cc 5b0-5b9 5bb-5c3 5d0-5ea 5f0-5f4 2126 fb1e"
+    },
+    "Palatino Linotype": {
+      "upright": "b5 300-301 303 309 312 323 326 374-375 37a 37e 384-38a 38c 38e-3a1 3a3-3ce 3d0-3d1 3d5-3d6 3da 3dc 3de 3e0 3f0 400-45f 462-463 46a-46b 472-475 490-493 496-49d 4a0-4a3 4aa-4ab 4ae-4b3 4b6-4bb 4c1-4c2 4d0-4d1 4d6-4d9 4e2-4e3 4e8-4e9 4ee-4ef 4f2-4f3 1f00-1f15 1f18-1f1d 1f20-1f45 1f48-1f4d 1f50-1f57 1f59 1f5b 1f5d 1f5f-1f7d 1f80-1fb4 1fb6-1fc4 1fc6-1fd3 1fd6-1fdb 1fdd-1fef 1ff2-1ff4 1ff6-1ffe 2126"
+    },
+    "Segoe UI": {
+      "upright": "b5 2bc 300-377 37a-37f 384-38a 38c 38e-3a1 3a3-52f 591-5c7 5d0-5ea 5ef-5f4 600-6ff 750-77f 8a0-8b4 8b6-8bd 8d4-8ff 1f00-1f15 1f18-1f1d 1f20-1f45 1f48-1f4d 1f50-1f57 1f59 1f5b 1f5d 1f5f-1f7d 1f80-1fb4 1fb6-1fc4 1fc6-1fd3 1fd6-1fdb 1fdd-1fef 1ff2-1ff4 1ff6-1ffe 2126 fb1d-fb36 fb38-fb3c fb3e fb40-fb41 fb43-fb44 fb46-fbc1 fbd3-fbff fc5e-fc63 fcf2-fcf4 fd3c-fd3f fdf2 fdf4 fdfa-fdfd fe70-fe74 fe76-fefc",
+      "italic": "b5 2bc 300-377 37a-37f 384-38a 38c 38e-3a1 3a3-52f 61c 1f00-1f15 1f18-1f1d 1f20-1f45 1f48-1f4d 1f50-1f57 1f59 1f5b 1f5d 1f5f-1f7d 1f80-1fb4 1fb6-1fc4 1fc6-1fd3 1fd6-1fdb 1fdd-1fef 1ff2-1ff4 1ff6-1ffe 2126"
+    },
+    "Tahoma": {
+      "upright": "b5 2bc 300-377 37a-37f 384-38a 38c 38e-3a1 3a3-52f 591-5c7 5d0-5ea 5ef-5f4 600-6ff 750-77f 8a0-8b4 8b6-8bd 8d4-8ff 1f00-1f15 1f18-1f1d 1f20-1f45 1f48-1f4d 1f50-1f57 1f59 1f5b 1f5d 1f5f-1f7d 1f80-1fb4 1fb6-1fc4 1fc6-1fd3 1fd6-1fdb 1fdd-1fef 1ff2-1ff4 1ff6-1ffe 2126 fb1d-fb36 fb38-fb3c fb3e fb40-fb41 fb43-fb44 fb46-fbc1 fbd3-fbff fc5e-fc63 fcf2-fcf4 fd3c-fd3f fdf2 fdf4 fdfa-fdfd fe70-fe74 fe76-fefc"
+    },
+    "Times New Roman": {
+      "upright": "b5 2bc 300-377 37a-37f 384-38a 38c 38e-3a1 3a3-52f 591-5c7 5d0-5ea 5f0-5f4 600-6ff 750-77f 8a0-8b4 8b6-8bd 8d4-8ff 1f00-1f15 1f18-1f1d 1f20-1f45 1f48-1f4d 1f50-1f57 1f59 1f5b 1f5d 1f5f-1f7d 1f80-1fb4 1fb6-1fc4 1fc6-1fd3 1fd6-1fdb 1fdd-1fef 1ff2-1ff4 1ff6-1ffe 2126 fb1d-fb36 fb38-fb3c fb3e fb40-fb41 fb43-fb44 fb46-fbc1 fbd3-fbff fc5e-fc63 fcf2-fcf4 fd3c-fd3f fdf2 fdf4 fdfa-fdfd fe70-fe74 fe76-fefc",
+      "italic": "b5 2bc 300-377 37a-37f 384-38a 38c 38e-3a1 3a3-52f 591-5c7 5d0-5ea 5f0-5f4 1f00-1f15 1f18-1f1d 1f20-1f45 1f48-1f4d 1f50-1f57 1f59 1f5b 1f5d 1f5f-1f7d 1f80-1fb4 1fb6-1fc4 1fc6-1fd3 1fd6-1fdb 1fdd-1fef 1ff2-1ff4 1ff6-1ffe 2126 fb1d-fb36 fb38-fb3c fb3e fb40-fb41 fb43-fb44 fb46-fb4f"
+    },
+    "Trebuchet MS": {
+      "upright": "b5 37e 384-38a 38c 38e-3a1 3a3-3ce 401-44f 451-45f 490-491 2126"
+    },
+    "Verdana": {
+      "upright": "b5 300-303 306 308-309 30b-30c 323 326 333 347 37e 384-38a 38c 38e-3a1 3a3-3ce 3d6 401-44f 451-45f 478-479 47c-47d 487 490-493 496-497 49a-49d 4a2-4a3 4a8-4a9 4ac-4b5 4b8-4bf 4d8-4d9 4e8-4e9 4f6-4f7 51a-51d 2126"
+    }
+  }
+}

@@ -25,12 +25,22 @@
  * run (an OCR layer) and a symbol or dingbat face ({@link SYMBOL_FAMILY})
  * name no typeface at all. A Word document's text is poppler's, not pdf.js's,
  * so writing Wingdings over poppler's Unicode would draw the wrong glyphs.
- * And a word whose letters are not all Latin ({@link WORD_SCRIPT_SAFE}:
- * Bengali, Greek, Arabic, CJK…) takes no typeface in `./docx-run-style`:
- * Arial, Times New Roman and Courier New have no Bengali, and naming one in
- * `w:cs` would override Word's own choice of a font for that script.
+ * And a word takes a typeface in `./docx-run-style` only when the family has
+ * every letter of it (`./typeface-letters`). Arial, Times New Roman and
+ * Courier New have no Bengali, and naming one in `w:cs` would override Word's
+ * own choice of a font for that script.
+ *
+ * Until 2026-12-27 a word took one only when all its letters were Latin. That
+ * was more than the fonts asked for: every Russian, Greek, Hebrew and Arabic
+ * page opened in Word's default typeface, its digits in the PDF's.
+ *
+ * Two more since that day. Urdu in Nastaliq ({@link NASTALIQ}) names no
+ * typeface: Arial and Times New Roman write another hand. And a Chinese,
+ * Japanese, Korean or Bengali family that Windows or Office has is kept by
+ * its own name for the words of its script ({@link otherScriptTypefaceOf}).
  */
 import { OFFICE_METRIC_CLONES } from "../office-conversion/fonts";
+import { otherScriptFamily } from "./typeface-letters";
 import { SYMBOL_FAMILY, type FontClass, type ScannedRun } from "./page-scan";
 
 /**
@@ -156,17 +166,47 @@ export function docxTypefaceOf(
     ScannedRun,
     "family" | "fontClass" | "text" | "invisible" | "narrow"
   >,
+  fromRight = false,
 ): string | null {
   if (run.invisible) return null;
   const name = run.family.trim();
-  if (SYMBOL_FAMILY.test(name)) return null;
+  if (SYMBOL_FAMILY.test(name) || NASTALIQ.test(name)) return null;
   const lower = name.toLowerCase();
   const named = KNOWN.get(lower) ?? ALIASES[lower];
   // Set in the wide cut its words would not fit the columns they came from.
   if (named)
     return (run.narrow && KNOWN.get(`${named} narrow`.toLowerCase())) || named;
-  const kind = docxKindOf(lower, run);
+  const kind =
+    docxKindOf(lower, run) ?? (fromRight ? kindFromRight(lower) : null);
   return kind ? CLASS_DEFAULT[kind] : null;
+}
+
+/**
+ * The family of another script a run is drawn in, by the PDF's own name for
+ * it, when Windows or Office has it; null for every other. There is no
+ * substitute for one: what Word picks itself is as near.
+ */
+export function otherScriptTypefaceOf(
+  run: Pick<ScannedRun, "family" | "invisible">,
+): string | null {
+  return run.invisible ? null : otherScriptFamily(run.family);
+}
+
+/** The hanging hand Urdu is written in, by the names of its fonts. */
+const NASTALIQ = /nas?ta.?l[ie]{1,2}[qk]|\burdu\b|\bnoori\b/i;
+/**
+ * Hebrew and Arabic families by the kind of their letters, on a page that
+ * reads from the right only (2026-12-27): their names do not say it, and
+ * without a name Word writes the words in Times New Roman, whatever they were.
+ */
+const SANS_FROM_RIGHT =
+  /^(?:heebo|assistant|rubik|alef|varela|gisha|miriam|cairo|tajawal|almarai|vazir|shabnam|dubai|(?:droid arabic|noto) kufi)/;
+const SERIF_FROM_RIGHT =
+  /^(?:david|frank ?ruhl|frank ?ruehl|narkisim|amiri|scheherazade|(?:traditional|simplified) arabic|arabic typesetting|(?:droid arabic|noto) naskh)/;
+
+function kindFromRight(lower: string): FontClass | null {
+  if (SANS_FROM_RIGHT.test(lower)) return "sans";
+  return SERIF_FROM_RIGHT.test(lower) ? "serif" : null;
 }
 
 /*
@@ -229,12 +269,3 @@ export function docxKindOf(
   if (byName && byMark && byName !== byMark) return null;
   return byName ?? byMark;
 }
-
-/**
- * A word may take a typeface in Word only if this holds of its text: every
- * letter in it is Latin (digits, punctuation, spaces and other non-letters
- * pass). Bengali, Greek, Cyrillic, Arabic, Hebrew, CJK — any letter outside
- * Latin — fails, and the word keeps its bold, italics, size and colour
- * without a font name, so Word chooses the font for that script.
- */
-export const WORD_SCRIPT_SAFE = /^[\p{Script=Latin}\P{L}]*$/u;

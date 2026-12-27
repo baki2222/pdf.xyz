@@ -12,9 +12,10 @@ import { docxPackage } from "@/lib/workers/pdf-office-export/docx-package";
 
 const strip = (runs: readonly DocxStyledRun[]): DocxStyledRun[] =>
   runs.map((r) => {
-    if (!r.style?.typeface) return r;
-    const { typeface: _dropped, ...style } = r.style;
+    if (!r.style?.typeface && !r.style?.eastAsia) return r;
+    const { typeface: _dropped, eastAsia: _too, ...style } = r.style;
     void _dropped;
+    void _too;
     return { ...r, style };
   });
 

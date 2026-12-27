@@ -211,6 +211,13 @@ export interface ScannedRun {
    */
   narrow?: true;
   /**
+   * Drawn glyph by glyph in the font's own units (a Type 3 font, as Chrome
+   * writes the bold and italics it makes itself), and those units are not
+   * 1000 to the em: `size` is then a guess and can be half or four times the
+   * size seen.
+   */
+  ownUnits?: true;
+  /**
    * PDF to Word only, on a page with words that cannot be seen on white: what
    * is painted behind the run, in places along it (`./page-grounds`).
    */
@@ -778,7 +785,10 @@ const STYLE_WORDS =
 
 /** "ABCDEF+Calibri-Bold" → "Calibri"; "TimesNewRomanPSMT" → "Times New Roman". */
 export function familyOf(pdfName: string): string {
-  let name = pdfName.replace(/^[A-Z]{6}\+/, "");
+  // "MS-Mincho" is all family: what follows the hyphen is not a cut.
+  let name = pdfName
+    .replace(/^[A-Z]{6}\+/, "")
+    .replace(/^MS-(?=P?(?:Gothic|Mincho)\b)/, "MS ");
   const comma = name.indexOf(",");
   if (comma > 0) name = name.slice(0, comma);
   const hyphen = name.indexOf("-");
@@ -1632,6 +1642,9 @@ function walkPage(
       ...(OTHER_CUT.test(font.name ?? "") ? { otherCut: true as const } : {}),
       ...(/narrow(?![a-z])/i.test(font.name ?? "")
         ? { narrow: true as const }
+        : {}),
+      ...(font.isType3Font && Math.abs(emScale - 1) > 0.001
+        ? { ownUnits: true as const }
         : {}),
     };
     // Finite, not merely present: pdf.js gives a non-embedded standard Times

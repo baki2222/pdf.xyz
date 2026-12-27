@@ -22,6 +22,7 @@ type Paragraph = Extract<DocxBodyBlock, { kind: "p" }>;
 type Table = Extract<DocxBodyBlock, { kind: "tbl" }>;
 const RIGHT = /[\u0590-\u08ff]/;
 const RIGHT_LETTER = /(?=\p{L})[\u0590-\u08ff]/u;
+const ARIAL = "Arial,Arial,Arial";
 const textOf = (p: { runs: DocxReadRun[] }) =>
   p.runs.map((r) => r.text).join("");
 
@@ -55,6 +56,25 @@ async function wordFile(name: string) {
 }
 
 describe("the Word file of a page that reads from the right", () => {
+  // Until 2026-12-27 none of these words named a typeface. The recordings'
+  // scan gives every run the family Arial (`scanOf`).
+  it("sets every word in the page's typeface", async () => {
+    let words = 0;
+    const nameless: string[] = [];
+    for (const { name } of rightToLeftPages())
+      for (const p of (await wordFile(name)).paragraphs)
+        for (const run of p.runs.filter((r) => RIGHT_LETTER.test(r.text))) {
+          words += run.text.trim().split(/\s+/).length;
+          if ([run.fonts, run.fontsHAnsi, run.fontsCs].join() !== ARIAL)
+            nameless.push(`${name}: ${run.text.trim()}`);
+        }
+    expect(words).toBeGreaterThan(300);
+    // One word is in no line of the recording's scan, so it has no style at
+    // all: its points are drawn beside it, each a word of its own.
+    expect(nameless).toHaveLength(1);
+    expect(nameless[0]).toMatch(/^libreoffice-hebrew-invoice: /);
+  });
+
   it.each(rightToLeftPages().map((p) => p.name))("%s", async (name) => {
     const { flow, structure, problems, paragraphs, tables } =
       await wordFile(name);
