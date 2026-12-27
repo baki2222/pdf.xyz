@@ -153,3 +153,67 @@ export const goesOn = (
   word: number,
   edge: number,
 ) => x1 - x0 >= FULL_LINE * em && x0 - edge < word + SPACE * em;
+
+/** A line that starts at the right, as {@link paragraphPlaces} takes it. */
+export interface PlacedLine {
+  x0: number;
+  x1: number;
+  /** Where it stands down the page. */
+  base: number;
+  em: number;
+  /** How wide its first word is, the one furthest to the right. */
+  word: number;
+}
+
+/** Lines of one paragraph are no further apart than this, in ems. */
+export const NEXT_LINE_EM = 2.2;
+/** And start this near each other. */
+export const SAME_EDGE_EM = 0.3;
+/** Two sizes this near are one, but for rounding. */
+const SAME_EM = 0.05;
+
+/**
+ * Which of a page's lines starts a paragraph and which goes on below, in the
+ * order they were given. A reader has the lines of one paragraph in several
+ * blocks or in one, so this looks at where they stand alone: one below the
+ * other, starting at one edge, in one size. `spend` counts the looks.
+ */
+export function paragraphPlaces(
+  lines: readonly PlacedLine[],
+  spend: (steps: number) => void,
+): { starts: boolean; wraps: boolean }[] {
+  const out = lines.map(() => ({ starts: true, wraps: false }));
+  const down = lines.map((_, i) => i);
+  down.sort((a, b) => lines[a]!.base - lines[b]!.base);
+  const above = new Map<number, number>();
+  /** How far left the lines go that stand one below the other. */
+  const edges = new Map<number, { x0: number }>();
+  /** The last line so far that starts at each point across the page. */
+  const last = new Map<number, number>();
+  for (const i of down) {
+    const { x0, x1, base, em } = lines[i]!;
+    const room = SAME_EDGE_EM * em;
+    edges.set(i, { x0 });
+    for (let x = Math.round(x1 - room); x <= Math.round(x1 + room); x++) {
+      spend(1);
+      const k = last.get(x);
+      if (k === undefined) continue;
+      const other = lines[k]!;
+      const apart = base - other.base;
+      if (Math.abs(other.em - em) > SAME_EM * em) continue;
+      if (apart < em / 2 || apart > NEXT_LINE_EM * em) continue;
+      const edge = edges.get(k)!;
+      edge.x0 = Math.min(edge.x0, x0);
+      edges.set(i, edge);
+      above.set(i, k);
+      break;
+    }
+    last.set(Math.round(x1), i);
+  }
+  for (const [i, k] of above) {
+    if (!goesOn(lines[k]!, lines[i]!.word, edges.get(i)!.x0)) continue;
+    out[i]!.starts = false;
+    out[k]!.wraps = true;
+  }
+  return out;
+}

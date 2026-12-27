@@ -33,7 +33,9 @@ import {
   type DrawnLetter,
 } from "../pdf-text/reading-letters";
 import {
-  goesOn,
+  NEXT_LINE_EM,
+  paragraphPlaces,
+  SAME_EDGE_EM,
   signedAlone,
   withJoint,
   withLastSign,
@@ -755,6 +757,15 @@ class WordEnds {
   }
 }
 
+/**
+ * A digit and the sign that it touches. Word paints the space before a number
+ * inside it, over its hyphen: "15-01-2027" is no "15 -01 -2027".
+ */
+const NUMBER_SIGN = /^[-+#$€£₪%±]$/;
+const isInNumber = (a: string, b: string) =>
+  (NUMBER_SIGN.test(a) && /^[-+#$€£₪%±\p{Nd}]$/u.test(b)) ||
+  (NUMBER_SIGN.test(b) && /^\p{Nd}$/u.test(a));
+
 /** A row's letters as painted, with a space where there is one. */
 function drawnRow<G extends PaintedGlyph>(
   { pieces, base }: Row<G>,
@@ -780,6 +791,7 @@ function drawnRow<G extends PaintedGlyph>(
         widths.length === 0 &&
         gap > -PAINTED_SPACE_EM * em &&
         !!before?.glyph &&
+        !isInNumber(before.text, text) &&
         spaces.isPainted(before, letter);
       const painted = isBetween ? 1 : widths.length;
       const parts = !!before && besides(before.kind) !== besides(kindIn(text));
@@ -1068,10 +1080,6 @@ const flowLine = (words: readonly string[]) =>
 const NUMBER_FROM_RIGHT = /^[.,:;!?()[\]]+\p{Nd}+(?:[.,:/-]\p{Nd}+)*$/u;
 /** And a number with its sign at its right: "500-", "234 11 966+". */
 const SIGN_FROM_RIGHT = /^[\p{Nd}$€£₪][\p{Nd}.,:/$€£₪% -]*[-+\u2212]$/u;
-/** Lines of one paragraph are no further apart than this, in ems. */
-const NEXT_LINE_EM = 2.2;
-/** Two lines end at one edge, in ems. */
-const SAME_EDGE_EM = 0.3;
 
 /** A row that is to be read, and where it stands. */
 interface Reading<G> extends Omit<NumberSide, "arabic"> {
@@ -1115,55 +1123,27 @@ function followLineAbove<G>(readings: Reading<G>[], work: Work): void {
 
 /**
  * Which lines start a paragraph and which go on below, for the lines that
- * start at the right (`../pdf-text/reading-numbers`). Lines one below the
- * other that start at one edge are one paragraph or several.
+ * start at the right (`../pdf-text/reading-numbers`).
  */
 function paragraphLines<G>(
   readings: readonly Reading<G>[],
   byUnicode: boolean,
   work: Work,
 ): void {
-  const down = readings
-    .filter((line) => line.fromRight)
-    .sort((a, b) => a.base - b.base);
-  const above = new Map<Reading<G>, Reading<G>>();
-  const edges = new Map<Reading<G>, { x0: number }>();
-  down.forEach((line, i) => {
-    const x0 = line.drawn[0]!.x0;
-    for (let k = i - 1; k >= 0; k--) {
-      work.spend(1);
-      const other = down[k]!;
-      if (line.base - other.base > NEXT_LINE_EM * line.em) break;
-      const apart = Math.abs(other.drawn.at(-1)!.x1 - line.drawn.at(-1)!.x1);
-      if (
-        line.base - other.base < line.em / 2 ||
-        apart > SAME_EDGE_EM * line.em ||
-        other.em !== line.em
-      )
-        continue;
-      const edge = edges.get(other)!;
-      edge.x0 = Math.min(edge.x0, x0);
-      edges.set(line, edge);
-      above.set(line, other);
-      break;
-    }
-    if (!edges.has(line)) edges.set(line, { x0 });
+  const own = readings.filter((line) => line.fromRight);
+  const places = paragraphPlaces(
+    own.map(({ drawn, base, em }) => {
+      let from = drawn.length - 1;
+      while (from > 0 && drawn[from - 1]!.kind !== "space") from -= 1;
+      const { x1 } = drawn.at(-1)!;
+      return { x0: drawn[0]!.x0, x1, base, em, word: x1 - drawn[from]!.x0 };
+    }),
+    (steps) => work.spend(steps),
+  );
+  own.forEach((line, i) => {
+    line.starts = byUnicode && places[i]!.starts;
+    line.wraps = places[i]!.wraps;
   });
-  for (const line of down) {
-    const other = above.get(line);
-    const { drawn, em } = line;
-    let from = drawn.length - 1;
-    while (from > 0 && drawn[from - 1]!.kind !== "space") from -= 1;
-    const goes =
-      other !== undefined &&
-      goesOn(
-        { x0: other.drawn[0]!.x0, x1: other.drawn.at(-1)!.x1, em },
-        drawn.at(-1)!.x1 - drawn[from]!.x0,
-        edges.get(line)!.x0,
-      );
-    line.starts = byUnicode && !goes;
-    if (goes) other.wraps = true;
-  }
 }
 
 /** The letters of `line` in reading order. */

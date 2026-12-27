@@ -46,7 +46,7 @@ import {
   type Piece,
 } from "./reading-letters";
 import {
-  goesOn,
+  paragraphPlaces,
   signedAlone,
   withJoint,
   withLastSign,
@@ -399,19 +399,36 @@ function withLabels(lines: readonly FlowLine[]): FlowLine[] {
   return out.reverse();
 }
 
-/** Which lines of a block go on into the one below: see {@link goesOn}. */
-function onwardLines(lines: readonly FlowLine[]): boolean[] {
-  const edge = lines.reduce((x, { xMin }) => Math.min(x, xMin), Infinity);
-  return lines.map((line, i) => {
-    const next = lines[i + 1];
-    if (!next || areLevel(line, next)) return false;
-    const first = next.words.reduce((a, b) => (b.xMax > a.xMax ? b : a));
-    const at = { x0: line.xMin, x1: line.xMax, em: heightOf(line) / LINE_EMS };
-    return goesOn(at, first.xMax - first.xMin, edge);
-  });
+/** A block whose lines are whole, and the side it starts at. */
+interface SidedBlock {
+  block: FlowBlock;
+  lines: FlowLine[];
+  side: BlockSide;
 }
 
-function readBlock(block: FlowBlock, page: PageSide, work: Work): FlowBlock {
+/**
+ * Where each line that starts at the right stands in its paragraph, which
+ * poppler can have in several blocks.
+ */
+function placesOf(blocks: readonly SidedBlock[], work: Work) {
+  const lines = blocks.flatMap((b) => (b.side.fromRight ? b.lines : []));
+  const places = paragraphPlaces(
+    lines.map((line) => {
+      const first = line.words.reduce((a, b) => (b.xMax > a.xMax ? b : a));
+      return {
+        x0: line.xMin,
+        x1: line.xMax,
+        base: line.yMax,
+        em: heightOf(line) / LINE_EMS,
+        word: first.xMax - first.xMin,
+      };
+    }),
+    (steps) => work.spend(steps),
+  );
+  return new Map(lines.map((line, i) => [line, places[i]!]));
+}
+
+function sidedBlock(block: FlowBlock, page: PageSide, work: Work): SidedBlock {
   const lines = wholeLines(block.lines, work);
   const counts = countSides(lines);
   const side: BlockSide = {
@@ -420,18 +437,21 @@ function readBlock(block: FlowBlock, page: PageSide, work: Work): FlowBlock {
       (counts[0] > 0 && page.isAtRightEdge(blockReach(lines))),
     arabic: lines.some((l) => ARABIC_LETTERS.test(lineText(l))),
   };
-  const onward = side.fromRight ? onwardLines(lines) : [];
-  const read = lines.map((line, i) =>
-    readLine(
-      line,
-      {
-        ...side,
-        starts: page.byUnicode && !onward[i - 1],
-        wraps: onward[i] === true,
-      },
-      page,
-    ),
-  );
+  return { block, lines, side };
+}
+
+function readBlock(
+  { block, lines, side }: SidedBlock,
+  places: ReturnType<typeof placesOf>,
+  page: PageSide,
+  work: Work,
+): FlowBlock {
+  const read = lines.map((line) => {
+    const place = places.get(line);
+    const starts = page.byUnicode && place?.starts === true;
+    const wraps = place?.wraps === true;
+    return readLine(line, { ...side, starts, wraps }, page);
+  });
   if (page.mirror !== null) sortLevelPieces(read, work);
   return { ...block, lines: withLabels(read) };
 }
@@ -543,9 +563,13 @@ function readPage(
     byUnicode,
     isAtRightEdge: right > left ? rightEdges(lines) : () => false,
   };
+  const sided = blocks.map((block) => sidedBlock(block, side, work));
+  const places = placesOf(sided, work);
   const read = blocks.flatMap((block, i) => {
     if (sideways[i]) return [mirrored(page.blocks[i]!, side.mirror)];
-    return block.lines.length > 0 ? [readBlock(block, side, work)] : [];
+    return block.lines.length > 0
+      ? [readBlock(sided[i]!, places, side, work)]
+      : [];
   });
   return { page: { ...page, blocks: read }, mirror: side.mirror };
 }

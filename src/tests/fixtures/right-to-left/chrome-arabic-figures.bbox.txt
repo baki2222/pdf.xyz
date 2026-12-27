@@ -1,0 +1,128 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd"><html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title></title>
+</head>
+<body>
+<doc>
+  <page width="595.919980" height="842.880000">
+    <flow>
+      <block xMin="559.242164" yMin="10.886718" xMax="584.999976" yMax="24.292968">
+        <line xMin="559.242164" yMin="10.886718" xMax="584.999976" yMax="24.292968">
+          <word xMin="559.242164" yMin="10.886718" xMax="584.999976" yMax="24.292968">خيراتلا</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="415.886705" yMin="10.886718" xMax="435.779283" yMax="24.292968">
+        <line xMin="415.886705" yMin="10.886718" xMax="435.779283" yMax="24.292968">
+          <word xMin="415.886705" yMin="10.886718" xMax="435.779283" yMax="24.292968">نايبلا</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="290.683585" yMin="10.886718" xMax="311.197256" yMax="24.292968">
+        <line xMin="290.683585" yMin="10.886718" xMax="311.197256" yMax="24.292968">
+          <word xMin="290.683585" yMin="10.886718" xMax="311.197256" yMax="24.292968">غلبملا</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="153.902341" yMin="10.886718" xMax="178.746090" yMax="24.292968">
+        <line xMin="153.902341" yMin="10.886718" xMax="178.746090" yMax="24.292968">
+          <word xMin="153.902341" yMin="10.886718" xMax="178.746090" yMax="24.292968">فتاهلا</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="523.617166" yMin="34.136717" xMax="584.999975" yMax="47.542967">
+        <line xMin="523.617166" yMin="34.136717" xMax="584.999975" yMax="47.542967">
+          <word xMin="523.617166" yMin="34.136717" xMax="584.999975" yMax="47.542967">2027-01-15</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="386.144519" yMin="34.136717" xMax="435.785142" yMax="47.542967">
+        <line xMin="386.144519" yMin="34.136717" xMax="435.785142" yMax="47.542967">
+          <word xMin="386.144519" yMin="34.136717" xMax="412.060534" yMax="47.542967">بتكملا</word>
+          <word xMin="415.394518" yMin="34.136717" xMax="435.785142" yMax="47.542967">راجيإ</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="287.179676" yMin="34.136717" xMax="311.203116" yMax="47.542967">
+        <line xMin="287.179676" yMin="34.136717" xMax="311.203116" yMax="47.542967">
+          <word xMin="287.179676" yMin="34.136717" xMax="311.203116" yMax="47.542967">500-</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="104.015621" yMin="34.136717" xMax="178.746086" yMax="47.542967">
+        <line xMin="104.015621" yMin="34.136717" xMax="178.746086" yMax="47.542967">
+          <word xMin="104.015621" yMin="34.136717" xMax="178.746086" yMax="47.542967">0501-234-567</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="523.617166" yMin="57.386716" xMax="584.999975" yMax="70.792966">
+        <line xMin="523.617166" yMin="57.386716" xMax="584.999975" yMax="70.792966">
+          <word xMin="523.617166" yMin="57.386716" xMax="584.999975" yMax="70.792966">2027-02-15</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="389.156234" yMin="57.386716" xMax="435.779283" yMax="70.792966">
+        <line xMin="389.156234" yMin="57.386716" xMax="435.779283" yMax="70.792966">
+          <word xMin="389.156234" yMin="57.386716" xMax="409.177721" yMax="70.792966">45#</word>
+          <word xMin="412.511705" yMin="57.386716" xMax="435.779283" yMax="70.792966">ةنايص</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="257.812489" yMin="57.386716" xMax="311.197252" yMax="70.792966">
+        <line xMin="257.812489" yMin="57.386716" xMax="311.197252" yMax="70.792966">
+          <word xMin="257.812489" yMin="57.386716" xMax="311.197252" yMax="70.792966">$1,250.00</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="132.855467" yMin="57.386716" xMax="178.740231" yMax="70.792966">
+        <line xMin="132.855467" yMin="57.386716" xMax="178.740231" yMax="70.792966">
+          <word xMin="132.855467" yMin="57.386716" xMax="151.382810" yMax="70.792966">ايموي</word>
+          <word xMin="154.722654" yMin="57.386716" xMax="178.740231" yMax="70.792966">9-17</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="524.941388" yMin="80.636715" xMax="584.999979" yMax="94.042965">
+        <line xMin="524.941388" yMin="80.636715" xMax="584.999979" yMax="94.042965">
+          <word xMin="524.941388" yMin="80.636715" xMax="584.999979" yMax="94.042965">15/03/2027</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="409.828108" yMin="80.636715" xMax="435.785138" yMax="94.042965">
+        <line xMin="409.828108" yMin="80.636715" xMax="435.785138" yMax="94.042965">
+          <word xMin="409.828108" yMin="80.636715" xMax="435.785138" yMax="94.042965">ءابرهك</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="297.937488" yMin="80.636715" xMax="311.197253" yMax="94.042965">
+        <line xMin="297.937488" yMin="80.636715" xMax="311.197253" yMax="94.042965">
+          <word xMin="297.937488" yMin="80.636715" xMax="311.197253" yMax="94.042965">±5</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="112.546870" yMin="80.636715" xMax="178.746090" yMax="94.042965">
+        <line xMin="112.546870" yMin="80.636715" xMax="178.746090" yMax="94.042965">
+          <word xMin="112.546870" yMin="80.636715" xMax="132.568354" yMax="94.042965">234</word>
+          <word xMin="135.914057" yMin="80.636715" xMax="148.371088" yMax="94.042965">11</word>
+          <word xMin="151.710931" yMin="80.636715" xMax="178.746090" yMax="94.042965">966+</word>
+        </line>
+      </block>
+    </flow>
+  </page>
+</doc>
+</body>
+</html>
