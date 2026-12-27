@@ -295,7 +295,13 @@ export function opacityOps(page: PDFPage, { alpha }: TextShow): string {
 }
 
 function fontLabel(font: FontInfo | null): string {
-  return font?.baseFont.replace(/[,_-]+/g, " ").trim() || "an unnamed font";
+  // Only a Type 3 font has no name of its own, but its descriptor may.
+  const name =
+    font?.baseFont ||
+    (font?.type3 && font.itemName !== "Type3"
+      ? font.itemName.replace(/^[A-Z]{6}\+/, "")
+      : "");
+  return name?.replace(/[,_-]+/g, " ").trim() || "an unnamed font";
 }
 
 /** How far along `run`'s baseline a point of the page is, in points. */
@@ -1229,6 +1235,8 @@ export async function applyContentEdits(
     let key: PDFName;
     let hex: string;
     let used: string;
+    // How much larger the letters look than the size they are set at.
+    let look = 1;
     const font = show.font;
     if (font && font.ref && ownFontCovers(anchor.desc.ownChars, text)) {
       key = page.node.newFontDictionary("EditF", font.ref);
@@ -1249,12 +1257,13 @@ export async function applyContentEdits(
       key = page.node.newFontDictionary(embedded.name, embedded.ref);
       hex = embedded.encodeText(text).toString();
       used = substituteLabel(sub, text);
+      look = font?.own()?.em ?? 1;
     }
     const fill = fillOps(anchor.lead);
     const m = (x: Mat) => x.map(num).join(" ");
     const tr = show.tr >= 4 ? show.tr - 4 : show.tr;
     lines.push(
-      `q ${m(show.ctm)} cm ${opacityOps(page, show)}${fill} BT ${key.toString()} ${num(show.fs)} Tf ${num(show.th * 100)} Tz ${num(show.tc)} Tc ${num(show.tw)} Tw ${num(show.ts)} Ts ${tr} Tr ${m(anchor.tm)} Tm ${hex} Tj ET Q`,
+      `q ${m(show.ctm)} cm ${opacityOps(page, show)}${fill} BT ${key.toString()} ${num(show.fs * look)} Tf ${num(show.th * 100)} Tz ${num(show.tc)} Tc ${num(show.tw)} Tw ${num(show.ts)} Ts ${tr} Tr ${m(anchor.tm)} Tm ${hex} Tj ET Q`,
     );
     outcomes.push({
       id: r.id,

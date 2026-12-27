@@ -7,6 +7,7 @@ import {
   parseContent,
   type PdfValue,
 } from "./content-stream";
+import { lookOfGlyphs } from "./own-unit-glyphs";
 
 /**
  * A page font as the content-stream interpreter needs it: how many bytes
@@ -35,6 +36,12 @@ export interface FontInfo {
   flags: number;
   italicAngle: number;
   fontWeight: number;
+  /**
+   * A Type 3 font has units of its own, and Chrome's own bold no word that says
+   * so: its size in units of text space, and what its glyphs look like
+   * (`./own-unit-glyphs`). Null for every other kind.
+   */
+  own(): ReturnType<typeof lookOfGlyphs> | null;
   /** Ascender and descender per unit of font size. */
   ascent: number;
   descent: number;
@@ -361,6 +368,7 @@ export function loadFontFrom(
   const unicodeMap = new Map<number, string>(toUni?.uni ?? []);
   let codeLength: FontInfo["codeLength"] = () => 1;
   let width: FontInfo["width"];
+  let own: FontInfo["own"] = () => null;
   let codeBytes: FontInfo["codeBytes"] = (code) => [code & 0xff];
   let vertical = false;
   let drawsNothing: FontInfo["drawsNothing"] = () => false;
@@ -494,6 +502,45 @@ export function loadFontFrom(
           std as Parameters<typeof lib.StandardFontEmbedder.for>[0],
         ).font
       : null;
+    if (type3) {
+      let look: ReturnType<FontInfo["own"]> | undefined;
+      own = () => {
+        if (look === undefined)
+          try {
+            look = readOwnLook();
+          } catch {
+            // A glyph that cannot be read says nothing of the font.
+            look = null;
+          }
+        return look;
+      };
+      const readOwnLook = () => {
+        const fm = get(dict, "FontMatrix");
+        const matrix = [0, 1, 2, 3].map((i) =>
+          numOf(
+            fm instanceof PDFArray ? context.lookup(fm.get(i)) : undefined,
+            i % 3 === 0 ? 0.001 : 0,
+          ),
+        );
+        const drawn = get(dict, "CharProcs");
+        const text = new Map<string, string>();
+        for (const [code, name] of names)
+          if (unicodeMap.has(code)) text.set(name, unicodeMap.get(code)!);
+        const glyphs =
+          drawn instanceof PDFDict ? drawn.entries().slice(0, 256) : [];
+        return lookOfGlyphs(
+          matrix,
+          glyphs.map(([name, glyph]) => {
+            const stream = context.lookup(glyph);
+            const ops =
+              stream instanceof PDFStream
+                ? parseContent(streamBytes(lib, stream))
+                : [];
+            return [text.get(name.decodeText()), ops] as const;
+          }),
+        );
+      };
+    }
     width = (code) => {
       if (widths) {
         const w = widths[code - firstChar];
@@ -527,6 +574,7 @@ export function loadFontFrom(
     flags,
     italicAngle,
     fontWeight,
+    own,
     ascent,
     descent,
     codeLength,
@@ -551,7 +599,11 @@ export interface SubstituteStyle {
 /** Closest standard face by the font's name and descriptor flags. */
 export function substituteFor(font: FontInfo | null): SubstituteStyle {
   if (!font) return { font: "helvetica", bold: false, italic: false };
-  const n = font.baseFont.toLowerCase();
+  // Only a Type 3 font has no name but its descriptor's.
+  const n = (
+    font.type3 ? font.baseFont || font.itemName : font.baseFont
+  ).toLowerCase();
+  const own = font.own();
   const mono =
     (font.flags & 1) !== 0 || /courier|mono|consol|menlo|typewriter/.test(n);
   const serif =
@@ -563,11 +615,13 @@ export function substituteFor(font: FontInfo | null): SubstituteStyle {
   const bold =
     /bold|black|heavy|semibold|demi/.test(n) ||
     font.fontWeight >= 600 ||
-    (font.flags & 0x40000) !== 0;
+    (font.flags & 0x40000) !== 0 ||
+    !!own?.bold;
   const italic =
     /italic|oblique/.test(n) ||
     Math.abs(font.italicAngle) > 0.5 ||
-    (font.flags & 64) !== 0;
+    (font.flags & 64) !== 0 ||
+    !!own?.italic;
   return {
     font: mono ? "courier" : serif ? "times" : "helvetica",
     bold,
