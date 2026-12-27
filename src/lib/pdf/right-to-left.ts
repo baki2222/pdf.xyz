@@ -76,6 +76,8 @@ const LINE_END = { str: "", width: 0, hasEOL: true };
 const NEW_LINE = 1.2;
 /** Lines this many of their heights apart are not one paragraph. */
 const PARAGRAPH = 1.7;
+/** A line narrower than this, in ems, is not one that filled its paragraph. */
+const FULL_LINE = 20;
 /** Lines that start this near to each other start at one margin. */
 const AT_MARGIN = 0.3;
 /** Of both directions is a page where neither has more words than this times. */
@@ -677,6 +679,19 @@ function sideOf(lines: readonly FlowLine[], page: Page): Side {
 }
 
 /**
+ * Does the paragraph go on from `line` into `next`? It does when the first word
+ * of `next` had no room left on `line`; `edge` is how far left any line goes.
+ */
+function goesOn(line: Line, next: Line, edge: number): boolean {
+  const { x0, x1 } = line.cells[0]!;
+  if (x1 - x0 < FULL_LINE * line.em) return false;
+  const { letters } = next.cells[0]!;
+  let from = letters.length - 1;
+  while (from > 0 && letters[from - 1]!.kind !== "space") from -= 1;
+  return x0 - edge < letters.at(-1)!.x1 - letters[from]!.x0 + SPACE * line.em;
+}
+
+/**
  * The side each line of one cell starts at: that of its paragraph. The line of
  * a paragraph that is only a web address reads as the rest of it does.
  */
@@ -690,7 +705,13 @@ function sidesOf(lines: readonly Line[], page: Page): Map<Line, Side> {
       page,
     );
     if (side.fromRight && startsAtMargin(open, page)) side.fromRight = false;
-    for (const line of open) out.set(line, side);
+    const edge = open.reduce((x, l) => Math.min(x, l.cells[0]!.x0), Infinity);
+    const onward = open.map(
+      (line, i) => !!open[i + 1] && goesOn(line, open[i + 1]!, edge),
+    );
+    open.forEach((line, i) =>
+      out.set(line, { ...side, starts: !onward[i - 1], wraps: onward[i] }),
+    );
     open = [];
   };
   for (const line of lines) {
@@ -890,7 +911,11 @@ export function readingItems(
     }
     const cells = page.mirror === null ? line.cells : [...line.cells].reverse();
     cells.forEach((cell, i) => {
-      const side = sides.get(line) ?? sideOf([asWords(cell)], page);
+      const side = sides.get(line) ?? {
+        ...sideOf([asWords(cell)], page),
+        // The first cell of a row; one after it is read on from that.
+        starts: i === 0,
+      };
       const read = itemsOf(cell, side, items, page);
       if (i > 0)
         out.push(
