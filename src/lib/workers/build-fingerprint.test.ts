@@ -65,6 +65,26 @@ describe("computeBuildFingerprint", () => {
     }
   });
 
+  it("MOVES when the Python the worker runs moves, and not for its bytecode", () => {
+    // OCRmyPDF loads a .py of ours in every OCR job (2026-12-27).
+    const file = "src/lib/step.py";
+    const before = tree({ "src/a.ts": "x", [file]: "GAIN = 1" });
+    const after = tree({ "src/a.ts": "x", [file]: "GAIN = 2" });
+    const cached = tree({
+      "src/a.ts": "x",
+      [file]: "GAIN = 1",
+      "src/lib/__pycache__/step.cpython-311.pyc": "bytes",
+    });
+    try {
+      const value = computeBuildFingerprint(before);
+      expect(computeBuildFingerprint(after)).not.toBe(value);
+      expect(computeBuildFingerprint(cached)).toBe(value);
+    } finally {
+      for (const root of [before, after, cached])
+        rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("MOVES when a file is renamed, though every byte is the same", () => {
     // The path is hashed with the content. Without that, moving a module would
     // be invisible — and "the same code in a different place" is a different
