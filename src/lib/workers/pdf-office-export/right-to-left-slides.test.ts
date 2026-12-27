@@ -120,6 +120,27 @@ describe("the words over a scan", () => {
   });
 });
 
+describe("the words over a page that came as one picture", () => {
+  it("stand in reading order too, and are not seen", async () => {
+    // Each word is painted before the dashed border of its cell.
+    const cells = Array.from({ length: 60 }, (_, i) => {
+      const [x, y] = [10 + (i % 7) * 40, 5 + Math.floor(i / 7) * 10];
+      return `BT /F 7 Tf 1 0 0 1 ${x + 4} ${y + 2} Tm (dcba) Tj ET 0 0 0 RG [3 2] 0 d ${x} ${y} 40 10 re S`;
+    });
+    const items = await itemsOf(
+      await pageOf(cells.join("\n"), undefined, LETTERS),
+    );
+    const lines = items.filter((i): i is ScannedTextLine => i.kind === "text");
+    expect(items.length - lines.length).toBe(1);
+    expect(lines).toHaveLength(60);
+    for (const line of lines) {
+      expect(textOf(line)).toBe("שלום");
+      expect(line.fromRight).toBe(true);
+      expect(line.runs.every((r) => r.invisible)).toBe(true);
+    }
+  });
+});
+
 describe("a letter the file names beside its shape", () => {
   it("is written as it is named: Chrome gives a glyph another script's letter", async () => {
     // The font says it is an Arabic yeh, the text that it is a Persian one.
