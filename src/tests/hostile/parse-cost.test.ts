@@ -35,7 +35,8 @@ const NOT_RUN_HERE: Readonly<Record<string, string>> = {
     "reads the workbook our own start-up proof made",
   // Its `indexOf` runs over one row's few columns.
   "src/lib/workers/table-extract/statement.ts": PDF,
-  // It turns one Arabic digit at a time into ours.
+  // Each turns one Arabic digit at a time into ours.
+  "src/lib/workers/ooxml/sheet-cells.ts": PDF,
   "src/lib/workers/pdf-office-export/docx-run-style.ts": PDF,
   "src/lib/workers/pdf-office-export/docx-structure.ts": PDF,
   "src/lib/workers/pdf-office-export/page-scan.ts": PDF,

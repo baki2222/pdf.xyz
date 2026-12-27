@@ -44,7 +44,8 @@ export async function rightToLeftSheetProblem(
 ): Promise<string | null> {
   const zip = await JSZip.loadAsync(xlsx);
   const xml = await zip.file("xl/worksheets/sheet1.xml")?.async("string");
-  if (!/<sheetView\b[^>]*\brightToLeft="1"/.test(xml ?? "")) return "side";
+  if (!/<sheetView\b[^>]{0,200}\brightToLeft="1"/.test(xml ?? ""))
+    return "side";
   const { rows } = await readXlsxSheet(xlsx);
   const read = rows.map(({ cells }) =>
     cells.map(({ type, value }) => ({ type, value })),

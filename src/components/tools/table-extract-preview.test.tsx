@@ -40,10 +40,12 @@ describe("TableExtractPreview", () => {
     ]);
     render(<TableExtractPreview zip={zip} ocrRan={false} />);
     const right = await screen.findByRole("table", { name: /^Table 2/ });
-    expect(right.getAttribute("dir")).toBe("rtl");
+    expect(right.closest("[dir]")!.getAttribute("dir")).toBe("rtl");
     expect(right.querySelector("thead tr")!.className).toBe("text-right");
+    // Its figures too, which have no side of their own.
+    expect(right.className).toContain("text-right");
     const left = screen.getByRole("table", { name: /^Table 1/ });
-    expect(left.hasAttribute("dir")).toBe(false);
+    expect(left.closest("[dir]")).toBeNull();
     expect(left.querySelector("thead tr")!.className).toBe("text-left");
   });
 

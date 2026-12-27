@@ -82,6 +82,9 @@ const ALLOWED = new Set(
     "src/lib/workers/epub/native.ts",
     "src/lib/workers/office-conversion/native.ts",
     "src/lib/workers/ocr-native.ts",
+    // Poppler's recorded answers through the worker's own deps, for tests of
+    // Extract Tables and PDF to Excel; nothing in it starts a process.
+    "src/tests/left-to-right-table-pins.ts",
     // The `pdftotext` subprocess runner and every deps builder that wires it.
     // The web path must keep using the pdfjs extractors in `@/lib/pdf/*`; these
     // are reached only through `daemon/runtime` and the lazy local-dev adapter.

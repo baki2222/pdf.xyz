@@ -88,14 +88,15 @@ export function PreviewTable({ table }: { table: TablePreview }) {
         aria-labelledby={id}
         tabIndex={0}
         data-table-preview={table.file}
+        // The first column at the right, as on the page and in the workbook.
+        // On the box and not the table, so that a wide one opens there too.
+        dir={table.rightToLeft ? "rtl" : undefined}
         className="border-line bg-canvas rounded-panel border"
         style={{ overflowX: "auto", maxWidth: "100%", position: "relative" }}
       >
         <table
           aria-labelledby={id}
-          // The first column at the right, as on the page and in the workbook.
-          dir={table.rightToLeft ? "rtl" : undefined}
-          className="text-sm"
+          className={table.rightToLeft ? "text-right text-sm" : "text-sm"}
           style={{ borderCollapse: "collapse", minWidth: "100%" }}
         >
           <thead>

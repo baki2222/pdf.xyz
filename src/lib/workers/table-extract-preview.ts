@@ -212,7 +212,7 @@ export async function opensFromRight(
     const xml = await book
       ?.file(`xl/worksheets/sheet${sheet}.xml`)
       ?.async("string");
-    return /<sheetView\b[^>]*\brightToLeft="1"/.test(xml ?? "");
+    return /<sheetView\b[^>]{0,200}\brightToLeft="1"/.test(xml ?? "");
   } catch {
     return false;
   }
