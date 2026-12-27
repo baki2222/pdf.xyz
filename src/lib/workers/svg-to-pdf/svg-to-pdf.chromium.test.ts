@@ -177,7 +177,7 @@ describe.skipIf(!BIN)(
       resolveNativeHtmlRenderConfig(ENV),
       FOUND,
     );
-    const AT_ONCE = 4;
+    const AT_ONCE = 2;
     it.each(
       Array.from({ length: Math.ceil(SVG_CORPUS.length / AT_ONCE) }, (_, i) =>
         SVG_CORPUS.slice(AT_ONCE * i, AT_ONCE * (i + 1)),
