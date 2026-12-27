@@ -39,12 +39,13 @@ const ARABIC: Edit[] = [
     "تبدأ المدة من 15/02/2027 لسنة",
     ["15/01/2027", "15/02/2027"],
   ],
-  // The browser draws the signs of an Arabic line where Arabic has them.
+  // These pages have the minus at the left of its number, and so has the list.
+  // The browser draws the percent sign of an Arabic line at that side too.
   ["نسبة الخصم 10% من المبلغ", "نسبة الخصم 15% من المبلغ", ["%10", "%15"]],
   [
     "الرصيد في الحساب -1,250.00 ريال",
     "الرصيد في الحساب -1,450.00 ريال",
-    ["1,250.00-", "1,450.00-"],
+    ["-1,250.00", "-1,450.00"],
   ],
 ];
 const HEBREW: Edit[] = [
@@ -54,15 +55,15 @@ const HEBREW: Edit[] = [
     ["36,000", "42,000"],
   ],
   [
-    "החוזה מתחיל ביום 15/01/2027 בבוקר",
-    "החוזה מתחיל ביום 15/02/2027 בבוקר",
+    "החוזה מתחיל ביום 15/01/2027",
+    "החוזה מתחיל ביום 15/02/2027",
     ["15/01/2027", "15/02/2027"],
   ],
   ["הנחה של 10% מהסכום", "הנחה של 15% מהסכום", ["10%", "15%"]],
   [
     "יתרה בחשבון -1,250.00 שקלים",
     "יתרה בחשבון -1,450.00 שקלים",
-    ["1,250.00-", "1,450.00-"],
+    ["-1,250.00", "-1,450.00"],
   ],
 ];
 const ENGLISH: Edit[] = [
@@ -175,7 +176,12 @@ const seenIn = (rows: Locator): Promise<Seen[]> =>
     }),
   );
 
-function expectSeen(seen: Seen[], edits: Edit[], side: "left" | "right") {
+function expectSeen(
+  seen: Seen[],
+  edits: Edit[],
+  side: "left" | "right",
+  wide: boolean,
+) {
   expect(seen).toHaveLength(edits.length * 2);
   for (const [kind, at] of [
     ["removed", 0],
@@ -187,8 +193,9 @@ function expectSeen(seen: Seen[], edits: Edit[], side: "left" | "right") {
       // The line stands at the side its words start from.
       const room = rows[i]!;
       const other = side === "left" ? "right" : "left";
-      expect(room[side], `${room.shown} at the ${side}`).toBeLessThan(60);
-      expect(room[other], room.shown).toBeGreaterThan(room[side]);
+      expect(room[side], `${room.shown} at the ${side}`).toBeLessThan(40);
+      // On a phone a line can fill its row; on a desk none of these does.
+      if (wide) expect(room[other], room.shown).toBeGreaterThan(200);
     });
   }
 }
@@ -212,7 +219,7 @@ test.describe("the list and the download", () => {
           side === "right" ? fromRight(edits, at, "words") : lettersApart(at);
         await compared(page, await pdf(0), await pdf(1));
         const rows = page.locator("tr[data-kind]");
-        expectSeen(await seenIn(rows), edits, side);
+        expectSeen(await seenIn(rows), edits, side, width > 1000);
 
         // What a screen reader is told of the first changed line.
         const [before, , [seen]] = edits[0]!;
@@ -255,7 +262,7 @@ test.describe("the list and the download", () => {
         await saved.setViewportSize({ width, height: 900 });
         await saved.goto(pathToFileURL(file).href);
         const lines = saved.locator(".l.r, .l.a");
-        expectSeen(await seenIn(lines), edits, side);
+        expectSeen(await seenIn(lines), edits, side, width > 1000);
         expect(bare(await lines.first().ariaSnapshot())).toContain(
           bare(`[removed: ${number}]`),
         );
@@ -356,7 +363,9 @@ async function linePixels(page: Page, side: string): Promise<LinePixels[]> {
             const [r, g, blue] = a!.data.slice(i, i + 3);
             const was = b!.data[i]! + b!.data[i + 1]! + b!.data[i + 2]!;
             const is = r! + g! + blue!;
-            if (blue! > 150 && r! < 90 && g! < 130) out.ring += 1;
+            // The ring is rgb(29 78 216); the edges of the letters have blue in
+            // them too, and less of it.
+            if (blue! > 200 && r! < 60 && g! < 110) out.ring += 1;
             if (was < 240) {
               out.ink += 1;
               if (is > was + 24) out.lost += 1;
@@ -408,6 +417,15 @@ test.describe("the marks on the pages", () => {
         }
         await injectAxe(page);
         expect(await violations(page)).toEqual([]);
+
+        // Control: the marks as they drew themselves until 2026-12-28.
+        await page.addStyleTag({
+          content:
+            ".textLayer mark{background:rgb(220 38 38 / .28)!important;outline:3px solid #1d4ed8!important;outline-offset:1px}",
+        });
+        const [old] = await linePixels(page, "left");
+        expect(old!.ring).toBeGreaterThan(100);
+        expect(old!.lost).toBeGreaterThan(20);
       });
 
   test("Search in PDF Viewer: one box round a word that is drawn letter by letter", async ({
@@ -451,6 +469,63 @@ test.describe("the marks on the pages", () => {
     for (const room of [places.left, places.right]) {
       expect(room).toBeGreaterThanOrEqual(-0.5);
       expect(room).toBeLessThan(3);
+    }
+  });
+});
+
+test.describe("on a phone, where the letters of a page are small", () => {
+  test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 });
+
+  test("the line of an added word is under it, and only a removed word has one through it", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const [a, b] = await Promise.all([
+      fromRight(HEBREW, 0, "words"),
+      fromRight(HEBREW, 1, "words"),
+    ]);
+    await compared(page, a, b);
+    await page
+      .getByRole("button", { name: "Show changes on the pages" })
+      .click();
+    for (const [side, kind, from, to] of [
+      ["left", "removed", 0.4, 0.7],
+      ["right", "added", 0.8, 1],
+    ] as const) {
+      await page.locator(`[data-compare-show="${side}"]`).click();
+      const box = page
+        .locator(
+          `[data-compare-side="${side}"] [data-viewer-page="1"] [data-mark-box="${kind}"]`,
+        )
+        .first();
+      await expect(box).toBeVisible();
+      await box.scrollIntoViewIfNeeded();
+      const height = (await box.boundingBox())!.height;
+      // Small enough that a line of 2 px is a third of the letters.
+      expect(height).toBeLessThan(8);
+      const shot = (await box.screenshot()).toString("base64");
+      const rows = await page.evaluate(async (data) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const canvas = document.createElement("canvas");
+        [canvas.width, canvas.height] = [image.width, image.height];
+        const at = canvas.getContext("2d")!;
+        at.drawImage(image, 0, 0);
+        // The rows a line fills from side to side: no light pixel in them.
+        const out: number[] = [];
+        for (let y = 0; y < image.height; y++) {
+          const row = at.getImageData(4, y, image.width - 8, 1).data;
+          let light = 0;
+          for (let i = 0; i < row.length; i += 4)
+            if (row[i]! + row[i + 1]! + row[i + 2]! > 400) light += 1;
+          if (light === 0) out.push((y + 0.5) / image.height);
+        }
+        return out;
+      }, shot);
+      expect(rows.length, `${kind}: the line is there`).toBeGreaterThan(0);
+      expect(Math.min(...rows), kind).toBeGreaterThan(from);
+      expect(Math.max(...rows), kind).toBeLessThan(to);
     }
   });
 });

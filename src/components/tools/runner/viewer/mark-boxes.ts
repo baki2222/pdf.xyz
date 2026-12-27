@@ -61,8 +61,8 @@ interface Flat {
 
 /** Marks this far apart, in heights of their line, are still one run. */
 const RUN_GAP = 1.5;
-/** How far a ring reaches outside what it is round, in px, and 1 to spare. */
-const RING_REACH = 5;
+/** Nearer than this, in px, two rings of 4 px each would lie on each other. */
+const RING_REACH = 8;
 
 const turned = (angle: number) => {
   const t = (angle * Math.PI) / 180;
