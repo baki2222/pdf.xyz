@@ -190,3 +190,25 @@ export function drawnSpaces(all: readonly Glyph[]): DrawnSpaces {
     indic,
   };
 }
+
+/**
+ * The letters among `all`, in the order they are drawn, that are called a
+ * space. One in another font than the glyph before it is the blank that ends a
+ * paragraph.
+ */
+export function calledSpaces(
+  all: readonly Glyph[],
+  { isSpace }: DrawnSpaces,
+): Set<ShownGlyph> {
+  const out = new Set<ShownGlyph>();
+  all.forEach((g, i) => {
+    if (
+      g.glyph.tx > 0 &&
+      isCalledSpace(g) &&
+      !isSpace(g) &&
+      g.show.font === all[i - 1]?.show.font
+    )
+      out.add(g.glyph);
+  });
+  return out;
+}

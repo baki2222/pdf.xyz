@@ -1,6 +1,7 @@
 import type { PDFPage } from "pdf-lib";
 import type { PdfLibModule } from "../pdf-lib";
 import { observedCodes, writableCodes } from "./content-edit";
+import { UNNAMED } from "../misread";
 import { contentToViewer, type ExportFrame } from "./geometry";
 import {
   allGlyphs,
@@ -421,7 +422,9 @@ function readWords(line: Line<NamedRun>): void {
   line.text = text.replace(/[^\S\u00a0]/gu, " ").trim();
   const squeezed = (s: string) => s.normalize("NFKC").replace(/\s+/g, "");
   if (
-    line.letters.some((l) => l.text === "" || /\p{Cf}/u.test(l.text)) ||
+    line.letters.some(
+      ({ text }) => text === "" || UNNAMED.test(text) || /\p{Cf}/u.test(text),
+    ) ||
     squeezed(line.text) !== squeezed(line.runs.map((r) => r.str).join(""))
   )
     line.problem ??= "letters it cannot write";

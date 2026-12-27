@@ -2,8 +2,14 @@ import { loadPdf } from "../engine";
 import type { PDFPage } from "pdf-lib";
 import { loadPdfLib, type PdfLibModule } from "../pdf-lib";
 import { describeRun, observedCodes } from "./content-edit";
-import { allGlyphs, analyzePage, type StreamAnalysis } from "./page-content";
+import {
+  allGlyphs,
+  analyzePage,
+  type RunGeometry,
+  type StreamAnalysis,
+} from "./page-content";
 import type { RunStyle } from "./runs";
+import { shapedRefusal } from "./shaped-runs";
 
 /**
  * How each run on a page looks and what it can be rewritten in, read from
@@ -79,15 +85,12 @@ export async function openRunStyles(
       const a = analysis(page);
       if (!a) return UNREADABLE;
       const t = run.transform;
-      const d = describeRun(
-        a.page,
-        {
-          transform: [t[0]!, t[1]!, t[2]!, t[3]!, t[4]!, t[5]!],
-          width: run.width,
-          str: run.str,
-        },
-        a.observed,
-      );
+      const geometry: RunGeometry = {
+        transform: [t[0]!, t[1]!, t[2]!, t[3]!, t[4]!, t[5]!],
+        width: run.width,
+        str: run.str,
+      };
+      const d = describeRun(a.page, geometry, a.observed);
       const style: RunStyle = {
         color: d.color,
         opacity: d.opacity,
@@ -97,7 +100,7 @@ export async function openRunStyles(
         ownChars: d.ownChars,
         fontName: d.fontName,
         span: d.span,
-        refusal: d.refusal,
+        refusal: d.refusal ?? shapedRefusal(lib, a.page, geometry),
         invisible: d.invisible,
       };
       styles.set(key, style);

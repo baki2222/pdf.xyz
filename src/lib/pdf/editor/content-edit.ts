@@ -46,6 +46,7 @@ import {
   type SubstituteStyle,
 } from "./pdf-fonts";
 import { ownFontCovers, substituteLabel } from "./runs";
+import { shapedRefusal } from "./shaped-runs";
 import { needsUnicodeFace, standardFontKey } from "./text";
 
 /**
@@ -925,8 +926,8 @@ export async function applyContentEdits(
   for (const r of retext) {
     if (r.paragraph) continue;
     const desc = describeRun(analysis, r.run, observed);
-    if (desc.refusal)
-      throw new PdfEngineError(`Text on ${where}: ${desc.refusal}`);
+    const refusal = desc.refusal ?? shapedRefusal(lib, analysis, r.run);
+    if (refusal) throw new PdfEngineError(`Text on ${where}: ${refusal}`);
     const glyphs = glyphsInRun(analysis, r.run).filter((g) =>
       isVisibleShow(g.show),
     );
