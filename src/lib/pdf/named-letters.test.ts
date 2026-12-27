@@ -90,9 +90,11 @@ async function open(bytes: Uint8Array) {
 }
 
 describe("over every fixture", () => {
-  it("asking pdf.js for the marks gives the same text, and a page without shaped letters is not read twice", async () => {
+  it("asking pdf.js for the marks gives the same text, and a page without shaped letters or an accent apart is not read twice", async () => {
     expect(everyFixture.length).toBeGreaterThan(40);
     const seen = { plain: 0, shaped: 0, marks: 0, locked: 0 };
+    /** Read twice since 2026-12-27. */
+    const apart: string[] = [];
     for (const file of everyFixture) {
       const bytes = read(file);
       let doc: Doc;
@@ -117,6 +119,8 @@ describe("over every fixture", () => {
 
         const shaped = items.some((i) => SHAPED.test(String(i.str)));
         if (shaped) seen.shaped++;
+        else if (items.some((i) => /[\u0300-\u036f]/.test(String(i.str))))
+          apart.push(path.basename(file));
         else seen.plain++;
         let asked = 0;
         const counted = {
@@ -127,12 +131,14 @@ describe("over every fixture", () => {
         };
         const named = await namedLettersOf(bytes)(counted, n, items);
         // Not one more call, so neither the marks nor the second parser.
-        expect(asked, file).toBe(shaped ? 1 : 0);
-        if (!shaped) expect(named, file).toBeNull();
+        const again = shaped || apart.includes(path.basename(file));
+        expect(asked, file).toBe(again ? 1 : 0);
+        if (!again) expect(named, file).toBeNull();
       }
     }
     // Health: both kinds of page, marks, and few files that do not open.
     expect(seen.plain).toBeGreaterThan(40);
+    expect(apart.sort()).toEqual(["accents.pdf", "latin.pdf"]);
     expect(seen.shaped).toBeGreaterThanOrEqual(8);
     expect(seen.marks).toBeGreaterThan(200);
     expect(seen.locked).toBeLessThan(everyFixture.length / 2);

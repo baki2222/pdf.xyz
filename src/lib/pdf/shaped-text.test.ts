@@ -77,3 +77,26 @@ it("a page without marks loads it for a sign over a letter, or for Redact", asyn
   expect(await asked([{ str: "কখগ" }], true)).toBe(1);
   expect(await asked([{ str: "Plain" }], true)).toBe(0);
 });
+
+it("a page with an accent apart loads it only where a mark has a name", async () => {
+  const asked = async (str: string, type: string) => {
+    const counted = part();
+    const read = namedLettersOf(new Uint8Array(), counted);
+    await read(pageWith({ type }), 1, [{ str }]);
+    return counted.asked;
+  };
+  const NAMING = "beginMarkedContentProps";
+  expect(await asked("e\u0301", NAMING)).toBe(1);
+  expect(await asked("\u0163", NAMING)).toBe(1);
+  // Every tagged page has these, and most programs name no letter in them.
+  expect(await asked("e\u0301", "beginMarkedContent")).toBe(0);
+  // A Cyrillic schwa is known by its word.
+  expect(await asked("\u0436\u0259", "beginMarkedContent")).toBe(1);
+  for (const str of [
+    "Plain",
+    "caf\u00e9 \ufb01n 5 \u00b5m",
+    "\u0436",
+    "m\u0259n",
+  ])
+    expect(await asked(str, NAMING), str).toBe(0);
+});

@@ -73,6 +73,12 @@ export function wordsOfItem(item: TextItemLike): PositionedTextItem[] {
  */
 const IN_PIECES = /[\u0900-\u0dff\u1000-\u109f\u1780-\u17ff]/u;
 
+/**
+ * A piece of a word that Chrome draws by itself, for it names the letter: "\u04d9",
+ * "\u01b0\u1edd" (`./same-drawing`). Latin, Greek and Cyrillic, and not of English.
+ */
+const NAMED_PIECE = /^(?:[\u00c0-\u052f\u1e00-\u1fff]\p{M}*){1,3}$/u;
+
 /** Nearer than this to the end of a piece, in ems, is at its end. */
 const AT_END = 0.1;
 /** A letter is no wider than this, in ems, and a gap between columns is. */
@@ -294,8 +300,11 @@ export function tablesOfPage(
     });
   const wider = inPieces ? regions(inOnePiece(items, HIDDEN)) : [];
   // A word from the right may be in two fonts, with its bracket in the other.
-  const isTurned = items.some(({ place }) => place);
-  return regions(inPieces || isTurned ? inOnePiece(items, 0) : items)
+  const isCut = items.some(
+    ({ place, str }) =>
+      place || (typeof str === "string" && NAMED_PIECE.test(str)),
+  );
+  return regions(inPieces || isCut ? inOnePiece(items, 0) : items)
     .filter(
       ({ top, bottom }) =>
         !inPieces || wider.some((is) => is.top >= bottom && is.bottom <= top),

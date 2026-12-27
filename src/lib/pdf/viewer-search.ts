@@ -1,3 +1,4 @@
+import { spellingsOf } from "./alike-letters";
 import { VIEWER_MAX_MATCHES, VIEWER_MAX_QUERY } from "./viewer-geometry";
 
 /**
@@ -8,6 +9,9 @@ import { VIEWER_MAX_MATCHES, VIEWER_MAX_QUERY } from "./viewer-geometry";
  * match mapped back to CHARACTER ranges inside the items it covers, so the
  * text layer can highlight exactly those characters, across item
  * boundaries.
+ *
+ * A letter that shares its drawing with another is found by either, and one
+ * with its accent apart by one character or two (`./same-drawing`).
  *
  * A run of spaces in the query matches any run of white space in the page
  * (a line break included), so "total due" finds it split over two lines.
@@ -40,6 +44,27 @@ export interface SearchOptions {
   matchCase: boolean;
 }
 
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Under an accent these are drawn the same: without a dot. */
+const DOTTED = "i\u0131\u0456";
+
+/** A letter of the query as a page may have it, its last accent apart or not. */
+function spelled(letter: string, isWhole = true): string {
+  const [base = "", ...accents] = [...letter.normalize("NFD")];
+  const isBare = accents.length === 0;
+  const own =
+    DOTTED.includes(base) && !(isBare && isWhole)
+      ? Array.from(DOTTED, (i) => (i + accents.join("")).normalize("NFC"))
+      : [spellingsOf(letter) ?? escaped(letter)];
+  if (!isBare) {
+    const accent = accents.pop()!;
+    const rest = [base, ...accents].join("").normalize("NFC");
+    own.push(spelled(rest, false) + accent);
+  }
+  return own.length > 1 ? `(?:${own.join("|")})` : own[0]!;
+}
+
 /**
  * The query as a pattern, or null when there is nothing to look for (blank,
  * or white space only). Longer than {@link VIEWER_MAX_QUERY} characters is
@@ -53,7 +78,15 @@ export function viewerSearchPattern(
   if (trimmed === "") return null;
   const source = trimmed
     .split(/\s+/u)
-    .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .map((word) => {
+      const letters = word
+        .normalize("NFC")
+        .replace(/[i\u0131\u0456]\p{M}+|[^]/gu, (letter) => spelled(letter));
+      // Of some letters that form is two, or another one: as typed as well.
+      return word === word.normalize("NFC")
+        ? letters
+        : `(?:${escaped(word)}|${letters})`;
+    })
     .join("\\s+");
   return new RegExp(source, matchCase ? "gu" : "giu");
 }
