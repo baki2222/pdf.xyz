@@ -5,6 +5,7 @@ import { fileInput, makePdfBytes, waitForHydration } from "./helpers";
 import { pdfPageTexts } from "./client-proof/artifacts";
 import { CONSENT_STORAGE_KEY } from "../src/lib/analytics/consent";
 import { READY_WORKER_STATUS } from "../src/tests/ready-worker-status";
+import { HANDOUT_LABEL } from "../src/lib/pdf/deck-handout-options";
 import { COMBINE_PDFS_LABEL } from "../src/lib/batch/worker-copy";
 
 /**
@@ -193,4 +194,39 @@ test("CONTROL: without the tick there is no single-PDF download", async ({
   await expect(
     page.getByRole("button", { name: /^download one pdf/i }),
   ).toHaveCount(0);
+});
+
+test("with a handout of 2 to a sheet, the one PDF starts every deck on a new sheet", async ({
+  page,
+}) => {
+  await mockWorker(page);
+  await page.goto("/tools/powerpoint-to-pdf");
+  const input = fileInput(page);
+  await waitForHydration(input);
+  await input.setInputFiles(
+    DECKS.map((name) => ({
+      name: `${name}.pptx`,
+      mimeType: PPTX,
+      buffer: Buffer.from(`PK\u0003\u0004 deck ${name}`),
+    })),
+  );
+  await page
+    .getByRole("combobox", { name: HANDOUT_LABEL, exact: true })
+    .selectOption("2", { timeout: 15_000 });
+  await page.getByRole("checkbox", { name: COMBINE_PDFS_LABEL }).check();
+  await page.getByRole("button", { name: "Convert 3 presentations" }).click();
+  const one = page.getByRole("button", { name: /^download one pdf/i });
+  await expect(one).toBeVisible({ timeout: 30_000 });
+  const download = page.waitForEvent("download");
+  await one.click();
+  const texts = await pdfPageTexts(
+    await readFile(await (await download).path()),
+  );
+  // Two slides, one slide, three slides: 1, 1 and 2 sheets, never shared.
+  const on = texts.map((text) =>
+    DECKS.filter((deck) => text.includes(`deck-${deck}`)).map(
+      (deck) => `${deck} x${text.split(`deck-${deck}`).length - 1}`,
+    ),
+  );
+  expect(on).toEqual([["one x2"], ["two x1"], ["three x2"], ["three x1"]]);
 });
