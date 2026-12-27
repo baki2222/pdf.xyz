@@ -28,6 +28,7 @@ import {
 import { runRepair } from "@/lib/workers/pdf-structure/engine";
 import { nativePdfStructureDeps } from "@/lib/workers/pdf-structure/native";
 import { qpdfWroteOutput } from "@/lib/workers/qpdf-exit";
+import { pdfaLettersProblem } from "@/lib/workers/text-layer/letters-capability";
 import { provesPdfaUnicodeDocInfo } from "@/lib/workers/pdf-archive/docinfo-capability";
 
 /**
@@ -219,6 +220,21 @@ proofInputWithText()
       `carried title, author, subject and keywords (pdfaUnicodeDocInfo): ${carried ? "ok" : "FAIL"}`,
     );
     return code === 0 && !carried ? 1 : code;
+  })
+  // 2026-12-27: the letters of the original in the copy (lettersKept), and the
+  // same page with the step taken out, where Ghostscript's own must be wrong.
+  .then(async (code) => {
+    const problem = await pdfaLettersProblem(process.env);
+    const control = await pdfaLettersProblem(process.env, {
+      pdfArchive: nativePdfArchiveDeps(process.env, {
+        readLetters: async () => null,
+      }),
+    });
+    console.log(`letters of the original: ${problem ?? "ok"}`);
+    console.log(
+      `CONTROL, without the step: ${control ?? "FAIL, nothing lost"}`,
+    );
+    return code === 0 && !(problem === null && control) ? 1 : code;
   })
   .then(async (code) => {
     const route = await repairRoute();

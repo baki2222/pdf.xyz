@@ -87,6 +87,7 @@ export function emptyCapabilities(): HeartbeatCapabilities {
     docxReadingOrder: false,
     isolatedReading: false,
     isolatedEditing: false,
+    lettersKept: false,
     epubAnchorLinks: false,
     pptExportOptions: false,
     pdfOpenPassword: false,

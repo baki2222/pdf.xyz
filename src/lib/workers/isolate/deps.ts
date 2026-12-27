@@ -14,7 +14,7 @@
  */
 import { PdfEngineError } from "@/lib/pdf/engine";
 import type { CompressionCheck, CompressionDeps } from "../compression/engine";
-import { nativeCompressionDeps } from "../compression/native";
+import { nativeCompressionDeps, type NativeSeams } from "../compression/native";
 import type { EpubRenderDeps, JoinedBook } from "../epub/engine";
 import { nativeEpubRenderDeps } from "../epub/native";
 import { META_PDF_MAX_PARSE_BYTES, type NativeOcrSeams } from "../ocr-native";
@@ -61,7 +61,7 @@ import type { TranslateDeps } from "../translate/engine";
 import { translateDeps } from "../translate/native";
 import type { RenderTranslationArgs } from "../translate/pdf-render";
 import { encryptionFromWire } from "./encryption-wire";
-import { HELPER_WALL_MS } from "./limits";
+import { HELPER_WALL_MS, ISOLATED_START_MS } from "./limits";
 import type { IsolatedRequest, Refused } from "./protocol";
 import {
   isolationAvailable,
@@ -341,12 +341,43 @@ const run = (env: Env, seams: IsolationSeams, signal?: AbortSignal) => ({
   ...(signal ? { signal } : {}),
 });
 
+/**
+ * The letters put back after Ghostscript, in one child, for both tools that
+ * run it. Any answer but a file means Ghostscript's stays: a child that
+ * stopped is thrown, and the caller keeps what it has.
+ */
+const isolatedLetters = (env: Env, seams: IsolationSeams) =>
+  inChild<NonNullable<NativeSeams["readLetters"]>>(
+    async (original, written, { timeoutMs, signal }) => {
+      const { output } = await answered(
+        { task: "restore-letters", args: {} },
+        [original, written],
+        {
+          wallMs: Math.min(timeoutMs, HELPER_WALL_MS.restoreLetters),
+          startMs: Math.min(timeoutMs, ISOLATED_START_MS),
+          ...run(env, seams, signal),
+        },
+      );
+      return output ?? null;
+    },
+  );
+
+export function isolatedCompressionSeams(
+  env: Env = process.env,
+  seams: IsolationSeams = {},
+): Required<Pick<NativeSeams, "readLetters">> {
+  return { readLetters: isolatedLetters(env, seams) };
+}
+
 /** Compress PDF: one child for a Lossless job, one for a deep one's checks. */
 export function isolatedCompressionDeps(
   env: Env = process.env,
   seams: IsolationSeams = {},
 ): CompressionDeps {
-  const plain = nativeCompressionDeps(env);
+  const plain = nativeCompressionDeps(
+    env,
+    isolatedCompressionSeams(env, seams),
+  );
   if (!isolationAvailable()) return { ...plain, cannotRead: true };
   return {
     ...plain,
@@ -428,8 +459,11 @@ export function isolatedSignatureRequestDeps(
 export function isolatedGhostscriptSeams(
   env: Env = process.env,
   seams: IsolationSeams = {},
-): Required<Pick<GhostscriptSeams, "readDocInfo" | "rewriteDocInfo">> {
+): Required<
+  Pick<GhostscriptSeams, "readDocInfo" | "rewriteDocInfo" | "readLetters">
+> {
   return {
+    readLetters: isolatedLetters(env, seams),
     readDocInfo: inChild(async (input, signal) => {
       const { value } = await answered(
         { task: "pdfa-read-info", args: {} },

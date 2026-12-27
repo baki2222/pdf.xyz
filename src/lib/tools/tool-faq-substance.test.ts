@@ -89,6 +89,8 @@ import {
   STAMP_FONT_LABELS,
 } from "@/lib/pdf/stamp";
 import { guides } from "@/lib/guides/catalog";
+import { TEXT_STAYS_TEXT } from "@/lib/pdf/letters-kept-copy";
+import { ADVERTISED_WORKER_CAPABILITIES } from "@/lib/workers/observability/snapshot";
 import { numberingPlan } from "@/lib/pdf/page-plan";
 import { cropPdf } from "@/lib/pdf/crop";
 import { flattenPdf } from "@/lib/pdf/flatten";
@@ -655,30 +657,33 @@ describe("compress answers what each of its two paths does", () => {
   // the argv shows (a rewrite, not a picture) and tell the reader to check the
   // text, and the property claims are banned. The ban list is checked both
   // ways: each pattern catches one of the sentences that shipped.
-  it("the Grayscale route is not promised to keep selectable text, on the page or in the guide, until a real output proves it", async () => {
+  //
+  // INVERTED 2026-12-27. That test held "until a real output proves it", and
+  // real outputs did the opposite: of 366 files, Ghostscript broke the text of
+  // 131. The worker now puts the letters back, and its start-up proof reads
+  // them (`lettersKept`), so the promise is made and the advice to check it is
+  // what is banned. The first line of SHIPPED is the page's, the others the
+  // guide's, as they were served.
+  it("the Grayscale route is said to keep its text, on the page and in the guide, and the worker is asked for it", async () => {
     const BANNED = [
-      /text you can select and search/i,
-      /text (normally )?stays text/i,
-      /gray with its text kept/i,
+      /check that the (?:result|copy) still\b/i,
+      /before you rely on it\. That step/i,
     ];
     const SHIPPED = [
-      "so text normally stays text you can select and search.",
-      "instead of turning each page into a picture, so text normally stays text.",
-      "Compress PDF can turn a PDF gray with its text kept, through the Grayscale switch",
+      "check that the result still lets you select the text before you rely on it. That step also makes images smaller",
+      "check that the result still lets you select the text. That step also makes images smaller",
+      "check that the result still lets you select the text. OCR PDF can add a recognised text layer",
     ];
-    for (const re of BANNED) {
+    for (const re of BANNED)
       expect(
         SHIPPED.some((line) => re.test(line)),
         String(re),
       ).toBe(true);
-    }
-    for (const line of SHIPPED) {
+    for (const line of SHIPPED)
       expect(
         BANNED.some((re) => re.test(line)),
         line,
       ).toBe(true);
-    }
-    const CHECK = "check that the result still lets you select the text";
     const page = answer("grayscale-pdf", /select or search the text/);
     const { guides } = await import("@/lib/guides/catalog");
     const guide = guides.find(
@@ -693,9 +698,13 @@ describe("compress answers what each of its two paths does", () => {
     const corpus = { page, guideFaq: guideFaq.answer, guideSection };
     for (const [where, text] of Object.entries(corpus)) {
       expect(text, where).toContain("Grayscale switch");
-      expect(text, where).toContain(CHECK);
+      expect(text, where).toContain(TEXT_STAYS_TEXT);
       for (const re of BANNED) expect(text, where).not.toMatch(re);
     }
+    // The promise stands on a running worker, not on this sentence.
+    expect(ADVERTISED_WORKER_CAPABILITIES.map((c) => c.key)).toContain(
+      "lettersKept",
+    );
   });
 
   // Audit rotate-pdf#3 (2026-11-07): the Rotate PDF page described only

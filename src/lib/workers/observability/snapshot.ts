@@ -630,6 +630,15 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "Compress PDF, Request Signatures, PDF to PDF/A, Word to PDF's PDF/A type, EPUB to PDF, Translate and OCR's owner password read a PDF in a process that is ended at a time or memory limit, instead of on the worker's own thread",
     proves: provenByFlag,
   },
+  lettersKept: {
+    label: "Text kept by Compress PDF and PDF to PDF/A",
+    promise:
+      // 2026-12-27. The pages say the text can still be selected, searched
+      // and copied; an image that reads false here gives a file that looks
+      // right and copies as other letters.
+      "Compress PDF, Grayscale PDF and PDF to PDF/A keep the letters of the original's text for selecting, searching and copying, instead of wrong ones for ligatures and other alphabets",
+    proves: provenByFlag,
+  },
 };
 
 /** One capability the subsystem asks the running worker about. */
