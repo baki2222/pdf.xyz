@@ -150,7 +150,7 @@ interface Stroke {
   offset: number;
 }
 interface Paint {
-  /** `#rrggbb`, `url(#p1)`, or null for none. */
+  /** `#rrggbb`, `url(#p1-…)`, or null for none. */
   fill: string | null;
   fillOpacity: number;
   evenOdd: boolean;
@@ -310,6 +310,29 @@ export function fontOf(name: string): Font {
   };
 }
 
+/**
+ * In a column (`writing-mode="tb"`) mutool still gives where a letter starts on
+ * its baseline, as in a line. A browser reads those numbers as the middle of
+ * the letter's top edge, and a column stands half a letter to the left and
+ * most of one too low. Half and 0.88 of the letter's size are what a PDF takes
+ * between the two when its font says nothing else; the half is true of letters
+ * as wide as they are high, as Chinese and Japanese ones are.
+ */
+const COLUMN_RIGHT = 0.5;
+const COLUMN_UP = 0.88;
+
+/**
+ * Eight figures for a page, the same each time (FNV-1a). Two SVGs placed in one
+ * web page share its names, and the second would be cut by the first one's
+ * clip. Pages that are the same get the same names, and those mean the same.
+ */
+function tagOf(raw: string): string {
+  let hash = 0x811c9dc5;
+  for (let at = 0; at < raw.length; at++)
+    hash = Math.imul(hash ^ raw.charCodeAt(at), 0x01000193);
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
 const matrixText = (m: Matrix) =>
   `matrix(${m.map((n, i) => (i < 4 ? fine(n) : short(n))).join(" ")})`;
 
@@ -334,6 +357,8 @@ class Page {
 
   constructor(
     private readonly root: SvgNode,
+    /** What the names of this page's definitions end with. */
+    private readonly tag: string,
     private readonly maxBytes: number,
     private readonly late: () => boolean,
   ) {
@@ -678,8 +703,10 @@ class Page {
     for (const span of node.children) {
       if (span.name !== "tspan" || span.text.trim() === "") continue;
       this.points(span.text.length);
-      const xs = numbersOf(span.attrs.get("x") ?? "");
-      const ys = numbersOf(span.attrs.get("y") ?? "");
+      const right = down ? COLUMN_RIGHT * size : 0;
+      const up = down ? COLUMN_UP * size : 0;
+      const xs = numbersOf(span.attrs.get("x") ?? "").map((x) => x + right);
+      const ys = numbersOf(span.attrs.get("y") ?? "").map((y) => y - up);
       if (xs.length === 0 || ys.length === 0) throw unreadable();
       for (const x of [Math.min(...few(xs)), Math.max(...few(xs))])
         for (const y of [Math.min(...few(ys)), Math.max(...few(ys))])
@@ -719,7 +746,7 @@ class Page {
   ): string {
     const known = this.written.get(key);
     if (known !== undefined) return known;
-    const id = `${letter}${this.written.size + 1}`;
+    const id = `${letter}${this.written.size + 1}-${this.tag}`;
     this.written.set(key, id);
     const lines = make(id);
     for (const line of lines) this.spend(line);
@@ -1030,5 +1057,5 @@ export function cleanPageSvg(
   maxBytes: number,
   late: () => boolean = () => false,
 ): PageSvg {
-  return new Page(readPageSvg(raw), maxBytes, late).write();
+  return new Page(readPageSvg(raw), tagOf(raw), maxBytes, late).write();
 }

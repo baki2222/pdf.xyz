@@ -51,7 +51,7 @@ function unsafe(svg: string): string[] {
         name === "xlink:href" &&
         node.nodeName === "image" &&
         /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(value);
-      const inside = /^url\(#[a-z][0-9]+\)$/.test(value);
+      const inside = /^url\(#[cmp][0-9]+-[0-9a-f]{8}\)$/.test(value);
       if (
         !spaces &&
         !picture &&
@@ -411,6 +411,31 @@ describe("what a cutter or a design program gets", () => {
       );
   });
 
+  it("gives two pages that stand in one web page no name twice", () => {
+    const names = (svg: string) =>
+      Array.from(svg.matchAll(/ id="([^"]+)"/g), ([, id]) => id!);
+    const half = (d: string) =>
+      clean(
+        page(
+          `<clipPath id="c"><path d="M0 0H40V40H0Z"/></clipPath><g clip-path="url(#c)"><path d="${d}"/></g>`,
+        ),
+      );
+    const files = [
+      ...NAMES.map((name) => clean(recorded(name))),
+      half("M30 30L60 60L30 60Z"),
+      half("M30 30L61 61L30 61Z"),
+    ];
+    // Health: more than one file has a clip, a mask or a pattern in it.
+    expect(files.filter((svg) => names(svg).length > 0)).toHaveLength(3);
+    const all = files.flatMap(names);
+    expect(new Set(all).size).toBe(all.length);
+    for (const svg of files)
+      for (const [, id] of svg.matchAll(/url\(#([^)]+)\)/g))
+        expect(names(svg)).toContain(id);
+    // The same page gives the same file.
+    expect(half("M30 30L60 60L30 60Z")).toBe(half("M30 30L60 60L30 60Z"));
+  });
+
   it("leaves out what the page's edge or a clip hides", () => {
     const at = (inside: string) =>
       clean(page(inside)).match(/ d="[^"]*"/g) ?? [];
@@ -429,7 +454,7 @@ describe("what a cutter or a design program gets", () => {
     );
     // This one is half hidden: here the clip is needed.
     expect(clean(page(under('<path d="M30 30L60 60L30 60Z"/>')))).toMatch(
-      /<clipPath id="c1"><path d="M0 0h40v40h-40z" clip-rule="evenodd"\/><\/clipPath>[^]*<g clip-path="url\(#c1\)">/,
+      /<clipPath id="(c1-[0-9a-f]{8})"><path d="M0 0h40v40h-40z" clip-rule="evenodd"\/><\/clipPath>[^]*<g clip-path="url\(#\1\)">/,
     );
   });
 
@@ -551,6 +576,35 @@ describe("what a cutter or a design program gets", () => {
     expect(clean(recorded("cropped-page-text"))).toContain(
       'font-family="Helvetica" font-size="24"><tspan x="130 147.328 155.32 168.664 182.008 195.352 208.696" y="-240">Cropped</tspan></text>',
     );
+  });
+
+  // What the tool page says of Arabic and Hebrew. mutool 1.21.1 wrote this for
+  // a Word file's Hebrew: the word's last letter first, at the smallest x.
+  it("leaves Hebrew letters in the order they stand on the page", () => {
+    const svg = clean(
+      page(
+        '<text xml:space="preserve" transform="matrix(.15 0 0 .15 0 0)" font-size="20" font-family="TimesNewRomanPSMT"><tspan y="38" x="499.15626 509.29627 514.6363 523.0163 531.6563 536.99636">&#x05dd;&#x05d9;&#x05d3;&#x05dc;&#x05d9;&#x05d4;</tspan></text>',
+      ),
+    );
+    const word = "\u05d4\u05d9\u05dc\u05d3\u05d9\u05dd";
+    expect(svg).toContain(`>${[...word].reverse().join("")}</tspan>`);
+    expect(svg).not.toContain(word);
+  });
+
+  // mutool gives the place a letter has in a line from left to right. In a
+  // column a browser reads the same numbers as the middle of the top edge.
+  it("puts the letters of a column where the PDF has them", () => {
+    const line = (mode: string) =>
+      clean(
+        page(
+          `<text xml:space="preserve" transform="matrix(1 0 -0 1 0 100)" font-size="20" font-family="MS Gothic"${mode}><tspan x="40" y="-62.4 -42.4">&#x7e26;&#x66f8;</tspan></text>`,
+        ),
+      );
+    expect(line(' writing-mode="tb"')).toContain(
+      'writing-mode="tb"><tspan x="50" y="-80 -60">縦書</tspan>',
+    );
+    // CONTROL: a line stays as it is.
+    expect(line("")).toContain('<tspan x="40" y="-62.4 -42.4">縦書</tspan>');
   });
 });
 

@@ -30,6 +30,7 @@ import {
   jpegPicturesPdf,
   jpegPicturesProblem,
 } from "./proof-pictures";
+import { columnPdf, columnProblem } from "./proof-column";
 import {
   controlProblem,
   lettersPdf,
@@ -228,6 +229,13 @@ export async function runSvgImageProof(
     { letters: "shapes" },
     "proof.svg",
     clipsProblem,
+  );
+  await check(
+    "letters in a column stand where the PDF has them",
+    await columnPdf(),
+    { letters: "text" },
+    "proof.svg",
+    columnProblem,
   );
   await check(
     "colours made for print look as they do on a screen",

@@ -334,7 +334,8 @@ describe("text-drawing call sites", () => {
     // 74 the same day with PDF to SVG's proof pages (pdf-to-svg/proof.ts,
     // image-proof.ts and, in print colours, proof-print.ts), all through
     // embedDrawingFont.
-    expect(drawing.length).toBeLessThan(75);
+    // 75 the same day with its proof-column.ts, whose letters stand in a column.
+    expect(drawing.length).toBeLessThan(76);
   });
 
   it("finds the modules that are known to draw text", () => {

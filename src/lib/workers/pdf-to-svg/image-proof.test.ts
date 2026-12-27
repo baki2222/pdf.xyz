@@ -6,7 +6,13 @@
  * the image (container.yml).
  */
 import { readFileSync, writeFileSync } from "node:fs";
-import { PDFDocument, PDFName, PDFRawStream, type PDFArray } from "pdf-lib";
+import {
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  PDFRawStream,
+  type PDFArray,
+} from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import {
   mutoolProofDeps,
@@ -51,6 +57,23 @@ const CLIPS = frame(`<clipPath id="clip_1">
 <g clip-path="url(#clip_2)">
 <path transform="matrix(1,0,0,-1,0,200)" d="M40 40H160L100 160Z" fill="#0000cc"/>
 </g>`);
+
+/**
+ * The column as a MuPDF (1.28) wrote it: each letter's place on its baseline,
+ * half a letter to the left of the column's middle and 0.88 of one below its
+ * own top edge.
+ */
+const COLUMN = frame(
+  `<text xml:space="preserve" transform="matrix(1 0 -0 1 0 200)" font-size="20" font-family="NotoSans-Regular-9742" writing-mode="tb"><tspan x="90" y="-162.4 -142.4 -122.4 -102.4 -82.4 -62.4">&#x0424;&#x043e;&#x043d;&#x0430;&#x0440;&#x044c;</tspan></text>`,
+);
+const inColumn = (doc: PDFDocument) =>
+  doc.context
+    .enumerateIndirectObjects()
+    .some(
+      ([, one]) =>
+        one instanceof PDFDict &&
+        one.get(PDFName.of("Encoding")) === PDFName.of("Identity-V"),
+    );
 
 /**
  * The page's pictures as mutool writes them: one whose last filter is a JPEG's
@@ -186,6 +209,8 @@ function played(
     notTurned?: boolean;
     /** The JPEGs as they were before the engine changed the PDF. */
     jpegsAsTheyWere?: boolean;
+    /** What mutool draws for the column. */
+    column?: string;
   } & PrintFaults = {},
 ): PdfToSvgDeps {
   const { open } = mutoolProofDeps(faults);
@@ -217,16 +242,18 @@ function played(
         };
       const own = inside.includes("-100000000")
         ? CLIPS
-        : inside.includes("/Gloss")
-          ? printBoxes(...(screened ? SCREEN : PLAIN_SUMS))
-          : doc.catalog.has(PDFName.of("AcroForm"))
-            ? printPage(screened, faults)
-            : picturesPage(doc) &&
-              picturesPage(
-                faults.jpegsAsTheyWere
-                  ? await PDFDocument.load(await jpegPicturesPdf())
-                  : doc,
-              );
+        : inColumn(doc)
+          ? (faults.column ?? COLUMN)
+          : inside.includes("/Gloss")
+            ? printBoxes(...(screened ? SCREEN : PLAIN_SUMS))
+            : doc.catalog.has(PDFName.of("AcroForm"))
+              ? printPage(screened, faults)
+              : picturesPage(doc) &&
+                picturesPage(
+                  faults.jpegsAsTheyWere
+                    ? await PDFDocument.load(await jpegPicturesPdf())
+                    : doc,
+                );
       if (own)
         return {
           ...source,
@@ -272,7 +299,7 @@ describe("runSvgImageProof", () => {
     );
     expect(lines.filter((line) => line.startsWith("FAIL"))).toEqual([]);
     expect(ok).toBe(true);
-    expect(lines).toHaveLength(16);
+    expect(lines).toHaveLength(17);
     expect(lines.at(-1)).toMatch(/^ok {3}control: another page is refused: ./);
   });
 
@@ -282,6 +309,17 @@ describe("runSvgImageProof", () => {
     expect(bad[0]).toMatch(/upside down/);
   });
 
+  it("names a column that stands beside its place, or is a line", async () => {
+    const said = async (from: string, to: string) =>
+      (await failed(played({ column: COLUMN.replace(from, to) }))).join();
+    expect(await said('x="90"', 'x="80"')).toMatch(
+      /^FAIL letters in a column.*letter 1 stands at 90\.0 20\.0, not 100 20$/,
+    );
+    expect(await said("-62.4", "-60")).toMatch(/letter 6 stands at 100\.0 122/);
+    expect(await said(' writing-mode="tb"', "")).toMatch(/are in a line$/);
+    expect(await said("&#x0424;", "&#x0425;")).toMatch(/the letters changed$/);
+  });
+
   it("names a page that is not turned", async () => {
     expect((await failed(played({ notTurned: true }))).join()).toMatch(
       /a turned page stands upright: the page is not turned/,
@@ -289,7 +327,7 @@ describe("runSvgImageProof", () => {
   });
 
   it("says no when nothing can draw, the control included", async () => {
-    expect(await failed({}, { withoutLetters: {} })).toHaveLength(16);
+    expect(await failed({}, { withoutLetters: {} })).toHaveLength(17);
   });
 
   it("names a JPEG that came with the colours of its file", async () => {
