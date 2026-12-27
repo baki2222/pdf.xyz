@@ -1926,6 +1926,17 @@ export const PDF_TO_WORD_TEXT_TABLE =
   "at least three rows and three columns of short entries of up to three words each, such as a staff list of names, cities and roles, whose last column may also hold a short description of up to twelve words";
 
 /**
+ * The tables a page DRAWS (2026-12-27, heartbeat `docxDrawnTables`;
+ * `workers/pdf-text/ruled.ts`), served by PDF to Word's intro and tables FAQ
+ * and by `PDF_TO_WORD_KEEPS`. The FAQ names what does not come through. Held
+ * to the engine by claims-vs-capability.test.ts ("tables with drawn
+ * borders"). The publish workflow ships the worker image with the page, so it
+ * is stated plainly; a worker rolled back past that key makes it false.
+ */
+export const PDF_TO_WORD_DRAWN_TABLES =
+  "A table whose cells have drawn borders on all sides comes through as a Word table with its merged cells, line colours, column widths and cell colours. A page or chart drawn like such a grid can come through as one too.";
+
+/**
  * The short wrapped-cell sentence, served by PDF to Word's intro and by
  * `PDF_TO_WORD_KEEPS` (so its keep FAQ answer and the convert guide). It is
  * definite and defers its limits to the tables FAQ entry by its question.
@@ -1942,8 +1953,11 @@ export const PDF_TO_WORD_TEXT_TABLE =
  * It names the SAME PAGE itself: a wrap onto the next page comes through as
  * its own paragraph (S13), and that limit is checked on this sentence alone,
  * never through the pointer ("the same page is not deferrable").
+ *
+ * CHANGED 2026-12-27: it began "A cell whose text" until then. A table the
+ * page draws keeps every cell in its row, whatever wraps in it.
  */
-export const PDF_TO_WORD_WRAPS = `A cell whose text wraps onto further lines on the same page stays in its row as one paragraph, except in the layouts listed in the answer to “${PDF_TO_WORD_TABLES_QUESTION}” in the PDF to Word FAQ.`;
+export const PDF_TO_WORD_WRAPS = `Without drawn borders, a cell whose text wraps onto further lines on the same page stays in its row as one paragraph, except in the layouts listed in the answer to “${PDF_TO_WORD_TABLES_QUESTION}” in the PDF to Word FAQ.`;
 
 /**
  * What PDF to Word's DOCX holds. The catalogue and the guide said "preserving
@@ -2037,8 +2051,13 @@ export const PDF_TO_WORD_WRAPS = `A cell whose text wraps onto further lines on 
  * layout, are not carried over", true until then of every paragraph. The
  * places are kept now (`PDF_TO_WORD_PLACES`); what is left of the layout
  * that is not is named: shading, and columns side by side.
+ *
+ * CHANGED 2026-12-27 (heartbeat `docxDrawnTables`): it said that drawings made
+ * of lines and shapes, and shading, are not carried over, with no exception.
+ * A table with drawn borders has its lines and its cells' colours now
+ * (`PDF_TO_WORD_DRAWN_TABLES`).
  */
-export const PDF_TO_WORD_KEEPS = `The text arrives as paragraphs in reading order: lines that wrap in the PDF are joined into one paragraph, a page set in two columns is read one column at a time, and a table whose cells each fit on one line comes through as a Word table, each value in the column it sits under, when it has a column of figures such as amounts or dates, or ${PDF_TO_WORD_TEXT_TABLE}. Each picture on a page, such as a photo, a screenshot or a scan, comes through on a line of its own between the paragraphs above and below it, at the size the page shows it, scaled down if it is wider or taller than the Word page, with anything the page draws over it, such as a box or an arrow, drawn into it. Past ${MAX_DOCX_PICTURES.toLocaleString("en-US")} pictures, or past the size of one file or the time one conversion may take, a document's remaining pictures are left out and counted in the note beside the download; the text still comes through whole. Each word keeps its bold, italics, size and color where they can be matched, and such a word in the Latin alphabet is set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's font where our reader can tell its kind; drawings made of lines and shapes elsewhere on the page, and shading, are not carried over. ${PDF_TO_WORD_PLACES} Columns printed side by side come one after the other. ${PDF_TO_WORD_WRAPS} The letters of a table too wide for the Word page can come out smaller. Other tables come through as lines of text, their cells separated by tabs. The result is a document ready to edit — not a copy of the page.`;
+export const PDF_TO_WORD_KEEPS = `The text arrives as paragraphs in reading order: lines that wrap in the PDF are joined into one paragraph, a page set in two columns is read one column at a time, and a table whose cells each fit on one line comes through as a Word table, each value in the column it sits under, when it has a column of figures such as amounts or dates, or ${PDF_TO_WORD_TEXT_TABLE}. ${PDF_TO_WORD_DRAWN_TABLES} Each picture on a page, such as a photo, a screenshot or a scan, comes through on a line of its own between the paragraphs above and below it, at the size the page shows it, scaled down if it is wider or taller than the Word page, with anything the page draws over it, such as a box or an arrow, drawn into it. Past ${MAX_DOCX_PICTURES.toLocaleString("en-US")} pictures, or past the size of one file or the time one conversion may take, a document's remaining pictures are left out and counted in the note beside the download; the text still comes through whole. Each word keeps its bold, italics, size and color where they can be matched, and such a word in the Latin alphabet is set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's font where our reader can tell its kind. Apart from the lines and cell colours of a table with drawn borders, drawings made of lines and shapes elsewhere on the page, and shading, are not carried over. ${PDF_TO_WORD_PLACES} Columns printed side by side come one after the other. ${PDF_TO_WORD_WRAPS} The letters of a table too wide for the Word page can come out smaller. Other tables come through as lines of text, their cells separated by tabs. The result is a document ready to edit — not a copy of the page.`;
 
 /** Every language Translate PDF offers, named, from the list its panel renders. */
 export const TRANSLATE_LANGUAGES_ANSWER = `${TRANSLATE_LANGUAGES.length} languages: ${listed(

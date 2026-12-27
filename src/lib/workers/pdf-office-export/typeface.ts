@@ -44,6 +44,7 @@ export const OFFICE_FAMILIES = [
   "Arial Black",
   "Arial Narrow",
   "Aptos",
+  "Aptos Narrow",
   "Bahnschrift",
   "Book Antiqua",
   "Bookman Old Style",
@@ -151,14 +152,19 @@ export function sameWidths(run: Pick<ScannedRun, "family">): boolean {
  * {@link OFFICE_FAMILIES} less those.
  */
 export function docxTypefaceOf(
-  run: Pick<ScannedRun, "family" | "fontClass" | "text" | "invisible">,
+  run: Pick<
+    ScannedRun,
+    "family" | "fontClass" | "text" | "invisible" | "narrow"
+  >,
 ): string | null {
   if (run.invisible) return null;
   const name = run.family.trim();
   if (SYMBOL_FAMILY.test(name)) return null;
   const lower = name.toLowerCase();
   const named = KNOWN.get(lower) ?? ALIASES[lower];
-  if (named) return named;
+  // Set in the wide cut its words would not fit the columns they came from.
+  if (named)
+    return (run.narrow && KNOWN.get(`${named} narrow`.toLowerCase())) || named;
   const kind = docxKindOf(lower, run);
   return kind ? CLASS_DEFAULT[kind] : null;
 }

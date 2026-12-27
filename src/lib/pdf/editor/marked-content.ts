@@ -1,5 +1,6 @@
 import type { PDFDict, PDFDocument, PDFObject, PDFRef } from "pdf-lib";
 import type { PdfLibModule } from "../pdf-lib";
+import { nameOf } from "../pdf-names";
 import {
   hexString,
   isName,
@@ -97,7 +98,7 @@ export function silenced(
       const kept = new Map([...list.v].filter(([key]) => !SAYS.includes(key)));
       out.set(i, `${written(tag)} ${written({ t: "dict", v: kept })} BDC`);
     } else if (isName(list) && named instanceof PDFDict) {
-      const props = ctx.lookup(named.get(PDFName.of(list.v)));
+      const props = ctx.lookup(named.get(nameOf(lib, list.v)));
       if (!(props instanceof PDFDict)) continue;
       const id = ctx.lookup(props.get(PDFName.of("MCID")));
       if (id instanceof PDFNumber) mcids.add(id.asNumber());
@@ -127,7 +128,7 @@ export function silenced(
       }),
     );
     for (const name of renamed.keys())
-      if (!used.has(name)) lists.delete(PDFName.of(name));
+      if (!used.has(name)) lists.delete(nameOf(lib, name));
   }
   return out;
 }

@@ -384,6 +384,15 @@ export function copyFiles(): string[] {
       "pdf-office-export",
       "reading-order-probe.ts",
     ),
+    // And its drawn-tables probe's page.
+    path.join(
+      ROOT,
+      "src",
+      "lib",
+      "workers",
+      "pdf-office-export",
+      "drawn-tables-probe.ts",
+    ),
     // EPUB to PDF's anchors probe book (2026-11-29, audit wave 2
     // epub-to-pdf#2): its printed marks and filler lines, walked for the
     // reason options-proof.ts is.
@@ -542,6 +551,8 @@ export function copyFiles(): string[] {
     path.join(ROOT, "src", "lib", "pdf", "ocr-signed-copy.ts"),
     // Compress PDF's lossless cleanup sentence and line (2026-11-08).
     path.join(ROOT, "src", "lib", "pdf", "compress-cleanup.ts"),
+    // What is said of the text in Compress PDF's gray copy (2026-12-27).
+    path.join(ROOT, "src", "lib", "pdf", "letters-kept-copy.ts"),
     // OCR PDF's photo-to-PDF step and its refusal (2026-11-22, ocr-pdf#2/#3).
     path.join(ROOT, "src", "lib", "pdf", "ocr-photo-pdf.ts"),
     // Split PDF's "By file size" field label (2026-11-17, audit #2): the

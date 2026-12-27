@@ -17,6 +17,7 @@
  */
 import { PAGE_TEXT_LIMIT } from "@/components/tools/ai-result-limits";
 import { getToolBySlug } from "@/lib/tools";
+import { TEXT_STAYS_SELECTABLE } from "@/lib/pdf/letters-kept-copy";
 import { STAMP_POSITIONS } from "@/lib/pdf/stamp";
 import { SIGNATURE_INKS } from "@/lib/pdf/editor/signature-ink";
 import {
@@ -1420,7 +1421,7 @@ export const guides: Guide[] = [
         heading: "What to expect from the converted document",
         body: [
           `The output is a DOCX file, the standard editable Word format. ${PDF_TO_WORD_KEEPS}`,
-          "Headings keep their bold and size but not a Word heading style, lists arrive as lines of text, and a table comes through as a Word table only when it has at least three rows and one of its columns holds figures, or at least three rows and three columns of short entries such as names, places and roles; in such a table a cell that wraps onto further lines may stay in its row as one paragraph or come through as a row or a line of its own, as it does in the table's first column, where the wrap ends the table, so expect to restyle the document: the conversion saves you the retyping, not all of the formatting.",
+          "Headings keep their bold and size but not a Word heading style, lists arrive as lines of text, and a table comes through as a Word table when its cells have drawn borders on all sides, and otherwise only when it has at least three rows and one of its columns holds figures, or at least three rows and three columns of short entries such as names, places and roles; in a table without those borders a cell that wraps onto further lines may stay in its row as one paragraph or come through as a row or a line of its own, as it does in the table's first column, where the wrap ends the table, so expect to restyle the document: the conversion saves you the retyping, not all of the formatting.",
           "That makes PDF to Word the right tool when you need the words back to rework them — rewrite a paragraph, fix a date, reuse a section — and the wrong one when the look of the page is what matters. For that, keep the PDF itself.",
         ],
       },
@@ -1839,7 +1840,7 @@ export const guides: Guide[] = [
         id: "changing-existing-text",
         heading: "Changing the text that is already there",
         body: [
-          `To fix a line or a paragraph, use Edit text. To rework the whole document, convert the file with ${nameOf("pdf-to-word")}: it exports the PDF's selectable text as an editable Word document, in reading order, each word keeping its bold, italics, size and colour where our reader matches it, with each picture between the paragraphs. Drawn lines, shading and columns side by side are not recreated, words are set in standard Office fonts, and only a table with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look. The letters of a table too wide for the Word page can come out smaller.`,
+          `To fix a line or a paragraph, use Edit text. To rework the whole document, convert the file with ${nameOf("pdf-to-word")}: it exports the PDF's selectable text as an editable Word document, in reading order, each word keeping its bold, italics, size and colour where our reader matches it, with each picture between the paragraphs. A table whose cells have drawn borders on all sides comes through as a Word table with its lines and cell colours; other drawn lines, other shading and columns side by side are not recreated. Words are set in standard Office fonts, and of the tables without such borders only one with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look. The letters of a table too wide for the Word page can come out smaller.`,
         ],
       },
       {
@@ -5854,7 +5855,7 @@ export const guides: Guide[] = [
         id: "related-tools",
         heading: "Gray images, or searchable text again",
         body: [
-          `If the text must stay selectable, ${nameOf("compress-pdf")} turns a PDF gray another way. Its optional secure-server step has a Grayscale switch: Ghostscript rewrites the PDF with every colour turned to gray instead of turning each page into a picture; check that the result still lets you select the text. That step also makes images smaller, even at its sharpest setting, ${DEEP_COMPRESSION_PRESETS.at(-1)!.label}, which keeps images up to ${DEEP_COMPRESSION_PRESETS.at(-1)!.dpi} DPI, and like ${nameOf("ocr-pdf")} it runs on our secure server rather than in your browser.`,
+          `If the text must stay selectable, ${nameOf("compress-pdf")} turns a PDF gray another way. Its optional secure-server step has a Grayscale switch: Ghostscript rewrites the PDF with every colour turned to gray instead of turning each page into a picture, ${TEXT_STAYS_SELECTABLE}. The secure-server step also makes images smaller, even at its sharpest setting, ${DEEP_COMPRESSION_PRESETS.at(-1)!.label}, which keeps images up to ${DEEP_COMPRESSION_PRESETS.at(-1)!.dpi} DPI, and like ${nameOf("ocr-pdf")} it runs on our secure server rather than in your browser.`,
           `If you want gray page images rather than a PDF, ${nameOf("pdf-to-png")} has a ${PNG_GRAY} option under Colour, and it also runs in your browser.`,
           `To make the gray copy searchable again, run it through ${nameOf("ocr-pdf")}, which adds a recognised text layer; ${GRAY_PRINT.label} gives it more pixels to read. Unlike this tool, ${nameOf("ocr-pdf")} runs on our secure server rather than in your browser.`,
         ],
@@ -5872,7 +5873,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Can I still select or search the text afterwards?",
-        answer: `No. Each page is stored as one image, so the text is part of the picture. The Grayscale switch on ${nameOf("compress-pdf")}'s secure-server step rewrites the PDF in gray instead of turning each page into a picture; check that the result still lets you select the text. ${nameOf("ocr-pdf")} can add a recognised text layer to the gray copy. Both run on our secure server rather than in your browser.`,
+        answer: `No. Each page is stored as one image, so the text is part of the picture. The Grayscale switch on ${nameOf("compress-pdf")}'s secure-server step rewrites the PDF in gray instead of turning each page into a picture, ${TEXT_STAYS_SELECTABLE}. ${nameOf("ocr-pdf")} can add a recognised text layer to the gray copy. Both run on our secure server rather than in your browser.`,
       },
       {
         question: "Why is the gray PDF bigger than the original?",
@@ -5884,7 +5885,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-29",
+    updated: "2026-12-27",
   },
   {
     slug: "how-to-highlight-text-in-a-pdf",

@@ -169,6 +169,16 @@ describe("a line whose letters are told from their order", () => {
   });
 });
 
+/**
+ * Recorded on purpose with letters that nobody can read: two copies whose letter
+ * table Ghostscript left out, and a font without a name, which pdf.js skips.
+ */
+const WITHOUT_LETTERS = [
+  "src/tests/fixtures/gs-letters/lost-table.deep.pdf",
+  "src/tests/fixtures/gs-letters/lost-table.pdfa.pdf",
+  "src/tests/fixtures/gs-letters/name-none.pdf",
+];
+
 describe("the PDFs in this repository", () => {
   const walk = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
@@ -183,6 +193,7 @@ describe("the PDFs in this repository", () => {
     let read = 0;
     let all = 0;
     const bare: string[] = [];
+    const nameless = new Set<string>();
     for (const file of ["src", "e2e", "docs", "public"].flatMap(walk)) {
       const bytes = new Uint8Array(readFileSync(file));
       let cells, index;
@@ -207,10 +218,12 @@ describe("the PDFs in this repository", () => {
               y1 <= b.y1 + 0.05,
           )
         )
-          bare.push(`${file} ${x0.toFixed(1)}, ${y0.toFixed(1)}`);
+          if (WITHOUT_LETTERS.includes(file)) nameless.add(file);
+          else bare.push(`${file} ${x0.toFixed(1)}, ${y0.toFixed(1)}`);
     }
     expect(read).toBeGreaterThan(100);
     expect(all).toBeGreaterThan(20_000);
     expect(bare).toEqual([]);
+    expect([...nameless].sort()).toEqual(WITHOUT_LETTERS);
   }, 120_000);
 });

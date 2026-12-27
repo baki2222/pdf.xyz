@@ -55,6 +55,22 @@ index cc9344355bab44e8185323e87bd6b5a22948260d..36e2d372ef8b3201cd9ef8ef6e80e851
              }
              else if (stream instanceof PDFContentStream_1.default) {
                  content = stream.getUnencodedContents();
+diff --git a/cjs/core/objects/PDFName.js b/cjs/core/objects/PDFName.js
+index ed8d717aa447cfe2dd634ce411fd22dcf9cdc9d3..49ca4ff842ac4d7311b147f67994b622374b8f10 100644
+--- a/cjs/core/objects/PDFName.js
++++ b/cjs/core/objects/PDFName.js
+@@ -7,7 +7,10 @@ var CharCodes_1 = tslib_1.__importDefault(require("../syntax/CharCodes"));
+ var Irregular_1 = require("../syntax/Irregular");
+ var utils_1 = require("../../utils");
+ var decodeName = function (name) {
+-    return name.replace(/#([\dABCDEF]{2})/g, function (_, hex) { return utils_1.charFromHexCode(hex); });
++    // pdf.xyz patch: the two digits may be small letters too (ISO 32000-1,
++    // 7.3.5). Read as text, such a name was saved as another one, and the page
++    // lost the font or picture it names.
++    return name.replace(/#([\dABCDEFabcdef]{2})/g, function (_, hex) { return utils_1.charFromHexCode(hex); });
+ };
+ var isRegularChar = function (charCode) {
+     return charCode >= CharCodes_1.default.ExclamationPoint &&
 diff --git a/cjs/core/parser/PDFParser.js b/cjs/core/parser/PDFParser.js
 index 46f01e42a9232a7462cebed752ef8ae647d141f8..23229d840c4ae218d96eb7c928afe3348ec4468e 100644
 --- a/cjs/core/parser/PDFParser.js
@@ -423,6 +439,22 @@ index f38c8dd85a83b04228c5422dc47554210be331ae..549f11b80f61bd663c0b0d63f8d7b611
              }
              else if (stream instanceof PDFContentStream) {
                  content = stream.getUnencodedContents();
+diff --git a/es/core/objects/PDFName.js b/es/core/objects/PDFName.js
+index 30916a2223b856418d2e100f128122488524c899..c629caec6cea4af1f0fee35aa8faace4e00443d4 100644
+--- a/es/core/objects/PDFName.js
++++ b/es/core/objects/PDFName.js
+@@ -5,7 +5,10 @@ import CharCodes from "../syntax/CharCodes";
+ import { IsIrregular } from "../syntax/Irregular";
+ import { charFromHexCode, copyStringIntoBuffer, toCharCode, toHexString, } from "../../utils";
+ var decodeName = function (name) {
+-    return name.replace(/#([\dABCDEF]{2})/g, function (_, hex) { return charFromHexCode(hex); });
++    // pdf.xyz patch: the two digits may be small letters too (ISO 32000-1,
++    // 7.3.5). Read as text, such a name was saved as another one, and the page
++    // lost the font or picture it names.
++    return name.replace(/#([\dABCDEFabcdef]{2})/g, function (_, hex) { return charFromHexCode(hex); });
+ };
+ var isRegularChar = function (charCode) {
+     return charCode >= CharCodes.ExclamationPoint &&
 diff --git a/es/core/parser/PDFParser.js b/es/core/parser/PDFParser.js
 index b5d25a1be91dddd55ab7562bf40cbc383148436f..83f9bf89f84aff700cf2a3d97ff00fec3a1cbcaa 100644
 --- a/es/core/parser/PDFParser.js

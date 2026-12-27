@@ -8,6 +8,7 @@ import {
 } from "./editor/content-stream";
 import type { StreamAnalysis } from "./editor/page-content";
 import type { PdfLibModule } from "./pdf-lib";
+import { nameOf } from "./pdf-names";
 
 /** The glyphs of a page between its marks, and what a mark says they are. */
 
@@ -58,7 +59,7 @@ function actualText(
   if (isName(list)) {
     const lists = resources?.lookup(PDFName.of("Properties"));
     const dict =
-      lists instanceof PDFDict ? lists.lookup(PDFName.of(list.v)) : undefined;
+      lists instanceof PDFDict ? lists.lookup(nameOf(lib, list.v)) : undefined;
     if (!(dict instanceof PDFDict)) return null;
     const said = dict.lookup(PDFName.of("ActualText"));
     return (glyphs) => decoded(lib, said, glyphs * MOST_LETTERS);

@@ -1,5 +1,6 @@
 import type { PDFContext, PDFDict, PDFObject, PDFPage, PDFRef } from "pdf-lib";
 import type { PdfLibModule } from "../pdf-lib";
+import { nameOf } from "../pdf-names";
 import {
   isName,
   isNum,
@@ -391,7 +392,7 @@ export function analyzeStream(
     if (name === "RGB") return "DeviceRGB";
     if (name === "CMYK") return "DeviceCMYK";
     const cs = colorSpaces
-      ? lookup(colorSpaces.get(PDFName.of(name)))
+      ? lookup(colorSpaces.get(nameOf(lib, name)))
       : undefined;
     if (cs instanceof PDFName) return csName(cs.decodeText());
     if (cs instanceof PDFArray) {
@@ -548,7 +549,7 @@ export function analyzeStream(
         break;
       case "gs": {
         const n = a[a.length - 1];
-        const state = isName(n) && lookup(gStates?.get(PDFName.of(n.v)));
+        const state = isName(n) && lookup(gStates?.get(nameOf(lib, n.v)));
         if (!(state instanceof PDFDict)) break;
         const said = (key: string) => lookup(state.get(PDFName.of(key)));
         const ca = said("ca");
@@ -586,7 +587,7 @@ export function analyzeStream(
         const name = a[a.length - 2];
         const size = a[a.length - 1];
         if (isName(name) && fonts) {
-          const raw = fonts.get(PDFName.of(name.v));
+          const raw = fonts.get(nameOf(lib, name.v));
           gs = { ...gs, font: loadFontFrom(lib, context, raw) };
           if (gs.font && raw instanceof PDFRef) gs.font.ref ??= raw;
         }
@@ -730,7 +731,7 @@ export function analyzeStream(
         endItem();
         const n = a[a.length - 1];
         if (!isName(n) || !xobjects) break;
-        const raw = xobjects.get(PDFName.of(n.v));
+        const raw = xobjects.get(nameOf(lib, n.v));
         const ref = raw instanceof PDFRef ? raw : undefined;
         const x = lookup(raw);
         if (!(x instanceof PDFStream)) break;

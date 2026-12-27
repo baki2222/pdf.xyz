@@ -186,6 +186,15 @@ describe("text that is stored as shapes", () => {
   });
 });
 
+/**
+ * Copies recorded without the letter table that Ghostscript left out: their
+ * lines read as "3\u016a81", and retyping those would write nonsense.
+ */
+const LOST_TABLES = [
+  "src/tests/fixtures/gs-letters/lost-table.deep.pdf",
+  "src/tests/fixtures/gs-letters/lost-table.pdfa.pdf",
+];
+
 describe("the PDFs in this repository", () => {
   const walk = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
@@ -200,6 +209,7 @@ describe("the PDFs in this repository", () => {
     const lib = await loadPdfLib();
     const seen = { files: 0, latin: 0 };
     const refused: string[] = [];
+    const unread = new Set<string>();
     for (const file of ["src", "e2e", "docs", "public"].flatMap(walk)) {
       const bytes = new Uint8Array(readFileSync(file));
       let runs: TextRun[];
@@ -216,11 +226,14 @@ describe("the PDFs in this repository", () => {
       if (runs.some(({ str }) => SHAPED.test(str))) continue;
       for (const run of runs) {
         if (/\p{Script=Latin}/u.test(run.str)) seen.latin++;
-        if (shapedRefusal(lib, page, run)) refused.push(`${file}: ${run.str}`);
+        if (!shapedRefusal(lib, page, run)) continue;
+        if (LOST_TABLES.includes(file)) unread.add(file);
+        else refused.push(`${file}: ${run.str}`);
       }
     }
     expect(seen.files).toBeGreaterThan(100);
     expect(seen.latin).toBeGreaterThan(300);
     expect(refused).toEqual([]);
+    expect([...unread].sort()).toEqual(LOST_TABLES);
   }, 120_000);
 });

@@ -614,6 +614,14 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "PDF to Word keeps a clause's number or a form's label on the line of its text, an address on its own lines, and reads columns between a title and a caption to their end",
     proves: provenByFlag,
   },
+  docxDrawnTables: {
+    label: "PDF to Word's drawn tables",
+    promise:
+      // 2026-12-27. The page says so; an image that reads false here finds
+      // tables by their words alone, or makes tables of what is none.
+      "PDF to Word makes a Word table of a table whose cells have drawn borders on all sides, with its merged cells, line colours, column widths and cell colours",
+    proves: provenByFlag,
+  },
   isolatedReading: {
     label: "PDF reading in a process of its own",
     promise:
@@ -628,6 +636,16 @@ const WORKER_CAPABILITY_PROMISES: Record<
       // 2026-12-23. The rest of the line above, on its own key: an image
       // from the days between the two proves only the first.
       "Compress PDF, Request Signatures, PDF to PDF/A, Word to PDF's PDF/A type, EPUB to PDF, Translate and OCR's owner password read a PDF in a process that is ended at a time or memory limit, instead of on the worker's own thread",
+    proves: provenByFlag,
+  },
+  lettersKept: {
+    label: "Text kept by Compress PDF and PDF to PDF/A",
+    promise:
+      // 2026-12-27. The Grayscale PDF page and its guide say the text of a
+      // copy made with Compress PDF's Grayscale switch can still be selected;
+      // an image that reads false here gives a file that looks right and
+      // copies as other letters.
+      "Compress PDF's secure-server step, its Grayscale switch included, and PDF to PDF/A keep the letters of the original's text for searching and copying, instead of wrong ones for ligatures and other alphabets",
     proves: provenByFlag,
   },
 };

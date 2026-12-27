@@ -811,6 +811,19 @@ export interface HeartbeatCapabilities {
    */
   readonly docxReadingOrder: boolean;
   /**
+   * This image's PDF to Word makes a Word table of a table whose cells have
+   * drawn borders, with its merged cells, lines, column widths and colours
+   * (2026-12-27, `pdf-text/ruled.ts`, `pdf-office-export/docx-drawn-table.ts`).
+   * An older image finds tables by their words alone.
+   *
+   * PROVEN AT START-UP (`pdf-office-export/capability.ts`,
+   * `provesDocxDrawnTables`): one generated page through the executor's order
+   * on `isolatedPdfOfficeExportDeps(env)`; true only when its grid is a Word
+   * table as drawn and the prose between its level rules is not. The absence
+   * parses as `false`.
+   */
+  readonly docxDrawnTables: boolean;
+  /**
    * This image reads a visitor's PDF for PDF to Word, Excel, PowerPoint and
    * Extract Tables in a process of its own, which it ends at a time or a
    * memory limit (`../isolate/runner`). An older image reads it on the
@@ -834,6 +847,17 @@ export interface HeartbeatCapabilities {
    * absence parses as `false`.
    */
   readonly isolatedEditing: boolean;
+  /**
+   * Compress PDF's deep and gray runs and PDF to PDF/A give the letters of the
+   * original back after Ghostscript, which writes wrong ones for ligatures and
+   * for most letters beyond Latin ones. On an older image the page looks right
+   * and the text copied out of it is not.
+   *
+   * PROVEN AT START-UP (`../text-layer/letters-capability.ts`): Bengali,
+   * Russian and an "fi" in one glyph, through both tools on this image's own
+   * Ghostscript, read back by poppler. The absence parses as `false`.
+   */
+  readonly lettersKept: boolean;
 }
 
 export type CapabilityKey = keyof HeartbeatCapabilities;
