@@ -35,8 +35,21 @@ const has = (pdf: Uint8Array, part: string | Buffer) =>
 /** A stream that starts as a JPEG 2000 codestream does; one in a JP2 file is inside a box. */
 const BARE_CODESTREAM = Buffer.from([0x0a, 0xff, 0x4f, 0xff, 0x51]);
 
-/** May the file show a picture? A stream's own entries are never packed away. */
-export const mayHavePictures = (pdf: Uint8Array) => has(pdf, "/Image");
+const isLetter = (byte: number | undefined) =>
+  byte !== undefined && /[A-Za-z]/.test(String.fromCharCode(byte));
+
+/**
+ * May the file show a picture? A stream's own entries are never packed away.
+ * `/ImageB` and the like do not count: many a page without one lists them.
+ */
+export function mayHavePictures(pdf: Uint8Array): boolean {
+  const name = "/Image";
+  const bytes = Buffer.from(pdf.buffer, pdf.byteOffset, pdf.byteLength);
+  let at = bytes.indexOf(name);
+  while (at !== -1 && isLetter(bytes[at + name.length]))
+    at = bytes.indexOf(name, at + name.length);
+  return at !== -1;
+}
 
 export async function withReadablePictures(
   pdf: Uint8Array,

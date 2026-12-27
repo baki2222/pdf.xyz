@@ -234,6 +234,11 @@ export interface WorkerStatus {
    */
   bankStatement?: boolean;
   /**
+   * The worker turns PDF pages into SVG (audit catalogue-missing-tools#4):
+   * PDF to SVG runs only while this is true.
+   */
+  pdfToSvg?: boolean;
+  /**
    * PDF to PDF/A carries fields with brackets or accents (audit wave 2
    * pdf-to-pdfa#3): the panel's notes state the wider rule only when true.
    */
@@ -471,6 +476,8 @@ export function buildWorkerStatus(
     workerObserved === true && workerPanelFlags.htmlPrintWait === true;
   const bankStatement =
     workerObserved === true && workerPanelFlags.bankStatement === true;
+  const pdfToSvg =
+    workerObserved === true && workerPanelFlags.pdfToSvg === true;
   const pdfaUnicodeDocInfo =
     workerObserved === true && workerPanelFlags.pdfaUnicodeDocInfo === true;
   const sheetPageSetupAnyFormat =
@@ -516,6 +523,7 @@ export function buildWorkerStatus(
       protectLowPrint,
       htmlPrintWait,
       bankStatement,
+      pdfToSvg,
       pdfaUnicodeDocInfo,
       sheetPageSetupAnyFormat,
       pptExportOptions,
@@ -554,6 +562,7 @@ export function buildWorkerStatus(
       protectLowPrint,
       htmlPrintWait,
       bankStatement,
+      pdfToSvg,
       pdfaUnicodeDocInfo,
       sheetPageSetupAnyFormat,
       pptExportOptions,
@@ -594,6 +603,7 @@ export function buildWorkerStatus(
     protectLowPrint,
     htmlPrintWait,
     bankStatement,
+    pdfToSvg,
     pdfaUnicodeDocInfo,
     sheetPageSetupAnyFormat,
     pptExportOptions,

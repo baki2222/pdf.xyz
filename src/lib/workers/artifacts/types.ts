@@ -58,7 +58,7 @@ export const ARTIFACT_OUTPUT_KINDS = [
   "text-sidecar", // text/plain — an OCR text sidecar
   "archive", // application/zip — a multi-file bundle
   "office-document", // OOXML docx/xlsx/pptx — a produced Office document
-  "image", // image/png|jpeg — a produced raster image
+  "image", // image/png|jpeg|svg+xml — a produced picture
   "unknown", // content-type maps to no recognized output kind (→ rejected)
 ] as const;
 export type ArtifactOutputKind = (typeof ARTIFACT_OUTPUT_KINDS)[number];

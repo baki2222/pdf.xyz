@@ -26,6 +26,7 @@
  */
 import { pagesOfJobTool } from "@/lib/jobs/page-job-tool";
 import { PDF_OPEN_PASSWORD_TOOLS } from "@/lib/jobs/pdf-open-password";
+import { PDF_TO_SVG_TOOL } from "@/lib/jobs/pdf-to-svg-options";
 import { MAX_REQUEST_SIGNERS } from "@/lib/jobs/request-signatures";
 import { getToolEntry } from "@/lib/tools/directory";
 import { AI_PROVIDER } from "./processors";
@@ -66,8 +67,14 @@ export const ASKED_FOR: readonly AskedFor[] = [
   // take a locked PDF's password, and OCR PDF's owner password (2026-11-17).
   entry(
     // By PAGE: Bank Statement to Excel sends its password in Extract Tables' job.
-    PDF_OPEN_PASSWORD_TOOLS.flatMap(pagesOfJobTool),
+    PDF_OPEN_PASSWORD_TOOLS.filter((t) => t !== PDF_TO_SVG_TOOL).flatMap(
+      pagesOfJobTool,
+    ),
     "take the PDF's password, only when the file you choose needs one to open. The same paragraph covers it.",
+  ),
+  entry(
+    [PDF_TO_SVG_TOOL],
+    "takes the page numbers, if you type them to convert only some pages, and the PDF's password, only when the file needs one to open. The same paragraph covers the password.",
   ),
   entry(
     ["ocr-pdf"],

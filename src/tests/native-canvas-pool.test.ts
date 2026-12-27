@@ -221,7 +221,16 @@ describe("every marked file can reach the native canvas through its imports", ()
       ) {
         const [first] = node.arguments;
         if (first && ts.isStringLiteralLike(first)) out.push(first.text);
-      }
+      } else if (
+        // The canvas itself, through a `createRequire` (2026-12-27:
+        // `pdf-to-svg/page-svg.test.ts` draws with it and needs no pdf.js).
+        ts.isCallExpression(node) &&
+        node.arguments.length === 1 &&
+        ts.isStringLiteralLike(node.arguments[0]!) &&
+        node.arguments[0].text === "@napi-rs/canvas" &&
+        !ts.isPropertyAccessExpression(node.expression)
+      )
+        out.push(NATIVE_ENTRY);
       ts.forEachChild(node, visit);
     };
     visit(source);

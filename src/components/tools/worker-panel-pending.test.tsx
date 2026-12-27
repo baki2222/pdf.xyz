@@ -137,7 +137,7 @@ afterEach(() => {
 
 describe("the corpus — derived from the tool page's own dispatch", () => {
   it("is the size the page implies, and every subject resolves", async () => {
-    // Health check: 13 panels serve 20 slugs today. A parse that quietly
+    // Health check: 14 panels serve 22 slugs today. A parse that quietly
     // shrank would make every absence below vacuous.
     expect(ARMS.length).toBeGreaterThanOrEqual(13);
     expect(SUBJECTS.length).toBeGreaterThanOrEqual(20);

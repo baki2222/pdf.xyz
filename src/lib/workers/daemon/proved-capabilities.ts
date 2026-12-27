@@ -100,6 +100,7 @@ import {
 } from "@/lib/workers/pdf-office-export/capability";
 import {
   isolatedPdfOfficeExportDeps,
+  isolatedPdfToSvgDeps,
   isolatedTableExtractDeps,
 } from "@/lib/workers/isolate/deps";
 import {
@@ -107,6 +108,7 @@ import {
   provesTablesRightToLeft,
 } from "../table-extract/right-to-left-capability";
 import { provesBankStatement } from "@/lib/workers/table-extract/statement-capability";
+import { provesPdfToSvg } from "@/lib/workers/pdf-to-svg/capability";
 import { provesIsolatedReading } from "@/lib/workers/isolate/capability";
 import { provesIsolatedEditing } from "@/lib/workers/isolate/editing-capability";
 import { provesPptShowAndTemplateInputs } from "@/lib/workers/office-conversion/slide-inputs-capability";
@@ -277,6 +279,12 @@ export const PROVED_CAPABILITIES = defineProvers({
   // executor on the image's own extractor, its workbook read back.
   bankStatement: {
     prove: (env) => provesBankStatement(isolatedTableExtractDeps(env), env),
+    parse: bool,
+  },
+  // Audit catalogue-missing-tools#4: one page as SVG, twice, through the
+  // executor on the image's own mutool, in the child a job gets.
+  pdfToSvg: {
+    prove: (env) => provesPdfToSvg(isolatedPdfToSvgDeps(env), env),
     parse: bool,
   },
   // Audit wave 2 pdf-to-pdfa#3: one real PDF/A job with this image's own

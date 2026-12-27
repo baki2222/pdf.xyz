@@ -247,6 +247,8 @@ import {
   statementProofPdf,
   statementVerdict,
 } from "@/lib/workers/table-extract/statement-proof";
+import { svgZipProblem } from "@/lib/workers/pdf-to-svg/image-proof";
+import { svgProofPdf, svgProofProblem } from "@/lib/workers/pdf-to-svg/proof";
 import {
   MALFORMED_BAG_FAILURE,
   MALFORMED_BAG_OPTIONS,
@@ -2785,6 +2787,38 @@ const SPECS: ProofSpec[] = [
     expect: isZipContainer,
     want: "one sheet of 3 payments, amounts and dates as values",
     verify: (bytes, job) => statementVerdict(bytes, job.results),
+  },
+  // PDF to SVG (2026-12-27): no image before it has a processor for the tool.
+  {
+    tool: "pdf-to-svg",
+    label: "pdf-to-svg (shapes)",
+    make: () => svgProofPdf(),
+    name: "proof.pdf",
+    type: PDF_MIME,
+    options: { letters: "shapes" },
+    expect: (b) => b.toString("latin1", 0, 5) === "<svg ",
+    want: "the word as shapes, the box, the picture the right way up",
+    verify: async (bytes) => {
+      const problem = svgProofProblem(bytes, "shapes");
+      return { ok: problem === null, detail: problem ?? "all three are there" };
+    },
+  },
+  {
+    tool: "pdf-to-svg",
+    label: "pdf-to-svg (text, two pages)",
+    make: () => svgProofPdf(3),
+    name: "proof.pdf",
+    type: PDF_MIME,
+    options: { letters: "text", pages: "1,3" },
+    expect: isZipContainer,
+    want: "pages 1 and 3 in a ZIP, the word as text",
+    verify: async (bytes) => {
+      const problem = await svgZipProblem(bytes, "text", "proof");
+      return {
+        ok: problem === null,
+        detail: problem ?? "both pages are right",
+      };
+    },
   },
   {
     tool: "extract-tables",

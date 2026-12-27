@@ -583,6 +583,8 @@ describe("page tools keep attached files and XMP metadata (audit remove-pages#5)
       "lib/pdf/merge-alternate.ts#mergeAlternating": "merge",
       "lib/pdf/ocr-photo-pdf.ts#buildOcrPdf": "merge",
       "lib/workers/epub/engine.ts#joinChapters": "merge",
+      // Three PDFs of our own, for the proof in the worker image.
+      "lib/workers/pdf-to-svg/proof-lost-pictures.ts#lostPicturePdf": "merge",
     });
   });
 });

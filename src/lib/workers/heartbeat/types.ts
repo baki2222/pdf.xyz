@@ -583,6 +583,18 @@ export interface HeartbeatCapabilities {
    */
   readonly bankStatement: boolean;
   /**
+   * This image turns the pages of a PDF into SVG (audit
+   * catalogue-missing-tools#4). An older image has no processor for it, so
+   * PDF to SVG runs, and the job route admits a job, only while a fresh beat
+   * carries this.
+   *
+   * PROVEN AT START-UP (`pdf-to-svg/capability.ts`, `provesPdfToSvg`): two
+   * real jobs in the executor's order on this image's own mutool, a word, a
+   * box and a half see-through picture read back from each file. The absence
+   * parses as `false`.
+   */
+  readonly pdfToSvg: boolean;
+  /**
    * This image's PDF to PDF/A carries a Title, Author, Subject or Keywords
    * that Ghostscript 10.00.0 drops — a round bracket, a backslash, an accent,
    * another script — into the copy's Info dictionary AND its XMP packet,

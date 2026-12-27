@@ -108,5 +108,6 @@ export function emptyCapabilities(): HeartbeatCapabilities {
     protectLowPrint: false,
     htmlPrintWait: false,
     bankStatement: false,
+    pdfToSvg: false,
   };
 }

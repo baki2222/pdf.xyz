@@ -91,6 +91,8 @@ const ALLOWED = new Set(
     "src/lib/workers/pdf-text/native.ts",
     "src/lib/workers/pdf-office-export/native.ts",
     "src/lib/workers/table-extract/native.ts",
+    // PDF to SVG's mutool runner (2026-12-27).
+    "src/lib/workers/pdf-to-svg/native.ts",
     // The four AI engines read a PDF's selectable text before prompting a model,
     // so they take the same native extractor rather than the browser-only pdfjs one.
     "src/lib/workers/summarize/native.ts",
@@ -178,8 +180,13 @@ const ALLOWED = new Set(
     // the daemon's proved-capability table, the two in-image proof scripts
     // and tests.
     "src/lib/workers/text-layer/letters-capability.ts",
+    // PDF to SVG's image proof (2026-12-27), which asks for the same words on
+    // the same pages. Reached only by `scripts/worker-svg-proof.ts`,
+    // `scripts/worker-prove-tools.ts` and tests.
+    "src/lib/workers/pdf-to-svg/proof-letters.ts",
+    "src/lib/workers/pdf-to-svg/image-proof.ts",
     // The check for a picture Ghostscript left out (2026-12-27): it runs
-    // poppler. Reached only by the two Ghostscript runners.
+    // poppler. Reached only by the three Ghostscript runners.
     "src/lib/workers/page-pictures/after-ghostscript.ts",
     "src/lib/workers/page-pictures/pictures-capability.ts",
     "src/lib/workers/local-dev.ts",

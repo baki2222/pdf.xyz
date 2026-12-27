@@ -130,6 +130,9 @@ describe("the glyphs of a run are the letters of its text", () => {
     ["bengali-lines/word", 2],
     ["bangla-text/chromium-noto-bengali", 30],
     ["bangla-text/translate-job-bn", 60],
+    // pdf.js counts no width before the first letter that has one.
+    ["indic-lines/word-telugu", 15],
+    ["indic-lines/word-sinhala", 4],
     // Its made bold has a letter in one font and its accent in the next.
     ["chrome-lines/latin", 3],
   ])("%s", async (name, atLeast) => {

@@ -189,7 +189,7 @@ const content: ToolContent = {
     },
     {
       q: "Why were no images found at all?",
-      a: "The pages may hold only text and vector drawings. Images used as fill patterns or inside annotations such as stamps are not scanned and are not listed. Images written inline in a page's drawing instructions are found but not extracted yet: they appear in the skipped list with that reason.",
+      a: "The pages may hold only text and vector drawings. To save a drawing or a logo as lines, use PDF to SVG. Images used as fill patterns or inside annotations such as stamps are not scanned and are not listed. Images written inline in a page's drawing instructions are found but not extracted: they appear in the skipped list with that reason.",
     },
     {
       q: "Is transparency kept on logos and cut-out images?",

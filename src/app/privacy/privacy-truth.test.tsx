@@ -521,6 +521,10 @@ const ASKED_FOR: Record<
       "ExtractOptions.schema[].description": /field/i,
     },
   },
+  PdfToSvgOptions: {
+    tools: ["pdf-to-svg"],
+    nouns: { "PdfToSvgOptions.pages": /page numbers/i },
+  },
   // OCR PDF's owner password for a restricted PDF (2026-11-17,
   // competitor-audit backlog #11): the password paragraph names it.
   OcrOptions: {

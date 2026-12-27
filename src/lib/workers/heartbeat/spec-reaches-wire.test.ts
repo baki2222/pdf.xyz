@@ -117,6 +117,7 @@ const SPEC = {
     protectLowPrint: true,
     htmlPrintWait: true,
     bankStatement: true,
+    pdfToSvg: true,
     chatRetrieval: true,
     summarizePages: true,
   },

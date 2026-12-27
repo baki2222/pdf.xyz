@@ -746,6 +746,13 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     subject: /\bBank Statement to Excel\b/i,
     catalogueCopy: true,
   },
+  pdfToSvg: {
+    // Added 2026-12-27 with the key (audit catalogue-missing-tools#4). TRUE:
+    // the page PDF to SVG says what the file holds, with no hedge (its panel
+    // runs only on a worker that proves it).
+    subject: /\bPDF to SVG\b/i,
+    catalogueCopy: true,
+  },
   pdfaUnicodeDocInfo: {
     // Added 2026-11-22 with the key (audit wave 2 pdf-to-pdfa#3). The
     // sentences about a PDF/A copy's carried document properties: the
@@ -1544,6 +1551,7 @@ describe("catalogue copy may not hedge a worker capability", () => {
     expect(owners).toEqual({
       bankStatement: ["bank-statement-to-excel"],
       ocr: ["ocr-pdf"],
+      pdfToSvg: ["pdf-to-svg"],
       pptxPresentationChain: ["pdf-to-powerpoint"],
     });
     // And the PowerPoint page it found is the page the six deferrals shipped

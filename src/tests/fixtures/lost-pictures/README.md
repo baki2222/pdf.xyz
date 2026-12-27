@@ -22,5 +22,9 @@ The PDFs are read by the tests that need a file and not its recording:
 `flate-ok`, `pred` and `jpx-rgb` are also the start-up proof's
 (`src/lib/workers/page-pictures/pictures-probe.ts`).
 
+PDF to SVG's step for print colours was run on them the same day: poppler drew
+its copies just as it drew those for PDF/A, so there is no recording of its own.
+`play.ts` plays both programs from this folder, for a PDF of several pages.
+
 No Ghostscript and no poppler runs in the unit tests. The start-up proof,
 `pnpm worker:pdfa-proof` and `pnpm worker:compress-kept` ask the image's own.

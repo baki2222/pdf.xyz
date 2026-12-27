@@ -23,6 +23,7 @@ import {
   PDF_OPEN_PASSWORD_NOT_RUNNING_MESSAGE,
   PDF_OPEN_PASSWORD_TOOLS,
 } from "@/lib/jobs/pdf-open-password";
+import { PDF_TO_SVG_TOOL } from "@/lib/jobs/pdf-to-svg-options";
 import { RATE_LIMIT_ENV } from "@/lib/ratelimit";
 import { resetRateLimitGuardForTests } from "@/lib/ratelimit/guard";
 import {
@@ -101,17 +102,25 @@ const CASES = [
 
 type Shape = (typeof CASES)[number][2];
 
+/** Does a fresh beat say anything at all? */
+const runsNow = (shape: Shape) => shape !== "stale" && shape !== "none";
+
 async function publish(shape: Shape): Promise<void> {
   if (shape === "none") return publishHeartbeat(route, null);
   if (shape === "sibling-only")
     return publishHeartbeat(
       route,
-      beat({ ocrOwnerPassword: true, pdfOpenPassword: false }, Date.now()),
+      beat(
+        { ocrOwnerPassword: true, pdfOpenPassword: false, pdfToSvg: true },
+        Date.now(),
+      ),
     );
   return publishHeartbeat(
     route,
     beat(
-      { pdfOpenPassword: shape !== "false" },
+      // The tool itself runs on every beat here: PDF to SVG has a gate of its
+      // own (`pdf-to-svg.route.test.ts`), which must not answer for this one.
+      { pdfOpenPassword: shape !== "false", pdfToSvg: true },
       shape === "stale" ? Date.now() - 24 * HOUR : Date.now(),
       shape === "drop" ? "pdfOpenPassword" : undefined,
     ),
@@ -132,10 +141,10 @@ afterEach(() => {
 });
 
 describe("a typed PDF password: the offer and the gate agree, beat by beat", () => {
-  it("health: one beat proves the key, and the four tools are asked", () => {
+  it("health: one beat proves the key, and the five tools are asked", () => {
     expect(CASES.length).toBeGreaterThanOrEqual(6);
     expect(CASES.filter(([, expected]) => expected)).toHaveLength(1);
-    expect(PDF_OPEN_PASSWORD_TOOLS).toHaveLength(4);
+    expect(PDF_OPEN_PASSWORD_TOOLS).toHaveLength(5);
   });
 
   it.each(CASES)("%s: %s", async (_name, expected, shape) => {
@@ -147,7 +156,12 @@ describe("a typed PDF password: the offer and the gate agree, beat by beat", () 
       if (!expected)
         expect(admitted, tool).toMatchObject({
           status: 501,
-          message: PDF_OPEN_PASSWORD_NOT_RUNNING_MESSAGE,
+          // On a beat nobody reads, PDF to SVG is refused by one gate or the
+          // other; both leave the file alone.
+          message:
+            tool === PDF_TO_SVG_TOOL && !runsNow(shape)
+              ? expect.stringMatching(/Nothing was processed\./)
+              : PDF_OPEN_PASSWORD_NOT_RUNNING_MESSAGE,
         });
       // The password is in no response, admitted or refused.
       expect(admitted.text).not.toContain(PASSWORD);
@@ -159,7 +173,8 @@ describe("a typed PDF password: the offer and the gate agree, beat by beat", () 
     async (_name, _expected, shape) => {
       await publish(shape);
       for (const tool of PDF_OPEN_PASSWORD_TOOLS)
-        expect((await job(tool, {})).status, tool).toBeLessThan(300);
+        if (tool !== PDF_TO_SVG_TOOL || runsNow(shape))
+          expect((await job(tool, {})).status, tool).toBeLessThan(300);
       expect(
         (await job("unlock-pdf", { password: PASSWORD })).status,
       ).toBeLessThan(300);

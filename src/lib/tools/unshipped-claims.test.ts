@@ -122,6 +122,7 @@ function processorClaimedSlugs(): Set<string> {
     epubRender: {},
     officeConversion: {},
     pdfOfficeExport: {},
+    pdfToSvg: {},
     tableExtract: {},
     requestSignatures: {},
     summarize: {},
