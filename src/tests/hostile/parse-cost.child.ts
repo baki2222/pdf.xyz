@@ -33,6 +33,7 @@ import {
   isEncryptedOoxml,
 } from "../../lib/workers/office-conversion/errors";
 import { rewriteWorksheetXml } from "../../lib/workers/office-conversion/xlsx-page-setup";
+import { mayHavePictures } from "../../lib/workers/page-pictures/before-ghostscript";
 import { runPdfToPdfA } from "../../lib/workers/pdf-archive/engine";
 import { flowText } from "../../lib/workers/pdf-text/flow";
 import {
@@ -214,6 +215,10 @@ const ENTRIES: Readonly<Record<string, Entry>> = {
         },
       } as unknown as Parameters<typeof runPdfToPdfA>[1]),
     [" obj", "0 obj", " 0 obj"],
+  ),
+  "a PDF's pictures": reads(
+    (t) => mayHavePictures(bytes(t)),
+    ["/Image", "/ImageB", "/ImageB /ImageC "],
   ),
   "a PDF's text": reads(parseLayoutText, ["\f", "a\f", "\r\n", "a  "]),
   "a PDF's words": reads(
