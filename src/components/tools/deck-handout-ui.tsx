@@ -34,7 +34,7 @@ import { workerOutput } from "./worker-panel-shell";
 const layout = () => import("@/lib/pdf/deck-handout");
 
 const SELECT =
-  "border-line bg-wash text-fg focus:border-accent/40 rounded-ctl min-h-11 w-full border px-3 py-1.5 text-sm outline-none disabled:cursor-not-allowed disabled:opacity-60";
+  "border-line bg-wash text-fg focus:border-accent/40 rounded-ctl min-h-11 w-full border px-3 py-1.5 text-sm outline-none aria-disabled:cursor-not-allowed aria-disabled:opacity-60";
 
 const PAPERS = HANDOUT_PAPERS.map((id) => ({
   id,
@@ -62,9 +62,11 @@ export function DeckHandoutOptions({
         <select
           id={id}
           value={(!notes && value?.perSheet) || ""}
-          disabled={notes}
+          aria-disabled={notes}
           aria-describedby={`${id}-hint`}
           onChange={(e) => {
+            // Off, but kept in the focus order, so its reason can be heard.
+            if (notes) return;
             // Asked for now, so it is here when the deck comes back; a load
             // that fails is asked for again then.
             void layout().catch(() => {});

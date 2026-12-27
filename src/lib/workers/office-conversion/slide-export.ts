@@ -36,6 +36,9 @@ export const NOTES_OR_HANDOUT =
 /** Beside the converted PDF when its handout could not be made. */
 export const HANDOUT_FAILED =
   "The handout could not be made, so this is the PDF with one slide per page.";
+/** Under a batch that has ended: another layout costs no second upload. */
+export const HANDOUT_AGAIN =
+  "To change the handout, or to have one slide per page, press Run again and choose. The converted decks are still in this tab, so they are not uploaded again.";
 
 export interface SlideExport {
   notes: boolean;

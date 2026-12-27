@@ -3,6 +3,7 @@ import { test, expect, type Page, type Route } from "@playwright/test";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { fileInput, waitForHydration } from "./helpers";
 import { CONSENT_STORAGE_KEY } from "../src/lib/analytics/consent";
+import { PDFJS_DOCUMENT_DEFAULTS } from "../src/lib/pdf/wasm-assets";
 import { READY_WORKER_STATUS } from "../src/tests/ready-worker-status";
 import {
   HANDOUT_LABEL,
@@ -137,8 +138,11 @@ async function download(page: Page, name: string): Promise<Buffer> {
 /** Each page's size and the text on it, by pdf.js. */
 async function read(pdf: Buffer) {
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  const doc = await getDocument({ data: new Uint8Array(pdf), verbosity: 0 })
-    .promise;
+  const doc = await getDocument({
+    ...PDFJS_DOCUMENT_DEFAULTS,
+    data: new Uint8Array(pdf),
+    verbosity: 0,
+  }).promise;
   const pages: { paper: number[]; text: string[] }[] = [];
   for (let p = 1; p <= doc.numPages; p += 1) {
     const page = await doc.getPage(p);
@@ -167,7 +171,7 @@ test("3 to a sheet: the downloaded handout has the slides, as text, three to a s
     .getByRole("combobox", { name: HANDOUT_PAPER_LABEL })
     .selectOption("a4");
   const notes = page.getByRole("checkbox", { name: INCLUDE_NOTES_LABEL });
-  await expect(notes).toBeDisabled();
+  await expect(notes).toHaveAttribute("aria-disabled", "true");
   await expect(page.getByText(NOTES_OR_HANDOUT)).toBeVisible();
   await convert(page);
   expect(await read(await download(page, "Lecture 3-handout.pdf"))).toEqual([

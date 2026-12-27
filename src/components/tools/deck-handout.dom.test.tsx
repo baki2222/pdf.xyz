@@ -33,6 +33,7 @@ import {
   handoutCountLabel,
 } from "@/lib/pdf/deck-handout-options";
 import {
+  HANDOUT_AGAIN,
   HANDOUT_FAILED,
   INCLUDE_HIDDEN_SLIDES_LABEL,
   INCLUDE_NOTES_LABEL,
@@ -202,6 +203,12 @@ describe("PowerPoint to PDF's handout", () => {
     await screen.findByText(/7 slides on 2 sheets/, undefined, WAIT);
     await press("Download Deck 1-handout.pdf");
     expect(await paperOf(files[0]!.blob)).toEqual([A4, A4]);
+    // From the moment of another choice the old layout cannot be saved.
+    await choose("2");
+    expect(
+      screen.queryByRole("button", { name: "Download Deck 1-handout.pdf" }),
+    ).toBeNull();
+    await screen.findByText(/7 slides on 4 sheets/, undefined, WAIT);
     await choose("");
     await screen.findByRole("button", { name: "Download Deck 1.pdf" }, WAIT);
     expect(net.jobBodies).toHaveLength(1);
@@ -231,13 +238,21 @@ describe("PowerPoint to PDF's handout", () => {
     });
     expect(screen.queryByText(NOTES_OR_HANDOUT)).toBeNull();
     fireEvent.click(notes);
-    expect(await handout()).toBeDisabled();
-    expect(screen.getByText(NOTES_OR_HANDOUT)).toBeVisible();
-    fireEvent.click(notes);
+    expect(await handout()).toHaveAttribute("aria-disabled", "true");
+    // Off, it keeps its place in the tab order and takes no choice.
     expect(await handout()).toBeEnabled();
     await choose("2");
-    expect(notes).toBeDisabled();
-    expect(hidden).toBeEnabled();
+    expect(await handout()).toHaveValue("");
+    expect(screen.getByText(NOTES_OR_HANDOUT)).toBeVisible();
+    fireEvent.click(notes);
+    expect(await handout()).toHaveAttribute("aria-disabled", "false");
+    expect(await handout()).toHaveValue("");
+    await choose("2");
+    expect(notes).toHaveAttribute("aria-disabled", "true");
+    expect(notes).toBeEnabled();
+    fireEvent.click(notes);
+    expect(notes).not.toBeChecked();
+    expect(hidden).toHaveAttribute("aria-disabled", "false");
     // Off, it is drawn like its neighbour, only fainter.
     expect([...notes.closest("label")!.classList]).toEqual([
       ...hidden.closest("label")!.classList,
@@ -311,5 +326,66 @@ describe("a batch of decks", () => {
       { name: "Download Deck 1-handout.pdf" },
       WAIT,
     );
+  });
+
+  it("Run again with another layout uses the PDFs already here; another job option sends the decks again", async () => {
+    const decks = [await deckPdf(5), await deckPdf(1)];
+    const { net, files } = await open([...decks, ...decks]);
+    // `open` answers job n with pdfs[n]; four files, one job each.
+    await choose("2");
+    await press(/^Convert 4 /);
+    await screen.findByRole(
+      "button",
+      { name: "Download Deck 4-handout.pdf" },
+      WAIT,
+    );
+    expect(screen.getByText(HANDOUT_AGAIN)).toBeVisible();
+    expect(net.jobBodies).toHaveLength(4);
+    await press("Run again");
+    expect(screen.queryByText(HANDOUT_AGAIN)).toBeNull();
+    await choose("6");
+    await press(/^Convert 4 /);
+    await press("Download Deck 1-handout.pdf");
+    expect(await paperOf(files[0]!.blob)).toEqual([LETTER]);
+    // And back to one slide per page: the server's own file, unchanged.
+    await press("Run again");
+    expect(screen.getByText(/this run uploads nothing/)).toBeVisible();
+    await choose("");
+    await press(/^Convert 4 /);
+    await press("Download Deck 1.pdf");
+    expect(await bytesOf(files[1]!.blob)).toEqual(decks[0]);
+    expect(net.jobBodies, "no second job for a layout").toHaveLength(4);
+    // Hidden slides are the job's work: that does need the server.
+    await press("Run again");
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: INCLUDE_HIDDEN_SLIDES_LABEL }),
+    );
+    expect(screen.queryByText(/this run uploads nothing/)).toBeNull();
+    await press(/^Convert 4 /);
+    await waitFor(() => expect(net.jobBodies.length).toBeGreaterThan(4), WAIT);
+    expect(net.jobBodies[4]!.options).toEqual({ includeHiddenSlides: true });
+  });
+
+  it("the same while the worker does not offer notes and hidden slides", async () => {
+    // Its options are then absent altogether: the key must still be one.
+    const { net } = await open(
+      [await deckPdf(5), await deckPdf(1)],
+      READY_WORKER_STATUS as typeof STATUS,
+    );
+    await choose("2");
+    await press(/^Convert 2 /);
+    await press("Run again");
+    expect(
+      screen.queryByRole("checkbox", { name: INCLUDE_NOTES_LABEL }),
+      "control: not offered",
+    ).toBeNull();
+    await choose("6");
+    await press(/^Convert 2 /);
+    await screen.findByRole(
+      "button",
+      { name: "Download Deck 2-handout.pdf" },
+      WAIT,
+    );
+    expect(net.jobBodies).toHaveLength(2);
   });
 });

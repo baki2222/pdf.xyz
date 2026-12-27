@@ -18,6 +18,7 @@ import {
   HANDOUT_RTL_LABEL,
   handoutCountLabel,
 } from "@/lib/pdf/deck-handout-options";
+import { outputName } from "@/lib/pdf/files";
 import { IMAGE_PAGE_SIZES } from "@/lib/pdf/image-page-layout";
 import {
   COMBINE_PDFS_LABEL,
@@ -167,7 +168,7 @@ const content: ToolContent = {
     },
     {
       title: "Build one PDF from several decks",
-      body: `Add every deck at once and they convert in turn, as a batch, one presentation per job. Tick ${COMBINE_PDFS_LABEL} before you start, and when the batch ends you can download all of them as one PDF, in the order you added them, to hand out a single file for a whole workshop. With a ${HANDOUT_LABEL} chosen, each deck starts on a new sheet.`,
+      body: `Add every deck at once and they convert in turn, as a batch, one presentation per job. Tick ${COMBINE_PDFS_LABEL} before you start, and when the batch ends you can download all of them as one PDF, in the order you added them, to hand out a single file for a whole workshop. With a ${HANDOUT_LABEL} chosen, each deck starts on a new sheet; to try another layout, press Run again: it starts from the PDFs already converted, with no second job for any deck.`,
     },
   ],
 
@@ -186,7 +187,7 @@ const content: ToolContent = {
     },
     {
       title: "Download the PDF",
-      body: `When "Your PDF is ready." appears, click the Download button, which carries the file's name: ${EXAMPLE_IN} comes back as ${EXAMPLE_OUT}. The PDF has already been fetched to this page by then, so save it before you close or reload the page.`,
+      body: `When "Your PDF is ready." appears, click the Download button, which carries the file's name: ${EXAMPLE_IN} comes back as ${EXAMPLE_OUT}. With a handout chosen the page says "Your handout is ready." and the file is ${outputName(EXAMPLE_OUT, "handout")}. The PDF has already been fetched to this page by then, so save it before you close or reload the page.`,
     },
   ],
 

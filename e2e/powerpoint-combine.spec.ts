@@ -199,7 +199,7 @@ test("CONTROL: without the tick there is no single-PDF download", async ({
 test("with a handout of 2 to a sheet, the one PDF starts every deck on a new sheet", async ({
   page,
 }) => {
-  await mockWorker(page);
+  const log = await mockWorker(page);
   await page.goto("/tools/powerpoint-to-pdf");
   const input = fileInput(page);
   await waitForHydration(input);
@@ -229,4 +229,20 @@ test("with a handout of 2 to a sheet, the one PDF starts every deck on a new she
     ),
   );
   expect(on).toEqual([["one x2"], ["two x1"], ["three x2"], ["three x1"]]);
+
+  // Another layout is made from the PDFs already in the tab: no request.
+  const wire = log.length;
+  expect(wire).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "Run again" }).click();
+  await page
+    .getByRole("combobox", { name: HANDOUT_LABEL, exact: true })
+    .selectOption("6");
+  await page.getByRole("button", { name: "Convert 3 presentations" }).click();
+  await expect(one).toBeVisible({ timeout: 30_000 });
+  const again = page.waitForEvent("download");
+  await one.click();
+  expect(
+    (await pdfPageTexts(await readFile(await (await again).path()))).length,
+  ).toBe(3);
+  expect(log.slice(wire)).toEqual([]);
 });

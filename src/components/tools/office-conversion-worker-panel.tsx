@@ -40,6 +40,7 @@ import {
 } from "@/lib/workers/office-conversion/sheet-layout";
 import type { DeckHandout } from "@/lib/pdf/deck-handout-options";
 import {
+  HANDOUT_AGAIN,
   HANDOUT_FAILED,
   INCLUDE_HIDDEN_SLIDES_OPTION,
   INCLUDE_NOTES_OPTION,
@@ -479,12 +480,12 @@ function OfficeRunArea({
             <input
               type="checkbox"
               checked={checked[choice.option] === true}
-              disabled={off}
-              aria-disabled={busy}
+              aria-disabled={busy || off}
               aria-describedby={hintId}
               onChange={(e) => {
-                // Locked while a job runs, but kept in the focus order.
-                if (busy) return;
+                // Locked while a job runs or a handout is chosen, but kept in
+                // the focus order.
+                if (busy || off) return;
                 setOutcome(null);
                 const value = e.target.checked;
                 setChecked((prev) => ({
@@ -645,6 +646,7 @@ function OfficeRunArea({
           {...(tool === "powerpoint-to-pdf"
             ? {
                 combine: { fileName: COMBINED_DECKS_NAME },
+                keep: { key: JSON.stringify([slides]), note: HANDOUT_AGAIN },
                 ...(laidOut
                   ? {
                       finish: (result) =>
