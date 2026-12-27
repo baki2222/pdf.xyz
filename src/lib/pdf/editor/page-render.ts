@@ -1,5 +1,8 @@
+import type { PDFPageProxy } from "pdfjs-dist";
+import type { TextItem } from "pdfjs-dist/types/src/display/api";
 import { awaitPdfjsDocument, loadPdfjs } from "../pdfjs";
 import { PDFJS_DOCUMENT_DEFAULTS } from "../wasm-assets";
+import { namedLettersOf, SHAPED } from "../shaped-text";
 import type { PdfjsTextItem } from "./runs";
 import { MAX_CANVAS_PIXELS } from "../viewer-geometry";
 import { KEPT_IMAGE_PIXELS, pageKeeper } from "../kept-pages";
@@ -198,21 +201,43 @@ export async function openEditorPdf(
     }
   };
 
+  const namedLetters = namedLettersOf(bytes);
+  /**
+   * What the file says the letters of `items` are, for those whose accent is
+   * drawn apart or that look like another letter: "и" and a shape without a
+   * letter is "й". A joined script keeps its shapes here (`./shaped-runs`).
+   */
+  const spelled = async (page: PDFPageProxy, items: readonly TextItem[]) => {
+    const texts = items.map(({ str }) => str);
+    const named = await namedLetters(page, page.pageNumber, items);
+    // (With a shape that pdf.js has no text for, the two lists differ.)
+    if (!named || named.drawn.length !== items.length) return texts;
+    const parts = new Set(
+      named.clusters.flatMap((c) => (c.drawn.length > 1 ? c.drawn : [])),
+    );
+    named.items.forEach(({ str }, k) => {
+      const i = named.from[k]!;
+      if (parts.has(i) || typeof str !== "string") return;
+      if (str.trim() === "" || str.includes("\n")) return;
+      const letters = texts[i]!.replaceAll("\0", "");
+      if (SHAPED.test(str) || SHAPED.test(letters)) return;
+      if (str.trim() !== texts[i]!.trim()) texts[i] = str;
+    });
+    return texts;
+  };
+
   const textContent: EditorPdf["textContent"] = async (index) => {
     if (destroyed) return [];
     try {
       const page = await doc.getPage(index + 1);
       const content = await page.getTextContent();
-      const out: PdfjsTextItem[] = [];
-      for (const item of content.items) {
-        if (!("str" in item)) continue;
-        out.push({
-          str: item.str,
-          transform: Array.from(item.transform as number[]),
-          width: item.width,
-        });
-      }
-      return out;
+      const items = content.items.filter((item) => "str" in item);
+      const texts = await spelled(page, items);
+      return items.map((item, i) => ({
+        str: texts[i]!,
+        transform: Array.from(item.transform as number[]),
+        width: item.width,
+      }));
     } catch (err) {
       // Not "no text": the caller asks again instead of keeping an empty page.
       guard.rethrowPartMissing(err);

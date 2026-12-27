@@ -908,7 +908,7 @@ async function readPageTextItems<T>(
           const named = await namedLetters(page, pageNumber, drawn);
           const items = await inReadingOrder(
             named?.items ?? drawn,
-            !!named?.clusters.length,
+            !!named?.shaped,
           );
           pages.push(perPage(items, pageNumber, drawn, named));
           await alsoRead?.(page, items, pageNumber);

@@ -10,7 +10,7 @@
  */
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { PDFDocument } from "pdf-lib";
+import { PDFDict, PDFDocument, PDFName, PDFNumber } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import {
   cutWordsPage,
@@ -41,6 +41,7 @@ import { scanWords } from "./scan-words";
 
 const FIXTURES = "src/tests/fixtures";
 const INDIC = /[\u0900-\u0dff]/u;
+const ACCENT = /[\u0300-\u036f]/;
 const read = (file: string) => new Uint8Array(readFileSync(file));
 
 const linesOf = async (bytes: Uint8Array): Promise<ScannedTextLine[]> =>
@@ -566,11 +567,12 @@ const EVERY = ["src", "e2e"].flatMap((root) =>
 describe("the PDFs of this repository", () => {
   const seen = { without: 0, locked: 0 };
   const again: string[] = [];
+  const accents: string[] = [];
   // In parts: all of them together are too long for one test on a busy machine.
   const PARTS = [0, 1, 2, 3, 4, 5, 6, 7];
   EVERY.sort();
   it.each(PARTS)(
-    "only a page with an Indian script is read again, and its slide has no hole (part %i)",
+    "only a page with an Indian script, or an accent drawn apart, is read again, and its slide has no hole (part %i)",
     async (part) => {
       for (const file of EVERY.filter((_, i) => i % PARTS.length === part)) {
         const bytes = read(file);
@@ -591,6 +593,9 @@ describe("the PDFs of this repository", () => {
             const page = await doc.getPage(n);
             const { items } = await page.getTextContent();
             const has = items.some((i) => "str" in i && INDIC.test(i.str));
+            const apart =
+              !has && items.some((i) => "str" in i && ACCENT.test(i.str));
+            if (apart) accents.push(file.replace(`${FIXTURES}/`, ""));
             let asked = 0;
             const counted = async () => {
               asked++;
@@ -598,8 +603,8 @@ describe("the PDFs of this repository", () => {
             };
             const ol = await page.getOperatorList();
             const answer = await scanWords(counted, n, ol, pdfjs.OPS);
-            if (!has) expect(answer, file).toBeNull();
-            if (!has) expect(asked, file).toBe(0);
+            if (!has && !apart) expect(answer, file).toBeNull();
+            if (!has && !apart) expect(asked, file).toBe(0);
             words ||= answer !== null;
           }
         } finally {
@@ -627,6 +632,11 @@ describe("the PDFs of this repository", () => {
     expect(seen.without).toBeGreaterThanOrEqual(130);
     expect(again.length).toBeGreaterThanOrEqual(45);
     expect(seen.locked).toBeLessThan(10);
+    // Since 2026-12-27.
+    expect(accents.sort()).toEqual([
+      "chrome-lines/latin.pdf",
+      "named-letters/accents.pdf",
+    ]);
     expect(again).toEqual(
       expect.arrayContaining([
         "bangla-text/chromium-noto-bengali.pdf",
@@ -637,5 +647,96 @@ describe("the PDFs of this repository", () => {
         "named-letters/hindi.pdf",
       ]),
     );
+  });
+});
+
+/**
+ * Until 2026-12-27 these pages were read by pdf.js alone: of 5,300 words that
+ * Chrome had printed in 25 fonts 373 were not on the slide as they were typed.
+ */
+describe("a letter whose accent is apart, or that looks like another", () => {
+  const FONT = {
+    a: "\u0430",
+    e: "\u0259",
+    j: "\u0436",
+    n: "\u043d",
+    o: "\u043e",
+    r: "\u0440",
+    w: "\u00b5",
+    v: "\u03bf",
+    y: "\u0438",
+    z: "\0",
+    g: "\u00ea",
+    q: "\u0301",
+    ê: "\u1ebf",
+  };
+  const slide = (inside: string) => small(inside, FONT);
+
+  it("has every printed word of Chrome, in the made-up bold too", async () => {
+    const bytes = read(`${FIXTURES}/named-letters/accents.pdf`);
+    const typed = printed.accents.map((l) => l.replace(/<\/?b>/g, ""));
+    expect(await textOf(bytes)).toBe(typed.join("\n"));
+    // CONTROL: the names say it.
+    expect(await textOf(await withoutNames(bytes))).not.toBe(typed.join("\n"));
+  });
+
+  it("is written as the file names it, where that is what is drawn", async () => {
+    expect(await slide(`(ra) Tj ${says("\u0439")} (yz) Tj EMC (on) Tj`)).toBe(
+      "\u0440\u0430\u0439\u043e\u043d",
+    );
+    expect(await slide(`(v) Tj ${says("\u03bc")} (w) Tj EMC`)).toBe(
+      "\u03bf\u03bc",
+    );
+    // An accent that takes room is no space.
+    expect(await slide(`(A) Tj ${says("\u1ebf")} (gq) Tj EMC (B) Tj`)).toBe(
+      "A\u1ebfB",
+    );
+    // CONTROLS: a name that is not what is drawn, and one of another script.
+    for (const name of ["\u043d\u043d", "\u09ae"])
+      expect(await slide(`${says(name)} (raq) Tj EMC`)).toBe(
+        "\u0440\u0430\u0301",
+      );
+  });
+
+  it("a cell that begins where its accent ends is another word", async () => {
+    // The accent stands on the letter, whose end is 11.1 (0.56 em) from its start.
+    const word = `1 0 0 1 20 50 Tm ${says("\u0439")} (y) Tj 1 0 0 1 28 50 Tm (z) Tj EMC`;
+    const of = (x: number, between: string) =>
+      slide(`${word} ${between} 1 0 0 1 ${x} 50 Tm (B) Tj`);
+    expect(await of(38, "ET BT /F 20 Tf")).toBe("\u0439 B");
+    // CONTROLS: the same place in one text, and a cell that touches the letter.
+    expect(await of(38, "")).toBe("\u0439B");
+    expect(await of(32, "ET BT /F 20 Tf")).toBe("\u0439B");
+  });
+
+  it("a Cyrillic schwa needs no name in a Cyrillic word", async () => {
+    expect(await slide("(jene er) Tj")).toBe(
+      "\u0436\u04d9\u043d\u04d9 \u04d9\u0440",
+    );
+    expect(await slide("(Ae e) Tj")).toBe("A\u0259 \u0259");
+  });
+
+  /** The page with `width` for its space, and half an em for all the rest. */
+  const spaced = async (inside: string, width: number) => {
+    const doc = await PDFDocument.load(
+      await pageOf(line(inside), undefined, FONT),
+    );
+    const { context } = doc;
+    for (const [, object] of context.enumerateIndirectObjects())
+      if (object instanceof PDFDict && object.has(PDFName.of("BaseFont"))) {
+        object.set(PDFName.of("FirstChar"), PDFNumber.of(32));
+        object.set(PDFName.of("LastChar"), PDFNumber.of(255));
+        const widths = Array.from({ length: 224 }, (_, i) => (i ? 500 : width));
+        object.set(PDFName.of("Widths"), context.obj(widths));
+      }
+    return textOf(await doc.save());
+  };
+
+  it("an accent that Word calls a space is none", async () => {
+    // Word draws it over the letter, which has it in its own name already.
+    expect(await spaced("<ea> Tj (  ) Tj (B) Tj", 0)).toBe("\u1ebfB");
+    // CONTROLS: a space has a width, and an A has no accent.
+    expect(await spaced("<ea> Tj ( ) Tj (B) Tj", 250)).toBe("\u1ebf B");
+    expect(await spaced("(A) Tj ( ) Tj (B) Tj", 0)).toBe("A B");
   });
 });

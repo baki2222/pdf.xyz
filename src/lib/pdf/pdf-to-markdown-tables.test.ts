@@ -260,6 +260,25 @@ describe("a word whose parts the table has in another way than the line", () => 
     ).toEqual([["কৃষ্ণন", "১২"]]);
   });
 
+  it("is one word where Chrome draws a letter of it by itself (since 2026-12-28)", () => {
+    // Until then a cell had "\u0436 \u04d9 \u043d\u0435".
+    const word: [string, number, number][] = [
+      ["\u0436", 50, 6],
+      ["\u04d9", 56, 5],
+      ["\u043d\u0435", 61, 10],
+    ];
+    expect(read(...word, [" ", 71, 129], ["12", 200, 10])).toEqual([
+      ["\u0436\u04d9\u043d\u0435", "12"],
+    ]);
+    expect(
+      read(["Vi", 50, 10], ["\u1ec7", 60, 5], ["t", 65, 4], ["12", 200, 10]),
+    ).toEqual([["Vi\u1ec7t", "12"]]);
+    // CONTROL: beside a gap it is a word, of one letter or not.
+    expect(
+      read(["\u043d\u0435", 50, 10], ["\u04d9", 64, 5], ["12", 200, 10]),
+    ).toEqual([["\u043d\u0435 \u04d9", "12"]]);
+  });
+
   it("two words of the same letters stay what they are", () => {
     expect(
       read(

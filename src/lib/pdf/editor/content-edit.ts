@@ -10,6 +10,7 @@ import type {
 import { PdfEngineError } from "../engine";
 import type { PdfLibModule } from "../pdf-lib";
 import { nameOf } from "../pdf-names";
+import { twinOf } from "../alike-letters";
 import type { embedDrawingFont } from "../unicode-font";
 import type { ParagraphPlan, ParagraphRequest } from "./paragraph-export";
 import {
@@ -271,7 +272,61 @@ export function writableCodes(
     }
   }
   for (const ch of twoShapes) codes.delete(ch);
+  // One drawing for two letters: `ownText` says which one was typed.
+  for (const [ch, code] of [...codes]) {
+    const twin = twinOf(ch);
+    if (twin && !codes.has(twin)) codes.set(twin, code);
+  }
   return codes;
+}
+
+/**
+ * The operators that show `text` in the codes of `font`. `apart(i)` is how far
+ * the pen goes before letter `i`, in the numbers of a `TJ`. A letter that the
+ * font has under the name of another (`../same-drawing`) gets its own beside it.
+ */
+export function ownText(
+  font: FontInfo,
+  codes: ReadonlyMap<string, number>,
+  text: string,
+  apart: (i: number) => string | null = () => null,
+): string {
+  const out: string[] = [];
+  let parts: string[] = [];
+  let bytes: number[] = [];
+  const show = () => {
+    if (bytes.length > 0) parts.push(hexString(bytes));
+    if (parts.length > 0)
+      out.push(
+        parts.length === 1 && bytes.length > 0
+          ? `${parts[0]} Tj`
+          : `[${parts.join(" ")}] TJ`,
+      );
+    parts = [];
+    bytes = [];
+  };
+  [...text].forEach((ch, i) => {
+    const code = codes.get(ch)!;
+    const by = apart(i);
+    if (by !== null) {
+      if (bytes.length > 0) parts.push(hexString(bytes));
+      parts.push(by);
+      bytes = [];
+    }
+    const other = twinOf(ch) !== undefined && font.unicode(code) !== ch;
+    if (other) {
+      show();
+      const says = ch.charCodeAt(0).toString(16).padStart(4, "0");
+      out.push(`/Span <</ActualText <feff${says}>>> BDC`);
+    }
+    bytes.push(...font.codeBytes(code));
+    if (other) {
+      show();
+      out.push("EMC");
+    }
+  });
+  show();
+  return out.join(" ");
 }
 
 /** The operators that set the colour a glyph is drawn in. */
@@ -1233,17 +1288,14 @@ export async function applyContentEdits(
     }
     const { show } = anchor.lead;
     let key: PDFName;
-    let hex: string;
+    let shown: string;
     let used: string;
     // How much larger the letters look than the size they are set at.
     let look = 1;
     const font = show.font;
     if (font && font.ref && ownFontCovers(anchor.desc.ownChars, text)) {
       key = page.node.newFontDictionary("EditF", font.ref);
-      const { codes } = anchor.desc;
-      hex = hexString(
-        [...text].flatMap((ch) => font.codeBytes(codes.get(ch)!)),
-      );
+      shown = ownText(font, anchor.desc.codes, text);
       used = "own";
     } else {
       const sub = anchor.desc.substitute;
@@ -1255,7 +1307,7 @@ export async function applyContentEdits(
       }
       const embedded = await options.embedFont(doc, [text], face);
       key = page.node.newFontDictionary(embedded.name, embedded.ref);
-      hex = embedded.encodeText(text).toString();
+      shown = `${embedded.encodeText(text).toString()} Tj`;
       used = substituteLabel(sub, text);
       look = font?.own()?.em ?? 1;
     }
@@ -1263,7 +1315,7 @@ export async function applyContentEdits(
     const m = (x: Mat) => x.map(num).join(" ");
     const tr = show.tr >= 4 ? show.tr - 4 : show.tr;
     lines.push(
-      `q ${m(show.ctm)} cm ${opacityOps(page, show)}${fill} BT ${key.toString()} ${num(show.fs * look)} Tf ${num(show.th * 100)} Tz ${num(show.tc)} Tc ${num(show.tw)} Tw ${num(show.ts)} Ts ${tr} Tr ${m(anchor.tm)} Tm ${hex} Tj ET Q`,
+      `q ${m(show.ctm)} cm ${opacityOps(page, show)}${fill} BT ${key.toString()} ${num(show.fs * look)} Tf ${num(show.th * 100)} Tz ${num(show.tc)} Tc ${num(show.tw)} Tw ${num(show.ts)} Ts ${tr} Tr ${m(anchor.tm)} Tm ${shown} ET Q`,
     );
     outcomes.push({
       id: r.id,

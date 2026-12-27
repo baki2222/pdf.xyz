@@ -145,7 +145,7 @@ const content: ToolContent = {
     },
     {
       q: "Does a PDF from Redact PDF still have text to extract?",
-      a: "No. Redact PDF turns every page into an image and paints over the areas you choose, so its output has no text layer at all and this tool reports that it found no selectable text.",
+      a: "It depends on the method chosen there. Redact PDF opens set to flatten every page: each one becomes an image with the areas you choose painted over, so no text layer is left and this tool reports that it found no selectable text. If only the pages with a box were flattened, the other pages keep their text, and if only the text under the boxes was removed, everything outside them does; that text still comes out here. If a word you meant to remove is in the preview, no box covered it.",
     },
   ],
 

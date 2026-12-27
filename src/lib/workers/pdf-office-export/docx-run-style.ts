@@ -97,6 +97,7 @@
  * `docx-run-style.test.ts` ("the typeface, decided inside the candidates")
  * and by the truth test's "typeface never changes a word's style".
  */
+import { bareLetters } from "@/lib/pdf/same-drawing";
 import type { FlowPiece, PdfFlowTextPage } from "../pdf-text/flow";
 import { mapBox } from "./media-frame";
 import { HALF_POINTS_RANGE } from "./docx-structure";
@@ -204,7 +205,7 @@ type Point = readonly [number, number];
 /** One visible member run of a joined {@link RunBox}: its box, text, face. */
 interface RunPart {
   box: Box;
-  /** Its characters, {@link normalText}, and once asked {@link drawnLetters}. */
+  /** Its characters, {@link bareLetters}, and once asked {@link drawnLetters}. */
   text: string;
   drawn?: string;
   /** `docxTypefaceOf` the member run: null for a symbol face. */
@@ -222,7 +223,7 @@ interface RunFace extends RunPart {
 interface RunBox {
   box: Box;
   style: DocxRunStyle;
-  /** Its characters, {@link normalText}, and once asked {@link drawnLetters}. */
+  /** Its characters, {@link bareLetters}, and once asked {@link drawnLetters}. */
   text: string;
   drawn?: string;
   /** Its member runs, sorted by left edge, and the widest of them. */
@@ -239,7 +240,7 @@ interface LineBox {
   quad: readonly Point[];
   /** The style every visible run shares; null: ask the runs under the word. */
   style: DocxRunStyle | null;
-  /** Its characters, {@link normalText}, and once asked {@link drawnLetters}. */
+  /** Its characters, {@link bareLetters}, and once asked {@link drawnLetters}. */
   text: string;
   drawn?: string;
   /** Its visible runs, a right-to-left line's one by one. */
@@ -251,34 +252,6 @@ interface LineBox {
   placed?: number;
   /** What it stands on, from the left; none on most pages. */
   on: GroundSample[];
-}
-
-/**
- * Letters one drawing in a font may stand for: Arial has one for the Latin and
- * the Cyrillic schwa, and Cambria sets the dotless i under two dots for the
- * Ukrainian yi. The PDF then names the drawing after one letter and says in
- * `/ActualText` which was meant; poppler reads that, pdf.js does not.
- */
-const SAME_DRAWING: Readonly<Record<string, string>> = {
-  "\u0131": "i",
-  "\u0456": "i",
-  "\u04d9": "\u0259",
-  "\u04d8": "\u018f",
-};
-
-/**
- * A text as both readers can agree on it: compatibility forms unfolded (a
- * ligature is its letters), no white space or soft hyphen, which the two place
- * differently, and no accent, which a font may draw apart from its letter
- * (Cambria's Cyrillic short i). The word's place on the page tells it from one
- * that differs by an accent.
- */
-export function normalText(text: string): string {
-  return text
-    .normalize("NFKD")
-    .replace(/[\s\u00ad\u0300-\u036f]+/gu, "")
-    .replace(/[\u0131\u0456\u04d9\u04d8]/g, (l) => SAME_DRAWING[l]!)
-    .normalize("NFC");
 }
 
 const DRAWN_ALIKE: Readonly<Record<string, string>> = {
@@ -599,7 +572,7 @@ function indexOf(scanned: ScannedPage, fromRight: boolean): PageIndex {
             item.x + run.offset! + run.extent!,
             item.y + item.height,
           ]),
-          text: normalText(run.text),
+          text: bareLetters(run.text),
           typeface: docxTypefaceOf(run, fromRight),
           own: otherScriptTypefaceOf(run),
         };
@@ -637,7 +610,7 @@ function indexOf(scanned: ScannedPage, fromRight: boolean): PageIndex {
         const entry: RunBox = {
           box,
           style: run.style,
-          text: normalText(run.text),
+          text: bareLetters(run.text),
           parts: run.parts,
           widestPart,
           on: samplesOf(run.runs, frame),
@@ -655,7 +628,7 @@ function indexOf(scanned: ScannedPage, fromRight: boolean): PageIndex {
     if (!oneStyled && !placed) continue;
     const quad = turnedQuad(item, frame);
     const box = boxAround(quad);
-    const text = normalText(visible.map((r) => r.text).join(""));
+    const text = bareLetters(visible.map((r) => r.text).join(""));
     const on = samplesOf(visible, frame);
     const faces = visible.map((r): RunFace => ({
       box: placed
@@ -666,7 +639,7 @@ function indexOf(scanned: ScannedPage, fromRight: boolean): PageIndex {
             item.y + item.height,
           ])
         : box,
-      text: normalText(r.text),
+      text: bareLetters(r.text),
       typeface: docxTypefaceOf(r, fromRight),
       own: otherScriptTypefaceOf(r),
       style: oneStyled ? first : styleOfRun(r),
@@ -829,10 +802,10 @@ function facesUnder(line: LineBox, { box, text }: FlowPiece): RunFace[] {
 }
 
 function matchPiece(piece: FlowPiece, index: PageIndex): DocxRunStyle | null {
-  if (!normalText(piece.text)) return null;
+  if (!bareLetters(piece.text)) return null;
   const key = piece.drawn
     ? drawnLetters(piece.drawn.text)
-    : normalText(piece.text);
+    : bareLetters(piece.text);
   const { box } = piece;
   const cx = (box[0] + box[2]) / 2;
   const cy = (box[1] + box[3]) / 2;
