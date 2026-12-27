@@ -310,26 +310,24 @@ describe("runStylesOf — the controls", () => {
     expect(comma).toEqual([{ bold: true, halfPoints: 24, typeface: "Arial" }]);
   });
 
-  it("a word whose size was only guessed takes that of the words beside it, on such a line", () => {
+  // For a day a word in Chrome's own bold took the size of the words beside it
+  // here, because the page reader could only guess it (5.4 pt for 12). It reads
+  // it now (`@/lib/pdf/own-unit-fonts`), so a word has the size it has.
+  it("two sizes on such a line stay two", () => {
     const p = page([
       ["مرحبا", 72, 110],
       ["بالعالم", 115, 160],
     ]);
-    const guessed = { bold: true, size: 5.4, ownUnits: true } as const;
-    const runs = (last: Partial<ScannedRun>) =>
-      scanned([
-        line(72, 100, [
-          ["مرحبا ", 43, guessed],
-          ["بالعالم", 45, last],
-        ]),
-      ]);
-    expect(flat(runStylesOf(p, runs({})).styles)).toEqual([
-      { bold: true, halfPoints: 24, typeface: "Arial" },
+    const s = scanned([
+      line(72, 100, [
+        ["مرحبا ", 43, { bold: true, size: 9 }],
+        ["بالعالم", 45],
+      ]),
+    ]);
+    expect(flat(runStylesOf(p, s).styles)).toEqual([
+      { bold: true, halfPoints: 18, typeface: "Arial" },
       { halfPoints: 24, typeface: "Arial" },
     ]);
-    // With no size that was read, the line labels nothing, as before.
-    const none = runs({ size: 20, ownUnits: true });
-    expect(flat(runStylesOf(p, none).styles)).toEqual([null, null]);
   });
 
   it("an invisible run (an OCR layer) labels nothing", () => {
@@ -903,18 +901,6 @@ describe("runStylesOf — the typeface, decided inside the candidates that gave 
     ]);
   });
 
-  it("of two sizes that were read, a guessed one takes that of the longer run", () => {
-    const p = page([["مرحبا", 72, 110]]);
-    const s = scanned([
-      line(72, 100, [
-        ["مرحبا ", 43, { bold: true, size: 5.4, ownUnits: true }],
-        ["بالعالم ", 45],
-        ["خ", 5, { size: 7 }],
-      ]),
-    ]);
-    expect(flat(runStylesOf(p, s).styles)[0]!.halfPoints).toBe(24);
-  });
-
   it("white letters on a dark page are found run by run in such a line", () => {
     const p = page([
       ["مرحبا", 72, 110],
@@ -1123,7 +1109,8 @@ describe("what the page reader says of a font", () => {
     expect(familyOf("Calibri-Bold")).toBe("Calibri");
   });
 
-  it("a font drawn in units of its own says so, and one of 1000 to the em does not", async () => {
+  // The first of the two came out at 5.9 pt until 2026-12-27.
+  it("a font drawn in units of its own has the size that is seen, like one of 1000 to the em", async () => {
     const read = async (unit: number) => {
       const doc = await PDFDocument.create();
       const page = doc.addPage([200, 200]);
@@ -1153,7 +1140,7 @@ describe("what the page reader says of a font", () => {
       const [item] = pages[0]!.items;
       return (item as ScannedTextLine).runs[0]!;
     };
-    expect((await read(1 / 2048)).ownUnits).toBe(true);
-    expect((await read(0.001)).ownUnits).toBeUndefined();
+    expect((await read(1 / 2048)).size).toBeCloseTo(12, 5);
+    expect((await read(0.001)).size).toBeCloseTo(12, 5);
   });
 });

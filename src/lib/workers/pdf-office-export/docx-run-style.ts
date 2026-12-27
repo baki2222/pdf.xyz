@@ -555,21 +555,6 @@ function withGround(
   return { ...style, ...groundOf(found, box) };
 }
 
-/**
- * The visible runs of a right-to-left line in several styles, their sizes made
- * sure: a run whose size the page reader could only guess (`ownUnits`) takes
- * that of the longest run beside it that it did read. None, when it read none.
- */
-function sizedRuns(visible: readonly ScannedRun[]): ScannedRun[] {
-  let longest: ScannedRun | undefined;
-  for (const run of visible)
-    if (!run.ownUnits && !(longest && longest.extent! >= run.extent!))
-      longest = run;
-  if (!longest) return [];
-  const { size } = longest;
-  return visible.map((run) => (run.ownUnits ? { ...run, size } : run));
-}
-
 /** The page's runs, indexed for matching (see the module docblock). */
 function indexOf(scanned: ScannedPage, fromRight: boolean): PageIndex {
   const byBucket = new Map<number, RunBox[]>();
@@ -577,7 +562,7 @@ function indexOf(scanned: ScannedPage, fromRight: boolean): PageIndex {
   const frame = scanned.mediaFrame;
   for (const item of scanned.items) {
     if (item.kind !== "text") continue;
-    let visible = item.runs.filter((r) => !r.invisible && r.text.trim());
+    const visible = item.runs.filter((r) => !r.invisible && r.text.trim());
     if (visible.length === 0) continue;
     const upright = Math.min(item.rotation, 360 - item.rotation) < UPRIGHT_DEG;
     const located = item.runs.every(
@@ -666,11 +651,8 @@ function indexOf(scanned: ScannedPage, fromRight: boolean): PageIndex {
     const first = styleOfRun(visible[0]!);
     const key = styleKey(first);
     const oneStyled = visible.every((r) => styleKey(styleOfRun(r)) === key);
-    if (!oneStyled) {
-      // A line of several styles labels nothing as a whole.
-      visible = placed ? sizedRuns(visible) : [];
-      if (visible.length === 0) continue;
-    }
+    // A line of several styles labels nothing as a whole.
+    if (!oneStyled && !placed) continue;
     const quad = turnedQuad(item, frame);
     const box = boxAround(quad);
     const text = normalText(visible.map((r) => r.text).join(""));

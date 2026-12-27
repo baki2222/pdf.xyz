@@ -24,6 +24,10 @@ import { stretchesOf, usable, type Stretch } from "./marked-stretches";
 import { PRIVATE, SHAPED } from "./shaped-text";
 import type { TextItemLike } from "./text";
 
+// In this part, not one of its own: what reads a font's glyphs is here already,
+// and each part more is an entry in the script every page loads first.
+export { ownStyles } from "./own-unit-styles";
+
 /**
  * A page's text with the letters the FILE names.
  *
