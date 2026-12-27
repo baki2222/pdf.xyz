@@ -12,6 +12,10 @@
  *      and where the page is not redrawn it is the one that was sent.
  *   5. A page in even light gives the same text with the step and without.
  *   6. PDF to Word reads the page too: the words are in the document.
+ *   7. The page sent as a JPG or PNG, which Tesseract reads without OCRmyPDF:
+ *      the words are read, with the confidence figures; the page in the file
+ *      is the one Tesseract makes of the picture without the step, no larger;
+ *      a broken step costs no job; in even light nothing changes.
  * It also prints, and does not judge, what Turn upright makes of the page
  * upside down: OCRmyPDF looks at that on a copy that still has its shadow.
  *
@@ -39,6 +43,21 @@ export interface LightRun {
   ms: number;
 }
 
+/** The page as a picture file of each kind `./picture` has a road for. */
+export const LIGHT_PICTURES = [
+  "JPG that says no dpi",
+  "PNG",
+  "PNG that says no dpi",
+  "PNG with a see-through channel",
+] as const;
+export type LightPicture = (typeof LIGHT_PICTURES)[number];
+export interface LightPictureRun extends LightRun {
+  /** Tesseract's mean confidence, null when there is no figure. */
+  confidence: number | null;
+  /** The size of the searchable PDF. */
+  bytes: number;
+}
+
 export interface LightProofDeps {
   /** What the image lacks for this proof, or null. */
   missing: () => string | null;
@@ -52,6 +71,15 @@ export interface LightProofDeps {
     step: LightStep,
     choices?: Record<string, unknown>,
   ) => Promise<LightRun>;
+  /**
+   * One OCR PDF job on a picture. Its `samePage` is against the page the same
+   * picture gets without the step.
+   */
+  picture: (
+    picture: LightPicture,
+    page: LightProbeKind,
+    step: LightStep,
+  ) => Promise<LightPictureRun>;
   /** The page's words that a PDF to Word job with OCR puts in its document. */
   word: () => Promise<number | null>;
   log?: (line: string) => void;
@@ -136,6 +164,43 @@ export async function runLightProof(deps: LightProofDeps): Promise<0 | 1 | 2> {
 
   const word = await deps.word();
   check(read(word), "PDF to Word reads the page", percent(word));
+
+  for (const name of LIGHT_PICTURES) {
+    const dark = await deps.picture(name, "shadow", "none");
+    check(
+      dark.share !== null && dark.share <= LIGHT_LOST_SHARE,
+      `CONTROL: ${name}, without the step words are lost`,
+      `${percent(dark.share)}, ${dark.ms} ms, ${dark.bytes} bytes`,
+    );
+    const run = await deps.picture(name, "shadow", "ours");
+    check(
+      read(run.share) && run.samePage && run.confidence !== null,
+      `${name}: read, with its confidence, and the picture is not changed`,
+      `${percent(run.share)}, same page ${run.samePage}, confidence ${dark.confidence?.toFixed(2)} to ${run.confidence?.toFixed(2)}, ${run.ms} ms`,
+    );
+    check(
+      run.bytes > 0 && run.bytes <= dark.bytes * 1.5,
+      `${name}: the PDF is not much larger`,
+      `${run.bytes} bytes`,
+    );
+    const [lit, plainly] = [
+      await deps.picture(name, "even", "ours"),
+      await deps.picture(name, "even", "none"),
+    ];
+    check(
+      read(lit.share) && lit.samePage && lit.text === plainly.text,
+      `${name}: in even light it is read as before`,
+      percent(lit.share),
+    );
+    for (const step of ["does not load", "breaks on a page"] as const) {
+      const broken = await deps.picture(name, "shadow", step);
+      check(
+        broken.share !== null && broken.text === dark.text && broken.samePage,
+        `${name}: a step that ${step} costs no job, and reads as before`,
+        percent(broken.share),
+      );
+    }
+  }
 
   const turned = await deps.ocr("upside down", "ours", { rotatePages: true });
   log(

@@ -10,10 +10,12 @@
  * says nothing: this proof is what says it.
  *
  * One small page in a shadow (`./light-probe`) goes through OCR PDF in the
- * executor's order, on the deps the daemon's jobs get:
+ * executor's order, on the deps the daemon's jobs get, once as a PDF, which
+ * OCRmyPDF reads, and once as a PNG, which Tesseract reads (`./picture`):
  *   (1) with the step its words are read;
  *   (2) CONTROL, without it many are lost, or the page would prove nothing;
- *   (3) the page in the file is, drawn by poppler, the one that was sent.
+ *   (3) the page in the file is, drawn by poppler, the one that was sent; for
+ *       the PNG, the one Tesseract makes of it without the step.
  */
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -27,12 +29,17 @@ import {
 } from "../page-pictures/after-ghostscript";
 import { createProcessorRegistry } from "../processor";
 import type { OcrProcessorDeps } from "../processor/ocr";
-import { LIGHT_PROBE_DPI, lightProbePdf, lightProbeShare } from "./light-probe";
+import {
+  LIGHT_PROBE_DPI,
+  lightProbePdf,
+  lightProbePng,
+  lightProbeShare,
+} from "./light-probe";
 
 type Env = Record<string, string | undefined>;
 
-/** Two readings of one small page; generous on a slow host. */
-export const LIGHT_PROBE_TIMEOUT_MS = 60_000;
+/** Four readings of one small page; generous on a slow host. */
+export const LIGHT_PROBE_TIMEOUT_MS = 90_000;
 /** At least this share of the words is "read". */
 export const LIGHT_READ_SHARE = 0.9;
 /** At most this share without the step, or the shadow hides too little. */
@@ -86,15 +93,14 @@ export async function unevenLightProblem(
         ...isolatedOcrSeams(env),
         ...(step ? {} : { evenLight: null }),
       }));
-  const page = lightProbePdf();
-  const read = async (step: boolean) => {
+  const read = async (
+    step: boolean,
+    bytes: Uint8Array,
+    [filename, contentType]: readonly [string, string],
+  ) => {
     const run = await runThroughExecutorOrder({
       tool: "ocr-pdf",
-      input: {
-        bytes: page,
-        filename: "probe.pdf",
-        contentType: "application/pdf",
-      },
+      input: { bytes, filename, contentType },
       options: { languages: ["eng"], outputMode: "both" },
       registry: createProcessorRegistry({ ocr: deps(step) }),
       env,
@@ -110,17 +116,24 @@ export async function unevenLightProblem(
   };
   const percent = (share: number) => `${Math.round(share * 100)} per cent`;
 
-  const lit = await read(true);
-  if (!lit) return "OCR PDF did not deliver";
-  if (lit.share < LIGHT_READ_SHARE)
-    return `only ${percent(lit.share)} of the words read`;
-  if (!(await samePageDrawn(page, lit.pdf, seams.poppler)))
-    return "the page in the file is not the one that was sent";
-  const dark = await read(false);
-  if (!dark) return "OCR PDF did not deliver without the step";
-  return dark.share <= LIGHT_LOST_SHARE
-    ? null
-    : `the control read ${percent(dark.share)} without the step`;
+  for (const [bytes, file] of [
+    [lightProbePdf(), ["probe.pdf", "application/pdf"]],
+    [lightProbePng(), ["probe.png", "image/png"]],
+  ] as const) {
+    const [name, type] = file;
+    const lit = await read(true, bytes, file);
+    if (!lit) return `${name}: OCR PDF did not deliver`;
+    if (lit.share < LIGHT_READ_SHARE)
+      return `${name}: only ${percent(lit.share)} of the words read`;
+    const dark = await read(false, bytes, file);
+    if (!dark) return `${name}: OCR PDF did not deliver without the step`;
+    if (dark.share > LIGHT_LOST_SHARE)
+      return `${name}: the control read ${percent(dark.share)} without the step`;
+    const sent = type === "application/pdf" ? bytes : dark.pdf;
+    if (!(await samePageDrawn(sent, lit.pdf, seams.poppler)))
+      return `${name}: the page in the file is not the one that was sent`;
+  }
+  return null;
 }
 
 export async function provesOcrUnevenLight(

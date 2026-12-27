@@ -26,7 +26,12 @@ import {
   lightProbePixels,
   lightProbeShare,
 } from "./light-probe";
-import { runLightProof, type LightProofDeps } from "./light-proof";
+import {
+  LIGHT_PICTURES,
+  runLightProof,
+  type LightPictureRun,
+  type LightProofDeps,
+} from "./light-proof";
 
 const ALL = LIGHT_PROBE_LINES.join("\n");
 /** What is left of each line when its first half is in the dark. */
@@ -117,19 +122,28 @@ const drawn =
   (...pages: string[]): PopplerExec =>
   async () => ({ stdout: new TextEncoder().encode(pages.shift() ?? "") });
 
+/** The PDF's two pages, then the picture's two. */
+const SAME = ["P6 page", "P6 page", "P6 photo", "P6 photo"];
 const works: LightProofSeams = {
   ocr: (step) => reads(step ? ALL : HALF),
-  poppler: drawn("P6 page", "P6 page"),
+  poppler: drawn(...SAME),
 };
+
+/** OCR whose answer depends on what is sent: a PDF, or a picture. */
+const byKind =
+  (pdf: LightProofSeams["ocr"], picture: LightProofSeams["ocr"]) =>
+  (step: boolean): OcrProcessorDeps => ({
+    ...pdf!(step),
+    runner: (job) =>
+      (job.inputs[0]!.contentType === "application/pdf" ? pdf! : picture!)(step)
+        .runner!(job),
+  });
 
 describe("provesOcrUnevenLight", () => {
   it("says yes when the step reads the page and the control does not", async () => {
     expect(await unevenLightProblem({}, works)).toBeNull();
     expect(
-      await provesOcrUnevenLight(
-        {},
-        { ...works, poppler: drawn("P6 page", "P6 page") },
-      ),
+      await provesOcrUnevenLight({}, { ...works, poppler: drawn(...SAME) }),
     ).toBe(true);
   });
 
@@ -155,14 +169,21 @@ describe("provesOcrUnevenLight", () => {
       /not the one that was sent/,
     ],
     ["there is no OCR", { ...works, ocr: () => ({}) }, /did not deliver/],
+    [
+      "the step does nothing for a picture",
+      { ...works, ocr: byKind(works.ocr, () => reads(HALF)) },
+      /^probe\.png: only .* of the words read/,
+    ],
+    [
+      "a picture comes back changed",
+      { ...works, poppler: drawn("P6 page", "P6 page", "P6 photo", "P6 grey") },
+      /^probe\.png: the page in the file is not/,
+    ],
   ];
   it.each(cases)("says no when %s", async (_name, seams, why) => {
     const fresh = {
       ...seams,
-      poppler:
-        seams.poppler === works.poppler
-          ? drawn("P6 page", "P6 page")
-          : seams.poppler,
+      poppler: seams.poppler === works.poppler ? drawn(...SAME) : seams.poppler,
     };
     expect(await unevenLightProblem({}, fresh)).toMatch(why);
   });
@@ -190,6 +211,11 @@ describe("the image proof", () => {
       const text = page === "even" || step === "ours" ? ALL : HALF;
       return { share: lightProbeShare(text), text, samePage: true, ms: 1 };
     },
+    picture: async (_name, page, step) => {
+      const text = page === "even" || step === "ours" ? ALL : HALF;
+      const share = lightProbeShare(text);
+      return { share, text, samePage: true, ms: 1, confidence: 0.9, bytes: 9 };
+    },
     word: async () => 1,
     log: () => {},
     ...over,
@@ -200,7 +226,19 @@ describe("the image proof", () => {
     expect(await runLightProof(good({ missing: () => "ocrmypdf" }))).toBe(2);
   });
 
-  const { ocr } = good();
+  const { ocr, picture } = good();
+  /** The last kind of picture answers otherwise, so each kind is asked. */
+  const odd =
+    (
+      when: (page: string, step: string) => boolean,
+      over: Partial<LightPictureRun>,
+    ): LightProofDeps["picture"] =>
+    async (name, page, step) => ({
+      ...(await picture(name, page, step)),
+      ...(name === LIGHT_PICTURES.at(-1) && when(page, step) ? over : {}),
+    });
+  const evened = (page: string, step: string) =>
+    page === "shadow" && step === "ours";
   const bad: [string, Partial<LightProofDeps>][] = [
     ["Python has no Pillow", { pythonChecks: async () => null }],
     [
@@ -239,6 +277,29 @@ describe("the image proof", () => {
       },
     ],
     ["PDF to Word loses the words", { word: async () => 0.5 }],
+    ["a picture loses its words", { picture: odd(evened, { share: 0.6 }) }],
+    ["a picture is changed", { picture: odd(evened, { samePage: false }) }],
+    [
+      "a picture has no confidence",
+      { picture: odd(evened, { confidence: null }) },
+    ],
+    ["a picture's PDF is much larger", { picture: odd(evened, { bytes: 20 }) }],
+    [
+      "a picture would be read anyway",
+      { picture: odd((_, step) => step === "none", { share: 1 }) },
+    ],
+    [
+      "a picture in even light reads differently",
+      {
+        picture: odd((page, s) => page === "even" && s === "ours", {
+          text: "x",
+        }),
+      },
+    ],
+    [
+      "a broken step costs a picture's job",
+      { picture: odd((_, s) => s === "breaks on a page", { share: null }) },
+    ],
   ];
   it.each(bad)("is 1 when %s", async (_name, over) => {
     expect(await runLightProof(good(over))).toBe(1);

@@ -26,12 +26,18 @@ import {
   unevenLightProblem,
 } from "@/lib/workers/ocr-light/light-capability";
 import {
+  LIGHT_PROBE_HEIGHT,
+  LIGHT_PROBE_WIDTH,
   lightProbePdf,
+  lightProbePixels,
+  lightProbePng,
   lightProbeShare,
   type LightProbeKind,
 } from "@/lib/workers/ocr-light/light-probe";
 import {
   runLightProof,
+  type LightPicture,
+  type LightPictureRun,
   type LightRun,
   type LightStep,
 } from "@/lib/workers/ocr-light/light-proof";
@@ -41,6 +47,7 @@ import {
   resolveOnPath,
 } from "@/lib/workers/ocr-native";
 import { readDocxParagraphs } from "@/lib/workers/pdf-office-export/docx-text";
+import { loadNodeCanvas } from "@/lib/workers/pdf-office-export/pdfjs-node";
 import { createProcessorRegistry } from "@/lib/workers/processor";
 import { pythonWithPillow, runLightChecks } from "@/tests/ocr-light/run-checks";
 
@@ -113,6 +120,90 @@ async function ocr(
   };
 }
 
+async function pictureFile(
+  picture: LightPicture,
+  kind: LightProbeKind,
+): Promise<readonly [Uint8Array, string, string]> {
+  const png = ["page.png", "image/png"] as const;
+  switch (picture) {
+    case "PNG":
+      return [lightProbePng(kind), ...png];
+    case "PNG that says no dpi":
+      return [lightProbePng(kind, { dpi: 0 }), ...png];
+    case "PNG with a see-through channel":
+      return [lightProbePng(kind, { clear: true }), ...png];
+    case "JPG that says no dpi": {
+      const canvas = loadNodeCanvas().createCanvas(
+        LIGHT_PROBE_WIDTH,
+        LIGHT_PROBE_HEIGHT,
+      ) as unknown as {
+        getContext(kind: "2d"): {
+          createImageData(w: number, h: number): { data: Uint8ClampedArray };
+          putImageData(data: unknown, x: number, y: number): void;
+        };
+        encode(format: "jpeg", quality: number): Promise<Uint8Array>;
+      };
+      const context = canvas.getContext("2d");
+      const image = context.createImageData(
+        LIGHT_PROBE_WIDTH,
+        LIGHT_PROBE_HEIGHT,
+      );
+      lightProbePixels(kind).forEach((v, i) =>
+        image.data.set([v, v, v, 255], i * 4),
+      );
+      context.putImageData(image, 0, 0);
+      const jpeg = new Uint8Array(await canvas.encode("jpeg", 92));
+      return [jpeg, "page.jpg", "image/jpeg"];
+    }
+  }
+}
+
+/** Each picture's PDF without the step: what the others are held against. */
+const withoutStep = new Map<string, Uint8Array>();
+
+async function picture(
+  name: LightPicture,
+  kind: LightProbeKind,
+  step: LightStep,
+): Promise<LightPictureRun> {
+  const [bytes, filename, contentType] = await pictureFile(name, kind);
+  const began = performance.now();
+  const run = await runThroughExecutorOrder({
+    tool: "ocr-pdf",
+    input: { bytes, filename, contentType },
+    options: { languages: ["eng"], outputMode: "both" },
+    registry: createProcessorRegistry({ ocr: ocrDeps(step) }),
+    env,
+  });
+  const ms = Math.round(performance.now() - began);
+  const [pdf, txt] = run.stage === "delivered" ? run.result.artifacts : [];
+  if (run.stage !== "delivered" || !pdf || !txt) {
+    console.log(`  (${name}, ${kind}, step ${step}: ${run.stage})`);
+    return {
+      share: null,
+      text: "",
+      samePage: false,
+      ms,
+      confidence: null,
+      bytes: 0,
+    };
+  }
+  const key = `${name} ${kind}`;
+  if (step === "none") withoutStep.set(key, pdf.bytes);
+  const before =
+    withoutStep.get(key) ??
+    (await picture(name, kind, "none"), withoutStep.get(key));
+  const text = new TextDecoder().decode(txt.bytes);
+  return {
+    share: lightProbeShare(text),
+    text,
+    samePage: before ? await samePageDrawn(before, pdf.bytes) : false,
+    ms,
+    confidence: run.result.results?.ocr?.meanConfidence ?? null,
+    bytes: pdf.bytes.length,
+  };
+}
+
 async function word(): Promise<number | null> {
   const run = await runThroughExecutorOrder({
     tool: "pdf-to-word",
@@ -132,8 +223,9 @@ async function word(): Promise<number | null> {
 
 runLightProof({
   missing: () =>
-    ["ocrmypdf", "tesseract", "pdftoppm"].find((b) => !resolveOnPath(b)) ??
-    null,
+    ["ocrmypdf", "tesseract", "pdftoppm", "python3"].find(
+      (b) => !resolveOnPath(b),
+    ) ?? null,
   pythonChecks: async () => {
     const python = pythonWithPillow();
     return python ? runLightChecks(python) : null;
@@ -143,6 +235,7 @@ runLightProof({
       ocr: (withStep) => ocrDeps(withStep ? step : "none"),
     }),
   ocr,
+  picture,
   word,
 })
   .catch((error: Error) => {
