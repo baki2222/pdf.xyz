@@ -238,6 +238,11 @@ describe("PowerPoint to PDF's handout", () => {
     await choose("2");
     expect(notes).toBeDisabled();
     expect(hidden).toBeEnabled();
+    // Off, it is drawn like its neighbour, only fainter.
+    expect([...notes.closest("label")!.classList]).toEqual([
+      ...hidden.closest("label")!.classList,
+      "opacity-60",
+    ]);
     expect(screen.getByText(NOTES_OR_HANDOUT)).toBeVisible();
     fireEvent.click(hidden);
     await convert();

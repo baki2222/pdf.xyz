@@ -474,7 +474,7 @@ function OfficeRunArea({
       return (
         <div key={choice.option} className="flex flex-col gap-1">
           <label
-            className={`text-fg flex min-h-11 items-center gap-2 text-sm${off ? "opacity-60" : ""}`}
+            className={`text-fg flex min-h-11 items-center gap-2 text-sm ${off ? "opacity-60" : ""}`}
           >
             <input
               type="checkbox"
