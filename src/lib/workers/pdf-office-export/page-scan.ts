@@ -107,7 +107,7 @@ import {
 } from "pdf-lib";
 import { PdfEncryptedError, PdfEngineError } from "@/lib/pdf/engine";
 import { uprightJpeg } from "@/lib/pdf/jpeg-orientation";
-import { ownFacts } from "@/lib/pdf/own-unit-facts";
+import { familyFrom, ownFacts } from "@/lib/pdf/own-unit-facts";
 import {
   leansRight,
   ownLooks,
@@ -1679,7 +1679,10 @@ function walkPage(
     const color = mode === 1 ? st.stroke : st.fill;
     const inMask = inMaskAt(op);
     const run: Omit<ScannedRun, "text"> = {
-      family: facts.family ?? familyOf(font.name ?? font.loadedName ?? "Arial"),
+      family: familyFrom(
+        facts,
+        familyOf(font.name ?? font.loadedName ?? "Arial"),
+      ),
       fontClass: own?.mono ? "mono" : fontClassOf(font),
       bold: isBold(font) || !!own?.bold || !!facts.bold,
       italic: isItalic(font) || slanted || !!own?.italic || !!facts.italic,

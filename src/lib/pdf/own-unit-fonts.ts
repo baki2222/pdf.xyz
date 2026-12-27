@@ -16,9 +16,11 @@
  * and 1.8 times what letters of that size measure, the maker is believed, to the
  * last digit. A face with small capitals or tall ones is inside that; a font in
  * pixels is ten times outside. A maker whose units are those of a font file
- * (256 to 16,384, whole) is believed further, between 0.2 and 5 times. In any
- * other case the size is what the letters say, by the height of capitals and
- * tall letters, then small ones, then the height of the signs of arithmetic.
+ * (256 to 16,384, whole) is believed further, between 0.2 and 5 times. A box
+ * round a letter can be wrong, and bars are higher than letters, so the widths
+ * have a say too: they move the line along, and are right. In any other case the
+ * size is what the letters say, by the height of capitals and tall letters, then
+ * small ones, then the height of the signs of arithmetic.
  *
  * ── THE WEIGHT AND THE SLANT ────────────────────────────────────────────────
  *
@@ -26,9 +28,9 @@
  * `/FontWeight` is the font's, 400). But it is drawn by going round each
  * outline with a pen a 32nd of the size wide: a glyph has three outlines for
  * each of its own, that one, one a 64th of the size outside it and one inside.
- * No type designer draws that. A slant made by the system
- * is in the outlines: their upright strokes all lean by the same amount. What the file does say, a weight of 600 or an
- * italic angle, is read by `./own-unit-facts`.
+ * No type designer draws that. A slant made by the system is in the outlines:
+ * their upright strokes all lean by the same amount. What the file does say, a
+ * weight of 600 or an italic angle, is read by `./own-unit-facts`.
  *
  * Works on what pdf.js hands over for a page (6.2.108), and must be asked
  * before the page is drawn: drawing replaces the outlines by the canvas's own.
@@ -77,6 +79,11 @@ interface LetterWidth {
 const MAX_GLYPHS = 256;
 /** So many numbers of outlines are read of one font. */
 const MAX_NUMBERS = 200_000;
+/**
+ * A glyph of more outlines is not asked whether it was made bold: each is held
+ * against each other one. The most complex signs have some 60, so 180 in bold.
+ */
+const MAX_OUTLINES = 300;
 
 const median = (values: readonly number[]): number =>
   [...values].sort((a, b) => a - b)[values.length >> 1]!;
@@ -94,7 +101,16 @@ const CENTRED = /^[\p{Sm}•·∙–—-]$/u;
 const ANY_LETTER = /^\p{L}/u;
 
 /** The size the letters say, in units of text space; null: none can say. */
-function sizeByLetters(letters: readonly LetterBox[]): number | null {
+function sizeByLetters(all: readonly LetterBox[]): number | null {
+  // Below the line for the most part: large signs under the codes of letters, or
+  // letters that the text matrix turns up. Either way they are as high as deep.
+  const middles = all
+    .filter((l) => ANY_LETTER.test(l.text) || FIGURE.test(l.text))
+    .map((l) => l.top + l.bottom);
+  const letters =
+    middles.length > 0 && median(middles) < 0
+      ? all.map((l) => ({ ...l, top: -l.bottom, bottom: -l.top }))
+      : all;
   const by = (test: RegExp, height: (l: LetterBox) => number) =>
     letters.filter((l) => test.test(l.text)).map(height);
   const kinds = [
@@ -116,14 +132,25 @@ function sizeByLetters(letters: readonly LetterBox[]): number | null {
 }
 
 /**
- * The same from how wide the letters are, when no glyph can be measured: a
- * reader that leaves pictures out has a bitmap font without its glyphs.
+ * The same from how wide the letters are: a reader that leaves pictures out has
+ * a bitmap font without its glyphs. 1 where the maker can be believed.
  */
 function sizeByWidths(widths: readonly LetterWidth[]): number | null {
-  const sizes = widths
-    .filter((l) => /^[A-Za-z0-9]$/.test(l.text) && l.width > 0)
-    .map((l) => l.width / (/[A-Z]/.test(l.text) ? 0.72 : 0.5));
-  return sizes.length > 0 ? median(sizes) : null;
+  const by = (test: RegExp, em: (l: LetterWidth) => number) =>
+    widths.filter((l) => l.width > 0 && test.test(l.text)).map(em);
+  const letters = by(
+    /^[A-Za-z0-9]$/,
+    (l) => l.width / (/[A-Z]/.test(l.text) ? 0.72 : 0.5),
+  );
+  if (letters.length > 0) {
+    const said = median(letters);
+    return said >= 0.4 && said <= 2.5 ? 1 : said;
+  }
+  // Points, brackets and pictures: only pixels are so far from the size.
+  const signs = by(/./su, (l) => l.width / 0.35);
+  if (signs.length === 0) return null;
+  const said = median(signs);
+  return said >= 0.1 && said <= 12 ? 1 : said;
 }
 
 /** Are these the units of a font file, taken over as they are? */
@@ -146,12 +173,15 @@ export function emOf(
   letters: readonly LetterBox[],
   widths: readonly LetterWidth[] = [],
 ): number {
-  const said = sizeByLetters(letters) ?? sizeByWidths(widths);
-  if (said === null) return 1;
+  const high = sizeByLetters(letters);
   const [least, most] = fontFileUnits(Math.abs(perUnit))
     ? [0.2, 5]
     : [0.55, 1.8];
-  return said >= least && said <= most ? 1 : said;
+  if (high !== null && high >= least && high <= most) return 1;
+  const wide = sizeByWidths(widths);
+  if (high === null || wide === 1) return wide ?? 1;
+  // No letter is four times as high for its width as another font's.
+  return wide !== null && Math.abs(Math.log2(high / wide)) > 2 ? wide : high;
 }
 
 /** A glyph's box as {@link emOf} takes it; `perUnit` as there. */
@@ -309,26 +339,30 @@ const gapsOf = (inner: Box, outer: Box) => [
 ];
 
 /**
- * Has an outline of these one `by` outside it, and one more between it and as
- * far inside? On the outside a sharp corner may jut out on one side; on the
- * inside corners are drawn through the outline itself, so a side may be there.
+ * Has an outline of these one `by` outside it, and one more between that and as
+ * far inside? On the outside a sharp corner may jut out on one side. The inner
+ * line is drawn through corners, and of a stroke thinner than the pen it comes
+ * out on the far side, short of the outer one.
  */
 function wentRound({ boxes }: Outlines, by: number): boolean {
   if (boxes.length % 3 !== 0) return false;
   const slack = 0.35 * by;
-  return boxes.some(
-    (own, i) =>
+  return boxes.some((own, i) => {
+    const outer = boxes.findIndex(
+      (box) =>
+        gapsOf(own, box).filter((gap) => Math.abs(gap - by) <= slack).length >=
+        3,
+    );
+    return (
+      outer >= 0 &&
       boxes.some(
-        (outer) =>
-          gapsOf(own, outer).filter((gap) => Math.abs(gap - by) <= slack)
-            .length >= 3,
-      ) &&
-      boxes.some(
-        (inner, k) =>
+        (box, k) =>
           k !== i &&
-          gapsOf(inner, own).every((gap) => gap > -slack && gap < by + slack),
-      ),
-  );
+          k !== outer &&
+          gapsOf(box, own).every((gap) => gap > -by && gap < by + slack),
+      )
+    );
+  });
 }
 
 export interface Shape {
@@ -347,10 +381,8 @@ export function shapeOf(
   em: number,
   OPS: GlyphOperators,
 ): Shape | null {
-  const units = em / Math.abs(font.fontMatrix?.[3] || 0.001);
-  // Chrome's glyphs are drawn head down in their own units.
-  const turned =
-    (font.fontMatrix?.[0] || 1) * (font.fontMatrix?.[3] || 1) < 0 ? -1 : 1;
+  const [a = 0.001, b = 0, c = 0, d = 0.001] = font.fontMatrix ?? [];
+  const units = em / Math.abs(d || 0.001);
   let numbers = 0;
   let asked = 0;
   let round = 0;
@@ -363,13 +395,17 @@ export function shapeOf(
     if (!outlines) return null;
     if ((numbers += outlines.numbers) > MAX_NUMBERS) break;
     // A stroke without a bend is one outline still, bold or not: not asked.
-    if (outlines.boxes.length >= 3) {
+    if (outlines.boxes.length >= 3 && outlines.boxes.length <= MAX_OUTLINES) {
       asked++;
       if (wentRound(outlines, units / 64)) round++;
     }
     for (const { up, across } of outlines.strokes)
       if (up > units / 5)
-        slopes.push({ slope: (turned * across) / up, weight: up });
+        // As the font's matrix has it: Chrome's glyphs stand on their heads.
+        slopes.push({
+          slope: (a * across + c * up) / (b * across + d * up),
+          weight: up,
+        });
   }
   return { bold: round > 0 && round >= asked / 2, italic: leans(slopes) };
 }
@@ -494,6 +530,10 @@ export function ownLooks(
     if (!font?.isType3Font) return null;
     let found = known.get(font);
     if (!found) known.set(font, (found = {}));
+    // Flattened to a line, or to nothing: no one sees these letters.
+    const fm = font.fontMatrix;
+    if (fm && !(fm[0]! * fm[3]! - fm[1]! * fm[2]!))
+      return { em: 0, mono: false, bold: false, italic: false };
     let { em, mono } = found;
     if (em === undefined || mono === undefined) {
       const perUnit = font.fontMatrix?.[3] || 0.001;
@@ -542,13 +582,11 @@ export function ownLooks(
 const LEAN = 0.1;
 
 /**
- * Does `m` (page axes, y down) slant what is drawn in it to the right, as
- * Chrome does for an italic the font has not got? A mirrored line does not.
+ * Does `m` slant what is drawn in it to the right, as Chrome does for an italic
+ * the font has not got? To the right of its own line: a mirrored one too.
  */
 export function leansRight(m: readonly number[]): boolean {
   const [a, b, c, d] = m as [number, number, number, number];
-  const area = b * c - a * d;
-  return (
-    area > 0 && (a * c + b * d) / area > LEAN && (a * c + b * d) / area < 1
-  );
+  const lean = (a * c + b * d) / Math.abs(a * d - b * c);
+  return lean > LEAN && lean < 1;
 }

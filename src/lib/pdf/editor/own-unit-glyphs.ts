@@ -86,23 +86,28 @@ const MAX_OPS = 5_000;
 
 /**
  * The size, weight and slant of a font with `fontMatrix` whose glyphs `glyphs`
- * are, each with the text it stands for, if any.
+ * are, each with the text it stands for, if any, and how far that moves the next
+ * one, in units of text space.
  */
 export function lookOfGlyphs(
   fontMatrix: readonly number[],
-  glyphs: Iterable<readonly [text: string | undefined, ops: ContentOp[]]>,
+  glyphs: Iterable<
+    readonly [text: string | undefined, ops: ContentOp[], width: number]
+  >,
 ): Shape & { em: number } {
   const letters = [];
+  const widths = [];
   const charProcOperatorList: Record<string, GlyphList> = {};
   let at = 0;
-  for (const [text, ops] of glyphs) {
+  for (const [text, ops, width] of glyphs) {
+    if (text) widths.push({ text, width: Math.abs(width) });
     if (ops.length > MAX_OPS) continue;
     const list = likePdfjs(ops);
     charProcOperatorList[at++] = list;
     const box = text ? glyphBox(list, OPS) : null;
     if (box) letters.push(letterBox(text!, box, fontMatrix[3]!));
   }
-  const em = emOf(fontMatrix[3]!, letters);
+  const em = emOf(fontMatrix[3]!, letters, widths);
   const shape = shapeOf({ fontMatrix, charProcOperatorList }, em, OPS);
   return { em, bold: !!shape?.bold, italic: !!shape?.italic };
 }

@@ -7,6 +7,7 @@ import { loadNodePdfjs } from "@/lib/workers/pdf-office-export/pdfjs-node";
 import { encryptPdf } from "@/tests/encrypted-pdf";
 import { chromeFont, ownUnitPdf, type OwnFont } from "@/tests/own-unit-pdfs";
 import { ownFacts } from "./own-unit-facts";
+import { ownStyles } from "./own-unit-styles";
 import { PdfPartMissingError } from "./part-missing";
 import { fontStylesOfPage, pdfToMarkdown } from "./pdf-to-markdown-read";
 
@@ -109,6 +110,31 @@ describe("bold and italic of a font with units of its own", () => {
     );
     expect(text).toContain("apart from **one rafter near the chimney**,");
     expect(text.match(/\*\*/g)).toHaveLength(2);
+  });
+});
+
+describe("a page of many such fonts", () => {
+  it("is gone through once, not once for each font", async () => {
+    let read = 0;
+    const page = (length: number) => ({
+      fnArray: { length },
+      get argsArray() {
+        read++;
+        return [];
+      },
+    });
+    const ask = ownStyles(
+      new Uint8Array(),
+      async () => ({ OPS: { save: 1 } }),
+      async () => [lib],
+    );
+    const font = () => ({ name: "Type3", isType3Font: true });
+    const first = page(1);
+    for (let i = 0; i < 20; i++)
+      expect(await ask(font(), first)).toEqual({ bold: false, italic: false });
+    expect(read).toBe(1);
+    await ask(font(), page(1));
+    expect(read).toBe(2);
   });
 });
 

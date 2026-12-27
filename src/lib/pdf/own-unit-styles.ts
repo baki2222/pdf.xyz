@@ -42,10 +42,14 @@ export function ownStyles(
   loadParts: LoadParts,
 ) {
   let facts: Promise<FactsOf> | undefined;
+  // The page asked about last: its operators are gone through once.
+  let looks: [page: unknown, of: ReturnType<typeof ownLooks>] | undefined;
   return async (font: NamedFont, ops: unknown): Promise<FontStyle | null> => {
     const { OPS } = (await loadReader()) as { OPS?: PageOperators };
     const page = ops as Parameters<typeof ownLooks>[1] | undefined;
-    const look = OPS && page?.fnArray ? ownLooks(OPS, page)(font) : null;
+    if (OPS && page?.fnArray && looks?.[0] !== page)
+      looks = [page, ownLooks(OPS, page)];
+    const look = looks?.[0] === page ? looks?.[1](font) : null;
     if (!look) return null;
     // A font without a descriptor has no name of its own: nothing to look up.
     const said =

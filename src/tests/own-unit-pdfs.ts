@@ -30,6 +30,20 @@ export interface OwnFont {
   lean?: number;
   /** No `d1`: only what is drawn says how high a letter is. */
   noBounds?: boolean;
+  /** What every `d1` says instead of the letter's box. */
+  box?: [number, number, number, number];
+  /** How far every letter goes below and above the line. */
+  reach?: [bottom: number, top: number];
+  /** No `/ToUnicode`, and glyphs called by their codes: dvips and pdfTeX. */
+  unnamed?: boolean;
+  /** `/FontMatrix`'s third number. */
+  skew?: number;
+  /** Not on its head, whatever the matrix does with it. */
+  headUp?: boolean;
+  /** The pen's inner line on the far side of a hair stroke. */
+  hair?: boolean;
+  /** The pen's inner line this far (in sizes) from where it would be. */
+  innerOff?: number;
   /** Every letter as wide as every other. */
   mono?: boolean;
   /** The font's descriptor, if it has one. */
@@ -59,19 +73,23 @@ const widthOf = ({ mono }: OwnFont, char: string) =>
 function glyph(font: OwnFont, char: string): string {
   const { units, matrix } = font;
   // Chrome's glyphs stand on their heads, and its /FontMatrix turns them.
-  const way = Math.sign(matrix[1]);
+  const way = font.headUp ? 1 : Math.sign(matrix[1]) || 1;
   const wide = Math.round(widthOf(font, char) * units * 1000) / 1000;
   const bounds = (box: readonly number[]) =>
-    font.noBounds ? `${wide} 0 d0` : `${wide} 0 ${box.join(" ")} d1`;
+    font.noBounds
+      ? `${wide} 0 d0`
+      : `${wide} 0 ${(font.box ?? box).join(" ")} d1`;
   if (char === " ") return `${wide} 0 0 0 0 0 d1`;
   const px = font.bitmap || units >= 50 ? Math.round : (v: number) => v;
-  const [low, high] = letterReach(char).map((v) => px(v * units));
+  const [low, high] = (font.reach ?? letterReach(char)).map((v) =>
+    px(v * units),
+  );
   const [left, right] = [px(0.05 * units), px(wide - 0.05 * units)];
   const at = (x: number, y: number) => `${x + (font.lean ?? 0) * y} ${way * y}`;
-  // `out` past the outline on every side, or inside it.
-  const outline = (out: number) =>
-    `${at(left - out, low! - out)} m ${at(left - out, high! + out)} l ` +
-    `${at(right + out, high! + out)} l ${at(right + out, low! - out)} l h`;
+  // `out` past the outline on every side, or inside it; `off` further along.
+  const outline = (out: number, off = 0) =>
+    `${at(left - out + off, low! - out)} m ${at(left - out + off, high! + out)} l ` +
+    `${at(right + out + off, high! + out)} l ${at(right + out + off, low! - out)} l h`;
   if (font.bitmap) {
     const [w, h] = [right - left, high! - low!];
     const row = "f".repeat(Math.ceil(w / 8) * 2);
@@ -84,7 +102,7 @@ function glyph(font: OwnFont, char: string): string {
   const ys = [way * (low! - pen), way * (high! + pen)].sort((a, b) => a - b);
   const box = [left - pen, ys[0]!, right + pen, ys[1]!];
   const drawn = font.wentRound
-    ? `${outline(pen)} ${outline(0)} ${outline(-pen)}`
+    ? `${outline(pen)} ${outline(0)} ${outline(font.hair ? 0.6 * pen : -pen, (font.innerOff ?? 0) * units)}`
     : outline(0);
   return `${bounds(box)} ${drawn} f`;
 }
@@ -108,7 +126,8 @@ export async function ownUnitPdf(
   for (const [font, used] of letters) {
     const chars = [...used].sort();
     const codes = chars.map((c) => c.charCodeAt(0));
-    const name = (c: string) => `g${c.charCodeAt(0).toString(16)}`;
+    const name = (c: string) =>
+      font.unnamed ? `a${c.charCodeAt(0)}` : `g${c.charCodeAt(0).toString(16)}`;
     const { units, matrix, says } = font;
     // The code before the first letter is no letter, and has a width of its own
     // where the letters all have one: Chrome's Lucida Console.
@@ -118,7 +137,7 @@ export async function ownUnitPdf(
       context.obj({
         Type: "Font",
         Subtype: "Type3",
-        FontMatrix: [matrix[0], 0, 0, matrix[1], 0, 0],
+        FontMatrix: [matrix[0], 0, font.skew ?? 0, matrix[1], 0, 0],
         FontBBox: [0, 0, 0, 0],
         FirstChar: first,
         LastChar: last,
@@ -144,14 +163,18 @@ export async function ownUnitPdf(
           ]),
         ),
         Resources: {},
-        ToUnicode: context.register(
-          context.stream(
-            `/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /X def
+        ...(font.unnamed
+          ? {}
+          : {
+              ToUnicode: context.register(
+                context.stream(
+                  `/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /X def
 1 begincodespacerange <00> <FF> endcodespacerange
 ${chars.length} beginbfchar ${chars.map((c) => `<${hex(c)}> <00${hex(c)}>`).join(" ")} endbfchar
 endcmap end end`,
-          ),
-        ),
+                ),
+              ),
+            }),
         ...(says
           ? {
               FontDescriptor: {

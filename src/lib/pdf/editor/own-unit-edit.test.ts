@@ -10,6 +10,7 @@ import {
   dvipsFont,
   dvipsScale,
   ownUnitPdf,
+  type OwnFont,
 } from "@/tests/own-unit-pdfs";
 import { useNodeFontSource } from "@/tests/unicode-fonts";
 import { exportEditedPdf, readExportFrames } from "../editor-export";
@@ -105,11 +106,16 @@ describe("a changed line in a font with units of its own", () => {
   });
 
   it("a line of pixel letters is written as large as it looks", async () => {
-    for (const noBounds of [false, true]) {
+    for (const more of [
+      {},
+      { noBounds: true },
+      { unnamed: true },
+      { unnamed: true, box: [0, 0, 9e4, 9e4] },
+    ] as Partial<OwnFont>[]) {
       const bytes = await ownUnitPdf([
         {
           text: "Hamburg",
-          font: { ...dvipsFont(12), bitmap: false, noBounds },
+          font: { ...dvipsFont(12), bitmap: false, ...more },
           size: 1,
           matrix: dvipsScale(),
           x: 60,
@@ -117,7 +123,23 @@ describe("a changed line in a font with units of its own", () => {
         },
       ]);
       const { written } = await change(bytes, "Hamburg");
-      expect(Math.abs(written.size - 12)).toBeLessThan(0.6);
+      expect(Math.abs(written.size - 12), JSON.stringify(more)).toBeLessThan(
+        more.box ? 3 : 0.6,
+      );
+    }
+  });
+
+  it("a wrong box round the letters does not make the line tiny or huge", async () => {
+    for (const box of [
+      [0, 0, 1, 1],
+      [0, -9e4, 9e4, 9e4],
+    ] as const) {
+      const font = chromeFont({ box: [...box] });
+      const bytes = await ownUnitPdf([
+        { text: "Hamburg", font, size: 12, x: 60, y: 700 },
+      ]);
+      const { written } = await change(bytes, "Hamburg");
+      expect(written.size).toBeCloseTo(12, 5);
     }
   });
 

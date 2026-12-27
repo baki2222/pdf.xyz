@@ -523,9 +523,13 @@ export function loadFontFrom(
           ),
         );
         const drawn = get(dict, "CharProcs");
-        const text = new Map<string, string>();
+        const said = new Map<string, readonly [string, number]>();
+        // pdfTeX and dvips say no letters: a code is one, as pdf.js reads it.
         for (const [code, name] of names)
-          if (unicodeMap.has(code)) text.set(name, unicodeMap.get(code)!);
+          said.set(name, [
+            unicodeMap.get(code) ?? String.fromCharCode(code),
+            width(code),
+          ]);
         const glyphs =
           drawn instanceof PDFDict ? drawn.entries().slice(0, 256) : [];
         return lookOfGlyphs(
@@ -536,7 +540,8 @@ export function loadFontFrom(
               stream instanceof PDFStream
                 ? parseContent(streamBytes(lib, stream))
                 : [];
-            return [text.get(name.decodeText()), ops] as const;
+            const [text, wide = 0] = said.get(name.decodeText()) ?? [];
+            return [text, ops, wide] as const;
           }),
         );
       };
