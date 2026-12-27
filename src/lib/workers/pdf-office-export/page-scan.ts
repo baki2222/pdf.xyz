@@ -171,6 +171,7 @@ import {
 } from "./picture-pixels";
 import { readsFromRight } from "../pdf-text/reading-letters";
 import { drawsByUnicode } from "../pdf-text/reading-numbers";
+import { isLamAlef, type LineShape } from "./docx-lam-alef";
 import { rightToLeftLines, type ReadLine } from "./right-to-left-lines";
 import { layersHide, splitLayers } from "./split-layer";
 import { scanWords, type ScanWords } from "./scan-words";
@@ -265,6 +266,11 @@ export interface ScannedTextLine extends Placement {
   firstPiece?: number;
   /** Something small is painted just left of the line, as a list's bullet is. */
   marked?: boolean;
+  /**
+   * PDF to Word only: the shapes of a line that has a lam and its alef in one
+   * (`./docx-lam-alef`). Absent from every other line.
+   */
+  shapes?: LineShape[];
   /**
    * PowerPoint's scan only: the line starts at the right, and its runs are in
    * the order they are read in (`./right-to-left-lines`).
@@ -2265,6 +2271,12 @@ function walkPage(
       done.runs = read.runs;
       if (read.fromRight) done.fromRight = true;
     }
+    if (expandMerged && line.glyphs.some(({ g }) => isLamAlef(g.unicode)))
+      done.shapes = line.glyphs.map(({ g }) => [
+        g.ox + (g.advance / 2) * g.dx + 0.3 * g.size * g.dy,
+        g.oy + (g.advance / 2) * g.dy - 0.3 * g.size * g.dx,
+        g.unicode,
+      ]);
     const corners = [
       [done.x, done.y],
       [done.x + done.width, done.y + done.height],
