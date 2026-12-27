@@ -50,6 +50,8 @@ export interface DocxReadRun {
   szCs?: number;
   /** "RRGGBB", as written. */
   color?: string;
+  /** `w:shd`'s `w:fill`: what is painted behind its words; since 2026-12-27. */
+  shade?: string;
   /** `w:rtl`: it runs from the right. */
   rtl?: true;
   /** `w:lang`'s `w:bidi`, as written; since 2026-12-27. */
@@ -78,6 +80,8 @@ export type DocxBodyBlock =
       breakBefore?: true;
       /** It has `w:bidi`: it starts at the right; since 2026-12-27. */
       bidi?: true;
+      /** `w:shd`'s `w:fill`: the colour it stands on; since 2026-12-27. */
+      shade?: string;
       /** `w:jc`, as written ("right"); since 2026-12-23. */
       jc?: string;
       /** `w:spacing`: twips, and lines of 240ths when the rule is auto. */
@@ -503,6 +507,8 @@ function readRun(r: XmlElement, problems: string[], into: ParaState): void {
             problems.push(`w:color "${raw}" is not RRGGBB`);
           else run.color = raw;
         }
+        const shade = readShade(c, problems);
+        if (shade) run.shade = shade;
         const spacing = get("w:spacing");
         if (spacing) {
           const raw = spacing.attrs["w:val"] ?? "";
@@ -599,7 +605,7 @@ const MAX_TAB_STOPS = 64;
 
 type ParagraphProperties = Pick<
   Extract<DocxBodyBlock, { kind: "p" }>,
-  "jc" | "spacing" | "indents" | "tabs" | "breakBefore" | "bidi"
+  "jc" | "spacing" | "indents" | "tabs" | "breakBefore" | "bidi" | "shade"
 >;
 
 /**
@@ -617,6 +623,8 @@ function readParagraphProperties(
   if (before && !/^(?:0|false|off)$/.test(before.attrs["w:val"] ?? ""))
     out.breakBefore = true;
   if (on(childNamed(pPr, "w:bidi"))) out.bidi = true;
+  const shade = readShade(pPr, problems);
+  if (shade) out.shade = shade;
   const ind = childNamed(pPr, "w:ind");
   if (ind) {
     const read: DocxIndents = {};
@@ -891,12 +899,12 @@ function readMerge(
   return "on";
 }
 
-/** The colour of a cell's `w:shd`: a plain one, under no pattern. */
+/** The colour of the `w:shd` in these properties: a plain one, no pattern. */
 function readShade(
-  tcPr: XmlElement | undefined,
+  props: XmlElement | undefined,
   problems: string[],
 ): string | undefined {
-  const el = tcPr && childNamed(tcPr, "w:shd");
+  const el = props && childNamed(props, "w:shd");
   if (!el) return undefined;
   const val = el.attrs["w:val"] ?? "";
   const color = el.attrs["w:color"] ?? "auto";
@@ -1182,7 +1190,7 @@ export async function readDocxStructure(
  *     order, each single/nil/none, {@link BORDER_EIGHTHS_RANGE} wide, RRGGBB;
  *   - (since 2026-12-27) so are `w:tcBorders`; a `w:vMerge` that goes on has
  *     its start right above, as wide, and no text of its own; a `w:trHeight`
- *     is a least height; a cell's `w:shd` is one plain RRGGBB;
+ *     is a least height; a `w:shd` is one plain RRGGBB;
  *   - every `w:sz`/`w:szCs` is a whole number in {@link HALF_POINTS_RANGE},
  *     every `w:color` six upper-case hex digits;
  *   - each `w:rPr`'s children are known and in `CT_RPr`'s order;
