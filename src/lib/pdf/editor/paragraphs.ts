@@ -3,7 +3,7 @@ import type { PdfLibModule } from "../pdf-lib";
 import { observedCodes, writableCodes } from "./content-edit";
 import { UNNAMED } from "../misread";
 import { oneSpelling } from "../alike-letters";
-import { cyrillicSchwas } from "../same-drawing";
+import { cyrillicSchwas, sameDrawing } from "../same-drawing";
 import { contentToViewer, type ExportFrame } from "./geometry";
 import {
   allGlyphs,
@@ -433,11 +433,14 @@ function readWords(line: Line<NamedRun>): void {
   // A run may have only a part of a word, so not know whose schwa it has.
   const squeezed = (s: string) =>
     oneSpelling(s.normalize("NFKC").replace(/\s+/g, ""));
+  const named = squeezed(line.runs.map((r) => r.str).join(""));
+  const drawn = squeezed(line.text);
   if (
     line.letters.some(
       ({ text }) => text === "" || UNNAMED.test(text) || /\p{Cf}/u.test(text),
     ) ||
-    squeezed(line.text) !== squeezed(line.runs.map((r) => r.str).join(""))
+    // The runs may have the file's names: "\u00ef" for a dotless i and its dots.
+    (named !== drawn && !sameDrawing(named, drawn))
   )
     line.problem ??= "letters it cannot write";
 }

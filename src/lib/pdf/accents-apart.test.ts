@@ -1,6 +1,7 @@
 // @vitest-environment node
 // @native-canvas
 import { readFileSync } from "node:fs";
+import * as pdfLib from "pdf-lib";
 import { decodePDFRawStream, PDFDocument, PDFRawStream } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import printed from "@/tests/fixtures/named-letters/lines.json";
@@ -10,6 +11,7 @@ import { retypeEdit } from "@/tests/paragraph-pages";
 import { exportEditedPdf, readExportFrames } from "./editor-export";
 import { editorPdfjs, openEditorPdf } from "./editor/page-render";
 import { ownText } from "./editor/content-edit";
+import { findParagraphs, readPage, type NamedRun } from "./editor/paragraphs";
 import { openRunStyles } from "./editor/run-styles";
 import { findMatches, placeRuns, textEditFromRun } from "./editor/runs";
 import { findTextMatches, readRedactText } from "./redact-find";
@@ -370,6 +372,45 @@ describe("Edit PDF", () => {
     expect(text).toMatch(/^\u04d9\u0436\u04d9 \u0436\u04d9\u043d\u04d9 /);
     expect(text).not.toContain("\u0259");
   });
+});
+
+it("a paragraph with an accent apart is offered as before, whole or not", async () => {
+  // The editor has the name, "\u0457", and the font a dotless i and two dots.
+  const word = `k) Tj ${says("\u0457")} (hd) Tj EMC (n`;
+  const plain = "raben kn boran rabe jene ran beren joran ";
+  const of = async (name: string) => {
+    const lines = [plain, plain, "raben kn."].map(
+      (text, i) =>
+        `1 0 0 1 20 ${80 - 14 * i} Tm (${text.trim().replace("kn", name)}) Tj`,
+    );
+    const bytes = await pageOf(`BT /F 11 Tf ${lines.join(" ")} ET`, undefined, {
+      ...FONT,
+      h: "\u0131",
+      d: "\u0308",
+    });
+    const real = editorPdfjs.load;
+    editorPdfjs.load = legacy as unknown as typeof real;
+    try {
+      const doc = await openEditorPdf(bytes.slice());
+      const runs = (await doc.textContent(0)).filter(
+        ({ str, width }) => str.trim() !== "" && width > 0,
+      );
+      await doc.destroy();
+      const [page] = (await PDFDocument.load(bytes)).getPages();
+      const found = findParagraphs(readPage(pdfLib, page!), runs as NamedRun[]);
+      return {
+        read: runs.map(({ str }) => str).join(""),
+        offered: found.paragraphs.length,
+      };
+    } finally {
+      editorPdfjs.load = real;
+    }
+  };
+  const named = await of(word);
+  expect(named.read).toContain("\u043a\u0457\u043d");
+  expect(named.offered).toBe(1);
+  // CONTROL: the same lines without such a letter.
+  expect((await of("kn")).offered).toBe(1);
 });
 
 it("ownText moves the pen before a letter that has its name beside it", async () => {
