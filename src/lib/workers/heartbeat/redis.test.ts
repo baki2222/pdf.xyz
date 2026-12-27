@@ -77,6 +77,7 @@ const CAPS: HeartbeatCapabilities = {
   htmlPrintWait: true,
   bankStatement: true,
   pdfToSvg: true,
+  svgToPdf: true,
 };
 
 /** A mutable fake clock. */

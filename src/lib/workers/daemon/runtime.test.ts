@@ -67,6 +67,7 @@ describe("resolveWorkerRuntime — gating", () => {
       "pdf-to-svg",
       "request-signatures",
       "summarize",
+      "svg-to-pdf",
       "table-extract",
       "translate",
     ]);

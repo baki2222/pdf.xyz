@@ -131,6 +131,7 @@ void serveIsolatedJob({
   "pdfa-write-info": (input, _args, dir) => act(input(), dir),
   "pdfa-markers": (input, _args, dir) => act(input(), dir),
   "epub-join": (input, _args, dir) => act(input(), dir),
+  "svg-join": (input, _args, dir) => act(input(), dir),
   "translate-stamp": (input, _args, dir) => act(input(), dir),
   "restore-letters": (input, _args, dir) => act(input(), dir),
   "repair-pictures": (input, _args, dir) => act(input(), dir),

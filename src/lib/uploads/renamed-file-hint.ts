@@ -55,6 +55,7 @@ export const RENAMED_CONVERTERS: Partial<
   TIFF: { slug: "jpg-to-pdf", name: "JPG to PDF" },
   HTML: { slug: "html-to-pdf", name: "HTML to PDF" },
   EPUB: { slug: "epub-to-pdf", name: "EPUB to PDF" },
+  SVG: { slug: "svg-to-pdf", name: "SVG to PDF" },
   MD: { slug: "markdown-to-pdf", name: "Markdown to PDF" },
   TXT: { slug: "text-to-pdf", name: "Text to PDF" },
 };

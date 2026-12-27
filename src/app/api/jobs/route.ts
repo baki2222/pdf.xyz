@@ -51,6 +51,10 @@ import {
   PDF_TO_SVG_TOOL,
   SVG_NOT_RUNNING_MESSAGE,
 } from "@/lib/jobs/pdf-to-svg-options";
+import {
+  DRAWINGS_NOT_RUNNING_MESSAGE,
+  SVG_TO_PDF_TOOL,
+} from "@/lib/jobs/svg-to-pdf-options";
 import { translateAsksForOcr } from "@/lib/jobs/translate-pdf";
 import {
   HTML_ZIP_ENTRY_OPTION,
@@ -301,6 +305,13 @@ export async function POST(request: Request): Promise<Response> {
     !(await runningWorkerProves("pdfToSvg"))
   )
     return respond(apiError("not_implemented", SVG_NOT_RUNNING_MESSAGE));
+
+  // And SVG to PDF the same way (audit catalogue-missing-tools#10).
+  if (
+    parsed.value.tool === SVG_TO_PDF_TOOL &&
+    !(await runningWorkerProves("svgToPdf"))
+  )
+    return respond(apiError("not_implemented", DRAWINGS_NOT_RUNNING_MESSAGE));
 
   /**
    * What this job is charged, and what it may then deliver.

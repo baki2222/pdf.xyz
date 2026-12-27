@@ -13,6 +13,7 @@ import {
   PdfToSvgWorkerPanel,
   RequestSignaturesWorkerPanel,
   SummarizeWorkerPanel,
+  SvgToPdfWorkerPanel,
   TableExtractWorkerPanel,
   TranslateWorkerPanel,
 } from "@/components/tools/worker-panel-loaders";
@@ -101,6 +102,11 @@ export const WORKER_PANEL_ROUTES: readonly WorkerPanelRoute[] = [
     slugs: ["pdf-to-svg"],
     Panel: PdfToSvgWorkerPanel,
     boundary: "pdf-to-svg-worker-panel",
+  },
+  {
+    slugs: ["svg-to-pdf"],
+    Panel: SvgToPdfWorkerPanel,
+    boundary: "svg-to-pdf-worker-panel",
   },
   {
     slugs: ["request-signatures"],

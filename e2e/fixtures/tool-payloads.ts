@@ -92,6 +92,14 @@ export async function payloadFor(
         mimeType: EPUB_MIMETYPE,
         buffer: EPUB_HEAD,
       };
+    case "SVG":
+      return {
+        name: longName("svg"),
+        mimeType: "image/svg+xml",
+        buffer: Buffer.from(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="90" height="60"><path d="M9 9h50v30z"/></svg>',
+        ),
+      };
     case "HTML":
       return {
         name: longName("html"),

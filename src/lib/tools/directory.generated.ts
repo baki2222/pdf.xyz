@@ -173,6 +173,13 @@ export const TOOL_DIRECTORY: readonly ToolEntry[] = [
     outputs: ["PDF"],
   },
   {
+    slug: "svg-to-pdf",
+    name: "SVG to PDF",
+    processing: "server",
+    accept: ["SVG", "SVGZ"],
+    outputs: ["PDF"],
+  },
+  {
     slug: "markdown-to-pdf",
     name: "Markdown to PDF",
     processing: "client",

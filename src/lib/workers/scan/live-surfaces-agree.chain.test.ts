@@ -284,6 +284,7 @@ function heartbeat(malwareScan: boolean): WorkerHeartbeat {
       htmlPrintWait: true,
       bankStatement: true,
       pdfToSvg: true,
+      svgToPdf: true,
     },
     at: Date.now(),
   });

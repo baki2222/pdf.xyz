@@ -5,6 +5,10 @@ import { EPUB_DEFAULT_MAX_INPUT_BYTES } from "./epub/native-config";
 import { EPUB_TOOLS } from "./epub/tools";
 import { OFFICE_CONVERSION_DEFAULT_MAX_INPUT_BYTES } from "./office-conversion/native-config";
 import { OFFICE_TO_PDF_TOOLS } from "./office-conversion/tools";
+import {
+  SVG_DEFAULT_MAX_INPUT_BYTES,
+  SVG_TO_PDF_TOOLS,
+} from "./svg-to-pdf/native-config";
 
 /**
  * The per-file ceiling of a WORKER tool: the tighter of the worker's global
@@ -49,6 +53,10 @@ export const WORKER_ENGINE_FILE_CEILINGS = {
   "epub-render": {
     tools: EPUB_TOOLS,
     bytes: EPUB_DEFAULT_MAX_INPUT_BYTES,
+  },
+  "svg-to-pdf": {
+    tools: SVG_TO_PDF_TOOLS,
+    bytes: SVG_DEFAULT_MAX_INPUT_BYTES,
   },
 } as const satisfies Record<
   string,

@@ -317,6 +317,7 @@ describe("the advertised set and the wire contract agree", () => {
       htmlPrintWait: true,
       bankStatement: true,
       pdfToSvg: true,
+      svgToPdf: true,
     };
     expect(Object.keys(proven).sort()).toEqual(
       ADVERTISED_WORKER_CAPABILITIES.map((c) => c.key).sort(),

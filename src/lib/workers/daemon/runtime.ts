@@ -86,6 +86,7 @@ import type { OfficeConversionDeps } from "../office-conversion/engine";
 import type { PdfOfficeExportDeps } from "../pdf-office-export/engine";
 import type { TableExtractDeps } from "../table-extract/engine";
 import type { PdfToSvgDeps } from "../pdf-to-svg/engine";
+import type { SvgToPdfDeps } from "../svg-to-pdf/engine";
 import {
   isolatedCompressionDeps,
   isolatedEpubRenderDeps,
@@ -95,6 +96,7 @@ import {
   isolatedPdfOfficeExportDeps,
   isolatedSignatureRequestDeps,
   isolatedPdfToSvgDeps,
+  isolatedSvgToPdfDeps,
   isolatedTableExtractDeps,
   isolatedTranslateDeps,
 } from "../isolate/deps";
@@ -369,6 +371,8 @@ export interface WorkerRuntimeDeps {
   tableExtract?: TableExtractDeps;
   /** PDF to SVG deps; defaults to mutool, read in a child process. */
   pdfToSvg?: PdfToSvgDeps;
+  /** SVG to PDF deps; defaults to Chromium, its pages joined in a child process. */
+  svgToPdf?: SvgToPdfDeps;
   /** Request-signatures deps; defaults to the pdf-lib field preparer. */
   requestSignatures?: SignatureRequestDeps;
   /**
@@ -487,6 +491,7 @@ export function resolveProcessorDeps(
     deps.pdfOfficeExport ?? isolatedPdfOfficeExportDeps(env);
   const tableExtract = deps.tableExtract ?? isolatedTableExtractDeps(env);
   const pdfToSvg = deps.pdfToSvg ?? isolatedPdfToSvgDeps(env);
+  const svgToPdf = deps.svgToPdf ?? isolatedSvgToPdfDeps(env);
   const requestSignatures =
     deps.requestSignatures ?? isolatedSignatureRequestDeps(env);
   // Summarize auto-resolves its AI provider from the env (absent unless an operator
@@ -519,6 +524,7 @@ export function resolveProcessorDeps(
     pdfOfficeExport,
     tableExtract,
     pdfToSvg,
+    svgToPdf,
     requestSignatures,
     summarize,
     translate,

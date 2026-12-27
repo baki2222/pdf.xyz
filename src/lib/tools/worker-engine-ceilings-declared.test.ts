@@ -36,6 +36,9 @@ import { runHtmlToPdf } from "@/lib/workers/html-render/engine";
 import { nativeHtmlRenderDeps } from "@/lib/workers/html-render/native";
 import { runEpubToPdf } from "@/lib/workers/epub/engine";
 import { nativeEpubRenderDeps } from "@/lib/workers/epub/native";
+import { runSvgToPdf } from "@/lib/workers/svg-to-pdf/engine";
+import { nativeSvgToPdfDeps } from "@/lib/workers/svg-to-pdf/native";
+import { playedDrawingPrinter } from "@/tests/played-drawing-printer";
 import {
   runOfficeToPdf,
   type OfficeToPdfTool,
@@ -187,6 +190,11 @@ const ENGINE_GATES: Record<string, GateRun> = {
     };
     return runEpubToPdf(new Uint8Array(bytes), deps);
   },
+  "svg-to-pdf": async (_slug, bytes) =>
+    runSvgToPdf([{ name: "a.svg", bytes: new Uint8Array(bytes) }], {
+      ...nativeSvgToPdfDeps({}, NO_BINARY),
+      printer: playedDrawingPrinter(),
+    }),
 };
 
 const verdict = (run: EngineRun) =>

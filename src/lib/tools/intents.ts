@@ -103,6 +103,7 @@ export const TASKS: readonly Task[] = [
   { label: "Save pages as pictures", slug: "pdf-to-jpg" },
   { label: "Turn a PDF into a fax TIFF", slug: "pdf-to-tiff" },
   { label: "Get a logo out of a PDF", slug: "pdf-to-svg" },
+  { label: "Print an SVG at its true size", slug: "svg-to-pdf" },
   { label: "Turn a PDF into a web page", slug: "pdf-to-html" },
   { label: "Read a PDF on an e-reader", slug: "pdf-to-epub" },
   { label: "See if a signed PDF was changed", slug: "verify-pdf-signatures" },
@@ -163,11 +164,6 @@ export const UNSUPPORTED_ANSWERS: Readonly<
 > = {
   HEIC: { noun: "HEIC photos", becomes: "JPG", how: "Save a JPG copy first." },
   HEIF: { noun: "HEIF images", becomes: "JPG", how: "Save a JPG copy first." },
-  SVG: {
-    noun: "SVG graphics",
-    becomes: "PNG",
-    how: "Export a PNG copy first.",
-  },
   AVIF: { noun: "AVIF images", becomes: "JPG", how: "Save a JPG copy first." },
   // "No tool here opens ZIP archives." until 2026-11-14, when HTML to PDF
   // began taking a ZIP of a web page (competitor audit #26) whenever the

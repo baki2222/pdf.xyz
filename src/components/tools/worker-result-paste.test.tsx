@@ -20,6 +20,7 @@
  * the card's own Download clicked, and a paste replaces without a word.
  * A discovered panel with no driver here is FATAL, not skipped.
  */
+import { handoffCapabilityFor } from "@/lib/handoff/capability";
 import { toolRunInfoFor } from "@/lib/tools/tool-run-info";
 import { readFileSync } from "node:fs";
 import {
@@ -78,7 +79,10 @@ const drawsResultCard = (arm: PanelArm) =>
   readFileSync(arm.file, "utf8").includes("<ResultCard");
 
 const ARMS = panelDispatchArms();
-const SUBJECTS = ARMS.filter(drawsResultCard);
+/** Adds a pasted file to its list and replaces none (SVG to PDF, 2026-12-27). */
+const adds = (arm: PanelArm) =>
+  arm.slugs.some((slug) => handoffCapabilityFor(slug).mode === "collect");
+const SUBJECTS = ARMS.filter((arm) => drawsResultCard(arm) && !adds(arm));
 
 /**
  * How each panel is driven from a chosen file to its run: what it needs

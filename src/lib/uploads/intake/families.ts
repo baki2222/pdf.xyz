@@ -24,6 +24,7 @@ export type UploadFamily =
   | "presentation"
   | "web"
   | "ebook"
+  | "drawing"
   | "archive"
   | "text";
 
@@ -102,6 +103,12 @@ export const UPLOAD_FAMILIES: Record<UploadFamily, FamilySpec> = {
   ebook: {
     mimes: ["application/epub+zip"],
     extensions: ["epub"],
+  },
+  // 2026-12-27, with SVG to PDF. Not an image: the tools that take photos
+  // read none.
+  drawing: {
+    mimes: ["image/svg+xml"],
+    extensions: ["svg", "svgz"],
   },
   // 2026-11-14, with ZIP pages for HTML to PDF: the only upload a ZIP may
   // be (the per-tool validator admits it for that tool alone). Mirrors

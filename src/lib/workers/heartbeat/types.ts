@@ -598,6 +598,17 @@ export interface HeartbeatCapabilities {
    */
   readonly pdfToSvg: boolean;
   /**
+   * This image turns SVG files into a PDF (audit catalogue-missing-tools#10).
+   * An older image has no processor for it, so SVG to PDF runs, and the job
+   * route admits a job, only while a fresh beat carries this.
+   *
+   * PROVEN AT START-UP (`svg-to-pdf/capability.ts`, `provesSvgToPdf`): one
+   * real job in the executor's order on this image's own Chromium, its page
+   * read back for its size, a ruler line, a word, and no trace of the
+   * drawing's script or linked picture. The absence parses as `false`.
+   */
+  readonly svgToPdf: boolean;
+  /**
    * This image's PDF to PDF/A carries a Title, Author, Subject or Keywords
    * that Ghostscript 10.00.0 drops — a round bracket, a backslash, an accent,
    * another script — into the copy's Info dictionary AND its XMP packet,

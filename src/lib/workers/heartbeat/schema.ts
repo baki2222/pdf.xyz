@@ -217,6 +217,7 @@ function capabilitiesOf(value: unknown): HeartbeatCapabilities {
     htmlPrintWait: boolOf(src.htmlPrintWait),
     bankStatement: boolOf(src.bankStatement),
     pdfToSvg: boolOf(src.pdfToSvg),
+    svgToPdf: boolOf(src.svgToPdf),
   };
 }
 
@@ -359,6 +360,7 @@ export function serializeHeartbeat(hb: WorkerHeartbeat): string {
       htmlPrintWait: hb.capabilities.htmlPrintWait,
       bankStatement: hb.capabilities.bankStatement,
       pdfToSvg: hb.capabilities.pdfToSvg,
+      svgToPdf: hb.capabilities.svgToPdf,
     },
     ...(hb.pending?.length ? { pending: hb.pending } : {}),
     ...(hb.failed?.length ? { failed: hb.failed } : {}),

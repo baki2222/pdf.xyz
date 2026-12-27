@@ -1,0 +1,301 @@
+// @native-canvas
+/**
+ * THE POINT OF CONSUMPTION for SVG to PDF: real files through the real engine
+ * and the production Chromium runner, and the PDF read back with pdf.js and
+ * drawn next to Chromium's own picture of the SVG.
+ *
+ * Runs wherever a Chromium exists (`findChromium`); SKIPPED, visibly, where
+ * none does.
+ */
+import { gzipSync } from "node:zlib";
+import { describe, expect, it } from "vitest";
+import {
+  DEFAULT_SVG_TO_PDF_OPTIONS,
+  PAPER_POINTS,
+  type SvgToPdfOptions,
+} from "@/lib/jobs/svg-to-pdf-options";
+import {
+  RULER_MM,
+  SVG_CORPUS,
+  SVG_NS,
+  SVG_XLINK,
+  pngUri,
+  quartersSvg,
+  svgBytes,
+} from "@/tests/svg-corpus";
+import {
+  createNativeChromiumPdfRunner,
+  resolveOnPath,
+} from "../html-render/native";
+import { resolveNativeHtmlRenderConfig } from "../html-render/native-config";
+import { findChromium } from "../html-render/test-chromium";
+import { provesSvgToPdf } from "./capability";
+import { runSvgToPdf, type SvgToPdfRun } from "./engine";
+import { manyCopies, runDrawingImageProof } from "./image-proof";
+import { nativeSvgToPdfDeps } from "./native";
+import { PROOF_DRAWING, PROOF_WORD, readDrawnPdf } from "./proof";
+
+const BIN = findChromium(resolveOnPath);
+const ENV = { PDFXYZ_CHROMIUM_BIN: BIN ?? "" };
+const FOUND = { fileExists: () => true, resolveOnPath: () => true };
+const asked: string[] = [];
+const deps = () =>
+  nativeSvgToPdfDeps(ENV, {
+    ...FOUND,
+    onRequest: ({ url }) => asked.push(url),
+  });
+
+const svg = (body: string, size = 'width="200" height="100"') =>
+  `<svg ${SVG_NS} ${SVG_XLINK} ${size}>${body}</svg>`;
+const INK = '<path d="M10 10h50v50h-50z" fill="#036"/>';
+const convert = (
+  files: Record<string, string | Uint8Array>,
+  options: Partial<SvgToPdfOptions> = {},
+) =>
+  runSvgToPdf(
+    Object.entries(files).map(([name, f]) => ({ name, bytes: svgBytes(f) })),
+    deps(),
+    { ...DEFAULT_SVG_TO_PDF_OPTIONS, ...options },
+  );
+function made(run: SvgToPdfRun): Extract<SvgToPdfRun, { ok: true }> {
+  if (!run.ok) throw new Error(`refused: ${run.message}`);
+  return run;
+}
+const refusal = (run: SvgToPdfRun) =>
+  run.ok ? "it was converted" : `${run.kind}: ${run.message}`;
+
+describe.skipIf(!BIN)(
+  "SVG to PDF through the real Chromium",
+  { timeout: 180_000 },
+  () => {
+    it("holds the whole in-image proof: more than forty drawings, the ruler, the refusals and the controls", async () => {
+      asked.length = 0;
+      const { ok, lines } = await runDrawingImageProof({
+        deps: deps(),
+        runner: createNativeChromiumPdfRunner(
+          resolveNativeHtmlRenderConfig(ENV),
+          FOUND,
+        ),
+        requests: () => asked,
+        samples: SVG_CORPUS,
+      });
+      expect(lines.filter((l) => l.startsWith("FAIL"))).toEqual([]);
+      expect(ok).toBe(true);
+    });
+
+    it("is what the heartbeat's start-up proof asks, and it can say no", async () => {
+      const engine = deps();
+      expect(await provesSvgToPdf(engine)).toBe(true);
+      expect(await provesSvgToPdf({})).toBe(false);
+      // An engine that hands back another drawing's page.
+      const printer = {
+        print: ((_, place, run) =>
+          engine.printer!.print(
+            [PROOF_DRAWING.replace(PROOF_WORD, "Other")],
+            place,
+            run,
+          )) as NonNullable<typeof engine.printer>["print"],
+      };
+      expect(await provesSvgToPdf({ ...engine, printer })).toBe(false);
+    });
+
+    it("keeps a 100 mm line 100 mm long, and in its place", async () => {
+      const run = made(await convert({ "ruler.svg": RULER_MM }));
+      const [page] = await readDrawnPdf(run.output);
+      const line = page!.paths.find(([l, , r]) => r - l > 200)!;
+      expect(line[2] - line[0]).toBeCloseTo(283.46, 1);
+      expect(line[0]).toBeCloseTo((10 / 25.4) * 72, 1);
+      expect(line[1]).toBeCloseTo((20 / 25.4) * 72, 1);
+    });
+
+    it("puts a drawing on paper: filled and turned, or its own size in the middle", async () => {
+      // No viewBox: only the frame says how large it is to be drawn.
+      const files = { "q.svg": quartersSvg() };
+      const wide = svg(INK);
+      const [a4] = PAPER_POINTS.a4;
+      const filled = await readDrawnPdf(
+        made(await convert(files, { page: "a4" })).output,
+      );
+      const right = Math.max(...filled[0]!.paths.map((p) => p[2]));
+      expect(filled[0]!.size[0]).toBeCloseTo(a4, 1);
+      expect(a4 - right).toBeCloseTo((10 / 25.4) * 72, 0);
+      const own = await readDrawnPdf(
+        made(await convert(files, { page: "letter", fit: "own" })).output,
+      );
+      const xs = own[0]!.paths.flatMap((p) => [p[0], p[2]]);
+      expect(Math.min(...xs)).toBeCloseTo((612 - 30) / 2, 1);
+      expect(Math.max(...xs)).toBeCloseTo((612 + 30) / 2, 1);
+      const turned = await readDrawnPdf(
+        made(await convert({ "w.svg": wide }, { page: "a3" })).output,
+      );
+      expect(turned[0]!.size[0]).toBeGreaterThan(turned[0]!.size[1]);
+    });
+
+    it("makes a drawing larger than a PDF page smaller, and says so", async () => {
+      const run = made(
+        await convert({
+          "big.svg": svg(
+            '<path d="M0 0h20000v10000h-20000z" fill="#036"/>',
+            'width="24000" height="12000"',
+          ),
+          "dot.svg": svg('<path d="M0 0h1v1h-1z"/>', 'width="1" height="1"'),
+        }),
+      );
+      const pages = await readDrawnPdf(run.output);
+      expect(pages[0]!.size[0]).toBeCloseTo(14400, 1);
+      expect(pages[0]!.size[1]).toBeCloseTo(7200, 1);
+      expect(pages[0]!.paths[0]![2]).toBeCloseTo(12000, 0);
+      expect(run.meta.drawings[0]!.shrunkTo).toBe(80);
+      expect(pages[1]!.size[0]).toBeCloseTo(0.75, 2);
+      expect(run.meta.drawings[1]!.shrunkTo).toBeUndefined();
+    });
+
+    it("asks for nothing the file links to, and says what is missing", async () => {
+      asked.length = 0;
+      const run = made(
+        await convert({
+          "links.svg": svg(
+            `<style>@import url("https://example.com/a.css?key=1");@font-face{font-family:Brandy;src:url(https://example.com/b.woff2)}</style>${INK}
+          <image href="https://example.com/x/photo%20one.png?token=abc" width="50" height="50"/>
+          <image xlink:href="C:\\pictures\\logo.png" width="50" height="50"/>
+          <use href="shapes.svg#a"/><a href="https://example.com/"><path d="M0 0h5v5z"/></a>
+          <foreignObject width="50" height="50"><iframe xmlns="http://www.w3.org/1999/xhtml" src="https://example.com/frame"/></foreignObject>
+          <text y="90" font-family="Brandy">Hello</text>
+          <script>fetch("https://example.com/script")</script>
+          <image href="${pngUri([9, 9, 200])}" x="100" width="24" height="24"/>`,
+          ),
+        }),
+      );
+      expect(asked).toEqual([]);
+      const [d] = run.meta.drawings;
+      expect(d!.links).toEqual({
+        pictures: { count: 2, names: ["photo one.png", "logo.png"] },
+        drawings: { count: 1, names: ["shapes.svg"] },
+        stylesheets: { count: 1, names: ["a.css"] },
+        pages: { count: 1, names: ["frame"] },
+      });
+      expect(d!.scripted).toBe(true);
+      expect(d!.fonts?.map((f) => f.wanted)).toEqual(["Brandy"]);
+      const [page] = await readDrawnPdf(run.output);
+      // The embedded picture, and no broken-picture sign for the other two.
+      expect(page!.pictures).toEqual([[24, 24]]);
+    });
+
+    it("names a font it does not have, and is silent about one it has", async () => {
+      const run = made(
+        await convert({
+          "f.svg": svg(
+            `<text y="30" font-family="No Such Font, monospace">Alpha</text><text y="60" font-family="sans-serif">Beta</text>`,
+          ),
+        }),
+      );
+      const { fonts } = run.meta.drawings[0]!;
+      expect(fonts).toHaveLength(1);
+      expect(fonts![0]!.wanted).toBe("No Such Font");
+      expect(fonts![0]!.used).not.toBe("");
+      const again = made(
+        await convert({
+          "g.svg": svg(
+            `<text y="30" font-family="${fonts![0]!.used}">Alpha</text>`,
+          ),
+        }),
+      );
+      expect(again.meta.drawings[0]!.fonts).toBeUndefined();
+    });
+
+    it("refuses a file it cannot draw, with its name and the reason", async () => {
+      const hairline =
+        '<path d="M0 50H200" stroke="#000" stroke-width=".0004"/>';
+      const cases: Record<string, [string | Uint8Array, RegExp]> = {
+        "half.svg": [
+          `${svg(INK).slice(0, -6)}\n<g>\n<oops</svg>`,
+          /half\.svg has an error on line 3/,
+        ],
+        "top.svg": [
+          `\n\n<svg ${SVG_NS}>\n<g></svg>`,
+          /top\.svg has an error on line 4/,
+        ],
+        "page.svg": [
+          "<!DOCTYPE html><html><body><p>Hi<br></body></html>",
+          /is a web page/,
+        ],
+        "map.svg": [
+          '<?xml version="1.0"?><kml><a/></kml>',
+          /starts with <kml>/,
+        ],
+        "photo.svg": [
+          Buffer.from(pngUri([1, 2, 3]).split(",")[1]!, "base64"),
+          /is a PNG picture/,
+        ],
+        "none.svg": [svg(""), /has nothing to see/],
+        "hidden.svg": [
+          svg('<path d="M0 0h9v9z" fill="none"/><path d="M900 0h9v9z"/>'),
+          /has nothing to see/,
+        ],
+        "white.svg": [
+          svg('<path d="M0 0h90v90z" fill="#fff"/>'),
+          /only white shapes/,
+        ],
+        "linked.svg": [
+          svg(
+            '<image href="https://example.com/a.png" width="90" height="90"/>',
+          ),
+          /links to.*a\.png.*don't fetch/,
+        ],
+        "drawn.svg": [svg("<script>1</script>"), /by a script/],
+        "zero.svg": [
+          svg(INK, 'width="0" height="10"'),
+          /zero wide or zero high/,
+        ],
+        "nil.svg": ["  \n ", /is empty/],
+        "cut.svgz": [gzipSync(svg(INK)).subarray(0, 60), /can't be unpacked/],
+      };
+      for (const [name, [file, want]] of Object.entries(cases))
+        expect
+          .soft(refusal(await convert({ [name]: file })), name)
+          .toMatch(want);
+      // The controls: the same, with something to see in it.
+      const fine = {
+        "hair.svg": svg(hairline),
+        "hair-on-white.svg": svg(
+          `<path d="M0 0h200v100h-200z" fill="#fff"/>${hairline}`,
+        ),
+        "white-on-blue.svg": svg(
+          '<path d="M0 0h90v90z" fill="#00f"/><path d="M0 0h9v9z" fill="#fff"/>',
+        ),
+        "packed.svgz": gzipSync(svg(INK)),
+      };
+      expect(made(await convert(fine)).meta.pages).toBe(4);
+    });
+
+    it("stops at the first drawing it cannot print, and names that one", async () => {
+      const run = await convert({
+        "a.svg": svg(INK),
+        "b.svg": svg(""),
+        "c.svg": svg(INK),
+      });
+      expect(refusal(run)).toMatch(/^refused: b\.svg has nothing/);
+    });
+
+    it("gives a drawing with no size and no viewBox room for all it draws", async () => {
+      const run = made(
+        await convert({ "free.svg": svg('<path d="M0 0h700v400z"/>', "") }),
+      );
+      expect((await readDrawnPdf(run.output))[0]!.size).toEqual([525, 300]);
+    });
+
+    // One that also comes to its own end, so nothing stays behind on a PC.
+    it("answers a drawing that takes too long, or ends the browser's page", async () => {
+      const run = await runSvgToPdf(
+        [{ name: "copies.svg", bytes: svgBytes(manyCopies(6)) }],
+        nativeSvgToPdfDeps(
+          { ...ENV, PDFXYZ_HTML_RENDER_TIMEOUT_MS: "4000" },
+          FOUND,
+        ),
+      );
+      expect(refusal(run)).toMatch(
+        /^refused: copies\.svg (was still being drawn after 4 seconds|needs more memory)/,
+      );
+    });
+  },
+);

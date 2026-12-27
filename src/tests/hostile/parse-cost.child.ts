@@ -54,6 +54,7 @@ import {
   stretchSteps,
 } from "../../lib/workers/pdf-text/drawn-stretches";
 import { atOnce } from "../../lib/workers/breathe";
+import { decodeDrawing } from "../../lib/workers/svg-to-pdf/decode";
 import { cleanPageSvg } from "../../lib/workers/pdf-to-svg/page-svg";
 import {
   outlinesLetters,
@@ -212,6 +213,13 @@ const ENTRIES: Readonly<Record<string, Entry>> = {
       arrived(Buffer.from([0]));
     },
   },
+  "a drawing's letters": reads(
+    (t) => [
+      decodeDrawing(bytes(t)),
+      decodeDrawing(bytes(`<?xml ${t}?><svg/>`)),
+    ],
+    ["encoding", "encoding=", "encoding = '", "?>", " \n"],
+  ),
   "a CSV file": reads((t) => {
     const file = bytes(t);
     return [detectCsvCharset(file), resolveCsvImport(file, DEFAULT_CSV_IMPORT)];

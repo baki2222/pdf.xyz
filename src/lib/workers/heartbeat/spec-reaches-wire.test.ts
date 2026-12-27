@@ -120,6 +120,7 @@ const SPEC = {
     htmlPrintWait: true,
     bankStatement: true,
     pdfToSvg: true,
+    svgToPdf: true,
     chatRetrieval: true,
     summarizePages: true,
   },

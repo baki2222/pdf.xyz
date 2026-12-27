@@ -69,6 +69,7 @@ import { WORKER_ENGINE_FILE_CEILINGS } from "@/lib/workers/engine-file-ceilings"
 import { runSecurityJob } from "@/lib/workers/pdf-security-client";
 import { getToolBySlug, tools } from "./index";
 import { epubOfSize } from "@/tests/epub-fixtures";
+import { playedDrawingPrinter } from "@/tests/played-drawing-printer";
 import {
   WORKER_FILE_CEILING,
   toolFileCeiling,
@@ -212,6 +213,9 @@ const WITH_FAKE_BINARY: Partial<
       },
     },
   }),
+  svgToPdf: (deps) => ({
+    svgToPdf: { ...deps.svgToPdf, printer: playedDrawingPrinter() },
+  }),
 };
 
 /** A real one-page PDF: EPUB to PDF joins its chapters with pdf-lib. */
@@ -243,6 +247,7 @@ const OVERRIDE_ENV: Partial<Record<DepsKey, string>> = {
   officeConversion: "PDFXYZ_OFFICE_CONVERSION_MAX_INPUT_BYTES",
   htmlRender: "PDFXYZ_HTML_RENDER_MAX_INPUT_BYTES",
   epubRender: "PDFXYZ_EPUB_MAX_INPUT_BYTES",
+  svgToPdf: "PDFXYZ_SVG_MAX_INPUT_BYTES",
 };
 
 async function runAt(

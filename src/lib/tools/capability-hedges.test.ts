@@ -761,6 +761,13 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     subject: /\bPDF to SVG\b/i,
     catalogueCopy: true,
   },
+  svgToPdf: {
+    // Added 2026-12-27 with the key (audit catalogue-missing-tools#10). TRUE:
+    // the page SVG to PDF says what the PDF holds, with no hedge (its panel
+    // runs only on a worker that proves it).
+    subject: /\bSVG to PDF\b/i,
+    catalogueCopy: true,
+  },
   pdfaUnicodeDocInfo: {
     // Added 2026-11-22 with the key (audit wave 2 pdf-to-pdfa#3). The
     // sentences about a PDF/A copy's carried document properties: the
@@ -1568,6 +1575,7 @@ describe("catalogue copy may not hedge a worker capability", () => {
       bankStatement: ["bank-statement-to-excel"],
       ocr: ["ocr-pdf"],
       pdfToSvg: ["pdf-to-svg"],
+      svgToPdf: ["svg-to-pdf"],
       pptxPresentationChain: ["pdf-to-powerpoint"],
     });
     // And the PowerPoint page it found is the page the six deferrals shipped

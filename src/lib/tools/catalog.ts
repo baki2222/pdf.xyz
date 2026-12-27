@@ -448,6 +448,23 @@ export const tools: Tool[] = [
     keywords: ["epub to pdf", "ebook to pdf", "convert epub", "e-book to pdf"],
     related: ["html-to-pdf", "pdf-to-epub", "compress-pdf", "merge-pdf"],
   },
+  // Added 2026-12-27 (audit catalogue-missing-tools#10).
+  {
+    slug: "svg-to-pdf",
+    name: "SVG to PDF",
+    tagline: "Print drawings at their true size.",
+    cardSummary: "Turn SVG drawings into one PDF.",
+    description:
+      "Turn SVG drawings into one PDF, a page for each at the drawing's own size. Lines stay lines and text stays text. Made on our secure server.",
+    category: "convert-to",
+    icon: "edit",
+    processing: "server",
+    badge: "new",
+    accept: ["SVG", "SVGZ"],
+    outputs: ["PDF"],
+    keywords: ["svg to pdf", "svgz", "print svg"],
+    related: ["pdf-to-svg", "merge-pdf", "png-to-pdf", "resize-pdf"],
+  },
   {
     slug: "markdown-to-pdf",
     name: "Markdown to PDF",
@@ -696,7 +713,7 @@ export const tools: Tool[] = [
       "illustrator",
       "inkscape",
     ],
-    related: ["pdf-to-png", "pdf-to-jpg", "extract-images", "unlock-pdf"],
+    related: ["svg-to-pdf", "pdf-to-png", "extract-images", "unlock-pdf"],
   },
   {
     slug: "pdf-to-pdfa",
