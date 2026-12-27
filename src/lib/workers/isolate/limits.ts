@@ -92,6 +92,7 @@ export const SPARES_LOADING_AT_ONCE = 2;
  */
 export const HELPER_WALL_MS = {
   stripInvisibleText: 120_000,
+  pictureUnderWords: 30_000,
   countPages: 30_000,
   opensWithoutPassword: 30_000,
   readEncryption: 30_000,

@@ -82,6 +82,10 @@ const TASKS: Required<IsolatedTasks> = {
     const { bytes, ...value } = await stripInvisibleText(input());
     return { value, output: bytes };
   },
+  "picture-under-words": async (input) => {
+    const { pictureUnderWords } = await import("../ocr-light/picture");
+    return { value: null, output: await pictureUnderWords(input(0), input(1)) };
+  },
   "count-pages": async (input, { maxBytes }) => ({
     value: await countPdfPages(input(), maxBytes),
   }),

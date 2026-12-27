@@ -22,6 +22,7 @@ import {
   setTextRenderingMode,
 } from "pdf-lib";
 import { describe, expect, it } from "vitest";
+import { drawRasterImage, embedRasterImage } from "@/lib/pdf/raster-image";
 import { renderPdfPages } from "@/tests/pdf-render";
 import { pythonWithPillow } from "@/tests/ocr-light/run-checks";
 import { runThroughExecutorOrder } from "../capability-chain";
@@ -32,6 +33,7 @@ import {
 } from "../ocr-native";
 import { loadNodeCanvas } from "../pdf-office-export/pdfjs-node";
 import { pngChunk } from "../pdf-office-export/png-encode";
+import { isolatedOcrSeams } from "../isolate/deps";
 import { createProcessorRegistry } from "../processor";
 import {
   LIGHT_PROBE_HEIGHT as H,
@@ -183,9 +185,17 @@ const delivered = (run: Awaited<ReturnType<typeof job>>) => {
 /** The picture alone on a page, made by pdf-lib's own embedders. */
 async function reference(bytes: Uint8Array, width: number, height: number) {
   const doc = await PDFDocument.create();
-  const image =
-    bytes[0] === 0x89 ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
-  doc.addPage([width, height]).drawImage(image, { x: 0, y: 0, width, height });
+  const image = await embedRasterImage(
+    doc,
+    bytes,
+    bytes[0] === 0x89 ? "png" : "jpg",
+  );
+  await drawRasterImage(doc.addPage([width, height]), image, {
+    x: 0,
+    y: 0,
+    width,
+    height,
+  });
   return doc.save();
 }
 
@@ -394,6 +404,29 @@ describe("whatever goes wrong, the picture is read as it came", () => {
     });
     const { text } = delivered(await job(lightProbePng(), engine));
     expect(text).toBe("read as it came");
+  });
+
+  it("the daemon's way: the picture goes under the words in a child", async () => {
+    const isolated = isolatedOcrSeams(process.env);
+    const { files } = delivered(
+      await job(lightProbePng(), engines({ step: evens }), { seams: isolated }),
+    );
+    const here = delivered(
+      await job(lightProbePng(), engines({ step: evens })),
+    );
+    expect(Buffer.from(files[0]!).includes("/Picture")).toBe(true);
+    expect(files[0]!.length).toBe(here.files[0]!.length);
+  }, 60_000);
+
+  it("that child stops: the picture is read as it came", async () => {
+    const engine = engines({ step: evens });
+    const { text } = delivered(
+      await job(lightProbePng(), engine, {
+        seams: { pictureUnderWords: () => Promise.reject(new Error("died")) },
+      }),
+    );
+    expect(text).toBe("read as it came");
+    expect(engine.runs).toHaveLength(3);
   });
 
   it.each([

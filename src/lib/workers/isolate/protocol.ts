@@ -54,6 +54,8 @@ export type IsolatedRequest =
   | { task: "table-extract"; args: { combine: boolean; statement: boolean } }
   /** OCR's Redo pre-pass (`../strip-invisible-text`). */
   | { task: "strip-invisible-text"; args: Record<string, never> }
+  /** Input 0 is Tesseract's page of words, input 1 a JPG or PNG. */
+  | { task: "picture-under-words"; args: Record<string, never> }
   | { task: "count-pages"; args: { maxBytes: number } }
   | { task: "opens-without-password"; args: Record<string, never> }
   /** The encryption dictionary's own values; never a password. */

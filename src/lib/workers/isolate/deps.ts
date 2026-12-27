@@ -227,6 +227,7 @@ export function isolatedOcrSeams(
   Pick<
     NativeOcrSeams,
     | "stripInvisibleText"
+    | "pictureUnderWords"
     | "countPages"
     | "opensWithoutPassword"
     | "readEncryption"
@@ -252,6 +253,19 @@ export function isolatedOcrSeams(
       if (outcome.kind === "crashed" || !outcome.output)
         throw new Error("strip-invisible-text: the reader stopped");
       return { bytes: outcome.output };
+    }),
+    // Thrown when it stops: the caller then reads the picture as it came.
+    pictureUnderWords: inChild(async (words, picture, control) => {
+      const { output } = await answered(
+        { task: "picture-under-words", args: {} },
+        [words, picture],
+        {
+          wallMs: HELPER_WALL_MS.pictureUnderWords,
+          ...run(env, seams, control?.signal),
+        },
+      );
+      if (!output) throw new Error("picture-under-words: no file");
+      return output;
     }),
     // Both have an "unknown" already, and unknown is what a read that was
     // stopped leaves: a page count is not shown, and an encrypted file gets

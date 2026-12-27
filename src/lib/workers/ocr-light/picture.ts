@@ -145,14 +145,14 @@ export function readPagePicture(bytes: Uint8Array): PagePicture | null {
 /**
  * Tesseract's page of words with the picture under them, over the whole page
  * as Tesseract itself draws it. Throws when the page is not the picture's
- * shape, or anything else is not as Tesseract writes it.
+ * shape, or anything else is not as Tesseract writes it. The daemon runs it in
+ * a child ({@link pictureUnderWords}): it opens a PDF.
  */
 export async function onPagePicture(
   words: Uint8Array,
   picture: PagePicture,
 ): Promise<Uint8Array> {
   if (!picture.image) throw new Error("this picture has no pixels for a PDF");
-  // Tesseract's own file, made just now: nothing a visitor sent is parsed.
   const doc = await PDFDocument.load(words, { updateMetadata: false });
   const [page, ...more] = doc.getPages();
   if (!page || more.length > 0) throw new Error("not one page of words");
@@ -186,4 +186,14 @@ export async function onPagePicture(
   );
   node.set(Contents, context.obj([drawn, ...written]));
   return doc.save({ useObjectStreams: false, addDefaultPage: false });
+}
+
+/** The same from the picture's file. */
+export async function pictureUnderWords(
+  words: Uint8Array,
+  file: Uint8Array,
+): Promise<Uint8Array> {
+  const picture = readPagePicture(file);
+  if (!picture) throw new Error("not a picture for a PDF");
+  return onPagePicture(words, picture);
 }

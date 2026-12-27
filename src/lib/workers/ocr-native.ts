@@ -64,7 +64,7 @@ import { resolveNativePdfSecurityConfig } from "./pdf-security/native-config";
 import { ocrReadyImage } from "./ocr-image";
 import {
   needsPlain,
-  onPagePicture,
+  pictureUnderWords,
   readPagePicture,
 } from "./ocr-light/picture";
 import { stripInvisibleText } from "./strip-invisible-text";
@@ -219,6 +219,16 @@ export interface NativeOcrSeams {
     pdf: Uint8Array,
     run?: RunControl,
   ) => Promise<{ bytes: Uint8Array }>;
+  /**
+   * A picture read from a copy in even light: puts the picture that was sent
+   * under Tesseract's words (`./ocr-light/picture`). Defaults to
+   * `pictureUnderWords`; the daemon's runs apart, since it opens a PDF.
+   */
+  pictureUnderWords?: (
+    words: Uint8Array,
+    picture: Uint8Array,
+    run?: RunControl,
+  ) => Promise<Uint8Array>;
   /**
    * qpdf, for a restricted PDF sent with its owner password (competitor-
    * audit backlog #11): `unlock` decrypts it once the password is VERIFIED as
@@ -794,6 +804,7 @@ export function createNativeOcrRunner(
   const fs = seams.fs ?? defaultFs;
   const countPages = seams.countPages ?? countPdfPages;
   const stripRedo = seams.stripInvisibleText ?? stripInvisibleText;
+  const underWords = seams.pictureUnderWords ?? pictureUnderWords;
   const opensPlain = seams.opensWithoutPassword ?? opensWithoutPassword;
   const readEncrypted = seams.readEncryption ?? readEncryption;
   const baseTmp = config.tmpDir ?? tmpdir();
@@ -967,12 +978,12 @@ export function createNativeOcrRunner(
             evenedCopy: true,
           });
           await run(command, evened.args, Math.max(1, timeLeft()));
-          const picture = drawn
-            ? readPagePicture(await fs.readFile(plain))
-            : sent;
-          if (!picture) return null;
           const pdf = wantPdf
-            ? await onPagePicture(await fs.readFile(evened.pdfOut), picture)
+            ? await underWords(
+                await fs.readFile(evened.pdfOut),
+                drawn ? await fs.readFile(plain) : prepared.bytes,
+                signalOption(signal),
+              )
             : null;
           const text = wantText ? await fs.readFile(evened.txtOut) : null;
           if (text?.byteLength === 0) return null;
