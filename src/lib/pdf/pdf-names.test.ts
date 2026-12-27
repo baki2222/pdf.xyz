@@ -139,6 +139,25 @@ describe("a page still finds what it names, after a load and a save", () => {
 const NAMED = "#23dd";
 
 describe("a # that belongs to the name stays in it", () => {
+  it("a picture's memory is counted in the colours its page names", async () => {
+    const pdf = (name: string, space: string) =>
+      plainPdf([
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Contents 4 0 R /Resources << /ColorSpace << /C${name} /${space} >> /XObject << /I 5 0 R >> >> >>`,
+        "<< /Length 5 >>stream\n/I Do\nendstream",
+        `<< /Type /XObject /Subtype /Image /Width 500 /Height 500 /BitsPerComponent 8 /ColorSpace /C${name} /Length 1 >>stream\n0\nendstream`,
+      ]);
+    const images = async (name: string, space: string) =>
+      inventoryOf(await load(pdf(name, space)))[0]!.images;
+    const grey = await images("", "DeviceGray");
+    expect(grey).toHaveLength(1);
+    // Health: four colours are more memory than one.
+    expect(await images("", "DeviceCMYK")).not.toEqual(grey);
+    for (const name of [NAMED, "#dd"])
+      expect(await images(name, "DeviceGray")).toEqual(grey);
+  });
+
   it("nameOf says exactly the text, and nameText reads it back", () => {
     for (const text of ["C#dd", "C#DD", "#23", "plain", "\xcb\xce", "a b/c"]) {
       const name = nameOf(lib, text);
@@ -292,6 +311,15 @@ describe("a picture written in the page itself", () => {
     const known = of("/W 4 /H 1 /BPC 8 /CS /G");
     expect(known).toEqual({ surplus: [], open: 0, uncertain: false });
     expect(of("/#57 4 /#48 1 /B#50#43 8 /C#53 /#47")).toEqual(known);
+    // Every letter as its number: the longest key is 48 characters so.
+    const numbered = (key: string) =>
+      `/${[...key].map((c) => `#${c.charCodeAt(0).toString(16)}`).join("")}`;
+    expect(numbered("BitsPerComponent")).toHaveLength(49);
+    expect(
+      of(
+        `${numbered("Width")} 4 ${numbered("Height")} 1 ${numbered("BitsPerComponent")} 8 ${numbered("ColorSpace")} /G`,
+      ),
+    ).toEqual(known);
     // Control: another key says nothing about its size.
     expect(of("/#58 4 /#48 1 /B#50#43 8 /C#53 /#47").uncertain).toBe(true);
   });
