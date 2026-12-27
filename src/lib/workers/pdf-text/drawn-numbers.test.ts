@@ -31,10 +31,10 @@ describe("drawnNumber", () => {
   it("is null for anything but a number with a sign", () => {
     for (const word of ["1,250.00", "12:30", "INV-204", "-", "عقد", ""])
       expect(drawnNumber(word, word), word).toBeNull();
-    // Other letters than the word has, and a word of thousands of signs.
+    // Other letters than the word has, and a word longer than any number.
     expect(drawnNumber("2027-01", "02-2027")).toBeNull();
     expect(drawnNumber("-5", "5-5")).toBeNull();
-    const long = "1-".repeat(5_000);
+    const long = "1-".repeat(21);
     expect(drawnNumber(long, long)).toBeNull();
   });
 

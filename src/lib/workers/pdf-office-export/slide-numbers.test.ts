@@ -63,6 +63,28 @@ describe("a number on a slide", () => {
   });
 });
 
+describe("a hyphen at the left end of a line", () => {
+  // "03-1234567" broken after its hyphen, and a minus before a number.
+  const first = paint(`03- ${back("למשרד ".repeat(8).trim())}`, { x: 100 });
+  const second = `${back("בין השעות")} 1234567`;
+  const { ox, advance } = first.at(-1)!;
+  const text = (y: number) =>
+    rightToLeftLines(
+      [first, paint(second, { x: ox + advance - 82.5 + 2.5, y })],
+      keyOf,
+      undefined,
+      true,
+    )!
+      .lines[0]!.runs.map((r) => r.text)
+      .join("");
+
+  it("ends the line where the number goes on below", () => {
+    expect(text(115)).toMatch(/ 03-$/);
+    // CONTROL: the next line is another paragraph, so it is a minus.
+    expect(text(160)).toMatch(/ -03$/);
+  });
+});
+
 describe("a space that Word paints over a number's hyphen", () => {
   it("is none", () => {
     const number = paint("15-01", { x: 100 });

@@ -11,7 +11,8 @@ import { parseBboxFlow } from "@/lib/workers/pdf-text/parse";
 import { sheetLines, turnedPages } from "@/lib/workers/pdf-text/reading-tables";
 import { readMarkedCell } from "@/lib/workers/pdf-text/sheet-marks";
 import { SheetStyles, worksheetXml } from "@/lib/workers/ooxml/sheet-cells";
-import { recordedWord } from "@/tests/flow-recordings";
+import { drawnWord } from "@/tests/bbox-page";
+import { pageXhtml, recordedWord } from "@/tests/flow-recordings";
 import { rightToLeftPage } from "@/tests/right-to-left-pages";
 import { scanPdfPages } from "./page-scan";
 import { docxRightToLeftProbePdf } from "./right-to-left-probe";
@@ -67,6 +68,13 @@ describe("a number at the start of a line, in Word", () => {
     expect(nameless).toContain("15‹-›01‹-›2027‹ تاريخ التوقيع على العقد›");
   });
 
+  it("is not taken from what stands below the pages' start", () => {
+    const meta = '<meta name="Producer" content="Skia/PDF m149"/>';
+    const page = '<page width="1" height="1"></page>';
+    expect(parseBboxFlow(meta + page).producer).toBe("Skia/PDF m149");
+    expect(parseBboxFlow(page + meta).producer).toBeUndefined();
+  });
+
   it("has a sign that the page turns in a run of its own", async () => {
     expect(
       await wordLines(rightToLeftPage("chrome-arabic-numbers").xhtml),
@@ -95,6 +103,58 @@ describe("a number at the start of a line, in Excel", () => {
     const xml = worksheetXml([[readMarkedCell("\u2067-500")]], styles, {});
     expect(xml).toContain('<c r="A1" s="1"><v>-500</v></c>');
     expect(styles.xml()).toContain('readingOrder="2"');
+  });
+});
+
+describe("a hyphen at the left end of a line, in the worker's text", () => {
+  /** A line of 11-point words, given as they are drawn, that ends at 500. */
+  const line = (yMin: number, drawn: string) => {
+    let xMax = 500;
+    const words = drawn
+      .split(" ")
+      .reverse()
+      .map((text) => {
+        const xMin = xMax - 5 * text.length;
+        const word = { text, xMin, xMax, yMin, yMax: yMin + 11 };
+        xMax = xMin - 2.5;
+        return word;
+      })
+      .reverse();
+    const xMin = words[0]!.xMin;
+    return { xMin, xMax: 500, yMin, yMax: yMin + 11, words };
+  };
+  const textAt = async (y: number) => {
+    const first = `03- ${drawnWord(Array(8).fill("למשרד").join(" "))}`;
+    const lines = [
+      line(100, first),
+      line(y, `${drawnWord("בין השעות")} 1234567`),
+    ];
+    const blocks = lines.map((l, flow) => ({ ...l, flow, lines: [l] }));
+    return (await wordLines(pageXhtml({ blocks })))
+      .join("|")
+      .replace(/[‹›]/g, "");
+  };
+
+  it("ends the line where the number goes on below", async () => {
+    expect(await textAt(113)).toContain("למשרד 03-");
+    // CONTROL: the next line is another paragraph, so it is a minus.
+    expect(await textAt(160)).toContain("למשרד -03");
+  });
+});
+
+describe("the sheets of Extract Tables", () => {
+  it("start a text from the right there, and nothing else", () => {
+    const xml = worksheetXml(
+      [["15 يوما", "Total", "1,250.00"]],
+      new SheetStyles(),
+      { rightToLeft: true },
+    );
+    expect(xml).toContain('<c r="A1" s="1" t="inlineStr">');
+    expect(xml).toContain('<c r="B1" t="inlineStr">');
+    // CONTROL: on a page from the left it does not.
+    expect(worksheetXml([["15 يوما"]], new SheetStyles(), {})).toContain(
+      '<c r="A1" t="inlineStr">',
+    );
   });
 });
 

@@ -16,7 +16,8 @@ const OF_NUMBER = /^[-+\u2212\u2010.,:/$€£₪%\u066a\u066b\u066c#±\p{Nd}]$/u
 const DIGIT = /\p{Nd}/u;
 /** A sign that programs draw on either side: a stop or a colon is never one. */
 const TURNS = /[-+\u2212\u2010/$€£₪%\u066a#±]/;
-/** Longer than any number: a page can hold a word of thousands of signs. */
+/** Longer than any number: a page can hold a word of thousands of signs, and
+ * its parts are looked for again and again. */
 const LONGEST = 40;
 
 export interface NumberPart {
@@ -44,7 +45,6 @@ export function numberIn(word: string): { from: number; to: number } | null {
   let to = word.length;
   while (from < to && !isEnd(word[from]!)) from += 1;
   while (to > from && !isEnd(word[to - 1]!)) to -= 1;
-  if (to - from > LONGEST) return null;
   const letters = [...word.slice(from, to)];
   return letters.every((l) => OF_NUMBER.test(l)) &&
     letters.some((l) => DIGIT.test(l)) &&
@@ -59,7 +59,7 @@ export function numberIn(word: string): { from: number; to: number } | null {
  * one cannot be cut into parts that make the other.
  */
 export function drawnNumber(word: string, drawn: string): DrawnNumber | null {
-  if (word.length > 2 * LONGEST || drawn.length > 2 * LONGEST) return null;
+  if (word.length > LONGEST || drawn.length > LONGEST) return null;
   if (hasLatin(word)) return null;
   const own = numberIn(word);
   const seen = numberIn(drawn);
