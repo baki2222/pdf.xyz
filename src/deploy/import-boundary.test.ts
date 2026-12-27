@@ -232,6 +232,8 @@ const ALLOWED = new Set(
     // and the in-image proof only.
     "src/tests/ocr-light/run-checks.ts",
     // Test-only: the Chromium launcher that stops the whole tree (2026-12-28).
+    "src/tests/browser-processes.ts",
+    "src/tests/browser-watchdog.ts",
     "src/tests/tracked-browsers.ts",
     "src/tests/setup.ts",
     // Spawns `render-tool-pages.ts` in a fresh process and parses the tool

@@ -6,59 +6,20 @@
  * busy drawing outlives its browser, and keeps its memory: seven of them, 9 GB
  * each, were left on a developer's computer that day. So here the whole tree
  * is stopped, by the browser's number and while the browser still runs, and
- * `browser-watchdog.mjs` does it when the test run itself is killed.
+ * `browser-watchdog.ts` does it when the test run itself is killed.
  *
  * `left()` is the check for the end of a test file: the processes that a
  * browser started here had started, and that still run.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
-import path from "node:path";
+import { vi } from "vitest";
 import {
   defaultChromiumLaunch,
   type ChromiumLaunch,
 } from "@/lib/workers/html-render/native";
+import { browserProcesses, type Running } from "./browser-processes";
 
 const WINDOWS = process.platform === "win32";
-
-interface Running {
-  pid: number;
-  parent: number;
-}
-
-/** Every browser process on this computer, with what started it. */
-export function browserProcesses(): Running[] {
-  if (WINDOWS) {
-    const { stdout, status } = spawnSync(
-      "powershell.exe",
-      [
-        "-NoProfile",
-        "-Command",
-        "Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'chrom' } | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }",
-      ],
-      { encoding: "utf8", windowsHide: true },
-    );
-    if (status !== 0) throw new Error("the processes could not be listed");
-    return stdout
-      .split("\n")
-      .map((line) => line.trim().split(" ").map(Number))
-      .flatMap(([pid, parent]) => (pid && parent ? [{ pid, parent }] : []));
-  }
-  if (process.platform !== "linux") return [];
-  return readdirSync("/proc").flatMap((id) => {
-    if (!/^\d+$/.test(id)) return [];
-    try {
-      // "123 (name) S 45 ...": a name may hold brackets, so from the last.
-      const stat = readFileSync(`/proc/${id}/stat`, "latin1");
-      const [state, parent] = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-      return state !== "Z" && /chrom/i.test(stat)
-        ? [{ pid: Number(id), parent: Number(parent) }]
-        : [];
-    } catch {
-      return []; // It ended while we looked.
-    }
-  });
-}
 
 const under = (all: readonly Running[], pid: number): number[] =>
   all
@@ -86,7 +47,7 @@ export function trackedBrowsers(): TrackedBrowsers {
     if (!watchdog) {
       watchdog = spawn(
         process.execPath,
-        [path.join(process.cwd(), "src/tests/browser-watchdog.mjs")],
+        ["--import", "tsx", "src/tests/browser-watchdog.ts"],
         {
           stdio: ["pipe", "ignore", "ignore"],
           detached: true,
@@ -127,16 +88,20 @@ export function trackedBrowsers(): TrackedBrowsers {
     started: () => started.size,
     left: async () => {
       let still: number[] = [];
-      for (let look = 0; look < 8; look++) {
-        still = browserProcesses()
-          .filter(
-            ({ pid, parent }) =>
-              started.has(pid) || started.has(parent) || children.has(pid),
-          )
-          .map(({ pid }) => pid);
-        if (still.length === 0) break;
-        await new Promise((resolve) => setTimeout(resolve, 250));
-      }
+      await vi
+        .waitFor(
+          () => {
+            still = browserProcesses()
+              .filter(
+                ({ pid, parent }) =>
+                  started.has(pid) || started.has(parent) || children.has(pid),
+              )
+              .map(({ pid }) => pid);
+            if (still.length > 0) throw new Error("still running");
+          },
+          { timeout: 10_000, interval: 250 },
+        )
+        .catch(() => {});
       // Reported, and not left there either.
       for (const pid of still)
         try {
