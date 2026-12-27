@@ -264,11 +264,22 @@ function wholeWords(cell: string, words: LineWords): string | null {
   return out.join(" ");
 }
 
+/**
+ * Does the page count its x from the right (`./right-to-left`)? Then an item
+ * that reads from the right is no exception on it, and has no start of its own.
+ */
+const isMirrored = (items: readonly TextItemLike[]): true | undefined =>
+  items.some(
+    ({ place, dir }) =>
+      place && (dir === "rtl") === (place.start === undefined),
+  ) || undefined;
+
 /** The tables the detector finds on one page, with where they sit. */
 export function tablesOfPage(
   items: readonly TextItemLike[],
   pageNumber: number,
 ): MarkdownTable[] {
+  const rightToLeft = isMirrored(items);
   const inPieces = items.some(
     ({ str }) => typeof str === "string" && IN_PIECES.test(str),
   );
@@ -279,9 +290,12 @@ export function tablesOfPage(
       width: 0,
       height: 0,
       items: from.flatMap(wordsOfItem),
+      rightToLeft,
     });
   const wider = inPieces ? regions(inOnePiece(items, HIDDEN)) : [];
-  return regions(inPieces ? inOnePiece(items, 0) : items)
+  // A word from the right may be in two fonts, with its bracket in the other.
+  const isTurned = items.some(({ place }) => place);
+  return regions(inPieces || isTurned ? inOnePiece(items, 0) : items)
     .filter(
       ({ top, bottom }) =>
         !inPieces || wider.some((is) => is.top >= bottom && is.bottom <= top),
@@ -294,7 +308,8 @@ export function tablesOfPage(
         ? [{ rows: whole, top, bottom }]
         : [];
     })
-    .filter((table) => !isMarkerList(table));
+    .filter((table) => !isMarkerList(table))
+    .map((table) => (rightToLeft ? { ...table, rightToLeft } : table));
 }
 
 /**

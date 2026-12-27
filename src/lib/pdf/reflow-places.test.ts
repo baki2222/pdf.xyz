@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { expect, it, describe } from "vitest";
 import { withoutNames } from "@/tests/named-letters-page";
+import { linesFromRight, rightToLeftPdf } from "@/tests/right-to-left-page";
 import { chaptersOf } from "./pdf-to-epub";
 import { pdfToHtml } from "./pdf-to-html";
 import { pdfToMarkdown } from "./pdf-to-markdown-read";
@@ -345,6 +346,20 @@ describe("what is missing is said", () => {
     expect(lettersNote({ ...plain, orderInDoubt: true })).toMatch(
       /Check the text against the page/,
     );
+  });
+
+  // Until 2026-12-27 any Hebrew was in doubt, because the words of its lines
+  // were: they are in order now, and what can be off is a vowel sign.
+  it("Hebrew is in doubt with vowel signs alone", async () => {
+    const doubt = async (line: string) =>
+      (
+        await readPdf(
+          await rightToLeftPdf([linesFromRight([line, line, line, line])]),
+        )
+      ).losses.orderInDoubt;
+    expect(await doubt("המחיר של כל שולחן הוא לפי הרשימה")).toBe(false);
+    expect(await doubt("שָׁלוֹם לְכָל הַיְלָדִים")).toBe(true);
+    expect(await doubt("السعر حسب القائمة المرفقة")).toBe(true);
   });
 
   it("the answers of a form are counted, and empty fields are not", async () => {

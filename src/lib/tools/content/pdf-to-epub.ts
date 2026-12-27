@@ -60,7 +60,7 @@ const content: ToolContent = {
     },
     {
       title: "Check the title, author and language",
-      body: "They are filled in when the PDF states them, and you can change them. An empty title becomes the name of the file. The language tells a reader how to read the book aloud and where to split words.",
+      body: "They are filled in when the PDF states them, and you can change them. An empty title becomes the name of the file. If you leave the language at Not stated, a book in Hebrew, Arabic, Persian or Urdu still says so when its letters show which one it is. The language tells a reader how to read the book aloud and where to split words.",
     },
     {
       title: "Convert",
@@ -95,7 +95,7 @@ const content: ToolContent = {
     },
     {
       q: "What can be missing or wrong in the text?",
-      a: `Two things, and the result warns you when it finds them. Answers typed or ticked in a fillable form belong to the form, not to the page, so they are not in the book. ${name("flatten-pdf")} makes typed answers part of the page, but they can land away from their question, and ticks stay missing. Bengali and Hindi come out as they read when the PDF says what its joined letters are, as one saved from Word, Chrome or LibreOffice does, though a few joined letters can still split a word. In other PDFs their letters can come out in the wrong order or be missing. In Arabic and Hebrew the words of a line often come out in the wrong order, most of all beside a number or a word in Latin letters. The note about the order comes up whenever the text has more than a few words in these scripts, also when it is right.`,
+      a: `Two things, and the result warns you when it finds them. Answers typed or ticked in a fillable form belong to the form, not to the page, so they are not in the book. ${name("flatten-pdf")} makes typed answers part of the page, but they can land away from their question, and ticks stay missing. Bengali and Hindi come out as they read when the PDF says what its joined letters are, as one saved from Word, Chrome or LibreOffice does, though a few joined letters can still split a word. In other PDFs their letters can come out in the wrong order or be missing. Arabic, Hebrew, Persian and Urdu are read from the right, tables too, and a book mostly in one of them opens from that side. Dates, amounts and Latin words keep their places. Letters that a font joins, as Calibri does in Arabic, can still change places or lose the space between two words, and vowel signs can end up beside their letter. The note about the order comes up whenever the text has more than a few words in one of these scripts, also when it is right. For Hebrew it comes up only when there are vowel signs.`,
     },
   ],
 

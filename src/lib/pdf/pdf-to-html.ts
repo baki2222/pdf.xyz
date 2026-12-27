@@ -9,6 +9,7 @@
  */
 import { baseName } from "./files";
 import { HTML_PREVIEW_CHARS, type ReflowLosses } from "./reflow-options";
+import { languageShown } from "./reflow-direction";
 import { buildReflow } from "./reflow-document";
 import { escapeText, markupOf } from "./reflow-markup";
 import {
@@ -75,7 +76,9 @@ export async function writeHtml(
   }: Pick<PdfToHtmlOptions, "sourceName" | "pageMarks" | "removeRepeatedLines">,
 ): Promise<PdfToHtmlResult> {
   const document = buildReflow(input, { removeRepeatedLines });
-  const { title, language } = input.facts;
+  const { title } = input.facts;
+  // The letters say more than a program's setting: Word's is often English.
+  const language = languageShown(input.text.text) ?? input.facts.language;
   const lang = language ? ` lang="${escapeText(language)}"` : "";
   const parts = [
     `<!DOCTYPE html>

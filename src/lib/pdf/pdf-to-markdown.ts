@@ -51,6 +51,8 @@ export interface MarkdownTable {
   rows: string[][];
   top: number;
   bottom: number;
+  /** Its first column is the rightmost one on the page. */
+  rightToLeft?: true;
 }
 
 /**
@@ -316,7 +318,13 @@ export type Block = (
   | { kind: "paragraph"; lines: string[] }
   | { kind: "item"; marker: string; lines: string[] }
   | { kind: "heading"; size: number; lines: string[] }
-  | { kind: "table"; rows: string[][]; lines: string[] }
+  | {
+      kind: "table";
+      rows: string[][];
+      lines: string[];
+      /** See {@link MarkdownTable}. */
+      rightToLeft?: true;
+    }
 ) & { span?: BlockSpan };
 
 /* ------------------------------------------------------------------ *
@@ -619,10 +627,15 @@ interface GeoLine {
   marked: string;
   /** Every visible character is bold: a heading candidate at body size. */
   bold: boolean;
+  /** Where it starts, as an indent and a shared edge go by. */
   x: number;
+  /** Its left edge on the page, when that is somewhere else. */
+  left?: number;
   y: number;
   size: number;
 }
+
+const leftOf = (line: GeoLine) => line.left ?? line.x;
 
 /**
  * Steps within this factor of the smallest one are the same line pitch, read
@@ -675,7 +688,8 @@ function geoLines(
         bold = wholeLineBold(line.runs, styles);
       }
     }
-    out.push({ text, marked, bold, x: line.x, y: line.y, size: line.size });
+    const { y, size, left } = line;
+    out.push({ text, marked, bold, x: line.start ?? line.x, left, y, size });
   }
   return out;
 }
@@ -879,9 +893,9 @@ function blocksFromGeometry(
           top: Math.max(block.span.top, top),
           bottom: Math.min(block.span.bottom, bottom),
           base: Math.min(block.span.base, line.y),
-          left: Math.min(block.span.left, line.x),
+          left: Math.min(block.span.left, leftOf(line)),
         }
-      : { top, bottom, base: line.y, left: line.x };
+      : { top, bottom, base: line.y, left: leftOf(line) };
   };
   const start = (block: Block, line: GeoLine) => {
     extend(block, line);
@@ -1163,11 +1177,12 @@ function placeTables(
         kind: "table",
         rows: table.rows,
         lines: [],
+        ...(table.rightToLeft ? { rightToLeft: true as const } : {}),
         span: {
           top: table.top + size,
           bottom: table.bottom - size * 0.4,
           base: table.bottom,
-          left: Math.min(...indices.map((i) => lines[i]!.x)),
+          left: Math.min(...indices.map((i) => leftOf(lines[i]!))),
         },
       },
     });

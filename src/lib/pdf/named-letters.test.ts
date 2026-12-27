@@ -345,12 +345,12 @@ describe("spaces", () => {
 describe("a line that is read from the right", () => {
   const F = "src/tests/fixtures/named-letters/hebrew.pdf";
 
-  it("Hebrew from Chrome: the letters of each word are in order, and the words are not", async () => {
+  // Until 2026-12-27 this pinned the words from the far end of the line
+  // ("הילדים לכל שלום"); `./right-to-left` reads them as they were typed.
+  it("Hebrew from Chrome: the letters of each word are in order, and so are the words", async () => {
     const { text } = await extractPdfText(read(F), legacy);
-    // What a visitor gets, which is why PDF to HTML and EPUB promise nothing
-    // for Arabic and Hebrew: a line without marks comes out from its far end.
     expect(text.normalize("NFC").split("\n")).toEqual(
-      printed.hebrew.map((l) => l.split(" ").reverse().join(" ")).map(LATIN),
+      printed.hebrew.map((l) => l.normalize("NFC")),
     );
     const { pages } = await extractPdfTextItems(read(F), legacy);
     expect(right(printed.hebrew.join(" "), text)).toBe(13);
@@ -359,10 +359,6 @@ describe("a line that is read from the right", () => {
       right(printed.hebrew.join(" "), textItemsToPlainText(pages[0]!.drawn)),
     ).toBe(8);
   });
-
-  /** "(Tel Aviv)" keeps its own order inside such a line. */
-  const LATIN = (l: string) =>
-    l.replace("Aviv) (Tel", "(Tel Aviv)").normalize("NFC");
 
   // Chrome draws the last letter first: "سلام" is given as m, a, l, s.
   const ARABIC = { s: "س", L: "ل", a: "ا", M: "م", b: "ب", d: "َ", ",": "،" };
@@ -381,7 +377,7 @@ describe("a line that is read from the right", () => {
     const piece = (letter: string) => `/P BMC (${letter}) Tj EMC`;
     const inside = ["b", "a", "b", " ", ",", "M", "a", "L", "s"].map(piece);
     expect(await arabic(run(inside.join(" ")))).toBe("سلام، باب");
-    // Beside one piece of letters it stays: "(Tel Aviv)" keeps its brackets.
+    // No line starts with one: at the right of a word it stays after it.
     expect(await arabic(run("/P BMC (bab) Tj EMC /P BMC (,) Tj EMC"))).toBe(
       "باب،",
     );

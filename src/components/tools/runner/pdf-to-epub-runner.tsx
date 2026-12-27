@@ -105,7 +105,8 @@ function EpubEditor({
         sourceName: pdf.file.name,
         title,
         author,
-        language,
+        // Nothing picked and nothing stated: the letters may show it.
+        language: typed.language ?? found?.language ?? "",
         pictures,
         removeRepeatedLines,
         ...control,

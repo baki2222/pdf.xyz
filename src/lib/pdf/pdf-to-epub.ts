@@ -17,6 +17,7 @@ import {
   type ReflowBlock,
   type ReflowDocument,
 } from "./reflow-document";
+import { languageShown, readsFromTheRight } from "./reflow-direction";
 import { escapeText, markupOf } from "./reflow-markup";
 import { UNKNOWN_LANGUAGE, type ReflowLosses } from "./reflow-options";
 import {
@@ -44,7 +45,10 @@ th,td{border:1px solid;padding:.25em .5em;text-align:start;vertical-align:top}
 export interface EpubFacts {
   title: string;
   author: string;
-  /** A language tag; an empty or malformed one is written as "und". */
+  /**
+   * A language tag. An empty or malformed one is written as the language the
+   * letters show (`languageShown`), or as "und".
+   */
   language: string;
 }
 
@@ -169,7 +173,9 @@ export async function writeEpub(
   const title = options.title.trim() || baseName(options.sourceName);
   const author = options.author.trim();
   const language = escapeText(
-    languageTag(options.language) ?? UNKNOWN_LANGUAGE,
+    languageTag(options.language) ??
+      languageShown(input.text.text) ??
+      UNKNOWN_LANGUAGE,
   );
   const chapters = chaptersOf(document, title);
   const digits = Math.max(3, String(chapters.length).length);
@@ -262,8 +268,11 @@ export async function writeEpub(
   });
   add("style.css", "text/css", STYLE);
 
+  const dirOf = (text: string) =>
+    readsFromTheRight(text, false) ? ' dir="rtl"' : "";
+  // A list's numbers stand at the side its first entry starts at.
   const list = (entries: readonly ContentsEntry[]): string =>
-    `<ol>\n${entries
+    `<ol${dirOf(entries[0]!.title)}>\n${entries
       .map(
         (entry) =>
           `<li><a href="${hrefOf(entry.place)}">${escapeText(entry.title).trim() || "Untitled"}</a>${
@@ -273,7 +282,7 @@ export async function writeEpub(
       .join("")}</ol>\n`;
   const toc = document.contents.length
     ? list(document.contents)
-    : `<ol>\n<li><a href="${fileOf[0]}">${escapeText(title)}</a></li>\n</ol>\n`;
+    : `<ol${dirOf(title)}>\n<li><a href="${fileOf[0]}">${escapeText(title)}</a></li>\n</ol>\n`;
   add(
     "nav.xhtml",
     "application/xhtml+xml",
@@ -308,7 +317,7 @@ ${author ? `<dc:creator>${escapeText(author)}</dc:creator>\n` : ""}<meta propert
 <manifest>
 ${manifest.join("\n")}
 </manifest>
-<spine>
+<spine${document.fromTheRight ? ' page-progression-direction="rtl"' : ""}>
 ${fileOf.map((file) => `<itemref idref="${file.slice(0, -6)}"/>`).join("\n")}
 </spine>
 </package>
