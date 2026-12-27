@@ -36,6 +36,7 @@ import {
   PDFRef,
   type PDFObject,
 } from "pdf-lib";
+import { nameOf, nameText } from "@/lib/pdf/pdf-names";
 import {
   defaultPdfTextExec,
   resolveOnPath,
@@ -321,9 +322,7 @@ export function contentTokens(src: string): Token[] {
       const raw = src.slice(i + 1, j);
       push({
         kind: "name",
-        value: raw.replace(/#([0-9A-Fa-f]{2})/g, (_, h: string) =>
-          String.fromCharCode(parseInt(h, 16)),
-        ),
+        value: nameText(raw),
       });
       i = j;
     } else {
@@ -466,7 +465,7 @@ export async function type3Glyphs(bytes: Uint8Array): Promise<Type3Font[]> {
       return null;
     const procs = dictOf(dict.get(PDFName.of("CharProcs")));
     const procText = (glyph: string) =>
-      procs ? streamText(look(procs.get(PDFName.of(glyph)))) : null;
+      procs ? streamText(look(procs.get(nameOf({ PDFName }, glyph)))) : null;
     const descriptor = dictOf(dict.get(PDFName.of("FontDescriptor")));
     const fontName = descriptor?.get(PDFName.of("FontName"));
     const toUnicodeText = streamText(look(dict.get(PDFName.of("ToUnicode"))));
@@ -540,7 +539,7 @@ export async function type3Glyphs(bytes: Uint8Array): Promise<Type3Font[]> {
         const name = operands.find((o) => o.kind === "name");
         const ref =
           name && name.kind === "name"
-            ? fontRes?.get(PDFName.of(name.value))
+            ? fontRes?.get(nameOf({ PDFName }, name.value))
             : undefined;
         current = ref ? fontEntry(ref) : null;
       } else if (op === "Tj" || op === "'" || op === '"' || op === "TJ")
@@ -549,7 +548,7 @@ export async function type3Glyphs(bytes: Uint8Array): Promise<Type3Font[]> {
         const name = operands.find((o) => o.kind === "name");
         const xo =
           name && name.kind === "name"
-            ? look(xobjects?.get(PDFName.of(name.value)))
+            ? look(xobjects?.get(nameOf({ PDFName }, name.value)))
             : undefined;
         if (
           xo instanceof PDFRawStream &&

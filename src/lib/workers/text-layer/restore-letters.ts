@@ -6,7 +6,7 @@
  * hundred lines in one block, no letters at all. The page looks right; text
  * copied out of it is not.
  *
- * WHICH FONT IS WHICH. The names stay but for the subset prefix, and two
+ * WHICH FONT IS WHICH. What a name becomes is known (`nameItGives`), and two
  * fonts of a file can share one: a report joined from two others has two
  * subsets of one face, and code 3 is another letter in each. So a name only
  * says who may be asked. For each code the original's value must become,
@@ -69,7 +69,12 @@ interface FontRead {
   /** Its object; null for a font written inside another object. */
   object: number | null;
   kind: Kind;
-  name: string;
+  /**
+   * Its name; of a composite font also the one of the font inside, last. By
+   * the standard the outer one ends in "-Identity-H" for some fonts, and
+   * programs differ in writing that.
+   */
+  names: string[];
   /** A code is the glyph's own number, so it stays the same. */
   identity: boolean;
   /** The table; null when the font has none, or none that can be read. */
@@ -106,9 +111,25 @@ interface Budget extends CodeBudget {
   bytes: number;
 }
 
-/** A name without its subset prefix or its spaces, which Ghostscript drops. */
-const plainName = (name: string) =>
-  name.replace(/^[A-Z]{6}\+/, "").replace(/\s/g, "");
+/** What Ghostscript calls a font without a name. */
+const NAMELESS = "Anonymous";
+/** The bytes of a font's name that Ghostscript 10.00.0 reads, prefix and all. */
+const NAME_BYTES = 47;
+
+/**
+ * The name Ghostscript gives a font of the original, before its own prefix: cut
+ * first, then without spaces (a tab stays), then without prefixes, also two.
+ * A name is read as one character for each byte.
+ */
+const nameItGives = (name: string) =>
+  name
+    .slice(0, NAME_BYTES)
+    .replaceAll(" ", "")
+    .replace(/^(?:[A-Z]{6}\+)+/, "") || NAMELESS;
+
+/** The name a font of the copy has, without the prefix Ghostscript gave it. */
+const nameItGave = (name: string) =>
+  name.replace(/^[A-Z]{6}\+/, "") || NAMELESS;
 
 /** The limit on comparisons was met. */
 class WorkDoneError extends Error {}
@@ -128,6 +149,7 @@ class Reader {
     private readonly lib: PdfLibModule,
     private readonly context: PDFContext,
     private readonly budget: Budget,
+    private readonly nameOf: (name: string) => string,
   ) {}
 
   private get(dict: PDFDict, key: string): PDFObject | undefined {
@@ -202,6 +224,15 @@ class Reader {
     return table;
   }
 
+  /** The font inside a composite one. */
+  private descendant(dict: PDFDict): PDFDict | null {
+    const { PDFArray, PDFDict } = this.lib;
+    const list = this.get(dict, "DescendantFonts");
+    const font =
+      list instanceof PDFArray && list.size() ? list.lookup(0) : null;
+    return font instanceof PDFDict ? font : null;
+  }
+
   private widths(
     dict: PDFDict,
     kind: Kind,
@@ -221,11 +252,8 @@ class Reader {
           set(first + i, this.number(list.get(i)));
       return { widths, defaultWidth: null, glyphs: null };
     }
-    const list = this.get(dict, "DescendantFonts");
-    const font =
-      list instanceof PDFArray && list.size() ? list.lookup(0) : null;
-    if (!(font instanceof PDFDict))
-      return { widths, defaultWidth: null, glyphs: null };
+    const font = this.descendant(dict);
+    if (!font) return { widths, defaultWidth: null, glyphs: null };
     const w = this.get(font, "W");
     if (w instanceof PDFArray)
       for (let i = 0; i + 1 < w.size();) {
@@ -281,7 +309,13 @@ class Reader {
     return {
       object,
       kind,
-      name: plainName(this.word(dict, "BaseFont")),
+      names: [
+        ...new Set(
+          [dict, this.descendant(dict) ?? dict].map((d) =>
+            this.nameOf(this.word(d, "BaseFont")),
+          ),
+        ),
+      ],
       identity:
         kind !== "composite" || /^\/Identity-[HV]$/.test(String(encoding)),
       table,
@@ -497,7 +531,7 @@ function byName(fonts: readonly FontRead[]): Map<string, FontRead[]> {
     const sort = createHash("sha256")
       .update(
         JSON.stringify([
-          keyOf(font),
+          keysOf(font),
           table ? tables.get(table) : unread,
           identity,
           defaultWidth,
@@ -507,13 +541,15 @@ function byName(fonts: readonly FontRead[]): Map<string, FontRead[]> {
       .digest("hex");
     if (seen.has(sort)) continue;
     seen.add(sort);
-    const group = groups.get(keyOf(font));
-    if (group) group.push(font);
-    else groups.set(keyOf(font), [font]);
+    for (const key of keysOf(font)) {
+      const group = groups.get(key);
+      if (group) group.push(font);
+      else groups.set(key, [font]);
+    }
   }
   return groups;
 }
-const keyOf = (font: FontRead) => `${font.kind} ${font.name}`;
+const keysOf = ({ kind, names }: FontRead) => names.map((n) => `${kind} ${n}`);
 
 const pack = (table: string) =>
   new Uint8Array(deflateSync(Buffer.from(table, "latin1"), { level: 9 }));
@@ -544,7 +580,9 @@ export async function restoreLetters(
     await contextOf(lib, written),
   ];
   if (!before || !after) return { bytes: null, report };
-  const originals = byName(new Reader(lib, before, budget).fonts());
+  const originals = byName(
+    new Reader(lib, before, budget, nameItGives).fonts(),
+  );
 
   const streams = new Map<number, Uint8Array>();
   const tables = new Map<number, Uint8Array>();
@@ -558,10 +596,10 @@ export async function restoreLetters(
     settled.set(table, other === undefined || other === text ? text : "");
   };
   const work = new Work(comparisons);
-  for (const font of new Reader(lib, after, budget).fonts()) {
+  for (const font of new Reader(lib, after, budget, nameItGave).fonts()) {
     const { table, tableObject, object } = font;
     let text = "";
-    const candidates = originals.get(keyOf(font)) ?? [];
+    const candidates = originals.get(keysOf(font).at(-1)!) ?? [];
     if (candidates.some((c) => c.table)) {
       report.fonts += 1;
       try {

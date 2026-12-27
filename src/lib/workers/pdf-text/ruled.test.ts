@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import type { FlowBlock, FlowPage } from "./parse";
 import { atOnce } from "../breathe";
 import { flowPageText, flowText } from "./flow";
-import { ruledFlowSteps } from "./ruled-flow";
+import { DOCUMENT_WORK, ruledFlowSteps } from "./ruled-flow";
 import {
   PAGE_WORK,
   ruledTables,
@@ -701,7 +701,8 @@ describe("the text of a page with a drawn table", () => {
     const layout = { pageCount: 1, pages: [pageOf(blocks)] };
     const flow = flowText(layout);
     const rules = new Map<number, PageRules>([[1, { lines, marks: [] }]]);
-    return { flow, drawn: atOnce(ruledFlowSteps(layout, flow, rules)) };
+    const steps = ruledFlowSteps(layout, flow, rules, DOCUMENT_WORK);
+    return { flow, drawn: atOnce(steps) };
   };
   const wordsOf = (text: string) => text.split(/\s+/).sort();
 
@@ -743,14 +744,16 @@ describe("the text of a page with a drawn table", () => {
   });
 
   it("looks at no more pages once the whole document's work is used up", () => {
-    const pages = Array.from({ length: 24 }, (_, k) => ({
+    // Of the whole of it, which would take seconds, only the size is held.
+    expect(DOCUMENT_WORK).toBe(20 * PAGE_WORK);
+    const pages = Array.from({ length: 6 }, (_, k) => ({
       ...pageOf(wordEach()),
       pageNumber: k + 1,
     }));
     const layout = { pageCount: pages.length, pages };
     const tables = (dear: number) => {
-      // Paints over all nine cells: a page of too many has no table.
-      const marks = Array.from({ length: 120_000 }, () => ({
+      // Each paints over all nine cells: such a page costs some 90,000.
+      const marks = Array.from({ length: 5_000 }, () => ({
         box: [90, 90, 410, 200] as const,
         alpha: 0.5,
         color: "FFEEDD",
@@ -765,12 +768,14 @@ describe("the text of a page with a drawn table", () => {
           },
         ]),
       );
-      const read = atOnce(ruledFlowSteps(layout, flowText(layout), rules));
-      return read.pages.filter((p) => p.tables?.some((t) => t?.ruled)).length;
+      const steps = ruledFlowSteps(layout, flowText(layout), rules, 200_000);
+      return atOnce(steps)
+        .pages.filter((p) => p.tables?.some((t) => t?.ruled))
+        .map((p) => p.pageNumber);
     };
-    expect(tables(3)).toBe(21);
-    // Twenty such pages use it up: the four cheap ones keep their words.
-    expect(tables(20)).toBe(0);
+    expect(tables(2)).toEqual([1, 2, 3, 4, 5, 6]);
+    // The third such page uses it up: the cheap ones keep their words.
+    expect(tables(3)).toEqual([1, 2]);
   });
 
   it("has a row of cells for each drawn row, between the text around it", () => {

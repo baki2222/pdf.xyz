@@ -103,6 +103,36 @@ describe("recorded files of Ghostscript 10.00.0", () => {
         expect(await pageTexts(bytes!)).toEqual(expected);
       });
 
+  // What Ghostscript does to a font's name: cut at 47 bytes, spaces out,
+  // prefixes off; the bytes in small digits; "Anonymous" for none.
+  it.each([
+    ["name-chinese", "/#CB#CE#CC#E5", "+#cb#ce#cc#e5"],
+    [
+      "name-long",
+      "/Noto#20Sans#20Bengali#20UI#20Condensed#20ExtraBold#20Italic#20Regular",
+      "+NotoSansBengaliUICondensedExtraBoldItalic",
+    ],
+    ["name-none", null, "+Anonymous"],
+  ])("%s: the font is found by its name", async (name, was, is) => {
+    const original = fixture(`${name}.pdf`);
+    const written = fixture(`${name}.plain.pdf`);
+    // Health: the two files spell the name so.
+    const names = (pdf: Uint8Array) =>
+      new Set(latin(pdf).match(/\/BaseFont ?\/[^\s/>]+/g) ?? []);
+    expect([...names(original)]).toEqual(was ? [`/BaseFont ${was}`] : []);
+    expect([...names(written)]).toEqual([
+      expect.stringMatching(/^\/BaseFont\/[A-Z]{6}\+/),
+    ]);
+    expect([...names(written)][0]!.slice(16)).toBe(is);
+    // The three hold one text; pdf.js reads none from a font without a name.
+    const expected = await pageTexts(fixture("name-chinese.pdf"));
+    expect(expected.join("").length).toBeGreaterThan(20);
+    expect(await pageTexts(written)).not.toEqual(expected);
+    const { bytes, report } = await restoreLetters(original, written);
+    expect(report.unsure).toBe(0);
+    expect(await pageTexts(bytes!)).toEqual(expected);
+  });
+
   it("changes the tables and nothing else", async () => {
     const written = fixture("bengali.pdfa.pdf");
     const { bytes } = await restoreLetters(fixture("bengali.pdf"), written);
@@ -649,5 +679,137 @@ describe("a file this cannot edit for certain is left", () => {
         tables: new Map(),
       }),
     ).toBeNull();
+  });
+});
+
+describe("the name a font has in the copy", () => {
+  const letters = { 3: "ক্ষ", 4: "fi" };
+  /** Is the font of this name found under that one? */
+  const found = async (original: string, copy: string) => {
+    const { report } = await restoredFrom(
+      [{ name: original, letters }],
+      [{ name: copy, letters }],
+    );
+    return report.fonts === 1 && report.restored > 0;
+  };
+  const B = "B".repeat(60);
+  // As recorded. Each original also has a prefix of its own, seven of the bytes.
+  it.each([
+    ["two prefixes", "GHIJKL+Foo", "Foo"],
+    ["a prefix of its own kind", "ABC123+Foo", "ABC123+Foo"],
+    ["a prefix in small letters", "abcdef+Foo", "abcdef+Foo"],
+    ["one cut at 47 bytes, the prefix counted", B, B.slice(0, 40)],
+    ["two prefixes counted", `GHIJKL+${B}`, B.slice(0, 33)],
+    ["cut first, and then the spaces", "B#20".repeat(30), "B".repeat(20)],
+    ["a tab stays", "Foo#09Bar", "Foo#09Bar"],
+    ["a byte that is a space elsewhere", "Foo#A0Bar", "Foo#a0Bar"],
+    ["a # of its own", "Font#23cb", "Font#23cb"],
+  ])("%s", async (_, original, copy) => {
+    expect(await found(original, copy)).toBe(true);
+  });
+
+  it("is not the name of another font", async () => {
+    expect(await found("Foo", "Fob")).toBe(false);
+    expect(await found("Foo#09Bar", "FooBar")).toBe(false);
+    expect(await found(B, B.slice(0, 39))).toBe(false);
+    expect(await found(B, B.slice(0, 41))).toBe(false);
+    // The copy's name is not cut again.
+    expect(await found(B.slice(0, 40), B.slice(0, 45))).toBe(false);
+  });
+
+  // The two fonts of a composite one may differ in name: by the standard the
+  // outer one also names the encoding, and not every program writes that.
+  const inner = (name: string, descendant: string) => ({
+    name,
+    descendant,
+    letters,
+  });
+  it.each([
+    ["the copy adds the encoding", inner("Foo", "Foo"), "Foo-Identity-H"],
+    [
+      "both have the encoding",
+      inner("Foo-Identity-H", "Foo"),
+      "Foo-Identity-H",
+    ],
+    ["the copy drops the encoding", inner("Foo-Identity-H", "Foo"), "Foo"],
+    ["the inner name is long", inner(`${B}-Identity-H`, B), B.slice(0, 40)],
+  ])("a composite font: %s", async (_, original, copy) => {
+    const kept = original.descendant.slice(0, 40);
+    const { report } = await restoredFrom([original], [inner(copy, kept)]);
+    expect(report).toMatchObject({ fonts: 1, restored: 2, unsure: 0 });
+  });
+
+  it("a composite font is found by its outer name too", async () => {
+    const original = inner("Arial", "ArialMT");
+    for (const name of ["Arial", "ArialMT"])
+      expect(
+        (await restoredFrom([original], [inner(name, name)])).report,
+      ).toMatchObject({ fonts: 1, restored: 2 });
+    expect(
+      (await restoredFrom([original], [inner("Aria", "Aria")])).report.fonts,
+    ).toBe(0);
+  });
+
+  it("two composite fonts alike but for the inner name are both asked", async () => {
+    const fonts = [inner("Outer", "One"), inner("Outer", "Two")];
+    const { report } = await restoredFrom(fonts, [inner("Two", "Two")]);
+    expect(report).toMatchObject({ fonts: 1, restored: 2 });
+  });
+
+  it("a composite font with nothing inside does not stop the others", async () => {
+    const fonts = [inner("Empty", "Empty"), inner("Foo", "Foo")];
+    const original = latin(originalPdf(fonts)).replace(
+      /\[<< \/Type \/Font .*?>>\]/,
+      "[null]",
+    );
+    expect(original).toContain("/DescendantFonts [null]");
+    const { report } = await restoreLetters(
+      new Uint8Array(Buffer.from(original, "latin1")),
+      ghostscriptPdf(fonts),
+    );
+    expect(report.restored).toBe(4);
+  });
+
+  it("an outer name that is another font's inner one gives no wrong letter", async () => {
+    const [a, b] = [
+      { ...inner("One", "Two"), letters: { 3: "ক্ষ" } },
+      { ...inner("Two", "One"), letters: { 3: "ত্র" } },
+    ];
+    const { letters: got } = await restoredFrom([a!, b!]);
+    expect(got.map((l) => l[3])).toEqual(["ক্ষ", "ত্র"]);
+  });
+
+  it("a drawn font has none in either file", async () => {
+    const font = { name: "Foo", letters: { 3: "ক্ষ" }, simple: true };
+    // As long as before, so every object is where the table says.
+    const drawn = (pdf: Uint8Array) =>
+      new Uint8Array(
+        Buffer.from(
+          latin(pdf).replace("/TrueType /BaseFont", "/Type3 /NoBaseFont "),
+          "latin1",
+        ),
+      );
+    const original = drawn(originalPdf([font]));
+    expect(latin(original)).toContain("/Subtype /Type3");
+    const { report } = await restoreLetters(
+      original,
+      drawn(ghostscriptPdf([font])),
+    );
+    expect(report).toMatchObject({ fonts: 1, restored: 1 });
+  });
+
+  it("two fonts whose names become one are namesakes", async () => {
+    const one = { name: `${B}One`, letters: { 3: "ক্ষ" } };
+    const two = { name: `${B}Two`, letters: { 3: "ত্র" } };
+    const copy = B.slice(0, 40);
+    const { letters: got, report } = await restoredFrom(
+      [one, two],
+      [
+        { ...one, name: copy },
+        { ...two, name: copy },
+      ],
+    );
+    expect(report).toMatchObject({ fonts: 2, unsure: 0 });
+    expect(got.map((l) => l[3])).toEqual(["ক্ষ", "ত্র"]);
   });
 });
