@@ -249,9 +249,8 @@ function PdfResult({
  * result's part cannot be fetched, the converted PDF is shown instead, with
  * a sentence: the job is spent, so its file is never lost.
  */
-const handoutUi = () => import("./deck-handout-ui");
 const DeckHandoutOptions = dynamic(
-  lazyPart(() => handoutUi().then((m) => m.DeckHandoutOptions)),
+  lazyPart(() => import("./deck-handout-ui").then((m) => m.DeckHandoutOptions)),
   { loading: () => <div aria-hidden className="h-24" /> },
 );
 type HandoutResultProps = ComponentProps<typeof PdfResult> & {
@@ -259,7 +258,7 @@ type HandoutResultProps = ComponentProps<typeof PdfResult> & {
 };
 const DeckHandoutResult = dynamic<HandoutResultProps>(
   lazyPart<HandoutResultProps>(
-    () => handoutUi().then((m) => m.DeckHandoutResult),
+    () => import("./deck-handout-ui").then((m) => m.DeckHandoutResult),
     ({ output, artifact, inputBytes }) => (
       <PdfResult {...{ output, artifact, inputBytes }} note={HANDOUT_FAILED} />
     ),
@@ -649,7 +648,7 @@ function OfficeRunArea({
                 ...(laidOut
                   ? {
                       finish: (result) =>
-                        handoutUi()
+                        import("./deck-handout-ui")
                           .then((m) => m.handoutRow(result, laidOut))
                           .catch(() => ({ ...result, note: HANDOUT_FAILED })),
                     }

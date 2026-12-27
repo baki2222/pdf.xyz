@@ -116,6 +116,10 @@ export const TASKS: readonly Task[] = [
   },
   { label: "Pull data out of invoices", slug: "ai-extract" },
   { label: "Print in black and white", slug: "grayscale-pdf" },
+  {
+    label: "Print slides as a handout, 3 per page with lines",
+    slug: "powerpoint-to-pdf",
+  },
   { label: "Trim the margins", slug: "crop-pdf" },
   { label: "Highlight a PDF", slug: "annotate-pdf" },
   { label: "Delete comments from a PDF", slug: "remove-annotations" },

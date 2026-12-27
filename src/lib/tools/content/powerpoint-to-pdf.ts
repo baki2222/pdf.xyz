@@ -10,6 +10,16 @@ import {
 import { resolveNativeOfficeConversionConfig } from "@/lib/workers/office-conversion/native-config";
 import { officePdfOutputName } from "@/lib/workers/processor/office-conversion";
 import {
+  HANDOUT_COUNTS,
+  HANDOUT_LABEL,
+  HANDOUT_LINED_COUNT,
+  HANDOUT_PAPERS,
+  HANDOUT_PAPER_LABEL,
+  HANDOUT_RTL_LABEL,
+  handoutCountLabel,
+} from "@/lib/pdf/deck-handout-options";
+import { IMAGE_PAGE_SIZES } from "@/lib/pdf/image-page-layout";
+import {
   COMBINE_PDFS_LABEL,
   workerBatchPageSentence,
 } from "@/lib/batch/worker-copy";
@@ -40,6 +50,13 @@ const TIMEOUT_SECONDS = Math.round(OFFICE_DEFAULTS.timeoutMs / 1000);
 const LINK_MINUTES = DEFAULT_RETENTION.outputTtlMinutes;
 /** Where PowerPoint removes a password: the words the engine's refusal uses. */
 const PROTECT = DOCUMENT_WORDS[POWERPOINT_TO_PDF_TOOL];
+
+/** The handout's counts and papers, as the panel offers them. */
+const HANDOUT_RANGE = `${HANDOUT_COUNTS.slice(0, -1).join(", ")} or ${HANDOUT_COUNTS.at(-1)}`;
+const HANDOUT_PAPER_NAMES = HANDOUT_PAPERS.map(
+  (id) => IMAGE_PAGE_SIZES.find((s) => s.id === id)!.label,
+).join(" or ");
+const LINED = handoutCountLabel(HANDOUT_LINED_COUNT);
 
 const EXAMPLE_IN = "Quarterly review.pptx";
 const EXAMPLE_OUT = officePdfOutputName(EXAMPLE_IN);
@@ -95,6 +112,10 @@ const EXAMPLE_OUT = officePdfOutputName(EXAMPLE_IN);
  *   - the client polls for one conversion timeout plus a margin
  *     (OFFICE_TO_PDF_JOB_POLL) and then shows `WorkerJobStatus`'s "still on
  *     this job" note with Keep waiting and Cancel the job; no job id.
+ *   - ADDED 2026-12-27 (audit powerpoint-to-pdf#3): the handout is made in
+ *     the browser from the finished PDF (`src/lib/pdf/deck-handout.ts`): no
+ *     job option, no second upload, links dropped, text and the title kept,
+ *     off beside Include speaker notes.
  * Claims that depend on LibreOffice's DEFAULT export behaviour (notes pages
  * and hidden slides not exported, page size = slide size, text kept as text)
  * are NOT proven by a real job on this worker yet. Links and bookmarks
@@ -119,7 +140,8 @@ const content: ToolContent = {
   intro: [
     `PowerPoint to PDF takes a modern .pptx, a legacy .ppt from PowerPoint 97–2003, an OpenDocument .odp, or a PowerPoint Show or template (.ppsx, .pps, .potx, .pot), and returns a PDF with one slide per page. Each page keeps the slide's shape, so a widescreen deck is not squeezed onto A4 or Letter. Text typed into text boxes stays searchable, copyable text; words inside a picture stay a picture. Links to web pages stay clickable, and each slide gets a bookmark.`,
     `Conversion does not happen in your browser. The deck is uploaded over TLS to pdf.xyz's secure server, and LibreOffice exports it there with its default PDF settings, changed only by Include speaker notes and Include hidden slides, if you tick them. The uploaded presentation is deleted when the job finishes, the download link expires after ${LINK_MINUTES} minutes, and the stored copy is erased by a daily storage rule after that. The converter takes decks of up to ${CEILING_MB} MB.`,
-    `Animations do not carry over, so bullet points that appeared one click at a time all show together. Speaker notes and hidden slides are left out unless you tick Include speaker notes or Include hidden slides. Because LibreOffice rather than Microsoft PowerPoint does the drawing, missing fonts are substituted and elaborate effects can shift slightly, so skim the result before you send it.`,
+    `Animations do not carry over, so bullet points that appeared one click at a time all show together. Speaker notes and hidden slides are left out unless you tick Include speaker notes or Include hidden slides. LibreOffice rather than Microsoft PowerPoint does the drawing, so the result is usually close but not pixel for pixel: a font the converter lacks is swapped for a substitute, which can move line breaks or overflow a text box, and complex effects and some SmartArt may be drawn differently. Skim the result before you send it.`,
+    `To print the deck for an audience, choose a ${HANDOUT_LABEL}: ${HANDOUT_RANGE} slides on each ${HANDOUT_PAPER_NAMES} sheet, with ruled lines for notes beside each slide on the ${HANDOUT_LINED_COUNT} to a sheet. The sheets are laid out from the finished PDF, so you can try another count afterwards without converting the deck twice.`,
   ],
 
   useCases: [
@@ -140,8 +162,12 @@ const content: ToolContent = {
       body: "Decks saved in the pre-2007 binary .ppt format are accepted alongside .pptx, so an old presentation becomes a file that opens without any office suite installed.",
     },
     {
-      title: "Build one handout from several decks",
-      body: `Add every deck at once and they convert in turn, as a batch, one presentation per job. Tick ${COMBINE_PDFS_LABEL} before you start, and when the batch ends you can download all of them as one PDF, in the order you added them, to hand out a single file for a whole workshop.`,
+      title: "Print slides as a handout with lines for notes",
+      body: `Under ${HANDOUT_LABEL} choose "${LINED}", and each sheet has ${HANDOUT_LINED_COUNT} slides down one side with ruled lines beside them to write on, like the 3 Slides handout in PowerPoint's print dialog. Four, six or nine to a sheet save more paper.`,
+    },
+    {
+      title: "Build one PDF from several decks",
+      body: `Add every deck at once and they convert in turn, as a batch, one presentation per job. Tick ${COMBINE_PDFS_LABEL} before you start, and when the batch ends you can download all of them as one PDF, in the order you added them, to hand out a single file for a whole workshop. With a ${HANDOUT_LABEL} chosen, each deck starts on a new sheet.`,
     },
   ],
 
@@ -152,7 +178,7 @@ const content: ToolContent = {
     },
     {
       title: "Check the file you picked",
-      body: "The file name appears above the button. Choose Remove if you picked the wrong deck and add another; only one presentation goes into each conversion. Tick Include speaker notes or Include hidden slides if you want them in the PDF.",
+      body: "The file name appears above the button. Choose Remove if you picked the wrong deck and add another; only one presentation goes into each conversion. Tick Include speaker notes or Include hidden slides if you want them in the PDF. To put several slides on a sheet, choose how many under Handout; Handout paper then offers A4 and US Letter.",
     },
     {
       title: "Click Convert to PDF",
@@ -166,18 +192,18 @@ const content: ToolContent = {
 
   faqs: [
     {
+      q: "How do I print 3 slides per page with lines for notes?",
+      a: `Add your deck and, under ${HANDOUT_LABEL}, choose "${LINED}". Pick ${HANDOUT_PAPER_NAMES} under ${HANDOUT_PAPER_LABEL} and convert. The download has ${HANDOUT_LINED_COUNT} slides down the side of each sheet and ruled lines beside each one. Print it at one page per sheet, since the slides are already laid out. The text stays text you can search and copy. For Arabic or Hebrew slides, tick "${HANDOUT_RTL_LABEL}" and the lines go to the left of the slides.`,
+    },
+    {
       q: "Are my speaker notes included in the PDF?",
       // CHANGED 2026-11-29 (audit wave 2 powerpoint-to-pdf#3): was "No, and
       // this page has no option to add them."
-      a: "Only if you tick Include speaker notes. After all the slides, the PDF then has a notes page for each one: the slide again, with its speaker notes under it, so it has twice as many pages. Without it, LibreOffice writes the slides only, one per page. Slides you have marked as hidden in PowerPoint are left out too, unless you tick Include hidden slides.",
+      a: "Only if you tick Include speaker notes. After all the slides, the PDF then has a notes page for each one: the slide again, with its speaker notes under it, so it has twice as many pages. Without it, LibreOffice writes the slides only, one per page. Slides you have marked as hidden in PowerPoint are left out too, unless you tick Include hidden slides. Notes pages cannot be combined with a handout, which would shrink them as if they were slides.",
     },
     {
       q: "Do links in my slides still work in the PDF?",
-      a: "Links to web pages do, and a link to a slide you picked by name jumps to that slide's page. Words linked to an action such as First Slide, Last Slide, Next Slide or Previous Slide do nothing in the PDF, so link them to the slide by its name instead. In a deck with a hidden slide, a link to that slide or to any slide after it does nothing either, unless you tick Include hidden slides. Each slide also becomes a bookmark in the PDF, named after the slide's title. From an older .ppt the bookmarks may read Slide 1, Slide 2 and so on instead.",
-    },
-    {
-      q: "Why do some slides look different in the PDF?",
-      a: "The result is usually close to PowerPoint, but not pixel for pixel. LibreOffice does the rendering, and a font the converter lacks is swapped for a substitute, which can move line breaks or overflow a text box. Complex effects and some SmartArt may also be drawn differently.",
+      a: "Links to web pages do, and a link to a slide you picked by name jumps to that slide's page. Words linked to an action such as First Slide, Last Slide, Next Slide or Previous Slide do nothing in the PDF, so link them to the slide by its name instead. In a deck with a hidden slide, a link to that slide or to any slide after it does nothing either, unless you tick Include hidden slides. Each slide also becomes a bookmark in the PDF, named after the slide's title. On a handout the bookmarks open the sheet the slide is on. Links to web pages and to other slides do not work there, so the page also offers the PDF with one slide per page. From an older .ppt the bookmarks may read Slide 1, Slide 2 and so on instead.",
     },
     {
       q: "Can I convert Google Slides, Keynote or ODP presentations?",
@@ -194,6 +220,7 @@ const content: ToolContent = {
   ],
 
   relatedGuides: [
+    "how-to-convert-powerpoint-to-pdf",
     "how-to-convert-word-to-pdf",
     "how-to-convert-pdf-to-powerpoint",
   ],

@@ -228,6 +228,13 @@ const CORPUS: readonly Row[] = [
   ["pdf translator", { first: "translate-pdf" }, "syn"],
   ["comment on pdf", { first: "annotate-pdf" }, "syn"],
   ["modify pdf", { first: "edit-pdf" }, "syn"],
+  // PowerPoint to PDF makes handouts since 2026-12-27.
+  ["powerpoint handout pdf", { first: "powerpoint-to-pdf" }],
+  ["powerpoint handout", { first: "powerpoint-to-pdf" }],
+  ["slides handout", { first: "powerpoint-to-pdf" }],
+  ["handout", { first: "powerpoint-to-pdf" }],
+  ["3 slides per page with lines", { first: "powerpoint-to-pdf" }],
+  ["print 3 slides per page", { first: "powerpoint-to-pdf" }],
   // Phrases people use whole.
   ["password", { first: "protect-pdf" }],
   ["e-sign a pdf", { first: "sign-pdf" }],

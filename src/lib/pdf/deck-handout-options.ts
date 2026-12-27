@@ -9,9 +9,20 @@
  * same words the panel shows.
  */
 
-/** The slides on one sheet; 3 is the one with lines beside each slide. */
-export const HANDOUT_COUNTS = [1, 2, 3, 4, 6, 9] as const;
-export type HandoutCount = (typeof HANDOUT_COUNTS)[number];
+/**
+ * The slides on one sheet and what each choice is called: whole sentences,
+ * so the guards that hold a page's quoted labels to the panel can read them.
+ */
+export const HANDOUT_CHOICES = [
+  { count: 1, label: "1 slide per sheet" },
+  { count: 2, label: "2 slides per sheet" },
+  { count: 3, label: "3 slides per sheet, with lines for notes" },
+  { count: 4, label: "4 slides per sheet" },
+  { count: 6, label: "6 slides per sheet" },
+  { count: 9, label: "9 slides per sheet" },
+] as const;
+export type HandoutCount = (typeof HANDOUT_CHOICES)[number]["count"];
+export const HANDOUT_COUNTS = HANDOUT_CHOICES.map((c) => c.count);
 
 /** The count whose sheet has ruled lines. */
 export const HANDOUT_LINED_COUNT = 3 satisfies HandoutCount;
@@ -33,10 +44,7 @@ export const HANDOUT_PAPER_LABEL = "Handout paper";
 export const HANDOUT_RTL_LABEL = "Right to left, for Arabic or Hebrew slides";
 
 export function handoutCountLabel(count: HandoutCount): string {
-  const slides = `${count} slide${count === 1 ? "" : "s"} per sheet`;
-  return count === HANDOUT_LINED_COUNT
-    ? `${slides}, with lines for notes`
-    : slides;
+  return HANDOUT_CHOICES.find((c) => c.count === count)!.label;
 }
 
 /** Under the list while no handout is chosen. */

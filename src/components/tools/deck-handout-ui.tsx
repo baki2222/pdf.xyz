@@ -2,14 +2,13 @@
 
 import { useEffect, useId, useState } from "react";
 import {
+  HANDOUT_CHOICES,
   HANDOUT_CHOSEN_HINT,
-  HANDOUT_COUNTS,
   HANDOUT_HINT,
   HANDOUT_LABEL,
   HANDOUT_NONE_LABEL,
   HANDOUT_PAPERS,
   HANDOUT_PAPER_LABEL,
-  handoutCountLabel,
   type DeckHandout,
   type HandoutCount,
   type HandoutPaper,
@@ -83,9 +82,9 @@ export function DeckHandoutOptions({
           className={SELECT}
         >
           <option value="">{HANDOUT_NONE_LABEL}</option>
-          {HANDOUT_COUNTS.map((count) => (
+          {HANDOUT_CHOICES.map(({ count, label }) => (
             <option key={count} value={count}>
-              {handoutCountLabel(count)}
+              {label}
             </option>
           ))}
         </select>
