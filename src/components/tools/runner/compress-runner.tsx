@@ -57,6 +57,10 @@ import {
   targetOutcome,
   type TargetChoice,
 } from "@/lib/pdf/compress-target";
+import {
+  PICTURES_KEPT_NOTE,
+  PICTURES_KEPT_UNCHANGED,
+} from "@/lib/pdf/pictures-kept-copy";
 import { outputName, partitionPdfFiles } from "@/lib/pdf/files";
 import { COMPRESS_TABLE_SIZES, parseSizeParam } from "@/lib/pdf/size-targets";
 import {
@@ -1191,6 +1195,10 @@ function DeepRunControls({
   // A grayscale run's file is a different document from the original even
   // when it is not smaller, so it always gets the card and the download.
   const showCard = outcome?.ok === true && (savedBytes > 0 || ranGrayscale);
+  // Our server saw a picture go missing and sent the lossless file instead.
+  const picturesKept =
+    outcome?.ok === true &&
+    outcome.job?.results?.compression?.picturesKept === true;
   // Read from the bytes the browser received, and from whether the job
   // record says the worker applied the target at all (`compress-target.ts`).
   const reached =
@@ -1200,7 +1208,8 @@ function DeepRunControls({
           outputBytes: outcome.output.byteLength,
           appliedTargetBytes:
             outcome.job?.results?.compression?.target?.targetBytes ?? null,
-          grayscale: ranGrayscale,
+          // Grayscale is no way out for this file: it would lose the picture.
+          grayscale: ranGrayscale || picturesKept,
         })
       : null;
   // A level other than the default that the job record does not show was
@@ -1211,8 +1220,10 @@ function DeepRunControls({
     ranImageQuality !== DEFAULT_IMAGE_QUALITY &&
     outcome.job?.results?.compression?.imageQuality !== ranImageQuality;
   const noGainTarget = reached
-    ? `${reached.text} Your original came back unchanged, so there is no smaller file to download.`
-    : null;
+    ? `${reached.text} ${picturesKept ? PICTURES_KEPT_UNCHANGED : "Your original came back unchanged, so there is no smaller file to download."}`
+    : picturesKept
+      ? PICTURES_KEPT_UNCHANGED
+      : null;
   const noGain = useOutcomeFocus<HTMLParagraphElement>(
     outcome?.ok === true && !showCard,
     `Compression finished. ${noGainTarget ?? "Our server could not shrink this file further without losing quality — the original is already efficient."}`,
@@ -1307,7 +1318,7 @@ function DeepRunControls({
               savedBytes > 0
                 ? `Compression finished. Our server shrank this file by ${formatBytes(savedBytes)}${ranGrayscale ? " and converted it to grayscale" : ""} — ${formatBytes(outcome.output.byteLength)} final.`
                 : `Compression finished. Our server converted this file to grayscale — ${formatBytes(outcome.output.byteLength)} final. It did not get smaller.`
-            }${reached ? ` ${reached.text}` : ""}`}
+            }${reached ? ` ${reached.text}` : ""}${picturesKept ? ` ${PICTURES_KEPT_NOTE}` : ""}`}
             output={outputFile(
               outcome.output,
               outcome.artifact.filename || outputName(filename, "compressed"),
@@ -1325,7 +1336,10 @@ function DeepRunControls({
                 {reached.text}
               </p>
             )}
-            {qualityIgnored && (
+            {picturesKept && (
+              <p className="text-warn text-sm">{PICTURES_KEPT_NOTE}</p>
+            )}
+            {qualityIgnored && !picturesKept && (
               <p className="text-warn text-sm">
                 {imageQualityNotApplied(ranImageQuality)}
               </p>

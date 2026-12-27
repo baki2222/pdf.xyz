@@ -32,6 +32,10 @@ import {
   controlHolds,
   pdfaLettersProblem,
 } from "@/lib/workers/text-layer/letters-capability";
+import {
+  NOT_SEEN,
+  pdfaPicturesProblem,
+} from "@/lib/workers/page-pictures/pictures-capability";
 import { provesPdfaUnicodeDocInfo } from "@/lib/workers/pdf-archive/docinfo-capability";
 
 /**
@@ -238,6 +242,24 @@ proofInputWithText()
       `CONTROL, without the step: ${controlHolds(control) ? "" : "FAIL, only "}${control ?? "nothing lost"}`,
     );
     return code === 0 && !(problem === null && controlHolds(control))
+      ? 1
+      : code;
+  })
+  // 2026-12-27: a picture Ghostscript leaves out is seen (picturesKept), and
+  // the same file without the check, which must come through without it.
+  .then(async (code) => {
+    const problem = await pdfaPicturesProblem(process.env);
+    const control = await pdfaPicturesProblem(
+      process.env,
+      nativePdfArchiveDeps(process.env, {
+        poppler: async () => {
+          throw new Error("no poppler");
+        },
+      }),
+    );
+    console.log(`pictures of the original: ${problem ?? "ok"}`);
+    console.log(`CONTROL, without the check: ${control ?? "FAIL, seen"}`);
+    return code === 0 && !(problem === null && control?.includes(NOT_SEEN))
       ? 1
       : code;
   })

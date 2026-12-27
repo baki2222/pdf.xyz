@@ -132,4 +132,5 @@ void serveIsolatedJob({
   "epub-join": (input, _args, dir) => act(input(), dir),
   "translate-stamp": (input, _args, dir) => act(input(), dir),
   "restore-letters": (input, _args, dir) => act(input(), dir),
+  "repair-pictures": (input, _args, dir) => act(input(), dir),
 });
