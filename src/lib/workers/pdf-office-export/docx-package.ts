@@ -96,6 +96,13 @@ import type {
 } from "./docx-layout";
 import type { DocxRunStyle } from "./docx-run-style";
 import { marginsOf } from "./docx-layout";
+import {
+  alignIn,
+  runsBySide,
+  startsAtRight,
+  type Align,
+  type PageReading,
+} from "./docx-direction";
 import type { DocxPlacement } from "./docx-placement";
 import type { CellSide } from "../pdf-text/ruled";
 import { sidesOf, type DrawnCell, type DrawnTable } from "./docx-drawn-table";
@@ -123,9 +130,18 @@ const EMU_PER_POINT = 12_700;
 const TWIPS_PER_POINT = 20;
 
 /** `w:rPr` for a style, children in `CT_RPr` order; "" for Word's default. */
-function runProperties(style: DocxRunStyle | null, wider = 0): string {
-  if (!style)
-    return wider ? `<w:rPr><w:spacing w:val="${wider}"/></w:rPr>` : "";
+function runProperties(
+  { style, fromRight, language }: DocxStyledRun,
+  wider = 0,
+): string {
+  // `w:rtl` and `w:lang` are the last of them (CT_RPr).
+  const side =
+    (fromRight ? "<w:rtl/>" : "") +
+    (language ? `<w:lang w:bidi="${language}"/>` : "");
+  if (!style) {
+    const props = (wider ? `<w:spacing w:val="${wider}"/>` : "") + side;
+    return props ? `<w:rPr>${props}</w:rPr>` : "";
+  }
   // `w:rFonts` first (CT_RPr: rStyle, rFonts, b, …), its attributes in
   // CT_Fonts order (hint, ascii, hAnsi, eastAsia, cs): never eastAsia, a
   // hint or a theme font (module docblock).
@@ -140,20 +156,25 @@ function runProperties(style: DocxRunStyle | null, wider = 0): string {
     (wider ? `<w:spacing w:val="${wider}"/>` : "") +
     (style.halfPoints !== undefined
       ? `<w:sz w:val="${style.halfPoints}"/><w:szCs w:val="${style.halfPoints}"/>`
-      : "");
+      : "") +
+    side;
   return props ? `<w:rPr>${props}</w:rPr>` : "";
 }
 
 /** One run. The shared escape also drops what XML 1.0 cannot carry. */
 const runXml = (run: DocxStyledRun, wider = 0) =>
-  `<w:r>${runProperties(run.style, wider)}<w:t xml:space="preserve">${xmlEscape(run.text)}</w:t></w:r>`;
+  `<w:r>${runProperties(run, wider)}<w:t xml:space="preserve">${xmlEscape(run.text)}</w:t></w:r>`;
 
 /**
  * A paragraph's place (`./docx-placement`) as `w:pPr`, children in `CT_PPr`
- * order (tabs, spacing, ind, jc); "" for a paragraph without one.
+ * order (tabs, bidi, spacing, ind, jc); "" for a paragraph without one.
  */
-function paragraphProperties(place: DocxPlacement | undefined): string {
-  if (!place) return "";
+function paragraphProperties(
+  place: DocxPlacement | undefined,
+  fromRight = false,
+): string {
+  const bidi = fromRight ? BIDI : "";
+  if (!place) return bidi && `<w:pPr>${bidi}</w:pPr>`;
   const { left, right, firstLine, tabs, align } = place;
   const stops = tabs?.length
     ? `<w:tabs>${tabs
@@ -168,7 +189,7 @@ function paragraphProperties(place: DocxPlacement | undefined): string {
         ? ` w:firstLine="${firstLine}"`
         : ` w:hanging="${-firstLine}"`
       : "");
-  return `<w:pPr>${stops}<w:spacing w:before="${place.before}" w:after="${place.after}" w:line="${place.line}" w:lineRule="${place.lineRule}"/>${ind ? `<w:ind${ind}/>` : ""}${align ? `<w:jc w:val="${align}"/>` : ""}</w:pPr>`;
+  return `<w:pPr>${stops}${bidi}<w:spacing w:before="${place.before}" w:after="${place.after}" w:line="${place.line}" w:lineRule="${place.lineRule}"/>${ind ? `<w:ind${ind}/>` : ""}${align ? `<w:jc w:val="${align}"/>` : ""}</w:pPr>`;
 }
 
 /**
@@ -183,7 +204,7 @@ function listItemRuns(runs: readonly DocxStyledRun[], gap: number): string {
       if (at < 0) return runXml(run);
       found = true;
       const part = (text: string, wider = 0) =>
-        text ? runXml({ text, style: run.style }, wider) : "";
+        text ? runXml({ ...run, text }, wider) : "";
       return (
         part(run.text.slice(0, at)) +
         part(run.text.slice(at, at + 1), gap) +
@@ -204,10 +225,14 @@ function textParagraph(block: DocxTextBlock): string {
           ...(block.italic ? { italic: true as const } : {}),
         }
       : null;
-  const cells = block.cells.map(
-    (cell, c) => block.runs?.[c] ?? [{ text: cell, style: whole }],
-  );
-  return `<w:p>${paragraphProperties(block.placement)}${cells
+  const { reading } = block;
+  const fromRight =
+    reading !== undefined && startsAtRight(block.cells.join(" "), reading);
+  const cells = block.cells.map((cell, c) => {
+    const runs = block.runs?.[c] ?? [{ text: cell, style: whole }];
+    return reading ? runsBySide(runs, fromRight, reading) : runs;
+  });
+  return `<w:p>${paragraphProperties(block.placement, fromRight)}${cells
     .map((runs, c) =>
       c === 0 && block.placement?.markerGap
         ? listItemRuns(runs, block.placement.markerGap)
@@ -221,10 +246,12 @@ const TAB_RUN = "<w:r><w:tab/></w:r>";
 export const TABLE_SEPARATOR = "<w:p></w:p>";
 /** The one the document's last table needs before the section. */
 export const TABLE_END = emptyParagraph(TINY);
+/** The paragraph starts at the right (`./docx-direction`). */
+const BIDI = "<w:bidi/>";
 const CELL_SPACING = `<w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>`;
-/** Every cell's paragraph properties: `w:spacing` before `w:jc` (CT_PPr). */
-const CELL_PPR = `<w:pPr>${CELL_SPACING}</w:pPr>`;
-const RIGHT_CELL_PPR = `<w:pPr>${CELL_SPACING}<w:jc w:val="right"/></w:pPr>`;
+/** A cell's paragraph properties: bidi, spacing, jc (CT_PPr). */
+const cellProperties = (bidi: string, right: boolean) =>
+  `<w:pPr>${bidi}${CELL_SPACING}${right ? `<w:jc w:val="right"/>` : ""}</w:pPr>`;
 const CELL_MARGIN_TWIPS = Math.round(CELL_MARGIN_PT * TWIPS_PER_POINT);
 const BORDER_SIDES = [
   "top",
@@ -245,6 +272,10 @@ const TABLE_BORDERS = `<w:tblBorders>${BORDER_SIDES.map(
  */
 const tableIndent = (twips = 0) => `<w:tblInd w:w="${twips}" w:type="dxa"/>`;
 
+/** The first column is the rightmost. */
+const tableSide = ({ reading }: DocxTableBlock) =>
+  reading?.fromRight ? "<w:bidiVisual/>" : "";
+
 /** One line of a table as `w:sz` has it, eighths of a point, and its colour. */
 function sideXml(name: string, side: CellSide | null): string {
   if (!side) return `<w:${name} w:val="nil"/>`;
@@ -253,31 +284,57 @@ function sideXml(name: string, side: CellSide | null): string {
   return `<w:${name} w:val="single" w:sz="${eighths}" w:space="0" w:color="${side.color}"/>`;
 }
 
+const textOf = (runs: readonly DocxStyledRun[]) =>
+  runs.map((run) => run.text).join("");
+
+/** What a paragraph in a table, with this text, says of its side. */
+function sideOf(
+  text: string,
+  reading: PageReading | undefined,
+): {
+  bidi: string;
+  align: (to: Align | undefined) => Align | undefined;
+  runs: (runs: readonly DocxStyledRun[]) => readonly DocxStyledRun[];
+} {
+  if (!reading) return { bidi: "", align: (to) => to, runs: (runs) => runs };
+  const fromRight = startsAtRight(text, reading);
+  return {
+    runs: (runs) => runsBySide(runs, fromRight, reading),
+    bidi: fromRight ? BIDI : "",
+    align: (to) => alignIn(to, reading.fromRight, fromRight),
+  };
+}
+
 /** A cell's paragraphs: a line feed ends one, a tab is Word's own. */
 function cellParagraphs(
   runs: readonly DocxStyledRun[],
   { align, paragraphs: set, halfPoints }: DrawnCell,
+  reading: PageReading | undefined,
 ): string {
-  const paragraphs = [""];
+  const paragraphs: DocxStyledRun[][] = [[]];
   for (const run of runs)
-    for (const part of run.text.split(/([\n\t])/)) {
-      if (part === "\n") paragraphs.push("");
-      else if (part !== "")
-        paragraphs[paragraphs.length - 1] +=
-          part === "\t" ? TAB_RUN : runXml({ text: part, style: run.style });
+    for (const text of run.text.split(/([\n\t])/)) {
+      if (text === "\n") paragraphs.push([]);
+      else if (text !== "")
+        paragraphs[paragraphs.length - 1]!.push({ ...run, text });
     }
   const mark = halfPoints
     ? `<w:rPr><w:sz w:val="${halfPoints}"/><w:szCs w:val="${halfPoints}"/></w:rPr>`
     : "";
   return paragraphs
     .map((p, k) => {
+      const side = sideOf(textOf(p), reading);
       const own = set?.[k];
       const spacing = own
         ? `<w:spacing w:before="${own.before}" w:after="0" w:line="${own.line}" w:lineRule="auto"/>`
         : CELL_SPACING;
-      const to = align ?? (own?.both ? "both" : undefined);
+      const to = side.align(align ?? (own?.both ? "both" : undefined));
       const jc = to ? `<w:jc w:val="${to}"/>` : "";
-      return `<w:p><w:pPr>${spacing}${jc}${mark}</w:pPr>${p}</w:p>`;
+      const xml = side
+        .runs(p)
+        .map((run) => (run.text === "\t" ? TAB_RUN : runXml(run)))
+        .join("");
+      return `<w:p><w:pPr>${side.bidi}${spacing}${jc}${mark}</w:pPr>${xml}</w:p>`;
     })
     .join("");
 }
@@ -337,7 +394,7 @@ function drawnTableXml(block: DocxTableBlock, drawn: DrawnTable): string {
           ? `<w:shd w:val="clear" w:color="auto" w:fill="${cell.fill}"/>`
           : "";
         const runs = cell.merge === "on" ? [] : (slots[cell.col]?.flat() ?? []);
-        return `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/>${span}${merge}${own(cell)}${shade}${turned}${vertical}</w:tcPr>${cellParagraphs(runs, cell)}</w:tc>`;
+        return `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/>${span}${merge}${own(cell)}${shade}${turned}${vertical}</w:tcPr>${cellParagraphs(runs, cell, block.reading)}</w:tc>`;
       });
       return `<w:tr><w:trPr><w:trHeight w:val="${drawn.heights[r]}" w:hRule="atLeast"/></w:trPr>${xml.join("")}</w:tr>`;
     })
@@ -348,7 +405,7 @@ function drawnTableXml(block: DocxTableBlock, drawn: DrawnTable): string {
   const beside = block.cellMargin ?? CELL_MARGIN_TWIPS;
   const margins = `<w:tblCellMar>${margin("top", drawn.marginTop)}${margin("left", beside)}${margin("right", beside)}</w:tblCellMar>`;
   const grid = columns.map((w) => `<w:gridCol w:w="${w}"/>`).join("");
-  return `<w:tbl><w:tblPr><w:tblW w:w="${total}" w:type="dxa"/>${tableIndent(block.indent)}${borders}<w:tblLayout w:type="fixed"/>${margins}</w:tblPr><w:tblGrid>${grid}</w:tblGrid>${rows}</w:tbl>`;
+  return `<w:tbl><w:tblPr>${tableSide(block)}<w:tblW w:w="${total}" w:type="dxa"/>${tableIndent(block.indent)}${borders}<w:tblLayout w:type="fixed"/>${margins}</w:tblPr><w:tblGrid>${grid}</w:tblGrid>${rows}</w:tbl>`;
 }
 
 /** One Word table (#28 slice 2); the module docblock says what it holds. */
@@ -362,8 +419,12 @@ function tableXml(block: DocxTableBlock): string {
       (row) =>
         `<w:tr>${row.slots
           .map((slot, k) => {
-            const body = slot
-              ? slot
+            const text = (slot ?? []).map(textOf).join(" ");
+            const side = sideOf(text, block.reading);
+            const right = side.align(row.right?.[k] ? "right" : undefined);
+            const cells = slot?.map(side.runs);
+            const body = cells
+              ? cells
                   .map((runs) =>
                     // A real cell always has a run, so it is never read as
                     // an empty slot — even when its text is empty.
@@ -373,14 +434,14 @@ function tableXml(block: DocxTableBlock): string {
                   )
                   .join(TAB_RUN)
               : "";
-            return `<w:tc><w:tcPr><w:tcW w:w="${block.columns[k]}" w:type="dxa"/></w:tcPr><w:p>${row.right?.[k] ? RIGHT_CELL_PPR : CELL_PPR}${body}</w:p></w:tc>`;
+            return `<w:tc><w:tcPr><w:tcW w:w="${block.columns[k]}" w:type="dxa"/></w:tcPr><w:p>${cellProperties(side.bidi, right === "right")}${body}</w:p></w:tc>`;
           })
           .join("")}</w:tr>`,
     )
     .join("");
   const margin = block.cellMargin ?? CELL_MARGIN_TWIPS;
   const margins = `<w:tblCellMar><w:left w:w="${margin}" w:type="dxa"/><w:right w:w="${margin}" w:type="dxa"/></w:tblCellMar>`;
-  return `<w:tbl><w:tblPr><w:tblW w:w="${width}" w:type="dxa"/>${tableIndent(block.indent)}${TABLE_BORDERS}<w:tblLayout w:type="fixed"/>${margins}</w:tblPr><w:tblGrid>${grid}</w:tblGrid>${rows}</w:tbl>`;
+  return `<w:tbl><w:tblPr>${tableSide(block)}<w:tblW w:w="${width}" w:type="dxa"/>${tableIndent(block.indent)}${TABLE_BORDERS}<w:tblLayout w:type="fixed"/>${margins}</w:tblPr><w:tblGrid>${grid}</w:tblGrid>${rows}</w:tbl>`;
 }
 
 const emu = (pt: number) => Math.max(1, Math.round(pt * EMU_PER_POINT));

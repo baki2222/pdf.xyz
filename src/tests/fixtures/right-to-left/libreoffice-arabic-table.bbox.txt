@@ -1,0 +1,77 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd"><html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title></title>
+</head>
+<body>
+<doc>
+  <page width="595.303937" height="841.889764">
+    <flow>
+      <block xMin="63.800000" yMin="59.850764" xMax="535.355000" yMax="154.250764">
+        <line xMin="485.500000" yMin="59.850764" xMax="535.355000" yMax="76.750764">
+          <word xMin="485.500000" yMin="59.850764" xMax="509.836000" yMax="76.750764">راجيإ</word>
+          <word xMin="513.463000" yMin="59.850764" xMax="535.355000" yMax="76.750764">دقع</word>
+        </line>
+        <line xMin="167.000000" yMin="75.350764" xMax="199.227000" yMax="92.250764">
+          <word xMin="167.000000" yMin="75.350764" xMax="199.227000" yMax="92.250764">رعسلا</word>
+        </line>
+        <line xMin="312.600000" yMin="75.350764" xMax="349.221000" yMax="92.250764">
+          <word xMin="312.600000" yMin="75.350764" xMax="349.221000" yMax="92.250764">ةيمكلا</word>
+        </line>
+        <line xMin="462.800000" yMin="75.350764" xMax="499.239000" yMax="92.250764">
+          <word xMin="462.800000" yMin="75.350764" xMax="499.239000" yMax="92.250764">فنصلا</word>
+        </line>
+        <line xMin="166.600000" yMin="90.850764" xMax="199.126000" yMax="107.750764">
+          <word xMin="166.600000" yMin="90.850764" xMax="199.126000" yMax="107.750764">49.90</word>
+        </line>
+        <line xMin="341.900000" yMin="90.850764" xMax="349.128000" yMax="107.750764">
+          <word xMin="341.900000" yMin="90.850764" xMax="349.128000" yMax="107.750764">4</word>
+        </line>
+        <line xMin="429.400000" yMin="90.850764" xMax="499.223000" yMax="107.750764">
+          <word xMin="429.400000" yMin="90.850764" xMax="459.612000" yMax="107.750764">بشخ</word>
+          <word xMin="463.161000" yMin="90.850764" xMax="499.223000" yMax="107.750764">يسرك</word>
+        </line>
+        <line xMin="159.400000" yMin="106.350764" xMax="199.128000" yMax="123.250764">
+          <word xMin="159.400000" yMin="106.350764" xMax="199.128000" yMax="123.250764">219.00</word>
+        </line>
+        <line xMin="341.900000" yMin="106.350764" xMax="349.128000" yMax="123.250764">
+          <word xMin="341.900000" yMin="106.350764" xMax="349.128000" yMax="123.250764">1</word>
+        </line>
+        <line xMin="432.900000" yMin="106.350764" xMax="499.278000" yMax="123.250764">
+          <word xMin="432.900000" yMin="106.350764" xMax="462.358000" yMax="123.250764">ةريبك</word>
+          <word xMin="465.959000" yMin="106.350764" xMax="499.278000" yMax="123.250764">ةلواط</word>
+        </line>
+        <line xMin="166.600000" yMin="121.850764" xMax="199.126000" yMax="138.750764">
+          <word xMin="166.600000" yMin="121.850764" xMax="199.126000" yMax="138.750764">25.00</word>
+        </line>
+        <line xMin="341.900000" yMin="121.850764" xMax="349.128000" yMax="138.750764">
+          <word xMin="341.900000" yMin="121.850764" xMax="349.128000" yMax="138.750764">2</word>
+        </line>
+        <line xMin="402.900000" yMin="121.850764" xMax="499.239000" yMax="138.750764">
+          <word xMin="402.900000" yMin="121.850764" xMax="431.435000" yMax="138.750764">ضيبأ</word>
+          <word xMin="435.000000" yMin="121.850764" xMax="460.272000" yMax="138.750764">LED</word>
+          <word xMin="464.100000" yMin="121.850764" xMax="499.239000" yMax="138.750764">حابصم</word>
+        </line>
+        <line xMin="63.800000" yMin="137.350764" xMax="535.202000" yMax="154.250764">
+          <word xMin="63.800000" yMin="137.350764" xMax="67.401000" yMax="154.250764">.</word>
+          <word xMin="67.300000" yMin="137.350764" xMax="114.204000" yMax="154.250764">INV-204</word>
+          <word xMin="117.900000" yMin="137.350764" xMax="138.622000" yMax="154.250764">مقر</word>
+          <word xMin="142.184000" yMin="137.350764" xMax="185.994000" yMax="154.250764">ةروتافلا</word>
+          <word xMin="189.621000" yMin="137.350764" xMax="215.582000" yMax="154.250764">خيرات</word>
+          <word xMin="219.209000" yMin="137.350764" xMax="235.667000" yMax="154.250764">نم</word>
+          <word xMin="239.294000" yMin="137.350764" xMax="262.837000" yMax="154.250764">اموي</word>
+          <word xMin="266.500000" yMin="137.350764" xMax="280.930000" yMax="154.250764">30</word>
+          <word xMin="284.700000" yMin="137.350764" xMax="310.427000" yMax="154.250764">للاخ</word>
+          <word xMin="313.976000" yMin="137.350764" xMax="336.089000" yMax="154.250764">لاير</word>
+          <word xMin="339.600000" yMin="137.350764" xMax="372.126000" yMax="154.250764">1,250</word>
+          <word xMin="375.900000" yMin="137.350764" xMax="400.236000" yMax="154.250764">غلبم</word>
+          <word xMin="403.863000" yMin="137.350764" xMax="426.067000" yMax="154.250764">عفد</word>
+          <word xMin="429.642000" yMin="137.350764" xMax="453.224000" yMax="154.250764">ىلع</word>
+          <word xMin="456.812000" yMin="137.350764" xMax="496.527000" yMax="154.250764">ةكرشلا</word>
+          <word xMin="500.258000" yMin="137.350764" xMax="535.202000" yMax="154.250764">قفاوت</word>
+        </line>
+      </block>
+    </flow>
+  </page>
+</doc>
+</body>
+</html>

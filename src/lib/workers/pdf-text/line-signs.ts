@@ -5,7 +5,7 @@
  * two lines is that the next word had no room, and that is true by chance of
  * any few lines of much the same length: links, a table's cells, a title page.
  */
-import { lineHeight, lineText } from "./page-order";
+import { endsArabicSentence, lineHeight, lineText } from "./page-order";
 import type { FlowLine } from "./parse";
 
 /** Letters that cannot tell a new sentence from the next word have no case. */
@@ -21,10 +21,14 @@ export function letterCase(text: string): LetterCase {
 }
 
 export const STARTS_LOWER = /^["'“‘«(]*\p{Ll}/u;
-export const ENDS_SENTENCE = /[.!?:।॥。؟]["'”’»)\]]*$/u;
+const ENDS_SENTENCE = /[.!?:।॥。؟]["'”’»)\]]*$/u;
 /** A sentence that ends inside a line, which only running text has. */
 const SENTENCE_INSIDE =
   /(?<!\p{L})\p{Ll}{3,}[.!?؟]["'”’»)\]]*\s+["'“‘«(]*\p{Lu}|[।॥]\s*\p{L}|[。！？]["'”’»」』）]*\p{L}/u;
+
+/** The same in a line of Arabic or Hebrew that is in reading order. */
+const ORDERED_SENTENCE_INSIDE =
+  /\S{3}[.!?؟۔]["'”’»)\]]*\s+["'“‘«(]*[\p{Script=Arabic}\p{Script=Hebrew}]/u;
 
 const SYMBOL = "[•◦▪▫‣⁃∙·●○■□*–—\\p{So}\\p{Co}-]";
 const NUMBER = "[([]?(?:\\p{N}{1,3}|\\p{L}|[ivx]{1,4})[.)\\]]";
@@ -59,6 +63,8 @@ export interface LineSigns {
   marker: boolean;
   item: boolean;
   filled: boolean;
+  /** Its last word ends a sentence. */
+  ends: boolean;
 }
 
 /** Drawn to an edge: "Name ______", "The market ..... 12". */
@@ -115,14 +121,18 @@ export function lineSigns(
           marker,
           item: bullet || ITEM.test(text) || MARKER.test(text),
           filled: isFilled(text),
+          ends: ENDS_SENTENCE.test(text) || endsArabicSentence(line, text),
         },
       ] as const;
     }),
   );
 }
 
-export function hasSentenceInside(text: string): boolean {
-  return SENTENCE_INSIDE.test(text);
+export function hasSentenceInside(text: string, ordered?: true): boolean {
+  return (
+    SENTENCE_INSIDE.test(text) ||
+    (ordered === true && ORDERED_SENTENCE_INSIDE.test(text))
+  );
 }
 
 /** Does `b`, under `a`, start something new whatever room `a` had? */
@@ -141,7 +151,7 @@ export function startsAnew(
     return true;
   if (b.small) return false;
   if (ENDS_CLAUSE.test(a.text) && b.letters !== "caseless") return true;
-  if (!ENDS_SENTENCE.test(a.text)) {
+  if (!a.ends) {
     return a.letters === "capitals" && b.letters === "cased";
   }
   return (

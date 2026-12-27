@@ -50,7 +50,10 @@ export interface DocxReadRun {
   szCs?: number;
   /** "RRGGBB", as written. */
   color?: string;
+  /** `w:rtl`: it runs from the right. */
   rtl?: true;
+  /** `w:lang`'s `w:bidi`, as written; since 2026-12-27. */
+  language?: string;
   /** `w:rFonts`'s `w:ascii`, when the run names a typeface. */
   fonts?: string;
   /** `w:rFonts`'s `w:hAnsi`, `w:cs` and `w:eastAsia`, each when written. */
@@ -73,6 +76,8 @@ export type DocxBodyBlock =
       pageBreak: boolean;
       /** It has `w:pageBreakBefore`: a page starts with it; since 2026-12-26. */
       breakBefore?: true;
+      /** It has `w:bidi`: it starts at the right; since 2026-12-27. */
+      bidi?: true;
       /** `w:jc`, as written ("right"); since 2026-12-23. */
       jc?: string;
       /** `w:spacing`: twips, and lines of 240ths when the rule is auto. */
@@ -85,6 +90,8 @@ export type DocxBodyBlock =
   | {
       kind: "tbl";
       gridCols: number[];
+      /** `w:bidiVisual`: its first column is the rightmost; since 2026-12-27. */
+      bidiVisual?: true;
       rows: {
         cells: {
           span: number;
@@ -470,6 +477,12 @@ function readRun(r: XmlElement, problems: string[], into: ParaState): void {
         if (on(get("w:i"))) run.i = true;
         if (on(get("w:iCs"))) run.iCs = true;
         if (on(get("w:rtl"))) run.rtl = true;
+        const language = get("w:lang")?.attrs["w:bidi"];
+        if (language !== undefined) {
+          if (!/^(?:[a-z]{2,3}-[A-Z]{2}|x-none)$/.test(language))
+            problems.push(`w:lang bidi "${language}" is not a language`);
+          run.language = language;
+        }
         for (const key of ["sz", "szCs"] as const) {
           const el = get(`w:${key}`);
           if (!el) continue;
@@ -586,7 +599,7 @@ const MAX_TAB_STOPS = 64;
 
 type ParagraphProperties = Pick<
   Extract<DocxBodyBlock, { kind: "p" }>,
-  "jc" | "spacing" | "indents" | "tabs" | "breakBefore"
+  "jc" | "spacing" | "indents" | "tabs" | "breakBefore" | "bidi"
 >;
 
 /**
@@ -603,6 +616,7 @@ function readParagraphProperties(
   const before = childNamed(pPr, "w:pageBreakBefore");
   if (before && !/^(?:0|false|off)$/.test(before.attrs["w:val"] ?? ""))
     out.breakBefore = true;
+  if (on(childNamed(pPr, "w:bidi"))) out.bidi = true;
   const ind = childNamed(pPr, "w:ind");
   if (ind) {
     const read: DocxIndents = {};
@@ -936,6 +950,7 @@ function readTable(tbl: XmlElement, problems: string[]): DocxBodyBlock {
   let borders: Record<string, DocxTableBorder> | undefined;
   let indent: number | undefined;
   let cellMargins: { left?: number; right?: number } | undefined;
+  const bidiVisual = tblPr && on(childNamed(tblPr, "w:bidiVisual"));
   if (tblPr) {
     inOrder(tblPr, TBLPR_RANK, problems);
     width = readWidth(childNamed(tblPr, "w:tblW"), "w:tblW", problems);
@@ -1037,6 +1052,7 @@ function readTable(tbl: XmlElement, problems: string[]): DocxBodyBlock {
     kind: "tbl",
     gridCols,
     rows,
+    ...(bidiVisual ? { bidiVisual } : {}),
     ...(width !== undefined ? { width } : {}),
     ...(borders ? { borders } : {}),
     ...(indent !== undefined ? { indent } : {}),
@@ -1290,7 +1306,7 @@ export function docxLayoutProblems(
     p.spacing.after === 0 &&
     p.spacing.lineRule === "exact" &&
     (p.spacing.line ?? Infinity) <= TINY_LINE;
-  const { blocks, textWidth, textLeft, textRight = 0 } = structure;
+  const { blocks, textWidth } = structure;
   blocks.forEach((block, i) => {
     if (block.kind === "p") {
       const empty = block.runs.every((r) => r.text === "") && !block.drawing;
@@ -1324,6 +1340,10 @@ export function docxLayoutProblems(
     if (left === undefined || right === undefined)
       problems.push("a table that does not name its cells' margins");
     const total = block.gridCols.reduce((s, w) => s + w, 0);
+    // A table from the right counts from the right margin.
+    const [textLeft, textRight = 0] = block.bidiVisual
+      ? [structure.textRight, structure.textLeft]
+      : [structure.textLeft, structure.textRight];
     // Its first text stands at the indent, its left border one margin before.
     const end = (block.indent ?? 0) + total - (left ?? 0);
     // A drawn table (its rows say their height) stands where it is drawn, in

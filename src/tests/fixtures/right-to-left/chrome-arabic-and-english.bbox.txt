@@ -1,0 +1,64 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd"><html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title></title>
+</head>
+<body>
+<doc>
+  <page width="595.919980" height="842.880000">
+    <flow>
+      <block xMin="33.749999" yMin="33.448754" xMax="239.932935" yMax="68.024133">
+        <line xMin="33.749999" yMin="33.448754" xMax="239.932935" yMax="68.024133">
+          <word xMin="33.749999" yMin="33.448754" xMax="100.590644" yMax="68.024133">Lease</word>
+          <word xMin="107.762107" yMin="33.448754" xMax="239.932935" yMax="68.024133">agreement</word>
+        </line>
+      </block>
+      <block xMin="33.749999" yMin="85.724374" xMax="254.316399" yMax="103.012064">
+        <line xMin="33.749999" yMin="85.724374" xMax="254.316399" yMax="103.012064">
+          <word xMin="33.749999" yMin="85.724374" xMax="54.712264" yMax="103.012064">The</word>
+          <word xMin="58.272603" yMin="85.724374" xMax="95.202488" yMax="103.012064">tenant</word>
+          <word xMin="98.762829" yMin="85.724374" xMax="126.566675" yMax="103.012064">(راجيإ</word>
+          <word xMin="130.127020" yMin="85.724374" xMax="154.683813" yMax="103.012064">دقع)</word>
+          <word xMin="158.244161" yMin="85.724374" xMax="184.302604" yMax="103.012064">pays</word>
+          <word xMin="187.862945" yMin="85.724374" xMax="218.706605" yMax="103.012064">1,250</word>
+          <word xMin="222.266951" yMin="85.724374" xMax="254.316399" yMax="103.012064">riyals.</word>
+        </line>
+      </block>
+      <block xMin="33.749999" yMin="116.474373" xMax="509.084990" yMax="151.012062">
+        <line xMin="33.749999" yMin="116.474373" xMax="509.084990" yMax="133.762062">
+          <word xMin="33.749999" yMin="116.474373" xMax="77.825967" yMax="133.762062">ءانثتساب(</word>
+          <word xMin="81.386315" yMin="116.474373" xMax="107.438421" yMax="133.762062">اهيلع</word>
+          <word xMin="110.998759" yMin="116.474373" xMax="147.896916" yMax="133.762062">هملتسا</word>
+          <word xMin="151.457261" yMin="116.474373" xMax="174.247303" yMax="133.762062">يتلا</word>
+          <word xMin="177.807648" yMin="116.474373" xMax="211.450084" yMax="133.762062">ةلاحلاب</word>
+          <word xMin="215.010432" yMin="116.474373" xMax="248.652882" yMax="133.762062">كلاملا</word>
+          <word xMin="252.213216" yMin="116.474373" xMax="270.662296" yMax="133.762062">ىلإ</word>
+          <word xMin="274.222629" yMin="116.474373" xMax="312.212373" yMax="133.762062">هتداعإو</word>
+          <word xMin="315.772714" yMin="116.474373" xMax="346.159424" yMax="133.762062">راقعلا</word>
+          <word xMin="349.719757" yMin="116.474373" xMax="372.516146" yMax="133.762062">ىلع</word>
+          <word xMin="376.076507" yMin="116.474373" xMax="430.338472" yMax="133.762062">ةظفاحملاب</word>
+          <word xMin="433.898831" yMin="116.474373" xMax="480.564142" yMax="133.762062">رجأتسملا</word>
+          <word xMin="484.124476" yMin="116.474373" xMax="509.084990" yMax="133.762062">مزتلي</word>
+        </line>
+        <line xMin="33.749999" yMin="133.724372" xMax="129.790472" yMax="151.012062">
+          <word xMin="33.749999" yMin="133.724372" xMax="72.399765" yMax="151.012062">)يداعلا</word>
+          <word xMin="75.960110" yMin="133.724372" xMax="129.790472" yMax="151.012062">كالهتسالا.</word>
+        </line>
+      </block>
+      <block xMin="33.749999" yMin="163.724371" xMax="256.205014" yMax="181.012060">
+        <line xMin="33.749999" yMin="163.724371" xMax="256.205014" yMax="181.012060">
+          <word xMin="33.749999" yMin="163.724371" xMax="61.293501" yMax="181.012060">Plain</word>
+          <word xMin="64.853849" yMin="163.724371" xMax="105.604278" yMax="181.012060">English</word>
+          <word xMin="109.164626" yMin="163.724371" xMax="129.612823" yMax="181.012060">line</word>
+          <word xMin="133.173163" yMin="163.724371" xMax="155.950505" yMax="181.012060">that</word>
+          <word xMin="159.510846" yMin="163.724371" xMax="187.980938" yMax="181.012060">must</word>
+          <word xMin="191.541279" yMin="163.724371" xMax="214.363039" yMax="181.012060">stay</word>
+          <word xMin="217.923377" yMin="163.724371" xMax="230.051408" yMax="181.012060">as</word>
+          <word xMin="233.611761" yMin="163.724371" xMax="241.163999" yMax="181.012060">it</word>
+          <word xMin="244.724340" yMin="163.724371" xMax="256.205014" yMax="181.012060">is.</word>
+        </line>
+      </block>
+    </flow>
+  </page>
+</doc>
+</body>
+</html>

@@ -45,7 +45,7 @@ import {
   PdfTextOpenError,
 } from "./errors";
 import { flowTextSteps, type PdfFlowText } from "./flow";
-import { flowWithTables } from "./ruled-flow";
+import { flowInReadingOrder } from "./reading-flow";
 import {
   AttemptAbortedError,
   isAttemptAbort,
@@ -297,8 +297,9 @@ export function createNativePdfFlowExtractor(
 
 /**
  * {@link createNativePdfFlowExtractor} for PDF to Word, whose answer can read
- * the tables the pages draw as well (`./ruled-flow`, 2026-12-27). Translate
- * keeps the one above: it never asks, and need not hold the whole reading.
+ * the tables the pages draw as well (`./ruled-flow`, 2026-12-27), and has
+ * right-to-left pages in reading order (`./reading-flow`). Translate keeps the
+ * one above: it never asks, and need not hold the whole reading.
  */
 export function createNativePdfTablesExtractor(
   binary: string,
@@ -306,7 +307,7 @@ export function createNativePdfTablesExtractor(
   seams: PdfTextSeams = {},
 ): PdfFlowExtractor {
   return async (bytes, run) =>
-    flowWithTables(
+    flowInReadingOrder(
       await inTurns(
         bboxFlowSteps(
           await runPdfText(binary, config, seams, "bbox", bytes, run),

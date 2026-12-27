@@ -58,6 +58,12 @@
  * page (60 with half-inch margins), 33 on a portrait page.
  */
 import type { FlowBox, PdfFlowText } from "../pdf-text/flow";
+import { mirrorBox } from "../pdf-text/reading-flow";
+import {
+  arabicLanguage,
+  startsAtRight,
+  type PageReading,
+} from "./docx-direction";
 import { runKey, runStylesOf, type DocxRunStyle } from "./docx-run-style";
 import {
   CELL_MARGIN_PT,
@@ -116,12 +122,17 @@ export interface DocxTextBlock {
   italic?: true;
   /** Where it stands (`./docx-placement`); absent is Word's plain paragraph. */
   placement?: DocxPlacement;
+  /** Its page was put in reading order (`./docx-direction`). */
+  reading?: PageReading;
 }
 
 /** A run of text in one formatting; null is Word's default style. */
 export interface DocxStyledRun {
   text: string;
   style: DocxRunStyle | null;
+  /** It runs from the right (`./docx-direction`), and in which language. */
+  fromRight?: true;
+  language?: string;
 }
 
 /** How each page's words were formatted, for the result's note. */
@@ -186,6 +197,11 @@ export interface DocxTableBlock {
    * STARTS there, and in its text a line feed ends a paragraph.
    */
   drawn?: DrawnTable;
+  /**
+   * Its page was put in reading order. Where that reads from the right, the
+   * first column here is the rightmost.
+   */
+  reading?: PageReading;
 }
 
 export type DocxBlock =
@@ -393,6 +409,19 @@ const placedPictures = (page: ScannedPage | undefined) =>
     ]),
   }));
 
+/** `page` in a mirror: what stood at its right edge stands at its left one. */
+function mirroredPage(page: PlacementPage): PlacementPage {
+  const mirror = page.box[0] + page.box[2];
+  return {
+    ...page,
+    pieces: page.pieces.map((cells) =>
+      cells.map((cell) =>
+        cell.map((p) => ({ ...p, box: mirrorBox(p.box, mirror) })),
+      ),
+    ),
+  };
+}
+
 /**
  * The document: every PDF page's paragraphs in poppler's order, with the
  * page's pictures placed among them by {@link insertionPoints}.
@@ -448,8 +477,12 @@ export function docxDocumentOf(
     { at: PlacementPage; extent: PageExtent }
   >();
   const extents: PageExtent[] = [];
-  /** How far right a drawn table goes, points. */
+  /** How far a drawn table goes from the side the text starts at, points. */
   let drawnTo = 0;
+  // Text that reads from the right starts there: its page is measured in a
+  // mirror, and the two margins change places at the end.
+  const mirrored = flow.pages.filter((p) => p.readFrom?.mirror != null).length;
+  const fromRight = mirrored * 2 > flow.pages.length;
   // A page A4 stands in for, or one made smaller, has no place to keep.
   const ownSize =
     options.placement !== false &&
@@ -480,32 +513,42 @@ export function docxDocumentOf(
     };
     // A table with lines stands where it is drawn, and says nothing of the
     // edges of the running text beside it.
+    const seen = fromRight ? mirroredPage(at) : at;
     const prose = text.tables?.some((row) => row?.ruled)
       ? pageExtent({
-          ...at,
-          pieces: at.pieces.filter((_, i) => !text.tables?.[i]?.ruled),
+          ...seen,
+          pieces: seen.pieces.filter((_, i) => !text.tables?.[i]?.ruled),
         })
       : null;
     const extent = !isPlaceable(at, styled.matched, styled.total)
       ? null
       : prose?.prose
         ? prose
-        : pageExtent(at);
+        : pageExtent(seen);
     if (!extent) continue;
     placeable.set(n, { at, extent });
     // Down the page a drawn table goes as far as its lines, not its words.
     for (const row of text.tables ?? []) {
       if (row?.ruled?.row !== 0) continue;
       const { xs, ys } = row.ruled.grid;
-      drawnTo = Math.max(drawnTo, xs.at(-1)! - at.box[0]);
+      const mirror = text.readFrom?.mirror ?? null;
+      const [x0, x1] =
+        mirror === null
+          ? [xs[0]!, xs.at(-1)!]
+          : [mirror - xs.at(-1)!, mirror - xs[0]!];
+      drawnTo = Math.max(drawnTo, fromRight ? at.box[2] - x0 : x1 - at.box[0]);
       extent.top = Math.min(extent.top, ys[0]! - at.box[1]);
       extent.bottom = Math.max(extent.bottom, ys.at(-1)! - at.box[1] + 6);
     }
     extents.push(extent);
   }
-  const margins = documentFrame(extents, page.width, page.height);
+  let margins = documentFrame(extents, page.width, page.height);
   if (margins)
     margins.right = marginToTable(margins.right, page.width - drawnTo);
+  if (margins && fromRight) {
+    const { left: right, right: left, top, bottom } = margins;
+    margins = { left, right, top, bottom };
+  }
   if (margins) page.margins = margins;
   const area = marginsOf(page);
   const textWidth = page.width - area.left - area.right;
@@ -529,6 +572,21 @@ export function docxDocumentOf(
       });
     }
     const boxes = paragraphs.map((_, i) => text?.boxes?.[i]);
+    const mirror = text?.readFrom?.mirror ?? null;
+    const arabic =
+      text?.readFrom && arabicLanguage(paragraphs.flat().join(" "));
+    const reading: PageReading | undefined = text?.readFrom && {
+      fromRight: mirror !== null,
+      ...(arabic ? { arabic } : {}),
+    };
+    /** Row i's words where its table's columns are, which a mirror turns. */
+    const rowPieces = (i: number) => {
+      const pieces = text?.pieces?.[i];
+      if (mirror === null) return pieces;
+      return pieces?.map((cell) =>
+        cell.map((piece) => ({ ...piece, box: mirrorBox(piece.box, mirror) })),
+      );
+    };
     const pictures = placedPictures(scanned).sort(
       (a, b) => a.box[1] - b.box[1] || a.box[0] - b.box[0],
     );
@@ -593,9 +651,10 @@ export function docxDocumentOf(
     /** Row i's cells as the PDF draws them, for its table's column widths. */
     const cellsOf = (i: number, sideways: boolean): CellGeometry[] => {
       const row = tableAt(i)!;
+      const own = rowPieces(i);
       return paragraphs[i]!.map((cell, c) => {
         const column = row.col[c]!;
-        const pieces = text?.pieces?.[i]?.[c];
+        const pieces = own?.[c];
         const [x0, x1] = row.spans[column]!;
         return {
           column,
@@ -613,7 +672,7 @@ export function docxDocumentOf(
         grid,
         grid.ys.slice(1).map((_, r) => ({
           col: tableAt(i + r)!.col,
-          pieces: text!.pieces![i + r]!,
+          pieces: rowPieces(i + r)!,
           ...(styled ? { styles: styled.styles[i + r]! } : {}),
         })),
         // Placed, it stands out into the margins as far as it is drawn.
@@ -651,6 +710,9 @@ export function docxDocumentOf(
               pieces: at0.pieces[i]!,
               styles: styled.styles[i],
               inTable: tableAt(i) !== undefined,
+              fromRight:
+                reading !== undefined &&
+                startsAtRight(cells.join(" "), reading),
             })),
             margins,
             page.width,
@@ -696,6 +758,7 @@ export function docxDocumentOf(
                 cellMargin: layout.cellMargin,
                 rows: [],
                 ...(drawn ? { drawn: drawn.drawn } : {}),
+                ...(reading ? { reading } : {}),
               },
               layout,
               ...(grid
@@ -715,11 +778,13 @@ export function docxDocumentOf(
                     grid.xs.at(-1)!,
                     layout.columns,
                     layout.cellMargin,
+                    mirror,
                   )
                 : measured.tableAt(
                     row.spans[0]![0],
                     layout.columns,
                     roomFor(layout.cellMargin / 20),
+                    mirror,
                   );
             blocks.push(table.block);
             items.push({
@@ -757,11 +822,13 @@ export function docxDocumentOf(
         }
         table = null;
         items.push({ kind: "text", index: i });
-        if (runs) blocks.push({ kind: "text", cells, runs });
+        const side = reading ? { reading } : {};
+        if (runs) blocks.push({ kind: "text", cells, runs, ...side });
         else
           blocks.push({
             kind: "text",
             cells,
+            ...side,
             ...paragraphStyle(boxes[i], scanned),
           });
       }

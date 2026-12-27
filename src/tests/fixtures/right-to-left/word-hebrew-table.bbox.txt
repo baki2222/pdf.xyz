@@ -1,0 +1,125 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd"><html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title></title>
+</head>
+<body>
+<doc>
+  <page width="595.320000" height="841.920000">
+    <flow>
+      <block xMin="471.816640" yMin="60.511200" xMax="535.476160" yMax="74.961600">
+        <line xMin="471.816640" yMin="60.511200" xMax="535.476160" yMax="74.961600">
+          <word xMin="471.816640" yMin="60.511200" xMax="508.130560" yMax="74.961600">תוריכש</word>
+          <word xMin="511.733440" yMin="60.511200" xMax="535.476160" yMax="74.961600">הזוח</word>
+        </line>
+      </block>
+      <block xMin="511.180000" yMin="86.331200" xMax="535.039360" yMax="100.781600">
+        <line xMin="511.180000" yMin="86.331200" xMax="535.039360" yMax="100.781600">
+          <word xMin="511.180000" yMin="86.331200" xMax="535.039360" yMax="100.781600">רצומ</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="359.710000" yMin="86.331200" xMax="384.982000" yMax="100.781600">
+        <line xMin="359.710000" yMin="86.331200" xMax="384.982000" yMax="100.781600">
+          <word xMin="359.710000" yMin="86.331200" xMax="384.982000" yMax="100.781600">תומכ</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="209.570000" yMin="86.331200" xMax="234.958640" yMax="100.781600">
+        <line xMin="209.570000" yMin="86.331200" xMax="234.958640" yMax="100.781600">
+          <word xMin="209.570000" yMin="86.331200" xMax="234.958640" yMax="100.781600">ריחמ</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="494.620000" yMin="112.131200" xMax="535.029280" yMax="126.581600">
+        <line xMin="494.620000" yMin="112.131200" xMax="535.029280" yMax="126.581600">
+          <word xMin="494.620000" yMin="112.131200" xMax="507.450400" yMax="126.581600">ץע</word>
+          <word xMin="511.053280" yMin="112.131200" xMax="535.029280" yMax="126.581600">אסיכ</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="377.830000" yMin="112.131200" xMax="385.035760" yMax="126.581600">
+        <line xMin="377.830000" yMin="112.131200" xMax="385.035760" yMax="126.581600">
+          <word xMin="377.830000" yMin="112.131200" xMax="385.035760" yMax="126.581600">4</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="202.490000" yMin="112.131200" xMax="234.892880" yMax="126.581600">
+        <line xMin="202.490000" yMin="112.131200" xMax="234.892880" yMax="126.581600">
+          <word xMin="202.490000" yMin="112.131200" xMax="234.892880" yMax="126.581600">49.90</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="481.180000" yMin="137.931200" xMax="535.015840" yMax="152.381600">
+        <line xMin="481.180000" yMin="137.931200" xMax="535.015840" yMax="152.381600">
+          <word xMin="481.180000" yMin="137.931200" xMax="502.162240" yMax="152.381600">לודג</word>
+          <word xMin="505.868800" yMin="137.931200" xMax="535.015840" yMax="152.381600">ןחלוש</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="377.830000" yMin="137.931200" xMax="385.035760" yMax="152.381600">
+        <line xMin="377.830000" yMin="137.931200" xMax="385.035760" yMax="152.381600">
+          <word xMin="377.830000" yMin="137.931200" xMax="385.035760" yMax="152.381600">1</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="195.290000" yMin="137.931200" xMax="234.892880" yMax="152.381600">
+        <line xMin="195.290000" yMin="137.931200" xMax="234.892880" yMax="152.381600">
+          <word xMin="195.290000" yMin="137.931200" xMax="234.892880" yMax="152.381600">219.00</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="446.616640" yMin="163.851200" xMax="535.064800" yMax="178.301600">
+        <line xMin="446.616640" yMin="163.851200" xMax="535.064800" yMax="178.301600">
+          <word xMin="446.616640" yMin="163.851200" xMax="472.044160" yMax="178.301600">הנבל</word>
+          <word xMin="475.660000" yMin="163.851200" xMax="500.957920" yMax="178.301600">LED</word>
+          <word xMin="504.582880" yMin="163.851200" xMax="535.064800" yMax="178.301600">תרונמ</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="377.830000" yMin="163.851200" xMax="385.035760" yMax="178.301600">
+        <line xMin="377.830000" yMin="163.851200" xMax="385.035760" yMax="178.301600">
+          <word xMin="377.830000" yMin="163.851200" xMax="385.035760" yMax="178.301600">2</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="202.490000" yMin="163.851200" xMax="234.892880" yMax="178.301600">
+        <line xMin="202.490000" yMin="163.851200" xMax="234.892880" yMax="178.301600">
+          <word xMin="202.490000" yMin="163.851200" xMax="234.892880" yMax="178.301600">25.00</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="77.784000" yMin="189.651200" xMax="535.434640" yMax="204.101600">
+        <line xMin="77.784000" yMin="189.651200" xMax="535.434640" yMax="204.101600">
+          <word xMin="77.784000" yMin="189.651200" xMax="128.410880" yMax="204.101600">INV-204.</word>
+          <word xMin="132.142880" yMin="189.651200" xMax="161.043680" yMax="204.101600">רפסמ</word>
+          <word xMin="164.646560" yMin="189.651200" xMax="215.708960" yMax="204.101600">תינובשחה</word>
+          <word xMin="219.311840" yMin="189.651200" xMax="251.556320" yMax="204.101600">דעוממ</word>
+          <word xMin="255.159200" yMin="189.651200" xMax="269.518880" yMax="204.101600">םוי</word>
+          <word xMin="273.170000" yMin="189.651200" xMax="287.575760" yMax="204.101600">30</word>
+          <word xMin="291.172880" yMin="189.651200" xMax="309.459440" yMax="204.101600">ךות</word>
+          <word xMin="313.010480" yMin="189.651200" xMax="346.226960" yMax="204.101600">םילקש</word>
+          <word xMin="349.870000" yMin="189.651200" xMax="382.399600" yMax="204.101600">1,250</word>
+          <word xMin="385.992880" yMin="189.651200" xMax="400.987600" yMax="204.101600">לש</word>
+          <word xMin="404.590480" yMin="189.651200" xMax="418.626160" yMax="204.101600">ךס</word>
+          <word xMin="422.345680" yMin="189.651200" xMax="451.129840" yMax="204.101600">םלשל</word>
+          <word xMin="454.732720" yMin="189.651200" xMax="494.766160" yMax="204.101600">המיכסמ</word>
+          <word xMin="498.369040" yMin="189.651200" xMax="535.434640" yMax="204.101600">הרבחה</word>
+        </line>
+      </block>
+    </flow>
+  </page>
+</doc>
+</body>
+</html>

@@ -1,0 +1,106 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd"><html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title></title>
+</head>
+<body>
+<doc>
+  <page width="595.919980" height="842.880000">
+    <flow>
+      <block xMin="486.843733" yMin="33.707518" xMax="562.244365" yMax="59.644040">
+        <line xMin="486.843733" yMin="33.707518" xMax="562.244365" yMax="59.644040">
+          <word xMin="486.843733" yMin="33.707518" xMax="519.416730" yMax="59.644040">ہمان</word>
+          <word xMin="524.796369" yMin="33.707518" xMax="562.244365" yMax="59.644040">ہیارک</word>
+        </line>
+      </block>
+      <block xMin="540.972634" yMin="81.550778" xMax="557.003883" yMax="97.511715">
+        <line xMin="540.972634" yMin="81.550778" xMax="557.003883" yMax="97.511715">
+          <word xMin="540.972634" yMin="81.550778" xMax="557.003883" yMax="97.511715">زیچ</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="293.179679" yMin="81.550778" xMax="319.230459" yMax="97.511715">
+        <line xMin="293.179679" yMin="81.550778" xMax="319.230459" yMax="97.511715">
+          <word xMin="293.179679" yMin="81.550778" xMax="319.230459" yMax="97.511715">دادعت</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="189.187496" yMin="81.550778" xMax="217.242182" yMax="97.511715">
+        <line xMin="189.187496" yMin="81.550778" xMax="217.242182" yMax="97.511715">
+          <word xMin="189.187496" yMin="81.550778" xMax="217.242182" yMax="97.511715">تمیق</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="483.292949" yMin="107.050777" xMax="556.998024" yMax="123.011714">
+        <line xMin="483.292949" yMin="107.050777" xMax="556.998024" yMax="123.011714">
+          <word xMin="483.292949" yMin="107.050777" xMax="510.345682" yMax="123.011714">یسرک</word>
+          <word xMin="513.632791" yMin="107.050777" xMax="529.664040" yMax="123.011714">یک</word>
+          <word xMin="532.951150" yMin="107.050777" xMax="556.998024" yMax="123.011714">یڑکل</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="312.761706" yMin="107.050777" xMax="319.230455" yMax="123.011714">
+        <line xMin="312.761706" yMin="107.050777" xMax="319.230455" yMax="123.011714">
+          <word xMin="312.761706" yMin="107.050777" xMax="319.230455" yMax="123.011714">4</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="188.765621" yMin="107.050777" xMax="217.242182" yMax="123.011714">
+        <line xMin="188.765621" yMin="107.050777" xMax="217.242182" yMax="123.011714">
+          <word xMin="188.765621" yMin="107.050777" xMax="217.242182" yMax="123.011714">49.90</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="519.644510" yMin="132.550776" xMax="557.003883" yMax="148.511713">
+        <line xMin="519.644510" yMin="132.550776" xMax="557.003883" yMax="148.511713">
+          <word xMin="519.644510" yMin="132.550776" xMax="535.681618" yMax="148.511713">زیم</word>
+          <word xMin="538.968728" yMin="132.550776" xMax="557.003883" yMax="148.511713">یڑب</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="312.761706" yMin="132.550776" xMax="319.230455" yMax="148.511713">
+        <line xMin="312.761706" yMin="132.550776" xMax="319.230455" yMax="148.511713">
+          <word xMin="312.761706" yMin="132.550776" xMax="319.230455" yMax="148.511713">1</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="197.835933" yMin="132.550776" xMax="217.242182" yMax="148.511713">
+        <line xMin="197.835933" yMin="132.550776" xMax="217.242182" yMax="148.511713">
+          <word xMin="197.835933" yMin="132.550776" xMax="217.242182" yMax="148.511713">219</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="485.203109" yMin="158.050775" xMax="556.998024" yMax="174.011711">
+        <line xMin="485.203109" yMin="158.050775" xMax="556.998024" yMax="174.011711">
+          <word xMin="485.203109" yMin="158.050775" xMax="504.240217" yMax="174.011711">بلب</word>
+          <word xMin="507.527323" yMin="158.050775" xMax="527.660134" yMax="174.011711">LED</word>
+          <word xMin="530.947243" yMin="158.050775" xMax="556.998024" yMax="174.011711">دیفس</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="312.761706" yMin="158.050775" xMax="319.230455" yMax="174.011711">
+        <line xMin="312.761706" yMin="158.050775" xMax="319.230455" yMax="174.011711">
+          <word xMin="312.761706" yMin="158.050775" xMax="319.230455" yMax="174.011711">2</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="204.304683" yMin="158.050775" xMax="217.242182" yMax="174.011711">
+        <line xMin="204.304683" yMin="158.050775" xMax="217.242182" yMax="174.011711">
+          <word xMin="204.304683" yMin="158.050775" xMax="217.242182" yMax="174.011711">25</word>
+        </line>
+      </block>
+    </flow>
+  </page>
+</doc>
+</body>
+</html>

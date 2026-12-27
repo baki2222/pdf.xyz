@@ -43,7 +43,15 @@ const CONTROLS: Readonly<Record<string, string>> = {
 };
 
 /** What a class is asked about, beside the characters the pattern itself names. */
-const ALPHABET = [..."a0 \n\t<'\"=-/.#_:A", "\u00a0", "\u0995"];
+// An Arabic letter and a vowel sign since 2026-12-27: a pattern that repeats
+// signs alone got no text at all.
+const ALPHABET = [
+  ..."a0 \n\t<'\"=-/.#_:A",
+  "\u00a0",
+  "\u0995",
+  "\u0628",
+  "\u064e",
+];
 
 /** The characters a pattern names, with the ones its escapes stand for. */
 function namedIn(source: string, flags: string): string[] {

@@ -36,7 +36,6 @@
  * in a small letter and shows no sentence's end is left as its lines.
  */
 import {
-  ENDS_SENTENCE,
   hasSentenceInside,
   lineSigns,
   startsAnew,
@@ -133,7 +132,7 @@ function placedLines(blocks: readonly FlowBlock[]): Line[] {
   return blocks.flatMap(({ lines }, block) =>
     lines.map((line, i): Line => {
       const own = signs.get(line)!;
-      const rtl = RTL.test(own.text);
+      const rtl = !line.ordered && RTL.test(own.text);
       return {
         line,
         signs: own,
@@ -350,7 +349,7 @@ function findRuns(
       a !== null &&
       (small || letters === "caseless") &&
       !startsAnew(a.signs, a.line, b.signs, b.line) &&
-      (full(a, b) || !ENDS_SENTENCE.test(a.signs.text));
+      (full(a, b) || !a.signs.ends);
     let run = next ? runs.get(a) : undefined;
     if (!run) {
       run = { lines: [], proves: false, said: false, list: false, rows: false };
@@ -362,7 +361,7 @@ function findRuns(
   for (const run of all) {
     const { lines } = run;
     const said = (run.said = lines.some((l) =>
-      hasSentenceInside(l.signs.text),
+      hasSentenceInside(l.signs.text, l.line.ordered),
     ));
     // Names beside a column of text are met once, and it runs on under them;
     // a table's cells open row after row.
@@ -383,7 +382,7 @@ function findRuns(
     // One sentence, from its capital to its end on the last line.
     if (
       startsBig(lines[0]!) &&
-      lines.every((l, i) => ENDS_SENTENCE.test(l.signs.text) === (i === pairs))
+      lines.every((l, i) => l.signs.ends === (i === pairs))
     )
       run.said = true;
     if (said) run.proves = true;
@@ -391,14 +390,14 @@ function findRuns(
       const last = lines[pairs]!;
       run.proves =
         filled >= MIN_FULL &&
-        ENDS_SENTENCE.test(last.signs.text) &&
+        last.signs.ends &&
         // "rope, / nails; and / a net."
         !lines.slice(0, -1).every((l) => /[,;]$/u.test(l.signs.text)) &&
         lines
           .slice(0, -1)
           .every(
             (l) =>
-              !ENDS_SENTENCE.test(l.signs.text) &&
+              !l.signs.ends &&
               last.end - last.start < SHORT_LAST * (l.end - l.start),
           );
     } else
@@ -439,7 +438,7 @@ function findVerse(down: readonly Line[]): ReadonlySet<Line> {
         !startsBig(b) ||
         isNarrow(a) ||
         isNarrow(b) ||
-        ENDS_SENTENCE.test(a.signs.text) ||
+        a.signs.ends ||
         !sameEdge(a, b)
       )
         break;
@@ -569,7 +568,7 @@ export function joinWideLines(
     }
     const run = runs.get(b)!;
     if (run.list) continue;
-    if (run !== runs.get(a) && ENDS_SENTENCE.test(a.signs.text)) continue;
+    if (run !== runs.get(a) && a.signs.ends) continue;
     const e = of(a);
     if (!full(a, b)) {
       e.early += 1;

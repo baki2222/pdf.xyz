@@ -238,6 +238,12 @@ const ALLOWED = new Set(
     // its own `*.test.ts`; nothing on a route, a component or a barrel
     // reaches it. (Added 2026-10-11, when this check named it on first run.)
     "src/tests/powershell-json.ts",
+    // Reads the poppler recordings and runs PDF to Word's writer on them, on
+    // production's settings (`pdf-text/native-config`). Imported by the pin
+    // tests of left-to-right pages and the script that writes the pins, never
+    // by a route, component or barrel (2026-12-27).
+    "src/tests/flow-recordings.ts",
+    "src/tests/left-to-right-pins.ts",
     // The wall-clock guard's corpus: spawns `playwright test --list` to
     // derive the e2e set. Imported by the audit and the debt writer, which
     // only `wall-clock-bounds.test.ts` imports. (Added 2026-11-21, when this

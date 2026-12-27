@@ -166,8 +166,9 @@ type Point = readonly [number, number];
 /** One visible member run of a joined {@link RunBox}: its box, text, face. */
 interface RunPart {
   box: Box;
-  /** Its characters, {@link normalText}. */
+  /** Its characters, {@link normalText}, and once asked {@link drawnLetters}. */
   text: string;
+  drawn?: string;
   /** `docxTypefaceOf` the member run: null for a symbol face. */
   typeface: string | null;
 }
@@ -175,8 +176,9 @@ interface RunPart {
 interface RunBox {
   box: Box;
   style: DocxRunStyle;
-  /** Its characters, {@link normalText}. */
+  /** Its characters, {@link normalText}, and once asked {@link drawnLetters}. */
   text: string;
+  drawn?: string;
   /** Its member runs, sorted by left edge, and the widest of them. */
   parts: RunPart[];
   widestPart: number;
@@ -189,8 +191,9 @@ interface LineBox {
   quad: readonly Point[];
   /** The style every visible run shares (a line of several is not kept). */
   style: DocxRunStyle;
-  /** Its characters, {@link normalText}. */
+  /** Its characters, {@link normalText}, and once asked {@link drawnLetters}. */
   text: string;
+  drawn?: string;
   /** The family all its visible runs share (`docxTypefaceOf`), or null. */
   typeface: string | null;
 }
@@ -202,6 +205,32 @@ interface LineBox {
  */
 export function normalText(text: string): string {
   return text.normalize("NFKC").replace(/[\s­]+/gu, "");
+}
+
+const DRAWN_ALIKE: Readonly<Record<string, string>> = {
+  ی: "ي",
+  ى: "ي",
+  ھ: "ه",
+  ہ: "ه",
+  ە: "ه",
+  ک: "ك",
+};
+
+/**
+ * The letters and digits of a word as drawn, for a page put in reading order
+ * (`../pdf-text/reading-side`). There the two readers agree on less: which way
+ * a bracket is, on which side of its letter a vowel sign stands, in what order
+ * a lam and its alef come, and which language's yeh one shape is. So signs and
+ * alefs are left out. The box has to agree all the same.
+ */
+export function drawnLetters(text: string): string {
+  return text
+    .normalize("NFKC")
+    .replace(/[^\p{L}\p{N}]|[اأإآ]/gu, "")
+    .replace(/[یىھہەک]/gu, (letter) => DRAWN_ALIKE[letter]!)
+    .replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (digit) =>
+      String(digit.charCodeAt(0) & 15),
+    );
 }
 
 /**
@@ -231,6 +260,25 @@ export function textHolds(
   return text
     .slice(Math.max(0, mid - half), Math.min(text.length, mid + half))
     .includes(key);
+}
+
+/**
+ * Whether what is drawn in `on` holds the word `key` of `piece`. A word in
+ * reading order may be drawn in several parts ("15/01/2027" in five), so there
+ * a part of the word will do.
+ */
+function drawsPiece(
+  piece: FlowPiece,
+  key: string,
+  on: { box: Box; text: string; drawn?: string },
+): boolean {
+  const at = (piece.box[0] + piece.box[2]) / 2;
+  if (!piece.drawn) return textHolds(on.text, key, at, on.box[0], on.box[2]);
+  const text = (on.drawn ??= drawnLetters(on.text));
+  return (
+    textHolds(text, key, at, on.box[0], on.box[2]) ||
+    (text.length < key.length && key.includes(text))
+  );
 }
 
 /** Whether `p` lies inside the convex outline `quad` (or on its edge). */
@@ -497,6 +545,7 @@ function oneStyle(found: readonly DocxRunStyle[]): DocxRunStyle | null {
  */
 function oneTypeface(
   found: readonly RunBox[],
+  piece: FlowPiece,
   key: string,
   box: Box,
   cx: number,
@@ -523,10 +572,7 @@ function oneTypeface(
       if (part.typeface === null) return null;
       if (face !== null && face !== part.typeface) return null;
       face = part.typeface;
-      if (
-        overlap >= MIN_COVER * width &&
-        textHolds(part.text, key, cx, part.box[0], part.box[2])
-      )
+      if (overlap >= MIN_COVER * width && drawsPiece(piece, key, part))
         held = true;
     }
     if (!held) return null;
@@ -545,14 +591,22 @@ function withTypeface(
 }
 
 function matchPiece(piece: FlowPiece, index: PageIndex): DocxRunStyle | null {
-  const key = normalText(piece.text);
-  if (!key) return null;
+  if (!normalText(piece.text)) return null;
+  const key = piece.drawn
+    ? drawnLetters(piece.drawn.text)
+    : normalText(piece.text);
   const { box } = piece;
   const cx = (box[0] + box[2]) / 2;
   const cy = (box[1] + box[3]) / 2;
   const width = Math.max(box[2] - box[0], 1e-6);
   const bucket = Math.floor(cy / BUCKET_PT);
   const found: RunBox[] = [];
+  /** What is drawn inside a word that is drawn in parts. */
+  const within: { style: DocxRunStyle }[] = [];
+  const isWithin = (on: Box) =>
+    piece.drawn !== undefined &&
+    on[0] + on[2] > 2 * box[0] &&
+    on[0] + on[2] < 2 * box[2];
   for (let b = bucket - 1; b <= bucket + 1; b++) {
     const inBucket = index.buckets.get(b);
     if (!inBucket) continue;
@@ -566,11 +620,10 @@ function matchPiece(piece: FlowPiece, index: PageIndex): DocxRunStyle | null {
       if (cy < run.box[1] || cy > run.box[3]) continue;
       const overlap =
         Math.min(box[2], run.box[2]) - Math.max(box[0], run.box[0]);
-      if (
-        overlap >= MIN_COVER * width &&
-        textHolds(run.text, key, cx, run.box[0], run.box[2])
-      )
+      if (overlap >= MIN_COVER * width && drawsPiece(piece, key, run))
         found.push(run);
+      else if (isWithin(run.box) && drawsPiece(piece, key, run))
+        within.push(run);
     }
   }
   if (found.length > 0) {
@@ -580,18 +633,24 @@ function matchPiece(piece: FlowPiece, index: PageIndex): DocxRunStyle | null {
     if (!style) return null;
     return withTypeface(
       style,
-      oneTypeface(found, key, box, cx, width),
+      oneTypeface(found, piece, key, box, cx, width),
       piece.text,
     );
   }
   const lines: LineBox[] = [];
   for (const line of index.lines.get(bucket) ?? []) {
-    if (
-      inside(line.quad, [cx, cy]) &&
-      textHolds(line.text, key, cx, line.box[0], line.box[2])
-    )
+    if (inside(line.quad, [cx, cy]) && drawsPiece(piece, key, line))
       lines.push(line);
+    else if (
+      isWithin(line.box) &&
+      cy > line.box[1] &&
+      cy < line.box[3] &&
+      drawsPiece(piece, key, line)
+    )
+      within.push(line);
   }
+  if (lines.length === 0 && within.length > 0)
+    return oneStyle(within.map((part) => part.style));
   const faces = new Set(lines.map((l) => l.typeface));
   const [face] = faces;
   return withTypeface(
