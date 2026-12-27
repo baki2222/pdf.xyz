@@ -18,6 +18,7 @@ import {
   runsOf,
   type PlainLine,
 } from "@/tests/paragraph-pages";
+import { pageOf } from "@/tests/named-letters-page";
 import { useNodeFontSource } from "@/tests/unicode-fonts";
 import { loadPdf } from "../engine";
 import { loadPdfLib } from "../pdf-lib";
@@ -729,6 +730,23 @@ describe("runs that are named", () => {
           p.drawText(text, { x: 60, y, size: 12, font });
       }),
     ).toBe("script");
+  });
+
+  it("are not offered with a shape that has no letter", async () => {
+    // In this font "x" is a shape without a letter; "z" has its own.
+    const own = Object.fromEntries([..."muli"].map((c) => [c, c]));
+    const page = (letter: string) =>
+      pageOf(
+        `BT /F 5 Tf 20 80 Td ${TEXT.map(
+          (text, i) => `(${i === 1 ? text.replace("p", letter) : text}) Tj`,
+        ).join(" 0 -6 Td ")} ET`,
+        undefined,
+        own,
+      );
+    const found = async (letter: string) =>
+      (await paragraphsOf(await page(letter)))[0]!.paragraphs.length;
+    expect(await found("z")).toBe(1);
+    expect(await found("x")).toBe(0);
   });
 
   it("are refused where a letter is drawn left of the one before", async () => {

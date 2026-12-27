@@ -959,8 +959,10 @@ export function* allLetters(page: StreamAnalysis): Generator<GlyphRef[]> {
 /** A text run as pdf.js reports it: text-space → user matrix (size included) and advance. */
 export interface RunGeometry {
   transform: Mat;
-  /** Advance along the baseline, user units. */
+  /** Advance along the baseline, user units, as pdf.js counts it. */
   width: number;
+  /** Its text as pdf.js reads it, where that is known: see {@link spelledAt}. */
+  str?: string;
 }
 
 /** Does `g`, a mark, stand where the last glyph of `letter` ends? */
@@ -1064,13 +1066,69 @@ export function inRun<G>(
   return glyphsByRun(glyphs, seenOf)(run);
 }
 
+/** The letters of a text as they are compared: no spaces, no joiners. */
+const lettersOf = (text: string) => [
+  ...text.normalize("NFKC").replace(/[\s\p{Cf}]/gu, ""),
+];
+
+/** More starts than this at one place are a pile: no program draws one so. */
+const MOST_STARTS = 60;
+
+/**
+ * Those of the glyphs from `at` on that spell `letters` in full, or null.
+ *
+ * pdf.js gives an item its text in the order it is drawn, so an item is the
+ * glyphs that follow the one it begins with, however wide it says it is. It
+ * counts nothing before the first letter with a width on a page: a first line
+ * "మా కొత్త పాఠశాలలో" from Word is 77 points there and 15 in its item.
+ *
+ * A line that runs to the left is turned round in the item, so the letters may
+ * come in any order; and a glyph without a letter counts for one, whatever
+ * pdf.js reads it as.
+ */
+function spelledAt(
+  letters: readonly string[],
+  at: number,
+  charsOf: (i: number) => readonly string[] | null,
+): number[] | null {
+  const left = new Map<string, number>();
+  for (const ch of letters) left.set(ch, (left.get(ch) ?? 0) + 1);
+  let read = 0;
+  const out: number[] = [];
+  for (let i = at; read < letters.length; i++) {
+    const chars = charsOf(i);
+    if (!chars) return null;
+    out.push(i);
+    read += chars.length;
+    if (read > letters.length) return null;
+    for (const ch of chars) {
+      if (ch === "") continue;
+      const n = left.get(ch) ?? 0;
+      if (n === 0) return null;
+      left.set(ch, n - 1);
+    }
+  }
+  return out;
+}
+
 /** {@link inRun} for many runs of one page: the glyphs are sorted once. */
 export function glyphsByRun<G>(
   glyphs: Iterable<G>,
   seenOf: (glyph: G) => SeenGlyph,
+  textOf?: (glyph: G) => string,
 ): (run: RunGeometry) => G[] {
   const all = [...glyphs];
   const seen = all.map(seenOf);
+  const chars = new Map<number, string[]>();
+  const charsOf = (i: number) => {
+    if (i >= all.length) return null;
+    let own = chars.get(i);
+    if (!own) {
+      const text = textOf!(all[i]!);
+      chars.set(i, (own = text === "" ? [""] : lettersOf(text)));
+    }
+    return own;
+  };
   const starts = byPlace(seen.map((s) => (s.goes === "alone" ? null : s.from)));
   const places = byPlace(
     seen.map((s) => (s.goes === "with the last" ? null : s)),
@@ -1089,11 +1147,23 @@ export function glyphsByRun<G>(
     if (!frame) return [];
     const length = lengthOf(run);
     const stretches = new Set<object>();
+    const begins: number[] = [];
     for (const i of starts(run, -0.2, -0.2, 0.2, 0.2)) {
       const { from, stretch } = seen[i]!;
       const p = frame(from.x, from.y);
-      if (Math.abs(p.x) <= 0.1 && Math.abs(p.y) <= 0.1) stretches.add(stretch);
+      if (!(Math.abs(p.x) <= 0.1 && Math.abs(p.y) <= 0.1)) continue;
+      stretches.add(stretch);
+      begins.push(i);
     }
+    const spelled = new Set<number>();
+    const letters = textOf && run.str ? lettersOf(run.str) : [];
+    if (letters.length > 0 && begins.length <= MOST_STARTS)
+      for (const at of begins)
+        for (const i of spelledAt(letters, at, charsOf) ?? []) spelled.add(i);
+    // A mark that ends the item before stands where this one begins.
+    const others = new Set(
+      spelled.size > 0 ? begins.filter((i) => !spelled.has(i)) : [],
+    );
     const taken: number[] = [];
     for (const i of places(run, -0.2, -0.45, length + 0.2, 1.05)) {
       const { x, y, goes, stretch } = seen[i]!;
@@ -1104,20 +1174,51 @@ export function glyphsByRun<G>(
       if (goes !== "alone")
         for (const mark of withIt.get(i) ?? []) taken.push(mark);
     }
-    return taken.sort((i, j) => i - j).map((i) => all[i]!);
+    for (const i of taken) if (!others.has(i)) spelled.add(i);
+    return [...spelled].sort((i, j) => i - j).map((i) => all[i]!);
   };
 }
+
+const runFinders = new WeakMap<
+  StreamAnalysis,
+  (run: RunGeometry) => GlyphRef[]
+>();
 
 /** The glyphs a run painted, and the marks that are drawn on its letters. */
 export function glyphsInRun(
   page: StreamAnalysis,
   run: RunGeometry,
 ): GlyphRef[] {
+  let find = runFinders.get(page);
+  if (!find) runFinders.set(page, (find = runFinder(page)));
+  return find(run);
+}
+
+function runFinder(page: StreamAnalysis): (run: RunGeometry) => GlyphRef[] {
   const all = [...allGlyphs(page)];
   const glyph = ({ show, index }: GlyphRef) => show.glyphs[index]!;
-  const own = new Set(inRun(all, run, (g) => glyph(g).seen));
-  const letters = new Set([...own].map((g) => glyph(g).seen));
-  return all.filter((g) => own.has(g) || letters.has(glyph(g).on!));
+  const byRun = glyphsByRun(
+    all,
+    (g) => glyph(g).seen,
+    (g) => glyph(g).unicode,
+  );
+  const marks = new Map<SeenGlyph, number[]>();
+  all.forEach((g, i) => {
+    const { on } = glyph(g);
+    if (!on) return;
+    const beside = marks.get(on);
+    if (beside) beside.push(i);
+    else marks.set(on, [i]);
+  });
+  const placeOf = new Map(all.map((g, i) => [g, i]));
+  return (run) => {
+    const own = new Set<number>();
+    for (const g of byRun(run)) {
+      own.add(placeOf.get(g)!);
+      for (const i of marks.get(glyph(g).seen) ?? []) own.add(i);
+    }
+    return [...own].sort((i, j) => i - j).map((i) => all[i]!);
+  };
 }
 
 /** Visible text: render modes 3 (invisible) and 7 (clip only) paint nothing. */

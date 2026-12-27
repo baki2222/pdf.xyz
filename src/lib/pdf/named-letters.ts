@@ -1,23 +1,26 @@
-import type { PDFDict, PDFDocument, PDFObject } from "pdf-lib";
+import type { PDFDocument } from "pdf-lib";
 import { loadPdf } from "./engine";
 import { loadPdfLib, type PdfLibModule } from "./pdf-lib";
-import { nameOf } from "./pdf-names";
-import {
-  isName,
-  isStr,
-  type ContentOp,
-  type PdfValue,
-} from "./editor/content-stream";
 import {
   analyzePage,
   apply,
   mul,
   type Box,
   type Mat,
-  type ShownGlyph,
   type StreamAnalysis,
-  type TextShow,
 } from "./editor/page-content";
+import {
+  baseOf,
+  calledSpaces,
+  drawnSpaces,
+  INDIC,
+  isCalledSpace,
+  level,
+  type DrawnSpaces,
+  type Glyph,
+  type OnLine,
+} from "./drawn-spaces";
+import { stretchesOf, usable, type Stretch } from "./marked-stretches";
 import { PRIVATE, SHAPED } from "./shaped-text";
 import type { TextItemLike } from "./text";
 
@@ -56,10 +59,15 @@ import type { TextItemLike } from "./text";
 /** A page's items with the named letters, and how they map to pdf.js's own. */
 export interface NamedPage {
   items: TextItemLike[];
-  /** Per item: which of pdf.js's items it is. */
+  /** Per item: which item of `drawn` it is. */
   from: number[];
-  /** pdf.js's own items, with their line ends where the lines end. */
+  /**
+   * pdf.js's own items, with their line ends where the lines end, and an item
+   * of U+0000 for each cluster that pdf.js has none for.
+   */
   drawn: TextItemLike[];
+  /** Where a letter stands that the file calls a space. */
+  unsaid: UnsaidLetter[];
   /** The clusters that got their text from the file. */
   clusters: NamedCluster[];
   /**
@@ -72,11 +80,19 @@ export interface NamedPage {
   run: number[];
 }
 
-export interface NamedCluster {
-  /** Its items, by their place in pdf.js's list. */
-  drawn: number[];
-  /** Every shape of it, in the page's space. */
+/** A letter that the file calls a space: its box, its baseline and its line. */
+export interface UnsaidLetter {
   box: Box;
+  base: Box;
+  line: OnLine;
+}
+
+/** Its box is that of every shape of it, in the page's space. */
+export interface NamedCluster extends Box {
+  /** Its items, by their place in `drawn`. */
+  drawn: number[];
+  /** The baseline of its shapes. */
+  base: Box;
   /** Its last shape has no width: its ink hangs over what follows. */
   hangs: boolean;
   /** Its name is more than one word: which part is where, nothing says. */
@@ -92,112 +108,6 @@ type MarkedItem = TextItemLike | Marker;
 
 const isMarker = (item: MarkedItem): item is Marker =>
   typeof (item as Marker).type === "string";
-
-interface Glyph {
-  show: TextShow;
-  glyph: ShownGlyph;
-}
-
-/** One mark of our own reading, and the glyphs from it to the next one. */
-interface Stretch {
-  /** Empty for the glyphs before the first mark. */
-  mark: "" | "begin" | "beginProps" | "end";
-  tag: string | null;
-  /** The text it is said to have, for this many glyphs. */
-  says: ((glyphs: number) => string | null) | null;
-  glyphs: Glyph[];
-}
-
-const DRAWS = new Set(["Tj", "TJ", "'", '"']);
-
-/**
- * No shape stands for more letters than this: the longest are whole phrases in
- * Arabic, of 18. A longer name is not read at all, so one long text that many
- * marks share costs nothing.
- */
-const MOST_LETTERS = 32;
-
-function decoded(
-  lib: PdfLibModule,
-  value: PDFObject | undefined,
-  most: number,
-): string | null {
-  if (!(value instanceof lib.PDFString || value instanceof lib.PDFHexString))
-    return null;
-  // A letter is written with at most two code units of two bytes, and a byte
-  // with at most four characters ("\012").
-  if (value.asString().length > (most + 1) * 16) return null;
-  const bytes = value.asBytes();
-  const text =
-    bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf
-      ? new TextDecoder().decode(bytes)
-      : value.decodeText();
-  return [...text].length > most ? null : text;
-}
-
-/** The /ActualText of a BDC's property list, in place or named. */
-function actualText(
-  lib: PdfLibModule,
-  list: PdfValue | undefined,
-  resources: PDFDict | undefined,
-): Stretch["says"] {
-  const { PDFDict, PDFHexString, PDFName } = lib;
-  if (isName(list)) {
-    const lists = resources?.lookup(PDFName.of("Properties"));
-    const dict =
-      lists instanceof PDFDict ? lists.lookup(nameOf(lib, list.v)) : undefined;
-    if (!(dict instanceof PDFDict)) return null;
-    const said = dict.lookup(PDFName.of("ActualText"));
-    return (glyphs) => decoded(lib, said, glyphs * MOST_LETTERS);
-  }
-  if (!list || typeof list !== "object" || Array.isArray(list)) return null;
-  const said = list.t === "dict" ? list.v.get("ActualText") : undefined;
-  if (!isStr(said)) return null;
-  return (glyphs) => {
-    let hex = "";
-    for (const b of said.bytes) hex += b.toString(16).padStart(2, "0");
-    return decoded(lib, PDFHexString.of(hex), glyphs * MOST_LETTERS);
-  };
-}
-
-/** The page's marks and glyphs in the order they are drawn, forms included. */
-function stretchesOf(lib: PdfLibModule, page: StreamAnalysis): Stretch[] {
-  const out: Stretch[] = [{ mark: "", tag: null, says: null, glyphs: [] }];
-  // As pdf.js counts: over the page and its forms together.
-  let level = 0;
-  const walk = (stream: StreamAnalysis) => {
-    const shows = new Map(stream.shows.map((s) => [s.opIndex, s]));
-    const forms = new Map(stream.forms.map((f) => [f.opIndex, f]));
-    stream.ops.forEach(({ op, args }: ContentOp, i) => {
-      if (op === "BMC" || op === "BDC") {
-        const props = op === "BDC";
-        // With an operand missing pdf.js skips the operator.
-        if (args.length < (props ? 2 : 1)) return;
-        level++;
-        const [tag, list] = args.slice(props ? -2 : -1);
-        out.push({
-          mark: props ? "beginProps" : "begin",
-          tag: isName(tag) ? tag.v : null,
-          says: props ? actualText(lib, list, stream.resources) : null,
-          glyphs: [],
-        });
-      } else if (op === "EMC") {
-        if (level === 0) return;
-        level--;
-        out.push({ mark: "end", tag: null, says: null, glyphs: [] });
-      } else if (DRAWS.has(op)) {
-        const show = shows.get(i);
-        for (const glyph of show?.glyphs ?? [])
-          out[out.length - 1]!.glyphs.push({ show: show!, glyph });
-      } else if (op === "Do") {
-        const form = forms.get(i)?.analysis;
-        if (form) walk(form);
-      }
-    });
-  };
-  walk(page);
-  return out;
-}
 
 const MARKS: Record<string, Stretch["mark"]> = {
   beginMarkedContent: "begin",
@@ -234,8 +144,6 @@ function itemsByStretch(
   }
   return at === drawn.length && out.length === stretches.length ? out : null;
 }
-
-const isSpaceGlyph = ({ glyph }: Glyph) => /^\s/u.test(glyph.unicode);
 
 /** A gap that pdf.js takes for a space, in ems (6.2.108 says 0.102). */
 const GAP = 0.1;
@@ -282,15 +190,17 @@ function spaceBefore(
   at: number,
   to: number,
   gap: number,
+  spaces: DrawnSpaces,
 ): "drawn" | "gap" | "nothing" | "unknown" {
+  const { isSpace } = spaces;
   let space = at;
-  while (space > 0 && isSpaceGlyph(all[space - 1]!)) space--;
+  while (space > 0 && isSpace(all[space - 1]!)) space--;
   const word: Glyph[] = [];
   for (let i = at - 1; i >= 0 && word.length < NEAR; i--) {
-    if (isSpaceGlyph(all[i]!)) break;
+    if (isSpace(all[i]!)) break;
     word.push(all[i]!);
   }
-  const next = all.slice(at, to).filter((g) => !isSpaceGlyph(g));
+  const next = all.slice(at, to).filter((g) => !isSpace(g));
   if (next.length === 0 || (word.length === 0 && space === at))
     return space < at ? "drawn" : "unknown";
   const { show, glyph } = next[0]!;
@@ -308,7 +218,17 @@ function spaceBefore(
       y: Math.abs(dx * b - dy * a) / along / tall,
     };
   };
-  const start = Math.min(...next.map((g) => place(g, 0).x));
+  // A sign that hangs without a width of its own begins no word: "র্ম" has its
+  // sign 0.28 em past the letter.
+  const hangs = ({ glyph }: Glyph) =>
+    spaces.indic &&
+    glyph.tx === 0 &&
+    (glyph.unicode === "" || INDIC.test(glyph.unicode));
+  const begins = next.filter((g) => !hangs(g));
+  if (space === at && begins.length === 0) return "nothing";
+  const start = Math.min(
+    ...(begins.length > 0 ? begins : next).map((g) => place(g, 0).x),
+  );
   if (space < at) {
     // Chrome draws the sign that keeps two letters apart (U+200C) as a space
     // that the next letter stands on.
@@ -317,9 +237,19 @@ function spaceBefore(
       ? "nothing"
       : "drawn";
   }
-  const ends = word.map((g) => place(g, g.glyph.tx)).filter((p) => p.y < 1);
+  const ends = word
+    .map((g) => place(g, spaces.endOf(g)))
+    .filter((p) => p.y < 1);
   if (ends.length === 0) return "unknown";
-  return start - Math.max(...ends.map((p) => p.x)) >= gap ? "gap" : "nothing";
+  const end = Math.max(...ends.map((p) => p.x));
+  // One that is drawn at another time than the letters beside it.
+  const line = spaces.onLine(next[0]!);
+  const on = (x: number) => line.from + x * em;
+  if (start > end && spaces.between(on(end), { ...line, from: on(start) }))
+    return "drawn";
+  // The "(" of "(কোন)" stands 0.108 before its word.
+  const least = word[0] && spaces.isInk(word[0]) ? Math.max(gap, NARROW) : gap;
+  return start - end >= least ? "gap" : "nothing";
 }
 
 /**
@@ -349,6 +279,7 @@ interface Piece {
   last: string;
   /** What is a space, in ems. */
   gap: number;
+  spaces: DrawnSpaces;
 }
 
 /** A string, and where in it a space stands that the page does not draw. */
@@ -362,7 +293,7 @@ interface Spaced {
  * not have.
  */
 function spacesOf(piece: Piece): { all: Spaced[]; kept: Spaced[] } {
-  const { strings, turned, all, start, cluster, gap } = piece;
+  const { strings, turned, all, start, cluster, gap, spaces } = piece;
   /** Per letter: the glyph that is named by it. */
   const owner = all
     .slice(start)
@@ -395,10 +326,11 @@ function spacesOf(piece: Piece): { all: Spaced[]; kept: Spaced[] } {
       let to = (at ?? 0) + 1;
       if (seen === 0) {
         at = start;
-        while (at < all.length && isSpaceGlyph(all[at]!)) at++;
+        while (at < all.length && spaces.isSpace(all[at]!)) at++;
         to = cluster ? all.length : at + 1;
       }
-      char.is = at === undefined ? "unknown" : spaceBefore(all, at, to, gap);
+      char.is =
+        at === undefined ? "unknown" : spaceBefore(all, at, to, gap, spaces);
     }
   }
   // In one walk: a page without marks is one piece of all its strings.
@@ -419,8 +351,7 @@ function spacesOf(piece: Piece): { all: Spaced[]; kept: Spaced[] } {
   return { all: said(() => true), kept: said((is) => is !== "nothing") };
 }
 
-function boxOver(glyphs: readonly Glyph[]): Box {
-  const boxes = glyphs.map((g) => g.glyph.box);
+function boxOver(boxes: readonly Box[]): Box {
   return {
     x0: Math.min(...boxes.map((b) => b.x0)),
     y0: Math.min(...boxes.map((b) => b.y0)),
@@ -443,7 +374,7 @@ function placeOver(item: TextItemLike, glyphs: readonly Glyph[]) {
     const p = apply(mul(glyph.tm, show.ctm), x, 0);
     return ((p.x - e) * a + (p.y - f) * b) / along;
   };
-  const inked = glyphs.filter((g) => !isSpaceGlyph(g));
+  const inked = glyphs.filter((g) => !isCalledSpace(g));
   const from = Math.min(...inked.map((g) => at(g, 0)));
   const to = Math.max(...inked.map((g) => at(g, g.glyph.tx)));
   if (!Number.isFinite(to - from)) return {};
@@ -456,15 +387,6 @@ function placeOver(item: TextItemLike, glyphs: readonly Glyph[]) {
     f + (from * b) / along,
   ];
   return { transform, width: to - from };
-}
-
-/** What a span may say in place of its shapes, or null when that is nothing. */
-function usable(says: string | null): string | null {
-  const text = (says ?? "").replace(/\s+/gu, " ");
-  // A name without a letter in it is no name: the shapes stay as unread.
-  return /[\p{L}\p{M}\p{N}]/u.test(text) && !/[\p{Cc}\ufffd]/u.test(text)
-    ? text
-    : null;
 }
 
 /** Shapes that read as plain Latin are not spoken for. */
@@ -481,18 +403,74 @@ const LEFTWARD = /[\p{Script=Hebrew}\p{Script=Arabic}]/u;
 const strOf = (item: TextItemLike) =>
   typeof item.str === "string" ? item.str : "";
 
-/** `drawn` with the letters the file names, or null when nothing changes. */
+/**
+ * What the file says a cluster is when none of its shapes has a letter in the
+ * font's own table, and that is a word of an Indian script.
+ */
+function indicName({ says, glyphs }: Stretch): string | null {
+  if (!says || !glyphs.some((g) => g.glyph.unicode === "")) return null;
+  if (!glyphs.every((g) => g.glyph.unicode === "" || isCalledSpace(g)))
+    return null;
+  const text = usable(says(glyphs.length));
+  return text !== null && INDIC.test(text) ? text : null;
+}
+
+/**
+ * pdf.js's items, and one of U+0000 for each cluster that it has none for: it
+ * leaves out a shape whose code is that of white space. The letter goes where
+ * the shape is, and not to the word before it.
+ */
+function withNameless(
+  seen: readonly TextItemLike[],
+  read: readonly number[][],
+  stretches: readonly Stretch[],
+): { drawn: TextItemLike[]; groups: number[][] } {
+  const drawn: TextItemLike[] = [];
+  const groups = read.map((group, s) => {
+    const own = group.map((i) => drawn.push(seen[i]!) - 1);
+    const { glyphs } = stretches[s]!;
+    const beside = seen[group.at(-1) ?? -1] ?? drawn.at(-1) ?? seen[0];
+    if (
+      beside &&
+      stretches[s + 1]?.mark === "end" &&
+      group.every((i) => strOf(seen[i]!).trim() === "") &&
+      indicName(stretches[s]!) !== null
+    ) {
+      const shape = glyphs.find((g) => g.glyph.unicode === "")!;
+      const transform = placeOf(shape);
+      const [a, b, c, d] = mul(shape.glyph.tm, shape.show.ctm);
+      own.push(
+        drawn.push({
+          str: "\0",
+          dir: "ltr",
+          transform,
+          width: Math.abs(shape.glyph.tx) * Math.hypot(a, b),
+          height: Math.abs(shape.show.fs) * Math.hypot(c, d),
+          // The viewer's text layer looks up a style by it.
+          fontName: beside.fontName,
+          hasEOL: false,
+        }) - 1,
+      );
+    }
+    return own;
+  });
+  return { drawn, groups };
+}
+
+/** `seen` with the letters the file names, or null when nothing changes. */
 function nameLetters(
   lib: PdfLibModule,
   analysis: StreamAnalysis,
-  drawn: readonly TextItemLike[],
+  seen: readonly TextItemLike[],
   marked: readonly MarkedItem[],
 ): NamedPage | null {
   const stretches = stretchesOf(lib, analysis);
-  const groups = itemsByStretch(marked, drawn, stretches);
-  if (!groups) return null;
+  const read = itemsByStretch(marked, seen, stretches);
+  if (!read) return null;
 
-  const lined = withLineEnds(drawn, groups, stretches);
+  const { drawn, groups } = withNameless(seen, read, stretches);
+  const spaces = drawnSpaces(stretches.flatMap((s) => s.glyphs));
+  const lined = withLineEnds(drawn, groups, stretches, spaces);
   const out = lined.map((item) => ({ ...item }));
   /** Per stretch: its text by name, when it is a cluster that has one. */
   const names = stretches.map(({ says, glyphs }, s) => {
@@ -502,6 +480,8 @@ function nameLetters(
     const visible = groups[s]!.filter((i) => lined[i]!.str.trim() !== "");
     // One text cannot be given to two lines.
     if (visible.slice(0, -1).some((i) => lined[i]!.hasEOL)) return null;
+    const nameless = indicName(stretches[s]!);
+    if (nameless !== null) return nameless;
     const shapes = visible.map((i) => lined[i]!.str).join("");
     if (PLAIN.test(shapes) || shapes.includes("\n")) return null;
     const text = usable(says(glyphs.length));
@@ -523,7 +503,7 @@ function nameLetters(
     const group = groups[s]!;
     const visible = group.filter((i) => out[i]!.str.trim() !== "");
     const text = names[s]!;
-    const spaces = spacesOf({
+    const said = spacesOf({
       strings: group.map((i) => out[i]!.str),
       turned: group.map((i) => drawn[i]!.dir === "rtl"),
       all,
@@ -531,11 +511,12 @@ function nameLetters(
       cluster: text !== null,
       last,
       gap,
+      spaces,
     });
     group.forEach((i, k) => {
-      out[i]!.str = spaces.kept[k]!.str;
-      guessed.items[i] = spaces.kept[k]!.guessed;
-      guessed.drawn[i] = spaces.all[k]!.guessed;
+      out[i]!.str = said.kept[k]!.str;
+      guessed.items[i] = said.kept[k]!.guessed;
+      guessed.drawn[i] = said.all[k]!.guessed;
     });
     if (text !== null) {
       const first = visible[0]!;
@@ -559,11 +540,12 @@ function nameLetters(
         // pdf.js has none for a mark or for a shape without a letter.
         ...(leftward ? { dir: "rtl" } : {}),
       });
-      const inked = glyphs.filter((g) => !isSpaceGlyph(g));
+      const inked = glyphs.filter((g) => !isCalledSpace(g));
       clusters.push({
         drawn: visible,
-        box: boxOver(inked),
-        hangs: inked[inked.length - 1]?.glyph.tx === 0,
+        ...boxOver(inked.map((g) => g.glyph.box)),
+        base: boxOver(inked.map((g) => baseOf(g.show, g.glyph))),
+        hangs: inked.at(-1)?.glyph.tx === 0,
         ...(/\s/u.test(word) ? { wide: true as const } : {}),
       });
     }
@@ -574,7 +556,24 @@ function nameLetters(
   const same = (i: number) =>
     out[i]!.str === strOf(drawn[i]!) &&
     out[i]!.hasEOL === (drawn[i]!.hasEOL === true);
+  // They keep their room: between two letters of a word it is no gap.
+  const letters = calledSpaces(
+    stretches.flatMap((s) => s.glyphs),
+    spaces,
+  );
+  const unsaid = stretches.flatMap(({ glyphs }, s) =>
+    names[s] === null
+      ? glyphs
+          .filter((g) => letters.has(g.glyph))
+          .map((g) => ({
+            box: g.glyph.box,
+            base: baseOf(g.show, g.glyph),
+            line: spaces.onLine(g),
+          }))
+      : [],
+  );
   const changed =
+    unsaid.length > 0 ||
     from.some((i, k) => i !== k) ||
     out.some((_, i) => !same(i) || guessed.items[i]!.length > 0);
   return changed
@@ -582,6 +581,7 @@ function nameLetters(
         items: from.map((i) => (same(i) ? drawn[i]! : out[i]!)),
         from,
         drawn: lined,
+        unsaid,
         clusters,
         guessed: { ...guessed, items: from.map((i) => guessed.items[i]!) },
         run,
@@ -620,6 +620,7 @@ function withLineEnds(
   drawn: readonly TextItemLike[],
   groups: readonly number[][],
   stretches: readonly Stretch[],
+  spaces: DrawnSpaces,
 ): (TextItemLike & { str: string; hasEOL: boolean })[] {
   const out = drawn.map((item) => ({
     ...item,
@@ -634,12 +635,27 @@ function withLineEnds(
   const places = new Map<number, { first: Mat; end: Mat }>();
   /** The items that go on over a line's end. */
   const broken = new Set<number>();
+  const missed = missedSpaces(stretches, spaces);
+  /** The last character before the one that is looked at. */
+  let last = "";
   groups.forEach((group, s) => {
+    const own = group.map((i) => out[i]!.str).join("");
+    const head = group.find((i) => out[i]!.str.trim() !== "");
+    if (
+      head !== undefined &&
+      drawn[head]!.dir !== "rtl" &&
+      !/^\s/u.test(own) &&
+      missed.before(s, last)
+    )
+      out[head]!.str = ` ${out[head]!.str}`;
+
     const owner = stretches[s]!.glyphs.flatMap((g) =>
       lettersOf(g.glyph.unicode || "\0").map(() => g),
     );
-    const whole = group.map((i) => out[i]!.str).join("");
-    if (owner.length !== lettersOf(whole).length) return;
+    if (owner.length !== lettersOf(own).length) {
+      last = [...own].at(-1) ?? last;
+      return;
+    }
     let seen = 0;
     for (const i of group) {
       let before: Glyph | undefined;
@@ -647,17 +663,24 @@ function withLineEnds(
       for (const ch of out[i]!.str) {
         const g = ch.trim() ? owner[seen] : undefined;
         seen += lettersOf(ch).length;
-        if (g && before && drawn[i]!.dir !== "rtl")
-          if (between(placeOf(before), placeOf(g)).y >= 1) {
+        if (g && drawn[i]!.dir !== "rtl") {
+          if (before && between(placeOf(before), placeOf(g)).y >= 1) {
             str = `${str.trimEnd()}\n`;
             broken.add(i);
-          }
+          } else if (
+            g !== before &&
+            seen > lettersOf(ch).length &&
+            missed.inside(g, last)
+          )
+            str += " ";
+        }
         if (g)
           places.set(i, {
             first: places.get(i)?.first ?? placeOf(g),
             end: placeOf(g, g.glyph.tx),
           });
         before = g ?? before;
+        last = ch;
         str += ch;
       }
       out[i]!.str = str;
@@ -705,6 +728,53 @@ function withLineEnds(
     if (!above.some((item) => item.hasEOL)) above[0]!.hasEOL = true;
   }
   return out;
+}
+
+/**
+ * Where two letters of the page have a space between them that pdf.js has not,
+ * because it is drawn at another time than they are.
+ */
+function missedSpaces(stretches: readonly Stretch[], spaces: DrawnSpaces) {
+  const letters: Glyph[] = [];
+  const index = new Map<Glyph, number>();
+  const start = stretches.map(({ glyphs }) => {
+    const first = letters.length;
+    for (const g of glyphs)
+      if (!isCalledSpace(g)) index.set(g, letters.push(g) - 1);
+    return first;
+  });
+  const isBefore = (g: Glyph, k: number, last: string) => {
+    if (!spaces.indic || last.trim() === "") return false;
+    const at = spaces.onLine(g);
+    const ends = letters
+      .slice(Math.max(0, k - NEAR), k)
+      .map(spaces.onLine)
+      .filter((p) => level(p, at))
+      .map((p) => p.to);
+    if (ends.length === 0) return false;
+    const end = Math.max(...ends);
+    return at.from - end >= GAP * at.em && spaces.between(end, at);
+  };
+  return {
+    /** Before the first letter of stretch `s`. */
+    before(s: number, last: string) {
+      const k = start[s]!;
+      const mine = letters.slice(
+        k,
+        Math.min(k + NEAR, start[s + 1] ?? Infinity),
+      );
+      if (mine.length === 0) return false;
+      // A sign may be drawn before the letter that it stands after.
+      const line = spaces.onLine(mine[0]!);
+      const first = mine.reduce((a, b) => {
+        const place = spaces.onLine(b);
+        return level(place, line) && place.from < spaces.onLine(a).from ? b : a;
+      });
+      return isBefore(first, k, last);
+    },
+    /** Between two characters of one stretch, `ch` being `g`. */
+    inside: (g: Glyph, last: string) => isBefore(g, index.get(g) ?? 0, last),
+  };
 }
 
 /** What stands between the letters of the first piece and those of the next. */

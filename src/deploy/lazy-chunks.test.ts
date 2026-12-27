@@ -2029,8 +2029,10 @@ const LANE_W2_FETCH_GZ_KB = {
   "Header & Footer's reading of the page's text": {
     marker: PAGE_TEXT_BOXES_CHUNK,
     page: "tools/header-footer.html",
-    // 740 B (0.723 KB), one chunk (4783); pdf.js is the pdfjs entry's business
-    kb: 0.76,
+    // 740 B (0.723 KB), one chunk (4783); pdf.js is the pdfjs entry's business.
+    // 2026-12-27: 1,021 B (0.997 KB). On a page with vowel signs it also asks
+    // the page's content where each letter is; pdf.js's items are too short.
+    kb: 1.05,
   },
   "Overlay PDF's placement preview": {
     marker: OVERLAY_PREVIEW_CHUNK,

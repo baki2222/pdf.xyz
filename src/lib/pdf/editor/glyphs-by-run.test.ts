@@ -133,4 +133,55 @@ describe("glyphsByRun", () => {
     }
     expect(looks).toBeLessThan(count * 10);
   });
+
+  describe("with the text of the run", () => {
+    // Two letters of half an em from each start, and a mark that ends them.
+    const word = (e: number): (SeenGlyph & { text: string })[] => {
+      const stretch = {};
+      return [..."abc"].map((text, i) => ({
+        x: e + i * 5 + 2,
+        y: 3,
+        from: { x: e + i * 5, y: 0 },
+        goes: "by place" as const,
+        stretch,
+        text,
+      }));
+    };
+    const texts = (own: { text: string }[]) => own.map((g) => g.text).join("");
+    const run = (str: string): RunGeometry => ({
+      transform: [10, 0, 0, 10, 0, 0],
+      width: 4,
+      str,
+    });
+
+    it("takes all its letters, however short pdf.js says it is", () => {
+      const of = glyphsByRun(
+        word(0),
+        (g) => g,
+        (g) => g.text,
+      );
+      expect(texts(of(run("abc")))).toBe("abc");
+      expect(texts(of(run("ab")))).toBe("ab");
+      // Turned round, as pdf.js gives a line that runs to the left.
+      expect(texts(of(run("cba")))).toBe("abc");
+      // Not its letters: only what its width holds.
+      expect(texts(of(run("abd")))).toBe("a");
+      expect(texts(of({ ...run("abc"), str: undefined }))).toBe("a");
+    });
+
+    it("does not spell out a pile of copies", () => {
+      const pile = Array.from({ length: 400 }, () => word(0)).flat();
+      let read = 0;
+      const of = glyphsByRun(
+        pile,
+        (g) => g,
+        (g) => {
+          read++;
+          return g.text;
+        },
+      );
+      for (let i = 0; i < 400; i++) expect(of(run("abc"))).toHaveLength(400);
+      expect(read).toBe(0);
+    });
+  });
 });
