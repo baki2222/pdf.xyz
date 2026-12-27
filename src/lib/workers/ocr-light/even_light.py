@@ -30,7 +30,7 @@ shown, so that is judged on the page with its shadow.
 
 ANY error gives the page back as it came: this step may help a page, never
 fail a job. That it works at all is proved when the worker starts
-(`light-capability.ts`).
+(`light-capability.ts`, `ocrUnevenLight` in the heartbeat).
 
 Python 3.9 or later and Pillow 9.4 to 12 (the worker image has 3.11 and 9.4);
 nothing else, no numpy.
