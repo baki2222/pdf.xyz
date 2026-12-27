@@ -90,6 +90,8 @@ const MAY_BE_SLOW: Readonly<Record<string, [count: number, why: string]>> = {
   "src/lib/workers/pdf-office-export/docx-read.ts": [10, OWN_FILE],
   "src/lib/workers/pdf-office-export/page-scan.ts": [1, CHILD],
   "src/lib/workers/pdf-office-export/pptx-inspect.ts": [3, OWN_FILE],
+  // A slide this worker made of its own probe pages.
+  "src/lib/workers/pdf-text/whole-words-capability.ts": [1, OWN_FILE],
   "src/lib/workers/pdf-text/parse.ts": [
     3,
     "reads pdftotext's XHTML: poppler closes every tag it opens, and writes a document's own `<` as `&lt;`",

@@ -403,8 +403,9 @@ export const PROVED_CAPABILITIES = defineProvers({
     prove: (env) => provesTablesRightToLeft(isolatedTableExtractDeps(env)),
     parse: bool,
   },
-  // 2026-12-27: a small Bengali page through PDF to Word and PDF to Excel, its
-  // words whole by both ways this image's poppler is asked.
+  // 2026-12-27: a small Bengali page through PDF to Word, PDF to Excel and PDF
+  // to PowerPoint, its words whole by both ways this image's poppler is asked
+  // and by the page reader; and a letter at the code 32 on a slide.
   indicWords: {
     prove: (env) => provesIndicWords(isolatedPdfOfficeExportDeps(env)),
     parse: bool,

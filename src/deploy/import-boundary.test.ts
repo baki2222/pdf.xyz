@@ -85,6 +85,8 @@ const ALLOWED = new Set(
     // Poppler's recorded answers through the worker's own deps, for tests of
     // Extract Tables and PDF to Excel; nothing in it starts a process.
     "src/tests/left-to-right-table-pins.ts",
+    // The Office tools on pages in Indian scripts (2026-12-27).
+    "src/tests/indic-office.ts",
     // The `pdftotext` subprocess runner and every deps builder that wires it.
     // The web path must keep using the pdfjs extractors in `@/lib/pdf/*`; these
     // are reached only through `daemon/runtime` and the lazy local-dev adapter.

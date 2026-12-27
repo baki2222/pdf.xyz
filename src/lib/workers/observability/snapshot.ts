@@ -656,9 +656,9 @@ const WORKER_CAPABILITY_PROMISES: Record<
   indicWords: {
     label: "whole words in Indian scripts",
     promise:
-      // 2026-12-27. No page promises it yet; an image that reads false here
-      // cuts such words in two with a space.
-      "PDF to Word, PDF to Excel and Extract Tables keep words in Bengali, Hindi, Tamil and other Indian scripts whole",
+      // 2026-12-27. The pages of all four tools say it of six languages; an
+      // image that reads false here cuts such words in two with a space.
+      "PDF to Word, PDF to Excel, PDF to PowerPoint and Extract Tables keep words in Bengali, Hindi, Tamil and other Indian scripts whole",
     proves: provenByFlag,
   },
   isolatedReading: {

@@ -38,9 +38,17 @@ describe("the in-image words in Indian scripts proof", () => {
     expect(target).toBeDefined();
     const code = withoutComments(read(target!));
     expect(code).toMatch(
-      /const proven = await provesIndicWords\(pdfOfficeExportDeps\(process\.env\)\);/,
+      /const deps = pdfOfficeExportDeps\(process\.env\);\s+const proven = await provesIndicWords\(deps\);/,
     );
-    for (const check of ["proven", "same", "left", "leftInLayout", "good"])
+    for (const check of [
+      "proven",
+      "same",
+      "left",
+      "leftInLayout",
+      "lost",
+      "gone",
+      "good",
+    ])
       expect(code, check).toMatch(
         new RegExp(`ok &&=[^;]*(?<![\\w.])${check}\\b[^;]*;`),
       );

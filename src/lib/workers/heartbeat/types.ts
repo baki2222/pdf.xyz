@@ -865,11 +865,13 @@ export interface HeartbeatCapabilities {
   /**
    * This image gives words in Bengali, Hindi, Tamil and the other Indian
    * scripts whole in Word, Excel and CSV files (2026-12-27,
-   * `pdf-text/whole-words.ts`). An older image cuts many of them in two with a
-   * space. PROVEN AT START-UP (`pdf-text/whole-words-capability.ts`,
-   * `provesIndicWords`): one small Bengali page through PDF to Word and PDF to
-   * Excel in the executor's order on `isolatedPdfOfficeExportDeps(env)`. The
-   * absence parses as `false`.
+   * `pdf-text/whole-words.ts`) and on slides
+   * (`pdf-office-export/scan-words.ts`). An older image cuts many of them in
+   * two with a space. PROVEN AT START-UP (`pdf-text/whole-words-capability.ts`,
+   * `provesIndicWords`): one small Bengali page through PDF to Word, PDF to
+   * Excel and PDF to PowerPoint in the executor's order on
+   * `isolatedPdfOfficeExportDeps(env)`, and a page whose font has a letter at
+   * the code 32 through PDF to PowerPoint. The absence parses as `false`.
    */
   readonly indicWords: boolean;
   /**

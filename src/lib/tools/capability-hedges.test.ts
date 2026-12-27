@@ -916,11 +916,12 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     catalogueCopy: true,
   },
   indicWords: {
-    // Added 2026-12-27 with the key. FALSE: the pages of the three tools say
-    // nothing of it yet. A sentence that does belongs to this subject.
+    // Added 2026-12-27 with the key: the sentence of `indic-words-copy.ts`
+    // on the four tools' pages. TRUE: stated with no hedge (the publish
+    // workflow ships the worker image with the page).
     subject:
-      /\b(?:Bengali|Hindi|Tamil|Indian)\b[^.?!]{0,80}\bwords?\b[^.?!]{0,40}\b(?:Excel|Word file|spreadsheet|CSV)\b/i,
-    catalogueCopy: false,
+      /\bMalayalam from Word, Chrome and LibreOffice come through as words\b/i,
+    catalogueCopy: true,
   },
 };
 

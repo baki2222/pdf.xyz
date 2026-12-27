@@ -4,11 +4,17 @@
  * poppler's recorded answers to eleven pages; here it answers itself:
  *
  *  1. `provesIndicWords` on the worker's own deps, the heartbeat's
- *     `indicWords`: a small Bengali page through PDF to Word and PDF to Excel;
+ *     `indicWords`: a small Bengali page through PDF to Word, PDF to Excel and
+ *     PDF to PowerPoint, and a page with a letter at the code 32 to slides;
  *  2. every recorded page (`src/tests/fixtures/cut-words`): poppler still gives
  *     the words that were recorded, in both of its ways, and no more of the
  *     typed words are cut after the rule than the suite allows;
- *  3. every PDF among the test files, and of the folders named as arguments:
+ *  3. the pages in the six languages that the tools' pages name, from Word,
+ *     Chrome and LibreOffice (`src/tests/fixtures/indic-lines`): each through
+ *     PDF to Word, PDF to Excel and PDF to PowerPoint, and how many of its typed
+ *     words are not in the file. A slide has them all; of the other two no page
+ *     may lose more than one word in five, nor all together one in twenty;
+ *  4. every PDF among the test files, and of the folders named as arguments:
  *     without a letter of an Indian script the answer is the same bytes; with
  *     one, the page has the letters it had. How many words became how many is
  *     printed for each that changed, with the time the rule took.
@@ -30,6 +36,7 @@ import {
 } from "@/lib/workers/pdf-text/native";
 import { resolveNativePdfTextConfig } from "@/lib/workers/pdf-text/native-config";
 import { wholeWords } from "@/lib/workers/pdf-text/whole-words";
+import { NAMED_PAGES, wordsLost, type OfficeTool } from "@/tests/indic-office";
 import { provesIndicWords } from "@/lib/workers/pdf-text/whole-words-capability";
 import { joinLayoutPages } from "@/lib/workers/pdf-text/whole-words-layout";
 import {
@@ -74,7 +81,8 @@ async function main(): Promise<number> {
     });
   let ok = true;
 
-  const proven = await provesIndicWords(pdfOfficeExportDeps(process.env));
+  const deps = pdfOfficeExportDeps(process.env);
+  const proven = await provesIndicWords(deps);
   console.log(`provesIndicWords: ${proven}`);
   ok &&= proven;
 
@@ -100,6 +108,27 @@ async function main(): Promise<number> {
       leftInLayout <= (STILL_CUT_IN_LAYOUT[page.name] ?? 0);
   }
   ok &&= pages.length > 0;
+
+  for (const [tool, most] of [
+    ["pdf-to-word", 0.2],
+    ["pdf-to-excel", 0.2],
+    ["pdf-to-powerpoint", 0],
+  ] as [OfficeTool, number][]) {
+    let all = 0;
+    let gone = 0;
+    for (const name of NAMED_PAGES) {
+      const { typed, lost } = await wordsLost(tool, name, deps);
+      all += typed.length;
+      gone += lost.length;
+      if (lost.length > 0)
+        console.log(
+          `  ${tool} of ${name}: ${lost.length} of ${typed.length} cut`,
+        );
+      ok &&= lost.length <= most * typed.length;
+    }
+    console.log(`${tool}: ${gone} of ${all} typed words cut`);
+    ok &&= all > 1_000 && gone <= all / 20;
+  }
 
   let read = 0;
   let refused = 0;
