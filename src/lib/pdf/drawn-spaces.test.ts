@@ -54,6 +54,10 @@ describe("the words of a page as they were typed", () => {
     "word-brackets": 0,
     "word-table-hindi": 0,
     "word-table-sinhala": 0,
+    "chrome-table-hindi": 0,
+    "chrome-table-telugu": 0,
+    "chrome-table-kannada": 0,
+    "chrome-table-sinhala": 0,
   };
   it.each(INDIC_FILES)("%s", async (name) => {
     const { text } = await extractPdfText(indicFile(name), legacy);

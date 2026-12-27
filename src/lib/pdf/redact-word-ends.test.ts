@@ -1,6 +1,11 @@
 // @native-canvas
 import { describe, expect, it } from "vitest";
-import { INDIC_LINES, indicFile, type IndicFile } from "@/tests/indic-lines";
+import {
+  cellsOf,
+  INDIC_LINES,
+  indicFile,
+  type IndicFile,
+} from "@/tests/indic-lines";
 import { draw, dark, SCALE, wordsOn, type Rect } from "@/tests/ink-words";
 import { moved, rewritten } from "@/tests/named-letters-page";
 import { legacyReader, removeFound } from "@/tests/redact-page";
@@ -127,4 +132,65 @@ describe("a word that is taken out of a leaning line", () => {
     for (const word of ["పేరు", "వయస్సు", "ముప్పై"])
       expect(text).toContain(word);
   }, 60_000);
+});
+
+/**
+ * What fills the gaps between the boxes of such a word is upright, as every
+ * box is, and has corners over the words beside it. It is only painted.
+ */
+describe("a word that is taken out of a line that leans by 30 or 45 degrees", () => {
+  const lettersLeft = async (bytes: Uint8Array, word: string) => {
+    const index = await readRedactText(bytes, legacyReader);
+    const { matches } = findTextMatches(index, word, EXACT);
+    expect(matches, word).toHaveLength(1);
+    return (await cellsOf((await removeFound(bytes, matches)).bytes)).length;
+  };
+
+  it.each<[IndicFile, number, string]>([
+    ["chrome-noto", 30, "স্বাস্থ্য"],
+    ["chrome-noto", 30, "ব্রহ্মাণ্ড"],
+    ["chrome-noto", 45, "স্বাস্থ্য"],
+    ["chrome-table-kannada", 30, "ಮೈಸೂರು"],
+  ])(
+    "%s, %d degrees: without %s as many letters are left as on a level line",
+    async (name, degrees, word) => {
+      const plain = indicFile(name);
+      const angle = (degrees * Math.PI) / 180;
+      const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+      const steep = await moved(
+        plain,
+        [cos, sin, -sin, cos, 842 * sin, 0],
+        [1500, 1500],
+      );
+      const level = await lettersLeft(plain, word);
+      expect(level).toBeLessThan((await cellsOf(plain)).length);
+      expect(await lettersLeft(steep, word)).toBe(level);
+    },
+    60_000,
+  );
+});
+
+it("a search does not go over every letter of the page for each match", async () => {
+  const index = await readRedactText(
+    indicFile("chrome-telugu-names"),
+    legacyReader,
+  );
+  const page = index.pages[0]!;
+  let looks = 0;
+  const runs = page.runs.map(
+    (run) =>
+      new Proxy(run, {
+        get(target, key, self) {
+          if (key === "charBoxes") looks++;
+          return Reflect.get(target, key, self) as unknown;
+        },
+      }),
+  );
+  const watched = { ...index, pages: [{ ...page, runs }] };
+  const { matches } = findTextMatches(watched, "రు", EXACT);
+  expect(runs.length).toBeGreaterThan(50);
+  expect(matches.length).toBeGreaterThan(3);
+  // Once for the page, and a few times for each match.
+  expect(looks).toBeGreaterThanOrEqual(runs.length);
+  expect(looks).toBeLessThan(runs.length + matches.length * 12);
 });

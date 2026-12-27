@@ -1176,6 +1176,41 @@ function closeGaps(
   lengthen(last, way, room * em);
 }
 
+const lettersByWay = new WeakMap<PageIndex, Map<string, OnLine[]>>();
+
+/**
+ * Every letter of a page along a line that goes the way of `transform`, the
+ * lowest line first. Kept for the page: a search looks at them for each match,
+ * and a dense page has 15,000.
+ */
+function lettersAlong(page: PageIndex, transform: Mat): OnLine[] {
+  let ways = lettersByWay.get(page);
+  if (!ways) lettersByWay.set(page, (ways = new Map()));
+  const long = Math.hypot(transform[0], transform[1]) || 1;
+  const way = `${transform[0] / long} ${transform[1] / long}`;
+  let letters = ways.get(way);
+  if (!letters) {
+    letters = page.runs
+      .flatMap(({ charBoxes }) => charBoxes ?? [])
+      .flatMap((cell) => (cell ? [lineAlong(transform, cell.base)] : []))
+      .sort((a, b) => a.off - b.off);
+    ways.set(way, letters);
+  }
+  return letters;
+}
+
+/** The first of `letters` that is above `off`. */
+function firstFrom(letters: readonly OnLine[], off: number): number {
+  let low = 0;
+  let high = letters.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (letters[middle]!.off > off) high = middle;
+    else low = middle + 1;
+  }
+  return low;
+}
+
 /**
  * How far the ink of a word that ends with character `i` may hang over the end
  * of its last piece, in ems: up to the next letter, and not at all when every
@@ -1204,13 +1239,12 @@ function roomAfter(page: PageIndex, i: number, pieces: readonly Piece[]) {
   // A little before the next letter, where its own ink may begin.
   const hair = em / 25;
   let room = HANG * em;
-  for (const { charBoxes } of page.runs)
-    for (const next of charBoxes ?? []) {
-      if (!next) continue;
-      const { from, to, off } = lineAlong(run.transform, next.base);
-      if (Math.abs(off - own.off) < em / 2 && to > own.to + hair)
-        room = Math.min(room, from - own.to - hair);
-    }
+  const letters = lettersAlong(page, run.transform);
+  let k = firstFrom(letters, own.off - em / 2);
+  for (; k < letters.length && letters[k]!.off < own.off + em / 2; k++) {
+    const { from, to } = letters[k]!;
+    if (to > own.to + hair) room = Math.min(room, from - own.to - hair);
+  }
   return Math.max(0, own.to + room - covered) / em;
 }
 
@@ -1235,6 +1269,12 @@ function slantedGaps(page: PageIndex, pieces: readonly Piece[]): Box[] {
     ].map((box) => withSigns(page, run, box));
   });
 }
+
+/**
+ * What a box takes out that is only painted: nothing. The upright box around a
+ * piece of a line that leans by 30 degrees has letters of the next words in it.
+ */
+const NO_LETTER: Box = { x0: 1, y0: 1, x1: 0, y1: 0 };
 
 /** Scripts whose words end on the left. */
 const LEFTWARD = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/u;
@@ -1413,7 +1453,7 @@ function rectsFor(
       roomAfter(page, end - 1, [...pieces, ...more]),
       loose ? Infinity : SPREAD,
     );
-    for (const box of slantedGaps(page, pieces)) add({ box, run }, undefined);
+    for (const box of slantedGaps(page, pieces)) add({ box, run }, NO_LETTER);
   }
   return { rects, wide };
 }

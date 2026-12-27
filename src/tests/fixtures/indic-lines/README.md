@@ -35,6 +35,8 @@ What they are for:
   blank glyph with its name and a second one, called a space, with its shape.
 - `word-table-*` are tables. In the Hindi one pdf.js reads the gap between two
   columns after the first letter of the next cell.
+- `chrome-table-*` hold a table and two lines of prose. Chrome draws every
+  cluster of letters by itself, so a word is up to four pieces of text.
 - `*-south` hold one line each in Telugu, Kannada, Malayalam, Gujarati and
   Punjabi. With them there is a file for every program and language that the
   pages name (`src/lib/tools/joined-scripts-copy.test.ts`).
