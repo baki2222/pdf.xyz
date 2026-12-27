@@ -341,6 +341,45 @@ describe("the changes view survives a re-compare with fewer changes", () => {
   });
 });
 
+describe("the side a line starts from", () => {
+  const sides = (left: string[], right: string[]) => {
+    render(
+      <CompareChanges
+        result={compareExtractedPdfText(
+          doc("a.pdf", [left]),
+          doc("b.pdf", [right]),
+        )}
+        options={{}}
+        onOptions={() => {}}
+      />,
+    );
+    const table = document.querySelector("tr[data-kind]")!.closest("table")!;
+    return [
+      table.getAttribute("dir"),
+      ...[...table.querySelectorAll("tr[data-kind] td:last-child")].map(
+        (cell) => cell.getAttribute("dir"),
+      ),
+    ];
+  };
+
+  it("is the right for a list in Hebrew, and its English line starts at the left", () => {
+    expect(
+      sides(
+        ["דמי השכירות 36,000 שקלים", "Bank transfer 10"],
+        ["דמי השכירות 42,000 שקלים", "Bank transfer 12"],
+      ),
+    ).toEqual(["rtl", null, "ltr", null, "ltr"]);
+  });
+
+  it("is said nowhere for a list in English", () => {
+    expect(sides(["The rent is 36,000"], ["The rent is 42,000"])).toEqual([
+      null,
+      null,
+      null,
+    ]);
+  });
+});
+
 describe("the word marks are spoken, not only seen", () => {
   it("each marked run is wrapped in words a screen reader says", () => {
     const left = [["Alpha clause 5 stands as agreed now"]];

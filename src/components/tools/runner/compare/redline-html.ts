@@ -41,19 +41,17 @@ import {
  *   this file and would add any utility-shaped word to the site's
  *   stylesheet, which sits at its 15.0 KB ceiling.
  *
- * HUNKS ARE NOT CAPPED, as the .txt is not. MEASURED 2026-11-15, 80-char
+ * HUNKS ARE NOT CAPPED, as the .txt is not. MEASURED 2026-12-28, 80-char
  * lines, this module against the .txt from the same result: the page is
- * 1.7 times the .txt for small edits and 2.85 times for whole-line ones.
- * The runner test's "too large" boundary (4,999 lines each, all different,
- * just under `MAX_DIFF_CELLS`): 0.64 MB of .txt, 1.84 MB of HTML. The view
- * test's 10,000 edits on every other line: 3.76 MB -> 6.35 MB, built in
- * 36 ms. But `MAX_DIFF_CELLS` bounds the work between two unchanged lines,
- * not the output: 50,000 such edits (two 100,000-line PDFs) read 18.9 MB of
- * .txt and 31.8 MB of HTML, built in 167 ms. So the plan's 20 MB line IS
- * crossable, and only by a comparison whose .txt is already about 12 MB. A
- * hunk cap would not bound it either (those edits are ONE hunk); the page
- * stays uncapped so it can never disagree with the .txt, and the figure is
- * flagged to the owner in the PR.
+ * 2.3 times the .txt for a word changed in a line (2.0 until that day; such a
+ * line is in the page twice now, once to see and once to hear) and 2.4 times
+ * for whole-line changes. 10,000 edits on every other line: 3.42 MB -> 7.93 MB,
+ * built in 43 ms. But `MAX_DIFF_CELLS` bounds the work between two unchanged
+ * lines, not the output: 50,000 such edits (two 100,000-line PDFs) read
+ * 17.1 MB of .txt and 39.7 MB of HTML, built in 244 ms. So the plan's 20 MB
+ * line IS crossable, and only by a comparison whose .txt is already about
+ * 9 MB. A hunk cap would not bound it either (those edits are ONE hunk); the
+ * page stays uncapped so it can never disagree with the .txt.
  */
 
 /**

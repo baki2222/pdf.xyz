@@ -391,12 +391,16 @@ test.describe("the marks on the pages", () => {
     ["English, letter by letter", () => [lettersApart(0), lettersApart(1)]],
   ] as const;
   for (const [name, files] of FILES)
-    for (const scheme of ["light", "dark"] as const)
+    for (const scheme of ["light", "dark", "forced colours"] as const)
       test(`${name}: every word is as dark as before, and no ring is on it (${scheme})`, async ({
         page,
       }) => {
         test.setTimeout(120_000);
-        await page.emulateMedia({ colorScheme: scheme });
+        await page.emulateMedia(
+          scheme === "forced colours"
+            ? { forcedColors: "active" }
+            : { colorScheme: scheme },
+        );
         await page.setViewportSize({ width: 1280, height: 1000 });
         const [a, b] = await Promise.all(files());
         await compared(page, a!, b!);
@@ -415,8 +419,11 @@ test.describe("the marks on the pages", () => {
             expect(line.lost, "ink that a mark made lighter").toBe(0);
           }
         }
-        await injectAxe(page);
-        expect(await violations(page)).toEqual([]);
+        // axe reckons with the colours that forced colours take away.
+        if (scheme !== "forced colours") {
+          await injectAxe(page);
+          expect(await violations(page)).toEqual([]);
+        }
 
         // Control: the marks as they drew themselves until 2026-12-28.
         await page.addStyleTag({

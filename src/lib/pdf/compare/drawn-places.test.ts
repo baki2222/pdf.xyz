@@ -38,6 +38,12 @@ const CASES: Record<string, Case> = {
     after: "تاريخ التوقيع 2027-03-15 في الرياض",
     marked: ["15-01-2027"],
   },
+  "a date in another order beside a date that stays": {
+    drawn: ["03-05-2026", " إلى ", "15-01-2027", " من"],
+    before: "من 2027-01-15 إلى 2026-05-03",
+    after: "من 2027-03-15 إلى 2026-05-03",
+    marked: ["15-01-2027"],
+  },
   "a percent sign on the far side of the words": {
     drawn: ["%", " من المبلغ", "10", " ", "نسبة الخصم"],
     before: "نسبة الخصم 10% من المبلغ",
