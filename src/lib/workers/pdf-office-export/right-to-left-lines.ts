@@ -21,6 +21,7 @@ import type { FlowLine } from "../pdf-text/parse";
 import {
   ARABIC_LETTERS,
   inReadingOrder,
+  bracketPair,
   JOINS_NEXT,
   isBracket,
   kindOf,
@@ -104,6 +105,26 @@ const BACK_EM = 0.1;
 const ROOM_EM = 0.12;
 /** A sign this near a letter's edge, in its widths, may be the next one's. */
 const EDGE = 0.1;
+/** A sign over the left end of a letter may start this far before it, in ems. */
+const LEFT_END_EM = 0.1;
+/** A font stretches a letter for its sign by less than this; people by more. */
+const STRETCH_EM = 0.12;
+/** So many times the usual space, or less, is no space inside a word. */
+const NARROW_SPACE = 0.4;
+/** Room of so many spaces where one is painted is that of two. */
+const TWO_SPACES = [1.8, 2.3] as const;
+/** Room between two letters of one word in a script that slopes, in ems. */
+const JOINED_GAP_EM = 0.5;
+/** One in so many letters of a font that slopes is off the last by so much. */
+const LETTERS_TO_A_STEP = 12;
+const STEP_EM = 0.1;
+/** Small signs beside a line, as in "m2", are off it by less, in ems. */
+const RAISED_EM = 0.5;
+const SMALLER = 0.9;
+/** The reader's lines from one part of a word to the next: one may be empty. */
+const WORD_LINES = 2;
+/** Pieces of a script that slopes stand this far off the line, in ems. */
+const SLOPE_EM = 0.8;
 /** Two letters nearer than this touch. */
 const TOUCHING_EM = 0.03;
 /** Pieces that touch are few if there are so many letters to each. */
@@ -154,6 +175,12 @@ interface Row<G> {
   gap: number;
 }
 
+/** The stroke that makes a word longer: Unicode has it in no one script. */
+const isStretch = (text: string) =>
+  text !== "" && text.replaceAll("\u0640", "") === "";
+const kindIn = (text: string) =>
+  isStretch(text) ? ("right" as const) : kindOf(text);
+
 const ALEF_LAM = /^([\u0622\u0623\u0625\u0627])\u0644$/u;
 /** A glyph's letters as they are read: some files name lam-alef as painted. */
 function lettersOf(unicode: string): string {
@@ -183,10 +210,13 @@ function marksComeFirst(lines: readonly (readonly PaintedGlyph[])[]): boolean {
   return first >= 0;
 }
 
+/** The middle of a sign: some fonts give it room. */
+const middleOf = (g: PaintedGlyph) => along(g) + g.advance / 2;
+
 /** Is `g` painted inside the room of `letter`, and not at its edge? */
 function isWithin<G extends PaintedGlyph>(g: G, letter: Letter<G> | undefined) {
   if (!letter) return false;
-  const x = along(g);
+  const x = middleOf(g);
   const edge = EDGE * (letter.x1 - letter.x0);
   return (
     x > letter.x0 + edge &&
@@ -202,6 +232,43 @@ const isPartOf = <G extends PaintedGlyph>(part: Letter<G>, shape: Letter<G>) =>
   readsFromRight(part.text) &&
   readsFromRight(shape.text) &&
   Math.abs(across(part.glyph) - across(shape.glyph)) < shape.glyph.size / 2;
+
+const LAM_ALEF = /^\u0644[\u0622\u0623\u0625\u0627]$/u;
+/** The sign that is written on the alef of the two. */
+const ON_ALEF = /\u064b/u;
+
+/**
+ * `shape` with its signs, which are from the right: a shape of two letters or
+ * more has each on the letter it is drawn on.
+ */
+function withSigns<G extends PaintedGlyph>(
+  shape: Letter<G>,
+  signs: readonly { text: string; glyph: G }[],
+): string {
+  const letters = [...shape.text];
+  const all = signs.map((sign) => sign.text).join("");
+  if (
+    letters.length < 2 ||
+    !signs.some((s) => s.text) ||
+    HAS_MARK.test(shape.text)
+  )
+    return shape.text + all;
+  if (LAM_ALEF.test(shape.text) && !ON_ALEF.test(all))
+    return letters[0]! + all + letters[1]!;
+  const at = signs.map(({ glyph }) => middleOf(glyph));
+  const width = shape.x1 - shape.x0;
+  const isOneEach =
+    signs.length === letters.length &&
+    at.every((x, i) => i === 0 || at[i - 1]! - x > EDGE * width);
+  if (!isOneEach && !signs.every(({ glyph }) => glyph.advance > 0))
+    return shape.text + all;
+  signs.forEach(({ text }, i) => {
+    const part = Math.floor(((shape.x1 - at[i]!) / width) * letters.length);
+    const k = isOneEach ? i : Math.max(0, Math.min(letters.length - 1, part));
+    letters[k]! += text;
+  });
+  return letters.join("");
+}
 
 /** The letters of the page, each with its signs, by the line they are from. */
 function lettersWithSigns<G extends PaintedGlyph>(
@@ -219,26 +286,48 @@ function lettersWithSigns<G extends PaintedGlyph>(
         isWithin(sign.glyph, last),
         isWithin(sign.glyph, next),
       ];
-      const isNext = before === after ? first : after;
+      // PowerPoint paints a sign from the left end of its letter, or a hair
+      // before it, where the letter at the left still is.
+      const starts =
+        first &&
+        !!next &&
+        Math.abs(along(sign.glyph) - next.x0) < LEFT_END_EM * sign.glyph.size;
+      const isNext = before === after ? first : after || starts;
       return { ...sign, to: (isNext ? next : last) ?? last ?? next };
     });
     // Those of one letter are read from the right, as the shape is.
     if (first) own.reverse();
-    for (const { text, glyph, to } of own) {
-      if (!to) continue;
-      to.text += text;
-      to.signs.push(glyph);
-      // Over a scan a sign has room of its own, beside its letter.
-      if (glyph.mirrored) to.x0 = Math.min(to.x0, along(glyph));
+    for (const letter of new Set(own.map((sign) => sign.to))) {
+      if (!letter) continue;
+      const signs = own.filter((sign) => sign.to === letter);
+      letter.text = withSigns(letter, signs);
+      for (const { text, glyph } of signs) {
+        letter.signs.push(glyph);
+        // Over a scan a sign has room of its own, beside its letter, and so
+        // has the stroke that makes a letter longer.
+        if (!glyph.mirrored && text !== "") continue;
+        letter.x0 = Math.min(letter.x0, along(glyph));
+        if (text === "")
+          letter.x1 = Math.max(letter.x1, along(glyph) + glyph.advance);
+      }
     }
     between = [];
   };
   for (const glyphs of lines) {
     const own: Letter<G>[] = [];
     out.push(own);
-    for (const glyph of glyphs) {
+    for (const [i, glyph] of glyphs.entries()) {
       if (glyph.isSpace) continue;
       const text = lettersOf(glyph.unicode);
+      if (
+        isStretch(text) &&
+        glyph.advance < STRETCH_EM * glyph.size &&
+        ![i - 1, i + 1].some((k) => isStretch(glyphs[k]?.unicode ?? ""))
+      ) {
+        // Nobody typed it: the font gives a sign room with it.
+        between.push({ text: "", glyph });
+        continue;
+      }
       if (isOnLetter(glyph, text)) {
         between.push({ text, glyph });
         continue;
@@ -313,20 +402,43 @@ const bandOf = (base: number) => Math.floor(base / BAND);
 class Spaces {
   private readonly spaces: SpaceBands = new Map();
   private readonly fillers: SpaceBands = new Map();
+  /** The letters painted right after a space, and what is before that. */
+  private readonly parted: Followers = new Map();
+  /** Those painted right after another, in a font that slopes. */
+  private readonly joined: Followers = new Map();
 
   constructor(lines: readonly (readonly PaintedGlyph[])[]) {
     const all = lines.flatMap((glyphs) =>
       glyphs.flatMap((g, i) =>
-        g.isSpace && g.advance > 0 ? [{ g, before: glyphs[i - 1] }] : [],
+        g.isSpace && g.advance > 0
+          ? [{ g, before: glyphs[i - 1], after: glyphs[i + 1] }]
+          : [],
       ),
     );
     const usual = usualWidths(all.map(({ g }) => g));
-    for (const { g, before } of all) {
+    const slopes = slopingFonts(lines);
+    for (const glyphs of lines)
+      glyphs.forEach((g, i) => {
+        const before = glyphs[i - 1];
+        if (!before || g.isSpace || before.isSpace) return;
+        const { family } = g.run;
+        if (usual.has(family) && slopes.has(family)) this.joined.set(g, before);
+      });
+    for (const { g, before, after } of all) {
+      const width = usual.get(g.run.family)! * g.size;
+      const isInWord = !!before && readsFromRight(before.unicode);
+      const isNarrow =
+        isInWord &&
+        !!after &&
+        readsFromRight(after.unicode) &&
+        g.advance < NARROW_SPACE * width;
       const isFiller =
-        before !== undefined &&
-        readsFromRight(before.unicode) &&
-        Math.abs(before.advance - g.advance) < SAME_WIDTH * g.advance &&
-        g.advance > WIDE_SPACE * usual.get(g.run.family)! * g.size;
+        isNarrow ||
+        (isInWord &&
+          Math.abs(before.advance - g.advance) < SAME_WIDTH * g.advance &&
+          g.advance > WIDE_SPACE * width);
+      if (!isFiller && before && after && !before.isSpace && !after.isSpace)
+        this.parted.set(after, before);
       const bands = isFiller ? this.fillers : this.spaces;
       const at = bandOf(across(g));
       const space = { middle: along(g) + g.advance / 2, width: g.advance };
@@ -362,12 +474,60 @@ class Spaces {
     return out;
   }
 
+  /**
+   * Is a space painted between the two, one after the other? Some letters reach
+   * over the space beside them, and leave less room than one.
+   */
+  isPainted<G extends PaintedGlyph>(before: Placed<G>, after: Letter<G>) {
+    return follows(this.parted, before, after);
+  }
+
+  /** Is `after` painted right after `before`, where a space would be too? */
+  isJoined<G extends PaintedGlyph>(before: Placed<G>, after: Letter<G>) {
+    return follows(this.joined, before, after);
+  }
+
   /** Is what stands there no space, but a part of a shape? */
   isFilled(x0: number, x1: number, base: number, reach: number): boolean {
     return this.between(x0, x1, base, reach, this.fillers).length > 0;
   }
 }
+type Followers = Map<PaintedGlyph, PaintedGlyph>;
+/** Does one glyph of `after` follow one of `before` in `all`? */
+const follows = <G extends PaintedGlyph>(
+  all: Followers,
+  before: Placed<G>,
+  after: Letter<G>,
+): boolean =>
+  [after.glyph, ...after.signs].some((glyph) => {
+    const own = all.get(glyph);
+    return (
+      own !== undefined &&
+      (own === before.glyph || before.signs!.some((sign) => sign === own))
+    );
+  });
 type SpaceBands = Map<number, { middle: number; width: number }[]>;
+
+/** The fonts whose words come down a slope, as in Nastaliq. */
+function slopingFonts(lines: readonly (readonly PaintedGlyph[])[]) {
+  const seen = new Map<string, [number, number]>();
+  for (const glyphs of lines)
+    glyphs.forEach((g, i) => {
+      const before = glyphs[i - 1];
+      if (!before || !ARABIC_LETTERS.test(g.unicode)) return;
+      if (!ARABIC_LETTERS.test(before.unicode)) return;
+      if (g.advance === 0 || before.advance === 0) return;
+      const own = seen.get(g.run.family) ?? [0, 0];
+      seen.set(g.run.family, own);
+      own[1] += 1;
+      if (Math.abs(across(g) - across(before)) > STEP_EM * g.size) own[0] += 1;
+    });
+  return new Set(
+    [...seen]
+      .filter(([, [steps, all]]) => steps * LETTERS_TO_A_STEP > all)
+      .map(([family]) => family),
+  );
+}
 
 /** How wide the most of a font's spaces are, in ems. */
 function usualWidths(spaces: readonly PaintedGlyph[]): Map<string, number> {
@@ -414,6 +574,25 @@ function roomFor<G extends PaintedGlyph>(
   return Math.max(width + BARE_GAP_EM * em, 1.2 * Math.max(row.gap, piece.gap));
 }
 
+/**
+ * Does `piece` go on the word that `row` ends in, off its line? Letters of
+ * scripts such as Nastaliq come down a slope, painted one after the other.
+ */
+function isSlope<G extends PaintedGlyph>(
+  row: Row<G>,
+  piece: Piece<G>,
+  gap: number,
+): boolean {
+  const before = row.pieces.at(-1)!;
+  return (
+    Math.abs(before.from - piece.from) <= WORD_LINES &&
+    before.em === piece.em &&
+    Math.abs(gap) < TOUCHING_EM * piece.em &&
+    ARABIC_LETTERS.test(before.letters.at(-1)!.text) &&
+    ARABIC_LETTERS.test(piece.letters[0]!.text)
+  );
+}
+
 /** The pieces that stand side by side on one line, from left to right. */
 function rowsOf<G extends PaintedGlyph>(
   pieces: readonly Piece<G>[],
@@ -431,7 +610,8 @@ function rowsOf<G extends PaintedGlyph>(
   for (const piece of [...pieces].sort((a, b) => a.x0 - b.x0)) {
     let home: Row<G> | undefined;
     let least = Infinity;
-    const reach = BASELINE_EM * Math.max(piece.em, 2 * BAND);
+    let isOwn = false;
+    const reach = Math.max(2 * BASELINE_EM * BAND, SLOPE_EM * piece.em);
     for (
       let at = bandOf(piece.base - reach);
       at <= bandOf(piece.base + reach);
@@ -450,10 +630,20 @@ function rowsOf<G extends PaintedGlyph>(
         const wide = row.from.has(piece.from)
           ? LINE_GAP_EM * em
           : roomFor(row, piece, em, spaces);
-        if (off > BASELINE_EM * em || gap < -OVERLAP_EM * em || gap > wide)
-          continue;
-        const apart = off + Math.abs(gap);
-        if (apart >= least) continue;
+        const [small, large] = [Math.min(row.em, piece.em), em];
+        const height = isSlope(row, piece, gap)
+          ? SLOPE_EM
+          : small < SMALLER * large
+            ? RAISED_EM
+            : BASELINE_EM;
+        if (off > height * em || gap < -OVERLAP_EM * em || gap > wide) continue;
+        // A shadow is a hair off its line: what is under a piece, and how
+        // high it stands, say more than the room beside it.
+        const apart = 2 * off + Math.max(gap, -2 * gap);
+        // Where two lines are printed over each other, a piece stays in its own.
+        const own = row.from.has(piece.from) && row.em === piece.em;
+        if (own === isOwn ? apart >= least : isOwn) continue;
+        isOwn = own;
         least = apart;
         home = row;
       }
@@ -565,6 +755,8 @@ function drawnRow<G extends PaintedGlyph>(
   const out: Placed<G>[] = [];
   /** Where two spaces were painted together. */
   const double = new Set<Placed<G>>();
+  /** The room where one was, in its widths. */
+  const single = new Map<Placed<G>, number>();
   let end = -Infinity;
   for (const { letters } of pieces)
     letters.forEach((letter, i) => {
@@ -573,17 +765,29 @@ function drawnRow<G extends PaintedGlyph>(
       const reach = BASELINE_EM * em;
       const gap = spaces.isFilled(end, x0, base, reach) ? 0 : x0 - end;
       const before = out.at(-1);
-      const painted =
-        gap > PAINTED_SPACE_EM * em
-          ? spaces.between(end, x0, base, reach).length
-          : 0;
-      const parts = !!before && besides(before.kind) !== besides(kindOf(text));
-      if (
-        before &&
-        (painted > 0 || gap > (parts ? PARTED_GAP_EM : SPACE_GAP_EM) * em)
-      ) {
+      const widths =
+        gap > PAINTED_SPACE_EM * em ? spaces.between(end, x0, base, reach) : [];
+      const isBetween =
+        widths.length === 0 &&
+        gap > -PAINTED_SPACE_EM * em &&
+        !!before?.glyph &&
+        spaces.isPainted(before, letter);
+      const painted = isBetween ? 1 : widths.length;
+      const parts = !!before && besides(before.kind) !== besides(kindIn(text));
+      const isJoined =
+        before?.kind === "right" &&
+        readsFromRight(text) &&
+        spaces.isJoined(before, letter);
+      const least = parts
+        ? PARTED_GAP_EM
+        : isJoined
+          ? JOINED_GAP_EM
+          : SPACE_GAP_EM;
+      if (before && (painted > 0 || gap > least * em)) {
         const space = { text: " ", x0: end, x1: x0, kind: "space" as const };
         if (painted > 1) double.add(space);
+        else if (painted === 1 && !isBetween)
+          single.set(space, gap / widths[0]!);
         out.push(space);
       }
       const cut =
@@ -598,9 +802,26 @@ function drawnRow<G extends PaintedGlyph>(
         before.glyph!.run.bold === glyph.run.bold &&
         ends.has(letter, i === 0);
       const own = cut ? text + NON_JOINER : text;
-      out.push({ text: own, x0, x1, kind: kindOf(own), glyph, signs });
+      out.push({ text: own, x0, x1, kind: kindIn(own), glyph, signs });
       end = Math.max(end, x1);
     });
+  // One may be painted and the other only be there; not in justified text.
+  const least = [...single.values()].reduce((a, b) => Math.min(a, b), 9);
+  if (single.size === 1 || least < TWO_SPACES[0])
+    for (const [space, room] of single)
+      if (room > TWO_SPACES[0] && room < TWO_SPACES[1]) double.add(space);
+  // Or the other stands at the line's end, behind a phrase it starts in.
+  const last = [...out].reverse().find((l) => besides(l.kind));
+  const reach = PIECE_GAP_EM * out.at(-1)!.glyph!.size;
+  if (
+    last &&
+    besides(last.kind) === "left" &&
+    spaces.between(end - reach / 4, end + reach, base, reach / 2).length > 0
+  ) {
+    const space = { text: " ", x0: end, x1: end, kind: "space" as const };
+    double.add(space);
+    return withLostSpaces([...out, space], double).slice(0, -1);
+  }
   return double.size > 0 ? withLostSpaces(out, double) : out;
 }
 
@@ -647,8 +868,159 @@ function withLostSpaces<G>(
   );
 }
 
+/**
+ * PowerPoint also paints the space after a phrase before it where that is the
+ * line's start, or beside a sign that no space is beside: "the \u00ab\u05de\u05d9\u05dc\u05d4\u00bb is"
+ * comes as "the \u00ab \u00bb\u05de\u05d9\u05dc\u05d4is", and a word with a hyphen before it as
+ * "word -". The space goes to the phrase's other side if none is there.
+ */
+function withMovedSpaces<G>(
+  drawn: readonly Placed<G>[],
+  fromRight: boolean,
+  startsInSpace: boolean,
+): readonly Placed<G>[] {
+  const out = [...drawn];
+  const kind = (i: number) => out[i]?.kind ?? "space";
+  const isWord = (i: number, side: string) =>
+    kind(i) !== "space" && besides(kind(i)) === side;
+  const move = (from: number, to: number) => {
+    const [space] = out.splice(from, 1);
+    out.splice(to > from ? to - 1 : to, 0, space!);
+  };
+  for (let i = 0; i < out.length; i++) {
+    if (fromRight) {
+      // "R" and "Word" touch, and "Word" is followed by " -R".
+      const isLate =
+        kind(i) === "space" &&
+        /^[-\u05be\u2010]$/.test(out[i + 1]?.text ?? "") &&
+        kind(i + 2) === "right";
+      if (!isLate) continue;
+      let start = i;
+      while (start > 0 && kind(start - 1) !== "right") start -= 1;
+      if (start > 0 && start < i && isWord(start, "left")) move(i, start);
+      continue;
+    }
+    const atStart = i === 0 && startsInSpace;
+    const isEarly =
+      kind(i) === "space" &&
+      i > 0 &&
+      OPENS.test(out[i - 1]!.text) &&
+      CLOSES.test(out[i + 1]?.text ?? "");
+    if (!atStart && !isEarly) continue;
+    let end = isEarly ? i + 1 : i;
+    while (end < out.length && besides(kind(end)) !== "left") end += 1;
+    if (end >= out.length || kind(end - 1) !== "right") continue;
+    if (isEarly) move(i, end);
+    else {
+      const { x0 } = out[end]!;
+      out.splice(end, 0, { text: " ", x0, x1: x0, kind: "space" });
+    }
+  }
+  return out;
+}
+
+/** A comma or stop after a space and before a letter: it was typed before it. */
+const COMMA = /^[.,:;!?\u060c\u061b\u061f\u06d4]$/u;
+function withCommasBeforeSpaces<G>(read: Placed<G>[]): Placed<G>[] {
+  for (let i = 1; i + 2 < read.length; i++) {
+    const [before, space, sign, after] = read.slice(i - 1, i + 3);
+    if (
+      space!.kind === "space" &&
+      before!.kind === "right" &&
+      after!.kind === "right" &&
+      COMMA.test(sign!.text)
+    )
+      [read[i], read[i + 1]] = [sign!, space!];
+  }
+  return read;
+}
+
+const OPENS = /^[([{«]$/;
+/** Signs that end a word's letters: "C++", "C#". */
+const OF_NAME = /^[+#]$/;
+const CLOSES = /^[)\]}»]$/;
+const AFTER_WORD = /^[.,:;!?\u060c\u061b\u061f]$/u;
+
+/** Is the word that ends in `drawn[end]` a web address? */
+function isAddress(drawn: readonly DrawnLetter[], end: number): boolean {
+  let start = end;
+  while (start > 0 && drawn[start - 1]!.kind !== "space") start -= 1;
+  return /^(?:https?:|www\.)/i.test(textOf(drawn.slice(start, end + 1)));
+}
+
+/**
+ * PowerPoint draws the signs of a run by the run's language, not by the line's
+ * side: "(AI)." behind Arabic words as "AI).(", and a name with its comma on an
+ * English line as ",name". No line has a sign at such a place of its own, so
+ * there it goes with the letters it was typed with.
+ */
+function withOwnSigns<G>(
+  drawn: readonly Placed<G>[],
+  fromRight: boolean,
+): readonly Placed<G>[] {
+  const out = [...drawn];
+  const kind = (i: number) => out[i]?.kind ?? "space";
+  const sign = (i: number) => (kind(i) === "sign" ? out[i]!.text : "");
+  const own = (from: number, to: number, side: "right" | "left") => {
+    for (let i = from; i < to; i++) out[i] = { ...out[i]!, kind: side };
+  };
+  for (let i = 0; i < out.length; i++) {
+    if (fromRight && (kind(i) === "left" || kind(i) === "digit")) {
+      let end = i + 1;
+      if (kind(i) === "left") while (OF_NAME.test(sign(end))) end += 1;
+      if (sign(end) === "/" && kind(end + 1) === "space" && isAddress(out, i))
+        end += 1;
+      if (sign(end) === ")") {
+        let after = end + 1;
+        while (AFTER_WORD.test(sign(after))) after += 1;
+        if (sign(after) === "(" && kind(after + 1) === "space") end = after;
+      }
+      if (end > i + 1 && (kind(end) === "space" || sign(end) === "("))
+        own(i + 1, end, "left");
+    } else if (
+      !fromRight &&
+      sign(i) &&
+      (kind(i - 1) === "space" || OPENS.test(sign(i - 1)))
+    ) {
+      let end = i;
+      while (AFTER_WORD.test(sign(end)) || CLOSES.test(sign(end))) end += 1;
+      if (end > i && kind(end) === "right") own(i, end, "right");
+      else if (
+        sign(i) === "(" &&
+        kind(i + 1) === "space" &&
+        kind(i + 2) === "right"
+      )
+        own(i, i + 1, "right");
+    }
+  }
+  return out;
+}
+
 const textOf = (letters: readonly DrawnLetter[]) =>
   letters.map((l) => l.text).join("");
+
+/** Where two scripts touch a word ends: programmes lose a space there. */
+const wordsOf = (text: string): string[] =>
+  text
+    .split(" ")
+    .filter(Boolean)
+    .flatMap((word) =>
+      readsFromRight(word) && /[A-Za-z]/.test(word) ? byScript(word) : [word],
+    );
+/** `word` in parts of one script each. */
+function byScript(word: string): string[] {
+  const out: string[] = [];
+  let side: DrawnLetter["kind"] | undefined;
+  for (const letter of word) {
+    const kind = kindIn(letter);
+    const isLetter = kind === "right" || kind === "left";
+    if (out.length === 0 || (isLetter && side && side !== kind))
+      out.push(letter);
+    else out[out.length - 1] += letter;
+    if (isLetter) side = kind;
+  }
+  return out;
+}
 
 /** How many of `words` read from the right, and how many from the left. */
 function countSides(words: readonly string[]): [number, number] {
@@ -669,7 +1041,7 @@ const ENDS_IN_SIGN = /[^\d\p{Nd}][.,:;!?\u060c\u061b\u061f\u06d4]$/u;
  * left.
  */
 function isFromRight(text: string, page: boolean): boolean {
-  const words = text.split(" ").filter(Boolean);
+  const words = wordsOf(text);
   const [right, left] = countSides(words);
   if (left === 0 && ENDS_IN_SIGN.test(text) && ![...text].some(isBracket))
     return false;
@@ -697,6 +1069,8 @@ interface Reading<G> {
   base: number;
   em: number;
   fromRight: boolean;
+  /** A space is painted before its first letter. */
+  startsInSpace: boolean;
 }
 
 /**
@@ -726,6 +1100,88 @@ function followLineAbove<G>(readings: Reading<G>[], work: Work): void {
       }
     }
   });
+}
+
+/** The letters of `line` in reading order. */
+function lettersRead<G>(
+  { drawn, text, startsInSpace }: Reading<G>,
+  fromRight: boolean,
+): Placed<G>[] {
+  const line = withMovedSpaces(drawn, fromRight, startsInSpace);
+  return withCommasBeforeSpaces(
+    inReadingOrder(
+      withOwnSigns(line, fromRight),
+      fromRight,
+      ARABIC_LETTERS.test(text),
+    ).flatMap((piece) => piece.letters as Placed<G>[]),
+  );
+}
+
+/** Is each bracket one of a pair, and does it touch what is in it? */
+function bracketsFit(text: string): boolean {
+  const open: string[] = [];
+  const signs = [...text];
+  return (
+    signs.every((sign, i) => {
+      if (!isBracket(sign)) return true;
+      if (OPENS.test(sign)) {
+        open.push(sign);
+        return /\S/.test(signs[i + 1] ?? " ");
+      }
+      return open.pop() === bracketPair(sign) && signs[i - 1] !== " ";
+    }) && open.length === 0
+  );
+}
+
+/** Lines that start or end together do so within this, in ems and points. */
+const SAME_SIDE_EM = 0.25;
+const MOST_ROOM = 8;
+
+/**
+ * A line in two scripts that the words alone put on the wrong side: its
+ * brackets fit only when it is read from the other, or twice as many lines end
+ * where it does as start where it does. The other way about only on a page
+ * that starts at the left: a signature can stand at the left of any.
+ */
+function lookAgain<G>(
+  readings: readonly Reading<G>[],
+  rows: readonly Pick<Reading<G>, "drawn">[],
+  page: boolean,
+): void {
+  const count = (edges: readonly number[]) => {
+    const seen = new Map<number, number>();
+    for (const x of edges.map(Math.round)) seen.set(x, (seen.get(x) ?? 0) + 1);
+    return (x: number, room: number) => {
+      let n = 0;
+      const [from, to] = [Math.round(x - room), Math.round(x + room)];
+      for (let at = from; at <= to; at++) n += seen.get(at) ?? 0;
+      return n;
+    };
+  };
+  const [x0, x1] = [
+    (line: Pick<Reading<G>, "drawn">) => line.drawn[0]!.x0,
+    (line: Pick<Reading<G>, "drawn">) => line.drawn.at(-1)!.x1,
+  ];
+  const rights = count(rows.map(x1));
+  const lefts = count(rows.map(x0));
+  const known = count(readings.filter((l) => l.fromRight).map(x1));
+  for (const line of readings) {
+    if (!line.drawn.some((l) => l.kind === "left")) continue;
+    if (line.drawn.some((l) => isBracket(l.text))) {
+      const fits = (side: boolean) =>
+        bracketsFit(textOf(lettersRead(line, side)));
+      if (!fits(line.fromRight) && fits(!line.fromRight)) {
+        line.fromRight = !line.fromRight;
+        continue;
+      }
+    }
+    const room = Math.min(MOST_ROOM, SAME_SIDE_EM * line.em);
+    // Its own two ends are among them.
+    const [left, right] = [lefts(x0(line), room), rights(x1(line), room)];
+    if (right > 2 && right >= 2 * left && known(x1(line), room) > 0)
+      line.fromRight = true;
+    else if (left > 2 && left >= 2 * right && !page) line.fromRight = false;
+  }
 }
 
 /** A number alone: every programme draws it from the left. */
@@ -908,9 +1364,14 @@ export function rightToLeftLines<G extends PaintedGlyph>(
       : null;
     const rows = found.map((row) => {
       const drawn = drawnRow(row, spaces, ends);
-      return { drawn, text: textOf(drawn), base: row.base, em: row.em };
+      const { base, em } = row;
+      const { x0 } = drawn[0]!;
+      const reach = PIECE_GAP_EM * em;
+      const startsInSpace =
+        spaces.between(x0 - reach, x0, base, reach / 2).length > 0;
+      return { drawn, text: textOf(drawn), base, em, startsInSpace };
     });
-    const words = rows.flatMap(({ text }) => text.split(" ").filter(Boolean));
+    const words = rows.flatMap(({ text }) => wordsOf(text));
     const [right, left] = countSides(words);
     const page = right > left;
     // PowerPoint puts the signs of a run in English the other way about, so
@@ -922,17 +1383,17 @@ export function rightToLeftLines<G extends PaintedGlyph>(
       else if (page && NUMBER_FROM_RIGHT.test(row.text))
         readings.push({ ...row, fromRight: true });
     followLineAbove(readings, work);
+    lookAgain(readings, rows, page);
   } catch (error) {
     if (error instanceof TooMuchWork) return null;
     throw error;
   }
   const taken = new Set<G>();
   const out: ReadLine<G>[] = [];
-  for (const { drawn, text, fromRight } of readings) {
+  for (const line of readings) {
+    const { drawn, text, fromRight } = line;
     const isArabic = ARABIC_LETTERS.test(text);
-    const read = inReadingOrder(drawn, fromRight, isArabic).flatMap(
-      (piece) => piece.letters as Placed<G>[],
-    );
+    const read = lettersRead(line, fromRight);
     const painted = drawn.flatMap((l) => (l.glyph ? [l.glyph] : []));
     if (read.filter((l) => l.glyph).length !== painted.length) continue;
     for (const { glyph, signs } of drawn)

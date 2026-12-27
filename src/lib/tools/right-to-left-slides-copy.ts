@@ -14,4 +14,4 @@ export const RIGHT_TO_LEFT_SLIDES =
 
 /** What is not perfect about it. */
 export const RIGHT_TO_LEFT_SLIDES_LIMITS =
-  "PowerPoint can set such a line wider or narrower than the PDF does, and can show a shekel sign on the other side of its amount. A page of many thousands of loose pieces of text can stay in the order it is drawn in, so check names, dates and amounts against the PDF.";
+  "PowerPoint can set such a line wider or narrower than the PDF does, and can show a shekel sign on the other side of its amount. In a line that mixes these scripts with English, a number, a bracket or a phrase can stand out of its place, and a page of many thousands of loose pieces of text can stay in the order it is drawn in. So check names, dates and amounts against the PDF.";

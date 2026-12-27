@@ -8,17 +8,17 @@
  * one thing the rule goes by.
  */
 import { describe, expect, it } from "vitest";
+import { paintedPages } from "@/tests/painted-right-to-left";
 import {
-  paintedPages,
-  STYLE,
-  type PaintedStyle,
-} from "@/tests/painted-right-to-left";
+  back,
+  ELSEWHERE,
+  keyOf,
+  paint,
+  read,
+  textOf,
+  textsOf,
+} from "@/tests/painted-lines";
 import { rightToLeftLines, type PaintedGlyph } from "./right-to-left-lines";
-
-const keyOf = (s: PaintedStyle) =>
-  [s.family, s.size, s.bold, s.color, s.href].join("|");
-const textOf = (runs: readonly { text: string }[]) =>
-  runs.map((r) => r.text).join("");
 
 interface SlideLine {
   text: string;
@@ -101,53 +101,6 @@ describe("pages as four programs paint them", () => {
     },
   );
 });
-
-const SIZE = 10;
-interface Hand extends Partial<Omit<PaintedGlyph, "run">> {
-  /** Where the first sign starts. */
-  x: number;
-  y?: number;
-  style?: Partial<PaintedStyle>;
-  /** The width of each sign, in ems; a space is half as wide. */
-  wide?: number;
-}
-
-/** `signs` painted from left to right, 5 points each and a space 2.5. */
-function paint(signs: string, hand: Hand): PaintedGlyph[] {
-  const { x, y = 100, style, wide = 0.5, ...more } = hand;
-  const run = { ...STYLE, ...style, size: more.size ?? SIZE };
-  let ox = x;
-  return [...signs].map((unicode) => {
-    const isSpace = unicode === " ";
-    const advance = run.size * (isSpace ? wide / 2 : wide);
-    ox += advance;
-    return {
-      op: 1,
-      ox: ox - advance,
-      oy: y,
-      dx: 1,
-      dy: 0,
-      advance,
-      size: run.size,
-      unicode,
-      isSpace,
-      run,
-      ...more,
-    };
-  });
-}
-/** Words of one script from the right, as they are painted from the left. */
-const back = (text: string) => [...text].reverse().join("");
-
-const read = (...lines: PaintedGlyph[][]) => {
-  const got = rightToLeftLines(lines, keyOf);
-  if (!got) throw new Error("the page was not read");
-  return got;
-};
-const textsOf = (...lines: PaintedGlyph[][]) =>
-  read(...lines).lines.map((l) => textOf(l.runs));
-/** A line that makes the page one that starts at the right. */
-const ELSEWHERE = paint(back("هذا نص عربي طويل في الصفحة"), { x: 100, y: 700 });
 
 describe("which pages are read", () => {
   it("one without such a letter is not touched", () => {

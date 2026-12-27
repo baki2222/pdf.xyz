@@ -978,6 +978,76 @@ function linesOf(glyphs: readonly Glyph[]): LineBuild[] {
   return out;
 }
 
+/**
+ * Other recognisers lay such words over a scan as they are read, but from left
+ * to right: the letters that only end a word are at its right. Here they run
+ * to the left, in the same room; a number or a name in them does not.
+ */
+function readable(glyphs: readonly Glyph[]): readonly Glyph[] {
+  const isHidden = (g: Glyph) => g.run.invisible && !g.mirrored;
+  if (!glyphs.some((g) => isHidden(g) && readsFromRight(g.unicode)))
+    return glyphs;
+  const units: Glyph[][] = [];
+  for (const { glyphs: line } of linesOf(glyphs.filter(isHidden)))
+    line.forEach(({ g, spaceBefore }, i) => {
+      if (i === 0 || spaceBefore) units.push([]);
+      units.at(-1)!.push(g);
+    });
+  const own = units.filter((unit) =>
+    unit.some((g) => readsFromRight(g.unicode)),
+  );
+  if (!isLaidAsRead(own.map((unit) => unit.map((g) => g.unicode).join(""))))
+    return glyphs;
+  const moved = new Map<Glyph, Glyph>();
+  /** The other way about in the room they take. */
+  const turn = (part: readonly Glyph[]) => {
+    const now = part.map((g) => moved.get(g) ?? g);
+    const { ox, oy, dx, dy } = now[0]!;
+    const at = now.map((g) => (g.ox - ox) * dx + (g.oy - oy) * dy);
+    const from = at.reduce((a, x) => Math.min(a, x));
+    const to = at.reduce((a, x, i) => Math.max(a, x + now[i]!.advance), 0);
+    part.forEach((g, i) => {
+      const by = from + to - now[i]!.advance - 2 * at[i]!;
+      moved.set(g, {
+        ...now[i]!,
+        ox: now[i]!.ox + by * dx,
+        oy: now[i]!.oy + by * dy,
+        mirrored: true,
+      });
+    });
+  };
+  for (const unit of own) {
+    turn(unit);
+    const other = (g: Glyph) =>
+      /[\p{L}\p{N}]/u.test(g.unicode) && !readsFromRight(g.unicode);
+    for (let i = 0; i < unit.length;) {
+      let end = i + 1;
+      if (other(unit[i]!)) {
+        for (let k = end; k < unit.length; k++) {
+          if (readsFromRight(unit[k]!.unicode)) break;
+          if (other(unit[k]!)) end = k + 1;
+        }
+        turn(unit.slice(i, end));
+      }
+      i = end;
+    }
+  }
+  return glyphs.map((g) => moved.get(g) ?? g);
+}
+
+/** Do letters that only end a word end these, and seldom begin them? */
+function isLaidAsRead(words: readonly string[]): boolean {
+  const LAST = "[\u05da\u05dd\u05df\u05e3\u05e5\u0629\u0649]";
+  const [ends, begins] = [
+    new RegExp(`${LAST}(?![\\p{L}\\p{M}])`, "gu"),
+    new RegExp(`(?<![\\p{L}\\p{M}])${LAST}`, "gu"),
+  ];
+  const count = (sign: RegExp) =>
+    words.reduce((n, word) => n + (word.match(sign)?.length ?? 0), 0);
+  const last = count(ends);
+  return last > 1 && last > 3 * count(begins);
+}
+
 /** Alphabetic Presentation Forms (U+FB00–U+FB4F): ligatures such as fi. */
 const LIGATURES = new RegExp(
   `[${String.fromCharCode(0xfb00)}-${String.fromCharCode(0xfb4f)}]`,
@@ -2190,7 +2260,7 @@ function walkPage(
       ...(expandMerged ? { glyphOps: glyphOpsOf(line) } : {}),
     });
   };
-  const lines = linesOf(expandMerged ? glyphs : standUp(glyphs));
+  const lines = linesOf(expandMerged ? glyphs : readable(standUp(glyphs)));
   const read = expandMerged
     ? null
     : rightToLeftLines(

@@ -120,6 +120,48 @@ describe("the words over a scan", () => {
   });
 });
 
+describe("the words over a scan, laid from left to right as they are read", () => {
+  const MORE = { ...LETTERS, "1": "1", "2": "2" };
+  /** Each word at its place, with its first letter at the left end. */
+  const page = (mode: number, ...words: [string, number][]) =>
+    pageOf(
+      words
+        .map(([w, x]) => `BT ${mode} Tr /F 20 Tf ${x} 50 Td (${w}) Tj ET`)
+        .join("\n"),
+      undefined,
+      MORE,
+    );
+  const texts = async (pdf: Uint8Array) => (await linesOf(pdf)).map(textOf);
+
+  it("run to the left, in the room they take", async () => {
+    const pdf = await page(3, ["abcd", 150], ["abcd", 100]);
+    const [line, ...more] = await linesOf(pdf);
+    expect([textOf(line!), more]).toEqual(["שלום שלום", []]);
+    expect(line!.x).toBeCloseTo(100, 0);
+  });
+
+  it("each by itself, where the left one is laid first", async () => {
+    const pdf = await page(3, ["bcd", 100], ["abcd", 150]);
+    expect(await texts(pdf)).toEqual(["שלום לום"]);
+  });
+
+  it("but for the number in one", async () => {
+    const pdf = await page(3, ["abcd", 150], ["c12", 110], ["abcd", 58]);
+    expect(await texts(pdf)).toEqual(["שלום ו12 שלום"]);
+  });
+
+  it("CONTROL: ones laid as they are seen stay, and so do words that are seen", async () => {
+    expect(await texts(await page(3, ["dcba", 150], ["dcba", 100]))).toEqual([
+      "שלום שלום",
+    ]);
+    expect(await texts(await page(0, ["abcd", 150], ["abcd", 100]))).toEqual([
+      "םולש םולש",
+    ]);
+    // One word shows too little.
+    expect(await texts(await page(3, ["abcd", 150]))).toEqual(["םולש"]);
+  });
+});
+
 describe("the words over a page that came as one picture", () => {
   it("stand in reading order too, and are not seen", async () => {
     // Each word is painted before the dashed border of its cell.
@@ -156,6 +198,21 @@ describe("a letter the file names beside its shape", () => {
       await pageOf("BT /F 20 Tf 20 50 Td (fe) Tj ET", undefined, LETTERS),
     );
     expect(textOf(plain!)).toBe("عي");
+  });
+
+  it("is found in the name of its word where the shapes have none", async () => {
+    // Chrome draws a sheen as two shapes, which the font has no letter for.
+    const word = async (name: string) => {
+      const inside = `${says(name)} (fxxe) Tj EMC`;
+      const page = `BT /F 20 Tf 20 50 Td ${inside} ET`;
+      const [line] = await linesOf(await pageOf(page, undefined, LETTERS));
+      return textOf(line!);
+    };
+    expect(await word("عشي")).toBe("عشي");
+    // CONTROL: the letters beside it are not the word's.
+    expect(await word("لشي")).toBe("عي");
+    expect(await word("عشل")).toBe("عي");
+    expect(await word("عي")).toBe("عي");
   });
 
   it("not where the name is of more than one shape with room", async () => {

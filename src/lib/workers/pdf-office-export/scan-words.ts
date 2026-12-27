@@ -29,6 +29,7 @@ import {
 import { analyzePage } from "@/lib/pdf/editor/page-content";
 import { stretchesOf, usable, type Stretch } from "@/lib/pdf/marked-stretches";
 import { indicName, PAGE_BUDGET, speaksFor } from "@/lib/pdf/named-letters";
+import { plainLetters } from "../pdf-text/reading-letters";
 import type { NodePdfjs } from "./pdfjs-node";
 
 /** What is written for a glyph in place of pdf.js's letter. */
@@ -169,8 +170,10 @@ function nameOf(
 
 /**
  * What the file says a letter with its signs is, on a page that runs to the
- * left. Only a stretch with one shape that takes room, the others being drawn
- * on it: a longer name does not say which of its letters stands where.
+ * left. Of a stretch with one shape that takes room, the others being drawn on
+ * it. A longer name does not say which of its letters stands where, but where
+ * the file has letters for all shapes but some side by side, theirs is the rest
+ * of it: Chrome draws a sheen as two shapes that have none.
  */
 function leftwardNames(both: readonly Both[][], stretches: readonly Stretch[]) {
   both.forEach((own, s) => {
@@ -179,8 +182,32 @@ function leftwardNames(both: readonly Both[][], stretches: readonly Stretch[]) {
     const letters = own.filter(
       ({ g, letter }) => g.glyph.tx !== 0 && !ONLY_SIGNS.test(letter),
     );
-    const name = letters.length === 1 ? says(own.length) : null;
+    const plain = letters.map(({ letter }) => plainLetters(letter));
+    const from = plain.indexOf("");
+    if (letters.length !== 1 && from < 0) return;
+    const name = letters.length > 0 ? says(own.length) : null;
     if (!name?.trim() || /[\p{Cc}\ufffd]/u.test(name)) return;
+    if (letters.length > 1) {
+      const to = plain.lastIndexOf("") + 1;
+      const read = (part: string[]) => part.reverse().join("");
+      const [before, after] = [
+        read(plain.slice(to)),
+        read(plain.slice(0, from)),
+      ];
+      const signs = own.filter((at) => !letters.includes(at));
+      if (
+        plain.slice(from, to).join("") === "" &&
+        signs.every(({ letter }) => plainLetters(letter) === "") &&
+        name.length > before.length + after.length &&
+        name.startsWith(before) &&
+        name.endsWith(after)
+      )
+        letters[from]!.word.text = name.slice(
+          before.length,
+          name.length - after.length,
+        );
+      return;
+    }
     for (const at of own)
       if (at === letters[0]) at.word.text = name;
       else at.word.skip = true;
