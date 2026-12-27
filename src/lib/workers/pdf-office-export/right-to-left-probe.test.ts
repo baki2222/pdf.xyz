@@ -13,7 +13,7 @@
  */
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
-import type { FlowLine, PdfFlowLayout } from "../pdf-text/parse";
+import { drawnLayout } from "@/tests/drawn-right-to-left";
 import { flowInReadingOrder } from "../pdf-text/reading-flow";
 import { flowWithTables } from "../pdf-text/ruled-flow";
 import { provesDocxRightToLeft } from "./capability";
@@ -22,7 +22,7 @@ import {
   runPdfOfficeExport,
   type PdfOfficeExportDeps,
 } from "./engine";
-import { type ScannedTextLine, scanPdfPages } from "./page-scan";
+import { scanPdfPages } from "./page-scan";
 import {
   asDrawn,
   DOCX_RIGHT_TO_LEFT_PROBE,
@@ -31,41 +31,6 @@ import {
 } from "./right-to-left-probe";
 
 const TIMEOUT_MS = 30_000;
-/** The page's own font: a sign is 6 points wide at its size, a space 3. */
-const wide = (sign: string) => (sign === " " ? 3 : 6);
-
-/** The words of each line as the page draws them, from left to right. */
-async function drawnLayout(pdf: Uint8Array): Promise<PdfFlowLayout> {
-  const scan = await scanPdfPages(pdf);
-  return {
-    pageCount: scan.pageCount,
-    pages: scan.pages.map(({ pageNumber, items }) => ({
-      pageNumber,
-      blocks: items
-        .filter((i): i is ScannedTextLine => i.kind === "text")
-        .map((line) => {
-          const [yMin, yMax] = [line.y, line.y + line.height];
-          let x = line.x;
-          const words = line.runs
-            .map((r) => r.text)
-            .join("")
-            .split(/( )/)
-            .flatMap((text) => {
-              const xMin = x;
-              for (const sign of text) x += wide(sign);
-              return text === " " || text === ""
-                ? []
-                : [{ text, xMin, xMax: x, yMin, yMax }];
-            });
-          const xMax = x;
-          return {
-            lines: [{ xMin: line.x, xMax, yMin, yMax, words } as FlowLine],
-          };
-        }),
-    })),
-  } as PdfFlowLayout;
-}
-
 const DEPS: PdfOfficeExportDeps = {
   extractFlow: async (pdf) => flowInReadingOrder(await drawnLayout(pdf)),
   scanPages: scanPdfPages,

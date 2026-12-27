@@ -89,7 +89,10 @@
  * 16. `provesDocxRightToLeft` on the same deps, the heartbeat's
  *     `docxRightToLeft` (2026-12-27): an Arabic sentence with a date in it is
  *     read in order and starts at the right, and so does a drawn table, its
- *     rightmost column first.
+ *     rightmost column first;
+ * 17. `provesExcelRightToLeft` and `provesTablesRightToLeft`, the heartbeat's
+ *     `excelRightToLeft` and `tablesRightToLeft` (2026-12-27): the same page
+ *     through PDF to Excel and Extract Tables.
  *
  * Exit codes: 0 = proven; 1 = a check failed; 2 = an engine is not
  * available in this image. Run by `.github/workflows/container.yml`; no
@@ -127,6 +130,11 @@ import {
   type PdfOfficeExportDeps,
 } from "@/lib/workers/pdf-office-export/engine";
 import { pdfOfficeExportDeps } from "@/lib/workers/pdf-office-export/native";
+import { tableExtractDeps } from "@/lib/workers/table-extract/native";
+import {
+  provesExcelRightToLeft,
+  provesTablesRightToLeft,
+} from "@/lib/workers/table-extract/right-to-left-capability";
 import {
   incomeStatementPdf,
   INLINE_CODE,
@@ -417,6 +425,16 @@ async function main(): Promise<number> {
     `provesDocxRightToLeft: ${ordered} (the check: ${arabic.ok ? ((await docxRightToLeftProblem(arabic.output)) ?? "nothing wrong") : `the job failed: ${arabic.kind}`})`,
   );
   ok &&= ordered;
+
+  // 17. The same page through PDF to Excel and Extract Tables.
+  const excel = await provesExcelRightToLeft(deps);
+  const fromRight = await provesTablesRightToLeft(
+    tableExtractDeps(process.env),
+  );
+  console.log(
+    `provesExcelRightToLeft: ${excel}; provesTablesRightToLeft: ${fromRight}`,
+  );
+  ok &&= excel && fromRight;
   // 12. How Word lays the tables out: every figure whole, and at its side.
   const laidOut = {
     statement: incomeStatementPdf,

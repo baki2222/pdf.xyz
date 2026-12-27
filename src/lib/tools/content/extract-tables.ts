@@ -18,6 +18,7 @@ import {
 import {
   SHEET_DATE_RULE,
   SHEET_LAKH_EXAMPLE,
+  SHEET_NATIVE_DIGIT_RULE,
   SHEET_NEGATIVE_EXAMPLES,
   SHEET_NOTE_MARK_EXAMPLE,
 } from "@/lib/jobs/sheet-number-examples";
@@ -57,6 +58,11 @@ const CSV_LEADS_PHRASE = `${CSV_FORMULA_LEADS.slice(0, -1).join(", ")} or ${CSV_
  *    no BOM and cells raw) plus tables.xlsx with a sheet
  *    "Table N (pP)" per TABLE, cells through the shared writer
  *    (`../ooxml/sheet-cells`: numbers as numbers);
+ *  - ADDED 2026-12-27 (heartbeat `tablesRightToLeft`,
+ *    pdf-text/reading-tables.ts): a table in Arabic, Hebrew, Persian or Urdu
+ *    starts with its rightmost column, and amounts in Arabic and Persian
+ *    digits are numbers. Until then the last column came first, with every
+ *    word back to front, and the page did not say so.
  *  - src/lib/workers/processor/table-extract.ts — the "-tables.zip" name.
  *
  * The claims are RUN by `worker-tool-answers.test.ts` ("no table page
@@ -90,7 +96,7 @@ const content: ToolContent = {
 
   intro: [
     `Copying a table out of a PDF usually pastes as one long column, or as rows glued together with spaces. Extract Tables reads the position of every word on a page, puts words on the same line into one row, joins words set a normal space apart into one cell, and finds columns from the white-space gutters that run down the rows. It keeps a block as a table only when at least two columns each hold something in two or more rows, one column holds short values of fewer than ${LONG_CELL_WORDS} words each (and is not mostly bullet items), and no sentence wraps from one row into the next.`,
-    "Titles, captions, paragraph lines and footnotes end a table rather than joining it, so a page can yield several tables, each saved as its own CSV and sheet. A one-line subheading set in a table's first column also ends it, so a sectioned table can come back as several. Three layouts still trip it up: two tables side by side on the same rows come out as one wide table, a cell that wraps in the first column ends its table, and a centred one-line note directly under a table can be taken as its last row.",
+    "Titles, captions, paragraph lines and footnotes end a table rather than joining it, so a page can yield several tables, each saved as its own CSV and sheet. A one-line subheading set in a table's first column also ends it, so a sectioned table can come back as several. Three layouts still trip it up: two tables side by side on the same rows come out as one wide table, a cell that wraps in the first column ends its table, and a centred one-line note directly under a table can be taken as its last row. A table in Arabic, Hebrew, Persian or Urdu starts with its rightmost column, in the CSV and in the workbook, whose sheet opens from the right. In some fonts, and in text with vowel signs, a few letters or signs of a word can stand in the wrong place.",
     `Word positions come from the native pdftotext engine, so your PDF is uploaded over TLS to pdf.xyz's secure server rather than read in the browser. The input is deleted when the job finishes, the link the ZIP is served from expires after ${LINK_MINUTES} minutes, and a daily storage rule erases the stored copy once that link has lapsed. A PDF above ${CEILING_MB} MB is refused before any of it is uploaded, and each run takes one PDF.`,
   ],
 
@@ -155,7 +161,7 @@ const content: ToolContent = {
     },
     {
       q: "Does Excel see my numbers as numbers?",
-      a: `Yes, when a cell holds exactly one number. Values such as ${XLSX_NUMBER_EXAMPLES.join(", ")} or -4 are stored in tables.xlsx as numbers with a matching format, so they can be summed straight away, and so is an amount in Indian lakh grouping such as ${SHEET_LAKH_EXAMPLE} and an accounting negative such as ${SHEET_NEGATIVE_EXAMPLES[0]} or ${SHEET_NEGATIVE_EXAMPLES[1]}. ${SHEET_DATE_RULE}. A code with a leading zero such as 00123, a number of more than ${MAX_SIGNIFICANT_DIGITS} significant digits, a European 1.250,00, a date written as ${XLSX_TEXT_EXAMPLE}, which reads differently from country to country, or a bare bracketed number such as ${SHEET_NOTE_MARK_EXAMPLE} stays text exactly as printed. The CSV files start with a UTF-8 byte-order mark, so a double-click opens accented and non-Latin text correctly in Excel. A CSV cell that starts with ${CSV_LEADS_PHRASE} and is not a number or a lone dash gets a leading apostrophe, so Excel shows it as text instead of running it as a formula; tables.xlsx keeps such a cell as plain text.`,
+      a: `Yes, when a cell holds exactly one number. Values such as ${XLSX_NUMBER_EXAMPLES.join(", ")} or -4 are stored in tables.xlsx as numbers with a matching format, so they can be summed straight away, and so is an amount in Indian lakh grouping such as ${SHEET_LAKH_EXAMPLE} and an accounting negative such as ${SHEET_NEGATIVE_EXAMPLES[0]} or ${SHEET_NEGATIVE_EXAMPLES[1]}. ${SHEET_DATE_RULE}. A code with a leading zero such as 00123, a number of more than ${MAX_SIGNIFICANT_DIGITS} significant digits, a European 1.250,00, a date written as ${XLSX_TEXT_EXAMPLE}, which reads differently from country to country, or a bare bracketed number such as ${SHEET_NOTE_MARK_EXAMPLE} stays text exactly as printed. ${SHEET_NATIVE_DIGIT_RULE}. The CSV files start with a UTF-8 byte-order mark, so a double-click opens accented and non-Latin text correctly in Excel. A CSV cell that starts with ${CSV_LEADS_PHRASE} and is not a number or a lone dash gets a leading apostrophe, so Excel shows it as text instead of running it as a formula; tables.xlsx keeps such a cell as plain text.`,
     },
   ],
 

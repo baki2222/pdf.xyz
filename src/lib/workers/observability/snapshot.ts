@@ -630,6 +630,21 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "PDF to Word puts Arabic, Hebrew, Persian and Urdu text in reading order, from right to left",
     proves: provenByFlag,
   },
+  excelRightToLeft: {
+    label: "PDF to Excel's right-to-left pages",
+    promise:
+      // 2026-12-27. The page says so; an image that reads false here puts the
+      // last column of such a page first and its words back to front.
+      "PDF to Excel puts the rightmost column of an Arabic, Hebrew, Persian or Urdu page first, on a sheet that opens from the right",
+    proves: provenByFlag,
+  },
+  tablesRightToLeft: {
+    label: "Extract Tables' right-to-left tables",
+    promise:
+      // 2026-12-27, as above.
+      "Extract Tables puts the rightmost column of an Arabic, Hebrew, Persian or Urdu table first, on a sheet that opens from the right",
+    proves: provenByFlag,
+  },
   isolatedReading: {
     label: "PDF reading in a process of its own",
     promise:

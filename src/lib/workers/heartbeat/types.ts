@@ -836,6 +836,21 @@ export interface HeartbeatCapabilities {
    */
   readonly docxRightToLeft: boolean;
   /**
+   * This image's PDF to Excel reads Arabic, Hebrew, Persian and Urdu in order:
+   * the rightmost column first, on a sheet that opens from the right
+   * (2026-12-27, `pdf-text/reading-tables.ts`). An older image puts the last
+   * column first and its words back to front. PROVEN AT START-UP
+   * (`table-extract/right-to-left-capability.ts`, `provesExcelRightToLeft`):
+   * one generated page through the executor's order on
+   * `isolatedPdfOfficeExportDeps(env)`. The absence parses as `false`.
+   */
+  readonly excelRightToLeft: boolean;
+  /**
+   * The same of this image's Extract Tables (`provesTablesRightToLeft`, on
+   * `isolatedTableExtractDeps(env)`).
+   */
+  readonly tablesRightToLeft: boolean;
+  /**
    * This image reads a visitor's PDF for PDF to Word, Excel, PowerPoint and
    * Extract Tables in a process of its own, which it ends at a time or a
    * memory limit (`../isolate/runner`). An older image reads it on the

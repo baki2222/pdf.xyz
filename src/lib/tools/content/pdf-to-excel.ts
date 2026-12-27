@@ -17,6 +17,7 @@ import {
 import {
   SHEET_DATE_RULE,
   SHEET_LAKH_EXAMPLE,
+  SHEET_NATIVE_DIGIT_RULE,
   SHEET_NEGATIVE_EXAMPLES,
   SHEET_NOTE_MARK_EXAMPLE,
 } from "@/lib/jobs/sheet-number-examples";
@@ -53,6 +54,11 @@ import { workerBatchPageSentence } from "@/lib/batch/worker-copy";
  *    2026-12-23); 05/01/2026, 1.250,00, a bare (3), leading-zero codes and
  *    more than MAX_SIGNIFICANT_DIGITS digits stay text; columns go past Z
  *    (columnRef).
+ *  - ADDED 2026-12-27 (heartbeat `excelRightToLeft`, pdf-text/reading-tables.ts):
+ *    a page in Arabic, Hebrew, Persian or Urdu is read from the right, and
+ *    amounts in Arabic and Persian digits are numbers. Until then its last
+ *    column came first, with every word back to front, and the page did not
+ *    say so.
  *  - src/lib/workers/table-extract/engine.ts — Extract Tables finds every
  *    table region on a page (several per page), for the comparison FAQ.
  *
@@ -140,11 +146,11 @@ const content: ToolContent = {
   faqs: [
     {
       q: "Will my table's rows and columns line up?",
-      a: `Usually, when the rows line up on the page. Each value goes in the column it sits in, so a blank cell stays blank and the values after it stay under their own headings. A cell whose text wraps onto a second printed line gives you two rows, and two columns printed one space apart stay in a single cell. ${XLSX_MERGE_CAVEAT}`,
+      a: `Usually, when the rows line up on the page. Each value goes in the column it sits in, so a blank cell stays blank and the values after it stay under their own headings. A cell whose text wraps onto a second printed line gives you two rows, and two columns printed one space apart stay in a single cell. ${XLSX_MERGE_CAVEAT} On a page in Arabic, Hebrew, Persian or Urdu, the rightmost column comes first and the sheet opens from the right. In some fonts, and in text with vowel signs, a few letters or signs of a word can stand in the wrong place.`,
     },
     {
       q: "Will SUM work on my numbers?",
-      a: `For amounts and percentages written like ${AMOUNTS}, yes: each is stored as a number, and so is an amount in Indian lakh grouping such as ${SHEET_LAKH_EXAMPLE} and an accounting negative such as ${SHEET_NEGATIVE_EXAMPLES[0]} or ${SHEET_NEGATIVE_EXAMPLES[1]}. ${SHEET_DATE_RULE}. A date written as ${XLSX_TEXT_EXAMPLE}, which reads differently from country to country, European-style 1.250,00, a bare bracketed number such as ${SHEET_NOTE_MARK_EXAMPLE}, codes with leading zeros and numbers longer than ${MAX_SIGNIFICANT_DIGITS} significant digits stay text, so convert those columns before summing.`,
+      a: `For amounts and percentages written like ${AMOUNTS}, yes: each is stored as a number, and so is an amount in Indian lakh grouping such as ${SHEET_LAKH_EXAMPLE} and an accounting negative such as ${SHEET_NEGATIVE_EXAMPLES[0]} or ${SHEET_NEGATIVE_EXAMPLES[1]}. ${SHEET_DATE_RULE}. A date written as ${XLSX_TEXT_EXAMPLE}, which reads differently from country to country, European-style 1.250,00, a bare bracketed number such as ${SHEET_NOTE_MARK_EXAMPLE}, codes with leading zeros and numbers longer than ${MAX_SIGNIFICANT_DIGITS} significant digits stay text, so convert those columns before summing. ${SHEET_NATIVE_DIGIT_RULE}.`,
     },
     {
       q: "How is this different from Extract Tables?",

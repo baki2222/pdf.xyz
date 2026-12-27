@@ -23,7 +23,10 @@ import {
   PDF_TO_EXCEL_TOOL,
   runPdfOfficeExport,
 } from "../pdf-office-export/engine";
-import { nativePdfOfficeExportDeps } from "../pdf-text/native";
+import {
+  nativePdfOfficeExportDeps,
+  resolveNativePdfTextExtractor,
+} from "../pdf-text/native";
 import { parseCsv, readTablePreview } from "../table-extract-preview";
 import { openStatementZip } from "../statement-files";
 
@@ -271,6 +274,17 @@ describe("what is not turned", () => {
     const { asked, seams } = recordedPoppler({ layout, bbox: xhtml });
     const { extract } = nativePdfOfficeExportDeps({}, seams);
     expect((await extract!(new Uint8Array([1]))).text).toMatch(HIDDEN);
+    expect(asked).toEqual(["layout"]);
+  });
+
+  it("the text the AI tools read is as before", async () => {
+    const { layout, xhtml } = rightToLeftPage("chrome-hebrew-invoice");
+    const { asked, seams } = recordedPoppler({ layout, bbox: xhtml });
+    const read = resolveNativePdfTextExtractor({}, seams)!;
+    const { text } = await read(new Uint8Array([1]));
+    // Poppler's own words in its own order, signs of direction and all.
+    const words = (all: string) => all.split(/\s+/).filter(Boolean);
+    expect(words(text)).toEqual(words(layout));
     expect(asked).toEqual(["layout"]);
   });
 

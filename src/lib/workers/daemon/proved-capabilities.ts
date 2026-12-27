@@ -100,6 +100,10 @@ import {
   isolatedPdfOfficeExportDeps,
   isolatedTableExtractDeps,
 } from "@/lib/workers/isolate/deps";
+import {
+  provesExcelRightToLeft,
+  provesTablesRightToLeft,
+} from "../table-extract/right-to-left-capability";
 import { provesBankStatement } from "@/lib/workers/table-extract/statement-capability";
 import { provesIsolatedReading } from "@/lib/workers/isolate/capability";
 import { provesIsolatedEditing } from "@/lib/workers/isolate/editing-capability";
@@ -377,6 +381,15 @@ export const PROVED_CAPABILITIES = defineProvers({
   // is the rightmost, through the executor on the image's own readers.
   docxRightToLeft: {
     prove: (env) => provesDocxRightToLeft(isolatedPdfOfficeExportDeps(env)),
+    parse: bool,
+  },
+  // The same page through PDF to Excel and Extract Tables.
+  excelRightToLeft: {
+    prove: (env) => provesExcelRightToLeft(isolatedPdfOfficeExportDeps(env)),
+    parse: bool,
+  },
+  tablesRightToLeft: {
+    prove: (env) => provesTablesRightToLeft(isolatedTableExtractDeps(env)),
     parse: bool,
   },
   // 2026-12-23: PDF to Excel and Extract Tables jobs read in a process of

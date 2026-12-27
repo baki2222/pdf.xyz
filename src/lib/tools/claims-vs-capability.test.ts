@@ -145,6 +145,10 @@ import {
   howToSchema,
   toolApplicationSchema,
 } from "@/lib/structured-data";
+import {
+  SHEET_NATIVE_DIGIT_EXAMPLES,
+  SHEET_NATIVE_DIGIT_RULE,
+} from "@/lib/jobs/sheet-number-examples";
 import { getRunnerKind, supportedToolSlugs } from "@/lib/pdf/registry";
 import { imagesToPdf } from "@/lib/pdf/image-to-pdf";
 import {
@@ -6765,5 +6769,94 @@ describe("PDF to Word: text that reads from the right", () => {
         name,
       ).toEqual([]);
     }
+  });
+});
+
+/**
+ * 2026-12-27 (heartbeats `excelRightToLeft`, `tablesRightToLeft`): the two
+ * tools that read tables take such a page from the right. Until then its last
+ * column came first and no surface said so, so there is no old denial to
+ * catch: each sentence is held to what the engine makes of poppler's own
+ * recordings.
+ */
+describe("PDF to Excel and Extract Tables: pages that read from the right", () => {
+  const LIMIT =
+    "In some fonts, and in text with vowel signs, a few letters or signs of a word can stand in the wrong place.";
+  const CLAIMS = {
+    "pdf-to-excel":
+      "On a page in Arabic, Hebrew, Persian or Urdu, the rightmost column comes first and the sheet opens from the right.",
+    "extract-tables":
+      "A table in Arabic, Hebrew, Persian or Urdu starts with its rightmost column, in the CSV and in the workbook, whose sheet opens from the right.",
+  } as const;
+  const DIGITS = `${SHEET_NATIVE_DIGIT_RULE}.`;
+  /** Each recording's first and last heading. */
+  const HEADINGS: Record<string, readonly [string, string]> = {
+    "chrome-arabic-invoice": ["رقم", "الإجمالي"],
+    "chrome-hebrew-invoice": ["מס'", 'סה"כ'],
+    "chrome-persian-invoice": ["ردیف", "جمع"],
+    "chrome-urdu-invoice": ["نمبر", "کل"],
+  };
+
+  it.each(Object.entries(CLAIMS))(
+    "%s: the page says so, with the limit and the digits",
+    async (slug, claim) => {
+      const served: string[] = [];
+      for (const container of await containersFor(slug))
+        for (const { sentence } of attributedTo(container, slug))
+          served.push(sentence);
+      expect(served.length).toBeGreaterThan(20);
+      for (const sentence of [claim, LIMIT, DIGITS])
+        expect(
+          served.some((s) => s.includes(sentence)),
+          `not served: ${sentence}`,
+        ).toBe(true);
+    },
+  );
+
+  it("the engine does so for each language named", async () => {
+    const { rightToLeftPages } = await import("@/tests/right-to-left-pages");
+    const { recordedSheets, recordedTables } =
+      await import("@/tests/left-to-right-table-pins");
+    const { parseCsv } = await import("@/lib/workers/table-extract-preview");
+    const { readXlsxSheet } = await import("@/lib/workers/ooxml/sheet-read");
+    const pages = rightToLeftPages().filter((page) => page.name in HEADINGS);
+    expect(new Set(pages.map((page) => page.language)).size).toBe(4);
+    for (const { name, xhtml, layout } of pages) {
+      const [first, last] = HEADINGS[name]!;
+      const isHeading = (row: readonly string[]) =>
+        row[0] === first && row.at(-1) === last;
+      const tables = await recordedTables(xhtml);
+      expect(
+        parseCsv(tables.parts!["table-1.csv"]!).some(isHeading),
+        name,
+      ).toBe(true);
+      const sheets = await recordedSheets({ layout, bbox: xhtml });
+      if (!sheets.run.ok) throw new Error(sheets.run.kind);
+      const { rows } = await readXlsxSheet(sheets.run.output);
+      expect(
+        rows.some((row) => isHeading(row.cells.map((c) => c.value))),
+        name,
+      ).toBe(true);
+      for (const xml of [
+        tables.parts!["tables.xlsx/xl/worksheets/sheet1.xml"]!,
+        sheets.parts!["xl/worksheets/sheet1.xml"]!,
+      ])
+        expect(xml, name).toContain('rightToLeft="1"');
+    }
+  });
+
+  it("the digits' sentence is the writer's: its examples are numbers, a date is not", async () => {
+    const { parseSheetNumber } =
+      await import("@/lib/workers/ooxml/sheet-cells");
+    expect(
+      SHEET_NATIVE_DIGIT_EXAMPLES.map((text) => parseSheetNumber(text)?.value),
+    ).toEqual(["1500", "980.75"]);
+    for (const text of SHEET_NATIVE_DIGIT_EXAMPLES) {
+      expect(SHEET_NATIVE_DIGIT_RULE).toContain(text);
+      expect(parseSheetNumber(text)!.format).toMatch(/^\[\$-[23]000000\]/);
+    }
+    expect(parseSheetNumber("٢٠٢٦-٠١-٠٥")).toBeNull();
+    // Control: the same date in other digits is one.
+    expect(parseSheetNumber("2026-01-05")).not.toBeNull();
   });
 });

@@ -60,6 +60,8 @@ const BEAT: WorkerHeartbeat = {
     docxReadingOrder: true,
     docxDrawnTables: true,
     docxRightToLeft: true,
+    excelRightToLeft: true,
+    tablesRightToLeft: true,
     isolatedReading: true,
     isolatedEditing: true,
     epubAnchorLinks: true,

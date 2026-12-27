@@ -881,6 +881,18 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     subject: /\bUrdu text comes through in reading order\b/i,
     catalogueCopy: true,
   },
+  excelRightToLeft: {
+    // Added 2026-12-27 with the key: PDF to Excel's FAQ. TRUE: stated with no
+    // hedge (the publish workflow ships the worker image with the page).
+    subject:
+      /\bthe rightmost column comes first and the sheet opens from the right\b/i,
+    catalogueCopy: true,
+  },
+  tablesRightToLeft: {
+    // The same day: Extract Tables' own sentence.
+    subject: /\bUrdu starts with its rightmost column\b/i,
+    catalogueCopy: true,
+  },
 };
 
 /* ------------------------------------------------------------------ *
