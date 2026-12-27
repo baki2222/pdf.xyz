@@ -4,7 +4,9 @@
  * back (`src/lib/workers/pdf-to-svg/image-proof.ts`): letters as shapes and as
  * text, a ZIP of two chosen pages, a turned page, a layer with an odd name, JPEGs
  * whose colours only the PDF knows, two clips, a page in print colours through
- * the image's own Ghostscript, and two controls that the verdict must refuse.
+ * the image's own Ghostscript, four alphabets whose letters Ghostscript would
+ * spoil (with a run that leaves them spoiled), and controls that the verdict
+ * must refuse.
  * Then the question the heartbeat publishes as `pdfToSvg`, asked the same way
  * the daemon asks it.
  *
@@ -16,6 +18,8 @@
 import { spawnSync } from "node:child_process";
 import { readNotoTtf } from "@/lib/pdf/noto-source";
 import { setFontByteSource } from "@/lib/pdf/unicode-font";
+import { isolatedPdfToSvgDeps } from "@/lib/workers/isolate/deps";
+import { stopIsolation } from "@/lib/workers/isolate/runner";
 import { provesPdfToSvg } from "@/lib/workers/pdf-to-svg/capability";
 import { runSvgImageProof } from "@/lib/workers/pdf-to-svg/image-proof";
 import { pdfToSvgDeps } from "@/lib/workers/pdf-to-svg/native";
@@ -35,7 +39,13 @@ async function main(): Promise<number> {
   console.log(
     `Ghostscript for print colours: ${deps.toScreenColours ? "yes" : "NO"}`,
   );
-  const { ok, lines } = await runSvgImageProof(deps);
+  const { ok, lines } = await runSvgImageProof(deps, {
+    daemon: isolatedPdfToSvgDeps(process.env),
+    withoutLetters: pdfToSvgDeps(process.env, {
+      readLetters: async () => null,
+    }),
+  });
+  await stopIsolation();
   for (const line of lines) console.log(line);
   const capability = await provesPdfToSvg(deps);
   console.log(`the start-up proof (pdfToSvg): ${capability ? "yes" : "NO"}`);

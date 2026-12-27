@@ -1,7 +1,8 @@
 /**
  * The step after every Ghostscript run that hands a PDF to a visitor
- * (Compress PDF's deep, gray and target-size runs, PDF to PDF/A): the letters
- * of the original, put back (`./restore-letters`).
+ * (Compress PDF's deep, gray and target-size runs, PDF to PDF/A), and after the
+ * one that changes print colours for PDF to SVG: the letters of the original,
+ * put back (`./restore-letters`).
  *
  * It can only help. A file it cannot read, a limit it meets or a process that
  * dies leaves Ghostscript's file as it is, which is what a visitor got before

@@ -49,7 +49,7 @@ describe("the in-image PDF to SVG proof runs, from the workflow to the call", ()
     const file = parse(target!);
 
     const from = new Map<string, string>();
-    const calls = new Map<string, string>();
+    const calls = new Map<string, string[]>();
     walk(file, (n) => {
       if (
         ts.isImportDeclaration(n) &&
@@ -59,18 +59,31 @@ describe("the in-image PDF to SVG proof runs, from the workflow to the call", ()
         for (const el of n.importClause.namedBindings.elements)
           from.set(el.name.text, (n.moduleSpecifier as TS.StringLiteral).text);
       if (ts.isCallExpression(n) && ts.isIdentifier(n.expression))
-        calls.set(
-          n.expression.text,
-          n.arguments.map((a) => a.getText(file)).join(", "),
-        );
+        calls.set(n.expression.text, [
+          ...(calls.get(n.expression.text) ?? []),
+          n.arguments
+            .map((a) => a.getText(file))
+            .join(", ")
+            .replace(/\s+/g, " "),
+        ]);
     });
     const at = "@/lib/workers/pdf-to-svg";
     expect(from.get("runSvgImageProof")).toBe(`${at}/image-proof`);
     expect(from.get("provesPdfToSvg")).toBe(`${at}/capability`);
     expect(from.get("pdfToSvgDeps")).toBe(`${at}/native`);
-    expect(calls.get("runSvgImageProof")).toBe("deps");
-    expect(calls.get("provesPdfToSvg")).toBe("deps");
-    expect(calls.get("pdfToSvgDeps")).toBe("process.env");
+    expect(from.get("isolatedPdfToSvgDeps")).toBe("@/lib/workers/isolate/deps");
+    expect(calls.get("provesPdfToSvg")).toEqual(["deps"]);
+    expect(calls.get("pdfToSvgDeps")).toEqual([
+      "process.env",
+      // The control, which leaves the letters as Ghostscript wrote them.
+      "process.env, { readLetters: async () => null, }",
+    ]);
+    // The letters are asked of the deps the daemon runs on.
+    expect(calls.get("runSvgImageProof")).toEqual([
+      expect.stringMatching(
+        /^deps, \{ daemon: isolatedPdfToSvgDeps\(process\.env\), withoutLetters: pdfToSvgDeps\(process\.env, \{ readLetters: async \(\) => null, \}\), \}$/,
+      ),
+    ]);
     // No mutool, no conclusion; and both answers decide the exit code.
     const text = file.getFullText();
     expect(text).toMatch(/version\.error\)[\s\S]*?return 2;/);

@@ -36,6 +36,10 @@ const areas = (svg: string) =>
     [0, 2, 4].map((at) => parseInt(fill!.slice(at, at + 2), 16)),
   );
 
+/** Is an area painted in the screen's look of pure cyan? */
+export const hasCyan = (svg: string) =>
+  areas(svg).some((fill) => near(fill, CYAN));
+
 const BOXES = [
   ["cyan", CYAN, "1 0 0 0 k"],
   ["blue", BLUE, "1 1 0 0 k"],
@@ -231,5 +235,5 @@ export function printPageProblem(
   const fills = areas(svg);
   if (fills.some((fill) => hex(fill) === HIDDEN))
     return "the layer that is off is in it";
-  return fills.some((fill) => near(fill, CYAN)) ? null : "the box is missing";
+  return hasCyan(svg) ? null : "the box is missing";
 }

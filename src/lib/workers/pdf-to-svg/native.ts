@@ -39,6 +39,11 @@ import {
   type GhostscriptExec,
 } from "../pdf-archive/native";
 import { resolveOnPath as onPath } from "../pdf-structure/native";
+import {
+  restoreHere,
+  withOriginalLetters,
+  type LettersReader,
+} from "../text-layer/after-ghostscript";
 import type {
   DrawEnd,
   DrawnPages,
@@ -63,6 +68,11 @@ export interface PdfToSvgSeams {
   fileExists?: (file: string) => boolean;
   exec?: SvgExec;
   ghostscript?: GhostscriptExec;
+  /**
+   * Puts the original's letters back after Ghostscript. By default here: this
+   * engine already runs in the process that reads the PDF.
+   */
+  readLetters?: LettersReader;
   /** How often the folder's size is read. */
   watchMs?: number;
 }
@@ -169,7 +179,12 @@ export const screenColourArgs = (input: string, output: string): string[] => [
   input,
 ];
 
-/** Ghostscript as `./print-colours` asks for it: the changed PDF, or a throw. */
+/**
+ * Ghostscript as `./print-colours` asks for it: the changed PDF, or a throw.
+ * It writes wrong letters for the glyphs it copies, which "As text" would show,
+ * so the original's are put back in what is left of `timeoutMs`. When that
+ * fails the colours stay changed.
+ */
 export function createToScreenColours(
   binary: string,
   seams: PdfToSvgSeams = {},
@@ -183,6 +198,7 @@ export function createToScreenColours(
       const input = path.join(home, "input.pdf");
       const output = path.join(home, "output.pdf");
       await writeFile(input, pdf);
+      const startedAt = performance.now();
       const watch = watchFolder(
         home,
         pdf.byteLength + mostBytes,
@@ -213,7 +229,14 @@ export function createToScreenColours(
         (await stat(output)).size > mostBytes
       )
         throw new Error("ghostscript: no usable output");
-      return new Uint8Array(await readFile(output));
+      const written = new Uint8Array(await readFile(output));
+      throwIfAttemptAborted(signal);
+      return await withOriginalLetters(pdf, written, {
+        read: seams.readLetters ?? restoreHere,
+        maxBytes: mostBytes,
+        timeoutMs: Math.floor(timeoutMs - (performance.now() - startedAt)),
+        ...(signal ? { signal } : {}),
+      });
     } finally {
       // A folder that stays must not cost the visitor the changed PDF.
       await rm(home, { recursive: true, force: true, maxRetries: 5 }).catch(

@@ -1,19 +1,26 @@
 // @vitest-environment node
+// @native-canvas
 /**
  * The judge of `pnpm worker:svg-proof`, over a played mutool: it passes on
  * today's processor and names each check that fails. The real mutool runs in
  * the image (container.yml).
  */
-import { PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
+import { readFileSync, writeFileSync } from "node:fs";
+import { PDFDocument, PDFName, PDFRawStream, type PDFArray } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import {
   mutoolProofDeps,
   mutoolProofPage,
   type ProofPageFaults,
 } from "@/tests/svg-proof-page";
+import { ghostscriptCopy } from "@/tests/gs-written-pdf";
 import { encodePngImage } from "../pdf-office-export/png-encode";
+import { loadNodePdfjs } from "../pdf-office-export/pdfjs-node";
+import type { LettersReader } from "../text-layer/after-ghostscript";
+import { LETTERS_PROBE_WORDS } from "../text-layer/letters-capability";
 import type { PdfToSvgDeps } from "./engine";
 import { runSvgImageProof } from "./image-proof";
+import { createToScreenColours } from "./native";
 import { INK_TOLERANCE, printColoursProblem } from "./proof-print";
 import {
   jpegPicturesPdf,
@@ -81,12 +88,45 @@ function picturesPage(doc: PDFDocument): string | null {
 }
 
 const SCREENED = PDFName.of("Screened");
-/** Ghostscript, played: the same file, with a mark that it was here. */
-const playedGhostscript = async (pdf: Uint8Array) => {
-  const doc = await PDFDocument.load(pdf);
-  doc.catalog.set(SCREENED, PDFName.of("Yes"));
-  return doc.save();
-};
+/**
+ * Ghostscript, played: the same file, with a mark that it was here and its
+ * letters as Ghostscript leaves them.
+ */
+const playedGhostscript = (readLetters?: LettersReader) =>
+  createToScreenColours("gs", {
+    ghostscript: async (_command, args) => {
+      const doc = await PDFDocument.load(readFileSync(args.at(-1)!));
+      doc.catalog.set(SCREENED, PDFName.of("Yes"));
+      writeFileSync(
+        args.at(-2)!.split("=")[1]!,
+        await ghostscriptCopy(await doc.save()),
+      );
+      return { code: 0, timedOut: false };
+    },
+    ...(readLetters ? { readLetters } : {}),
+  });
+
+/** Is the first thing on the first page a box in an ink? */
+function paintsInks(doc: PDFDocument): boolean {
+  const first = doc.getPage(0).node.Contents() as PDFArray;
+  const box = first.lookup(0) as PDFRawStream;
+  return Buffer.from(box.contents).toString("latin1").includes(" k ");
+}
+
+/** The letters of a page as a reader of its tables gets them, and its box. */
+async function lettersPage(pdf: Uint8Array, page: number, box: string) {
+  const { getDocument } = await loadNodePdfjs();
+  const task = getDocument({ data: pdf.slice(), verbosity: 0 });
+  const { items } = await (
+    await (await task.promise).getPage(page)
+  ).getTextContent();
+  await task.destroy();
+  const text = Array.from(
+    items.map((item) => ("str" in item ? item.str : "")).join(""),
+  );
+  return frame(`<text xml:space="preserve" transform="matrix(1 0 -0 1 0 0)" font-size="9" font-family="Noto Sans"><tspan y="60" x="${text.map((_, n) => n).join(" ")}">${text.map((c) => `&#x${c.codePointAt(0)!.toString(16)};`).join("")}</tspan></text>
+<path d="M4 176H24V196H4Z" fill="${box}"/>`);
+}
 
 interface PrintFaults {
   /** Ghostscript draws the layer that is off. */
@@ -150,7 +190,7 @@ function played(
 ): PdfToSvgDeps {
   const { open } = mutoolProofDeps(faults);
   return {
-    toScreenColours: playedGhostscript,
+    toScreenColours: playedGhostscript(),
     open: async (pdf, letters, limits, signal) => {
       const source = await open!(pdf, letters, limits, signal);
       const doc = await PDFDocument.load(pdf);
@@ -158,6 +198,23 @@ function played(
         (doc.getPage(0).node.Contents() as PDFRawStream).contents ?? [],
       ).toString("latin1");
       const screened = doc.catalog.has(SCREENED);
+      if (doc.getPageCount() === LETTERS_PROBE_WORDS.length)
+        return {
+          ...source,
+          draw: async (pages) => ({
+            pages: await Promise.all(
+              pages.map((page) =>
+                lettersPage(
+                  pdf,
+                  page,
+                  // By itself mutool makes the plain sum of an ink.
+                  screened || !paintsInks(doc) ? "#00aeef" : "#00ffff",
+                ),
+              ),
+            ),
+            end: "done",
+          }),
+        };
       const own = inside.includes("-100000000")
         ? CLIPS
         : inside.includes("/Gloss")
@@ -188,8 +245,19 @@ function played(
   };
 }
 
-const failed = async (deps: PdfToSvgDeps) => {
-  const { ok, lines } = await runSvgImageProof(deps, {});
+const bare: PdfToSvgDeps = {
+  ...played(),
+  toScreenColours: playedGhostscript(async () => null),
+};
+const failed = async (
+  deps: PdfToSvgDeps,
+  runs: Partial<Parameters<typeof runSvgImageProof>[1]> = {},
+) => {
+  const { ok, lines } = await runSvgImageProof(
+    deps,
+    { daemon: deps, withoutLetters: bare, ...runs },
+    {},
+  );
   const bad = lines.filter((line) => line.startsWith("FAIL"));
   expect(ok).toBe(bad.length === 0);
   return bad;
@@ -197,10 +265,14 @@ const failed = async (deps: PdfToSvgDeps) => {
 
 describe("runSvgImageProof", () => {
   it("passes on a mutool that draws the pages, and its control is refused", async () => {
-    const { ok, lines } = await runSvgImageProof(played(), {});
+    const { ok, lines } = await runSvgImageProof(
+      played(),
+      { daemon: played(), withoutLetters: bare },
+      {},
+    );
     expect(lines.filter((line) => line.startsWith("FAIL"))).toEqual([]);
     expect(ok).toBe(true);
-    expect(lines).toHaveLength(13);
+    expect(lines).toHaveLength(16);
     expect(lines.at(-1)).toMatch(/^ok {3}control: another page is refused: ./);
   });
 
@@ -217,7 +289,7 @@ describe("runSvgImageProof", () => {
   });
 
   it("says no when nothing can draw, the control included", async () => {
-    expect(await failed({})).toHaveLength(13);
+    expect(await failed({}, { withoutLetters: {} })).toHaveLength(16);
   });
 
   it("names a JPEG that came with the colours of its file", async () => {
@@ -255,7 +327,10 @@ describe("runSvgImageProof", () => {
   });
 
   it("names print colours that came as plain sums", async () => {
-    const bad = await failed({ ...played(), toScreenColours: undefined });
+    const bad = await failed(
+      { ...played(), toScreenColours: undefined },
+      { daemon: played() },
+    );
     expect(bad).toEqual([
       "FAIL colours made for print look as they do on a screen: cyan is 00ffff, not near 00aeef",
     ]);
@@ -286,6 +361,25 @@ describe("runSvgImageProof", () => {
       /font is .*Nimbus Sans.*, not .*Noto Sans/,
     );
     expect(await said({ noField: true })).toMatch(/what the field says/);
+  });
+
+  it("names a word Ghostscript spoiled, and a control that spoils none", async () => {
+    const spoiled = await failed(played(), { daemon: bare });
+    expect(spoiled).toHaveLength(1);
+    expect(spoiled[0]).toMatch(
+      /^FAIL the same pages in print colours.*: .+ is lost on page 1$/,
+    );
+    // A run that did not take the way through Ghostscript proves nothing.
+    const around = await failed(played(), {
+      daemon: { ...played(), toScreenColours: undefined },
+    });
+    expect(around).toHaveLength(1);
+    expect(around[0]).toMatch(/page 1 has no cyan box$/);
+    const whole = await failed(played(), { withoutLetters: played() });
+    expect(whole).toHaveLength(1);
+    expect(whole[0]).toMatch(
+      /^FAIL control: without its last step.*no word on page 1 and 2 and 4 and 5$/,
+    );
   });
 
   it("names a layer whose name reached the file", async () => {

@@ -14,6 +14,12 @@
  * makes every SVG and names a file whose colours it could not change; a proof
  * that asked for them would switch all of it off. `worker:svg-proof` asks for
  * them, before an image is shipped.
+ *
+ * NOR FOR THE LETTERS Ghostscript spoils on the way (`./native`), for the same
+ * reason: the page is still the right picture. The step that puts them back is
+ * proved at start-up by `lettersKept` (`../text-layer/letters-capability`), on
+ * the same function and the same five pages; that THIS tool takes the step is
+ * asked by `worker:svg-proof`, with a run that does not.
  */
 import type { SvgLetters } from "@/lib/jobs/pdf-to-svg-options";
 import { PDF_TO_SVG_TOOL, SVG_LETTERS } from "@/lib/jobs/pdf-to-svg-options";

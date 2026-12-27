@@ -158,8 +158,8 @@ describe("the daemon's own thread", () => {
     );
   }, 120_000);
 
-  it("CONTROL: letters read in the daemon after Ghostscript are seen, for both tools", () => {
-    for (const file of ["compression", "pdf-archive"])
+  it("CONTROL: letters read in the daemon after Ghostscript are seen, for each tool", () => {
+    for (const file of ["compression", "pdf-archive", "pdf-to-svg"])
       expect(
         problems(
           reach(

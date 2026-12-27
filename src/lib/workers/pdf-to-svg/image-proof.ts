@@ -31,6 +31,13 @@ import {
   jpegPicturesProblem,
 } from "./proof-pictures";
 import {
+  controlProblem,
+  lettersPdf,
+  lostWord,
+  measureProblem,
+  wordsInZip,
+} from "./proof-letters";
+import {
   printColoursPdf,
   printColoursProblem,
   printPagePdf,
@@ -121,8 +128,16 @@ const oddLayerProblem = (bytes: Uint8Array): string | null => {
   return svg.includes(`fill="${SVG_PROOF_BOX}"`) ? null : "the box is missing";
 };
 
+export interface LettersRuns {
+  /** The deps the daemon gives this tool: the engine in its own process. */
+  daemon: PdfToSvgDeps;
+  /** The control: Ghostscript without the step that puts the letters back. */
+  withoutLetters: PdfToSvgDeps;
+}
+
 export async function runSvgImageProof(
   deps: PdfToSvgDeps,
+  { daemon, withoutLetters }: LettersRuns,
   env: Record<string, string | undefined> = process.env,
 ): Promise<{ ok: boolean; lines: string[] }> {
   const lines: string[] = [];
@@ -239,6 +254,33 @@ export async function runSvgImageProof(
     { letters: "text" },
     "proof.svg",
     sameButColours,
+  );
+  let words: string[][] = [];
+  await check(
+    "four alphabets in screen colours: the words mutool can write",
+    await lettersPdf(false),
+    { letters: "text" },
+    svgZipName("proof"),
+    async (bytes) => measureProblem((words = await wordsInZip(bytes))),
+  );
+  const inks = await lettersPdf(true);
+  await check(
+    "the same pages in print colours, as the daemon runs them: no word is lost",
+    inks,
+    { letters: "text" },
+    svgZipName("proof"),
+    async (bytes) => lostWord(words, await wordsInZip(bytes)),
+    false,
+    daemon,
+  );
+  await check(
+    "control: without its last step Ghostscript spoils words on each page it should",
+    inks,
+    { letters: "text" },
+    svgZipName("proof"),
+    async (bytes) => controlProblem(words, await wordsInZip(bytes)),
+    false,
+    withoutLetters,
   );
   await check(
     "control: without Ghostscript the print colours are refused",

@@ -66,7 +66,7 @@ import {
   type PdfToSvgRun,
 } from "../pdf-to-svg/engine";
 import { SVG_LIMITS } from "../pdf-to-svg/limits";
-import { pdfToSvgDeps } from "../pdf-to-svg/native";
+import { pdfToSvgDeps, type PdfToSvgSeams } from "../pdf-to-svg/native";
 import type { TranslateDeps } from "../translate/engine";
 import { translateDeps } from "../translate/native";
 import type { RenderTranslationArgs } from "../translate/pdf-render";
@@ -225,11 +225,22 @@ export function isolatedTableExtractDeps(
   };
 }
 
+/** The step after Ghostscript is the child's; here it only says there is one. */
+export function isolatedPdfToSvgSeams(): Required<
+  Pick<PdfToSvgSeams, "readLetters">
+> {
+  return {
+    readLetters: inChild(() =>
+      Promise.reject(new Error("the letters are read in the child")),
+    ),
+  };
+}
+
 export function isolatedPdfToSvgDeps(
   env: Env = process.env,
   seams: IsolationSeams = {},
 ): PdfToSvgDeps {
-  const plain = pdfToSvgDeps(env);
+  const plain = pdfToSvgDeps(env, isolatedPdfToSvgSeams());
   const { limits } = plain;
   if (!isolationAvailable()) return { ...(limits ? { limits } : {}) };
   return {
