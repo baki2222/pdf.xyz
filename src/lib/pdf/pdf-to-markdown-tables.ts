@@ -293,7 +293,9 @@ export function tablesOfPage(
       rightToLeft,
     });
   const wider = inPieces ? regions(inOnePiece(items, HIDDEN)) : [];
-  return regions(inPieces ? inOnePiece(items, 0) : items)
+  // A word from the right may be in two fonts, with its bracket in the other.
+  const isTurned = items.some(({ place }) => place);
+  return regions(inPieces || isTurned ? inOnePiece(items, 0) : items)
     .filter(
       ({ top, bottom }) =>
         !inPieces || wider.some((is) => is.top >= bottom && is.bottom <= top),

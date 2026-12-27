@@ -1,0 +1,375 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+import { itemsOfPieces, type Piece } from "@/tests/right-to-left-items";
+import { tablesOfPage } from "./pdf-to-markdown-tables";
+import { readingItems } from "./right-to-left";
+import { textItemsToPlainText } from "./text";
+
+/**
+ * Lines from the right that came out wrong, or worse than before, when the
+ * reader met files it was not made with (2026-12-27). Each is cut out of a page
+ * of Chrome, Word or pdf-lib. Pieces are in the order the file draws them.
+ */
+const readAs = (pieces: readonly Piece[], named = false) =>
+  textItemsToPlainText(readingItems(itemsOfPieces(pieces), named)).trim();
+/** A line that makes the page one that is read from the right. */
+const RIGHT_PAGE = [820, 800, 780, 760].flatMap((y): Piece[] => [
+  ["هذا النص مكتوب من اليمين", 100, 440, y],
+  ["", 100, 0, y],
+]);
+/** Lines of an English page, from its left edge. */
+const LEFT_PAGE: Piece[] = [
+  ["Minutes of the meeting on Monday", 60, 170, 760],
+  ["", 60, 0, 760],
+  ["The next one is in Room 4", 60, 140, 740],
+  ["", 60, 0, 740],
+];
+const lastLine = (page: readonly Piece[], line: readonly Piece[]) =>
+  readAs([...page, ...line])
+    .split("\n")
+    .at(-1);
+
+describe("a file that names its letters", () => {
+  // Chrome draws a word in parts where its letters do not join. "ال" at the
+  // end of "أموال" was taken for the one shape that is lam and alef.
+  it.each([
+    [
+      "جوال",
+      [
+        ["ج", 545, 8],
+        ["و", 540, 5],
+        ["ال", 529, 11],
+      ],
+    ],
+    [
+      "سؤال",
+      [
+        ["س", 545, 12],
+        ["ؤ", 540, 5],
+        ["ال", 529, 11],
+      ],
+    ],
+    [
+      "مثلا",
+      [
+        ["م", 547, 6],
+        ["ث", 543, 4],
+        ["لا", 534, 9],
+      ],
+    ],
+    [
+      "ولا",
+      [
+        ["و", 507, 5],
+        ["لا", 499, 8],
+      ],
+    ],
+    ["ريال", [["ريال", 500, 14]]],
+  ] as [string, Piece[]][])("%s", (word, pieces) => {
+    expect(readAs(pieces, true)).toBe(word);
+  });
+
+  it("has no space before a letter with a sign, nor under one", () => {
+    const pointed: Piece[] = [
+      ["ה\u05b8", 111, 9],
+      // A sign's own width is not in the letter's: 3 points of no gap.
+      ["א\u05b8", 99, 9],
+      ["רץ", 86, 13],
+    ];
+    expect(readAs(pointed, true).normalize("NFC")).toBe("ה\u05b8א\u05b8רץ");
+    // Here there is something without a letter in the gap: the page's space.
+    const blank = { ...itemsOfPieces([[".", 108, 3]])[0]!, str: "" };
+    const items = itemsOfPieces(pointed);
+    items.splice(1, 0, blank);
+    expect(
+      textItemsToPlainText(readingItems(items, true)).normalize("NFC"),
+    ).toBe("ה\u05b8 א\u05b8רץ");
+    // pdf.js puts a space where a sign moved the pen: it lies on the letter.
+    const comma: Piece[] = [
+      ["اللَّهُ", 103, 11],
+      [" ", 103.2, 4.5],
+      ["،", 99, 4.2],
+    ];
+    expect(readAs(comma, true)).toBe("اللَّهُ،");
+    // One of the page lies on the letter after it, which is given too wide.
+    expect(readAs([comma[0]!, [" ", 99.4, 5], ["و", 93, 9.3]], true)).toBe(
+      "اللَّهُ و",
+    );
+  });
+});
+
+describe("a space of the file's own", () => {
+  it("counts in a line that is drawn from the left as well", () => {
+    // Word stretches the letters of a line and leaves its spaces narrow.
+    expect(
+      readAs([
+        ["من كل", 100, 17],
+        [" ", 117, 0.6],
+        ["السفن", 117.6, 23],
+        [" ", 140.6, 0.5],
+        ["وتستقبل", 141.1, 40],
+      ]),
+    ).toBe("وتستقبل السفن من كل");
+  });
+});
+
+describe("two cells whose text overlaps", () => {
+  // The text is too long for its column. The letters of the two were mixed:
+  // "2,N00o0o.r0 0Trading".
+  const row: Piece[] = [
+    ["17/03/2026", 485, 60],
+    ["حوالة", 420, 25],
+    ["إلى", 400, 16],
+    ["Noor Trading LLC", 302, 94],
+    ["2,000.00", 297, 48],
+    ["18,215.25", 90, 55],
+  ];
+  it.each([
+    ["from the right", row],
+    ["from the left", [...row].sort((a, b) => a[1] - b[1])],
+  ])("are each in one piece, drawn %s", (_, pieces) => {
+    const text = lastLine(RIGHT_PAGE, pieces);
+    expect(text).toBe(
+      "17/03/2026 حوالة إلى Noor Trading LLC 2,000.00 18,215.25",
+    );
+  });
+
+  it("also when they do no more than touch", () => {
+    // "500.00ATM": the amount is the next cell, and was drawn after it.
+    const touching: Piece[] = [
+      ["سحب نقدي", 384, 60],
+      ["ATM 0231", 344, 36],
+      ["500.00", 308, 36.7],
+    ];
+    expect(lastLine(RIGHT_PAGE, touching)).toBe("سحب نقدي ATM 0231 500.00");
+  });
+
+  it("and stand side by side for a table", () => {
+    const boxes = readingItems(itemsOfPieces([...RIGHT_PAGE, ...row]))
+      .filter(({ str, transform }) => {
+        return String(str).trim() && (transform as number[])[5] === 700;
+      })
+      .map(({ transform, width }) => {
+        const x = (transform as number[])[4]!;
+        return [x, x + Number(width)] as const;
+      });
+    expect(boxes.length).toBeGreaterThanOrEqual(4);
+    boxes.slice(1).forEach(([x], i) => {
+      expect(x).toBeGreaterThanOrEqual(boxes[i]![1] - 0.01);
+    });
+  });
+
+  it("also when each letter is a piece of its own", () => {
+    const letters = (text: string, x: number): Piece[] =>
+      [...text].flatMap((ch, i): Piece[] => [[ch, x + i * 6, 6]]);
+    expect(
+      lastLine(RIGHT_PAGE, [
+        ["حوالة", 420, 25],
+        ...letters("Noor Trading LLC", 316),
+        ...letters("2,000.00", 290),
+      ]),
+    ).toBe("حوالة Noor Trading LLC 2,000.00");
+  });
+});
+
+describe("numbers", () => {
+  it("one whose digits are drawn from the right is no date in parts", () => {
+    const digits = [..."12,450.00"].reverse();
+    const drawn = digits.map((ch, i): Piece => [ch, 480 - i * 6, 6]);
+    expect(lastLine(RIGHT_PAGE, [["الرصيد", 500, 40], ...drawn])).toBe(
+      "الرصيد 12,450.00",
+    );
+  });
+
+  it("a phone number by itself is read from the right with its line", () => {
+    const line = (str: string): Piece[] => [[str, 470, 75]];
+    expect(lastLine(RIGHT_PAGE, line("1234 555 3 972+"))).toBe(
+      "+972 3 555 1234",
+    );
+    expect(lastLine(RIGHT_PAGE, line("120.50-"))).toBe("-120.50");
+  });
+
+  it("a sign that was drawn before its number stands before it", () => {
+    // Word: the "$" first, at the right.
+    const sign: Piece = ["$", 540, 6];
+    const number: Piece = ["199.00", 510, 30];
+    expect(lastLine(RIGHT_PAGE, [sign, number])).toBe("$199.00");
+    expect(lastLine(RIGHT_PAGE, [number, sign])).toBe("199.00$");
+    expect(lastLine(RIGHT_PAGE, [["-", 546, 4], sign, number])).toBe(
+      "-$199.00",
+    );
+  });
+
+  it("the dots of a contents page stand between a title and its page", () => {
+    expect(
+      readAs([
+        ["المقدمة", 509, 26],
+        ["....................", 123, 384],
+        ["1", 116, 6],
+      ]),
+    ).toBe("المقدمة ....................1");
+    // Those that end a sentence are still the number's.
+    expect(
+      readAs([
+        ["2026", 130, 24],
+        [".", 126, 3],
+        ["سنة", 160, 20],
+      ]),
+    ).toBe("سنة 2026.");
+  });
+});
+
+describe("a line in Latin letters on a page from the right", () => {
+  it.each([
+    [
+      "3. Smith, J. (2020), Ports of the Gulf, p. 12.",
+      [
+        [".Smith, J. (2020), Ports of the Gulf, p. 12", 425, 121],
+        [" ", 546, 2],
+        [".", 547.6, 2],
+        ["3", 549.5, 4],
+      ],
+    ],
+    [
+      "This page is confidential and may not be copied.",
+      [[".This page is confidential and may not be copied", 300, 245]],
+    ],
+    [
+      "IBAN: SA44 2000 0001 2345",
+      [
+        ["IBAN", 507, 28],
+        [":", 504, 3],
+        ["SA44 2000 0001 2345", 380, 120],
+      ],
+    ],
+    [
+      "1) Annual report",
+      [
+        ["Annual report", 450, 80],
+        [" ", 530, 5],
+        ["(1", 535, 10],
+      ],
+    ],
+    // These are as they were typed.
+    [".NET Framework 4.8", [[".NET Framework 4.8", 440, 105]]],
+    ["Use version 3.5", [["Use version 3.5", 440, 105]]],
+    ["See page 12.", [["See page 12.", 440, 105]]],
+  ] as [string, Piece[]][])("%s", (typed, pieces) => {
+    expect(lastLine(RIGHT_PAGE, pieces)).toBe(typed);
+  });
+});
+
+describe("a line with an Arabic name on an English page", () => {
+  it("starts at the left with the lines round it, whatever its signs show", () => {
+    // Word put the signs with the names, and drew them on their other side.
+    expect(
+      lastLine(LEFT_PAGE, [
+        ["Present", 60, 42],
+        [" ", 102, 3],
+        [": أحمد سالم,", 105, 46],
+        ["Maria Lopez", 151, 66],
+        [" ", 217, 3],
+        [",", 220, 3],
+        ["and", 224, 20],
+        ["سارة علي.", 244, 41],
+      ]),
+    ).toMatch(/^Present .*أحمد سالم.*Maria Lopez.*and.*سارة علي/);
+  });
+
+  it.each([
+    [
+      "Word",
+      [
+        ["Total due to", 60, 63],
+        [" ", 123, 3],
+        ["مؤسسة النور:", 176, 53],
+        ["1,250.00", 126, 47],
+        [" ", 173, 3],
+        ["USD", 232, 25],
+      ],
+    ],
+    [
+      "Chrome",
+      [
+        ["Total due to 1,250.00", 60, 112],
+        [" ", 172, 3],
+        ["مؤسسة النور:", 176, 53],
+        [" ", 229, 3],
+        ["USD", 232, 25],
+      ],
+    ],
+  ] as [string, Piece[]][])(
+    "has the amount after the name, as typed (%s)",
+    (_, pieces) => {
+      expect(lastLine(LEFT_PAGE, pieces)).toBe(
+        "Total due to مؤسسة النور: 1,250.00 USD",
+      );
+    },
+  );
+
+  it("and one that was typed before it stays before it", () => {
+    expect(
+      lastLine(LEFT_PAGE, [
+        ["We paid 1,250.00", 60, 112],
+        [" ", 172, 3],
+        ["مؤسسة النور", 176, 53],
+      ]),
+    ).toBe("We paid 1,250.00 مؤسسة النور");
+  });
+});
+
+describe("signs and lines", () => {
+  it("< and > open and close as they were typed", () => {
+    expect(
+      readAs([
+        [">", 145, 7],
+        ["المصدر", 117, 28],
+        ["<", 110, 7],
+      ]),
+    ).toBe("<المصدر>");
+  });
+
+  it("lines without an end between them are not mixed", () => {
+    // pdf.js gave none for a page that is drawn letter by letter.
+    const line = (y: number): Piece[] => [
+      ["ש", 537, 7, y],
+      ["ל", 532, 5, y],
+      ["ו", 529, 3, y],
+      ["ם", 523, 6, y],
+    ];
+    expect(readAs([...line(700), ...line(676)]).split("\n")).toEqual([
+      "שלום",
+      "שלום",
+    ]);
+  });
+
+  it("the word riyal, one shape that is given in two pieces, is a word", () => {
+    expect(
+      readAs([
+        ["الخصم", 500, 30],
+        ["ل ", 444.7, 3.3],
+        ["اير", 444.6, 14.7],
+      ]),
+    ).toBe("الخصم ريال");
+  });
+});
+
+describe("a cell of a table in two fonts", () => {
+  it("has no space that is not on the page", () => {
+    const row = (y: number, name: string, amount: string): Piece[] => [
+      [name, 470, 60, y],
+      ["السعر (", 330, 30, y],
+      ["USD", 311, 19, y],
+      [")", 308, 3, y],
+      [amount, 150, 35, y],
+      ["", 150, 0, y],
+    ];
+    const items = itemsOfPieces([
+      ...row(700, "طابعة", "746.25"),
+      ...row(680, "حبر", "93.71"),
+      ...row(660, "ورق", "12.50"),
+    ]).map((item) => (item.str === "USD" ? { ...item, fontName: "G" } : item));
+    const [table] = tablesOfPage(readingItems(items), 1);
+    expect(table?.rows[0]).toEqual(["طابعة", "السعر (USD)", "746.25"]);
+  });
+});

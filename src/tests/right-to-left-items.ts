@@ -53,3 +53,22 @@ export const recordedPages = (folder = "") =>
 /** Text as it is compared: one form of each letter, one space at a gap. */
 export const flat = (text: string) =>
   text.normalize("NFC").replace(/\s+/g, " ");
+
+/**
+ * A piece of a line as pdf.js gives it: its text, its left edge and its width,
+ * in letters of 12 points. One without text ends the line.
+ */
+export type Piece = [str: string, x: number, width: number, y?: number];
+
+export const itemsOfPieces = (pieces: readonly Piece[]): TextItemLike[] =>
+  pieces.map(([str, x, width, y = 700]) => ({
+    str,
+    dir: /(?![\u0660-\u0669\u06f0-\u06f9])[\u0590-\u08ff]/.test(str)
+      ? "rtl"
+      : "ltr",
+    transform: [12, 0, 0, 12, x, y],
+    width,
+    height: 12,
+    fontName: "F",
+    hasEOL: str === "",
+  }));

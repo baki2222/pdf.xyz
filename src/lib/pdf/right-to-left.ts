@@ -25,17 +25,15 @@ import { startsRight } from "@/lib/workers/pdf-text/line-side";
 import {
   ARABIC_LETTERS,
   drawnParts,
-  facingBrackets,
   kindOf,
   ONLY_MARKS,
-  piecesFromLeft,
-  piecesFromRight,
   readsFromLeft,
   readsFromRight,
-  type DrawnLetter,
   type NamedBy,
 } from "@/lib/workers/pdf-text/reading-letters";
 import { asDrawn } from "./as-drawn";
+import { readCell, type Drawn, type Side } from "./right-to-left-cell";
+import { lanesOf } from "./right-to-left-lanes";
 import type { ItemPlace, TextItemLike } from "./text";
 
 /** So many letters in one line: more is no line of a page, and stays as it is. */
@@ -48,6 +46,10 @@ const SPACE = 0.1;
  * is none a gap is only one when it is wider than this.
  */
 const UNNAMED_SPACE = 0.2;
+/** And beside a letter with a sign, whose own width is not counted, than this,
+ * unless pdf.js has something there without a letter. */
+const BESIDE_SIGN = 0.5;
+const SIGNS = /\p{M}/u;
 /** One wider than this parts two cells. */
 const CELL = 2;
 /** So does one wider than this, on a line whose gaps are not all alike. */
@@ -56,6 +58,8 @@ const NARROW_CELL = 1;
 const ALIKE = 1.6;
 /** Text drawn this near to where it is already is the same ink: bold by hand. */
 const SAME_INK = 0.15;
+/** Riyal, as the file names it, without its last letter. */
+const RIYAL = /^\u0631[\u064a\u06cc]\u0627$/;
 /** An item that starts this far inside another is drawn between its letters. */
 const INSIDE = 0.3;
 /** What a letter is as wide as, in ems, when pdf.js gives it no width. */
@@ -67,25 +71,20 @@ const BETWEEN_CELLS: TextItemLike = { str: " ", dir: "ltr", hasEOL: false };
 /** Two of so many words, so many ems apart in height, are of two columns. */
 const OTHER_LINE = 0.5;
 const PROSE_WORDS = 4;
+const LINE_END = { str: "", width: 0, hasEOL: true };
+/** pdf.js ends a line where the pen goes further up or down, as a rule. */
+const NEW_LINE = 1.2;
 /** Lines this many of their heights apart are not one paragraph. */
 const PARAGRAPH = 1.7;
-
-/** A letter with what it was drawn by. */
-interface Drawn extends DrawnLetter {
-  item: number;
-  /** Its item says that a space stands there. */
-  spaceLeft?: boolean;
-  spaceRight?: boolean;
-  /** The sign it is, while it is kept from joining two numbers. */
-  joint?: string;
-}
+/** Lines that start this near to each other start at one margin. */
+const AT_MARGIN = 0.3;
 
 interface Placed {
   index: number;
   /** Its number among the line's items with text, as the file draws them. */
   nth: number;
-  /** pdf.js has a space between it and the one drawn before it. */
-  afterSpace: boolean;
+  /** The space that pdf.js has between it and the one drawn before it. */
+  afterSpace: Placed | null;
   x0: number;
   x1: number;
   em: number;
@@ -109,6 +108,8 @@ interface Cell {
 interface Line {
   start: number;
   end: number;
+  /** pdf.js has no end here, and the pen went on at another height. */
+  broken: boolean;
   /** Null where it stays as it is: turned text, or nothing to read. */
   drawn: Placed[] | null;
   cells: Cell[];
@@ -116,6 +117,8 @@ interface Line {
   base: number;
   /** Places without text that are no gap, from left to right. */
   filled: Placed[];
+  /** The same in a file that names its letters, where they may be one. */
+  holes: Placed[];
   /** Where pdf.js has a space, from left to right. */
   spaces: Placed[];
   /** The cells with their words, for the side they start at. */
@@ -136,7 +139,7 @@ function placeOf(item: TextItemLike, index: number): Placed | null {
   return {
     index,
     nth: 0,
-    afterSpace: false,
+    afterSpace: null,
     x0: x!,
     x1: x! + width,
     em: d!,
@@ -145,6 +148,26 @@ function placeOf(item: TextItemLike, index: number): Placed | null {
 }
 
 const strOf = ({ str }: TextItemLike) => (typeof str === "string" ? str : "");
+
+/**
+ * The word riyal is one shape in some fonts, and pdf.js may give the last letter
+ * of its name as an item of its own, at the same place.
+ */
+function withRiyal(sorted: Placed[]): Placed[] {
+  return sorted.flatMap((item, i) => {
+    const isLast = (last: Placed | undefined, word: Placed | undefined) =>
+      last !== undefined &&
+      word !== undefined &&
+      RIYAL.test(word.text) &&
+      last.text.trim() === "\u0644" &&
+      word.nth === last.nth + 1 &&
+      Math.abs(last.x0 - word.x0) < SAME_INK * word.em;
+    if (isLast(item, sorted[i - 1]) || isLast(item, sorted[i + 1])) return [];
+    return isLast(sorted[i - 1], item) || isLast(sorted[i + 1], item)
+      ? [{ ...item, text: `${item.text}\u0644` }]
+      : [item];
+  });
+}
 
 /** Items that are the same text at the same place, once. */
 function withoutCopies(drawn: readonly Placed[]): Placed[] {
@@ -161,6 +184,12 @@ function withoutCopies(drawn: readonly Placed[]): Placed[] {
   });
 }
 
+const baseOf = (items: readonly TextItemLike[], { index }: Placed) =>
+  Number((items[index]!.transform as number[])[5]);
+const isFarFrom = (items: readonly TextItemLike[], a: Placed, b: Placed) =>
+  Math.abs(baseOf(items, a) - baseOf(items, b)) >
+  NEW_LINE * Math.max(a.em, b.em);
+
 /** pdf.js's lines, with the pieces of each from left to right. */
 function linesOf(items: readonly TextItemLike[], named: boolean): Line[] {
   const out: Line[] = [];
@@ -168,13 +197,14 @@ function linesOf(items: readonly TextItemLike[], named: boolean): Line[] {
   let drawn: Placed[] | null = [];
   let filled: Placed[] = [];
   let spaces: Placed[] = [];
-  let afterSpace = false;
+  let afterSpace: Placed | null = null;
   const byLeft = (a: Placed, b: Placed) => a.x0 - b.x0;
-  const end = (at: number) => {
-    const sorted = drawn && [...drawn].sort(byLeft);
+  const end = (at: number, broken = false) => {
+    const sorted = drawn && withRiyal([...drawn].sort(byLeft));
     out.push({
       start,
       end: at,
+      broken,
       drawn: sorted?.length ? withoutCopies(sorted) : null,
       cells: [],
       em: (sorted ?? []).reduce((em, d) => Math.max(em, d.em), 0),
@@ -182,6 +212,7 @@ function linesOf(items: readonly TextItemLike[], named: boolean): Line[] {
         ? Number((items[sorted[0]!.index]!.transform as number[])[5])
         : 0,
       filled: named ? [] : filled.sort(byLeft),
+      holes: named ? filled.sort(byLeft) : [],
       spaces: spaces.sort(byLeft),
       words: [],
     });
@@ -189,12 +220,14 @@ function linesOf(items: readonly TextItemLike[], named: boolean): Line[] {
     drawn = [];
     filled = [];
     spaces = [];
-    afterSpace = false;
+    afterSpace = null;
   };
   items.forEach((item, i) => {
     const str = strOf(item);
     if (str.trim() !== "") {
       const place = /[\r\n]/.test(str) ? null : placeOf(item, i);
+      const last = drawn?.at(-1);
+      if (place && last && isFarFrom(items, last, place)) end(i, true);
       if (!place) drawn = null;
       else
         drawn?.push({
@@ -203,10 +236,10 @@ function linesOf(items: readonly TextItemLike[], named: boolean): Line[] {
           afterSpace,
           text: asDrawn(str, item.dir === "rtl"),
         });
-      afterSpace = false;
+      afterSpace = null;
     } else {
-      if (str !== "") afterSpace = true;
       const place = placeOf(item, i);
+      if (str !== "") afterSpace = place;
       if (place && place.x1 > place.x0)
         (str === "" ? filled : spaces).push(place);
     }
@@ -216,9 +249,15 @@ function linesOf(items: readonly TextItemLike[], named: boolean): Line[] {
   return out;
 }
 
+/**
+ * Between a lam and the alef at its right. A file that names its letters names
+ * the shape of the two as it is read, so here they are no shape: "\u0623\u0645\u0648\u0627\u0644".
+ */
+const NO_SHAPE = /(?<=\u0644)(?=[\u0622\u0623\u0625\u0627])/;
+
 /** The letters of an item side by side over its box; a space at an end is none. */
-function lettersOf(place: Placed, names: NamedBy): Drawn[] {
-  const { text, index, x0, x1 } = place;
+function lettersOf(place: Placed, { names, named }: Page): Drawn[] {
+  const { text, index, nth, x0, x1 } = place;
   const parts: string[] = [];
   // A sign that stands by itself has a letter: the gap before that is none.
   const words: string[] = [];
@@ -232,10 +271,11 @@ function lettersOf(place: Placed, names: NamedBy): Drawn[] {
   words.forEach((word, i) => {
     if (i > 0) parts.push(" ");
     // One by one: a word of a crafted file can be too long to spread.
-    for (const part of readsFromRight(word) || ONLY_MARKS.test(word)
-      ? drawnParts(word, names)
-      : word)
-      parts.push(part);
+    for (const own of named ? word.split(NO_SHAPE) : [word])
+      for (const part of readsFromRight(own) || ONLY_MARKS.test(own)
+        ? drawnParts(own, names)
+        : own)
+        parts.push(part);
   });
   const step = (x1 - x0) / Math.max(1, parts.length);
   return parts.map((part, i) => ({
@@ -244,6 +284,7 @@ function lettersOf(place: Placed, names: NamedBy): Drawn[] {
     x1: x0 + (i + 1) * step,
     kind: kindOf(part),
     item: index,
+    nth,
   }));
 }
 
@@ -317,14 +358,14 @@ function putInGap(host: Drawn[], own: Drawn[]): void {
 }
 
 /** The items of a line as letters, from left to right. */
-function lettersOfItems(line: Line, page: Page): Drawn[] | null {
+function lettersOfItems(drawn: readonly Placed[], page: Page): Drawn[] | null {
   const groups: Drawn[][] = [];
   let count = 0;
   let host: Placed | undefined;
   let hosts: Drawn[] = [];
   let nested = false;
-  for (const place of line.drawn!) {
-    const own = lettersOf(place, page.names);
+  for (const place of drawn) {
+    const own = lettersOf(place, page);
     count += own.length;
     if (count > LINE_LETTERS) return null;
     if (own.length === 0) continue;
@@ -354,13 +395,18 @@ function lettersOfItems(line: Line, page: Page): Drawn[] | null {
 }
 
 /** The letters of a line from left to right, with a space at each gap. */
-function lettersOfLine(line: Line, page: Page): Drawn[] | null {
-  const letters = lettersOfItems(line, page);
+function lettersOfLane(
+  line: Line,
+  lane: readonly Placed[],
+  page: Page,
+): Drawn[] | null {
+  const letters = lettersOfItems(lane, page);
   if (!letters) return null;
   const out: Drawn[] = [];
   let end = -Infinity;
   let filled = 0;
-  let space = 0;
+  let spaceAt = 0;
+  let holeAt = 0;
   for (const letter of letters) {
     const last = out.at(-1);
     const place = page.places.get(letter.item)!;
@@ -373,23 +419,42 @@ function lettersOfLine(line: Line, page: Page): Drawn[] | null {
       const before = page.places.get(last!.item)!;
       const gap = letter.x0 - end;
       // From left to right pdf.js sees each space there is.
+      const isNext = place.nth === before.nth + 1;
+      if (isNext && !readsFromRight(place.text) && !readsFromRight(before.text))
+        return (
+          gap >= em ||
+          !!(place.afterSpace || last!.spaceRight || letter.spaceLeft)
+        );
+      const hasSign = SIGNS.test(last!.text) || SIGNS.test(letter.text);
+      while ((line.holes[holeAt]?.x1 ?? Infinity) <= end) holeAt += 1;
+      const isHole = (line.holes[holeAt]?.x0 ?? Infinity) < letter.x0;
+      const least = !page.named
+        ? SPACE
+        : hasSign && !isHole
+          ? BESIDE_SIGN
+          : UNNAMED_SPACE;
+      if (gap >= least * em) return true;
+      // A space of the file's own between the two, drawn from either side.
+      const space = isNext
+        ? place.afterSpace
+        : before.nth === place.nth + 1
+          ? before.afterSpace
+          : null;
+      // One that lies on the letter drawn before it is where a sign of that
+      // letter moved the pen.
       if (
-        place.nth === before.nth + 1 &&
-        !readsFromRight(place.text) &&
-        !readsFromRight(before.text)
+        space &&
+        !(page.named && !isNext && space.x0 + space.x1 > 2 * letter.x0)
       )
-        return place.afterSpace || !!last!.spaceRight || !!letter.spaceLeft;
-      if (gap >= (page.named ? UNNAMED_SPACE : SPACE) * em) return true;
-      // Drawn from right to left, with a space of the file's own between.
-      if (before.nth === place.nth + 1 && before.afterSpace) return true;
+        return true;
       if (
         page.wideSpaces &&
         (last!.spaceRight || (letter.spaceLeft && !CLOSES.test(last!.text)))
       )
         return true;
       if (gap < SPACE * em) return false;
-      while ((line.spaces[space]?.x1 ?? Infinity) <= end) space += 1;
-      return (line.spaces[space]?.x0 ?? Infinity) < letter.x0;
+      while ((line.spaces[spaceAt]?.x1 ?? Infinity) <= end) spaceAt += 1;
+      return (line.spaces[spaceAt]?.x0 ?? Infinity) < letter.x0;
     };
     if (
       last &&
@@ -404,6 +469,7 @@ function lettersOfLine(line: Line, page: Page): Drawn[] | null {
         x1: Math.max(end, letter.x0),
         kind: "space",
         item: last.item,
+        nth: last.nth,
       });
     out.push(letter);
     end = Math.max(
@@ -441,6 +507,18 @@ function cellsOf(letters: readonly Drawn[], em: number): Cell[] {
     }));
 }
 
+/** Cells that overlap, from left to right, the wider one of two cut short. */
+function sideBySide({ cells, em }: Line): void {
+  cells.sort((a, b) => a.x0 + a.x1 - b.x0 - b.x1);
+  const gap = NARROW_CELL * em;
+  cells.forEach((b, i) => {
+    const a = cells[i - 1];
+    if (!a || a.x1 + gap <= b.x0) return;
+    if (a.x1 - a.x0 > b.x1 - b.x0) a.x1 = Math.max(a.x0, b.x0 - gap);
+    else b.x0 = Math.min(b.x1, a.x1 + gap);
+  });
+}
+
 /** The words of a cell as drawn, in the shape {@link startsRight} reads. */
 const asWords = ({ letters }: Cell) =>
   ({
@@ -476,11 +554,42 @@ interface Page {
    * at this less x1. Null on a page whose x is as drawn.
    */
   mirror: number | null;
+  /** On a page from the left: where its English lines start, if they do. */
+  margin: number | null;
 }
 
-interface Side {
-  fromRight: boolean;
-  arabic: boolean;
+/** The x where two lines or more start that have only words from the left. */
+function marginOf(lines: readonly Line[]): number | null {
+  const starts = lines
+    .filter(({ words: [first] }) => {
+      const [right, left] = countSides(first ? [first] : []);
+      return right === 0 && left > 0;
+    })
+    .map(({ cells, em }) => ({ x: cells[0]!.x0, em }))
+    .sort((a, b) => a.x - b.x);
+  const [first, second] = starts;
+  return first && second && second.x - first.x < AT_MARGIN * first.em
+    ? first.x
+    : null;
+}
+
+/**
+ * Lines of words of both directions that start at the margin of an English
+ * page, each ending somewhere else: they start at the left like the rest of
+ * it, whatever their signs show. Word lets a sign go with the name beside it.
+ */
+function startsAtMargin(lines: readonly Line[], { margin }: Page): boolean {
+  if (margin === null) return false;
+  const [right, left] = countSides(lines.flatMap(({ words }) => words));
+  const ends = lines.map(({ cells }) => cells[0]!.x1);
+  return (
+    right > 0 &&
+    left > 0 &&
+    lines.every(
+      ({ cells, em }) => Math.abs(cells[0]!.x0 - margin) < AT_MARGIN * em,
+    ) &&
+    (lines.length === 1 || Math.max(...ends) - Math.min(...ends) > lines[0]!.em)
+  );
 }
 
 function sideOf(lines: readonly FlowLine[], page: Page): Side {
@@ -505,6 +614,7 @@ function sidesOf(lines: readonly Line[], page: Page): Map<Line, Side> {
       open.flatMap((line) => line.words),
       page,
     );
+    if (side.fromRight && startsAtMargin(open, page)) side.fromRight = false;
     for (const line of open) out.set(line, side);
     open = [];
   };
@@ -531,65 +641,6 @@ function sidesOf(lines: readonly Line[], page: Page): Map<Line, Side> {
   return out;
 }
 
-/** An amount with its sign in front, drawn as it is read: "-1,200.00". */
-const SIGNED = /^[-+\u2212][\p{Nd}$€£₪][^\p{L}]*[\p{Nd}%]$/u;
-/** One by itself in its cell, its sign at the side the cell starts at. */
-const SIGN_AT_START = /^[\p{Nd}$€£₪][^\p{L}]*[-+\u2212]$/u;
-/** A sentence's sign that a program drew at the wrong end of its line. */
-const SIGN_FIRST = /^[.,:;!?؟۔،]$/u;
-
-/** What joins two parts of a date, and stands for it while a cell is read. */
-const JOINS_DATE = /^[/.:-]$/;
-const NO_JOINT = "\u0000";
-
-/**
- * "15/01/2027" that a program drew as five pieces, the "15" first and at the
- * right: it reads from the right, though each number in it does not. Word does
- * this. Its page shows "2027/01/15", and what was typed is in the drawn order.
- */
-function withDateParts(letters: readonly Drawn[], page: Page): Drawn[] {
-  const nth = (l: Drawn | undefined) =>
-    l?.kind === "digit" ? page.places.get(l.item)!.nth : -1;
-  return letters.map((letter, i) => {
-    if (!JOINS_DATE.test(letter.text)) return letter;
-    const left = nth(letters[i - 1]);
-    const right = nth(letters[i + 1]);
-    const own = page.places.get(letter.item)!.nth;
-    return right >= 0 && right < own && own < left
-      ? { ...letter, text: NO_JOINT, joint: letter.text }
-      : letter;
-  });
-}
-
-const withJoint = (letter: Drawn): Drawn =>
-  letter.joint ? { ...letter, text: letter.joint } : letter;
-
-/** The letters of a cell in the order they are read. */
-function readCell(
-  { letters: drawn }: Cell,
-  { fromRight, arabic }: Side,
-  page: Page,
-): Drawn[] {
-  const letters = withDateParts(drawn, page);
-  const text = letters.map((l) => l.text).join("");
-  if (SIGNED.test(text)) return letters;
-  if (!fromRight)
-    return piecesFromLeft(letters, arabic).flatMap((p) => p.letters) as Drawn[];
-  const read = facingBrackets(
-    piecesFromRight(letters, arabic).flatMap((p) => p.letters),
-  ).map((l) => withJoint(l as Drawn));
-  if (SIGN_AT_START.test(text))
-    return [letters.at(-1)!, ...letters.slice(0, -1)];
-  const sign = read[0]!;
-  if (
-    SIGN_FIRST.test(sign.text) &&
-    read[1]?.kind === "right" &&
-    read.some((l) => l.kind === "space")
-  )
-    return [...read.slice(1), sign];
-  return read;
-}
-
 /**
  * The letters of a cell as items: one for each run in one font. They stand one
  * after the other as they are read, from the side the page starts at.
@@ -601,7 +652,7 @@ function itemsOf(
   page: Page,
 ): TextItemLike[] {
   const { mirror } = page;
-  const letters = readCell(cell, side, page);
+  const letters = readCell(cell.letters, side, mirror !== null);
   const total = letters.reduce((sum, l) => sum + (l.x1 - l.x0), 0);
   const scale = total > 0 ? (cell.x1 - cell.x0) / total : 0;
   let x = mirror === null ? cell.x0 : mirror - cell.x1;
@@ -731,17 +782,21 @@ export function readingItems(
     wideSpaces: named || hasWideSpaces(lines),
     places,
     mirror: null,
+    margin: null,
   };
   for (const line of lines) {
-    const letters = line.drawn && lettersOfLine(line, page);
-    if (!letters) line.drawn = null;
+    if (!line.drawn) continue;
+    const lanes = lanesOf(line.drawn).map((l) => lettersOfLane(line, l, page));
+    if (lanes.includes(null)) line.drawn = null;
     else {
-      line.cells = cellsOf(letters, line.em);
+      line.cells = lanes.flatMap((letters) => cellsOf(letters!, line.em));
+      if (lanes.length > 1) sideBySide(line);
       line.words = line.cells.map(asWords);
     }
   }
   const [right, left] = countSides(lines.flatMap((line) => line.words));
   if (right > left) page.mirror = lo + hi;
+  else page.margin = marginOf(lines);
 
   const sides = sidesOf(lines, page);
   const out: TextItemLike[] = [];
@@ -754,6 +809,7 @@ export function readingItems(
       );
     if (!line.drawn || isAsDrawn) {
       for (const item of own) out.push(item);
+      if (line.broken) out.push({ ...own.at(-1)!, ...LINE_END });
       continue;
     }
     const cells = page.mirror === null ? line.cells : [...line.cells].reverse();
@@ -769,7 +825,7 @@ export function readingItems(
       for (const item of read) out.push(item);
     });
     const end = own.at(-1)!;
-    if (end.hasEOL === true) out.push({ ...end, str: "", width: 0 });
+    if (end.hasEOL === true || line.broken) out.push({ ...end, ...LINE_END });
   }
   return out;
 }
