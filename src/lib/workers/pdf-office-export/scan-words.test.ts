@@ -693,8 +693,8 @@ describe("a letter whose accent is apart, or that looks like another", () => {
     );
     // CONTROLS: a name that is not what is drawn, and one of another script.
     for (const name of ["\u043d\u043d", "\u09ae"])
-      expect(await slide(`${says(name)} (rag) Tj EMC`)).toBe(
-        "\u0440\u0430\u00ea",
+      expect(await slide(`${says(name)} (raq) Tj EMC`)).toBe(
+        "\u0440\u0430\u0301",
       );
   });
 

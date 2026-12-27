@@ -39,6 +39,10 @@ describe("sameDrawing", () => {
     // Javanese: signs stand before, under and round their letter.
     ["\ua9a5\ua9bf\ua9b6", "\ua9a5\0\ua9b6"],
     ["\ua98f\ua9bf\ua9ba", "\ua9ba\ua98f\0"],
+    // The sign of the second letter is drawn right after the first.
+    ["\ua9a4\ua98f\ua9ba", "\ua9a4\ua9ba\ua98f\0"],
+    // Two dots take the dot of the i.
+    ["\u0457", "\u0456\0"],
   ])("%j is what %j looks like", (says, drawn) => {
     expect(sameDrawing(says, drawn)).toBe(true);
   });
@@ -77,6 +81,7 @@ describe("sameDrawing", () => {
     ["2x", "\u00b2\0"],
     ["e", "E\0"],
     ["I", "i\0"],
+    ["\u00c9", "\0e"],
     // Of a script whose signs change places, but not what is drawn.
     ["\ua98f", "D\0"],
     ["Paid", "\ua98f\0"],
