@@ -23,6 +23,8 @@ import { MAX_DEPTH, PageRefusedError, readPageSvg } from "./scan";
 
 const DIR = path.join(process.cwd(), "src/tests/fixtures/pdf-to-svg");
 const LIMIT = 20 * 1024 * 1024;
+/** For a test that works up to the bound of a page: two seconds of sums. */
+const TO_THE_BOUND = 30_000;
 const recorded = (name: string) =>
   readFileSync(path.join(DIR, `${name}.svg`), "utf8").replace(/\r\n/g, "\n");
 const NAMES = readdirSync(DIR)
@@ -386,11 +388,15 @@ describe("limits", () => {
       `<defs><g id="a"><clipPath id="c"><path d="M0 0${"L9 1L1 9".repeat(points / 2)}Z"/></clipPath><g clip-path="url(#c)"><path d="M0 0H9V9Z"/></g></g></defs>${'<use xlink:href="#a"/>'.repeat(uses)}`,
     );
 
-  it("counts a clip's points as work, each time it is used", () => {
-    expect(why(clippedLetter(20, 50))).toBe("delivered");
-    // 20,000 points 500 times: 20 million numbers from a small file.
-    expect(why(clippedLetter(20_000, 500))).toBe("too_large");
-  });
+  it(
+    "counts a clip's points as work, each time it is used",
+    () => {
+      expect(why(clippedLetter(20, 50))).toBe("delivered");
+      // 20,000 points 500 times: 20 million numbers from a small file.
+      expect(why(clippedLetter(20_000, 500))).toBe("too_large");
+    },
+    TO_THE_BOUND,
+  );
 
   it("asks the time while it works, and ends the page when it is over", () => {
     const asked = (raw: string) => {
@@ -418,26 +424,30 @@ describe("limits", () => {
     expect(asked(recorded("letters-as-shapes"))).toEqual(["delivered", 0]);
   });
 
-  it("stops at a letter that draws with itself, and at letters in a chain", () => {
-    expect(
-      why(
-        page(
-          '<defs><g id="a"><use xlink:href="#a"/></g></defs><use xlink:href="#a"/>',
-        ),
-      ),
-    ).toBe("unreadable");
-    // Ten times ten times ten..., from a file of two kilobytes.
-    const chain = Array.from(
-      { length: 12 },
-      (_, i) =>
-        `<g id="n${i}">${`<use xlink:href="#n${i + 1}"/>`.repeat(10)}</g>`,
-    ).join("");
-    // The last one draws, or is not there at all.
-    for (const end of ['<path id="n12" d="M0 0H9V9Z"/>', ""])
+  it(
+    "stops at a letter that draws with itself, and at letters in a chain",
+    () => {
       expect(
-        why(page(`<defs>${chain}${end}</defs><use xlink:href="#n0"/>`)),
-      ).toBe("too_large");
-  });
+        why(
+          page(
+            '<defs><g id="a"><use xlink:href="#a"/></g></defs><use xlink:href="#a"/>',
+          ),
+        ),
+      ).toBe("unreadable");
+      // Ten times ten times ten..., from a file of two kilobytes.
+      const chain = Array.from(
+        { length: 12 },
+        (_, i) =>
+          `<g id="n${i}">${`<use xlink:href="#n${i + 1}"/>`.repeat(10)}</g>`,
+      ).join("");
+      // The last one draws, or is not there at all.
+      for (const end of ['<path id="n12" d="M0 0H9V9Z"/>', ""])
+        expect(
+          why(page(`<defs>${chain}${end}</defs><use xlink:href="#n0"/>`)),
+        ).toBe("too_large");
+    },
+    TO_THE_BOUND,
+  );
 });
 
 describe("what a cutter or a design program gets", () => {
@@ -749,16 +759,20 @@ describe("a repeating pattern", () => {
 
   // A tile whose box is far larger than its step reaches into the cell from
   // very many places: such a page is refused and not written.
-  it("is not laid more often than a page has room for", () => {
-    const [first] = PROOF_TILES;
-    // Its own few copies, and in the drawing and the clip a million more.
-    const wide = mutoolTiles([first!], { inForms: true }).replaceAll(
-      "M-10 -10H",
-      "M-1000000 -1000000V1000000H1000000V-1000000H",
-    );
-    expect(wide.split("1000000V1000000H")).toHaveLength(3);
-    expect(why(wide)).toBe("too_large");
-  });
+  it(
+    "is not laid more often than a page has room for",
+    () => {
+      const [first] = PROOF_TILES;
+      // Its own few copies, and in the drawing and the clip a million more.
+      const wide = mutoolTiles([first!], { inForms: true }).replaceAll(
+        "M-10 -10H",
+        "M-1000000 -1000000V1000000H1000000V-1000000H",
+      );
+      expect(wide.split("1000000V1000000H")).toHaveLength(3);
+      expect(why(wide)).toBe("too_large");
+    },
+    TO_THE_BOUND,
+  );
 });
 
 describe("letters as text with an outline", () => {

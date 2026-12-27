@@ -33,7 +33,7 @@ import {
 } from "@testing-library/react";
 import { PDFDocument, PDFName, StandardFonts } from "pdf-lib";
 import { removedLine } from "@/lib/pdf/compress-cleanup";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import {
   __setHandoffStoreForTests,
@@ -1492,6 +1492,18 @@ describe(
     const lost: NativeCompressor = async () => {
       throw new PictureLostError(1);
     };
+    // The lossless step writes the time into the file, and another second
+    // packs to a byte or two more or less: a file that no repack makes smaller
+    // is one only while the clock stands still.
+    beforeEach(() => {
+      vi.useFakeTimers({
+        toFake: ["Date"],
+        now: new Date("2026-12-27T09:00:00Z"),
+      });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
     async function run(files: File[], button: RegExp, gray = false) {
       answerWithLocalWorker(lost);
       const { container } = render(withRouter(<CompressRunner />));

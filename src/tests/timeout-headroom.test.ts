@@ -11,7 +11,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { suiteReporters } from "../../vitest.config";
+import config, { suiteReporters, suiteTestTimeout } from "../../vitest.config";
 import {
   HEADROOM_RATIO,
   TimeoutHeadroomReporter,
@@ -101,6 +101,23 @@ describe("where it runs", () => {
     expect(ci?.slice(0, 2)).toEqual(["default", "github-actions"]);
     expect(ci?.[2]).toBeInstanceOf(TimeoutHeadroomReporter);
     expect(suiteReporters({})).toBeUndefined();
+  });
+
+  // 2026-12-27: four tests ran out of vitest's 5 s in two runs of CI, none of
+  // them wrong. The machines there take up to 3.1 times as long as ours.
+  it("a test has three times as long on CI, in every project, and 5 s elsewhere", ({
+    task,
+  }) => {
+    expect(suiteTestTimeout({ GITHUB_ACTIONS: "true" })).toBe(15_000);
+    expect(suiteTestTimeout({})).toBeUndefined();
+    const here = suiteTestTimeout(process.env);
+    // What this test itself was given, and what each project is told.
+    expect(task.timeout).toBe(here ?? 5_000);
+    const { projects } = (
+      config as { test: { projects: { test: { testTimeout?: number } }[] } }
+    ).test;
+    expect(projects.length).toBeGreaterThanOrEqual(2);
+    for (const project of projects) expect(project.test.testTimeout).toBe(here);
   });
 
   // The composed chain: vitest resolves each test's budget, hands the

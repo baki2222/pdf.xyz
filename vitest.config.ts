@@ -65,6 +65,22 @@ export function suiteReporters(
 const REPORTERS = suiteReporters(process.env);
 
 /**
+ * How long a test without a time of its own may take, on GitHub Actions:
+ * three times vitest's 5 s. The same tests took 2.2 to 3.1 times as long there
+ * as on the computer they were written on (2026-12-27: 2,117 ms here, 4,618
+ * and 6,622 ms in two runs), so a test that stood at 2 s here failed there in
+ * the slow runs, a different one almost every time. Elsewhere `undefined`,
+ * which leaves the 5 s: a test that grows slow is still seen by its author.
+ * `src/tests/timeout-headroom.ts` goes on naming those past half their time.
+ */
+export function suiteTestTimeout(
+  env: Readonly<Record<string, string | undefined>>,
+): number | undefined {
+  return env.GITHUB_ACTIONS === "true" ? 15_000 : undefined;
+}
+const TEST_TIMEOUT = suiteTestTimeout(process.env);
+
+/**
  * What every project runs with; each project adds its pool, and the
  * native-canvas project one setup file of its own. Exported for
  * `src/tests/pdfjs-load-order.vitest.config.ts`, which runs a child vitest
@@ -76,6 +92,7 @@ export const sharedTestOptions: {
   setupFiles: string[];
   css: boolean;
   server: { deps: { external: string[] } };
+  testTimeout?: number;
 } = {
   // Default to the fast Node environment: the overwhelming majority of the suite
   // is worker/library logic that never touches the DOM, and booting jsdom for
@@ -101,6 +118,8 @@ export const sharedTestOptions: {
   // held by src/tests/typescript-external.test.ts with a positive control.
   // Here, so it reaches both projects and the pdfjs-load-order child config.
   server: { deps: { external: ["typescript"] } },
+  // Spread, as `reporters` below: an explicit undefined is not "the default".
+  ...(TEST_TIMEOUT === undefined ? {} : { testTimeout: TEST_TIMEOUT }),
 };
 
 export default defineConfig({

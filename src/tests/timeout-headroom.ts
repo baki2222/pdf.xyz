@@ -27,7 +27,9 @@
  * instrument, not a gate: a red build for "this was slow" would be the very
  * flake it exists to prevent. It reads the budget each test RAN under
  * (`options.timeout`, already resolved from the test's own argument, its
- * describe's options, or the 5 s default), not one inferred from source.
+ * describe's options, or the suite's default: 5 s, and three times that on
+ * GitHub since 2026-12-27, `suiteTestTimeout` in `vitest.config.ts`), not
+ * one inferred from source.
  *
  * Dependency-free on purpose: `vitest.config.ts` imports it. Its only
  * imports are `node:fs` and two dependency-free modules beside it.
