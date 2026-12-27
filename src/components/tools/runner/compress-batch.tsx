@@ -332,12 +332,17 @@ function toRow({ bytes, ...facts }: CompressResult): CompressRow {
 
 /** A finished row's detail line: what it saved, and what to know about it. */
 function describeRow(r: CompressRow) {
-  const saved = !r.unchanged ? (
+  const saved = r.unchanged ? (
+    <>Nothing came out smaller — your file, unchanged</>
+  ) : r.savedBytes === 0 ? (
+    // Only a Grayscale run hands over a file that is no smaller.
+    <span className="text-ok">
+      {`Converted to grayscale, not smaller · ${formatBytes(r.optimizedBytes)}`}
+    </span>
+  ) : (
     <span className="text-ok">
       {`−${formatBytes(r.savedBytes)} (${savedShare(r.savedBytes, r.originalBytes)}) · ${formatBytes(r.optimizedBytes)}`}
     </span>
-  ) : (
-    <>Nothing came out smaller — your file, unchanged</>
   );
   // The deep run's own notes, in the single-file panel's words: whether the
   // file is under the Target size, and a level the worker did not apply.

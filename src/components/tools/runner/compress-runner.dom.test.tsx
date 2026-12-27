@@ -998,6 +998,35 @@ describe(
       ).toBeInTheDocument();
     });
 
+    // Until 2026-12-27 such a row read "−0 B (0%)".
+    it("a gray file that is not smaller says so in its row, and is there to download", async () => {
+      const gray = await colourImagePdf({ components: 1, size: 24, pad: 8192 });
+      answerWithLocalWorker(async () => gray);
+      const { container } = render(withRouter(<CompressRunner />));
+      const input = await colourImagePdf({ components: 3, size: 8 });
+      expect(gray.byteLength).toBeGreaterThan(input.byteLength);
+      await drop(container, [asFile(input, "a.pdf"), asFile(input, "b.pdf")]);
+      fireEvent.click(
+        await screen.findByRole(
+          "radio",
+          { name: /compress images on our server/i },
+          { timeout: WAIT_MS },
+        ),
+      );
+      fireEvent.click(screen.getByRole("checkbox", { name: /grayscale/i }));
+      fireEvent.click(
+        screen.getByRole("button", { name: /compress 2 pdfs on our server/i }),
+      );
+      await screen.findByText(/batch complete/i, {}, { timeout: 10_000 });
+      expect(
+        screen.getAllByText(/^Converted to grayscale, not smaller · \d/),
+      ).toHaveLength(2);
+      expect(document.body.textContent).not.toContain("−0 B");
+      expect(
+        screen.getByRole("button", { name: /download compressed a\.pdf/i }),
+      ).toBeInTheDocument();
+    });
+
     // Review of cb0eb82e: the deep batch uploaded every file without reading
     // its lock first. Ghostscript writes an unencrypted copy, so a restricted
     // file came back with its author's restrictions lifted, no owner password
