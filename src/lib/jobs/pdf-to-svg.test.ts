@@ -77,6 +77,16 @@ describe("the result block", () => {
       expect(kept({ ...good, empty })).toEqual(good);
   });
 
+  it("pages to compare are pages of the download, or not there", () => {
+    // One that is only a picture may be among them.
+    expect(kept({ ...good, compare: [4, 1, 1, 3, 9] })).toEqual({
+      ...good,
+      compare: [1, 4],
+    });
+    for (const compare of [[3], [], "1", null])
+      expect(kept({ ...good, compare })).toEqual(good);
+  });
+
   it("a block that is not one is dropped", () => {
     for (const bad of [null, "x", {}, { pageCount: 3 }, { made: [1] }])
       expect(kept(bad)).toBeUndefined();

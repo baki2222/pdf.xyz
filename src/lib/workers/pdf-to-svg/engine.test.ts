@@ -9,7 +9,9 @@ import { PDFDocument, PDFName, PDFRawStream, type PDFContext } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { AttemptAbortedError } from "../attempt-abort";
 import { encryptPdf } from "@/tests/encrypted-pdf";
+import { mutoolTiles } from "@/tests/mutool-tile";
 import { FOUR_INKS_JPEG } from "./proof-pictures";
+import { PROOF_TILES, tilesPdf } from "./proof-tiles";
 import {
   runPdfToSvg,
   SVG_FAILED,
@@ -47,9 +49,15 @@ const locked = async (pages: number, userPassword: string) =>
 /** What each page does: draws this, or ends the run this way. */
 type PageOf = (page: number) => string | null | Exclude<DrawEnd, "done">;
 
-function source(pageOf: PageOf = () => DRAWING, has = Infinity) {
+function source(
+  pageOf: PageOf = () => DRAWING,
+  has = Infinity,
+  /** What the PDF's own pages show; by default nothing where the SVG is empty. */
+  isBlank: (page: number) => boolean = () => true,
+) {
   const runs: number[][] = [];
   const times: number[] = [];
+  const looked: { original: Uint8Array; pages: number[] }[] = [];
   let closed = 0;
   const open: OpenSvgSource = async () => ({
     async draw(pages, timeoutMs) {
@@ -65,11 +73,15 @@ function source(pageOf: PageOf = () => DRAWING, has = Infinity) {
       }
       return { pages: drawn, end: "done" };
     },
+    async blank(original, pages) {
+      looked.push({ original, pages: [...pages] });
+      return pages.filter(isBlank);
+    },
     async close() {
       closed++;
     },
   });
-  return { open, runs, times, closed: () => closed };
+  return { open, runs, times, looked, closed: () => closed };
 }
 
 /** A source whose folder cannot be removed. */
@@ -183,16 +195,159 @@ describe("the download", () => {
       '$1<path d="M0 0H960V540H0Z" fill="#ffffff"/>$2',
     );
     expect(SHEET.length).toBeLessThan(DRAWING.length);
-    const { findings } = await made(
-      await pdfOf(3),
-      source((page) => (page === 2 ? SHEET : page === 3 ? SCAN : DRAWING)),
-    );
+    const pages: PageOf = (page) =>
+      page === 2 ? SHEET : page === 3 ? SCAN : DRAWING;
+    const pdf = await pdfOf(3);
+    const drawn = source(pages);
+    const { findings } = await made(pdf, drawn);
     expect(findings).toMatchObject({
       made: [1, 2, 3],
       pictureOnly: [3],
       empty: [2],
     });
+    // The PDF is asked, as it came, and only about the page in doubt.
+    expect(drawn.looked).toEqual([{ original: pdf, pages: [2] }]);
   });
+
+  // Until 2026-12-27 an empty SVG was called a blank page, also when the PDF's
+  // page had a picture that one of our own steps had lost.
+  it("does not call a page blank that shows something in the PDF", async () => {
+    const EMPTY = DRAWING.replace(/(<svg [^>]*>)[^]*(<\/svg>)/, "$1$2");
+    const pages: PageOf = (page) => (page > 1 ? EMPTY : DRAWING);
+    const { findings } = await made(
+      await pdfOf(3),
+      source(pages, Infinity, (page) => page === 3),
+    );
+    expect(findings).toMatchObject({ made: [1, 3], empty: [3] });
+    expect(findings.leftOut.unreadable).toEqual([2]);
+    const only = await run(await pdfOf(1), {
+      ...source(
+        () => EMPTY,
+        Infinity,
+        () => false,
+      ),
+    });
+    expect(only).toMatchObject({ ok: false, kind: "no_page" });
+    expect(!only.ok && only.message).toMatch(/the page could not be drawn/);
+  });
+});
+
+describe("letters with an outline", () => {
+  const frame = (inside: string) =>
+    DRAWING.replace(/(<svg [^>]*>)[^]*(<\/svg>)/, (_, a, b) => a + inside + b);
+  const TEXT = frame(
+    '<text fill="#ff0000" font-size="9" font-family="A"><tspan y="50" x="10">A</tspan></text>',
+  );
+  const SHAPES = frame(
+    '<use xlink:href="#a" stroke-width=".1" transform="matrix(9,0,0,-9,10,50)" fill="none" stroke="#ff0000"/>',
+  );
+  const withContent = async (content: string) => {
+    const doc = await PDFDocument.load(await pdfOf(2));
+    const stream = doc.context.register(doc.context.stream(content));
+    doc.getPage(0).node.set(PDFName.of("Contents"), stream);
+    return doc.save();
+  };
+  /** Which letters were asked for, and what became of page 1. */
+  async function drawn(
+    content: string,
+    letters: "text" | "shapes" = "text",
+    shapes: string[] = [SHAPES, DRAWING],
+    page = TEXT,
+  ) {
+    const asked: string[] = [];
+    const { open } = source(() => page);
+    const { output, findings } = await made(
+      await withContent(content),
+      {
+        open: async (...args) => {
+          const inner = await open(...args);
+          return {
+            ...inner,
+            draw: async (pages, ms, as = args[1]) => {
+              asked.push(as);
+              return as === "shapes" && letters === "text"
+                ? { pages: shapes, end: "done" as const }
+                : inner.draw(pages, ms);
+            },
+          };
+        },
+      },
+      { letters },
+    );
+    const zip = await JSZip.loadAsync(output);
+    const svg = await zip.file("plan-page-1.svg")!.async("string");
+    const line = svg.includes('fill="none" stroke="#ff0000" stroke-width=".9"');
+    return { asked, line, compare: findings.compare };
+  }
+
+  it("are drawn a second time as shapes, to see the line", async () => {
+    expect(await drawn("BT 2 Tr (A) Tj ET")).toEqual({
+      asked: ["text", "shapes"],
+      line: true,
+      compare: undefined,
+    });
+    // Nobody pays for it without such letters, or without letters as text.
+    expect((await drawn("BT 0 Tr (A) Tj 3 Tr ET")).asked).toEqual(["text"]);
+    expect((await drawn("BT 2 Tr (A) Tj ET", "shapes")).asked).toEqual([
+      "shapes",
+    ]);
+  });
+
+  it("are named when that drawing does not come", async () => {
+    for (const [shapes, compare] of [
+      [[], [1, 2]],
+      [[SHAPES], [2]],
+      [[SHAPES.replace("</svg>", ""), DRAWING], [1]],
+    ] as const)
+      expect(
+        (await drawn("BT 2 Tr (A) Tj ET", "text", [...shapes])).compare,
+      ).toEqual(compare);
+    // A page without letters has no outline to compare.
+    expect(
+      (
+        await drawn(
+          "BT 2 Tr (A) Tj ET",
+          "text",
+          [],
+          frame('<path d="M1 1H9V9Z"/>'),
+        )
+      ).compare,
+    ).toBeUndefined();
+  });
+});
+
+it("names a page whose repeating pattern could not be put right", async () => {
+  const tiled = async (box: boolean) => {
+    const doc = await PDFDocument.load(await tilesPdf());
+    for (const [, one] of doc.context.enumerateIndirectObjects())
+      if (one instanceof PDFRawStream && !box)
+        one.dict.delete(PDFName.of("BBox"));
+    doc.addPage();
+    const page = mutoolTiles(PROOF_TILES, { inForms: box });
+    const { findings } = await made(
+      await doc.save(),
+      source((n) => (n === 1 ? page : DRAWING)),
+    );
+    return findings.compare;
+  };
+  expect(await tiled(false)).toEqual([1]);
+  expect(await tiled(true)).toBeUndefined();
+});
+
+it("asks the PDF as it came whether a page is blank, not the changed one", async () => {
+  const pdf = await tilesPdf();
+  const drawn = source(() =>
+    DRAWING.replace(/(<svg [^>]*>)[^]*(<\/svg>)/, "$1$2"),
+  );
+  let opened: Uint8Array | undefined;
+  await made(pdf, {
+    open: async (...args) => {
+      opened = args[0];
+      return drawn.open(...args);
+    },
+  });
+  expect(opened).not.toEqual(pdf);
+  expect(drawn.looked).toEqual([{ original: pdf, pages: [1] }]);
 });
 
 describe("colours made for print", () => {

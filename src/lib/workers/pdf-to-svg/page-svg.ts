@@ -31,14 +31,20 @@
  *    https://silhouetteamerica.freshdesk.com/support/solutions/articles/35000276938
  *    In `in` or `mm` such a program would make a letter page 8.5 units wide.
  *
- * And one fault of mutool 1.21.1 is put right: an even-odd clip comes with
- * `fill-rule`, which means nothing in a clip, so the hole in it was filled.
+ * And three faults of mutool 1.21.1 are put right:
+ *  - an even-odd clip comes with `fill-rule`, which means nothing in a clip,
+ *    so the hole in it was filled;
+ *  - a pattern's tile is laid only to one side, and by steps on the page and
+ *    not in the tile, so parts of it were missing (`pattern`);
+ *  - as text, a letter's outline comes as a letter filled with the outline's
+ *    colour (`./letter-outlines`).
  *
  * It runs in the process that reads the PDF (`../isolate/child-entry`), never
  * in the daemon.
  */
 import { plainJpeg } from "./jpeg";
 import { isXmlChar, PageRefusedError, readPageSvg, type SvgNode } from "./scan";
+import type { LetterPaint, LetterPaints } from "./letter-outlines";
 import {
   boxOf,
   fine,
@@ -55,6 +61,7 @@ import {
   scaleOf,
   short,
   times,
+  TOUCH,
   type Box,
   type Matrix,
   type Outline,
@@ -124,6 +131,8 @@ export interface PageSvg {
   shapes: number;
   /** Pictures on the page: photos, scans, and colour gradients. */
   pictures: number;
+  /** Is a repeating pattern on it? */
+  patterned: boolean;
 }
 
 /** Work one page may ask for, before its bytes are counted. */
@@ -189,6 +198,8 @@ interface GroupItem {
   blend: string | null;
   mask: string | null;
   clip: string | null;
+  /** What the clip leaves of it. */
+  box?: Box;
 }
 type Item = PathItem | ImageItem | TextItem | GroupItem;
 
@@ -354,6 +365,7 @@ class Page {
   private bytes = 0;
   private blended = false;
   private pictured = false;
+  private patterned = false;
 
   constructor(
     private readonly root: SvgNode,
@@ -361,6 +373,7 @@ class Page {
     private readonly tag: string,
     private readonly maxBytes: number,
     private readonly late: () => boolean,
+    private readonly letters: LetterPaints | null,
   ) {
     const index = (node: SvgNode) => {
       const id = node.attrs.get("id");
@@ -413,7 +426,7 @@ class Page {
       "</svg>\n",
     ].join("\n");
     if (svg.length > this.maxBytes) throw tooLarge();
-    return { svg, shapes, pictures };
+    return { svg, shapes, pictures, patterned: this.patterned };
   }
 
   /** So much work is done: the page's own share of time may be over. */
@@ -490,7 +503,10 @@ class Page {
           break;
         case "text": {
           const item = this.text(node, at(), paint);
-          if (item) out.push(item);
+          const last = out.at(-1);
+          if (item && last?.kind === "text" && isLineOf(item, last))
+            last.paint.stroke = item.paint.stroke;
+          else if (item) out.push(item);
           break;
         }
         case "use": {
@@ -700,14 +716,27 @@ class Page {
     const down = node.attrs.get("writing-mode") === "tb";
     const spans: string[] = [];
     const places: number[] = [];
+    let painted: LetterPaint | undefined;
     for (const span of node.children) {
       if (span.name !== "tspan" || span.text.trim() === "") continue;
       this.points(span.text.length);
       const right = down ? COLUMN_RIGHT * size : 0;
       const up = down ? COLUMN_UP * size : 0;
-      const xs = numbersOf(span.attrs.get("x") ?? "").map((x) => x + right);
-      const ys = numbersOf(span.attrs.get("y") ?? "").map((y) => y - up);
+      const xs = numbersOf(span.attrs.get("x") ?? "");
+      const ys = numbersOf(span.attrs.get("y") ?? "");
       if (xs.length === 0 || ys.length === 0) throw unreadable();
+      if (this.letters?.outlined)
+        // Each letter is asked for, so that the next text on it gets the next.
+        for (let n = 0; n < Math.max(xs.length, ys.length); n++) {
+          const [, , , , x, y] = times(matrix, [
+            ...[1, 0, 0, 1],
+            xs[Math.min(n, xs.length - 1)]!,
+            ys[Math.min(n, ys.length - 1)]!,
+          ] as unknown as Matrix);
+          painted = first(painted, this.letters.next(x, y));
+        }
+      xs.forEach((x, n) => (xs[n] = x + right));
+      ys.forEach((y, n) => (ys[n] = y - up));
       for (const x of [Math.min(...few(xs)), Math.max(...few(xs))])
         for (const y of [Math.min(...few(ys)), Math.max(...few(ys))])
           // How wide the last letter is depends on the font on the screen.
@@ -717,7 +746,15 @@ class Page {
         `<tspan x="${list(xs)}" y="${list(ys)}">${escapeText(span.text)}</tspan>`,
       );
     }
-    const paint = this.paintOf(node, given);
+    let paint = this.paintOf(node, given);
+    if (painted && painted !== "fill") {
+      const scale = painted.scale / (scaleOf(matrix) ?? Number.NaN);
+      paint = this.paintOf(painted.node, null);
+      if (!paint.stroke || !(scale > 0)) throw unreadable();
+      paint.stroke.width = paint.stroke.width * scale || THINNEST;
+      paint.stroke.offset *= scale;
+      paint.stroke.dash = paint.stroke.dash.map((n) => n * scale);
+    }
     if (paint.fillOpacity === 0) paint.fill = null;
     if (spans.length === 0 || (!paint.fill && !paint.stroke)) return null;
     const font = fontOf(node.attrs.get("font-family") ?? "");
@@ -781,13 +818,51 @@ class Page {
     });
   }
 
+  /**
+   * What a `<pattern>` of mutool's shows, laid anew.
+   *
+   * An SVG shows of a tile what is between its corner and one step from it. A
+   * PDF's tile may start before that corner or be larger than its step, and
+   * then its neighbours reach in too. mutool lays some of them, but only
+   * towards one side, and moves each by its step on the page, where the tile
+   * can be turned round and larger. So its own places are left aside, and the
+   * tile is laid at every step from which it reaches in.
+   */
   private pattern(node: SvgNode, ctm: Matrix, depth: number): string {
     if (depth >= MAX_USE_DEPTH) throw unreadable();
+    this.patterned = true;
     const id = this.define("p", `p ${node.attrs.get("id")} ${ctm}`, (name) => {
       const width = numberOf(node.attrs.get("width"), 0);
       const height = numberOf(node.attrs.get("height"), 0);
       if (!(width > 0 && height > 0)) return [];
-      const items = this.walk(node.children, IDENTITY, null, null, depth + 1);
+      const tile = this.tile(node.children, IDENTITY);
+      // A box with no room in it: mutool lays it nowhere, and nor do we.
+      const at = (x: number, y: number) =>
+        tile === null
+          ? []
+          : this.walk(
+              [tile.node],
+              times([1, 0, 0, 1, x, y], tile.matrix),
+              null,
+              null,
+              depth + 1,
+            );
+      const box = boxAround(at(0, 0));
+      const items: Item[] = [];
+      if (box) {
+        const cell: Box = [0, 0, width, height];
+        const [left, right] = reaching(box[0], box[2], width);
+        const [low, high] = reaching(box[1], box[3], height);
+        for (let j = low; j <= high; j++)
+          for (let i = left; i <= right; i++)
+            for (const item of this.within(
+              at(i * width, j * height),
+              cell,
+              null,
+              null,
+            ))
+              items.push(item);
+      }
       return [
         `<pattern id="${name}" patternUnits="userSpaceOnUse" width="${fine(width)}" height="${fine(height)}" patternTransform="${matrixText(ctm)}">`,
         ...this.lines(items),
@@ -795,6 +870,26 @@ class Page {
       ];
     });
     return `url(#${id})`;
+  }
+
+  /** The one drawing a pattern repeats, and how it comes into the tile. */
+  private tile(
+    nodes: readonly SvgNode[],
+    ctm: Matrix,
+  ): { node: SvgNode; matrix: Matrix } | null {
+    for (const node of nodes) {
+      if (node.name === "use") {
+        const id = /^#(\w+)$/.exec(node.attrs.get("xlink:href") ?? "")?.[1];
+        const target = id === undefined ? undefined : this.byId.get(id);
+        return target ? { node: target, matrix: ctm } : null;
+      }
+      if (node.name !== "g") continue;
+      return this.tile(
+        node.children,
+        times(ctm, matrixOf(node.attrs.get("transform"))),
+      );
+    }
+    return null;
   }
 
   private clipped(
@@ -862,6 +957,7 @@ class Page {
           blend: null,
           mask: null,
           clip: this.clip(clip!),
+          box,
         });
       run = [];
     };
@@ -1026,6 +1122,37 @@ function paintText({ fill, fillOpacity, stroke }: Paint): string {
   return parts.map((part) => ` ${part}`).join("");
 }
 
+/** The first letter that says anything speaks for its word. */
+const first = <T>(known: T | undefined, next: T | undefined) => known ?? next;
+
+/** Is `line` the outline of the letters in `text`, drawn right after them? */
+const isLineOf = (line: TextItem, text: TextItem): boolean =>
+  line.paint.fill === null &&
+  text.paint.stroke === null &&
+  line.attrs === text.attrs &&
+  line.matrix.join() === text.matrix.join() &&
+  line.spans.join() === text.spans.join();
+
+/** The box around everything that is seen of the items. */
+function boxAround(items: readonly Item[]): Box | null {
+  const boxes = items.flatMap((item) => {
+    const own = item.kind === "group" ? boxAround(item.children) : item.box;
+    const seen =
+      own && item.kind === "group" && item.box ? overlap(own, item.box) : own;
+    return seen ? [seen] : [];
+  });
+  return boxOf(boxes.flat());
+}
+
+/**
+ * From which step to which does `from` to `to` reach into 0 to `step`? What
+ * only touches it does not.
+ */
+const reaching = (from: number, to: number, step: number): [number, number] => [
+  Math.floor((TOUCH - to) / step) + 1,
+  Math.ceil((step - from - TOUCH) / step) - 1,
+];
+
 const isPictures = (items: readonly Item[]): boolean =>
   items.every((item) =>
     item.kind === "group" ? isPictures(item.children) : item.kind === "image",
@@ -1051,11 +1178,19 @@ function isSheet(item: Item | undefined, page: Box): boolean {
  * One page, ready to hand over. Throws {@link PageRefusedError}: `unreadable`
  * when it is not a page mutool writes, `too_large` past `maxBytes` or past the
  * work one page may ask for, `too_slow` once `late` says its time is over.
+ * `letters`, for a page with letters as text: how each of them was painted.
  */
 export function cleanPageSvg(
   raw: string,
   maxBytes: number,
   late: () => boolean = () => false,
+  letters: LetterPaints | null = null,
 ): PageSvg {
-  return new Page(readPageSvg(raw), tagOf(raw), maxBytes, late).write();
+  return new Page(
+    readPageSvg(raw),
+    tagOf(raw),
+    maxBytes,
+    late,
+    letters,
+  ).write();
 }

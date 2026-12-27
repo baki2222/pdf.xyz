@@ -8,16 +8,14 @@
  * filter in the PDF, `/Crypt`, which in a file with no lock does nothing: it is
  * a JPEG no longer, and it comes as a PNG in the page's colours.
  *
- * Only a PDF with such a picture is written anew. If that fails, mutool gets
- * the file as it was, and the cleaner leaves out a page with a picture in four
+ * `./for-mutool` writes the PDF anew. If that fails, mutool gets the file as it
+ * was, and the cleaner leaves out a page with a picture in four
  * inks (`./jpeg`). `worker:svg-proof` reads the colours on the image's mutool.
  */
 import type { PDFDict, PDFObject } from "pdf-lib";
 import { readJpegHead } from "./jpeg";
 
 type Lib = typeof import("pdf-lib");
-
-const DCT = Buffer.from("DCTDecode");
 
 /** Parts of a colour, and may a browser show them as they are? */
 function coloursOf(
@@ -64,7 +62,11 @@ function coloursOf(
 }
 
 /** Gives this picture the filter that does nothing, if it needs one. */
-function changed(lib: Lib, dict: PDFDict, bytes: Uint8Array): boolean {
+export function plainPicture(
+  lib: Lib,
+  dict: PDFDict,
+  bytes: Uint8Array,
+): boolean {
   const { PDFName, PDFArray, PDFNumber, PDFNull } = lib;
   const get = (key: string) => dict.lookup(PDFName.of(key));
   if (get("Subtype") !== PDFName.of("Image")) return false;
@@ -105,28 +107,4 @@ function changed(lib: Lib, dict: PDFDict, bytes: Uint8Array): boolean {
   );
   dict.set(PDFName.of("DecodeParms"), dict.context.obj([...own, PDFNull]));
   return true;
-}
-
-/** The PDF, with every such picture changed; the same bytes when it has none. */
-export async function withPlainPictures(pdf: Uint8Array): Promise<Uint8Array> {
-  if (!Buffer.from(pdf.buffer, pdf.byteOffset, pdf.byteLength).includes(DCT))
-    return pdf;
-  try {
-    const lib = await import("pdf-lib");
-    const doc = await lib.PDFDocument.load(pdf, { updateMetadata: false });
-    let any = false;
-    for (const [, object] of doc.context.enumerateIndirectObjects())
-      if (object instanceof lib.PDFRawStream)
-        any = changed(lib, object.dict, object.contents) || any;
-    return any
-      ? await doc.save({
-          useObjectStreams: false,
-          addDefaultPage: false,
-          updateFieldAppearances: false,
-        })
-      : pdf;
-  } catch {
-    // A file pdf-lib cannot write anew is drawn as it came.
-    return pdf;
-  }
 }

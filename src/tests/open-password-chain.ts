@@ -139,6 +139,7 @@ export function playedReaders(): {
           .join("")}</svg>\n`;
         return {
           draw: async (pages) => ({ pages: pages.map(() => svg), end: "done" }),
+          blank: async (_original, asked) => [...asked],
           close: async () => {},
         };
       },

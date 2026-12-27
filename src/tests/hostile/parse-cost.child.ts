@@ -40,8 +40,12 @@ import {
   parseBboxLayout,
   parseLayoutText,
 } from "../../lib/workers/pdf-text/parse";
+import { LetterPaints } from "../../lib/workers/pdf-to-svg/letter-outlines";
 import { cleanPageSvg } from "../../lib/workers/pdf-to-svg/page-svg";
-import { paintsWithInks } from "../../lib/workers/pdf-to-svg/print-colours";
+import {
+  outlinesLetters,
+  paintsWithInks,
+} from "../../lib/workers/pdf-to-svg/print-colours";
 
 import { PIECES } from "../hostile-pieces";
 import { openStepMeter } from "../step-meter";
@@ -242,6 +246,29 @@ const ENTRIES: Readonly<Record<string, Entry>> = {
       "&#x0001;",
       "M0 0",
     ],
+  ),
+  "a page's letters as shapes": reads(
+    (t) => {
+      try {
+        return new LetterPaints(
+          `<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="9pt" height="9pt" viewBox="0 0 9 9">\n${t}\n</svg>\n`,
+        );
+      } catch {
+        // As a page that is no SVG, above.
+        return null;
+      }
+    },
+    [
+      "<use ",
+      '<use stroke="#',
+      '<use stroke="#000000"/>\n',
+      '<use transform="matrix(1,0,0,1,1,1)" stroke="#000000"/>\n',
+      ">",
+    ],
+  ),
+  "a page's letters as lines": reads(
+    (t) => outlinesLetters(bytes(t)),
+    ["Tr", "0 Tr ", "7", "7 ", "\0 Tr", "/Tr "],
   ),
   "a page's paint": reads(
     (t) => paintsWithInks(bytes(t)),

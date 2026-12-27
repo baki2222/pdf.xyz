@@ -135,13 +135,29 @@ function jpxInks(bytes: Uint8Array): boolean {
     : head.toString("latin1", at + 3 + 16, at + 3 + 20) === "CMYK";
 }
 
+/**
+ * Does this content draw letters as a line (`Tr` 1, 2, 5 or 6)? It may as well
+ * stand in words: a yes costs one more drawing, a wrong no the outline.
+ */
+export function outlinesLetters(content: Buffer): boolean {
+  for (let at = content.indexOf("Tr"); at !== -1;) {
+    const before = content.subarray(Math.max(0, at - 40), at);
+    const mode = /([-+.\d]{1,9})[\0\s]{1,30}$/.exec(
+      before.toString("latin1"),
+    )?.[1];
+    if (mode && [1, 2, 5, 6].includes(Math.trunc(Number(mode)))) return true;
+    at = content.indexOf("Tr", at + 2);
+  }
+  return false;
+}
+
 /** Reads what the pages can paint with; throws {@link Found} at the first ink. */
 function readPages(
   lib: Lib,
   doc: PDFDocument,
   pages: readonly number[],
   bounds: typeof READING_BOUNDS,
-) {
+): { outlines: boolean } {
   const { PDFName, PDFArray, PDFDict, PDFNumber, PDFRawStream, PDFStream } =
     lib;
   const { context } = doc;
@@ -288,6 +304,7 @@ function readPages(
   }
   for (let next = waiting.pop(); next; next = waiting.pop()) next();
 
+  let outlines = false;
   let left = bounds.bytes;
   for (const streams of contents) {
     const parts: Uint8Array[] = [];
@@ -302,26 +319,41 @@ function readPages(
       if (left < 0) throw new StoppedReading();
       parts.push(new Uint8Array(bytes), Uint8Array.of(10));
     }
-    if (paintsWithInks(Buffer.concat(parts), late)) throw new Found();
+    const whole = Buffer.concat(parts);
+    if (paintsWithInks(whole, late)) throw new Found();
+    outlines ||= outlinesLetters(whole);
+  }
+  return { outlines };
+}
+
+interface Paints {
+  inks: "yes" | "no" | "unknown";
+  /** May a letter be drawn as a line? Yes, too, when not all was read. */
+  outlines: boolean;
+}
+
+async function paintsOf(
+  pdf: Uint8Array,
+  pages: readonly number[],
+  bounds: Partial<typeof READING_BOUNDS> = {},
+): Promise<Paints> {
+  try {
+    const lib = await import("pdf-lib");
+    const doc = await opened(lib, pdf);
+    return {
+      inks: "no",
+      ...readPages(lib, doc, pages, { ...READING_BOUNDS, ...bounds }),
+    };
+  } catch (error) {
+    // Past a bound, or something in the file that cannot be read.
+    return { inks: error instanceof Found ? "yes" : "unknown", outlines: true };
   }
 }
 
 /** Do these pages (1-based) paint with colours made for print? */
-export async function printColoursIn(
-  pdf: Uint8Array,
-  pages: readonly number[],
-  bounds: Partial<typeof READING_BOUNDS> = {},
-): Promise<"yes" | "no" | "unknown"> {
-  try {
-    const lib = await import("pdf-lib");
-    const doc = await opened(lib, pdf);
-    readPages(lib, doc, pages, { ...READING_BOUNDS, ...bounds });
-    return "no";
-  } catch (error) {
-    // Past a bound, or something in the file that cannot be read.
-    return error instanceof Found ? "yes" : "unknown";
-  }
-}
+export const printColoursIn = async (
+  ...asked: Parameters<typeof paintsOf>
+): Promise<Paints["inks"]> => (await paintsOf(...asked)).inks;
 
 async function opened(lib: Lib, pdf: Uint8Array): Promise<PDFDocument> {
   const { settlePageTree } = await import("@/lib/pdf/page-tree");
@@ -386,21 +418,30 @@ export async function inScreenColours(
   timeoutMs: number,
   convert: ToScreenColours | undefined,
   signal?: AbortSignal,
-): Promise<{ pdf: Uint8Array; printColours?: PrintColours }> {
-  const has = await printColoursIn(pdf, pages);
-  if (has === "no") return { pdf };
-  if (has === "unknown") return { pdf, printColours: "unchecked" };
+): Promise<{
+  pdf: Uint8Array;
+  printColours?: PrintColours;
+  /** May a letter on these pages be drawn as a line? */
+  outlines: boolean;
+}> {
+  const { inks, outlines } = await paintsOf(pdf, pages);
+  if (inks === "no") return { pdf, outlines };
+  if (inks === "unknown") return { pdf, printColours: "unchecked", outlines };
   try {
     if (convert && timeoutMs > 0) {
       const changed = await convert(pdf, timeoutMs, signal);
-      if (await samePages(pdf, changed, pages))
+      if (await samePages(pdf, changed, pages)) {
         // Asked again: Ghostscript ends well too when some colour stayed.
-        return (await printColoursIn(changed, pages)) === "yes"
-          ? { pdf: changed, printColours: "kept" }
-          : { pdf: changed };
+        const now = await paintsOf(changed, pages);
+        return {
+          pdf: changed,
+          ...(now.inks === "yes" ? { printColours: "kept" as const } : {}),
+          outlines: now.outlines,
+        };
+      }
     }
   } catch (error) {
     rethrowIfAttemptAbort(error);
   }
-  return { pdf, printColours: "kept" };
+  return { pdf, printColours: "kept", outlines };
 }

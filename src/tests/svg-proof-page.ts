@@ -67,6 +67,7 @@ export function mutoolProofDeps(faults: ProofPageFaults = {}): PdfToSvgDeps {
         pages: pages.map(() => mutoolProofPage(letters, faults)),
         end: "done",
       }),
+      blank: async (_original, asked) => [...asked],
       close: async () => {},
     }),
   };

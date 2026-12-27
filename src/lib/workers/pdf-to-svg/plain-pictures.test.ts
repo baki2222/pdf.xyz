@@ -6,7 +6,7 @@
  */
 import { PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
 import { describe, expect, it } from "vitest";
-import { withPlainPictures } from "./plain-pictures";
+import { readyForMutool } from "./for-mutool";
 import {
   FOUR_INKS_JPEG,
   jpegPicturesPdf,
@@ -14,6 +14,8 @@ import {
 } from "./proof-pictures";
 
 type Dict = Record<string, unknown>;
+const withPlainPictures = async (pdf: Uint8Array) =>
+  (await readyForMutool(pdf)).pdf;
 
 async function pdfWith(bytes: Uint8Array, dict: Dict, icc?: number) {
   const doc = await PDFDocument.create();
@@ -54,7 +56,7 @@ const changes = async (bytes: Uint8Array, dict: Dict, icc?: number) => {
 };
 const MADE = "[ /DCTDecode /Crypt ]";
 
-describe("withPlainPictures", () => {
+describe("the pictures of a PDF for mutool", () => {
   it("changes a JPEG whose colours only the PDF knows", async () => {
     const rgb = TURNED_ROUND_JPEG;
     const cmyk = FOUR_INKS_JPEG;

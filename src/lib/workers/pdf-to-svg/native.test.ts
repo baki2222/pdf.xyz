@@ -7,6 +7,8 @@ import { SVG_LIMITS } from "./limits";
 import {
   createSvgOpener,
   createToScreenColours,
+  isWhitePgm,
+  mutoolLookArgs,
   mutoolSvgArgs,
   pdfToSvgDeps,
   screenColourArgs,
@@ -70,6 +72,25 @@ describe("the command", () => {
   });
 });
 
+it("draws the other kind of letters when asked", async () => {
+  const tool = mutool([SVG]);
+  const source = await createSvgOpener("mutool", { exec: tool.exec })(
+    PDF,
+    "text",
+    SVG_LIMITS,
+  );
+  try {
+    await source.draw([1], 9);
+    await source.draw([1], 9, "shapes");
+  } finally {
+    await source.close();
+  }
+  expect(tool.calls.map(({ args }) => args[4])).toEqual([
+    "text=text",
+    "text=path",
+  ]);
+});
+
 describe("what it drew", () => {
   it("is every whole page, in order", async () => {
     expect(await drawn(mutool([SVG, SVG]), [4, 9])).toEqual({
@@ -95,6 +116,56 @@ describe("what it drew", () => {
         pageBytes: 20,
       }),
     ).toEqual({ pages: [SVG, null, SVG], end: "done" });
+  });
+});
+
+describe("whether a page shows anything", () => {
+  const pgm = (grey: number[], size = "2 2", head = "") =>
+    Buffer.concat([
+      Buffer.from(`P5\n${head}${size}\n255\n`),
+      Uint8Array.from(grey),
+    ]);
+  const WHITE = pgm([255, 255, 255, 255]);
+
+  it("is read from a grey picture of it that is whole", () => {
+    expect(isWhitePgm(WHITE)).toBe(true);
+    expect(isWhitePgm(pgm([255, 255, 255, 255], "2 2", "# a note\n"))).toBe(
+      true,
+    );
+    expect(isWhitePgm(pgm([255, 255, 254, 255]))).toBe(false);
+    // Cut short, too long, of no size, and no picture.
+    expect(isWhitePgm(pgm([255, 255, 255]))).toBe(false);
+    expect(isWhitePgm(pgm([255, 255, 255, 255, 255]))).toBe(false);
+    expect(isWhitePgm(pgm([], "0 2"))).toBe(false);
+    expect(isWhitePgm(Buffer.from("no picture"))).toBe(false);
+  });
+
+  it("is asked of the PDF as it came, page by page", async () => {
+    const original = new TextEncoder().encode("%PDF-1.7 before any change");
+    const calls: unknown[] = [];
+    const source = await createSvgOpener("mutool", {
+      exec: async (command, args, { cwd, timeout }) => {
+        calls.push([command, args, timeout]);
+        expect(readFileSync(path.join(cwd, "original.pdf"))).toEqual(
+          Buffer.from(original),
+        );
+        writeFileSync(path.join(cwd, "look-2.pgm"), WHITE);
+        writeFileSync(path.join(cwd, "look-5.pgm"), pgm([0, 255, 255, 255]));
+        // Page 7 did not come, and mutool ends with an error.
+        throw Object.assign(new Error("x"), { code: 1 });
+      },
+    })(PDF, "shapes", SVG_LIMITS);
+    try {
+      expect(await source.blank(original, [2, 5, 7], 99.5)).toEqual([2]);
+      expect(calls).toEqual([["mutool", mutoolLookArgs([2, 5, 7]), 100]]);
+      expect(await source.blank(original, [2], 0)).toEqual([]);
+      expect(calls).toHaveLength(1);
+    } finally {
+      await source.close();
+    }
+    expect(mutoolLookArgs([2, 5]).join(" ")).toBe(
+      "draw -q -F pgm -w 1000 -h 1000 -o look-%d.pgm original.pdf 2,5",
+    );
   });
 });
 

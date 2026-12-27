@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 import { AttemptAbortedError } from "../attempt-abort";
 import {
   inScreenColours,
+  outlinesLetters,
   printColoursIn,
   type ToScreenColours,
 } from "./print-colours";
@@ -323,6 +324,33 @@ describe("a PDF without them is left alone", () => {
   });
 });
 
+describe("letters drawn as a line", () => {
+  const says = (content: string) => outlinesLetters(Buffer.from(content));
+
+  it("are found in the content, and no other letters are", () => {
+    for (const yes of ["2 Tr", "BT 1\nTr(a)Tj", "0 Tr 3 Tr 5 Tr", "6.0  Tr ET"])
+      expect(says(yes), yes).toBe(true);
+    for (const no of ["0 Tr", "3 Tr", "7 Tr", "4 Tr", "/Tr 2 Tf", "2 Tz", "Tr"])
+      expect(says(no), no).toBe(false);
+  });
+
+  it("are looked for in forms, and taken as there when not all was read", async () => {
+    const of = async (made: Made) =>
+      (await inScreenColours(await pdf(made), [1], 1, undefined)).outlines;
+    const inForm = (content: string) => ({
+      resources: (context: PDFContext) => ({
+        XObject: { F: form(context, content) },
+      }),
+    });
+    expect(await of(inForm("BT 2 Tr (a) Tj ET"))).toBe(true);
+    expect(await of(inForm("BT 0 Tr (a) Tj ET"))).toBe(false);
+    expect(await of({ content: "0 0 0 1 k" })).toBe(true);
+    expect(
+      (await inScreenColours(new Uint8Array([1]), [1], 1, undefined)).outlines,
+    ).toBe(true);
+  });
+});
+
 describe("the bounds", () => {
   const long = `${"0 0 9 9 re f\n".repeat(400)}0 0 0 1 k`;
 
@@ -389,7 +417,7 @@ describe("inScreenColours", () => {
         asked.push([bytes, ms]);
         return changed;
       }),
-    ).toEqual({ pdf: changed });
+    ).toEqual({ pdf: changed, outlines: false });
     expect(asked).toEqual([[given, 777]]);
   });
 
@@ -399,13 +427,13 @@ describe("inScreenColours", () => {
       throw new Error("asked");
     };
     const out = await inScreenColours(plain, [1], 777, never);
-    expect(out).toEqual({ pdf: plain });
+    expect(out).toEqual({ pdf: plain, outlines: false });
     expect(out.pdf).toBe(plain);
   });
 
   it("goes on with the PDF as it came, and says so, when there is no good answer", async () => {
     const given = await print();
-    const kept = { pdf: given, printColours: "kept" };
+    const kept = { pdf: given, printColours: "kept", outlines: true };
     const answer = (how: ToScreenColours | undefined, ms = 777) =>
       inScreenColours(given, [1], ms, how);
     expect(await answer(undefined)).toEqual(kept);
@@ -452,9 +480,7 @@ describe("inScreenColours", () => {
         1,
         to(async () => good),
       ),
-    ).toEqual({
-      pdf: good,
-    });
+    ).toEqual({ pdf: good, outlines: false });
     const flat = await sized([[100, 50]]);
     expect(
       (
@@ -479,7 +505,7 @@ describe("inScreenColours", () => {
         page: () => ({ MediaBox: box }),
       });
       const out = await inScreenColours(given, [1], 1, async () => good);
-      expect(out).toEqual({ pdf: good });
+      expect(out).toEqual({ pdf: good, outlines: false });
     }
   });
 
@@ -487,7 +513,7 @@ describe("inScreenColours", () => {
     const still = await pdf({ content: "1 0 0 0 k 0 0 9 9 re f" });
     expect(
       await inScreenColours(await print(), [1], 1, async () => still),
-    ).toEqual({ pdf: still, printColours: "kept" });
+    ).toEqual({ pdf: still, printColours: "kept", outlines: true });
   });
 
   it("does not run it blind, and passes a lost attempt on", async () => {
@@ -499,7 +525,7 @@ describe("inScreenColours", () => {
         777,
         to(() => sized([[9, 9]])),
       ),
-    ).toEqual({ pdf: broken, printColours: "unchecked" });
+    ).toEqual({ pdf: broken, printColours: "unchecked", outlines: true });
     await expect(
       inScreenColours(await print(), [1], 777, () =>
         Promise.reject(new AttemptAbortedError()),

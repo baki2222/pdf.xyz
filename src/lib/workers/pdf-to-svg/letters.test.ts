@@ -102,6 +102,7 @@ describe("the letters of a PDF in print colours", () => {
             ),
             end: "done",
           }),
+          blank: async (_original, asked) => [...asked],
           close: async () => {},
         };
       },
@@ -137,7 +138,7 @@ describe("the checks after Ghostscript read the file with its letters", () => {
         60_000,
         converter(written, async () => larger),
       ),
-    ).toEqual({ pdf: inks, printColours: "kept" });
+    ).toEqual({ pdf: inks, printColours: "kept", outlines: true });
   });
 
   it("the second look for print colours", async () => {
@@ -156,7 +157,7 @@ describe("the checks after Ghostscript read the file with its letters", () => {
         60_000,
         converter(written, async () => still),
       ),
-    ).toEqual({ pdf: still, printColours: "kept" });
+    ).toEqual({ pdf: still, printColours: "kept", outlines: true });
   });
 });
 
@@ -169,7 +170,7 @@ describe("the letters can only help", () => {
     const asked = vi.fn(read);
     expect(
       await inScreenColours(inks, [1], 60_000, converter(written, asked)),
-    ).toEqual({ pdf: written });
+    ).toEqual({ pdf: written, outlines: false });
     expect(asked).toHaveBeenCalledOnce();
   });
 

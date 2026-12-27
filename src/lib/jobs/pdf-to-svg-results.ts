@@ -40,8 +40,17 @@ export interface PdfToSvgResultMeta {
   made: number[];
   /** Those of them that hold a picture and no line, area or letter. */
   pictureOnly: number[];
-  /** Those with nothing to see on them; absent when there are none. */
+  /**
+   * Those with nothing to see on them, in the PDF too; absent when there are
+   * none.
+   */
   empty?: number[];
+  /**
+   * Those with a repeating pattern or an outlined letter that may have come out
+   * wrong: the step that puts it right could not run. Absent when there are
+   * none.
+   */
+  compare?: number[];
   /** Chosen pages that are not in the download. */
   leftOut: Record<LeftOutReason, number[]>;
   /** Colours made for print that may look wrong; absent when there are none. */
@@ -91,6 +100,9 @@ export function buildPdfToSvgResultMeta(
   const empty = pages(raw.empty, MAX_SVG_PAGES).filter(
     (n) => made.includes(n) && !pictureOnly.includes(n),
   );
+  const compare = pages(raw.compare, MAX_SVG_PAGES).filter((n) =>
+    made.includes(n),
+  );
   return {
     pageCount,
     letters: (SVG_LETTERS as readonly unknown[]).includes(raw.letters)
@@ -99,6 +111,7 @@ export function buildPdfToSvgResultMeta(
     made,
     pictureOnly,
     ...(empty.length > 0 ? { empty } : {}),
+    ...(compare.length > 0 ? { compare } : {}),
     leftOut: {
       tooLarge: leftOut("tooLarge"),
       unreadable: leftOut("unreadable"),

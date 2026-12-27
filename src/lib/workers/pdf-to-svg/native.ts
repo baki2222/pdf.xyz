@@ -103,6 +103,34 @@ export const mutoolSvgArgs = (
   pages.join(","),
 ];
 
+/** The longer side of the picture that tells whether a page shows anything. */
+const LOOK = 1000;
+/** The pages as grey pictures: `draw` numbers the files by the page. */
+export const mutoolLookArgs = (pages: readonly number[]): string[] => [
+  "draw",
+  "-q",
+  "-F",
+  "pgm",
+  "-w",
+  String(LOOK),
+  "-h",
+  String(LOOK),
+  "-o",
+  "look-%d.pgm",
+  "original.pdf",
+  pages.join(","),
+];
+
+/** Is this a whole grey picture, and all of it white? */
+export function isWhitePgm(bytes: Uint8Array): boolean {
+  const head = /^P5\s+(?:#[^\n]*\n\s*)*(\d+)\s+(\d+)\s+255\s/.exec(
+    Buffer.from(bytes.subarray(0, 256)).toString("latin1"),
+  );
+  const size = head ? Number(head[1]) * Number(head[2]) : 0;
+  const grey = bytes.subarray(head?.[0].length ?? 0);
+  return size > 0 && grey.length === size && grey.every((n) => n === 255);
+}
+
 /** A page's file, null when it is over the limit, undefined when not whole. */
 async function pageFile(
   file: string,
@@ -263,40 +291,67 @@ export function createSvgOpener(
       await close();
       throw error;
     }
+    const run = async (
+      args: readonly string[],
+      timeoutMs: number,
+      inputBytes: number,
+    ): Promise<DrawEnd> => {
+      throwIfAttemptAborted(signal);
+      const watch = watchFolder(
+        home,
+        inputBytes + limits.runBytes,
+        seams.watchMs,
+      );
+      try {
+        await exec(binary, args, {
+          timeout: Math.ceil(timeoutMs),
+          signal: signal
+            ? AbortSignal.any([signal, watch.signal])
+            : watch.signal,
+          cwd: home,
+        });
+        return "done";
+      } catch (error) {
+        if (signal?.aborted) throw new AttemptAbortedError();
+        const { code, killed } = error as {
+          code?: unknown;
+          killed?: unknown;
+        };
+        // No mutool to start is our fault, not the page's.
+        if (code === "ENOENT" || code === "EACCES") throw error;
+        return isAttemptAbort(error)
+          ? "full"
+          : killed === true
+            ? "timeout"
+            : "failed";
+      } finally {
+        watch.stop();
+      }
+    };
     return {
       close,
-      async draw(pages, timeoutMs): Promise<DrawnPages> {
-        throwIfAttemptAborted(signal);
-        const watch = watchFolder(
-          home,
-          pdf.byteLength + limits.runBytes,
-          seams.watchMs,
-        );
-        let end: DrawEnd = "done";
-        try {
-          await exec(binary, mutoolSvgArgs(letters, pages), {
-            timeout: timeoutMs,
-            signal: signal
-              ? AbortSignal.any([signal, watch.signal])
-              : watch.signal,
-            cwd: home,
-          });
-        } catch (error) {
-          if (signal?.aborted) throw new AttemptAbortedError();
-          const { code, killed } = error as {
-            code?: unknown;
-            killed?: unknown;
-          };
-          // No mutool to start is our fault, not the page's.
-          if (code === "ENOENT" || code === "EACCES") throw error;
-          end = isAttemptAbort(error)
-            ? "full"
-            : killed === true
-              ? "timeout"
-              : "failed";
-        } finally {
-          watch.stop();
+      async blank(original, pages, timeoutMs) {
+        if (timeoutMs <= 0) return [];
+        const file = path.join(home, "original.pdf");
+        await writeFile(file, original);
+        const bytes = pdf.byteLength + original.byteLength;
+        await run(mutoolLookArgs(pages), timeoutMs, bytes);
+        const white: number[] = [];
+        for (const page of pages) {
+          // A picture that is not there, or not whole, says nothing.
+          const look = await readFile(
+            path.join(home, `look-${page}.pgm`),
+          ).catch(() => null);
+          if (look && isWhitePgm(look)) white.push(page);
         }
+        return white;
+      },
+      async draw(pages, timeoutMs, as = letters): Promise<DrawnPages> {
+        const end = await run(
+          mutoolSvgArgs(as, pages),
+          timeoutMs,
+          pdf.byteLength,
+        );
         const drawn: (string | null)[] = [];
         let whole = true;
         for (let n = 1; n <= pages.length; n++) {

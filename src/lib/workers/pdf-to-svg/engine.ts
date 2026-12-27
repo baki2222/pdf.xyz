@@ -28,9 +28,10 @@ import { svgPageFileName } from "@/lib/pdf/svg-file-names";
 import { PageRangeError, parsePageList } from "@/lib/pdf/ranges";
 import { rethrowIfAttemptAbort, throwIfAttemptAborted } from "../attempt-abort";
 import { hasEncryptEntry } from "../pdf-text/errors";
+import { readyForMutool } from "./for-mutool";
+import { LetterPaints } from "./letter-outlines";
 import { SVG_LIMITS, type SvgLimits } from "./limits";
 import { cleanPageSvg } from "./page-svg";
-import { withPlainPictures } from "./plain-pictures";
 import { inScreenColours, type ToScreenColours } from "./print-colours";
 import { PageRefusedError } from "./scan";
 
@@ -55,7 +56,21 @@ export interface DrawnPages {
 
 /** One PDF, ready to be drawn. */
 export interface SvgSource {
-  draw(pages: readonly number[], timeoutMs: number): Promise<DrawnPages>;
+  draw(
+    pages: readonly number[],
+    timeoutMs: number,
+    letters?: SvgLetters,
+  ): Promise<DrawnPages>;
+  /**
+   * Which of these pages show nothing. `original` is the PDF before anything
+   * was changed in it, drawn as a picture: an empty SVG says what our steps
+   * left, not what the page has. A page that cannot be judged is not in it.
+   */
+  blank(
+    original: Uint8Array,
+    pages: readonly number[],
+    timeoutMs: number,
+  ): Promise<number[]>;
   close(): Promise<void>;
 }
 export type OpenSvgSource = (
@@ -209,6 +224,33 @@ async function packed(
   };
 }
 
+/**
+ * How the letters of these pages were painted, from a second drawing of them as
+ * shapes; "unknown" where that did not come, null where nobody has to ask.
+ */
+async function paintsOfLetters(
+  source: SvgSource,
+  asked: boolean,
+  pages: readonly number[],
+  timeoutMs: number,
+): Promise<(LetterPaints | "unknown" | null)[]> {
+  if (!asked) return pages.map(() => null);
+  const drawn =
+    pages.length > 0 && timeoutMs > 0
+      ? (await source.draw(pages, timeoutMs, "shapes")).pages
+      : [];
+  return pages.map((_, index) => {
+    const shapes = drawn[index];
+    if (!shapes) return "unknown";
+    try {
+      return new LetterPaints(shapes);
+    } catch (error) {
+      if (error instanceof PageRefusedError) return "unknown";
+      throw error;
+    }
+  });
+}
+
 export async function runPdfToSvg(
   input: Uint8Array,
   deps: PdfToSvgDeps,
@@ -244,14 +286,21 @@ export async function runPdfToSvg(
     // One past the most a result lists, so its sentence can say "and more".
     notReached: chosen.slice(limits.pages).slice(0, MAX_LEFT_OUT_LISTED),
   };
-  const files: { page: number; svg: string }[] = [];
+  let files: { page: number; svg: string }[] = [];
   const pictureOnly: number[] = [];
-  const empty: number[] = [];
+  let empty: number[] = [];
+  const compare: number[] = [];
   let printColours: PdfToSvgResultMeta["printColours"];
   let room = limits.jobBytes;
   let queue = chosen.slice(0, limits.pages);
 
-  const take = (page: number, raw: string | null, last: number) => {
+  const take = (
+    page: number,
+    raw: string | null,
+    last: number,
+    tilesCut: boolean,
+    letters: LetterPaints | "unknown" | null,
+  ) => {
     if (raw === null) return void leftOut.tooLarge.push(page);
     const from = now();
     // Drawn, but the job has no time or room left to write it anew.
@@ -263,6 +312,7 @@ export async function runPdfToSvg(
         raw,
         limits.pageBytes,
         () => now() > Math.min(own, last),
+        letters === "unknown" ? null : letters,
       );
     } catch (error) {
       if (!(error instanceof PageRefusedError)) throw error;
@@ -278,6 +328,8 @@ export async function runPdfToSvg(
     room -= made.svg.length;
     if (room < 0) return void leftOut.notReached.push(page);
     files.push({ page, svg: made.svg });
+    const unasked = letters === "unknown" && made.svg.includes("<text ");
+    if ((made.patterned && !tilesCut) || unasked) compare.push(page);
     if (made.shapes === 0) (made.pictures > 0 ? pictureOnly : empty).push(page);
   };
 
@@ -285,7 +337,7 @@ export async function runPdfToSvg(
     throwIfAttemptAborted(signal);
     const end = now() + limits.drawMs;
     // First the colours, on the PDF as it came: Ghostscript drops a picture
-    // that has the filter `withPlainPictures` gives it.
+    // that has the filter `readyForMutool` gives it.
     const screen = await inScreenColours(
       pdf,
       queue,
@@ -295,12 +347,8 @@ export async function runPdfToSvg(
     );
     printColours = screen.printColours;
     throwIfAttemptAborted(signal);
-    const source = await deps.open(
-      await withPlainPictures(screen.pdf),
-      request.letters,
-      limits,
-      signal,
-    );
+    const ready = await readyForMutool(screen.pdf);
+    const source = await deps.open(ready.pdf, request.letters, limits, signal);
     try {
       while (queue.length > 0) {
         const left = end - now();
@@ -311,8 +359,21 @@ export async function runPdfToSvg(
         const asked = queue.slice(0, limits.pagesPerRun);
         const drawn = await source.draw(asked, Math.min(left, limits.runMs));
         throwIfAttemptAborted(signal);
+        const letters = await paintsOfLetters(
+          source,
+          request.letters === "text" && screen.outlines,
+          asked.slice(0, drawn.pages.length),
+          Math.min(end - now(), limits.runMs),
+        );
+        throwIfAttemptAborted(signal);
         drawn.pages.forEach((raw, index) =>
-          take(asked[index]!, raw, end + limits.cleanMs),
+          take(
+            asked[index]!,
+            raw,
+            end + limits.cleanMs,
+            ready.tilesCut,
+            letters[index]!,
+          ),
         );
         queue = queue.slice(drawn.pages.length);
         if (drawn.end === "done") {
@@ -328,6 +389,16 @@ export async function runPdfToSvg(
             leftOut.notReached.push(page);
           else leftOut.tooLarge.push(page);
         }
+      }
+      if (empty.length > 0) {
+        const most = Math.min(end + limits.cleanMs - now(), limits.runMs);
+        const blank = await source.blank(pdf, empty, most);
+        throwIfAttemptAborted(signal);
+        // Something is on the page and nothing of it came.
+        const lost = empty.filter((page) => !blank.includes(page));
+        leftOut.unreadable.push(...lost);
+        files = files.filter(({ page }) => !lost.includes(page));
+        empty = blank;
       }
     } finally {
       // A folder that stays must not cost the visitor the finished pages.
@@ -364,6 +435,7 @@ export async function runPdfToSvg(
       made: files.map((file) => file.page),
       pictureOnly,
       ...(empty.length > 0 ? { empty } : {}),
+      ...(compare.length > 0 ? { compare } : {}),
       leftOut,
       ...(printColours ? { printColours } : {}),
     },

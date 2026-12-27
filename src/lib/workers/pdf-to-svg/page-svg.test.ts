@@ -16,6 +16,9 @@ import {
   WRITTEN_ELEMENTS,
 } from "./page-svg";
 import { FOUR_INKS_JPEG, QUARTER_TURN_JPEG } from "./proof-pictures";
+import { mutoolTiles } from "@/tests/mutool-tile";
+import { LetterPaints } from "./letter-outlines";
+import { PROOF_TILES, tilesProblem } from "./proof-tiles";
 import { MAX_DEPTH, PageRefusedError, readPageSvg } from "./scan";
 
 const DIR = path.join(process.cwd(), "src/tests/fixtures/pdf-to-svg");
@@ -605,6 +608,140 @@ describe("what a cutter or a design program gets", () => {
     );
     // CONTROL: a line stays as it is.
     expect(line("")).toContain('<tspan x="40" y="-62.4 -42.4">縦書</tspan>');
+  });
+});
+
+describe("a repeating pattern", () => {
+  const bytes = (svg: string) => new TextEncoder().encode(svg);
+  const raw = mutoolTiles(PROOF_TILES, { inForms: true });
+
+  it("has every part of its tile, and nothing from outside its box", () => {
+    const made = cleanPageSvg(raw, LIMIT);
+    expect(tilesProblem(bytes(made.svg))).toBeNull();
+    expect(unsafe(made.svg)).toEqual([]);
+    expect([made.patterned, made.shapes]).toEqual([true, 2]);
+    expect(cleanPageSvg(page(""), LIMIT).patterned).toBe(false);
+  });
+
+  it("CONTROL: the judge sees what mutool leaves out and lays wrongly", () => {
+    const said = (svg: string) => tilesProblem(bytes(svg));
+    const good = clean(raw);
+    // A box less, one in another place, one too many.
+    const [box] = /<path d="M10 10h10v10h-10z" fill="#ff0000"\/>\n/.exec(good)!;
+    expect(said(good.replace(box, ""))).toMatch(/^pattern 1 is none at 10.5/);
+    expect(said(good.replace("M2 12h5", "M2 11h5"))).toMatch(/^pattern 2/);
+    // Without the form nothing says where the tile's box was.
+    expect(said(clean(mutoolTiles(PROOF_TILES, { inForms: false })))).toMatch(
+      /is #00ff00 at .* and not none$/,
+    );
+  });
+
+  it("that mutool lays nowhere paints nothing, and costs no page", () => {
+    const empty = raw.replace(/<use [^>]*>\n?/g, "");
+    expect(empty).not.toContain("<use");
+    expect(clean(empty).match(/<pattern [^>]*>\n<\/pattern>/g)).toHaveLength(2);
+  });
+
+  // A tile whose box is far larger than its step reaches into the cell from
+  // very many places: such a page is refused and not written.
+  it("is not laid more often than a page has room for", () => {
+    const [first] = PROOF_TILES;
+    // Its own few copies, and in the drawing and the clip a million more.
+    const wide = mutoolTiles([first!], { inForms: true }).replaceAll(
+      "M-10 -10H",
+      "M-1000000 -1000000V1000000H1000000V-1000000H",
+    );
+    expect(wide.split("1000000V1000000H")).toHaveLength(3);
+    expect(why(wide)).toBe("too_large");
+  });
+});
+
+describe("letters as text with an outline", () => {
+  const letter = (text: string, fill: string, x: string) =>
+    `<text fill="${fill}" xml:space="preserve" transform="matrix(2 0 0 2 0 0)" font-size="10" font-family="A"><tspan y="40" x="${x}">${text}</tspan></text>`;
+  const glyph = (x: number, paint: string) =>
+    `<use data-text="x" xlink:href="#f" transform="matrix(20,0,0,-20,${x},80)" ${paint}/>`;
+  const line = (colour: string) =>
+    `stroke-width=".1" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke="${colour}"`;
+  const made = (text: string, shapes: string) =>
+    cleanPageSvg(
+      page(text),
+      LIMIT,
+      undefined,
+      new LetterPaints(
+        page(`<defs><path id="f" d="M0 0H1V1Z"/></defs>${shapes}`),
+      ),
+    )
+      .svg.match(/<text[^>]*>/g)!
+      .map((tag) => / font-size.*/.exec(tag)![0]);
+
+  // mutool writes the word twice, filled both times: until 2026-12-27 a yellow
+  // word with a red edge came out red.
+  it("are one text with a fill and a line", () => {
+    const both = ["fill", "line"].map((kind) =>
+      [20, 40]
+        .map((x) =>
+          glyph(x, kind === "fill" ? 'fill="#ffff00"' : line("#ff0000")),
+        )
+        .join(""),
+    );
+    // The second letter has no outline of its own, as a space has not.
+    expect(
+      made(
+        letter("A B", "#ffff00", "10 15 20") +
+          letter("A B", "#ff0000", "10 15 20"),
+        both.join(""),
+      ),
+    ).toEqual([
+      ' font-size="10" fill="#ffff00" stroke="#ff0000" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">',
+    ]);
+  });
+
+  it("have no fill when they are only a line", () => {
+    expect(
+      made(letter("A", "#ff0000", "10"), glyph(20, line("#ff0000"))),
+    ).toEqual([
+      ' font-size="10" fill="none" stroke="#ff0000" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">',
+    ]);
+  });
+
+  it("are found where the two drawings round a place differently", () => {
+    expect(
+      made(letter("A", "#ff0000", "10.01"), glyph(19.98, line("#ff0000"))),
+    ).toEqual([expect.stringContaining('fill="none" stroke="#ff0000"')]);
+  });
+
+  it("CONTROL: only the same letters, once, are one text", () => {
+    const twoLines = [glyph(20, line("#ff0000")), glyph(20, line("#0000ff"))];
+    expect(
+      made(
+        letter("A", "#ff0000", "10") + letter("A", "#0000ff", "10"),
+        twoLines.join(""),
+      ),
+    ).toHaveLength(2);
+    expect(
+      made(
+        letter("A", "#ffff00", "10") +
+          letter("A", "#0000ff", "10").replace('"A"', '"B"'),
+        glyph(20, 'fill="#ffff00"') + twoLines[1],
+      ),
+    ).toHaveLength(2);
+  });
+
+  it("CONTROL: a word written over another stays filled", () => {
+    const filled = (colour: string) => glyph(20, `fill="${colour}"`);
+    expect(
+      made(
+        letter("A", "#ffff00", "10") +
+          letter("A", "#ff0000", "10") +
+          letter("B", "#0000ff", "30"),
+        filled("#ffff00") + filled("#ff0000") + glyph(60, line("#0000ff")),
+      ),
+    ).toEqual([
+      ' font-size="10" fill="#ffff00">',
+      ' font-size="10" fill="#ff0000">',
+      ' font-size="10" fill="none" stroke="#0000ff" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">',
+    ]);
   });
 });
 
