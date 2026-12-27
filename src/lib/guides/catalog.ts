@@ -1482,7 +1482,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-17",
-    updated: "2026-12-26",
+    updated: "2026-12-27",
   },
   {
     slug: "how-to-convert-jpg-to-pdf",
@@ -1844,7 +1844,7 @@ export const guides: Guide[] = [
         id: "changing-existing-text",
         heading: "Changing the text that is already there",
         body: [
-          `To fix a line or a paragraph, use Edit text. To rework the whole document, convert the file with ${nameOf("pdf-to-word")}: it exports the PDF's selectable text as an editable Word document, in reading order, each word keeping its bold, italics, size and colour where our reader matches it, with each picture between the paragraphs. A table whose cells have drawn borders on all sides comes through as a Word table with its lines and cell colours; other drawn lines, other shading and columns side by side are not recreated. Words are set in standard Office fonts, and of the tables without such borders only one with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look. The letters of a table too wide for the Word page can come out smaller.`,
+          `To fix a line or a paragraph, use Edit text. To rework the whole document, convert the file with ${nameOf("pdf-to-word")}: it exports the PDF's selectable text as an editable Word document, in reading order, each word keeping its bold, italics, size and colour where our reader matches it, with each picture between the paragraphs. A table whose cells have drawn borders on all sides comes through as a Word table with its lines and cell colours; other drawn lines, most other shading and columns side by side are not recreated. Words are set in standard Office fonts, and of the tables without such borders only one with at least three rows and a column of figures, or at least three rows and three columns of short entries such as names, places and roles, comes through as a Word table (a cell in it that wraps onto further lines may stay in its row or come through as a row or a line of its own, and in the table's first column the wrap ends the table), so it suits documents where the words matter more than the look. The letters of a table too wide for the Word page can come out smaller.`,
         ],
       },
       {
@@ -1891,7 +1891,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-27",
-    updated: "2026-12-26",
+    updated: "2026-12-27",
   },
   {
     slug: "how-to-create-a-fillable-pdf-form",

@@ -4009,7 +4009,7 @@ describe("PDF to Word: the table sentences hold of the engine", () => {
     "Words keep their bold, italics, size and colour where our reader matches them, and a table whose cells each fit on one line, with a column of figures or at least three rows and three columns of short entries, comes through as a Word table, with smaller letters if it is too wide for the Word page.",
     "A table comes through as a Word table when each of its cells fits on one line and it has either at least three rows and a column of figures such as amounts, quantities or dates, or at least three rows and three columns of short entries of up to three words each, such as a staff list of names, cities and roles, whose last column may also hold a short description of up to twelve words: each value stays in the column it sits under, an empty cell stays empty, and the words keep their formatting.",
     "Where one heading spans two columns, the values under it can share a cell, separated by a tab.",
-    "The table gets thin grey borders and no shading.",
+    "The table gets thin grey borders, and no shading except behind words that could not be read on white paper without it.",
     "A table we are less sure of comes through one row per paragraph with its cells separated by tabs instead: one with no column of figures that has fewer than three rows or three columns, an entry of more than three words (twelve in its last column, for a language written with capital letters), a figure in its first row when it has only three rows, a gap in its first column or a first column of list numbers or bullets, one with a column of sentences beside it, one whose heading does not sit over its values, one of more than 63 columns (Word's limit) or more than 10,000 cells, the tables of a page past its first 20,000 cells (empty ones counted), and every table of a document that would otherwise be too large to deliver, which the note beside the download then says.",
     // Plainer since the 2026-11-29 review (pdf-to-word#2 nit); the line
     // above shipped until then and is kept, still honest.
@@ -4692,17 +4692,17 @@ describe("PDF to Word: tables with drawn borders", () => {
     "A table whose cells have drawn borders on all sides comes through as a Word table with its merged cells, line colours, column widths and cell colours.",
     "A page or chart drawn like such a grid can come through as one too.",
     "Apart from the borders of a table that has them on all sides of its cells, drawings made of lines and shapes are not carried across.",
-    "Apart from the lines and cell colours of a table with drawn borders, drawings made of lines and shapes elsewhere on the page, and shading, are not carried over.",
+    "Apart from the lines and cell colours of a table with drawn borders, drawings made of lines and shapes elsewhere on the page are not carried over, and shading only behind words that could not be read on white paper without it.",
     "So does a table whose cells have drawn borders on all sides, with those borders and the colours of its cells.",
-    "Link targets stay behind, and so do shading and drawings made of lines and shapes that are no part of such a table.",
+    "Link targets stay behind, and so do shading and drawings made of lines and shapes that are no part of such a table, but a colour behind words that could not be read on white paper without it, such as white words on a dark band, comes with them.",
     "Its lines come through as single lines, dashed and double ones too, and a cell with more than one colour behind it gets none.",
     "One that goes on over a page comes through as one table per page.",
     "Two that stand side by side come one under the other.",
     "Pictures in its cells follow the table, and a table inside a cell comes through as text in that cell.",
     "In a document that would otherwise be too large to deliver, its lines become thin and grey first, and then it is treated like the other tables below.",
-    "The rules below are for the other tables, which are found by where their words stand: those with lines in one direction only or none, those whose lines are too pale to see on white paper, those of one row or one column, a grid with hardly anything written in it or with bars or drawings across its cells, and a table on a scan, whose lines are part of the picture.",
-    "The table gets thin grey borders and no shading.",
-    "A table whose cells have drawn borders on all sides comes through as a Word table with its lines and cell colours; other drawn lines, other shading and columns side by side are not recreated.",
+    "The rules below are for the other tables, which are found by where their words stand: those with lines in one direction only or none, those whose lines are too pale to see on white paper, unless they part dark cells with white words in them, those of one row or one column, a grid with hardly anything written in it or with bars or drawings across its cells, and a table on a scan, whose lines are part of the picture.",
+    "The table gets thin grey borders, and no shading except behind words that could not be read on white paper without it.",
+    "A table whose cells have drawn borders on all sides comes through as a Word table with its lines and cell colours; other drawn lines, most other shading and columns side by side are not recreated.",
   ];
   const hit = (shapes: Record<string, RegExp>, t: string) =>
     Object.values(shapes).some((re) => re.test(t));
@@ -4912,6 +4912,76 @@ describe("PDF to Word: tables with drawn borders", () => {
       tablesIn(await blocksOf(await page(`${dots.join("\n")}\n0 g\n${grid}`))),
     ).toHaveLength(1);
   }, 120_000);
+});
+
+/**
+ * Since later on 2026-12-27 a word in a colour that cannot be seen on white
+ * paper brings what it stood on, or is written in a colour that is seen
+ * (`docx-shades.ts`). Until then every surface said that shading stays behind,
+ * with a table's cells as its one exception: kept below, DENIALS now.
+ */
+describe("PDF to Word: the colour behind words that white paper would hide", () => {
+  const DENIES: Record<string, RegExp> = {
+    "shading stays behind, but for a table's":
+      /^(?!.*\bwhite paper\b).*\bso do shading\b/i,
+    "no table found by its words has any": /\band no shading(?! except\b)/i,
+    "shading is not carried": /\band shading, are not carried over\b/i,
+    "no other shading": /\bdrawn lines, other shading\b/i,
+  };
+  const CLAIMS = /\bwords that could not be read on white paper without it\b/i;
+  const SHIPPED = [
+    "Link targets stay behind, and so do shading and drawings made of lines and shapes that are no part of such a table.",
+    "The table gets thin grey borders and no shading.",
+    "Apart from the lines and cell colours of a table with drawn borders, drawings made of lines and shapes elsewhere on the page, and shading, are not carried over.",
+    "A table whose cells have drawn borders on all sides comes through as a Word table with its lines and cell colours; other drawn lines, other shading and columns side by side are not recreated.",
+  ];
+  const HONEST = [
+    "Link targets stay behind, and so do shading and drawings made of lines and shapes that are no part of such a table, but a colour behind words that could not be read on white paper without it, such as white words on a dark band, comes with them.",
+    "Where such words have no one colour behind them, as on a photo or a gradient, or stand on a page that is dark all over, they are written in a colour that can be read, and so are words that are white on white in the PDF.",
+    "The table gets thin grey borders, and no shading except behind words that could not be read on white paper without it.",
+    "Apart from the lines and cell colours of a table with drawn borders, drawings made of lines and shapes elsewhere on the page are not carried over, and shading only behind words that could not be read on white paper without it.",
+  ];
+  const denies = (t: string) => Object.values(DENIES).some((re) => re.test(t));
+
+  it("both ways: every shape catches a sentence, every sentence is caught, and the honest ones pass", () => {
+    for (const [name, re] of Object.entries(DENIES))
+      expect(
+        SHIPPED.some((c) => re.test(c)),
+        `${name} catches nothing`,
+      ).toBe(true);
+    expect(SHIPPED.filter((c) => !denies(c))).toEqual([]);
+    expect(HONEST.filter(denies)).toEqual([]);
+    expect(SHIPPED.filter((c) => CLAIMS.test(c))).toEqual([]);
+  });
+
+  it("the page says it exactly when the engine does it", async () => {
+    const { drawnPdf, words } = await import("@/tests/drawn-page");
+    const { unseenWords, wordsOnGrounds } = await import("@/tests/docx-unseen");
+    const run = await runPdfOfficeExport(
+      PDF_TO_WORD_TOOL,
+      await drawnPdf({
+        content: `0 .2 .4 rg 60 600 480 60 re f 1 g ${words(72, 620, "White words on a dark band")} ${words(72, 500, "White on white")}`,
+      }),
+      { extractFlow: flowStandIn, scanPages: scanPdfPages },
+    );
+    if (!run.ok) throw new Error(run.message);
+    const file = await readDocxStructure(run.output);
+    const holds =
+      unseenWords(file).length === 0 &&
+      wordsOnGrounds(file).some((w) => w.ground === "003366");
+    const sentences: string[] = [];
+    for (const container of await containersFor(PDF_TO_WORD_TOOL))
+      for (const { sentence } of attributedTo(container, PDF_TO_WORD_TOOL))
+        sentences.push(sentence);
+    expect(sentences.length).toBeGreaterThan(50);
+    expect(sentences.some((s) => CLAIMS.test(s))).toBe(holds);
+    expect(sentences.some(denies)).toBe(!holds);
+    for (const honest of HONEST)
+      expect(
+        sentences.some((s) => s.includes(honest)),
+        `not served: ${honest}`,
+      ).toBe(true);
+  }, 60_000);
 });
 
 /**
