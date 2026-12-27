@@ -435,15 +435,20 @@ describe("runSvgImageProof", () => {
     expect(bad[0]).toMatch(/upside down/);
   });
 
-  it("names a column that stands beside its place, or is a line", async () => {
-    const said = async (from: string, to: string) =>
-      (await failed(played({ column: COLUMN.replace(from, to) }))).join();
-    expect(await said('x="90"', 'x="80"')).toMatch(
+  it.each([
+    [
+      "that stands beside its place",
+      'x="90"',
+      'x="80"',
       /^FAIL letters in a column.*letter 1 stands at 90\.0 20\.0, not 100 20$/,
-    );
-    expect(await said("-62.4", "-60")).toMatch(/letter 6 stands at 100\.0 122/);
-    expect(await said(' writing-mode="tb"', "")).toMatch(/are in a line$/);
-    expect(await said("&#x0424;", "&#x0425;")).toMatch(/the letters changed$/);
+    ],
+    ["with a letter too high", "-62.4", "-60", /letter 6 stands at 100\.0 122/],
+    ["that is a line", ' writing-mode="tb"', "", /are in a line$/],
+    ["with another letter", "&#x0424;", "&#x0425;", /the letters changed$/],
+  ])("names a column %s", async (_, from, to, said) => {
+    const column = COLUMN.replace(from, to);
+    expect(column).not.toBe(COLUMN);
+    expect((await failed(played({ column }))).join()).toMatch(said);
   });
 
   it("names a page that is not turned", async () => {
@@ -458,30 +463,37 @@ describe("runSvgImageProof", () => {
     ).toHaveLength(25);
   });
 
-  it("names a tile that is not cut, a lost outline and a page wrongly called blank", async () => {
-    for (const [fault, value, said] of [
-      ["tilesAsTheyWere", true, /^FAIL a repeating pattern .* is #00ff00 at /],
-      // The bare numbers of the first drawing: right on a page of its own size.
-      [
-        "noOther",
-        "shapes",
-        /^FAIL letters as text keep .*page 1 has .* Edge: #ffff00 -, Edge: #ff/,
-      ],
-      [
-        "noOther",
-        "text",
-        /^FAIL letters as shapes keep .*page 1 has .* none #ff00ff 1,/,
-      ],
-      [
-        "blind",
-        true,
-        /^FAIL a page of which nothing came is not called blank: no/,
-      ],
-    ] as const) {
-      const bad = await failed(played({ [fault]: value }));
-      expect(bad).toHaveLength(1);
-      expect(bad[0]).toMatch(said);
-    }
+  // One run of the whole proof in each test: together they came near the time
+  // a test may take on a slow machine.
+  it.each([
+    [
+      "a tile that is not cut",
+      { tilesAsTheyWere: true },
+      /^FAIL a repeating pattern .* is #00ff00 at /,
+    ],
+    // The bare numbers of the first drawing: right on a page of its own size.
+    [
+      "a lost outline of letters as text",
+      { noOther: "shapes" },
+      /^FAIL letters as text keep .*page 1 has .* Edge: #ffff00 -, Edge: #ff/,
+    ],
+    [
+      "a lost outline of letters as shapes",
+      { noOther: "text" },
+      /^FAIL letters as shapes keep .*page 1 has .* none #ff00ff 1,/,
+    ],
+    [
+      "a page called blank of which nothing came",
+      { blind: true },
+      /^FAIL a page of which nothing came is not called blank: no/,
+    ],
+  ] as const)("names %s", async (_, fault, said) => {
+    const bad = await failed(played(fault));
+    expect(bad).toHaveLength(1);
+    expect(bad[0]).toMatch(said);
+  });
+
+  it("names a blank page that is not called blank", async () => {
     const never = played();
     const bad = await failed({
       ...never,
@@ -555,29 +567,40 @@ describe("runSvgImageProof", () => {
     );
   });
 
-  it("names what a page in print colours lost on its way", async () => {
-    const said = async (faults: PrintFaults) =>
-      (await failed(played(faults))).join();
-    expect(await said({ layerShown: true })).toMatch(/layer that is off/);
-    expect(await said({ otherFont: true })).toMatch(
+  it.each<[string, PrintFaults, RegExp]>([
+    ["its hidden layer", { layerShown: true }, /layer that is off/],
+    [
+      "its font",
+      { otherFont: true },
       /font is .*Nimbus Sans.*, not .*Noto Sans/,
-    );
-    expect(await said({ noField: true })).toMatch(/what the field says/);
-  });
+    ],
+    ["its field", { noField: true }, /what the field says/],
+  ])(
+    "names a page in print colours that lost %s on its way",
+    async (_, faults, said) => {
+      expect((await failed(played(faults))).join()).toMatch(said);
+    },
+  );
 
-  it("names a word Ghostscript spoiled, and a control that spoils none", async () => {
+  it("names a word Ghostscript spoiled", async () => {
     const spoiled = await failed(played(), { daemon: bare });
     expect(spoiled).toHaveLength(1);
     expect(spoiled[0]).toMatch(
       /^FAIL the same pages in print colours.*: .+ is lost on page 1$/,
     );
-    // A run that did not take the way through Ghostscript proves nothing.
+  });
+
+  it("names a run that did not take the way through Ghostscript", async () => {
+    // It proves nothing about that way.
     const around = await failed(played(), {
       daemon: { ...played(), toScreenColours: undefined },
     });
     expect(around).toHaveLength(2);
     expect(around[0]).toMatch(/page 1 has no cyan box$/);
     expect(around[1]).toMatch(/pages 1,2,3 were made, none named$/);
+  });
+
+  it("names a control that spoils no word", async () => {
     const whole = await failed(played(), { withoutLetters: played() });
     expect(whole).toHaveLength(1);
     expect(whole[0]).toMatch(
@@ -585,13 +608,16 @@ describe("runSvgImageProof", () => {
     );
   });
 
-  it("names a page that came without its picture, and a control that lost none", async () => {
+  it("names a page that came without its picture", async () => {
     // As it is when the look at the pages is not there.
     const blind = await failed(played(), { daemon: unseen });
     expect(blind).toHaveLength(1);
     expect(blind[0]).toMatch(
       /^FAIL a page whose picture .* pages 1,2,3 were made, none named$/,
     );
+  });
+
+  it("names a control that lost no picture", async () => {
     const seen = await failed(played(), { withoutPictures: played() });
     expect(seen).toHaveLength(1);
     expect(seen[0]).toMatch(/^FAIL control: without that look .* not all$/);
