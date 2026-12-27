@@ -85,6 +85,7 @@ import {
   type OpReplacement,
   type PdfValue,
 } from "@/lib/pdf/editor/content-stream";
+import { nameOf } from "@/lib/pdf/pdf-names";
 
 /** Text render mode 3: neither fill nor stroke nor clip — invisible text. */
 export const INVISIBLE_TEXT_MODE = 3;
@@ -450,7 +451,7 @@ async function rewrite(
     (resources: PDFDict | undefined, depth: number, path: Set<string>) =>
     (name: string, mode: number): DoOutcome => {
       const xobjects = resources?.lookupMaybe(PDFName.of("XObject"), PDFDict);
-      const ref = xobjects?.get(PDFName.of(name));
+      const ref = xobjects?.get(nameOf({ PDFName }, name));
       if (!xobjects || !(ref instanceof PDFRef)) return KEEP_PAINTS;
       const stream = doc.context.lookup(ref);
       if (!(stream instanceof PDFRawStream)) return KEEP_PAINTS;

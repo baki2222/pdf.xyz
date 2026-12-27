@@ -12,6 +12,7 @@
  * Pure: no pdf-lib, no DOM. A leaf so the CMap parser and the interpreter
  * share it.
  */
+import { nameText } from "../pdf-names";
 
 export type PdfValue =
   number | boolean | null | PdfName | PdfString | PdfValue[] | PdfDictValue;
@@ -121,20 +122,8 @@ class Lexer {
     }
     if (c === 47) {
       this.pos++;
-      let name = "";
-      while (isRegular(b[this.pos])) {
-        const ch = b[this.pos]!;
-        if (ch === 35 && this.pos + 2 < b.length) {
-          const code = parseInt(latin1(b, this.pos + 1, this.pos + 3), 16);
-          if (!Number.isNaN(code)) {
-            name += String.fromCharCode(code);
-            this.pos += 3;
-            continue;
-          }
-        }
-        name += String.fromCharCode(ch);
-        this.pos++;
-      }
+      while (isRegular(b[this.pos])) this.pos++;
+      const name = nameText(latin1(b, start + 1, this.pos));
       return {
         kind: "value",
         value: { t: "name", v: name },

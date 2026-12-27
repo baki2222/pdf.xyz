@@ -1,5 +1,6 @@
 import type { PDFObject, PDFPage, PDFRawStream } from "pdf-lib";
 import type { PdfLibModule } from "./pdf-lib";
+import { nameText } from "./pdf-names";
 
 /**
  * Isolate a page's ORIGINAL content from whatever an engine draws after it
@@ -387,7 +388,7 @@ function readValue(lx: Lexer, b: Uint8Array, depth = 0): InlineValue {
     const v = Number(latin1(b, lx.start, lx.pos, 32));
     return Number.isFinite(v) ? v : null;
   }
-  if (kind === "name") return latin1(b, lx.start, lx.pos, 64);
+  if (kind === "name") return nameText(latin1(b, lx.start, lx.pos, 64));
   if (kind !== "cmd") return null;
   if (lx.cmd === "true" || lx.cmd === "false") return lx.cmd === "true";
   if (depth < 8 && (lx.cmd === "[" || lx.cmd === "<<")) {
@@ -630,7 +631,7 @@ function meteredScan(b: Uint8Array, meter: Meter): ContentBalance | "budget" {
           uncertain = true; // pdf.js: "Dictionary key must be a name object"
           continue;
         }
-        dict.set(latin1(b, lx.start, lx.pos, 32), readValue(lx, b));
+        dict.set(nameText(latin1(b, lx.start, lx.pos, 64)), readValue(lx, b));
       }
       if (idEnd < 0) break;
       const image = skipInlineImage(b, idEnd, dict, search, meter);

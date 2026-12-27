@@ -91,6 +91,7 @@ import {
   type PDFDocument,
   type PDFObject,
 } from "pdf-lib";
+import { nameOf, nameText } from "@/lib/pdf/pdf-names";
 import { standardDecryptor, type StreamDecryptor } from "./standard-security";
 
 /* ------------------------------------------------------------------ *
@@ -297,8 +298,12 @@ const DELIM = new Set([
   0x28, 0x29, 0x3c, 0x3e, 0x5b, 0x5d, 0x7b, 0x7d, 0x2f, 0x25,
 ]);
 
+/** A name by what it says. */
 class Name {
-  constructor(readonly name: string) {}
+  readonly name: string;
+  constructor(written: string) {
+    this.name = nameText(written);
+  }
 }
 type Operand =
   number | Name | Operand[] | Map<string, Operand> | string | boolean | null;
@@ -766,7 +771,7 @@ function resourceEntry(
 ): { ref: PDFRef | null; obj: PDFObject | undefined } | null {
   const cat = lookupDict(doc, resources?.get(PDFName.of(category)));
   if (!cat) return null;
-  const raw = cat.get(PDFName.of(name));
+  const raw = cat.get(nameOf({ PDFName }, name));
   if (raw === undefined) return null;
   return {
     ref: raw instanceof PDFRef ? raw : null,
@@ -781,7 +786,7 @@ function colourComponents(
 ): number {
   const v = cs instanceof PDFRef ? doc.context.lookup(cs) : cs;
   if (v instanceof PDFName) {
-    const name = v.asString().slice(1);
+    const name = v.decodeText();
     const known = componentsOfName(name, null);
     if (known !== null) return known;
     const named = resourceEntry(doc, resources, "ColorSpace", name);
@@ -789,7 +794,7 @@ function colourComponents(
   }
   if (v instanceof PDFArray) {
     const head = v.lookup(0);
-    const name = head instanceof PDFName ? head.asString().slice(1) : "";
+    const name = head instanceof PDFName ? head.decodeText() : "";
     if (name === "ICCBased") {
       const icc = v.lookup(1);
       const dict = icc instanceof PDFRawStream ? icc.dict : null;

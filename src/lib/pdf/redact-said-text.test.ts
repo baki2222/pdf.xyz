@@ -84,28 +84,37 @@ describe("what marked content says about removed letters", () => {
     expect(says(all, "Hill")).toBe(false);
   });
 
-  it("in a list the page names, which other text may have as well", async () => {
-    const page = (tail: string) =>
-      redactPage(`/Span /L BDC ${at(30, "Hill")} EMC ${tail}`, {
-        resources: (doc) => ({
-          Properties: {
-            L: ref(doc, {
-              ActualText: PDFHexString.fromText("Hi-ll"),
-              MCID: 3,
-            }),
-            M: ref(doc, { ActualText: PDFHexString.fromText("other") }),
-          },
-        }),
-      });
-    const alone = await remove(await page(`/Span /M BDC ${at(90, "end")} EMC`));
-    expect(says(alone.all, "Hi-ll")).toBe(false);
-    expect(says(alone.all, "other")).toBe(true);
-    expect(alone.all).toContain("/MCID 3");
-    const shared = await remove(
-      await page(`/Span /L BDC ${at(90, "end")} EMC`),
-    );
-    expect(says(shared.all, "Hi-ll")).toBe(true);
-  });
+  it.each([
+    ["L", "L"],
+    ["L#dd", "L#DD"],
+    ["L#23dd", "L#23dd"],
+  ])(
+    "in a list the page names /%s, which other text may have as well",
+    async (L, listed) => {
+      const page = (tail: string) =>
+        redactPage(`/Span /${L} BDC ${at(30, "Hill")} EMC ${tail}`, {
+          resources: (doc) => ({
+            Properties: {
+              [listed]: ref(doc, {
+                ActualText: PDFHexString.fromText("Hi-ll"),
+                MCID: 3,
+              }),
+              M: ref(doc, { ActualText: PDFHexString.fromText("other") }),
+            },
+          }),
+        });
+      const alone = await remove(
+        await page(`/Span /M BDC ${at(90, "end")} EMC`),
+      );
+      expect(says(alone.all, "Hi-ll")).toBe(false);
+      expect(says(alone.all, "other")).toBe(true);
+      expect(alone.all).toContain("/MCID 3");
+      const shared = await remove(
+        await page(`/Span /${L} BDC ${at(90, "end")} EMC`),
+      );
+      expect(says(shared.all, "Hi-ll")).toBe(true);
+    },
+  );
 
   it("in a form, and around a form", async () => {
     const bytes = await redactPage(
