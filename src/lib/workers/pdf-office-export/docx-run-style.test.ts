@@ -131,6 +131,19 @@ function page(
   };
 }
 
+/** The same page, put in reading order: each word says how it is drawn. */
+const inOrder = (p: PdfFlowTextPage): PdfFlowTextPage => ({
+  ...p,
+  pieces: p.pieces!.map((paragraph) =>
+    paragraph.map((cell) =>
+      cell.map((piece) => ({
+        ...piece,
+        drawn: { text: piece.text.trim(), box: piece.box, fromRight: true },
+      })),
+    ),
+  ),
+});
+
 const flat = (styles: (DocxRunStyle | null)[][][]) => styles.flat(2);
 
 describe("runStylesOf — the controls", () => {
@@ -251,6 +264,50 @@ describe("runStylesOf — the controls", () => {
     expect(
       flat(runStylesOf(p, uniform).styles).every((x) => x?.bold === true),
     ).toBe(true);
+  });
+
+  it("an English name and an amount on such a line take their own style too", () => {
+    const p = page([
+      ["شركة", 72, 110],
+      ["Google", 115, 150],
+      ["2027", 155, 185],
+      ["مرحبا", 190, 230],
+    ]);
+    const s = scanned([
+      line(72, 100, [
+        ["شركة ", 43],
+        ["Google", 35, { bold: true }],
+        [" 2027", 35, { color: "AA0000" }],
+        [" مرحبا", 45],
+      ]),
+    ]);
+    const plain = { halfPoints: 24, typeface: "Arial" };
+    expect(flat(runStylesOf(p, s).styles)).toEqual([
+      plain,
+      { ...plain, bold: true },
+      { ...plain, color: "AA0000" },
+      plain,
+    ]);
+  });
+
+  it("a word half bold on such a line is plain; a comma of the next run does not decide", () => {
+    const at = (words: [string, number, number][], runs: string[]) =>
+      flat(
+        runStylesOf(
+          inOrder(page(words)),
+          scanned([
+            line(72, 100, [
+              [runs[0]!, 20, { bold: true }],
+              [runs[1]!, 60],
+            ]),
+          ]),
+        ).styles,
+      );
+    // Both halves stand in the line's text, and each half is in one run.
+    const halves = at([["חוזה", 72, 112]], ["חו", "זה של"]);
+    expect(halves).toEqual([null]);
+    const comma = at([["יעל,", 72, 95]], ["יעל", ", חוזה"]);
+    expect(comma).toEqual([{ bold: true, halfPoints: 24, typeface: "Arial" }]);
   });
 
   it("a word whose size was only guessed takes that of the words beside it, on such a line", () => {
@@ -763,6 +820,127 @@ describe("runStylesOf — the typeface, decided inside the candidates that gave 
     expect(flat(runStylesOf(p, s).styles).map((x) => x?.typeface)).toEqual([
       "Times New Roman",
       "Arial",
+    ]);
+  });
+
+  it("a right-to-left word half in one typeface and half in another takes neither, wherever else its letters stand", () => {
+    const p = inOrder(
+      page([
+        ["חוזה", 72, 112],
+        ["של", 120, 140],
+      ]),
+    );
+    const s = scanned([
+      line(72, 100, [
+        ["חו", 20, TIMES],
+        ["זה של", 48],
+      ]),
+    ]);
+    expect(flat(runStylesOf(p, s).styles)).toEqual([
+      { halfPoints: 24 },
+      { halfPoints: 24, typeface: "Arial" },
+    ]);
+  });
+
+  it("a full stop in another typeface does not decide for the word before it", () => {
+    const p = inOrder(page([["חודש.", 72, 100]]));
+    const s = scanned([
+      line(72, 100, [
+        [".", 6],
+        ["חודש", 22, TIMES],
+      ]),
+    ]);
+    expect(flat(runStylesOf(p, s).styles)).toEqual([
+      { halfPoints: 24, typeface: "Times New Roman" },
+    ]);
+  });
+
+  it("a date drawn in parts, in a line of several styles, takes the style of its parts", () => {
+    const p = inOrder(page([["15/01/2027", 95, 125]]));
+    const s = scanned([
+      line(72, 100, [
+        ["مرحبا ", 23],
+        ["2027", 14, { bold: true }],
+        ["/01/", 9, { bold: true }],
+        ["15", 7, { bold: true }],
+      ]),
+    ]);
+    expect(flat(runStylesOf(p, s).styles)).toEqual([
+      { bold: true, halfPoints: 24, typeface: "Arial" },
+    ]);
+  });
+
+  it("of two sizes that were read, a guessed one takes that of the longer run", () => {
+    const p = page([["مرحبا", 72, 110]]);
+    const s = scanned([
+      line(72, 100, [
+        ["مرحبا ", 43, { bold: true, size: 5.4, ownUnits: true }],
+        ["بالعالم ", 45],
+        ["خ", 5, { size: 7 }],
+      ]),
+    ]);
+    expect(flat(runStylesOf(p, s).styles)[0]!.halfPoints).toBe(24);
+  });
+
+  it("white letters on a dark page are found run by run in such a line", () => {
+    const p = page([
+      ["مرحبا", 72, 110],
+      ["بالعالم", 115, 160],
+    ]);
+    const on = (x: number, dark: boolean) => ({
+      on: [
+        dark
+          ? { x, y: 106, color: "FFFFFF", page: "101010" }
+          : { x, y: 106, color: "FFFFFF" },
+      ],
+    });
+    const s = scanned([
+      line(72, 100, [
+        ["مرحبا ", 43, { color: "FFFFFF", bold: true, ...on(90, true) }],
+        ["بالعالم", 45, { color: "AA0000", ...on(140, false) }],
+      ]),
+    ]);
+    expect(flat(runStylesOf(p, s).styles).map((x) => x?.pale === true)).toEqual(
+      [true, false],
+    );
+  });
+
+  it("a turned right-to-left line asks each of its runs, up to a bound", () => {
+    const turned = (runs: number) =>
+      flat(
+        runStylesOf(
+          page([["مرحبا", 72, 110]]),
+          scanned([
+            line(
+              72,
+              100,
+              [
+                ["مرحبا ", 43, TIMES],
+                ...Array.from({ length: runs - 1 }, (): [string, number] => [
+                  "חוזה ",
+                  0,
+                ]),
+              ],
+              { rotation: 90 },
+            ),
+          ]),
+        ).styles,
+      )[0]?.typeface;
+    expect(turned(64)).toBe("Times New Roman");
+    expect(turned(65)).toBeUndefined();
+  });
+
+  it("a word with a vowel sign, drawn in parts, takes the typeface of its letters", () => {
+    const p = inOrder(page([["يُدفع", 95, 120]]));
+    // The sign alone is in no script, so the page reader's line of it is not
+    // one from the right.
+    const s = scanned([
+      line(72, 100, [["عفد مرحبا", 43, TIMES]]),
+      line(115, 98, [["ُ", 2, TIMES]]),
+      line(115, 100, [["ي", 5, TIMES]], { width: 12 }),
+    ]);
+    expect(flat(runStylesOf(p, s).styles)).toEqual([
+      { halfPoints: 24, typeface: "Times New Roman" },
     ]);
   });
 

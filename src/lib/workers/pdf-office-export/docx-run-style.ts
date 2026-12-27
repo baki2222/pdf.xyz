@@ -25,10 +25,10 @@
  *    whole, with the one style ALL its visible runs share, if they share one:
  *    its turned outline (four corners, not the upright box around them) and its
  *    text;
- *  - a right-to-left line of several styles is kept as one such line for each
- *    stretch of one style (since 2026-12-27). Until then it labelled nothing,
- *    so a bold word took the size and the typeface of all the words beside it.
- *    The offsets of its runs are where they are drawn, from the left.
+ *  - an upright right-to-left line keeps its runs too, each where it is drawn
+ *    (since 2026-12-27; their offsets count from the left). In a line of
+ *    several styles a word takes that of the runs under it, if they have one.
+ *    Until then such a line labelled nothing.
  *
  * Per word, a candidate is a run, in the word's bucket or the two beside
  * it, whose box holds the word's vertical centre, overlaps at least half the
@@ -80,8 +80,8 @@
  *    typeface, even when one part's text holds the same word elsewhere
  *    (review round 2: `includes` found "Hello" earlier in "Hello Hel");
  *  - a turned or unlocated line gives the family all its visible runs share,
- *    if they share one, and a right-to-left one that of the runs whose text
- *    holds the word;
+ *    if they share one, and an upright right-to-left one that of the runs
+ *    under the word: one half in Tahoma and half in Times names neither;
  *  - an invisible run (an OCR layer) and a symbol or dingbat face name none
  *    (poppler's Unicode set in Wingdings would draw the wrong glyphs);
  *  - a word with a letter the family does not have (`./typeface-letters`:
@@ -189,6 +189,8 @@ export const MIN_COVER = 0.5;
  * text held the same word earlier on the line).
  */
 export const PART_TOUCH_CHARS = 4;
+/** The most runs of a line that is not {@link LineBox.placed} asked one by one. */
+const MAX_UNPLACED_FACES = 64;
 /** A line within this many degrees of upright is matched word by word. */
 const UPRIGHT_DEG = 0.5;
 /** Below this opacity a colour is not what the reader sees. */
@@ -211,8 +213,11 @@ interface RunPart {
   own: string | null;
 }
 
-/** A run's text, as {@link drawsPiece} asks, and its two families. */
-type RunFace = Pick<RunPart, "box" | "text" | "drawn" | "typeface" | "own">;
+/** One visible run of a {@link LineBox}: what a {@link RunPart} is, and its style. */
+interface RunFace extends RunPart {
+  style: DocxRunStyle;
+  on: GroundSample[];
+}
 
 interface RunBox {
   box: Box;
@@ -232,13 +237,18 @@ interface LineBox {
   box: Box;
   /** The line's turned outline, its corners in order around it. */
   quad: readonly Point[];
-  /** The style every visible run shares (a line of several is not kept). */
-  style: DocxRunStyle;
+  /** The style every visible run shares; null: ask the runs under the word. */
+  style: DocxRunStyle | null;
   /** Its characters, {@link normalText}, and once asked {@link drawnLetters}. */
   text: string;
   drawn?: string;
-  /** The faces of its visible runs, a right-to-left line's one by one. */
+  /** Its visible runs, a right-to-left line's one by one. */
   faces: RunFace[];
+  /**
+   * An upright right-to-left line: each of `faces` has the box of its run, they
+   * are sorted by left edge, and this is the widest of them.
+   */
+  placed?: number;
   /** What it stands on, from the left; none on most pages. */
   on: GroundSample[];
 }
@@ -527,28 +537,18 @@ function withGround(
 }
 
 /**
- * A right-to-left line's stretches of one style, each a line of its own. A
- * run whose size the page reader could only guess (`ownUnits`) takes the size
- * of the longest run beside it that it did read; with none, no stretches.
+ * The visible runs of a right-to-left line in several styles, their sizes made
+ * sure: a run whose size the page reader could only guess (`ownUnits`) takes
+ * that of the longest run beside it that it did read. None, when it read none.
  */
-function stretchesOf(line: ScannedTextLine): ScannedTextLine[] {
-  const seen = line.runs.filter((r) => !r.invisible && r.text.trim());
-  const [longest] = seen
-    .filter((r) => !r.ownUnits)
-    .sort((a, b) => b.extent! - a.extent!);
+function sizedRuns(visible: readonly ScannedRun[]): ScannedRun[] {
+  let longest: ScannedRun | undefined;
+  for (const run of visible)
+    if (!run.ownUnits && !(longest && longest.extent! >= run.extent!))
+      longest = run;
   if (!longest) return [];
-  const out: { key: string; runs: ScannedRun[] }[] = [];
-  for (const each of seen) {
-    const run = each.ownUnits ? { ...each, size: longest.size } : each;
-    const key = styleKey(styleOfRun(run));
-    if (out.at(-1)?.key === key) out.at(-1)!.runs.push(run);
-    else out.push({ key, runs: [run] });
-  }
-  return out.map(({ runs }) => {
-    const from = Math.min(...runs.map((r) => r.offset!));
-    const to = Math.max(...runs.map((r) => r.offset! + r.extent!));
-    return { ...line, runs, x: line.x + from, width: to - from };
-  });
+  const { size } = longest;
+  return visible.map((run) => (run.ownUnits ? { ...run, size } : run));
 }
 
 /** The page's runs, indexed for matching (see the module docblock). */
@@ -556,10 +556,9 @@ function indexOf(scanned: ScannedPage, fromRight: boolean): PageIndex {
   const byBucket = new Map<number, RunBox[]>();
   const lines = new Map<number, LineBox[]>();
   const frame = scanned.mediaFrame;
-  const pending = [...scanned.items];
-  for (const item of pending) {
+  for (const item of scanned.items) {
     if (item.kind !== "text") continue;
-    const visible = item.runs.filter((r) => !r.invisible && r.text.trim());
+    let visible = item.runs.filter((r) => !r.invisible && r.text.trim());
     if (visible.length === 0) continue;
     const upright = Math.min(item.rotation, 360 - item.rotation) < UPRIGHT_DEG;
     const located = item.runs.every(
@@ -644,37 +643,57 @@ function indexOf(scanned: ScannedPage, fromRight: boolean): PageIndex {
       }
       continue;
     }
+    const placed = upright && located && rtl;
     const first = styleOfRun(visible[0]!);
     const key = styleKey(first);
-    if (!visible.every((r) => styleKey(styleOfRun(r)) === key)) {
+    const oneStyled = visible.every((r) => styleKey(styleOfRun(r)) === key);
+    if (!oneStyled) {
       // A line of several styles labels nothing as a whole.
-      if (upright && located && rtl) pending.push(...stretchesOf(item));
-      continue;
+      visible = placed ? sizedRuns(visible) : [];
+      if (visible.length === 0) continue;
     }
     const quad = turnedQuad(item, frame);
     const box = boxAround(quad);
     const text = normalText(visible.map((r) => r.text).join(""));
+    const on = samplesOf(visible, frame);
     const faces = visible.map((r): RunFace => ({
-      box,
+      box: placed
+        ? mapBox(frame, [
+            item.x + r.offset!,
+            item.y,
+            item.x + r.offset! + r.extent!,
+            item.y + item.height,
+          ])
+        : box,
       text: normalText(r.text),
       typeface: docxTypefaceOf(r, fromRight),
       own: otherScriptTypefaceOf(r),
+      style: oneStyled ? first : styleOfRun(r),
+      on: oneStyled ? on : samplesOf([r], frame),
     }));
-    const one = (["typeface", "own"] as const).every(
-      (kind) => new Set(faces.map((f) => f[kind])).size === 1,
-    );
+    const one =
+      !placed &&
+      (["typeface", "own"] as const).every(
+        (kind) => new Set(faces.map((f) => f[kind])).size === 1,
+      );
     const entry: LineBox = {
       box,
       quad,
-      style: first,
+      style: oneStyled ? first : null,
       text,
       faces: one
-        ? [{ ...faces[0]!, text }]
-        : rtl
+        ? [{ ...faces[0]!, box, text }]
+        : placed || (rtl && faces.length <= MAX_UNPLACED_FACES)
           ? faces
-          : [{ box, text, typeface: null, own: null }],
-      on: samplesOf(visible, frame),
+          : [{ ...faces[0]!, box, text, typeface: null, own: null }],
+      on,
     };
+    if (placed) {
+      entry.faces.sort((p, q) => p.box[0] - q.box[0]);
+      entry.placed = 0;
+      for (const f of entry.faces)
+        entry.placed = Math.max(entry.placed, f.box[2] - f.box[0]);
+    }
     const top = Math.floor(box[1] / BUCKET_PT);
     const bottom = Math.floor(box[3] / BUCKET_PT);
     for (let b = top; b <= bottom; b++) {
@@ -713,7 +732,7 @@ function oneOf(all: readonly (string | null)[]): string | null {
 function facesNamed(
   { text }: FlowPiece,
   { italic }: DocxRunStyle,
-  faces: readonly RunFace[],
+  faces: readonly RunPart[],
 ): Pick<DocxRunStyle, "typeface" | "eastAsia"> {
   const own = inOtherScript(text)
     ? oneOf(faces.filter((f) => inOtherScript(f.text)).map((f) => f.own))
@@ -778,6 +797,36 @@ function facesAcross(
     : {};
 }
 
+/**
+ * The runs of a {@link LineBox.placed} line that draw some of `piece`: those
+ * inside it, and those that cover more of it than one average letter. Less is
+ * the comma behind the word: it is often the first sign of the next run, and
+ * does not decide.
+ */
+function facesUnder(line: LineBox, { box, text }: FlowPiece): RunFace[] {
+  const letters = text.replace(/[\s\p{M}]/gu, "").length;
+  const touch = (box[2] - box[0]) / Math.max(letters, 2);
+  const { faces, placed } = line;
+  const under: RunFace[] = [];
+  for (
+    let k = firstFrom(faces, box[0] - placed!);
+    k < faces.length && faces[k]!.box[0] < box[2];
+    k++
+  ) {
+    const face = faces[k]!;
+    const overlap =
+      Math.min(box[2], face.box[2]) - Math.max(box[0], face.box[0]);
+    const middle = (face.box[0] + face.box[2]) / 2;
+    if (overlap > touch || (middle > box[0] && middle < box[2]))
+      under.push(face);
+  }
+  // Signs alone, such as a vowel's or a comma, do not decide for the letters.
+  const lettered = under.filter(
+    (f) => (f.drawn ??= drawnLetters(f.text)) !== "",
+  );
+  return lettered.length > 0 ? lettered : under;
+}
+
 function matchPiece(piece: FlowPiece, index: PageIndex): DocxRunStyle | null {
   if (!normalText(piece.text)) return null;
   const key = piece.drawn
@@ -825,27 +874,46 @@ function matchPiece(piece: FlowPiece, index: PageIndex): DocxRunStyle | null {
       box,
     );
   }
+  /** The runs under the word in each right-to-left line that has it. */
+  const under = new Map<RunBox | LineBox, RunFace[]>();
   const lines: LineBox[] = [];
   for (const line of index.lines.get(bucket) ?? []) {
-    if (inside(line.quad, [cx, cy]) && drawsPiece(piece, key, line))
-      lines.push(line);
-    else if (
-      isWithin(line.box) &&
-      cy > line.box[1] &&
-      cy < line.box[3] &&
-      drawsPiece(piece, key, line)
-    )
-      within.push(line);
+    if (line.box[2] < box[0] || line.box[0] > box[2]) continue;
+    let draws = drawsPiece(piece, key, line);
+    let part = isWithin(line.box);
+    if (line.placed !== undefined) {
+      const faces = facesUnder(line, piece);
+      under.set(line, faces);
+      // A word with a vowel sign is often drawn in parts: one of them will do.
+      draws ||= faces.some((f) => f.drawn !== "" && drawsPiece(piece, key, f));
+      part ||= faces.some((f) => isWithin(f.box));
+    }
+    if (!draws) continue;
+    if (inside(line.quad, [cx, cy])) lines.push(line);
+    else if (part && cy > line.box[1] && cy < line.box[3]) within.push(line);
   }
   const from = lines.length > 0 ? lines : within;
-  const style = oneStyle(from.map((part) => part.style));
+  // What gives the word its style: a line of one, or the runs under the word.
+  const marks = from.flatMap((part) =>
+    part.style ? [{ style: part.style, on: part.on }] : (under.get(part) ?? []),
+  );
+  const style = oneStyle(marks.map((mark) => mark.style));
   if (!style) return null;
-  const faces = from
-    .flatMap((part): RunFace[] => ("faces" in part ? part.faces : part.parts))
-    .filter((face) => drawsPiece(piece, key, face) && face.drawn !== "");
+  const faces = from.flatMap((part): RunPart[] => {
+    if (!("faces" in part))
+      return part.parts.filter(
+        (face) => drawsPiece(piece, key, face) && face.drawn !== "",
+      );
+    return (
+      under.get(part) ??
+      part.faces.filter(
+        (face) => drawsPiece(piece, key, face) && face.drawn !== "",
+      )
+    );
+  });
   return withGround(
     { ...style, ...facesNamed(piece, style, faces) },
-    from,
+    marks,
     box,
   );
 }

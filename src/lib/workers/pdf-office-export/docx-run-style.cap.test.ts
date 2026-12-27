@@ -65,6 +65,10 @@ describe("the formatting matcher is bounded per page", () => {
     // both texts hold them: two styles is no style (since 2026-11-15).
     ["match-wide", MAX_STYLED_PIECES_PER_PAGE / 2],
     ["match-one", MAX_STYLED_PIECES_PER_PAGE],
+    // A right-to-left line of 20,000 runs: 11 and 17 s on the dev host when each
+    // word was held against all of them (2026-12-27), 0.1 s since.
+    ["match-right", MAX_STYLED_PIECES_PER_PAGE],
+    ["match-faces", MAX_STYLED_PIECES_PER_PAGE],
   ] as const)(
     "%s: a page AT the cap is matched, in bounded time and memory",
     (mode, want) => {
