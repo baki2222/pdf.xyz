@@ -475,6 +475,11 @@ describe("numbers with their signs", () => {
 });
 
 describe("a sign beside a word", () => {
+  it("a bracket that the line before opened is closed", () => {
+    const end: Piece[] = [[".(5-7%", 500, 40]];
+    expect(lastLine(RIGHT_PAGE, end)).toBe("5-7%).");
+  });
+
   it("has no space that stands at the other side of the word", () => {
     // Word: pdf.js gives the space at the right of the letter as its last.
     expect(

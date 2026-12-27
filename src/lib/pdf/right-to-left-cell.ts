@@ -135,6 +135,16 @@ function facingAngles(letters: Drawn[]): Drawn[] {
   );
 }
 
+/** "5-7%).": the end of a bracket that the line before opened, turned round. */
+function closingBracket(letters: Drawn[]): Drawn[] {
+  const at = letters.findIndex(({ text }) => text === "(" || text === ")");
+  if (at < 1 || letters[at]!.text !== "(") return letters;
+  if (letters[at - 1]!.kind === "space") return letters;
+  if (!letters.slice(at + 1).every((l) => /^[^()\p{L}\p{N}\s]$/u.test(l.text)))
+    return letters;
+  return letters.map((l, i) => (i === at ? { ...l, text: ")" } : l));
+}
+
 const readRight = (letters: readonly Drawn[], arabic: boolean): Drawn[] =>
   facingBrackets(
     piecesFromRight(letters, arabic).flatMap((p) => p.letters),
@@ -223,7 +233,9 @@ export function readCell(
   if (!fromRight) return readFromLeft(letters, arabic).map(withJoint);
   if (SIGN_AT_START.test(text) && letters.every((l) => !l.joint))
     return [drawn.at(-1)!, ...drawn.slice(0, -1)];
-  const read = facingAngles(readRight(letters, arabic).map(withJoint));
+  const read = closingBracket(
+    facingAngles(readRight(letters, arabic).map(withJoint)),
+  );
   const sign = read[0]!;
   if (
     SIGN_FIRST.test(sign.text) &&
