@@ -34,8 +34,18 @@ function OcrDroppedNote({ count }: { count: number }) {
   );
 }
 
-/** The photo's note, or with `dropped` the one about files left out. */
-export function OcrNote({ dropped }: { dropped?: number }) {
+/**
+ * The photo's note; with `dropped` the one about files left out; with `meta`
+ * the summary of a finished job.
+ */
+export function OcrNote({
+  dropped,
+  meta,
+}: {
+  dropped?: number;
+  meta?: Parameters<typeof OcrResultSummary>[0]["meta"];
+}) {
+  if (meta) return <OcrResultSummary meta={meta} />;
   return dropped === undefined ? (
     <OcrPhotoNote />
   ) : (

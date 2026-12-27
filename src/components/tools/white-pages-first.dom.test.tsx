@@ -49,6 +49,13 @@ describe("white pages first, then OCR", () => {
     }
   });
 
+  it("control: paper in a deep shadow can turn black, so white is not promised for it", () => {
+    const page = Uint8Array.from({ length: 1000 }, (_, i) =>
+      i % 12 === 0 ? 20 : i < 500 ? 80 : 240,
+    );
+    expect(80).toBeLessThan(bitonalThreshold(page));
+  });
+
   it("OCR PDF says it under its boxes, with a link to the tool", async () => {
     render(
       <InToolPage tool={OCR}>
@@ -60,6 +67,9 @@ describe("white pages first, then OCR", () => {
     const note = link.closest("p")!.textContent!;
     expect(saysTheOrder(note), note).toBe(true);
     expect(note.length).toBeLessThan(200);
+    // Not "the paper": one level judges the whole page, so a page half in a
+    // shadow can come out black there (the control below).
+    expect(note).toMatch(/whitens yellow or gray paper/);
   });
 
   it("Grayscale PDF's result offers OCR PDF among the first two steps", () => {
