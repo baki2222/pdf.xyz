@@ -15,6 +15,7 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { PDFDocument, PDFName } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import * as officeFixtures from "@/tests/pdf-office-fixtures";
 import * as pictureFixtures from "@/tests/docx-picture-fixtures";
@@ -44,6 +45,7 @@ import {
 import { docxPageTexts, readDocxStructure } from "./docx-structure";
 import { PDF_TO_WORD_TOOL, runPdfOfficeExport } from "./engine";
 import {
+  familyOf,
   scanPdfPages,
   type ScannedPage,
   type ScannedRun,
@@ -129,6 +131,19 @@ function page(
   };
 }
 
+/** The same page, put in reading order: each word says how it is drawn. */
+const inOrder = (p: PdfFlowTextPage): PdfFlowTextPage => ({
+  ...p,
+  pieces: p.pieces!.map((paragraph) =>
+    paragraph.map((cell) =>
+      cell.map((piece) => ({
+        ...piece,
+        drawn: { text: piece.text.trim(), box: piece.box, fromRight: true },
+      })),
+    ),
+  ),
+});
+
 const flat = (styles: (DocxRunStyle | null)[][][]) => styles.flat(2);
 
 describe("runStylesOf — the controls", () => {
@@ -208,7 +223,13 @@ describe("runStylesOf — the controls", () => {
     expect(flat(runStylesOf(p, mixed).styles)).toEqual([null]);
   });
 
-  it("a right-to-left line with mixed runs is not split word by word", () => {
+  /*
+   * Until 2026-12-27 "a right-to-left line with mixed runs is not split word by
+   * word" expected no style for either word, so a bold word in an Arabic line
+   * lost its bold and its size. A run's offset is where it is DRAWN, from the
+   * left, so each word is found in its own stretch.
+   */
+  it("a right-to-left line in two styles gives each word its own", () => {
     const p = page([
       ["مرحبا", 72, 110],
       ["بالعالم", 115, 160],
@@ -219,7 +240,20 @@ describe("runStylesOf — the controls", () => {
         ["بالعالم", 45],
       ]),
     ]);
-    expect(flat(runStylesOf(p, s).styles)).toEqual([null, null]);
+    expect(flat(runStylesOf(p, s).styles)).toEqual([
+      { bold: true, halfPoints: 24, typeface: "Arial" },
+      { halfPoints: 24, typeface: "Arial" },
+    ]);
+    // Without offsets nothing says where a stretch is.
+    const unplaced = scanned([
+      {
+        ...s.items[0]!,
+        runs: (s.items[0] as ScannedTextLine).runs.map(
+          ({ offset: _o, extent: _e, ...r }) => (void _o, void _e, r),
+        ),
+      } as ScannedTextLine,
+    ]);
+    expect(flat(runStylesOf(p, unplaced).styles)).toEqual([null, null]);
     // The same line, one style: the line's style for every word.
     const uniform = scanned([
       line(72, 100, [
@@ -230,6 +264,72 @@ describe("runStylesOf — the controls", () => {
     expect(
       flat(runStylesOf(p, uniform).styles).every((x) => x?.bold === true),
     ).toBe(true);
+  });
+
+  it("an English name and an amount on such a line take their own style too", () => {
+    const p = page([
+      ["شركة", 72, 110],
+      ["Google", 115, 150],
+      ["2027", 155, 185],
+      ["مرحبا", 190, 230],
+    ]);
+    const s = scanned([
+      line(72, 100, [
+        ["شركة ", 43],
+        ["Google", 35, { bold: true }],
+        [" 2027", 35, { color: "AA0000" }],
+        [" مرحبا", 45],
+      ]),
+    ]);
+    const plain = { halfPoints: 24, typeface: "Arial" };
+    expect(flat(runStylesOf(p, s).styles)).toEqual([
+      plain,
+      { ...plain, bold: true },
+      { ...plain, color: "AA0000" },
+      plain,
+    ]);
+  });
+
+  it("a word half bold on such a line is plain; a comma of the next run does not decide", () => {
+    const at = (words: [string, number, number][], runs: string[]) =>
+      flat(
+        runStylesOf(
+          inOrder(page(words)),
+          scanned([
+            line(72, 100, [
+              [runs[0]!, 20, { bold: true }],
+              [runs[1]!, 60],
+            ]),
+          ]),
+        ).styles,
+      );
+    // Both halves stand in the line's text, and each half is in one run.
+    const halves = at([["חוזה", 72, 112]], ["חו", "זה של"]);
+    expect(halves).toEqual([null]);
+    const comma = at([["יעל,", 72, 95]], ["יעל", ", חוזה"]);
+    expect(comma).toEqual([{ bold: true, halfPoints: 24, typeface: "Arial" }]);
+  });
+
+  it("a word whose size was only guessed takes that of the words beside it, on such a line", () => {
+    const p = page([
+      ["مرحبا", 72, 110],
+      ["بالعالم", 115, 160],
+    ]);
+    const guessed = { bold: true, size: 5.4, ownUnits: true } as const;
+    const runs = (last: Partial<ScannedRun>) =>
+      scanned([
+        line(72, 100, [
+          ["مرحبا ", 43, guessed],
+          ["بالعالم", 45, last],
+        ]),
+      ]);
+    expect(flat(runStylesOf(p, runs({})).styles)).toEqual([
+      { bold: true, halfPoints: 24, typeface: "Arial" },
+      { halfPoints: 24, typeface: "Arial" },
+    ]);
+    // With no size that was read, the line labels nothing, as before.
+    const none = runs({ size: 20, ownUnits: true });
+    expect(flat(runStylesOf(p, none).styles)).toEqual([null, null]);
   });
 
   it("an invisible run (an OCR layer) labels nothing", () => {
@@ -372,6 +472,39 @@ describe("runStylesOf — the controls", () => {
     // A quarter of the run away: not searched there (plain, never wrong).
     expect(textHolds(long, "needle", span / 4, 0, span)).toBe(false);
     expect(normalText(" ﬁne­ tuned ")).toBe("finetuned");
+  });
+
+  // What pdf.js reads and what poppler reads of one drawing, both seen in PDFs
+  // Chrome printed (2026-12-27): until then such a word was plain.
+  it.each([
+    ["an accent drawn apart", "Cambria", "\u0438 ", "\u0439"],
+    ["a dotless i under two dots", "Cambria", "\u0131\u0308", "\u0457"],
+    ["the Latin schwa for the Cyrillic one", "Arial", "\u0259", "\u04d9"],
+    ["the capital schwa", "Arial", "\u018f", "\u04d8"],
+  ])("%s: the word keeps its style and typeface", (_, family, drawn, read) => {
+    const around = (letter: string) => `\u0436\u0430${letter}\u043d\u0435`;
+    const got = runStylesOf(
+      page([
+        [around(read), 100, 150],
+        ["\u0430\u0439", 160, 180],
+      ]),
+      scanned([
+        line(100, 100, [
+          [around(drawn), 50, { bold: true, family }],
+          [" \u0430\u0439", 30, { family }],
+        ]),
+      ]),
+    );
+    expect(flat(got.styles)).toEqual([
+      { bold: true, halfPoints: 24, typeface: family },
+      { halfPoints: 24, typeface: family },
+    ]);
+  });
+
+  it("accents apart, letters stay letters: another word is another text", () => {
+    expect(normalText("\u0439")).not.toBe(normalText("\u0435"));
+    expect(normalText("\u0915\u093f")).toBe("\u0915\u093f");
+    expect(normalText("\u304c\uac00")).toBe("\u304c\uac00");
   });
 
   it("the page's mediaFrame maps the reader's runs into poppler's frame", () => {
@@ -671,9 +804,25 @@ describe("runStylesOf — the typeface, decided inside the candidates that gave 
     expect(flat(runStylesOf(p, two).styles)).toEqual([
       { bold: true, halfPoints: 24 },
     ]);
+    // Nor does a word that is whole in one of them.
+    const beside = scanned([
+      line(
+        72,
+        100,
+        [
+          ["turned ", 50, { ...TIMES, bold: true }],
+          ["line", 50, { ...COURIER, bold: true }],
+        ],
+        { rotation: 90 },
+      ),
+    ]);
+    expect(flat(runStylesOf(p, beside).styles)).toEqual([
+      { bold: true, halfPoints: 24 },
+    ]);
   });
 
-  it("a right-to-left line in one style: its words keep the style and take no typeface (not Latin)", () => {
+  // Until 2026-12-27: "… and take no typeface (not Latin)".
+  it("a right-to-left line in one style: its words keep the style and take the typeface that has their letters", () => {
     const p = page([
       ["مرحبا", 72, 110],
       ["بالعالم", 115, 160],
@@ -685,8 +834,211 @@ describe("runStylesOf — the typeface, decided inside the candidates that gave 
       ]),
     ]);
     expect(flat(runStylesOf(p, s).styles)).toEqual([
-      { bold: true, halfPoints: 24 },
-      { bold: true, halfPoints: 24 },
+      { bold: true, halfPoints: 24, typeface: "Arial" },
+      { bold: true, halfPoints: 24, typeface: "Arial" },
+    ]);
+  });
+
+  it("a right-to-left line in two typefaces: each word takes its own", () => {
+    const p = page([
+      ["مرحبا", 72, 110],
+      ["بالعالم", 115, 160],
+    ]);
+    const s = scanned([
+      line(72, 100, [
+        ["مرحبا ", 43, TIMES],
+        ["بالعالم", 45],
+      ]),
+    ]);
+    expect(flat(runStylesOf(p, s).styles).map((x) => x?.typeface)).toEqual([
+      "Times New Roman",
+      "Arial",
+    ]);
+  });
+
+  it("a right-to-left word half in one typeface and half in another takes neither, wherever else its letters stand", () => {
+    const p = inOrder(
+      page([
+        ["חוזה", 72, 112],
+        ["של", 120, 140],
+      ]),
+    );
+    const s = scanned([
+      line(72, 100, [
+        ["חו", 20, TIMES],
+        ["זה של", 48],
+      ]),
+    ]);
+    expect(flat(runStylesOf(p, s).styles)).toEqual([
+      { halfPoints: 24 },
+      { halfPoints: 24, typeface: "Arial" },
+    ]);
+  });
+
+  it("a full stop in another typeface does not decide for the word before it", () => {
+    const p = inOrder(page([["חודש.", 72, 100]]));
+    const s = scanned([
+      line(72, 100, [
+        [".", 6],
+        ["חודש", 22, TIMES],
+      ]),
+    ]);
+    expect(flat(runStylesOf(p, s).styles)).toEqual([
+      { halfPoints: 24, typeface: "Times New Roman" },
+    ]);
+  });
+
+  it("a date drawn in parts, in a line of several styles, takes the style of its parts", () => {
+    const p = inOrder(page([["15/01/2027", 95, 125]]));
+    const s = scanned([
+      line(72, 100, [
+        ["مرحبا ", 23],
+        ["2027", 14, { bold: true }],
+        ["/01/", 9, { bold: true }],
+        ["15", 7, { bold: true }],
+      ]),
+    ]);
+    expect(flat(runStylesOf(p, s).styles)).toEqual([
+      { bold: true, halfPoints: 24, typeface: "Arial" },
+    ]);
+  });
+
+  it("of two sizes that were read, a guessed one takes that of the longer run", () => {
+    const p = page([["مرحبا", 72, 110]]);
+    const s = scanned([
+      line(72, 100, [
+        ["مرحبا ", 43, { bold: true, size: 5.4, ownUnits: true }],
+        ["بالعالم ", 45],
+        ["خ", 5, { size: 7 }],
+      ]),
+    ]);
+    expect(flat(runStylesOf(p, s).styles)[0]!.halfPoints).toBe(24);
+  });
+
+  it("white letters on a dark page are found run by run in such a line", () => {
+    const p = page([
+      ["مرحبا", 72, 110],
+      ["بالعالم", 115, 160],
+    ]);
+    const on = (x: number, dark: boolean) => ({
+      on: [
+        dark
+          ? { x, y: 106, color: "FFFFFF", page: "101010" }
+          : { x, y: 106, color: "FFFFFF" },
+      ],
+    });
+    const s = scanned([
+      line(72, 100, [
+        ["مرحبا ", 43, { color: "FFFFFF", bold: true, ...on(90, true) }],
+        ["بالعالم", 45, { color: "AA0000", ...on(140, false) }],
+      ]),
+    ]);
+    expect(flat(runStylesOf(p, s).styles).map((x) => x?.pale === true)).toEqual(
+      [true, false],
+    );
+  });
+
+  it("a turned right-to-left line asks each of its runs, up to a bound", () => {
+    const turned = (runs: number) =>
+      flat(
+        runStylesOf(
+          page([["مرحبا", 72, 110]]),
+          scanned([
+            line(
+              72,
+              100,
+              [
+                ["مرحبا ", 43, TIMES],
+                ...Array.from({ length: runs - 1 }, (): [string, number] => [
+                  "חוזה ",
+                  0,
+                ]),
+              ],
+              { rotation: 90 },
+            ),
+          ]),
+        ).styles,
+      )[0]?.typeface;
+    expect(turned(64)).toBe("Times New Roman");
+    expect(turned(65)).toBeUndefined();
+  });
+
+  it("a word with a vowel sign, drawn in parts, takes the typeface of its letters", () => {
+    const p = inOrder(page([["يُدفع", 95, 120]]));
+    // The sign alone is in no script, so the page reader's line of it is not
+    // one from the right.
+    const s = scanned([
+      line(72, 100, [["عفد مرحبا", 43, TIMES]]),
+      line(115, 98, [["ُ", 2, TIMES]]),
+      line(115, 100, [["ي", 5, TIMES]], { width: 12 }),
+    ]);
+    expect(flat(runStylesOf(p, s).styles)).toEqual([
+      { halfPoints: 24, typeface: "Times New Roman" },
+    ]);
+  });
+
+  it("a Russian word takes a typeface that has its letters, and none that has not", () => {
+    const p = page([
+      ["Договор", 72, 110],
+      ["қызмет", 115, 160],
+    ]);
+    const s = scanned([
+      line(72, 100, [["Договор қызмет", 88, { family: "Georgia" }]]),
+    ]);
+    // Georgia has Russian, and has not the Kazakh letter.
+    expect(flat(runStylesOf(p, s).styles)).toEqual([
+      { halfPoints: 24, typeface: "Georgia" },
+      { halfPoints: 24 },
+    ]);
+  });
+
+  it("a Chinese word takes the family the PDF names as eastAsia; what stands beside its letters keeps its own", () => {
+    const p = page([["2026年", 72, 110]]);
+    const at = (digits: Partial<ScannedRun>, year: Partial<ScannedRun>) =>
+      flat(
+        runStylesOf(
+          p,
+          scanned([
+            line(72, 100, [
+              ["2026", 24, digits],
+              ["年", 14, year],
+            ]),
+          ]),
+        ).styles,
+      );
+    const SIMSUN = { family: "Sim Sun" };
+    expect(at(SIMSUN, SIMSUN)).toEqual([
+      { halfPoints: 24, typeface: "SimSun", eastAsia: "SimSun" },
+    ]);
+    expect(at({}, SIMSUN)).toEqual([
+      { halfPoints: 24, typeface: "Arial", eastAsia: "SimSun" },
+    ]);
+    // A family neither Windows nor Office has names nothing.
+    expect(at({}, { family: "Noto Sans SC" })).toEqual([{ halfPoints: 24 }]);
+    // Nor does a word one of whose letters the family has not.
+    const s = scanned([line(72, 100, [["们年", 38, { family: "MS Mincho" }]])]);
+    expect(flat(runStylesOf(page([["们年", 72, 110]]), s).styles)[0]).toEqual({
+      halfPoints: 24,
+    });
+  });
+
+  it("a date in Bengali digits, drawn in two parts, names no typeface (as before 2026-12-27)", () => {
+    const p = page([["১৫/০৮,", 72, 110]]);
+    const s = scanned([
+      line(72, 100, [
+        ["১৫/০৮", 34, { family: "Noto Sans Bengali" }],
+        [",", 4, { family: "Noto Sans" }],
+      ]),
+    ]);
+    expect(flat(runStylesOf(p, s).styles)).toEqual([{ halfPoints: 24 }]);
+  });
+
+  it("without typefaces (the size fallback) no word names one, eastAsia included", () => {
+    const p = page([["服务", 72, 110]]);
+    const s = scanned([line(72, 100, [["服务", 38, { family: "SimSun" }]])]);
+    expect(flat(runStylesOf(p, s).styles)[0]!.eastAsia).toBe("SimSun");
+    expect(flat(runStylesOf(p, s, { typefaces: false }).styles)).toEqual([
+      { halfPoints: 24 },
     ]);
   });
 
@@ -759,5 +1111,49 @@ describe("runStylesOf — the typeface, decided inside the candidates that gave 
     expect(runKey(a)).not.toBe(runKey(b));
     expect(runKey({ halfPoints: 24 })).not.toBe(runKey(a));
     expect(runKey(null)).toBe("-|");
+    expect(runKey({ ...a, eastAsia: "SimSun" })).not.toBe(runKey(a));
+    expect(styleKey({ ...a, eastAsia: "SimSun" })).toBe(styleKey(a));
+  });
+});
+
+describe("what the page reader says of a font", () => {
+  it("MS Mincho and its kin keep their whole name: the hyphen is part of it", () => {
+    expect(familyOf("ABCDEF+MS-Mincho")).toBe("MS Mincho");
+    expect(familyOf("MS-PGothic")).toBe("MS PGothic");
+    expect(familyOf("Calibri-Bold")).toBe("Calibri");
+  });
+
+  it("a font drawn in units of its own says so, and one of 1000 to the em does not", async () => {
+    const read = async (unit: number) => {
+      const doc = await PDFDocument.create();
+      const page = doc.addPage([200, 200]);
+      const { context } = doc;
+      const stream = (body: string) => context.register(context.stream(body));
+      page.node.setFontDictionary(
+        PDFName.of("F"),
+        context.register(
+          context.obj({
+            Type: "Font",
+            Subtype: "Type3",
+            FontBBox: [0, 0, 1000, 1000],
+            FontMatrix: [unit, 0, 0, unit, 0, 0],
+            FirstChar: 65,
+            LastChar: 65,
+            Widths: [500],
+            Encoding: { Type: "Encoding", Differences: [65, "A"] },
+            CharProcs: { A: stream("500 0 0 0 450 600 d1 50 0 400 600 re f") },
+            Resources: {},
+          }),
+        ),
+      );
+      page.node.addContentStream(
+        stream("BT /F 12 Tf 1 0 0 1 50 100 Tm (AAA) Tj ET"),
+      );
+      const { pages } = await scanPdfPages(await doc.save());
+      const [item] = pages[0]!.items;
+      return (item as ScannedTextLine).runs[0]!;
+    };
+    expect((await read(1 / 2048)).ownUnits).toBe(true);
+    expect((await read(0.001)).ownUnits).toBeUndefined();
   });
 });

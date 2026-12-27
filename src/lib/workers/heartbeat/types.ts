@@ -263,8 +263,11 @@ export interface HeartbeatCapabilities {
    * only while this reads `true`. It does NOT prove: that any font is
    * embedded (none is), that the PDF's OWN font reaches the file (only an
    * Office family's name is written — the PDF's own when it is one of
-   * those), or anything about words outside Latin (Bengali, Arabic, CJK…
-   * carry no typeface by design). Nor does it prove the kind of a face Word
+   * those), or anything about Chinese, Japanese and Korean. Since 2026-12-27
+   * the probe's second page also asks for a Russian line in Arial and a Hebrew
+   * one in Times New Roman, and for no name at all on a Bengali line in Arial
+   * (`pdf-office-export/other-scripts-probe.ts`); an image from before that
+   * reads `true` and names nothing for such words. Nor does it prove the kind of a face Word
    * does not know (`docxKindOf`, review round 2): the probe's three fonts
    * are standard-14, whose kind the alias table fixes; that derivation is
    * pinned by real-PDF tests (`docx-typefaces.engine.test.ts`) and the

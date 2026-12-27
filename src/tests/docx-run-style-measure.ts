@@ -21,6 +21,8 @@
  *  - `match-one <n>`: as `match-line`, every word in ONE style, so the page
  *    reader's runs join into one run of the whole line — the shape whose
  *    TEXT search is bounded by `TEXT_WINDOW`;
+ *  - `match-right` and `match-faces` (since 2026-12-27): as `match-line`, in
+ *    Arabic, every other word bold, or in another typeface;
  *  - `engine <pages>`: a generated PDF of `pages` pages, each a heading in
  *    bold and four lines mixing regular, bold and italic words, through the
  *    whole PDF to Word engine (real page reader, poppler stood in for) — and
@@ -103,9 +105,12 @@ function matchPage(
   perLine = 20,
   wideFirst = false,
   oneStyle = false,
+  /** Arabic words, every other one bold or in another typeface. */
+  arabic?: { bold: boolean },
 ): { page: PdfFlowTextPage; scanned: ScannedPage } {
   const pieces: FlowPiece[] = [];
   const items: ScannedTextLine[] = [];
+  const word = arabic ? "مرحبا" : "word";
   const run: ScannedRun = {
     text: "word ",
     family: "Helvetica",
@@ -123,16 +128,19 @@ function matchPage(
     const runs: ScannedRun[] = [];
     for (let j = 0; j < perLine && k + j < n; j++) {
       const x = 10 + j * 25;
+      const box = [x, y, x + 20, y + 2] as const;
       pieces.push({
-        text: pieces.length === 0 ? "word" : " word",
-        box: [x, y, x + 20, y + 2] as const,
+        text: pieces.length === 0 ? word : ` ${word}`,
+        box,
+        ...(arabic ? { drawn: { text: word, box, fromRight: true } } : {}),
       });
       runs.push({
         ...run,
         // A run's text is what it draws: the word, or (`match-wide`) the
         // whole line for the run as wide as it.
-        text: wideFirst && j === 0 ? "word ".repeat(perLine) : "word ",
-        bold: !oneStyle && j % 2 === 1,
+        text: wideFirst && j === 0 ? "word ".repeat(perLine) : `${word} `,
+        bold: arabic?.bold !== false && !oneStyle && j % 2 === 1,
+        ...(arabic?.bold === false && j % 2 ? { family: "Times" } : {}),
         offset: j * 25,
         // `match-wide`: the first run spans the whole line.
         extent: wideFirst && j === 0 ? perLine * 25 : 25,
@@ -210,8 +218,12 @@ async function main() {
     mode === "match" ||
     mode === "match-line" ||
     mode === "match-wide" ||
-    mode === "match-one"
+    mode === "match-one" ||
+    mode === "match-right" ||
+    mode === "match-faces"
   ) {
+    const right = mode === "match-right" || mode === "match-faces";
+    const arabic = right ? { bold: mode === "match-right" } : undefined;
     const warm = matchPage(200);
     runStylesOf(warm.page, warm.scanned);
     // `match-line`: every word on ONE line — every run in one bucket, the
@@ -221,6 +233,7 @@ async function main() {
       mode === "match" ? 20 : n,
       mode === "match-wide",
       mode === "match-one",
+      arabic,
     );
     const before = peakMb();
     const t0 = performance.now();
@@ -235,6 +248,7 @@ async function main() {
       mode === "match" ? 20 : refN,
       mode === "match-wide",
       mode === "match-one",
+      arabic,
     );
     // Time-boxed samples, best per call: three of the reference, two of
     // the cap (the first is the fresh run above, a sample of its own).
