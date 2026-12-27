@@ -65,6 +65,15 @@ export const TABLE_BREAK_PITCHES = 2;
  */
 export const LOOSE_EDGE_PITCHES = 1.25;
 
+/**
+ * A region of more places than this, with more than so many to each run of
+ * text, is a scatter and no table (2026-12-27). Each place takes memory, and a
+ * page of runs that share no column has as many as its rows times its runs:
+ * 4,000 rows took over a gigabyte, for a sheet with nothing but gaps.
+ */
+const SCATTER_PLACES = 100_000;
+const SCATTER_PLACES_A_RUN = 50;
+
 function median(values: number[]): number {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
@@ -539,7 +548,8 @@ function isTableGrid(
  *  4. Columns: per region, from whitespace GUTTERS (see `columnsOf`), each
  *     phrase in the column it overlaps — so right-aligned amounts under a
  *     left-aligned header stay in one column.
- *  5. Each region passes `isTableGrid` or is not reported.
+ *  5. Each region passes `isTableGrid`, and is no scatter
+ *     ({@link SCATTER_PLACES}), or is not reported.
  *
  * Until 2026-09-27 this clustered every WORD by its left edge over the whole
  * page and reported the page as one grid or none. On the words poppler
@@ -670,6 +680,11 @@ export function placeTablesOnPage(page: PdfLayoutPage): PageTables {
       region.rows.push(next);
       at += 1;
     }
+
+    const places = region.rows.length * region.columns.length;
+    const runs = region.rows.reduce((n, row) => n + row.phrases.length, 0);
+    if (places > Math.max(SCATTER_PLACES, SCATTER_PLACES_A_RUN * runs))
+      continue;
 
     const placed = region.rows.map((row) => {
       const cells: Phrase[][] = region.columns.map(() => []);
