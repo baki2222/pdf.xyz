@@ -11,6 +11,8 @@
  * and the number rules, and both engines import it.
  */
 
+import { startsAtRight } from "../pdf-office-export/docx-direction";
+
 export const SHEET_MAIN_NS =
   "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
@@ -340,23 +342,33 @@ const FIRST_CUSTOM_FORMAT_ID = 164;
  * Cell style 0 is General; every other style applies one number format.
  */
 export class SheetStyles {
-  private readonly styles: number[] = [0];
+  private readonly styles: { format: number; fromRight: boolean }[] = [
+    { format: 0, fromRight: false },
+  ];
   private readonly custom = new Map<string, number>();
-  private readonly byFormat = new Map<string, number>();
+  private readonly known = new Map<string, number>();
 
-  /** The `s` attribute value for a number format. */
-  styleFor(format: string): number {
-    const known = this.byFormat.get(format);
+  /**
+   * The `s` attribute value for a number format, "" being General, and for a
+   * cell that starts at the right.
+   */
+  styleFor(format: string, fromRight = false): number {
+    const key = `${fromRight ? "right" : "left"} ${format}`;
+    const known = this.known.get(key);
     if (known !== undefined) return known;
-    let id = BUILT_IN_FORMATS[format];
-    if (id === undefined) {
-      id = FIRST_CUSTOM_FORMAT_ID + this.custom.size;
-      this.custom.set(format, id);
-    }
-    this.styles.push(id);
+    this.styles.push({ format: this.formatId(format), fromRight });
     const style = this.styles.length - 1;
-    this.byFormat.set(format, style);
+    this.known.set(key, style);
     return style;
+  }
+
+  private formatId(format: string): number {
+    if (format === "") return 0;
+    const known = BUILT_IN_FORMATS[format] ?? this.custom.get(format);
+    if (known !== undefined) return known;
+    const id = FIRST_CUSTOM_FORMAT_ID + this.custom.size;
+    this.custom.set(format, id);
+    return id;
   }
 
   /** `xl/styles.xml`. Always written, so the package never depends on luck. */
@@ -370,11 +382,12 @@ export class SheetStyles {
           .join("")}</numFmts>`
       : "";
     const xfs = this.styles
-      .map((id, i) =>
-        i === 0
-          ? `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>`
-          : `<xf numFmtId="${id}" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>`,
-      )
+      .map(({ format, fromRight }) => {
+        const xf = `<xf numFmtId="${format}" fontId="0" fillId="0" borderId="0" xfId="0"${format === 0 ? "" : ' applyNumberFormat="1"'}`;
+        return fromRight
+          ? `${xf} applyAlignment="1"><alignment readingOrder="2"/></xf>`
+          : `${xf}/>`;
+      })
       .join("");
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="${SHEET_MAIN_NS}">${numFmts}<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${this.styles.length}">${xfs}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
   }
@@ -392,13 +405,15 @@ function sheetCell(
   ref: string,
   text: string,
   number: SheetNumber | null,
+  fromRight: boolean,
   styles: SheetStyles,
 ): string {
   if (number) {
-    const style = styles.styleFor(number.format);
+    const style = styles.styleFor(number.format, fromRight);
     return `<c r="${ref}" s="${style}"><v>${number.value}</v></c>`;
   }
-  return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xmlEscape(text)}</t></is></c>`;
+  const style = fromRight ? ` s="${styles.styleFor("", true)}"` : "";
+  return `<c r="${ref}"${style} t="inlineStr"><is><t xml:space="preserve">${xmlEscape(text)}</t></is></c>`;
 }
 
 /** The width Excel gives a column that names none, in digits of its font. */
@@ -438,6 +453,8 @@ function columnsXml(widths: ReadonlyMap<number, number>): string {
 export interface ReadCell {
   text: string;
   number: SheetNumber | null;
+  /** It starts at the right. Absent, {@link worksheetXml} decides. */
+  fromRight?: boolean;
 }
 
 /** A sheet that opens with its first column at the right. */
@@ -466,6 +483,11 @@ export function mostFromRight(
   return more > 0;
 }
 
+/** Excel takes the side of a text from its first letter unless it is told. */
+const isTextFromRight = (text: string) =>
+  HAS_RIGHT_LETTER.test(text) && startsAtRight(text, { fromRight: true });
+const HAS_RIGHT_LETTER = /(?=\p{L})[\p{Script=Arabic}\p{Script=Hebrew}]/u;
+
 /** The widest a column is made for its text, in digits of the sheet's font. */
 const MAX_TEXT_WIDTH = 60;
 
@@ -474,7 +496,8 @@ const MAX_TEXT_WIDTH = 60;
  * it stays empty IN ITS OWN COLUMN — the index in the row is the column. A
  * column that holds a number too wide for the default gets its own width; with
  * `fitText`, so does one that holds long text, up to {@link MAX_TEXT_WIDTH}.
- * With `rightToLeft` its column A is at the right, as the page's first is.
+ * With `rightToLeft` its column A is at the right, as the page's first is, and
+ * so do its texts with more words from the right than from the left start.
  */
 export function worksheetXml(
   rows: readonly (readonly (string | ReadCell | null | undefined)[])[],
@@ -499,7 +522,16 @@ export function worksheetXml(
               ? Math.min(text.length + 2, MAX_TEXT_WIDTH)
               : 0;
           widths.set(ci, Math.max(widths.get(ci) ?? 0, width));
-          return sheetCell(`${columnRef(ci)}${ri + 1}`, text, number, styles);
+          const own = typeof cell === "string" ? undefined : cell.fromRight;
+          const fromRight =
+            own ?? (rightToLeft && !number && isTextFromRight(text));
+          return sheetCell(
+            `${columnRef(ci)}${ri + 1}`,
+            text,
+            number,
+            fromRight,
+            styles,
+          );
         })
         .join("");
       return `<row r="${ri + 1}">${cells}</row>`;

@@ -18,6 +18,8 @@ import type { DrawnLetter } from "../pdf-text/reading-letters";
 
 const PERSIAN_DIGIT = /[\u06f0-\u06f9]/;
 const DIGIT = /\p{Nd}/u;
+/** Digits with one sign, before or after them. */
+const SIGNED = /^(?:[-+\u2212]\p{Nd}+|\p{Nd}+[-+\u2212])$/u;
 const SHEKEL = /^[-+\u2212]?(?:₪[\d.,]*\d|\d[\d.,]*₪)$/;
 
 /** The numbers with signs among `letters`, as from and to. */
@@ -63,9 +65,11 @@ export function markNumbers(
   for (const [from, to] of numbersIn(letters)) {
     const chains = chainsOf(letters, from, to);
     const text = letters.slice(from, to).map((l) => l.text);
-    if (text.some((t) => PERSIAN_DIGIT.test(t)))
-      inEnglish.fill(chains.length > 1, from, to);
-    else if (chains.length > 1 && !language.startsWith("ar"))
+    if (text.some((t) => PERSIAN_DIGIT.test(t))) {
+      // A minus before or after the number is at its other side in both.
+      const isSigned = SIGNED.test(text.join(""));
+      inEnglish.fill(chains.length > 1 && !isSigned, from, to);
+    } else if (chains.length > 1 && !language.startsWith("ar"))
       for (const [start, end] of chains)
         inEnglish.fill(
           text.slice(start - from, end - from).some((t) => DIGIT.test(t)),

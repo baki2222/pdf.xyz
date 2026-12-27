@@ -11,6 +11,7 @@ import { flowPageText, type PdfFlowText } from "../pdf-text/flow";
 import type { FlowWithTables } from "../pdf-text/ruled-flow";
 import {
   mostFromRight,
+  type ReadCell,
   rightToLeftBookView,
   SheetStyles,
   STYLES_CONTENT_TYPE_OVERRIDE,
@@ -39,6 +40,7 @@ import {
   rethrowIfAttemptAbort,
   type RunControl,
 } from "../attempt-abort";
+import { readMarkedCell } from "../pdf-text/sheet-marks";
 import { gridOf, layoutGrid, type Segment } from "./layout-grid";
 import {
   PageScanDecodeBudgetError,
@@ -258,9 +260,18 @@ async function xlsx(
   pages: readonly SheetTextPage[],
   options: PdfToExcelRenderOptions = {},
 ): Promise<Uint8Array> {
+  const rowsOf = ({
+    turned,
+    text,
+  }: SheetTextPage): (string | ReadCell | null)[][] =>
+    turned
+      ? gridOf(turned.lines, true).map((row) =>
+          row.map((cell) => (cell ? readMarkedCell(cell) : null)),
+        )
+      : layoutGrid(text);
   const read = pages.map((page) => ({
     name: pageSheetName(page.pageNumber),
-    rows: page.turned ? gridOf(page.turned.lines, true) : layoutGrid(page.text),
+    rows: rowsOf(page),
     rightToLeft: page.turned?.rightToLeft === true,
   }));
   const parts = options.sheetPerPage

@@ -26,6 +26,8 @@ import { heightOf } from "./reading-lines";
 import { drawsByUnicode } from "./reading-numbers";
 import { isSideways, mirroredPage, readingPage } from "./reading-side";
 
+import { markedText } from "./sheet-marks";
+
 export interface TurnedPage {
   page: FlowPage;
   /** Its first column is the rightmost. */
@@ -84,6 +86,14 @@ const itemsOf = (words: readonly FlowWord[], pageHeight = 0) =>
         ];
   });
 
+/** And with how each is drawn, for {@link markedText}. */
+const drawnItems = (words: readonly FlowWord[]) =>
+  words.flatMap((word) =>
+    itemsOf([word]).map((item) =>
+      word.drawn?.fromRight ? { ...item, drawn: word.drawn.text } : item,
+    ),
+  );
+
 /** The words of a turned page as Extract Tables takes them. */
 export const turnedItems = ({ blocks }: FlowPage, pageHeight: number) =>
   itemsOf(
@@ -125,9 +135,13 @@ function rowsOf(page: FlowPage): FlowLine[][] {
   return rows;
 }
 
-const runOf = ({ text, x0, x1 }: Phrase): SheetRun => {
+const runOf = ({ text, x0, x1, from }: Phrase): SheetRun => {
   const start = Math.round(x0 * STEPS);
-  return { text, start, end: Math.max(start + 1, Math.round(x1 * STEPS)) };
+  return {
+    text: from ? markedText(from) : text,
+    start,
+    end: Math.max(start + 1, Math.round(x1 * STEPS)),
+  };
 };
 
 /**
@@ -139,7 +153,7 @@ export function sheetLines(page: FlowPage): SheetRun[][] {
   const out: SheetRun[][] = [];
   const rows = rowsOf(page);
   const phrases = phrasesOfRows(
-    rows.map((lines) => itemsOf(lines.flatMap((line) => line.words))),
+    rows.map((lines) => drawnItems(lines.flatMap((line) => line.words))),
   );
   let above: FlowLine | undefined;
   for (const [r, row] of rows.entries()) {
