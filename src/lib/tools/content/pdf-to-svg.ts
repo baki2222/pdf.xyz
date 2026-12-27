@@ -14,10 +14,10 @@ import { toolFileCeilingMb } from "@/lib/tools/file-ceilings";
  * The sentences about Arabic, Hebrew, Hindi and Bengali were read on 2026-12-27 from
  * pages Chromium printed, with their fonts installed, and from the Hebrew page of
  * a Word file; `page-svg.test.ts` holds the order of its letters.
- * The one about repeating patterns was read on 2026-12-26 from nine pages, each
- * drawn beside its PDF: seven looked alike, two had lost a part of every tile.
- * MuPDF writes them so (read with a newer one than the image's).
- * The one about print and spot colours is held by `worker:svg-proof`, in the image.
+ * The ones about repeating patterns and outlined letters rest on two steps of ours
+ * (`workers/pdf-to-svg/for-mutool.ts` and `letter-outlines.ts`), because MuPDF loses
+ * parts of a tile and the line around a letter. They, and the one about print and
+ * spot colours, are held by `worker:svg-proof`, in the image.
  */
 const tool = getToolBySlug("pdf-to-svg");
 if (!tool) throw new Error("pdf-to-svg content has no catalogue tool");
@@ -95,7 +95,7 @@ const content: ToolContent = {
     },
     {
       q: "What does not come along?",
-      a: "Links, bookmarks and form fields you can fill are left behind, and the PDF's layers are not kept as layers. Colours made for print are turned into screen colours, and a spot colour comes as its screen look, so they can differ a little from what your PDF program shows. A colour gradient becomes a picture. A repeating pattern, such as a grid or a hatched area, can look a little different or lose some of its parts, so check it. The white of the paper is not in the file, so the background is see-through: on a dark web page, put a white area behind it. Some clipped or see-through parts stay clips and masks in the SVG, and a simple program can ignore those.",
+      a: "Links, bookmarks and form fields you can fill are left behind, and the PDF's layers are not kept as layers. Colours made for print are turned into screen colours, and a spot colour comes as its screen look, so they can differ a little from what your PDF program shows. A colour gradient becomes a picture. The white of the paper is not in the file, so the background is see-through: on a dark web page, put a white area behind it. A repeating pattern, such as a hatched area, stays a pattern in the SVG, and some clipped or see-through parts stay clips and masks. A simple program can ignore those. The result names a page on which a pattern or an outline around letters may have come out wrong.",
     },
     {
       q: "How many pages can I convert at once?",

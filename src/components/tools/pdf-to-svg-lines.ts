@@ -33,7 +33,8 @@ export function svgResultLines(
 ): string[] {
   if (!found) return [];
   const lines: string[] = [];
-  const { pictureOnly, empty = [], leftOut, made, pageCount } = found;
+  const { pictureOnly, empty = [], compare = [] } = found;
+  const { leftOut, made, pageCount } = found;
   const named = (pages: readonly number[]) =>
     made.length === 1 && pageCount === 1 ? "This page" : pagesNamed(pages);
   if (pictureOnly.length > 0) {
@@ -46,6 +47,10 @@ export function svgResultLines(
   if (empty.length > 0)
     lines.push(
       `${named(empty)} ${empty.length === 1 ? "is blank in its SVG file. Our server found nothing on it" : "are blank in their SVG files. Our server found nothing on them"} that can be seen.`,
+    );
+  if (compare.length > 0)
+    lines.push(
+      `${named(compare)} may look different from the PDF where a pattern repeats or letters have an outline. Compare ${compare.length === 1 ? "it" : "them"} with your PDF.`,
     );
   // Without Ghostscript's profiles mutool adds the inks up by plain sums.
   if (found.printColours === "kept")

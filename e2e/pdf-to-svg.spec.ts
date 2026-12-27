@@ -74,6 +74,7 @@ async function mockWorker(page: Page, { proven = true, tooLarge = 0 } = {}) {
             ),
             end: "done",
           }),
+          blank: async (_original, asked) => [...asked],
           close: async () => {},
         }),
       },

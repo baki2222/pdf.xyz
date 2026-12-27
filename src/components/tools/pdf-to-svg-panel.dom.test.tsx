@@ -115,6 +115,7 @@ function stubNetwork(
             ),
             end: "done",
           }),
+          blank: async (_original, asked) => [...asked],
           close: async () => {},
         }),
       }).process({
@@ -328,6 +329,15 @@ describe("what the card says", () => {
     ]);
     expect(say({ empty: [1, 2] })).toEqual([
       "Pages 1–2 are blank in their SVG files. Our server found nothing on them that can be seen.",
+    ]);
+  });
+
+  it("says which pages to compare with the PDF", () => {
+    expect(say({ pageCount: 1, made: [1], compare: [1] })).toEqual([
+      "This page may look different from the PDF where a pattern repeats or letters have an outline. Compare it with your PDF.",
+    ]);
+    expect(say({ compare: [1, 2] })).toEqual([
+      "Pages 1–2 may look different from the PDF where a pattern repeats or letters have an outline. Compare them with your PDF.",
     ]);
   });
 

@@ -672,7 +672,7 @@ export const tools: Tool[] = [
     name: "PDF to SVG",
     tagline: "Turn each page into an SVG drawing.",
     description:
-      "Turn each page of a PDF into an SVG drawing. Keep the letters as shapes for logos and cutting machines, or as text you can still change.",
+      "Turn each PDF page into an SVG drawing. Keep letters as shapes for logos and cutting machines, or as text you can change.",
     category: "convert-from",
     icon: "edit",
     processing: "server",
