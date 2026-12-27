@@ -12,6 +12,21 @@ looks the same in all three.
 | `ligature`   | LibreOffice Writer, Noto Sans             | "fi", one code for two letters, on page 2        |
 | `lost-table` | pdf-lib, Noto Sans Bengali, `subset`: off | the font has no `/ToUnicode` at all              |
 
+## Names of fonts
+
+Ghostscript does not write a font's name as it was: it reads 47 bytes of it, the
+subset prefix among them, drops spaces and then every such prefix, gives it one
+of its own, and writes other bytes with small digits (`#cb`). A font without a
+name is "Anonymous". Three PDFs of one text, printed by Chromium in Noto Sans
+Bengali and given these names, and what plain `gs -sDEVICE=pdfwrite` of the same
+image wrote from each (`.plain.pdf`):
+
+| file           | the font's name                                         | the name it got                             |
+| -------------- | ------------------------------------------------------- | ------------------------------------------- |
+| `name-chinese` | four bytes of GBK, `#CB#CE#CC#E5`                       | `#cb#ce#cc#e5`                              |
+| `name-long`    | Noto Sans Bengali UI Condensed ExtraBold Italic Regular | `NotoSansBengaliUICondensedExtraBoldItalic` |
+| `name-none`    | none                                                    | `Anonymous`                                 |
+
 Both faces have the SIL Open Font License. No author, title or company is in the
 files; the words are samples of our own.
 

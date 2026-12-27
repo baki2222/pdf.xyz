@@ -6,7 +6,7 @@
  * hundred lines in one block, no letters at all. The page looks right; text
  * copied out of it is not.
  *
- * WHICH FONT IS WHICH. The names stay but for the subset prefix, and two
+ * WHICH FONT IS WHICH. What a name becomes is known (`nameItGives`), and two
  * fonts of a file can share one: a report joined from two others has two
  * subsets of one face, and code 3 is another letter in each. So a name only
  * says who may be asked. For each code the original's value must become,
@@ -106,9 +106,25 @@ interface Budget extends CodeBudget {
   bytes: number;
 }
 
-/** A name without its subset prefix or its spaces, which Ghostscript drops. */
-const plainName = (name: string) =>
-  name.replace(/^[A-Z]{6}\+/, "").replace(/\s/g, "");
+/** What Ghostscript calls a font without a name. */
+const NAMELESS = "Anonymous";
+/** The bytes of a font's name that Ghostscript 10.00.0 reads, prefix and all. */
+const NAME_BYTES = 47;
+
+/**
+ * The name Ghostscript gives a font of the original, before its own prefix: cut
+ * first, then without spaces (a tab stays), then without prefixes, also two.
+ * A name is read as one character for each byte.
+ */
+const nameItGives = (name: string) =>
+  name
+    .slice(0, NAME_BYTES)
+    .replaceAll(" ", "")
+    .replace(/^(?:[A-Z]{6}\+)+/, "") || NAMELESS;
+
+/** The name a font of the copy has, without the prefix Ghostscript gave it. */
+const nameItGave = (name: string) =>
+  name.replace(/^[A-Z]{6}\+/, "") || NAMELESS;
 
 /** The limit on comparisons was met. */
 class WorkDoneError extends Error {}
@@ -128,6 +144,7 @@ class Reader {
     private readonly lib: PdfLibModule,
     private readonly context: PDFContext,
     private readonly budget: Budget,
+    private readonly nameOf: (name: string) => string,
   ) {}
 
   private get(dict: PDFDict, key: string): PDFObject | undefined {
@@ -281,7 +298,7 @@ class Reader {
     return {
       object,
       kind,
-      name: plainName(this.word(dict, "BaseFont")),
+      name: this.nameOf(this.word(dict, "BaseFont")),
       identity:
         kind !== "composite" || /^\/Identity-[HV]$/.test(String(encoding)),
       table,
@@ -544,7 +561,9 @@ export async function restoreLetters(
     await contextOf(lib, written),
   ];
   if (!before || !after) return { bytes: null, report };
-  const originals = byName(new Reader(lib, before, budget).fonts());
+  const originals = byName(
+    new Reader(lib, before, budget, nameItGives).fonts(),
+  );
 
   const streams = new Map<number, Uint8Array>();
   const tables = new Map<number, Uint8Array>();
@@ -558,7 +577,7 @@ export async function restoreLetters(
     settled.set(table, other === undefined || other === text ? text : "");
   };
   const work = new Work(comparisons);
-  for (const font of new Reader(lib, after, budget).fonts()) {
+  for (const font of new Reader(lib, after, budget, nameItGave).fonts()) {
     const { table, tableObject, object } = font;
     let text = "";
     const candidates = originals.get(keyOf(font)) ?? [];
