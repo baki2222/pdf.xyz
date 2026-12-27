@@ -162,7 +162,7 @@ function withoutCopies(drawn: readonly Placed[]): Placed[] {
 }
 
 /** pdf.js's lines, with the pieces of each from left to right. */
-function linesOf(items: readonly TextItemLike[]): Line[] {
+function linesOf(items: readonly TextItemLike[], named: boolean): Line[] {
   const out: Line[] = [];
   let start = 0;
   let drawn: Placed[] | null = [];
@@ -181,7 +181,7 @@ function linesOf(items: readonly TextItemLike[]): Line[] {
       base: sorted?.length
         ? Number((items[sorted[0]!.index]!.transform as number[])[5])
         : 0,
-      filled: filled.sort(byLeft),
+      filled: named ? [] : filled.sort(byLeft),
       spaces: spaces.sort(byLeft),
       words: [],
     });
@@ -364,7 +364,7 @@ function lettersOfLine(line: Line, page: Page): Drawn[] | null {
     const last = out.at(-1);
     const place = page.places.get(letter.item)!;
     const { em } = place;
-    // An item without text but with a width is no gap: `./named-letters`.
+    // An item without text but with a width is no gap: a sign was drawn there.
     for (; (line.filled[filled]?.x0 ?? Infinity) <= letter.x0; filled++)
       if (line.filled[filled]!.x0 <= end + SPACE * em)
         end = Math.max(end, line.filled[filled]!.x1);
@@ -704,7 +704,7 @@ export function readingItems(
   items: TextItemLike[],
   named = false,
 ): TextItemLike[] {
-  const lines = linesOf(items);
+  const lines = linesOf(items, named);
   const places = new Map<number, Placed>();
   let lo = Infinity;
   let hi = -Infinity;
@@ -721,8 +721,6 @@ export function readingItems(
       for (const { text } of places.values()) yield* text.split(/\s+/u);
     })(),
   );
-  // Letters that the file names are in reading order in every shape.
-  if (named && !lamAlef.asRead) lamAlef.drawnAlone = lamAlef.drawnJoined = true;
   const page: Page = {
     named,
     names: {

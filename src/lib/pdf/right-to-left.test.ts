@@ -10,6 +10,7 @@ import {
   type DrawnAs,
   type RightCell,
 } from "@/tests/right-to-left-page";
+import { flat, recordedPages } from "@/tests/right-to-left-items";
 import { LINE_LETTERS, readingItems } from "./right-to-left";
 import { inReadingOrder } from "./shaped-text";
 import {
@@ -34,49 +35,9 @@ const linesOf = async (cells: readonly RightCell[], as?: DrawnAs) =>
   (await read(await rightToLeftPdf([cells], as)))
     .split("\n")
     .map((l) => l.trim());
-const flat = (text: string) => text.normalize("NFC").replace(/\s+/g, " ");
 
 describe("pages that real programs made", () => {
-  const DIR = "src/tests/fixtures/right-to-left-items";
-  type Recorded = [string, string, number[], number, number, string, 0 | 1];
-  const pages = readdirSync(DIR)
-    .filter((file) => file.endsWith(".jsonl"))
-    .map((file) => {
-      const [page, ...items] = readFileSync(path.join(DIR, file), "utf8")
-        .trim()
-        .split("\n")
-        .map((line) => JSON.parse(line) as unknown);
-      const { from, named, typed } = page as {
-        from: string;
-        named: boolean;
-        typed: string[];
-      };
-      return {
-        file,
-        from,
-        named,
-        typed: typed.map(flat),
-        items: (items as Recorded[]).map(
-          ([
-            str,
-            dir,
-            transform,
-            width,
-            height,
-            fontName,
-            end,
-          ]): TextItemLike => ({
-            str,
-            dir,
-            transform,
-            width,
-            height,
-            fontName,
-            hasEOL: end === 1,
-          }),
-        ),
-      };
-    });
+  const pages = recordedPages();
 
   it("are of three programs, and most were wrong as drawn", () => {
     expect(pages.length).toBeGreaterThanOrEqual(12);
@@ -238,6 +199,188 @@ describe("what a line is", () => {
     expect(
       await linesOf([...word("כותרת", 545), ...word("מודגשת", 500)]),
     ).toEqual(["כותרת מודגשת"]);
+  });
+});
+
+/**
+ * What pdf.js gives for shapes that programs draw, one rule at a time. An
+ * item is its text, its left edge and its width, in letters of 12 points. Each
+ * was cut out of a page that Word, LibreOffice or Chrome made.
+ */
+describe("the places of a line's pieces", () => {
+  type Piece = [str: string, x: number, width: number, y?: number];
+  const RIGHT = /[\u0590-\u08ff]/;
+  const itemsOf = (pieces: readonly Piece[]): TextItemLike[] =>
+    pieces.map(([str, x, width, y = 700]) => ({
+      str,
+      dir: RIGHT.test(str) ? "rtl" : "ltr",
+      transform: [12, 0, 0, 12, x, y],
+      width,
+      height: 12,
+      fontName: "F",
+      hasEOL: str === "",
+    }));
+  const readAs = (pieces: readonly Piece[], named = false) =>
+    textItemsToPlainText(readingItems(itemsOf(pieces), named));
+
+  it("a vowel sign with a place of its own is in its letter", () => {
+    expect(
+      readAs([
+        ["ב", 107, 6],
+        ["\u05b8", 109, 0],
+        ["א", 100, 6],
+      ]).normalize("NFC"),
+    ).toBe("ב\u05b8א");
+  });
+
+  it("a comma of another font goes into the gap that was left for it", () => {
+    expect(
+      readAs([
+        ["שלום עולם", 100, 60],
+        [",", 129, 3],
+      ]),
+    ).toBe("שלום, עולם");
+  });
+
+  it("the pieces of a line are read by place, not as they were drawn", () => {
+    const drawn: Piece[] = [
+      ["של כל", 100, 30],
+      ["המחיר", 135, 30],
+      ["שולחן", 60, 35],
+    ];
+    expect(readAs(drawn)).toBe("המחיר של כל שולחן");
+  });
+
+  it("a small gap is a space, unless the file names each letter", () => {
+    const pieces: Piece[] = [
+      ["שלום", 122, 20],
+      ["לכם", 100, 20.2],
+    ];
+    expect(readAs(pieces)).toBe("שלום לכם");
+    expect(readAs(pieces, true)).toBe("שלוםלכם");
+  });
+
+  it("a space of the file's own is one, however small its place", () => {
+    const words = (between: Piece[]): Piece[] => [
+      ["שלום", 121, 20],
+      ...between,
+      ["לכם", 100, 20.5],
+    ];
+    expect(readAs(words([[" ", 120.5, 0.5]]))).toBe("שלום לכם");
+    expect(readAs(words([]))).toBe("שלוםלכם");
+  });
+
+  it("a space at the end of a piece counts where the pieces hold theirs", () => {
+    const joined: Piece[] = [
+      ["שלום ", 120, 20],
+      ["לכם ", 100, 20],
+    ];
+    expect(readAs(joined)).toBe("שלום לכם");
+    // Here each such piece has a gap after it as well, so one without a gap
+    // is no end of a word.
+    expect(
+      readAs([
+        ["שלום ", 180, 20],
+        ["לכם ", 155, 20],
+        ["יל ", 138, 12],
+        ["דים ", 126, 12],
+        ["טובים", 100, 21],
+      ]),
+    ).toBe("שלום לכם ילדים טובים");
+  });
+
+  it("the wide gaps of a justified line do not make cells of it", () => {
+    const words = ["אחת", "שתיים", "שלוש", "ארבע", "חמש"];
+    const line = (gap: number) =>
+      readingItems(
+        itemsOf(words.map((w, i) => [w, 500 - i * (30 + gap), 30] as Piece)),
+      ).filter((item) => item.str === " ").length;
+    // 1.5 em between all of them: one line, and no cell is parted.
+    expect(line(18)).toBe(0);
+    expect(line(30)).toBe(4);
+  });
+
+  it("a line of only an address reads as its paragraph does", () => {
+    const lines: Piece[] = [
+      ["אפשר לפנות אלינו בכל שעה של היום, לפי הכתובת", 100, 300],
+      ["", 100, 0],
+      ["www.example.org", 300, 100, 686],
+      ["(", 294, 5, 686],
+      ["", 100, 0, 686],
+    ];
+    // The bracket at the left end is the line's last sign, and opens nothing.
+    expect(readAs(lines).trim().split("\n")[1]).toBe("www.example.org)");
+  });
+
+  it("a full stop that was drawn at the wrong end is at the end", () => {
+    expect(
+      readAs([
+        ["המחיר סופי", 100, 60],
+        [".", 160, 3],
+      ]),
+    ).toBe("המחיר סופי.");
+  });
+
+  it("two columns with lines at two heights are not one line", () => {
+    const row = (right: string, left: string): Piece[] => [
+      [right, 300, 200],
+      [left, 60, 200, 692],
+    ];
+    expect(
+      readAs(row("זה הטור הימני של העמוד", "וזה הטור השמאלי של העמוד")).split(
+        "\n",
+      ),
+    ).toEqual(["זה הטור הימני של העמוד", "וזה הטור השמאלי של העמוד"]);
+    // A row of a table may have a cell a little lower as well.
+    expect(readAs(row("שולחן משרדי", "35.50"))).toBe("שולחן משרדי 35.50");
+  });
+
+  it("slanted text stays as it is", () => {
+    const [item] = itemsOf([["שלום לכם", 100, 60]]);
+    const slanted = [{ ...item!, transform: [10, 6, -6, 10, 100, 100] }];
+    expect(readingItems(slanted)).toBe(slanted);
+  });
+
+  it("English lines on an English page with a name in Hebrew are the same items", () => {
+    const items = itemsOf([
+      ["Name of the person", 100, 90],
+      ["", 100, 0],
+      ["Mr", 100, 14, 680],
+      ["כהן", 118, 20, 680],
+      ["", 100, 0, 680],
+    ]);
+    const read = readingItems(items);
+    expect(read[0]).toBe(items[0]);
+    expect(read[1]).toBe(items[1]);
+    expect(textItemsToPlainText(read).trim()).toBe(
+      "Name of the person\nMr כהן",
+    );
+  });
+
+  it("a sign that is drawn by itself, with a place, leaves no gap", () => {
+    const pieces: Piece[] = [
+      ["ול", 106, 12],
+      ["של", 88, 12],
+    ];
+    const items = itemsOf(pieces);
+    expect(textItemsToPlainText(readingItems(items))).toBe("ול של");
+    const sign = { ...itemsOf([["", 100, 6]])[0]!, hasEOL: false };
+    expect(
+      textItemsToPlainText(readingItems([items[0]!, sign, items[1]!])),
+    ).toBe("ולשל");
+    // A file that names its letters has named that one with a letter beside
+    // it: what is left of it is the space of the page.
+    expect(
+      textItemsToPlainText(readingItems([items[0]!, sign, items[1]!], true)),
+    ).toBe("ול של");
+  });
+
+  it("a letter without a width is as wide as one", () => {
+    const pieces: Piece[] = [
+      ["ב", 105, 6],
+      ["א", 100, 0],
+    ];
+    expect(readAs(pieces)).toBe("בא");
   });
 });
 

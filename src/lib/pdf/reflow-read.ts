@@ -69,15 +69,18 @@ const MAX_PLACE_LINKS = 20_000;
 /** U+0000 is what pdf.js gives for a glyph with no letter (`./text-unmapped`). */
 const NO_LETTER = /\u0000/g;
 /**
- * Scripts whose letters or words a PDF often stores in another order than they
- * are read. Chromium says what its letters are, and Bengali and Hindi from it
- * come out right since 2026-12-26 (`./named-letters`); of Arabic and Hebrew the
- * letters of a word do, and the words of a line do not
- * (named-letters.test.ts). A PDF from another program may say nothing, and most
- * of those have no unread letter to warn by. So the note is for all of them.
+ * Scripts whose letters a PDF often stores in another order than they are
+ * read. Chromium says what its letters are, and Bengali and Hindi from it come
+ * out right since 2026-12-26 (`./named-letters`). A PDF from another program
+ * may say nothing, and most of those have no unread letter to warn by. So the
+ * note is for all of them.
+ *
+ * The words of an Arabic or Hebrew line are in order since 2026-12-27
+ * (`./right-to-left`). What can still be wrong is two joined letters of an
+ * Arabic word, in some fonts, and vowel signs: Hebrew is here with those alone.
  */
 const REORDERED =
-  /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}]/gu;
+  /[\p{Script=Arabic}\p{Script=Syriac}\u0591-\u05c7\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}]/gu;
 /** Fewer letters than this is a name or a sign, not text in that script. */
 const REORDERED_MIN = 20;
 

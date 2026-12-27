@@ -12,3 +12,7 @@ height, its font, and 1 where a line ends.
 
 The text was made up for this. The PDFs are not here: they hold pieces of fonts
 that are not ours to give away. These files hold no font.
+
+`limits/` holds two pages of the same kind that do not come out as they were
+typed yet. `src/lib/tools/right-to-left-copy.test.ts` reads them: what the
+tools' pages warn of stands for as long as these show it.

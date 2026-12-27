@@ -8,6 +8,7 @@ import {
   rightToLeftPdf,
   tableFromRight,
   type DrawnAs,
+  type RightCell,
 } from "@/tests/right-to-left-page";
 import { rangeText, runCompareViewChain } from "@/tests/compare-view-chain";
 import { pdfToEpub } from "./pdf-to-epub";
@@ -155,6 +156,71 @@ describe("what stays as it was", () => {
   });
 });
 
+describe("lines that run the other way than their page", () => {
+  it("English paragraphs that are marked by an indent stay two", async () => {
+    // Set to both edges, as a book is: the indent alone parts them. ("the "
+    // is 20 points wide, so a line without it ends where the others do.)
+    const line = "the tenant pays the rent on the first day of each month";
+    const english: [string, number][] = [
+      [line.slice(4), 80],
+      [line, 60],
+      [line, 60],
+      [line.slice(4), 80],
+      [line, 60],
+      [line, 60],
+    ];
+    const { markdown } = await pdfToMarkdown(
+      await rightToLeftPdf([
+        [
+          ...linesFromRight(Array.from({ length: 6 }, () => PROSE[0]!)),
+          ...english.map(([text, right], i) => ({
+            text,
+            right,
+            y: 640 - i * 16,
+            fromLeft: true,
+          })),
+        ],
+      ]),
+      { sourceName: "a.pdf" },
+      legacy,
+    );
+    const lines = english.map(([text]) => text);
+    expect(markdown).toContain(
+      `${lines.slice(0, 3).join(" ")}\n\n${lines.slice(3).join(" ")}`,
+    );
+  });
+
+  it("a Hebrew name in an English table does not turn the table", async () => {
+    const row = (cells: string[], y: number): RightCell[] =>
+      cells.map((text, i) =>
+        /[a-z0-9]/i.test(text)
+          ? { text, right: 60 + i * 150, y, fromLeft: true }
+          : { text, right: 100 + i * 150, y },
+      );
+    const { preview } = await pdfToHtml(
+      await rightToLeftPdf([
+        [
+          ...row(["Name", "Town", "Amount"], 700),
+          ...row(["Mary", "Leeds", "120.50"], 678),
+          ...row(["משה", "Haifa", "75.00"], 656),
+          ...row(["John", "York", "19.90"], 634),
+        ],
+      ]),
+      {
+        sourceName: "a.pdf",
+        pictures: false,
+        pageMarks: false,
+        removeRepeatedLines: true,
+      },
+      legacy,
+    );
+    const html = preview!;
+    expect(html).toMatch(/<table>/);
+    expect(html).not.toMatch(/<table[^>]*dir="rtl"/);
+    expect(html.indexOf("Name</")).toBeLessThan(html.indexOf("Amount</"));
+  });
+});
+
 describe("a link on such a page", () => {
   it("has the words that stand under it on the page", async () => {
     const doc = await PDFDocument.load(
@@ -165,7 +231,7 @@ describe("a link on such a page", () => {
     const { pages } = await import("./text").then(async (m) =>
       m.extractPdfTextItems(await doc.save(), legacy),
     );
-    const word = pages[0]!.drawn.find((i) => i.str === "התנאים")!;
+    const word = pages[0]!.drawn.find((i) => i.str === "לקרוא")!;
     const [, , , , x, y] = word.transform as number[];
     doc.getPage(0).node.set(
       PDFName.of("Annots"),
@@ -184,7 +250,7 @@ describe("a link on such a page", () => {
       legacy,
     );
     expect(markdown).toContain(
-      "נא לקרוא את [התנאים](https://example.org/terms) לפני החתימה",
+      "נא [לקרוא](https://example.org/terms) את התנאים לפני החתימה",
     );
   });
 });

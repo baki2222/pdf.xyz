@@ -69,7 +69,7 @@ export function lettersNote({
   if (n > 0)
     return `Some letters could not be read: ${count(n, "mark has", "marks have")} no letter stored in this PDF, so ${n === 1 ? "it is" : "they are"} left out. This happens most in scripts such as Bengali and Hindi, where letters can also come out in the wrong order. Check the text against the page.`;
   return orderInDoubt
-    ? "Check the text against the page. In scripts such as Arabic, Hebrew, Bengali and Hindi, a PDF can store the letters or words in another order than you read them, and they can come out in the wrong order here."
+    ? "Check the text against the page. In scripts such as Arabic, Bengali and Hindi, a PDF can store some letters in another order than you read them, and they can come out in the wrong order here."
     : null;
 }
 
