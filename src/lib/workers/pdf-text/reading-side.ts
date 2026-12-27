@@ -18,6 +18,8 @@
  * one box, as with vowel signs, an order can be wrong that the glyphs would
  * show.
  */
+import { lamAlefNames } from "./lam-alef";
+import { startsRight } from "./line-side";
 import { lineText } from "./page-order";
 import type {
   DrawnWord,
@@ -40,6 +42,7 @@ import {
   readsFromRight,
   RIGHT_TO_LEFT,
   type DrawnLetter,
+  type NamedBy,
   type Piece,
 } from "./reading-letters";
 import {
@@ -72,6 +75,8 @@ const CELL_EMS = 2;
 /** A narrower one is inside a word. */
 const WORD_GAP_EMS = 0.06;
 const TOUCHING_EMS = 0.03;
+/** So is one beside a letter with a sign on it, which some printers set wide. */
+const MARKED_GAP_EMS = 0.14;
 
 /**
  * Letters that join the one after them. Where two words touch and the second
@@ -122,10 +127,14 @@ function namesSignsFirst(blocks: readonly FlowBlock[]): boolean {
   return first > 0;
 }
 
+function* textsOf(lines: readonly FlowLine[]): Generator<string> {
+  for (const { words } of lines) for (const { text } of words) yield text;
+}
+
 /** What is the same for a whole page while its lines are read. */
 interface PageSide {
   loose: LooseLetters;
-  signsFirst: boolean;
+  names: NamedBy;
   /** The page reads from the right, mirrored at this x. */
   mirror: number | null;
 }
@@ -134,18 +143,6 @@ interface PageSide {
 interface BlockSide {
   fromRight: boolean;
   arabic: boolean;
-  /** One line has a side of its own; a line of several has the block's. */
-  alone: boolean;
-}
-
-function readsLineFromRight(
-  line: FlowLine,
-  { fromRight, alone }: BlockSide,
-): boolean {
-  const [right, left] = countSides([line]);
-  if (!RIGHT_TO_LEFT.test(lineText(line)) && left > 0 && (alone || !fromRight))
-    return false;
-  return !alone || right === left ? fromRight : right > left;
 }
 
 const letter = (text: string, x0: number, x1: number): DrawnLetter => ({
@@ -184,19 +181,25 @@ function drawnLine(
   line: FlowLine,
   em: number,
   side: BlockSide,
-  { loose, signsFirst }: PageSide,
+  { loose, names }: PageSide,
 ): DrawnLetter[] {
   const right = RIGHT_TO_LEFT.test(lineText(line));
   const out: DrawnLetter[] = [];
   let end = 0;
   line.words.forEach((word, i) => {
     const own = loose.get(word) ?? [];
-    const parts = right ? drawnParts(word.text, signsFirst) : [...word.text];
+    const parts = right ? drawnParts(word.text, names) : [...word.text];
     const letters = lettersOf(word, parts, own);
     const gap = word.xMin - end;
     const before = line.words[i - 1];
     const first = letters[0];
-    if (before && !((right || side.fromRight) && gap < WORD_GAP_EMS * em))
+    const marked =
+      right && before !== undefined && HAS_MARK.test(before.text + word.text);
+    // Of the lower of the two: a sign can make a word's box a half higher.
+    const inside = marked
+      ? (MARKED_GAP_EMS * Math.min(heightOf(before), heightOf(word))) / LINE_EMS
+      : WORD_GAP_EMS * em;
+    if (before && !((right || side.fromRight) && gap < inside))
       out.push(letter(" ", end, word.xMin));
     else if (
       before &&
@@ -327,7 +330,7 @@ function readCell(
 /** One line in reading order. */
 function readLine(line: FlowLine, side: BlockSide, page: PageSide): FlowLine {
   const right = RIGHT_TO_LEFT.test(lineText(line));
-  const fromRight = readsLineFromRight(line, side);
+  const { fromRight } = side;
   // A line of another script on a page that is not mirrored stays as it is.
   if (!right && !fromRight && page.mirror === null) return line;
   const em = heightOf(line) / LINE_EMS;
@@ -379,11 +382,9 @@ function withLabels(lines: readonly FlowLine[]): FlowLine[] {
 
 function readBlock(block: FlowBlock, page: PageSide, work: Work): FlowBlock {
   const lines = wholeLines(block.lines, work);
-  const [right, left] = countSides(lines);
   const side: BlockSide = {
-    fromRight: right === left ? page.mirror !== null : right > left,
+    fromRight: startsRight(lines, countSides(lines), page.mirror !== null),
     arabic: lines.some((l) => ARABIC_LETTERS.test(lineText(l))),
-    alone: block.lines.length === 1,
   };
   const read = lines.map((line) => readLine(line, side, page));
   if (page.mirror !== null) sortLevelPieces(read, work);
@@ -445,7 +446,10 @@ function readPage(page: FlowPage, mend: boolean, work: Work): ReadPage {
   const [right, left] = countSides(lines);
   const side: PageSide = {
     loose,
-    signsFirst: namesSignsFirst(blocks),
+    names: {
+      signsFirst: namesSignsFirst(blocks),
+      lamAlef: lamAlefNames(textsOf(lines)),
+    },
     mirror: right > left ? lo + hi : null,
   };
   const read = blocks.flatMap((block, i) => {
@@ -479,12 +483,16 @@ function sameLetters(a: FlowPage, b: FlowPage): boolean {
   );
 }
 
-/** Is there upright text here that reads from the right? */
+/**
+ * Is there upright text here that reads from the right? Digits and signs of
+ * Arabic in an English page are drawn as they are read.
+ */
 const needsReading = (page: FlowPage) =>
   page.blocks.some(
     (block) =>
-      block.lines.some((l) => RIGHT_TO_LEFT.test(lineText(l))) &&
-      !isSideways(block),
+      block.lines.some(({ words }) =>
+        words.some(({ text }) => readsFromRight(text)),
+      ) && !isSideways(block),
   );
 
 /**

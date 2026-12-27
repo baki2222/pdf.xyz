@@ -4,6 +4,7 @@
  * from left to right, which is what poppler gives.
  */
 import { describe, expect, it } from "vitest";
+import { lamAlefNames } from "./lam-alef";
 import {
   type DrawnLetter,
   drawnParts,
@@ -123,14 +124,19 @@ describe("facingBrackets", () => {
   });
 });
 
+const named = (signsFirst: boolean) => ({
+  signsFirst,
+  lamAlef: lamAlefNames([]),
+});
+
 describe("drawnParts", () => {
   it("keeps a vowel sign with its letter, named before or after it", () => {
     const [bet, patah] = ["\u05d1", "\u05b7"];
-    expect(drawnParts(bet + patah + "\u05d0", false)).toEqual([
+    expect(drawnParts(bet + patah + "\u05d0", named(false))).toEqual([
       bet + patah,
       "\u05d0",
     ]);
-    expect(drawnParts(patah + bet + "\u05d0", true)).toEqual([
+    expect(drawnParts(patah + bet + "\u05d0", named(true))).toEqual([
       bet + patah,
       "\u05d0",
     ]);
@@ -139,7 +145,7 @@ describe("drawnParts", () => {
   it("keeps lam and alef, one shape on the page, in the order they are read", () => {
     // "\u0627\u0644\u0623\u062d\u062f": the shape's two letters come as they are read, the rest turned.
     const drawn = "\u062f\u062d\u0644\u0623\u0627";
-    expect(drawnParts(drawn, false).reverse().join("")).toBe(
+    expect(drawnParts(drawn, named(false)).reverse().join("")).toBe(
       "\u0627\u0644\u0623\u062d\u062f",
     );
   });

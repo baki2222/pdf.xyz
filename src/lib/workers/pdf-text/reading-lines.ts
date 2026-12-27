@@ -14,7 +14,7 @@
  */
 import { lineText } from "./page-order";
 import type { FlowBlock, FlowLine, FlowWord } from "./parse";
-import { readsFromRight, RIGHT_TO_LEFT } from "./reading-letters";
+import { ONLY_MARKS, readsFromRight, RIGHT_TO_LEFT } from "./reading-letters";
 
 /** Thrown when a page takes more looking at than any real page does. */
 export class TooMuchWork extends Error {}
@@ -121,6 +121,9 @@ function looseLetters(
 ): Map<FlowWord, FlowWord[]> {
   const right = words.filter((w) => readsFromRight(w.text));
   const loose = new Set(right.filter((w) => widthOf(w) < NO_WIDTH));
+  // A vowel sign by itself, in the letter it is written on.
+  if (right.length > 0)
+    for (const w of words) if (ONLY_MARKS.test(w.text)) loose.add(w);
   const wide = right.filter((w) => !loose.has(w));
   const bands = new Bands<FlowWord>(work);
   // A little higher and lower than they are: a loose letter may be, too.

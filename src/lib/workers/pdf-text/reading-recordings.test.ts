@@ -30,7 +30,6 @@ const STILL_WRONG: Record<string, readonly (readonly [RegExp, string])[]> = {
   "chrome-arabic-invoice": [[/^مُحَمَّدٌ/, "vowel signs out of place"]],
   "chrome-hebrew-invoice": [[/^שָׁלוֹם/, "vowel signs out of place"]],
   "libreoffice-hebrew-invoice": [[/^שָׁלוֹם/, "vowel signs out of place"]],
-  "libreoffice-arabic-table": [[/^توافق/, "wraps in the middle of INV-204"]],
 };
 /** Paragraphs with no gap between them are one, as in English. */
 const JOINED = ["libreoffice-urdu-prose", "libreoffice-hebrew-invoice"];

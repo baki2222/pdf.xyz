@@ -12,6 +12,8 @@
  * bracket may be written as its other half.
  */
 
+import { type LamAlefNames, lamAlefShapes } from "./lam-alef";
+
 export type LetterKind = "right" | "left" | "digit" | "sign" | "space";
 
 /** A letter with its vowel signs, and from where to where it is drawn. */
@@ -336,14 +338,6 @@ export function facingBrackets(letters: readonly DrawnLetter[]): DrawnLetter[] {
   return out;
 }
 
-const LAM = "\u0644";
-/**
- * Lam and alef are drawn as one shape, whose two letters some files name in
- * the order they are read. These orders of single letters are in no Arabic
- * word, so they are such a shape; the group is its alef.
- */
-const LAM_ALEF =
-  /\u0644([\u0623\u0625\u0622])(?=\u0627)|\u0644(\u0649)|\u0644(\u0627)(?=\u0627|\u0625$)|^[^\p{L}]*\u0644(\u0627)[^\p{L}]*$/u;
 /** Words drawn as one shape: riyal (Arabic and Persian yeh), Allah. */
 const ONE_SHAPE = [
   "\u0631\u064a\u0627\u0644",
@@ -351,6 +345,20 @@ const ONE_SHAPE = [
   "\u0627\u0644\u0644\u0647",
 ];
 const baseLetters = (text: string) => text.match(/\p{L}/gu)?.length ?? 0;
+
+const LAM = "\u0644";
+/** `parts` with each that starts a shape in one part with the next letter. */
+function withShapes(
+  parts: readonly string[],
+  shapes: ReadonlySet<number>,
+): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]!;
+    out.push(shapes.has(i) ? part + parts[++i]! : part);
+  }
+  return out;
+}
 
 /** The parts that make up `shape`, one after the other, as one part. */
 function asOneShape(parts: string[], shape: string): string[] {
@@ -361,11 +369,25 @@ function asOneShape(parts: string[], shape: string): string[] {
   return parts;
 }
 
+/** What a page's file does the same way in all its words. */
+export interface NamedBy {
+  /** It names a vowel sign before its letter. */
+  signsFirst: boolean;
+  lamAlef: LamAlefNames;
+}
+
+/** A part as {@link lamAlefShapes} takes it: its one letter, or a space. */
+const ownLetter = (part: string) =>
+  /^(?=\p{L})[\u0600-\u06ff]/u.exec(part)?.[0] ?? " ";
+
 /**
  * The letters of a word as poppler gives it, in the order they are drawn, each
- * with its vowel signs. `signsFirst`: the file names a sign before its letter.
+ * with its vowel signs.
  */
-export function drawnParts(word: string, signsFirst: boolean): string[] {
+export function drawnParts(
+  word: string,
+  { signsFirst, lamAlef }: NamedBy,
+): string[] {
   let parts = signsFirst
     ? (word.match(/\p{M}*\P{M}|\p{M}+$/gu) ?? []).map((part) =>
         [...part].reverse().join(""),
@@ -374,12 +396,10 @@ export function drawnParts(word: string, signsFirst: boolean): string[] {
   parts = parts.map(plainLetters).filter(Boolean);
   if (parts.length < 2) return parts;
   const single = parts.every((p) => (p.match(/\P{M}/gu) ?? []).length <= 1);
-  const found = single ? LAM_ALEF.exec(parts.join("")) : null;
-  if (found)
-    parts = asOneShape(
-      parts,
-      LAM + (found[1] ?? found[2] ?? found[3] ?? found[4]),
-    );
+  if (single && word.includes(LAM)) {
+    const shapes = lamAlefShapes(parts.map(ownLetter), lamAlef);
+    if (shapes.size > 0) parts = withShapes(parts, shapes);
+  }
   if (!parts.some((p) => baseLetters(p) > 1 && readsFromRight(p)))
     for (const shape of ONE_SHAPE) parts = asOneShape(parts, shape);
   return parts;

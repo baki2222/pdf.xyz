@@ -108,6 +108,26 @@ describe("a page of Hebrew", () => {
   });
 });
 
+describe("a line with a name in the other script", () => {
+  it.each([
+    ["البرنامج: Microsoft Word", true],
+    ["نظام Windows Server Pro", true],
+    ["Company: شركة النور للتجارة", false],
+  ])("%s", (typed, fromRight) => {
+    // As the page shows it: each script in its own order, on its own side.
+    const words = typed.split(" ");
+    const arabic = words.filter((w) => /[\u0600-\u06ff]/.test(w)).reverse();
+    const latin = words.filter((w) => !/[\u0600-\u06ff]/.test(w));
+    const drawn = [...latin, ...arabic].join(" ");
+    const page = pageOf(
+      blockOf(printed("توافق الشركة على دفع المبلغ", 540, 100)),
+      blockOf(printed("يلتزم الطرف بكل ما ورد", 540, 130)),
+      blockOf(printed(drawn, fromRight ? 300 : 60, 160, false)),
+    );
+    expect(linesOf(readingPage(page).page)[2]).toBe(typed);
+  });
+});
+
 describe("a contract in English and Arabic", () => {
   const ENGLISH = "The company agrees to pay the amount";
   const ARABIC = "توافق الشركة على دفع المبلغ";
@@ -186,6 +206,42 @@ describe("pieces that poppler cuts off", () => {
   });
 });
 
+describe("vowel signs in words of their own", () => {
+  const FATHA = "\u064e";
+
+  it("a sign alone goes on the letter it stands over, however wide it is", () => {
+    const line = printed("توافق الشركة على دفع المبلغ", 540, 100);
+    const home = line.words[2]!;
+    // The word's second letter from the right, with a sign of its own width.
+    const x = home.xMax - 9;
+    const sign = word(FATHA, x - 2, x + 2, 97);
+    const { page } = readingPage(
+      pageOf(blockOf(line), blockOf(lineOf([sign]))),
+    );
+    expect(linesOf(page)).toEqual([`توافق الشركة عل${FATHA}ى دفع المبلغ`]);
+  });
+
+  it("a word cut at a letter with a sign is one, and plain words stay two", () => {
+    const cut = (sign: string, gap: number, up = 0) => {
+      const line = printed("توافق الشركة على دفع المبلغ", 540, 100);
+      const at = line.words[0]!.xMin;
+      line.words.unshift(word("هما", at - gap - 18, at - gap));
+      line.words[1]!.text = sign + line.words[1]!.text;
+      line.words[1]!.yMin -= up;
+      return linesOf(
+        readingPage(pageOf(blockOf(lineOf(line.words)))).page,
+      )[0]!.split(" ").length;
+    };
+    // The letters are 10 high: a tenth of that is a gap inside a word only
+    // beside a sign.
+    expect(cut(FATHA, 1)).toBe(5);
+    expect(cut("", 1)).toBe(6);
+    expect(cut(FATHA, 3)).toBe(6);
+    // A sign makes its word's box higher, not the gap inside a word wider.
+    expect(cut(FATHA, 2, 13)).toBe(6);
+  });
+});
+
 describe("a page that is left as it was", () => {
   const page = pageOf(
     blockOf(printed(HEBREW, 540, 100), printed(HEBREW_2, 540, 114)),
@@ -203,6 +259,25 @@ describe("a page that is left as it was", () => {
     expect(readingPage(turned).page).toBe(turned);
     // The control: the same words upright are read.
     expect(readingPage(page).page).not.toBe(page);
+  });
+
+  it("because it has only digits or a currency sign of Arabic, no letter", () => {
+    const english = (last: string) =>
+      pageOf(
+        blockOf(printed("The tenant pays each month", 60, 100, false)),
+        blockOf(printed(last, 60, 130, false)),
+      );
+    for (const last of [
+      "Room ١٢٣ costs ٤٥٦",
+      "Page ۵",
+      "It is 350 \ufdfc each",
+    ]) {
+      const own = english(last);
+      expect(readingPage(own).page).toBe(own);
+    }
+    // The control: one letter is enough.
+    const lettered = english("Section ב of the law");
+    expect(readingPage(lettered).page).not.toBe(lettered);
   });
 
   it("because a letter would be lost: neither way of reading keeps them all", () => {
