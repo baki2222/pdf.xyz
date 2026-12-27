@@ -72,7 +72,7 @@ export function usePdfOpenPassword<R extends { ok: boolean }>(
   job: WorkerJob<R>;
   /** A press is kept. */
   checking: boolean;
-  /** What is being checked, or that the password typed is wrong. */
+  /** What is being checked, or that the password is wrong or not there. */
   note: ReactNode;
   /** Run: `start` now, or once the check has answered. */
   press: (start: () => void) => void;
@@ -117,7 +117,7 @@ export function usePdfOpenPassword<R extends { ok: boolean }>(
     file: File;
     for: "field" | "password";
   } | null>(null);
-  /** The browser found the password typed for `file` wrong. */
+  /** The password typed for `file` is wrong, or none was typed. */
   const [wrong, setWrong] = useState<{ file: File; message: string } | null>(
     null,
   );
@@ -215,6 +215,12 @@ export function usePdfOpenPassword<R extends { ok: boolean }>(
             if (message) setWrong({ file, message });
             else start();
           });
+        return;
+      }
+      if (file && state?.missing) {
+        clearFailure();
+        setWrong({ file, message: state.missing });
+        input.current?.focus();
         return;
       }
       if (answer || !file) {

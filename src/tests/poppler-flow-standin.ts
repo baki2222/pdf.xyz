@@ -35,6 +35,10 @@
  * boxes of upright words, and what they did to a Word file's margins showed
  * only there).
  *
+ * Text from the right is given as poppler gives it, as it is drawn from left to
+ * right (since 2026-12-27). pdf.js puts such a text in its reading order, and
+ * until then the reader under test turned it round a second time.
+ *
  * It refuses as the runner does: a PDF pdf.js cannot open for want of a
  * password throws `PdfTextOpenError("needs-password")`, any other refusal
  * `PdfTextOpenError("unreadable")`.
@@ -67,6 +71,17 @@ import {
  * exactly 1.5 the real one goes either way, with the rounding of the file).
  */
 const BLOCK_PITCH = 1.5;
+
+/** An item's text from left to right; a number or a Latin word is so already. */
+const asDrawn = (str: string, dir: string | undefined) =>
+  dir === "rtl"
+    ? [...str]
+        .reverse()
+        .join("")
+        .replace(/[0-9A-Za-z](?:\S*[0-9A-Za-z])?/g, (s) =>
+          [...s].reverse().join(""),
+        )
+    : str;
 
 type Matrix = number[];
 const apply = (m: Matrix, x: number, y: number): [number, number] => [
@@ -169,10 +184,11 @@ export async function popplerFlowStandIn(
       const turned: FlowLine[] = [];
       for (const item of content.items as {
         str?: string;
+        dir?: string;
         transform?: number[];
         width?: number;
       }[]) {
-        const str = item.str ?? "";
+        const str = asDrawn(item.str ?? "", item.dir);
         if (!str.trim() || !item.transform) continue;
         const t = item.transform;
         const size = Math.hypot(t[2]!, t[3]!) || 1;

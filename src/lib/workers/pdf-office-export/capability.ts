@@ -106,6 +106,10 @@ import {
   docxDrawnTablesProblem,
 } from "./drawn-tables-probe";
 import {
+  addOtherScriptsPage,
+  otherScriptsProblem,
+} from "./other-scripts-probe";
+import {
   docxRightToLeftProbePdf,
   docxRightToLeftProblem,
 } from "./right-to-left-probe";
@@ -1254,7 +1258,8 @@ const DOCX_TYPEFACES_EXPECTED = {
  * The typefaces probe's PDF: on a US Letter page at x = 72, the serif line
  * (Times-Roman 12) at y = 720, the mono line (Courier 12) at 690 and the
  * sans line (Helvetica 12) at 660. All WinAnsi, so all three are the
- * standard 14 fonts and none is embedded.
+ * standard 14 fonts and none is embedded. Since 2026-12-27 a second page has
+ * a Russian, a Hebrew and a Bengali line (`./other-scripts-probe`).
  */
 export async function docxTypefacesProbePdf(): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
@@ -1273,6 +1278,7 @@ export async function docxTypefacesProbePdf(): Promise<Uint8Array> {
       size: 12,
       font: await embedDrawingFont(doc, texts, face),
     });
+  addOtherScriptsPage(doc);
   return doc.save();
 }
 
@@ -1288,6 +1294,8 @@ export async function docxTypefacesProbePdf(): Promise<Uint8Array> {
  *   4. "mono": the same, Courier New;
  *   5. "sans": the same, Arial;
  *   6. "eastAsia": any run anywhere carries `w:eastAsia`.
+ *   7. "russian": the same, Arial, on the second page; "hebrew": Times New
+ *      Roman; "bengali": a run holding a letter of it names a typeface.
  * The three names are pinned exactly: the standard-14 aliases
  * (`./typeface`) are deterministic, and these three are also the faces cut
  * to Times', Courier's and Helvetica's widths, an independent second bound.
@@ -1321,7 +1329,7 @@ export async function docxTypefacesProblem(
     }
   }
   if (runs.some((r) => r.fontsEastAsia !== undefined)) return "eastAsia";
-  return null;
+  return otherScriptsProblem(runs);
 }
 
 /**
@@ -1341,9 +1349,10 @@ export async function docxTypefacesProblem(
  * does an image without the extractor or the page reader, one whose page
  * reader reads no text, and one whose real jobs a gate refuses. It does NOT
  * prove anything about embedding (nothing is embedded), the PDF's own font
- * (only a substitute name is written), or words outside Latin (they carry
- * no typeface by design). An image built before this key publishes nothing,
- * and the reader parses the absence as `false`.
+ * (only a substitute name is written), or a Chinese, Japanese or Korean word
+ * (`w:eastAsia`). An image built before this key publishes nothing, and the
+ * reader parses the absence as `false`. One built before 2026-12-27 answers
+ * `true` by its own probe, and gives no typeface to a Russian or Hebrew word.
  */
 export async function provesDocxTypefaces(
   deps: PdfOfficeExportDeps,

@@ -998,6 +998,35 @@ describe(
       ).toBeInTheDocument();
     });
 
+    // Until 2026-12-27 such a row read "−0 B (0%)".
+    it("a gray file that is not smaller says so in its row, and is there to download", async () => {
+      const gray = await colourImagePdf({ components: 1, size: 24, pad: 8192 });
+      answerWithLocalWorker(async () => gray);
+      const { container } = render(withRouter(<CompressRunner />));
+      const input = await colourImagePdf({ components: 3, size: 8 });
+      expect(gray.byteLength).toBeGreaterThan(input.byteLength);
+      await drop(container, [asFile(input, "a.pdf"), asFile(input, "b.pdf")]);
+      fireEvent.click(
+        await screen.findByRole(
+          "radio",
+          { name: /compress images on our server/i },
+          { timeout: WAIT_MS },
+        ),
+      );
+      fireEvent.click(screen.getByRole("checkbox", { name: /grayscale/i }));
+      fireEvent.click(
+        screen.getByRole("button", { name: /compress 2 pdfs on our server/i }),
+      );
+      await screen.findByText(/batch complete/i, {}, { timeout: 10_000 });
+      expect(
+        screen.getAllByText(/^Converted to grayscale, not smaller · \d/),
+      ).toHaveLength(2);
+      expect(document.body.textContent).not.toContain("−0 B");
+      expect(
+        screen.getByRole("button", { name: /download compressed a\.pdf/i }),
+      ).toBeInTheDocument();
+    });
+
     // Review of cb0eb82e: the deep batch uploaded every file without reading
     // its lock first. Ghostscript writes an unencrypted copy, so a restricted
     // file came back with its author's restrictions lifted, no owner password
@@ -1504,8 +1533,8 @@ describe(
     afterEach(() => {
       vi.useRealTimers();
     });
-    async function run(files: File[], button: RegExp, gray = false) {
-      answerWithLocalWorker(lost);
+    async function run(files: File[], button: RegExp, gray = false, by = lost) {
+      answerWithLocalWorker(by);
       const { container } = render(withRouter(<CompressRunner />));
       await drop(container, files);
       if (files.length > 1)
@@ -1528,8 +1557,8 @@ describe(
     const loose = () =>
       colourImagePdf({ components: 3, size: 8, pad: 200_000 });
     /** One that another repack makes no smaller. */
-    const packed = async () => {
-      let file = await losslessRepack(await loose());
+    const packed = async (from = loose()) => {
+      let file = await losslessRepack(await from);
       for (;;) {
         const next = await losslessRepack(file);
         if (next.length >= file.length) return file;
@@ -1593,6 +1622,88 @@ describe(
       );
       expect(note).toBeVisible();
       expect(screen.queryByText(/already efficient/i)).toBeNull();
+    });
+
+    // Until 2026-12-27 a server file a few bytes smaller was offered as
+    // "shrank this file by 3 B (0%)". The end mark's line feeds are those bytes.
+    const shorterBy =
+      (tail: number): NativeCompressor =>
+      async (input) =>
+        input.slice(0, input.length - tail);
+    const ending = async (feeds: number, from = loose()) => {
+      const tight = await packed(from);
+      const file = new Uint8Array(tight.length + feeds).fill(0x0a);
+      file.set(tight);
+      return file;
+    };
+
+    it.each([
+      [3, false],
+      [2000, true],
+    ])("a server file %i bytes smaller: offered %s", async (tail, offered) => {
+      await run(
+        [asFile(await ending(tail), "tight.pdf")],
+        /compress images on our server/i,
+        false,
+        shorterBy(tail),
+      );
+      expect(
+        await screen.findByText(
+          offered
+            ? /^Our server shrank this file by 2\.0 KB/
+            : /already efficient/i,
+          {},
+          { timeout: 10_000 },
+        ),
+      ).toBeVisible();
+      expect(
+        screen.queryAllByRole("button", { name: /download compressed pdf/i }),
+      ).toHaveLength(offered ? 1 : 0);
+    });
+
+    /** 400 KB that nothing packs smaller. */
+    const bulky = async () => {
+      const doc = await PDFDocument.load(await loose());
+      const noise = new Uint8Array(400_000);
+      let v = 1;
+      for (let i = 0; i < noise.length; i++)
+        noise[i] = (v = (v * 48_271) % 2_147_483_647) >> 8;
+      await doc.attach(noise, "noise.bin");
+      return doc.save();
+    };
+
+    it("a small share of a large file is under 1%, not 0%", async () => {
+      await run(
+        [asFile(await ending(2000, bulky()), "large.pdf")],
+        /compress images on our server/i,
+        false,
+        shorterBy(2000),
+      );
+      expect(
+        await screen.findByText(
+          /^Our server shrank this file by 2\.0 KB \(under 1%\)/,
+          {},
+          { timeout: 10_000 },
+        ),
+      ).toBeVisible();
+      expect(document.body.textContent).not.toMatch(/\b0%/);
+    });
+
+    it("the rows of a batch are judged the same way", async () => {
+      const names = ["a.pdf", "b.pdf"];
+      await run(
+        [
+          asFile(await ending(3), names[0]!),
+          asFile(await ending(3), names[1]!),
+        ],
+        /compress 2 pdfs on our server/i,
+        false,
+        shorterBy(3),
+      );
+      await screen.findByText(/batch complete/i, {}, { timeout: 10_000 });
+      expect(
+        screen.getAllByText("Nothing came out smaller — your file, unchanged"),
+      ).toHaveLength(2);
     });
   },
 );

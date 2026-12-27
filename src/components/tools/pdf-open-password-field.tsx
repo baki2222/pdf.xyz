@@ -20,8 +20,9 @@ import { PASSWORD_QUEUE_LIFETIME } from "@/lib/privacy/job-queue";
  * that needs a password to open. Every other file shows nothing, and its job
  * carries no password.
  *
- * Left empty, Run still works and the job says the PDF is locked, as before.
- * A typed password is tried in the browser first, as Unlock PDF tries one: a
+ * Left empty, Run moves to the field and uploads nothing: without the password
+ * the job could only fail (until 2026-12-27 it was sent all the same, and a
+ * wrong password typed after it was told "Nothing was uploaded"). A typed password is tried in the browser first, as Unlock PDF tries one: a
  * typo is caught before anything uploads. One the browser cannot judge goes
  * to our server, which decides. It travels in the job's options, sealed
  * before the queue stores them, and is kept nowhere on this page but the box.
@@ -37,11 +38,17 @@ export interface PdfOpenPasswordState {
   readonly password: string;
   /** What is typed cannot be sent (said under the field). */
   readonly blocked: boolean;
+  /** Said when Run is pressed with the field left empty, or null. */
+  readonly missing: string | null;
   /** The line to show instead of uploading, or null to upload. */
   readonly refuse: (bytes: Uint8Array) => Promise<string | null>;
 }
 
 export const PDF_OPEN_PASSWORD_HINT = `This PDF needs a password to open. Type it here to convert the file in one go. The file you download has no password. The password goes with your PDF to our secure server. ${PASSWORD_QUEUE_LIFETIME}`;
+
+/** Said when Run is pressed on a locked PDF and no password is typed. */
+export const PDF_OPEN_PASSWORD_MISSING_LINE =
+  "This PDF needs its password. Type it above, then press the button again. Nothing was uploaded.";
 
 /** Said when the browser found the password wrong. */
 export const PDF_OPEN_PASSWORD_WRONG_LINE =
@@ -67,6 +74,7 @@ function stateOf(
     locked,
     password,
     blocked: problemOf(password) !== null,
+    missing: locked && password === "" ? PDF_OPEN_PASSWORD_MISSING_LINE : null,
     refuse: async (bytes) =>
       password !== "" && (await checkOpenPassword(bytes, password)) === "wrong"
         ? PDF_OPEN_PASSWORD_WRONG_LINE

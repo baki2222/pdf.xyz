@@ -887,9 +887,11 @@ describe("the bank-statement guide's claims hold for a real statement", () => {
     expect(uncovered([extra])).toEqual([extra]);
   });
 
-  it("a statement whose password is not typed stops with a message naming Unlock PDF, as the guide says", async () => {
+  // Until 2026-12-27 the guide said so of a field left empty too: Run now asks
+  // for the password there (`pdf-open-password.dom.test.tsx`).
+  it("a locked statement sent without a password stops with a message naming Unlock PDF, as the guide says", async () => {
     const said = sentencesOf(guide).filter((s) =>
-      /\bleave it empty\b[^.]*\bstops\b[^.]*\bUnlock PDF\b/i.test(s),
+      /\bfield does not appear\b[^.]*\bstops\b[^.]*\bUnlock PDF\b/i.test(s),
     );
     expect(said.length).toBeGreaterThan(0);
     const run = await runTableExtract(

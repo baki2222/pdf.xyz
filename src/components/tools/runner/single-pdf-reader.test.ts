@@ -39,14 +39,22 @@ const PDF_LIB_OPEN = /\b(loadPdf|loadPdfLib|load|PDFDocument\.load)\s*\(/;
  * on a restricted one, so the visitor is never refused at Run. The library
  * itself is loaded for it, which opens nothing.
  *
- * For that one function and no other, and not if it throws: a second runner
+ * For the functions named here and no other, and not if they throw: one more
  * that swallows a refusal is a new question (review of 2026-12-26; until then
- * any body with such a line was let through).
+ * any body with such a line was let through). Asked for the second on
+ * 2026-12-27, `ownFactsReader`: the weight a file states for a Type 3 font.
+ * Refused, its words keep what their shapes say, which own-unit-styles.test.ts
+ * holds on a restricted file.
  */
 const LOOK = /\bloadPdf\(\w+\)\.catch\(\(\) => null\)/;
-const LOOKER = "named-letters.ts#namedLettersReader";
+const LOOKERS = [
+  "named-letters.ts#namedLettersReader",
+  "own-unit-styles.ts#ownFactsReader",
+];
 const withoutLook = (body: string, at: string) =>
-  at.endsWith(LOOKER) && LOOK.test(body) && !/\bthrow\b/.test(body)
+  LOOKERS.some((looker) => at.endsWith(looker)) &&
+  LOOK.test(body) &&
+  !/\bthrow\b/.test(body)
     ? body.replace(LOOK, "").replace(/\bloadPdfLib\(\)/, "")
     : body;
 
@@ -75,6 +83,20 @@ interface Definition {
  * lookup took ~8 s and timed out on a slower filesystem.
  */
 const bodies = new Map<string, Definition | null>();
+
+/** Where each exported function is defined first, found in one pass. */
+let exportsAt: Map<string, { file: string; text: string; at: number }> | null =
+  null;
+function exportedAt(name: string) {
+  if (!exportsAt) {
+    exportsAt = new Map();
+    for (const { file, text } of searchSources())
+      for (const m of text.matchAll(/export (?:async )?function (\w+)\s*[(<]/g))
+        if (!exportsAt.has(m[1]!))
+          exportsAt.set(m[1]!, { file, text, at: m.index });
+  }
+  return exportsAt.get(name);
+}
 
 /** The body from `start` up to the next top-level declaration. */
 function bodyFrom(text: string, start: number): string {
@@ -105,7 +127,6 @@ function functionBody(name: string, from?: string): Definition | null {
   const local = new RegExp(
     `\\n(?:export )?(?:async )?function ${name}\\s*[(<]`,
   );
-  const exported = new RegExp(`export (?:async )?function ${name}\\s*[(<]`);
   const own = from
     ? searchSources().find((source) => source.file === from)
     : undefined;
@@ -113,12 +134,9 @@ function functionBody(name: string, from?: string): Definition | null {
   if (own && at >= 0) {
     found = { file: own.file, body: bodyFrom(own.text, at + 1) };
   } else {
-    for (const source of searchSources()) {
-      const start = source.text.search(exported);
-      if (start < 0) continue;
-      found = { file: source.file, body: bodyFrom(source.text, start) };
-      break;
-    }
+    const source = exportedAt(name);
+    if (source)
+      found = { file: source.file, body: bodyFrom(source.text, source.at) };
   }
   bodies.set(key, found);
   return found;
@@ -147,27 +165,20 @@ function refusalOnlyFunctions(): Set<string> {
       file,
       text,
       ts.ScriptTarget.Latest,
-      true,
+      false,
       file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
     );
-    const visit = (node: TS.Node): void => {
+    // `caught`: inside a `catch`, with no function begun since.
+    const visit = (node: TS.Node, caught: boolean): void => {
       if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
-        let cur: TS.Node | undefined = node.parent;
-        let caught = false;
-        while (cur && !ts.isSourceFile(cur)) {
-          if (ts.isCatchClause(cur)) {
-            caught = true;
-            break;
-          }
-          if (ts.isFunctionLike(cur)) break;
-          cur = cur.parent;
-        }
         const name = node.expression.text;
         inCatch.set(name, (inCatch.get(name) ?? true) && caught);
       }
-      ts.forEachChild(node, visit);
+      const within =
+        ts.isCatchClause(node) || (caught && !ts.isFunctionLike(node));
+      ts.forEachChild(node, (child) => visit(child, within));
     };
-    visit(sf);
+    visit(sf, false);
   }
   refusalOnly = new Set(
     [...inCatch].filter(([, only]) => only).map(([name]) => name),
@@ -288,23 +299,28 @@ describe("single-PDF runners read with the library they run on", () => {
     expect(openerOf("extractPdfText")).toEqual(["pdfjs"]);
     expect(openerOf("usePdfThumbnails")).toEqual(["pdfjs"]);
     expect(() => openerOf("noSuchFunction")).toThrow(/no definition/);
-    // A look that a refusal does not stop, and one that it does.
+  });
+
+  it("POSITIVE CONTROLS: a look that a refusal does not stop, and one that it does", () => {
     const look = "const lib = await loadPdfLib(); loadPdf(b).catch(() => null)";
-    const opens = (body: string, at = `/lib/pdf/${LOOKER}`) =>
+    const opens = (body: string, at = `/lib/pdf/${LOOKERS[0]}`) =>
       PDF_LIB_OPEN.test(withoutLook(body, at));
     expect(opens(look)).toBe(false);
     expect(opens(`${look}; loadPdf(b)`)).toBe(true);
     expect(opens("loadPdf(b)")).toBe(true);
     expect(opens(`${look}; if (!doc) throw new Error()`)).toBe(true);
     expect(opens(look, "/lib/pdf/other.ts#namedLettersReader")).toBe(true);
-    // The one place it is written, so that nothing else asks for the same.
+    // The places it is written, so that nothing else asks for the same.
     expect(
       searchSources()
         .filter(({ text }) => LOOK.test(text))
         .map(({ file }) => file.split(/[\\/]/).pop()),
-    ).toEqual(["named-letters.ts"]);
-    // The refusal path is derived, in both directions: pdf-lib's refusal
-    // classifier runs only in a catch; the loader it explains does not.
+    ).toEqual(["named-letters.ts", "own-unit-styles.ts"]);
+  });
+
+  // The refusal path is derived, in both directions: pdf-lib's refusal
+  // classifier runs only in a catch; the loader it explains does not.
+  it("POSITIVE CONTROLS: the refusal path and the seams are found", () => {
     expect(refusalOnlyFunctions().has("pdfLoadError")).toBe(true);
     expect(refusalOnlyFunctions().has("loadPdf")).toBe(false);
     // A seam resolves to its default only in a parameter list.

@@ -6224,7 +6224,7 @@ export const guides: Guide[] = [
         id: "what-is-left-out",
         heading: "What is left out",
         body: [
-          "Images are dropped. Bold and italic are read from the font the PDF names, so bold made by thickening a regular font's outline, underlining and colour are not kept.",
+          "Images are dropped. Bold and italic are read from the font. A bold that Chrome made itself is found by the shape of its letters. Bold made by drawing a line round a regular font's letters, italics made by slanting a regular font, underlining and colour are not kept.",
           `A table becomes a Markdown table when its cells line up in columns, found by the same detector ${nameOf("extract-tables")} uses. A table it does not find, or one that shares its rows with other text, comes through as lines of words. For the tables as CSV files and an Excel workbook, ${nameOf("extract-tables")} runs on our secure server rather than in your browser. For the text with its line breaks as they are and no Markdown added, ${nameOf("pdf-to-text")} reads the same text, also in your browser.`,
         ],
       },
@@ -6272,7 +6272,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-12-23",
+    updated: "2026-12-27",
   },
   {
     slug: "how-to-add-a-header-and-footer-to-a-pdf",
@@ -7251,7 +7251,7 @@ export const guides: Guide[] = [
         heading: "Scanned statements and passwords",
         body: [
           `A scanned or photographed statement holds pictures of its words, not text. Tick “${WORD_OCR_LABEL}” before you press Extract tables and pick the statement's languages: our server reads the words first with ${nameOf("ocr-pdf")}'s engine and looks for the table in the same job. Recognition can misread a figure, so check every one against the paper.`,
-          `If the statement asks for a password when you open it, type that password in the ${PDF_OPEN_PASSWORD_LABEL} field that appears under the file, then press Extract tables. The Excel and CSV files have no password. If the field does not appear, or you leave it empty, the job stops with a message that sends you to ${nameOf("unlock-pdf")}, which also runs on our secure server: remove the password there first, then extract the tables from the unlocked copy.`,
+          `If the statement asks for a password when you open it, type that password in the ${PDF_OPEN_PASSWORD_LABEL} field that appears under the file, then press Extract tables. The Excel and CSV files have no password. Pressed with the field empty, the button asks for the password first. If the field does not appear, the job stops with a message that sends you to ${nameOf("unlock-pdf")}, which also runs on our secure server: remove the password there first, then extract the tables from the unlocked copy.`,
         ],
       },
       {

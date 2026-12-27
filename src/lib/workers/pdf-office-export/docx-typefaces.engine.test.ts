@@ -6,8 +6,9 @@
  * `./docx-structure` — never by matching the writer's own strings.
  *
  * What a word is written in: an Office family (`./typeface`), as
- * `w:rFonts` ascii = hAnsi = cs, never eastAsia, nothing embedded; none for
- * a word with a letter outside Latin, a dingbat, or an OCR layer.
+ * `w:rFonts` ascii = hAnsi = cs, eastAsia only for Chinese, Japanese and
+ * Korean, nothing embedded; none for a word with a letter the family lacks
+ * (until 2026-12-27: any letter outside Latin), a dingbat, or an OCR layer.
  */
 import JSZip from "jszip";
 import { PDFDocument, StandardFonts } from "pdf-lib";
@@ -42,7 +43,18 @@ import {
   type PdfOfficeExportDeps,
   type PdfOfficeExportRun,
 } from "./engine";
+import { scanPdfPages } from "./page-scan";
 import { OFFICE_FAMILIES } from "./typeface";
+
+const RUN = {
+  bold: false,
+  italic: false,
+  size: 12,
+  color: "000000",
+  alpha: 1,
+  invisible: false,
+  spacing: 0,
+};
 
 async function word(
   pdf: Uint8Array,
@@ -438,4 +450,66 @@ describe("over the output limit the typefaces go next, after the places", () => 
     ).toBe(true);
     expect(roomy.coverage.typefacesDroppedForSize).toBeUndefined();
   }, 120_000);
+
+  it("a file whose only names are of its Chinese letters loses them too (2026-12-27)", async () => {
+    // "2026年" 200 times, its digits in a font whose kind nobody can tell: no
+    // word has a `w:ascii`, each has a `w:eastAsia`.
+    const doc = await PDFDocument.create();
+    doc.addPage([612, 792]);
+    const at = Array.from({ length: 200 }, (_, k) => ({
+      x: 72 + (k % 10) * 48,
+      y: 72 + Math.floor(k / 10) * 30,
+    }));
+    const extractFlow = async () => ({
+      pageCount: 1,
+      pages: [
+        {
+          pageNumber: 1,
+          paragraphs: at.map(() => ["2026年"]),
+          pieces: at.map(({ x, y }) => [
+            [{ text: "2026年", box: [x, y, x + 38, y + 12] as const }],
+          ]),
+        },
+      ],
+    });
+    const scanPages: PdfOfficeExportDeps["scanPages"] = async (pdf, opts) => {
+      const scan = await scanPdfPages(pdf, opts);
+      const run = { ...RUN, fontClass: "sans" as const };
+      scan.pages[0]!.items = at.map(({ x, y }) => ({
+        kind: "text",
+        x,
+        y,
+        width: 38,
+        height: 12,
+        rotation: 0,
+        flipH: false,
+        flipV: false,
+        baseline: 10,
+        runs: [
+          { ...run, family: "Geist", text: "2026", offset: 0, extent: 24 },
+          { ...run, family: "Sim Sun", text: "年", offset: 24, extent: 14 },
+        ],
+      }));
+      return scan;
+    };
+    const pdf = await doc.save();
+    const run = async (extra: Partial<PdfOfficeExportDeps>) => {
+      const deps = { ...placeless, extractFlow, scanPages, ...extra };
+      const out = await runPdfOfficeExport(PDF_TO_WORD_TOOL, pdf, deps);
+      if (!out.ok) throw new Error(`${out.kind}: ${out.message}`);
+      return out;
+    };
+    const free = await run({});
+    const { runs } = await runsOf(free.output);
+    expect(runs.some((r) => r.fontsEastAsia === "SimSun")).toBe(true);
+    expect(runs.filter((r) => r.fonts)).toEqual([]);
+    const limited = await run({
+      writeDocx: undefined,
+      limits: { maxOutputBytes: free.output.byteLength - 1 },
+    });
+    expect(limited.coverage.typefacesDroppedForSize).toBe(true);
+    const read = await runsOf(limited.output);
+    expect(read.runs.filter((r) => r.fontsEastAsia)).toEqual([]);
+    expect(read.runs.every((r) => r.sz === 24)).toBe(true);
+  }, 60_000);
 });

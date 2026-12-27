@@ -97,9 +97,23 @@
  * Vertical text is approximated. Each is a rendering difference, not a loss
  * of content.
  */
-import { PDFDict, PDFName, PDFNumber, PDFRawStream, PDFRef } from "pdf-lib";
+import {
+  PDFDict,
+  PDFHexString,
+  PDFName,
+  PDFNumber,
+  PDFRawStream,
+  PDFRef,
+  PDFString,
+} from "pdf-lib";
 import { PdfEncryptedError, PdfEngineError } from "@/lib/pdf/engine";
 import { uprightJpeg } from "@/lib/pdf/jpeg-orientation";
+import { familyFrom, ownFacts } from "@/lib/pdf/own-unit-facts";
+import {
+  leansRight,
+  ownLooks,
+  type OwnUnitFont,
+} from "@/lib/pdf/own-unit-fonts";
 import { PdfTextOpenError } from "../pdf-text/errors";
 import {
   canvasFactoryOf,
@@ -642,16 +656,13 @@ function isAxisAligned(p: Placement): boolean {
  *  The painter's state
  * ------------------------------------------------------------------ */
 
-interface FontLike {
+interface FontLike extends OwnUnitFont {
   name?: string;
-  loadedName?: string;
   bold?: boolean;
   black?: boolean;
   italic?: boolean;
   fallbackName?: string;
-  fontMatrix?: number[];
   vertical?: boolean;
-  isType3Font?: boolean;
   ascent?: number;
   descent?: number;
   defaultVMetrics?: number[];
@@ -789,7 +800,10 @@ const STYLE_WORDS =
 
 /** "ABCDEF+Calibri-Bold" → "Calibri"; "TimesNewRomanPSMT" → "Times New Roman". */
 export function familyOf(pdfName: string): string {
-  let name = pdfName.replace(/^[A-Z]{6}\+/, "");
+  // "MS-Mincho" is all family: what follows the hyphen is not a cut.
+  let name = pdfName
+    .replace(/^[A-Z]{6}\+/, "")
+    .replace(/^MS-(?=P?(?:Gothic|Mincho)\b)/, "MS ");
   const comma = name.indexOf(",");
   if (comma > 0) name = name.slice(0, comma);
   const hyphen = name.indexOf("-");
@@ -1484,8 +1498,11 @@ function walkPage(
   masks?: SoftMasks,
   /** What is written on a page in an Indian script (`./scan-words`). */
   words?: ScanWords | null,
+  /** What the file says of its Type 3 fonts (`@/lib/pdf/own-unit-facts`). */
+  factsOf: ReturnType<typeof ownFacts> = () => ({}),
 ): Element[] {
   const { OPS } = pdfjs;
+  const lookOf = ownLooks(OPS, ol);
   const commonObjs = page.commonObjs as unknown as {
     has(id: string): boolean;
     get(id: string): unknown;
@@ -1757,8 +1774,16 @@ function walkPage(
     const vertical = !!font.vertical;
     const spacingDir = vertical ? 1 : -1;
     const t = mul(st.ctm, st.textMatrix ?? IDENTITY);
-    const emScale = Math.abs(fm[3] ?? 0.001) * 1000;
-    const size = fontSize * emScale * Math.hypot(t[2], t[3]);
+    // Only a Type 3 font has units of its own (`@/lib/pdf/own-unit-fonts`).
+    const own = lookOf(font);
+    const facts = own ? factsOf(font) : {};
+    const emScale = own?.em ?? Math.abs(fm[3] ?? 0.001) * 1000;
+    // Slanted, a letter's upright is longer than the letter is high.
+    const slanted = !vertical && leansRight(t);
+    const high = slanted
+      ? Math.abs(t[0] * t[3] - t[1] * t[2]) / Math.hypot(t[0], t[1])
+      : Math.hypot(t[2], t[3]);
+    const size = fontSize * emScale * high;
     const dir = vertical
       ? [-t[2], -t[3]]
       : [t[0] * Math.sign(hScale || 1), t[1] * Math.sign(hScale || 1)];
@@ -1772,10 +1797,13 @@ function walkPage(
     const color = mode === 1 ? st.stroke : st.fill;
     const inMask = inMaskAt(op);
     const run: Omit<ScannedRun, "text"> = {
-      family: familyOf(font.name ?? font.loadedName ?? "Arial"),
-      fontClass: fontClassOf(font),
-      bold: isBold(font),
-      italic: isItalic(font),
+      family: familyFrom(
+        facts,
+        familyOf(font.name ?? font.loadedName ?? "Arial"),
+      ),
+      fontClass: own?.mono ? "mono" : fontClassOf(font),
+      bold: isBold(font) || !!own?.bold || !!facts.bold,
+      italic: isItalic(font) || slanted || !!own?.italic || !!facts.italic,
       size,
       color,
       alpha: mode === 1 ? st.strokeAlpha : st.fillAlpha,
@@ -3481,6 +3509,10 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
       ? undefined
       : await propertiesOf(first.doc, lib);
     const readable = readableLib(lib, bytes);
+    const factsOf = ownFacts(
+      { PDFDict, PDFHexString, PDFName, PDFNumber, PDFString },
+      lib,
+    );
     const pages: ScannedPage[] = [];
     for (let n = 1; n <= pageCount; n++) {
       if (bestEffort && (!decoded.has(n) || late() || full())) {
@@ -3533,6 +3565,7 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
         links,
         masks,
         words,
+        factsOf,
       );
       const grounds = bestEffort ? pageGrounds(elements) : undefined;
       if (grounds) setGrounds(elements, grounds, pageBox);

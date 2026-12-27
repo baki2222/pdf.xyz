@@ -91,6 +91,30 @@ describe("docxPackage writes a word's typeface", () => {
     expect(run.fontsOther).toBeUndefined();
   });
 
+  it("a Chinese word's family as w:eastAsia too, before w:cs, or alone when what stands beside it has none", async () => {
+    const bytes = (
+      await docxPackage(
+        doc([
+          { text: "2026年", style: { typeface: "Arial", eastAsia: "SimSun" } },
+          { text: "服务", style: { eastAsia: "SimSun" } },
+        ]),
+      )
+    ).bytes;
+    expect(await docxStructureProblems(bytes)).toEqual([]);
+    const attrs = (await runPropertiesOf(bytes)).map(
+      (rPr) => children(rPr)[0]!.attrs,
+    );
+    expect(attrs.map((a) => Object.entries(a))).toEqual([
+      [
+        ["w:ascii", "Arial"],
+        ["w:hAnsi", "Arial"],
+        ["w:eastAsia", "SimSun"],
+        ["w:cs", "Arial"],
+      ],
+      [["w:eastAsia", "SimSun"]],
+    ]);
+  });
+
   it("escapes the family name, and the reader reads it back exactly", async () => {
     const odd = `A&B "Sans" <x>`;
     const bytes = (

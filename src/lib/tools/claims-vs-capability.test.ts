@@ -192,6 +192,7 @@ import {
   docxTableWrapsProbePdf,
   docxTypefacesProbePdf,
 } from "@/lib/workers/pdf-office-export/capability";
+import { otherScriptsProblem } from "@/lib/workers/pdf-office-export/other-scripts-probe";
 import {
   MAX_DECODED_IMAGE_PIXELS,
   MAX_DOCX_PICTURES,
@@ -1494,9 +1495,10 @@ const RULES: readonly ClaimRule[] = [
     honest: [
       "A word it matches is also set in a font that comes with Windows or Office, when our reader can tell which: the PDF's own font when it is one of those, such as Arial or Georgia, the one a free look-alike such as Liberation Sans or Carlito was drawn to match, and otherwise Arial, Times New Roman or Courier New, a substitute of the same kind as the PDF's font (sans-serif, serif or monospaced), judged by the font's name or by how the PDF marks it. A word whose font shows neither keeps Word's default font.",
       "The PDF's font files are not copied into the document.",
-      "Words in other alphabets, such as Greek, Bengali or Chinese, and symbols carry no font name, so Word picks one, and text recognised by OCR comes through in Word's default style.",
+      "A word in Russian, Greek, Hebrew or Arabic letters is set in such a font too, when the font has those letters.",
+      "For most other alphabets, such as Bengali or Hindi, and for symbols, Word picks the font, and text recognised by OCR comes through in Word's default style.",
       "Words are set in fonts that come with Windows or Office, a substitute of the same kind as the PDF's font (serif, sans-serif or monospaced) wherever its name or the PDF says which kind it is, and otherwise in Word's default font; the PDF's font files are not copied into the document.",
-      "Each word keeps its bold, italics, size and color where they can be matched, and such a word in the Latin alphabet is set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's font where our reader can tell its kind.",
+      "Each word keeps its bold, italics, size and color where they can be matched, and such a word in the Latin, Greek, Cyrillic, Hebrew or Arabic alphabet is set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's font where our reader can tell its kind.",
       "Turn PDF text and pictures into editable Word (DOCX) in reading order and Office fonts, with indents and alignment.",
       "Open the downloaded DOCX in Word and finish the formatting — the words arrive as paragraphs in reading order, with their bold, italics, sizes and colours where they could be matched, each set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's where its kind can be told.",
     ],
@@ -3310,7 +3312,7 @@ describe("PDF to Word: the picture sentences hold of the engine", () => {
       // a table whose cells fit on one line is a Word table now.
       // Until 2026-11-15 (#28 slice 4) this said "…where they can be matched;
       // the typeface, drawings made of lines and shapes …" — no longer the page's.
-      "Each word keeps its bold, italics, size and color where they can be matched, and such a word in the Latin alphabet is set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's font where our reader can tell its kind.",
+      "Each word keeps its bold, italics, size and color where they can be matched, and such a word in the Latin, Greek, Cyrillic, Hebrew or Arabic alphabet is set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's font where our reader can tell its kind.",
       // Until 2026-11-15 (#28 slice 4) this ended "…, in Word's default
       // typeface." — no longer the guide's.
       "Open the downloaded DOCX in Word and finish the formatting — the words arrive as paragraphs in reading order, with their bold, italics, sizes and colours where they could be matched, each set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's where its kind can be told.",
@@ -5847,6 +5849,8 @@ describe("PDF to Word: the typeface sentences hold of the engine", () => {
       /\btypefaces?\b[^.;]{0,80}?\b(?:are|is) not (?:carried|recreated|rebuilt)\b/i,
     "the typeface stays behind": /\btypefaces?\b[^.;]{0,80}?\bstays? behind\b/i,
     "Word's default typeface": /\bin Word[’']s default typeface\b/i,
+    "other alphabets name none":
+      /\bother alphabets\b[^.;]{0,80}\bcarry no font\b/i,
     "not its typeface": /\b(?:not its|without the original[’']s) typeface\b/i,
     // The 2026-10-17 to 2026-11-14 sentences of SHIPPED_STYLE that name
     // fonts: a list of fonts with colours, bold or sizes.
@@ -5859,7 +5863,7 @@ describe("PDF to Word: the typeface sentences hold of the engine", () => {
     "in standard Office fonts": /\bin (?:a )?standard Office fonts?\b/i,
     "and Office fonts": /\band Office fonts\b/i,
   };
-  /** Each one served as PDF to Word's until 2026-11-15. */
+  /** Each one served as PDF to Word's until 2026-11-15, one until later. */
   const SHIPPED_TYPEFACE = [
     // The page's intro.
     "The typeface and drawings made of lines and shapes are not carried across, and text recognised by OCR comes through in Word's default style.",
@@ -5885,6 +5889,8 @@ describe("PDF to Word: the typeface sentences hold of the engine", () => {
     "Fonts, colours, tables, and drawings made of lines and shapes are not carried across, and bold or italics only where a whole paragraph is set in them, such as a heading.",
     "Tables, fonts, colors, drawings made of lines and shapes elsewhere on the page, and the page layout are not carried over, and bold or italics only where a whole paragraph is set in them, so the text arrives in Word's default style, ready to format — not as a copy of the page.",
     "The DOCX carries the words as plain paragraphs, with the pictures on lines of their own between them; fonts, sizes, colours, tables as tables, link targets and drawings made of lines and shapes stay behind.",
+    // The page's intro until 2026-12-27.
+    "Words in other alphabets, such as Greek, Bengali or Chinese, and symbols carry no font name, so Word picks one, and text recognised by OCR comes through in Word's default style.",
   ];
   /**
    * What the PDF to Word surfaces say since 2026-11-15. Until review round
@@ -5898,7 +5904,7 @@ describe("PDF to Word: the typeface sentences hold of the engine", () => {
     "A word it matches is also set in a font that comes with Windows or Office, when our reader can tell which: the PDF's own font when it is one of those, such as Arial or Georgia, the one a free look-alike such as Liberation Sans or Carlito was drawn to match, and otherwise Arial, Times New Roman or Courier New, a substitute of the same kind as the PDF's font (sans-serif, serif or monospaced), judged by the font's name or by how the PDF marks it. A word whose font shows neither keeps Word's default font.",
     "Check the result against the original, since the converted text starts out in standard Office fonts and Word breaks its lines anew.",
     "Words are set in fonts that come with Windows or Office, a substitute of the same kind as the PDF's font (serif, sans-serif or monospaced) wherever its name or the PDF says which kind it is, and otherwise in Word's default font; the PDF's font files are not copied into the document.",
-    "Each word keeps its bold, italics, size and color where they can be matched, and such a word in the Latin alphabet is set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's font where our reader can tell its kind.",
+    "Each word keeps its bold, italics, size and color where they can be matched, and such a word in the Latin, Greek, Cyrillic, Hebrew or Arabic alphabet is set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's font where our reader can tell its kind.",
     "The conversion carries the PDF's selectable text into Word as paragraphs in reading order, each word keeping its bold, italics, size and colour where they can be matched and set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's where its kind can be told, so you edit the words instead of retyping them.",
     "Open the downloaded DOCX in Word and finish the formatting — the words arrive as paragraphs in reading order, with their bold, italics, sizes and colours where they could be matched, each set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's where its kind can be told.",
     "Partly. It holds the PDF's words and pictures and each word's bold, italics, size and colour where they can be matched, in standard Office fonts.",
@@ -6001,19 +6007,23 @@ describe("PDF to Word: the typeface sentences hold of the engine", () => {
       [DOCX_TYPEFACES_PROBE.mono, "Courier New"],
       [DOCX_TYPEFACES_PROBE.sans, "Arial"],
     ] as const;
-    const probeSet = want.every(([line, family]) =>
-      line
-        .split(" ")
-        .every((w) =>
-          runs.some(
-            (r) =>
-              r.text.split(/\s+/).includes(w) &&
-              r.fonts === family &&
-              r.fontsHAnsi === family &&
-              r.fontsCs === family,
+    // Since 2026-12-27 the page names Russian, Greek, Hebrew and Arabic, and
+    // says Bengali is left to Word: the probe's second page.
+    const probeSet =
+      otherScriptsProblem(runs) === null &&
+      want.every(([line, family]) =>
+        line
+          .split(" ")
+          .every((w) =>
+            runs.some(
+              (r) =>
+                r.text.split(/\s+/).includes(w) &&
+                r.fonts === family &&
+                r.fontsHAnsi === family &&
+                r.fontsCs === family,
+            ),
           ),
-        ),
-    );
+      );
     /*
      * Added 2026-11-15, review round 2. The probe is three standard-14
      * fonts, whose kind the alias table fixes, so it certified the table

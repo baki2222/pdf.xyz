@@ -23,7 +23,9 @@ import {
 } from "lucide-react";
 import {
   analyzePdf,
+  savedShare,
   summarizeAnalysis,
+  worthwhileSaving,
   type AnalyzeResult,
   type OptimizeRecommendation,
 } from "@/lib/pdf/analyze";
@@ -690,8 +692,8 @@ function CompressEditor({
           <p className="text-muted/90 text-sm">
             {summary.recommendation === "lossless-helps" &&
               (signed
-                ? `Repacking this PDF saved ${formatBytes(summary.savedBytes)} (${pct(summary.savedRatio)}%) without changing how any page looks.`
-                : `Repacking this PDF losslessly saved ${formatBytes(summary.savedBytes)} (${pct(summary.savedRatio)}%) — no quality lost.`)}
+                ? `Repacking this PDF saved ${formatBytes(summary.savedBytes)} (${savedShare(summary.savedBytes, analysis.originalBytes)}) without changing how any page looks.`
+                : `Repacking this PDF losslessly saved ${formatBytes(summary.savedBytes)} (${savedShare(summary.savedBytes, analysis.originalBytes)}) — no quality lost.`)}
             {/* An image-heavy file hears about its images whichever headline
                 it got: a small lossless gain must not hide the step that can
                 shrink the bulk of the file (audit compress-pdf#7). */}
@@ -745,7 +747,7 @@ function CompressEditor({
           }
           hint={
             summary.savedBytes > 0
-              ? `${pct(summary.savedRatio)}% smaller`
+              ? `${savedShare(summary.savedBytes, analysis.originalBytes)} smaller`
               : undefined
           }
         />
@@ -1181,7 +1183,7 @@ function DeepRunControls({
 }) {
   const savedBytes =
     outcome?.ok === true
-      ? Math.max(0, originalBytes - outcome.output.byteLength)
+      ? worthwhileSaving(originalBytes, outcome.output.byteLength, ranTarget)
       : 0;
   /**
    * The "nothing to gain" outcome is a COMPLETED run that produces no emerald
@@ -1347,7 +1349,7 @@ function DeepRunControls({
             {savedBytes > 0 ? (
               <p className="text-ok text-sm">
                 Our server shrank this file by {formatBytes(savedBytes)} (
-                {pct(savedBytes / Math.max(1, originalBytes))}%)
+                {savedShare(savedBytes, originalBytes)})
                 {ranGrayscale ? " and converted it to grayscale" : ""} —{" "}
                 {formatBytes(outcome.output.byteLength)} final.
               </p>
