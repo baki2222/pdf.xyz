@@ -46,6 +46,14 @@ import {
   LetterPaints,
   LetterScales,
 } from "../../lib/workers/pdf-to-svg/letter-outlines";
+import { scanPdfPages } from "../../lib/workers/pdf-office-export/page-scan";
+import { joinPage } from "../../lib/workers/pdf-text/whole-words";
+import { joinLayoutPage } from "../../lib/workers/pdf-text/whole-words-layout";
+import {
+  type DrawnGlyph,
+  stretchSteps,
+} from "../../lib/workers/pdf-text/drawn-stretches";
+import { atOnce } from "../../lib/workers/breathe";
 import { cleanPageSvg } from "../../lib/workers/pdf-to-svg/page-svg";
 import {
   outlinesLetters,
@@ -53,6 +61,7 @@ import {
 } from "../../lib/workers/pdf-to-svg/print-colours";
 
 import { PIECES } from "../hostile-pieces";
+import { pageOf, says } from "../named-letters-page";
 import { openStepMeter } from "../step-meter";
 import { reportResult } from "./report";
 
@@ -458,6 +467,85 @@ async function main(): Promise<void> {
     const file = loopingDoc(512 * (size / 5));
     return () => isEncryptedDoc(file);
   });
+
+  // Drawn over and over at one place: letters, spaces, names, many shapes that
+  // one name stands for, and shapes that go for the letter before them.
+  const SLIDE = "a slide in an Indian script";
+  tooMuch[SLIDE] = [];
+  const SAME = "1 0 0 1 20 50 Tm";
+  for (const [shape, piece] of Object.entries({
+    letters: `(mul) Tj ${SAME} `,
+    spaces: `( ) Tj ${SAME} `,
+    "letters and spaces": `(m ) Tj ${SAME} `,
+    names: `${says("ল্য")} (x) Tj EMC ${SAME} `,
+    "shapes without a letter, side by side": "(x) Tj ",
+    "one name for many": "x",
+  }))
+    await compare(SLIDE, shape, async (size, more) => {
+      const all = piece.repeat((piece === "x" ? size : size / 5) + more);
+      // "x" is 10 wide at this size: drawn back over itself, it stays on the page.
+      const drawn =
+        piece === "x" ? `${says("ল্য")} -10 Tc (${all}) Tj 0 Tc EMC` : all;
+      const page = await pageOf(
+        `BT /F 20 Tf 20 50 Td (m) Tj ${drawn} (m) Tj ET`,
+      );
+      return () => scanPdfPages(page);
+    });
+
+  // Poppler's answer for such a page: one word in very many pieces, alone and
+  // beside others; boxes as high as the page; words over one another.
+  const WORDS = "the words of a page in an Indian script";
+  tooMuch[WORDS] = [];
+  interface Piece {
+    x: number;
+    y?: number;
+    object?: number;
+    high?: number;
+  }
+  for (const [shape, piece] of Object.entries({
+    "one word in many pieces": (i) => ({ x: i / 100 }),
+    "that word beside many others": (i, n) =>
+      i < n / 2 ? { x: i / 100 } : { x: 20 * i, object: i },
+    "boxes as high as the page": (i, n) => ({
+      x: 20 * i,
+      object: i,
+      high: 500 * n,
+    }),
+    "a page of short lines": (i) => ({
+      x: 5 * (i % 2),
+      y: 12 * (i >> 1),
+      object: i >> 1,
+    }),
+  } satisfies Record<string, (i: number, n: number) => Piece>) as [
+    string,
+    (i: number, n: number) => Piece,
+  ][])
+    await compare(WORDS, shape, (size, more) => {
+      const count = size / 5 + more;
+      const words = Array.from({ length: count }, (_, i) => piece(i, count));
+      const glyphs = words.map(({ x, y = 0, object = 1 }): DrawnGlyph => ({
+        object,
+        x,
+        end: x + 5,
+        y: 100 + y,
+        size: 10,
+        text: "ক",
+        shape: "f ক",
+        font: "f",
+      }));
+      const boxes = words
+        .map(
+          ({ x, y = 0, high = 10 }) =>
+            `<word xMin="${x}" yMin="${92 + y - high}" xMax="${x + 5}" yMax="${102 + y + high}">ক</word>`,
+        )
+        .join("");
+      const page = `<page><line>${boxes}</line></page>`;
+      const row = "ক ".repeat(count);
+      return () => {
+        const { joins } = joinPage(page, atOnce(stretchSteps(glyphs)));
+        return joinLayoutPage(row, joins);
+      };
+    });
 
   const controls = {
     "a search again from every opening": await growth((t) => {

@@ -1,0 +1,40 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd"><html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title></title>
+<meta name="Creator" content="Chromium"/>
+<meta name="Producer" content="Skia/PDF m149"/>
+<meta name="CreationDate" content="2026-12-26T22:38:00Z"/>
+<meta name="ModDate" content="2026-12-26T22:38:00Z"/>
+</head>
+<body>
+<doc>
+  <page width="464.879970" height="750.000000">
+    <flow>
+      <block xMin="17.999999" yMin="17.919433" xMax="274.368153" yMax="31.885253">
+        <line xMin="17.999999" yMin="17.919433" xMax="274.368153" yMax="31.885253">
+          <word xMin="17.999999" yMin="17.919433" xMax="56.646970" yMax="31.885253">สวัสดีครับ</word>
+          <word xMin="59.523191" yMin="17.919433" xMax="148.619379" yMax="31.885253">นี่คือข้อความภาษาไทย</word>
+          <word xMin="151.495600" yMin="17.919433" xMax="232.516836" yMax="31.885253">ที่มีสระและวรรณยุกต์</word>
+          <word xMin="235.244375" yMin="17.919433" xMax="260.489491" yMax="31.885253">ผู้ใหญ่</word>
+          <word xMin="263.355458" yMin="17.919433" xMax="274.368153" yMax="31.885253">น้ำ</word>
+        </line>
+      </block>
+      <block xMin="17.999999" yMin="44.408934" xMax="376.994369" yMax="57.923582">
+        <line xMin="17.999999" yMin="44.408934" xMax="376.994369" yMax="57.923582">
+          <word xMin="17.999999" yMin="44.408934" xMax="318.506090" yMax="57.923582">これは日本語の文章です。句読点、カタカナ、漢字を含みます。</word>
+          <word xMin="321.500230" yMin="44.408934" xMax="353.000229" yMax="57.923582">新しい</word>
+          <word xMin="355.994369" yMin="44.408934" xMax="376.994369" yMax="57.923582">単語</word>
+        </line>
+      </block>
+      <block xMin="17.999999" yMin="71.408933" xMax="86.988278" yMax="84.923580">
+        <line xMin="17.999999" yMin="71.408933" xMax="86.988278" yMax="84.923580">
+          <word xMin="17.999999" yMin="71.408933" xMax="38.999998" yMax="84.923580">中文</word>
+          <word xMin="41.994139" yMin="71.408933" xMax="62.994138" yMax="84.923580">文字</word>
+          <word xMin="65.988279" yMin="71.408933" xMax="86.988278" yMax="84.923580">測試</word>
+        </line>
+      </block>
+    </flow>
+  </page>
+</doc>
+</body>
+</html>

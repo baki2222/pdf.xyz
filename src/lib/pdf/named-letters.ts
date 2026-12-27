@@ -393,7 +393,7 @@ function placeOver(item: TextItemLike, glyphs: readonly Glyph[]) {
 const PLAIN = /^[ -~]*$/;
 
 /** Is `text` what these shapes are, going by what they read as themselves? */
-const speaksFor = (text: string, drawn: string) =>
+export const speaksFor = (text: string, drawn: string) =>
   !PLAIN.test(drawn) &&
   (SHAPED.test(drawn) || PRIVATE.test(drawn) || SHAPED.test(text));
 
@@ -407,7 +407,7 @@ const strOf = (item: TextItemLike) =>
  * What the file says a cluster is when none of its shapes has a letter in the
  * font's own table, and that is a word of an Indian script.
  */
-function indicName({ says, glyphs }: Stretch): string | null {
+export function indicName({ says, glyphs }: Stretch): string | null {
   if (!says || !glyphs.some((g) => g.glyph.unicode === "")) return null;
   if (!glyphs.every((g) => g.glyph.unicode === "" || isCalledSpace(g)))
     return null;

@@ -10,6 +10,7 @@
  * only while every word of it comes back from all three programs, and each
  * exception must stand for as long as there is a page that shows it.
  */
+import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { guides } from "@/lib/guides/catalog";
 import {
@@ -21,6 +22,16 @@ import { pdfToHtml } from "@/lib/pdf/pdf-to-html";
 import { extractPdfText } from "@/lib/pdf/text";
 import { getToolBySlug, tools } from "@/lib/tools";
 import { INDIC_LINES, indicFile, type IndicFile } from "@/tests/indic-lines";
+import { NAMED_PAGES, WHOLE_SCRIPTS, wordsLost } from "@/tests/indic-office";
+import { recordedPoppler } from "@/tests/left-to-right-table-pins";
+import { moved, rewritten } from "@/tests/named-letters-page";
+import { readDrawnGlyphs } from "../workers/pdf-text/drawn-glyphs";
+import { pdfOfficeExportDeps } from "../workers/pdf-office-export/native";
+import {
+  scannedPageText,
+  scanPdfPages,
+} from "../workers/pdf-office-export/page-scan";
+import { getToolContent } from "./content";
 import { pageFaq } from "./page-copy";
 
 const reader = () => import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -71,10 +82,12 @@ const asText = async (name: IndicFile) =>
   (await extractPdfText(indicFile(name), reader)).text;
 
 const faqs = (slug: string) => pageFaq(getToolBySlug(slug)!);
+/** What a page says of itself: its first paragraphs and its answers. */
 const answers = (slug: string) =>
-  faqs(slug)
-    .map((f) => f.answer)
-    .join("\n");
+  [
+    ...(getToolContent(slug)?.intro ?? []),
+    ...faqs(slug).map((f) => f.answer),
+  ].join("\n");
 const guideText = (slug: string) =>
   JSON.stringify(guides.find((g) => g.slug === slug));
 const TEXT_PAGES = {
@@ -82,15 +95,17 @@ const TEXT_PAGES = {
   "its guide": guideText("how-to-convert-pdf-to-text"),
 };
 
-describe("PDF to Text: the languages it names come out as words", () => {
-  const named = (text: string) =>
-    /([A-Z][^.]*?) from Word, Chrome and LibreOffice come through as words, though a few joined letters can still split one\./.exec(
-      text,
-    )?.[1];
-  const spaced = (text: string) =>
-    /([A-Z][^.]*?) can still show a space inside many words\./.exec(text)?.[1];
-  const list = (text = "") => text.split(/, | and /);
+const named = (text: string) =>
+  /([A-Z][^.]*?) from Word, Chrome and LibreOffice come through as words, though a few joined letters can still split one\./.exec(
+    text,
+  )?.[1];
+const spaced = (text: string) =>
+  /([A-Z][^.]*?) can still show a space inside (?:many|some) words\./.exec(
+    text,
+  )?.[1];
+const list = (text = "") => text.split(/, | and /);
 
+describe("PDF to Text: the languages it names come out as words", () => {
   it.each(Object.entries(TEXT_PAGES))("%s names them", (_, text) => {
     expect(list(named(text))).toEqual(WHOLE);
     expect(list(spaced(text))).toEqual(["Kannada", "Telugu"]);
@@ -122,6 +137,101 @@ describe("PDF to Text: the languages it names come out as words", () => {
         missing(name, await asText(name), SCRIPTS.Bengali),
         name,
       ).not.toEqual([]);
+  });
+});
+
+/**
+ * The four that run on our server. A slide has its words from the page itself,
+ * so every language is asked here. Poppler gives the words of a Word file, a
+ * workbook and a CSV file, and is not on every computer these tests run on:
+ * what it gave for eleven pages is recorded, and those files are read in
+ * `../workers/pdf-text/whole-words.chain.test.ts`. For all six languages it is
+ * asked in the worker's image, by `scripts/worker-indic-words-proof.ts`.
+ */
+describe("the Office tools: the languages they name come out as words", () => {
+  const deps = pdfOfficeExportDeps({}, recordedPoppler({ layout: "x" }).seams);
+
+  it.each([
+    "pdf-to-word",
+    "pdf-to-excel",
+    "pdf-to-powerpoint",
+    "extract-tables",
+  ])("%s names them", (slug) => {
+    expect(list(named(answers(slug)))).toEqual(WHOLE);
+    expect(list(spaced(answers(slug)))).toEqual(["Kannada", "Telugu"]);
+  });
+
+  it("HEALTH: the pages asked are of every language and program", () => {
+    expect(Object.keys(WHOLE_SCRIPTS)).toEqual(WHOLE);
+    for (const language of WHOLE)
+      for (const prefix of Object.values(PROGRAMS))
+        expect(
+          pagesOf(prefix, language).filter((p) => NAMED_PAGES.includes(p)),
+          `${prefix} ${language}`,
+        ).not.toEqual([]);
+  });
+
+  it.each(NAMED_PAGES)("every word of %s is on its slide", async (name) => {
+    const { typed, lost } = await wordsLost("pdf-to-powerpoint", name, deps);
+    expect(typed.length).toBeGreaterThan(3);
+    expect(lost).toEqual([]);
+  });
+
+  it("what they are warned of is still so: if not, take the warning out", async () => {
+    const { pages } = await scanPdfPages(indicFile("chrome-south"));
+    const text = pages.map(scannedPageText).join("\n");
+    for (const language of ["Kannada", "Telugu"] as const)
+      expect(missing("chrome-south", text, SCRIPTS[language])).not.toEqual([]);
+  });
+});
+
+describe("the Office tools: turned and letter-spaced words", () => {
+  const page = () => indicFile("word-bengali");
+
+  it("HEALTH: this page's words are whole as it is", async () => {
+    const { pages } = await scanPdfPages(page());
+    const text = pages.map(scannedPageText).join("\n");
+    expect(missing("word-bengali", text, SCRIPTS.Bengali)).toEqual([]);
+  });
+
+  it.each([
+    "pdf-to-word",
+    "pdf-to-excel",
+    "pdf-to-powerpoint",
+    "extract-tables",
+  ])("%s says they can be cut", (slug) => {
+    expect(answers(slug)).toMatch(
+      /Words in any of these that are turned on the page or set with wide letter spacing can too\./,
+    );
+  });
+
+  it("and they can: if not, take that out", async () => {
+    const spaced = await rewritten(page(), /\bBT\b/g, "BT 4 Tc");
+    const { pages } = await scanPdfPages(spaced);
+    const text = pages.map(scannedPageText).join("\n");
+    expect(missing("word-bengali", text, SCRIPTS.Bengali)).not.toEqual([]);
+
+    // The step that mends poppler's words sees no line on a turned page.
+    const seen = async (bytes: Uint8Array) => {
+      let glyphs: unknown[] = [];
+      const asked = [{ pageNumber: 1, width: 0, height: 0 }];
+      const [size] = (await PDFDocument.load(bytes)).getPages();
+      const { width, height } = size!.getSize();
+      Object.assign(asked[0]!, { width, height });
+      await readDrawnGlyphs(
+        bytes,
+        asked,
+        Date.now() + 60_000,
+        async (_, given) => {
+          glyphs = (given ?? []).filter(Boolean);
+        },
+      );
+      return glyphs.length;
+    };
+    expect(await seen(page())).toBeGreaterThan(50);
+    expect(await seen(await moved(page(), [0, 1, -1, 0, 842, 0], [842, 842])))
+      // Nothing on it stands on an upright line.
+      .toBe(0);
   });
 });
 
@@ -162,17 +272,32 @@ describe("the other pages that name these programs", () => {
       .map((tool) => tool.slug)
       .filter((slug) => NAMED.test(answers(slug)));
     expect(slugs.sort()).toEqual([
+      "extract-tables",
       "pdf-to-epub",
+      "pdf-to-excel",
       "pdf-to-html",
+      "pdf-to-powerpoint",
       "pdf-to-text",
+      "pdf-to-word",
       "redact-pdf",
     ]);
     expect(
       guides.map((g) => g.slug).filter((slug) => NAMED.test(guideText(slug))),
     ).toEqual([
+      "how-to-convert-bangla-pdf-to-word",
       "how-to-extract-text-from-a-bangla-pdf",
       "how-to-convert-pdf-to-text",
     ]);
+  });
+
+  it("the two Bangla guides say of the Word file what its page says", () => {
+    for (const slug of [
+      "how-to-convert-bangla-pdf-to-word",
+      "how-to-extract-text-from-a-bangla-pdf",
+    ])
+      expect(guideText(slug)).toMatch(
+        /from a PDF saved by Word, Chrome or LibreOffice the words come through as they read, though a few joined letters can still split one/i,
+      );
   });
 });
 

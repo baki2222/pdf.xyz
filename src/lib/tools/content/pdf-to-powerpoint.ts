@@ -1,4 +1,8 @@
 import type { ToolContent } from "./types";
+import {
+  INDIC_WORDS,
+  INDIC_WORDS_ELSEWHERE,
+} from "@/lib/tools/indic-words-copy";
 import { PDF_OPEN_PASSWORD_LABEL } from "@/lib/jobs/pdf-open-password";
 import { DEFAULT_RETENTION } from "@/lib/jobs/types";
 import { WORKER_FILE_CEILING } from "@/lib/tools/file-ceilings";
@@ -283,7 +287,7 @@ const content: ToolContent = {
     },
     {
       q: "Will the design, images and fonts of my PDF be kept?",
-      a: `The layout and the images, yes; the fonts, approximately. Each slide is the shape most of the pages share, each picture sits where the page shows it, and text is in text boxes at their places with its size, weight and colour, except on a page whose drawing would take more than ${LAYERS} pictures to stack in order, which comes as one picture of the page with its text in invisible text boxes over it. Fonts are matched rather than copied: a font that comes with Windows or Office, such as Calibri or Arial, keeps its name; a free look-alike of one of those, such as Liberation Sans or Carlito (common in PDFs made on Linux), becomes the font it copies; and any other becomes Arial, Times New Roman or Courier New by style, so a line can come out a little wider or narrower. Many plain boxes, lines and circles become PowerPoint shapes you can recolour and move, and a background of one colour becomes the slide's own. Curves, gradients, shadows, logos, dashed lines and very detailed drawing stay pictures, and so can a box that overlaps them. Links to web pages and email addresses come across, and PowerPoint underlines their words; links from one page of the PDF to another do not.`,
+      a: `The layout and the images, yes; the fonts, approximately. Each slide is the shape most of the pages share, each picture sits where the page shows it, and text is in text boxes at their places with its size, weight and colour, except on a page whose drawing would take more than ${LAYERS} pictures to stack in order, which comes as one picture of the page with its text in invisible text boxes over it. Fonts are matched rather than copied: a font that comes with Windows or Office, such as Calibri or Arial, keeps its name; a free look-alike of one of those, such as Liberation Sans or Carlito (common in PDFs made on Linux), becomes the font it copies; and any other becomes Arial, Times New Roman or Courier New by style, so a line can come out a little wider or narrower. Many plain boxes, lines and circles become PowerPoint shapes you can recolour and move, and a background of one colour becomes the slide's own. Curves, gradients, shadows, logos, dashed lines and very detailed drawing stay pictures, and so can a box that overlaps them. Links to web pages and email addresses come across, and PowerPoint underlines their words; links from one page of the PDF to another do not. ${INDIC_WORDS} ${INDIC_WORDS_ELSEWHERE}`,
     },
     {
       q: "What happens to a scanned PDF?",

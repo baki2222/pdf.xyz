@@ -923,6 +923,14 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     subject: /\bUrdu starts with its rightmost column\b/i,
     catalogueCopy: true,
   },
+  indicWords: {
+    // Added 2026-12-27 with the key: the sentence of `indic-words-copy.ts`
+    // on the four tools' pages. TRUE: stated with no hedge (the publish
+    // workflow ships the worker image with the page).
+    subject:
+      /\bMalayalam from Word, Chrome and LibreOffice come through as words\b/i,
+    catalogueCopy: true,
+  },
 };
 
 /* ------------------------------------------------------------------ *

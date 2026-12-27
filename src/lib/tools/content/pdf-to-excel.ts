@@ -1,4 +1,8 @@
 import type { ToolContent } from "./types";
+import {
+  INDIC_WORDS,
+  INDIC_WORDS_ELSEWHERE,
+} from "@/lib/tools/indic-words-copy";
 import { PDF_OPEN_PASSWORD_LABEL } from "@/lib/jobs/pdf-open-password";
 import { DEFAULT_RETENTION } from "@/lib/jobs/types";
 import { MAX_LISTED_PAGES } from "@/lib/jobs/office-export-results";
@@ -146,7 +150,7 @@ const content: ToolContent = {
   faqs: [
     {
       q: "Will my table's rows and columns line up?",
-      a: `Usually, when the rows line up on the page. Each value goes in the column it sits in, so a blank cell stays blank and the values after it stay under their own headings. A cell whose text wraps onto a second printed line gives you two rows, and two columns printed one space apart stay in a single cell. ${XLSX_MERGE_CAVEAT} On a page in Arabic, Hebrew, Persian or Urdu, the rightmost column comes first and the sheet opens from the right. In some fonts a few letters of a word can change places, most often lam and alef in Arabic, and in text with vowel signs a sign often stands on the wrong letter or a word comes out in two parts. On a line that mixes these languages with English or numbers, a part can stand in the wrong place.`,
+      a: `Usually, when the rows line up on the page. Each value goes in the column it sits in, so a blank cell stays blank and the values after it stay under their own headings. A cell whose text wraps onto a second printed line gives you two rows, and two columns printed one space apart stay in a single cell. ${XLSX_MERGE_CAVEAT} On a page in Arabic, Hebrew, Persian or Urdu, the rightmost column comes first and the sheet opens from the right. In some fonts a few letters of a word can change places, most often lam and alef in Arabic, and in text with vowel signs a sign often stands on the wrong letter or a word comes out in two parts. On a line that mixes these languages with English or numbers, a part can stand in the wrong place. ${INDIC_WORDS} ${INDIC_WORDS_ELSEWHERE}`,
     },
     {
       q: "Will SUM work on my numbers?",

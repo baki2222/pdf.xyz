@@ -1,0 +1,60 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd"><html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title></title>
+<meta name="Creator" content="Chromium"/>
+<meta name="Producer" content="Skia/PDF m149"/>
+<meta name="CreationDate" content="2026-12-26T22:38:00Z"/>
+<meta name="ModDate" content="2026-12-26T22:38:00Z"/>
+</head>
+<body>
+<doc>
+  <page width="464.879970" height="750.000000">
+    <flow>
+      <block xMin="194.718742" yMin="17.919433" xMax="446.999979" yMax="32.444090">
+        <line xMin="194.718742" yMin="17.919433" xMax="446.999979" yMax="32.444090">
+          <word xMin="194.718742" yMin="17.919433" xMax="199.168937" yMax="31.885253">.ا</word>
+          <word xMin="200.701896" yMin="19.893310" xMax="214.011466" yMax="32.444090">رًكش</word>
+          <word xMin="216.887686" yMin="19.893310" xMax="250.638418" yMax="31.521239">،تاملاعو</word>
+          <word xMin="253.523427" yMin="17.919433" xMax="270.503895" yMax="31.885253">456</word>
+          <word xMin="273.380119" yMin="19.893310" xMax="277.917473" yMax="31.521239">و</word>
+          <word xMin="280.804676" yMin="19.893310" xMax="297.369861" yMax="31.521239">١٢٣</word>
+          <word xMin="300.251208" yMin="19.893310" xMax="316.324206" yMax="31.521239">ماقرأ</word>
+          <word xMin="319.200426" yMin="19.893310" xMax="328.064928" yMax="31.521239">عم</word>
+          <word xMin="330.941148" yMin="19.893310" xMax="349.464829" yMax="31.521239">ليوط</word>
+          <word xMin="352.341050" yMin="19.893310" xMax="371.736313" yMax="31.521239">يبرع</word>
+          <word xMin="374.612533" yMin="19.893310" xMax="388.706526" yMax="31.521239">صن</word>
+          <word xMin="391.582748" yMin="19.893310" xMax="402.026351" yMax="31.521239">اذه</word>
+          <word xMin="404.902571" yMin="19.893310" xMax="424.318342" yMax="31.521239">ملاعلاب</word>
+          <word xMin="427.194560" yMin="19.893310" xMax="446.999979" yMax="31.521239">ابحرم</word>
+        </line>
+      </block>
+      <block xMin="250.769525" yMin="42.669432" xMax="446.997056" yMax="56.635252">
+        <line xMin="250.769525" yMin="42.669432" xMax="446.997056" yMax="56.635252">
+          <word xMin="250.769525" yMin="42.669432" xMax="270.035145" yMax="56.635252">.123</word>
+          <word xMin="272.911369" yMin="44.643309" xMax="303.596182" yMax="56.271238">םירפסמוּ</word>
+          <word xMin="306.472403" yMin="44.643309" xMax="324.770498" yMax="56.271238">דוקינ</word>
+          <word xMin="327.646719" yMin="44.643309" xMax="337.741689" yMax="56.271238">םע</word>
+          <word xMin="340.617910" yMin="44.643309" xMax="367.913807" yMax="56.271238">תירבעב</word>
+          <word xMin="370.790028" yMin="44.643309" xMax="390.739001" yMax="56.271238">טסקט</word>
+          <word xMin="393.615222" yMin="44.643309" xMax="404.494616" yMax="56.271238">והז</word>
+          <word xMin="407.370838" yMin="44.643309" xMax="424.925525" yMax="56.271238">םלוע</word>
+          <word xMin="427.801745" yMin="44.643309" xMax="440.588365" yMax="56.271238">םוֹל</word>
+          <word xMin="442.382799" yMin="44.643309" xMax="446.997056" yMax="56.271238">שָׁ</word>
+        </line>
+      </block>
+      <block xMin="17.999999" yMin="67.419431" xMax="133.101557" yMax="81.385250">
+        <line xMin="17.999999" yMin="67.419431" xMax="133.101557" yMax="81.385250">
+          <word xMin="17.999999" yMin="67.419431" xMax="31.791503" yMax="81.385250">নতু</word>
+          <word xMin="33.324462" yMin="67.419431" xMax="40.558592" yMax="81.385250">ন</word>
+          <word xMin="43.441404" yMin="69.393308" xMax="63.246824" yMax="81.021237">ابحرم</word>
+          <word xMin="66.134030" yMin="67.419431" xMax="82.571042" yMax="81.385250">খাতু</word>
+          <word xMin="84.104001" yMin="67.419431" xMax="91.338131" yMax="81.385250">ন</word>
+          <word xMin="94.218746" yMin="69.393308" xMax="113.414058" yMax="81.021237">םולש</word>
+          <word xMin="116.290278" yMin="67.419431" xMax="133.101557" yMax="81.385250">রূপ</word>
+        </line>
+      </block>
+    </flow>
+  </page>
+</doc>
+</body>
+</html>

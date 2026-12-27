@@ -1,3 +1,4 @@
+// @native-canvas
 /**
  * Extract Tables and PDF to Excel read Arabic, Hebrew, Persian and Urdu pages
  * in their own order since 2026-12-27. Every page without a letter of those

@@ -5006,7 +5006,7 @@ export const guides: Guide[] = [
       },
       {
         question: "My PDF already has selectable Bangla text. Do I need OCR?",
-        answer: `Not to get the text across: if you can select the words in your PDF viewer and they paste as ${BN} letters, leave “${WORD_OCR_LABEL}” unticked and ${nameOf("pdf-to-word")} uses the text stored in the file. Check the DOCX against the page, though. Many ${BN} PDFs store letters in the order they are drawn, so a vowel sign can come out in the wrong order. If it does, make the pages pictures first, with ${nameOf("pdf-to-jpg")} and then ${nameOf("jpg-to-pdf")}, and convert that PDF with “${WORD_OCR_LABEL}” ticked.`,
+        answer: `Not to get the text across: if you can select the words in your PDF viewer and they paste as ${BN} letters, leave “${WORD_OCR_LABEL}” unticked and ${nameOf("pdf-to-word")} uses the text stored in the file. Check the DOCX against the page, though. From a PDF saved by Word, Chrome or LibreOffice the words come through as they read, though a few joined letters can still split one. Other ${BN} PDFs may store letters only in the order they are drawn, and then a vowel sign can come out in the wrong order. If it does, make the pages pictures first, with ${nameOf("pdf-to-jpg")} and then ${nameOf("jpg-to-pdf")}, and convert that PDF with “${WORD_OCR_LABEL}” ticked.`,
       },
       {
         question:
@@ -5192,7 +5192,7 @@ export const guides: Guide[] = [
       },
       {
         question: "Can I get the Bangla text into Word instead?",
-        answer: `For a scan, yes: in ${nameOf("pdf-to-word")}, tick “${WORD_OCR_LABEL}” and select ${BANGLA_SCAN_PACK.label}, and the page is read first; the Bangla PDF to Word guide walks through it. If the Bangla can be selected, ${nameOf("pdf-to-word")} also uses the text stored in the file, so vowel signs can come out in the wrong order there too. Check the DOCX against the page, and if it is jumbled, make the pages pictures first, as the last section describes, and tick the OCR option.`,
+        answer: `For a scan, yes: in ${nameOf("pdf-to-word")}, tick “${WORD_OCR_LABEL}” and select ${BANGLA_SCAN_PACK.label}, and the page is read first; the Bangla PDF to Word guide walks through it. If the Bangla can be selected, ${nameOf("pdf-to-word")} also uses the text stored in the file: from a PDF saved by Word, Chrome or LibreOffice the words come through as they read, though a few joined letters can still split one, and from others vowel signs can come out in the wrong order there too. Check the DOCX against the page, and if it is jumbled, make the pages pictures first, as the last section describes, and tick the OCR option.`,
       },
       {
         question: "Is it free?",

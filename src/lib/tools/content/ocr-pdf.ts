@@ -90,10 +90,12 @@ import { OCR_CLEAN_LABEL } from "@/lib/jobs/ocr-clean";
  *  - uneven light (ADDED 2026-12-27): src/lib/workers/ocr-native.ts gives
  *    every OCRmyPDF run src/lib/workers/ocr-light/even_light.py, which evens
  *    the light in the copy Tesseract reads. Measured in the worker image over
- *    175 made pages in six languages (17,141 words read before, 20,850 after,
+ *    195 made pages in six languages (17,141 words read before, 20,857 after,
  *    of 21,054), and on every image by `pnpm worker:ocr-light-proof` and the
  *    start-up proof `ocrUnevenLight`, the page in the file included. Not
- *    claimed: blurred or very small print, which reads as before. A JPG or
+ *    claimed: blurred or very small print, which reads as before, nor lines
+ *    that curve (24 shaded book pages: 10,917 words before, 10,822 after;
+ *    without any shadow such lines are lost as well). A JPG or
  *    PNG on its own, which Tesseract reads without OCRmyPDF, goes through the
  *    same file (src/lib/workers/ocr-light/picture.ts; the same two proofs).
  *    Read in its own light: a CMYK JPG, one of over 89 million pixels;
@@ -225,7 +227,7 @@ const content: ToolContent = {
     {
       // Measured: see "uneven light" in the block above.
       title: "Read a page or photo with a shadow or dark corners",
-      body: "A shadow, a dark corner or a stain can hide words from the reader, because it judges the whole page by one level of gray. There is no box to tick for this: our server evens the light in the copy of each page, JPG or PNG that it reads, and the page or picture in your file is not changed. It does not help with blurred or very small print, or where glare has washed the letters out.",
+      body: "A shadow, a dark corner or a stain can hide words from the reader, because it judges the whole page by one level of gray. There is no box to tick for this: our server evens the light in the copy of each page, JPG or PNG that it reads, and the page or picture in your file is not changed. It does not help with blurred or very small print, or where glare has washed the letters out. Lines that curve strongly, as near the spine of a thick book, can still be lost, with or without a shadow: press the page flat and scan it again.",
     },
     {
       title: "OCR a PDF with editing restrictions",
