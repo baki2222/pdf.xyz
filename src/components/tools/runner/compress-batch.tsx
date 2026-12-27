@@ -4,6 +4,7 @@ import { useCallback, useId, useMemo, useState } from "react";
 import { Info, ServerCog } from "lucide-react";
 import {
   optimizeLossless,
+  savedShare,
   worthwhileSaving,
   type LosslessResult,
 } from "@/lib/pdf/analyze";
@@ -329,15 +330,11 @@ function toRow({ bytes, ...facts }: CompressResult): CompressRow {
   };
 }
 
-function pct(part: number, whole: number): number {
-  return whole > 0 ? Math.round((part / whole) * 100) : 0;
-}
-
 /** A finished row's detail line: what it saved, and what to know about it. */
 function describeRow(r: CompressRow) {
   const saved = !r.unchanged ? (
     <span className="text-ok">
-      {`−${formatBytes(r.savedBytes)} (${pct(r.savedBytes, r.originalBytes)}%) · ${formatBytes(r.optimizedBytes)}`}
+      {`−${formatBytes(r.savedBytes)} (${savedShare(r.savedBytes, r.originalBytes)}) · ${formatBytes(r.optimizedBytes)}`}
     </span>
   ) : (
     <>Nothing came out smaller — your file, unchanged</>

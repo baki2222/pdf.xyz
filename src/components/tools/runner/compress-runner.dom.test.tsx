@@ -1528,8 +1528,8 @@ describe(
     const loose = () =>
       colourImagePdf({ components: 3, size: 8, pad: 200_000 });
     /** One that another repack makes no smaller. */
-    const packed = async () => {
-      let file = await losslessRepack(await loose());
+    const packed = async (from = loose()) => {
+      let file = await losslessRepack(await from);
       for (;;) {
         const next = await losslessRepack(file);
         if (next.length >= file.length) return file;
@@ -1601,8 +1601,8 @@ describe(
       (tail: number): NativeCompressor =>
       async (input) =>
         input.slice(0, input.length - tail);
-    const ending = async (feeds: number) => {
-      const tight = await packed();
+    const ending = async (feeds: number, from = loose()) => {
+      const tight = await packed(from);
       const file = new Uint8Array(tight.length + feeds).fill(0x0a);
       file.set(tight);
       return file;
@@ -1630,6 +1630,34 @@ describe(
       expect(
         screen.queryAllByRole("button", { name: /download compressed pdf/i }),
       ).toHaveLength(offered ? 1 : 0);
+    });
+
+    /** 400 KB that nothing packs smaller. */
+    const bulky = async () => {
+      const doc = await PDFDocument.load(await loose());
+      const noise = new Uint8Array(400_000);
+      let v = 1;
+      for (let i = 0; i < noise.length; i++)
+        noise[i] = (v = (v * 48_271) % 2_147_483_647) >> 8;
+      await doc.attach(noise, "noise.bin");
+      return doc.save();
+    };
+
+    it("a small share of a large file is under 1%, not 0%", async () => {
+      await run(
+        [asFile(await ending(2000, bulky()), "large.pdf")],
+        /compress images on our server/i,
+        false,
+        shorterBy(2000),
+      );
+      expect(
+        await screen.findByText(
+          /^Our server shrank this file by 2\.0 KB \(under 1%\)/,
+          {},
+          { timeout: 10_000 },
+        ),
+      ).toBeVisible();
+      expect(document.body.textContent).not.toMatch(/\b0%/);
     });
 
     it("the rows of a batch are judged the same way", async () => {

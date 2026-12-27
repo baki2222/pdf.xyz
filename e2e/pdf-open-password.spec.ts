@@ -164,7 +164,7 @@ async function axeOver(page: Page, selector: string): Promise<string[]> {
 for (const [index, [tool, runLabel]] of TOOLS.entries()) {
   // The first two at a phone's size, the others at the project's own.
   const phone = index < 2;
-  test(`${tool}: a locked PDF shows the field, a wrong password uploads nothing, the right one goes with the job${phone ? " at 375x812" : ""}`, async ({
+  test(`${tool}: a locked PDF shows the field, none or a wrong password uploads nothing, the right one goes with the job${phone ? " at 375x812" : ""}`, async ({
     page,
   }) => {
     if (phone) await page.setViewportSize({ width: 375, height: 812 });
@@ -180,7 +180,15 @@ for (const [index, [tool, runLabel]] of TOOLS.entries()) {
       ),
     ).toBe(false);
 
+    // Until 2026-12-27 the file went up without a password, to fail there.
+    await run.click();
+    const missing = page.getByText(/^This PDF needs its password\./);
+    await expect(missing).toBeVisible();
+    await expect(field).toBeFocused();
+    expect(uploads).toEqual([]);
+
     await field.fill("not-the-password");
+    await expect(missing).toHaveCount(0);
     await run.click();
     await expect(
       page.getByText(/That password doesn't open this PDF\./),

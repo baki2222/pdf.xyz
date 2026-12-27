@@ -5,6 +5,7 @@ import {
   LOSSLESS_MIN_RATIO,
   analyzePdf,
   optimizeLossless,
+  savedShare,
   summarizeAnalysis,
   worthwhileSaving,
   type PdfAnalysis,
@@ -146,6 +147,13 @@ describe("worthwhileSaving", () => {
     expect(worthwhileSaving(102_400, 102_399, 102_400)).toBe(0);
     expect(worthwhileSaving(102_403, 102_402, 102_400)).toBe(0);
     expect(worthwhileSaving(102_401, 102_400, null)).toBe(0);
+  });
+
+  it("1 KB of a large file is not called 0%", () => {
+    expect(savedShare(1024, 9_000_000)).toBe("under 1%");
+    expect(savedShare(99, 10_000)).toBe("under 1%");
+    expect(savedShare(100, 10_000)).toBe("1%");
+    expect(savedShare(3_460, 10_000)).toBe("35%");
   });
 
   it("a trivial gain leaves the verdict and the figures at no change", () => {

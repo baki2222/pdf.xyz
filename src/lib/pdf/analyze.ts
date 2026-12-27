@@ -55,6 +55,12 @@ export function worthwhileSaving(
   return saved > 0 && counts ? saved : 0;
 }
 
+/** What part of a file a saving is, in words: 1 KB of 9 MB is not "0%". */
+export function savedShare(saved: number, before: number): string {
+  const share = before > 0 ? saved / before : 0;
+  return share < 0.01 ? "under 1%" : `${Math.round(share * 100)}%`;
+}
+
 /** At/above this image share, server-side downsampling is the real win. */
 export const IMAGE_HEAVY_SHARE = 0.4;
 
