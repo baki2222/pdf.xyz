@@ -7246,7 +7246,7 @@ export const guides: Guide[] = [
         heading: "Scanned statements and passwords",
         body: [
           `A scanned or photographed statement holds pictures of its words, not text. Tick “${WORD_OCR_LABEL}” before you press Extract tables and pick the statement's languages: our server reads the words first with ${nameOf("ocr-pdf")}'s engine and looks for the table in the same job. Recognition can misread a figure, so check every one against the paper.`,
-          `If the statement asks for a password when you open it, type that password in the ${PDF_OPEN_PASSWORD_LABEL} field that appears under the file, then press Extract tables. The Excel and CSV files have no password. If the field does not appear, or you leave it empty, the job stops with a message that sends you to ${nameOf("unlock-pdf")}, which also runs on our secure server: remove the password there first, then extract the tables from the unlocked copy.`,
+          `If the statement asks for a password when you open it, type that password in the ${PDF_OPEN_PASSWORD_LABEL} field that appears under the file, then press Extract tables. The Excel and CSV files have no password. Pressed with the field empty, the button asks for the password first. If the field does not appear, the job stops with a message that sends you to ${nameOf("unlock-pdf")}, which also runs on our secure server: remove the password there first, then extract the tables from the unlocked copy.`,
         ],
       },
       {

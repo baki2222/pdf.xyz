@@ -24,6 +24,7 @@ import {
 import {
   analyzePdf,
   summarizeAnalysis,
+  worthwhileSaving,
   type AnalyzeResult,
   type OptimizeRecommendation,
 } from "@/lib/pdf/analyze";
@@ -1181,7 +1182,7 @@ function DeepRunControls({
 }) {
   const savedBytes =
     outcome?.ok === true
-      ? Math.max(0, originalBytes - outcome.output.byteLength)
+      ? worthwhileSaving(originalBytes, outcome.output.byteLength, ranTarget)
       : 0;
   /**
    * The "nothing to gain" outcome is a COMPLETED run that produces no emerald

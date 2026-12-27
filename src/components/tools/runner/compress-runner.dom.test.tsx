@@ -1504,8 +1504,8 @@ describe(
     afterEach(() => {
       vi.useRealTimers();
     });
-    async function run(files: File[], button: RegExp, gray = false) {
-      answerWithLocalWorker(lost);
+    async function run(files: File[], button: RegExp, gray = false, by = lost) {
+      answerWithLocalWorker(by);
       const { container } = render(withRouter(<CompressRunner />));
       await drop(container, files);
       if (files.length > 1)
@@ -1593,6 +1593,60 @@ describe(
       );
       expect(note).toBeVisible();
       expect(screen.queryByText(/already efficient/i)).toBeNull();
+    });
+
+    // Until 2026-12-27 a server file a few bytes smaller was offered as
+    // "shrank this file by 3 B (0%)". The end mark's line feeds are those bytes.
+    const shorterBy =
+      (tail: number): NativeCompressor =>
+      async (input) =>
+        input.slice(0, input.length - tail);
+    const ending = async (feeds: number) => {
+      const tight = await packed();
+      const file = new Uint8Array(tight.length + feeds).fill(0x0a);
+      file.set(tight);
+      return file;
+    };
+
+    it.each([
+      [3, false],
+      [2000, true],
+    ])("a server file %i bytes smaller: offered %s", async (tail, offered) => {
+      await run(
+        [asFile(await ending(tail), "tight.pdf")],
+        /compress images on our server/i,
+        false,
+        shorterBy(tail),
+      );
+      expect(
+        await screen.findByText(
+          offered
+            ? /^Our server shrank this file by 2\.0 KB/
+            : /already efficient/i,
+          {},
+          { timeout: 10_000 },
+        ),
+      ).toBeVisible();
+      expect(
+        screen.queryAllByRole("button", { name: /download compressed pdf/i }),
+      ).toHaveLength(offered ? 1 : 0);
+    });
+
+    it("the rows of a batch are judged the same way", async () => {
+      const names = ["a.pdf", "b.pdf"];
+      await run(
+        [
+          asFile(await ending(3), names[0]!),
+          asFile(await ending(3), names[1]!),
+        ],
+        /compress 2 pdfs on our server/i,
+        false,
+        shorterBy(3),
+      );
+      await screen.findByText(/batch complete/i, {}, { timeout: 10_000 });
+      expect(
+        screen.getAllByText("Nothing came out smaller — your file, unchanged"),
+      ).toHaveLength(2);
     });
   },
 );

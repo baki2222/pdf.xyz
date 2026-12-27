@@ -31,6 +31,30 @@ const PRODUCER = "pdf.xyz";
 /** Lossless repack must trim at least this fraction to be worth surfacing. */
 export const LOSSLESS_MIN_RATIO = 0.03;
 
+/** A smaller file is offered as one from 1 KB up, or from 1% of the file. */
+const MIN_SAVING_BYTES = 1024;
+const MIN_SAVING_RATIO = 0.01;
+
+/**
+ * What a run saved, or 0 when nobody would call it a saving.
+ *
+ * A repack writes the file's dates anew, so it can come out a byte or two
+ * smaller: until 2026-12-27 that was offered as "−1 B, 0% smaller". With a
+ * size asked for (`target`), the byte that takes the file under it counts.
+ */
+export function worthwhileSaving(
+  before: number,
+  after: number,
+  target?: number | null,
+): number {
+  const saved = before - after;
+  const counts =
+    saved >= MIN_SAVING_BYTES ||
+    saved >= before * MIN_SAVING_RATIO ||
+    (target != null && before > target && after <= target);
+  return saved > 0 && counts ? saved : 0;
+}
+
 /** At/above this image share, server-side downsampling is the real win. */
 export const IMAGE_HEAVY_SHARE = 0.4;
 
@@ -184,9 +208,9 @@ export function summarizeAnalysis(
     originalBytes > 0
       ? Math.min(1, Math.max(0, analysis.imageBytes) / originalBytes)
       : 0;
-  const savedBytes = Math.max(
-    0,
-    analysis.originalBytes - analysis.optimizedBytes,
+  const savedBytes = worthwhileSaving(
+    analysis.originalBytes,
+    analysis.optimizedBytes,
   );
   const savedRatio = originalBytes > 0 ? savedBytes / originalBytes : 0;
 

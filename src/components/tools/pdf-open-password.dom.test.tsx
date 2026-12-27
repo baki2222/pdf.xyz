@@ -58,7 +58,10 @@ import {
   PASSWORD_CHECKING_LINE,
   PDF_CHECKING_LINE,
 } from "./pdf-open-password";
-import { PDF_OPEN_PASSWORD_WRONG_LINE } from "./pdf-open-password-field";
+import {
+  PDF_OPEN_PASSWORD_MISSING_LINE,
+  PDF_OPEN_PASSWORD_WRONG_LINE,
+} from "./pdf-open-password-field";
 
 /** Every file the Download button saved, through the REAL `downloadBytes`. */
 const saved: Blob[] = [];
@@ -342,16 +345,25 @@ describe.each(PDF_OPEN_PASSWORD_TOOLS)(
       expect(screen.queryByRole("link", { name: /Unlock PDF$/ })).toBeNull();
     });
 
-    it("left empty, the job runs as before and says the PDF is locked", async () => {
-      const { sent } = stubNetwork(slug, true, files.locked);
+    // INVERTED 2026-12-27: was "left empty, the job runs as before and says the
+    // PDF is locked". The file went up for a job that could only fail, and a
+    // wrong password typed next was told "Nothing was uploaded".
+    it("left empty, Run asks for the password and uploads nothing, and the right one then runs", async () => {
+      const { sent, urls } = stubNetwork(slug, true, files.locked);
       const run = await addFile(slug, files.locked);
-      await findField();
+      const input = await findField();
       await on(run);
       fireEvent.click(run);
       expect(await screen.findByRole("alert", {}, WAIT)).toHaveTextContent(
-        /password-protected/,
+        PDF_OPEN_PASSWORD_MISSING_LINE,
       );
-      expect(sent).toEqual([{ ...SENDS[slug] }]);
+      expect(input).toHaveFocus();
+      expect(urls.filter((u) => u !== "/api/worker/status")).toEqual([]);
+      fireEvent.change(input, { target: { value: LOCKED_PASSWORD } });
+      expect(screen.queryByText(PDF_OPEN_PASSWORD_MISSING_LINE)).toBeNull();
+      fireEvent.click(run);
+      await screen.findByRole("button", { name: /^Download ledger/ }, WAIT);
+      expect(sent).toEqual([{ ...SENDS[slug], password: LOCKED_PASSWORD }]);
     });
 
     it("a PDF that opens without a password shows no field and sends no key", async () => {

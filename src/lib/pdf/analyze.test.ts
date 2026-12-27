@@ -6,6 +6,7 @@ import {
   analyzePdf,
   optimizeLossless,
   summarizeAnalysis,
+  worthwhileSaving,
   type PdfAnalysis,
 } from "./analyze";
 import { makeSignedPdf, signedBytes } from "@/tests/signed-pdf";
@@ -124,6 +125,38 @@ describe("signatures on the lossless path", () => {
     expect((await optimizeLossless(await makeTextPdf(1))).signatureCount).toBe(
       0,
     );
+  });
+});
+
+describe("worthwhileSaving", () => {
+  // Until 2026-12-27 a file one byte smaller was offered as "−1 B, 0% smaller".
+  it("a few bytes are no saving; 1 KB, or 1% of a small file, is", () => {
+    expect(worthwhileSaving(50_000, 49_999)).toBe(0);
+    expect(worthwhileSaving(50_000, 49_501)).toBe(0);
+    expect(worthwhileSaving(50_000, 49_500)).toBe(500);
+    expect(worthwhileSaving(9_000_000, 9_000_000 - 1023)).toBe(0);
+    expect(worthwhileSaving(9_000_000, 9_000_000 - 1024)).toBe(1024);
+    expect(worthwhileSaving(50_000, 50_000)).toBe(0);
+    expect(worthwhileSaving(50_000, 90_000)).toBe(0);
+  });
+
+  it("the byte that takes a file under the size asked for counts", () => {
+    expect(worthwhileSaving(102_401, 102_400, 102_400)).toBe(1);
+    // Under it already, or still over it: only a real saving counts.
+    expect(worthwhileSaving(102_400, 102_399, 102_400)).toBe(0);
+    expect(worthwhileSaving(102_403, 102_402, 102_400)).toBe(0);
+    expect(worthwhileSaving(102_401, 102_400, null)).toBe(0);
+  });
+
+  it("a trivial gain leaves the verdict and the figures at no change", () => {
+    const summary = summarizeAnalysis(
+      analysis({ originalBytes: 50_000, optimizedBytes: 49_999 }),
+    );
+    expect(summary).toMatchObject({
+      savedBytes: 0,
+      savedRatio: 0,
+      recommendation: "already-lean",
+    });
   });
 });
 

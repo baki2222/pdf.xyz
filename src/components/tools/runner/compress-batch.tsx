@@ -2,7 +2,11 @@
 
 import { useCallback, useId, useMemo, useState } from "react";
 import { Info, ServerCog } from "lucide-react";
-import { optimizeLossless, type LosslessResult } from "@/lib/pdf/analyze";
+import {
+  optimizeLossless,
+  worthwhileSaving,
+  type LosslessResult,
+} from "@/lib/pdf/analyze";
 import {
   classifyPdfAccess,
   LOCKED_PDF_COPY,
@@ -126,7 +130,8 @@ async function repackOrExplain(bytes: Uint8Array): Promise<LosslessResult> {
 /**
  * One batch row's work: read, repack, and say what came of it.
  *
- * A repack that is not smaller is never delivered. pdf-lib rewrites the
+ * A repack that is not smaller, or by a few bytes only
+ * (`worthwhileSaving`), is never delivered. pdf-lib rewrites the
  * Producer/Creator/dates and the cross-reference, so a small, already-compact
  * file can come back LARGER. Until 2026-11-06 (audit #20) the batch shipped it
  * anyway, as "-optimized.pdf", under a row that said "no change"; the
@@ -135,7 +140,8 @@ async function repackOrExplain(bytes: Uint8Array): Promise<LosslessResult> {
 export async function compressBatchFile(file: File): Promise<CompressResult> {
   const bytes = await readFileBytes(file);
   const { bytes: optimized, signatureCount } = await repackOrExplain(bytes);
-  if (optimized.byteLength >= bytes.byteLength) {
+  const savedBytes = worthwhileSaving(bytes.byteLength, optimized.byteLength);
+  if (savedBytes === 0) {
     return {
       outputName: file.name,
       bytes,
@@ -152,7 +158,7 @@ export async function compressBatchFile(file: File): Promise<CompressResult> {
     bytes: optimized,
     originalBytes: bytes.byteLength,
     optimizedBytes: optimized.byteLength,
-    savedBytes: bytes.byteLength - optimized.byteLength,
+    savedBytes,
     unchanged: false,
     signatureCount,
   };
@@ -250,8 +256,12 @@ export async function compressBatchFileDeep(
   const output = res.output;
   // A file that did not get smaller comes back as it came in, except on a
   // Grayscale run, whose gray file is a different document and always ships.
-  const keepOriginal =
-    !options.grayscale && output.byteLength >= bytes.byteLength;
+  const savedBytes = worthwhileSaving(
+    bytes.byteLength,
+    output.byteLength,
+    sentTarget,
+  );
+  const keepOriginal = !options.grayscale && savedBytes === 0;
   const compression = res.job?.results?.compression;
   // The row's truth about the target, as the single-file panel tells it:
   // `met` from the bytes received, "not applied" from the job record.
@@ -297,7 +307,7 @@ export async function compressBatchFileDeep(
     bytes: output,
     originalBytes: bytes.byteLength,
     optimizedBytes: output.byteLength,
-    savedBytes: Math.max(0, bytes.byteLength - output.byteLength),
+    savedBytes,
     unchanged: false,
     signatureCount: signatures ?? 0,
     ...(signatures === null ? { signaturesUnchecked: true } : {}),
