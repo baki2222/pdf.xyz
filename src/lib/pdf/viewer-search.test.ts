@@ -153,6 +153,9 @@ describe("letters that look the same", () => {
 
   it("a letter without its accent is still another one", () => {
     expect(isFound("a\u00eab", "a\u1ebfb")).toBe(false);
+    // Without an accent an i has its dot, and that is seen.
+    expect(isFound("d\u0131n", "din")).toBe(false);
+    expect(isFound("d\u0456n", "din")).toBe(false);
     expect(isFound("a.b", "a.b")).toBe(true);
     expect(isFound("axb", "a.b")).toBe(false);
   });
