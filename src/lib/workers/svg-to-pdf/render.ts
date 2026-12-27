@@ -110,13 +110,14 @@ const READING_PAGE = page(
 
 /**
  * The picture hangs in an SVG frame because a page's own `<img>` is moved and
- * stretched to whole px: a 100 mm line came out 100.1 mm long (measured).
+ * stretched to whole px: a 100 mm line came out 100.1 mm long (measured). It
+ * fills its box: fitted by its shape, 1/64 px off a thin side shortened a long one.
  */
 function printPage({ page: sheet, box }: DrawingLayout, zoom: number) {
   const px = (points: number) => (points / POINTS_PER_PX) * zoom;
   return page(
     "<style>html,body{margin:0}svg{display:block}</style>",
-    `<svg width="${Math.ceil(px(sheet.width))}" height="${Math.ceil(px(sheet.height))}"><image href="${DRAWING_URL}" x="${px(box.x)}" y="${px(box.y)}" width="${px(box.width)}" height="${px(box.height)}"/></svg>`,
+    `<svg width="${Math.ceil(px(sheet.width))}" height="${Math.ceil(px(sheet.height))}"><image href="${DRAWING_URL}" x="${px(box.x)}" y="${px(box.y)}" width="${px(box.width)}" height="${px(box.height)}" preserveAspectRatio="none"/></svg>`,
     `default-src 'none'; style-src 'unsafe-inline'; img-src ${DRAWING_URL}`,
   );
 }

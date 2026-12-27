@@ -66,13 +66,15 @@ export const MAX_FONTS_PROBED = 40;
  * Reads the drawing with the browser's own XML parser: is it an SVG, how large
  * is it, what does it only link to, which fonts does its text ask for.
  *
- * It changes four things, and only when they are there:
+ * It changes five things, and only when they are there:
  *   - a namespace left out is written in (`xmlns`, or a prefix's), which files
  *     cut out of a web page need;
  *   - a linked picture loses its link. It is never fetched, and Chromium would
  *     draw its broken-picture sign, which is not in the drawing;
  *   - a drawing that states no size and no viewBox gets both, as large as what
  *     it draws. 300 by 150 px, the browser's default, cuts larger ones;
+ *   - a long thin drawing fills its page from end to end. Chromium keeps a side
+ *     to 1/64 px, and fitting a 3 m banner of 20 mm to that lost half a mm;
  *   - a gradient that repeats is written out, one round after the other.
  *     Chromium prints a repeating one as a small program that PDF readers draw
  *     flat (pdf.js) or not at all (Windows, both seen 2026-12-28), and
@@ -334,6 +336,14 @@ export const INSPECT = `function (text) {
   if (!(width > 0 && height > 0 && Number.isFinite(width * height))) {
     host.remove();
     return { ok: false, reason: "no_size" };
+  }
+
+  // What 1/64 px of the short side takes off the long one, in px.
+  const lost = 1 / 64 / Math.min(width, height);
+  if (boxed && lost * Math.max(width, height) > 0.25 &&
+    Math.abs((width * box.height) / (height * box.width) - 1) < 2 * lost) {
+    root.setAttribute("preserveAspectRatio", "none");
+    cut = true;
   }
 
   // A paper size in points, as Figma and InDesign give it, is 72 to an inch too.

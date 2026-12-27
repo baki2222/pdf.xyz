@@ -192,6 +192,29 @@ describe.skipIf(!BIN)(
       expect(run.meta.drawings[1]!.shrunkTo).toBeUndefined();
     });
 
+    it("a long thin drawing is as long as it says, from end to end", async () => {
+      const strip = (w: number, h: number) =>
+        svg(
+          `<rect width="${w}" height="${h}" fill="#c00"/>`,
+          `width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}"`,
+        );
+      const run = made(
+        await convert({ "a.svg": strip(3000, 20), "b.svg": strip(4, 1200) }),
+      );
+      const [a, b] = await readDrawnPdf(run.output);
+      const long = (at: readonly number[], i: number) => at[i + 2]! - at[i]!;
+      expect(long(a!.paths[0]!, 0)).toBeCloseTo((3000 / 25.4) * 72, 0);
+      expect(long(b!.paths[0]!, 1)).toBeCloseTo((1200 / 25.4) * 72, 0);
+      const paper = made(
+        await convert({ "a.svg": strip(3000, 20) }, { page: "a4" }),
+      );
+      const [filled] = await readDrawnPdf(paper.output);
+      expect(long(filled!.paths[0]!, 0)).toBeCloseTo(
+        ((297 - 20) / 25.4) * 72,
+        0,
+      );
+    });
+
     it("asks for nothing the file links to, and says what is missing", async () => {
       asked.length = 0;
       const run = made(
