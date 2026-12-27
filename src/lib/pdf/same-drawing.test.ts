@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  bareLetters,
-  cyrillicSchwas,
-  oneSpelling,
-  sameDrawing,
-  spellingsOf,
-  twinOf,
-} from "./same-drawing";
+import { oneSpelling, spellingsOf, twinOf } from "./alike-letters";
+import { bareLetters, cyrillicSchwas, sameDrawing } from "./same-drawing";
 
 /**
  * When a letter that the file names is the letter that is drawn. The file is a

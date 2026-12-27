@@ -13,6 +13,7 @@ import { ownText } from "./editor/content-edit";
 import { openRunStyles } from "./editor/run-styles";
 import { findMatches, placeRuns, textEditFromRun } from "./editor/runs";
 import { findTextMatches, readRedactText } from "./redact-find";
+import { bareLetters, sameDrawing } from "./same-drawing";
 import { namedLettersOf } from "./shaped-text";
 import {
   extractPdfText,
@@ -192,6 +193,42 @@ describe("Find in Redact PDF and the PDF Viewer", () => {
   );
 });
 
+it("PDF Viewer finds a letter by what is drawn, whatever name it lets through", () => {
+  // Every letter with an accent, by its bare letter: those are what may be said
+  // for each other.
+  const groups = new Map<string, string[]>();
+  for (let code = 0x20; code < 0x3000; code++) {
+    const letter = String.fromCharCode(code);
+    if (!/\p{L}/u.test(letter)) continue;
+    const bare = bareLetters(letter);
+    groups.set(bare, [...(groups.get(bare) ?? []), letter]);
+  }
+  /** One letter in each way that a font may have its shapes. */
+  const drawings = (letter: string) => {
+    const [base, ...accents] = [...letter.normalize("NFD")];
+    const last = accents.pop();
+    const rest = [base, ...accents].join("").normalize("NFC");
+    const parts = last ? [rest + last, letter.normalize("NFD")] : [];
+    const dotless = parts.map((p) => p.replace(/^[i\u0456]/, "\u0131"));
+    return [...new Set([letter, ...parts, ...dotless])];
+  };
+  const hidden: string[] = [];
+  let pairs = 0;
+  for (const letters of groups.values())
+    for (const drawn of letters.flatMap(drawings))
+      for (const says of new Set(letters.map((l) => l.normalize("NFC")))) {
+        if (says === drawn || !sameDrawing(says, drawn)) continue;
+        pairs++;
+        for (const typed of [drawn, drawn.normalize("NFC")]) {
+          const pattern = viewerSearchPattern(typed, { matchCase: true })!;
+          if (!findInItems([{ str: says, hasEOL: false }], pattern).length)
+            hidden.push(`${typed} drawn, ${says} said`);
+        }
+      }
+  expect(pairs).toBeGreaterThan(1000);
+  expect(hidden).toEqual([]);
+});
+
 describe("a Bengali word in drawn order on the same page", () => {
   it("is read as it is without the accent beside it", async () => {
     // "i" is a sign that stands before its letter "m" on the page, and after it
@@ -295,10 +332,15 @@ describe("Edit PDF", () => {
     expect(drawn).toContain("<65> Tj");
   });
 
-  it("so does a paragraph, with its kerning", async () => {
+  it.each([
+    ["in one piece", "e"],
+    // Chrome names each of them, and pdf.js ends a text there.
+    ["cut at each schwa", `) Tj ${says("\u04d9")} (e) Tj EMC (`],
+  ])("so does a paragraph %s, with its kerning", async (_, schwa) => {
     const words = "raben jene boran rabe jene ran beren joran ";
     const lines = [words, words, "raben jene."].map(
-      (text, k) => `1 0 0 1 20 ${80 - 14 * k} Tm (${text.trim()}) Tj`,
+      (text, k) =>
+        `1 0 0 1 20 ${80 - 14 * k} Tm (${text.trim().replaceAll("e", schwa)}) Tj`,
     );
     const bytes = await pageOf(
       `BT /F 11 Tf ${lines.join(" ")} ET`,

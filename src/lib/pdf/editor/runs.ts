@@ -5,7 +5,7 @@ import type {
   RetypedParagraph,
   TextEditObject,
 } from "./model";
-import { oneSpelling } from "../same-drawing";
+import { oneSpelling } from "../alike-letters";
 import { needsUnicodeFace } from "./text";
 
 /**

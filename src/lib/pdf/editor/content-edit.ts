@@ -10,7 +10,7 @@ import type {
 import { PdfEngineError } from "../engine";
 import type { PdfLibModule } from "../pdf-lib";
 import { nameOf } from "../pdf-names";
-import { twinOf } from "../same-drawing";
+import { twinOf } from "../alike-letters";
 import type { embedDrawingFont } from "../unicode-font";
 import type { ParagraphPlan, ParagraphRequest } from "./paragraph-export";
 import {
