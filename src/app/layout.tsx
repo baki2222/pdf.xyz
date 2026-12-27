@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { twitterAttribution } from "@/lib/seo";
 import { siteConfig } from "@/lib/site";
+import { ScriptRetry } from "@/components/layout/script-retry";
 import { SiteHeader } from "@/components/layout/site-header";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { LazyWebVitals } from "@/components/telemetry/web-vitals-lazy";
@@ -156,13 +157,17 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       {/*
-       * No hand-written <head> here. This layout used to render its own
+       * No hand-written metadata here. This layout used to render its own
        * <title> alongside the `metadata` export above, so every page below the
        * root shipped TWO title elements — invalid HTML, and the generic brand
        * one came first in the served markup, ahead of the page's real title.
        * `metadata.title.default` covers the root and `.template` wraps every
        * page title, so the export is the single source. See metadata.spec.ts.
        */}
+      <head>
+        {/* Asks again for a script of this page that failed to arrive. */}
+        <ScriptRetry />
+      </head>
       {/* `.theme-paper` lives here — one application point for the whole app —
           and `:root` shares the token block in globals.css so html-level
           styling (viewport scrollbar, overscroll canvas) resolves the same
