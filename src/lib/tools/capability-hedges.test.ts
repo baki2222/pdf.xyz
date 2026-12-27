@@ -368,6 +368,13 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     subject: /\bstays selectable\b/i,
     catalogueCopy: true,
   },
+  picturesKept: {
+    // Added 2026-12-27 with the key. TRUE: Compress PDF and PDF to PDF/A say
+    // what happens when the copy lacks a picture, with no hedge on the worker
+    // (the publish workflow ships its image with the page).
+    subject: /\bpicture that went missing\b|\bcopy lacks a picture\b/i,
+    catalogueCopy: true,
+  },
   atomicQueue: {
     subject: /\batomic\b|race-safe|compare-and-set/i,
     catalogueCopy: false,

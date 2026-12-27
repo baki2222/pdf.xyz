@@ -414,11 +414,31 @@ const isolatedLetters = (env: Env, seams: IsolationSeams) =>
     },
   );
 
+/** The same before Ghostscript, for a picture it would not see. */
+const isolatedPictureRepair = (env: Env, seams: IsolationSeams) =>
+  inChild<NonNullable<NativeSeams["repairPictures"]>>(
+    async (pdf, { timeoutMs, signal }) => {
+      const { output } = await answered(
+        { task: "repair-pictures", args: {} },
+        pdf,
+        {
+          wallMs: HELPER_WALL_MS.repairPictures,
+          totalMs: timeoutMs,
+          ...run(env, seams, signal),
+        },
+      );
+      return output ?? null;
+    },
+  );
+
 export function isolatedCompressionSeams(
   env: Env = process.env,
   seams: IsolationSeams = {},
-): Required<Pick<NativeSeams, "readLetters">> {
-  return { readLetters: isolatedLetters(env, seams) };
+): Required<Pick<NativeSeams, "readLetters" | "repairPictures">> {
+  return {
+    readLetters: isolatedLetters(env, seams),
+    repairPictures: isolatedPictureRepair(env, seams),
+  };
 }
 
 /** Compress PDF: one child for a Lossless job, one for a deep one's checks. */
@@ -512,9 +532,13 @@ export function isolatedGhostscriptSeams(
   env: Env = process.env,
   seams: IsolationSeams = {},
 ): Required<
-  Pick<GhostscriptSeams, "readDocInfo" | "rewriteDocInfo" | "readLetters">
+  Pick<
+    GhostscriptSeams,
+    "readDocInfo" | "rewriteDocInfo" | "readLetters" | "repairPictures"
+  >
 > {
   return {
+    repairPictures: isolatedPictureRepair(env, seams),
     readLetters: isolatedLetters(env, seams),
     readDocInfo: inChild(async (input, signal) => {
       const { value } = await answered(

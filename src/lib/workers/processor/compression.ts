@@ -91,6 +91,8 @@ export function compressionJobError(run: CompressionFailure): JobError {
         message: run.message,
         retryable: false,
       };
+    // The same file loses the same picture on every attempt.
+    case "picture_lost":
     case "timeout":
     case "out_of_memory":
       // The same file meets the same limit on every attempt.
@@ -216,6 +218,7 @@ export function createCompressionProcessor(deps: CompressionDeps): Processor {
           savedBytes: run.meta.savedBytes,
           savedRatio: run.meta.savedRatio,
           pageCheck: run.meta.pageCheck,
+          ...(run.meta.picturesKept ? { picturesKept: true } : {}),
           // The CPU a target run spent, in engine runs, on the flat log seam.
           ...(run.meta.target
             ? {
@@ -237,6 +240,7 @@ export function createCompressionProcessor(deps: CompressionDeps): Processor {
                 pageCheck: run.meta.pageCheck,
                 pagesIn: run.meta.pagesIn,
                 pagesOut: run.meta.pagesOut,
+                ...(run.meta.picturesKept ? { picturesKept: true } : {}),
                 // The JPEG level this worker read (audit compress-pdf#4).
                 // Present only when one other than the default was asked
                 // for: its absence is how the panel tells an older worker

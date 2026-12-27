@@ -870,6 +870,16 @@ export interface HeartbeatCapabilities {
    * Ghostscript, read back by poppler. The absence parses as `false`.
    */
   readonly lettersKept: boolean;
+  /**
+   * Compress PDF's deep and gray runs and PDF to PDF/A hand over no copy in
+   * which a picture of the original is missing. An older image hands it over
+   * and says nothing.
+   *
+   * PROVEN AT START-UP (`../page-pictures/pictures-capability.ts`): one PDF
+   * whose picture this image's own Ghostscript leaves out, and good ones,
+   * through both tools. The absence parses as `false`.
+   */
+  readonly picturesKept: boolean;
 }
 
 export type CapabilityKey = keyof HeartbeatCapabilities;

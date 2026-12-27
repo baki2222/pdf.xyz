@@ -189,6 +189,16 @@ const TASKS: Required<IsolatedTasks> = {
       return { value: "unreadable" };
     }
   },
+  "repair-pictures": async (input) => {
+    const { repairPictures } = await import("../page-pictures/repair-pictures");
+    try {
+      const output = await repairPictures(input());
+      return { value: null, ...(output ? { output } : {}) };
+    } catch {
+      // As above: Ghostscript gets the file as it came.
+      return { value: "unreadable" };
+    }
+  },
   "epub-join": async (input, { book, chapters }) => {
     const { joinChapters } = await import("../epub/engine");
     const { bytes, ...value } = await joinChapters(

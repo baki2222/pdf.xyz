@@ -182,6 +182,10 @@ const ALLOWED = new Set(
     // `scripts/worker-prove-tools.ts` and tests.
     "src/lib/workers/pdf-to-svg/proof-letters.ts",
     "src/lib/workers/pdf-to-svg/image-proof.ts",
+    // The check for a picture Ghostscript left out (2026-12-27): it runs
+    // poppler. Reached only by the two Ghostscript runners.
+    "src/lib/workers/page-pictures/after-ghostscript.ts",
+    "src/lib/workers/page-pictures/pictures-capability.ts",
     "src/lib/workers/local-dev.ts",
     "src/lib/workers/daemon/runtime.ts",
     // 2026-11-15: the daemon's proved-capability table (every proof, incl.

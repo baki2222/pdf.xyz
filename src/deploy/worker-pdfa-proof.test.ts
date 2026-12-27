@@ -173,6 +173,28 @@ describe("the image proofs read the letters back, with the step and without", ()
   });
 });
 
+describe("the image proofs look for the lost picture, with the check and without", () => {
+  it.each([
+    ["scripts/worker-pdfa-proof.ts", "pdfaPicturesProblem"],
+    ["scripts/worker-compress-kept.ts", "compressPicturesProblem"],
+  ])("%s asks %s twice", (script, name) => {
+    const file = parse(script);
+    expect(importsOf(file).get(name)).toBe(
+      "@/lib/workers/page-pictures/pictures-capability",
+    );
+    const asked: number[] = [];
+    walk(file, (n) => {
+      if (ts.isCallExpression(n) && calleeName(n) === name)
+        asked.push(n.arguments.length);
+    });
+    // The jobs' own deps, then a control in which nothing can be drawn.
+    expect(asked).toEqual([1, 2]);
+    // A control must hand over the file without its picture, not fail.
+    expect(file.getText()).toMatch(/\?\.includes\(NOT_SEEN\)/);
+    expect(file.getText()).toMatch(/new Error\("no poppler"\)/);
+  });
+});
+
 describe("the production proof asks every PDF/A artifact the engine's question", () => {
   const FILE = "scripts/worker-prove-tools.ts";
   const file = parse(FILE);
