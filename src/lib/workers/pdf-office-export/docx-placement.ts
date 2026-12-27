@@ -132,10 +132,12 @@ const TURNED = 1.5;
  * fewer of them all may happen to end early.
  */
 const ENOUGH_RAGGED = 8;
+/** Ragged lines end this much early, for the next word: points. */
+const A_WORD = 36;
 /** How much earlier they must all end than the text area, points. */
 const WELL_SHORT = 12;
 /** The narrowest margin written: printers cut nearer to the edge. */
-const MIN_MARGIN = 18;
+export const MIN_MARGIN = 18;
 /** The foot of a page: room for a line more than the PDF has. */
 const BOTTOM_MARGIN = 36;
 /** A margin wider than this share of the page is not one. */
@@ -164,6 +166,7 @@ const HEADER_LINES = 8;
  */
 export const LINE_HEIGHTS: Readonly<Record<string, number>> = {
   Aptos: 1.22,
+  "Aptos Narrow": 1.222,
   Arial: 1.15,
   "Arial Black": 1.41,
   "Arial Narrow": 1.147,
@@ -197,12 +200,12 @@ export const LINE_HEIGHTS: Readonly<Record<string, number>> = {
 };
 const OTHER_LINE_HEIGHT = 1.22;
 /** The part of a line under its baseline, in ems (Arial's and Times'). */
-const BELOW_BASELINE = 0.22;
+export const BELOW_BASELINE = 0.22;
 /**
  * Where the baseline is in a word's box: 0.776 of its height in poppler's
  * boxes for Helvetica, 0.8 in the tests' stand-in's.
  */
-const BASELINE_SHARE = 0.78;
+export const BASELINE_SHARE = 0.78;
 
 const RTL = /[\p{Script=Arabic}\p{Script=Hebrew}]/u;
 
@@ -576,6 +579,18 @@ export function tableRoom(margins: DocxMargins, width: number, cell: number) {
     TWIPS
   );
 }
+
+/**
+ * The right margin beside drawn tables that end `beside` points from the page's
+ * edge. Lines that end early for want of room say only that the text goes no
+ * less far, and a table a little further out shows where it does. One much
+ * further out stands in the margin, and until the review of 2026-12-27 took all
+ * other text there too.
+ */
+export const marginToTable = (right: number, beside: number): number =>
+  beside >= right || right - beside > A_WORD
+    ? right
+    : Math.max(MIN_MARGIN, beside);
 
 /** A strip of the page paragraphs are measured in, poppler's frame. */
 interface Frame {
@@ -1169,12 +1184,15 @@ interface Extent {
 const baseline = (l: PlacedTextLine) => l.y0 + BASELINE_SHARE * (l.y1 - l.y0);
 
 /** The line Word gives a line's words: size and height, points. */
-function wordLine(p: ToPlace, cell: number, line: PlacedTextLine) {
+export function lineOf(
+  styles: readonly (DocxRunStyle | null)[] | undefined,
+  line: PlacedTextLine,
+) {
   let height = 0;
   let size = 0;
   let known = true;
   for (let k = line.from; k < line.to; k++) {
-    const style = p.styles?.[cell]?.[k];
+    const style = styles?.[k];
     const pt = (style?.halfPoints ?? WORD_DEFAULT_HALF_POINTS) / 2;
     const ems = LINE_HEIGHTS[style?.typeface ?? ""];
     if (ems === undefined) known = false;
@@ -1183,6 +1201,9 @@ function wordLine(p: ToPlace, cell: number, line: PlacedTextLine) {
   }
   return { height, size, known };
 }
+
+const wordLine = (p: ToPlace, cell: number, line: PlacedTextLine) =>
+  lineOf(p.styles?.[cell], line);
 
 /** The line spacing of a paragraph, and what it takes. */
 function lineSpacing(
@@ -1266,7 +1287,12 @@ export type PageItem =
   /** Its edges in the PDF, and what it takes in Word: points. */
   | { kind: "picture"; top: number; bottom: number; height: number }
   /** A Word table, by its rows' paragraphs. */
-  | { kind: "table"; rows: readonly number[] };
+  | {
+      kind: "table";
+      rows: readonly number[];
+      /** Where the PDF draws its rows, and what they take in Word, points. */
+      drawn?: { ys: readonly number[]; height: number };
+    };
 
 /** Under a picture's own line, which Word stands on the baseline. */
 const PICTURE_BELOW = 3;
@@ -1299,6 +1325,16 @@ function tableExtent(rows: readonly Measured[]): Extent {
   });
   return { height, above, below, first, last, table: true };
 }
+
+/** What a drawn table takes: `height` is what its rows do in Word. */
+const drawnExtent = (ys: readonly number[], height: number): Extent => ({
+  height,
+  above: 0,
+  below: 0,
+  first: ys[0]!,
+  last: ys[ys.length - 1]!,
+  table: true,
+});
 
 /**
  * The space above each block, points: the PDF's distance less what Word's own
@@ -1369,6 +1405,17 @@ export interface MeasuredPage {
    * `room` points wide ({@link tableRoom}).
    */
   tableAt: (x: number, columns: readonly number[], room: number) => number;
+  /**
+   * The same for a table drawn from `x0` to `x1`, whose cells have `white`
+   * twips beside their text. It stands where it is drawn, in the margins of
+   * the text too, but no nearer to the page's edge than {@link MIN_MARGIN}.
+   */
+  drawnAt: (
+    x0: number,
+    x1: number,
+    columns: readonly number[],
+    white: number,
+  ) => number;
 }
 
 /** Turned words as the one upright line Word makes of them. */
@@ -1399,8 +1446,8 @@ export function measurePage(
   toPlace: readonly ToPlace[],
   margins: DocumentFrame,
   width: number,
+  extent = pageExtent(page),
 ): MeasuredPage | null {
-  const extent = pageExtent(page);
   if (!extent) return null;
   const area = width - margins.left - margins.right;
   const frame = pageFrame(page, extent, margins, width);
@@ -1467,6 +1514,13 @@ export function measurePage(
       const spare = Math.floor(room * TWIPS) - total;
       return Math.max(0, Math.min(twips(x - frameOf(x, x).left), spare));
     },
+    drawnAt: (x0, x1, widths, white) => {
+      const total = widths.reduce((s, w) => s + w, 0);
+      const at = twips(x0 - frameOf(x0, x1).left) + white;
+      const least = twips(MIN_MARGIN) - twips(margins.left) + white;
+      const most = least + twips(width) - 2 * twips(MIN_MARGIN) - total;
+      return Math.max(least, Math.min(at, most));
+    },
   };
 }
 
@@ -1484,11 +1538,15 @@ export function placePage(
 ): PagePlacement {
   const plain = { line: 240, lineRule: "auto" as const };
   const spacing = items.map((item): ReturnType<typeof lineSpacing> => {
-    if (item.kind === "table")
+    if (item.kind === "table") {
+      const rows = item.rows.map((i) => measured.paragraphs[i]!);
       return {
         ...plain,
-        ...tableExtent(item.rows.map((i) => measured.paragraphs[i]!)),
+        ...(item.drawn
+          ? drawnExtent(item.drawn.ys, item.drawn.height)
+          : tableExtent(rows)),
       };
+    }
     if (item.kind === "picture")
       return {
         ...plain,

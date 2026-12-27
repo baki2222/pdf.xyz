@@ -61,6 +61,8 @@ export interface Seg {
   filled: boolean;
   /** Luminance (0 black .. 1 white) of the colour that paints it. */
   lum: number;
+  /** Which operator paints it. Only with `everyPaint` ({@link scanPaths}). */
+  op?: number;
 }
 
 /** An axis-aligned rectangle (x0 <= x1, y0 <= y1), in user space after the CTM. */
@@ -74,6 +76,8 @@ export interface Rect {
   stroked: boolean;
   filled: boolean;
   lum: number;
+  /** As on {@link Seg}. */
+  op?: number;
 }
 
 /** An image's unit square under the CTM, as its bounding box. */
@@ -82,6 +86,8 @@ export interface ImageBox {
   y0: number;
   x1: number;
   y1: number;
+  /** As on {@link Seg}: a curve's box only. */
+  op?: number;
 }
 
 export interface PathScan {
@@ -403,13 +409,16 @@ function asRect(sp: SubPath): [number, number, number, number] | null {
 
 /**
  * Walk one page's operator list. See the module docblock for the layout read
- * and for what is skipped.
+ * and for what is skipped. `everyPaint` is PDF to Word's reading: near-white
+ * paint is kept, and everything says which operator paints it, for a caller
+ * that knows its colour and transparency (2026-12-27).
  */
 export function scanPaths(
   fnArray: ArrayLike<number>,
   argsArray: ArrayLike<unknown>,
   OPS: OpsLike,
   limits: Partial<typeof PATH_LIMITS> = {},
+  everyPaint = false,
 ): PathScan {
   const maxOps = limits.maxOps ?? PATH_LIMITS.maxOps;
   const maxPrimitives = limits.maxPrimitives ?? PATH_LIMITS.maxPrimitives;
@@ -579,12 +588,12 @@ export function scanPaths(
       return false;
     // Fill-and-stroke in a near-white fill is a stroked outline; a
     // near-white stroke around a dark fill is a filled shape.
-    if (stroked && filled) {
+    if (stroked && filled && !everyPaint) {
       if (st.fillLum >= NEAR_WHITE_LUM) filled = false;
       else if (st.strokeLum >= NEAR_WHITE_LUM) stroked = false;
     }
     const lum = stroked ? st.strokeLum : st.fillLum;
-    if (lum >= NEAR_WHITE_LUM) return false;
+    if (lum >= NEAR_WHITE_LUM && !everyPaint) return false;
     // A singular CTM (det 0, against the matrix's own scale) flattens the
     // path to a line or a point, and pdf.js paints no pixel of it at any
     // line width: nothing a reader sees. Read as segments, it was a 0-width
@@ -712,7 +721,12 @@ export function scanPaths(
     } else if (fn === OPS.constructPath) {
       const clipBox = pendingClip ? pathBox(args) : null;
       pendingClip = false;
+      const from = [segs.length, rects.length, curves.length] as const;
       const stop = paintPath(args[0] as number, args);
+      if (everyPaint)
+        [segs, rects, curves].forEach((list, k) => {
+          for (const made of list.slice(from[k])) made.op = i;
+        });
       if (clipBox) st = { ...st, clip: intersect(st.clip, clipBox) };
       if (stop) {
         i++;

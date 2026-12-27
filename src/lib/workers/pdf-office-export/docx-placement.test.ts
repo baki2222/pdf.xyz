@@ -12,6 +12,7 @@ import {
   isPlaceable,
   isTurned,
   LINE_HEIGHTS,
+  marginToTable,
   measurePage,
   pageExtent,
   placePage,
@@ -1122,5 +1123,61 @@ describe("the work", () => {
     expect(small).toBeGreaterThan(1_000);
     // Eight times the words: eight times the reads, 64 if each met each.
     expect(reads(8_000) / small).toBeLessThan(12);
+  });
+});
+
+describe("where a drawn table stands (2026-12-27)", () => {
+  const page = pageOf([
+    prose(lineAt("Some words of the page's own text", L, 100, R)),
+    prose(lineAt("Some words of the page's own text", L, 130, R)),
+  ]);
+  /** From the left of the page to its first line, points. */
+  const start = (x0: number, x1: number, at = page) => {
+    const margins = documentFrame([pageExtent(at)!], 595, 842)!;
+    const m = measurePage(
+      at,
+      at.pieces.map((pieces) => ({
+        cells: pieces.map(() => "words"),
+        pieces,
+        styles: undefined,
+        inTable: false,
+      })),
+      margins,
+      595,
+    )!;
+    const width = Math.round(20 * Math.min(x1 - x0, 595 - 36));
+    return margins.left + (m.drawnAt(x0, x1, [width], 100) - 100) / 20;
+  };
+
+  it("is where it is drawn, in the margins too, 18 points from the edges", () => {
+    expect(start(100, 300)).toBeCloseTo(100, 0);
+    expect(start(40, 560)).toBeCloseTo(40, 0);
+    expect(start(2, 300)).toBeCloseTo(18, 0);
+    expect(start(300, 595)).toBeCloseTo(595 - 18 - 295, 0);
+  });
+
+  it("in a column of the text it stands in that column", () => {
+    const lines = [
+      "Customers noticed the faster uploads in",
+      "days, the support queue shrank, and the",
+      "feedback was great.",
+    ];
+    const two = pageOf([
+      text(100, L, lines),
+      text(100, 320, lines),
+      text(200),
+      text(260),
+    ]);
+    // Columns come one after the other, each from the page's own edge.
+    expect(start(320, 480, two)).toBeCloseTo(L, 0);
+    expect(start(340, 480, two)).toBeCloseTo(L + 20, 0);
+  });
+
+  it("shows where ragged text ends only when it is a word further out", () => {
+    expect(marginToTable(100, 80)).toBe(80);
+    expect(marginToTable(100, 64)).toBe(64);
+    expect(marginToTable(100, 63)).toBe(100);
+    expect(marginToTable(100, 120)).toBe(100);
+    expect(marginToTable(40, 6)).toBe(18);
   });
 });

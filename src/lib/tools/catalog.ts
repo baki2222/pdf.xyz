@@ -529,8 +529,8 @@ export const tools: Tool[] = [
     // never the PDF's own font files) and that the layout is not kept.
     // CHANGED 2026-12-26 (key `docxParagraphLayout`): "Layout is not kept"
     // became false of indents and alignment, which each paragraph now has.
-    // The page still says what is not kept: drawn lines, shading, columns
-    // side by side.
+    // The page still says what is not kept: columns side by side, and drawn
+    // lines and shading other than a table's (key `docxDrawnTables`).
     description:
       "Turn PDF text and pictures into editable Word (DOCX) in reading order and Office fonts, with indents and alignment. For a scan, tick “Recognise text in scans (OCR)”.",
     category: "convert-from",

@@ -45,6 +45,7 @@ import {
   PdfTextOpenError,
 } from "./errors";
 import { flowTextSteps, type PdfFlowText } from "./flow";
+import { flowWithTables } from "./ruled-flow";
 import {
   AttemptAbortedError,
   isAttemptAbort,
@@ -270,7 +271,7 @@ export function createNativePdfTextExtractor(
 }
 
 /**
- * The PDF to Word extractor: poppler's reading order, as paragraphs.
+ * Poppler's reading order, as paragraphs: PDF to Word's and Translate's.
  *
  * NOT the `-layout` text the other office exports read. `-layout` is the page's
  * visual arrangement, so a two-column page comes out with each left-column line
@@ -289,6 +290,26 @@ export function createNativePdfFlowExtractor(
           bboxFlowSteps(
             await runPdfText(binary, config, seams, "bbox", bytes, run),
           ),
+        ),
+      ),
+    );
+}
+
+/**
+ * {@link createNativePdfFlowExtractor} for PDF to Word, whose answer can read
+ * the tables the pages draw as well (`./ruled-flow`, 2026-12-27). Translate
+ * keeps the one above: it never asks, and need not hold the whole reading.
+ */
+export function createNativePdfTablesExtractor(
+  binary: string,
+  config: NativePdfTextConfig,
+  seams: PdfTextSeams = {},
+): PdfFlowExtractor {
+  return async (bytes, run) =>
+    flowWithTables(
+      await inTurns(
+        bboxFlowSteps(
+          await runPdfText(binary, config, seams, "bbox", bytes, run),
         ),
       ),
     );
@@ -369,7 +390,7 @@ export function nativePdfOfficeExportDeps(
     ...(binary
       ? {
           extract: createNativePdfTextExtractor(binary, config, "keep", seams),
-          extractFlow: createNativePdfFlowExtractor(binary, config, seams),
+          extractFlow: createNativePdfTablesExtractor(binary, config, seams),
         }
       : {}),
     limits: {

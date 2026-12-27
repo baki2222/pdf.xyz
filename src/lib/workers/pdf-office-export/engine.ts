@@ -8,6 +8,7 @@ import {
   type OfficeExportResultMeta,
 } from "@/lib/jobs/office-export-results";
 import { flowPageText, type PdfFlowText } from "../pdf-text/flow";
+import type { FlowWithTables } from "../pdf-text/ruled-flow";
 import {
   SheetStyles,
   STYLES_CONTENT_TYPE_OVERRIDE,
@@ -94,7 +95,7 @@ export type PdfTextExtractor = (
 export type PdfFlowExtractor = (
   bytes: Uint8Array,
   run?: RunControl,
-) => Promise<PdfFlowText>;
+) => Promise<FlowWithTables>;
 export interface PdfOfficeExportDeps {
   /** The page's visual arrangement (`-layout`) — Excel and PowerPoint. */
   extract?: PdfTextExtractor;
@@ -590,6 +591,12 @@ function withoutPictures(scan: PdfPageScan): PdfPageScan {
   };
 }
 
+/** A flow without the way to read it again, and all that holds on to. */
+const wordsAlone = ({ pageCount, pages }: PdfFlowText): PdfFlowText => ({
+  pageCount,
+  pages,
+});
+
 /** Whether any word of `doc` names a typeface (`w:rFonts`). */
 function namesTypefaces(doc: DocxDocument): boolean {
   const named = (runs: readonly DocxStyledRun[] | undefined) =>
@@ -605,73 +612,84 @@ function namesTypefaces(doc: DocxDocument): boolean {
   );
 }
 
+type DocxWriter = NonNullable<PdfOfficeExportDeps["writeDocx"]>;
+
+/** A document as it is delivered, and what it left out for its size. */
+interface WrittenWord {
+  /** What it was made from. */
+  flow: PdfFlowText;
+  scan: PdfPageScan;
+  doc: DocxDocument;
+  output: Uint8Array;
+  plan: { pictures: number; pageBreaks: number };
+  placementForSize: boolean;
+  typefacesForSize: boolean;
+  /** Word tables written as tabbed rows (`tablesAsTextForSize`). */
+  tablesForSize: number;
+}
+
 /**
- * The DOCX, since 2026-10-17: every page's paragraphs in poppler's reading
- * order (`../pdf-text/flow`), as before, and every raster picture the page
- * reader finds (`./page-scan`, pictures only) placed among them
- * (`./docx-layout`) at the size the page shows it, fitted to the text area.
- * Until then Word wrote the text alone, and the owner's 33-page tutorial came
- * back with none of its 37 pictures.
- *
- * A PDF with no selectable text at all is still refused (`no_text`, pointing
- * to OCR PDF), though its pages are pictures it could now carry: a Word
- * document of page pictures has nothing in it to edit, and it would arrive
- * under "Your DOCX file is ready." OCR PDF first gives the words AND keeps
- * the scan, which then comes through as a picture. A page without text in a
- * PDF that has some carries its pictures, and the result names it.
- *
- * NEVER REFUSED FOR ITS PICTURES (the review of 2026-10-17). The output
- * limit, the document's decode budget, the scan's deadline and the picture
- * count ({@link MAX_DOCX_PICTURES}) are each a place to stop carrying
- * pictures: the text is all there, the pictures that fit are, and the rest
- * are counted by page (`picturesOverBudget`). Until then a 68.9 MB photo
- * PDF was refused as too large, a 350-page colour scan as having pictures
- * too large in total, and a slow one timed out three times — where the
- * text-only engine of the week before had converted all of them.
+ * The document with the tables the pages draw, or why there is none. They
+ * were added last, so nothing else pays for them: whatever goes wrong with
+ * them, and a file they make too large, gives the document the words alone
+ * make, whole. Until the review of 2026-12-27 a table that could not be
+ * written refused the job, and one over the limit took the places and the
+ * typefaces of the whole document with it.
  */
-async function renderWord(
-  input: Uint8Array,
-  extractFlow: PdfFlowExtractor,
-  scanPages: PdfPageScanner,
-  deps: PdfOfficeExportDeps,
-): Promise<Rendered | Failure | null> {
-  let flow = await extractFlow(input);
-  const hasText = (f: PdfFlowText) =>
-    f.pages.some((page) => flowPageText(page).trim().length > 0);
-  if (!hasText(flow)) return null;
-  const write = deps.writeDocx ?? docxPackage;
-  const maxOutput = deps.limits?.maxOutputBytes;
-  // The pictures get what the text leaves of the output limit — the text
-  // alone, written, is the measure — and every picture is charged its XML
-  // and zip entries besides its media, so the budget bounds the FILE.
-  //
-  // Measured on the text as main wrote it, its tables as tabbed rows
-  // (review round 2, 2026-11-15): with the Word tables in it, a table's
-  // bytes came out of the pictures' budget, and a picture main delivered
-  // was left out while the tables stayed. Tables that then do not fit go
-  // first, below.
-  const textOnly =
-    maxOutput === undefined
-      ? 0
-      : (await write(docxDocumentOf(flow, NO_PAGES, { tables: false }))).bytes
-          .byteLength;
-  const scanned = await scanOrRebuild(input, scanPages, deps, {
-    ...scanOptions(deps),
-    picturesOnly: true,
-    maxPictures: deps.limits?.maxPictures ?? MAX_DOCX_PICTURES,
-    pictureOverheadBytes: DOCX_PICTURE_OVERHEAD_BYTES,
-    ...(maxOutput !== undefined
-      ? { maxMediaBytes: Math.max(0, maxOutput - textOnly) }
-      : {}),
-    ...(deps.limits?.decodeBudgetBytes !== undefined
-      ? { documentDecodeBudgetBytes: deps.limits.decodeBudgetBytes }
-      : {}),
-  });
-  if ("ok" in scanned) return scanned;
-  let { scan } = scanned;
-  const { rebuilt } = scanned;
-  // The rebuilt copy is what the pictures came from, so the text does too.
-  if (rebuilt) flow = await extractFlow(rebuilt);
+async function wordWithDrawnTables(
+  { readTables }: Pick<Partial<FlowWithTables>, "readTables">,
+  scan: PdfPageScan,
+  write: DocxWriter,
+  maxOutput: number | undefined,
+): Promise<{ written: WrittenWord } | { tooLarge: number } | { none: true }> {
+  const rules = new Map(
+    scan.pages.flatMap((p) => (p.rules ? [[p.pageNumber, p.rules]] : [])),
+  );
+  if (rules.size === 0 || !readTables) return { none: true };
+  try {
+    const flow = await readTables(rules);
+    const count = flow.pages.reduce(
+      (n, { tables }) =>
+        n + (tables ?? []).filter((row) => row?.ruled?.row === 0).length,
+      0,
+    );
+    if (count === 0) return { none: true };
+    let doc = docxDocumentOf(flow, scan);
+    let { bytes: output, plan } = await write(doc);
+    // Its own borders go before the table does: it keeps its cells, and all
+    // of its lines are the same.
+    if (maxOutput !== undefined && output.byteLength > maxOutput) {
+      doc = docxDocumentOf(flow, scan, { borders: false });
+      ({ bytes: output, plan } = await write(doc));
+      if (output.byteLength > maxOutput) return { tooLarge: count };
+    }
+    if (await undeliverableDocx(output, plan, writtenPageTexts(doc, flow)))
+      return { none: true };
+    return {
+      written: {
+        flow,
+        scan,
+        doc,
+        output,
+        plan,
+        placementForSize: false,
+        typefacesForSize: false,
+        tablesForSize: 0,
+      },
+    };
+  } catch (error) {
+    rethrowIfAttemptAbort(error);
+    return { none: true };
+  }
+}
+
+/** The document of the words alone, what does not fit left out step by step. */
+async function wordOfWords(
+  flow: PdfFlowText,
+  scan: PdfPageScan,
+  write: DocxWriter,
+  maxOutput: number | undefined,
+): Promise<WrittenWord> {
   let doc = docxDocumentOf(flow, scan);
   let { bytes: output, plan } = await write(doc);
   // Where each paragraph stands (`./docx-placement`, 2026-12-26) costs bytes
@@ -704,7 +722,7 @@ async function renderWord(
     doc = docxDocumentOf(flow, scan, { ...noPlacement, typefaces: false });
     ({ bytes: output, plan } = await write(doc));
   }
-  const dropped = {
+  const dropped: NonNullable<Parameters<typeof docxDocumentOf>[2]> = {
     ...noPlacement,
     ...(typefacesForSize ? { typefaces: false } : {}),
   };
@@ -767,12 +785,112 @@ async function renderWord(
     });
     ({ bytes: output, plan } = await write(doc));
   }
-  const refused = await undeliverableDocx(
+  return {
+    flow,
+    scan,
+    doc,
     output,
     plan,
-    writtenPageTexts(doc, flow),
-  );
-  if (refused) return refused;
+    placementForSize,
+    typefacesForSize,
+    tablesForSize,
+  };
+}
+
+/**
+ * The DOCX, since 2026-10-17: every page's paragraphs in poppler's reading
+ * order (`../pdf-text/flow`), as before, and every raster picture the page
+ * reader finds (`./page-scan`, pictures only) placed among them
+ * (`./docx-layout`) at the size the page shows it, fitted to the text area.
+ * Until then Word wrote the text alone, and the owner's 33-page tutorial came
+ * back with none of its 37 pictures.
+ *
+ * A PDF with no selectable text at all is still refused (`no_text`, pointing
+ * to OCR PDF), though its pages are pictures it could now carry: a Word
+ * document of page pictures has nothing in it to edit, and it would arrive
+ * under "Your DOCX file is ready." OCR PDF first gives the words AND keeps
+ * the scan, which then comes through as a picture. A page without text in a
+ * PDF that has some carries its pictures, and the result names it.
+ *
+ * NEVER REFUSED FOR ITS PICTURES (the review of 2026-10-17). The output
+ * limit, the document's decode budget, the scan's deadline and the picture
+ * count ({@link MAX_DOCX_PICTURES}) are each a place to stop carrying
+ * pictures: the text is all there, the pictures that fit are, and the rest
+ * are counted by page (`picturesOverBudget`). Until then a 68.9 MB photo
+ * PDF was refused as too large, a 350-page colour scan as having pictures
+ * too large in total, and a slow one timed out three times — where the
+ * text-only engine of the week before had converted all of them.
+ */
+async function renderWord(
+  input: Uint8Array,
+  extractFlow: PdfFlowExtractor,
+  scanPages: PdfPageScanner,
+  deps: PdfOfficeExportDeps,
+): Promise<Rendered | Failure | null> {
+  let extracted = await extractFlow(input);
+  let flow = wordsAlone(extracted);
+  const hasText = (f: PdfFlowText) =>
+    f.pages.some((page) => flowPageText(page).trim().length > 0);
+  if (!hasText(flow)) return null;
+  const write = deps.writeDocx ?? docxPackage;
+  const maxOutput = deps.limits?.maxOutputBytes;
+  // The pictures get what the text leaves of the output limit — the text
+  // alone, written, is the measure — and every picture is charged its XML
+  // and zip entries besides its media, so the budget bounds the FILE.
+  //
+  // Measured on the text as main wrote it, its tables as tabbed rows
+  // (review round 2, 2026-11-15): with the Word tables in it, a table's
+  // bytes came out of the pictures' budget, and a picture main delivered
+  // was left out while the tables stayed. Tables that then do not fit go
+  // first, below.
+  const textOnly =
+    maxOutput === undefined
+      ? 0
+      : (await write(docxDocumentOf(flow, NO_PAGES, { tables: false }))).bytes
+          .byteLength;
+  const scanned = await scanOrRebuild(input, scanPages, deps, {
+    ...scanOptions(deps),
+    picturesOnly: true,
+    maxPictures: deps.limits?.maxPictures ?? MAX_DOCX_PICTURES,
+    pictureOverheadBytes: DOCX_PICTURE_OVERHEAD_BYTES,
+    ...(maxOutput !== undefined
+      ? { maxMediaBytes: Math.max(0, maxOutput - textOnly) }
+      : {}),
+    ...(deps.limits?.decodeBudgetBytes !== undefined
+      ? { documentDecodeBudgetBytes: deps.limits.decodeBudgetBytes }
+      : {}),
+  });
+  if ("ok" in scanned) return scanned;
+  let { scan } = scanned;
+  const { rebuilt } = scanned;
+  // The rebuilt copy is what the pictures came from, so the text does too.
+  if (rebuilt) {
+    extracted = await extractFlow(rebuilt);
+    flow = wordsAlone(extracted);
+  }
+  // The tables the pages draw (2026-12-27): the words are put in their cells
+  // only now, since the lines come from the page reader.
+  const drawn = await wordWithDrawnTables(extracted, scan, write, maxOutput);
+  // Nothing below asks again.
+  extracted = flow;
+  let made = "written" in drawn ? drawn.written : null;
+  if (!made) {
+    made = await wordOfWords(flow, scan, write, maxOutput);
+    if ("tooLarge" in drawn)
+      made.tablesForSize = Math.max(
+        made.tablesForSize,
+        drawn.tooLarge - (made.doc.tables?.written ?? 0),
+      );
+    const refused = await undeliverableDocx(
+      made.output,
+      made.plan,
+      writtenPageTexts(made.doc, made.flow),
+    );
+    if (refused) return refused;
+  }
+  const { doc, output, placementForSize, typefacesForSize, tablesForSize } =
+    made;
+  ({ flow, scan } = made);
   const pageCount = doc.pages.length;
   // The same per-page text the DOCX is written from — measured, not
   // re-extracted, so the coverage notice cannot name a different page.
