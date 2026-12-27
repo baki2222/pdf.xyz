@@ -20,6 +20,7 @@ import {
   RenderOutputTooLargeError,
   RenderTimeoutError,
 } from "../html-render/engine";
+import { RenderMemoryError } from "../html-render/memory-watch";
 import { ReadStoppedError } from "../isolate/stopped";
 import { createSvgToPdfProcessor, svgPdfName } from "../processor/svg-to-pdf";
 import { decodeDrawing } from "./decode";
@@ -29,6 +30,7 @@ import { layOut, MAX_PAGE_POINTS } from "./layout";
 import {
   resolveNativeSvgToPdfConfig,
   SVG_DEFAULT_MAX_INPUT_BYTES,
+  SVG_DEFAULT_MAX_MEMORY_BYTES,
 } from "./native-config";
 import {
   PROOF_WORD,
@@ -103,6 +105,7 @@ describe("the file as text", () => {
       ok: true,
       text: "<svg/>",
       linesBefore: 2,
+      heldBytes: 10,
     });
   });
 });
@@ -333,7 +336,7 @@ describe("one job", () => {
             ],
             drawings: [],
             stylesheets: ["x.css"],
-            pages: [],
+            pages: ["https://me:not-for-you@example.com"],
           },
           patterns: true,
           animated: true,
@@ -356,6 +359,7 @@ describe("one job", () => {
           names: ["one.png", "2 b.png", "3 b.png", "4 b.png", "5 b.png"],
         },
         stylesheets: { count: 1, names: ["x.css"] },
+        pages: { count: 1, names: ["example.com"] },
       },
       fonts: [{ wanted: "Brand", used: "DejaVu Sans" }],
       density: 72,
@@ -498,6 +502,11 @@ describe("one job", () => {
         "refused",
         /With b\.svg the PDF came out larger/,
       ],
+      [
+        failing(new RenderMemoryError(1)),
+        "refused",
+        /^b\.svg needs more memory than our server gives one job\./,
+      ],
       [failing(new Error("gone")), "failed", /could not print b\.svg/],
       [
         {
@@ -538,7 +547,9 @@ describe("one job", () => {
     const limits = { maxUnpackedBytes: 2048 };
     const half = gzipSync(`<svg>${" ".repeat(1100)}</svg>`);
     const plain = utf8(`<svg>${" ".repeat(1100)}</svg>`);
-    for (const bytes of [half, plain]) {
+    // Bytes, not letters: these hold half as many letters.
+    const wide = utf8(`<svg>${"\u00e9".repeat(550)}</svg>`);
+    for (const bytes of [half, plain, wide]) {
       const printer = playedDrawingPrinter();
       const files = ["a.svgz", "b.svgz"].map((name) => ({ name, bytes }));
       const run = await runSvgToPdf(files, { printer, limits });
@@ -639,6 +650,15 @@ describe("the limits and the start-up proof's judge", () => {
     );
     for (const value of ["", "1000", "-1", "many"])
       expect(at(value)).toBe(SVG_DEFAULT_MAX_INPUT_BYTES);
+  });
+
+  it("has a memory limit an operator can set, and nothing else can switch off", () => {
+    const at = (value: string) =>
+      resolveNativeSvgToPdfConfig({ PDFXYZ_SVG_MAX_MEMORY_BYTES: value })
+        .maxMemoryBytes;
+    expect(at("1000")).toBe(1000);
+    for (const value of ["", "0", "-1", "many"])
+      expect(at(value)).toBe(SVG_DEFAULT_MAX_MEMORY_BYTES);
   });
 
   it("finds each thing that can be wrong", () => {

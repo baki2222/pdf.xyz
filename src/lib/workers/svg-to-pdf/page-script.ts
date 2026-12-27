@@ -82,6 +82,7 @@ export const MAX_FONTS_PROBED = 40;
  */
 export const INSPECT = `function (text) {
   const SVG = "http://www.w3.org/2000/svg";
+  const XHTML = "http://www.w3.org/1999/xhtml";
   const XLINK = "http://www.w3.org/1999/xlink";
   const doc0 = document;
   const body = doc0.body;
@@ -170,6 +171,27 @@ export const INSPECT = `function (text) {
   if (root.localName !== "svg" || root.namespaceURI !== SVG)
     return { ok: false, reason: "other_xml", root: root.localName.slice(0, 40) };
 
+  // It is read on a live page, where web page parts in it would act: a <meta>
+  // sends the page to another address, and a form's fields answer in place of
+  // the form's own properties (form.childNodes). In a picture they do
+  // neither, so what is read here goes without them.
+  const htmlTags = (name) => [...root.getElementsByTagNameNS(XHTML, name)];
+  for (const el of [...htmlTags("meta"), ...htmlTags("base")]) el.remove();
+  for (const el of htmlTags("link"))
+    if (!/(^|\\s)stylesheet(\\s|$)/i.test(el.rel)) el.remove();
+  for (const form of htmlTags("form")) {
+    const { getAttribute, replaceWith } = Element.prototype;
+    const div = doc.createElementNS(XHTML, "div");
+    for (const name of ["id", "class", "style"]) {
+      const value = getAttribute.call(form, name);
+      if (value !== null) div.setAttribute(name, value);
+    }
+    const inside = doc.createRange();
+    inside.selectNodeContents(form);
+    div.append(inside.extractContents());
+    replaceWith.call(form, div);
+  }
+
   // How much the browser would hold to draw it: every element, those a <use>
   // copies counted for each copy. A letter with a place of its own and a sign
   // on a line's corner weigh like an element, a text about like five
@@ -256,8 +278,20 @@ export const INSPECT = `function (text) {
       const at = /href\\s*=\\s*["']([^"']*)["']/.exec(node.data);
       if (at && outside(at[1])) links.stylesheets.add(at[1]);
     }
+  /** The addresses in a style or a paint: one with a #part is of a drawing. */
+  const paints = (css) => {
+    for (const [, a, b, c] of css.replace(/\\bcursor\\s*:[^;]*/gi, "").matchAll(/url\\(\\s*(?:"([^"]*)"|'([^']*)'|([^()"'\\s]*))/gi)) {
+      const address = a ?? b ?? c;
+      if (outside(address)) links[address.includes("#") ? "drawings" : "pictures"].add(address.trim());
+    }
+  };
+  const PAINTED = ["style", "fill", "stroke", "filter", "mask", "clip-path", "marker-start", "marker-mid", "marker-end"];
   let cut = false;
   for (const el of root.querySelectorAll("*")) {
+    for (const name of PAINTED) {
+      const value = el.getAttribute(name);
+      if (value !== null && value.includes("(")) paints(value);
+    }
     const kind = KIND[el.localName.toLowerCase()];
     if (!kind) continue;
     for (const [ns, name] of [[null, "href"], [XLINK, "href"], [null, "src"], [null, "data"], [null, "poster"]]) {
@@ -270,7 +304,8 @@ export const INSPECT = `function (text) {
       }
     }
   }
-  const scripted = root.getElementsByTagNameNS("*", "script").length > 0;
+  const scripted = root.getElementsByTagNameNS("*", "script").length > 0 ||
+    root.hasAttribute("onload") || root.querySelector("[onload]") !== null;
 
   // Illustrator counts 72 px to an inch and Inkscape counted 90 before 0.92.
   // Neither writes it down, so it is told from who made the file.
@@ -288,6 +323,14 @@ export const INSPECT = `function (text) {
 
   const provided = new Set();
   const cssName = (name) => name.trim().replace(/^["']|["']$/g, "");
+  const used = (selector) => {
+    const of = selector.replace(/::?(before|after)/g, "");
+    try {
+      return root.matches(of) || root.querySelector(of) !== null;
+    } catch {
+      return false;
+    }
+  };
   const readRules = (rules) => {
     for (const rule of rules) {
       const kind = rule.constructor.name;
@@ -296,7 +339,11 @@ export const INSPECT = `function (text) {
       } else if (kind === "CSSFontFaceRule") {
         if (/url\\(\\s*["']?data:/i.test(rule.style.getPropertyValue("src")))
           provided.add(cssName(rule.style.getPropertyValue("font-family")).toLowerCase());
-      } else if (rule.cssRules && rule.cssRules.length) readRules(rule.cssRules);
+      } else {
+        if (rule.selectorText && rule.style.cssText.includes("url(") && used(rule.selectorText))
+          paints(rule.style.cssText);
+        if (rule.cssRules && rule.cssRules.length) readRules(rule.cssRules);
+      }
     }
   };
   for (const style of root.querySelectorAll("style"))

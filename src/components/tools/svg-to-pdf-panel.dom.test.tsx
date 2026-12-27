@@ -236,6 +236,17 @@ describe("SVG to PDF through its panel", TEST, () => {
 
   // Found 2026-12-28: pressing Remove on the keyboard sent it to the top of
   // the page, and a moved drawing said nothing.
+  it("offers every kind of file the tool is listed for", async () => {
+    stubNetwork();
+    open();
+    await waitFor(() => expect(readyFileInput()).not.toBeNull(), WAIT);
+    const kinds = readyFileInput()!.accept.split(",");
+    const listed = getToolBySlug("svg-to-pdf")!.accept;
+    expect(listed.length).toBeGreaterThan(1);
+    for (const kind of listed)
+      expect(kinds).toContain(`.${kind.toLowerCase()}`);
+  });
+
   it("the keyboard keeps its place in the list, and hears where a drawing went", async () => {
     stubNetwork();
     open();

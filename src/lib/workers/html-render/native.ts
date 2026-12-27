@@ -55,6 +55,7 @@ import {
 } from "./print-css";
 import { selfClosingTags } from "./self-closing";
 import { answerArchiveRequest } from "./zip-site";
+import { RenderMemoryError, watchMemory } from "./memory-watch";
 import { stampFooterTemplate } from "./stamp";
 import {
   LAZY_SCROLL_FRAME_WAIT_MS,
@@ -142,6 +143,11 @@ export interface ChromiumSeams {
    * which the policy refuses before any fetch seam could see it.
    */
   onRequest?: (request: { url: string; resourceType?: string }) => void;
+  /**
+   * The memory a process and all under it hold. Default `treeMemory`, which
+   * reads /proc; asked only when the config has `maxMemoryBytes`.
+   */
+  memoryOf?: (pid: number) => number | null;
   /** The clock the address-and-date stamp reads. Default `new Date()`. */
   now?: () => Date;
   /** The environment Chromium's must be CUT DOWN from. Default process.env. */
@@ -1270,6 +1276,10 @@ export function createNativeChromiumPdfRunner(
         config.timeoutMs,
       );
     });
+    const memory =
+      config.maxMemoryBytes !== undefined && proc.pid !== undefined
+        ? watchMemory(proc.pid, config.maxMemoryBytes, seams.memoryOf)
+        : undefined;
     const died = proc.exited.then(() => {
       throw new Error("Chromium exited before the render finished.");
     });
@@ -1287,7 +1297,13 @@ export function createNativeChromiumPdfRunner(
     aborted.catch(() => {});
     try {
       try {
-        return await Promise.race([aborted, work(cdp), deadline, died]);
+        return await Promise.race([
+          aborted,
+          work(cdp),
+          deadline,
+          died,
+          ...(memory ? [memory.exceeded] : []),
+        ]);
       } catch (error) {
         // Before any other reading: a browser killed by the abort reports
         // "exited before the render finished", which is not what happened.
@@ -1297,12 +1313,14 @@ export function createNativeChromiumPdfRunner(
         if (error instanceof WebpageFetchError) throw error;
         if (error instanceof RenderTimeoutError) throw error;
         if (error instanceof RenderOutputTooLargeError) throw error;
+        if (error instanceof RenderMemoryError) throw error;
         throw new Error(
           `Chromium HTML rendering failed: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
     } finally {
       clearTimeout(timer);
+      memory?.stop();
       if (onAbort) signal?.removeEventListener("abort", onAbort);
       cdp.close("render finished");
       proc.kill();

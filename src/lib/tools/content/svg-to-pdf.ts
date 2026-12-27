@@ -101,7 +101,7 @@ const content: ToolContent = {
     },
     {
       q: "What happens with a file that cannot be drawn?",
-      a: "You get the reason, not an empty page. A file with an error in it is refused with the line of the error. So is a drawing with nothing to see in it, one that holds only white shapes, and one that takes too long to draw. If one of several files is refused, no PDF is made, and the message names that file, so you never get a PDF that is short of a page.",
+      a: "You get the reason, not an empty page. A file with an error in it is refused with the line of the error. So is a drawing with nothing to see in it, one that holds only white shapes, and one that takes too long or too much memory to draw. If one of several files is refused, no PDF is made, and the message names that file, so you never get a PDF that is short of a page.",
     },
     {
       q: "How large can my files be?",

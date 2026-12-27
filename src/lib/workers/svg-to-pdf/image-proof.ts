@@ -249,6 +249,16 @@ function browserProcesses(): number[] | null {
 /** What one browser process may hold: as much as the reader of a PDF may. */
 const MOST_MEMORY_MB = 4096;
 
+/**
+ * The limit the proof puts on a browser's memory: above what one drawing of
+ * the start-up proof needs, far below what {@link heldCopies} asks for.
+ */
+export const TIGHT_MEMORY_BYTES = 1500 * 1024 * 1024;
+
+/** A small crafted file that needs more than that. */
+const heldCopies = () =>
+  `<svg xmlns="${SVG_NS}" width="200" height="100"><path d="M9 9h9v9z"/><image href="data:image/svg+xml;base64,${Buffer.from(manyCopies(6)).toString("base64")}" width="99" height="99"/></svg>`;
+
 /** What must be refused, and the words that must be in the reason. */
 const REFUSALS: Readonly<Record<string, readonly [string, RegExp]>> = {
   "empty.svg": [`<svg xmlns="${SVG_NS}"/>`, /nothing to see/],
@@ -261,18 +271,7 @@ const REFUSALS: Readonly<Record<string, readonly [string, RegExp]>> = {
   "page.svg": ["<!doctype html><html><p>Hi</html>", /web page/],
 };
 
-/**
- * The whole proof: the samples, the drawing of the start-up proof with nothing
- * asked of the network, the refusals, and two controls, wrong drawings that
- * the readers must find wrong.
- */
-export async function runDrawingImageProof({
-  deps,
-  runner,
-  requests,
-  samples,
-  short,
-}: {
+export interface ProofRun {
   deps: SvgToPdfDeps;
   runner: ChromiumWorkRunner;
   requests: () => readonly string[];
@@ -282,11 +281,43 @@ export async function runDrawingImageProof({
    * alone: what it checks is how that system ends a browser.
    */
   short?: SvgToPdfDeps;
-}): Promise<DrawingProof> {
-  const { ok: drawn, lines } = await proveDrawings(deps, runner, samples);
-  const checks: [string, boolean][] = [
-    [`${samples.length} drawings, at least 40`, drawn && samples.length >= 40],
-  ];
+  /** The same engine with {@link TIGHT_MEMORY_BYTES}, there alone too. */
+  tight?: SvgToPdfDeps;
+}
+
+/**
+ * The whole proof: the samples, the drawing of the start-up proof with nothing
+ * asked of the network, the refusals, and two controls, wrong drawings that
+ * the readers must find wrong.
+ */
+export async function runDrawingImageProof(
+  asked: ProofRun,
+): Promise<DrawingProof> {
+  const { samples } = asked;
+  const drawn = await proveDrawings(asked.deps, asked.runner, samples);
+  const enough = drawn.ok && samples.length >= 40;
+  const checks = await proveChecks(asked);
+  return {
+    ok: enough && checks.ok,
+    lines: [
+      ...drawn.lines,
+      `${enough ? "ok" : "FAIL"} ${samples.length} drawings, at least 40`,
+      ...checks.lines,
+    ],
+  };
+}
+
+/** All of the proof but the samples one by one. */
+export async function proveChecks({
+  deps,
+  runner,
+  requests,
+  samples,
+  short,
+  tight,
+}: ProofRun): Promise<DrawingProof> {
+  const lines: string[] = [];
+  const checks: [string, boolean][] = [];
   const problemsOf = async (svg: string) => {
     const run = await runSvgToPdf(
       [{ name: "probe.svg", bytes: bytesOf(svg) }],
@@ -302,13 +333,19 @@ export async function runDrawingImageProof({
     "the ruler, its word, no script, no sign for a linked picture",
     problems.length === 0,
   ]);
-  for (const [name, [svg, want]] of Object.entries(REFUSALS)) {
-    const run = await runSvgToPdf([{ name, bytes: bytesOf(svg) }], deps);
-    checks.push([
-      `${name} is refused with its reason`,
-      !run.ok && run.kind === "refused" && want.test(run.message),
-    ]);
-  }
+  checks.push(
+    ...(await Promise.all(
+      Object.entries(REFUSALS).map(
+        async ([name, [svg, want]]): Promise<[string, boolean]> => {
+          const run = await runSvgToPdf([{ name, bytes: bytesOf(svg) }], deps);
+          return [
+            `${name} is refused with its reason`,
+            !run.ok && run.kind === "refused" && want.test(run.message),
+          ];
+        },
+      ),
+    )),
+  );
   if (short) {
     const slow = await runSvgToPdf(
       [{ name: "slow.svg", bytes: bytesOf(slowDrawing()) }],
@@ -329,6 +366,26 @@ export async function runDrawingImageProof({
         `no browser is left running after it (${left.length})`,
         left.length === 0,
       ]);
+  }
+  if (tight) {
+    const [small, held] = [
+      await runSvgToPdf(
+        [{ name: "small.svg", bytes: bytesOf(PROOF_DRAWING) }],
+        tight,
+      ),
+      await runSvgToPdf(
+        [{ name: "held.svg", bytes: bytesOf(heldCopies()) }],
+        tight,
+      ),
+    ];
+    checks.push([
+      "with a tight limit on its memory the ruler is drawn",
+      small.ok,
+    ]);
+    checks.push([
+      `and a drawing that needs more is stopped (${held.ok ? "it was drawn" : held.message.slice(0, 60)})`,
+      !held.ok && /needs more memory/.test(held.message),
+    ]);
   }
   if (short && browserProcesses()) {
     // 914,000 parts, a little under the most one drawing may have.

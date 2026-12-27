@@ -19,8 +19,11 @@ export type DecodeRefusal =
   | { reason: "empty_file" };
 
 export type Decoded =
-  /** `linesBefore`: empty lines taken off the top, for naming a line. */
-  | { ok: true; text: string; linesBefore: number }
+  /**
+   * `linesBefore`: empty lines taken off the top, for naming a line.
+   * `heldBytes`: what the file holds, unpacked.
+   */
+  | { ok: true; text: string; linesBefore: number; heldBytes: number }
   | { ok: false; refusal: DecodeRefusal };
 
 /** What a file is, by its first bytes, in the words the refusal uses. */
@@ -99,10 +102,14 @@ export async function decodeDrawing(
   // files put together by hand; the byte order mark is already gone.
   const trimmed = text.trimStart();
   if (trimmed === "") return { ok: false, refusal: { reason: "empty_file" } };
-  return {
-    ok: true,
-    text: trimmed,
-    linesBefore:
-      text.slice(0, text.length - trimmed.length).split("\n").length - 1,
-  };
+  // Counted, not split: a small .svgz can unpack to millions of them.
+  let linesBefore = 0;
+  const top = text.length - trimmed.length;
+  for (
+    let i = text.indexOf("\n");
+    i >= 0 && i < top;
+    i = text.indexOf("\n", i + 1)
+  )
+    linesBefore += 1;
+  return { ok: true, text: trimmed, linesBefore, heldBytes: raw.byteLength };
 }

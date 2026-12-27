@@ -16,7 +16,10 @@ import { resolveNativeHtmlRenderConfig } from "@/lib/workers/html-render/native-
 import { isolatedSvgToPdfDeps } from "@/lib/workers/isolate/deps";
 import { stopIsolation } from "@/lib/workers/isolate/runner";
 import { provesSvgToPdf } from "@/lib/workers/svg-to-pdf/capability";
-import { runDrawingImageProof } from "@/lib/workers/svg-to-pdf/image-proof";
+import {
+  runDrawingImageProof,
+  TIGHT_MEMORY_BYTES,
+} from "@/lib/workers/svg-to-pdf/image-proof";
 import { nativeSvgToPdfDeps } from "@/lib/workers/svg-to-pdf/native";
 import { SVG_CORPUS } from "@/tests/svg-corpus";
 
@@ -39,6 +42,10 @@ async function main(): Promise<number> {
     short: nativeSvgToPdfDeps({
       ...process.env,
       PDFXYZ_HTML_RENDER_TIMEOUT_MS: "4000",
+    }),
+    tight: nativeSvgToPdfDeps({
+      ...process.env,
+      PDFXYZ_SVG_MAX_MEMORY_BYTES: String(TIGHT_MEMORY_BYTES),
     }),
   });
   for (const line of lines) console.log(line);

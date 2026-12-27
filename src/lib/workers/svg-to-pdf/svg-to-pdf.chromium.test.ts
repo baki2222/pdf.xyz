@@ -7,8 +7,10 @@
  * Runs wherever a Chromium exists (`findChromium`); SKIPPED, visibly, where
  * none does.
  */
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { gzipSync } from "node:zlib";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_SVG_TO_PDF_OPTIONS,
   PAPER_POINTS,
@@ -28,12 +30,18 @@ import {
   createNativeChromiumPdfRunner,
   resolveOnPath,
 } from "../html-render/native";
+import { AttemptAbortedError } from "../attempt-abort";
 import { resolveNativeHtmlRenderConfig } from "../html-render/native-config";
 import { findChromium } from "../html-render/test-chromium";
 import { provesSvgToPdf } from "./capability";
 import { layOut } from "./layout";
 import { runSvgToPdf, type SvgToPdfRun } from "./engine";
-import { manyCopies, runDrawingImageProof, slowDrawing } from "./image-proof";
+import {
+  manyCopies,
+  proveChecks,
+  proveDrawings,
+  slowDrawing,
+} from "./image-proof";
 import { nativeSvgToPdfDeps } from "./native";
 import { MAX_DRAWING_PARTS } from "./native-config";
 import { PROOF_DRAWING, PROOF_WORD, readDrawnPdf } from "./proof";
@@ -100,6 +108,60 @@ async function darkRows(pdf: Uint8Array, height: number): Promise<number> {
 const refusal = (run: SvgToPdfRun) =>
   run.ok ? "it was converted" : `${run.kind}: ${run.message}`;
 
+/** What must be refused, and the words of the reason. */
+const REFUSED: Record<string, [string | Uint8Array, RegExp]> = {
+  "half.svg": [
+    `${svg(INK).slice(0, -6)}\n<g>\n<oops</svg>`,
+    /half\.svg has an error on line 3/,
+  ],
+  "top.svg": [
+    `\n\n<svg ${SVG_NS}>\n<g></svg>`,
+    /top\.svg has an error on line 4/,
+  ],
+  "page.svg": [
+    "<!DOCTYPE html><html><body><p>Hi<br></body></html>",
+    /is a web page/,
+  ],
+  "map.svg": ['<?xml version="1.0"?><kml><a/></kml>', /starts with <kml>/],
+  "photo.svg": [
+    Buffer.from(pngUri([1, 2, 3]).split(",")[1]!, "base64"),
+    /is a PNG picture/,
+  ],
+  "none.svg": [svg(""), /has nothing to see/],
+  "hidden.svg": [
+    svg('<path d="M0 0h9v9z" fill="none"/><path d="M900 0h9v9z"/>'),
+    /has nothing to see/,
+  ],
+  "white.svg": [
+    svg('<path d="M0 0h90v90z" fill="#fff"/>'),
+    /only white shapes/,
+  ],
+  "linked.svg": [
+    svg('<image href="https://example.com/a.png" width="90" height="90"/>'),
+    /links to.*a\.png.*don't fetch/,
+  ],
+  "drawn.svg": [svg("<script>1</script>"), /by a script/],
+  "zero.svg": [svg(INK, 'width="0" height="10"'), /zero wide or zero high/],
+  "nil.svg": ["  \n ", /is empty/],
+  "cut.svgz": [gzipSync(svg(INK)).subarray(0, 60), /can't be unpacked/],
+};
+
+const LONG_LINE = "h1h-1".repeat(6_000);
+/** Small crafted files, each with more parts than one drawing may have. */
+const TOO_MANY: Record<string, string> = {
+  "billions.svg": manyCopies(12),
+  "signs.svg": svg(
+    `<marker id="m">${'<path d="M0 0h1v1z"/>'.repeat(99)}</marker><g style="marker:url(#m)"><path d="M0 0${LONG_LINE}"/></g>`,
+  ),
+  "places.svg": svg(
+    `<text id="t" x="${"1 ".repeat(20_000)}">${"a".repeat(20_000)}</text>${'<use href="#t"/>'.repeat(50)}`,
+  ),
+  // Longer than calls can go into each other.
+  "chain.svg": svg(
+    `${INK}<defs><path id="c0" d="M9 9h9v9z"/>${Array.from({ length: 30_000 }, (_, i) => `<use id="c${i + 1}" href="#c${i}"/>`).join("")}</defs>`,
+  ),
+};
+
 describe.skipIf(!BIN)(
   "SVG to PDF through the real Chromium",
   { timeout: 180_000 },
@@ -110,14 +172,31 @@ describe.skipIf(!BIN)(
       expect(await browsers.left()).toEqual([]);
     }, 60_000);
 
-    it("holds the whole in-image proof: more than forty drawings, the ruler, the refusals and the controls", async () => {
+    // The in-image proof, in the parts it is made of.
+    const runner = createNativeChromiumPdfRunner(
+      resolveNativeHtmlRenderConfig(ENV),
+      FOUND,
+    );
+    const AT_ONCE = 4;
+    it.each(
+      Array.from({ length: Math.ceil(SVG_CORPUS.length / AT_ONCE) }, (_, i) =>
+        SVG_CORPUS.slice(AT_ONCE * i, AT_ONCE * (i + 1)),
+      ).map((some) => [some.map((s) => s.name).join(", "), some] as const),
+    )("prints as the browser shows it: %s", async (_, some) => {
       asked.length = 0;
-      const { ok, lines } = await runDrawingImageProof({
+      const { ok, lines } = await proveDrawings(deps(), runner, some);
+      expect(lines.filter((l) => !l.startsWith("ok "))).toEqual([]);
+      expect(lines).toHaveLength(some.length);
+      expect(ok).toBe(true);
+      expect(asked).toEqual([]);
+    });
+
+    it("holds the rest of the in-image proof: the ruler, the refusals and the controls", async () => {
+      expect(SVG_CORPUS.length).toBeGreaterThanOrEqual(40);
+      asked.length = 0;
+      const { ok, lines } = await proveChecks({
         deps: deps(),
-        runner: createNativeChromiumPdfRunner(
-          resolveNativeHtmlRenderConfig(ENV),
-          FOUND,
-        ),
+        runner,
         requests: () => asked,
         samples: SVG_CORPUS,
       });
@@ -244,6 +323,143 @@ describe.skipIf(!BIN)(
       const [page] = await readDrawnPdf(run.output);
       // The embedded picture, and no broken-picture sign for the other two.
       expect(page!.pictures).toEqual([[24, 24]]);
+    });
+
+    it("cannot be sent elsewhere by a drawing, and still reads all of it", async () => {
+      const hits: string[] = [];
+      const server = createServer((request, response) => {
+        hits.push(request.url!);
+        response.end("x");
+      });
+      await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+      const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      // Without the flags that stop every connection anyway: only what the
+      // engine itself does is asked here.
+      const launch: typeof browsers.launch = (command, args, options) =>
+        browsers.launch(
+          command,
+          args.filter((a) => !/^--(host-resolver-rules|proxy-)/.test(a)),
+          options,
+        );
+      try {
+        // The control: this browser does reach the server when it is let.
+        await createNativeChromiumPdfRunner(
+          resolveNativeHtmlRenderConfig(ENV),
+          { ...FOUND, launch },
+        ).withBrowser(undefined, async (cdp) => {
+          await cdp.send("Target.createTarget", { url: `${at}/control` });
+          await vi.waitFor(() => expect(hits).toContain("/control"), {
+            timeout: 10_000,
+          });
+        });
+        hits.length = 0;
+        asked.length = 0;
+        const data = (type: string, text: string) =>
+          `data:${type};base64,${Buffer.from(text).toString("base64")}`;
+        const held = svg(`<image href="${at}/held"/>${INK}`);
+        const html = (body: string) =>
+          `<foreignObject width="180" height="90"><div xmlns="http://www.w3.org/1999/xhtml">${body}</div></foreignObject>`;
+        const word = '<text y="80" font-family="Nope">Word</text>';
+        const files = {
+          "goes.svg": svg(
+            INK +
+              word +
+              html(
+                `<meta http-equiv="refresh" content="0;url=${at}/goes"/><base href="${at}/"/><img src="rel.png"/>`,
+              ),
+          ),
+          "frame.svg": svg(
+            INK +
+              html(
+                `<iframe srcdoc="&lt;meta http-equiv=refresh content='0;url=${at}/frame'>"></iframe><object data="${at}/object"></object><link rel="preload" as="image" href="${at}/link"/>`,
+              ),
+          ),
+          "held.svg": svg(
+            `${INK}<image href="${data("image/svg+xml", held)}" width="9" height="9"/><style>@import url("${data("text/css", `@import url("${at}/css");`)}");</style>`,
+          ),
+          "outside.svg": `<!DOCTYPE svg [<!ENTITY e SYSTEM "${at}/entity">]>${svg(`${INK}<text y="80">A&e;B</text>`)}`,
+          // A form's fields answer in place of the form's own properties.
+          "form.svg": svg(
+            INK +
+              word +
+              html(
+                `<form><p>Inside</p>${["childNodes", "localName", "getAttribute", "getAttributeNS", "querySelectorAll", "firstElementChild"].map((n) => `<input name="${n}"/>`).join("")}</form>`,
+              ),
+          ),
+        };
+        const run = made(
+          await runSvgToPdf(
+            Object.entries(files).map(([name, f]) => ({
+              name,
+              bytes: svgBytes(f),
+            })),
+            nativeSvgToPdfDeps(ENV, {
+              ...FOUND,
+              launch,
+              onRequest: ({ url }) => asked.push(url),
+            }),
+          ),
+        );
+        expect(asked).toEqual([]);
+        expect(hits).toEqual([]);
+        const [goes, frame, , , form] = run.meta.drawings;
+        for (const one of [goes, form])
+          expect(one!.fonts?.map((f) => f.wanted)).toEqual(["Nope"]);
+        expect(goes!.links?.pictures?.names).toEqual(["rel.png"]);
+        // A preload is no style sheet.
+        expect(frame!.links).toEqual({
+          pages: { count: 1, names: ["object"] },
+        });
+        const pages = await readDrawnPdf(run.output);
+        expect(pages.map((p) => p.text)).toEqual(
+          expect.arrayContaining(["Word", "AB", "WordInside"]),
+        );
+        // What the PDF says of itself, unpacked: nothing of ours but the tool.
+        const { PDFDocument, PDFRawStream, decodePDFRawStream } =
+          await import("pdf-lib");
+        const doc = await PDFDocument.load(run.output, {
+          updateMetadata: false,
+        });
+        const all = doc.context
+          .enumerateIndirectObjects()
+          .map(([, o]) =>
+            o instanceof PDFRawStream && String(o.dict).includes("/FlateDecode")
+              ? String(o.dict) +
+                Buffer.from(decodePDFRawStream(o).decode()).toString("latin1")
+              : String(o),
+          )
+          .join("\n");
+        expect(all).toContain("/MediaBox");
+        expect(all).not.toMatch(
+          /pdf\.xyz\.invalid|127\.0\.0\.1|pdfxyz-|Skia|Headless/,
+        );
+        expect(doc.getTitle()).toBeUndefined();
+        expect(doc.getProducer()).toBe("pdf.xyz SVG to PDF (Chromium)");
+      } finally {
+        server.closeAllConnections();
+        await new Promise((r) => server.close(r));
+      }
+    });
+
+    it("names what a style or a paint only links to, and only what it uses", async () => {
+      const run = made(
+        await convert({
+          "s.svg": svg(
+            `<style>.a{filter:url(https://example.com/fx.svg#f);cursor:url(https://example.com/hand.cur),auto}.none{fill:url(https://example.com/unused.svg#a)}div::before{content:url(https://example.com/mark.png)}</style>${INK}<g class="a"><rect width="9" height="9" fill="url(paints.svg#p)"/></g><rect width="9" height="9" style="mask:url('masks.svg#m')"/><rect width="9" height="9" fill="url(#none)"/><foreignObject width="50" height="50"><div xmlns="http://www.w3.org/1999/xhtml" style="background:url(back.png)">x</div></foreignObject><g onload="draw()"/>`,
+          ),
+        }),
+      );
+      const [d] = run.meta.drawings;
+      expect(d!.links?.drawings?.names.sort()).toEqual([
+        "fx.svg",
+        "masks.svg",
+        "paints.svg",
+      ]);
+      expect(d!.links?.pictures?.names.sort()).toEqual([
+        "back.png",
+        "mark.png",
+      ]);
+      expect(d!.scripted).toBe(true);
     });
 
     it("names a font it does not have, and is silent about one it has", async () => {
@@ -397,58 +613,16 @@ describe.skipIf(!BIN)(
       ]);
     });
 
-    it("refuses a file it cannot draw, with its name and the reason", async () => {
+    it.each(Object.entries(REFUSED))(
+      "refuses a file it cannot draw, with its name and the reason: %s",
+      async (name, [file, want]) => {
+        expect(refusal(await convert({ [name]: file }))).toMatch(want);
+      },
+    );
+
+    it("draws the same with something to see in it, however little", async () => {
       const hairline =
         '<path d="M0 50H200" stroke="#000" stroke-width=".0004"/>';
-      const cases: Record<string, [string | Uint8Array, RegExp]> = {
-        "half.svg": [
-          `${svg(INK).slice(0, -6)}\n<g>\n<oops</svg>`,
-          /half\.svg has an error on line 3/,
-        ],
-        "top.svg": [
-          `\n\n<svg ${SVG_NS}>\n<g></svg>`,
-          /top\.svg has an error on line 4/,
-        ],
-        "page.svg": [
-          "<!DOCTYPE html><html><body><p>Hi<br></body></html>",
-          /is a web page/,
-        ],
-        "map.svg": [
-          '<?xml version="1.0"?><kml><a/></kml>',
-          /starts with <kml>/,
-        ],
-        "photo.svg": [
-          Buffer.from(pngUri([1, 2, 3]).split(",")[1]!, "base64"),
-          /is a PNG picture/,
-        ],
-        "none.svg": [svg(""), /has nothing to see/],
-        "hidden.svg": [
-          svg('<path d="M0 0h9v9z" fill="none"/><path d="M900 0h9v9z"/>'),
-          /has nothing to see/,
-        ],
-        "white.svg": [
-          svg('<path d="M0 0h90v90z" fill="#fff"/>'),
-          /only white shapes/,
-        ],
-        "linked.svg": [
-          svg(
-            '<image href="https://example.com/a.png" width="90" height="90"/>',
-          ),
-          /links to.*a\.png.*don't fetch/,
-        ],
-        "drawn.svg": [svg("<script>1</script>"), /by a script/],
-        "zero.svg": [
-          svg(INK, 'width="0" height="10"'),
-          /zero wide or zero high/,
-        ],
-        "nil.svg": ["  \n ", /is empty/],
-        "cut.svgz": [gzipSync(svg(INK)).subarray(0, 60), /can't be unpacked/],
-      };
-      for (const [name, [file, want]] of Object.entries(cases))
-        expect
-          .soft(refusal(await convert({ [name]: file })), name)
-          .toMatch(want);
-      // The controls: the same, with something to see in it.
       const fine = {
         "hair.svg": svg(hairline),
         "hair-on-white.svg": svg(
@@ -487,30 +661,22 @@ describe.skipIf(!BIN)(
       expect(refusal(copies)).toContain(
         `copies.svg draws ${(3 + held + group(6)).toLocaleString("en-US")} parts once every copy in it is counted, and the most is ${MAX_DRAWING_PARTS.toLocaleString("en-US")}.`,
       );
-      const long = "h1h-1".repeat(6_000);
-      const many: Record<string, string> = {
-        "billions.svg": manyCopies(12),
-        "signs.svg": svg(
-          `<marker id="m">${'<path d="M0 0h1v1z"/>'.repeat(99)}</marker><g style="marker:url(#m)"><path d="M0 0${long}"/></g>`,
-        ),
-        "places.svg": svg(
-          `<text id="t" x="${"1 ".repeat(20_000)}">${"a".repeat(20_000)}</text>${'<use href="#t"/>'.repeat(50)}`,
-        ),
-        // Longer than calls can go into each other.
-        "chain.svg": svg(
-          `${INK}<defs><path id="c0" d="M9 9h9v9z"/>${Array.from({ length: 30_000 }, (_, i) => `<use id="c${i + 1}" href="#c${i}"/>`).join("")}</defs>`,
-        ),
-      };
-      for (const [name, file] of Object.entries(many))
-        expect
-          .soft(refusal(await convert({ [name]: file })), name)
-          .toMatch(/ draws (more than a billion|[1-9]\d*,\d{3},\d{3}) parts /);
-      // The controls: many, and fewer than that; signs that are not used; a
-      // drawing that copies itself.
+    });
+
+    it.each(Object.entries(TOO_MANY))(
+      "refuses more parts than a computer has memory for: %s",
+      async (name, file) => {
+        expect(refusal(await convert({ [name]: file }))).toMatch(
+          / draws (more than a billion|[1-9]\d*,\d{3},\d{3}) parts /,
+        );
+      },
+    );
+
+    it("draws many parts, signs that are not used, and a drawing that copies itself", async () => {
       const fine = {
         "some.svg": manyCopies(4),
         "unused.svg": svg(
-          `<marker id="m">${'<path d="M0 0h1v1z"/>'.repeat(99)}</marker><path d="M0 0${long}v9z"/>`,
+          `<marker id="m">${'<path d="M0 0h1v1z"/>'.repeat(99)}</marker><path d="M0 0${LONG_LINE}v9z"/>`,
         ),
         "itself.svg": svg(`${INK}<g id="g"><use href="#g"/>${INK}</g>`),
       };
@@ -543,7 +709,87 @@ describe.skipIf(!BIN)(
         { printer },
       );
       expect(refusal(run)).toMatch(
-        /^refused: heavy\.svg needs more memory than our server gives/,
+        /^refused: heavy\.svg stops the browser we print with\./,
+      );
+    });
+
+    it("answers a drawing that takes too much memory, stops it, and takes the next", async () => {
+      const held = `data:image/svg+xml;base64,${Buffer.from(manyCopies(4)).toString("base64")}`;
+      const files = [
+        {
+          name: "held.svg",
+          bytes: svgBytes(
+            svg(`${INK}<image href="${held}" width="9" height="9"/>`),
+          ),
+        },
+      ];
+      const before = browsers.started();
+      const pids: number[] = [];
+      let looks = 0;
+      const watched = (most: number) =>
+        nativeSvgToPdfDeps(ENV, {
+          ...FOUND,
+          // /proc is Linux's: here the numbers are played, the stop is real.
+          memoryOf: (pid) => (pids.push(pid), (looks += 1) < 2 ? 1 : most),
+        });
+      expect(
+        refusal(await runSvgToPdf(files, watched(4096 * 2 ** 20 + 1))),
+      ).toMatch(
+        /^refused: held\.svg needs more memory than our server gives one job\./,
+      );
+      expect(looks).toBe(2);
+      expect(browsers.started()).toBe(before + 1);
+      // At the limit, and not over it: the same drawing is drawn.
+      expect(refusal(await runSvgToPdf(files, watched(4096 * 2 ** 20)))).toBe(
+        "it was converted",
+      );
+      expect(new Set(pids).size).toBe(2);
+      // Nobody looks at a browser that is gone.
+      const last = looks;
+      expect(refusal(await convert({ "next.svg": svg(INK) }))).toBe(
+        "it was converted",
+      );
+      expect(looks).toBe(last);
+    });
+
+    it("stops at once when the job is cancelled, and takes the next", async () => {
+      const cancel = new AbortController();
+      const files = [{ name: "slow.svg", bytes: svgBytes(slowDrawing()) }];
+      const engine = deps();
+      const print = engine.printer!.print.bind(engine.printer);
+      const running = runSvgToPdf(
+        files,
+        {
+          ...engine,
+          printer: {
+            print: (drawings, place, run) => {
+              // Once its size is known the browser is busy drawing it.
+              const told: typeof place = (...size) => {
+                setImmediate(() => cancel.abort());
+                return place(...size);
+              };
+              return print(drawings, told, run);
+            },
+          },
+        },
+        DEFAULT_SVG_TO_PDF_OPTIONS,
+        cancel.signal,
+      );
+      await expect(running).rejects.toBeInstanceOf(AttemptAbortedError);
+      expect(await browsers.left()).toEqual([]);
+      expect(refusal(await convert({ "next.svg": svg(INK) }))).toBe(
+        "it was converted",
+      );
+    });
+
+    it("answers a drawing whose groups lie too deep in each other", async () => {
+      const nested = (deep: number) =>
+        svg("<g>".repeat(deep) + INK + "</g>".repeat(deep));
+      expect(refusal(await convert({ "deep.svg": nested(200_000) }))).toMatch(
+        /^refused: deep\.svg has an error on line 1/,
+      );
+      expect(refusal(await convert({ "fine.svg": nested(200) }))).toBe(
+        "it was converted",
       );
     });
 
@@ -551,12 +797,12 @@ describe.skipIf(!BIN)(
       const run = await runSvgToPdf(
         [{ name: "slow.svg", bytes: svgBytes(slowDrawing()) }],
         nativeSvgToPdfDeps(
-          { ...ENV, PDFXYZ_HTML_RENDER_TIMEOUT_MS: "4000" },
+          { ...ENV, PDFXYZ_HTML_RENDER_TIMEOUT_MS: "1500" },
           FOUND,
         ),
       );
       expect(refusal(run)).toMatch(
-        /^refused: slow\.svg was still being drawn after 4 seconds/,
+        /^refused: slow\.svg was still being drawn after 2 seconds/,
       );
     });
   },

@@ -25,15 +25,29 @@ export const SVG_MAX_UNPACKED_BYTES = 50 * MIB;
  */
 export const MAX_DRAWING_PARTS = 1_000_000;
 
+/**
+ * The most memory the browser may hold for one job, all its processes
+ * together: for what the count above cannot see. The largest drawing the count
+ * lets through held 1.7 GB on Windows. `PDFXYZ_SVG_MAX_MEMORY_BYTES` sets
+ * another number.
+ */
+export const SVG_DEFAULT_MAX_MEMORY_BYTES = 4096 * MIB;
+
 export interface NativeSvgToPdfConfig {
   maxInputBytes: number;
+  maxMemoryBytes: number;
 }
 
 export function resolveNativeSvgToPdfConfig(
   env: Record<string, string | undefined> = process.env,
 ): NativeSvgToPdfConfig {
   const n = Number(env.PDFXYZ_SVG_MAX_INPUT_BYTES?.trim() || Number.NaN);
+  const memory = Number(env.PDFXYZ_SVG_MAX_MEMORY_BYTES?.trim() || Number.NaN);
   return {
+    maxMemoryBytes:
+      Number.isSafeInteger(memory) && memory > 0
+        ? memory
+        : SVG_DEFAULT_MAX_MEMORY_BYTES,
     maxInputBytes:
       Number.isSafeInteger(n) && n > SVG_DEFAULT_MAX_INPUT_BYTES
         ? n

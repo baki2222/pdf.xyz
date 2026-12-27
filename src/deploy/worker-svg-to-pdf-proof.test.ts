@@ -80,6 +80,8 @@ describe("the in-image SVG to PDF proof runs, from the workflow to the call", ()
       "process.env, { onRequest: ({ url }) => requests.push(url), }",
       // The one that is given four seconds.
       '{ ...process.env, PDFXYZ_HTML_RENDER_TIMEOUT_MS: "4000", }',
+      // And the one that is given little memory.
+      "{ ...process.env, PDFXYZ_SVG_MAX_MEMORY_BYTES: String(TIGHT_MEMORY_BYTES), }",
     ]);
     expect(calls.get("runDrawingImageProof")).toEqual([
       expect.stringMatching(/requests: \(\) => requests, samples: SVG_CORPUS/),

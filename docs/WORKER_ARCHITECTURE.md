@@ -990,7 +990,7 @@ Each job runs in an isolated temporary directory/container. Recommended processo
 - No document contents in logs.
 - Strict timeout and memory limits.
 - No arbitrary file paths in requests or outputs.
-- Chromium renders (HTML and webpage to PDF) have no network of their own: every request is fulfilled by the worker after a public-address check, and uploaded HTML is never read from `file://`. No other processor is network-isolated today — the worker process reaches storage, the queue and AI providers by design.
+- Chromium renders (HTML, webpage, EPUB and SVG to PDF) have no network of their own: every request is fulfilled by the worker after a public-address check, and uploaded HTML is never read from `file://`. No other processor is network-isolated today — the worker process reaches storage, the queue and AI providers by design.
 - Signed, expiring download URLs.
 - Idempotency keys for retry-safe job creation.
 

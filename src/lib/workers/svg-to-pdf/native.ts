@@ -11,13 +11,14 @@ import { createDrawingPrinter } from "./render";
 /**
  * SVG to PDF's dependencies: the HTML renderer's Chromium (the same binary,
  * switch, time bound and output cap, `PDFXYZ_HTML_RENDER_*`) with this
- * engine's own input ceiling.
+ * engine's own input ceiling and a limit on the browser's memory.
  */
 export function nativeSvgToPdfDeps(
   env: Record<string, string | undefined> = process.env,
   seams: ChromiumSeams = {},
 ): SvgToPdfDeps {
-  const html = resolveNativeHtmlRenderConfig(env);
+  const { maxInputBytes, maxMemoryBytes } = resolveNativeSvgToPdfConfig(env);
+  const html = { ...resolveNativeHtmlRenderConfig(env), maxMemoryBytes };
   return {
     ...(probeChromiumFromConfig(html, seams)
       ? {
@@ -28,6 +29,6 @@ export function nativeSvgToPdfDeps(
           ),
         }
       : {}),
-    limits: { maxInputBytes: resolveNativeSvgToPdfConfig(env).maxInputBytes },
+    limits: { maxInputBytes },
   };
 }

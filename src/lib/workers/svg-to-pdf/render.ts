@@ -72,8 +72,11 @@ export interface PrintedDrawing {
 export type DrawingRun =
   | { ok: true; drawing: PrintedDrawing }
   | { ok: false; refusal: Extract<Inspection, { ok: false }> }
-  /** The page's process ended: the drawing asked for too much memory. */
-  | { ok: false; refusal: { reason: "out_of_memory" } };
+  /**
+   * The page's process ended: too much memory at once, or groups more than
+   * about a thousand deep (seen 2026-12-28 on Windows).
+   */
+  | { ok: false; refusal: { reason: "page_ended" } };
 
 /** `pixels`: the size is in px, whose length on paper is a choice. */
 export type PlaceDrawing = (
@@ -355,7 +358,7 @@ export function createDrawingPrinter(
         crashed,
       ]);
       if (run === "crashed") {
-        out.push({ ok: false, refusal: { reason: "out_of_memory" } });
+        out.push({ ok: false, refusal: { reason: "page_ended" } });
         break;
       }
       out.push(run);

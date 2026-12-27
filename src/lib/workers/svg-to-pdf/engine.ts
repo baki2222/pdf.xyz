@@ -26,6 +26,7 @@ import {
   RenderOutputTooLargeError,
   RenderTimeoutError,
 } from "../html-render/engine";
+import { RenderMemoryError } from "../html-render/memory-watch";
 import { ReadStoppedError } from "../isolate/stopped";
 import { decodeDrawing, type DecodeRefusal } from "./decode";
 import {
@@ -77,6 +78,7 @@ type Refusal =
   | PrintRefusal
   | { reason: "nothing"; drawing: PrintedDrawing }
   | { reason: "white" }
+  | { reason: "too_much_memory" }
   | { reason: "too_much_together"; limitBytes: number }
   | { reason: "broken" };
 
@@ -132,9 +134,13 @@ export function drawingRefusalMessage(
       return say(
         `draws ${refusal.parts > 1e9 ? "more than a billion" : Math.round(refusal.parts).toLocaleString("en-US")} parts once every copy in it is counted, and the most is ${MAX_DRAWING_PARTS.toLocaleString("en-US")}. Save a simpler version, with fewer copies, and try again.`,
       );
-    case "out_of_memory":
+    case "too_much_memory":
       return say(
         "needs more memory than our server gives one job. Save a simpler version, with fewer copies and effects, and try again.",
+      );
+    case "page_ended":
+      return say(
+        "stops the browser we print with. It needs too much memory, or its groups lie too deep inside each other. Save a simpler version, with fewer copies, groups and effects, and try again.",
       );
     case "white":
       return say(
@@ -167,7 +173,10 @@ export function drawingRefusalMessage(
 /** The last part of each address, and nothing that could be a secret in it. */
 function linkNames(addresses: readonly string[]): string[] {
   return addresses.map((address) => {
-    const path = address.split(/[?#]/, 1)[0] ?? "";
+    const path = (address.split(/[?#]/, 1)[0] ?? "").replace(
+      /^[a-z]{2,10}:\/\/[^/]*@/i,
+      "",
+    );
     const last = path.split(/[\\/]/).filter(Boolean).at(-1) ?? "";
     let name = last;
     try {
@@ -260,8 +269,8 @@ export async function runSvgToPdf(
           ? { reason: "too_much_together", limitBytes: together }
           : decoded.refusal,
       );
-    left -= decoded.text.length;
-    if (left <= 0)
+    left -= decoded.heldBytes;
+    if (left < 0)
       return refused(i, { reason: "too_much_together", limitBytes: together });
     texts.push(decoded.text);
     linesBefore.push(decoded.linesBefore);
@@ -286,6 +295,8 @@ export async function runSvgToPdf(
         reason: "timeout",
         message: `${name} was still being drawn after ${Math.round(error.timeoutMs / 1000)} seconds, the most one job may take. ${NOTHING_MADE}${others ? `${others} save` : " Save"} a simpler version, with fewer copies and effects.`,
       };
+    if (error instanceof RenderMemoryError)
+      return refused(at, { reason: "too_much_memory" });
     if (error instanceof RenderOutputTooLargeError)
       return {
         ok: false,
