@@ -1,9 +1,11 @@
 import type { ToolContent } from "./types";
 import {
+  DRAWING_DENSITY_LABEL,
   DRAWING_FIT_LABEL,
   DRAWING_PAGE_LABEL,
   DRAWING_TURN_LABEL,
   MAX_DRAWINGS,
+  PIXELS_LABEL,
 } from "@/lib/jobs/svg-to-pdf-options";
 import { DEFAULT_RETENTION } from "@/lib/jobs/types";
 import { getToolBySlug } from "@/lib/tools";
@@ -72,7 +74,7 @@ const content: ToolContent = {
     },
     {
       title: "Choose the page size",
-      body: `Keep ${OWN} for a page as large as each drawing. On A4, Letter or A3 you also choose the direction (${Object.values(DRAWING_TURN_LABEL).join(", ")}) and the size of the drawing: ${DRAWING_FIT_LABEL.fit}, or ${DRAWING_FIT_LABEL.own}. The paper keeps an empty edge of 10 mm.`,
+      body: `Keep ${OWN} for a page as large as each drawing. On A4, Letter or A3 you also choose the direction (${Object.values(DRAWING_TURN_LABEL).join(", ")}) and the size of the drawing: ${DRAWING_FIT_LABEL.fit}, or ${DRAWING_FIT_LABEL.own}. The paper keeps an empty edge of 10 mm. If a drawing's size is in pixels, ${PIXELS_LABEL} says how long a pixel is.`,
     },
     {
       title: "Press Convert to PDF",
@@ -83,11 +85,15 @@ const content: ToolContent = {
   faqs: [
     {
       q: "How does it know the size of my drawing?",
-      a: "It reads the width and height in the file. A size in mm, cm, inches or points is used as it is. A size in pixels, or without a unit, counts 96 pixels to an inch, as in a web browser. A file with no width and height gets the size of its viewBox, counted the same way. A PDF page can be at most 200 inches (508 cm) long or wide, so a larger drawing is made smaller to fit, and the result says by how much.",
+      a: "It reads the width and height in the file. A size in mm, cm, inches or points is used as it is. A size in pixels, or without a unit, counts 96 pixels to an inch, as in a web browser, unless you choose another number. A file with no width and height gets the size of its viewBox, counted the same way. A PDF page can be at most 200 inches (508 cm) long or wide, so a larger drawing is made smaller to fit, and the result says by how much.",
+    },
+    {
+      q: "Why is my Illustrator or Figma page too small?",
+      a: `Those programs count 72 pixels to an inch, but the file does not say so. Choose ${DRAWING_DENSITY_LABEL["72"]}, under ${PIXELS_LABEL}, and an A4 page from them is A4 again. Inkscape before version 0.92 counted 90. When a file looks as if it was made that way, the result tells you and names the size it would have.`,
     },
     {
       q: "Does everything stay a line?",
-      a: "Almost everything. Lines, areas, gradients and text stay as they are. Blurs, shadows and masks become a picture at 300 dots per inch, only where they are used. A pattern that repeats becomes a picture too, and the result says so. A photo inside the SVG keeps its own pixels.",
+      a: "Almost everything. Lines, areas, gradients and text stay as they are. Blurs, shadows and masks become a picture at 300 dots per inch, only where they are used. Text under a shadow is then part of that picture, and the result says so. A pattern that repeats becomes a picture too, and the result says so. A photo inside the SVG keeps its own pixels. Writing in which letters join, such as Bengali or Hindi, looks right but gives wrong letters when you copy it.",
     },
     {
       q: "Why is a picture or a font missing?",

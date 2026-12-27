@@ -42,7 +42,7 @@ const LIGHT_GRID = Array.from(
 
 const EXCEL_CHART = `<svg width="722" height="434" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xml:space="preserve" overflow="hidden"><defs><clipPath id="clip0"><rect x="19" y="19" width="722" height="434"/></clipPath></defs><g clip-path="url(#clip0)" transform="translate(-19 -19)"><rect x="20" y="20" width="720" height="432" fill="#FFFFFF"/><g><rect x="72" y="101" width="552" height="304" fill="#FFFFFF"/></g><g><path d="M72 344 624 344M72 283 624 283M72 223 624 223M72 162 624 162M72 101 624 101" stroke="#898989" stroke-width="2" stroke-linejoin="round" stroke-miterlimit="10" fill="none"/></g><g><path d="M114 259 169 259 169 405 114 405ZM252 174 307 174 307 405 252 405ZM390 320 445 320 445 405 390 405ZM527 126 583 126 583 405 527 405Z" fill="#156082"/></g><g><path d="M0 0 0.00015748 304" stroke="#898989" stroke-width="2" stroke-linejoin="round" stroke-miterlimit="10" fill="none" fill-rule="evenodd" transform="matrix(1 0 0 -1 72 405)"/></g><g><path d="M72 405 624 405" stroke="#898989" stroke-width="2" stroke-linejoin="round" stroke-miterlimit="10" fill="none" fill-rule="evenodd"/></g><g><text font-family="Arial,Arial_MSFontService,sans-serif" font-weight="400" font-size="20" transform="translate(33 168)">20</text></g><g><text font-family="Arial,Arial_MSFontService,sans-serif" font-weight="400" font-size="20" transform="translate(125.258 435)">Jan</text></g><g><text font-family="Arial,Arial_MSFontService,sans-serif" font-weight="400" font-size="20" transform="translate(262.002 435)">Feb</text></g><g><text font-family="Arial,Arial_MSFontService,sans-serif" font-weight="700" font-size="36" transform="translate(332.965 69)">Sales</text></g><rect x="20" y="20" width="720" height="432" stroke="#898989" stroke-width="2" stroke-linejoin="round" stroke-miterlimit="10" fill="none"/></g></svg>`;
 
-export const SVG_CORPUS: readonly SvgSample[] = [
+export const SVG_CORPUS: SvgSample[] = [
   { name: "ruler-mm", svg: RULER_MM, pt: [mm(120), mm(40)] },
   {
     name: "ruler-in",
@@ -331,6 +331,43 @@ export const SVG_CORPUS: readonly SvgSample[] = [
     words: ["apart"],
   },
 ];
+
+const again = (body: string, size = 'width="300" height="200"') =>
+  `<svg ${NS} ${XLINK} ${size}>${body}</svg>`;
+SVG_CORPUS.push(
+  {
+    // PowerPoint calls a plain gradient repeating; pdf.js drew it flat.
+    name: "powerpoint-reflect",
+    svg: again(
+      '<defs><linearGradient x1="0" y1="100" x2="300" y2="100" gradientUnits="userSpaceOnUse" spreadMethod="reflect" id="f"><stop offset="0" stop-color="#F6C6AD"/><stop offset=".35" stop-color="#E97132"/><stop offset="1" stop-color="#84290A"/></linearGradient></defs><rect width="300" height="200" fill="url(#f)"/>',
+    ),
+    pt: [225, 150],
+  },
+  {
+    // Taken from another gradient, turned, on a line, on letters, in a copy.
+    name: "repeating-gradients",
+    svg: again(
+      '<defs><linearGradient id="b" spreadMethod="reflect" gradientTransform="rotate(30)"><stop offset="10%" stop-color="#05f"/><stop offset="80%" stop-color="#fa0"/></linearGradient><linearGradient id="g" xlink:href="#b" gradientUnits="userSpaceOnUse" x1="10%" x2="25%"/><radialGradient id="r" xlink:href="#b" r=".15" fx=".45" gradientTransform="scale(1 .6)"/><linearGradient id="t" x2=".2" spreadMethod="repeat"><stop stop-color="red"/><stop offset="1" stop-color="green" stop-opacity=".5"/></linearGradient></defs><rect width="150" height="200" fill="url(#g)"/><ellipse cx="225" cy="100" rx="70" ry="90" fill="url(#r)" stroke="url(#b)" stroke-width="9"/><symbol id="s"><rect width="40" height="40" fill="url(#g)"/></symbol><use href="#s" x="130" y="10"/><text x="20" y="190" font-size="40" fill="url(#t)" stroke="#fff" stroke-width=".5">Striped</text>',
+    ),
+    pt: [225, 150],
+    words: ["Striped"],
+  },
+  {
+    name: "svg-in-svg-with-pattern",
+    svg: again(
+      `<image width="200" height="200" href="data:image/svg+xml,${encodeURIComponent(`<svg ${NS} viewBox="0 0 50 50"><pattern id="p" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M0 5L5 0" stroke="#c00"/></pattern><rect width="50" height="50" fill="url(#p)"/></svg>`)}"/>`,
+    ),
+    pt: [225, 150],
+  },
+  {
+    name: "steady-lines",
+    svg: again(
+      '<rect x="50" y="50" width="900" height="500" fill="#ffd" stroke="#00a" stroke-width="4" vector-effect="non-scaling-stroke"/>',
+      'width="100mm" height="60mm" viewBox="0 0 1000 600"',
+    ),
+    pt: [mm(100), mm(60)],
+  },
+);
 
 export const svgBytes = (svg: string | Uint8Array): Uint8Array =>
   typeof svg === "string" ? new TextEncoder().encode(svg) : svg;

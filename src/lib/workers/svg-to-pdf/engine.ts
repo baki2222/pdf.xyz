@@ -15,6 +15,8 @@ import {
   type SvgToPdfResultMeta,
 } from "@/lib/jobs/svg-to-pdf-results";
 import {
+  DEFAULT_DENSITY,
+  densityCounts,
   DEFAULT_SVG_TO_PDF_OPTIONS,
   type SvgToPdfOptions,
 } from "@/lib/jobs/svg-to-pdf-options";
@@ -177,7 +179,10 @@ function linkNames(addresses: readonly string[]): string[] {
   });
 }
 
-function report(drawing: PrintedDrawing): DrawingReport {
+function report(
+  drawing: PrintedDrawing,
+  options: SvgToPdfOptions,
+): DrawingReport {
   const { inspection, layout, replacedFonts } = drawing;
   const links: Partial<Record<LinkKind, MissingLinks>> = {};
   for (const kind of LINK_KINDS) {
@@ -194,7 +199,15 @@ function report(drawing: PrintedDrawing): DrawingReport {
     ...(layout.shrunkTo ? { shrunkTo: layout.shrunkTo * 100 } : {}),
     ...(Object.keys(links).length > 0 ? { links } : {}),
     ...(replacedFonts.length > 0 ? { fonts: replacedFonts } : {}),
+    // Said only where it changes the size, and only once it is not chosen.
+    ...(inspection.density &&
+    densityCounts(options) &&
+    options.density === DEFAULT_DENSITY
+      ? { density: inspection.density }
+      : {}),
     ...(inspection.patterns ? { patterns: true as const } : {}),
+    ...(inspection.textInEffects ? { textInEffects: true as const } : {}),
+    ...(inspection.joinedLetters ? { joinedLetters: true as const } : {}),
     ...(inspection.animated ? { animated: true as const } : {}),
     ...(inspection.scripted ? { scripted: true as const } : {}),
   };
@@ -259,7 +272,7 @@ export async function runSvgToPdf(
   try {
     runs = await deps.printer.print(
       texts,
-      (width, height) => layOut(width, height, options),
+      (width, height, pixels) => layOut(width, height, options, pixels),
       { ...signalOption(signal), started: (index) => (at = index) },
     );
   } catch (error) {
@@ -345,7 +358,7 @@ export async function runSvgToPdf(
       inputBytes: files.reduce((n, f) => n + f.bytes.byteLength, 0),
       outputBytes: joined.bytes.byteLength,
       pages: joined.pages,
-      drawings: drawings.map(report),
+      drawings: drawings.map((d) => report(d, options)),
     },
   };
 }

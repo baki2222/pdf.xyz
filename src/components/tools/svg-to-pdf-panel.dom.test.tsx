@@ -254,6 +254,23 @@ describe("SVG to PDF through its panel", TEST, () => {
     });
   });
 
+  it("offers the length of a px where it changes the size, and sends it", async () => {
+    const sent = stubNetwork();
+    open();
+    await add(svgFile("plan.svg"));
+    fireEvent.click(screen.getByRole("radio", { name: /^A4/ }));
+    expect(
+      screen.queryByRole("group", { name: "Pixels to an inch" }),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: /^Same as/ }));
+    const group = screen.getByRole("group", { name: "Pixels to an inch" });
+    expect(group).toHaveAccessibleDescription(/size is in pixels/);
+    fireEvent.click(screen.getByRole("radio", { name: /^72/ }));
+    await press();
+    await download();
+    expect(sent[0]!.options).toEqual({ density: "72" });
+  });
+
   it("a file dropped anywhere on the page is added after the others", async () => {
     stubNetwork();
     render(withAppRouter(<DropLayer />));
@@ -388,6 +405,13 @@ describe("what the card says", () => {
     expect(
       say({ fonts: [{ wanted: "Brand", used: "Arimo" }], moreFonts: 2 })[0],
     ).toMatch(/: Brand was replaced by Arimo, and 2 more\. The letters look/);
+    expect(say({ density: 72, width: 446.25, height: 631.5 })).toEqual([
+      "Check the size. The drawing was probably made with 72 pixels to an inch, and it was printed with 96. If it should be 209.9 × 297 mm, choose 72 under Pixels to an inch and convert again.",
+    ]);
+    expect(say({ textInEffects: true, joinedLetters: true })).toEqual([
+      expect.stringMatching(/^Text under a shadow.* You can't select/),
+      expect.stringMatching(/Bengali or Hindi, looks right but gives wrong/),
+    ]);
     expect(say({ patterns: true, animated: true, scripted: true })).toEqual([
       expect.stringMatching(/pattern .* printed as a picture/),
       "The drawing shows the start of an animation. A PDF page can't move.",

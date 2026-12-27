@@ -1,5 +1,6 @@
 /** Where a drawing lands on its page. Points throughout; no I/O. */
 import {
+  DEFAULT_DENSITY,
   PAPER_MARGIN_POINTS,
   PAPER_POINTS,
   type SvgToPdfOptions,
@@ -24,14 +25,21 @@ export interface DrawingLayout {
   shrunkTo?: number;
 }
 
-/** `width` and `height` are the drawing's own size in CSS px, above 0. */
+/**
+ * `width` and `height` are the drawing's own size in CSS px, above 0.
+ * `pixels`: the file gives them in px, so `options.density` says how long one is.
+ */
 export function layOut(
   width: number,
   height: number,
   options: SvgToPdfOptions,
+  pixels = false,
 ): DrawingLayout {
-  const w = width * POINTS_PER_PX;
-  const h = height * POINTS_PER_PX;
+  const point =
+    POINTS_PER_PX *
+    (pixels ? Number(DEFAULT_DENSITY) / Number(options.density) : 1);
+  const w = width * point;
+  const h = height * point;
   if (options.page === "drawing") {
     const scale = Math.min(1, MAX_PAGE_POINTS / Math.max(w, h));
     const page = { width: w * scale, height: h * scale };

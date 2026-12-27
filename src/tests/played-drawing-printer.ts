@@ -34,7 +34,7 @@ export function playedDrawingPrinter(
             otherwise;
           const width = side("width", 200);
           const height = side("height", 100);
-          const layout = place(width, height);
+          const layout = place(width, height, inspection?.pixels ?? false);
           const doc = await PDFDocument.create();
           const sheet = [
             layout.page.width + SPARE_POINTS,
@@ -67,6 +67,10 @@ export function playedDrawingPrinter(
                 effects: false,
                 animated: false,
                 scripted: false,
+                pixels: false,
+                steady: false,
+                textInEffects: false,
+                joinedLetters: false,
                 ...inspection,
               } as SoundInspection,
               layout,

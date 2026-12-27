@@ -40,6 +40,21 @@ export type Inspection =
       effects: boolean;
       animated: boolean;
       scripted: boolean;
+      /** Its size is in px, or in no unit at all: how long a px is, is a choice. */
+      pixels: boolean;
+      /** How many of its px are an inch, when that is known and not 96. */
+      density?: 72 | 90;
+      /** Lines that keep their width at every scale (`vector-effect`). */
+      steady: boolean;
+      /** A filter lies over text, which Chromium then prints as a picture. */
+      textInEffects: boolean;
+      /**
+       * It holds writing whose letters join or change places (Bengali, Hindi,
+       * Tamil, Khmer). Chromium writes the real letters beside such text in a
+       * page of its own, but not in a picture (seen 2026-12-28): it looks
+       * right and is copied wrong.
+       */
+      joinedLetters: boolean;
     };
 
 /** The class of a font probe; two for each font, in the order of `fonts`. */
@@ -51,13 +66,17 @@ export const MAX_FONTS_PROBED = 40;
  * Reads the drawing with the browser's own XML parser: is it an SVG, how large
  * is it, what does it only link to, which fonts does its text ask for.
  *
- * It changes three things, and only when they are there:
+ * It changes four things, and only when they are there:
  *   - a namespace left out is written in (`xmlns`, or a prefix's), which files
  *     cut out of a web page need;
  *   - a linked picture loses its link. It is never fetched, and Chromium would
  *     draw its broken-picture sign, which is not in the drawing;
  *   - a drawing that states no size and no viewBox gets both, as large as what
- *     it draws. 300 by 150 px, the browser's default, cuts larger ones.
+ *     it draws. 300 by 150 px, the browser's default, cuts larger ones;
+ *   - a gradient that repeats is written out, one round after the other.
+ *     Chromium prints a repeating one as a small program that PDF readers draw
+ *     flat (pdf.js) or not at all (Windows, both seen 2026-12-28), and
+ *     PowerPoint calls every plain one repeating.
  */
 export const INSPECT = `function (text) {
   const SVG = "http://www.w3.org/2000/svg";
@@ -251,6 +270,13 @@ export const INSPECT = `function (text) {
   }
   const scripted = root.getElementsByTagNameNS("*", "script").length > 0;
 
+  // Illustrator counts 72 px to an inch and Inkscape counted 90 before 0.92.
+  // Neither writes it down, so it is told from who made the file.
+  let density = root.hasAttribute("data-name") ? 72 : undefined;
+  for (const node of doc.childNodes)
+    if (node.nodeType === 8 && /Generator: Adobe Illustrator/.test(node.data)) density = 72;
+  if (/^0\\.(?:\\d|[0-8]\\d|91)(?!\\d)/.test(root.getAttribute("inkscape:version") || "")) density = 90;
+
   // Its styles are worked out by the browser, on this page.
   const host = make("div");
   host.style.cssText = "display:none;font-family:serif";
@@ -276,6 +302,9 @@ export const INSPECT = `function (text) {
 
   // Its own size: absolute units as the browser computes them; percent and
   // nothing at all from the viewBox; one side from the other by its shape.
+  const PHYSICAL = /(mm|cm|in|pt|pc|q)\\s*$/i;
+  const pixels = !["width", "height"].some((name) =>
+    PHYSICAL.test(root.style[name] || root.getAttribute(name) || ""));
   const own = getComputedStyle(root);
   const side = (value) => (/px$/.test(value) ? parseFloat(value) : null);
   let width = side(own.width);
@@ -307,13 +336,32 @@ export const INSPECT = `function (text) {
     return { ok: false, reason: "no_size" };
   }
 
+  // A paper size in points, as Figma and InDesign give it, is 72 to an inch too.
+  const PAPERS = [[420, 595], [595, 842], [842, 1191], [1191, 1684], [1684, 2384], [2384, 3370], [612, 792], [612, 1008], [792, 1224]];
+  if (!density && PAPERS.some(([a, b]) =>
+    Math.abs(Math.min(width, height) - a) < 1 && Math.abs(Math.max(width, height) - b) < 1)) density = 72;
+
   // One walk for its fonts, its patterns and its CSS animations.
   const GENERIC = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-[a-z-]+|math|emoji|fangsong|-apple-system|blinkmacsystemfont|inherit|initial)$/i;
   const wanted = new Map();
   let animated = root.querySelector("animate,animateTransform,animateMotion,set") !== null;
   const hasPatterns = root.querySelector("pattern") !== null;
+  // Another SVG inside it is printed in the same way.
   let patterns = false;
+  for (const image of root.querySelectorAll("image")) {
+    const held = /^\\s*data:image\\/svg\\+xml([^,]*),([^]*)/i.exec(image.getAttribute("href") ?? image.getAttributeNS(XLINK, "href") ?? "");
+    if (!held || patterns) continue;
+    try {
+      const inner = /;base64/i.test(held[1]) ? atob(held[2].replace(/\\s+/g, "")) : decodeURIComponent(held[2]);
+      patterns = /<(?:[\\w.-]+:)?pattern[\\s>]/.test(inner);
+    } catch {}
+  }
   let effects = root.querySelector("filter,mask") !== null;
+  let steady = false;
+  let textInEffects = false;
+  let joinedLetters = false;
+  /** A layer that is switched off asks for no font. */
+  const hidden = new Set();
   const hasMarkers = root.querySelector("marker") !== null;
   /** How many corners a line has, at most. */
   const corners = (el) => {
@@ -331,6 +379,151 @@ export const INSPECT = `function (text) {
     const el = root.querySelector("#" + CSS.escape(id[1]));
     return el !== null && el.localName === "pattern";
   };
+  const GRADIENTS = [...root.querySelectorAll("linearGradient,radialGradient")];
+  const repeating = GRADIENTS.some((g) => /^(reflect|repeat)$/.test(g.getAttribute("spreadMethod") || ""));
+  const writeOutGradients = () => {
+    const POINTS = {
+      linearGradient: { x1: "0%", y1: "0%", x2: "100%", y2: "0%" },
+      radialGradient: { cx: "50%", cy: "50%", r: "50%", fx: "", fy: "", fr: "0%" },
+    };
+    /** A gradient takes what it does not say from the one it links to. */
+    const whole = (g) => {
+      const chain = [];
+      for (let at = g; at && !chain.includes(at); ) {
+        chain.push(at);
+        const address = (at.getAttribute("href") ?? at.getAttributeNS(XLINK, "href") ?? "").trim();
+        const next = address[0] === "#" ? byId.get(address.slice(1)) : null;
+        at = GRADIENTS.includes(next) ? next : null;
+      }
+      const say = (name) => chain.find((c) => c.hasAttribute(name))?.getAttribute(name);
+      const stopsOf = (c) => [...c.children].filter((x) => x.localName === "stop");
+      const points = {};
+      for (const [name, otherwise] of Object.entries(POINTS[g.localName])) points[name] = say(name) ?? otherwise;
+      if (points.fx === "") points.fx = points.cx;
+      if (points.fy === "") points.fy = points.cy;
+      return {
+        g,
+        points,
+        linked: chain.length > 1,
+        units: say("gradientUnits") || "objectBoundingBox",
+        transform: say("gradientTransform") || "",
+        spread: say("spreadMethod") || "pad",
+        stops: stopsOf(chain.find((c) => stopsOf(c).length > 0) || g),
+      };
+    };
+    const all = GRADIENTS.map(whole);
+    const again = new Map(all.filter((a) => /^(reflect|repeat)$/.test(a.spread) && a.stops.length > 1).map((a) => [a.g, { ...a, boxes: [] }]));
+    if (again.size === 0) return false;
+
+    // Where each is seen: the corners of what it paints.
+    host.style.cssText = "position:absolute;left:0;top:0;visibility:hidden;font-family:serif";
+    for (const el of root.querySelectorAll("path,rect,circle,ellipse,line,polyline,polygon,text,tspan,textPath")) {
+      const style = getComputedStyle(el);
+      for (const paint of [style.fill, style.stroke]) {
+        const id = /^url\\(["']?#([^"')]+)["']?\\)/.exec(paint);
+        const user = id && again.get(byId.get(id[1]));
+        if (!user) continue;
+        let box = { x: 0, y: 0, width: 0, height: 0 };
+        try {
+          box = (el.closest("text") || el).getBBox();
+        } catch {}
+        const edge = style.stroke === "none" ? 0 : 2 * (parseFloat(style.strokeWidth) || 0);
+        user.boxes.push(box.width > 0 || box.height > 0 ? { x: box.x, y: box.y, w: box.width, h: box.height, edge } : null);
+      }
+    }
+    for (const a of all)
+      if (a.linked || again.has(a.g)) {
+        const { g } = a;
+        const copies = a.stops.map((x) => x.cloneNode(true));
+        for (const old of [...g.children]) if (old.localName === "stop") old.remove();
+        for (const copy of copies) copy.removeAttribute("id");
+        g.append(...copies);
+        g.removeAttribute("href");
+        g.removeAttributeNS(XLINK, "href");
+        for (const [name, value] of Object.entries(a.points)) g.setAttribute(name, value);
+        g.setAttribute("gradientUnits", a.units);
+        if (a.transform) g.setAttribute("gradientTransform", a.transform);
+        g.setAttribute("spreadMethod", a.spread);
+      }
+    for (const { g, points, units, spread, boxes } of again.values()) {
+      const inBox = units !== "userSpaceOnUse";
+      const p = {};
+      for (const [name, value] of Object.entries(points))
+        p[name] = inBox ? parseFloat(value) / (/%\\s*$/.test(value) ? 100 : 1) : g[name].baseVal.value;
+      if (p.fr > 0) continue;
+      const matrix = g.gradientTransform.baseVal.consolidate()?.matrix;
+      let back;
+      try {
+        back = matrix ? matrix.inverse() : null;
+      } catch {
+        continue;
+      }
+      const line = [p.x2 - p.x1, p.y2 - p.y1];
+      const long = line[0] ** 2 + line[1] ** 2;
+      const narrow = p.r - Math.hypot(p.cx - p.fx, p.cy - p.fy);
+      const linear = g.localName === "linearGradient";
+      if (!(linear ? long > 0 : narrow > 0)) continue;
+      let first = 0;
+      let last = 1;
+      const see = (x, y) => {
+        const [px, py] = back ? [back.a * x + back.c * y + back.e, back.b * x + back.d * y + back.f] : [x, y];
+        const t = linear
+          ? ((px - p.x1) * line[0] + (py - p.y1) * line[1]) / long
+          : Math.hypot(px - p.fx, py - p.fy) / narrow;
+        // A hair over a whole round is not another round.
+        first = Math.min(first, Math.floor(t + 1e-4));
+        last = Math.max(last, Math.ceil(t - 1e-4));
+      };
+      for (const box of boxes) {
+        if (!box && !inBox) {
+          // Copied from where it has no place of its own.
+          first = linear ? Math.min(first, -32) : first;
+          last = Math.max(last, 32);
+          continue;
+        }
+        const over = (side) => (box ? (side > 0 ? box.edge / side : 0) : 0.5);
+        const [x0, y0, x1, y1] = inBox
+          ? [-over(box?.w), -over(box?.h), 1 + over(box?.w), 1 + over(box?.h)]
+          : [box.x - box.edge, box.y - box.edge, box.x + box.w + box.edge, box.y + box.h + box.edge];
+        for (const x of [x0, x1]) for (const y of [y0, y1]) see(x, y);
+      }
+      const rounds = last - first;
+      const stops = [...g.children].filter((x) => x.localName === "stop");
+      if (!(rounds * (stops.length + 2) <= 8000)) continue;
+      let least = 0;
+      const places = stops.map((x) => {
+        const said = x.getAttribute("offset") || "0";
+        const n = (parseFloat(said) || 0) / (/%\\s*$/.test(said) ? 100 : 1);
+        return (least = Math.max(least, Math.min(1, Math.max(0, n))));
+      });
+      // One round, from its very start to its very end.
+      const round = [[0, stops[0]], ...stops.map((x, i) => [places[i], x]), [1, stops.at(-1)]];
+      const turned = round.map(([at, x]) => [1 - at, x]).reverse();
+      for (const x of stops) x.remove();
+      for (let n = first; n < last; n++)
+        for (const [at, x] of spread === "reflect" && n % 2 !== 0 ? turned : round) {
+          const copy = x.cloneNode(true);
+          copy.setAttribute("offset", String((n - first + at) / rounds));
+          g.append(copy);
+        }
+      const put = (name, value) => g.setAttribute(name, String(value));
+      if (linear) {
+        put("x1", p.x1 + first * line[0]);
+        put("y1", p.y1 + first * line[1]);
+        put("x2", p.x1 + last * line[0]);
+        put("y2", p.y1 + last * line[1]);
+      } else {
+        put("fx", p.fx);
+        put("fy", p.fy);
+        put("cx", p.fx + last * (p.cx - p.fx));
+        put("cy", p.fy + last * (p.cy - p.fy));
+        put("r", last * p.r);
+      }
+      g.setAttribute("spreadMethod", "pad");
+    }
+    host.style.cssText = "display:none;font-family:serif";
+    return true;
+  };
   const SILENT = new Set(["style", "script", "title", "desc", "metadata"]);
   for (const el of [root, ...root.querySelectorAll("*")]) {
     if (SILENT.has(el.localName)) continue;
@@ -339,6 +532,11 @@ export const INSPECT = `function (text) {
       if (child.nodeType === 3 || child.nodeType === 4) words += child.data;
     words = words.trim();
     const style = getComputedStyle(el);
+    if (style.display === "none" || hidden.has(el.parentElement)) hidden.add(el);
+    if (style.vectorEffect === "non-scaling-stroke") steady = true;
+    if (!textInEffects && !hidden.has(el) && style.filter && style.filter !== "none")
+      textInEffects = [el, ...el.querySelectorAll("text,foreignObject")].some(
+        (t) => /^(text|tspan|foreignObject)$/.test(t.localName) && t.textContent.trim() !== "");
     if (!animated && style.animationName && style.animationName !== "none") animated = true;
     if (!effects && style.filter && style.filter !== "none") effects = true;
     if (hasPatterns && !patterns && (isPattern(style.fill) || isPattern(style.stroke)))
@@ -352,7 +550,8 @@ export const INSPECT = `function (text) {
       }
       if (most > 0) signs.set(el, most);
     }
-    if (words === "") continue;
+    if (words === "" || hidden.has(el)) continue;
+    if (/[\\u0900-\\u0dff\\u1000-\\u109f\\u1780-\\u17ff]/.test(words)) joinedLetters = true;
     const list = style.fontFamily.match(/"[^"]*"|'[^']*'|[^,]+/g) || [];
     const first = cssName(list[0] || "");
     if (first === "" || GENERIC.test(first) || provided.has(first.toLowerCase())) continue;
@@ -369,6 +568,8 @@ export const INSPECT = `function (text) {
       return refused;
     }
   }
+
+  if (repeating && writeOutGradients()) cut = true;
 
   if (cut) source = new XMLSerializer().serializeToString(root);
   host.remove();
@@ -401,6 +602,11 @@ export const INSPECT = `function (text) {
     effects,
     animated,
     scripted,
+    pixels,
+    ...(pixels && density ? { density } : {}),
+    steady,
+    textInEffects,
+    joinedLetters,
   };
 }`;
 

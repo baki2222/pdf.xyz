@@ -239,8 +239,8 @@ describe("one job", () => {
             larger
               .print(
                 texts,
-                (w, h) => {
-                  const { page, box } = place(w, h);
+                (w, h, pixels) => {
+                  const { page, box } = place(w, h, pixels);
                   const by = (o: object) =>
                     Object.fromEntries(
                       Object.entries(o).map(([k, v]) => [k, v * zoom]),
@@ -254,7 +254,10 @@ describe("one job", () => {
                   r.ok
                     ? {
                         ...r,
-                        drawing: { ...r.drawing, layout: place(200, 100) },
+                        drawing: {
+                          ...r.drawing,
+                          layout: place(200, 100, false),
+                        },
                       }
                     : r,
                 ),
@@ -335,6 +338,10 @@ describe("one job", () => {
           patterns: true,
           animated: true,
           scripted: true,
+          pixels: true,
+          density: 72,
+          textInEffects: true,
+          joinedLetters: true,
         },
         replacedFonts: [{ wanted: "Brand", used: "DejaVu Sans" }],
       })),
@@ -351,6 +358,9 @@ describe("one job", () => {
         stylesheets: { count: 1, names: ["x.css"] },
       },
       fonts: [{ wanted: "Brand", used: "DejaVu Sans" }],
+      density: 72,
+      textInEffects: true,
+      joinedLetters: true,
       patterns: true,
       animated: true,
       scripted: true,
@@ -360,6 +370,46 @@ describe("one job", () => {
       sanitizeJobResults({ drawings: { drawings: run.meta.drawings } })
         ?.drawings,
     ).toEqual({ drawings: run.meta.drawings });
+  });
+
+  // Found 2026-12-28: an A4 page out of Illustrator came out 157 by 223 mm, and
+  // nothing could make it A4 again.
+  it("prints a size in px as long as the visitor says, and one in mm as it is", async () => {
+    const convert = async (options: Partial<SvgToPdfOptions>) => {
+      const run = await runSvgToPdf(
+        [file("px.svg", smallSvg(595, 842)), file("mm.svg", smallSvg(96, 192))],
+        {
+          printer: print((_, i) => ({
+            inspection: i === 0 ? { pixels: true, density: 72 } : {},
+          })),
+        },
+        { ...DEFAULT_SVG_TO_PDF_OPTIONS, ...options },
+      );
+      if (!run.ok) throw new Error(run.message);
+      const pages = await readDrawnPdf(run.output);
+      return {
+        sizes: pages.map((p) => p.size),
+        wide: pages.map((p) => p.paths[0]![2] - p.paths[0]![0]),
+        said: run.meta.drawings.map((d) => d.density),
+      };
+    };
+    const asBrowsers = await convert({});
+    expect(asBrowsers.sizes[0]![0]).toBeCloseTo(446.25, 2);
+    expect(asBrowsers.said).toEqual([72, undefined]);
+    const full = await convert({ density: "72" });
+    expect(full.sizes).toEqual([
+      [595, 842],
+      [72, 144],
+    ]);
+    expect(full.said).toEqual([undefined, undefined]);
+    const own = await convert({ density: "90", page: "a3", fit: "own" });
+    expect(own.wide[0]).toBeCloseTo(476, 1);
+    expect(own.wide[1]).toBeCloseTo(72, 1);
+    // On a page that is filled no px has a length to be wrong about.
+    expect((await convert({ page: "a4" })).said).toEqual([
+      undefined,
+      undefined,
+    ]);
   });
 
   it("one drawing that cannot be drawn stops the job, by its name", async () => {

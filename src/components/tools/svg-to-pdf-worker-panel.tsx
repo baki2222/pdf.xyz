@@ -13,6 +13,9 @@ import {
 } from "lucide-react";
 import {
   DEFAULT_SVG_TO_PDF_OPTIONS,
+  densityCounts,
+  DRAWING_DENSITIES,
+  DRAWING_DENSITY_LABEL,
   DRAWING_FIT_LABEL,
   DRAWING_FITS,
   DRAWING_PAGE_LABEL,
@@ -20,6 +23,7 @@ import {
   DRAWING_TURN_LABEL,
   DRAWING_TURNS,
   MAX_DRAWINGS,
+  PIXELS_LABEL,
   SVG_TO_PDF_TOOL,
   type SvgToPdfOptions,
 } from "@/lib/jobs/svg-to-pdf-options";
@@ -263,6 +267,17 @@ function SvgToPdfRunArea({
             />
           </>
         )}
+        {densityCounts(options) && (
+          <Choice
+            label={PIXELS_LABEL}
+            hint="Only for drawings whose size is in pixels. A size in mm, cm, inches or points stays as it is."
+            values={DRAWING_DENSITIES}
+            names={DRAWING_DENSITY_LABEL}
+            value={options.density}
+            busy={busy}
+            onChange={(density) => choose({ density })}
+          />
+        )}
       </div>
       <WorkerGate
         reserve={STATUS_SLOT}
@@ -340,6 +355,7 @@ function SvgToPdfRunArea({
 /** One setting, as a row of radio buttons. */
 function Choice<T extends string>({
   label,
+  hint,
   values,
   names,
   value,
@@ -347,6 +363,7 @@ function Choice<T extends string>({
   onChange,
 }: {
   label: string;
+  hint?: string;
   values: readonly T[];
   names: Readonly<Record<T, string>>;
   value: T;
@@ -355,7 +372,7 @@ function Choice<T extends string>({
 }) {
   const id = useId();
   return (
-    <fieldset>
+    <fieldset aria-describedby={hint ? `${id}-hint` : undefined}>
       <legend className="text-fg mb-1.5 text-xs font-medium">{label}</legend>
       <div className="flex flex-wrap gap-x-5 gap-y-1.5">
         {values.map((choice) => (
@@ -376,6 +393,14 @@ function Choice<T extends string>({
           </label>
         ))}
       </div>
+      {hint && (
+        <p
+          id={`${id}-hint`}
+          className="text-muted mt-1.5 text-xs leading-relaxed"
+        >
+          {hint}
+        </p>
+      )}
     </fieldset>
   );
 }

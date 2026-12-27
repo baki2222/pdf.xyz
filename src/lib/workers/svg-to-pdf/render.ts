@@ -39,15 +39,16 @@ const DRAWING_URL = `${DRAWING_ORIGIN}drawing.svg`;
  * one is printed on a sheet this many times larger, and `./join` brings it
  * back: a small fill comes out at 288 dots an inch, one as large as an A4 page
  * at about 100. Not one with a filter or a mask: those are already 300, and
- * would weigh sixteen times as much.
+ * would weigh sixteen times as much. Nor one with lines that keep their width
+ * at every scale: they came back four times too thin.
  */
 const PATTERN_ZOOM = 4;
 
 function zoomFor(
-  { patterns, effects }: SoundInspection,
+  { patterns, effects, steady }: SoundInspection,
   { page: { width, height } }: DrawingLayout,
 ): number {
-  return patterns && !effects
+  return patterns && !effects && !steady
     ? Math.max(
         1,
         Math.min(PATTERN_ZOOM, MAX_PAGE_POINTS / Math.max(width, height)),
@@ -74,6 +75,13 @@ export type DrawingRun =
   /** The page's process ended: the drawing asked for too much memory. */
   | { ok: false; refusal: { reason: "out_of_memory" } };
 
+/** `pixels`: the size is in px, whose length on paper is a choice. */
+export type PlaceDrawing = (
+  width: number,
+  height: number,
+  pixels: boolean,
+) => DrawingLayout;
+
 export interface DrawingPrinter {
   /**
    * Stops at the first drawing that cannot be printed: its answer is the last
@@ -82,7 +90,7 @@ export interface DrawingPrinter {
    */
   print(
     drawings: readonly string[],
-    place: (width: number, height: number) => DrawingLayout,
+    place: PlaceDrawing,
     run?: { signal?: AbortSignal; started?: (index: number) => void },
   ): Promise<DrawingRun[]>;
 }
@@ -124,7 +132,7 @@ export function createDrawingPrinter(
   async function printAll(
     cdp: CdpConnection,
     drawings: readonly string[],
-    place: (width: number, height: number) => DrawingLayout,
+    place: PlaceDrawing,
     started: ((index: number) => void) | undefined,
   ): Promise<DrawingRun[]> {
     /** What the two pages and the drawing are, while they are being loaded. */
@@ -295,7 +303,11 @@ export function createDrawingPrinter(
       const replacedFonts = await replaced(reading.sessionId, inspection.fonts);
       await reading.close();
 
-      const layout = place(inspection.width, inspection.height);
+      const layout = place(
+        inspection.width,
+        inspection.height,
+        inspection.pixels,
+      );
       served.clear();
       const zoom = zoomFor(inspection, layout);
       served.set(PAGE_URL, printPage(layout, zoom));

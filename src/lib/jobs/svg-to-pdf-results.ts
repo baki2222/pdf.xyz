@@ -41,6 +41,15 @@ export interface DrawingReport {
   fonts?: { wanted: string; used: string }[];
   /** More replaced fonts than are listed. */
   moreFonts?: number;
+  /**
+   * The program that made it counts this many px to an inch, and it was
+   * printed at 96: its page is smaller than it was drawn.
+   */
+  density?: 72 | 90;
+  /** A shadow or another filter lies over text, so that text is a picture. */
+  textInEffects?: true;
+  /** Bengali, Hindi and the like: it looks right and is copied wrong. */
+  joinedLetters?: true;
   /** A repeated pattern was printed as a picture. */
   patterns?: true;
   /** It moves; the page holds one still. */
@@ -115,6 +124,11 @@ function drawing(raw: Partial<DrawingReport>): DrawingReport {
     ...(missing ? { links: missing } : {}),
     ...(fonts.length > 0 ? { fonts } : {}),
     ...(more > 0 ? { moreFonts: more } : {}),
+    ...(raw.density === 72 || raw.density === 90
+      ? { density: raw.density }
+      : {}),
+    ...(raw.textInEffects === true ? { textInEffects: true as const } : {}),
+    ...(raw.joinedLetters === true ? { joinedLetters: true as const } : {}),
     ...(raw.patterns === true ? { patterns: true as const } : {}),
     ...(raw.animated === true ? { animated: true as const } : {}),
     ...(raw.scripted === true ? { scripted: true as const } : {}),

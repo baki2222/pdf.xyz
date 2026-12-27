@@ -37,6 +37,8 @@ import { nativeSvgToPdfDeps } from "./native";
 import { MAX_DRAWING_PARTS } from "./native-config";
 import { PROOF_DRAWING, PROOF_WORD, readDrawnPdf } from "./proof";
 import { createDrawingPrinter } from "./render";
+import { PDFJS_DOCUMENT_DEFAULTS } from "@/lib/pdf/wasm-assets";
+import { loadNodeCanvas, loadNodePdfjs } from "../pdf-office-export/pdfjs-node";
 
 const BIN = findChromium(resolveOnPath);
 const ENV = { PDFXYZ_CHROMIUM_BIN: BIN ?? "" };
@@ -68,6 +70,31 @@ const convert = (
 function made(run: SvgToPdfRun): Extract<SvgToPdfRun, { ok: true }> {
   if (!run.ok) throw new Error(`refused: ${run.message}`);
   return run;
+}
+/** How high the dark line in the middle of page 1 is, in points. */
+async function darkRows(pdf: Uint8Array, height: number): Promise<number> {
+  const { getDocument } = await loadNodePdfjs();
+  const SCALE = 8;
+  const task = getDocument({
+    ...PDFJS_DOCUMENT_DEFAULTS,
+    data: new Uint8Array(pdf),
+    verbosity: 0,
+  });
+  const page = await (await task.promise).getPage(1);
+  const viewport = page.getViewport({ scale: SCALE });
+  const pen = loadNodeCanvas()
+    .createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height))
+    .getContext("2d") as unknown as CanvasRenderingContext2D;
+  pen.fillStyle = "#fff";
+  pen.fillRect(0, 0, viewport.width, viewport.height);
+  await page.render({ canvas: pen.canvas, canvasContext: pen, viewport })
+    .promise;
+  const rows = Math.floor(height * SCALE);
+  const { data } = pen.getImageData(Math.floor(viewport.width / 2), 0, 1, rows);
+  await task.destroy();
+  let dark = 0;
+  for (let y = 0; y < rows; y++) if (data[4 * y]! < 128) dark++;
+  return dark / SCALE;
 }
 const refusal = (run: SvgToPdfRun) =>
   run.ok ? "it was converted" : `${run.kind}: ${run.message}`;
@@ -215,6 +242,112 @@ describe.skipIf(!BIN)(
         }),
       );
       expect(again.meta.drawings[0]!.fonts).toBeUndefined();
+    });
+
+    it("asks for the fonts it draws, and not for those of a layer that is off", async () => {
+      const text = (name: string) =>
+        `<text y="30" font-family="${name}">Alpha</text>`;
+      const run = made(
+        await convert({
+          "l.svg": svg(
+            `<g style="display:none">${text("Off One")}</g>${text("On Two")}`,
+          ),
+        }),
+      );
+      expect(run.meta.drawings[0]!.fonts?.map((f) => f.wanted)).toEqual([
+        "On Two",
+      ]);
+    });
+
+    it("keeps a line that never scales as wide beside a pattern as without one", async () => {
+      const line =
+        '<path d="M100 300H900" stroke="#000" stroke-width="8" vector-effect="non-scaling-stroke"/>';
+      const widest = async (more: string) => {
+        const run = made(
+          await convert({
+            "s.svg": svg(
+              more + line,
+              'width="100mm" height="60mm" viewBox="0 0 1000 600"',
+            ),
+          }),
+        );
+        const [page] = await readDrawnPdf(run.output);
+        // Its own dots, from the top of the line to its foot.
+        return darkRows(run.output, page!.size[1]);
+      };
+      const alone = await widest("");
+      expect(alone).toBeCloseTo(6, 0);
+      expect(
+        await widest(
+          '<pattern id="p" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M0 0h9v9z" fill="#ccc"/></pattern><rect width="90" height="90" fill="url(#p)"/>',
+        ),
+      ).toBeCloseTo(alone, 0);
+    });
+
+    it("tells who counts another number of px to an inch, and whose size is in px", async () => {
+      const box = 'viewBox="0 0 300 200"';
+      const by: Record<string, [string, 72 | 90 | undefined]> = {
+        "ai.svg": [
+          `<!-- Generator: Adobe Illustrator 27.0.0, SVG Export Plug-In --><svg ${SVG_NS} ${box}>${INK}</svg>`,
+          72,
+        ],
+        "ai-new.svg": [svg(INK, `data-name="Layer 1" ${box}`), 72],
+        "a4.svg": [svg(INK, 'width="595" height="842"'), 72],
+        "ink.svg": [
+          svg(
+            INK,
+            `xmlns:inkscape="urn:i" inkscape:version="0.48.4 r9939" ${box}`,
+          ),
+          90,
+        ],
+        "ink-new.svg": [
+          svg(INK, `xmlns:inkscape="urn:i" inkscape:version="0.92.3" ${box}`),
+          undefined,
+        ],
+        "mm.svg": [
+          svg(INK, `data-name="Layer 1" width="50mm" height="30mm" ${box}`),
+          undefined,
+        ],
+        "plain.svg": [svg(INK, box), undefined],
+      };
+      const files = Object.fromEntries(
+        Object.entries(by).map(([name, [file]]) => [name, file]),
+      );
+      const wanted = Object.values(by).map(([, density]) => density);
+      const run = made(await convert(files));
+      expect(run.meta.drawings.map((d) => d.density)).toEqual(wanted);
+      const full = made(await convert(files, { density: "72" }));
+      const wide = full.meta.drawings.map((d) => Math.round(d.width));
+      expect(wide).toEqual([300, 300, 595, 300, 300, 142, 300]);
+    });
+
+    it("says which text is a picture, and which is copied wrong", async () => {
+      const text = (word: string) => `<text y="40">${word}</text>`;
+      const blur = '<filter id="f"><feGaussianBlur stdDeviation="1"/></filter>';
+      const run = made(
+        await convert({
+          "in.svg": svg(`${blur}<g filter="url(#f)">${INK}${text("Lost")}</g>`),
+          "beside.svg": svg(
+            `${blur}<g filter="url(#f)">${INK}</g>${text("Kept")}`,
+          ),
+          "bengali.svg": svg(text("বাংলাদেশ")),
+        }),
+      );
+      const pages = await readDrawnPdf(run.output);
+      expect(pages[0]!.text).toBe("");
+      expect(pages[1]!.text).toBe("Kept");
+      expect(run.meta.drawings.map((d) => d.textInEffects)).toEqual([
+        true,
+        undefined,
+        undefined,
+      ]);
+      // When this holds, the sentence about it can go.
+      expect(pages[2]!.text).not.toContain("বাংলাদেশ");
+      expect(run.meta.drawings.map((d) => d.joinedLetters)).toEqual([
+        undefined,
+        undefined,
+        true,
+      ]);
     });
 
     it("refuses a file it cannot draw, with its name and the reason", async () => {

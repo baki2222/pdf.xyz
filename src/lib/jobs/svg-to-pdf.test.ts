@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_SVG_TO_PDF_OPTIONS,
+  DRAWING_DENSITIES,
   DRAWING_FITS,
   DRAWING_PAGES,
   DRAWING_TURNS,
@@ -19,23 +20,30 @@ describe("SVG to PDF's options", () => {
   it("every choice travels to the worker and comes out as chosen", () => {
     for (const page of DRAWING_PAGES)
       for (const turn of DRAWING_TURNS)
-        for (const fit of DRAWING_FITS) {
-          const read = parseSvgToPdfOptions(
-            svgToPdfOptionsBag({ page, turn, fit }),
-          );
-          expect(read).toEqual({
-            ok: true,
-            // Nothing to turn or fill on a page that is the drawing's own.
-            value:
-              page === "drawing"
-                ? DEFAULT_SVG_TO_PDF_OPTIONS
-                : { page, turn, fit },
-          });
-        }
+        for (const fit of DRAWING_FITS)
+          for (const density of DRAWING_DENSITIES) {
+            const read = parseSvgToPdfOptions(
+              svgToPdfOptionsBag({ page, turn, fit, density }),
+            );
+            expect(read).toEqual({
+              ok: true,
+              // Nothing to turn or fill on a page that is the drawing's own,
+              // and no size to tell on one that is filled.
+              value:
+                page === "drawing"
+                  ? { ...DEFAULT_SVG_TO_PDF_OPTIONS, density }
+                  : {
+                      page,
+                      turn,
+                      fit,
+                      density: fit === "own" ? density : "96",
+                    },
+            });
+          }
   });
 
   it("refuses what it does not know, naming the field", () => {
-    for (const field of ["page", "turn", "fit"])
+    for (const field of ["page", "turn", "fit", "density"])
       expect(parseSvgToPdfOptions({ [field]: "x" })).toMatchObject({
         ok: false,
         error: { body: { error: { code: "invalid_request" } } },
@@ -73,6 +81,9 @@ describe("SVG to PDF's report, bounded before a visitor sees it", () => {
         },
         shrunkTo: 130,
         patterns: "yes",
+        density: 300,
+        textInEffects: 1,
+        joinedLetters: "yes",
         extra: 1,
       }),
     ).toEqual({

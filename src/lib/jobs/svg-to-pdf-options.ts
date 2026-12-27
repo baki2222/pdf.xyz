@@ -43,6 +43,20 @@ export const DRAWING_FIT_LABEL: Readonly<Record<DrawingFit, string>> = {
   own: "Its own size, in the middle",
 };
 
+/**
+ * How many px of a drawing are an inch on paper. Only a size in px, or in no
+ * unit, depends on it: the file does not say it, and programs differ.
+ */
+export const DRAWING_DENSITIES = ["96", "72", "90"] as const;
+export type DrawingDensity = (typeof DRAWING_DENSITIES)[number];
+export const DEFAULT_DENSITY: DrawingDensity = "96";
+export const PIXELS_LABEL = "Pixels to an inch";
+export const DRAWING_DENSITY_LABEL: Readonly<Record<DrawingDensity, string>> = {
+  "96": "96, like a web browser",
+  "72": "72, like Illustrator",
+  "90": "90, like Inkscape before 0.92",
+};
+
 /** What the job route says when no running worker prints drawings. */
 export const DRAWINGS_NOT_RUNNING_MESSAGE =
   "Our server can't turn SVG files into a PDF right now. Nothing was processed.";
@@ -51,11 +65,13 @@ export interface SvgToPdfOptions {
   page: DrawingPage;
   turn: DrawingTurn;
   fit: DrawingFit;
+  density: DrawingDensity;
 }
 export const DEFAULT_SVG_TO_PDF_OPTIONS: SvgToPdfOptions = {
   page: "drawing",
   turn: "auto",
   fit: "fit",
+  density: DEFAULT_DENSITY,
 };
 
 export function parseSvgToPdfOptions(
@@ -65,13 +81,15 @@ export function parseSvgToPdfOptions(
     page: options.page ?? DEFAULT_SVG_TO_PDF_OPTIONS.page,
     turn: options.turn ?? DEFAULT_SVG_TO_PDF_OPTIONS.turn,
     fit: options.fit ?? DEFAULT_SVG_TO_PDF_OPTIONS.fit,
+    density: options.density ?? DEFAULT_SVG_TO_PDF_OPTIONS.density,
   };
   const known: Record<keyof SvgToPdfOptions, readonly unknown[]> = {
     page: DRAWING_PAGES,
     turn: DRAWING_TURNS,
     fit: DRAWING_FITS,
+    density: DRAWING_DENSITIES,
   };
-  for (const name of ["page", "turn", "fit"] as const)
+  for (const name of ["page", "turn", "fit", "density"] as const)
     if (!known[name].includes(chosen[name])) {
       const field = `options.${name}`;
       const message = `\`${field}\` must be one of: ${known[name].join(", ")}.`;
@@ -83,12 +101,21 @@ export function parseSvgToPdfOptions(
   return { ok: true, value: chosen as SvgToPdfOptions };
 }
 
+/** Whether the size of a px changes anything: not on a page that is filled. */
+export const densityCounts = ({ page, fit }: SvgToPdfOptions): boolean =>
+  page === "drawing" || fit === "own";
+
 /** Only what differs from the defaults travels. */
 export function svgToPdfOptionsBag(
   options: SvgToPdfOptions,
 ): Record<string, unknown> {
-  if (options.page === "drawing") return {};
+  const density =
+    densityCounts(options) && options.density !== DEFAULT_DENSITY
+      ? { density: options.density }
+      : {};
+  if (options.page === "drawing") return density;
   return {
+    ...density,
     page: options.page,
     ...(options.turn !== "auto" ? { turn: options.turn } : {}),
     ...(options.fit !== "fit" ? { fit: options.fit } : {}),

@@ -3,6 +3,7 @@ import type {
   LinkKind,
   SvgToPdfResultMeta,
 } from "@/lib/jobs/svg-to-pdf-results";
+import { PIXELS_LABEL } from "@/lib/jobs/svg-to-pdf-options";
 import { LINK_KINDS } from "@/lib/jobs/svg-to-pdf-results";
 
 /*
@@ -45,6 +46,12 @@ function drawingLines(d: DrawingReport, only: boolean, page: number): string[] {
     lines.push(
       `${It} is at ${one(d.shrunkTo)}% of its own size, because at full size it does not fit on the page.`,
     );
+  if (d.density) {
+    const full = d.density === 72 ? 96 / 72 : 96 / 90;
+    lines.push(
+      `Check the size. ${It} was probably made with ${d.density} pixels to an inch, and it was printed with 96. If it should be ${one(d.width * MM * full)} × ${one(d.height * MM * full)} mm, choose ${d.density} under ${PIXELS_LABEL} and convert again.`,
+    );
+  }
   for (const kind of LINK_KINDS) {
     const missing = d.links?.[kind];
     if (!missing) continue;
@@ -56,6 +63,14 @@ function drawingLines(d: DrawingReport, only: boolean, page: number): string[] {
   if (d.fonts)
     lines.push(
       `Our server doesn't have every font that ${it} asks for: ${d.fonts.map((f) => `${f.wanted} was replaced by ${f.used}`).join(", ")}${d.moreFonts ? `, and ${d.moreFonts} more` : ""}. The letters look different and lines of text may be longer or shorter. Turn the text into paths before you save the SVG to keep its look.`,
+    );
+  if (d.textInEffects)
+    lines.push(
+      `Text under a shadow, a blur or another effect in ${it} was printed as a picture, at 300 dots per inch. You can't select or search it.`,
+    );
+  if (d.joinedLetters)
+    lines.push(
+      `Some of the writing in ${it}, such as Bengali or Hindi, looks right but gives wrong letters when you copy or search it.`,
     );
   if (d.patterns)
     lines.push(
