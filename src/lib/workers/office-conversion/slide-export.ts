@@ -26,6 +26,20 @@ export const INCLUDE_HIDDEN_SLIDES_LABEL = "Include hidden slides";
 export const INCLUDE_HIDDEN_SLIDES_HINT =
   "Prints the slides marked hidden in the deck as well, in their place.";
 
+/**
+ * Notes pages and a handout (`src/lib/pdf/deck-handout-options.ts`) exclude
+ * each other, as they do in PowerPoint's print dialog: said under whichever
+ * of the two is off because the other is chosen.
+ */
+export const NOTES_OR_HANDOUT =
+  "Choose notes pages or a handout, not both: the notes pages follow the slides in the same PDF, and a handout would shrink them like slides.";
+/** Beside the converted PDF when its handout could not be made. */
+export const HANDOUT_FAILED =
+  "The handout could not be made, so this is the PDF with one slide per page.";
+/** Under a batch that has ended: another layout costs no second upload. */
+export const HANDOUT_AGAIN =
+  "To change the handout, or to have one slide per page, press Run again and choose. The converted decks are still in this tab, so they are not uploaded again.";
+
 export interface SlideExport {
   notes: boolean;
   hidden: boolean;

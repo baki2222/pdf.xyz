@@ -17,6 +17,10 @@ import {
   planStatus,
   takenPayloadFor,
 } from "./fixtures/tool-payloads";
+import {
+  HANDOUT_LABEL,
+  HANDOUT_RTL_LABEL,
+} from "../src/lib/pdf/deck-handout-options";
 import { READY_WORKER_STATUS } from "../src/tests/ready-worker-status";
 import {
   INCLUDE_HIDDEN_SLIDES_LABEL,
@@ -775,14 +779,16 @@ test.describe("accessibility: axe with Word to PDF's PDF type drawn", () => {
  * at a phone's and a desktop's width.
  */
 test.describe("accessibility: axe with PowerPoint to PDF's export boxes drawn", () => {
-  for (const viewport of [
-    { width: 360, height: 740 },
-    { width: 1280, height: 900 },
-  ])
+  for (const { colorScheme, ...viewport } of [
+    // Each theme from the first paint: a flip on an open page is read in
+    // the middle of its colour transitions.
+    { width: 360, height: 740, colorScheme: "light" },
+    { width: 1280, height: 900, colorScheme: "dark" },
+  ] as const)
     test(`powerpoint-to-pdf at ${viewport.width}px with pptExportOptions`, async ({
       browser,
     }) => {
-      const context = await browser.newContext({ viewport });
+      const context = await browser.newContext({ viewport, colorScheme });
       const page = await context.newPage();
       await planStatus(page, ["ready"], {
         ...READY_WORKER_STATUS,
@@ -806,6 +812,20 @@ test.describe("accessibility: axe with PowerPoint to PDF's export boxes drawn", 
           page,
           "powerpoint-to-pdf",
           "pptExportOptions",
+          `${viewport.width}px`,
+        ),
+      ).toEqual([]);
+      // The handout list and what it opens (2026-12-27).
+      await page.getByLabel(INCLUDE_NOTES_LABEL).uncheck();
+      await page
+        .getByRole("combobox", { name: HANDOUT_LABEL, exact: true })
+        .selectOption("4");
+      await expect(page.getByLabel(HANDOUT_RTL_LABEL)).toBeVisible();
+      expect(
+        await record(
+          page,
+          "powerpoint-to-pdf",
+          `handout, ${colorScheme}`,
           `${viewport.width}px`,
         ),
       ).toEqual([]);
