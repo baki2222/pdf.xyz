@@ -687,6 +687,15 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "Compress PDF and PDF to PDF/A look at the pages of a file Ghostscript had trouble with, and never hand over a copy that lacks a picture they saw go missing",
     proves: provenByFlag,
   },
+  ocrUnevenLight: {
+    label: "OCR of pages in uneven light",
+    promise:
+      // 2026-12-27. OCR PDF's page and the guides say a scan with a shadow or
+      // dark corners is read; an image that reads false here loses the words
+      // in the dark and says nothing.
+      "OCR PDF, and every tool that runs OCR first, reads a page, or a JPG or PNG sent on its own, with a shadow, dark corners or a stain from a copy whose light has been made even, and leaves the page or picture itself as it was",
+    proves: provenByFlag,
+  },
 };
 
 /** One capability the subsystem asks the running worker about. */

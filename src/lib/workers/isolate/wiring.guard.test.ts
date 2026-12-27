@@ -158,6 +158,20 @@ describe("the daemon's own thread", () => {
     );
   }, 120_000);
 
+  it("CONTROL: a picture put under OCR's words in the daemon is seen", () => {
+    expect(
+      problems(
+        reach(
+          mutant(
+            "src/lib/workers/ocr-native.ts",
+            "seams.pictureUnderWords ?? pictureUnderWords",
+            "pictureUnderWords",
+          ),
+        ),
+      ).join("\n"),
+    ).toMatch(/from .*ocr-light\/picture\.ts/);
+  }, 120_000);
+
   it("CONTROL: letters read in the daemon after Ghostscript are seen, for each tool", () => {
     for (const file of ["compression", "pdf-archive", "pdf-to-svg"])
       expect(

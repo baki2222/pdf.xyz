@@ -78,3 +78,6 @@ next-env.d.ts
 # reads class names out of a saved HTML page and grows the stylesheet the
 # budget measures (review of audit lane w1, 2026-11-29).
 .logs/
+
+# Python bytecode (src/lib/workers/ocr-light is run by OCRmyPDF and tests)
+__pycache__/

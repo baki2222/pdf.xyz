@@ -33,8 +33,9 @@ export const OCR_CLEAN_LABEL = "Clean up noisy scans";
 
 /**
  * What it does and where to go for the look of the page: said under the box.
- * The visible page is untouched, so a person who wants a cleaner-LOOKING
- * scan is sent to the tools that make one.
+ * The visible page is untouched. Where to get a whiter page is not said here:
+ * the "OCR first" switches show these words too. OCR PDF's panel says it, with
+ * the order that keeps the words (Grayscale PDF first, then OCR).
  */
 export const OCR_CLEAN_HINT =
   "For scans covered in specks. Our server reads a cleaned copy of each page; the page itself keeps every mark. Leave it off for clean pages: small or faint marks in the text can be lost.";

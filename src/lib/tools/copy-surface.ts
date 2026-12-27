@@ -427,6 +427,7 @@ export function copyFiles(): string[] {
     // walked for the reason options-proof.ts is.
     path.join(ROOT, "src", "lib", "workers", "ocr-deskew-proof.ts"),
     path.join(ROOT, "src", "lib", "workers", "ocr-clean-proof.ts"),
+    path.join(ROOT, "src", "lib", "workers", "ocr-light", "light-proof.ts"),
     // The OCR rotate proof's verdict lines and fixture words (2026-11-01),
     // walked for the same reason.
     path.join(ROOT, "src", "lib", "workers", "ocr-rotate-proof.ts"),

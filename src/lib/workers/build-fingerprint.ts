@@ -69,11 +69,14 @@ export const ROOTS = ["src", "scripts"] as const;
  * any definition that matters here — it runs in the image — and the fingerprint
  * could not see one change.
  *
+ * `.py` since 2026-12-27: OCRmyPDF runs `ocr-light/even_light.py` in every OCR
+ * job, so a change to it is a change to the worker.
+ *
  * Assets stay out, and that is still deliberate: a `.css`, `.svg` or `.ico`
  * changing is a web-tier fact, and folding it in would make the WORKER's
  * identity move for a design edit it does not run.
  */
-const SOURCE = /\.(ts|tsx|mts|cts|mjs|cjs|sh)$/;
+const SOURCE = /\.(ts|tsx|mts|cts|mjs|cjs|sh|py)$/;
 
 /**
  * Files outside the roots that nonetheless determine what runs, hashed when
