@@ -33,6 +33,8 @@ function statusContent(
         body: "Pick a tool, then add the files you chose above.",
       };
     case "needs-tool":
+    // A saved choice of a tool that is no longer there.
+    case "unavailable":
       return {
         tone: "muted",
         title: "Choose a tool",
@@ -89,12 +91,6 @@ function statusContent(
         // browser-only) instead of asserting the worker is off, which this
         // component cannot observe — see the optgroup comment below.
         body: `${name} runs on a secure server, so your file is uploaded rather than processed on your device. Open the tool to see exactly what happens to your files first.`,
-      };
-    default:
-      return {
-        tone: "worker",
-        title: "Not batch-ready yet",
-        body: `${name} doesn't have an in-browser batch runner yet. Open its page to see the plan.`,
       };
   }
 }
@@ -218,9 +214,7 @@ export function BatchPanel({
       plan.status === "worker-batch");
   const isWorkerish =
     !!tool &&
-    (plan.status === "worker-disabled" ||
-      plan.status === "worker-none" ||
-      plan.status === "unavailable");
+    (plan.status === "worker-disabled" || plan.status === "worker-none");
   const launching = !!tool && launchingSlug === tool.slug;
   // What the button opens: for a worker batch, what its launch carries.
   const opening = plan.carry?.carried.length ?? plan.fileIds.length;
