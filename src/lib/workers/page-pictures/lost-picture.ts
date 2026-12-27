@@ -8,6 +8,12 @@
  * colour read another way or a picture at a lower resolution moves that grey
  * and loses nothing.
  *
+ * Text that runs over the picture is still in the copy, and leaves no plain
+ * area there. So the pages are compared a second time with every pixel as
+ * light as the lightest near it, which takes the text off both. There only
+ * areas that are white in the copy count: the step makes small flat areas of
+ * a photo's own detail, and those of two good photos differ a little.
+ *
  * The limits are set on recordings of the worker image's Ghostscript over 62
  * files, three kinds each: no good file has one such pixel (16 at most when
  * specks count too, in a JPEG cut off half way), and the mildest loss has 319
@@ -78,11 +84,34 @@ function spread(
   return [lo, hi];
 }
 
-/** Which pixels are plain. */
-function plainPixels({ width, height, pixels }: GreyPage): Uint8Array {
+/** The lowest and highest value round each pixel. */
+function around({ width, height, pixels }: GreyPage) {
   const rows = spread(pixels, pixels, height, width, width, 1);
-  const [lo, hi] = spread(rows[0], rows[1], width, height, 1, width);
+  return spread(rows[0], rows[1], width, height, 1, width);
+}
+
+/** Which pixels are plain. */
+function plainPixels(page: GreyPage): Uint8Array {
+  const [lo, hi] = around(page);
   return lo.map((low, i) => (hi[i]! - low <= PLAIN_LEVELS ? 1 : 0));
+}
+
+/** The page without its dark lines and letters, on any lighter ground. */
+const withoutText = (page: GreyPage): GreyPage => ({
+  ...page,
+  pixels: around(page)[1],
+});
+
+/** The top left part of a page. */
+function part(page: GreyPage, width: number, height: number): GreyPage {
+  if (page.width === width && page.height === height) return page;
+  const pixels = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1)
+    pixels.set(
+      page.pixels.subarray(y * page.width, y * page.width + width),
+      y * width,
+    );
+  return { width, height, pixels };
 }
 
 /** The middle of the seventeen neighbouring greys that hold the most pixels. */
@@ -103,11 +132,28 @@ function usualGrey(count: Uint32Array): number {
 
 /**
  * The most pixels any one plain area of `copy` has lost, or null when the two
- * drawings are not of one size and cannot be compared.
+ * drawings are not of one size and cannot be compared. One pixel is allowed:
+ * a page of 612.1 points that was written as 612 is drawn one narrower.
  */
 export function lostPixels(original: GreyPage, copy: GreyPage): number | null {
+  const width = Math.min(original.width, copy.width);
+  const height = Math.min(original.height, copy.height);
+  if (
+    Math.max(original.width, copy.width) > width + 1 ||
+    Math.max(original.height, copy.height) > height + 1
+  )
+    return null;
+  const a = part(original, width, height);
+  const b = part(copy, width, height);
+  return Math.max(
+    lostFromAreas(a, b),
+    lostFromAreas(withoutText(a), withoutText(b), WHITE),
+  );
+}
+
+/** Asked of the areas of `copy` that are `from` or lighter. */
+function lostFromAreas(original: GreyPage, copy: GreyPage, from = 0): number {
   const { width, height } = copy;
-  if (original.width !== width || original.height !== height) return null;
   const size = width * height;
   const before = original.pixels;
   const plain = plainPixels(copy);
@@ -115,14 +161,15 @@ export function lostPixels(original: GreyPage, copy: GreyPage): number | null {
   const area = new Int32Array(size);
   /** The area whose lost pixels these are, so that one mark serves them all. */
   const shows = new Int32Array(size);
+  const count = new Uint32Array(256);
   let worst = 0;
   for (let first = 0, id = 1; first < size; first += 1) {
     if (!plain[first] || taken[first]) continue;
     const grey = copy.pixels[first]!;
+    if (grey < from) continue;
     let length = 1;
     area[0] = first;
     taken[first] = 1;
-    const count = new Uint32Array(256);
     const visit = (at: number) => {
       if (
         taken[at] ||
@@ -137,13 +184,14 @@ export function lostPixels(original: GreyPage, copy: GreyPage): number | null {
     for (let i = 0; i < length; i += 1) {
       const at = area[i]!;
       const x = at % width;
-      count[before[at]!]! += 1;
       if (x > 0) visit(at - 1);
       if (x < width - 1) visit(at + 1);
       if (at >= width) visit(at - width);
       if (at < size - width) visit(at + width);
     }
     if (length < LOST_PIXELS) continue;
+    count.fill(0);
+    for (let i = 0; i < length; i += 1) count[before[area[i]!]!]! += 1;
     const usual = usualGrey(count);
     if (grey >= WHITE && usual < NOT_WHITE) {
       worst = Math.max(worst, length);

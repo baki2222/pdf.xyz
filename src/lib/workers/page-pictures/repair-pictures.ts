@@ -70,7 +70,9 @@ function withoutCrypt(dict: PDFDict): boolean {
 
 /**
  * Is this a JPEG 2000 codestream, not a JP2 file, of three unsigned 8-bit
- * parts? (ISO 15444-1, A.5.1: SOC, then SIZ, whose count is at byte 40.)
+ * parts of full size? Smaller second and third parts are brightness and
+ * colour differences, not RGB. (ISO 15444-1, A.5.1: SOC, then SIZ, whose
+ * count is at byte 40, then a depth and two steps for each part.)
  */
 function threeParts(data: Uint8Array): boolean {
   return (
@@ -81,7 +83,9 @@ function threeParts(data: Uint8Array): boolean {
     data[3] === 0x51 &&
     data[40] === 0 &&
     data[41] === 3 &&
-    [42, 45, 48].every((at) => data[at] === 7)
+    [42, 45, 48].every(
+      (at) => data[at] === 7 && data[at + 1] === 1 && data[at + 2] === 1,
+    )
   );
 }
 

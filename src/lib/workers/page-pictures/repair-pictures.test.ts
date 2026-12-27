@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { PDFDocument, PDFName, PDFRawStream, type PDFDict } from "pdf-lib";
+import { PDFDict, PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { repairPictures } from "./repair-pictures";
 
@@ -85,6 +85,46 @@ describe("a filter that does nothing", () => {
     expect(entry(after!.dict, "DecodeParms")).toBe("[ << /Predictor 15 >> ]");
   });
 
+  it("its list may be an object of its own, in a file with packed objects: the page still shows the picture", async () => {
+    const doc = await PDFDocument.load(pdf("flate-ok"));
+    const { context } = doc;
+    const [stream] = context
+      .enumerateIndirectObjects()
+      .map(([, object]) => object)
+      .filter(
+        (object): object is PDFRawStream =>
+          object instanceof PDFRawStream &&
+          object.dict.has(PDFName.of("Width")),
+      );
+    stream!.dict.set(
+      PDFName.of("Filter"),
+      context.register(context.obj(["Crypt", "FlateDecode"])),
+    );
+    stream!.dict.set(
+      PDFName.of("DecodeParms"),
+      context.register(
+        context.obj([
+          context.register(context.obj({ Name: "Identity" })),
+          null,
+        ]),
+      ),
+    );
+    const repaired = (await repairPictures(
+      await doc.save({ useObjectStreams: true }),
+    ))!;
+    const [after] = await pictures(repaired);
+    expect(entry(after!.dict, "Filter")).toBe("[ /FlateDecode ]");
+    expect(entry(after!.dict, "DecodeParms")).toBeUndefined();
+    expect(after!.contents).toEqual(stream!.contents);
+    const page = (await PDFDocument.load(repaired)).getPage(0);
+    expect(
+      page.node
+        .Resources()
+        ?.lookup(PDFName.of("XObject"), PDFDict)
+        .lookup(PDFName.of("I")),
+    ).toBeInstanceOf(PDFRawStream);
+  });
+
   it("one that names another way to read the bytes stays", async () => {
     expect(
       await repairPictures(
@@ -129,11 +169,12 @@ describe("a codestream that does not say its colours", () => {
         await repairPictures(await withPicture(entries, data)),
         JSON.stringify(entries),
       ).toBeNull();
-    for (const at of [42, 45, 48]) {
-      const deeper = data.slice();
-      deeper[at] = 15;
+    // Another depth, and parts of half the size: those are no RGB.
+    for (const at of [42, 43, 44, 45, 46, 47, 48, 49, 50]) {
+      const other = data.slice();
+      other[at] = at % 3 === 0 ? 15 : 2;
       expect(
-        await repairPictures(await withPicture({ Filter }, deeper)),
+        await repairPictures(await withPicture({ Filter }, other)),
         String(at),
       ).toBeNull();
     }

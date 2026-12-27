@@ -8,6 +8,9 @@
  */
 import { rethrowIfAttemptAbort } from "../attempt-abort";
 
+/** The part of a run's time the repair may take: the rest is Ghostscript's. */
+const REPAIR_SHARE = 1 / 4;
+
 export interface RepairOptions {
   /** The most it may take. */
   timeoutMs: number;
@@ -37,6 +40,7 @@ export const mayHavePictures = (pdf: Uint8Array) => has(pdf, "/Image");
 
 export async function withReadablePictures(
   pdf: Uint8Array,
+  /** `timeoutMs`: what the whole run has. */
   options: RepairOptions & { repair: PictureRepairer },
 ): Promise<Uint8Array> {
   const { repair, ...run } = options;
@@ -46,7 +50,8 @@ export async function withReadablePictures(
   )
     return pdf;
   try {
-    return (await repair(pdf, run)) ?? pdf;
+    const timeoutMs = Math.max(1, Math.floor(run.timeoutMs * REPAIR_SHARE));
+    return (await repair(pdf, { ...run, timeoutMs })) ?? pdf;
   } catch (error) {
     rethrowIfAttemptAbort(error);
     return pdf;

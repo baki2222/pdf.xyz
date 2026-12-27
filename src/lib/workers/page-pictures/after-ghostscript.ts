@@ -56,8 +56,12 @@ export interface PictureCheck {
 /** The most pages drawn, and the most time spent, for one file. */
 export const MAX_PAGES_DRAWN = 200;
 export const PICTURES_MAX_MS = 30_000;
-/** A larger drawing is not looked at: A0 at {@link DRAW_DPI} has two million. */
-const MAX_DRAWING_BYTES = 2_500_000;
+/**
+ * Of a larger page the top left part is drawn, this many pixels each way: A0
+ * at {@link DRAW_DPI} is 1,685 high. It is what bounds poppler's memory too.
+ */
+export const MAX_DRAWING_SIDE = 1_700;
+const MAX_DRAWING_BYTES = 3_000_000;
 const MAX_LIST_BYTES = 16 * 1024 * 1024;
 
 /** What Ghostscript says when it could not read a picture whole. */
@@ -73,18 +77,22 @@ export function picturesByPage(list: string): Map<number, string[]> {
     );
     if (!m) continue;
     const page = Number(m[1]);
-    pages.set(page, [...(pages.get(page) ?? []), `${m[2]}x${m[3]}`]);
+    const size = `${m[2]}x${m[3]}`;
+    const sizes = pages.get(page);
+    if (sizes) sizes.push(size);
+    else pages.set(page, [size]);
   }
   return pages;
 }
 
 /** Is a picture of `before` not among `after`'s? */
 function lacksOne(before: readonly string[], after: readonly string[]) {
-  const left = [...after];
+  const left = new Map<string, number>();
+  for (const size of after) left.set(size, (left.get(size) ?? 0) + 1);
   return before.some((size) => {
-    const at = left.indexOf(size);
-    if (at >= 0) left.splice(at, 1);
-    return at < 0;
+    const more = left.get(size) ?? 0;
+    left.set(size, more - 1);
+    return more < 1;
   });
 }
 
@@ -96,7 +104,10 @@ export async function pageWithoutItsPicture(
   const exec = check.exec ?? popplerExec;
   const trouble = PICTURE_TROUBLE.test(said);
   if (!trouble && !compareSizes) return null;
-  const until = performance.now() + Math.min(check.timeoutMs, PICTURES_MAX_MS);
+  // Never more than half of what is left: the letters come after this step,
+  // and the lower rungs of a target size after them.
+  const until =
+    performance.now() + Math.min(check.timeoutMs / 2, PICTURES_MAX_MS);
 
   /** What one tool wrote, or null when it failed or the time is up. */
   const read = async (
@@ -129,9 +140,16 @@ export async function pageWithoutItsPicture(
     );
   const draw = async (file: string, page: number) => {
     const n = String(page);
+    const side = String(MAX_DRAWING_SIDE);
     const bytes = await read(
       "pdftoppm",
-      ["-r", String(DRAW_DPI), "-gray", "-f", n, "-l", n, file],
+      // The crop box is what a reader shows: a picture outside it is not one
+      // that the visitor's PDF shows.
+      [
+        ...["-r", String(DRAW_DPI), "-gray", "-cropbox"],
+        ...["-x", "0", "-y", "0", "-W", side, "-H", side],
+        ...["-f", n, "-l", n, file],
+      ],
       MAX_DRAWING_BYTES,
     );
     return bytes && readPgm(bytes);

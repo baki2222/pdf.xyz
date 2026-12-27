@@ -66,8 +66,12 @@ import {
   type ImageQuality,
 } from "@/lib/pdf/compress-image-quality";
 
-/** stdout/stderr capture ceiling. Our engines write to a file and say a line a page, so this is generous. */
-const EXEC_MAX_BUFFER = 16 * 1024 * 1024;
+/**
+ * stdout/stderr capture ceiling; a run that passes it is killed. Our engines
+ * write to a file, but Ghostscript says a line for each page, font and fax
+ * picture, and a file of 200 MB can hold very many.
+ */
+const EXEC_MAX_BUFFER = 64 * 1024 * 1024;
 
 /** Run a subprocess by argv (never a shell). Injectable so tests never spawn a real process. */
 export type NativeExec = (

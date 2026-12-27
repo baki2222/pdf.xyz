@@ -33,13 +33,15 @@ import { resolveNativePdfArchiveConfig } from "../pdf-archive/native-config";
 import { createCompressionProcessor } from "../processor/compression";
 import { createPdfArchiveProcessor } from "../processor/pdf-archive";
 import {
+  MAX_DRAWING_SIDE,
   MAX_PAGES_DRAWN,
   pageWithoutItsPicture,
+  PICTURES_MAX_MS,
   picturesByPage,
   type PopplerExec,
 } from "./after-ghostscript";
 import { repairHere, withReadablePictures } from "./before-ghostscript";
-import { LOST_PIXELS, lostPixels, readPgm } from "./lost-picture";
+import { DRAW_DPI, LOST_PIXELS, lostPixels, readPgm } from "./lost-picture";
 import { PictureLostError } from "./lost-error";
 import {
   compressPicturesProblem,
@@ -208,6 +210,41 @@ describe("the page decides", () => {
     expect(lostPixels({ ...white, width: 30, height: 120 }, white)).toBeNull();
   });
 
+  /** Lines of letters over the whole page, 14 points apart. */
+  const written = (ground: (x: number, y: number) => number, ink = 40) =>
+    page((x, y) => (y % 7 < 4 && (x * 7 + y * 3) % 5 < 3 ? ink : ground(x, y)));
+  const photo = (x: number, y: number) =>
+    inside(x, y) ? 120 + ((x * 3 + y) % 60) : 255;
+
+  it("a picture lost from under lines of text is one, and text alone is not", () => {
+    const paper = () => 255;
+    expect(lostPixels(written(photo), written(paper))).toBeGreaterThan(
+      4 * LOST_PIXELS,
+    );
+    // Controls: the same page kept, and its letters drawn paler or not at all.
+    expect(lostPixels(written(photo), written(photo))).toBe(0);
+    expect(lostPixels(written(paper), written(paper, 90))).toBe(0);
+    expect(lostPixels(written(photo), written(photo, 90))).toBeLessThan(
+      LOST_PIXELS,
+    );
+  });
+
+  it("a page drawn one pixel narrower or lower is still compared, two are not", () => {
+    const wider = (more: number, lower = more) => ({
+      width: 60 + more,
+      height: 60 + lower,
+      pixels: Uint8Array.from({ length: (60 + more) * (60 + lower) }, (_, i) =>
+        photo(i % (60 + more), Math.floor(i / (60 + more))),
+      ),
+    });
+    const blank = page(() => 255);
+    expect(lostPixels(wider(1), blank)).toBeGreaterThan(4 * LOST_PIXELS);
+    expect(lostPixels(wider(1), page(photo))).toBe(0);
+    expect(lostPixels(page(photo), wider(1))).toBe(0);
+    expect(lostPixels(wider(2, 0), blank)).toBeNull();
+    expect(lostPixels(wider(0, 2), blank)).toBeNull();
+  });
+
   it("a drawing cut short is none", () => {
     const whole = drawing(recordings.pred!.before);
     expect(readPgm(whole)).not.toBeNull();
@@ -296,6 +333,94 @@ describe("when it looks", () => {
     ]);
   });
 
+  it("a page of very many pictures is counted, and one gone among them is seen", async () => {
+    // A map or a drawing cut into tiles. Counted one against all the others,
+    // this many do not end within a test.
+    const rows = Array.from(
+      { length: 150_000 },
+      (_, i) => `   1 ${i} image ${i + 1} 9 rgb 3 8 jpeg no`,
+    );
+    const drawn: string[] = [];
+    const answer = await pageWithoutItsPicture({
+      original: "input.pdf",
+      copy: "output.pdf",
+      said: "",
+      compareSizes: true,
+      timeoutMs: 600_000,
+      exec: async (command, args) => {
+        const copy = args.at(-1) === "output.pdf";
+        if (command === "pdfimages")
+          return {
+            stdout: Buffer.from(
+              (copy ? rows.slice(1).reverse() : rows).join("\n"),
+            ),
+          };
+        drawn.push(args.at(-1)!);
+        return {
+          stdout: drawing(recordings.pred![copy ? "compress" : "before"]),
+        };
+      },
+    });
+    expect(answer).toBe(1);
+    expect(drawn).toEqual(["input.pdf", "output.pdf"]);
+  });
+
+  it("two pictures of one size are two", async () => {
+    const row = "   1 0 image 640 480 rgb 3 8 jpeg no\n";
+    const { exec, calls } = poppler("pred", "pdfa");
+    const check = (copies: number) =>
+      pageWithoutItsPicture({
+        original: "input.pdf",
+        copy: "output.pdf",
+        said: "",
+        compareSizes: true,
+        timeoutMs: 60_000,
+        exec: async (command, args, options) =>
+          command === "pdfimages"
+            ? {
+                stdout: Buffer.from(
+                  row.repeat(args.at(-1) === "input.pdf" ? 2 : copies),
+                ),
+              }
+            : exec(command, args, options),
+      });
+    expect(await check(2)).toBeNull();
+    expect(calls).toEqual([]);
+    expect(await check(1)).toBe(1);
+  });
+
+  it("draws what a reader shows of a page, and no more than a fixed size of it", async () => {
+    const seen: string[][] = [];
+    const room: number[] = [];
+    const { exec } = poppler("pred", "compress");
+    await pageWithoutItsPicture({
+      original: "input.pdf",
+      copy: "output.pdf",
+      said: "recoverable image error",
+      timeoutMs: 60_000,
+      exec: async (command, args, options) => {
+        if (command === "pdftoppm") {
+          seen.push([...args]);
+          room.push(options.maxBuffer);
+        }
+        return exec(command, args, options);
+      },
+    });
+    expect(seen).toHaveLength(2);
+    for (const args of seen) {
+      const after = (name: string) => args[args.indexOf(name) + 1];
+      expect(args).toContain("-cropbox");
+      expect([after("-x"), after("-y")]).toEqual(["0", "0"]);
+      expect([after("-W"), after("-H")]).toEqual(
+        Array(2).fill(String(MAX_DRAWING_SIDE)),
+      );
+    }
+    // One byte a pixel, and the few of the head.
+    expect(Math.min(...room)).toBeGreaterThan(MAX_DRAWING_SIDE ** 2 + 64);
+    // A0 is drawn whole.
+    expect(MAX_DRAWING_SIDE).toBeGreaterThan((3370 * DRAW_DPI) / 72);
+  });
+
   it("the page with fewer pictures is looked at first, however far back", async () => {
     const drawn: string[] = [];
     const row = (n: number, w: number) =>
@@ -354,6 +479,27 @@ describe("its limits: no claim it did not see", () => {
     expect(
       await pageWithoutItsPicture({ ...check, timeoutMs: 60_000, exec }),
     ).toBe(1);
+  });
+
+  it("takes no more than half of what the run has left, and 30 seconds", async () => {
+    const { exec } = poppler("flate-noise", "compress");
+    for (const [timeoutMs, most] of [
+      [20_000, 10_000],
+      [600_000, PICTURES_MAX_MS],
+    ] as const) {
+      const given: number[] = [];
+      await pageWithoutItsPicture({
+        ...check,
+        timeoutMs,
+        exec: async (command, args, options) => {
+          given.push(options.timeout);
+          return exec(command, args, options);
+        },
+      });
+      expect(given.length).toBeGreaterThanOrEqual(4);
+      expect(Math.max(...given)).toBeLessThanOrEqual(most);
+      expect(given[0]).toBeGreaterThan(most / 2);
+    }
   });
 
   it.each([
@@ -457,6 +603,22 @@ describe("Compress PDF", () => {
       page: 1,
       message: compressPictureLostMessage(1, true),
     });
+  });
+
+  it("Ghostscript, which is no longer quiet, has room for very many lines", async () => {
+    let room = 0;
+    const run = createNativeCompressor(resolveNativeCompressionConfig({}), {
+      exec: async (_command, _args, options) => {
+        room = options.maxBuffer;
+      },
+      fs: disk().fs,
+      readLetters: async () => null,
+    });
+    await run(input, { engine: "ghostscript", options: deep });
+    // A run whose words pass it is killed, and the visitor gets no file.
+    const line =
+      "The only Downsample filter for monochrome images is Subsample, ignoring request.\n";
+    expect(room).toBeGreaterThan(500_000 * line.length);
   });
 
   it("so is a colour copy when the upload cannot be repacked", async () => {
@@ -681,6 +843,16 @@ describe("before Ghostscript", () => {
       );
       expect(asked).toBe(1);
     }
+    // It leaves Ghostscript most of the time the run has.
+    let given = 0;
+    await withReadablePictures(pdf("jpx-rgb"), {
+      repair: async (_, options) => {
+        given = options.timeoutMs;
+        return null;
+      },
+      timeoutMs: 120_000,
+    });
+    expect(given).toBe(30_000);
     // A job that was given up ends there.
     await expect(
       withReadablePictures(pdf("jpx-rgb"), {
