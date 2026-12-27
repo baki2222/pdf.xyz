@@ -464,6 +464,26 @@ describe("one job", () => {
     }
   });
 
+  it("says how many parts are too many, in numbers a person reads", async () => {
+    const words = async (parts: number) =>
+      message(
+        await runSvgToPdf([file("a.svg")], {
+          printer: {
+            print: async () => [
+              {
+                ok: false,
+                refusal: { ok: false, reason: "too_many_parts", parts },
+              },
+            ],
+          },
+        }),
+      );
+    expect(await words(1_234_567)).toMatch(
+      /^a\.svg draws 1,234,567 parts once every copy in it is counted, and the most is 1,000,000\. .*Nothing was converted\.$/,
+    );
+    expect(await words(1e15)).toMatch(/ draws more than a billion parts /);
+  });
+
   it("bounds what the drawings hold together", async () => {
     const limits = { maxUnpackedBytes: 2048 };
     const half = gzipSync(`<svg>${" ".repeat(1100)}</svg>`);

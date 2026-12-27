@@ -36,6 +36,7 @@ import { manyCopies, runDrawingImageProof, slowDrawing } from "./image-proof";
 import { nativeSvgToPdfDeps } from "./native";
 import { MAX_DRAWING_PARTS } from "./native-config";
 import { PROOF_DRAWING, PROOF_WORD, readDrawnPdf } from "./proof";
+import { createDrawingPrinter } from "./render";
 
 const BIN = findChromium(resolveOnPath);
 const ENV = { PDFXYZ_CHROMIUM_BIN: BIN ?? "" };
@@ -334,6 +335,36 @@ describe.skipIf(!BIN)(
         "itself.svg": svg(`${INK}<g id="g"><use href="#g"/>${INK}</g>`),
       };
       expect(refusal(await convert(fine))).toBe("it was converted");
+    });
+
+    it("answers a drawing that ends the browser's page, as too much memory does", async () => {
+      const real = createNativeChromiumPdfRunner(
+        resolveNativeHtmlRenderConfig(ENV),
+        FOUND,
+      );
+      const printer = createDrawingPrinter(
+        {
+          withBrowser: (signal, work) =>
+            real.withBrowser(signal, (cdp) => {
+              const send = cdp.send.bind(cdp);
+              cdp.send = ((method, params, sessionId) =>
+                send(
+                  method === "Page.printToPDF" ? "Page.crash" : method,
+                  method === "Page.printToPDF" ? {} : params,
+                  sessionId,
+                )) as typeof cdp.send;
+              return work(cdp);
+            }),
+        },
+        { maxOutputBytes: 1e6 },
+      );
+      const run = await runSvgToPdf(
+        [{ name: "heavy.svg", bytes: svgBytes(svg(INK)) }],
+        { printer },
+      );
+      expect(refusal(run)).toMatch(
+        /^refused: heavy\.svg needs more memory than our server gives/,
+      );
     });
 
     it("answers a drawing that takes too long", async () => {
