@@ -1374,8 +1374,13 @@ function onDemandFetch(marker: string, page: string) {
  * chunks are no longer split (`next.config.mjs`, `compareBorn`); its
  * documents' open, fetched beside it, is a 5,034 B chunk of its own. Bound
  * 12.17 KB plus 10%.
+ * RAISED 2026-12-28, 13.4 -> 15.3. The chunk had grown to 13,047 B (12.74 KB);
+ * one box round each run of marked words and one ring round a line
+ * (`viewer/mark-boxes.ts`) took it to 14,612 B (14.27 KB), and a word found also
+ * where its accents are drawn apart (`viewer-search.ts`) to 15,262 B (14.90 KB).
+ * Bound that plus 3%.
  */
-const COMPARE_VIEWER_FETCH_GZ_KB = 13.4;
+const COMPARE_VIEWER_FETCH_GZ_KB = 15.3;
 
 describe("Compare PDF's page view is a chunk of its own", () => {
   const built = existsSync(path.join(NEXT_DIR, "server", "app"));

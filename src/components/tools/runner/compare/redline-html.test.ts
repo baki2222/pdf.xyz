@@ -81,15 +81,28 @@ function rowsOf(section: Element): Row[] {
   }));
 }
 
-/** The word marks of a row: <del>/<ins> preceded by a "[removed: " cue. */
+/** What a screen reader is told before the line, or of all of it. */
+const said = (row: Element) =>
+  row.querySelector(".sr")?.getAttribute("data-s") ?? "";
+
+/**
+ * The word marks of a row: each <del>/<ins> of a line that is told as a whole.
+ * CHANGED 2026-12-28 (history kept): a mark had a hidden "[removed: " before
+ * it in the line, which put the halves of a number the wrong way round.
+ */
 function wordMarks(row: Element, tag: "del" | "ins"): string[] {
-  return [...row.querySelectorAll(tag)]
-    .filter((m) =>
-      /^\[(?:removed|added): $/.test(
-        m.previousElementSibling?.textContent ?? "",
-      ),
-    )
-    .map((m) => m.textContent ?? "");
+  const marks = [...row.querySelectorAll(`[aria-hidden] > ${tag}`)].map(
+    (m) => m.textContent ?? "",
+  );
+  // The seen line and the told one have the same marks, in the same order.
+  const side = tag === "del" ? "removed" : "added";
+  let at = 0;
+  for (const mark of marks) {
+    at = said(row).indexOf(`[${side}: ${mark}]`, at);
+    expect(at, `${mark} in ${said(row)}`).toBeGreaterThan(0);
+    at += 1;
+  }
+  return marks;
 }
 
 /** The .txt's hunks, each its lines after the `@@` header. */
@@ -334,6 +347,7 @@ const ATTRIBUTES = new Set([
   "id",
   "aria-labelledby",
   "aria-hidden",
+  "data-s",
   "name",
   "content",
   "charset",
@@ -349,6 +363,45 @@ function hostileResult(): PdfCompareResult {
   const names = lines.join(" | ");
   return { ...result, leftName: `${names}.pdf`, rightName: `x${names}.pdf` };
 }
+
+describe("lines from the right", () => {
+  const before = [
+    "חוזה שכירות",
+    "דמי השכירות 36,000 שקלים",
+    "Signed in Haifa by both sides",
+  ];
+  const after = [before[0]!, before[1]!.replace("36", "42"), before[2]!];
+  const page = html(
+    compareExtractedPdfText(doc("a.pdf", before), doc("b.pdf", after)),
+  );
+
+  it("each line has the direction of its own words", () => {
+    expect(
+      [...page.querySelectorAll(".l")].map((row) => [
+        lineText(row),
+        row.getAttribute("dir"),
+      ]),
+    ).toEqual([
+      [before[0], "rtl"],
+      [before[1], "rtl"],
+      [after[1], "rtl"],
+      [before[2], null],
+    ]);
+  });
+
+  it("nothing hidden is in the line, and it is told in the same words", () => {
+    const row = page.querySelector(".l.r")!;
+    expect(said(row)).toBe(
+      `Removed: ${before[1]!.replace("36,000", "[removed: 36,000]")}`,
+    );
+    expect([...row.children].map((c) => c.className)).toEqual(["m", "sr", ""]);
+    const seen = row.lastElementChild!;
+    expect(seen.getAttribute("aria-hidden")).toBe("true");
+    expect([...seen.children].map((c) => c.localName)).toEqual(["del"]);
+    expect(seen.textContent).toBe(before[1]);
+    expect(REDLINE_CSS).toContain(".sr::before{content:attr(data-s)");
+  });
+});
 
 describe("everything the PDFs and the file names carry is text", () => {
   it.each(CORPUS)("escapeHtml(%j) reads back as its text", (input, want) => {
@@ -419,12 +472,14 @@ describe("everything the PDFs and the file names carry is text", () => {
     expect(got.some((g) => g.includes("</del><ins>"))).toBe(true);
   });
 
-  it("a bidi override in a line cannot move the row's marker: every row sets dir=auto, the marker first", () => {
+  it("a bidi override in a line cannot move the row's marker: the marker is first, and no row takes its direction from the text's first letter", () => {
     const page = html(hostileResult());
     const rows = [...page.querySelectorAll(".l")];
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) {
-      expect(row.getAttribute("dir")).toBe("auto");
+      // CHANGED 2026-12-28 (history kept): each row had dir="auto", and the
+      // first letter it found was the L of a hidden cue or of a file's name.
+      expect(row.getAttribute("dir")).toBeNull();
       expect(row.firstElementChild?.className).toBe("m");
     }
     expect(rows.some((r) => (r.textContent ?? "").includes(ch(0x202e)))).toBe(

@@ -1,5 +1,6 @@
 import type { PdfCompareResult } from "@/lib/pdf/compare-pdf";
 import { hunkHeader } from "@/lib/pdf/compare/hunks";
+import { linesFromTheRight } from "@/lib/pdf/compare/line-direction";
 import type { WordToken } from "@/lib/pdf/compare/words";
 import {
   SCOPE_SENTENCE,
@@ -8,6 +9,7 @@ import {
   hunkMarks,
   lineTexts,
   reportFields,
+  spokenLine,
 } from "./report";
 
 /**
@@ -39,19 +41,17 @@ import {
  *   this file and would add any utility-shaped word to the site's
  *   stylesheet, which sits at its 15.0 KB ceiling.
  *
- * HUNKS ARE NOT CAPPED, as the .txt is not. MEASURED 2026-11-15, 80-char
+ * HUNKS ARE NOT CAPPED, as the .txt is not. MEASURED 2026-12-28, 80-char
  * lines, this module against the .txt from the same result: the page is
- * 1.7 times the .txt for small edits and 2.85 times for whole-line ones.
- * The runner test's "too large" boundary (4,999 lines each, all different,
- * just under `MAX_DIFF_CELLS`): 0.64 MB of .txt, 1.84 MB of HTML. The view
- * test's 10,000 edits on every other line: 3.76 MB -> 6.35 MB, built in
- * 36 ms. But `MAX_DIFF_CELLS` bounds the work between two unchanged lines,
- * not the output: 50,000 such edits (two 100,000-line PDFs) read 18.9 MB of
- * .txt and 31.8 MB of HTML, built in 167 ms. So the plan's 20 MB line IS
- * crossable, and only by a comparison whose .txt is already about 12 MB. A
- * hunk cap would not bound it either (those edits are ONE hunk); the page
- * stays uncapped so it can never disagree with the .txt, and the figure is
- * flagged to the owner in the PR.
+ * 2.3 times the .txt for a word changed in a line (2.0 until that day; such a
+ * line is in the page twice now, once to see and once to hear) and 2.4 times
+ * for whole-line changes. 10,000 edits on every other line: 3.42 MB -> 7.93 MB,
+ * built in 43 ms. But `MAX_DIFF_CELLS` bounds the work between two unchanged
+ * lines, not the output: 50,000 such edits (two 100,000-line PDFs) read
+ * 17.1 MB of .txt and 39.7 MB of HTML, built in 244 ms. So the plan's 20 MB
+ * line IS crossable, and only by a comparison whose .txt is already about
+ * 9 MB. A hunk cap would not bound it either (those edits are ONE hunk); the
+ * page stays uncapped so it can never disagree with the .txt.
  */
 
 /**
@@ -80,9 +80,11 @@ export const REDLINE_CSS =
   "h3{margin:0;padding:6px 10px;font-size:0.95rem;border-bottom:1px solid var(--rule)}" +
   ".l{margin:0;padding:1px 10px;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,Liberation Mono,monospace}" +
   ".s{color:var(--muted)}.r{background:var(--del-bg)}.a{background:var(--ins-bg)}" +
-  ".m{font-weight:700;margin-right:8px}.r .m,del{color:var(--del-fg)}.a .m,ins{color:var(--ins-fg)}" +
+  ".m{font-weight:700;margin-inline-end:8px}.r .m,del{color:var(--del-fg)}.a .m,ins{color:var(--ins-fg)}" +
+  // Not as dark as the letters: it is as high as a minus, which it hid.
+  "del{text-decoration-color:color-mix(in srgb,currentColor 50%,transparent)}" +
   "ins{text-decoration-thickness:2px}" +
-  ".sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}" +
+  ".sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}.sr::before{content:attr(data-s);white-space:pre;direction:ltr;unicode-bidi:bidi-override}" +
   "footer{margin-top:24px;color:var(--muted);font-size:0.85rem}";
 
 /**
@@ -91,7 +93,7 @@ export const REDLINE_CSS =
  * `<style>` and `</style>`, and the e2e sees a wrong one as a CSP violation.
  */
 export const REDLINE_CSS_SHA256 =
-  "oAlKYC+bjsVuwgfm53M9XN08f1vTWq/TOYSEwvwS4uA=";
+  "nVeuhlHj14I+DD72jAQuC8VoULn7kaG2gc8Yirlg8Jo=";
 
 /** The page's whole policy. `frame-ancestors` is ignored in a meta, so it is not here. */
 export const REDLINE_CSP = `default-src 'none'; style-src 'sha256-${REDLINE_CSS_SHA256}'; base-uri 'none'; form-action 'none'`;
@@ -137,15 +139,22 @@ export function escapeHtml(s: string): string {
 
 const esc = escapeHtml;
 
-/** A screen-reader cue: clipped, read aloud, not seen. */
-const cue = (text: string) => `<span class="sr">${esc(text)}</span>`;
+/**
+ * What a screen reader is told and nobody sees: the stylesheet's `.sr` makes
+ * it of the attribute, so that a copy and the browser's Find do not have it.
+ * It is laid out from left to right letter by letter, because the browser says
+ * it in the order it is laid out (`SAID_CSS` in `compare-result.tsx`).
+ */
+const cue = (text: string) => `<span class="sr" data-s="${esc(text)}"></span>`;
 
 /**
  * One side of a changed line, as the view draws it (`sideText` in
  * `compare-result.tsx`): word-marked, only the differing runs are marked;
  * unpaired (no partner), the whole line is one mark; skipped by a bound
  * (tokens null), no mark at all. On the + side an unchanged word is the
- * second file's (`t.right`), which "ignore case" lets differ.
+ * second file's (`t.right`), which "ignore case" lets differ. Before it, what
+ * a screen reader is told; a line with word marks is told whole there
+ * (`spokenLine`), and is hidden from it where it is seen.
  */
 function sideHtml(
   tokens: readonly WordToken[] | null | undefined,
@@ -153,16 +162,16 @@ function sideHtml(
   text: string,
 ): string {
   const tag = side === "removed" ? "del" : "ins";
-  if (tokens === null) return esc(text);
-  if (tokens === undefined) return `<${tag}>${esc(text)}</${tag}>`;
+  const says = side === "removed" ? "Removed: " : "Added: ";
+  if (tokens === null) return cue(says) + esc(text);
+  if (tokens === undefined) return `${cue(says)}<${tag}>${esc(text)}</${tag}>`;
   let out = "";
   for (const t of tokens) {
     if (t.k === "same")
       out += esc(side === "added" ? (t.right ?? t.text) : t.text);
-    else if (t.k === side)
-      out += `${cue(`[${side}: `)}<${tag}>${esc(t.text)}</${tag}>${cue("]")}`;
+    else if (t.k === side) out += `<${tag}>${esc(t.text)}</${tag}>`;
   }
-  return out;
+  return `${cue(says + spokenLine(tokens, side))}<span aria-hidden="true">${out}</span>`;
 }
 
 /** The page. Pure: no DOM, no clock, so the same result is the same bytes. */
@@ -201,6 +210,13 @@ export function buildRedlineHtml(result: PdfCompareResult): string {
     out.push(`<p>${esc(said)}</p>`);
   } else {
     const text = lineTexts(result);
+    // Each line in the direction of its own words; the page's is the left.
+    const sides = linesFromTheRight([
+      ...text.left.values(),
+      ...text.right.values(),
+    ]);
+    const row = (kind: string, mark: string, line: string, html: string) =>
+      `<div class="l ${kind}"${sides.starts(line) ? ' dir="rtl"' : ""}><span class="m" aria-hidden="true">${mark}</span>${html}</div>`;
     result.hunks.forEach((hunk, n) => {
       const id = `h${n + 1}`;
       out.push(
@@ -209,17 +225,16 @@ export function buildRedlineHtml(result: PdfCompareResult): string {
       const { byLeft, byRight } = hunkMarks(hunk);
       for (const op of hunk.ops) {
         if (op.k === "same") {
-          out.push(
-            `<div class="l s" dir="auto"><span class="m" aria-hidden="true"> </span>${esc(text.left.get(op.a) ?? "")}</div>`,
-          );
+          const line = text.left.get(op.a) ?? "";
+          out.push(row("s", " ", line, esc(line)));
         } else if (op.k === "removed") {
-          out.push(
-            `<div class="l r" dir="auto"><span class="m" aria-hidden="true">−</span>${cue("Removed: ")}${sideHtml(byLeft.get(op.a), "removed", text.left.get(op.a) ?? "")}</div>`,
-          );
+          const line = text.left.get(op.a) ?? "";
+          const html = sideHtml(byLeft.get(op.a), "removed", line);
+          out.push(row("r", "−", line, html));
         } else {
-          out.push(
-            `<div class="l a" dir="auto"><span class="m" aria-hidden="true">+</span>${cue("Added: ")}${sideHtml(byRight.get(op.b), "added", text.right.get(op.b) ?? "")}</div>`,
-          );
+          const line = text.right.get(op.b) ?? "";
+          const html = sideHtml(byRight.get(op.b), "added", line);
+          out.push(row("a", "+", line, html));
         }
       }
       out.push("</section>");

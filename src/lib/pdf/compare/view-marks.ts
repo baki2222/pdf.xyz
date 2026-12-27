@@ -246,13 +246,105 @@ const FROM_THE_RIGHT =
 const lettersIn = (line: string) =>
   [...(line.normalize("NFKD").match(/[\p{L}\p{N}]/gu) ?? [])].sort().join("");
 
+/** A number's groups of digits and its signs; and with its separators kept. */
+const GROUPS = /\p{Nd}+|[^\p{Nd}\s]/gu;
+const PARTS = /\p{Nd}+(?:[.,:/\u066b\u066c]\p{Nd}+)*|[^\p{Nd}\s]/gu;
+/** The signs before a number, the number, and the signs after it. */
+const OUTER_SIGNS = /^(\P{Nd}*)(.*?)(\P{Nd}*)$/su;
+const groupsOf = (number: string) =>
+  [...(number.match(GROUPS) ?? [])].sort().join(" ");
+
+const ENDS_IN_NUMBER = /\p{Nd}[-.,:/\u066b\u066c]?$/u;
+const STARTS_IN_NUMBER = /^[-.,:/\u066b\u066c]?\p{Nd}/u;
+const WORD_PART = /[\p{L}\p{M}]/u;
+
+/** Is what stands from `from` to `to` a part of a longer number or word? */
+function isPart(line: string, from: number, to: number): boolean {
+  const [first, last] = [line[from]!, line[to - 1]!];
+  const [before, after] = [
+    line.slice(Math.max(0, from - 2), from),
+    line.slice(to, to + 2),
+  ];
+  if (WORD_PART.test(first) && WORD_PART.test(before.at(-1) ?? "")) return true;
+  if (WORD_PART.test(last) && WORD_PART.test(after[0] ?? "")) return true;
+  if (/\p{Nd}/u.test(first) && ENDS_IN_NUMBER.test(before)) return true;
+  if (/\p{Nd}/u.test(last) && STARTS_IN_NUMBER.test(after)) return true;
+  // "-5" in "12-5".
+  return /[^\p{L}\p{M}\p{Nd}]/u.test(first) && /\p{Nd}$/u.test(before);
+}
+
+/**
+ * Where `word` is in `line`, from and to, if it is there once by itself; or,
+ * for a word and with `inside`, once at all.
+ */
+function onlyPlace(
+  line: string,
+  word: string,
+  inside = !/\p{Nd}/u.test(word),
+): [number, number] | null {
+  let own = -1;
+  let owns = 0;
+  let count = 0;
+  let at = -1;
+  for (let i = line.indexOf(word); i >= 0; i = line.indexOf(word, i + 1)) {
+    count += 1;
+    at = i;
+    if (isPart(line, i, i + word.length)) continue;
+    owns += 1;
+    own = i;
+  }
+  const from = owns === 1 ? own : inside && count === 1 ? at : -1;
+  return from < 0 ? null : [from, from + word.length];
+}
+
+/** The one number of `line` that is `word` with its groups in another order. */
+function onlyTurned(line: string, word: string): [number, number] | null {
+  const groups = groupsOf(word);
+  const found: [number, number][] = [];
+  for (const { 0: part, index } of line.matchAll(/[^\s\p{L}\p{M}]+/gu))
+    if (part.length === word.length && groupsOf(part) === groups)
+      found.push([index, index + part.length]);
+  return found.length === 1 ? found[0]! : null;
+}
+
+/**
+ * Where a changed word is in the line as it was drawn, or null. A number may
+ * be there with its groups in another order, as "2027-01-15" is drawn
+ * 15-01-2027 in Arabic; or in parts, as the percent sign of "10%" may come
+ * before the words between them.
+ */
+function drawnPlaces(line: string, word: string): [number, number][] | null {
+  const place = onlyPlace(line, word);
+  if (place) return [place];
+  if (!/\p{Nd}/u.test(word)) return null;
+  const turned = onlyTurned(line, word);
+  if (turned) return [turned];
+  // Its signs apart from it: the plus of a phone number, a minus.
+  const [, before, digits, after] = OUTER_SIGNS.exec(word)!;
+  const own =
+    digits === word
+      ? null
+      : (onlyPlace(line, digits!) ?? onlyTurned(line, digits!));
+  // Two cells of a row can touch, and a number then runs on into the next.
+  const touching = own ? null : onlyPlace(line, word, true);
+  if (touching) return [touching];
+  const out: [number, number][] = own ? [own] : [];
+  for (const [part] of (own ? before! + after! : word).matchAll(PARTS)) {
+    const at = onlyPlace(line, part, true);
+    if (at) out.push(at);
+    // A sign that is there twice stays unmarked beside its number.
+    else if (/\p{Nd}/u.test(part)) return null;
+  }
+  return out;
+}
+
 /**
  * Lines of a page that is read from the right (2026-12-27). The comparison
  * reads them in the order they were typed (`../right-to-left`), and the
  * viewer's items are in the order they were drawn, so the two are not one
  * text. A line is found by its letters, when no other line on either side has
  * the same ones. Its changed words are marked where each is in the drawn line
- * once, and the whole line is when one of them is not.
+ * once ({@link drawnPlaces}), and the whole line is when one of them is not.
  */
 function placedFromTheRight(
   items: readonly SearchItem[],
@@ -290,9 +382,10 @@ function placedFromTheRight(
     for (const { text, kind } of segmentsOf(change)) {
       const word = text.trim();
       if (kind === "line" || !word) continue;
-      const from = line.norm.indexOf(word);
-      if (from < 0 || line.norm.indexOf(word, from + 1) >= 0) return whole;
-      spots.push({ text: word, from, to: from + word.length });
+      const places = drawnPlaces(line.norm, word);
+      if (!places) return whole;
+      for (const [from, to] of places)
+        spots.push({ text: line.norm.slice(from, to), from, to });
     }
     spots.sort((a, b) => a.from - b.from);
     if (!spots.length || spots.some((s, i) => i && s.from < spots[i - 1]!.to))

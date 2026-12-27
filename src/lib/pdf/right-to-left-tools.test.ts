@@ -285,9 +285,11 @@ describe("Compare PDF's page view", () => {
         .map((s) => rangeText(text, s.ranges))
         .join(""),
     }));
+    // CHANGED 2026-12-28 (history kept): "850" and "00" were two marks, with
+    // the dot between them as an unchanged part. A number is one word now.
     expect(marks.map(({ changed }) => changed)).toEqual([
-      ["850", "00"],
-      ["975", "25"],
+      ["850.00"],
+      ["975.25"],
     ]);
     expect(marks.every(({ flagged }) => flagged === 0)).toBe(true);
     // The rest of the line is outlined, and no other line is.
