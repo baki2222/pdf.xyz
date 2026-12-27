@@ -48,3 +48,9 @@ export const SHEET_DATE_RULE = `A date becomes a real date only when it is writt
 
 /** A bare bracketed whole number: a note mark, so it stays text. */
 export const SHEET_NOTE_MARK_EXAMPLE = "(3)";
+
+/** Amounts in Arabic and in Persian digits, stored as 1500 and 980.75. */
+export const SHEET_NATIVE_DIGIT_EXAMPLES = ["١٬٥٠٠", "۹۸۰٫۷۵"] as const;
+
+/** Which amounts in those digits become numbers, and what does not. */
+export const SHEET_NATIVE_DIGIT_RULE = `An amount in Arabic or Persian digits, such as ${SHEET_NATIVE_DIGIT_EXAMPLES.join(" or ")}, is a number too, and Excel shows it in those digits; a date in them stays text`;

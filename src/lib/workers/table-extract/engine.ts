@@ -1,5 +1,6 @@
 import JSZip from "jszip";
 import { CSV_BOM, toCsv } from "../ooxml/csv";
+import { mostFromRight } from "../ooxml/sheet-cells";
 import { buildWorkbook } from "../ooxml/workbook-write";
 import {
   COMBINED_SHEET_NAME,
@@ -241,10 +242,12 @@ export interface TablesZipOptions {
 /**
  * A statement's archive: `tables.csv` with the transactions as printed, and
  * `tables.xlsx` with the same rows, their amounts and dates as values, and a
- * second sheet for every other table of the PDF when it has one.
+ * second sheet for every other table of the PDF when it has one. With
+ * `rightToLeft` its first column is at the right, as on the page.
  */
 export async function buildStatementZip(
   sheet: StatementSheet,
+  rightToLeft = false,
 ): Promise<Uint8Array> {
   const zip = new JSZip();
   zip.file(
@@ -259,7 +262,12 @@ export async function buildStatementZip(
   zip.file(
     "tables.xlsx",
     await buildWorkbook([
-      { name: STATEMENT_SHEET_NAME, rows: sheet.rows, fitText: true },
+      {
+        name: STATEMENT_SHEET_NAME,
+        rows: sheet.rows,
+        fitText: true,
+        rightToLeft,
+      },
       ...(sheet.other.length > 0
         ? [
             {
@@ -268,6 +276,7 @@ export async function buildStatementZip(
                 i > 0 ? [[], ...table.rows] : table.rows,
               ),
               fitText: true,
+              rightToLeft: mostFromRight(sheet.other),
             },
           ]
         : []),
@@ -298,7 +307,13 @@ export async function buildTablesZip(
     zip.file(COMBINED_ZIP_FILES.csv, CSV_BOM + toCsv(rows));
     zip.file(
       "tables.xlsx",
-      await buildWorkbook([{ name: COMBINED_SHEET_NAME, rows }]),
+      await buildWorkbook([
+        {
+          name: COMBINED_SHEET_NAME,
+          rows,
+          rightToLeft: mostFromRight(tables),
+        },
+      ]),
     );
   } else {
     tables.forEach((table, i) =>
@@ -310,6 +325,7 @@ export async function buildTablesZip(
         tables.map((table, i) => ({
           name: `Table ${i + 1} (p${table.pageNumber})`,
           rows: table.rows,
+          rightToLeft: table.rightToLeft === true,
         })),
       ),
     );
@@ -393,7 +409,7 @@ export async function runTableExtract(
     // A statement is a table, also when the finder saw none in it.
     const tableCount = Math.max(tables.length, statement ? 1 : 0);
     const output = await (statement
-      ? buildStatementZip(statement)
+      ? buildStatementZip(statement, mostFromRight(tables))
       : buildTablesZip(tables, options));
     const maxOutput = deps.limits?.maxOutputBytes;
     if (maxOutput !== undefined && output.byteLength > maxOutput) {

@@ -145,6 +145,10 @@ import {
   howToSchema,
   toolApplicationSchema,
 } from "@/lib/structured-data";
+import {
+  SHEET_NATIVE_DIGIT_EXAMPLES,
+  SHEET_NATIVE_DIGIT_RULE,
+} from "@/lib/jobs/sheet-number-examples";
 import { getRunnerKind, supportedToolSlugs } from "@/lib/pdf/registry";
 import { imagesToPdf } from "@/lib/pdf/image-to-pdf";
 import {
@@ -4005,7 +4009,7 @@ describe("PDF to Word: the table sentences hold of the engine", () => {
     "Words keep their bold, italics, size and colour where our reader matches them, and a table whose cells each fit on one line, with a column of figures or at least three rows and three columns of short entries, comes through as a Word table, with smaller letters if it is too wide for the Word page.",
     "A table comes through as a Word table when each of its cells fits on one line and it has either at least three rows and a column of figures such as amounts, quantities or dates, or at least three rows and three columns of short entries of up to three words each, such as a staff list of names, cities and roles, whose last column may also hold a short description of up to twelve words: each value stays in the column it sits under, an empty cell stays empty, and the words keep their formatting.",
     "Where one heading spans two columns, the values under it can share a cell, separated by a tab.",
-    "The table gets thin grey borders and no shading.",
+    "The table gets thin grey borders, and no shading except behind words that could not be read on white paper without it.",
     "A table we are less sure of comes through one row per paragraph with its cells separated by tabs instead: one with no column of figures that has fewer than three rows or three columns, an entry of more than three words (twelve in its last column, for a language written with capital letters), a figure in its first row when it has only three rows, a gap in its first column or a first column of list numbers or bullets, one with a column of sentences beside it, one whose heading does not sit over its values, one of more than 63 columns (Word's limit) or more than 10,000 cells, the tables of a page past its first 20,000 cells (empty ones counted), and every table of a document that would otherwise be too large to deliver, which the note beside the download then says.",
     // Plainer since the 2026-11-29 review (pdf-to-word#2 nit); the line
     // above shipped until then and is kept, still honest.
@@ -4322,7 +4326,7 @@ describe("PDF to Word: the sentences about places", () => {
     "The lines of one paragraph are joined in 1.5 and double line spacing too.",
     "Text in such spacing that is all in capitals, or whose lines are numbered in the margin, as in some court papers, can still come out in pieces.",
     "An indent, a wider space or a short last line tells our reader where a paragraph ends; where a page shows none of these, two paragraphs can come out as one.",
-    "Paragraphs start at the left margin instead on a page whose text was recognised by OCR, on a page where our reader cannot match most of the words, such as one of turned text, on a page of another size than the first, in a PDF whose first page is landscape or larger than Word allows, and in Arabic or Hebrew.",
+    "Paragraphs start at the side the text starts from instead on a page whose text was recognised by OCR, on a page where our reader cannot match most of the words, such as one of turned text, on a page of another size than the first, in a PDF whose first page is landscape or larger than Word allows, and in Arabic, Hebrew, Persian or Urdu.",
   ];
   const denies = (t: string) =>
     Object.values(DENIES_PLACES).some((re) => re.test(t));
@@ -4688,17 +4692,17 @@ describe("PDF to Word: tables with drawn borders", () => {
     "A table whose cells have drawn borders on all sides comes through as a Word table with its merged cells, line colours, column widths and cell colours.",
     "A page or chart drawn like such a grid can come through as one too.",
     "Apart from the borders of a table that has them on all sides of its cells, drawings made of lines and shapes are not carried across.",
-    "Apart from the lines and cell colours of a table with drawn borders, drawings made of lines and shapes elsewhere on the page, and shading, are not carried over.",
+    "Apart from the lines and cell colours of a table with drawn borders, drawings made of lines and shapes elsewhere on the page are not carried over, and shading only behind words that could not be read on white paper without it.",
     "So does a table whose cells have drawn borders on all sides, with those borders and the colours of its cells.",
-    "Link targets stay behind, and so do shading and drawings made of lines and shapes that are no part of such a table.",
+    "Link targets stay behind, and so do shading and drawings made of lines and shapes that are no part of such a table, but a colour behind words that could not be read on white paper without it, such as white words on a dark band, comes with them.",
     "Its lines come through as single lines, dashed and double ones too, and a cell with more than one colour behind it gets none.",
     "One that goes on over a page comes through as one table per page.",
     "Two that stand side by side come one under the other.",
     "Pictures in its cells follow the table, and a table inside a cell comes through as text in that cell.",
     "In a document that would otherwise be too large to deliver, its lines become thin and grey first, and then it is treated like the other tables below.",
-    "The rules below are for the other tables, which are found by where their words stand: those with lines in one direction only or none, those whose lines are too pale to see on white paper, those of one row or one column, a grid with hardly anything written in it or with bars or drawings across its cells, and a table on a scan, whose lines are part of the picture.",
-    "The table gets thin grey borders and no shading.",
-    "A table whose cells have drawn borders on all sides comes through as a Word table with its lines and cell colours; other drawn lines, other shading and columns side by side are not recreated.",
+    "The rules below are for the other tables, which are found by where their words stand: those with lines in one direction only or none, those whose lines are too pale to see on white paper, unless they part dark cells with white words in them, those of one row or one column, a grid with hardly anything written in it or with bars or drawings across its cells, and a table on a scan, whose lines are part of the picture.",
+    "The table gets thin grey borders, and no shading except behind words that could not be read on white paper without it.",
+    "A table whose cells have drawn borders on all sides comes through as a Word table with its lines and cell colours; other drawn lines, most other shading and columns side by side are not recreated.",
   ];
   const hit = (shapes: Record<string, RegExp>, t: string) =>
     Object.values(shapes).some((re) => re.test(t));
@@ -4908,6 +4912,76 @@ describe("PDF to Word: tables with drawn borders", () => {
       tablesIn(await blocksOf(await page(`${dots.join("\n")}\n0 g\n${grid}`))),
     ).toHaveLength(1);
   }, 120_000);
+});
+
+/**
+ * Since later on 2026-12-27 a word in a colour that cannot be seen on white
+ * paper brings what it stood on, or is written in a colour that is seen
+ * (`docx-shades.ts`). Until then every surface said that shading stays behind,
+ * with a table's cells as its one exception: kept below, DENIALS now.
+ */
+describe("PDF to Word: the colour behind words that white paper would hide", () => {
+  const DENIES: Record<string, RegExp> = {
+    "shading stays behind, but for a table's":
+      /^(?!.*\bwhite paper\b).*\bso do shading\b/i,
+    "no table found by its words has any": /\band no shading(?! except\b)/i,
+    "shading is not carried": /\band shading, are not carried over\b/i,
+    "no other shading": /\bdrawn lines, other shading\b/i,
+  };
+  const CLAIMS = /\bwords that could not be read on white paper without it\b/i;
+  const SHIPPED = [
+    "Link targets stay behind, and so do shading and drawings made of lines and shapes that are no part of such a table.",
+    "The table gets thin grey borders and no shading.",
+    "Apart from the lines and cell colours of a table with drawn borders, drawings made of lines and shapes elsewhere on the page, and shading, are not carried over.",
+    "A table whose cells have drawn borders on all sides comes through as a Word table with its lines and cell colours; other drawn lines, other shading and columns side by side are not recreated.",
+  ];
+  const HONEST = [
+    "Link targets stay behind, and so do shading and drawings made of lines and shapes that are no part of such a table, but a colour behind words that could not be read on white paper without it, such as white words on a dark band, comes with them.",
+    "Where such words have no one colour behind them, as on a photo or a gradient, or stand on a page that is dark all over, they are written in a colour that can be read, and so are words that are white on white in the PDF.",
+    "The table gets thin grey borders, and no shading except behind words that could not be read on white paper without it.",
+    "Apart from the lines and cell colours of a table with drawn borders, drawings made of lines and shapes elsewhere on the page are not carried over, and shading only behind words that could not be read on white paper without it.",
+  ];
+  const denies = (t: string) => Object.values(DENIES).some((re) => re.test(t));
+
+  it("both ways: every shape catches a sentence, every sentence is caught, and the honest ones pass", () => {
+    for (const [name, re] of Object.entries(DENIES))
+      expect(
+        SHIPPED.some((c) => re.test(c)),
+        `${name} catches nothing`,
+      ).toBe(true);
+    expect(SHIPPED.filter((c) => !denies(c))).toEqual([]);
+    expect(HONEST.filter(denies)).toEqual([]);
+    expect(SHIPPED.filter((c) => CLAIMS.test(c))).toEqual([]);
+  });
+
+  it("the page says it exactly when the engine does it", async () => {
+    const { drawnPdf, words } = await import("@/tests/drawn-page");
+    const { unseenWords, wordsOnGrounds } = await import("@/tests/docx-unseen");
+    const run = await runPdfOfficeExport(
+      PDF_TO_WORD_TOOL,
+      await drawnPdf({
+        content: `0 .2 .4 rg 60 600 480 60 re f 1 g ${words(72, 620, "White words on a dark band")} ${words(72, 500, "White on white")}`,
+      }),
+      { extractFlow: flowStandIn, scanPages: scanPdfPages },
+    );
+    if (!run.ok) throw new Error(run.message);
+    const file = await readDocxStructure(run.output);
+    const holds =
+      unseenWords(file).length === 0 &&
+      wordsOnGrounds(file).some((w) => w.ground === "003366");
+    const sentences: string[] = [];
+    for (const container of await containersFor(PDF_TO_WORD_TOOL))
+      for (const { sentence } of attributedTo(container, PDF_TO_WORD_TOOL))
+        sentences.push(sentence);
+    expect(sentences.length).toBeGreaterThan(50);
+    expect(sentences.some((s) => CLAIMS.test(s))).toBe(holds);
+    expect(sentences.some(denies)).toBe(!holds);
+    for (const honest of HONEST)
+      expect(
+        sentences.some((s) => s.includes(honest)),
+        `not served: ${honest}`,
+      ).toBe(true);
+  }, 60_000);
 });
 
 /**
@@ -6637,5 +6711,261 @@ describe("Translate PDF: the retired ZIP-only sentences stay retired", () => {
     // sentences; fewer means the corpus or the attribution went blind.
     expect(seen, "corpus collapsed").toBeGreaterThanOrEqual(60);
     expect(offenders).toEqual([]);
+  });
+});
+
+/**
+ * 2026-12-27 (heartbeat `docxRightToLeft`): Arabic, Hebrew, Persian and Urdu
+ * come through in reading order. Until then every word and line of them came
+ * out back to front, and no surface said so: the page named Arabic and Hebrew
+ * only for where their paragraphs start. So there is no old denial to catch;
+ * what is held is that the claim is made exactly while the engine keeps it, on
+ * poppler's own recordings, and that the limit beside it is real.
+ */
+describe("PDF to Word: text that reads from the right", () => {
+  const CLAIM =
+    "Arabic, Hebrew, Persian and Urdu text comes through in reading order, from right to left.";
+  const LIMITS = [
+    "In some fonts a few letters of a word can change places, most often lam and alef in Arabic, and in text with vowel signs a sign often stands on the wrong letter or a word comes out in two parts.",
+    "On a line that mixes these languages with English or numbers, a part can stand in the wrong place.",
+  ];
+  /** What a rewrite would reach for, each false of the engine. */
+  const OVERCLAIMS: Record<string, [RegExp, string]> = {
+    "every letter": [
+      /\b(?:every|each|all) (?:letters?|words?|signs?)\b[^.;]{0,60}\b(?:Arabic|Hebrew|Persian|Urdu)\b|\b(?:Arabic|Hebrew|Persian|Urdu)\b[^.;]{0,60}\b(?:every|each|all) (?:letters?|words?|signs?)\b/i,
+      "Arabic comes through with every letter in its place.",
+    ],
+    "exactly as in the PDF": [
+      /\b(?:Arabic|Hebrew|Persian|Urdu)\b[^.;]{0,80}\b(?:exactly|perfectly|as in the PDF)\b/i,
+      "Urdu text looks exactly as in the PDF.",
+    ],
+  };
+
+  async function served(): Promise<string[]> {
+    const out: string[] = [];
+    for (const container of await containersFor(PDF_TO_WORD_TOOL))
+      for (const { sentence } of attributedTo(container, PDF_TO_WORD_TOOL))
+        out.push(sentence);
+    return out;
+  }
+  /**
+   * The typed neighbours of a language's recordings ("first second"), and how
+   * many of them follow each other in what the reader gives. It is the ORDER
+   * the page promises; a word with a letter out of place is the limit's.
+   */
+  async function neighbours(language: string) {
+    const { rightToLeftPages } = await import("@/tests/right-to-left-pages");
+    const { flowInReadingOrder } =
+      await import("../workers/pdf-text/reading-flow");
+    const { flowText } = await import("../workers/pdf-text/flow");
+    const { parseBboxFlow } = await import("../workers/pdf-text/parse");
+    const pairs = (text: string) => {
+      const words = text.trim().split(/\s+/u);
+      return words
+        .slice(1)
+        .map((word, k) => [words[k]!, word])
+        .filter((two) => two.every((w) => /[\u0590-\u08ff]{2}/u.test(w)))
+        .map((two) => two.join(" "));
+    };
+    const count = { typed: 0, now: 0, asDrawn: 0 };
+    for (const page of rightToLeftPages()) {
+      if (page.language !== language) continue;
+      const layout = parseBboxFlow(page.xhtml);
+      const given = (flow: {
+        pages: readonly { paragraphs: readonly (readonly string[])[] }[];
+      }) =>
+        new Set(
+          pairs(flow.pages.flatMap((p) => p.paragraphs.flat()).join(" ")),
+        );
+      const now = given(await flowInReadingOrder(layout));
+      const asDrawn = given(flowText(layout));
+      for (const pair of page.typed.flatMap(pairs)) {
+        count.typed += 1;
+        if (now.has(pair)) count.now += 1;
+        if (asDrawn.has(pair)) count.asDrawn += 1;
+      }
+    }
+    return count;
+  }
+
+  it("the page claims it for the four languages while the engine reads them so", async () => {
+    for (const [language, code] of [
+      ["Arabic", "ar"],
+      ["Hebrew", "he"],
+      ["Persian", "fa"],
+      ["Urdu", "ur"],
+    ] as const) {
+      const { typed, now, asDrawn } = await neighbours(code);
+      expect(typed, language).toBeGreaterThan(50);
+      expect(now / typed, language).toBeGreaterThan(0.85);
+      // Health: read as drawn, as until 2026-12-27, none is in order.
+      expect(asDrawn, language).toBe(0);
+      expect(CLAIM).toContain(language);
+    }
+    const sentences = await served();
+    expect(sentences.length).toBeGreaterThan(50);
+    for (const sentence of [CLAIM, ...LIMITS])
+      expect(
+        sentences.some((s) => s.includes(sentence)),
+        `not served: ${sentence}`,
+      ).toBe(true);
+  });
+
+  it("the limit beside it is real: a lam and an alef can change places", async () => {
+    const { flowInReadingOrder } =
+      await import("../workers/pdf-text/reading-flow");
+    const { rightToLeftPages } = await import("@/tests/right-to-left-pages");
+    const { parseBboxFlow } = await import("../workers/pdf-text/parse");
+    const wrong: string[] = [];
+    for (const page of rightToLeftPages()) {
+      const words = new Set(page.typed.join(" ").split(/\s+/u));
+      const { pages } = await flowInReadingOrder(parseBboxFlow(page.xhtml));
+      for (const word of pages
+        .flatMap((p) => p.paragraphs.flat())
+        .join(" ")
+        .split(/\s+/u))
+        if (/\p{Script=Arabic}{3}/u.test(word) && !words.has(word))
+          wrong.push(word);
+    }
+    expect(wrong.length).toBeGreaterThan(0);
+  });
+
+  it("so are its other parts: a word in two, and a date on the wrong side of Arabic in an English line", async () => {
+    const { flowInReadingOrder } =
+      await import("../workers/pdf-text/reading-flow");
+    const { rightToLeftPages } = await import("@/tests/right-to-left-pages");
+    const { bboxPages, drawnWord } = await import("@/tests/bbox-page");
+    const { parseBboxFlow } = await import("../workers/pdf-text/parse");
+    const textOf = async (xhtml: string) =>
+      (await flowInReadingOrder(parseBboxFlow(xhtml))).pages
+        .flatMap((p) => p.paragraphs.flat())
+        .join(" ");
+    // Typed with vowel signs, and not in the text whole.
+    const lost: string[] = [];
+    for (const page of rightToLeftPages()) {
+      const words = new Set((await textOf(page.xhtml)).split(/\s+/u));
+      for (const word of page.typed.join(" ").split(/\s+/u))
+        if (/[\u05b0-\u05c2\u064b-\u0652]/u.test(word) && !words.has(word))
+          lost.push(word);
+    }
+    expect(lost.length).toBeGreaterThan(0);
+    // "Signed <date>: 15/01/2027 here", as a page shows it.
+    const label = "\u0627\u0644\u062a\u0627\u0631\u064a\u062e:";
+    const line = await textOf(
+      bboxPages([
+        [[72, "The tenant agrees to it"]],
+        [
+          [72, "Signed"],
+          [120, "15/01/2027"],
+          [190, drawnWord(label)],
+          [240, "here"],
+        ],
+      ]),
+    );
+    expect(line).toContain("Signed 15/01/2027");
+  });
+
+  it("nothing promises more, and each shape catches what it is for", async () => {
+    const sentences = await served();
+    for (const [name, [shape, example]] of Object.entries(OVERCLAIMS)) {
+      expect(shape.test(example), name).toBe(true);
+      for (const honest of [CLAIM, ...LIMITS])
+        expect(shape.test(honest), name).toBe(false);
+      expect(
+        sentences.filter((s) => shape.test(s)),
+        name,
+      ).toEqual([]);
+    }
+  });
+});
+
+/**
+ * 2026-12-27 (heartbeats `excelRightToLeft`, `tablesRightToLeft`): the two
+ * tools that read tables take such a page from the right. Until then its last
+ * column came first and no surface said so, so there is no old denial to
+ * catch: each sentence is held to what the engine makes of poppler's own
+ * recordings.
+ */
+describe("PDF to Excel and Extract Tables: pages that read from the right", () => {
+  const LIMITS = [
+    "In some fonts a few letters of a word can change places, most often lam and alef in Arabic, and in text with vowel signs a sign often stands on the wrong letter or a word comes out in two parts.",
+    "On a line that mixes these languages with English or numbers, a part can stand in the wrong place.",
+  ];
+  const CLAIMS = {
+    "pdf-to-excel":
+      "On a page in Arabic, Hebrew, Persian or Urdu, the rightmost column comes first and the sheet opens from the right.",
+    "extract-tables":
+      "A table in Arabic, Hebrew, Persian or Urdu starts with its rightmost column, in the CSV and in the workbook, whose sheet opens from the right.",
+  } as const;
+  const DIGITS = `${SHEET_NATIVE_DIGIT_RULE}.`;
+  /** Each recording's first and last heading. */
+  const HEADINGS: Record<string, readonly [string, string]> = {
+    "chrome-arabic-invoice": ["رقم", "الإجمالي"],
+    "chrome-hebrew-invoice": ["מס'", 'סה"כ'],
+    "chrome-persian-invoice": ["ردیف", "جمع"],
+    "chrome-urdu-invoice": ["نمبر", "کل"],
+  };
+
+  it.each(Object.entries(CLAIMS))(
+    "%s: the page says so, with the limit and the digits",
+    async (slug, claim) => {
+      const served: string[] = [];
+      for (const container of await containersFor(slug))
+        for (const { sentence } of attributedTo(container, slug))
+          served.push(sentence);
+      expect(served.length).toBeGreaterThan(20);
+      for (const sentence of [claim, ...LIMITS, DIGITS])
+        expect(
+          served.some((s) => s.includes(sentence)),
+          `not served: ${sentence}`,
+        ).toBe(true);
+    },
+  );
+
+  it("the engine does so for each language named", async () => {
+    const { rightToLeftPages } = await import("@/tests/right-to-left-pages");
+    const { recordedSheets, recordedTables } =
+      await import("@/tests/left-to-right-table-pins");
+    const { parseCsv } = await import("@/lib/workers/table-extract-preview");
+    const { readXlsxSheet } = await import("@/lib/workers/ooxml/sheet-read");
+    const pages = rightToLeftPages().filter((page) => page.name in HEADINGS);
+    expect(new Set(pages.map((page) => page.language)).size).toBe(4);
+    for (const { name, xhtml, layout } of pages) {
+      const [first, last] = HEADINGS[name]!;
+      const isHeading = (row: readonly string[]) =>
+        row[0] === first && row.at(-1) === last;
+      const tables = await recordedTables(xhtml);
+      expect(
+        parseCsv(tables.parts!["table-1.csv"]!).some(isHeading),
+        name,
+      ).toBe(true);
+      const sheets = await recordedSheets({ layout, bbox: xhtml });
+      if (!sheets.run.ok) throw new Error(sheets.run.kind);
+      const { rows } = await readXlsxSheet(sheets.run.output);
+      expect(
+        rows.some((row) => isHeading(row.cells.map((c) => c.value))),
+        name,
+      ).toBe(true);
+      for (const xml of [
+        tables.parts!["tables.xlsx/xl/worksheets/sheet1.xml"]!,
+        sheets.parts!["xl/worksheets/sheet1.xml"]!,
+      ])
+        expect(xml, name).toContain('rightToLeft="1"');
+    }
+  });
+
+  it("the digits' sentence is the writer's: its examples are numbers, a date is not", async () => {
+    const { parseSheetNumber } =
+      await import("@/lib/workers/ooxml/sheet-cells");
+    expect(
+      SHEET_NATIVE_DIGIT_EXAMPLES.map((text) => parseSheetNumber(text)?.value),
+    ).toEqual(["1500", "980.75"]);
+    for (const text of SHEET_NATIVE_DIGIT_EXAMPLES) {
+      expect(SHEET_NATIVE_DIGIT_RULE).toContain(text);
+      expect(parseSheetNumber(text)!.format).toMatch(/^\[\$-[23]000000\]/);
+    }
+    expect(parseSheetNumber("٢٠٢٦-٠١-٠٥")).toBeNull();
+    // Control: the same date in other digits is one.
+    expect(parseSheetNumber("2026-01-05")).not.toBeNull();
   });
 });

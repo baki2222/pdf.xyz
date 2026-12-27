@@ -7,6 +7,7 @@ import { UNREADABLE_PDF_MESSAGE } from "./engine-errors";
 import { PDF_NESTED_TOO_DEEPLY_MESSAGE } from "./pdfjs-guard";
 import { VIEWER_MAX_TEXT_ITEMS } from "./viewer-geometry";
 import { findInItems, viewerSearchPattern } from "./viewer-search";
+import { INDIC_LINES, indicFile } from "@/tests/indic-lines";
 import printed from "@/tests/fixtures/named-letters/lines.json";
 import { openViewerPdf, viewerPdfjs } from "./viewer";
 import { imageHugeDimsPdf } from "@/tests/hostile/conversion-out.fixtures";
@@ -76,6 +77,25 @@ describe("openViewerPdf reads what the viewer shows", () => {
       expect(words.length).toBeGreaterThan(30);
       expect(words.filter((word) => found(word) === 0)).toEqual([]);
       expect(found("মূর্তি")).toBe(0);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it("Bengali from Writer: every word is found, and two with the space between them", async () => {
+    // Until 2026-12-27 "ও" and "রুটি" were one word, and "ছ" had no letter.
+    const doc = await openViewerPdf(indicFile("writer-bengali"));
+    try {
+      const { items } = await doc.text(0);
+      const found = (word: string) =>
+        findInItems(items, viewerSearchPattern(word, { matchCase: true })!)
+          .length;
+      const words = INDIC_LINES["writer-bengali"].join(" ").split(" ");
+      expect(words.length).toBeGreaterThan(200);
+      expect(words.filter((word) => found(word) === 0)).toEqual([]);
+      expect(found("তুলা ও রুটি")).toBe(4);
+      expect(found("গাছগুলো")).toBe(3);
+      expect(found("ওরুটি")).toBe(0);
     } finally {
       await doc.destroy();
     }

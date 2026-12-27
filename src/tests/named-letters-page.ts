@@ -42,13 +42,15 @@ export async function pageOf(
     ),
   );
   const Font = {
-    F: {
-      Type: "Font",
-      Subtype: "Type1",
-      BaseFont: "Helvetica",
-      Encoding: "WinAnsiEncoding",
-      ToUnicode,
-    },
+    F: context.register(
+      context.obj({
+        Type: "Font",
+        Subtype: "Type1",
+        BaseFont: "Helvetica",
+        Encoding: "WinAnsiEncoding",
+        ToUnicode,
+      }),
+    ),
   };
   const named = context.obj({});
   named.set(PDFName.of("ActualText"), PDFHexString.fromText("ল্য"));

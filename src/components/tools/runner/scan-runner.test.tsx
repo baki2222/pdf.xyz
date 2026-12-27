@@ -207,8 +207,11 @@ describe("Scan to PDF · Cancel while the PDF is being saved", () => {
     expect(screen.queryByText("Scan saved as PDF")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(currentActivity().state).toBe("idle");
-    expect(document.activeElement).toBe(
-      screen.getByRole("button", { name: SCAN_RUN_LABEL }),
+    // The focus moves in an effect, after the words have gone.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: SCAN_RUN_LABEL }),
+      ),
     );
     expect(screen.getByText("receipt.png")).toBeTruthy();
   });

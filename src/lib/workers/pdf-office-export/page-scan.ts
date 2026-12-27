@@ -131,6 +131,12 @@ import {
   type LineJoin,
   type NativeShape,
 } from "./native-shapes";
+import {
+  pageGrounds,
+  setGrounds,
+  type FilledPath,
+  type GroundSample,
+} from "./page-grounds";
 import { pageRules, type PathPaint } from "./page-rules";
 import type { PageRules } from "../pdf-text/ruled";
 import { encodePngImage } from "./png-encode";
@@ -204,6 +210,11 @@ export interface ScannedRun {
    * family by itself in Word, which `family` does not say.
    */
   narrow?: true;
+  /**
+   * PDF to Word only, on a page with words that cannot be seen on white: what
+   * is painted behind the run, in places along it (`./page-grounds`).
+   */
+  on?: readonly GroundSample[];
 }
 
 /** Page-point geometry, origin top-left of the page as displayed. */
@@ -1068,6 +1079,8 @@ interface TextElement {
    * digits, so a line struck through them passed for an underline.
    */
   lowest?: number;
+  /** PDF to Word only: where each glyph starts along the line, and its op. */
+  glyphOps?: readonly { from: number; op: number }[];
   /** As on {@link ImageElement}. */
   masked?: true;
 }
@@ -1081,6 +1094,9 @@ interface VectorElement {
   drawn?: Ink;
   /** PDF to Word's scan only: what a path of the page's own is painted in. */
   paint?: PathPaint;
+  /** ... its filled shape, or that it has none (`./page-grounds`). */
+  filled?: FilledPath;
+  strokedOnly?: true;
   /** As on {@link ImageElement}. */
   masked?: true;
 }
@@ -1372,6 +1388,7 @@ function walkPage(
     soft = 0,
     drawn?: (seen: Box) => Ink,
     paint?: PathPaint,
+    ground?: Pick<VectorElement, "filled" | "strokedOnly">,
   ) => {
     if (inMaskAt(op)) return;
     const clipped = box ? intersect(box, st.clip) : st.clip;
@@ -1385,7 +1402,7 @@ function walkPage(
       box: clipped,
       ink,
       ...(expandMerged
-        ? paint && { paint }
+        ? { ...(paint ? { paint } : {}), ...ground }
         : {
             drawn: {
               ...(drawn?.(ink) ?? pictureInk(ink, null)),
@@ -1402,6 +1419,29 @@ function walkPage(
     const pool = poolOf(page, id);
     const shading = pool.has(id) ? pool.get(id) : null;
     return !Array.isArray(shading) || shading[0] !== "RadialAxial";
+  };
+  /** What a path fills, for the words painted over it later. */
+  const filledPath = (
+    paintOp: number,
+    path: unknown,
+  ): Pick<VectorElement, "filled" | "strokedOnly"> => {
+    if (paintOp === OPS.stroke || paintOp === OPS.closeStroke)
+      return { strokedOnly: true };
+    const data = path as ArrayLike<number> | null | undefined;
+    if (typeof data?.length !== "number") return {};
+    const { clipShapes } = st;
+    return {
+      filled: {
+        data,
+        ctm: st.ctm,
+        evenOdd: [OPS.eoFill, OPS.eoFillStroke, OPS.closeEOFillStroke].includes(
+          paintOp,
+        ),
+        color: st.normalBlend && !st.groupMixes ? st.fill : null,
+        alpha: st.own.fill * st.own.group,
+        clips: () => clipShapesOf(clipShapes),
+      },
+    };
   };
   const drawnPath = (op: number, paintOp: number, path: unknown) => {
     const data = path as ArrayLike<number> | null | undefined;
@@ -1900,6 +1940,9 @@ function walkPage(
                     : {}),
                 }
               : undefined,
+            expandMerged
+              ? filledPath(paintOp, (args[1] as unknown[] | undefined)?.[0])
+              : undefined,
           );
         }
         if (pendingClip) {
@@ -2046,6 +2089,7 @@ function walkPage(
               ),
             }
           : {}),
+        ...(expandMerged ? { glyphOps: glyphOpsOf(line) } : {}),
       });
     }
     line = null;
@@ -2061,6 +2105,17 @@ function walkPage(
   if (!expandMerged) markListLines(elements, pageBox[3]);
   elements.sort((a, b) => a.op - b.op);
   return expandMerged ? elements : drawingUnderWords(elements);
+}
+
+/** A line's glyphs from its first visible one on, where its runs start. */
+function glyphOpsOf(line: LineBuild): { from: number; op: number }[] {
+  const first = line.glyphs.find(({ g }) => !blank(g))!.g;
+  const out: { from: number; op: number }[] = [];
+  for (const { g } of line.glyphs) {
+    const from = (g.ox - first.ox) * line.dx + (g.oy - first.oy) * line.dy;
+    if (out.at(-1)?.op !== g.op) out.push({ from, op: g.op });
+  }
+  return out;
 }
 
 function paintedRight(line: LineBuild): { op: number; right: number }[] {
@@ -3260,8 +3315,18 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
         links,
         masks,
       );
+      const grounds = bestEffort ? pageGrounds(elements) : undefined;
+      if (grounds) setGrounds(elements, grounds, pageBox);
       const rules = bestEffort
-        ? pageRules(ol, pdfjs.OPS, elements, base, frames?.[n - 1], pageBox)
+        ? pageRules(
+            ol,
+            pdfjs.OPS,
+            elements,
+            base,
+            frames?.[n - 1],
+            pageBox,
+            grounds,
+          )
         : undefined;
       const scale = Math.min(
         LAYER_DPI / 72,

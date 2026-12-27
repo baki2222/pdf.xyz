@@ -349,7 +349,8 @@ function windingAt(shape: ClipShape, x: number, y: number): number {
   return w;
 }
 
-function inside(shape: ClipShape, x: number, y: number): boolean {
+/** Is this place inside `shape`? */
+export function insideShape(shape: ClipShape, x: number, y: number): boolean {
   const w = windingAt(shape, x, y);
   return shape.evenOdd ? (w & 1) === 1 : w !== 0;
 }
@@ -395,8 +396,8 @@ export function containsRect(
     [x1, y1],
     [x0, y1],
   ];
-  if (!corners.every(([x, y]) => inside(shape, x, y))) return false;
-  if (!inside(shape, (x0 + x1) / 2, (y0 + y1) / 2)) return false;
+  if (!corners.every(([x, y]) => insideShape(shape, x, y))) return false;
+  if (!insideShape(shape, (x0 + x1) / 2, (y0 + y1) / 2)) return false;
   for (const p of shape.polys) {
     const n = p.length / 2;
     for (let k = 0; k < n; k++) {

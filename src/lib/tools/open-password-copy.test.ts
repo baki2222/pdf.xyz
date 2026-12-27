@@ -17,10 +17,11 @@ import { jobToolOf } from "@/lib/jobs/page-job-tool";
 import { getToolBySlug, tools } from "@/lib/tools";
 import excel from "./content/pdf-to-excel";
 import powerpoint from "./content/pdf-to-powerpoint";
+import svg from "./content/pdf-to-svg";
 import tables from "./content/extract-tables";
 import word from "./content/pdf-to-word";
 
-const PAGES = [word, excel, powerpoint, tables];
+const PAGES = [word, excel, powerpoint, tables, svg];
 
 /** A page's source as one line, so a wrapped sentence still matches. */
 const source = (route: string) =>

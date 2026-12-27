@@ -13,7 +13,8 @@
  * and labels of the boxes a signature request adds, the title, author,
  * subject and keywords the uploaded PDF carried, a book's title, author,
  * subject and contents, and the title of a translated PDF, which is the
- * uploaded file's name. Each has its own typed field below. Coming back,
+ * uploaded file's name. PDF to SVG names its files after the upload too, and
+ * is told the pages as they were typed. Each has its own typed field below. Coming back,
  * {@link Refused} is a sentence an engine wrote for the visitor.
  *
  * The parent treats every line as untrusted: a child that is misbehaving is
@@ -23,6 +24,7 @@ import type { JoinBook } from "../epub/engine";
 import type { CarriedDocInfo } from "../pdf-archive/docinfo";
 import type { PdfAExpectedId } from "../pdf-archive/pdfa-markers";
 import type { PdfOfficeExportTool } from "../pdf-office-export/engine";
+import type { PdfToSvgRequest } from "../pdf-to-svg/engine";
 import type { PlacedField } from "../request-signatures/engine";
 import type { TranslationStamp } from "../translate/pdf-render";
 import type { Preload } from "./limits";
@@ -52,6 +54,8 @@ export type IsolatedRequest =
       args: { tool: PdfOfficeExportTool; sheetPerPage: boolean };
     }
   | { task: "table-extract"; args: { combine: boolean; statement: boolean } }
+  /** The pages as they were typed, and what the files are called. */
+  | { task: "pdf-to-svg"; args: PdfToSvgRequest }
   /** OCR's Redo pre-pass (`../strip-invisible-text`). */
   | { task: "strip-invisible-text"; args: Record<string, never> }
   /** Input 0 is Tesseract's page of words, input 1 a JPG or PNG. */

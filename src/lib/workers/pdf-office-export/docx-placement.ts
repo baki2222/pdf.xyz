@@ -254,9 +254,10 @@ export function isTurned(cells: readonly (readonly FlowPiece[])[]): boolean {
   let high = 0;
   let wide = 0;
   for (const pieces of cells)
-    for (const { text, box } of pieces) {
+    for (const { text, box, drawn } of pieces) {
       if ([...text.trim()].length < TURNED_LETTERS) continue;
-      high += box[3] - box[1];
+      // A word put in reading order stands upright, however tall.
+      if (!drawn) high += box[3] - box[1];
       wide += box[2] - box[0];
     }
   return high > TURNED * wide;
@@ -766,6 +767,8 @@ export interface ToPlace {
   styles: readonly (readonly (DocxRunStyle | null)[])[] | undefined;
   /** A row of a Word table: it has its own layout. */
   inTable: boolean;
+  /** It starts at the right (`./docx-direction`): its place is not measured. */
+  fromRight?: boolean;
 }
 
 interface Measured extends ToPlace {
@@ -1402,9 +1405,15 @@ export interface MeasuredPage {
   boxAt: (x0: number, x1: number, width: number) => Across;
   /**
    * Where a table whose first text is at `x` starts, twips, when it may be
-   * `room` points wide ({@link tableRoom}).
+   * `room` points wide ({@link tableRoom}). With a `mirror`, `x` and the
+   * answer are counted from the right (`../pdf-text/reading-side`).
    */
-  tableAt: (x: number, columns: readonly number[], room: number) => number;
+  tableAt: (
+    x: number,
+    columns: readonly number[],
+    room: number,
+    mirror?: number | null,
+  ) => number;
   /**
    * The same for a table drawn from `x0` to `x1`, whose cells have `white`
    * twips beside their text. It stands where it is drawn, in the margins of
@@ -1415,6 +1424,7 @@ export interface MeasuredPage {
     x1: number,
     columns: readonly number[],
     white: number,
+    mirror?: number | null,
   ) => number;
 }
 
@@ -1479,6 +1489,11 @@ export function measurePage(
   const columns = [...new Set(frames)].filter((f) => f.column);
   const frameOf = (x0: number, x1: number) =>
     columns.find((c) => x0 >= c.left - 2 && x1 <= c.right + 2) ?? frame;
+  /** How far `x0` is from the side of its frame that x is counted from. */
+  const fromEdge = (x0: number, x1: number, mirror: number | null) =>
+    mirror === null
+      ? x0 - frameOf(x0, x1).left
+      : frameOf(mirror - x1, mirror - x0).right - (mirror - x0);
   return {
     paragraphs,
     frame,
@@ -1487,6 +1502,7 @@ export function measurePage(
         p.inTable ||
         p.turned ||
         p.lines.some((l) => l.length === 0) ||
+        p.fromRight ||
         p.cells.some((c) => RTL.test(c))
       )
         return {};
@@ -1509,15 +1525,16 @@ export function measurePage(
       if (right <= AT_FRAME && left > 36) return across({ align: "right" });
       return across({ left: left < 2 ? 0 : Math.min(left, room) });
     },
-    tableAt: (x, widths, room) => {
+    tableAt: (x, widths, room, mirror = null) => {
       const total = widths.reduce((s, w) => s + w, 0);
       const spare = Math.floor(room * TWIPS) - total;
-      return Math.max(0, Math.min(twips(x - frameOf(x, x).left), spare));
+      return Math.max(0, Math.min(twips(fromEdge(x, x, mirror)), spare));
     },
-    drawnAt: (x0, x1, widths, white) => {
+    drawnAt: (x0, x1, widths, white, mirror = null) => {
       const total = widths.reduce((s, w) => s + w, 0);
-      const at = twips(x0 - frameOf(x0, x1).left) + white;
-      const least = twips(MIN_MARGIN) - twips(margins.left) + white;
+      const at = twips(fromEdge(x0, x1, mirror)) + white;
+      const margin = mirror === null ? margins.left : margins.right;
+      const least = twips(MIN_MARGIN) - twips(margin) + white;
       const most = least + twips(width) - 2 * twips(MIN_MARGIN) - total;
       return Math.max(least, Math.min(at, most));
     },

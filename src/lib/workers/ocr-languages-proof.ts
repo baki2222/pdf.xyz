@@ -663,8 +663,12 @@ export async function runOcrLanguagesProof(
 
     if (!wordCodes.has(sample.code)) {
       // Withheld from PDF to Word's OCR option, so the processor refuses it;
-      // its export is run on OCR PDF's own searchable PDF instead — the
-      // same file PDF to Word would convert — to keep the withholding honest.
+      // its export is run on OCR PDF's own searchable PDF instead, the same
+      // file PDF to Word would convert, and what came of it is PRINTED. It
+      // decides nothing. Until 2026-12-27 a language that read in order here
+      // failed this proof, so that its withholding was looked at again. That
+      // day PDF to Word began to read pages from the right in order, and what
+      // is left to do is to prove it on scans before the option offers them.
       const plain = pdf
         ? await deps.pdfToWord.process(input("pdf-to-word", pdf, {}))
         : null;
@@ -673,12 +677,8 @@ export async function runOcrLanguagesProof(
         sample,
         docx ? await deps.docxText(docx) : "",
       );
-      check(
-        !inDocx.ok,
-        `${name} pdf-to-word is still out of order (known; withheld)`,
-        inDocx.ok
-          ? "the DOCX now reads in order: offer this language to PDF to Word again"
-          : inDocx.detail,
+      log(
+        `MEASURED ${name} pdf-to-word of the searchable PDF (its OCR option withholds this language): ${inDocx.ok ? "reads in order" : `not in order: ${inDocx.detail}`}`,
       );
       return;
     }

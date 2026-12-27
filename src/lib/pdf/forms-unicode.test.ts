@@ -452,8 +452,11 @@ describe("joined letters: drawn where the shaper puts them, and no page says oth
     };
     for (const part of Object.values(copy))
       expect(sentences(part).length).toBeGreaterThan(100);
-    // One sentence is about reading other programs' files, and is true.
-    expect(sentences(copy).filter(statesLimit)).toEqual([
+    // Two sentences are about reading other programs' files, and are true.
+    // The first is on the pages of the three tools that read right-to-left
+    // text (2026-12-27); `claims-vs-capability.test.ts` holds it to recordings.
+    expect([...new Set(sentences(copy).filter(statesLimit))].sort()).toEqual([
+      "In some fonts a few letters of a word can change places, most often lam and alef in Arabic, and in text with vowel signs a sign often stands on the wrong letter or a word comes out in two parts.",
       expect.stringMatching(
         /^When a PDF does not say it, a vowel sign can come out in the wrong order/,
       ),

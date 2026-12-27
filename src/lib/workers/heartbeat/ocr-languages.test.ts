@@ -59,6 +59,9 @@ const BEAT: WorkerHeartbeat = {
     docxParagraphLayout: true,
     docxReadingOrder: true,
     docxDrawnTables: true,
+    docxRightToLeft: true,
+    excelRightToLeft: true,
+    tablesRightToLeft: true,
     isolatedReading: true,
     isolatedEditing: true,
     lettersKept: true,
@@ -79,6 +82,7 @@ const BEAT: WorkerHeartbeat = {
     protectLowPrint: true,
     htmlPrintWait: true,
     bankStatement: true,
+    pdfToSvg: true,
   },
   at: 1_700_000_000_000,
 };

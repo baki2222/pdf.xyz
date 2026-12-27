@@ -59,7 +59,7 @@ const MAX_BUFFER_CODE = "ERR_CHILD_PROCESS_STDIO_MAXBUFFER";
  * `!== 0` here would read as the qpdf defect `qpdf-exit.test.ts` hunts for.
  * For Ghostscript it is the contract: any other exit is a failed conversion.
  */
-const GHOSTSCRIPT_EXIT_OK = 0;
+export const GHOSTSCRIPT_EXIT_OK = 0;
 
 /**
  * What gs 10.00.0 prints, still exiting 0, when it could not find one page to
@@ -67,7 +67,7 @@ const GHOSTSCRIPT_EXIT_OK = 0;
  * so no check of the output can tell. Held on the real engine by
  * `pnpm worker:pdfa-proof`: if a later version rewords it, that goes red.
  */
-const NO_PAGES_PROCESSED = /No pages will be processed/;
+export const NO_PAGES_PROCESSED = /No pages will be processed/;
 
 /**
  * What qpdf `--requires-password` answers about opening a file with no

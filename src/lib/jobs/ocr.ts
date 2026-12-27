@@ -620,10 +620,12 @@ const OCR_PAGE_CHOICES = [
  * The right-to-left scripts among the OCR languages. OCR PDF reads them in
  * order — its .txt and its searchable PDF's text layer both (the layer
  * comes back from poppler wrapped in bidi marks, which a first reading
- * mistook for disorder). PDF to Word does NOT: a DOCX made from that same
+ * mistook for disorder). PDF to Word did NOT: a DOCX made from that same
  * PDF carried each word's letters reversed and one per word, e.g.
  * «م و ی ل ا م ل ا ع ل ا ب ا ب ح ر م» for «مرحبا بالعالم اليوم»
- * (in-image proof, container run 40157223722).
+ * (in-image proof, container run 40157223722). Since 2026-12-27 it reads
+ * typed pages of these scripts in order (`pdf-text/reading-side.ts`); pages
+ * that OCR read are not proven yet, so its OCR option still withholds them.
  */
 export const RTL_OCR_LANGUAGES: readonly OcrLanguage[] = [
   "ara",
@@ -638,8 +640,7 @@ export const RTL_OCR_LANGUAGES: readonly OcrLanguage[] = [
  * Arabic was offered here — the first in-image proof that read a DOCX back
  * found its words missing, so it was withdrawn, not left for a reader to
  * find. `pnpm worker:ocr-languages-proof` still runs each withdrawn sample
- * through the same export and FAILS the day its words come back in order,
- * so the withdrawal cannot outlive the defect unnoticed.
+ * through the same export and prints whether its words came back in order.
  */
 export const PDF_TO_WORD_OCR_LANGUAGE_CODES: readonly OcrLanguage[] =
   OCR_LANGUAGE_CODES.filter((code) => !RTL_OCR_LANGUAGES.includes(code));

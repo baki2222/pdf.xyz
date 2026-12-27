@@ -103,6 +103,21 @@ export interface WorkerBatchRunnerProps {
   /** A sentence of the tool's own about a finished file, on its row. */
   rowNote?: (result: WorkerBatchSuccess) => string | undefined;
   /**
+   * What the panel does in the browser with each finished job's file before
+   * it becomes a row (PowerPoint to PDF's handout). It runs on every way a
+   * job ends well: at once, waited for again, or downloaded by Retry failed.
+   * It must not reject: the job is spent, so its file is always kept.
+   */
+  finish?: (result: WorkerBatchSuccess) => Promise<WorkerBatchSuccess>;
+  /**
+   * Set where `finish` is a choice worth making twice: each finished job's
+   * own file is kept while these files are listed, and "Run again" hands it
+   * to `finish` instead of sending the file for a second job, as long as
+   * `key` (every option the job itself was given) is the same. `note` says
+   * so once the batch has ended.
+   */
+  keep?: { key: string; note: string };
+  /**
    * Each job makes several files (OCR PDF's "PDF + text"): every row's
    * files sit in a folder of "Download all" named after its input, and a
    * row downloads its own as one ZIP.
@@ -195,6 +210,8 @@ export function WorkerBatchRunner({
   retry,
   resume,
   rowNote,
+  finish,
+  keep,
   bundleRows = false,
   combine,
 }: WorkerBatchRunnerProps) {
@@ -242,10 +259,22 @@ export function WorkerBatchRunner({
 
   // Where the file in flight is: one at a time, so one phase.
   const [jobPhase, setJobPhase] = useState<WorkerJobPhase | null>(null);
+  // The file in flight is past our server: the browser is at work on it.
+  const [local, setLocal] = useState(false);
   const signedVerb = SIGNED_REWRITE[slug];
   // Finished jobs whose download was refused, kept across runs of this
   // batch so "Retry failed" fetches the result instead of a new job.
   const [finished] = useState(() => new WeakMap<File, string>());
+  // Finished jobs' own files, for `keep`: Blobs, which a browser can hold
+  // outside the page's memory.
+  const [kept] = useState(
+    () =>
+      new WeakMap<
+        File,
+        { key: string; job: Omit<WorkerBatchSuccess, "output">; pdf: Blob }
+      >(),
+  );
+  const keepKey = keep?.key;
   const process = useMemo(() => {
     const one = workerProcess(
       run,
@@ -275,7 +304,25 @@ export function WorkerBatchRunner({
       signal: AbortSignal,
     ): Promise<WorkerBatchRow | NotedResult<WorkerBatchRow>> => {
       setJobPhase(null);
-      const result = await one(file, signal);
+      const had = kept.get(file);
+      let job: WorkerBatchSuccess;
+      if (had && had.key === keepKey) {
+        setLocal(true);
+        job = {
+          ...had.job,
+          output: new Uint8Array(await had.pdf.arrayBuffer()),
+        };
+      } else {
+        setLocal(false);
+        job = await one(file, signal);
+        if (keepKey !== undefined) {
+          const { output, ...rest } = job;
+          const pdf = new Blob([output as BlobPart]);
+          kept.set(file, { key: keepKey, job: rest, pdf });
+        }
+      }
+      if (finish) setLocal(true);
+      const result = finish ? await finish(job) : job;
       const row: WorkerBatchRow = {
         name: result.artifact.filename,
         blob: new Blob([result.output as BlobPart], {
@@ -294,10 +341,22 @@ export function WorkerBatchRunner({
             }
           : {}),
       };
-      const note = qpdfRowNote(slug, result) ?? rowNote?.(result);
+      const note =
+        qpdfRowNote(slug, result) ?? rowNote?.(result) ?? result.note;
       return note ? withNote(row, note) : row;
     };
-  }, [run, resume, rowNote, slug, signedVerb, finished, preflight]);
+  }, [
+    run,
+    resume,
+    rowNote,
+    finish,
+    kept,
+    keepKey,
+    slug,
+    signedVerb,
+    finished,
+    preflight,
+  ]);
 
   const runner = useBatchRunner<WorkerBatchRow>(units, process, {
     // One outcome per FILE is reported by the adapter (`report` above): a
@@ -423,8 +482,12 @@ export function WorkerBatchRunner({
       <Info className="text-accent mt-0.5 size-4 shrink-0" aria-hidden />
       <p className="text-muted text-sm leading-relaxed">
         <span className="text-fg">{tool.name}</span> runs each file in turn on
-        our secure server. {workerBatchUploadSentence()}{" "}
-        {workerBatchJobsSentence(count)}
+        our secure server.{" "}
+        {keep &&
+        accepted.length > 0 &&
+        accepted.every((file) => kept.get(file)?.key === keep.key)
+          ? ALREADY_HERE
+          : `${workerBatchUploadSentence()} ${workerBatchJobsSentence(count)}`}
       </p>
     </div>
   );
@@ -437,6 +500,15 @@ export function WorkerBatchRunner({
         rejected={rejected}
         banner={banner}
         {...(combinedDownload ? { settledSummary: combinedDownload } : {})}
+        {...(keep && finishedRows.length > 0
+          ? {
+              afterRun: (
+                <p className="text-muted text-sm leading-relaxed">
+                  {keep.note}
+                </p>
+              ),
+            }
+          : {})}
         settings={
           allSettings ? (
             <fieldset className="flex flex-col gap-4">
@@ -450,7 +522,11 @@ export function WorkerBatchRunner({
         runBlocked={blocked}
         countLabel={label}
         runLabel={(n) => `${verb} ${label(n)}`}
-        runningLabel={jobBusyLabel(jobPhase, "Working on our secure server…")}
+        runningLabel={
+          local
+            ? "Working in your browser…"
+            : jobBusyLabel(jobPhase, "Working on our secure server…")
+        }
         errorFallback={`Couldn’t ${verb.toLowerCase()} this file`}
         progressLabel={`${tool.name} batch progress`}
         footnote="Files go to our server one at a time; keep this page open until the batch ends."
@@ -499,6 +575,10 @@ export function WorkerBatchRunner({
 }
 
 const CONTROL = "min-h-11 sm:min-h-0";
+
+/** In place of what the batch uploads and costs, when it will do neither. */
+const ALREADY_HERE =
+  "These files have been through it: their results are still in this tab, so this run uploads nothing and uses no server job.";
 
 /**
  * A rate limit paused the batch: what happened, when it carries on, and

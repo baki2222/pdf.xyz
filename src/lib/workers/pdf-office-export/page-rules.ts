@@ -6,7 +6,9 @@
  * Two readers each know half of it. `@/lib/pdf/form-detect-paths` knows where
  * the page's paths are; `./page-scan` knows which of them show (layers, clips)
  * and in what paint. They read the same operators, so an operator's place in
- * the list joins the two. A line too faint to see on white paper is no line.
+ * the list joins the two. A line too faint to see on white paper is no line,
+ * but on a page with words like that it is one where it is drawn on a colour:
+ * a table with a dark heading often has white lines (since later that day).
  *
  * Comments and form fields a reader's program draws over the page are not the
  * page's own drawing, and are left out.
@@ -26,6 +28,8 @@ import type {
 } from "../pdf-text/ruled";
 import { rulesOfGrids } from "../pdf-text/ruled";
 import { mapBox } from "./media-frame";
+import type { PageGrounds } from "./page-grounds";
+import { contrast } from "./paper";
 
 /** What a path is painted in, its groups' transparency included. */
 export interface PathPaint {
@@ -52,6 +56,13 @@ const MIN_LINES_EACH_WAY = 3;
  * are given, F3F4F6, is just under it; form fields' own limit was over it.
  */
 const UNSEEN_LUM = 0.965;
+/** What a pale line is drawn on is looked at this far beside it, points. */
+const BESIDE_LINE = 0.75;
+/** ... this far from its ends, and at places in between, so many parts. */
+const NEAR_END = 4;
+const LINE_PLACES = 8;
+/** A white line between two rows of the palest tint has this much contrast. */
+const LINE_CONTRAST = 1.03;
 /** The colour of a line drawn in a gradient or a pattern. */
 const UNKNOWN_COLOR = "000000";
 
@@ -70,6 +81,7 @@ interface PageElement {
  * lines for a table or more paths than are read. `base` maps the PDF's own
  * points to the page as shown, `frame` that to poppler's, and `page` is the
  * page as shown: of what is drawn past its edge nobody sees anything.
+ * `grounds` is what is painted behind each place of it.
  */
 export function pageRules(
   ol: { fnArray: ArrayLike<number>; argsArray: ArrayLike<unknown> },
@@ -78,6 +90,7 @@ export function pageRules(
   base: readonly number[],
   frame: readonly number[] | undefined,
   page: DrawnBox,
+  grounds?: PageGrounds,
 ): PageRules | undefined {
   const {
     constructPath: path,
@@ -109,15 +122,44 @@ export function pageRules(
   const place = (x0: number, y0: number, x1: number, y1: number) =>
     mapBox(frame, mapBox(base, [x0, y0, x1, y1]));
   const shown = mapBox(frame, page);
+  /** Is a line of this colour told from what is behind it, somewhere? */
+  const isOnColour = (
+    own: DrawnBox,
+    width: number,
+    seen: string,
+    op: number,
+  ) => {
+    if (!grounds?.hasUnseenWords) return false;
+    const [x0, y0, x1, y1] = mapBox(base, own);
+    const level = x1 - x0 > y1 - y0;
+    const [from, to] = level ? [x0, x1] : [y0, y1];
+    const across = level ? (y0 + y1) / 2 : (x0 + x1) / 2;
+    const beside = (width * scale) / 2 + BESIDE_LINE;
+    // A dark heading is a small part of a line down a long table.
+    const end = Math.min(NEAR_END, (to - from) / 2);
+    const places = [from + end, to - end];
+    for (let k = 1; k < LINE_PLACES; k++)
+      places.push(from + (k / LINE_PLACES) * (to - from));
+    return places.some((at) =>
+      [across - beside, across + beside].some((by) => {
+        const { color } = level
+          ? grounds.at(at, by, op)
+          : grounds.at(by, at, op);
+        return color !== null && contrast(seen, color) >= LINE_CONTRAST;
+      }),
+    );
+  };
   const line = (
-    whole: DrawnBox,
+    own: DrawnBox,
     width: number,
     color: string | null,
     alpha: number,
     op: number,
   ) => {
     const seen = mixed(color ?? UNKNOWN_COLOR, alpha, "FFFFFF");
-    if (colourLum([seen]) >= UNSEEN_LUM) return;
+    const pale = colourLum([seen]) >= UNSEEN_LUM;
+    if (pale && !isOnColour(own, width, seen, op)) return;
+    const whole = place(...own);
     const box = [
       Math.max(whole[0], shown[0]),
       Math.max(whole[1], shown[1]),
@@ -125,7 +167,13 @@ export function pageRules(
       Math.min(whole[3], shown[3]),
     ] as const;
     if (box[0] > box[2] || box[1] > box[3]) return;
-    lines.push({ box, width: width * scale, color: seen, op });
+    lines.push({
+      box,
+      width: width * scale,
+      color: seen,
+      op,
+      ...(pale ? { pale } : {}),
+    });
   };
   /** Strokes cover nothing of what is inside them. */
   const outline = (op: number) => {
@@ -145,7 +193,12 @@ export function pageRules(
     if (!s.stroked || !straight) crooked.add(s.op!);
     else
       line(
-        place(s.x0, s.y0, s.x1, s.y1),
+        [
+          Math.min(s.x0, s.x1),
+          Math.min(s.y0, s.y1),
+          Math.max(s.x0, s.x1),
+          Math.max(s.y0, s.y1),
+        ],
         s.width,
         paint.stroke,
         paint.strokeAlpha,
@@ -178,7 +231,7 @@ export function pageRules(
       const [color, alpha] = r.filled
         ? [paint.fill, paint.fillAlpha]
         : [paint.stroke, paint.strokeAlpha];
-      line(place(x0, y0, x1, y1), width, color, alpha, r.op!);
+      line([x0, y0, x1, y1], width, color, alpha, r.op!);
       continue;
     }
     if (r.filled && paint.fillAlpha > 0) {
@@ -196,11 +249,11 @@ export function pageRules(
     }
     if (!r.stroked) continue;
     for (const edge of [
-      place(x0, y0, x1, y0),
-      place(x0, y1, x1, y1),
-      place(x0, y0, x0, y1),
-      place(x1, y0, x1, y1),
-    ])
+      [x0, y0, x1, y0],
+      [x0, y1, x1, y1],
+      [x0, y0, x0, y1],
+      [x1, y0, x1, y1],
+    ] as const)
       line(edge, r.width, paint.stroke, paint.strokeAlpha, r.op!);
   }
   const level = lines.filter(

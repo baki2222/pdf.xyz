@@ -102,6 +102,7 @@ export const TASKS: readonly Task[] = [
   { label: "Copy the text out of a PDF", slug: "pdf-to-text" },
   { label: "Save pages as pictures", slug: "pdf-to-jpg" },
   { label: "Turn a PDF into a fax TIFF", slug: "pdf-to-tiff" },
+  { label: "Get a logo out of a PDF", slug: "pdf-to-svg" },
   { label: "Turn a PDF into a web page", slug: "pdf-to-html" },
   { label: "Read a PDF on an e-reader", slug: "pdf-to-epub" },
   { label: "See if a signed PDF was changed", slug: "verify-pdf-signatures" },
@@ -116,6 +117,10 @@ export const TASKS: readonly Task[] = [
   },
   { label: "Pull data out of invoices", slug: "ai-extract" },
   { label: "Print in black and white", slug: "grayscale-pdf" },
+  {
+    label: "Print slides as a handout, 3 per page with lines",
+    slug: "powerpoint-to-pdf",
+  },
   { label: "Trim the margins", slug: "crop-pdf" },
   { label: "Highlight a PDF", slug: "annotate-pdf" },
   { label: "Delete comments from a PDF", slug: "remove-annotations" },

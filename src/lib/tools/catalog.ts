@@ -134,7 +134,7 @@ export const tools: Tool[] = [
     accept: ["PDF"],
     outputs: ["JPG", "PNG", "ZIP"],
     keywords: ["extract images", "save images", "pdf images", "get pictures"],
-    related: ["pdf-to-jpg", "pdf-to-png", "compress-pdf"],
+    related: ["pdf-to-jpg", "pdf-to-png", "pdf-to-svg", "compress-pdf"],
   },
   {
     slug: "n-up-pdf",
@@ -320,7 +320,12 @@ export const tools: Tool[] = [
     // powerpoint-to-pdf#2): Show and template files, converted like a deck.
     accept: ["PPTX", "PPT", "ODP", "PPSX", "POTX", "PPS", "POT"],
     outputs: ["PDF"],
-    keywords: ["powerpoint to pdf", "pptx to pdf", "slides to pdf", "ppt pdf"],
+    // Search words only the catalogue row needs. "powerpoint to pdf",
+    // "slides to pdf" and "ppt pdf" left on 2026-12-27: the name, the
+    // formats and the synonyms answer them in the same order, and this row
+    // is in the first load of the workspace. The handout's words are a task
+    // in `intents.ts`, which only the search loads.
+    keywords: ["pptx to pdf"],
     related: ["pdf-to-powerpoint", "word-to-pdf", "excel-to-pdf"],
   },
   {
@@ -615,7 +620,7 @@ export const tools: Tool[] = [
     accept: ["PDF"],
     outputs: ["JPG", "ZIP"],
     keywords: ["pdf to jpg", "pdf to image", "pdf to jpeg", "convert pages"],
-    related: ["jpg-to-pdf", "pdf-to-png", "extract-images"],
+    related: ["jpg-to-pdf", "pdf-to-png", "pdf-to-svg", "extract-images"],
   },
   {
     slug: "pdf-to-png",
@@ -644,7 +649,7 @@ export const tools: Tool[] = [
     accept: ["PDF"],
     outputs: ["PNG", "ZIP"],
     keywords: ["pdf to png", "pdf to image", "lossless png", "convert pages"],
-    related: ["png-to-pdf", "pdf-to-jpg", "pdf-to-tiff", "extract-images"],
+    related: ["pdf-to-jpg", "pdf-to-svg", "pdf-to-tiff", "png-to-pdf"],
   },
   {
     slug: "pdf-to-tiff",
@@ -667,6 +672,31 @@ export const tools: Tool[] = [
       "group 4 tiff",
     ],
     related: ["pdf-to-png", "pdf-to-jpg", "jpg-to-pdf", "pdf-to-pdfa"],
+  },
+  // Added 2026-12-27 (audit catalogue-missing-tools#4, search-demand#9).
+  {
+    slug: "pdf-to-svg",
+    name: "PDF to SVG",
+    tagline: "Turn each page into an SVG drawing.",
+    description:
+      "Turn each PDF page into an SVG drawing. Keep letters as shapes for logos and cutting machines, or as text you can change.",
+    category: "convert-from",
+    icon: "edit",
+    processing: "server",
+    badge: "new",
+    accept: ["PDF"],
+    outputs: ["SVG", "ZIP"],
+    keywords: [
+      "vector",
+      "vectorize",
+      "svg cut file",
+      "cricut",
+      "silhouette",
+      "laser cutter",
+      "illustrator",
+      "inkscape",
+    ],
+    related: ["pdf-to-png", "pdf-to-jpg", "extract-images", "unlock-pdf"],
   },
   {
     slug: "pdf-to-pdfa",

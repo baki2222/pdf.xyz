@@ -248,15 +248,17 @@ export function isOneFigure(text: string): boolean {
 
 /**
  * Is a table with these words printed sideways? Its words of three letters
- * or more are then taller than wide, most of them.
+ * or more are then taller than wide, most of them. Not one that was put in
+ * reading order (`drawn`): a short word in Persian or Urdu can be as tall, and
+ * text up the page is not put in order (`../pdf-text/reading-side`).
  */
 export function isSideways(pieces: readonly FlowPiece[]): boolean {
   let tall = 0;
   let all = 0;
-  for (const { text, box } of pieces) {
+  for (const { text, box, drawn } of pieces) {
     if ([...text.trim()].length < 3) continue;
     all += 1;
-    if (box[3] - box[1] > box[2] - box[0]) tall += 1;
+    if (!drawn && box[3] - box[1] > box[2] - box[0]) tall += 1;
   }
   return tall * 2 > all;
 }

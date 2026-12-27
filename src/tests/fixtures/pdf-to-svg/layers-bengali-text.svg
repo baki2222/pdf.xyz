@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="300pt" height="150pt" viewBox="0 0 300 150">
+<defs>
+<clipPath id="clip_0">
+<path transform="matrix(.24,0,0,.24,0,0)" d="M0 0H1250V625H0Z" fill-rule="evenodd"/>
+</clipPath>
+</defs>
+<g clip-path="url(#clip_0)">
+<g id="layer_1" data-name="Span">
+</g>
+<g id="layer_1" data-name="Span">
+</g>
+<g id="layer_1" data-name="Span">
+</g>
+<g id="layer_1" data-name="Span">
+</g>
+<g id="layer_1" data-name="Span">
+</g>
+<text xml:space="preserve" transform="matrix(.75 0 0 .75 0 0)" font-size="20" font-family="NotoSansBengali"><tspan y="58" x="40 63.179994 68.499988 80.739978 85.93997 96.619968 101.97995 107.17995">&#x0986;&#xfffd;&#x09ae; &#x0987;, &#xfffd;</tspan><tspan y="58.5" x="107.379947">&#xfffd;</tspan><tspan y="58" x="121.699939 127.01993 132.21993 141.01993 144.45992 159.07991 164.4799 169.6799 180.4399 185.75989">&#x09c0; &#x09ae;&#x09c2;&#x09b2;&#xfffd; &#x099a;&#x09be;&#x0987;</tspan></text>
+</g>
+</svg>

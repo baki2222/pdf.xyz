@@ -583,6 +583,18 @@ export interface HeartbeatCapabilities {
    */
   readonly bankStatement: boolean;
   /**
+   * This image turns the pages of a PDF into SVG (audit
+   * catalogue-missing-tools#4). An older image has no processor for it, so
+   * PDF to SVG runs, and the job route admits a job, only while a fresh beat
+   * carries this.
+   *
+   * PROVEN AT START-UP (`pdf-to-svg/capability.ts`, `provesPdfToSvg`): two
+   * real jobs in the executor's order on this image's own mutool, a word, a
+   * box and a half see-through picture read back from each file. The absence
+   * parses as `false`.
+   */
+  readonly pdfToSvg: boolean;
+  /**
    * This image's PDF to PDF/A carries a Title, Author, Subject or Keywords
    * that Ghostscript 10.00.0 drops — a round bracket, a backslash, an accent,
    * another script — into the copy's Info dictionary AND its XMP packet,
@@ -823,6 +835,33 @@ export interface HeartbeatCapabilities {
    * parses as `false`.
    */
   readonly docxDrawnTables: boolean;
+  /**
+   * This image's PDF to Word reads Arabic, Hebrew, Persian and Urdu in order,
+   * and its file says which paragraphs, words and tables run from the right
+   * (2026-12-27, `pdf-text/reading-side.ts`, `pdf-office-export/docx-direction.ts`).
+   * An older image gives each word and line back to front.
+   *
+   * PROVEN AT START-UP (`pdf-office-export/capability.ts`,
+   * `provesDocxRightToLeft`): one generated page through the executor's order
+   * on `isolatedPdfOfficeExportDeps(env)`, with a font of its own, so it does
+   * not depend on the image's. The absence parses as `false`.
+   */
+  readonly docxRightToLeft: boolean;
+  /**
+   * This image's PDF to Excel reads Arabic, Hebrew, Persian and Urdu in order:
+   * the rightmost column first, on a sheet that opens from the right
+   * (2026-12-27, `pdf-text/reading-tables.ts`). An older image puts the last
+   * column first and its words back to front. PROVEN AT START-UP
+   * (`table-extract/right-to-left-capability.ts`, `provesExcelRightToLeft`):
+   * one generated page through the executor's order on
+   * `isolatedPdfOfficeExportDeps(env)`. The absence parses as `false`.
+   */
+  readonly excelRightToLeft: boolean;
+  /**
+   * The same of this image's Extract Tables (`provesTablesRightToLeft`, on
+   * `isolatedTableExtractDeps(env)`).
+   */
+  readonly tablesRightToLeft: boolean;
   /**
    * This image reads a visitor's PDF for PDF to Word, Excel, PowerPoint and
    * Extract Tables in a process of its own, which it ends at a time or a

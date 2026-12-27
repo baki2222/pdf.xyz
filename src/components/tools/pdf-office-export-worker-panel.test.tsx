@@ -709,12 +709,13 @@ describe("PDF to Word panel — places left out to fit the size limit", () => {
     );
   };
 
-  it("says the paragraphs start at the left margin, and that the text is all there", async () => {
+  // "the left margin" until 2026-12-27: Arabic starts at the right one.
+  it("says the paragraphs start at the margin, and that the text is all there", async () => {
     await run(1);
     expect(
       screen.getByText(PLACELESS).closest('[role="status"]'),
     ).toHaveTextContent(
-      /This document was too large to keep each paragraph's place; they all start at the left margin\. All of the text is there\./,
+      /This document was too large to keep each paragraph's place; they all start at the margin\. All of the text is there\./,
     );
     // The fonts fitted, so nothing is said of them.
     expect(

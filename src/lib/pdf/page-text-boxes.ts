@@ -23,6 +23,46 @@ export interface PageTextBox {
   height: number;
 }
 
+/** What pdf.js counts no width for: its item is shorter than its letters. */
+const SIGN = /\p{Mn}/u;
+
+/**
+ * The corners of every letter that the page's content draws, in user space.
+ * On the first line of a page from Word in Telugu pdf.js's item is a fifth of
+ * the line. A page that cannot be read this way has pdf.js's items only.
+ */
+async function letterCorners(
+  bytes: Uint8Array,
+  index: number,
+): Promise<[number, number][][]> {
+  try {
+    const [{ loadPdf }, { loadPdfLib }, content] = await Promise.all([
+      import("./engine"),
+      import("./pdf-lib"),
+      import("./editor/page-content"),
+    ]);
+    const lib = await loadPdfLib();
+    const page = (await loadPdf(bytes)).getPages()[index];
+    if (!page) return [];
+    return [...content.allGlyphs(content.analyzePage(lib, page))]
+      .filter(
+        ({ show, index: i }) =>
+          content.isVisibleShow(show) && !/^\s/u.test(show.glyphs[i]!.unicode),
+      )
+      .map(({ show, index: i }) => {
+        const { x0, y0, x1, y1 } = show.glyphs[i]!.box;
+        return [
+          [x0, y0],
+          [x1, y0],
+          [x0, y1],
+          [x1, y1],
+        ];
+      });
+  } catch {
+    return [];
+  }
+}
+
 export async function pageTextBoxes(
   bytes: Uint8Array,
   index: number,
@@ -44,12 +84,25 @@ export async function pageTextBoxes(
     // The caller reads a failure as "no text found". The message carries
     // this module's marker, which lazy-chunks.test.ts finds in the build.
     if (doc.numPages < 1) throw new Error(`${PAGE_TEXT_BOXES_CHUNK}: no pages`);
-    const page = await doc.getPage(
-      Math.min(Math.max(index, 0), doc.numPages - 1) + 1,
-    );
+    const at = Math.min(Math.max(index, 0), doc.numPages - 1);
+    const page = await doc.getPage(at + 1);
     const viewport = page.getViewport({ scale: 1 });
     const content = await page.getTextContent();
     const boxes: PageTextBox[] = [];
+    const add = (corners: readonly (readonly number[])[]) => {
+      const seen = corners.map(
+        ([x, y]) => viewport.convertToViewportPoint(x!, y!) as [number, number],
+      );
+      const xs = seen.map((p) => p[0]);
+      const ys = seen.map((p) => p[1]);
+      boxes.push({
+        x: Math.min(...xs),
+        y: Math.min(...ys),
+        width: Math.max(...xs) - Math.min(...xs),
+        height: Math.max(...ys) - Math.min(...ys),
+      });
+    };
+    let signs = false;
     for (const item of content.items) {
       if (!("str" in item) || item.str.trim().length === 0) continue;
       const [a, b, c, d, e, f] = item.transform as number[];
@@ -67,27 +120,21 @@ export async function pageTextBoxes(
       const dir = [a! / run, b! / run] as const;
       const up = [c! / rise, d! / rise] as const;
       // From a little below the baseline (descenders) to the top of the line.
-      const corners = [
-        [0, -height * 0.25],
-        [item.width, -height * 0.25],
-        [0, height],
-        [item.width, height],
-      ].map(
-        ([along, above]) =>
-          viewport.convertToViewportPoint(
-            e! + dir[0] * along! + up[0] * above!,
-            f! + dir[1] * along! + up[1] * above!,
-          ) as [number, number],
+      add(
+        [
+          [0, -height * 0.25],
+          [item.width, -height * 0.25],
+          [0, height],
+          [item.width, height],
+        ].map(([along, above]) => [
+          e! + dir[0] * along! + up[0] * above!,
+          f! + dir[1] * along! + up[1] * above!,
+        ]),
       );
-      const xs = corners.map((p) => p[0]);
-      const ys = corners.map((p) => p[1]);
-      boxes.push({
-        x: Math.min(...xs),
-        y: Math.min(...ys),
-        width: Math.max(...xs) - Math.min(...xs),
-        height: Math.max(...ys) - Math.min(...ys),
-      });
+      signs ||= SIGN.test(item.str);
     }
+    if (signs)
+      for (const corners of await letterCorners(bytes, at)) add(corners);
     return boxes;
   } finally {
     await task.destroy();

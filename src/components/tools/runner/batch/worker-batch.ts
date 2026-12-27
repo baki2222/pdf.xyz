@@ -75,6 +75,8 @@ export const WORKER_BATCH_DOWNLOAD_WAIT_CAP_SECONDS = 60;
  * text" gives a searchable PDF and a .txt from one job).
  */
 export interface WorkerBatchSuccess extends PdfSecurityWorkerSuccess {
+  /** A sentence for the row, from the panel's own `finish`. */
+  note?: string;
   more?: readonly { artifact: JobArtifact; output: Uint8Array }[];
 }
 

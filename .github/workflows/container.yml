@@ -206,7 +206,11 @@ jobs:
       # numbers, an address and two columns are read in a person's order.
       # Since 2026-12-27 provesDocxDrawnTables (docxDrawnTables) must be true:
       # a drawn grid with a merged, coloured heading is a Word table and prose
-      # between level rules is none. No user document, secret, queue or store.
+      # between level rules is none. So must provesDocxRightToLeft
+      # (docxRightToLeft): Arabic is read in order and starts at the right, and
+      # the same page through PDF to Excel and Extract Tables
+      # (excelRightToLeft, tablesRightToLeft). No user document, secret, queue
+      # or store.
       - name: Worker image PDF to Word tables, wraps and typefaces proof (inside the built worker image)
         run: docker run --rm pdfxyz-worker:ci pnpm worker:docx-tables-proof
 
@@ -498,7 +502,7 @@ jobs:
       - name: Worker image OCR owner-password proof — a restricted PDF keeps its restrictions (inside the built worker image)
         run: docker run --rm pdfxyz-worker:ci pnpm worker:ocr-owner-proof
 
-      # PDF to Word, Excel and PowerPoint and Extract Tables on a PDF that
+      # PDF to Word, Excel, PowerPoint and SVG and Extract Tables on a PDF that
       # needs a password to open (audit wave 2 pdf-to-word#8,
       # pdf-to-powerpoint#7, extract-tables#6), through the image's REAL
       # qpdf, poppler, page reader and OCRmyPDF: inputs locked by the image's
@@ -508,6 +512,15 @@ jobs:
       # unlocked original is the control.
       - name: Worker image open-password proof — a locked PDF converts with its typed password (inside the built worker image)
         run: docker run --rm pdfxyz-worker:ci pnpm worker:open-password-proof
+
+      # PDF to SVG (2026-12-27): real jobs through the image's own mutool,
+      # each file read back: letters as shapes and as text, two chosen pages
+      # in a ZIP, a turned page, a layer with an odd name, a page in print
+      # colours through the image's own Ghostscript, three alphabets whose
+      # letters it would spoil, controls the verdict must refuse, and the
+      # start-up proof behind `pdfToSvg`.
+      - name: Worker image PDF to SVG proof (inside the built worker image)
+        run: docker run --rm pdfxyz-worker:ci pnpm worker:svg-proof
 
       # The container HEALTHCHECK / readiness probe must honestly report
       # not-configured (exit 2) when nothing is wired — it claims no job.

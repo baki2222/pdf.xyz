@@ -259,6 +259,9 @@ function heartbeat(malwareScan: boolean): WorkerHeartbeat {
       docxParagraphLayout: true,
       docxReadingOrder: true,
       docxDrawnTables: true,
+      docxRightToLeft: true,
+      excelRightToLeft: true,
+      tablesRightToLeft: true,
       isolatedReading: true,
       isolatedEditing: true,
       lettersKept: true,
@@ -279,6 +282,7 @@ function heartbeat(malwareScan: boolean): WorkerHeartbeat {
       protectLowPrint: true,
       htmlPrintWait: true,
       bankStatement: true,
+      pdfToSvg: true,
     },
     at: Date.now(),
   });

@@ -18,7 +18,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { encryptPdf, type EncryptCipher } from "@/tests/encrypted-pdf";
 import { ghostscriptCopy } from "@/tests/gs-written-pdf";
 import { AttemptAbortedError } from "../attempt-abort";
-import { runCompression, type CompressionDeps } from "../compression/engine";
+import {
+  looksLikePdf,
+  runCompression,
+  type CompressionDeps,
+} from "../compression/engine";
 import { createNativeCompressor, type NativeFs } from "../compression/native";
 import { resolveNativeCompressionConfig } from "../compression/native-config";
 import {
@@ -241,7 +245,11 @@ describe("it can only help", () => {
       timeoutMs: 0,
       read,
     });
-    const scan = new TextEncoder().encode("%PDF-1.7\n1 0 obj\n%%EOF\n");
+    const scan = new TextEncoder().encode(
+      "%PDF-1.7\n1 0 obj\n<</Subtype/Image>>\nendobj\n%%EOF\n",
+    );
+    // Long enough to pass for a PDF, so that only its want of a font decides.
+    expect(looksLikePdf(scan)).toBe(true);
     await withOriginalLetters(original, scan, { ...options, read });
     expect(read).not.toHaveBeenCalled();
   });

@@ -81,6 +81,12 @@ const MAY_BE_SLOW: Readonly<Record<string, [count: number, why: string]>> = {
     "the element form, in the XMP Ghostscript or this worker wrote, where a document's own `<` is always `&lt;`",
   ],
   "src/lib/workers/pdf-office-export/capability.ts": [6, OWN_FILE],
+  "src/lib/workers/pdf-to-svg/proof.ts": [5, OWN_FILE],
+  // Reached since 2026-12-27 by PDF to SVG's pages.
+  "src/lib/pdf/ranges.ts": [
+    1,
+    "reads a typed page list, at most 200 characters (`pdf-to-svg-options.ts`)",
+  ],
   "src/lib/workers/pdf-office-export/docx-read.ts": [10, OWN_FILE],
   "src/lib/workers/pdf-office-export/page-scan.ts": [1, CHILD],
   "src/lib/workers/pdf-office-export/pptx-inspect.ts": [3, OWN_FILE],

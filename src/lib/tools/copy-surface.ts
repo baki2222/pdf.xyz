@@ -498,6 +498,10 @@ export function copyFiles(): string[] {
       "office-conversion",
       "slide-export.ts",
     ),
+    // PowerPoint to PDF's handout: the lists, their hints and why there is
+    // none (2026-12-27, audit powerpoint-to-pdf#3), drawn by the same panel.
+    path.join(ROOT, "src", "lib", "pdf", "deck-handout-options.ts"),
+    path.join(ROOT, "src", "lib", "pdf", "deck-handout.ts"),
     // Word to PDF's PDF type list (2026-12-23, audit wave 2 word-to-pdf#7):
     // its label, the three choices and their hints, drawn by the panel and
     // the page.
@@ -616,6 +620,8 @@ export function copyFiles(): string[] {
     // the editor shows when a run or a box cannot be rewritten.
     path.join(ROOT, "src", "lib", "pdf", "editor", "content-edit.ts"),
     path.join(ROOT, "src", "lib", "pdf", "editor", "run-styles.ts"),
+    // Text that is stored as shapes (2026-12-27): why it is not opened.
+    path.join(ROOT, "src", "lib", "pdf", "editor", "shaped-runs.ts"),
     // Phase 3 (2026-10-24): what a typed link address and a form field are
     // refused with.
     path.join(ROOT, "src", "lib", "pdf", "editor", "links.ts"),
@@ -682,6 +688,11 @@ export function copyFiles(): string[] {
     path.join(ROOT, "src", "lib", "workers", "epub", "engine.ts"),
     path.join(ROOT, "src", "lib", "jobs", "epub-render-options.ts"),
     path.join(ROOT, "src", "lib", "workers", "processor", "epub.ts"),
+    // PDF to SVG (2026-12-27): the letters setting and its hints, the
+    // engine's refusals and its processor's sentence.
+    path.join(ROOT, "src", "lib", "jobs", "pdf-to-svg-options.ts"),
+    path.join(ROOT, "src", "lib", "workers", "pdf-to-svg", "engine.ts"),
+    path.join(ROOT, "src", "lib", "workers", "processor", "pdf-to-svg.ts"),
     // The sentence an upload that did not reach storage ends with
     // (2026-10-29): the kind, the HTTP status and the next step. New phrase
     // code beside the upload engine, so walked, like read-error.ts.

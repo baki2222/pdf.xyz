@@ -56,6 +56,7 @@ const KIND_BY_CONTENT_TYPE: Readonly<Record<string, ArtifactOutputKind>> = {
   "image/png": "image",
   "image/jpeg": "image",
   "image/jpg": "image", // non-standard JPEG alias some toolchains emit
+  "image/svg+xml": "image", // pdf-to-svg; written anew from an allowlist
 };
 
 /**
@@ -74,6 +75,7 @@ const KIND_BY_EXTENSION: Readonly<Record<string, ArtifactOutputKind>> = {
   png: "image",
   jpg: "image",
   jpeg: "image",
+  svg: "image",
 };
 
 /**

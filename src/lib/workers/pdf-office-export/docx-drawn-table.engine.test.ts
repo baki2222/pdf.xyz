@@ -515,18 +515,31 @@ describe("PDF to Word, the colours of a drawn table's cells", () => {
     expect(inks(tables[0]!, 1)).toEqual(["auto", "auto", "auto"]);
   });
 
-  it("writes white words in Word's own colour where no one colour is behind them", async () => {
-    // Half of each cell is dark: nothing can be written for it.
+  it("never writes white words on a white cell", async () => {
+    // Half of each cell is dark, so the cell has no colour. The words on that
+    // half bring it with them (until later on 2026-12-27: Word's own colour).
     const halves = XS.slice(1)
       .map((_, c) => `0 .2 .4 rg ${XS[c]} 660 50 30 re f`)
       .join("\n");
     const { tables } = await word(headed(halves));
     expect(fills(tables[0]!)).toEqual([NONE, NONE, NONE]);
-    expect(inks(tables[0]!, 0)).toEqual(["auto", "auto", "auto"]);
-    // White words on white paper are not seen in the PDF either: as they are.
+    const runs = tables[0]!.rows[0]!.cells.flatMap((c) =>
+      c.blocks.flatMap((b) => (b.kind === "p" ? b.runs : [])),
+    );
+    expect(runs.map((r) => [r.color, r.shade])).toEqual(
+      XS.slice(1).map(() => ["FFFFFF", "003366"]),
+    );
+    // Dark to the middle of each word: there is no one colour to bring.
+    const cut = XS.slice(1)
+      .map((_, c) => `0 .2 .4 rg ${XS[c]} 660 18 30 re f`)
+      .join("\n");
+    const half = await word(headed(cut));
+    expect(inks(half.tables[0]!, 0)).toEqual(["auto", "auto", "auto"]);
+    // White words on white paper are not seen in the PDF either. Until later
+    // on 2026-12-27 they were written in white; now in a colour that is seen.
     const paper = await word(headed("1 g 100 660 300 30 re f"));
     expect(fills(paper.tables[0]!)).toEqual([NONE, NONE, NONE]);
-    expect(inks(paper.tables[0]!, 0)).toEqual(["FFFFFF", "FFFFFF", "FFFFFF"]);
+    expect(inks(paper.tables[0]!, 0)).toEqual(["auto", "auto", "auto"]);
   });
 
   it("fills every row of a merged cell", async () => {

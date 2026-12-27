@@ -86,6 +86,9 @@ export function emptyCapabilities(): HeartbeatCapabilities {
     docxParagraphLayout: false,
     docxReadingOrder: false,
     docxDrawnTables: false,
+    docxRightToLeft: false,
+    excelRightToLeft: false,
+    tablesRightToLeft: false,
     isolatedReading: false,
     isolatedEditing: false,
     lettersKept: false,
@@ -106,5 +109,6 @@ export function emptyCapabilities(): HeartbeatCapabilities {
     protectLowPrint: false,
     htmlPrintWait: false,
     bankStatement: false,
+    pdfToSvg: false,
   };
 }

@@ -60,6 +60,7 @@ import { createPdfArchiveProcessor } from "./processor/pdf-archive";
 import { createPdfStructureProcessor } from "./processor/pdf-structure";
 import { createPdfSecurityProcessor } from "./processor/pdf-security";
 import { createHtmlRenderProcessor } from "./processor/html-render";
+import { createPdfToSvgProcessor } from "./processor/pdf-to-svg";
 import { createTableExtractProcessor } from "./processor/table-extract";
 import { createPdfOfficeExportProcessor } from "./processor/pdf-office-export";
 import { createSummarizeProcessor } from "./processor/summarize";
@@ -88,6 +89,7 @@ import {
   nativePdfStructureDeps,
   type QpdfStructureExec,
 } from "./pdf-structure/native";
+import { defaultSvgExec, pdfToSvgDeps } from "./pdf-to-svg/native";
 import {
   defaultQpdfExec,
   nativePdfSecurityDeps,
@@ -369,6 +371,25 @@ const CASES: Record<string, Case> = {
           },
         ],
       },
+    }),
+  },
+  "pdf-to-svg (mutool)": {
+    spawnModule: "src/lib/workers/pdf-to-svg/native.ts",
+    build: (child, calls) => ({
+      processor: createPdfToSvgProcessor(
+        pdfToSvgDeps(
+          {},
+          {
+            resolveOnPath: always,
+            // Its arguments name no folder: it runs inside its own.
+            exec: (command, args, options) => {
+              calls.push([command, ...args, options.cwd]);
+              return defaultSvgExec(child.command, child.args, options);
+            },
+          },
+        ),
+      ),
+      input: pdfInput("pdf-to-svg"),
     }),
   },
   "extract-tables (pdftotext)": {

@@ -960,6 +960,17 @@ const FACTS: Record<string, readonly ToolFact[]> = {
       value: `${tiffColor("bw").compression} for black and white, ${tiffColor("color").compression} for colour and grayscale. Neither loses a pixel.`,
     },
   ],
+  "pdf-to-svg": [
+    {
+      label: "Output",
+      value:
+        "One .svg file for each page, at the size of the page. It has no scripts and loads nothing from the internet.",
+    },
+    {
+      label: "Not kept",
+      value: `Links, bookmarks, form fields and layers. A scanned page stays a picture. For pixels, use ${toolName("pdf-to-png")}.`,
+    },
+  ],
   "verify-pdf-signatures": [
     {
       label: "Signature types",
@@ -2055,9 +2066,11 @@ export const PDF_TO_WORD_WRAPS = `Without drawn borders, a cell whose text wraps
  * CHANGED 2026-12-27 (heartbeat `docxDrawnTables`): it said that drawings made
  * of lines and shapes, and shading, are not carried over, with no exception.
  * A table with drawn borders has its lines and its cells' colours now
- * (`PDF_TO_WORD_DRAWN_TABLES`).
+ * (`PDF_TO_WORD_DRAWN_TABLES`). Later that day, "and shading, are not carried
+ * over" became the exception for words that cannot be read on white paper
+ * (`workers/pdf-office-export/docx-shades.ts`).
  */
-export const PDF_TO_WORD_KEEPS = `The text arrives as paragraphs in reading order: lines that wrap in the PDF are joined into one paragraph, a page set in two columns is read one column at a time, and a table whose cells each fit on one line comes through as a Word table, each value in the column it sits under, when it has a column of figures such as amounts or dates, or ${PDF_TO_WORD_TEXT_TABLE}. ${PDF_TO_WORD_DRAWN_TABLES} Each picture on a page, such as a photo, a screenshot or a scan, comes through on a line of its own between the paragraphs above and below it, at the size the page shows it, scaled down if it is wider or taller than the Word page, with anything the page draws over it, such as a box or an arrow, drawn into it. Past ${MAX_DOCX_PICTURES.toLocaleString("en-US")} pictures, or past the size of one file or the time one conversion may take, a document's remaining pictures are left out and counted in the note beside the download; the text still comes through whole. Each word keeps its bold, italics, size and color where they can be matched, and such a word in the Latin alphabet is set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's font where our reader can tell its kind. Apart from the lines and cell colours of a table with drawn borders, drawings made of lines and shapes elsewhere on the page, and shading, are not carried over. ${PDF_TO_WORD_PLACES} Columns printed side by side come one after the other. ${PDF_TO_WORD_WRAPS} The letters of a table too wide for the Word page can come out smaller. Other tables come through as lines of text, their cells separated by tabs. The result is a document ready to edit — not a copy of the page.`;
+export const PDF_TO_WORD_KEEPS = `The text arrives as paragraphs in reading order: lines that wrap in the PDF are joined into one paragraph, a page set in two columns is read one column at a time, and a table whose cells each fit on one line comes through as a Word table, each value in the column it sits under, when it has a column of figures such as amounts or dates, or ${PDF_TO_WORD_TEXT_TABLE}. ${PDF_TO_WORD_DRAWN_TABLES} Each picture on a page, such as a photo, a screenshot or a scan, comes through on a line of its own between the paragraphs above and below it, at the size the page shows it, scaled down if it is wider or taller than the Word page, with anything the page draws over it, such as a box or an arrow, drawn into it. Past ${MAX_DOCX_PICTURES.toLocaleString("en-US")} pictures, or past the size of one file or the time one conversion may take, a document's remaining pictures are left out and counted in the note beside the download; the text still comes through whole. Each word keeps its bold, italics, size and color where they can be matched, and such a word in the Latin alphabet is set in a font that comes with Windows or Office, a substitute of the same kind as the PDF's font where our reader can tell its kind. Apart from the lines and cell colours of a table with drawn borders, drawings made of lines and shapes elsewhere on the page are not carried over, and shading only behind words that could not be read on white paper without it. ${PDF_TO_WORD_PLACES} Columns printed side by side come one after the other. ${PDF_TO_WORD_WRAPS} The letters of a table too wide for the Word page can come out smaller. Other tables come through as lines of text, their cells separated by tabs. The result is a document ready to edit — not a copy of the page.`;
 
 /** Every language Translate PDF offers, named, from the list its panel renders. */
 export const TRANSLATE_LANGUAGES_ANSWER = `${TRANSLATE_LANGUAGES.length} languages: ${listed(

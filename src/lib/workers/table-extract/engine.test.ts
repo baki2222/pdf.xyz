@@ -627,6 +627,39 @@ describe("buildTablesZip", () => {
   });
 });
 
+describe("a page whose runs share hardly a column", () => {
+  /** `rows` rows of a first run, and a second one `apart` columns on. */
+  const sparse = (rows: number, columns: number) =>
+    Array.from({ length: rows }, (_, r) => {
+      const c = r % columns;
+      return [c, (c + columns / 2) % columns].map((at) =>
+        item(at < c ? "1" : "a", 20 + 40 * at, 14 * (rows - r), 20),
+      );
+    }).flat();
+  const tablesOf = (rows: number, columns: number) =>
+    detectTablesOnPage({
+      pageNumber: 1,
+      width: 40 * columns + 40,
+      height: 14 * rows + 40,
+      items: sparse(rows, columns),
+    });
+
+  it("is no table when nearly every place is empty, however long it is", () => {
+    expect(tablesOf(800, 800)).toEqual([]);
+  });
+
+  it("POSITIVE CONTROL: a sparse table is one, wide or long", () => {
+    // 120 places to a run, but few of them; many places, but 40 to a run.
+    for (const [rows, columns] of [
+      [400, 240],
+      [1500, 80],
+    ] as const)
+      expect(
+        tablesOf(rows, columns).map((t) => [t.rows.length, t.rows[0]!.length]),
+      ).toEqual([[rows, columns]]);
+  });
+});
+
 describe("a tall page of many small tables", () => {
   it("its columns are found without asking every row about every edge", () => {
     // Two rows whose edges shift, then a title that ends the table, over and

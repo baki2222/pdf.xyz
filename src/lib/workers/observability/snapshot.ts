@@ -479,6 +479,14 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "Bank Statement to Excel writes one sheet of transactions, with a payment printed over several lines as one row, instead of a sheet for every table",
     proves: provenByFlag,
   },
+  pdfToSvg: {
+    label: "PDF to SVG",
+    promise:
+      // Audit catalogue-missing-tools#4. The page runs only while this reads
+      // true on a fresh heartbeat; an older image has no such tool.
+      "PDF to SVG gives one SVG for each chosen page, with the letters as shapes or as text and every picture the right way up",
+    proves: provenByFlag,
+  },
   pdfaUnicodeDocInfo: {
     label: "PDF to PDF/A's titles with brackets or accents",
     promise:
@@ -546,12 +554,12 @@ const WORKER_CAPABILITY_PROMISES: Record<
     proves: provenByFlag,
   },
   pdfOpenPassword: {
-    label: "typed PDF password in the four conversions",
+    label: "typed PDF password in the conversions",
     promise:
       // Audit wave 2 pdf-to-word#8, pdf-to-powerpoint#7, extract-tables#6. The
       // panels offer the PDF password field, and the job API admits the
       // option, only while this reads true on a fresh heartbeat.
-      "PDF to Word, PDF to Excel, PDF to PowerPoint and Extract Tables open a password-protected PDF with the password the reader types, in the same job, instead of refusing the file",
+      "PDF to Word, PDF to Excel, PDF to PowerPoint, Extract Tables and PDF to SVG open a password-protected PDF with the password the reader types, in the same job, instead of refusing the file",
     proves: provenByFlag,
   },
   ocrClean: {
@@ -620,6 +628,29 @@ const WORKER_CAPABILITY_PROMISES: Record<
       // 2026-12-27. The page says so; an image that reads false here finds
       // tables by their words alone, or makes tables of what is none.
       "PDF to Word makes a Word table of a table whose cells have drawn borders on all sides, with its merged cells, line colours, column widths and cell colours",
+    proves: provenByFlag,
+  },
+  docxRightToLeft: {
+    label: "PDF to Word's right-to-left text",
+    promise:
+      // 2026-12-27. The page says so; an image that reads false here gives
+      // each word and line of these languages back to front.
+      "PDF to Word puts Arabic, Hebrew, Persian and Urdu text in reading order, from right to left",
+    proves: provenByFlag,
+  },
+  excelRightToLeft: {
+    label: "PDF to Excel's right-to-left pages",
+    promise:
+      // 2026-12-27. The page says so; an image that reads false here puts the
+      // last column of such a page first and its words back to front.
+      "PDF to Excel puts the rightmost column of an Arabic, Hebrew, Persian or Urdu page first, on a sheet that opens from the right",
+    proves: provenByFlag,
+  },
+  tablesRightToLeft: {
+    label: "Extract Tables' right-to-left tables",
+    promise:
+      // 2026-12-27, as above.
+      "Extract Tables puts the rightmost column of an Arabic, Hebrew, Persian or Urdu table first, on a sheet that opens from the right",
     proves: provenByFlag,
   },
   isolatedReading: {
