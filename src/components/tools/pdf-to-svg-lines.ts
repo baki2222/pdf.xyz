@@ -33,18 +33,20 @@ export function svgResultLines(
 ): string[] {
   if (!found) return [];
   const lines: string[] = [];
-  const { pictureOnly, leftOut, made, pageCount } = found;
+  const { pictureOnly, empty = [], leftOut, made, pageCount } = found;
+  const named = (pages: readonly number[]) =>
+    made.length === 1 && pageCount === 1 ? "This page" : pagesNamed(pages);
   if (pictureOnly.length > 0) {
     const one = pictureOnly.length === 1;
-    const which =
-      made.length === 1 && pageCount === 1
-        ? "This page"
-        : pagesNamed(pictureOnly);
     lines.push(
       // Not "in the PDF": a coloured fade is a drawing there and a picture here.
-      `${which} ${one ? "is only a picture in its SVG file" : "are only pictures in their SVG files"}, as a scan is. There are no lines or letters to change.`,
+      `${named(pictureOnly)} ${one ? "is only a picture in its SVG file" : "are only pictures in their SVG files"}, as a scan is. There are no lines or letters to change.`,
     );
   }
+  if (empty.length > 0)
+    lines.push(
+      `${named(empty)} ${empty.length === 1 ? "is blank in its SVG file. Our server found nothing on it" : "are blank in their SVG files. Our server found nothing on them"} that can be seen.`,
+    );
   // Without Ghostscript's profiles mutool adds the inks up by plain sums.
   if (found.printColours === "kept")
     lines.push(

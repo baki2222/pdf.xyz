@@ -246,6 +246,7 @@ export async function runPdfToSvg(
   };
   const files: { page: number; svg: string }[] = [];
   const pictureOnly: number[] = [];
+  const empty: number[] = [];
   let printColours: PdfToSvgResultMeta["printColours"];
   let room = limits.jobBytes;
   let queue = chosen.slice(0, limits.pages);
@@ -277,7 +278,7 @@ export async function runPdfToSvg(
     room -= made.svg.length;
     if (room < 0) return void leftOut.notReached.push(page);
     files.push({ page, svg: made.svg });
-    if (made.shapes === 0 && made.pictures > 0) pictureOnly.push(page);
+    if (made.shapes === 0) (made.pictures > 0 ? pictureOnly : empty).push(page);
   };
 
   try {
@@ -362,6 +363,7 @@ export async function runPdfToSvg(
       letters: request.letters,
       made: files.map((file) => file.page),
       pictureOnly,
+      ...(empty.length > 0 ? { empty } : {}),
       leftOut,
       ...(printColours ? { printColours } : {}),
     },

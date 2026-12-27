@@ -174,6 +174,24 @@ describe("the download", () => {
       source((page) => (page % 2 ? SCAN : DRAWING)),
     );
     expect(findings.pictureOnly).toEqual([1, 3]);
+    expect(findings).not.toHaveProperty("empty");
+  });
+
+  it("brings a page with nothing on it, and says which one it is", async () => {
+    const SHEET = DRAWING.replace(
+      /(<svg [^>]*>)[^]*(<\/svg>)/,
+      '$1<path d="M0 0H960V540H0Z" fill="#ffffff"/>$2',
+    );
+    expect(SHEET.length).toBeLessThan(DRAWING.length);
+    const { findings } = await made(
+      await pdfOf(3),
+      source((page) => (page === 2 ? SHEET : page === 3 ? SCAN : DRAWING)),
+    );
+    expect(findings).toMatchObject({
+      made: [1, 2, 3],
+      pictureOnly: [3],
+      empty: [2],
+    });
   });
 });
 
@@ -261,6 +279,28 @@ describe("colours made for print", () => {
     expect(failing.printColours).toBe("kept");
     expect(has(failing.opened, "/Crypt")).toBe(true);
     expect((await drawn({})).printColours).toBe("kept");
+  });
+
+  it("stop with the attempt: Ghostscript gets the job's own signal", async () => {
+    const stop = new AbortController();
+    const { open } = source();
+    const got: (AbortSignal | undefined)[] = [];
+    const stopped = run(
+      await printed(),
+      {
+        open,
+        toScreenColours: async (pdf, _ms, signal) => {
+          got.push(signal);
+          stop.abort();
+          return pdf;
+        },
+      },
+      {},
+      stop.signal,
+    );
+    await expect(stopped).rejects.toBeInstanceOf(AttemptAbortedError);
+    expect(got).toEqual([stop.signal]);
+    expect(got[0]?.aborted).toBe(true);
   });
 
   it("are not looked for on a page that nobody chose", async () => {

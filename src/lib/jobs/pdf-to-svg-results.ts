@@ -1,7 +1,7 @@
 /**
  * Client-facing result metadata for `pdf-to-svg`: which pages became an SVG,
- * which of them are only a picture, and which were left out and why. Page
- * numbers only, never a word of the document.
+ * which of them are only a picture or blank, and which were left out and why.
+ * Page numbers only, never a word of the document.
  *
  * Imported by `./results` (the sanitizer) and by the panel; the sentences built
  * from it live beside the panel.
@@ -40,6 +40,8 @@ export interface PdfToSvgResultMeta {
   made: number[];
   /** Those of them that hold a picture and no line, area or letter. */
   pictureOnly: number[];
+  /** Those with nothing to see on them; absent when there are none. */
+  empty?: number[];
   /** Chosen pages that are not in the download. */
   leftOut: Record<LeftOutReason, number[]>;
   /** Colours made for print that may look wrong; absent when there are none. */
@@ -83,15 +85,20 @@ export function buildPdfToSvgResultMeta(
   const left = (raw.leftOut ?? {}) as Partial<Record<LeftOutReason, unknown>>;
   const leftOut = (reason: LeftOutReason) =>
     pages(left[reason], MAX_LEFT_OUT_LISTED).filter((n) => !made.includes(n));
+  const pictureOnly = pages(raw.pictureOnly, MAX_SVG_PAGES).filter((n) =>
+    made.includes(n),
+  );
+  const empty = pages(raw.empty, MAX_SVG_PAGES).filter(
+    (n) => made.includes(n) && !pictureOnly.includes(n),
+  );
   return {
     pageCount,
     letters: (SVG_LETTERS as readonly unknown[]).includes(raw.letters)
       ? raw.letters
       : "shapes",
     made,
-    pictureOnly: pages(raw.pictureOnly, MAX_SVG_PAGES).filter((n) =>
-      made.includes(n),
-    ),
+    pictureOnly,
+    ...(empty.length > 0 ? { empty } : {}),
     leftOut: {
       tooLarge: leftOut("tooLarge"),
       unreadable: leftOut("unreadable"),

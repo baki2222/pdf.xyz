@@ -322,6 +322,15 @@ describe("what the card says", () => {
     );
   });
 
+  it("says when a page has nothing on it", () => {
+    expect(say({ pageCount: 1, made: [1], empty: [1] })).toEqual([
+      "This page is blank in its SVG file. Our server found nothing on it that can be seen.",
+    ]);
+    expect(say({ empty: [1, 2] })).toEqual([
+      "Pages 1–2 are blank in their SVG files. Our server found nothing on them that can be seen.",
+    ]);
+  });
+
   it("lists no more than twelve runs of pages", () => {
     const odd = Array.from({ length: 20 }, (_, i) => 2 * i + 1);
     expect(say({ pictureOnly: odd })[0]).toMatch(

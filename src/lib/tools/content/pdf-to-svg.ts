@@ -11,6 +11,9 @@ import { toolFileCeilingMb } from "@/lib/tools/file-ceilings";
  * What an SVG holds was read from 57 pages drawn by the worker image's MuPDF
  * and cleaned by `workers/pdf-to-svg/page-svg.ts` (2026-12-26); its tests hold
  * the sentences about letters, clips, links and size on recorded pages.
+ * The answer about Arabic, Hebrew, Hindi and Bengali was read on 2026-12-27 from
+ * pages Chromium printed, with their fonts installed, and from the Hebrew page of
+ * a Word file; `page-svg.test.ts` holds the order of its letters.
  * The one about repeating patterns was read the same day from nine pages, each
  * drawn beside its PDF: seven looked alike, two had lost a part of every tile.
  * MuPDF writes them so (read with a newer one than the image's).
@@ -73,14 +76,18 @@ const content: ToolContent = {
     },
     {
       title: "Press Convert to SVG",
-      body: `Your file is uploaded only when you press it. One page downloads as an SVG. More pages come in one ZIP, with a file for each page. The result names every page that is only a picture and every page that was left out.`,
+      body: `Your file is uploaded only when you press it. One page downloads as an SVG. More pages come in one ZIP, with a file for each page. The result names the pages that are only a picture, those with nothing on them, and those that were left out.`,
     },
   ],
 
   faqs: [
     {
       q: "Should I choose shapes or text?",
-      a: `${SHAPES} is right for most files. Each letter is a drawing, so the page looks the same on every computer, but you can't retype a word. ${TEXT} keeps the words. They look right only where the PDF's fonts are installed; another computer uses a different font. Each letter keeps the place it had in the PDF, so a word you change needs its letter spacing set again, or typing as new text. In some PDFs, often in scripts such as Bengali, the font does not say which letter a shape stands for, and ${TEXT} then loses that letter. ${SHAPES} keeps it.`,
+      a: `${SHAPES} is right for most files. Each letter is a drawing, so the page looks the same on every computer, but you can't retype a word. ${TEXT} keeps the words. They look right only where the PDF's fonts are installed; another computer uses a different font. Each letter keeps the place it had in the PDF, so a word you change needs its letter spacing set again, or typing as new text. In some PDFs the font does not say which letter a shape stands for, and ${TEXT} then loses that letter. ${SHAPES} keeps it.`,
+    },
+    {
+      q: "Does text work in Arabic, Hebrew, Hindi or Bengali?",
+      a: `Not well, so choose ${SHAPES} for them. In Arabic and Hebrew the page looks right where the font is installed, but the letters are usually stored in the order they stand on the page, from left to right. A word you copy out of the SVG or change there then comes out backwards. In Hindi, Bengali and other scripts whose signs join, ${TEXT} can lose signs or set them beside their letter, even with the font installed.`,
     },
     {
       q: "Can it turn a scan into lines?",
