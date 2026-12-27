@@ -145,6 +145,12 @@ function closingBracket(letters: Drawn[]): Drawn[] {
   return letters.map((l, i) => (i === at ? { ...l, text: ")" } : l));
 }
 
+/** What is no sign at the start of a word: ".NET" is a name. */
+const SIGN_THEN_WORD = /^(?:[:;,!?]\p{L}|\.\p{Lu}(?!ET\b))/u;
+const FILE_KIND =
+  /^\.(?:pdf|docx?|xlsx?|pptx?|odt|rtf|txt|csv|zip|epub|md|html?|png|jpe?g|svg|js|json|xml|com|net|org)(?!\p{L})/u;
+const SIGN_THEN_NUMBER = /^[.(-]\p{Nd}{1,3}$/u;
+
 const readRight = (letters: readonly Drawn[], arabic: boolean): Drawn[] =>
   facingBrackets(
     piecesFromRight(letters, arabic).flatMap((p) => p.letters),
@@ -159,12 +165,21 @@ function latinFromRight(letters: readonly Drawn[]): Drawn[] | null {
   const text = letters
     .map((l) => (l.text.length === 1 ? l.text : "x"))
     .join("");
+  const words = [...text.matchAll(/\S+/gu)];
   /** Where a part starts whose sign is drawn before it. */
-  const starts: number[] = [];
-  for (const { index, 1: space = "" } of text.matchAll(
-    /(^|\s)(?:[:;,!?](?=[\p{L}])|\.(?=\p{Lu}(?!ET\b))|\.(?=\p{Ll}\S*\s+\S+\s+\S)|[.(-](?=\p{Nd}{1,3}$))|^\.(?=\p{Nd}+\s+\p{Ll}\S*\s+\S)/gu,
-  ))
-    starts.push(index + space.length);
+  const starts = words
+    .filter(({ 0: word }, i) => {
+      if (SIGN_THEN_WORD.test(word)) return true;
+      // The number of an entry, at the end.
+      if (i === words.length - 1) return SIGN_THEN_NUMBER.test(word);
+      // ".pdf" and ".15" may be typed so: more words show a sentence.
+      if (i > 0 || words.length < 3) return false;
+      return (
+        (/^\.\p{Ll}/u.test(word) && !FILE_KIND.test(word)) ||
+        (/^\.\p{Nd}+$/u.test(word) && /^\p{Ll}/u.test(words[1]![0]))
+      );
+    })
+    .map(({ index }) => index);
   if (starts.length === 0) return null;
   const out: Drawn[] = [];
   let end = letters.length;

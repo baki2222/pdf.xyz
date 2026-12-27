@@ -377,10 +377,9 @@ describe("a line that is read from the right", () => {
     const piece = (letter: string) => `/P BMC (${letter}) Tj EMC`;
     const inside = ["b", "a", "b", " ", ",", "M", "a", "L", "s"].map(piece);
     expect(await arabic(run(inside.join(" ")))).toBe("سلام، باب");
-    // Drawn at the right of the word, it is read before it. (This expected it
-    // after the word until 2026-12-27, when the page was not yet asked.)
+    // No line starts with one: at the right of a word it stays after it.
     expect(await arabic(run("/P BMC (bab) Tj EMC /P BMC (,) Tj EMC"))).toBe(
-      "،باب",
+      "باب،",
     );
   });
 

@@ -245,6 +245,16 @@ describe("a line in Latin letters on a page from the right", () => {
       "This page is confidential and may not be copied.",
       [[".This page is confidential and may not be copied", 300, 245]],
     ],
+    // The last lines of two sentences, and what does start with a full stop.
+    ["15 days of signature.", [[".15 days of signature", 440, 105]]],
+    ["and may not be copied.", [[".and may not be copied", 440, 105]]],
+    [".docx or .pdf", [[".docx or .pdf", 480, 65]]],
+    [
+      "A name of .local is fine here",
+      [["A name of .local is fine here", 400, 145]],
+    ],
+    [".15 USD", [[".15 USD", 500, 45]]],
+    [".NET Framework 4.8", [[".NET Framework 4.8", 450, 95]]],
     [
       "IBAN: SA44 2000 0001 2345",
       [
