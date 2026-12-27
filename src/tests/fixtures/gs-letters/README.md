@@ -37,7 +37,7 @@ worker:compress-kept` ask the image's own Ghostscript.
 ## The proof's own page
 
 `src/lib/workers/text-layer/letters-probe.ts` holds five pages, copied into one
-file with pdf-lib: `bengali.pdf` here, a Chromium print of "Каждое утро школа
+file with pdf-lib: `bengali.pdf` here, its font named 宋体 in UTF-8, a Chromium print of "Каждое утро школа
 поёт гимн" in Noto Sans, and the last pages of two LibreOffice documents in Noto
 Sans, one Russian and `ligature.pdf` here. The fifth is "таблица" in Noto Sans,
 written with pdf-lib as our own tools write text, with 114 codes that are drawn
