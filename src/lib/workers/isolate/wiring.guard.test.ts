@@ -190,6 +190,20 @@ describe("the daemon's own thread", () => {
       ).toMatch(/from .*page-pictures\/repair-pictures\.ts/);
   }, 120_000);
 
+  it("CONTROL: glyphs read in the daemon for the words of a page are seen", () => {
+    expect(
+      problems(
+        reach(
+          mutant(
+            "src/lib/workers/pdf-text/native.ts",
+            "seams.readGlyphs ?? readGlyphsHere",
+            "readGlyphsHere",
+          ),
+        ),
+      ).join("\n"),
+    ).toMatch(/getDocument from .*pdf-text\/drawn-glyphs\.ts/);
+  }, 120_000);
+
   it("CONTROL: a parse nobody listed, behind an `await import`, is seen", () => {
     const found = problems(
       reach(

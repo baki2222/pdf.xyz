@@ -1,0 +1,33 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd"><html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title></title>
+<meta name="Creator" content="Chromium"/>
+<meta name="Producer" content="Skia/PDF m149"/>
+<meta name="CreationDate" content="2026-12-26T22:38:00Z"/>
+<meta name="ModDate" content="2026-12-26T22:38:00Z"/>
+</head>
+<body>
+<doc>
+  <page width="464.879970" height="750.000000">
+    <flow>
+      <block xMin="17.999999" yMin="18.244628" xMax="441.670879" yMax="29.975096">
+        <line xMin="17.999999" yMin="18.244628" xMax="441.670879" yMax="29.975096">
+          <word xMin="17.999999" yMin="18.244628" xMax="49.325681" yMax="29.975096">Avgv‡i</word>
+          <word xMin="52.242918" yMin="18.244628" xMax="75.585934" yMax="29.975096">bZyb</word>
+          <word xMin="78.503170" yMin="18.244628" xMax="114.684077" yMax="29.975096">we¨vj‡q</word>
+          <word xMin="117.601313" yMin="18.244628" xMax="161.934075" yMax="29.975096">cÖwZw`b</word>
+          <word xMin="164.851311" yMin="18.244628" xMax="194.023673" yMax="29.975096">mKv‡j</word>
+          <word xMin="196.940909" yMin="18.244628" xMax="247.072255" yMax="29.975096">wk¶v_x©iv</word>
+          <word xMin="249.989491" yMin="18.244628" xMax="280.325671" yMax="29.975096">RvZxq</word>
+          <word xMin="283.242908" yMin="18.244628" xMax="317.649888" yMax="29.975096">msMxZ</word>
+          <word xMin="320.567125" yMin="18.244628" xMax="343.320542" yMax="29.975096">Mvq;</word>
+          <word xMin="346.237778" yMin="18.244628" xMax="364.038558" yMax="29.975096">g~j¨</word>
+          <word xMin="366.955795" yMin="18.244628" xMax="413.667462" yMax="29.975096">12,500.00</word>
+          <word xMin="416.584698" yMin="18.244628" xMax="441.670879" yMax="29.975096">UvKv</word>
+        </line>
+      </block>
+    </flow>
+  </page>
+</doc>
+</body>
+</html>

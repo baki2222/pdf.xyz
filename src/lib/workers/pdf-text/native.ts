@@ -50,6 +50,7 @@ import { flowInReadingOrder } from "./reading-flow";
 import {
   AttemptAbortedError,
   isAttemptAbort,
+  rethrowIfAttemptAbort,
   signalOption,
   throwIfAttemptAborted,
   type RunControl,
@@ -58,6 +59,9 @@ import { inTurns } from "../breathe";
 import { bboxFlowSteps, layoutTextSteps, parseBboxLayout } from "./parse";
 import { RIGHT_TO_LEFT, withoutHiddenMarks } from "./reading-letters";
 import { sheetLines, turnedItems, turnedPages } from "./reading-tables";
+import type { GlyphReader } from "./drawn-glyphs";
+import { WHOLE_WORDS_MS, type WholeWords, wholeWords } from "./whole-words";
+import { joinLayoutPages, mayBeCutInLayout } from "./whole-words-layout";
 import {
   resolveNativePdfTextConfig,
   type NativePdfTextConfig,
@@ -94,6 +98,11 @@ export interface PdfTextSeams {
   fileExists?: (filePath: string) => boolean;
   exec?: PdfTextExec;
   fs?: PdfTextFs;
+  /**
+   * Reads where a page draws its glyphs (defaults to pdf.js, here). The
+   * daemon's stands for the one its child has (`../isolate/deps`).
+   */
+  readGlyphs?: GlyphReader;
 }
 
 /** The real subprocess runner; exported so an abort test drives THIS function. */
@@ -188,7 +197,14 @@ export function pdfTextArgs(
   ];
 }
 
-/** Write the PDF to an isolated temp dir, run pdftotext, and always clean up. */
+/**
+ * Write the PDF to an isolated temp dir, run pdftotext, and always clean up.
+ *
+ * The answer is poppler's own, with the words of Indian scripts cut as poppler
+ * cuts them. PDF to Word, PDF to Excel and Extract Tables ask through
+ * {@link runWithWholeWords} instead. The others still take this one, each for
+ * the reason beside its name in `./whole-words.callers.test.ts`.
+ */
 async function runPdfText(
   binary: string,
   config: NativePdfTextConfig,
@@ -231,6 +247,33 @@ async function runPdfText(
   } finally {
     await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+/** pdf.js is loaded by the first page that needs it. */
+const readGlyphsHere: GlyphReader = async (...args) =>
+  (await import("./drawn-glyphs")).readDrawnGlyphs(...args);
+
+/**
+ * `-bbox-layout` with the words of Indian scripts whole (`./whole-words`): the
+ * one door through which a tool gets words with their boxes, before any code
+ * that reads lines, sides, tables or paragraphs. It opens the PDF with pdf.js
+ * when such a word may be cut, so only for tools whose job runs in a process
+ * of its own (`../isolate/runner`). All of it is inside pdftotext's own time.
+ */
+async function runWithWholeWords(
+  binary: string,
+  config: NativePdfTextConfig,
+  seams: PdfTextSeams,
+  bytes: Uint8Array,
+  run: RunControl = {},
+): Promise<WholeWords> {
+  const end = Date.now() + config.timeoutMs;
+  const xhtml = await runPdfText(binary, config, seams, "bbox", bytes, run);
+  return wholeWords(xhtml, bytes, {
+    deadline: Math.min(end, Date.now() + WHOLE_WORDS_MS),
+    ...signalOption(run.signal),
+    read: seams.readGlyphs ?? readGlyphsHere,
+  });
 }
 
 /**
@@ -313,7 +356,7 @@ export function createNativePdfTablesExtractor(
     flowInReadingOrder(
       await inTurns(
         bboxFlowSteps(
-          await runPdfText(binary, config, seams, "bbox", bytes, run),
+          (await runWithWholeWords(binary, config, seams, bytes, run)).xhtml,
         ),
       ),
     );
@@ -321,27 +364,55 @@ export function createNativePdfTablesExtractor(
 
 /**
  * PDF to Excel's text: `-layout`, its padding kept, as before. Only a PDF with
- * a right-to-left letter is read a second time, for the words with their
- * boxes, and its pages that read from the right are turned
- * (`./reading-tables`). No sign of direction is left on the others.
+ * a right-to-left letter, or one of an Indian script beside a space, is read a
+ * second time, for the words with their boxes. Its pages that read from the
+ * right are turned (`./reading-tables`), and no sign of direction is left on
+ * the others; its words of Indian scripts are put together where the boxes say
+ * so (`./whole-words-layout`).
  */
 export function createNativePdfSheetsExtractor(
   binary: string,
   config: NativePdfTextConfig,
   seams: PdfTextSeams = {},
 ): PdfSheetsExtractor {
-  const read = createNativePdfTextExtractor(binary, config, "keep", seams);
+  /** Without them the text is good as it is, so a failure is no failure. */
+  const wordsIfAny = async (
+    bytes: Uint8Array,
+    left: number,
+    run?: RunControl,
+  ): Promise<WholeWords | null> => {
+    if (left <= 0) return null;
+    try {
+      const own = { ...config, timeoutMs: left };
+      return await runWithWholeWords(binary, own, seams, bytes, run);
+    } catch (error) {
+      rethrowIfAttemptAbort(error);
+      return null;
+    }
+  };
   return async (bytes, run) => {
-    const plain = await read(bytes, run);
-    if (!RIGHT_TO_LEFT.test(plain.text)) return plain;
+    const end = Date.now() + config.timeoutMs;
+    const stdout = await runPdfText(
+      binary,
+      config,
+      seams,
+      "layout",
+      bytes,
+      run,
+    );
+    const fromRight = RIGHT_TO_LEFT.test(stdout);
+    const words = fromRight
+      ? await runWithWholeWords(binary, config, seams, bytes, run)
+      : mayBeCutInLayout(stdout)
+        ? await wordsIfAny(bytes, end - Date.now(), run)
+        : null;
+    const text = words?.pages.size
+      ? await inTurns(joinLayoutPages(stdout, words.pages))
+      : stdout;
+    const plain = await inTurns(layoutTextSteps(text, (page) => page));
+    if (!fromRight || !words) return plain;
     const turned = await inTurns(
-      turnedPages(
-        await inTurns(
-          bboxFlowSteps(
-            await runPdfText(binary, config, seams, "bbox", bytes, run),
-          ),
-        ),
-      ),
+      turnedPages(await inTurns(bboxFlowSteps(words.xhtml))),
     );
     return {
       ...plain,
@@ -367,7 +438,13 @@ export function createNativePdfLayoutExtractor(
   seams: PdfTextSeams = {},
 ): PdfLayoutExtractor {
   return async (bytes: Uint8Array, run?: RunControl): Promise<PdfLayout> => {
-    const xhtml = await runPdfText(binary, config, seams, "bbox", bytes, run);
+    const { xhtml } = await runWithWholeWords(
+      binary,
+      config,
+      seams,
+      bytes,
+      run,
+    );
     const drawn = parseBboxLayout(xhtml);
     if (!RIGHT_TO_LEFT.test(xhtml)) return drawn;
     const turned = await inTurns(

@@ -56,6 +56,7 @@ import {
   type TableExtractDeps,
   type TableExtractRun,
 } from "../table-extract/engine";
+import type { PdfTextSeams } from "../pdf-text/native";
 import { tableExtractDeps } from "../table-extract/native";
 import {
   SVG_FAILED,
@@ -141,6 +142,17 @@ function engineRun<Run extends { ok: boolean }>(
     : null;
 }
 
+/** Where a page draws its glyphs is read by the child, for three tools. */
+export function isolatedPdfTextSeams(): Required<
+  Pick<PdfTextSeams, "readGlyphs">
+> {
+  return {
+    readGlyphs: inChild(() =>
+      Promise.reject(new Error("the glyphs are read in the child")),
+    ),
+  };
+}
+
 /** The page reader is the child's; here it only says that there is one. */
 export function isolatedPdfOfficeSeams(): Required<
   Pick<PdfOfficeExportSeams, "scanPages">
@@ -156,7 +168,10 @@ export function isolatedPdfOfficeExportDeps(
   env: Env = process.env,
   seams: IsolationSeams = {},
 ): PdfOfficeExportDeps {
-  const plain = pdfOfficeExportDeps(env, isolatedPdfOfficeSeams());
+  const plain = pdfOfficeExportDeps(env, {
+    ...isolatedPdfOfficeSeams(),
+    ...isolatedPdfTextSeams(),
+  });
   const { limits } = plain;
   if (!isolationAvailable()) return { ...(limits ? { limits } : {}) };
   return {
@@ -191,7 +206,7 @@ export function isolatedTableExtractDeps(
   env: Env = process.env,
   seams: IsolationSeams = {},
 ): TableExtractDeps {
-  const plain = tableExtractDeps(env);
+  const plain = tableExtractDeps(env, isolatedPdfTextSeams());
   const { limits } = plain;
   if (!isolationAvailable()) return { ...(limits ? { limits } : {}) };
   return {

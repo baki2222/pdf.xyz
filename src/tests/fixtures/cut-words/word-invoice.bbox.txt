@@ -1,0 +1,549 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd"><html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title></title>
+<meta name="Creator" content="Microsoft® Word for Microsoft 365"/>
+<meta name="Producer" content="Microsoft® Word for Microsoft 365"/>
+<meta name="CreationDate" content="2026-12-27T04:41:26+00"/>
+<meta name="ModDate" content="2026-12-27T04:41:26+00"/>
+</head>
+<body>
+<doc>
+  <page width="612.000000" height="792.000000">
+    <flow>
+      <block xMin="77.424000" yMin="72.073160" xMax="95.464940" yMax="84.911600">
+        <line xMin="77.424000" yMin="72.073160" xMax="95.464940" yMax="84.911600">
+          <word xMin="77.424000" yMin="72.073160" xMax="95.464940" yMax="84.911600">ক্রম</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="106.340000" yMin="72.073160" xMax="133.251920" yMax="84.911600">
+        <line xMin="106.340000" yMin="72.073160" xMax="133.251920" yMax="84.911600">
+          <word xMin="106.340000" yMin="72.073160" xMax="133.251920" yMax="84.911600">বিবরণ</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="175.580000" yMin="72.073160" xMax="208.129280" yMax="84.911600">
+        <line xMin="175.580000" yMin="72.073160" xMax="208.129280" yMax="84.911600">
+          <word xMin="175.580000" yMin="72.073160" xMax="208.129280" yMax="84.911600">পরিমাণ</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="247.010000" yMin="72.073160" xMax="264.679040" yMax="84.911600">
+        <line xMin="247.010000" yMin="72.073160" xMax="264.679040" yMax="84.911600">
+          <word xMin="247.010000" yMin="72.073160" xMax="264.679040" yMax="84.911600">মূল্য</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="307.130000" yMin="72.073160" xMax="327.119720" yMax="84.911600">
+        <line xMin="307.130000" yMin="72.073160" xMax="327.119720" yMax="84.911600">
+          <word xMin="307.130000" yMin="72.073160" xMax="311.223560" yMax="84.911600">ম</word>
+          <word xMin="318.414680" yMin="72.073160" xMax="327.119720" yMax="84.911600">োট</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="77.424000" yMin="95.473160" xMax="82.553400" yMax="108.311600">
+        <line xMin="77.424000" yMin="95.473160" xMax="82.553400" yMax="108.311600">
+          <word xMin="77.424000" yMin="95.473160" xMax="82.553400" yMax="108.311600">১</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="106.340000" yMin="95.473160" xMax="153.600200" yMax="108.311600">
+        <line xMin="106.340000" yMin="95.473160" xMax="153.600200" yMax="108.311600">
+          <word xMin="106.340000" yMin="95.473160" xMax="112.584920" yMax="108.311600">তু</word>
+          <word xMin="114.019160" yMin="95.473160" xMax="123.700280" yMax="108.311600">লা</word>
+          <word xMin="126.500000" yMin="95.473160" xMax="133.491920" yMax="108.311600">ও</word>
+          <word xMin="136.220000" yMin="95.473160" xMax="153.600200" yMax="108.311600">সুতা</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="194.210000" yMin="95.473160" xMax="208.250100" yMax="108.311600">
+        <line xMin="194.210000" yMin="95.473160" xMax="208.250100" yMax="108.311600">
+          <word xMin="194.210000" yMin="95.473160" xMax="208.250100" yMax="108.311600">২৫</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="228.530000" yMin="95.473160" xMax="264.653960" yMax="108.311600">
+        <line xMin="228.530000" yMin="95.473160" xMax="264.653960" yMax="108.311600">
+          <word xMin="228.530000" yMin="95.473160" xMax="251.059040" yMax="108.311600">৫০০.</word>
+          <word xMin="251.690000" yMin="95.473160" xMax="264.653960" yMax="108.311600">০০</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="275.450000" yMin="95.473160" xMax="327.173960" yMax="108.311600">
+        <line xMin="275.450000" yMin="95.473160" xMax="327.173960" yMax="108.311600">
+          <word xMin="275.450000" yMin="95.473160" xMax="290.299040" yMax="108.311600">১২,</word>
+          <word xMin="291.050000" yMin="95.473160" xMax="313.579040" yMax="108.311600">৫০০.</word>
+          <word xMin="314.210000" yMin="95.473160" xMax="327.173960" yMax="108.311600">০০</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="77.424000" yMin="118.873160" xMax="84.077280" yMax="131.711600">
+        <line xMin="77.424000" yMin="118.873160" xMax="84.077280" yMax="131.711600">
+          <word xMin="77.424000" yMin="118.873160" xMax="84.077280" yMax="131.711600">২</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="106.340000" yMin="118.873160" xMax="164.606360" yMax="132.311600">
+        <line xMin="106.340000" yMin="118.873160" xMax="164.606360" yMax="132.311600">
+          <word xMin="106.340000" yMin="118.873160" xMax="140.986880" yMax="132.311600">চুক্তিপত্র</word>
+          <word xMin="143.780000" yMin="118.873160" xMax="164.606360" yMax="131.711600">মুদ্রণ</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="200.810000" yMin="118.873160" xMax="208.339760" yMax="131.711600">
+        <line xMin="200.810000" yMin="118.873160" xMax="208.339760" yMax="131.711600">
+          <word xMin="200.810000" yMin="118.873160" xMax="208.339760" yMax="131.711600">৩</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="219.290000" yMin="118.873160" xMax="264.654080" yMax="131.711600">
+        <line xMin="219.290000" yMin="118.873160" xMax="264.654080" yMax="131.711600">
+          <word xMin="219.290000" yMin="118.873160" xMax="227.179040" yMax="131.711600">১,</word>
+          <word xMin="227.930000" yMin="118.873160" xMax="250.579040" yMax="131.711600">২৫০.</word>
+          <word xMin="250.970000" yMin="118.873160" xMax="264.654080" yMax="131.711600">৫০</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="283.370000" yMin="118.873160" xMax="327.174080" yMax="131.711600">
+        <line xMin="283.370000" yMin="118.873160" xMax="327.174080" yMax="131.711600">
+          <word xMin="283.370000" yMin="118.873160" xMax="292.939040" yMax="131.711600">৩,</word>
+          <word xMin="291.530000" yMin="118.873160" xMax="313.099040" yMax="131.711600">৭৫১.</word>
+          <word xMin="313.490000" yMin="118.873160" xMax="327.174080" yMax="131.711600">৫০</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="77.424000" yMin="142.273160" xMax="84.953760" yMax="155.111600">
+        <line xMin="77.424000" yMin="142.273160" xMax="84.953760" yMax="155.111600">
+          <word xMin="77.424000" yMin="142.273160" xMax="84.953760" yMax="155.111600">৩</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="106.340000" yMin="142.273160" xMax="119.417480" yMax="155.111600">
+        <line xMin="106.340000" yMin="142.273160" xMax="119.417480" yMax="155.111600">
+          <word xMin="106.340000" yMin="142.273160" xMax="119.417480" yMax="155.111600">নতু</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="191.210000" yMin="142.273160" xMax="206.817320" yMax="155.111600">
+        <line xMin="191.210000" yMin="142.273160" xMax="206.817320" yMax="155.111600">
+          <word xMin="191.210000" yMin="142.273160" xMax="206.817320" yMax="155.111600">খাতু</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="257.930000" yMin="142.273160" xMax="264.792440" yMax="155.111600">
+        <line xMin="257.930000" yMin="142.273160" xMax="264.792440" yMax="155.111600">
+          <word xMin="257.930000" yMin="142.273160" xMax="264.792440" yMax="155.111600">ন</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="309.290000" yMin="142.273160" xMax="327.195180" yMax="155.111600">
+        <line xMin="309.290000" yMin="142.273160" xMax="327.195180" yMax="155.111600">
+          <word xMin="309.290000" yMin="142.273160" xMax="327.195180" yMax="155.111600">গুরু</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="77.424000" yMin="165.673160" xMax="83.788440" yMax="178.511600">
+        <line xMin="77.424000" yMin="165.673160" xMax="83.788440" yMax="178.511600">
+          <word xMin="77.424000" yMin="165.673160" xMax="83.788440" yMax="178.511600">৪</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="106.340000" yMin="165.673160" xMax="115.084880" yMax="178.511600">
+        <line xMin="106.340000" yMin="165.673160" xMax="115.084880" yMax="178.511600">
+          <word xMin="106.340000" yMin="165.673160" xMax="115.084880" yMax="178.511600">কু</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="197.930000" yMin="165.673160" xMax="208.408040" yMax="178.511600">
+        <line xMin="197.930000" yMin="165.673160" xMax="208.408040" yMax="178.511600">
+          <word xMin="197.930000" yMin="165.673160" xMax="208.408040" yMax="178.511600">ড়ি</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="247.370000" yMin="165.673160" xMax="264.730280" yMax="178.511600">
+        <line xMin="247.370000" yMin="165.673160" xMax="264.730280" yMax="178.511600">
+          <word xMin="247.370000" yMin="165.673160" xMax="253.614920" yMax="178.511600">তু</word>
+          <word xMin="255.049160" yMin="165.673160" xMax="264.730280" yMax="178.511600">লা</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="310.730000" yMin="165.673160" xMax="327.303440" yMax="178.511600">
+        <line xMin="310.730000" yMin="165.673160" xMax="327.303440" yMax="178.511600">
+          <word xMin="310.730000" yMin="165.673160" xMax="318.747800" yMax="178.511600">প</word>
+          <word xMin="321.287600" yMin="165.673160" xMax="327.303440" yMax="178.511600">চ</word>
+        </line>
+        <line xMin="322.004720" yMin="165.673160" xMax="322.004720" yMax="178.511600">
+          <word xMin="322.004720" yMin="165.673160" xMax="322.004720" yMax="178.511600">াঁ</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="74.064000" yMin="214.033160" xMax="123.055920" yMax="226.871600">
+        <line xMin="74.064000" yMin="214.033160" xMax="123.055920" yMax="226.871600">
+          <word xMin="74.064000" yMin="214.033160" xMax="92.104940" yMax="226.871600">ক্রম</word>
+          <word xMin="96.144000" yMin="214.033160" xMax="123.055920" yMax="226.871600">বিবরণ</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="158.540000" yMin="214.033160" xMax="191.089280" yMax="226.871600">
+        <line xMin="158.540000" yMin="214.033160" xMax="191.089280" yMax="226.871600">
+          <word xMin="158.540000" yMin="214.033160" xMax="191.089280" yMax="226.871600">পরিমাণ</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="223.250000" yMin="214.033160" xMax="240.919040" yMax="226.871600">
+        <line xMin="223.250000" yMin="214.033160" xMax="240.919040" yMax="226.871600">
+          <word xMin="223.250000" yMin="214.033160" xMax="240.919040" yMax="226.871600">মূল্য</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="276.530000" yMin="214.033160" xMax="296.519720" yMax="226.871600">
+        <line xMin="276.530000" yMin="214.033160" xMax="296.519720" yMax="226.871600">
+          <word xMin="276.530000" yMin="214.033160" xMax="280.623560" yMax="226.871600">ম</word>
+          <word xMin="287.814680" yMin="214.033160" xMax="296.519720" yMax="226.871600">োট</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="74.064000" yMin="237.463160" xMax="79.193400" yMax="250.301600">
+        <line xMin="74.064000" yMin="237.463160" xMax="79.193400" yMax="250.301600">
+          <word xMin="74.064000" yMin="237.463160" xMax="79.193400" yMax="250.301600">১</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="96.144000" yMin="237.463160" xMax="143.400200" yMax="250.301600">
+        <line xMin="96.144000" yMin="237.463160" xMax="143.400200" yMax="250.301600">
+          <word xMin="96.144000" yMin="237.463160" xMax="102.388920" yMax="250.301600">তু</word>
+          <word xMin="103.823160" yMin="237.463160" xMax="113.504280" yMax="250.301600">লা</word>
+          <word xMin="116.300000" yMin="237.463160" xMax="123.291920" yMax="250.301600">ও</word>
+          <word xMin="126.020000" yMin="237.463160" xMax="143.400200" yMax="250.301600">সুতা</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="177.140000" yMin="237.463160" xMax="191.180100" yMax="250.301600">
+        <line xMin="177.140000" yMin="237.463160" xMax="191.180100" yMax="250.301600">
+          <word xMin="177.140000" yMin="237.463160" xMax="191.180100" yMax="250.301600">২৫</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="74.064000" yMin="260.863160" xMax="80.717280" yMax="273.701600">
+        <line xMin="74.064000" yMin="260.863160" xMax="80.717280" yMax="273.701600">
+          <word xMin="74.064000" yMin="260.863160" xMax="80.717280" yMax="273.701600">২</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="96.144000" yMin="260.863160" xMax="154.406360" yMax="274.301600">
+        <line xMin="96.144000" yMin="260.863160" xMax="154.406360" yMax="274.301600">
+          <word xMin="96.144000" yMin="260.863160" xMax="130.790880" yMax="274.301600">চুক্তিপত্র</word>
+          <word xMin="133.580000" yMin="260.863160" xMax="154.406360" yMax="273.701600">মুদ্রণ</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="183.740000" yMin="260.863160" xMax="240.894080" yMax="273.701600">
+        <line xMin="183.740000" yMin="260.863160" xMax="240.894080" yMax="273.701600">
+          <word xMin="183.740000" yMin="260.863160" xMax="191.269760" yMax="273.701600">৩</word>
+          <word xMin="195.530000" yMin="260.863160" xMax="203.419040" yMax="273.701600">১,</word>
+          <word xMin="204.170000" yMin="260.863160" xMax="226.819040" yMax="273.701600">২৫০.</word>
+          <word xMin="227.210000" yMin="260.863160" xMax="240.894080" yMax="273.701600">৫০</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="74.064000" yMin="284.383160" xMax="81.593760" yMax="297.221600">
+        <line xMin="74.064000" yMin="284.383160" xMax="81.593760" yMax="297.221600">
+          <word xMin="74.064000" yMin="284.383160" xMax="81.593760" yMax="297.221600">৩</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="96.144000" yMin="284.383160" xMax="109.221480" yMax="297.221600">
+        <line xMin="96.144000" yMin="284.383160" xMax="109.221480" yMax="297.221600">
+          <word xMin="96.144000" yMin="284.383160" xMax="109.221480" yMax="297.221600">নতু</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="174.140000" yMin="284.383160" xMax="189.747320" yMax="297.221600">
+        <line xMin="174.140000" yMin="284.383160" xMax="189.747320" yMax="297.221600">
+          <word xMin="174.140000" yMin="284.383160" xMax="189.747320" yMax="297.221600">খাতু</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="234.170000" yMin="284.383160" xMax="241.032440" yMax="297.221600">
+        <line xMin="234.170000" yMin="284.383160" xMax="241.032440" yMax="297.221600">
+          <word xMin="234.170000" yMin="284.383160" xMax="241.032440" yMax="297.221600">ন</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="278.690000" yMin="284.383160" xMax="296.595180" yMax="297.221600">
+        <line xMin="278.690000" yMin="284.383160" xMax="296.595180" yMax="297.221600">
+          <word xMin="278.690000" yMin="284.383160" xMax="296.595180" yMax="297.221600">গুরু</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="74.064000" yMin="307.783160" xMax="80.428440" yMax="320.621600">
+        <line xMin="74.064000" yMin="307.783160" xMax="80.428440" yMax="320.621600">
+          <word xMin="74.064000" yMin="307.783160" xMax="80.428440" yMax="320.621600">৪</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="96.144000" yMin="307.783160" xMax="104.888880" yMax="320.621600">
+        <line xMin="96.144000" yMin="307.783160" xMax="104.888880" yMax="320.621600">
+          <word xMin="96.144000" yMin="307.783160" xMax="104.888880" yMax="320.621600">কু</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="180.860000" yMin="307.783160" xMax="191.338040" yMax="320.621600">
+        <line xMin="180.860000" yMin="307.783160" xMax="191.338040" yMax="320.621600">
+          <word xMin="180.860000" yMin="307.783160" xMax="191.338040" yMax="320.621600">ড়ি</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="223.610000" yMin="307.783160" xMax="240.970280" yMax="320.621600">
+        <line xMin="223.610000" yMin="307.783160" xMax="240.970280" yMax="320.621600">
+          <word xMin="223.610000" yMin="307.783160" xMax="229.854920" yMax="320.621600">তু</word>
+          <word xMin="231.289160" yMin="307.783160" xMax="240.970280" yMax="320.621600">লা</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="280.130000" yMin="307.783160" xMax="296.703440" yMax="320.621600">
+        <line xMin="280.130000" yMin="307.783160" xMax="296.703440" yMax="320.621600">
+          <word xMin="280.130000" yMin="307.783160" xMax="288.147800" yMax="320.621600">প</word>
+          <word xMin="290.687600" yMin="307.783160" xMax="296.703440" yMax="320.621600">চ</word>
+        </line>
+        <line xMin="291.404720" yMin="307.783160" xMax="291.404720" yMax="320.621600">
+          <word xMin="291.404720" yMin="307.783160" xMax="291.404720" yMax="320.621600">াঁ</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="72.504000" yMin="356.143160" xMax="118.615920" yMax="368.981600">
+        <line xMin="72.504000" yMin="356.143160" xMax="118.615920" yMax="368.981600">
+          <word xMin="72.504000" yMin="356.143160" xMax="90.544940" yMax="368.981600">ক্রম</word>
+          <word xMin="91.704000" yMin="356.143160" xMax="118.615920" yMax="368.981600">বিবরণ</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="151.100000" yMin="356.143160" xMax="183.649280" yMax="368.981600">
+        <line xMin="151.100000" yMin="356.143160" xMax="183.649280" yMax="368.981600">
+          <word xMin="151.100000" yMin="356.143160" xMax="183.649280" yMax="368.981600">পরিমাণ</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="204.770000" yMin="237.463160" xMax="296.573960" yMax="250.301600">
+        <line xMin="204.770000" yMin="237.463160" xMax="296.573960" yMax="250.301600">
+          <word xMin="204.770000" yMin="237.463160" xMax="227.299040" yMax="250.301600">৫০০.</word>
+          <word xMin="227.930000" yMin="237.463160" xMax="240.893960" yMax="250.301600">০০</word>
+          <word xMin="244.850000" yMin="237.463160" xMax="259.699040" yMax="250.301600">১২,</word>
+          <word xMin="260.450000" yMin="237.463160" xMax="282.979040" yMax="250.301600">৫০০.</word>
+          <word xMin="283.610000" yMin="237.463160" xMax="296.573960" yMax="250.301600">০০</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="212.690000" yMin="356.143160" xMax="230.359040" yMax="368.981600">
+        <line xMin="212.690000" yMin="356.143160" xMax="230.359040" yMax="368.981600">
+          <word xMin="212.690000" yMin="356.143160" xMax="230.359040" yMax="368.981600">মূল্য</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="252.770000" yMin="260.863160" xMax="296.574080" yMax="273.701600">
+        <line xMin="252.770000" yMin="260.863160" xMax="296.574080" yMax="273.701600">
+          <word xMin="252.770000" yMin="260.863160" xMax="262.339040" yMax="273.701600">৩,</word>
+          <word xMin="260.930000" yMin="260.863160" xMax="282.499040" yMax="273.701600">৭৫১.</word>
+          <word xMin="282.890000" yMin="260.863160" xMax="296.574080" yMax="273.701600">৫০</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="263.090000" yMin="356.143160" xMax="283.079720" yMax="368.981600">
+        <line xMin="263.090000" yMin="356.143160" xMax="283.079720" yMax="368.981600">
+          <word xMin="263.090000" yMin="356.143160" xMax="267.183560" yMax="368.981600">ম</word>
+          <word xMin="274.374680" yMin="356.143160" xMax="283.079720" yMax="368.981600">োট</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="72.504000" yMin="379.543160" xMax="77.633400" yMax="392.381600">
+        <line xMin="72.504000" yMin="379.543160" xMax="77.633400" yMax="392.381600">
+          <word xMin="72.504000" yMin="379.543160" xMax="77.633400" yMax="392.381600">১</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="91.704000" yMin="379.543160" xMax="138.960200" yMax="392.381600">
+        <line xMin="91.704000" yMin="379.543160" xMax="138.960200" yMax="392.381600">
+          <word xMin="91.704000" yMin="379.543160" xMax="97.948920" yMax="392.381600">তু</word>
+          <word xMin="99.383160" yMin="379.543160" xMax="109.064280" yMax="392.381600">লা</word>
+          <word xMin="111.860000" yMin="379.543160" xMax="118.851920" yMax="392.381600">ও</word>
+          <word xMin="121.580000" yMin="379.543160" xMax="138.960200" yMax="392.381600">সুতা</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="169.700000" yMin="379.543160" xMax="183.740100" yMax="392.381600">
+        <line xMin="169.700000" yMin="379.543160" xMax="183.740100" yMax="392.381600">
+          <word xMin="169.700000" yMin="379.543160" xMax="183.740100" yMax="392.381600">২৫</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="194.210000" yMin="379.543160" xMax="283.133960" yMax="392.381600">
+        <line xMin="194.210000" yMin="379.543160" xMax="283.133960" yMax="392.381600">
+          <word xMin="194.210000" yMin="379.543160" xMax="216.739040" yMax="392.381600">৫০০.</word>
+          <word xMin="217.370000" yMin="379.543160" xMax="230.333960" yMax="392.381600">০০</word>
+          <word xMin="231.410000" yMin="379.543160" xMax="246.259040" yMax="392.381600">১২,</word>
+          <word xMin="247.010000" yMin="379.543160" xMax="269.539040" yMax="392.381600">৫০০.</word>
+          <word xMin="270.170000" yMin="379.543160" xMax="283.133960" yMax="392.381600">০০</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="72.504000" yMin="402.963160" xMax="79.157280" yMax="415.801600">
+        <line xMin="72.504000" yMin="402.963160" xMax="79.157280" yMax="415.801600">
+          <word xMin="72.504000" yMin="402.963160" xMax="79.157280" yMax="415.801600">২</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="91.704000" yMin="402.963160" xMax="149.966360" yMax="416.401600">
+        <line xMin="91.704000" yMin="402.963160" xMax="149.966360" yMax="416.401600">
+          <word xMin="91.704000" yMin="402.963160" xMax="126.350880" yMax="416.401600">চুক্তিপত্র</word>
+          <word xMin="129.140000" yMin="402.963160" xMax="149.966360" yMax="415.801600">মুদ্রণ</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="176.300000" yMin="402.963160" xMax="283.134080" yMax="415.801600">
+        <line xMin="176.300000" yMin="402.963160" xMax="283.134080" yMax="415.801600">
+          <word xMin="176.300000" yMin="402.963160" xMax="183.829760" yMax="415.801600">৩</word>
+          <word xMin="184.940000" yMin="402.963160" xMax="192.829040" yMax="415.801600">১,</word>
+          <word xMin="193.610000" yMin="402.963160" xMax="216.259040" yMax="415.801600">২৫০.</word>
+          <word xMin="216.650000" yMin="402.963160" xMax="230.334080" yMax="415.801600">৫০</word>
+          <word xMin="239.330000" yMin="402.963160" xMax="248.899040" yMax="415.801600">৩,</word>
+          <word xMin="247.490000" yMin="402.963160" xMax="269.059040" yMax="415.801600">৭৫১.</word>
+          <word xMin="269.450000" yMin="402.963160" xMax="283.134080" yMax="415.801600">৫০</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="72.504000" yMin="426.363160" xMax="80.033760" yMax="439.201600">
+        <line xMin="72.504000" yMin="426.363160" xMax="80.033760" yMax="439.201600">
+          <word xMin="72.504000" yMin="426.363160" xMax="80.033760" yMax="439.201600">৩</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="91.704000" yMin="426.363160" xMax="104.781480" yMax="439.201600">
+        <line xMin="91.704000" yMin="426.363160" xMax="104.781480" yMax="439.201600">
+          <word xMin="91.704000" yMin="426.363160" xMax="104.781480" yMax="439.201600">নতু</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="166.700000" yMin="426.363160" xMax="182.307320" yMax="439.201600">
+        <line xMin="166.700000" yMin="426.363160" xMax="182.307320" yMax="439.201600">
+          <word xMin="166.700000" yMin="426.363160" xMax="182.307320" yMax="439.201600">খাতু</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="223.610000" yMin="426.363160" xMax="230.472440" yMax="439.201600">
+        <line xMin="223.610000" yMin="426.363160" xMax="230.472440" yMax="439.201600">
+          <word xMin="223.610000" yMin="426.363160" xMax="230.472440" yMax="439.201600">ন</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="265.250000" yMin="426.363160" xMax="283.155180" yMax="439.201600">
+        <line xMin="265.250000" yMin="426.363160" xMax="283.155180" yMax="439.201600">
+          <word xMin="265.250000" yMin="426.363160" xMax="283.155180" yMax="439.201600">গুরু</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="72.504000" yMin="449.763160" xMax="78.868440" yMax="462.601600">
+        <line xMin="72.504000" yMin="449.763160" xMax="78.868440" yMax="462.601600">
+          <word xMin="72.504000" yMin="449.763160" xMax="78.868440" yMax="462.601600">৪</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="91.704000" yMin="449.763160" xMax="100.448880" yMax="462.601600">
+        <line xMin="91.704000" yMin="449.763160" xMax="100.448880" yMax="462.601600">
+          <word xMin="91.704000" yMin="449.763160" xMax="100.448880" yMax="462.601600">কু</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="173.420000" yMin="449.763160" xMax="183.898040" yMax="462.601600">
+        <line xMin="173.420000" yMin="449.763160" xMax="183.898040" yMax="462.601600">
+          <word xMin="173.420000" yMin="449.763160" xMax="183.898040" yMax="462.601600">ড়ি</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="213.050000" yMin="449.763160" xMax="230.410280" yMax="462.601600">
+        <line xMin="213.050000" yMin="449.763160" xMax="230.410280" yMax="462.601600">
+          <word xMin="213.050000" yMin="449.763160" xMax="219.294920" yMax="462.601600">তু</word>
+          <word xMin="220.729160" yMin="449.763160" xMax="230.410280" yMax="462.601600">লা</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="266.690000" yMin="449.763160" xMax="283.263440" yMax="462.601600">
+        <line xMin="266.690000" yMin="449.763160" xMax="283.263440" yMax="462.601600">
+          <word xMin="266.690000" yMin="449.763160" xMax="274.707800" yMax="462.601600">প</word>
+          <word xMin="277.247600" yMin="449.763160" xMax="283.263440" yMax="462.601600">চ</word>
+        </line>
+        <line xMin="277.964720" yMin="449.763160" xMax="277.964720" yMax="462.601600">
+          <word xMin="277.964720" yMin="449.763160" xMax="277.964720" yMax="462.601600">াঁ</word>
+        </line>
+      </block>
+    </flow>
+  </page>
+</doc>
+</body>
+</html>

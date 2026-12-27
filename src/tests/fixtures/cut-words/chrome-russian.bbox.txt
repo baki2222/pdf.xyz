@@ -1,0 +1,95 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd"><html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title></title>
+<meta name="Creator" content="Chromium"/>
+<meta name="Producer" content="Skia/PDF m149"/>
+<meta name="CreationDate" content="2026-12-26T22:16:35Z"/>
+<meta name="ModDate" content="2026-12-26T22:16:35Z"/>
+</head>
+<body>
+<doc>
+  <page width="595.919980" height="842.880000">
+    <flow>
+      <block xMin="29.999999" yMin="31.729979" xMax="325.277328" yMax="41.696776">
+        <line xMin="29.999999" yMin="31.729979" xMax="325.277328" yMax="41.696776">
+          <word xMin="29.999999" yMin="31.729979" xMax="51.418943" yMax="41.696776">Наша</word>
+          <word xMin="53.884275" yMin="31.729979" xMax="75.465818" yMax="41.696776">новая</word>
+          <word xMin="77.931149" yMin="31.729979" xMax="101.644039" yMax="41.696776">школа</word>
+          <word xMin="104.109371" yMin="31.729979" xMax="131.742182" yMax="41.696776">каждое</word>
+          <word xMin="134.207514" yMin="31.729979" xMax="151.750482" yMax="41.696776">утро</word>
+          <word xMin="154.215814" yMin="31.729979" xMax="171.459954" yMax="41.696776">поёт</word>
+          <word xMin="173.925285" yMin="31.729979" xMax="194.895991" yMax="41.696776">гимн,</word>
+          <word xMin="197.361322" yMin="31.729979" xMax="201.355951" yMax="41.696776">а</word>
+          <word xMin="203.821282" yMin="31.729979" xMax="226.857413" yMax="41.696776">потом</word>
+          <word xMin="229.322743" yMin="31.729979" xMax="272.099108" yMax="41.696776">начинается</word>
+          <word xMin="274.564444" yMin="31.729979" xMax="302.988271" yMax="41.696776">первый</word>
+          <word xMin="305.453597" yMin="31.729979" xMax="325.277328" yMax="41.696776">урок.</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="29.999999" yMin="56.952207" xMax="363.500361" yMax="84.128309">
+        <line xMin="29.999999" yMin="56.952207" xMax="363.500361" yMax="69.128310">
+          <word xMin="29.999999" yMin="56.952207" xMax="56.166800" yMax="69.128310">Наша</word>
+          <word xMin="59.178610" yMin="56.952207" xMax="85.544045" yMax="69.128310">новая</word>
+          <word xMin="88.555855" yMin="56.952207" xMax="117.525085" yMax="69.128310">школа</word>
+          <word xMin="120.536894" yMin="56.952207" xMax="154.294951" yMax="69.128310">каждое</word>
+          <word xMin="157.306763" yMin="56.952207" xMax="178.738398" yMax="69.128310">утро</word>
+          <word xMin="181.750192" yMin="56.952207" xMax="202.816766" yMax="69.128310">поёт</word>
+          <word xMin="205.828574" yMin="56.952207" xMax="231.447742" yMax="69.128310">гимн,</word>
+          <word xMin="234.459538" yMin="56.952207" xMax="239.339642" yMax="69.128310">а</word>
+          <word xMin="242.351450" yMin="56.952207" xMax="270.493907" yMax="69.128310">потом</word>
+          <word xMin="273.505706" yMin="56.952207" xMax="325.764131" yMax="69.128310">начинается</word>
+          <word xMin="328.775926" yMin="56.952207" xMax="363.500361" yMax="69.128310">первый</word>
+        </line>
+        <line xMin="29.999999" yMin="71.952207" xMax="54.217954" yMax="84.128309">
+          <word xMin="29.999999" yMin="71.952207" xMax="54.217954" yMax="84.128309">урок.</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="29.999999" yMin="101.528865" xMax="336.113048" yMax="135.777233">
+        <line xMin="29.999999" yMin="101.528865" xMax="336.113048" yMax="117.027234">
+          <word xMin="29.999999" yMin="101.528865" xMax="63.306448" yMax="117.027234">Наша</word>
+          <word xMin="67.140035" yMin="101.528865" xMax="100.699318" yMax="117.027234">новая</word>
+          <word xMin="104.532905" yMin="101.528865" xMax="141.406432" yMax="117.027234">школа</word>
+          <word xMin="145.240018" yMin="101.528865" xMax="188.209012" yMax="117.027234">каждое</word>
+          <word xMin="192.042599" yMin="101.528865" xMax="219.321890" yMax="117.027234">утро</word>
+          <word xMin="223.155478" yMin="101.528865" xMax="249.970110" yMax="117.027234">поёт</word>
+          <word xMin="253.803672" yMin="101.528865" xMax="286.413070" yMax="117.027234">гимн,</word>
+          <word xMin="290.246643" yMin="101.528865" xMax="296.458291" yMax="117.027234">а</word>
+          <word xMin="300.291880" yMin="101.528865" xMax="336.113048" yMax="117.027234">потом</word>
+        </line>
+        <line xMin="29.999999" yMin="120.278865" xMax="179.209275" yMax="135.777233">
+          <word xMin="29.999999" yMin="120.278865" xMax="96.517212" yMax="135.777233">начинается</word>
+          <word xMin="100.350799" yMin="120.278865" xMax="144.549831" yMax="135.777233">первый</word>
+          <word xMin="148.383413" yMin="120.278865" xMax="179.209275" yMax="135.777233">урок.</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="29.999999" yMin="162.647729" xMax="375.751623" yMax="245.508238">
+        <line xMin="29.999999" yMin="162.647729" xMax="375.751623" yMax="187.008240">
+          <word xMin="29.999999" yMin="162.647729" xMax="82.351464" yMax="187.008240">Наша</word>
+          <word xMin="88.377144" yMin="162.647729" xMax="141.126011" yMax="187.008240">новая</word>
+          <word xMin="147.151685" yMin="162.647729" xMax="205.109931" yMax="187.008240">школа</word>
+          <word xMin="211.135611" yMin="162.647729" xMax="278.674782" yMax="187.008240">каждое</word>
+          <word xMin="284.700476" yMin="162.647729" xMax="327.578389" yMax="187.008240">утро</word>
+          <word xMin="333.604074" yMin="162.647729" xMax="375.751623" yMax="187.008240">поёт</word>
+        </line>
+        <line xMin="29.999999" yMin="191.897728" xMax="345.451292" yMax="216.258239">
+          <word xMin="29.999999" yMin="191.897728" xMax="81.255859" yMax="216.258239">гимн,</word>
+          <word xMin="87.281532" yMin="191.897728" xMax="97.045071" yMax="216.258239">а</word>
+          <word xMin="103.070750" yMin="191.897728" xMax="159.374876" yMax="216.258239">потом</word>
+          <word xMin="165.400546" yMin="191.897728" xMax="269.953060" yMax="216.258239">начинается</word>
+          <word xMin="275.978749" yMin="191.897728" xMax="345.451292" yMax="216.258239">первый</word>
+        </line>
+        <line xMin="29.999999" yMin="221.147726" xMax="78.452480" yMax="245.508238">
+          <word xMin="29.999999" yMin="221.147726" xMax="78.452480" yMax="245.508238">урок.</word>
+        </line>
+      </block>
+    </flow>
+  </page>
+</doc>
+</body>
+</html>
