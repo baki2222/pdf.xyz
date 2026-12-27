@@ -94,6 +94,7 @@ const SPEC = {
     docxTextTablesLoose: true,
     docxParagraphLayout: true,
     docxReadingOrder: true,
+    docxDrawnTables: true,
     isolatedReading: true,
     isolatedEditing: true,
     lettersKept: true,

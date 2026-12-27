@@ -236,7 +236,7 @@ const MOST_GROUPS = 6;
  * ("Jan 2026", "Room 112"), wrap: kept whole, they made every letter of
  * their table smaller, 8 points to 6 (read in Word 16, 2026-12-23).
  */
-function isOneFigure(text: string): boolean {
+export function isOneFigure(text: string): boolean {
   const words = text.trim().split(/\s+/);
   if (/[,;]\s/.test(text.trim()) || words.length > MOST_GROUPS) return false;
   if (isNumberCell(text)) return true;

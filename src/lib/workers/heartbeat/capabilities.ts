@@ -85,6 +85,7 @@ export function emptyCapabilities(): HeartbeatCapabilities {
     docxTextTablesLoose: false,
     docxParagraphLayout: false,
     docxReadingOrder: false,
+    docxDrawnTables: false,
     isolatedReading: false,
     isolatedEditing: false,
     lettersKept: false,
