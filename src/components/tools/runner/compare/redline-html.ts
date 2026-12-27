@@ -84,7 +84,7 @@ export const REDLINE_CSS =
   // Not as dark as the letters: it is as high as a minus, which it hid.
   "del{text-decoration-color:color-mix(in srgb,currentColor 50%,transparent)}" +
   "ins{text-decoration-thickness:2px}" +
-  ".sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}.sr::before{content:attr(data-s);white-space:pre}" +
+  ".sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}.sr::before{content:attr(data-s);white-space:pre;direction:ltr;unicode-bidi:bidi-override}" +
   "footer{margin-top:24px;color:var(--muted);font-size:0.85rem}";
 
 /**
@@ -93,7 +93,7 @@ export const REDLINE_CSS =
  * `<style>` and `</style>`, and the e2e sees a wrong one as a CSP violation.
  */
 export const REDLINE_CSS_SHA256 =
-  "9p2gODafpJ+DayzMy5DUjWmHozq21Wfh9BviouDws+E=";
+  "nVeuhlHj14I+DD72jAQuC8VoULn7kaG2gc8Yirlg8Jo=";
 
 /** The page's whole policy. `frame-ancestors` is ignored in a meta, so it is not here. */
 export const REDLINE_CSP = `default-src 'none'; style-src 'sha256-${REDLINE_CSS_SHA256}'; base-uri 'none'; form-action 'none'`;
@@ -142,6 +142,8 @@ const esc = escapeHtml;
 /**
  * What a screen reader is told and nobody sees: the stylesheet's `.sr` makes
  * it of the attribute, so that a copy and the browser's Find do not have it.
+ * It is laid out from left to right letter by letter, because the browser says
+ * it in the order it is laid out (`SAID_CSS` in `compare-result.tsx`).
  */
 const cue = (text: string) => `<span class="sr" data-s="${esc(text)}"></span>`;
 

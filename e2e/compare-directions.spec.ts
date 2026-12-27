@@ -225,9 +225,9 @@ test.describe("the list and the download", () => {
         const [before, , [seen]] = edits[0]!;
         const bare = (s: string) => s.replace(/[\s"\\]/g, "");
         const number = side === "right" ? "36,000" : seen;
-        expect(bare(await rows.first().ariaSnapshot())).toContain(
-          bare(`Removed: ${before.replace(number, `[removed: ${number}]`)}`),
-        );
+        const told = `Removed: ${before.replace(number, `[removed: ${number}]`)}`;
+        expect(bare(await rows.first().ariaSnapshot())).toContain(bare(told));
+        expect(await saidIn(page)).toContain(told);
         // A copy of the line, and the browser's Find, have its words alone.
         const copied = await rows.first().evaluate((row) => {
           const s = getSelection()!;
@@ -263,11 +263,29 @@ test.describe("the list and the download", () => {
         await saved.goto(pathToFileURL(file).href);
         const lines = saved.locator(".l.r, .l.a");
         expectSeen(await seenIn(lines), edits, side, width > 1000);
-        expect(bare(await lines.first().ariaSnapshot())).toContain(
-          bare(`[removed: ${number}]`),
-        );
+        expect(await saidIn(saved)).toContain(told);
       });
 });
+
+/**
+ * What Chromium itself hands to a screen reader. `ariaSnapshot` reads the
+ * stylesheet, and was right while this was not: words that a stylesheet makes
+ * are handed over in the order they are laid out, so an Arabic line came as
+ * "] riyal removed: 36,000: rent [Removed".
+ */
+async function saidIn(page: Page): Promise<string[]> {
+  const session = await page.context().newCDPSession(page);
+  const { nodes } = (await session.send("Accessibility.getFullAXTree")) as {
+    nodes: {
+      ignored: boolean;
+      role?: { value: string };
+      name?: { value: string };
+    }[];
+  };
+  return nodes
+    .filter((n) => !n.ignored && n.role?.value === "StaticText")
+    .map((n) => n.name?.value ?? "");
+}
 
 test.describe("a removed number under its line", () => {
   test.use({ deviceScaleFactor: 2 });

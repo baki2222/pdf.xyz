@@ -412,8 +412,13 @@ function sideText(
  * What is said and not seen is the content of a hidden element's `::before`:
  * a screen reader reads it, and a copy of the line, or the browser's Find,
  * has the words of the line alone. Here, not in the site's stylesheet.
+ *
+ * Laid out from left to right letter by letter, whatever it says: a browser
+ * gives such words to a screen reader in the order they are laid out, not in
+ * the order of the attribute, and Arabic came with its parts turned round.
  */
-const SAID_CSS = "[data-said]::before{content:attr(data-said);white-space:pre}";
+const SAID_CSS =
+  "[data-said]::before{content:attr(data-said);white-space:pre;direction:ltr;unicode-bidi:bidi-override}";
 /**
  * The line through a removed number is as high as its minus and hid it, so
  * "-500" to "500" read as "500" to "500". The line lets the letters through.
