@@ -167,7 +167,9 @@ async function clean(page: Page) {
         run: (
           ctx: Element,
           opts: object,
-        ) => Promise<{ violations: { id: string }[] }>;
+        ) => Promise<{
+          violations: { id: string; nodes: { html: string }[] }[];
+        }>;
       };
     };
     const main = document.querySelector("main")!;
@@ -177,7 +179,9 @@ async function clean(page: Page) {
         values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"],
       },
     });
-    return result.violations.map((v) => v.id);
+    return result.violations.map(
+      (v) => `${v.id}: ${v.nodes.map((n) => n.html.slice(0, 200)).join(" | ")}`,
+    );
   });
   expect(violations).toEqual([]);
 }

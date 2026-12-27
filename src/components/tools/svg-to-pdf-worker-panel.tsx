@@ -357,7 +357,7 @@ function Choice<T extends string>({
   return (
     <fieldset>
       <legend className="text-fg mb-1.5 text-xs font-medium">{label}</legend>
-      <div className="flex flex-wrap gap-x-5">
+      <div className="flex flex-wrap gap-x-5 gap-y-1.5">
         {values.map((choice) => (
           <label
             key={choice}
