@@ -32,7 +32,13 @@
  * the same harness with no abort reports the child ALIVE, so (1) can fail.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PDFDocument } from "pdf-lib";
@@ -110,6 +116,10 @@ import { discoverWorkerSpawnSites, rel } from "@/tests/spawn-sites";
 import { observeFor } from "@/tests/time-bound";
 import { isolatedTableExtractDeps } from "./isolate/deps";
 import { ISOLATED_DIR_PREFIX } from "./isolate/runner";
+import {
+  popplerExec,
+  type PopplerExec,
+} from "./page-pictures/after-ghostscript";
 
 /** Far below the stand-in's 60 s life, far above a kill's few milliseconds. */
 const ABORT_BOUND_MS = 5_000;
@@ -215,6 +225,30 @@ const CASES: Record<string, Case> = {
               child,
               calls,
             ),
+          },
+        ),
+      ),
+      input: pdfInput("compress-pdf", { profile: "deep" }),
+    }),
+  },
+  // Ghostscript has written its file and spoke of a picture; poppler draws.
+  "compress-pdf (the pictures, poppler)": {
+    spawnModule: "src/lib/workers/page-pictures/after-ghostscript.ts",
+    build: (child, calls) => ({
+      processor: createCompressionProcessor(
+        nativeCompressionDeps(
+          {},
+          {
+            resolveOnPath: always,
+            exec: async (_command, args) => {
+              const to = args.find((arg) => arg.startsWith("-sOutputFile="))!;
+              writeFileSync(to.slice("-sOutputFile=".length), PDF);
+              return { stdout: "recoverable image error", stderr: "" };
+            },
+            poppler: redirect<
+              Parameters<PopplerExec>[2],
+              ReturnType<PopplerExec>
+            >(popplerExec as never, child, calls) as PopplerExec,
           },
         ),
       ),

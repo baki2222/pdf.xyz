@@ -252,7 +252,9 @@ proofInputWithText()
     const control = await pdfaPicturesProblem(
       process.env,
       nativePdfArchiveDeps(process.env, {
-        poppler: () => Promise.reject(new Error("no poppler")),
+        poppler: async () => {
+          throw new Error("no poppler");
+        },
       }),
     );
     console.log(`pictures of the original: ${problem ?? "ok"}`);

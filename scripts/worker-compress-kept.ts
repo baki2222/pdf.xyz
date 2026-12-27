@@ -46,7 +46,9 @@ function wordsOf(bytes: Uint8Array): string[] {
 }
 
 /** The check of the pictures, taken out: nothing can be drawn. */
-const noPoppler = () => Promise.reject(new Error("no poppler"));
+const noPoppler = async () => {
+  throw new Error("no poppler");
+};
 
 async function main(): Promise<number> {
   const compression = nativeCompressionDeps(process.env);

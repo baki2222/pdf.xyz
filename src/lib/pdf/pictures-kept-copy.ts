@@ -1,6 +1,6 @@
 /**
  * What a visitor reads when Ghostscript's copy lacked a picture and Compress
- * PDF gave the lossless file instead (`@/lib/workers/page-pictures`), and what
+ * PDF gave the lossless file instead (`@/lib/workers/page-pictures/after-ghostscript`), and what
  * a refusal and the pages say of that check. Feature-scoped: the panel, the
  * batch, the two engines and the tools' content read it.
  */
