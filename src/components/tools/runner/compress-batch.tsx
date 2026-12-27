@@ -36,6 +36,10 @@ import {
   targetOutcome,
   type TargetChoice,
 } from "@/lib/pdf/compress-target";
+import {
+  PICTURES_KEPT_NOTE,
+  PICTURES_KEPT_UNCHANGED,
+} from "@/lib/pdf/pictures-kept-copy";
 import { capBatchFiles } from "@/lib/batch/limits";
 import { reportToolFailed } from "@/lib/telemetry/tool-outcome";
 import { useWorkerStatus } from "../use-worker-status";
@@ -83,6 +87,8 @@ export interface CompressResult {
   target?: { met: boolean; text: string };
   /** The deep path only: the job record does not show the level sent. */
   imageQualityIgnored?: ImageQuality;
+  /** The deep path only: compressing lost a picture, so every one was kept. */
+  picturesKept?: true;
 }
 
 /**
@@ -255,7 +261,7 @@ export async function compressBatchFileDeep(
           targetBytes: sentTarget,
           outputBytes: output.byteLength,
           appliedTargetBytes: compression?.target?.targetBytes ?? null,
-          grayscale: options.grayscale,
+          grayscale: options.grayscale || compression?.picturesKept === true,
         })
       : asked !== undefined
         ? batchTargetAlreadyFits(
@@ -267,9 +273,11 @@ export async function compressBatchFileDeep(
   const level = options.imageQuality ?? DEFAULT_IMAGE_QUALITY;
   const notes = {
     ...(target ? { target } : {}),
-    ...(level !== DEFAULT_IMAGE_QUALITY && compression?.imageQuality !== level
-      ? { imageQualityIgnored: level }
-      : {}),
+    ...(compression?.picturesKept
+      ? { picturesKept: true as const }
+      : level !== DEFAULT_IMAGE_QUALITY && compression?.imageQuality !== level
+        ? { imageQualityIgnored: level }
+        : {}),
   };
   if (keepOriginal) {
     return {
@@ -337,6 +345,14 @@ function describeRow(r: CompressRow) {
             className={r.target.met ? "text-ok" : "text-warn"}
           >
             {r.target.text}
+          </span>
+        </>
+      )}
+      {r.picturesKept && (
+        <>
+          {" · "}
+          <span className="text-warn">
+            {r.unchanged ? PICTURES_KEPT_UNCHANGED : PICTURES_KEPT_NOTE}
           </span>
         </>
       )}

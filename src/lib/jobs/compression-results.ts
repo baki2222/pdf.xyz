@@ -38,6 +38,12 @@ export interface CompressionResultBlock {
    * compares it with what it sent, so nothing here needs the level table.
    */
   imageQuality?: string;
+  /**
+   * The compressed copy lacked a picture the upload shows, so the file is a
+   * lossless repack with every picture as it was (2026-12-27). Present only
+   * then; the panel says so beside the size.
+   */
+  picturesKept?: true;
 }
 
 /** A target-size run, as the job record carries it. Counts only. */
@@ -139,5 +145,6 @@ export function buildCompressionResultBlock(
     pagesOut,
     ...(target ? { target } : {}),
     ...(imageQuality ? { imageQuality } : {}),
+    ...(raw.picturesKept === true ? { picturesKept: true } : {}),
   };
 }
