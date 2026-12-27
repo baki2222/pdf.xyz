@@ -14,7 +14,7 @@ import type { RunStyle } from "./runs";
 export interface RunStyleReader {
   style(
     page: number,
-    run: { transform: readonly number[]; width: number },
+    run: { transform: readonly number[]; width: number; str?: string },
   ): RunStyle;
   /** The page as it was read, or null when it could not be. */
   page(index: number): ReadStyledPage | null;
@@ -73,7 +73,7 @@ export async function openRunStyles(
       return read && { lib, page: pages[index]!, analysis: read.page };
     },
     style(page, run) {
-      const key = `${page}:${run.transform.join(",")}:${run.width}`;
+      const key = `${page}:${run.transform.join(",")}:${run.width}:${run.str}`;
       const known = styles.get(key);
       if (known) return known;
       const a = analysis(page);
@@ -84,6 +84,7 @@ export async function openRunStyles(
         {
           transform: [t[0]!, t[1]!, t[2]!, t[3]!, t[4]!, t[5]!],
           width: run.width,
+          str: run.str,
         },
         a.observed,
       );

@@ -202,7 +202,11 @@ export function readPage(
 ): PageReading {
   const glyphs = [...allGlyphs(analysis)];
   return {
-    byRun: glyphsByRun(glyphs, (g) => shown(g).seen),
+    byRun: glyphsByRun(
+      glyphs,
+      (g) => shown(g).seen,
+      (g) => shown(g).unicode,
+    ),
     glyphsNear: byPlace(glyphs, (g) => {
       const { cx, cy } = shown(g);
       return { x0: cx, y0: cy, x1: cx, y1: cy };

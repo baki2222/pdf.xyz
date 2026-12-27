@@ -476,7 +476,12 @@ async function applyTextAndRedactions(
       .filter((e) => e.page === i)
       .map((e) => ({
         id: e.id,
-        run: { transform: e.run.transform, width: e.run.width },
+        run: {
+          transform: e.run.transform,
+          width: e.run.width,
+          // Of a paragraph it is all the lines, and each run has its own.
+          ...(e.paragraph ? {} : { str: e.original }),
+        },
         text: e.text,
         ...(e.paragraph && {
           paragraph: {

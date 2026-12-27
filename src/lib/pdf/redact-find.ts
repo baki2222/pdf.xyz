@@ -276,19 +276,24 @@ function comparable<T>(text: string, from: (index: number) => T) {
 /**
  * Line a run's characters up with its glyphs, ignoring white space on both
  * sides (pdf.js writes a space where it sees a gap, which the page may not
- * draw as a glyph). Null when the two do not agree exactly.
+ * draw as a glyph). Null when the two do not agree exactly. A glyph without a
+ * letter is one character there, whichever.
  */
 function charBoxesFor(
   str: string,
   glyphs: readonly PageGlyph[],
 ): (Box | null)[] | null {
-  const drawn = glyphs.flatMap((g) => comparable(g.chars, () => g.box));
+  const drawn = glyphs.flatMap((g) =>
+    g.chars === ""
+      ? [{ ch: "", from: g.box }]
+      : comparable(g.chars, () => g.box),
+  );
   const read = comparable(str, (i) => i);
   if (read.length !== drawn.length || read.length === 0) return null;
   const boxes: (Box | null)[] = [...str].map(() => null);
   for (let k = 0; k < read.length; k++) {
     const { ch, from } = read[k]!;
-    if (ch !== drawn[k]!.ch) return null;
+    if (drawn[k]!.ch !== "" && ch !== drawn[k]!.ch) return null;
     const before = boxes[from];
     const box = drawn[k]!.from;
     boxes[from] = before ? unionBox([before, box]) : box;
@@ -640,7 +645,11 @@ export async function readRedactText(
           continue;
         }
         drawnAt.set(place, n);
-        glyphsOf ??= glyphsByRun(pageGlyphs(lib, pdfPage) ?? [], (g) => g.seen);
+        glyphsOf ??= glyphsByRun(
+          pageGlyphs(lib, pdfPage) ?? [],
+          (g) => g.seen,
+          (g) => g.chars,
+        );
         let mine = glyphsOf({ str, transform, width });
         // Two such letters one after the other have the same place. pdf.js
         // reports them in the order they are drawn.
@@ -999,14 +1008,15 @@ function runSliceBox(
 }
 
 /**
- * Where a run is when there is no glyph to go by: along its advance, and an em
- * more for each mark, because pdf.js counts no width for those.
+ * Where a run is when there is no glyph to go by: along its advance, and two em
+ * more for each mark. pdf.js counts no width for a glyph that holds one, and
+ * "జూ" is one of 1.45 em.
  */
 function advanceBox(run: IndexedRun): Box {
   const [a, b, c, d, e, f] = run.transform;
   const marks = [...run.str].filter((ch) => COMBINES.test(ch)).length;
   const u0 = 0;
-  const u1 = run.width / Math.hypot(a, b) + marks;
+  const u1 = run.width / Math.hypot(a, b) + 2 * marks;
   const at = (u: number, v: number) => ({
     x: e + u * a + v * c,
     y: f + u * b + v * d,
