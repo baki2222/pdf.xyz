@@ -1178,11 +1178,22 @@ export function glyphsByRun<G>(
   };
 }
 
+const runFinders = new WeakMap<
+  StreamAnalysis,
+  (run: RunGeometry) => GlyphRef[]
+>();
+
 /** The glyphs a run painted, and the marks that are drawn on its letters. */
 export function glyphsInRun(
   page: StreamAnalysis,
   run: RunGeometry,
 ): GlyphRef[] {
+  let find = runFinders.get(page);
+  if (!find) runFinders.set(page, (find = runFinder(page)));
+  return find(run);
+}
+
+function runFinder(page: StreamAnalysis): (run: RunGeometry) => GlyphRef[] {
   const all = [...allGlyphs(page)];
   const glyph = ({ show, index }: GlyphRef) => show.glyphs[index]!;
   const byRun = glyphsByRun(
@@ -1190,9 +1201,23 @@ export function glyphsInRun(
     (g) => glyph(g).seen,
     (g) => glyph(g).unicode,
   );
-  const own = new Set(byRun(run));
-  const letters = new Set([...own].map((g) => glyph(g).seen));
-  return all.filter((g) => own.has(g) || letters.has(glyph(g).on!));
+  const marks = new Map<SeenGlyph, number[]>();
+  all.forEach((g, i) => {
+    const { on } = glyph(g);
+    if (!on) return;
+    const beside = marks.get(on);
+    if (beside) beside.push(i);
+    else marks.set(on, [i]);
+  });
+  const placeOf = new Map(all.map((g, i) => [g, i]));
+  return (run) => {
+    const own = new Set<number>();
+    for (const g of byRun(run)) {
+      own.add(placeOf.get(g)!);
+      for (const i of marks.get(glyph(g).seen) ?? []) own.add(i);
+    }
+    return [...own].sort((i, j) => i - j).map((i) => all[i]!);
+  };
 }
 
 /** Visible text: render modes 3 (invisible) and 7 (clip only) paint nothing. */

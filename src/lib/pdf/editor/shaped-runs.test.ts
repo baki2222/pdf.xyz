@@ -13,7 +13,11 @@ import { extractPdfTextItems } from "../text";
 import { analyzePage } from "./page-content";
 import { openRunStyles } from "./run-styles";
 import { placeRuns, textEditFromRun, type TextRun } from "./runs";
-import { shapedRefusal, SHAPES_NOT_LETTERS } from "./shaped-runs";
+import {
+  shapedRefusal,
+  SHAPES_NO_FONT,
+  SHAPES_NOT_LETTERS,
+} from "./shaped-runs";
 
 /**
  * Which text Edit PDF does not offer to retype.
@@ -36,10 +40,11 @@ async function read(bytes: Uint8Array) {
   }));
   const refused = all.filter((r) => r.style.refusal !== null);
   for (const { style } of refused)
-    expect(style.refusal).toBe(SHAPES_NOT_LETTERS);
+    expect([SHAPES_NOT_LETTERS, SHAPES_NO_FONT]).toContain(style.refusal);
   const strs = (list: typeof all) => list.map(({ run }) => run.str);
   return {
     all,
+    why: new Map(all.map(({ run, style }) => [run.str, style.refusal])),
     refused: strs(refused),
     offered: strs(all.filter((r) => r.style.refusal === null)),
   };
@@ -106,6 +111,45 @@ describe("text that is stored as shapes", () => {
     // And before it: "ক" stands over the first half of that letter.
     const before = "/Span BMC [(k) 300 (s)] TJ EMC /Span BMC (m) Tj EMC";
     expect((await pageRuns(before)).refused).toEqual(["ক", "ম"]);
+  });
+
+  it("a letter that is called a space counts on its own line only", async () => {
+    const lines = "(ks) Tj 0 -30 Td (mk) Tj";
+    const { refused, offered } = await pageRuns(lines);
+    expect({ refused, offered }).toEqual({ refused: ["ক"], offered: ["মক"] });
+  });
+
+  it("a line whose last sign pdf.js has as a text of its own", async () => {
+    const { why } = await read(indicFile("word-kannada-names"));
+    // "ು" follows each, and would go with it; nothing follows "ಸರು".
+    for (const str of ["ಮತ್ತ", "ನಲವತ್ತ"])
+      expect(why.get(str)).toBe(SHAPES_NO_FONT);
+    expect(why.get("ಸರು")).toBeNull();
+  });
+
+  it("a line is not offered with a letter of the next one, but with its shadow it is", async () => {
+    // A sign that pdf.js reads later, and that is drawn on this letter.
+    const sign = "(k) Tj /Span BMC (u) Tj EMC -100 0 Td (m) Tj";
+    expect((await pageRuns(sign)).offered).not.toContain("ক");
+    const shadow = "(mk) Tj 0.5 -0.5 Td (mk) Tj";
+    expect((await pageRuns(shadow)).refused).toEqual([]);
+  });
+
+  it("says to type the new words only in a script that the Text tool can write", async () => {
+    const one = async (letter: string) => {
+      const bytes = await pageOf(line("(ks) Tj"), undefined, {
+        s: " ",
+        k: letter,
+      });
+      return (await read(bytes)).why.get(letter);
+    };
+    expect(await one("ক")).toBe(SHAPES_NOT_LETTERS);
+    expect(await one("क")).toBe(SHAPES_NOT_LETTERS);
+    expect(await one("க")).toBe(SHAPES_NO_FONT);
+    // The letters that the file names beside a shape without one say it too.
+    const named = await pageOf(line(`${says("ல்")} (x) Tj EMC`));
+    expect((await read(named)).why.get("\0")).toBe(SHAPES_NO_FONT);
+    expect(await one("క")).toBe(SHAPES_NO_FONT);
   });
 
   it("control: the same letters without any of them are offered", async () => {

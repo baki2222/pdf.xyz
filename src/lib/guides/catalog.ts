@@ -3165,7 +3165,7 @@ export const guides: Guide[] = [
           `A scanned page is a picture of words, so Edit text has nothing to offer there, and the page says it has no editable text. Running ${nameOf("ocr-pdf")} does not change that for this tool: the recognised words are an invisible layer under the picture, and Edit text does not offer that layer, because the words you see are still part of the picture.`,
           `To rework the words of a scan, use ${nameOf("pdf-to-word")} with “${WORD_OCR_LABEL}” ticked: it recognises the text first and gives you a Word document to edit. That tool runs on a secure server rather than in your browser.`,
           "Text the editor cannot change safely, such as vertical text or text nested deep inside an embedded object, is refused with a message rather than half-changed. So is new text in a script the editor cannot draw, such as Arabic, Hebrew or Thai.",
-          "Many PDFs store Bengali, Hindi and other Indian text as shapes, not as the letters you read. Retyping such a line would damage its words, so the editor says that and does not open it. Put a Whiteout box over the line and type the new words with the Text tool instead. The old text stays in the file under the box.",
+          "Many PDFs store Bengali, Hindi and other Indian text as shapes, not as the letters you read. Retyping such a line would damage its words, so the editor says that and does not open it. Put a Whiteout box over the line and type the new words with the Text tool instead. The Text tool can't write some scripts, such as Tamil and Telugu: there, place a picture of the new words with the Image tool. The old text stays in the file under the box; the Redact tool removes it.",
         ],
       },
     ],
@@ -5743,7 +5743,7 @@ export const guides: Guide[] = [
         heading: "What the text file holds",
         body: [
           "A PDF records where each run of text sits on the page rather than where its lines end, so the extractor works the breaks out from positions: a new line where the text drops down the page, and a space where the gap between letters is wide enough to be one. Pages are separated by one blank line, and no page numbers or markers are added unless you tick “Add a line before each page”. Typefaces, bold, colour, pictures and ruled lines are left behind.",
-          "The file is UTF-8, which can hold every alphabet, but the PDF has to say which letter each of its shapes is. A font embedded without that map gives wrong characters or none, and this tool cannot repair them. Bengali, Hindi, Tamil, Gujarati, Punjabi and Malayalam from Word, Chrome and LibreOffice come through as words, though a few joined letters can still split one. Kannada and Telugu can still show a space inside some words.",
+          "The file is UTF-8, which can hold every alphabet, but the PDF has to say which letter each of its shapes is. A font embedded without that map gives wrong characters or none, and this tool cannot repair them. Bengali, Hindi, Tamil, Gujarati, Punjabi and Malayalam from Word, Chrome and LibreOffice come through as words, though a few joined letters can still split one. Kannada and Telugu can still show a space inside many words.",
         ],
       },
       {

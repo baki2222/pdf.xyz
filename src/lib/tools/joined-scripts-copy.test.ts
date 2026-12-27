@@ -12,7 +12,11 @@
  */
 import { describe, expect, it } from "vitest";
 import { guides } from "@/lib/guides/catalog";
-import { SHAPES_NOT_LETTERS } from "@/lib/pdf/editor/shaped-runs";
+import {
+  SHAPES_NO_FONT,
+  SHAPES_NOT_LETTERS,
+} from "@/lib/pdf/editor/shaped-runs";
+import { SUPPORTED_SCRIPTS } from "@/lib/pdf/font-packs";
 import { pdfToHtml } from "@/lib/pdf/pdf-to-html";
 import { extractPdfText } from "@/lib/pdf/text";
 import { getToolBySlug, tools } from "@/lib/tools";
@@ -84,7 +88,7 @@ describe("PDF to Text: the languages it names come out as words", () => {
       text,
     )?.[1];
   const spaced = (text: string) =>
-    /([A-Z][^.]*?) can still show a space inside some words\./.exec(text)?.[1];
+    /([A-Z][^.]*?) can still show a space inside many words\./.exec(text)?.[1];
   const list = (text = "") => text.split(/, | and /);
 
   it.each(Object.entries(TEXT_PAGES))("%s names them", (_, text) => {
@@ -145,7 +149,9 @@ describe("the other pages that name these programs", () => {
             },
             reader,
           );
-          const text = (await file!.text()).replace(/<[^>]+>/g, " ");
+          const text = (await file!.text())
+            .replace(/<[^>]+>/g, " ")
+            .replace(/&quot;/g, '"');
           expect(missing(name, text, SCRIPTS[language]), name).toEqual([]);
         }
     },
@@ -176,15 +182,33 @@ describe("Edit PDF: a line that is stored as shapes", () => {
 
   it("the page and its guide say so, and what to do", () => {
     const guide = guideText("how-to-edit-text-in-a-pdf");
-    for (const text of [answers("edit-pdf"), guide, SHAPES_NOT_LETTERS]) {
+    const told = [answers("edit-pdf"), guide, SHAPES_NOT_LETTERS];
+    for (const text of [...told, SHAPES_NO_FONT]) {
       expect(text).toMatch(SAID);
+      expect(text).toMatch(
+        /old text stays in the file under the box; the Redact tool removes it\./,
+      );
+    }
+    for (const text of told)
       expect(text).toMatch(
         /Whiteout box over (?:it|the line) and type the new words with the Text tool/,
       );
+  });
+
+  it("and where the Text tool has no font, not to type them", () => {
+    expect(SHAPES_NO_FONT).not.toMatch(/type the new words/);
+    const guide = guideText("how-to-edit-text-in-a-pdf");
+    for (const text of [answers("edit-pdf"), guide]) {
+      const named =
+        /can't write some scripts, such as (\w+) and (\w+): there, place a picture of the new words with the Image tool/.exec(
+          text,
+        );
+      expect(named).not.toBeNull();
+      for (const script of named!.slice(1))
+        expect(SUPPORTED_SCRIPTS).not.toContain(script);
     }
-    // Whiteout covers; what the notice has no room for, the pages say.
-    for (const text of [answers("edit-pdf"), guide])
-      expect(text).toMatch(/old text stays in the file under the box/);
+    expect(SUPPORTED_SCRIPTS).toContain("Bengali");
+    expect(SUPPORTED_SCRIPTS).toContain("Devanagari");
   });
 });
 
