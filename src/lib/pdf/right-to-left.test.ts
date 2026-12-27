@@ -375,6 +375,22 @@ describe("the places of a line's pieces", () => {
     ).toBe("ול של");
   });
 
+  // Two patterns took minutes for such lines. What holds this is the suite's
+  // own time limit, not a number of its own.
+  it.each([
+    ["signs", "\u05b8"],
+    ["spaces", " "],
+    ["brackets", "("],
+    ["digits and dashes", "1-"],
+  ])("lines with as many %s as a line may have are read in time", (_, sign) => {
+    const long = `ש${sign.repeat((LINE_LETTERS - 10) / sign.length)}ל`;
+    const lines = Array.from({ length: 20 }, (__, i): Piece[] => [
+      [long, 100, 400, 700 - i * 12],
+      ["", 100, 0, 700 - i * 12],
+    ]).flat();
+    expect(readAs(lines).trim().split("\n")).toHaveLength(20);
+  });
+
   it("a letter without a width is as wide as one", () => {
     const pieces: Piece[] = [
       ["ב", 105, 6],

@@ -1,4 +1,5 @@
-import { PDFDocument, PDFName, StandardFonts } from "pdf-lib";
+import { PDFDocument, PDFName } from "pdf-lib";
+import { embedDrawingFont } from "@/lib/pdf/unicode-font";
 
 /**
  * Pages in Arabic and Hebrew, drawn as programs draw them, without a font for
@@ -50,7 +51,7 @@ export async function rightToLeftPdf(
   as: DrawnAs = "words",
 ): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  const helvetica = await doc.embedFont(StandardFonts.Helvetica);
+  const helvetica = await embedDrawingFont(doc, ["A"]);
   const { context } = doc;
   // A letter from the right has the shape of a small Latin one. It takes the
   // places of the letters with accents, which these pages have not.

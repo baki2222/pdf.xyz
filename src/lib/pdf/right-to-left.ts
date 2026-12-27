@@ -220,22 +220,23 @@ function linesOf(items: readonly TextItemLike[], named: boolean): Line[] {
 function lettersOf(place: Placed, names: NamedBy): Drawn[] {
   const { text, index, x0, x1 } = place;
   const parts: string[] = [];
-  text
-    .trim()
-    // A sign that stands by itself has a letter: the gap before that is none.
-    .replace(
-      names.signsFirst ? /(?<=(?:^|\s)\p{M}+)\s+/gu : /\s+(?=\p{M}+(?:\s|$))/gu,
-      "",
-    )
-    .split(/\s+/u)
-    .forEach((word, i) => {
-      if (i > 0) parts.push(" ");
-      parts.push(
-        ...(readsFromRight(word) || ONLY_MARKS.test(word)
-          ? drawnParts(word, names)
-          : [...word]),
-      );
-    });
+  // A sign that stands by itself has a letter: the gap before that is none.
+  const words: string[] = [];
+  let before = "";
+  for (const word of text.trim().split(/\s+/u)) {
+    if (words.length > 0 && ONLY_MARKS.test(names.signsFirst ? before : word))
+      words[words.length - 1] += word;
+    else words.push(word);
+    before = word;
+  }
+  words.forEach((word, i) => {
+    if (i > 0) parts.push(" ");
+    // One by one: a word of a crafted file can be too long to spread.
+    for (const part of readsFromRight(word) || ONLY_MARKS.test(word)
+      ? drawnParts(word, names)
+      : word)
+      parts.push(part);
+  });
   const step = (x1 - x0) / Math.max(1, parts.length);
   return parts.map((part, i) => ({
     text: part,
