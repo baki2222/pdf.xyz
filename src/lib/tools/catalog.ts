@@ -453,7 +453,6 @@ export const tools: Tool[] = [
     slug: "svg-to-pdf",
     name: "SVG to PDF",
     tagline: "Print drawings at their true size.",
-    cardSummary: "Turn SVG drawings into one PDF.",
     description:
       "Turn SVG drawings into one PDF, a page for each at the drawing's own size. Lines stay lines and text stays text. Made on our secure server.",
     category: "convert-to",
@@ -462,7 +461,7 @@ export const tools: Tool[] = [
     badge: "new",
     accept: ["SVG", "SVGZ"],
     outputs: ["PDF"],
-    keywords: ["svg to pdf", "svgz", "print svg"],
+    keywords: ["svgz", "print svg"],
     related: ["pdf-to-svg", "merge-pdf", "png-to-pdf", "resize-pdf"],
   },
   {
