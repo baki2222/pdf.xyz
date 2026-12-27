@@ -836,6 +836,8 @@ interface Glyph {
   hangs?: true;
   /** ... the file's own text has a space before it. */
   spaced?: true;
+  /** ... the first glyph of its text object. */
+  begins?: true;
   ascent: number;
   descent: number;
   run: Omit<ScannedRun, "text">;
@@ -859,6 +861,8 @@ interface LineBuild {
 
 /** A word gap: wider than this many ems and no space glyph between. */
 const SPACE_GAP_EM = 0.18;
+/** ... on a page in an Indian script, between two text objects: two cells. */
+const CELL_GAP_EM = 0.12;
 /** A column gap: wider than this, the line ends and a new box starts. */
 const SPLIT_GAP_EM = 1.6;
 /** Off the baseline by more than this many ems: a new line. */
@@ -905,7 +909,7 @@ function addToLine(line: LineBuild, g: Glyph): void {
     !g.isSpace &&
     !/\s$/.test(prev.unicode) &&
     !g.hangs &&
-    (!!g.spaced || gap > SPACE_GAP_EM * em);
+    (!!g.spaced || gap > (g.begins ? CELL_GAP_EM : SPACE_GAP_EM) * em);
   line.glyphs.push({ g, spaceBefore });
   if (g.unicode !== "") line.said = g;
   line.end = Math.max(line.end, along + g.advance);
@@ -1627,6 +1631,8 @@ function walkPage(
     }
   };
 
+  /** Was the last glyph of this text object seen? */
+  let seen = false;
   const showText = (op: number, glyphList: unknown[]) => {
     const font = st.font;
     if (!font || st.fontSize === 0) return;
@@ -1761,12 +1767,12 @@ function walkPage(
       const said = word?.text !== undefined;
       const unicode =
         word?.text ?? (typeof g.unicode === "string" ? g.unicode : "");
-      if (
-        !inMask &&
-        !word?.skip &&
-        (said || unicode.length > 0) &&
-        glyphSeen(start, end, dx, dy, ascent, descent)
-      )
+      // A sign without a width is seen with its letter: Word cuts a cell off
+      // where the letter ends, and draws the sign a hair after that.
+      seen =
+        (seen && !!word?.hangs) ||
+        glyphSeen(start, end, dx, dy, ascent, descent);
+      if (!inMask && !word?.skip && (said || unicode.length > 0) && seen)
         glyphs.push({
           op,
           ox: start[0],
@@ -1783,6 +1789,7 @@ function walkPage(
           ...(said ? { said } : {}),
           ...(word?.hangs ? { hangs: word.hangs } : {}),
           ...(word?.spaced ? { spaced: word.spaced } : {}),
+          ...(word?.begins ? { begins: word.begins } : {}),
           ascent,
           descent,
           run: runAt(start, end, unicode.trim() === ""),
@@ -2006,6 +2013,7 @@ function walkPage(
         break;
       }
       case OPS.beginText:
+        seen = false;
         st.textMatrix = null;
         st.x = st.lineX = 0;
         st.y = st.lineY = 0;
@@ -2555,6 +2563,31 @@ function pdfLibLoader(
     return doc;
   };
 }
+
+/**
+ * The document whose text pdf-lib can read: `lib`, or for a file that opens
+ * without a password but is locked against changes a decrypted copy, made
+ * once and only if a page asks for it. Null where neither can be had.
+ */
+function readableLib(
+  lib: import("pdf-lib").PDFDocument | null,
+  bytes: Uint8Array,
+): () => Promise<import("pdf-lib").PDFDocument | null> {
+  let plain: Promise<import("pdf-lib").PDFDocument | null> | undefined;
+  return async () => {
+    if (!lib?.isEncrypted) return lib;
+    if (bytes.length > MAX_LOCKED_BYTES) return null;
+    plain ??= import("@/lib/pdf/security/protected-pdf")
+      .then(({ openProtectedPdf }) => openProtectedPdf(bytes))
+      .then((opened) =>
+        opened.kind === "opened" ? pdfLibLoader(opened.pdf.plain)() : null,
+      )
+      .catch(() => null);
+    return plain;
+  };
+}
+/** A larger locked file keeps pdf.js's letters: the copy is made in memory. */
+const MAX_LOCKED_BYTES = 32 * 1024 * 1024;
 
 function rawImageSource(
   load: () => Promise<import("pdf-lib").PDFDocument | null>,
@@ -3306,6 +3339,7 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
     const properties = bestEffort
       ? undefined
       : await propertiesOf(first.doc, lib);
+    const readable = readableLib(lib, bytes);
     const pages: ScannedPage[] = [];
     for (let n = 1; n <= pageCount; n++) {
       if (bestEffort && (!decoded.has(n) || late() || full())) {
@@ -3345,7 +3379,7 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
           ? []
           : await pageLinks(page, base, pageBox);
       const masks = softMasksOf(pdfjs.OPS, ol);
-      const words = await scanWords(lib, n, ol, pdfjs.OPS);
+      const words = await scanWords(readable, n, ol, pdfjs.OPS);
       const elements = walkPage(
         pdfjs,
         page,

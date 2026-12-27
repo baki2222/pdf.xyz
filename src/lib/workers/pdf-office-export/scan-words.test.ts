@@ -87,11 +87,11 @@ const STILL: Record<string, number> = {
   "indic-lines/chrome-telugu-names": 9,
   // In Noto Sans Bengali the end of "ক্ত" and "ক্র" hangs 0.2 em over what
   // follows, as wide as the gap between two cells: "ডাক্তার", "শুক্রবার".
-  "named-letters/bengali": 4,
-  // Cells that touch, or stand less than 0.18 em apart, are one piece of text.
-  "indic-lines/excel-c4": 13,
+  "named-letters/bengali": 3,
+  // Cells that touch, or stand less than 0.12 em apart, are one piece of text.
+  "indic-lines/excel-c4": 10,
   "indic-lines/excel-narrow": 17,
-  "indic-lines/excel-tiny": 27,
+  "indic-lines/excel-tiny": 22,
 };
 
 describe("the words on a slide, against the words that were typed", () => {
@@ -270,6 +270,80 @@ describe("the shapes Word calls spaces", () => {
   });
 });
 
+describe("two cells of a table", () => {
+  /** "ক", and "ন" in a text object of its own `gap` ems after it. */
+  const cells = (gap: number) => {
+    const at = 100 + 10 * gap;
+    return ["ka", `ET BT /F1 10 Tf 1 0 0 1 ${at} 100 Tm`, "na"] as const;
+  };
+
+  it("stay two where the page shows a gap, however narrow", async () => {
+    // The browser's own table: a pixel of padding on each side of letters of
+    // 16 pixels, 0.125 em.
+    const [ka] = await word("ka");
+    const wide = ka!.width / 10;
+    expect(await wordText(...cells(wide + 0.124))).toBe("ক ন");
+    // CONTROL: less is no gap that is seen, and in one text object a word may
+    // have one inside it.
+    expect(await wordText(...cells(wide + 0.11))).toBe("কন");
+    expect(await wordText("ka", 0.13, "na")).toBe("কন");
+  });
+
+  it("that begin with a sign are none: it belongs to the letter before", async () => {
+    const [ka] = await word("ka");
+    const at = 100 + ka!.width + 1.5;
+    expect(
+      await wordText(
+        "ka",
+        `ET BT /F1 10 Tf 1 0 0 1 ${at} 100 Tm`,
+        "0 Tz",
+        "o",
+        "100 Tz",
+        "na",
+      ),
+    ).toBe("কোন");
+  });
+});
+
+describe("a sign that is cut off with its cell", () => {
+  it("is on the slide with its letter", async () => {
+    // Word cuts a cell off where its letters end, and draws a sign without a
+    // width a hair after that: "দূ" was "দ".
+    const [ka] = await word("ka");
+    const shut = 100 + ka!.width;
+    const cell = async (clip: number, from = 100, ...more: string[]) =>
+      (
+        await word(
+          `ET 0 0 ${clip} 800 re W n BT /F1 10 Tf 1 0 0 1 ${from} 100 Tm`,
+          "ka",
+          0.05,
+          "0 Tz",
+          "o",
+          ...more,
+        )
+      )
+        .map((l) => l.runs.map((r) => r.text).join(""))
+        .join();
+    expect(await cell(shut)).toBe("কো");
+    // CONTROLS: a letter behind the sign is off, and so may all of it be.
+    expect(await cell(shut, 100, "100 Tz", "na")).toBe("কো");
+    expect(await cell(shut, 100 + 3 * ka!.width)).toBe("");
+  });
+});
+
+describe("a file that is locked against changes", () => {
+  it("has its words whole too: pdf-lib is given a decrypted copy", async () => {
+    const locked = read(`${FIXTURES}/locked-indic/chrome-noto.pdf`);
+    const lib = await PDFDocument.load(locked, { ignoreEncryption: true });
+    expect(lib.isEncrypted).toBe(true);
+    const text = await textOf(locked);
+    expect(text).toBe(await textOf(indicFile("chrome-noto")));
+    expect(
+      missingFrom(typedWords(INDIC_LINES["chrome-noto"]), wordsIn(text)),
+    ).toEqual([]);
+  });
+});
+
 /** A page of a few shapes: see `named-letters-page.ts`. */
 const line = (inside: string) => `BT /F 20 Tf 20 50 Td ${inside} ET`;
 const small = async (
@@ -386,7 +460,8 @@ describe("a page stays as pdf.js reads it", () => {
   const setUp = async () => {
     const bytes = await pageOf(CONTENT);
     const { OPS, ...ol } = await parted(bytes);
-    return { doc: await PDFDocument.load(bytes), ol, OPS };
+    const doc = await PDFDocument.load(bytes);
+    return { doc: async () => doc, ol, OPS };
   };
 
   it("CONTROL: this one does not", async () => {
@@ -441,10 +516,12 @@ describe("a page stays as pdf.js reads it", () => {
 
   it("when the file is encrypted, is not read by pdf-lib, or has no such page", async () => {
     const { doc, ol, OPS } = await setUp();
-    expect(await scanWords(null, 1, ol, OPS)).toBeNull();
+    expect(await scanWords(async () => null, 1, ol, OPS)).toBeNull();
     expect(await scanWords(doc, 2, ol, OPS)).toBeNull();
-    const locked = Object.create(doc, { isEncrypted: { value: true } });
-    expect(await scanWords(locked as PDFDocument, 1, ol, OPS)).toBeNull();
+    const locked = Object.create(await doc(), {
+      isEncrypted: { value: true },
+    }) as PDFDocument;
+    expect(await scanWords(async () => locked, 1, ol, OPS)).toBeNull();
   });
 
   it("not because there is an annotation on it", async () => {
@@ -485,60 +562,65 @@ const EVERY = ["src", "e2e"].flatMap((root) =>
 );
 
 describe("the PDFs of this repository", () => {
-  it("only a page with an Indian script is read again, and its slide has no hole", async () => {
-    const seen = { without: 0, locked: 0 };
-    const again: string[] = [];
-    for (const file of EVERY.sort()) {
-      const bytes = read(file);
-      const opened = await openNodePdf(bytes, { maxImageSize: 1 }).catch(
-        () => null,
-      );
-      if (!opened) {
-        seen.locked++;
-        continue;
-      }
-      const { pdfjs, doc, close } = opened;
-      let words = false;
-      try {
-        const lib = await PDFDocument.load(bytes, {
-          ignoreEncryption: true,
-        }).catch(() => null);
-        for (let n = 1; n <= doc.numPages; n++) {
-          const page = await doc.getPage(n);
-          const { items } = await page.getTextContent();
-          const has = items.some((i) => "str" in i && INDIC.test(i.str));
-          let asked = 0;
-          const counted =
-            lib &&
-            (new Proxy(lib, {
-              get(target, key) {
-                if (key === "getPages") asked++;
-                const value = Reflect.get(target, key) as unknown;
-                return typeof value === "function" ? value.bind(target) : value;
-              },
-            }) as PDFDocument);
-          const ol = await page.getOperatorList();
-          const answer = await scanWords(counted, n, ol, pdfjs.OPS);
-          if (!has) expect(answer, file).toBeNull();
-          if (!has) expect(asked, file).toBe(0);
-          words ||= answer !== null;
+  const seen = { without: 0, locked: 0 };
+  const again: string[] = [];
+  // In parts: all of them together are too long for one test on a busy machine.
+  const PARTS = [0, 1, 2, 3, 4, 5, 6, 7];
+  EVERY.sort();
+  it.each(PARTS)(
+    "only a page with an Indian script is read again, and its slide has no hole (part %i)",
+    async (part) => {
+      for (const file of EVERY.filter((_, i) => i % PARTS.length === part)) {
+        const bytes = read(file);
+        const opened = await openNodePdf(bytes, { maxImageSize: 1 }).catch(
+          () => null,
+        );
+        if (!opened) {
+          seen.locked++;
+          continue;
         }
-      } finally {
-        await close();
+        const { pdfjs, doc, close } = opened;
+        let words = false;
+        try {
+          const lib = await PDFDocument.load(bytes, {
+            ignoreEncryption: true,
+          }).catch(() => null);
+          for (let n = 1; n <= doc.numPages; n++) {
+            const page = await doc.getPage(n);
+            const { items } = await page.getTextContent();
+            const has = items.some((i) => "str" in i && INDIC.test(i.str));
+            let asked = 0;
+            const counted = async () => {
+              asked++;
+              return lib;
+            };
+            const ol = await page.getOperatorList();
+            const answer = await scanWords(counted, n, ol, pdfjs.OPS);
+            if (!has) expect(answer, file).toBeNull();
+            if (!has) expect(asked, file).toBe(0);
+            words ||= answer !== null;
+          }
+        } finally {
+          await close();
+        }
+        if (!words) {
+          seen.without++;
+          continue;
+        }
+        again.push(file.replace(`${FIXTURES}/`, ""));
+        const slide = (await linesOf(bytes))
+          .map(({ runs }) => runs.map((r) => r.text).join(""))
+          .join("\n");
+        // Their letters are lost in the files themselves: see their READMEs.
+        if (!/library-one-object|gs-letters\//.test(file))
+          expect(slide, file).not.toMatch(/(?!\n)\p{Cc}/u);
+        expect(slide, file).not.toMatch(/ {2}|^ *$/m);
       }
-      if (!words) {
-        seen.without++;
-        continue;
-      }
-      again.push(file.replace(`${FIXTURES}/`, ""));
-      const slide = (await linesOf(bytes))
-        .map(({ runs }) => runs.map((r) => r.text).join(""))
-        .join("\n");
-      // Their letters are lost in the files themselves: see their READMEs.
-      if (!/library-one-object|gs-letters\//.test(file))
-        expect(slide, file).not.toMatch(/(?!\n)\p{Cc}/u);
-      expect(slide, file).not.toMatch(/ {2}|^ *$/m);
-    }
+    },
+    60_000,
+  );
+
+  it("HEALTH: most have no such page, and many have", () => {
     // 48 of 193 when this was written.
     expect(seen.without).toBeGreaterThanOrEqual(130);
     expect(again.length).toBeGreaterThanOrEqual(45);
@@ -553,5 +635,5 @@ describe("the PDFs of this repository", () => {
         "named-letters/hindi.pdf",
       ]),
     );
-  }, 180_000);
+  });
 });

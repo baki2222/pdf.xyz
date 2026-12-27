@@ -47,6 +47,13 @@ import {
   LetterScales,
 } from "../../lib/workers/pdf-to-svg/letter-outlines";
 import { scanPdfPages } from "../../lib/workers/pdf-office-export/page-scan";
+import { joinPage } from "../../lib/workers/pdf-text/whole-words";
+import { joinLayoutPage } from "../../lib/workers/pdf-text/whole-words-layout";
+import {
+  type DrawnGlyph,
+  stretchSteps,
+} from "../../lib/workers/pdf-text/drawn-stretches";
+import { atOnce } from "../../lib/workers/breathe";
 import { cleanPageSvg } from "../../lib/workers/pdf-to-svg/page-svg";
 import {
   outlinesLetters,
@@ -483,6 +490,61 @@ async function main(): Promise<void> {
         `BT /F 20 Tf 20 50 Td (m) Tj ${drawn} (m) Tj ET`,
       );
       return () => scanPdfPages(page);
+    });
+
+  // Poppler's answer for such a page: one word in very many pieces, alone and
+  // beside others; boxes as high as the page; words over one another.
+  const WORDS = "the words of a page in an Indian script";
+  tooMuch[WORDS] = [];
+  interface Piece {
+    x: number;
+    y?: number;
+    object?: number;
+    high?: number;
+  }
+  for (const [shape, piece] of Object.entries({
+    "one word in many pieces": (i) => ({ x: i / 100 }),
+    "that word beside many others": (i, n) =>
+      i < n / 2 ? { x: i / 100 } : { x: 20 * i, object: i },
+    "boxes as high as the page": (i, n) => ({
+      x: 20 * i,
+      object: i,
+      high: 500 * n,
+    }),
+    "a page of short lines": (i) => ({
+      x: 5 * (i % 2),
+      y: 12 * (i >> 1),
+      object: i >> 1,
+    }),
+  } satisfies Record<string, (i: number, n: number) => Piece>) as [
+    string,
+    (i: number, n: number) => Piece,
+  ][])
+    await compare(WORDS, shape, (size, more) => {
+      const count = size / 5 + more;
+      const words = Array.from({ length: count }, (_, i) => piece(i, count));
+      const glyphs = words.map(({ x, y = 0, object = 1 }): DrawnGlyph => ({
+        object,
+        x,
+        end: x + 5,
+        y: 100 + y,
+        size: 10,
+        text: "ক",
+        shape: "f ক",
+        font: "f",
+      }));
+      const boxes = words
+        .map(
+          ({ x, y = 0, high = 10 }) =>
+            `<word xMin="${x}" yMin="${92 + y - high}" xMax="${x + 5}" yMax="${102 + y + high}">ক</word>`,
+        )
+        .join("");
+      const page = `<page><line>${boxes}</line></page>`;
+      const row = "ক ".repeat(count);
+      return () => {
+        const { joins } = joinPage(page, atOnce(stretchSteps(glyphs)));
+        return joinLayoutPage(row, joins);
+      };
     });
 
   const controls = {

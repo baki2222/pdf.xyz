@@ -44,37 +44,45 @@ describe("the PDFs of this repository", () => {
     }
   });
 
-  it("change only where a page has an Indian script, and lose no letter", async () => {
-    const changed: string[] = [];
-    const same: string[] = [];
-    const without: string[] = [];
-    const files = (
-      readdirSync(FIXTURES, { recursive: true }) as string[]
-    ).filter((name) => name.endsWith(".pdf"));
-    for (const name of files.sort()) {
-      const bytes = new Uint8Array(readFileSync(path.join(FIXTURES, name)));
-      // One that needs a password never gets this far: poppler refuses it.
-      const xhtml = await popplerCuts(bytes).catch(() => null);
-      if (xhtml === null) continue;
-      const answer = await wholeWords(xhtml, bytes, {
-        deadline: Date.now() + 60_000,
-        read: readDrawnGlyphs,
-      });
-      const before = wordsOf(xhtml).map((w) => w.text);
-      const after = wordsOf(answer.xhtml).map((w) => w.text);
-      if (!before.some((w) => INDIC.test(w))) {
-        expect(answer.xhtml, name).toBe(xhtml);
-        without.push(name);
-        continue;
+  const changed: string[] = [];
+  const without: string[] = [];
+  const files = (readdirSync(FIXTURES, { recursive: true }) as string[])
+    .filter((name) => name.endsWith(".pdf"))
+    .sort();
+  // In parts: all of them together are too long for one test on a busy machine.
+  const PARTS = [0, 1, 2, 3, 4, 5];
+  it.each(PARTS)(
+    "change only where a page has an Indian script, and lose no letter (part %i)",
+    async (part) => {
+      for (const name of files.filter((_, i) => i % PARTS.length === part)) {
+        const bytes = new Uint8Array(readFileSync(path.join(FIXTURES, name)));
+        // One that needs a password never gets this far: poppler refuses it.
+        const xhtml = await popplerCuts(bytes).catch(() => null);
+        if (xhtml === null) continue;
+        const answer = await wholeWords(xhtml, bytes, {
+          deadline: Date.now() + 60_000,
+          read: readDrawnGlyphs,
+        });
+        const before = wordsOf(xhtml).map((w) => w.text);
+        const after = wordsOf(answer.xhtml).map((w) => w.text);
+        if (!before.some((w) => INDIC.test(w))) {
+          expect(answer.xhtml, name).toBe(xhtml);
+          without.push(name);
+          continue;
+        }
+        if (answer.xhtml !== xhtml) changed.push(name);
+        expect([...after.join("")].sort(), name).toEqual(
+          [...before.join("")].sort(),
+        );
+        // No word without such a letter is made of two.
+        for (const word of after.filter((w) => !INDIC.test(w)))
+          expect(before, name).toContain(word);
       }
-      (answer.xhtml === xhtml ? same : changed).push(name);
-      expect([...after.join("")].sort(), name).toEqual(
-        [...before.join("")].sort(),
-      );
-      // No word without such a letter is made of two.
-      for (const word of after.filter((w) => !INDIC.test(w)))
-        expect(before, name).toContain(word);
-    }
+    },
+    60_000,
+  );
+
+  it("HEALTH: most have no such page, and many change", () => {
     // 50 of 188 changed when this was written.
     expect(without.length).toBeGreaterThanOrEqual(100);
     expect(changed.length).toBeGreaterThanOrEqual(40);
@@ -87,5 +95,5 @@ describe("the PDFs of this repository", () => {
       "named-letters/hindi.pdf",
     ])
       expect(named).toContain(file);
-  }, 120_000);
+  });
 });

@@ -51,7 +51,10 @@ export const TOUCHES = 0.1;
 export const TOUCHES_WHERE_SPACED = 0.2;
 /** Two text objects can be two cells: only a hair between them. */
 export const TOUCHES_ACROSS = 0.05;
-/** Inside a number, which Word writes sign by sign. */
+/**
+ * Beside a sign inside a number, which Word writes sign by sign. Two digits
+ * that far apart are two amounts in a narrow table.
+ */
 export const TOUCHES_IN_NUMBER = 0.12;
 /** How far back a glyph may start: a sign goes over its letter. */
 const BACK = 1;
@@ -65,6 +68,8 @@ const LEVEL = 0.35;
 /** A gap that is seen, and the least room a space has. */
 const GAP = 0.1;
 const HAIR = 0.03;
+/** A word has fewer narrow gaps than this in it. */
+const MANY_GAPS = 3;
 /** How many glyphs to each side say whether a space is one. */
 const NEAR = 12;
 /** So many spaces at one place are looked at; more of them are a space. */
@@ -79,8 +84,15 @@ const isSpace = ({ text }: DrawnGlyph) => /^\s+$/u.test(text);
 
 const DIGIT =
   "\\u0966-\\u096f\\u09e6-\\u09ef\\u0a66-\\u0a6f\\u0ae6-\\u0aef\\u0b66-\\u0b6f\\u0be6-\\u0bef\\u0c66-\\u0c6f\\u0ce6-\\u0cef\\u0d66-\\u0d6f";
-const ENDS_IN_NUMBER = new RegExp(`[${DIGIT}][.,:/\\u2013-]?$`, "u");
-const GOES_ON_IN_NUMBER = new RegExp(`^[${DIGIT}.,:/\\u2013-]`, "u");
+const IN_NUMBER = ".,:/\\u2013-";
+const ENDS_IN_DIGIT = new RegExp(`[${DIGIT}]$`, "u");
+const ENDS_IN_SIGN = new RegExp(`[${DIGIT}][${IN_NUMBER}]$`, "u");
+const STARTS_WITH_DIGIT = new RegExp(`^[${DIGIT}]`, "u");
+const STARTS_WITH_SIGN = new RegExp(`^[${IN_NUMBER}]`, "u");
+/** Is a number cut here beside one of its signs? */
+const isInNumber = (before: string, after: string) =>
+  (ENDS_IN_DIGIT.test(before) && STARTS_WITH_SIGN.test(after)) ||
+  (ENDS_IN_SIGN.test(before) && STARTS_WITH_DIGIT.test(after));
 
 /** Glyphs by the whole point their line is at, from left to right. */
 function rowsOf(glyphs: readonly DrawnGlyph[]): Map<number, DrawnGlyph[]> {
@@ -134,33 +146,41 @@ function spacesOf(glyphs: readonly DrawnGlyph[]): Spaces {
   return { real, fonts };
 }
 
-/** Text objects with a gap that is seen and has no space in it: table rows. */
+/**
+ * Text objects that are table rows: a gap that is seen has no space in it, or
+ * several narrow ones have none and the object has no space at all.
+ */
 function looseObjects(
   glyphs: readonly DrawnGlyph[],
   isReal: (g: DrawnGlyph) => boolean,
 ): Set<number> {
   const loose = new Set<number>();
+  const withSpace = new Set<number>();
+  const narrow = new Map<number, number>();
   let last: DrawnGlyph | undefined;
   let end = 0;
   let spaced = false;
   for (const g of glyphs) {
     if (isSpace(g)) {
-      spaced ||= isReal(g);
+      if (isReal(g)) {
+        spaced = true;
+        withSpace.add(g.object);
+      }
       continue;
     }
     if (last?.object === g.object && Math.abs(g.y - last.y) < LEVEL * g.size) {
-      if (
-        g.x - end > TOUCHES_WHERE_SPACED * g.size &&
-        !spaced &&
-        !hasNoWidth(last) &&
-        !hasNoWidth(g)
-      )
-        loose.add(g.object);
+      const gap = (g.x - end) / g.size;
+      if (gap > TOUCHES && !spaced && !hasNoWidth(last) && !hasNoWidth(g)) {
+        if (gap > TOUCHES_WHERE_SPACED) loose.add(g.object);
+        else narrow.set(g.object, (narrow.get(g.object) ?? 0) + 1);
+      }
       end = Math.max(end, g.end);
     } else end = g.end;
     last = g;
     spaced = false;
   }
+  for (const [object, gaps] of narrow)
+    if (gaps >= MANY_GAPS && !withSpace.has(object)) loose.add(object);
   return loose;
 }
 
@@ -247,8 +267,7 @@ export function* stretchSteps(
     } else {
       // No cell begins with a sign.
       if (isSign(g.text)) back = BACK;
-      if (ENDS_IN_NUMBER.test(s.tail) && GOES_ON_IN_NUMBER.test(g.text))
-        most = TOUCHES_IN_NUMBER;
+      if (isInNumber(s.tail, g.text)) most = TOUCHES_IN_NUMBER;
     }
     return room >= -back && room <= most && !spaceBetween(s, g, em);
   };

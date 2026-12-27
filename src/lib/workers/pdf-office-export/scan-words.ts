@@ -37,6 +37,8 @@ export interface ScanWord {
   hangs?: true;
   /** The file's own text has a space before it. */
   spaced?: true;
+  /** The first of its text object: two cells of a table are never one. */
+  begins?: true;
 }
 /** Per operator that draws text: one entry for each of its glyphs. */
 export type ScanWords = ReadonlyMap<number, readonly ScanWord[]>;
@@ -106,12 +108,14 @@ function matched(
   const words = new Map<number, ScanWord[]>();
   const both: Both[][] = [[]];
   let inAnnotation = false;
+  let begins = false;
   for (let i = 0; i < ol.fnArray.length; i++) {
     const fn = ol.fnArray[i]!;
     // The page's own content has no annotation in it.
     if (fn === OPS.beginAnnotation) inAnnotation = true;
     else if (fn === OPS.endAnnotation) inAnnotation = false;
     if (inAnnotation) continue;
+    if (fn === OPS.beginText) begins = true;
     const mark = marks.get(fn);
     if (mark) {
       if (stretches[both.length]?.mark !== mark) return null;
@@ -126,7 +130,8 @@ function matched(
       i,
       glyphs.map((glyph) => {
         const g = read[own.length];
-        const word: ScanWord = {};
+        const word: ScanWord = begins ? { begins } : {};
+        begins = false;
         // One that is not there is caught by the count below.
         if (g?.glyph.code === glyph.originalCharCode)
           own.push({ g: g!, letter: letterOf(glyph), word });
@@ -157,10 +162,11 @@ function nameOf(
 
 /**
  * The words of page `pageNumber` of `doc`, for the operators pdf.js paints it
- * by; null where the page stays as pdf.js reads it.
+ * by; null where the page stays as pdf.js reads it. `load` is asked only for a
+ * page with a letter of an Indian script.
  */
 export async function scanWords(
-  doc: PDFDocument | null,
+  load: () => Promise<PDFDocument | null>,
   pageNumber: number,
   ol: OpList,
   OPS: NodePdfjs["OPS"],
@@ -168,8 +174,9 @@ export async function scanWords(
   const isIndic = ol.fnArray.some((_, i) =>
     glyphsOf(OPS, ol, i)?.some((g) => INDIC.test(letterOf(g))),
   );
+  const doc = isIndic ? await load() : null;
   // An encrypted file is still encrypted in pdf-lib's hands.
-  if (!isIndic || !doc || doc.isEncrypted) return null;
+  if (!doc || doc.isEncrypted) return null;
   const lib = await import("pdf-lib");
   let stretches: Stretch[];
   try {

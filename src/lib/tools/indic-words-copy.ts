@@ -8,7 +8,7 @@
  * one language at a time, and each limit with a file that shows it.
  */
 export const INDIC_WORDS =
-  "Bengali, Hindi, Tamil, Gujarati, Punjabi and Malayalam from Word, Chrome and LibreOffice come through as words, though a few joined letters can still split one. Kannada and Telugu can still show a space inside some words.";
+  "Bengali, Hindi, Tamil, Gujarati, Punjabi and Malayalam from Word, Chrome and LibreOffice come through as words, though a few joined letters can still split one. Kannada and Telugu can still show a space inside some words. Words in any of these that are turned on the page or set with wide letter spacing can too.";
 
 /** Of a PDF by any other program. */
 export const INDIC_WORDS_ELSEWHERE =

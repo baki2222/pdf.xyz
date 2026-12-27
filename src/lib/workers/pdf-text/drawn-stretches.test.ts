@@ -101,8 +101,38 @@ describe("which letters stand together", () => {
     ).toEqual([2, 1]);
   });
 
-  it("inside a number they may be 0.12 em apart, and only there", () => {
+  it("a row of cells with narrow gaps and no space is no word either", () => {
+    const spaced: Given[] = [
+      [KA, 0, 1],
+      [" ", 1, 1.3],
+      [RA, 1.3, 2],
+    ];
+    /** `n` letters of one text object, each 0.15 em after the last. */
+    const row = (n: number): Given[] =>
+      Array.from({ length: n }, (_, i) => [
+        KA,
+        9 + i * 1.15,
+        10 + i * 1.15,
+        other,
+      ]);
+    expect(stretches(...spaced, ...row(4))).toEqual([1, 1, 1, 1, 1, 1]);
+    // CONTROLS: fewer of them are the insides of a word, and so are as many
+    // in a line that puts its words apart with a space.
+    expect(stretches(...spaced, ...row(3))).toEqual([1, 1, 3]);
+    const space: Given = [" ", 13.45, 13.7, other];
+    expect(
+      stretches(...spaced, ...row(4), space, [KA, 13.8, 14, other]),
+    ).toEqual([1, 1, 4, 1]);
+  });
+
+  it("beside a sign inside a number they may be 0.12 em apart, and only there", () => {
     expect(TOUCHES_IN_NUMBER).toBe(0.12);
+    expect(
+      stretches(["৫", 0, 1], [",", 1.11, 1.3, other], ["০", 1.41, 2]),
+    ).toEqual([3]);
+    // Two digits so far apart are two amounts of a bank statement: "৫০০.০০"
+    // and "৭২,৭৩০.৫০" were one number.
+    expect(stretches(["০", 0, 1], ["৭", 1.11, 1.7, other])).toEqual([1, 1]);
     expect(stretches(["৫", 0, 1], [".", 1.11, 1.3, other])).toEqual([2]);
     expect(stretches([".", 0, 1], ["৫", 1.11, 1.3, other])).toEqual([1, 1]);
     expect(stretches(["৫", 0, 1], [KA, 1.11, 1.7, other])).toEqual([1, 1]);

@@ -141,6 +141,14 @@ const AT_START = 0.12;
 const LINE_FROM_TOP = 0.3;
 /** So many glyphs on each side are looked at for a word's start. */
 const MANY_STARTS = 64;
+/**
+ * So many looks a page may take. A page of prose takes a few dozen a word; a
+ * word with a box as high as the page asks for every line of it. The words
+ * after that keep poppler's pieces.
+ */
+const MANY_LOOKS = 5_000_000;
+/** No word is in more pieces than this: poppler cuts a long one into ten. */
+export const MOST_PARTS = 40;
 
 interface Start extends Home {
   x: number;
@@ -159,12 +167,15 @@ function homes(stretches: readonly Stretch[]): (word: Word) => Home | null {
       row.push({ stretch, glyph, x });
   });
   for (const row of rows.values()) row.sort((a, b) => a.x - b.x);
+  const lines = [...rows].sort(([a], [b]) => a - b);
+  let looks = 0;
 
   return ({ x0, y0, x1, y1 }) => {
     let best: Home | null = null;
     let least = Infinity;
     const top = y0 + LINE_FROM_TOP * (y1 - y0);
     const look = ({ stretch, glyph, x }: Start): boolean => {
+      looks += 1;
       const off = Math.abs(x - x0);
       if (off > least || off > AT_START * largest) return false;
       const s = stretches[stretch]!;
@@ -183,9 +194,11 @@ function homes(stretches: readonly Stretch[]): (word: Word) => Home | null {
       least = d;
       return true;
     };
-    for (let key = Math.floor(top); key <= Math.ceil(y1 + 0.5); key++) {
-      const row = rows.get(key);
-      if (!row) continue;
+    const last = Math.ceil(y1 + 0.5);
+    for (let n = firstFrom(lines, Math.floor(top), ([y]) => y); ; n++) {
+      const [y, row] = lines[n] ?? [Infinity, []];
+      if (y > last) break;
+      if (++looks > MANY_LOOKS) return null;
       const from = firstFrom(row, x0, (s) => s.x);
       for (let k = from; k < Math.min(row.length, from + MANY_STARTS); k++)
         if (!look(row[k]!)) break;
@@ -216,6 +229,7 @@ function joinLines(
       .find((w) => startsIn(w, home));
     if (!whole) return false;
     const { parts, text } = whole;
+    if (parts.length === MOST_PARTS) return false;
     const asked =
       isAsked(text, word.text) ||
       (home.glyph < parts[0]!.home!.glyph && isAsked(word.text, text));

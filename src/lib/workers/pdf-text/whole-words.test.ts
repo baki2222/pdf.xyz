@@ -27,8 +27,8 @@ import {
   MAX_PAGE_GLYPHS,
   readDrawnGlyphs,
 } from "./drawn-glyphs";
-import type { DrawnGlyph } from "./drawn-stretches";
-import { wholeWords } from "./whole-words";
+import { type DrawnGlyph, stretchSteps } from "./drawn-stretches";
+import { joinPage, MOST_PARTS, wholeWords } from "./whole-words";
 import {
   joinLayoutPage,
   joinLayoutPages,
@@ -347,6 +347,47 @@ describe("a page that is not read keeps poppler's text", () => {
         read: readDrawnGlyphs,
       }),
     ).rejects.toBeInstanceOf(AttemptAbortedError);
+  });
+});
+
+describe("a small crafted page does not hold the worker", () => {
+  // That the work grows no faster than the page: src/tests/hostile/parse-cost.
+  const HIGH = 100_000;
+  /** Lines of pieces that touch, each piece in a box so much too high. */
+  const joined = (lines: number, pieces: number, high = 0) => {
+    const at = Array.from({ length: lines * pieces }, (_, i) => ({
+      x: 5 * (i % pieces),
+      y: 12 * Math.floor(i / pieces),
+    }));
+    const glyphs = at.map(({ x, y }): DrawnGlyph => ({
+      object: y,
+      x,
+      end: x + 5,
+      y: 10 + y,
+      size: 10,
+      text: "ক",
+      shape: "ক",
+      font: "f",
+    }));
+    const boxes = at.map(
+      ({ x, y }) =>
+        `<word xMin="${x}" yMin="${y - high}" xMax="${x + 5}" yMax="${12 + y + high}">ক</word>`,
+    );
+    const page = `<page><line>${boxes.join("")}</line></page>`;
+    return textsOf(joinPage(page, atOnce(stretchSteps(glyphs))).part);
+  };
+
+  it("a word has at most so many pieces", () => {
+    expect(joined(1, MOST_PARTS)).toEqual(["ক".repeat(MOST_PARTS)]);
+    expect(joined(1, MOST_PARTS + 1)).toEqual(["ক".repeat(MOST_PARTS), "ক"]);
+  });
+
+  it("the words after so many looks keep poppler's pieces", () => {
+    // CONTROL: with boxes of their own height all of them are joined.
+    expect(new Set(joined(2_000, 2))).toEqual(new Set(["কক"]));
+    const tall = joined(2_000, 2, HIGH);
+    expect(tall.at(-1)).toBe("ক");
+    expect(tall.join("").length).toBe(4_000);
   });
 });
 
