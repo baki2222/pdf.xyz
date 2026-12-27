@@ -20,6 +20,8 @@ const SHARED = 0.3;
 const NEXT = 0.6;
 /** More pieces than this are not looked at: each is held against the others. */
 const MOST = 500;
+/** And of so many letters: each text is read again for each other piece. */
+const MOST_LETTERS = 20_000;
 const ONLY_SIGNS = /^[\p{M}\p{P}\p{S}\s]*$/u;
 
 /** Does `a` leave a gap that `b` may stand in? */
@@ -56,13 +58,16 @@ function collide(a: Stretch, b: Stretch): boolean {
 
 /** The pieces of a line, from left to right, in lines that do not overlap. */
 export function lanesOf<T extends Stretch>(pieces: readonly T[]): T[][] {
+  let letters = 0;
+  for (const { text } of pieces) letters += text.length;
+  if (pieces.length > MOST || letters > MOST_LETTERS) return [[...pieces]];
   let far: T | undefined;
   const some = pieces.some((piece) => {
     const hit = far !== undefined && collide(far, piece);
     if (!far || piece.x1 > far.x1) far = piece;
     return hit;
   });
-  if (!some || pieces.length > MOST) return [[...pieces]];
+  if (!some) return [[...pieces]];
 
   /** What was drawn in one go: each piece at the end of the one before. */
   const runs: T[][] = [];

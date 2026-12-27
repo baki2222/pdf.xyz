@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { itemsOfPieces, type Piece } from "@/tests/right-to-left-items";
 import { tablesOfPage } from "./pdf-to-markdown-tables";
 import { readingItems } from "./right-to-left";
+import { lanesOf } from "./right-to-left-lanes";
 import { textItemsToPlainText } from "./text";
 
 /**
@@ -208,6 +209,16 @@ describe("numbers", () => {
         ["1", 116, 6],
       ]),
     ).toBe("المقدمة ....................1");
+    // Nor do they go to a number that the title ends in.
+    expect(
+      readAs([
+        ["الفصل", 509, 26],
+        [" ", 506, 3],
+        ["3", 500, 6],
+        ["....................", 123, 377],
+        ["12", 110, 12],
+      ]),
+    ).toBe("الفصل 3....................12");
     // Those that end a sentence are still the number's.
     expect(
       readAs([
@@ -307,6 +318,20 @@ describe("a line with an Arabic name on an English page", () => {
     },
   );
 
+  it("or by the order they are drawn in, where no colon shows it", () => {
+    expect(
+      lastLine(LEFT_PAGE, [
+        ["We paid", 60, 38],
+        [" ", 98, 3],
+        ["مؤسسة النور", 160, 53],
+        [" ", 157, 3],
+        ["1,250.00", 104, 50],
+        [" ", 213, 3],
+        ["on Monday", 216, 52],
+      ]),
+    ).toBe("We paid مؤسسة النور 1,250.00 on Monday");
+  });
+
   it("and one that was typed before it stays before it", () => {
     expect(
       lastLine(LEFT_PAGE, [
@@ -340,6 +365,18 @@ describe("signs and lines", () => {
     expect(readAs([...line(700), ...line(676)]).split("\n")).toEqual([
       "שלום",
       "שלום",
+    ]);
+  });
+
+  it("nor are lines from the left on such a page", () => {
+    const text = readAs([
+      ["Notes of the meeting", 60, 100, 700],
+      ["Next Monday at ten", 60, 95, 676],
+      ["سلام", 60, 20, 652],
+    ]);
+    expect(text.split("\n").slice(0, 2)).toEqual([
+      "Notes of the meeting",
+      "Next Monday at ten",
     ]);
   });
 
@@ -392,6 +429,51 @@ describe("pages with as many words of each direction", () => {
       "Customer: شركة الأفق",
       "Address: شارع الملك",
     ]);
+  });
+
+  it("and so does a line whose signs show the other side", () => {
+    const text = readAs([
+      ...line(780, ["Invoice /", 43, 36], [" ", 79, 4], ["فاتورة", 83, 18]),
+      ...line(755, ["Customer:", 43, 45], [" ", 88, 4], ["شركة الأفق", 92, 36]),
+      ...line(730, ["Address:", 43, 40], [" ", 83, 4], ["شارع الملك", 87, 48]),
+      ...line(
+        700,
+        ["Present", 43, 42],
+        [" ", 85, 3],
+        [": أحمد سالم,", 88, 46],
+        ["Maria Lopez", 134, 66],
+      ),
+    ]);
+    expect(text.split("\n").at(-1)).toMatch(/^Present .*أحمد سالم.*Maria/);
+  });
+
+  // Two cells of a row after `lines`: which is the first shows the side.
+  const firstOf = (lines: Piece[]) => {
+    const row = line(600, ["12", 60, 12], [" ", 72, 328], ["34", 400, 12]);
+    return readAs([...lines, ...row])
+      .split("\n")
+      .at(-1);
+  };
+
+  it("starts at the right where the other words are few", () => {
+    // Lines of Arabic that a program put at the left edge.
+    const lines = [780, 760, 740, 720].flatMap((y, i) =>
+      line(y, ["هذا النص مكتوب من اليمين", 60, 100 + 20 * i]),
+    );
+    const few = line(700, ["Dubai", 60, 30]);
+    expect(firstOf([...lines, ...few])).toBe("34 12");
+  });
+
+  it("goes by its words where the lines are full", () => {
+    const full = [780, 760, 740].flatMap((y) =>
+      line(
+        y,
+        ["The word is", 60, 250],
+        ["سلام مرحبا", 313, 90],
+        ["today", 406, 6],
+      ),
+    );
+    expect(firstOf(full)).toBe("12 34");
   });
 
   it("starts at the right where its lines do", () => {
@@ -475,6 +557,14 @@ describe("numbers with their signs", () => {
 });
 
 describe("a sign beside a word", () => {
+  it("a bracket that the next line closes stays open", () => {
+    const start: Piece[] = [
+      ["المجموع 5", 500, 40],
+      ["(", 493, 4],
+    ];
+    expect(lastLine(RIGHT_PAGE, start)).toBe("المجموع 5 (");
+  });
+
   it("a bracket that the line before opened is closed", () => {
     const end: Piece[] = [[".(5-7%", 500, 40]];
     expect(lastLine(RIGHT_PAGE, end)).toBe("5-7%).");
@@ -501,5 +591,32 @@ describe("a sign beside a word", () => {
         [".", 344.5, 3],
       ]),
     ).toBe("החתימה.");
+  });
+});
+
+describe("lanesOf", () => {
+  const piece = (nth: number, text: string, x0: number, x1: number) => ({
+    ...{ nth, text, x0, x1 },
+    em: 10,
+  });
+  const word = piece(0, "Trading", 100, 140);
+
+  it("parts two words at one place", () => {
+    expect(lanesOf([word, piece(1, "12,450.00", 110, 150)])).toHaveLength(2);
+  });
+
+  it("keeps a sign on its word, and a word in the gap left for it", () => {
+    expect(lanesOf([word, piece(1, "...", 110, 150)])).toHaveLength(1);
+    expect(lanesOf([piece(1, "...", 90, 130), word])).toHaveLength(1);
+    const withGap = piece(0, "Noor Trading", 100, 200);
+    expect(lanesOf([withGap, piece(1, "and", 120, 135)])).toHaveLength(1);
+  });
+
+  it("takes no line of more pieces or letters than a page has", () => {
+    const many = (count: number, text: string) =>
+      Array.from({ length: count }, (_, i) => piece(i, text, 100, 140));
+    expect(lanesOf(many(60, "ab")).length).toBeGreaterThan(1);
+    expect(lanesOf(many(600, "ab"))).toHaveLength(1);
+    expect(lanesOf(many(60, "ab".repeat(200)))).toHaveLength(1);
   });
 });

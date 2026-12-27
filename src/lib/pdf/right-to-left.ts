@@ -409,10 +409,13 @@ function withoutTurnedSpaces(
   places: Page["places"],
 ): void {
   letters.forEach((letter, i) => {
+    // The first letter of its item.
     if (!letter.spaceLeft) return;
     const { x0, x1, em } = places.get(letter.item)!;
     const before = letters[i - 1];
-    const next = letters.find((l, k) => k > i && l.item !== letter.item);
+    let k = i + 1;
+    while (letters[k]?.item === letter.item) k += 1;
+    const next = letters[k];
     if (
       before &&
       next &&
@@ -612,7 +615,8 @@ function sideOfLines(
 ): { fromRight: boolean; x: number } | null {
   if (MIXED * Math.min(right, left) < Math.max(right, left)) return null;
   const own = lines.filter(({ cells }) => cells.length > 0);
-  const near = AT_MARGIN * Math.min(...own.map(({ em }) => em));
+  const near =
+    AT_MARGIN * own.reduce((least, { em }) => Math.min(least, em), Infinity);
   const starts = mostAt(
     own.map(({ cells }) => cells[0]!.x0),
     near,
@@ -658,7 +662,8 @@ function startsAtMargin(lines: readonly Line[], { margin }: Page): boolean {
     lines.every(
       ({ cells, em }) => Math.abs(cells[0]!.x0 - margin) < AT_MARGIN * em,
     ) &&
-    (lines.length === 1 || Math.max(...ends) - Math.min(...ends) > lines[0]!.em)
+    (lines.length === 1 ||
+      ends.some((x) => Math.abs(x - ends[0]!) > lines[0]!.em))
   );
 }
 
