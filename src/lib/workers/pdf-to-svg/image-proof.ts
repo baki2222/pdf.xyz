@@ -11,6 +11,7 @@ import {
   SVG_LETTERS,
   type SvgLetters,
 } from "@/lib/jobs/pdf-to-svg-options";
+import type { PdfToSvgResultMeta } from "@/lib/jobs/pdf-to-svg-results";
 import { svgPageFileName, svgZipName } from "@/lib/pdf/svg-file-names";
 import { embedDrawingFont } from "@/lib/pdf/unicode-font";
 import { resolveWorkerArtifactManifest } from "../artifacts";
@@ -31,6 +32,8 @@ import {
   jpegPicturesProblem,
 } from "./proof-pictures";
 import { columnPdf, columnProblem } from "./proof-column";
+import { outlinesPdf, outlinesProblem } from "./proof-outlines";
+import { tilesPdf, tilesProblem } from "./proof-tiles";
 import {
   controlProblem,
   lettersPdf,
@@ -46,6 +49,10 @@ import {
   printWordFont,
 } from "./proof-print";
 
+/** What an SVG looks like that nothing was drawn in. */
+const EMPTY_PAGE = `<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="200pt" height="200pt" viewBox="0 0 200 200">
+</svg>
+`;
 const green = rgb(10 / 255, 125 / 255, 50 / 255);
 
 /** A 200 by 300 page that is shown turned, so 300 wide and 200 high. */
@@ -64,14 +71,23 @@ export async function turnedPdf(): Promise<Uint8Array> {
   return doc.save();
 }
 
-/** A layer whose name has the characters that mean something in markup. */
-export async function oddLayerPdf(): Promise<Uint8Array> {
+/** Names with the characters that mean something in markup. */
+const ODD_NAMES = [
+  'Plan "A" <b onclick="1">&',
+  // One that ends its own quotes and goes on as a page would.
+  'Plan">\n<path d="M0 0H200V200H0Z" fill="#ff0000"/><g data-name="b',
+] as const;
+
+/** A box in a layer of this name. */
+export async function oddLayerPdf(
+  name: string = ODD_NAMES[0],
+): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const page = doc.addPage([200, 200]);
   const layer = doc.context.register(
     doc.context.obj({
       Type: "OCG",
-      Name: PDFString.of('Plan "A" <b onclick="1">&'),
+      Name: PDFString.of(name),
     }),
   );
   doc.catalog.set(
@@ -125,7 +141,7 @@ const turnedProblem = (bytes: Uint8Array): string | null => {
 
 const oddLayerProblem = (bytes: Uint8Array): string | null => {
   const svg = new TextDecoder().decode(bytes);
-  if (/onclick|<b\b|Plan/i.test(svg)) return "the layer's name is in it";
+  if (/onclick|<b\b|Plan|ff0000/i.test(svg)) return "the layer's name is in it";
   return svg.includes(`fill="${SVG_PROOF_BOX}"`) ? null : "the box is missing";
 };
 
@@ -143,36 +159,46 @@ export async function runSvgImageProof(
 ): Promise<{ ok: boolean; lines: string[] }> {
   const lines: string[] = [];
   let ok = true;
+  const job = (
+    pdf: Uint8Array,
+    options: Record<string, unknown>,
+    engine: PdfToSvgDeps,
+  ) =>
+    runThroughExecutorOrder({
+      tool: PDF_TO_SVG_TOOL,
+      input: {
+        bytes: pdf,
+        filename: "proof.pdf",
+        contentType: "application/pdf",
+      },
+      options,
+      registry: createProcessorRegistry({ pdfToSvg: engine }),
+      soundness: resolveWorkerSoundness(env),
+      manifest: resolveWorkerArtifactManifest(env),
+    });
   const check = async (
     name: string,
     pdf: Uint8Array,
     options: Record<string, unknown>,
     file: string,
-    problemOf: (bytes: Uint8Array) => string | null | Promise<string | null>,
+    problemOf: (
+      bytes: Uint8Array,
+      found: PdfToSvgResultMeta | undefined,
+    ) => string | null | Promise<string | null>,
     /** The control: the judge must refuse this one. */
     refused = false,
     engine: PdfToSvgDeps = deps,
   ) => {
     let problem: string | null;
     try {
-      const ran = await runThroughExecutorOrder({
-        tool: PDF_TO_SVG_TOOL,
-        input: {
-          bytes: pdf,
-          filename: "proof.pdf",
-          contentType: "application/pdf",
-        },
-        options,
-        registry: createProcessorRegistry({ pdfToSvg: engine }),
-        soundness: resolveWorkerSoundness(env),
-        manifest: resolveWorkerArtifactManifest(env),
-      });
+      const ran = await job(pdf, options, engine);
       if (ran.stage !== "delivered") {
         problem = `the job ended as ${ran.stage}`;
         refused = false;
       } else if (ran.artifact.filename !== file)
         problem = `the file is called ${ran.artifact.filename}`;
-      else problem = await problemOf(ran.artifact.bytes);
+      else
+        problem = await problemOf(ran.artifact.bytes, ran.result.results?.svg);
     } catch (error) {
       problem = (error as Error).message.split("\n")[0]!;
       refused = false;
@@ -209,12 +235,59 @@ export async function runSvgImageProof(
     "proof.svg",
     turnedProblem,
   );
+  for (const [n, name] of ODD_NAMES.entries())
+    await check(
+      `a layer's name stays out of the file (${n + 1} of ${ODD_NAMES.length})`,
+      await oddLayerPdf(name),
+      { letters: "shapes" },
+      "proof.svg",
+      oddLayerProblem,
+    );
   await check(
-    "a layer's name stays out of the file",
-    await oddLayerPdf(),
+    "a repeating pattern has every part of its tile, and nothing past its box",
+    await tilesPdf(),
     { letters: "shapes" },
     "proof.svg",
-    oddLayerProblem,
+    tilesProblem,
+  );
+  await check(
+    "letters as text keep their outline",
+    await outlinesPdf(),
+    { letters: "text" },
+    "proof.svg",
+    outlinesProblem,
+  );
+  // "Blank" is said of the PDF's page, not of our file.
+  const blankPdf = await PDFDocument.create();
+  blankPdf.addPage([200, 200]);
+  await check(
+    "a page with nothing on it is called blank",
+    await blankPdf.save(),
+    { letters: "shapes" },
+    "proof.svg",
+    (_, found) => (found?.empty?.join() === "1" ? null : "it is not"),
+  );
+  const nothingComes: PdfToSvgDeps = {
+    ...deps,
+    open:
+      deps.open &&
+      (async (...args) => ({
+        ...(await deps.open!(...args)),
+        draw: async (pages) => ({
+          pages: pages.map(() => EMPTY_PAGE),
+          end: "done",
+        }),
+      })),
+  };
+  const refusal = await job(one, { letters: "shapes" }, nothingComes).catch(
+    () => null,
+  );
+  const said =
+    refusal?.stage === "failed" ? refusal.result.error.message : "no refusal";
+  const honest = said.includes("the page could not be drawn");
+  if (!honest) ok = false;
+  lines.push(
+    `${honest ? "ok  " : "FAIL"} a page of which nothing came is not called blank: ${said}`,
   );
   await check(
     "JPEGs keep the colours and the side up the PDF gives them",

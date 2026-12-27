@@ -12,6 +12,7 @@ import {
   PDFName,
   PDFRawStream,
   type PDFArray,
+  type PDFString,
 } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import {
@@ -24,9 +25,12 @@ import { encodePngImage } from "../pdf-office-export/png-encode";
 import { loadNodePdfjs } from "../pdf-office-export/pdfjs-node";
 import type { LettersReader } from "../text-layer/after-ghostscript";
 import { LETTERS_PROBE_WORDS } from "../text-layer/letters-capability";
-import type { PdfToSvgDeps } from "./engine";
+import type { SvgLetters } from "@/lib/jobs/pdf-to-svg-options";
+import { mutoolTiles } from "@/tests/mutool-tile";
+import type { PdfToSvgDeps, SvgSource } from "./engine";
 import { runSvgImageProof } from "./image-proof";
 import { createToScreenColours } from "./native";
+import { PROOF_TILES } from "./proof-tiles";
 import { INK_TOLERANCE, printColoursProblem } from "./proof-print";
 import {
   jpegPicturesPdf,
@@ -136,6 +140,74 @@ function paintsInks(doc: PDFDocument): boolean {
   return Buffer.from(box.contents).toString("latin1").includes(" k ");
 }
 
+/** A page's own content, as text. */
+const contentOf = (doc: PDFDocument) => {
+  const contents = doc.getPage(0).node.Contents() as
+    PDFRawStream | PDFArray | undefined;
+  if (!contents) return null;
+  const streams =
+    "asArray" in contents
+      ? contents.asArray().map((_, n) => contents.lookup(n) as PDFRawStream)
+      : [contents];
+  return streams
+    .map(({ contents: bytes }) => Buffer.from(bytes ?? []).toString("latin1"))
+    .join("\n");
+};
+
+/** The box in a layer, whose name mutool writes as it stands. */
+function layerPage(doc: PDFDocument): string | null {
+  const [name] = doc.context
+    .enumerateIndirectObjects()
+    .flatMap(([, one]) =>
+      one instanceof PDFDict &&
+      one.get(PDFName.of("Type")) === PDFName.of("OCG")
+        ? [(one.lookup(PDFName.of("Name")) as PDFString).decodeText()]
+        : [],
+    );
+  return name === undefined
+    ? null
+    : frame(`<g id="layer_1" data-name="${name}">
+<path transform="matrix(1,0,0,-1,0,200)" d="M20 40V100H80V40Z" fill="#0a7d32"/>
+</g>`);
+}
+
+/** Three words of `outlinesPdf`, each painting of one on its own. */
+function outlinesPage(letters: SvgLetters): string {
+  const paintings = [
+    ["Edge", 60, "#ffff00", 0],
+    ["Edge", 60, "#ff0000", 0.075],
+    ["Line", 110, "#0000ff", 0.025],
+    ["Full", 160, "#00ff00", 0],
+  ] as const;
+  return frame(
+    paintings
+      .flatMap(([word, y, colour, line]) => {
+        const xs = [...word].map((_, n) => 20 + 24 * n);
+        return letters === "text"
+          ? `<text fill="${colour}" xml:space="preserve" transform="matrix(1 0 -0 1 0 200)" font-size="40" font-family="Helvetica"><tspan y="${y - 200}" x="${xs.join(" ")}">${word}</tspan></text>`
+          : xs.map(
+              (x) =>
+                `<use data-text="x" xlink:href="#font_1_1" transform="matrix(40,0,0,-40,${x},${y})" ${line ? `stroke-width="${line}" stroke-linecap="butt" stroke-linejoin="miter" fill="none" stroke="${colour}"` : `fill="${colour}"`}/>`,
+            );
+      })
+      .join("\n"),
+  ).replace(
+    "\n",
+    '\n<defs>\n<path id="font_1_1" d="M.1 0V.7H.2V0Z"/>\n</defs>\n',
+  );
+}
+
+/** Does every pattern hand its drawing to a form? */
+const tilesInForms = (doc: PDFDocument) =>
+  doc.context
+    .enumerateIndirectObjects()
+    .every(
+      ([, one]) =>
+        !(one instanceof PDFRawStream) ||
+        !one.dict.has(PDFName.of("PatternType")) ||
+        Buffer.from(one.contents).toString("latin1") === "/T Do",
+    );
+
 /** The letters of a page as a reader of its tables gets them, and its box. */
 async function lettersPage(pdf: Uint8Array, page: number, box: string) {
   const { getDocument } = await loadNodePdfjs();
@@ -209,6 +281,12 @@ function played(
     notTurned?: boolean;
     /** The JPEGs as they were before the engine changed the PDF. */
     jpegsAsTheyWere?: boolean;
+    /** The tiles as they were before the engine changed the PDF. */
+    tilesAsTheyWere?: boolean;
+    /** The second drawing of outlined letters has no lines. */
+    noLines?: boolean;
+    /** Every page is called blank when asked. */
+    blind?: boolean;
     /** What mutool draws for the column. */
     column?: string;
   } & PrintFaults = {},
@@ -217,11 +295,25 @@ function played(
   return {
     toScreenColours: playedGhostscript(),
     open: async (pdf, letters, limits, signal) => {
-      const source = await open!(pdf, letters, limits, signal);
+      const source: SvgSource = {
+        ...(await open!(pdf, letters, limits, signal)),
+        // Every page here has something on it but the one without content.
+        blank: async (original, pages) =>
+          contentOf(await PDFDocument.load(original)) === null || faults.blind
+            ? [...pages]
+            : [],
+      };
       const doc = await PDFDocument.load(pdf);
-      const inside = Buffer.from(
-        (doc.getPage(0).node.Contents() as PDFRawStream).contents ?? [],
-      ).toString("latin1");
+      const content = contentOf(doc);
+      const inside = content ?? "";
+      if (inside.includes("(Edge)"))
+        return {
+          ...source,
+          draw: async (pages, _ms, as = letters) => ({
+            pages: pages.map(() => outlinesPage(faults.noLines ? "text" : as)),
+            end: "done",
+          }),
+        };
       const screened = doc.catalog.has(SCREENED);
       if (doc.getPageCount() === LETTERS_PROBE_WORDS.length)
         return {
@@ -240,20 +332,30 @@ function played(
             end: "done",
           }),
         };
-      const own = inside.includes("-100000000")
-        ? CLIPS
-        : inColumn(doc)
-          ? (faults.column ?? COLUMN)
-          : inside.includes("/Gloss")
-            ? printBoxes(...(screened ? SCREEN : PLAIN_SUMS))
-            : doc.catalog.has(PDFName.of("AcroForm"))
-              ? printPage(screened, faults)
-              : picturesPage(doc) &&
-                picturesPage(
-                  faults.jpegsAsTheyWere
-                    ? await PDFDocument.load(await jpegPicturesPdf())
-                    : doc,
-                );
+      const own =
+        content === null
+          ? frame("")
+          : inside.includes("/P0 scn")
+            ? mutoolTiles(PROOF_TILES, {
+                inForms: tilesInForms(doc) && !faults.tilesAsTheyWere,
+              })
+            : inside.includes("-100000000")
+              ? CLIPS
+              : !doc.catalog.has(PDFName.of("AcroForm")) &&
+                  inside.includes("/OC /MC0")
+                ? layerPage(doc)
+                : inColumn(doc)
+                  ? (faults.column ?? COLUMN)
+                  : inside.includes("/Gloss")
+                    ? printBoxes(...(screened ? SCREEN : PLAIN_SUMS))
+                    : doc.catalog.has(PDFName.of("AcroForm"))
+                      ? printPage(screened, faults)
+                      : picturesPage(doc) &&
+                        picturesPage(
+                          faults.jpegsAsTheyWere
+                            ? await PDFDocument.load(await jpegPicturesPdf())
+                            : doc,
+                        );
       if (own)
         return {
           ...source,
@@ -299,7 +401,7 @@ describe("runSvgImageProof", () => {
     );
     expect(lines.filter((line) => line.startsWith("FAIL"))).toEqual([]);
     expect(ok).toBe(true);
-    expect(lines).toHaveLength(17);
+    expect(lines).toHaveLength(22);
     expect(lines.at(-1)).toMatch(/^ok {3}control: another page is refused: ./);
   });
 
@@ -327,7 +429,29 @@ describe("runSvgImageProof", () => {
   });
 
   it("says no when nothing can draw, the control included", async () => {
-    expect(await failed({}, { withoutLetters: {} })).toHaveLength(17);
+    expect(await failed({}, { withoutLetters: {} })).toHaveLength(22);
+  });
+
+  it("names a tile that is not cut, a lost outline and a page wrongly called blank", async () => {
+    for (const [fault, said] of [
+      ["tilesAsTheyWere", /^FAIL a repeating pattern .* is #00ff00 at /],
+      ["noLines", /^FAIL letters as text keep .* Edge: #ffff00 - -, Edge: #ff/],
+      ["blind", /^FAIL a page of which nothing came is not called blank: no/],
+    ] as const) {
+      const bad = await failed(played({ [fault]: true }));
+      expect(bad).toHaveLength(1);
+      expect(bad[0]).toMatch(said);
+    }
+    const never = played();
+    const bad = await failed({
+      ...never,
+      open: async (...args) => ({
+        ...(await never.open!(...args)),
+        blank: async () => [],
+      }),
+    });
+    expect(bad).toHaveLength(1);
+    expect(bad[0]).toMatch(/^FAIL a page with nothing on it is called blank/);
   });
 
   it("names a JPEG that came with the colours of its file", async () => {

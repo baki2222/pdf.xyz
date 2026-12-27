@@ -3,9 +3,9 @@
  * jobs through the real processor and the image's own mutool, each file read
  * back (`src/lib/workers/pdf-to-svg/image-proof.ts`): letters as shapes and as
  * text, a ZIP of two chosen pages, a turned page, a layer with an odd name, JPEGs
- * whose colours only the PDF knows, two clips, letters in a column, a page in
- * print colours through
- * the image's own Ghostscript, three alphabets whose letters Ghostscript would
+ * whose colours only the PDF knows, two clips, two repeating patterns, letters
+ * with an outline, a blank page and one of which nothing came, letters in a
+ * column, a page in print colours through the image's own Ghostscript, three alphabets whose letters Ghostscript would
  * spoil (with a run that leaves them spoiled), and controls that the verdict
  * must refuse.
  * Then the question the heartbeat publishes as `pdfToSvg`, asked the same way
