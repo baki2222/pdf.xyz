@@ -73,6 +73,52 @@ describe("piecesFromRight", () => {
     );
   });
 
+  /**
+   * "2024, Google" in a Hebrew line is drawn "Google ,2024" (Chrome, Word), and
+   * was read so: the year, the comma and the name stood the wrong way round.
+   * The sign shows it: it touches the number, and its space is on the far side.
+   */
+  it.each([
+    ["a year and a name", "Google ,2024", "2024, Google"],
+    ["a date and a code", "INV-2047 ,15/01/2027", "15/01/2027, INV-2047"],
+    ["a clause and a kind", "PDF :4", "4: PDF"],
+    ["a room and a name", "Hilton .7", "7. Hilton"],
+    ["a list", "A, B ,7 ,6 ,5", "5, 6, 7, A, B"],
+    ["a name with its own number", "Office 365 ,2024", "2024, Office 365"],
+    ["a share and a name", "VAT ,50%", "50%, VAT"],
+    ["an amount and a name", "VAT ,$50", "$50, VAT"],
+    ["a number in brackets", "Google ,(2024)", "(2024), Google"],
+    // Typed as they are drawn: the sign touches what is at its left.
+    [
+      "two names with numbers",
+      "Windows 11, Office 365",
+      "Windows 11, Office 365",
+    ],
+    ["a code and its date", "INV-2047, 15/01/2027", "INV-2047, 15/01/2027"],
+    ["a name that starts with a sign", "C# .NET 8", "C# .NET 8"],
+    [
+      "a comma typed after its space",
+      "Google ,2024 Apple",
+      "Google ,2024 Apple",
+    ],
+    ["a sign by itself", "Google , 2024", "Google , 2024"],
+  ])("Hebrew around %s", (_, drawn, typed) => {
+    expect(readFromRight(around(HE1, HE2, drawn), false)).toBe(
+      `${HE1} ${typed} ${HE2}`,
+    );
+  });
+
+  it.each([
+    ["a year and a name", "Google ,2024", "2024, Google"],
+    ["its own comma", "Google \u060c2024", "2024\u060c Google"],
+    ["years and a name", "Microsoft ,2024-2019", "2019-2024, Microsoft"],
+    ["a share and a name", "VAT ,%50", "50%, VAT"],
+  ])("Arabic around %s", (_, drawn, typed) => {
+    expect(readFromRight(around(AR1, AR2, drawn), true)).toBe(
+      `${AR1} ${typed} ${AR2}`,
+    );
+  });
+
   it.each(["(ב)", "[ב]", "«ב»", '"ב"', "(מתחיל [ב])"])(
     "a phrase in %s keeps its signs the right way",
     (typed) => {

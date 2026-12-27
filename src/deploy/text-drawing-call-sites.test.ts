@@ -335,7 +335,10 @@ describe("text-drawing call sites", () => {
     // image-proof.ts and, in print colours, proof-print.ts), all through
     // embedDrawingFont.
     // 75 the same day with its proof-column.ts, whose letters stand in a column.
-    expect(drawing.length).toBeLessThan(76);
+    // 76 the same day with src/tests/right-to-left-page.ts, the Arabic and
+    // Hebrew pages the text tools' tests read, which measures through
+    // embedDrawingFont. A real member, not a widened scan.
+    expect(drawing.length).toBeLessThan(77);
   });
 
   it("finds the modules that are known to draw text", () => {

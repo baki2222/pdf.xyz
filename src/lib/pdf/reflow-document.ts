@@ -22,6 +22,7 @@ import {
   type StyledRun,
 } from "./pdf-to-markdown-emphasis";
 import type { DestinationPlace } from "./pdf-outline";
+import { isMostlyFromTheRight } from "./reflow-direction";
 import type { Picture } from "./reflow-pictures";
 import type { PlaceLink, ReflowInput } from "./reflow-read";
 import { safeExternalHref } from "./viewer-links";
@@ -43,7 +44,8 @@ type Body =
   | { kind: "paragraph"; inline: Inline[] }
   | { kind: "heading"; level: number; inline: Inline[] }
   | { kind: "item"; marker: string; inline: Inline[] }
-  | { kind: "table"; rows: TextRun[][][] }
+  /** `rightToLeft`: its first column is the rightmost on the page. */
+  | { kind: "table"; rows: TextRun[][][]; rightToLeft?: true }
   | { kind: "picture"; picture: Picture }
   /** A page that starts with no text to put its start in. */
   | { kind: "page"; page: number };
@@ -67,6 +69,8 @@ export interface ReflowDocument {
   tableCount: number;
   pictureCount: number;
   removedLineCount: number;
+  /** Most of it is in letters written from the right. */
+  fromTheRight: boolean;
 }
 
 export const pageAnchor = (page: number) => `page-${page}`;
@@ -333,6 +337,7 @@ export function buildReflow(
               id,
               kind: "table",
               span,
+              ...(block.rightToLeft ? { rightToLeft: true as const } : {}),
               rows: block.rows.map((row) =>
                 Array.from({ length: width }, (_, i) =>
                   runsOf((row[i] ?? "").replace(/\s+/g, " ").trim(), span),
@@ -485,6 +490,7 @@ export function buildReflow(
     tableCount,
     pictureCount: input.pictures.length,
     removedLineCount: read.removedLineCount,
+    fromTheRight: isMostlyFromTheRight(input.text.text),
   };
 }
 

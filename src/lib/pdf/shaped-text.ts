@@ -24,6 +24,28 @@ export const PRIVATE = /[\ue000-\uefff\uf100-\uf8ff]/u;
 /** What pdf.js counts no width for. */
 const SIGN = /\p{Mn}/u;
 
+/** Hebrew, Arabic and their kin, and the shapes of their letters. */
+const FROM_THE_RIGHT = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
+
+/**
+ * `items` as they are read, when the page has a letter of a script written from
+ * the right. Without one they are what they were, and nothing is loaded.
+ */
+export async function inReadingOrder(
+  items: TextItemLike[],
+  named: boolean,
+  loadPart = () => import("./right-to-left"),
+): Promise<TextItemLike[]> {
+  if (!items.some(({ str }) => FROM_THE_RIGHT.test(String(str)))) return items;
+  let part;
+  try {
+    part = await loadPart();
+  } catch (cause) {
+    throw new PdfPartMissingError({ cause });
+  }
+  return part.readingItems(items, named);
+}
+
 interface OpenPage {
   getTextContent(options: {
     includeMarkedContent: boolean;

@@ -175,8 +175,12 @@ function wordsInside(item: TextItemLike, boxes: readonly Rect[]): string[] {
 
   const chars = [...str];
   const pitch = width / chars.length;
+  // In reading order a letter is not where the item's width says it is.
+  const centers = item.place?.centers.filter(
+    (_, i) => !/[\udc00-\udfff]/.test(str[i]!),
+  );
   const inside = chars.map((_, i) => {
-    const cx = x + pitch * (i + 0.5);
+    const cx = centers?.[i] ?? x + pitch * (i + 0.5);
     return rows.some((box) => cx >= box.left && cx <= box.right);
   });
 

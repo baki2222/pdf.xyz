@@ -53,6 +53,7 @@ const CAPS: HeartbeatCapabilities = {
   docxReadingOrder: true,
   docxDrawnTables: true,
   docxRightToLeft: true,
+  pptxRightToLeft: true,
   excelRightToLeft: true,
   tablesRightToLeft: true,
   indicWords: true,

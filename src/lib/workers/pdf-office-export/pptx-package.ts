@@ -111,6 +111,8 @@ export interface PptxRun {
   invisible?: boolean;
   /** Where the words link to: an absolute http, https or mailto address. */
   href?: string;
+  /** As a language tag; absent, English. */
+  language?: string;
 }
 
 export interface PptxTextBox {
@@ -124,6 +126,11 @@ export interface PptxTextBox {
    * and is sized to it.
    */
   wrap?: { lineSpacing: number };
+  /**
+   * It reads from the right, and is held at the box's right edge: `algn` names
+   * the side itself, whichever way the text runs (PowerPoint 16, 2026-12-27).
+   */
+  fromRight?: boolean;
 }
 
 /**
@@ -227,13 +234,15 @@ function runXml(run: PptxRun, link: LinkRel): string {
   const click = run.href
     ? `<a:hlinkClick r:id="${link(run.href)}">${KEEP_LINK_COLOR}</a:hlinkClick>`
     : "";
-  return `<a:r><a:rPr lang="en-US" sz="${int(run.sz)}" b="${run.bold ? 1 : 0}" i="${run.italic ? 1 : 0}"${spc} dirty="0">${fill}${font}${click}</a:rPr><a:t>${xmlEscape(run.text)}</a:t></a:r>`;
+  return `<a:r><a:rPr lang="${run.language ?? "en-US"}" sz="${int(run.sz)}" b="${run.bold ? 1 : 0}" i="${run.italic ? 1 : 0}"${spc} dirty="0">${fill}${font}${click}</a:rPr><a:t>${xmlEscape(run.text)}</a:t></a:r>`;
 }
 
 function textBoxXml(box: PptxTextBox, id: number, link: LinkRel): string {
   const spacing = box.wrap
     ? `<a:pPr><a:lnSpc><a:spcPts val="${int(box.wrap.lineSpacing)}"/></a:lnSpc></a:pPr>`
-    : "";
+    : box.fromRight
+      ? '<a:pPr algn="r" rtl="1"/>'
+      : "";
   // The schema needs at least one paragraph in every text body.
   const paragraphs =
     box.paragraphs.length > 0

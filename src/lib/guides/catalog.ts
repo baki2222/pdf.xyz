@@ -15,6 +15,10 @@
  *  - Steps tell the truth about where the primary tool runs: in-browser
  *    guides never say upload; worker-backed guides always do.
  */
+import {
+  RIGHT_TO_LEFT_SLIDES,
+  RIGHT_TO_LEFT_SLIDES_LIMITS,
+} from "@/lib/tools/right-to-left-slides-copy";
 import { PAGE_TEXT_LIMIT } from "@/components/tools/ai-result-limits";
 import { getToolBySlug } from "@/lib/tools";
 import { TEXT_STAYS_SELECTABLE } from "@/lib/pdf/letters-kept-copy";
@@ -3481,6 +3485,7 @@ export const guides: Guide[] = [
         heading: "What each slide holds",
         body: [
           "Pictures arrive as separate pictures where the page shows them, cut to the shape the page shows them through. A paragraph becomes one text box that wraps where the page does, when its lines clearly belong together. Other lines, such as most list items and table cells, have a text box each, and a page set in two columns keeps its columns apart.",
+          `${RIGHT_TO_LEFT_SLIDES} ${RIGHT_TO_LEFT_SLIDES_LIMITS}`,
           "Fonts are matched, not copied. A font that comes with Windows or Office keeps its name; others become a close standard font by style, so a line can run a little longer or shorter than on the page. Many plain boxes, lines and circles are PowerPoint shapes, and a background of one colour is the slide's own; other drawing is pictures. Links to web pages and email addresses stay links; links from one page of the PDF to another do not come across.",
           "A page whose drawing is too intricate to stack in order becomes one picture of the page, with its text in invisible text boxes over it: you can select and search that text, but not see or restyle it.",
         ],
@@ -3529,7 +3534,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-29",
-    updated: "2026-12-26",
+    updated: "2026-12-27",
   },
   {
     slug: "how-to-convert-word-to-pdf",
@@ -5773,7 +5778,7 @@ export const guides: Guide[] = [
         heading: "What the text file holds",
         body: [
           "A PDF records where each run of text sits on the page rather than where its lines end, so the extractor works the breaks out from positions: a new line where the text drops down the page, and a space where the gap between letters is wide enough to be one. Pages are separated by one blank line, and no page numbers or markers are added unless you tick “Add a line before each page”. Typefaces, bold, colour, pictures and ruled lines are left behind.",
-          "The file is UTF-8, which can hold every alphabet, but the PDF has to say which letter each of its shapes is. A font embedded without that map gives wrong characters or none, and this tool cannot repair them. Bengali, Hindi, Tamil, Gujarati, Punjabi and Malayalam from Word, Chrome and LibreOffice come through as words, though a few joined letters can still split one. Kannada and Telugu can still show a space inside many words.",
+          "The file is UTF-8, which can hold every alphabet, but the PDF has to say which letter each of its shapes is. A font embedded without that map gives wrong characters or none, and this tool cannot repair them. Bengali, Hindi, Tamil, Gujarati, Punjabi and Malayalam from Word, Chrome and LibreOffice come through as words, though a few joined letters can still split one. Kannada and Telugu can still show a space inside many words. Arabic, Hebrew, Persian and Urdu come out in the order they are read, from the right, with numbers, dates and Latin words in their places. In a font that joins letters, as Calibri does in Arabic, two letters of a word can still change places, and a space can be missing or one too many. Vowel signs can end up beside their letter.",
         ],
       },
       {

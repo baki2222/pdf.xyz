@@ -239,6 +239,78 @@ function sameMultiset(a: readonly string[], b: readonly string[]): boolean {
   return true;
 }
 
+const FROM_THE_RIGHT =
+  /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
+
+/** The letters and digits of a line, whatever order they are in. */
+const lettersIn = (line: string) =>
+  [...(line.normalize("NFKD").match(/[\p{L}\p{N}]/gu) ?? [])].sort().join("");
+
+/**
+ * Lines of a page that is read from the right (2026-12-27). The comparison
+ * reads them in the order they were typed (`../right-to-left`), and the
+ * viewer's items are in the order they were drawn, so the two are not one
+ * text. A line is found by its letters, when no other line on either side has
+ * the same ones. Its changed words are marked where each is in the drawn line
+ * once, and the whole line is when one of them is not.
+ */
+function placedFromTheRight(
+  items: readonly SearchItem[],
+  stream: readonly StreamLine[],
+  readingLines: readonly string[],
+) {
+  const { starts } = pageSearchText(items);
+  const drawn = stream.map((line) => lettersIn(line.norm));
+  const once = counts(drawn);
+  const read = counts(readingLines.map(lettersIn));
+  return (change: Change): PlacedSegment[] | null => {
+    const letters = lettersIn(change.line.text);
+    if (!letters || once.get(letters) !== 1 || read.get(letters) !== 1)
+      return null;
+    const line = stream[drawn.indexOf(letters)]!;
+    if (line.map.length !== line.norm.length + 1) return null;
+    const segment = (
+      text: string,
+      kind: MarkKind,
+      from: number,
+      to: number,
+    ) => ({
+      text,
+      kind,
+      ranges: itemRangesFor(
+        items,
+        starts,
+        line.rawFrom + line.map[from]!,
+        line.rawFrom + line.map[to - 1]! + 1,
+      ).map((x) => ({ ...x, kind })),
+    });
+    const whole = [segment(change.line.text, change.kind, 0, line.norm.length)];
+    if (!change.tokens) return whole;
+    const spots: { text: string; from: number; to: number }[] = [];
+    for (const { text, kind } of segmentsOf(change)) {
+      const word = text.trim();
+      if (kind === "line" || !word) continue;
+      const from = line.norm.indexOf(word);
+      if (from < 0 || line.norm.indexOf(word, from + 1) >= 0) return whole;
+      spots.push({ text: word, from, to: from + word.length });
+    }
+    spots.sort((a, b) => a.from - b.from);
+    if (!spots.length || spots.some((s, i) => i && s.from < spots[i - 1]!.to))
+      return whole;
+    const out: PlacedSegment[] = [];
+    let at = 0;
+    for (const { text, from, to } of spots) {
+      if (from > at)
+        out.push(segment(line.norm.slice(at, from), "line", at, from));
+      out.push(segment(text, change.kind, from, to));
+      at = to;
+    }
+    if (at < line.norm.length)
+      out.push(segment(line.norm.slice(at), "line", at, line.norm.length));
+    return out;
+  };
+}
+
 /**
  * Place a page's changed lines on its items.
  *
@@ -246,7 +318,8 @@ function sameMultiset(a: readonly string[], b: readonly string[]): boolean {
  *    change on it is flagged.
  * 2. Health: the page's stream lines and `readingLines` must be one
  *    multiset, else the items are not the text the comparison read, and
- *    every change is flagged.
+ *    every change is flagged. A page read from the right is another matter:
+ *    {@link placedFromTheRight}.
  * 3. A changed line is the `occurrence`-th reading line with its VERBATIM
  *    text (never its case-folded key).
  * 4. Reading line to stream line: only a line whose text occurs ONCE on
@@ -280,9 +353,32 @@ export function placePage(
   }
   const stream = streamLines(items);
   const norms = stream.map((s) => s.norm);
-  if (!sameMultiset(norms, readingLines)) {
-    out.flagged.push(...changes);
+  const byHunk = new Map<number, ItemRange[]>();
+  const keep = (change: Change, segments: PlacedSegment[]) => {
+    out.lines.push({ change, segments });
+    const list = byHunk.get(change.hunk) ?? [];
+    for (const g of segments) list.push(...g.ranges);
+    byHunk.set(change.hunk, list);
+  };
+  const finish = () => {
+    for (const hunk of [...byHunk.keys()].sort((a, b) => a - b)) {
+      out.matches.push(byHunk.get(hunk)!);
+      out.hunkOfMatch.push(hunk);
+    }
     return out;
+  };
+  if (!sameMultiset(norms, readingLines)) {
+    if (!readingLines.some((line) => FROM_THE_RIGHT.test(line))) {
+      out.flagged.push(...changes);
+      return out;
+    }
+    const find = placedFromTheRight(items, stream, readingLines);
+    for (const change of changes) {
+      const segments = find(change);
+      if (segments) keep(change, segments);
+      else out.flagged.push(change);
+    }
+    return finish();
   }
   const { starts } = pageSearchText(items);
   const once = counts(readingLines);
@@ -291,7 +387,6 @@ export function placePage(
     return once.get(text) === 1 ? norms.indexOf(text) : -1;
   };
 
-  const byHunk = new Map<number, ItemRange[]>();
   for (const change of changes) {
     const { text, occurrence } = change.line;
     let r = -1;
@@ -331,14 +426,7 @@ export function placePage(
       ).map((x) => ({ ...x, kind: g.kind }));
       placed.push({ text: g.text, kind: g.kind, ranges });
     }
-    out.lines.push({ change, segments: placed });
-    const list = byHunk.get(change.hunk) ?? [];
-    for (const g of placed) list.push(...g.ranges);
-    byHunk.set(change.hunk, list);
+    keep(change, placed);
   }
-  for (const hunk of [...byHunk.keys()].sort((a, b) => a - b)) {
-    out.matches.push(byHunk.get(hunk)!);
-    out.hunkOfMatch.push(hunk);
-  }
-  return out;
+  return finish();
 }
