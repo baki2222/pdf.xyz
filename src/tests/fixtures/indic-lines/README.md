@@ -6,7 +6,8 @@ the Excel files: cell by cell). All of it is invented. Made 2026-12-27.
 - `word-*.pdf`: Microsoft Word 365, "Save as PDF", in Nirmala UI
 - `excel-*.pdf`: Microsoft Excel 365, in Nirmala UI, with columns narrower than
   some of what is in them
-- `writer-*.pdf`: LibreOffice 7.4, in Noto Sans Bengali and Noto Sans Tamil
+- `writer-*.pdf`: LibreOffice 7.4, in the Noto Sans of each
+  script
 - `chrome-*.pdf`: printed by Playwright's Chromium, in Nirmala UI and in Noto
   Sans Bengali
 
@@ -28,6 +29,9 @@ What they are for:
 - `writer-bengali` has shapes that no table gives a letter.
 - `word-reph` and `chrome-reph` have the sign over a letter that is written
   before it.
+- `*-south` hold one line each in Telugu, Kannada, Malayalam, Gujarati and
+  Punjabi. With them there is a file for every program and language that the
+  pages name (`src/lib/tools/joined-scripts-copy.test.ts`).
 
 Read by `src/lib/pdf/redact-indic-lines.test.ts`,
 `src/lib/pdf/drawn-spaces.test.ts` and others: look for `@/tests/indic-lines`.

@@ -601,6 +601,8 @@ export function copyFiles(): string[] {
     // the editor shows when a run or a box cannot be rewritten.
     path.join(ROOT, "src", "lib", "pdf", "editor", "content-edit.ts"),
     path.join(ROOT, "src", "lib", "pdf", "editor", "run-styles.ts"),
+    // Text that is stored as shapes (2026-12-27): why it is not opened.
+    path.join(ROOT, "src", "lib", "pdf", "editor", "shaped-runs.ts"),
     // Phase 3 (2026-10-24): what a typed link address and a form field are
     // refused with.
     path.join(ROOT, "src", "lib", "pdf", "editor", "links.ts"),

@@ -319,13 +319,13 @@ describe("the extract-text guide says what PDF to Text really gives for Bangla",
       if (p.trueIn) expect(guide(p.trueIn), p.trueIn).toBeDefined();
   });
 
-  it("PDF to Text returns the printed Bangla whole, and the guide says so of a PDF from Chrome", async () => {
+  it("PDF to Text returns the printed Bangla whole, and the guide says so of a PDF from Chrome (Word and LibreOffice: joined-scripts-copy.test.ts)", async () => {
     expect(await linesBack(printedPdf())).toEqual([true, true, true]);
     expect(typed).toMatch(
-      /Chrome also writes down what each joined letter is, and then the text comes out in reading order/,
+      /Word, Chrome and LibreOffice also write down what a joined letter is, and then the text comes out in reading order/,
     );
     expect(g?.intro.join("\n")).toMatch(
-      /A PDF saved from Chrome says what its joined letters are, and they come out as you read them/,
+      /A PDF saved from Word, Chrome or LibreOffice says what its joined letters are, and the words come out as you read them/,
     );
   }, 30_000);
 

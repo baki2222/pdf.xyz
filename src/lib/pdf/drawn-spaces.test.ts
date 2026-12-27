@@ -35,6 +35,16 @@ describe("the words of a page as they were typed", () => {
     "writer-tamil": 0,
     "chrome-reph": 4,
     "chrome-noto": 0,
+    "chrome-south": 4,
+    "word-south": 0, // 3
+    "word-hindi": 0,
+    "word-tamil": 0,
+    "chrome-hindi": 0,
+    "chrome-tamil": 0,
+    "writer-hindi": 0,
+    "writer-gujarati": 0,
+    "writer-punjabi": 0,
+    "writer-malayalam": 0,
     "excel-c4": 11, // 19
     "excel-narrow": 17, // 19
     "excel-tiny": 23, // 24

@@ -3165,6 +3165,7 @@ export const guides: Guide[] = [
           `A scanned page is a picture of words, so Edit text has nothing to offer there, and the page says it has no editable text. Running ${nameOf("ocr-pdf")} does not change that for this tool: the recognised words are an invisible layer under the picture, and Edit text does not offer that layer, because the words you see are still part of the picture.`,
           `To rework the words of a scan, use ${nameOf("pdf-to-word")} with “${WORD_OCR_LABEL}” ticked: it recognises the text first and gives you a Word document to edit. That tool runs on a secure server rather than in your browser.`,
           "Text the editor cannot change safely, such as vertical text or text nested deep inside an embedded object, is refused with a message rather than half-changed. So is new text in a script the editor cannot draw, such as Arabic, Hebrew or Thai.",
+          "Many PDFs store Bengali, Hindi and other Indian text as shapes, not as the letters you read. Retyping such a line would damage its words, so the editor says that and does not open it. Put a Whiteout box over the line and type the new words with the Text tool instead. The old text stays in the file under the box.",
         ],
       },
     ],
@@ -3177,7 +3178,7 @@ export const guides: Guide[] = [
       {
         question: "Why does my edited line use a different font?",
         answer:
-          "The PDF's own font is used when it can write every character you typed. Many PDFs embed only the letters they used, so a new letter can be missing from it; then the closest standard font is used instead, and the editor names it while you type. A Bengali or Hindi line is always redrawn in a Noto font, because its letters change shape beside each other and the PDF's font table does not say how.",
+          "The PDF's own font is used when it can write every character you typed. Many PDFs embed only the letters they used, so a new letter can be missing from it; then the closest standard font is used instead, and the editor names it while you type. A Bengali or Hindi line that can be retyped is always redrawn in a Noto font, because its letters change shape beside each other and the PDF's font table does not say how.",
       },
       {
         question: "Can I edit the text of a scanned PDF?",
@@ -3194,7 +3195,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-29",
-    updated: "2026-12-26",
+    updated: "2026-12-27",
   },
   {
     slug: "how-to-add-a-watermark-to-a-pdf",
@@ -5125,7 +5126,7 @@ export const guides: Guide[] = [
       "copy bangla text from pdf",
     ],
     intro: [
-      `To get the text out of a Bangla PDF, first check what kind of PDF it is: open it in a PDF viewer, select a few words and paste them somewhere. If they paste as Bangla letters, the text is stored in the file, and ${nameOf("pdf-to-text")} can save it as a .txt file in your browser. A PDF saved from Chrome says what its joined letters are, and they come out as you read them. Other PDFs may not, so read the result: vowel signs can come out in the wrong order and joined letters can go missing, and then making the pages pictures and reading them with OCR works better. If nothing can be selected, the pages are scans, and ${nameOf("ocr-pdf")} reads the letters with ${BANGLA_SCAN_PACK.label} OCR. If they paste as Latin letters, the PDF uses an older Bangla font, and the last section of this guide is for you.`,
+      `To get the text out of a Bangla PDF, first check what kind of PDF it is: open it in a PDF viewer, select a few words and paste them somewhere. If they paste as Bangla letters, the text is stored in the file, and ${nameOf("pdf-to-text")} can save it as a .txt file in your browser. A PDF saved from Word, Chrome or LibreOffice says what its joined letters are, and the words come out as you read them, though a few joined letters can still split one. Other PDFs may not, so read the result: vowel signs can come out in the wrong order and joined letters can go missing, and then making the pages pictures and reading them with OCR works better. If nothing can be selected, the pages are scans, and ${nameOf("ocr-pdf")} reads the letters with ${BANGLA_SCAN_PACK.label} OCR. If they paste as Latin letters, the PDF uses an older Bangla font, and the last section of this guide is for you.`,
       `${nameOf("pdf-to-text")} reads the PDF in your browser tab, so the file stays on your device. ${nameOf("ocr-pdf")} runs on our secure server rather than in your browser, because the recognition engine does: the file travels over an encrypted connection and is deleted when the job ends.`,
     ],
     steps: [
@@ -5141,7 +5142,7 @@ export const guides: Guide[] = [
         heading: "When the Bangla words can be selected",
         body: [
           `${nameOf("pdf-to-text")} takes out the text the PDF stores, in your browser, and saves it as a UTF-8 .txt file. It has no settings. A line break is made where the text drops down the page, and pages are separated by a blank line; fonts, pictures and table lines are left behind.`,
-          `With Bangla, read the preview before you download. A PDF stores letters as shapes in the order they are drawn, which is not always the order they are read. Chrome also writes down what each joined letter is, and then the text comes out in reading order. When a PDF does not say it, a vowel sign can come out in the wrong order, before or after the wrong letter, and a joined letter can come out missing. When the PDF has no letter stored for a mark, the result says some letters could not be read. If the text is jumbled, make the pages pictures and read them with OCR, as the last section describes; the OCR text is in reading order, though a small mark can still be dropped.`,
+          `With Bangla, read the preview before you download. A PDF stores letters as shapes in the order they are drawn, which is not always the order they are read. Word, Chrome and LibreOffice also write down what a joined letter is, and then the text comes out in reading order, though a few joined letters can still split a word. When a PDF does not say it, a vowel sign can come out in the wrong order, before or after the wrong letter, and a joined letter can come out missing. When the PDF has no letter stored for a mark, the result says some letters could not be read. If the text is jumbled, make the pages pictures and read them with OCR, as the last section describes; the OCR text is in reading order, though a small mark can still be dropped.`,
           `If a page or two give nothing, a note names them: those pages are scans inside an otherwise typed PDF, and ${nameOf("ocr-pdf")} can read them.`,
           "To see the Bangla in the .txt file, open it in an editor such as Notepad or TextEdit. If the letters show as empty boxes, no Bengali font is installed on that computer. The boxes come from the missing font, and they say nothing about whether the letters came out in the right order.",
         ],
@@ -5184,7 +5185,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-11-29",
-    updated: "2026-12-26",
+    updated: "2026-12-27",
   },
   {
     slug: "how-to-convert-excel-to-pdf",
@@ -5742,7 +5743,7 @@ export const guides: Guide[] = [
         heading: "What the text file holds",
         body: [
           "A PDF records where each run of text sits on the page rather than where its lines end, so the extractor works the breaks out from positions: a new line where the text drops down the page, and a space where the gap between letters is wide enough to be one. Pages are separated by one blank line, and no page numbers or markers are added unless you tick “Add a line before each page”. Typefaces, bold, colour, pictures and ruled lines are left behind.",
-          "The file is UTF-8, so any script comes through as long as the PDF maps its letters back to characters. A font embedded without that map gives wrong characters or none, and this tool cannot repair them.",
+          "The file is UTF-8, which can hold every alphabet, but the PDF has to say which letter each of its shapes is. A font embedded without that map gives wrong characters or none, and this tool cannot repair them. Bengali, Hindi, Tamil, Gujarati, Punjabi and Malayalam from Word, Chrome and LibreOffice come through as words, though a few joined letters can still split one. Kannada and Telugu can still show a space inside some words.",
         ],
       },
       {
@@ -5796,7 +5797,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-29",
+    updated: "2026-12-27",
   },
   {
     slug: "how-to-convert-a-pdf-to-black-and-white",
