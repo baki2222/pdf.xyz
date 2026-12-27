@@ -99,7 +99,7 @@ function engines({
   /** A failure, or what its three files hold in place of the good ones. */
   tesseract?: (
     args: string[],
-  ) => Error | { pdf?: Uint8Array; txt?: string } | null;
+  ) => Error | { pdf?: Uint8Array; txt?: string; tsv?: string } | null;
 } = {}) {
   const runs: Run[] = [];
   const exec: Exec = async (command, args, { timeout, signal }) => {
@@ -127,7 +127,7 @@ function engines({
     if (args.includes("txt")) writeFileSync(`${base}.txt`, said?.txt ?? words);
     writeFileSync(
       `${base}.tsv`,
-      tsv(onlyText || !args.includes("pdf") ? 91 : 40),
+      said?.tsv ?? tsv(onlyText || !args.includes("pdf") ? 91 : 40),
     );
   };
   return { exec, runs };
@@ -395,6 +395,38 @@ describe("whatever goes wrong, the picture is read as it came", () => {
     // Tesseract's own file, as it wrote it.
     expect(Buffer.from(files[0]!).includes("/Picture")).toBe(false);
   });
+
+  it("a step that hangs leaves most of the job's time to read", async () => {
+    const engine = engines({ step: fail });
+    delivered(await job(lightProbePng(), engine));
+    const [step, read] = engine.runs;
+    expect(step!.timeout).toBeGreaterThan(0);
+    expect(step!.timeout * 4).toBeLessThanOrEqual(300_000);
+    expect(read!.timeout).toBeGreaterThan(step!.timeout * 2);
+    expect(read!.timeout).toBeLessThanOrEqual(300_000);
+  });
+
+  // Tesseract's text of a page without words is a form feed, not an empty
+  // file; asked for a PDF alone it writes no text at all.
+  it.each(["both", "searchable-pdf"])(
+    "no words are found in the copy, as Tesseract says it: %s",
+    async (outputMode) => {
+      const noWords = {
+        txt: String.fromCharCode(12),
+        tsv: tsv(91).replace("\tword\n", "\t \n"),
+      };
+      const engine = engines({
+        step: evens,
+        tesseract: (a) => (onCopy(a) ? noWords : null),
+      });
+      const { files, meta } = delivered(
+        await job(lightProbePng(), engine, { outputMode }),
+      );
+      expect(engine.runs).toHaveLength(3);
+      expect(meta.meanConfidence).toBeCloseTo(0.4);
+      expect(Buffer.from(files[0]!).includes("/Picture")).toBe(false);
+    },
+  );
 
   it("a page of words in another shape is not put on the picture", async () => {
     const wide = await wordsPage(300, 100, "words");

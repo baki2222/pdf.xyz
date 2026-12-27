@@ -978,6 +978,11 @@ export function createNativeOcrRunner(
             evenedCopy: true,
           });
           await run(command, evened.args, Math.max(1, timeLeft()));
+          // No words in the copy: the picture as it came gets its own chance.
+          // Asked of the TSV: an empty page's text file is not empty, and a
+          // PDF asked for alone comes with none.
+          const { recognizedWords } = await readConfidence(fs, evened.tsvOut);
+          if (!recognizedWords) return null;
           const pdf = wantPdf
             ? await underWords(
                 await fs.readFile(evened.pdfOut),
