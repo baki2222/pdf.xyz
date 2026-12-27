@@ -16,6 +16,8 @@
  * the layout calls left and right is right for it as it is. Only a paragraph
  * that runs against its table is told the other side ({@link alignIn}).
  */
+import { drawnNumber } from "../pdf-text/drawn-numbers";
+import type { FlowPiece } from "../pdf-text/flow";
 import type { DocxStyledRun } from "./docx-layout";
 
 /** How a page that was put in reading order reads. */
@@ -94,6 +96,25 @@ function rightParts(text: string, fromRight: boolean): [number, number][] {
   return out;
 }
 
+/**
+ * A word of a page as runs. A number with signs is cut where the page draws
+ * its parts from the right (`../pdf-text/drawn-numbers`): Word draws a run
+ * from the left as its letters stand, and one from the right by the signs in
+ * it, the language and the place in the line (measured in Word 16).
+ */
+export function numberRuns(
+  { text, drawn }: FlowPiece,
+  style: DocxStyledRun["style"],
+): DocxStyledRun[] {
+  const found = drawn?.fromRight ? drawnNumber(text, drawn.text) : null;
+  if (!found) return [{ text, style }];
+  const out: DocxStyledRun[] = [{ text: text.slice(0, found.from), style }];
+  for (const part of found.parts)
+    out.push({ text: part.text, style, way: part.isNumber ? "left" : "right" });
+  out.push({ text: text.slice(found.to), style });
+  return out.filter((run) => run.text !== "");
+}
+
 /** Word's "no language": numbers are then drawn as in a text without letters. */
 const NO_LANGUAGE = "x-none";
 
@@ -135,8 +156,8 @@ export function runsBySide(
     while (at < end) {
       while (k < parts.length && parts[k]![1] <= at) k += 1;
       const [from, to] = parts[k] ?? [Infinity, Infinity];
-      const right = from <= at;
-      const next = Math.min(end, right ? to : from);
+      const right = from <= at && !(fromRight && run.way === "left");
+      const next = Math.min(end, from <= at ? to : from);
       const text = run.text.slice(at - start, next - start);
       const language = right ? languageOf(text, paragraph, page) : undefined;
       out.push({

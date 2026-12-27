@@ -32,8 +32,17 @@ import {
   readsFromRight,
   type DrawnLetter,
 } from "../pdf-text/reading-letters";
+import {
+  goesOn,
+  signedAlone,
+  withJoint,
+  withLastSign,
+  withWholeNumbers,
+  type NumberSide,
+} from "../pdf-text/reading-numbers";
 import { TooMuchWork, Work } from "../pdf-text/reading-lines";
 import { arabicLanguage } from "./docx-direction";
+import { markNumbers, withShekels } from "./slide-numbers";
 import type { ScannedRun } from "./page-scan";
 
 type Style = Omit<ScannedRun, "text">;
@@ -1057,13 +1066,15 @@ const flowLine = (words: readonly string[]) =>
  * ".1" in a list, ".2027" where a line ends.
  */
 const NUMBER_FROM_RIGHT = /^[.,:;!?()[\]]+\p{Nd}+(?:[.,:/-]\p{Nd}+)*$/u;
+/** And a number with its sign at its right: "500-", "234 11 966+". */
+const SIGN_FROM_RIGHT = /^[\p{Nd}$€£₪][\p{Nd}.,:/$€£₪% -]*[-+\u2212]$/u;
 /** Lines of one paragraph are no further apart than this, in ems. */
 const NEXT_LINE_EM = 2.2;
 /** Two lines end at one edge, in ems. */
 const SAME_EDGE_EM = 0.3;
 
 /** A row that is to be read, and where it stands. */
-interface Reading<G> {
+interface Reading<G> extends Omit<NumberSide, "arabic"> {
   drawn: Placed<G>[];
   text: string;
   base: number;
@@ -1102,18 +1113,76 @@ function followLineAbove<G>(readings: Reading<G>[], work: Work): void {
   });
 }
 
+/**
+ * Which lines start a paragraph and which go on below, for the lines that
+ * start at the right (`../pdf-text/reading-numbers`). Lines one below the
+ * other that start at one edge are one paragraph or several.
+ */
+function paragraphLines<G>(
+  readings: readonly Reading<G>[],
+  byUnicode: boolean,
+  work: Work,
+): void {
+  const down = readings
+    .filter((line) => line.fromRight)
+    .sort((a, b) => a.base - b.base);
+  const above = new Map<Reading<G>, Reading<G>>();
+  const edges = new Map<Reading<G>, { x0: number }>();
+  down.forEach((line, i) => {
+    const x0 = line.drawn[0]!.x0;
+    for (let k = i - 1; k >= 0; k--) {
+      work.spend(1);
+      const other = down[k]!;
+      if (line.base - other.base > NEXT_LINE_EM * line.em) break;
+      const apart = Math.abs(other.drawn.at(-1)!.x1 - line.drawn.at(-1)!.x1);
+      if (
+        line.base - other.base < line.em / 2 ||
+        apart > SAME_EDGE_EM * line.em ||
+        other.em !== line.em
+      )
+        continue;
+      const edge = edges.get(other)!;
+      edge.x0 = Math.min(edge.x0, x0);
+      edges.set(line, edge);
+      above.set(line, other);
+      break;
+    }
+    if (!edges.has(line)) edges.set(line, { x0 });
+  });
+  for (const line of down) {
+    const other = above.get(line);
+    const { drawn, em } = line;
+    let from = drawn.length - 1;
+    while (from > 0 && drawn[from - 1]!.kind !== "space") from -= 1;
+    const goes =
+      other !== undefined &&
+      goesOn(
+        { x0: other.drawn[0]!.x0, x1: other.drawn.at(-1)!.x1, em },
+        drawn.at(-1)!.x1 - drawn[from]!.x0,
+        edges.get(line)!.x0,
+      );
+    line.starts = byUnicode && !goes;
+    if (goes) other.wraps = true;
+  }
+}
+
 /** The letters of `line` in reading order. */
 function lettersRead<G>(
-  { drawn, text, startsInSpace }: Reading<G>,
+  { drawn, text, startsInSpace, starts, wraps }: Reading<G>,
   fromRight: boolean,
 ): Placed<G>[] {
-  const line = withMovedSpaces(drawn, fromRight, startsInSpace);
+  if (fromRight && signedAlone(text) === "signFirst")
+    return [drawn.at(-1)!, ...drawn.slice(0, -1)];
+  const arabic = ARABIC_LETTERS.test(text);
+  let line = withMovedSpaces(drawn, fromRight, startsInSpace);
+  if (fromRight) {
+    const side = { arabic, starts: !!starts, wraps: !!wraps };
+    line = withWholeNumbers(withLastSign(line, side), side);
+  }
   return withCommasBeforeSpaces(
-    inReadingOrder(
-      withOwnSigns(line, fromRight),
-      fromRight,
-      ARABIC_LETTERS.test(text),
-    ).flatMap((piece) => piece.letters as Placed<G>[]),
+    inReadingOrder(withOwnSigns(line, fromRight), fromRight, arabic).flatMap(
+      (piece) => piece.letters.map(withJoint) as Placed<G>[],
+    ),
   );
 }
 
@@ -1270,14 +1339,16 @@ function roomAfter<G>(drawn: readonly Placed<G>[]): Map<G, number> {
 
 /** The runs of a line in reading order. */
 function runsOf<G extends PaintedGlyph>(
-  letters: readonly Placed<G>[],
+  read: readonly Placed<G>[],
   drawn: readonly Placed<G>[],
   fromRight: boolean,
   keyOf: (style: Style) => string,
   language: string,
 ): ScannedRun[] {
   const extra = roomAfter(drawn);
+  const letters = fromRight ? withShekels(read) : read;
   const left = drawnFromLeft(letters, fromRight);
+  if (fromRight) markNumbers(letters, left, language);
   const runs: ScannedRun[] = [];
   const added: number[] = [];
   let open = "";
@@ -1330,12 +1401,13 @@ function runsOf<G extends PaintedGlyph>(
  * reading order; null when there is none, and when the page takes more than
  * `looks` to read: it then stays as the page reader has it. `lines` are the
  * page reader's, in the order they are painted; `keyOf` tells two styles
- * apart.
+ * apart. `byUnicode`: see `drawsByUnicode`.
  */
 export function rightToLeftLines<G extends PaintedGlyph>(
   lines: readonly (readonly G[])[],
   keyOf: (style: Style) => string,
   looks = PAGE_LOOKS,
+  byUnicode = false,
 ): ReadLines<G> | null {
   if (!lines.some((glyphs) => glyphs.some((g) => readsFromRight(g.unicode))))
     return null;
@@ -1380,10 +1452,14 @@ export function rightToLeftLines<G extends PaintedGlyph>(
     for (const row of rows)
       if (row.drawn.some((l) => l.kind === "right"))
         readings.push({ ...row, fromRight: isFromRight(row.text, page) });
-      else if (page && NUMBER_FROM_RIGHT.test(row.text))
+      else if (
+        page &&
+        (NUMBER_FROM_RIGHT.test(row.text) || SIGN_FROM_RIGHT.test(row.text))
+      )
         readings.push({ ...row, fromRight: true });
     followLineAbove(readings, work);
     lookAgain(readings, rows, page);
+    paragraphLines(readings, byUnicode, work);
   } catch (error) {
     if (error instanceof TooMuchWork) return null;
     throw error;

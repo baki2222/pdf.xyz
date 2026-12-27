@@ -23,6 +23,7 @@ import {
 import type { FlowLine, FlowPage, FlowWord, PdfFlowLayout } from "./parse";
 import { withoutHiddenMarks } from "./reading-letters";
 import { heightOf } from "./reading-lines";
+import { drawsByUnicode } from "./reading-numbers";
 import { isSideways, mirroredPage, readingPage } from "./reading-side";
 
 export interface TurnedPage {
@@ -47,8 +48,9 @@ export function* turnedPages(
 ): Generator<void, Map<number, TurnedPage>> {
   const turned = new Map<number, TurnedPage>();
   let fromRight = false;
+  const program = { byUnicode: drawsByUnicode(layout.producer) };
   for (const page of layout.pages) {
-    const read = readingPage(page);
+    const read = readingPage(page, undefined, undefined, program);
     if (hasLetter(page)) fromRight = read.mirror !== null;
     if (read.page !== page && (read.mirror !== null || !fromRight))
       turned.set(page.pageNumber, {

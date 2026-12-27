@@ -300,6 +300,17 @@ export interface FlowPage {
 export interface PdfFlowLayout {
   pageCount: number;
   pages: FlowPage[];
+  /** The program that wrote the PDF, where the file says it. */
+  producer?: string;
+}
+
+/** The file's Producer, as poppler puts it above the pages. */
+const PRODUCER = /<meta name="Producer" content="([^"<>]{1,200})"/;
+
+function producerOf(xhtml: string): string | undefined {
+  const pages = xhtml.indexOf("<page");
+  const found = PRODUCER.exec(xhtml.slice(0, Math.max(0, pages)));
+  return found ? decodeXmlEntities(found[1]!) : undefined;
 }
 
 const FLOW_TOKEN =
@@ -399,5 +410,10 @@ export function* bboxFlowSteps(xhtml: string): Generator<void, PdfFlowLayout> {
     for (const b of p.blocks) b.lines = b.lines.filter((l) => l.words.length);
     p.blocks = p.blocks.filter((b) => b.lines.length > 0);
   }
-  return { pageCount: pages.length, pages };
+  const producer = producerOf(xhtml);
+  return {
+    pageCount: pages.length,
+    pages,
+    ...(producer === undefined ? {} : { producer }),
+  };
 }

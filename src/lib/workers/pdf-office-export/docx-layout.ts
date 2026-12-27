@@ -61,6 +61,7 @@ import type { FlowBox, PdfFlowText } from "../pdf-text/flow";
 import { mirrorBox } from "../pdf-text/reading-flow";
 import {
   arabicLanguage,
+  numberRuns,
   startsAtRight,
   type PageReading,
 } from "./docx-direction";
@@ -125,6 +126,8 @@ export interface DocxTextBlock {
   placement?: DocxPlacement;
   /** Its page was put in reading order (`./docx-direction`). */
   reading?: PageReading;
+  /** The page has it from the right, by its place where not by its words. */
+  fromRight?: true;
   /** RRGGBB: the band all its words stand on (`./docx-shades`). */
   shade?: string;
 }
@@ -133,6 +136,8 @@ export interface DocxTextBlock {
 export interface DocxStyledRun {
   text: string;
   style: DocxRunStyle | null;
+  /** A part of a number, and which way it goes on a line from the right. */
+  way?: "left" | "right";
   /** It runs from the right (`./docx-direction`), and in which language. */
   fromRight?: true;
   language?: string;
@@ -641,10 +646,9 @@ export function docxDocumentOf(
       if (!(styled && pieces)) return null;
       return cells.map((cell, c) => {
         const out = coalesce(
-          (pieces[c] ?? []).map((piece, k) => ({
-            text: piece.text,
-            style: styled.styles[i]?.[c]?.[k] ?? null,
-          })),
+          (pieces[c] ?? []).flatMap((piece, k) =>
+            numberRuns(piece, styled.styles[i]?.[c]?.[k] ?? null),
+          ),
         );
         if (out.map((r) => r.text).join("") === cell) return out;
         // Never write different text: the cell goes out as one plain
@@ -652,6 +656,15 @@ export function docxDocumentOf(
         formatting.runsDropped += 1;
         return [{ text: cell, style: null }];
       });
+    };
+    /** Does paragraph i start at the right: by its words, or as it is drawn? */
+    const isFromRight = (i: number): boolean => {
+      if (!reading) return false;
+      const pieces = text?.pieces?.[i]?.flat() ?? [];
+      return (
+        startsAtRight(paragraphs[i]!.join(" "), reading) ||
+        (pieces.length > 0 && pieces.every((p) => p.drawn?.fromRight))
+      );
     };
     /** Row i's cells as the PDF draws them, for its table's column widths. */
     const cellsOf = (i: number, sideways: boolean): CellGeometry[] => {
@@ -715,9 +728,7 @@ export function docxDocumentOf(
               pieces: at0.pieces[i]!,
               styles: styled.styles[i],
               inTable: tableAt(i) !== undefined,
-              fromRight:
-                reading !== undefined &&
-                startsAtRight(cells.join(" "), reading),
+              fromRight: isFromRight(i),
             })),
             margins,
             page.width,
@@ -834,7 +845,10 @@ export function docxDocumentOf(
         }
         table = null;
         items.push({ kind: "text", index: i });
-        const side = reading ? { reading } : {};
+        const side = {
+          ...(reading ? { reading } : {}),
+          ...(isFromRight(i) ? { fromRight: true as const } : {}),
+        };
         if (runs)
           blocks.push({ kind: "text", cells, ...shadedText(runs), ...side });
         else
@@ -892,8 +906,12 @@ export function coalesce(runs: readonly DocxStyledRun[]): DocxStyledRun[] {
   const out: DocxStyledRun[] = [];
   for (const run of runs) {
     const last = out[out.length - 1];
-    if (last && runKey(last.style) === runKey(run.style))
-      out[out.length - 1] = { text: last.text + run.text, style: last.style };
+    if (
+      last &&
+      last.way === run.way &&
+      runKey(last.style) === runKey(run.style)
+    )
+      out[out.length - 1] = { ...last, text: last.text + run.text };
     else out.push({ ...run });
   }
   return out;

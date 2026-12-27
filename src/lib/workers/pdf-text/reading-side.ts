@@ -46,6 +46,14 @@ import {
   type Piece,
 } from "./reading-letters";
 import {
+  goesOn,
+  signedAlone,
+  withJoint,
+  withLastSign,
+  withWholeNumbers,
+  type NumberSide,
+} from "./reading-numbers";
+import {
   areLevel,
   heightOf,
   lineOf,
@@ -55,6 +63,15 @@ import {
   wholeLines,
   Work,
 } from "./reading-lines";
+
+/** What the file says of the program that drew the page. */
+export interface PageProgram {
+  /**
+   * It draws a number at the start of an Arabic paragraph as Unicode has it
+   * (`./reading-numbers`). Unknown, it is read as Word draws it.
+   */
+  byUnicode?: boolean;
+}
 
 export interface ReadPage {
   page: FlowPage;
@@ -130,12 +147,13 @@ interface PageSide {
   names: NamedBy;
   /** The page reads from the right, mirrored at this x. */
   mirror: number | null;
+  byUnicode: boolean;
+  isAtRightEdge: (block: Extent) => boolean;
 }
 
-/** What is the same for a whole block. */
-interface BlockSide {
+/** What is the same for a whole block, and where a line stands in it. */
+interface BlockSide extends NumberSide {
   fromRight: boolean;
-  arabic: boolean;
 }
 
 const letter = (text: string, x0: number, x1: number): DrawnLetter => ({
@@ -272,16 +290,34 @@ const textOf = (letters: readonly DrawnLetter[]) =>
 /** A sentence's sign that poppler gives before the sentence's first word. */
 const SIGN_FIRST = /^([.,:;!?؟۔،]+)(?=[\u0590-\u08ff])/u;
 
+/** The pieces of one cell in reading order. */
+function piecesOf(cell: readonly DrawnLetter[], side: BlockSide): Piece[] {
+  const { fromRight, arabic } = side;
+  if (!fromRight) return inReadingOrder(cell, fromRight, arabic);
+  const alone = signedAlone(textOf(cell));
+  if (alone === "asDrawn") return [{ letters: [...cell], against: true }];
+  if (alone === "signFirst")
+    return [
+      { letters: [cell.at(-1)!], against: false },
+      { letters: cell.slice(0, -1), against: true },
+    ];
+  const whole = withWholeNumbers(withLastSign(cell, side), side);
+  return inReadingOrder(whole, fromRight, arabic).map((piece) => ({
+    ...piece,
+    letters: piece.letters.map(withJoint),
+  }));
+}
+
 /** The words of one cell in reading order, `x` counted from the page's side. */
 function readCell(
   cell: readonly DrawnLetter[],
-  fromRight: boolean,
-  arabic: boolean,
+  side: BlockSide,
   mirror: number | null,
   line: FlowLine,
 ): FlowWord[] {
+  const { fromRight } = side;
   const [x0, x1] = reach(cell);
-  const pieces = inReadingOrder(cell, fromRight, arabic);
+  const pieces = piecesOf(cell, side);
   const made = wordsOf(pieces, fromRight, x0 + x1);
   const texts = made.map((m) => textOf(m.letters));
   const sign = fromRight && made.length > 1 ? SIGN_FIRST.exec(texts[0]!) : null;
@@ -318,7 +354,7 @@ function readLine(line: FlowLine, side: BlockSide, page: PageSide): FlowLine {
   if (!right && !fromRight && page.mirror === null) return line;
   const em = heightOf(line) / LINE_EMS;
   const words = cellsOf(drawnLine(line, em, side, page), em).flatMap((cell) =>
-    readCell(cell, fromRight, side.arabic, page.mirror, line),
+    readCell(cell, side, page.mirror, line),
   );
   words.sort((a, b) => a.xMin - b.xMin);
   if (words.length === 0) return line;
@@ -363,13 +399,39 @@ function withLabels(lines: readonly FlowLine[]): FlowLine[] {
   return out.reverse();
 }
 
+/** Which lines of a block go on into the one below: see {@link goesOn}. */
+function onwardLines(lines: readonly FlowLine[]): boolean[] {
+  const edge = lines.reduce((x, { xMin }) => Math.min(x, xMin), Infinity);
+  return lines.map((line, i) => {
+    const next = lines[i + 1];
+    if (!next || areLevel(line, next)) return false;
+    const first = next.words.reduce((a, b) => (b.xMax > a.xMax ? b : a));
+    const at = { x0: line.xMin, x1: line.xMax, em: heightOf(line) / LINE_EMS };
+    return goesOn(at, first.xMax - first.xMin, edge);
+  });
+}
+
 function readBlock(block: FlowBlock, page: PageSide, work: Work): FlowBlock {
   const lines = wholeLines(block.lines, work);
+  const counts = countSides(lines);
   const side: BlockSide = {
-    fromRight: startsRight(lines, countSides(lines), page.mirror !== null),
+    fromRight:
+      startsRight(lines, counts, page.mirror !== null) ||
+      (counts[0] > 0 && page.isAtRightEdge(blockReach(lines))),
     arabic: lines.some((l) => ARABIC_LETTERS.test(lineText(l))),
   };
-  const read = lines.map((line) => readLine(line, side, page));
+  const onward = side.fromRight ? onwardLines(lines) : [];
+  const read = lines.map((line, i) =>
+    readLine(
+      line,
+      {
+        ...side,
+        starts: page.byUnicode && !onward[i - 1],
+        wraps: onward[i] === true,
+      },
+      page,
+    ),
+  );
   if (page.mirror !== null) sortLevelPieces(read, work);
   return { ...block, lines: withLabels(read) };
 }
@@ -410,8 +472,52 @@ export function mirroredPage(page: FlowPage): FlowPage {
   return { ...page, blocks: page.blocks.map((b) => mirrored(b, lo + hi)) };
 }
 
+type Extent = Pick<FlowLine, "xMin" | "xMax">;
+const blockReach = (lines: readonly FlowLine[]): Extent => ({
+  xMin: lines.reduce((x, l) => Math.min(x, l.xMin), Infinity),
+  xMax: lines.reduce((x, l) => Math.max(x, l.xMax), -Infinity),
+});
+
+/** Two edges this near are one, in points. */
+const SAME_EDGE = 2;
+/** So many lines that end at one edge make it the side they start at. */
+const LINES_AT_EDGE = 3;
+
+/**
+ * Does a block start at the right by where it stands? A line with more Latin
+ * words than Arabic ones, "Windows 11 ועוד", does where lines that are sure to
+ * end at its right edge, and twice as many as start at its left one.
+ */
+function rightEdges(lines: readonly FlowLine[]): (block: Extent) => boolean {
+  const count = (xs: readonly number[]) => {
+    const seen = new Map<number, number>();
+    for (const x of xs.map(Math.round)) seen.set(x, (seen.get(x) ?? 0) + 1);
+    return (x: number) => {
+      let n = 0;
+      for (let k = -SAME_EDGE; k <= SAME_EDGE; k++)
+        n += seen.get(Math.round(x) + k) ?? 0;
+      return n;
+    };
+  };
+  const rights = count(lines.map((l) => l.xMax));
+  const lefts = count(lines.map((l) => l.xMin));
+  const sure = count(
+    lines.flatMap((l) => {
+      const [right, left] = countSides([l]);
+      return right > left ? [l.xMax] : [];
+    }),
+  );
+  return ({ xMin, xMax }) =>
+    sure(xMax) > 0 && rights(xMax) >= Math.max(LINES_AT_EDGE, 2 * lefts(xMin));
+}
+
 /** The page in reading order; `mend` puts poppler's cut lines together first. */
-function readPage(page: FlowPage, mend: boolean, work: Work): ReadPage {
+function readPage(
+  page: FlowPage,
+  mend: boolean,
+  work: Work,
+  { byUnicode = false }: PageProgram = {},
+): ReadPage {
   const sideways = page.blocks.map(isSideways);
   const upright = page.blocks.map((block, i) =>
     sideways[i] ? { ...block, lines: [] } : block,
@@ -434,6 +540,8 @@ function readPage(page: FlowPage, mend: boolean, work: Work): ReadPage {
       lamAlef: lamAlefNames(textsOf(lines)),
     },
     mirror: right > left ? lo + hi : null,
+    byUnicode,
+    isAtRightEdge: right > left ? rightEdges(lines) : () => false,
   };
   const read = blocks.flatMap((block, i) => {
     if (sideways[i]) return [mirrored(page.blocks[i]!, side.mirror)];
@@ -487,11 +595,12 @@ export function readingPage(
   page: FlowPage,
   looks = PAGE_LOOKS,
   read = readPage,
+  program: PageProgram = {},
 ): ReadPage {
   if (!needsReading(page)) return { page, mirror: null };
   try {
     for (const mend of [true, false]) {
-      const made = read(page, mend, new Work(looks));
+      const made = read(page, mend, new Work(looks), program);
       if (sameLetters(page, made.page)) return made;
     }
   } catch (error) {
