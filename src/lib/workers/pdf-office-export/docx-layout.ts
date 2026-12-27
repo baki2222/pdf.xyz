@@ -89,7 +89,8 @@ import {
   type PageItem,
   type PlacementPage,
 } from "./docx-placement";
-import { drawnTableLayout, onPaper, type DrawnTable } from "./docx-drawn-table";
+import { drawnTableLayout, type DrawnTable } from "./docx-drawn-table";
+import { cellRuns, shadedRow, shadedText } from "./docx-shades";
 import type { RuledGrid } from "../pdf-text/ruled";
 import { mapBox } from "./media-frame";
 import type {
@@ -124,6 +125,8 @@ export interface DocxTextBlock {
   placement?: DocxPlacement;
   /** Its page was put in reading order (`./docx-direction`). */
   reading?: PageReading;
+  /** RRGGBB: the band all its words stand on (`./docx-shades`). */
+  shade?: string;
 }
 
 /** A run of text in one formatting; null is Word's default style. */
@@ -190,6 +193,8 @@ export interface DocxTableBlock {
     slots: readonly (readonly (readonly DocxStyledRun[])[] | null)[];
     /** One per slot: written right-aligned. Absent when none is. */
     right?: readonly boolean[];
+    /** One per slot: RRGGBB, what its words stand on (`./docx-shades`). */
+    fills?: readonly (string | undefined)[];
   }[];
   /**
    * The grid the PDF draws, when the table was read from its lines
@@ -729,8 +734,11 @@ export function docxDocumentOf(
       block: DocxTableBlock;
       layout: Pick<TableLayout, "columns" | "cellMargin" | "scale"> &
         Partial<Pick<TableLayout, "right">>;
-      /** The drawn cells, by row and column, that are filled in no one colour. */
-      unknown?: ReadonlySet<string>;
+      /**
+       * What the drawn cells are filled in, by row and column: null for no
+       * one colour. One that is not here is white.
+       */
+      fills?: ReadonlyMap<string, string | null>;
     } | null;
     for (let i = 0; i <= paragraphs.length; i++) {
       pictures.forEach((p, k) => {
@@ -763,10 +771,12 @@ export function docxDocumentOf(
               layout,
               ...(grid
                 ? {
-                    unknown: new Set(
-                      grid.cells
-                        .filter((c) => c.fill === null)
-                        .map((c) => `${c.row} ${c.col}`),
+                    fills: new Map(
+                      grid.cells.flatMap((c) =>
+                        c.fill === undefined
+                          ? []
+                          : [[`${c.row} ${c.col}`, c.fill] as const],
+                      ),
                     ),
                   }
                 : {}),
@@ -805,17 +815,19 @@ export function docxDocumentOf(
           const { ruled } = row;
           cells.forEach((cell, c) => {
             const k = row.col[c]!;
-            const unknown = table!.unknown?.has(`${ruled?.row} ${k}`);
+            const own = (runs?.[c] ?? [{ text: cell, style: null }]).map(
+              (run) => ({ ...run, style: scaledStyle(run.style, scale) }),
+            );
             (slots[k] ??= []).push(
-              (runs?.[c] ?? [{ text: cell, style: null }]).map((run) => ({
-                ...run,
-                style: onPaper(scaledStyle(run.style, scale), !unknown),
-              })),
+              ruled
+                ? cellRuns(own, table!.fills?.get(`${ruled.row} ${k}`))
+                : own,
             );
           });
+          const shaded = ruled ? { slots } : shadedRow(slots);
           const right = table.layout.right?.[table.block.rows.length];
           (table.block.rows as DocxTableBlock["rows"][number][]).push({
-            slots,
+            ...shaded,
             ...(right?.some(Boolean) ? { right } : {}),
           });
           continue;
@@ -823,7 +835,8 @@ export function docxDocumentOf(
         table = null;
         items.push({ kind: "text", index: i });
         const side = reading ? { reading } : {};
-        if (runs) blocks.push({ kind: "text", cells, runs, ...side });
+        if (runs)
+          blocks.push({ kind: "text", cells, ...shadedText(runs), ...side });
         else
           blocks.push({
             kind: "text",
@@ -875,7 +888,7 @@ const twipsOf = (pt: number) => Math.round(pt * 20);
 const LEAST_START = 120;
 
 /** Adjacent runs of one style, as one run. */
-function coalesce(runs: readonly DocxStyledRun[]): DocxStyledRun[] {
+export function coalesce(runs: readonly DocxStyledRun[]): DocxStyledRun[] {
   const out: DocxStyledRun[] = [];
   for (const run of runs) {
     const last = out[out.length - 1];

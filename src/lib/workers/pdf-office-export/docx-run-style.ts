@@ -91,6 +91,8 @@
 import type { FlowPiece, PdfFlowTextPage } from "../pdf-text/flow";
 import { mapBox } from "./media-frame";
 import { HALF_POINTS_RANGE } from "./docx-structure";
+import type { GroundSample } from "./page-grounds";
+import { PAPER } from "./paper";
 import type { ScannedPage, ScannedRun, ScannedTextLine } from "./page-scan";
 import { docxTypefaceOf, WORD_SCRIPT_SAFE } from "./typeface";
 
@@ -106,6 +108,14 @@ export interface DocxRunStyle {
    * cs; absent when the word's typeface is not certain (module docblock).
    */
   typeface?: string;
+  /**
+   * "RRGGBB": the one colour painted behind the word, on a page with words
+   * that cannot be seen on white (`./page-grounds`). `./docx-shades` decides
+   * where it is written, and then it is what Word shades the run with.
+   */
+  ground?: string;
+  /** That colour goes on beside the word, as a band across the page does. */
+  band?: true;
 }
 
 /**
@@ -182,6 +192,8 @@ interface RunBox {
   /** Its member runs, sorted by left edge, and the widest of them. */
   parts: RunPart[];
   widestPart: number;
+  /** What it stands on, from the left; none on most pages. */
+  on: GroundSample[];
 }
 
 interface LineBox {
@@ -196,6 +208,8 @@ interface LineBox {
   drawn?: string;
   /** The family all its visible runs share (`docxTypefaceOf`), or null. */
   typeface: string | null;
+  /** What it stands on, from the left; none on most pages. */
+  on: GroundSample[];
 }
 
 /**
@@ -333,9 +347,10 @@ export function styleKey(style: DocxRunStyle | null): string {
   return `${style.bold ? "b" : ""}${style.italic ? "i" : ""}|${style.halfPoints ?? ""}|${style.color ?? ""}`;
 }
 
-/** Two styled words are one Word run when this is equal: style AND typeface. */
+/** Two styled words are one Word run when this is equal: the ground too. */
 export function runKey(style: DocxRunStyle | null): string {
-  return `${styleKey(style)}|${style?.typeface ?? ""}`;
+  const key = `${styleKey(style)}|${style?.typeface ?? ""}`;
+  return style?.ground ? `${key}|${style.ground}` : key;
 }
 
 /**
@@ -409,6 +424,66 @@ function firstFrom(runs: readonly { box: Box }[], x: number): number {
   return lo;
 }
 
+/** What some runs stand on, in poppler's frame, from the left. */
+function samplesOf(
+  runs: readonly ScannedRun[],
+  frame: readonly number[] | undefined,
+): GroundSample[] {
+  if (!runs.some((r) => r.on)) return [];
+  return runs
+    .flatMap((r) => r.on ?? [])
+    .map((s) => {
+      const [x, y] = mapPoint(frame, [s.x, s.y]);
+      return { ...s, x, y };
+    })
+    .sort((a, b) => a.x - b.x);
+}
+
+/** What the word in `box` stands on, when it is one colour and no white. */
+function groundOf(
+  found: readonly { on: readonly GroundSample[] }[],
+  box: Box,
+): Pick<DocxRunStyle, "ground" | "band"> {
+  let color: string | undefined;
+  let wide = true;
+  for (const { on } of found) {
+    if (on.length === 0) continue;
+    let lo = 0;
+    for (let hi = on.length; lo < hi;) {
+      const mid = (lo + hi) >> 1;
+      if (on[mid]!.x < box[0]) lo = mid + 1;
+      else hi = mid;
+    }
+    // A word narrower than two places apart has the nearer one's.
+    const middle = (box[0] + box[2]) / 2;
+    const own: GroundSample[] = [];
+    for (let k = lo; k < on.length && on[k]!.x <= box[2]; k++)
+      if (on[k]!.y >= box[1] && on[k]!.y <= box[3]) own.push(on[k]!);
+    if (own.length === 0) {
+      const [a, b] = [on[lo - 1], on[lo]];
+      own.push(!a || (b && b.x - middle < middle - a.x) ? b! : a);
+    }
+    for (const s of own) {
+      if (s.color === null || s.color === PAPER) return {};
+      if (color !== undefined && color !== s.color) return {};
+      color = s.color;
+      wide &&= s.wide === true;
+    }
+  }
+  if (color === undefined) return {};
+  return { ground: color, ...(wide ? { band: true as const } : {}) };
+}
+
+/** `style` with what the word stands on, where that is known. */
+function withGround(
+  style: DocxRunStyle | null,
+  found: readonly { on: readonly GroundSample[] }[],
+  box: Box,
+): DocxRunStyle | null {
+  if (!style || found.every((f) => f.on.length === 0)) return style;
+  return { ...style, ...groundOf(found, box) };
+}
+
 /** The page's runs, indexed for matching (see the module docblock). */
 function indexOf(scanned: ScannedPage): PageIndex {
   const byBucket = new Map<number, RunBox[]>();
@@ -433,6 +508,7 @@ function indexOf(scanned: ScannedPage): PageIndex {
         key: string;
         text: string;
         parts: RunPart[];
+        runs: ScannedRun[];
       }[] = [];
       let previous: ScannedRun | null = null;
       for (const run of item.runs) {
@@ -459,6 +535,7 @@ function indexOf(scanned: ScannedPage): PageIndex {
           last.to = run.offset! + run.extent!;
           last.text += run.text;
           last.parts.push(part);
+          last.runs.push(run);
         } else {
           joined.push({
             from: run.offset!,
@@ -467,6 +544,7 @@ function indexOf(scanned: ScannedPage): PageIndex {
             key,
             text: run.text,
             parts: [part],
+            runs: [run],
           });
         }
         previous = run;
@@ -490,6 +568,7 @@ function indexOf(scanned: ScannedPage): PageIndex {
           text: normalText(run.text),
           parts: run.parts,
           widestPart,
+          on: samplesOf(run.runs, frame),
         };
         if (list) list.push(entry);
         else byBucket.set(bucket, [entry]);
@@ -510,6 +589,7 @@ function indexOf(scanned: ScannedPage): PageIndex {
       style: first,
       text: normalText(visible.map((r) => r.text).join("")),
       typeface: faces.size === 1 && face ? face : null,
+      on: samplesOf(visible, frame),
     };
     const top = Math.floor(box[1] / BUCKET_PT);
     const bottom = Math.floor(box[3] / BUCKET_PT);
@@ -602,7 +682,7 @@ function matchPiece(piece: FlowPiece, index: PageIndex): DocxRunStyle | null {
   const bucket = Math.floor(cy / BUCKET_PT);
   const found: RunBox[] = [];
   /** What is drawn inside a word that is drawn in parts. */
-  const within: { style: DocxRunStyle }[] = [];
+  const within: { style: DocxRunStyle; on: GroundSample[] }[] = [];
   const isWithin = (on: Box) =>
     piece.drawn !== undefined &&
     on[0] + on[2] > 2 * box[0] &&
@@ -631,10 +711,14 @@ function matchPiece(piece: FlowPiece, index: PageIndex): DocxRunStyle | null {
     // typeface is looked for only inside the candidates that gave it.
     const style = oneStyle(found.map((r) => r.style));
     if (!style) return null;
-    return withTypeface(
-      style,
-      oneTypeface(found, piece, key, box, cx, width),
-      piece.text,
+    return withGround(
+      withTypeface(
+        style,
+        oneTypeface(found, piece, key, box, cx, width),
+        piece.text,
+      ),
+      found,
+      box,
     );
   }
   const lines: LineBox[] = [];
@@ -650,13 +734,17 @@ function matchPiece(piece: FlowPiece, index: PageIndex): DocxRunStyle | null {
       within.push(line);
   }
   if (lines.length === 0 && within.length > 0)
-    return oneStyle(within.map((part) => part.style));
+    return withGround(oneStyle(within.map((part) => part.style)), within, box);
   const faces = new Set(lines.map((l) => l.typeface));
   const [face] = faces;
-  return withTypeface(
-    oneStyle(lines.map((l) => l.style)),
-    faces.size === 1 ? (face ?? null) : null,
-    piece.text,
+  return withGround(
+    withTypeface(
+      oneStyle(lines.map((l) => l.style)),
+      faces.size === 1 ? (face ?? null) : null,
+      piece.text,
+    ),
+    lines,
+    box,
   );
 }
 

@@ -7,6 +7,7 @@ import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import { documentXml, readRecording, scanOf } from "@/tests/flow-recordings";
 import { rightToLeftPage, rightToLeftPages } from "@/tests/right-to-left-pages";
+import { unseenWords } from "@/tests/docx-unseen";
 import { docxDocumentOf } from "./docx-layout";
 import { docxPackage } from "./docx-package";
 import {
@@ -111,6 +112,49 @@ describe("the Word file of a page that reads from the right", () => {
         .map((r) => r.language),
     );
     expect([...named]).toEqual([language]);
+  });
+});
+
+describe("white words on such a page", () => {
+  /** The page with every word in white, on what `color` says. */
+  async function whiteOn(name: string, color: string | null) {
+    const { xhtml } = rightToLeftPage(name);
+    const scan = scanOf(xhtml);
+    for (const page of scan.pages)
+      for (const item of page.items)
+        if (item.kind === "text")
+          for (const run of item.runs) {
+            const { x, y, width, height } = item;
+            run.color = "FFFFFF";
+            run.on = Array.from({ length: 40 }, (_, k) => ({
+              x: x + ((k + 0.5) / 40) * width,
+              y: y + height / 2,
+              color,
+              wide: true as const,
+            }));
+          }
+    const doc = docxDocumentOf(await readRecording(xhtml), scan);
+    const { structure, problems } = await inspectDocxStructure(
+      (await docxPackage(doc)).bytes,
+    );
+    expect(problems).toEqual([]);
+    return structure!;
+  }
+
+  it("bring the band they stand on, and are seen where there is none", async () => {
+    const band = await whiteOn("chrome-arabic-prose", "003366");
+    expect(unseenWords(band)).toEqual([]);
+    const lines = band.blocks.filter((b): b is Paragraph => b.kind === "p");
+    expect(lines.length).toBeGreaterThan(2);
+    expect(new Set(lines.map((p) => p.shade))).toEqual(new Set(["003366"]));
+    expect(lines.some((p) => p.runs.some((r) => r.color === "FFFFFF"))).toBe(
+      true,
+    );
+    for (const ground of [null, "FFFFFF"]) {
+      const plain = await whiteOn("chrome-arabic-prose", ground);
+      expect(unseenWords(plain)).toEqual([]);
+      expect(JSON.stringify(plain)).not.toContain('"shade"');
+    }
   });
 });
 

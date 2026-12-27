@@ -129,6 +129,10 @@ export const WORD_PAGE_BREAK = emptyParagraph(TINY, true);
 const EMU_PER_POINT = 12_700;
 const TWIPS_PER_POINT = 20;
 
+/** A plain colour behind a run, a paragraph or a cell. */
+const shadeXml = (color: string | undefined) =>
+  color ? `<w:shd w:val="clear" w:color="auto" w:fill="${color}"/>` : "";
+
 /** `w:rPr` for a style, children in `CT_RPr` order; "" for Word's default. */
 function runProperties(
   { style, fromRight, language }: DocxStyledRun,
@@ -157,6 +161,7 @@ function runProperties(
     (style.halfPoints !== undefined
       ? `<w:sz w:val="${style.halfPoints}"/><w:szCs w:val="${style.halfPoints}"/>`
       : "") +
+    shadeXml(style.ground) +
     side;
   return props ? `<w:rPr>${props}</w:rPr>` : "";
 }
@@ -167,14 +172,16 @@ const runXml = (run: DocxStyledRun, wider = 0) =>
 
 /**
  * A paragraph's place (`./docx-placement`) as `w:pPr`, children in `CT_PPr`
- * order (tabs, bidi, spacing, ind, jc); "" for a paragraph without one.
+ * order (shd, tabs, bidi, spacing, ind, jc); "" for a paragraph without one.
  */
 function paragraphProperties(
   place: DocxPlacement | undefined,
   fromRight = false,
+  ground?: string,
 ): string {
+  const shade = shadeXml(ground);
   const bidi = fromRight ? BIDI : "";
-  if (!place) return bidi && `<w:pPr>${bidi}</w:pPr>`;
+  if (!place) return shade + bidi && `<w:pPr>${shade}${bidi}</w:pPr>`;
   const { left, right, firstLine, tabs, align } = place;
   const stops = tabs?.length
     ? `<w:tabs>${tabs
@@ -189,7 +196,7 @@ function paragraphProperties(
         ? ` w:firstLine="${firstLine}"`
         : ` w:hanging="${-firstLine}"`
       : "");
-  return `<w:pPr>${stops}${bidi}<w:spacing w:before="${place.before}" w:after="${place.after}" w:line="${place.line}" w:lineRule="${place.lineRule}"/>${ind ? `<w:ind${ind}/>` : ""}${align ? `<w:jc w:val="${align}"/>` : ""}</w:pPr>`;
+  return `<w:pPr>${shade}${stops}${bidi}<w:spacing w:before="${place.before}" w:after="${place.after}" w:line="${place.line}" w:lineRule="${place.lineRule}"/>${ind ? `<w:ind${ind}/>` : ""}${align ? `<w:jc w:val="${align}"/>` : ""}</w:pPr>`;
 }
 
 /**
@@ -232,7 +239,7 @@ function textParagraph(block: DocxTextBlock): string {
     const runs = block.runs?.[c] ?? [{ text: cell, style: whole }];
     return reading ? runsBySide(runs, fromRight, reading) : runs;
   });
-  return `<w:p>${paragraphProperties(block.placement, fromRight)}${cells
+  return `<w:p>${paragraphProperties(block.placement, fromRight, block.shade)}${cells
     .map((runs, c) =>
       c === 0 && block.placement?.markerGap
         ? listItemRuns(runs, block.placement.markerGap)
@@ -390,9 +397,7 @@ function drawnTableXml(block: DocxTableBlock, drawn: DrawnTable): string {
         const turned = cell.turned
           ? `<w:textDirection w:val="${cell.turned}"/>`
           : "";
-        const shade = cell.fill
-          ? `<w:shd w:val="clear" w:color="auto" w:fill="${cell.fill}"/>`
-          : "";
+        const shade = shadeXml(cell.fill);
         const runs = cell.merge === "on" ? [] : (slots[cell.col]?.flat() ?? []);
         return `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/>${span}${merge}${own(cell)}${shade}${turned}${vertical}</w:tcPr>${cellParagraphs(runs, cell, block.reading)}</w:tc>`;
       });
@@ -434,7 +439,7 @@ function tableXml(block: DocxTableBlock): string {
                   )
                   .join(TAB_RUN)
               : "";
-            return `<w:tc><w:tcPr><w:tcW w:w="${block.columns[k]}" w:type="dxa"/></w:tcPr><w:p>${cellProperties(side.bidi, right === "right")}${body}</w:p></w:tc>`;
+            return `<w:tc><w:tcPr><w:tcW w:w="${block.columns[k]}" w:type="dxa"/>${shadeXml(row.fills?.[k])}</w:tcPr><w:p>${cellProperties(side.bidi, right === "right")}${body}</w:p></w:tc>`;
           })
           .join("")}</w:tr>`,
     )
