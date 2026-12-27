@@ -57,6 +57,8 @@ const CAPS: HeartbeatCapabilities = {
   tablesRightToLeft: true,
   isolatedReading: true,
   isolatedEditing: true,
+  lettersKept: true,
+  picturesKept: true,
   epubAnchorLinks: true,
   pptExportOptions: true,
   pdfOpenPassword: true,

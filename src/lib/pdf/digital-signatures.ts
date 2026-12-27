@@ -57,6 +57,7 @@
  */
 
 const SLASH = 0x2f;
+const HASH = 0x23;
 const NAME = "ByteRange";
 const NAME_CODES = Array.from(NAME, (c) => c.charCodeAt(0));
 /** Enough for `/ByteRange [` + eight 10-digit integers and generous spacing. */
@@ -94,8 +95,8 @@ export function countDigitalSignatures(bytes: Uint8Array): number {
   let at = bytes.indexOf(SLASH);
   while (at !== -1) {
     const start = at + 1;
-    if (matchesName(bytes, start)) {
-      const after = start + NAME_CODES.length;
+    const after = afterName(bytes, start);
+    if (after !== -1) {
       const tail = asciiWindow(bytes, after, WINDOW);
       const ints = ARRAY.exec(tail)?.[1]?.split(/\s+/);
       if (ints && ints.length >= 4 && ints.length % 2 === 0) {
@@ -284,14 +285,24 @@ function ascii(bytes: Uint8Array, from: number, to: number): string {
   return out;
 }
 
-function matchesName(bytes: Uint8Array, from: number): boolean {
-  if (from + NAME_CODES.length > bytes.length) return false;
-  for (let i = 0; i < NAME_CODES.length; i += 1) {
-    if (bytes[from + i] !== NAME_CODES[i]) return false;
+/**
+ * Where the name at `from` ends, or -1 when it is another. A letter may be
+ * written as `#` and its number.
+ */
+function afterName(bytes: Uint8Array, from: number): number {
+  let at = from;
+  for (const code of NAME_CODES) {
+    let c = bytes[at];
+    at += 1;
+    if (c === HASH) {
+      c = parseInt(ascii(bytes, at, Math.min(at + 2, bytes.length)), 16);
+      at += 2;
+    }
+    if (c !== code) return -1;
   }
   // A longer name (`/ByteRangeX`) needs no check here: ARRAY is anchored, so
   // the regular character after the prefix fails it.
-  return true;
+  return at;
 }
 
 function asciiWindow(bytes: Uint8Array, from: number, length: number): string {

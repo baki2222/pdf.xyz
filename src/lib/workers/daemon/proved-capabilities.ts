@@ -56,6 +56,8 @@ import {
   provesChunkedTranslate,
   provesDeliveryCap,
 } from "@/lib/workers/translate/capability";
+import { provesPicturesKept } from "@/lib/workers/page-pictures/pictures-capability";
+import { provesLettersKept } from "@/lib/workers/text-layer/letters-capability";
 import { provesTranslateOcr } from "@/lib/workers/translate/ocr-capability";
 import { provesTranslateReadingOrder } from "@/lib/workers/translate/reading-order-capability";
 import {
@@ -403,6 +405,19 @@ export const PROVED_CAPABILITIES = defineProvers({
   // read once, on the jobs' own deps.
   isolatedEditing: {
     prove: (env) => provesIsolatedEditing(env),
+    parse: bool,
+  },
+  // 2026-12-27: Bengali, Russian and an "fi" through Compress PDF's runner
+  // and a PDF to PDF/A job on this image's own Ghostscript, read back by
+  // poppler.
+  lettersKept: {
+    prove: (env) => provesLettersKept(env),
+    parse: bool,
+  },
+  // 2026-12-27: a picture this image's Ghostscript leaves out is seen by both
+  // tools, and two good files pass.
+  picturesKept: {
+    prove: (env) => provesPicturesKept(env),
     parse: bool,
   },
   // Last, so that nothing waits for them: 21 real prints, half the time of all

@@ -21,6 +21,7 @@ import {
 } from "./document-structure";
 import { publishOptionalContent, type LayerSource } from "./optional-content";
 import type { PdfLibModule } from "./pdf-lib";
+import { nameOf as nameSaying } from "./pdf-names";
 
 /**
  * Build a new document from some pages of others — the ONE way the page tools
@@ -1047,9 +1048,10 @@ function publishForm(
           category === PDFName.of("Font") &&
           !sameStandardFont(existing, resource)
         ) {
-          const fresh = PDFName.of(
+          const fresh = nameSaying(
+            lib,
             freshName(name.decodeText(), (c) => {
-              const candidate = PDFName.of(c);
+              const candidate = nameSaying(lib, c);
               return merged.has(candidate) || own.has(candidate);
             }),
           );

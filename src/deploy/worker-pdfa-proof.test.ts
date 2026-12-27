@@ -146,6 +146,55 @@ describe("the in-image PDF/A proof runs, from the workflow to the call", () => {
   });
 });
 
+describe("the image proofs read the letters back, with the step and without", () => {
+  it.each([
+    ["scripts/worker-pdfa-proof.ts", "pdfaLettersProblem"],
+    ["scripts/worker-compress-kept.ts", "compressLettersProblem"],
+  ])("%s asks %s twice", (script, name) => {
+    const file = parse(script);
+    expect(importsOf(file).get(name)).toBe(
+      "@/lib/workers/text-layer/letters-capability",
+    );
+    const asked: number[] = [];
+    walk(file, (n) => {
+      if (ts.isCallExpression(n) && calleeName(n) === name)
+        asked.push(n.arguments.length);
+    });
+    // The jobs' own deps, then a control with the reader taken out.
+    expect(asked).toEqual([1, 2]);
+    // Said and counted: a control that broke one page only is no control.
+    let judged = 0;
+    walk(file, (n) => {
+      if (ts.isCallExpression(n) && calleeName(n) === "controlHolds")
+        judged += 1;
+    });
+    expect(judged).toBe(2);
+    expect(file.getText()).toMatch(/readLetters: async \(\) => null/);
+  });
+});
+
+describe("the image proofs look for the lost picture, with the check and without", () => {
+  it.each([
+    ["scripts/worker-pdfa-proof.ts", "pdfaPicturesProblem"],
+    ["scripts/worker-compress-kept.ts", "compressPicturesProblem"],
+  ])("%s asks %s twice", (script, name) => {
+    const file = parse(script);
+    expect(importsOf(file).get(name)).toBe(
+      "@/lib/workers/page-pictures/pictures-capability",
+    );
+    const asked: number[] = [];
+    walk(file, (n) => {
+      if (ts.isCallExpression(n) && calleeName(n) === name)
+        asked.push(n.arguments.length);
+    });
+    // The jobs' own deps, then a control in which nothing can be drawn.
+    expect(asked).toEqual([1, 2]);
+    // A control must hand over the file without its picture, not fail.
+    expect(file.getText()).toMatch(/\?\.includes\(NOT_SEEN\)/);
+    expect(file.getText()).toMatch(/new Error\("no poppler"\)/);
+  });
+});
+
 describe("the production proof asks every PDF/A artifact the engine's question", () => {
   const FILE = "scripts/worker-prove-tools.ts";
   const file = parse(FILE);

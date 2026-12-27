@@ -154,7 +154,10 @@ describe("a span that names its shapes", () => {
   });
 
   it("also when the page names the list, and when a form draws it", async () => {
-    expect(await textOf(line("(mu) Tj /Span /P BDC (x) Tj EMC"))).toBe("মূল্য");
+    for (const name of ["P", "P#23dd"])
+      expect(await textOf(line(`(mu) Tj /Span /${name} BDC (x) Tj EMC`))).toBe(
+        "মূল্য",
+      );
     expect(
       await textOf("/X Do", line(`(mu) Tj ${says("ল্য")} (x) Tj EMC`)),
     ).toBe("মূল্য");

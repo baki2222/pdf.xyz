@@ -45,6 +45,20 @@ import {
   resolveNativeCompressionConfig,
   type NativeCompressionConfig,
 } from "./native-config";
+import {
+  restoreHere,
+  withOriginalLetters,
+  type LettersReader,
+} from "../text-layer/after-ghostscript";
+import {
+  requireItsPictures,
+  type PopplerExec,
+} from "../page-pictures/after-ghostscript";
+import {
+  repairHere,
+  withReadablePictures,
+  type PictureRepairer,
+} from "../page-pictures/before-ghostscript";
 import { DEEP_MONO_MIN_DPI } from "@/lib/pdf/offered-kinds";
 import {
   DEFAULT_IMAGE_QUALITY,
@@ -52,8 +66,12 @@ import {
   type ImageQuality,
 } from "@/lib/pdf/compress-image-quality";
 
-/** stdout/stderr capture ceiling. Our engines are `-QUIET` and write to a file, so this is generous. */
-const EXEC_MAX_BUFFER = 16 * 1024 * 1024;
+/**
+ * stdout/stderr capture ceiling; a run that passes it is killed. Our engines
+ * write to a file, but Ghostscript says a line for each page, font and fax
+ * picture, and a file of 200 MB can hold very many.
+ */
+const EXEC_MAX_BUFFER = 64 * 1024 * 1024;
 
 /** Run a subprocess by argv (never a shell). Injectable so tests never spawn a real process. */
 export type NativeExec = (
@@ -89,6 +107,12 @@ export interface NativeSeams {
   exec?: NativeExec;
   /** Temp-file operations. */
   fs?: NativeFs;
+  /** Reads the letters Ghostscript got wrong (defaults to `restoreHere`). */
+  readLetters?: LettersReader;
+  /** Makes a picture readable for Ghostscript (defaults to `repairHere`). */
+  repairPictures?: PictureRepairer;
+  /** Runs poppler, which draws both files (defaults to the real one). */
+  poppler?: PopplerExec;
 }
 
 const runExecFile = promisify(execFile);
@@ -98,6 +122,12 @@ const runExecFile = promisify(execFile);
  */
 export const defaultNativeExec: NativeExec = (command, args, options) =>
   runExecFile(command, [...args], options);
+
+/** Both streams of a run, as text; nothing for a runner that gives none. */
+function wordsOf(ran: unknown): string {
+  const { stdout, stderr } = (ran ?? {}) as Record<string, unknown>;
+  return `${String(stdout ?? "")}\n${String(stderr ?? "")}`;
+}
 
 const defaultFs: NativeFs = {
   mkdtemp: (prefix) => mkdtemp(prefix),
@@ -184,7 +214,9 @@ export function nativeArgs(
           "-dAutoRotatePages=/None",
           "-dNOPAUSE",
           "-dBATCH",
-          "-dQUIET",
+          // No -dQUIET: only without it does Ghostscript say that it left a
+          // picture out (`../page-pictures/after-ghostscript`). What it says
+          // is read there and shown to nobody.
           "-dSAFER",
           "-dDownsampleColorImages=true",
           "-dDownsampleGrayImages=true",
@@ -263,10 +295,29 @@ export function createNativeCompressor(
       throw new Error("Input exceeds the configured maximum size.");
     }
     const dir = await fs.mkdtemp(path.join(baseTmp, "pdfxyz-compress-"));
+    const uploadPath = path.join(dir, "upload.pdf");
     const inputPath = path.join(dir, "input.pdf");
     const outputPath = path.join(dir, "output.pdf");
     try {
-      await fs.writeFile(inputPath, input);
+      // A target ladder's rung gets what is left of the ladder's budget;
+      // never MORE than the configured ceiling, whatever it was handed.
+      const timeout =
+        ctx.timeoutMs === undefined
+          ? config.timeoutMs
+          : Math.max(1, Math.min(config.timeoutMs, Math.floor(ctx.timeoutMs)));
+      const startedAt = performance.now();
+      const left = () => Math.floor(timeout - (performance.now() - startedAt));
+      const signal = ctx.signal ? { signal: ctx.signal } : {};
+      const ghostscript = ctx.engine === "ghostscript";
+      const readable = ghostscript
+        ? await withReadablePictures(input, {
+            repair: seams.repairPictures ?? repairHere,
+            timeoutMs: left(),
+            ...signal,
+          })
+        : input;
+      await fs.writeFile(inputPath, readable);
+      if (readable !== input) await fs.writeFile(uploadPath, input);
       const { command, args } = nativeArgs(
         ctx.engine,
         config.binaries[ctx.engine],
@@ -281,17 +332,10 @@ export function createNativeCompressor(
         },
       );
       throwIfAttemptAborted(ctx.signal);
-      await exec(command, args, {
-        ...(ctx.signal ? { signal: ctx.signal } : {}),
-        // A target ladder's rung gets what is left of the ladder's budget;
-        // never MORE than the configured ceiling, whatever it was handed.
-        timeout:
-          ctx.timeoutMs === undefined
-            ? config.timeoutMs
-            : Math.max(
-                1,
-                Math.min(config.timeoutMs, Math.floor(ctx.timeoutMs)),
-              ),
+      const ran = await exec(command, args, {
+        ...signal,
+        // Whole when nothing was repaired: the look at the bytes is no cost.
+        timeout: readable === input ? timeout : Math.max(1, left()),
         maxBuffer: EXEC_MAX_BUFFER,
         windowsHide: true,
       }).catch((error: unknown) => {
@@ -306,7 +350,27 @@ export function createNativeCompressor(
       ) {
         throw new Error("Native compressor produced no usable PDF output.");
       }
-      return output instanceof Uint8Array ? output : new Uint8Array(output);
+      const bytes =
+        output instanceof Uint8Array ? output : new Uint8Array(output);
+      if (!ghostscript) return bytes;
+      // Thrown, and not a file: a target ladder must not take one that lacks
+      // a picture, however well it fits.
+      await requireItsPictures({
+        original: readable === input ? inputPath : uploadPath,
+        copy: outputPath,
+        said: wordsOf(ran),
+        timeoutMs: left(),
+        ...(seams.poppler ? { exec: seams.poppler } : {}),
+        ...signal,
+      });
+      // Here and not in the engine, so that a target ladder weighs the file
+      // the visitor gets.
+      return await withOriginalLetters(input, bytes, {
+        read: seams.readLetters ?? restoreHere,
+        maxBytes: config.maxOutputBytes,
+        timeoutMs: left(),
+        ...signal,
+      });
     } finally {
       // Cleanup runs on every exit path — success, throw, or timeout. Never let a
       // cleanup error mask the real outcome or leak a path.

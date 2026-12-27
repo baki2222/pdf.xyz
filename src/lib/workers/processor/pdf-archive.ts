@@ -53,6 +53,8 @@ function jobError(run: PdfArchiveFailure): JobError {
         retryable: false,
       };
     case "invalid_pdf":
+    // The same file loses the same picture on every attempt.
+    case "picture_lost":
     case "timeout":
     case "out_of_memory":
       return {

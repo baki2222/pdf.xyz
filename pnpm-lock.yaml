@@ -13,7 +13,7 @@ overrides:
 
 patchedDependencies:
   fontkit@2.0.4: 7c9cbcf456aec37d52a92a5c7698d9f4d3a1b456641dac08c2bff5bc0ab928fc
-  pdf-lib@1.17.1: 4faa245aaf7ae15992dfc8cae44444e4b35246c84569cca78000bbfc6a73a6c3
+  pdf-lib@1.17.1: 5146505c149095c6655e7c4f5544efe1e7c67ef98c20bbfdeca9b81c65c14954
 
 importers:
 
@@ -42,7 +42,7 @@ importers:
         version: 16.4.5(@babel/core@7.29.7)(@playwright/test@1.61.1)(@types/node@26.0.1)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       pdf-lib:
         specifier: ^1.17.1
-        version: 1.17.1(patch_hash=4faa245aaf7ae15992dfc8cae44444e4b35246c84569cca78000bbfc6a73a6c3)
+        version: 1.17.1(patch_hash=5146505c149095c6655e7c4f5544efe1e7c67ef98c20bbfdeca9b81c65c14954)
       pdfjs-dist:
         specifier: ^6.2.108
         version: 6.2.108
@@ -5403,7 +5403,7 @@ snapshots:
 
   pathe@2.0.3: {}
 
-  pdf-lib@1.17.1(patch_hash=4faa245aaf7ae15992dfc8cae44444e4b35246c84569cca78000bbfc6a73a6c3):
+  pdf-lib@1.17.1(patch_hash=5146505c149095c6655e7c4f5544efe1e7c67ef98c20bbfdeca9b81c65c14954):
     dependencies:
       '@pdf-lib/standard-fonts': 1.0.0
       '@pdf-lib/upng': 1.0.1

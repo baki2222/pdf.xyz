@@ -91,6 +91,8 @@ export function emptyCapabilities(): HeartbeatCapabilities {
     tablesRightToLeft: false,
     isolatedReading: false,
     isolatedEditing: false,
+    lettersKept: false,
+    picturesKept: false,
     epubAnchorLinks: false,
     pptExportOptions: false,
     pdfOpenPassword: false,

@@ -158,6 +158,38 @@ describe("the daemon's own thread", () => {
     );
   }, 120_000);
 
+  it("CONTROL: letters read in the daemon after Ghostscript are seen, for both tools", () => {
+    for (const file of ["compression", "pdf-archive"])
+      expect(
+        problems(
+          reach(
+            mutant(
+              `src/lib/workers/${file}/native.ts`,
+              "seams.readLetters ?? restoreHere",
+              "restoreHere",
+            ),
+          ),
+        ).join("\n"),
+        file,
+      ).toMatch(/from .*text-layer\/restore-letters\.ts/);
+  }, 120_000);
+
+  it("CONTROL: a picture repaired in the daemon before Ghostscript is seen, for both tools", () => {
+    for (const file of ["compression", "pdf-archive"])
+      expect(
+        problems(
+          reach(
+            mutant(
+              `src/lib/workers/${file}/native.ts`,
+              "seams.repairPictures ?? repairHere",
+              "repairHere",
+            ),
+          ),
+        ).join("\n"),
+        file,
+      ).toMatch(/from .*page-pictures\/repair-pictures\.ts/);
+  }, 120_000);
+
   it("CONTROL: a parse nobody listed, behind an `await import`, is seen", () => {
     const found = problems(
       reach(

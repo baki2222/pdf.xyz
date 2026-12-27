@@ -1,4 +1,5 @@
 import type { ToolContent } from "./types";
+import { PDFA_PICTURES_SENTENCE } from "@/lib/pdf/pictures-kept-copy";
 import { DEFAULT_RETENTION } from "@/lib/jobs/types";
 import { MAX_TOOL_NOTE_CHARS, MAX_TOOL_NOTES } from "@/lib/jobs/tool-notes";
 import { WORKER_FILE_CEILING } from "@/lib/tools/file-ceilings";
@@ -183,7 +184,7 @@ const content: ToolContent = {
     },
     {
       title: "Depositing a thesis in a university repository",
-      body: `Some repositories ask for PDF/A at deposit. Convert the final version here, then run the repository's own checker, or an independent validator such as veraPDF, before you submit: this tool checks only that its output is a PDF that declares ${PDF_A_STANDARD} and carries a colour profile, not that it conforms.`,
+      body: `Some repositories ask for PDF/A at deposit. Convert the final version here, then run the repository's own checker, or an independent validator such as veraPDF, before you submit: this tool checks that its output is a PDF that declares ${PDF_A_STANDARD} and carries a colour profile, not that it conforms.`,
     },
     {
       title: "Records you must keep for years",
@@ -218,7 +219,7 @@ const content: ToolContent = {
     },
     {
       title: "Read the notes, then download",
-      body: `If Ghostscript reported anything, "What PDF/A could not keep" lists it above "Your PDF/A file is ready." The download button then names the copy: ${EXAMPLE_IN} comes back as ${EXAMPLE_OUT}.`,
+      body: `If Ghostscript reported anything, "What PDF/A could not keep" lists it above "Your PDF/A file is ready." The download button then names the copy: ${EXAMPLE_IN} comes back as ${EXAMPLE_OUT}. ${PDFA_PICTURES_SENTENCE}`,
     },
   ],
 

@@ -1,6 +1,7 @@
 import type { PDFDict, PDFDocument, PDFObject } from "pdf-lib";
 import { loadPdf } from "./engine";
 import { loadPdfLib, type PdfLibModule } from "./pdf-lib";
+import { nameOf } from "./pdf-names";
 import {
   isName,
   isStr,
@@ -144,7 +145,7 @@ function actualText(
   if (isName(list)) {
     const lists = resources?.lookup(PDFName.of("Properties"));
     const dict =
-      lists instanceof PDFDict ? lists.lookup(PDFName.of(list.v)) : undefined;
+      lists instanceof PDFDict ? lists.lookup(nameOf(lib, list.v)) : undefined;
     if (!(dict instanceof PDFDict)) return null;
     const said = dict.lookup(PDFName.of("ActualText"));
     return (glyphs) => decoded(lib, said, glyphs * MOST_LETTERS);

@@ -170,6 +170,26 @@ const TASKS: Required<IsolatedTasks> = {
     const { inspectPdfAMarkers } = await import("../pdf-archive/pdfa-markers");
     return { value: await inspectPdfAMarkers(input(), expected) };
   },
+  "restore-letters": async (input) => {
+    const { restoreLetters } = await import("../text-layer/restore-letters");
+    try {
+      const { bytes, report } = await restoreLetters(input(0), input(1));
+      return { value: report, ...(bytes ? { output: bytes } : {}) };
+    } catch {
+      // A file it cannot read stays as it is; no crash, so none is counted.
+      return { value: "unreadable" };
+    }
+  },
+  "repair-pictures": async (input) => {
+    const { repairPictures } = await import("../page-pictures/repair-pictures");
+    try {
+      const output = await repairPictures(input());
+      return { value: null, ...(output ? { output } : {}) };
+    } catch {
+      // As above: Ghostscript gets the file as it came.
+      return { value: "unreadable" };
+    }
+  },
   "epub-join": async (input, { book, chapters }) => {
     const { joinChapters } = await import("../epub/engine");
     const { bytes, ...value } = await joinChapters(

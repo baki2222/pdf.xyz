@@ -36,7 +36,7 @@ import {
 } from "./ruled";
 
 /** What a document's tables may cost to look at, as {@link PAGE_WORK}. */
-const DOCUMENT_WORK = 20 * PAGE_WORK;
+export const DOCUMENT_WORK = 20 * PAGE_WORK;
 
 /** A document's flow, and how to read it once more with its drawn tables. */
 export interface FlowWithTables extends PdfFlowText {
@@ -55,7 +55,8 @@ export async function flowWithTables(
   const flow = await inTurns(flowTextSteps(layout));
   return {
     ...flow,
-    readTables: (rules) => inTurns(ruledFlowSteps(layout, flow, rules)),
+    readTables: (rules) =>
+      inTurns(ruledFlowSteps(layout, flow, rules, DOCUMENT_WORK)),
   };
 }
 
@@ -195,16 +196,16 @@ function withTables(page: FlowPage, tables: readonly RuledTable[]) {
 
 /**
  * `flow`, the reading of `layout` by its words alone, with the tables its
- * pages draw: `rules` is what each page draws, by its number. The same object
- * when no page draws one.
+ * pages draw: `rules` is what each page draws, by its number, and `left` what
+ * looking at them may cost in all. The same object when no page draws one.
  */
 export function* ruledFlowSteps(
   layout: PdfFlowLayout,
   flow: PdfFlowText,
   rules: ReadonlyMap<number, PageRules>,
+  left: number,
 ): Generator<void, PdfFlowText> {
   let found = false;
-  let left = DOCUMENT_WORK;
   const pages: PdfFlowTextPage[] = [];
   for (const [i, page] of layout.pages.entries()) {
     const known = flow.pages[i]!;

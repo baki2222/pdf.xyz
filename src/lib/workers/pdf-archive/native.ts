@@ -13,6 +13,21 @@ import {
   resolveNativePdfArchiveConfig,
   type NativePdfArchiveConfig,
 } from "./native-config";
+import {
+  restoreHere,
+  withOriginalLetters,
+  type LettersReader,
+} from "../text-layer/after-ghostscript";
+import {
+  requireItsPictures,
+  type PopplerExec,
+} from "../page-pictures/after-ghostscript";
+import {
+  mayHavePictures,
+  repairHere,
+  withReadablePictures,
+  type PictureRepairer,
+} from "../page-pictures/before-ghostscript";
 import { sanitizeNativeDiagnostics } from "../native-diagnostics";
 import { PDF_ARCHIVE_PASSWORD_PROBE_TIMEOUT_MS } from "./contract";
 import { pdfaLevelForStandard, type PdfALevel } from "./levels";
@@ -132,6 +147,12 @@ export interface GhostscriptSeams {
   fileExists?: (filePath: string) => boolean;
   exec?: GhostscriptExec;
   fs?: GhostscriptFs;
+  /** Reads the letters Ghostscript got wrong (defaults to `restoreHere`). */
+  readLetters?: LettersReader;
+  /** Makes a picture readable for Ghostscript (defaults to `repairHere`). */
+  repairPictures?: PictureRepairer;
+  /** Runs poppler, which draws both files (defaults to the real one). */
+  poppler?: PopplerExec;
   /** The upload's own title and the like (defaults to `readBothDocInfos`). */
   readDocInfo?: (
     input: Uint8Array,
@@ -345,7 +366,8 @@ export function ghostscriptPdfAArgs(
     // classifier that stops matching goes silently quiet. Removing the noise at
     // the source has neither failure mode.
     //
-    // Same flag, same reason, already at `compression/native.ts:146`.
+    // It also silences some of what Ghostscript says of a picture it left out.
+    // Those are found without its words: `compareSizes` below.
     "-dQUIET",
     // WAS `-sProcessColorModel=DeviceRGB`. The PDF/A recipe converts colour
     // with ColorConversionStrategy and describes it with the OutputIntent the
@@ -478,6 +500,7 @@ export function createNativeGhostscriptPdfARunner(
       } catch {
         throw new GhostscriptRunError("io", "Could not create a temp dir.");
       }
+      const uploadPath = path.join(dir, "upload.pdf");
       const inputPath = path.join(dir, "input.pdf");
       const outputPath = path.join(dir, "output.pdf");
       const defPath = path.join(dir, "pdfa-def.ps");
@@ -493,8 +516,17 @@ export function createNativeGhostscriptPdfARunner(
         const needsRewrite = CARRIED_DOCINFO_FIELDS.some(
           (field) => wide[field] !== docInfo[field],
         );
+        const repairStarted = performance.now();
+        const readable = await withReadablePictures(input, {
+          repair: seams.repairPictures ?? repairHere,
+          timeoutMs: config.timeoutMs,
+          ...signalOption(signal),
+        });
+        const repairMs =
+          readable === input ? 0 : performance.now() - repairStarted;
         try {
-          await fs.writeFile(inputPath, input);
+          await fs.writeFile(inputPath, readable);
+          if (readable !== input) await fs.writeFile(uploadPath, input);
           await fs.writeFile(
             defPath,
             new TextEncoder().encode(
@@ -512,6 +544,9 @@ export function createNativeGhostscriptPdfARunner(
             "The input needs an open password.",
           );
         throwIfAttemptAborted(signal);
+        const startedAt = performance.now() - repairMs;
+        const left = () =>
+          Math.floor(config.timeoutMs - (performance.now() - startedAt));
         const result = await exec(
           config.binary,
           ghostscriptPdfAArgs(
@@ -522,7 +557,7 @@ export function createNativeGhostscriptPdfARunner(
             level.part,
           ),
           {
-            timeout: config.timeoutMs,
+            timeout: Math.max(1, Math.floor(config.timeoutMs - repairMs)),
             maxBuffer: EXEC_MAX_BUFFER,
             windowsHide: true,
             ...signalOption(signal),
@@ -566,6 +601,24 @@ export function createNativeGhostscriptPdfARunner(
         let markers: PdfAMarkerReport | undefined;
         let bytes =
           output instanceof Uint8Array ? output : new Uint8Array(output);
+        if (looksLikePdf(bytes))
+          await requireItsPictures({
+            original: readable === input ? inputPath : uploadPath,
+            copy: outputPath,
+            said: decode(result.diagnostics),
+            compareSizes: mayHavePictures(input),
+            timeoutMs: left(),
+            ...(seams.poppler ? { exec: seams.poppler } : {}),
+            ...signalOption(signal),
+          });
+        // First: it edits a file as Ghostscript wrote it, and the title's
+        // writer below saves another.
+        bytes = await withOriginalLetters(input, bytes, {
+          read: seams.readLetters ?? restoreHere,
+          maxBytes: config.maxOutputBytes,
+          timeoutMs: left(),
+          ...signalOption(signal),
+        });
         if (needsRewrite && looksLikePdf(bytes)) {
           try {
             const rewritten = await (seams.rewriteDocInfo ?? rewriteHere)(

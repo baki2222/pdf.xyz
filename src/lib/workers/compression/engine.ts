@@ -26,6 +26,8 @@ import {
 } from "@/lib/pdf/page-count";
 import { apiError, type ParseResult } from "@/lib/jobs";
 import { hasColourImage } from "./image-colour";
+import { PICTURE_LOST_ADVICE } from "@/lib/pdf/pictures-kept-copy";
+import { PictureLostError } from "../page-pictures/lost-error";
 import { rethrowIfAttemptAbort } from "../attempt-abort";
 import {
   ReaderCrashedError,
@@ -645,6 +647,11 @@ export interface CompressionResultMeta {
   pagesIn: number | null;
   /** Output page count when known; `null` on the paths that do not measure it. */
   pagesOut: number | null;
+  /**
+   * Ghostscript's copy lacked a picture the upload shows, so this file is the
+   * lossless one: every picture as it was (`../page-pictures`).
+   */
+  picturesKept?: true;
   /** Present only on a run that asked for a target size. */
   target?: CompressionTargetMeta;
 }
@@ -687,6 +694,18 @@ export type CompressionRun =
       message: string;
       target?: CompressionTargetMeta;
     }
+  /**
+   * The copy lacks a picture the upload shows, and there is no lossless file
+   * to give instead: a gray one was asked for, or the upload cannot be
+   * repacked. Final: the same file loses the same picture.
+   */
+  | {
+      ok: false;
+      kind: "picture_lost";
+      page: number;
+      message: string;
+      target?: CompressionTargetMeta;
+    }
   /** A target that is not below the file's own size: nothing to aim for. */
   | {
       ok: false;
@@ -717,6 +736,10 @@ export const COMPRESSION_STOPPED: Record<ReadStoppedAt, string> = {
   out_of_memory:
     "This PDF needed more memory than our server gives one file, so it was not compressed, and trying again would need just as much. Split it into smaller PDFs with Split PDF, then compress each part.",
 };
+
+/** What a visitor is told of a copy without one of its pictures. */
+export const compressPictureLostMessage = (page: number, grayscale: boolean) =>
+  `The ${grayscale ? "gray" : "compressed"} copy came out without a picture that your PDF shows on page ${page}, so it was rejected. ${PICTURE_LOST_ADVICE}`;
 
 /**
  * Plan and run a compression request. Returns an honest result:
@@ -811,7 +834,10 @@ export async function runCompression(
   /** A failure after the ladder ran, carrying what the ladder spent. */
   type SpendingFailure = Extract<
     CompressionRun,
-    { kind: "failed" | "page_loss" | "colour_kept" | ReadStoppedAt }
+    {
+      kind:
+        "failed" | "page_loss" | "colour_kept" | "picture_lost" | ReadStoppedAt;
+    }
   >;
   const spent = (fail: SpendingFailure): SpendingFailure => {
     const target = targetMeta(null, true);
@@ -819,11 +845,33 @@ export async function runCompression(
   };
 
   let output: Uint8Array;
+  // Set when the engine lost a picture: `output` is then the lossless file.
+  let picturesKept = false;
+  const repack = () => (deps.repack ?? losslessRepack)(input, signal);
+  /** Every picture as it was, or null where that cannot be made. */
+  const lossless = async (): Promise<Uint8Array | null> => {
+    if (options.grayscale) return null;
+    try {
+      const kept = await repack();
+      picturesKept = true;
+      return kept;
+    } catch (error) {
+      rethrowIfAttemptAbort(error);
+      return null;
+    }
+  };
+  const pictureLost = (page: number): SpendingFailure =>
+    spent({
+      ok: false,
+      kind: "picture_lost",
+      page,
+      message: compressPictureLostMessage(page, options.grayscale === true),
+    });
   try {
     // Compare `plan.engine` directly (not the `isNative` alias) so TypeScript
     // narrows it to a `CompressionTool` for the native call below.
     if (plan.engine === "lossless-js") {
-      output = await (deps.repack ?? losslessRepack)(input, signal);
+      output = await repack();
     } else {
       if (!deps.native) {
         return {
@@ -848,20 +896,32 @@ export async function runCompression(
           },
         );
         ladder = run.report;
-        if (!run.ok) {
+        if (run.ok) {
+          output = run.output;
+        } else if (run.lostOnPage !== undefined) {
+          const kept = await lossless();
+          if (!kept) return pictureLost(run.lostOnPage);
+          output = kept;
+        } else {
           return spent({
             ok: false,
             kind: "failed",
             message: "The compression engine failed to process this file.",
           });
         }
-        output = run.output;
       } else {
-        output = await deps.native(input, {
-          engine: plan.engine,
-          options,
-          ...(signal ? { signal } : {}),
-        });
+        try {
+          output = await deps.native(input, {
+            engine: plan.engine,
+            options,
+            ...(signal ? { signal } : {}),
+          });
+        } catch (error) {
+          if (!(error instanceof PictureLostError)) throw error;
+          const kept = await lossless();
+          if (!kept) return pictureLost(error.page);
+          output = kept;
+        }
       }
     }
   } catch (error) {
@@ -1012,13 +1072,14 @@ export async function runCompression(
       pageCheck,
       pagesIn,
       pagesOut,
-      engine: plan.engine,
+      engine: picturesKept ? "lossless-js" : plan.engine,
       profile: options.profile,
       grayscale: options.grayscale === true,
       originalBytes,
       outputBytes,
       savedBytes,
       savedRatio,
+      ...(picturesKept ? { picturesKept } : {}),
       ...(target ? { target } : {}),
     },
   };

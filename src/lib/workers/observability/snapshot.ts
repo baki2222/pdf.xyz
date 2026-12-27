@@ -661,6 +661,24 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "Compress PDF, Request Signatures, PDF to PDF/A, Word to PDF's PDF/A type, EPUB to PDF, Translate and OCR's owner password read a PDF in a process that is ended at a time or memory limit, instead of on the worker's own thread",
     proves: provenByFlag,
   },
+  lettersKept: {
+    label: "Text kept by Compress PDF and PDF to PDF/A",
+    promise:
+      // 2026-12-27. The Grayscale PDF page and its guide say the text of a
+      // copy made with Compress PDF's Grayscale switch can still be selected;
+      // an image that reads false here gives a file that looks right and
+      // copies as other letters.
+      "Compress PDF's secure-server step, its Grayscale switch included, and PDF to PDF/A keep the letters of the original's text for searching and copying, instead of wrong ones for ligatures and other alphabets",
+    proves: provenByFlag,
+  },
+  picturesKept: {
+    label: "Pictures kept by Compress PDF and PDF to PDF/A",
+    promise:
+      // 2026-12-27. An image that reads false here can give a file without a
+      // picture and call it finished.
+      "Compress PDF and PDF to PDF/A look at the pages of a file Ghostscript had trouble with, and never hand over a copy that lacks a picture they saw go missing",
+    proves: provenByFlag,
+  },
 };
 
 /** One capability the subsystem asks the running worker about. */

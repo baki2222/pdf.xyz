@@ -173,6 +173,15 @@ const ALLOWED = new Set(
     // image's own Ghostscript. Reached only by the daemon's proved-capability
     // table and tests.
     "src/lib/workers/pdf-archive/docinfo-capability.ts",
+    // The proof that Ghostscript's copy keeps its letters (2026-12-27): the
+    // isolated deps' Ghostscript and the image's pdftotext. Reached only by
+    // the daemon's proved-capability table, the two in-image proof scripts
+    // and tests.
+    "src/lib/workers/text-layer/letters-capability.ts",
+    // The check for a picture Ghostscript left out (2026-12-27): it runs
+    // poppler. Reached only by the two Ghostscript runners.
+    "src/lib/workers/page-pictures/after-ghostscript.ts",
+    "src/lib/workers/page-pictures/pictures-capability.ts",
     "src/lib/workers/local-dev.ts",
     "src/lib/workers/daemon/runtime.ts",
     // 2026-11-15: the daemon's proved-capability table (every proof, incl.

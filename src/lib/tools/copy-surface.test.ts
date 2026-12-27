@@ -104,6 +104,11 @@ describe("the copy surface reaches what the guards must read", () => {
       "src/lib/pdf/compress-batch-copy.ts",
       // Added 2026-11-08: Compress PDF's lossless cleanup sentence and line.
       "src/lib/pdf/compress-cleanup.ts",
+      // Added 2026-12-27: what the Grayscale page and its guide say of the text
+      // in Compress PDF's gray copy.
+      "src/lib/pdf/letters-kept-copy.ts",
+      // Added 2026-12-27: a picture that compressing would have lost.
+      "src/lib/pdf/pictures-kept-copy.ts",
       // Added 2026-11-08: the batch's refusal sentences (batch plan P0b).
       "src/lib/batch/limits.ts",
       // Added 2026-10-31: JPG / PNG to PDF's Max file size — its labels,

@@ -95,6 +95,10 @@ export const HELPER_WALL_MS = {
   countPages: 30_000,
   opensWithoutPassword: 30_000,
   readEncryption: 30_000,
+  // After Ghostscript, out of what its job has left.
+  restoreLetters: 60_000,
+  // Before it, and out of the same time.
+  repairPictures: 60_000,
 } as const;
 
 /** The longest line the child may send; a longer one is a broken child. */

@@ -58,6 +58,7 @@ import type {
   NativeCompressor,
 } from "./engine";
 import { rethrowIfAttemptAbort } from "../attempt-abort";
+import { PictureLostError } from "../page-pictures/lost-error";
 import {
   DEFAULT_IMAGE_QUALITY,
   IMAGE_QUALITY_LEVELS,
@@ -127,7 +128,12 @@ export type TargetStop =
   /** The shared time budget ran out before the next rung. */
   | "budget"
   /** A rung's engine run failed or made an unreadable file. */
-  | "engine_error";
+  | "engine_error"
+  /**
+   * A rung's file lacked a picture the upload shows, so it is no file at all.
+   * A lower rung would lose it too: what decides is the picture's own data.
+   */
+  | "picture_lost";
 
 /** What the ladder spent and found — the same shape on every outcome. */
 export interface TargetLadderReport {
@@ -143,8 +149,11 @@ export interface TargetLadderReport {
 
 export type TargetLadderRun =
   | { ok: true; output: Uint8Array; report: TargetLadderReport }
-  /** Only when NO rung produced a usable file. */
-  | { ok: false; report: TargetLadderReport };
+  /**
+   * Only when NO rung produced a usable file. `lostOnPage`: because one
+   * lacked a picture of that page.
+   */
+  | { ok: false; report: TargetLadderReport; lostOnPage?: number };
 
 export interface TargetLadderDeps {
   engine: CompressionTool;
@@ -176,6 +185,7 @@ export async function runTargetLadder(
   /** The smallest usable file made so far, and its rung. */
   let smallest: (TargetRung & { output: Uint8Array }) | null = null;
   let stoppedBy: TargetStop = "exhausted";
+  let lostOnPage: number | undefined;
 
   for (const [i, { dpi, quality }] of rungs.entries()) {
     const left = remaining();
@@ -207,11 +217,12 @@ export async function runTargetLadder(
     } catch (error) {
       // Not an `engine_error` rung: nobody is waiting for this ladder.
       rethrowIfAttemptAbort(error);
+      if (error instanceof PictureLostError) lostOnPage = error.page;
       out = null;
     }
     tried.push({ dpi, quality, bytes: out ? out.byteLength : null });
     if (!out) {
-      stoppedBy = "engine_error";
+      stoppedBy = lostOnPage === undefined ? "engine_error" : "picture_lost";
       break;
     }
     if (out.byteLength <= options.targetBytes) {
@@ -241,7 +252,11 @@ export async function runTargetLadder(
   };
   return smallest
     ? { ok: true, output: smallest.output, report }
-    : { ok: false, report };
+    : {
+        ok: false,
+        report,
+        ...(lostOnPage === undefined ? {} : { lostOnPage }),
+      };
 }
 
 /** `options` without its JPEG level: each rung sets its own. */
