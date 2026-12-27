@@ -46,6 +46,7 @@ import {
   LetterPaints,
   LetterScales,
 } from "../../lib/workers/pdf-to-svg/letter-outlines";
+import { scanPdfPages } from "../../lib/workers/pdf-office-export/page-scan";
 import { cleanPageSvg } from "../../lib/workers/pdf-to-svg/page-svg";
 import {
   outlinesLetters,
@@ -53,6 +54,7 @@ import {
 } from "../../lib/workers/pdf-to-svg/print-colours";
 
 import { PIECES } from "../hostile-pieces";
+import { pageOf, says } from "../named-letters-page";
 import { openStepMeter } from "../step-meter";
 import { reportResult } from "./report";
 
@@ -458,6 +460,30 @@ async function main(): Promise<void> {
     const file = loopingDoc(512 * (size / 5));
     return () => isEncryptedDoc(file);
   });
+
+  // Drawn over and over at one place: letters, spaces, names, many shapes that
+  // one name stands for, and shapes that go for the letter before them.
+  const SLIDE = "a slide in an Indian script";
+  tooMuch[SLIDE] = [];
+  const SAME = "1 0 0 1 20 50 Tm";
+  for (const [shape, piece] of Object.entries({
+    letters: `(mul) Tj ${SAME} `,
+    spaces: `( ) Tj ${SAME} `,
+    "letters and spaces": `(m ) Tj ${SAME} `,
+    names: `${says("ল্য")} (x) Tj EMC ${SAME} `,
+    "shapes without a letter, side by side": "(x) Tj ",
+    "one name for many": "x",
+  }))
+    await compare(SLIDE, shape, async (size, more) => {
+      const all = piece.repeat((piece === "x" ? size : size / 5) + more);
+      // "x" is 10 wide at this size: drawn back over itself, it stays on the page.
+      const drawn =
+        piece === "x" ? `${says("ল্য")} -10 Tc (${all}) Tj 0 Tc EMC` : all;
+      const page = await pageOf(
+        `BT /F 20 Tf 20 50 Td (m) Tj ${drawn} (m) Tj ET`,
+      );
+      return () => scanPdfPages(page);
+    });
 
   const controls = {
     "a search again from every opening": await growth((t) => {

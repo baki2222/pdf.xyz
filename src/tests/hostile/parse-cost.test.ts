@@ -39,7 +39,6 @@ const NOT_RUN_HERE: Readonly<Record<string, string>> = {
   "src/lib/workers/ooxml/sheet-cells.ts": PDF,
   "src/lib/workers/pdf-office-export/docx-run-style.ts": PDF,
   "src/lib/workers/pdf-office-export/docx-structure.ts": PDF,
-  "src/lib/workers/pdf-office-export/page-scan.ts": PDF,
   "src/lib/workers/pdf-office-export/png-encode.ts": PDF,
   "src/lib/workers/pdf-security/permission-bits.ts":
     "reads qpdf's one-page report on a file's permissions",

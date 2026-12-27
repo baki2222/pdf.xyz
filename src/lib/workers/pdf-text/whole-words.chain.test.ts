@@ -117,7 +117,6 @@ describe("words in Indian scripts, in the finished files", () => {
       [PROSE, 0],
       [SHEET, 0],
       [TABLES, 0],
-      ["chrome-bengali", 190],
     ] as const) {
       const page = cutWordsPage(name);
       const { unmatched } = await docx(page);
@@ -126,6 +125,10 @@ describe("words in Indian scripts, in the finished files", () => {
         (await docx(page, AS_BEFORE)).unmatched,
       );
     }
+    // 187 and 226 of these were written plain, until the page reader had the
+    // words that Chrome and LibreOffice name (`pdf-office-export/scan-words`).
+    for (const name of ["chrome-bengali", "writer-bengali"])
+      expect((await docx(cutWordsPage(name))).unmatched, name).toBe(0);
   });
 
   it.each([
