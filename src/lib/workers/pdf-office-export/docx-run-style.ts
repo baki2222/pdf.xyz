@@ -21,10 +21,14 @@
  *    none of whose runs is in a right-to-left script, puts its visible runs
  *    in a bucket by their vertical centre ({@link BUCKET_PT} points) — runs
  *    side by side in ONE style joined into one, with their text;
- *  - every other line — turned, right-to-left (a run's offsets run against
- *    the reading direction there), or without offsets — is kept whole, with
- *    the one style ALL its visible runs share, if they share one: its turned
- *    outline (four corners, not the upright box around them) and its text.
+ *  - every other line — turned, right-to-left, or without offsets — is kept
+ *    whole, with the one style ALL its visible runs share, if they share one:
+ *    its turned outline (four corners, not the upright box around them) and its
+ *    text;
+ *  - an upright right-to-left line keeps its runs too, each where it is drawn
+ *    (since 2026-12-27; their offsets count from the left). In a line of
+ *    several styles a word takes that of the runs under it, if they have one.
+ *    Until then such a line labelled nothing.
  *
  * Per word, a candidate is a run, in the word's bucket or the two beside
  * it, whose box holds the word's vertical centre, overlaps at least half the
@@ -75,13 +79,18 @@
  *    SAME family. A word straddling two faces keeps its style and takes no
  *    typeface, even when one part's text holds the same word elsewhere
  *    (review round 2: `includes` found "Hello" earlier in "Hello Hel");
- *  - a turned, right-to-left or unlocated line gives the family all its
- *    visible runs share, if they share one;
+ *  - a turned or unlocated line gives the family all its visible runs share,
+ *    if they share one, and an upright right-to-left one that of the runs
+ *    under the word: one half in Tahoma and half in Times names neither;
  *  - an invisible run (an OCR layer) and a symbol or dingbat face name none
  *    (poppler's Unicode set in Wingdings would draw the wrong glyphs);
- *  - a word with any letter outside Latin (`WORD_SCRIPT_SAFE`: Bengali,
- *    Greek, Arabic, CJK…) takes none, so Word keeps its own font for that
- *    script; its bold, italics, size and colour are kept.
+ *  - a word with a letter the family does not have (`./typeface-letters`:
+ *    Bengali or Chinese in Arial) takes none, so Word keeps its own font for
+ *    that script; its bold, italics, size and colour are kept. Until
+ *    2026-12-27 that was every word with a letter outside Latin;
+ *  - a Chinese, Japanese, Korean or Bengali word takes the family the PDF
+ *    names, when Windows or Office has it. "2026年" may be in two: its digits
+ *    keep theirs, and `eastAsia` is that of the letters.
  * `styleKey` does not see the typeface, so the join, a line's one style and
  * the candidates' agreement are exactly what they were; `runKey` does, and
  * is what keeps two faces in two Word runs. Each sentence here is pinned by
@@ -94,7 +103,14 @@ import { HALF_POINTS_RANGE } from "./docx-structure";
 import type { GroundSample } from "./page-grounds";
 import { isWorseOn, PAPER } from "./paper";
 import type { ScannedPage, ScannedRun, ScannedTextLine } from "./page-scan";
-import { docxTypefaceOf, WORD_SCRIPT_SAFE } from "./typeface";
+import { docxTypefaceOf, otherScriptTypefaceOf } from "./typeface";
+import {
+  hasLetters,
+  hasOwnLetters,
+  inOtherScript,
+  isEastAsian,
+  otherScriptFamily,
+} from "./typeface-letters";
 
 export interface DocxRunStyle {
   bold?: true;
@@ -108,6 +124,11 @@ export interface DocxRunStyle {
    * cs; absent when the word's typeface is not certain (module docblock).
    */
   typeface?: string;
+  /**
+   * The family of its Chinese, Japanese or Korean letters, written as
+   * `w:eastAsia` (since 2026-12-27): Word takes those from there alone.
+   */
+  eastAsia?: string;
   /**
    * "RRGGBB": the one colour painted behind the word, on a page with words
    * that cannot be seen on white (`./page-grounds`). `./docx-shades` decides
@@ -168,6 +189,8 @@ export const MIN_COVER = 0.5;
  * text held the same word earlier on the line).
  */
 export const PART_TOUCH_CHARS = 4;
+/** The most runs of a line that is not {@link LineBox.placed} asked one by one. */
+const MAX_UNPLACED_FACES = 64;
 /** A line within this many degrees of upright is matched word by word. */
 const UPRIGHT_DEG = 0.5;
 /** Below this opacity a colour is not what the reader sees. */
@@ -186,6 +209,14 @@ interface RunPart {
   drawn?: string;
   /** `docxTypefaceOf` the member run: null for a symbol face. */
   typeface: string | null;
+  /** `otherScriptTypefaceOf` it. */
+  own: string | null;
+}
+
+/** One visible run of a {@link LineBox}: what a {@link RunPart} is, and its style. */
+interface RunFace extends RunPart {
+  style: DocxRunStyle;
+  on: GroundSample[];
 }
 
 interface RunBox {
@@ -206,24 +237,48 @@ interface LineBox {
   box: Box;
   /** The line's turned outline, its corners in order around it. */
   quad: readonly Point[];
-  /** The style every visible run shares (a line of several is not kept). */
-  style: DocxRunStyle;
+  /** The style every visible run shares; null: ask the runs under the word. */
+  style: DocxRunStyle | null;
   /** Its characters, {@link normalText}, and once asked {@link drawnLetters}. */
   text: string;
   drawn?: string;
-  /** The family all its visible runs share (`docxTypefaceOf`), or null. */
-  typeface: string | null;
+  /** Its visible runs, a right-to-left line's one by one. */
+  faces: RunFace[];
+  /**
+   * An upright right-to-left line: each of `faces` has the box of its run, they
+   * are sorted by left edge, and this is the widest of them.
+   */
+  placed?: number;
   /** What it stands on, from the left; none on most pages. */
   on: GroundSample[];
 }
 
 /**
+ * Letters one drawing in a font may stand for: Arial has one for the Latin and
+ * the Cyrillic schwa, and Cambria sets the dotless i under two dots for the
+ * Ukrainian yi. The PDF then names the drawing after one letter and says in
+ * `/ActualText` which was meant; poppler reads that, pdf.js does not.
+ */
+const SAME_DRAWING: Readonly<Record<string, string>> = {
+  "\u0131": "i",
+  "\u0456": "i",
+  "\u04d9": "\u0259",
+  "\u04d8": "\u018f",
+};
+
+/**
  * A text as both readers can agree on it: compatibility forms unfolded (a
- * ligature is its letters), and no white space or soft hyphen, which the
- * two place differently.
+ * ligature is its letters), no white space or soft hyphen, which the two place
+ * differently, and no accent, which a font may draw apart from its letter
+ * (Cambria's Cyrillic short i). The word's place on the page tells it from one
+ * that differs by an accent.
  */
 export function normalText(text: string): string {
-  return text.normalize("NFKC").replace(/[\s­]+/gu, "");
+  return text
+    .normalize("NFKD")
+    .replace(/[\s\u00ad\u0300-\u036f]+/gu, "")
+    .replace(/[\u0131\u0456\u04d9\u04d8]/g, (l) => SAME_DRAWING[l]!)
+    .normalize("NFC");
 }
 
 const DRAWN_ALIKE: Readonly<Record<string, string>> = {
@@ -354,7 +409,8 @@ export function styleKey(style: DocxRunStyle | null): string {
 
 /** Two styled words are one Word run when this is equal: the ground too. */
 export function runKey(style: DocxRunStyle | null): string {
-  const key = `${styleKey(style)}|${style?.typeface ?? ""}`;
+  const face = `${style?.typeface ?? ""}${style?.eastAsia ? `+${style.eastAsia}` : ""}`;
+  const key = `${styleKey(style)}|${face}`;
   if (!style?.ground && !style?.pale) return key;
   return `${key}|${style.ground ?? "page"}`;
 }
@@ -500,7 +556,7 @@ function withGround(
 }
 
 /** The page's runs, indexed for matching (see the module docblock). */
-function indexOf(scanned: ScannedPage): PageIndex {
+function indexOf(scanned: ScannedPage, fromRight: boolean): PageIndex {
   const byBucket = new Map<number, RunBox[]>();
   const lines = new Map<number, LineBox[]>();
   const frame = scanned.mediaFrame;
@@ -544,7 +600,8 @@ function indexOf(scanned: ScannedPage): PageIndex {
             item.y + item.height,
           ]),
           text: normalText(run.text),
-          typeface: docxTypefaceOf(run),
+          typeface: docxTypefaceOf(run, fromRight),
+          own: otherScriptTypefaceOf(run),
         };
         if (previous && last && last.key === key) {
           last.to = run.offset! + run.extent!;
@@ -590,22 +647,54 @@ function indexOf(scanned: ScannedPage): PageIndex {
       }
       continue;
     }
+    const placed = upright && located && rtl;
     const first = styleOfRun(visible[0]!);
     const key = styleKey(first);
-    // A line of several styles labels nothing as a whole: not indexed.
-    if (!visible.every((r) => styleKey(styleOfRun(r)) === key)) continue;
+    const oneStyled = visible.every((r) => styleKey(styleOfRun(r)) === key);
+    // A line of several styles labels nothing as a whole.
+    if (!oneStyled && !placed) continue;
     const quad = turnedQuad(item, frame);
     const box = boxAround(quad);
-    const faces = new Set(visible.map((r) => docxTypefaceOf(r)));
-    const [face] = faces;
+    const text = normalText(visible.map((r) => r.text).join(""));
+    const on = samplesOf(visible, frame);
+    const faces = visible.map((r): RunFace => ({
+      box: placed
+        ? mapBox(frame, [
+            item.x + r.offset!,
+            item.y,
+            item.x + r.offset! + r.extent!,
+            item.y + item.height,
+          ])
+        : box,
+      text: normalText(r.text),
+      typeface: docxTypefaceOf(r, fromRight),
+      own: otherScriptTypefaceOf(r),
+      style: oneStyled ? first : styleOfRun(r),
+      on: oneStyled ? on : samplesOf([r], frame),
+    }));
+    const one =
+      !placed &&
+      (["typeface", "own"] as const).every(
+        (kind) => new Set(faces.map((f) => f[kind])).size === 1,
+      );
     const entry: LineBox = {
       box,
       quad,
-      style: first,
-      text: normalText(visible.map((r) => r.text).join("")),
-      typeface: faces.size === 1 && face ? face : null,
-      on: samplesOf(visible, frame),
+      style: oneStyled ? first : null,
+      text,
+      faces: one
+        ? [{ ...faces[0]!, box, text }]
+        : placed || (rtl && faces.length <= MAX_UNPLACED_FACES)
+          ? faces
+          : [{ ...faces[0]!, box, text, typeface: null, own: null }],
+      on,
     };
+    if (placed) {
+      entry.faces.sort((p, q) => p.box[0] - q.box[0]);
+      entry.placed = 0;
+      for (const f of entry.faces)
+        entry.placed = Math.max(entry.placed, f.box[2] - f.box[0]);
+    }
     const top = Math.floor(box[1] / BUCKET_PT);
     const bottom = Math.floor(box[3] / BUCKET_PT);
     for (let b = top; b <= bottom; b++) {
@@ -631,28 +720,61 @@ function oneStyle(found: readonly DocxRunStyle[]): DocxRunStyle | null {
   return found.every((s) => styleKey(s) === key) ? found[0]! : null;
 }
 
+/** The one value of `all`, or null when it is empty, or holds two or a null. */
+function oneOf(all: readonly (string | null)[]): string | null {
+  return new Set(all).size === 1 ? all[0]! : null;
+}
+
 /**
- * The one family named by the parts of `found` that draw the word, or
- * null: every candidate needs at least one part overlapping half the word
- * whose own text holds it, and EVERY part drawing any of the word (more
- * than 1 / {@link PART_TOUCH_CHARS} of a character) must name the same
- * family, not only the parts whose text holds it (review round 2).
+ * What a word drawn in `faces` names: the family they share, if it has the
+ * word's letters. Of a word in another script the letters name the one, and
+ * what stands beside them ("2026" in "2026年") may be in one of its own.
  */
-function oneTypeface(
+function facesNamed(
+  { text }: FlowPiece,
+  { italic }: DocxRunStyle,
+  faces: readonly RunPart[],
+): Pick<DocxRunStyle, "typeface" | "eastAsia"> {
+  const own = inOtherScript(text)
+    ? oneOf(faces.filter((f) => inOtherScript(f.text)).map((f) => f.own))
+    : null;
+  if (own && hasOwnLetters(own, text)) {
+    const others = faces.filter((f) => !inOtherScript(f.text));
+    const beside = oneOf([
+      ...(others.length > 0 ? [] : [own]),
+      ...others.map((f) => f.own ?? f.typeface),
+    ]);
+    if (isEastAsian(text))
+      return { ...(beside ? { typeface: beside } : {}), eastAsia: own };
+    return beside === own ? { typeface: own } : {};
+  }
+  const typeface = oneOf(faces.map((f) => f.typeface));
+  return typeface && hasLetters(typeface, text, italic) ? { typeface } : {};
+}
+
+/**
+ * The families of the word `piece`, from the parts of `found` that draw it:
+ * every candidate needs a part overlapping half the word whose own text holds
+ * it (a word in another script: parts that hold it together), and EVERY part
+ * drawing any of the word (more than 1 / {@link PART_TOUCH_CHARS} of a
+ * character) must name the same family, not only the parts whose text holds
+ * it (review round 2).
+ */
+function facesAcross(
   found: readonly RunBox[],
   piece: FlowPiece,
   key: string,
-  box: Box,
-  cx: number,
-  width: number,
-): string | null {
-  let face: string | null = null;
+): Pick<DocxRunStyle, "typeface" | "eastAsia"> {
+  const { box, text } = piece;
+  const width = Math.max(box[2] - box[0], 1e-6);
   // A part drawing more than this much of the word draws some of its
   // letters (review round 2): less is two readers' boxes meeting.
   const touch = width / Math.max(key.length, 1) / PART_TOUCH_CHARS;
-  for (const run of found) {
+  const drawing: RunPart[] = [];
+  let whole = true;
+  for (const { parts, widestPart } of found) {
     let held = false;
-    const { parts, widestPart } = run;
+    let together = "";
     for (
       let k = firstFrom(parts, box[0] - widestPart);
       k < parts.length && parts[k]!.box[0] < box[2];
@@ -662,27 +784,48 @@ function oneTypeface(
       const overlap =
         Math.min(box[2], part.box[2]) - Math.max(box[0], part.box[0]);
       if (overlap <= touch) continue;
-      // Every part that draws some of the word must name ONE face, held
-      // or not: a straddling word is in two faces whatever the texts say.
-      if (part.typeface === null) return null;
-      if (face !== null && face !== part.typeface) return null;
-      face = part.typeface;
-      if (overlap >= MIN_COVER * width && drawsPiece(piece, key, part))
-        held = true;
+      drawing.push(part);
+      together += part.text;
+      held ||= overlap >= MIN_COVER * width && drawsPiece(piece, key, part);
     }
-    if (!held) return null;
+    if (!held && !(inOtherScript(text) && together.includes(key))) return {};
+    whole &&= held;
   }
-  return face;
+  const faces = facesNamed(piece, found[0]!.style, drawing);
+  // Held by its parts together: only a family of its own script can be told.
+  return whole || faces.eastAsia || otherScriptFamily(faces.typeface ?? "")
+    ? faces
+    : {};
 }
 
-/** `style` with `typeface`, when there is one and the word's text is Latin. */
-function withTypeface(
-  style: DocxRunStyle | null,
-  typeface: string | null,
-  text: string,
-): DocxRunStyle | null {
-  if (!style || !typeface || !WORD_SCRIPT_SAFE.test(text)) return style;
-  return { ...style, typeface };
+/**
+ * The runs of a {@link LineBox.placed} line that draw some of `piece`: those
+ * inside it, and those that cover more of it than one average letter. Less is
+ * the comma behind the word: it is often the first sign of the next run, and
+ * does not decide.
+ */
+function facesUnder(line: LineBox, { box, text }: FlowPiece): RunFace[] {
+  const letters = text.replace(/[\s\p{M}]/gu, "").length;
+  const touch = (box[2] - box[0]) / Math.max(letters, 2);
+  const { faces, placed } = line;
+  const under: RunFace[] = [];
+  for (
+    let k = firstFrom(faces, box[0] - placed!);
+    k < faces.length && faces[k]!.box[0] < box[2];
+    k++
+  ) {
+    const face = faces[k]!;
+    const overlap =
+      Math.min(box[2], face.box[2]) - Math.max(box[0], face.box[0]);
+    const middle = (face.box[0] + face.box[2]) / 2;
+    if (overlap > touch || (middle > box[0] && middle < box[2]))
+      under.push(face);
+  }
+  // Signs alone, such as a vowel's or a comma, do not decide for the letters.
+  const lettered = under.filter(
+    (f) => (f.drawn ??= drawnLetters(f.text)) !== "",
+  );
+  return lettered.length > 0 ? lettered : under;
 }
 
 function matchPiece(piece: FlowPiece, index: PageIndex): DocxRunStyle | null {
@@ -697,7 +840,7 @@ function matchPiece(piece: FlowPiece, index: PageIndex): DocxRunStyle | null {
   const bucket = Math.floor(cy / BUCKET_PT);
   const found: RunBox[] = [];
   /** What is drawn inside a word that is drawn in parts. */
-  const within: { style: DocxRunStyle; on: GroundSample[] }[] = [];
+  const within: (RunBox | LineBox)[] = [];
   const isWithin = (on: Box) =>
     piece.drawn !== undefined &&
     on[0] + on[2] > 2 * box[0] &&
@@ -727,38 +870,51 @@ function matchPiece(piece: FlowPiece, index: PageIndex): DocxRunStyle | null {
     const style = oneStyle(found.map((r) => r.style));
     if (!style) return null;
     return withGround(
-      withTypeface(
-        style,
-        oneTypeface(found, piece, key, box, cx, width),
-        piece.text,
-      ),
+      { ...style, ...facesAcross(found, piece, key) },
       found,
       box,
     );
   }
+  /** The runs under the word in each right-to-left line that has it. */
+  const under = new Map<RunBox | LineBox, RunFace[]>();
   const lines: LineBox[] = [];
   for (const line of index.lines.get(bucket) ?? []) {
-    if (inside(line.quad, [cx, cy]) && drawsPiece(piece, key, line))
-      lines.push(line);
-    else if (
-      isWithin(line.box) &&
-      cy > line.box[1] &&
-      cy < line.box[3] &&
-      drawsPiece(piece, key, line)
-    )
-      within.push(line);
+    if (line.box[2] < box[0] || line.box[0] > box[2]) continue;
+    let draws = drawsPiece(piece, key, line);
+    let part = isWithin(line.box);
+    if (line.placed !== undefined) {
+      const faces = facesUnder(line, piece);
+      under.set(line, faces);
+      // A word with a vowel sign is often drawn in parts: one of them will do.
+      draws ||= faces.some((f) => f.drawn !== "" && drawsPiece(piece, key, f));
+      part ||= faces.some((f) => isWithin(f.box));
+    }
+    if (!draws) continue;
+    if (inside(line.quad, [cx, cy])) lines.push(line);
+    else if (part && cy > line.box[1] && cy < line.box[3]) within.push(line);
   }
-  if (lines.length === 0 && within.length > 0)
-    return withGround(oneStyle(within.map((part) => part.style)), within, box);
-  const faces = new Set(lines.map((l) => l.typeface));
-  const [face] = faces;
+  const from = lines.length > 0 ? lines : within;
+  // What gives the word its style: a line of one, or the runs under the word.
+  const marks = from.flatMap((part) =>
+    part.style ? [{ style: part.style, on: part.on }] : (under.get(part) ?? []),
+  );
+  const style = oneStyle(marks.map((mark) => mark.style));
+  if (!style) return null;
+  const faces = from.flatMap((part): RunPart[] => {
+    if (!("faces" in part))
+      return part.parts.filter(
+        (face) => drawsPiece(piece, key, face) && face.drawn !== "",
+      );
+    return (
+      under.get(part) ??
+      part.faces.filter(
+        (face) => drawsPiece(piece, key, face) && face.drawn !== "",
+      )
+    );
+  });
   return withGround(
-    withTypeface(
-      oneStyle(lines.map((l) => l.style)),
-      faces.size === 1 ? (face ?? null) : null,
-      piece.text,
-    ),
-    lines,
+    { ...style, ...facesNamed(piece, style, faces) },
+    marks,
     box,
   );
 }
@@ -796,16 +952,23 @@ export function runStylesOf(
   const capped = total > MAX_STYLED_PIECES_PER_PAGE;
   if (capped || !scanned || scanned.textUnread)
     return { styles: none(), matched: 0, total, capped };
-  const index = indexOf(scanned);
+  const index = indexOf(
+    scanned,
+    pieces.some((p) => p.some((c) => c.some((piece) => piece.drawn))),
+  );
   let matched = 0;
   const styles = pieces.map((paragraph) =>
     paragraph.map((cell) =>
       cell.map((piece) => {
         const style = matchPiece(piece, index);
         if (style) matched += 1;
-        if (style?.typeface && options.typefaces === false) {
-          const { typeface: _dropped, ...rest } = style;
+        if (
+          (style?.typeface || style?.eastAsia) &&
+          options.typefaces === false
+        ) {
+          const { typeface: _dropped, eastAsia: _too, ...rest } = style;
           void _dropped;
+          void _too;
           return rest;
         }
         return style;

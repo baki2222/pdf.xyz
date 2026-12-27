@@ -84,6 +84,37 @@ describe("provesDocxTypefaces", () => {
       for (const w of line.split(" ")) expect(words, w).toContain(w);
   });
 
+  it("NEGATIVE: a worker from before 2026-12-27, whose words outside Latin name nothing, fails on RUSSIAN; one that knows Russian alone, on HEBREW", async () => {
+    const nameless = (letter: RegExp) =>
+      editedAfter((xml) =>
+        xml.replace(/<w:r>.*?<\/w:r>/g, (r) =>
+          letter.test(r.replace(/<[^>]*>/g, ""))
+            ? r.replace(/<w:rFonts [^>]*\/>/, "")
+            : r,
+        ),
+      );
+    const before = nameless(/(?!\p{Script=Latin})\p{L}/u);
+    await expect(problemOf(before)).resolves.toBe("russian");
+    await expect(provesDocxTypefaces(PROBE_DEPS, before)).resolves.toBe(false);
+    await expect(problemOf(nameless(/\p{Script=Hebrew}/u))).resolves.toBe(
+      "hebrew",
+    );
+  });
+
+  it("NEGATIVE: a Bengali word that names Arial, which has no Bengali, fails on BENGALI", async () => {
+    const wrong = editedAfter((xml) =>
+      xml.replace(/<w:r>.*?<\/w:r>/g, (r) =>
+        /\p{Script=Bengali}/u.test(r)
+          ? r.replace(
+              "<w:rPr>",
+              '<w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>',
+            )
+          : r,
+      ),
+    );
+    await expect(problemOf(wrong)).resolves.toBe("bengali");
+  });
+
   it("NEGATIVE: every w:rFonts stripped fails on SERIF (the first line checked)", async () => {
     const stripped = editedAfter((xml) =>
       xml.replace(/<w:rFonts [^>]*\/>/g, ""),

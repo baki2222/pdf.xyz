@@ -790,7 +790,10 @@ const STYLE_WORDS =
 
 /** "ABCDEF+Calibri-Bold" → "Calibri"; "TimesNewRomanPSMT" → "Times New Roman". */
 export function familyOf(pdfName: string): string {
-  let name = pdfName.replace(/^[A-Z]{6}\+/, "");
+  // "MS-Mincho" is all family: what follows the hyphen is not a cut.
+  let name = pdfName
+    .replace(/^[A-Z]{6}\+/, "")
+    .replace(/^MS-(?=P?(?:Gothic|Mincho)\b)/, "MS ");
   const comma = name.indexOf(",");
   if (comma > 0) name = name.slice(0, comma);
   const hyphen = name.indexOf("-");

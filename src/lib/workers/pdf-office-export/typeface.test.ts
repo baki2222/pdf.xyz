@@ -2,7 +2,8 @@
  * `./typeface` (moved from `./deck-from-scan` on 2026-11-15): the one
  * mapping from a PDF font to an Office family both writers use, and PDF to
  * Word's two refusals — symbol faces and invisible runs name no typeface,
- * and a word with a letter outside Latin takes none.
+ * and which words may take one is in `./typeface-letters` (until 2026-12-27:
+ * a word with a letter outside Latin took none, tested here).
  */
 import { describe, expect, it } from "vitest";
 import { OFFICE_METRIC_CLONES } from "../office-conversion/fonts";
@@ -13,7 +14,6 @@ import {
   OFFICE_FAMILIES,
   sameWidths,
   typefaceFor,
-  WORD_SCRIPT_SAFE,
 } from "./typeface";
 
 const run = (
@@ -162,30 +162,5 @@ describe("typefaceFor / docxTypefaceOf — the mapping", () => {
       expect(office.has(g), g).toBe(true);
       expect(symbols.has(g), g).toBe(false);
     }
-  });
-});
-
-describe("WORD_SCRIPT_SAFE — which words may take a typeface", () => {
-  it.each([
-    ["Latin", "Hello"],
-    ["accented Latin", "café naïve Ærø Łódź"],
-    ["digits and punctuation", "(42), 3.14 — “quoted” €5"],
-    ["a word with its leading space", " printf"],
-    ["empty", ""],
-  ])("%s passes", (_, text) => {
-    expect(WORD_SCRIPT_SAFE.test(text)).toBe(true);
-  });
-
-  it.each([
-    ["Bengali", "মোট"],
-    ["Greek", "αβγ"],
-    ["Cyrillic", "Привет"],
-    ["Chinese", "中文"],
-    ["Arabic", "مرحبا"],
-    ["Hebrew", "שלום"],
-    ["Devanagari", "हिन्दी"],
-    ["one Bengali letter among Latin", "Totalম"],
-  ])("%s fails", (_, text) => {
-    expect(WORD_SCRIPT_SAFE.test(text)).toBe(false);
   });
 });

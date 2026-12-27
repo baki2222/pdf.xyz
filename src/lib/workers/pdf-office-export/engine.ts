@@ -622,7 +622,7 @@ const wordsAlone = ({ pageCount, pages }: PdfFlowText): PdfFlowText => ({
 /** Whether any word of `doc` names a typeface (`w:rFonts`). */
 function namesTypefaces(doc: DocxDocument): boolean {
   const named = (runs: readonly DocxStyledRun[] | undefined) =>
-    (runs ?? []).some((r) => r.style?.typeface !== undefined);
+    (runs ?? []).some((r) => r.style?.typeface ?? r.style?.eastAsia);
   return doc.pages.some((blocks) =>
     blocks.some((b) =>
       b.kind === "text"

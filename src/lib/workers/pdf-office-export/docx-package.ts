@@ -43,10 +43,14 @@
  * `w:rFonts` and every word opened in Word's default font). `w:rFonts`
  * carries ONE Office family (`./typeface`: a family Windows or Office ships,
  * or Arial, Times New Roman or Courier New by the PDF font's kind) in
- * `w:ascii`, `w:hAnsi` and `w:cs`, in that order. Never `w:eastAsia`, a
- * `w:hint` or a theme font. Only the NAME: no font is embedded, there is no
+ * `w:ascii`, `w:hAnsi` and `w:cs`, in that order. Which of them Word reads goes
+ * by the letter: Russian and Greek from `w:hAnsi`, a run from the right from
+ * `w:cs` (seen in Word 16 on 2026-12-27, no `w:hint` was needed). A Chinese,
+ * Japanese or Korean word whose family is known has it in `w:eastAsia` as
+ * well, before `w:cs`, for Word reads those letters from nowhere else. Never
+ * a `w:hint` or a theme font. Only the NAME: no font is embedded, there is no
  * font table part (`word/fontTable.xml`) and no `word/fonts/` part. A word
- * with a letter outside Latin, a symbol or dingbat word, and an OCR layer's
+ * with a letter its family lacks, a symbol or dingbat word, and an OCR layer's
  * words carry no `w:rFonts` (`./docx-run-style`), so Word chooses their
  * font; a hand-built page's paragraph style (`whole`, below) has none.
  *
@@ -147,13 +151,16 @@ function runProperties(
     return props ? `<w:rPr>${props}</w:rPr>` : "";
   }
   // `w:rFonts` first (CT_RPr: rStyle, rFonts, b, …), its attributes in
-  // CT_Fonts order (hint, ascii, hAnsi, eastAsia, cs): never eastAsia, a
-  // hint or a theme font (module docblock).
+  // CT_Fonts order (hint, ascii, hAnsi, eastAsia, cs): never a hint or a
+  // theme font (module docblock).
   const face = style.typeface ? xmlEscape(style.typeface) : null;
+  const east = style.eastAsia
+    ? ` w:eastAsia="${xmlEscape(style.eastAsia)}"`
+    : "";
   const props =
     (face
-      ? `<w:rFonts w:ascii="${face}" w:hAnsi="${face}" w:cs="${face}"/>`
-      : "") +
+      ? `<w:rFonts w:ascii="${face}" w:hAnsi="${face}"${east} w:cs="${face}"/>`
+      : east && `<w:rFonts${east}/>`) +
     (style.bold ? "<w:b/><w:bCs/>" : "") +
     (style.italic ? "<w:i/><w:iCs/>" : "") +
     (style.color ? `<w:color w:val="${style.color}"/>` : "") +
