@@ -203,8 +203,10 @@ jobs:
       # 2026-12-26 provesDocxParagraphLayout (docxParagraphLayout) must be
       # true: each paragraph of a page stands where the PDF has it, and so
       # must provesDocxReadingOrder (docxReadingOrder): clauses with their
-      # numbers, an address and two columns are read in a person's order. No
-      # user document, secret, queue or store.
+      # numbers, an address and two columns are read in a person's order.
+      # Since 2026-12-27 provesDocxDrawnTables (docxDrawnTables) must be true:
+      # a drawn grid with a merged, coloured heading is a Word table and prose
+      # between level rules is none. No user document, secret, queue or store.
       - name: Worker image PDF to Word tables, wraps and typefaces proof (inside the built worker image)
         run: docker run --rm pdfxyz-worker:ci pnpm worker:docx-tables-proof
 

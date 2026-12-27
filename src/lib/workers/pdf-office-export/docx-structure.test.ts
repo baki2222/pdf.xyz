@@ -353,6 +353,148 @@ describe("tables as PDF to Word writes them (#28 slice 2)", () => {
       opts.cells ?? TC(1000, P("a")) + TC(2000, "<w:p></w:p>")
     }</w:tr></w:tbl><w:p></w:p>`;
 
+  // Since 2026-12-27 (tables read from their drawn lines): two rows, the
+  // first column's cell over both of them, the first cell with its own line.
+  const MERGED = (
+    opts: { start?: string; on?: string; inner?: string; tr?: string } = {},
+  ) => {
+    const side = (extra: string) => TC(1000, P("a"), extra);
+    return (
+      `<w:tbl><w:tblGrid><w:gridCol w:w="1000"/><w:gridCol w:w="2000"/></w:tblGrid>` +
+      `<w:tr><w:trPr>${opts.tr ?? '<w:trHeight w:val="600" w:hRule="atLeast"/>'}</w:trPr>${side(
+        opts.start ??
+          `<w:vMerge w:val="restart"/><w:tcBorders>${BORDER("top", 'w:val="nil"')}</w:tcBorders><w:shd w:val="clear" w:color="auto" w:fill="4472C4"/><w:vAlign w:val="center"/>`,
+      )}${TC(2000, P("b"))}</w:tr>` +
+      `<w:tr>${opts.on ?? TC(1000, opts.inner ?? "<w:p></w:p>", "<w:vMerge/>") + TC(2000, P("c"))}</w:tr></w:tbl><w:p></w:p>`
+    );
+  };
+
+  it("POSITIVE: a merged cell, its own sides, its place and the row's height are read", async () => {
+    const bytes = await docx(MERGED());
+    expect(await docxStructureProblems(bytes)).toEqual([]);
+    const [tbl] = (await readDocxStructure(bytes)).blocks;
+    expect(tbl).toMatchObject({
+      rows: [
+        {
+          height: 600,
+          cells: [
+            {
+              merge: "start",
+              vertical: "center",
+              borders: { top: { val: "nil" } },
+              fill: "4472C4",
+            },
+            {},
+          ],
+        },
+        { cells: [{ merge: "on" }, {}] },
+      ],
+    });
+  });
+
+  it.each([
+    [
+      "a merged cell that goes on with no start",
+      MERGED({ start: "" }),
+      /a merged cell goes on at column 1 with no start/,
+    ],
+    [
+      "one that goes on wider than it started",
+      MERGED({
+        on: TC(3000, "<w:p></w:p>", '<w:gridSpan w:val="2"/><w:vMerge/>'),
+      }),
+      /goes on at column 1 with no start/,
+    ],
+    [
+      "one that goes on in another column",
+      MERGED({
+        on: TC(1000, P("x")) + TC(2000, "<w:p></w:p>", "<w:vMerge/>"),
+      }),
+      /goes on at column 2 with no start/,
+    ],
+    [
+      "text in its hidden part",
+      MERGED({ inner: P("lost") }),
+      /text in the hidden part of a merged cell/,
+    ],
+    [
+      "a merge of another name",
+      MERGED({ start: '<w:vMerge w:val="yes"/>' }),
+      /w:vMerge "yes"/,
+    ],
+    [
+      "its sides before its merge",
+      MERGED({
+        start: `<w:tcBorders>${BORDER("top")}</w:tcBorders><w:vMerge w:val="restart"/>`,
+      }),
+      /<w:tcPr> children out of schema order at <w:vMerge>/,
+    ],
+    [
+      "a side of a cell in no colour",
+      MERGED({
+        start: `<w:vMerge w:val="restart"/><w:tcBorders><w:top w:val="single" w:sz="4" w:color="red"/></w:tcBorders>`,
+      }),
+      /border top color "red"/,
+    ],
+    [
+      "a shade in no colour",
+      MERGED({
+        start:
+          '<w:vMerge w:val="restart"/><w:shd w:val="clear" w:color="auto" w:fill="blue"/>',
+      }),
+      /w:shd fill "blue"/,
+    ],
+    [
+      "a shade under a pattern",
+      MERGED({
+        start:
+          '<w:vMerge w:val="restart"/><w:shd w:val="pct50" w:color="auto" w:fill="4472C4"/>',
+      }),
+      /w:shd "pct50" "auto" is not a plain colour/,
+    ],
+    [
+      "a shade before the cell's sides",
+      MERGED({
+        start: `<w:vMerge w:val="restart"/><w:shd w:val="clear" w:color="auto" w:fill="4472C4"/><w:tcBorders>${BORDER("top")}</w:tcBorders>`,
+      }),
+      /<w:tcPr> children out of schema order at <w:tcBorders>/,
+    ],
+    [
+      "a place Word does not know",
+      MERGED({
+        start: '<w:vMerge w:val="restart"/><w:vAlign w:val="middle"/>',
+      }),
+      /w:vAlign "middle"/,
+    ],
+    [
+      "an exact row height, which hides text",
+      MERGED({ tr: '<w:trHeight w:val="600" w:hRule="exact"/>' }),
+      /w:trHeight hRule "exact"/,
+    ],
+    [
+      "a row height of nothing",
+      MERGED({ tr: '<w:trHeight w:val="0" w:hRule="atLeast"/>' }),
+      /w:trHeight "0"/,
+    ],
+    [
+      "a row higher than Word takes",
+      MERGED({ tr: '<w:trHeight w:val="31681" w:hRule="atLeast"/>' }),
+      /w:trHeight 31681 is higher than Word takes/,
+    ],
+    [
+      "words turned another way",
+      MERGED({
+        start:
+          '<w:vMerge w:val="restart"/><w:textDirection w:val="lrTb"/><w:vAlign w:val="center"/>',
+      }),
+      /w:textDirection "lrTb"/,
+    ],
+  ])("refuses %s", async (_, body, problem) => {
+    expect((await docxStructureProblems(await docx(body))).join("\n")).toMatch(
+      problem,
+    );
+  });
+
   it("POSITIVE: the shape the writer emits has no problem, and its widths and borders are read", async () => {
     const bytes = await docx(WRITTEN());
     expect(await docxStructureProblems(bytes)).toEqual([]);
@@ -584,6 +726,43 @@ describe("docxLayoutProblems: a table Word opens and lays out badly", () => {
     expect(of(400, 9148)).toEqual([]);
     expect(of(400, 9149)).toHaveLength(1);
     expect(of(360, 9109)).toHaveLength(1);
+  });
+
+  it("a drawn table's cells may say their own lines, none tighter than 0.8 (2026-12-27)", () => {
+    const table = (line: number, height?: number): DocxBodyBlock => ({
+      kind: "tbl",
+      gridCols: [2000],
+      rows: [
+        {
+          ...(height === undefined ? {} : { height }),
+          cells: [
+            {
+              span: 1,
+              blocks: [
+                {
+                  kind: "p",
+                  runs: [],
+                  drawing: false,
+                  pageBreak: false,
+                  spacing: { before: 60, after: 0, line, lineRule: "auto" },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      indent: 0,
+      cellMargins: { left: 108, right: 108 },
+    });
+    const of = (line: number, height?: number) =>
+      docxLayoutProblems({
+        textWidth: 9000,
+        textRight: 1440,
+        blocks: [table(line, height)],
+      });
+    expect(of(192, 300)).toEqual([]);
+    expect(of(191, 300)).toHaveLength(1);
+    expect(of(240)).toHaveLength(1);
   });
 
   it("POSITIVE: the writer's own file has none, and the margins, the indent, the sides and the text area are read", async () => {

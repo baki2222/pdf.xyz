@@ -201,13 +201,16 @@
 import { atOnce } from "../breathe";
 import { areEndedLines, lineEnds } from "./ended-lines";
 import {
+  endedEarly,
   isLevel,
+  isRunningText,
   lineHeight,
   lineText,
   lineWidth,
   orderBlocks,
 } from "./page-order";
 import type { FlowLine, FlowPage, PdfFlowLayout } from "./parse";
+import type { RuledGrid } from "./ruled";
 import {
   chainColumns,
   figureColumns,
@@ -364,6 +367,12 @@ export interface FlowTableRow {
   table: number;
   spans: readonly (readonly [number, number])[];
   col: readonly number[];
+  /**
+   * The grid the page draws and which of its rows this is, for a table read
+   * from its lines (`./ruled-flow`): each cell is then the text of one drawn
+   * cell that STARTS in this row, its paragraphs apart by a line feed.
+   */
+  ruled?: { grid: RuledGrid; row: number };
 }
 
 /** What PDF to Word writes: every page, in order, as paragraphs. */
@@ -673,6 +682,28 @@ function startsParagraph(
 }
 
 /**
+ * In a table's cell, `room` points wide: did the line before line `i` end
+ * though the next word had room? Then it is a line of its own ("1 Name" over
+ * "Anna Petrova"). A cell may have more white at its right than at its left,
+ * so a line that goes on in a small letter must have had room to spare. A
+ * line that ends in a hyphen goes on.
+ */
+function endsInCell(
+  lines: readonly FlowLine[],
+  i: number,
+  room: number,
+): boolean {
+  const a = lines[i - 1];
+  const b = lines[i];
+  if (!a || !b || isLevel(a, b) || /[-\u00AD]$/u.test(lineText(a)))
+    return false;
+  const sure = STARTS_LOWER.test(lineText(b)) ? SURE_ROOM * room : room;
+  return endedEarly(a, b, sure);
+}
+/** What is left of a cell's width for a line known to go on. */
+const SURE_ROOM = 0.8;
+
+/**
  * As much of a text's end as the joins look at. Looking at the whole text at
  * every line made a paragraph of n lines cost n squared.
  */
@@ -905,23 +936,42 @@ export function placedParagraphs(page: FlowPage): PlacedParagraph[] {
   return placedPage(page, WORD_FLOW_POLICY).paragraphs;
 }
 
+/** One page as it is read. */
+export interface PlacedPage {
+  paragraphs: PlacedParagraph[];
+  tablesAsTabs: number;
+  wrapLines: number;
+}
+
+/** What the page's drawn lines add to it (`./ruled-flow`, 2026-12-27). */
+export interface DrawnParts {
+  /**
+   * Lines that stand for the rows of a drawn table, each with all the rows of
+   * its table: no word of theirs is on the page. {@link PlacedPage} has the
+   * rows where the first of the lines is read.
+   */
+  rows?: ReadonlyMap<FlowLine, PlacedParagraph[]>;
+  /**
+   * The page is one cell, this wide between its margins: a line after which
+   * the next one's first word had room there ended by itself.
+   */
+  cellWidth?: number;
+}
+
 /**
  * {@link placedParagraphs}, how many tables stay tabbed rows, and how many
  * continuation lines were joined into cells (rule 7).
  */
-function placedPage(
+export function placedPage(
   page: FlowPage,
   policy: FlowPolicy,
-): {
-  paragraphs: PlacedParagraph[];
-  tablesAsTabs: number;
-  wrapLines: number;
-} {
+  { rows: drawnRows, cellWidth }: DrawnParts = {},
+): PlacedPage {
   // Lines set too far apart for poppler are put together first: the tables,
   // the order and the paragraphs are all read from whole blocks.
   const { blocks, continued } = joinWideLines(
     page.blocks,
-    (line) => lineCells(line).length === 1,
+    (line) => lineCells(line).length === 1 && !drawnRows?.has(line),
   );
   const placed = new Map<FlowLine, PlacedLine>();
   for (const block of blocks)
@@ -939,7 +989,7 @@ function placedPage(
   // Tables: maximal runs of consecutive aligned bands, trimmed of paragraph
   // edges (rule 5), that pass isTable — with, since #28 slice 3, a wrapped
   // cell's continuation lines held in the run and judged by rule 7.
-  const tableOf = new Map<FlowLine, PlacedParagraph[]>();
+  const tableOf = new Map<FlowLine, PlacedParagraph[]>(drawnRows);
   // #28 slice 2: what this page may still write as Word tables, and the
   // tables (grid segments) it keeps as tabbed rows.
   const budget = {
@@ -1228,7 +1278,23 @@ function placedPage(
 
   let run: RunItem[] = [];
   let leftmost = Infinity;
-  for (const band of bands([...placed.values()])) {
+  const flowing = drawnRows
+    ? [...placed.values()].filter((l) => !drawnRows.has(l.line))
+    : [...placed.values()];
+  // Rows above a drawn table and rows below it are not one table.
+  const cuts = [...(drawnRows?.keys() ?? [])]
+    .map((l) => l.yMin)
+    .sort((a, b) => a - b);
+  let cut = 0;
+  for (const band of bands(flowing)) {
+    let past = false;
+    for (; cut < cuts.length && cuts[cut]! < band[0]!.yCenter; cut++)
+      past = true;
+    if (past) {
+      closeItems(run);
+      run = [];
+      leftmost = Infinity;
+    }
     if (isAlignedBand(band)) {
       run.push({ band, cont: false });
       for (const l of band) if (l.line.xMin < leftmost) leftmost = l.line.xMin;
@@ -1256,8 +1322,22 @@ function placedPage(
     if (!measure) measures.set(lines, (measure = measureBlock(lines)));
     return measure;
   };
+  const rooms = new Map<readonly FlowLine[], number>();
+  /** Running text runs only as far as its own widest line. */
+  const roomIn = (lines: readonly FlowLine[], width: number) => {
+    let room = rooms.get(lines);
+    if (room === undefined) {
+      const { widest } = measureOf(lines);
+      room = isRunningText(lines) ? Math.min(width, widest) : width;
+      rooms.set(lines, room);
+    }
+    return room;
+  };
   const starts = (lines: readonly FlowLine[], i: number) =>
-    !continued.has(lines[i]!) && startsParagraph(lines, i, measureOf(lines));
+    !continued.has(lines[i]!) &&
+    (startsParagraph(lines, i, measureOf(lines)) ||
+      (cellWidth !== undefined &&
+        endsInCell(lines, i, roomIn(lines, cellWidth))));
   // How wide the text runs is read from paragraphs: a letter in one block, its
   // address above it, is no running text as a whole.
   const ends = lineEnds(
@@ -1372,6 +1452,23 @@ export function flowText(
   return atOnce(flowTextSteps(layout, policy));
 }
 
+/** A page as it was read, in the document's own form. */
+export function flowPageOf(
+  pageNumber: number,
+  { paragraphs: placed, tablesAsTabs, wrapLines }: PlacedPage,
+): PdfFlowTextPage {
+  const tables = placed.map((p) => p.row);
+  return {
+    pageNumber,
+    paragraphs: placed.map((p) => p.cells),
+    boxes: placed.map((p) => p.box),
+    pieces: placed.map((p) => p.pieces),
+    ...(tables.some(Boolean) ? { tables } : {}),
+    ...(tablesAsTabs > 0 ? { tablesAsTabs } : {}),
+    ...(wrapLines > 0 ? { wrapLines } : {}),
+  };
+}
+
 /** {@link flowText}, a page at a time. */
 export function* flowTextSteps(
   layout: PdfFlowLayout,
@@ -1379,21 +1476,7 @@ export function* flowTextSteps(
 ): Generator<void, PdfFlowText> {
   const pages: PdfFlowTextPage[] = [];
   for (const page of layout.pages) {
-    const {
-      paragraphs: placed,
-      tablesAsTabs,
-      wrapLines,
-    } = placedPage(page, policy);
-    const tables = placed.map((p) => p.row);
-    pages.push({
-      pageNumber: page.pageNumber,
-      paragraphs: placed.map((p) => p.cells),
-      boxes: placed.map((p) => p.box),
-      pieces: placed.map((p) => p.pieces),
-      ...(tables.some(Boolean) ? { tables } : {}),
-      ...(tablesAsTabs > 0 ? { tablesAsTabs } : {}),
-      ...(wrapLines > 0 ? { wrapLines } : {}),
-    });
+    pages.push(flowPageOf(page.pageNumber, placedPage(page, policy)));
     yield;
   }
   return { pageCount: layout.pageCount, pages };

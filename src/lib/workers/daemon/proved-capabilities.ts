@@ -84,6 +84,7 @@ import {
   provesDocxTables,
   provesDocxTableWraps,
   provesDocxTextTables,
+  provesDocxDrawnTables,
   provesDocxParagraphLayout,
   provesDocxReadingOrder,
   provesDocxTextTablesLoose,
@@ -371,6 +372,12 @@ export const PROVED_CAPABILITIES = defineProvers({
   // between a title and a caption, in the order a person reads them.
   docxReadingOrder: {
     prove: (env) => provesDocxReadingOrder(isolatedPdfOfficeExportDeps(env)),
+    parse: bool,
+  },
+  // 2026-12-27: a drawn grid with a merged, coloured heading, and ruled prose
+  // that is no table, through the executor on the image's own readers.
+  docxDrawnTables: {
+    prove: (env) => provesDocxDrawnTables(isolatedPdfOfficeExportDeps(env)),
     parse: bool,
   },
   // 2026-12-23: PDF to Excel and Extract Tables jobs read in a process of

@@ -384,6 +384,15 @@ export function copyFiles(): string[] {
       "pdf-office-export",
       "reading-order-probe.ts",
     ),
+    // And its drawn-tables probe's page.
+    path.join(
+      ROOT,
+      "src",
+      "lib",
+      "workers",
+      "pdf-office-export",
+      "drawn-tables-probe.ts",
+    ),
     // EPUB to PDF's anchors probe book (2026-11-29, audit wave 2
     // epub-to-pdf#2): its printed marks and filler lines, walked for the
     // reason options-proof.ts is.

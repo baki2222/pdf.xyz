@@ -43,7 +43,10 @@ import { PDFDocument } from "pdf-lib";
 import { PdfEncryptedError } from "@/lib/pdf/engine";
 import { awaitPdfjsDocument } from "@/lib/pdf/pdfjs";
 import { PDFJS_DOCUMENT_DEFAULTS } from "@/lib/pdf/wasm-assets";
-import { flowText, type PdfFlowText } from "@/lib/workers/pdf-text/flow";
+import {
+  flowWithTables,
+  type FlowWithTables,
+} from "@/lib/workers/pdf-text/ruled-flow";
 import type {
   FlowBlock,
   FlowLine,
@@ -259,7 +262,10 @@ export async function popplerFlowStandIn(
   }
 }
 
-/** A PDF to Word flow extractor over {@link popplerFlowStandIn}. */
-export async function flowStandIn(pdf: Uint8Array): Promise<PdfFlowText> {
-  return flowText(await popplerFlowStandIn(pdf));
+/**
+ * A PDF to Word flow extractor over {@link popplerFlowStandIn}; since
+ * 2026-12-27 it reads drawn tables too, as the worker's own does.
+ */
+export async function flowStandIn(pdf: Uint8Array): Promise<FlowWithTables> {
+  return flowWithTables(await popplerFlowStandIn(pdf));
 }

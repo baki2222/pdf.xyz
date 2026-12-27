@@ -101,6 +101,10 @@ import {
   docxPlacementProbePdf,
   docxPlacementProblem,
 } from "./docx-placement-probe";
+import {
+  docxDrawnTablesProbePdf,
+  docxDrawnTablesProblem,
+} from "./drawn-tables-probe";
 import { runPdfOfficeExport, type PdfOfficeExportDeps } from "./engine";
 import { scanPdfPages, type PdfPageScanner } from "./page-scan";
 import {
@@ -1651,6 +1655,27 @@ export async function provesDocxReadingOrder(
     const pdf = await docxReadingOrderProbePdf();
     const docx = await wordThroughExecutor(pdf, deps, run, gates);
     return docx !== null && (await docxReadingOrderProblem(docx)) === null;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Does THIS worker image's PDF to Word make a Word table of a table the page
+ * draws, with its merged cells, lines and colours, and leave ruled prose alone
+ * (key `docxDrawnTables`; `./drawn-tables-probe`)? As a real job would run,
+ * in the executor's order, on the deps the image's jobs run on.
+ */
+export async function provesDocxDrawnTables(
+  deps: PdfOfficeExportDeps,
+  run?: typeof runPdfOfficeExport,
+  gates: ProbeGates = {},
+): Promise<boolean> {
+  try {
+    if (!deps.extractFlow || !deps.scanPages) return false;
+    const pdf = await docxDrawnTablesProbePdf();
+    const docx = await wordThroughExecutor(pdf, deps, run, gates);
+    return docx !== null && (await docxDrawnTablesProblem(docx)) === null;
   } catch {
     return false;
   }

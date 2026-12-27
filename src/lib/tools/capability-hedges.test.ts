@@ -873,6 +873,14 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     subject: /\ba clause['’]s number\b/i,
     catalogueCopy: true,
   },
+  docxDrawnTables: {
+    // Added 2026-12-27 with the key. The sentences about tables the page
+    // draws: "drawn borders on all sides", the words the page, its facts and
+    // the guides use. TRUE: stated with no hedge (the publish workflow ships
+    // the worker image with the page).
+    subject: /\bdrawn borders on all sides\b/i,
+    catalogueCopy: true,
+  },
 };
 
 /* ------------------------------------------------------------------ *
@@ -2526,6 +2534,8 @@ describe("the docxRunStyles subject (backlog #28 slice 1, 2026-11-15)", () => {
    * the text that is already there", which had said PDF to Word exports
    * "plain paragraphs" and now says each word keeps its formatting — so a
    * heartbeat that denies docxRunStyles hedges it too.
+   * ELEVEN since 2026-12-27: PDF to Word's intro[1] and its tables FAQ answer
+   * name the line and cell colours of a drawn table's Word table.
    */
   it("reaches the Word formatting sentences, and nothing else", () => {
     const members = COPY.filter((entry) =>
@@ -2534,7 +2544,9 @@ describe("the docxRunStyles subject (backlog #28 slice 1, 2026-11-15)", () => {
     expect(members.sort()).toEqual(
       [
         "pdf-to-word intro[0]",
+        "pdf-to-word intro[1]",
         "pdf-to-word faq[0].answer",
+        "pdf-to-word faq[3].answer",
         "pdf-to-word faq[7].answer",
         "guide:how-to-convert-pdf-to-word intro[0]",
         "guide:how-to-convert-pdf-to-word sections[0].body[0]",

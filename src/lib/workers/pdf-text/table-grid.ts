@@ -11,6 +11,8 @@
  *
  * No cell can straddle two columns: a cell that overlaps two ranges chains
  * them into one. So the grid never needs a merged cell (`w:gridSpan`).
+ * Tables whose cells the page draws, merged ones too, are `./ruled`'s; one
+ * that it refuses comes here.
  *
  * Kept free of imports beyond types: `./flow` is in the web bundle
  * (`LONG_CELL_WORDS` is read by the tool catalogue and a guide).
