@@ -96,12 +96,8 @@ const content: ToolContent = {
       a: "Almost everything. Lines, areas, gradients and text stay as they are. Blurs, shadows and masks become a picture at 300 dots per inch, only where they are used. Text under a shadow is then part of that picture, and the result says so. A pattern that repeats becomes a picture too, and the result says so. A photo inside the SVG keeps its own pixels. Writing in which letters join, such as Bengali or Hindi, looks right but gives wrong letters when you copy it.",
     },
     {
-      q: "Why is a picture or a font missing?",
-      a: "An SVG can hold a picture, or only the address of one. We never fetch an address in your file, so a linked picture is left out, and the result names it. Save the SVG with its pictures embedded to keep them. A font works the same way: if it is not inside the file and our server does not have it, a similar font is used and the result names both. To keep the exact look, turn the text into paths before you save the SVG.",
-    },
-    {
-      q: "What about scripts, animations and links?",
-      a: "Scripts in the file do not run. An animation prints as a still picture of its start. Links in a drawing cannot be clicked in the PDF. The result says when a drawing has a script or moves.",
+      q: "What from my drawing is not in the PDF?",
+      a: "An SVG can hold a picture, or only the address of one. We never fetch an address in your file, so a linked picture is left out, and the result names it. Save the SVG with its pictures embedded to keep them. A font works the same way: if it is not inside the file and our server does not have it, a similar font is used and the result names both. To keep the exact look, turn the text into paths before you save the SVG. Scripts do not run, an animation prints as a still picture of its start, and links cannot be clicked.",
     },
     {
       q: "What happens with a file that cannot be drawn?",
