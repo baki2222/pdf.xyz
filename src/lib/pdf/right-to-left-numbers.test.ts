@@ -2,7 +2,12 @@
 // @native-canvas
 import { describe, expect, it } from "vitest";
 import { kindOf } from "@/lib/workers/pdf-text/reading-letters";
-import { linesFromRight, rightToLeftPdf } from "@/tests/right-to-left-page";
+import {
+  linesFromRight,
+  rightToLeftPdf,
+  tableFromRight,
+  type RightCell,
+} from "@/tests/right-to-left-page";
 import { readCell, type Drawn, type Side } from "./right-to-left-cell";
 import { extractPdfText, type PdfTextReader } from "./text";
 
@@ -42,6 +47,7 @@ describe("a number at the start of an Arabic paragraph is as it is drawn", () =>
     ["5-7", "5-7"],
     ["۰۲۱-۸۸۷", "۰۲۱-۸۸۷"],
     ["€1.234,56", "€1.234,56"],
+    ["1.234,56€", "1.234,56€"],
     ["#45", "#45"],
     ["±5", "±5"],
     // A sign with a digit on one side only stands at its right.
@@ -108,15 +114,14 @@ describe("a sign that goes with its number in Hebrew", () => {
 describe("where a paragraph starts and a line wraps is read from the page", () => {
   const legacy = (() =>
     import("pdfjs-dist/legacy/build/pdf.mjs")) as unknown as PdfTextReader;
-  const linesOf = async (typed: string[]) => {
-    const pdf = await rightToLeftPdf(
-      [linesFromRight(typed, { step: 14 })],
-      "words",
-    );
+  const textOf = async (cells: RightCell[]) => {
+    const pdf = await rightToLeftPdf([cells], "words");
     return (await extractPdfText(pdf, legacy)).text
       .split("\n")
       .map((l) => l.trim());
   };
+  const linesOf = (typed: string[]) =>
+    textOf(linesFromRight(typed, { step: 14 }));
   const LONG =
     "يلتزم الطرف الأول بأن يدفع للطرف الثاني مبلغا قدره ألف ريال سعودي في موعد أقصاه";
 
@@ -124,6 +129,47 @@ describe("where a paragraph starts and a line wraps is read from the page", () =
     // Drawn as one run, from left to right.
     const typed = ["2027-01-15 موعد", "2028-02-16 موعد", LONG];
     expect(await linesOf(typed)).toEqual(typed);
+  });
+
+  it("lines of a few words: the longest of them is no full line", async () => {
+    const typed = ["سداد المبلغ كاملا دون خصم", "2027-01-15 موعد"];
+    expect(await linesOf(typed)).toEqual(typed);
+  });
+
+  it("a long line above that had room for the number: it starts a paragraph", async () => {
+    const typed = [LONG, LONG.slice(0, 44), "2027-01-15 موعد"];
+    expect(await linesOf(typed)).toEqual(typed);
+  });
+
+  it("a row of a table: only its first cell starts a line", async () => {
+    // What a reader sees of the second is drawn after an Arabic word again,
+    // and its parts run from the right there.
+    expect(
+      await textOf(
+        tableFromRight([
+          ["2027-01-15 موعد", "15-01-2027 دفعة"],
+          ["2028-02-16 موعد", "16-02-2028 دفعة"],
+        ]),
+      ),
+    ).toEqual([
+      "2027-01-15 موعد 2027-01-15 دفعة",
+      "2028-02-16 موعد 2028-02-16 دفعة",
+    ]);
+  });
+
+  it("a Hebrew line that is full and ends in a hyphen goes on below", async () => {
+    const words = "אפשר לפנות אל המשרד הראשי של החברה בכל יום בטלפון";
+    const [line, below] = linesFromRight([words, "5551234 בלבד"], { step: 14 });
+    // Beside the last word, drawn as a browser draws a number cut there.
+    const cut = { text: "03-", right: 187, y: line!.y, fromLeft: true };
+    expect((await textOf([line!, cut, below!]))[0]).toBe(`${words} 03-`);
+    // Where a longer line shows that the next word had room, it is a sign.
+    const [longer] = linesFromRight([`${words} ${words.slice(0, 20)}`], {
+      y: line!.y + 14,
+    });
+    expect(
+      (await textOf([longer!, line!, cut, { ...below!, text: "או" }]))[1],
+    ).toBe(`${words} -03`);
   });
 
   it("a full line above: the number goes on from it", async () => {

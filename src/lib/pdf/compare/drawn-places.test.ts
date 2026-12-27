@@ -89,6 +89,18 @@ const CASES: Record<string, Case> = {
     after: "من المبلغ فيها",
     marked: ["في"],
   },
+  "a word that ends another one": {
+    drawn: ["رأسمال", " ", "الشركة", " ", "مال"],
+    before: "مال الشركة رأسمال",
+    after: "ربح الشركة رأسمال",
+    marked: ["مال"],
+  },
+  "a percent in brackets whose figures are in another one": {
+    drawn: ["15%", " או ", "(5%)", " הנחה"],
+    before: "הנחה (5%) או 15%",
+    after: "הנחה (6%) או 15%",
+    marked: ["5%"],
+  },
   // Two numbers of the same figures: which of them changed is not guessed.
   "the same groups twice": {
     drawn: ["15-01", " إلى ", "15-01", " من"],
