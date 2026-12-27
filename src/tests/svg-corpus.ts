@@ -238,6 +238,12 @@ export const SVG_CORPUS: readonly SvgSample[] = [
     pt: [150, 90],
   },
   {
+    // An A4 floor plan's hatching beside a gradient, turned and moved.
+    name: "pattern-and-gradient",
+    svg: `<svg ${NS} width="210mm" height="297mm" viewBox="0 0 210 297"><defs><pattern id="h" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(30)"><path d="M0 0V4" stroke="#036" stroke-width=".8"/></pattern><linearGradient id="g" x2="1"><stop stop-color="#c40"/><stop offset="1" stop-color="#ff8"/></linearGradient></defs><rect x="10" y="10" width="190" height="130" fill="url(#h)"/><rect x="40" y="160" width="130" height="90" fill="url(#g)"/></svg>`,
+    pt: [mm(210), mm(297)],
+  },
+  {
     name: "mask",
     svg: `<svg ${NS} width="200" height="120"><defs><linearGradient id="f"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient><mask id="m"><rect width="200" height="120" fill="url(#f)"/></mask></defs><rect width="200" height="120" fill="#ff8"/><rect width="200" height="120" fill="#036" mask="url(#m)"/></svg>`,
     pt: [150, 90],

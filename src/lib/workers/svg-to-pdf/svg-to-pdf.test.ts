@@ -24,7 +24,7 @@ import { ReadStoppedError } from "../isolate/stopped";
 import { createSvgToPdfProcessor, svgPdfName } from "../processor/svg-to-pdf";
 import { decodeDrawing } from "./decode";
 import { runSvgToPdf, type SvgToPdfDeps } from "./engine";
-import { pageInk } from "./join";
+import { joinDrawings, pageInk } from "./join";
 import { layOut, MAX_PAGE_POINTS } from "./layout";
 import {
   resolveNativeSvgToPdfConfig,
@@ -270,6 +270,53 @@ describe("one job", () => {
     page!.paths[0]!.forEach((side, i) =>
       expect(side).toBeCloseTo([0, 0, 150, 75][i]!, 1),
     );
+  });
+
+  // Found 2026-12-27: a pattern and a gradient are placed from the page, not
+  // from the drawing's scale, so they came out four times too large.
+  it("brings the page's patterns and gradients back with it", async () => {
+    const { PDFArray, PDFDict, PDFName, PDFRawStream } = lib;
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([604, 304]);
+    page.drawRectangle({ x: 0, y: 0, width: 9, height: 9 });
+    const { context } = doc;
+    const Matrix = [1, 0, 0, -1, 8, 300];
+    const tile = context.register(
+      context.stream("0 0 1 1 re f", { PatternType: 1, Matrix }),
+    );
+    const gradient = context.register(context.obj({ PatternType: 2, Matrix }));
+    const plain = context.obj({ PatternType: 2 });
+    page.node
+      .normalizedEntries()
+      .Resources.set(
+        PDFName.of("Pattern"),
+        context.obj({ A: tile, B: gradient, C: plain }),
+      );
+    const { bytes } = await joinDrawings(
+      {
+        title: null,
+        pages: [{ width: 150, height: 75, zoom: 4 }],
+        doubtful: [],
+      },
+      [await doc.save()],
+    );
+    const patterns = (await PDFDocument.load(bytes))
+      .getPage(0)
+      .node.Resources()!
+      .lookup(PDFName.of("Pattern"), PDFDict);
+    const matrix = (name: string) => {
+      const found = patterns.lookup(PDFName.of(name));
+      const dict =
+        found instanceof PDFRawStream ? found.dict : (found as lib.PDFDict);
+      return dict
+        .lookup(PDFName.of("Matrix"), PDFArray)
+        .asArray()
+        .map((n) => (n as lib.PDFNumber).asNumber());
+    };
+    const quarter = [0.25, 0, 0, -0.25, 2, 75];
+    expect(matrix("A")).toEqual(quarter);
+    expect(matrix("B")).toEqual(quarter);
+    expect(matrix("C")).toEqual([0.25, 0, 0, 0.25, 0, 0]);
   });
 
   it("says what is not on the page, by the last part of an address alone", async () => {

@@ -22,6 +22,11 @@ const bytesOf = (svg: string | Uint8Array) =>
 
 /** The most a page may differ from the picture, in percent of full contrast. */
 export const MOST_DIFFERENCE = 1;
+/**
+ * With a repeated pattern, which Chromium prints as a picture of about a
+ * million dots: hatching over a whole A4 page measured 1.2.
+ */
+const MOST_WITH_PATTERN = 2;
 
 /** Dots to a CSS px. An icon is all edge at two: its shades say nothing. */
 const dotsFor = (width: number) => (width < 100 ? 8 : 2);
@@ -198,7 +203,7 @@ export async function proveDrawings(
         if (!page.text.includes(lettersOf(word)))
           problems.push(`the words "${word}" are not text`);
       const patterned = run.meta.drawings[i]!.patterns === true;
-      if (far[i]! > MOST_DIFFERENCE && !patterned)
+      if (far[i]! > (patterned ? MOST_WITH_PATTERN : MOST_DIFFERENCE))
         problems.push("it does not look like the drawing");
       if (problems.length > 0) ok = false;
       lines.push(

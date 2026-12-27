@@ -26,6 +26,7 @@ export interface JoinedDrawings {
 
 type PdfLib = typeof import("pdf-lib");
 type PdfDocument = import("pdf-lib").PDFDocument;
+type PdfPage = import("pdf-lib").PDFPage;
 
 const FILLS = new Set(["f", "F", "f*", "Tj", "TJ", "'", '"']);
 const STROKES = new Set(["S", "s"]);
@@ -96,6 +97,43 @@ export function pageInk(lib: PdfLib, doc: PdfDocument): PageInk {
   return picture ? "picture" : painted ? "white" : "nothing";
 }
 
+/**
+ * A page printed larger, brought back to its size. Its patterns and gradients
+ * are placed from the page and not from the scale of its commands, so each
+ * gets a copy with a matrix of its own. One inside a form follows the form.
+ */
+function bringBack(lib: PdfLib, page: PdfPage, by: number) {
+  const { PDFArray, PDFDict, PDFName, PDFNumber, PDFRawStream } = lib;
+  page.scale(by, by);
+  const patterns = page.node
+    .Resources()
+    ?.lookupMaybe(PDFName.of("Pattern"), PDFDict);
+  if (!patterns) return;
+  const { context } = page.doc;
+  for (const [name] of patterns.entries()) {
+    const pattern = patterns.lookup(name);
+    const old = pattern instanceof PDFRawStream ? pattern.dict : pattern;
+    if (!(old instanceof PDFDict)) continue;
+    const dict = old.clone(context);
+    const matrix = old
+      .lookupMaybe(PDFName.of("Matrix"), PDFArray)
+      ?.asArray()
+      .map((n) => context.lookup(n, PDFNumber).asNumber());
+    dict.set(
+      PDFName.of("Matrix"),
+      context.obj((matrix ?? [1, 0, 0, 1, 0, 0]).map((n) => n * by)),
+    );
+    patterns.set(
+      name,
+      context.register(
+        pattern instanceof PDFRawStream
+          ? PDFRawStream.of(dict, pattern.contents)
+          : dict,
+      ),
+    );
+  }
+}
+
 export async function joinDrawings(
   { title, pages, doubtful }: JoinDrawings,
   parts: Uint8Array[],
@@ -112,7 +150,7 @@ export async function joinDrawings(
         `drawing ${i + 1} was printed on ${doc.getPageCount()} pages`,
       );
     const page = doc.getPage(0);
-    if (size.zoom !== 1) page.scale(1 / size.zoom, 1 / size.zoom);
+    if (size.zoom !== 1) bringBack(lib, page, 1 / size.zoom);
     const sheet = page.getMediaBox();
     const box = [
       sheet.x,
