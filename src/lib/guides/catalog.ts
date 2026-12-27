@@ -18,6 +18,10 @@
 import { PAGE_TEXT_LIMIT } from "@/components/tools/ai-result-limits";
 import { getToolBySlug } from "@/lib/tools";
 import { TEXT_STAYS_SELECTABLE } from "@/lib/pdf/letters-kept-copy";
+import {
+  PDFA_PICTURES_SENTENCE,
+  TARGET_PICTURES_SENTENCE,
+} from "@/lib/pdf/pictures-kept-copy";
 import { STAMP_POSITIONS } from "@/lib/pdf/stamp";
 import { SIGNATURE_INKS } from "@/lib/pdf/editor/signature-ink";
 import {
@@ -4656,8 +4660,9 @@ export const guides: Guide[] = [
         heading: "How the target is reached",
         body: [
           `Our server makes the file at your Quality setting first, then at each lower resolution in turn, as far as ${TARGET_FLOOR_LABEL}, then at ${TARGET_FLOOR_LABEL} with each lower JPEG quality, as far as “${TARGET_LOWEST_QUALITY_LABEL}”, and stops at the first one at or under the target: the sharpest version that fits. If none fits, it gives you the smallest file it made, with a line saying it is above your target.`,
-          "A lower resolution usually makes a smaller file, but not always. For each picture, the program that does the work chooses how to store it, and at a lower setting it can choose a way that takes more room. So the server measures every file it makes rather than assuming, and a run where nothing fits tries every setting before it answers, which takes longer.",
+          "A lower resolution usually makes a smaller file, but not always. For each picture, the program that does the work chooses how to store it, and at a lower setting it can choose a way that takes more room. So the server measures every file it makes rather than assuming, and a run where nothing fits can try every setting before it answers, which takes longer.",
           "Only the pictures in the file are made smaller. Typed text and drawn lines are not pictures, so they stay as sharp as before, and they are also why a text-heavy PDF cannot be squeezed much. The server checks that the result opens as a PDF and, when it can count them, that no page went missing.",
+          TARGET_PICTURES_SENTENCE,
           `Colour is kept. The server never turns pages gray to reach a size: it does that only when you tick “Grayscale”, and gray pages are often much smaller.`,
         ],
       },
@@ -4717,7 +4722,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-12-06",
+    updated: "2026-12-27",
   },
   // Added 2026-10-31 with JPG / PNG to PDF's Max file size. Every label and
   // figure is read from the panel's constants (`image-size-limit.ts`), the
@@ -5576,7 +5581,7 @@ export const guides: Guide[] = [
         id: "what-is-checked",
         heading: "What is checked, and what is not",
         body: [
-          `Before the copy is returned, our server checks that it is not empty, that it has a PDF header and end-of-file marker, and that it declares the level you picked (for ${PDF_A_STANDARD}, PDF/A identification part ${PDFA_EXPECTED_PART} and conformance ${PDFA_EXPECTED_CONFORMANCE}) in its metadata, plus an embedded colour profile. If either declaration is missing, or names another level, no file is returned.`,
+          `Before the copy is returned, our server checks that it is not empty, that it has a PDF header and end-of-file marker, and that it declares the level you picked (for ${PDF_A_STANDARD}, PDF/A identification part ${PDFA_EXPECTED_PART} and conformance ${PDFA_EXPECTED_CONFORMANCE}) in its metadata, plus an embedded colour profile. If either declaration is missing, or names another level, no file is returned. ${PDFA_PICTURES_SENTENCE}`,
           "A declaration is not proof of conformance. If a university repository, court or records system needs PDF/A, run its own checker, or an independent validator such as veraPDF, on the copy.",
         ],
       },
@@ -5621,7 +5626,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-12-22",
+    updated: "2026-12-27",
   },
   {
     slug: "how-to-convert-pdf-to-png",

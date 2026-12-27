@@ -15,11 +15,15 @@ export const PICTURES_KEPT_UNCHANGED =
 
 /** After either tool's refusal. Print writes a new PDF with a whole picture in it. */
 export const PICTURE_LOST_ADVICE =
-  "The picture's data is damaged or stored in an unusual way. Your original file is unchanged. Opening it and saving it with Print, Save as PDF may give a copy that works.";
+  "The picture may be damaged or stored in an unusual way. Your original file is unchanged. Opening it and saving it with Print, Save as PDF may give a copy that works.";
 
 /** Compress PDF's FAQ, after the page count. */
 export const COMPRESS_PICTURES_SENTENCE =
   "If Ghostscript reports trouble with a picture, our server also draws pages of both files at a small size and looks for a picture that went missing. If it finds one, you get a lossless copy with every picture as it was. With Grayscale, or when no such copy can be made, you get an error and no file. It does not judge how sharp the images look, so open the result before deleting your original.";
+
+/** The guide on reaching a file size: a run that stops before its last step. */
+export const TARGET_PICTURES_SENTENCE =
+  "It also stops, and tries no lower setting, when it sees that a step lost a picture. You then get the smallest file it made before that step, or a lossless copy if there is none.";
 
 /** PDF to PDF/A's step about the result. */
 export const PDFA_PICTURES_SENTENCE =
