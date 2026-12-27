@@ -2,7 +2,7 @@
 /**
  * From a PDF to the words in the finished Word, Excel and CSV files: each tool
  * as the worker runs it, pdf.js on the real file, and poppler answering with
- * what it answered in the worker's image (`@/tests/fixtures/cut-words`).
+ * what it answered in the worker's image (`src/tests/fixtures/cut-words`).
  */
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";

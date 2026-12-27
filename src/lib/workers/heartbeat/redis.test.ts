@@ -55,6 +55,7 @@ const CAPS: HeartbeatCapabilities = {
   docxRightToLeft: true,
   excelRightToLeft: true,
   tablesRightToLeft: true,
+  indicWords: true,
   isolatedReading: true,
   isolatedEditing: true,
   lettersKept: true,

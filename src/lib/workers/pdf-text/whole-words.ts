@@ -79,8 +79,8 @@ interface Joined extends Beside {
   parts: number;
 }
 
-const PAGE = /<page\b[^>]*>/gi;
-const TOKEN = /<line\b[^>]*>|<word\b([^>]*)>([^<]*)<\/word>/gi;
+const PAGE = /<page\b[^<>]*>/gi;
+const TOKEN = /<line\b[^<>]*>|<word\b([^<>]*)>([^<]*)<\/word>/gi;
 const NUMBER = (name: string) => new RegExp(`\\b${name}="([\\d.-]+)"`, "i");
 const SIDES = ["xMin", "yMin", "xMax", "yMax"].map(NUMBER);
 const [WIDTH, HEIGHT] = ["width", "height"].map(NUMBER);

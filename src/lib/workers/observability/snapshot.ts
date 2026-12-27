@@ -653,6 +653,14 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "Extract Tables puts the rightmost column of an Arabic, Hebrew, Persian or Urdu table first, on a sheet that opens from the right",
     proves: provenByFlag,
   },
+  indicWords: {
+    label: "whole words in Indian scripts",
+    promise:
+      // 2026-12-27. No page promises it yet; an image that reads false here
+      // cuts such words in two with a space.
+      "PDF to Word, PDF to Excel and Extract Tables keep words in Bengali, Hindi, Tamil and other Indian scripts whole",
+    proves: provenByFlag,
+  },
   isolatedReading: {
     label: "PDF reading in a process of its own",
     promise:

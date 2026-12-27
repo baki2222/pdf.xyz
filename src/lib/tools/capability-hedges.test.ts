@@ -915,6 +915,13 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     subject: /\bUrdu starts with its rightmost column\b/i,
     catalogueCopy: true,
   },
+  indicWords: {
+    // Added 2026-12-27 with the key. FALSE: the pages of the three tools say
+    // nothing of it yet. A sentence that does belongs to this subject.
+    subject:
+      /\b(?:Bengali|Hindi|Tamil|Indian)\b[^.?!]{0,80}\bwords?\b[^.?!]{0,40}\b(?:Excel|Word file|spreadsheet|CSV)\b/i,
+    catalogueCopy: false,
+  },
 };
 
 /* ------------------------------------------------------------------ *

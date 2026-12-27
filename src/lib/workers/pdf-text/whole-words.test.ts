@@ -11,6 +11,8 @@ import {
   type CutWordsPage,
   missingFrom,
   otherRecordings,
+  STILL_CUT,
+  STILL_CUT_IN_LAYOUT,
   type TypedBox,
   typedWords,
   wordsOf,
@@ -46,23 +48,15 @@ const PAGES = cutWordsPages();
 const TYPED = PAGES.filter((p) => p.typed);
 const BOXED = PAGES.filter((p) => p.boxes);
 
-/** The typed words that still do not come out as typed, and why. */
-const STILL: Record<string, string[]> = {
-  // A bracket Word draws in another font ends before the letter begins.
-  "word-bengali": Array(4).fill("(বারো"),
-  // Chrome leaves 0.27 em in this word: as wide as a space elsewhere.
-  "chrome-kannada": Array(4).fill("ವಿದ್ಯಾರ್ಥಿಗಳು"),
-};
-
 describe("the words of a page", () => {
   it.each(TYPED.map((p) => p.name))("%s: as they were typed", async (name) => {
     const page = cutWordsPage(name);
     const typed = typedWords(page.typed!);
     const { xhtml } = await whole(page);
-    expect(missingFrom(typed, textsOf(xhtml))).toEqual(STILL[name] ?? []);
+    expect(missingFrom(typed, textsOf(xhtml))).toEqual(STILL_CUT[name] ?? []);
     // CONTROL: poppler's own answer does not pass this, by many words.
     expect(missingFrom(typed, textsOf(page.xhtml)).length).toBeGreaterThan(
-      (STILL[name]?.length ?? 0) + 3,
+      (STILL_CUT[name]?.length ?? 0) + 3,
     );
   });
 
@@ -360,23 +354,13 @@ describe("the text of `-layout`", () => {
   const joined = async (page: CutWordsPage) =>
     atOnce(joinLayoutPages(page.layout, (await whole(page)).pages));
   const wordsIn = (text: string) => text.split(/\s+/).filter(Boolean);
-  /** Poppler prints some signs elsewhere here, and those words stay cut. */
-  const MOST: Record<string, number> = {
-    "word-bengali": 12,
-    "chrome-kannada": 4,
-    "word-invoice": 3,
-    "excel-sheet": 3,
-    // Poppler prints this word over two lines.
-    "chrome-noto-bengali": 1,
-  };
-
   it.each(TYPED.map((p) => p.name))("%s: whole there too", async (name) => {
     const page = cutWordsPage(name);
     const typed = typedWords(page.typed!);
     const after = await joined(page);
     const missing = missingFrom(typed, wordsIn(after));
     expect(missing.length, missing.join(" ")).toBeLessThanOrEqual(
-      MOST[name] ?? 0,
+      STILL_CUT_IN_LAYOUT[name] ?? 0,
     );
     expect(missingFrom(typed, wordsIn(page.layout)).length).toBeGreaterThan(
       missing.length + 2,

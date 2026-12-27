@@ -214,6 +214,15 @@ jobs:
       - name: Worker image PDF to Word tables, wraps and typefaces proof (inside the built worker image)
         run: docker run --rm pdfxyz-worker:ci pnpm worker:docx-tables-proof
 
+      # Words in Bengali, Hindi and other Indian scripts are whole in Word,
+      # Excel and CSV files (2026-12-27): the heartbeat's indicWords holds in
+      # this image, its poppler still answers as it did for the recorded pages,
+      # and of all the PDFs of the test files only pages with such a script
+      # come out changed, with every letter they had. No user document, secret,
+      # queue or store.
+      - name: Worker image words in Indian scripts proof (inside the built worker image)
+        run: docker run --rm pdfxyz-worker:ci pnpm worker:indic-words-proof
+
       # A visitor's PDF is read in a process of its own (2026-12-23): the
       # heartbeat's isolatedReading holds in this image, and each of the four
       # tools that read there gives the file it gives in the daemon's own

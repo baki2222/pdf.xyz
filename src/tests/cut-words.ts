@@ -26,6 +26,8 @@ export interface CutWordsPage {
   madeBy: string;
   language: string;
   holds: string;
+  /** Where the PDF is. */
+  file: string;
   /** Every line as it was typed; " | " between two cells. */
   typed?: string[];
   /** Each typed word with the place it was put at, where that is the point. */
@@ -44,7 +46,10 @@ const file = (name: string) => readFileSync(path.join(FOLDER, name));
 export function cutWordsPages(): CutWordsPage[] {
   const about = JSON.parse(file("pages.json").toString("utf8")) as Record<
     string,
-    Omit<CutWordsPage, "name" | "bytes" | "xhtml" | "layout" | "boxes"> & {
+    Omit<
+      CutWordsPage,
+      "name" | "file" | "bytes" | "xhtml" | "layout" | "boxes"
+    > & {
       /** Where the PDF is, when another test had it first. */
       pdf?: string;
       /** How often `typed` is on the page, and how many lines it starts without. */
@@ -63,6 +68,7 @@ export function cutWordsPages(): CutWordsPage[] {
       ...(existsSync(path.join(FOLDER, `${name}.boxes.json`))
         ? { boxes: JSON.parse(file(`${name}.boxes.json`).toString("utf8")) }
         : {}),
+      file: path.join(FOLDER, pdf ?? `${name}.pdf`),
       bytes: new Uint8Array(file(pdf ?? `${name}.pdf`)),
       xhtml: file(name + RECORDING).toString("utf8"),
       layout: file(`${name}.layout.txt`).toString("utf8"),
@@ -88,6 +94,27 @@ export function otherRecordings(): { name: string; xhtml: string }[] {
       xhtml: file(name + RECORDING).toString("utf8"),
     }));
 }
+
+/** The typed words that still do not come out as typed, and why. */
+export const STILL_CUT: Record<string, string[]> = {
+  // A bracket Word draws in another font ends before the letter begins.
+  "word-bengali": Array(4).fill("(বারো"),
+  // Chrome leaves 0.27 em in this word: as wide as a space elsewhere.
+  "chrome-kannada": Array(4).fill("ವಿದ್ಯಾರ್ಥಿಗಳು"),
+};
+
+/**
+ * How many do not in `-layout`'s text. Poppler prints some signs elsewhere
+ * there, and those words stay cut.
+ */
+export const STILL_CUT_IN_LAYOUT: Record<string, number> = {
+  "word-bengali": 12,
+  "chrome-kannada": 4,
+  "word-invoice": 3,
+  "excel-sheet": 3,
+  // Poppler prints this word over two lines.
+  "chrome-noto-bengali": 1,
+};
 
 export interface BoxedWord {
   text: string;

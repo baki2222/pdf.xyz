@@ -203,7 +203,7 @@ export function pdfTextArgs(
  * The answer is poppler's own, with the words of Indian scripts cut as poppler
  * cuts them. PDF to Word, PDF to Excel and Extract Tables ask through
  * {@link runWithWholeWords} instead. The others still take this one, each for
- * the reason beside its name in `./whole-words.callers.test.ts`.
+ * the reason beside its name in `./whole-words.chain.test.ts`.
  */
 async function runPdfText(
   binary: string,
