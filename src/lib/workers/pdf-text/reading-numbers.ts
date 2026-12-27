@@ -182,9 +182,9 @@ const SAME_EM = 0.05;
  * Which of a page's lines starts a paragraph and which goes on below, in the
  * order they were given. A reader has the lines of one paragraph in several
  * blocks or in one, so this looks at where they stand alone: one below the
- * other, starting at one edge, in one size. In a narrow column a list of dates
- * looks like a paragraph, but for the number that every line of it starts
- * with. `spend` counts the looks.
+ * other, starting at one edge, in one size. In a narrow column a list
+ * looks like a paragraph, so there every line but the last must be full, and
+ * not each start with a number. `spend` counts the looks.
  */
 export function paragraphPlaces(
   lines: readonly PlacedLine[],
@@ -195,13 +195,17 @@ export function paragraphPlaces(
   down.sort((a, b) => lines[a]!.base - lines[b]!.base);
   const above = new Map<number, number>();
   /** How far left the lines go that stand one below the other. */
-  const edges = new Map<number, { x0: number; lines: number }>();
+  const edges = new Map<
+    number,
+    { x0: number; lines: number; isColumn: boolean; numbered: number }
+  >();
   /** The last line so far that starts at each point across the page. */
   const last = new Map<number, number>();
   for (const i of down) {
-    const { x0, x1, base, em } = lines[i]!;
+    const { x0, x1, base, em, isNumbered } = lines[i]!;
     const room = SAME_EDGE_EM * em;
-    edges.set(i, { x0, lines: 1 });
+    const numbered = isNumbered ? 1 : 0;
+    edges.set(i, { x0, lines: 1, isColumn: true, numbered });
     for (let x = Math.round(x1 - room); x <= Math.round(x1 + room); x++) {
       spend(1);
       const k = last.get(x);
@@ -213,17 +217,24 @@ export function paragraphPlaces(
       const edge = edges.get(k)!;
       edge.x0 = Math.min(edge.x0, x0);
       edge.lines += 1;
+      edge.numbered += numbered;
       edges.set(i, edge);
       above.set(i, k);
       break;
     }
     last.set(Math.round(x1), i);
   }
+  const isFull = (i: number, k: number, full: number) =>
+    goesOn(lines[k]!, lines[i]!.word, edges.get(i)!.x0, full);
+  for (const [i, k] of above)
+    if (!isFull(i, k, NARROW_LINE)) edges.get(i)!.isColumn = false;
   for (const [i, k] of above) {
     const edge = edges.get(i)!;
-    const isColumn = edge.lines >= LINES_TO_A_COLUMN && !lines[k]!.isNumbered;
-    const full = isColumn ? NARROW_LINE : FULL_LINE;
-    if (!goesOn(lines[k]!, lines[i]!.word, edge.x0, full)) continue;
+    const isColumn =
+      edge.isColumn &&
+      edge.lines >= LINES_TO_A_COLUMN &&
+      edge.numbered < edge.lines;
+    if (!isFull(i, k, isColumn ? NARROW_LINE : FULL_LINE)) continue;
     out[i]!.starts = false;
     out[k]!.wraps = true;
   }

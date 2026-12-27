@@ -71,10 +71,13 @@ describe("where a line stands in its paragraph", () => {
     expect(goesOnInto([first, line(115, 9, { em: 12 })])[1]).toBe(false);
   });
 
-  it("in a narrow column needs three lines, and one above without a number", () => {
+  it("in a narrow column needs three full lines, not all with a number first", () => {
     const column = [line(100, 15), line(115, 15), line(130, 9)];
     expect(goesOnInto(column)).toEqual([false, true, true]);
     expect(goesOnInto(column.slice(0, 2))).toEqual([false, false]);
+    // A list: one line of it ends early.
+    const list = [line(100, 13), line(115, 15), line(130, 14), line(145, 9)];
+    expect(goesOnInto([line(85, 9), ...list])).toEqual(Array(5).fill(false));
     // A list of dates: every line of it starts with one.
     expect(goesOnInto(column.map((l) => ({ ...l, isNumbered: true })))).toEqual(
       [false, false, false],
