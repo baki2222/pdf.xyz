@@ -5,7 +5,9 @@
  * file a person would download, as JSON, to be committed as
  * `src/lib/pdf/compress-deep-kept.json`. The words on the pages are read by
  * poppler, not by the reader that counts the rest. No secret, queue, store or
- * user document is touched. Exit 1 when the job fails, 2 without Ghostscript.
+ * user document is touched. Whether the letters of the original come back
+ * (`lettersKept`) is said on stderr, with the step and without it, which must
+ * lose one on each page Ghostscript breaks. Exit 1 when either fails, 2 without Ghostscript.
  */
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -14,6 +16,10 @@ import path from "node:path";
 import { createProcessorRegistry } from "@/lib/workers/processor";
 import { proveThroughExecutorOrder } from "@/lib/workers/capability-chain";
 import { nativeCompressionDeps } from "@/lib/workers/compression/native";
+import {
+  compressLettersProblem,
+  controlHolds,
+} from "@/lib/workers/text-layer/letters-capability";
 import { deepKeptFixture, readDeepKept } from "@/tests/deep-kept-pdf";
 
 /** The page's words as poppler reads them, one entry a line. */
@@ -56,7 +62,17 @@ async function main(): Promise<number> {
       2,
     ),
   );
-  return 0;
+  const problem = await compressLettersProblem(process.env);
+  const control = await compressLettersProblem(process.env, {
+    compression: nativeCompressionDeps(process.env, {
+      readLetters: async () => null,
+    }),
+  });
+  console.error(`letters of the original: ${problem ?? "ok"}`);
+  console.error(
+    `CONTROL, without the step: ${controlHolds(control) ? "" : "FAIL, only "}${control ?? "nothing lost"}`,
+  );
+  return problem === null && controlHolds(control) ? 0 : 1;
 }
 
 void main().then((code) => process.exit(code));

@@ -89,6 +89,8 @@ import {
   STAMP_FONT_LABELS,
 } from "@/lib/pdf/stamp";
 import { guides } from "@/lib/guides/catalog";
+import { TEXT_STAYS_SELECTABLE } from "@/lib/pdf/letters-kept-copy";
+import { ADVERTISED_WORKER_CAPABILITIES } from "@/lib/workers/observability/snapshot";
 import { numberingPlan } from "@/lib/pdf/page-plan";
 import { cropPdf } from "@/lib/pdf/crop";
 import { flattenPdf } from "@/lib/pdf/flatten";
@@ -655,9 +657,18 @@ describe("compress answers what each of its two paths does", () => {
   // the argv shows (a rewrite, not a picture) and tell the reader to check the
   // text, and the property claims are banned. The ban list is checked both
   // ways: each pattern catches one of the sentences that shipped.
-  it("the Grayscale route is not promised to keep selectable text, on the page or in the guide, until a real output proves it", async () => {
+  //
+  // CHANGED 2026-12-27. Real outputs were read, and did the opposite of what
+  // the banned sentences say: of 366 files, Ghostscript broke the text of 131.
+  // The worker now puts the letters back and proves it at start-up
+  // (`lettersKept`), so the pages say what is true of every output, that text
+  // stays selectable. The promise without a condition stays banned (a font it
+  // is not certain of keeps Ghostscript's letters), and so the advice to try
+  // the copy stays, in other words. The last line of SHIPPED was written with
+  // the repair and never served.
+  it("the Grayscale route is said to keep text selectable, with the advice to try it, on the page and in the guide", async () => {
     const BANNED = [
-      /text you can select and search/i,
+      /text you can select(?:,| and) search/i,
       /text (normally )?stays text/i,
       /gray with its text kept/i,
     ];
@@ -665,20 +676,21 @@ describe("compress answers what each of its two paths does", () => {
       "so text normally stays text you can select and search.",
       "instead of turning each page into a picture, so text normally stays text.",
       "Compress PDF can turn a PDF gray with its text kept, through the Grayscale switch",
+      "so its text stays text you can select, search and copy.",
     ];
-    for (const re of BANNED) {
+    for (const re of BANNED)
       expect(
         SHIPPED.some((line) => re.test(line)),
         String(re),
       ).toBe(true);
-    }
-    for (const line of SHIPPED) {
+    for (const line of SHIPPED)
       expect(
         BANNED.some((re) => re.test(line)),
         line,
       ).toBe(true);
-    }
-    const CHECK = "check that the result still lets you select the text";
+    expect(TEXT_STAYS_SELECTABLE).toMatch(
+      /stays selectable\. .*try a few words/,
+    );
     const page = answer("grayscale-pdf", /select or search the text/);
     const { guides } = await import("@/lib/guides/catalog");
     const guide = guides.find(
@@ -693,9 +705,13 @@ describe("compress answers what each of its two paths does", () => {
     const corpus = { page, guideFaq: guideFaq.answer, guideSection };
     for (const [where, text] of Object.entries(corpus)) {
       expect(text, where).toContain("Grayscale switch");
-      expect(text, where).toContain(CHECK);
+      expect(text, where).toContain(TEXT_STAYS_SELECTABLE);
       for (const re of BANNED) expect(text, where).not.toMatch(re);
     }
+    // That the letters are right too stands on a running worker.
+    expect(ADVERTISED_WORKER_CAPABILITIES.map((c) => c.key)).toContain(
+      "lettersKept",
+    );
   });
 
   // Audit rotate-pdf#3 (2026-11-07): the Rotate PDF page described only

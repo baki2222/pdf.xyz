@@ -360,6 +360,14 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     subject: /\bprocess of its own\b|\bisolated process\b/i,
     catalogueCopy: false,
   },
+  lettersKept: {
+    // Added 2026-12-27 with the key. TRUE: the Grayscale PDF page and its
+    // guide say the text of the gray copy Compress PDF makes stays
+    // selectable, with no hedge on the worker (the publish workflow ships its
+    // image with the page).
+    subject: /\bstays selectable\b/i,
+    catalogueCopy: true,
+  },
   atomicQueue: {
     subject: /\batomic\b|race-safe|compare-and-set/i,
     catalogueCopy: false,

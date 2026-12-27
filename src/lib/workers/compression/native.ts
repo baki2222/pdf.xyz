@@ -45,6 +45,11 @@ import {
   resolveNativeCompressionConfig,
   type NativeCompressionConfig,
 } from "./native-config";
+import {
+  restoreHere,
+  withOriginalLetters,
+  type LettersReader,
+} from "../text-layer/after-ghostscript";
 import { DEEP_MONO_MIN_DPI } from "@/lib/pdf/offered-kinds";
 import {
   DEFAULT_IMAGE_QUALITY,
@@ -89,6 +94,8 @@ export interface NativeSeams {
   exec?: NativeExec;
   /** Temp-file operations. */
   fs?: NativeFs;
+  /** Reads the letters Ghostscript got wrong (defaults to `restoreHere`). */
+  readLetters?: LettersReader;
 }
 
 const runExecFile = promisify(execFile);
@@ -281,17 +288,16 @@ export function createNativeCompressor(
         },
       );
       throwIfAttemptAborted(ctx.signal);
+      // A target ladder's rung gets what is left of the ladder's budget;
+      // never MORE than the configured ceiling, whatever it was handed.
+      const timeout =
+        ctx.timeoutMs === undefined
+          ? config.timeoutMs
+          : Math.max(1, Math.min(config.timeoutMs, Math.floor(ctx.timeoutMs)));
+      const startedAt = performance.now();
       await exec(command, args, {
         ...(ctx.signal ? { signal: ctx.signal } : {}),
-        // A target ladder's rung gets what is left of the ladder's budget;
-        // never MORE than the configured ceiling, whatever it was handed.
-        timeout:
-          ctx.timeoutMs === undefined
-            ? config.timeoutMs
-            : Math.max(
-                1,
-                Math.min(config.timeoutMs, Math.floor(ctx.timeoutMs)),
-              ),
+        timeout,
         maxBuffer: EXEC_MAX_BUFFER,
         windowsHide: true,
       }).catch((error: unknown) => {
@@ -306,7 +312,17 @@ export function createNativeCompressor(
       ) {
         throw new Error("Native compressor produced no usable PDF output.");
       }
-      return output instanceof Uint8Array ? output : new Uint8Array(output);
+      const bytes =
+        output instanceof Uint8Array ? output : new Uint8Array(output);
+      if (ctx.engine !== "ghostscript") return bytes;
+      // Here and not in the engine, so that a target ladder weighs the file
+      // the visitor gets.
+      return await withOriginalLetters(input, bytes, {
+        read: seams.readLetters ?? restoreHere,
+        maxBytes: config.maxOutputBytes,
+        timeoutMs: Math.floor(timeout - (performance.now() - startedAt)),
+        ...(ctx.signal ? { signal: ctx.signal } : {}),
+      });
     } finally {
       // Cleanup runs on every exit path — success, throw, or timeout. Never let a
       // cleanup error mask the real outcome or leak a path.

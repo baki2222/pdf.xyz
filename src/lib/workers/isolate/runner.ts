@@ -127,6 +127,8 @@ export interface IsolatedOptions {
   maxOutputBytes?: number;
   wallMs?: number;
   startMs?: number;
+  /** For the start and the job together, however long each may take alone. */
+  totalMs?: number;
   heapMb?: number;
   rssMb?: number;
   /** Tests: an entry whose engine is slow, greedy or broken on purpose. */
@@ -607,6 +609,9 @@ export async function runIsolated(
 ): Promise<IsolatedOutcome> {
   const { signal } = options;
   const env = options.env ?? process.env;
+  const until = performance.now() + (options.totalMs ?? Infinity);
+  const atMost = (ms: number) =>
+    Math.min(ms, Math.max(0, until - performance.now()));
   throwIfAttemptAborted(signal);
   if (state === "unavailable") return { kind: "crashed" };
   let dir: string | undefined;
@@ -642,7 +647,7 @@ export async function runIsolated(
       return { kind: "crashed" };
     const ready = await within(
       child.ready,
-      options.startMs ?? ISOLATED_START_MS,
+      atMost(options.startMs ?? ISOLATED_START_MS),
       false,
     );
     if (!ready) kill(child, "broken");
@@ -650,7 +655,7 @@ export async function runIsolated(
       const running = child;
       wall = setTimeout(
         () => void retire(running, "timeout"),
-        options.wallMs ?? ISOLATED_WALL_MS,
+        atMost(options.wallMs ?? ISOLATED_WALL_MS),
       );
       stopWatching = watchMemory(running, options.rssMb ?? ISOLATED_RSS_MB);
       running.channel?.write(line);

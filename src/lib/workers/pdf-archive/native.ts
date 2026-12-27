@@ -13,6 +13,11 @@ import {
   resolveNativePdfArchiveConfig,
   type NativePdfArchiveConfig,
 } from "./native-config";
+import {
+  restoreHere,
+  withOriginalLetters,
+  type LettersReader,
+} from "../text-layer/after-ghostscript";
 import { sanitizeNativeDiagnostics } from "../native-diagnostics";
 import { PDF_ARCHIVE_PASSWORD_PROBE_TIMEOUT_MS } from "./contract";
 import { pdfaLevelForStandard, type PdfALevel } from "./levels";
@@ -132,6 +137,8 @@ export interface GhostscriptSeams {
   fileExists?: (filePath: string) => boolean;
   exec?: GhostscriptExec;
   fs?: GhostscriptFs;
+  /** Reads the letters Ghostscript got wrong (defaults to `restoreHere`). */
+  readLetters?: LettersReader;
   /** The upload's own title and the like (defaults to `readBothDocInfos`). */
   readDocInfo?: (
     input: Uint8Array,
@@ -512,6 +519,7 @@ export function createNativeGhostscriptPdfARunner(
             "The input needs an open password.",
           );
         throwIfAttemptAborted(signal);
+        const startedAt = performance.now();
         const result = await exec(
           config.binary,
           ghostscriptPdfAArgs(
@@ -566,6 +574,16 @@ export function createNativeGhostscriptPdfARunner(
         let markers: PdfAMarkerReport | undefined;
         let bytes =
           output instanceof Uint8Array ? output : new Uint8Array(output);
+        // First: it edits a file as Ghostscript wrote it, and the title's
+        // writer below saves another.
+        bytes = await withOriginalLetters(input, bytes, {
+          read: seams.readLetters ?? restoreHere,
+          maxBytes: config.maxOutputBytes,
+          timeoutMs: Math.floor(
+            config.timeoutMs - (performance.now() - startedAt),
+          ),
+          ...signalOption(signal),
+        });
         if (needsRewrite && looksLikePdf(bytes)) {
           try {
             const rewritten = await (seams.rewriteDocInfo ?? rewriteHere)(

@@ -859,6 +859,17 @@ export interface HeartbeatCapabilities {
    * absence parses as `false`.
    */
   readonly isolatedEditing: boolean;
+  /**
+   * Compress PDF's deep and gray runs and PDF to PDF/A give the letters of the
+   * original back after Ghostscript, which writes wrong ones for ligatures and
+   * for most letters beyond Latin ones. On an older image the page looks right
+   * and the text copied out of it is not.
+   *
+   * PROVEN AT START-UP (`../text-layer/letters-capability.ts`): Bengali,
+   * Russian and an "fi" in one glyph, through both tools on this image's own
+   * Ghostscript, read back by poppler. The absence parses as `false`.
+   */
+  readonly lettersKept: boolean;
 }
 
 export type CapabilityKey = keyof HeartbeatCapabilities;

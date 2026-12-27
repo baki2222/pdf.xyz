@@ -77,6 +77,8 @@ export type IsolatedRequest =
       args: { info: CarriedDocInfo; expected: PdfAExpectedId | null };
     }
   | { task: "pdfa-markers"; args: { expected: PdfAExpectedId } }
+  /** Input 0 is the original, input 1 what Ghostscript made of it. */
+  | { task: "restore-letters"; args: Record<string, never> }
   /** Every input is a chapter, in the book's order. */
   | { task: "epub-join"; args: { book: JoinBook; chapters: number } }
   | { task: "translate-stamp"; args: { stamp: TranslationStamp } }
