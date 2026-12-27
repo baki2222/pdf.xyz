@@ -135,6 +135,27 @@ function unitEnd(line: readonly DrawnLetter[], number: number): number {
   return UNIT.test(word) ? end : -1;
 }
 
+/**
+ * Where a number stands that was typed before the phrase at its left, or -1:
+ * "2024, Google" is drawn "Google ,2024". Its sign touches the number, and the
+ * space is on the far side; in "Windows 11, Office" it touches the word.
+ */
+function numberBefore(
+  line: readonly DrawnLetter[],
+  from: number,
+  end: number,
+): number {
+  for (let k = from; k < end; k++) {
+    if (line[k]!.kind !== "space") continue;
+    if (!CLOSES_PHRASE.test(line[k + 1]!.text)) continue;
+    let after = k + 2;
+    while (line[after]?.kind === "sign") after += 1;
+    if (line[after]?.kind === "digit") return k;
+    k = after - 1;
+  }
+  return -1;
+}
+
 /** Where the Latin phrase that starts at `i` ends; `from` is known inside. */
 function phraseEnd(
   line: readonly DrawnLetter[],
@@ -142,8 +163,13 @@ function phraseEnd(
   from: number,
 ): number {
   let end = from;
-  for (let k = from; k < line.length && line[k]!.kind !== "right"; k++)
+  let letter = from;
+  for (let k = from; k < line.length && line[k]!.kind !== "right"; k++) {
+    if (line[k]!.kind === "left") letter = k;
     if (line[k]!.kind === "left" || line[k]!.kind === "digit") end = k;
+  }
+  const number = numberBefore(line, letter, end);
+  if (number > 0) end = number - 1;
   let word = "";
   let space = i;
   for (; space < end && line[space]!.kind !== "space"; space++)
