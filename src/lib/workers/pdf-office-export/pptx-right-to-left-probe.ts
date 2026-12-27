@@ -16,6 +16,13 @@ const RIGHT_EDGE = 540;
 const NEAR = 2;
 const FROM_RIGHT = /\p{Script=Arabic}/u;
 
+/** What stands between each `open` and the `close` after it. */
+const between = (xml: string, open: string, close: string): string[] =>
+  xml
+    .split(open)
+    .slice(1)
+    .map((part) => part.split(close)[0]!);
+
 /**
  * Why `pptx` is NOT the probe's page, or null when it is; one reason each, so
  * that each negative control fails on its own check:
@@ -33,12 +40,13 @@ export async function pptxRightToLeftProblem(
   if ((await inspectPptxPackage(pptx)).problems.length > 0) return "package";
   const zip = await JSZip.loadAsync(pptx);
   const slide = await zip.file("ppt/slides/slide1.xml")?.async("string");
-  const boxes = [...(slide ?? "").matchAll(/<p:sp>.*?<\/p:sp>/gs)]
-    .map(([xml]) => ({
+  const boxes = between(slide ?? "", "<p:sp>", "</p:sp>")
+    .map((xml) => ({
       xml,
-      runs: [
-        ...xml.matchAll(/<a:rPr lang="([^"]*)".*?<a:t>([^<]*)<\/a:t>/gs),
-      ].map(([, language, text]) => ({ language: language!, text: text! })),
+      runs: between(xml, "<a:r>", "</a:r>").map((run) => ({
+        language: /<a:rPr lang="([a-zA-Z-]{2,8})"/.exec(run)?.[1] ?? "",
+        text: between(run, "<a:t>", "</a:t>").join(""),
+      })),
     }))
     .map((box) => ({ ...box, text: box.runs.map((r) => r.text).join("") }))
     .filter(({ text }) => text.trim() !== "");
