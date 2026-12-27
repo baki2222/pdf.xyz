@@ -28,6 +28,14 @@ sees the page after `--deskew` and `--clean`. OCRmyPDF's own look at which way
 a page is turned (`--rotate-pages`) reads another copy that no plugin is
 shown, so that is judged on the page with its shadow.
 
+Run as a program it does the same for a JPG or PNG sent on its own, which goes
+to Tesseract without OCRmyPDF:
+
+    python3 -I even_light.py <picture> <evened.png> <dpi or 0> [<plain.png>]
+
+It prints `evened` and writes the copy to read, or prints `as it came` and
+writes nothing. `./picture.ts` calls it and lays the words over the picture.
+
 ANY error gives the page back as it came: this step may help a page, never
 fail a job. That it works at all is proved when the worker starts
 (`light-capability.ts`, `ocrUnevenLight` in the heartbeat).
@@ -37,6 +45,8 @@ nothing else, no numpy.
 """
 
 import math
+import sys
+import warnings
 
 from PIL import Image, ImageChops, ImageFilter
 
@@ -61,7 +71,7 @@ def _say(info, why):
 def _gray(image):
     """The picture in 8 bit grey, or None for a kind this does not read."""
     mode = image.mode
-    if mode == "L":
+    if mode == "L" and "transparency" not in image.info:
         return image
     if mode == "I" or mode.startswith("I;16"):
         deep = image.convert("I")
@@ -397,12 +407,47 @@ def even_light(image, dpi=300, info=None):
     return result
 
 
-try:
-    from ocrmypdf import hookimpl
-except Exception:  # not run by OCRmyPDF: a test, or another caller
+def even_picture(source, out, dpi=0, plain=None):
+    """Write the copy of one JPG or PNG to read, if its light is uneven.
 
-    def hookimpl(function):
-        return function
+    `dpi` is what Tesseract would take from the picture, 0 for nothing: the
+    copy says the same, so the page of its PDF has the same size. `plain` asks
+    for the picture itself too, whole on white paper, for a PNG whose own bytes
+    cannot stand in a PDF (see-through, or interlaced).
+    """
+    # Over 89 million pixels Pillow warns: such a picture is read as it came.
+    warnings.simplefilter("error", Image.DecompressionBombWarning)
+    kinds = ("JPEG", "PNG")
+    with Image.open(source, formats=kinds) as image:
+        if image.format == "JPEG":
+            # Only its grey is decoded, at the size it has.
+            image.draft("L", image.size)
+        evened = even_light(image, dpi)
+    if evened is None:
+        return False
+    evened.save(out, "PNG", compress_level=1, **({"dpi": (dpi, dpi)} if dpi else {}))
+    if plain:
+        with Image.open(source, formats=kinds) as image:
+            if image.mode in ("1", "L", "LA") or image.mode.startswith("I"):
+                whole = _gray(image) or image.convert("L")
+            else:
+                clear = image.convert("RGBA")
+                whole = Image.alpha_composite(
+                    Image.new("RGBA", clear.size, "white"), clear
+                ).convert("RGB")
+        whole.save(plain, "PNG")
+    return True
+
+
+def hookimpl(function):
+    return function
+
+
+if __name__ != "__main__":
+    try:
+        from ocrmypdf import hookimpl
+    except Exception:  # not run by OCRmyPDF: a test, or another caller
+        pass
 
 
 @hookimpl
@@ -418,3 +463,12 @@ def filter_ocr_image(page, image):
         return evened
     except Exception:
         return image
+
+
+if __name__ == "__main__":
+    given = sys.argv[1:]
+    print(
+        "evened"
+        if even_picture(given[0], given[1], int(given[2]), *given[3:4])
+        else "as it came"
+    )

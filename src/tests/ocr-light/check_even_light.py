@@ -11,7 +11,9 @@ Tesseract chooses it, keeps its strokes apart. Pillow only, as the module.
 
 import json
 import os
+import subprocess
 import sys
+import tempfile
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
@@ -297,6 +299,100 @@ def any_error_gives_the_page_back():
     odd = light.filter_ocr_image(None, dark)
     nothing = light.filter_ocr_image(None, None)
     return broke is DARK and odd is dark and nothing is None, "3 errors"
+
+
+@check
+def a_picture_sent_on_its_own():
+    # As `picture.ts` runs it: a program of its own, on files.
+    said = []
+    bad = []
+    with tempfile.TemporaryDirectory() as folder:
+
+        def at(name):
+            return os.path.join(folder, name)
+
+        def run(source, dpi=0, plain=False):
+            for name in ("out.png", "plain.png"):
+                if os.path.exists(at(name)):
+                    os.remove(at(name))
+            given = [source, at("out.png"), str(dpi)] + [at("plain.png")] * plain
+            done = subprocess.run(
+                [sys.executable, "-I", light.__file__] + given,
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            return done.returncode, done.stdout.strip()
+
+        photo = DARK.convert("RGB")
+        clear = photo.convert("RGBA")
+        clear.putalpha(Image.new("L", SIZE, 254))
+        gray = Image.new("L", SIZE, 0)
+        gray.paste(DARK, (0, 0))
+        kinds = {
+            "a.jpg": (photo, {"quality": 92}),
+            "gray.jpg": (DARK, {"quality": 92}),
+            "a.png": (photo, {"dpi": (200, 200)}),
+            "palette.png": (photo.convert("P", palette=Image.ADAPTIVE), {}),
+            "clear.png": (clear, {}),
+            "clear gray.png": (gray, {"transparency": 0}),
+        }
+        for name, (image, how) in kinds.items():
+            image.save(at(name), **how)
+            code, answer = run(at(name), 200, name.startswith("clear"))
+            if (code, answer) != (0, "evened"):
+                bad.append("%s: %s %s" % (name, code, answer))
+                continue
+            with Image.open(at("out.png")) as out:
+                dpi = out.info["dpi"][0]
+                if out.mode != "L" or read(out, WORDS) < 0.99 or round(dpi) != 200:
+                    bad.append("%s: %s %.2f" % (name, out.mode, read(out, WORDS)))
+            if name.startswith("clear"):
+                with Image.open(at("plain.png")) as plain:
+                    if plain.mode not in ("L", "RGB") or differ(
+                        plain.convert("L"), DARK
+                    ) > (4 if name == "clear.png" else 0):
+                        bad.append("%s: the plain picture is another" % name)
+            elif os.path.exists(at("plain.png")):
+                bad.append("%s: a plain picture nobody asked for" % name)
+        CLEAN.save(at("even.png"))
+        if run(at("even.png")) != (0, "as it came") or os.path.exists(at("out.png")):
+            bad.append("an even picture")
+        run(at("a.png"))
+        with Image.open(at("out.png")) as out:
+            if "dpi" in out.info:
+                bad.append("a dpi nobody gave")
+        for name, data in (("no.png", b"not a picture"), ("cut.jpg", None)):
+            if data is None:
+                with open(at("a.jpg"), "rb") as file:
+                    data = file.read()[:9000]
+            with open(at(name), "wb") as file:
+                file.write(data)
+            code, answer = run(at(name))
+            if code == 0 or answer:
+                bad.append("%s: %s %s" % (name, code, answer))
+        said.append("%d kinds" % len(kinds))
+    return not bad, "; ".join(bad) or ", ".join(said)
+
+
+@check
+def the_copy_says_the_dpi_it_was_given():
+    # Tesseract sizes the page from it: read back as Leptonica does.
+    bad = []
+    small = shade(CLEAN, SHADOW).resize((310, 438))
+    with tempfile.TemporaryDirectory() as folder:
+        source, out = os.path.join(folder, "a.png"), os.path.join(folder, "b.png")
+        small.save(source)
+        for dpi in (70, 72, 96, 150, 299, 300, 345, 601, 1201, 2400):
+            if not light.even_picture(source, out, dpi):
+                return False, "not evened"
+            with open(out, "rb") as file:
+                data = file.read()
+            place = data.index(b"pHYs") + 4
+            meters = int.from_bytes(data[place + 4 : place + 8], "big")
+            if int(meters / 39.37 + 0.5) != dpi:
+                bad.append("%d reads %.2f" % (dpi, meters / 39.37))
+    return not bad, ", ".join(bad) or "10 values"
 
 
 def main():

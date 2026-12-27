@@ -62,6 +62,11 @@ import {
 } from "./pdf-security/native";
 import { resolveNativePdfSecurityConfig } from "./pdf-security/native-config";
 import { ocrReadyImage } from "./ocr-image";
+import {
+  needsPlain,
+  onPagePicture,
+  readPagePicture,
+} from "./ocr-light/picture";
 import { stripInvisibleText } from "./strip-invisible-text";
 import { fillSkippedSidecarPages, skippedSidecarPages } from "./ocr-sidecar";
 import {
@@ -114,13 +119,19 @@ const META_TSV_MAX_PARSE_BYTES = 16 * 1024 * 1024;
  * The step that takes uneven light (a shadow, dark corners, a stain) out of
  * the copy of a page Tesseract reads: a Python file that ships with `src` and
  * that OCRmyPDF loads as a plugin. The file says what it does and when it
- * leaves a page alone.
+ * leaves a page alone. A JPG or PNG sent on its own goes through the same file
+ * run as a program (`./ocr-light/picture`), since Tesseract takes no plugin.
  */
 export const EVEN_LIGHT_PLUGIN = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   "ocr-light",
   "even_light.py",
 );
+
+/** What runs {@link EVEN_LIGHT_PLUGIN} on a picture; OCRmyPDF brings it. */
+const PYTHON = "python3";
+/** A 64 megapixel photo takes a few seconds; a stuck one must leave time to read. */
+const EVEN_PICTURE_TIMEOUT_MS = 60_000;
 
 /** Run a subprocess by argv (never a shell). Injectable so tests never spawn a real process. */
 export type NativeOcrExec = (
@@ -218,9 +229,9 @@ export interface NativeOcrSeams {
    */
   ownerCrypt?: OcrOwnerCrypt;
   /**
-   * The file given to OCRmyPDF as `--plugin`: {@link EVEN_LIGHT_PLUGIN}
-   * unless a test or a proof's control says another, or null for none. One
-   * that is not on this disk is left out.
+   * The file given to OCRmyPDF as `--plugin`, and run on a picture sent on
+   * its own: {@link EVEN_LIGHT_PLUGIN} unless a test or a proof's control
+   * says another, or null for none. One that is not on this disk is left out.
    */
   evenLight?: string | null;
   /**
@@ -347,6 +358,11 @@ export interface NativeOcrArgsContext {
    * read each page in the light it has. OCRmyPDF only.
    */
   evenLight?: string | null;
+  /**
+   * `inputPath` is the evened copy of a picture, so the PDF gets its words and
+   * not the copy (`textonly_pdf`), under names of its own. Tesseract only.
+   */
+  evenedCopy?: boolean;
   wantPdf: boolean;
   wantText: boolean;
 }
@@ -442,6 +458,8 @@ export const OCR_ROTATE_PAGES_THRESHOLD = 5;
  *    forged job asking for one is read as it is. The image it reads has
  *    already had a phone's EXIF turn applied and a page-sized resolution
  *    declared by the runner (`./ocr-image`, since 2026-11-06, audit #9).
+ *    With `evenedCopy` (since 2026-12-27) it reads a copy in even light and
+ *    writes the words alone; the runner puts the picture under them.
  */
 export function nativeOcrArgs(
   engine: OcrEngine,
@@ -480,7 +498,7 @@ export function nativeOcrArgs(
       return { command, args, pdfOut, txtOut, tsvOut: null };
     }
     case "tesseract": {
-      const base = path.join(ctx.workDir, "output");
+      const base = path.join(ctx.workDir, ctx.evenedCopy ? "evened" : "output");
       const pdfOut = `${base}.pdf`;
       const txtOut = `${base}.txt`;
       const args = [
@@ -488,6 +506,7 @@ export function nativeOcrArgs(
         base,
         "-l",
         lang,
+        ...(ctx.evenedCopy && ctx.wantPdf ? ["-c", "textonly_pdf=1"] : []),
         ...(ctx.wantPdf ? ["pdf"] : []),
         ...(ctx.wantText ? ["txt"] : []),
         // Every renderer is served by ONE recognition pass, so asking for the TSV
@@ -753,6 +772,12 @@ function pluginMayHaveFailed(error: unknown): boolean {
   return code === 1 && killed !== true && !signal;
 }
 
+/** Did `even_light.py`, run as a program, say it wrote a copy to read? */
+function saidEvened(run: unknown): boolean {
+  if (typeof run !== "object" || run === null) return false;
+  return String((run as { stdout?: unknown }).stdout ?? "").trim() === "evened";
+}
+
 /**
  * Build a native OCR runner bound to a configuration. Writes the single input to an
  * isolated temp dir, invokes the engine with a fixed argv array, reads the requested
@@ -776,6 +801,7 @@ export function createNativeOcrRunner(
     seams.evenLight === undefined ? EVEN_LIGHT_PLUGIN : seams.evenLight;
   // OCRmyPDF does not start at all when a named plugin is not there.
   const plugin = evenLight && isRegularFile(evenLight) ? evenLight : null;
+  const hasPython = () => (seams.resolveOnPath ?? resolveOnPath)(PYTHON);
 
   return async ({ options, inputs, signal }): Promise<OcrRunResult> => {
     throwIfAttemptAborted(signal);
@@ -876,43 +902,108 @@ export function createNativeOcrRunner(
     const inputPath = path.join(dir, `input.${prepared.ext}`);
     try {
       await fs.writeFile(inputPath, prepared.bytes);
-      const invocation = (evenLight: string | null) =>
-        nativeOcrArgs(engine, config.binaries[engine], {
-          inputPath,
-          workDir: dir,
-          languages: options.languages,
-          redoOcr: options.redoOcr,
-          deskew: options.deskew,
-          rotatePages: options.rotatePages,
-          clean: options.cleanScan === true,
-          evenLight,
-          wantPdf,
-          wantText,
-        });
-      const { pdfOut, txtOut, tsvOut } = invocation(null);
-      const start = (evenLight: string | null, timeout: number) => {
-        const { command, args } = invocation(evenLight);
-        return exec(command, args, {
+      const request = {
+        inputPath,
+        workDir: dir,
+        languages: options.languages,
+        redoOcr: options.redoOcr,
+        deskew: options.deskew,
+        rotatePages: options.rotatePages,
+        clean: options.cleanScan === true,
+        wantPdf,
+        wantText,
+      };
+      const command = config.binaries[engine];
+      const run = (program: string, args: readonly string[], timeout: number) =>
+        exec(program, args, {
           timeout,
           maxBuffer: EXEC_MAX_BUFFER,
           windowsHide: true,
           ...signalOption(signal),
         });
-      };
-      throwIfAttemptAborted(signal);
-      try {
-        const began = Date.now();
-        const step = engine === "ocrmypdf" ? plugin : null;
+      const { pdfOut, txtOut, tsvOut } = nativeOcrArgs(
+        engine,
+        command,
+        request,
+      );
+      const start = (evenLight: string | null, timeout: number) =>
+        run(
+          command,
+          nativeOcrArgs(engine, command, { ...request, evenLight }).args,
+          timeout,
+        );
+      const began = Date.now();
+      const timeLeft = () => config.timeoutMs - (Date.now() - began);
+
+      /**
+       * A picture in uneven light, read from a copy in even light
+       * (`./ocr-light/picture`). Null when its light is even, and when
+       * anything at all goes wrong: then it is read as it came.
+       */
+      const readEvened = async (program: string) => {
         try {
-          await start(step, config.timeoutMs);
+          const sent = readPagePicture(prepared.bytes);
+          if (!sent) return null;
+          const copy = path.join(dir, "evened.png");
+          const plain = path.join(dir, "plain.png");
+          const drawn = wantPdf && needsPlain(sent);
+          const step = await run(
+            PYTHON,
+            [
+              "-I",
+              program,
+              inputPath,
+              copy,
+              String(sent.dpi),
+              ...(drawn ? [plain] : []),
+            ],
+            Math.min(EVEN_PICTURE_TIMEOUT_MS, config.timeoutMs / 4),
+          );
+          if (!saidEvened(step)) return null;
+          throwIfAttemptAborted(signal);
+          const evened = nativeOcrArgs(engine, command, {
+            ...request,
+            inputPath: copy,
+            evenedCopy: true,
+          });
+          await run(command, evened.args, Math.max(1, timeLeft()));
+          const picture = drawn
+            ? readPagePicture(await fs.readFile(plain))
+            : sent;
+          if (!picture) return null;
+          const pdf = wantPdf
+            ? await onPagePicture(await fs.readFile(evened.pdfOut), picture)
+            : null;
+          const text = wantText ? await fs.readFile(evened.txtOut) : null;
+          if (text?.byteLength === 0) return null;
+          return { pdf, text, tsvOut: evened.tsvOut };
         } catch (error) {
           rethrowIfAttemptAbort(error);
-          const left = config.timeoutMs - (Date.now() - began);
-          // The step may help a page, never cost a job: read as before it.
-          if (step === null || !pluginMayHaveFailed(error) || left <= 0)
-            throw error;
-          throwIfAttemptAborted(signal);
-          await start(null, left);
+          return null;
+        }
+      };
+
+      throwIfAttemptAborted(signal);
+      const evenable = engine === "tesseract" && plugin !== null && hasPython();
+      const evened = evenable ? await readEvened(plugin) : null;
+      throwIfAttemptAborted(signal);
+      try {
+        const step = engine === "ocrmypdf" ? plugin : null;
+        if (!evened) {
+          // Only a copy that took all the time there is leaves none.
+          const time = evenable ? timeLeft() : config.timeoutMs;
+          if (time <= 0) throw new Error("OCR ran out of time.");
+          try {
+            await start(step, time);
+          } catch (error) {
+            rethrowIfAttemptAbort(error);
+            const left = timeLeft();
+            // The step may help a page, never cost a job: read as before it.
+            if (step === null || !pluginMayHaveFailed(error) || left <= 0)
+              throw error;
+            throwIfAttemptAborted(signal);
+            await start(null, left);
+          }
         }
       } catch (error) {
         // Before the refusal reading: an abort is neither the document's
@@ -946,7 +1037,7 @@ export function createNativeOcrRunner(
       let searchablePlain: Uint8Array | null = null;
 
       if (wantPdf) {
-        const pdf = await fs.readFile(pdfOut);
+        const pdf = evened?.pdf ?? (await fs.readFile(pdfOut));
         if (
           pdf.byteLength === 0 ||
           pdf.byteLength > config.maxOutputBytes ||
@@ -996,7 +1087,7 @@ export function createNativeOcrRunner(
       }
 
       if (wantText) {
-        let txt = await fs.readFile(txtOut);
+        let txt = evened?.text ?? (await fs.readFile(txtOut));
         if (engine === "ocrmypdf") {
           // The PDF OCRmyPDF read: under Redo, the one without its old
           // invisible text, so a skipped page is never filled with it.
@@ -1058,7 +1149,7 @@ export function createNativeOcrRunner(
         // failed write, or an unreadable file leaves the figures null — a job that
         // produced a good artifact must not fail because it could not be SCORED.
         // `null` here is the normal answer for every PDF input, which OCRmyPDF handles.
-        ...(await readConfidence(fs, tsvOut)),
+        ...(await readConfidence(fs, evened ? evened.tsvOut : tsvOut)),
       });
       return { artifacts, meta };
     } finally {

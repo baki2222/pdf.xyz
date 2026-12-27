@@ -8,6 +8,7 @@
  * 140. The shadow is worked out when it is asked for.
  */
 import { deflateSync, inflateSync } from "node:zlib";
+import { encodePngImage, pngChunk } from "../pdf-office-export/png-encode";
 
 export const LIGHT_PROBE_LINES = [
   "The council met on Monday to discuss the harbour repairs",
@@ -95,6 +96,41 @@ export function lightProbePdf(kind: LightProbeKind = "shadow"): Uint8Array {
     ),
   );
   return new Uint8Array(Buffer.concat(parts));
+}
+
+/**
+ * The same picture as a PNG file. With `clear` it has a see-through channel
+ * that hides nothing, as many screenshots do.
+ */
+export function lightProbePng(
+  kind: LightProbeKind = "shadow",
+  { dpi = LIGHT_PROBE_DPI, clear = false } = {},
+): Uint8Array {
+  const [w, h] = [LIGHT_PROBE_WIDTH, LIGHT_PROBE_HEIGHT];
+  const gray = lightProbePixels(kind);
+  const png = clear
+    ? encodePngImage(
+        w,
+        h,
+        "rgba8",
+        Uint8Array.from({ length: w * h * 4 }, (_, i) =>
+          i % 4 === 3 ? 255 : gray[i >> 2]!,
+        ),
+      )
+    : encodePngImage(w, h, "gray8", gray);
+  if (!dpi) return png;
+  const density = Buffer.alloc(9);
+  density.writeUInt32BE(Math.round(dpi / 0.0254), 0);
+  density.writeUInt32BE(Math.round(dpi / 0.0254), 4);
+  density[8] = 1;
+  // Right after IHDR, which ends at 33.
+  return new Uint8Array(
+    Buffer.concat([
+      png.subarray(0, 33),
+      pngChunk("pHYs", density),
+      png.subarray(33),
+    ]),
+  );
 }
 
 const wordsOf = (text: string) =>
