@@ -86,7 +86,8 @@ describe("the changes view", () => {
     // Word marks: only the words that differ are marked.
     expect(ins).toEqual([" amended 1", " amended 2", " amended 3"]);
     expect(del).toEqual([]);
-    expect(screen.getAllByText("Added:")).toHaveLength(3);
+    // What is said, in an attribute since 2026-12-28 (it was text before).
+    expect(document.querySelectorAll('[data-said^="Added: "]')).toHaveLength(3);
     expect(status()).toBe("Change 1 of 3 · page 1 → page 1");
   });
 
@@ -351,22 +352,34 @@ describe("the word marks are spoken, not only seen", () => {
     render(
       <CompareChanges result={result} options={{}} onOptions={() => {}} />,
     );
-    const text = (kind: string) =>
-      document
-        .querySelector(`tr[data-kind="${kind}"] td:last-child`)!
-        .textContent!.replace(/\s+/g, " ");
+    // CHANGED 2026-12-28 (history kept): the words round a mark were hidden
+    // elements in the middle of the line, and a browser put the halves of a
+    // number round them the wrong way in Arabic and Hebrew. The sentence is
+    // now one hidden element's `::before`, and the line that is seen is not
+    // read a second time. What is said is word for word as it was.
+    const cell = (kind: string) =>
+      document.querySelector(`tr[data-kind="${kind}"] td:last-child`)!;
+    const text = (kind: string) => {
+      const [said, seen, ...more] = cell(kind).children;
+      expect(more).toEqual([]);
+      expect(said!.classList.contains("sr-only")).toBe(true);
+      expect(said!.textContent).toBe("");
+      expect(seen!.getAttribute("aria-hidden")).toBe("true");
+      return said!.getAttribute("data-said");
+    };
     expect(text("removed")).toBe(
       "Removed: Alpha clause 5 stands as [removed: agreed] now",
     );
     expect(text("added")).toBe(
       "Added: Alpha clause 5 stands as [added: amended] now",
     );
-    // The words around a mark are for screen readers only.
-    const around = [...document.querySelectorAll("td span")].filter((e) =>
-      /^(?:\[(?:added|removed): |\])$/.test(e.textContent ?? ""),
-    );
-    expect(around).toHaveLength(4);
-    expect(around.filter((e) => !e.classList.contains("sr-only"))).toEqual([]);
+    // The line itself holds its words and nothing else.
+    expect(cell("removed").textContent).toBe(left[0]![0]);
+    expect(cell("added").textContent).toBe(right[0]![0]);
+    // And the attribute is said at all: the rule that makes it text is there.
+    expect(
+      [...document.querySelectorAll("style")].map((s) => s.textContent).join(),
+    ).toContain("[data-said]::before{content:attr(data-said)");
     // The marks themselves hold only the words, so the visible text is unchanged.
     expect(document.querySelector("ins")!.textContent).toBe("amended");
     expect(document.querySelector("del")!.textContent).toBe("agreed");

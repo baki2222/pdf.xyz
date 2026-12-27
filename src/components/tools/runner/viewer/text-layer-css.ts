@@ -1,7 +1,10 @@
 /**
  * The selectable text layer's styles: pdf.js's own `.textLayer` rules
  * (pdfjs-dist/web/pdf_viewer.css, 6.2), cut to what `TextLayer` relies on
- * and scoped to the viewer, plus the search highlight. Inline in this lazy
+ * and scoped to the viewer, plus the search highlight: `mark-boxes.ts` draws
+ * it, under the text and on the page's picture, which it only darkens. The
+ * paper is white in every scheme, forced colours too, so the highlight keeps
+ * its own colours there. Inline in this lazy
  * chunk rather than in the site's stylesheet, so no page pays for them
  * until a PDF is open.
  *
@@ -22,7 +25,10 @@ export const TEXT_LAYER_CSS = `
 [data-pdf-viewer] .textLayer[data-main-rotation="90"]{transform:rotate(90deg) translateY(-100%)}
 [data-pdf-viewer] .textLayer[data-main-rotation="180"]{transform:rotate(180deg) translate(-100%,-100%)}
 [data-pdf-viewer] .textLayer[data-main-rotation="270"]{transform:rotate(270deg) translateX(-100%)}
-[data-pdf-viewer] .textLayer mark[data-viewer-hit]{position:static;color:transparent;background:rgb(255 200 0 / 0.45);border-radius:2px;margin:-1px;padding:1px}
-[data-pdf-viewer] .textLayer mark[data-viewer-hit="active"]{background:rgb(255 120 0 / 0.6);outline:2px solid rgb(200 80 0)}
-@media (forced-colors: active){[data-pdf-viewer] .textLayer mark[data-viewer-hit]{background:Highlight;forced-color-adjust:none}}
+[data-pdf-viewer] .textLayer mark[data-viewer-hit]{position:static;color:transparent;background:none}
+[data-viewer-marks]{position:absolute;inset:0;pointer-events:none;forced-color-adjust:none}
+[data-viewer-marks] > i{position:absolute;box-sizing:content-box;mix-blend-mode:multiply}
+[data-mark-box]{margin:-1px;padding:1px;border-radius:2px;background:rgb(255 200 0 / 0.45)}
+[data-mark-box][data-on]{background:rgb(255 120 0 / 0.6)}
+[data-mark-ring]{margin:-1px;padding:1px;border-radius:2px;outline:2px solid rgb(200 80 0)}
 `;

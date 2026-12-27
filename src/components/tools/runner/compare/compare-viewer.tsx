@@ -98,19 +98,21 @@ function usePhone(): boolean {
  * The marks, the columns and the notes: inline in this chunk, so the site's
  * stylesheet (paid on every page) carries none of it. The colours of every
  * line and outline hold 3:1 or more against white, and the fills stay
- * translucent so the glyphs under them read (compare-viewer.test.tsx). The
- * text layer's glyphs are transparent, so each decoration names its colour.
+ * translucent (compare-viewer.test.tsx). The boxes only darken the page, so
+ * its words stay as dark as they are (`viewer/mark-boxes.ts`; the pixels are
+ * read in e2e/compare-directions.spec.ts). Removed words are crossed out and
+ * added ones are underlined, so colour is not all that tells them apart.
  */
 export const COMPARE_LAYER_CSS = `
 [data-compare-viewer] [data-compare-columns]{display:grid;grid-template-columns:minmax(0,1fr)}
 @media (min-width:640px){[data-compare-viewer] [data-compare-columns]{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 [data-compare-viewer] [data-viewer-scroller]{height:min(70vh,44rem);min-height:18rem;overflow:auto;position:relative}
-[data-compare-viewer] .textLayer mark[data-viewer-hit][data-mark-kind]{color:transparent;border-radius:1px;margin:0;padding:0;outline:none;text-decoration-skip-ink:none}
-[data-compare-viewer] .textLayer mark[data-viewer-hit][data-mark-kind="removed"]{background:rgb(220 38 38 / 0.28);text-decoration-line:line-through;text-decoration-thickness:2px;text-decoration-color:#b91c1c}
-[data-compare-viewer] .textLayer mark[data-viewer-hit][data-mark-kind="added"]{background:rgb(22 163 74 / 0.28);text-decoration-line:underline;text-decoration-thickness:2px;text-decoration-color:#15803d}
-[data-compare-viewer] .textLayer mark[data-viewer-hit][data-mark-kind="line"]{background:transparent;outline:1px dashed #4b5563}
-[data-compare-viewer] .textLayer mark[data-viewer-hit="active"][data-mark-kind]{outline:3px solid #1d4ed8;outline-offset:1px}
-@media (forced-colors: active){[data-compare-viewer] .textLayer mark[data-viewer-hit][data-mark-kind]{background:Mark;text-decoration-color:CanvasText;forced-color-adjust:none}[data-compare-viewer] .textLayer mark[data-viewer-hit="active"][data-mark-kind]{outline-color:Highlight}}
+[data-compare-viewer] [data-mark-box]{margin:0;padding:0;border-radius:1px}
+[data-compare-viewer] [data-mark-box="removed"]{background:linear-gradient(#b91c1c,#b91c1c) 0 58%/100% 2px no-repeat rgb(220 38 38 / 0.28)}
+[data-compare-viewer] [data-mark-box="added"]{background:linear-gradient(#15803d,#15803d) 0 94%/100% 2px no-repeat rgb(22 163 74 / 0.28)}
+[data-compare-viewer] [data-mark-box="line"]{background:none;outline:1px dashed #4b5563}
+[data-compare-viewer] [data-mark-box="line"][data-on]{outline:none}
+[data-compare-viewer] [data-mark-ring]{margin:0;padding:0;outline:3px solid #1d4ed8;outline-offset:1px}
 `;
 
 /** Said on a page past the text-item cap that holds changes: none is marked there. */

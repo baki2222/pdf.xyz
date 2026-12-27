@@ -81,6 +81,25 @@ export function noDifferencesSentence(
     : "No selectable-text differences found.";
 }
 
+/**
+ * A changed line as a screen reader says it. Most say nothing for <del> and
+ * <ins>, so words round each mark say where it starts and ends. The list and
+ * the HTML download both say this one sentence, apart from the line that is
+ * seen: words that are hidden in the middle of a line are a thing of no
+ * direction there, and the browser put the two halves of "36,000" round it in
+ * the order of the line, "000,36" (until 2026-12-28).
+ */
+export function spokenLine(
+  tokens: readonly WordToken[],
+  side: "removed" | "added",
+): string {
+  let out = "";
+  for (const t of tokens)
+    if (t.k === "same") out += side === "added" ? (t.right ?? t.text) : t.text;
+    else if (t.k === side) out += `[${side}: ${t.text}]`;
+  return out;
+}
+
 /** A word-marked pair as one line: same text, `[-removed-]`, `{+added+}`. */
 export function markedLine(tokens: readonly WordToken[]): string {
   return tokens
