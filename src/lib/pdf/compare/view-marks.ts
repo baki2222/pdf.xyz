@@ -325,6 +325,9 @@ function drawnPlaces(line: string, word: string): [number, number][] | null {
     digits === word
       ? null
       : (onlyPlace(line, digits!) ?? onlyTurned(line, digits!));
+  // Two cells of a row can touch, and a number then runs on into the next.
+  const touching = own ? null : onlyPlace(line, word, true);
+  if (touching) return [touching];
   const out: [number, number][] = own ? [own] : [];
   for (const [part] of (own ? before! + after! : word).matchAll(PARTS)) {
     const at = onlyPlace(line, part, true);

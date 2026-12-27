@@ -81,6 +81,8 @@ export const REDLINE_CSS =
   ".l{margin:0;padding:1px 10px;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,Liberation Mono,monospace}" +
   ".s{color:var(--muted)}.r{background:var(--del-bg)}.a{background:var(--ins-bg)}" +
   ".m{font-weight:700;margin-inline-end:8px}.r .m,del{color:var(--del-fg)}.a .m,ins{color:var(--ins-fg)}" +
+  // Not as dark as the letters: it is as high as a minus, which it hid.
+  "del{text-decoration-color:color-mix(in srgb,currentColor 50%,transparent)}" +
   "ins{text-decoration-thickness:2px}" +
   ".sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}.sr::before{content:attr(data-s);white-space:pre}" +
   "footer{margin-top:24px;color:var(--muted);font-size:0.85rem}";
@@ -91,7 +93,7 @@ export const REDLINE_CSS =
  * `<style>` and `</style>`, and the e2e sees a wrong one as a CSP violation.
  */
 export const REDLINE_CSS_SHA256 =
-  "Atkyyk9wRlaBo71bkmuGorLszkZzOBQlPPskBRI/mSU=";
+  "9p2gODafpJ+DayzMy5DUjWmHozq21Wfh9BviouDws+E=";
 
 /** The page's whole policy. `frame-ancestors` is ignored in a meta, so it is not here. */
 export const REDLINE_CSP = `default-src 'none'; style-src 'sha256-${REDLINE_CSS_SHA256}'; base-uri 'none'; form-action 'none'`;

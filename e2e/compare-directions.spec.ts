@@ -269,6 +269,75 @@ test.describe("the list and the download", () => {
       });
 });
 
+test.describe("a removed number under its line", () => {
+  test.use({ deviceScaleFactor: 2 });
+
+  test("its minus is still seen, in the list and the download", async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(120_000);
+    const pdf = async (line: string) => {
+      const doc = await PDFDocument.create();
+      const font = await doc.embedFont(StandardFonts.Helvetica);
+      doc.addPage().drawText(line, { x: 60, y: 700, size: 13, font });
+      return doc.save();
+    };
+    await compared(
+      page,
+      await pdf("The balance is -1,250.00 USD"),
+      await pdf("The balance is 1,250.00 USD"),
+    );
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: /redline/i }).click(),
+    ]);
+    const file = test.info().outputPath("redline.html");
+    await download.saveAs(file);
+    const saved = await context.newPage();
+    await saved.goto(pathToFileURL(file).href);
+    for (const at of [page, saved])
+      for (const colorScheme of ["light", "dark"] as const) {
+        await at.emulateMedia({ colorScheme });
+        const mark = at.locator("del").first();
+        await expect(mark).toHaveText("-1,250.00");
+        await mark.scrollIntoViewIfNeeded();
+        const box = (await mark.boundingBox())!;
+        const shot = (await at.screenshot({ clip: box })).toString("base64");
+        // How far the line is from the paper where a sign has no ink at that
+        // height (the comma), and where the minus lies under it.
+        const [minus, comma] = await page.evaluate(
+          async ({ shot, spots }) => {
+            const image = new Image();
+            image.src = `data:image/png;base64,${shot}`;
+            await image.decode();
+            const canvas = document.createElement("canvas");
+            [canvas.width, canvas.height] = [image.width, image.height];
+            const ctx = canvas.getContext("2d")!;
+            ctx.drawImage(image, 0, 0);
+            const light = (x: number, y: number) => {
+              const d = ctx.getImageData(x, y, 1, 1).data;
+              return d[0]! + d[1]! + d[2]!;
+            };
+            return spots.map((share) => {
+              const x = Math.round(image.width * share);
+              const paper = light(x, 1);
+              let most = 0;
+              for (let y = 1; y < image.height * 0.65; y++)
+                most = Math.max(most, Math.abs(light(x, y) - paper));
+              return most;
+            });
+          },
+          // Nine letters of one width: "-" is the first, "," the third.
+          { shot, spots: [0.5 / 9, 2.5 / 9] },
+        );
+        const where = `${at === page ? "list" : "download"}, ${colorScheme}`;
+        expect(comma, `the line, ${where}`).toBeGreaterThan(90);
+        expect(minus! - comma!, `the minus, ${where}`).toBeGreaterThan(70);
+      }
+  });
+});
+
 async function violations(page: Page): Promise<string[]> {
   return page.evaluate(async () => {
     const { axe } = window as unknown as {

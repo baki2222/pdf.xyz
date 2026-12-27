@@ -70,6 +70,13 @@ const CASES: Record<string, Case> = {
     after: "من 6 إلى 15",
     marked: ["5"],
   },
+  // Two cells of a table touch where the page has no space between them.
+  "a number that a date follows without a space": {
+    drawn: ["15/02/2027", "15%", " ريال", "42,000", "المبلغ"],
+    before: "المبلغ 42,000 ريال 15% 15/02/2027",
+    after: "المبلغ 42,000 ريال 10% 15/02/2027",
+    marked: ["15%"],
+  },
   "a negative number beside a clause that ends like it": {
     drawn: ["5", "יתרה -", " ", "12-5", " ", "סעיף"],
     before: "סעיף 12-5 יתרה -5",

@@ -414,6 +414,12 @@ function sideText(
  * has the words of the line alone. Here, not in the site's stylesheet.
  */
 const SAID_CSS = "[data-said]::before{content:attr(data-said);white-space:pre}";
+/**
+ * The line through a removed number is as high as its minus and hid it, so
+ * "-500" to "500" read as "500" to "500". The line lets the letters through.
+ */
+const STRIKE_CSS =
+  "[data-kind] del{text-decoration-color:color-mix(in srgb,currentColor 50%,transparent)}";
 /** In a table whose first column is the right one. */
 const FROM_THE_RIGHT = { paddingRight: 0, paddingLeft: "0.5rem" };
 
@@ -1040,7 +1046,7 @@ export function CompareChanges({
             </p>
           ) : (
             <div className="flex flex-col gap-4">
-              <style>{SAID_CSS}</style>
+              <style>{SAID_CSS + STRIKE_CSS}</style>
               {hunks.slice(0, drawn.hunks).map((hunk, n) => (
                 <HunkSection
                   key={n}
