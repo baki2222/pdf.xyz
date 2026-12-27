@@ -4322,7 +4322,7 @@ describe("PDF to Word: the sentences about places", () => {
     "The lines of one paragraph are joined in 1.5 and double line spacing too.",
     "Text in such spacing that is all in capitals, or whose lines are numbered in the margin, as in some court papers, can still come out in pieces.",
     "An indent, a wider space or a short last line tells our reader where a paragraph ends; where a page shows none of these, two paragraphs can come out as one.",
-    "Paragraphs start at the left margin instead on a page whose text was recognised by OCR, on a page where our reader cannot match most of the words, such as one of turned text, on a page of another size than the first, in a PDF whose first page is landscape or larger than Word allows, and in Arabic or Hebrew.",
+    "Paragraphs start at the side the text starts from instead on a page whose text was recognised by OCR, on a page where our reader cannot match most of the words, such as one of turned text, on a page of another size than the first, in a PDF whose first page is landscape or larger than Word allows, and in Arabic, Hebrew, Persian or Urdu.",
   ];
   const denies = (t: string) =>
     Object.values(DENIES_PLACES).some((re) => re.test(t));
@@ -6637,5 +6637,133 @@ describe("Translate PDF: the retired ZIP-only sentences stay retired", () => {
     // sentences; fewer means the corpus or the attribution went blind.
     expect(seen, "corpus collapsed").toBeGreaterThanOrEqual(60);
     expect(offenders).toEqual([]);
+  });
+});
+
+/**
+ * 2026-12-27 (heartbeat `docxRightToLeft`): Arabic, Hebrew, Persian and Urdu
+ * come through in reading order. Until then every word and line of them came
+ * out back to front, and no surface said so: the page named Arabic and Hebrew
+ * only for where their paragraphs start. So there is no old denial to catch;
+ * what is held is that the claim is made exactly while the engine keeps it, on
+ * poppler's own recordings, and that the limit beside it is real.
+ */
+describe("PDF to Word: text that reads from the right", () => {
+  const CLAIM =
+    "Arabic, Hebrew, Persian and Urdu text comes through in reading order, from right to left.";
+  const LIMIT =
+    "In some fonts, and in text with vowel signs, a few letters or signs of a word can stand in the wrong place.";
+  /** What a rewrite would reach for, each false of the engine. */
+  const OVERCLAIMS: Record<string, [RegExp, string]> = {
+    "every letter": [
+      /\b(?:every|each|all) (?:letters?|words?|signs?)\b[^.;]{0,60}\b(?:Arabic|Hebrew|Persian|Urdu)\b|\b(?:Arabic|Hebrew|Persian|Urdu)\b[^.;]{0,60}\b(?:every|each|all) (?:letters?|words?|signs?)\b/i,
+      "Arabic comes through with every letter in its place.",
+    ],
+    "exactly as in the PDF": [
+      /\b(?:Arabic|Hebrew|Persian|Urdu)\b[^.;]{0,80}\b(?:exactly|perfectly|as in the PDF)\b/i,
+      "Urdu text looks exactly as in the PDF.",
+    ],
+  };
+
+  async function served(): Promise<string[]> {
+    const out: string[] = [];
+    for (const container of await containersFor(PDF_TO_WORD_TOOL))
+      for (const { sentence } of attributedTo(container, PDF_TO_WORD_TOOL))
+        out.push(sentence);
+    return out;
+  }
+  /**
+   * The typed neighbours of a language's recordings ("first second"), and how
+   * many of them follow each other in what the reader gives. It is the ORDER
+   * the page promises; a word with a letter out of place is the limit's.
+   */
+  async function neighbours(language: string) {
+    const { rightToLeftPages } = await import("@/tests/right-to-left-pages");
+    const { flowInReadingOrder } =
+      await import("../workers/pdf-text/reading-flow");
+    const { flowText } = await import("../workers/pdf-text/flow");
+    const { parseBboxFlow } = await import("../workers/pdf-text/parse");
+    const pairs = (text: string) => {
+      const words = text.trim().split(/\s+/u);
+      return words
+        .slice(1)
+        .map((word, k) => [words[k]!, word])
+        .filter((two) => two.every((w) => /[\u0590-\u08ff]{2}/u.test(w)))
+        .map((two) => two.join(" "));
+    };
+    const count = { typed: 0, now: 0, asDrawn: 0 };
+    for (const page of rightToLeftPages()) {
+      if (page.language !== language) continue;
+      const layout = parseBboxFlow(page.xhtml);
+      const given = (flow: {
+        pages: readonly { paragraphs: readonly (readonly string[])[] }[];
+      }) =>
+        new Set(
+          pairs(flow.pages.flatMap((p) => p.paragraphs.flat()).join(" ")),
+        );
+      const now = given(await flowInReadingOrder(layout));
+      const asDrawn = given(flowText(layout));
+      for (const pair of page.typed.flatMap(pairs)) {
+        count.typed += 1;
+        if (now.has(pair)) count.now += 1;
+        if (asDrawn.has(pair)) count.asDrawn += 1;
+      }
+    }
+    return count;
+  }
+
+  it("the page claims it for the four languages while the engine reads them so", async () => {
+    for (const [language, code] of [
+      ["Arabic", "ar"],
+      ["Hebrew", "he"],
+      ["Persian", "fa"],
+      ["Urdu", "ur"],
+    ] as const) {
+      const { typed, now, asDrawn } = await neighbours(code);
+      expect(typed, language).toBeGreaterThan(50);
+      expect(now / typed, language).toBeGreaterThan(0.85);
+      // Health: read as drawn, as until 2026-12-27, none is in order.
+      expect(asDrawn, language).toBe(0);
+      expect(CLAIM).toContain(language);
+    }
+    const sentences = await served();
+    expect(sentences.length).toBeGreaterThan(50);
+    for (const sentence of [CLAIM, LIMIT])
+      expect(
+        sentences.some((s) => s.includes(sentence)),
+        `not served: ${sentence}`,
+      ).toBe(true);
+  });
+
+  it("the limit beside it is real: a lam and an alef can change places", async () => {
+    const { flowInReadingOrder } =
+      await import("../workers/pdf-text/reading-flow");
+    const { rightToLeftPages } = await import("@/tests/right-to-left-pages");
+    const { parseBboxFlow } = await import("../workers/pdf-text/parse");
+    const wrong: string[] = [];
+    for (const page of rightToLeftPages()) {
+      const words = new Set(page.typed.join(" ").split(/\s+/u));
+      const { pages } = await flowInReadingOrder(parseBboxFlow(page.xhtml));
+      for (const word of pages
+        .flatMap((p) => p.paragraphs.flat())
+        .join(" ")
+        .split(/\s+/u))
+        if (/\p{Script=Arabic}{3}/u.test(word) && !words.has(word))
+          wrong.push(word);
+    }
+    expect(wrong.length).toBeGreaterThan(0);
+  });
+
+  it("nothing promises more, and each shape catches what it is for", async () => {
+    const sentences = await served();
+    for (const [name, [shape, example]] of Object.entries(OVERCLAIMS)) {
+      expect(shape.test(example), name).toBe(true);
+      for (const honest of [CLAIM, LIMIT])
+        expect(shape.test(honest), name).toBe(false);
+      expect(
+        sentences.filter((s) => shape.test(s)),
+        name,
+      ).toEqual([]);
+    }
   });
 });

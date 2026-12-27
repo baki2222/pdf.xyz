@@ -874,6 +874,13 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     subject: /\bdrawn borders on all sides\b/i,
     catalogueCopy: true,
   },
+  docxRightToLeft: {
+    // Added 2026-12-27 with the key. The FAQ's sentence about the order of
+    // the four languages. TRUE: stated with no hedge (the publish workflow
+    // ships the worker image with the page).
+    subject: /\bUrdu text comes through in reading order\b/i,
+    catalogueCopy: true,
+  },
 };
 
 /* ------------------------------------------------------------------ *
