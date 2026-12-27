@@ -12,6 +12,7 @@
  * It runs where that reader runs: in the process of its own that a visitor's
  * PDF is read in (`../isolate/runner`), and never decodes a picture.
  */
+import { ownLooks, type OwnUnitFont } from "@/lib/pdf/own-unit-fonts";
 import { openNodePdf, type NodePdfPage } from "../pdf-office-export/pdfjs-node";
 import type { DrawnGlyph } from "./drawn-stretches";
 
@@ -51,9 +52,7 @@ const mul = (a: readonly number[], b: readonly number[]): Matrix => [
 ];
 
 /** What this reads of a font and a glyph of pdf.js. */
-interface FontLike {
-  loadedName?: string;
-  fontMatrix?: readonly number[];
+interface FontLike extends OwnUnitFont {
   vertical?: boolean;
 }
 interface GlyphLike {
@@ -149,6 +148,7 @@ function walk(
   let st = freshState(base);
   let stack: TextState[] = [];
   let object = 0;
+  const lookOf = ownLooks(OPS, { fnArray, argsArray });
 
   const show = (list: readonly unknown[]): boolean => {
     const { font } = st;
@@ -157,8 +157,9 @@ function walk(
     const widths = st.size * perUnit[0]!;
     const across = st.hScale * st.way;
     const t = mul(st.ctm, st.matrix);
-    const size =
-      st.size * Math.abs(perUnit[3]!) * 1000 * Math.hypot(t[2], t[3]);
+    // Only a Type 3 font has units of its own.
+    const em = lookOf(font)?.em ?? Math.abs(perUnit[3]!) * 1000;
+    const size = st.size * em * Math.hypot(t[2], t[3]);
     const upright =
       !font.vertical &&
       t[0] * across > 0 &&
