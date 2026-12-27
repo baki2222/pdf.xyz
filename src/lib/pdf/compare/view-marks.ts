@@ -249,15 +249,52 @@ const lettersIn = (line: string) =>
 /** A number's groups of digits and its signs; and with its separators kept. */
 const GROUPS = /\p{Nd}+|[^\p{Nd}\s]/gu;
 const PARTS = /\p{Nd}+(?:[.,:/\u066b\u066c]\p{Nd}+)*|[^\p{Nd}\s]/gu;
+/** The signs before a number, the number, and the signs after it. */
+const OUTER_SIGNS = /^(\P{Nd}*)(.*?)(\P{Nd}*)$/su;
 const groupsOf = (number: string) =>
   [...(number.match(GROUPS) ?? [])].sort().join(" ");
 
-/** Where `word` is in `line`, if it is there once: from and to. */
-function onlyPlace(line: string, word: string): [number, number] | null {
-  const from = line.indexOf(word);
-  return from < 0 || line.indexOf(word, from + 1) >= 0
-    ? null
-    : [from, from + word.length];
+const ENDS_IN_NUMBER = /\p{Nd}[-.,:/\u066b\u066c]?$/u;
+const STARTS_IN_NUMBER = /^[-.,:/\u066b\u066c]?\p{Nd}/u;
+const WORD_PART = /[\p{L}\p{M}]/u;
+
+/** Is what stands from `from` to `to` a part of a longer number or word? */
+function isPart(line: string, from: number, to: number): boolean {
+  const [first, last] = [line[from]!, line[to - 1]!];
+  const [before, after] = [
+    line.slice(Math.max(0, from - 2), from),
+    line.slice(to, to + 2),
+  ];
+  if (WORD_PART.test(first) && WORD_PART.test(before.at(-1) ?? "")) return true;
+  if (WORD_PART.test(last) && WORD_PART.test(after[0] ?? "")) return true;
+  if (/\p{Nd}/u.test(first) && ENDS_IN_NUMBER.test(before)) return true;
+  if (/\p{Nd}/u.test(last) && STARTS_IN_NUMBER.test(after)) return true;
+  // "-5" in "12-5".
+  return /[^\p{L}\p{M}\p{Nd}]/u.test(first) && /\p{Nd}$/u.test(before);
+}
+
+/**
+ * Where `word` is in `line`, from and to, if it is there once by itself; or,
+ * for a word and with `inside`, once at all.
+ */
+function onlyPlace(
+  line: string,
+  word: string,
+  inside = !/\p{Nd}/u.test(word),
+): [number, number] | null {
+  let own = -1;
+  let owns = 0;
+  let count = 0;
+  let at = -1;
+  for (let i = line.indexOf(word); i >= 0; i = line.indexOf(word, i + 1)) {
+    count += 1;
+    at = i;
+    if (isPart(line, i, i + word.length)) continue;
+    owns += 1;
+    own = i;
+  }
+  const from = owns === 1 ? own : inside && count === 1 ? at : -1;
+  return from < 0 ? null : [from, from + word.length];
 }
 
 /** The one number of `line` that is `word` with its groups in another order. */
@@ -277,15 +314,20 @@ function onlyTurned(line: string, word: string): [number, number] | null {
  * before the words between them.
  */
 function drawnPlaces(line: string, word: string): [number, number][] | null {
-  if (line.includes(word) || !/\p{Nd}/u.test(word)) {
-    const place = onlyPlace(line, word);
-    return place && [place];
-  }
+  const place = onlyPlace(line, word);
+  if (place) return [place];
+  if (!/\p{Nd}/u.test(word)) return null;
   const turned = onlyTurned(line, word);
   if (turned) return [turned];
-  const out: [number, number][] = [];
-  for (const [part] of word.matchAll(PARTS)) {
-    const at = onlyPlace(line, part);
+  // Its signs apart from it: the plus of a phone number, a minus.
+  const [, before, digits, after] = OUTER_SIGNS.exec(word)!;
+  const own =
+    digits === word
+      ? null
+      : (onlyPlace(line, digits!) ?? onlyTurned(line, digits!));
+  const out: [number, number][] = own ? [own] : [];
+  for (const [part] of (own ? before! + after! : word).matchAll(PARTS)) {
+    const at = onlyPlace(line, part, true);
     if (at) out.push(at);
     // A sign that is there twice stays unmarked beside its number.
     else if (/\p{Nd}/u.test(part)) return null;

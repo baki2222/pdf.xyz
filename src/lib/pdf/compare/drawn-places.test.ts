@@ -56,6 +56,32 @@ const CASES: Record<string, Case> = {
     after: "الرصيد -1,450.00 ريال",
     marked: ["1,250.00", "-"],
   },
+  // Until then the hyphens inside it, of which there are two, had the whole
+  // line marked, "Phone" with it.
+  "a phone number whose plus ends the words before it": {
+    drawn: ["972-3-1234567", "טלפון: +"],
+    before: "טלפון: +972-3-1234567",
+    after: "טלפון: +972-3-1234599",
+    marked: ["972-3-1234567", "+"],
+  },
+  "a number whose figures are in a longer one too": {
+    drawn: ["15", " إلى ", "5", " من"],
+    before: "من 5 إلى 15",
+    after: "من 6 إلى 15",
+    marked: ["5"],
+  },
+  "a negative number beside a clause that ends like it": {
+    drawn: ["5", "יתרה -", " ", "12-5", " ", "סעיף"],
+    before: "סעיף 12-5 יתרה -5",
+    after: "סעיף 12-5 יתרה -9",
+    marked: ["5", "-"],
+  },
+  "a word that starts another one": {
+    drawn: ["فيها", " ", "المبلغ", " ", "في"],
+    before: "في المبلغ فيها",
+    after: "من المبلغ فيها",
+    marked: ["في"],
+  },
   // Two numbers of the same figures: which of them changed is not guessed.
   "the same groups twice": {
     drawn: ["15-01", " إلى ", "15-01", " من"],
