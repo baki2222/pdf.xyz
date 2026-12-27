@@ -85,6 +85,8 @@ function turned(chars: readonly string[]): string {
     let end = i;
     let from = i;
     if (next[i] !== "arabic") while (BESIDE.test(chars[from] ?? "")) from += 1;
+    // A sign is no part of an Arabic number, "٪٥٠".
+    if (kinds[from] === "own digit") from = i;
     if (isDigit(from)) end = numberEnd(from);
     else from = i;
     const phrase = isDigit(from) ? end + 1 : from;

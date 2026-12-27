@@ -78,6 +78,10 @@ const NEW_LINE = 1.2;
 const PARAGRAPH = 1.7;
 /** Lines that start this near to each other start at one margin. */
 const AT_MARGIN = 0.3;
+/** Of both directions is a page where neither has more words than this times. */
+const MIXED = 3;
+/** Lines that must agree, and how many times more than those that do not. */
+const ALIKE_LINES = 3;
 
 interface Placed {
   index: number;
@@ -128,12 +132,13 @@ interface Line {
 const finite = (n: unknown): n is number =>
   typeof n === "number" && Number.isFinite(n);
 
-/** Where an upright item is, or null. */
+/** Where an upright item is, or null. A slanted one is upright: Chrome slants a
+ * font that has no italic letters. */
 function placeOf(item: TextItemLike, index: number): Placed | null {
   const t = item.transform;
   if (!Array.isArray(t) || !t.slice(0, 6).every(finite)) return null;
   const [a, b, c, d, x] = t as number[];
-  if (b !== 0 || c !== 0 || !(a! > 0) || !(d! > 0) || item.dir === "ttb")
+  if (b !== 0 || !(a! > 0) || !(Math.abs(c!) < d!) || item.dir === "ttb")
     return null;
   const width = finite(item.width) ? Math.max(0, item.width) : 0;
   return {
@@ -394,6 +399,30 @@ function lettersOfItems(drawn: readonly Placed[], page: Page): Drawn[] | null {
   return withMarksOnLetters(letters);
 }
 
+/**
+ * pdf.js may tell of the space at the right of a word as if it was at its left.
+ * Where the page has a gap at the right and none at the left, there is none:
+ * the hyphen of "\u05de-TLV" is at the left of its letter.
+ */
+function withoutTurnedSpaces(
+  letters: readonly Drawn[],
+  places: Page["places"],
+): void {
+  letters.forEach((letter, i) => {
+    if (!letter.spaceLeft) return;
+    const { x0, x1, em } = places.get(letter.item)!;
+    const before = letters[i - 1];
+    const next = letters.find((l, k) => k > i && l.item !== letter.item);
+    if (
+      before &&
+      next &&
+      x0 - before.x1 < SPACE * em &&
+      next.x0 - x1 >= SPACE * em
+    )
+      letter.spaceLeft = false;
+  });
+}
+
 /** The letters of a line from left to right, with a space at each gap. */
 function lettersOfLane(
   line: Line,
@@ -402,6 +431,7 @@ function lettersOfLane(
 ): Drawn[] | null {
   const letters = lettersOfItems(lane, page);
   if (!letters) return null;
+  withoutTurnedSpaces(letters, page.places);
   const out: Drawn[] = [];
   let end = -Infinity;
   let filled = 0;
@@ -556,6 +586,46 @@ interface Page {
   mirror: number | null;
   /** On a page from the left: where its English lines start, if they do. */
   margin: number | null;
+}
+
+/** How many of `xs` are at one place, and where. */
+function mostAt(xs: number[], near: number): { count: number; x: number } {
+  const sorted = xs.sort((a, b) => a - b);
+  let most = { count: 0, x: 0 };
+  let from = 0;
+  sorted.forEach((x, i) => {
+    while (x - sorted[from]! > near) from += 1;
+    if (i - from + 1 > most.count)
+      most = { count: i - from + 1, x: sorted[from]! };
+  });
+  return most;
+}
+
+/**
+ * The side a page starts at whose words are of both directions, by its lines:
+ * where three or more start at one x and end anywhere, they start there. Null
+ * where the words of one side are few, or the lines show nothing.
+ */
+function sideOfLines(
+  lines: readonly Line[],
+  [right, left]: readonly [number, number],
+): { fromRight: boolean; x: number } | null {
+  if (MIXED * Math.min(right, left) < Math.max(right, left)) return null;
+  const own = lines.filter(({ cells }) => cells.length > 0);
+  const near = AT_MARGIN * Math.min(...own.map(({ em }) => em));
+  const starts = mostAt(
+    own.map(({ cells }) => cells[0]!.x0),
+    near,
+  );
+  const ends = mostAt(
+    own.map(({ cells }) => cells.at(-1)!.x1),
+    near,
+  );
+  const [more, less] =
+    starts.count > ends.count ? [starts, ends] : [ends, starts];
+  return more.count < ALIKE_LINES || more.count < ALIKE_LINES * less.count
+    ? null
+    : { fromRight: more === ends, x: more.x };
 }
 
 /** The x where two lines or more start that have only words from the left. */
@@ -794,9 +864,10 @@ export function readingItems(
       line.words = line.cells.map(asWords);
     }
   }
-  const [right, left] = countSides(lines.flatMap((line) => line.words));
-  if (right > left) page.mirror = lo + hi;
-  else page.margin = marginOf(lines);
+  const words = countSides(lines.flatMap((line) => line.words));
+  const shown = sideOfLines(lines, words);
+  if (shown ? shown.fromRight : words[0] > words[1]) page.mirror = lo + hi;
+  else page.margin = shown ? shown.x : marginOf(lines);
 
   const sides = sidesOf(lines, page);
   const out: TextItemLike[] = [];

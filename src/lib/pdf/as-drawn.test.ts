@@ -82,6 +82,9 @@ describe("asDrawn", () => {
       "(Tel Aviv) ריעה",
       "The report by קפוא תרבח is ready",
       "plain English, 5-7 days",
+      // The sign typed after the number, and before it.
+      "٪٥٠",
+      "٥٠٪",
     ];
     const items = await readBack(lines);
     expect(items.map((i) => asDrawn(String(i!.str), i!.dir === "rtl"))).toEqual(

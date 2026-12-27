@@ -38,9 +38,19 @@ const SIGN_AT_START = /^[\p{Nd}$€£₪][^\p{L}\s]*[-+\u2212]$/u;
 /** A sentence's sign that a program drew at the wrong end of its line. */
 const SIGN_FIRST = /^[.,:;!?؟۔،]$/u;
 
+/** So many letters are a word, and no letter that counts a list. */
+const WORD = 3;
+/**
+ * Two numbers in Persian digits by themselves in a cell, "\u06f1\u06f3\u06f9\u06f8-\u06f1\u06f4\u06f0\u06f3": they stand
+ * from left to right. After a word in the same cell they do not.
+ */
+const PERSIAN_ALONE = /^[-+]?[\u06f0-\u06f9]+(?:[-:/][\u06f0-\u06f9]+)+$/;
+
 /** What joins two parts of a date, and stands for it while a cell is read. */
 const JOINS_DATE = /^[/.:-]$/;
 const MONEY = /^[$€£₪]$/;
+const PERCENT_FIRST = /^\u066a$/;
+const ARABIC_DIGIT = /^[\u0660-\u0669]$/;
 const LEADER = /^[.…·]$/;
 /** So many of these in a row lead from a title to its page. */
 const LEADERS = 4;
@@ -59,6 +69,8 @@ const apart = (letter: Drawn): Drawn => ({
  *    Word does this. Its page shows "2027/01/15", and what was typed is in the
  *    drawn order.
  *  - "$199" that it drew as "$", and then the number at its left.
+ *  - The percent sign at the right of Arabic digits: it was typed first. One
+ *    that was typed after them stands at their left.
  *  - The dots that lead from a title to the number of its page.
  *
  * Where each digit was drawn by itself from the right, the order says nothing.
@@ -76,6 +88,11 @@ function withSignsApart(letters: readonly Drawn[]): Drawn[] {
     if (leaders === LEADERS)
       for (let k = i - leaders + 1; k < i; k++) out[k] = apart(letters[k]!);
     if (leaders >= LEADERS) out[i] = apart(letter);
+    if (
+      PERCENT_FIRST.test(letter.text) &&
+      ARABIC_DIGIT.test(letters[i - 1]?.text ?? "")
+    )
+      out[i] = apart(letter);
     if (isTurned) return;
     const left = nth(letters[i - 1]);
     const right = nth(letters[i + 1]);
@@ -85,6 +102,22 @@ function withSignsApart(letters: readonly Drawn[]): Drawn[] {
         : MONEY.test(letter.text) && letter.nth + 1 === left;
     if (joins) out[i] = apart(letter);
   });
+  return out;
+}
+
+/** "37.5\u00b0" as the page shows it: the sign goes with its number. */
+function withDegrees(letters: readonly Drawn[]): Drawn[] {
+  const out: Drawn[] = [];
+  for (const letter of letters) {
+    const last = out.at(-1);
+    if (letter.text === "\u00b0" && last?.kind === "digit")
+      out[out.length - 1] = {
+        ...last,
+        text: last.text + letter.text,
+        x1: letter.x1,
+      };
+    else out.push(letter);
+  }
   return out;
 }
 
@@ -119,7 +152,7 @@ function latinFromRight(letters: readonly Drawn[]): Drawn[] | null {
   /** Where a part starts whose sign is drawn before it. */
   const starts: number[] = [];
   for (const { index, 1: space = "" } of text.matchAll(
-    /(^|\s)(?:[:;,!?](?=[\p{L}])|\.(?=\p{Lu}(?!ET\b))|\.(?=\p{Ll}\S*\s+\S+\s+\S)|[.(-](?=\p{Nd}{1,3}$))/gu,
+    /(^|\s)(?:[:;,!?](?=[\p{L}])|\.(?=\p{Lu}(?!ET\b))|\.(?=\p{Ll}\S*\s+\S+\s+\S)|[.(-](?=\p{Nd}{1,3}$))|^\.(?=\p{Nd}+\s+\p{Ll}\S*\s+\S)/gu,
   ))
     starts.push(index + space.length);
   if (starts.length === 0) return null;
@@ -176,12 +209,17 @@ export function readCell(
 ): Drawn[] {
   const text = drawn.map((l) => l.text).join("");
   if (SIGNED.test(text)) return [...drawn];
+  if (
+    PERSIAN_ALONE.test(text) &&
+    drawn.every((l, i) => i === 0 || drawn[i - 1]!.nth <= l.nth)
+  )
+    return [...drawn];
   const has = (kind: Drawn["kind"]) => drawn.some((l) => l.kind === kind);
   if (pageFromRight && has("left") && !has("right")) {
     const read = latinFromRight(drawn);
     if (read) return read;
   }
-  const letters = withSignsApart(drawn);
+  const letters = withSignsApart(withDegrees(drawn));
   if (!fromRight) return readFromLeft(letters, arabic).map(withJoint);
   if (SIGN_AT_START.test(text) && letters.every((l) => !l.joint))
     return [drawn.at(-1)!, ...drawn.slice(0, -1)];
@@ -190,7 +228,8 @@ export function readCell(
   if (
     SIGN_FIRST.test(sign.text) &&
     read[1]?.kind === "right" &&
-    read.some((l) => l.kind === "space")
+    (read.some((l) => l.kind === "space") ||
+      read.filter((l) => l.kind === "right").length >= WORD)
   )
     return [...read.slice(1), sign];
   return read;

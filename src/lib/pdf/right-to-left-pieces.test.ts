@@ -373,3 +373,128 @@ describe("a cell of a table in two fonts", () => {
     expect(table?.rows[0]).toEqual(["طابعة", "السعر (USD)", "746.25"]);
   });
 });
+
+describe("pages with as many words of each direction", () => {
+  const line = (y: number, ...pieces: [string, number, number][]): Piece[] => [
+    ...pieces.map(([text, x, width]): Piece => [text, x, width, y]),
+    ["", pieces[0]![1], 0, y],
+  ];
+
+  it("starts at the left where its lines do, whichever has more words", () => {
+    // "Invoice / فاتورة" was "فاتورة / Invoice".
+    const text = readAs([
+      ...line(780, ["Invoice /", 43, 36], [" ", 79, 4], ["فاتورة", 83, 18]),
+      ...line(755, ["Customer:", 43, 45], [" ", 88, 4], ["شركة الأفق", 92, 36]),
+      ...line(730, ["Address:", 43, 40], [" ", 83, 4], ["شارع الملك", 87, 48]),
+    ]);
+    expect(text.split("\n")).toEqual([
+      "Invoice / فاتورة",
+      "Customer: شركة الأفق",
+      "Address: شارع الملك",
+    ]);
+  });
+
+  it("starts at the right where its lines do", () => {
+    const text = readAs([
+      ...line(780, ["هذه نسخة من الاتفاقية", 443, 110]),
+      ...line(755, [".This agreement is made in two copies", 353, 200]),
+      ...line(730, ["?Is it signed", 480, 73]),
+      ...line(705, ["يحتفظ كل طرف بنسخة", 453, 100]),
+    ]);
+    expect(text.split("\n").slice(1, 3)).toEqual([
+      "This agreement is made in two copies.",
+      "Is it signed?",
+    ]);
+  });
+});
+
+describe("a slanted word", () => {
+  it("does not keep its line from being read", () => {
+    // Chrome slants a font that has no italic letters.
+    const items = itemsOfPieces([
+      ["المبلغ", 530, 24],
+      [" ", 527, 3],
+      ["فقط", 508, 18],
+      [" ", 505, 3],
+      ["1,450.75", 465, 38],
+      [" ", 462, 3],
+      ["ريالا", 440, 20],
+    ]).reverse();
+    expect(items.some((item) => item.str === "فقط")).toBe(true);
+    const slanted = items.map((item) => {
+      if (item.str !== "فقط") return item;
+      const [a, b, , d, x, y] = item.transform as number[];
+      return { ...item, transform: [a, b, 0.33 * d!, d, x, y] };
+    });
+    expect(textItemsToPlainText(readingItems(slanted)).trim()).toBe(
+      "المبلغ فقط 1,450.75 ريالا",
+    );
+  });
+});
+
+describe("numbers with their signs", () => {
+  it("a degree sign stays behind its number", () => {
+    expect(
+      readAs([
+        ["37.5\u00b0", 513, 22],
+        [" ", 535, 3],
+        ["חום", 538, 16],
+      ]),
+    ).toBe("חום 37.5\u00b0");
+  });
+
+  it("a percent sign that was typed first stays first", () => {
+    const line = (sign: number, number: number): Piece[] => [
+      ["\u0665\u0660", number, 10],
+      ["نسبة", 592, 14],
+      [" ", 589.5, 3],
+      ["\u066a", sign, 5],
+    ];
+    expect(readAs(line(584.5, 574.5))).toBe("نسبة \u066a\u0665\u0660");
+    expect(readAs(line(574.5, 579.5))).toBe("نسبة \u0665\u0660\u066a");
+  });
+
+  it("two numbers in Persian digits, alone in a cell, stand as drawn", () => {
+    const [from, to] = ["\u06f1\u06f3\u06f9\u06f8", "\u06f1\u06f4\u06f0\u06f3"];
+    const alone: Piece[] = [
+      [from, 561, 21],
+      ["-", 582, 3],
+      [to, 585, 21],
+    ];
+    expect(lastLine(RIGHT_PAGE, alone)).toBe(`${from}-${to}`);
+    // After a word they are drawn the other way round.
+    const after: Piece[] = [
+      [to, 546, 21],
+      ["-", 567, 3],
+      [from, 570, 21],
+      [" ", 591, 3],
+      ["سال", 594, 12],
+    ];
+    expect(lastLine(RIGHT_PAGE, after)).toBe(`سال ${from}-${to}`);
+  });
+});
+
+describe("a sign beside a word", () => {
+  it("has no space that stands at the other side of the word", () => {
+    // Word: pdf.js gives the space at the right of the letter as its last.
+    expect(
+      readAs([
+        ["טיסה", 513, 22],
+        ["LY-008", 476.6, 33.6],
+        ["מ ", 466.9, 6.6],
+        ["-", 463.2, 3.7],
+        ["TLV", 444, 19.2],
+      ]),
+    ).toBe("טיסה LY-008 מ-TLV");
+  });
+
+  it("a full stop at the right of one word closes it", () => {
+    // The last line of a Hebrew paragraph that starts at the left.
+    expect(
+      readAs([
+        ["החתימה", 305, 39.5],
+        [".", 344.5, 3],
+      ]),
+    ).toBe("החתימה.");
+  });
+});
