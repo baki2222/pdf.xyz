@@ -3,7 +3,7 @@ import { NO_PICTURES, PDFJS_DOCUMENT_DEFAULTS } from "./wasm-assets";
 import { untilAborted } from "./until-aborted";
 import { awaitPdfjsDocument, loadPdfjs } from "./pdfjs";
 import type { NamedPage } from "./named-letters";
-import { namedLettersOf } from "./shaped-text";
+import { inReadingOrder, namedLettersOf } from "./shaped-text";
 
 /** One extracted page of selectable PDF text. Page numbers are 1-based. */
 export interface ExtractedTextPage {
@@ -38,6 +38,21 @@ export interface TextItemLike {
   height?: unknown;
   dir?: unknown;
   fontName?: unknown;
+  /** Set where `./right-to-left` put the item in reading order. */
+  place?: ItemPlace;
+}
+
+/**
+ * Where an item in reading order is on the page. Its `transform` follows the
+ * order it is read in, so its letters are not where that says.
+ */
+export interface ItemPlace {
+  /** The left edge of its cell. */
+  left: number;
+  /** The middle of each of its characters (UTF-16 units), from left to right. */
+  centers: number[];
+  /** Where its line starts, when that runs the other way than its page. */
+  start?: number;
 }
 
 /**
@@ -64,6 +79,12 @@ export interface TextLine {
    * Their texts joined are `text`.
    */
   runs?: { text: string; fontName: string | null }[];
+  /**
+   * On a page with a right-to-left letter: the line's left edge as drawn, and
+   * where a line starts that runs the other way than its page (`ItemPlace`).
+   */
+  left?: number;
+  start?: number;
 }
 
 /** An extracted page that also keeps its visual lines (see `extractPdfLines`). */
@@ -285,7 +306,10 @@ function runLines(items: TextItemLike[], withRuns = false): TextLine[] {
         current.y = finiteNumber(transform[5]);
         current.fontName =
           typeof item.fontName === "string" ? item.fontName : null;
+        if (item.place?.start !== undefined) current.start = item.place.start;
       }
+      if (item.place)
+        current.left = Math.min(current.left ?? Infinity, item.place.left);
       const size = itemSize(item);
       if (size !== null && (current.size === null || size > current.size)) {
         current.size = size;
@@ -831,7 +855,8 @@ export type OpenPdfjsDocument = import("pdfjs-dist").PDFDocumentProxy;
  *
  * The items carry the letters the file itself names, where pdf.js gives none
  * or gives them in the order they are drawn (`./named-letters`): `named` has
- * that reading beside pdf.js's own, for a caller that needs both.
+ * that reading beside pdf.js's own, for a caller that needs both. A line of
+ * Arabic or Hebrew is put in the order it is read in (`./right-to-left`).
  */
 async function readPageTextItems<T>(
   bytes: Uint8Array,
@@ -881,7 +906,10 @@ async function readPageTextItems<T>(
             .catch((err: unknown) => Promise.reject(guard.pdfjsPageError(err)));
           const drawn = content.items as TextItemLike[];
           const named = await namedLetters(page, pageNumber, drawn);
-          const items = named?.items ?? drawn;
+          const items = await inReadingOrder(
+            named?.items ?? drawn,
+            !!named?.shaped,
+          );
           pages.push(perPage(items, pageNumber, drawn, named));
           await alsoRead?.(page, items, pageNumber);
         } finally {

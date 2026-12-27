@@ -5,8 +5,8 @@ import { drain, type Steps } from "./steps";
  * Word marks: inside a changed line, which words differ. A run of removed
  * lines followed by a run of added lines is paired, in order, line with the
  * line it is a version of ({@link pairChangedLines}), and each pair is
- * diffed again over its tokens (words, numbers, single punctuation marks and
- * the spaces between them). A line with no such partner is not paired, and
+ * diffed again over its tokens (words, whole numbers, single punctuation marks
+ * and the spaces between them). A line with no such partner is not paired, and
  * is shown whole.
  *
  * Two bounds, because one is not enough: a pair longer than
@@ -64,8 +64,26 @@ export interface WordPair {
 const TOKEN =
   /\s+|\p{RI}{2}|[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]\p{M}*|(?:(?![\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}])[\p{L}\p{N}])(?:(?![\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}])[\p{L}\p{M}\p{N}\p{Join_C}])*|[^\s\p{L}\p{N}][\p{M}\p{Emoji_Modifier}]*(?:\p{Join_C}[^\s\p{L}\p{N}][\p{M}\p{Emoji_Modifier}]*)*/gu;
 
+/**
+ * A number as a reader takes it, one word (2026-12-28): with the separators
+ * between its digits, its sign, its currency sign and its percent. "36,000" to
+ * "42,000" is one change, not "36" to "42" in front of an unchanged ",000", and
+ * so are 15/01/2027, -1,250.00, $500 and 10%. A hyphen that follows a letter or
+ * a digit is no sign (COVID-19), and what ends a sentence is not the number's.
+ */
+const NUMBER =
+  /(?:(?<![\p{L}\p{M}\p{N}])[-+\u2212\u2013]\p{Sc}?|\p{Sc}[-\u2212]?)?\p{Nd}WORD*(?:(?<=\p{Nd})[-.,:/'\u2019\u060c\u066b\u066c]\p{Nd}WORD*)*(?:(?<=\p{Nd})(?:[%\u2030\u066a]|\p{Sc}(?!\p{Nd})))?/u
+    .source;
+const WORD =
+  "(?:\\p{Nd}|(?![\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}\\p{sc=Thai}\\p{sc=Lao}\\p{sc=Khmer}\\p{sc=Myanmar}])[\\p{L}\\p{M}\\p{N}\\p{Join_C}])";
+const NUMBER_OR_TOKEN = new RegExp(
+  `${NUMBER.replaceAll("WORD", WORD)}|${TOKEN.source}`,
+  "gu",
+);
+
+/** The words of a line, a number with all its signs as one of them. */
 export function tokenize(text: string): string[] {
-  return text.match(TOKEN) ?? [];
+  return text.match(NUMBER_OR_TOKEN) ?? [];
 }
 
 /**
@@ -78,9 +96,14 @@ export const PAIR_SIMILARITY = 0.5;
 
 const WORDY = /[\p{L}\p{N}]/u;
 
-/** A line's words (tokens with a letter or digit), else its non-space tokens. */
+/**
+ * A line's words (tokens with a letter or digit), else its non-space tokens.
+ * A number is its parts here: "Due 15/01/2027 1,000.00" and the same line with
+ * another day and amount are one line edited, and as whole numbers they would
+ * share one word of three.
+ */
 function wordsOf(text: string, key: (token: string) => string): string[] {
-  const tokens = tokenize(text).filter((t) => !/^\s+$/.test(t));
+  const tokens = (text.match(TOKEN) ?? []).filter((t) => !/^\s+$/.test(t));
   const words = tokens.filter((t) => WORDY.test(t));
   return (words.length > 0 ? words : tokens).map(key);
 }

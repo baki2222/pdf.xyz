@@ -432,12 +432,12 @@ describe("the page view's bounds and colours", () => {
   it("every line and outline colour holds 3:1 on white; every fill stays translucent (G11)", () => {
     const strokes = [
       ...COMPARE_LAYER_CSS.matchAll(
-        /(?:text-decoration-color|outline)\s*:[^;}]*?(#[0-9a-fA-F]{3,6})\b/g,
+        /(?:background|outline)\s*:[^;}]*?(#[0-9a-fA-F]{3,6})\b/g,
       ),
     ].map((m) => m[1]!);
     const fills = [
       ...COMPARE_LAYER_CSS.matchAll(
-        /background\s*:\s*rgb\([^)]*\/\s*([0-9.]+)\)/g,
+        /background\s*:[^;}]*rgb\([^)]*\/\s*([0-9.]+)\)/g,
       ),
     ].map((m) => Number(m[1]));
     // Health: the parser sees the colours the marks use.

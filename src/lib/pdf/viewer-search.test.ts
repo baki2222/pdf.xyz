@@ -131,3 +131,38 @@ describe("the search status says what it found and what it could not search", ()
     expect(s).not.toContain("Searching");
   });
 });
+
+/** Since 2026-12-27: a page may have a letter in another way than it is typed. */
+describe("letters that look the same", () => {
+  const isFound = (page: string, query: string) =>
+    findInItems(
+      [{ str: page, hasEOL: false }],
+      viewerSearchPattern(query, { matchCase: true })!,
+    ).length === 1;
+
+  it.each([
+    ["\u1ebf", "\u00ea\u0301"],
+    ["\u1ebf", "e\u0302\u0301"],
+    ["\u0439", "\u0438\u0306"],
+    ["\u04d9", "\u0259"],
+    ["\u021b", "\u0163"],
+  ])("%j and %j are found by each other", (one, two) => {
+    expect(isFound(`a${one}b`, `a${two}b`)).toBe(true);
+    expect(isFound(`a${two}b`, `a${one}b`)).toBe(true);
+  });
+
+  it("a letter without its accent is still another one", () => {
+    expect(isFound("a\u00eab", "a\u1ebfb")).toBe(false);
+    // Without an accent an i has its dot, and that is seen.
+    expect(isFound("d\u0131n", "din")).toBe(false);
+    expect(isFound("d\u0456n", "din")).toBe(false);
+    expect(isFound("a.b", "a.b")).toBe(true);
+    expect(isFound("axb", "a.b")).toBe(false);
+  });
+
+  it("a word is found as it is typed, whatever Unicode makes of it", () => {
+    // Letters that its composed form has as two, or as another one.
+    for (const word of ["\u09b8\u09ae\u09df", "\uf900", "5 \u2126", "\u212b"])
+      expect(isFound(word, word), word).toBe(true);
+  });
+});

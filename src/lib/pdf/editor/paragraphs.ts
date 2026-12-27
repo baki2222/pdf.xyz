@@ -2,6 +2,8 @@ import type { PDFPage } from "pdf-lib";
 import type { PdfLibModule } from "../pdf-lib";
 import { observedCodes, writableCodes } from "./content-edit";
 import { UNNAMED } from "../misread";
+import { oneSpelling } from "../alike-letters";
+import { cyrillicSchwas, sameDrawing } from "../same-drawing";
 import { contentToViewer, type ExportFrame } from "./geometry";
 import {
   allGlyphs,
@@ -406,6 +408,7 @@ const apart = (a: Placed, b: Placed, size: number) =>
 /** The words of a line, read from its letters, and a check of that reading. */
 function readWords(line: Line<NamedRun>): void {
   let text = "";
+  const starts: number[] = [];
   let end: Placed | null = null;
   for (const l of line.letters) {
     if (
@@ -415,17 +418,29 @@ function readWords(line: Line<NamedRun>): void {
       !BLANK.test(l.text)
     )
       text += " ";
+    starts.push(text.length);
     text += l.text;
     end = l;
   }
+  // The Cyrillic letters that the file has as Latin ones. A word may be of many
+  // runs: Chrome ends one where it names a letter.
+  text = cyrillicSchwas(text);
+  line.letters.forEach((l, i) => {
+    l.text = text.slice(starts[i], starts[i]! + l.text.length);
+  });
   // Only the plain space is where a line may break.
   line.text = text.replace(/[^\S\u00a0]/gu, " ").trim();
-  const squeezed = (s: string) => s.normalize("NFKC").replace(/\s+/g, "");
+  // A run may have only a part of a word, so not know whose schwa it has.
+  const squeezed = (s: string) =>
+    oneSpelling(s.normalize("NFKC").replace(/\s+/g, ""));
+  const named = squeezed(line.runs.map((r) => r.str).join(""));
+  const drawn = squeezed(line.text);
   if (
     line.letters.some(
       ({ text }) => text === "" || UNNAMED.test(text) || /\p{Cf}/u.test(text),
     ) ||
-    squeezed(line.text) !== squeezed(line.runs.map((r) => r.str).join(""))
+    // The runs may have the file's names: "\u00ef" for a dotless i and its dots.
+    (named !== drawn && !sameDrawing(named, drawn))
   )
     line.problem ??= "letters it cannot write";
 }

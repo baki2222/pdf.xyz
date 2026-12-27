@@ -715,7 +715,7 @@ export async function readRedactText(
       placement[run.charBoxes ? "glyphs" : "estimated"]++;
     });
     if (text.trim().length === 0) pagesWithoutText.push(i + 1);
-    const drawnOrder = !named?.clusters.length && maybeAsDrawn(text, guessed);
+    const drawnOrder = !named?.shaped && maybeAsDrawn(text, guessed);
     /** The items in the order they are read, for the other readings. */
     const items = (named?.items ?? pageItems).map((item, k) => ({
       str: typeof item.str === "string" ? item.str : "",
@@ -1359,6 +1359,9 @@ function unsaidIn(page: PageIndex, pieces: readonly Piece[]): Piece[] {
   return [...out.values()];
 }
 
+/** An accent that is a shape by itself may stand above the font's letters. */
+const ACCENT_APART = /[\u0300-\u036f]/;
+
 /** The boxes covering characters [start, end) of a page's text. */
 function rectsFor(
   page: PageIndex,
@@ -1374,6 +1377,7 @@ function rectsFor(
   // the sign after it goes as far over that as over any letter.
   const said = page.text.slice(start, end);
   const shaped = SHAPED.test(said);
+  const signs = shaped || ACCENT_APART.test(said);
   const add = (
     { box, run }: Pick<Piece, "box" | "run">,
     exact: Box | undefined,
@@ -1412,7 +1416,7 @@ function rectsFor(
     for (const drawn of many ? [whole] : all) {
       const slice = many
         ? pileBox(all)
-        : runSliceBox(page, drawn, from, to, shaped);
+        : runSliceBox(page, drawn, from, to, signs);
       if (!slice) continue;
       if (!add({ box: slice.box, run: drawn }, slice.exact)) continue;
       const box = slice.exact ?? slice.box;

@@ -862,6 +862,17 @@ export interface HeartbeatCapabilities {
    */
   readonly docxRightToLeft: boolean;
   /**
+   * This image's PDF to PowerPoint has Arabic, Hebrew, Persian and Urdu in
+   * reading order on its slides, held at the right (2026-12-27,
+   * `pdf-office-export/right-to-left-lines.ts`). An older image gives each word
+   * and line back to front.
+   *
+   * PROVEN AT START-UP (`pdf-office-export/capability.ts`,
+   * `provesPptxRightToLeft`): the page of `docxRightToLeft` through the
+   * executor's order. The absence parses as `false`.
+   */
+  readonly pptxRightToLeft: boolean;
+  /**
    * This image's PDF to Excel reads Arabic, Hebrew, Persian and Urdu in order:
    * the rightmost column first, on a sheet that opens from the right
    * (2026-12-27, `pdf-text/reading-tables.ts`). An older image puts the last

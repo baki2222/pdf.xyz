@@ -4,6 +4,7 @@ import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
 import { AlertTriangle } from "lucide-react";
 import type { TextLayerHandle, ViewerLink, ViewerPdf } from "@/lib/pdf/viewer";
 import { VIEWER_LINK_REL } from "@/lib/pdf/viewer-links";
+import { drawMarks, type PlacedMark } from "./mark-boxes";
 import { scrollWithin } from "./scroll-within";
 import { turnFractionRect, type QuarterTurn } from "@/lib/pdf/viewer-geometry";
 import type { SearchMatch } from "@/lib/pdf/viewer-search";
@@ -72,6 +73,7 @@ export const ViewerPage = memo(function ViewerPage({
 }) {
   const canvasHost = useRef<HTMLDivElement>(null);
   const textHost = useRef<HTMLDivElement>(null);
+  const marksHost = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<Status>("waiting");
   const [layer, setLayer] = useState<TextLayerHandle | null>(null);
   const [links, setLinks] = useState<ViewerLink[]>([]);
@@ -177,14 +179,20 @@ export const ViewerPage = memo(function ViewerPage({
   // Search highlights, inside the text layer's spans, by character.
   useEffect(() => {
     if (!layer) return;
-    const marked = applyHits(layer.divs, hits ?? [], activeHit);
+    const boxes = marksHost.current;
+    const marks = applyHits(layer.divs, hits ?? [], activeHit);
+    if (boxes && marks.length > 0) drawMarks(boxes, marks);
+    const marked = marks.find((m) => m.on)?.el;
     if (marked && revealed.current !== revealToken) {
       revealed.current = revealToken;
       // The page column scrolls to the match, never the web page around it.
       const scroller = marked.closest<HTMLElement>("[data-viewer-scroller]");
       if (scroller) scrollWithin(scroller, marked, "center");
     }
-    return () => clearHits(layer.divs);
+    return () => {
+      boxes?.replaceChildren();
+      clearHits(layer.divs);
+    };
   }, [layer, hits, activeHit, revealToken]);
 
   const style: CSSProperties & Record<`--${string}`, string> = {
@@ -240,6 +248,8 @@ export const ViewerPage = memo(function ViewerPage({
           </button>
         </div>
       )}
+      {/* What the marks draw: over the picture, under the text. */}
+      <div ref={marksHost} aria-hidden data-viewer-marks="" />
       <div ref={textHost} className="textLayer" />
       {live && layer?.capped && (
         <p
@@ -296,26 +306,27 @@ const HIT = "data-viewer-hit";
 /**
  * Wrap each matched character range of the text layer's spans in a
  * `<mark>`, splitting the span's text as pdf.js's own viewer does; returns
- * the active match's first mark. Each span's text is its item's string, so
- * the ranges (in characters of that string) land on the right glyphs.
+ * the marks, those of an item in their order. Each span's text is its item's
+ * string, so the ranges (in characters of that string) land on the right
+ * glyphs. The marks draw nothing themselves (`mark-boxes.ts`).
  */
 function applyHits(
   divs: readonly HTMLElement[],
   hits: readonly SearchMatch[],
   active: number,
-): HTMLElement | null {
+): PlacedMark[] {
   const byDiv = new Map<
     number,
-    { start: number; end: number; on: boolean; kind?: string }[]
+    { start: number; end: number; match: number; kind?: string }[]
   >();
   hits.forEach((match, m) => {
     for (const r of match) {
       const list = byDiv.get(r.item) ?? [];
-      list.push({ start: r.start, end: r.end, on: m === active, kind: r.kind });
+      list.push({ start: r.start, end: r.end, match: m, kind: r.kind });
       byDiv.set(r.item, list);
     }
   });
-  let first: HTMLElement | null = null;
+  const marks: PlacedMark[] = [];
   for (const [i, ranges] of byDiv) {
     const div = divs[i];
     if (!div) continue;
@@ -328,18 +339,19 @@ function applyHits(
       if (r.start > at)
         nodes.push(document.createTextNode(text.slice(at, r.start)));
       const mark = document.createElement("mark");
-      mark.setAttribute(HIT, r.on ? "active" : "");
-      // Compare PDF's page view: what the range marks (its CSS draws each).
+      const on = r.match === active;
+      mark.setAttribute(HIT, on ? "active" : "");
+      // Compare PDF's page view: what the range marks.
       if (r.kind) mark.dataset.markKind = r.kind;
       mark.textContent = text.slice(Math.max(r.start, at), r.end);
       nodes.push(mark);
-      if (r.on && !first) first = mark;
+      marks.push({ el: mark, match: r.match, on, kind: r.kind });
       at = Math.max(at, r.end);
     }
     if (at < text.length) nodes.push(document.createTextNode(text.slice(at)));
     div.replaceChildren(...nodes);
   }
-  return first;
+  return marks;
 }
 
 function clearHits(divs: readonly HTMLElement[]) {

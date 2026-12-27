@@ -12,6 +12,11 @@ import {
   type ReflowDocument,
   type TextRun,
 } from "./reflow-document";
+import {
+  isFromTheLeft,
+  numbersApart,
+  readsFromTheRight,
+} from "./reflow-direction";
 
 /** A character XML allows; the others cannot be written in any form. */
 function allowed(code: number): boolean {
@@ -42,10 +47,6 @@ export function escapeText(text: string): string {
   return out;
 }
 
-/** The first strongly directed letter is Hebrew, Arabic, or a kin of them. */
-const RIGHT_TO_LEFT =
-  /^[^\p{L}]*[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
-
 export interface MarkupWriter {
   /** Where a place inside the document is, as an href. */
   hrefOf: (place: string) => string;
@@ -62,15 +63,27 @@ export function markupOf(
   { hrefOf, pageStart, sourceOf }: MarkupWriter,
   write: (markup: string) => void,
 ): void {
-  const text = (run: TextRun) => {
-    let out = escapeText(run.text);
+  const text = (run: TextRun, right: boolean) => {
+    let out = right
+      ? numbersApart(run.text)
+          .map(({ text, keep }) =>
+            keep
+              ? `<bdi dir="ltr">${escapeText(text)}</bdi>`
+              : escapeText(text),
+          )
+          .join("")
+      : escapeText(run.text);
     if (run.italic) out = `<em>${out}</em>`;
     if (run.bold) out = `<strong>${out}</strong>`;
     return out;
   };
   const linkOf = (run: Inline | undefined) =>
     run && !isPageStart(run) ? (run.href ?? run.place) : undefined;
-  const words = (inline: readonly Inline[]) => {
+  const plain = (inline: readonly Inline[]) =>
+    inline.map((r) => (isPageStart(r) ? "" : r.text)).join("");
+  const isRight = (inline: readonly Inline[]) =>
+    readsFromTheRight(plain(inline), document.fromTheRight);
+  const words = (inline: readonly Inline[], right = isRight(inline)) => {
     let out = "";
     for (let i = 0; i < inline.length; i++) {
       const run = inline[i]!;
@@ -80,23 +93,23 @@ export function markupOf(
       }
       const link = linkOf(run);
       if (link === undefined) {
-        out += text(run);
+        out += text(run, right);
         continue;
       }
       // Runs of one link in different styles are one anchor.
-      let label = text(run);
+      let label = text(run, right);
       while (linkOf(inline[i + 1]) === link)
-        label += text(inline[++i] as TextRun);
+        label += text(inline[++i] as TextRun, right);
       out += run.href
         ? `<a href="${escapeText(run.href)}" rel="noopener noreferrer">${label}</a>`
         : `<a href="${escapeText(hrefOf(run.place!))}">${label}</a>`;
     }
     return out;
   };
+  const RTL = ' dir="rtl"';
   const attributes = (block: ReflowBlock, inline?: readonly Inline[]) => {
     const id = document.anchors.has(block.id) ? ` id="${block.id}"` : "";
-    const plain = inline?.map((r) => (isPageStart(r) ? "" : r.text)).join("");
-    return id + (plain && RIGHT_TO_LEFT.test(plain) ? ' dir="rtl"' : "");
+    return id + (inline && isRight(inline) ? RTL : "");
   };
 
   let list: "ul" | "ol" | null = null;
@@ -111,7 +124,13 @@ export function markupOf(
       const kind = Number.isNaN(n) ? "ul" : "ol";
       if (list !== kind) {
         closeList();
-        write(kind === "ol" && n !== 1 ? `<ol start="${n}">\n` : `<${kind}>\n`);
+        // Its bullets stand at the side its first line starts at.
+        const dir = isRight(block.inline) ? RTL : "";
+        write(
+          kind === "ol" && n !== 1
+            ? `<ol start="${n}"${dir}>\n`
+            : `<${kind}${dir}>\n`,
+        );
         list = kind;
         number = n - 1;
       }
@@ -150,17 +169,24 @@ export function markupOf(
       }
       case "table": {
         const [head = [], ...body] = block.rows;
+        const right = !!block.rightToLeft;
         const row = (cells: readonly TextRun[][], header: boolean) =>
           `<tr>${cells
             .map((cell) => {
-              const inside = words(cell);
+              const letters = plain(cell);
+              const inside =
+                right && isFromTheLeft(letters)
+                  ? `<bdi dir="ltr">${words(cell, false)}</bdi>`
+                  : words(cell, right || readsFromTheRight(letters, false));
+              const dir =
+                !right && readsFromTheRight(letters, false) ? RTL : "";
               return header && inside
-                ? `<th scope="col">${inside}</th>`
-                : `<td>${inside}</td>`;
+                ? `<th scope="col"${dir}>${inside}</th>`
+                : `<td${dir}>${inside}</td>`;
             })
             .join("")}</tr>\n`;
         write(
-          `<div class="table"><table${attributes(block)}>\n<thead>\n${row(head, true)}</thead>\n`,
+          `<div class="table"${right ? RTL : ""}><table${attributes(block)}${right ? RTL : ""}>\n<thead>\n${row(head, true)}</thead>\n`,
         );
         if (body.length)
           write(

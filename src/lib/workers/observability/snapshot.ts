@@ -646,6 +646,14 @@ const WORKER_CAPABILITY_PROMISES: Record<
       "PDF to Word puts Arabic, Hebrew, Persian and Urdu text in reading order, from right to left",
     proves: provenByFlag,
   },
+  pptxRightToLeft: {
+    label: "PDF to PowerPoint's right-to-left text",
+    promise:
+      // 2026-12-27. The page says so; an image that reads false here puts each
+      // word and line of these languages on the slide back to front.
+      "PDF to PowerPoint puts Arabic, Hebrew, Persian and Urdu text on its slides in reading order, from right to left",
+    proves: provenByFlag,
+  },
   excelRightToLeft: {
     label: "PDF to Excel's right-to-left pages",
     promise:

@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  Fragment,
   type ReactNode,
 } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
@@ -20,6 +21,10 @@ import type {
   PdfCompareResult,
 } from "@/lib/pdf/compare-pdf";
 import type { Op } from "@/lib/pdf/compare/diff";
+import {
+  linesFromTheRight,
+  type LineSides,
+} from "@/lib/pdf/compare/line-direction";
 import { diffWithFurnitureSteps } from "@/lib/pdf/compare/furniture";
 import { drain, PAUSE, type Steps } from "@/lib/pdf/compare/steps";
 import { buildHunks, hunkHeader, type Hunk } from "@/lib/pdf/compare/hunks";
@@ -45,6 +50,7 @@ import {
   ignoringSummary,
   noDifferencesSentence,
   setAsideSentence,
+  spokenLine,
 } from "./report";
 
 /** The runner's summary line names what an option set aside (`report.ts`). */
@@ -377,6 +383,9 @@ function marksOf(hunk: Hunk): HunkMarks {
  * no mark at all, because marking the whole line would mark its unchanged
  * words too; the row's − or + and its "Removed:"/"Added:" still say it
  * changed, and the view and the report count such lines.
+ *
+ * Nothing else is in the line: what a screen reader is told of the marks is
+ * beside it ({@link SAID_CSS}).
  */
 function sideText(
   tokens: readonly WordToken[] | null | undefined,
@@ -386,20 +395,38 @@ function sideText(
   const Mark = side === "removed" ? "del" : "ins";
   if (tokens === null) return text;
   if (tokens === undefined) return <Mark className="decoration-2">{text}</Mark>;
-  // Most screen readers say nothing for <del> and <ins>: the words around
-  // each mark say where it starts and ends.
   return tokens.map((t, i) =>
     t.k === "same" ? (
-      <span key={i}>{side === "added" ? (t.right ?? t.text) : t.text}</span>
+      <Fragment key={i}>
+        {side === "added" ? (t.right ?? t.text) : t.text}
+      </Fragment>
     ) : t.k === side ? (
-      <span key={i}>
-        <span className="sr-only">{`[${side}: `}</span>
-        <Mark className="decoration-2">{t.text}</Mark>
-        <span className="sr-only">]</span>
-      </span>
+      <Mark key={i} className="decoration-2">
+        {t.text}
+      </Mark>
     ) : null,
   );
 }
+
+/**
+ * What is said and not seen is the content of a hidden element's `::before`:
+ * a screen reader reads it, and a copy of the line, or the browser's Find,
+ * has the words of the line alone. Here, not in the site's stylesheet.
+ *
+ * Laid out from left to right letter by letter, whatever it says: a browser
+ * gives such words to a screen reader in the order they are laid out, not in
+ * the order of the attribute, and Arabic came with its parts turned round.
+ */
+const SAID_CSS =
+  "[data-said]::before{content:attr(data-said);white-space:pre;direction:ltr;unicode-bidi:bidi-override}";
+/**
+ * The line through a removed number is as high as its minus and hid it, so
+ * "-500" to "500" read as "500" to "500". The line lets the letters through.
+ */
+const STRIKE_CSS =
+  "[data-kind] del{text-decoration-color:color-mix(in srgb,currentColor 50%,transparent)}";
+/** In a table whose first column is the right one. */
+const FROM_THE_RIGHT = { paddingRight: 0, paddingLeft: "0.5rem" };
 
 /** Rows `from` to `to` of a hunk. Memoised: its props are a range. */
 const RowBlock = memo(function RowBlock({
@@ -409,6 +436,7 @@ const RowBlock = memo(function RowBlock({
   to,
   leftText,
   rightText,
+  sides,
 }: {
   hunk: Hunk;
   n: number;
@@ -416,7 +444,14 @@ const RowBlock = memo(function RowBlock({
   to: number;
   leftText: Map<number, string>;
   rightText: Map<number, string>;
+  sides: LineSides;
 }) {
+  // Each line in its own direction; most have their table's, and say nothing.
+  const dirOf = (text: string) => {
+    const right = sides.starts(text);
+    return right === sides.mostly ? undefined : right ? "rtl" : "ltr";
+  };
+  const pad = sides.mostly ? FROM_THE_RIGHT : undefined;
   const { byLeft, byRight } = marksOf(hunk);
   const rows: ReactNode[] = [];
   for (let i = from; i < to; i += 1) {
@@ -424,11 +459,16 @@ const RowBlock = memo(function RowBlock({
     // The first row of a block can take focus when Show more reveals it.
     const mark = i === from ? `${n}:${i}` : undefined;
     if (op.k === "same") {
+      const same = leftText.get(op.a) ?? "";
       rows.push(
         <tr key={i} data-row={mark} className="text-muted">
           <td aria-hidden className="w-6 px-2 select-none" />
-          <td className="py-0.5 pr-2 wrap-anywhere whitespace-pre-wrap">
-            {leftText.get(op.a)}
+          <td
+            dir={dirOf(same)}
+            style={pad}
+            className="py-0.5 pr-2 wrap-anywhere whitespace-pre-wrap"
+          >
+            {same}
           </td>
         </tr>,
       );
@@ -437,6 +477,8 @@ const RowBlock = memo(function RowBlock({
     const removed = op.k === "removed";
     const text = removed ? leftText.get(op.a)! : rightText.get(op.b)!;
     const tokens = removed ? byLeft.get(op.a) : byRight.get(op.b);
+    const side = removed ? "removed" : "added";
+    const line = sideText(tokens, side, text);
     rows.push(
       <tr
         key={i}
@@ -453,9 +495,16 @@ const RowBlock = memo(function RowBlock({
         >
           {removed ? "−" : "+"}
         </td>
-        <td className="py-0.5 pr-2 wrap-anywhere whitespace-pre-wrap">
-          <span className="sr-only">{removed ? "Removed: " : "Added: "}</span>
-          {sideText(tokens, removed ? "removed" : "added", text)}
+        <td
+          dir={dirOf(text)}
+          style={pad}
+          className="py-0.5 pr-2 wrap-anywhere whitespace-pre-wrap"
+        >
+          <span
+            className="sr-only"
+            data-said={`${removed ? "Removed: " : "Added: "}${tokens ? spokenLine(tokens, side) : ""}`}
+          />
+          {tokens ? <span aria-hidden>{line}</span> : line}
         </td>
       </tr>,
     );
@@ -472,6 +521,7 @@ const RowBlock = memo(function RowBlock({
       }}
     >
       <table
+        dir={sides.mostly ? "rtl" : undefined}
         className="w-full font-mono text-xs leading-5"
         style={{ tableLayout: "fixed", borderCollapse: "collapse" }}
       >
@@ -493,6 +543,7 @@ const HunkSection = memo(function HunkSection({
   onMore,
   leftText,
   rightText,
+  sides,
 }: {
   hunk: Hunk;
   n: number;
@@ -504,6 +555,7 @@ const HunkSection = memo(function HunkSection({
   onMore: (n: number) => void;
   leftText: Map<number, string>;
   rightText: Map<number, string>;
+  sides: LineSides;
 }) {
   const blocks: ReactNode[] = [];
   for (let from = 0; from < rows; from += BLOCK_ROWS)
@@ -516,6 +568,7 @@ const HunkSection = memo(function HunkSection({
         to={Math.min(rows, from + BLOCK_ROWS)}
         leftText={leftText}
         rightText={rightText}
+        sides={sides}
       />,
     );
   const rest = hunk.ops.length - rows;
@@ -790,6 +843,10 @@ export function CompareChanges({
     }
     return [l, r];
   }, [result.diff]);
+  const sides = useMemo(
+    () => linesFromTheRight(result.diff.map((line) => line.text)),
+    [result.diff],
+  );
 
   const ignoring = ignoringSummary(result);
   const status =
@@ -994,6 +1051,7 @@ export function CompareChanges({
             </p>
           ) : (
             <div className="flex flex-col gap-4">
+              <style>{SAID_CSS + STRIKE_CSS}</style>
               {hunks.slice(0, drawn.hunks).map((hunk, n) => (
                 <HunkSection
                   key={n}
@@ -1006,6 +1064,7 @@ export function CompareChanges({
                   onMore={onMore}
                   leftText={leftText}
                   rightText={rightText}
+                  sides={sides}
                 />
               ))}
               {drawn.hunks < hunks.length && (

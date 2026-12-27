@@ -246,13 +246,23 @@ test.describe("at 1280 px", () => {
     const activeR = R.locator('mark[data-viewer-hit="active"]').first();
     await expect.poll(() => inside(activeL, L)).toBe(true);
     await expect.poll(() => inside(activeR, R)).toBe(true);
-    // The marks are drawn: the decoration is set, and named, on each kind.
-    expect(
-      await removed.evaluate((m) => getComputedStyle(m).textDecorationLine),
-    ).toContain("line-through");
-    expect(
-      await added.evaluate((m) => getComputedStyle(m).textDecorationLine),
-    ).toContain("underline");
+    // The marks are drawn, and not by colour alone: a line through the middle
+    // of what was removed, one at the foot of what was added.
+    // CHANGED 2026-12-28 (history kept): this read the marks' own text
+    // decoration. A mark draws nothing now; the box over its run does.
+    const line = (column: Locator, page: number, kind: string) =>
+      column
+        .locator(`[data-viewer-page="${page}"] [data-mark-box="${kind}"]`)
+        .evaluate((box) => {
+          const { backgroundImage, backgroundPosition } = getComputedStyle(box);
+          return `${backgroundImage} at ${backgroundPosition}`;
+        });
+    expect(await line(L, 2, "removed")).toBe(
+      "linear-gradient(rgb(185, 28, 28), rgb(185, 28, 28)) at 0px 58%",
+    );
+    expect(await line(R, 3, "added")).toBe(
+      "linear-gradient(rgb(21, 128, 61), rgb(21, 128, 61)) at 0px 100%",
+    );
     expect(
       await page.locator("[data-compare-viewer] canvas").count(),
     ).toBeLessThanOrEqual(8);

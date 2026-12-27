@@ -2,6 +2,7 @@
  * The words of the right-to-left probe's page (`docxRightToLeftProbePdf`) as
  * poppler gives them: made from the signs as the page draws them, from left to
  * right. pdf.js's own text will not do, for it is in pdf.js's order.
+ * PDF to Word's scan has it so; PowerPoint's reads it (`right-to-left-lines`).
  */
 import {
   type ScannedTextLine,
@@ -14,7 +15,7 @@ const wide = (sign: string) => (sign === " " ? 3 : 6);
 
 /** The words of each line as the page draws them, from left to right. */
 export async function drawnLayout(pdf: Uint8Array): Promise<PdfFlowLayout> {
-  const scan = await scanPdfPages(pdf);
+  const scan = await scanPdfPages(pdf, { picturesOnly: true });
   return {
     pageCount: scan.pageCount,
     pages: scan.pages.map(({ pageNumber, items }) => ({

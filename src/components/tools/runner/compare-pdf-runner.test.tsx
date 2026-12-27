@@ -234,7 +234,12 @@ describe("Compare PDF runner — what the user is told", () => {
         // added line in a row marked for screen readers as "Added:" — and
         // the "+ " line lives in the downloaded report, so both are read.
         const added = panel.querySelector('tr[data-kind="added"]');
-        expect(added?.textContent).toBe("+Added: Clause 3 added later");
+        // CHANGED 2026-12-28 (history kept): "Added: " was text in the row,
+        // which a copy of the line had too. It is said from an attribute now.
+        expect(added?.textContent).toBe("+Clause 3 added later");
+        expect(
+          added?.querySelector("[data-said]")?.getAttribute("data-said"),
+        ).toBe("Added: ");
         expect(await downloadedReport(panel)).toMatch(
           /^\+ Clause 3 added later$/m,
         );

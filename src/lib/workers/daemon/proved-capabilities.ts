@@ -96,6 +96,7 @@ import {
   provesPptxCommonSlideSize,
   provesPptxNativeShapes,
   provesPptxParagraphsAndLinks,
+  provesPptxRightToLeft,
   provesPptxPictures,
   provesPptxPresentationChain,
 } from "@/lib/workers/pdf-office-export/capability";
@@ -401,6 +402,11 @@ export const PROVED_CAPABILITIES = defineProvers({
   // is the rightmost, through the executor on the image's own readers.
   docxRightToLeft: {
     prove: (env) => provesDocxRightToLeft(isolatedPdfOfficeExportDeps(env)),
+    parse: bool,
+  },
+  // The same page through PDF to PowerPoint.
+  pptxRightToLeft: {
+    prove: (env) => provesPptxRightToLeft(isolatedPdfOfficeExportDeps(env)),
     parse: bool,
   },
   // The same page through PDF to Excel and Extract Tables.

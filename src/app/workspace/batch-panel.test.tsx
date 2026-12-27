@@ -289,8 +289,22 @@ describe("the workspace launch area before anything can launch", () => {
     );
     expect(screen.getByText("Nothing to run yet")).toBeInTheDocument();
     empty.unmount();
+  });
+
+  // WAS "Not batch-ready yet … Open its page to see the plan": the words for a
+  // tool that was announced and not built. There is none; what is left is a
+  // saved choice of a tool that is gone, and it has no page.
+  it("asks for a tool when the saved one is no longer there", () => {
     const { plan } = renderPanel("does-not-exist", 2);
     expect(plan.status).toBe("unavailable");
-    expect(screen.getByText("Not batch-ready yet")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/^Choose a tool/);
+    expect(screen.queryByRole("link", { name: /See how it works/ })).toBeNull();
+  });
+
+  it("has no tool that runs nowhere", () => {
+    expect(summaries.length).toBeGreaterThan(50);
+    expect(
+      summaries.filter((s) => !s.live && !s.uploadsFiles).map((s) => s.slug),
+    ).toEqual([]);
   });
 });

@@ -17,6 +17,7 @@ import {
   provesPptxCommonSlideSize,
   provesPptxNativeShapes,
   provesPptxParagraphsAndLinks,
+  provesPptxRightToLeft,
 } from "@/lib/workers/pdf-office-export/capability";
 import { pdfOfficeExportDeps } from "@/lib/workers/pdf-office-export/native";
 import { nativeOfficeConversionDeps } from "@/lib/workers/office-conversion/native";
@@ -87,7 +88,12 @@ async function main(): Promise<number> {
   console.log(
     `plain boxes and lines as shapes (pptxNativeShapes): ${shapes ? "yes" : "NO"}`,
   );
-  const ok = result.ok && slideSize && paragraphs && shapes;
+  // Arabic with a date and a code in it, and a table (2026-12-27).
+  const arabic = await provesPptxRightToLeft(exportDeps);
+  console.log(
+    `Arabic in reading order, held at the right (pptxRightToLeft): ${arabic ? "yes" : "NO"}`,
+  );
+  const ok = result.ok && slideSize && paragraphs && shapes && arabic;
   console.log(ok ? "PROVEN" : "FAIL");
   return ok ? 0 : 1;
 }

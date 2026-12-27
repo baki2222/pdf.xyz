@@ -43,6 +43,14 @@ const NKO_DIGIT = "\\u07c0-\\u07c9";
 const LETTER_OR_NKO_DIGIT = new RegExp(`[\\p{L}${NKO_DIGIT}]`, "u");
 const STARTS_IN_DIGIT = new RegExp(`^(?![${NKO_DIGIT}])\\p{Nd}`, "u");
 
+/**
+ * Letters that join the one after them. Where two words touch and the second
+ * starts in one that is drawn as a word's end, an invisible sign parts them.
+ */
+export const JOINS_NEXT =
+  /[\u0626\u0628\u062a-\u062e\u0633-\u063a\u0641-\u0647\u0649\u064a\u0679-\u0687\u069a-\u06bf\u06c1\u06c2\u06cc\u06be\u06d0\u06d2]$/u;
+export const NON_JOINER = "\u200c";
+
 export const readsFromRight = (text: string) =>
   RIGHT_TO_LEFT.test(text) && LETTER_OR_NKO_DIGIT.test(text);
 export const readsFromLeft = (text: string) =>
@@ -127,6 +135,27 @@ function unitEnd(line: readonly DrawnLetter[], number: number): number {
   return UNIT.test(word) ? end : -1;
 }
 
+/**
+ * Where a number stands that was typed before the phrase at its left, or -1:
+ * "2024, Google" is drawn "Google ,2024". Its sign touches the number, and the
+ * space is on the far side; in "Windows 11, Office" it touches the word.
+ */
+function numberBefore(
+  line: readonly DrawnLetter[],
+  from: number,
+  end: number,
+): number {
+  for (let k = from; k < end; k++) {
+    if (line[k]!.kind !== "space") continue;
+    if (!CLOSES_PHRASE.test(line[k + 1]!.text)) continue;
+    let after = k + 2;
+    while (line[after]?.kind === "sign") after += 1;
+    if (line[after]?.kind === "digit") return k;
+    k = after - 1;
+  }
+  return -1;
+}
+
 /** Where the Latin phrase that starts at `i` ends; `from` is known inside. */
 function phraseEnd(
   line: readonly DrawnLetter[],
@@ -134,8 +163,13 @@ function phraseEnd(
   from: number,
 ): number {
   let end = from;
-  for (let k = from; k < line.length && line[k]!.kind !== "right"; k++)
+  let letter = from;
+  for (let k = from; k < line.length && line[k]!.kind !== "right"; k++) {
+    if (line[k]!.kind === "left") letter = k;
     if (line[k]!.kind === "left" || line[k]!.kind === "digit") end = k;
+  }
+  const number = numberBefore(line, letter, end);
+  if (number > 0) end = number - 1;
   let word = "";
   let space = i;
   for (; space < end && line[space]!.kind !== "space"; space++)
@@ -336,6 +370,22 @@ export function facingBrackets(letters: readonly DrawnLetter[]): DrawnLetter[] {
     }
   });
   return out;
+}
+
+/** The pieces of `cell`, a line as drawn, in reading order. */
+export function inReadingOrder(
+  cell: readonly DrawnLetter[],
+  fromRight: boolean,
+  arabic: boolean,
+): Piece[] {
+  if (!fromRight) return piecesFromLeft(cell, arabic);
+  const pieces = piecesFromRight(cell, arabic);
+  const facing = facingBrackets(pieces.flatMap((p) => p.letters));
+  let k = 0;
+  return pieces.map((p) => ({
+    ...p,
+    letters: p.letters.map(() => facing[k++]!),
+  }));
 }
 
 /** Words drawn as one shape: riyal (Arabic and Persian yeh), Allah. */

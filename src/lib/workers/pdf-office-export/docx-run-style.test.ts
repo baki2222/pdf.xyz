@@ -13,6 +13,7 @@
  *    for the fallback rate and for text conservation against a styling-off
  *    writer.
  */
+import { bareLetters } from "@/lib/pdf/same-drawing";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { PDFDocument, PDFName } from "pdf-lib";
@@ -33,7 +34,6 @@ import type { DocxDocument } from "./docx-layout";
 import { docxPackage } from "./docx-package";
 import {
   MAX_STYLED_PIECES_PER_PAGE,
-  normalText,
   runKey,
   runStylesOf,
   styleKey,
@@ -469,7 +469,7 @@ describe("runStylesOf — the controls", () => {
     expect(textHolds(long, "needle", span / 2, 0, span)).toBe(true);
     // A quarter of the run away: not searched there (plain, never wrong).
     expect(textHolds(long, "needle", span / 4, 0, span)).toBe(false);
-    expect(normalText(" ﬁne­ tuned ")).toBe("finetuned");
+    expect(bareLetters(" ﬁne­ tuned ")).toBe("finetuned");
   });
 
   // What pdf.js reads and what poppler reads of one drawing, both seen in PDFs
@@ -500,9 +500,9 @@ describe("runStylesOf — the controls", () => {
   });
 
   it("accents apart, letters stay letters: another word is another text", () => {
-    expect(normalText("\u0439")).not.toBe(normalText("\u0435"));
-    expect(normalText("\u0915\u093f")).toBe("\u0915\u093f");
-    expect(normalText("\u304c\uac00")).toBe("\u304c\uac00");
+    expect(bareLetters("\u0439")).not.toBe(bareLetters("\u0435"));
+    expect(bareLetters("\u0915\u093f")).toBe("\u0915\u093f");
+    expect(bareLetters("\u304c\uac00")).toBe("\u304c\uac00");
   });
 
   it("the page's mediaFrame maps the reader's runs into poppler's frame", () => {

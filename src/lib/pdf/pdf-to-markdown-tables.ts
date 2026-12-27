@@ -73,6 +73,12 @@ export function wordsOfItem(item: TextItemLike): PositionedTextItem[] {
  */
 const IN_PIECES = /[\u0900-\u0dff\u1000-\u109f\u1780-\u17ff]/u;
 
+/**
+ * A piece of a word that Chrome draws by itself, for it names the letter: "\u04d9",
+ * "\u01b0\u1edd" (`./same-drawing`). Latin, Greek and Cyrillic, and not of English.
+ */
+const NAMED_PIECE = /^(?:[\u00c0-\u052f\u1e00-\u1fff]\p{M}*){1,3}$/u;
+
 /** Nearer than this to the end of a piece, in ems, is at its end. */
 const AT_END = 0.1;
 /** A letter is no wider than this, in ems, and a gap between columns is. */
@@ -264,11 +270,22 @@ function wholeWords(cell: string, words: LineWords): string | null {
   return out.join(" ");
 }
 
+/**
+ * Does the page count its x from the right (`./right-to-left`)? Then an item
+ * that reads from the right is no exception on it, and has no start of its own.
+ */
+const isMirrored = (items: readonly TextItemLike[]): true | undefined =>
+  items.some(
+    ({ place, dir }) =>
+      place && (dir === "rtl") === (place.start === undefined),
+  ) || undefined;
+
 /** The tables the detector finds on one page, with where they sit. */
 export function tablesOfPage(
   items: readonly TextItemLike[],
   pageNumber: number,
 ): MarkdownTable[] {
+  const rightToLeft = isMirrored(items);
   const inPieces = items.some(
     ({ str }) => typeof str === "string" && IN_PIECES.test(str),
   );
@@ -279,9 +296,15 @@ export function tablesOfPage(
       width: 0,
       height: 0,
       items: from.flatMap(wordsOfItem),
+      rightToLeft,
     });
   const wider = inPieces ? regions(inOnePiece(items, HIDDEN)) : [];
-  return regions(inPieces ? inOnePiece(items, 0) : items)
+  // A word from the right may be in two fonts, with its bracket in the other.
+  const isCut = items.some(
+    ({ place, str }) =>
+      place || (typeof str === "string" && NAMED_PIECE.test(str)),
+  );
+  return regions(inPieces || isCut ? inOnePiece(items, 0) : items)
     .filter(
       ({ top, bottom }) =>
         !inPieces || wider.some((is) => is.top >= bottom && is.bottom <= top),
@@ -294,7 +317,8 @@ export function tablesOfPage(
         ? [{ rows: whole, top, bottom }]
         : [];
     })
-    .filter((table) => !isMarkerList(table));
+    .filter((table) => !isMarkerList(table))
+    .map((table) => (rightToLeft ? { ...table, rightToLeft } : table));
 }
 
 /**

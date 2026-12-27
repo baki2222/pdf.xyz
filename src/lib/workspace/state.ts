@@ -240,7 +240,7 @@ export type BatchStatus =
   | "worker-batch" // worker tool with a batch + files it opens → opens its batch list; nothing moves until Run there
   | "worker-none" // worker tool with a batch, but none of the queued files is one it opens
   | "worker-disabled" // worker tool with no batch: no launch from here
-  | "unavailable"; // tool has no in-browser runner yet (and isn't a server tool)
+  | "unavailable"; // the saved tool is no longer there
 
 /**
  * What a launch would carry, asked of the gate the launch itself uses

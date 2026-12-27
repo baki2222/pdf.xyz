@@ -164,6 +164,7 @@ function deckRun(
       : {}),
     ...(r.invisible ? { invisible: true } : {}),
     ...(r.href ? { href: r.href } : {}),
+    ...(r.language ? { language: r.language } : {}),
   };
 }
 
@@ -214,6 +215,7 @@ function textShape(
     name: `Text ${index}`,
     xfrm: textBoxXfrm(line, metrics.ascent * size, metrics.line * size, place),
     paragraphs: [runs],
+    ...(line.fromRight ? { fromRight: true } : {}),
   };
 }
 

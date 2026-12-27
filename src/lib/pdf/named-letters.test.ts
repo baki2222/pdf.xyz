@@ -90,9 +90,11 @@ async function open(bytes: Uint8Array) {
 }
 
 describe("over every fixture", () => {
-  it("asking pdf.js for the marks gives the same text, and a page without shaped letters is not read twice", async () => {
+  it("asking pdf.js for the marks gives the same text, and a page without shaped letters or an accent apart is not read twice", async () => {
     expect(everyFixture.length).toBeGreaterThan(40);
     const seen = { plain: 0, shaped: 0, marks: 0, locked: 0 };
+    /** Read twice since 2026-12-27. */
+    const apart: string[] = [];
     for (const file of everyFixture) {
       const bytes = read(file);
       let doc: Doc;
@@ -117,6 +119,8 @@ describe("over every fixture", () => {
 
         const shaped = items.some((i) => SHAPED.test(String(i.str)));
         if (shaped) seen.shaped++;
+        else if (items.some((i) => /[\u0300-\u036f]/.test(String(i.str))))
+          apart.push(path.basename(file));
         else seen.plain++;
         let asked = 0;
         const counted = {
@@ -127,12 +131,14 @@ describe("over every fixture", () => {
         };
         const named = await namedLettersOf(bytes)(counted, n, items);
         // Not one more call, so neither the marks nor the second parser.
-        expect(asked, file).toBe(shaped ? 1 : 0);
-        if (!shaped) expect(named, file).toBeNull();
+        const again = shaped || apart.includes(path.basename(file));
+        expect(asked, file).toBe(again ? 1 : 0);
+        if (!again) expect(named, file).toBeNull();
       }
     }
     // Health: both kinds of page, marks, and few files that do not open.
     expect(seen.plain).toBeGreaterThan(40);
+    expect(apart.sort()).toEqual(["accents.pdf", "latin.pdf"]);
     expect(seen.shaped).toBeGreaterThanOrEqual(8);
     expect(seen.marks).toBeGreaterThan(200);
     expect(seen.locked).toBeLessThan(everyFixture.length / 2);
@@ -345,12 +351,12 @@ describe("spaces", () => {
 describe("a line that is read from the right", () => {
   const F = "src/tests/fixtures/named-letters/hebrew.pdf";
 
-  it("Hebrew from Chrome: the letters of each word are in order, and the words are not", async () => {
+  // Until 2026-12-27 this pinned the words from the far end of the line
+  // ("הילדים לכל שלום"); `./right-to-left` reads them as they were typed.
+  it("Hebrew from Chrome: the letters of each word are in order, and so are the words", async () => {
     const { text } = await extractPdfText(read(F), legacy);
-    // What a visitor gets, which is why PDF to HTML and EPUB promise nothing
-    // for Arabic and Hebrew: a line without marks comes out from its far end.
     expect(text.normalize("NFC").split("\n")).toEqual(
-      printed.hebrew.map((l) => l.split(" ").reverse().join(" ")).map(LATIN),
+      printed.hebrew.map((l) => l.normalize("NFC")),
     );
     const { pages } = await extractPdfTextItems(read(F), legacy);
     expect(right(printed.hebrew.join(" "), text)).toBe(13);
@@ -359,10 +365,6 @@ describe("a line that is read from the right", () => {
       right(printed.hebrew.join(" "), textItemsToPlainText(pages[0]!.drawn)),
     ).toBe(8);
   });
-
-  /** "(Tel Aviv)" keeps its own order inside such a line. */
-  const LATIN = (l: string) =>
-    l.replace("Aviv) (Tel", "(Tel Aviv)").normalize("NFC");
 
   // Chrome draws the last letter first: "سلام" is given as m, a, l, s.
   const ARABIC = { s: "س", L: "ل", a: "ا", M: "م", b: "ب", d: "َ", ",": "،" };
@@ -381,7 +383,7 @@ describe("a line that is read from the right", () => {
     const piece = (letter: string) => `/P BMC (${letter}) Tj EMC`;
     const inside = ["b", "a", "b", " ", ",", "M", "a", "L", "s"].map(piece);
     expect(await arabic(run(inside.join(" ")))).toBe("سلام، باب");
-    // Beside one piece of letters it stays: "(Tel Aviv)" keeps its brackets.
+    // No line starts with one: at the right of a word it stays after it.
     expect(await arabic(run("/P BMC (bab) Tj EMC /P BMC (,) Tj EMC"))).toBe(
       "باب،",
     );

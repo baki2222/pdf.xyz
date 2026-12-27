@@ -120,6 +120,7 @@ import {
   docxReadingOrderProblem,
 } from "./reading-order-probe";
 import { inspectPptxPackage } from "./pptx-inspect";
+import { pptxRightToLeftProblem } from "./pptx-right-to-left-probe";
 import { encodePngImage } from "./png-encode";
 
 const PROOF_LINES = [["Capability probe", "First page"], [], ["Third page"]];
@@ -1953,6 +1954,37 @@ export async function provesPptxNativeShapes(
     });
     if (!artifact) return false;
     return (await pptxShapesProblem(artifact.bytes)) === null;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Does THIS worker image's PDF to PowerPoint have Arabic in reading order, held
+ * at the right, with a date in it that is not turned round (key
+ * `pptxRightToLeft`; `./pptx-right-to-left-probe`)? In the executor's order on
+ * the deps the image's jobs run on.
+ */
+export async function provesPptxRightToLeft(
+  deps: PdfOfficeExportDeps,
+  gates: ProbeGates = {},
+): Promise<boolean> {
+  try {
+    if (!deps.extract || !deps.scanPages) return false;
+    const artifact = await proveThroughExecutorOrder({
+      tool: "pdf-to-powerpoint",
+      input: {
+        bytes: await docxRightToLeftProbePdf(),
+        filename: "probe.pdf",
+        contentType: "application/pdf",
+      },
+      registry:
+        gates.registry ?? createProcessorRegistry({ pdfOfficeExport: deps }),
+      ...(gates.soundness ? { soundness: gates.soundness } : {}),
+      ...(gates.manifest ? { manifest: gates.manifest } : {}),
+    });
+    if (!artifact) return false;
+    return (await pptxRightToLeftProblem(artifact.bytes)) === null;
   } catch {
     return false;
   }
