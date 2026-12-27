@@ -25,8 +25,8 @@ const PAGES = [
     "0 1 0 rg 0 Tr 0 -50 Td (Full) Tj ET\n",
   "q 2 0 0 2 0 0 cm 1 0 1 RG 1 w [3 2] 1 d BT /F 20 Tf 1 Tr 10 50 Td (T) Tj ET\n" +
     "0 0 1 RG 10 10 30 20 re S Q\n",
-  "q .24 0 0 .24 0 0 cm 1 0 0 RG 1 1 0 rg 8.3333 w\n" +
-    "BT /F 166.667 Tf 2 Tr 83.333 416.667 Td (Tw) Tj ET Q\n",
+  "q .24 0 0 .24 0 0 cm\n8.3333 w 1 0 0 RG 1 1 0 rg\n" +
+    "BT /F 166.667 Tf 2 Tr\n83.333 416.667 Td (Tw) Tj ET Q\n",
 ];
 
 export async function outlinesPdf(): Promise<Uint8Array> {

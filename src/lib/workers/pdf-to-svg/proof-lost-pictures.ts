@@ -5,8 +5,9 @@
  * and copies the third once it was made readable.
  */
 import JSZip from "jszip";
-import { PDFDocument, PDFName, type PDFArray } from "pdf-lib";
+import type { PDFArray } from "pdf-lib";
 import type { PdfToSvgResultMeta } from "@/lib/jobs/pdf-to-svg-results";
+import { assemblePages } from "@/lib/pdf/page-copy";
 import {
   pictureCopied,
   pictureLeftOut,
@@ -14,12 +15,19 @@ import {
 } from "../page-pictures/pictures-probe";
 
 export async function lostPicturePdf(): Promise<Uint8Array> {
-  const doc = await PDFDocument.create();
-  for (const one of [pictureCopied(), pictureLeftOut(), pictureRepaired()]) {
-    const [page] = await doc.copyPages(await PDFDocument.load(one), [0]);
-    doc.addPage(page!);
-    page!.node.normalize();
-    const contents = page!.node.lookup(PDFName.of("Contents")) as PDFArray;
+  const lib = await import("pdf-lib");
+  const sources = await Promise.all(
+    [pictureCopied(), pictureLeftOut(), pictureRepaired()].map(async (one) => ({
+      doc: await lib.PDFDocument.load(one),
+      indices: [0],
+    })),
+  );
+  const { out: doc, pages } = await assemblePages(lib, sources, {
+    documentState: "merge",
+  });
+  for (const page of pages) {
+    page.node.normalize();
+    const contents = page.node.lookup(lib.PDFName.of("Contents")) as PDFArray;
     contents.push(
       doc.context.register(doc.context.stream("1 0 0 0 k 280 180 9 9 re f\n")),
     );
