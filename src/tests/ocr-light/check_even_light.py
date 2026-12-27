@@ -85,7 +85,8 @@ def ran(image, dpi=DPI):
 
 
 def differ(a, b):
-    return ImageChops.difference(a, b).getextrema()[1]
+    most = ImageChops.difference(a, b).getextrema()
+    return max(top for _, top in most) if a.mode == "RGB" else most[1]
 
 
 CHECKS = []
@@ -138,6 +139,62 @@ def a_shadow_with_a_hard_edge_too():
         return False, why
     before, after = read(dark, WORDS), read(evened, WORDS)
     return before < 0.75 and after > 0.95, "%.2f to %.2f" % (before, after)
+
+
+@check
+def light_on_both_sides_of_a_hard_shadow():
+    # An arm or a lamp's pole: the paper past it is as light as the paper before
+    # it, and must not be brightened as if it lay in the shadow.
+    said, ok = [], True
+    bar = [(620, 0), (860, 0), (980, SIZE[1]), (740, SIZE[1])]
+    most = [(0, 0), (880, 0), (1000, SIZE[1]), (0, SIZE[1])]
+    # A lit corner past a finger, too small to call a page of its own.
+    finger = [(1240, 900), (1240, 1350), (890, SIZE[1]), (500, SIZE[1])]
+    side = (1060, 100, 1200, SIZE[1] - 100)
+    for name, corners, place in (
+        ("a bar", bar, side),
+        ("most of the page", most, side),
+        ("a corner past a finger", finger, (1150, 1650, 1235, 1750)),
+    ):
+        shadow = Image.new("L", SIZE, 255)
+        ImageDraw.Draw(shadow).polygon(corners, 120)
+        dark = shade(CLEAN, shadow.filter(ImageFilter.GaussianBlur(2)))
+        evened, why = ran(dark)
+        if evened is None:
+            ok = False
+            said.append("%s: %s" % (name, why))
+            continue
+        lit = ImageChops.difference(evened, CLEAN)
+        far = lit.crop(place).getextrema()[1]
+        before, after = read(dark, WORDS), read(evened, WORDS)
+        ok = ok and before < 0.95 and after > 0.97 and far < 5
+        said.append("%s %.2f to %.2f, lit side off by %d" % (name, before, after, far))
+    return ok, ", ".join(said)
+
+
+@check
+def the_lit_parts_between_two_hard_shadows_that_cross():
+    one, other = Image.new("L", SIZE, 255), Image.new("L", SIZE, 255)
+    ImageDraw.Draw(one).polygon([(370, 0), (620, 0), (870, SIZE[1]), (620, SIZE[1])], 130)
+    ImageDraw.Draw(other).polygon([(0, 700), (1240, 960), (1240, 1230), (0, 960)], 130)
+    dark = shade(CLEAN, shade(one, other).filter(ImageFilter.GaussianBlur(2)))
+    evened, why = ran(dark)
+    if evened is None:
+        return False, why
+    lit = ImageChops.difference(evened, CLEAN)
+    far = [
+        lit.crop(place).getextrema()[1]
+        for place in (
+            (100, 100, 340, 600),
+            (100, 1130, 490, 1650),
+            (760, 100, 1140, 700),
+            (960, 1330, 1140, 1650),
+        )
+    ]
+    before, after = read(dark, WORDS), read(evened, WORDS)
+    return before < 0.75 and after == 1 and max(far) < 5, (
+        "%.2f to %.2f, lit parts off by %s" % (before, after, far)
+    )
 
 
 @check
@@ -207,6 +264,24 @@ def every_kind_of_picture_gives_the_same():
         got = ran(image)[0]
         if got is None or got.mode != "L" or differ(got, want) > 3:
             bad.append(name)
+    # See-through in every way a file can say it, and in bands as at once.
+    held = DARK.convert("P")
+    held.info["transparency"] = bytes([0] * 60 + [120] * 40 + [255] * 156)
+    one = DARK.copy()
+    one.info["transparency"] = 40
+    half = DARK.convert("RGBA")
+    half.putalpha(slope(SIZE, 90, 255, True))
+    was = light.BAND
+    for name, image in {"P": held, "L": one, "RGBA": half}.items():
+        whole = image.convert("RGBA")
+        whole = Image.alpha_composite(Image.new("RGBA", SIZE, "white"), whole)
+        try:
+            light.BAND = 100_000
+            for mode in ("L", "RGB"):
+                if differ(light._on_white(image, mode), whole.convert(mode)):
+                    bad.append("%s on white, %s" % (name, mode))
+        finally:
+            light.BAND = was
     palette = ran(DARK.convert("P"))[0]
     if palette is None or read(palette, WORDS) != 1:
         bad.append("P")

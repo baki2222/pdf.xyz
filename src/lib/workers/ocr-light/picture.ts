@@ -14,8 +14,8 @@
  *
  * A picture in even light is read exactly as before: same file, same command.
  * So is every picture this cannot do, and every one where a step fails; the
- * caller (`../ocr-native`) sees to that. Not done: a CMYK or 12 bit JPEG when
- * a PDF is asked for, and a picture of over 89 million pixels.
+ * caller (`../ocr-native`) sees to that. Not done: a CMYK or 12 bit JPEG, and
+ * a picture of over 89 million pixels.
  */
 import {
   PDFArray,

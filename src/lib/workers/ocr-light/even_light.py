@@ -68,6 +68,20 @@ def _say(info, why):
         info["why"] = why
 
 
+def _on_white(image, mode):
+    """A picture whole on white, a band at a time: a large one is not copied."""
+    width, height = image.size
+    whole = Image.new(mode, image.size)
+    rows = max(1, BAND // width)
+    for top in range(0, height, rows):
+        band = image.crop((0, top, width, min(height, top + rows)))
+        # A crop drops nothing Pillow needs to see what is clear.
+        clear = band.convert("RGBA")
+        white = Image.new("RGBA", clear.size, "white")
+        whole.paste(Image.alpha_composite(white, clear).convert(mode), (0, top))
+    return whole
+
+
 def _gray(image):
     """The picture in 8 bit grey, or None for a kind this does not read."""
     mode = image.mode
@@ -80,10 +94,7 @@ def _gray(image):
         return deep.convert("L")
     if mode in ("RGBA", "LA", "PA", "RGBa", "La") or "transparency" in image.info:
         # What shows through is paper: white, as Tesseract takes it.
-        clear = image.convert("RGBA")
-        return Image.alpha_composite(
-            Image.new("RGBA", clear.size, "white"), clear
-        ).convert("L")
+        return _on_white(image, "L")
     if mode in ("RGB", "RGBX", "P", "CMYK", "YCbCr"):
         return image.convert("L")
     return None
@@ -206,6 +217,11 @@ def _same(shares):
     )
 
 
+def _each(areas):
+    """Each area once."""
+    return list({id(area): area for area in areas}.values())
+
+
 def _light(b, cells, w, h):
     """The light on each tile of paper (None elsewhere), and the hard shadows."""
     parts = _areas(b, w, h)
@@ -214,8 +230,15 @@ def _light(b, cells, w, h):
     if not parts:
         return light, hard
     parts.sort(key=lambda part: -sum(b[i] for i in part))
-    for i in parts[0]:
-        light[i] = float(b[i])
+    # What stands in its own light, with no colour of its own: tile to area.
+    bare = {}
+
+    def as_it_is(part):
+        for i in part:
+            light[i] = float(b[i])
+            bare[i] = part
+
+    as_it_is(parts[0])
     # A box in one colour: what it lacks against the paper beside it is the
     # same all along its edge.
     waiting = [p for p in parts[1:] if len(p) >= max(8, w * h // 400)]
@@ -224,7 +247,7 @@ def _light(b, cells, w, h):
         found = False
         for part in list(waiting):
             own = set(part)
-            shares, reach = [], []
+            shares, reach, beside, bared = [], [], [], []
             for i in part:
                 x, y = i % w, i // w
                 for step, room in ((-1, x), (1, w - 1 - x), (-w, y), (w, h - 1 - y)):
@@ -234,24 +257,48 @@ def _light(b, cells, w, h):
                         other = light[i + step * far]
                         if other is not None:
                             reach.append((b[i] / max(1.0, other), far))
+                            if i + step * far in bare:
+                                beside.append(bare[i + step * far])
+                                bared.append(reach[-1])
                             if far <= 3:
                                 shares.append(b[i] / max(1.0, other))
                             break
+            # Where two shadows cross, the light beside this is of two kinds:
+            # what stands in its own light is the better witness.
+            if len(bared) >= max(6, len(reach) // 2):
+                reach = bared
+            else:
+                beside = []
             shade = _same([share for share, _ in reach])
-            if (
-                shade is not None
-                and 0.2 <= shade <= SHADOW
-                and len(part) >= w * h // 20
-                and _dark_words(part, cells, b, w)
-            ):
+
+            def shadow(area):
+                return len(area) >= w * h // 20 and _dark_words(area, cells, b, w)
+
+            if shade is not None and 0.2 <= shade <= SHADOW and shadow(part):
                 hard.append((part, max(far for _, far in reach)))
+                colour = 1.0
+            elif shade is not None and 1 / SHADOW <= shade <= 5 and beside:
+                # The lit side, met from the shadow: past the shadow of an arm
+                # (then all beside it is known for a shadow), or beside a
+                # shadow over most of the page.
+                fresh = [
+                    area
+                    for area in _each(beside)
+                    if not any(area is known for known, _ in hard)
+                ]
+                if fresh and not all(shadow(area) for area in [part] + fresh):
+                    continue
+                hard += [(area, max(far for _, far in reach)) for area in fresh]
                 colour = 1.0
             else:
                 colour = _same(shares)
             if colour is None or not 0.45 <= colour <= 1.5:
                 continue
-            for i in part:
-                light[i] = b[i] / colour
+            if colour == 1.0:
+                as_it_is(part)
+            else:
+                for i in part:
+                    light[i] = b[i] / colour
             waiting.remove(part)
             found = True
     return light, hard
@@ -427,14 +474,12 @@ def even_picture(source, out, dpi=0, plain=None):
         return False
     evened.save(out, "PNG", compress_level=1, **({"dpi": (dpi, dpi)} if dpi else {}))
     if plain:
+        del evened  # room for the picture itself
         with Image.open(source, formats=kinds) as image:
             if image.mode in ("1", "L", "LA") or image.mode.startswith("I"):
                 whole = _gray(image) or image.convert("L")
             else:
-                clear = image.convert("RGBA")
-                whole = Image.alpha_composite(
-                    Image.new("RGBA", clear.size, "white"), clear
-                ).convert("RGB")
+                whole = _on_white(image, "RGB")
         whole.save(plain, "PNG")
     return True
 
