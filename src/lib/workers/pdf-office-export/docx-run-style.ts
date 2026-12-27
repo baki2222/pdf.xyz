@@ -254,12 +254,31 @@ interface LineBox {
 }
 
 /**
+ * Letters one drawing in a font may stand for: Arial has one for the Latin and
+ * the Cyrillic schwa, and Cambria sets the dotless i under two dots for the
+ * Ukrainian yi. The PDF then names the drawing after one letter and says in
+ * `/ActualText` which was meant; poppler reads that, pdf.js does not.
+ */
+const SAME_DRAWING: Readonly<Record<string, string>> = {
+  "\u0131": "i",
+  "\u0456": "i",
+  "\u04d9": "\u0259",
+  "\u04d8": "\u018f",
+};
+
+/**
  * A text as both readers can agree on it: compatibility forms unfolded (a
- * ligature is its letters), and no white space or soft hyphen, which the
- * two place differently.
+ * ligature is its letters), no white space or soft hyphen, which the two place
+ * differently, and no accent, which a font may draw apart from its letter
+ * (Cambria's Cyrillic short i). The word's place on the page tells it from one
+ * that differs by an accent.
  */
 export function normalText(text: string): string {
-  return text.normalize("NFKC").replace(/[\s­]+/gu, "");
+  return text
+    .normalize("NFKD")
+    .replace(/[\s\u00ad\u0300-\u036f]+/gu, "")
+    .replace(/[\u0131\u0456\u04d9\u04d8]/g, (l) => SAME_DRAWING[l]!)
+    .normalize("NFC");
 }
 
 const DRAWN_ALIKE: Readonly<Record<string, string>> = {

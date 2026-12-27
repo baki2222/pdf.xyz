@@ -474,6 +474,39 @@ describe("runStylesOf — the controls", () => {
     expect(normalText(" ﬁne­ tuned ")).toBe("finetuned");
   });
 
+  // What pdf.js reads and what poppler reads of one drawing, both seen in PDFs
+  // Chrome printed (2026-12-27): until then such a word was plain.
+  it.each([
+    ["an accent drawn apart", "Cambria", "\u0438 ", "\u0439"],
+    ["a dotless i under two dots", "Cambria", "\u0131\u0308", "\u0457"],
+    ["the Latin schwa for the Cyrillic one", "Arial", "\u0259", "\u04d9"],
+    ["the capital schwa", "Arial", "\u018f", "\u04d8"],
+  ])("%s: the word keeps its style and typeface", (_, family, drawn, read) => {
+    const around = (letter: string) => `\u0436\u0430${letter}\u043d\u0435`;
+    const got = runStylesOf(
+      page([
+        [around(read), 100, 150],
+        ["\u0430\u0439", 160, 180],
+      ]),
+      scanned([
+        line(100, 100, [
+          [around(drawn), 50, { bold: true, family }],
+          [" \u0430\u0439", 30, { family }],
+        ]),
+      ]),
+    );
+    expect(flat(got.styles)).toEqual([
+      { bold: true, halfPoints: 24, typeface: family },
+      { halfPoints: 24, typeface: family },
+    ]);
+  });
+
+  it("accents apart, letters stay letters: another word is another text", () => {
+    expect(normalText("\u0439")).not.toBe(normalText("\u0435"));
+    expect(normalText("\u0915\u093f")).toBe("\u0915\u093f");
+    expect(normalText("\u304c\uac00")).toBe("\u304c\uac00");
+  });
+
   it("the page's mediaFrame maps the reader's runs into poppler's frame", () => {
     // poppler's frame sits 20 pt lower than the reader's (a crop box inset).
     const p = page([["moved", 72, 110]], 120);
