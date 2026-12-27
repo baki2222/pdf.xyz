@@ -30,6 +30,15 @@ describe("sameDrawing", () => {
     ["\u0456\u0301", "\0\u0301"],
     ["due", "d\0e"],
     ["\u1ec7", "e\0\0"],
+    // An accent of another block, as over a vector or in Church Slavonic.
+    ["v\u20d7", "v\0"],
+    ["\u0434\u2ded\u0487", "\u0434\0\u0487"],
+    // A small capital that the font calls by its small letter.
+    ["\u00c9", "e\0"],
+    ["\u0130", "I\0"],
+    // Javanese: signs stand before, under and round their letter.
+    ["\ua9a5\ua9bf\ua9b6", "\ua9a5\0\ua9b6"],
+    ["\ua98f\ua9bf\ua9ba", "\ua9ba\ua98f\0"],
   ])("%j is what %j looks like", (says, drawn) => {
     expect(sameDrawing(says, drawn)).toBe(true);
   });
@@ -42,6 +51,8 @@ describe("sameDrawing", () => {
     ["\u0438", "\u0439"],
     ["e", "\u00e9"],
     ["\u00e9", "\u00e8"],
+    // The Latin i and the Cyrillic one, that a search would lose.
+    ["i", "\u0456"],
     // A dot is seen.
     ["i", "\u0131"],
     ["\u0131", "i"],
@@ -60,6 +71,16 @@ describe("sameDrawing", () => {
     ["ed", "d\0e"],
     ["e", "e\0e"],
     ["\u0435", "\u0451\0"],
+    ["v", "v\u20d7\0"],
+    ["PAI", "pa\0"],
+    ["i\u0430", "\u0456\0"],
+    ["2x", "\u00b2\0"],
+    ["e", "E\0"],
+    ["I", "i\0"],
+    // Of a script whose signs change places, but not what is drawn.
+    ["\ua98f", "D\0"],
+    ["Paid", "\ua98f\0"],
+    ["\ua98f", "\ua9a5"],
   ])("%j is not what %j looks like", (says, drawn) => {
     expect(sameDrawing(says, drawn)).toBe(false);
   });

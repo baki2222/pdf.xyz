@@ -22,7 +22,7 @@ import {
 } from "./drawn-spaces";
 import { stretchesOf, usable, type Stretch } from "./marked-stretches";
 import { cyrillicSchwas, sameDrawing } from "./same-drawing";
-import { PRIVATE, SHAPED } from "./shaped-text";
+import { PRIVATE, PRIVATE_TEXT, SHAPED } from "./shaped-text";
 import type { TextItemLike } from "./text";
 
 // In this part, not one of its own: what reads a font's glyphs is here already,
@@ -420,6 +420,14 @@ export const speaksFor = (text: string, drawn: string) =>
   !PLAIN.test(drawn) &&
   (JOINED.test(drawn) || JOINED.test(text) || sameDrawing(text, drawn));
 
+/**
+ * Is `name` in a script that joins its letters, and `drawn` in none? An old
+ * Bengali font reads as "ł", beside others that do not. On a page with no
+ * letter of such a script at all, what is drawn is what is seen.
+ */
+export const isOfAnotherScript = (name: string, drawn: string) =>
+  JOINED.test(name) && isPlainText(drawn);
+
 /** What to write for a cluster that is `drawn`, when that is not `drawn`. */
 export function spokenName(text: string | null, drawn: string): string | null {
   if (text === null || !speaksFor(text, drawn)) return null;
@@ -504,6 +512,9 @@ function nameLetters(
   const spaces = drawnSpaces(stretches.flatMap((s) => s.glyphs));
   const lined = withLineEnds(drawn, groups, stretches, spaces);
   const out = lined.map((item) => ({ ...item }));
+  const isShaped = seen.some(
+    (item) => SHAPED.test(strOf(item)) || PRIVATE_TEXT.test(strOf(item)),
+  );
   /** Per stretch: its text by name, when it is a cluster that has one. */
   const names = stretches.map(({ says, glyphs }, s) => {
     // A mark round one cluster and nothing else: the next mark ends it.
@@ -516,7 +527,10 @@ function nameLetters(
     if (nameless !== null) return nameless;
     const shapes = visible.map((i) => lined[i]!.str).join("");
     if (PLAIN.test(shapes) || shapes.includes("\n")) return null;
-    return spokenName(usable(says(glyphs.length)), shapes);
+    const name = spokenName(usable(says(glyphs.length)), shapes);
+    return name !== null && !isShaped && isOfAnotherScript(name, shapes)
+      ? null
+      : name;
   });
   /** Per stretch: its name only looks like what its letters say. */
   const looks = names.map(

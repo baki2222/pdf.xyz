@@ -691,10 +691,22 @@ describe("a letter whose accent is apart, or that looks like another", () => {
     expect(await slide(`(A) Tj ${says("\u1ebf")} (gq) Tj EMC (B) Tj`)).toBe(
       "A\u1ebfB",
     );
-    // CONTROL: a name that is not what is drawn.
-    expect(await slide(`${says("\u043d\u043d")} (rag) Tj EMC`)).toBe(
-      "\u0440\u0430\u00ea",
-    );
+    // CONTROLS: a name that is not what is drawn, and one of another script.
+    for (const name of ["\u043d\u043d", "\u09ae"])
+      expect(await slide(`${says(name)} (rag) Tj EMC`)).toBe(
+        "\u0440\u0430\u00ea",
+      );
+  });
+
+  it("a cell that begins where its accent ends is another word", async () => {
+    // The accent stands on the letter, whose end is 11.1 (0.56 em) from its start.
+    const word = `1 0 0 1 20 50 Tm ${says("\u0439")} (y) Tj 1 0 0 1 28 50 Tm (z) Tj EMC`;
+    const of = (x: number, between: string) =>
+      slide(`${word} ${between} 1 0 0 1 ${x} 50 Tm (B) Tj`);
+    expect(await of(38, "ET BT /F 20 Tf")).toBe("\u0439 B");
+    // CONTROLS: the same place in one text, and a cell that touches the letter.
+    expect(await of(38, "")).toBe("\u0439B");
+    expect(await of(32, "ET BT /F 20 Tf")).toBe("\u0439B");
   });
 
   it("a Cyrillic schwa needs no name in a Cyrillic word", async () => {

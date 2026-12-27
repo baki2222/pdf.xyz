@@ -82,6 +82,11 @@ describe("PDF to Text", () => {
       "A\u1ebfB",
     ],
     [
+      "an arrow over a letter, whose shape has no letter",
+      `${says("\u03bf\u20d7")} (vz) Tj EMC (A) Tj`,
+      "\u03bf\u20d7A",
+    ],
+    [
       "a Romanian letter that is called by its old name",
       `${says("\u021b")} (t) Tj EMC (A) Tj`,
       "\u021bA",
@@ -170,6 +175,12 @@ describe("Find in Redact PDF and the PDF Viewer", () => {
     // Names that are not what is drawn are not believed.
     [`${says("\u043d\u043d\u043d")} (rab) Tj EMC`, "\u0440\u0430\u0431", []],
     [`${says("\u00ea")} (gq) Tj EMC`, "\u00ea\u0301", ["\u1ebf"]],
+    // Nor of a script that the page has none of: Bengali and Hebrew.
+    ...["\u09ae", "\u05d0"].map((name): [string, string, string[]] => [
+      `${says(name)} (rab) Tj EMC ( gq) Tj`,
+      "\u0440\u0430\u0431",
+      [],
+    ]),
   ];
   it.each(told)(
     "a name never hides what is seen: %s",

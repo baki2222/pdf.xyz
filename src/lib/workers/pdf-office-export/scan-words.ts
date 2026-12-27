@@ -32,7 +32,12 @@ import {
 } from "@/lib/pdf/drawn-spaces";
 import { analyzePage } from "@/lib/pdf/editor/page-content";
 import { stretchesOf, usable, type Stretch } from "@/lib/pdf/marked-stretches";
-import { indicName, PAGE_BUDGET, spokenName } from "@/lib/pdf/named-letters";
+import {
+  indicName,
+  isOfAnotherScript,
+  PAGE_BUDGET,
+  spokenName,
+} from "@/lib/pdf/named-letters";
 import { cyrillicSchwas } from "@/lib/pdf/same-drawing";
 import { plainLetters } from "../pdf-text/reading-letters";
 import type { NodePdfjs } from "./pdfjs-node";
@@ -231,13 +236,30 @@ function writeName(own: readonly Both[], name: string): void {
   if (name.startsWith(" ")) own[0]!.word.spaced = true;
 }
 
-/** The names of clusters whose accent is apart, or that look like another. */
+/** Between two text objects more than this is two cells of a table: ems. */
+const CELLS = 0.12;
+
+/**
+ * The names of clusters whose accent is apart, or that look like another. An
+ * accent has a width of its own, which goes far over the letter it stands on:
+ * the next cell of a narrow table is measured from the end of that letter.
+ */
 function apartNames(both: readonly Both[][], stretches: readonly Stretch[]) {
+  const { onLine } = drawnSpaces([]);
+  const isSpaced = (letter: Both, next: Both | undefined) => {
+    if (!next?.word.begins) return false;
+    const [end, start] = [onLine(letter.g), onLine(next.g)];
+    return level(end, start) && start.from - end.to > CELLS * start.em;
+  };
   both.forEach((own, s) => {
     const letters = own.map(({ letter }) => letter).join("");
     if (!APART.test(letters)) return;
     const name = nameOf(stretches[s]!, stretches[s + 1], letters);
-    if (name !== null) writeName(own, name);
+    if (name === null || isOfAnotherScript(name, letters)) return;
+    writeName(own, name);
+    const next = both.slice(s + 1, s + 4).find((glyphs) => glyphs.length > 0);
+    if (own.length > 1 && isSpaced(own[0]!, next?.[0]))
+      next![0]!.word.spaced = true;
   });
 }
 
@@ -326,10 +348,10 @@ export async function scanWords(
   const read = matched(OPS, ol, stretches);
   if (!read) return plain();
   if (!isIndic) {
-    // Of the words of an Indian page only what is said of a glyph is wanted.
-    for (const { word } of read.both.flat()) delete word.begins;
     if (isLeftward) leftwardNames(read.both, stretches);
     if (isApart) apartNames(read.both, stretches);
+    // Of the words of an Indian page only what is said of a glyph is wanted.
+    for (const { word } of read.both.flat()) delete word.begins;
     const said = read.both
       .flat()
       .some(({ word }) => word.text !== undefined || word.skip);
