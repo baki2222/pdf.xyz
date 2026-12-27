@@ -243,8 +243,11 @@ describe("PDF to TIFF: each control reaches the file", () => {
       () => expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull(),
       { timeout: WAIT_MS },
     );
-    expect(document.activeElement).toBe(
-      screen.getByRole("button", { name: /^Convert 3 pages$/ }),
+    // The focus moves in an effect, after the button has gone.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: /^Convert 3 pages$/ }),
+      ),
     );
     await screen.findByText(
       "Converting was stopped before the first page was finished.",
