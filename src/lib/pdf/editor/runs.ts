@@ -5,6 +5,7 @@ import type {
   RetypedParagraph,
   TextEditObject,
 } from "./model";
+import { oneSpelling } from "../same-drawing";
 import { needsUnicodeFace } from "./text";
 
 /**
@@ -205,17 +206,22 @@ export interface FindMatch {
   end: number;
 }
 
-/** Every occurrence of `query` in `texts` (run key → current text). */
+/**
+ * Every occurrence of `query` in `texts` (run key → current text), also where
+ * it is written with letters that look the same.
+ */
 export function findMatches(
   runs: readonly { key: string; page: number; text: string }[],
   query: string,
   matchCase: boolean,
 ): FindMatch[] {
   if (query.length === 0) return [];
-  const q = matchCase ? query : query.toLocaleLowerCase();
+  const read = (text: string) =>
+    oneSpelling(matchCase ? text : text.toLocaleLowerCase());
+  const q = read(query);
   const out: FindMatch[] = [];
   for (const r of runs) {
-    const hay = matchCase ? r.text : r.text.toLocaleLowerCase();
+    const hay = read(r.text);
     let from = 0;
     for (;;) {
       const at = hay.indexOf(q, from);

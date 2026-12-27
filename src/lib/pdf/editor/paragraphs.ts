@@ -2,6 +2,7 @@ import type { PDFPage } from "pdf-lib";
 import type { PdfLibModule } from "../pdf-lib";
 import { observedCodes, writableCodes } from "./content-edit";
 import { UNNAMED } from "../misread";
+import { cyrillicSchwas, oneSpelling } from "../same-drawing";
 import { contentToViewer, type ExportFrame } from "./geometry";
 import {
   allGlyphs,
@@ -353,6 +354,10 @@ function lineOf<R extends NamedRun>(page: PageReading, run: R): Line<R> | null {
     const wide = (font?.width(code) ?? 0) * fs * th * Math.hypot(at[0], at[1]);
     return { g, text: plain(unicode), from, to: from + wide };
   });
+  // The Cyrillic letters that the file has as Latin ones, as the line shows.
+  const spelled = cyrillicSchwas(letters.map((l) => l.text).join(""));
+  let at = 0;
+  for (const l of letters) l.text = spelled.slice(at, (at += l.text.length));
   const counts = new Map<string, number>();
   for (const { g, text } of letters)
     if (!BLANK.test(text)) {
@@ -420,7 +425,9 @@ function readWords(line: Line<NamedRun>): void {
   }
   // Only the plain space is where a line may break.
   line.text = text.replace(/[^\S\u00a0]/gu, " ").trim();
-  const squeezed = (s: string) => s.normalize("NFKC").replace(/\s+/g, "");
+  // A run may have only a part of a word, so not know whose schwa it has.
+  const squeezed = (s: string) =>
+    oneSpelling(s.normalize("NFKC").replace(/\s+/g, ""));
   if (
     line.letters.some(
       ({ text }) => text === "" || UNNAMED.test(text) || /\p{Cf}/u.test(text),

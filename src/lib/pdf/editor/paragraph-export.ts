@@ -2,8 +2,8 @@ import type { PDFDocument, PDFFont, PDFPage } from "pdf-lib";
 import { PdfEngineError } from "../engine";
 import type { PdfLibModule } from "../pdf-lib";
 import type { embedDrawingFont } from "../unicode-font";
-import { fillOps, opacityOps } from "./content-edit";
-import { hexString, num } from "./content-stream";
+import { fillOps, opacityOps, ownText } from "./content-edit";
+import { num } from "./content-stream";
 import {
   apply,
   invert,
@@ -256,18 +256,11 @@ function operators(
 function ownLetters(p: Paragraph, text: string): string {
   const { show } = p.lead;
   const em = show.fs * show.th * p.scale;
-  const parts: (string | number)[] = [];
-  let bytes: number[] = [];
-  let before = "";
-  for (const ch of text) {
-    const by = before ? (p.pairs.get(before + ch) ?? p.spacing) - p.spacing : 0;
-    if (Math.abs(by / em) > 0.0005) {
-      parts.push(hexString(bytes), num((-by / em) * 1000));
-      bytes = [];
-    }
-    bytes.push(...p.font.codeBytes(p.codes.get(ch)!));
-    before = ch;
-  }
-  parts.push(hexString(bytes));
-  return parts.length === 1 ? `${parts[0]} Tj` : `[${parts.join(" ")}] TJ`;
+  const letters = [...text];
+  return ownText(p.font, p.codes, text, (i) => {
+    if (i === 0) return null;
+    const by =
+      (p.pairs.get(letters[i - 1]! + letters[i]!) ?? p.spacing) - p.spacing;
+    return Math.abs(by / em) > 0.0005 ? num((-by / em) * 1000) : null;
+  });
 }
