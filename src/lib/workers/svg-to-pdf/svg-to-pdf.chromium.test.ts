@@ -31,6 +31,7 @@ import {
 import { resolveNativeHtmlRenderConfig } from "../html-render/native-config";
 import { findChromium } from "../html-render/test-chromium";
 import { provesSvgToPdf } from "./capability";
+import { layOut } from "./layout";
 import { runSvgToPdf, type SvgToPdfRun } from "./engine";
 import { manyCopies, runDrawingImageProof, slowDrawing } from "./image-proof";
 import { nativeSvgToPdfDeps } from "./native";
@@ -242,6 +243,29 @@ describe.skipIf(!BIN)(
         }),
       );
       expect(again.meta.drawings[0]!.fonts).toBeUndefined();
+    });
+
+    it("writes out no more of a repeating gradient than a small file may grow", async () => {
+      const gradients = (count: number, round: number) =>
+        svg(
+          Array.from(
+            { length: count },
+            (_, i) =>
+              `<linearGradient id="g${i}" gradientUnits="userSpaceOnUse" x1="0" x2="${round}" spreadMethod="repeat"><stop/><stop offset="1" stop-color="#fff"/></linearGradient><path d="M0 0h200v9z" fill="url(#g${i})"/>`,
+          ).join(""),
+        );
+      const stops = async (drawing: string) => {
+        const printer = deps().printer!;
+        const [run] = await printer.print([drawing], (width, height) =>
+          layOut(width, height, DEFAULT_SVG_TO_PDF_OPTIONS),
+        );
+        if (!run?.ok) throw new Error("not printed");
+        return (run.drawing.inspection.text ?? "").split("<stop").length - 1;
+      };
+      // The control: 20 rounds of two stops, with the ends of each.
+      expect(await stops(gradients(1, 10))).toBe(80);
+      expect(await stops(gradients(300, 0.2))).toBeLessThan(51_000);
+      expect(await stops(gradients(1, 0.001))).toBe(2);
     });
 
     it("asks for the fonts it draws, and not for those of a layer that is off", async () => {

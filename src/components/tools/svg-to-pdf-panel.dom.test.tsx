@@ -234,6 +234,36 @@ describe("SVG to PDF through its panel", TEST, () => {
     ]);
   });
 
+  // Found 2026-12-28: pressing Remove on the keyboard sent it to the top of
+  // the page, and a moved drawing said nothing.
+  it("the keyboard keeps its place in the list, and hears where a drawing went", async () => {
+    stubNetwork();
+    open();
+    await add(svgFile("a.svg"), svgFile("b.svg"), svgFile("c.svg"));
+    const pressed = (name: string) => {
+      const button = screen.getByRole("button", { name });
+      button.focus();
+      fireEvent.click(button);
+    };
+    pressed("Move a.svg down");
+    expect(screen.getByText("a.svg is now page 2 of 3.")).toHaveAttribute(
+      "role",
+      "status",
+    );
+    expect(
+      screen.getByRole("button", { name: "Move a.svg down" }),
+    ).toHaveFocus();
+    pressed("Remove a.svg");
+    expect(screen.queryByText(/is now page/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Remove c.svg" })).toHaveFocus();
+    pressed("Remove c.svg");
+    expect(screen.getByRole("button", { name: "Remove b.svg" })).toHaveFocus();
+    pressed("Remove b.svg");
+    expect(
+      screen.getByRole("button", { name: "Convert to PDF" }),
+    ).toHaveFocus();
+  });
+
   it("the page, the direction and the size reach the job", async () => {
     const sent = stubNetwork();
     open();

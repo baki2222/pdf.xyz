@@ -414,6 +414,10 @@ export const INSPECT = `function (text) {
     const all = GRADIENTS.map(whole);
     const again = new Map(all.filter((a) => /^(reflect|repeat)$/.test(a.spread) && a.stops.length > 1).map((a) => [a.g, { ...a, boxes: [] }]));
     if (again.size === 0) return false;
+    // Written out, a small file may not become a large one: past this many
+    // stops the rest stays as it is.
+    let room = 50_000 - all.reduce((n, a) => n + (a.linked ? a.stops.length : 0), 0);
+    if (room < 0) return false;
 
     // Where each is seen: the corners of what it paints.
     host.style.cssText = "position:absolute;left:0;top:0;visibility:hidden;font-family:serif";
@@ -423,12 +427,10 @@ export const INSPECT = `function (text) {
         const id = /^url\\(["']?#([^"')]+)["']?\\)/.exec(paint);
         const user = id && again.get(byId.get(id[1]));
         if (!user) continue;
-        let box = { x: 0, y: 0, width: 0, height: 0 };
-        try {
-          box = (el.closest("text") || el).getBBox();
-        } catch {}
+        // Chromium knows it for a shape that is not shown too, which may be copied.
+        const box = (el.closest("text") || el).getBBox();
         const edge = style.stroke === "none" ? 0 : 2 * (parseFloat(style.strokeWidth) || 0);
-        user.boxes.push(box.width > 0 || box.height > 0 ? { x: box.x, y: box.y, w: box.width, h: box.height, edge } : null);
+        user.boxes.push({ x: box.x, y: box.y, w: box.width, h: box.height, edge });
       }
     }
     for (const a of all)
@@ -475,21 +477,17 @@ export const INSPECT = `function (text) {
         last = Math.max(last, Math.ceil(t - 1e-4));
       };
       for (const box of boxes) {
-        if (!box && !inBox) {
-          // Copied from where it has no place of its own.
-          first = linear ? Math.min(first, -32) : first;
-          last = Math.max(last, 32);
-          continue;
-        }
-        const over = (side) => (box ? (side > 0 ? box.edge / side : 0) : 0.5);
+        const over = (side) => (side > 0 ? box.edge / side : 0);
         const [x0, y0, x1, y1] = inBox
-          ? [-over(box?.w), -over(box?.h), 1 + over(box?.w), 1 + over(box?.h)]
+          ? [-over(box.w), -over(box.h), 1 + over(box.w), 1 + over(box.h)]
           : [box.x - box.edge, box.y - box.edge, box.x + box.w + box.edge, box.y + box.h + box.edge];
         for (const x of [x0, x1]) for (const y of [y0, y1]) see(x, y);
       }
       const rounds = last - first;
       const stops = [...g.children].filter((x) => x.localName === "stop");
-      if (!(rounds * (stops.length + 2) <= 8000)) continue;
+      const written = rounds * (stops.length + 2);
+      if (!(written <= Math.min(8_000, room))) continue;
+      room -= written;
       let least = 0;
       const places = stops.map((x) => {
         const said = x.getAttribute("offset") || "0";

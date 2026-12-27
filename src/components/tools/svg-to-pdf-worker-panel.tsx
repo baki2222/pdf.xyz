@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -116,6 +116,9 @@ function SvgToPdfRunArea({
   const { available } = useWorkerPanel();
   const [picked, setPicked] = useState<readonly Picked[]>([]);
   const [leftOut, setLeftOut] = useState<string[]>([]);
+  const [moved, setMoved] = useState("");
+  const root = useRef<HTMLDivElement>(null);
+  const nextFocus = useRef<number | null>(null);
   const [options, setOptions] = useState<SvgToPdfOptions>(
     DEFAULT_SVG_TO_PDF_OPTIONS,
   );
@@ -131,8 +134,32 @@ function SvgToPdfRunArea({
     if (busy) return;
     setOutcome(null);
     setLeftOut([]);
+    setMoved("");
     setPicked(list);
   };
+  const move = (from: number, to: number) => {
+    if (busy || !picked[to]) return;
+    change(reorder(picked, from, to));
+    setMoved(
+      `${picked[from]!.file.name} is now page ${to + 1} of ${picked.length}.`,
+    );
+  };
+  // The pressed Remove goes with its row, and the browser would send the
+  // keyboard to the top of the page: it goes to the next row, or to Run.
+  const remove = (id: number, at: number) => {
+    if (busy) return;
+    nextFocus.current = Math.min(at, picked.length - 2);
+    change(picked.filter((p) => p.id !== id));
+  };
+  useEffect(() => {
+    const at = nextFocus.current;
+    nextFocus.current = null;
+    if (at === null) return;
+    const area = root.current?.querySelectorAll<HTMLElement>(
+      at < 0 ? "[data-run-trigger]" : "[data-remove]",
+    );
+    area?.[Math.max(at, 0)]?.focus();
+  }, [picked]);
   const add = (files: readonly File[]) => {
     if (busy) return;
     const all = [
@@ -168,7 +195,7 @@ function SvgToPdfRunArea({
     outcome?.ok === true ? outcome.job?.results?.drawings : undefined;
   const ready = pdfReadySentence(found);
   return (
-    <div className="flex flex-col gap-4">
+    <div ref={root} className="flex flex-col gap-4">
       {staged}
       <Dropzone
         pageTarget
@@ -187,6 +214,9 @@ function SvgToPdfRunArea({
           {leftOut.length > 5 ? ` and ${leftOut.length - 5} more` : ""}.
         </p>
       )}
+      <p role="status" className="sr-only">
+        {moved}
+      </p>
       {some && (
         <ol aria-label="Pages, in order" className="flex flex-col gap-2">
           {picked.map(({ id, file }, i) => (
@@ -208,7 +238,7 @@ function SvgToPdfRunArea({
                     className={ICON_BUTTON}
                     aria-label={`Move ${file.name} up`}
                     aria-disabled={i === 0 || busy || undefined}
-                    onClick={() => i > 0 && change(reorder(picked, i, i - 1))}
+                    onClick={() => move(i, i - 1)}
                   >
                     <ArrowUp className="size-4" aria-hidden />
                   </button>
@@ -217,9 +247,7 @@ function SvgToPdfRunArea({
                     className={ICON_BUTTON}
                     aria-label={`Move ${file.name} down`}
                     aria-disabled={i === picked.length - 1 || busy || undefined}
-                    onClick={() =>
-                      i < picked.length - 1 && change(reorder(picked, i, i + 1))
-                    }
+                    onClick={() => move(i, i + 1)}
                   >
                     <ArrowDown className="size-4" aria-hidden />
                   </button>
@@ -228,9 +256,10 @@ function SvgToPdfRunArea({
               <button
                 type="button"
                 className={ICON_BUTTON}
+                data-remove
                 aria-label={`Remove ${file.name}`}
                 aria-disabled={busy || undefined}
-                onClick={() => change(picked.filter((p) => p.id !== id))}
+                onClick={() => remove(id, i)}
               >
                 <X className="size-4" aria-hidden />
               </button>
