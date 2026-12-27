@@ -171,26 +171,40 @@ function layerPage(doc: PDFDocument): string | null {
 </g>`);
 }
 
-/** Three words of `outlinesPdf`, each painting of one on its own. */
+/** The words of `outlinesPdf`, each painting of one on its own. */
 function outlinesPage(letters: SvgLetters): string {
-  const paintings = [
-    ["Edge", 60, "#ffff00", 0],
-    ["Edge", 60, "#ff0000", 0.075],
-    ["Line", 110, "#0000ff", 0.025],
-    ["Full", 160, "#00ff00", 0],
-  ] as const;
+  const paint = (
+    word: string,
+    left: number,
+    y: number,
+    colour: string,
+    line: number,
+    [wide, high]: readonly [number, number] = [40, 40],
+    zoom = 1,
+  ) => {
+    const xs = [...word].map((_, n) => left + 24 * n);
+    const size = Math.sqrt(wide * high);
+    const [sx, sy] = [(zoom * wide) / size, (zoom * high) / size];
+    return letters === "text"
+      ? `<text fill="${colour}" xml:space="preserve" transform="matrix(${sx} 0 -0 ${sy} 0 200)" font-size="${size / zoom}" font-family="Helvetica"><tspan y="${(y - 200) / sy}" x="${xs.map((x) => x / sx).join(" ")}">${word}</tspan></text>`
+      : xs
+          .map(
+            (x) =>
+              `<use data-text="x" xlink:href="#font_1_1" transform="matrix(${wide},0,0,-${high},${x},${y})" ${line ? `stroke-width="${line / size}" stroke-linecap="butt" stroke-linejoin="miter" fill="none" stroke="${colour}"` : `fill="${colour}"`}/>`,
+          )
+          .join("\n");
+  };
   return frame(
-    paintings
-      .flatMap(([word, y, colour, line]) => {
-        const xs = [...word].map((_, n) => 20 + 24 * n);
-        return letters === "text"
-          ? `<text fill="${colour}" xml:space="preserve" transform="matrix(1 0 -0 1 0 200)" font-size="40" font-family="Helvetica"><tspan y="${y - 200}" x="${xs.join(" ")}">${word}</tspan></text>`
-          : xs.map(
-              (x) =>
-                `<use data-text="x" xlink:href="#font_1_1" transform="matrix(40,0,0,-40,${x},${y})" ${line ? `stroke-width="${line}" stroke-linecap="butt" stroke-linejoin="miter" fill="none" stroke="${colour}"` : `fill="${colour}"`}/>`,
-            );
-      })
-      .join("\n"),
+    [
+      `<defs><mask id="mask_9">${paint("Cut", 120, 60, "#ffffff", 0)}</mask></defs><g mask="url(#mask_9)"><path d="M100 0H200V100H100Z" fill="#00ffff"/></g>`,
+      paint("Cut", 120, 60, "#000000", 1),
+      paint("Slim", 120, 110, "#00ffff", 2, [20, 40]),
+      paint("Twin", 120, 160, "#ff00ff", 2, [20, 20], 2),
+      paint("Edge", 20, 60, "#ffff00", 0),
+      paint("Edge", 20, 60, "#ff0000", 3),
+      paint("Line", 20, 110, "#0000ff", 1),
+      paint("Full", 20, 160, "#00ff00", 0),
+    ].join("\n"),
   ).replace(
     "\n",
     '\n<defs>\n<path id="font_1_1" d="M.1 0V.7H.2V0Z"/>\n</defs>\n',
