@@ -57,7 +57,16 @@ import {
   IMAGE_QUALITY_LEVELS,
   imageQualityNotApplied,
 } from "@/lib/pdf/compress-image-quality";
-import type { NativeCompressor } from "@/lib/workers/compression/engine";
+import {
+  compressPictureLostMessage,
+  losslessRepack,
+  type NativeCompressor,
+} from "@/lib/workers/compression/engine";
+import { PictureLostError } from "@/lib/workers/page-pictures/lost-error";
+import {
+  PICTURES_KEPT_NOTE,
+  PICTURES_KEPT_UNCHANGED,
+} from "@/lib/pdf/pictures-kept-copy";
 import { createLocalDevAdapter } from "@/lib/workers/local-dev";
 import type { WorkerStatus } from "@/lib/workers/status";
 import { DevWorkerStore } from "@/lib/workers/store";
@@ -1469,6 +1478,109 @@ describe(
         return { ...job, results: { ...results, compression } };
       });
       expect(screen.getByText(imageQualityNotApplied("low"))).toBeVisible();
+    });
+  },
+);
+
+describe(
+  "Compress: a picture the engine left out (2026-12-27)",
+  { timeout: 30_000 },
+  () => {
+    // Through the REAL local-dev adapter: the engine takes the lossless file,
+    // the processor writes the record, and the panel reads it. Only the
+    // Ghostscript step is played, by what it throws for a lost picture.
+    const lost: NativeCompressor = async () => {
+      throw new PictureLostError(1);
+    };
+    async function run(files: File[], button: RegExp, gray = false) {
+      answerWithLocalWorker(lost);
+      const { container } = render(withRouter(<CompressRunner />));
+      await drop(container, files);
+      if (files.length > 1)
+        fireEvent.click(
+          await screen.findByRole(
+            "radio",
+            { name: /compress images on our server/i },
+            { timeout: 10_000 },
+          ),
+        );
+      const start = await screen.findByRole(
+        "button",
+        { name: button },
+        { timeout: 10_000 },
+      );
+      if (gray)
+        fireEvent.click(screen.getByRole("checkbox", { name: /grayscale/i }));
+      fireEvent.click(start);
+    }
+    const loose = () =>
+      colourImagePdf({ components: 3, size: 8, pad: 200_000 });
+    /** One that another repack makes no smaller. */
+    const packed = async () => {
+      let file = await losslessRepack(await loose());
+      for (;;) {
+        const next = await losslessRepack(file);
+        if (next.length >= file.length) return file;
+        file = next;
+      }
+    };
+
+    it("the lossless file is offered, and the panel says why it is not smaller still", async () => {
+      await run(
+        [asFile(await loose(), "scan.pdf")],
+        /compress images on our server/i,
+      );
+      expect(
+        await screen.findByRole(
+          "button",
+          { name: /download compressed pdf/i },
+          { timeout: 10_000 },
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByText(PICTURES_KEPT_NOTE)).toBeVisible();
+    });
+
+    it("Grayscale is refused with the page, and nothing to download", async () => {
+      await run(
+        [asFile(await loose(), "scan.pdf")],
+        /compress images on our server/i,
+        true,
+      );
+      expect(
+        await screen.findByText(
+          compressPictureLostMessage(1, true),
+          { exact: false },
+          { timeout: 10_000 },
+        ),
+      ).toBeVisible();
+      expect(
+        screen.queryByRole("button", { name: /download compressed pdf/i }),
+      ).toBeNull();
+    });
+
+    it("each row of a batch says it too, also where nothing got smaller", async () => {
+      const tight = await packed();
+      await run(
+        [asFile(await loose(), "loose.pdf"), asFile(tight, "tight.pdf")],
+        /compress 2 pdfs on our server/i,
+      );
+      await screen.findByText(/batch complete/i, {}, { timeout: 10_000 });
+      const rows = screen.getByRole("list", { name: /files in this batch/i });
+      const row = (name: string) => within(rows).getByText(name).closest("li")!;
+      expect(row("loose.pdf")).toHaveTextContent(PICTURES_KEPT_NOTE);
+      expect(row("tight.pdf")).toHaveTextContent(PICTURES_KEPT_UNCHANGED);
+    });
+
+    it("a file that cannot get smaller comes back, and is not called already efficient", async () => {
+      const tight = await packed();
+      await run([asFile(tight, "tight.pdf")], /compress images on our server/i);
+      const note = await screen.findByText(
+        PICTURES_KEPT_UNCHANGED,
+        { exact: false },
+        { timeout: 10_000 },
+      );
+      expect(note).toBeVisible();
+      expect(screen.queryByText(/already efficient/i)).toBeNull();
     });
   },
 );

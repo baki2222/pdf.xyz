@@ -15,6 +15,8 @@ import {
   type PdfAStandard,
 } from "./levels";
 import { rethrowIfAttemptAbort, signalOption } from "../attempt-abort";
+import { PICTURE_LOST_ADVICE } from "@/lib/pdf/pictures-kept-copy";
+import { PictureLostError } from "../page-pictures/lost-error";
 import {
   ReaderCrashedError,
   ReadStoppedError,
@@ -152,6 +154,8 @@ export type PdfArchiveRun =
   /** Cut off, or no page Ghostscript could read. Its message names Repair PDF. */
   | { ok: false; kind: "damaged"; message: string }
   | { ok: false; kind: "password_required"; message: string }
+  /** The copy lacked a picture that the upload shows (`../page-pictures`). */
+  | { ok: false; kind: "picture_lost"; page: number; message: string }
   /** A read of the file passed its time or memory limit: it would again. */
   | { ok: false; kind: ReadStoppedAt; message: string }
   | { ok: false; kind: "too_large"; limitBytes: number; message: string }
@@ -251,11 +255,22 @@ export const PDFA_STOPPED: Record<ReadStoppedAt, string> = {
     "This PDF needed more memory than our server gives one file, so it was not converted, and trying again would need just as much. Split it into smaller PDFs with Split PDF, then convert each part.",
 };
 
+/** What a visitor is told of a PDF/A copy without one of its pictures. */
+export const pdfaPictureLostMessage = (page: number) =>
+  `The PDF/A copy came out without a picture that your PDF shows on page ${page}, so it was not returned. ${PICTURE_LOST_ADVICE}`;
+
 /** Map what the runner threw to a run. An untyped throw is NOT assumed transient. */
 function runFailure(error: unknown): PdfArchiveRun {
   if (error instanceof ReadStoppedError)
     return { ok: false, kind: error.at, message: PDFA_STOPPED[error.at] };
   if (error instanceof ReaderCrashedError) return failed("transient");
+  if (error instanceof PictureLostError)
+    return {
+      ok: false,
+      kind: "picture_lost",
+      page: error.page,
+      message: pdfaPictureLostMessage(error.page),
+    };
   if (!(error instanceof GhostscriptRunError)) return failed("engine_exit");
   switch (error.reason) {
     case "password_required":
