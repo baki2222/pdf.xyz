@@ -48,6 +48,8 @@ export const readsFromLeft = (text: string) =>
 
 /** Marks that are never drawn: the reader's own signs of direction, and NUL. */
 const HIDDEN = /[\u0000\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]/g;
+/** `text` without them, its letters as they are. */
+export const withoutHiddenMarks = (text: string) => text.replace(HIDDEN, "");
 /** The shapes a letter takes in a word, which old fonts have a code for. */
 const SHAPES = /[\ufb1d-\ufd3d\ufd50-\ufdf9\ufe70-\ufefc]/g;
 

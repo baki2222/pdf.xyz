@@ -1,5 +1,6 @@
 import JSZip from "jszip";
 import {
+  rightToLeftBookView,
   SheetStyles,
   STYLES_CONTENT_TYPE_OVERRIDE,
   stylesRelationship,
@@ -28,6 +29,8 @@ export interface WorkbookSheet {
   rows: readonly (readonly (string | ReadCell)[])[];
   /** Widen a column for its text too, not only for its numbers. */
   fitText?: boolean;
+  /** Its first column is at the right. */
+  rightToLeft?: boolean;
 }
 
 /** Build a single XLSX workbook, one worksheet per entry of `sheets`. */
@@ -69,7 +72,7 @@ export async function buildWorkbook(
   );
   zip.file(
     "xl/workbook.xml",
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheetsIn
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${rightToLeftBookView(sheetsIn)}<sheets>${sheetsIn
       .map(
         (sheet, i) =>
           `<sheet name="${xmlEscape(sheet.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`,

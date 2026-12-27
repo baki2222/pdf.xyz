@@ -1,4 +1,5 @@
 import { CELL_GAP_EMS, isListItem, LONG_CELL_WORDS } from "../pdf-text/flow";
+import { headingPairs } from "../pdf-text/heading-columns";
 import { fitsAsCell as fitsAsCellIn } from "../pdf-text/table-grid";
 
 /**
@@ -28,12 +29,19 @@ export interface PdfLayoutPage {
   width: number;
   height: number;
   items: PositionedTextItem[];
+  /**
+   * The page reads from the right and its items are mirrored, so that its
+   * first column, the rightmost, is the leftmost (`../pdf-text/reading-tables`).
+   */
+  rightToLeft?: boolean;
 }
 
 /** A detected table: its source page and its cells as ordered rows × columns. */
 export interface DetectedTable {
   pageNumber: number;
   rows: string[][];
+  /** Its first column is the rightmost one on the page. */
+  rightToLeft?: true;
 }
 
 // ---------------------------------------------------------------------------
@@ -192,6 +200,21 @@ function phrasesOf(row: WordRow, neighbours: readonly WordRow[]): Phrase[] {
   return phrases;
 }
 
+/** {@link phrasesOf} for the rows of a page, top to bottom. */
+export function phrasesOfRows(
+  rows: readonly (readonly PositionedTextItem[])[],
+): Phrase[][] {
+  const wordRows = rows.map((items) => wordRowOf([...items], 0));
+  return wordRows.map((row, r) =>
+    phrasesOf(
+      row,
+      [wordRows[r - 1], wordRows[r + 1]].filter(
+        (w): w is WordRow => w !== undefined,
+      ),
+    ),
+  );
+}
+
 /**
  * The columns of a run of table rows, as x-spans between GUTTERS: x-ranges no
  * row's phrase covers. Columns come from whitespace, never from left edges, so
@@ -346,6 +369,18 @@ function joinComplementaryColumns(cells: Phrase[][][]): Phrase[][][] {
     } else c += 1;
   }
   return out;
+}
+
+/** The same for a page that reads from the right ({@link headingPairs}). */
+function joinHeadings(cells: Phrase[][][]): Phrase[][][] {
+  const to = headingPairs(cells.map((row) => row.map((c) => c.length > 0)));
+  const count = (to.at(-1) ?? -1) + 1;
+  if (count === to.length) return cells;
+  return cells.map((row) => {
+    const out: Phrase[][] = Array.from({ length: count }, () => []);
+    row.forEach((phrases, c) => out[to[c]!]!.push(...phrases));
+    return out;
+  });
 }
 
 /** A candidate region: its rows top to bottom, and the columns they define. */
@@ -520,10 +555,13 @@ function isTableGrid(
  * one-line note directly under a table can be taken as its last row.
  */
 export function detectTablesOnPage(page: PdfLayoutPage): DetectedTable[] {
-  return detectTableRegionsOnPage(page).map(({ pageNumber, rows }) => ({
-    pageNumber,
-    rows,
-  }));
+  return detectTableRegionsOnPage(page).map(
+    ({ pageNumber, rows, rightToLeft }) => ({
+      pageNumber,
+      rows,
+      ...(rightToLeft ? { rightToLeft } : {}),
+    }),
+  );
 }
 
 /**
@@ -639,7 +677,9 @@ export function placeTablesOnPage(page: PdfLayoutPage): PageTables {
         cells[columnFor(region.columns, phrase)]!.push(phrase);
       return cells;
     });
-    const joined = joinComplementaryColumns(placed);
+    const joined = page.rightToLeft
+      ? joinHeadings(placed)
+      : joinComplementaryColumns(placed);
     const grid = joined.map((cells) =>
       cells.map((phrases) => phrases.map((p) => p.text).join(" ")),
     );
@@ -647,6 +687,7 @@ export function placeTablesOnPage(page: PdfLayoutPage): PageTables {
       tables.push({
         pageNumber,
         rows: grid,
+        ...(page.rightToLeft ? { rightToLeft: true as const } : {}),
         top: region.rows[0]!.y,
         bottom: region.rows[region.rows.length - 1]!.y,
         columns: joined[0]!.map((_, c) => {

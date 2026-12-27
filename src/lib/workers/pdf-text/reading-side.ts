@@ -83,7 +83,7 @@ const NON_JOINER = "\u200c";
 const HAS_MARK = /\p{M}/u;
 
 /** Text written up or down the page: it stays as poppler gives it. */
-function isSideways({ lines }: FlowBlock): boolean {
+export function isSideways({ lines }: FlowBlock): boolean {
   return lines.some((line) => {
     const { words } = line;
     const height = heightOf(line);
@@ -412,6 +412,18 @@ function mirrored(block: FlowBlock, mirror: number | null): FlowBlock {
       })),
     })),
   };
+}
+
+/** A page that is not read, seen from its right side. */
+export function mirroredPage(page: FlowPage): FlowPage {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const { lines } of page.blocks)
+    for (const { xMin, xMax } of lines) {
+      lo = Math.min(lo, xMin);
+      hi = Math.max(hi, xMax);
+    }
+  return { ...page, blocks: page.blocks.map((b) => mirrored(b, lo + hi)) };
 }
 
 /** The page in reading order; `mend` puts poppler's cut lines together first. */

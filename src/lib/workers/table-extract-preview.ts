@@ -53,6 +53,8 @@ export interface TablePreview {
   columns: number;
   /** Rows in the whole CSV. */
   totalRows: number;
+  /** Its sheet in the workbook opens with the first column at the right. */
+  rightToLeft: boolean;
 }
 
 export interface TablePreviewSet {
@@ -191,13 +193,35 @@ function pagesFromSheets(names: readonly string[]): Map<number, number> {
   return pages;
 }
 
-/** `tables.xlsx`'s sheet names, in workbook order; empty if unread. */
-async function sheetNames(zip: JSZip): Promise<string[]> {
-  const book = zip.file("tables.xlsx");
-  if (!book) return [];
+/** `tables.xlsx`, opened; null if there is none or it cannot be read. */
+async function workbookIn(zip: JSZip): Promise<JSZip | null> {
   try {
-    const inner = await JSZip.loadAsync(await book.async("uint8array"));
-    const xml = await inner.file("xl/workbook.xml")?.async("string");
+    const book = zip.file("tables.xlsx");
+    return book && (await JSZip.loadAsync(await book.async("uint8array")));
+  } catch {
+    return null;
+  }
+}
+
+/** Does the workbook's Nth sheet (from 1) open from the right? */
+export async function opensFromRight(
+  book: JSZip | null,
+  sheet: number,
+): Promise<boolean> {
+  try {
+    const xml = await book
+      ?.file(`xl/worksheets/sheet${sheet}.xml`)
+      ?.async("string");
+    return /<sheetView\b[^>]*\brightToLeft="1"/.test(xml ?? "");
+  } catch {
+    return false;
+  }
+}
+
+/** The workbook's sheet names, in its order; empty if unread. */
+async function sheetNames(book: JSZip | null): Promise<string[]> {
+  try {
+    const xml = await book?.file("xl/workbook.xml")?.async("string");
     return [...(xml ?? "").matchAll(/<sheet\b[^>]*\bname="([^"]*)"/g)].map(
       (m) => unescapeXml(m[1]!),
     );
@@ -235,6 +259,7 @@ export async function readTablePreview(
   bytes: Uint8Array,
 ): Promise<TablePreviewSet> {
   const zip = await JSZip.loadAsync(bytes);
+  const book = await workbookIn(zip);
   const read = async (
     file: string,
     table: number | null,
@@ -249,6 +274,7 @@ export async function readTablePreview(
       page,
       ...previewRows(grid),
       totalRows: grid.length,
+      rightToLeft: await opensFromRight(book, table ?? 1),
     };
   };
   const csvs = Object.values(zip.files)
@@ -260,7 +286,7 @@ export async function readTablePreview(
     .filter((m): m is RegExpExecArray => m !== null)
     .map((m) => Number(m[1]))
     .sort((a, b) => a - b);
-  const names = await sheetNames(zip);
+  const names = await sheetNames(book);
   // A CSV but no numbered one: the combined layout, one CSV for every table.
   if (numbers.length === 0 && csvs.length > 0) {
     const sheet = names.length === 1 ? names[0]! : null;

@@ -93,11 +93,13 @@ export function PreviewTable({ table }: { table: TablePreview }) {
       >
         <table
           aria-labelledby={id}
+          // The first column at the right, as on the page and in the workbook.
+          dir={table.rightToLeft ? "rtl" : undefined}
           className="text-sm"
           style={{ borderCollapse: "collapse", minWidth: "100%" }}
         >
           <thead>
-            <tr className="text-left">
+            <tr className={table.rightToLeft ? "text-right" : "text-left"}>
               {head.map((cell, i) => (
                 <th
                   key={i}

@@ -1,5 +1,6 @@
 import JSZip from "jszip";
 import {
+  opensFromRight,
   parseCsv,
   previewRows,
   type TablePreview,
@@ -45,6 +46,7 @@ export async function openStatementZip(
       page: null,
       ...previewRows(grid),
       totalRows: grid.length,
+      rightToLeft: await opensFromRight(await JSZip.loadAsync(xlsx!), 1),
     },
   };
 }
