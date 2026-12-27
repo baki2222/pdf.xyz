@@ -3,7 +3,12 @@
  * the engine's own test (`./docx-paper.engine.test.ts`) cannot draw.
  */
 import { describe, expect, it } from "vitest";
-import { GROUND_WORK, pageGrounds, type GroundElement } from "./page-grounds";
+import {
+  GROUND_WORK,
+  pageGrounds,
+  setGrounds,
+  type GroundElement,
+} from "./page-grounds";
 import type { ScannedTextLine } from "./page-scan";
 
 const BOX = [0, 0, 100, 100] as const;
@@ -74,5 +79,44 @@ describe("the ground behind a place", () => {
     while (grounds.at(50, 50, 1e9).color !== null) places += 1;
     expect(places).toBeGreaterThan(0);
     expect(places).toBeLessThanOrEqual(GROUND_WORK / many.length);
+  });
+});
+
+describe("the runs that are given their ground", () => {
+  /** Two words side by side, both painted last; and what each stands on. */
+  const grounds = (colors: readonly string[], ...under: GroundElement[]) => {
+    const runs = colors.map((color, k) => ({
+      text: "word",
+      color,
+      offset: 40 * k,
+      extent: 30,
+      on: undefined as { color: string | null; page?: string }[] | undefined,
+    }));
+    const line = { x: 10, y: 45, width: 80, height: 10, rotation: 0, runs };
+    const elements = [
+      ...under,
+      {
+        ...text("000000"),
+        line: line as unknown as ScannedTextLine,
+        glyphOps: [{ from: 0, op: 1e9 }],
+      },
+    ];
+    setGrounds(elements, pageGrounds(elements), [0, 0, 1000, 100]);
+    return runs.map((r) => r.on?.[0]?.color);
+  };
+
+  it("are all of the page, where one was easier to read there", () => {
+    expect(grounds(["CCCCCC", "000000"], fill(1, "003366"))).toEqual([
+      "003366",
+      "003366",
+    ]);
+  });
+
+  it("are none, where the pale ones stand on white or on a pale colour", () => {
+    expect(grounds(["CCCCCC", "000000"])).toEqual([undefined, undefined]);
+    expect(grounds(["CCCCCC", "000000"], fill(1, "FFEE88"))).toEqual([
+      undefined,
+      undefined,
+    ]);
   });
 });

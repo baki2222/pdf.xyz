@@ -18,6 +18,14 @@ export const PAPER = "FFFFFF";
  */
 export const UNSEEN_CONTRAST = 1.24;
 
+/**
+ * Words with less contrast than this are hard to read (WCAG asks for 4.5, and
+ * for 3 in large letters). It counts only for words that were easier to read
+ * on what they stood on in the PDF ({@link isWorseOn}): the grey of a dark
+ * page or of a footer's band. The same grey on white is written as it is.
+ */
+export const FAINT_CONTRAST = 2;
+
 /** WCAG's relative luminance of RRGGBB. */
 function luminance(color: string): number {
   const part = (at: number) => {
@@ -36,3 +44,8 @@ export function contrast(a: string, b: string): number {
 /** Is `color` too close to `ground` to be seen on it? */
 export const isUnseen = (color: string, ground = PAPER) =>
   contrast(color, ground) < UNSEEN_CONTRAST;
+
+/** Is `color`, easy to read on `was`, hard to read on `ground`? */
+export const isWorseOn = (color: string, was: string, ground = PAPER) =>
+  contrast(color, ground) < FAINT_CONTRAST &&
+  contrast(color, was) >= FAINT_CONTRAST;

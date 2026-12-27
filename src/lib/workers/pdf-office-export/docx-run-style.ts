@@ -92,7 +92,7 @@ import type { FlowPiece, PdfFlowTextPage } from "../pdf-text/flow";
 import { mapBox } from "./media-frame";
 import { HALF_POINTS_RANGE } from "./docx-structure";
 import type { GroundSample } from "./page-grounds";
-import { PAPER } from "./paper";
+import { isWorseOn, PAPER } from "./paper";
 import type { ScannedPage, ScannedRun, ScannedTextLine } from "./page-scan";
 import { docxTypefaceOf, WORD_SCRIPT_SAFE } from "./typeface";
 
@@ -114,6 +114,11 @@ export interface DocxRunStyle {
    * where it is written, and then it is what Word shades the run with.
    */
   ground?: string;
+  /**
+   * The word stands on a dark page, which Word's is not, and its colour is
+   * hard to read on white (`./paper`). `./docx-shades` takes it out again.
+   */
+  pale?: true;
   /** That colour goes on beside the word, as a band across the page does. */
   band?: true;
 }
@@ -350,7 +355,8 @@ export function styleKey(style: DocxRunStyle | null): string {
 /** Two styled words are one Word run when this is equal: the ground too. */
 export function runKey(style: DocxRunStyle | null): string {
   const key = `${styleKey(style)}|${style?.typeface ?? ""}`;
-  return style?.ground ? `${key}|${style.ground}` : key;
+  if (!style?.ground && !style?.pale) return key;
+  return `${key}|${style.ground ?? "page"}`;
 }
 
 /**
@@ -481,6 +487,15 @@ function withGround(
   box: Box,
 ): DocxRunStyle | null {
   if (!style || found.every((f) => f.on.length === 0)) return style;
+  const { color } = style;
+  if (
+    color &&
+    found.every(
+      ({ on }) =>
+        on.length > 0 && on.every(({ page }) => page && isWorseOn(color, page)),
+    )
+  )
+    return { ...style, pale: true };
   return { ...style, ...groundOf(found, box) };
 }
 

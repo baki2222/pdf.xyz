@@ -6,9 +6,10 @@
  *
  *  1. THE GROUND COMES WITH THEM. In a drawn table that is the cell's own
  *     colour. In a table found by its words, a cell whose words all stand on
- *     one colour is shaded with it, and so are the empty cells of a row that
- *     has no other. A paragraph on a band across the page is shaded whole, and
- *     so is a row of a table that is written as text with tabs.
+ *     one colour is shaded with it, and so are the cells of its row that are
+ *     empty or whose words were not matched on the page. A paragraph on a band
+ *     across the page is shaded whole, and so is a row of a table that is
+ *     written as text with tabs.
  *     Words that stand on something smaller, a label's box or a marked word,
  *     are shaded alone.
  *  2. ELSE THEY ARE WRITTEN IN WORD'S OWN COLOUR, which is black on white and
@@ -19,17 +20,27 @@
  *     file is best served by seeing all that is in it, and until this day they
  *     were in it unseen.
  *
- * Words that can be seen on white are written as before, on white, unless
- * they share the paragraph or the table row of words that cannot.
+ * The same is done for words that are hard to read on white and were not where
+ * they stood, such as light grey on a dark band or a dark page. All others are
+ * written as before, on white, unless they share the paragraph or the table
+ * row of such words.
  */
 import { coalesce, type DocxStyledRun } from "./docx-layout";
 import type { DocxRunStyle } from "./docx-run-style";
-import { isUnseen, PAPER } from "./paper";
+import { contrast, FAINT_CONTRAST, isUnseen, isWorseOn, PAPER } from "./paper";
 
 type Runs = readonly DocxStyledRun[];
 
+/** Would a word in `ink` be lost, or harder to read than it was? */
+const isLostOn = (style: DocxRunStyle, ink: string, behind: string) =>
+  isUnseen(ink, behind) ||
+  (style.pale === true && contrast(ink, behind) < FAINT_CONTRAST) ||
+  (style.ground !== undefined && isWorseOn(ink, style.ground, behind));
+
 const isLost = ({ text, style }: DocxStyledRun) =>
-  style?.color !== undefined && text.trim() !== "" && isUnseen(style.color);
+  style?.color !== undefined &&
+  text.trim() !== "" &&
+  isLostOn(style, style.color, PAPER);
 
 /** What a word is drawn in, black where the PDF's colour is not known. */
 const inkOf = (style: DocxRunStyle | null) => style?.color ?? "000000";
@@ -40,9 +51,9 @@ function writtenOn(
   behind: string | null,
 ): DocxRunStyle | null {
   if (!style) return style;
-  const { ground, band: _, ...plain } = style;
+  const { ground, band: _, pale: _p, ...plain } = style;
   const { color, ...uncoloured } = plain;
-  if (!isUnseen(inkOf(style), behind ?? PAPER)) return plain;
+  if (!isLostOn(style, inkOf(style), behind ?? PAPER)) return plain;
   if (ground && ground !== behind && !isUnseen(inkOf(style), ground))
     return { ...plain, ground };
   return color ? uncoloured : plain;
@@ -51,7 +62,9 @@ function writtenOn(
 function written(runs: Runs, behind: string | null): DocxStyledRun[] {
   const out = runs.map((r) => ({ ...r, style: writtenOn(r.style, behind) }));
   // Two words are one run again when only their ground told them apart.
-  return runs.some((r) => r.style?.ground) ? coalesce(out) : out;
+  return runs.some((r) => r.style?.ground || r.style?.pale)
+    ? coalesce(out)
+    : out;
 }
 
 /**
@@ -72,6 +85,26 @@ function oneGround(runs: Runs, band = false): string | undefined {
   return color;
 }
 
+/**
+ * Words on many colours, most of them on no one colour: a gradient that is
+ * drawn in strips. Shading the few that fit in one strip leaves patches.
+ */
+function isPatchy(runs: Runs): boolean {
+  const lost = runs.filter(isLost);
+  const grounds = new Set(lost.flatMap((r) => r.style?.ground ?? []));
+  if (grounds.size < 2) return false;
+  const letters = (of: Runs) => of.reduce((n, r) => n + r.text.length, 0);
+  const without = lost.filter((r) => !r.style?.ground);
+  return 2 * letters(without) > letters(lost);
+}
+
+const groundless = (run: DocxStyledRun): DocxStyledRun => {
+  if (!run.style?.ground) return run;
+  const { ground: _, ...style } = run.style;
+  // Hard to read on white is still what it is.
+  return { ...run, style: { ...style, ...(isLost(run) && { pale: true }) } };
+};
+
 /** The runs of a drawn table's cell; `fill` null: filled in no one colour. */
 export const cellRuns = (
   runs: Runs,
@@ -79,10 +112,13 @@ export const cellRuns = (
 ): DocxStyledRun[] => written(runs, fill === undefined ? PAPER : fill);
 
 /** A paragraph's runs, cell by cell, and the band they stand on. */
-export function shadedText(runs: readonly Runs[]): {
+export function shadedText(cells: readonly Runs[]): {
   runs: DocxStyledRun[][];
   shade?: string;
 } {
+  const runs = isPatchy(cells.flat())
+    ? cells.map((cell) => cell.map(groundless))
+    : cells;
   const all = runs.flat();
   // The heading of a table that is written as lines of text: one colour under
   // all of its cells is the row's.
@@ -103,10 +139,14 @@ export function shadedRow(slots: readonly (readonly Runs[] | null)[]): {
   const own = slots.map((slot) =>
     lost && slot ? oneGround(slot.flat()) : undefined,
   );
-  const filled = new Set(own.filter((_, k) => slots[k]));
+  // Empty, or none of its words was matched on the page: it says nothing.
+  const isSilent = slots.map((slot) =>
+    (slot?.flat() ?? []).every((r) => !r.style || r.text.trim() === ""),
+  );
+  const filled = new Set(own.filter((_, k) => !isSilent[k]));
   const [only] = filled;
   const fills = own.map((fill, k) =>
-    slots[k] || filled.size > 1 ? fill : only,
+    !isSilent[k] || filled.size > 1 ? fill : only,
   );
   return {
     slots: slots.map(

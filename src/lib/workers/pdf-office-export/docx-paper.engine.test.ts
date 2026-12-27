@@ -271,6 +271,93 @@ describe("PDF to Word, words in a colour nobody sees on white", () => {
     expect(JSON.stringify(structure)).not.toContain('"shade"');
   });
 
+  // Grey words on a dark page or band are easy to read there and hard to read
+  // on white (since later that day; a limit on white alone let them through).
+  it("writes pale words of a dark page in Word's own colour", async () => {
+    const { on, structure } = await word(
+      [
+        rect("0 g", 0, 0, 612, 792),
+        `.88 g ${words(72, 700, "Grey words of a night page")}`,
+        `.5 g ${words(72, 660, "Middle grey words")}`,
+      ].join("\n"),
+    );
+    expect(on("Grey words")).toBe("auto on FFFFFF");
+    expect(on("Middle grey")).toBe("808080 on FFFFFF");
+    expect(JSON.stringify(structure)).not.toContain('"shade"');
+  });
+
+  it("keeps pale words in the cells of a table on a dark page", async () => {
+    const { on } = await word(
+      [
+        rect("0 g", 0, 0, 612, 792),
+        `.5 G 1 w ${strokedGrid(XS, YS)}`,
+        `.85 g ${words(106, 672, "Name")} ${words(206, 642, "Hull")} ${words(306, 612, "2,300")}`,
+        words(72, 500, "Under the table"),
+      ].join("\n"),
+    );
+    expect(on("Name")).toBe("D9D9D9 on 000000");
+    expect(on("Under")).toBe("auto on FFFFFF");
+  });
+
+  it("keeps pale words that were as hard to read on a pale page", async () => {
+    // The words in white make it look at the page at all.
+    const { on } = await word(
+      `${rect("1 .95 .8 rg", 0, 0, 612, 792)} .8 g ${words(72, 700, "Grey on cream")} ${white(words(72, 660, "White on cream"))}`,
+    );
+    expect(on("Grey on")).toBe("CCCCCC on FFFFFF");
+    expect(on("White on")).toBe("auto on FFFFFF");
+  });
+
+  it("shades pale words that were read on a dark band", async () => {
+    const { on, paragraphs } = await word(
+      [
+        rect(NAVY, 60, 640, 480, 60),
+        `.8 g ${words(72, 670, "Grey words on a band")}`,
+        `.8 g ${words(72, 560, "Grey words on white")}`,
+      ].join("\n"),
+    );
+    expect(on("Grey words on a band")).toBe("CCCCCC on 003366");
+    expect(on("Grey words on white")).toBe("CCCCCC on FFFFFF");
+    expect(paragraphs.map((p) => p.shade)).toEqual(["003366", undefined]);
+  });
+
+  it("writes the label of dark words in a dark cell", async () => {
+    const { on, table } = await word(
+      [
+        rect("0 g", 100, 660, 300, 30),
+        rect("1 .9 .3 rg", 205, 669, 24, 11),
+        strokedGrid(XS, YS),
+        TABLE_WORDS.replace(words(206, 672, "Town"), ""),
+        `.2 g ${words(206, 672, "Wait")}`,
+      ].join("\n"),
+    );
+    expect(fills(table!)[0]).toEqual(["000000", "000000", "000000"]);
+    expect(on("Wait")).toBe("333333 on FFE64C");
+  });
+
+  it("takes a page's colour painted in two layers for the page's own", async () => {
+    const { on, structure } = await word(
+      `${rect(NAVY, 0, 0, 612, 792)} ${rect(NAVY, 30, 500, 550, 260)} ${white(words(72, 700, "A slide in white"))}`,
+    );
+    expect(on("A slide")).toBe("auto on FFFFFF");
+    expect(JSON.stringify(structure)).not.toContain('"shade"');
+  });
+
+  it("leaves no patches where most words stand on many colours", async () => {
+    // Some programs draw a gradient as narrow strips, each in its own colour.
+    const strips = Array.from({ length: 120 }, (_, k) =>
+      rect(`0 ${(k / 200).toFixed(3)} .4 rg`, 60 + 4 * k, 600, 4.2, 100),
+    );
+    const { unseen, paragraphs } = await word(
+      `${strips.join("\n")} ${white(words(72, 650, "Many words with a short one here and a last"))}`,
+    );
+    expect(unseen).toEqual([]);
+    expect(paragraphs).toHaveLength(1);
+    expect(paragraphs[0]!.runs.map((r) => [r.color, r.shade])).toEqual([
+      [undefined, undefined],
+    ]);
+  });
+
   it("finds the ground on a turned page and on a cropped one", async () => {
     const content = `${rect(NAVY, 60, 600, 480, 60)} ${white(words(72, 620, "White on navy"))} ${words(72, 500, "Black")}`;
     for (const page of [
