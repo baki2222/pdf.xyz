@@ -72,6 +72,7 @@ import {
 } from "../attempt-abort";
 import type { RunControl } from "../attempt-abort";
 import type { ChromiumPackageRunner } from "../html-render/engine";
+import { RenderMemoryError } from "../html-render/memory-watch";
 import {
   TRANSLATE_PDF_MAX_OUTPUT_BYTES,
   TRANSLATE_PDF_RENDER_TIMEOUT_MS,
@@ -383,6 +384,8 @@ async function printAndCheck(
     if (known) return known;
     if (looksLikeTimeout(error)) return { ok: false, reason: "timeout" };
     if (looksTooLarge(error)) return { ok: false, reason: "too_large" };
+    if (error instanceof RenderMemoryError)
+      return { ok: false, reason: "out_of_memory" };
     return { ok: false, reason: "render_failed" };
   }
 
@@ -401,8 +404,8 @@ async function printAndCheck(
   } catch (error) {
     const known = classify(error);
     if (known) return known;
-    if (error instanceof ReadStoppedError && error.at === "timeout")
-      return { ok: false, reason: "timeout" };
+    if (error instanceof ReadStoppedError)
+      return { ok: false, reason: error.at };
     return { ok: false, reason: "render_failed" };
   }
   if (pages < 1) return { ok: false, reason: "render_failed" };

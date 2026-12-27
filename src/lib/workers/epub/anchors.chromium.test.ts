@@ -60,7 +60,7 @@ function deps(): EpubRenderDeps {
       maxOutputBytes: 50 * 1024 * 1024,
       tmpDir: work,
     }),
-    limits: { maxInputBytes: 50 * 1024 * 1024, timeoutMs: 60_000 },
+    limits: { maxInputBytes: 50 * 1024 * 1024 },
   };
 }
 

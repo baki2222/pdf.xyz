@@ -10,7 +10,12 @@
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { AttemptAbortedError } from "../attempt-abort";
-import type { ChromiumPackageRunner } from "../html-render/engine";
+import {
+  RenderTimeoutError,
+  type ChromiumPackageRunner,
+} from "../html-render/engine";
+import { RenderMemoryError } from "../html-render/memory-watch";
+import { ReadStoppedError } from "../isolate/stopped";
 import type { TranslationPart } from "./assembly";
 import { PAGE_JOIN } from "@/lib/pdf/text";
 import { runTranslate } from "./engine";
@@ -93,6 +98,30 @@ describe("renderTranslationPdf", () => {
     });
     expect(result).toEqual({ ok: false, reason: "timeout" });
   });
+
+  it.each(["timeout", "out_of_memory"] as const)(
+    "a print, or the pass that stamps it, stopped at its limit is %s",
+    async (reason) => {
+      const args = { readBack: faithful, input: INPUT };
+      expect(
+        await renderTranslationPdf({
+          ...args,
+          chromium: chromiumReturning(async () => {
+            throw reason === "timeout"
+              ? new RenderTimeoutError(1)
+              : new RenderMemoryError(1);
+          }),
+        }),
+      ).toEqual({ ok: false, reason });
+      expect(
+        await renderTranslationPdf({
+          ...args,
+          chromium: chromiumReturning(async () => [await blankPdf(1)]),
+          stamp: () => Promise.reject(new ReadStoppedError(reason)),
+        }),
+      ).toEqual({ ok: false, reason });
+    },
+  );
 
   it("a renderer that never answers is timeout at the bound it was given", async () => {
     const started = Date.now();

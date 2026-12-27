@@ -38,6 +38,8 @@ const DEFAULT_CANDIDATES = [
  */
 export const HTML_RENDER_DEFAULT_MAX_INPUT_BYTES = 20 * 1024 * 1024;
 
+export const HTML_RENDER_DEFAULT_MAX_MEMORY_BYTES = 4096 * 1024 * 1024;
+
 export interface NativeHtmlRenderConfig {
   enabled: boolean;
   candidates: string[];
@@ -45,6 +47,8 @@ export interface NativeHtmlRenderConfig {
   timeoutMs: number;
   maxInputBytes: number;
   maxOutputBytes: number;
+  /** The most memory the browser and its processes may hold (`./memory-watch`). */
+  maxMemoryBytes?: number;
   tmpDir?: string;
 }
 
@@ -96,6 +100,10 @@ export function resolveNativeHtmlRenderConfig(
     maxOutputBytes: parsePositiveInt(
       env.PDFXYZ_HTML_RENDER_MAX_OUTPUT_BYTES,
       100 * 1024 * 1024,
+    ),
+    maxMemoryBytes: parsePositiveInt(
+      env.PDFXYZ_HTML_RENDER_MAX_MEMORY_BYTES,
+      HTML_RENDER_DEFAULT_MAX_MEMORY_BYTES,
     ),
     ...(tmpDir ? { tmpDir } : {}),
   };

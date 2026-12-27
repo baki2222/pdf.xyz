@@ -29,6 +29,7 @@ import {
   type RequestDecision,
 } from "./network";
 import {
+  HTML_RENDER_DEFAULT_MAX_MEMORY_BYTES,
   resolveNativeHtmlRenderConfig,
   type NativeHtmlRenderConfig,
 } from "./native-config";
@@ -55,6 +56,7 @@ import {
 } from "./print-css";
 import { selfClosingTags } from "./self-closing";
 import { answerArchiveRequest } from "./zip-site";
+import { RenderMemoryError, watchMemory } from "./memory-watch";
 import { stampFooterTemplate } from "./stamp";
 import {
   LAZY_SCROLL_FRAME_WAIT_MS,
@@ -99,6 +101,8 @@ export { HTML_DOCUMENT_URL };
 export { htmlDocumentContentType };
 
 export interface ChromiumProcess {
+  /** Its number; none when it did not start. */
+  pid?: number;
   pipe: CdpPipe;
   kill(): void;
   /** Settles when the process has exited (or failed to start). */
@@ -140,6 +144,11 @@ export interface ChromiumSeams {
    * which the policy refuses before any fetch seam could see it.
    */
   onRequest?: (request: { url: string; resourceType?: string }) => void;
+  /**
+   * The memory a process and all under it hold. Default `treeMemory`, which
+   * reads /proc; asked only when the config has `maxMemoryBytes`.
+   */
+  memoryOf?: (pid: number) => number | null;
   /** The clock the address-and-date stamp reads. Default `new Date()`. */
   now?: () => Date;
   /** The environment Chromium's must be CUT DOWN from. Default process.env. */
@@ -168,6 +177,7 @@ export const defaultChromiumLaunch: ChromiumLaunch = (
     child.once("error", () => resolve());
   });
   return {
+    ...(child.pid === undefined ? {} : { pid: child.pid }),
     pipe: {
       write: (message) => {
         input.write(message);
@@ -577,6 +587,13 @@ export function createNativeChromiumPdfRunner(
   const launch = seams.launch ?? defaultChromiumLaunch;
   const fs = seams.fs ?? defaultFs;
   const baseTmp = config.tmpDir ?? tmpdir();
+  // Here and not only in the resolver: no caller can print without a limit on
+  // memory by leaving the field out (`../chromium-memory.guard.test.ts`).
+  config = {
+    ...config,
+    maxMemoryBytes:
+      config.maxMemoryBytes ?? HTML_RENDER_DEFAULT_MAX_MEMORY_BYTES,
+  };
   const binary =
     probeChromiumFromConfig(config, seams) ??
     config.candidates[0] ??
@@ -1251,6 +1268,10 @@ export function createNativeChromiumPdfRunner(
         config.timeoutMs,
       );
     });
+    const memory =
+      config.maxMemoryBytes !== undefined && proc.pid !== undefined
+        ? watchMemory(proc.pid, config.maxMemoryBytes, seams.memoryOf)
+        : undefined;
     const died = proc.exited.then(() => {
       throw new Error("Chromium exited before the render finished.");
     });
@@ -1268,7 +1289,13 @@ export function createNativeChromiumPdfRunner(
     aborted.catch(() => {});
     try {
       try {
-        return await Promise.race([aborted, work(cdp), deadline, died]);
+        return await Promise.race([
+          aborted,
+          work(cdp),
+          deadline,
+          died,
+          ...(memory ? [memory.exceeded] : []),
+        ]);
       } catch (error) {
         // Before any other reading: a browser killed by the abort reports
         // "exited before the render finished", which is not what happened.
@@ -1278,12 +1305,14 @@ export function createNativeChromiumPdfRunner(
         if (error instanceof WebpageFetchError) throw error;
         if (error instanceof RenderTimeoutError) throw error;
         if (error instanceof RenderOutputTooLargeError) throw error;
+        if (error instanceof RenderMemoryError) throw error;
         throw new Error(
           `Chromium HTML rendering failed: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
     } finally {
       clearTimeout(timer);
+      memory?.stop();
       if (onAbort) signal?.removeEventListener("abort", onAbort);
       cdp.close("render finished");
       proc.kill();

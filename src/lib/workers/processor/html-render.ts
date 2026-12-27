@@ -123,9 +123,10 @@ function jobError(run: HtmlRenderFailure): JobError {
         retryable: false,
       };
     case "over_budget":
-      // An uploaded page past the time budget or the output limit does it
-      // again on every attempt (`RenderTimeoutError`,
-      // `RenderOutputTooLargeError`): final, so one job holds the worker for
+      // An uploaded page past the time budget or the output limit, or any
+      // page past the memory limit, does it again on every attempt
+      // (`RenderTimeoutError`, `RenderOutputTooLargeError`,
+      // `RenderMemoryError`): final, so one job holds the worker for
       // one attempt, not three.
       return {
         code: "unprocessable_entity",
