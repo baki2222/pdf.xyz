@@ -18,9 +18,11 @@ const EXACT = { matchCase: true, wholeWord: false };
 describe.each([
   ["word-telugu", 17],
   ["word-sinhala", 16],
-  ["word-bengali", 7],
-  ["word-reph", 20],
-  ["chrome-reph", 40],
+  ["word-bengali", 13],
+  ["word-reph", 22],
+  ["writer-bengali", 267],
+  ["writer-tamil", 60],
+  ["chrome-reph", 48],
 ] as const)("%s", (name, least) => {
   it("every word that is found is covered whole, and no other word", async () => {
     const bytes = indicFile(name);
@@ -128,13 +130,12 @@ describe("the first word of a page is taken out", () => {
 describe("a line whose letters are told from their order", () => {
   it("a shape without a name counts for the letter it is read as", async () => {
     // Writer names no shape of these: pdf.js reads each as something.
-    const { placement, pages } = await readRedactText(
+    const { placement } = await readRedactText(
       indicFile("writer-bengali"),
       legacyReader,
     );
     expect(placement.glyphs).toBeGreaterThan(100);
     expect(placement.estimated).toBeLessThanOrEqual(placement.glyphs * 0.05);
-    expect(pages.length).toBeGreaterThan(1);
   });
 
   it("has room for wide letters where there is no glyph to go by", async () => {

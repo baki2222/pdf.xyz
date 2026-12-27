@@ -183,6 +183,8 @@ interface PageIndex extends PageReading {
   unit: number;
   /** Field values and comment texts appended after the page text. */
   offPage: OffPageRange[];
+  /** Where a letter stands that the file calls a space: in no reading. */
+  unsaid: readonly Box[];
 }
 
 /**
@@ -842,6 +844,7 @@ export async function readRedactText(
       frame,
       unit,
       offPage,
+      unsaid: named?.unsaid ?? [],
     });
   });
   return {
@@ -974,6 +977,7 @@ function runSliceBox(
   run: IndexedRun,
   start: number,
   end: number,
+  shaped: boolean,
 ): RunSlice | null {
   const chars = [...run.str];
   const [from, to] = wholeLetters(chars, start, end);
@@ -992,8 +996,7 @@ function runSliceBox(
       const x = x0 < x1 ? 0 : 0.5;
       const y = y0 < y1 ? 0 : 0.5;
       const box = { x0: x0 - x, y0: y0 - y, x1: x1 + x, y1: y1 + y };
-      if (!chars.slice(from, to).some((ch) => SHAPED.test(ch)))
-        return { box, exact, ...wide };
+      if (!shaped) return { box, exact, ...wide };
       return { box: withSigns(page, run, box), exact, ...wide };
     }
     if (chars.slice(from, to).every(isSpace)) return null;
@@ -1001,7 +1004,7 @@ function runSliceBox(
   if (chars.slice(from, to).every(isSpace)) return null;
   const whole = run.drawn ?? advanceBox(run);
   return {
-    box: SHAPED.test(run.str) ? withSigns(page, run, whole) : whole,
+    box: shaped || SHAPED.test(run.str) ? withSigns(page, run, whole) : whole,
     ...(run.drawn ? { exact: run.drawn } : {}),
     wide: true,
   };
@@ -1193,6 +1196,70 @@ function hangsTo(page: PageIndex, i: number): RedactionRect | null | undefined {
 /** Scripts whose words end on the left. */
 const LEFTWARD = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/u;
 
+/** A box on the page and the run whose line it is on. */
+interface Piece {
+  box: Box;
+  run: IndexedRun;
+}
+
+/** Nearer than this to the end of a letter, in ems, is a part of its word. */
+const TOUCHES = 0.1;
+
+/**
+ * The letters of the matched word that the file calls a space, each a piece of
+ * its own. Word names "কো" on the first of its shapes and calls the others so.
+ * Such a letter touches the one before it, or is between two of the match.
+ */
+function unsaidIn(page: PageIndex, pieces: readonly Piece[]): Piece[] {
+  const out: Piece[] = [];
+  if (page.unsaid.length === 0) return out;
+  const left = new Set(page.unsaid);
+  const queue = pieces.map((piece, i) => ({ piece, next: pieces[i + 1] }));
+  for (const { piece, next } of queue) {
+    const [a, b, , , e, f] = piece.run.transform;
+    const em = Math.hypot(a, b);
+    const sides = ({ x0, y0, x1, y1 }: Box) => {
+      const at = [x0, x1].flatMap((x) =>
+        [y0, y1].map((y) => ((x - e) * a + (y - f) * b) / em / em),
+      );
+      const [x, y] = [(x0 + x1) / 2 - e, (y0 + y1) / 2 - f];
+      return {
+        from: Math.min(...at),
+        to: Math.max(...at),
+        off: (y * a - x * b) / em / em,
+      };
+    };
+    const own = sides(piece.box);
+    const then = next && sides(next.box);
+    // A look at the numbers first: a page may have thousands, and 500 matches.
+    const reach = next ? unionBox([piece.box, next.box]) : piece.box;
+    for (const box of left) {
+      if (
+        box.x0 > reach.x1 + em ||
+        box.x1 < reach.x0 - em ||
+        box.y0 > reach.y1 + em ||
+        box.y1 < reach.y0 - em
+      )
+        continue;
+      const { from, to, off } = sides(box);
+      if (Math.abs(off - own.off) > 0.5) continue;
+      const middle = (from + to) / 2;
+      const touches = middle > own.to - TOUCHES && from < own.to + TOUCHES;
+      const between =
+        then &&
+        Math.abs(then.off - own.off) < 0.5 &&
+        middle > own.to &&
+        middle < then.from;
+      if (!touches && !between) continue;
+      left.delete(box);
+      const found = { box, run: piece.run };
+      out.push(found);
+      queue.push({ piece: found, next });
+    }
+  }
+  return out;
+}
+
 /** The boxes covering characters [start, end) of a page's text. */
 function rectsFor(
   page: PageIndex,
@@ -1200,7 +1267,29 @@ function rectsFor(
   end: number,
 ): { rects: RedactionRect[]; wide: boolean } {
   const rects: RedactionRect[] = [];
+  const pieces: Piece[] = [];
   let wide = false;
+  // Of the word, not of each letter: Writer calls the "দ" of "নদীর" a "+", and
+  // the sign after it goes as far over that as over any letter.
+  const said = page.text.slice(start, end);
+  const shaped = SHAPED.test(said);
+  const add = ({ box, run }: Piece, exact: Box | undefined): boolean => {
+    const rect = scaledRect(
+      contentBoxToRect(box, page.frame, page.page),
+      page.unit,
+    );
+    if (exact) rect.exact = exact;
+    const runs = directionOf(run, page.frame);
+    if (runs) rect.runs = runs;
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    const same = rects.some((r) =>
+      (["x", "y", "width", "height"] as const).every(
+        (side) => r[side] === rect[side],
+      ),
+    );
+    if (!same) rects.push(rect);
+    return true;
+  };
   let i = start;
   while (i < end) {
     const run = page.owner[i]!;
@@ -1217,29 +1306,19 @@ function rectsFor(
     const all = [whole, ...(whole.pile ?? []), ...whole.copies];
     const many = all.length > MANY;
     for (const drawn of many ? [whole] : all) {
-      const slice = many ? pileBox(all) : runSliceBox(page, drawn, from, to);
+      const slice = many
+        ? pileBox(all)
+        : runSliceBox(page, drawn, from, to, shaped);
       if (!slice) continue;
-      const rect = scaledRect(
-        contentBoxToRect(slice.box, page.frame, page.page),
-        page.unit,
-      );
-      if (slice.exact) rect.exact = slice.exact;
-      const runs = directionOf(drawn, page.frame);
-      if (runs) rect.runs = runs;
-      if (rect.width <= 0 || rect.height <= 0) continue;
+      const piece = { box: slice.box, run: drawn };
+      if (!add(piece, slice.exact)) continue;
+      pieces.push({ ...piece, box: slice.exact ?? slice.box });
       wide ||= slice.wide === true;
-      const same = rects.some((r) =>
-        (["x", "y", "width", "height"] as const).every(
-          (side) => r[side] === rect[side],
-        ),
-      );
-      if (!same) rects.push(rect);
     }
     i = j;
   }
-  const said = page.text.slice(start, end);
   const run = page.runs[page.owner.subarray(start, end).find((n) => n >= 0)!];
-  if (run && SHAPED.test(said) && !LEFTWARD.test(said)) {
+  if (run && shaped && !LEFTWARD.test(said)) {
     const [from, to] = [0, 1].map((n) =>
       contentToViewer(run.transform[0] * n, run.transform[1] * n, page.frame),
     );
@@ -1247,6 +1326,21 @@ function rectsFor(
       (to!.x - from!.x) * page.unit,
       (to!.y - from!.y) * page.unit,
     ] as const;
+    for (const piece of unsaidIn(page, pieces)) {
+      const signs = withSigns(page, piece.run, piece.box);
+      const count = rects.length;
+      add({ ...piece, box: signs }, piece.box);
+      if (rects.length === count) continue;
+      // In its place on the line, for the gaps on both sides of it.
+      const own = rects.pop()!;
+      const { from, low, size } = sidesOf(own, way);
+      let at = rects.length;
+      for (; at > 0; at--) {
+        const before = sidesOf(rects[at - 1]!, way);
+        if (before.from <= from && Math.abs(before.low - low) < size / 2) break;
+      }
+      rects.splice(at || count, 0, own);
+    }
     closeGaps(rects, way, hangsTo(page, end - 1));
   }
   return { rects, wide };
