@@ -177,6 +177,11 @@ const ALLOWED = new Set(
     // the daemon's proved-capability table, the two in-image proof scripts
     // and tests.
     "src/lib/workers/text-layer/letters-capability.ts",
+    // PDF to SVG's image proof (2026-12-27), which asks for the same words on
+    // the same pages. Reached only by `scripts/worker-svg-proof.ts`,
+    // `scripts/worker-prove-tools.ts` and tests.
+    "src/lib/workers/pdf-to-svg/proof-letters.ts",
+    "src/lib/workers/pdf-to-svg/image-proof.ts",
     "src/lib/workers/local-dev.ts",
     "src/lib/workers/daemon/runtime.ts",
     // 2026-11-15: the daemon's proved-capability table (every proof, incl.
