@@ -503,5 +503,8 @@ describe("a sheet that opens from the right", () => {
     expect(mostFromRight([part(2, true), part(3, false)])).toBe(false);
     expect(mostFromRight([part(2, true), part(2, false)])).toBe(false);
     expect(mostFromRight([])).toBe(false);
+    // An empty row is no row of either.
+    const blank = { rows: Array(9).fill([]), rightToLeft: false };
+    expect(mostFromRight([part(2, true), blank])).toBe(true);
   });
 });

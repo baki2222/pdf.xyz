@@ -269,6 +269,30 @@ describe("what is not turned", () => {
     expect(parts![`tables.xlsx/${SHEET}`]).not.toContain("sheetView");
   });
 
+  it("an English page and a page of figures in a Hebrew document lose their signs of direction too", async () => {
+    const marked = (lines: readonly BboxLine[]) =>
+      lines.map((cells) =>
+        cells.map(([x, text]) => [x, `\u200e${text}\u200f`] as const),
+      );
+    const xhtml = bboxPages(FIRST, marked(FIGURES), marked(ENGLISH));
+    const pages = [
+      LAYOUT_HEBREW,
+      "7001   3   12.50\n",
+      LAYOUT_ENGLISH.replaceAll("Chair", "\u202aChair\u202c"),
+    ];
+    expect(xhtml).toMatch(HIDDEN);
+    const sheets = await recordedSheets(
+      { layout: pages.map((page) => `${page}\f`).join(""), bbox: xhtml },
+      true,
+    );
+    const tables = await recordedTables(xhtml);
+    expect(sheets.parts!["xl/worksheets/sheet3.xml"]).toContain("Chair");
+    expect(tables.parts!["table-3.csv"]).toContain("Chair");
+    for (const parts of [sheets.parts!, tables.parts!])
+      for (const [part, text] of Object.entries(parts))
+        expect(HIDDEN.test(text), part).toBe(false);
+  });
+
   it("PowerPoint's text, which only says why a job failed, is read once, as before", async () => {
     const { layout, xhtml } = rightToLeftPage("chrome-hebrew-invoice");
     const { asked, seams } = recordedPoppler({ layout, bbox: xhtml });
