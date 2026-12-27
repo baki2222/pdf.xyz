@@ -703,7 +703,8 @@ class Page {
     let box = boxOf(inPlace.points)!;
     let kept: Matrix | null = null;
     if (paint.stroke) {
-      const line = given?.line;
+      // A letter that is a drawing (Type 3) may have lines of its own.
+      const line = node.attrs.has("stroke") ? null : given?.line;
       // One width in every direction: where the letters are narrow or slanted,
       // their line is not.
       const scale = line ? 1 : scaleOf(ctm);
@@ -786,7 +787,9 @@ class Page {
         ? this.letters
         : null;
     for (const span of node.children) {
-      if (span.name !== "tspan" || span.text.trim() === "") continue;
+      if (span.name !== "tspan") continue;
+      const empty = span.text.trim() === "";
+      if (empty && !asks) continue;
       this.points(span.text.length);
       const right = down ? COLUMN_RIGHT * size : 0;
       const up = down ? COLUMN_UP * size : 0;
@@ -794,7 +797,8 @@ class Page {
       const ys = numbersOf(span.attrs.get("y") ?? "");
       if (xs.length === 0 || ys.length === 0) throw unreadable();
       if (asks)
-        // Each letter is asked for, so that the next text on it gets the next.
+        // Each letter is asked for, a space too, so that the next text on it
+        // gets the next.
         for (let n = 0; n < Math.max(xs.length, ys.length); n++) {
           const [, , , , x, y] = times(matrix, [
             ...[1, 0, 0, 1],
@@ -803,6 +807,7 @@ class Page {
           ] as unknown as Matrix);
           painted = first(painted, asks.next(x, y));
         }
+      if (empty) continue;
       xs.forEach((x, n) => (xs[n] = x + right));
       ys.forEach((y, n) => (ys[n] = y - up));
       for (const x of [Math.min(...few(xs)), Math.max(...few(xs))])

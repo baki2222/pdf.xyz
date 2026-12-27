@@ -30,7 +30,8 @@ import { MAX_NODES, PageRefusedError, readPageSvg, type SvgNode } from "./scan";
 
 /** Two places nearer than this are one: both drawings round their numbers. */
 const NEAR = 0.05;
-const cell = (n: number) => Math.floor(n / (2 * NEAR));
+/** No wider than that, so one square of it holds one place at most. */
+const cell = (n: number) => Math.floor(n / NEAR);
 
 /** What stands where, in the page's order. */
 class Places<T> {
@@ -82,6 +83,10 @@ const hasLine = (node: SvgNode): boolean =>
   (node.name === "use" && (node.attrs.get("stroke") ?? "none") !== "none") ||
   node.children.some(hasLine);
 
+/** A group nobody sees: the writer passes over it, and so must the count here. */
+const isHidden = (node: SvgNode): boolean =>
+  Number(node.attrs.get("opacity") ?? 1) <= 0;
+
 /** Has a letter of this drawing, as shapes, a line? No line around a box is one. */
 export const hasOutlinedLetters = (shapes: string): boolean =>
   /<use [^<]* stroke="#/.test(shapes);
@@ -108,6 +113,7 @@ export class LetterPaints {
         this.aside ||= node.children.some(hasLine);
         continue;
       }
+      if (isHidden(node)) continue;
       const at = times(ctm, matrixOf(node.attrs.get("transform")));
       if (node.name === "g") {
         this.read(node.children, at);
@@ -150,6 +156,7 @@ export class LetterScales {
     for (const node of nodes) {
       // Letters in a mask or a tile are not the page's.
       if (node.name !== "g" && node.name !== "text") continue;
+      if (isHidden(node)) continue;
       const at = times(ctm, matrixOf(node.attrs.get("transform")));
       if (node.name === "g") {
         this.read(node.children, at);

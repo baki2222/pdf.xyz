@@ -380,6 +380,57 @@ describe("letters as shapes with an outline", () => {
     expect(await compares([text, "<svg>"], "done")).toEqual([3]);
   });
 
+  it("stop with the attempt while they are drawn again", async () => {
+    const drawing = source(() => shapes);
+    const stop = new AbortController();
+    const stopped = run(
+      await pdfOf(1),
+      {
+        open: async (...args) => {
+          const inner = await drawing.open(...args);
+          return {
+            ...inner,
+            draw: async (pages, ms, as) => {
+              if (as !== "text") return inner.draw(pages, ms);
+              // What was drawn by then is no reason to go on.
+              stop.abort();
+              return { pages: [text], end: "failed" };
+            },
+          };
+        },
+      },
+      {},
+      stop.signal,
+    );
+    await expect(stopped).rejects.toBeInstanceOf(AttemptAbortedError);
+    expect(drawing.closed()).toBe(1);
+  });
+
+  it("get what is left of the job's time the second time", async () => {
+    const { open } = source(() => shapes);
+    let clock = 0;
+    const given: number[] = [];
+    const { findings } = await made(await pdfOf(1), {
+      now: () => clock,
+      bounds: { drawMs: 100 },
+      open: async (...args) => {
+        const inner = await open(...args);
+        return {
+          ...inner,
+          draw: async (pages, ms, as) => {
+            given.push(ms);
+            clock += 70;
+            return as === "text"
+              ? { pages: [text], end: "done" }
+              : inner.draw(pages, ms);
+          },
+        };
+      },
+    });
+    expect(given).toEqual([100, 30]);
+    expect(findings.compare).toBeUndefined();
+  });
+
   it("are drawn once when the job's time is over, and named", async () => {
     let asked = 0;
     const { open } = source(() => shapes);

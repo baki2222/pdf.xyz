@@ -221,6 +221,88 @@ describe("a letter whose place on the page is not known", () => {
   });
 });
 
+describe("letters in one place", () => {
+  /** A letter's painting by the look of it in one of the drawings. */
+  const lineAt = (page: string, start: string) => {
+    const line = page.split("\n").find((one) => one.startsWith(start));
+    expect(line, start).toBeDefined();
+    return line!;
+  };
+  const colours = (svg: string) =>
+    [...svg.matchAll(/<(?:path|text)\b[^>]*>/g)].map(
+      ([tag]) =>
+        `${/ fill="([^"]*)"/.exec(tag)?.[1] ?? "black"} ${/ stroke="([^"]*)"/.exec(tag)?.[1] ?? "none"}`,
+    );
+
+  // A word drawn twice, a hair apart, to make it bolder.
+  it.each(KINDS)("are each found when they stand a hair apart (%s)", (kind) => {
+    const { shapes, text } = recordings.s2;
+    const again = (page: string, start: string, from: string, to: string) => {
+      const line = lineAt(page, start);
+      const moved = line.replace(from, to);
+      expect(moved).not.toBe(line);
+      return page.replace(line, `${line}\n${moved}`);
+    };
+    const { svg, outlinesUnsure } = cleaned(
+      kind,
+      again(shapes, '<use data-text="T"', ",20,100)", ",20.07,100)"),
+      again(text, "<text ", 'x="10 ', 'x="10.035 '),
+    );
+    expect(linesOf(svg).filter((l) => l.colour === "#ff00ff")).toHaveLength(
+      kind === "shapes" ? 3 : 2,
+    );
+    expect(linesOf(svg).map((l) => l.width)).toEqual(linesOf(svg).map(() => 2));
+    expect(outlinesUnsure).toBe(false);
+  });
+
+  it.each(KINDS)("are not mistaken for one nobody sees (%s)", (kind) => {
+    const { shapes, text } = recordings["twice-same-place"];
+    const under = (opacity: string, page: string, start: string) => {
+      const line = lineAt(page, start);
+      return page
+        .replace(line, `<g opacity="${opacity}">\n${line}\n</g>`)
+        .replaceAll("#0000ff", kind === "shapes" ? "#ff0000" : "#0000ff");
+    };
+    const lines = (opacity: string) =>
+      linesOf(
+        cleaned(
+          kind,
+          under(opacity, shapes, "<use "),
+          under(opacity, text, "<text "),
+        ).svg,
+      ).map((l) => `${l.colour} ${l.width}`);
+    const second = kind === "shapes" ? "#ff0000 1" : "#0000ff 1";
+    expect(lines("0")).toEqual([second]);
+    // Control: half see-through is seen.
+    expect(lines(".5")).toEqual(["#ff0000 2", second]);
+  });
+
+  it("are not mistaken for a space", () => {
+    const { shapes, text } = recordings["twice-same-place"];
+    // The first is a space with a line, the second a plain letter.
+    const page = shapes.replace(
+      lineAt(shapes, '<use data-text="T"').replace("#ff0000", "#0000ff"),
+      '<use data-text="T" xlink:href="#font_0_53" transform="matrix(40,0,0,-40,20,100)" fill="#0000ff"/>',
+    );
+    expect(page).not.toBe(shapes);
+    const words = text.replace(">T<", "> <");
+    expect(words).not.toBe(text);
+    expect(colours(cleaned("text", page, words).svg)).toEqual(["#0000ff none"]);
+  });
+});
+
+it("a letter that is a drawing keeps the lines the drawing has itself", () => {
+  // A Type 3 letter as 1.21.1 writes one: its paths in thousandths.
+  const { shapes, text } = recordings.s2;
+  const drawing =
+    '<g id="font_0_53">\n<path transform="matrix(.001,0,0,.001,0,0)" stroke-width="25" fill="none" stroke="#00ff00" d="M0 0H500V500"/>\n</g>';
+  const page = shapes.replace(/<path id="font_0_53".*/, drawing);
+  expect(page).not.toBe(shapes);
+  const lines = linesOf(cleaned("shapes", page, text).svg);
+  expect(lines[0]).toMatchObject({ colour: "#00ff00", width: 1 });
+  expect(lines[1]).toMatchObject({ colour: "#ff00ff", width: 2 });
+});
+
 describe("the second drawing", () => {
   it("is asked for where a letter has a line, not for any other line", () => {
     for (const [name, { shapes, text }] of Object.entries(recordings)) {
