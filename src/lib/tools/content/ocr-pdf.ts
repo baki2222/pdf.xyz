@@ -225,7 +225,7 @@ const content: ToolContent = {
     {
       // Measured: see "uneven light" in the block above.
       title: "Read a page or photo with a shadow or dark corners",
-      body: "A shadow, a dark corner or a stain can hide words from the reader, because it judges the whole page by one level of gray. There is no box to tick for this: our server evens the light in the copy of each page, JPG or PNG that it reads, and the page or picture in your file is not changed. It does not help with blurred or very small print.",
+      body: "A shadow, a dark corner or a stain can hide words from the reader, because it judges the whole page by one level of gray. There is no box to tick for this: our server evens the light in the copy of each page, JPG or PNG that it reads, and the page or picture in your file is not changed. It does not help with blurred or very small print, or where glare has washed the letters out.",
     },
     {
       title: "OCR a PDF with editing restrictions",
