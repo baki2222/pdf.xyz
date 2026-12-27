@@ -7,7 +7,9 @@
  * poppler, not by the reader that counts the rest. No secret, queue, store or
  * user document is touched. Whether the letters of the original come back
  * (`lettersKept`) is said on stderr, with the step and without it, which must
- * lose one on each page Ghostscript breaks. Exit 1 when either fails, 2 without Ghostscript.
+ * lose one on each page Ghostscript breaks; and so is whether a picture that
+ * Ghostscript leaves out is seen (`picturesKept`). Exit 1 when any of them
+ * fails, 2 without Ghostscript.
  */
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -20,6 +22,10 @@ import {
   compressLettersProblem,
   controlHolds,
 } from "@/lib/workers/text-layer/letters-capability";
+import {
+  compressPicturesProblem,
+  NOT_SEEN,
+} from "@/lib/workers/page-pictures/pictures-capability";
 import { deepKeptFixture, readDeepKept } from "@/tests/deep-kept-pdf";
 
 /** The page's words as poppler reads them, one entry a line. */
@@ -38,6 +44,9 @@ function wordsOf(bytes: Uint8Array): string[] {
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+/** The check of the pictures, taken out: nothing can be drawn. */
+const noPoppler = () => Promise.reject(new Error("no poppler"));
 
 async function main(): Promise<number> {
   const compression = nativeCompressionDeps(process.env);
@@ -72,7 +81,19 @@ async function main(): Promise<number> {
   console.error(
     `CONTROL, without the step: ${controlHolds(control) ? "" : "FAIL, only "}${control ?? "nothing lost"}`,
   );
-  return problem === null && controlHolds(control) ? 0 : 1;
+  const picture = await compressPicturesProblem(process.env);
+  const unseen = await compressPicturesProblem(
+    process.env,
+    nativeCompressionDeps(process.env, { poppler: noPoppler }),
+  );
+  console.error(`pictures of the original: ${picture ?? "ok"}`);
+  console.error(`CONTROL, without the check: ${unseen ?? "FAIL, seen"}`);
+  return problem === null &&
+    controlHolds(control) &&
+    picture === null &&
+    unseen?.includes(NOT_SEEN)
+    ? 0
+    : 1;
 }
 
 void main().then((code) => process.exit(code));
