@@ -69,7 +69,12 @@ interface FontRead {
   /** Its object; null for a font written inside another object. */
   object: number | null;
   kind: Kind;
-  name: string;
+  /**
+   * Its name; of a composite font also the one of the font inside, last. By
+   * the standard the outer one ends in "-Identity-H" for some fonts, and
+   * programs differ in writing that.
+   */
+  names: string[];
   /** A code is the glyph's own number, so it stays the same. */
   identity: boolean;
   /** The table; null when the font has none, or none that can be read. */
@@ -219,6 +224,15 @@ class Reader {
     return table;
   }
 
+  /** The font inside a composite one. */
+  private descendant(dict: PDFDict): PDFDict | null {
+    const { PDFArray, PDFDict } = this.lib;
+    const list = this.get(dict, "DescendantFonts");
+    const font =
+      list instanceof PDFArray && list.size() ? list.lookup(0) : null;
+    return font instanceof PDFDict ? font : null;
+  }
+
   private widths(
     dict: PDFDict,
     kind: Kind,
@@ -238,11 +252,8 @@ class Reader {
           set(first + i, this.number(list.get(i)));
       return { widths, defaultWidth: null, glyphs: null };
     }
-    const list = this.get(dict, "DescendantFonts");
-    const font =
-      list instanceof PDFArray && list.size() ? list.lookup(0) : null;
-    if (!(font instanceof PDFDict))
-      return { widths, defaultWidth: null, glyphs: null };
+    const font = this.descendant(dict);
+    if (!font) return { widths, defaultWidth: null, glyphs: null };
     const w = this.get(font, "W");
     if (w instanceof PDFArray)
       for (let i = 0; i + 1 < w.size();) {
@@ -298,7 +309,13 @@ class Reader {
     return {
       object,
       kind,
-      name: this.nameOf(this.word(dict, "BaseFont")),
+      names: [
+        ...new Set(
+          [dict, this.descendant(dict) ?? dict].map((d) =>
+            this.nameOf(this.word(d, "BaseFont")),
+          ),
+        ),
+      ],
       identity:
         kind !== "composite" || /^\/Identity-[HV]$/.test(String(encoding)),
       table,
@@ -514,7 +531,7 @@ function byName(fonts: readonly FontRead[]): Map<string, FontRead[]> {
     const sort = createHash("sha256")
       .update(
         JSON.stringify([
-          keyOf(font),
+          keysOf(font),
           table ? tables.get(table) : unread,
           identity,
           defaultWidth,
@@ -524,13 +541,15 @@ function byName(fonts: readonly FontRead[]): Map<string, FontRead[]> {
       .digest("hex");
     if (seen.has(sort)) continue;
     seen.add(sort);
-    const group = groups.get(keyOf(font));
-    if (group) group.push(font);
-    else groups.set(keyOf(font), [font]);
+    for (const key of keysOf(font)) {
+      const group = groups.get(key);
+      if (group) group.push(font);
+      else groups.set(key, [font]);
+    }
   }
   return groups;
 }
-const keyOf = (font: FontRead) => `${font.kind} ${font.name}`;
+const keysOf = ({ kind, names }: FontRead) => names.map((n) => `${kind} ${n}`);
 
 const pack = (table: string) =>
   new Uint8Array(deflateSync(Buffer.from(table, "latin1"), { level: 9 }));
@@ -580,7 +599,7 @@ export async function restoreLetters(
   for (const font of new Reader(lib, after, budget, nameItGave).fonts()) {
     const { table, tableObject, object } = font;
     let text = "";
-    const candidates = originals.get(keyOf(font)) ?? [];
+    const candidates = originals.get(keysOf(font).at(-1)!) ?? [];
     if (candidates.some((c) => c.table)) {
       report.fonts += 1;
       try {

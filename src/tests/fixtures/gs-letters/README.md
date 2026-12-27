@@ -27,6 +27,12 @@ image wrote from each (`.plain.pdf`):
 | `name-long`    | Noto Sans Bengali UI Condensed ExtraBold Italic Regular | `NotoSansBengaliUICondensedExtraBoldItalic` |
 | `name-none`    | none                                                    | `Anonymous`                                 |
 
+A composite font has two names, its own and that of the font inside it. In all
+recordings they are the same. By the standard they may differ ("-Identity-H" at
+the end of the outer one), and which of the two Ghostscript takes is not
+recorded, so an original is found under both and the copy is asked for its inner
+one.
+
 Both faces have the SIL Open Font License. No author, title or company is in the
 files; the words are samples of our own.
 

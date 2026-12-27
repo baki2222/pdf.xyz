@@ -17,6 +17,8 @@ import { ghostscriptLetters } from "@/lib/workers/text-layer/gs-letters";
 
 export interface FontSpec {
   name: string;
+  /** The name of the font inside a composite one, where it is another. */
+  descendant?: string;
   /** Code → letters. Absent: a font without a table. */
   letters?: Record<number, string>;
   /** Code → width; 500 for the codes that have letters otherwise. */
@@ -86,7 +88,9 @@ function document(
     const codes = Object.keys(font.letters ?? font.widths ?? {}).map(Number);
     const w = codes.map((n) => `${n} [${font.widths?.[n] ?? 500}]`).join(" ");
     const letter = (n: number) => String.fromCharCode(65 + (n % 26));
-    const name = `ABCD${letter(i / 26)}${letter(i)}+${font.name}`;
+    const prefix = `ABCD${letter(i / 26)}${letter(i)}+`;
+    const name = prefix + font.name;
+    const inner = prefix + (font.descendant ?? font.name);
     const text = render(font);
     if (text !== null && !font.shares) {
       objects.push((font.stored ?? stream)(text));
@@ -96,7 +100,7 @@ function document(
     objects.push(
       font.simple
         ? `<< ${pointer}/Type /Font /Subtype /TrueType /BaseFont /${name} /FirstChar ${codes[0]} /Widths [${codes.map((n) => font.widths?.[n] ?? 500).join(" ")}] >>`
-        : `<< ${pointer}/Type /Font /Subtype /Type0 /BaseFont /${name} /Encoding /${font.encoding ?? "Identity-H"} /DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${name} /W [${w}] >>] >>`,
+        : `<< ${pointer}/Type /Font /Subtype /Type0 /BaseFont /${name} /Encoding /${font.encoding ?? "Identity-H"} /DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${inner} /W [${w}] >>] >>`,
     );
     return `/F${i} ${objects.length} 0 R`;
   });
