@@ -32,11 +32,11 @@ import {
   ARABIC_LETTERS,
   bracketPair,
   drawnParts,
-  facingBrackets,
+  inReadingOrder,
+  JOINS_NEXT,
   kindOf,
+  NON_JOINER,
   ONLY_MARKS,
-  piecesFromLeft,
-  piecesFromRight,
   plainLetters,
   readsFromLeft,
   readsFromRight,
@@ -78,13 +78,6 @@ const TOUCHING_EMS = 0.03;
 /** So is one beside a letter with a sign on it, which some printers set wide. */
 const MARKED_GAP_EMS = 0.14;
 
-/**
- * Letters that join the one after them. Where two words touch and the second
- * starts in one that is drawn as a word's end, an invisible sign parts them.
- */
-const JOINS_NEXT =
-  /[\u0626\u0628\u062a-\u062e\u0633-\u063a\u0641-\u0647\u0649\u064a\u0679-\u0687\u069a-\u06bf\u06c1\u06c2\u06cc\u06be\u06d0\u06d2]$/u;
-const NON_JOINER = "\u200c";
 const HAS_MARK = /\p{M}/u;
 
 /** Text written up or down the page: it stays as poppler gives it. */
@@ -288,17 +281,7 @@ function readCell(
   line: FlowLine,
 ): FlowWord[] {
   const [x0, x1] = reach(cell);
-  let pieces = fromRight
-    ? piecesFromRight(cell, arabic)
-    : piecesFromLeft(cell, arabic);
-  if (fromRight) {
-    const facing = facingBrackets(pieces.flatMap((p) => p.letters));
-    let k = 0;
-    pieces = pieces.map((p) => ({
-      ...p,
-      letters: p.letters.map(() => facing[k++]!),
-    }));
-  }
+  const pieces = inReadingOrder(cell, fromRight, arabic);
   const made = wordsOf(pieces, fromRight, x0 + x1);
   const texts = made.map((m) => textOf(m.letters));
   const sign = fromRight && made.length > 1 ? SIGN_FIRST.exec(texts[0]!) : null;

@@ -369,10 +369,12 @@ describe("a name for a cluster of shapes", () => {
     expect(await small(`${NAMED} (m) Tj`)).toBe("ল্যম");
   });
 
-  it("in Arabic or Hebrew stays out of it: a line is written as painted", async () => {
+  // Until 2026-12-27 a slide had such a line as painted, and this name was left
+  // out of it. It is read now (./right-to-left-lines), by the names as well.
+  it("in Arabic or Hebrew is written where it names one shape", async () => {
     const seen = { s: "س" };
     expect(await small(`(m s) Tj`, seen)).toBe("ম س");
-    expect(await small(`(m ) Tj ${says("سَ")} (s) Tj EMC`, seen)).toBe("ম س");
+    expect(await small(`(m ) Tj ${says("سَ")} (s) Tj EMC`, seen)).toBe("ম سَ");
   });
 
   it("does not speak for a cluster inside another, nor for Latin shapes", async () => {

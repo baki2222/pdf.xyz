@@ -13,6 +13,10 @@
  * together: mark by mark, and code by code. Where they differ in one glyph the
  * page keeps pdf.js's letters. A page without a letter from U+0900 to U+0DFF is
  * not read again.
+ *
+ * A slide in Arabic, Hebrew, Persian or Urdu is read so as well (`leftward`):
+ * Chrome gives a glyph the letter of any script that is drawn alike, a Persian
+ * yeh in an Arabic word, and says beside it which one it is.
  */
 import type { PDFDocument } from "pdf-lib";
 import {
@@ -85,6 +89,9 @@ function glyphsOf(
     ? list.filter((g): g is GlyphLike => typeof g === "object" && g !== null)
     : [];
 }
+
+/** A sign that is written on its letter. */
+const ONLY_SIGNS = /^\p{M}+$/u;
 
 /** One glyph as both readers have it. */
 interface Both {
@@ -161,20 +168,45 @@ function nameOf(
 }
 
 /**
+ * What the file says a letter with its signs is, on a page that runs to the
+ * left. Only a stretch with one shape that takes room, the others being drawn
+ * on it: a longer name does not say which of its letters stands where.
+ */
+function leftwardNames(both: readonly Both[][], stretches: readonly Stretch[]) {
+  both.forEach((own, s) => {
+    const { says } = stretches[s]!;
+    if (!says || stretches[s + 1]?.mark !== "end") return;
+    const letters = own.filter(
+      ({ g, letter }) => g.glyph.tx !== 0 && !ONLY_SIGNS.test(letter),
+    );
+    const name = letters.length === 1 ? says(own.length) : null;
+    if (!name?.trim() || /[\p{Cc}\ufffd]/u.test(name)) return;
+    for (const at of own)
+      if (at === letters[0]) at.word.text = name;
+      else at.word.skip = true;
+  });
+}
+
+/**
  * The words of page `pageNumber` of `doc`, for the operators pdf.js paints it
  * by; null where the page stays as pdf.js reads it. `load` is asked only for a
- * page with a letter of an Indian script.
+ * page with a letter of an Indian script, or of a right-to-left one where
+ * `leftward` ones are wanted.
  */
 export async function scanWords(
   load: () => Promise<PDFDocument | null>,
   pageNumber: number,
   ol: OpList,
   OPS: NodePdfjs["OPS"],
+  leftward = false,
 ): Promise<ScanWords | null> {
-  const isIndic = ol.fnArray.some((_, i) =>
-    glyphsOf(OPS, ol, i)?.some((g) => INDIC.test(letterOf(g))),
-  );
-  const doc = isIndic ? await load() : null;
+  const has = (letters: RegExp) =>
+    ol.fnArray.some((_, i) =>
+      glyphsOf(OPS, ol, i)?.some((g) => letters.test(letterOf(g))),
+    );
+  const isIndic = has(INDIC);
+  const isLeftward = leftward && has(LEFTWARD);
+  const doc = isIndic || isLeftward ? await load() : null;
   // An encrypted file is still encrypted in pdf-lib's hands.
   if (!doc || doc.isEncrypted) return null;
   const lib = await import("pdf-lib");
@@ -188,6 +220,12 @@ export async function scanWords(
   }
   const read = matched(OPS, ol, stretches);
   if (!read) return null;
+  if (!isIndic) {
+    // Of the words of an Indian page only what is said of a glyph is wanted.
+    for (const { word } of read.both.flat()) delete word.begins;
+    leftwardNames(read.both, stretches);
+    return read.words;
+  }
   const all = read.both.flat();
   const spaces = drawnSpaces(all.map(({ g }) => g));
   if (!spaces.indic) return null;
@@ -213,6 +251,8 @@ export async function scanWords(
     const follower = after.get(own.at(-1)!);
     if (name.endsWith(" ") && follower) follower.word.spaced = true;
   });
+
+  if (isLeftward) leftwardNames(read.both, stretches);
 
   /** A space without a width is the shape of a sign. */
   const isSpace = (g: Glyph) => spaces.isSpace(g) && g.glyph.tx !== 0;

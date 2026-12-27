@@ -91,8 +91,9 @@
  * layers, places each of them as a picture: `picturesOnly`). Text is read
  * only where the clip's bounds (the CropBox first) show it, glyph by glyph,
  * but a glyph a clip cuts partly is placed whole, and a curved clip is taken
- * as its bounding box. Right-to-left text is written
- * in the order it is painted.
+ * as its bounding box. PDF to Word writes
+ * right-to-left text in the order it is painted, PowerPoint in the order it is
+ * read in (`./right-to-left-lines`).
  * Vertical text is approximated. Each is a rendering difference, not a loss
  * of content.
  */
@@ -154,6 +155,8 @@ import {
   type ClipShape,
   type DecodedImage,
 } from "./picture-pixels";
+import { readsFromRight } from "../pdf-text/reading-letters";
+import { rightToLeftLines, type ReadLine } from "./right-to-left-lines";
 import { layersHide, splitLayers } from "./split-layer";
 import { scanWords, type ScanWords } from "./scan-words";
 
@@ -201,6 +204,8 @@ export interface ScannedRun {
    * words: see {@link ScannedPage.linkAreas}.
    */
   href?: string;
+  /** The language its right-to-left letters show (`./right-to-left-lines`). */
+  language?: string;
   /**
    * The PDF's font is a narrow, light or other cut of `family`, so its
    * letters are not as wide as the family's own (`./deck-paragraphs`).
@@ -245,6 +250,11 @@ export interface ScannedTextLine extends Placement {
   firstPiece?: number;
   /** Something small is painted just left of the line, as a list's bullet is. */
   marked?: boolean;
+  /**
+   * PowerPoint's scan only: the line starts at the right, and its runs are in
+   * the order they are read in (`./right-to-left-lines`).
+   */
+  fromRight?: true;
 }
 
 /** An area of a page that opens a web or mail address. */
@@ -838,6 +848,8 @@ interface Glyph {
   spaced?: true;
   /** ... the first glyph of its text object. */
   begins?: true;
+  /** Not seen, and its top is where its foot would be: see `standUp`. */
+  mirrored?: true;
   ascent: number;
   descent: number;
   run: Omit<ScannedRun, "text">;
@@ -932,6 +944,38 @@ function startLine(g: Glyph): LineBuild {
     glyphs: [{ g, spaceBefore: false }],
     said: g,
   };
+}
+
+/**
+ * The words a text recogniser lays over a scan (Tesseract) in Arabic or Hebrew:
+ * not seen, in the order they are read, and mirrored so that they run to the
+ * left. Here each letter stands upright at its place, as other pages have it.
+ */
+function standUp(glyphs: readonly Glyph[]): readonly Glyph[] {
+  if (!glyphs.some((g) => g.mirrored && readsFromRight(g.unicode)))
+    return glyphs;
+  return glyphs.map((g) =>
+    g.mirrored
+      ? {
+          ...g,
+          ox: g.ox + g.dx * g.advance,
+          oy: g.oy + g.dy * g.advance,
+          dx: -g.dx,
+          dy: -g.dy,
+        }
+      : g,
+  );
+}
+
+/** Glyphs in paint order, as lines. */
+function linesOf(glyphs: readonly Glyph[]): LineBuild[] {
+  const out: LineBuild[] = [];
+  let line: LineBuild | undefined;
+  for (const g of glyphs) {
+    if (line && lineAccepts(line, g)) addToLine(line, g);
+    else out.push((line = startLine(g)));
+  }
+  return out;
 }
 
 /** Alphabetic Presentation Forms (U+FB00–U+FB4F): ligatures such as fi. */
@@ -1105,7 +1149,7 @@ interface TextElement {
    * An upright line's glyphs in paint order, one entry per op: how far right
    * the words are painted once `op` is done. See {@link drawingUnderWords}.
    */
-  painted?: readonly { op: number; right: number }[];
+  painted?: readonly { op: number; right: number; left?: number }[];
   /**
    * With `painted`: the lowest baseline of its glyphs. The line's own is its
    * FIRST glyph's, which in "$49" with a small raised "$" is halfway up the
@@ -1654,6 +1698,7 @@ function walkPage(
     const dy = dir[1]! / len;
     const mode = st.renderMode & 3;
     const invisible = mode === 3;
+    const mirrored = invisible && !vertical && t[2] * dy - t[3] * dx < 0;
     const color = mode === 1 ? st.stroke : st.fill;
     const inMask = inMaskAt(op);
     const run: Omit<ScannedRun, "text"> = {
@@ -1790,6 +1835,7 @@ function walkPage(
           ...(word?.hangs ? { hangs: word.hangs } : {}),
           ...(word?.spaced ? { spaced: word.spaced } : {}),
           ...(word?.begins ? { begins: word.begins } : {}),
+          ...(mirrored ? { mirrored } : {}),
           ascent,
           descent,
           run: runAt(start, end, unicode.trim() === ""),
@@ -2111,47 +2157,56 @@ function walkPage(
   }
 
   // Glyphs → lines, in paint order.
-  let line: LineBuild | null = null;
-  const flush = () => {
-    if (!line) return;
+  const push = (line: LineBuild, read?: ReadLine<Glyph>) => {
     const done = finishLine(line);
-    if (done) {
-      const corners = [
-        [done.x, done.y],
-        [done.x + done.width, done.y + done.height],
-      ];
-      const box: Box =
-        done.rotation === 0
-          ? [corners[0]![0]!, corners[0]![1]!, corners[1]![0]!, corners[1]![1]!]
-          : rotatedBox(done);
-      elements.push({
-        kind: "text",
-        op: line.op,
-        box,
-        line: done,
-        ...through(line.op),
-        ...(!expandMerged && done.rotation === 0
-          ? {
-              painted: paintedRight(line),
-              lowest: line.glyphs.reduce(
-                (y, { g }) => (blank(g) ? y : Math.max(y, g.oy)),
-                -Infinity,
-              ),
-            }
-          : {}),
-        ...(expandMerged ? { glyphOps: glyphOpsOf(line) } : {}),
-      });
+    if (!done) return;
+    if (read) {
+      done.runs = read.runs;
+      if (read.fromRight) done.fromRight = true;
     }
-    line = null;
+    const corners = [
+      [done.x, done.y],
+      [done.x + done.width, done.y + done.height],
+    ];
+    const box: Box =
+      done.rotation === 0
+        ? [corners[0]![0]!, corners[0]![1]!, corners[1]![0]!, corners[1]![1]!]
+        : rotatedBox(done);
+    elements.push({
+      kind: "text",
+      op: line.op,
+      box,
+      line: done,
+      ...through(line.op),
+      ...(!expandMerged && done.rotation === 0
+        ? {
+            painted: read ? paintedReach(read) : paintedRight(line),
+            lowest: line.glyphs.reduce(
+              (y, { g }) => (blank(g) ? y : Math.max(y, g.oy)),
+              -Infinity,
+            ),
+          }
+        : {}),
+      ...(expandMerged ? { glyphOps: glyphOpsOf(line) } : {}),
+    });
   };
-  for (const g of glyphs) {
-    if (line && lineAccepts(line, g)) addToLine(line, g);
-    else {
-      flush();
-      line = startLine(g);
-    }
+  const lines = linesOf(expandMerged ? glyphs : standUp(glyphs));
+  const read = expandMerged
+    ? null
+    : rightToLeftLines(
+        lines.map((l) => l.glyphs.map(({ g }) => g)),
+        runKey,
+      );
+  for (const other of read?.others ?? lines.keys())
+    if (typeof other === "number") push(lines[other]!);
+    else for (const line of linesOf(other)) push(line);
+  for (const line of read?.lines ?? []) {
+    const [first, ...rest] = line.painted;
+    const build = startLine(first!);
+    for (const g of rest) addToLine(build, g);
+    build.op = line.painted.reduce((op, g) => Math.min(op, g.op), Infinity);
+    push(build, line);
   }
-  flush();
   if (!expandMerged) markListLines(elements, pageBox[3]);
   elements.sort((a, b) => a.op - b.op);
   return expandMerged ? elements : drawingUnderWords(elements);
@@ -2176,6 +2231,21 @@ function paintedRight(line: LineBuild): { op: number; right: number }[] {
     const last = out.at(-1);
     if (last?.op === g.op) last.right = Math.max(last.right, right);
     else out.push({ op: g.op, right: Math.max(last?.right ?? right, right) });
+  }
+  return out;
+}
+
+/** The same for a line that was put together from pieces, on both sides. */
+function paintedReach({
+  painted,
+}: ReadLine<Glyph>): { op: number; right: number; left: number }[] {
+  const out: { op: number; right: number; left: number }[] = [];
+  for (const g of [...painted].sort((a, b) => a.op - b.op)) {
+    const last = out.at(-1);
+    const right = Math.max(last?.right ?? -Infinity, g.ox + g.advance);
+    const left = Math.min(last?.left ?? Infinity, g.ox);
+    if (last?.op === g.op) Object.assign(last, { right, left });
+    else out.push({ op: g.op, right, left });
   }
   return out;
 }
@@ -2233,7 +2303,8 @@ function drawingUnderWords(elements: readonly Element[]): Element[] {
       const beforeItsWords =
         next > 0 &&
         next < painted.length &&
-        x0 >= painted[next - 1]!.right - touch;
+        (x0 >= painted[next - 1]!.right - touch ||
+          x1 <= (painted[next - 1]!.left ?? -Infinity) + touch);
       const underline =
         y1 - y0 <= UNDERLINE_EM * em &&
         y0 >= lowest! - 0.02 * em &&
@@ -3379,7 +3450,7 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
           ? []
           : await pageLinks(page, base, pageBox);
       const masks = softMasksOf(pdfjs.OPS, ol);
-      const words = await scanWords(readable, n, ol, pdfjs.OPS);
+      const words = await scanWords(readable, n, ol, pdfjs.OPS, !bestEffort);
       const elements = walkPage(
         pdfjs,
         page,
