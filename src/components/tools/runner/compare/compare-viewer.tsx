@@ -109,10 +109,10 @@ export const COMPARE_LAYER_CSS = `
 [data-compare-viewer] [data-viewer-scroller]{height:min(70vh,44rem);min-height:18rem;overflow:auto;position:relative}
 [data-compare-viewer] [data-mark-box]{margin:0;padding:0;border-radius:1px}
 [data-compare-viewer] [data-mark-box="removed"]{background:linear-gradient(#b91c1c,#b91c1c) 0 58%/100% clamp(1px,12%,2px) no-repeat rgb(220 38 38 / 0.28)}
-[data-compare-viewer] [data-mark-box="added"]{background:linear-gradient(#15803d,#15803d) 0 100%/100% clamp(1px,12%,2px) no-repeat rgb(22 163 74 / 0.28)}
+[data-compare-viewer] [data-mark-box="added"]{padding-bottom:min(.12em,1px);background:linear-gradient(#15803d,#15803d) 0 100%/100% clamp(1px,12%,2px) no-repeat rgb(22 163 74 / 0.28)}
 [data-compare-viewer] [data-mark-box="line"]{background:none;outline:1px dashed #4b5563}
 [data-compare-viewer] [data-mark-box="line"][data-on]{outline:none}
-[data-compare-viewer] [data-mark-ring]{margin:0 -2px;padding:0 2px;outline:3px solid #1d4ed8;outline-offset:1px}
+[data-compare-viewer] [data-mark-ring]{margin:0 -2px;padding:0 2px;outline:clamp(1.5px,.25em,3px) solid #1d4ed8;outline-offset:1px}
 `;
 
 /** Said on a page past the text-item cap that holds changes: none is marked there. */

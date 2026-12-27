@@ -30,5 +30,5 @@ export const TEXT_LAYER_CSS = `
 [data-viewer-marks] > i{position:absolute;box-sizing:content-box;mix-blend-mode:multiply}
 [data-mark-box]{margin:-1px;padding:1px;border-radius:2px;background:rgb(255 200 0 / 0.45)}
 [data-mark-box][data-on]{background:rgb(255 120 0 / 0.6)}
-[data-mark-ring]{margin:-1px;padding:1px;border-radius:2px;outline:2px solid rgb(200 80 0)}
+[data-mark-ring]{margin:-1px;padding:1px;border-radius:2px;outline:clamp(1px,.2em,2px) solid rgb(200 80 0)}
 `;

@@ -44,6 +44,8 @@ export interface MarkBox {
   y: number;
   width: number;
   height: number;
+  /** The height of its lowest line of text. */
+  line: number;
 }
 
 /** A mark or a run in the frame of its own text: `u` along it, `v` across. */
@@ -57,12 +59,18 @@ interface Flat {
   u1: number;
   v0: number;
   v1: number;
+  line: number;
 }
 
 /** Marks this far apart, in heights of their line, are still one run. */
 const RUN_GAP = 1.5;
-/** Nearer than this, in px, two rings of 4 px each would lie on each other. */
-const RING_REACH = 8;
+/**
+ * How far from its words a ring reaches, in px: a quarter of their height, 1.5
+ * to 3, and 1 of space (its drawing is in `text-layer-css.ts` and
+ * `compare-viewer.tsx`). On a phone, where a page's letters are 5 px high, a
+ * ring of 3 px lay over the line above.
+ */
+const ringReach = (line: number) => Math.min(3, Math.max(1.5, line / 4)) + 1;
 
 const turned = (angle: number) => {
   const t = (angle * Math.PI) / 180;
@@ -92,6 +100,7 @@ function flat(m: MarkRect): Flat {
     u1: u + Math.max(0, along) / 2,
     v0: v - across / 2,
     v1: v + across / 2,
+    line: across,
   };
 }
 
@@ -109,6 +118,7 @@ function box(f: Flat): MarkBox {
     y: u * sin + v * cos - height / 2,
     width,
     height,
+    line: f.line,
   };
 }
 
@@ -119,6 +129,7 @@ const over = (a: Flat, b: Flat): Flat => ({
   u1: Math.max(a.u1, b.u1),
   v0: Math.min(a.v0, b.v0),
   v1: Math.max(a.v1, b.v1),
+  line: Math.min(a.line, b.line),
 });
 
 /** The marks of one match that stand on one line, each line from its start. */
@@ -177,13 +188,15 @@ function apart(rings: readonly Flat[]): Flat[] {
   for (;;) {
     const out: Flat[] = [];
     for (const ring of left) {
-      const at = out.findIndex(
-        (o) =>
-          ring.u0 < o.u1 + RING_REACH &&
-          o.u0 < ring.u1 + RING_REACH &&
-          ring.v0 < o.v1 + RING_REACH &&
-          o.v0 < ring.v1 + RING_REACH,
-      );
+      const at = out.findIndex((o) => {
+        const reach = ringReach(ring.line) + ringReach(o.line);
+        return (
+          ring.u0 < o.u1 + reach &&
+          o.u0 < ring.u1 + reach &&
+          ring.v0 < o.v1 + reach &&
+          o.v0 < ring.v1 + reach
+        );
+      });
       if (at < 0) out.push(ring);
       else out[at] = over(out[at]!, ring);
     }
@@ -246,20 +259,26 @@ export function drawMarks(host: HTMLElement, marks: readonly PlacedMark[]) {
     marks.map(({ el, match, on, kind }) => {
       const r = el.getBoundingClientRect();
       const text = el.parentElement!;
+      // A browser rounds the height of an inline element to whole pixels, so
+      // that of its text item is read: with letters 5 px high the round one
+      // put the line of an added word through it.
+      const whole = text.getBoundingClientRect();
       const layer = text.closest<HTMLElement>("[data-main-rotation]");
       const angle =
-        degrees(layer?.dataset.mainRotation) +
-        degrees(text.style.getPropertyValue("--rotate"));
+        ((degrees(layer?.dataset.mainRotation) +
+          degrees(text.style.getPropertyValue("--rotate"))) %
+          360) +
+        360;
       return {
         match,
         on,
         kind,
         text: el.textContent ?? "",
-        angle: ((angle % 360) + 360) % 360,
-        x: r.left - page.left,
-        y: r.top - page.top,
-        width: r.width,
-        height: r.height,
+        angle: angle % 360,
+        x: (angle % 180 === 90 ? whole : r).left - page.left,
+        y: (angle % 180 === 0 ? whole : r).top - page.top,
+        width: (angle % 180 === 90 ? whole : r).width,
+        height: (angle % 180 === 0 ? whole : r).height,
         line: angle % 90 === 0 ? undefined : el.offsetHeight,
       };
     }),
@@ -275,6 +294,8 @@ export function drawMarks(host: HTMLElement, marks: readonly PlacedMark[]) {
     el.style.top = `${(b.y / page.height) * 100}%`;
     el.style.width = `${(b.width / page.width) * 100}%`;
     el.style.height = `${(b.height / page.height) * 100}%`;
+    // What the thickness of a ring goes by.
+    el.style.fontSize = `${b.line}px`;
     if (b.angle) el.style.transform = `rotate(${b.angle}deg)`;
     return el;
   });

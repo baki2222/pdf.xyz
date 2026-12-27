@@ -488,9 +488,14 @@ test.describe("on a phone, where the letters of a page are small", () => {
     await page
       .getByRole("button", { name: "Show changes on the pages" })
       .click();
+    // The ring is as dark as a line, and is not what is looked for.
+    await page.addStyleTag({
+      content: "[data-mark-ring]{outline:0!important}",
+    });
+    // How much of the letters' ink stands above the line.
     for (const [side, kind, from, to] of [
-      ["left", "removed", 0.4, 0.7],
-      ["right", "added", 0.8, 1],
+      ["left", "removed", 0.35, 0.75],
+      ["right", "added", 0.9, 1],
     ] as const) {
       await page.locator(`[data-compare-show="${side}"]`).click();
       const box = page
@@ -500,32 +505,58 @@ test.describe("on a phone, where the letters of a page are small", () => {
         .first();
       await expect(box).toBeVisible();
       await box.scrollIntoViewIfNeeded();
-      const height = (await box.boundingBox())!.height;
+      const { x, y, width, height } = (await box.boundingBox())!;
       // Small enough that a line of 2 px is a third of the letters.
       expect(height).toBeLessThan(8);
-      const shot = (await box.screenshot()).toString("base64");
-      const rows = await page.evaluate(async (data) => {
-        const image = new Image();
-        image.src = `data:image/png;base64,${data}`;
-        await image.decode();
-        const canvas = document.createElement("canvas");
-        [canvas.width, canvas.height] = [image.width, image.height];
-        const at = canvas.getContext("2d")!;
-        at.drawImage(image, 0, 0);
-        // The rows a line fills from side to side: no light pixel in them.
-        const out: number[] = [];
-        for (let y = 0; y < image.height; y++) {
-          const row = at.getImageData(4, y, image.width - 8, 1).data;
-          let light = 0;
-          for (let i = 0; i < row.length; i += 4)
-            if (row[i]! + row[i + 1]! + row[i + 2]! > 400) light += 1;
-          if (light === 0) out.push((y + 0.5) / image.height);
-        }
-        return out;
-      }, shot);
-      expect(rows.length, `${kind}: the line is there`).toBeGreaterThan(0);
-      expect(Math.min(...rows), kind).toBeGreaterThan(from);
-      expect(Math.max(...rows), kind).toBeLessThan(to);
+      const clip = { x, y: y - 3, width, height: height + 6 };
+      const marked = (await page.screenshot({ clip })).toString("base64");
+      const hide = await page.addStyleTag({
+        content: "[data-viewer-marks]{visibility:hidden}",
+      });
+      const bare = (await page.screenshot({ clip })).toString("base64");
+      await hide.evaluate((el) => (el as Element).remove());
+      const seen = await page.evaluate(
+        async (shots) => {
+          const [on, off] = await Promise.all(
+            shots.map(async (data) => {
+              const image = new Image();
+              image.src = `data:image/png;base64,${data}`;
+              await image.decode();
+              const canvas = document.createElement("canvas");
+              [canvas.width, canvas.height] = [image.width, image.height];
+              const at = canvas.getContext("2d")!;
+              at.drawImage(image, 0, 0);
+              return at.getImageData(0, 0, image.width, image.height);
+            }),
+          );
+          const { width, height } = on!;
+          const light = (of: ImageData, x: number, y: number) => {
+            const i = (y * width + x) * 4;
+            return of.data[i]! + of.data[i + 1]! + of.data[i + 2]!;
+          };
+          // The first row the line fills from side to side.
+          let line = 0;
+          const fills = (y: number) => {
+            for (let x = 4; x < width - 4; x++)
+              if (light(on!, x, y) > 400) return false;
+            return true;
+          };
+          while (line < height && !fills(line)) line++;
+          let [ink, above] = [0, 0];
+          for (let y = 0; y < height; y++)
+            for (let x = 0; x < width; x++)
+              if (light(off!, x, y) < 300) {
+                ink += 1;
+                if (y < line) above += 1;
+              }
+          return { line, height, ink, above: above / ink };
+        },
+        [marked, bare],
+      );
+      expect(seen.line, `${kind}: the line is there`).toBeLessThan(seen.height);
+      expect(seen.ink).toBeGreaterThan(50);
+      expect(seen.above, `${kind}: ink above its line`).toBeGreaterThan(from);
+      expect(seen.above, kind).toBeLessThanOrEqual(to);
     }
   });
 });

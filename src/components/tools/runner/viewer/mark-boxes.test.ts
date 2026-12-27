@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { boxesOf, type MarkRect } from "./mark-boxes";
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from "vitest";
+import { boxesOf, drawMarks, type MarkRect } from "./mark-boxes";
 
 /**
  * One box round each run of marked words on a line, and one ring round what
@@ -110,6 +111,16 @@ describe("the ring", () => {
     );
   });
 
+  it("is thinner on small letters, so their lines keep a ring each", () => {
+    // 5 px high and 5.5 apart, as a page on a phone.
+    const small = (y: number) => active({ y, height: 5 });
+    const { rings } = boxesOf([...small(0), ...small(10.5)]);
+    expect(rings.map((r) => [r.y, r.height, r.line])).toEqual([
+      [0, 5, 5],
+      [10.5, 5, 5],
+    ]);
+  });
+
   it("never crosses a box it is not round, whatever joins it on the way", () => {
     // The third line reaches the first two only once they are one ring.
     const { boxes, rings } = boxesOf([
@@ -133,5 +144,58 @@ describe("the ring", () => {
         expect(apart || within).toBe(true);
       }
     expect(rings.length).toBeGreaterThan(0);
+  });
+});
+
+describe("what is drawn", () => {
+  /** An element that stands at `left, top` and is `width` by `height`. */
+  const at = (
+    tag: string,
+    left: number,
+    top: number,
+    width: number,
+    height: number,
+  ) => {
+    const el = document.createElement(tag);
+    vi.spyOn(el, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(left, top, width, height),
+    );
+    return el;
+  };
+
+  it("is as high as its text item, which no browser rounds, in shares of the page", () => {
+    const host = at("div", 100, 50, 200, 400);
+    const text = at("span", 110, 60, 80, 4.6);
+    const mark = at("mark", 120, 59, 20, 5);
+    text.append(mark);
+    const place = { el: mark, match: 0, on: true, kind: "added" };
+    drawMarks(host, [place]);
+    const [box, ring, ...more] = [...host.children] as HTMLElement[];
+    expect(more).toEqual([]);
+    expect(box!.dataset.markBox).toBe("added");
+    expect(ring!.dataset.markRing).toBeDefined();
+    for (const el of [box!, ring!]) {
+      expect(Number.parseFloat(el.style.left)).toBeCloseTo(10);
+      expect(Number.parseFloat(el.style.top)).toBeCloseTo(2.5);
+      expect(Number.parseFloat(el.style.width)).toBeCloseTo(10);
+      expect(Number.parseFloat(el.style.height)).toBeCloseTo(1.15);
+      expect(Number.parseFloat(el.style.fontSize)).toBeCloseTo(4.6);
+    }
+    // Drawn again, it is there once.
+    drawMarks(host, [place]);
+    expect(host.children).toHaveLength(2);
+  });
+
+  it("goes by the width of its text item where the text is turned", () => {
+    const host = at("div", 0, 0, 100, 100);
+    const text = at("span", 10, 10, 4.6, 80);
+    text.style.setProperty("--rotate", "-90deg");
+    const mark = at("mark", 9, 30, 5, 20);
+    text.append(mark);
+    drawMarks(host, [{ el: mark, match: 0, on: false, kind: undefined }]);
+    const { style } = host.children[0] as HTMLElement;
+    expect(Number.parseFloat(style.width)).toBeCloseTo(20);
+    expect(Number.parseFloat(style.height)).toBeCloseTo(4.6);
+    expect(style.transform).toBe("rotate(270deg)");
   });
 });
