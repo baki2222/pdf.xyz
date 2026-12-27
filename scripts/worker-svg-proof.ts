@@ -4,7 +4,7 @@
  * back (`src/lib/workers/pdf-to-svg/image-proof.ts`): letters as shapes and as
  * text, a ZIP of two chosen pages, a turned page, a layer with an odd name, JPEGs
  * whose colours only the PDF knows, two clips, a page in print colours through
- * the image's own Ghostscript, four alphabets whose letters Ghostscript would
+ * the image's own Ghostscript, three alphabets whose letters Ghostscript would
  * spoil (with a run that leaves them spoiled), and controls that the verdict
  * must refuse.
  * Then the question the heartbeat publishes as `pdfToSvg`, asked the same way

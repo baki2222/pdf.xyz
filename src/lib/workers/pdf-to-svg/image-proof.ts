@@ -257,7 +257,7 @@ export async function runSvgImageProof(
   );
   let words: string[][] = [];
   await check(
-    "four alphabets in screen colours: the words mutool can write",
+    "three alphabets in screen colours: the words mutool can write",
     await lettersPdf(false),
     { letters: "text" },
     svgZipName("proof"),

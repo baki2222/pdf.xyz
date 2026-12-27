@@ -501,7 +501,7 @@ jobs:
       # PDF to SVG (2026-12-27): real jobs through the image's own mutool,
       # each file read back: letters as shapes and as text, two chosen pages
       # in a ZIP, a turned page, a layer with an odd name, a page in print
-      # colours through the image's own Ghostscript, four alphabets whose
+      # colours through the image's own Ghostscript, three alphabets whose
       # letters it would spoil, controls the verdict must refuse, and the
       # start-up proof behind `pdfToSvg`.
       - name: Worker image PDF to SVG proof (inside the built worker image)
