@@ -103,6 +103,7 @@ const SPEC = {
     isolatedEditing: true,
     lettersKept: true,
     picturesKept: true,
+    ocrUnevenLight: true,
     epubAnchorLinks: true,
     pptExportOptions: true,
     pdfOpenPassword: true,

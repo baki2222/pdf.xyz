@@ -212,6 +212,12 @@ import {
   RESIZE_SIZES,
 } from "@/lib/pdf/resize";
 import {
+  HANDOUT_COUNTS,
+  HANDOUT_LABEL,
+  HANDOUT_LINED_COUNT,
+  handoutCountLabel,
+} from "@/lib/pdf/deck-handout-options";
+import {
   N_UP_BORDER_PT,
   N_UP_COUNTS,
   N_UP_MARGINS,
@@ -2199,6 +2205,8 @@ export const guides: Guide[] = [
         body: [
           "A page fed through the scanner at a slight angle, or scanned sideways or upside down, is read badly or not at all. Two boxes in the tool fix that in the same run: tick “Straighten crooked pages” to level pages that went in at an angle, and “Turn pages upright” to turn pages that face the wrong way. Both work on PDF pages that have no text yet, and on a JPG or PNG, which your browser first puts on a PDF page.",
           "A scan covered in specks needs a third box: tick “Clean up noisy scans” and our server reads the words from a cleaned copy of each page. The page in your file keeps every mark as it was scanned.",
+          "A page or photo with a shadow, dark corners or a stain needs no box. Our server evens the light in the copy it reads, and leaves the page in your file as it was. Blurred or very small print, and letters washed out by glare, are not helped by this, so scan such a page again if you can.",
+          "None of these makes the paper itself white. If you want that, open the scan in Grayscale PDF first, choose “Black and white”, and run OCR on the file you get. Used after OCR, Grayscale PDF would remove the searchable text, because it turns every page into a picture.",
         ],
       },
       {
@@ -2250,7 +2258,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-09-17",
-    updated: "2026-12-23",
+    updated: "2026-12-27",
   },
   {
     slug: "how-to-password-protect-a-pdf",
@@ -4251,6 +4259,7 @@ export const guides: Guide[] = [
         heading: "When another tool is the better fit",
         body: [
           `Pages go onto the sheets in their own order. For a booklet you fold and staple, use ${nameOf("booklet-pdf")} instead: it puts the pages two to a side in the order that reads correctly once the sheets are printed on both sides and folded. To change the order first, such as moving a cover page or dropping blank pages, use ${nameOf("organize-pages")} and then make the sheets.`,
+          `For a PowerPoint deck you still have as a .pptx, .ppt or .odp, ${nameOf("powerpoint-to-pdf")} makes the handout as it converts, and its ${HANDOUT_LINED_COUNT} to a sheet has ruled lines beside each slide.`,
           `To print one page per sheet on different paper, such as a ${RESIZE_LETTER} document on ${RESIZE_A4}, use ${nameOf("resize-pdf")} instead.`,
         ],
       },
@@ -4281,7 +4290,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-30",
-    updated: "2026-12-06",
+    updated: "2026-12-27",
   },
   {
     slug: "how-to-add-bates-numbers-to-a-pdf",
@@ -4883,7 +4892,7 @@ export const guides: Guide[] = [
         heading: "Getting a good result",
         body: [
           "OCR reads printed and typed text: letters, forms, contracts, book pages and office documents. It is not made for handwriting, which usually comes back as nonsense or not at all.",
-          "The clearer the scan, the fewer mistakes. Scan in your scanner's document or text setting rather than a low-resolution preview, keep the page straight and flat, and avoid shadows, glare and blur when you photograph a page with a phone.",
+          "The clearer the scan, the fewer mistakes. Scan in your scanner's document or text setting rather than a low-resolution preview, keep the page straight and flat, and avoid glare and blur when you photograph a page with a phone. A shadow across a page of the PDF does less harm: our server evens the light in the copy it reads.",
         ],
       },
       {
@@ -4919,7 +4928,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-11-07",
-    updated: "2026-12-23",
+    updated: "2026-12-27",
   },
   // Added 2026-10-31 for the "Bangla PDF to Word" search family. Written
   // only after production read a Bengali page back, measured: the proof is
@@ -4972,7 +4981,7 @@ export const guides: Guide[] = [
         heading: "Getting a good result",
         body: [
           `OCR reads printed and typed ${BN}: books, letters, forms, office documents and newspaper pages. It is not made for handwriting, which usually comes back as nonsense or not at all.`,
-          "The clearer the scan, the fewer mistakes. Scan in your scanner's document or text setting rather than a low-resolution preview, keep the page straight and flat, and avoid shadows, glare and blur if you photograph it with a phone.",
+          "The clearer the scan, the fewer mistakes. Scan in your scanner's document or text setting rather than a low-resolution preview, keep the page straight and flat, and avoid shadows, glare and blur if you photograph it with a phone. For a page with a shadow that is already in a PDF, our server evens the light in the copy it reads.",
           "Even on a clean scan, read the result through. A misread usually changes one letter cluster, not a whole word: a vowel sign or a small mark such as the chandrabindu (ঁ) can be dropped, or a conjunct read as a similar one.",
         ],
       },
@@ -5302,6 +5311,8 @@ export const guides: Guide[] = [
       "odp to pdf",
       "save slides as pdf",
       "convert presentation to pdf",
+      "powerpoint handout pdf",
+      "3 slides per page with lines",
     ],
     intro: [
       `To convert a PowerPoint presentation to PDF, open ${nameOf("powerpoint-to-pdf")}, add your .pptx, .ppt, .odp, .ppsx, .pps, .potx or .pot file, press Convert to PDF, and download the result. You get one slide per page, and anyone can open it without PowerPoint.`,
@@ -5312,6 +5323,7 @@ export const guides: Guide[] = [
       `Open the ${nameOf("powerpoint-to-pdf")} tool.`,
       "Drag your .pptx, .ppt, .odp, .ppsx, .pps, .potx or .pot onto the box that says “Add your presentation, or browse”, or click it to choose the file. Remove swaps it for another.",
       "To have speaker notes or hidden slides in the PDF, tick Include speaker notes or Include hidden slides; otherwise both are left out.",
+      `To print the deck, choose how many slides go on a sheet under ${HANDOUT_LABEL}; leave it off for one slide per page.`,
       "Press Convert to PDF. The deck uploads over an encrypted connection, and the button follows the job while LibreOffice converts it.",
       `When “Your PDF is ready.” appears, press Download. The link stops working after ${DEFAULT_RETENTION.outputTtlMinutes} minutes, so save the PDF before you close the tab.`,
       "Skim the pages before you send them: a missing font or an elaborate effect can come out slightly different.",
@@ -5326,10 +5338,18 @@ export const guides: Guide[] = [
         ],
       },
       {
+        id: "handouts",
+        heading: "Handouts: several slides on a sheet",
+        body: [
+          `Under ${HANDOUT_LABEL}, choose ${HANDOUT_COUNTS.slice(0, -1).join(", ")} or ${HANDOUT_COUNTS.at(-1)} slides per sheet, on ${labelOf(N_UP_SHEETS, "a4")} or ${labelOf(N_UP_SHEETS, "letter")}. The ${HANDOUT_LINED_COUNT} to a sheet has ruled lines beside each slide for handwritten notes; the others fill the sheet across, then down, turned whichever way shows the slides larger. Each slide has a thin border.`,
+          `Your browser makes the handout from the finished PDF, so nothing is uploaded a second time, and choosing another count after the job lays out the same PDF again. The text stays text, but links do not work on the sheets, and a handout cannot be combined with notes pages. For other sheet sizes, margins or up to ${N_UP_COUNTS.at(-1)} pages to a sheet, convert without a handout and use ${nameOf("n-up-pdf")}.`,
+        ],
+      },
+      {
         id: "several-decks-and-other-formats",
         heading: "Several decks, and other presentation apps",
         body: [
-          `The tool converts one presentation per job; add several decks at once and they convert in turn, as a batch. For a workshop handout, tick ${COMBINE_PDFS_LABEL} before you start and download them as one PDF in the order you added them; to pick pages or mix in other PDFs, use ${nameOf("merge-pdf")}. Word documents go through ${nameOf("word-to-pdf")} the same way.`,
+          `The tool converts one presentation per job; add several decks at once and they convert in turn, as a batch. For a whole workshop, tick ${COMBINE_PDFS_LABEL} before you start and download them as one PDF in the order you added them; to pick pages or mix in other PDFs, use ${nameOf("merge-pdf")}. Word documents go through ${nameOf("word-to-pdf")} the same way.`,
           "PowerPoint's .pptx and .ppt, its Show files .ppsx and .pps, its templates .potx and .pot, and OpenDocument's .odp are accepted; any other type is refused before anything is uploaded. From Google Slides, download the deck as a Microsoft PowerPoint file first. From Keynote, export it to PowerPoint, then convert that file here.",
         ],
       },
@@ -5343,6 +5363,10 @@ export const guides: Guide[] = [
       },
     ],
     faq: [
+      {
+        question: "Can I print 3 slides per page with lines for notes?",
+        answer: `Yes. Under ${HANDOUT_LABEL} choose "${handoutCountLabel(HANDOUT_LINED_COUNT)}" before or after you convert, then print the download at one page per sheet.`,
+      },
       {
         question: "Are speaker notes included?",
         answer:
@@ -5368,7 +5392,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-11-29",
+    updated: "2026-12-27",
   },
   {
     slug: "how-to-extract-pages-from-a-pdf",

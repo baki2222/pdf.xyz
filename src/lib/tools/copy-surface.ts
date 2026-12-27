@@ -427,6 +427,7 @@ export function copyFiles(): string[] {
     // walked for the reason options-proof.ts is.
     path.join(ROOT, "src", "lib", "workers", "ocr-deskew-proof.ts"),
     path.join(ROOT, "src", "lib", "workers", "ocr-clean-proof.ts"),
+    path.join(ROOT, "src", "lib", "workers", "ocr-light", "light-proof.ts"),
     // The OCR rotate proof's verdict lines and fixture words (2026-11-01),
     // walked for the same reason.
     path.join(ROOT, "src", "lib", "workers", "ocr-rotate-proof.ts"),
@@ -497,6 +498,10 @@ export function copyFiles(): string[] {
       "office-conversion",
       "slide-export.ts",
     ),
+    // PowerPoint to PDF's handout: the lists, their hints and why there is
+    // none (2026-12-27, audit powerpoint-to-pdf#3), drawn by the same panel.
+    path.join(ROOT, "src", "lib", "pdf", "deck-handout-options.ts"),
+    path.join(ROOT, "src", "lib", "pdf", "deck-handout.ts"),
     // Word to PDF's PDF type list (2026-12-23, audit wave 2 word-to-pdf#7):
     // its label, the three choices and their hints, drawn by the panel and
     // the page.

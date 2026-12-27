@@ -1,7 +1,13 @@
 "use client";
 
 import { usePickFacts, usePickRefusal } from "@/components/tools/use-pick";
-import { Fragment, useCallback, useId, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useId,
+  useState,
+  type ComponentProps,
+} from "react";
 import dynamic from "next/dynamic";
 import { Download, FileText, ShieldCheck, Timer } from "lucide-react";
 import { DEFAULT_RETENTION } from "@/lib/jobs/types";
@@ -32,9 +38,13 @@ import {
   acceptsPageSetup,
   type SheetOrientation,
 } from "@/lib/workers/office-conversion/sheet-layout";
+import type { DeckHandout } from "@/lib/pdf/deck-handout-options";
 import {
+  HANDOUT_AGAIN,
+  HANDOUT_FAILED,
   INCLUDE_HIDDEN_SLIDES_OPTION,
   INCLUDE_NOTES_OPTION,
+  NOTES_OR_HANDOUT,
   SLIDE_EXPORT_CHECKBOXES,
 } from "@/lib/workers/office-conversion/slide-export";
 import {
@@ -207,6 +217,56 @@ const WorkerBatch = dynamic(
   },
 );
 
+/** The converted PDF, as the server made it. */
+function PdfResult({
+  output,
+  artifact,
+  inputBytes,
+  note,
+}: {
+  output: Uint8Array;
+  artifact: { filename: string; contentType: string };
+  inputBytes?: number;
+  note?: string;
+}) {
+  return (
+    <ResultCard
+      announce="Your PDF is ready."
+      output={workerOutput(output, artifact)}
+      inputBytes={inputBytes}
+    >
+      <p className="text-ok text-sm">Your PDF is ready.</p>
+      {note && <p className="text-fg text-sm leading-relaxed">{note}</p>}
+      <DownloadCta onClick={() => downloadBytes(output, artifact.filename)}>
+        Download {artifact.filename}
+      </DownloadCta>
+    </ResultCard>
+  );
+}
+
+/*
+ * PowerPoint to PDF's handout (audit powerpoint-to-pdf#3): the choice and
+ * its result are one chunk, fetched once the worker is ready. When the
+ * result's part cannot be fetched, the converted PDF is shown instead, with
+ * a sentence: the job is spent, so its file is never lost.
+ */
+const DeckHandoutOptions = dynamic(
+  lazyPart(() => import("./deck-handout-ui").then((m) => m.DeckHandoutOptions)),
+  { loading: () => <div aria-hidden className="h-24" /> },
+);
+type HandoutResultProps = ComponentProps<typeof PdfResult> & {
+  handout: DeckHandout;
+};
+const DeckHandoutResult = dynamic<HandoutResultProps>(
+  lazyPart<HandoutResultProps>(
+    () => import("./deck-handout-ui").then((m) => m.DeckHandoutResult),
+    ({ output, artifact, inputBytes }) => (
+      <PdfResult {...{ output, artifact, inputBytes }} note={HANDOUT_FAILED} />
+    ),
+  ),
+  { loading: () => <div aria-hidden className="h-24" /> },
+);
+
 /** PowerPoint to PDF's joined batch download (audit powerpoint-to-pdf#1). */
 const COMBINED_DECKS_NAME = "pdfxyz-presentations.pdf";
 
@@ -260,6 +320,12 @@ function OfficeRunArea({
         hidden: checked[INCLUDE_HIDDEN_SLIDES_OPTION] === true,
       }
     : undefined;
+  // Its handout: the browser lays the finished PDF out, so the job knows
+  // nothing of it, and choosing another keeps the PDF that is here. Never
+  // beside notes pages, which follow the slides in the same PDF.
+  const [handout, setHandout] = useState<DeckHandout | null>(null);
+  const notesOn = slides?.notes === true;
+  const laidOut = notesOn ? null : handout;
   // Word to PDF's PDF type (audit wave 2 word-to-pdf#7): offered only while
   // the live worker proves `wordExportOptions`; an older image would ignore
   // the choice and return an ordinary PDF. Null is Standard PDF.
@@ -405,17 +471,21 @@ function OfficeRunArea({
     slidesOffered &&
     SLIDE_EXPORT_CHECKBOXES.map((choice) => {
       const hintId = `${layoutId}-${choice.option}-hint`;
+      const off = !!laidOut && choice.option === INCLUDE_NOTES_OPTION;
       return (
         <div key={choice.option} className="flex flex-col gap-1">
-          <label className="text-fg flex min-h-11 items-center gap-2 text-sm">
+          <label
+            className={`text-fg flex min-h-11 items-center gap-2 text-sm ${off ? "opacity-60" : ""}`}
+          >
             <input
               type="checkbox"
               checked={checked[choice.option] === true}
-              aria-disabled={busy}
+              aria-disabled={busy || off}
               aria-describedby={hintId}
               onChange={(e) => {
-                // Locked while a job runs, but kept in the focus order.
-                if (busy) return;
+                // Locked while a job runs or a handout is chosen, but kept in
+                // the focus order.
+                if (busy || off) return;
                 setOutcome(null);
                 const value = e.target.checked;
                 setChecked((prev) => ({
@@ -428,11 +498,23 @@ function OfficeRunArea({
             {choice.label}
           </label>
           <p id={hintId} className="text-muted text-xs leading-relaxed">
-            {choice.hint}
+            {off ? NOTES_OR_HANDOUT : choice.hint}
           </p>
         </div>
       );
     });
+  const deckOptions = tool === "powerpoint-to-pdf" && (
+    <>
+      {slideOptions}
+      {available && (
+        <DeckHandoutOptions
+          value={handout}
+          onChange={setHandout}
+          notes={notesOn}
+        />
+      )}
+    </>
+  );
   const typeId = `${layoutId}-pdf-type`;
   const wordOptions = wordOffered && (
     <div className="flex flex-col gap-1">
@@ -562,7 +644,18 @@ function OfficeRunArea({
             )
           }
           {...(tool === "powerpoint-to-pdf"
-            ? { combine: { fileName: COMBINED_DECKS_NAME } }
+            ? {
+                combine: { fileName: COMBINED_DECKS_NAME },
+                keep: { key: JSON.stringify([slides]), note: HANDOUT_AGAIN },
+                ...(laidOut
+                  ? {
+                      finish: (result) =>
+                        import("./deck-handout-ui")
+                          .then((m) => m.handoutRow(result, laidOut))
+                          .catch(() => ({ ...result, note: HANDOUT_FAILED })),
+                    }
+                  : {}),
+              }
             : {})}
           settings={
             tool === "excel-to-pdf" ? (
@@ -570,8 +663,8 @@ function OfficeRunArea({
                 {layoutOptions}
                 {csvSelects}
               </>
-            ) : slideOptions ? (
-              <>{slideOptions}</>
+            ) : deckOptions ? (
+              deckOptions
             ) : wordOptions ? (
               wordOptions
             ) : undefined
@@ -630,7 +723,7 @@ function OfficeRunArea({
       )}
       {layoutOptions}
       {csvSelects}
-      {slideOptions}
+      {deckOptions}
       {wordOptions}
       <WorkerGate
         reserve={STATUS_SLOT}
@@ -669,22 +762,21 @@ function OfficeRunArea({
           </>
         }
       />
-      {outcome?.ok === true && (
-        <ResultCard
-          announce="Your PDF is ready."
-          output={workerOutput(outcome.output, outcome.artifact)}
-          inputBytes={file?.size}
-        >
-          <p className="text-ok text-sm">Your PDF is ready.</p>
-          <DownloadCta
-            onClick={() =>
-              downloadBytes(outcome.output, outcome.artifact.filename)
-            }
-          >
-            Download {outcome.artifact.filename}
-          </DownloadCta>
-        </ResultCard>
-      )}
+      {outcome?.ok === true &&
+        (laidOut ? (
+          <DeckHandoutResult
+            output={outcome.output}
+            artifact={outcome.artifact}
+            inputBytes={file?.size}
+            handout={laidOut}
+          />
+        ) : (
+          <PdfResult
+            output={outcome.output}
+            artifact={outcome.artifact}
+            inputBytes={file?.size}
+          />
+        ))}
     </div>
   );
 }

@@ -412,10 +412,24 @@ function OcrBody({
         onChange={setClean}
         offered={cleanOffered}
       />
-      {imageChosen && (deskew || rotatePages || cleanScan) && <OcrPhotoNote />}
+      {/* Nothing here whitens the page itself. Only this order keeps the
+          words: Grayscale PDF makes each page a picture. It takes no photo. */}
+      {!imageChosen && (
+        <p className="text-muted text-xs leading-relaxed">
+          <Link
+            href="/tools/grayscale-pdf"
+            className="text-accent underline underline-offset-4"
+          >
+            Grayscale PDF
+          </Link>{" "}
+          with Black and white whitens yellow or gray paper. Run it first: after
+          OCR, it removes the searchable text.
+        </p>
+      )}
+      {imageChosen && (deskew || rotatePages || cleanScan) && <OcrNote />}
 
       <p className="border-line bg-wash text-muted rounded-ctl border px-3 py-2 text-xs">
-        <span className="text-muted font-medium">This request:</span>{" "}
+        <span className="font-medium">This request:</span>{" "}
         {describeOcrRequest(request)}
         {redoOcr ? " · redo existing OCR" : ""}
         {request.deskew ? " · straighten crooked pages" : ""}
@@ -478,26 +492,14 @@ const OcrSignedCopy = dynamic(
 const RUN_LABEL = "Recognize text";
 
 /**
- * What a finished job reports (pages, languages, confidence), its own chunk:
- * it is drawn only under a result, so the page's first load does not carry it.
- * Run asks for it too, so it is here when the job ends.
+ * What is said around a job, in a chunk of its own: under the boxes when a
+ * photo will be sent as a PDF (ocr-pdf#2); with `dropped`, beside a running
+ * job; with `meta`, what a finished job reports (pages, languages,
+ * confidence). Run asks for the chunk too, so it is here when the job ends.
+ * One part for all three: each `dynamic()` weighs on this page's first load.
  */
-const OcrResultSummary = dynamic(
-  lazyPart(() =>
-    import("./ocr-result-summary").then((m) => m.OcrResultSummary),
-  ),
-  { loading: () => null },
-);
-
-/** Said under the boxes when a photo will be sent as a PDF (ocr-pdf#2). */
-const OcrPhotoNote = dynamic(
-  lazyPart(() => import("./ocr-result-summary").then((m) => m.OcrPhotoNote)),
-  { loading: () => null },
-);
-
-/** Drawn only beside a running job, whose Run asked for the same chunk. */
-const OcrDroppedNote = dynamic(
-  lazyPart(() => import("./ocr-result-summary").then((m) => m.OcrDroppedNote)),
+const OcrNote = dynamic(
+  lazyPart(() => import("./ocr-result-summary").then((m) => m.OcrNote)),
   { loading: () => null },
 );
 
@@ -691,7 +693,7 @@ function OcrRunArea({
 
       {file && ownerField}
 
-      {discarded > 0 && <OcrDroppedNote count={discarded} />}
+      {discarded > 0 && <OcrNote dropped={discarded} />}
 
       {settings}
 
@@ -766,7 +768,7 @@ function OcrRunArea({
             ))}
           </div>
           {outcome.job.results?.ocr && (
-            <OcrResultSummary meta={outcome.job.results.ocr} />
+            <OcrNote meta={outcome.job.results.ocr} />
           )}
         </ResultCard>
       )}

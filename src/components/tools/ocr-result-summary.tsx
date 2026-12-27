@@ -14,7 +14,7 @@ import {
 import { ocrConfidenceLooksLow } from "@/lib/jobs/ocr-confidence-advice";
 
 /** A photo with one of the page options ticked goes to the server as a PDF. */
-export function OcrPhotoNote() {
+function OcrPhotoNote() {
   return (
     <p className="text-muted text-xs leading-relaxed">
       Your browser puts this photo on a PDF page first, so it can be
@@ -24,13 +24,32 @@ export function OcrPhotoNote() {
 }
 
 /** Files dropped beside a running job, past the first: named, never lost. */
-export function OcrDroppedNote({ count }: { count: number }) {
+function OcrDroppedNote({ count }: { count: number }) {
   return (
     <p className="text-warn text-xs leading-relaxed" role="status">
       Only the first file was added, because a job is running. The other{" "}
       {count === 1 ? "file was" : `${count} files were`} not uploaded; add them
       once it ends, and two or more open as a batch.
     </p>
+  );
+}
+
+/**
+ * The photo's note; with `dropped` the one about files left out; with `meta`
+ * the summary of a finished job.
+ */
+export function OcrNote({
+  dropped,
+  meta,
+}: {
+  dropped?: number;
+  meta?: Parameters<typeof OcrResultSummary>[0]["meta"];
+}) {
+  if (meta) return <OcrResultSummary meta={meta} />;
+  return dropped === undefined ? (
+    <OcrPhotoNote />
+  ) : (
+    <OcrDroppedNote count={dropped} />
   );
 }
 

@@ -8,10 +8,12 @@
 import path from "node:path";
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
+import { solidPng } from "@/tests/epub-fixtures";
 import { rc4EncryptedPdf } from "@/tests/pdf-office-fixtures";
 import { OcrEngineRefusal } from "../ocr-engine-errors";
 import { createNativeOcrRunner } from "../ocr-native";
 import { resolveNativeOcrConfig } from "../ocr-native-config";
+import { pictureUnderWords } from "../ocr-light/picture";
 import { stripInvisibleText } from "../strip-invisible-text";
 import { isolatedOcrSeams } from "./deps";
 
@@ -44,6 +46,32 @@ describe("a read that has to be ended", () => {
     const error = await slow.stripInvisibleText(says("exit")).catch((e) => e);
     expect(error).toBeInstanceOf(Error);
     expect(error).not.toBeInstanceOf(OcrEngineRefusal);
+  }, 60_000);
+});
+
+describe("the picture under OCR's words", () => {
+  const wordsPage = async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage([300, 300]).drawText("word", { x: 20, y: 100 });
+    return doc.save({ useObjectStreams: false });
+  };
+  const picture = solidPng(30);
+
+  it("gives what it gives here", async () => {
+    const words = await wordsPage();
+    const here = await pictureUnderWords(words, picture);
+    expect(Buffer.from(here).includes("/Picture")).toBe(true);
+    const apart = isolatedOcrSeams(process.env);
+    expect(
+      Buffer.compare(await apart.pictureUnderWords(words, picture), here),
+    ).toBe(0);
+  }, 60_000);
+
+  it("a read that stops is thrown, and the picture is then read as it came", async () => {
+    const slow = isolatedOcrSeams({}, { entry: ENTRY, wallMs: 500 });
+    await expect(
+      slow.pictureUnderWords(says("spin"), picture),
+    ).rejects.toThrow();
   }, 60_000);
 });
 

@@ -235,6 +235,8 @@ async function addFile(
 
 const box = (name: string | RegExp) => screen.getByRole("checkbox", { name });
 const cleanBox = () => box(OCR_CLEAN_LABEL);
+/** The way to white pages: Grayscale PDF, before OCR. */
+const whitenFirst = () => screen.queryByText(/whitens yellow or gray paper/);
 /** Run waits for the look for a signature, as a reader's press does. */
 const run = async () => {
   const button = screen.getByRole("button", { name: /recognize text/i });
@@ -257,6 +259,7 @@ describe("OCR PDF: Clean up noisy scans, panel → job → processor → argv", 
     await addFile("scan.pdf", "application/pdf");
     expect(cleanBox()).not.toBeChecked();
     expect(cleanBox()).toHaveAccessibleDescription(OCR_CLEAN_HINT);
+    expect(whitenFirst()).toBeInTheDocument();
     await run();
     await screen.findByText(/OCR complete/);
     expect(net.sent[0]).not.toHaveProperty("cleanScan");
@@ -297,6 +300,8 @@ describe("OCR PDF: Clean up noisy scans, panel → job → processor → argv", 
   it("a photo with it ticked goes as a one-page PDF made here, and OCRmyPDF cleans it", async () => {
     const net = stubNetwork("image/jpeg");
     await addFile("photo.jpg", "image/jpeg", JPEG_30X20);
+    // Grayscale PDF takes no photo, so it is not named to someone with one.
+    expect(whitenFirst()).toBeNull();
     fireEvent.click(cleanBox());
     expect(
       await screen.findByText(/puts this photo on a PDF page/),

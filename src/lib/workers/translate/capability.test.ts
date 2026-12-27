@@ -300,6 +300,7 @@ describe("the advertised set and the wire contract agree", () => {
       isolatedEditing: true,
       lettersKept: true,
       picturesKept: true,
+      ocrUnevenLight: true,
       epubAnchorLinks: true,
       pptExportOptions: true,
       pdfOpenPassword: true,

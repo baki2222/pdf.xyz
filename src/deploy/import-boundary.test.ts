@@ -191,6 +191,11 @@ const ALLOWED = new Set(
     // poppler. Reached only by the three Ghostscript runners.
     "src/lib/workers/page-pictures/after-ghostscript.ts",
     "src/lib/workers/page-pictures/pictures-capability.ts",
+    // The proof that a page in a shadow is read (2026-12-27): the image's own
+    // OCRmyPDF and poppler. Reached only by the daemon's proved-capability
+    // table, the in-image proof and tests.
+    "src/lib/workers/ocr-light/light-capability.ts",
+    "src/lib/workers/ocr-light/light-proof.ts",
     "src/lib/workers/local-dev.ts",
     "src/lib/workers/daemon/runtime.ts",
     // 2026-11-15: the daemon's proved-capability table (every proof, incl.
@@ -218,6 +223,9 @@ const ALLOWED = new Set(
     // and `unicode-fonts.ts` is pulled in by `*.test.ts` files. Neither is
     // reachable from a route, a component or a barrel.
     "src/tests/unicode-fonts.ts",
+    // Starts Python for the checks of `ocr-light/even_light.py`: their test
+    // and the in-image proof only.
+    "src/tests/ocr-light/run-checks.ts",
     "src/tests/setup.ts",
     // Spawns `render-tool-pages.ts` in a fresh process and parses the tool
     // pages' JSON-LD back out of the markup. Imported only by `*.test.ts` copy

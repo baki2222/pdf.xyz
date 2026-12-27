@@ -51,3 +51,6 @@ vitest.config.ts
 Dockerfile
 .dockerignore
 docker-compose*.yml
+
+# Python bytecode from a local run of src/lib/workers/ocr-light
+**/__pycache__

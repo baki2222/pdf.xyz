@@ -919,6 +919,16 @@ export interface HeartbeatCapabilities {
    * through both tools. The absence parses as `false`.
    */
   readonly picturesKept: boolean;
+  /**
+   * OCR reads a page in uneven light (a shadow, dark corners, a stain) from a
+   * copy whose light has been made even; the page in the file is not changed.
+   * An older image reads the page as it is and loses the words in the dark.
+   *
+   * PROVEN AT START-UP (`../ocr-light/light-capability.ts`): one page in a
+   * shadow, as a PDF through this image's own OCRmyPDF and as a PNG through
+   * its Tesseract, with the step and without. The absence parses as `false`.
+   */
+  readonly ocrUnevenLight: boolean;
 }
 
 export type CapabilityKey = keyof HeartbeatCapabilities;

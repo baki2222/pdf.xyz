@@ -199,7 +199,7 @@ describe("Delete Pages · view a page larger", () => {
     expect(document.activeElement).not.toBe(opener);
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(document.activeElement).toBe(opener);
+    await waitFor(() => expect(document.activeElement).toBe(opener));
   }, 30_000);
 
   it("its toggle selects the page on the board, and Delete removes it", async () => {

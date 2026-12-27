@@ -266,6 +266,8 @@ export const tools: Tool[] = [
     outputs: ["PDF", "ZIP"],
     keywords: ["grayscale pdf", "black and white", "desaturate", "printer pdf"],
     related: ["compress-pdf", "optimize-web", "watermark-pdf"],
+    // Its pages are pictures now: OCR is what gives them words again.
+    next: ["ocr-pdf", "compress-pdf"],
   },
 
   // ─────────────────────────────── Convert to PDF ─────────────────────────
@@ -318,7 +320,12 @@ export const tools: Tool[] = [
     // powerpoint-to-pdf#2): Show and template files, converted like a deck.
     accept: ["PPTX", "PPT", "ODP", "PPSX", "POTX", "PPS", "POT"],
     outputs: ["PDF"],
-    keywords: ["powerpoint to pdf", "pptx to pdf", "slides to pdf", "ppt pdf"],
+    // Search words only the catalogue row needs. "powerpoint to pdf",
+    // "slides to pdf" and "ppt pdf" left on 2026-12-27: the name, the
+    // formats and the synonyms answer them in the same order, and this row
+    // is in the first load of the workspace. The handout's words are a task
+    // in `intents.ts`, which only the search loads.
+    keywords: ["pptx to pdf"],
     related: ["pdf-to-powerpoint", "word-to-pdf", "excel-to-pdf"],
   },
   {

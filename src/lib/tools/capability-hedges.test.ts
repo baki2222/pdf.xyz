@@ -375,6 +375,14 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     subject: /\bpicture that went missing\b|\bcopy lacks a picture\b/i,
     catalogueCopy: true,
   },
+  ocrUnevenLight: {
+    // Added 2026-12-27 with the key. TRUE: OCR PDF's page and three guides
+    // say a shadow needs no box, with no hedge on the worker (the publish
+    // workflow ships its image with the page). Members pinned in "the
+    // ocrUnevenLight subject".
+    subject: /\bevens the light\b/i,
+    catalogueCopy: true,
+  },
   atomicQueue: {
     subject: /\batomic\b|race-safe|compare-and-set/i,
     catalogueCopy: false,
@@ -2356,6 +2364,32 @@ describe("the ocrClean subject (2026-12-23)", () => {
     expect(
       ADVERTISED_WORKER_CAPABILITIES.find((c) => c.key === "ocrClean")?.promise,
     ).toMatch(/cleaned copy/);
+  });
+});
+
+describe("the ocrUnevenLight subject (2026-12-27)", () => {
+  it("reaches OCR PDF's copy (members printed, bounded)", () => {
+    const found = COPY.filter((entry) =>
+      SUBJECTS.ocrUnevenLight!.subject.test(entry.text),
+    ).map((entry) => `${entry.slug} ${entry.where}`);
+    expect(found.length, found.join("\n")).toBeLessThan(8);
+    expect(
+      found.filter((m) => m.startsWith("ocr-pdf ")).length,
+      found.join("\n"),
+    ).toBeGreaterThanOrEqual(2);
+  });
+
+  it("positive control: a planted deferral is reported", () => {
+    const planted: CopyEntry = {
+      slug: "ocr-pdf",
+      where: "faqs[7].a",
+      text: "Soon our server evens the light of a page; this is coming soon.",
+    };
+    expect(
+      hedgeOffenders([planted], []).some((line) =>
+        line.includes('hedges "ocrUnevenLight"'),
+      ),
+    ).toBe(true);
   });
 });
 

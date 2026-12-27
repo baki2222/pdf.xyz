@@ -120,6 +120,7 @@ void serveIsolatedJob({
   "office-export": (input, _args, dir) => act(input(), dir),
   "table-extract": (input, _args, dir) => act(input(), dir),
   "strip-invisible-text": (input, _args, dir) => act(input(), dir),
+  "picture-under-words": (input, _args, dir) => act(input(), dir),
   "opens-without-password": (input, _args, dir) => act(input(), dir),
   "read-encryption": (input, _args, dir) => act(input(), dir),
   "lossless-repack": (input, _args, dir) => act(input(), dir),

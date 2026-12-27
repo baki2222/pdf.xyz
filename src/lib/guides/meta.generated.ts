@@ -623,6 +623,8 @@ export const GUIDE_META: readonly GuideMeta[] = [
       "odp to pdf",
       "save slides as pdf",
       "convert presentation to pdf",
+      "powerpoint handout pdf",
+      "3 slides per page with lines",
     ],
   },
   {
