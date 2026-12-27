@@ -168,7 +168,7 @@ const THE_LA =
   /^[\u0648\u0641]?[\u0628\u0643]?\u0627\u0644-(?:\u062d\u0642|\u0632\u0645|\u0639\u0628|\u062c\u0626)/;
 
 /** Alef maksura ends a word, so read before a lam it is a shape's second. */
-const YEH_FIRST = `${LAM}\u0649`;
+const YEH_FIRST = new RegExp(`${LAM}\u0649`, "g");
 const STRETCH = "\u0640";
 /** No word has more letters, and each pair looks at the whole word. */
 const LONGEST = 40;
@@ -198,10 +198,8 @@ export function lamAlefShapes(
       out.add(own[index]!);
       [turned[at], turned[at + 1]] = [turned[at + 1]!, turned[at]!];
     }
-    for (let i = names.uyghur ? -1 : drawn.indexOf(YEH_FIRST); i >= 0;) {
-      out.add(own[i]!);
-      i = drawn.indexOf(YEH_FIRST, i + 1);
-    }
+    if (!names.uyghur)
+      for (const { index } of drawn.matchAll(YEH_FIRST)) out.add(own[index]!);
     own = [];
   };
   letters.forEach((letter, i) => {
