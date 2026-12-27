@@ -128,6 +128,35 @@ describe("a line with a name in the other script", () => {
   });
 });
 
+describe("Hebrew in an English page", () => {
+  const english = blockOf(
+    printed("The tenant agrees to it", 60, 100, false),
+    printed("and pays on the first day", 60, 114, false),
+  );
+
+  it("two cells of a row stay where they are, each read by itself", () => {
+    const row = lineOf([
+      word("Item", 60, 84, 140),
+      word("שולחן", 160, 190, 140),
+      word("כיסא", 260, 284, 140),
+    ]);
+    const { page, mirror } = readingPage(pageOf(english, blockOf(row)));
+    expect(mirror).toBeNull();
+    expect(linesOf(page)[2]).toBe("Item שולחן כיסא");
+  });
+
+  it("a word cut in two there is one word", () => {
+    const row = lineOf([
+      word("Signed", 60, 96, 140),
+      word("לום", 100, 118, 140),
+      word("ש", 118.3, 124, 140),
+      word("here", 128, 152, 140),
+    ]);
+    const { page } = readingPage(pageOf(english, blockOf(row)));
+    expect(linesOf(page)[2]).toBe("Signed שלום here");
+  });
+});
+
 describe("a contract in English and Arabic", () => {
   const ENGLISH = "The company agrees to pay the amount";
   const ARABIC = "توافق الشركة على دفع المبلغ";

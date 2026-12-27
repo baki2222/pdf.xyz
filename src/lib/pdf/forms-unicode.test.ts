@@ -456,7 +456,7 @@ describe("joined letters: drawn where the shaper puts them, and no page says oth
     // The first is on the pages of the three tools that read right-to-left
     // text (2026-12-27); `claims-vs-capability.test.ts` holds it to recordings.
     expect([...new Set(sentences(copy).filter(statesLimit))].sort()).toEqual([
-      "In some fonts, and in text with vowel signs, a few letters or signs of a word can stand in the wrong place.",
+      "In some fonts a few letters of a word can change places, most often lam and alef in Arabic, and in text with vowel signs a sign can stand on the wrong letter or a word can come out in two parts.",
       expect.stringMatching(
         /^When a PDF does not say it, a vowel sign can come out in the wrong order/,
       ),

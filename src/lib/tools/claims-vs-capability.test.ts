@@ -6655,8 +6655,10 @@ describe("Translate PDF: the retired ZIP-only sentences stay retired", () => {
 describe("PDF to Word: text that reads from the right", () => {
   const CLAIM =
     "Arabic, Hebrew, Persian and Urdu text comes through in reading order, from right to left.";
-  const LIMIT =
-    "In some fonts, and in text with vowel signs, a few letters or signs of a word can stand in the wrong place.";
+  const LIMITS = [
+    "In some fonts a few letters of a word can change places, most often lam and alef in Arabic, and in text with vowel signs a sign can stand on the wrong letter or a word can come out in two parts.",
+    "On a line that mixes these languages with English or numbers, a part can stand in the wrong place.",
+  ];
   /** What a rewrite would reach for, each false of the engine. */
   const OVERCLAIMS: Record<string, [RegExp, string]> = {
     "every letter": [
@@ -6732,7 +6734,7 @@ describe("PDF to Word: text that reads from the right", () => {
     }
     const sentences = await served();
     expect(sentences.length).toBeGreaterThan(50);
-    for (const sentence of [CLAIM, LIMIT])
+    for (const sentence of [CLAIM, ...LIMITS])
       expect(
         sentences.some((s) => s.includes(sentence)),
         `not served: ${sentence}`,
@@ -6758,11 +6760,46 @@ describe("PDF to Word: text that reads from the right", () => {
     expect(wrong.length).toBeGreaterThan(0);
   });
 
+  it("so are its other parts: a word in two, and a date on the wrong side of Arabic in an English line", async () => {
+    const { flowInReadingOrder } =
+      await import("../workers/pdf-text/reading-flow");
+    const { rightToLeftPages } = await import("@/tests/right-to-left-pages");
+    const { bboxPages, drawnWord } = await import("@/tests/bbox-page");
+    const { parseBboxFlow } = await import("../workers/pdf-text/parse");
+    const textOf = async (xhtml: string) =>
+      (await flowInReadingOrder(parseBboxFlow(xhtml))).pages
+        .flatMap((p) => p.paragraphs.flat())
+        .join(" ");
+    // Typed with vowel signs, and not in the text whole.
+    const lost: string[] = [];
+    for (const page of rightToLeftPages()) {
+      const words = new Set((await textOf(page.xhtml)).split(/\s+/u));
+      for (const word of page.typed.join(" ").split(/\s+/u))
+        if (/[\u05b0-\u05c2\u064b-\u0652]/u.test(word) && !words.has(word))
+          lost.push(word);
+    }
+    expect(lost.length).toBeGreaterThan(0);
+    // "Signed <date>: 15/01/2027 here", as a page shows it.
+    const label = "\u0627\u0644\u062a\u0627\u0631\u064a\u062e:";
+    const line = await textOf(
+      bboxPages([
+        [[72, "The tenant agrees to it"]],
+        [
+          [72, "Signed"],
+          [120, "15/01/2027"],
+          [190, drawnWord(label)],
+          [240, "here"],
+        ],
+      ]),
+    );
+    expect(line).toContain("Signed 15/01/2027");
+  });
+
   it("nothing promises more, and each shape catches what it is for", async () => {
     const sentences = await served();
     for (const [name, [shape, example]] of Object.entries(OVERCLAIMS)) {
       expect(shape.test(example), name).toBe(true);
-      for (const honest of [CLAIM, LIMIT])
+      for (const honest of [CLAIM, ...LIMITS])
         expect(shape.test(honest), name).toBe(false);
       expect(
         sentences.filter((s) => shape.test(s)),
@@ -6780,8 +6817,10 @@ describe("PDF to Word: text that reads from the right", () => {
  * recordings.
  */
 describe("PDF to Excel and Extract Tables: pages that read from the right", () => {
-  const LIMIT =
-    "In some fonts, and in text with vowel signs, a few letters or signs of a word can stand in the wrong place.";
+  const LIMITS = [
+    "In some fonts a few letters of a word can change places, most often lam and alef in Arabic, and in text with vowel signs a sign can stand on the wrong letter or a word can come out in two parts.",
+    "On a line that mixes these languages with English or numbers, a part can stand in the wrong place.",
+  ];
   const CLAIMS = {
     "pdf-to-excel":
       "On a page in Arabic, Hebrew, Persian or Urdu, the rightmost column comes first and the sheet opens from the right.",
@@ -6805,7 +6844,7 @@ describe("PDF to Excel and Extract Tables: pages that read from the right", () =
         for (const { sentence } of attributedTo(container, slug))
           served.push(sentence);
       expect(served.length).toBeGreaterThan(20);
-      for (const sentence of [claim, LIMIT, DIGITS])
+      for (const sentence of [claim, ...LIMITS, DIGITS])
         expect(
           served.some((s) => s.includes(sentence)),
           `not served: ${sentence}`,

@@ -59,6 +59,10 @@ describe("piecesFromRight", () => {
     ["a date", "15/01/2027", "15/01/2027"],
     ["an amount", "1,250.50", "1,250.50"],
     ["an amount with its currency", "500 SAR", "500 SAR"],
+    // The digits count as Arabic's own there, so its measure is drawn after it.
+    ["an amount with its currency on the left", "SAR 500", "500 SAR"],
+    ["a phrase that starts as a currency does", "SAR 500 Plus", "SAR 500 Plus"],
+    ["a name with a number in it", "SARA 500", "SARA 500"],
     ["an email", "info@example.com", "info@example.com"],
     ["a share, whose sign is drawn on the left", "%15", "15%"],
     // Between digits in Arabic text a hyphen parts two numbers.
@@ -87,6 +91,11 @@ describe("piecesFromRight", () => {
       expect(readFromRight(asDrawn, false)).toBe(`${HE1} ${typed} ${HE2}`);
     },
   );
+
+  it("a hyphen at the end of the line stays with its code", () => {
+    expect(readFromRight(`INV- ${turned(HE1)}`, false)).toBe(`${HE1} INV-`);
+    expect(readFromRight(`204- ${turned(HE1)}`, false)).toBe(`${HE1} 204-`);
+  });
 
   it("loses and makes no letter, whatever the line", () => {
     const signs = [..."אבمش1٣aB.,:/-+%$()[]«» "];
@@ -121,6 +130,13 @@ describe("facingBrackets", () => {
           .map((l) => l.text)
           .join(""),
       ).toBe(label + HE1);
+    // Also where a pair of brackets comes after it.
+    const typed = `1) ${HE1} (${HE2})`;
+    expect(
+      facingBrackets(line(typed))
+        .map((l) => l.text)
+        .join(""),
+    ).toBe(typed);
   });
 });
 
