@@ -7,8 +7,7 @@ import { fileInput, waitForHydration } from "./helpers";
 /**
  * Pages of Bengali from Word and LibreOffice, through the served tools: the
  * words are found and read as they were typed, and Edit PDF does not open a
- * line that is stored as shapes. Until 2026-12-27 a space stood inside some of
- * these words, so they were in no text and no search.
+ * line that is stored as shapes.
  */
 const DIR = "src/tests/fixtures/indic-lines";
 const LINES = JSON.parse(readFileSync(`${DIR}/lines.json`, "utf8")) as Record<
