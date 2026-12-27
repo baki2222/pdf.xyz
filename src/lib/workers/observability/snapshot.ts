@@ -662,7 +662,7 @@ const WORKER_CAPABILITY_PROMISES: Record<
       // 2026-12-27. OCR PDF's page and the guides say a scan with a shadow or
       // dark corners is read; an image that reads false here loses the words
       // in the dark and says nothing.
-      "OCR PDF, and every tool that runs OCR first, reads a PDF page with a shadow, dark corners or a stain from a copy whose light has been made even, and leaves the page itself as it was",
+      "OCR PDF, and every tool that runs OCR first, reads a page, or a JPG or PNG sent on its own, with a shadow, dark corners or a stain from a copy whose light has been made even, and leaves the page or picture itself as it was",
     proves: provenByFlag,
   },
 };

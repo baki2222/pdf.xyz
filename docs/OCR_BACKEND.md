@@ -236,8 +236,13 @@ inside the freshly built image with nothing wired and processing no document:
   must be the one that was sent; and a step that does not load, or breaks on a page, must
   cost no job, while the start-up proof `ocrUnevenLight` says no. `--rotate-pages` judges
   which way up a page is on a preview no plugin is given, so it still sees the shadow; the
-  proof prints that case and does not judge it. Exit `0` proven, `1` a failed check, `2` an
-  engine missing.
+  proof prints that case and does not judge it. A JPG or PNG sent on its own goes to
+  Tesseract without OCRmyPDF: the same file, run as a program (`python3 -I`), writes an even
+  copy, Tesseract reads it with `textonly_pdf=1`, and the picture that was sent goes on that
+  page with its own bytes (`src/lib/workers/ocr-light/picture.ts`). The proof sends four kinds
+  of picture: each must be read, keep its confidence figure, and give a page that poppler
+  draws the same as the one Tesseract makes without the step. Exit `0` proven, `1` a failed
+  check, `2` an engine missing.
 
 - **`pnpm worker:ocr-rotate-proof`** (2026-11-01) — the **rotate** proof for OCR PDF's
   "Turn pages upright" (`rotatePages` → OCRmyPDF `--rotate-pages --rotate-pages-threshold 5`;

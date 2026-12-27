@@ -169,7 +169,7 @@ const content: ToolContent = {
     },
     {
       title: "Toning down a scanned color document",
-      body: "Receipts and forms scanned in color often carry a yellow or blue cast from the paper. In the gray version that cast becomes a light gray, so the page no longer looks tinted.",
+      body: `Receipts and forms scanned in color often carry a yellow or blue cast from the paper. In the gray version that cast becomes a light gray, so the page no longer looks tinted. ${BW} makes evenly yellow or gray paper white. To search the text as well, do this first and then run the new file through ${OCR}: used after OCR, this tool removes the searchable text.`,
     },
   ],
 

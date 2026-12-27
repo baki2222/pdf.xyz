@@ -412,7 +412,19 @@ function OcrBody({
         onChange={setClean}
         offered={cleanOffered}
       />
-      {imageChosen && (deskew || rotatePages || cleanScan) && <OcrPhotoNote />}
+      {/* Nothing here whitens the page itself. Only this order keeps the
+          words: Grayscale PDF makes each page a picture. */}
+      <p className="text-muted text-xs leading-relaxed">
+        <Link
+          href="/tools/grayscale-pdf"
+          className="text-accent underline underline-offset-4"
+        >
+          Grayscale PDF
+        </Link>{" "}
+        with Black and white makes the paper white. Run it first: after OCR, it
+        removes the searchable text.
+      </p>
+      {imageChosen && (deskew || rotatePages || cleanScan) && <OcrNote />}
 
       <p className="border-line bg-wash text-muted rounded-ctl border px-3 py-2 text-xs">
         <span className="text-muted font-medium">This request:</span>{" "}
@@ -489,15 +501,13 @@ const OcrResultSummary = dynamic(
   { loading: () => null },
 );
 
-/** Said under the boxes when a photo will be sent as a PDF (ocr-pdf#2). */
-const OcrPhotoNote = dynamic(
-  lazyPart(() => import("./ocr-result-summary").then((m) => m.OcrPhotoNote)),
-  { loading: () => null },
-);
-
-/** Drawn only beside a running job, whose Run asked for the same chunk. */
-const OcrDroppedNote = dynamic(
-  lazyPart(() => import("./ocr-result-summary").then((m) => m.OcrDroppedNote)),
+/**
+ * Said under the boxes when a photo will be sent as a PDF (ocr-pdf#2), and,
+ * with `dropped`, beside a running job. One part for both, which this page's
+ * first load needed the bytes of.
+ */
+const OcrNote = dynamic(
+  lazyPart(() => import("./ocr-result-summary").then((m) => m.OcrNote)),
   { loading: () => null },
 );
 
@@ -691,7 +701,7 @@ function OcrRunArea({
 
       {file && ownerField}
 
-      {discarded > 0 && <OcrDroppedNote count={discarded} />}
+      {discarded > 0 && <OcrNote dropped={discarded} />}
 
       {settings}
 

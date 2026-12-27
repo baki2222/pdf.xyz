@@ -93,8 +93,10 @@ import { OCR_CLEAN_LABEL } from "@/lib/jobs/ocr-clean";
  *    175 made pages in six languages (17,141 words read before, 20,850 after,
  *    of 21,054), and on every image by `pnpm worker:ocr-light-proof` and the
  *    start-up proof `ocrUnevenLight`, the page in the file included. Not
- *    claimed: blurred or very small print, which reads as before, and a JPG
- *    or PNG on its own, which Tesseract reads without OCRmyPDF;
+ *    claimed: blurred or very small print, which reads as before. A JPG or
+ *    PNG on its own, which Tesseract reads without OCRmyPDF, goes through the
+ *    same file (src/lib/workers/ocr-light/picture.ts; the same two proofs).
+ *    Read in its own light: a CMYK JPG, one of over 89 million pixels;
  *  - src/lib/jobs/ocr.ts — the language list, the cap, the output modes;
  *  - src/lib/workers/processor/ocr.ts — a selected language with no installed
  *    pack is refused by name before the runner is called (nativeOcrDeps always
@@ -218,12 +220,12 @@ const content: ToolContent = {
     },
     {
       title: "Read a scan covered in specks",
-      body: `Dust on the glass or a worn photocopy can hide letters from the reader. Tick “${OCR_CLEAN_LABEL}” and our server cleans a copy of each page and reads the words from that copy. The page in your file is not cleaned: it keeps every mark, stamp and signature as it was scanned. Leave the box off for a scan that is already clean, because very small or faint marks in the text can be lost with the dirt. It works with every other box, and on a JPG or PNG too, which your browser first puts on a PDF page. To change how the page itself looks, use Grayscale PDF for gray or pure black and white.`,
+      body: `Dust on the glass or a worn photocopy can hide letters from the reader. Tick “${OCR_CLEAN_LABEL}” and our server cleans a copy of each page and reads the words from that copy. The page in your file is not cleaned: it keeps every mark, stamp and signature as it was scanned. Leave the box off for a scan that is already clean, because very small or faint marks in the text can be lost with the dirt. It works with every other box, and on a JPG or PNG too, which your browser first puts on a PDF page. To make gray or yellow pages white in the file itself, run Grayscale PDF with Black and white first, then bring that file here. The other way round loses the searchable text.`,
     },
     {
       // Measured: see "uneven light" in the block above.
-      title: "Read a page with a shadow or dark corners",
-      body: "A shadow, a dark corner or a stain can hide words from the reader, because it judges the whole page by one level of gray. There is no box to tick for this: our server evens the light in the copy of each PDF page that it reads, and the page in your file is not changed. It does not help with blurred or very small print. A JPG or PNG sent on its own is read in the light it has. Tick “Turn pages upright” for such a photo and it goes in as a PDF page, so its light is evened too.",
+      title: "Read a page or photo with a shadow or dark corners",
+      body: "A shadow, a dark corner or a stain can hide words from the reader, because it judges the whole page by one level of gray. There is no box to tick for this: our server evens the light in the copy of each page, JPG or PNG that it reads, and the page or picture in your file is not changed. It does not help with blurred or very small print.",
     },
     {
       title: "OCR a PDF with editing restrictions",
@@ -263,7 +265,7 @@ const content: ToolContent = {
     },
     {
       q: "Does OCR change how my PDF looks?",
-      a: `The ${PDF_MODE} output keeps your pages and adds hidden text underneath them, so it looks like the scan you uploaded. “Straighten crooked pages” is the exception: each page it straightens is saved as a new, level image of that page rather than the original picture. “Turn pages upright” on its own changes only which way up a page is shown, and keeps its picture. “${OCR_CLEAN_LABEL}” cleans only the copy that is read, never the page you get back. The same goes for a page with a shadow: our server evens the light only in the copy it reads. The words are not made editable on the page. To rewrite them, run the OCR'd file through PDF to Word, which turns its new text layer into paragraphs in a DOCX; a table read from a scan may come through as a Word table or as lines of text.`,
+      a: `The ${PDF_MODE} output keeps your pages and adds hidden text underneath them, so it looks like the scan you uploaded. “Straighten crooked pages” is the exception: each page it straightens is saved as a new, level image of that page rather than the original picture. “Turn pages upright” on its own changes only which way up a page is shown, and keeps its picture. “${OCR_CLEAN_LABEL}” cleans only the copy that is read, never the page you get back. The same goes for a page or photo with a shadow: our server evens the light only in the copy it reads. The words are not made editable on the page. To rewrite them, run the OCR'd file through PDF to Word, which turns its new text layer into paragraphs in a DOCX; a table read from a scan may come through as a Word table or as lines of text.`,
     },
     {
       q: "Can I OCR a photo or screenshot?",

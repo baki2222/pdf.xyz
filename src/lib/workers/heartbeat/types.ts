@@ -874,8 +874,8 @@ export interface HeartbeatCapabilities {
    * An older image reads the page as it is and loses the words in the dark.
    *
    * PROVEN AT START-UP (`../ocr-light/light-capability.ts`): one page in a
-   * shadow through this image's own OCRmyPDF, with the step and without. The
-   * absence parses as `false`.
+   * shadow, as a PDF through this image's own OCRmyPDF and as a PNG through
+   * its Tesseract, with the step and without. The absence parses as `false`.
    */
   readonly ocrUnevenLight: boolean;
 }

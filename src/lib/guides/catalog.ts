@@ -2199,7 +2199,8 @@ export const guides: Guide[] = [
         body: [
           "A page fed through the scanner at a slight angle, or scanned sideways or upside down, is read badly or not at all. Two boxes in the tool fix that in the same run: tick “Straighten crooked pages” to level pages that went in at an angle, and “Turn pages upright” to turn pages that face the wrong way. Both work on PDF pages that have no text yet, and on a JPG or PNG, which your browser first puts on a PDF page.",
           "A scan covered in specks needs a third box: tick “Clean up noisy scans” and our server reads the words from a cleaned copy of each page. The page in your file keeps every mark as it was scanned.",
-          "A PDF page with a shadow, dark corners or a stain needs no box. Our server evens the light in the copy it reads, and leaves the page in your file as it was. Blurred or very small print is not helped by this, so scan such a page again if you can.",
+          "A page or photo with a shadow, dark corners or a stain needs no box. Our server evens the light in the copy it reads, and leaves the page in your file as it was. Blurred or very small print is not helped by this, so scan such a page again if you can.",
+          "None of these makes the paper itself white. If you want that, open the scan in Grayscale PDF first, choose “Black and white”, and run OCR on the file you get. Used after OCR, Grayscale PDF would remove the searchable text, because it turns every page into a picture.",
         ],
       },
       {

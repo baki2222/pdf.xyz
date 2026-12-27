@@ -266,6 +266,8 @@ export const tools: Tool[] = [
     outputs: ["PDF", "ZIP"],
     keywords: ["grayscale pdf", "black and white", "desaturate", "printer pdf"],
     related: ["compress-pdf", "optimize-web", "watermark-pdf"],
+    // Its pages are pictures now: OCR is what gives them words again.
+    next: ["ocr-pdf", "compress-pdf"],
   },
 
   // ─────────────────────────────── Convert to PDF ─────────────────────────

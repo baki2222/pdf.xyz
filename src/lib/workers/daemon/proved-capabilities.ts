@@ -401,8 +401,9 @@ export const PROVED_CAPABILITIES = defineProvers({
     prove: (env) => provesPicturesKept(env),
     parse: bool,
   },
-  // 2026-12-27: a page in a shadow is read whole by this image's own OCRmyPDF
-  // with the step for uneven light, and is not without it.
+  // 2026-12-27: a page in a shadow is read whole by this image's own OCRmyPDF,
+  // and as a PNG by its Tesseract, with the step for uneven light, and is not
+  // without it.
   ocrUnevenLight: {
     prove: (env) => provesOcrUnevenLight(env),
     parse: bool,
