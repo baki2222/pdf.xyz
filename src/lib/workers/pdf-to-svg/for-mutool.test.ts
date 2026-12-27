@@ -112,6 +112,11 @@ describe("a layer's name", () => {
     }
   });
 
+  it("is read whatever its length", async () => {
+    const pdf = await oddLayerPdf(`${"n".repeat(900_000)}">\n`);
+    expect(await namesIn((await readyForMutool(pdf)).pdf)).toEqual(["Layer"]);
+  });
+
   it("without one stays, and so does the file", async () => {
     const pdf = await oddLayerPdf("Walls & <doors>");
     expect((await readyForMutool(pdf)).pdf).toBe(pdf);

@@ -334,6 +334,16 @@ describe("letters drawn as a line", () => {
       expect(says(no), no).toBe(false);
   });
 
+  it("are looked for no longer than the reading may take", async () => {
+    const looks = async (content: string) => {
+      let n = 0;
+      await printColoursIn(await pdf({ content }), [1], { now: () => n++ });
+      return n;
+    };
+    const more = (await looks("0 Tr ".repeat(41_000))) - (await looks("0 Tr "));
+    expect(more).toBe(10);
+  });
+
   it("are looked for in forms, and taken as there when not all was read", async () => {
     const of = async (made: Made) =>
       (await inScreenColours(await pdf(made), [1], 1, undefined)).outlines;

@@ -60,6 +60,7 @@ import {
   rectangleOf,
   scaleOf,
   short,
+  sizeOf,
   times,
   TOUCH,
   type Box,
@@ -133,6 +134,8 @@ export interface PageSvg {
   pictures: number;
   /** Is a repeating pattern on it? */
   patterned: boolean;
+  /** May a letter's outline be missing from it? Never without `letters`. */
+  outlinesLost: boolean;
 }
 
 /** Work one page may ask for, before its bytes are counted. */
@@ -214,6 +217,8 @@ interface Clip {
 }
 
 const COLOR = /^#[0-9a-f]{6}$/i;
+/** A definition's name: a value is written into the file between quotes. */
+const TILE = /^url\(#\w+\)$/;
 const PICTURE = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=\s]+)$/;
 const BLENDS = new Set([
   "multiply",
@@ -366,6 +371,9 @@ class Page {
   private blended = false;
   private pictured = false;
   private patterned = false;
+  private outlinesLost = false;
+  /** In a mask or a tile, whose letters `letters` does not know. */
+  private aside = false;
 
   constructor(
     private readonly root: SvgNode,
@@ -426,7 +434,13 @@ class Page {
       "</svg>\n",
     ].join("\n");
     if (svg.length > this.maxBytes) throw tooLarge();
-    return { svg, shapes, pictures, patterned: this.patterned };
+    return {
+      svg,
+      shapes,
+      pictures,
+      patterned: this.patterned,
+      outlinesLost: this.outlinesLost || this.letters?.aside === true,
+    };
   }
 
   /** So much work is done: the page's own share of time may be over. */
@@ -591,7 +605,7 @@ class Page {
   ): Paint {
     const get = (name: string) => node.attrs.get(name) ?? given?.get(name);
     const fill = get("fill") ?? "#000000";
-    if (fill !== "none" && !COLOR.test(fill) && !fill.startsWith("url(#"))
+    if (fill !== "none" && !COLOR.test(fill) && !TILE.test(fill))
       throw unreadable();
     const stroke = get("stroke") ?? "none";
     if (stroke !== "none" && !COLOR.test(stroke)) throw unreadable();
@@ -717,6 +731,7 @@ class Page {
     const spans: string[] = [];
     const places: number[] = [];
     let painted: LetterPaint | undefined;
+    const asks = !this.aside && this.letters?.outlined ? this.letters : null;
     for (const span of node.children) {
       if (span.name !== "tspan" || span.text.trim() === "") continue;
       this.points(span.text.length);
@@ -725,7 +740,7 @@ class Page {
       const xs = numbersOf(span.attrs.get("x") ?? "");
       const ys = numbersOf(span.attrs.get("y") ?? "");
       if (xs.length === 0 || ys.length === 0) throw unreadable();
-      if (this.letters?.outlined)
+      if (asks)
         // Each letter is asked for, so that the next text on it gets the next.
         for (let n = 0; n < Math.max(xs.length, ys.length); n++) {
           const [, , , , x, y] = times(matrix, [
@@ -733,7 +748,7 @@ class Page {
             xs[Math.min(n, xs.length - 1)]!,
             ys[Math.min(n, ys.length - 1)]!,
           ] as unknown as Matrix);
-          painted = first(painted, this.letters.next(x, y));
+          painted = first(painted, asks.next(x, y));
         }
       xs.forEach((x, n) => (xs[n] = x + right));
       ys.forEach((y, n) => (ys[n] = y - up));
@@ -747,14 +762,18 @@ class Page {
       );
     }
     let paint = this.paintOf(node, given);
-    if (painted && painted !== "fill") {
-      const scale = painted.scale / (scaleOf(matrix) ?? Number.NaN);
-      paint = this.paintOf(painted.node, null);
-      if (!paint.stroke || !(scale > 0)) throw unreadable();
-      paint.stroke.width = paint.stroke.width * scale || THINNEST;
-      paint.stroke.offset *= scale;
-      paint.stroke.dash = paint.stroke.dash.map((n) => n * scale);
-    }
+    const line = painted === "fill" ? undefined : painted;
+    const scale = line ? line.scale / sizeOf(matrix) : 0;
+    if (line && scale > 0 && Number.isFinite(scale)) {
+      paint = this.paintOf(line.node, null);
+      const stroke = paint.stroke!;
+      stroke.width = stroke.width * scale || THINNEST;
+      stroke.offset *= scale;
+      stroke.dash = stroke.dash.map((n) => n * scale);
+    } else if (asks && painted !== "fill" && spans.length > 0)
+      this.outlinesLost = true;
+    // mutool cuts a pattern by the letters; it never fills them with one.
+    if (paint.fill?.startsWith("url(")) throw unreadable();
     if (paint.fillOpacity === 0) paint.fill = null;
     if (spans.length === 0 || (!paint.fill && !paint.stroke)) return null;
     const font = fontOf(node.attrs.get("font-family") ?? "");
@@ -785,7 +804,10 @@ class Page {
     if (known !== undefined) return known;
     const id = `${letter}${this.written.size + 1}-${this.tag}`;
     this.written.set(key, id);
+    const was = this.aside;
+    this.aside = true;
     const lines = make(id);
+    this.aside = was;
     for (const line of lines) this.spend(line);
     this.defs.push(...lines);
     return id;
@@ -831,11 +853,15 @@ class Page {
   private pattern(node: SvgNode, ctm: Matrix, depth: number): string {
     if (depth >= MAX_USE_DEPTH) throw unreadable();
     this.patterned = true;
+    // A tile whose unit is not about a point is written in points, or what is
+    // rounded in it is seen (`short`, `TOUCH`, `THINNEST`).
+    const size = sizeOf(ctm);
+    const unit = size >= 0.5 && size <= 2 ? 1 : size;
     const id = this.define("p", `p ${node.attrs.get("id")} ${ctm}`, (name) => {
-      const width = numberOf(node.attrs.get("width"), 0);
-      const height = numberOf(node.attrs.get("height"), 0);
+      const width = numberOf(node.attrs.get("width"), 0) * unit;
+      const height = numberOf(node.attrs.get("height"), 0) * unit;
       if (!(width > 0 && height > 0)) return [];
-      const tile = this.tile(node.children, IDENTITY);
+      const tile = this.tile(node.children, [unit, 0, 0, unit, 0, 0]);
       // A box with no room in it: mutool lays it nowhere, and nor do we.
       const at = (x: number, y: number) =>
         tile === null
@@ -864,7 +890,7 @@ class Page {
               items.push(item);
       }
       return [
-        `<pattern id="${name}" patternUnits="userSpaceOnUse" width="${fine(width)}" height="${fine(height)}" patternTransform="${matrixText(ctm)}">`,
+        `<pattern id="${name}" patternUnits="userSpaceOnUse" width="${fine(width)}" height="${fine(height)}" patternTransform="${matrixText(times(ctm, [1 / unit, 0, 0, 1 / unit, 0, 0]))}">`,
         ...this.lines(items),
         "</pattern>",
       ];

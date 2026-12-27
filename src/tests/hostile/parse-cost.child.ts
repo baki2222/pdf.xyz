@@ -266,6 +266,17 @@ const ENTRIES: Readonly<Record<string, Entry>> = {
       ">",
     ],
   ),
+  "letters in one place": {
+    // One for each character: asked for one after the other.
+    prepare: (t) => {
+      const paints = new LetterPaints(
+        `<svg>${'<use stroke="#000000"/>'.repeat(t.length)}</svg>`,
+      );
+      return () => {
+        while (paints.next(0, 0));
+      };
+    },
+  },
   "a page's letters as lines": reads(
     (t) => outlinesLetters(bytes(t)),
     ["Tr", "0 Tr ", "7", "7 ", "\0 Tr", "/Tr "],

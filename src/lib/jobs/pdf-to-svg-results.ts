@@ -47,7 +47,8 @@ export interface PdfToSvgResultMeta {
   empty?: number[];
   /**
    * Those with a repeating pattern or an outlined letter that may have come out
-   * wrong: the step that puts it right could not run. Absent when there are
+   * wrong: the step that puts it right could not run, or did not find the
+   * letter. Absent when there are
    * none.
    */
   compare?: number[];

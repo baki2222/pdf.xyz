@@ -23,6 +23,7 @@ const REASONS = ["DCTDecode", "PatternType", "OCG", "ObjStm"].map((name) =>
   Buffer.from(name),
 );
 const TILE = REASONS[1]!;
+const QUOTE = 0x22;
 
 /** What belongs to the pattern and not to its drawing. */
 const OF_THE_PATTERN = new Set([
@@ -87,7 +88,9 @@ function plainName(lib: Lib, object: PDFObject): boolean {
   const name = object.lookup(PDFName.of("Name"));
   if (!(name instanceof PDFString || name instanceof PDFHexString))
     return false;
-  if (!name.decodeText().includes('"')) return false;
+  // Its bytes, in either way to write one: a long name cannot be decoded, and
+  // one that has the byte in another letter only loses a name nobody gets.
+  if (!name.asBytes().includes(QUOTE)) return false;
   object.set(PDFName.of("Name"), PDFString.of("Layer"));
   return true;
 }

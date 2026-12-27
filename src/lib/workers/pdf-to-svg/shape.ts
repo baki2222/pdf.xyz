@@ -61,6 +61,10 @@ export function scaleOf([a, b, c, d]: Matrix): number | null {
     : null;
 }
 
+/** The factor lengths are longer by, all directions together. */
+export const sizeOf = ([a, b, c, d]: Matrix): number =>
+  Math.sqrt(Math.abs(a * d - b * c));
+
 /** An outline: absolute commands, and their points one after the other. */
 export interface Outline {
   readonly ops: string;

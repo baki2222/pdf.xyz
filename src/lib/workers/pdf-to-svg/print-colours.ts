@@ -139,8 +139,13 @@ function jpxInks(bytes: Uint8Array): boolean {
  * Does this content draw letters as a line (`Tr` 1, 2, 5 or 6)? It may as well
  * stand in words: a yes costs one more drawing, a wrong no the outline.
  */
-export function outlinesLetters(content: Buffer): boolean {
+export function outlinesLetters(
+  content: Buffer,
+  late: () => void = () => {},
+): boolean {
+  let looked = 0;
   for (let at = content.indexOf("Tr"); at !== -1;) {
+    if (++looked % 4096 === 0) late();
     const before = content.subarray(Math.max(0, at - 40), at);
     const mode = /([-+.\d]{1,9})[\0\s]{1,30}$/.exec(
       before.toString("latin1"),
@@ -321,7 +326,7 @@ function readPages(
     }
     const whole = Buffer.concat(parts);
     if (paintsWithInks(whole, late)) throw new Found();
-    outlines ||= outlinesLetters(whole);
+    outlines ||= outlinesLetters(whole, late);
   }
   return { outlines };
 }

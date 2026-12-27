@@ -298,6 +298,8 @@ describe("letters with an outline", () => {
       [[], [1, 2]],
       [[SHAPES], [2]],
       [[SHAPES.replace("</svg>", ""), DRAWING], [1]],
+      // It came, and the letter is not where the text has it.
+      [[SHAPES.replace("10,50", "30,50"), DRAWING], [1]],
     ] as const)
       expect(
         (await drawn("BT 2 Tr (A) Tj ET", "text", [...shapes])).compare,

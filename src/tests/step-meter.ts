@@ -56,6 +56,8 @@ const SEARCHES: ReadonlyArray<
       parts.reduce((n, part) => n + part.length, 0),
   ],
   [Array.prototype, "includes", (a: unknown[]) => a.length],
+  // What is left moves up by one: in a long list, all of it each time.
+  [Array.prototype, "shift", (a: unknown[]) => a.length],
   [
     Array.prototype,
     "indexOf",

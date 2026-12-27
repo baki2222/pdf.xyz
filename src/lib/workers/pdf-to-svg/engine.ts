@@ -329,7 +329,8 @@ export async function runPdfToSvg(
     if (room < 0) return void leftOut.notReached.push(page);
     files.push({ page, svg: made.svg });
     const unasked = letters === "unknown" && made.svg.includes("<text ");
-    if ((made.patterned && !tilesCut) || unasked) compare.push(page);
+    if ((made.patterned && !tilesCut) || unasked || made.outlinesLost)
+      compare.push(page);
     if (made.shapes === 0) (made.pictures > 0 ? pictureOnly : empty).push(page);
   };
 

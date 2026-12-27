@@ -124,6 +124,54 @@ describe("what may leave", () => {
     expect(svg).not.toMatch(/example|onclick|class|id=/);
   });
 
+  // Every value of every kind of element, each in turn made to end its own
+  // quotes: a layer's name can bring any of them (`./scan`).
+  it("lets no value end the quotes it is written in", () => {
+    const words = page(
+      `<defs><mask id="m"><path d="M0 0H9V9Z" fill="#ffffff"/></mask><clipPath id="c"><path d="M0 0H50V50L1 40Z"/></clipPath></defs>
+<g opacity=".5" style="mix-blend-mode:multiply" mask="url(#m)" clip-path="url(#c)">
+<text fill="#ff0000" stroke="none" fill-opacity=".5" xml:space="preserve" transform="matrix(1 0 0 1 0 0)" font-size="9" font-family="A" font-weight="bold"><tspan y="50" x="10 20">AB</tspan></text>
+<path stroke="#ff0000" stroke-width="2" stroke-linecap="round" stroke-linejoin="bevel" stroke-miterlimit="3" stroke-dasharray="1,2" stroke-dashoffset="1" stroke-opacity=".5" fill="none" d="M0 0H9V9Z"/>
+</g>`,
+    );
+    const pages = [
+      words,
+      mutoolTiles(PROOF_TILES, { inForms: true }),
+      ...NAMES.map(recorded).filter((raw) => raw.length < 200_000),
+    ];
+    const poison = "&quot; onload=&quot;alert(1)&quot; x=&quot;";
+    const places = new Set<string>();
+    let delivered = 0;
+    for (const raw of pages)
+      for (const tag of raw.matchAll(/<([a-zA-Z]+)( [^<>]*)>/g))
+        for (const one of tag[2]!.matchAll(/ ([\w:-]+)="([^"]*)"/g)) {
+          const [whole, attribute, value] = one as unknown as string[];
+          const place = `${tag[1]} ${attribute}`;
+          if (places.has(place)) continue;
+          places.add(place);
+          const at = tag.index + 1 + tag[1]!.length + one.index;
+          for (const bad of [poison, value + poison, `url(#${poison}`]) {
+            const changed = `${raw.slice(0, at)} ${attribute}="${bad}"${raw.slice(at + whole!.length)}`;
+            for (const letters of [null, new LetterPaints(raw)])
+              try {
+                const { svg } = cleanPageSvg(
+                  changed,
+                  LIMIT,
+                  undefined,
+                  letters,
+                );
+                expect(unsafe(svg), `${place}=${bad}`).toEqual([]);
+                delivered++;
+              } catch (error) {
+                if (!(error instanceof PageRefusedError)) throw error;
+              }
+          }
+        }
+    expect(places.size).toBeGreaterThan(40);
+    expect(places).toContain("text fill");
+    expect(delivered).toBeGreaterThan(40);
+  });
+
   it("takes no address where a colour, a picture or a definition stands", () => {
     const path_ = 'd="M20 20H30V30Z"';
     expect(why(page(`<path ${path_} fill="url(https://a.example/#p)"/>`))).toBe(
@@ -132,6 +180,15 @@ describe("what may leave", () => {
     expect(why(page(`<path ${path_} stroke="javascript:1"/>`))).toBe(
       "unreadable",
     );
+    expect(why(page(`<path ${path_} fill="url(#a b)"/>`))).toBe("unreadable");
+    // mutool never fills letters with a pattern, so nobody makes one for them.
+    expect(
+      why(
+        page(
+          '<text fill="url(#a)" font-size="9" font-family="A"><tspan y="50" x="10">A</tspan></text>',
+        ),
+      ),
+    ).toBe("unreadable");
     for (const href of [
       "https://a.example/a.png",
       "javascript:1",
@@ -642,6 +699,54 @@ describe("a repeating pattern", () => {
     expect(clean(empty).match(/<pattern [^>]*>\n<\/pattern>/g)).toHaveLength(2);
   });
 
+  // Thousandths of a tile's own unit are too coarse where a unit is an inch or
+  // more, and too fine to need where it is a hundredth of a point.
+  it("is written in points of the page, whatever its own unit is", () => {
+    const written = (unit: number) => {
+      const own = (n: number) => n / unit;
+      const raw = mutoolTiles(
+        [
+          {
+            box: [0, 0, own(20), own(20)],
+            step: own(20),
+            matrix: [unit, 0, 0, unit, 0, 0],
+            boxes: [
+              {
+                at: [own(1.234), own(2), own(5.678), own(5)],
+                fill: "#ff0000",
+              },
+            ],
+            area: [10, 10, 180, 180],
+          },
+        ],
+        { inForms: true },
+      );
+      const svg = clean(raw);
+      // The thinnest line there is.
+      const thin = clean(
+        raw.replace(
+          'fill="#ff0000"',
+          'fill="none" stroke="#ff0000" stroke-width="0"',
+        ),
+      );
+      const [width, height] = /<pattern [^>]* width="([^"]*)" height="([^"]*)"/
+        .exec(svg)!
+        .slice(1);
+      expect(height).toBe(width);
+      const [a] = /patternTransform="matrix\(([^ ]*)/.exec(svg)!.slice(1);
+      const [x, w] = /<path d="M(\S+) \S+?h(\S+?)v/.exec(svg)!.slice(1);
+      const line = / stroke-width="([^"]*)"/.exec(thin)![1];
+      return [width, x, w, line].map((n) => Number(n) * Number(a));
+    };
+    for (const unit of [0.01, 1, 100, 5000]) {
+      const [width, x, w, line] = written(unit);
+      expect(line, `${unit}`).toBeCloseTo(0.25, 2);
+      expect(width, `${unit}`).toBeCloseTo(20, 2);
+      expect(x, `${unit}`).toBeCloseTo(1.234, 2);
+      expect(w, `${unit}`).toBeCloseTo(5.678, 2);
+    }
+  });
+
   // A tile whose box is far larger than its step reaches into the cell from
   // very many places: such a page is refused and not written.
   it("is not laid more often than a page has room for", () => {
@@ -709,6 +814,74 @@ describe("letters as text with an outline", () => {
     expect(
       made(letter("A", "#ff0000", "10.01"), glyph(19.98, line("#ff0000"))),
     ).toEqual([expect.stringContaining('fill="none" stroke="#ff0000"')]);
+  });
+
+  // `Tz` makes letters narrow: until 2026-12-27 the whole page was refused.
+  it("keep their line when they are narrower than they are high", () => {
+    const narrow = (tag: string) =>
+      tag
+        .replace("matrix(2 0 0 2 0 0)", "matrix(1 0 0 2 0 0)")
+        .replace("matrix(20,0,0,-20,", "matrix(10,0,0,-20,");
+    expect(
+      made(
+        narrow(letter("A", "#ff0000", "20")),
+        narrow(glyph(20, line("#ff0000"))),
+      ),
+    ).toEqual([
+      ' font-size="10" fill="none" stroke="#ff0000" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">',
+    ]);
+  });
+
+  const lost = (text: string, shapes: string) =>
+    cleanPageSvg(page(text), LIMIT, undefined, new LetterPaints(page(shapes)))
+      .outlinesLost;
+
+  it("that are not in the second drawing are said to be lost", () => {
+    const known = letter("A", "#ff0000", "10");
+    const paint = glyph(20, line("#ff0000"));
+    expect(lost(known, paint)).toBe(false);
+    expect(lost(known + letter("B", "#0000ff", "30"), paint)).toBe(true);
+    // A letter with no line of its own has lost none.
+    const filled = glyph(60, 'fill="#0000ff"');
+    expect(lost(known + letter("B", "#0000ff", "30"), paint + filled)).toBe(
+      false,
+    );
+    const flat = known.replace("(2 0 0 2 0 0)", "(2 0 0 0 0 80)");
+    expect(lost(flat, paint)).toBe(true);
+    // Flat letters show nothing, and a line on them has no width.
+    expect(lost(known, paint.replace("20,0,0,-20", "20,0,0,0"))).toBe(true);
+    // Nobody asks where no letter has a line.
+    expect(lost(known, glyph(60, 'fill="#ff0000"'))).toBe(false);
+    const ruled = '<path d="M0 0H9" fill="none" stroke="#0000ff"/>';
+    expect(lost(known, glyph(60, 'fill="#ff0000"') + ruled)).toBe(false);
+  });
+
+  // Letters cut a colour gradient, and are drawn again with a line around them.
+  it("are not taken for the same letters in a mask", () => {
+    const mask = `<mask id="m">${letter("A", "#ffffff", "10")}</mask><g mask="url(#m)"><path d="M0 0H90V90H0Z" fill="#00ff00"/></g>`;
+    const { svg, outlinesLost } = cleanPageSvg(
+      page(mask + letter("A", "#ff0000", "10")),
+      LIMIT,
+      undefined,
+      new LetterPaints(page(glyph(20, line("#ff0000")))),
+    );
+    expect(svg.match(/ fill="#ffffff">|stroke="[^"]*"/g)).toEqual([
+      ' fill="#ffffff">',
+      'stroke="#ff0000"',
+    ]);
+    expect(outlinesLost).toBe(false);
+  });
+
+  it("in a mask or a pattern's tile are said to be lost", () => {
+    const outlined = glyph(20, line("#ff0000"));
+    for (const name of ["mask", "defs"])
+      expect(
+        lost(
+          letter("A", "#ff0000", "30"),
+          `${glyph(60, 'fill="#ff0000"')}<${name}><g>${outlined}</g></${name}>`,
+        ),
+        name,
+      ).toBe(true);
   });
 
   it("CONTROL: only the same letters, once, are one text", () => {
