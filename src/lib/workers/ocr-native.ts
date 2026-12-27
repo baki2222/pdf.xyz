@@ -35,6 +35,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import {
   buildOcrResultMeta,
@@ -108,6 +109,18 @@ const META_TEXT_MAX_MEASURE_BYTES = 32 * 1024 * 1024;
  * parse a pathological file. Above it the confidence is honestly `null`.
  */
 const META_TSV_MAX_PARSE_BYTES = 16 * 1024 * 1024;
+
+/**
+ * The step that takes uneven light (a shadow, dark corners, a stain) out of
+ * the copy of a page Tesseract reads: a Python file that ships with `src` and
+ * that OCRmyPDF loads as a plugin. The file says what it does and when it
+ * leaves a page alone.
+ */
+export const EVEN_LIGHT_PLUGIN = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "ocr-light",
+  "even_light.py",
+);
 
 /** Run a subprocess by argv (never a shell). Injectable so tests never spawn a real process. */
 export type NativeOcrExec = (
@@ -204,6 +217,12 @@ export interface NativeOcrSeams {
    * {@link nativeOcrDeps} wires the image's qpdf when the host has it.
    */
   ownerCrypt?: OcrOwnerCrypt;
+  /**
+   * The file given to OCRmyPDF as `--plugin`: {@link EVEN_LIGHT_PLUGIN}
+   * unless a test or a proof's control says another, or null for none. One
+   * that is not on this disk is left out.
+   */
+  evenLight?: string | null;
   /**
    * Seams for the qpdf probe and runner {@link nativeOcrDeps} builds
    * {@link ownerCrypt} from. Only for tests.
@@ -323,6 +342,11 @@ export interface NativeOcrArgsContext {
    * the page in the output is not the cleaned one. OCRmyPDF only.
    */
   clean?: boolean;
+  /**
+   * The absolute path of {@link EVEN_LIGHT_PLUGIN} (`--plugin`), or null to
+   * read each page in the light it has. OCRmyPDF only.
+   */
+  evenLight?: string | null;
   wantPdf: boolean;
   wantText: boolean;
 }
@@ -401,6 +425,15 @@ export const OCR_ROTATE_PAGES_THRESHOLD = 5;
  *    downloads (`src/lib/jobs/ocr-clean.ts` has the choice and its reasons).
  *    It needs `unpaper` on the PATH; without it OCRmyPDF exits 3, which
  *    `./ocr-engine-errors` reads as "clean-unavailable".
+ *
+ *    `--plugin` with {@link EVEN_LIGHT_PLUGIN} is passed with every run
+ *    (since 2026-12-27), by its own path and nobody's choice. It changes the
+ *    copy Tesseract reads and never the page in the file. It works on what
+ *    `--deskew` and `--clean` leave. `--rotate-pages` looks at a preview no
+ *    plugin is given, so which way up a page is, is still judged with its
+ *    shadow: such a page may be left unturned, as before. OCRmyPDF exits 1
+ *    when a plugin cannot be loaded; the runner then reads the file again
+ *    without it.
  *  - **Tesseract** OCRs an image and writes `<base>.pdf` / `<base>.txt` selected by
  *    trailing `pdf`/`txt` config tokens. An image has no text layer, so neither
  *    text flag applies to it, and Tesseract has no deskew step, so `deskew`
@@ -438,6 +471,7 @@ export function nativeOcrArgs(
             ]
           : []),
         ...(ctx.clean ? ["--clean"] : []),
+        ...(ctx.evenLight ? ["--plugin", ctx.evenLight] : []),
         ...(ctx.wantText ? ["--sidecar", txtOut] : []),
         "--quiet",
         ctx.inputPath,
@@ -709,6 +743,17 @@ async function fillSkippedPages(
 }
 
 /**
+ * Exit 1 is how OCRmyPDF ends on a plugin it cannot load (a Python traceback
+ * or a bad argument). No refusal of a document uses it, and a timeout or a
+ * kill has no exit status.
+ */
+function pluginMayHaveFailed(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const { code, killed, signal } = error as Record<string, unknown>;
+  return code === 1 && killed !== true && !signal;
+}
+
+/**
  * Build a native OCR runner bound to a configuration. Writes the single input to an
  * isolated temp dir, invokes the engine with a fixed argv array, reads the requested
  * outputs, validates them, and ALWAYS removes the temp dir afterward — on success,
@@ -727,6 +772,10 @@ export function createNativeOcrRunner(
   const opensPlain = seams.opensWithoutPassword ?? opensWithoutPassword;
   const readEncrypted = seams.readEncryption ?? readEncryption;
   const baseTmp = config.tmpDir ?? tmpdir();
+  const evenLight =
+    seams.evenLight === undefined ? EVEN_LIGHT_PLUGIN : seams.evenLight;
+  // OCRmyPDF does not start at all when a named plugin is not there.
+  const plugin = evenLight && isRegularFile(evenLight) ? evenLight : null;
 
   return async ({ options, inputs, signal }): Promise<OcrRunResult> => {
     throwIfAttemptAborted(signal);
@@ -827,10 +876,8 @@ export function createNativeOcrRunner(
     const inputPath = path.join(dir, `input.${prepared.ext}`);
     try {
       await fs.writeFile(inputPath, prepared.bytes);
-      const { command, args, pdfOut, txtOut, tsvOut } = nativeOcrArgs(
-        engine,
-        config.binaries[engine],
-        {
+      const invocation = (evenLight: string | null) =>
+        nativeOcrArgs(engine, config.binaries[engine], {
           inputPath,
           workDir: dir,
           languages: options.languages,
@@ -838,18 +885,35 @@ export function createNativeOcrRunner(
           deskew: options.deskew,
           rotatePages: options.rotatePages,
           clean: options.cleanScan === true,
+          evenLight,
           wantPdf,
           wantText,
-        },
-      );
-      throwIfAttemptAborted(signal);
-      try {
-        await exec(command, args, {
-          timeout: config.timeoutMs,
+        });
+      const { pdfOut, txtOut, tsvOut } = invocation(null);
+      const start = (evenLight: string | null, timeout: number) => {
+        const { command, args } = invocation(evenLight);
+        return exec(command, args, {
+          timeout,
           maxBuffer: EXEC_MAX_BUFFER,
           windowsHide: true,
           ...signalOption(signal),
         });
+      };
+      throwIfAttemptAborted(signal);
+      try {
+        const began = Date.now();
+        const step = engine === "ocrmypdf" ? plugin : null;
+        try {
+          await start(step, config.timeoutMs);
+        } catch (error) {
+          rethrowIfAttemptAbort(error);
+          const left = config.timeoutMs - (Date.now() - began);
+          // The step may help a page, never cost a job: read as before it.
+          if (step === null || !pluginMayHaveFailed(error) || left <= 0)
+            throw error;
+          throwIfAttemptAborted(signal);
+          await start(null, left);
+        }
       } catch (error) {
         // Before the refusal reading: an abort is neither the document's
         // fault nor a crash worth retrying.
