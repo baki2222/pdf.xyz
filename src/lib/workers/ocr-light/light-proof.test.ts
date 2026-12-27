@@ -175,9 +175,9 @@ describe("provesOcrUnevenLight", () => {
       false,
     );
     const never: PopplerExec = () => new Promise(() => {});
-    expect(await provesOcrUnevenLight({}, { ...works, poppler: never }, 20)).toBe(
-      false,
-    );
+    expect(
+      await provesOcrUnevenLight({}, { ...works, poppler: never }, 20),
+    ).toBe(false);
   });
 });
 
