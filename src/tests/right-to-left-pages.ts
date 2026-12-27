@@ -24,6 +24,8 @@ export interface RightToLeftPage {
   typed: string[];
   /** Poppler's answer. */
   xhtml: string;
+  /** Its answer to `-layout`. */
+  layout: string;
   /** What page 1 draws, where it draws a table. */
   rules: ReadonlyMap<number, PageRules>;
 }
@@ -33,7 +35,7 @@ const read = (file: string) => readFileSync(path.join(FOLDER, file), "utf8");
 export function rightToLeftPages(): RightToLeftPage[] {
   const about = JSON.parse(read("pages.json")) as Record<
     string,
-    Omit<RightToLeftPage, "name" | "xhtml" | "rules">
+    Omit<RightToLeftPage, "name" | "xhtml" | "layout" | "rules">
   >;
   const names = readdirSync(FOLDER)
     .filter((file) => file.endsWith(RECORDING))
@@ -47,6 +49,7 @@ export function rightToLeftPages(): RightToLeftPage[] {
       name,
       ...about[name]!,
       xhtml: read(name + RECORDING),
+      layout: read(`${name}.layout.txt`),
       rules: new Map(
         existsSync(path.join(FOLDER, lines))
           ? [[1, JSON.parse(read(lines)) as PageRules]]

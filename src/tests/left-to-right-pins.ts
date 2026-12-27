@@ -9,16 +9,16 @@
 import { createHash } from "node:crypto";
 import { flowRecordings, recordedWord } from "./flow-recordings";
 
-const digest = (text: string) =>
+export const digest = (text: string) =>
   createHash("sha256").update(text).digest("hex").slice(0, 16);
 
-const RIGHT_TO_LEFT =
+export const RIGHT_TO_LEFT_LETTER =
   /(?=\p{L})[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
 
 export async function leftToRightDigests(): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   for (const { name, xhtml } of await flowRecordings()) {
-    if (RIGHT_TO_LEFT.test(xhtml)) continue;
+    if (RIGHT_TO_LEFT_LETTER.test(xhtml)) continue;
     const { flow, xml } = await recordedWord(xhtml);
     out[name] = `${digest(JSON.stringify(flow))} ${digest(xml)}`;
   }
