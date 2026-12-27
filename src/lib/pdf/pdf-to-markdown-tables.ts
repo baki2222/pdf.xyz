@@ -32,6 +32,8 @@ export function wordsOfItem(item: TextItemLike): PositionedTextItem[] {
   if (!num(a) || !num(d) || !num(x) || !num(y) || b !== 0 || c !== 0) {
     return [];
   }
+  // Upside down: its words go to the left from `x`, and its rows go up.
+  if (a < 0) return [];
   const width = num(item.width) && item.width > 0 ? item.width : 0;
   const height =
     num(item.height) && item.height > 0 ? item.height : Math.abs(d);
@@ -64,6 +66,12 @@ export function wordsOfItem(item: TextItemLike): PositionedTextItem[] {
   }
   return words;
 }
+
+/**
+ * A letter of a script whose words may come in many pieces, and are written
+ * with spaces between them: the Indian ones, Burmese and Khmer.
+ */
+const IN_PIECES = /[\u0900-\u0dff\u1000-\u109f\u1780-\u17ff]/u;
 
 /** Nearer than this to the end of a piece, in ems, is at its end. */
 const AT_END = 0.1;
@@ -104,8 +112,14 @@ function placedAt({
  * joins two parts only from the end of the one to the start of the other. And a
  * letter that pdf.js counts no width for goes with the piece beside it, or gets
  * a width by estimate: the detector leaves out what has none.
+ *
+ * Chrome draws each cluster of a word by itself, with its width. Parts that
+ * touch are one piece, or "श्री शर्मा" is four words and a table of prose.
  */
-function inOnePiece(items: readonly TextItemLike[]): TextItemLike[] {
+function inOnePiece(
+  items: readonly TextItemLike[],
+  hidden: number,
+): TextItemLike[] {
   interface Piece extends Placed {
     item: TextItemLike;
     str: string;
@@ -141,7 +155,7 @@ function inOnePiece(items: readonly TextItemLike[]): TextItemLike[] {
       (letter === "from its end" ||
         (letter !== null && last.open) ||
         (last.open && at.from < last.to + WIDEST * at.em) ||
-        ((wide === 0 || last.changed) && near(last.to)));
+        near(last.to));
     if (last && isSame) {
       // A space before a letter without a width is not in its place.
       last.str = `${last.from === last.to ? last.str.trimStart() : last.str}${str}`;
@@ -154,13 +168,100 @@ function inOnePiece(items: readonly TextItemLike[]): TextItemLike[] {
     }
     letter = null;
   }
-  return out.map((piece) => {
-    if (!("item" in piece)) return piece;
-    const { item, str, from, to, em, changed } = piece as Piece;
-    if (!changed) return item;
-    const some = to > from ? to - from : [...str.trim()].length * em * 0.5;
-    return { ...item, str, width: some };
+  const pieces = out.map((piece) =>
+    "item" in piece ? (piece as Piece) : undefined,
+  );
+  return out.map((piece, i) => {
+    const own = pieces[i];
+    if (!own) return piece;
+    const { item, str, from, to, em, changed, line } = own;
+    const wide = to > from ? to - from : [...str.trim()].length * em * 0.5;
+    const next = pieces.slice(i + 1, i + 3).find((is) => is?.str.trim());
+    const room =
+      next?.line === line ? next.from - from - wide - SPACE_EMS * em : 0;
+    const more = Math.max(0, Math.min(room, uncounted(str) * hidden * em));
+    return changed || more ? { ...item, str, width: wide + more } : item;
   });
+}
+
+/**
+ * How much wider than pdf.js says a piece may be, in ems. It counts no width for
+ * a shape with a sign over it or under it, and what it says for "स्वतंत्रता" is 1.6
+ * em short: before the space after it was a gap as wide as one of a table.
+ */
+const uncounted = (text: string) => text.match(/\p{Mn}/gu)?.length ?? 0;
+const HIDDEN = 0.5;
+
+/** The words of some lines of a page, as PDF to Text has them. */
+interface LineWords {
+  all: ReadonlySet<string>;
+  /** Each by its letters in any order: a word may be drawn in another one. */
+  byLetters: ReadonlyMap<string, string>;
+  /** Its letters without the punctuation around them and between them. */
+  bare: ReadonlySet<string>;
+}
+
+const lettersOf = (text: string) => [...text].sort().join("");
+const bareWords = (text: string) => text.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+
+/** The words on the lines from `top` down to `bottom`. */
+function wordsBetween(
+  items: readonly TextItemLike[],
+  top: number,
+  bottom: number,
+): LineWords {
+  let text = "";
+  let line = "";
+  let isIn = false;
+  const endLine = () => {
+    if (isIn) text += `${line}\n`;
+    line = "";
+    isIn = false;
+  };
+  for (const { str, transform, height, hasEOL } of items) {
+    if (typeof str === "string") line += str;
+    // The end of a line may stand where the next one begins.
+    if (typeof str === "string" && str.trim() && Array.isArray(transform)) {
+      const y = Number(transform[5]);
+      const near = (Number(height) || 0) / 4;
+      isIn ||= y <= top + near && y >= bottom - near;
+    }
+    if (hasEOL === true) endLine();
+  }
+  endLine();
+  const words = text.split(/\s+/u);
+  return {
+    all: new Set(words),
+    byLetters: new Map(words.map((word) => [lettersOf(word), word])),
+    bare: new Set(bareWords(text)),
+  };
+}
+
+/** A word is in no more parts than this. */
+const MOST_PARTS = 12;
+
+/**
+ * A cell with its words as the lines of the page have them, or null when it has
+ * a part of a word. The gaps of a table are told from estimated widths, and may
+ * be inside a word: "ಮತ್ತ" and "ು". The parts in one cell are put together again.
+ * When the other part is in the next cell, it is no table.
+ */
+function wholeWords(cell: string, words: LineWords): string | null {
+  const parts = cell.split(/\s+/u).filter(Boolean);
+  const out: string[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]!;
+    let word = !IN_PIECES.test(part) || words.all.has(part) ? part : undefined;
+    for (let n = 1; !word && n <= MOST_PARTS && i + n <= parts.length; n++) {
+      word = words.byLetters.get(lettersOf(parts.slice(i, i + n).join("")));
+      if (word) i += n - 1;
+    }
+    if (!word && bareWords(part).every((bare) => words.bare.has(bare)))
+      word = part;
+    if (!word) return null;
+    out.push(word);
+  }
+  return out.join(" ");
 }
 
 /** The tables the detector finds on one page, with where they sit. */
@@ -168,14 +269,31 @@ export function tablesOfPage(
   items: readonly TextItemLike[],
   pageNumber: number,
 ): MarkdownTable[] {
-  return detectTableRegionsOnPage({
-    pageNumber,
-    // The detector reads only the words' boxes, never the page's size.
-    width: 0,
-    height: 0,
-    items: inOnePiece(items).flatMap(wordsOfItem),
-  })
-    .map(({ rows, top, bottom }) => ({ rows, top, bottom }))
+  const inPieces = items.some(
+    ({ str }) => typeof str === "string" && IN_PIECES.test(str),
+  );
+  const regions = (from: readonly TextItemLike[]) =>
+    detectTableRegionsOnPage({
+      pageNumber,
+      // The detector reads only the words' boxes, never the page's size.
+      width: 0,
+      height: 0,
+      items: from.flatMap(wordsOfItem),
+    });
+  const wider = inPieces ? regions(inOnePiece(items, HIDDEN)) : [];
+  return regions(inPieces ? inOnePiece(items, 0) : items)
+    .filter(
+      ({ top, bottom }) =>
+        !inPieces || wider.some((is) => is.top >= bottom && is.bottom <= top),
+    )
+    .flatMap(({ rows, top, bottom }) => {
+      if (!inPieces) return [{ rows, top, bottom }];
+      const words = wordsBetween(items, top, bottom);
+      const whole = rows.map((row) => row.map((c) => wholeWords(c, words)));
+      return whole.every((row): row is string[] => !row.includes(null))
+        ? [{ rows: whole, top, bottom }]
+        : [];
+    })
     .filter((table) => !isMarkerList(table));
 }
 
