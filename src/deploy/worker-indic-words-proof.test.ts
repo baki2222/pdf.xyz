@@ -46,7 +46,7 @@ describe("the in-image words in Indian scripts proof", () => {
       "left",
       "leftInLayout",
       "lost",
-      "gone",
+      "allowed",
       "good",
     ])
       expect(code, check).toMatch(

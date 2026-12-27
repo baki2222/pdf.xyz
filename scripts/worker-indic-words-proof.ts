@@ -11,9 +11,9 @@
  *     typed words are cut after the rule than the suite allows;
  *  3. the pages in the six languages that the tools' pages name, from Word,
  *     Chrome and LibreOffice (`src/tests/fixtures/indic-lines`): each through
- *     PDF to Word, PDF to Excel and PDF to PowerPoint, and how many of its typed
- *     words are not in the file. A slide has them all; of the other two no page
- *     may lose more than one word in five, nor all together one in twenty;
+ *     PDF to Word, PDF to Excel and PDF to PowerPoint, and which of its typed
+ *     words are not in the file. A slide has them all; of the other two a page
+ *     may lose as many as were measured in this image (`CUT_IN_FILE`), no more;
  *  4. every PDF among the test files, and of the folders named as arguments:
  *     without a letter of an Indian script the answer is the same bytes; with
  *     one, the page has the letters it had. How many words became how many is
@@ -36,6 +36,7 @@ import {
 } from "@/lib/workers/pdf-text/native";
 import { resolveNativePdfTextConfig } from "@/lib/workers/pdf-text/native-config";
 import { wholeWords } from "@/lib/workers/pdf-text/whole-words";
+import type { IndicFile } from "@/tests/indic-lines";
 import { NAMED_PAGES, wordsLost, type OfficeTool } from "@/tests/indic-office";
 import { provesIndicWords } from "@/lib/workers/pdf-text/whole-words-capability";
 import { joinLayoutPages } from "@/lib/workers/pdf-text/whole-words-layout";
@@ -52,6 +53,22 @@ const FIXTURES = "src/tests/fixtures";
 /** Fewer PDFs than this, and the test files are not in the image. */
 const FEWEST_PDFS = 150;
 const INDIC = /[\u0900-\u0dff]/u;
+/**
+ * The typed words that a page still loses, by tool: measured in the worker's
+ * image on 2026-12-27 (poppler 22.12). They are rare joined letters, signs that
+ * poppler puts on another line, and brackets and quotes that Word draws in
+ * another font. A page that is not here loses none.
+ */
+const CUT_IN_FILE: Record<OfficeTool, Partial<Record<IndicFile, number>>> = {
+  "pdf-to-word": { "chrome-noto": 3, "word-south": 1, "word-brackets": 3 },
+  "pdf-to-excel": {
+    "chrome-noto": 5,
+    "word-south": 1,
+    "word-tamil": 8,
+    "word-brackets": 9,
+  },
+  "pdf-to-powerpoint": {},
+};
 
 const run = promisify(execFile);
 const wordsIn = (text: string) => text.split(/\s+/).filter(Boolean);
@@ -109,11 +126,12 @@ async function main(): Promise<number> {
   }
   ok &&= pages.length > 0;
 
-  for (const [tool, most] of [
-    ["pdf-to-word", 0.2],
-    ["pdf-to-excel", 0.2],
-    ["pdf-to-powerpoint", 0],
-  ] as [OfficeTool, number][]) {
+  for (const tool of Object.keys(CUT_IN_FILE) as OfficeTool[]) {
+    const allowed = CUT_IN_FILE[tool];
+    // A name that is no page would allow nothing and look as if it did.
+    ok &&= Object.keys(allowed).every((name) =>
+      (NAMED_PAGES as readonly string[]).includes(name),
+    );
     let all = 0;
     let gone = 0;
     for (const name of NAMED_PAGES) {
@@ -122,12 +140,12 @@ async function main(): Promise<number> {
       gone += lost.length;
       if (lost.length > 0)
         console.log(
-          `  ${tool} of ${name}: ${lost.length} of ${typed.length} cut`,
+          `  ${tool} of ${name}: ${lost.length} of ${typed.length} cut (${lost.join(" ")})`,
         );
-      ok &&= lost.length <= most * typed.length;
+      ok &&= lost.length <= (allowed[name] ?? 0);
     }
     console.log(`${tool}: ${gone} of ${all} typed words cut`);
-    ok &&= all > 1_000 && gone <= all / 20;
+    ok &&= all > 1_000;
   }
 
   let read = 0;
