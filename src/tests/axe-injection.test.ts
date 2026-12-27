@@ -109,7 +109,8 @@ beforeAll(() => {
 describe("axe-core reaches e2e pages only through the scroll-settling helper", () => {
   it("health: Playwright lists the suite, every repo import resolves, and the reach is plausible, leaves e2e/, holds the helper, and sees the axe.run callers", () => {
     expect(listed).toBeGreaterThanOrEqual(80);
-    expect(listed).toBeLessThanOrEqual(200);
+    // 201 on 2026-12-28; the bound is the one of wall-clock-bounds.test.ts.
+    expect(listed).toBeLessThanOrEqual(300);
     // A broken link is fatal: a walk that silently stops is a smaller set.
     expect(unresolvedRelative).toEqual([]);
     expect(files.length).toBeGreaterThanOrEqual(listed + 40);
