@@ -293,6 +293,7 @@ describe("the advertised set and the wire contract agree", () => {
       docxReadingOrder: true,
       docxDrawnTables: true,
       docxRightToLeft: true,
+      pptxRightToLeft: true,
       excelRightToLeft: true,
       tablesRightToLeft: true,
       indicWords: true,

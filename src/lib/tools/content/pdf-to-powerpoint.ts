@@ -3,6 +3,10 @@ import {
   INDIC_WORDS,
   INDIC_WORDS_ELSEWHERE,
 } from "@/lib/tools/indic-words-copy";
+import {
+  RIGHT_TO_LEFT_SLIDES,
+  RIGHT_TO_LEFT_SLIDES_LIMITS,
+} from "@/lib/tools/right-to-left-slides-copy";
 import { PDF_OPEN_PASSWORD_LABEL } from "@/lib/jobs/pdf-open-password";
 import { DEFAULT_RETENTION } from "@/lib/jobs/types";
 import { WORKER_FILE_CEILING } from "@/lib/tools/file-ceilings";
@@ -106,6 +110,12 @@ import { workerBatchPageSentence } from "@/lib/batch/worker-copy";
  *        order with the rest, as all drawing was until then. A box that
  *        covers something, or shares its colour, stays in the picture with
  *        it, so the copy says "many" and never "all";
+ *      · ADDED 2026-12-27 (heartbeat pptxRightToLeft, right-to-left-lines.ts):
+ *        Arabic, Hebrew, Persian and Urdu stand in reading order, each line in
+ *        a box held at its right edge, and the paragraph FAQ says so with what
+ *        is not perfect. Until then every word of them was back to front and
+ *        this page did not say it. It says "search" and "copy", never
+ *        "edit": the exit condition of that word is below, and not met;
  *      · a page with no text is NOT refused: it is a slide of pictures, and
  *        the job result names those pages (`picturePageCount`), which the
  *        panel shows. Word and Excel still refuse a PDF with no text;
@@ -299,7 +309,7 @@ const content: ToolContent = {
       // the PDF becomes its own text box, …, so a paragraph wrapped over five
       // lines arrives as five boxes".
       q: "Does a paragraph stay in one text box?",
-      a: "Usually. A PDF does not say where a paragraph begins, so our server looks at the lines: when they share a left edge, a size and an even spacing, look wrapped because the next word did not fit, and read as sentences, the paragraph becomes one text box that wraps at the same words. When it cannot be sure, each line keeps a text box of its own. That is what happens to lists with bullets or numbers, to most addresses and tables, to centred text, to paragraphs with words struck through, and to text outside the Latin, Greek and Cyrillic alphabets. A list with no bullets whose lines fill the column and read as one sentence can still be taken for a paragraph. Columns stay apart. A symbol drawn in a symbol font, such as an arrow, gets a box of its own so the words after it stay where the page has them.",
+      a: `Usually. A PDF does not say where a paragraph begins, so our server looks at the lines: when they share a left edge, a size and an even spacing, look wrapped because the next word did not fit, and read as sentences, the paragraph becomes one text box that wraps at the same words. When it cannot be sure, each line keeps a text box of its own. That is what happens to lists with bullets or numbers, to most addresses and tables, to centred text, to paragraphs with words struck through, and to text outside the Latin, Greek and Cyrillic alphabets. A list with no bullets whose lines fill the column and read as one sentence can still be taken for a paragraph. Columns stay apart. A symbol drawn in a symbol font, such as an arrow, gets a box of its own so the words after it stay where the page has them. ${RIGHT_TO_LEFT_SLIDES} ${RIGHT_TO_LEFT_SLIDES_LIMITS}`,
     },
     {
       // CHANGED 2026-11-29 (audit wave 2 pdf-to-powerpoint#2): the page named

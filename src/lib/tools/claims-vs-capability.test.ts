@@ -6969,3 +6969,67 @@ describe("PDF to Excel and Extract Tables: pages that read from the right", () =
     expect(parseSheetNumber("2026-01-05")).not.toBeNull();
   });
 });
+
+/**
+ * 2026-12-27 (heartbeat `pptxRightToLeft`): Arabic, Hebrew, Persian and Urdu
+ * stand on the slides in reading order. Until then every word was back to
+ * front and no surface said so, so there is no old denial to catch: the claim
+ * is held to what the engine makes of four programs' pages.
+ */
+describe("PDF to PowerPoint: text that reads from the right", () => {
+  const TOOL = "pdf-to-powerpoint";
+
+  it("the page and its guide say it, while the engine reads four programs' pages so", async () => {
+    const { RIGHT_TO_LEFT_SLIDES, RIGHT_TO_LEFT_SLIDES_LIMITS } =
+      await import("./right-to-left-slides-copy");
+    const { paintedPages } = await import("@/tests/painted-right-to-left");
+    const { rightToLeftLines } =
+      await import("../workers/pdf-office-export/right-to-left-lines");
+    const pairsOf = (line: string) => {
+      const words = line.trim().split(/\s+/u);
+      return words.slice(1).map((word, k) => `${words[k]} ${word}`);
+    };
+    const pages = paintedPages();
+    for (const language of ["Arabic", "Hebrew", "Persian", "Urdu"]) {
+      const count = { typed: 0, now: 0, asDrawn: 0 };
+      for (const page of pages) {
+        if (!page.name.endsWith(language.toLowerCase())) continue;
+        const read = rightToLeftLines(page.lines, (style) =>
+          JSON.stringify(style),
+        );
+        const now = new Set(
+          read!.lines.flatMap((l) =>
+            pairsOf(l.runs.map((r) => r.text).join("")),
+          ),
+        );
+        const asDrawn = new Set(
+          page.lines.flatMap((l) => pairsOf(l.map((g) => g.unicode).join(""))),
+        );
+        for (const pair of page.typed.flatMap(pairsOf)) {
+          if (!/[\u0590-\u08ff]{2}\S* \S*[\u0590-\u08ff]{2}/u.test(pair))
+            continue;
+          count.typed += 1;
+          if (now.has(pair)) count.now += 1;
+          if (asDrawn.has(pair)) count.asDrawn += 1;
+        }
+      }
+      expect(count.typed, language).toBeGreaterThan(20);
+      // A pair the paragraph wraps between is on two lines.
+      expect(count.now / count.typed, language).toBeGreaterThan(0.85);
+      // Health: read as drawn, as until 2026-12-27, nearly none is in order.
+      expect(count.asDrawn / count.typed, language).toBeLessThan(0.1);
+      expect(RIGHT_TO_LEFT_SLIDES).toContain(language);
+    }
+    const holders: string[] = [];
+    for (const container of await containersFor(TOOL)) {
+      const text = attributedTo(container, TOOL)
+        .map(({ sentence }) => sentence)
+        .join(" ");
+      if (text.includes(RIGHT_TO_LEFT_SLIDES)) {
+        holders.push(text);
+        expect(text).toContain(RIGHT_TO_LEFT_SLIDES_LIMITS);
+      }
+    }
+    expect(holders.length).toBeGreaterThanOrEqual(2);
+  });
+});

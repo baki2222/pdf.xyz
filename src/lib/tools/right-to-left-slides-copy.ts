@@ -1,0 +1,17 @@
+/**
+ * What the pages of PDF to PowerPoint say about Arabic, Hebrew, Persian and
+ * Urdu (2026-12-27, heartbeat `pptxRightToLeft`: the publish workflow ships the
+ * worker image with the page). Until then each word of them was back to front
+ * on the slide, and no page said so.
+ *
+ * Held to pages of four programs by "PDF to PowerPoint: text that reads from
+ * the right" in `./claims-vs-capability.test.ts`. What PowerPoint does with a
+ * line's width and with a shekel sign was measured in PowerPoint 16 for Windows
+ * on 2026-12-27; no test here can see it.
+ */
+export const RIGHT_TO_LEFT_SLIDES =
+  "Arabic, Hebrew, Persian and Urdu text comes onto the slides in reading order, from right to left, so you can search it and copy it. Each of its lines is a text box of its own, held at its right edge.";
+
+/** What is not perfect about it. */
+export const RIGHT_TO_LEFT_SLIDES_LIMITS =
+  "PowerPoint can set such a line wider or narrower than the PDF does, and can show a shekel sign on the other side of its amount. A page of many thousands of loose pieces of text can stay in the order it is drawn in, so check names, dates and amounts against the PDF.";
