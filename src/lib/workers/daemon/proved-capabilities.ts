@@ -104,6 +104,7 @@ import {
   isolatedPdfToSvgDeps,
   isolatedTableExtractDeps,
 } from "@/lib/workers/isolate/deps";
+import { provesIndicWords } from "../pdf-text/whole-words-capability";
 import {
   provesExcelRightToLeft,
   provesTablesRightToLeft,
@@ -401,6 +402,13 @@ export const PROVED_CAPABILITIES = defineProvers({
   },
   tablesRightToLeft: {
     prove: (env) => provesTablesRightToLeft(isolatedTableExtractDeps(env)),
+    parse: bool,
+  },
+  // 2026-12-27: a small Bengali page through PDF to Word, PDF to Excel and PDF
+  // to PowerPoint, its words whole by both ways this image's poppler is asked
+  // and by the page reader; and a letter at the code 32 on a slide.
+  indicWords: {
+    prove: (env) => provesIndicWords(isolatedPdfOfficeExportDeps(env)),
     parse: bool,
   },
   // 2026-12-23: PDF to Excel and Extract Tables jobs read in a process of

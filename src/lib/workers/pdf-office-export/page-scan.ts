@@ -155,6 +155,7 @@ import {
   type DecodedImage,
 } from "./picture-pixels";
 import { layersHide, splitLayers } from "./split-layer";
+import { scanWords, type ScanWords } from "./scan-words";
 
 /* ------------------------------------------------------------------ *
  *  What a scan returns
@@ -826,6 +827,17 @@ interface Glyph {
   size: number;
   unicode: string;
   isSpace: boolean;
+  /**
+   * On a page in an Indian script (`./scan-words`): what is written is not
+   * pdf.js's letter, and "" is a glyph that another one stands for.
+   */
+  said?: true;
+  /** ... a sign without a width: no word and no line begins with it. */
+  hangs?: true;
+  /** ... the file's own text has a space before it. */
+  spaced?: true;
+  /** ... the first glyph of its text object. */
+  begins?: true;
   ascent: number;
   descent: number;
   run: Omit<ScannedRun, "text">;
@@ -843,10 +855,14 @@ interface LineBuild {
   ascent: number;
   descent: number;
   glyphs: { g: Glyph; spaceBefore: boolean }[];
+  /** The last one with text of its own. */
+  said: Glyph;
 }
 
 /** A word gap: wider than this many ems and no space glyph between. */
 const SPACE_GAP_EM = 0.18;
+/** ... on a page in an Indian script, between two text objects: two cells. */
+const CELL_GAP_EM = 0.12;
 /** A column gap: wider than this, the line ends and a new box starts. */
 const SPLIT_GAP_EM = 1.6;
 /** Off the baseline by more than this many ems: a new line. */
@@ -876,6 +892,8 @@ function lineAccepts(line: LineBuild, g: Glyph): boolean {
   const em = Math.max(line.maxSize, g.size);
   if (Math.abs(across) > BASELINE_EM * em) return false;
   const gap = along - line.end;
+  if (g.hangs && gap > -SPLIT_GAP_EM * em && gap < SPLIT_GAP_EM * em)
+    return true;
   return gap > -0.5 * em && gap < SPLIT_GAP_EM * em;
 }
 
@@ -884,15 +902,16 @@ function addToLine(line: LineBuild, g: Glyph): void {
   const ry = g.oy - line.oy;
   const along = rx * line.dx + ry * line.dy;
   const gap = along - line.end;
-  const prev = line.glyphs.at(-1)?.g;
+  const prev = line.said;
   const em = Math.max(line.maxSize, g.size);
   const spaceBefore =
-    !!prev &&
     !prev.isSpace &&
     !g.isSpace &&
     !/\s$/.test(prev.unicode) &&
-    gap > SPACE_GAP_EM * em;
+    !g.hangs &&
+    (!!g.spaced || gap > (g.begins ? CELL_GAP_EM : SPACE_GAP_EM) * em);
   line.glyphs.push({ g, spaceBefore });
+  if (g.unicode !== "") line.said = g;
   line.end = Math.max(line.end, along + g.advance);
   line.maxSize = Math.max(line.maxSize, g.size);
   line.ascent = Math.max(line.ascent, g.ascent * g.size);
@@ -911,6 +930,7 @@ function startLine(g: Glyph): LineBuild {
     ascent: g.ascent * g.size,
     descent: g.descent * g.size,
     glyphs: [{ g, spaceBefore: false }],
+    said: g,
   };
 }
 
@@ -924,10 +944,13 @@ function displayText(unicode: string): string {
   return LIGATURES.test(unicode) ? unicode.normalize("NFKC") : unicode;
 }
 
+/** A character that is seen. */
+const SEEN = /[^\s\p{Cc}\p{Cf}]/u;
+
 /** A line may be broken after these, besides at a space. */
 const BREAKS_AFTER = /[-\u00ad\u2010\u2012-\u2014/]$/;
 
-const blank = (g: Glyph) => g.isSpace || g.unicode.trim() === "";
+const blank = (g: Glyph) => !g.said && (g.isSpace || g.unicode.trim() === "");
 
 function finishLine(line: LineBuild): ScannedTextLine | null {
   // The box spans the line's first to last VISIBLE glyph: a leading space
@@ -964,12 +987,20 @@ function finishLine(line: LineBuild): ScannedTextLine | null {
     const spaceWidth = 0.25 * g.size;
     const text = (space ? " " : "") + displayText(g.unicode);
     const prev = runs.at(-1);
+    if (prev && text === "") {
+      // It has room on the page, and another glyph stands for its letter.
+      natural[natural.length - 1]! += g.advance;
+      return;
+    }
     // A space at a link's near edge is not part of its words.
     const run =
       g.run.href && !prev?.href && blank(g)
         ? { ...g.run, href: undefined }
         : g.run;
-    if (prev && runKey(prev) === runKey(run)) {
+    if (prev && prev.text === "") {
+      runs[runs.length - 1] = { ...run, text };
+      natural[natural.length - 1]! += g.advance;
+    } else if (prev && runKey(prev) === runKey(run)) {
       prev.text += text;
       natural[natural.length - 1]! += g.advance + (space ? spaceWidth : 0);
     } else if (prev && space && !(prev.href && !run.href)) {
@@ -986,6 +1017,8 @@ function finishLine(line: LineBuild): ScannedTextLine | null {
       natural.push(g.advance + (space ? spaceWidth : 0));
     }
   });
+  // One without text is the only one: a next one took its place.
+  if (runs[0]!.text === "") return null;
   runs.forEach((run, r) => {
     const span = (starts[r + 1] ?? end) - starts[r]!;
     // Measured from the first kept glyph's origin, which is the line's x.
@@ -1335,6 +1368,8 @@ function walkPage(
    * through one would otherwise be gone without a word.
    */
   masks?: SoftMasks,
+  /** What is written on a page in an Indian script (`./scan-words`). */
+  words?: ScanWords | null,
 ): Element[] {
   const { OPS } = pdfjs;
   const commonObjs = page.commonObjs as unknown as {
@@ -1596,6 +1631,8 @@ function walkPage(
     }
   };
 
+  /** Was the last glyph of this text object seen? */
+  let seen = false;
   const showText = (op: number, glyphList: unknown[]) => {
     const font = st.font;
     if (!font || st.fontSize === 0) return;
@@ -1706,6 +1743,7 @@ function walkPage(
       return own;
     };
     let x = 0;
+    let nth = 0;
     for (const raw of glyphList) {
       if (typeof raw === "number") {
         x += (spacingDir * raw * fontSize) / 1000;
@@ -1725,12 +1763,16 @@ function walkPage(
         start = apply(t, st.x + x * hScale, st.y + st.rise);
         end = apply(t, st.x + (x + width) * hScale, st.y + st.rise);
       }
-      const unicode = typeof g.unicode === "string" ? g.unicode : "";
-      if (
-        !inMask &&
-        unicode.length > 0 &&
-        glyphSeen(start, end, dx, dy, ascent, descent)
-      )
+      const word = words?.get(op)?.[nth++];
+      const said = word?.text !== undefined;
+      const unicode =
+        word?.text ?? (typeof g.unicode === "string" ? g.unicode : "");
+      // A sign without a width is seen with its letter: Word cuts a cell off
+      // where the letter ends, and draws the sign a hair after that.
+      seen =
+        (seen && !!word?.hangs) ||
+        glyphSeen(start, end, dx, dy, ascent, descent);
+      if (!inMask && !word?.skip && (said || unicode.length > 0) && seen)
         glyphs.push({
           op,
           ox: start[0],
@@ -1740,7 +1782,14 @@ function walkPage(
           advance: Math.hypot(end[0] - start[0], end[1] - start[1]),
           size,
           unicode,
-          isSpace: !!g.isSpace || /^\s+$/.test(unicode),
+          // pdf.js calls every glyph with the one-byte code 32 a space, and a
+          // font may have a letter there: "the dog" was "thedog".
+          isSpace:
+            /^\s+$/.test(unicode) || (!!g.isSpace && !SEEN.test(unicode)),
+          ...(said ? { said } : {}),
+          ...(word?.hangs ? { hangs: word.hangs } : {}),
+          ...(word?.spaced ? { spaced: word.spaced } : {}),
+          ...(word?.begins ? { begins: word.begins } : {}),
           ascent,
           descent,
           run: runAt(start, end, unicode.trim() === ""),
@@ -1964,6 +2013,7 @@ function walkPage(
         break;
       }
       case OPS.beginText:
+        seen = false;
         st.textMatrix = null;
         st.x = st.lineX = 0;
         st.y = st.lineY = 0;
@@ -2513,6 +2563,31 @@ function pdfLibLoader(
     return doc;
   };
 }
+
+/**
+ * The document whose text pdf-lib can read: `lib`, or for a file that opens
+ * without a password but is locked against changes a decrypted copy, made
+ * once and only if a page asks for it. Null where neither can be had.
+ */
+function readableLib(
+  lib: import("pdf-lib").PDFDocument | null,
+  bytes: Uint8Array,
+): () => Promise<import("pdf-lib").PDFDocument | null> {
+  let plain: Promise<import("pdf-lib").PDFDocument | null> | undefined;
+  return async () => {
+    if (!lib?.isEncrypted) return lib;
+    if (bytes.length > MAX_LOCKED_BYTES) return null;
+    plain ??= import("@/lib/pdf/security/protected-pdf")
+      .then(({ openProtectedPdf }) => openProtectedPdf(bytes))
+      .then((opened) =>
+        opened.kind === "opened" ? pdfLibLoader(opened.pdf.plain)() : null,
+      )
+      .catch(() => null);
+    return plain;
+  };
+}
+/** A larger locked file keeps pdf.js's letters: the copy is made in memory. */
+const MAX_LOCKED_BYTES = 32 * 1024 * 1024;
 
 function rawImageSource(
   load: () => Promise<import("pdf-lib").PDFDocument | null>,
@@ -3264,6 +3339,7 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
     const properties = bestEffort
       ? undefined
       : await propertiesOf(first.doc, lib);
+    const readable = readableLib(lib, bytes);
     const pages: ScannedPage[] = [];
     for (let n = 1; n <= pageCount; n++) {
       if (bestEffort && (!decoded.has(n) || late() || full())) {
@@ -3303,6 +3379,7 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
           ? []
           : await pageLinks(page, base, pageBox);
       const masks = softMasksOf(pdfjs.OPS, ol);
+      const words = await scanWords(readable, n, ol, pdfjs.OPS);
       const elements = walkPage(
         pdfjs,
         page,
@@ -3314,6 +3391,7 @@ export const scanPdfPages: PdfPageScanner = async (bytes, options = {}) => {
         bestEffort,
         links,
         masks,
+        words,
       );
       const grounds = bestEffort ? pageGrounds(elements) : undefined;
       if (grounds) setGrounds(elements, grounds, pageBox);

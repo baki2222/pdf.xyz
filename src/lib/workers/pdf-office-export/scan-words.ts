@@ -1,0 +1,255 @@
+/**
+ * What the page reader (`./page-scan`) writes for the glyphs of a page in an
+ * Indian script (2026-12-27).
+ *
+ * pdf.js gives each glyph the letter its FONT names. Chrome and LibreOffice
+ * draw a joined letter as shapes that have none, or a wrong one, and write what
+ * it is beside them (/ActualText). Word calls such a shape a space. So a slide
+ * had "\u0000" in its words, and most of them were cut in two.
+ *
+ * The rules are those of `@/lib/pdf/drawn-spaces` and `@/lib/pdf/named-letters`,
+ * which the browser's tools read by. What they need, pdf.js does not keep, so
+ * the page is read a second time with pdf-lib and the two readings are put
+ * together: mark by mark, and code by code. Where they differ in one glyph the
+ * page keeps pdf.js's letters. A page without a letter from U+0900 to U+0DFF is
+ * not read again.
+ */
+import type { PDFDocument } from "pdf-lib";
+import {
+  drawnSpaces,
+  INDIC,
+  isCalledSpace,
+  level,
+  type Glyph,
+} from "@/lib/pdf/drawn-spaces";
+import { analyzePage } from "@/lib/pdf/editor/page-content";
+import { stretchesOf, usable, type Stretch } from "@/lib/pdf/marked-stretches";
+import { indicName, PAGE_BUDGET, speaksFor } from "@/lib/pdf/named-letters";
+import type { NodePdfjs } from "./pdfjs-node";
+
+/** What is written for a glyph in place of pdf.js's letter. */
+export interface ScanWord {
+  /** "" for one that the glyph before it, or no letter, stands for. */
+  text?: string;
+  /** A space that is drawn ahead of the pen: it stands between no two words. */
+  skip?: true;
+  /** A sign without a width: no word and no line begins with it. */
+  hangs?: true;
+  /** The file's own text has a space before it. */
+  spaced?: true;
+  /** The first of its text object: two cells of a table are never one. */
+  begins?: true;
+}
+/** Per operator that draws text: one entry for each of its glyphs. */
+export type ScanWords = ReadonlyMap<number, readonly ScanWord[]>;
+
+interface OpList {
+  fnArray: readonly number[];
+  argsArray: readonly (readonly unknown[] | null)[];
+}
+interface GlyphLike {
+  unicode?: unknown;
+  originalCharCode?: number;
+}
+
+/** A letter of a script that runs to the left, which is written as painted. */
+const LEFTWARD = /[\p{Script=Hebrew}\p{Script=Arabic}]/u;
+/** Ahead of the pen by more than this, in ems. */
+const AHEAD = 0.1;
+/** What a blank glyph keeps free before the next one is a space: ems. */
+const ROOM = 0.18;
+
+/** Does it paint nothing? A space does not, and neither do some letters. */
+const isBlank = ({ show, glyph }: Glyph) =>
+  !!show.font?.drawsNothing(glyph.code);
+
+const letterOf = (g: GlyphLike) =>
+  typeof g.unicode === "string" ? g.unicode : "";
+
+/** The glyphs an operator draws; null when it draws no text. */
+function glyphsOf(
+  OPS: NodePdfjs["OPS"],
+  { fnArray, argsArray }: OpList,
+  i: number,
+): GlyphLike[] | null {
+  const at: Record<number, number> = {
+    [OPS.showText]: 0,
+    [OPS.showSpacedText]: 0,
+    [OPS.nextLineShowText]: 0,
+    [OPS.nextLineSetSpacingShowText]: 2,
+  };
+  const arg = at[fnArray[i]!];
+  if (arg === undefined) return null;
+  const list = argsArray[i]?.[arg];
+  return Array.isArray(list)
+    ? list.filter((g): g is GlyphLike => typeof g === "object" && g !== null)
+    : [];
+}
+
+/** One glyph as both readers have it. */
+interface Both {
+  g: Glyph;
+  /** pdf.js's letter. */
+  letter: string;
+  word: ScanWord;
+}
+
+/** The two readings side by side, per stretch; null when they differ. */
+function matched(
+  OPS: NodePdfjs["OPS"],
+  ol: OpList,
+  stretches: readonly Stretch[],
+): { both: Both[][]; words: Map<number, ScanWord[]> } | null {
+  const marks = new Map<number, Stretch["mark"]>([
+    [OPS.beginMarkedContent, "begin"],
+    [OPS.beginMarkedContentProps, "beginProps"],
+    [OPS.endMarkedContent, "end"],
+  ]);
+  const words = new Map<number, ScanWord[]>();
+  const both: Both[][] = [[]];
+  let inAnnotation = false;
+  let begins = false;
+  for (let i = 0; i < ol.fnArray.length; i++) {
+    const fn = ol.fnArray[i]!;
+    // The page's own content has no annotation in it.
+    if (fn === OPS.beginAnnotation) inAnnotation = true;
+    else if (fn === OPS.endAnnotation) inAnnotation = false;
+    if (inAnnotation) continue;
+    if (fn === OPS.beginText) begins = true;
+    const mark = marks.get(fn);
+    if (mark) {
+      if (stretches[both.length]?.mark !== mark) return null;
+      both.push([]);
+      continue;
+    }
+    const glyphs = glyphsOf(OPS, ol, i);
+    if (!glyphs) continue;
+    const own = both.at(-1)!;
+    const { glyphs: read } = stretches[both.length - 1]!;
+    words.set(
+      i,
+      glyphs.map((glyph) => {
+        const g = read[own.length];
+        const word: ScanWord = begins ? { begins } : {};
+        begins = false;
+        // One that is not there is caught by the count below.
+        if (g?.glyph.code === glyph.originalCharCode)
+          own.push({ g: g!, letter: letterOf(glyph), word });
+        return word;
+      }),
+    );
+  }
+  const drawn = [...words.values()].reduce((n, list) => n + list.length, 0);
+  const same =
+    both.length === stretches.length &&
+    both.every((own, s) => own.length === stretches[s]!.glyphs.length) &&
+    drawn === both.reduce((n, own) => n + own.length, 0);
+  return same ? { both, words } : null;
+}
+
+/** The text the file names for a stretch that is one cluster, spaces and all. */
+function nameOf(
+  stretch: Stretch,
+  next: Stretch | undefined,
+  letters: string,
+): string | null {
+  const { says, glyphs } = stretch;
+  if (!says || glyphs.length === 0 || next?.mark !== "end") return null;
+  const name = usable(says(glyphs.length));
+  if (name === null || LEFTWARD.test(name)) return null;
+  return indicName(stretch) !== null || speaksFor(name, letters) ? name : null;
+}
+
+/**
+ * The words of page `pageNumber` of `doc`, for the operators pdf.js paints it
+ * by; null where the page stays as pdf.js reads it. `load` is asked only for a
+ * page with a letter of an Indian script.
+ */
+export async function scanWords(
+  load: () => Promise<PDFDocument | null>,
+  pageNumber: number,
+  ol: OpList,
+  OPS: NodePdfjs["OPS"],
+): Promise<ScanWords | null> {
+  const isIndic = ol.fnArray.some((_, i) =>
+    glyphsOf(OPS, ol, i)?.some((g) => INDIC.test(letterOf(g))),
+  );
+  const doc = isIndic ? await load() : null;
+  // An encrypted file is still encrypted in pdf-lib's hands.
+  if (!doc || doc.isEncrypted) return null;
+  const lib = await import("pdf-lib");
+  let stretches: Stretch[];
+  try {
+    const page = doc.getPages()[pageNumber - 1];
+    if (!page) return null;
+    stretches = stretchesOf(lib, analyzePage(lib, page, { left: PAGE_BUDGET }));
+  } catch {
+    return null;
+  }
+  const read = matched(OPS, ol, stretches);
+  if (!read) return null;
+  const all = read.both.flat();
+  const spaces = drawnSpaces(all.map(({ g }) => g));
+  if (!spaces.indic) return null;
+
+  /** Per glyph: the next one that is not called a space. */
+  const after = new Map<Both, Both | undefined>();
+  let next: Both | undefined;
+  for (let i = all.length - 1; i >= 0; i--) {
+    after.set(all[i]!, next);
+    if (!isCalledSpace(all[i]!.g)) next = all[i];
+  }
+
+  read.both.forEach((own, s) => {
+    const letters = own.map(({ letter }) => letter).join("");
+    const name = nameOf(stretches[s]!, stretches[s + 1], letters);
+    if (name === null) return;
+    own.forEach(({ word }, k) => {
+      word.text = k === 0 ? name.trim() : "";
+      // One cluster is one word, however far apart its shapes are.
+      if (k > 0) word.hangs = true;
+    });
+    if (name.startsWith(" ")) own[0]!.word.spaced = true;
+    const follower = after.get(own.at(-1)!);
+    if (name.endsWith(" ") && follower) follower.word.spaced = true;
+  });
+
+  /** A space without a width is the shape of a sign. */
+  const isSpace = (g: Glyph) => spaces.isSpace(g) && g.glyph.tx !== 0;
+
+  all.forEach((at, i) => {
+    const { g, word } = at;
+    const following = after.get(at);
+    if (!isCalledSpace(g)) {
+      const text = word.text ?? at.letter;
+      if (g.glyph.tx === 0 && (INDIC.test(text) || !g.glyph.unicode))
+        word.hangs = true;
+      // Word draws the space before "(" or "01712" and gives it the name of
+      // what comes next. On a page of nothing but blanks (a text layer over a
+      // scan) they are the letters.
+      const [before, beside] = [all[i - 1]?.g, all[i + 1]?.g];
+      if (
+        before &&
+        beside &&
+        isBlank(g) &&
+        !isBlank(before) &&
+        !isBlank(beside)
+      ) {
+        const [here, there] = [spaces.onLine(g), spaces.onLine(beside)];
+        if (level(here, there) && there.from - here.from > ROOM * here.em)
+          word.spaced = true;
+      }
+    } else if (!isSpace(g)) {
+      const beforeIndic =
+        !!following &&
+        (following.g.glyph.unicode === "" ||
+          INDIC.test(following.word.text ?? following.letter));
+      if (word.text === undefined && (spaces.isInk(g) || beforeIndic))
+        word.text = "";
+    } else if (following) {
+      const [here, there] = [spaces.onLine(g), spaces.onLine(following.g)];
+      if (there.from < here.from - AHEAD * here.em) word.skip = true;
+    }
+  });
+  return read.words;
+}

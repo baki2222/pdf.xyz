@@ -1,0 +1,55 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd"><html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title></title>
+<meta name="Creator" content="Chromium"/>
+<meta name="Producer" content="Skia/PDF m149"/>
+<meta name="CreationDate" content="2026-11-29T10:26:35Z"/>
+<meta name="ModDate" content="2026-11-29T10:26:35Z"/>
+</head>
+<body>
+<doc>
+  <page width="595.919980" height="842.880000">
+    <flow>
+      <block xMin="6.000000" yMin="5.869500" xMax="311.942710" yMax="27.731999">
+        <line xMin="6.000000" yMin="5.869500" xMax="311.942710" yMax="27.731999">
+          <word xMin="6.000000" yMin="5.869500" xMax="49.444472" yMax="27.731999">আমার</word>
+          <word xMin="53.734460" yMin="5.869500" xMax="98.515419" yMax="27.731999">সোনার</word>
+          <word xMin="102.805407" yMin="5.869500" xMax="145.127880" yMax="27.731999">বাংলা,</word>
+          <word xMin="149.417866" yMin="5.869500" xMax="183.028346" yMax="27.731999">আমি</word>
+          <word xMin="187.318328" yMin="5.869500" xMax="227.611302" yMax="27.731999">তোমায়</word>
+          <word xMin="238.435261" yMin="5.869500" xMax="311.942710" yMax="27.731999">ভালোবাসি।</word>
+        </line>
+      </block>
+      <block xMin="6.000000" yMin="42.056998" xMax="212.018834" yMax="65.981997">
+        <line xMin="6.000000" yMin="42.056998" xMax="212.018834" yMax="65.981997">
+          <word xMin="6.000000" yMin="44.119498" xMax="29.165988" yMax="65.981997">কিছু</word>
+          <word xMin="38.042975" yMin="44.119498" xMax="61.489466" yMax="65.981997">দিন</word>
+          <word xMin="65.779447" yMin="44.119498" xMax="93.383934" yMax="65.981997">পরে</word>
+          <word xMin="97.673923" yMin="42.056998" xMax="108.233922" yMax="65.981997">স্কু</word>
+          <word xMin="109.966410" yMin="44.119498" xMax="127.984399" yMax="65.981997">লে</word>
+          <word xMin="132.274389" yMin="44.119498" xMax="176.873875" yMax="65.981997">পরীক্ষা</word>
+          <word xMin="181.163856" yMin="44.119498" xMax="212.018834" yMax="65.981997">হবে।</word>
+        </line>
+      </block>
+      <block xMin="6.000000" yMin="82.369497" xMax="255.941782" yMax="106.475999">
+        <line xMin="6.000000" yMin="82.369497" xMax="137.636890" yMax="104.231996">
+          <word xMin="6.000000" yMin="82.369497" xMax="50.038474" yMax="104.231996">বিজ্ঞান</word>
+          <word xMin="54.328455" yMin="82.369497" xMax="66.505454" yMax="104.231996">ও</word>
+          <word xMin="70.795438" yMin="82.369497" xMax="71.587437" yMax="104.231996">প্র</word>
+          <word xMin="83.401436" yMin="82.369497" xMax="90.892441" yMax="104.231996">যু</word>
+          <word xMin="93.730427" yMin="82.369497" xMax="109.834415" yMax="104.231996">ক্তি</word>
+          <word xMin="117.424399" yMin="82.369497" xMax="137.636890" yMax="104.231996">মন্</word>
+        </line>
+        <line xMin="127.291392" yMin="82.369497" xMax="255.941782" yMax="106.475999">
+          <word xMin="127.291392" yMin="84.613500" xMax="127.291392" yMax="106.475999">ত্র</word>
+          <word xMin="137.636885" yMin="82.369497" xMax="174.068863" yMax="104.231996">ণালয়ে</word>
+          <word xMin="180.602856" yMin="82.369497" xMax="190.436855" yMax="104.231996">র</word>
+          <word xMin="194.726844" yMin="82.369497" xMax="218.800314" yMax="104.231996">নির্দে</word>
+          <word xMin="224.129827" yMin="82.369497" xMax="255.941782" yMax="104.231996">শনা।</word>
+        </line>
+      </block>
+    </flow>
+  </page>
+</doc>
+</body>
+</html>
