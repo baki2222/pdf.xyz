@@ -498,6 +498,7 @@ describe("chapters", () => {
     tableCount: 0,
     pictureCount: 0,
     removedLineCount: 0,
+    fromTheRight: false,
   });
 
   it("what comes before the first entry is a chapter of its own", () => {
