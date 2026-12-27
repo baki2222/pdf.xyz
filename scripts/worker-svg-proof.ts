@@ -5,8 +5,9 @@
  * text, a ZIP of two chosen pages, a turned page, a layer with an odd name, JPEGs
  * whose colours only the PDF knows, two clips, two repeating patterns, letters
  * with an outline, a blank page and one of which nothing came, letters in a
- * column, a page in print colours through the image's own Ghostscript, three alphabets whose letters Ghostscript would
- * spoil (with a run that leaves them spoiled), and controls that the verdict
+ * column, a page in print colours through the image's own Ghostscript, three
+ * alphabets whose letters Ghostscript would spoil and a picture it leaves out
+ * (each with a run that does not look after it), and controls that the verdict
  * must refuse.
  * Then the question the heartbeat publishes as `pdfToSvg`, asked the same way
  * the daemon asks it.
@@ -44,6 +45,9 @@ async function main(): Promise<number> {
     daemon: isolatedPdfToSvgDeps(process.env),
     withoutLetters: pdfToSvgDeps(process.env, {
       readLetters: async () => null,
+    }),
+    withoutPictures: pdfToSvgDeps(process.env, {
+      poppler: () => Promise.reject(new Error("not asked")),
     }),
   });
   await stopIsolation();

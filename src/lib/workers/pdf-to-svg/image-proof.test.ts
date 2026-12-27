@@ -30,6 +30,11 @@ import { mutoolTiles } from "@/tests/mutool-tile";
 import recordings from "@/tests/fixtures/pdf-to-svg/outlined-letters.json";
 import type { PdfToSvgDeps, SvgSource } from "./engine";
 import { runSvgImageProof } from "./image-proof";
+import type { PopplerExec } from "../page-pictures/after-ghostscript";
+import {
+  leaveOutPictures,
+  playedPoppler,
+} from "@/tests/fixtures/lost-pictures/play";
 import { createToScreenColours } from "./native";
 import { PROOF_TILES } from "./proof-tiles";
 import { INK_TOLERANCE, printColoursProblem } from "./proof-print";
@@ -120,16 +125,21 @@ const SCREENED = PDFName.of("Screened");
  * Ghostscript, played: the same file, with a mark that it was here and its
  * letters as Ghostscript leaves them.
  */
-const playedGhostscript = (readLetters?: LettersReader) =>
+const playedGhostscript = (
+  readLetters?: LettersReader,
+  poppler: PopplerExec = playedPoppler,
+) =>
   createToScreenColours("gs", {
+    poppler,
     ghostscript: async (_command, args) => {
       const doc = await PDFDocument.load(readFileSync(args.at(-1)!));
       doc.catalog.set(SCREENED, PDFName.of("Yes"));
+      const diagnostics = leaveOutPictures(doc);
       writeFileSync(
         args.at(-2)!.split("=")[1]!,
         await ghostscriptCopy(await doc.save()),
       );
-      return { code: 0, timedOut: false };
+      return { code: 0, timedOut: false, diagnostics };
     },
     ...(readLetters ? { readLetters } : {}),
   });
@@ -299,6 +309,26 @@ function played(
           }),
         };
       const screened = doc.catalog.has(SCREENED);
+      if (inside.includes("(Page with a picture)"))
+        return {
+          ...source,
+          draw: async (pages) => ({
+            pages: pages.map((n) =>
+              frame(
+                `<path d="M0 0H9V9Z"/>\n${
+                  doc
+                    .getPage(n - 1)
+                    .node.Resources()!
+                    .lookup(PDFName.of("XObject"), PDFDict)
+                    .keys().length
+                    ? `<image id="image_1" width="16" height="16" xlink:href="data:image/jpeg;base64,${Buffer.from(TURNED_ROUND_JPEG).toString("base64")}"/>`
+                    : ""
+                }`,
+              ),
+            ),
+            end: "done",
+          }),
+        };
       if (doc.getPageCount() === LETTERS_PROBE_WORDS.length)
         return {
           ...source,
@@ -362,13 +392,19 @@ const bare: PdfToSvgDeps = {
   ...played(),
   toScreenColours: playedGhostscript(async () => null),
 };
+const unseen: PdfToSvgDeps = {
+  ...played(),
+  toScreenColours: playedGhostscript(undefined, () =>
+    Promise.reject(new Error("not asked")),
+  ),
+};
 const failed = async (
   deps: PdfToSvgDeps,
   runs: Partial<Parameters<typeof runSvgImageProof>[1]> = {},
 ) => {
   const { ok, lines } = await runSvgImageProof(
     deps,
-    { daemon: deps, withoutLetters: bare, ...runs },
+    { daemon: deps, withoutLetters: bare, withoutPictures: unseen, ...runs },
     {},
   );
   const bad = lines.filter((line) => line.startsWith("FAIL"));
@@ -380,12 +416,16 @@ describe("runSvgImageProof", () => {
   it("passes on a mutool that draws the pages, and its control is refused", async () => {
     const { ok, lines } = await runSvgImageProof(
       played(),
-      { daemon: played(), withoutLetters: bare },
+      {
+        daemon: played(),
+        withoutLetters: bare,
+        withoutPictures: unseen,
+      },
       {},
     );
     expect(lines.filter((line) => line.startsWith("FAIL"))).toEqual([]);
     expect(ok).toBe(true);
-    expect(lines).toHaveLength(23);
+    expect(lines).toHaveLength(25);
     expect(lines.at(-1)).toMatch(/^ok {3}control: another page is refused: ./);
   });
 
@@ -413,7 +453,9 @@ describe("runSvgImageProof", () => {
   });
 
   it("says no when nothing can draw, the control included", async () => {
-    expect(await failed({}, { withoutLetters: {} })).toHaveLength(23);
+    expect(
+      await failed({}, { withoutLetters: {}, withoutPictures: {} }),
+    ).toHaveLength(25);
   });
 
   it("names a tile that is not cut, a lost outline and a page wrongly called blank", async () => {
@@ -533,13 +575,26 @@ describe("runSvgImageProof", () => {
     const around = await failed(played(), {
       daemon: { ...played(), toScreenColours: undefined },
     });
-    expect(around).toHaveLength(1);
+    expect(around).toHaveLength(2);
     expect(around[0]).toMatch(/page 1 has no cyan box$/);
+    expect(around[1]).toMatch(/pages 1,2,3 were made, none named$/);
     const whole = await failed(played(), { withoutLetters: played() });
     expect(whole).toHaveLength(1);
     expect(whole[0]).toMatch(
       /^FAIL control: without its last step.*no word on page 1 and 2 and 4 and 5$/,
     );
+  });
+
+  it("names a page that came without its picture, and a control that lost none", async () => {
+    // As it is when the look at the pages is not there.
+    const blind = await failed(played(), { daemon: unseen });
+    expect(blind).toHaveLength(1);
+    expect(blind[0]).toMatch(
+      /^FAIL a page whose picture .* pages 1,2,3 were made, none named$/,
+    );
+    const seen = await failed(played(), { withoutPictures: played() });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatch(/^FAIL control: without that look .* not all$/);
   });
 
   it("names a layer whose name reached the file", async () => {

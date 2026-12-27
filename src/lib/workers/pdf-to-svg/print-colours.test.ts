@@ -402,8 +402,7 @@ describe("inScreenColours", () => {
   const print = () => pdf({ content: "0 0 0 1 k 0 0 9 9 re f" });
   const to =
     (bytes: () => Promise<Uint8Array>): ToScreenColours =>
-    async () =>
-      bytes();
+    async () => ({ pdf: await bytes(), lost: [], unsure: [] });
   const sized = async (
     pages: [number, number][],
     turn = 0,
@@ -420,15 +419,15 @@ describe("inScreenColours", () => {
 
   it("hands on what Ghostscript made, and says nothing", async () => {
     const changed = await sized([[100, 100]]);
-    const asked: [Uint8Array, number][] = [];
+    const asked: unknown[] = [];
     const given = await print();
     expect(
-      await inScreenColours(given, [1], 777, async (bytes, ms) => {
-        asked.push([bytes, ms]);
-        return changed;
+      await inScreenColours(given, [1], 777, async (bytes, pages, ms) => {
+        asked.push([bytes, pages, ms]);
+        return { pdf: changed, lost: [], unsure: [] };
       }),
     ).toEqual({ pdf: changed, outlines: false });
-    expect(asked).toEqual([[given, 777]]);
+    expect(asked).toEqual([[given, [1], 777]]);
   });
 
   it("does not ask it for a PDF without them", async () => {
@@ -514,7 +513,12 @@ describe("inScreenColours", () => {
         content: "0 0 0 1 k",
         page: () => ({ MediaBox: box }),
       });
-      const out = await inScreenColours(given, [1], 1, async () => good);
+      const out = await inScreenColours(
+        given,
+        [1],
+        1,
+        to(async () => good),
+      );
       expect(out).toEqual({ pdf: good, outlines: false });
     }
   });
@@ -522,7 +526,12 @@ describe("inScreenColours", () => {
   it("names print colours that are still there afterwards", async () => {
     const still = await pdf({ content: "1 0 0 0 k 0 0 9 9 re f" });
     expect(
-      await inScreenColours(await print(), [1], 1, async () => still),
+      await inScreenColours(
+        await print(),
+        [1],
+        1,
+        to(async () => still),
+      ),
     ).toEqual({ pdf: still, printColours: "kept", outlines: true });
   });
 

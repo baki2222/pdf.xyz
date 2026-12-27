@@ -53,6 +53,8 @@ const converter = (
   createToScreenColours(
     "gs",
     {
+      // The pages here have no picture.
+      poppler: async () => ({ stdout: new Uint8Array() }),
       ghostscript: async (_command, args) => {
         writeFileSync(args.at(-2)!.split("=")[1]!, file);
         during?.();
@@ -83,8 +85,8 @@ describe("the letters of a PDF in print colours", () => {
       const copy = fixture(`${name}.deep.pdf`);
       const expected = await textOf(original);
       expect(await textOf(copy)).not.toBe(expected);
-      const changed = await converter(copy)(original, 60_000);
-      expect(await textOf(changed)).toBe(expected);
+      const changed = await converter(copy)(original, [1], 60_000);
+      expect(await textOf(changed.pdf)).toBe(expected);
     },
   );
 
@@ -177,10 +179,10 @@ describe("the letters can only help", () => {
   it("a file past the size limit is not taken", async () => {
     const restored = (await restoreHere(inks, written, { timeoutMs: 1 }))!;
     const most = (n: number) =>
-      converter(written, undefined, { most: n })(inks, 60_000);
+      converter(written, undefined, { most: n })(inks, [1], 60_000);
     expect(restored.length).toBeGreaterThan(written.length);
-    expect(await most(written.length)).toEqual(written);
-    expect(await most(restored.length)).toEqual(restored);
+    expect((await most(written.length)).pdf).toEqual(written);
+    expect((await most(restored.length)).pdf).toEqual(restored);
   });
 
   it("they get what Ghostscript left of the time, and none when it left none", async () => {
@@ -193,10 +195,14 @@ describe("the letters can only help", () => {
         return null;
       };
       const run = (ms: number) =>
-        converter(written, read, { during: () => (clock += 1500) })(inks, ms);
+        converter(written, read, { during: () => (clock += 1500) })(
+          inks,
+          [1],
+          ms,
+        );
       await run(5000);
       expect(asked).toEqual([3500]);
-      expect(await run(1500)).toEqual(written);
+      expect((await run(1500)).pdf).toEqual(written);
       expect(asked).toHaveLength(1);
     } finally {
       now.mockRestore();
@@ -209,6 +215,7 @@ describe("the letters can only help", () => {
     await expect(
       converter(written, read, { during: () => early.abort() })(
         inks,
+        [1],
         60_000,
         early.signal,
       ),

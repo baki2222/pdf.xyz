@@ -32,6 +32,11 @@ import {
   jpegPicturesProblem,
 } from "./proof-pictures";
 import { columnPdf, columnProblem } from "./proof-column";
+import {
+  lostPicturePdf,
+  lostPictureProblem,
+  unseenPictureProblem,
+} from "./proof-lost-pictures";
 import { outlinesPdf, outlinesProblem } from "./proof-outlines";
 import { tilesPdf, tilesProblem } from "./proof-tiles";
 import {
@@ -145,16 +150,18 @@ const oddLayerProblem = (bytes: Uint8Array): string | null => {
   return svg.includes(`fill="${SVG_PROOF_BOX}"`) ? null : "the box is missing";
 };
 
-export interface LettersRuns {
+export interface ProofRuns {
   /** The deps the daemon gives this tool: the engine in its own process. */
   daemon: PdfToSvgDeps;
   /** The control: Ghostscript without the step that puts the letters back. */
   withoutLetters: PdfToSvgDeps;
+  /** The control: Ghostscript without the look for a picture it left out. */
+  withoutPictures: PdfToSvgDeps;
 }
 
 export async function runSvgImageProof(
   deps: PdfToSvgDeps,
-  { daemon, withoutLetters }: LettersRuns,
+  { daemon, withoutLetters, withoutPictures }: ProofRuns,
   env: Record<string, string | undefined> = process.env,
 ): Promise<{ ok: boolean; lines: string[] }> {
   const lines: string[] = [];
@@ -363,6 +370,25 @@ export async function runSvgImageProof(
     async (bytes) => controlProblem(words, await wordsInZip(bytes)),
     false,
     withoutLetters,
+  );
+  const pictures = await lostPicturePdf();
+  await check(
+    "a page whose picture Ghostscript left out is named, and is not in the ZIP",
+    pictures,
+    { letters: "shapes" },
+    svgZipName("proof"),
+    lostPictureProblem,
+    false,
+    daemon,
+  );
+  await check(
+    "control: without that look the page comes, and has no picture",
+    pictures,
+    { letters: "shapes" },
+    svgZipName("proof"),
+    unseenPictureProblem,
+    false,
+    withoutPictures,
   );
   await check(
     "control: without Ghostscript the print colours are refused",

@@ -225,13 +225,16 @@ export function isolatedTableExtractDeps(
   };
 }
 
-/** The step after Ghostscript is the child's; here it only says there is one. */
+/** The steps around Ghostscript are the child's; here they only say there are some. */
 export function isolatedPdfToSvgSeams(): Required<
-  Pick<PdfToSvgSeams, "readLetters">
+  Pick<PdfToSvgSeams, "readLetters" | "repairPictures">
 > {
   return {
     readLetters: inChild(() =>
       Promise.reject(new Error("the letters are read in the child")),
+    ),
+    repairPictures: inChild(() =>
+      Promise.reject(new Error("the pictures are read in the child")),
     ),
   };
 }

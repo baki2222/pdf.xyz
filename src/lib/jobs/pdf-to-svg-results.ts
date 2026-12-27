@@ -17,7 +17,7 @@ export const MAX_LEFT_OUT_LISTED = 2000;
 export const LEFT_OUT_REASONS = [
   /** Its SVG would be too large, or it asked for too much work. */
   "tooLarge",
-  /** The converter could not draw it. */
+  /** The converter could not draw it, or lost a picture of it. */
   "unreadable",
   /** Past the pages, the size or the time of one job. */
   "notReached",

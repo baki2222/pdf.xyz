@@ -95,7 +95,7 @@ const content: ToolContent = {
     },
     {
       q: "What does not come along?",
-      a: "Links, bookmarks and form fields you can fill are left behind, and the PDF's layers are not kept as layers. Colours made for print are turned into screen colours, and a spot colour comes as its screen look, so they can differ a little from what your PDF program shows. A colour gradient becomes a picture. The white of the paper is not in the file, so the background is see-through: on a dark web page, put a white area behind it. A repeating pattern, such as a hatched area, stays a pattern in the SVG, and some clipped or see-through parts stay clips and masks. A simple program can ignore those. The result names a page on which a pattern or an outline around letters may have come out wrong.",
+      a: "Links, bookmarks and form fields you can fill are left behind, and the PDF's layers are not kept as layers. Colours made for print are turned into screen colours, and a spot colour comes as its screen look, so they can differ a little from what your PDF program shows. A colour gradient becomes a picture. The white of the paper is not in the file, so the background is see-through: on a dark web page, put a white area behind it. A repeating pattern, such as a hatched area, stays a pattern in the SVG, and some clipped or see-through parts stay clips and masks. A simple program can ignore those. The result names a page on which a pattern, an outline around letters or a picture may have come out wrong. A page that would be without one of its pictures is left out and named.",
     },
     {
       q: "How many pages can I convert at once?",

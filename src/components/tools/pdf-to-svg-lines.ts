@@ -50,7 +50,7 @@ export function svgResultLines(
     );
   if (compare.length > 0)
     lines.push(
-      `${named(compare)} may look different from the PDF where a pattern repeats or letters have an outline. Compare ${compare.length === 1 ? "it" : "them"} with your PDF.`,
+      `${named(compare)} may look different from the PDF where a pattern repeats, where letters have an outline or where there is a picture. Compare ${compare.length === 1 ? "it" : "them"} with your PDF.`,
     );
   // Without Ghostscript's profiles mutool adds the inks up by plain sums.
   if (found.printColours === "kept")
@@ -74,7 +74,7 @@ export function svgResultLines(
   );
   missing(
     leftOut.unreadable,
-    `Our server could not draw ${leftOut.unreadable.length === 1 ? "it" : "them"}. Repair PDF may help.`,
+    `Our server could not draw ${leftOut.unreadable.length === 1 ? "it" : "them"} in full. Repair PDF may help.`,
   );
   missing(
     leftOut.notReached,

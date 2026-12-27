@@ -77,11 +77,13 @@ describe("the in-image PDF to SVG proof runs, from the workflow to the call", ()
       "process.env",
       // The control, which leaves the letters as Ghostscript wrote them.
       "process.env, { readLetters: async () => null, }",
+      // And the one that looks for no lost picture.
+      'process.env, { poppler: () => Promise.reject(new Error("not asked")), }',
     ]);
     // The letters are asked of the deps the daemon runs on.
     expect(calls.get("runSvgImageProof")).toEqual([
       expect.stringMatching(
-        /^deps, \{ daemon: isolatedPdfToSvgDeps\(process\.env\), withoutLetters: pdfToSvgDeps\(process\.env, \{ readLetters: async \(\) => null, \}\), \}$/,
+        /^deps, \{ daemon: isolatedPdfToSvgDeps\(process\.env\), withoutLetters: pdfToSvgDeps\(process\.env, \{ readLetters: async \(\) => null, \}\), withoutPictures: pdfToSvgDeps\(.*\), \}$/,
       ),
     ]);
     // No mutool, no conclusion; and both answers decide the exit code.

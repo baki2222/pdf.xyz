@@ -221,6 +221,7 @@ describe("Ghostscript, for print colours", () => {
     const convert = (signal?: AbortSignal, most?: number) =>
       createToScreenColours("gs", { ghostscript: exec, watchMs: 1 }, most)(
         PDF,
+        [1],
         1234.5,
         signal,
       );
@@ -231,7 +232,7 @@ describe("Ghostscript, for print colours", () => {
 
   it("is asked for screen colours, in its safe mode, and leaves no file", async () => {
     const gs = ghostscript(MADE);
-    expect(await gs.convert()).toEqual(MADE);
+    expect(await gs.convert()).toEqual({ pdf: MADE, lost: [], unsure: [] });
     const [{ command, args, timeout }] = gs.calls as [(typeof gs.calls)[0]];
     expect([command, timeout]).toEqual(["gs", 1235]);
     expect(args).toEqual(

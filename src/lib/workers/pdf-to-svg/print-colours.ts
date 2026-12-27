@@ -20,15 +20,21 @@ import type { PrintColours } from "@/lib/jobs/pdf-to-svg-results";
 import { withDecodeBudget } from "@/lib/pdf/decode-budget";
 import { isName, parseContent } from "@/lib/pdf/editor/content-stream";
 import { rethrowIfAttemptAbort } from "../attempt-abort";
+import type { PagesWithoutPictures } from "../page-pictures/after-ghostscript";
 
 type Lib = typeof import("pdf-lib");
 
-/** The PDF with every colour a screen's. Rejects when it could not be made. */
+/** The PDF with every colour a screen's, and what became of its pictures. */
+export interface ScreenColours extends PagesWithoutPictures {
+  pdf: Uint8Array;
+}
+/** `pages` will be drawn. Rejects when the PDF could not be made. */
 export type ToScreenColours = (
   pdf: Uint8Array,
+  pages: readonly number[],
   timeoutMs: number,
   signal?: AbortSignal,
-) => Promise<Uint8Array>;
+) => Promise<ScreenColours>;
 
 const MB = 1024 * 1024;
 export const READING_BOUNDS = {
@@ -428,13 +434,19 @@ export async function inScreenColours(
   printColours?: PrintColours;
   /** May a letter on these pages be drawn as a line? */
   outlines: boolean;
+  /** Pages of `pdf` that are without a picture of theirs, or may be. */
+  pictures?: PagesWithoutPictures;
 }> {
   const { inks, outlines } = await paintsOf(pdf, pages);
   if (inks === "no") return { pdf, outlines };
   if (inks === "unknown") return { pdf, printColours: "unchecked", outlines };
   try {
     if (convert && timeoutMs > 0) {
-      const changed = await convert(pdf, timeoutMs, signal);
+      const {
+        pdf: changed,
+        lost,
+        unsure,
+      } = await convert(pdf, pages, timeoutMs, signal);
       if (await samePages(pdf, changed, pages)) {
         // Asked again: Ghostscript ends well too when some colour stayed.
         const now = await paintsOf(changed, pages);
@@ -442,6 +454,9 @@ export async function inScreenColours(
           pdf: changed,
           ...(now.inks === "yes" ? { printColours: "kept" as const } : {}),
           outlines: now.outlines,
+          ...(lost.length + unsure.length > 0
+            ? { pictures: { lost, unsure } }
+            : {}),
         };
       }
     }

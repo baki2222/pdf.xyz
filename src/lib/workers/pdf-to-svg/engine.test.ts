@@ -439,6 +439,7 @@ it("asks the PDF as it came whether a page is blank, not the changed one", async
 });
 
 describe("colours made for print", () => {
+  const picturesKept = (pdf: Uint8Array) => ({ pdf, lost: [], unsure: [] });
   const COLOURS = PDFName.of("ColorSpace");
   /** Three pages; the second has a JPEG in four inks. */
   async function printed() {
@@ -487,7 +488,7 @@ describe("colours made for print", () => {
     let given: Uint8Array | undefined;
     let time = 0;
     const { opened, printColours } = await drawn({
-      toScreenColours: async (pdf, timeoutMs) => {
+      toScreenColours: async (pdf, _pages, timeoutMs) => {
         given = pdf;
         time = timeoutMs;
         const doc = await PDFDocument.load(pdf);
@@ -504,7 +505,7 @@ describe("colours made for print", () => {
                 {},
               ]),
             );
-        return doc.save({ useObjectStreams: false });
+        return picturesKept(await doc.save({ useObjectStreams: false }));
       },
     });
     expect(has(given, "/DCTDecode")).toBe(true);
@@ -532,10 +533,10 @@ describe("colours made for print", () => {
       await printed(),
       {
         open,
-        toScreenColours: async (pdf, _ms, signal) => {
+        toScreenColours: async (pdf, _pages, _ms, signal) => {
           got.push(signal);
           stop.abort();
-          return pdf;
+          return picturesKept(pdf);
         },
       },
       {},
@@ -559,13 +560,86 @@ describe("colours made for print", () => {
       open: slow.open,
       now: () => clock,
       bounds: { drawMs: 1000, runMs: 900 },
-      toScreenColours: async (pdf, ms) => {
+      toScreenColours: async (pdf, _pages, ms) => {
         expect(ms).toBe(1000);
         clock += 600;
-        return pdf;
+        return picturesKept(pdf);
       },
     });
     expect(slow.times).toEqual([400]);
+  });
+});
+
+describe("a picture that is lost on the way to screen colours", () => {
+  /** Pages in print colours, and a Ghostscript that loses pictures of some. */
+  const run = async (
+    count: number,
+    pictures: { lost?: number[]; unsure?: number[] },
+    how: { pages?: string | null; same?: boolean } = {},
+  ) => {
+    const doc = await PDFDocument.create();
+    for (let n = 0; n < count; n += 1)
+      doc
+        .addPage([960, 540])
+        .node.set(
+          PDFName.of("Contents"),
+          doc.context.register(doc.context.stream("1 0 0 0 k 0 0 9 9 re f")),
+        );
+    const drawn = source();
+    const asked: (readonly number[])[] = [];
+    const ran = await runPdfToSvg(
+      await doc.save(),
+      {
+        ...drawn,
+        toScreenColours: async (_pdf, pages) => {
+          asked.push(pages);
+          // Another number of pages is a copy that is not used.
+          const pdf = await pdfOf(how.same === false ? count + 1 : count);
+          return { pdf, lost: [], unsure: [], ...pictures };
+        },
+      },
+      undefined,
+      { letters: "shapes", pages: how.pages ?? null, stem: "p" },
+    );
+    return { ran, runs: drawn.runs, asked };
+  };
+
+  it("leaves its page out, names it, and brings the others", async () => {
+    const { ran, runs, asked } = await run(5, { lost: [4, 2] });
+    expect(ran.ok && ran.findings.made).toEqual([1, 3, 5]);
+    expect(ran.ok && ran.findings.leftOut).toEqual({
+      tooLarge: [],
+      unreadable: [2, 4],
+      notReached: [],
+    });
+    expect(ran.ok && ran.findings.compare).toBeUndefined();
+    expect(runs).toEqual([[1, 3, 5]]);
+    expect(asked).toEqual([[1, 2, 3, 4, 5]]);
+    expect((await run(5, {}, { pages: "2,5" })).asked).toEqual([[2, 5]]);
+  });
+
+  it("refuses a job that has no other page, in words that are true", async () => {
+    const { ran, runs } = await run(3, { lost: [2] }, { pages: "2" });
+    expect(!ran.ok && [ran.kind, ran.message]).toEqual([
+      "no_page",
+      "No SVG was made: the page could not be drawn in full. Repair PDF may help, or make a picture of it with PDF to PNG.",
+    ]);
+    expect(runs).toEqual([]);
+  });
+
+  it("names a page to compare when nobody could tell", async () => {
+    const { ran } = await run(3, { unsure: [3] });
+    expect(ran.ok && ran.findings.made).toEqual([1, 2, 3]);
+    expect(ran.ok && ran.findings.compare).toEqual([3]);
+  });
+
+  it("says nothing of a copy that is not used", async () => {
+    const { ran } = await run(3, { lost: [1], unsure: [2] }, { same: false });
+    expect(ran.ok && ran.findings).toMatchObject({
+      made: [1, 2, 3],
+      printColours: "kept",
+    });
+    expect(ran.ok && ran.findings.compare).toBeUndefined();
   });
 });
 

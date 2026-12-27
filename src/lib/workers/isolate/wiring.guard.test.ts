@@ -174,8 +174,8 @@ describe("the daemon's own thread", () => {
       ).toMatch(/from .*text-layer\/restore-letters\.ts/);
   }, 120_000);
 
-  it("CONTROL: a picture repaired in the daemon before Ghostscript is seen, for both tools", () => {
-    for (const file of ["compression", "pdf-archive"])
+  it("CONTROL: a picture repaired in the daemon before Ghostscript is seen, for each tool", () => {
+    for (const file of ["compression", "pdf-archive", "pdf-to-svg"])
       expect(
         problems(
           reach(

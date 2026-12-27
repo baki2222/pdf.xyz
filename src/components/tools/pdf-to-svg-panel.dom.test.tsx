@@ -334,10 +334,10 @@ describe("what the card says", () => {
 
   it("says which pages to compare with the PDF", () => {
     expect(say({ pageCount: 1, made: [1], compare: [1] })).toEqual([
-      "This page may look different from the PDF where a pattern repeats or letters have an outline. Compare it with your PDF.",
+      "This page may look different from the PDF where a pattern repeats, where letters have an outline or where there is a picture. Compare it with your PDF.",
     ]);
     expect(say({ compare: [1, 2] })).toEqual([
-      "Pages 1–2 may look different from the PDF where a pattern repeats or letters have an outline. Compare them with your PDF.",
+      "Pages 1–2 may look different from the PDF where a pattern repeats, where letters have an outline or where there is a picture. Compare them with your PDF.",
     ]);
   });
 
@@ -364,7 +364,7 @@ describe("what the card says", () => {
     });
     expect(lines).toEqual([
       "Pages 3–4 are not in the download. The drawing on each is too large for an SVG. PDF to PNG can make a picture of it.",
-      "Page 5 is not in the download. Our server could not draw it. Repair PDF may help.",
+      "Page 5 is not in the download. Our server could not draw it in full. Repair PDF may help.",
       `Pages 201–${200 + MAX_LEFT_OUT_LISTED}, and more, are not in the download. One run stops at 200 pages, or earlier when the files get large or take long. Type these pages in the Pages field and run it again.`,
     ]);
   });

@@ -40,6 +40,16 @@ import {
 } from "../pdf-archive/native";
 import { resolveOnPath as onPath } from "../pdf-structure/native";
 import {
+  pagesWithoutTheirPictures,
+  type PopplerExec,
+} from "../page-pictures/after-ghostscript";
+import {
+  mayHavePictures,
+  repairHere,
+  withReadablePictures,
+  type PictureRepairer,
+} from "../page-pictures/before-ghostscript";
+import {
   restoreHere,
   withOriginalLetters,
   type LettersReader,
@@ -73,6 +83,10 @@ export interface PdfToSvgSeams {
    * engine already runs in the process that reads the PDF.
    */
   readLetters?: LettersReader;
+  /** Makes a picture readable for Ghostscript, by default here as well. */
+  repairPictures?: PictureRepairer;
+  /** Looks for a picture that Ghostscript left out. */
+  poppler?: PopplerExec;
   /** How often the folder's size is read. */
   watchMs?: number;
 }
@@ -183,10 +197,10 @@ function watchFolder(dir: string, most: number, everyMs = 250) {
  * colours stays the JPEG it is. Measured on 77 pages in the image
  * (Ghostscript 10.00.0). `-dPrinted=false` asks for the layers and notes a
  * screen shows, which are the ones mutool draws; writing to a file would
- * otherwise ask for the printed ones.
+ * otherwise ask for the printed ones. Not `-dQUIET`: it would keep to itself
+ * that it could not read a picture.
  */
 export const screenColourArgs = (input: string, output: string): string[] => [
-  "-dQUIET",
   "-dSAFER",
   "-dNOPAUSE",
   "-dBATCH",
@@ -211,7 +225,8 @@ export const screenColourArgs = (input: string, output: string): string[] => [
  * Ghostscript as `./print-colours` asks for it: the changed PDF, or a throw.
  * It writes wrong letters for the glyphs it copies, which "As text" would show,
  * so the original's are put back in what is left of `timeoutMs`. When that
- * fails the colours stay changed.
+ * fails the colours stay changed. It can also leave a picture out and end well,
+ * so the pages are compared, and those without one are named.
  */
 export function createToScreenColours(
   binary: string,
@@ -219,23 +234,32 @@ export function createToScreenColours(
   mostBytes: number = SVG_LIMITS.screenColoursBytes,
 ): ToScreenColours {
   const exec = seams.ghostscript ?? defaultGhostscriptExec;
-  return async (pdf, timeoutMs, signal) => {
+  return async (pdf, pages, timeoutMs, signal) => {
     throwIfAttemptAborted(signal);
     const home = await mkdtemp(path.join(tmpdir(), "pdfxyz-svg-gs-"));
     try {
+      const upload = path.join(home, "upload.pdf");
       const input = path.join(home, "input.pdf");
       const output = path.join(home, "output.pdf");
-      await writeFile(input, pdf);
       const startedAt = performance.now();
+      const left = () => timeoutMs - (performance.now() - startedAt);
+      const readable = await withReadablePictures(pdf, {
+        repair: seams.repairPictures ?? repairHere,
+        timeoutMs,
+        ...(signal ? { signal } : {}),
+      });
+      const repaired = readable !== pdf;
+      await writeFile(input, readable);
+      if (repaired) await writeFile(upload, pdf);
       const watch = watchFolder(
         home,
-        pdf.byteLength + mostBytes,
+        readable.byteLength + (repaired ? pdf.byteLength : 0) + mostBytes,
         seams.watchMs,
       );
       let ran;
       try {
         ran = await exec(binary, screenColourArgs(input, output), {
-          timeout: Math.ceil(timeoutMs),
+          timeout: Math.max(1, Math.ceil(repaired ? left() : timeoutMs)),
           maxBuffer: 16 * 1024 * 1024,
           windowsHide: true,
           signal: signal
@@ -259,12 +283,26 @@ export function createToScreenColours(
         throw new Error("ghostscript: no usable output");
       const written = new Uint8Array(await readFile(output));
       throwIfAttemptAborted(signal);
-      return await withOriginalLetters(pdf, written, {
+      const pictures = await pagesWithoutTheirPictures(
+        {
+          original: repaired ? upload : input,
+          copy: output,
+          said: ran.diagnostics ?? "",
+          // This run keeps every picture's size.
+          compareSizes: mayHavePictures(pdf),
+          timeoutMs: left(),
+          ...(seams.poppler ? { exec: seams.poppler } : {}),
+          ...(signal ? { signal } : {}),
+        },
+        pages,
+      );
+      const lettered = await withOriginalLetters(pdf, written, {
         read: seams.readLetters ?? restoreHere,
         maxBytes: mostBytes,
-        timeoutMs: Math.floor(timeoutMs - (performance.now() - startedAt)),
+        timeoutMs: Math.floor(left()),
         ...(signal ? { signal } : {}),
       });
+      return { pdf: lettered, ...pictures };
     } finally {
       // A folder that stays must not cost the visitor the changed PDF.
       await rm(home, { recursive: true, force: true, maxRetries: 5 }).catch(

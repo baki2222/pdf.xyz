@@ -166,7 +166,7 @@ const NO_PAGE: Readonly<Record<LeftOutReason, PdfToSvgFailure>> = {
   ),
   unreadable: failure(
     "no_page",
-    "No SVG was made: the page could not be drawn. Repair PDF may help, or make a picture of it with PDF to PNG.",
+    "No SVG was made: the page could not be drawn in full. Repair PDF may help, or make a picture of it with PDF to PNG.",
   ),
   notReached: SVG_TIMEOUT,
 };
@@ -321,6 +321,7 @@ export async function runPdfToSvg(
   const pictureOnly: number[] = [];
   let empty: number[] = [];
   const compare: number[] = [];
+  let maybePictureless: ReadonlySet<number> = new Set();
   let printColours: PdfToSvgResultMeta["printColours"];
   let room = limits.jobBytes;
   let queue = chosen.slice(0, limits.pages);
@@ -363,7 +364,12 @@ export async function runPdfToSvg(
     // As text the drawing alone does not show that a letter has a line.
     const unasked =
       other !== null && letters === null && made.svg.includes("<text ");
-    if ((made.patterned && !tilesCut) || unasked || made.outlinesUnsure)
+    if (
+      (made.patterned && !tilesCut) ||
+      unasked ||
+      made.outlinesUnsure ||
+      maybePictureless.has(page)
+    )
       compare.push(page);
     if (made.shapes === 0) (made.pictures > 0 ? pictureOnly : empty).push(page);
   };
@@ -371,8 +377,8 @@ export async function runPdfToSvg(
   try {
     throwIfAttemptAborted(signal);
     const end = now() + limits.drawMs;
-    // First the colours, on the PDF as it came: Ghostscript drops a picture
-    // that has the filter `readyForMutool` gives it.
+    // First the colours, on the PDF as it came: Ghostscript leaves out a
+    // picture that has the filter `readyForMutool` gives it.
     const screen = await inScreenColours(
       pdf,
       queue,
@@ -381,6 +387,11 @@ export async function runPdfToSvg(
       signal,
     );
     printColours = screen.printColours;
+    // No page goes out without a picture that the PDF shows.
+    const { lost: pictureless = [], unsure = [] } = screen.pictures ?? {};
+    leftOut.unreadable.push(...pictureless);
+    queue = queue.filter((page) => !pictureless.includes(page));
+    maybePictureless = new Set(unsure);
     throwIfAttemptAborted(signal);
     const ready = await readyForMutool(screen.pdf);
     const source = await deps.open(ready.pdf, request.letters, limits, signal);
