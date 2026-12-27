@@ -1,0 +1,85 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd"><html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title></title>
+</head>
+<body>
+<doc>
+  <page width="595.320000" height="841.920000">
+    <flow>
+      <block xMin="60.006240" yMin="60.511200" xMax="535.462240" yMax="126.941600">
+        <line xMin="60.006240" yMin="60.511200" xMax="535.462240" yMax="74.961600">
+          <word xMin="60.006240" yMin="60.511200" xMax="72.784800" yMax="74.961600">یک</word>
+          <word xMin="77.852160" yMin="60.511200" xMax="105.431040" yMax="74.961600">دادیئاج</word>
+          <word xMin="110.342880" yMin="60.511200" xMax="123.808320" yMax="74.961600">راد</word>
+          <word xMin="128.668320" yMin="60.511200" xMax="151.024320" yMax="74.961600">ہیارک</word>
+          <word xMin="156.013920" yMin="60.511200" xMax="158.696640" yMax="74.961600">۔</word>
+          <word xMin="158.780000" yMin="60.511200" xMax="205.825760" yMax="74.961600">INV-204</word>
+          <word xMin="210.774800" yMin="60.511200" xMax="228.542960" yMax="74.961600">ربمن</word>
+          <word xMin="233.558480" yMin="60.511200" xMax="254.281520" yMax="74.961600">دیسر</word>
+          <word xMin="259.219280" yMin="60.511200" xMax="277.091120" yMax="74.961600">،ےہ</word>
+          <word xMin="281.990000" yMin="60.511200" xMax="301.235600" yMax="74.961600">قفتم</word>
+          <word xMin="306.199280" yMin="60.511200" xMax="315.698960" yMax="74.961600">رپ</word>
+          <word xMin="320.584880" yMin="60.511200" xMax="345.818000" yMax="74.961600">ےنرک</word>
+          <word xMin="350.807600" yMin="60.511200" xMax="360.553520" yMax="74.961600">ادا</word>
+          <word xMin="365.426480" yMin="60.511200" xMax="391.048400" yMax="74.961600">ےپور</word>
+          <word xMin="396.190000" yMin="60.511200" xMax="428.719600" yMax="74.961600">1,250</word>
+          <word xMin="433.751440" yMin="60.511200" xMax="450.340240" yMax="74.961600">ردنا</word>
+          <word xMin="455.213200" yMin="60.511200" xMax="470.842960" yMax="74.961600">ےک</word>
+          <word xMin="475.845520" yMin="60.511200" xMax="487.030000" yMax="74.961600">ند</word>
+          <word xMin="491.980000" yMin="60.511200" xMax="506.385760" yMax="74.961600">30</word>
+          <word xMin="511.304800" yMin="60.511200" xMax="535.462240" yMax="74.961600">ینپمک</word>
+        </line>
+        <line xMin="60.223200" yMin="77.811200" xMax="535.233680" yMax="92.261600">
+          <word xMin="60.223200" yMin="77.811200" xMax="69.722880" yMax="92.261600">رپ</word>
+          <word xMin="73.779360" yMin="77.811200" xMax="98.908800" yMax="92.261600">ےنرک</word>
+          <word xMin="103.043040" yMin="77.811200" xMax="112.788960" yMax="92.261600">ادا</word>
+          <word xMin="116.819520" yMin="77.811200" xMax="142.441440" yMax="92.261600">ےپور</word>
+          <word xMin="146.660000" yMin="77.811200" xMax="179.062880" yMax="92.261600">1,250</word>
+          <word xMin="183.259040" yMin="77.811200" xMax="199.744160" yMax="92.261600">ردنا</word>
+          <word xMin="203.774720" yMin="77.811200" xMax="219.404480" yMax="92.261600">ےک</word>
+          <word xMin="223.564640" yMin="77.811200" xMax="234.749120" yMax="92.261600">ند</word>
+          <word xMin="238.850000" yMin="77.811200" xMax="253.255760" yMax="92.261600">30</word>
+          <word xMin="257.332400" yMin="77.811200" xMax="281.489840" yMax="92.261600">ینپمک</word>
+          <word xMin="285.611120" yMin="77.811200" xMax="296.316080" yMax="92.261600">۔اگ</word>
+          <word xMin="300.476240" yMin="77.811200" xMax="322.482320" yMax="92.261600">ےرک</word>
+          <word xMin="326.603600" yMin="77.811200" xMax="348.635600" yMax="92.261600">سپاو</word>
+          <word xMin="352.743920" yMin="77.811200" xMax="367.829360" yMax="92.261600">ںیم</word>
+          <word xMin="371.924720" yMin="77.811200" xMax="393.632720" yMax="92.261600">تلاح</word>
+          <word xMin="397.702160" yMin="77.811200" xMax="420.058160" yMax="92.261600">یھچا</word>
+          <word xMin="424.062800" yMin="77.811200" xMax="444.150800" yMax="92.261600">ےسا</word>
+          <word xMin="448.168400" yMin="77.811200" xMax="462.839120" yMax="92.261600">روا</word>
+          <word xMin="466.869680" yMin="77.811200" xMax="474.943760" yMax="92.261600">اگ</word>
+          <word xMin="479.090960" yMin="77.811200" xMax="501.097040" yMax="92.261600">ےرک</word>
+          <word xMin="505.218320" yMin="77.811200" xMax="535.233680" yMax="92.261600">تظافح</word>
+        </line>
+        <line xMin="60.226560" yMin="95.211200" xMax="535.441120" yMax="109.661600">
+          <word xMin="60.226560" yMin="95.211200" xMax="82.245600" yMax="109.661600">ےرک</word>
+          <word xMin="86.483520" yMin="95.211200" xMax="108.515520" yMax="109.661600">سپاو</word>
+          <word xMin="112.740480" yMin="95.211200" xMax="127.825920" yMax="109.661600">ںیم</word>
+          <word xMin="132.050880" yMin="95.211200" xMax="153.758880" yMax="109.661600">تلاح</word>
+          <word xMin="157.957920" yMin="95.211200" xMax="180.313920" yMax="109.661600">یھچا</word>
+          <word xMin="184.435200" yMin="95.211200" xMax="204.523200" yMax="109.661600">ےسا</word>
+          <word xMin="208.657440" yMin="95.211200" xMax="223.328160" yMax="109.661600">روا</word>
+          <word xMin="227.475360" yMin="95.211200" xMax="235.549440" yMax="109.661600">اگ</word>
+          <word xMin="239.826240" yMin="95.211200" xMax="261.832320" yMax="109.661600">ےرک</word>
+          <word xMin="266.070240" yMin="95.211200" xMax="296.085600" yMax="109.661600">تظافح</word>
+          <word xMin="300.129120" yMin="95.211200" xMax="312.894720" yMax="109.661600">یک</word>
+          <word xMin="317.132640" yMin="95.211200" xMax="344.815200" yMax="109.661600">دادیئاج</word>
+          <word xMin="349.014240" yMin="95.211200" xMax="362.401920" yMax="109.661600">راد</word>
+          <word xMin="366.639840" yMin="95.211200" xMax="388.879200" yMax="109.661600">ہیارک</word>
+          <word xMin="393.143040" yMin="95.211200" xMax="395.825760" yMax="109.661600">۔</word>
+          <word xMin="396.190000" yMin="95.211200" xMax="443.115760" yMax="109.661600">INV-204</word>
+          <word xMin="447.339040" yMin="95.211200" xMax="465.107200" yMax="109.661600">ربمن</word>
+          <word xMin="469.409920" yMin="95.211200" xMax="490.132960" yMax="109.661600">دیسر</word>
+          <word xMin="494.344960" yMin="95.211200" xMax="512.113120" yMax="109.661600">،ےہ</word>
+          <word xMin="516.299200" yMin="95.211200" xMax="535.441120" yMax="109.661600">قفتم</word>
+        </line>
+        <line xMin="524.740000" yMin="112.491200" xMax="535.457920" yMax="126.941600">
+          <word xMin="524.740000" yMin="112.491200" xMax="535.457920" yMax="126.941600">۔اگ</word>
+        </line>
+      </block>
+    </flow>
+  </page>
+</doc>
+</body>
+</html>

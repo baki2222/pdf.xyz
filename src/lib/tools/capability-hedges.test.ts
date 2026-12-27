@@ -746,6 +746,13 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     subject: /\bBank Statement to Excel\b/i,
     catalogueCopy: true,
   },
+  pdfToSvg: {
+    // Added 2026-12-27 with the key (audit catalogue-missing-tools#4). TRUE:
+    // the page PDF to SVG says what the file holds, with no hedge (its panel
+    // runs only on a worker that proves it).
+    subject: /\bPDF to SVG\b/i,
+    catalogueCopy: true,
+  },
   pdfaUnicodeDocInfo: {
     // Added 2026-11-22 with the key (audit wave 2 pdf-to-pdfa#3). The
     // sentences about a PDF/A copy's carried document properties: the
@@ -887,6 +894,25 @@ const SUBJECTS: Record<string, CapabilitySubject> = {
     // the guides use. TRUE: stated with no hedge (the publish workflow ships
     // the worker image with the page).
     subject: /\bdrawn borders on all sides\b/i,
+    catalogueCopy: true,
+  },
+  docxRightToLeft: {
+    // Added 2026-12-27 with the key. The FAQ's sentence about the order of
+    // the four languages. TRUE: stated with no hedge (the publish workflow
+    // ships the worker image with the page).
+    subject: /\bUrdu text comes through in reading order\b/i,
+    catalogueCopy: true,
+  },
+  excelRightToLeft: {
+    // Added 2026-12-27 with the key: PDF to Excel's FAQ. TRUE: stated with no
+    // hedge (the publish workflow ships the worker image with the page).
+    subject:
+      /\bthe rightmost column comes first and the sheet opens from the right\b/i,
+    catalogueCopy: true,
+  },
+  tablesRightToLeft: {
+    // The same day: Extract Tables' own sentence.
+    subject: /\bUrdu starts with its rightmost column\b/i,
     catalogueCopy: true,
   },
 };
@@ -1525,6 +1551,7 @@ describe("catalogue copy may not hedge a worker capability", () => {
     expect(owners).toEqual({
       bankStatement: ["bank-statement-to-excel"],
       ocr: ["ocr-pdf"],
+      pdfToSvg: ["pdf-to-svg"],
       pptxPresentationChain: ["pdf-to-powerpoint"],
     });
     // And the PowerPoint page it found is the page the six deferrals shipped

@@ -307,6 +307,7 @@ const EXTENSION_BY_CONTENT_TYPE: Readonly<Record<string, string>> = {
   "image/png": "png",
   "image/jpeg": "jpg",
   "image/jpg": "jpg", // non-standard JPEG alias some toolchains emit (mirrors the manifest map)
+  "image/svg+xml": "svg",
 };
 
 /** A generated download filename must match this — a closed, header-safe vocabulary. */

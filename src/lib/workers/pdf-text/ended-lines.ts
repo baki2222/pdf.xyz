@@ -104,7 +104,7 @@ function startAnew(lines: readonly FlowLine[]): boolean {
   if (!sameEdge) return false;
   return lines.every((line, i) => {
     const text = lineText(line);
-    if (RTL.test(text)) return false;
+    if (RTL.test(text) && !line.ordered) return false;
     if (i < lines.length - 1 && ENDS_OPEN.test(text)) return false;
     if (
       line.words

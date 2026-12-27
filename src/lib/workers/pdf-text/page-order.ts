@@ -86,6 +86,19 @@ const GUTTER_EMS = 2;
 const MAX_DEPTH = 64;
 
 const ENDS_SENTENCE = /[.!?:]["'”’»)\]]*$/u;
+const ENDS_ARABIC_SENTENCE = /[؟۔]["'”’»)\]]*$/u;
+
+/**
+ * Ends in the Arabic question mark or the Urdu full stop. Only a line in
+ * reading order can tell (`./reading-side`): as drawn, they are at its start.
+ */
+export const endsArabicSentence = (line: FlowLine, text = lineText(line)) =>
+  line.ordered === true && ENDS_ARABIC_SENTENCE.test(text);
+
+const endsSentence = (line: FlowLine) => {
+  const text = lineText(line);
+  return ENDS_SENTENCE.test(text) || endsArabicSentence(line, text);
+};
 const STARTS_LOWER = /^\p{Ll}/u;
 const NUMBER = /^\p{N}{1,4}$/u;
 const HAS_FIGURE = /\p{N}/u;
@@ -315,7 +328,7 @@ function labelRows(
         const { lines: ls } = at.b.block;
         const starting =
           page.startsParagraph(ls, at.i) ||
-          (ENDS_SENTENCE.test(lineText(ls[at.i - 1]!)) &&
+          (endsSentence(ls[at.i - 1]!) &&
             !STARTS_LOWER.test(lineText(at.line)));
         if (!starting) return null;
         const known = cuts.get(at.b);
@@ -413,8 +426,7 @@ function farEnds(
     const starts =
       !above ||
       page.startsParagraph(lines, at.i) ||
-      (ENDS_SENTENCE.test(lineText(above)) &&
-        !STARTS_LOWER.test(lineText(at.line)));
+      (endsSentence(above) && !STARTS_LOWER.test(lineText(at.line)));
     const below = lines[at.i + 1];
     const ended = !below || endedEarly(at.line, below, at.b.xMax - at.b.xMin);
     if (!starts || !ended || ends.has(at.line)) return null;

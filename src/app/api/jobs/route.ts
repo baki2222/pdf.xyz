@@ -47,6 +47,10 @@ import {
   PDF_OPEN_PASSWORD_NOT_RUNNING_MESSAGE,
 } from "@/lib/jobs/pdf-open-password";
 import { STATEMENT_NOT_RUNNING_MESSAGE } from "@/lib/jobs/extract-tables-options";
+import {
+  PDF_TO_SVG_TOOL,
+  SVG_NOT_RUNNING_MESSAGE,
+} from "@/lib/jobs/pdf-to-svg-options";
 import { translateAsksForOcr } from "@/lib/jobs/translate-pdf";
 import {
   HTML_ZIP_ENTRY_OPTION,
@@ -288,6 +292,15 @@ export async function POST(request: Request): Promise<Response> {
     !(await runningWorkerProves("bankStatement"))
   )
     return respond(apiError("not_implemented", STATEMENT_NOT_RUNNING_MESSAGE));
+
+  // PDF TO SVG IS ADMITTED ONLY WHEN THE RUNNING WORKER MAKES ONE (audit
+  // catalogue-missing-tools#4) -- the predicate its page runs on. An image
+  // built before the tool has no processor for it.
+  if (
+    parsed.value.tool === PDF_TO_SVG_TOOL &&
+    !(await runningWorkerProves("pdfToSvg"))
+  )
+    return respond(apiError("not_implemented", SVG_NOT_RUNNING_MESSAGE));
 
   /**
    * What this job is charged, and what it may then deliver.

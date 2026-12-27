@@ -191,6 +191,38 @@ describe("unsupported formats", () => {
     expect(search(index, "convert heic to pdf").unsupported).toBe("HEIC");
     expect(search(index, "merge pdf").unsupported).toBeNull();
   });
+
+  it("not when the query asks to make it, and a tool does", () => {
+    const index = buildIndex([...DOCS, doc("svg", "PDF to SVG")]);
+    const answer = (query: string) => search(index, query).unsupported;
+    for (const make of [
+      "svg",
+      "SVG",
+      "pdf to svg",
+      "pdf svg",
+      "convert pdf to svg",
+      "convert pdf svg",
+      "save a pdf as svg",
+      "turn pdf into an svg",
+      "svg cut file",
+    ]) {
+      expect(answer(make), make).toBeNull();
+      // The control: with no such tool the same words are answered.
+      expect(search(buildIndex(DOCS), make).unsupported, make).toBe("SVG");
+    }
+    // The visitor has one.
+    for (const have of [
+      "svg to pdf",
+      "svg pdf",
+      "svg to png",
+      "convert svg to pdf",
+      "convert svg",
+      "open svg file",
+    ])
+      expect(answer(have), have).toBe("SVG");
+    // Nothing makes a HEIC photo, whatever is asked.
+    expect(answer("pdf to heic")).toBe("HEIC");
+  });
 });
 
 describe("nearest", () => {

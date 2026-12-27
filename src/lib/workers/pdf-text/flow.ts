@@ -202,6 +202,7 @@ import { atOnce } from "../breathe";
 import { areEndedLines, lineEnds } from "./ended-lines";
 import {
   endedEarly,
+  endsArabicSentence,
   isLevel,
   isRunningText,
   lineHeight,
@@ -209,7 +210,7 @@ import {
   lineWidth,
   orderBlocks,
 } from "./page-order";
-import type { FlowLine, FlowPage, PdfFlowLayout } from "./parse";
+import type { DrawnWord, FlowLine, FlowPage, PdfFlowLayout } from "./parse";
 import type { RuledGrid } from "./ruled";
 import {
   chainColumns,
@@ -273,8 +274,15 @@ export function isListItem(text: string): boolean {
 const ENDS_CLAUSE = /[.!?:;,।॥]["'”’»)\]]*$/u;
 /** Ends a sentence: `.` `!` `?` `:` `।`, then any closers. */
 const ENDS_SENTENCE = /[.!?:।॥]["'”’»)\]]*$/u;
-/** Its lines start at the right: the left edge says nothing. */
 const RTL = /[\p{Script=Arabic}\p{Script=Hebrew}]/u;
+/**
+ * Its lines start at the right: the left edge says nothing. Not so once a line
+ * is in reading order (`./reading-side`).
+ */
+const startsAtRight = (line: FlowLine) =>
+  !line.ordered && RTL.test(lineText(line));
+/** An Arabic comma or semicolon at the end of a line in reading order. */
+const ENDS_ARABIC_CLAUSE = /[،؛]["'”’»)\]]*$/u;
 /** Ends in a letter or digit — no closing punctuation at all. */
 const ENDS_BARE = /[\p{L}\p{N}]$/u;
 const STARTS_LOWER = /^\p{Ll}/u;
@@ -299,6 +307,8 @@ export type FlowBox = readonly [number, number, number, number];
 export interface FlowPiece {
   text: string;
   box: FlowBox;
+  /** How the page draws it, where that is not how it is read. */
+  drawn?: DrawnWord;
 }
 
 export interface PdfFlowTextPage {
@@ -337,6 +347,12 @@ export interface PdfFlowTextPage {
    * does not read it.
    */
   wrapLines?: number;
+  /**
+   * The page was put in reading order (`./reading-flow`), and where most of it
+   * reads from the right, mirrored: x in its tables is then `mirror` less the
+   * x it is drawn at. Absent from every other page.
+   */
+  readFrom?: { mirror: number | null };
 }
 
 /**
@@ -435,6 +451,7 @@ function cellOf(words: readonly FlowLine["words"][number][]): Cell {
     pieces: words.map((w, k) => ({
       text: k === 0 ? w.text : ` ${w.text}`,
       box: [w.xMin, w.yMin, w.xMax, w.yMax] as const,
+      ...(w.drawn ? { drawn: w.drawn } : {}),
     })),
   };
 }
@@ -615,7 +632,7 @@ function leavesEdge(
   b: FlowLine,
   c: FlowLine | undefined,
 ): boolean {
-  if (RTL.test(lineText(a)) || RTL.test(lineText(b))) return false;
+  if (startsAtRight(a) || startsAtRight(b)) return false;
   const by = INDENT_EMS * lineHeight(b);
   const moved = b.xMin - a.xMin;
   // Lines set on one middle have no left edge.
@@ -666,15 +683,17 @@ function startsParagraph(
     return true;
   if (
     lineWidth(a) < SHORT_LINE_RATIO * measure.widest &&
-    ENDS_CLAUSE.test(textA)
+    (ENDS_CLAUSE.test(textA) ||
+      endsArabicSentence(a, textA) ||
+      (a.ordered && ENDS_ARABIC_CLAUSE.test(textA)))
   )
     return true;
   if (standsAlone(a, measure)) return true;
   const c = lines[i + 1];
-  if (ENDS_SENTENCE.test(textA) && leavesEdge(lines[i - 2], a, b, c))
-    return true;
+  const ended = ENDS_SENTENCE.test(textA) || endsArabicSentence(a, textA);
+  if (ended && leavesEdge(lines[i - 2], a, b, c)) return true;
   return (
-    ENDS_SENTENCE.test(textA) &&
+    ended &&
     standsAlone(b, measure) &&
     c !== undefined &&
     !STARTS_LOWER.test(lineText(c))

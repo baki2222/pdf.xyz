@@ -47,6 +47,11 @@ import {
   type TableExtractResultMeta,
 } from "./table-extract-results";
 import {
+  buildPdfToSvgResultMeta,
+  isPdfToSvgResultMeta,
+  type PdfToSvgResultMeta,
+} from "./pdf-to-svg-results";
+import {
   buildEpubResultMeta,
   isEpubResultMeta,
   type EpubResultMeta,
@@ -122,6 +127,12 @@ export interface JobResults {
    * {@link EpubResultMeta}.
    */
   epub?: EpubResultMeta;
+  /**
+   * Which pages PDF to SVG made, which of them hold only a picture, and which
+   * chosen pages are not in the download. Present on every completed
+   * `pdf-to-svg` job. See {@link PdfToSvgResultMeta}.
+   */
+  svg?: PdfToSvgResultMeta;
 }
 
 /** True when a {@link JobResults} carries at least one populated block. */
@@ -199,6 +210,11 @@ export function sanitizeJobResults(
   const epub = results.epub;
   if (isEpubResultMeta(epub)) {
     clean.epub = buildEpubResultMeta(epub);
+  }
+
+  const svg = results.svg;
+  if (isPdfToSvgResultMeta(svg)) {
+    clean.svg = buildPdfToSvgResultMeta(svg);
   }
 
   return hasJobResults(clean) ? clean : undefined;

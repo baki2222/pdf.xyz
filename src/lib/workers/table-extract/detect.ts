@@ -1,4 +1,5 @@
 import { CELL_GAP_EMS, isListItem, LONG_CELL_WORDS } from "../pdf-text/flow";
+import { headingPairs } from "../pdf-text/heading-columns";
 import { fitsAsCell as fitsAsCellIn } from "../pdf-text/table-grid";
 
 /**
@@ -28,12 +29,19 @@ export interface PdfLayoutPage {
   width: number;
   height: number;
   items: PositionedTextItem[];
+  /**
+   * The page reads from the right and its items are mirrored, so that its
+   * first column, the rightmost, is the leftmost (`../pdf-text/reading-tables`).
+   */
+  rightToLeft?: boolean;
 }
 
 /** A detected table: its source page and its cells as ordered rows × columns. */
 export interface DetectedTable {
   pageNumber: number;
   rows: string[][];
+  /** Its first column is the rightmost one on the page. */
+  rightToLeft?: true;
 }
 
 // ---------------------------------------------------------------------------
@@ -56,6 +64,15 @@ export const TABLE_BREAK_PITCHES = 2;
  * table, straddling its gutters, is not one of its rows ({@link looseEdge}).
  */
 export const LOOSE_EDGE_PITCHES = 1.25;
+
+/**
+ * A region of more places than this, with more than so many to each run of
+ * text, is a scatter and no table (2026-12-27). Each place takes memory, and a
+ * page of runs that share no column has as many as its rows times its runs:
+ * 4,000 rows took over a gigabyte, for a sheet with nothing but gaps.
+ */
+const SCATTER_PLACES = 100_000;
+const SCATTER_PLACES_A_RUN = 50;
 
 function median(values: number[]): number {
   if (values.length === 0) return 0;
@@ -190,6 +207,21 @@ function phrasesOf(row: WordRow, neighbours: readonly WordRow[]): Phrase[] {
       phrases.push({ text, x0: word.x, x1: word.x + word.width, words: count });
   });
   return phrases;
+}
+
+/** {@link phrasesOf} for the rows of a page, top to bottom. */
+export function phrasesOfRows(
+  rows: readonly (readonly PositionedTextItem[])[],
+): Phrase[][] {
+  const wordRows = rows.map((items) => wordRowOf([...items], 0));
+  return wordRows.map((row, r) =>
+    phrasesOf(
+      row,
+      [wordRows[r - 1], wordRows[r + 1]].filter(
+        (w): w is WordRow => w !== undefined,
+      ),
+    ),
+  );
 }
 
 /**
@@ -348,6 +380,18 @@ function joinComplementaryColumns(cells: Phrase[][][]): Phrase[][][] {
   return out;
 }
 
+/** The same for a page that reads from the right ({@link headingPairs}). */
+function joinHeadings(cells: Phrase[][][]): Phrase[][][] {
+  const to = headingPairs(cells.map((row) => row.map((c) => c.length > 0)));
+  const count = (to.at(-1) ?? -1) + 1;
+  if (count === to.length) return cells;
+  return cells.map((row) => {
+    const out: Phrase[][] = Array.from({ length: count }, () => []);
+    row.forEach((phrases, c) => out[to[c]!]!.push(...phrases));
+    return out;
+  });
+}
+
 /** A candidate region: its rows top to bottom, and the columns they define. */
 interface Region {
   rows: PageRow[];
@@ -504,7 +548,8 @@ function isTableGrid(
  *  4. Columns: per region, from whitespace GUTTERS (see `columnsOf`), each
  *     phrase in the column it overlaps — so right-aligned amounts under a
  *     left-aligned header stay in one column.
- *  5. Each region passes `isTableGrid` or is not reported.
+ *  5. Each region passes `isTableGrid`, and is no scatter
+ *     ({@link SCATTER_PLACES}), or is not reported.
  *
  * Until 2026-09-27 this clustered every WORD by its left edge over the whole
  * page and reported the page as one grid or none. On the words poppler
@@ -520,10 +565,13 @@ function isTableGrid(
  * one-line note directly under a table can be taken as its last row.
  */
 export function detectTablesOnPage(page: PdfLayoutPage): DetectedTable[] {
-  return detectTableRegionsOnPage(page).map(({ pageNumber, rows }) => ({
-    pageNumber,
-    rows,
-  }));
+  return detectTableRegionsOnPage(page).map(
+    ({ pageNumber, rows, rightToLeft }) => ({
+      pageNumber,
+      rows,
+      ...(rightToLeft ? { rightToLeft } : {}),
+    }),
+  );
 }
 
 /**
@@ -633,13 +681,20 @@ export function placeTablesOnPage(page: PdfLayoutPage): PageTables {
       at += 1;
     }
 
+    const places = region.rows.length * region.columns.length;
+    const runs = region.rows.reduce((n, row) => n + row.phrases.length, 0);
+    if (places > Math.max(SCATTER_PLACES, SCATTER_PLACES_A_RUN * runs))
+      continue;
+
     const placed = region.rows.map((row) => {
       const cells: Phrase[][] = region.columns.map(() => []);
       for (const phrase of row.phrases)
         cells[columnFor(region.columns, phrase)]!.push(phrase);
       return cells;
     });
-    const joined = joinComplementaryColumns(placed);
+    const joined = page.rightToLeft
+      ? joinHeadings(placed)
+      : joinComplementaryColumns(placed);
     const grid = joined.map((cells) =>
       cells.map((phrases) => phrases.map((p) => p.text).join(" ")),
     );
@@ -647,6 +702,7 @@ export function placeTablesOnPage(page: PdfLayoutPage): PageTables {
       tables.push({
         pageNumber,
         rows: grid,
+        ...(page.rightToLeft ? { rightToLeft: true as const } : {}),
         top: region.rows[0]!.y,
         bottom: region.rows[region.rows.length - 1]!.y,
         columns: joined[0]!.map((_, c) => {

@@ -78,6 +78,15 @@ const TASKS: Required<IsolatedTasks> = {
       }),
     );
   },
+  "pdf-to-svg": async (input, request) => {
+    const [{ pdfToSvgDeps }, { runPdfToSvg }] = await Promise.all([
+      import("../pdf-to-svg/native"),
+      import("../pdf-to-svg/engine"),
+    ]);
+    return apart(
+      await runPdfToSvg(input(), pdfToSvgDeps(process.env), undefined, request),
+    );
+  },
   "strip-invisible-text": async (input) => {
     const { bytes, ...value } = await stripInvisibleText(input());
     return { value, output: bytes };

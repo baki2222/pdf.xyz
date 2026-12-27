@@ -9,8 +9,8 @@
  * (`./lost-picture`), drawn by poppler from both files.
  *
  * It claims a loss only when it saw one. A drawing that fails, a limit it
- * meets or an image without poppler leaves the file as it is, which is what
- * a visitor got before this step existed.
+ * meets or an image without poppler leaves the file as it is; PDF to SVG is
+ * told the pages this concerns ({@link pagesWithoutTheirPictures}).
  */
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -96,10 +96,28 @@ function lacksOne(before: readonly string[], after: readonly string[]) {
   });
 }
 
-/** The first page seen to have lost a picture, or null. */
-export async function pageWithoutItsPicture(
+/** "unknown" when a drawing did not come or the two cannot be compared. */
+type Look = "lost" | "kept" | "undrawn" | "unknown";
+
+interface TwoFiles {
+  /** Ghostscript could not read a picture whole. */
+  trouble: boolean;
+  /** Poppler's list of the original's pictures; null when it did not come. */
+  before: Map<number, string[]> | null;
+  after: Map<number, string[]>;
+  /** Has the page a picture less, or one of another size, in the copy? */
+  fewer: (page: number) => boolean;
+  look: (page: number) => Promise<Look>;
+}
+
+/**
+ * The two files side by side, or null when there is no reason to look.
+ * `pages`: the only ones that will be asked about.
+ */
+async function twoFiles(
   check: PictureCheck,
-): Promise<number | null> {
+  pages: readonly number[] = [],
+): Promise<TwoFiles | null> {
   const { original, copy, said, compareSizes, signal } = check;
   const exec = check.exec ?? popplerExec;
   const trouble = PICTURE_TROUBLE.test(said);
@@ -132,12 +150,18 @@ export async function pageWithoutItsPicture(
       return null;
     }
   };
-  const list = async (file: string) =>
-    picturesByPage(
-      Buffer.from(
-        (await read("pdfimages", ["-list", file], MAX_LIST_BYTES)) ?? [],
-      ).toString("latin1"),
+  const list = async (file: string) => {
+    const range =
+      pages.length > 0
+        ? ["-f", String(Math.min(...pages)), "-l", String(Math.max(...pages))]
+        : [];
+    const bytes = await read(
+      "pdfimages",
+      ["-list", ...range, file],
+      MAX_LIST_BYTES,
     );
+    return bytes && picturesByPage(Buffer.from(bytes).toString("latin1"));
+  };
   const draw = async (file: string, page: number) => {
     const n = String(page);
     const side = String(MAX_DRAWING_SIDE);
@@ -156,37 +180,103 @@ export async function pageWithoutItsPicture(
   };
 
   const before = await list(original);
-  if (!before.size && !trouble) return null;
-  const after = await list(copy);
-  const pages = [...before.keys()];
-  const fewer = pages.filter((page) =>
-    compareSizes
-      ? lacksOne(before.get(page)!, after.get(page) ?? [])
-      : before.get(page)!.length > (after.get(page)?.length ?? 0),
-  );
-  const seen = new Set<number>();
-  /** True where the original has no such page, or none that can be drawn. */
-  const lost = async (page: number): Promise<boolean | "undrawn"> => {
-    seen.add(page);
-    const a = await draw(original, page);
-    if (!a) return "undrawn";
-    const b = await draw(copy, page);
-    return b !== null && (lostPixels(a, b) ?? 0) >= LOST_PIXELS;
+  // Nothing to miss: no list of the copy is asked for.
+  const after =
+    before && !before.size
+      ? new Map<number, string[]>()
+      : ((await list(copy)) ?? new Map<number, string[]>());
+  return {
+    trouble,
+    before,
+    after,
+    fewer: (page) => {
+      const was = before?.get(page) ?? [];
+      const is = after.get(page) ?? [];
+      return compareSizes ? lacksOne(was, is) : was.length > is.length;
+    },
+    look: async (page) => {
+      const a = await draw(original, page);
+      if (!a) return "undrawn";
+      const b = await draw(copy, page);
+      const pixels = b && lostPixels(a, b);
+      if (pixels === null) return "unknown";
+      return pixels >= LOST_PIXELS ? "lost" : "kept";
+    },
   };
+}
+
+/** The first page seen to have lost a picture, or null. */
+export async function pageWithoutItsPicture(
+  check: PictureCheck,
+): Promise<number | null> {
+  const files = await twoFiles(check);
+  if (!files) return null;
+  const { trouble, look } = files;
+  const pages = [...(files.before?.keys() ?? [])];
+  const fewer = pages.filter(files.fewer);
+  const seen = new Set<number>();
   // First the pages that have fewer pictures than they had. Where only words
   // were heard, any page may be meant, and a picture inside a pattern is in
   // no list: the pages with pictures, then the rest.
   for (const page of trouble ? [...fewer, ...pages] : fewer) {
     if (seen.size >= MAX_PAGES_DRAWN) return null;
-    if (!seen.has(page) && (await lost(page)) === true) return page;
+    if (seen.has(page)) continue;
+    seen.add(page);
+    if ((await look(page)) === "lost") return page;
   }
   for (let page = 1; trouble && seen.size < MAX_PAGES_DRAWN; page += 1) {
     if (seen.has(page)) continue;
-    const answer = await lost(page);
+    seen.add(page);
+    const answer = await look(page);
+    // The original has no such page, or none that can be drawn.
     if (answer === "undrawn") return null;
-    if (answer) return page;
+    if (answer === "lost") return page;
   }
   return null;
+}
+
+export interface PagesWithoutPictures {
+  /** Seen to have lost a picture. */
+  lost: number[];
+  /** They may have lost one, and nothing here could tell. */
+  unsure: number[];
+}
+
+/**
+ * All of these pages that lost a picture, for a tool that hands over pages one
+ * by one and can leave one out. What {@link pageWithoutItsPicture} passes over
+ * in silence is named here, so that the tool can say so.
+ */
+export async function pagesWithoutTheirPictures(
+  check: PictureCheck,
+  pages: readonly number[],
+): Promise<PagesWithoutPictures> {
+  const lost: number[] = [];
+  const unsure: number[] = [];
+  const files = await twoFiles(check, pages);
+  if (files) {
+    const { trouble, before, after, fewer, look } = files;
+    const listed = (page: number) => before?.get(page)?.length ?? 0;
+    const urgency = (page: number) =>
+      fewer(page) ? 0 : listed(page) > 0 ? 1 : 2;
+    // Without a list or after trouble any page may be meant.
+    const suspects = pages
+      .filter((page) => trouble || before === null || fewer(page))
+      .sort((a, b) => urgency(a) - urgency(b) || a - b);
+    for (const [n, page] of suspects.entries()) {
+      const answer = n < MAX_PAGES_DRAWN ? await look(page) : "unknown";
+      if (answer === "lost") lost.push(page);
+      else if (
+        answer !== "kept" ||
+        // Ghostscript gave a picture up, one is gone from this page, and
+        // poppler does not draw it either: another reader may.
+        (trouble && listed(page) > (after.get(page)?.length ?? 0))
+      )
+        unsure.push(page);
+    }
+  }
+  const inOrder = (a: number, b: number) => a - b;
+  return { lost: lost.sort(inOrder), unsure: unsure.sort(inOrder) };
 }
 
 /** As {@link pageWithoutItsPicture}; throws {@link PictureLostError} for one. */

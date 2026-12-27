@@ -85,7 +85,14 @@
  *     `docxDrawnTables` (2026-12-27): a drawn grid with a merged heading in
  *     white on dark blue is one Word table with its own lines, and two
  *     columns of prose between three level rules are in none. What the check
- *     found wrong, if anything, and the time it took are printed.
+ *     found wrong, if anything, and the time it took are printed;
+ * 16. `provesDocxRightToLeft` on the same deps, the heartbeat's
+ *     `docxRightToLeft` (2026-12-27): an Arabic sentence with a date in it is
+ *     read in order and starts at the right, and so does a drawn table, its
+ *     rightmost column first;
+ * 17. `provesExcelRightToLeft` and `provesTablesRightToLeft`, the heartbeat's
+ *     `excelRightToLeft` and `tablesRightToLeft` (2026-12-27): the same page
+ *     through PDF to Excel and Extract Tables.
  *
  * Exit codes: 0 = proven; 1 = a check failed; 2 = an engine is not
  * available in this image. Run by `.github/workflows/container.yml`; no
@@ -99,6 +106,7 @@ import {
   provesDocxTableWraps,
   provesDocxTextTables,
   provesDocxDrawnTables,
+  provesDocxRightToLeft,
   provesDocxParagraphLayout,
   provesDocxReadingOrder,
   provesDocxTextTablesLoose,
@@ -113,11 +121,20 @@ import {
   docxDrawnTablesProblem,
 } from "@/lib/workers/pdf-office-export/drawn-tables-probe";
 import {
+  docxRightToLeftProbePdf,
+  docxRightToLeftProblem,
+} from "@/lib/workers/pdf-office-export/right-to-left-probe";
+import {
   PDF_TO_WORD_TOOL,
   runPdfOfficeExport,
   type PdfOfficeExportDeps,
 } from "@/lib/workers/pdf-office-export/engine";
 import { pdfOfficeExportDeps } from "@/lib/workers/pdf-office-export/native";
+import { tableExtractDeps } from "@/lib/workers/table-extract/native";
+import {
+  provesExcelRightToLeft,
+  provesTablesRightToLeft,
+} from "@/lib/workers/table-extract/right-to-left-capability";
 import {
   incomeStatementPdf,
   INLINE_CODE,
@@ -396,6 +413,28 @@ async function main(): Promise<number> {
     `provesDocxDrawnTables: ${drawn} (${took} ms; the check, on a second run: ${probe.ok ? ((await docxDrawnTablesProblem(probe.output)) ?? "nothing wrong") : `the job failed: ${probe.kind}`})`,
   );
   ok &&= drawn;
+
+  // 16. The heartbeat's docxRightToLeft: Arabic in order, from the right.
+  const ordered = await provesDocxRightToLeft(deps);
+  const arabic = await runPdfOfficeExport(
+    PDF_TO_WORD_TOOL,
+    await docxRightToLeftProbePdf(),
+    deps,
+  );
+  console.log(
+    `provesDocxRightToLeft: ${ordered} (the check: ${arabic.ok ? ((await docxRightToLeftProblem(arabic.output)) ?? "nothing wrong") : `the job failed: ${arabic.kind}`})`,
+  );
+  ok &&= ordered;
+
+  // 17. The same page through PDF to Excel and Extract Tables.
+  const excel = await provesExcelRightToLeft(deps);
+  const fromRight = await provesTablesRightToLeft(
+    tableExtractDeps(process.env),
+  );
+  console.log(
+    `provesExcelRightToLeft: ${excel}; provesTablesRightToLeft: ${fromRight}`,
+  );
+  ok &&= excel && fromRight;
   // 12. How Word lays the tables out: every figure whole, and at its side.
   const laidOut = {
     statement: incomeStatementPdf,

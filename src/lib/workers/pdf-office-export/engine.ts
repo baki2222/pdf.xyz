@@ -1,5 +1,5 @@
 import JSZip from "jszip";
-import type { ExtractedPdfText } from "@/lib/pdf/text";
+import type { ExtractedPdfText, ExtractedTextPage } from "@/lib/pdf/text";
 import { XLSX_SHEET_NAME } from "@/lib/jobs/pdf-office-export";
 import { pageSheetName } from "@/lib/jobs/pdf-to-excel-options";
 import {
@@ -10,6 +10,8 @@ import {
 import { flowPageText, type PdfFlowText } from "../pdf-text/flow";
 import type { FlowWithTables } from "../pdf-text/ruled-flow";
 import {
+  mostFromRight,
+  rightToLeftBookView,
   SheetStyles,
   STYLES_CONTENT_TYPE_OVERRIDE,
   stylesRelationship,
@@ -37,7 +39,7 @@ import {
   rethrowIfAttemptAbort,
   type RunControl,
 } from "../attempt-abort";
-import { layoutGrid } from "./layout-grid";
+import { gridOf, layoutGrid, type Segment } from "./layout-grid";
 import {
   PageScanDecodeBudgetError,
   PageScanTimeoutError,
@@ -91,6 +93,18 @@ export type PdfTextExtractor = (
   bytes: Uint8Array,
   run?: RunControl,
 ) => Promise<ExtractedPdfText>;
+/** A page's text as PDF to Excel takes it. */
+export interface SheetTextPage extends ExtractedTextPage {
+  /**
+   * A page that is turned (`../pdf-text/reading-tables`): its lines, which
+   * `text` alone does not place.
+   */
+  turned?: { lines: readonly (readonly Segment[])[]; rightToLeft: boolean };
+}
+export type PdfSheetsExtractor = (
+  bytes: Uint8Array,
+  run?: RunControl,
+) => Promise<ExtractedPdfText & { pages: SheetTextPage[] }>;
 /** Reading-order paragraphs, for PDF to Word. See `../pdf-text/flow`. */
 export type PdfFlowExtractor = (
   bytes: Uint8Array,
@@ -99,6 +113,11 @@ export type PdfFlowExtractor = (
 export interface PdfOfficeExportDeps {
   /** The page's visual arrangement (`-layout`) — Excel and PowerPoint. */
   extract?: PdfTextExtractor;
+  /**
+   * The same for Excel, with the pages that read from the right turned
+   * (`../pdf-text/reading-tables`). Without it Excel takes `extract`.
+   */
+  extractSheets?: PdfSheetsExtractor;
   /**
    * Reading order (`-bbox-layout` flows and blocks) — Word. Separate because
    * `-layout` glues a two-column page's columns together line by line, and
@@ -236,22 +255,25 @@ export interface PdfToExcelRenderOptions {
  * page an empty sheet, so sheet N is always page N.
  */
 async function xlsx(
-  pages: ExtractedPdfText["pages"],
+  pages: readonly SheetTextPage[],
   options: PdfToExcelRenderOptions = {},
 ): Promise<Uint8Array> {
+  const read = pages.map((page) => ({
+    name: pageSheetName(page.pageNumber),
+    rows: page.turned ? gridOf(page.turned.lines, true) : layoutGrid(page.text),
+    rightToLeft: page.turned?.rightToLeft === true,
+  }));
   const parts = options.sheetPerPage
-    ? pages.map((page) => ({
-        name: pageSheetName(page.pageNumber),
-        rows: layoutGrid(page.text),
-      }))
+    ? read
     : [
         {
           name: XLSX_SHEET_NAME,
-          rows: pages.flatMap((page) => layoutGrid(page.text)),
+          rows: read.flatMap((page) => page.rows),
+          rightToLeft: mostFromRight(read),
         },
       ];
   const styles = new SheetStyles();
-  const sheets = parts.map((part) => worksheetXml(part.rows, styles));
+  const sheets = parts.map((part) => worksheetXml(part.rows, styles, part));
   const n = parts.length;
   const each = (f: (i: number) => string) =>
     Array.from({ length: n }, (_, i) => f(i + 1)).join("");
@@ -270,7 +292,7 @@ async function xlsx(
   );
   zip.file(
     "xl/workbook.xml",
-    `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${each((i) => `<sheet name="${xmlEscape(parts[i - 1]!.name)}" sheetId="${i}" r:id="rId${i}"/>`)}</sheets></workbook>`,
+    `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${rightToLeftBookView(parts)}<sheets>${each((i) => `<sheet name="${xmlEscape(parts[i - 1]!.name)}" sheetId="${i}" r:id="rId${i}"/>`)}</sheets></workbook>`,
   );
   sheets.forEach((sheet, i) =>
     zip.file(`xl/worksheets/sheet${i + 1}.xml`, sheet),
@@ -1022,7 +1044,7 @@ async function undeliverablePptx(
 
 async function renderExcel(
   input: Uint8Array,
-  extract: PdfTextExtractor,
+  extract: PdfSheetsExtractor,
   options: PdfToExcelRenderOptions,
 ): Promise<Rendered | null> {
   const extracted = await extract(input);
@@ -1176,10 +1198,13 @@ function boundToAttempt(
 ): PdfOfficeExportDeps {
   if (!signal) return deps;
   const run: RunControl = { signal };
-  const { extract, extractFlow, repairPdf } = deps;
+  const { extract, extractSheets, extractFlow, repairPdf } = deps;
   return {
     ...deps,
     ...(extract ? { extract: (bytes) => extract(bytes, run) } : {}),
+    ...(extractSheets
+      ? { extractSheets: (bytes) => extractSheets(bytes, run) }
+      : {}),
     ...(extractFlow ? { extractFlow: (bytes) => extractFlow(bytes, run) } : {}),
     ...(repairPdf
       ? {
@@ -1216,7 +1241,7 @@ export async function runPdfOfficeExport(
       tool === PDF_TO_WORD_TOOL
         ? await renderWord(input, extractFlow!, scanPages!, deps)
         : tool === PDF_TO_EXCEL_TOOL
-          ? await renderExcel(input, extract!, excel)
+          ? await renderExcel(input, deps.extractSheets ?? extract!, excel)
           : await renderPowerPoint(input, extract!, scanPages!, deps);
     if (!rendered) return NO_TEXT;
     if ("ok" in rendered) return rendered;

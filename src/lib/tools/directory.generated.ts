@@ -229,6 +229,13 @@ export const TOOL_DIRECTORY: readonly ToolEntry[] = [
     outputs: ["TIFF", "ZIP"],
   },
   {
+    slug: "pdf-to-svg",
+    name: "PDF to SVG",
+    processing: "server",
+    accept: ["PDF"],
+    outputs: ["SVG", "ZIP"],
+  },
+  {
     slug: "pdf-to-pdfa",
     name: "PDF to PDF/A",
     processing: "server",

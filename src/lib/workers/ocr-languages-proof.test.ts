@@ -316,7 +316,7 @@ const honestEngine = (code: string, words: string) =>
   code === "eng" ? "Kaliuepa koaue anuepa" : words;
 
 describe("runOcrLanguagesProof", () => {
-  it("passes the image as measured: every sidecar and layer in order, RTL DOCX known out of order", async () => {
+  it("passes the image as measured: every sidecar and layer in order, RTL DOCX only measured", async () => {
     const { deps, lines } = stubDeps({ ocrText: honestEngine });
     expect(await runOcrLanguagesProof(deps)).toBe(0);
     expect(lines.at(-1)).toBe("OCR LANGUAGES PROOF: PASS");
@@ -335,26 +335,30 @@ describe("runOcrLanguagesProof", () => {
           ),
           `${s.code} ${reader}`,
         ).toBe(true);
-      // Every offered-to-Word sample reached the DOCX; every withheld one
-      // was checked to still be out of order there.
-      const docx = s.rtl
-        ? (l: string) => l.includes("pdf-to-word is still out of order")
-        : (l: string) => l.includes("pdf-to-word (ocr) DOCX");
+      // Every offered-to-Word sample reached the DOCX; what became of every
+      // withheld one there is printed.
       expect(
-        lines.some((l) => l.startsWith(`PASS ${s.code}`) && docx(l)),
+        lines.some((l) =>
+          s.rtl
+            ? l.startsWith(`MEASURED ${s.code}`) && l.includes("not in order")
+            : l.startsWith(`PASS ${s.code}`) &&
+              l.includes("pdf-to-word (ocr) DOCX"),
+        ),
         s.code,
       ).toBe(true);
     }
   });
 
-  it("FAILS once a right-to-left DOCX reads in order, so the withholding is revisited", async () => {
+  // Until 2026-12-27 this proof FAILED on such a DOCX, so that the withholding
+  // was revisited. PDF to Word reads these scripts in order since that day.
+  it("says so where a right-to-left DOCX reads in order, and passes", async () => {
     const { deps, lines } = stubDeps({
       ocrText: honestEngine,
       rtlDocxInOrder: true,
     });
-    expect(await runOcrLanguagesProof(deps)).toBe(1);
+    expect(await runOcrLanguagesProof(deps)).toBe(0);
     expect(
-      lines.filter((l) => l.startsWith("FAIL") && /now reads in order/.test(l)),
+      lines.filter((l) => l.startsWith("MEASURED") && /: reads in/.test(l)),
     ).toHaveLength(RTL_TEXTS.size);
   });
 

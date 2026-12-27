@@ -230,6 +230,21 @@ describe("the combobox contract", () => {
     );
   });
 
+  it("asked for an SVG, offers PDF to SVG and does not say no tool opens one", () => {
+    open();
+    for (const query of ["pdf to svg", "svg"]) {
+      type(query);
+      expect(screen.queryByRole("note"), query).toBeNull();
+      expect(screen.getAllByRole("option")[0], query).toHaveTextContent(
+        /PDF to SVG/,
+      );
+    }
+    type("svg to pdf");
+    expect(screen.getByRole("note").textContent).toMatch(
+      /^No tool here opens SVG/,
+    );
+  });
+
   it("Escape closes and returns focus to the trigger", () => {
     const { closed, trigger } = open();
     key("Escape");

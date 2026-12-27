@@ -85,6 +85,7 @@ import type { EpubRenderDeps } from "../epub/engine";
 import type { OfficeConversionDeps } from "../office-conversion/engine";
 import type { PdfOfficeExportDeps } from "../pdf-office-export/engine";
 import type { TableExtractDeps } from "../table-extract/engine";
+import type { PdfToSvgDeps } from "../pdf-to-svg/engine";
 import {
   isolatedCompressionDeps,
   isolatedEpubRenderDeps,
@@ -93,6 +94,7 @@ import {
   isolatedPdfArchiveDeps,
   isolatedPdfOfficeExportDeps,
   isolatedSignatureRequestDeps,
+  isolatedPdfToSvgDeps,
   isolatedTableExtractDeps,
   isolatedTranslateDeps,
 } from "../isolate/deps";
@@ -365,6 +367,8 @@ export interface WorkerRuntimeDeps {
   pdfOfficeExport?: PdfOfficeExportDeps;
   /** Table extraction deps; defaults to the engine in a child process. */
   tableExtract?: TableExtractDeps;
+  /** PDF to SVG deps; defaults to mutool, read in a child process. */
+  pdfToSvg?: PdfToSvgDeps;
   /** Request-signatures deps; defaults to the pdf-lib field preparer. */
   requestSignatures?: SignatureRequestDeps;
   /**
@@ -482,6 +486,7 @@ export function resolveProcessorDeps(
   const pdfOfficeExport =
     deps.pdfOfficeExport ?? isolatedPdfOfficeExportDeps(env);
   const tableExtract = deps.tableExtract ?? isolatedTableExtractDeps(env);
+  const pdfToSvg = deps.pdfToSvg ?? isolatedPdfToSvgDeps(env);
   const requestSignatures =
     deps.requestSignatures ?? isolatedSignatureRequestDeps(env);
   // Summarize auto-resolves its AI provider from the env (absent unless an operator
@@ -513,6 +518,7 @@ export function resolveProcessorDeps(
     officeConversion: officeConversionDeps,
     pdfOfficeExport,
     tableExtract,
+    pdfToSvg,
     requestSignatures,
     summarize,
     translate,

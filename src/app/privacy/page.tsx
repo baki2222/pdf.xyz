@@ -273,13 +273,13 @@ export default function PrivacyPage() {
           the tools that add or remove a PDF password, or type a restricted
           PDF&apos;s owner password into OCR PDF, or type a locked PDF&apos;s
           password into PDF to Word, PDF to Excel, PDF to PowerPoint, Extract
-          Tables or Bank Statement to Excel, the password you type is part of
-          the instructions sent to our server. {PASSWORD_QUEUE_LIFETIME} While
-          the job runs, our server hands the password to the encryption tool
-          through a temporary file in the job&apos;s own folder, which is erased
-          when the job ends. It is never written to a log, an error message or a
-          result. Still: if a password is one you use elsewhere, change it, or
-          use it only for the document.
+          Tables, Bank Statement to Excel or PDF to SVG, the password you type
+          is part of the instructions sent to our server.{" "}
+          {PASSWORD_QUEUE_LIFETIME} While the job runs, our server hands the
+          password to the encryption tool through a temporary file in the
+          job&apos;s own folder, which is erased when the job ends. It is never
+          written to a log, an error message or a result. Still: if a password
+          is one you use elsewhere, change it, or use it only for the document.
         </p>
         <p>
           <strong className={strong}>What some tools ask you for.</strong>{" "}

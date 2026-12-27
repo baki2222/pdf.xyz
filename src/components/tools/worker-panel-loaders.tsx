@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The 13 worker panels as `next/dynamic` loaders, one chunk each — what the
+ * The 14 worker panels as `next/dynamic` loaders, one chunk each — what the
  * registry (`./worker-panels.tsx`) binds as each route's `Panel`.
  *
  * WHY A SEPARATE CLIENT MODULE, and not `dynamic()` calls in the registry:
@@ -49,6 +49,9 @@ export const PdfOfficeExportWorkerPanel = dynamic(
 );
 export const TableExtractWorkerPanel = dynamic(
   () => import("./table-extract-worker-panel"),
+);
+export const PdfToSvgWorkerPanel = dynamic(
+  () => import("./pdf-to-svg-worker-panel"),
 );
 export const RequestSignaturesWorkerPanel = dynamic(
   () => import("./request-signatures-worker-panel"),

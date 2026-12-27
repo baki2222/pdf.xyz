@@ -192,6 +192,9 @@ function capabilitiesOf(value: unknown): HeartbeatCapabilities {
     docxParagraphLayout: boolOf(src.docxParagraphLayout),
     docxReadingOrder: boolOf(src.docxReadingOrder),
     docxDrawnTables: boolOf(src.docxDrawnTables),
+    docxRightToLeft: boolOf(src.docxRightToLeft),
+    excelRightToLeft: boolOf(src.excelRightToLeft),
+    tablesRightToLeft: boolOf(src.tablesRightToLeft),
     isolatedReading: boolOf(src.isolatedReading),
     isolatedEditing: boolOf(src.isolatedEditing),
     lettersKept: boolOf(src.lettersKept),
@@ -211,6 +214,7 @@ function capabilitiesOf(value: unknown): HeartbeatCapabilities {
     protectLowPrint: boolOf(src.protectLowPrint),
     htmlPrintWait: boolOf(src.htmlPrintWait),
     bankStatement: boolOf(src.bankStatement),
+    pdfToSvg: boolOf(src.pdfToSvg),
   };
 }
 
@@ -328,6 +332,9 @@ export function serializeHeartbeat(hb: WorkerHeartbeat): string {
       docxParagraphLayout: hb.capabilities.docxParagraphLayout,
       docxReadingOrder: hb.capabilities.docxReadingOrder,
       docxDrawnTables: hb.capabilities.docxDrawnTables,
+      docxRightToLeft: hb.capabilities.docxRightToLeft,
+      excelRightToLeft: hb.capabilities.excelRightToLeft,
+      tablesRightToLeft: hb.capabilities.tablesRightToLeft,
       isolatedReading: hb.capabilities.isolatedReading,
       isolatedEditing: hb.capabilities.isolatedEditing,
       lettersKept: hb.capabilities.lettersKept,
@@ -347,6 +354,7 @@ export function serializeHeartbeat(hb: WorkerHeartbeat): string {
       protectLowPrint: hb.capabilities.protectLowPrint,
       htmlPrintWait: hb.capabilities.htmlPrintWait,
       bankStatement: hb.capabilities.bankStatement,
+      pdfToSvg: hb.capabilities.pdfToSvg,
     },
     ...(hb.pending?.length ? { pending: hb.pending } : {}),
     ...(hb.failed?.length ? { failed: hb.failed } : {}),

@@ -477,3 +477,13 @@ describe("layoutGrid", () => {
     });
   });
 });
+
+describe("runs of two lines that touch", () => {
+  it("are one column: no white space runs down between them", () => {
+    // "abc" ends where "vwxyz" starts.
+    expect(layoutGrid("abc       defg\n   vwxyz  hijk")).toEqual([
+      ["abc", "defg"],
+      ["vwxyz", "hijk"],
+    ]);
+  });
+});

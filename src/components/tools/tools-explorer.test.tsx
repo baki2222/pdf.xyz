@@ -477,11 +477,24 @@ describe("ToolsExplorer: the unsupported-format answer, as rendered", () => {
   /** Words that defer a capability to an unstated future. */
   const DEFERRAL = /\b(?:yet|soon|coming|planned|eventually)\b/i;
 
+  /** The formats a tool here makes, by its name: "PDF to SVG" (2026-12-27). */
+  const MADE = UNSUPPORTED_FORMATS.filter((format) =>
+    tools.some((t) => t.name.endsWith(` to ${format}`)),
+  );
+  /**
+   * How a visitor who HAS such a file asks. Its name alone asks for one where a
+   * tool makes it; until PDF to SVG the name was enough for every format.
+   */
+  const question = (format: string) =>
+    (MADE as readonly string[]).includes(format)
+      ? `${format.toLowerCase()} to pdf`
+      : format.toLowerCase();
+
   async function renderedAnswer(format: string): Promise<HTMLElement | null> {
     window.history.replaceState(
       null,
       "",
-      `/tools?q=${encodeURIComponent(format.toLowerCase())}`,
+      `/tools?q=${encodeURIComponent(question(format))}`,
     );
     const view = render(<ToolsExplorer loadEngine={engineNow} />);
     await settle();
@@ -527,6 +540,26 @@ describe("ToolsExplorer: the unsupported-format answer, as rendered", () => {
     expect(texts.filter((text) => DEFERRAL.test(text))).toEqual([]);
     // Positive control: the spec's own wording would have been caught.
     expect(DEFERRAL.test("No tool here takes HEIC files yet.")).toBe(true);
+  });
+
+  it("a format a tool makes leads with that tool, not with a refusal", async () => {
+    expect(MADE).toEqual(["SVG"]);
+    for (const format of MADE) {
+      const maker = tools.find((t) => t.name.endsWith(` to ${format}`))!;
+      for (const query of [format.toLowerCase(), `pdf to ${format}`]) {
+        window.history.replaceState(
+          null,
+          "",
+          `/tools?q=${encodeURIComponent(query)}`,
+        );
+        const view = render(<ToolsExplorer loadEngine={engineNow} />);
+        await settle();
+        expect(screen.queryByText(/No tool here opens/), query).toBeNull();
+        const first = view.container.querySelector('a[href^="/tools/"]');
+        expect(first, query).toHaveAttribute("href", `/tools/${maker.slug}`);
+        view.unmount();
+      }
+    }
   });
 
   it("the HEIC answer reads, word for word, as the reader sees it", async () => {
