@@ -6219,7 +6219,7 @@ export const guides: Guide[] = [
         id: "what-is-left-out",
         heading: "What is left out",
         body: [
-          "Images are dropped. Bold and italic are read from the font the PDF names, so bold made by thickening a regular font's outline, underlining and colour are not kept.",
+          "Images are dropped. Bold and italic are read from the font, and a bold that Chrome made itself from the shape of its letters. Bold made by drawing a line round a regular font's letters, italics made by slanting a regular font, underlining and colour are not kept.",
           `A table becomes a Markdown table when its cells line up in columns, found by the same detector ${nameOf("extract-tables")} uses. A table it does not find, or one that shares its rows with other text, comes through as lines of words. For the tables as CSV files and an Excel workbook, ${nameOf("extract-tables")} runs on our secure server rather than in your browser. For the text with its line breaks as they are and no Markdown added, ${nameOf("pdf-to-text")} reads the same text, also in your browser.`,
         ],
       },
@@ -6267,7 +6267,7 @@ export const guides: Guide[] = [
       },
     ],
     published: "2026-10-31",
-    updated: "2026-12-23",
+    updated: "2026-12-27",
   },
   {
     slug: "how-to-add-a-header-and-footer-to-a-pdf",
