@@ -110,8 +110,14 @@ interface TwoFiles {
   look: (page: number) => Promise<Look>;
 }
 
-/** The two files side by side, or null when there is no reason to look. */
-async function twoFiles(check: PictureCheck): Promise<TwoFiles | null> {
+/**
+ * The two files side by side, or null when there is no reason to look.
+ * `pages`: the only ones that will be asked about.
+ */
+async function twoFiles(
+  check: PictureCheck,
+  pages: readonly number[] = [],
+): Promise<TwoFiles | null> {
   const { original, copy, said, compareSizes, signal } = check;
   const exec = check.exec ?? popplerExec;
   const trouble = PICTURE_TROUBLE.test(said);
@@ -145,7 +151,15 @@ async function twoFiles(check: PictureCheck): Promise<TwoFiles | null> {
     }
   };
   const list = async (file: string) => {
-    const bytes = await read("pdfimages", ["-list", file], MAX_LIST_BYTES);
+    const range =
+      pages.length > 0
+        ? ["-f", String(Math.min(...pages)), "-l", String(Math.max(...pages))]
+        : [];
+    const bytes = await read(
+      "pdfimages",
+      ["-list", ...range, file],
+      MAX_LIST_BYTES,
+    );
     return bytes && picturesByPage(Buffer.from(bytes).toString("latin1"));
   };
   const draw = async (file: string, page: number) => {
@@ -239,7 +253,7 @@ export async function pagesWithoutTheirPictures(
 ): Promise<PagesWithoutPictures> {
   const lost: number[] = [];
   const unsure: number[] = [];
-  const files = await twoFiles(check);
+  const files = await twoFiles(check, pages);
   if (files) {
     const { trouble, before, after, fewer, look } = files;
     const listed = (page: number) => before?.get(page)?.length ?? 0;

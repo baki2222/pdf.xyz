@@ -41,7 +41,11 @@ import {
   picturesByPage,
   type PopplerExec,
 } from "./after-ghostscript";
-import { repairHere, withReadablePictures } from "./before-ghostscript";
+import {
+  mayHavePictures,
+  repairHere,
+  withReadablePictures,
+} from "./before-ghostscript";
 import { DRAW_DPI, LOST_PIXELS, lostPixels, readPgm } from "./lost-picture";
 import { PictureLostError } from "./lost-error";
 import {
@@ -563,6 +567,28 @@ describe("all the pages without their picture", () => {
     });
   });
 
+  it("lists the pictures from the first chosen page to the last, and of no other", async () => {
+    const { exec } = files(190, { gone: [190], white: [190] });
+    const lists: string[][] = [];
+    const answer = await pagesWithoutTheirPictures(
+      {
+        ...check,
+        exec: async (command, args, options) => {
+          if (command === "pdfimages") lists.push([...args]);
+          return exec(command, args, options);
+        },
+      },
+      [185, 190, 180],
+    );
+    expect(answer).toEqual({ lost: [190], unsure: [] });
+    expect(lists).toEqual(
+      ["input.pdf", "output.pdf"].map((file) => [
+        ...["-list", "-f", "180", "-l", "190"],
+        file,
+      ]),
+    );
+  });
+
   it(`draws no more than ${MAX_PAGES_DRAWN} pages, and names the rest`, async () => {
     const pages = Array.from({ length: MAX_PAGES_DRAWN + 3 }, (_, i) => i + 1);
     const { exec, drawn } = files(pages.length, {});
@@ -941,6 +967,17 @@ describe("before Ghostscript", () => {
       );
       expect(seen[0], tool).toBe("upload.pdf");
     }
+  });
+
+  it("a file that only lists the kinds of picture there are has none", () => {
+    const has = (text: string) => mayHavePictures(Buffer.from(text));
+    const kinds =
+      "/ProcSet [/PDF /Text /ImageB /ImageC /ImageI] /ImageMask true";
+    expect(has(kinds)).toBe(false);
+    for (const end of ["", " ", "\n", "/Width 9", ">>"])
+      expect(has(`${kinds} /Subtype /Image${end}`)).toBe(true);
+    for (const name of ["flate-ok", "jpx-rgb", "jpx-cmyk", "pred"])
+      expect(mayHavePictures(pdf(name)), name).toBe(true);
   });
 
   it("every other file reaches it byte for byte, and is not even read", async () => {
