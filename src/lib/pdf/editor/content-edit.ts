@@ -9,6 +9,7 @@ import type {
 } from "pdf-lib";
 import { PdfEngineError } from "../engine";
 import type { PdfLibModule } from "../pdf-lib";
+import { nameOf } from "../pdf-names";
 import type { embedDrawingFont } from "../unicode-font";
 import type { ParagraphPlan, ParagraphRequest } from "./paragraph-export";
 import {
@@ -1123,7 +1124,7 @@ export async function applyContentEdits(
       if (renamed.has(use.opIndex)) old.add(use.name);
       else used.add(use.name);
     }
-    for (const name of old) if (!used.has(name)) xo.delete(PDFName.of(name));
+    for (const name of old) if (!used.has(name)) xo.delete(nameOf(lib, name));
   };
   for (const [s, e] of edits) dropStaleNames(s, e.renames);
 

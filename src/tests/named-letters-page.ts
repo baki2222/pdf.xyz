@@ -52,7 +52,9 @@ export async function pageOf(
   };
   const named = context.obj({});
   named.set(PDFName.of("ActualText"), PDFHexString.fromText("ল্য"));
-  const Properties = { P: context.register(named) };
+  const said = context.register(named);
+  // The second one is called "P#dd", four letters.
+  const Properties = { P: said, "P#23dd": said };
   const XObject = form
     ? {
         X: context.register(

@@ -41,6 +41,7 @@ import type {
   PDFArray as PDFArrayT,
   PDFDict as PdfDict,
   PDFDocument,
+  PDFName as PdfName,
   PDFObject,
   PDFRawStream as PDFRawStreamT,
 } from "pdf-lib";
@@ -312,8 +313,7 @@ function scrubOffPage(
   if (found.length === 0) return;
   const looks = found.map((f) => f.plain);
   const xmlLooks = found.map((f) => f.xml);
-  const scrubEntry = (dict: PdfDict, key: string) => {
-    const name = PDFName.of(key);
+  const scrubEntry = (dict: PdfDict, name: PdfName) => {
     const value = stringText(lib, dict.lookup(name));
     if (value !== null && anyMatch(value, looks)) {
       dict.set(
@@ -327,7 +327,7 @@ function scrubOffPage(
   const info = ctx.lookup(ctx.trailerInfo.Info);
   if (info instanceof PDFDict) {
     for (const [key] of info.entries()) {
-      if (!NOT_TEXT.has(key.decodeText())) scrubEntry(info, key.decodeText());
+      if (!NOT_TEXT.has(key.decodeText())) scrubEntry(info, key);
     }
   }
 
@@ -358,7 +358,7 @@ function scrubOffPage(
       item = item.lookup(PDFName.of("Next"))
     ) {
       seen.add(item);
-      scrubEntry(item, "Title");
+      scrubEntry(item, PDFName.of("Title"));
       walk(item.lookup(PDFName.of("First")));
     }
   };

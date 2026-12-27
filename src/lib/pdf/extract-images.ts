@@ -64,6 +64,7 @@ import type {
   PdfjsAssets,
   StoredPicture,
 } from "./extract-images-decode";
+import { nameText } from "./pdf-names";
 import { MAX_DECODED_PIXELS } from "./pixel-ceiling";
 
 /** Image container we can emit — an original JPEG or a losslessly-wrapped PNG. */
@@ -1319,7 +1320,7 @@ function findInlineImages(data: Uint8Array): InlineImage[] {
       // /Name — its own token, so `/BI` or `/ID` is never an operator.
       const start = i++;
       while (i < n && !isWhite(data[i]) && !isDelim(data[i])) i++;
-      return latin1(data, start, i);
+      return nameText(latin1(data, start, i));
     }
     if (isDelim(c)) {
       i++;
