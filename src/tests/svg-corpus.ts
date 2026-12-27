@@ -344,10 +344,11 @@ SVG_CORPUS.push(
     pt: [225, 150],
   },
   {
-    // Taken from another gradient, turned, on a line, on letters, in a copy.
+    // Taken from another gradient, turned, on a line, on letters, in a copy of a
+    // shape that is not shown.
     name: "repeating-gradients",
     svg: again(
-      '<defs><linearGradient id="b" spreadMethod="reflect" gradientTransform="rotate(30)"><stop offset="10%" stop-color="#05f"/><stop offset="80%" stop-color="#fa0"/></linearGradient><linearGradient id="g" xlink:href="#b" gradientUnits="userSpaceOnUse" x1="10%" x2="25%"/><radialGradient id="r" xlink:href="#b" r=".15" fx=".45" gradientTransform="scale(1 .6)"/><linearGradient id="t" x2=".2" spreadMethod="repeat"><stop stop-color="red"/><stop offset="1" stop-color="green" stop-opacity=".5"/></linearGradient></defs><rect width="150" height="200" fill="url(#g)"/><ellipse cx="225" cy="100" rx="70" ry="90" fill="url(#r)" stroke="url(#b)" stroke-width="9"/><symbol id="s"><rect width="40" height="40" fill="url(#g)"/></symbol><use href="#s" x="130" y="10"/><text x="20" y="190" font-size="40" fill="url(#t)" stroke="#fff" stroke-width=".5">Striped</text>',
+      '<defs><linearGradient id="b" spreadMethod="reflect" y2="60%" gradientTransform="rotate(30)"><stop offset="10%" stop-color="#05f"/><stop offset="80%" stop-color="#fa0"/></linearGradient><linearGradient id="g" xlink:href="#b" gradientUnits="userSpaceOnUse" x1="10%" x2="25%"/><radialGradient id="r" xlink:href="#b" r=".15" fx=".45" gradientTransform="scale(1 .6)"/><linearGradient id="t" x2=".2" spreadMethod="repeat"><stop stop-color="red"/><stop offset="1" stop-color="green" stop-opacity=".5"/></linearGradient><linearGradient id="u" gradientUnits="userSpaceOnUse" x1="0" x2="12" spreadMethod="repeat"><stop stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient><linearGradient id="v" xlink:href="#u"/></defs><rect width="150" height="200" fill="url(#g)"/><path d="M60 60V130" stroke="url(#u)" stroke-width="80"/><ellipse cx="225" cy="100" rx="70" ry="90" fill="url(#r)" stroke="url(#b)" stroke-width="9"/><g display="none"><rect id="s" width="60" height="40" fill="url(#v)"/></g><use href="#s" x="130" y="10"/><text x="20" y="190" font-size="40" fill="url(#t)" stroke="#fff" stroke-width=".5">Striped</text>',
     ),
     pt: [225, 150],
     words: ["Striped"],
