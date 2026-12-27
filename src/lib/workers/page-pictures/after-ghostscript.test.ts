@@ -35,6 +35,7 @@ import { createPdfArchiveProcessor } from "../processor/pdf-archive";
 import {
   MAX_DRAWING_SIDE,
   MAX_PAGES_DRAWN,
+  pagesWithoutTheirPictures,
   pageWithoutItsPicture,
   PICTURES_MAX_MS,
   picturesByPage,
@@ -452,6 +453,136 @@ describe("when it looks", () => {
     });
     expect(answer).toBe(290);
     expect(drawn).toEqual(["290", "290"]);
+  });
+});
+
+describe("all the pages without their picture", () => {
+  const row = (page: number) =>
+    `   ${page}     0 image     640   480  rgb     3   8  jpeg   no`;
+  /** Pages with one picture each. `gone`: not in the copy's list; `white`: not drawn there. */
+  function files(
+    count: number,
+    { gone = [], white = [] }: { gone?: number[]; white?: number[] },
+  ) {
+    const drawn: number[] = [];
+    const all = Array.from({ length: count }, (_, i) => i + 1);
+    const exec: PopplerExec = async (command, args) => {
+      const copy = args.at(-1) === "output.pdf";
+      if (command === "pdfimages")
+        return {
+          stdout: Buffer.from(
+            all
+              .filter((n) => !copy || !gone.includes(n))
+              .map(row)
+              .join("\n"),
+          ),
+        };
+      const page = Number(args[args.indexOf("-f") + 1]);
+      if (!copy) drawn.push(page);
+      return {
+        stdout: drawing(
+          recordings.pred![copy && white.includes(page) ? "pdfa" : "before"],
+        ),
+      };
+    };
+    return { drawn, exec };
+  }
+  const check = {
+    original: "input.pdf",
+    copy: "output.pdf",
+    said: "",
+    compareSizes: true,
+    timeoutMs: 60_000,
+  };
+  const said = "recoverable image error";
+
+  it.each(CASES.filter((c) => c.kind === "pdfa"))(
+    "$name: lost is $lost, from the words and from the lists",
+    async ({ name, kind, lost }) => {
+      const { exec } = poppler(name, kind);
+      for (const words of ["", recordings[name]![kind].said])
+        expect(
+          await pagesWithoutTheirPictures({ ...check, said: words, exec }, [1]),
+        ).toEqual({ lost: lost ? [1] : [], unsure: [] });
+    },
+  );
+
+  it("finds each of them, among the chosen pages only, and draws no other", async () => {
+    const { exec, drawn } = files(9, { gone: [2, 5, 8], white: [2, 5, 8] });
+    expect(
+      await pagesWithoutTheirPictures({ ...check, exec }, [8, 1, 2, 3]),
+    ).toEqual({ lost: [2, 8], unsure: [] });
+    expect(drawn).toEqual([2, 8]);
+  });
+
+  it("after words about a picture looks at every chosen page, the likely ones first", async () => {
+    const { exec, drawn } = files(4, { gone: [3], white: [3, 5] });
+    expect(
+      await pagesWithoutTheirPictures(
+        { ...check, said, exec },
+        [5, 1, 2, 3, 4],
+      ),
+    ).toEqual({ lost: [3, 5], unsure: [] });
+    expect(drawn).toEqual([3, 1, 2, 4, 5]);
+  });
+
+  it("is unsure of a picture that Ghostscript gave up and poppler does not draw", async () => {
+    const { exec } = files(3, { gone: [2] });
+    expect(
+      await pagesWithoutTheirPictures({ ...check, said, exec }, [1, 2, 3]),
+    ).toEqual({ lost: [], unsure: [2] });
+    // Control: with no word of trouble, a picture fewer on a page that looks
+    // the same is no news.
+    expect(
+      await pagesWithoutTheirPictures({ ...check, exec }, [1, 2, 3]),
+    ).toEqual({ lost: [], unsure: [] });
+  });
+
+  it("is unsure of the pages it could not look at", async () => {
+    const { exec } = files(3, { gone: [2], white: [2] });
+    const without =
+      (tool: string, file: string): PopplerExec =>
+      async (command, args, options) => {
+        if (command === tool && args.at(-1) === file) throw new Error("no");
+        return exec(command, args, options);
+      };
+    const answer = (how: { exec?: PopplerExec; timeoutMs?: number }) =>
+      pagesWithoutTheirPictures({ ...check, exec, ...how }, [1, 2, 3]);
+    const none = { lost: [], unsure: [1, 2, 3] };
+    expect(await answer({ exec: noPoppler })).toEqual(none);
+    expect(await answer({ timeoutMs: 0 })).toEqual(none);
+    for (const file of ["input.pdf", "output.pdf"])
+      expect(await answer({ exec: without("pdftoppm", file) })).toEqual({
+        lost: [],
+        unsure: [2],
+      });
+    // A list that did not come says nothing; the pages still do.
+    expect(await answer({ exec: without("pdfimages", "input.pdf") })).toEqual({
+      lost: [2],
+      unsure: [],
+    });
+  });
+
+  it(`draws no more than ${MAX_PAGES_DRAWN} pages, and names the rest`, async () => {
+    const pages = Array.from({ length: MAX_PAGES_DRAWN + 3 }, (_, i) => i + 1);
+    const { exec, drawn } = files(pages.length, {});
+    const { lost, unsure } = await pagesWithoutTheirPictures(
+      { ...check, said, exec },
+      pages,
+    );
+    expect(drawn).toHaveLength(MAX_PAGES_DRAWN);
+    expect([lost, unsure]).toEqual([[], pages.slice(MAX_PAGES_DRAWN)]);
+  });
+
+  it("asks nothing when nothing was said and no sizes are kept", async () => {
+    const answer = (compareSizes: boolean) =>
+      pagesWithoutTheirPictures(
+        { ...check, compareSizes, exec: noPoppler },
+        [1, 2],
+      );
+    expect(await answer(false)).toEqual({ lost: [], unsure: [] });
+    // Control.
+    expect((await answer(true)).unsure).toEqual([1, 2]);
   });
 });
 
