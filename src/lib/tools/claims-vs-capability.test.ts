@@ -4693,9 +4693,10 @@ describe("PDF to Word: tables with drawn borders", () => {
     "Link targets stay behind, and so do shading and drawings made of lines and shapes that are no part of such a table.",
     "Its lines come through as single lines, dashed and double ones too, and a cell with more than one colour behind it gets none.",
     "One that goes on over a page comes through as one table per page.",
+    "Two that stand side by side come one under the other.",
     "Pictures in its cells follow the table, and a table inside a cell comes through as text in that cell.",
-    "In a document that would otherwise be too large to deliver, its lines become thin and grey first, and then it comes through as lines of text.",
-    "The rules below are for the other tables, which are found by where their words stand: those with lines in one direction only or none, those of one row or one column, a grid with hardly anything written in it, and a table on a scan, whose lines are part of the picture.",
+    "In a document that would otherwise be too large to deliver, its lines become thin and grey first, and then it is treated like the other tables below.",
+    "The rules below are for the other tables, which are found by where their words stand: those with lines in one direction only or none, those whose lines are too pale to see on white paper, those of one row or one column, a grid with hardly anything written in it or with bars or drawings across its cells, and a table on a scan, whose lines are part of the picture.",
     "The table gets thin grey borders and no shading.",
     "A table whose cells have drawn borders on all sides comes through as a Word table with its lines and cell colours; other drawn lines, other shading and columns side by side are not recreated.",
   ];
@@ -4804,6 +4805,8 @@ describe("PDF to Word: tables with drawn borders", () => {
       ["one row", `${strokedGrid(XS, [630, 660])}\n${CELLS}`],
       ["one column", `${strokedGrid([100, 300], YS)}\n${CELLS}`],
       ["one word in it", `${strokedGrid(XS, YS)}\n${words(206, 610, "x")}`],
+      ["lines nobody sees", `.98 G\n${grid}`],
+      ["a bar over two cells", `.5 g 150 634 90 6 re f 0 g\n${grid}`],
     ] as const)
       expect(tablesIn(await blocksOf(await page(content))), name).toEqual([]);
 
@@ -4815,6 +4818,20 @@ describe("PDF to Word: tables with drawn borders", () => {
     );
     two.addPage(again!);
     expect(tablesIn(await blocksOf(await two.save()))).toHaveLength(2);
+
+    // Side by side: one under the other, the left one first.
+    const beside = [
+      strokedGrid([340, 440, 540], YS),
+      words(346, 640, "Anchor"),
+      words(446, 640, "Rope"),
+      words(346, 610, "Sail"),
+      words(446, 610, "Oar"),
+    ].join("\n");
+    const pair = tablesIn(await blocksOf(await page(`${grid}\n${beside}`)));
+    expect(pair.map((t) => text(t.rows[0]!.cells[0]!.blocks))).toEqual([
+      "Harbour",
+      "Anchor",
+    ]);
 
     // Double and dashed lines are single ones.
     const doubled = strokedGrid([100, 101.5, 200, 201.5, 300, 301.5], YS);

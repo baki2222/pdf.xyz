@@ -292,6 +292,65 @@ describe("PDF to Word, a table the page draws", () => {
     for (const row of table!.rows) expect(row.height).toBeLessThanOrEqual(240);
   });
 
+  it("writes a cell's own lines, turned words and thin borders as they are", async () => {
+    const full = "and the ferry leaves the harbour at day";
+    const edge = (y: number) => `100 ${y} m 400 ${y} l S`;
+    const { xml, tables } = await word({
+      content: [
+        "0.05 w",
+        ...[690, 600, 560].map((y) => edge(y)),
+        ...[100, 290, 400].map((x) => `${x} 560 m ${x} 690 l S`),
+        ...[0, 1, 2, 3].map((k) => words(106, 670 - 14 * k, full)),
+        words(106, 590, "Anna"),
+        words(296, 590, "x"),
+        "BT /F 10 Tf 0 1 -1 0 370 610 Tm (Fire safety) Tj ET",
+      ].join("\n"),
+    });
+    expect(tables).toHaveLength(1);
+    const paragraph =
+      /<w:pPr><w:spacing [^>]*w:line="(\d+)"[^>]*\/><w:jc w:val="both"\/>/;
+    expect(Number(paragraph.exec(xml)?.[1])).toBeGreaterThan(280);
+    expect(xml).toContain('<w:textDirection w:val="btLr"/>');
+    // The thinnest line Word has is a quarter of a point.
+    expect(tables[0]!.borders!.top!.sz).toBe(2);
+  });
+
+  it("gives empty cells letters that fit their rows", async () => {
+    const { xml } = await word({
+      content: `${strokedGrid(XS, [600, 609, 618, 660])}\n${words(106, 640, "Name", 8)}\n${words(206, 640, "Town", 8)}\n${words(306, 640, "Age", 8)}`,
+    });
+    const sizes = [
+      ...xml.matchAll(
+        /<w:rPr><w:sz w:val="(\d+)"\/><w:szCs[^>]*\/><\/w:rPr><\/w:pPr>/g,
+      ),
+    ];
+    expect(sizes).toHaveLength(6);
+    for (const [, size] of sizes) expect(Number(size)).toBeLessThanOrEqual(12);
+  });
+
+  it("begins on the page where it is drawn, not where its words do", async () => {
+    // White rows over and under the words, as an empty form has them.
+    const { xml } = await word({
+      content: `${strokedGrid(XS, [12, 200, 400, 600, 780])}\n${words(106, 500, "Name")}\n${words(206, 500, "Town")}\n${words(306, 500, "Age")}\n${words(106, 300, "x")}`,
+    });
+    const margin = (side: string) =>
+      Number(new RegExp(`<w:pgMar [^>]*w:${side}="(\\d+)"`).exec(xml)![1]) / 20;
+    expect(margin("top")).toBeLessThanOrEqual(18);
+    expect(margin("bottom")).toBeLessThanOrEqual(18);
+  });
+
+  it("is made lower with a page larger than Word has", async () => {
+    const { tables } = await word({
+      mediaBox: [0, 0, 1200, 3168],
+      content: `${strokedGrid([200, 500, 800], [1000, 1400, 1800])}\n${words(220, 1700, "Name", 30)}\n${words(520, 1300, "Town", 30)}`,
+    });
+    // Word's highest page is 1,584 points: half as high as this one.
+    for (const { height } of tables[0]!.rows) {
+      expect(height!).toBeLessThanOrEqual(200 * 20);
+      expect(height!).toBeGreaterThan(150 * 20);
+    }
+  });
+
   it("takes the place it has on the page, its merged cells too", async () => {
     // Four lines in the cell over the two lower rows: 48 points in 60.
     const merged = [58, 46, 34, 22].map((y, k) =>

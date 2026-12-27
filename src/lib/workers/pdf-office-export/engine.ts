@@ -637,7 +637,7 @@ interface WrittenWord {
  * typefaces of the whole document with it.
  */
 async function wordWithDrawnTables(
-  { readTables, ...words }: PdfFlowText & Pick<FlowWithTables, "readTables">,
+  { readTables }: Pick<Partial<FlowWithTables>, "readTables">,
   scan: PdfPageScan,
   write: DocxWriter,
   maxOutput: number | undefined,

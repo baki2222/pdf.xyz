@@ -229,6 +229,15 @@ describe("a drawn table's rows and cells", () => {
   });
 });
 
+it("a table keeps a point of white beside text that touches its lines", () => {
+  const { cellMargin } = drawnTableLayout(
+    gridOf([0, 100, 200], [0, 30, 60]),
+    [set(row([0, text(0, 4, "a")])), row()],
+    WIDE,
+  );
+  expect(cellMargin).toBe(20);
+});
+
 describe("a row is no higher than it is drawn", () => {
   const ONE = gridOf([0, 100, 200], [0, 12, 40]);
 
@@ -243,6 +252,19 @@ describe("a row is no higher than it is drawn", () => {
     expect(height).toBeCloseTo(40, 6);
     expect(drawn.marginTop).toBeLessThanOrEqual(1);
     expect(drawn.cells[0]![0]!.paragraphs).toBeUndefined();
+  });
+
+  it("by the cell with the most text, whatever row it is in", () => {
+    // The first row's text stands 4 points down, the second's fills its row.
+    const { height } = drawnTableLayout(
+      gridOf([0, 100, 200], [0, 30, 42]),
+      [
+        set(row([0, text(6, 8, "a")], [1, text(106, 8, "a")]), 9),
+        set(row([0, text(6, 34, "b")], [1, text(106, 34, "b")]), 9),
+      ],
+      WIDE,
+    );
+    expect(height).toBeCloseTo(42, 6);
   });
 
   it("then the lines, down to 0.8 of Word's own, and then the row grows", () => {

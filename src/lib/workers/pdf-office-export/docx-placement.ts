@@ -61,7 +61,6 @@
 import { isListItem, type FlowBox, type FlowPiece } from "../pdf-text/flow";
 import type { DocxRunStyle } from "./docx-run-style";
 import {
-  CELL_MARGIN_PT,
   isSideways,
   WORD_DEFAULT_HALF_POINTS,
   wordWidth,
@@ -1517,12 +1516,10 @@ export function measurePage(
     },
     drawnAt: (x0, x1, widths, white) => {
       const total = widths.reduce((s, w) => s + w, 0);
-      const f = frameOf(x0, x1);
-      const at = twips(x0 - f.left) + white;
+      const at = twips(x0 - frameOf(x0, x1).left) + white;
       const least = twips(MIN_MARGIN) - twips(margins.left) + white;
       const most = least + twips(width) - 2 * twips(MIN_MARGIN) - total;
-      // In a column of text its place is the column's own.
-      return Math.max(least, Math.min(f.column ? Math.max(0, at) : at, most));
+      return Math.max(least, Math.min(at, most));
     },
   };
 }

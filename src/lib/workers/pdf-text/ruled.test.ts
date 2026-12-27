@@ -223,6 +223,20 @@ describe("the grid", () => {
     });
   });
 
+  it("keeps a cell over two rows whole, whatever stands apart in it", () => {
+    const lines = [...gridLines(XS, [100, 160, 190]), level(130, 300, 400)].map(
+      (l) => (l.box[0] === 199.5 ? upright(200, 160, 190) : l),
+    );
+    const [table] = find(lines, [
+      block(105, 105, "one"),
+      block(240, 105, "two"),
+      block(305, 105, "three"),
+      block(305, 135, "four"),
+      ...wordEach(XS, [100, 160, 190]).slice(3),
+    ]);
+    expect(textsOf(table!)[0]).toEqual([0, 0, 2, 2, "one two"]);
+  });
+
   it("has no column for lines that only run off the page", () => {
     const xs = [100, 200, 300, 400];
     const lines = [
@@ -259,6 +273,14 @@ describe("the grid", () => {
       const red = { width: 1, color: "FF0000" };
       expect(top(over(1, "FF0000", 9))).toEqual(red);
       expect(top(over(1, "FF0000", 0))).toEqual({ width: 1, color: "000000" });
+    });
+
+    it("a thick one along most of the side, over a thin one along all of it", () => {
+      const most: DrawnLine = {
+        ...over(3, "003366", 0),
+        box: [100, 99.5, 170, 100.5],
+      };
+      expect(top(most)).toEqual({ width: 3, color: "003366" });
     });
 
     it("but not one along a small part of the side", () => {
@@ -389,6 +411,16 @@ describe("a drawing that is no table", () => {
       block(402, 105, "beside it"),
     ]);
     expect(textsOf(beside[0]!)[2]![4]).toBe("r0c2");
+    // Nor on one line with the table's, eight points after it.
+    const row = block(375, 105, "end", "x");
+    const next = block(398, 105, "beside", "x");
+    const words2 = [...row.lines[0]!.words, ...next.lines[0]!.words];
+    const line = { ...row.lines[0]!, xMax: 428, words: words2 };
+    const [one] = find(gridLines(XS, YS), [
+      ...wordEach().filter((_, k) => k !== 2),
+      { flow: 0, lines: [line] },
+    ]);
+    expect(textsOf(one!)[2]![4]).toBe("end");
   });
 
   it("is nearly empty (rule 3), unless its labels are in the first column", () => {
@@ -491,6 +523,37 @@ describe("a drawing that is no table", () => {
     };
     expect(columns(63)).toHaveLength(1);
     expect(columns(64)).toEqual([]);
+    // A table of 10,000 cells, and 20,000 places in all tables of a page.
+    const wide = (rows: number, cols: number, x = 0) => {
+      const xs = Array.from({ length: cols + 1 }, (_, k) => x + 10 * k);
+      const ys = Array.from({ length: rows + 1 }, (_, k) => 10 * k);
+      return {
+        lines: gridLines(xs, ys),
+        words: Array.from({ length: 50 }, (_, k) =>
+          block(xs[k % cols]! + 1, ys[k]! + 1, "a"),
+        ),
+      };
+    };
+    const sizes = (...all: ReturnType<typeof wide>[]) =>
+      find(
+        all.flatMap((t) => t.lines),
+        all.flatMap((t) => t.words),
+      ).map((t) => t.grid.cells.length);
+    expect(sizes(wide(200, 50))).toEqual([10_000]);
+    expect(sizes(wide(201, 50))).toEqual([]);
+    const two = [wide(200, 50), wide(190, 50, 700)];
+    expect(sizes(...two)).toEqual([10_000, 9_500]);
+    expect(sizes(...two, wide(60, 10, 1_400))).toEqual([10_000, 9_500]);
+    expect(sizes(...two, wide(50, 10, 1_400))).toEqual([10_000, 9_500, 500]);
+    // Merged cells take the places they are over: 305 cells of 600 places.
+    const merged = wide(60, 10, 1_400);
+    merged.lines = merged.lines.map((l, k) =>
+      k > 0 && k < 60
+        ? { ...l, box: [1_450, l.box[1], l.box[2], l.box[3]] }
+        : l,
+    );
+    expect(sizes(merged)).toEqual([305]);
+    expect(sizes(...two, merged)).toEqual([10_000, 9_500]);
     // 4,000 lines: the grid's 8 and ticks that belong to nothing.
     const ticks = (n: number) =>
       Array.from({ length: n }, (_, k) =>
@@ -533,6 +596,15 @@ it("a mark of no width beside text does not stop the page's reading", () => {
   ]);
   expect(read).toContain("Harbour");
   expect(read).toContain("\u0301");
+  // In a column of nothing else, left of a column of text.
+  const beside = text([
+    accent(60, 100),
+    block(150, 100, "Harbour"),
+    block(150, 130, "Market"),
+    accent(60, 130),
+  ]);
+  expect(beside.match(/\u0301/g)).toHaveLength(2);
+  expect(beside).toContain("Market");
 });
 
 it("takes bounded work for all grids of a page together", () => {
@@ -569,6 +641,27 @@ it("takes bounded work for all grids of a page together", () => {
   expect(many.found).toBe(0);
   // It stopped there, and did not look at the other grids.
   expect(many.work.left).toBeGreaterThan(-20_000);
+});
+
+it("stops looking at a mark's cells once its work is used up", () => {
+  const xs = Array.from({ length: 51 }, (_, k) => 10 * k);
+  const ys = Array.from({ length: 51 }, (_, k) => 10 * k);
+  const work = { left: 200 };
+  const words = xs.slice(1).map((_, k) => block(xs[k]! + 1, ys[k]! + 1, "a"));
+  const marks = [{ box: [0, 0, 500, 500] as const, color: "FFEEDD", op: 0 }];
+  const rules = { lines: gridLines(xs, ys), marks };
+  expect(ruledTables(rules, pageOf(words), [], { ...work })).toEqual([]);
+  ruledTables(rules, pageOf(words), [], work);
+  expect(work.left).toBeGreaterThan(-60);
+  // With enough of it, a table; and going through marks elsewhere is work.
+  expect(ruledTables(rules, pageOf(words), [])).toHaveLength(1);
+  const far = Array.from({ length: 16_000 }, () => ({
+    box: [600, 600, 610, 610] as const,
+    op: 0,
+  }));
+  const used = { left: PAGE_WORK };
+  ruledTables({ lines: rules.lines, marks: far }, pageOf(words), [], used);
+  expect(PAGE_WORK - used.left).toBeGreaterThanOrEqual(1_000);
 });
 
 describe("what is kept of a page's drawing", () => {
@@ -616,6 +709,68 @@ describe("the text of a page with a drawn table", () => {
     const { flow, drawn } = read(gridLines([100, 400], YS), wordEach());
     expect(drawn).toBe(flow);
     expect(read(gridLines(XS, YS), wordEach()).drawn).not.toBe(flow);
+  });
+
+  it("gives each table a number of its own, below those the words make", () => {
+    const low = YS.map((y) => y + 200);
+    const { drawn } = read(
+      [...gridLines(XS, YS), ...gridLines(XS, low)],
+      [...wordEach(), ...wordEach(XS, low)],
+    );
+    const ids = drawn.pages[0]!.tables!.flatMap((t) => (t ? [t.table] : []));
+    expect(ids).toEqual([-1, -1, -1, -2, -2, -2]);
+  });
+
+  it("comes after a block's line that stands over it, not before it", () => {
+    // One block of poppler's: a caption and the first cells under it.
+    const caption = block(100, 85, "Caption");
+    const inside = block(105, 105, "r0c0");
+    const { drawn } = read(gridLines(XS, YS), [
+      { ...caption, lines: [...caption.lines, ...inside.lines] },
+      ...wordEach().slice(1),
+    ]);
+    expect(drawn.pages[0]!.paragraphs.slice(0, 2)).toEqual([
+      ["Caption"],
+      ["r0c0", "r0c1", "r0c2"],
+    ]);
+    // And before one that goes on under it.
+    const after = block(100, 195, "Note");
+    const under = read(gridLines(XS, YS), [
+      { ...after, lines: [...inside.lines, ...after.lines] },
+      ...wordEach().slice(1),
+    ]).drawn.pages[0]!;
+    expect(under.paragraphs.at(-1)).toEqual(["Note"]);
+  });
+
+  it("looks at no more pages once the whole document's work is used up", () => {
+    const pages = Array.from({ length: 24 }, (_, k) => ({
+      ...pageOf(wordEach()),
+      pageNumber: k + 1,
+    }));
+    const layout = { pageCount: pages.length, pages };
+    const tables = (dear: number) => {
+      // Paints over all nine cells: a page of too many has no table.
+      const marks = Array.from({ length: 120_000 }, () => ({
+        box: [90, 90, 410, 200] as const,
+        alpha: 0.5,
+        color: "FFEEDD",
+        op: 0,
+      }));
+      const rules = new Map<number, PageRules>(
+        pages.map(({ pageNumber }) => [
+          pageNumber,
+          {
+            lines: gridLines(XS, YS),
+            marks: marks.slice(0, pageNumber <= dear ? undefined : 1),
+          },
+        ]),
+      );
+      const read = atOnce(ruledFlowSteps(layout, flowText(layout), rules));
+      return read.pages.filter((p) => p.tables?.some((t) => t?.ruled)).length;
+    };
+    expect(tables(3)).toBe(21);
+    // Twenty such pages use it up: the four cheap ones keep their words.
+    expect(tables(20)).toBe(0);
   });
 
   it("has a row of cells for each drawn row, between the text around it", () => {

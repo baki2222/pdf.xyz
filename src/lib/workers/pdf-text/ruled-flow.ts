@@ -25,9 +25,7 @@ import {
 } from "./flow";
 import type { FlowBlock, FlowLine, FlowPage, PdfFlowLayout } from "./parse";
 import {
-  holds,
   lineWith,
-  middleOf,
   PAGE_WORK,
   ruledTables,
   type DrawnBox,

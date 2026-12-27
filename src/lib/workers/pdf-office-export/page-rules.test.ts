@@ -331,4 +331,44 @@ describe("the lines a page draws, as PDF to Word's tables need them", () => {
     expect(scan.pages[0]!.rules).toBeUndefined();
     expect(scan.pages[0]!.items.length).toBeGreaterThan(0);
   });
+
+  it("as wide as their scale draws them", async () => {
+    const rules = await rulesOf({
+      content: `q .5 0 0 .5 0 0 cm 2 w\n${strokedGrid(
+        XS.map((x) => 2 * x),
+        YS.map((y) => 2 * y),
+      )}\nQ`,
+    });
+    expect(places(rules!.lines)).toEqual({ xs: XS, ys: TOP });
+    expect(rules!.lines[0]!.width).toBeCloseTo(1, 6);
+  });
+
+  it("the same on a page whose unit is two points", async () => {
+    const pdf = await PDFDocument.load(await drawnPdf({ content: GRID }));
+    pdf.getPage(0).node.set(PDFName.of("UserUnit"), pdf.context.obj(2));
+    const scan = await scanPdfPages(await pdf.save(), { picturesOnly: true });
+    const { lines } = scan.pages[0]!.rules!;
+    const { xs } = places(lines);
+    // As thick beside their places as the page has them.
+    expect(lines[0]!.width / (xs[1]! - xs[0]!)).toBeCloseTo(1 / 100, 6);
+  });
+
+  it("none of what is off the page, and nothing without a grid", async () => {
+    const off = strokedGrid([700, 760, 820], YS);
+    expect(await rulesOf({ content: off })).toBeUndefined();
+    const both = await rulesOf({ content: `${GRID}\n${off}` });
+    expect(both!.lines).toHaveLength(6);
+    // A line just past the edge, beside a table that ends at it.
+    const last = strokedGrid([500, 550, 611], YS);
+    const past = await rulesOf({
+      content: `${last}\n613 600 m 613 700 l S`,
+    });
+    expect(past!.lines).toHaveLength(6);
+    // Six lines, and not one touches another.
+    const apart = [
+      ...[100, 120, 140].map((y) => `100 ${y} m 200 ${y} l S`),
+      ...[300, 320, 340].map((x) => `${x} 100 m ${x} 200 l S`),
+    ].join("\n");
+    expect(await rulesOf({ content: apart })).toBeUndefined();
+  });
 });

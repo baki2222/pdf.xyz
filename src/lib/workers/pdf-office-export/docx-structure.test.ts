@@ -476,6 +476,19 @@ describe("tables as PDF to Word writes them (#28 slice 2)", () => {
       MERGED({ tr: '<w:trHeight w:val="0" w:hRule="atLeast"/>' }),
       /w:trHeight "0"/,
     ],
+    [
+      "a row higher than Word takes",
+      MERGED({ tr: '<w:trHeight w:val="31681" w:hRule="atLeast"/>' }),
+      /w:trHeight 31681 is higher than Word takes/,
+    ],
+    [
+      "words turned another way",
+      MERGED({
+        start:
+          '<w:vMerge w:val="restart"/><w:textDirection w:val="lrTb"/><w:vAlign w:val="center"/>',
+      }),
+      /w:textDirection "lrTb"/,
+    ],
   ])("refuses %s", async (_, body, problem) => {
     expect((await docxStructureProblems(await docx(body))).join("\n")).toMatch(
       problem,
@@ -713,6 +726,43 @@ describe("docxLayoutProblems: a table Word opens and lays out badly", () => {
     expect(of(400, 9148)).toEqual([]);
     expect(of(400, 9149)).toHaveLength(1);
     expect(of(360, 9109)).toHaveLength(1);
+  });
+
+  it("a drawn table's cells may say their own lines, none tighter than 0.8 (2026-12-27)", () => {
+    const table = (line: number, height?: number): DocxBodyBlock => ({
+      kind: "tbl",
+      gridCols: [2000],
+      rows: [
+        {
+          ...(height === undefined ? {} : { height }),
+          cells: [
+            {
+              span: 1,
+              blocks: [
+                {
+                  kind: "p",
+                  runs: [],
+                  drawing: false,
+                  pageBreak: false,
+                  spacing: { before: 60, after: 0, line, lineRule: "auto" },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      indent: 0,
+      cellMargins: { left: 108, right: 108 },
+    });
+    const of = (line: number, height?: number) =>
+      docxLayoutProblems({
+        textWidth: 9000,
+        textRight: 1440,
+        blocks: [table(line, height)],
+      });
+    expect(of(192, 300)).toEqual([]);
+    expect(of(191, 300)).toHaveLength(1);
+    expect(of(240)).toHaveLength(1);
   });
 
   it("POSITIVE: the writer's own file has none, and the margins, the indent, the sides and the text area are read", async () => {
