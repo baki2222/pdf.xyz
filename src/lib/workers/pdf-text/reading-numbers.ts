@@ -122,8 +122,9 @@ export function withLastSign<T extends NumberLetter>(
     : letters.map((l, i) => (i === sign ? apart(l) : l));
 }
 
-/** An amount with its sign in front, drawn as it is read: "-1,200.00". */
-const SIGNED = /^[-+\u2212][\p{Nd}$€£₪][^\p{L}]*[\p{Nd}%]$/u;
+/** An amount with its sign in front, as it is read: "-1,200.00", "-Rs120". */
+const SIGNED =
+  /^[-+\u2212](?:[A-Za-z]{1,3}\.?)?[\p{Nd}$€£₪][^\p{L}]*[\p{Nd}%]$/u;
 /** One by itself in its cell, its sign at the side the cell starts at. */
 const SIGN_AT_START = /^[\p{Nd}$€£₪][^\p{L}\s]*[-+\u2212]$/u;
 

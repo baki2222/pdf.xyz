@@ -6957,10 +6957,10 @@ describe("numbers at the ends of a line that reads from the right", () => {
       await import("./right-to-left-slides-copy");
     expect(RIGHT_TO_LEFT_SLIDES_LIMITS).not.toMatch(BAN);
     expect(RIGHT_TO_LEFT_SLIDES_LIMITS).toMatch(/copy .* shekel sign/);
-    const { withShekels } =
+    const { withMovedSigns } =
       await import("../workers/pdf-office-export/slide-numbers");
     const amount = [..."₪250"].map((text, i) => ({ text, x0: i * 6, em: 10 }));
-    const text = withShekels(amount as never)
+    const text = withMovedSigns(amount as never)
       .map((l) => l.text)
       .join("");
     expect([..."₪250"].sort()).toEqual([...text].sort());

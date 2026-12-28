@@ -3,6 +3,7 @@ import {
   drawsByUnicode,
   type PlacedLine,
   paragraphPlaces,
+  signedAlone,
 } from "./reading-numbers";
 
 const free = () => undefined;
@@ -36,6 +37,17 @@ describe("which program draws a number as Unicode has it", () => {
       "made with LibreOffice",
     ])
       expect(drawsByUnicode(name), String(name)).toBe(false);
+  });
+});
+
+describe("an amount with a sign by itself in a cell", () => {
+  it("is read as it is drawn when its sign is in front", () => {
+    for (const amount of ["-120.00", "-$120.00", "-Rs120.00", "+Rs.5"])
+      expect(signedAlone(amount), amount).toBe("asDrawn");
+    expect(signedAlone("120.00-")).toBe("signFirst");
+    // CONTROL: no word is an amount.
+    for (const text of ["-Total 5", "-Rs", "Rs120.00", "-A-12"])
+      expect(signedAlone(text), text).toBeNull();
   });
 });
 

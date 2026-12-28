@@ -142,6 +142,65 @@ describe("a hyphen at the left end of a line, in the worker's text", () => {
   });
 });
 
+describe("a number beside a Latin word", () => {
+  /** Words of a page, placed as they are given, from left to right. */
+  const page = (...drawn: string[]) => {
+    let x = 200;
+    const lines = drawn.map((text, row) => {
+      const yMin = 100 + row * 40;
+      const words = text.split(" ").map((word) => {
+        const xMin = x;
+        x += 5 * word.length + 2.5;
+        return {
+          text: word,
+          xMin,
+          xMax: x - 2.5,
+          yMin,
+          yMax: yMin + 11,
+        };
+      });
+      const line = {
+        xMin: 200,
+        xMax: x - 2.5,
+        yMin,
+        yMax: yMin + 11,
+        words,
+      };
+      x = 200;
+      return line;
+    });
+    const blocks = lines.map((l, flow) => ({ ...l, flow, lines: [l] }));
+    return pageXhtml({ blocks });
+  };
+  const words = drawnWord("تاريخ التوقيع على العقد");
+
+  it("stands on the side of it where the page has it", async () => {
+    // "USD 500" as Word draws it at the start of an Arabic line, and as
+    // Chrome does.
+    const word = page(`${words} 500 USD`);
+    const chrome = page(`${words} USD 500`);
+    expect(await wordLines(word)).toEqual([
+      "500 USD‹ تاريخ التوقيع على العقد›",
+    ]);
+    expect(sheetTexts(word)).toEqual([
+      "\u2067\u200e500 USD تاريخ التوقيع على العقد",
+    ]);
+    // CONTROL: read the same, and with the number at the right.
+    expect(await wordLines(chrome)).toEqual([
+      "‹500 ›USD‹ تاريخ التوقيع على العقد›",
+    ]);
+    expect(sheetTexts(chrome)).toEqual([
+      "\u2067500 USD تاريخ التوقيع على العقد",
+    ]);
+  });
+
+  it("is one with it where they touch", async () => {
+    expect(await wordLines(page(`5G ${words}`))).toEqual([
+      "‹تاريخ التوقيع على العقد ›5G",
+    ]);
+  });
+});
+
 describe("the sheets of Extract Tables", () => {
   it("start a text from the right there, and nothing else", () => {
     const xml = worksheetXml(

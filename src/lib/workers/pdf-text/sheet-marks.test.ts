@@ -67,6 +67,41 @@ describe("markedText", () => {
     expect(marked(["+966", "966+"], ["11", "11"])).toBe(">+966 11");
   });
 
+  it("starts a list's label at the right when the page does", () => {
+    expect(marked(["1.", ".1"])).toBe(">1.");
+    // CONTROL: one that is drawn as it is read is left alone.
+    expect(marked(["1.", "1."])).toBe("1.");
+  });
+
+  it("keeps a number at the left of the Latin word it was read with", () => {
+    const amount = [
+      { text: "500", drawn: "500", leads: true as const },
+      { text: "USD", drawn: "USD" },
+    ];
+    const words = [...amount, { text: "تاريخ", drawn: "خيرات" }];
+    expect(shown(markedText(words))).toBe(">{L}500 USD تاريخ");
+    const inBrackets = [{ ...amount[0]!, text: "(500" }, ...words.slice(1)];
+    expect(shown(markedText(inBrackets))).toBe(">({L}500 USD تاريخ");
+    // CONTROL: where the page has the number at the right, Excel does too.
+    const { leads: _, ...right } = amount[0]!;
+    expect(shown(markedText([right, ...words.slice(1)]))).toBe(
+      ">500 USD تاريخ",
+    );
+  });
+
+  it("does not draw the next number with one that has marks", () => {
+    // Without the last mark Excel draws "10% 5" for the page's "5 10%".
+    expect(marked("تاريخ", ["10%", "10%"], ["5", "5"])).toBe(
+      ">تاريخ {L}10%{L}{R} 5",
+    );
+    // After it, Excel no longer turns a number as after an Arabic word.
+    expect(marked("تاريخ", ["10%", "10%"], ["2027-01-15", "2027-01-15"])).toBe(
+      ">تاريخ {L}10%{L}{R} 2027-01-15",
+    );
+    // CONTROL: before a word from the right it changes nothing.
+    expect(marked("خصم", ["10%", "10%"], "تاريخ")).toBe(">خصم {L}10%{L} تاريخ");
+  });
+
   it("says nothing of a line that starts at the left", () => {
     expect(markedText([{ text: "Total" }, { text: "-500" }])).toBe(
       "Total -500",

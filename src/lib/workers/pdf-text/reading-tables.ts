@@ -90,7 +90,13 @@ const itemsOf = (words: readonly FlowWord[], pageHeight = 0) =>
 const drawnItems = (words: readonly FlowWord[]) =>
   words.flatMap((word) =>
     itemsOf([word]).map((item) =>
-      word.drawn?.fromRight ? { ...item, drawn: word.drawn.text } : item,
+      word.drawn?.fromRight
+        ? {
+            ...item,
+            drawn: word.drawn.text,
+            ...(word.drawn.leads ? { leads: true as const } : {}),
+          }
+        : item,
     ),
   );
 

@@ -23,6 +23,8 @@ export interface PositionedTextItem {
   height: number;
   /** How the page draws it, where the text is in reading order. */
   drawn?: string;
+  /** See `DrawnWord` (`../pdf-text/parse`). */
+  leads?: true;
 }
 
 /** One page's positioned text plus its media box, 1-based page number. */

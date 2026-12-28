@@ -29,6 +29,8 @@ const RIGHT_MARK = "\u200f";
 export interface SheetWord {
   text: string;
   drawn?: string;
+  /** A number read before a Latin word that is drawn at its right. */
+  leads?: true;
 }
 
 const EASTERN_DIGIT = /[\u0660-\u0669]/;
@@ -66,15 +68,19 @@ function markedNumber(parts: readonly NumberPart[], afterArabic: boolean) {
     .join("");
 }
 
+/** Before a number that a Latin word follows, after its bracket. */
+const LEADS = /(?=[^()[\]{}.,:;])/;
+
 /** The words of one cell as its text, with what Excel needs to draw it so. */
 export function markedText(words: readonly SheetWord[]): string {
   const plain = words.map((word) => word.text).join(" ");
   if (!words.some((word) => word.drawn !== undefined)) return plain;
   let hasRight = false;
-  let isTurned = false;
+  let isTurned = words.length === 1 && words[0]!.drawn !== plain;
   /** The last letter before was Arabic. */
   let afterArabic = false;
-  const marked = words.map(({ text, drawn }) => {
+  const marked = words.map(({ text, drawn, leads }, i) => {
+    if (leads) return text.replace(LEADS, LEFT_MARK);
     const found = drawn === undefined ? null : drawnNumber(text, drawn);
     const before = afterArabic;
     for (const letter of text)
@@ -84,10 +90,17 @@ export function markedText(words: readonly SheetWord[]): string {
       }
     if (!found) return text;
     isTurned ||= found.parts.length > 1;
+    const number = markedNumber(found.parts, before);
+    const next = words[i + 1]?.text;
+    // What is no word from the right would be drawn on from the marked number.
+    const isAlone =
+      !number.startsWith(LEFT_MARK) || !next || readsFromRight(next);
+    if (!isAlone) afterArabic = false;
     return (
       text.slice(0, found.from) +
-      markedNumber(found.parts, before) +
-      text.slice(found.to)
+      number +
+      text.slice(found.to) +
+      (isAlone ? "" : RIGHT_MARK)
     );
   });
   return hasRight || isTurned || words.length > 1

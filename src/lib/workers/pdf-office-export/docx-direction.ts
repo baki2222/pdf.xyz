@@ -33,9 +33,11 @@ const RIGHT =
 const HAS_RIGHT = new RegExp(`(?=\\p{L})[${RIGHT}]`, "u");
 const HAS_LEFT = new RegExp(`(?![${RIGHT}])\\p{L}`, "u");
 const LEFT = `(?:(?![${RIGHT}])\\p{L})`;
+/** A number that touches the Latin word after it: "5G", "1.5kg". */
+const TOUCHING = "(?<![.,])[0-9]+(?:[.,][0-9]+)*";
 /** A Latin phrase ("Smart City 2030"), or a number with a slash in it. */
 const AGAINST = new RegExp(
-  `(?<![\\p{L}\\p{N}])${LEFT}[^${RIGHT}\\t\\n]*(?:${LEFT}|[\\p{N})])|${LEFT}|(?<!\\p{Nd})\\p{Nd}+(?:/\\p{Nd}+)+`,
+  `(?<![\\p{L}\\p{N}])(?:${TOUCHING})?${LEFT}[^${RIGHT}\\t\\n]*(?:${LEFT}|[\\p{N})])|(?<!\\p{N})${TOUCHING}${LEFT}|${LEFT}|(?<!\\p{Nd})\\p{Nd}+(?:/\\p{Nd}+)+`,
   "gu",
 );
 /** Words from the right in a line that runs from the left. */
@@ -105,7 +107,17 @@ function rightParts(text: string, fromRight: boolean): [number, number][] {
 export function numberRuns(
   { text, drawn }: FlowPiece,
   style: DocxStyledRun["style"],
+  before?: FlowPiece,
 ): DocxStyledRun[] {
+  // "500 USD" that the page draws so is one phrase from the left.
+  if (before?.drawn?.leads) return [{ text, style, way: "left" }];
+  if (drawn?.leads) {
+    const at = text.search(/[^\s()[\]{}.,:;]/u);
+    return [
+      { text: text.slice(0, at), style },
+      { text: text.slice(at), style, way: "left" as const },
+    ].filter((run) => run.text !== "");
+  }
   const found = drawn?.fromRight ? drawnNumber(text, drawn.text) : null;
   if (!found) return [{ text, style }];
   const out: DocxStyledRun[] = [{ text: text.slice(0, found.from), style }];

@@ -646,8 +646,8 @@ export function docxDocumentOf(
       if (!(styled && pieces)) return null;
       return cells.map((cell, c) => {
         const out = coalesce(
-          (pieces[c] ?? []).flatMap((piece, k) =>
-            numberRuns(piece, styled.styles[i]?.[c]?.[k] ?? null),
+          (pieces[c] ?? []).flatMap((piece, k, own) =>
+            numberRuns(piece, styled.styles[i]?.[c]?.[k] ?? null, own[k - 1]),
           ),
         );
         if (out.map((r) => r.text).join("") === cell) return out;

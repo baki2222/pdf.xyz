@@ -17,11 +17,19 @@ const runsOf = (drawn: string, page = HEBREW, byUnicode = true) =>
   )!.lines[0]!.runs.map(({ text, language }) => [text, language]);
 
 describe("a number on a slide", () => {
-  it("in Persian digits is English where the page turns it", () => {
+  // Until 2026-12-28 the whole number was in English there, and "09:30-17:00"
+  // was drawn "00:17-30:09": PowerPoint turns a colon in English as well.
+  it("in Persian digits has its signs in English where the page turns it", () => {
     const [phone, turned] = ["۰۲۱-۸۸۷۷", "۸۸۷۷-۰۲۱"];
     expect(runsOf(`${turned} ${back("تلفن")}`, PERSIAN)).toEqual([
-      ["تلفن ", "fa-IR"],
-      [phone, undefined],
+      ["تلفن ۰۲۱", "fa-IR"],
+      ["-", undefined],
+      ["۸۸۷۷", "fa-IR"],
+    ]);
+    expect(runsOf(`۱۷:۰۰-۰۹:۳۰ ${back("ساعت")}`, PERSIAN)).toEqual([
+      ["ساعت ۰۹:۳۰", "fa-IR"],
+      ["-", undefined],
+      ["۱۷:۰۰", "fa-IR"],
     ]);
     // CONTROL: at the start of a paragraph the page does not.
     expect(runsOf(`${back("تلفن")} ${phone}`, PERSIAN)).toEqual([
@@ -60,6 +68,25 @@ describe("a number on a slide", () => {
     expect(text(`₪1,250.00- ${back("לתשלום")}`)).toBe("לתשלום -1,250.00₪");
     // CONTROL: a dollar stays where it was typed.
     expect(text(`${back("לתשלום")} $1,250.00`)).toBe("$1,250.00 לתשלום");
+  });
+});
+
+describe("a percentage in Arabic digits on a slide", () => {
+  // PowerPoint draws the sign at the left of them in every language, and
+  // Chrome at the right.
+  it("has its sign where PowerPoint draws it on the page's side", () => {
+    const text = (drawn: string) =>
+      runsOf(drawn, ELSEWHERE)
+        .map(([own]) => own)
+        .join("");
+    expect(text(`١٢٪ ${back("خصم")}`)).toBe("خصم ٪١٢");
+    // CONTROLS: at the left as Word draws it, and in Persian digits.
+    expect(text(`٪١٢ ${back("خصم")}`)).toBe("خصم ١٢٪");
+    expect(
+      runsOf(`۱۲٪ ${back("تخفیف")}`, PERSIAN)
+        .map(([own]) => own)
+        .join(""),
+    ).toBe("تخفیف ۱۲٪");
   });
 });
 

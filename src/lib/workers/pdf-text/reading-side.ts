@@ -308,6 +308,25 @@ function piecesOf(cell: readonly DrawnLetter[], side: BlockSide): Piece[] {
   }));
 }
 
+/**
+ * Which words are numbers read before a Latin word at their right. Word draws
+ * "USD 500" at the start of an Arabic line with the number at the left, and a
+ * browser with the number at the right; both are read "500 USD".
+ */
+function leadingNumbers(made: readonly Made[], texts: readonly string[]) {
+  const out = made.map(() => false);
+  for (let i = made.length - 2; i >= 0; i--) {
+    const [text, next] = [texts[i]!, texts[i + 1]!];
+    if (/\p{L}/u.test(text) || !/\p{Nd}/u.test(text)) continue;
+    // "Windows 11, Office" goes on from the word before it.
+    if (i > 0 && readsFromLeft(texts[i - 1]!)) continue;
+    const isPhrase = out[i + 1] || readsFromLeft(next);
+    out[i] =
+      isPhrase && made[i + 1]!.letters[0]!.x0 > made[i]!.letters.at(-1)!.x0;
+  }
+  return out;
+}
+
 /** The words of one cell in reading order, `x` counted from the page's side. */
 function readCell(
   cell: readonly DrawnLetter[],
@@ -328,12 +347,14 @@ function readCell(
   // The cell keeps its width and its place, seen from the page's side.
   const shift = mirror === null ? 0 : mirror - x1 - x0;
   const { yMin, yMax } = line;
+  const leads = fromRight ? leadingNumbers(made, texts) : [];
   return made.map((m, i): FlowWord => {
     const [from, to] = reach(m.letters);
     const drawn: DrawnWord = {
       text: textOf([...m.letters].sort((a, b) => a.x0 - b.x0)),
       box: [from, yMin, to, yMax],
       fromRight,
+      ...(leads[i] ? { leads: true as const } : {}),
     };
     return {
       text: texts[i]!.normalize("NFC"),

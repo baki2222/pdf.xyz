@@ -268,6 +268,8 @@ export interface DrawnWord {
   box: readonly [number, number, number, number];
   /** Its line reads from right to left. */
   fromRight: boolean;
+  /** A number read before a Latin word that is drawn at its right, "500 USD". */
+  leads?: true;
 }
 
 /** One printed line: its words, left to right, as poppler grouped them. */

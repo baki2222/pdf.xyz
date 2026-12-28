@@ -44,7 +44,7 @@ import {
 } from "../pdf-text/reading-numbers";
 import { TooMuchWork, Work } from "../pdf-text/reading-lines";
 import { arabicLanguage } from "./docx-direction";
-import { markNumbers, withShekels } from "./slide-numbers";
+import { markNumbers, withMovedSigns } from "./slide-numbers";
 import type { ScannedRun } from "./page-scan";
 
 type Style = Omit<ScannedRun, "text">;
@@ -1328,7 +1328,7 @@ function runsOf<G extends PaintedGlyph>(
   language: string,
 ): ScannedRun[] {
   const extra = roomAfter(drawn);
-  const letters = fromRight ? withShekels(read) : read;
+  const letters = fromRight ? withMovedSigns(read) : read;
   const left = drawnFromLeft(letters, fromRight);
   if (fromRight) markNumbers(letters, left, language);
   const runs: ScannedRun[] = [];
