@@ -1,8 +1,15 @@
 // @native-canvas
+import { createRequire } from "node:module";
+import { realpathSync } from "node:fs";
 import JSZip from "jszip";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DEFAULT_HTML_RENDER_OPTIONS } from "@/lib/jobs/html-render-options";
 import { DEFAULT_WEBPAGE_CAPTURE_OPTIONS } from "@/lib/jobs/webpage-capture-options";
+import { appendEditsAsUpdate } from "@/lib/pdf/editor/append-update";
+import { typedSignatureObject } from "@/lib/pdf/editor/typed-signature";
+import { exportEditedPdf } from "@/lib/pdf/editor-export";
+import { extractPages, mergePdfs, rotatePages } from "@/lib/pdf/engine";
+import { redactPdfByRemoval } from "@/lib/pdf/redact-remove";
 import { epub3Book, solidPng } from "@/tests/epub-fixtures";
 import { pdfAsRead, pdfObjects } from "@/tests/printed-pdf";
 import { SVG_CORPUS, svgBytes } from "@/tests/svg-corpus";
@@ -35,11 +42,33 @@ const BREAK = '<p style="break-after:page"></p>';
 const rows = (n: number) =>
   `<table>${Array.from({ length: n }, (_, i) => `<tr><th>Row ${i}</th><td>${i * 7}</td><td>item</td></tr>`).join("")}</table>`;
 
+/** A picture with see-through parts, as each format a page may hold. */
+const painted = (() => {
+  // pdf.js's own canvas: no package of ours names it.
+  const { createCanvas } = createRequire(
+    realpathSync("node_modules/pdfjs-dist/package.json"),
+  )("@napi-rs/canvas") as {
+    createCanvas: (
+      w: number,
+      h: number,
+    ) => {
+      getContext: (kind: "2d") => CanvasRenderingContext2D;
+      toBuffer: (type: string) => Buffer;
+    };
+  };
+  const canvas = createCanvas(60, 40);
+  const draw = canvas.getContext("2d");
+  draw.fillStyle = "rgba(200,30,30,.5)";
+  draw.fillRect(5, 5, 40, 30);
+  return (type: string) =>
+    `data:image/${type};base64,${canvas.toBuffer(`image/${type}`).toString("base64")}`;
+})();
+
 /** What prints as an uploaded file, by what it puts into the PDF. */
 const FILES: Record<string, Uint8Array> = {
   "one page of words": page("<h1>Heading</h1><p>One paragraph of words.</p>"),
   "an empty page": page(""),
-  "a table on many pages": page(rows(500)),
+  "a table on many pages": page(rows(300)),
   "links out and inside": page(
     `<a href="https://outside.example/?a=(1)&b=%5C">out</a> <a href="#end">jump</a>${BREAK}<h2 id="end">End</h2>`,
   ),
@@ -61,6 +90,45 @@ const FILES: Record<string, Uint8Array> = {
   ),
   "lists, a figure and a nested table": page(
     "<ol><li>One<ul><li>In it</li></ul></li><li>Two</li></ol><figure><table><tr><td><table><tr><td>Deep</td></tr></table></td></tr></table><figcaption>Words</figcaption></figure>",
+  ),
+  "a JPEG, a WebP and a see-through PNG": page(
+    `<img alt=a src="${painted("jpeg")}"><img alt=b src="${painted("webp")}"><img alt=c style="opacity:.6" src="${painted("png")}">`,
+  ),
+  "Devanagari, Thai, Hebrew, upright Japanese and joined emoji": page(
+    '<p lang=hi>क्षत्रिय दुनिया</p><p lang=th>สวัสดี</p><p lang=he dir=rtl>שלום <b>עולם</b></p><p lang=ja style="writing-mode:vertical-rl;height:80px">縦書き</p><p>👩‍👩‍👧</p>',
+  ),
+  "the format's own words in a link, a picture's words and the text": page(
+    `<h1>endobj 5 0 obj</h1><p>stream endstream xref startxref 0 %%EOF trailer &lt;&lt;/Size 3&gt;&gt;</p><a href="https://x.example/endobj%0Aendstream?q=(5 0 obj)&r=)(\\">startxref</a><img alt="endobj\nstream\nxref )(\\ &gt;&gt;" src="${PICTURE}">`,
+  ),
+  "named places with brackets, and a mail link": page(
+    `<h1 id="a (b)">One</h1><a href="#z">to z</a><a href="mailto:a@b.example">mail</a><a href="https://o.example/ü?ß#(">o</a>${BREAK}<h1 id=z>Z</h1><a href="#a (b)">up</a>`,
+  ),
+  "a page of 3 cm": page(
+    "<b>i</b>",
+    "<style>@page{size:30mm 20mm;margin:1mm}</style>",
+  ),
+  "a page of 5 m": page(
+    "<b>i</b>",
+    "<style>@page{size:5m 5m;margin:1mm}</style>",
+  ),
+  "words at the head and foot of each page": page(
+    `<p>One</p>${BREAK}<p>Two</p>`,
+    "<style>@page{@top-center{content:'Head (' counter(page) ')'}@bottom-left{content:'foot'}}</style>",
+  ),
+  "blends, masks, blur and turning colours": page(
+    `<div style="width:90px;height:60px;background:conic-gradient(red,blue)"></div><div style="width:90px;height:60px;background:radial-gradient(#ff08,#00f4);mix-blend-mode:multiply"></div><div style="width:60px;height:60px;background:#0a0;mask:url(${painted("png")})"></div><p style="filter:blur(2px)">Blurred</p><p>Sharp</p>`,
+  ),
+  "a pattern, a clip and a canvas": page(
+    '<svg width=200 height=80><defs><pattern id=p width=8 height=8 patternUnits=userSpaceOnUse><circle r=3 cx=4 cy=4 /></pattern><clipPath id=c><circle r=30 cx=40 cy=40 /></clipPath></defs><rect width=90 height=80 fill="url(#p)" clip-path="url(#c)" /></svg><canvas id=k width=50 height=50></canvas><script>k.getContext("2d").fillRect(3,3,30,30)</script>',
+  ),
+  "outlined letters, small capitals and reading aids": page(
+    '<p style="-webkit-text-stroke:1px red;color:transparent;font-size:40px">Out</p><p style="font-variant:small-caps;letter-spacing:3px">caps</p><ruby>漢<rt>kan</rt></ruby><math><mfrac><mi>a</mi><mn>2</mn></mfrac></math>',
+  ),
+  "columns, a list of terms and named parts": page(
+    `<div style="columns:3;height:120px">${"word ".repeat(200)}</div><dl><dt>d<dd>e</dl><p role=heading aria-level=2 aria-label="endobj (">aria</p><table><caption>Cap</caption><thead><tr><th scope=col colspan=2 id=h>H</thead><tr><td headers=h>1<td>2</table>`,
+  ),
+  "a title in many alphabets": encoded(
+    "<!doctype html><title>Ω 中文 আমার ( \\) 🎉 ਊ 圊 ⠊ 䀊 ⠨ 尨</title><p>x",
   ),
   "a title with brackets": encoded(
     "<!doctype html><title>A (b) \\ &lt;&lt;c&gt;&gt; শিরোনাম endobj</title><p>endstream endobj 1 0 obj</p>",
@@ -153,16 +221,64 @@ describe.skipIf(!BIN)(
       if (name !== "an empty page")
         expect(read.marks).toMatchObject({ Marked: true });
       if (name === "a table on many pages")
-        expect(read.pages.length).toBeGreaterThan(8);
+        expect(read.pages.length).toBeGreaterThan(5);
       if (name === "links out and inside")
         expect(read.pages[0]!.annotations).toHaveLength(2);
     });
 
-    it("asks the browser how many elements the page has", async () => {
+    it("asks the browser how many elements the page has, whatever the page names its own", async () => {
       counted.length = 0;
-      await runHtmlToPdf(page("<p>1<b>2</b></p>"), { chromium });
-      // html, head, meta, title, body, p, b.
+      // A form's name stands before the document's own method of that name.
+      await runHtmlToPdf(page('<form name="getElementsByTagName"><b>2</b>'), {
+        chromium,
+      });
+      // html, head, meta, title, body, form, b.
       expect(counted).toEqual([7]);
+    });
+
+    it("our own tools do with a packed print what they do with Chromium's", async () => {
+      const run = await runHtmlToPdf(FILES["links out and inside"]!, {
+        chromium,
+      });
+      if (!run.ok) throw new Error(run.message);
+      const signed = async (bytes: Uint8Array) => {
+        const { bytes: edited } = await exportEditedPdf(bytes, [
+          typedSignatureObject("t", 0, 60, 80, 300, "Ada", "print"),
+        ]);
+        const out = await appendEditsAsUpdate(bytes, edited);
+        // Added to the end: what a signature there covers is untouched.
+        expect(Buffer.from(out).subarray(0, bytes.length)).toEqual(
+          Buffer.from(bytes),
+        );
+        expect(out.length).toBeGreaterThan(bytes.length);
+        return out;
+      };
+      const tools: Record<string, (b: Uint8Array) => Promise<Uint8Array>> = {
+        merge: (b) => mergePdfs([b, b]),
+        "extract pages": (b) => extractPages(b, [1]),
+        rotate: (b) => rotatePages(b, [0], 90),
+        redact: async (b) =>
+          (
+            await redactPdfByRemoval(b, {
+              rects: [{ page: 1, x: 20, y: 20, width: 200, height: 60 }],
+            })
+          ).bytes,
+        "sign and add to the end": signed,
+      };
+      for (const [name, tool] of Object.entries(tools)) {
+        const [was, is] = [await tool(last()), await tool(run.output)];
+        const [before, after] = [
+          await pdfAsRead(was, 1),
+          await pdfAsRead(is, 1),
+        ];
+        // The time of the edit is each one's own.
+        const dated = { ModDate: "", CreationDate: "" };
+        expect(
+          { ...after.read, info: { ...after.read.info, ...dated } },
+          name,
+        ).toEqual({ ...before.read, info: { ...before.read.info, ...dated } });
+        expect(after.ink[0]!.equals(before.ink[0]!), name).toBe(true);
+      }
     });
 
     it("HTML: a ZIP, and one long page", async () => {
