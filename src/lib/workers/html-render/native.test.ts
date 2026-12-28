@@ -1396,9 +1396,10 @@ describe("the watch on a browser's memory", () => {
     expect([refused.watches, refused.running]).toEqual([1, 0]);
 
     const stop = new AbortController();
+    // Over the limit in the same moment: the attempt is another worker's now.
     const aborted = await watched(
       silent(),
-      () => (stop.abort(), 1),
+      () => (stop.abort(), over()),
       stop.signal,
     );
     expect(aborted.answer).toMatchObject({ name: "AttemptAbortedError" });

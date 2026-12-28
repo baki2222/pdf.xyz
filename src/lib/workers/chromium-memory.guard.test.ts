@@ -12,8 +12,13 @@
  *    call `watchMemory`. The one there is (`html-render/native.ts`) gives a
  *    caller that names no limit the default, so a new caller of it has one by
  *    construction; `html-render/memory-limit.test.ts` runs that.
- *  - the PRINTERS: modules that call a method of the runner. Each, or a module
- *    that imports it, must ask `instanceof RenderMemoryError`.
+ *  - the PRINTS: calls of a method of the runner, wherever they stand. Each
+ *    must be in a `try` whose `catch` asks `instanceof RenderMemoryError`.
+ *    A runner wrapped around another passes the error on and is not one.
+ *
+ * Until 2026-12-28 it was enough that a module which imports the printing one
+ * asked. EPUB to PDF asks and imports HTML to PDF's engine for its types and
+ * errors, so HTML to PDF and Webpage to PDF could both have stopped asking.
  *
  * That the answer is final and in the tool's own words is run, tool by tool,
  * in `html-render/memory-limit.test.ts`: this guard only sees that a new tool
@@ -30,7 +35,6 @@ import {
   parse,
   rel,
   spawnSitesIn,
-  valueImports,
 } from "@/tests/spawn-sites";
 import { createNativeChromiumPdfRunner } from "./html-render/native";
 import { resolveNativeHtmlRenderConfig } from "./html-render/native-config";
@@ -68,43 +72,58 @@ function launches(source: TS.SourceFile): boolean {
   return takesLauncher || (knowsBrowser && spawnSitesIn(source).length > 0);
 }
 
-const prints = (source: TS.SourceFile) =>
+const asksForMemory = (node: TS.Node, source: TS.SourceFile) =>
   some(
-    source,
-    (n) =>
-      ts.isCallExpression(n) &&
-      ts.isPropertyAccessExpression(n.expression) &&
-      METHODS.has(n.expression.name.text),
-  );
-const asksForMemory = (source: TS.SourceFile) =>
-  some(
-    source,
+    node,
     (n) =>
       ts.isBinaryExpression(n) &&
       n.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword &&
       n.right.getText(source) === "RenderMemoryError",
   );
 
+/** Every print in a module: the method, and whether its `catch` asks. */
+function printsIn(source: TS.SourceFile) {
+  const prints: { method: string; asked: boolean }[] = [];
+  const visit = (node: TS.Node, asked: boolean): void => {
+    // `renderPackage: (pkg) => inner.renderPackage(pkg)`: a runner itself.
+    if (
+      (ts.isMethodDeclaration(node) || ts.isPropertyAssignment(node)) &&
+      METHODS.has(node.name.getText(source))
+    )
+      return;
+    if (ts.isTryStatement(node)) {
+      const here = node.catchClause && asksForMemory(node.catchClause, source);
+      visit(node.tryBlock, asked || here === true);
+      if (node.catchClause) visit(node.catchClause, asked);
+      if (node.finallyBlock) visit(node.finallyBlock, asked);
+      return;
+    }
+    if (ts.isCallExpression(node)) {
+      const { expression: callee } = node;
+      const name = ts.isPropertyAccessExpression(callee) ? callee.name : callee;
+      if (ts.isIdentifier(name) && METHODS.has(name.text))
+        prints.push({ method: name.text, asked });
+    }
+    ts.forEachChild(node, (child) => visit(child, asked));
+  };
+  visit(source, false);
+  return prints;
+}
+
 function look(files: readonly string[]) {
   const sources = files.map((file) => ({ file, source: parse(file) }));
   const launchers = sources.filter(({ source }) => launches(source));
-  const printers = sources.filter(({ source }) => prints(source));
-  const asking = sources.filter(({ source }) => asksForMemory(source));
+  const prints = sources.flatMap(({ file, source }) =>
+    printsIn(source).map((print) => ({ file, ...print })),
+  );
   return {
     launchers: launchers.map(({ file }) => file),
     unwatched: launchers
       .filter(({ source }) => !calls(source, "watchMemory"))
       .map(({ file }) => file),
-    printers: printers.map(({ file }) => file),
-    undecided: printers
-      .filter(
-        ({ file }) =>
-          !asking.some(
-            (other) =>
-              other.file === file || valueImports(other.file).includes(file),
-          ),
-      )
-      .map(({ file }) => file),
+    printers: [...new Set(prints.map(({ file }) => file))],
+    methods: new Set(prints.map(({ method }) => method)),
+    undecided: prints.filter(({ asked }) => !asked),
   };
 }
 
@@ -130,6 +149,8 @@ describe("what was found (health)", () => {
       found.printers.map((f) => rel(f)).join(", "),
     ).toBeGreaterThanOrEqual(3);
     expect(found.printers.length).toBeLessThan(12);
+    // Whatever the runner can be asked for, somebody was seen asking.
+    expect(found.methods).toEqual(METHODS);
   });
 });
 
@@ -138,8 +159,10 @@ describe("GUARD: every browser the worker starts has a memory limit", () => {
     expect(found.unwatched.map((f) => rel(f))).toEqual([]);
   });
 
-  it("each module that prints says what a browser past the limit means", () => {
-    expect(found.undecided.map((f) => rel(f))).toEqual([]);
+  it("each print says what a browser past the limit means", () => {
+    expect(
+      found.undecided.map(({ file, method }) => `${rel(file)} ${method}`),
+    ).toEqual([]);
   });
 });
 
@@ -174,27 +197,35 @@ describe("the detector itself (controls)", () => {
     expect(seen.unwatched).toEqual([own, flag, borrowed]);
   });
 
-  it("a new tool that prints and does not ask is reported; asked by itself or by its importer, it is not", () => {
+  it("a print whose own catch does not ask is reported, whoever else asks", () => {
     const silent = fixture(
       "silent-tool",
       `export const a = (r: any) => r.renderPackage({});`,
     );
-    const itself = fixture(
-      "asking-tool",
-      `export const a = (r: any, e: unknown, RenderMemoryError: any) =>
-         e instanceof RenderMemoryError ? r.renderHtml() : 0;`,
+    const half = fixture(
+      "half-asking-tool",
+      `export function a(r: any, RenderMemoryError: any) {
+         try { return r.renderHtml(); }
+         catch (e) { return e instanceof RenderMemoryError; }
+       }
+       export function b({ renderUrl }: any) {
+         try { return renderUrl("x"); } catch { return a; }
+       }`,
     );
-    const inner = fixture(
-      "inner",
-      `export const b = (r: any) => r.renderUrl("x");`,
-    );
-    const outer = fixture(
-      "outer",
-      `import { b } from "./inner";
+    const importer = fixture(
+      "importer",
+      `import { b } from "./half-asking-tool";
        export const c = (e: unknown, RenderMemoryError: any) => e instanceof RenderMemoryError || b;`,
     );
-    const seen = look([silent, itself, inner, outer]);
-    expect(seen.printers).toEqual([silent, itself, inner]);
-    expect(seen.undecided).toEqual([silent]);
+    const wrapper = fixture(
+      "wrapper",
+      `export const d = (r: any) => ({ renderSite: (s: any) => r.renderSite(s) });`,
+    );
+    const seen = look([silent, half, importer, wrapper]);
+    expect(seen.printers).toEqual([silent, half]);
+    expect(seen.undecided).toEqual([
+      { file: silent, method: "renderPackage", asked: false },
+      { file: half, method: "renderUrl", asked: false },
+    ]);
   });
 });

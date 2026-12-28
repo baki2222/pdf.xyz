@@ -166,13 +166,6 @@ export function valueSpecifiers(source: TS.SourceFile): string[] {
   return specs;
 }
 
-/** The files of ours that `file` loads itself. */
-export function valueImports(file: string, root = REPO_ROOT): string[] {
-  return valueSpecifiers(parse(file)).flatMap(
-    (spec) => resolveImport(file, spec, root) ?? [],
-  );
-}
-
 /** The value-import closure of `entries` (files of ours only). */
 export function valueImportGraph(
   entries: readonly string[],
@@ -184,8 +177,10 @@ export function valueImportGraph(
     const file = queue.pop()!;
     if (seen.has(file)) continue;
     seen.add(file);
-    for (const target of valueImports(file, root)) {
-      if (!seen.has(target) && /\.tsx?$/.test(target)) queue.push(target);
+    for (const spec of valueSpecifiers(parse(file))) {
+      const target = resolveImport(file, spec, root);
+      if (target && !seen.has(target) && /\.tsx?$/.test(target))
+        queue.push(target);
     }
   }
   return [...seen].sort();

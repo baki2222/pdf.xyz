@@ -243,14 +243,23 @@ describe("a job whose browser holds more than one job may have", () => {
     },
   );
 
-  it("a translation is delivered without its PDF, once, and its tokens are charged", async () => {
-    const { seams, started, ended } = browsers(OVER);
-    const done = await job(
-      "translate-pdf",
-      seams,
-      { name: "a.pdf", type: "application/pdf", bytes: text("%PDF-1.7") },
-      { targetLanguage: "fr" },
-    );
+  it("a translation is delivered without its PDF, once, and charged as after the time limit", async () => {
+    const translated = async (holds: number | null, env = {}) => {
+      store = new DevWorkerStore();
+      resetRateLimitGuardForTests();
+      const browser = browsers(holds);
+      const done = await job(
+        "translate-pdf",
+        browser.seams,
+        { name: "a.pdf", type: "application/pdf", bytes: text("%PDF-1.7") },
+        { targetLanguage: "fr" },
+        env,
+      );
+      return { ...browser, done, used: (await peekAiSpendCeiling()).used };
+    };
+    const late = await translated(null, { PDFXYZ_HTML_RENDER_TIMEOUT_MS: "9" });
+    expect(late.done.results?.ai?.pdf).toMatchObject({ reason: "timeout" });
+    const { done, used, started, ended } = await translated(OVER);
     expect(done.status).toBe("completed");
     expect(done.artifacts?.map((a) => a.contentType)).toEqual([
       "application/zip",
@@ -260,7 +269,9 @@ describe("a job whose browser holds more than one job may have", () => {
       reason: "out_of_memory",
     });
     expect([started(), ended()]).toEqual([1, 1]);
-    expect((await peekAiSpendCeiling()).used).toBeGreaterThan(0);
+    expect(used).toBeGreaterThan(0);
+    expect(used).toBe(late.used);
+    expect(done.results?.ai?.usage).toEqual(late.done.results?.ai?.usage);
   });
 
   it("the operator's own number is the one that counts", async () => {

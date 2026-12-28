@@ -47,10 +47,9 @@ export const HTML_RENDER_DEFAULT_MAX_INPUT_BYTES = 20 * 1024 * 1024;
  *
  * A worker runs one job at a time (`../daemon/daemon.ts`), so one such browser
  * is there at once, and beside it only a small one while a new worker proves
- * itself, the daemon, its waiting children and the malware scanner. On a host
- * of 12 GB this leaves them two thirds. It is what a PDF's reader may hold too
- * (`ISOLATED_RSS_MB`), and the two never run together. A second worker on the
- * same host would need the room again.
+ * itself, the daemon, its waiting children and the malware scanner. It is
+ * what a PDF's reader may hold too (`ISOLATED_RSS_MB`), and the two never run
+ * together. A second worker on the same host would need the room again.
  */
 export const HTML_RENDER_DEFAULT_MAX_MEMORY_BYTES = 4096 * 1024 * 1024;
 

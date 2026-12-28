@@ -2,9 +2,9 @@
  * The memory a browser and the processes it started hold, read from /proc, and
  * the stop when it passes a limit.
  *
- * WHY (2026-12-28): a render had a limit on its time, its input and its
- * output, and none on its memory, which every other visitor's job shares. This
- * asks for the property itself, whatever the page did.
+ * WHY (2026-12-28): the limits on a render's time, input and output do not
+ * bound its memory, which every other visitor's job shares. This asks for the
+ * property itself, whatever the page did.
  */
 import { readdirSync, readFileSync } from "node:fs";
 
@@ -52,6 +52,10 @@ export function treeMemory(pid: number, proc = "/proc"): number | null {
   for (let at = open.pop(); at !== undefined; at = open.pop()) {
     sum += held.get(at) ?? 0;
     open.push(...(under.get(at) ?? []));
+    // Once each. The table is not of one moment: a number given to a new
+    // process while we read could otherwise lead back here for ever.
+    held.delete(at);
+    under.delete(at);
   }
   return sum;
 }
@@ -73,7 +77,13 @@ export function watchMemory(
   let timer: ReturnType<typeof setInterval> | undefined;
   const exceeded = new Promise<never>((_, reject) => {
     timer = setInterval(() => {
-      if ((read(pid) ?? 0) <= maxBytes) return;
+      let held: number | null = null;
+      try {
+        held = read(pid);
+      } catch {
+        // No answer. Thrown from a timer it would end the whole worker.
+      }
+      if ((held ?? 0) <= maxBytes) return;
       clearInterval(timer);
       reject(new RenderMemoryError(maxBytes));
     }, LOOK_EVERY_MS);
