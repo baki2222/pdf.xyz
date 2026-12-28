@@ -26,7 +26,11 @@ const HIDDEN = 2;
 function mark(
   page: PDFPage,
   Subtype: string,
-  { F = PRINT, drawn = false }: { F?: number; drawn?: boolean } = {},
+  {
+    F = PRINT,
+    drawn = false,
+    empty = false,
+  }: { F?: number; drawn?: boolean; empty?: boolean } = {},
 ) {
   const { context } = page.doc;
   const drawing = context.register(
@@ -45,7 +49,7 @@ function mark(
         QuadPoints: [20, 40, 120, 40, 20, 20, 120, 20],
         C: [1, 1, 0],
         F,
-        ...(drawn ? { AP: { N: drawing } } : {}),
+        ...(drawn ? { AP: { N: drawing } } : empty ? { AP: {} } : {}),
       }),
     ),
   );
@@ -70,7 +74,8 @@ async function pdf(marks: (first: PDFPage, second: PDFPage) => void) {
 const lost = (first: PDFPage, second: PDFPage) => {
   mark(first, "Highlight");
   mark(first, "Highlight");
-  mark(second, "Highlight");
+  // Its entry for a drawing is there, and holds none.
+  mark(second, "Highlight", { empty: true });
   mark(second, "Underline");
 };
 /** Nothing a printed page of the original would show, or shown as it is. */
@@ -81,6 +86,7 @@ const kept = (page: PDFPage) => {
   mark(page, "Link");
   mark(page, "Popup");
   mark(page, "Widget");
+  mark(page, "Widget", { empty: true });
 };
 
 describe.each([

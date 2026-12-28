@@ -858,16 +858,8 @@ export function bakeAnnotationAppearances(
     const flags = num(annot.lookup(PDFName.of("F"))) ?? 0;
     if (!annotationPainted(flags, mode)) continue;
     const ap = annot.lookup(PDFName.of("AP"));
-    if (!(ap instanceof PDFDict)) {
-      if (
-        subtype instanceof PDFName &&
-        subtype !== PDFName.of("Link") &&
-        subtype !== PDFName.of("Widget")
-      )
-        undrawn.push(subtype.decodeText());
-      continue;
-    }
-    let raw: unknown = ap.get(PDFName.of("N"));
+    let raw: unknown =
+      ap instanceof PDFDict ? ap.get(PDFName.of("N")) : undefined;
     const resolved = raw instanceof PDFRef ? context.lookup(raw) : raw;
     if (resolved instanceof PDFDict) {
       // A stateful appearance (check box, radio): pick the current state.
@@ -876,7 +868,15 @@ export function bakeAnnotationAppearances(
       raw = resolved.get(state);
     }
     const ref = streamRef(raw);
-    if (!ref) continue;
+    if (!ref) {
+      if (
+        subtype instanceof PDFName &&
+        subtype !== PDFName.of("Link") &&
+        subtype !== PDFName.of("Widget")
+      )
+        undrawn.push(subtype.decodeText());
+      continue;
+    }
     const stream = context.lookup(ref, PDFStream);
     const rect = numbers(annot.lookup(PDFName.of("Rect")), 4);
     const bbox = numbers(stream.dict.lookup(PDFName.of("BBox")), 4);
