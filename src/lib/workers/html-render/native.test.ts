@@ -1039,9 +1039,11 @@ describe("a webpage render is the page the site answered with, or a named failur
     // Both sides of the boundary, so a threshold off by one in either
     // direction goes red.
     const statuses = [200, 203, 399, 400, 401, 403, 404, 410, 429, 500, 503];
-    const seen = [];
-    for (const status of statuses)
-      seen.push(await failureOf(renderPath(site({ "/page": { status } }))));
+    const seen = await Promise.all(
+      statuses.map((status) =>
+        failureOf(renderPath(site({ "/page": { status } }))),
+      ),
+    );
     expect(seen).toEqual(
       statuses.map((status) =>
         status >= 400 ? { reason: "http", status } : null,

@@ -293,7 +293,7 @@ describe("a job whose browser holds more than one job may have", () => {
  * held to the default, so a new tool cannot print without one.
  */
 describe("a runner whose config names no memory limit", () => {
-  const config = { ...resolveNativeHtmlRenderConfig({}), timeoutMs: 1_500 };
+  const config = { ...resolveNativeHtmlRenderConfig({}), timeoutMs: 300 };
   delete config.maxMemoryBytes;
 
   it("stops at the default", async () => {
