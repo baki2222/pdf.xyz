@@ -18,6 +18,7 @@ import {
 } from "../attempt-abort";
 import {
   placeTablesOnPage,
+  placeWholeTablesOnPage,
   type DetectedTable,
   type PdfLayoutPage,
 } from "./detect";
@@ -381,7 +382,7 @@ export async function runTableExtract(
     // two of its lines a table (2026-11-08). Restored before detection.
     const ocrPages = await (deps.tesseractPages ?? tesseractLayerPages)(input);
     const pages = layout.pages.map((page) =>
-      placeTablesOnPage(
+      (options.statement ? placeTablesOnPage : placeWholeTablesOnPage)(
         ocrPages.has(page.pageNumber) ? restoreTesseractWordWidths(page) : page,
       ),
     );

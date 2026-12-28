@@ -19,6 +19,7 @@ import {
   ResultPanel,
   RunnerSection,
 } from "./runner-kit";
+import { FormAnswersNote } from "./form-answers-note";
 import { NoSelectableTextNote } from "./no-text-note";
 import { ReflowNotes, ReflowRunRow, useReflowRun } from "./reflow-parts";
 import { FileHeader, SinglePdfRunner } from "./single-pdf-runner";
@@ -195,7 +196,13 @@ function EpubEditor({
             </section>
           </div>
         ) : (
-          <NoSelectableTextNote />
+          <div className="flex flex-col gap-4">
+            <FormAnswersNote
+              count={result.losses.formAnswers}
+              madeFile={false}
+            />
+            <NoSelectableTextNote />
+          </div>
         )}
       </ResultPanel>
     );

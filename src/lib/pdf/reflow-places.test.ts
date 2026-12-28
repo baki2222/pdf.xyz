@@ -10,6 +10,7 @@ import { PDFDocument, StandardFonts } from "pdf-lib";
 import { expect, it, describe } from "vitest";
 import { withoutNames } from "@/tests/named-letters-page";
 import { linesFromRight, rightToLeftPdf } from "@/tests/right-to-left-page";
+import { formAnswersNote } from "./form-answers";
 import { chaptersOf } from "./pdf-to-epub";
 import { pdfToHtml } from "./pdf-to-html";
 import { pdfToMarkdown } from "./pdf-to-markdown-read";
@@ -19,7 +20,7 @@ import {
   type ReflowBlock,
   type ReflowDocument,
 } from "./reflow-document";
-import { formAnswersNote, lettersNote } from "./reflow-options";
+import { lettersNote } from "./reflow-options";
 import { readForReflow, type ReflowInput } from "./reflow-read";
 
 const legacy = async () =>

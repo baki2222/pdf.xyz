@@ -133,7 +133,7 @@ const content: ToolContent = {
     },
     {
       q: "Why are my form entries missing from the text?",
-      a: "Answers typed into fillable fields belong to the form, not the page, so they are not extracted. Run the file through Flatten PDF first, which also works in your browser; the entries become page text, though a value can run straight on from the words before it with no space.",
+      a: "Answers typed into fillable fields belong to the form, not the page, so they are not extracted, and the result says how many it left out. Run the file through Flatten PDF first, which also works in your browser; the entries become page text, though a value can run straight on from the words before it with no space.",
     },
     {
       q: "Can it open a password-protected PDF?",

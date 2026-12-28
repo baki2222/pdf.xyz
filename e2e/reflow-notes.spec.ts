@@ -15,11 +15,11 @@ import { fileInput, waitForHydration } from "./helpers";
  */
 test.use({ viewport: { width: 375, height: 812 } });
 
-async function filledForm(): Promise<Uint8Array> {
+async function filledForm(words = "Name"): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const page = doc.addPage([400, 400]);
-  page.drawText("Name", { x: 40, y: 300, size: 12, font });
+  page.drawText(words, { x: 40, y: 300, size: 12, font });
   const name = doc.getForm().createTextField("name");
   name.setText("Mary Whitcombe");
   name.addToPage(page, { x: 100, y: 294, width: 200, height: 20 });
@@ -29,9 +29,9 @@ async function filledForm(): Promise<Uint8Array> {
 for (const { slug, run, ready } of [
   { slug: "pdf-to-html", run: "Convert to HTML", ready: "HTML file ready" },
   { slug: "pdf-to-epub", run: "Convert to EPUB", ready: "EPUB ready" },
-])
+]) {
   test(`${slug} says what is missing from the file`, async ({ page }) => {
-    const convert = async (bytes: Uint8Array) => {
+    const convert = async (bytes: Uint8Array, title = ready) => {
       await page.goto(`/tools/${slug}`);
       const input = fileInput(page);
       await waitForHydration(input);
@@ -41,7 +41,7 @@ for (const { slug, run, ready } of [
         buffer: Buffer.from(bytes),
       });
       await page.getByRole("button", { name: run }).click();
-      await expect(page.getByRole("heading", { name: ready })).toBeVisible({
+      await expect(page.getByRole("heading", { name: title })).toBeVisible({
         timeout: 60_000,
       });
       expect(
@@ -70,4 +70,17 @@ for (const { slug, run, ready } of [
     await expect(
       page.getByRole("link", { name: "Open Flatten PDF" }),
     ).toHaveAttribute("href", "/tools/flatten-pdf");
+
+    // Nothing on the page but the answer: no file, and until 2026-12-28 the
+    // page called it a scan and was silent about the answer.
+    await convert(await filledForm(""), "No selectable text found");
+    await expect(
+      page.getByText(
+        /^1 answer filled in on this form is not part of the page/,
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Open Flatten PDF" }),
+    ).toBeVisible();
   });
+}

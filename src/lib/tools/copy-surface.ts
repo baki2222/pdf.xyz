@@ -225,6 +225,7 @@ export function copyFiles(): string[] {
     path.join(ROOT, "src", "lib", "pdf", "pdf-to-tiff-options.ts"),
     // PDF to HTML and PDF to EPUB (2026-12-23): their hints and notes.
     path.join(ROOT, "src", "lib", "pdf", "reflow-options.ts"),
+    path.join(ROOT, "src", "lib", "pdf", "form-answers.ts"),
     path.join(ROOT, "src", "lib", "pdf", "pdf-to-html.ts"),
     // Verify PDF Signatures (2026-12-23): every sentence of its report.
     path.join(ROOT, "src", "lib", "pdf", "signature-check", "copy.ts"),

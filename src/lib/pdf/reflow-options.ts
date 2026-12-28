@@ -73,12 +73,6 @@ export function lettersNote({
     : null;
 }
 
-/** The answers of a filled form, which are not in the file. */
-export const formAnswersNote = (n: number): string | null =>
-  n > 0
-    ? `${count(n, "answer", "answers")} filled in on this form ${n === 1 ? "is" : "are"} not in the file. Flatten PDF makes typed answers part of the page. Convert the PDF it gives you, and look where they land: they can end up away from their question.`
-    : null;
-
 /** Why pictures are missing, when some are. */
 export const picturesLeftOutNote = (n: number): string | null =>
   n > 0
