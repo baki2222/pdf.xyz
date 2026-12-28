@@ -59,6 +59,7 @@ import {
 import { EpubLayoutOptions } from "./epub-layout-options";
 import { EpubFilePicker } from "./epub-file-picker";
 import { EpubResultNote, epubResultSentence } from "./epub-result-note";
+import { untaggedSentence } from "./untagged-note";
 import {
   DEFAULT_EPUB_RENDER_OPTIONS,
   epubRenderOptionsBag,
@@ -309,6 +310,8 @@ function HtmlRenderRunArea({ mode, tool }: { mode: Mode; tool: Tool }) {
       }),
   });
   const { busy, outcome, setOutcome, run } = job;
+  const untagged =
+    outcome?.ok === true && untaggedSentence(outcome.job, mode === "url");
   const [source, setSource] = useState<HtmlSourceState>(FILE_SOURCE);
   const ceilingBytes = usePickFacts(tool)?.ceilingBytes ?? null;
   const onHtmlFile = useCallback(
@@ -694,6 +697,11 @@ function HtmlRenderRunArea({ mode, tool }: { mode: Mode; tool: Tool }) {
         >
           <p className="text-ok text-sm">Your PDF is ready.</p>
           {mode === "epub" && <EpubResultNote job={outcome.job} />}
+          {untagged && (
+            <p role="status" className="text-muted text-sm leading-relaxed">
+              {untagged}
+            </p>
+          )}
           <DownloadCta
             onClick={() =>
               downloadBytes(outcome.output, outcome.artifact.filename)

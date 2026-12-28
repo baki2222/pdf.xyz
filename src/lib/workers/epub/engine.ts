@@ -174,6 +174,9 @@ export function bookDocuments(
   book: EpubBook,
   options: EpubRenderOptions,
 ): PackageDocument[] {
+  // Joining the chapters leaves their tags behind (`page-copy`), and they take
+  // half of Chromium's time and memory, so it is not asked for them.
+  const generateTaggedPDF = false;
   const reflow = planPrint({
     pageSize: options.pageSize,
     orientation: "portrait",
@@ -186,8 +189,8 @@ export function bookDocuments(
     url: chapterUrl(chapter.path),
     viewport: chapter.viewport,
     printParams: chapter.viewport
-      ? fixedLayoutPrintParams(chapter.viewport)
-      : reflow,
+      ? { ...fixedLayoutPrintParams(chapter.viewport), generateTaggedPDF }
+      : { ...reflow, generateTaggedPDF },
   }));
 }
 
@@ -394,7 +397,7 @@ export async function joinChapters(
     destination(item.chapter, item.fragment),
   );
   return {
-    bytes: await out.save({ useObjectStreams: false }),
+    bytes: await out.save(),
     pages: pages.length,
     bookmarks,
   };

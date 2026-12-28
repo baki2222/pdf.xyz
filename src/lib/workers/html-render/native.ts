@@ -19,6 +19,7 @@ import {
   type PackageDocument,
   type HtmlRenderDeps,
   type HtmlSite,
+  type RenderRun,
   type WebpageFetchFailure,
 } from "./engine";
 import {
@@ -30,6 +31,7 @@ import {
 } from "./network";
 import {
   HTML_RENDER_DEFAULT_MAX_MEMORY_BYTES,
+  HTML_RENDER_MAX_RAW_BYTES,
   resolveNativeHtmlRenderConfig,
   type NativeHtmlRenderConfig,
 } from "./native-config";
@@ -57,6 +59,7 @@ import {
 import { selfClosingTags } from "./self-closing";
 import { answerArchiveRequest } from "./zip-site";
 import { RenderMemoryError, watchMemory } from "./memory-watch";
+import { packPrintedPdf } from "./pack";
 import { stampFooterTemplate } from "./stamp";
 import {
   LAZY_SCROLL_FRAME_WAIT_MS,
@@ -495,6 +498,23 @@ export async function noScripts(
   );
 }
 
+/**
+ * The most elements a page may have and still be printed with the tags a
+ * screen reader uses. Chromium writes one or more tags for each element, and
+ * they take about half of a long page's time and memory. Measured in the
+ * worker image on 2026-12-28 with reports of text and tables: 210,000 elements
+ * took 52 s with tags and 28 without, and 417,000 took 77 s without, where
+ * the time limit is 120 s. So past this number a page prints without them, and
+ * its visitor is told, where it would otherwise not print at all.
+ *
+ * It is where the 100 MB limit stood on Chromium's own bytes, so no page that
+ * printed with its tags before lost them.
+ */
+export const MAX_TAGGED_ELEMENTS = 330_000;
+
+/** The page's own elements; one inside a frame is not counted. */
+const COUNT_ELEMENTS = 'document.getElementsByTagName("*").length';
+
 /** Real time between two turns of the clock while a chosen wait runs. */
 const WAIT_TURN_MS = 50;
 
@@ -580,7 +600,14 @@ export async function printToPdf(
     if (chunk.eof) break;
   }
   await cdp.send("IO.close", { handle: stream }, sessionId).catch(() => {});
-  return new Uint8Array(Buffer.concat(chunks));
+  const { buffer, byteOffset, byteLength } = Buffer.concat(chunks);
+  return new Uint8Array(buffer, byteOffset, byteLength);
+}
+
+/** How far a render is, for the time limit to say. */
+export interface RenderStage {
+  /** Has the page loaded, and is it being laid out and printed? */
+  printing: () => boolean;
 }
 
 /**
@@ -592,7 +619,7 @@ export async function printToPdf(
 export interface ChromiumWorkRunner {
   withBrowser<T>(
     signal: AbortSignal | undefined,
-    work: (cdp: CdpConnection) => Promise<T>,
+    work: (cdp: CdpConnection, stage: RenderStage) => Promise<T>,
   ): Promise<T>;
 }
 
@@ -617,6 +644,8 @@ export function createNativeChromiumPdfRunner(
 
   async function drive(
     cdp: CdpConnection,
+    stage: RenderStage,
+    run: RenderRun,
     target: RenderTarget,
     options: HtmlRenderOptions,
     screenPlan: PrintPlan,
@@ -991,6 +1020,12 @@ export function createNativeChromiumPdfRunner(
         pageSession,
       );
 
+    stage.printing = () => !loading.has(mainFrameId);
+    const elements = await isolated("pdfxyz-count", COUNT_ELEMENTS);
+    const untagged =
+      typeof elements === "number" && elements > MAX_TAGGED_ELEMENTS;
+    if (untagged) run.onUntagged?.();
+
     // One long page: lay the chosen styles (print, unless screen was asked
     // for) out at the printed width, and read the content's height from the
     // layout — not from page script, which could report anything.
@@ -1024,8 +1059,11 @@ export function createNativeChromiumPdfRunner(
     return printToPdf(
       cdp,
       pageSession,
-      plan.printParams(contentHeight),
-      config.maxOutputBytes,
+      {
+        ...plan.printParams(contentHeight),
+        ...(untagged ? { generateTaggedPDF: false } : {}),
+      },
+      HTML_RENDER_MAX_RAW_BYTES,
       { isLoading: () => loading.has(mainFrameId), spend: spendVirtualTime },
     );
   }
@@ -1222,7 +1260,7 @@ export function createNativeChromiumPdfRunner(
   async function render(
     target: RenderTarget,
     options: HtmlRenderOptions,
-    signal: AbortSignal | undefined,
+    run: RenderRun,
   ): Promise<Uint8Array> {
     // Webpages get bookmarks from their headings, and the address-and-date
     // line when it was asked for (audit webpage-to-pdf#7, `./stamp`).
@@ -1247,16 +1285,15 @@ export function createNativeChromiumPdfRunner(
       target.kind === "url" && options.viewport !== "auto"
         ? planPrint({ ...options, viewport: "auto" }, extras)
         : plan;
-    const bytes = await withBrowser(signal, (cdp) =>
-      drive(cdp, target, options, plan, paperPlan),
+    const printed = await withBrowser(run.signal, (cdp, stage) =>
+      drive(cdp, stage, run, target, options, plan, paperPlan),
     );
-    if (
-      bytes.byteLength === 0 ||
-      bytes.byteLength > config.maxOutputBytes ||
-      !looksLikePdf(bytes)
-    ) {
+    if (printed.byteLength === 0 || !looksLikePdf(printed))
       throw new Error("Chromium produced no usable PDF output.");
-    }
+    // The browser and its memory are gone by now.
+    const bytes = await packPrintedPdf(printed, run.signal);
+    if (bytes.byteLength > config.maxOutputBytes)
+      throw new RenderOutputTooLargeError(config.maxOutputBytes);
     return bytes;
   }
 
@@ -1267,7 +1304,7 @@ export function createNativeChromiumPdfRunner(
    */
   async function withBrowser<T>(
     signal: AbortSignal | undefined,
-    work: (cdp: CdpConnection) => Promise<T>,
+    work: (cdp: CdpConnection, stage: RenderStage) => Promise<T>,
   ): Promise<T> {
     throwIfAttemptAborted(signal);
     const dir = await fs.mkdtemp(path.join(baseTmp, "pdfxyz-html-"));
@@ -1277,10 +1314,12 @@ export function createNativeChromiumPdfRunner(
       ...signalOption(signal),
     });
     const cdp = new CdpConnection(proc.pipe);
+    const stage: RenderStage = { printing: () => false };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(
-        () => reject(new RenderTimeoutError(config.timeoutMs)),
+        () =>
+          reject(new RenderTimeoutError(config.timeoutMs, stage.printing())),
         config.timeoutMs,
       );
     });
@@ -1307,7 +1346,7 @@ export function createNativeChromiumPdfRunner(
       try {
         return await Promise.race([
           aborted,
-          work(cdp),
+          work(cdp, stage),
           deadline,
           died,
           ...(memory ? [memory.exceeded] : []),
@@ -1348,18 +1387,18 @@ export function createNativeChromiumPdfRunner(
     renderHtml(input, options = DEFAULT_HTML_RENDER_OPTIONS, run = {}) {
       if (input.byteLength > config.maxInputBytes)
         throw new Error("Input exceeds size limit.");
-      return render({ kind: "html", bytes: input }, options, run.signal);
+      return render({ kind: "html", bytes: input }, options, run);
     },
     renderUrl(
       url,
       options = DEFAULT_HTML_RENDER_OPTIONS,
-      run: RunControl = {},
+      run: RenderRun = {},
       capture = DEFAULT_WEBPAGE_CAPTURE_OPTIONS,
     ) {
-      return render({ kind: "url", url, capture }, options, run.signal);
+      return render({ kind: "url", url, capture }, options, run);
     },
     renderSite(site, options = DEFAULT_HTML_RENDER_OPTIONS, run = {}) {
-      return render({ kind: "site", site }, options, run.signal);
+      return render({ kind: "site", site }, options, run);
     },
   };
 }

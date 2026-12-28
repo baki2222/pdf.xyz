@@ -173,7 +173,7 @@ export async function joinDrawings(
   if (title) out.setTitle(title);
   out.setProducer("pdf.xyz SVG to PDF (Chromium)");
   return {
-    bytes: await out.save({ useObjectStreams: false }),
+    bytes: await out.save(),
     pages: joined.length,
     ink,
   };

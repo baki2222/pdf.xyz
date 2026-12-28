@@ -39,6 +39,7 @@ import { cn } from "@/lib/utils";
 import { jobBusyLabel } from "../../worker-job";
 import { useWorkerPanel } from "../../worker-panel-shell";
 import { Spinner } from "../runner-kit";
+import { untaggedSentence } from "../../untagged-note";
 import { useBatchRunner, type BatchUnit } from "../use-batch-runner";
 import { useUnsavedGuard } from "../use-unsaved-guard";
 import { BatchChoice } from "./batch-choice";
@@ -66,6 +67,8 @@ const addresses = (n: number) => `${n} ${n === 1 ? "address" : "addresses"}`;
 
 interface Captured extends CapturedPage {
   name: string;
+  /** What its card would say beside the download. */
+  note: string | null;
 }
 const outputsOf = (row: Captured) => [{ name: row.name, blob: row.blob }];
 
@@ -144,10 +147,11 @@ export function WebpageBatch({
     );
     return async (file: File, signal: AbortSignal): Promise<Captured> => {
       setJobPhase(null);
-      const { artifact, output } = await one(file, signal);
+      const { artifact, output, job } = await one(file, signal);
       return {
         address: addressOf.get(file)!,
         name: artifact.filename,
+        note: untaggedSentence(job, true),
         blob: new Blob([output as BlobPart], { type: artifact.contentType }),
       };
     };
@@ -338,6 +342,7 @@ export function WebpageBatch({
       progressLabel="Webpage to PDF list progress"
       footnote="The pages are captured one at a time."
       outputs={outputsOf}
+      rowNote={({ result }) => (result?.note ? { text: result.note } : null)}
       describe={(row) => `${row.name} · ${formatBytes(row.blob.size)}`}
       downloadLabel={(_item, row) => `Download ${row.name}`}
       doneSentence={(p) => `List complete. ${p.done} done, ${p.error} failed.`}
