@@ -74,11 +74,7 @@ function neighbours(
  * Raise every hollow that has no way out to the grid's side to the level of
  * its rim: cells are taken from the sides inwards, darkest first.
  */
-function fillHollows(
-  grid: Float32Array,
-  cols: number,
-  rows: number,
-): Float32Array {
+function fillHollows(grid: Float32Array, cols: number): Float32Array {
   const out = new Float32Array(grid.length);
   const seen = new Uint8Array(grid.length);
   const queue: number[][] = Array.from({ length: 256 }, () => []);
@@ -155,7 +151,6 @@ export function evenLight(
       Math.min,
     ),
     cols,
-    rows,
   );
   histogram.fill(0);
   for (const v of closed) histogram[v]! += 1;

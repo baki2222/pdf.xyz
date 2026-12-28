@@ -5,7 +5,6 @@ import {
   renderDimensions,
   type Thumbnail,
 } from "./render-utils";
-import { stampImageDpi } from "./image-dpi-stamp";
 import { PDFJS_DOCUMENT_DEFAULTS } from "./wasm-assets";
 import { awaitPdfjsDocument, loadPdfjs } from "./pdfjs";
 import {
@@ -563,6 +562,10 @@ export async function rasterizePdf(
     bytes: data,
   });
   const encode = rasterCapture(format, { quality, grayscale });
+  // Fetched beside the pages, not before them. Its failure is seen where it
+  // is awaited; the empty catch only keeps it from being reported twice.
+  const stamp = import("./image-dpi-stamp");
+  stamp.catch(() => {});
   const pages = await capturePdfPages(bytes, {
     ...rest,
     // A grayscale JPEG is encoded from the luminance plane by
@@ -574,7 +577,7 @@ export async function rasterizePdf(
     // (after the pixel ceiling); no encoder writes one (image-dpi-stamp.ts).
     capture: async (canvas, { dpi }): Promise<Uint8Array | null> => {
       const image = await encode(canvas);
-      return image && stampImageDpi(image, dpi);
+      return image && (await stamp).stampImageDpi(image, dpi);
     },
     onPage: onPage && ((page) => onPage(toRasterPage(page))),
   });

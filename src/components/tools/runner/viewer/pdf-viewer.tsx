@@ -1130,7 +1130,10 @@ function ViewerShell({ pdf, doc }: { pdf: LoadedPdf; doc: ViewerPdf }) {
                     }
                   />
                 </label>
-                <p data-viewer-print-note="" className="min-w-0 flex-1">
+                <p
+                  data-viewer-print-note=""
+                  className="min-w-0 flex-1 max-sm:basis-full"
+                >
                   {printNote ?? VIEWER_PRINT_WAITING}
                 </p>
               </div>
