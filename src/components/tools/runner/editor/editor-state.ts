@@ -319,6 +319,15 @@ export function hasEdits(state: EditorState, pageCount: number): boolean {
   );
 }
 
+/**
+ * Would a visitor lose something by leaving the file? What is there to apply,
+ * and a signature that was made and waits for its place: "Change file", which
+ * stands beside the file's name since 2026-12-28, threw one away unasked.
+ */
+export const holdsWork = (state: EditorState, pageCount: number): boolean =>
+  hasEdits(withTyped(state), pageCount) ||
+  (state.tool === "signature" && state.pending !== null);
+
 /** The state as it would be if what is being typed were finished now. */
 export const withTyped = (state: EditorState): EditorState =>
   state.editing ? finishEdit(state) : state;

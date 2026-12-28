@@ -44,6 +44,7 @@ import {
 import {
   editorReducer,
   hasEdits,
+  holdsWork,
   withTyped,
   initialEditorState,
   removedLinks,
@@ -247,7 +248,7 @@ function EditorSession({
   const edited = hasEdits(withTyped(state), pdf.pageCount);
   // Placed but not yet applied, the edits are lost by leaving; applied,
   // they are in the result.
-  useUnsavedGuard(edited && !result, "your edits");
+  useUnsavedGuard(holdsWork(state, pdf.pageCount) && !result, "your edits");
   // What this edit takes out of a signed file, which decides how it is saved.
   const removals = appendsToSigned(pdf)
     ? removalsIn(

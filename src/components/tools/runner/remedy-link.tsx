@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { isPlainClick } from "@/lib/intent/links";
 import { loadLaunch } from "@/lib/intent/load-launch";
-import { confirmLeave } from "@/lib/intent/unsaved";
 import type { Remedy } from "@/lib/pdf/remedies";
 import { useToolRun } from "./tool-context";
 
@@ -15,7 +14,9 @@ import { useToolRun } from "./tool-context";
  * origin, and the job's way back (`pending`: the tool that sent it), so the
  * fix's result continues to this tool first. A modified click (new tab) is
  * the plain link it always was; a stash the browser refuses navigates
- * plainly, and the page there asks for the file.
+ * plainly, and the page there asks for the file. Unsaved work is asked about by
+ * the page's own link guard (`use-unsaved-guard.ts`), which sees the press
+ * first: asked by the launch as well, it was asked twice (2026-12-28).
  *
  * Its own component because it needs the App Router (the plain link does
  * not, and an alert drawn outside a page never reaches here), and its own
@@ -56,7 +57,6 @@ export function CarryingRemedyLink({
             ...(run ? { pending: { toolSlug: run.slug, parkedId: null } } : {}),
             suggestion: { source: "remedy", rank: 1 },
             router,
-            confirmLeave,
           });
           if (result === "failed") router.push(remedy.href);
         } finally {
