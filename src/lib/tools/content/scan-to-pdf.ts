@@ -109,7 +109,7 @@ const content: ToolContent = {
     },
     {
       q: "What do Document and Black & white do?",
-      a: "Document converts the photo to grayscale, lifts the shaded parts of the page and stretches the contrast, so dim paper and paper in a hand's or phone's shadow become white and text becomes dark; the page is stored as a single gray channel. A picture on the page keeps its gray tones, but a plain gray one that runs off the page's edge can be taken for a shadow and come out lighter; use Original for such a page. Paper in very deep shadow stays dark. Black & white turns every pixel pure black or pure white, comparing each one with the brightness of the area around it, and stores the page at one bit per pixel, which gives the smallest file. Original keeps the photo's colour.",
+      a: "Document converts the photo to grayscale, lifts the shaded parts of the page and stretches the contrast, so dim paper and paper in a hand's or phone's shadow become white and text becomes dark; the page is stored as a single gray channel. A picture on the page keeps its gray tones, but a plain gray area that runs off the page's edge, such as a gray column or header, can be taken for a shadow and turn white; use Original for such a page. Paper in very deep shadow stays dark. Black & white turns every pixel pure black or pure white, comparing each one with the brightness of the area around it, and stores the page at one bit per pixel, which gives the smallest file. Original keeps the photo's colour.",
     },
     {
       q: "Why did my photo come out sideways?",

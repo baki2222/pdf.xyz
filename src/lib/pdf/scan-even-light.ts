@@ -13,10 +13,14 @@
  *     shade (the shadow of a hand or phone comes in from the page's side), so
  *     it takes the level of the paper around it and keeps its tones;
  *  4. a strongly coloured place, or one under about a third of the paper's
- *     level (a table, a black photo), is not paper: no lift.
+ *     level (a table, a black photo), is not paper: no lift;
+ *  5. paper has marks darker than itself, never lighter. A grey place with
+ *     lighter ones is a photograph, or print with white letters: no lift. Where such places are more than the paper,
+ *     the page is a picture and nothing on it is lifted.
  *
- * What it cannot tell apart, by construction: a plain grey picture that runs
- * off the page's edge looks like shade and is lightened.
+ * What it cannot tell apart, by construction: a plain grey area with nothing
+ * light in it that runs off the page's edge looks like shade and turns white.
+ * So does one whose white letters stand within about 4 mm of the paper.
  *
  * Pure: the preview and the full page run the same code at two sizes.
  */
@@ -100,6 +104,147 @@ function fillHollows(grid: Float32Array, cols: number): Float32Array {
   return out;
 }
 
+/** Neighbouring blocks this near in level are one place. */
+const SAME_PLACE = 0.08;
+/** A pixel this much over the paper's level is no paper. */
+const LIGHTER = 0.15;
+/** A block with this share of such pixels is marked. */
+const MARKED_SHARE = 0.03;
+/** More marked blocks than this are writing; fewer may be dust or glare. */
+const MARKS = 5;
+/** Places smaller than this many blocks are the soft edge of another. */
+const EDGE_ONLY = 24;
+
+/**
+ * `grid` without its narrow bright spots: whatever is under `2r + 1` cells
+ * wide and stands alone sinks to the level around it. A tip of the lit paper
+ * keeps its level, because it hangs together with the rest.
+ */
+function dropSpots(
+  grid: Float32Array,
+  cols: number,
+  rows: number,
+  r: number,
+): Float32Array {
+  const out = neighbours(grid, cols, rows, r, Math.min);
+  const queue: number[][] = Array.from({ length: 256 }, () => []);
+  for (let i = 0; i < out.length; i++) queue[out[i]!]!.push(i);
+  for (let level = 255; level >= 0; level--)
+    for (const i of queue[level]!) {
+      if (out[i] !== level) continue;
+      const rise = (n: number) => {
+        const v = Math.min(level, grid[n]!);
+        if (v <= out[n]!) return;
+        out[n] = v;
+        queue[v]!.push(n);
+      };
+      if (i % cols > 0) rise(i - 1);
+      if (i % cols < cols - 1) rise(i + 1);
+      if (i >= cols) rise(i - cols);
+      if (i < out.length - cols) rise(i + cols);
+    }
+  return out;
+}
+
+/**
+ * Take the lift back (`light` becomes 1) from the places that are print and
+ * not paper in shade. False when the page as a whole is a picture.
+ */
+function keepPictures(
+  light: Float32Array,
+  plane: Uint8Array,
+  levels: Float32Array,
+  coloured: Uint8Array,
+  block: number,
+  width: number,
+  height: number,
+): boolean {
+  const cols = Math.ceil(width / block);
+  const rows = Math.ceil(height / block);
+  const span = Math.round((Math.max(width, height) / block) * PRINT_SPAN);
+  // Gaps closed by one cell only: by more, a white title on a grey band grows
+  // together with the paper under the band.
+  const ground = dropSpots(
+    closeGaps(levels, cols, rows, 1),
+    cols,
+    rows,
+    Math.max(1, span),
+  );
+  const lighter = new Float32Array(light.length);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const cell = Math.floor(y / block) * cols + Math.floor(x / block);
+      if (plane[y * width + x]! > ground[cell]! * (1 + LIGHTER))
+        lighter[cell]! += 1;
+    }
+  // Light from beyond a shadow's edge is no mark on the paper in it.
+  const around = neighbours(ground, cols, rows, 2, Math.max);
+  const area = block * block;
+
+  const placeOf = new Int32Array(light.length).fill(-1);
+  const isPrint: boolean[] = [];
+  let paper = 0;
+  let print = 0;
+  for (let start = 0; start < light.length; start++) {
+    if (placeOf[start]! >= 0) continue;
+    const id = isPrint.length;
+    const cells = [start];
+    placeOf[start] = id;
+    let marked = 0;
+    // `cells` grows while it is read, until the place has no more neighbours.
+    for (const i of cells) {
+      if (
+        lighter[i]! > area * MARKED_SHARE &&
+        around[i]! < ground[i]! * (1 + LIGHTER)
+      )
+        marked++;
+      const x = i % cols;
+      for (const [is, n] of [
+        [x > 0, i - 1],
+        [x < cols - 1, i + 1],
+        [i >= cols, i - cols],
+        [i < light.length - cols, i + cols],
+      ] as const)
+        if (
+          is &&
+          placeOf[n]! < 0 &&
+          Math.abs(ground[n]! - ground[i]!) <= SAME_PLACE * ground[i]!
+        ) {
+          placeOf[n] = id;
+          cells.push(n);
+        }
+    }
+    const big = cells.length >= EDGE_ONLY;
+    isPrint.push(big && marked > MARKS);
+    for (const i of cells)
+      if (isPrint[id] || coloured[i]) print++;
+      else paper++;
+  }
+  if (print > paper) return false;
+
+  // Two blocks wider, so no light rim is left round a picture.
+  const kept = neighbours(
+    Float32Array.from(placeOf, (id) => (isPrint[id] ? 1 : 0)),
+    cols,
+    rows,
+    2,
+    Math.max,
+  );
+  for (let i = 0; i < light.length; i++) if (kept[i]) light[i] = 1;
+  return true;
+}
+
+/** The level of the paper: gaps under `2r + 1` cells and hollows filled. */
+function closeGaps(
+  levels: Float32Array,
+  cols: number,
+  rows: number,
+  r: number,
+): Float32Array {
+  const wide = neighbours(levels, cols, rows, r, Math.max);
+  return fillHollows(neighbours(wide, cols, rows, r, Math.min), cols);
+}
+
 /**
  * Lift the shade in `plane` (the luminance of `rgba`), in place. A page in
  * even light is left exactly as it was.
@@ -142,16 +287,7 @@ export function evenLight(
     }
 
   const r = Math.max(1, Math.round((long / block) * PRINT_SPAN));
-  const closed = fillHollows(
-    neighbours(
-      neighbours(levels, cols, rows, r, Math.max),
-      cols,
-      rows,
-      r,
-      Math.min,
-    ),
-    cols,
-  );
+  const closed = closeGaps(levels, cols, rows, r);
   histogram.fill(0);
   for (const v of closed) histogram[v]! += 1;
   const paper = percentile(histogram, closed.length, 0.95);
@@ -175,6 +311,7 @@ export function evenLight(
   );
   let deepest = 1;
   const light = new Float32Array(cols * rows);
+  const coloured = new Uint8Array(cols * rows);
   for (let i = 0; i < light.length; i++) {
     // Colour over the block and its neighbours, blocks of print left out: a
     // line of coloured ink is not a coloured picture.
@@ -188,6 +325,7 @@ export function evenLight(
       }
     const balanced = sum.map((v, c) => v / (white[c]! || 1));
     const tint = 1 - Math.min(...balanced) / (Math.max(...balanced) || 1);
+    if (tint > COLOURED) coloured[i] = 1;
     const share = Math.min(closed[i]!, widened[i]!) / paper;
     const lift =
       between(share, NOT_PAPER, SHADE) * (1 - between(tint, NEUTRAL, COLOURED));
@@ -195,6 +333,8 @@ export function evenLight(
     deepest = Math.min(deepest, light[i]!);
   }
   if (deepest > EVEN) return;
+  if (!keepPictures(light, plane, levels, coloured, block, width, height))
+    return;
 
   // Between block centres the light runs in a straight line.
   const place = (at: number, last: number) => {

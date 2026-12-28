@@ -37,7 +37,6 @@ import {
 } from "@/lib/tools/translate-page-choice";
 import { toolFileCeilingMb } from "@/lib/tools/file-ceilings";
 import { UNSUPPORTED_SCRIPTS } from "@/lib/pdf/font-packs";
-import {} from "@/lib/workers/translate/chunking";
 
 /*
  * Behaviour claims below were read from the implementation on 2026-09-27:

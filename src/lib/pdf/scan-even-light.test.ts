@@ -147,6 +147,69 @@ describe("Document clean-up keeps what is not shade", () => {
     expect(mean(out, [0, 260, W, H], paper)).toBeGreaterThan(235);
   });
 
+  /**
+   * Attack on the first version, 2026-12-28: every grey area at the page's
+   * edge was lifted to white as if it were shade, and white letters on it
+   * went with it. Paper in shade holds nothing brighter than itself.
+   */
+  it("white letters on a grey band across the top stay readable", () => {
+    const letter = (x: number, y: number) =>
+      x > 60 && x < 130 && y > 20 && y < 34 && x % 7 < 3;
+    const band = (x: number, y: number) => {
+      if (y >= 60) return undefined;
+      const v = letter(x, y) ? 214 : 112;
+      return [v, v, v] as const;
+    };
+    const out = clean({ print: band });
+    const on = mean(out, [0, 0, W, 56], letter);
+    // The whole band: lifted round the word, it cut the outer letters off.
+    const off = mean(out, [0, 0, W, 56], (x, y) => !letter(x, y));
+    expect(on - off).toBeGreaterThan(80);
+    // Control: the paper under it is as white as ever.
+    expect(mean(out, [0, 80, W, H], paper)).toBeGreaterThan(240);
+  });
+
+  /** Detail at three sizes, as a black and white photograph has. */
+  const detail = (x: number, y: number) => {
+    const v =
+      110 +
+      35 * Math.sin(x / 23) * Math.cos(y / 31) +
+      35 * Math.sin(x / 5 + y / 9) +
+      20 * Math.cos(x / 2.5 - y / 3);
+    return [v, v, v] as const;
+  };
+
+  it("a grey photograph that runs off the page keeps its tones", () => {
+    const top = 400;
+    const out = clean({
+      print: (x, y) => (y >= top ? detail(x, y) : undefined),
+    });
+    expect(mean(out, [0, top + 20, W, H], () => true)).toBeLessThan(130);
+    expect(mean(out, [0, 0, W, top - 10], paper)).toBeGreaterThan(240);
+  });
+
+  it("a coloured picture that is the whole page is not lifted in patches", () => {
+    const rgba = photo({
+      print: (x, y) => [
+        120 + 90 * Math.sin(x / 90),
+        115 + 80 * Math.sin(y / 80),
+        110 + 70 * Math.cos((x + y) / 110),
+      ],
+    });
+    const before = luminance(rgba);
+    const after = before.slice();
+    evenLight(after, rgba, W, H);
+    expect(Buffer.from(after).equals(Buffer.from(before))).toBe(true);
+  });
+
+  it("a photograph that is the whole page is left to the stretch alone", () => {
+    const rgba = photo({ print: detail });
+    const before = luminance(rgba);
+    const after = before.slice();
+    evenLight(after, rgba, W, H);
+    expect(Buffer.from(after).equals(Buffer.from(before))).toBe(true);
+  });
+
   it("a dark table round the page stays dark", () => {
     const table = (x: number, y: number) =>
       x < 60 || y < 60 || x >= W - 60 || y >= H - 60
