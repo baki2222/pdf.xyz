@@ -82,18 +82,20 @@ async function draw(doc: PDFDocument, name: string): Promise<Drawn> {
   // Of a letter no font has, a "?"; of a picture, nothing, and nothing of the
   // joiners and selectors after it, which some fonts have.
   let picture = false;
-  const kept = Array.from(name, (c) => {
-    if (drawable(c) && !(picture && JOINS.test(c))) {
-      picture = false;
-      return c;
-    }
-    missing = true;
-    picture = PICTURED.test(c);
-    return picture ? "" : "?";
-  })
-    .join("")
-    .replace(/\s+/g, " ")
-    .trim();
+  // A name of nothing but pictures still needs something on its line.
+  const kept =
+    Array.from(name, (c) => {
+      if (drawable(c) && !(picture && JOINS.test(c))) {
+        picture = false;
+        return c;
+      }
+      missing = true;
+      picture = PICTURED.test(c);
+      return picture ? "" : "?";
+    })
+      .join("")
+      .replace(/\s+/g, " ")
+      .trim() || "?";
   // As few runs as there are fonts to change: a space or a digit, which most
   // fonts have, stays with the letters before it.
   const parts: string[] = [];

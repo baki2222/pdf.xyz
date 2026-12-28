@@ -79,6 +79,12 @@ describe.each(["contentsPage", "fileNames"] as const)("%s", (where) => {
     expect(note).not.toContain("Report");
   });
 
+  it("a name that is only emoji still has something on its line", async () => {
+    const { lines, note } = await merge(["Report", PARTY], where);
+    expect(lines).toEqual(["Report", "?"]);
+    expect(note).toContain(`“${PARTY}”`);
+  });
+
   it("names in scripts that no one font has are each drawn in their own", async () => {
     const names = [CHINESE, BENGALI, RUSSIAN];
     const { lines, note } = await merge(names, where);
