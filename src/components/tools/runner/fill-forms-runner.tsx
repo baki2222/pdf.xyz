@@ -337,6 +337,8 @@ function FieldsEditor({
   const [turned, setTurned] = useState<number | null>(null);
   const [asked, setAsked] = useState(0);
   const listRef = useRef<HTMLFieldSetElement | null>(null);
+  /** The row a press on the page goes to, whose focus must not turn it. */
+  const pressed = useRef<string | null>(null);
   const pageOf = useMemo(
     () =>
       new Map(
@@ -353,12 +355,16 @@ function FieldsEditor({
     (active === null ? undefined : pageOf.get(active)) ??
     [...pageOf.values()].reduce((a, b) => Math.min(a, b), Infinity);
   const startRow = (name: string) => {
-    if (name === active) return;
+    if (name === active || name === pressed.current) return;
+    pressed.current = null;
     setActive(name);
     setTurned(null);
   };
   const goTo = (name: string) => {
     setActive(name);
+    // The page pressed stays: a field can have boxes on several pages.
+    setTurned(page);
+    pressed.current = name;
     const row = [
       ...(listRef.current?.querySelectorAll<HTMLElement>("[data-field]") ?? []),
     ].find((el) => el.dataset.field === name);
@@ -376,6 +382,7 @@ function FieldsEditor({
     active: field.name === active,
     onUse: () => startRow(field.name),
     onShow: () => {
+      pressed.current = null;
       setActive(field.name);
       setTurned(null);
       setAsked((n) => n + 1);
@@ -556,7 +563,7 @@ function FieldsEditor({
           {!failed && (places === null || pageOf.size > 0) && (
             <div
               style={{
-                flex: "1 1 16rem",
+                flex: "1 1 360px",
                 maxWidth: 360,
                 minHeight: 320,
                 position: "sticky",
@@ -730,6 +737,9 @@ function FieldRow({
             type="button"
             onClick={onShow}
             aria-label={`Show ${label} on page ${page}`}
+            // Tab goes from answer to answer, as it does in the form itself;
+            // Shift+Tab from an answer comes to its own button.
+            tabIndex={active ? undefined : -1}
             className={cn(TEXT_BUTTON, "text-muted self-start text-xs")}
           >
             Show on page {page}

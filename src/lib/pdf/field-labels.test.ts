@@ -97,6 +97,52 @@ describe("the label printed beside a box", () => {
     expect(labels).toEqual({});
   });
 
+  it("a caption printed under a line is not the name of the next line", () => {
+    // Court and tax forms print the words under the line. Every row was one
+    // off: the box for the street was called "Full name".
+    const labels = labelsNear(
+      [box("a", "text", 60, 550), box("b", "text", 60, 512)],
+      [text("Full name", 60, 540, 45), text("Street address", 60, 502, 60)],
+    );
+    expect(labels).toEqual({});
+    // Two lines of it, too.
+    expect(
+      labelsNear(
+        [box("a", "text", 60, 550), box("b", "text", 60, 496)],
+        [text("Full name of the", 60, 540, 80), text("applicant", 60, 528, 45)],
+      ),
+    ).toEqual({});
+  });
+
+  it("a label over its box stays its name when another box is close above", () => {
+    const labels = labelsNear(
+      [box("a", "text", 60, 550), box("b", "text", 60, 512)],
+      [text("Full name", 60, 573, 45), text("Street address", 60, 535, 60)],
+    );
+    expect(labels).toEqual({ a: "Full name", b: "Street address" });
+  });
+
+  it("a unit printed after a box is not the name of the box after it", () => {
+    const boxes = [
+      box("weight", "text", 110, 500, 60),
+      box("height", "text", 230, 500, 60),
+    ];
+    const weight = text("Weight:", 70, 505, 36);
+    expect(labelsNear(boxes, [weight, text("kg", 174, 505, 10)])).toEqual({
+      weight: "Weight",
+    });
+    // A colon says which box the words are for, however the line is spaced.
+    expect(labelsNear(boxes, [weight, text("Height:", 174, 505, 34)])).toEqual({
+      weight: "Weight",
+      height: "Height",
+    });
+    // Words well clear of the first box are the second one's.
+    expect(labelsNear(boxes, [weight, text("Height", 182, 505, 24)])).toEqual({
+      weight: "Weight",
+      height: "Height",
+    });
+  });
+
   it("joins the lines of a label printed above its box", () => {
     const labels = labelsNear(
       [box("a", "text", 50, 500)],

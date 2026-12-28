@@ -38,6 +38,10 @@ const TICK_MAX = 24;
 const ABOVE_MAX = 14;
 /** How far the left edge of a label above may be from the box's own. */
 const ABOVE_SHIFT = 15;
+/** Words this close behind a text box may be its unit ("kg"), not a label. */
+const UNIT_MAX = 8;
+/** How much of its size a letter stands over its baseline. */
+const CAP = 0.7;
 /** A label longer than this is cut at a word. */
 const LABEL_MAX = 120;
 
@@ -138,7 +142,29 @@ export function labelsNear(
               middle >= o.y - 2 &&
               middle <= o.y + o.height + 2,
           );
-        if (before >= -2 && before < (left?.gap ?? Infinity) && clear(end, b.x))
+        // Close behind another text box, and far from this one: that box's
+        // unit. A colon says the words are for what follows them.
+        const unit = () =>
+          b.kind !== "checkbox" &&
+          !/:\s*$/.test(t.str) &&
+          boxes.some((o) => {
+            const behind = t.x - (o.x + o.width);
+            return (
+              o !== b &&
+              o.kind !== "checkbox" &&
+              behind >= -2 &&
+              behind <= UNIT_MAX &&
+              behind * 2 <= before &&
+              middle >= o.y - 2 &&
+              middle <= o.y + o.height + 2
+            );
+          });
+        if (
+          before >= -2 &&
+          before < (left?.gap ?? Infinity) &&
+          clear(end, b.x) &&
+          !unit()
+        )
           left = match(bi, ti, before, label);
         if (past >= -2 && past < (after?.gap ?? Infinity) && clear(right, t.x))
           after = match(bi, ti, past, label);
@@ -148,11 +174,15 @@ export function labelsNear(
         Math.abs(t.x - b.x) <= ABOVE_SHIFT &&
         t.y - top < (above?.gap ?? Infinity)
       )
-        above = match(bi, ti, t.y - top, label, UNDER);
+        above = withLinesAbove(
+          texts,
+          match(bi, ti, t.y - top, label, UNDER),
+          b,
+          boxes,
+        );
     });
     const found = pick(b, left, after, above);
-    if (found)
-      matches.push(found === above ? withLinesAbove(texts, found, b) : found);
+    if (found) matches.push(found);
   });
   // One label, one box: the nearest keeps it, and a box on the words' own
   // line is nearer than one under them.
@@ -188,12 +218,18 @@ function pick(
   return l.gap <= TICK_MAX ? l : above;
 }
 
-/** A label of up to three lines over its box, read from its first line. */
+/**
+ * A label of up to three lines over its box, read from its first line; null
+ * when it is the caption of a box over it. Many official forms print the
+ * words under the line, and each row was then called what the line before it
+ * is for (attacker finding, 2026-12-28).
+ */
 function withLinesAbove(
   texts: readonly PrintedText[],
   match: Match,
   b: LabelBox,
-): Match {
+  boxes: readonly LabelBox[],
+): Match | null {
   let at = texts[match.text]!;
   const lines = [at.str];
   while (lines.length < 3) {
@@ -209,6 +245,16 @@ function withLinesAbove(
     lines.unshift(next.str);
     at = next;
   }
+  const head = at.y + CAP * at.size;
+  const caption = boxes.some(
+    (o) =>
+      o !== b &&
+      o.y >= head - 3 &&
+      o.y - head < match.gap &&
+      at.x >= o.x - ABOVE_SHIFT &&
+      at.x < o.x + o.width,
+  );
+  if (caption) return null;
   return { ...match, label: clean(lines.join(" ")) ?? match.label };
 }
 
